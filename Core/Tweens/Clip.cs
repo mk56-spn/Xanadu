@@ -59,9 +59,8 @@ public static class ClipClocks
 /// same maths line for line: a clip here and its twin in a shader land on the
 /// same progress at the same reading of the same clock. Change both or neither.
 /// <para>
-/// Easings are <see cref="EasePreset"/>s; xanadu/tween.slang maps them onto
-/// the shader's <c>eases.</c>, which are the same curves (<see cref="EaseCurves"/>).
-/// 12 bytes, as tweens carry it to the GPU.
+/// Easings are <see cref="EasePreset"/>s, the same curves as the shader's
+/// <c>eases.</c> (<see cref="EaseCurves"/>).
 /// </para>
 /// </summary>
 [StructLayout(LayoutKind.Sequential, Pack = 4)]

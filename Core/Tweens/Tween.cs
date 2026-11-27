@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 
 namespace Xanadu.Core.Tweens;
 
@@ -54,24 +53,18 @@ public enum TweenLoop : byte
 /// clip's progress (the shader's <c>clip.mixed(from, to)</c>), optionally looping.
 /// <para>
 /// A pure function of its clock: no step, no state carried frame to frame, so
-/// it lands in the same place every run, scrubs freely and evaluates the same
-/// on the CPU (<see cref="Weight(float)"/>) and on the GPU (xanadu/tween.slang
-/// builds the very same <c>Clip</c> from these bytes). Before its start it holds
+/// it lands in the same place every run and scrubs freely
+/// (<see cref="Weight(float)"/>). Before its start it holds
 /// its start weight and after its end its end weight, as a clip's progress
 /// does: a delayed slide-in waits where it slides in from.
 /// </para>
 /// <para>
 /// A move "in" from somewhere is that offset at weight 1 → 0; a move "by" is
-/// weight 0 → 1. 48 bytes, laid out as <c>Tween</c> in xanadu/tween.slang:
-/// only ever add, at the end.
+/// weight 0 → 1.
 /// </para>
 /// </summary>
-[StructLayout(LayoutKind.Sequential, Pack = 4)]
 public struct Tween
 {
-    /// <summary>Bytes in one tween, on both sides.</summary>
-    internal const int Size = 48;
-
     /// <summary>What it applies at full weight: an offset (xy), a rotation (x), a scale (xy) or a colour (rgba).</summary>
     public Vector4 Value;
 
@@ -102,8 +95,7 @@ public struct Tween
     /// <summary>
     /// The weight it applies at <paramref name="now"/> on its clip's clock: the
     /// clip's progress (plus the runs done so far when stacked), mixed from
-    /// <see cref="WeightFrom"/> to <see cref="WeightTo"/>. <c>tweenWeight</c>
-    /// in xanadu/tween.slang is this, line for line.
+    /// <see cref="WeightFrom"/> to <see cref="WeightTo"/>.
     /// </summary>
     public readonly float Weight(float now)
     {

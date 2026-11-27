@@ -20,7 +20,7 @@ public enum TokenKind
     Text,
     Attribute,
 
-    /// <summary>An attribute the library declares (<c>[Default]</c>, <c>[Instance]</c>), apart from Slang's own.</summary>
+    /// <summary>An attribute the library declares (<c>[Default]</c>, <c>[Global]</c>), apart from Slang's own.</summary>
     LibraryAttribute,
     Comment,
 

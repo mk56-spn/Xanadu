@@ -126,7 +126,7 @@ Three kinds, plus the exit as a draw into `frame`.
 - **Compute:** `[Pass(threads, over)]` over elements or groups; `[Pixels(w, h)]` over an image or the item's box.
 - **Draw:**
   - **Geometry:** the item's quad as a grid (today's deform), a kept mesh, or N instances (a pool, or a count
-    from a buffer, today's `[Draws]`).
+    from a buffer: `copies: name`).
   - **Outputs:** they come from the shade's return type. A `float4` is one target. A struct is one target per
     field, in order, each a `float`, `float2` or `float4`. The call names one image per output; the formats are
     checked against the fields. SDL_GPU's colour-target limit is the cap (4, to confirm).
@@ -290,7 +290,6 @@ Stage A:
   - `ComputeNodes`: update, step, pass, pixels, trace;
   - `ImageDraws`: draw, clear;
   - `GraphResources`: the kept buffers and images;
-  - `IndirectDraws`: `[Draws]` args;
   - `ExitDraws`: present and shade.
 
   `DrawPass` keeps the pass itself: the pre-pass, primitives, particles, the screen copy, and breaking the pass for

@@ -17,13 +17,12 @@
 //
 // Values a material doesn't set take the field's [Default(...)], else zero.
 //
-// A level shader slot holds just an effect body: global uniforms (tagged
-// [Instance] when a group may key them) and `shade`, which takes the quad
+// A level shader slot holds just an effect body: global uniforms and `shade`, which takes the quad
 // (`Canvas canvas`), the rest of the pixel's input (`ItemInput i`), both, or
 // neither. The host wraps it with this import and an entry point that passes
 // what shade asked for, and binds its globals to uniform buffer 1:
 //
-//     [Instance] [Default(0.5)] uniform float strength;
+//     [Default(0.5)] uniform float strength;
 //     uniform float4 tint;
 //     float4 shade(ItemInput i) { return i.colour * tint * strength; }
 //     float4 shade(Canvas canvas) { return tint * (canvas.centred.x > 0 ? 1 : 0); }
@@ -118,13 +117,6 @@ public struct CoversBoxAttribute
 {
 };
 
-/// Marks a level shader's global uniform as keyable per item: a group's
-/// item-shader track can animate it, and each run of items gets its own value.
-[__AttributeUsage(_AttributeTargets.Var)]
-public struct InstanceAttribute
-{
-};
-
 /// What the vertex stage passes on, in this order (varyings match by position).
 public struct ItemVaryings
 {
@@ -135,7 +127,7 @@ public struct ItemVaryings
     /// Where the corner was before `deform` moved it, in target pixels: blended across
     /// the triangle like uv, it gives `rest`, the quad as it was. Where it landed, without one.
     public float2 rest : TEXCOORD2;
-    /// Which copy of the item this is: a pool's item index, a [Draws] stack's copy, 0 for everything else.
+    /// Which copy of the item this is: a pool's item index, a counted draw's copy, 0 for everything else.
     public nointerpolation uint instance : TEXCOORD3;
 };
 

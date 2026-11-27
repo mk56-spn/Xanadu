@@ -377,8 +377,8 @@ public sealed class SlangSyntaxTests
     [Test]
     public void TheLibrarysAttributesStandApartFromSlangs()
     {
-        var ours = new HashSet<string> { "Instance", "Default" };
-        List<Token> tokens = SlangSyntax.Tokens("[Instance] [shader(\"vertex\")] [Default(1)]", LibraryTypes, Namespaces, attributes: ours);
+        var ours = new HashSet<string> { "Global", "Default" };
+        List<Token> tokens = SlangSyntax.Tokens("[Global] [shader(\"vertex\")] [Default(1)]", LibraryTypes, Namespaces, attributes: ours);
 
         Assert.That(tokens.Where(t => t.Kind is TokenKind.Attribute or TokenKind.LibraryAttribute).Select(t => t.Kind),
             Is.EqualTo(new[] { TokenKind.LibraryAttribute, TokenKind.Attribute, TokenKind.LibraryAttribute }));
@@ -388,9 +388,9 @@ public sealed class SlangSyntaxTests
     public void HintsFindTheLibrarysAttributesByTheirShortNames()
     {
         var hints = new SlangHints();
-        hints.Read("[__AttributeUsage(_AttributeTargets.Function)]\npublic struct InstanceAttribute\n{\n};\npublic struct Attribute {};");
+        hints.Read("[__AttributeUsage(_AttributeTargets.Function)]\npublic struct GlobalAttribute\n{\n};\npublic struct Attribute {};");
 
-        Assert.That(hints.Attributes, Is.EquivalentTo(new[] { "Instance" }));
+        Assert.That(hints.Attributes, Is.EquivalentTo(new[] { "Global" }));
     }
 
     [Test]
@@ -713,7 +713,7 @@ public sealed class SlangLibraryDeclarationsTests
 
     [Test]
     public void AnAttributeGoesToItsStruct() =>
-        Assert.That(SlangLibraryDeclarations.FromModules([("lib/stage.slang", "public struct InstanceAttribute\n{\n};")]).Find("[Instance]", 3),
+        Assert.That(SlangLibraryDeclarations.FromModules([("lib/stage.slang", "public struct GlobalAttribute\n{\n};")]).Find("[Global]", 3),
             Is.EqualTo(new LibraryPlace("lib/stage.slang", 0, 14)));
 
     [Test]

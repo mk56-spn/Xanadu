@@ -85,7 +85,7 @@ pixel's colour.
 import xanadu;
 
 [Default(colours.gold)] uniform colour tint;
-[Instance] [Default(0.5)] uniform float strength;
+[Default(0.5)] uniform float strength;
 
 float4 shade(Canvas canvas)
 {
@@ -102,8 +102,9 @@ float4 shade(Canvas canvas)
   `uint`.
   - `[Default(…)]` gives the starting value. It can name library constants:
     `[Default(colours.gold)]`, `[Default(PI, 2)]`.
-  - `[Instance]` marks a value a group's item-shader track may animate per
-    item. Motion that belongs to the effect itself is a clip (§11).
+  - Every uniform can differ per item: items drawn as copies of one material
+    each carry their own values. Motion that belongs to the effect itself is a
+    clip (§11).
   - A four-channel value named like a colour (`tint`, `…colour`, `…color`)
     gets a colour picker in the tuners.
 - **Which pixel:** `shade` runs once per pixel of the quad being drawn and
@@ -1703,13 +1704,10 @@ void build()
   state and a pool's items. Past that the compile says so: share a buffer
   between arrays (`Lab/bvh_march` keeps two arrays in each half of `keys`).
   A frame runs at most 1,024 passes; a buffer takes at most 256 MB.
-- **Drawing many from a build:** declare `[Draws] List<uint> drawn;`
-  and have a pass write `drawn[0]`: the stack's quad is drawn that many times
-  this frame (the count never comes back to the CPU). DEFORM and SHADE read
-  which one they draw as `copy` and place it themselves, as a pool's deform
-  places its item. `Lab/particles` draws the field as copy 0, then every trail
-  segment, then every live particle, all from one count. Without `[Draws]`
-  the quad is drawn once.
+- **Drawing many from a build:** a `[Draw(…, copies: name)]` draws once per
+  copy, the count read on the GPU from `name` (a `Counter`, or a block's
+  `[Copies]` part such as `Pool.alive`), so it never comes back to the CPU. The
+  draw reads which one it is as `copy` and places it itself.
 - Passes and pool steps read the frame's seconds as `dt` (0 while the clock
   stands still).
 - **Lab only for now**, as pools are.
@@ -1833,7 +1831,7 @@ float4 trace(ItemInput i, Canvas canvas)
   depth (`sampleDepth`), and the BUILD brick's buffers (it may write them too).
   Not the screen or the item's texture.
 - Without a SHADE brick the quad is drawn by the trace alone. With one, the
-  quad's copies (every one, or as many as a `[Draws]` buffer says) draw over
+  quad's copies (every one, or as many as a counted draw says) draw over
   it: `Lab/bvh_march` places 6,144 sparks that way.
 - The quad must stay uncut: a deform with `[Grid]` can't sit under a trace.
 - **Lab only for now**, as pools and builds are.

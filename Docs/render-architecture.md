@@ -153,6 +153,10 @@ background reader → after the container: a fresh screen copy, then a
 
 ### 5.3 Instance values
 
+**Gone 2026-11-27:** the group shader track is gone, and so are `[Instance]` and
+`ShaderSourceUniforms`. Per-item values now come from copies (`Slang/SlangCopies.cs`): every
+uniform of a copied stack is read per copy, untagged. What follows is the old design.
+
 One compiled material per (shader slot, blend), not per group. A group's keyed
 item-shader values are written as **instance values** on the runs that follow
 that group, once per frame; the same goes for a layer pass quad and a buffered

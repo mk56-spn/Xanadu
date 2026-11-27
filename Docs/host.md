@@ -57,8 +57,8 @@ The rest is under "Later" (§6).
   `canvas`: the quad being drawn as it lands on the target, in pixels: `size`,
   `position`, `corner`, `rotation`, `shear`, `xAxis`, `yAxis`, `centred`, `aspect`,
   `uvAt(pixel)`; worked out from uv derivatives, exact for any 0..1 quad), `input(v)`,
-  `sampleItem`, `sampleScreen(uv, lod)`, `sampleDepth(uv)`, `[Default(...)]`,
-  `[Instance]` and `[Global]`. Nothing in it (or anywhere in `xanadu`) knows
+  `sampleItem`, `sampleScreen(uv, lod)`, `sampleDepth(uv)`, `[Default(...)]`
+  and `[Global]`. Nothing in it (or anywhere in `xanadu`) knows
   the game: the game's data comes in as globals (Docs/shader-pipeline.md §0).
 - **Bindings:** the host owns sampler 0 (the item's texture), sampler 1 (the
   screen copy), sampler 2 (the depth) and uniform buffer 0 (the frame: size,
@@ -372,8 +372,7 @@ host fills; tests leave the headless defaults.
   through the same wrapper, so the lab, the shader tool and the game read one
   form, and Slang's errors land on the brick's own lines. A material names the
   folder (`Assets/Shaders/Game/orb`).
-- **Level shader slots** hold an effect body: global `uniform`s (tagged
-  `[Instance]` when a group's item-shader track may key them, with
+- **Level shader slots** hold an effect body: global `uniform`s (with
   `[Default(...)]`s) and a `float4 shade(…)` taking any of `Canvas` and
   `ItemInput` (`ShadeSignature`, Core, reads which; the wrapper passes
   `i.canvas` and/or `i`). `SlangShaders.Wrap` puts
@@ -385,8 +384,7 @@ host fills; tests leave the headless defaults.
   → `c = c.moved(a).rotated(b);`, `Box(s).move(o)` → `Box(s).moved(o)`. The
   pairs are read from the library (`[mutating]` methods with a -d/-ed twin)
   at start, like `ShaderConstants`.
-  `ShaderSourceRules` checks the shape; `ShaderSourceUniforms` reads the
-  `[Instance]` uniforms; `LevelSlotMaterials` makes one material per slot and
+  `ShaderSourceRules` checks the shape; `LevelSlotMaterials` makes one material per slot and
   blend.
 - **F2 tuner:** reads the compiled effect's values through
   `HostPlatform.DescribeMaterial`. A four-channel value named like a colour or

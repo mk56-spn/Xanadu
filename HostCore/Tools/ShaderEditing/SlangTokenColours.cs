@@ -25,7 +25,7 @@ internal static class SlangTokenColours
         [TokenKind.Number] = new("#f78c6c"),
         [TokenKind.Text] = new("#c3e88d"),
         [TokenKind.Attribute] = new("#4fa35e"),
-        // Ours stand apart from Slang's: [Default], [Instance] and any the library adds.
+        // Ours stand apart from Slang's: [Default], [Global] and any the library adds.
         [TokenKind.LibraryAttribute] = new("#ff9cac"),
         [TokenKind.Comment] = new("#6b7a99"),
         // The library's constants (PI, particles.LINE): a number's family, warmer.

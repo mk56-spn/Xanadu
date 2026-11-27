@@ -211,17 +211,11 @@ a level item is four corners and the bend comes out flat.
 
 **Fix** Put `[Grid(columns, rows)]` on `deform`: `[Grid(96, 54)]` suits a 16:9
 quad. Moves that work on four corners (`squash`, `tilt`, `shake`) don't need one.
-Not on a stack with a `[Draws]` buffer: its deform places copies of the quad,
-it doesn't bend it.
+Not on a stack with a `graph()`: its nodes need the quad uncut (XS009).
 
-## XS009 · A `[Grid]` on a stack that draws copies (warning) · checked
+## XS009 · A `[Grid]` on a stack with a graph (warning) · checked
 
-A stack with a `[Draws]` buffer draws its quad once per copy (a particle, a
-trail segment). With a `[Grid(columns, rows)]` every copy is drawn with every
-cell: copies × columns × rows × 6 vertices, nearly all of them on cells smaller
-than a pixel. 48,000 particle copies on a 72 × 72 grid is 1.5 billion vertices a
-frame, a few frames a second on any card.
+A graph's nodes work on the item's quad as it is placed. A `[Grid]` is cut on the
+GPU, so they get no box to work in.
 
-**Fix** Take the `[Grid]` off and place each copy as one quad (`v.uv` gives the
-corner). The renderer says so on the console too when a copy has more than
-`CanvasRenderer.MostCopyVertices` vertices, whatever cut it.
+**Fix** Take the `[Grid]` off and bend in a `[Draw]`'s own grid instead.

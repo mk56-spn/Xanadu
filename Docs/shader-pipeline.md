@@ -221,7 +221,7 @@ float4 shade(Canvas canvas)
   (Docs/render-graph.md, C2.3), and `present` is lowered to a generated
   `[CoversBox] [Draw]` onto the frame (`Slang/PresentDraws.cs`); traced.slang,
   `SlangShaders.Traces.cs` and the present pipeline are deleted.
-- **Draws (built 2026-11-24, user's choice of syntax):** a BUILD brick may
+- **Draws (built 2026-11-24, gone since: counted draws are `[Draw(…, copies: name)]`):** a BUILD brick may
   declare `[Draws] List<uint> name;`, one uint its passes write:
   the copies of the stack's quad drawn this frame. The renderer draws such a
   step indirectly (`Rendering/Passes/IndirectDraws.cs`: the step's

@@ -1,7 +1,4 @@
 using System.Collections.Generic;
-using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
-using Xanadu.Core.Rendering;
 
 namespace Xanadu.Core.Tweens;
 
@@ -14,12 +11,10 @@ public readonly record struct TweenTarget(int Index)
 }
 
 /// <summary>
-/// Every target's tweens, in one flat array the GPU reads as it is: a target is
-/// a range in it (<c>tweenTargets</c>), its tweens sorted by priority then start,
-/// which is the order colours fold in. The CPU samples a target here
-/// (<see cref="Pose"/>, <see cref="Colour"/>); the GPU samples the same bytes
-/// by the same rules (<c>xanadu/tween.slang</c>), so whichever side needs the
-/// answer works it out, and nothing is stepped frame by frame.
+/// Every target's tweens, in one flat array: a target is a range in it, its
+/// tweens sorted by priority then start, which is the order colours fold in.
+/// A target is sampled when its answer is needed (<see cref="Pose"/>,
+/// <see cref="Colour"/>), so nothing is stepped frame by frame.
 /// <para>
 /// Movement stacks: any number of offsets, turns and scales may overlap, and
 /// all of them apply. Colour layers by priority. Named layers (<see cref="Tween.Key"/>)
@@ -28,8 +23,8 @@ public readonly record struct TweenTarget(int Index)
 /// </summary>
 public sealed class TweenPool
 {
-    /// <summary>The pool everything on screen shares, published to shaders as <c>tweens</c>.</summary>
-    public static TweenPool Shared { get; } = new(publish: true);
+    /// <summary>The pool everything on screen shares.</summary>
+    public static TweenPool Shared { get; } = new();
 
     private const int FirstCapacity = 4;
 
@@ -39,7 +34,6 @@ public sealed class TweenPool
     private int _slotCount;
     private readonly Stack<int> _freeSlots = new();
     private readonly Dictionary<int, Stack<int>> _freeRanges = [];
-    private int _published = -1;
 
     private struct Slot
     {
@@ -47,35 +41,12 @@ public sealed class TweenPool
         public bool Live;
     }
 
-    /// <summary>One target as the GPU reads it: <c>TweenRange</c> in xanadu/tween.slang.</summary>
-    [StructLayout(LayoutKind.Sequential)]
-    private struct GpuRange
-    {
-        public uint Start, Count, Pad0, Pad1;
-    }
-
-    public TweenPool() : this(publish: false)
-    {
-    }
-
-    private TweenPool(bool publish)
-    {
-        if (Unsafe.SizeOf<Tween>() != Tween.Size)
-            throw new InvalidOperationException($"Tween is {Unsafe.SizeOf<Tween>()} bytes, not {Tween.Size}.");
-        if (publish)
-            Publish();
-    }
-
-    /// <summary>Moves on every change, so a reader (the GPU upload) knows to copy.</summary>
-    private int Version { get; set; }
-
     public TweenTarget Create()
     {
         int index = _freeSlots.Count > 0 ? _freeSlots.Pop() : _slotCount++;
         if (index >= _slots.Length)
             Array.Resize(ref _slots, _slots.Length * 2);
         _slots[index] = new Slot { Start = Take(FirstCapacity), Capacity = FirstCapacity, Live = true };
-        Version++;
         return new TweenTarget(index);
     }
 
@@ -87,7 +58,6 @@ public sealed class TweenPool
         Give(slot.Start, slot.Capacity);
         slot = default;
         _freeSlots.Push(target.Index);
-        Version++;
     }
 
     private bool IsLive(TweenTarget target) =>
@@ -219,7 +189,6 @@ public sealed class TweenPool
             if (_tweens[i].Key == key && _tweens[i].Value != value)
             {
                 _tweens[i].Value = value;
-                Version++;
             }
         }
     }
@@ -237,7 +206,6 @@ public sealed class TweenPool
         if (!IsLive(target) || _slots[target.Index].Count == 0)
             return;
         _slots[target.Index].Count = 0;
-        Version++;
     }
 
     /// <summary>The target's movement now: offsets and turns summed, scales and opacities multiplied.</summary>
@@ -324,7 +292,6 @@ public sealed class TweenPool
         if (kept != slot.Count)
         {
             slot.Count = kept;
-            Version++;
         }
 
         static bool Done(in Tween t, float now) =>
@@ -343,7 +310,6 @@ public sealed class TweenPool
         if (kept != slot.Count)
         {
             slot.Count = kept;
-            Version++;
         }
     }
 
@@ -373,7 +339,6 @@ public sealed class TweenPool
 
         _tweens[slot.Start + at] = tween;
         slot.Count++;
-        Version++;
     }
 
     private int Take(int capacity)
@@ -392,33 +357,5 @@ public sealed class TweenPool
         if (!_freeRanges.TryGetValue(capacity, out Stack<int>? free))
             _freeRanges[capacity] = free = new Stack<int>();
         free.Push(start);
-    }
-
-    /// <summary>
-    /// Declares this pool's shader globals (xanadu/tween.slang): the tweens and the
-    /// targets' ranges. No clocks: the shader reads its own (<c>clock</c>, <c>clock.beats</c>).
-    /// </summary>
-    private void Publish()
-    {
-        ShaderGlobals.Declare("tweens", Tween.Size, global =>
-        {
-            if (_published == Version)
-                return;
-            global.Write(_end == 0 ? new Tween[1] : _tweens.AsSpan(0, _end));
-            _published = Version;
-            WriteRanges();
-        });
-        ShaderGlobals.Declare("tweenTargets", 16, _ => { });
-    }
-
-    private void WriteRanges()
-    {
-        ShaderGlobal? ranges = ShaderGlobals.Find("tweenTargets");
-        if (ranges is null)
-            return;
-        var gpu = new GpuRange[Math.Max(1, _slotCount)];
-        for (int i = 0; i < _slotCount; i++)
-            gpu[i] = new GpuRange { Start = (uint)_slots[i].Start, Count = (uint)_slots[i].Count };
-        ranges.Write<GpuRange>(gpu);
     }
 }

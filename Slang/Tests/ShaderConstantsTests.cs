@@ -46,20 +46,6 @@ public sealed class ShaderConstantsTests
         Assert.That(constants.ExpandDefaults("[Default(nothing)] uniform float v;"), Is.EqualTo("[Default(nothing)] uniform float v;"));
     }
 
-    [Test]
-    public void InstanceUniformsReadNamedDefaults()
-    {
-        ShaderConstants.Use(ShaderConstants.FromSources([Library]));
-        try
-        {
-            InstanceUniform tint = ShaderSourceUniforms.InstanceUniforms("[Instance] [Default(colours.gold)] uniform colour tint;").Single();
-            Assert.That(tint.Default, Is.EqualTo(new Vector4(1f, 0.84f, 0f, 1f)));
-        }
-        finally
-        {
-            ShaderConstants.Use(new ShaderConstants());
-        }
-    }
 
     [Test]
     public void TheShippedLibraryNamesItsColours()
