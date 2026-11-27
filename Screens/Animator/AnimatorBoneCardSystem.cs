@@ -61,15 +61,10 @@ public sealed class AnimatorBoneCardSystem : QuerySystem<AnimatorDocument, Anima
 
     private static void Paint(Entity button, bool on)
     {
-        if (button.IsNull || !button.HasComponent<ButtonVisual>())
+        if (button.IsNull || !button.Tags.Has<ButtonVisual>())
             return;
 
         Color color = on ? Lit : UiTheme.Button;
-        ref ButtonVisual visual = ref button.GetComponent<ButtonVisual>();
-        if (visual.Normal == color)
-            return;
-
-        visual.Normal = color;
-        visual.Hover = color.Lerp(Colors.White, 0.16f);
+        UiText.SetFill(button, color);
     }
 }

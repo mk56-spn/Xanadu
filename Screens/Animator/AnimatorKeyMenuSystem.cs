@@ -130,16 +130,11 @@ public sealed class AnimatorKeyMenuSystem(IPointerInputSource pointer)
 
     private static void Tint(Entity button, bool enabled)
     {
-        if (button.IsNull || !button.HasComponent<ButtonVisual>())
+        if (button.IsNull || !button.Tags.Has<ButtonVisual>())
             return;
 
         Color target = enabled ? UiTheme.Button : Dimmed;
-        ref ButtonVisual visual = ref button.GetComponent<ButtonVisual>();
-        if (visual.Normal == target)
-            return;
-
-        visual.Normal = target;
-        visual.Hover = target.Lerp(Colors.White, 0.16f);
+        UiText.SetFill(button, target);
     }
 
 }

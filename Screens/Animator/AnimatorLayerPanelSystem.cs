@@ -77,12 +77,7 @@ public sealed class AnimatorLayerPanelSystem(IVisualItemFactory visuals)
 
         bool selected = art.IsCloth ? selection.Cloth == art.Index : selection.Attachment == art.Index;
         Color fill = selected ? Palette.Selected : UiTheme.PanelAlt;
-        ref ButtonVisual visual = ref label.GetComponent<ButtonVisual>();
-        if (visual.Normal != fill)
-        {
-            visual.Normal = fill;
-            visual.Hover = fill.Lerp(Colors.White, 0.16f);
-        }
+        UiText.SetFill(label, fill);
 
         Entity forward = row.ChildEntities[1];
         Entity back = row.ChildEntities[2];

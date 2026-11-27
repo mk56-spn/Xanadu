@@ -40,8 +40,8 @@ public sealed class UiBuilderConvenienceTests
         Entity button = ui.Button("PLAY", new Vector2(100, 32));
 
         Assert.That(button.Tags.Has<TakesInput>(), Is.True);
-        Assert.That(button.HasComponent<ButtonVisual>(), Is.True);
-        Assert.That(button.GetComponent<ButtonVisual>().Normal,
+        Assert.That(button.Tags.Has<ButtonVisual>(), Is.True);
+        Assert.That(button.GetComponent<FillColor>().Value,
             Is.EqualTo(UiTheme.Button));
     }
 

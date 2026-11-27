@@ -52,7 +52,7 @@ public sealed class UiTreeSceneTest(bool click) : SceneTest
 
     private Entity Play() =>
         Context.Entities.Query<Text>().ToEntityList().First(e =>
-            e.GetComponent<Text>().Value == "PLAY" && e.HasComponent<ButtonVisual>());
+            e.GetComponent<Text>().Value == "PLAY" && e.Tags.Has<ButtonVisual>());
 
     private static Vector2 Centre(Entity entity) => UiTransform.WorldPosition(entity, entity.GetComponent<Position>().Value);
 }

@@ -325,16 +325,9 @@ public sealed class EditorDialogSystem : QuerySystem<EditorDialog>
         int index = 0;
         foreach (Entity row in list.ChildEntities)
         {
-            if (row.HasComponent<ButtonVisual>())
+            if (row.Tags.Has<ButtonVisual>())
             {
-                ref ButtonVisual visual = ref row.GetComponent<ButtonVisual>();
-                Color normal = index == picked ? RowPicked : RowIdle;
-                if (visual.Normal != normal)
-                {
-                    visual.Normal = normal;
-                    visual.Hover = normal.Lerp(Colors.White, 0.12f);
-                    row.AddTag<Dirty>();
-                }
+                UiText.SetFill(row, index == picked ? RowPicked : RowIdle);
             }
 
             index++;

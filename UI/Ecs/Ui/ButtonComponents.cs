@@ -3,20 +3,9 @@ using Friflo.Engine.ECS;
 namespace Xanadu.Ui.Ecs.Ui;
 
 /// <summary>
-/// A hoverable, clickable button's colours. Hover and the click flash are tween
-/// layers over <see cref="Normal"/> (<see cref="UiTweenKeys.Hover"/>,
-/// <see cref="UiTweenKeys.Flash"/>); read how far hover is with
-/// <see cref="UiTween.Weight"/>.
+/// A hoverable, clickable button: its fill is drawn lit (<see cref="UiPaint.Lit"/>), so the canvas stack fades in the
+/// hover, flashes the press and greys it out under <see cref="UiDisabled"/> on the GPU, from its
+/// <see cref="Hovered"/>, <see cref="Pressed"/> and <see cref="UiDisabled"/> tags. Its colour is its
+/// <see cref="FillColor"/>, a plain colour or a theme role.
 /// </summary>
-public struct ButtonVisual(Color normal, Color hover, Color flash) : IComponent
-{
-    public Color Normal = normal;
-    public Color Hover = hover;
-    public Color Flash = flash;
-    public bool WasPressed;
-
-    public static ButtonVisual Create(Color normal) => new(
-        normal,
-        normal.Lerp(Colors.White, 0.16f),
-        Colors.White);
-}
+public struct ButtonVisual : ITag;

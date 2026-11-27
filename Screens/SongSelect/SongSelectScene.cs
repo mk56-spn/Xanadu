@@ -135,7 +135,7 @@ public static partial class SongSelectScene
         if (button.HasComponent<Text>())
             button.GetComponent<Text>().Value = visible ? label : "";
         button.AddTag<Dirty>();
-        if (visible && button.HasComponent<ButtonVisual>())
+        if (visible && button.Tags.Has<ButtonVisual>())
             UiTween.Clear(button);
     }
 
@@ -149,12 +149,6 @@ public static partial class SongSelectScene
             return;
 
         fill.Value = color;
-        if (tile.HasComponent<ButtonVisual>())
-        {
-            ref ButtonVisual visual = ref tile.GetComponent<ButtonVisual>();
-            visual.Normal = color;
-            visual.Hover = color.Lerp(Colors.White, 0.16f);
-        }
         tile.AddTag<Dirty>();
     }
 }

@@ -49,15 +49,10 @@ public sealed class AnimatorClothInspectorSystem : QuerySystem<AnimatorDocument,
     private static void SetButton(Entity button, string value, bool picking, string prompt)
     {
         UiText.Set(button, picking ? prompt : value);
-        if (button.IsNull || !button.HasComponent<ButtonVisual>())
+        if (button.IsNull || !button.Tags.Has<ButtonVisual>())
             return;
 
         Color color = picking ? PickingColor : UiTheme.Button;
-        ref ButtonVisual visual = ref button.GetComponent<ButtonVisual>();
-        if (visual.Normal == color)
-            return;
-
-        visual.Normal = color;
-        visual.Hover = color.Lerp(Colors.White, 0.16f);
+        UiText.SetFill(button, color);
     }
 }

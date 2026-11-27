@@ -25,17 +25,6 @@ namespace Xanadu.Ui.Systems.Rendering;
 /// </remarks>
 internal sealed class UiResidentSync
 {
-    private static readonly HashSet<Type> Structural =
-    [
-        typeof(Layer), typeof(VisualItem), typeof(Drawable), typeof(Rectangle), typeof(Position), typeof(Text),
-        typeof(ButtonVisual), typeof(DropdownOption), typeof(UiContainer), typeof(UiRotation), typeof(UiPose),
-        typeof(UiTweens), typeof(Opacity),
-    ];
-
-    /// <summary>Components whose value (not just presence) is structure: the z of layers and loose entities.</summary>
-    private static readonly HashSet<Type> StructuralValues = [typeof(Layer), typeof(Drawable)];
-
-    private static readonly Tags StructuralTags = MakeTags();
 
     private readonly EntityStore _store;
     private readonly ArchetypeQuery<Layer, VisualItem> _layers;
@@ -68,6 +57,9 @@ internal sealed class UiResidentSync
     private readonly List<int> _order = [];
     private readonly List<int> _z = [];
 
+    /// <summary>Entities whose state tags moved since the last sync: their paint goes again.</summary>
+    private readonly List<int> _repaint = [];
+
     public UiResidentSync(EntityStore store)
     {
         _store = store;
@@ -85,8 +77,10 @@ internal sealed class UiResidentSync
 
         store.OnTagsChanged += changed =>
         {
-            if (changed.ChangedTags.HasAny(StructuralTags))
+            if (changed.ChangedTags.HasAny(UiResidentStructure.Tags))
                 _restructure = true;
+            if (changed.ChangedTags.HasAny(UiNodePaint.StateTags))
+                _repaint.Add(changed.EntityId);
         };
         store.OnComponentAdded += Component;
         store.OnComponentRemoved += Component;
@@ -98,7 +92,7 @@ internal sealed class UiResidentSync
     private void Component(ComponentChanged changed)
     {
         Type type = changed.ComponentType.Type;
-        if (changed.Action == ComponentChangedAction.Update ? StructuralValues.Contains(type) : Structural.Contains(type))
+        if (changed.Action == ComponentChangedAction.Update ? UiResidentStructure.Values.Contains(type) : UiResidentStructure.Components.Contains(type))
             _restructure = true;
     }
 
@@ -125,11 +119,30 @@ internal sealed class UiResidentSync
             timing.Begin(MountStep.Restructure);
             _restructure = false;
             Restructure(tree);
-            return;
+        }
+        else
+        {
+            timing.Begin(MountStep.Scan);
+            Scan(tree);
         }
 
-        timing.Begin(MountStep.Scan);
-        Scan(tree);
+        Repaint(tree);
+    }
+
+    private void Repaint(IResidentTree tree)
+    {
+        foreach (int id in _repaint)
+        {
+            int slot = SlotOf(id);
+            if (slot < 0)
+                continue;
+
+            ResidentNode node = _sent[slot];
+            node.Paint = UiNodePaint.Next(_entityOf[slot], node.Paint, node.Paint.Theme);
+            Send(tree, slot, node);
+        }
+
+        _repaint.Clear();
     }
 
     // ---- Structure ----------------------------------------------------------
@@ -158,15 +171,16 @@ internal sealed class UiResidentSync
                 continue;
 
             int z = layer.GetComponent<Layer>().ZIndex;
-            int slot = Place(tree, layer, LayerNode(layer), z);
+            uint theme = UiNodePaint.ThemeOf(layer, 0);
+            int slot = Place(tree, layer, UiResidentStructure.LayerNode(layer), z, theme);
             foreach (Entity child in layer.ChildEntities)
-                Walk(tree, child, slot, z, slot, z);
+                Walk(tree, child, slot, z, slot, z, theme);
 
             // Loose entities hang under the first layer of their z.
             if (placed.Add(z) && _loose.TryGetValue(z, out List<Entity>? loose))
             {
                 foreach (Entity entity in loose)
-                    Walk(tree, entity, slot, z, slot, z);
+                    Walk(tree, entity, slot, z, slot, z, theme);
             }
         }
 
@@ -182,36 +196,38 @@ internal sealed class UiResidentSync
             System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_z));
     }
 
-    private void Walk(IResidentTree tree, Entity entity, int parent, int parentZ, int layer, int layerZ)
+    private void Walk(IResidentTree tree, Entity entity, int parent, int parentZ, int layer, int layerZ, uint theme)
     {
+        theme = UiNodePaint.ThemeOf(entity, theme);
         if (!entity.Enabled || entity.Tags.Has<CanvasHidden>() || entity.HasComponent<Layer>())
             return;
 
-        if (!IsDrawn(entity))
+        if (!UiResidentStructure.IsDrawn(entity))
         {
             // Its children hang under the layer, as they would without it.
             foreach (Entity child in entity.ChildEntities)
-                Walk(tree, child, layer, layerZ, layer, layerZ);
+                Walk(tree, child, layer, layerZ, layer, layerZ, theme);
             return;
         }
 
         int z = parentZ + UiCanvasMount.LocalZIndex(entity);
-        int slot = Place(tree, entity, EntityNode(entity, parent), z);
+        int slot = Place(tree, entity, UiResidentStructure.EntityNode(entity, parent), z, theme);
         foreach (Entity child in entity.ChildEntities)
-            Walk(tree, child, slot, z, layer, layerZ);
+            Walk(tree, child, slot, z, layer, layerZ, theme);
     }
 
     /// <summary>The entity's slot (made, or remade when its item changed), its node sent if it changed, and its place in the order.</summary>
-    private int Place(IResidentTree tree, Entity entity, in ResidentNode node, int z)
+    private int Place(IResidentTree tree, Entity entity, ResidentNode node, int z, uint theme)
     {
         Handle item = entity.GetComponent<VisualItem>().Value;
-        int slot = SlotOf(entity);
+        int slot = SlotOf(entity.Id);
         if (slot >= 0 && _itemOf[slot] != item)
         {
             Drop(tree, slot);
             slot = -1;
         }
 
+        node.Paint = UiNodePaint.Next(entity, slot >= 0 ? _sent[slot].Paint : ResidentPaint.Rest(theme), theme);
         if (slot < 0)
         {
             slot = tree.Add(item);
@@ -250,7 +266,7 @@ internal sealed class UiResidentSync
         tree.Remove(slot);
     }
 
-    private int SlotOf(Entity entity) => entity.Id < _slotOf.Length ? _slotOf[entity.Id] : -1;
+    private int SlotOf(int id) => id < _slotOf.Length ? _slotOf[id] : -1;
 
     private void Grow(int slot)
     {
@@ -278,45 +294,6 @@ internal sealed class UiResidentSync
 
         _sent[slot] = node;
         tree.Set(slot, node);
-    }
-
-    private static ResidentNode LayerNode(Entity layer) => new()
-    {
-        Parent = ResidentTree.NoParent,
-        Local = Transform2D.Identity,
-        Opacity = layer.TryGetComponent(out Opacity fade) ? fade.Value : 1f,
-    };
-
-    private static ResidentNode EntityNode(Entity entity, int parent)
-    {
-        bool clips = entity.TryGetComponent(out UiContainer container) && container.Clip;
-        return new ResidentNode
-        {
-            Parent = parent,
-            Local = UiTransform.Local(entity, entity.GetComponent<Position>().Value),
-            Opacity = Math.Clamp(UiTween.Pose(entity).Opacity, 0f, 1f),
-            Clips = clips,
-            Clip = clips ? entity.GetComponent<Rectangle>().Bounds : default,
-        };
-    }
-
-    private static bool IsDrawn(Entity entity) =>
-        entity.HasComponent<VisualItem>() && entity.HasComponent<Drawable>() &&
-        entity.HasComponent<Rectangle>() && entity.HasComponent<Position>();
-
-    private static Tags MakeTags()
-    {
-        var tags = new Tags();
-        tags.Add<Disabled>();
-        tags.Add<CanvasHidden>();
-        tags.Add<UiBackground>();
-        tags.Add<DropdownListPanel>();
-        tags.Add<UiOverlayItem>();
-        tags.Add<UiOverlay>();
-        tags.Add<UiSliderFill>();
-        tags.Add<UiRaised>();
-        tags.Add<TakesInput>();
-        return tags;
     }
 
     // ---- Values -------------------------------------------------------------
@@ -424,8 +401,12 @@ internal sealed class UiResidentSync
         public void Execute(ref Layer layer, ref VisualItem visual, int id)
         {
             int slot = id < Sync._slotOf.Length ? Sync._slotOf[id] : -1;
-            if (slot >= 0)
-                Sync.Send(Tree, slot, LayerNode(Sync._store.GetEntityById(id)));
+            if (slot < 0)
+                return;
+
+            ResidentNode node = UiResidentStructure.LayerNode(Sync._store.GetEntityById(id));
+            node.Paint = Sync._sent[slot].Paint;
+            Sync.Send(Tree, slot, node);
         }
     }
 

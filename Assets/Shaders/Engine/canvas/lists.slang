@@ -25,6 +25,7 @@ struct Placing
     float4 clip;    // pixels: min x, y, max x, y
     uint4 range;    // first in the pool, count, first out, first texture slot
     uint4 more;     // flags, first pre-pass slot, unused, depth base
+    uint4 paint;    // theme, state, hover start, press start (float bits): ResidentPaint
 };
 
 /// A resident tree's slot: its node (place, fade, the cut it gives its children) and its item's own.
@@ -38,6 +39,7 @@ struct TreeNode
     float4 itemTint;
     float4 itemClip;
     uint4 info;         // parent (in the tree), flags, pool start, count
+    uint4 paint;        // theme, state, hover start, press start (float bits)
 };
 
 /// A changed slot, by its place in `nodes`.
@@ -87,6 +89,9 @@ List<TreeNode> nodes;
 [Host] List<uint> runSlots;
 [Host] List<TreePiece> pieces;
 [Host] List<TreeMount> trees;
+/// Every theme's paints (UI/Ecs/Ui/UiPaint.cs, Table): `paintStride` rows a theme, each its colour at rest then on a
+/// picked node; a theme's last row is its motion (hover lift, greyed-out darkening, hover seconds, flash seconds).
+[Host] List<float4> paints;
 
 /// The frame's primitives in pixels and draw order, and the pre-pass slots (a plain opaque rect cut to its clip, or a skip).
 List<Drawn> placed;
@@ -98,6 +103,8 @@ List<Drawn> opaque;
 [Default(0)] uniform uint treeCount;
 /// The CPU's instances and the drawn trees' after them.
 [Default(0)] uniform uint instanceCount;
+/// Rows of `paints` per theme.
+[Default(1)] uniform uint paintStride;
 
 static const uint NoParent = 0xFFFFFFFF;
 static const uint NodeClips = 1, NodeItemClips = 2, NodeHidden = 4;

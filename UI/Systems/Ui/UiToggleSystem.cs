@@ -45,17 +45,9 @@ public sealed class ToggleSystem : QuerySystem<Toggle, Text>
                 Buffer.AddTag<Dirty>(id);
             }
 
-            if (entity.HasComponent<ButtonVisual>())
+            if (entity.Tags.Has<ButtonVisual>())
             {
-                ref ButtonVisual visual = ref entity.GetComponent<ButtonVisual>();
-                Color normal = toggle.Value ? toggle.OnColor : toggle.OffColor;
-                if (visual.Normal != normal)
-                {
-                    visual.Normal = normal;
-                    visual.Hover = normal.Lerp(Colors.White, 0.16f);
-                    visual.Flash = Colors.White;
-                    Buffer.AddTag<Dirty>(id);
-                }
+                UiText.SetFill(entity, toggle.Value ? toggle.OnColor : toggle.OffColor, Buffer);
             }
         }
     }

@@ -96,15 +96,10 @@ public sealed class UiTreeSystem : QuerySystem<UiTree>
 
     private static void Highlight(Entity label, bool selected)
     {
-        if (!label.HasComponent<ButtonVisual>())
+        if (!label.Tags.Has<ButtonVisual>())
             return;
 
         Color target = selected ? UiTheme.Selected : UiTheme.PanelAlt;
-        ref ButtonVisual visual = ref label.GetComponent<ButtonVisual>();
-        if (visual.Normal == target)
-            return;
-
-        visual.Normal = target;
-        visual.Hover = target.Lerp(Colors.White, 0.16f);
+        UiText.SetFill(label, target);
     }
 }

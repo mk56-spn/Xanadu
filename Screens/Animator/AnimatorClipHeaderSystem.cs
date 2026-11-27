@@ -73,15 +73,10 @@ public sealed class AnimatorClipHeaderSystem : QuerySystem<AnimatorDocument, Ani
         string label = loop ? "LOOP ON" : "LOOP OFF";
         UiText.Set(button, label);
 
-        if (!button.HasComponent<ButtonVisual>())
+        if (!button.Tags.Has<ButtonVisual>())
             return;
 
         Color target = loop ? LoopOn : LoopOff;
-        ref ButtonVisual visual = ref button.GetComponent<ButtonVisual>();
-        if (visual.Normal == target)
-            return;
-
-        visual.Normal = target;
-        visual.Hover = target.Lerp(Colors.White, 0.16f);
+        UiText.SetFill(button, target);
     }
 }

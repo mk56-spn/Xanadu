@@ -121,5 +121,6 @@ void resolve(uint i)
     placing.clip = clip;
     placing.range = uint4(n.info.z, n.info.w, piece.outBase + e.out, tree.more.y + e.slotBase);
     placing.more = uint4(AllowOpaque | ResidentSlots, piece.opaqueBase + e.out, 0, piece.depthBase + e.out);
+    placing.paint = n.paint;
     instances[tree.bases.w + (i - tree.bases.y)] = placing;
 }

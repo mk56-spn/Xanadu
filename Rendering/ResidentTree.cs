@@ -192,6 +192,7 @@ internal sealed class HostResidentTree(CanvasTree canvas) : IResidentTree
             r.Clip = new Vector4(node.Clip.Position.X, node.Clip.Position.Y, node.Clip.End.X, node.Clip.End.Y);
             r.Parent = node.Parent < 0 ? GpuResidentNode.NoParent : (uint)node.Parent;
             r.Flags = node.Clips ? GpuResidentNode.Clips : 0;
+            r.Paint = GpuPaint.Of(node.Paint);
             if (item is null)
             {
                 r.Flags |= GpuResidentNode.Hidden;

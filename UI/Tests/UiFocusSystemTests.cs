@@ -220,7 +220,7 @@ public sealed class UiFocusSystemTests
             Colors.Blue,
             label,
             takesInput: true);
-        button.AddComponent(ButtonVisual.Create(Colors.Blue));
+        button.AddTag<ButtonVisual>();
         return button;
     }
 

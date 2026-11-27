@@ -48,7 +48,7 @@ public sealed class InputSystem : QuerySystem<Rectangle, Drawable, Position>
         CommandBuffer buffer = CommandBuffer;
 
         Entity? hoverTarget = target is { } hoverCandidate &&
-                              (hoverCandidate.HasComponent<ButtonVisual>() ||
+                              (hoverCandidate.Tags.Has<ButtonVisual>() ||
                                hoverCandidate.HasComponent<UiTooltip>())
             ? hoverCandidate
             : null;

@@ -113,12 +113,7 @@ public sealed class EasePickerSystem : QuerySystem<EasePicker>
         {
             bool on = current == preset;
             Color target = on ? EasePickerPanel.Lit : EasePickerPanel.Cell;
-            ref ButtonVisual visual = ref cell.GetComponent<ButtonVisual>();
-            if (visual.Normal == target)
-                continue;
-
-            visual.Normal = target;
-            visual.Hover = target.Lerp(Colors.White, 0.16f);
+            UiText.SetFill(cell, target);
         }
     }
 
@@ -129,7 +124,7 @@ public sealed class EasePickerSystem : QuerySystem<EasePicker>
         float best = 0.5f;
         foreach ((Entity cell, EasePreset preset, _) in cells)
         {
-            float amount = UiTween.Weight(cell, UiTweenKeys.Hover);
+            float amount = cell.Tags.Has<Hovered>() ? 1f : 0f;
             if (amount > best)
             {
                 best = amount;

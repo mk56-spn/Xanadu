@@ -26,7 +26,7 @@ public static class EditorWarningPopup
         panel.Rect(Palette.DangerDark, "WARNING", new Vector2(400, 26));
         Entity message = panel.Rect(Palette.DangerSurfaceAlt, EditorWarnings.NoSongMessage, new Vector2(400, 48)).Entity;
         Entity button = panel.Rect(Palette.WarningDeep, "OK", new Vector2(120, 34)).Input()
-            .With(ButtonVisual.Create(Palette.WarningDeep)).Entity;
+            .Tag<ButtonVisual>().Entity;
 
         panel.With(new WarningPopup(message, button));
         Entity popup = panel.Entity;

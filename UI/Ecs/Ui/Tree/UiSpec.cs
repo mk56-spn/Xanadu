@@ -70,8 +70,8 @@ public abstract class UiSpec(
         if (cmd is { } command)
         {
             node.Input().With(command);
-            if (!node.Entity.HasComponent<ButtonVisual>())
-                node.With(ButtonVisual.Create(default));
+            if (!node.Entity.Tags.Has<ButtonVisual>())
+                node.Tag<ButtonVisual>();
         }
 
         switch (tone)

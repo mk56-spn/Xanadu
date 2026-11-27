@@ -147,6 +147,7 @@ internal sealed class StepBuilder(CanvasFrame frame, CanvasPipelines pipelines, 
                 Flags = PlacedPrimitives.AllowOpaque,
                 OpaqueBase = job.OpaqueStart + (uint)(_placed.PlacedCount - jobFirst),
                 DepthBase = sequence,
+                Paint = item is { ResidentOwner: { } owner, ResidentSlot: >= 0 } ? GpuPaint.Of(owner.NodeAt(item.ResidentSlot).Paint) : GpuPaint.Rest,
             });
             _placed.PlacedCount += count;
         }

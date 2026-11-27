@@ -108,7 +108,7 @@ public sealed class UiFocusSystem : QuerySystem<Rectangle, Drawable, Position>
         if (entity.Tags.Has<UiDisabled>())
             return false;
 
-        return entity.HasComponent<ButtonVisual>() ||
+        return entity.Tags.Has<ButtonVisual>() ||
                entity.HasComponent<TextField>() ||
                entity.HasComponent<Toggle>() ||
                entity.HasComponent<Dropdown>() ||
@@ -262,7 +262,7 @@ public sealed class UiFocusSystem : QuerySystem<Rectangle, Drawable, Position>
         }
 
         bool activatable =
-            entity.HasComponent<ButtonVisual>() ||
+            entity.Tags.Has<ButtonVisual>() ||
             entity.HasComponent<Toggle>() ||
             entity.HasComponent<Dropdown>();
         if (!activatable)

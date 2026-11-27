@@ -64,19 +64,12 @@ public sealed class EditorNoteTypeBarSystem : QuerySystem<UiCommand>
         bool selected,
         CommandBuffer buffer)
     {
-        if (!swatch.HasComponent<ButtonVisual>())
+        if (!swatch.Tags.Has<ButtonVisual>())
             return;
 
         Color color = PlayfieldColors.ColorFor(action);
         Color normal = selected ? color : Dimmed(color);
-        ref ButtonVisual visual = ref swatch.GetComponent<ButtonVisual>();
-        if (visual.Normal == normal)
-            return;
-
-        visual.Normal = normal;
-        visual.Hover = color.Lerp(Colors.White, 0.16f);
-        visual.Flash = Colors.White;
-        buffer.AddTag<Dirty>(swatch.Id);
+        UiText.SetFill(swatch, normal, buffer);
     }
 
     /// <summary>The box's outline takes the picked key's colour, so the choice reads at a glance.</summary>

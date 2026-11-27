@@ -262,9 +262,9 @@ public sealed partial class UiTreeOverlaySystem
             string stack = container.Columns > 0
                 ? $"GRID {container.Columns}"
                 : container.Direction == StackDirection.Vertical ? "COLUMN" : "ROW";
-            return entity.HasComponent<ButtonVisual>() ? stack + " BUTTON" : stack;
+            return entity.Tags.Has<ButtonVisual>() ? stack + " BUTTON" : stack;
         }
-        if (entity.HasComponent<ButtonVisual>())
+        if (entity.Tags.Has<ButtonVisual>())
             return "BUTTON";
 
         Archetype archetype = entity.Archetype;

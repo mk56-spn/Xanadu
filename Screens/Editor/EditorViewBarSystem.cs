@@ -116,16 +116,10 @@ public sealed class EditorViewBarSystem : QuerySystem<EditorViewBar, Playhead, P
 
     private static void Tint(Entity button, Color color, CommandBuffer buffer)
     {
-        if (button.IsNull || !button.HasComponent<ButtonVisual>())
+        if (button.IsNull || !button.Tags.Has<ButtonVisual>())
             return;
 
-        ref ButtonVisual visual = ref button.GetComponent<ButtonVisual>();
-        if (visual.Normal == color)
-            return;
-
-        visual.Normal = color;
-        visual.Hover = color.Lerp(Colors.White, 0.16f);
-        buffer.AddTag<Dirty>(button.Id);
+        UiText.SetFill(button, color, buffer);
     }
 
     private readonly record struct RunBar(EntityStore Store, CommandBuffer Buffer, ButtonPress Presses, Vector2 Pointer, bool JustPressed) : IEachEntity<EditorViewBar, Playhead, PlayfieldView>

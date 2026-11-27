@@ -182,7 +182,7 @@ public sealed partial class UiBuilder(EntityStore entities, IVisualItemFactory v
             value,
             takesInput: true);
         button.AddComponent(new TextStyle(fontSize, UiTheme.Text));
-        button.AddComponent(ButtonVisual.Create(normal));
+        button.AddTag<ButtonVisual>();
         return button;
     }
 
@@ -277,7 +277,7 @@ public sealed partial class UiBuilder(EntityStore entities, IVisualItemFactory v
             option.AddComponent(new TextStyle(
                 UiTheme.FontSize,
                 UiTheme.Text));
-            option.AddComponent(ButtonVisual.Create(optionFill));
+            option.AddTag<ButtonVisual>();
             option.AddComponent(new DropdownOption(button, i));
             optionEntities.Add(option);
         }

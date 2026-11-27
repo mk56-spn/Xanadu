@@ -132,18 +132,13 @@ public sealed class AnimatorHierarchySystem(
         string label = current.ToUpperInvariant();
         UiText.Set(button, label);
 
-        foreach (Entity option in Query.Store.Query<Intent, ButtonVisual, DropdownOption>().WithDisabled().ToEntityList())
+        foreach (Entity option in Query.Store.Query<Intent, DropdownOption>().AllTags(Tags.Get<ButtonVisual>()).WithDisabled().ToEntityList())
         {
             if (!option.TryGetIntent(out PlayClip clip))
                 continue;
 
             Color target = clip.Clip == current ? Selected : UiTheme.DropdownOption;
-            ref ButtonVisual visual = ref option.GetComponent<ButtonVisual>();
-            if (visual.Normal == target)
-                continue;
-
-            visual.Normal = target;
-            visual.Hover = target.Lerp(Colors.White, 0.16f);
+            UiText.SetFill(option, target);
         }
     }
 

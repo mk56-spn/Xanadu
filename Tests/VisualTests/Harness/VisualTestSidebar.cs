@@ -334,7 +334,6 @@ public sealed class VisualTestSidebar : IDisposable
             return;
 
         fill.Value = color;
-        entity.AddComponent(ButtonVisual.Create(color));
         entity.AddTag<Dirty>();
     }
 

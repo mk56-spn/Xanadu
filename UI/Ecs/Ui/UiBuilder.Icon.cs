@@ -64,7 +64,7 @@ public sealed partial class UiBuilder
             ImageEntity(Vector2.Zero, new Vector2(side, side), texture);
         }
 
-        button.AddComponent(ButtonVisual.Create(normal));
+        button.AddTag<ButtonVisual>();
         End();
         return button;
     }

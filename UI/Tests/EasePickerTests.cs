@@ -141,8 +141,8 @@ public sealed class EasePickerTests : EcsSystemTest
 
         Assert.That(_host.Picks, Is.EqualTo(new[] { EasePreset.ElasticOut }));
         Assert.That(_host.Open, Is.True, "the picker stays open");
-        Assert.That(Cell(EasePreset.ElasticOut).GetComponent<ButtonVisual>().Normal, Is.EqualTo(EasePickerPanel.Lit));
-        Assert.That(Cell(EasePreset.Linear).GetComponent<ButtonVisual>().Normal, Is.EqualTo(EasePickerPanel.Cell));
+        Assert.That(Cell(EasePreset.ElasticOut).GetComponent<FillColor>().Value, Is.EqualTo(EasePickerPanel.Lit));
+        Assert.That(Cell(EasePreset.Linear).GetComponent<FillColor>().Value, Is.EqualTo(EasePickerPanel.Cell));
         Assert.That(Parts.Name.GetComponent<Text>().Value, Is.EqualTo("ELASTIC OUT"));
     }
 

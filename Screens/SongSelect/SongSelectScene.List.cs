@@ -114,7 +114,7 @@ public static partial class SongSelectScene
                 .Input()
                 .Pad(RowPadding)
                 .Main(StackMainAlignment.Start)
-                .With(ButtonVisual.Create(RowColor))
+                .Tag<ButtonVisual>()
                 .With(new ListIndex(-1)).Tag<SongSelectTile>()
                 .Chamfer(RowChamfer)
                 .Border(Fade(RowBorderColor, RowOpacity), RowBorder);

@@ -74,6 +74,18 @@ public sealed record UiThemeRoles
 
     /// <summary>A surface tinted with category <paramref name="index"/>, and the text that reads on it.</summary>
     public UiTone CategoryTone(int index) => new(Surface.Lerp(Category(index), CategoryTint), Text);
+
+    /// <summary>How far a hovered control's fill moves towards white.</summary>
+    public float HoverLift { get; init; } = 0.16f;
+
+    /// <summary>How much a greyed-out control's fill darkens.</summary>
+    public float DisabledDarken { get; init; } = 0.55f;
+
+    /// <summary>A whole hover fade, out to in; turning round mid-way takes its share.</summary>
+    public float HoverSeconds { get; init; } = 1f / 12f;
+
+    /// <summary>The white flash of a press, fading out.</summary>
+    public float FlashSeconds { get; init; } = 0.12f;
 }
 
 /// <summary>
@@ -128,6 +140,16 @@ public static class UiThemes
     };
 
     public static UiThemeRoles Default => Tools;
+
+    /// <summary>Every theme, in the GPU table's order (<see cref="UiPaint.Table"/>); the first is the default.</summary>
+    public static readonly UiThemeRoles[] All = [Tools, Menu, Hud];
+
+    /// <summary><paramref name="roles"/>' row in the GPU table.</summary>
+    public static int IndexOf(UiThemeRoles roles)
+    {
+        int index = Array.IndexOf(All, roles);
+        return index >= 0 ? index : throw new ArgumentException($"theme {roles.Name} isn't in UiThemes.All", nameof(roles));
+    }
 
     /// <summary>The theme in force at <paramref name="entity"/>: its own, else its nearest themed ancestor's.</summary>
     public static UiThemeRoles Of(Entity entity)

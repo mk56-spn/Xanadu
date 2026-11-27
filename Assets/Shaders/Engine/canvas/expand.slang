@@ -21,6 +21,46 @@ uint2 packColour(float4 c)
 
 bool whole(float v) { return abs(v - round(v)) < 1e-3; }
 
+static const uint StateHovered = 1, StatePicked = 2, StateDisabled = 4;
+
+/// A recorded colour as drawn (UI/Ecs/Ui/UiPaint.cs): a plain one as it is; a role from the node's theme, at rest or
+/// picked; and a lit one (a role or a colour) faded towards white while hovered, flashed white on a press, or darkened
+/// while greyed out, all from the node's state and the frame's clock.
+float4 painted(float4 c, uint4 paint)
+{
+    if (c.a > -0.5)
+        return c;
+
+    uint row = paint.x * paintStride * 2;
+    bool lit = true;
+    if (c.a > -1.5)
+    {
+        lit = c.b > 0.5;
+        float alpha = c.g;
+        c = paints[row + uint(round(c.r)) * 2 + ((paint.y & StatePicked) != 0 ? 1 : 0)];
+        c.a *= alpha;
+    }
+    else
+    {
+        c.a = -2.0 - c.a;
+    }
+
+    if (!lit)
+        return c;
+
+    float4 motion = paints[row + (paintStride - 1) * 2];
+    if ((paint.y & StateDisabled) != 0)
+        return float4(c.rgb * (1.0 - motion.y), c.a);
+
+    float since = saturate((time - asfloat(paint.z)) / max(motion.z, 1e-4));
+    float hover = (paint.y & StateHovered) != 0 ? since : 1.0 - since;
+    c = lerp(c, float4(1.0), motion.x * hover);
+    float flash = 1.0 - saturate((time - asfloat(paint.w)) / max(motion.w, 1e-4));
+    return lerp(c, float4(1.0), flash);
+}
+
+uint2 paintedPack(uint rg, uint ba, uint4 paint, float4 tint) { return packColour(painted(unpackColour(rg, ba), paint) * tint); }
+
 [Pass(groups: instanceCount)]
 void expand(uint i)
 {
@@ -51,9 +91,9 @@ void expand(uint i)
             hi = centre + reach;
         }
 
-        p.colours.xy = packColour(unpackColour(p.colours.x, p.colours.y) * at.tint);
-        p.colours.zw = packColour(unpackColour(p.colours.z, p.colours.w) * at.tint);
-        p.more.xy = packColour(unpackColour(p.more.x, p.more.y) * at.tint);
+        p.colours.xy = paintedPack(p.colours.x, p.colours.y, at.paint, at.tint);
+        p.colours.zw = paintedPack(p.colours.z, p.colours.w, at.paint, at.tint);
+        p.more.xy = paintedPack(p.more.x, p.more.y, at.paint, at.tint);
         p.clip = at.clip;
         p.extra = float4(1.0 - float(at.more.w + k + 1) * DepthStep, 0, 0, 0);
         uint local = p.more.w;

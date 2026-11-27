@@ -184,7 +184,7 @@ public sealed class InputSystemTests : EcsSystemTest
             tags);
 
         if (button)
-            entity.AddComponent(ButtonVisual.Create(Colors.Gray));
+            entity.AddTag<ButtonVisual>();
 
         return entity;
     }

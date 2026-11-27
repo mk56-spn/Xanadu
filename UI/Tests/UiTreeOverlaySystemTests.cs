@@ -50,7 +50,7 @@ public sealed class UiTreeOverlaySystemTests : EcsSystemTest
             new Rectangle(new Rect2(-25, -10, 50, 20)),
             new Drawable(0),
             new Text(label),
-            new ButtonVisual(Colors.Red, Colors.Red, Colors.White));
+            Tags.Get<ButtonVisual>());
         parent.AddChild(button);
         return button;
     }
@@ -206,8 +206,6 @@ public sealed class UiTreeOverlaySystemTests : EcsSystemTest
         Press(Command(UiTreeCommand.PickHere));
 
         string[] texts = Props();
-        Assert.That(texts, Does.Contain("▪ ButtonVisual"));
-        Assert.That(texts, Does.Contain("    Hover"));
         Assert.That(texts, Does.Contain("▪ Text"));
     }
 

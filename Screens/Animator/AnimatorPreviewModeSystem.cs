@@ -159,15 +159,9 @@ public sealed class AnimatorPreviewModeSystem : QuerySystem<AnimatorPreviewMode,
 
     private static void Tint(Entity button, Color color)
     {
-        if (button.IsNull || !button.HasComponent<ButtonVisual>())
+        if (button.IsNull || !button.Tags.Has<ButtonVisual>())
             return;
 
-        ref ButtonVisual visual = ref button.GetComponent<ButtonVisual>();
-        if (visual.Normal == color)
-            return;
-
-        visual.Normal = color;
-        visual.Hover = color.Lerp(Colors.White, 0.16f);
-        button.AddTag<Dirty>();
+        UiText.SetFill(button, color);
     }
 }

@@ -1,0 +1,126 @@
+using System.Numerics;
+
+namespace Xanadu.Ui.Ecs.Ui;
+
+/// <summary>
+/// What a recorded colour can be: a plain colour, or a <b>paint</b> the canvas
+/// stack resolves on the GPU (Assets/Shaders/Engine/canvas/expand.slang). A
+/// <see cref="Role"/> names a slot of the theme in force at the drawn node, so a
+/// theme switch or a node turning picked restyles nothing on the CPU; a
+/// <see cref="Lit"/> colour takes the node's hover, press and greyed-out looks.
+/// </summary>
+/// <remarks>
+/// A paint rides in the colour itself, so every canvas call carries it unchanged:
+/// alpha −1 is a role (slot in red, alpha in green, lit in blue), alpha −2 − a is
+/// a lit colour of alpha a. Nothing on the CPU mixes them: only plain colours
+/// take arithmetic.
+/// </remarks>
+public static class UiPaint
+{
+    /// <summary>The theme's colours, as the GPU table holds them; a role names one.</summary>
+    public enum Slot
+    {
+        PrimaryFill, PrimaryOn, SecondaryFill, SecondaryOn, QuietFill, QuietOn, DangerFill, DangerOn,
+        ChosenFill, ChosenOn, Surface, Backing, Edge, Text, TextDim, Accent, Inset, Good, Warn, Bad, Category0,
+
+        /// <summary>The surface tinted with each category, as <see cref="UiThemeRoles.CategoryTone"/> gives.</summary>
+        CategoryTone0 = Category0 + Categories,
+    }
+
+    /// <summary>Category slots after <see cref="Slot.Category0"/>; a theme's categories wrap round to fit.</summary>
+    public const int Categories = 10;
+
+    /// <summary>Paints per theme, the motion row included: the stride of the GPU table.</summary>
+    public const int Stride = (int)Slot.CategoryTone0 + Categories + 1;
+
+    /// <summary>The theme's <paramref name="slot"/>, at <paramref name="alpha"/>.</summary>
+    public static Color Role(Slot slot, float alpha = 1f) => new((float)slot, alpha, 0f, -1f);
+
+    /// <summary>Category <paramref name="index"/> (wrapping) of the theme in force.</summary>
+    public static Color Category(int index) => Role(Slot.Category0 + Wrap(index));
+
+    /// <summary>The surface tinted with category <paramref name="index"/> (wrapping).</summary>
+    public static Color CategoryTone(int index) => Role(Slot.CategoryTone0 + Wrap(index));
+
+    private static int Wrap(int index) => ((index % Categories) + Categories) % Categories;
+
+    /// <summary><paramref name="paint"/>, taking the hover, press and greyed-out looks of the node it draws on.</summary>
+    public static Color Lit(Color paint) =>
+        IsRole(paint) ? new Color(paint.R, paint.G, 1f, -1f) : paint.A < 0f ? paint : new Color(paint.R, paint.G, paint.B, -2f - paint.A);
+
+    public static bool IsRole(Color c) => c.A is > -1.5f and < -0.5f;
+
+    public static bool IsPaint(Color c) => c.A < -0.5f;
+
+    /// <summary><paramref name="paint"/> as plain colour under <paramref name="theme"/>, at rest: for CPU-drawn paths the GPU table doesn't reach.</summary>
+    public static Color Resolve(Color paint, UiThemeRoles theme)
+    {
+        if (!IsPaint(paint))
+            return paint;
+        if (!IsRole(paint))
+            return new Color(paint.R, paint.G, paint.B, -2f - paint.A);
+
+        Color c = Rest(theme, (Slot)(int)MathF.Round(paint.R));
+        c.A *= paint.G;
+        return c;
+    }
+
+    /// <summary>
+    /// Every built-in theme's table, <see cref="Stride"/> rows each of two colours: at rest, and on a picked node. The
+    /// last row of a theme is its motion: hover lift, greyed-out darkening, hover seconds, flash seconds.
+    /// </summary>
+    public static Vector4[] Table()
+    {
+        var rows = new Vector4[UiThemes.All.Length * Stride * 2];
+        for (int t = 0; t < UiThemes.All.Length; t++)
+        {
+            UiThemeRoles theme = UiThemes.All[t];
+            int at = t * Stride * 2;
+            for (int s = 0; s < Stride - 1; s++)
+            {
+                rows[at + s * 2] = V(Rest(theme, (Slot)s));
+                rows[at + s * 2 + 1] = V(Picked(theme, (Slot)s));
+            }
+
+            rows[at + (Stride - 1) * 2] = new Vector4(theme.HoverLift, theme.DisabledDarken, theme.HoverSeconds, theme.FlashSeconds);
+        }
+
+        return rows;
+    }
+
+    private static Color Rest(UiThemeRoles t, Slot slot) => slot switch
+    {
+        Slot.PrimaryFill => t.Primary.Fill,
+        Slot.PrimaryOn => t.Primary.On,
+        Slot.SecondaryFill => t.Secondary.Fill,
+        Slot.SecondaryOn => t.Secondary.On,
+        Slot.QuietFill => t.Quiet.Fill,
+        Slot.QuietOn => t.Quiet.On,
+        Slot.DangerFill => t.Danger.Fill,
+        Slot.DangerOn => t.Danger.On,
+        Slot.ChosenFill => t.Chosen.Fill,
+        Slot.ChosenOn => t.Chosen.On,
+        Slot.Surface => t.Surface,
+        Slot.Backing => t.Backing,
+        Slot.Edge => t.Edge,
+        Slot.Text => t.Text,
+        Slot.TextDim => t.TextDim,
+        Slot.Accent => t.Accent,
+        Slot.Inset => t.Inset,
+        Slot.Good => t.Good,
+        Slot.Warn => t.Warn,
+        Slot.Bad => t.Bad,
+        >= Slot.CategoryTone0 => t.CategoryTone(slot - Slot.CategoryTone0).Fill,
+        _ => t.Category(slot - Slot.Category0),
+    };
+
+    /// <summary>What a slot shows on a picked node: a secondary action turns chosen, the rest stay.</summary>
+    private static Color Picked(UiThemeRoles t, Slot slot) => slot switch
+    {
+        Slot.SecondaryFill => t.Chosen.Fill,
+        Slot.SecondaryOn => t.Chosen.On,
+        _ => Rest(t, slot),
+    };
+
+    private static Vector4 V(Color c) => new(c.R, c.G, c.B, c.A);
+}

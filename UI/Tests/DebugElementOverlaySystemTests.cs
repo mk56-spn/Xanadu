@@ -20,7 +20,7 @@ public sealed class DebugElementOverlaySystemTests
         store.CreateEntity(
             new Position(new Vector2(100, 100)),
             new Rectangle(new Rect2(-25, -20, 50, 40)),
-            new ButtonVisual(Colors.Red, Colors.Red, Colors.White));
+            Tags.Get<ButtonVisual>());
         Entity panel = store.CreateEntity(
             new Position(new Vector2(300, 200)),
             new Rectangle(new Rect2(-100, -80, 200, 160)),
@@ -48,11 +48,11 @@ public sealed class DebugElementOverlaySystemTests
         Entity picked = store.CreateEntity(
             new Position(new Vector2(100, 100)),
             new Rectangle(new Rect2(-25, -20, 50, 40)),
-            new ButtonVisual(Colors.Red, Colors.Red, Colors.White));
+            Tags.Get<ButtonVisual>());
         store.CreateEntity(
             new Position(new Vector2(100, 100)),
             new Rectangle(new Rect2(-10, -10, 20, 20)),
-            new ButtonVisual(Colors.Red, Colors.Red, Colors.White));
+            Tags.Get<ButtonVisual>());
         picked.AddTag<UiTreeOverlaySelected>();
 
         var canvas = new RecordingCanvas();

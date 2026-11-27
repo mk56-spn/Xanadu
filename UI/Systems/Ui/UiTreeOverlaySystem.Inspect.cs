@@ -62,11 +62,11 @@ public sealed partial class UiTreeOverlaySystem
     {
         if (entity.TryGetComponent(out Text text) && !string.IsNullOrWhiteSpace(text.Value))
             return true;
-        if (entity.HasComponent<UiImage>() || entity.HasComponent<ButtonVisual>())
+        if (entity.HasComponent<UiImage>() || entity.Tags.Has<ButtonVisual>())
             return true;
         if (entity.HasComponent<UiContainer>())
             return false;
-        return entity.TryGetComponent(out FillColor fill) && fill.Value.A > 0.01f;
+        return entity.TryGetComponent(out FillColor fill) && (fill.Value.A > 0.01f || UiPaint.IsPaint(fill.Value));
     }
 
     // ---- the inspector --------------------------------------------------------------

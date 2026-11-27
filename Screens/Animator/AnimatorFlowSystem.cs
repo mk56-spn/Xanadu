@@ -264,14 +264,9 @@ public sealed class AnimatorFlowSystem(IVisualItemFactory visuals) : QuerySystem
 
     private static void Paint(Entity button, Color color)
     {
-        if (!button.HasComponent<ButtonVisual>())
+        if (!button.Tags.Has<ButtonVisual>())
             return;
 
-        ref ButtonVisual visual = ref button.GetComponent<ButtonVisual>();
-        if (visual.Normal == color)
-            return;
-
-        visual.Normal = color;
-        visual.Hover = color.Lerp(Colors.White, 0.16f);
+        UiText.SetFill(button, color);
     }
 }

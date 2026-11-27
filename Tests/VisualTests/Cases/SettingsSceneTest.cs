@@ -133,7 +133,7 @@ public sealed class SettingsSceneTest : SceneTest
     {
         foreach ((Entity button, _, _) in UiCommand.All<KeybindAction>(Context.Entities))
         {
-            if (!button.HasComponent<ButtonVisual>())
+            if (!button.Tags.Has<ButtonVisual>())
                 return false;
         }
 

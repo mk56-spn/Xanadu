@@ -59,7 +59,7 @@ public static partial class SongSelectScene
             .Fill(Dim)
             .Input()
             .Border(Gold, 2)
-            .With(ButtonVisual.Create(Dim))
+            .Tag<ButtonVisual>()
             .Tooltip(tooltip)
             .With(UiCommand.Of(action));
 

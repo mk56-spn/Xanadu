@@ -21,7 +21,7 @@ public static class VisualAssert
 
     public static bool HasAnimatedText(EntityStore store, string value)
     {
-        foreach (Entity entity in store.Query<ButtonVisual, Text>().ToEntityList())
+        foreach (Entity entity in store.Query<Text>().AllTags(Tags.Get<ButtonVisual>()).ToEntityList())
         {
             if (entity.GetComponent<Text>().Value == value)
                 return true;

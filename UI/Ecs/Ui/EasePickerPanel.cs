@@ -139,7 +139,7 @@ public static class EasePickerPanel
     private static void CellButton(UiNode row, EasePreset preset, Entity picker, Func<EasePreset, string> note)
     {
         UiNode cell = row.Row().Size(CellSize).Fill(Cell).Input()
-            .With(ButtonVisual.Create(Cell))
+            .Tag<ButtonVisual>()
             .With(UiCommand.Of(preset, owner: picker))
             .Tooltip($"{EaseNames.Label(preset)}: {EaseNames.Describe(preset)}{note(preset)}");
 

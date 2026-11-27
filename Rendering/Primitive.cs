@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using Xanadu.Ui.Ecs.Ui;
 using Color = Xanadu.Core.Maths.Color;
 
 namespace Xanadu.Rendering;
@@ -235,6 +236,17 @@ internal struct Primitive
     /// </summary>
     public readonly void Tessellate(List<CanvasVertex> into, in Transform2D t, Color tint, ref int points, int columns = 1, int rows = 1)
     {
+        if (UiPaint.IsPaint(C0) || UiPaint.IsPaint(C1) || UiPaint.IsPaint(C2))
+        {
+            // The GPU's theme table doesn't reach a material's mesh: its paints at rest, in the default theme.
+            Primitive plain = this;
+            plain.C0 = UiPaint.Resolve(C0, UiThemes.Default);
+            plain.C1 = UiPaint.Resolve(C1, UiThemes.Default);
+            plain.C2 = UiPaint.Resolve(C2, UiThemes.Default);
+            plain.Tessellate(into, t, tint, ref points, columns, rows);
+            return;
+        }
+
         if (Kind == PrimitiveKind.Triangle)
         {
             // An effect's mesh has no curve trim: a curve shows as its chord
@@ -365,23 +377,4 @@ internal struct GpuPrimitive
     public uint C0a, C0b, C1a, C1b;
     public uint C2a, C2b, Kind, Slot;
     public float Depth, Pad0, Pad1, Pad2;
-}
-
-/// <summary>One recording drawn this frame, as the expand stage reads it: <c>Placing</c> in the canvas stack (Assets/Shaders/Engine/canvas), 96 bytes.</summary>
-[StructLayout(LayoutKind.Sequential)]
-internal struct GpuInstance
-{
-    /// <summary>The transform's x and y axes.</summary>
-    public Vector4 Basis;
-
-    /// <summary>The transform's origin, its scale (for radii and strokes), unused.</summary>
-    public Vector4 Origin;
-
-    public Vector4 Tint;
-
-    /// <summary>Pixels: min x, y, max x, y.</summary>
-    public Vector4 Clip;
-
-    public uint PoolStart, Count, OutStart, SlotBase;
-    public uint Flags, OpaqueBase, Unused, DepthBase;
 }

@@ -39,7 +39,7 @@ public sealed class UiIconButtonTests
         Assert.That(_requested, Is.EqualTo("Assets/Icons/auto.svg"));
         Assert.That(button.GetComponent<Text>().Value, Is.EqualTo("AK"));
         Assert.That(button.Tags.Has<TakesInput>(), Is.True);
-        Assert.That(button.HasComponent<ButtonVisual>(), Is.True);
+        Assert.That(button.Tags.Has<ButtonVisual>(), Is.True);
         Assert.That(button.ChildCount, Is.Zero);
     }
 

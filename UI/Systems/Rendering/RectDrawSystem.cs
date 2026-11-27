@@ -38,10 +38,12 @@ public sealed class RectDrawSystem : QuerySystem<Rectangle, Drawable, VisualItem
             bool hasContainer = entity.TryGetComponent(out UiContainer container);
             float skew = hasContainer ? container.Skew : 0;
             float chamfer = entity.TryGetComponent(out UiChamfer cut) ? cut.Size : 0;
+            // A button's fill takes its hover, press and greyed-out looks on the GPU.
+            Color fill = entity.Tags.Has<ButtonVisual>() ? UiPaint.Lit(fillColor.Value) : fillColor.Value;
             // An invisible fill (most text and layout boxes) draws nothing: an empty quad
             // between two glyphs breaks the renderer's batching on the texture change.
-            // A material may still paint over a clear fill, so those keep it.
-            if (fillColor.Value.A <= 0f && !entity.HasComponent<UiMaterial>())
+            // A material may still paint over a clear fill, and a button's hover shows on one, so those keep it.
+            if (fillColor.Value.A == 0f && !entity.Tags.Has<ButtonVisual>() && !entity.HasComponent<UiMaterial>())
             {
             }
             else if (skew != 0 || chamfer > 0)
@@ -49,15 +51,15 @@ public sealed class RectDrawSystem : QuerySystem<Rectangle, Drawable, VisualItem
                 Canvas.DrawPolygon(
                     visual.Value,
                     UiOutline.Points(rect.Bounds, skew, chamfer),
-                    fillColor.Value);
+                    fill);
             }
             else
             {
-                Canvas.DrawRect(visual.Value, rect.Bounds, fillColor.Value);
+                Canvas.DrawRect(visual.Value, rect.Bounds, fill);
             }
 
             if (entity.TryGetComponent(out UiBorder border) &&
-                border.Color.A > 0 &&
+                (border.Color.A > 0 || UiPaint.IsPaint(border.Color)) &&
                 border.Width > 0)
             {
                 Vector2[] outline = UiOutline.Points(rect.Bounds, skew, chamfer);

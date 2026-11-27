@@ -55,7 +55,7 @@ public sealed class UiCanvasMount(EntityStore store) : ICanvasMount
             return 2;
 
         return entity.HasComponent<Text>() ||
-               entity.HasComponent<ButtonVisual>() ||
+               entity.Tags.Has<ButtonVisual>() ||
                entity.Tags.Has<TakesInput>()
             ? 1
             : 0;

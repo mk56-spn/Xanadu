@@ -58,10 +58,7 @@ internal sealed class LabPanel
     {
         for (int i = 0; i < buttons.Length; i++)
         {
-            ref ButtonVisual visual = ref buttons[i].GetComponent<ButtonVisual>();
-            visual.Normal = i == chosen ? Palette.Primary : Palette.Muted;
-            visual.Hover = visual.Normal.Lerp(Colors.White, 0.16f);
-            buttons[i].AddTag<Dirty>();
+            UiText.SetFill(buttons[i], i == chosen ? Palette.Primary : Palette.Muted);
         }
     }
 

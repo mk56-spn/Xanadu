@@ -110,7 +110,7 @@ public sealed class DebugElementOverlaySystem : QuerySystem<Rectangle, Position>
             if (rect.Bounds.Size.X <= 0 || rect.Bounds.Size.Y <= 0)
                 return;
 
-            bool button = entity.HasComponent<ButtonVisual>();
+            bool button = entity.Tags.Has<ButtonVisual>();
             bool container = entity.HasComponent<UiContainer>();
             bool marked = entity.Tags.HasAny(Tags.Get<UiTreeOverlaySelected, UiTreeOverlayHovered>());
             if ((!button && !container) || marked || InDebugView(entity))

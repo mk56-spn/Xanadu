@@ -72,7 +72,7 @@ public sealed class FeedbackSoundSystem : QuerySystem<SongSelectState>, IDisposa
 
     private static bool IsControl(Entity entity) =>
         !entity.IsNull &&
-        (entity.HasComponent<ButtonVisual>() ||
+        (entity.Tags.Has<ButtonVisual>() ||
          entity.HasComponent<Toggle>() ||
          entity.HasComponent<Dropdown>() ||
          entity.HasComponent<UiCommand>());

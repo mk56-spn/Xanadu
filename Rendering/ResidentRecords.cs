@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using Xanadu.Ui.Systems.Canvas;
 
 namespace Xanadu.Rendering;
 
@@ -16,8 +17,24 @@ internal struct GpuResidentNode
     public Vector4 ItemClip;    // the item's own cut in its space
     public uint Parent, Flags, PoolStart, Count;
 
+    /// <summary>Theme, state, hover start and press start (as float bits): <c>ResidentPaint</c>.</summary>
+    public GpuPaint Paint;
+
     public const uint Clips = 1, ItemClips = 2, Hidden = 4;
     public const uint NoParent = 0xFFFFFFFF;
+}
+
+/// <summary>A node's paint state as the canvas stack reads it (<c>uint4 paint</c>): theme, state, hover and press starts.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct GpuPaint
+{
+    public uint Theme, State;
+    public float HoverAt, PressAt;
+
+    public static GpuPaint Of(in ResidentPaint p) => new() { Theme = p.Theme, State = p.State, HoverAt = p.HoverAt, PressAt = p.PressAt };
+
+    /// <summary>The default theme at rest.</summary>
+    public static GpuPaint Rest => Of(ResidentPaint.Rest(0));
 }
 
 /// <summary>One drawn slot in draw order (the canvas stack's <c>TreeEntry</c>): which slot, where its primitives land in its piece, its run slots, its piece and its tree.</summary>

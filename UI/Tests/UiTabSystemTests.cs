@@ -28,8 +28,8 @@ public sealed class UiTabSystemTests
         for (int i = 0; i < 2; i++)
         {
             _buttons[i] = _store.CreateEntity(
-                ButtonVisual.Create(Colors.Gray),
-                new FillColor(Colors.Gray));
+                new FillColor(Colors.Gray),
+                Tags.Get<ButtonVisual>());
             _bodies[i] = _store.CreateEntity(new Position(Vector2.Zero));
         }
 
@@ -86,7 +86,7 @@ public sealed class UiTabSystemTests
         Frame();
         Click(1);
 
-        Assert.That(_buttons[1].GetComponent<ButtonVisual>().Normal, Is.EqualTo(_strip.GetComponent<UiTabs>().OnColor));
-        Assert.That(_buttons[0].GetComponent<ButtonVisual>().Normal, Is.EqualTo(_strip.GetComponent<UiTabs>().OffColor));
+        Assert.That(_buttons[1].GetComponent<FillColor>().Value, Is.EqualTo(_strip.GetComponent<UiTabs>().OnColor));
+        Assert.That(_buttons[0].GetComponent<FillColor>().Value, Is.EqualTo(_strip.GetComponent<UiTabs>().OffColor));
     }
 }

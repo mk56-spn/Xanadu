@@ -95,7 +95,7 @@ public static class EditorSceneSidebar
             .Input()
             .Main(StackMainAlignment.Center)
             .Cross(StackCrossAlignment.Center)
-            .With(ButtonVisual.Create(SceneUi.MutedButtonColor))
+            .Tag<ButtonVisual>()
             .Tooltip(tooltip)
             .With(action);
         Entity iconText = button.Text(icon, 26, UiTheme.Text, TextAlign.Center).Size(size).Entity;
@@ -182,7 +182,7 @@ public static class EditorSceneSidebar
             Color color = PlayfieldColors.ColorFor(action);
             swatches.Rect(color, size: new Vector2(swatchSize, swatchSize))
                 .Input()
-                .With(ButtonVisual.Create(color))
+                .Tag<ButtonVisual>()
                 .With(EditorButton.NoteType(action));
         }
     }

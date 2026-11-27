@@ -39,17 +39,10 @@ public static class EditorButtons
     /// <summary>Colours a button as the current choice or not; a no-op when it has no visual.</summary>
     public static void Tint(Entity button, bool selected, CommandBuffer buffer)
     {
-        if (!button.HasComponent<ButtonVisual>())
+        if (!button.Tags.Has<ButtonVisual>())
             return;
 
-        ref ButtonVisual visual = ref button.GetComponent<ButtonVisual>();
         Color normal = selected ? Palette.Primary : Palette.Muted;
-        if (visual.Normal == normal)
-            return;
-
-        visual.Normal = normal;
-        visual.Hover = normal.Lerp(Colors.White, 0.16f);
-        visual.Flash = Colors.White;
-        buffer.AddTag<Dirty>(button.Id);
+        UiText.SetFill(button, normal, buffer);
     }
 }

@@ -50,16 +50,9 @@ public sealed class UiTabSystem : QuerySystem<UiTabs>
 
     private static void Tint(Entity button, Color normal)
     {
-        if (button.IsNull || !button.HasComponent<ButtonVisual>())
+        if (button.IsNull || !button.Tags.Has<ButtonVisual>())
             return;
 
-        ref ButtonVisual visual = ref button.GetComponent<ButtonVisual>();
-        if (visual.Normal == normal)
-            return;
-
-        visual.Normal = normal;
-        visual.Hover = normal.Lerp(Colors.White, 0.16f);
-        visual.Flash = Colors.White;
-        button.AddTag<Dirty>();
+        UiText.SetFill(button, normal);
     }
 }

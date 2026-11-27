@@ -202,7 +202,7 @@ internal sealed class UiShowcase : HostApp
                 Vector2.Zero, new Vector2(150, 60), Palette.Primary,
                 $"BUTTON {i + 1}", takesInput: true);
             Style(button, 18, Palette.Text);
-            button.AddComponent(ButtonVisual.Create(Palette.Primary));
+            button.AddTag<ButtonVisual>();
             button.AddComponent(new UiTooltip($"Button {i + 1} explains itself"));
             if (i == 1)
             {

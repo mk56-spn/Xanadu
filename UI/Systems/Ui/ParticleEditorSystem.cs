@@ -296,15 +296,10 @@ public sealed class ParticleEditorSystem : QuerySystem<ParticleEditor>
     /// <summary>Bright blue only while a toggle is on; muted at rest, like every editor button.</summary>
     private static void Paint(Entity button, bool on)
     {
-        if (button.IsNull || !button.HasComponent<ButtonVisual>())
+        if (button.IsNull || !button.Tags.Has<ButtonVisual>())
             return;
 
         Color color = on ? UiTheme.ButtonActive : UiTheme.Button;
-        ref ButtonVisual visual = ref button.GetComponent<ButtonVisual>();
-        if (visual.Normal == color)
-            return;
-
-        visual.Normal = color;
-        visual.Hover = color.Lerp(Colors.White, 0.16f);
+        UiText.SetFill(button, color);
     }
 }

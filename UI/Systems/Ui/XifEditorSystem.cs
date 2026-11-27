@@ -483,14 +483,9 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
 
     private static void Paint(Entity button, Color colour)
     {
-        if (button.IsNull || !button.HasComponent<ButtonVisual>())
+        if (button.IsNull || !button.Tags.Has<ButtonVisual>())
             return;
-        ref ButtonVisual visual = ref button.GetComponent<ButtonVisual>();
-        if (visual.Normal == colour)
-            return;
-        visual.Normal = colour;
-        visual.Hover = colour.Lerp(Colors.White, 0.16f);
-        button.AddTag<Dirty>();
+        UiText.SetFill(button, colour);
     }
 
     // ------------------------------------------------------------ settings
