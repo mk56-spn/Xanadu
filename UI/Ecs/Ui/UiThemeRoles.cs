@@ -74,6 +74,12 @@ public sealed record UiThemeRoles
     /// <summary>A grid's rules, under what sits on it.</summary>
     public Color GridLine { get; init; } = Palette.GridLine;
 
+    /// <summary>A field you type into, at rest.</summary>
+    public Color Field { get; init; } = Palette.SurfaceInset;
+
+    /// <summary>A field while it has the keyboard.</summary>
+    public Color FieldFocused { get; init; } = new("#172554");
+
     /// <summary>A greyed-out field's fill.</summary>
     public Color Greyed { get; init; } = Palette.SurfaceDisabled;
 

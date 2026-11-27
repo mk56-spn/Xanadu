@@ -89,8 +89,9 @@ List<TreeNode> nodes;
 [Host] List<uint> runSlots;
 [Host] List<TreePiece> pieces;
 [Host] List<TreeMount> trees;
-/// Every theme's paints (UI/Ecs/Ui/UiPaint.cs, Table): `paintStride` rows a theme, each its colour at rest then on a
-/// picked node; a theme's last row is its motion (hover lift, greyed-out darkening, hover seconds, flash seconds).
+/// Every theme's paints (UI/Ecs/Ui/UiPaint.cs, Table): `paintStride` rows a theme, each its colour at rest, on a
+/// picked node and on a greyed-out one; a theme's last row is its motion (hover lift, greyed-out darkening, hover
+/// seconds, flash seconds).
 [Host] List<float4> paints;
 
 /// The frame's primitives in pixels and draw order, and the pre-pass slots (a plain opaque rect cut to its clip, or a skip).

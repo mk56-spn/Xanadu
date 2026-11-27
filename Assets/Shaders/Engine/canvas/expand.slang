@@ -22,6 +22,8 @@ uint2 packColour(float4 c)
 bool whole(float v) { return abs(v - round(v)) < 1e-3; }
 
 static const uint StateHovered = 1, StatePicked = 2, StateDisabled = 4;
+/// Colours per slot in `paints`: at rest, picked, greyed out (UiPaint.Columns).
+static const uint PaintColumns = 3;
 
 /// A recorded colour as drawn (UI/Ecs/Ui/UiPaint.cs): a plain one as it is; a role from the node's theme, at rest or
 /// picked, or two of them mixed; and a lit one (a role or a colour) faded towards white while hovered, flashed white on a press, or darkened
@@ -31,18 +33,20 @@ float4 painted(float4 c, uint4 paint)
     if (c.a > -0.5)
         return c;
 
-    uint row = paint.x * paintStride * 2;
-    uint picked = (paint.y & StatePicked) != 0 ? 1 : 0;
+    uint row = paint.x * paintStride * PaintColumns;
+    // The column: greyed out, else picked, else at rest; a lit role darkens from its own instead of greying.
+    uint column = (paint.y & StateDisabled) != 0 ? 2 : (paint.y & StatePicked) != 0 ? 1 : 0;
     // Two roles mixed: slots in r and g, how far in b.
     if (c.a < -3.5)
-        return lerp(paints[row + uint(round(c.r)) * 2 + picked], paints[row + uint(round(c.g)) * 2 + picked], c.b);
+        return lerp(paints[row + uint(round(c.r)) * PaintColumns + column], paints[row + uint(round(c.g)) * PaintColumns + column], c.b);
 
     bool lit = true;
     if (c.a > -1.5)
     {
         lit = c.b > 0.5;
         float alpha = c.g;
-        c = paints[row + uint(round(c.r)) * 2 + picked];
+        uint own = lit && column == 2 ? ((paint.y & StatePicked) != 0 ? 1 : 0) : column;
+        c = paints[row + uint(round(c.r)) * PaintColumns + own];
         c.a *= alpha;
     }
     else
@@ -53,7 +57,7 @@ float4 painted(float4 c, uint4 paint)
     if (!lit)
         return c;
 
-    float4 motion = paints[row + (paintStride - 1) * 2];
+    float4 motion = paints[row + (paintStride - 1) * PaintColumns];
     if ((paint.y & StateDisabled) != 0)
         return float4(c.rgb * (1.0 - motion.y), c.a);
 

@@ -21,6 +21,7 @@ public static class UiRole
     public static readonly Color Backdrop = UiPaint.Role(UiPaint.Slot.Backdrop);
     public static readonly Color Inset = UiPaint.Role(UiPaint.Slot.Inset);
     public static readonly Color Greyed = UiPaint.Role(UiPaint.Slot.Greyed);
+    public static readonly Color Field = UiPaint.Role(UiPaint.Slot.Field);
     public static readonly Color Edge = UiPaint.Role(UiPaint.Slot.Edge);
     public static readonly Color EdgeSubtle = UiPaint.Role(UiPaint.Slot.EdgeSubtle);
     public static readonly Color GridLine = UiPaint.Role(UiPaint.Slot.GridLine);

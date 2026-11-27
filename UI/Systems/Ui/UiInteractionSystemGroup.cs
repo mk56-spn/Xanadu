@@ -32,7 +32,6 @@ public sealed class UiInteractionSystemGroup : SystemGroup
         Add(new TextFieldFocusSystem());
         Add(new TextFieldDoubleClickSystem());
         Add(new TextFieldSystem());
-        Add(new DisabledTextFieldSystem());
         Add(scroll);
         Add(new ToggleSystem());
         Add(new UiTabSystem());

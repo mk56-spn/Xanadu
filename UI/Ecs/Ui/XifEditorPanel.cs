@@ -181,7 +181,7 @@ public static class XifEditorPanel
             .Tooltip(tooltip);
 
     private static Entity Field(UiNode row, XifEditorFieldKind kind, Entity editor, float width, string tooltip) =>
-        row.Rect(Palette.SurfaceInset, "", new Vector2(width, Row))
+        row.Rect(UiRole.Field, "", new Vector2(width, Row))
             .Input()
             .With(new TextStyle(UiType.Caption, UiRole.Text))
             .Align(TextAlign.Left)

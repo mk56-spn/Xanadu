@@ -23,7 +23,7 @@ public static class UiPaint
     public enum Slot
     {
         PrimaryFill, PrimaryOn, SecondaryFill, SecondaryOn, QuietFill, QuietOn, DangerFill, DangerOn,
-        ChosenFill, ChosenOn, Surface, Backing, Edge, Text, TextDim, Accent, Inset, Good, Warn, Bad, Raised, Selected, Focus, Backdrop, Greyed, TextBright, TextMuted, EdgeSubtle, GridLine,
+        ChosenFill, ChosenOn, Surface, Backing, Edge, Text, TextDim, Accent, Inset, Good, Warn, Bad, Raised, Selected, Focus, Backdrop, Greyed, TextBright, TextMuted, EdgeSubtle, GridLine, Field,
 
         /// <summary>The code editor's colours, CodeBackground to CodeMember in <see cref="UiCodeColours.InOrder"/>'s order.</summary>
         CodeBackground, CodeGutter, CodeBox, CodeInlay, CodeInlayPill, CodeCaretLine, CodeSelection, CodeSwatchRing,
@@ -129,28 +129,35 @@ public static class UiPaint
         return c;
     }
 
+    /// <summary>The table's colours per slot: at rest, on a picked (or focused) node, and on a greyed-out one.</summary>
+    public const int Columns = 3;
+
     /// <summary>
-    /// Every built-in theme's table, <see cref="Stride"/> rows each of two colours: at rest, and on a picked node. The
-    /// last row of a theme is its motion: hover lift, greyed-out darkening, hover seconds, flash seconds.
+    /// Every built-in theme's table, <see cref="Stride"/> rows each of <see cref="Columns"/> colours. The last row of a
+    /// theme is its motion: hover lift, greyed-out darkening, hover seconds, flash seconds.
     /// </summary>
     public static Vector4[] Table()
     {
-        var rows = new Vector4[UiThemes.All.Length * Stride * 2];
+        var rows = new Vector4[UiThemes.All.Length * Stride * Columns];
         for (int t = 0; t < UiThemes.All.Length; t++)
         {
             UiThemeRoles theme = UiThemes.All[t];
-            int at = t * Stride * 2;
+            int at = t * Stride * Columns;
             for (int s = 0; s < Stride - 1; s++)
             {
-                rows[at + s * 2] = V(Rest(theme, (Slot)s));
-                rows[at + s * 2 + 1] = V(Picked(theme, (Slot)s));
+                rows[at + s * Columns] = V(Rest(theme, (Slot)s));
+                rows[at + s * Columns + 1] = V(Picked(theme, (Slot)s));
+                rows[at + s * Columns + 2] = V(Greyed(theme, (Slot)s));
             }
 
-            rows[at + (Stride - 1) * 2] = new Vector4(theme.HoverLift, theme.DisabledDarken, theme.HoverSeconds, theme.FlashSeconds);
+            rows[at + (Stride - 1) * Columns] = new Vector4(theme.HoverLift, theme.DisabledDarken, theme.HoverSeconds, theme.FlashSeconds);
         }
 
         return rows;
     }
+
+    /// <summary>What a slot shows on a greyed-out node, unless it is lit (lit paints darken instead): a field goes grey.</summary>
+    private static Color Greyed(UiThemeRoles t, Slot slot) => slot == Slot.Field ? t.Greyed : Rest(t, slot);
 
     private static Color Rest(UiThemeRoles t, Slot slot) => slot switch
     {
@@ -183,6 +190,7 @@ public static class UiPaint
         Slot.TextMuted => t.TextMuted,
         Slot.EdgeSubtle => t.EdgeSubtle,
         Slot.GridLine => t.GridLine,
+        Slot.Field => t.Field,
         >= Slot.CodeBackground and <= Slot.CodeMember => t.Code.InOrder()[slot - Slot.CodeBackground],
         >= Slot.DebugPanel and <= Slot.DebugHitboxFill => DebugColours.InOrder[slot - Slot.DebugPanel],
         >= Slot.CategoryTone0 => t.CategoryTone(slot - Slot.CategoryTone0).Fill,
@@ -195,6 +203,7 @@ public static class UiPaint
         Slot.PrimaryFill or Slot.SecondaryFill => t.Chosen.Fill,
         Slot.PrimaryOn or Slot.SecondaryOn => t.Chosen.On,
         Slot.Raised => t.Selected,
+        Slot.Field => t.FieldFocused,
         _ => Rest(t, slot),
     };
 

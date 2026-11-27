@@ -1,6 +1,5 @@
 using Friflo.Engine.ECS;
 using Xanadu.Core;
-using Xanadu.Core.Theme;
 using Xanadu.Ui.Systems.Canvas;
 
 namespace Xanadu.Ui.Ecs.Ui;
@@ -147,7 +146,7 @@ public readonly partial struct UiNode
             return toggle.With(slot).Tooltip(tip.Length > 0 ? tip : "On or off");
         }
 
-        UiNode box = Rect(Palette.SurfaceInset, "", new Vector2(width, SlotHeight))
+        UiNode box = Rect(UiRole.Field, "", new Vector2(width, SlotHeight))
             .Input()
             .With(new TextStyle(13, UiRole.Text))
             .Align(TextAlign.Center)

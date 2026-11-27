@@ -9,12 +9,12 @@ namespace Xanadu.Ui.Systems.Rendering;
 /// <summary>
 /// A drawn node's <see cref="ResidentPaint"/>: the theme in force and the state tags its paints resolve with on the
 /// GPU (<see cref="UiPaint"/>). Only a change of state is timed here, so the GPU can fade the hover and the flash from
-/// the frame's clock on its own.
+/// the frame's clock on its own. A focused text field counts as picked: its field role shows the focused colour.
 /// </summary>
 internal static class UiNodePaint
 {
     /// <summary>The tags a node's paints follow: a change to any of them is sent as a repaint, never a restructure.</summary>
-    public static readonly Tags StateTags = Tags.Get<Hovered, Pressed, Picked, UiDisabled>();
+    public static readonly Tags StateTags = Tags.Get<Hovered, Pressed, Picked, UiDisabled, TextFieldFocused>();
 
     /// <summary>The theme row in force at <paramref name="entity"/>: its own scope's, else <paramref name="inherited"/>.</summary>
     public static uint ThemeOf(Entity entity, uint inherited) =>
@@ -28,7 +28,8 @@ internal static class UiNodePaint
     {
         Tags tags = entity.Tags;
         uint state = (tags.Has<Hovered>() ? ResidentPaint.Hovered : 0) | (tags.Has<Pressed>() ? ResidentPaint.Pressed : 0) |
-                     (tags.Has<Picked>() ? ResidentPaint.Picked : 0) | (tags.Has<UiDisabled>() ? ResidentPaint.Disabled : 0);
+                     (tags.Has<Picked>() || tags.Has<TextFieldFocused>() ? ResidentPaint.Picked : 0) |
+                     (tags.Has<UiDisabled>() ? ResidentPaint.Disabled : 0);
         if (state == was.State && theme == was.Theme)
             return was;
 

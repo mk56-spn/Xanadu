@@ -2,7 +2,6 @@ using System.Globalization;
 using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
 using Xanadu.Core;
-using Xanadu.Core.Theme;
 using Xanadu.Ui.Ecs;
 using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Systems.Input;
@@ -239,12 +238,12 @@ public sealed class UiValueFieldSystem(IPointerInputSource pointer) : QuerySyste
     }
 
     /// <summary>Lays the slot's bar along its foot, from zero (or the range's near end) to the value.</summary>
-    /// <summary>A slot's fill for its key mark: the inset colour, tinted yellow, green or orange.</summary>
+    /// <summary>A slot's fill for its key mark: the field colour, tinted with the accent, good or warning.</summary>
     public static Color? MarkFill(UiValueMark mark) => mark switch
     {
-        UiValueMark.Keyed => Palette.SurfaceInset.Lerp(Palette.Gold, 0.32f),
-        UiValueMark.Animated => Palette.SurfaceInset.Lerp(Palette.Success, 0.26f),
-        UiValueMark.Changed => Palette.SurfaceInset.Lerp(Palette.Warning, 0.34f),
+        UiValueMark.Keyed => UiPaint.Mix(UiRole.Field, UiRole.Accent, 0.32f),
+        UiValueMark.Animated => UiPaint.Mix(UiRole.Field, UiRole.Good, 0.26f),
+        UiValueMark.Changed => UiPaint.Mix(UiRole.Field, UiRole.Warn, 0.34f),
         _ => null,
     };
 

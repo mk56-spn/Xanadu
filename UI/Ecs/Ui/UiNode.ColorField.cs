@@ -26,7 +26,7 @@ public readonly partial struct UiNode
             .Tag<UiColorDrop>()
             .Tooltip("Drag this colour onto another to copy it there");
         swatch.Entity.AddTag<UiColorSwatch>();
-        UiNode field = row.Rect(Palette.SurfaceInset, "", new Vector2(width - height - gap, height))
+        UiNode field = row.Rect(UiRole.Field, "", new Vector2(width - height - gap, height))
             .Input()
             .Tag<UiColorDrop>()
             .With(new TextStyle(13, UiRole.Text))
