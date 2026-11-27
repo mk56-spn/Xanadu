@@ -1,6 +1,7 @@
 using System.Collections.Generic;
-using Xanadu.Core.Theme;
 using Xanadu.Host.Autopsy;
+using Xanadu.Ui.Ecs.Ui;
+using static Xanadu.Tools.DevTools.Autopsy.AutopsyColours;
 
 namespace Xanadu.Tools.DevTools.Autopsy;
 
@@ -22,8 +23,6 @@ internal sealed partial class AutopsyStage
     private int _gen0Track = -1, _gen1Track = -1, _gen2Track = -1, _pauseTrack = -1;
     private readonly List<AutopsyFrame> _gcFrames = [];
     private int _gcIndex = -1;
-
-    private static readonly Color Gen0Colour = Palette.Cyan, Gen1Colour = Palette.Warning, Gen2Colour = Palette.Danger;
 
     private void OpenMemory()
     {
@@ -52,14 +51,14 @@ internal sealed partial class AutopsyStage
         if (_allocatedTrack < 0)
         {
             Label(new Rect2(Margin, MemoryTop + 60, Width - Margin * 2, 40),
-                "This capture was saved before memory was recorded: run the exe again and close it.", Palette.TextMuted, 20, center: true);
+                "This capture was saved before memory was recorded: run the exe again and close it.", UiRole.TextMuted, 20, center: true);
             return;
         }
 
         float y = MemoryTop;
-        y = Level(y, "HEAP", _heapTrack, Palette.Violet, "managed heap: what the GC holds, live or not yet collected");
-        y = Level(y, "PROCESS", _processTrack, Palette.InfoSoft, "the whole process in RAM: managed, native, driver; read twice a second");
-        y = Level(y, "GPU", _gpuTrack, Palette.Lime, "video memory this process holds, as the driver reports it; read twice a second");
+        y = Level(y, "HEAP", _heapTrack, Heap, "managed heap: what the GC holds, live or not yet collected");
+        y = Level(y, "PROCESS", _processTrack, Process, "the whole process in RAM: managed, native, driver; read twice a second");
+        y = Level(y, "GPU", _gpuTrack, GpuMemory, "video memory this process holds, as the driver reports it; read twice a second");
         DrawAllocations(y);
         DrawMemoryTables();
     }
@@ -68,8 +67,8 @@ internal sealed partial class AutopsyStage
     private float Level(float top, string title, int track, Color colour, string about)
     {
         var lane = new Rect2(Left, top, Right - Left, MemoryLane);
-        Label(new Rect2(Margin, top + 6, 110, 24), title, Palette.TextMuted, 18);
-        Canvas.DrawRect(Item, lane, Palette.SurfaceDeep);
+        Label(new Rect2(Margin, top + 6, 110, 24), title, UiRole.TextMuted, 18);
+        Canvas.DrawRect(Item, lane, UiRole.Inset);
 
         float low = float.MaxValue, high = float.MinValue;
         foreach (AutopsyFrame frame in _recent)
@@ -82,12 +81,12 @@ internal sealed partial class AutopsyStage
         }
         if (low > high)
         {
-            Label(lane, "not recorded", Palette.TextDim, 16, center: true);
+            Label(lane, "not recorded", UiRole.TextDim, 16, center: true);
             return top + MemoryLane + MemoryGap;
         }
-        Label(new Rect2(Margin, top + 32, 110, 22), $"{high - low:0.0} MB", Palette.TextDim, 14);
-        Label(new Rect2(Right + 4, top - 2, Width - Right - 4, 18), $"{high:0}", Palette.TextDim, 13);
-        Label(new Rect2(Right + 4, lane.End.Y - 16, Width - Right - 4, 18), $"{low:0}", Palette.TextDim, 13);
+        Label(new Rect2(Margin, top + 32, 110, 22), $"{high - low:0.0} MB", UiRole.TextDim, 14);
+        Label(new Rect2(Right + 4, top - 2, Width - Right - 4, 18), $"{high:0}", UiRole.TextDim, 13);
+        Label(new Rect2(Right + 4, lane.End.Y - 16, Width - Right - 4, 18), $"{low:0}", UiRole.TextDim, 13);
 
         // A flat line sits mid-lane; otherwise the range fills it.
         float span = MathF.Max(high - low, 0.5f);
@@ -112,16 +111,16 @@ internal sealed partial class AutopsyStage
     private void DrawAllocations(float top)
     {
         var lane = new Rect2(Left, top + 14, Right - Left, AllocLane);
-        Label(new Rect2(Margin, top + 20, 110, 24), "ALLOC", Palette.TextMuted, 18);
-        Label(new Rect2(Margin, top + 46, 110, 22), "KB / frame", Palette.TextDim, 14);
-        Canvas.DrawRect(Item, lane, Palette.SurfaceDeep);
+        Label(new Rect2(Margin, top + 20, 110, 24), "ALLOC", UiRole.TextMuted, 18);
+        Label(new Rect2(Margin, top + 46, 110, 22), "KB / frame", UiRole.TextDim, 14);
+        Canvas.DrawRect(Item, lane, UiRole.Inset);
 
         var values = new List<float>(_recent.Count);
         foreach (AutopsyFrame frame in _recent)
             values.Add(Ms(frame, _allocatedTrack));
         values.Sort();
         float scale = values.Count == 0 ? 1 : MathF.Max(1, values[(int)(values.Count * 0.95f)] * 1.25f);
-        Label(new Rect2(Right + 4, lane.Position.Y - 2, Width - Right - 4, 18), $"{scale:0}", Palette.TextDim, 13);
+        Label(new Rect2(Right + 4, lane.Position.Y - 2, Width - Right - 4, 18), $"{scale:0}", UiRole.TextDim, 13);
 
         float step = lane.Size.X / Math.Max(1, _recent.Count);
         for (int i = 0; i < _recent.Count; i++)
@@ -131,27 +130,27 @@ internal sealed partial class AutopsyStage
             float width = MathF.Max(step - (step > 3 ? 1 : 0), 1);
             float kb = Ms(frame, _allocatedTrack);
             float h = MathF.Min(kb / scale * AllocLane, AllocLane);
-            Canvas.DrawRect(Item, new Rect2(x, lane.End.Y - h, width, h), Palette.Pink);
+            Canvas.DrawRect(Item, new Rect2(x, lane.End.Y - h, width, h), Allocated);
             if (kb > scale)
-                Canvas.DrawRect(Item, new Rect2(x, lane.Position.Y, width, 3), Palette.Danger);
+                Canvas.DrawRect(Item, new Rect2(x, lane.Position.Y, width, 3), UiRole.Bad);
 
             if (GcColour(frame) is { } gc)
                 Canvas.DrawRect(Item, new Rect2(x, top, MathF.Max(width, 3), 10), gc);
             if (frame == _frame)
-                Canvas.DrawRect(Item, new Rect2(x - 1, lane.End.Y + 2, MathF.Max(width, 2) + 2, 4), Palette.Accent);
+                Canvas.DrawRect(Item, new Rect2(x - 1, lane.End.Y + 2, MathF.Max(width, 2) + 2, 4), UiRole.Accent);
             HoverFrame(new Rect2(x, top, MathF.Max(step, 1), lane.End.Y - top), frame, null);
         }
     }
 
     /// <summary>The tick colour of the oldest generation a frame collected; null when it collected nothing.</summary>
     private Color? GcColour(AutopsyFrame frame) =>
-        Ms(frame, _gen2Track) > 0 ? Gen2Colour : Ms(frame, _gen1Track) > 0 ? Gen1Colour : Ms(frame, _gen0Track) > 0 ? Gen0Colour : null;
+        Ms(frame, _gen2Track) > 0 ? Gen2 : Ms(frame, _gen1Track) > 0 ? Gen1 : Ms(frame, _gen0Track) > 0 ? Gen0 : null;
 
     private void HoverFrame(Rect2 column, AutopsyFrame frame, string? what)
     {
         if (!column.HasPoint(_mouse))
             return;
-        Canvas.DrawRect(Item, column, new Color(1, 1, 1, 0.12f));
+        Canvas.DrawRect(Item, column, UiPaint.Faded(UiRole.TextBright, 0.12f));
         _hint = $"frame {frame.Number}  ·  " + (what ?? MemoryLine(frame));
         Clickable(column, () => Pick(frame));
     }
@@ -180,7 +179,7 @@ internal sealed partial class AutopsyStage
         Button(new Rect2(bx + 246, MemoryTableTop - 8, 38, 34), ">", false, () => ShowGc(_gcIndex + 1), "Newer");
 
         bool mean = frame == _mean;
-        Label(new Rect2(left, MemoryTableTop, half, 28), mean ? "MEAN FRAME" : $"FRAME {frame.Number:N0}", Palette.TextMuted, 18);
+        Label(new Rect2(left, MemoryTableTop, half, 28), mean ? "MEAN FRAME" : $"FRAME {frame.Number:N0}", UiRole.TextMuted, 18);
         float y = MemoryTableTop + 34;
         y = Row(left, y, half, "allocated", $"{Ms(frame, _allocatedTrack):0.0} KB");
         y = Row(left, y, half, "heap", $"{Ms(frame, _heapTrack):0.0} MB");
@@ -192,7 +191,7 @@ internal sealed partial class AutopsyStage
         Row(left, y, half, "GC pause", $"{Ms(frame, _pauseTrack):0.000} ms");
 
         // The mean frame times the frame count gives the launch's totals.
-        Label(new Rect2(right, MemoryTableTop, half - 300, 28), "WHOLE LAUNCH", Palette.TextMuted, 18);
+        Label(new Rect2(right, MemoryTableTop, half - 300, 28), "WHOLE LAUNCH", UiRole.TextMuted, 18);
         y = MemoryTableTop + 34;
         if (_mean is null)
             return;
@@ -210,8 +209,8 @@ internal sealed partial class AutopsyStage
 
     private float Row(float left, float y, float width, string name, string value)
     {
-        Label(new Rect2(left, y, width * 0.5f, RowHeight), name, Palette.Text, 16);
-        Label(new Rect2(left + width * 0.5f, y, width * 0.5f, RowHeight), value, Palette.TextMuted, 16, right: true);
+        Label(new Rect2(left, y, width * 0.5f, RowHeight), name, UiRole.Text, 16);
+        Label(new Rect2(left + width * 0.5f, y, width * 0.5f, RowHeight), value, UiRole.TextMuted, 16, right: true);
         return y + RowHeight;
     }
 

@@ -1,6 +1,7 @@
 using System.Collections.Generic;
-using Xanadu.Core.Theme;
 using Xanadu.Host.Autopsy;
+using Xanadu.Ui.Ecs.Ui;
+using static Xanadu.Tools.DevTools.Autopsy.AutopsyColours;
 
 namespace Xanadu.Tools.DevTools.Autopsy;
 
@@ -33,15 +34,6 @@ internal sealed partial class AutopsyStage : CanvasToolStage
     private const float TableTop = 690, RowHeight = 26;
     private const int MaxRows = 11;
     private const float CapturesLeft = 870;
-
-    private static readonly Color[] Segments =
-    [
-        Palette.InfoSoft, Palette.Violet, Palette.Pink, Palette.Lime, Palette.Warning, Palette.Cyan,
-        Palette.Gold, Palette.Success, Palette.PrimarySoft, Palette.Danger,
-    ];
-
-    private static readonly Color Self = new(0.36f, 0.4f, 0.48f);
-    private static readonly Color Idle = new(0.22f, 0.26f, 0.33f);
 
     private readonly List<AutopsyCapture> _captures;
     private int _captureIndex = -1;
@@ -173,7 +165,7 @@ internal sealed partial class AutopsyStage : CanvasToolStage
         _onClick = null;
 
         Canvas.Clear(Item);
-        Canvas.DrawRect(Item, new Rect2(0, 0, Width, Height), Palette.Background);
+        Canvas.DrawRect(Item, new Rect2(0, 0, Width, Height), UiRole.Backdrop);
         DrawHeader();
         if (_autopsy is not null && _frame is not null)
         {
@@ -198,7 +190,7 @@ internal sealed partial class AutopsyStage : CanvasToolStage
         else
         {
             string message = _error ?? "No captures yet: run the game, a lab or the animator and close it; its last launch shows up here.";
-            Label(new Rect2(Margin, 300, Width - Margin * 2, 40), message, Palette.TextMuted, 22, center: true);
+            Label(new Rect2(Margin, 300, Width - Margin * 2, 40), message, UiRole.TextMuted, 22, center: true);
         }
 
         if (_hint is not null)
@@ -211,7 +203,7 @@ internal sealed partial class AutopsyStage : CanvasToolStage
 
     private void DrawHeader()
     {
-        Label(new Rect2(Margin, 34, 600, 44), "AUTOPSY OF A FRAME", Palette.Accent, 34);
+        Label(new Rect2(Margin, 34, 600, 44), "AUTOPSY OF A FRAME", UiRole.Accent, 34);
         if (_autopsy is not null)
         {
             Button(new Rect2(470, 36, 124, 40), "FRAME", _view == AutopsyView.Frame, () => _view = AutopsyView.Frame, "CPU and GPU time split into systems and passes");
@@ -238,7 +230,7 @@ internal sealed partial class AutopsyStage : CanvasToolStage
         string summary = $"{_autopsy.App}  ·  launched {_autopsy.Started:yyyy-MM-dd HH:mm:ss}  ·  ran {Duration(_autopsy.Seconds)}  ·  " +
                          $"{_autopsy.FrameCount:N0} frames  ·  budget {_autopsy.BudgetMs:0.0} ms ({1000 / _autopsy.BudgetMs:0} Hz)  ·  " +
                          $"strip shows the last {_recent.Count:N0}";
-        Label(new Rect2(Margin, 92, Width - Margin * 2, 30), summary, Palette.TextDim, 18);
+        Label(new Rect2(Margin, 92, Width - Margin * 2, 30), summary, UiRole.TextDim, 18);
     }
 
     private static string Duration(double seconds) =>
@@ -251,10 +243,10 @@ internal sealed partial class AutopsyStage : CanvasToolStage
         float scale = StripScale(budget);
         var cpuLane = new Rect2(Left, StripTop, Right - Left, LaneHeight);
         var gpuLane = new Rect2(Left, StripTop + LaneHeight + LaneGap, Right - Left, LaneHeight);
-        Label(new Rect2(Margin, cpuLane.Position.Y + 28, 100, 28), "CPU", Palette.TextMuted, 20);
-        Label(new Rect2(Margin, gpuLane.Position.Y + 28, 100, 28), "GPU", Palette.TextMuted, 20);
-        Canvas.DrawRect(Item, cpuLane, Palette.SurfaceDeep);
-        Canvas.DrawRect(Item, gpuLane, Palette.SurfaceDeep);
+        Label(new Rect2(Margin, cpuLane.Position.Y + 28, 100, 28), "CPU", UiRole.TextMuted, 20);
+        Label(new Rect2(Margin, gpuLane.Position.Y + 28, 100, 28), "GPU", UiRole.TextMuted, 20);
+        Canvas.DrawRect(Item, cpuLane, UiRole.Inset);
+        Canvas.DrawRect(Item, gpuLane, UiRole.Inset);
 
         int count = Math.Max(1, _recent.Count);
         float step = cpuLane.Size.X / count;
@@ -271,24 +263,24 @@ internal sealed partial class AutopsyStage : CanvasToolStage
                 bottom -= h;
             }
             if (Ms(frame, FrameAutopsy.CpuRoot) > scale)
-                Canvas.DrawRect(Item, new Rect2(x, cpuLane.Position.Y, width, 3), Palette.Danger);
+                Canvas.DrawRect(Item, new Rect2(x, cpuLane.Position.Y, width, 3), UiRole.Bad);
 
             float gpu = Ms(frame, FrameAutopsy.GpuRoot);
             float gh = MathF.Min(gpu / scale * LaneHeight, LaneHeight);
-            Canvas.DrawRect(Item, new Rect2(x, gpuLane.End.Y - gh, width, gh), Palette.Cyan);
+            Canvas.DrawRect(Item, new Rect2(x, gpuLane.End.Y - gh, width, gh), Gpu);
             if (gpu > scale)
-                Canvas.DrawRect(Item, new Rect2(x, gpuLane.Position.Y, width, 3), Palette.Danger);
+                Canvas.DrawRect(Item, new Rect2(x, gpuLane.Position.Y, width, 3), UiRole.Bad);
 
             if (frame == _frame)
             {
-                Canvas.DrawRect(Item, new Rect2(x - 1, cpuLane.Position.Y - 6, MathF.Max(width, 2) + 2, 4), Palette.Accent);
-                Canvas.DrawRect(Item, new Rect2(x - 1, gpuLane.End.Y + 2, MathF.Max(width, 2) + 2, 4), Palette.Accent);
+                Canvas.DrawRect(Item, new Rect2(x - 1, cpuLane.Position.Y - 6, MathF.Max(width, 2) + 2, 4), UiRole.Accent);
+                Canvas.DrawRect(Item, new Rect2(x - 1, gpuLane.End.Y + 2, MathF.Max(width, 2) + 2, 4), UiRole.Accent);
             }
 
             var column = new Rect2(x, cpuLane.Position.Y, step, gpuLane.End.Y - cpuLane.Position.Y);
             if (column.HasPoint(_mouse))
             {
-                Canvas.DrawRect(Item, new Rect2(x, cpuLane.Position.Y, MathF.Max(width, 1), column.Size.Y), new Color(1, 1, 1, 0.12f));
+                Canvas.DrawRect(Item, new Rect2(x, cpuLane.Position.Y, MathF.Max(width, 1), column.Size.Y), UiPaint.Faded(UiRole.TextBright, 0.12f));
                 _hint = $"frame {frame.Number}  ·  CPU {Ms(frame, FrameAutopsy.CpuRoot):0.00} ms (update {Ms(frame, _update):0.00}, draw {Ms(frame, _draw):0.00}, idle {Ms(frame, _idle):0.00})  ·  GPU {gpu:0.000} ms";
                 AutopsyFrame picked = frame;
                 Clickable(column, () => Pick(picked));
@@ -298,8 +290,8 @@ internal sealed partial class AutopsyStage : CanvasToolStage
         foreach (Rect2 lane in (ReadOnlySpan<Rect2>)[cpuLane, gpuLane])
         {
             float y = lane.End.Y - budget / scale * LaneHeight;
-            Canvas.DrawRect(Item, new Rect2(lane.Position.X, y, lane.Size.X, 1), Palette.Accent with { A = 0.6f });
-            Label(new Rect2(Right + 2, y - 10, Width - Right - 2, 20), $"{budget:0.0}", Palette.Accent, 13);
+            Canvas.DrawRect(Item, new Rect2(lane.Position.X, y, lane.Size.X, 1), UiPaint.Faded(UiRole.Accent, 0.6f));
+            Label(new Rect2(Right + 2, y - 10, Width - Right - 2, 20), $"{budget:0.0}", UiRole.Accent, 13);
         }
     }
 
@@ -342,7 +334,7 @@ internal sealed partial class AutopsyStage : CanvasToolStage
         AutopsyFrame frame = _frame!;
         string which = frame == _mean ? "mean frame" : $"frame {frame.Number:N0}";
         string line = $"{which}   CPU {Ms(frame, FrameAutopsy.CpuRoot):0.00} ms   GPU {Ms(frame, FrameAutopsy.GpuRoot):0.000} ms";
-        Label(new Rect2(1100, PickY + 4, Right - 1100, 32), line, Palette.TextBright, 22, right: true);
+        Label(new Rect2(1100, PickY + 4, Right - 1100, 32), line, UiRole.TextBright, 22, right: true);
     }
 
     private float Worst(float x, string label, bool cpu, string tooltip)
@@ -393,7 +385,7 @@ internal sealed partial class AutopsyStage : CanvasToolStage
         for (int t = focus; t >= 0; t = _autopsy.Tracks[t].Parent)
             path.Insert(0, t);
         float x = Margin;
-        Label(new Rect2(x, top, 100, 28), side == 0 ? "CPU" : "GPU", Palette.TextMuted, 20);
+        Label(new Rect2(x, top, 100, 28), side == 0 ? "CPU" : "GPU", UiRole.TextMuted, 20);
         x = Left;
         for (int i = 0; i < path.Count; i++)
         {
@@ -404,22 +396,22 @@ internal sealed partial class AutopsyStage : CanvasToolStage
             bool last = i == path.Count - 1;
             if (!last && box.HasPoint(_mouse))
             {
-                Canvas.DrawRect(Item, box, Palette.PrimaryMuted);
+                Canvas.DrawRect(Item, box, UiRole.Primary);
                 Clickable(box, () => _focus[side] = track);
             }
-            Label(box, name, last ? Palette.TextBright : Palette.InfoSoft, 18, center: true);
+            Label(box, name, last ? UiRole.TextBright : UiRole.TextMuted, 18, center: true);
             x += width;
             if (!last)
             {
-                Label(new Rect2(x, top, 20, 28), "›", Palette.TextDim, 18, center: true);
+                Label(new Rect2(x, top, 20, 28), "›", UiRole.TextDim, 18, center: true);
                 x += 20;
             }
         }
         string of = atRoot ? $"{total:0.000} ms  ·  {total / budget * 100:0}% of budget" : $"{total:0.000} ms  ·  {total / Math.Max(Ms(frame, root), 1e-6f) * 100:0.0}% of the frame";
-        Label(new Rect2(Right - 520, top, 520, 28), of, Palette.TextMuted, 18, right: true);
+        Label(new Rect2(Right - 520, top, 520, 28), of, UiRole.TextMuted, 18, right: true);
 
         var bar = new Rect2(Left, top + 36, Right - Left, BarHeight);
-        Canvas.DrawRect(Item, bar, Palette.SurfaceDeep);
+        Canvas.DrawRect(Item, bar, UiRole.Inset);
         float px = bar.Position.X;
         float children = 0;
         int colour = 0;
@@ -439,9 +431,9 @@ internal sealed partial class AutopsyStage : CanvasToolStage
         if (atRoot)
         {
             float bx = bar.Position.X + budget / scale * bar.Size.X;
-            Canvas.DrawRect(Item, new Rect2(bx - 1, bar.Position.Y - 6, 2, bar.Size.Y + 12), Palette.Accent);
+            Canvas.DrawRect(Item, new Rect2(bx - 1, bar.Position.Y - 6, 2, bar.Size.Y + 12), UiRole.Accent);
             if (total < budget)
-                Label(new Rect2(px + 8, bar.Position.Y, bx - px - 16, bar.Size.Y), $"{budget - total:0.00} ms to spare", Palette.TextDim, 16);
+                Label(new Rect2(px + 8, bar.Position.Y, bx - px - 16, bar.Size.Y), $"{budget - total:0.00} ms to spare", UiRole.TextDim, 16);
         }
     }
 
@@ -451,7 +443,7 @@ internal sealed partial class AutopsyStage : CanvasToolStage
         var box = new Rect2(x, bar.Position.Y, MathF.Max(width, 1), bar.Size.Y);
         bool hover = box.HasPoint(_mouse);
         Canvas.DrawRect(Item, box, hover ? colour.Lerp(Colors.White, 0.25f) : colour);
-        Canvas.DrawRect(Item, new Rect2(box.End.X - 1, box.Position.Y, 1, box.Size.Y), Palette.Background);
+        Canvas.DrawRect(Item, new Rect2(box.End.X - 1, box.Position.Y, 1, box.Size.Y), UiRole.Backdrop);
         bool opens = track >= 0 && HasTime(track);
         if (width > 60)
         {
@@ -486,7 +478,7 @@ internal sealed partial class AutopsyStage : CanvasToolStage
         AutopsyFrame frame = _frame!;
         int focus = _focus[side];
         float width = Width / 2f - Margin * 1.5f;
-        Label(new Rect2(left, TableTop, width, 28), side == 0 ? "CPU, slowest first" : "GPU, slowest first", Palette.TextMuted, 18);
+        Label(new Rect2(left, TableTop, width, 28), side == 0 ? "CPU, slowest first" : "GPU, slowest first", UiRole.TextMuted, 18);
         var rows = new List<(int Track, int Depth)>();
         Collect(focus, 0, rows);
         float total = MathF.Max(Ms(frame, focus), 1e-6f);
@@ -496,7 +488,7 @@ internal sealed partial class AutopsyStage : CanvasToolStage
         {
             if (shown++ >= MaxRows)
             {
-                Label(new Rect2(left, y, width, RowHeight), $"… {rows.Count - MaxRows} more", Palette.TextDim, 15);
+                Label(new Rect2(left, y, width, RowHeight), $"… {rows.Count - MaxRows} more", UiRole.TextDim, 15);
                 break;
             }
             float ms = Ms(frame, track);
@@ -504,14 +496,14 @@ internal sealed partial class AutopsyStage : CanvasToolStage
             bool opens = HasTime(track);
             if (row.HasPoint(_mouse) && opens)
             {
-                Canvas.DrawRect(Item, row, Palette.PrimaryMuted);
+                Canvas.DrawRect(Item, row, UiRole.Primary);
                 int open = track;
                 Clickable(row, () => _focus[side] = open);
             }
             float indent = depth * 22;
-            Canvas.DrawRect(Item, new Rect2(left + indent, y + 7, 12, 12), depth == 0 ? ColourOf(focus, track) : Palette.BorderSubtle);
+            Canvas.DrawRect(Item, new Rect2(left + indent, y + 7, 12, 12), depth == 0 ? ColourOf(focus, track) : Unmarked);
             Label(new Rect2(left + indent + 20, y, width * 0.55f - indent, RowHeight), _autopsy!.Tracks[track].Name + (opens ? " ›" : ""),
-                depth == 0 ? Palette.Text : Palette.TextDim, 16);
+                depth == 0 ? UiRole.Text : UiRole.TextDim, 16);
             if (row.HasPoint(_mouse) && TypeOf(track) is { } link)
             {
                 // Added after the row's own click, so over the button this one wins.
@@ -521,13 +513,13 @@ internal sealed partial class AutopsyStage : CanvasToolStage
             }
             float barLeft = left + width * 0.58f;
             float barWidth = width * 0.22f;
-            Canvas.DrawRect(Item, new Rect2(barLeft, y + 8, barWidth, 10), Palette.SurfaceDeep);
-            Canvas.DrawRect(Item, new Rect2(barLeft, y + 8, barWidth * MathF.Min(ms / total, 1), 10), depth == 0 ? Palette.InfoSoft : Palette.BorderStrong);
-            Label(new Rect2(left + width * 0.8f, y, width * 0.2f, RowHeight), $"{ms:0.000} ms", Palette.TextMuted, 16, right: true);
+            Canvas.DrawRect(Item, new Rect2(barLeft, y + 8, barWidth, 10), UiRole.Inset);
+            Canvas.DrawRect(Item, new Rect2(barLeft, y + 8, barWidth * MathF.Min(ms / total, 1), 10), depth == 0 ? MeasureBar : UiRole.Edge);
+            Label(new Rect2(left + width * 0.8f, y, width * 0.2f, RowHeight), $"{ms:0.000} ms", UiRole.TextMuted, 16, right: true);
             y += RowHeight;
         }
         if (rows.Count == 0)
-            Label(new Rect2(left, y, width, RowHeight), "nothing inside this one", Palette.TextDim, 16);
+            Label(new Rect2(left, y, width, RowHeight), "nothing inside this one", UiRole.TextDim, 16);
     }
 
     /// <summary>
@@ -592,7 +584,7 @@ internal sealed partial class AutopsyStage : CanvasToolStage
             if (child != _idle)
                 colour++;
         }
-        return Palette.BorderSubtle;
+        return Unmarked;
     }
 
     // ---- methods ------------------------------------------------------------------
@@ -625,17 +617,17 @@ internal sealed partial class AutopsyStage : CanvasToolStage
         var line = new Rect2(Margin, MethodsTop + 60, Width - Margin * 2, 40);
         if (!_captures[_captureIndex].HasTrace)
         {
-            Label(line, "This launch ran without the CPU sampler. Start it with XANADU_PROFILE=1, close it, and its methods show up here.", Palette.TextMuted, 20, center: true);
+            Label(line, "This launch ran without the CPU sampler. Start it with XANADU_PROFILE=1, close it, and its methods show up here.", UiRole.TextMuted, 20, center: true);
             return;
         }
         if (_profileError is not null)
         {
-            Label(line, "The CPU trace couldn't be read: " + _profileError, Palette.Danger, 20, center: true);
+            Label(line, "The CPU trace couldn't be read: " + _profileError, UiRole.Bad, 20, center: true);
             return;
         }
         if (_profile is null)
         {
-            Label(line, "Reading the CPU trace…", Palette.TextMuted, 20, center: true);
+            Label(line, "Reading the CPU trace…", UiRole.TextMuted, 20, center: true);
             return;
         }
 
@@ -658,17 +650,17 @@ internal sealed partial class AutopsyStage : CanvasToolStage
         string scope = wholeLaunch ? "the whole launch" : $"frame {frame.Number:N0}";
         Label(new Rect2(Margin + 400, MethodsTop + 4, Right - Margin - 400, 30),
             $"{scope}  ·  thread {profile.Thread}  ·  {count:N0} samples ≈ {ms:0.0} ms  ·  one every {profile.SampleMs:0.00} ms  ·  waits count too",
-            Palette.TextMuted, 17, right: true);
+            UiRole.TextMuted, 17, right: true);
         if (count == 0)
         {
-            Label(line, "No samples landed in this frame: it was shorter than the sampling interval, or the thread wasn't in managed code.", Palette.TextDim, 18, center: true);
+            Label(line, "No samples landed in this frame: it was shorter than the sampling interval, or the thread wasn't in managed code.", UiRole.TextDim, 18, center: true);
             return;
         }
 
         var bySelf = Ranked(self);
         var bar = new Rect2(Left, MethodsTop + 56, Right - Left, BarHeight);
-        Label(new Rect2(Margin, bar.Position.Y + 16, 100, 28), "SELF", Palette.TextMuted, 18);
-        Canvas.DrawRect(Item, bar, Palette.SurfaceDeep);
+        Label(new Rect2(Margin, bar.Position.Y + 16, 100, 28), "SELF", UiRole.TextMuted, 18);
+        Canvas.DrawRect(Item, bar, UiRole.Inset);
         float x = bar.Position.X;
         int shown = 0, inBar = 0;
         foreach (int method in bySelf)
@@ -685,7 +677,7 @@ internal sealed partial class AutopsyStage : CanvasToolStage
             var rest = new Rect2(x, bar.Position.Y, width, bar.Size.Y);
             Canvas.DrawRect(Item, rest, Self);
             if (width > 120)
-                Label(new Rect2(x + 6, bar.Position.Y, width - 12, bar.Size.Y), $"{bySelf.Count - shown} other methods", new Color(0.05f, 0.07f, 0.12f), 16);
+                Label(new Rect2(x + 6, bar.Position.Y, width - 12, bar.Size.Y), $"{bySelf.Count - shown} other methods", OnSegment, 16);
             if (rest.HasPoint(_mouse))
                 _hint = $"{bySelf.Count - shown} other methods  ·  {(count - inBar) * profile.SampleMs:0.0} ms  ·  {(count - inBar) * 100.0 / count:0.0}%";
         }
@@ -714,7 +706,7 @@ internal sealed partial class AutopsyStage : CanvasToolStage
         var box = new Rect2(x, bar.Position.Y, MathF.Max(width, 1), bar.Size.Y);
         bool hover = box.HasPoint(_mouse);
         Canvas.DrawRect(Item, box, hover ? colour.Lerp(Colors.White, 0.25f) : colour);
-        Canvas.DrawRect(Item, new Rect2(box.End.X - 1, box.Position.Y, 1, box.Size.Y), Palette.Background);
+        Canvas.DrawRect(Item, new Rect2(box.End.X - 1, box.Position.Y, 1, box.Size.Y), UiRole.Backdrop);
         string name = _profile!.Methods[method];
         if (width > 80)
         {
@@ -729,7 +721,7 @@ internal sealed partial class AutopsyStage : CanvasToolStage
 
     private void MethodTable(float left, float top, float width, string title, List<int> order, int[] counts, int count, double sampleMs, bool colour)
     {
-        Label(new Rect2(left, top, width, 28), title, Palette.TextMuted, 18);
+        Label(new Rect2(left, top, width, 28), title, UiRole.TextMuted, 18);
         float y = top + 34;
         for (int i = 0; i < order.Count && i < MethodRows; i++)
         {
@@ -738,16 +730,16 @@ internal sealed partial class AutopsyStage : CanvasToolStage
             var row = new Rect2(left, y, width, RowHeight);
             if (row.HasPoint(_mouse))
             {
-                Canvas.DrawRect(Item, row, Palette.SurfaceRaised);
+                Canvas.DrawRect(Item, row, UiRole.Raised);
                 _hint = name;
             }
-            Canvas.DrawRect(Item, new Rect2(left, y + 7, 12, 12), colour && i < BarMethods ? Segments[i % Segments.Length] : Palette.BorderSubtle);
-            Label(new Rect2(left + 20, y, width * 0.56f, RowHeight), Fit(name, width * 0.56f, 16), Palette.Text, 16);
+            Canvas.DrawRect(Item, new Rect2(left, y + 7, 12, 12), colour && i < BarMethods ? Segments[i % Segments.Length] : Unmarked);
+            Label(new Rect2(left + 20, y, width * 0.56f, RowHeight), Fit(name, width * 0.56f, 16), UiRole.Text, 16);
             float barLeft = left + width * 0.58f, barWidth = width * 0.2f;
-            Canvas.DrawRect(Item, new Rect2(barLeft, y + 8, barWidth, 10), Palette.SurfaceDeep);
-            Canvas.DrawRect(Item, new Rect2(barLeft, y + 8, barWidth * counts[method] / count, 10), Palette.InfoSoft);
+            Canvas.DrawRect(Item, new Rect2(barLeft, y + 8, barWidth, 10), UiRole.Inset);
+            Canvas.DrawRect(Item, new Rect2(barLeft, y + 8, barWidth * counts[method] / count, 10), MeasureBar);
             Label(new Rect2(left + width * 0.78f, y, width * 0.22f, RowHeight),
-                $"{counts[method] * sampleMs:0.0} ms  {counts[method] * 100.0 / count,5:0.0}%", Palette.TextMuted, 16, right: true);
+                $"{counts[method] * sampleMs:0.0} ms  {counts[method] * 100.0 / count,5:0.0}%", UiRole.TextMuted, 16, right: true);
             y += RowHeight;
         }
     }
@@ -765,9 +757,9 @@ internal sealed partial class AutopsyStage : CanvasToolStage
     {
         bool hover = box.HasPoint(_mouse);
         // Bright blue only for what's chosen; muted at rest.
-        Color fill = on ? Palette.Primary : Palette.Muted;
-        Canvas.DrawRect(Item, box, hover ? fill.Lerp(Colors.White, 0.16f) : fill);
-        Label(box, label, Palette.TextBright, 17, center: true);
+        Color fill = on ? UiRole.Chosen : UiRole.Secondary;
+        Canvas.DrawRect(Item, box, hover ? UiPaint.Mix(fill, UiRole.TextBright, 0.16f) : fill);
+        Label(box, label, UiRole.TextBright, 17, center: true);
         if (hover)
         {
             _hint = tooltip;
@@ -784,8 +776,8 @@ internal sealed partial class AutopsyStage : CanvasToolStage
     private void DrawHint(string hint)
     {
         var box = new Rect2(Margin, Height - 44, Width - Margin * 2, 32);
-        Canvas.DrawRect(Item, box, Palette.Tooltip);
-        Label(new Rect2(box.Position.X + 12, box.Position.Y, box.Size.X - 24, box.Size.Y), hint, Palette.Text, 16);
+        Canvas.DrawRect(Item, box, UiRole.Raised);
+        Label(new Rect2(box.Position.X + 12, box.Position.Y, box.Size.X - 24, box.Size.Y), hint, UiRole.Text, 16);
     }
 
     private void Label(Rect2 box, string text, Color colour, int size, bool center = false, bool right = false)

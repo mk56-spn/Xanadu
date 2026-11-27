@@ -27,7 +27,6 @@ internal sealed partial class AtlasStage
         for (int i = 0; i < _views.Length; i++)
             _views[i].Node.Chosen((int)_view == i);
 
-        UiThemeRoles roles = _search.Node.Roles;
         foreach (NodeKind kind in Enum.GetValues<NodeKind>())
         {
             KindChip kindChip = _kinds[(int)kind];
@@ -36,8 +35,8 @@ internal sealed partial class AtlasStage
             if (shown)
                 swatch.CategoryFill(KindCategory(kind));
             else
-                swatch.Fill(roles.Inset);
-            label.TextColor(shown ? roles.Text : roles.TextDim);
+                swatch.Fill(UiRole.Inset);
+            label.TextColor(shown ? UiRole.Text : UiRole.TextDim);
             chip.Tooltip($"{(shown ? "hide" : "show")} {kind.ToString().ToLowerInvariant()}s in the chart");
         }
 
@@ -240,8 +239,7 @@ internal sealed partial class AtlasStage
             row.A.Box.Tooltip($"{_map.Nodes[match.A].FullName}  ·  {Fields(_map.Nodes[match.A])}  ·  {compare}");
             row.B.Box.Tooltip($"{_map.Nodes[match.B].FullName}  ·  {Fields(_map.Nodes[match.B])}  ·  {compare}");
 
-            UiThemeRoles roles = row.Score.Node.Roles;
-            row.Score.Node.SetText($"{match.Score * 100:0}%").TextColor(roles.TextDim.Lerp(roles.Accent, match.Score));
+            row.Score.Node.SetText($"{match.Score * 100:0}%").TextColor(UiPaint.Mix(UiRole.TextDim, UiRole.Accent, match.Score));
             row.Breakdown.Node.SetText($"shape {Match.Percent(match.Shape)}  ·  users {Match.Percent(match.Users)}  ·  uses {Match.Percent(match.Uses)}");
             string fields = picked ? Fields(_map.Nodes[match.B]) : $"{Fields(_map.Nodes[match.A])}  |  {Fields(_map.Nodes[match.B])}";
             row.Fields.Node.SetText(fields);
@@ -259,7 +257,7 @@ internal sealed partial class AtlasStage
         int category = KindCategory(node.Kind);
         card.Box.Entity.GetComponent<UiCommand>().Arg = arg >= 0 ? arg : id;
         card.Box.CategoryTone(category)
-            .Border(selected ? card.Box.Roles.Chosen.Fill : default, UiMetrics.Border.Medium)
+            .Border(selected ? UiRole.Chosen : default, UiMetrics.Border.Medium)
             .Tooltip($"{node.FullName}  ·  {node.Kind.ToString().ToLowerInvariant()}  ·  {node.Assembly}  ·  uses {Degree(node.Out)}, used by {Degree(node.In)}  ·  click to go there");
         card.Stripe.CategoryFill(category);
         card.Name.SetText(node.Name);
@@ -268,7 +266,7 @@ internal sealed partial class AtlasStage
     private static void ShowBigCard(BigCard card, CodeNode node)
     {
         int category = KindCategory(node.Kind);
-        card.Box.CategoryTone(category).Border(card.Box.Roles.Category(category), UiMetrics.Border.Medium).Tooltip(node.FullName);
+        card.Box.CategoryTone(category).Border(UiPaint.Category(category), UiMetrics.Border.Medium).Tooltip(node.FullName);
         card.Name.SetText(node.Name);
         card.Kind.SetText(node.Kind.ToString().ToLowerInvariant() + "  ·  " + node.Assembly.Replace("Xanadu.", "")).CategoryText(category);
         card.Space.SetText(node.Namespace);

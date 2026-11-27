@@ -35,7 +35,7 @@
 604 Tests/VisualTests/Harness/VisualTestMain.cs
 464 Tools/Animator/AnimatorTool.cs
 496 Tools/DevTools/Atlas/CodeMap.cs
-803 Tools/DevTools/Autopsy/AutopsyStage.cs
+795 Tools/DevTools/Autopsy/AutopsyStage.cs
 415 Tools/Labs/Experiments/BlendLab.cs
 491 Tools/Labs/Experiments/BoosterLab.cs
 672 Tools/Labs/Experiments/DepthLab.cs
