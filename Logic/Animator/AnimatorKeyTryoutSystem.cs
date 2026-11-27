@@ -87,7 +87,7 @@ public sealed class AnimatorKeyTryoutSystem : QuerySystem<AnimatorKeyTryout, Ani
             Entity button = ui.TryoutEases[i];
             if (button.IsNull || !button.Tags.Has<ButtonVisual>())
                 continue;
-            Color color = AnimatorKeyTryoutCommands.Offered[i] == picked ? Palette.Primary : UiTheme.Button;
+            Color color = AnimatorKeyTryoutCommands.Offered[i] == picked ? Palette.Primary : UiRole.Primary;
             UiText.SetFill(button, color);
         }
     }

@@ -38,7 +38,7 @@ public sealed class UiColorDragSystem : BaseSystem
 
         UiBuilder ui = UiBuilder.Begin(entities, visuals).Layer(UiLayers.Tooltip);
         float rim = GhostSide + GhostRim * 2;
-        _rim = ui.RectEntity(Vector2.Zero, new Vector2(rim, rim), UiTheme.Text, takesInput: false);
+        _rim = ui.RectEntity(Vector2.Zero, new Vector2(rim, rim), UiRole.Text, takesInput: false);
         _ghost = ui.RectEntity(Vector2.Zero, new Vector2(GhostSide, GhostSide), Colors.White, takesInput: false);
         UiLayout.SetHidden(_rim, true);
         UiLayout.SetHidden(_ghost, true);

@@ -42,7 +42,7 @@ public sealed class UiBuilderConvenienceTests
         Assert.That(button.Tags.Has<TakesInput>(), Is.True);
         Assert.That(button.Tags.Has<ButtonVisual>(), Is.True);
         Assert.That(button.GetComponent<FillColor>().Value,
-            Is.EqualTo(UiTheme.Button));
+            Is.EqualTo(UiRole.Primary));
     }
 
     [Test]
@@ -59,7 +59,7 @@ public sealed class UiBuilderConvenienceTests
         Assert.That(panel.GetComponent<UiContainer>().Spacing,
             Is.EqualTo(UiTheme.ContainerSpacing));
         Assert.That(panel.GetComponent<FillColor>().Value,
-            Is.EqualTo(UiTheme.Panel));
+            Is.EqualTo(UiRole.Surface));
     }
 
     [Test]

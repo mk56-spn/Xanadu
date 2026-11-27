@@ -73,7 +73,7 @@ public static class XifEditorPanel
         };
 
         UiNode header = panel.Row().Size(inner, Header).Gap(gap);
-        parts.Title = header.Text("", UiType.Label, UiTheme.Accent).Size(inner - 120 - gap, Header);
+        parts.Title = header.Text("", UiType.Label, UiRole.Accent).Size(inner - 120 - gap, Header);
         Button(header, "DONE  (ESC)", XifEditorActionKind.Done, editor, 120, "Close the editor; every change is already kept");
 
         UiNode main = panel.Row().Size(inner, body).Gap(gap * 2).Cross(StackCrossAlignment.Start);
@@ -108,7 +108,7 @@ public static class XifEditorPanel
         UiNode points = side.Row().Size(SideWidth, Row).Gap(4);
         Button(points, "+ PT", XifEditorActionKind.InsertPoint, editor, 52, "Add a point after the picked one (or click an edge)");
         Button(points, "- PT", XifEditorActionKind.RemovePoint, editor, 52, "Delete the picked point (or right-click it); a shape keeps three");
-        parts.PointLabel = points.Text("", UiType.Caption, UiTheme.TextDim).Size(SideWidth - 112, Row);
+        parts.PointLabel = points.Text("", UiType.Caption, UiRole.TextDim).Size(SideWidth - 112, Row);
 
         Caption(side, "SHADER");
         parts.Shader = side.TabbedPicker(XifShaderTabs.Of(shaders), SideWidth, rows: ShaderRows).Entity;
@@ -116,20 +116,20 @@ public static class XifEditorPanel
         parts.Shader.OnPicked((tab, entry) => Systems.Ui.XifEditorShaders.PickShader(editor, tab, entry));
 
         // Shaders stacked over it, bottom first: each moves or colours what the one under it gave.
-        parts.LayersCaption = side.Text("LAYERS", UiType.Caption, UiTheme.TextDim).Size(SideWidth, 16).Entity;
+        parts.LayersCaption = side.Text("LAYERS", UiType.Caption, UiRole.TextDim).Size(SideWidth, 16).Entity;
         parts.LayerList = side.Column().Width(SideWidth).Gap(2).Cross(StackCrossAlignment.Start).Main(StackMainAlignment.Start).Entity;
         parts.LayerAdd = side.Dropdown(AddLayerText, layers.Select(layer => layer.Label).ToList(), 0, new Vector2(SideWidth, Row))
             .Button.Tooltip("Stack a shader over the item's: it moves or colours what the ones under it gave");
         parts.LayerAdd.OnPicked(pick => Systems.Ui.XifEditorShaders.AddLayer(editor, pick));
         UiLayout.SetHidden(parts.LayersCaption, layers.Count == 0);
         UiLayout.SetHidden(parts.LayerAdd, layers.Count == 0);
-        parts.SettingsCaption = side.Text("SETTINGS", UiType.Caption, UiTheme.TextDim).Size(SideWidth, 16).Entity;
+        parts.SettingsCaption = side.Text("SETTINGS", UiType.Caption, UiRole.TextDim).Size(SideWidth, 16).Entity;
         parts.FitToggle = Button(side, "FIT TO SHAPE", XifEditorActionKind.ToggleFit, editor, SideWidth,
             "Size the shader to the item's shape: its fitted settings take their width and height from the shape");
         UiLayout.SetHidden(parts.FitToggle, true);
         parts.Settings = side.Column().Width(SideWidth).Gap(gap).Cross(StackCrossAlignment.Start).Main(StackMainAlignment.Start).Entity;
 
-        parts.Status = panel.Text("", UiType.Caption, UiTheme.TextDim).Size(inner, 18);
+        parts.Status = panel.Text("", UiType.Caption, UiRole.TextDim).Size(inner, 18);
 
         // Shapes float on the lines layer over the box; the system places them.
         // The fills come first so the outline, the marks and the handles draw over them.
@@ -167,7 +167,7 @@ public static class XifEditorPanel
     public const string AddLayerText = "+ LAYER ▼";
 
     private static void Caption(UiNode column, string text) =>
-        column.Text(text, UiType.Caption, UiTheme.TextDim).Size(SideWidth, 16);
+        column.Text(text, UiType.Caption, UiRole.TextDim).Size(SideWidth, 16);
 
     private static Entity Button(
         UiNode row,
@@ -183,7 +183,7 @@ public static class XifEditorPanel
     private static Entity Field(UiNode row, XifEditorFieldKind kind, Entity editor, float width, string tooltip) =>
         row.Rect(Palette.SurfaceInset, "", new Vector2(width, Row))
             .Input()
-            .With(new TextStyle(UiType.Caption, UiTheme.Text))
+            .With(new TextStyle(UiType.Caption, UiRole.Text))
             .Align(TextAlign.Left)
             .With(new TextField(""))
             .With(new XifEditorField(kind, editor))

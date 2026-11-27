@@ -61,8 +61,8 @@ public sealed class AnimatorPreviewModeSystem : QuerySystem<AnimatorPreviewMode,
         Resize(ui.Preview, area);
         Resize(ui.StatusLine, status);
 
-        Paint(ui.Header, on ? AnimatorLayout.PreviewChrome : UiTheme.Panel);
-        Paint(ui.StatusLine, on ? AnimatorLayout.PreviewChrome : UiTheme.Panel);
+        Paint(ui.Header, on ? AnimatorLayout.PreviewChrome : UiRole.Surface);
+        Paint(ui.StatusLine, on ? AnimatorLayout.PreviewChrome : UiRole.Surface);
         Paint(ui.Preview, on ? AnimatorLayout.PreviewBackdrop : Palette.SurfaceDeep);
 
         // Only the art: the bone kites and handles are for editing.

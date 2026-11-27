@@ -38,7 +38,7 @@ public static partial class AnimatorLayout
     private static void BuildRightPanel(UiBuilder ui, EditorShellRects shell, ref Refs refs)
     {
         ui.Container(Vector2.Zero, shell.RightPanel.Size, StackDirection.Vertical,
-            color: UiTheme.Panel, main: StackMainAlignment.Start);
+            color: UiRole.Surface, main: StackMainAlignment.Start);
         refs.Ui.RightPanel = ui.Current;
         BuildRigList(ui, shell.Tree.Size.Y, ref refs);
         ui.End();
@@ -48,7 +48,7 @@ public static partial class AnimatorLayout
     private static void BuildPropertiesPanel(UiBuilder ui, EditorShellRects shell, ref Refs refs)
     {
         ui.Container(Vector2.Zero, shell.LeftPanel.Size, StackDirection.Vertical,
-            color: UiTheme.Panel, main: StackMainAlignment.Start);
+            color: UiRole.Surface, main: StackMainAlignment.Start);
         refs.Ui.PropertiesPanel = ui.Current;
 
         ui.Container(Vector2.Zero, shell.Tabs.Size, color: Clear);
@@ -75,10 +75,10 @@ public static partial class AnimatorLayout
     private static void BuildRigList(UiBuilder ui, float height, ref Refs refs)
     {
         ui.Container(Vector2.Zero, new Vector2(RightPanelWidth, height),
-            StackDirection.Vertical, color: UiTheme.Panel,
+            StackDirection.Vertical, color: UiRole.Surface,
             padding: UiTheme.ContainerPadding / 2, main: StackMainAlignment.Start);
         ui.Container(Vector2.Zero, new Vector2(ListWidth, height - UiTheme.ContainerPadding),
-            StackDirection.Vertical, clip: true, color: UiTheme.Panel, takesInput: false);
+            StackDirection.Vertical, clip: true, color: UiRole.Surface, takesInput: false);
         Entity viewport = ui.Current;
         ui.Container(Vector2.Zero, new Vector2(ListWidth, 4), StackDirection.Vertical,
             spacing: UiTheme.ContainerSpacing, color: Clear,
@@ -123,7 +123,7 @@ public static partial class AnimatorLayout
         for (int i = 0; i < bodies.Length; i++)
         {
             menu.Container(Vector2.Zero, shell.Properties.Size, StackDirection.Vertical,
-                spacing: UiTheme.ContainerSpacing, color: UiTheme.Panel,
+                spacing: UiTheme.ContainerSpacing, color: UiRole.Surface,
                 padding: UiTheme.ContainerPadding, takesInput: true,
                 cross: StackCrossAlignment.Center, main: StackMainAlignment.Start);
             UiLayout.SetHidden(menu.Current, true);
@@ -168,7 +168,7 @@ public static partial class AnimatorLayout
     {
         float width = body.X - UiTheme.ContainerPadding * 2;
         menu.Container(Vector2.Zero, new Vector2(width, body.Y - UiTheme.ContainerPadding * 2),
-            StackDirection.Vertical, clip: true, color: UiTheme.Panel, takesInput: false);
+            StackDirection.Vertical, clip: true, color: UiRole.Surface, takesInput: false);
         Entity viewport = menu.Current;
         menu.Container(Vector2.Zero, new Vector2(width, 4), StackDirection.Vertical,
             spacing: UiTheme.ContainerSpacing, color: Clear,
@@ -222,7 +222,7 @@ public static partial class AnimatorLayout
     private static Entity BuildPartCard(UiBuilder menu, ref Refs refs)
     {
         refs.Ui.EffectCaption = menu.Text("", new Vector2(ButtonWidth, CaptionHeight),
-            UiTheme.SmallFontSize, UiTheme.Accent, TextAlign.Left);
+            UiTheme.SmallFontSize, UiRole.Accent, TextAlign.Left);
 
         menu.Collapsible("KEY AT PLAYHEAD", ButtonWidth);
         refs.Ui.HiddenInRig = [.. refs.Ui.HiddenInRig ?? [], menu.Current.Parent];

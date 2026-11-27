@@ -28,12 +28,12 @@ public static partial class AnimatorLayout
     {
         const float inner = ChainInspectorWidth - 16f;
         menu.Container(Vector2.Zero, ClothInspectorSize, StackDirection.Vertical,
-            spacing: ChainSpacing, color: UiTheme.Panel, padding: 8, takesInput: true,
+            spacing: ChainSpacing, color: UiRole.Surface, padding: 8, takesInput: true,
             cross: StackCrossAlignment.Start, autoHeight: true, main: StackMainAlignment.Start);
         UiLayout.SetHidden(menu.Current, true);
         refs.Ui.ClothInspector = menu.Current;
         refs.Ui.ClothTitle = menu.Text("NO CLOTH",
-            new Vector2(inner, 18), UiTheme.SmallFontSize, UiTheme.Accent, TextAlign.Left);
+            new Vector2(inner, 18), UiTheme.SmallFontSize, UiRole.Accent, TextAlign.Left);
 
         var fields = new Entity[System.Enum.GetValues<Setting>().Length];
         refs.Ui.ClothBoneButton = ChainButton(menu, "BONE", new PickCloth(AnimatorClothPick.Bone), inner);

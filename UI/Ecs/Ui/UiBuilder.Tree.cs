@@ -154,13 +154,13 @@ public sealed partial class UiBuilder
             IndentGuides(row.Depth, state);
 
         Entity disclosure = row.HasChildren
-            ? Button("", new Vector2(DisclosureWidth, state.RowHeight), UiTheme.ButtonMuted, fontSize: DisclosureFontSize)
+            ? Button("", new Vector2(DisclosureWidth, state.RowHeight), UiRole.Secondary, fontSize: DisclosureFontSize)
             : RectEntity(Vector2.Zero, new Vector2(DisclosureWidth, state.RowHeight), new Color(0, 0, 0, 0));
         UiTreeBadge[] badges = row.Item.Badges ?? [];
         Entity label = Button(
             row.Item.Label,
             new Vector2(state.Width - indent - DisclosureWidth - cells - badges.Length * state.RowHeight, state.RowHeight),
-            UiTheme.PanelAlt);
+            UiRole.Raised);
         label.AddComponent(new TextAlignment(TextAlign.Left));
         label.AddTag<UiTreeLabel>();
         TintLabel(label, row.Item.Tint);
@@ -190,7 +190,7 @@ public sealed partial class UiBuilder
     {
         if (label.IsNull || !label.HasComponent<TextStyle>())
             return;
-        Color colour = tint ?? UiTheme.Text;
+        Color colour = tint ?? UiRole.Text;
         ref TextStyle style = ref label.GetComponent<TextStyle>();
         if (style.Color == colour)
             return;
@@ -211,7 +211,7 @@ public sealed partial class UiBuilder
         RectEntity(Vector2.Zero, new Vector2(offset, state.RowHeight), clear);
         for (int level = 0; level < depth; level++)
         {
-            RectEntity(Vector2.Zero, line, UiTheme.TreeGuide);
+            RectEntity(Vector2.Zero, line, UiRole.Edge);
             float after = level < depth - 1 ? state.Indent - GuideWidth : state.Indent - offset - GuideWidth;
             if (after > 0)
                 RectEntity(Vector2.Zero, new Vector2(after, state.RowHeight), clear);

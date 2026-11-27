@@ -150,7 +150,7 @@ public readonly partial struct UiNode
             Vector2.Zero,
             StackDirection.Vertical,
             spacing: UiTheme.ContainerSpacing,
-            color: fill ?? UiTheme.Panel,
+            color: fill ?? UiRole.Surface,
             takesInput: true,
             padding: UiTheme.ContainerPadding,
             cross: StackCrossAlignment.Center,

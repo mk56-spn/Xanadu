@@ -46,7 +46,7 @@ public static class ParticleEditorPanel
         Entity editor = panel;
         var parts = new ParticleEditorParts { Panel = editor, Sliders = [] };
 
-        parts.Title = panel.Text("", UiType.Label, UiTheme.Accent).Size(Inner, Row);
+        parts.Title = panel.Text("", UiType.Label, UiRole.Accent).Size(Inner, Row);
 
         UiNode effect = panel.Row().Size(Inner, Row).Gap(4);
         Button(effect, "<", ParticleEditorActionKind.Previous, editor, StepWidth, "Load the previous preset from the library into these settings");
@@ -57,7 +57,7 @@ public static class ParticleEditorPanel
         Button(effect, ">", ParticleEditorActionKind.Next, editor, StepWidth, "Load the next preset from the library into these settings");
 
         UiNode name = panel.Row().Size(Inner, Row).Gap(6);
-        name.Text("NAME", UiType.Caption, UiTheme.TextDim).Size(LabelWidth, Row);
+        name.Text("NAME", UiType.Caption, UiRole.TextDim).Size(LabelWidth, Row);
         parts.Name = Field(name, ParticleEditorFieldKind.Name, editor, Inner - LabelWidth - 6,
             "These settings' name: the preset they store as, and the one < and > step on from");
 
@@ -82,14 +82,14 @@ public static class ParticleEditorPanel
             "How a particle fades over its life");
 
         UiNode color = panel.Row().Size(Inner, Row).Gap(6);
-        color.Text("COLOUR", UiType.Caption, UiTheme.TextDim).Size(LabelWidth, Row);
+        color.Text("COLOUR", UiType.Caption, UiRole.TextDim).Size(LabelWidth, Row);
         parts.Color = Field(color, ParticleEditorFieldKind.Color, editor, Inner - LabelWidth - 6,
             "The particles' colour as #rrggbb or #rrggbbaa; whatever plays it may tint it further");
 
         foreach (XpfField field in XpfEditing.Fields)
             parts.Sliders.Add(Slider(panel, field, editor));
 
-        parts.Status = panel.Text("", UiType.Caption, UiTheme.TextDim).Size(Inner, Row);
+        parts.Status = panel.Text("", UiType.Caption, UiRole.TextDim).Size(Inner, Row);
 
         panel.With(new ParticleEditorFrame());
         panel.With(new ParticleEditor
@@ -124,7 +124,7 @@ public static class ParticleEditorPanel
     private static Entity Field(UiNode row, ParticleEditorFieldKind kind, Entity editor, float width, string tooltip) =>
         row.Rect(Palette.SurfaceInset, "", new Vector2(width, Row))
             .Input()
-            .With(new TextStyle(UiType.Caption, UiTheme.Text))
+            .With(new TextStyle(UiType.Caption, UiRole.Text))
             .Align(TextAlign.Left)
             .With(new TextField(""))
             .With(new ParticleEditorField(kind, editor))

@@ -74,7 +74,7 @@ public static class EditorGroupPanel
             .With(EditorButton.Of(EditorButtonKind.GroupField, -1));
         keys.Rect(Palette.SurfaceInset, "", new Vector2(width, RowHeight))
             .Input()
-            .With(new TextStyle(UiType.Label, UiTheme.Text))
+            .With(new TextStyle(UiType.Label, UiRole.Text))
             .Align(TextAlign.Left)
             .With(new TextField(""))
             .Tooltip("The group's name")
@@ -82,7 +82,7 @@ public static class EditorGroupPanel
 
         // The loop: a stepped length, so the label, then - and +.
         UiNode loop = keys.Row().Size(width, RowHeight).Gap(Gap).Main(StackMainAlignment.Start);
-        loop.Text("LOOP", UiType.Caption, UiTheme.Accent).Size(48, RowHeight);
+        loop.Text("LOOP", UiType.Caption, UiRole.Accent).Size(48, RowHeight);
         loop.Text("off", UiType.Label, SceneUi.DimTextColor, TextAlign.Center)
             .Size(width - 48 - 2 * (RowHeight + Gap) - Gap, RowHeight)
             .With(EditorButton.Of(EditorButtonKind.GroupLoop));

@@ -16,7 +16,7 @@ namespace Xanadu.Screens.Animator;
 public sealed class AnimatorClipHeaderSystem : QuerySystem<AnimatorDocument, AnimatorUi>
 {
     private static readonly Color LoopOn = Palette.Selected;
-    private static readonly Color LoopOff = UiTheme.Button;
+    private static readonly Color LoopOff = UiRole.Primary;
 
     private bool _wasEditing;
     private string _editedClip = "";

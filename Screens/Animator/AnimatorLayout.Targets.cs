@@ -19,7 +19,7 @@ public static partial class AnimatorLayout
         for (int line = 0; line < 2; line++)
         {
             Entity caption = menu.Text("", new Vector2(ButtonWidth, CaptionHeight), UiTheme.SmallFontSize,
-                line == 0 ? UiTheme.Accent : UiTheme.TextDim, TextAlign.Left);
+                line == 0 ? UiRole.Accent : UiRole.TextDim, TextAlign.Left);
             caption.AddComponent(new ListIndex(line));
             caption.AddTag<AnimatorTargetCaption>();
         }

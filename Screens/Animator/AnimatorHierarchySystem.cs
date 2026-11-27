@@ -137,7 +137,7 @@ public sealed class AnimatorHierarchySystem(
             if (!option.TryGetIntent(out PlayClip clip))
                 continue;
 
-            Color target = clip.Clip == current ? Selected : UiTheme.DropdownOption;
+            Color target = clip.Clip == current ? Selected : UiRole.Raised;
             UiText.SetFill(option, target);
         }
     }

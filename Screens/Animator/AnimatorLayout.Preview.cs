@@ -45,7 +45,7 @@ public static partial class AnimatorLayout
         IconAction(ui, "PL", "play", new StartPlaying(), transport);
         IconAction(ui, "ST", "stop", new StopPlaying(), transport);
         refs.Ui.PreviewCaption = ui.Text("", new Vector2(PreviewCaptionWidth, PreviewControl),
-            UiTheme.FontSize, UiTheme.Text, TextAlign.Left);
+            UiTheme.FontSize, UiRole.Text, TextAlign.Left);
         ui.End();
 
         EdgeGroup(ui, new Vector2(1, 0.5f), PreviewBarHeight, TimelineButtonGap, pad);

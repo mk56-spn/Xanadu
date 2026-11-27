@@ -198,14 +198,12 @@ public sealed class UiTreeTests : EcsSystemTest
     public void OnlyTheSelectedLabelIsHighlighted()
     {
         Click(Label("head"));
-        Color selected = Label("head").GetComponent<FillColor>().Value;
-        Color other = Label("arm").GetComponent<FillColor>().Value;
-        Assert.That(selected, Is.EqualTo(UiTheme.Selected));
-        Assert.That(other, Is.Not.EqualTo(selected));
+        Assert.That(Label("head").Tags.Has<Picked>(), Is.True);
+        Assert.That(Label("arm").Tags.Has<Picked>(), Is.False);
 
         Click(Label("arm"));
-        Assert.That(Label("head").GetComponent<FillColor>().Value, Is.EqualTo(other));
-        Assert.That(Label("arm").GetComponent<FillColor>().Value, Is.EqualTo(selected));
+        Assert.That(Label("head").Tags.Has<Picked>(), Is.False);
+        Assert.That(Label("arm").Tags.Has<Picked>(), Is.True);
     }
 
     [Test]

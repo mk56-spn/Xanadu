@@ -48,7 +48,7 @@ public sealed partial class UiBuilder
         Color? color = null,
         int fontSize = UiTheme.FontSize)
     {
-        Color normal = color ?? UiTheme.Button;
+        Color normal = color ?? UiRole.Primary;
         Handle texture = UiIcons.Load(iconPath);
 
         Container(Vector2.Zero, size, color: normal, takesInput: true);
@@ -56,7 +56,7 @@ public sealed partial class UiBuilder
         if (!texture.IsValid)
         {
             button.AddComponent(new Text(fallback));
-            button.AddComponent(new TextStyle(fontSize, UiTheme.Text));
+            button.AddComponent(new TextStyle(fontSize, UiRole.Text));
         }
         else
         {

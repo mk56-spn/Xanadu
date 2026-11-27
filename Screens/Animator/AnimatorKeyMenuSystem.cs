@@ -133,7 +133,7 @@ public sealed class AnimatorKeyMenuSystem(IPointerInputSource pointer)
         if (button.IsNull || !button.Tags.Has<ButtonVisual>())
             return;
 
-        Color target = enabled ? UiTheme.Button : Dimmed;
+        Color target = enabled ? UiRole.Primary : Dimmed;
         UiText.SetFill(button, target);
     }
 

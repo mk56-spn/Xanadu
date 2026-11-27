@@ -23,15 +23,15 @@ public static partial class AnimatorLayout
     {
         const float inner = ChainInspectorWidth - 16f;
         menu.Container(Vector2.Zero, EventInspectorSize, StackDirection.Vertical,
-            spacing: ChainSpacing, color: UiTheme.Panel, padding: 8, takesInput: true,
+            spacing: ChainSpacing, color: UiRole.Surface, padding: 8, takesInput: true,
             cross: StackCrossAlignment.Start, autoHeight: true, main: StackMainAlignment.Start);
         UiLayout.SetHidden(menu.Current, true);
         refs.Ui.EventInspector = menu.Current;
         refs.Ui.EventTitle = menu.Text("EVENT",
-            new Vector2(inner, 18), UiTheme.SmallFontSize, UiTheme.Accent, TextAlign.Left);
+            new Vector2(inner, 18), UiTheme.SmallFontSize, UiRole.Accent, TextAlign.Left);
 
         menu.Container(Vector2.Zero, new Vector2(inner, ChainRow), spacing: 4, color: Clear);
-        menu.Text("NAME", new Vector2(ChainLabelWidth, 20), 11, UiTheme.TextDim, TextAlign.Left);
+        menu.Text("NAME", new Vector2(ChainLabelWidth, 20), 11, UiRole.TextDim, TextAlign.Left);
         refs.Ui.EventName = TextInput(menu, new Vector2(inner - ChainLabelWidth - 4, 22));
         refs.Ui.EventName.AddComponent(new UiTooltip(
             "What the game is told when playback passes this moment, such as hit or step"));

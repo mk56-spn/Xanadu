@@ -48,7 +48,7 @@ public sealed class AnimatorLayerPanelSystem(IVisualItemFactory visuals)
         Entity label = ui.Button(
             "",
             new Vector2(AnimatorLayout.LayerRowWidth - (ArrowWidth + Gap) * 2, height),
-            UiTheme.PanelAlt);
+            UiRole.Raised);
         label.AddComponent(new TextAlignment(TextAlign.Left));
         label.AddComponent(new Intent(new SelectPart(-1)));
         label.AddComponent(new UiTooltip("Select this art"));
@@ -59,7 +59,7 @@ public sealed class AnimatorLayerPanelSystem(IVisualItemFactory visuals)
 
     private static void Arrow(UiBuilder ui, string glyph, IIntent kind, float height)
     {
-        Entity arrow = ui.Button(glyph, new Vector2(ArrowWidth, height), UiTheme.ButtonMuted);
+        Entity arrow = ui.Button(glyph, new Vector2(ArrowWidth, height), UiRole.Secondary);
         arrow.AddComponent(new Intent(kind));
         AnimatorTooltips.Attach(arrow, kind);
     }
@@ -76,7 +76,7 @@ public sealed class AnimatorLayerPanelSystem(IVisualItemFactory visuals)
         SetAction(label, art.IsCloth ? new SelectCloth(art.Index) : new SelectPart(art.Index));
 
         bool selected = art.IsCloth ? selection.Cloth == art.Index : selection.Attachment == art.Index;
-        Color fill = selected ? Palette.Selected : UiTheme.PanelAlt;
+        Color fill = selected ? Palette.Selected : UiRole.Raised;
         UiText.SetFill(label, fill);
 
         Entity forward = row.ChildEntities[1];

@@ -52,7 +52,7 @@ public sealed class AnimatorClothInspectorSystem : QuerySystem<AnimatorDocument,
         if (button.IsNull || !button.Tags.Has<ButtonVisual>())
             return;
 
-        Color color = picking ? PickingColor : UiTheme.Button;
+        Color color = picking ? PickingColor : UiRole.Primary;
         UiText.SetFill(button, color);
     }
 }

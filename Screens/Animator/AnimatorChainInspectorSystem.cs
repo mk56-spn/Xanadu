@@ -51,12 +51,12 @@ public sealed class AnimatorChainInspectorSystem : QuerySystem<AnimatorDocument,
 
         UiText.Set(ui.ChainTitle, chain is null ? "NO CHAIN" : chain.Id + "  CHAIN");
         AnimatorChainPick picking = session.GetComponent<AnimatorChains>().Picking;
-        SetButton(ui.ChainSheetButton, chain is null ? "" : chain.Sheet ? "SHEET" : "PIECES", UiTheme.Button);
+        SetButton(ui.ChainSheetButton, chain is null ? "" : chain.Sheet ? "SHEET" : "PIECES", UiRole.Primary);
         SetButton(ui.ChainBoneButton, chain?.BoneId ?? "",
-            picking == AnimatorChainPick.Anchor ? PickingColor : UiTheme.Button,
+            picking == AnimatorChainPick.Anchor ? PickingColor : UiRole.Primary,
             picking == AnimatorChainPick.Anchor ? "CLICK A BONE" : null);
         SetButton(ui.ChainColliderButton, chain is null ? "" : chain.HasCollider ? chain.CollideBoneId : "NONE",
-            picking == AnimatorChainPick.Collider ? PickingColor : UiTheme.Button,
+            picking == AnimatorChainPick.Collider ? PickingColor : UiRole.Primary,
             picking == AnimatorChainPick.Collider ? "CLICK A BONE" : null);
 
     }

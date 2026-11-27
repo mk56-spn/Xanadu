@@ -30,7 +30,7 @@ public enum AnimatorRigRowKind
 /// </summary>
 public static class AnimatorRigTree
 {
-    public static readonly Color Bone = UiTheme.Text;
+    public static readonly Color Bone = UiRole.Text;
     public static readonly Color Part = Palette.Accent;
     public static readonly Color Chain = Palette.Info;
     public static readonly Color Cloth = Palette.Rose;

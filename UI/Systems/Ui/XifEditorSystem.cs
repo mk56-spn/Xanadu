@@ -317,7 +317,7 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
             for (int i = layers.Count - 1; i >= 0; i--)
             {
                 UiNode row = column.Row().Gap(4);
-                row.Text(XifEditorShaders.LayerLabel(editor, layers[i]), UiType.Caption, UiTheme.Text)
+                row.Text(XifEditorShaders.LayerLabel(editor, layers[i]), UiType.Caption, UiRole.Text)
                     .Size(name, XifEditorPanel.ShapeRowHeight);
                 row.Button("▲", UiTheme.SmallFontSize).Size(small, XifEditorPanel.ShapeRowHeight)
                     .With(UiCommand.Of(XifEditorActionKind.LayerUp, arg: i, owner: panel))
@@ -455,7 +455,7 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
             (Entity swatch, Entity label) = editor.ShapeRows[i];
             Paint(swatch, item.Polygons[i].Fill);
             UiText.Set(label, $"{KindName(item.Polygons[i].Kind)} {i + 1}");
-            Paint(label, i == editor.Polygon ? Palette.Primary : UiTheme.Button);
+            Paint(label, i == editor.Polygon ? Palette.Primary : UiRole.Primary);
         }
 
         UiLayout.SetHidden(editor.Parts.FillBox, !editor.FillOpen || item.Polygons.Count == 0);
@@ -508,7 +508,7 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
 
         bool fitted = item.Get<XifShader>()?.Fit ?? false;
         UiText.Set(editor.Parts.FitToggle, fitted ? "FIT TO SHAPE: ON" : "FIT TO SHAPE: OFF");
-        Paint(editor.Parts.FitToggle, fitted ? Palette.Primary : UiTheme.Button);
+        Paint(editor.Parts.FitToggle, fitted ? Palette.Primary : UiRole.Primary);
 
         foreach (XifSettingField setting in editor.SettingFields)
         {
@@ -779,7 +779,7 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
                 points.Add(toScreen * point);
             SetShape(fills[i], points, closed: true);
             ref UiShape shape = ref fills[i].GetComponent<UiShape>();
-            Color stroke = i == editor.Polygon ? new Color(0, 0, 0, 0) : new Color(UiTheme.TextDim, 0.35f);
+            Color stroke = i == editor.Polygon ? new Color(0, 0, 0, 0) : UiPaint.Role(UiPaint.Slot.TextDim, 0.35f);
             // Always at full strength, see-through or not: the shapes are what is being edited.
             Color fill = item.Polygons[i].Fill;
             if (shape.Fill != fill || shape.Stroke != stroke)

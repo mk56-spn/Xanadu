@@ -117,12 +117,12 @@ public sealed class AnimatorFlowSystem(IVisualItemFactory visuals) : QuerySystem
                 if (action is AllowTransition)
                 {
                     UiText.Set(button, rule is not null ? "ON" : open ? "ANY" : "OFF");
-                    Paint(button, rule is not null ? Allowed : usedByGame && !open ? Missing : UiTheme.Button);
+                    Paint(button, rule is not null ? Allowed : usedByGame && !open ? Missing : UiRole.Primary);
                 }
                 else
                 {
                     UiText.Set(button, Label(to, rule, usedByGame));
-                    Paint(button, to == target ? Lit : UiTheme.Button);
+                    Paint(button, to == target ? Lit : UiRole.Primary);
                 }
             }
         }
@@ -194,13 +194,13 @@ public sealed class AnimatorFlowSystem(IVisualItemFactory visuals) : QuerySystem
             switch (action)
             {
                 case SetTransitionCurve curve:
-                    Paint(button, curve.Curve == ruleCurve ? Lit : UiTheme.Button);
+                    Paint(button, curve.Curve == ruleCurve ? Lit : UiRole.Primary);
                     break;
                 case ToggleFlowLoop:
-                    Paint(button, flow.Loop ? Lit : UiTheme.Button);
+                    Paint(button, flow.Loop ? Lit : UiRole.Primary);
                     break;
                 case ToggleSlow:
-                    Paint(button, flow.Slow ? Lit : UiTheme.Button);
+                    Paint(button, flow.Slow ? Lit : UiRole.Primary);
                     break;
             }
         }

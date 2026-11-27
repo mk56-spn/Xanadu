@@ -16,7 +16,7 @@ public readonly partial struct UiNode
     {
         const float height = 28;
         const float gap = 6;
-        Text(label, UiTheme.SmallFontSize, UiTheme.Accent).Size(width, 18);
+        Text(label, UiTheme.SmallFontSize, UiRole.Accent).Size(width, 18);
         Entity picker = FieldPicker(width);
         UiNode row = Row().Size(width, height).Gap(gap).Main(StackMainAlignment.Start);
         // The swatch can be dragged onto another colour, and either half of the
@@ -29,7 +29,7 @@ public readonly partial struct UiNode
         UiNode field = row.Rect(Palette.SurfaceInset, "", new Vector2(width - height - gap, height))
             .Input()
             .Tag<UiColorDrop>()
-            .With(new TextStyle(13, UiTheme.Text))
+            .With(new TextStyle(13, UiRole.Text))
             .Align(TextAlign.Left)
             .With(new TextField(""))
             .With(new UiColorField(swatch.Entity) { Picker = picker })

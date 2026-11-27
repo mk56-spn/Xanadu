@@ -99,7 +99,14 @@ public sealed class UiTreeSystem : QuerySystem<UiTree>
         if (!label.Tags.Has<ButtonVisual>())
             return;
 
-        Color target = selected ? UiTheme.Selected : UiTheme.PanelAlt;
-        UiText.SetFill(label, target);
+        // A raised row shows the theme's selected colour while picked, on the GPU.
+        UiText.SetFill(label, UiRole.Raised);
+        if (selected != label.Tags.Has<Picked>())
+        {
+            if (selected)
+                label.AddTag<Picked>();
+            else
+                label.RemoveTag<Picked>();
+        }
     }
 }

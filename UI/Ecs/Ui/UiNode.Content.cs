@@ -38,7 +38,7 @@ public readonly partial struct UiNode
         bool bold = false)
     {
         UiBuilder builder = BeginChildren();
-        Color ink = color ?? UiTheme.Text;
+        Color ink = color ?? UiRole.Text;
         Entity created = builder.Text(value, Measure(value, size), size, ink, align);
         if (bold)
             created.AddComponent(new TextStyle(size, ink, bold: true));

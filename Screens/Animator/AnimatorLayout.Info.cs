@@ -41,19 +41,19 @@ public static partial class AnimatorLayout
 
         float inner = InfoPanelSize.X - InfoPadding * 2;
         menu.Container(Vector2.Zero, InfoPanelSize, StackDirection.Vertical,
-            spacing: InfoSpacing, color: UiTheme.Panel, padding: InfoPadding,
+            spacing: InfoSpacing, color: UiRole.Surface, padding: InfoPadding,
             takesInput: true, cross: StackCrossAlignment.Start,
             main: StackMainAlignment.Start);
         UiLayout.SetHidden(menu.Current, true);
         refs.Ui.InfoPanel = menu.Current;
         refs.Ui.InfoPanel.AddTag<UiOverlayItem>();
         menu.Text("FILE INFO", new Vector2(inner, 20), UiTheme.FontSize,
-            UiTheme.Accent, TextAlign.Left);
+            UiRole.Accent, TextAlign.Left);
 
         menu.Container(Vector2.Zero, new Vector2(inner, InfoRowHeight),
             spacing: InfoSpacing, color: Clear, cross: StackCrossAlignment.Center);
         menu.Text("PATH", new Vector2(InfoLabelWidth, 20), UiTheme.SmallFontSize,
-            UiTheme.TextDim, TextAlign.Left);
+            UiRole.TextDim, TextAlign.Left);
         refs.Ui.PathField = TextInput(menu, new Vector2(inner - InfoLabelWidth - InfoSpacing, InfoRowHeight));
         refs.Ui.PathField.AddComponent(new UiTooltip("Where SAVE writes; type a new path to save elsewhere"));
         menu.End();
@@ -68,9 +68,9 @@ public static partial class AnimatorLayout
             menu.Container(Vector2.Zero, new Vector2(inner, InfoLineHeight), color: Clear,
                 main: StackMainAlignment.Start);
             menu.Text("", new Vector2(InfoFactWidth, InfoLineHeight), UiTheme.SmallFontSize,
-                UiTheme.TextDim, TextAlign.Left);
+                UiRole.TextDim, TextAlign.Left);
             menu.Text("", new Vector2(inner - InfoFactWidth, InfoLineHeight), UiTheme.SmallFontSize,
-                UiTheme.Text, TextAlign.Left);
+                UiRole.Text, TextAlign.Left);
             menu.End();
         }
         menu.End();

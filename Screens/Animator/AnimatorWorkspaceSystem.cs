@@ -37,7 +37,7 @@ public sealed class AnimatorWorkspaceSystem : QuerySystem<AnimatorUi>
             if (ui.WorkspaceButtons is not { } buttons)
                 continue;
             for (int i = 0; i < buttons.Length; i++)
-                Light(buttons[i], i == (int)current ? Lit((AnimatorWorkspace)i) : UiTheme.Button);
+                Light(buttons[i], i == (int)current ? Lit((AnimatorWorkspace)i) : UiRole.Primary);
         }
     }
 
@@ -72,7 +72,7 @@ public sealed class AnimatorWorkspaceSystem : QuerySystem<AnimatorUi>
     {
         AnimatorWorkspace.Rig => Palette.Warning,
         AnimatorWorkspace.Preview => Palette.Violet,
-        _ => UiTheme.ButtonActive,
+        _ => UiRole.Chosen,
     };
 
     private static void Light(Entity button, Color color)

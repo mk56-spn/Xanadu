@@ -35,13 +35,13 @@ public static partial class AnimatorLayout
         ShortcutsPanelSize = new Vector2(width + SheetPadding * 2, perColumn * SheetLine + 24 + 8 + SheetPadding * 2);
 
         menu.Container(Vector2.Zero, ShortcutsPanelSize, StackDirection.Vertical,
-            spacing: 8, color: UiTheme.Panel, padding: SheetPadding, takesInput: true,
+            spacing: 8, color: UiRole.Surface, padding: SheetPadding, takesInput: true,
             cross: StackCrossAlignment.Start, main: StackMainAlignment.Start);
         UiLayout.SetHidden(menu.Current, true);
         refs.Ui.ShortcutsPanel = menu.Current;
         refs.Ui.ShortcutsPanel.AddTag<UiOverlayItem>();
         menu.Text("SHORTCUTS  ·  F1 OR ? TO CLOSE", new Vector2(width, 24), UiTheme.FontSize,
-            UiTheme.Accent, TextAlign.Left);
+            UiRole.Accent, TextAlign.Left);
 
         menu.Container(Vector2.Zero, new Vector2(width, perColumn * SheetLine), spacing: SheetColumnGap,
             color: Clear, cross: StackCrossAlignment.Start, main: StackMainAlignment.Start);
@@ -57,14 +57,14 @@ public static partial class AnimatorLayout
                 if (row.Heading)
                 {
                     menu.Text(row.Text, new Vector2(column, SheetLine), UiTheme.SmallFontSize,
-                        UiTheme.Accent, TextAlign.Left);
+                        UiRole.Accent, TextAlign.Left);
                 }
                 else
                 {
                     menu.Text(row.Keys, new Vector2(SheetKeyWidth, SheetLine), UiTheme.SmallFontSize,
-                        UiTheme.Text, TextAlign.Left);
+                        UiRole.Text, TextAlign.Left);
                     menu.Text(row.Text, new Vector2(SheetTextWidth, SheetLine), UiTheme.SmallFontSize,
-                        UiTheme.TextDim, TextAlign.Left);
+                        UiRole.TextDim, TextAlign.Left);
                 }
                 menu.End();
             }

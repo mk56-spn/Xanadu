@@ -50,6 +50,21 @@ public sealed record UiThemeRoles
     /// <summary>A recessed well, such as a meter's empty track.</summary>
     public required Color Inset { get; init; }
 
+    /// <summary>A panel raised off the surface: rows, dropdown options, tooltips. A picked one shows <see cref="Selected"/>.</summary>
+    public Color Raised { get; init; } = Palette.SurfaceAlt;
+
+    /// <summary>A selected row or item.</summary>
+    public Color Selected { get; init; } = Palette.Selected;
+
+    /// <summary>The ring round the focused control.</summary>
+    public Color Focus { get; init; } = Palette.TextBright;
+
+    /// <summary>The whole screen behind everything.</summary>
+    public Color Backdrop { get; init; } = Palette.Background;
+
+    /// <summary>A greyed-out field's fill.</summary>
+    public Color Greyed { get; init; } = Palette.SurfaceDisabled;
+
     /// <summary>A reading that is fine, such as a meter well under its limit.</summary>
     public required Color Good { get; init; }
 

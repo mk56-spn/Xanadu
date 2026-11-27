@@ -44,13 +44,13 @@ public static partial class AnimatorLayout
     {
         float inner = ClipLengthSize.X - ClipLengthPadding * 2;
         menu.Container(Vector2.Zero, ClipLengthSize, StackDirection.Vertical,
-            spacing: 6, color: UiTheme.Panel, padding: ClipLengthPadding,
+            spacing: 6, color: UiRole.Surface, padding: ClipLengthPadding,
             takesInput: true, cross: StackCrossAlignment.Start,
             main: StackMainAlignment.Start);
         UiLayout.SetHidden(menu.Current, true);
         refs.Ui.ClipLengthPanel = menu.Current;
         menu.Text("CLIP LENGTH", new Vector2(inner, 18), UiTheme.SmallFontSize,
-            UiTheme.Accent, TextAlign.Left);
+            UiRole.Accent, TextAlign.Left);
 
         menu.Container(Vector2.Zero, new Vector2(inner, ClipLengthRowHeight),
             spacing: ClipLengthSpacing, color: Clear,
@@ -99,14 +99,14 @@ public static partial class AnimatorLayout
         float inner = NewClipDialogSize.X - NewClipPadding * 2;
         float fieldWidth = inner - NewClipLabelWidth - NewClipSpacing;
         menu.Container(Vector2.Zero, NewClipDialogSize, StackDirection.Vertical,
-            spacing: NewClipSpacing, color: UiTheme.Panel, padding: NewClipPadding,
+            spacing: NewClipSpacing, color: UiRole.Surface, padding: NewClipPadding,
             takesInput: true, cross: StackCrossAlignment.Start,
             main: StackMainAlignment.Start);
         UiLayout.SetHidden(menu.Current, true);
         refs.Ui.NewClipDialog = menu.Current;
         refs.Ui.NewClipDialog.AddTag<UiOverlayItem>();
         menu.Text("NEW CLIP", new Vector2(inner, 20), UiTheme.FontSize,
-            UiTheme.Accent, TextAlign.Left);
+            UiRole.Accent, TextAlign.Left);
 
         refs.Ui.NewClipDuplicate = menu.Button(
             "DUPLICATE CURRENT OFF",
@@ -152,7 +152,7 @@ public static partial class AnimatorLayout
         menu.Container(Vector2.Zero, new Vector2(width, NewClipRowHeight),
             spacing: NewClipSpacing, color: Clear,
             cross: StackCrossAlignment.Center);
-        menu.Text(label, new Vector2(NewClipLabelWidth, 20), 11, UiTheme.TextDim,
+        menu.Text(label, new Vector2(NewClipLabelWidth, 20), 11, UiRole.TextDim,
             TextAlign.Left);
         field = TextInput(menu, new Vector2(fieldWidth, NewClipRowHeight));
         menu.End();
@@ -244,7 +244,7 @@ public static partial class AnimatorLayout
         ];
 
         menu.Container(Vector2.Zero, BoneMenuSize, StackDirection.Vertical,
-            spacing: 2, color: UiTheme.Panel, padding: 4, takesInput: true);
+            spacing: 2, color: UiRole.Surface, padding: 4, takesInput: true);
         UiLayout.SetHidden(menu.Current, true);
         refs.Ui.BoneMenu = menu.Current;
         foreach ((string label, IIntent kind) in entries)
@@ -262,7 +262,7 @@ public static partial class AnimatorLayout
         // The menu for a part, chain or cloth row of the rig tree: the bone
         // menu system writes the delete that fits the row on its one button.
         menu.Container(Vector2.Zero, RowMenuSize, StackDirection.Vertical,
-            spacing: 2, color: UiTheme.Panel, padding: 4, takesInput: true);
+            spacing: 2, color: UiRole.Surface, padding: 4, takesInput: true);
         UiLayout.SetHidden(menu.Current, true);
         refs.Ui.RowMenu = menu.Current;
         refs.Ui.RowMenuDelete = menu.Button("DELETE", new Vector2(RowMenuSize.X - 8, 28),
@@ -291,7 +291,7 @@ public static partial class AnimatorLayout
             "",
             takesInput: false);
         UiLayout.SetHidden(tooltip, true);
-        tooltip.AddComponent(new TextStyle(11, UiTheme.Text));
+        tooltip.AddComponent(new TextStyle(11, UiRole.Text));
         tooltip.AddComponent(new TextAlignment(TextAlign.Center));
         tip.End();
         refs.Ui.Tooltip = tooltip;
@@ -301,7 +301,7 @@ public static partial class AnimatorLayout
     private static void BuildKeyMenu(UiBuilder menu, ref Refs refs)
     {
         menu.Container(Vector2.Zero, KeyMenuSize, StackDirection.Vertical,
-            spacing: 2, color: UiTheme.Panel, padding: 4, takesInput: true);
+            spacing: 2, color: UiRole.Surface, padding: 4, takesInput: true);
         UiLayout.SetHidden(menu.Current, true);
         refs.Ui.KeyMenu = menu.Current;
         var size = new Vector2(KeyMenuSize.X - 8, 28);
@@ -324,7 +324,7 @@ public static partial class AnimatorLayout
     private static void BuildOverrideMenu(UiBuilder menu, ref Refs refs)
     {
         menu.Container(Vector2.Zero, OverrideMenuSize, StackDirection.Vertical,
-            spacing: 2, color: UiTheme.Panel, padding: 4, takesInput: true);
+            spacing: 2, color: UiRole.Surface, padding: 4, takesInput: true);
         UiLayout.SetHidden(menu.Current, true);
         refs.Ui.OverrideMenu = menu.Current;
         var size = new Vector2(OverrideMenuSize.X - 8, 28);
@@ -346,13 +346,13 @@ public static partial class AnimatorLayout
         var size = new Vector2(width, height);
 
         menu.Container(Vector2.Zero, size, StackDirection.Vertical,
-            spacing: 6, color: UiTheme.Panel, padding: 8, takesInput: true,
+            spacing: 6, color: UiRole.Surface, padding: 8, takesInput: true,
             cross: StackCrossAlignment.Start, autoHeight: true, main: StackMainAlignment.Start);
         refs.Ui.Inspector = menu.Current;
         refs.Ui.InspectorTitle = menu.Text("NOTHING SELECTED",
-            new Vector2(inner, InspectorTitleHeight), InspectorTitleFontSize, UiTheme.Accent, TextAlign.Left);
+            new Vector2(inner, InspectorTitleHeight), InspectorTitleFontSize, UiRole.Accent, TextAlign.Left);
         refs.Ui.InspectorSubtitle = menu.Text("",
-            new Vector2(inner, InspectorSubtitleHeight), UiTheme.SmallFontSize, UiTheme.TextDim, TextAlign.Left);
+            new Vector2(inner, InspectorSubtitleHeight), UiTheme.SmallFontSize, UiRole.TextDim, TextAlign.Left);
 
         refs.Ui.InspectPosX = Field(menu, "POSITION", new AnimatorValueBinding(AnimatorFieldKind.Position),
             UiValueShape.Vector(2), [0f, 0f], (-200f, 200f), "Where the selection sits, in its parent's space", inner);
@@ -394,7 +394,7 @@ public static partial class AnimatorLayout
     {
         const float inner = BoneCardInner;
         menu.Container(Vector2.Zero, BoneCardSize, StackDirection.Vertical,
-            spacing: 6, color: UiTheme.Panel, padding: 8, takesInput: true,
+            spacing: 6, color: UiRole.Surface, padding: 8, takesInput: true,
             cross: StackCrossAlignment.Start, autoHeight: true, main: StackMainAlignment.Start);
         UiLayout.SetHidden(menu.Current, true);
         refs.Ui.BoneCard = menu.Current;
@@ -451,11 +451,11 @@ public static partial class AnimatorLayout
     /// <summary>A dim line saying where the hidden rig-building rows went.</summary>
     private static Entity RigHint(UiBuilder ui, float width, string text) =>
         ui.Text(text, new Vector2(width, CaptionHeight), UiTheme.SmallFontSize,
-            UiTheme.TextDim, TextAlign.Left);
+            UiRole.TextDim, TextAlign.Left);
 
     private static void CardSubhead(UiBuilder ui, string title) =>
         ui.Text(title, new Vector2(BoneCardInner, CaptionHeight), UiTheme.SmallFontSize,
-            UiTheme.TextDim, TextAlign.Left);
+            UiRole.TextDim, TextAlign.Left);
 
     /// <summary>Buttons sharing a card row's width, in the small font.</summary>
     private static Entity[] CardRow(UiBuilder ui, float width, params (string Label, IIntent Kind)[] buttons)

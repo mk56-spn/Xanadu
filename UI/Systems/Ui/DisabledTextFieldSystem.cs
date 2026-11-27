@@ -19,10 +19,10 @@ public sealed class DisabledTextFieldSystem : QuerySystem<TextField, FillColor>
     {
         public void Execute(ref TextField _, ref FillColor fill, int id)
         {
-            if (fill.Value == UiTheme.Disabled)
+            if (fill.Value == UiRole.Greyed)
                 return;
 
-            fill.Value = UiTheme.Disabled;
+            fill.Value = UiRole.Greyed;
             Buffer.AddTag<Dirty>(id);
         }
     }

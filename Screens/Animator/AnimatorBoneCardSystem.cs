@@ -64,7 +64,7 @@ public sealed class AnimatorBoneCardSystem : QuerySystem<AnimatorDocument, Anima
         if (button.IsNull || !button.Tags.Has<ButtonVisual>())
             return;
 
-        Color color = on ? Lit : UiTheme.Button;
+        Color color = on ? Lit : UiRole.Primary;
         UiText.SetFill(button, color);
     }
 }

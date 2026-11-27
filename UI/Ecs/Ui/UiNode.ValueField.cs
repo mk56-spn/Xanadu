@@ -34,7 +34,7 @@ public readonly partial struct UiNode
     {
         UiNode field = Column().Gap(SlotGap).Cross(StackCrossAlignment.Start).Width(width);
         if (label.Length > 0)
-            field.Text(label, UiTheme.SmallFontSize, UiTheme.Accent).Size(width, 18);
+            field.Text(label, UiTheme.SmallFontSize, UiRole.Accent).Size(width, 18);
 
         var values = new float[shape.Count];
         for (int i = 0; i < values.Length; i++)
@@ -79,7 +79,7 @@ public readonly partial struct UiNode
             {
                 int index = row * shape.Columns + column;
                 if (lettered)
-                    line.Text(shape.Element(index), UiTheme.SmallFontSize, UiTheme.TextDim, TextAlign.Center).Size(ElementWidth, SlotHeight);
+                    line.Text(shape.Element(index), UiTheme.SmallFontSize, UiRole.TextDim, TextAlign.Center).Size(ElementWidth, SlotHeight);
                 state.Slots[index] = line.ValueSlot(field.Entity, index, shape, values[index], slotWidth, tooltip).Entity;
             }
 
@@ -122,7 +122,7 @@ public readonly partial struct UiNode
         {
             int selected = Math.Clamp((int)MathF.Round(initial.Length > 0 ? initial[0] : 0f), 0, options.Count - 1);
             UiNode column = Column().Gap(SlotGap).Cross(StackCrossAlignment.Start).Width(width);
-            column.Text(label, UiTheme.SmallFontSize, UiTheme.Accent).Size(width, 18);
+            column.Text(label, UiTheme.SmallFontSize, UiRole.Accent).Size(width, 18);
             return column.Choice(options, selected, width).Tooltip(param.Name);
         }
 
@@ -149,12 +149,12 @@ public readonly partial struct UiNode
 
         UiNode box = Rect(Palette.SurfaceInset, "", new Vector2(width, SlotHeight))
             .Input()
-            .With(new TextStyle(13, UiTheme.Text))
+            .With(new TextStyle(13, UiRole.Text))
             .Align(TextAlign.Center)
             .With(new TextField("", numeric: true));
         if (shape.Scalar == UiScalar.Float)
         {
-            UiNode bar = box.Rect(UiTheme.Accent, size: new Vector2(0, 2));
+            UiNode bar = box.Rect(UiRole.Accent, size: new Vector2(0, 2));
             bar.Entity.AddTag<LayoutIgnore>();
             bar.Entity.AddTag<UiRaised>();
             slot.Bar = bar.Entity;

@@ -25,9 +25,9 @@ public sealed partial class UiBuilder
         Entity section = _current;
 
         Entity header = Button(UiCollapsibleControl.Header(title, expanded),
-            new Vector2(width, headerHeight), UiTheme.PanelAlt);
+            new Vector2(width, headerHeight), UiRole.Raised);
         header.AddComponent(new TextAlignment(TextAlign.Left));
-        header.AddComponent(new TextStyle(UiTheme.FontSize, titleColor ?? UiTheme.Accent));
+        header.AddComponent(new TextStyle(UiTheme.FontSize, titleColor ?? UiRole.Accent));
 
         Container(Vector2.Zero, new Vector2(width, 4), StackDirection.Vertical,
             spacing: spacing, color: clear, cross: StackCrossAlignment.Start,

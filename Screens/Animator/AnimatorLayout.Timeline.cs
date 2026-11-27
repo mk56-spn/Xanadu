@@ -14,7 +14,7 @@ public static partial class AnimatorLayout
     {
         float width = screen.X - Margin * 2;
         ui.Container(Vector2.Zero, new Vector2(width, BottomHeight),
-            StackDirection.Vertical, color: UiTheme.Panel, padding: 10,
+            StackDirection.Vertical, color: UiRole.Surface, padding: 10,
             takesInput: true, main: StackMainAlignment.Start);
         refs.Ui.Timeline = ui.Current;
 
@@ -35,7 +35,7 @@ public static partial class AnimatorLayout
         AnimatorTooltips.Attach(autoKey, new ToggleMode(AnimatorMode.AutoKey));
         ui.End();
         refs.Ui.TimelineCaption = ui.Text("", new Vector2(TimelineCaptionWidth, h),
-            UiTheme.SmallFontSize, UiTheme.TextDim, TextAlign.Left);
+            UiTheme.SmallFontSize, UiRole.TextDim, TextAlign.Left);
         ui.End();
 
         EdgeGroup(ui, new Vector2(1, 0.5f), h, TimelineGroupGap, 0);

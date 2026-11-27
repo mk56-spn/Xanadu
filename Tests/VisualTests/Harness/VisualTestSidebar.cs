@@ -250,7 +250,7 @@ public sealed class VisualTestSidebar : IDisposable
         while (_detail.Count <= index)
         {
             _detail.Add(_detailContent
-                .Text("", UiType.Caption, UiTheme.Text)
+                .Text("", UiType.Caption, UiRole.Text)
                 .Size(ContentWidth, DetailPitch));
         }
 

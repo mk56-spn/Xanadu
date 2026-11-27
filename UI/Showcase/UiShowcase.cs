@@ -326,7 +326,7 @@ internal sealed class UiShowcase : HostApp
             cross: StackCrossAlignment.Start,
             autoHeight: true,
             main: StackMainAlignment.Start);
-        ui.Text("TREE", new Vector2(270, 22), UiTheme.FontSize, UiTheme.Accent);
+        ui.Text("TREE", new Vector2(270, 22), UiTheme.FontSize, UiRole.Accent);
         Entity tree = ui.Tree(270);
         ui.SetTreeItems(tree, new UiTreeItem[]
         {

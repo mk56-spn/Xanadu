@@ -37,7 +37,7 @@ public static partial class AnimatorLayout
         refs.Ui.TryoutBar = bar.Entity;
         UiLayout.SetHidden(bar.Entity, true);
 
-        bar.Text("EASE INTO KEY", UiTheme.SmallFontSize, UiTheme.Accent, TextAlign.Center)
+        bar.Text("EASE INTO KEY", UiTheme.SmallFontSize, UiRole.Accent, TextAlign.Center)
             .Size(TryoutLabelWidth, TryoutControl);
         var eases = new Entity[AnimatorKeyTryoutCommands.Offered.Length];
         for (int i = 0; i < eases.Length; i++)

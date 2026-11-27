@@ -29,7 +29,7 @@ public static partial class AnimatorLayout
     private static void BuildFlowBody(UiBuilder menu, Vector2 body, ref Refs refs)
     {
         refs.Ui.FlowTitle = menu.Text("", new Vector2(ListWidth, FlowTitleHeight), UiTheme.FontSize,
-            UiTheme.Accent);
+            UiRole.Accent);
 
         // The clips this one may fade into: the flow system fills it with one
         // row per other clip, and it scrolls when there are more than fit.
@@ -42,10 +42,10 @@ public static partial class AnimatorLayout
         viewport.AddComponent(new ScrollOffset());
 
         refs.Ui.FlowRule = menu.Text("", new Vector2(ListWidth, FlowTextHeight), UiTheme.SmallFontSize,
-            UiTheme.Text, TextAlign.Left);
+            UiRole.Text, TextAlign.Left);
 
         refs.Ui.FlowFade = menu.Text("", new Vector2(ButtonWidth, FlowTextHeight),
-            UiTheme.SmallFontSize, UiTheme.Text, TextAlign.Left);
+            UiTheme.SmallFontSize, UiRole.Text, TextAlign.Left);
         SliderRow(menu, "FADE S", AnimatorSliderValue.TransitionFade, 0f, Xanadu.Model.Animation.RigTransitions.MaxFade,
             Xanadu.Model.Animation.RigTransitions.DefaultFade, "0.00", "How long the fade into the picked clip lasts, in seconds");
 
@@ -61,7 +61,7 @@ public static partial class AnimatorLayout
         menu.End();
 
         refs.Ui.FlowGap = menu.Text("", new Vector2(ListWidth, FlowTextHeight), UiTheme.SmallFontSize,
-            UiTheme.TextDim, TextAlign.Left);
+            UiRole.TextDim, TextAlign.Left);
 
         menu.Container(Vector2.Zero, new Vector2(ButtonWidth, FlowControlHeight), spacing: 4, color: Clear);
         float small = (ButtonWidth - 8) / 4;

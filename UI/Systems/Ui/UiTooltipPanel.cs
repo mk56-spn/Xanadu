@@ -32,10 +32,10 @@ public static class UiTooltipPanel
     public static Entity Create(UiBuilder ui, float height)
     {
         Vector2 size = Size("", height);
-        Entity panel = ui.RectEntity(Vector2.Zero, size, new Color(UiTheme.Tooltip, 0.96f), takesInput: false);
+        Entity panel = ui.RectEntity(Vector2.Zero, size, UiPaint.Role(UiPaint.Slot.Raised, 0.96f), takesInput: false);
         Entity label = ui.Use(panel).RectEntity(Vector2.Zero, size - new Vector2(HorizontalPadding, 0), new Color(0, 0, 0, 0), "", takesInput: false);
         ui.End();
-        label.AddComponent(new TextStyle(UiTheme.SmallFontSize, UiTheme.Text));
+        label.AddComponent(new TextStyle(UiTheme.SmallFontSize, UiRole.Text));
         UiLayout.SetHidden(panel, true);
         return panel;
     }

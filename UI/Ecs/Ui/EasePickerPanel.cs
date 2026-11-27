@@ -73,7 +73,7 @@ public static class EasePickerPanel
         var parts = new EasePickerParts();
 
         UiNode title = panel.Row().Size(Inner, TitleHeight).Main(StackMainAlignment.Start);
-        title.Text("EASING", UiType.Label, UiTheme.Accent).Size(Inner - TitleHeight, TitleHeight);
+        title.Text("EASING", UiType.Label, UiRole.Accent).Size(Inner - TitleHeight, TitleHeight);
         parts.Close = title.Button("×", UiType.Caption).Size(TitleHeight, TitleHeight).Tooltip("Close the easing picker");
 
         UiNode body = panel.Row().Size(Inner, GridHeight).Gap(Spacing)
@@ -82,9 +82,9 @@ public static class EasePickerPanel
         UiNode preview = body.Column().Size(PreviewSize.X, GridHeight).Gap(6)
             .Cross(StackCrossAlignment.Start).Main(StackMainAlignment.Start);
         parts.PreviewBox = preview.Rect(Palette.SurfaceInset, size: PreviewSize);
-        parts.Name = preview.Text("", UiType.Body, UiTheme.Text).Size(PreviewSize.X, 22);
-        parts.Description = preview.Text("", UiType.Caption, UiTheme.TextDim).Size(PreviewSize.X, 18);
-        parts.Hint = preview.Text("", UiType.Caption, UiTheme.TextDim).Size(PreviewSize.X, 18);
+        parts.Name = preview.Text("", UiType.Body, UiRole.Text).Size(PreviewSize.X, 22);
+        parts.Description = preview.Text("", UiType.Caption, UiRole.TextDim).Size(PreviewSize.X, 18);
+        parts.Hint = preview.Text("", UiType.Caption, UiRole.TextDim).Size(PreviewSize.X, 18);
 
         BuildGrid(body, picker, tooltipNote ?? (_ => ""));
 
@@ -111,7 +111,7 @@ public static class EasePickerPanel
         header.Text("", UiType.Caption).Size(RowLabelWidth, ColumnLabelHeight);
         foreach (CurveDirection direction in EaseNames.Directions)
         {
-            header.Text(EaseNames.Label(direction), UiType.Caption, UiTheme.TextDim, TextAlign.Center)
+            header.Text(EaseNames.Label(direction), UiType.Caption, UiRole.TextDim, TextAlign.Center)
                 .Size(CellSize.X, ColumnLabelHeight);
         }
 
@@ -133,7 +133,7 @@ public static class EasePickerPanel
         grid.Row().Size(GridWidth, height).Gap(Gap).Main(StackMainAlignment.Start);
 
     private static void RowLabel(UiNode row, string label) =>
-        row.Text(label, UiType.Caption, UiTheme.TextDim).Size(RowLabelWidth, CellSize.Y);
+        row.Text(label, UiType.Caption, UiRole.TextDim).Size(RowLabelWidth, CellSize.Y);
 
     /// <summary>A thumbnail of the curve that picks it when pressed.</summary>
     private static void CellButton(UiNode row, EasePreset preset, Entity picker, Func<EasePreset, string> note)

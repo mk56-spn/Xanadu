@@ -10,7 +10,7 @@ public static partial class AnimatorLayout
     /// <summary>Names a group of rows inside a collapsible section.</summary>
     private static void Subhead(UiBuilder ui, string title) =>
         ui.Text(title, new Vector2(ButtonWidth, CaptionHeight), UiTheme.SmallFontSize,
-            UiTheme.TextDim, TextAlign.Left);
+            UiRole.TextDim, TextAlign.Left);
 
     /// <summary>A value changed in steps, as the shared stepper row: its name, then the step down and step up buttons.</summary>
     private static void Stepper(

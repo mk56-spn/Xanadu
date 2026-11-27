@@ -24,7 +24,7 @@ public sealed class UiFocusRing
             Entity edge = ui.RectEntity(
                 Vector2.Zero,
                 new Vector2(RingWidth, RingWidth),
-                UiTheme.Focus);
+                UiRole.Focus);
             UiLayout.SetHidden(edge, true);
             _edges[i] = edge;
         }

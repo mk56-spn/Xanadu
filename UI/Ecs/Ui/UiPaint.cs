@@ -21,7 +21,7 @@ public static class UiPaint
     public enum Slot
     {
         PrimaryFill, PrimaryOn, SecondaryFill, SecondaryOn, QuietFill, QuietOn, DangerFill, DangerOn,
-        ChosenFill, ChosenOn, Surface, Backing, Edge, Text, TextDim, Accent, Inset, Good, Warn, Bad, Category0,
+        ChosenFill, ChosenOn, Surface, Backing, Edge, Text, TextDim, Accent, Inset, Good, Warn, Bad, Raised, Selected, Focus, Backdrop, Greyed, Category0,
 
         /// <summary>The surface tinted with each category, as <see cref="UiThemeRoles.CategoryTone"/> gives.</summary>
         CategoryTone0 = Category0 + Categories,
@@ -110,15 +110,21 @@ public static class UiPaint
         Slot.Good => t.Good,
         Slot.Warn => t.Warn,
         Slot.Bad => t.Bad,
+        Slot.Raised => t.Raised,
+        Slot.Selected => t.Selected,
+        Slot.Focus => t.Focus,
+        Slot.Backdrop => t.Backdrop,
+        Slot.Greyed => t.Greyed,
         >= Slot.CategoryTone0 => t.CategoryTone(slot - Slot.CategoryTone0).Fill,
         _ => t.Category(slot - Slot.Category0),
     };
 
-    /// <summary>What a slot shows on a picked node: a secondary action turns chosen, the rest stay.</summary>
+    /// <summary>What a slot shows on a picked node: a secondary action turns chosen, a raised row selected, the rest stay.</summary>
     private static Color Picked(UiThemeRoles t, Slot slot) => slot switch
     {
         Slot.SecondaryFill => t.Chosen.Fill,
         Slot.SecondaryOn => t.Chosen.On,
+        Slot.Raised => t.Selected,
         _ => Rest(t, slot),
     };
 

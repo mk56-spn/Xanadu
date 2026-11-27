@@ -161,7 +161,7 @@ public sealed partial class UiBuilder(EntityStore entities, IVisualItemFactory v
             value);
         label.AddComponent(new TextStyle(
             fontSize,
-            color ?? UiTheme.Text));
+            color ?? UiRole.Text));
         label.AddComponent(new TextAlignment(align));
         return label;
     }
@@ -174,14 +174,14 @@ public sealed partial class UiBuilder(EntityStore entities, IVisualItemFactory v
         Vector2? position = null,
         int fontSize = UiTheme.FontSize)
     {
-        Color normal = color ?? UiTheme.Button;
+        Color normal = color ?? UiRole.Primary;
         Entity button = RectEntity(
             position ?? Vector2.Zero,
             size,
             normal,
             value,
             takesInput: true);
-        button.AddComponent(new TextStyle(fontSize, UiTheme.Text));
+        button.AddComponent(new TextStyle(fontSize, UiRole.Text));
         button.AddTag<ButtonVisual>();
         return button;
     }
@@ -200,7 +200,7 @@ public sealed partial class UiBuilder(EntityStore entities, IVisualItemFactory v
             size,
             direction,
             spacing: UiTheme.ContainerSpacing,
-            color: UiTheme.Panel,
+            color: UiRole.Surface,
             padding: UiTheme.ContainerPadding,
             cross: cross,
             autoHeight: autoHeight,
@@ -228,7 +228,7 @@ public sealed partial class UiBuilder(EntityStore entities, IVisualItemFactory v
         Entity button = Button(
             label,
             new Vector2(width, buttonHeight),
-            buttonColor ?? UiTheme.Button);
+            buttonColor ?? UiRole.Primary);
 
         return DropdownList(button, options, selected, closeOthers, optionColor);
     }
@@ -257,7 +257,7 @@ public sealed partial class UiBuilder(EntityStore entities, IVisualItemFactory v
         Entity list = RectEntity(
             Vector2.Zero,
             new Vector2(width, listHeight),
-            UiTheme.Panel,
+            UiRole.Surface,
             takesInput: true);
         list.AddTag<LayoutIgnore>();
         UiLayout.SetHidden(list, true);
@@ -265,7 +265,7 @@ public sealed partial class UiBuilder(EntityStore entities, IVisualItemFactory v
         var optionEntities = new List<Entity>();
         for (int i = 0; i < options.Count; i++)
         {
-            Color optionFill = optionColor?.Invoke(i) ?? UiTheme.DropdownOption;
+            Color optionFill = optionColor?.Invoke(i) ?? UiRole.Raised;
             Entity option = RectEntity(
                 Vector2.Zero,
                 new Vector2(width - 12, UiTheme.DropdownOptionHeight),
@@ -276,7 +276,7 @@ public sealed partial class UiBuilder(EntityStore entities, IVisualItemFactory v
             UiLayout.SetHidden(option, true);
             option.AddComponent(new TextStyle(
                 UiTheme.FontSize,
-                UiTheme.Text));
+                UiRole.Text));
             option.AddTag<ButtonVisual>();
             option.AddComponent(new DropdownOption(button, i));
             optionEntities.Add(option);

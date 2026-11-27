@@ -98,7 +98,7 @@ public static class EditorSceneSidebar
             .Tag<ButtonVisual>()
             .Tooltip(tooltip)
             .With(action);
-        Entity iconText = button.Text(icon, 26, UiTheme.Text, TextAlign.Center).Size(size).Entity;
+        Entity iconText = button.Text(icon, 26, UiRole.Text, TextAlign.Center).Size(size).Entity;
 
         // The key in the corner, so the shortcut is learnt by looking at the tool.
         if (corner.Length > 0)

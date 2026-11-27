@@ -87,7 +87,7 @@ public readonly partial struct UiNode
 
         TextStyle style = _entity.TryGetComponent(out TextStyle current)
             ? current
-            : new TextStyle(UiTheme.FontSize, UiTheme.Text);
+            : new TextStyle(UiTheme.FontSize, UiRole.Text);
         style.FontSize = fontSize;
         _entity.AddComponent(style);
         return Touch(layout: false);
@@ -101,7 +101,7 @@ public readonly partial struct UiNode
 
         TextStyle style = _entity.TryGetComponent(out TextStyle current)
             ? current
-            : new TextStyle(UiTheme.FontSize, UiTheme.Text);
+            : new TextStyle(UiTheme.FontSize, UiRole.Text);
         style.Color = color;
         _entity.AddComponent(style);
         return Touch(layout: false);
@@ -115,7 +115,7 @@ public readonly partial struct UiNode
 
         TextStyle style = _entity.TryGetComponent(out TextStyle current)
             ? current
-            : new TextStyle(UiTheme.FontSize, UiTheme.Text);
+            : new TextStyle(UiTheme.FontSize, UiRole.Text);
         style.Bold = bold;
         _entity.AddComponent(style);
         return Touch(layout: false);

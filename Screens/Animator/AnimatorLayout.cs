@@ -86,7 +86,7 @@ public static partial class AnimatorLayout
         EditorShellRects shell = Shell(screen);
         float mainHeight = shell.ToolStrip.Size.Y;
         UiBuilder ui = UiBuilder.Begin(store, visuals).Layer(UiLayers.Base);
-        ui.RectEntity(screen / 2, screen, UiTheme.Background);
+        ui.RectEntity(screen / 2, screen, UiRole.Backdrop);
 
         ui.Container(screen / 2, screen, StackDirection.Vertical,
             spacing: Gap, padding: Margin, color: Clear);
@@ -135,7 +135,7 @@ public static partial class AnimatorLayout
     private static void BuildHeader(UiBuilder ui, Vector2 screen, ref Refs refs)
     {
         ui.Container(Vector2.Zero, new Vector2(screen.X - Margin * 2, TopHeight),
-            color: UiTheme.Panel);
+            color: UiRole.Surface);
         refs.Ui.Header = ui.Current;
 
         // Name, then undo and redo at the left edge and the dropdowns at the
@@ -143,9 +143,9 @@ public static partial class AnimatorLayout
         EdgeGroup(ui, new Vector2(0, 0.5f), TopHeight, EditorShellMetrics.HeaderGap,
             (TopHeight - HeaderControl) / 2);
         ui.Container(Vector2.Zero, new Vector2(TitleWidth, HeaderControl),
-            color: UiTheme.PanelAlt);
+            color: UiRole.Raised);
         ui.Text("ANIMATOR", new Vector2(TitleWidth - 10, HeaderControl), UiType.Label,
-            UiTheme.Accent);
+            UiRole.Accent);
         ui.End();
         var history = new Vector2(HistoryButton, HistoryButton);
         Entity undo = IconAction(ui, "UN", "undo", new Undo(), history);
@@ -181,7 +181,7 @@ public static partial class AnimatorLayout
         // list floats on the menu layer and drops over the preview. The slot is
         // horizontal on purpose: a vertical container makes room for an open
         // dropdown's list, which would push the button out of the header.
-        Entity clipsLabel = ui.Text("CLIPS", new Vector2(ClipLabelWidth, 20), UiTheme.SmallFontSize, UiTheme.Accent);
+        Entity clipsLabel = ui.Text("CLIPS", new Vector2(ClipLabelWidth, 20), UiTheme.SmallFontSize, UiRole.Accent);
         ui.Container(Vector2.Zero, new Vector2(ClipWidth, HeaderControl), color: Clear);
         refs.Ui.ClipList = ui.Current;
         ui.End();
@@ -316,7 +316,7 @@ public static partial class AnimatorLayout
         refs.Ui.Preview = ui.Current;
         ui.End();
 
-        ui.Container(Vector2.Zero, line, spacing: 12, color: UiTheme.Panel,
+        ui.Container(Vector2.Zero, line, spacing: 12, color: UiRole.Surface,
             padding: 4, main: StackMainAlignment.Start);
         refs.Ui.StatusLine = ui.Current;
         ui.End();
@@ -333,7 +333,7 @@ public static partial class AnimatorLayout
     {
         ui.Container(Vector2.Zero, new Vector2(StripWidth, height),
             StackDirection.Vertical, spacing: EditorShellMetrics.ToolGap,
-            color: UiTheme.Panel, padding: StripPadding, takesInput: true,
+            color: UiRole.Surface, padding: StripPadding, takesInput: true,
             main: StackMainAlignment.Start);
         refs.Ui.ToolStrip = ui.Current;
         ModeButton(ui, "PT", AnimatorMode.Parts);
@@ -351,7 +351,7 @@ public static partial class AnimatorLayout
             "",
             takesInput: true);
         field.AddComponent(new TextField(""));
-        field.AddComponent(new TextStyle(12, UiTheme.Text));
+        field.AddComponent(new TextStyle(12, UiRole.Text));
         field.AddComponent(new TextAlignment(TextAlign.Left));
         return field;
     }
