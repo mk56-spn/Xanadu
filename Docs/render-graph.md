@@ -1020,6 +1020,22 @@ grow, anchors, natural sizes) and never decides or waits on a size or place. So 
 box first (the GPU resizes them the same frame), then layout moves; the CPU readers of boxes become GPU systems or
 records as hits did, with reading back kept for whatever truly has to be on the CPU.
 
+### Step 4: drawings against their box (done 2026-11-28)
+
+A recording keeps the box it was drawn against (`drawnBoxes`, the CPU's `Rectangle`); its row shows in `boxes`. Today
+both mirror the same `Rectangle`; once layout is the GPU's, `boxes` comes from layout and the drawing follows the
+difference the same frame, never redrawn on the CPU. `resolve` hands each instance both boxes; `expand` moves and
+stretches every primitive by the difference (`UI/Systems/Canvas/CanvasAnchor.cs`):
+
+- **Auto:** each edge (a triangle: each corner) follows the third of the box it was drawn in. A fill, border or polygon
+  spanning the box stretches with its padding kept; something small moves whole. Glyphs, halos and turned boxes move
+  whole by their centre.
+- **Pinned:** `IRectCanvas.Anchor(item, point)` moves the draws that follow with one point of the box, unstretched.
+  Text pins to the side it is aligned to (wrapped text to the top), so a line moves as one.
+- **Checked** by growing every box the GPU sees by 60 x 16 against the drawn ones (a throwaway hook): panels and list
+  rows stretch, padding kept; left-aligned labels stay; centred titles move with the centre. Fixed icons stretch only
+  because the hook grew their boxes too, which real layout won't.
+
 ### Stage 2: layout (next)
 
 What has to hold, as found while doing stage 1:

@@ -35,6 +35,9 @@ internal sealed class CanvasItem(ulong id)
 
     public readonly List<Primitive> Primitives = [];
 
+    /// <summary>Stamped on the draws added now: how they follow the box (<see cref="CanvasAnchor"/>).</summary>
+    public uint CurrentAnchor;
+
     /// <summary>Draws of many copies of a mesh (<see cref="CanvasTree.AddCopies"/>), each at its place among the primitives.</summary>
     public List<CopyDraw>? Copies;
 
@@ -101,6 +104,7 @@ internal sealed class CanvasItem(ulong id)
         Copies?.Clear();
         Runs.Clear();
         CurrentRun = 0;
+        CurrentAnchor = CanvasAnchor.Auto;
         Points = 0;
         CommandTransform = Transform2D.Identity;
     }
@@ -123,6 +127,7 @@ internal sealed class CanvasItem(ulong id)
         Touch();
         Primitive placed = CommandTransform == Transform2D.Identity ? primitive : primitive.Transformed(CommandTransform);
         placed.Run = CurrentRun;
+        placed.Anchor = CurrentAnchor;
         Primitives.Add(placed);
     }
 

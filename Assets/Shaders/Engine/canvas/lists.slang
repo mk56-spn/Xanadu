@@ -13,7 +13,7 @@ struct Drawn
     float4 clip;    // pixels: min x, y, max x, y
     uint4 colours;  // colour 0 and 1 as half4 pairs
     uint4 more;     // colour 2 as a half4 pair; kind and flags; texture slot
-    float4 extra;   // depth, then the CPU's own
+    float4 extra;   // depth; in the pool, y holds its anchor's bits (CanvasAnchor)
 };
 
 /// One recording drawn: where it is placed, tinted and cut, where its primitives go, its run slots and depth.
@@ -26,6 +26,8 @@ struct Placing
     uint4 range;    // first in the pool, count, first out, first texture slot
     uint4 more;     // flags, first pre-pass slot, unused, depth base
     uint4 paint;    // theme, state, hover start, press start (float bits): ResidentPaint
+    float4 drawn;   // the box its recording was drawn against: min x, y, max x, y (zero: as drawn)
+    float4 box;     // the box it shows in; its primitives follow the difference (UI/Systems/Canvas/CanvasAnchor.cs)
 };
 
 /// A row's canvas item: its own place, tint and cut, and its primitives in the pool.

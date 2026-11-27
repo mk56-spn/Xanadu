@@ -59,6 +59,12 @@ public interface IRectCanvas
 
     void DrawRect(Handle canvas, Rect2 bounds, Color color);
 
+    /// <summary>
+    /// The draws that follow move with this point of their box (0 to 1 each way) when the GPU gives the box another size,
+    /// instead of following the edges they were drawn near (<see cref="CanvasAnchor"/>); null goes back to that.
+    /// </summary>
+    void Anchor(Handle canvas, Vector2? at) => CanvasServer.Current.SetAnchor(canvas, at is { } point ? CanvasAnchor.At(point) : CanvasAnchor.Auto);
+
     /// <summary>Draws a texture, by its canvas texture id, into a rectangle.</summary>
     void DrawTexture(Handle canvas, Rect2 bounds, Handle texture) { }
 

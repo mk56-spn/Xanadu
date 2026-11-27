@@ -149,6 +149,12 @@ internal sealed class CanvasTree : ICanvasServer
         item.Touch();
     }
 
+    public void SetAnchor(Handle rid, uint anchor)
+    {
+        if (Find(rid) is { } item)
+            item.CurrentAnchor = anchor;
+    }
+
     public void SetClip(Handle rid, bool clip)
     {
         if (Find(rid) is { } item && item.Clip != clip)

@@ -67,6 +67,9 @@ internal struct Primitive
     /// <summary>A triangle's corners as points of the item's mesh (an effect's <c>v.index</c>).</summary>
     public int IndexA, IndexB, IndexC;
 
+    /// <summary>How it follows its box when the box isn't the one it was drawn against (<see cref="CanvasAnchor"/>).</summary>
+    public uint Anchor;
+
     public static Primitive Box(PrimitiveKind kind, Vector2 centre, Vector2 halfX, Vector2 halfY, Color colour,
         float radius = 0, float stroke = 0) => new()
     {
@@ -202,7 +205,8 @@ internal struct Primitive
         gpu.Kind = (uint)Kind | Flags;
         gpu.Slot = slot;
         gpu.Depth = 0;
-        gpu.Pad0 = gpu.Pad1 = gpu.Pad2 = 0;
+        gpu.Anchor = Anchor;
+        gpu.Pad1 = gpu.Pad2 = 0;
     }
 
     private static (uint, uint) Pack(Color c) =>
@@ -376,5 +380,10 @@ internal struct GpuPrimitive
     public Vector4 A, B, Uv, Clip;
     public uint C0a, C0b, C1a, C1b;
     public uint C2a, C2b, Kind, Slot;
-    public float Depth, Pad0, Pad1, Pad2;
+    public float Depth;
+
+    /// <summary>How it follows its box when the box isn't the one it was drawn against (<see cref="CanvasAnchor"/>).</summary>
+    public uint Anchor;
+
+    public float Pad1, Pad2;
 }

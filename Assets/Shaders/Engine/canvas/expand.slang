@@ -68,6 +68,54 @@ float4 painted(float4 c, uint4 paint)
     return lerp(c, float4(1.0), flash);
 }
 
+// ---- Drawings against their box (UI/Systems/Canvas/CanvasAnchor.cs) ----------------------------------------------
+
+static const uint AnchorFixed = 1u << 31;
+/// Which part of its box a point follows: the start (0), the middle (0.5) or the end (1), by the third it sits in.
+float2 thirds(float2 at, float4 drawn)
+{
+    float2 size = max(drawn.zw - drawn.xy, float2(1e-4, 1e-4));
+    float2 t = (at - drawn.xy) / size;
+    return select(t < 1.0 / 3.0, float2(0, 0), select(t > 2.0 / 3.0, float2(1, 1), float2(0.5, 0.5)));
+}
+
+/// A primitive drawn against `drawn`, shown in `box`: each edge (a triangle: each corner) follows the third of the box
+/// it was drawn in, so a fill or border spanning the box stretches, padding kept, and something small moves whole.
+/// Glyphs, halos and turned boxes move whole by their centre; a pinned one with its point.
+Drawn followed(Drawn p, uint kind, float4 drawn, float4 box)
+{
+    uint anchor = asuint(p.extra.y);
+    bool pinned = (anchor & AnchorFixed) != 0;
+    float2 point = float2(anchor & 0xFF, (anchor >> 8) & 0xFF) / 255.0;
+    float2 shift = box.xy - drawn.xy;
+    float2 grow = (box.zw - box.xy) - (drawn.zw - drawn.xy);
+
+    if (kind == KindTriangle)
+    {
+        p.a.xy += shift + (pinned ? point : thirds(p.a.xy, drawn)) * grow;
+        p.a.zw += shift + (pinned ? point : thirds(p.a.zw, drawn)) * grow;
+        p.b.xy += shift + (pinned ? point : thirds(p.b.xy, drawn)) * grow;
+        return p;
+    }
+
+    float2 centre = p.a.xy;
+    float2 reach = abs(p.a.zw) + abs(p.b.xy);
+    float2 lo = centre - reach, hi = centre + reach;
+    bool glyph = p.more.w != NoTexture && (p.more.w & GlyphLayer) != 0;
+    bool stretchy = !pinned && !glyph && kind != KindHalo && p.a.w == 0 && p.b.x == 0;
+    float2 whole = pinned ? point : thirds(centre, drawn);
+    float2 newLo = lo + shift + (stretchy ? thirds(lo, drawn) : whole) * grow;
+    float2 newHi = hi + shift + (stretchy ? thirds(hi, drawn) : whole) * grow;
+    p.a.xy = (newLo + newHi) * 0.5;
+    if (stretchy)
+    {
+        float2 scale = select(reach > 0, (newHi - newLo) / max(hi - lo, float2(1e-4, 1e-4)), float2(1, 1));
+        p.a.z *= scale.x;
+        p.b.y *= scale.y;
+    }
+    return p;
+}
+
 uint2 paintedPack(uint rg, uint ba, uint4 paint, float4 tint) { return packColour(painted(unpackColour(rg, ba), paint) * tint); }
 
 [Pass(groups: instanceCount)]
@@ -80,6 +128,8 @@ void expand(uint i)
     {
         Drawn p = pool[at.range.x + k];
         uint kind = p.more.z & 0xFF;
+        if (any(at.drawn != at.box))
+            p = followed(p, kind, at.drawn, at.box);
         float2 lo, hi;
         if (kind == KindTriangle)
         {

@@ -14,6 +14,9 @@ public static class ResidentColumns
     /// <summary><c>Rectangle</c>, as min x, y and max x, y: its box in its own space, what clips cut to and the pointer lands on.</summary>
     public const string Boxes = "boxes";
 
+    /// <summary><c>Rectangle</c> as its recording was drawn against: its drawings follow the difference from <see cref="Boxes"/>.</summary>
+    public const string DrawnBoxes = "drawnBoxes";
+
     /// <summary><c>UiRotation</c>: its own turn, about its origin.</summary>
     public const string Turns = "turns";
 

@@ -22,4 +22,10 @@ internal struct GpuInstance
 
     /// <summary>What its paints resolve with: its node's theme and state, or the default theme at rest.</summary>
     public GpuPaint Paint;
+
+    /// <summary>
+    /// The box its recording was drawn against and the box it shows in (min x, y, max x, y), both in its own space: the
+    /// GPU moves and stretches its primitives by the difference (<c>CanvasAnchor</c>). The CPU's instances leave both zero.
+    /// </summary>
+    public Vector4 Drawn, Box;
 }

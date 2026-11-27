@@ -36,6 +36,9 @@ public interface ICanvasServer
 
     void SetClip(Handle item, bool clip);
 
+    /// <summary>How the item's next draws follow its box (<see cref="CanvasAnchor"/>), until it is cleared.</summary>
+    void SetAnchor(Handle item, uint anchor) { }
+
     /// <summary>
     /// What the item's own draws are shaded and blended with; null for the
     /// plain canvas shader. Values changed on the material later are picked up

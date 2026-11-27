@@ -31,7 +31,7 @@ internal interface IMirrored<TComponent, TValue>
 internal sealed class UiMirror
 {
     private readonly List<IMirrorColumn> _columns = [];
-    private readonly Dictionary<Type, IMirrorColumn> _byComponent = [];
+    private readonly Dictionary<Type, List<IMirrorColumn>> _byComponent = [];
     private readonly UiResidentSlots _slots;
 
     public UiMirror(EntityStore store, UiResidentSlots slots)
@@ -39,6 +39,7 @@ internal sealed class UiMirror
         _slots = slots;
         Add<UiPosition, Xanadu.Core.Position, Vector2>(store);
         Add<UiBox, Rectangle, Vector4>(store);
+        Add<UiDrawnBox, Rectangle, Vector4>(store);
         Add<UiTurn, UiRotation, float>(store);
         Add<UiGroupPose, UiPose, ResidentPlace>(store);
         Add<UiTweened, UiTweens, ResidentTween>(store);
@@ -47,8 +48,9 @@ internal sealed class UiMirror
 
         store.OnComponentRemoved += changed =>
         {
-            if (_byComponent.TryGetValue(changed.ComponentType.Type, out IMirrorColumn? column))
-                column.Removed(changed.EntityId, _slots);
+            if (_byComponent.TryGetValue(changed.ComponentType.Type, out List<IMirrorColumn>? columns))
+                foreach (IMirrorColumn column in columns)
+                    column.Removed(changed.EntityId, _slots);
         };
     }
 
@@ -59,7 +61,9 @@ internal sealed class UiMirror
     {
         var column = new MirrorColumn<TMirror, TComponent, TValue>(store);
         _columns.Add(column);
-        _byComponent[typeof(TComponent)] = column;
+        if (!_byComponent.TryGetValue(typeof(TComponent), out List<IMirrorColumn>? columns))
+            _byComponent[typeof(TComponent)] = columns = [];
+        columns.Add(column);
     }
 
     /// <summary>Finds every column in <paramref name="tree"/>: they start over, every value sent again.</summary>

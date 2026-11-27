@@ -43,6 +43,7 @@ public sealed class TextDrawSystem : QuerySystem<Text, Rectangle, Drawable, Visu
                 if (entity.Tags.Has<TextWrap>())
                 {
                     DrawWrapped(entity, text.Value, rect.Bounds, style, ref visual);
+                    Canvas.Anchor(visual.Value, null);
                     Buffer.RemoveTag<Dirty>(id);
                     return;
                 }
@@ -53,6 +54,8 @@ public sealed class TextDrawSystem : QuerySystem<Text, Rectangle, Drawable, Visu
                 TextAlign align = entity.HasComponent<TextAlignment>()
                     ? entity.GetComponent<TextAlignment>().Align
                     : TextAlign.Center;
+                // A line moves as one with the side it is aligned to, never stretched glyph by glyph.
+                Canvas.Anchor(visual.Value, new Vector2(Side(align), 0.5f));
 
                 if (entity.Tags.Has<TextMono>())
                 {
@@ -109,8 +112,12 @@ public sealed class TextDrawSystem : QuerySystem<Text, Rectangle, Drawable, Visu
                 Canvas.DrawText(visual.Value, rect.Bounds, text.Value, TextColor);
             }
 
+            Canvas.Anchor(visual.Value, null);
             Buffer.RemoveTag<Dirty>(id);
         }
+
+        /// <summary>Where along its box's width a line aligned so sits: what it moves with when the box changes.</summary>
+        private static float Side(TextAlign align) => align switch { TextAlign.Left => 0f, TextAlign.Right => 1f, _ => 0.5f };
 
         /// <summary>One line under another from the top of the box, each aligned within the box's width.</summary>
         private void DrawWrapped(Entity entity, string value, Rect2 bounds, TextStyle style, ref VisualItem visual)
@@ -118,6 +125,7 @@ public sealed class TextDrawSystem : QuerySystem<Text, Rectangle, Drawable, Visu
             TextAlign align = entity.TryGetComponent(out TextAlignment alignment) ? alignment.Align : TextAlign.Left;
             float lineHeight = UiTextFit.LineHeight(style.FontSize);
             float y = bounds.Position.Y;
+            Canvas.Anchor(visual.Value, new Vector2(Side(align), 0f));
             foreach (string line in UiTextFit.WrapWords(value, style.FontSize, bounds.Size.X))
             {
                 var box = new Rect2(bounds.Position.X, y, bounds.Size.X, lineHeight);

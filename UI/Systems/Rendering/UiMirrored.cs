@@ -26,6 +26,17 @@ internal readonly struct UiBox : IMirrored<Rectangle, Vector4>
     }
 }
 
+/// <summary>
+/// The box its recording was drawn against. Today the same <see cref="Rectangle"/> as <see cref="UiBox"/>; once layout
+/// is the GPU's, the box it shows in comes from there and this stays the CPU's, so drawings follow the difference.
+/// </summary>
+internal readonly struct UiDrawnBox : IMirrored<Rectangle, Vector4>
+{
+    public static string Column => ResidentColumns.DrawnBoxes;
+    public static Vector4 Rest => Vector4.Zero;
+    public static Vector4 Of(in Rectangle rect) => UiBox.Of(rect);
+}
+
 internal readonly struct UiTurn : IMirrored<UiRotation, float>
 {
     public static string Column => ResidentColumns.Turns;

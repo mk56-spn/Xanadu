@@ -17,6 +17,8 @@ struct Rectangle
 
     bool holds(float2 p) { return all(p >= min) && all(p < max); }
 };
+/// Rectangle, as its recording was drawn against: its drawings follow the difference from its box.
+typealias DrawnBox = Rectangle;
 /// UiRotation: its own turn, about its origin.
 typealias Turn = float;
 /// UiPose: a group's pose, between its slide and its turn (Transform2D: x axis, y axis, then origin).
@@ -53,6 +55,7 @@ typealias TakesInput = uint;
 
 [Host] List<Position> positions;
 [Host] List<Rectangle> boxes;
+[Host] List<DrawnBox> drawnBoxes;
 [Host] List<Turn> turns;
 [Host] List<GroupPose> groupPoses;
 [Host] List<TweenPose> tweenPoses;
