@@ -155,3 +155,13 @@ public struct NoteMissed : ITag { }
 
 /// <summary>Marks a playfield entity whose audio is paused by the pause screen.</summary>
 public struct PlayPaused : ITag { }
+
+/// <summary>
+/// The action a key cell shows, and how long it stays lit after a press, s, so
+/// even a tap held for a frame or two is seen.
+/// </summary>
+public struct BoundKey(Settings.KeybindAction action) : IComponent
+{
+    public Settings.KeybindAction Action = action;
+    public float Glow;
+}

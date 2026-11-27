@@ -84,6 +84,7 @@ public static class PlayScene
         PlayHudBuilder.Build(
             entities, root, playfieldEntity, screen, document, song, origin, viewport,
             fieldHeight, visuals, startMs ?? 0);
+        PlayKeyViewer.Build(entities, root, keybinds, visuals);
 
         if (replay is not null)
             playfieldEntity.AddComponent(new ReplayPlayer(replay));

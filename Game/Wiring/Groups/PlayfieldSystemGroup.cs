@@ -83,6 +83,7 @@ public sealed class PlayfieldSystemGroup : SystemGroup, IDisposable
             _hudOverlay.Handle));
         Add(new PlayScoreSystem());
         Add(new ComboHudSystem());
+        Add(new Xanadu.Screens.Play.PlayKeyViewerSystem(keybinds, keyboard));
         Add(new PlayCameraSystem());
         Add(new ShaderPlaySystem());
 
