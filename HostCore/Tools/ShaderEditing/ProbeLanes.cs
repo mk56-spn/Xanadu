@@ -39,7 +39,7 @@ internal sealed class ProbeLanes(IRectCanvas canvas, Handle labels, Handle curve
     private Rect2 _area, _placed;
 
     /// <summary>The height it wants: the header, and the rows the GPU reported that fit in <see cref="MostBody"/> (one row's room at least).</summary>
-    public float Height => HeaderHeight + Body(Rows).Height + Pad;
+    public float Height => ProbeNodes.Motion ? HeaderHeight + Body(Rows).Height + Pad : 0;
 
     public Rect2 Area { get => _area; set => _area = value; }
 
@@ -114,6 +114,14 @@ internal sealed class ProbeLanes(IRectCanvas canvas, Handle labels, Handle curve
         CanvasServer.Current.SetVisible(curves, room);
         if (_area.Size.X <= 0)
             return;
+        // Motion off (ProbeNodes.Motion): no panel, but the graph still runs on a line's worth of rect for the clips.
+        if (!ProbeNodes.Motion)
+        {
+            if (room)
+                Place(new Rect2(_area.Position.X + LabelWidth, _area.Position.Y, _area.Size.X - LabelWidth - 4, 1));
+            return;
+        }
+
         canvas.DrawRect(labels, _area, Palette.SurfaceDeep);
         canvas.DrawRect(labels, new Rect2(_area.Position, new Vector2(_area.Size.X, HeaderHeight)), Palette.Surface);
         var header = new Rect2(_area.Position.X + 8, _area.Position.Y, _area.Size.X - 16, HeaderHeight);

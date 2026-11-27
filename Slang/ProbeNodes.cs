@@ -30,6 +30,12 @@ public static partial class ProbeNodes
     /// <summary>Triangles of a copy tried, in order, for one with an area to measure by.</summary>
     private const int Tries = 8;
 
+    /// <summary>
+    /// Whether the motion, colour and recorded probes run (the shader tool's MOTION panel). Off since 2026-11-27 until
+    /// the user comes back to it; the clip probe runs either way, since the clips timeline reads it.
+    /// </summary>
+    public static readonly bool Motion = false;
+
     /// <summary>The label the generated passes' lines carry in Slang's errors.</summary>
     private const string Label = "probes (generated)";
 
@@ -57,13 +63,17 @@ public static partial class ProbeNodes
 
         List<(BuildPass Draw, long First, long Copies)> draws = build is null ? [] : [.. Probed(build)];
         var passes = new StringBuilder(ClipProbes.Pass(ShadeSignature.Arguments(source, out _), SlangShaders.Deforms(source), draws));
-        (string colourPasses, string colourCalls) = ColourProbes.Of(source, build);
-        passes.Append(colourPasses);
-        (string recordPasses, string recordCalls) = RecordProbes.Of(source, build);
-        passes.Append(recordPasses);
-        var calls = new StringBuilder(" xanaduProbe_clips();" + colourCalls + recordCalls);
+        var calls = new StringBuilder(" xanaduProbe_clips();");
+        if (Motion)
+        {
+            (string colourPasses, string colourCalls) = ColourProbes.Of(source, build);
+            (string recordPasses, string recordCalls) = RecordProbes.Of(source, build);
+            passes.Append(colourPasses).Append(recordPasses);
+            calls.Append(colourCalls).Append(recordCalls);
+        }
+
         long lanes = 0;
-        foreach ((BuildPass draw, long first, long copies) in draws)
+        foreach ((BuildPass draw, long first, long copies) in Motion ? draws : [])
         {
             string name = $"xanaduProbe_{draw.Name}";
             passes.Append(Pass(name, draw, first, copies));

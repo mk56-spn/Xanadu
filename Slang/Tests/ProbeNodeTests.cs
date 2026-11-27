@@ -20,6 +20,7 @@ public sealed class ProbeNodeTests
     [Test]
     public void ProbingAddsAPassPerDraw()
     {
+        Assume.That(ProbeNodes.Motion, "the motion probes are off");
         StackBuild build = Compile(FlatMeshes() + "\nuniform float4 xanaduProbe;\n").Build!.Shape;
 
         Assert.That(build.Passes.Select(pass => pass.Name), Does.Contain("xanaduProbe_shown").And.Contain("xanaduColour_look"));
@@ -34,7 +35,7 @@ public sealed class ProbeNodeTests
         string source = ShaderStack.Compose(folder, ShaderStack.Read(folder)) + "\nuniform float4 xanaduProbe;\n";
         StackBuild build = SlangShaders.CompileEffectBody("hit_bar", source).Build!.Shape;
 
-        Assert.That(build.Passes.Select(pass => pass.Name), Is.EqualTo(new[] { "xanaduProbe_clips", "xanaduColour_shade", "xanaduRecord_begin" }));
+        Assert.That(build.Passes.Select(pass => pass.Name), Is.EqualTo(ProbeNodes.Motion ? new[] { "xanaduProbe_clips", "xanaduColour_shade", "xanaduRecord_begin" } : ["xanaduProbe_clips"]));
         Assert.That(build.Buffers.Single(buffer => buffer.Name == ClipProbes.List).Shared, Is.True);
     }
 
@@ -73,6 +74,7 @@ public sealed class ProbeNodeTests
     [Test]
     public void AStackWithStateRecordsWhatItKeeps()
     {
+        Assume.That(ProbeNodes.Motion, "the motion probes are off");
         string folder = Path.Combine(Path.GetDirectoryName(ShippedLibrary.Path)!, "Lab/particles");
         string source = ShaderStack.Compose(folder, ShaderStack.Read(folder));
         StackBuild build = SlangShaders.CompileEffectBody("particles", source + "\nuniform float4 xanaduProbe;\n").Build!.Shape;
