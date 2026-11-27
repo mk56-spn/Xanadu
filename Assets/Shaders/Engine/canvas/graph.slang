@@ -1,8 +1,9 @@
-// The canvas each frame: changed slots into the trees, every drawn slot placed, what the pointer is over found, then every instance's primitives;
-// drawn onto the frame by the pre-pass and the ordered runs, each at the places the host gives it.
+// The canvas each frame, as systems: every drawn row placed in its tree (place), turned into an instance (resolve),
+// what the pointer is over found (hits), then every instance's primitives (expand); drawn onto the frame by the
+// pre-pass and the ordered runs, each at the places the host gives it.
 void graph()
 {
-    patchNodes();
+    place();
     resolve();
     clearHits();
     findHits();

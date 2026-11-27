@@ -13,28 +13,30 @@ internal static class ForeignPlace
         item.Material is not null || item.Runs.Count > 0 || item.Children.Count > 0 || item.Mounts is { Count: > 0 } ||
         item.Particles is not null || item.ParticleMesh || item.Copies is { Count: > 0 };
 
-    /// <summary>A foreign slot's place, fade and cut in the mount's space, worked out on the CPU from its ancestors' nodes; false when nothing of it shows.</summary>
+    /// <summary>A foreign row's place, fade and cut in the mount's space, worked out on the CPU from its ancestors' rows; false when nothing of it shows.</summary>
     public static bool Resolve(HostResidentTree tree, int slot, out Transform2D world, out float alpha, out Rect2? clip)
     {
-        world = tree.NodeAt(slot).Local;
-        alpha = tree.NodeAt(slot).Opacity;
+        ResidentRows rows = tree.Rows;
+        world = rows.Places[slot].Transform;
+        alpha = rows.Fades[slot];
         clip = null;
         Span<int> chain = stackalloc int[64];
         int depth = 0;
-        for (int p = tree.NodeAt(slot).Parent; p >= 0 && depth < chain.Length; p = tree.NodeAt(p).Parent)
-            chain[depth++] = p;
+        for (uint p = rows.Parents[slot]; p != ResidentRows.NoParent && depth < chain.Length; p = rows.Parents[(int)p])
+            chain[depth++] = (int)p;
 
         Transform2D above = Transform2D.Identity;
         float fade = 1f;
         for (int k = depth - 1; k >= 0; k--)
         {
-            ResidentNode node = tree.NodeAt(chain[k]);
-            above *= node.Local;
-            fade *= node.Opacity;
-            if (!node.Clips)
+            int row = chain[k];
+            above *= rows.Places[row].Transform;
+            fade *= rows.Fades[row];
+            if ((rows.Tags[row] & ResidentRows.Clips) == 0)
                 continue;
 
-            Rect2 own = above * node.Clip;
+            Vector4 c = rows.Cuts[row];
+            Rect2 own = above * new Rect2(c.X, c.Y, c.Z - c.X, c.W - c.Y);
             clip = clip is { } outer ? outer.Intersection(own) : own;
         }
 

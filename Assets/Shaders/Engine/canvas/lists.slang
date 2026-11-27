@@ -28,30 +28,37 @@ struct Placing
     uint4 paint;    // theme, state, hover start, press start (float bits): ResidentPaint
 };
 
-/// A resident tree's slot: its node (place, fade, the cut it gives its children) and its item's own.
-struct TreeNode
+// ---- The UI's drawn entities, mirrored: a row per entity of every tree, a column per component (Docs/render-graph.md
+// "UI layout and hits on the GPU"). The host writes the rows of a column that changed; the systems (place, resolve,
+// hits) each read the columns they need and write their own, as ECS systems do on the CPU.
+
+/// A row's place in its parent's space: x axis, y axis, then its origin (Transform2D).
+struct Place
 {
-    float4 basis;       // local x axis, y axis
-    float4 origin;      // local origin xy, opacity, unused
-    float4 clip;        // its children's cut in its own space: min x, y, max x, y
-    float4 itemBasis;
-    float4 itemOrigin;
-    float4 itemTint;
-    float4 itemClip;
-    uint4 info;         // parent (in the tree), flags, pool start, count
-    uint4 paint;        // theme, state, hover start, press start (float bits)
-    float4 box;         // what the pointer hits, in its own space: min x, y, max x, y (NodeTakesInput)
-    uint4 hit;          // its rank in paint order, the slot's generation, its tree, unused
+    float4 basis;
+    float4 origin;  // xy, unused
 };
 
-/// A changed slot, by its place in `nodes`.
-struct NodePatch
+/// A row's canvas item: its own place, tint and cut, and its primitives in the pool.
+struct Item
 {
-    uint4 slot;
-    TreeNode node;
+    float4 basis;
+    float4 origin;  // xy, unused
+    float4 tint;    // modulate times self modulate
+    float4 clip;    // its own cut, in its space (RowItemClips)
+    uint4 pool;     // first in the pool, count, unused
 };
 
-/// A drawn slot in its tree's order: which slot, where its primitives land in its piece, its run slots, its piece and tree.
+/// Written by `place`: a row placed in its tree's space by its ancestors.
+struct WorldPlace
+{
+    float4 basis;
+    float4 origin;  // xy, alpha (its fade and its ancestors'), unused
+    float4 cut;     // what its ancestors leave of the tree's space: min x, y, max x, y (WorldCut)
+    uint4 flags;    // WorldCut, WorldGone
+};
+
+/// A drawn row in its tree's order: which row, where its primitives land in its piece, its run slots, its piece and tree.
 struct TreeEntry
 {
     uint slot;
@@ -78,15 +85,32 @@ struct TreeMount
     float4 origin;  // xy, then the pointer in the tree's own space
     float4 tint;
     float4 clip;    // pixels: min x, y, max x, y
-    uint4 bases;    // first node, first entry, entries, first instance
-    uint4 more;     // first piece, first run slot, drawn this frame, slots
+    uint4 bases;    // first row, first entry, entries, first instance
+    uint4 more;     // first piece, first run slot, drawn this frame, rows
 };
 
 [Host] List<Drawn> pool;
 [Host] List<Placing> instances;
 [Host] List<uint> slots;
-List<TreeNode> nodes;
-[Host] List<NodePatch> patches;
+/// The row it hangs under, in its tree (NoParent: under the mount).
+[Host] List<uint> parents;
+[Host] List<Place> places;
+/// Multiplies its alpha and its subtree's.
+[Host] List<float> fades;
+/// The cut it gives its children, in its own space: min x, y, max x, y (RowClips).
+[Host] List<float4> cuts;
+/// RowClips, RowItemClips, RowHidden, RowTakesInput.
+[Host] List<uint> rowTags;
+[Host] List<Item> items;
+/// Theme, state, hover start, press start (float bits): ResidentPaint.
+[Host] List<uint4> rowPaints;
+/// Where the pointer lands on it, in its own space: min x, y, max x, y (RowTakesInput).
+[Host] List<float4> hitBoxes;
+/// Its place in its tree's paint order: z, then walk order.
+[Host] List<uint> ranks;
+/// Its tree.
+[Host] List<uint> owners;
+List<WorldPlace> worldPlaces;
 [Host] List<TreeEntry> entries;
 [Host] List<uint> runSlots;
 [Host] List<TreePiece> pieces;
@@ -100,18 +124,17 @@ List<TreeNode> nodes;
 static const uint MostTrees = 64;
 
 /// What the pointer is over, a row per tree (Docs/render-graph.md "UI layout and hits on the GPU"): the topmost
-/// input slot's rank + 1 (0 for none), its slot, its generation, and the frame tested; read back by the host.
+/// input row's rank + 1 (0 for none), the row, unused, and the frame tested; read back by the host.
 [Reported] [Size(MostTrees)] List<uint4> hits;
 
 /// The frame's primitives in pixels and draw order, and the pre-pass slots (a plain opaque rect cut to its clip, or a skip).
 List<Drawn> placed;
 List<Drawn> opaque;
 
-[Default(0)] uniform uint patchCount;
 /// Entries in use across every tree; the trees not drawn this frame skip theirs.
 [Default(0)] uniform uint entryCount;
-/// Slots in use across every tree's node range: the hit test runs over them.
-[Default(0)] uniform uint nodeCount;
+/// Rows in use across every tree's range: the place and hit systems run over them.
+[Default(0)] uniform uint rowCount;
 /// Stamped into `hits`, so the host knows which frame a report tested.
 [Default(0)] uniform uint hitFrame;
 [Default(0)] uniform uint treeCount;
@@ -121,7 +144,8 @@ List<Drawn> opaque;
 [Default(1)] uniform uint paintStride;
 
 static const uint NoParent = 0xFFFFFFFF;
-static const uint NodeClips = 1, NodeItemClips = 2, NodeHidden = 4, NodeTakesInput = 8;
+static const uint RowClips = 1, RowItemClips = 2, RowHidden = 4, RowTakesInput = 8;
+static const uint WorldCut = 1, WorldGone = 2;
 static const uint NoSlot = 0xFFFFFFFF;
 static const uint AllowOpaque = 1, ResidentSlots = 2;
 /// Depth steps per primitive: room for four million in a frame before they share a depth (PlacedPrimitives.DepthStep).

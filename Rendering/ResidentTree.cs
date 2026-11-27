@@ -16,22 +16,22 @@ internal sealed class HostResidentTree(CanvasTree canvas) : IResidentTree
     public const int Slots = 8;
 
     private CanvasItem?[] _items = [];
-    private ResidentNode[] _nodes = [];
     private bool[] _foreign = [];
-    private bool[] _dirty = [];
     private readonly Stack<int> _free = [];
     private int _slotCount;
 
-    /// <summary>Slots whose record changed since the GPU last heard.</summary>
-    public readonly List<int> DirtySlots = [];
+    /// <summary>Its rows on the GPU, a column per component; the canvas stack's systems read them.</summary>
+    public readonly ResidentRows Rows = new();
 
-    public GpuResidentNode[] Records = [];
+    /// <summary>The frame each row was last given out, so a hit read back from before then names nothing.</summary>
+    private long[] _givenAt = [];
+
+    /// <summary>The renderer's frame, which a row given out now is stamped with.</summary>
+    public long Frame;
 
     private int[] _order = [], _z = [];
     private int _orderCount;
 
-    /// <summary>Each slot's place in the tree's paint order (by z, then walk order), which the hit test ranks by.</summary>
-    private uint[] _rank = [];
 
     public readonly List<ResidentPiece> Pieces = [];
     public readonly List<int> Sorted = [];
@@ -66,7 +66,8 @@ internal sealed class HostResidentTree(CanvasTree canvas) : IResidentTree
 
     public CanvasItem? ItemAt(int slot) => _items[slot];
 
-    public ResidentNode NodeAt(int slot) => _nodes[slot];
+    /// <summary>Whether <paramref name="slot"/> was given out before <paramref name="frame"/>, so a hit from then names it.</summary>
+    public bool HeldSince(int slot, long frame) => slot >= 0 && slot < _slotCount && _givenAt[slot] <= frame;
 
     public int Add(Handle handle)
     {
@@ -82,7 +83,8 @@ internal sealed class HostResidentTree(CanvasTree canvas) : IResidentTree
             item.ResidentSlot = slot;
         }
 
-        _nodes[slot] = default;
+        Rows.Reset(slot, Index);
+        _givenAt[slot] = Frame;
         _textures.Remove(slot);
         _foreign[slot] = item is not null && ForeignPlace.Is(item);
         Recorded.Add(slot);
@@ -107,9 +109,9 @@ internal sealed class HostResidentTree(CanvasTree canvas) : IResidentTree
         }
 
         _items[slot] = null;
-        // Its record goes again, empty: a freed slot must neither draw nor take the pointer.
-        _nodes[slot] = default;
-        MarkRecord(slot);
+        // A freed row neither draws nor takes the pointer.
+        Rows.TouchItem(slot);
+        Rows.SetHitBox(slot, null);
         PlanDirty = true;
     }
 
@@ -120,11 +122,17 @@ internal sealed class HostResidentTree(CanvasTree canvas) : IResidentTree
             Forget(slot);
     }
 
-    public void Set(int slot, in ResidentNode node)
-    {
-        _nodes[slot] = node;
-        MarkRecord(slot);
-    }
+    public void SetParent(int slot, int parent) => Rows.Parents.Set(slot, parent < 0 ? ResidentRows.NoParent : (uint)parent);
+
+    public void SetPlace(int slot, in Transform2D local) => Rows.Places.Set(slot, GpuPlace.Of(local));
+
+    public void SetFade(int slot, float opacity) => Rows.Fades.Set(slot, opacity);
+
+    public void SetCut(int slot, Rect2? cut) => Rows.SetCut(slot, cut);
+
+    public void SetPaint(int slot, in ResidentPaint paint) => Rows.Paints.Set(slot, GpuPaint.Of(paint));
+
+    public void SetHitBox(int slot, Rect2? box) => Rows.SetHitBox(slot, box);
 
     public void SetOrder(ReadOnlySpan<int> slots, ReadOnlySpan<int> z)
     {
@@ -154,7 +162,7 @@ internal sealed class HostResidentTree(CanvasTree canvas) : IResidentTree
         }
 
         Recorded.Add(slot);
-        MarkRecord(slot);
+        Rows.TouchItem(slot);
     }
 
     /// <summary>After the renderer made the item's pool range current: the record takes it, and a new size or texture set moves the layout.</summary>
@@ -163,10 +171,9 @@ internal sealed class HostResidentTree(CanvasTree canvas) : IResidentTree
         if (_items[slot] is not { } item)
             return;
 
-        ref GpuResidentNode record = ref Records[slot];
-        if (record.Count != (uint)item.Primitives.Count || !SameTextures(slot, item))
+        if (Rows.Items[slot].Count != (uint)item.Primitives.Count || !SameTextures(slot, item))
             LayoutDirty = true;
-        MarkRecord(slot);
+        Rows.TouchItem(slot);
     }
 
     private readonly Dictionary<int, ulong[]> _textures = [];
@@ -180,57 +187,8 @@ internal sealed class HostResidentTree(CanvasTree canvas) : IResidentTree
         return false;
     }
 
-    private void MarkRecord(int slot)
-    {
-        if (_dirty[slot])
-            return;
-
-        _dirty[slot] = true;
-        DirtySlots.Add(slot);
-    }
-
-    /// <summary>Writes the dirty slots' records from their nodes and items, and clears the marks.</summary>
-    public void WriteRecords()
-    {
-        foreach (int slot in DirtySlots)
-        {
-            _dirty[slot] = false;
-            ResidentNode node = _nodes[slot];
-            CanvasItem? item = _items[slot];
-            ref GpuResidentNode r = ref Records[slot];
-            r.Basis = new Vector4(node.Local.X.X, node.Local.X.Y, node.Local.Y.X, node.Local.Y.Y);
-            r.Origin = new Vector4(node.Local.Origin.X, node.Local.Origin.Y, node.Opacity, 0);
-            r.Clip = new Vector4(node.Clip.Position.X, node.Clip.Position.Y, node.Clip.End.X, node.Clip.End.Y);
-            r.Parent = node.Parent < 0 ? GpuResidentNode.NoParent : (uint)node.Parent;
-            r.Flags = node.Clips ? GpuResidentNode.Clips : 0;
-            r.Paint = GpuPaint.Of(node.Paint);
-            r.Box = new Vector4(node.Box.Position.X, node.Box.Position.Y, node.Box.End.X, node.Box.End.Y);
-            r.Rank = _rank[slot];
-            r.Generation = node.Generation;
-            r.Tree = Index;
-            if (node.TakesInput)
-                r.Flags |= GpuResidentNode.TakesInput;
-            if (item is null)
-            {
-                r.Flags |= GpuResidentNode.Hidden;
-                r.Count = 0;
-                continue;
-            }
-
-            Transform2D t = item.Transform;
-            Color tint = item.Modulate * item.SelfModulate;
-            r.ItemBasis = new Vector4(t.X.X, t.X.Y, t.Y.X, t.Y.Y);
-            r.ItemOrigin = new Vector4(t.Origin.X, t.Origin.Y, 0, 0);
-            r.ItemTint = new Vector4(tint.R, tint.G, tint.B, tint.A);
-            r.ItemClip = new Vector4(item.CustomRect.Position.X, item.CustomRect.Position.Y, item.CustomRect.End.X, item.CustomRect.End.Y);
-            if (item.Clip && item.UseCustomRect)
-                r.Flags |= GpuResidentNode.ItemClips;
-            if (!item.Visible)
-                r.Flags |= GpuResidentNode.Hidden;
-            r.PoolStart = (uint)Math.Max(0, item.PoolStart);
-            r.Count = (uint)item.Primitives.Count;
-        }
-    }
+    /// <summary>Builds the touched rows' item records, before the rows go up.</summary>
+    public void WriteItems() => Rows.WriteItems(ItemAt);
 
     // ---- Plan and layout ----------------------------------------------------
 
@@ -278,10 +236,8 @@ internal sealed class HostResidentTree(CanvasTree canvas) : IResidentTree
         for (int r = 0; r < _interval.Count; r++)
         {
             int slot = _interval[r].Slot;
-            if (_rank[slot] == (uint)r)
-                continue;
-            _rank[slot] = (uint)r;
-            MarkRecord(slot);
+            if (Rows.Ranks[slot] != (uint)r)
+                Rows.Ranks.Set(slot, (uint)r);
         }
 
         _interval.Clear();
@@ -388,10 +344,8 @@ internal sealed class HostResidentTree(CanvasTree canvas) : IResidentTree
 
         int next = Math.Max(size, Math.Max(64, _items.Length * 2));
         Array.Resize(ref _items, next);
-        Array.Resize(ref _nodes, next);
         Array.Resize(ref _foreign, next);
-        Array.Resize(ref _dirty, next);
-        Array.Resize(ref Records, next);
-        Array.Resize(ref _rank, next);
+        Array.Resize(ref _givenAt, next);
+        Rows.Grow(next);
     }
 }

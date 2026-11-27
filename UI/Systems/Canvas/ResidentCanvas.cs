@@ -1,46 +1,6 @@
 namespace Xanadu.Ui.Systems.Canvas;
 
 /// <summary>
-/// One node of a tree the host keeps on the GPU between frames
-/// (Docs/host.md §5.3): where it sits in its parent, how much it fades
-/// what it draws and everything under it, and the clip it gives its children.
-/// The host works out the world placement itself, so a mount sends a node
-/// only when it changes.
-/// </summary>
-public struct ResidentNode
-{
-    /// <summary>The parent's slot, or <see cref="ResidentTree.NoParent"/> for one hanging straight under the mount.</summary>
-    public int Parent;
-
-    /// <summary>Its place in the parent's space.</summary>
-    public Transform2D Local;
-
-    /// <summary>Multiplies its alpha and its subtree's.</summary>
-    public float Opacity;
-
-    /// <summary>When set, its children are cut to <see cref="Clip"/>, in its own space.</summary>
-    public bool Clips;
-
-    public Rect2 Clip;
-
-    /// <summary>The theme and state its paints resolve with (<see cref="Xanadu.Ui.Ecs.Ui.UiPaint"/>).</summary>
-    public ResidentPaint Paint;
-
-    /// <summary>When set, the pointer can land on it: <see cref="Box"/>, in its own space.</summary>
-    public bool TakesInput;
-
-    public Rect2 Box;
-
-    /// <summary>Counts up each time its slot is given to something new, so a hit read back late names the right one.</summary>
-    public uint Generation;
-
-    public readonly bool Same(in ResidentNode other) =>
-        Parent == other.Parent && Local == other.Local && Opacity == other.Opacity && Clips == other.Clips &&
-        (!Clips || Clip == other.Clip) && Paint == other.Paint && TakesInput == other.TakesInput &&
-        (!TakesInput || Box == other.Box) && Generation == other.Generation;
-}
-
-/// <summary>
 /// What a node's paints resolve with on the GPU: its theme's row in the table, its state, and when its hover fade and
 /// press flash started (on the renderer's clock, <see cref="Xanadu.Core.Tweens.ClipClocks.Seconds"/>).
 /// </summary>
@@ -55,19 +15,38 @@ public record struct ResidentPaint(uint Theme, uint State, float HoverAt, float 
 }
 
 /// <summary>
-/// A tree of drawn items the host keeps on the GPU for one mount: a slot per
-/// item, each with its <see cref="ResidentNode"/>, and the order they draw in.
+/// A tree of drawn items the host keeps on the GPU for one mount: a row per item, a column per component of it
+/// (Docs/render-graph.md "UI layout and hits on the GPU"), and the order they draw in.
 /// The mount writes what changed; the host places, orders and draws the lot
 /// with no walk on the CPU.
 /// </summary>
 public interface IResidentTree
 {
-    /// <summary>A new slot drawing <paramref name="item"/>.</summary>
+    /// <summary>
+    /// A new row drawing <paramref name="item"/>. Its components start empty: under the mount, at the origin, unfaded,
+    /// cutting nothing, at rest in theme 0, not taking the pointer.
+    /// </summary>
     int Add(Handle item);
 
     void Remove(int slot);
 
-    void Set(int slot, in ResidentNode node);
+    /// <summary>The row it hangs under, or <see cref="ResidentTree.NoParent"/> for straight under the mount.</summary>
+    void SetParent(int slot, int parent);
+
+    /// <summary>Its place in its parent's space.</summary>
+    void SetPlace(int slot, in Transform2D local);
+
+    /// <summary>Multiplies its alpha and its subtree's.</summary>
+    void SetFade(int slot, float opacity);
+
+    /// <summary>The cut it gives its children, in its own space; null cuts nothing.</summary>
+    void SetCut(int slot, Rect2? cut);
+
+    /// <summary>The theme and state its paints resolve with (<see cref="Xanadu.Ui.Ecs.Ui.UiPaint"/>).</summary>
+    void SetPaint(int slot, in ResidentPaint paint);
+
+    /// <summary>Where the pointer lands on it, in its own space; null lets the pointer through.</summary>
+    void SetHitBox(int slot, Rect2? box);
 
     /// <summary>
     /// The slots that draw, in walk order (a parent before its subtree), each
@@ -75,20 +54,20 @@ public interface IResidentTree
     /// </summary>
     void SetOrder(ReadOnlySpan<int> slots, ReadOnlySpan<int> z);
 
-    /// <summary>Where the pointer is, in the tree's own space: the GPU tests it against every input slot.</summary>
+    /// <summary>Where the pointer is, in the tree's own space: the GPU's hit system tests it against every row taking it.</summary>
     Vector2 Pointer { set; }
 
-    /// <summary>The topmost input slot under the pointer, as the GPU last reported it.</summary>
+    /// <summary>The topmost row under the pointer, as the GPU last reported it (a row given out again since is no answer).</summary>
     ResidentHit Hit { get; }
 }
 
 /// <summary>
-/// What the pointer was over when the GPU last tested it: a slot and its generation (or none), and the pointer
-/// it tested, so a press waits for the answer about where it went down. <see cref="Known"/> is false before any.
+/// What the pointer was over when the GPU last tested it: a row (or none), and the pointer it tested, so a press waits
+/// for the answer about where it went down. <see cref="Known"/> is false before any.
 /// </summary>
-public readonly record struct ResidentHit(int Slot, uint Generation, Vector2 Tested, bool Known)
+public readonly record struct ResidentHit(int Slot, Vector2 Tested, bool Known)
 {
-    public static readonly ResidentHit None = new(-1, 0, default, false);
+    public static readonly ResidentHit None = new(-1, default, false);
 
     public bool Any => Slot >= 0;
 }

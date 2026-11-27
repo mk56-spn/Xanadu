@@ -4,33 +4,7 @@ using Xanadu.Ui.Systems.Canvas;
 
 namespace Xanadu.Rendering;
 
-/// <summary>One slot's record on the GPU (the canvas stack's <c>TreeNode</c>): its node, its item's own place and look, and its pool range.</summary>
-[StructLayout(LayoutKind.Sequential)]
-internal struct GpuResidentNode
-{
-    public Vector4 Basis;
-    public Vector4 Origin;      // xy, opacity, unused
-    public Vector4 Clip;        // its children's cut in its own space: min x, y, max x, y
-    public Vector4 ItemBasis;
-    public Vector4 ItemOrigin;
-    public Vector4 ItemTint;    // the item's modulate times its self modulate
-    public Vector4 ItemClip;    // the item's own cut in its space
-    public uint Parent, Flags, PoolStart, Count;
-
-    /// <summary>Theme, state, hover start and press start (as float bits): <c>ResidentPaint</c>.</summary>
-    public GpuPaint Paint;
-
-    /// <summary>What the pointer hits, in its own space: min x, y, max x, y (with <see cref="TakesInput"/>).</summary>
-    public Vector4 Box;
-
-    /// <summary>Its rank in its tree's paint order, the slot's generation, its tree's index.</summary>
-    public uint Rank, Generation, Tree, Unused;
-
-    public const uint Clips = 1, ItemClips = 2, Hidden = 4, TakesInput = 8;
-    public const uint NoParent = 0xFFFFFFFF;
-}
-
-/// <summary>A node's paint state as the canvas stack reads it (<c>uint4 paint</c>): theme, state, hover and press starts.</summary>
+/// <summary>A row's paint state as the canvas stack reads it (<c>rowPaints</c>): theme, state, hover and press starts.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct GpuPaint
 {

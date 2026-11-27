@@ -27,28 +27,33 @@ internal static class UiResidentStructure
     /// <summary>Tags that hide a subtree or move an entity's z.</summary>
     public static readonly Tags Tags = MakeTags();
 
-    public static ResidentNode LayerNode(Entity layer) => new()
+    /// <summary>A layer's components: under the mount, unplaced, its fade.</summary>
+    public static void SendLayer(IResidentTree tree, UiResidentSlots slots, int slot, Entity layer)
     {
-        Parent = ResidentTree.NoParent,
-        Local = Transform2D.Identity,
-        Opacity = layer.TryGetComponent(out Opacity fade) ? fade.Value : 1f,
-    };
-
-    public static ResidentNode EntityNode(Entity entity, int parent)
-    {
-        bool clips = entity.TryGetComponent(out UiContainer container) && container.Clip;
-        bool input = TakesInput(entity);
-        return new ResidentNode
-        {
-            TakesInput = input,
-            Box = input ? entity.GetComponent<Rectangle>().Bounds : default,
-            Parent = parent,
-            Local = UiTransform.Local(entity, entity.GetComponent<Position>().Value),
-            Opacity = Math.Clamp(UiTween.Pose(entity).Opacity, 0f, 1f),
-            Clips = clips,
-            Clip = clips ? entity.GetComponent<Rectangle>().Bounds : default,
-        };
+        slots.SendParent(tree, slot, ResidentTree.NoParent);
+        slots.SendPlace(tree, slot, Transform2D.Identity);
+        slots.SendFade(tree, slot, layer.TryGetComponent(out Opacity fade) ? fade.Value : 1f);
+        slots.SendCut(tree, slot, null);
+        slots.SendHitBox(tree, slot, null);
     }
+
+    /// <summary>A drawn entity's components: its parent row, place, fade, the cut it gives its children, its hit box.</summary>
+    public static void SendEntity(IResidentTree tree, UiResidentSlots slots, int slot, Entity entity, int parent)
+    {
+        slots.SendParent(tree, slot, parent);
+        slots.SendPlace(tree, slot, UiTransform.Local(entity, entity.GetComponent<Position>().Value));
+        slots.SendFade(tree, slot, Math.Clamp(UiTween.Pose(entity).Opacity, 0f, 1f));
+        slots.SendCut(tree, slot, Cut(entity));
+        slots.SendHitBox(tree, slot, HitBox(entity));
+    }
+
+    /// <summary>The cut a clipping container gives its children: its box, in its own space.</summary>
+    public static Rect2? Cut(Entity entity) =>
+        entity.TryGetComponent(out UiContainer container) && container.Clip ? entity.GetComponent<Rectangle>().Bounds : null;
+
+    /// <summary>Where the pointer lands on it: its box, when it takes input and isn't greyed out.</summary>
+    public static Rect2? HitBox(Entity entity) =>
+        TakesInput(entity) && entity.TryGetComponent(out Rectangle rect) ? rect.Bounds : null;
 
     /// <summary>Whether the pointer can land on it: it takes input and isn't greyed out.</summary>
     public static bool TakesInput(Entity entity) => entity.Tags.Has<TakesInput>() && !entity.Tags.Has<UiDisabled>();

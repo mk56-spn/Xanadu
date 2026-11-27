@@ -124,10 +124,7 @@ internal sealed class UiResidentSync
         if (!hit.Known)
             return;
 
-        Entity target = hit.Any && hit.Slot < _slots.EntityOf.Length && _slots.Seen[hit.Slot] != 0 &&
-                        _slots.Generation[hit.Slot] == hit.Generation
-            ? _slots.EntityOf[hit.Slot]
-            : default;
+        Entity target = hit.Any && hit.Slot < _slots.EntityOf.Length && _slots.Seen[hit.Slot] != 0 ? _slots.EntityOf[hit.Slot] : default;
         UiPointerEntity.Aim(_pointer, target, hit.Tested);
     }
 
@@ -140,15 +137,10 @@ internal sealed class UiResidentSync
                 continue;
 
             Entity entity = _slots.EntityOf[slot];
-            ResidentNode node = _slots.Sent[slot];
-            node.Paint = UiNodePaint.Next(entity, node.Paint, node.Paint.Theme);
-            if (!entity.IsNull && entity.HasComponent<Rectangle>())
-            {
-                node.TakesInput = UiResidentStructure.TakesInput(entity);
-                node.Box = node.TakesInput ? entity.GetComponent<Rectangle>().Bounds : default;
-            }
-
-            _slots.Send(tree, slot, node);
+            ResidentPaint was = _slots.Paint[slot];
+            _slots.SendPaint(tree, slot, UiNodePaint.Next(entity, was, was.Theme));
+            if (!entity.IsNull && !entity.HasComponent<Layer>())
+                _slots.SendHitBox(tree, slot, UiResidentStructure.HitBox(entity));
         }
 
         _repaint.Clear();
@@ -181,7 +173,8 @@ internal sealed class UiResidentSync
 
             int z = layer.GetComponent<Layer>().ZIndex;
             uint theme = UiNodePaint.ThemeOf(layer, 0);
-            int slot = Place(tree, layer, UiResidentStructure.LayerNode(layer), z, theme);
+            int slot = Place(tree, layer, z, theme);
+            UiResidentStructure.SendLayer(tree, _slots, slot, layer);
             foreach (Entity child in layer.ChildEntities)
                 Walk(tree, child, slot, z, slot, z, theme);
 
@@ -220,13 +213,14 @@ internal sealed class UiResidentSync
         }
 
         int z = parentZ + UiCanvasMount.LocalZIndex(entity);
-        int slot = Place(tree, entity, UiResidentStructure.EntityNode(entity, parent), z, theme);
+        int slot = Place(tree, entity, z, theme);
+        UiResidentStructure.SendEntity(tree, _slots, slot, entity, parent);
         foreach (Entity child in entity.ChildEntities)
             Walk(tree, child, slot, z, layer, layerZ, theme);
     }
 
-    /// <summary>The entity's slot (made, or remade when its item changed), its node sent if it changed, and its place in the order.</summary>
-    private int Place(IResidentTree tree, Entity entity, ResidentNode node, int z, uint theme)
+    /// <summary>The entity's row (made, or remade when its item changed), its paint sent if it moved, and its place in the order.</summary>
+    private int Place(IResidentTree tree, Entity entity, int z, uint theme)
     {
         Handle item = entity.GetComponent<VisualItem>().Value;
         int slot = _slots.Of(entity.Id);
@@ -236,15 +230,10 @@ internal sealed class UiResidentSync
             slot = -1;
         }
 
-        node.Paint = UiNodePaint.Next(entity, slot >= 0 ? _slots.Sent[slot].Paint : ResidentPaint.Rest(theme), theme);
-        if (slot < 0)
-            slot = _slots.Take(tree, entity, item, node);
-        else
-        {
-            node.Generation = _slots.Generation[slot];
-            _slots.Send(tree, slot, node);
-        }
-
+        bool made = slot < 0;
+        if (made)
+            slot = _slots.Take(tree, entity, item);
+        _slots.SendPaint(tree, slot, UiNodePaint.Next(entity, made ? ResidentPaint.Rest(theme) : _slots.Paint[slot], theme));
         _slots.Seen[slot] = _stamp;
         _order.Add(slot);
         _z.Add(z);

@@ -28,7 +28,7 @@ internal struct StoreRange
 internal struct ResidentGpu(HostResidentTree tree) : IComponent
 {
     public HostResidentTree Tree = tree;
-    public StoreRange Nodes, Entries, RunSlots;
+    public StoreRange Rows, Entries, RunSlots;
 
     public Transform2D Transform;
     public Color Modulate;
@@ -48,13 +48,6 @@ internal struct ResidentGpu(HostResidentTree tree) : IComponent
 internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
 {
     [StructLayout(LayoutKind.Sequential)]
-    private struct Patch
-    {
-        public uint Slot, Pad0, Pad1, Pad2;
-        public GpuResidentNode Node;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
     private struct Piece
     {
         public uint OutBase, DepthBase, OpaqueBase, Unused;
@@ -69,18 +62,17 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
         public uint PieceBase, RunSlotBase, Drawn, Slots;
     }
 
-    /// <summary>A row of the stack's reported <c>hits</c>: the topmost input slot's rank + 1, its slot, its generation, the frame tested.</summary>
+    /// <summary>A row of the stack's reported <c>hits</c>: the topmost input row's rank + 1, the row, unused, the frame tested.</summary>
     [StructLayout(LayoutKind.Sequential)]
     private struct HitRow
     {
-        public uint Rank, Slot, Generation, Frame;
+        public uint Rank, Slot, Unused, Frame;
     }
 
     /// <summary>Wasted room a store may hold, and its share of the store, before every tree takes fresh ranges.</summary>
     private const uint WasteFloor = 1 << 14;
 
     private readonly ArchetypeQuery<ResidentGpu> _trees = store.Query<ResidentGpu>();
-    private readonly List<Patch> _patches = [];
     private readonly List<Piece> _pieces = [];
     private readonly List<Mount> _mounts = [];
     private readonly HitRow[] _hitRows = new HitRow[64];
@@ -92,7 +84,7 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
     /// <summary>How far each shared list is taken, and how much of that is no tree's any more.</summary>
     private struct Stores
     {
-        public uint Nodes, Entries, RunSlots, Waste;
+        public uint Rows, Entries, RunSlots, Waste;
     }
 
     /// <summary>A new frame: hands each tree the GPU's newest hit, and tells it which of its items changed since the last.</summary>
@@ -130,7 +122,7 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
 
         ResidentGpu gpu = entity.GetComponent<ResidentGpu>();
         gpu.Tree.ForgetAll();
-        _stores.Waste += gpu.Nodes.Capacity + gpu.Entries.Capacity + gpu.RunSlots.Capacity;
+        _stores.Waste += gpu.Rows.Capacity + gpu.Entries.Capacity + gpu.RunSlots.Capacity;
         _freeIndices.Push(gpu.Tree.Index);
         entity.DeleteEntity();
     }
@@ -161,13 +153,13 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
     public void Prepare(PrimitivePool pool) => _trees.Each(new PrepareTrees(_frame, pool));
 
     /// <summary>
-    /// Hands the canvas stack each drawn tree's changed records (as patches), its entries and run slots when its layout
+    /// Hands the canvas stack each drawn tree's changed rows (a column at a time), its entries and run slots when its layout
     /// or range moved, and this frame's pieces and mounts; sets the counts its passes run over.
     /// </summary>
     public void Send(CanvasMaterial canvasStack, int cpuInstances)
     {
         // Mostly waste: every tree takes a fresh range and sends everything again.
-        uint taken = _stores.Nodes + _stores.Entries + _stores.RunSlots;
+        uint taken = _stores.Rows + _stores.Entries + _stores.RunSlots;
         if (_stores.Waste > WasteFloor && _stores.Waste * 2 > taken)
         {
             _stores = default;
@@ -175,23 +167,21 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
         }
 
         HostLists lists = canvasStack.Lists;
-        _patches.Clear();
         _pieces.Clear();
         _mounts.Clear();
         CollectionsMarshal.SetCount(_mounts, (int)_nextIndex);
         CollectionsMarshal.AsSpan(_mounts).Clear();
-        var send = new SendTrees(_frame, lists, (uint)cpuInstances, _patches, _pieces, _mounts, _stores);
+        var send = new SendTrees(_frame, lists, (uint)cpuInstances, _pieces, _mounts, _stores);
         _stores = _trees.Each(send).Stores;
 
-        lists.Size("nodes", (int)_stores.Nodes);
+        foreach (string column in RowLists)
+            lists.Size(column, (int)_stores.Rows);
         lists.Size("entries", (int)_stores.Entries);
         lists.Size("runSlots", (int)_stores.RunSlots);
-        Set(lists, "patches", CollectionsMarshal.AsSpan(_patches));
         Set(lists, "pieces", CollectionsMarshal.AsSpan(_pieces));
         Set(lists, "trees", CollectionsMarshal.AsSpan(_mounts));
-        canvasStack.Set("patchCount", _patches.Count);
         canvasStack.Set("entryCount", (int)_stores.Entries);
-        canvasStack.Set("nodeCount", (int)_stores.Nodes);
+        canvasStack.Set("rowCount", (int)_stores.Rows);
         canvasStack.Set("hitFrame", (int)(uint)_frame);
         canvasStack.Set("treeCount", _mounts.Count);
     }
@@ -199,26 +189,35 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
     /// <summary>Hands each tree what the pointer was over when the GPU last tested it (read back a few frames late).</summary>
     private void Hits(CanvasMaterial canvasStack)
     {
-        if (!canvasStack.Reports.TryGetValue("hits", out byte[]? bytes))
-            return;
+        bool reported = canvasStack.Reports.TryGetValue("hits", out byte[]? bytes);
+        if (reported)
+        {
+            ReadOnlySpan<HitRow> rows = MemoryMarshal.Cast<byte, HitRow>(bytes);
+            rows[..Math.Min(rows.Length, _hitRows.Length)].CopyTo(_hitRows);
+        }
 
-        ReadOnlySpan<HitRow> rows = MemoryMarshal.Cast<byte, HitRow>(bytes);
-        rows[..Math.Min(rows.Length, _hitRows.Length)].CopyTo(_hitRows);
-        _trees.Each(new TakeHits(_hitRows));
+        _trees.Each(new TakeHits(_hitRows, reported, _frame));
     }
 
-    private readonly struct TakeHits(HitRow[] rows) : IEach<ResidentGpu>
+    private readonly struct TakeHits(HitRow[] rows, bool reported, long frame) : IEach<ResidentGpu>
     {
         public void Execute(ref ResidentGpu gpu)
         {
             HostResidentTree tree = gpu.Tree;
-            if (tree.Index >= rows.Length || !tree.Sent.Find(rows[tree.Index].Frame, out Vector2 tested))
+            tree.Frame = frame;
+            if (!reported || tree.Index >= rows.Length || !tree.Sent.Find(rows[tree.Index].Frame, out Vector2 tested))
                 return;
 
+            // A row given out again since the frame tested is no answer.
             HitRow row = rows[tree.Index];
-            tree.Hit = row.Rank > 0 ? new ResidentHit((int)row.Slot, row.Generation, tested, true) : new ResidentHit(-1, 0, tested, true);
+            bool held = row.Rank > 0 && tree.HeldSince((int)row.Slot, row.Frame);
+            tree.Hit = new ResidentHit(held ? (int)row.Slot : -1, tested, true);
         }
     }
+
+    /// <summary>The canvas stack's lists with a row per resident entity: the columns, and what the place system writes.</summary>
+    private static readonly string[] RowLists =
+        ["parents", "places", "fades", "cuts", "rowTags", "items", "rowPaints", "hitBoxes", "ranks", "owners", "worldPlaces"];
 
     /// <summary>A list's data set whole, and its length to match.</summary>
     private static void Set<T>(HostLists lists, string name, ReadOnlySpan<T> data) where T : unmanaged
@@ -254,7 +253,7 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
     {
         public void Execute(ref ResidentGpu gpu)
         {
-            gpu.Nodes = default;
+            gpu.Rows = default;
             gpu.Entries = default;
             gpu.RunSlots = default;
         }
@@ -291,7 +290,7 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
         }
     }
 
-    private struct SendTrees(long frame, HostLists lists, uint instanceBase, List<Patch> patches, List<Piece> pieces, List<Mount> mounts,
+    private struct SendTrees(long frame, HostLists lists, uint instanceBase, List<Piece> pieces, List<Mount> mounts,
         Stores stores) : IEach<ResidentGpu>
     {
         public Stores Stores = stores;
@@ -305,15 +304,10 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
             gpu.InstanceBase = instanceBase;
             instanceBase += (uint)tree.Entries.Count;
 
-            // A new node range starts empty: every record goes up again.
-            if (Fit(ref gpu.Nodes, tree.SlotCount, ref Stores.Nodes, ref Stores.Waste))
-                for (int slot = 0; slot < tree.SlotCount; slot++)
-                    tree.Set(slot, tree.NodeAt(slot));
-
-            tree.WriteRecords();
-            foreach (int slot in tree.DirtySlots)
-                patches.Add(new Patch { Slot = gpu.Nodes.Base + (uint)slot, Node = tree.Records[slot] });
-            tree.DirtySlots.Clear();
+            // A new row range starts empty: every column goes up whole.
+            bool rowsMoved = Fit(ref gpu.Rows, tree.SlotCount, ref Stores.Rows, ref Stores.Waste);
+            tree.WriteItems();
+            tree.Rows.Send(lists, gpu.Rows.Base, tree.SlotCount, rowsMoved);
 
             bool entriesMoved = Fit(ref gpu.Entries, tree.Entries.Count, ref Stores.Entries, ref Stores.Waste);
             bool slotsMoved = Fit(ref gpu.RunSlots, tree.RunSlots.Count, ref Stores.RunSlots, ref Stores.Waste);
@@ -338,7 +332,7 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
                 Origin = new Vector4(t.Origin.X, t.Origin.Y, tree.Pointer.X, tree.Pointer.Y),
                 Tint = new Vector4(m.R, m.G, m.B, m.A),
                 Clip = new Vector4(c.X, c.Y, c.X + c.W, c.Y + c.H),
-                NodeBase = gpu.Nodes.Base,
+                NodeBase = gpu.Rows.Base,
                 EntryBase = gpu.Entries.Base,
                 EntryCount = (uint)tree.Entries.Count,
                 InstanceBase = gpu.InstanceBase,

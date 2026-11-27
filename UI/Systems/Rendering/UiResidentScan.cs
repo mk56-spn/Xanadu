@@ -58,11 +58,7 @@ internal sealed class UiResidentScan(EntityStore store, UiResidentSlots slots)
                 if (slot < 0)
                     continue;
 
-                ResidentNode node = slots.Sent[slot];
-                node.Local = new Transform2D(0, now);
-                slots.Sent[slot] = node;
-                slots.OriginOf[id] = now;
-                tree.Set(slot, node);
+                slots.SendPlace(tree, slot, new Transform2D(0, now));
             }
         }
     }
@@ -78,10 +74,8 @@ internal sealed class UiResidentScan(EntityStore store, UiResidentSlots slots)
                 return;
 
             Entity entity = Store.GetEntityById(id);
-            ResidentNode node = Slots.Sent[slot];
-            node.Local = UiTransform.Local(entity, position.Value);
-            node.Opacity = Math.Clamp(UiTween.Pose(entity).Opacity, 0f, 1f);
-            Slots.Send(Tree, slot, node);
+            Slots.SendPlace(Tree, slot, UiTransform.Local(entity, position.Value));
+            Slots.SendFade(Tree, slot, Math.Clamp(UiTween.Pose(entity).Opacity, 0f, 1f));
         }
     }
 
@@ -93,10 +87,7 @@ internal sealed class UiResidentScan(EntityStore store, UiResidentSlots slots)
             if (slot < 0)
                 return;
 
-            ResidentNode node = Slots.Sent[slot];
-            node.Clips = container.Clip;
-            node.Clip = container.Clip ? rect.Bounds : default;
-            Slots.Send(Tree, slot, node);
+            Slots.SendCut(Tree, slot, container.Clip ? rect.Bounds : null);
         }
     }
 
@@ -106,12 +97,8 @@ internal sealed class UiResidentScan(EntityStore store, UiResidentSlots slots)
         public void Execute(ref Rectangle rect, ref VisualItem visual, int id)
         {
             int slot = Slots.Of(id);
-            if (slot < 0 || !Slots.Sent[slot].TakesInput || Slots.Sent[slot].Box == rect.Bounds)
-                return;
-
-            ResidentNode node = Slots.Sent[slot];
-            node.Box = rect.Bounds;
-            Slots.Send(Tree, slot, node);
+            if (slot >= 0 && Slots.TakesInput(slot))
+                Slots.SendHitBox(Tree, slot, rect.Bounds);
         }
     }
 
@@ -123,9 +110,7 @@ internal sealed class UiResidentScan(EntityStore store, UiResidentSlots slots)
             if (slot < 0)
                 return;
 
-            ResidentNode node = UiResidentStructure.LayerNode(Store.GetEntityById(id));
-            node.Paint = Slots.Sent[slot].Paint;
-            Slots.Send(Tree, slot, node);
+            UiResidentStructure.SendLayer(Tree, Slots, slot, Store.GetEntityById(id));
         }
     }
 

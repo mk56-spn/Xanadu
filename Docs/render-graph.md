@@ -938,7 +938,7 @@ everything is** onto the canvas stack, so the CPU's UI keeps its logic and state
 
 ### Stage 1: hits (done 2026-11-27)
 
-- **Records:** a `TreeNode` carries its hit `box` (its `Rectangle` in its own space), `NodeTakesInput` (takes input and
+- **Records** (as first built; now columns, see the next section): a `TreeNode` carried its hit `box` (its `Rectangle` in its own space), `NodeTakesInput` (takes input and
   isn't greyed out), its rank in its tree's paint order (z, then walk order: `HostResidentTree.Rank`), the slot's
   generation and its tree's index. A `TreeMount` carries the pointer in the tree's own space (`origin.zw`) and its slot
   count.
@@ -961,6 +961,28 @@ everything is** onto the canvas stack, so the CPU's UI keeps its logic and state
   geometry tests of the old CPU hit test were deleted (that is the GPU's now, covered by the visual tests).
 - **Not yet:** other systems still do their own CPU geometry tests (`InputSystem.IsClippedOut` in the colour picker,
   colour drag, value-field reset, tree overlay inspect); they move with layout.
+
+### Step 1 of the ECS shape: columns and systems (done 2026-11-27)
+
+The user's steer after stage 1: no GPU mega class; **the same ECS logic on the GPU, compute passes as systems**.
+Stage 1 had bolted the hit fields onto one fat `TreeNode`; it is now cut the ECS way:
+
+- **Components are columns.** A resident tree's rows (one per drawn entity) are columns of the canvas stack, one
+  list per component: `parents`, `places`, `fades`, `cuts`, `rowTags` (the tags as bits: clips, item clips, hidden,
+  takes input), `items`, `rowPaints`, `hitBoxes`, `ranks`, `owners`. Host side: `ResidentColumn<T>` (values per row and
+  the rows changed, sent as runs of neighbours) grouped in `ResidentRows`; every tree is a range of rows in the shared
+  lists. The patch list and its pass are gone.
+- **The mount sets components one at a time.** `IResidentTree` is `SetParent`, `SetPlace`, `SetFade`, `SetCut`,
+  `SetPaint`, `SetHitBox`; `UiResidentSlots` keeps the value last sent per component, so a moved position sends a
+  place and nothing else.
+- **Systems are files.** `place.slang` (reads parents, places, fades, cuts, tags; writes `worldPlaces`),
+  `resolve.slang` (reads worldPlaces, items, tags, paints; writes instances), `hits.slang` (reads worldPlaces, hit
+  boxes, tags, ranks; writes `hits`), then `expand` and the draws. The graph orders them by what they read and write.
+- **Stale hits** are judged on the host: a row given out again after the frame a hit tested names nothing
+  (`HostResidentTree.HeldSince`), so generations left the UI side.
+- **Not yet generic:** the sync still maps each component to its column by hand. The next step is the mirror proper:
+  a component marked as mirrored gets its column and its sends from Friflo's own events, and components a GPU system
+  writes come back down. Layout needs it (Position, Rectangle, UiContainer, UiFlex as columns).
 
 ### Stage 2: layout (next)
 
