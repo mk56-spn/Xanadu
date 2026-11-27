@@ -23,7 +23,7 @@ public static class UiPaint
     public enum Slot
     {
         PrimaryFill, PrimaryOn, SecondaryFill, SecondaryOn, QuietFill, QuietOn, DangerFill, DangerOn,
-        ChosenFill, ChosenOn, Surface, Backing, Edge, Text, TextDim, Accent, Inset, Good, Warn, Bad, Raised, Selected, Focus, Backdrop, Greyed,
+        ChosenFill, ChosenOn, Surface, Backing, Edge, Text, TextDim, Accent, Inset, Good, Warn, Bad, Raised, Selected, Focus, Backdrop, Greyed, TextBright, TextMuted, EdgeSubtle, GridLine,
 
         /// <summary>The code editor's colours, CodeBackground to CodeMember in <see cref="UiCodeColours.InOrder"/>'s order.</summary>
         CodeBackground, CodeGutter, CodeBox, CodeInlay, CodeInlayPill, CodeCaretLine, CodeSelection, CodeSwatchRing,
@@ -179,6 +179,10 @@ public static class UiPaint
         Slot.Focus => t.Focus,
         Slot.Backdrop => t.Backdrop,
         Slot.Greyed => t.Greyed,
+        Slot.TextBright => t.TextBright,
+        Slot.TextMuted => t.TextMuted,
+        Slot.EdgeSubtle => t.EdgeSubtle,
+        Slot.GridLine => t.GridLine,
         >= Slot.CodeBackground and <= Slot.CodeMember => t.Code.InOrder()[slot - Slot.CodeBackground],
         >= Slot.DebugPanel and <= Slot.DebugHitboxFill => DebugColours.InOrder[slot - Slot.DebugPanel],
         >= Slot.CategoryTone0 => t.CategoryTone(slot - Slot.CategoryTone0).Fill,

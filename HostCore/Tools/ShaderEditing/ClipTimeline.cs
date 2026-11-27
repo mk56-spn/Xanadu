@@ -56,8 +56,8 @@ internal sealed class ClipTimeline : IDisposable
         Palette.Gold, Palette.Pink, Palette.Cyan, Palette.Lime, Palette.Violet, Palette.Rose,
     ];
 
-    private static readonly Color Back = Palette.SurfaceDeep;
-    private static readonly Color RulerBack = Palette.Surface;
+    private static readonly Color Back = UiRole.Inset;
+    private static readonly Color RulerBack = UiRole.Surface;
 
     private readonly Entity _entity;
     private readonly object _play = new();
@@ -359,29 +359,29 @@ internal sealed class ClipTimeline : IDisposable
         if (Scrubs)
         {
             Rect2 button = PlayButton;
-            canvas.DrawRect(item, button, _playing ? Palette.PrimaryMuted : Palette.Primary);
-            canvas.DrawTextStyled(item, button, _playing ? "pause" : "play", Palette.TextBright, 12);
+            canvas.DrawRect(item, button, _playing ? UiRole.Primary : UiRole.Chosen);
+            canvas.DrawTextStyled(item, button, _playing ? "pause" : "play", UiRole.TextBright, 12);
         }
         else
         {
-            canvas.DrawTextStyledLeft(item, new Rect2(_area.Position.X + 8, _area.Position.Y, LabelWidth, RulerHeight), "CLIPS", Palette.TextDim, 12);
+            canvas.DrawTextStyledLeft(item, new Rect2(_area.Position.X + 8, _area.Position.Y, LabelWidth, RulerHeight), "CLIPS", UiRole.TextDim, 12);
         }
 
         if (_clips.Count == 0)
         {
             canvas.DrawTextStyledLeft(item, new Rect2(ruler.Position.X + 8, _area.Position.Y + RulerHeight + 6, ruler.Size.X, RowHeight),
-                "No clips in the code yet. Make one: Clip pop = clock.looped(2).clip(0.2, 0.6);", Palette.TextMuted, 13);
+                "No clips in the code yet. Make one: Clip pop = clock.looped(2).clip(0.2, 0.6);", UiRole.TextMuted, 13);
             return;
         }
 
         TimelineAxis axis = Axis;
         List<TimelineTick> ticks = TimelineTicks.Seconds(axis, 56, 10, "s");
         painter.RulerTicks(axis, ruler, ticks, TimelineRulerLook.TwoLevel(
-            new TimelineTickLook(10, Palette.BorderStrong), new TimelineTickLook(4, Palette.BorderSubtle)));
-        painter.Labels(axis, ruler, ticks, Palette.TextMuted);
+            new TimelineTickLook(10, UiRole.Edge), new TimelineTickLook(4, UiRole.EdgeSubtle)));
+        painter.Labels(axis, ruler, ticks, UiRole.TextMuted);
 
         TimelineLanes lanes = Lanes();
-        painter.GridLines(axis, lanes.Body.Position.Y, lanes.Body.End.Y, ticks, Palette.GridLine);
+        painter.GridLines(axis, lanes.Body.Position.Y, lanes.Body.End.Y, ticks, UiRole.GridLine);
         for (int lane = lanes.First; lane < Math.Min(_clips.Count, lanes.First + Rows); lane++)
         {
             SlangClip clip = _clips[lane];
@@ -400,24 +400,24 @@ internal sealed class ClipTimeline : IDisposable
             if (PressedAt(clip.Pressed) is { } pressed && axis.Shows(pressed * 1000, 1e9))
             {
                 float x = Math.Clamp(axis.X(pressed * 1000), axis.Left, axis.Right);
-                canvas.DrawRect(item, new Rect2(x - 1, row.Position.Y, 2, row.Size.Y), Palette.TextBright);
+                canvas.DrawRect(item, new Rect2(x - 1, row.Position.Y, 2, row.Size.Y), UiRole.TextBright);
                 DrawClip(painter, canvas, item, axis, row, clip, colour, pressed * 1000);
             }
             else
             {
                 canvas.DrawTextStyledLeft(item, new Rect2(row.Position.X + 6, row.Position.Y, row.Size.X, RowHeight),
-                    WaitingFor(clip.Pressed), Palette.TextDim, 12);
+                    WaitingFor(clip.Pressed), UiRole.TextDim, 12);
             }
         }
 
         if (lanes.HasBar)
         {
             ScrollSlider slider = lanes.Slider;
-            canvas.DrawRect(item, lanes.Bar, Palette.SurfaceInset);
-            canvas.DrawRect(item, new Rect2(lanes.Bar.Position.X, slider.ThumbStart(lanes.Value), lanes.Bar.Size.X, slider.ThumbLength), Palette.BorderStrong);
+            canvas.DrawRect(item, lanes.Bar, UiRole.Inset);
+            canvas.DrawRect(item, new Rect2(lanes.Bar.Position.X, slider.ThumbStart(lanes.Value), lanes.Bar.Size.X, slider.ThumbLength), UiRole.Edge);
         }
 
-        painter.Playhead(axis, NowMs, ruler.Position.Y + 4, lanes.Body.End.Y, Palette.TextBright);
+        painter.Playhead(axis, NowMs, ruler.Position.Y + 4, lanes.Body.End.Y, UiRole.TextBright);
     }
 
     /// <summary>One clip's band on its row: at each turn of its loop in the window, then its staggered copies fading.</summary>
@@ -451,7 +451,7 @@ internal sealed class ClipTimeline : IDisposable
                 {
                     double at = from + clip.KeyFraction(key) * clip.Length * unit;
                     if (axis.Shows(at))
-                        painter.Key(new Vector2(axis.X(at), band.GetCenter().Y), 4, Palette.TextBright, EasePreset.Linear);
+                        painter.Key(new Vector2(axis.X(at), band.GetCenter().Y), 4, UiRole.TextBright, EasePreset.Linear);
                 }
             }
         }

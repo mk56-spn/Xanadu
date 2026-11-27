@@ -4,7 +4,6 @@ using System.Linq;
 using System.Threading.Tasks;
 using Friflo.Engine.ECS;
 using Xanadu.Core.Rendering.Rhythm;
-using Xanadu.Core.Theme;
 using Xanadu.Rendering;
 using Xanadu.Slang;
 using Xanadu.Ui.Ecs.Ui;
@@ -105,7 +104,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     private bool _everCompiled;
     private Vector2 _pointer;
     private string _status = "compiling…";
-    private Color _statusColour = Palette.TextMuted;
+    private Color _statusColour = UiRole.TextMuted;
     private Task<Compiled>? _compiling;
 
     /// <summary>What a compile off the frame hands back.</summary>
@@ -306,7 +305,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
             return;
         if (!SlangShaders.WriteLibraryModule(tab.Path, tab.Buffer.Text, out string? error))
         {
-            (_status, _statusColour) = ($"{tab.Label} not saved: {error}", Palette.DangerBright);
+            (_status, _statusColour) = ($"{tab.Label} not saved: {error}", UiRole.Bad);
             return;
         }
 

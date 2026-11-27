@@ -30,7 +30,7 @@ internal sealed class ProbeLanes(IRectCanvas canvas, Handle labels, Handle curve
     private static readonly Color[] ChannelColours = [Palette.Cyan, Palette.Pink, Palette.Gold, Palette.Lime];
 
     /// <summary>A recorded row's label and line: set apart from the scrubbable rows.</summary>
-    private static readonly Color RecordColour = Palette.Warning;
+    private static readonly Color RecordColour = UiRole.Warn;
 
     private readonly CanvasMaterial _material = new(Shader);
     private const uint ColourRow = 16, RecordedRow = 32;
@@ -122,13 +122,13 @@ internal sealed class ProbeLanes(IRectCanvas canvas, Handle labels, Handle curve
             return;
         }
 
-        canvas.DrawRect(labels, _area, Palette.SurfaceDeep);
-        canvas.DrawRect(labels, new Rect2(_area.Position, new Vector2(_area.Size.X, HeaderHeight)), Palette.Surface);
+        canvas.DrawRect(labels, _area, UiRole.Inset);
+        canvas.DrawRect(labels, new Rect2(_area.Position, new Vector2(_area.Size.X, HeaderHeight)), UiRole.Surface);
         var header = new Rect2(_area.Position.X + 8, _area.Position.Y, _area.Size.X - 16, HeaderHeight);
-        canvas.DrawTextStyledLeft(labels, header, "MOTION", Palette.TextDim, 12);
+        canvas.DrawTextStyledLeft(labels, header, "MOTION", UiRole.TextDim, 12);
         if (!probing)
         {
-            canvas.DrawTextStyledLeft(labels, Under(header), "Nothing to probe: no shade or draw the probe can run.", Palette.TextMuted, 13);
+            canvas.DrawTextStyledLeft(labels, Under(header), "Nothing to probe: no shade or draw the probe can run.", UiRole.TextMuted, 13);
             if (room)
                 Place(new Rect2(_area.Position.X + LabelWidth, _area.Position.Y + _area.Size.Y - 1, _area.Size.X - LabelWidth - 4, 1));
             return;
@@ -139,7 +139,7 @@ internal sealed class ProbeLanes(IRectCanvas canvas, Handle labels, Handle curve
         for (int k = 0; k < Channels.Length; k++, x += Channels[k - 1].Length * 7 + 14)
             canvas.DrawTextStyledLeft(labels, header with { Position = header.Position + new Vector2(x, 0) }, Channels[k], ChannelColours[k], 12);
         canvas.DrawTextStyledLeft(labels, header with { Position = header.Position + new Vector2(x + 8, 0) },
-            $"{window.Start:0.#} to {window.Start + window.Length:0.#} s", Palette.TextMuted, 12);
+            $"{window.Start:0.#} to {window.Start + window.Length:0.#} s", UiRole.TextMuted, 12);
         ReadOnlySpan<uint> rows = Rows;
         foreach (uint row in rows)
         {
@@ -151,7 +151,7 @@ internal sealed class ProbeLanes(IRectCanvas canvas, Handle labels, Handle curve
         }
 
         if (rows.IsEmpty)
-            canvas.DrawTextStyledLeft(labels, Under(header), "Nothing moves or changes colour over this window.", Palette.TextMuted, 13);
+            canvas.DrawTextStyledLeft(labels, Under(header), "Nothing moves or changes colour over this window.", UiRole.TextMuted, 13);
         (int shown, float body) = Body(rows);
         float top = _area.Position.Y + HeaderHeight;
         for (int r = 0; r < shown; r++)
@@ -164,7 +164,7 @@ internal sealed class ProbeLanes(IRectCanvas canvas, Handle labels, Handle curve
             if (folded > 0)
                 name = recorded ? $"{name} +{folded}" : $"{DrawOf(name)} ×{folded + 1}";
             canvas.DrawTextMono(labels, new Rect2(_area.Position.X + 8, top, LabelWidth - 12, Math.Min(Tall(rows[r]), RowHeight)), name,
-                recorded ? RecordColour : Palette.Text, 12, TextAlign.Left);
+                recorded ? RecordColour : UiRole.Text, 12, TextAlign.Left);
             top += Tall(rows[r]);
         }
 

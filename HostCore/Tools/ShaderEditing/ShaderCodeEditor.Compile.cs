@@ -2,8 +2,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
-using Xanadu.Core.Theme;
 using Xanadu.Slang;
+using Xanadu.Ui.Ecs.Ui;
 
 namespace Xanadu.Host.Tools.ShaderEditing;
 
@@ -20,7 +20,7 @@ internal sealed partial class ShaderCodeEditor
         Compiling?.Invoke(joined);
 
         if (!_everCompiled)
-            (_status, _statusColour) = ("compiling…", Palette.TextMuted);
+            (_status, _statusColour) = ("compiling…", UiRole.TextMuted);
         IEditorPreview view = _view;
         // The warnings are read beside the compile, off the frame too; the type names and costs are never changed after start.
         HashSet<string> typeNames = _typeNames;
@@ -75,7 +75,7 @@ internal sealed partial class ShaderCodeEditor
         if (error is not null)
         {
             int count = _shownProblems.Count(problem => !problem.Warning);
-            (_status, _statusColour) = ($"{count} problem{(count == 1 ? "" : "s")}", Palette.DangerBright);
+            (_status, _statusColour) = ($"{count} problem{(count == 1 ? "" : "s")}", UiRole.Bad);
             return;
         }
 
@@ -90,7 +90,7 @@ internal sealed partial class ShaderCodeEditor
         // The library from source is the slow path: say why it couldn't be precompiled.
         if (SlangShaders.ModuleProblem is { } unbuilt)
             split += $" · library not precompiled: {unbuilt}";
-        (_status, _statusColour) = ($"compiled in {ms} ms{split}{warned}{said}", warnings == 0 ? Palette.Success : Palette.Warning);
+        (_status, _statusColour) = ($"compiled in {ms} ms{split}{warned}{said}", warnings == 0 ? UiRole.Good : UiRole.Warn);
     }
 
     /// <summary>Slang's problems and the editor's warnings together, by line; Slang's first on a shared line.</summary>

@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using Xanadu.Core.Theme;
 using Xanadu.Slang;
 using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Editing;
@@ -20,7 +19,7 @@ internal sealed class CompletionPopup(IRectCanvas canvas, Handle item, Rect2 bou
     private const float Width = 460;
     private const int TextSize = 13;
 
-    internal static readonly Color Back = Palette.SurfaceRaised;
+    internal static readonly Color Back = UiRole.Raised;
     internal static readonly Color Border = new("#2c3a66");
     private static readonly Color Chosen = new("#24335f");
 
@@ -150,11 +149,11 @@ internal sealed class CompletionPopup(IRectCanvas canvas, Handle item, Rect2 bou
             if (entry.Swatch is { } s)
                 _canvas.DrawRect(_item, new Rect2(left, top + 5, 12, 12), new Color(s.X, s.Y, s.Z));
             else
-                _canvas.DrawTextMono(_item, new Rect2(left - 4, top, 20, Row), Mark(entry.Kind), Palette.TextMuted, 11, TextAlign.Left);
-            _canvas.DrawTextMono(_item, new Rect2(left + 18, top, Width * 0.5f, Row), entry.Name, Palette.Text, TextSize, TextAlign.Left);
+                _canvas.DrawTextMono(_item, new Rect2(left - 4, top, 20, Row), Mark(entry.Kind), UiRole.TextMuted, 11, TextAlign.Left);
+            _canvas.DrawTextMono(_item, new Rect2(left + 18, top, Width * 0.5f, Row), entry.Name, UiRole.Text, TextSize, TextAlign.Left);
             _canvas.DrawTextMono(
                 _item, new Rect2(x + Width * 0.45f, top, Width * 0.55f - 8, Row), Clip(entry.Detail, 34),
-                Palette.TextMuted, 12, TextAlign.Right);
+                UiRole.TextMuted, 12, TextAlign.Right);
         }
 
         if (_items.Count > rows)

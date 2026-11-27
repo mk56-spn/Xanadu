@@ -62,6 +62,18 @@ public sealed record UiThemeRoles
     /// <summary>The whole screen behind everything.</summary>
     public Color Backdrop { get; init; } = Palette.Background;
 
+    /// <summary>Text that has to stand out: a playhead's label, a pressed control's caption.</summary>
+    public Color TextBright { get; init; } = Palette.TextBright;
+
+    /// <summary>Text that reads but stays back: hints, statuses, counts.</summary>
+    public Color TextMuted { get; init; } = Palette.TextMuted;
+
+    /// <summary>A faint line: minor ticks, grid rules.</summary>
+    public Color EdgeSubtle { get; init; } = Palette.BorderSubtle;
+
+    /// <summary>A grid's rules, under what sits on it.</summary>
+    public Color GridLine { get; init; } = Palette.GridLine;
+
     /// <summary>A greyed-out field's fill.</summary>
     public Color Greyed { get; init; } = Palette.SurfaceDisabled;
 

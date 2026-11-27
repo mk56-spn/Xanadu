@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using Xanadu.Core.Theme;
 using Xanadu.Slang;
 using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Editing;
@@ -98,21 +97,21 @@ internal sealed class HoverPopup(IRectCanvas canvas, Handle item, Rect2 bounds)
         var rows = new List<(string Text, Color Colour)>();
         void Doc(string doc)
         {
-            rows.Add(("", Palette.Text));
+            rows.Add(("", UiRole.Text));
             foreach (string paragraph in doc.Split('\n'))
             {
                 bool code = paragraph.StartsWith("    ", StringComparison.Ordinal);
                 foreach (string piece in code ? [paragraph[2..]] : UiTextFit.WrapColumns(paragraph, fits))
-                    rows.Add((piece, code ? Palette.TextDim : Palette.Text));
+                    rows.Add((piece, code ? UiRole.TextDim : UiRole.Text));
             }
         }
 
         if (_shownReason is { } why)
         {
             foreach (string piece in UiTextFit.WrapColumns(char.ToUpperInvariant(why[0]) + why[1..] + ".", fits))
-                rows.Add((piece, Palette.Warning));
+                rows.Add((piece, UiRole.Warn));
             if (_shown.Count > 0)
-                rows.Add(("", Palette.Text));
+                rows.Add(("", UiRole.Text));
         }
 
         // Overloads sharing one comment list their signatures, then it once; otherwise each signature has its own.
@@ -120,7 +119,7 @@ internal sealed class HoverPopup(IRectCanvas canvas, Handle item, Rect2 bounds)
         for (int e = 0; e < _shown.Count; e++)
         {
             if (e > 0 && !shared)
-                rows.Add(("", Palette.Text));
+                rows.Add(("", UiRole.Text));
             foreach (string piece in UiTextFit.WrapColumns(_shown[e].Header, fits, "    "))
                 rows.Add((piece, Signature));
             if (_shown[e].Doc is { } doc && (!shared || e == _shown.Count - 1))

@@ -32,9 +32,9 @@ internal sealed class EditorChrome
 
     private static readonly float ProblemCharWidth = UiTextMetrics.MonoCharWidth(UiType.Caption);
 
-    private static readonly Color Bar = Palette.Surface;
+    private static readonly Color Bar = UiRole.Surface;
     /// <summary>The column under the preview: filled by its node, the problems and guide on it.</summary>
-    public static readonly Color ColumnColour = Palette.SurfaceDeep;
+    public static readonly Color ColumnColour = UiRole.Inset;
     private static readonly Color Badge = new(0.04f, 0.06f, 0.13f, 0.85f);
 
     /// <summary>How tall the problems' box is: its heading and the rows it shows.</summary>
@@ -60,22 +60,22 @@ internal sealed class EditorChrome
         UiNode barRow = bar.Fill(Bar).Cross(StackCrossAlignment.Stretch).Row().Grow().Pad(Inset).Gap(Pad).Cross(StackCrossAlignment.Center);
         _status = barRow.Text("", UiType.Small).Fit().Grow();
         // Sized once for the longest place it shows: its text changes, its box doesn't.
-        _place = barRow.Text("", UiType.Small, Palette.TextMuted, TextAlign.Right)
+        _place = barRow.Text("", UiType.Small, UiRole.TextMuted, TextAlign.Right)
             .Width(UiTextMetrics.Width("line 99999, col 9999", UiType.Small));
 
         _badgeLayer = UiNode.Layer(entities, default, UiLayers.ShaderPreviewNote, null, UiStage.Full).Theme(UiThemes.Tools);
         _badgeFrame = _badgeLayer.Column().IgnoreLayout();
         _badge = _badgeFrame.Row().Fill(Badge).Height(UiMetrics.Control.Sm).Main(StackMainAlignment.Center)
             .Cross(StackCrossAlignment.Center).Anchor(UiEdge.Top, Pad).Hidden();
-        _badgeNote = _badge.Text("", UiType.Small, Palette.Warning, TextAlign.Center).Fit();
+        _badgeNote = _badge.Text("", UiType.Small, UiRole.Warn, TextAlign.Center).Fit();
 
-        _dividerLine = divider.Cross(StackCrossAlignment.Center).Rect(Palette.PrimaryMuted, size: new Vector2(UiMetrics.Border.Medium, 0)).Grow();
+        _dividerLine = divider.Cross(StackCrossAlignment.Center).Rect(UiRole.Primary, size: new Vector2(UiMetrics.Border.Medium, 0)).Grow();
         DividerLit = false;
 
         problems.Pad(Pad).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Stretch);
-        problems.Text("PROBLEMS", UiType.Caption, Palette.TextDim).Height(Row);
+        problems.Text("PROBLEMS", UiType.Caption, UiRole.TextDim).Height(Row);
         _problemList = problems.Column().Cross(StackCrossAlignment.Stretch);
-        _none = problems.Text("none", UiType.Small, Palette.TextMuted).Height(Row);
+        _none = problems.Text("none", UiType.Small, UiRole.TextMuted).Height(Row);
         _guide = guide.Pad(Inset).Cross(StackCrossAlignment.Stretch);
     }
 
@@ -88,7 +88,7 @@ internal sealed class EditorChrome
             _help = value;
             UiLayout.DeleteChildren(_guide.Entity);
             foreach (string line in value)
-                _guide.Text(line, UiType.Caption, Palette.TextMuted).Fit().Height(Row);
+                _guide.Text(line, UiType.Caption, UiRole.TextMuted).Fit().Height(Row);
         }
     }
 
@@ -114,7 +114,7 @@ internal sealed class EditorChrome
             if (value == _lit)
                 return;
             _lit = value;
-            _dividerLine.Width(value ? UiMetrics.Border.Medium * 2 : UiMetrics.Border.Medium).Fill(value ? Palette.PrimaryMuted.Lerp(Colors.White, 0.16f) : Palette.PrimaryMuted);
+            _dividerLine.Width(value ? UiMetrics.Border.Medium * 2 : UiMetrics.Border.Medium).Fill(value ? UiPaint.Mix(UiRole.Primary, UiRole.TextBright, 0.16f) : UiRole.Primary);
         }
     }
 
@@ -167,9 +167,9 @@ internal sealed class EditorChrome
             left -= shown;
 
             UiNode row = _problemList.Row().Cross(StackCrossAlignment.Start);
-            row.Text(problem.Line > 0 ? $"{problem.Line,4}" : "", UiType.Caption, Palette.TextMuted).Mono().Size(LineWidth, Row);
+            row.Text(problem.Line > 0 ? $"{problem.Line,4}" : "", UiType.Caption, UiRole.TextMuted).Mono().Size(LineWidth, Row);
             UiNode lines = row.Column().Grow().Cross(StackCrossAlignment.Stretch);
-            Color ink = problem.Warning ? Palette.Warning : Palette.DangerBright;
+            Color ink = problem.Warning ? UiRole.Warn : UiRole.Bad;
             for (int r = 0; r < shown; r++)
                 lines.Text(rows[r], UiType.Caption, ink).Mono().Fit().Height(Row);
             _problemRows.Add((row, problem));

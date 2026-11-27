@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
-using Xanadu.Core.Theme;
 using Xanadu.Slang;
 using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Editing;
@@ -182,7 +181,7 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
         for (int i = 0; i < brackets.Count; i++)
         {
             Bracket bracket = brackets[i];
-            Color full = !bracket.Matched ? Palette.DangerBright : bracket.Owner is { } owner ? SlangTokenColours.Of(owner) : UiCodeRole.Plain;
+            Color full = !bracket.Matched ? UiRole.Bad : bracket.Owner is { } owner ? SlangTokenColours.Of(owner) : UiCodeRole.Plain;
             bool lit = bracket.Matched && (i == active || i == partner);
             _brackets[(bracket.Line, bracket.Column)] = lit || !bracket.Matched ? full : UiPaint.Faded(full, BracketStrength);
         }
@@ -276,7 +275,7 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
             if (problem.Line != line + 1)
                 continue;
             decor.Mark = new TextLineMark(
-                problem.Warning ? WarningLine : ErrorLine, problem.Warning ? Palette.Warning : Palette.DangerBright,
+                problem.Warning ? WarningLine : ErrorLine, problem.Warning ? UiRole.Warn : UiRole.Bad,
                 Math.Max(0, problem.Column - 1), problem.Message);
             break;
         }

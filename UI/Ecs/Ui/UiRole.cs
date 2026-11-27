@@ -22,9 +22,13 @@ public static class UiRole
     public static readonly Color Inset = UiPaint.Role(UiPaint.Slot.Inset);
     public static readonly Color Greyed = UiPaint.Role(UiPaint.Slot.Greyed);
     public static readonly Color Edge = UiPaint.Role(UiPaint.Slot.Edge);
+    public static readonly Color EdgeSubtle = UiPaint.Role(UiPaint.Slot.EdgeSubtle);
+    public static readonly Color GridLine = UiPaint.Role(UiPaint.Slot.GridLine);
     public static readonly Color Focus = UiPaint.Role(UiPaint.Slot.Focus);
     public static readonly Color Text = UiPaint.Role(UiPaint.Slot.Text);
     public static readonly Color TextDim = UiPaint.Role(UiPaint.Slot.TextDim);
+    public static readonly Color TextMuted = UiPaint.Role(UiPaint.Slot.TextMuted);
+    public static readonly Color TextBright = UiPaint.Role(UiPaint.Slot.TextBright);
     public static readonly Color Accent = UiPaint.Role(UiPaint.Slot.Accent);
     public static readonly Color Good = UiPaint.Role(UiPaint.Slot.Good);
     public static readonly Color Warn = UiPaint.Role(UiPaint.Slot.Warn);
