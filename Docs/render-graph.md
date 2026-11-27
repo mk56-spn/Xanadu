@@ -123,7 +123,7 @@ about 66 MB. That can't hold for hundreds of materials.
 
 Three kinds, plus the exit as a draw into `frame`.
 
-- **Compute:** `[Pass(threads, over)]` over elements or groups; `[Pixels(w, h)]` over an image or the item's box.
+- **Compute:** `[Pass(threads, over)]` over elements or groups; `[Pixels(w, h)]` over an image or the item's box. Left out (2026-11-27): a pass runs 64 threads a group, a pixel pass 8 × 8 tiles, a draw one cell, a mesh draw 128 corners and triangles; `counts: pool` reads a mesh pool page's counts.
 - **Draw:**
   - **Geometry:** the item's quad as a grid (today's deform), a kept mesh, or N instances (a pool, or a count
     from a buffer: `copies: name`).

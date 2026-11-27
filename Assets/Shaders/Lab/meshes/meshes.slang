@@ -61,10 +61,7 @@ void sea(uint i)
     seaPool.grid(Ocean(float2(280, 240), 18, 120, 0.6, 0.3), i, uint2(48), 0, 0);
 }
 
-uint2 parts() { return pool.counts(); }
-uint2 seaParts() { return seaPool.counts(); }
-
-[MeshDraw(128, 128, shade: look, counts: parts, copies: PAGES)]
+[MeshDraw(shade: look, counts: pool, copies: PAGES)]
 MeshPart shown(MeshPart m)
 {
     float scale = m.corner.rest.size.y / 810;
@@ -79,7 +76,7 @@ float4 look(ItemInput i)
     return mesh.lit(i, camera(), base);
 }
 
-[MeshDraw(128, 128, shade: water, counts: seaParts, copies: SEA)]
+[MeshDraw(shade: water, counts: seaPool, copies: SEA)]
 MeshPart waves(MeshPart m)
 {
     float scale = m.corner.rest.size.y / 810;

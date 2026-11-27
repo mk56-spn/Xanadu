@@ -18,7 +18,7 @@ import xanadu;
 
 static const uint K = 8;                    // blobs a ray marches at once: the nearest-entering
 static const uint PILLARS = 10;
-static const uint TILE = 8;                 // pixels a tile's side: [Pixels(8, 8)] on march
+static const uint TILE = 8;                 // pixels a tile's side: [Pixels] on march
 static const uint THREADS = TILE * TILE;
 static const uint LISTED = 256;             // blobs a tile can list; past that its pixels walk the BVH
 
@@ -466,7 +466,7 @@ struct ShadowVisit : bvh.IVisit
     }
 };
 
-[Pixels(8, 8)]       // TILE × TILE
+[Pixels]       // TILE × TILE
 void march(ItemInput i, Canvas canvas)
 {
     float depth = 0;

@@ -90,9 +90,7 @@ Placement3 ring()
 [Pass(128, over: RING * 128)]
 void make(uint i) { pool.grid(Torus(160, 40), i, uint2(32), 0, 0); }
 
-uint2 ringParts() { return pool.counts(); }
-
-[MeshDraw(128, 128, shade: ringSeen, counts: ringParts, copies: RING)]
+[MeshDraw(shade: ringSeen, counts: pool, copies: RING)]
 MeshPart ringDrawn(MeshPart m) { return pool.pulled(m, ring(), eye(m.corner.rest.size)); }
 
 IdTexels ringSeen(ItemInput i) { return Visibility.texels(i.depth, makers.mesh(copy, drawnTriangle)); }
@@ -100,18 +98,18 @@ IdTexels ringSeen(ItemInput i) { return Visibility.texels(i.depth, makers.mesh(c
 uint2 lampParts() { return LampShadow.counts(RING, pool); }
 
 /// The torus again, from the lamp, into each face of its shadow map: so it shadows the room as the room shadows it.
-[MeshDraw(128, 128, shade: fromLamp, counts: lampParts, copies: RING * 6)]
+[MeshDraw(shade: fromLamp, counts: lampParts, copies: RING * 6)]
 MeshPart ringFromLamp(MeshPart m) { return LampShadow.pulled(m, ring(), LAMP, RING, pool); }
 
 float fromLamp(ItemInput i) { return LampShadow.depthOf(i, RING); }
 
 /// How far each 8 x 8 block of pixels can march before anything comes near: a cone each, so
 /// every pixel's own march starts there (coarse to fine).
-[Pixels(8, 8, over: coarse)]
+[Pixels(over: coarse)]
 void cone(ItemInput i, Canvas canvas) { coarse[group.pixel] = scene.coneDepth(parts, objects, eye(canvas.size), canvas, lighting(), 8); }
 
 /// The scene, marched from where its cone got to, and only where it is nearer than the torus.
-[Pixels(8, 8)]
+[Pixels]
 void shoot(ItemInput i, Canvas canvas) { scene.shoot(parts, objects, eye(canvas.size), canvas, lighting(), seen(), coarse[group.pixel / 8]); }
 
 /// Whoever made what a pixel shows, its surface rebuilt.
@@ -124,7 +122,7 @@ Surface surfaceOf(Seen s)
 
 /// Shadows and occlusion at half size (they are soft): the room's marched shadows, the torus's
 /// from the lamp's map, and occlusion from both the room's field and the depth.
-[Pixels(8, 8, over: shadowed)]
+[Pixels(over: shadowed)]
 void shadowing(ItemInput i, Canvas canvas)
 {
     Camera camera = eye(canvas.size);
@@ -139,7 +137,7 @@ void shadowing(ItemInput i, Canvas canvas)
 
 /// Every pixel's surface rebuilt from whoever made it, then lit once, its shadows and occlusion
 /// read back from the half-size mask.
-[Pixels(8, 8)]
+[Pixels]
 void illuminate(ItemInput i, Canvas canvas)
 {
     Camera camera = eye(canvas.size);

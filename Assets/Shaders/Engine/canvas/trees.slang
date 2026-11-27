@@ -44,7 +44,7 @@ float4 pixelCut(float4 pixels, float4 box)
     return float4(max(pixels.xy, snapped.xy), min(pixels.zw, snapped.zw));
 }
 
-[Pass(64, over: patchCount)]
+[Pass(over: patchCount)]
 void patchNodes(uint i)
 {
     NodePatch p = patches[i];
@@ -53,7 +53,7 @@ void patchNodes(uint i)
 
 static const uint MaxDepth = 64;
 
-[Pass(64, over: entryCount)]
+[Pass(over: entryCount)]
 void resolve(uint i)
 {
     TreeEntry e = entries[i];

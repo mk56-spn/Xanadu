@@ -11,12 +11,11 @@
 //
 //     Visibility seen() { return Visibility(depth, ids); }
 //
-//     uint2 parts() { return pool.counts(); }
-//     [MeshDraw(128, 128, shade: ringSeen, counts: parts, copies: PAGES)]    // a pool draw writes depth and ids
+//     [MeshDraw(shade: ringSeen, counts: pool, copies: PAGES)]    // a pool draw writes depth and ids
 //     MeshPart ringDrawn(MeshPart m) { return pool.pulled(m, placed(), eye(m.corner.rest.size)); }
 //     IdTexels ringSeen(ItemInput i) { return Visibility.texels(i.depth, makers.mesh(copy, drawnTriangle)); }
 //
-//     [Pixels(8, 8)]
+//     [Pixels]
 //     void illuminate(ItemInput i, Canvas canvas)
 //     {
 //         Camera camera = eye(canvas.size);
@@ -342,7 +341,7 @@ public BothShadows<A, B> both<A : IShadows, B : IShadows>(A a, B b) { return Bot
 /// through that camera. Darkens only light `light`; no occlusion of its own.
 ///
 ///     [Clear(1e30)] Image<float> lampDepth;
-///     [MeshDraw(128, 128, shade: fromLamp, counts: parts, copies: PAGES)]
+///     [MeshDraw(shade: fromLamp, counts: pool, copies: PAGES)]
 ///     MeshPart seenByLamp(MeshPart m) { return pool.pulled(m, placed(), lampEye(m.corner.rest.size)); }
 ///     float fromLamp(ItemInput i) { return i.depth; }
 ///     // graph(): seenByLamp(lampDepth);   lighting: ShadowMap(Lighting.LAMP, lampDepth, lampEye(canvas.size), canvas.size)
@@ -396,7 +395,7 @@ public struct ShadowMap : IShadows
 ///
 ///     [Clear(1e30)] Image<float> lampDepth;
 ///     uint2 lampParts() { return LampShadow.counts(PAGES, pool); }
-///     [MeshDraw(128, 128, shade: fromLamp, counts: lampParts, copies: PAGES * 6)]
+///     [MeshDraw(shade: fromLamp, counts: lampParts, copies: PAGES * 6)]
 ///     MeshPart seenByLamp(MeshPart m) { return LampShadow.pulled(m, placed(), LAMP, PAGES, pool); }
 ///     float fromLamp(ItemInput i) { return LampShadow.depthOf(i, PAGES); }
 ///     // lighting: LampShadow(Lighting.LAMP, lampDepth, LAMP, canvas.size)
@@ -572,7 +571,7 @@ public struct ScreenOcclusion : IShadows
 /// is and by how like this pixel's its depth is, so an edge doesn't bleed across.
 ///
 ///     [Scale(0.5)] Image<float4> shadowed;
-///     [Pixels(8, 8, over: shadowed)]
+///     [Pixels(over: shadowed)]
 ///     void shadowing(ItemInput i, Canvas canvas)
 ///     {
 ///         Seen s = seen().at(Visibility.under(group.pixel, 2), camera, Visibility.underCentred(canvas.centred, 2));

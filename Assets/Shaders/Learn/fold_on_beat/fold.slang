@@ -31,9 +31,7 @@ void make(uint i)
     pool.grid(card.morphed(Sphere(150), folded()), i, CELLS, 0, 0);
 }
 
-uint2 parts() { return pool.counts(); }
-
-[MeshDraw(128, 128, shade: look, counts: parts, copies: PAGES)]
+[MeshDraw(shade: look, counts: pool, copies: PAGES)]
 MeshPart shown(MeshPart m)
 {
     float s = m.corner.rest.size.y / 810;

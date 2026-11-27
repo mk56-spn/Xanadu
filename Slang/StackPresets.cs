@@ -84,7 +84,7 @@ public static class StackPresets
             [Size(COUNT)] List<float> heights;
 
             /// One thread a height: each eases towards a wave.
-            [Pass(64, over: COUNT)]
+            [Pass(over: COUNT)]
             void grow(uint i)
             {
                 float wanted = 0.5 + 0.5 * sin(time * 2 + i * 0.3);
@@ -104,7 +104,7 @@ public static class StackPresets
 
             Image<float4> shown;
 
-            [Pixels(8, 8)]
+            [Pixels]
             void paint(ItemInput i, Canvas canvas)
             {
                 float wave = 0.5 + 0.5 * sin(canvas.centred.x * 0.05 + time * 3);
@@ -131,7 +131,7 @@ public static class StackPresets
 
             uint2 parts() { return pool.counts(); }
 
-            [MeshDraw(128, 128, shade: look, counts: parts, copies: PAGES)]
+            [MeshDraw(shade: look, counts: parts, copies: PAGES)]
             MeshPart drawn(MeshPart m) { return pool.pulled(m, Placement3(), eye(m.corner.rest.size)); }
 
             float4 look(ItemInput i) { return mesh.lit(i, eye(i.rest.size), colours.gold); }
@@ -164,7 +164,7 @@ public static class StackPresets
             void begin(uint i) { live.clear(); }
 
             /// 64 born a frame, flung out from the middle.
-            [Pass(64, over: 64)]
+            [Pass(over: 64)]
             void spawn(uint i)
             {
                 uint slot;
@@ -179,7 +179,7 @@ public static class StackPresets
                 sparks[slot] = s;
             }
 
-            [Pass(64, over: CAP)]
+            [Pass(over: CAP)]
             void move(uint i)
             {
                 Spark s = sparks[i];
@@ -198,7 +198,7 @@ public static class StackPresets
                 live.add(i);
             }
 
-            [Draw(1, 1, shade: sparkLook, copies: live)]
+            [Draw(shade: sparkLook, copies: live)]
             ItemVertex spark(ItemVertex v)
             {
                 Spark s = sparks[live[copy]];

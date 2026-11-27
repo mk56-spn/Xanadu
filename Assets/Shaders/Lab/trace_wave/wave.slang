@@ -10,7 +10,7 @@ Image<float> depth;
 
 groupshared float wave[8];
 
-[Pixels(8, 8)]
+[Pixels]
 void sea(ItemInput i, Canvas canvas)
 {
     // One thread a column loads, everyone reads.

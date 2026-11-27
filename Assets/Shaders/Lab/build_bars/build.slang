@@ -11,7 +11,7 @@ static const uint BARS = 256;
 // How many smoothing passes build() runs: each blurs the bars a little more.
 [Options("0|1|2|3|4|5|6|7|8")] [Default(4)] uniform int passes;
 
-[Pass(64, over: BARS)]
+[Pass(over: BARS)]
 void grow(uint i)
 {
     float x = i / float(BARS);
@@ -19,7 +19,7 @@ void grow(uint i)
 }
 
 /// Half `from` into the other half, each bar the mean of it and its neighbours.
-[Pass(64, over: BARS)]
+[Pass(over: BARS)]
 void smooth(uint i, uint from)
 {
     uint a = from * BARS, b = (1 - from) * BARS;

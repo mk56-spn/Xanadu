@@ -50,7 +50,7 @@ Bottle start(uint i)
 [Size(BOTTLES)] List<Bottle> bottles;
 [Size(1)] List<uint> made;
 
-[Pass(64, over: BOTTLES)]
+[Pass(over: BOTTLES)]
 void move(uint i)
 {
     Bottle b = bottles[i];

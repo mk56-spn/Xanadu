@@ -111,7 +111,7 @@ public struct TranslucentAttribute
 /// show whole. Its deform and shade then see the box as the item: `canvas.size` is the box's.
 /// What `present(colour, depth)` is lowered to.
 ///
-///     [CoversBox] [Draw(1, 1, shade: look)] ItemVertex shown(ItemVertex v) { return v; }
+///     [CoversBox] [Draw(shade: look)] ItemVertex shown(ItemVertex v) { return v; }
 [__AttributeUsage(_AttributeTargets.Function)]
 public struct CoversBoxAttribute
 {

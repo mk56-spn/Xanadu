@@ -7,7 +7,7 @@ import xanadu;
 [Shared] [Size(8)] List<float4> spots;
 Image<float4> shown;
 
-[Pixels(8, 8)]
+[Pixels]
 void look(ItemInput i, Canvas canvas)
 {
     float field = heat[uint2(i.pixel)];

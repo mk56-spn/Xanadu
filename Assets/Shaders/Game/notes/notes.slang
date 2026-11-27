@@ -31,7 +31,7 @@ struct Shown
 /// The run's rect, in the units the looks are in.
 [Default(1, 1)] uniform float2 area;
 
-[Draw(1, 1, shade: looked, copies: lookCount)]
+[Draw(shade: looked, copies: lookCount)]
 ItemVertex placed(ItemVertex v)
 {
     Shown l = looks[copy];

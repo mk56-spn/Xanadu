@@ -43,7 +43,7 @@ uint source()
     return (H / 2) * W + W / 2;
 }
 
-[Pass(64, over: CELLS)]
+[Pass(over: CELLS)]
 void clear(uint i) { steps[i] = UNREACHED; }
 
 /// From one thread: the source is the first ring, one cell; the first round runs over it.
@@ -62,7 +62,7 @@ void seed(uint i)
 }
 
 /// Each cell of this round's ring reaches its open neighbours not reached yet: they are the next ring.
-[Pass(64, groups: 1)]
+[Pass(groups: 1)]
 void spread(uint i)
 {
     uint at = book.round & 1;

@@ -63,16 +63,28 @@ internal static partial class BuildPasses
     [GeneratedRegex(@"(?<attribute>\[\s*Pass\s*\((?<args>[^\]]*)\)\s*\])\s*(?:public\s+)?void\s+(?<name>\w+)\s*\((?<params>[^)]*)\)")]
     private static partial Regex PassDeclaration();
 
+    [GeneratedRegex(@"\[\s*Pixels\s*[(\]]")]
+    private static partial Regex PixelsMarker();
+
+    /// <summary>A <c>[Pass]</c>'s threads a group when it doesn't say.</summary>
+    private const int PassThreads = 64;
+
+    /// <summary>A <c>[Pixels]</c> pass's tile when it doesn't say.</summary>
+    private static readonly (int, int) PixelTile = (8, 8);
+
+    /// <summary>A <c>[MeshDraw]</c>'s corners and triangles a workgroup when it doesn't say: a pool page's.</summary>
+    private static readonly (int, int) MeshParts = (128, 128);
+
     [GeneratedRegex(@"\[\s*Pass\s*\(")]
     public static partial Regex PassMarker();
 
-    [GeneratedRegex(@"(?<attribute>\[\s*Pixels\s*\(\s*(?<w>\d+)\s*,\s*(?<h>\d+)\s*(?:,\s*over\s*:\s*(?<over>\w+)\s*)?\)\s*\])\s*void\s+(?<name>\w+)\s*\((?<params>[^)]*)\)")]
+    [GeneratedRegex(@"(?<attribute>\[\s*Pixels\s*(?:\(\s*(?:(?<w>\d+)\s*,\s*(?<h>\d+)\s*(?:,\s*(?=over))?)?(?:over\s*:\s*(?<over>\w+)\s*)?\))?\s*\])\s*void\s+(?<name>\w+)\s*\((?<params>[^)]*)\)")]
     private static partial Regex PixelsDeclaration();
 
-    [GeneratedRegex(@"(?<attribute>\[\s*Draw\s*\(\s*(?<w>\d+)\s*,\s*(?<h>\d+)\s*,\s*shade\s*:\s*(?<shade>\w+)\s*(?:,\s*blend\s*:\s*(?<blend>\w+)\s*)?(?:,\s*copies\s*:\s*(?<copies>[^\]]+?)\s*)?\)\s*\])\s*ItemVertex\s+(?<name>\w+)\s*\(\s*ItemVertex\s+\w+\s*\)")]
+    [GeneratedRegex(@"(?<attribute>\[\s*Draw\s*\(\s*(?:(?<w>\d+)\s*,\s*(?<h>\d+)\s*,\s*)?shade\s*:\s*(?<shade>\w+)\s*(?:,\s*blend\s*:\s*(?<blend>\w+)\s*)?(?:,\s*copies\s*:\s*(?<copies>[^\]]+?)\s*)?\)\s*\])\s*ItemVertex\s+(?<name>\w+)\s*\(\s*ItemVertex\s+\w+\s*\)")]
     private static partial Regex DrawDeclaration();
 
-    [GeneratedRegex(@"(?<attribute>\[\s*MeshDraw\s*\(\s*(?<w>\d+)\s*,\s*(?<h>\d+)\s*,\s*shade\s*:\s*(?<shade>\w+)\s*(?:,\s*blend\s*:\s*(?<blend>\w+)\s*)?(?:,\s*counts\s*:\s*(?<counts>\w+)\s*)?(?:,\s*task\s*:\s*(?<task>\w+)\s*)?(?:,\s*copies\s*:\s*(?<copies>[^\]]+?)\s*)?\)\s*\])\s*MeshPart\s+(?<name>\w+)\s*\(\s*MeshPart\s+\w+\s*\)")]
+    [GeneratedRegex(@"(?<attribute>\[\s*MeshDraw\s*\(\s*(?:(?<w>\d+)\s*,\s*(?<h>\d+)\s*,\s*)?shade\s*:\s*(?<shade>\w+)\s*(?:,\s*blend\s*:\s*(?<blend>\w+)\s*)?(?:,\s*counts\s*:\s*(?<counts>\w+)\s*)?(?:,\s*task\s*:\s*(?<task>\w+)\s*)?(?:,\s*copies\s*:\s*(?<copies>[^\]]+?)\s*)?\)\s*\])\s*MeshPart\s+(?<name>\w+)\s*\(\s*MeshPart\s+\w+\s*\)")]
     private static partial Regex MeshDrawDeclaration();
 
     /// <summary>The most corners, and the most triangles, a mesh draw's workgroup makes.</summary>
@@ -152,9 +164,9 @@ internal static partial class BuildPasses
     private static void ReadPixels(string code, List<BuildPass> passes)
     {
         var declared = PixelsDeclaration().Matches(code);
-        foreach (Match marker in Regex.Matches(code, @"\[\s*Pixels\s*\("))
+        foreach (Match marker in PixelsMarker().Matches(code))
             if (!declared.Any(match => match.Index == marker.Index))
-                throw new BuildProblem(marker.Index, "write a pixel pass as [Pixels(8, 8)] void name(ItemInput i, Canvas canvas), or [Pixels(8, 8, over: image)] to run over an image's texels instead of the item's box.");
+                throw new BuildProblem(marker.Index, "write a pixel pass as [Pixels] void name(ItemInput i, Canvas canvas) (tiles of 8 × 8; [Pixels(w, h)] for others), or [Pixels(over: image)] to run over an image's texels instead of the item's box.");
 
         foreach (Match match in declared)
         {
@@ -163,7 +175,7 @@ internal static partial class BuildPasses
                 throw new BuildProblem(match.Index, $"{name} is taken; give the pass another name.");
             if (passes.Any(pass => pass.Name == name))
                 throw new BuildProblem(match.Index, $"the pass {name} is declared twice.");
-            int width = int.Parse(match.Groups["w"].Value), height = int.Parse(match.Groups["h"].Value);
+            (int width, int height) = match.Groups["w"].Success ? (int.Parse(match.Groups["w"].Value), int.Parse(match.Groups["h"].Value)) : PixelTile;
             if (width < 1 || height < 1 || width * height > MostTileThreads)
                 throw new BuildProblem(match.Index, $"a tile holds 1 to {MostTileThreads} threads, not {width} × {height}.");
             passes.Add(new BuildPass(name, width * height, null, null, [], match.Index, match.Index + match.Groups["attribute"].Length)
@@ -189,11 +201,11 @@ internal static partial class BuildPasses
         var declared = DrawDeclaration().Matches(code);
         foreach (Match marker in Regex.Matches(code, @"\[\s*Draw\s*\("))
             if (!declared.Any(match => match.Index == marker.Index))
-                throw new BuildProblem(marker.Index, "write a draw as [Draw(64, 64, shade: name)] ItemVertex name(ItemVertex v), with float4 name(ItemInput i) for its shade, or a struct of outputs as its return type; blend: mode after the shade blends it (mix, add, sub, mul, premultiplied); copies: n last draws it n times.");
+                throw new BuildProblem(marker.Index, "write a draw as [Draw(shade: name)] ItemVertex name(ItemVertex v) (one cell; [Draw(64, 64, shade: name)] cuts it 64 × 64), with float4 name(ItemInput i) for its shade, or a struct of outputs as its return type; blend: mode after the shade blends it (mix, add, sub, mul, premultiplied); copies: n last draws it n times.");
         var meshes = MeshDrawDeclaration().Matches(code);
         foreach (Match marker in Regex.Matches(code, @"\[\s*MeshDraw\s*\("))
             if (!meshes.Any(match => match.Index == marker.Index))
-                throw new BuildProblem(marker.Index, "write a mesh draw as [MeshDraw(corners, triangles, shade: name)] MeshPart name(MeshPart m); blend: as a [Draw]'s, then counts: fn (uint2 fn(): this workgroup's corners and triangles, at most the draw's), then task: fn (uint fn(): how many mesh workgroups copy launches, 0 to drop it), then copies: as a [Draw]'s.");
+                throw new BuildProblem(marker.Index, "write a mesh draw as [MeshDraw(shade: name)] MeshPart name(MeshPart m) (128 corners and triangles a workgroup; [MeshDraw(corners, triangles, shade: name)] for others); blend: as a [Draw]'s, then counts: fn (uint2 fn(): this workgroup's corners and triangles, at most the draw's) or counts: pool (a mesh pool's page), then task: fn (uint fn(): how many mesh workgroups copy launches, 0 to drop it), then copies: as a [Draw]'s.");
 
         foreach (Match match in declared.Concat(meshes))
         {
@@ -203,7 +215,7 @@ internal static partial class BuildPasses
                 throw new BuildProblem(match.Index, $"{name} is taken; give the draw another name.");
             if (passes.Any(pass => pass.Name == name))
                 throw new BuildProblem(match.Index, $"the pass {name} is declared twice.");
-            int across = int.Parse(match.Groups["w"].Value), down = int.Parse(match.Groups["h"].Value);
+            (int across, int down) = match.Groups["w"].Success ? (int.Parse(match.Groups["w"].Value), int.Parse(match.Groups["h"].Value)) : mesh ? MeshParts : (1, 1);
             if (mesh && (across < 1 || down < 1 || across > MostMeshParts || down > MostMeshParts))
                 throw new BuildProblem(match.Index, $"a mesh draw makes 1 to {MostMeshParts} corners and triangles, not {across} and {down}.");
             if (!mesh && (across < 1 || down < 1 || across > MostCells || down > MostCells))
@@ -261,7 +273,7 @@ internal static partial class BuildPasses
             }
 
             if (!named.Success || named.Groups[1].Value is not ("over" or "groups"))
-                throw new BuildProblem(at, "after the threads, a pass says over: n (a thread each) or groups: g (whole groups).");
+                throw new BuildProblem(at, "after the threads (64 when left out), a pass says over: n (a thread each) or groups: g (whole groups).");
             BuildExpression expression = ParseAt(named.Groups[2].Value, at);
             if (named.Groups[1].Value == "over")
                 over = expression;
@@ -270,7 +282,7 @@ internal static partial class BuildPasses
         }
 
         if (threads == 0)
-            throw new BuildProblem(args.Index, "say the threads a group first: [Pass(256, over: count)].");
+            threads = PassThreads;
         if ((over is null) == (groups is null))
             throw new BuildProblem(args.Index, "a pass says one of over: n (a thread each) or groups: g (whole groups).");
         return (threads, over, groups);

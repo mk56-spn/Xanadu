@@ -21,7 +21,7 @@ uint2 packColour(float4 c)
 
 bool whole(float v) { return abs(v - round(v)) < 1e-3; }
 
-[Pass(64, groups: instanceCount)]
+[Pass(groups: instanceCount)]
 void expand(uint i)
 {
     Placing at = instances[i / 64];

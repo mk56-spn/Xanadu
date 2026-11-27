@@ -33,9 +33,7 @@ void make(uint i)
     }
 }
 
-uint2 parts() { return pool.counts(); }
-
-[MeshDraw(128, 128, shade: look, counts: parts, copies: PAGES)]
+[MeshDraw(shade: look, counts: pool, copies: PAGES)]
 MeshPart shown(MeshPart m)
 {
     uint k = pool.objectOf(copy);

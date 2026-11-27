@@ -3,6 +3,8 @@
 **Decided 2026-11-27:**
 - Done: `[Instance]` (with `ShaderSourceUniforms`; per-item values are copies), `xanadu.tween` (with `TweenPool`'s GPU
   upload), `Lab/zz_knot_test`, and the stale `[Draws]` text (docs, `stage.slang`, the XS008/XS009 lint test).
+- Done: defaults. `[Pass(over: n)]` is 64 threads, `[Pixels]` / `[Pixels(over: x)]` 8 × 8 tiles, `[Draw(shade: f)]` one
+  cell, `[MeshDraw(shade: f)]` 128 corners and triangles; `counts: pool` reads a mesh pool page (17 `parts()` gone).
 - Keep: named colours (for beginners), `[Precise]` / `[Compact]` (a cheap format knob, nobody needs it yet).
 
 

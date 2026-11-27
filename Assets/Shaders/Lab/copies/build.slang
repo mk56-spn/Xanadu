@@ -41,7 +41,7 @@ void place(uint i)
     lit[0] = n;
 }
 
-[Draw(1, 1, shade: dotLook, copies: lit)]
+[Draw(shade: dotLook, copies: lit)]
 ItemVertex dot(ItemVertex v)
 {
     Dot d = dots[copy];
@@ -56,7 +56,7 @@ float4 dotLook(ItemInput i)
     return float4(colours.hsv(d.hue, 0.7, 1).rgb, Circle(d.size).filled(i.local, 1));
 }
 
-[Draw(1, 1, shade: spokeLook, copies: spokeCount)]
+[Draw(shade: spokeLook, copies: spokeCount)]
 ItemVertex spoke(ItemVertex v)
 {
     float a = copy * TAU / max(spokeCount, 1) - time * 0.1;

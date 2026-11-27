@@ -48,7 +48,7 @@ uint levelOf(uint k)
 void restart(uint i) { pool.clear(); }
 
 /// Pool object o is object o / LEVELS at level o % LEVELS.
-[Pass(64, over: OBJECTS * LEVELS)]
+[Pass(over: OBJECTS * LEVELS)]
 void claim(uint o) { pool.place(o, pool.take(mesh.pagesFor(uint2(cellsAt(o % LEVELS))))); }
 
 [Pass(128, over: OBJECTS * LEVELS * MOST * 128)]
@@ -64,7 +64,7 @@ void make(uint i)
         pool.grid(Torus(RADIUS - 26, 26), p, cells);
 }
 
-[Pass(64, over: PAGES)]
+[Pass(over: PAGES)]
 void bounds(uint i)
 {
     if (i < pool.used)
@@ -80,10 +80,8 @@ uint shows()
     return o % LEVELS == levelOf(o / LEVELS) && pool.sees(copy, placed(o / LEVELS), camera(), VIEW) ? 1 : 0;
 }
 
-uint2 parts() { return pool.counts(); }
-
 [OneSided]
-[MeshDraw(128, 128, shade: paint, counts: parts, task: shows, copies: PAGES)]
+[MeshDraw(shade: paint, counts: pool, task: shows, copies: PAGES)]
 MeshPart shown(MeshPart m) { return pool.pulled(m, placed(pool.objectOf(copy) / LEVELS), camera()); }
 
 float4 paint(ItemInput i)

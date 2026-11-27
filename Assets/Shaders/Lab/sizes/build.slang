@@ -17,7 +17,7 @@ Image<float4> shown;
 [Default(6)] uniform int blobs;
 
 /// One texel of the palette a thread: a ramp of hues, turning on the beat.
-[Pass(64, over: 64 * 64)]
+[Pass(over: 64 * 64)]
 void paint(uint i)
 {
     uint2 at = uint2(i % 64, i >> 6);
@@ -32,7 +32,7 @@ float2 blob(int k, float2 size)
     return float2(cos(a), sin(a * 1.3)) * size * 0.32;
 }
 
-[Pixels(8, 8, over: glow)]
+[Pixels(over: glow)]
 void soft(ItemInput i, Canvas canvas)
 {
     float field = 0;
@@ -59,7 +59,7 @@ float4 sheetLook(ItemInput i)
     return float4(1 - under.rgb, 0.8) * stripe;
 }
 
-[Pixels(8, 8)]
+[Pixels]
 void rings(ItemInput i, Canvas canvas)
 {
     float4 under = glow[group.pixel / 4];

@@ -30,7 +30,7 @@ Dot start(uint i)
     return d;
 }
 
-[Pass(64, over: DOTS)]
+[Pass(over: DOTS)]
 void move(uint i)
 {
     Dot d = made[0] == 0 ? start(i) : dots[i];

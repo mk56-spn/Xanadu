@@ -104,7 +104,7 @@ uint drawOf(uint lane, float4 bits)
     return first;
 }
 
-[Pass(64, over: LANES)]
+[Pass(over: LANES)]
 void measureRecords(uint lane)
 {
     uint held = heldFrames();
@@ -123,7 +123,7 @@ void measureRecords(uint lane)
     moving[LANES * 2 + lane] = lane < (xanaduRecordHead.w & 0xFFFF) && held > 1 && budged(lo, hi) ? RECORDED : 0;
 }
 
-[Pass(64, over: LANES * 2)]
+[Pass(over: LANES * 2)]
 void measure(uint i)
 {
     if (i >= LANES)
@@ -183,7 +183,7 @@ bool alike(uint a, uint b)
     return same;
 }
 
-[Pass(64, over: LANES * 3)]
+[Pass(over: LANES * 3)]
 void keep(uint i)
 {
     uint kind = i / LANES, lane = i % LANES;
@@ -200,7 +200,7 @@ void keep(uint i)
         }
 }
 
-[Pass(64, over: LANES * 3)]
+[Pass(over: LANES * 3)]
 void rank(uint i)
 {
     uint before = 0;
@@ -278,7 +278,7 @@ float recordedCurve(uint lane, float2 px, float top, float band, Canvas canvas)
         (FRAMES - 1) / canvas.size.x);
 }
 
-[Draw(1, 1, shade: look)]
+[Draw(shade: look)]
 ItemVertex lanes(ItemVertex v) { return v; }
 
 float4 look(ItemInput i, Canvas canvas)

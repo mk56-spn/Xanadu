@@ -1064,8 +1064,7 @@ public namespace lights
 //         else pool.grid(Torus(90, 30), p, uint2(32));
 //     }
 //
-//     uint2 parts() { return pool.counts(); }                // this page's corners and triangles
-//     [MeshDraw(128, 128, shade: look, counts: parts, copies: PAGES)]
+//     [MeshDraw(shade: look, counts: pool, copies: PAGES)]
 //     MeshPart shown(MeshPart m) { return pool.pulled(m, placed(pool.objectOf(copy)), camera()); }
 //
 //     float4 look(ItemInput i) { return colour(mesh.lit(i, camera(), colours.gold), 1); }
@@ -1199,7 +1198,7 @@ public namespace mesh
         up = cross(side, along);
     }
 
-    /// Corners and triangles a page holds; a draw of the pool is [MeshDraw(128, 128, …)], a page a workgroup.
+    /// Corners and triangles a page holds; a draw of the pool is [MeshDraw(…)], a page a workgroup.
     public static const uint PAGE = 128;
     /// Cells across and down a page of a grid holds (9 × 9 corners, 128 triangles).
     public static const uint PATCH = 8;
@@ -1252,7 +1251,7 @@ public struct Meshes
     // ---- pages taken as needed: objects of any size, packed one after another ----
     //
     //     [Pass(1, over: 1)] void restart(uint i) { pool.clear(); }
-    //     [Pass(64, over: OBJECTS)] void claim(uint o) { pool.place(o, pool.take(mesh.pagesFor(cellsOf(o)))); }
+    //     [Pass(over: OBJECTS)] void claim(uint o) { pool.place(o, pool.take(mesh.pagesFor(cellsOf(o)))); }
     //     [Pass(128, over: OBJECTS * MOST * 128)] void build(uint i) { MeshPage p = pool.taken(i, MOST); … }
     //     [Draw(64, 1, shade: look, copies: pool)] …      // only the pages taken
 
@@ -1289,10 +1288,9 @@ public struct Meshes
     //
     // The draw's task stage weighs every page and launches the ones the camera sees:
     //
-    //     [Pass(64, over: PAGES)] void bounds(uint i) { pool.bound(i); }      // after building (cached with it)
+    //     [Pass(over: PAGES)] void bounds(uint i) { pool.bound(i); }      // after building (cached with it)
     //     uint seen() { return pool.sees(copy, placed(pool.objectOf(copy)), camera(), VIEW) ? 1 : 0; }
-    //     uint2 parts() { return pool.counts(); }
-    //     [MeshDraw(128, 128, shade: lit, counts: parts, task: seen, copies: PAGES)]
+    //     [MeshDraw(shade: lit, counts: pool, task: seen, copies: PAGES)]
     //     MeshPart shown(MeshPart m) { return pool.pulled(m, placed(pool.objectOf(copy)), camera()); }
 
     /// Works out page `n`'s bounds from its corners: a ball round them, and the cone its triangles
@@ -1451,7 +1449,7 @@ public struct Meshes
     }
 
     /// How many corners and triangles page `page` holds (the draw's `copy` when -1): a mesh draw's
-    /// counts, `[MeshDraw(128, 128, shade: fn, counts: fn, copies: …)]` with `uint2 fn() { return pool.counts(); }`.
+    /// counts, `[MeshDraw(shade: fn, counts: pool, copies: …)]`.
     public uint2 counts(int page = -1)
     {
         uint n = page < 0 ? copy : uint(page);

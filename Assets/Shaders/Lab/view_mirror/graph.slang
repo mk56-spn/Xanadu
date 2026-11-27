@@ -7,7 +7,7 @@ import xanadu;
 [View] Image<float4> mirrored;
 Image<float4> shown;
 
-[Pixels(8, 8)]
+[Pixels]
 void water(ItemInput i, Canvas canvas)
 {
     if (canvas.centred.y < 0)

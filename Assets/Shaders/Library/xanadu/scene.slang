@@ -19,7 +19,7 @@
 //         s.finish();
 //     }
 //
-//     [Pixels(8, 8)]
+//     [Pixels]
 //     void look(ItemInput i, Canvas canvas)
 //     {
 //         float depth;

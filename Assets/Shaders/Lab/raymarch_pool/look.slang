@@ -5,7 +5,7 @@
 // middle twice along each edge (2 × 2 pixel quads). Measured 2026-11-24: the box is faster.
 import xanadu;
 
-[Draw(1, 1, shade: sphereLook, copies: SPHERES)]
+[Draw(shade: sphereLook, copies: SPHERES)]
 ItemVertex sphere(ItemVertex v)
 {
     Ball reach = Ball(spheres[copy].ball).grown(BLEND);

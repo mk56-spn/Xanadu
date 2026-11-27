@@ -48,7 +48,7 @@ float2 below(uint2 texel) { return (float2(texel) + 0.5) * 2; }
 float2 above(uint2 texel) { return (float2(texel) + 0.5) / 2; }
 
 /// The first step reads the screen itself, a pixel out round the texel's middle.
-[Pixels(8, 8, over: down1)]
+[Pixels(over: down1)]
 void first(ItemInput i)
 {
     float2 px = 1 / frame.screen;
@@ -60,26 +60,26 @@ void first(ItemInput i)
 }
 
 // Each step reads the image before it through its sampler: sampled(name) hands it to the helpers.
-[Pixels(8, 8, over: down2)]
+[Pixels(over: down2)]
 void second(ItemInput i, Canvas canvas) { down2[group.pixel] = down(sampled(down1), below(group.pixel), extent(canvas, 0.5)); }
 
-[Pixels(8, 8, over: down3)]
+[Pixels(over: down3)]
 void third(ItemInput i, Canvas canvas) { down3[group.pixel] = down(sampled(down2), below(group.pixel), extent(canvas, 0.25)); }
 
-[Pixels(8, 8, over: down4)]
+[Pixels(over: down4)]
 void fourth(ItemInput i, Canvas canvas) { down4[group.pixel] = down(sampled(down3), below(group.pixel), extent(canvas, 0.125)); }
 
-[Pixels(8, 8, over: up3)]
+[Pixels(over: up3)]
 void rise3(ItemInput i, Canvas canvas) { up3[group.pixel] = up(sampled(down4), above(group.pixel), extent(canvas, 0.0625)); }
 
-[Pixels(8, 8, over: up2)]
+[Pixels(over: up2)]
 void rise2(ItemInput i, Canvas canvas) { up2[group.pixel] = up(sampled(up3), above(group.pixel), extent(canvas, 0.125)); }
 
-[Pixels(8, 8, over: up1)]
+[Pixels(over: up1)]
 void rise1(ItemInput i, Canvas canvas) { up1[group.pixel] = up(sampled(up2), above(group.pixel), extent(canvas, 0.25)); }
 
 /// The last step up, at full size; right of the split, the Gaussian mip instead, and a line between.
-[Pixels(8, 8)]
+[Pixels]
 void last(ItemInput i, Canvas canvas)
 {
     float across = (canvas.centred.x / canvas.size.x) + 0.5;

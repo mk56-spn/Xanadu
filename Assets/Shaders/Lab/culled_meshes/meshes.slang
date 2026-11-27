@@ -52,7 +52,7 @@ Placement3 placed(uint k)
 }
 
 /// The icosahedron's corners, three a face, each face flat.
-[Pass(64, over: 60)]
+[Pass(over: 60)]
 void shape(uint i)
 {
     uint3 face = FACES[i / 3];
@@ -67,7 +67,7 @@ void shape(uint i)
 [Pass(1, over: 1)]
 void restart(uint i) { pool.clear(); }
 
-[Pass(64, over: OBJECTS)]
+[Pass(over: OBJECTS)]
 void claim(uint k) { pool.place(k, pool.take(pagesOf(k))); }
 
 [Pass(128, over: OBJECTS * MOST * 128)]
@@ -84,7 +84,7 @@ void make(uint i)
         pool.grid(Torus(70, 26), p, uint2(cellsOf(p.object)));
 }
 
-[Pass(64, over: PAGES)]
+[Pass(over: PAGES)]
 void bounds(uint i)
 {
     if (i < pool.used)
@@ -99,10 +99,8 @@ uint seen()
     return cull == 0 || pool.sees(copy, placed(pool.objectOf(copy)), camera(), VIEW) ? 1 : 0;
 }
 
-uint2 parts() { return pool.counts(); }
-
 [OneSided]
-[MeshDraw(128, 128, shade: paint, counts: parts, task: seen, copies: PAGES)]
+[MeshDraw(shade: paint, counts: pool, task: seen, copies: PAGES)]
 MeshPart shown(MeshPart m) { return pool.pulled(m, placed(pool.objectOf(copy)), camera()); }
 
 float4 paint(ItemInput i)

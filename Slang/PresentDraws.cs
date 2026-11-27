@@ -8,7 +8,7 @@ namespace Xanadu.Slang;
 
 /// <summary>
 /// <c>present(colour)</c> and <c>present(colour, depth)</c> are sugar for a library draw (Docs/render-graph.md, stage C):
-/// before a stack compiles, each distinct call becomes a generated <c>[CoversBox] [Draw(1, 1, …)]</c> drawn onto
+/// before a stack compiles, each distinct call becomes a generated <c>[CoversBox] [Draw(…)]</c> drawn onto
 /// <c>frame</c>, its shade reading the images over the item's box: a box-sized one texel for pixel, a scaled or fixed
 /// one stretched over the box (the colour <c>filtered</c>, the depth nearest), the depth written through an
 /// <c>SV_Depth</c> field. Pixels whose colour is clear write nothing.
@@ -102,7 +102,7 @@ public static class PresentDraws
             .Select(image => $"float2 {image!.Name}_extent() {{ uint w, h; {image.Name}.GetDimensions(w, h); return float2(w, h); }}\n"));
         if (depth is null)
             return $$"""
-                {{sizes}}[CoversBox] [Draw(1, 1, shade: {{name}}_look)]
+                {{sizes}}[CoversBox] [Draw(shade: {{name}}_look)]
                 ItemVertex {{name}}(ItemVertex v) { return v; }
                 float4 {{name}}_look(ItemInput i, Canvas canvas) { return {{read}}; }
 
@@ -117,7 +117,7 @@ public static class PresentDraws
         };
         return $$"""
             {{sizes}}struct {{name}}_texel { float4 shown; float far : SV_Depth; };
-            [CoversBox] [Draw(1, 1, shade: {{name}}_look)]
+            [CoversBox] [Draw(shade: {{name}}_look)]
             ItemVertex {{name}}(ItemVertex v) { return v; }
             {{name}}_texel {{name}}_look(ItemInput i, Canvas canvas)
             {

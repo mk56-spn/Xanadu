@@ -39,9 +39,7 @@ void make(uint i)
         pool.grid(sea(), p, CELLS);
 }
 
-uint2 parts() { return pool.counts(); }
-
-[MeshDraw(128, 128, shade: look, counts: parts, copies: STEPS * EACH)]
+[MeshDraw(shade: look, counts: pool, copies: STEPS * EACH)]
 MeshPart shown(MeshPart m)
 {
     float s = m.corner.rest.size.y / 810;

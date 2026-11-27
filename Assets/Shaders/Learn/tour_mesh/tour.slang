@@ -80,17 +80,14 @@ void remake(uint i)
     }
 }
 
-uint2 parts() { return pool.counts(); }
-uint2 liveParts() { return livePool.counts(); }
-
-[MeshDraw(128, 128, shade: kept, counts: parts, copies: KEPT * EACH)]
+[MeshDraw(shade: kept, counts: pool, copies: KEPT * EACH)]
 MeshPart shown(MeshPart m)
 {
     float scale = m.corner.rest.size.y / 810;
     return pool.pulled(m, placed(pool.objectOf(copy), scale), camera(scale));
 }
 
-[MeshDraw(128, 128, shade: live, counts: liveParts, copies: LIVE * EACH)]
+[MeshDraw(shade: live, counts: livePool, copies: LIVE * EACH)]
 MeshPart moving(MeshPart m)
 {
     float scale = m.corner.rest.size.y / 810;

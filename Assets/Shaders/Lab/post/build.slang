@@ -16,14 +16,14 @@ Image<float4> shown;
 /// Tint by the canvas depth: nearer things (drawn later) warmer.
 [Default(0.25)] uniform float depthTint;
 
-[Pixels(8, 8, over: bloom)]
+[Pixels(over: bloom)]
 void bright(ItemInput i)
 {
     float3 c = sampleScreen(i.screenUv, 3).rgb;
     bloom[group.pixel] = float4(max(c - threshold, 0) / (1 - threshold), 1);
 }
 
-[Pixels(8, 8)]
+[Pixels]
 void grade(ItemInput i, Canvas canvas)
 {
     float3 c = sampleScreen(i.screenUv).rgb;

@@ -16,7 +16,7 @@ Image<float4> seen;
 /// Where the comet is at `t`, in pixels from the item's centre.
 float2 comet(float t, float2 size) { return float2(cos(t * 1.7), sin(t * 2.3)) * size * 0.38; }
 
-[Pixels(8, 8)]
+[Pixels]
 void fade(ItemInput i, Canvas canvas)
 {
     float2 at = canvas.centred;
@@ -32,7 +32,7 @@ void fade(ItemInput i, Canvas canvas)
         paint[group.pixel] = float4(colours.hue(frac(floor(beat) * 0.13)).rgb, 1) * spot + paint[group.pixel] * (1 - spot);
 }
 
-[Pixels(8, 8)]
+[Pixels]
 void compose(ItemInput i, Canvas canvas)
 {
     float4 trail = shown[group.pixel];

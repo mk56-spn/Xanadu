@@ -2,7 +2,7 @@
 import xanadu;
 
 /// Piece `copy`'s quad, round its line; `local` is along it from a, and across it.
-[Draw(1, 1, shade: wireLook, copies: wireCount)]
+[Draw(shade: wireLook, copies: wireCount)]
 ItemVertex wire(ItemVertex v)
 {
     Wire w = wires[copy];

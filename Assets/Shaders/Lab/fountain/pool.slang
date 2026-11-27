@@ -99,7 +99,7 @@ void bear(uint i)
     births[0] += n;
 }
 
-[Pass(64, over: SLOTS)]
+[Pass(over: SLOTS)]
 void move(uint i)
 {
     // How far round the ring from this frame's first birth: within the births, it is one of them.

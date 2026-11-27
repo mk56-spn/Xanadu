@@ -42,7 +42,7 @@ colour hueOf(uint index) { return colours.hue(index / float(SPHERES)); }
 /// out the others itself, once a frame, and no pixel has to.
 [Size(SPHERES)] List<Sphere> spheres;
 
-[Pass(64, over: SPHERES)]
+[Pass(over: SPHERES)]
 void place(uint i)
 {
     Sphere s = {};

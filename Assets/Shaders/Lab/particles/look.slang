@@ -61,7 +61,7 @@ bool segmentOf(uint slot, Particle p, Emitter e, uint k, out float2 from, out fl
     return k + 1 < samples && dot(span, span) <= WORLD.x * WORLD.x * 0.0625;
 }
 
-[Draw(1, 1, shade: particleLook, blend: premultiplied, copies: drawn)]
+[Draw(shade: particleLook, blend: premultiplied, copies: drawn)]
 ItemVertex particle(ItemVertex v)
 {
     Drawn d = drawnOf(copy);

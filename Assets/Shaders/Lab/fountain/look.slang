@@ -22,7 +22,7 @@ float2 extent()
     return float2(length(item.velocity) * stretch * 0.5, max(lerp(size.x, size.y, lived()) * 0.5, 0.5));
 }
 
-[Draw(1, 1, shade: particleLook, copies: SLOTS)]
+[Draw(shade: particleLook, copies: SLOTS)]
 ItemVertex particle(ItemVertex v)
 {
     item = slots[copy];

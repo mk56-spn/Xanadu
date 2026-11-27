@@ -14,7 +14,7 @@ static const uint GROUP = 32;
 [Size(1)] Commands next;
 
 /// Every bar dark, before anything lights some.
-[Pass(64, over: BARS)]
+[Pass(over: BARS)]
 void clear(uint i) { bars[i] = 0; }
 
 /// From one thread: cool on even seconds, warm on odd, over one to eight groups of bars as the four seconds go by.

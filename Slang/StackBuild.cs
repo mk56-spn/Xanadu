@@ -270,6 +270,10 @@ public sealed partial class StackBuild
                 _passes[p] = buffers[count].Type == "uint"
                     ? _passes[p] with { Copies = null, CopiesBuffer = count }
                     : throw new BuildProblem(_passes[p].Start, $"{_passes[p].Name}'s copies come from {named}, so it holds uints: its first is the count.");
+            if (_passes[p].Mesh is { Counts: { } paged } mesh && bundles.Find(bundle => bundle.Name == paged) is { } pages)
+                _passes[p] = pages.Block is not null
+                    ? _passes[p] with { Mesh = mesh with { Counts = paged + ".counts" } }
+                    : throw new BuildProblem(_passes[p].Start, $"{_passes[p].Name}'s counts come from {paged}, a {pages.Type}: counts: names a uint2 function or a mesh pool.");
             if (_passes[p] is { CopiesBuffer: >= 0, Mesh.Task: not null })
                 throw new BuildProblem(_passes[p].Start, $"{_passes[p].Name} has a task, so its copies are the most it weighs: a number, not a count on the GPU (its task drops the rest).");
             if (_passes[p].PixelsOver is { } over)
@@ -299,7 +303,7 @@ public sealed partial class StackBuild
         Match entry = BuildEntry().Match(code);
         if (!entry.Success)
         {
-            Match stray = Regex.Match(code, @"\[\s*(?:Pass|Pixels|Draw)\s*\(");
+            Match stray = Regex.Match(code, @"\[\s*(?:Pass\s*\(|Pixels\s*[(\]]|(?:Mesh)?Draw\s*\()");
             if (stray.Success || BuildDeclarations.Any(code))
                 throw new BuildProblem(stray.Success ? stray.Index : 0, "Lists, Counters, Images, [Pass], [Pixels] and [Draw] belong to a graph: declare a void graph() that runs them, in any of the stack's files.");
             return null;

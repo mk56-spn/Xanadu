@@ -5,7 +5,6 @@
 488 Core/Maths/Rect2.cs
 570 Core/Maths/Transform2D.cs
 1951 Core/Maths/VectorExtensions.cs
-424 Core/Tweens/TweenPool.cs
 570 Drawers/Animator/AnimatorPreviewDrawSystem.cs
 545 HostCore/HostApp.cs
 467 HostCore/Tools/ShaderEditing/ClipTimeline.cs

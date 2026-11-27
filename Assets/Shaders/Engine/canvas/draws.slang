@@ -116,7 +116,7 @@ float4 haloOf(Drawn p, float2 half, float2 uv, float4 colour)
     return colour;
 }
 
-[Translucent] [OrderDepth] [Draw(1, 1, shade: primitiveLook, blend: mix)]
+[Translucent] [OrderDepth] [Draw(shade: primitiveLook, blend: mix)]
 ItemVertex ordered(ItemVertex v) { return cornerOf(v, placed[copy]); }
 
 float4 primitiveLook(ItemInput i)
@@ -162,7 +162,7 @@ float4 primitiveLook(ItemInput i)
 
 /// The opaque pre-pass: pixel-aligned plain rects, clipped on the CPU, so nothing stands between them and early depth
 /// rejection.
-[Opaque] [OrderDepth] [Draw(1, 1, shade: opaqueLook)]
+[Opaque] [OrderDepth] [Draw(shade: opaqueLook)]
 ItemVertex prepass(ItemVertex v) { return cornerOf(v, opaque[copy]); }
 
 float4 opaqueLook(ItemInput i) { return float4(i.vertexColour.rgb, 1.0); }

@@ -260,7 +260,7 @@ void plan(uint i)
 }
 
 /// Every death of last frame that bursts: its children, where it died.
-[Pass(64, over: EVENTS)]
+[Pass(over: EVENTS)]
 void burst(uint i)
 {
     if (i >= deaths.heard)
@@ -272,7 +272,7 @@ void burst(uint i)
 }
 
 /// The emitters' own births: thread i belongs to the emitter whose run it falls in.
-[Pass(64, over: MOST_SPAWNS)]
+[Pass(over: MOST_SPAWNS)]
 void emit(uint i)
 {
     if (i >= book.total)
@@ -289,7 +289,7 @@ void emit(uint i)
 
 /// Every live particle a frame on: its moves, then its step and age. Dying frees its slot
 /// and, of old age, leaves a death to burst; living, it joins the lists the draw reads.
-[Pass(64, over: CAP)]
+[Pass(over: CAP)]
 void simulate(uint i)
 {
     Particle p = pool[i];

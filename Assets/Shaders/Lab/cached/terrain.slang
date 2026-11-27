@@ -26,7 +26,7 @@ float3 rayOf(Canvas canvas)
     return normalize(float3(uv.x, uv.y - 0.32, 1.4));
 }
 
-[Pixels(8, 8)]
+[Pixels]
 void carve(ItemInput i, Canvas canvas)
 {
     float3 from = float3(0, 3.2, 0);
@@ -58,7 +58,7 @@ void carve(ItemInput i, Canvas canvas)
     facing[group.pixel] = float4(normal, h);
 }
 
-[Pixels(8, 8)]
+[Pixels]
 void light(ItemInput i, Canvas canvas)
 {
     float a = time * spin * TAU;

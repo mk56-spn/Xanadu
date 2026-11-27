@@ -16,7 +16,7 @@ float2 blob(int k, float2 size)
     return float2(cos(a), sin(a * 1.3)) * size * 0.32;
 }
 
-[Pixels(8, 8)]
+[Pixels]
 void paint(ItemInput i, Canvas canvas)
 {
     float field = 0;

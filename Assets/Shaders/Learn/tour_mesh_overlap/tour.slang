@@ -82,17 +82,14 @@ void remake(uint i)
         livePool.grid(Capsule(24, 220).turned(float3(0, 0, PI / 2)).bent(PI * (0.4 + 0.9 * sin01(time)), 280), p, CELLS);
 }
 
-uint2 parts() { return pool.counts(); }
-uint2 liveParts() { return livePool.counts(); }
-
-[MeshDraw(128, 128, shade: kept, counts: parts, copies: KEPT * EACH)]
+[MeshDraw(shade: kept, counts: pool, copies: KEPT * EACH)]
 MeshPart shown(MeshPart m)
 {
     float scale = m.corner.rest.size.y / 810;
     return pool.pulled(m, placed(pool.objectOf(copy), scale), camera(scale));
 }
 
-[MeshDraw(128, 128, shade: live, counts: liveParts, copies: LIVE * EACH)]
+[MeshDraw(shade: live, counts: livePool, copies: LIVE * EACH)]
 MeshPart moving(MeshPart m)
 {
     float scale = m.corner.rest.size.y / 810;

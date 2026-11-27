@@ -88,6 +88,6 @@ public struct Field
 public namespace field
 {
     /// This frame's field from last frame's: every cell spread, faded and deposited into.
-    [Pass(64, over: w * h)]
+    [Pass(over: w * h)]
     public void spread(uint i, Field f, float fade, float amount) { f.spreadCell(i, fade, amount); }
 }

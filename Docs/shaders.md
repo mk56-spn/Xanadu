@@ -1115,9 +1115,7 @@ Camera camera() { return Camera(900).orbited(0, 0.3); }
 [Pass(128, over: PAGES * 128)]
 void make(uint i) { pool.grid(Sphere(160), i, uint2(32), 0, 0); }
 
-uint2 parts() { return pool.counts(); }              // what this page holds
-
-[MeshDraw(128, 128, shade: look, counts: parts, copies: PAGES)]   // a page a workgroup
+[MeshDraw(shade: look, counts: pool, copies: PAGES)]    // a page a workgroup, its own counts
 MeshPart shown(MeshPart m)
 {
     Placement3 p = Placement3();
@@ -1198,14 +1196,15 @@ and v top to bottom as seen from outside).
 ### Mesh shaders: `[MeshDraw]`
 
 A draw with no grid: each copy is one workgroup of a mesh shader that makes its own corners and
-triangles. `[MeshDraw(corners, triangles, shade: fn)]` (up to 256 of each; `blend:` and `copies:` as a
+triangles. `[MeshDraw(shade: fn)]` makes up to 128 corners and 128 triangles, a pool page's;
+`[MeshDraw(corners, triangles, shade: fn)]` says otherwise (up to 256 of each; `blend:` and `copies:` as a
 `[Draw]`'s) on `MeshPart name(MeshPart m)`: thread `m.thread` places corner `m.thread` and joins triangle
 `m.thread`, each only while it is under the count. The corner comes on the item's middle with its quad as
 `m.corner.rest`; `m.at(uv)` puts it on the quad, and everything else a deform sets (`position`, `colour`,
 `depth`, `world`, `normal`) works as in a `[Draw]`. The shade is a `[Draw]`'s. `counts: fn` (after
 `blend:`, before `copies:`) gives each workgroup its own counts: `uint2 fn()`, corners then triangles, at
-most the draw's, the same for every thread (it may read `copy`). The mesh pool draws this way, a page a
-workgroup: `uint2 parts() { return pool.counts(); }` with `[MeshDraw(128, 128, shade: look, counts: parts,
+most the draw's, the same for every thread (it may read `copy`). `counts: pool`, naming a mesh pool, is its
+page's counts. The mesh pool draws this way, a page a workgroup: `[MeshDraw(shade: look, counts: pool,
 copies: PAGES)] MeshPart shown(MeshPart m) { return pool.pulled(m, placed, camera()); }` (`pool.flat` for 2D). Needs the device layer
 (SDL_GPU has no mesh shaders; Docs/host.md §6). `Lab/mesh_shader` is the smallest one.
 Triangles are joined once every corner is placed, and the stage drops those that can show nothing: no
@@ -1662,10 +1661,10 @@ static const uint BARS = 256;
 
 [Options("0|1|2|3|4|5|6|7|8")] [Default(4)] uniform int passes;
 
-[Pass(64, over: BARS)]
+[Pass(over: BARS)]
 void grow(uint i) { heights[i] = 0.5 + 0.35 * sin(i * 0.15 + time * 3); }
 
-[Pass(64, over: BARS)]
+[Pass(over: BARS)]
 void smooth(uint i, uint from)
 {
     uint a = from * BARS, b = (1 - from) * BARS;
@@ -1688,7 +1687,7 @@ void build()
   binds only the ones it really uses. They start as zeros and keep what they
   hold from frame to frame.
 - **Passes:** `[Pass(threads, over: n)] void name(uint i, …)` runs `threads` a
-  group, a thread for each `i` below `n` (the rest of the last group turned
+  group (64 when it says only `over: n`), a thread for each `i` below `n` (the rest of the last group turned
   away). `[Pass(threads, groups: g)]` runs `g` whole groups and every thread in
   them: what code with `groupshared` memory and barriers needs. `dispatch.thread`
   is a thread's place in its group and `dispatch.group` its group. `n` and `g`

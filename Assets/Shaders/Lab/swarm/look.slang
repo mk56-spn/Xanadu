@@ -1,7 +1,7 @@
 // Each dot a copy of a quad round it, a soft disc in its own hue.
 import xanadu;
 
-[Draw(1, 1, shade: dotLook, copies: DOTS)]
+[Draw(shade: dotLook, copies: DOTS)]
 ItemVertex dot(ItemVertex v)
 {
     Dot d = dots[copy];

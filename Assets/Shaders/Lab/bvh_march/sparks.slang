@@ -15,7 +15,7 @@ float4 sparkAt(uint c)
 }
 
 [Translucent]
-[Draw(1, 1, shade: sparkLook, copies: SPARKS)]
+[Draw(shade: sparkLook, copies: SPARKS)]
 ItemVertex spark(ItemVertex v)
 {
     Camera camera = eyeOn(v.rest);
