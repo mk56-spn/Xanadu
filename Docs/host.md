@@ -733,9 +733,11 @@ globals' bindings (plain `SlangShaders.Compile`) leaves modules declaring global
 3. ~~Every other pool draw onto it~~ (done 2026-11-27; triangles reach the shade as `SV_PrimitiveID`) (`Lab/scene_room`, light.slang's shadow draw, the Learn tours), then the vertex-pulled
    pool path (`corner`, `pulled`, `flat` on `ItemVertex`) deleted.
 4. ~~Triangles culled in the mesh stage~~ (done 2026-11-27, `SV_CullPrimitive`; facing away only with `[OneSided]`): facing away (one-sided), zero area, too small to touch a pixel centre.
-5. Task stage in the layer: a module with `TaskEXT` and `MeshEXT` entry points gets both stages at
-   `vkCreateGraphicsPipelines`; the draw's count is task workgroups. `[TaskDraw]` (or a `task:` on `[MeshDraw]`) in the
-   stack DSL with a payload struct.
+5. ~~Task stage in the layer~~ (done 2026-11-27): a module with `TaskEXT` and `MeshEXT` entry points gets both stages at
+   `vkCreateGraphicsPipelines` (task first, each under its own entry name); the draw's count is task workgroups, 32
+   copies each. `task: fn` on `[MeshDraw]` (`uint fn()`: mesh workgroups for `copy`, each told apart by `launch`);
+   `Lab/task_shader`. NVIDIA reads the module's first task payload variable in the mesh stage, so the two Slang
+   declares are folded into one after compiling (`Slang/SpirvPayload.cs`).
 6. Page culling moves into the task stage (`pool.sees`, survivors packed by wave ops into the payload): `seen`, its
    clear pass, the count copy and the barrier go.
 7. Level of detail chosen in the task stage (pages per level, picked by projected size).

@@ -19,7 +19,9 @@
 //                      barriers naming the vertex stage name them too, and vkCmdDraw /
 //                      vkCmdDrawIndirect with a mesh pipeline bound draw mesh tasks
 //                      (x = vertices, y = instances, z = 1; indirect reads x, y, z from the
-//                      args as they are, so a mesh draw's first vertex is 1)
+//                      args as they are, so a mesh draw's first vertex is 1). A module that
+//                      also has a task entry point (TaskEXT) gets a TASK stage too, from that
+//                      entry; the draw's counts are then task workgroups.
 //
 // The app reaches it through the same .so (Rendering/DeviceLayer.cs): xdv_address turns
 // an SDL_GPUBuffer into its GPU address, xdv_report says what was switched on.
@@ -319,36 +321,78 @@ static void drop(Slot *table, uint64_t key)
     pthread_mutex_unlock(&lock);
 }
 
-/// Whether SPIR-V declares a mesh entry point (OpEntryPoint, execution model MeshEXT).
-static int is_mesh(const uint32_t *code, size_t bytes)
+static uint64_t value_of(Slot *table, uint64_t key)
+{
+    pthread_mutex_lock(&lock);
+    Slot *slot = key ? slot_of(table, key, 0) : NULL;
+    uint64_t value = slot ? slot->value : 0;
+    pthread_mutex_unlock(&lock);
+    return value;
+}
+
+/// What a mesh module's slot holds: MESH_ONLY, or its entry points' names (malloc'd, freed with the module) when it
+/// also has a task entry point. SDL names the stage's entry "main", which a module of one entry point is; a module of
+/// two keeps their own names, so the pipeline takes both from here.
+#define MESH_ONLY 1
+typedef struct { char mesh[128], task[128]; } Entries;
+
+/// Copies the literal name of OpEntryPoint `at` (a nul-terminated string from word 3) into `into`.
+static void entry_name(const uint32_t *code, size_t at, uint32_t count, char *into, size_t room)
+{
+    const char *name = (const char *)(code + at + 3);
+    size_t most = (count - 3) * 4;
+    size_t n = strnlen(name, most < room ? most : room - 1);
+    memcpy(into, name, n);
+    into[n] = 0;
+}
+
+/// Whether SPIR-V declares a mesh entry point (OpEntryPoint, execution model MeshEXT); both entry points' names go
+/// into `entries`, the task's empty when there is none (TaskEXT).
+static int mesh_entries(const uint32_t *code, size_t bytes, Entries *entries)
 {
     size_t words = bytes / 4;
+    int mesh = 0;
+    entries->mesh[0] = entries->task[0] = 0;
     for (size_t at = 5; at < words;)
     {
         uint32_t count = code[at] >> 16, op = code[at] & 0xFFFF;
-        if (count == 0)
-            return 0;
-        if (op == 15 && at + 1 < words && code[at + 1] == 5365)
-            return 1;
+        if (count == 0 || at + count > words)
+            break;
+        if (op == 15 && count > 3 && code[at + 1] == 5365)
+        {
+            mesh = 1;
+            entry_name(code, at, count, entries->mesh, sizeof(entries->mesh));
+        }
+        if (op == 15 && count > 3 && code[at + 1] == 5364)
+            entry_name(code, at, count, entries->task, sizeof(entries->task));
         if (op == 54) // OpFunction: entry points are all declared before
-            return 0;
+            break;
         at += count;
     }
-    return 0;
+    return mesh;
 }
 
 static VKAPI_ATTR VkResult VKAPI_CALL CreateShaderModule(VkDevice d, const VkShaderModuleCreateInfo *info,
     const VkAllocationCallbacks *allocator, VkShaderModule *out)
 {
     VkResult result = device.create_shader_module(d, info, allocator, out);
-    if (result == VK_SUCCESS && device.mesh && is_mesh(info->pCode, info->codeSize))
-        put(mesh_modules, (uint64_t)*out, 1);
+    Entries entries;
+    if (result == VK_SUCCESS && device.mesh && mesh_entries(info->pCode, info->codeSize, &entries))
+    {
+        Entries *kept = entries.task[0] ? malloc(sizeof(Entries)) : NULL;
+        if (kept)
+            *kept = entries;
+        put(mesh_modules, (uint64_t)*out, kept ? (uint64_t)(uintptr_t)kept : MESH_ONLY);
+    }
     return result;
 }
 
 static VKAPI_ATTR void VKAPI_CALL DestroyShaderModule(VkDevice d, VkShaderModule module, const VkAllocationCallbacks *allocator)
 {
+    uint64_t held = value_of(mesh_modules, (uint64_t)module);
     drop(mesh_modules, (uint64_t)module);
+    if (held > MESH_ONLY)
+        free((void *)(uintptr_t)held);
     device.destroy_shader_module(d, module, allocator);
 }
 
@@ -357,14 +401,20 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreateGraphicsPipelines(VkDevice d, VkPipe
 {
     VkGraphicsPipelineCreateInfo *copies = NULL;
     VkPipelineShaderStageCreateInfo *stages = NULL;
+    // Per pipeline: whether its vertex module is a mesh one, and that module's entry points when it has a task (NULL for none).
     int *meshed = calloc(count ? count : 1, sizeof(int));
+    const Entries **tasks = calloc(count ? count : 1, sizeof(Entries *));
     uint32_t total = 0;
     for (uint32_t i = 0; i < count; i++)
         for (uint32_t k = 0; k < infos[i].stageCount; k++)
-            if (has(mesh_modules, (uint64_t)infos[i].pStages[k].module))
-                meshed[i] = 1;
+            if (infos[i].pStages[k].stage == VK_SHADER_STAGE_VERTEX_BIT)
+            {
+                uint64_t held = value_of(mesh_modules, (uint64_t)infos[i].pStages[k].module);
+                meshed[i] = held != 0;
+                tasks[i] = held > MESH_ONLY ? (const Entries *)(uintptr_t)held : NULL;
+            }
     for (uint32_t i = 0; i < count; i++)
-        total += meshed[i] ? infos[i].stageCount : 0;
+        total += meshed[i] ? infos[i].stageCount + (tasks[i] ? 1 : 0) : 0;
     if (total)
     {
         copies = malloc(count * sizeof(*infos));
@@ -375,17 +425,37 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreateGraphicsPipelines(VkDevice d, VkPipe
         {
             if (!meshed[i])
                 continue;
-            memcpy(stages + at, infos[i].pStages, infos[i].stageCount * sizeof(*stages));
-            for (uint32_t k = 0; k < infos[i].stageCount; k++)
+            // The task stage, when there is one, leads: it comes from the same module, under its own entry point.
+            uint32_t lead = tasks[i] ? 1 : 0, n = infos[i].stageCount + lead;
+            memcpy(stages + at + lead, infos[i].pStages, infos[i].stageCount * sizeof(*stages));
+            for (uint32_t k = lead; k < n; k++)
                 if (stages[at + k].stage == VK_SHADER_STAGE_VERTEX_BIT)
+                {
                     stages[at + k].stage = VK_SHADER_STAGE_MESH_BIT_EXT;
+                    if (tasks[i])
+                    {
+                        stages[at + k].pName = tasks[i]->mesh;
+                        stages[at] = stages[at + k];
+                        stages[at].stage = VK_SHADER_STAGE_TASK_BIT_EXT;
+                        stages[at].pName = tasks[i]->task;
+                        stages[at].pSpecializationInfo = NULL;
+                    }
+                }
+            copies[i].stageCount = n;
             copies[i].pStages = stages + at;
             copies[i].pVertexInputState = NULL;
             copies[i].pInputAssemblyState = NULL;
-            at += infos[i].stageCount;
+            at += n;
         }
     }
     VkResult result = device.create_graphics_pipelines(d, cache, count, copies ? copies : infos, allocator, out);
+    // A mesh pipeline the driver refuses says so, with its stages: SDL only reports "unhandled VkResult".
+    if (result != VK_SUCCESS && total)
+        for (uint32_t i = 0; i < count; i++)
+            if (meshed[i])
+                for (uint32_t k = 0; k < copies[i].stageCount; k++)
+                    fprintf(stderr, "xanadu device layer: mesh pipeline refused (VkResult %d), stage %#x entry %s\n",
+                        (int)result, (unsigned)copies[i].pStages[k].stage, copies[i].pStages[k].pName);
     if (result == VK_SUCCESS)
         for (uint32_t i = 0; i < count; i++)
             if (meshed[i])
@@ -393,6 +463,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreateGraphicsPipelines(VkDevice d, VkPipe
     free(copies);
     free(stages);
     free(meshed);
+    free(tasks);
     return result;
 }
 

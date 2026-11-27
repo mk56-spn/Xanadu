@@ -64,7 +64,7 @@ internal sealed class ImageDraws(GraphicsDevice device, FrameTargets targets, Gl
         // The vertex stage places the grid on the target; the target moved by the box's corner lands the box on the images.
         pass.SetViewport(new Viewport(-set.Box.X, -set.Box.Y, targets.Width, targets.Height));
         var corner = new Vector2(set.Box.X, set.Box.Y);
-        Bind(commands, pass, draw, kept, set, rest, step.Material, step.Values, time, corner, new Vector2(0, 1));
+        Bind(commands, pass, draw, kept, set, rest, step.Material, step.Values, time, corner, new Vector2(0, 1), copies: call.Copies);
         Issue(pass, draw, kept, call);
         commands.EndRenderPass(pass);
     }
@@ -80,7 +80,8 @@ internal sealed class ImageDraws(GraphicsDevice device, FrameTargets targets, Gl
         pass.BindGraphicsPipeline(effect.ExitPipeline(device, call.Pass, step.Material, samples, targets.Format, targets.DepthFormat));
         pass.SetViewport(new Viewport(0, 0, targets.Width, targets.Height));
         pass.SetScissor(step.Clip);
-        Bind(commands, pass, draw, kept, set, rest, step.Material, step.Values, time, Vector2.Zero, new Vector2(step.Depth - step.Span, step.Span));
+        Bind(commands, pass, draw, kept, set, rest, step.Material, step.Values, time, Vector2.Zero, new Vector2(step.Depth - step.Span, step.Span),
+            copies: call.Copies);
         Issue(pass, draw, kept, call);
         return true;
     }
@@ -103,9 +104,10 @@ internal sealed class ImageDraws(GraphicsDevice device, FrameTargets targets, Gl
         pass.SetViewport(new Viewport(0, 0, targets.Width, targets.Height));
         pass.SetScissor(targets.FullClip);
         var whole = new RestFrame(Vector2.Zero, new Vector2(targets.Width, 0), new Vector2(0, targets.Height));
-        Bind(commands, pass, draw, kept, null, whole, material, null, time, Vector2.Zero, new Vector2(0, 1), first, own);
-        // Small grids drawn flat, one copy after another in the vertex index, as GPUs pack them best.
-        pass.DrawPrimitives(draw.Vertices * count, 1, 0, 0);
+        Bind(commands, pass, draw, kept, null, whole, material, null, time, Vector2.Zero, new Vector2(0, 1), first, own, count);
+        // Small grids drawn flat, one copy after another in the vertex index, as GPUs pack them best; a task draw's workgroups
+        // weigh 32 copies each.
+        pass.DrawPrimitives(draw.Task ? CompiledDraw.TaskGroups(count) : draw.Vertices * count, 1, 0, 0);
         return true;
     }
 
@@ -115,7 +117,7 @@ internal sealed class ImageDraws(GraphicsDevice device, FrameTargets targets, Gl
         if (draw.CopiesBuffer < 0)
         {
             if (call.Copies > 0)
-                pass.DrawPrimitives(draw.Vertices, call.Copies, 0, 0);
+                pass.DrawPrimitives(draw.Vertices, draw.Task ? CompiledDraw.TaskGroups(call.Copies) : call.Copies, 0, 0);
         }
         else if (kept.DrawArgs is { } args)
             pass.DrawPrimitivesIndirect(args, (uint)call.Pass * GraphResources.ArgsBytes, 1);
@@ -124,13 +126,13 @@ internal sealed class ImageDraws(GraphicsDevice device, FrameTargets targets, Gl
     /// <summary>Both stages' uniforms, samplers, read images and globals: the grid moved by <paramref name="shift"/>, its z in <paramref name="slice"/>.</summary>
     private void Bind(CommandBuffer commands, RenderPass pass, CompiledDraw draw, BuildBuffers kept, ItemSet? set, RestFrame rest,
         CanvasMaterial? material, IReadOnlyDictionary<string, Vector4>? values, float time, Vector2 shift, Vector2 slice, uint firstCopy = 0,
-        ReadOnlySpan<TextureSamplerBinding> own = default)
+        ReadOnlySpan<TextureSamplerBinding> own = default, uint copies = 0)
     {
         FrameUniforms frame = FrameUniforms.Now(targets.Width, targets.Height, time).For(values);
         // A draw that covers the box is handed the box as its quad.
         DrawQuad quad = draw.CoversBox && set is { Box: var box }
             ? new DrawQuad { Corner = new Vector2(box.X, box.Y), XAxis = new Vector2(box.Width, 0), YAxis = new Vector2(0, box.Height), Slice = slice }
-            : new DrawQuad { Corner = rest.Corner, XAxis = rest.XAxis, YAxis = rest.YAxis, Slice = slice, FirstCopy = firstCopy };
+            : new DrawQuad { Corner = rest.Corner, XAxis = rest.XAxis, YAxis = rest.YAxis, Slice = slice, FirstCopy = firstCopy, Copies = copies };
         commands.PushVertexUniformData(quad);
         commands.PushVertexUniformData(frame, SlangShaders.VertexFrameSlot);
         if (draw.Vertex.ParamsSize > 0)

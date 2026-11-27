@@ -1211,6 +1211,12 @@ Triangles are joined once every corner is placed, and the stage drops those that
 area, or a box between the eighths of a pixel (where pixel centres and 4× MSAA samples sit). `[OneSided]`
 before the draw also drops those facing away (wound anticlockwise on the y-down target).
 
+`task: fn` (after `counts:`, before `copies:`) puts a task stage in front: copies are weighed 32 to a
+task workgroup, and `uint fn()` says, for copy `copy`, how many mesh workgroups it launches (0 drops it,
+at most 256 a task workgroup). Each of them draws that copy, with `launch` saying which of its own it is
+(0 up to what `fn` gave). Copies counted on the GPU can't take a task stage yet. `Lab/task_shader`: a wave
+sweeping an 8 × 6 grid, cells under it launching none, the rest one to three stars.
+
 ```slang
 [MeshDraw(13, 12, shade: look, copies: 5)]
 MeshPart star(MeshPart m)

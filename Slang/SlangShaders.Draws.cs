@@ -41,8 +41,14 @@ public sealed record CompiledDraw(CompiledShader Vertex, CompiledShader Fragment
     /// </summary>
     public bool Mesh { get; init; }
 
+    /// <summary>A mesh draw with <c>task:</c>: its draws launch task workgroups, one for every 32 copies.</summary>
+    public bool Task { get; init; }
+
     /// <summary>The vertices it draws: two triangles a cell; for a mesh draw, its workgroups a copy (one).</summary>
     public uint Vertices => Mesh ? 1 : (uint)(Across * Down * 6);
+
+    /// <summary>The workgroups a task draw of <paramref name="copies"/> copies launches: one for every 32.</summary>
+    public static uint TaskGroups(uint copies) => (copies + MeshDrawWrap.TaskThreads - 1) / MeshDrawWrap.TaskThreads;
 }
 
 /// <summary>
@@ -76,10 +82,11 @@ public static partial class SlangShaders
 
         // The vertex stage: the graph's buffers it reads go after the globals in set 0 (the depth sampler is 0).
         CompiledShader Vertex(string placed, string[]? more = null) => CompileWrapped(pass.Mesh is { } mesh
-                ? WrapMeshDraw(name, placed, pass.Name, mesh, pass.OrderDepth, pass.OneSided)
+                ? MeshDrawWrap.Wrap(name, placed, pass.Name, mesh, pass.OrderDepth, pass.OneSided)
                 : WrapDrawVertex(name, placed, pass.Name, across, down, pass.OrderDepth),
-            pass.Mesh is null ? "xanaduDrawVertex" : "xanaduMeshDraw", pass.Mesh is null ? "vertex" : "mesh", 0, 1,
-            [.. GlobalDefines(1, 0), $"XANADU_FRAME_BINDING={VertexFrameSlot}", "XANADU_FRAME_SET=1", "XANADU_DEPTH_BINDING=0", "XANADU_DEPTH_SET=0", .. more ?? []]);
+            pass.Mesh is null ? "xanaduDrawVertex" : MeshDrawWrap.Entry, pass.Mesh is null ? "vertex" : "mesh", 0, 1,
+            [.. GlobalDefines(1, 0), $"XANADU_FRAME_BINDING={VertexFrameSlot}", "XANADU_FRAME_SET=1", "XANADU_DEPTH_BINDING=0", "XANADU_DEPTH_SET=0", .. more ?? []],
+            task: pass.Mesh?.Task is null ? null : MeshDrawWrap.TaskEntry);
         CompiledShader vertex = Vertex(body);
         CheckNoImages(name, pass.Name, build, vertex, 1);
         int[] vertexBuffers = ReadBuffers(build, vertex);
@@ -131,7 +138,7 @@ public static partial class SlangShaders
             new CompiledShader(fragment.Spirv, fragment.Samplers, fragment.UniformBuffers, fragment.Params, fragment.ParamsSize,
                 Bound(Globals.Count, fragmentBuffers, fragmentReached)) { StackBuffers = fragmentBuffers, Reached = fragmentReached },
             across, down) { Reads = reads, CopiesBuffer = pass.CopiesBuffer, CopiesAt = pass.CopiesAt, Translucent = pass.Translucent, Blend = pass.Blend, CoversBox = pass.CoversBox,
-            Opaque = pass.Opaque, OrderDepth = pass.OrderDepth, Mesh = pass.Mesh is not null };
+            Opaque = pass.Opaque, OrderDepth = pass.OrderDepth, Mesh = pass.Mesh is not null, Task = pass.Mesh?.Task is not null };
         return new CompiledPass(Named(build, p), drawn.Fragment, [], 1, []) { Drawn = drawn };
     }
 
@@ -208,104 +215,6 @@ public static partial class SlangShaders
             }
             """;
     }
-
-    /// <summary>
-    /// A mesh draw's workgroup: each thread calls the draw's function once per corner and triangle it owns, the corner
-    /// starting on the item's middle with its quad as <c>rest</c>; corners leave as a [Draw]'s vertex stage hands them on.
-    /// With <c>counts:</c> the workgroup makes only as many as that function gives (copy set, the same for every thread).
-    /// Triangles join once every corner is placed, so each can be dropped by where its corners went (<see cref="MeshCulling"/>).
-    /// </summary>
-    private static string WrapMeshDraw(string name, string source, string make, (int Corners, int Triangles, string? Counts) mesh, bool orderDepth,
-        bool oneSided)
-    {
-        (int corners, int triangles, string? counts) = mesh;
-        string counted = counts is null ? $"uint2({corners}, {triangles})" : $"min(effect0::{counts}(), uint2({corners}, {triangles}))";
-        string z = orderDepth ? "d.depth" : "(0.5 + 0.5 * d.depth / (abs(d.depth) + 1024.0))";
-        int most = Math.Max(corners, triangles), threads = Math.Min(most, 128);
-        (string imports, string code, string label) = Split(name, source);
-        return $$"""
-            import xanadu.stage;
-            {{imports}}
-            namespace effect0 {
-            #line 1 "{{label}}"
-            {{code}}
-            #line 1 "{{label}} (wrapper)"
-            }
-            #line 1 "{{label}} (wrapper)"
-            struct XanaduDrawQuad { float2 corner; float2 xAxis; float2 yAxis; float2 slice; uint firstCopy; uint pad0; };
-            [[vk::binding(0, 1)]] ConstantBuffer<XanaduDrawQuad> xanaduDrawQuad;
-            struct XanaduDrawVaryings { ItemVaryings item; float3 world : TEXCOORD4; float3 normal : TEXCOORD5; nointerpolation uint triangle : TEXCOORD6; };
-            struct XanaduMeshTriangle { uint id : SV_PrimitiveID; bool culled : SV_CullPrimitive; };
-            groupshared float2 xanaduSpots[{{corners}}];
-            groupshared uint3 xanaduJoined[{{triangles}}];
-            {{MeshCulling(oneSided)}}
-            [shader("mesh")]
-            [numthreads({{threads}}, 1, 1)]
-            [outputtopology("triangle")]
-            void xanaduMeshDraw(uint thread : SV_GroupThreadID, uint3 group : SV_GroupID,
-                OutputVertices<XanaduDrawVaryings, {{corners}}> corners, OutputIndices<uint3, {{triangles}}> triangles,
-                OutputPrimitives<XanaduMeshTriangle, {{triangles}}> faces)
-            {
-                vertexClock();
-                // A workgroup a copy: as instances, or one after another drawn flat.
-                copy = xanaduDrawQuad.firstCopy + group.y + group.x;
-                {{TimelineClock(source, shading: false)}}
-                uint2 xanaduCounts = {{counted}};
-                SetMeshOutputCounts(xanaduCounts.x, xanaduCounts.y);
-                XanaduDrawQuad q = xanaduDrawQuad;
-                float2 middle = q.corner + 0.5 * (q.xAxis + q.yAxis);
-                for (uint k = thread; k < {{most}}; k += {{threads}})
-                {
-                    MeshPart m;
-                    m.thread = k;
-                    m.corner = { middle, float2(0.5), float4(1.0), 0.5 * float2(length(q.xAxis), length(q.yAxis)),
-                        canvasFrom(q.xAxis, q.yAxis, q.corner, float2(0.5)), k, 0.0, float3(0.0), float3(0.0) };
-                    m.triangle = uint3(0);
-                    MeshPart made = effect0::{{make}}(m);
-                    if (k < xanaduCounts.x)
-                    {
-                        ItemVertex d = made.corner;
-                        ItemVaryings o = varyings(d);
-                        o.position.z = q.slice.x + q.slice.y * {{z}};
-                        o.rest = d.position;
-                        o.instance = copy;
-                        XanaduDrawVaryings drawn = { o, d.world, d.normal, k };
-                        corners[k] = drawn;
-                        xanaduSpots[k] = d.position;
-                    }
-                    if (k < xanaduCounts.y)
-                        xanaduJoined[k] = min(made.triangle, uint3(xanaduCounts.x - 1));
-                }
-
-                // Every corner placed: each triangle is dropped where it can show nothing (cull()).
-                GroupMemoryBarrierWithGroupSync();
-                for (uint k = thread; k < xanaduCounts.y; k += {{threads}})
-                {
-                    uint3 t = xanaduJoined[k];
-                    triangles[k] = t;
-                    XanaduMeshTriangle face = { k, xanaduCulled(xanaduSpots[t.x], xanaduSpots[t.y], xanaduSpots[t.z]) };
-                    faces[k] = face;
-                }
-            }
-            """;
-    }
-
-    /// <summary>
-    /// What a mesh draw drops, from its corners in target pixels: a triangle of no area, one whose box misses every
-    /// eighth of a pixel along x or along y (no pixel centre and no 4× MSAA sample can fall in it: those sit on
-    /// eighths), and with <c>[OneSided]</c> one facing away (wound anticlockwise on the y-down target, as the
-    /// shade's <c>frontFacing</c> reads it).
-    /// </summary>
-    private static string MeshCulling(bool oneSided) => $$"""
-        bool xanaduCulled(float2 a, float2 b, float2 c)
-        {
-            float area = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
-            if (area == 0.0{{(oneSided ? " || area < 0.0" : "")}})
-                return true;
-            float2 low = min(a, min(b, c)) * 8.0, high = max(a, max(b, c)) * 8.0;
-            return any(floor(high) < ceil(low));
-        }
-        """;
 
     /// <summary>
     /// The draw's shade, one target an output (<see cref="DrawOutput"/>): its colour, discarded where it adds nothing (the

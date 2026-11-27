@@ -114,9 +114,10 @@ public sealed record BuildPass(string Name, int Threads, BuildExpression? Over, 
 
     /// <summary>
     /// A mesh draw (<c>[MeshDraw(corners, triangles, …)]</c>): the most each workgroup makes, and the function giving a
-    /// workgroup its own counts (<c>counts:</c>, null for the most); its <see cref="Draw"/> is 1 × 1.
+    /// workgroup its own counts (<c>counts:</c>, null for the most), and its task function (<c>task:</c>, null for none:
+    /// a workgroup a copy); its <see cref="Draw"/> is 1 × 1.
     /// </summary>
-    public (int Corners, int Triangles, string? Counts)? Mesh { get; init; }
+    public (int Corners, int Triangles, string? Counts, string? Task)? Mesh { get; init; }
 
     /// <summary>A pixel pass's parameters as written, for its call.</summary>
     public string Signature { get; init; } = "";
@@ -269,6 +270,8 @@ public sealed partial class StackBuild
                 _passes[p] = buffers[count].Type == "uint"
                     ? _passes[p] with { Copies = null, CopiesBuffer = count }
                     : throw new BuildProblem(_passes[p].Start, $"{_passes[p].Name}'s copies come from {named}, so it holds uints: its first is the count.");
+            if (_passes[p] is { CopiesBuffer: >= 0, Mesh.Task: not null })
+                throw new BuildProblem(_passes[p].Start, $"{_passes[p].Name} has a task, so its copies are the most it weighs: a number, not a count on the GPU (its task drops the rest).");
             if (_passes[p].PixelsOver is { } over)
             {
                 int image = Images.ToList().FindIndex(declared => declared.Name == over);

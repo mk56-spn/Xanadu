@@ -13,7 +13,7 @@ internal static class HostLateTickLog
 
     public static void Install()
     {
-        System.Action<string> info = MoonWorks.Logger.LogInfo;
+        Action<string> info = MoonWorks.Logger.LogInfo;
         MoonWorks.Logger.LogInfo = message =>
         {
             if (!IsSmallOverrun(message))
@@ -22,9 +22,9 @@ internal static class HostLateTickLog
     }
 
     /// <summary>"... reduced from {accumulated} ms to {max} ms": true when accumulated − max is under the threshold.</summary>
-    internal static bool IsSmallOverrun(string message)
+    private static bool IsSmallOverrun(string message)
     {
-        if (!message.StartsWith(Prefix, System.StringComparison.Ordinal))
+        if (!message.StartsWith(Prefix, StringComparison.Ordinal))
             return false;
         string[] parts = message[Prefix.Length..].Split(' ');
         // parts: {accumulated} ms to {max} ms

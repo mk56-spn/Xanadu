@@ -408,6 +408,10 @@ public static float dt = 0.0;
 /// count a pass wrote on the GPU).
 public static uint copy = 0;
 
+/// Which of its copy's mesh workgroups a mesh draw with `task:` is on: 0 up to what the task gave
+/// that copy, less than 256. 0 everywhere else.
+public static uint launch = 0;
+
 /// Which triangle of a draw's grid the pixel is on (its first corner's number / 3), set in a
 /// draw's shade: with `copy`, one triangle of a mesh pool's page. 0 everywhere else.
 public static uint drawnTriangle = 0;
