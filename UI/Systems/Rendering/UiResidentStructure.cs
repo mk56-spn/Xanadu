@@ -9,16 +9,17 @@ using Position = Xanadu.Core.Position;
 namespace Xanadu.Ui.Systems.Rendering;
 
 /// <summary>
-/// What of an entity <see cref="UiResidentSync"/> sends: whether it is drawn, the node it gets, and which changes to it
-/// are structure (a restructure next frame) rather than values (sent by the scan) or paint state (<see cref="UiNodePaint"/>).
+/// What of an entity <see cref="UiResidentSync"/> sends: whether it is drawn, the row it gets, and which changes to it
+/// are structure (a restructure next frame) rather than values (mirrored components, <see cref="UiMirror"/>) or paint
+/// state (<see cref="UiNodePaint"/>).
 /// </summary>
 internal static class UiResidentStructure
 {
-    /// <summary>Components whose arrival or leaving is structure.</summary>
+    /// <summary>Components whose arrival or leaving is structure; mirrored ones (<see cref="UiMirror"/>) aren't.</summary>
     public static readonly HashSet<Type> Components =
     [
         typeof(Layer), typeof(VisualItem), typeof(Drawable), typeof(Rectangle), typeof(Position), typeof(Text),
-        typeof(DropdownOption), typeof(UiContainer), typeof(UiRotation), typeof(UiPose), typeof(UiTweens), typeof(Opacity),
+        typeof(DropdownOption),
     ];
 
     /// <summary>Components whose value (not just presence) is structure: the z of layers and loose entities.</summary>
@@ -27,33 +28,19 @@ internal static class UiResidentStructure
     /// <summary>Tags that hide a subtree or move an entity's z.</summary>
     public static readonly Tags Tags = MakeTags();
 
-    /// <summary>A layer's components: under the mount, unplaced, its fade.</summary>
-    public static void SendLayer(IResidentTree tree, UiResidentSlots slots, int slot, Entity layer)
+    /// <summary>A layer's row: under the mount, taking no pointer; its fade is its <see cref="Opacity"/>, mirrored.</summary>
+    public static void SendLayer(IResidentTree tree, UiResidentSlots slots, int slot)
     {
         slots.SendParent(tree, slot, ResidentTree.NoParent);
-        slots.SendPlace(tree, slot, Transform2D.Identity);
-        slots.SendFade(tree, slot, layer.TryGetComponent(out Opacity fade) ? fade.Value : 1f);
-        slots.SendCut(tree, slot, null);
-        slots.SendHitBox(tree, slot, null);
+        slots.SendTakesInput(slot, false);
     }
 
-    /// <summary>A drawn entity's components: its parent row, place, fade, the cut it gives its children, its hit box.</summary>
+    /// <summary>A drawn entity's row: its parent row and whether the pointer lands on it; the rest is mirrored components.</summary>
     public static void SendEntity(IResidentTree tree, UiResidentSlots slots, int slot, Entity entity, int parent)
     {
         slots.SendParent(tree, slot, parent);
-        slots.SendPlace(tree, slot, UiTransform.Local(entity, entity.GetComponent<Position>().Value));
-        slots.SendFade(tree, slot, Math.Clamp(UiTween.Pose(entity).Opacity, 0f, 1f));
-        slots.SendCut(tree, slot, Cut(entity));
-        slots.SendHitBox(tree, slot, HitBox(entity));
+        slots.SendTakesInput(slot, TakesInput(entity));
     }
-
-    /// <summary>The cut a clipping container gives its children: its box, in its own space.</summary>
-    public static Rect2? Cut(Entity entity) =>
-        entity.TryGetComponent(out UiContainer container) && container.Clip ? entity.GetComponent<Rectangle>().Bounds : null;
-
-    /// <summary>Where the pointer lands on it: its box, when it takes input and isn't greyed out.</summary>
-    public static Rect2? HitBox(Entity entity) =>
-        TakesInput(entity) && entity.TryGetComponent(out Rectangle rect) ? rect.Bounds : null;
 
     /// <summary>Whether the pointer can land on it: it takes input and isn't greyed out.</summary>
     public static bool TakesInput(Entity entity) => entity.Tags.Has<TakesInput>() && !entity.Tags.Has<UiDisabled>();

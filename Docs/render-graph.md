@@ -980,9 +980,30 @@ Stage 1 had bolted the hit fields onto one fat `TreeNode`; it is now cut the ECS
   boxes, tags, ranks; writes `hits`), then `expand` and the draws. The graph orders them by what they read and write.
 - **Stale hits** are judged on the host: a row given out again after the frame a hit tested names nothing
   (`HostResidentTree.HeldSince`), so generations left the UI side.
-- **Not yet generic:** the sync still maps each component to its column by hand. The next step is the mirror proper:
-  a component marked as mirrored gets its column and its sends from Friflo's own events, and components a GPU system
-  writes come back down. Layout needs it (Position, Rectangle, UiContainer, UiFlex as columns).
+- **Not yet generic** then: the sync mapped each component to its column by hand. Step 2 below.
+
+### Step 2: the mirror (done 2026-11-27)
+
+Every column has one owner, and data crosses only when the other side reads it:
+
+- **CPU-owned, sent up:** what the UI authors. A mirrored component is one declaration (`IMirrored<TComponent, TValue>`
+  in `UI/Systems/Rendering/UiMirrored.cs`: its list, its rest value, its value as the GPU wants it); `UiMirror` gives
+  each one a column in the tree (`IResidentTree.Column`, made on first asking, a row at rest until set), scans its
+  component's chunks every frame against what it last sent (layout and tweens write through `ref`, which raises no
+  event), and puts a row back to rest when the component is taken off (Friflo's own event). Mirrored today:
+  `Position`, `Rectangle`, `UiRotation`, `UiPose`, `UiTweens` (played out), `Opacity`, `UiContainer.Clip`. The
+  takes-input flag comes from tags, so tag events send it. Names in `ResidentColumns`.
+- **GPU-owned, stays there:** what systems compute. `compose` makes each row's local place and fade from its
+  components (the CPU's `UiTransform.Local`, now on the GPU), `place` propagates them down the tree, as a transform
+  system does; hits read the boxes and the flag. `places`, `fades`, `cuts` and `hitBoxes` are gone: they were
+  composed on the CPU.
+- **Read back only on demand:** a GPU-owned value comes down only for the entities a CPU system queries, marked by a
+  tag (e.g. `ReadsBox`), so tens of rows come back, not thousands. Nothing needs it until layout's outputs become
+  GPU-owned; hits are already this shape (one value, to the pointer entity).
+- **SDL_GPU's 8 buffers a pass** (without the device layer) is what keeps systems small: one fat `place` reading every
+  component touched 11, so it split into `compose` and `place`. That pressure pushes the same way the ECS does.
+- **Foreign rows** (materials, particles) are placed on the CPU from the host's copy of the columns
+  (`ForeignPlace`), composing as `compose` and `place` do. Once layout is the GPU's they read their places back.
 
 ### Stage 2: layout (next)
 

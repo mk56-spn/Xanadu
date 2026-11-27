@@ -1,6 +1,9 @@
-// The place system: every row of a drawn tree placed in its tree's space by its ancestors, as the CPU walk did: their
-// places composed down from the top, their fades multiplied, and the cuts the clipping ones give their children met.
-// Reads parents, places, fades, cuts and rowTags; writes worldPlaces, which resolve and hits read.
+// Two systems, as a transform is on the CPU: `compose` makes each row's local place from its components (position,
+// group pose, turn, tweens) and its fade (reads positions, groupPoses, turns, tweenPoses, boxes, opacities; writes
+// locals); `place` puts every row of a drawn tree in its tree's space, its ancestors' locals composed down from the
+// top, their fades multiplied and the cuts the clipping ones give their children met (reads parents, locals, clips,
+// boxes; writes worldPlaces, which resolve and hits read). Rendering/ForeignPlace.cs does the same on the CPU for the
+// rows the stack can't draw: the two must compose alike.
 
 /// A 2D place: two axes and an origin (Transform2D).
 struct Affine
@@ -45,6 +48,40 @@ float4 pixelCut(float4 pixels, float4 box)
     return float4(max(pixels.xy, snapped.xy), min(pixels.zw, snapped.zw));
 }
 
+/// A turn about the origin.
+Affine turned(float radians)
+{
+    float c = cos(radians), s = sin(radians);
+    return Affine(float4(c, s, -s, c), float2(0, 0));
+}
+
+/// Its tweens' pose: scaled and turned about `pivot`, then slid (TweenPose.Around).
+Affine tweened(TweenPose pose, float2 pivot)
+{
+    float c = cos(pose.turnFade.x), s = sin(pose.turnFade.x);
+    float2 x = float2(c, s) * pose.offsetScale.z;
+    float2 y = float2(-s, c) * pose.offsetScale.w;
+    return Affine(float4(x, y), pivot + pose.offsetScale.xy - (x * pivot.x + y * pivot.y));
+}
+
+/// Every row in its parent's space, from its components: slid, posed as its group, turned, then its tweens about its
+/// box's centre (UiTransform.Local); its fade is its opacity times its tweens'. Waste rows too: cheaper than asking.
+[Pass(over: rowCount)]
+void compose(uint row)
+{
+    TweenPose tween = tweenPoses[row];
+    float4 box = boxes[row];
+    Place group = groupPoses[row];
+    Affine local = Affine(float4(1, 0, 0, 1), positions[row])
+        .then(Affine(group.basis, group.origin.xy))
+        .then(turned(turns[row]))
+        .then(tweened(tween, (box.xy + box.zw) * 0.5));
+    Place at;
+    at.basis = local.basis;
+    at.origin = float4(local.origin, opacities[row] * tween.turnFade.y, 0);
+    locals[row] = at;
+}
+
 static const uint MaxDepth = 64;
 
 /// The row's tree, when it is drawn this frame and the row is one of its own (not waste of an older range).
@@ -82,11 +119,11 @@ void place(uint row)
     for (int k = int(depth) - 1; k >= 0; k--)
     {
         uint a = first + chain[k];
-        world = world.then(Affine(places[a].basis, places[a].origin.xy));
-        alpha *= fades[a];
-        if ((rowTags[a] & RowClips) != 0)
+        world = world.then(Affine(locals[a].basis, locals[a].origin.xy));
+        alpha *= locals[a].origin.z;
+        if (clips[a] != 0)
         {
-            float4 own = world.bounds(cuts[a]);
+            float4 own = world.bounds(boxes[a]);
             if ((flags & WorldCut) == 0)
                 cut = own;
             else if (!cutInto(cut, own))
@@ -95,10 +132,10 @@ void place(uint row)
         }
     }
 
-    world = world.then(Affine(places[row].basis, places[row].origin.xy));
+    world = world.then(Affine(locals[row].basis, locals[row].origin.xy));
     WorldPlace at;
     at.basis = world.basis;
-    at.origin = float4(world.origin, alpha * fades[row], 0);
+    at.origin = float4(world.origin, alpha * locals[row].origin.z, 0);
     at.cut = cut;
     at.flags = uint4(flags, 0, 0, 0);
     worldPlaces[row] = at;

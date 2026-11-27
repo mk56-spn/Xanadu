@@ -17,11 +17,11 @@ namespace Xanadu.Ui.Systems.Rendering;
 /// Two speeds. <b>Structure</b> (which entities draw, their parents, z and
 /// order) changes only through Friflo's own events: tags, components added or
 /// removed, children, entities made or deleted; any of them marks a restructure,
-/// the one full walk, done the next frame. <b>Values</b> (positions, poses, tween
-/// fades, layer fades, container clips) are written through <c>ref</c> by
-/// layout and tweens, which raises no event, so every frame a flat scan over
-/// the component chunks compares them with what was last sent and sends only
-/// the differences.
+/// the one full walk, done the next frame. <b>Values</b> are mirrored components
+/// (<see cref="UiMirror"/>), a GPU column each, which the canvas stack's systems
+/// compose (Docs/render-graph.md "UI layout and hits on the GPU"): written through
+/// <c>ref</c> by layout and tweens, which raises no event, so every frame each
+/// column scans its chunks against what it last sent.
 /// </remarks>
 internal sealed class UiResidentSync
 {
@@ -38,7 +38,8 @@ internal sealed class UiResidentSync
 
     private int _stamp;
     private readonly UiResidentSlots _slots = new();
-    private readonly UiResidentScan _scan;
+    private readonly UiMirror _mirror;
+    private readonly ArchetypeQuery<UiMaterial, VisualItem> _materials;
 
     private readonly List<Entity> _layerOrder = [];
     private readonly Dictionary<int, List<Entity>> _loose = [];
@@ -54,7 +55,9 @@ internal sealed class UiResidentSync
         _layers = store.Query<Layer, VisualItem>();
         _drawn = store.Query<Rectangle, Drawable, VisualItem, Position>();
         _drawnAll = store.Query<Rectangle, Drawable, VisualItem, Position>().WithDisabled();
-        _scan = new UiResidentScan(store, _slots);
+        _mirror = new UiMirror(store, _slots);
+        _slots.Mirror = _mirror;
+        _materials = store.Query<UiMaterial, VisualItem>();
 
         store.OnTagsChanged += changed =>
         {
@@ -83,6 +86,8 @@ internal sealed class UiResidentSync
         if (_tree != tree)
         {
             _tree = tree;
+            _slots.Bind(tree);
+            _mirror.Bind(tree);
             _restructure = true;
         }
 
@@ -101,11 +106,10 @@ internal sealed class UiResidentSync
             _restructure = false;
             Restructure(tree);
         }
-        else
-        {
-            timing.Begin(MountStep.Scan);
-            _scan.Scan(tree);
-        }
+
+        timing.Begin(MountStep.Scan);
+        _mirror.Scan();
+        _materials.Each(new SendMaterials());
 
         Repaint(tree);
         Point(tree);
@@ -140,7 +144,7 @@ internal sealed class UiResidentSync
             ResidentPaint was = _slots.Paint[slot];
             _slots.SendPaint(tree, slot, UiNodePaint.Next(entity, was, was.Theme));
             if (!entity.IsNull && !entity.HasComponent<Layer>())
-                _slots.SendHitBox(tree, slot, UiResidentStructure.HitBox(entity));
+                _slots.SendTakesInput(slot, UiResidentStructure.TakesInput(entity));
         }
 
         _repaint.Clear();
@@ -174,7 +178,7 @@ internal sealed class UiResidentSync
             int z = layer.GetComponent<Layer>().ZIndex;
             uint theme = UiNodePaint.ThemeOf(layer, 0);
             int slot = Place(tree, layer, z, theme);
-            UiResidentStructure.SendLayer(tree, _slots, slot, layer);
+            UiResidentStructure.SendLayer(tree, _slots, slot);
             foreach (Entity child in layer.ChildEntities)
                 Walk(tree, child, slot, z, slot, z, theme);
 
@@ -238,6 +242,12 @@ internal sealed class UiResidentSync
         _order.Add(slot);
         _z.Add(z);
         return slot;
+    }
+
+    private readonly struct SendMaterials : IEach<UiMaterial, VisualItem>
+    {
+        public void Execute(ref UiMaterial material, ref VisualItem visual) =>
+            CanvasServer.Current.SetMaterial(visual.Value, material.Material);
     }
 
     private readonly record struct CollectLayers(EntityStore Store, List<Entity> Into) : IEachEntity<Layer, VisualItem>

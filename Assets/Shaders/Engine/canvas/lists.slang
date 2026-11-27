@@ -36,7 +36,7 @@ struct Placing
 struct Place
 {
     float4 basis;
-    float4 origin;  // xy, unused
+    float4 origin;  // xy, then a fade where `locals` keeps one
 };
 
 /// A row's canvas item: its own place, tint and cut, and its primitives in the pool.
@@ -47,6 +47,13 @@ struct Item
     float4 tint;    // modulate times self modulate
     float4 clip;    // its own cut, in its space (RowItemClips)
     uint4 pool;     // first in the pool, count, unused
+};
+
+/// Tweens played out: offset and scale, then turn and fade (ResidentTween).
+struct TweenPose
+{
+    float4 offsetScale;
+    float4 turnFade;
 };
 
 /// Written by `place`: a row placed in its tree's space by its ancestors.
@@ -94,22 +101,37 @@ struct TreeMount
 [Host] List<uint> slots;
 /// The row it hangs under, in its tree (NoParent: under the mount).
 [Host] List<uint> parents;
-[Host] List<Place> places;
-/// Multiplies its alpha and its subtree's.
-[Host] List<float> fades;
-/// The cut it gives its children, in its own space: min x, y, max x, y (RowClips).
-[Host] List<float4> cuts;
-/// RowClips, RowItemClips, RowHidden, RowTakesInput.
+/// RowItemClips, RowHidden.
 [Host] List<uint> rowTags;
 [Host] List<Item> items;
 /// Theme, state, hover start, press start (float bits): ResidentPaint.
 [Host] List<uint4> rowPaints;
-/// Where the pointer lands on it, in its own space: min x, y, max x, y (RowTakesInput).
-[Host] List<float4> hitBoxes;
+
+// The UI's components, mirrored (UI/Systems/Canvas/ResidentColumns.cs): the CPU owns them, the systems compose them.
+
+/// Position: where it sits in its parent.
+[Host] List<float2> positions;
+/// Rectangle, in its own space: min x, y, max x, y. What it cuts its children to and where the pointer lands on it.
+[Host] List<float4> boxes;
+/// UiRotation: its own turn, about its origin.
+[Host] List<float> turns;
+/// UiPose: a group's pose, between its slide and its turn.
+[Host] List<Place> groupPoses;
+/// UiTweens played out: their pose about its box's centre, and their fade.
+[Host] List<TweenPose> tweenPoses;
+/// Opacity: multiplies its alpha and its subtree's.
+[Host] List<float> opacities;
+/// UiContainer.Clip: 1 when it cuts its children to its box.
+[Host] List<uint> clips;
+/// The TakesInput tag, unless greyed out: 1 when the pointer can land on it.
+[Host] List<uint> takesInput;
+
 /// Its place in its tree's paint order: z, then walk order.
 [Host] List<uint> ranks;
 /// Its tree.
 [Host] List<uint> owners;
+/// Written by `compose`: each row in its parent's space, its fade in origin.z.
+List<Place> locals;
 List<WorldPlace> worldPlaces;
 [Host] List<TreeEntry> entries;
 [Host] List<uint> runSlots;
@@ -144,7 +166,7 @@ List<Drawn> opaque;
 [Default(1)] uniform uint paintStride;
 
 static const uint NoParent = 0xFFFFFFFF;
-static const uint RowClips = 1, RowItemClips = 2, RowHidden = 4, RowTakesInput = 8;
+static const uint RowItemClips = 2, RowHidden = 4;
 static const uint WorldCut = 1, WorldGone = 2;
 static const uint NoSlot = 0xFFFFFFFF;
 static const uint AllowOpaque = 1, ResidentSlots = 2;

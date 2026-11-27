@@ -171,10 +171,10 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
         _mounts.Clear();
         CollectionsMarshal.SetCount(_mounts, (int)_nextIndex);
         CollectionsMarshal.AsSpan(_mounts).Clear();
-        var send = new SendTrees(_frame, lists, (uint)cpuInstances, _pieces, _mounts, _stores);
+        var send = new SendTrees(_frame, lists, (uint)cpuInstances, _pieces, _mounts, _rowLists, _stores);
         _stores = _trees.Each(send).Stores;
 
-        foreach (string column in RowLists)
+        foreach (string column in _rowLists)
             lists.Size(column, (int)_stores.Rows);
         lists.Size("entries", (int)_stores.Entries);
         lists.Size("runSlots", (int)_stores.RunSlots);
@@ -215,9 +215,8 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
         }
     }
 
-    /// <summary>The canvas stack's lists with a row per resident entity: the columns, and what the place system writes.</summary>
-    private static readonly string[] RowLists =
-        ["parents", "places", "fades", "cuts", "rowTags", "items", "rowPaints", "hitBoxes", "ranks", "owners", "worldPlaces"];
+    /// <summary>The canvas stack's lists with a row per resident entity: what the compose and place systems write, and every tree's columns.</summary>
+    private readonly HashSet<string> _rowLists = ["locals", "worldPlaces"];
 
     /// <summary>A list's data set whole, and its length to match.</summary>
     private static void Set<T>(HostLists lists, string name, ReadOnlySpan<T> data) where T : unmanaged
@@ -291,7 +290,7 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
     }
 
     private struct SendTrees(long frame, HostLists lists, uint instanceBase, List<Piece> pieces, List<Mount> mounts,
-        Stores stores) : IEach<ResidentGpu>
+        HashSet<string> rowLists, Stores stores) : IEach<ResidentGpu>
     {
         public Stores Stores = stores;
 
@@ -308,6 +307,9 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
             bool rowsMoved = Fit(ref gpu.Rows, tree.SlotCount, ref Stores.Rows, ref Stores.Waste);
             tree.WriteItems();
             tree.Rows.Send(lists, gpu.Rows.Base, tree.SlotCount, rowsMoved);
+            IReadOnlyList<IResidentColumn> columns = tree.Rows.Columns;
+            for (int i = 0; i < columns.Count; i++)
+                rowLists.Add(columns[i].Name);
 
             bool entriesMoved = Fit(ref gpu.Entries, tree.Entries.Count, ref Stores.Entries, ref Stores.Waste);
             bool slotsMoved = Fit(ref gpu.RunSlots, tree.RunSlots.Count, ref Stores.RunSlots, ref Stores.Waste);

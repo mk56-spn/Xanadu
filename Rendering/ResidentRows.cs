@@ -4,22 +4,6 @@ using Xanadu.Ui.Systems.Canvas;
 
 namespace Xanadu.Rendering;
 
-/// <summary>A row's place in its parent's space, as the canvas stack's <c>Place</c>.</summary>
-[StructLayout(LayoutKind.Sequential)]
-internal struct GpuPlace
-{
-    public Vector4 Basis, Origin;
-
-    public static GpuPlace Of(in Transform2D t) => new()
-    {
-        Basis = new Vector4(t.X.X, t.X.Y, t.Y.X, t.Y.Y),
-        Origin = new Vector4(t.Origin.X, t.Origin.Y, 0, 0),
-    };
-
-    public readonly Transform2D Transform =>
-        new(new Vector2(Basis.X, Basis.Y), new Vector2(Basis.Z, Basis.W), new Vector2(Origin.X, Origin.Y));
-}
-
 /// <summary>A row's canvas item, as the canvas stack's <c>Item</c>: its own place, tint and cut, and its pool range.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct GpuItem
@@ -30,24 +14,47 @@ internal struct GpuItem
 
 /// <summary>
 /// A resident tree's rows on the GPU, a column per component (Docs/render-graph.md "UI layout and hits on the GPU"):
-/// what the mount set (parent, place, fade, cut, paint, hit box) and what the host adds (its item, its tags, its rank
-/// in paint order, its tree). The canvas stack's systems read them; only the rows that changed go up.
+/// what the host owns (its parent, item, tags, paint, rank in paint order, tree) and the columns the mount mirrors its
+/// components into (<see cref="ResidentColumns"/>), made when it first asks. The canvas stack's systems read them;
+/// only the rows that changed go up.
 /// </summary>
 internal sealed class ResidentRows
 {
     public const uint NoParent = 0xFFFFFFFF;
-    public const uint Clips = 1, ItemClips = 2, Hidden = 4, TakesInput = 8;
+    public const uint ItemClips = 2, Hidden = 4;
 
-    public readonly ResidentColumn<uint> Parents = new("parents");
-    public readonly ResidentColumn<GpuPlace> Places = new("places");
-    public readonly ResidentColumn<float> Fades = new("fades");
-    public readonly ResidentColumn<Vector4> Cuts = new("cuts");
-    public readonly ResidentColumn<uint> Tags = new("rowTags");
+    public readonly ResidentColumn<uint> Parents = new("parents", NoParent);
+    public readonly ResidentColumn<uint> Tags = new("rowTags", Hidden);
     public readonly ResidentColumn<GpuItem> Items = new("items");
-    public readonly ResidentColumn<GpuPaint> Paints = new("rowPaints");
-    public readonly ResidentColumn<Vector4> HitBoxes = new("hitBoxes");
+    public readonly ResidentColumn<GpuPaint> Paints = new("rowPaints", GpuPaint.Rest);
     public readonly ResidentColumn<uint> Ranks = new("ranks");
     public readonly ResidentColumn<uint> Owners = new("owners");
+
+    private readonly List<IResidentColumn> _columns;
+    private readonly Dictionary<string, IResidentColumn> _mirrored = [];
+    private int _size;
+
+    public ResidentRows() => _columns = [Parents, Tags, Items, Paints, Ranks, Owners];
+
+    /// <summary>Every column, the mirrored ones included.</summary>
+    public IReadOnlyList<IResidentColumn> Columns => _columns;
+
+    /// <summary>The mirrored column <paramref name="name"/>, made (every row at <paramref name="rest"/>) on first asking.</summary>
+    public ResidentColumn<T> Column<T>(string name, T rest) where T : unmanaged
+    {
+        if (_mirrored.TryGetValue(name, out IResidentColumn? had))
+            return (ResidentColumn<T>)had;
+
+        var column = new ResidentColumn<T>(name, rest);
+        column.Grow(_size);
+        _mirrored[name] = column;
+        _columns.Add(column);
+        return column;
+    }
+
+    /// <summary>A mirrored column's value at <paramref name="row"/>; <paramref name="rest"/> when the mount never made it.</summary>
+    public T Get<T>(string name, int row, T rest) where T : unmanaged =>
+        _mirrored.TryGetValue(name, out IResidentColumn? column) ? ((ResidentColumn<T>)column)[row] : rest;
 
     /// <summary>Rows whose item record is built again from their item when the frame sends.</summary>
     private readonly List<int> _items = [];
@@ -55,44 +62,20 @@ internal sealed class ResidentRows
 
     public void Grow(int size)
     {
-        Parents.Grow(size);
-        Places.Grow(size);
-        Fades.Grow(size);
-        Cuts.Grow(size);
-        Tags.Grow(size);
-        Items.Grow(size);
-        Paints.Grow(size);
-        HitBoxes.Grow(size);
-        Ranks.Grow(size);
-        Owners.Grow(size);
+        _size = Math.Max(_size, size);
+        foreach (IResidentColumn column in _columns)
+            column.Grow(size);
         if (_itemMarked.Length < size)
             Array.Resize(ref _itemMarked, size);
     }
 
-    /// <summary>A row as <see cref="IResidentTree.Add"/> leaves it, owned by tree <paramref name="tree"/>.</summary>
+    /// <summary>A row as <see cref="IResidentTree.Add"/> leaves it, owned by tree <paramref name="tree"/>: every column at rest.</summary>
     public void Reset(int row, uint tree)
     {
-        Parents.Set(row, NoParent);
-        Places.Set(row, GpuPlace.Of(Transform2D.Identity));
-        Fades.Set(row, 1f);
-        Cuts.Set(row, default);
-        Tags.Set(row, Hidden);
-        Paints.Set(row, GpuPaint.Rest);
-        HitBoxes.Set(row, default);
+        foreach (IResidentColumn column in _columns)
+            column.Reset(row);
         Owners.Set(row, tree);
         TouchItem(row);
-    }
-
-    public void SetCut(int row, Rect2? cut)
-    {
-        Cuts.Set(row, cut is { } c ? new Vector4(c.Position.X, c.Position.Y, c.End.X, c.End.Y) : default);
-        Tag(row, Clips, cut is not null);
-    }
-
-    public void SetHitBox(int row, Rect2? box)
-    {
-        HitBoxes.Set(row, box is { } b ? new Vector4(b.Position.X, b.Position.Y, b.End.X, b.End.Y) : default);
-        Tag(row, TakesInput, box is not null);
     }
 
     private void Tag(int row, uint tag, bool on)
@@ -145,15 +128,7 @@ internal sealed class ResidentRows
     /// <summary>Every column's changed rows into the stack's lists from <paramref name="first"/>; all of them when the range moved.</summary>
     public void Send(HostLists lists, uint first, int rows, bool whole)
     {
-        Parents.Send(lists, first, rows, whole);
-        Places.Send(lists, first, rows, whole);
-        Fades.Send(lists, first, rows, whole);
-        Cuts.Send(lists, first, rows, whole);
-        Tags.Send(lists, first, rows, whole);
-        Items.Send(lists, first, rows, whole);
-        Paints.Send(lists, first, rows, whole);
-        HitBoxes.Send(lists, first, rows, whole);
-        Ranks.Send(lists, first, rows, whole);
-        Owners.Send(lists, first, rows, whole);
+        foreach (IResidentColumn column in _columns)
+            column.Send(lists, first, rows, whole);
     }
 }

@@ -23,8 +23,7 @@ public record struct ResidentPaint(uint Theme, uint State, float HoverAt, float 
 public interface IResidentTree
 {
     /// <summary>
-    /// A new row drawing <paramref name="item"/>. Its components start empty: under the mount, at the origin, unfaded,
-    /// cutting nothing, at rest in theme 0, not taking the pointer.
+    /// A new row drawing <paramref name="item"/>: under the mount, at rest in theme 0, and every column at its rest.
     /// </summary>
     int Add(Handle item);
 
@@ -33,20 +32,14 @@ public interface IResidentTree
     /// <summary>The row it hangs under, or <see cref="ResidentTree.NoParent"/> for straight under the mount.</summary>
     void SetParent(int slot, int parent);
 
-    /// <summary>Its place in its parent's space.</summary>
-    void SetPlace(int slot, in Transform2D local);
-
-    /// <summary>Multiplies its alpha and its subtree's.</summary>
-    void SetFade(int slot, float opacity);
-
-    /// <summary>The cut it gives its children, in its own space; null cuts nothing.</summary>
-    void SetCut(int slot, Rect2? cut);
-
     /// <summary>The theme and state its paints resolve with (<see cref="Xanadu.Ui.Ecs.Ui.UiPaint"/>).</summary>
     void SetPaint(int slot, in ResidentPaint paint);
 
-    /// <summary>Where the pointer lands on it, in its own space; null lets the pointer through.</summary>
-    void SetHitBox(int slot, Rect2? box);
+    /// <summary>
+    /// The tree's column <paramref name="name"/> (<see cref="ResidentColumns"/>), made on first asking: every row has a
+    /// value in it, <paramref name="rest"/> until set. The mount's mirror fills the columns of the components it mirrors.
+    /// </summary>
+    ResidentColumn<T> Column<T>(string name, T rest) where T : unmanaged;
 
     /// <summary>
     /// The slots that draw, in walk order (a parent before its subtree), each

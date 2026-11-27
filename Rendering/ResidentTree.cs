@@ -109,9 +109,8 @@ internal sealed class HostResidentTree(CanvasTree canvas) : IResidentTree
         }
 
         _items[slot] = null;
-        // A freed row neither draws nor takes the pointer.
+        // A freed row neither draws nor takes the pointer: hidden, once its record goes again.
         Rows.TouchItem(slot);
-        Rows.SetHitBox(slot, null);
         PlanDirty = true;
     }
 
@@ -124,15 +123,9 @@ internal sealed class HostResidentTree(CanvasTree canvas) : IResidentTree
 
     public void SetParent(int slot, int parent) => Rows.Parents.Set(slot, parent < 0 ? ResidentRows.NoParent : (uint)parent);
 
-    public void SetPlace(int slot, in Transform2D local) => Rows.Places.Set(slot, GpuPlace.Of(local));
-
-    public void SetFade(int slot, float opacity) => Rows.Fades.Set(slot, opacity);
-
-    public void SetCut(int slot, Rect2? cut) => Rows.SetCut(slot, cut);
-
     public void SetPaint(int slot, in ResidentPaint paint) => Rows.Paints.Set(slot, GpuPaint.Of(paint));
 
-    public void SetHitBox(int slot, Rect2? box) => Rows.SetHitBox(slot, box);
+    public ResidentColumn<T> Column<T>(string name, T rest) where T : unmanaged => Rows.Column(name, rest);
 
     public void SetOrder(ReadOnlySpan<int> slots, ReadOnlySpan<int> z)
     {

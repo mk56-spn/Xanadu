@@ -1,20 +1,35 @@
 using System.Collections.Generic;
-using Xanadu.Ui.Systems.Canvas;
 
-namespace Xanadu.Rendering;
+namespace Xanadu.Ui.Systems.Canvas;
+
+/// <summary>A column of a resident tree's rows, whatever its type: grown with the rows, reset when a row is given out, sent once a frame.</summary>
+public interface IResidentColumn
+{
+    string Name { get; }
+
+    void Grow(int size);
+
+    /// <summary>The row as a new one starts: the column's rest value.</summary>
+    void Reset(int row);
+
+    /// <summary>The changed rows into the list from <paramref name="first"/>, in runs; every row up to <paramref name="rows"/> when <paramref name="whole"/>.</summary>
+    void Send(HostLists lists, uint first, int rows, bool whole);
+}
 
 /// <summary>
 /// One component column of a resident tree's rows (Docs/render-graph.md "UI layout and hits on the GPU"): its value
 /// per row, kept on the CPU too, and the rows that changed since the GPU last heard, sent as runs of neighbours into
-/// the canvas stack's list of the same name.
+/// the canvas stack's list of the same name. A new row starts at <paramref name="rest"/>.
 /// </summary>
-internal sealed class ResidentColumn<T>(string name) where T : unmanaged
+public sealed class ResidentColumn<T>(string name, T rest = default) : IResidentColumn where T : unmanaged
 {
     private T[] _values = [];
     private bool[] _marked = [];
     private readonly List<int> _changed = [];
 
     public string Name => name;
+
+    public T Rest => rest;
 
     public T this[int row] => _values[row];
 
@@ -27,15 +42,18 @@ internal sealed class ResidentColumn<T>(string name) where T : unmanaged
         _changed.Add(row);
     }
 
+    public void Reset(int row) => Set(row, rest);
+
     public void Grow(int size)
     {
         if (_values.Length >= size)
             return;
-        Array.Resize(ref _values, size);
-        Array.Resize(ref _marked, size);
+        int old = _values.Length;
+        Array.Resize(ref _values, Math.Max(size, old * 2));
+        Array.Resize(ref _marked, _values.Length);
+        _values.AsSpan(old).Fill(rest);
     }
 
-    /// <summary>The changed rows into the list from <paramref name="first"/>, in runs; every row up to <paramref name="rows"/> when <paramref name="whole"/>.</summary>
     public void Send(HostLists lists, uint first, int rows, bool whole)
     {
         if (whole)
