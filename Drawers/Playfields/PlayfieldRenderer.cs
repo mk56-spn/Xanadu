@@ -43,6 +43,7 @@ public static partial class PlayfieldRenderer
                 DrawPlayer(canvas, rid, entities, view);
             });
         DrawTransport(canvas, rid, frame ?? field, playhead);
+        DrawTimingBar(canvas, rid, entities, frame ?? field, playhead.ShownMs);
     }
 
     /// <summary>The frame's width in playfield units; the view scales it, within <see cref="FrameMinPixels"/> and <see cref="FrameMaxPixels"/>.</summary>

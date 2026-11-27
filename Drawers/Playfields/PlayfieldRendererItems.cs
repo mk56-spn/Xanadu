@@ -36,7 +36,9 @@ public static partial class PlayfieldRenderer
     {
         DrawFloor(canvas, rid, frame.View, frame.Playfield);
         DrawDecos(canvas, rid, entities, frame);
-        DrawChords(canvas, rid, entities, frame.View, frame.Playfield, frame.Playhead.ShownMs);
+        // Chords and the dashes sliding down them only show in the editor for now: play times them on the timing bar.
+        if (frame.Editor)
+            DrawChords(canvas, rid, entities, frame.View, frame.Playfield, frame.Playhead.ShownMs);
         DrawDrafts(canvas, rid, entities, frame);
         DrawDashStops(canvas, rid, entities, frame);
         DrawPads(canvas, rid, entities, frame);
@@ -72,7 +74,8 @@ public static partial class PlayfieldRenderer
             return;
         }
 
-        DrawNote(notes, entity, frame.View, frame.Playhead, frame.SelectedNote);
+        if (frame.Editor || !entity.GetComponent<Note>().IsDash)
+            DrawNote(notes, entity, frame.View, frame.Playhead, frame.SelectedNote);
     }
 
     private readonly struct DrawPops(IRectCanvas canvas, Handle rid, EntityStore store, Rect2 field) : IEachEntity<NotePop>

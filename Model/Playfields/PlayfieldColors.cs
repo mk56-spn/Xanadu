@@ -36,6 +36,11 @@ public static class PlayfieldColors
     /// <summary>The colour of wall notes.</summary>
     public static readonly Color WallNoteColor = new(0.55f, 0.95f, 0.85f);
 
+    /// <summary>The timing bar's strip, a missed note on it, and the edge round each note on it.</summary>
+    public static readonly Color TimingBarFill = new(0.05f, 0.06f, 0.09f, 0.85f);
+    public static readonly Color TimingBarMissed = new(0.4f, 0.4f, 0.5f, 0.6f);
+    public static readonly Color TimingBarEdge = new(0f, 0f, 0f, 0.6f);
+
     /// <summary>Every action key's colour: one forest green, since where a tap sits tells the key, not its colour.</summary>
     public static readonly Color ActionColor = new(0.13f, 0.55f, 0.13f);
 
