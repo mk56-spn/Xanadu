@@ -76,7 +76,7 @@ public sealed class BoardDrawSystem(IRectCanvas canvas) : QuerySystem<UiBoard>
         foreach (BoardBox box in board.PaintOrder())
         {
             if (board.IsFrame(box))
-                Box(item, state, box, true, roles);
+                Box(item, state, box, true);
             else
                 _boxes.Add(box);
         }
@@ -88,13 +88,13 @@ public sealed class BoardDrawSystem(IRectCanvas canvas) : QuerySystem<UiBoard>
         for (int i = 0; i < paths.Count; i++)
         {
             if (paths[i] is { } path)
-                Link(item, board, state, board.Links[i], path, hops[i], heads, roles);
+                Link(item, board, state, board.Links[i], path, hops[i], heads);
         }
 
         foreach (BoardBox box in _boxes)
-            Box(item, state, box, false, roles);
+            Box(item, state, box, false);
         if (!entity.Tags.Has<ReadOnly>())
-            Handles(item, board, state, roles);
+            Handles(item, board, state);
     }
 
     /// <summary>A canvas item of the board's, under its node's, clipped.</summary>
@@ -107,7 +107,7 @@ public sealed class BoardDrawSystem(IRectCanvas canvas) : QuerySystem<UiBoard>
         return item;
     }
 
-    /// <summary>The backing's material: its colour and the grid's dots, where the view puts them.</summary>
+    /// <summary>The backing's material: its colour and the grid's dots, where the view puts them. A material's values are uniforms the GPU table doesn't reach, so these are the theme's on the CPU.</summary>
     private static CanvasMaterial Backing(BoardState state, UiThemeRoles roles)
     {
         float step = GridStep;
@@ -124,15 +124,15 @@ public sealed class BoardDrawSystem(IRectCanvas canvas) : QuerySystem<UiBoard>
         return backing;
     }
 
-    private void Box(Handle item, BoardState state, BoardBox box, bool frame, UiThemeRoles roles)
+    private void Box(Handle item, BoardState state, BoardBox box, bool frame)
     {
         Rect2 screen = state.ToScreen(box.Rect);
         Rect2 local = new(state.Local(screen.Position), screen.Size);
-        Color colour = roles.Category(box.Category);
+        Color colour = UiPaint.Category(box.Category);
         bool selected = state.Selected.Contains(box.Id);
 
-        canvas.DrawRect(item, local, frame ? roles.Inset.Lerp(colour, 0.08f) : roles.CategoryTone(box.Category).Fill);
-        Outline(item, local, selected ? roles.Accent : frame ? colour with { A = 0.6f } : colour, selected ? 2 : 1);
+        canvas.DrawRect(item, local, frame ? UiPaint.Mix(UiRole.Inset, colour, 0.08f) : UiPaint.CategoryTone(box.Category));
+        Outline(item, local, selected ? UiRole.Accent : frame ? UiPaint.Faded(colour, 0.6f) : colour, selected ? 2 : 1);
 
         int size = (int)MathF.Round((frame ? UiType.Small : UiType.Body) * state.Zoom);
         bool editing = state.Editing == box.Id;
@@ -142,8 +142,8 @@ public sealed class BoardDrawSystem(IRectCanvas canvas) : QuerySystem<UiBoard>
         float pad = Pad * state.Zoom;
         if (!frame && box.Labelled && !editing)
         {
-            Labelled(item, local, box, (int)MathF.Round(UiType.Small * state.Zoom), pad, colour, roles);
-            Flag(item, local, box, (int)MathF.Round(UiType.Caption * state.Zoom), pad, roles);
+            Labelled(item, local, box, (int)MathF.Round(UiType.Small * state.Zoom), pad, colour);
+            Flag(item, local, box, (int)MathF.Round(UiType.Caption * state.Zoom), pad);
             return;
         }
 
@@ -154,50 +154,50 @@ public sealed class BoardDrawSystem(IRectCanvas canvas) : QuerySystem<UiBoard>
         {
             var row = new Rect2(local.Position.X + pad, top + i * lineHeight, local.Size.X - pad * 2, lineHeight);
             if (frame)
-                canvas.DrawTextStyledLeft(item, row, _lines[i], roles.TextDim, size);
+                canvas.DrawTextStyledLeft(item, row, _lines[i], UiRole.TextDim, size);
             else
-                canvas.DrawTextStyled(item, row, _lines[i], roles.Text, size);
+                canvas.DrawTextStyled(item, row, _lines[i], UiRole.Text, size);
         }
 
         if (editing && (state.SinceCaretMove < 0.5f || (int)(state.Clock * 2) % 2 == 0))
-            Caret(item, local, frame, top, lineHeight, size, pad, roles);
-        Flag(item, local, box, (int)MathF.Round(UiType.Caption * state.Zoom), pad, roles);
+            Caret(item, local, frame, top, lineHeight, size, pad);
+        Flag(item, local, box, (int)MathF.Round(UiType.Caption * state.Zoom), pad);
     }
 
     /// <summary>
     /// A box that says what it is: a header of its colour with its text left and its kind right, dark on it, and its
     /// value in an inset box under them.
     /// </summary>
-    private void Labelled(Handle item, Rect2 local, BoardBox box, int size, float pad, Color colour, UiThemeRoles roles)
+    private void Labelled(Handle item, Rect2 local, BoardBox box, int size, float pad, Color colour)
     {
         float inner = pad * 0.6f, header = size * LineGap + inner * 0.6f;
         var head = new Rect2(local.Position, new Vector2(local.Size.X, header));
         canvas.DrawRect(item, head, colour);
         var text = new Rect2(head.Position.X + inner, head.Position.Y, head.Size.X - inner * 2, header);
-        canvas.DrawTextStyledLeft(item, text, box.Text, roles.Inset, size);
-        canvas.DrawTextStyledRight(item, text, box.Kind, roles.Inset with { A = 0.7f }, size);
+        canvas.DrawTextStyledLeft(item, text, box.Text, UiRole.Inset, size);
+        canvas.DrawTextStyledRight(item, text, box.Kind, UiPaint.Faded(UiRole.Inset, 0.7f), size);
         if (box.Value.Length == 0)
             return;
 
         var value = new Rect2(local.Position.X + inner, head.End.Y + inner, local.Size.X - inner * 2, local.End.Y - head.End.Y - inner * 2);
-        canvas.DrawRect(item, value, roles.Inset);
-        Outline(item, value, colour with { A = 0.5f }, 1);
-        canvas.DrawTextStyledLeft(item, new Rect2(value.Position.X + inner, value.Position.Y, value.Size.X - inner * 2, value.Size.Y), box.Value, roles.Text, size);
+        canvas.DrawRect(item, value, UiRole.Inset);
+        Outline(item, value, UiPaint.Faded(colour, 0.5f), 1);
+        canvas.DrawTextStyledLeft(item, new Rect2(value.Position.X + inner, value.Position.Y, value.Size.X - inner * 2, value.Size.Y), box.Value, UiRole.Text, size);
     }
 
     /// <summary>A box's flag: a square tag of its tone sitting on the box's top edge at the right, its word dark on it.</summary>
-    private void Flag(Handle item, Rect2 local, BoardBox box, int size, float pad, UiThemeRoles roles)
+    private void Flag(Handle item, Rect2 local, BoardBox box, int size, float pad)
     {
         if (box.Flag.Length == 0 || size < MinFont)
             return;
         float height = size * 1.6f, width = UiTextMetrics.Width(box.Flag, size) + height * 0.8f;
-        Color tone = box.FlagTone == FlagTone.Bad ? roles.Bad : roles.Warn;
+        Color tone = box.FlagTone == FlagTone.Bad ? UiRole.Bad : UiRole.Warn;
         var tag = new Rect2(local.End.X - pad - width, local.Position.Y - height + height * 0.25f, width, height);
         canvas.DrawRect(item, tag, tone);
-        canvas.DrawTextStyled(item, tag, box.Flag, roles.Inset, size);
+        canvas.DrawTextStyled(item, tag, box.Flag, UiRole.Inset, size);
     }
 
-    private void Caret(Handle item, Rect2 local, bool frame, float top, float lineHeight, int size, float pad, UiThemeRoles roles)
+    private void Caret(Handle item, Rect2 local, bool frame, float top, float lineHeight, int size, float pad)
     {
         string last = _lines.Count > 0 ? _lines[^1] : "";
         float width = UiTextMetrics.Width(last, size);
@@ -205,7 +205,7 @@ public sealed class BoardDrawSystem(IRectCanvas canvas) : QuerySystem<UiBoard>
         float y = top + Math.Max(_lines.Count - 1, 0) * lineHeight;
         if (_lines.Count == 0)
             y = top - lineHeight / 2;
-        canvas.DrawRect(item, new Rect2(x + 1, y + (lineHeight - size) / 2, 2, size), roles.Accent);
+        canvas.DrawRect(item, new Rect2(x + 1, y + (lineHeight - size) / 2, 2, size), UiRole.Accent);
     }
 
     /// <summary>Breaks text at spaces and newlines into <see cref="_lines"/>, each fitting <paramref name="width"/>.</summary>
@@ -237,17 +237,17 @@ public sealed class BoardDrawSystem(IRectCanvas canvas) : QuerySystem<UiBoard>
     /// <summary>A line's colours: its start box's at the start, its end box's at the end, over its length on screen.</summary>
     private readonly record struct Fade(Color From, Color To, float Total)
     {
-        public Color At(float s) => From.Lerp(To, Total > 0 ? Math.Clamp(s / Total, 0, 1) : 0);
+        public Color At(float s) => UiPaint.Mix(From, To, Total > 0 ? Math.Clamp(s / Total, 0, 1) : 0);
     }
 
-    private void Link(Handle item, Board board, BoardState state, BoardLink link, List<Vector2> path, List<LineHop> hops, bool heads, UiThemeRoles roles)
+    private void Link(Handle item, Board board, BoardState state, BoardLink link, List<Vector2> path, List<LineHop> hops, bool heads)
     {
         bool picked = state.SelectedLink == link;
         float width = picked ? LineWidth + 1 : LineWidth;
         float total = 0;
         for (int i = 1; i < path.Count; i++)
             total += Vector2.Distance(path[i - 1], path[i]) * state.Zoom;
-        var fade = new Fade(picked ? roles.Accent : Tone(board, link.From, roles), picked ? roles.Accent : Tone(board, link.To, roles), total);
+        var fade = new Fade(picked ? UiRole.Accent : Tone(board, link.From), picked ? UiRole.Accent : Tone(board, link.To), total);
 
         int next = 0;
         float along = 0;
@@ -268,8 +268,8 @@ public sealed class BoardDrawSystem(IRectCanvas canvas) : QuerySystem<UiBoard>
             Arrow(item, state.Local(state.ToScreen(path[1])), state.Local(state.ToScreen(path[0])), fade.From);
     }
 
-    private static Color Tone(Board board, int box, UiThemeRoles roles) =>
-        board.Find(box) is { } found ? roles.Category(found.Category) : roles.TextDim;
+    private static Color Tone(Board board, int box) =>
+        board.Find(box) is { } found ? UiPaint.Category(found.Category) : UiRole.TextDim;
 
     /// <summary>
     /// A straight piece of a line, <paramref name="start"/> along it on screen, bridged over each hop (hops[first..end],
@@ -333,14 +333,14 @@ public sealed class BoardDrawSystem(IRectCanvas canvas) : QuerySystem<UiBoard>
         canvas.DrawPolygon(item, [to, to - along * Length + side * Half, to - along * Length - side * Half], colour);
     }
 
-    private void Handles(Handle item, Board board, BoardState state, UiThemeRoles roles)
+    private void Handles(Handle item, Board board, BoardState state)
     {
         if (state.Gesture == BoardGestureKind.Link && board.Find(state.Target) is { } from)
         {
             Vector2 start = Board.Edge(from.Rect, state.Pointer);
             Vector2 tail = state.Local(state.ToScreen(start)), head = state.Local(state.ToScreen(state.Pointer));
-            canvas.DrawLine(item, tail, head, roles.Accent, LineWidth);
-            Arrow(item, tail, head, roles.Accent);
+            canvas.DrawLine(item, tail, head, UiRole.Accent, LineWidth);
+            Arrow(item, tail, head, UiRole.Accent);
             return;
         }
 
@@ -351,14 +351,14 @@ public sealed class BoardDrawSystem(IRectCanvas canvas) : QuerySystem<UiBoard>
             return;
 
         Vector2 dot = state.Local(state.ToScreen(BoardInputSystem.HandleOf(hover.Rect)));
-        canvas.DrawCircle(item, dot, state.HoverLinkHandle ? 6 : 4, state.HoverLinkHandle ? roles.Accent : roles.TextDim);
+        canvas.DrawCircle(item, dot, state.HoverLinkHandle ? 6 : 4, state.HoverLinkHandle ? UiRole.Accent : UiRole.TextDim);
 
         if (state.HoverResize)
         {
             Rect2 screen = state.ToScreen(hover.Rect);
             Vector2 end = state.Local(screen.End);
             float size = BoardInputSystem.CornerSize;
-            canvas.DrawPolygon(item, [end, end - new Vector2(size, 0), end - new Vector2(0, size)], roles.Accent);
+            canvas.DrawPolygon(item, [end, end - new Vector2(size, 0), end - new Vector2(0, size)], UiRole.Accent);
         }
     }
 

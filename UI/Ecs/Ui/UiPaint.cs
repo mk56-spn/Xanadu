@@ -13,8 +13,9 @@ namespace Xanadu.Ui.Ecs.Ui;
 /// <remarks>
 /// A paint rides in the colour itself, so every canvas call carries it unchanged:
 /// alpha −1 is a role (slot in red, alpha in green, lit in blue), alpha −2 − a is
-/// a lit colour of alpha a. Nothing on the CPU mixes them: only plain colours
-/// take arithmetic.
+/// a lit colour of alpha a, and alpha −4 is a mix of two roles (slots in red and
+/// green, how far in blue). Nothing on the CPU mixes them: only plain colours take
+/// arithmetic; roles go through <see cref="Faded"/> and <see cref="Mix"/>.
 /// </remarks>
 public static class UiPaint
 {
@@ -80,7 +81,8 @@ public static class UiPaint
 
     /// <summary><paramref name="paint"/> at <paramref name="alpha"/> of its own alpha: a role or a plain colour, faded over whatever is under it.</summary>
     public static Color Faded(Color paint, float alpha) =>
-        IsRole(paint) ? new Color(paint.R, paint.G * alpha, paint.B, -1f)
+        IsMix(paint) ? throw new ArgumentException("a mix of roles can't fade", nameof(paint))
+        : IsRole(paint) ? new Color(paint.R, paint.G * alpha, paint.B, -1f)
         : IsPaint(paint) ? new Color(paint.R, paint.G, paint.B, -2f - (-2f - paint.A) * alpha)
         : new Color(paint, paint.A * alpha);
 
@@ -88,11 +90,32 @@ public static class UiPaint
 
     public static bool IsPaint(Color c) => c.A < -0.5f;
 
+    public static bool IsMix(Color c) => c.A < -3.5f;
+
+    /// <summary>
+    /// <paramref name="from"/> towards <paramref name="to"/> by <paramref name="t"/>: plain colours lerp here, two
+    /// whole roles mix on the GPU. A role with plain colour, or a faded or lit one, can't mix.
+    /// </summary>
+    public static Color Mix(Color from, Color to, float t)
+    {
+        if (!IsPaint(from) && !IsPaint(to))
+            return from.Lerp(to, t);
+        if (from == to)
+            return from;
+        if (!Whole(from) || !Whole(to))
+            throw new ArgumentException("only plain colours or two whole roles mix");
+        return new Color(from.R, to.R, Math.Clamp(t, 0f, 1f), -4f);
+    }
+
+    private static bool Whole(Color c) => IsRole(c) && c.G == 1f && c.B == 0f;
+
     /// <summary><paramref name="paint"/> as plain colour under <paramref name="theme"/>, at rest: for CPU-drawn paths the GPU table doesn't reach.</summary>
     public static Color Resolve(Color paint, UiThemeRoles theme)
     {
         if (!IsPaint(paint))
             return paint;
+        if (IsMix(paint))
+            return Rest(theme, (Slot)(int)MathF.Round(paint.R)).Lerp(Rest(theme, (Slot)(int)MathF.Round(paint.G)), paint.B);
         if (!IsRole(paint))
             return new Color(paint.R, paint.G, paint.B, -2f - paint.A);
 

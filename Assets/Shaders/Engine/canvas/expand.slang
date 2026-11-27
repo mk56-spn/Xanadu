@@ -24,7 +24,7 @@ bool whole(float v) { return abs(v - round(v)) < 1e-3; }
 static const uint StateHovered = 1, StatePicked = 2, StateDisabled = 4;
 
 /// A recorded colour as drawn (UI/Ecs/Ui/UiPaint.cs): a plain one as it is; a role from the node's theme, at rest or
-/// picked; and a lit one (a role or a colour) faded towards white while hovered, flashed white on a press, or darkened
+/// picked, or two of them mixed; and a lit one (a role or a colour) faded towards white while hovered, flashed white on a press, or darkened
 /// while greyed out, all from the node's state and the frame's clock.
 float4 painted(float4 c, uint4 paint)
 {
@@ -32,12 +32,17 @@ float4 painted(float4 c, uint4 paint)
         return c;
 
     uint row = paint.x * paintStride * 2;
+    uint picked = (paint.y & StatePicked) != 0 ? 1 : 0;
+    // Two roles mixed: slots in r and g, how far in b.
+    if (c.a < -3.5)
+        return lerp(paints[row + uint(round(c.r)) * 2 + picked], paints[row + uint(round(c.g)) * 2 + picked], c.b);
+
     bool lit = true;
     if (c.a > -1.5)
     {
         lit = c.b > 0.5;
         float alpha = c.g;
-        c = paints[row + uint(round(c.r)) * 2 + ((paint.y & StatePicked) != 0 ? 1 : 0)];
+        c = paints[row + uint(round(c.r)) * 2 + picked];
         c.a *= alpha;
     }
     else
