@@ -94,6 +94,25 @@ public static class PlayRules
         _ => Vector2.Zero,
     };
 
+    /// <summary>How far the body's spear pokes, playfield units from the body's centre to its tip.</summary>
+    public const float SpearReach = 200f;
+
+    /// <summary>
+    /// The way an action key pokes the spear, unit length (y points down),
+    /// laid out like the keys: the left one up and to the left, the middle one
+    /// straight up, the right one up and to the right. Zero for a direction key.
+    /// </summary>
+    public static Vector2 SpearWay(Settings.KeybindAction key) => key switch
+    {
+        Settings.KeybindAction.Action1 => Vector2.Normalize(new Vector2(-1f, -1f)),
+        Settings.KeybindAction.Action2 => new Vector2(0f, -1f),
+        Settings.KeybindAction.Action3 => Vector2.Normalize(new Vector2(1f, -1f)),
+        _ => Vector2.Zero,
+    };
+
+    /// <summary>Where an action key's spear tip is with the body at <paramref name="body"/>: where a tap for that key sits.</summary>
+    public static Vector2 SpearTip(Vector2 body, Settings.KeybindAction key) => body + SpearWay(key) * SpearReach;
+
     /// <summary>The body's motion as it pops out of the entrance: heading right at <see cref="CruiseSpeed"/>.</summary>
     public static Vector2 SpawnVelocity => new(CruiseSpeed, 0f);
 }

@@ -32,7 +32,6 @@ public static class CommonShaders
         Playfields.Pads.Shader,
         Playfields.Drafts.Shader,
         Playfields.Orbs.Shader,
-        Playfields.Beams.Shader,
         Playfields.Rifts.Shader,
         Playfields.Rifts.FlareShader,
         Playfields.NoteLooks.PopShader,

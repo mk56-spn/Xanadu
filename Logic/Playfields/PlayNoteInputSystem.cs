@@ -70,35 +70,15 @@ public sealed class PlayNoteInputSystem : QuerySystem<Note>
             // Level shaders read each key's last press (keys. in xanadu.anim).
             ShaderKeys.Press((int)action);
 
-            // Direction keys only hit dashes; action keys drop the beam too.
+            // Direction keys only hit dashes; action keys poke the spear too.
             if (!KeybindActions.IsDirection(action))
-                DropBeam(action, playfield);
+                _entities.CreateEntity(new Thrust(PlayRules.SpearWay(action)));
             // Judged when the key went down, not when this frame read it.
             _judge.Note(action, playfield, playfield.GetComponent<Playhead>().KeyMs(_keyboard.ChangedAt(key)));
         }
 
         _tails.Update(playfield);
         _misses.Mark(playfield);
-    }
-
-    /// <summary>
-    /// The player's beam, straight down (or up) from the body into the
-    /// judgement line of the chord in charge, or the floor without one.
-    /// </summary>
-    private void DropBeam(KeybindAction action, Entity playfield)
-    {
-        if (!playfield.TryGetComponent(out CurveBody body))
-            return;
-
-        long now = (long)Math.Round(playfield.GetComponent<Playhead>().ShownMs);
-        float judgement = Chords.At(_entities, now) is { } chord
-            ? chord.Anchor.Y
-            : PlayRules.FloorY(playfield.GetComponent<Playfield>());
-        PlayfieldView view = playfield.GetComponent<PlayfieldView>();
-        _entities.CreateEntity(new HitTrail(
-            view.PlayfieldToScreen(body.Position),
-            view.PlayfieldToScreen(new Vector2(body.Position.X, judgement)),
-            PlayfieldColors.ColorFor(action)));
     }
 
     private Entity FindPlayfield()

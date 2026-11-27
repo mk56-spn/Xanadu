@@ -9,8 +9,8 @@ namespace Xanadu.Logic.Playfields;
 
 /// <summary>
 /// Picks what an action key press should judge: the nearest matching note in
-/// the window. Where the player is doesn't matter: their beam drops into the
-/// judgement line and hits it.
+/// the window. Where the player is doesn't matter yet: the spear is a look, and
+/// a tap sits where it reaches when the map is right.
 /// </summary>
 public sealed class PlayNoteJudge(PlayNoteContext context, PlayNoteHits hits)
 {

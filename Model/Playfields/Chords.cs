@@ -6,12 +6,13 @@ using Xanadu.Model.Settings;
 namespace Xanadu.Model.Playfields;
 
 /// <summary>
-/// The shape of a chord and where its notes are. A chord has one line per
+/// The shape of a chord and where its dashes are. A chord has one line per
 /// action key, <see cref="Spacing"/> apart along the judgement line, each
 /// leaning <see cref="LeanDegrees"/> from the horizontal and falling to the
-/// right. A note slides down its key's line for <see cref="ApproachMs"/> and
-/// reaches the judgement line on its time. Hitting it does not depend on where
-/// the player is: the player's beam drops into the judgement line.
+/// right. A dash slides down the middle for <see cref="ApproachMs"/> and
+/// reaches the judgement line on its time. Tap notes are not on chords: they
+/// sit in the world where they were placed, where the body's spear reaches
+/// (<see cref="PlayRules.SpearTip"/>).
 /// </summary>
 public static class Chords
 {
@@ -29,8 +30,8 @@ public static class Chords
     /// <summary>How long a note stays on the judgement line after its time, fading, ms.</summary>
     public const long LingerMs = 200;
 
-    /// <summary>A note's size: a flat rectangle, as in BMS.</summary>
-    public static readonly Vector2 NoteSize = new(Spacing * 0.8f, 18f);
+    /// <summary>A tap note's size in the world: a small square.</summary>
+    public static readonly Vector2 NoteSize = new(44f, 44f);
 
     /// <summary>A dash's size: a thin bar across every line of the chord, overhanging the outer ones a little.</summary>
     public static Vector2 DashSize => new(LineCount * Spacing + 30f, 10f);
@@ -57,12 +58,11 @@ public static class Chords
     public static Vector2 Landing(in Chord chord, float lane) => chord.Anchor + new Vector2(lane * Spacing, 0f);
 
     /// <summary>
-    /// The lane a note slides down: its key's line, or for a dash the middle of
-    /// the chord, so the bar it draws crosses every line. -1 for a key with none
-    /// and for an entrance, which stays where it was placed.
+    /// The lane a note slides down: for a dash the middle of the chord, so the
+    /// bar it draws crosses every line. -1 for everything else, which stays
+    /// where it was placed in the world.
     /// </summary>
-    public static float LaneOf(in Note note) =>
-        note.IsEntrance || note.IsOrb ? -1 : note.IsDash ? (LineCount - 1) / 2f : LineOf(note.Target);
+    public static float LaneOf(in Note note) => note.IsDash ? (LineCount - 1) / 2f : -1;
 
     /// <summary>Where a line starts, up and to the left of its landing.</summary>
     public static Vector2 Top(in Chord chord, int line) => Landing(chord, line) - Down * LineLength;

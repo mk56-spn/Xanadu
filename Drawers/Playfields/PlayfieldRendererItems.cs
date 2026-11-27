@@ -52,7 +52,6 @@ public static partial class PlayfieldRenderer
 
         Rect2 field = FieldRect(frame.View, frame.Playfield);
         entities.Query<NotePop>().EachEntity(new DrawPops(canvas, rid, entities, field));
-        entities.Query<HitTrail>().EachEntity(new DrawTrails(canvas, rid, entities));
 
         drawWedge?.Invoke();
     }
@@ -79,11 +78,6 @@ public static partial class PlayfieldRenderer
     private readonly struct DrawPops(IRectCanvas canvas, Handle rid, EntityStore store, Rect2 field) : IEachEntity<NotePop>
     {
         public void Execute(ref NotePop pop, int id) => DrawNotePop(canvas, rid, store.GetEntityById(id), field);
-    }
-
-    private readonly struct DrawTrails(IRectCanvas canvas, Handle rid, EntityStore store) : IEachEntity<HitTrail>
-    {
-        public void Execute(ref HitTrail trail, int id) => DrawHitTrail(canvas, rid, store.GetEntityById(id));
     }
 
     /// <summary>Every note's time and id, to sort into draw order.</summary>

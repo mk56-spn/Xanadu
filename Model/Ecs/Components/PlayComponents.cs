@@ -105,21 +105,14 @@ public struct JudgementCounter(
 }
 
 /// <summary>
-/// The player's beam: a short-lived line dropped from the player straight
-/// down (or up) into the judgement line on an action key press. Screen space.
+/// The body's spear poking out on an action key press: which way
+/// (<see cref="Playfields.PlayRules.SpearWay"/>) and how far through its short
+/// life. Drawn from wherever the body is, so it travels with it.
 /// </summary>
-public struct HitTrail(
-    Vector2 from,
-    Vector2 position,
-    Color color,
-    float lifetime = 0.22f) : IComponent, IAgingTrail
+public struct Thrust(Vector2 way, float lifetime = 0.16f) : IComponent, IAgingTrail
 {
-    /// <summary>Where the beam leaves: the player.</summary>
-    public Vector2 From = from;
-
-    /// <summary>Where it strikes the judgement line.</summary>
-    public Vector2 Position = position;
-    public Color Color = color;
+    /// <summary>The way the spear points, unit length (y points down).</summary>
+    public Vector2 Way = way;
     public float Age;
     public float Lifetime = lifetime;
 
@@ -135,7 +128,7 @@ public struct HitTrail(
 /// <summary>
 /// A note the moment it was hit: the note keeps its shape and colour, swells,
 /// and fades away from where it was, so a hit reads as a pop rather than the
-/// note simply vanishing. Screen space, like <see cref="HitTrail"/>.
+/// note simply vanishing. Screen space.
 /// </summary>
 public struct NotePop(
     Note note,

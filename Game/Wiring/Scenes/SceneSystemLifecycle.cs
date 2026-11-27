@@ -194,8 +194,8 @@ public sealed partial class SceneSystem : QuerySystem<SceneState>
         foreach (ItemKind kind in ItemKinds.All)
             kind.DeleteAll(_entities);
 
-        foreach (Entity trail in _entities.Query<HitTrail>().ToEntityList())
-            trail.DeleteEntity();
+        foreach (Entity thrust in _entities.Query<Thrust>().ToEntityList())
+            thrust.DeleteEntity();
 
         foreach (Entity pop in _entities.Query<NotePop>().ToEntityList())
             pop.DeleteEntity();

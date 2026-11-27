@@ -36,13 +36,8 @@ public static class PlayfieldColors
     /// <summary>The colour of wall notes.</summary>
     public static readonly Color WallNoteColor = new(0.55f, 0.95f, 0.85f);
 
-    /// <summary>The three action colours, one per action key; they only need to be told apart at a glance.</summary>
-    private static readonly Color[] ActionColors =
-    [
-        Palette.Pink,
-        Palette.Accent,
-        Palette.Lime,
-    ];
+    /// <summary>Every action key's colour: one forest green, since where a tap sits tells the key, not its colour.</summary>
+    public static readonly Color ActionColor = new(0.13f, 0.55f, 0.13f);
 
     /// <summary>A note's colour: its key's, or the neutral colour for a dash, which any direction key hits.</summary>
     public static Color ColorFor(Note note) =>
@@ -61,11 +56,6 @@ public static class PlayfieldColors
     public static readonly Color OrbColor = new(1f, 0.82f, 0.35f);
 
     /// <summary>The colour of an action key's notes; direction keys get the neutral colour.</summary>
-    public static Color ColorFor(KeybindAction action) => action switch
-    {
-        KeybindAction.Action1 => ActionColors[0],
-        KeybindAction.Action2 => ActionColors[1],
-        KeybindAction.Action3 => ActionColors[2],
-        _ => NeutralColor,
-    };
+    public static Color ColorFor(KeybindAction action) =>
+        KeybindActions.IsDirection(action) ? NeutralColor : ActionColor;
 }
