@@ -37,11 +37,6 @@ public sealed class PauseSceneTest : SceneTest
             () => VisualAssert.HasText(
                 Context.Entities,
                 "Resume, retry, or leave the level."));
-        AddAssert(
-            "pause overlay is initialized",
-            () => VisualAssert.CountUninitialised(
-                Context.Entities,
-                UiLayers.Pause) == 0);
     }
 
     private bool PauseVisible()

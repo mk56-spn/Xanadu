@@ -37,7 +37,7 @@ public sealed partial class UiBuilder
             new Drawable(_layerZIndex),
             new Position(position ?? Vector2.Zero),
             new UiShape(points, fill, stroke, strokeWidth, closed),
-            Tags.Get<Uninitialised, Dirty>());
+            Tags.Get<Dirty>());
         if (rotation != 0)
             shape.AddComponent(new UiRotation(rotation));
 

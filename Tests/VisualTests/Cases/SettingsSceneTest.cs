@@ -26,12 +26,6 @@ public sealed class SettingsSceneTest : SceneTest
                   VisualAssert.HasLayer(
                       Context.Entities,
                       UiLayers.Menu) &&
-                  VisualAssert.CountUninitialised(
-                      Context.Entities,
-                      UiLayers.MenuBackground) == 0 &&
-                  VisualAssert.CountUninitialised(
-                      Context.Entities,
-                      UiLayers.Menu) == 0 &&
                   VisualAssert.HasText(Context.Entities, KeybindActions.LabelFor(KeybindAction.Left)));
         AddAssert(
             "SETTINGS title exists",

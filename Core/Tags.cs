@@ -5,9 +5,6 @@ namespace Xanadu.Core;
 /// <summary>Marks an entity whose visual state changed and needs a redraw.</summary>
 public struct Dirty : ITag { }
 
-/// <summary>Marks a layer that still needs its canvas item parented.</summary>
-public struct Uninitialised : ITag { }
-
 /// <summary>Marks a drawable that participates in pointer hit testing.</summary>
 public struct TakesInput : ITag { }
 

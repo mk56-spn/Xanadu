@@ -44,31 +44,6 @@ public static class VisualAssert
     public static bool HasLayer(EntityStore store, int zIndex) =>
         !LayerAt(store, zIndex).IsNull;
 
-    public static int CountUninitialised(EntityStore store, int zIndex)
-    {
-        int count = 0;
-
-        foreach (Entity entity in store.Query<Rectangle>().ToEntityList())
-        {
-            if (entity.GetComponent<Drawable>().ZIndex == zIndex &&
-                entity.Tags.Has<Uninitialised>())
-            {
-                count++;
-            }
-        }
-
-        foreach (Entity entity in store.Query<Layer>().ToEntityList())
-        {
-            if (entity.GetComponent<Layer>().ZIndex == zIndex &&
-                entity.Tags.Has<Uninitialised>())
-            {
-                count++;
-            }
-        }
-
-        return count;
-    }
-
     public static bool IsSceneReady(
         VisualTestContext context,
         SceneKind scene,
@@ -79,11 +54,8 @@ public static class VisualAssert
 
         foreach (int layer in layers)
         {
-            if (!HasLayer(context.Entities, layer) ||
-                CountUninitialised(context.Entities, layer) > 0)
-            {
+            if (!HasLayer(context.Entities, layer))
                 return false;
-            }
         }
 
         return true;

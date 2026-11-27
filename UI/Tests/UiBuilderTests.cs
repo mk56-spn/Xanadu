@@ -44,7 +44,6 @@ public sealed class UiBuilderTests
         Assert.That(rect.GetComponent<Position>().Value, Is.EqualTo(new Vector2(10, 20)));
         Assert.That(rect.GetComponent<Rectangle>().Bounds, Is.EqualTo(new Rect2(-15, -20, 30, 40)));
         Assert.That(rect.GetComponent<Text>().Value, Is.EqualTo("Hi"));
-        Assert.That(rect.Tags.Has<Uninitialised>(), Is.True);
         Assert.That(rect.Tags.Has<Dirty>(), Is.True);
         Assert.That(rect.Tags.Has<TakesInput>(), Is.True);
     }

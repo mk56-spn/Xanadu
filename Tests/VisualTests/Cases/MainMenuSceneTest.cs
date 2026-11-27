@@ -32,10 +32,5 @@ public sealed class MainMenuSceneTest : SceneTest
         AddAssert(
             "offset wizard button exists",
             () => VisualAssert.HasText(Context.Entities, "OFFSET WIZARD"));
-        AddAssert(
-            "menu layer is initialized",
-            () => VisualAssert.CountUninitialised(
-                Context.Entities,
-                UiLayers.Menu) == 0);
     }
 }

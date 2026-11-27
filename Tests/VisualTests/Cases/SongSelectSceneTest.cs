@@ -29,11 +29,6 @@ public sealed class SongSelectSceneTest : SceneTest
             "SONG SELECT title exists",
             () => VisualAssert.HasText(Context.Entities, "SONG SELECT"));
         AddAssert(
-            "song select layer is initialized",
-            () => VisualAssert.CountUninitialised(
-                Context.Entities,
-                UiLayers.Menu) == 0);
-        AddAssert(
             "level list has nine rows",
             () => Context.Entities.Query().AllTags(Tags.Get<SongSelectTile>()).Count == 9);
         AddAssert(

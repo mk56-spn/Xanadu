@@ -453,7 +453,7 @@ that also carry the ordinary `Hovered`); `Playfield` w/h and `AnimatorHover`.
 
 ### 10.3 Already data-centric, stays
 
-Core state tags (`Dirty`, `Uninitialised`, `TakesInput`, `Hovered`, `Pressed`,
+Core state tags (`Dirty`, `TakesInput`, `Hovered`, `Pressed`,
 `LayoutIgnore`, `UiHidden`, `UiDisabled`, `DebugUi`); UI drawing and layout
 (`Rectangle`, `Text`, `TextStyle`, `TextAlignment`, `TextMono`, `TextFit`,
 `TextWrap`, `FillColor`, `SelfModulate`, `LinearGradient`, `UiShape`,

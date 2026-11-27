@@ -32,10 +32,5 @@ public sealed class OffsetWizardSceneTest : SceneTest
             () => VisualAssert.HasText(
                 Context.Entities,
                 "Tap SPACE with the clicks, by ear, for 36 clicks. Look away if it helps."));
-        AddAssert(
-            "wizard layer is initialized",
-            () => VisualAssert.CountUninitialised(
-                Context.Entities,
-                UiLayers.Menu) == 0);
     }
 }

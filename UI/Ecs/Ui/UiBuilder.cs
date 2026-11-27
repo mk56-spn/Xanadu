@@ -47,8 +47,7 @@ public sealed partial class UiBuilder(EntityStore entities, IVisualItemFactory v
     {
         Entity layer = _entities.CreateEntity(
             new VisualItem(_visuals.CreateCanvasItem()),
-            new LayerComponent(zIndex),
-            Tags.Get<Uninitialised>());
+            new LayerComponent(zIndex));
 
         _layerZIndex = zIndex;
         _layer = layer;
@@ -80,8 +79,8 @@ public sealed partial class UiBuilder(EntityStore entities, IVisualItemFactory v
         RequireLayer();
 
         Tags tags = takesInput
-            ? Tags.Get<Uninitialised, Dirty, LayoutDirty, TakesInput>()
-            : Tags.Get<Uninitialised, Dirty, LayoutDirty>();
+            ? Tags.Get<Dirty, LayoutDirty, TakesInput>()
+            : Tags.Get<Dirty, LayoutDirty>();
 
         Entity container = _entities.CreateEntity(
             new VisualItem(_visuals.CreateCanvasItem()),
@@ -313,8 +312,8 @@ public sealed partial class UiBuilder(EntityStore entities, IVisualItemFactory v
         RequireLayer();
 
         Tags tags = takesInput
-            ? Tags.Get<Uninitialised, Dirty, TakesInput>()
-            : Tags.Get<Uninitialised, Dirty>();
+            ? Tags.Get<Dirty, TakesInput>()
+            : Tags.Get<Dirty>();
 
         Entity rect = _entities.CreateEntity(
             new VisualItem(_visuals.CreateCanvasItem()),
@@ -345,7 +344,7 @@ public sealed partial class UiBuilder(EntityStore entities, IVisualItemFactory v
             new Drawable(_layerZIndex),
             new Position(position),
             new UiImage(texture),
-            Tags.Get<Uninitialised, Dirty>());
+            Tags.Get<Dirty>());
         Attach(image);
         return image;
     }
@@ -360,8 +359,8 @@ public sealed partial class UiBuilder(EntityStore entities, IVisualItemFactory v
         RequireLayer();
 
         Tags tags = takesInput
-            ? Tags.Get<Uninitialised, Dirty, TakesInput>()
-            : Tags.Get<Uninitialised, Dirty>();
+            ? Tags.Get<Dirty, TakesInput>()
+            : Tags.Get<Dirty>();
 
         Entity entity = _entities.CreateEntity(
             new VisualItem(_visuals.CreateCanvasItem()),
