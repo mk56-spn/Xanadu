@@ -15,6 +15,8 @@ struct Rectangle
 
     float2 centre() { return (min + max) * 0.5; }
 
+    float2 size() { return max - min; }
+
     bool holds(float2 p) { return all(p >= min) && all(p < max); }
 };
 /// Rectangle, as its recording was drawn against: its drawings follow the difference from its box.
@@ -79,9 +81,14 @@ typealias Rank = uint;
 typealias Owner = uint;
 /// Theme, state, hover start, press start (float bits): ResidentPaint.
 typealias Paint = uint4;
+/// Its first child and next sibling, in its tree's rows (NoParent: none).
+typealias FirstChild = uint;
+typealias NextSibling = uint;
 
 [Host] List<ParentSlot> parents;
 [Host] List<Depth> depths;
+[Host] List<FirstChild> firstChildren;
+[Host] List<NextSibling> nextSiblings;
 [Host] List<Hidden> hidden;
 [Host] List<ItemClips> itemClips;
 [Host] List<Item> items;
@@ -157,7 +164,7 @@ struct Row
 };
 
 /// A row of a tree drawn this frame, and one of its own (not waste of an older range).
-[Rows(over: rowCount, levels: rowLevels, parent: parentOf, depth: depthOf)]
+[Rows(over: rowCount, levels: rowLevels, parent: parentOf, depth: depthOf, children: firstChild, next: nextSibling)]
 bool rowAt(uint index, out Row row)
 {
     row.index = index;
@@ -178,3 +185,16 @@ uint parentOf(Row row)
 }
 
 uint depthOf(Row row) { return depths[row.index]; }
+
+/// Its first child; one whose index is NoSlot when it has none.
+Row firstChild(Row parent) { return inTree(parent, firstChildren[parent.index]); }
+
+/// The next sibling; one whose index is NoSlot when there is none.
+Row nextSibling(Row child) { return inTree(child, nextSiblings[child.index]); }
+
+/// Row `slot` of the same tree as `row`.
+Row inTree(Row row, uint slot)
+{
+    row.index = slot == NoParent ? NoSlot : row.first + slot;
+    return row;
+}

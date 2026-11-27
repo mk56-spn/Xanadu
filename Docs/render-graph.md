@@ -1036,6 +1036,28 @@ stretches every primitive by the difference (`UI/Systems/Canvas/CanvasAnchor.cs`
   rows stretch, padding kept; left-aligned labels stay; centred titles move with the centre. Fixed icons stretch only
   because the hook grew their boxes too, which real layout won't.
 
+### Step 5: layout on the GPU, checked against the CPU's (2026-11-28)
+
+`Assets/Shaders/Engine/canvas/layout.slang` is `ContainerLayoutSystem`, `UiAnchorSystem` and the scroll hang as two
+systems: `measure` (upwards: every row's asked size, auto-sized containers fitting their children) and `arrange`
+(downwards: a container sizes its children, grow with caps, stretch, min and max, and places them in a stack or grid;
+others keep their asked size at their position or anchor; a viewport hangs its content by its offset). Readable on
+purpose (the user's bar: "a middling C# programmer should feel they're reading a programming language"):
+`foreach (Row child in children)`, `child.Get<Flex>()`, `child.Set<LaidPosition>(…)`, `child.Has<IgnoresLayout>()`
+(`Slang/RowSugar.cs`). Its inputs are mirrored components (`UiContainer`, `UiFlex`, `UiAnchor`, `Dropdown`,
+`ScrollOffset`, the `LayoutIgnore` tag); the host keeps child links (`firstChildren`, `nextSiblings`).
+
+It writes `laidBoxes` and `laidPositions`, which nothing uses yet: `checkLayout` compares them with the CPU's and
+`XANADU_LAYOUT_CHECK=1` prints the differences once a second (`Rendering/Kept/LayoutCheck.cs`). Song select, settings,
+main menu, editor, animator, showcase and labs: every size and place the same; the whole visual suite: one report off,
+the CPU a frame behind on a list that had just grown. Found on the way: a freed row kept its columns, so a freed
+container still laid out rows reused since; freed rows now go back to rest. Not ported: `AnchorTop`/`AnchorLeft`
+(auto-sized containers keeping an edge when they resize) and wrapped text's height (the CPU still measures it).
+
+Next: the GPU's places and boxes become the drawn ones (`compose` reads `laidPositions`, `boxes` comes from
+`laidBoxes`), `ContainerLayoutSystem` and `UiAnchorSystem` go, and the CPU readers of boxes move onto GPU systems or
+read back.
+
 ### Stage 2: layout (next)
 
 What has to hold, as found while doing stage 1:

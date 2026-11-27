@@ -29,6 +29,10 @@ internal sealed class ResidentRows
 
     /// <summary>How deep in its tree: 0 under the mount. Systems that run down the tree go a level at a time.</summary>
     public readonly ResidentColumn<uint> Depths = new("depths");
+
+    /// <summary>Its first child and its next sibling, in walk order (rows of its tree; <see cref="NoParent"/> for none).</summary>
+    public readonly ResidentColumn<uint> FirstChildren = new("firstChildren", NoParent);
+    public readonly ResidentColumn<uint> NextSiblings = new("nextSiblings", NoParent);
     public readonly ResidentColumn<GpuItem> Items = new("items");
     public readonly ResidentColumn<GpuPaint> Paints = new("rowPaints", GpuPaint.Rest);
     public readonly ResidentColumn<uint> Ranks = new("ranks");
@@ -38,7 +42,7 @@ internal sealed class ResidentRows
     private readonly Dictionary<string, IResidentColumn> _mirrored = [];
     private int _size;
 
-    public ResidentRows() => _columns = [Parents, Hidden, ItemClips, Depths, Items, Paints, Ranks, Owners];
+    public ResidentRows() => _columns = [Parents, Hidden, ItemClips, Depths, FirstChildren, NextSiblings, Items, Paints, Ranks, Owners];
 
     /// <summary>Every column, the mirrored ones included.</summary>
     public IReadOnlyList<IResidentColumn> Columns => _columns;

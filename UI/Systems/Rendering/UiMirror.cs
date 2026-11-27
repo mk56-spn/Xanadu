@@ -45,6 +45,11 @@ internal sealed class UiMirror
         Add<UiTweened, UiTweens, ResidentTween>(store);
         Add<UiFade, Opacity, float>(store);
         Add<UiClip, UiContainer, uint>(store);
+        Add<UiContainerShape, UiContainer, ResidentContainer>(store);
+        Add<UiFlexShape, UiFlex, ResidentFlex>(store);
+        Add<UiAnchorShape, UiAnchor, ResidentAnchor>(store);
+        Add<UiDropdownList, Dropdown, Vector2>(store);
+        Add<UiScroll, ScrollOffset, Vector2>(store);
 
         store.OnComponentRemoved += changed =>
         {

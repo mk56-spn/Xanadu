@@ -14,6 +14,10 @@ public sealed class BuildSystemsTests
         typealias Speed = float2;
         typealias Moving = uint;
         typealias Depth = uint;
+        typealias Size = float2;
+        typealias Ignored = uint;
+        List<Size> sizes;
+        List<Ignored> ignored;
         List<Position> positions;
         List<Speed> speeds;
         List<Moving> moving;
@@ -21,10 +25,12 @@ public sealed class BuildSystemsTests
         uniform uint count;
         uniform uint levels;
         struct Row { uint index; };
-        [Rows(over: count, levels: levels, parent: parentOf, depth: depthOf)]
+        [Rows(over: count, levels: levels, parent: parentOf, depth: depthOf, children: firstChild, next: nextSibling)]
         bool rowAt(uint index, out Row row) { row.index = index; return true; }
         uint parentOf(Row row) { return 0xFFFFFFFF; }
         uint depthOf(Row row) { return depths[row.index]; }
+        Row firstChild(Row parent) { Row none; none.index = 0xFFFFFFFF; return none; }
+        Row nextSibling(Row child) { Row none; none.index = 0xFFFFFFFF; return none; }
 
         """;
 
@@ -63,10 +69,47 @@ public sealed class BuildSystemsTests
             void graph() { follow(); }
             """);
 
-        Assert.That(lowered, Does.Contain("for (uint level = 0; level < levels; level++) follow(level);"));
+        Assert.That(lowered, Does.Contain("for (uint step = 0; step < levels; step++) follow(step);"));
         Assert.That(lowered, Does.Contain("if (depthOf(row) != level) return;"));
         Assert.That(lowered, Does.Contain("(above == 0xFFFFFFFFu ? Position() : positions[above])"));
         Assert.That(lowered, Does.Not.Contain("[Parent]"));
+    }
+
+    [Test]
+    public void ASystemRunningUpTheTreeStartsFromTheDeepestLevel()
+    {
+        string lowered = BuildSystems.Lower(Rows + """
+            [System(upwards)]
+            void fit(Children children, out Size size) { size = 0; }
+            void graph() { fit(); }
+            """);
+
+        Assert.That(lowered, Does.Contain("for (uint step = 0; step < levels; step++) fit(levels - 1 - step);"));
+        Assert.That(lowered, Does.Contain("void fitSystem(Row children, out Size size)"));
+        Assert.That(lowered, Does.Contain("fitSystem(row, size);"));
+    }
+
+    [Test]
+    public void ChildrenReadLikeACollectionAndRowsLikeEntities()
+    {
+        string lowered = BuildSystems.Lower(Rows + """
+            [System(upwards)]
+            void fit(Children children, out Size size)
+            {
+                size = 0;
+                foreach (Row child in children)
+                {
+                    if (child.Has<Ignored>()) continue;
+                    size += child.Get<Size>();
+                    child.Set<Position>(float2(size.x, 0));
+                }
+            }
+            """);
+
+        Assert.That(lowered, Does.Contain("for (Row child = firstChild(children); child.index != 0xFFFFFFFFu; child = nextSibling(child))"));
+        Assert.That(lowered, Does.Contain("if ((ignored[child.index] != 0)) continue;"));
+        Assert.That(lowered, Does.Contain("size += sizes[child.index];"));
+        Assert.That(lowered, Does.Contain("positions[child.index] = (float2(size.x, 0));"));
     }
 
     [Test]

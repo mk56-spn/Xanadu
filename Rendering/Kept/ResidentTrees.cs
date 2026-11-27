@@ -92,6 +92,7 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
     {
         _frame++;
         Hits(canvasStack);
+        LayoutCheck.Report(canvasStack, _frame, _trees);
         foreach (CanvasItem item in canvas.Touched)
         {
             item.IsTouched = false;
@@ -218,7 +219,7 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
     }
 
     /// <summary>The canvas stack's lists with a row per resident entity: what the compose and place systems write, and every tree's columns.</summary>
-    private readonly HashSet<string> _rowLists = ["locals", "worlds"];
+    private readonly HashSet<string> _rowLists = ["locals", "worlds", "asked", "laidBoxes", "laidPositions"];
 
     /// <summary>A list's data set whole, and its length to match.</summary>
     private static void Set<T>(HostLists lists, string name, ReadOnlySpan<T> data) where T : unmanaged

@@ -18,8 +18,8 @@ internal sealed class UiResidentSlots
     public int[] Seen = [];
 
     private int[] _parent = [];
-    private bool[] _takesInput = [];
-    private ResidentColumn<uint>? _inputs;
+    private bool[] _takesInput = [], _ignoresLayout = [];
+    private ResidentColumn<uint>? _inputs, _ignored;
 
     /// <summary>The paint last sent, by row: the next one starts from it (hover and press start times).</summary>
     public ResidentPaint[] Paint = [];
@@ -29,7 +29,11 @@ internal sealed class UiResidentSlots
 
     public int Of(int id) => id < SlotOf.Length ? SlotOf[id] : -1;
 
-    public void Bind(IResidentTree tree) => _inputs = tree.Column(ResidentColumns.TakesInput, 0u);
+    public void Bind(IResidentTree tree)
+    {
+        _inputs = tree.Column(ResidentColumns.TakesInput, 0u);
+        _ignored = tree.Column(ResidentColumns.IgnoresLayout, 0u);
+    }
 
     /// <summary>A new row for <paramref name="entity"/>; it starts as <see cref="IResidentTree.Add"/> leaves it.</summary>
     public int Take(IResidentTree tree, Entity entity, Handle item)
@@ -38,6 +42,7 @@ internal sealed class UiResidentSlots
         Grow(slot);
         _parent[slot] = ResidentTree.NoParent;
         _takesInput[slot] = false;
+        _ignoresLayout[slot] = false;
         Paint[slot] = ResidentPaint.Rest(0);
         Grow(ref SlotOf, entity.Id + 1, -1);
         SlotOf[entity.Id] = slot;
@@ -88,6 +93,14 @@ internal sealed class UiResidentSlots
         _inputs.Set(slot, takes ? 1u : 0u);
     }
 
+    public void SendIgnoresLayout(int slot, bool ignores)
+    {
+        if (_ignoresLayout[slot] == ignores || _ignored is null)
+            return;
+        _ignoresLayout[slot] = ignores;
+        _ignored.Set(slot, ignores ? 1u : 0u);
+    }
+
     private void Grow(int slot)
     {
         int size = slot + 1;
@@ -96,6 +109,7 @@ internal sealed class UiResidentSlots
         Grow(ref Seen, size, 0);
         Grow(ref _parent, size, ResidentTree.NoParent);
         Grow(ref _takesInput, size, false);
+        Grow(ref _ignoresLayout, size, false);
         Grow(ref Paint, size, default);
     }
 

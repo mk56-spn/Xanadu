@@ -95,6 +95,8 @@ internal sealed class HostResidentTree(CanvasTree canvas) : IResidentTree
     public void Remove(int slot)
     {
         Forget(slot);
+        // Every column back to rest: a freed container would otherwise still lay out the rows its old links name.
+        Rows.Reset(slot, Index);
         _free.Push(slot);
         PlanDirty = true;
     }
@@ -222,21 +224,38 @@ internal sealed class HostResidentTree(CanvasTree canvas) : IResidentTree
     /// <summary>The most tree levels any row sits at, plus one: how many rounds a system running down the tree takes.</summary>
     public uint Levels { get; private set; }
 
+    private int[] _lastChild = [];
+
     /// <summary>
-    /// Ranks every ordered slot by z, then walk order: what paints over what, so the topmost hit wins. Depths too, in
-    /// walk order, where a parent comes before its subtree.
+    /// Ranks every ordered slot by z, then walk order: what paints over what, so the topmost hit wins. Depths and child
+    /// links too, in walk order, where a parent comes before its subtree and siblings come in their order.
     /// </summary>
     private void Rank()
     {
+        if (_lastChild.Length < _slotCount)
+            _lastChild = new int[Math.Max(_slotCount, _lastChild.Length * 2)];
+        for (int i = 0; i < _orderCount; i++)
+            _lastChild[_order[i]] = -1;
+
         uint levels = 0;
         for (int i = 0; i < _orderCount; i++)
         {
             int slot = _order[i];
             uint parent = Rows.Parents[slot];
             uint depth = parent == ResidentRows.NoParent ? 0 : Rows.Depths[(int)parent] + 1;
-            if (Rows.Depths[slot] != depth)
-                Rows.Depths.Set(slot, depth);
+            Change(Rows.Depths, slot, depth);
+            Change(Rows.FirstChildren, slot, ResidentRows.NoParent);
+            Change(Rows.NextSiblings, slot, ResidentRows.NoParent);
             levels = Math.Max(levels, depth + 1);
+            if (parent == ResidentRows.NoParent)
+                continue;
+
+            int last = _lastChild[(int)parent];
+            if (last < 0)
+                Change(Rows.FirstChildren, (int)parent, (uint)slot);
+            else
+                Change(Rows.NextSiblings, last, (uint)slot);
+            _lastChild[(int)parent] = slot;
         }
 
         Levels = levels;
@@ -252,6 +271,12 @@ internal sealed class HostResidentTree(CanvasTree canvas) : IResidentTree
         }
 
         _interval.Clear();
+    }
+
+    private static void Change(ResidentColumn<uint> column, int row, uint value)
+    {
+        if (column[row] != value)
+            column.Set(row, value);
     }
 
     private void Flush()

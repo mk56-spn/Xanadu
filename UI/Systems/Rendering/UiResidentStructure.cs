@@ -40,6 +40,7 @@ internal static class UiResidentStructure
     {
         slots.SendParent(tree, slot, parent);
         slots.SendTakesInput(slot, TakesInput(entity));
+        slots.SendIgnoresLayout(slot, entity.Tags.Has<LayoutIgnore>());
     }
 
     /// <summary>Whether the pointer can land on it: it takes input and isn't greyed out.</summary>
@@ -58,6 +59,7 @@ internal static class UiResidentStructure
         tags.Add<UiRaised>();
         tags.Add<TakesInput>();
         tags.Add<ButtonVisual>();
+        tags.Add<LayoutIgnore>();
         return tags;
     }
 
