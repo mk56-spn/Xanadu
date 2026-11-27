@@ -741,7 +741,9 @@ globals' bindings (plain `SlangShaders.Compile`) leaves modules declaring global
 6. ~~Page culling moves into the task stage~~ (done 2026-11-27): `Lab/culled_meshes` asks `pool.sees` in `task:`, so
    `seen`, its clear and gather passes, the count copy and `pool.cull` are gone. Survivors are packed into the payload
    by an atomic on group-shared memory; wave ops could take its place if it ever shows in a profile.
-7. Level of detail chosen in the task stage (pages per level, picked by projected size).
+7. ~~Level of detail chosen in the task stage~~ (done 2026-11-27): `Lab/lod_meshes` builds each object at 32, 16 and 8
+   cells, every level its own pool object; `task:` launches a page when its level is the one `camera.across` (pixels
+   a ball covers) picks for its object and `pool.sees` passes.
 8. Amplification lab: one task workgroup a patch, many generated blades/sprites, nothing stored.
 
 *B. Device-generated commands*

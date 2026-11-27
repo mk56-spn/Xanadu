@@ -117,6 +117,10 @@ public struct Camera
     /// How far ahead of the camera a world point is.
     public float depth(float3 p) { return viewed(p).z; }
 
+    /// How many pixels across a ball of `radius` round world point `centre` shows: what a level of
+    /// detail is picked by. A ball reaching behind the camera counts from 1 pixel ahead.
+    public float across(float3 centre, float radius) { return 2.0 * radius * focal / max(depth(centre) - radius, 1.0); }
+
     /// How far into the screen a world point is, in pixels: 0 on the orbit's centre (the item's
     /// plane), as ItemVertex.depth, present's depth and Surfaces measure it.
     public float screenDepth(float3 p) { return depth(p) - distance; }

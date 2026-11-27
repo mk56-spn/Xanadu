@@ -1215,7 +1215,9 @@ before the draw also drops those facing away (wound anticlockwise on the y-down 
 task workgroup, and `uint fn()` says, for copy `copy`, how many mesh workgroups it launches (0 drops it,
 at most 256 a task workgroup). Each of them draws that copy, with `launch` saying which of its own it is
 (0 up to what `fn` gave). Copies counted on the GPU can't take a task stage yet. `Lab/task_shader`: a wave
-sweeping an 8 × 6 grid, cells under it launching none, the rest one to three stars.
+sweeping an 8 × 6 grid, cells under it launching none, the rest one to three stars. The mesh pool culls this way
+(`Lab/culled_meshes`: `task:` asks `pool.sees`) and picks a level of detail (`Lab/lod_meshes`: each level its own
+pages, launched when `camera.across`, the pixels a ball covers, asks for it).
 
 ```slang
 [MeshDraw(13, 12, shade: look, copies: 5)]
