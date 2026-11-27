@@ -738,8 +738,9 @@ globals' bindings (plain `SlangShaders.Compile`) leaves modules declaring global
    copies each. `task: fn` on `[MeshDraw]` (`uint fn()`: mesh workgroups for `copy`, each told apart by `launch`);
    `Lab/task_shader`. NVIDIA reads the module's first task payload variable in the mesh stage, so the two Slang
    declares are folded into one after compiling (`Slang/SpirvPayload.cs`).
-6. Page culling moves into the task stage (`pool.sees`, survivors packed by wave ops into the payload): `seen`, its
-   clear pass, the count copy and the barrier go.
+6. ~~Page culling moves into the task stage~~ (done 2026-11-27): `Lab/culled_meshes` asks `pool.sees` in `task:`, so
+   `seen`, its clear and gather passes, the count copy and `pool.cull` are gone. Survivors are packed into the payload
+   by an atomic on group-shared memory; wave ops could take its place if it ever shows in a profile.
 7. Level of detail chosen in the task stage (pages per level, picked by projected size).
 8. Amplification lab: one task workgroup a patch, many generated blades/sprites, nothing stored.
 

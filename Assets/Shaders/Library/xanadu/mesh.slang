@@ -1283,12 +1283,13 @@ public struct Meshes
 
     // ---- bounds and culling: draw only the pages a camera sees ----
     //
-    //     [Size(PAGES)] Gathered<uint> seen;
+    // The draw's task stage weighs every page and launches the ones the camera sees:
+    //
     //     [Pass(64, over: PAGES)] void bounds(uint i) { pool.bound(i); }      // after building (cached with it)
-    //     [Pass(1, over: 1)] void forget(uint i) { seen.clear(); }
-    //     [Pass(64, over: PAGES)] void look(uint i) { pool.cull(i, placed(pool.objectOf(i)), camera(), VIEW, seen); }
-    //     [Draw(64, 1, shade: lit, copies: seen)]
-    //     ItemVertex shown(ItemVertex v) { uint p = seen[copy]; return pool.pulled(v, placed(pool.objectOf(p)), camera(), p); }
+    //     uint seen() { return pool.sees(copy, placed(pool.objectOf(copy)), camera(), VIEW) ? 1 : 0; }
+    //     uint2 parts() { return pool.counts(); }
+    //     [MeshDraw(128, 128, shade: lit, counts: parts, task: seen, copies: PAGES)]
+    //     MeshPart shown(MeshPart m) { return pool.pulled(m, placed(pool.objectOf(copy)), camera()); }
 
     /// Works out page `n`'s bounds from its corners: a ball round them, and the cone its triangles
     /// face within. Run it a thread a page, after the pages are built.
@@ -1352,13 +1353,6 @@ public struct Meshes
                 return false;
         }
         return true;
-    }
-
-    /// Adds page `n` to `seen` when the camera sees it (sees); a thread a page, after seen.clear().
-    public void cull(uint n, Placement3 placed, Camera camera, float2 halfView, Gathered<uint> seen, bool oneSided = false)
-    {
-        if (sees(n, placed, camera, halfView, oneSided))
-            seen.add(n);
     }
 
     /// Thread `i` of a build where every object takes `each` pages, one after another from page 0.

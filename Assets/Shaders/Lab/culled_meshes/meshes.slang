@@ -1,8 +1,8 @@
 // The mesh pool's culling, triangle lists and pages taken as needed. Twenty-four objects in a
 // ring, each of a different size: their pages are taken one after another (pool.take), so the
 // pool holds what they need, not the biggest times twenty-four. Every third object is an
-// icosahedron built from a triangle list (pool.list), the rest grids. Each frame a pass keeps
-// only the pages the orbiting camera sees (pool.cull into `seen`), and the draw shows those.
+// icosahedron built from a triangle list (pool.list), the rest grids. The draw's task stage
+// weighs every page and launches only those the orbiting camera sees (pool.sees).
 // `tint` colours each page; `cull` 0 draws every page taken.
 import xanadu;
 
@@ -20,7 +20,6 @@ static const float2 VIEW = float2(960, 540);     // half the view the camera see
 
 [Cached] [Size(PAGES)] Meshes pool;
 [Cached] [Size(60)] List<MeshVertex> ico;
-[Size(PAGES)] Gathered<uint> seen;
 
 static const float3 CORNERS[12] = {
     float3(-1, 1.618, 0), float3(1, 1.618, 0), float3(-1, -1.618, 0), float3(1, -1.618, 0),
@@ -92,33 +91,23 @@ void bounds(uint i)
         pool.bound(i);
 }
 
-[Pass(1, over: 1)]
-void forget(uint i) { seen.clear(); }
-
-[Pass(64, over: PAGES)]
-void look(uint i)
+/// Page `copy` drawn when it is taken and the camera sees it (every page taken with `cull` 0).
+uint seen()
 {
-    if (i >= pool.used)
-        return;
-    if (cull == 0)
-        seen.add(i);
-    else
-        pool.cull(i, placed(pool.objectOf(i)), camera(), VIEW, seen);
+    if (copy >= pool.used)
+        return 0;
+    return cull == 0 || pool.sees(copy, placed(pool.objectOf(copy)), camera(), VIEW) ? 1 : 0;
 }
 
-uint2 parts() { return pool.counts(int(seen[copy])); }
+uint2 parts() { return pool.counts(); }
 
 [OneSided]
-[MeshDraw(128, 128, shade: paint, counts: parts, copies: seen)]
-MeshPart shown(MeshPart m)
-{
-    uint n = seen[copy];
-    return pool.pulled(m, placed(pool.objectOf(n)), camera(), int(n));
-}
+[MeshDraw(128, 128, shade: paint, counts: parts, task: seen, copies: PAGES)]
+MeshPart shown(MeshPart m) { return pool.pulled(m, placed(pool.objectOf(copy)), camera()); }
 
 float4 paint(ItemInput i)
 {
-    uint n = seen[copy];
+    uint n = copy;
     colour base = tint != 0
         ? colours.oklch(0.72, 0.15, frac(float(n) * 0.618))
         : colours.oklch(0.72, 0.12, float(pool.objectOf(n)) / OBJECTS);
@@ -132,7 +121,5 @@ void graph()
     claim();
     make();
     bounds();
-    forget();
-    look();
     shown(frame);
 }

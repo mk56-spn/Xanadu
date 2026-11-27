@@ -647,9 +647,8 @@ The user's picks, in the order they're built:
   lives, a history on either side, a member passed on whole, or another draw writing part of a pack. Tests:
   `Slang/Tests/ImagePackingTests.cs`.
 - **3, the mesh pool: done.** `Meshlet` carries bounds (a ball, and a normal cone); `pool.bound(n)` works them out after
-  building; `pool.cull(n, placed, camera, halfView, seen)` / `pool.sees` keep the pages a camera sees in a
-  `Gathered<uint>` the draw counts by (`copies: seen`, `pool.pulled(..., page)`); `oneSided` also drops pages facing
-  away. `pool.list(ITriangles, …)` builds any triangle list (`CornerList`, `IndexedList`), 42 triangles a page. Pages are
+  building; `pool.sees` keeps the pages a camera sees, asked by the mesh draw's task stage (`task:`, since
+  2026-11-27; a pass gathering them into a list before); `oneSided` also drops pages facing away. `pool.list(ITriangles, …)` builds any triangle list (`CornerList`, `IndexedList`), 42 triangles a page. Pages are
   taken as needed: `pool.clear()`, `pool.take(n)`, `pool.place(object, first)`, `pool.taken(i, most)`, and `copies:
   pool` draws the pages taken; the counts live in the pool's own cached `book` list, so a cached pool's claims stay
   fills. Lab: `Lab/culled_meshes`.
