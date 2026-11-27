@@ -107,12 +107,26 @@ public struct JudgementCounter(
 /// <summary>
 /// The body's spear poking out on an action key press: which way
 /// (<see cref="Playfields.PlayRules.SpearWay"/>) and how far through its short
-/// life. Drawn from wherever the body is, so it travels with it.
+/// life. It stays where the body poked it from (<see cref="From"/>): the body
+/// moves on without it, unless the poke is held. A poke that
+/// hit a held tap stays out until its key is let go (<see cref="EndMs"/>).
 /// </summary>
-public struct Thrust(Vector2 way, float lifetime = 0.16f) : IComponent, IAgingTrail
+public struct Thrust(Vector2 from, Vector2 way, Settings.KeybindAction key, float lifetime = 0.16f) : IComponent, IAgingTrail
 {
+    /// <summary>Where the body was when it poked, playfield units: the spear's butt.</summary>
+    public Vector2 From = from;
+
     /// <summary>The way the spear points, unit length (y points down).</summary>
     public Vector2 Way = way;
+
+    /// <summary>The action key that poked it.</summary>
+    public Settings.KeybindAction Key = key;
+
+    /// <summary>A held tap's tail, ms, while the hold is open; -1 for a plain poke or once the tail is judged.</summary>
+    public long EndMs = -1;
+
+    /// <summary>Where the held tap was, playfield units, for its tail's judgement text.</summary>
+    public Vector2 At;
     public float Age;
     public float Lifetime = lifetime;
 

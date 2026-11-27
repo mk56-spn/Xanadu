@@ -178,7 +178,7 @@ public sealed class NoteDocument
     /// <summary>The note component this document makes.</summary>
     public Note ToNote() => new(TimeMs, new Vector2(X, Y), Target, Kind)
     {
-        EndMs = HasOrb ? Math.Max(EndMs, TimeMs) : TimeMs,
+        EndMs = HasOrb || Kind == NoteKind.Tap ? Math.Max(EndMs, TimeMs) : TimeMs,
         Path = Path,
         Exit = Exit,
     };

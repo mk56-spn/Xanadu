@@ -39,8 +39,8 @@ public sealed class PlayNoteMisses(PlayNoteContext context)
             score.JudgementPosition = view.PlayfieldToScreen(Chords.Landing(entity.Store, note));
             score.JudgementTimeMs = playhead.ShownMs;
             PlayScoring.Count(ref score, Judgement.Miss);
-            // An orb missed at its head misses its tail with it.
-            if (note.IsOrb)
+            // An orb or a held tap missed at its head misses its tail with it.
+            if (note.HasTail)
                 PlayScoring.Count(ref score, Judgement.Miss);
         }
     }

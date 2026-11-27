@@ -18,7 +18,8 @@ public sealed class PlayNoteJudge(PlayNoteContext context, PlayNoteHits hits)
         context.Entities.Query<Note>().WithoutAnyTags(Tags.Get<NoteMissed>());
 
     /// <param name="pressMs">The song time the key went down (<see cref="Playhead.KeyMs"/>).</param>
-    public void Note(KeybindAction action, Entity playfield, long pressMs)
+    /// <returns>The note the press hit, or null.</returns>
+    public Note? Note(KeybindAction action, Entity playfield, long pressMs)
     {
         ref Playhead playhead = ref playfield.GetComponent<Playhead>();
         ref ScoreState score = ref playfield.GetComponent<ScoreState>();
@@ -26,7 +27,7 @@ public sealed class PlayNoteJudge(PlayNoteContext context, PlayNoteHits hits)
         Vector2 playerScreen = playfield.GetComponent<Position>().Value;
 
         if (playhead.DurationMs > 0 && playhead.TimeMs >= playhead.DurationMs)
-            return;
+            return null;
 
         long judgedTime = pressMs - PlayOffset.TotalMs(playfield, context.Offsets.OffsetMs);
         long missWindow = (long)ScoreRules.JudgementDeviation(Judgement.Miss);
@@ -36,14 +37,14 @@ public sealed class PlayNoteJudge(PlayNoteContext context, PlayNoteHits hits)
             new NearestNote(context.Entities, view, action, playerScreen, judgedTime, missWindow,
                 body.Position, playfield.GetComponent<Playfield>(), body.Placed));
         if (nearest.Id == 0)
-            return;
+            return null;
 
         Entity hit = context.Entities.GetEntityById(nearest.Id);
         Note hitNote = hit.GetComponent<Note>();
         long bestOffset = nearest.Offset;
 
 
-        hits.Note(
+        bool hitIt = hits.Note(
             action,
             hit,
             hitNote,
@@ -53,6 +54,7 @@ public sealed class PlayNoteJudge(PlayNoteContext context, PlayNoteHits hits)
             view,
             playerScreen,
             playhead.ShownMs);
+        return hitIt ? hitNote : null;
     }
 
     /// <summary>The open action note matching the key that is nearest in time, in reach and visible.</summary>

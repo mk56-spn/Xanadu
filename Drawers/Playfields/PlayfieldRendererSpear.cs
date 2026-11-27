@@ -10,23 +10,23 @@ public static partial class PlayfieldRenderer
     /// <summary>How wide the spear is, playfield units.</summary>
     private const float SpearWidth = 12f;
 
-    /// <summary>The share of a poke spent shooting out to full reach; the rest pulls it back.</summary>
-    private const float SpearOutShare = 0.3f;
-
     /// <summary>
     /// Every spear poking out this frame (<see cref="Thrust"/>): a box from the
-    /// body's centre out along its way to <see cref="PlayRules.SpearReach"/>,
-    /// shooting out fast and pulling back. A stand-in look for now.
+    /// body's centre where it poked out along its way to <see cref="PlayRules.SpearReach"/>,
+    /// shooting out fast and pulling back, or staying out while a held poke is
+    /// open. A stand-in look for now.
     /// </summary>
-    private static void DrawSpears(IRectCanvas canvas, Handle rid, EntityStore entities, Vector2 center, float scale, float alpha) =>
-        entities.Query<Thrust>().Each(new DrawSpear(canvas, rid, center, scale, alpha));
+    private static void DrawSpears(IRectCanvas canvas, Handle rid, EntityStore entities, PlayfieldView view, float alpha) =>
+        entities.Query<Thrust>().Each(new DrawSpear(canvas, rid, view, alpha));
 
-    private readonly struct DrawSpear(IRectCanvas canvas, Handle rid, Vector2 center, float scale, float alpha) : IEach<Thrust>
+    private readonly struct DrawSpear(IRectCanvas canvas, Handle rid, PlayfieldView view, float alpha) : IEach<Thrust>
     {
         public void Execute(ref Thrust thrust)
         {
+            float scale = view.Scale;
+            Vector2 center = view.PlayfieldToScreen(thrust.From);
             float t = Math.Clamp(thrust.Age / Math.Max(0.01f, thrust.Lifetime), 0f, 1f);
-            float out_ = t < SpearOutShare ? t / SpearOutShare : 1f - (t - SpearOutShare) / (1f - SpearOutShare);
+            float out_ = t < PlayRules.SpearOutShare ? t / PlayRules.SpearOutShare : 1f - (t - PlayRules.SpearOutShare) / (1f - PlayRules.SpearOutShare);
             float length = PlayRules.SpearReach * scale * out_;
             if (length < 0.5f)
                 return;

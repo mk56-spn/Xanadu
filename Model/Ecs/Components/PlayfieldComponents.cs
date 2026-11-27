@@ -272,6 +272,12 @@ public struct Note(
     public readonly bool IsEntrance => Kind == NoteKind.Entrance;
 
     public readonly bool IsOrb => Kind == NoteKind.Orb;
+
+    /// <summary>A tap with a tail: the spear stays out while its key is held, and letting go is judged at <see cref="EndMs"/>.</summary>
+    public readonly bool IsHeld => Kind == NoteKind.Tap && EndMs > TimeMs;
+
+    /// <summary>Whether the note has a tail judged on its own: an orb or a held tap.</summary>
+    public readonly bool HasTail => IsOrb || IsHeld;
 }
 
 /// <summary>Whether a shared playfield is drawn for editing or playing.</summary>

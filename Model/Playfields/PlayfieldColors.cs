@@ -41,8 +41,13 @@ public static class PlayfieldColors
     public static readonly Color TimingBarMissed = new(0.4f, 0.4f, 0.5f, 0.6f);
     public static readonly Color TimingBarEdge = new(0f, 0f, 0f, 0.6f);
 
-    /// <summary>Every action key's colour: one forest green, since where a tap sits tells the key, not its colour.</summary>
-    public static readonly Color ActionColor = new(0.13f, 0.55f, 0.13f);
+    /// <summary>The timing bar's mark, its dashes and its orbs: muted, so the bar sits back from the field.</summary>
+    public static readonly Color TimingBarMark = new(0.62f, 0.64f, 0.68f);
+    public static readonly Color TimingBarDash = new(0.52f, 0.56f, 0.64f);
+    public static readonly Color TimingBarOrb = new(0.70f, 0.60f, 0.40f);
+
+    /// <summary>Every action key's colour: one muted forest green, since where a tap sits tells the key, not its colour.</summary>
+    public static readonly Color ActionColor = new(0.33f, 0.47f, 0.35f);
 
     /// <summary>A note's colour: its key's, or the neutral colour for a dash, which any direction key hits.</summary>
     public static Color ColorFor(Note note) =>

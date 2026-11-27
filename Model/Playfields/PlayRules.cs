@@ -110,6 +110,9 @@ public static class PlayRules
         _ => Vector2.Zero,
     };
 
+    /// <summary>The share of a poke's life spent shooting out to full reach; the rest pulls it back. A held poke stays at full reach.</summary>
+    public const float SpearOutShare = 0.3f;
+
     /// <summary>Where an action key's spear tip is with the body at <paramref name="body"/>: where a tap for that key sits.</summary>
     public static Vector2 SpearTip(Vector2 body, Settings.KeybindAction key) => body + SpearWay(key) * SpearReach;
 

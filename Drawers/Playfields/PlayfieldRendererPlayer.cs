@@ -48,7 +48,7 @@ public static partial class PlayfieldRenderer
                 punch = MathF.Max(punch, BornFlash(curveBody));
             }
 
-            DrawSpears(canvas, rid, entities, center, view.Scale, alpha);
+            DrawSpears(canvas, rid, entities, view, alpha);
 
             // The bone puppet stands in for the plain body when there is one, flashed the same way.
             if (entity.TryGetComponent(out Puppet puppet) && puppet.Package is not null)

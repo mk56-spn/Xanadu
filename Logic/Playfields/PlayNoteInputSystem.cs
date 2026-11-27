@@ -28,6 +28,7 @@ public sealed class PlayNoteInputSystem : QuerySystem<Note>
     private readonly PlayNoteJudge _judge;
     private readonly PlayNoteMisses _misses;
     private readonly PlayHoldTails _tails;
+    private readonly PlayPokeTails _pokeTails;
 
     public PlayNoteInputSystem(
         EntityStore entities,
@@ -46,6 +47,7 @@ public sealed class PlayNoteInputSystem : QuerySystem<Note>
         _judge = new PlayNoteJudge(context, new PlayNoteHits(context, new PlayNoteActions()));
         _misses = new PlayNoteMisses(context);
         _tails = new PlayHoldTails(context, keyboard);
+        _pokeTails = new PlayPokeTails(context, keyboard);
     }
 
     protected override void OnUpdate()
@@ -70,14 +72,25 @@ public sealed class PlayNoteInputSystem : QuerySystem<Note>
             // Level shaders read each key's last press (keys. in xanadu.anim).
             ShaderKeys.Press((int)action);
 
-            // Direction keys only hit dashes; action keys poke the spear too.
-            if (!KeybindActions.IsDirection(action))
-                _entities.CreateEntity(new Thrust(PlayRules.SpearWay(action)));
             // Judged when the key went down, not when this frame read it.
-            _judge.Note(action, playfield, playfield.GetComponent<Playhead>().KeyMs(_keyboard.ChangedAt(key)));
+            Note? hit = _judge.Note(action, playfield, playfield.GetComponent<Playhead>().KeyMs(_keyboard.ChangedAt(key)));
+            // Direction keys only hit dashes; action keys poke the spear too, held out on a held tap.
+            if (!KeybindActions.IsDirection(action))
+            {
+                Vector2 from = playfield.TryGetComponent(out CurveBody body) ? body.Position : default;
+                var thrust = new Thrust(from, PlayRules.SpearWay(action), action);
+                if (hit is { IsHeld: true } held)
+                {
+                    thrust.EndMs = held.EndMs;
+                    thrust.At = held.Position;
+                }
+
+                _entities.CreateEntity(thrust);
+            }
         }
 
         _tails.Update(playfield);
+        _pokeTails.Update(playfield);
         _misses.Mark(playfield);
     }
 

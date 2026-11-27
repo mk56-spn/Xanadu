@@ -11,8 +11,9 @@ public static partial class PlayfieldRenderer
     /// <summary>
     /// The timing bar (<see cref="TimingBar"/>) along the top of what the view
     /// shows: a dark strip, the mark, and every note due soon scrolling in
-    /// toward it. Taps in their green, dashes bigger in the neutral colour,
-    /// orbs gold with a bar to their tail; a missed note greys out.
+    /// toward it, in muted colours: taps sage, dashes bigger in slate, orbs
+    /// ochre; anything with a tail (an orb, a held tap) has a bar to it. A
+    /// missed note greys out.
     /// </summary>
     private static void DrawTimingBar(IRectCanvas canvas, Handle rid, EntityStore entities, Rect2 visible, double nowMs)
     {
@@ -20,7 +21,7 @@ public static partial class PlayfieldRenderer
         canvas.DrawRect(rid, box, TimingBarFill);
         canvas.DrawBorder(rid, box, BorderColor, 1f);
         var mark = new Vector2(box.Position.X + TimingBar.MarkX, box.Position.Y + box.Size.Y / 2f);
-        canvas.DrawCircleOutline(rid, mark, TimingBar.DashRadius + 6f, NeutralColor, 2f);
+        canvas.DrawCircleOutline(rid, mark, TimingBar.DashRadius + 6f, TimingBarMark, 2f);
         entities.Query<Note>().EachEntity(new DrawBarNote(canvas, rid, entities, box, mark.Y, nowMs));
     }
 
@@ -36,10 +37,10 @@ public static partial class PlayfieldRenderer
                 return;
 
             bool missed = store.GetEntityById(id).Tags.Has<NoteMissed>();
-            Color color = missed ? TimingBarMissed : ColorFor(note);
+            Color color = missed ? TimingBarMissed : note.IsDash ? TimingBarDash : note.IsOrb ? TimingBarOrb : ActionColor;
             float left = box.Position.X, right = box.End.X;
             float x = TimingBar.X(box, note.TimeMs, nowMs);
-            if (note.IsOrb)
+            if (note.HasTail)
             {
                 float tail = Math.Min(TimingBar.X(box, note.EndMs, nowMs), right);
                 float from = Math.Max(x, left);
