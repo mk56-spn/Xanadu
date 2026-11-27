@@ -13,7 +13,7 @@ void compose(Position at, Rectangle box, Turn turn, GroupPose group, TweenPose t
 
 /// Each row in its tree: its parent's place, then its own; faded by everything above it; cut to what its ancestors
 /// leave, and, when it clips, cutting its children to its box too.
-[System(down)]
+[System(downwards)]
 void place([Parent] World above, Local local, Rectangle box, Clips clipping, out World world)
 {
     world.place = above.place.then(local.place);

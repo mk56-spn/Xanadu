@@ -1009,7 +1009,7 @@ Every column has one owner, and data crosses only when the other side reads it:
 
 The user's ask: GPU systems should read like the CPU ones ("that, that and that"), not like compute plumbing. A
 `[System]` names its components as parameters (`in`/`out`/`inout`), filters by tags (`[With]`, `[Without]`), and can run
-down the tree a level at a time reading its parent (`[System(down)]`, `[Parent]`); `Slang/BuildSystems.cs` lowers it to
+down the tree a level at a time reading its parent (`[System(downwards)]`, `[Parent]`); `Slang/BuildSystems.cs` lowers it to
 a `[Pass]` (Docs/shaders.md §21 "Systems"). The canvas's rows live in `rows.slang`, a type per component; `compose`,
 `place`, `findHits` and `nameHits` are systems; the packed row tags became a column each (`hidden`, `itemClips`); the
 host keeps a depth per row (`depths`, from the walk order) and the most levels (`rowLevels`). The device layer is

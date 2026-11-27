@@ -17,7 +17,7 @@ namespace Xanadu.Slang;
 /// <item><c>[With(T)]</c> / <c>[Without(T)]</c>: only rows whose tag column <c>T</c> is non-zero / zero.</item>
 /// <item><c>Row row</c>: the row itself, as the stack's <c>[Rows]</c> function made it.</item>
 /// <item><c>[Parent] T above</c>: the parent row's <c>T</c>, or a default <c>T()</c> at the top.</item>
-/// <item><c>[System(down)]</c>: run a tree level at a time from the top, so a parent's columns are written before its
+/// <item><c>[System(downwards)]</c>: run a tree level at a time from the top, so a parent's columns are written before its
 /// children read them; its call in the graph becomes a loop over the levels.</item>
 /// </list>
 /// The stack declares its rows once:
@@ -138,7 +138,7 @@ public static partial class BuildSystems
             switch (attribute.Groups["kind"].Value)
             {
                 case "System":
-                    down = args.Contains("down");
+                    down = args.Contains("downwards");
                     break;
                 case "With":
                     with.AddRange(args.Select(tag => ListOf(tag, lists, match.Index)));
@@ -163,7 +163,7 @@ public static partial class BuildSystems
         }
 
         if (parameters.Any(p => p.Mode == Mode.Parent) && !down)
-            throw new BuildProblem(match.Index, $"{match.Groups["name"].Value} reads its parent's columns: make it [System(down)], so parents are written first.");
+            throw new BuildProblem(match.Index, $"{match.Groups["name"].Value} reads its parent's columns: make it [System(downwards)], so parents are written first.");
         return new Declared(match.Groups["name"].Value, match.Index, down, [.. parameters], [.. with], [.. without]);
     }
 
@@ -174,7 +174,7 @@ public static partial class BuildSystems
                 ? $"{type} has no column: declare a List<{type}>."
                 : $"{type} has {names.Count} columns ({string.Join(", ", names)}): a component type names one list.");
 
-    /// <summary>Each <c>down</c> system's call in the graph, as a loop from the top level down.</summary>
+    /// <summary>Each <c>downwards</c> system's call in the graph, as a loop from the top level down.</summary>
     private static string LoopLevels(string text, List<Declared> systems, Rows rows)
     {
         if (!systems.Any(system => system.Down))

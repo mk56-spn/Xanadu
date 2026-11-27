@@ -1760,7 +1760,7 @@ systems, the way a CPU system reads (`Slang/BuildSystems.cs`, lowered to plain p
 
 ```slang
 /// Each row in its tree: its parent's place, then its own.
-[System(down)]
+[System(downwards)]
 void place([Parent] World above, Local local, out World world)
 {
     world.place = above.place.then(local.place);
@@ -1773,7 +1773,7 @@ void place([Parent] World above, Local local, out World world)
 - **`in` (the default) reads, `out` writes, `inout` both.** The generated pass reads the columns, calls the system and
   writes back what it wrote; the graph orders systems by those reads and writes as it does any pass.
 - **`Row row`** is the row itself; **`[With(T)]` / `[Without(T)]`** skip rows whose tag column `T` is zero / non-zero.
-- **`[System(down)]` with `[Parent] T above`** runs a tree level at a time from the top, so parents are written before
+- **`[System(downwards)]` with `[Parent] T above`** runs a tree level at a time from the top, so parents are written before
   their children read them; its call in `graph()` becomes a loop over the levels (a barrier each). `above` is `T()` at
   the top, so give such types an `__init()`.
 - **The rows** are declared once: `[Rows(over: count, levels: levels, parent: parentOf, depth: depthOf)]

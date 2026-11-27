@@ -58,7 +58,7 @@ public sealed class BuildSystemsTests
     public void ASystemRunningDownTheTreeLoopsOverTheLevels()
     {
         string lowered = BuildSystems.Lower(Rows + """
-            [System(down)]
+            [System(downwards)]
             void follow([Parent] Position above, out Position at) { at = above; }
             void graph() { follow(); }
             """);
@@ -82,6 +82,6 @@ public sealed class BuildSystemsTests
     {
         var problem = Assert.Throws<BuildProblem>(() => BuildSystems.Lower(Rows + "[System]\nvoid follow([Parent] Position above, out Position at) { at = above; }\n"))!;
 
-        Assert.That(problem.Message, Does.Contain("[System(down)]"));
+        Assert.That(problem.Message, Does.Contain("[System(downwards)]"));
     }
 }
