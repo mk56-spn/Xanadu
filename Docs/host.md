@@ -732,7 +732,7 @@ globals' bindings (plain `SlangShaders.Compile`) leaves modules declaring global
 **Checked:** Labs CHESS (two games against Stockfish 1500, both won by mate), PARTICLES, the shader tool on
 `Lab/scene_room` and `Lab/bvh_march`, the game demo and the editor, with pointers on; Slang tests pass.
 
-**Next, in order** (split 2026-11-26; meshes, then generated commands, then chess):
+**Next, in order** (split 2026-11-26; meshes, then generated commands):
 
 *A. Meshlets on mesh shaders*
 1. ~~Graph lists as pointers~~ (above).
@@ -774,13 +774,6 @@ globals' bindings (plain `SlangShaders.Compile`) leaves modules declaring global
     is done, and the rounds left cost an empty run. `Lab/flood_rounds`: a flood fill one ring a round, each round
     sized to its ring, ending itself (about 240 of 320 rounds on its field).
 
-*C. Chess on it* (Labs CHESS)
-12. Draw rules: repetition and fifty moves.
-13. Pruning: null move, late-move reductions, futility, aspiration windows; measured at equal time against Stockfish.
-14. The search on generated commands: no `budget` steps a frame, it runs until its think time is used.
-15. A parallel search: many threads on one tree (Lazy SMP style on the shared table), not one thread a root move.
-16. Undecided, the user's call: a neural-net evaluation (cooperative matrix in the layer first; NNUE or Lc0-style).
-
 *Others:* async compute queue, ray queries (SDF/mesh scenes, radiance); Windows build of the layer (the graph will
 depend on it).
 
@@ -788,8 +781,8 @@ depend on it).
 `XANADU_CHESS_MATCH="engine path|elo|games|results file"` is set; run with `XANADU_SHOW_SHOTS=1 --shot=<p>
 --shot-frame=100000000` so the window shows. Stockfish 19 is not in the repo: `stockfish-linux-x86-64-universal.tar.gz`
 from github.com/official-stockfish/Stockfish/releases (sf_19). Results so far: 13-6-1 at UCI_Elo 1500 (fixed 4 plies),
-9-9-2 at 2000 after PeSTO + iterative deepening (0.5 s) + shared transposition table. Bot ideas not done: root moves
-sharing their best score, repetition / 50-move detection, recording the search pass many times a frame.
+9-9-2 at 2000 after PeSTO + iterative deepening (0.5 s) + shared transposition table.
+The chess bot is a finished lab curiosity (2026-11-27): no further steps planned.
 
 
 No hurry; none of this is parity.
