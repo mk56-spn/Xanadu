@@ -26,8 +26,30 @@ public sealed partial class StackBuild
     /// One pass to dispatch: which, its groups, the elements a thread each (0 for whole groups; a draw's copies), and its call's values: a
     /// pass's arguments, a draw's targets (<see cref="None"/> past its last).
     /// </summary>
-    public readonly record struct Run(int Pass, uint Groups, uint Over, RunValues Values)
+    /// <param name="Picked">
+    /// Passes the GPU picks (<see cref="BuildPicked"/>): <see cref="Pass"/> is the first of them, and the values are the
+    /// commands list's place then every pass's, <see cref="None"/> after; every thread of the groups a command gives runs.
+    /// </param>
+    public readonly record struct Run(int Pass, uint Groups, uint Over, RunValues Values, bool Picked = false)
     {
+        /// <summary>For a <see cref="Picked"/> run, the commands list's place in the buffers.</summary>
+        public int Commands => (int)Values[0];
+
+        /// <summary>For a <see cref="Picked"/> run, how many passes it picks between; <see cref="PickedPass"/> gives each.</summary>
+        public int PickedCount
+        {
+            get
+            {
+                int n = 0;
+                while (n + 1 < MaxArguments && Values[n + 1] != None)
+                    n++;
+                return n;
+            }
+        }
+
+        /// <summary>For a <see cref="Picked"/> run, the place of the <paramref name="k"/>th pass it picks between.</summary>
+        public int PickedPass(int k) => (int)Values[k + 1];
+
         /// <summary>A draw's <paramref name="k"/>th target; <see cref="None"/> past its last.</summary>
         public uint Target(int k) => k < MaxArguments ? Values[k] : None;
 
@@ -86,11 +108,26 @@ public sealed partial class StackBuild
                     uint copies = drawn.Copies is { } n ? (uint)Math.Max(0, BuildPasses.Evaluate(n, drawn.Start, lookup).Long) : 1;
                     runs.Add(new Run(draw.Pass, 0, copies, Targets(draw)));
                     break;
+                case BuildPicked picked:
+                    if (runs.Count >= MaxCalls)
+                        throw new BuildProblem(picked.Index, $"graph() runs more than {MaxCalls} passes a frame.");
+                    runs.Add(Picked(picked));
+                    break;
                 case BuildPresent present:
                     // Lowered to a draw before anything compiles (PresentDraws): one still here was never compiled.
                     throw new BuildProblem(present.Index, "present runs as a draw: compile the stack, which lowers it.");
             }
         }
+    }
+
+    /// <summary>A run the GPU picks: the commands' list then the passes, every thread of a command's groups run.</summary>
+    private static Run Picked(BuildPicked picked)
+    {
+        Span<uint> values = stackalloc uint[1 + picked.Passes.Length];
+        values[0] = (uint)picked.Commands;
+        for (int k = 0; k < picked.Passes.Length; k++)
+            values[k + 1] = (uint)picked.Passes[k];
+        return new Run(picked.Passes[0], 1, uint.MaxValue, RunValues.Of(values, Run.None), Picked: true);
     }
 
     /// <summary>A draw's colour targets in order, <see cref="Run.None"/> past its last.</summary>

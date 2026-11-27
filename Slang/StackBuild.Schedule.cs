@@ -83,7 +83,10 @@ public sealed partial class StackBuild
         if (tokens.Take("."))
         {
             if (scope.Library is null && Bundles.FirstOrDefault(bundle => bundle.Name == name && bundle.Block is not null) is { } block)
-                return [BlockCall(tokens, scope, block, tokens.ExpectName(), first)];
+            {
+                string verb = tokens.ExpectName();
+                return [block.Block!.Name == BuildPicked.Block && verb == "run" ? Picked(tokens, block, first) : BlockCall(tokens, scope, block, verb, first)];
+            }
             library = Library(name, first.Index);
             name = tokens.ExpectName();
         }
@@ -284,6 +287,43 @@ public sealed partial class StackBuild
 
         return new BuildCall(first.Index, at, arguments);
     }
+
+    /// <summary>
+    /// <c>next.run(warm, cool);</c>: the stack's own compute passes a <c>Commands</c> block's commands pick between. They take
+    /// no arguments, as they run on the values the set shares.
+    /// </summary>
+    private BuildPicked Picked(BuildTokens tokens, BuildBundle block, BuildToken first)
+    {
+        tokens.Expect("(");
+        var picked = new List<int>();
+        while (!tokens.Is(")"))
+        {
+            if (picked.Count > 0)
+                tokens.Expect(",");
+            BuildToken given = tokens.Peek;
+            string name = tokens.ExpectName();
+            int pass = _passes.FindIndex(pass => pass.Library is null && pass.Name == name);
+            if (pass < 0 || _passes[pass].Draw is not null || _passes[pass].Pixels is not null)
+                throw new BuildProblem(given.Index, $"{block.Name}.run picks between the stack's own [Pass]es; {name} isn't one.");
+            if (_passes[pass].Parameters.Length > 0)
+                throw new BuildProblem(given.Index, $"{name} takes arguments; the passes {block.Name}.run picks between share their values, so they take none.");
+            if (picked.Contains(pass))
+                throw new BuildProblem(given.Index, $"{block.Name}.run names {name} twice.");
+            picked.Add(pass);
+        }
+
+        tokens.Expect(")");
+        tokens.Expect(";");
+        if (picked.Count is 0 or > BuildPicked.MostPasses)
+            throw new BuildProblem(first.Index, $"{block.Name}.run picks between 1 and {BuildPicked.MostPasses} passes.");
+        _picked.Add([.. picked]);
+        return new BuildPicked(first.Index, Buffers.ToList().FindIndex(buffer => buffer.Bundle == block.Name), [.. picked]);
+    }
+
+    private readonly List<int[]> _picked = [];
+
+    /// <summary>Every set of passes a <c>Commands</c> block picks between (<see cref="BuildPicked"/>): each set's passes share one binding layout.</summary>
+    public IReadOnlyList<int[]> PickedSets => _picked;
 
     /// <summary>
     /// A call's arguments: the uints as expressions (returned), the buffers as the brick buffer each

@@ -22,9 +22,17 @@
 //                      args as they are, so a mesh draw's first vertex is 1). A module that
 //                      also has a task entry point (TaskEXT) gets a TASK stage too, from that
 //                      entry; the draw's counts are then task workgroups.
+//   generated commands compute pipelines are made indirect-bindable, and "xdv:generate most
+//                      commands count p0 p1 …" (in a compute pass, after a dispatch SDL bound
+//                      the set's descriptors with) runs up to `most` sequences the GPU wrote at
+//                      address `commands`, each { uint pipeline; uint x, y, z } picking one of
+//                      p0… and its workgroups; `count` is the address of how many (0: `most`).
+//                      Its execution set, commands layout and preprocess buffer are made on
+//                      first use and kept for that list of pipelines.
 //
 // The app reaches it through the same .so (Rendering/DeviceLayer.cs): xdv_address turns
-// an SDL_GPUBuffer into its GPU address, xdv_report says what was switched on.
+// an SDL_GPUBuffer into its GPU address, xdv_pipeline an SDL_GPUComputePipeline into its
+// VkPipeline, xdv_report says what was switched on.
 //
 // xdv_address reads SDL's own structs (SDL 3.2's VulkanBufferContainer and VulkanBuffer)
 // and checks what it read against the buffers this layer saw made, so a different SDL
@@ -50,6 +58,15 @@ static Key key_of(const void *handle) { return *(void *const *)handle; }
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 
+/// Whether a pNext chain holds a struct of this type.
+static int in_chain(const void *chain, VkStructureType type)
+{
+    for (const VkBaseInStructure *s = chain; s; s = s->pNext)
+        if (s->sType == type)
+            return 1;
+    return 0;
+}
+
 // ---- instance ------------------------------------------------------------------
 
 static struct
@@ -61,6 +78,8 @@ static struct
     PFN_vkDestroyInstance destroy_instance;
     PFN_vkGetPhysicalDeviceProperties physical_properties;
     PFN_vkGetPhysicalDeviceFeatures2 physical_features;
+    PFN_vkGetPhysicalDeviceProperties2 physical_properties2;
+    PFN_vkGetPhysicalDeviceMemoryProperties memory_properties;
     PFN_vkEnumerateDeviceExtensionProperties device_extensions;
 } instance;
 
@@ -97,6 +116,19 @@ static struct
     PFN_vkCmdDrawIndirect cmd_draw_indirect;
     PFN_vkCmdDrawMeshTasksEXT cmd_draw_mesh;
     PFN_vkCmdDrawMeshTasksIndirectEXT cmd_draw_mesh_indirect;
+    int generated;   // device-generated commands are on, for compute
+    VkPhysicalDevice physical;
+    PFN_vkCreateComputePipelines create_compute_pipelines;
+    PFN_vkFreeMemory free_memory;
+    PFN_vkGetBufferMemoryRequirements buffer_requirements;
+    PFN_vkBindBufferMemory bind_buffer_memory;
+    PFN_vkCreateIndirectExecutionSetEXT create_execution_set;
+    PFN_vkDestroyIndirectExecutionSetEXT destroy_execution_set;
+    PFN_vkUpdateIndirectExecutionSetPipelineEXT update_execution_set;
+    PFN_vkCreateIndirectCommandsLayoutEXT create_commands_layout;
+    PFN_vkDestroyIndirectCommandsLayoutEXT destroy_commands_layout;
+    PFN_vkGetGeneratedCommandsMemoryRequirementsEXT generated_requirements;
+    PFN_vkCmdExecuteGeneratedCommandsEXT cmd_execute_generated;
 } device;
 
 static char report[REPORT];
@@ -201,8 +233,15 @@ static void barrier(VkCommandBuffer buffer)
     VkPipelineStageFlags shaders = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT
         | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT
         | (device.mesh ? VK_PIPELINE_STAGE_MESH_SHADER_BIT_EXT | VK_PIPELINE_STAGE_TASK_SHADER_BIT_EXT : 0);
-    device.cmd_barrier(buffer, shaders | VK_PIPELINE_STAGE_TRANSFER_BIT,
-        shaders | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &memory, 0, NULL, 0, NULL);
+    // Generated commands read their sequences, and write and read their preprocess buffer, in a stage of their own.
+    VkPipelineStageFlags preprocess = device.generated ? VK_PIPELINE_STAGE_COMMAND_PREPROCESS_BIT_EXT : 0;
+    if (device.generated)
+    {
+        memory.srcAccessMask |= VK_ACCESS_COMMAND_PREPROCESS_WRITE_BIT_EXT;
+        memory.dstAccessMask |= VK_ACCESS_COMMAND_PREPROCESS_READ_BIT_EXT | VK_ACCESS_COMMAND_PREPROCESS_WRITE_BIT_EXT;
+    }
+    device.cmd_barrier(buffer, shaders | preprocess | VK_PIPELINE_STAGE_TRANSFER_BIT,
+        shaders | preprocess | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &memory, 0, NULL, 0, NULL);
 }
 
 static void sync(VkCommandBuffer buffer)
@@ -241,6 +280,8 @@ static VKAPI_ATTR void VKAPI_CALL CmdCopyBufferToImage(VkCommandBuffer b, VkBuff
     device.cmd_copy_buffer_to_image(b, from, to, layout, count, regions);
 }
 
+static void generate(VkCommandBuffer b, const char *args);
+
 static VKAPI_ATTR void VKAPI_CALL CmdInsertDebugUtilsLabel(VkCommandBuffer b, const VkDebugUtilsLabelEXT *label)
 {
     const char *name = label && label->pLabelName ? label->pLabelName : "";
@@ -257,6 +298,8 @@ static VKAPI_ATTR void VKAPI_CALL CmdInsertDebugUtilsLabel(VkCommandBuffer b, co
         device.sync = 1;
     else if (!strcmp(name, "sync off"))
         device.sync = 0;
+    else if (!strncmp(name, "generate ", 9))
+        generate(b, name + 9);
 }
 
 // ---- mesh shaders: SDL's vertex stage, made a mesh stage ------------------------
@@ -266,6 +309,8 @@ static VKAPI_ATTR void VKAPI_CALL CmdInsertDebugUtilsLabel(VkCommandBuffer b, co
 /// A set of handles (shader modules, pipelines) or a map of command buffer → handle, open addressed.
 typedef struct { uint64_t key, value; } Slot;
 static Slot mesh_modules[HANDLES], mesh_pipelines[HANDLES], bound[HANDLES];
+/// Every compute pipeline → its VkPipelineLayout; command buffer → the compute pipeline last bound in it.
+static Slot compute_pipelines[HANDLES], bound_compute[HANDLES];
 
 static Slot *slot_of(Slot *table, uint64_t key, int insert)
 {
@@ -467,9 +512,16 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreateGraphicsPipelines(VkDevice d, VkPipe
     return result;
 }
 
+static void forget_sets_with(uint64_t pipeline);
+
 static VKAPI_ATTR void VKAPI_CALL DestroyPipeline(VkDevice d, VkPipeline pipeline, const VkAllocationCallbacks *allocator)
 {
     drop(mesh_pipelines, (uint64_t)pipeline);
+    if (has(compute_pipelines, (uint64_t)pipeline))
+    {
+        drop(compute_pipelines, (uint64_t)pipeline);
+        forget_sets_with((uint64_t)pipeline);
+    }
     device.destroy_pipeline(d, pipeline, allocator);
 }
 
@@ -494,6 +546,8 @@ static VKAPI_ATTR void VKAPI_CALL CmdBindPipeline(VkCommandBuffer b, VkPipelineB
 {
     if (device.mesh && point == VK_PIPELINE_BIND_POINT_GRAPHICS)
         put(bound, (uint64_t)b, has(mesh_pipelines, (uint64_t)pipeline));
+    if (device.generated && point == VK_PIPELINE_BIND_POINT_COMPUTE)
+        put(bound_compute, (uint64_t)b, (uint64_t)pipeline);
     device.cmd_bind_pipeline(b, point, pipeline);
 }
 
@@ -537,6 +591,261 @@ static VKAPI_ATTR void VKAPI_CALL CmdPipelineBarrier(VkCommandBuffer b, VkPipeli
     device.cmd_barrier(b, with_mesh(from), with_mesh(to), flags, memories, memory, buffers, buffer, images, image);
 }
 
+// ---- device-generated commands: compute passes picked and sized by the GPU -------
+
+#define SET_MOST 8   // pipelines one execution set holds
+#define SETS 64      // execution sets kept, one per list of pipelines
+#define STRIDE 16    // a sequence: { uint pipeline; uint x, y, z; }
+
+/// An execution set over a list of compute pipelines, its commands layout, and the preprocess buffer sized for `most` sequences.
+typedef struct
+{
+    uint64_t pipelines[SET_MOST];
+    uint32_t count, most;
+    VkIndirectExecutionSetEXT set;
+    VkIndirectCommandsLayoutEXT layout;
+    VkBuffer preprocess;
+    VkDeviceMemory memory;
+    VkDeviceAddress address;
+    VkDeviceSize size;
+} Generated;
+
+static Generated generated[SETS];
+
+static VKAPI_ATTR VkResult VKAPI_CALL CreateComputePipelines(VkDevice d, VkPipelineCache cache, uint32_t count,
+    const VkComputePipelineCreateInfo *infos, const VkAllocationCallbacks *allocator, VkPipeline *out)
+{
+    if (!device.generated || count == 0)
+        return device.create_compute_pipelines(d, cache, count, infos, allocator, out);
+    // Every compute pipeline can go in an execution set: generated commands bind only those made indirect-bindable.
+    VkComputePipelineCreateInfo *copies = malloc(count * sizeof(*copies));
+    VkPipelineCreateFlags2CreateInfo *flags = malloc(count * sizeof(*flags));
+    for (uint32_t i = 0; i < count; i++)
+    {
+        copies[i] = infos[i];
+        if (in_chain(infos[i].pNext, VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO))
+            continue;
+        flags[i] = (VkPipelineCreateFlags2CreateInfo){
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO,
+            .pNext = infos[i].pNext,
+            .flags = (VkPipelineCreateFlags2)infos[i].flags | VK_PIPELINE_CREATE_2_INDIRECT_BINDABLE_BIT_EXT,
+        };
+        copies[i].pNext = &flags[i];
+    }
+    VkResult result = device.create_compute_pipelines(d, cache, count, copies, allocator, out);
+    if (result == VK_SUCCESS)
+        for (uint32_t i = 0; i < count; i++)
+            put(compute_pipelines, (uint64_t)out[i], (uint64_t)infos[i].layout);
+    free(copies);
+    free(flags);
+    return result;
+}
+
+static void release(Generated *g)
+{
+    if (g->set)
+        device.destroy_execution_set(device.device, g->set, NULL);
+    if (g->layout)
+        device.destroy_commands_layout(device.device, g->layout, NULL);
+    if (g->preprocess)
+        device.destroy_buffer(device.device, g->preprocess, NULL);
+    if (g->memory)
+        device.free_memory(device.device, g->memory, NULL);
+    memset(g, 0, sizeof(*g));
+}
+
+/// SDL destroys a pipeline once no command buffer in flight uses it, so a set holding it can go then too.
+static void forget_sets_with(uint64_t pipeline)
+{
+    pthread_mutex_lock(&lock);
+    for (int i = 0; i < SETS; i++)
+        for (uint32_t k = 0; k < generated[i].count; k++)
+            if (generated[i].pipelines[k] == pipeline)
+            {
+                release(&generated[i]);
+                break;
+            }
+    pthread_mutex_unlock(&lock);
+}
+
+static int memory_type(uint32_t allowed, VkMemoryPropertyFlags wanted)
+{
+    VkPhysicalDeviceMemoryProperties memory;
+    instance.memory_properties(device.physical, &memory);
+    for (uint32_t i = 0; i < memory.memoryTypeCount; i++)
+        if ((allowed & (1u << i)) && (memory.memoryTypes[i].propertyFlags & wanted) == wanted)
+            return (int)i;
+    for (uint32_t i = 0; i < memory.memoryTypeCount; i++)
+        if (allowed & (1u << i))
+            return (int)i;
+    return -1;
+}
+
+/// Makes `g`'s execution set (pipelines[0] its initial one), its layout (a pipeline index at 0, a dispatch at 4), and a
+/// preprocess buffer for `most` sequences. Called with the lock held; 0 when the driver refuses any of it.
+static int make(Generated *g, VkPipelineLayout pipelineLayout)
+{
+    VkIndirectExecutionSetPipelineInfoEXT pipelines = {
+        .sType = VK_STRUCTURE_TYPE_INDIRECT_EXECUTION_SET_PIPELINE_INFO_EXT,
+        .initialPipeline = (VkPipeline)g->pipelines[0],
+        .maxPipelineCount = g->count,
+    };
+    VkIndirectExecutionSetCreateInfoEXT set = {
+        .sType = VK_STRUCTURE_TYPE_INDIRECT_EXECUTION_SET_CREATE_INFO_EXT,
+        .type = VK_INDIRECT_EXECUTION_SET_INFO_TYPE_PIPELINES_EXT,
+        .info.pPipelineInfo = &pipelines,
+    };
+    if (device.create_execution_set(device.device, &set, NULL, &g->set) != VK_SUCCESS)
+        return 0;
+    VkWriteIndirectExecutionSetPipelineEXT writes[SET_MOST];
+    for (uint32_t k = 1; k < g->count; k++)
+        writes[k - 1] = (VkWriteIndirectExecutionSetPipelineEXT){
+            .sType = VK_STRUCTURE_TYPE_WRITE_INDIRECT_EXECUTION_SET_PIPELINE_EXT, .index = k, .pipeline = (VkPipeline)g->pipelines[k],
+        };
+    if (g->count > 1)
+        device.update_execution_set(device.device, g->set, g->count - 1, writes);
+
+    VkIndirectCommandsExecutionSetTokenEXT pick = {
+        .type = VK_INDIRECT_EXECUTION_SET_INFO_TYPE_PIPELINES_EXT, .shaderStages = VK_SHADER_STAGE_COMPUTE_BIT,
+    };
+    VkIndirectCommandsLayoutTokenEXT tokens[2] = {
+        { .sType = VK_STRUCTURE_TYPE_INDIRECT_COMMANDS_LAYOUT_TOKEN_EXT, .type = VK_INDIRECT_COMMANDS_TOKEN_TYPE_EXECUTION_SET_EXT,
+            .data.pExecutionSet = &pick, .offset = 0 },
+        { .sType = VK_STRUCTURE_TYPE_INDIRECT_COMMANDS_LAYOUT_TOKEN_EXT, .type = VK_INDIRECT_COMMANDS_TOKEN_TYPE_DISPATCH_EXT, .offset = 4 },
+    };
+    VkIndirectCommandsLayoutCreateInfoEXT layout = {
+        .sType = VK_STRUCTURE_TYPE_INDIRECT_COMMANDS_LAYOUT_CREATE_INFO_EXT,
+        .shaderStages = VK_SHADER_STAGE_COMPUTE_BIT,
+        .indirectStride = STRIDE,
+        .pipelineLayout = pipelineLayout,
+        .tokenCount = 2,
+        .pTokens = tokens,
+    };
+    if (device.create_commands_layout(device.device, &layout, NULL, &g->layout) != VK_SUCCESS)
+        return 0;
+
+    VkGeneratedCommandsMemoryRequirementsInfoEXT asked = {
+        .sType = VK_STRUCTURE_TYPE_GENERATED_COMMANDS_MEMORY_REQUIREMENTS_INFO_EXT,
+        .indirectExecutionSet = g->set,
+        .indirectCommandsLayout = g->layout,
+        .maxSequenceCount = g->most,
+    };
+    VkMemoryRequirements2 needs = { .sType = VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2 };
+    device.generated_requirements(device.device, &asked, &needs);
+    g->size = needs.memoryRequirements.size;
+    if (g->size == 0)
+        return 1;
+    VkBufferUsageFlags2CreateInfo usage = {
+        .sType = VK_STRUCTURE_TYPE_BUFFER_USAGE_FLAGS_2_CREATE_INFO,
+        .usage = VK_BUFFER_USAGE_2_PREPROCESS_BUFFER_BIT_EXT | VK_BUFFER_USAGE_2_SHADER_DEVICE_ADDRESS_BIT,
+    };
+    VkBufferCreateInfo buffer = {
+        .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .pNext = &usage, .size = g->size, .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+    };
+    if (device.create_buffer(device.device, &buffer, NULL, &g->preprocess) != VK_SUCCESS)
+        return 0;
+    VkMemoryRequirements own;
+    device.buffer_requirements(device.device, g->preprocess, &own);
+    int type = memory_type(needs.memoryRequirements.memoryTypeBits & own.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    VkMemoryAllocateFlagsInfo flags = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO, .flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT };
+    VkDeviceSize alignment = own.alignment > needs.memoryRequirements.alignment ? own.alignment : needs.memoryRequirements.alignment;
+    VkMemoryAllocateInfo allocate = {
+        .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .pNext = &flags,
+        .allocationSize = (own.size > g->size ? own.size : g->size) + alignment, .memoryTypeIndex = (uint32_t)type,
+    };
+    if (type < 0 || device.allocate_memory(device.device, &allocate, NULL, &g->memory) != VK_SUCCESS
+        || device.bind_buffer_memory(device.device, g->preprocess, g->memory, 0) != VK_SUCCESS)
+        return 0;
+    VkBufferDeviceAddressInfo at = { .sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .buffer = g->preprocess };
+    g->address = device.buffer_address(device.device, &at);
+    return 1;
+}
+
+/// The kept set for exactly these pipelines with room for `most` sequences, made (or remade larger) when there is none.
+static Generated *set_for(const uint64_t *pipelines, uint32_t count, uint32_t most, VkPipelineLayout layout)
+{
+    Generated *found = NULL, *empty = NULL;
+    for (int i = 0; i < SETS && !found; i++)
+    {
+        Generated *g = &generated[i];
+        if (!g->count)
+            empty = empty ? empty : g;
+        else if (g->count == count && !memcmp(g->pipelines, pipelines, count * sizeof(uint64_t)))
+            found = g;
+    }
+    if (found && found->most >= most)
+        return found;
+    Generated *g = found ? found : empty ? empty : &generated[0];
+    release(g);
+    memcpy(g->pipelines, pipelines, count * sizeof(uint64_t));
+    g->count = count;
+    g->most = most;
+    if (make(g, layout))
+        return g;
+    release(g);
+    return NULL;
+}
+
+static void refuse(const char *why, const char *args)
+{
+    static int said;
+    if (said++ < 8)
+        fprintf(stderr, "xanadu device layer: xdv:generate %s refused: %s\n", args, why);
+}
+
+/// "most commands count p0 p1 …": runs the GPU's sequences over the pipelines named, then binds again what SDL bound last.
+static void generate(VkCommandBuffer b, const char *args)
+{
+    char *end;
+    uint32_t most = (uint32_t)strtoul(args, &end, 0);
+    uint64_t commands = strtoull(end, &end, 0);
+    uint64_t count = strtoull(end, &end, 0);
+    uint64_t pipelines[SET_MOST];
+    uint32_t n = 0;
+    for (const char *at = end; n < SET_MOST; at = end)
+    {
+        uint64_t pipeline = strtoull(at, &end, 0);
+        if (end == at)
+            break;
+        pipelines[n++] = pipeline;
+    }
+    if (!device.generated)
+        return refuse("generated commands are off", args);
+    if (n == 0 || most == 0 || commands == 0)
+        return refuse("needs a sequence count, a commands address and a pipeline", args);
+    VkPipelineLayout layout = (VkPipelineLayout)value_of(compute_pipelines, pipelines[0]);
+    for (uint32_t k = 0; k < n; k++)
+        if (!has(compute_pipelines, pipelines[k]) || value_of(compute_pipelines, pipelines[k]) != (uint64_t)layout)
+            return refuse("every pipeline must be a compute pipeline on the same layout as the first", args);
+
+    pthread_mutex_lock(&lock);
+    Generated *g = set_for(pipelines, n, most, layout);
+    VkGeneratedCommandsInfoEXT info = {0};
+    if (g)
+        info = (VkGeneratedCommandsInfoEXT){
+            .sType = VK_STRUCTURE_TYPE_GENERATED_COMMANDS_INFO_EXT,
+            .shaderStages = VK_SHADER_STAGE_COMPUTE_BIT,
+            .indirectExecutionSet = g->set,
+            .indirectCommandsLayout = g->layout,
+            .indirectAddress = commands,
+            .indirectAddressSize = (VkDeviceSize)most * STRIDE,
+            .preprocessAddress = g->address,
+            .preprocessSize = g->size,
+            .maxSequenceCount = most,
+            .sequenceCountAddress = count,
+        };
+    pthread_mutex_unlock(&lock);
+    if (!g)
+        return refuse("the driver refused its execution set, layout or preprocess buffer", args);
+    // What wrote the sequences, and an earlier run's preprocess buffer, come first.
+    barrier(b);
+    device.cmd_execute_generated(b, VK_FALSE, &info);
+    // The bound pipeline is undefined after; SDL thinks its own is still bound.
+    uint64_t was = value_of(bound_compute, (uint64_t)b);
+    if (was)
+        device.cmd_bind_pipeline(b, VK_PIPELINE_BIND_POINT_COMPUTE, (VkPipeline)was);
+}
+
 // ---- device creation: features and extensions ----------------------------------
 
 /// An extension switched on when the device has it, with every feature its struct reports.
@@ -577,14 +886,6 @@ typedef struct
     VkBaseOutStructure *extra[EXTRAS];
     const char *names[256];
 } Ask;
-
-static int in_chain(const void *chain, VkStructureType type)
-{
-    for (const VkBaseInStructure *s = chain; s; s = s->pNext)
-        if (s->sType == type)
-            return 1;
-    return 0;
-}
 
 static void link(void ***tail, void *s)
 {
@@ -657,6 +958,20 @@ static void merge(Ask *ask, const VkDeviceCreateInfo *info)
         s = next;
     }
     *tail = (void *)info->pNext;
+}
+
+/// Whether the device's generated commands can bind compute pipelines from an execution set.
+static int generated_compute(VkPhysicalDevice physical)
+{
+    if (!instance.physical_properties2)
+        return 0;
+    VkPhysicalDeviceDeviceGeneratedCommandsPropertiesEXT generated = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEVICE_GENERATED_COMMANDS_PROPERTIES_EXT,
+    };
+    VkPhysicalDeviceProperties2 properties = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &generated };
+    instance.physical_properties2(physical, &properties);
+    return (generated.supportedIndirectCommandsShaderStagesPipelineBinding & VK_SHADER_STAGE_COMPUTE_BIT)
+        && generated.maxIndirectPipelineCount >= SET_MOST;
 }
 
 static VKAPI_ATTR VkResult VKAPI_CALL CreateDevice(VkPhysicalDevice physical, const VkDeviceCreateInfo *info,
@@ -751,11 +1066,27 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreateDevice(VkPhysicalDevice physical, co
         LOAD(cmd_draw_indirect, "vkCmdDrawIndirect");
         LOAD(cmd_draw_mesh, "vkCmdDrawMeshTasksEXT");
         LOAD(cmd_draw_mesh_indirect, "vkCmdDrawMeshTasksIndirectEXT");
+        LOAD(create_compute_pipelines, "vkCreateComputePipelines");
+        LOAD(free_memory, "vkFreeMemory");
+        LOAD(buffer_requirements, "vkGetBufferMemoryRequirements");
+        LOAD(bind_buffer_memory, "vkBindBufferMemory");
+        LOAD(create_execution_set, "vkCreateIndirectExecutionSetEXT");
+        LOAD(destroy_execution_set, "vkDestroyIndirectExecutionSetEXT");
+        LOAD(update_execution_set, "vkUpdateIndirectExecutionSetPipelineEXT");
+        LOAD(create_commands_layout, "vkCreateIndirectCommandsLayoutEXT");
+        LOAD(destroy_commands_layout, "vkDestroyIndirectCommandsLayoutEXT");
+        LOAD(generated_requirements, "vkGetGeneratedCommandsMemoryRequirementsEXT");
+        LOAD(cmd_execute_generated, "vkCmdExecuteGeneratedCommandsEXT");
 #undef LOAD
+        device.physical = physical;
         for (int i = 0; i < EXTRAS; i++)
             if (!strcmp(extras[i].name, VK_EXT_MESH_SHADER_EXTENSION_NAME) && have[i] && ask->extra[i])
                 device.mesh = ((VkPhysicalDeviceMeshShaderFeaturesEXT *)ask->extra[i])->meshShader == VK_TRUE
                     && device.cmd_draw_mesh && device.cmd_draw_mesh_indirect;
+        for (int i = 0; i < EXTRAS; i++)
+            if (!strcmp(extras[i].name, VK_EXT_DEVICE_GENERATED_COMMANDS_EXTENSION_NAME) && have[i] && ask->extra[i])
+                device.generated = ((VkPhysicalDeviceDeviceGeneratedCommandsFeaturesEXT *)ask->extra[i])->deviceGeneratedCommands == VK_TRUE
+                    && device.addresses && device.create_execution_set && device.cmd_execute_generated && generated_compute(physical);
         if (!device.cmd_insert_label)
             device.cmd_insert_label = (void *)instance.next_gipa(instance.instance, "vkCmdInsertDebugUtilsLabelEXT");
 
@@ -769,6 +1100,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreateDevice(VkPhysicalDevice physical, co
         for (int i = 0; i < EXTRAS; i++)
             say(have[i] && ask->extra[i] ? "%s on\n" : "%s OFF\n", extras[i].name);
         say("%s\n", device.mesh ? "mesh draws on" : "mesh draws OFF");
+        say("%s\n", device.generated ? "generated compute commands on" : "generated compute commands OFF");
         pthread_mutex_unlock(&lock);
     }
     for (int i = 0; i < EXTRAS; i++)
@@ -783,7 +1115,11 @@ static VKAPI_ATTR void VKAPI_CALL DestroyDevice(VkDevice d, const VkAllocationCa
     PFN_vkDestroyDevice destroy = device.key == key_of(d) ? device.destroy_device : NULL;
     if (destroy)
     {
+        for (int i = 0; i < SETS; i++)
+            release(&generated[i]);
         memset(&device, 0, sizeof(device));
+        memset(compute_pipelines, 0, sizeof(compute_pipelines));
+        memset(bound_compute, 0, sizeof(bound_compute));
         memset(buffers, 0, sizeof(buffers));
         memset(mesh_modules, 0, sizeof(mesh_modules));
         memset(mesh_pipelines, 0, sizeof(mesh_pipelines));
@@ -832,6 +1168,8 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreateInstance(const VkInstanceCreateInfo 
     instance.physical_properties = (PFN_vkGetPhysicalDeviceProperties)next(*out, "vkGetPhysicalDeviceProperties");
     instance.physical_features = (PFN_vkGetPhysicalDeviceFeatures2)next(*out, "vkGetPhysicalDeviceFeatures2");
     instance.device_extensions = (PFN_vkEnumerateDeviceExtensionProperties)next(*out, "vkEnumerateDeviceExtensionProperties");
+    instance.physical_properties2 = (PFN_vkGetPhysicalDeviceProperties2)next(*out, "vkGetPhysicalDeviceProperties2");
+    instance.memory_properties = (PFN_vkGetPhysicalDeviceMemoryProperties)next(*out, "vkGetPhysicalDeviceMemoryProperties");
     pthread_mutex_unlock(&lock);
     return result;
 }
@@ -862,6 +1200,7 @@ static PFN_vkVoidFunction device_hook(const char *name)
     HOOK(CreateShaderModule);
     HOOK(DestroyShaderModule);
     HOOK(CreateGraphicsPipelines);
+    HOOK(CreateComputePipelines);
     HOOK(DestroyPipeline);
     HOOK(CreateDescriptorSetLayout);
     HOOK(CmdBindPipeline);
@@ -944,3 +1283,21 @@ EXPORT int xdv_addresses(void) { return device.addresses; }
 
 /// Whether mesh shaders are on: a "vertex" shader whose SPIR-V is a mesh entry point runs as one.
 EXPORT int xdv_mesh(void) { return device.mesh; }
+
+/// The VkPipeline inside an SDL_GPUComputePipeline, or 0. SDL's struct holds it among its first fields; the one of them
+/// this layer saw made as a compute pipeline is it.
+EXPORT uint64_t xdv_pipeline(void *sdl)
+{
+    if (!sdl)
+        return 0;
+    for (int k = 0; k < 6; k++)
+    {
+        uint64_t field = ((uint64_t *)sdl)[k];
+        if (field && has(compute_pipelines, field))
+            return field;
+    }
+    return 0;
+}
+
+/// Whether generated compute commands are on ("xdv:generate").
+EXPORT int xdv_generated(void) { return device.generated; }

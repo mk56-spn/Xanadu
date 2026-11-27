@@ -284,7 +284,7 @@ internal sealed class StackGraphView
         if (pass.Calls > 1)
             parts.Add($"×{pass.Calls}");
         if (pass.Kind is not (NodeKind.Pixels or NodeKind.Draw or NodeKind.Shade))
-            parts.Add(pass.Fills ? "cached" : Threads(pass.Threads));
+            parts.Add(pass.Fills ? "cached" : pass.Picked ? "picked and sized on the GPU" : Threads(pass.Threads));
         if (pass.Place == NodePlace.MidFrame)
             parts.Add("breaks pass");
         return parts.Count == 0 ? "–" : string.Join(" · ", parts);

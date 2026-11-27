@@ -218,6 +218,13 @@ public static partial class SlangShaders
                 used, pass.Threads, access) { Images = images, ImageAccess = ImageAccess(compute, images) };
         }
 
+        // Passes the GPU picks between run on one binding: the set's values and lists, no images.
+        foreach (int[] set in build.PickedSets)
+            foreach (int p in set)
+                if (passes[p].Images.Length > 0 || passes[p].Shader.ParamsSize > 0 && set.Any(q => passes[q].Shader.ParamsSize is > 0 and var size && size != passes[p].Shader.ParamsSize))
+                    throw new InvalidOperationException($"{Where(name, source, build.Passes[p].Start)}: error: "
+                        + $"{passes[p].Name} is picked on the GPU with {string.Join(", ", set.Where(q => q != p).Select(q => passes[q].Name))}: they share one binding, so they touch no Image and read the same values.");
+
         // A view is the canvas the host drew; a write would be lost to the next frame's draw, or race the reads.
         for (int p = 0; p < passes.Length; p++)
             for (int at = 0; at < passes[p].ImageAccess.Length; at++)

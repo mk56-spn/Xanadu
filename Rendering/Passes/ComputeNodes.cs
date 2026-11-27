@@ -38,6 +38,35 @@ internal sealed class ComputeNodes(GraphicsDevice device, FrameTargets targets, 
     }
 
     /// <summary>
+    /// Passes the GPU picks (<see cref="BuildPicked"/>): bound once, on the first of them with the set's values and lists'
+    /// addresses, then run as the commands list says, each command a pass and its workgroups.
+    /// </summary>
+    public void Picked(CommandBuffer commands, CanvasEffect effect, BuildBuffers kept, StackBuild.Run call, CanvasMaterial material,
+        float dt, float time)
+    {
+        CompiledBuild build = effect.Compiled.Build!;
+        using GpuScope scope = commands.Scope($"picked {build.Passes[call.Pass].Name}…");
+        commands.PushComputeUniformData(new PassUniforms { Dt = dt, Time = time, Over = call.Over, Beat = ShaderClock.Beat });
+        Span<ulong> pipelines = stackalloc ulong[call.PickedCount];
+        CompiledShader? valued = null, reaching = null;
+        for (int k = 0; k < pipelines.Length; k++)
+        {
+            CompiledShader shader = build.Passes[call.PickedPass(k)].Shader;
+            valued ??= shader.ParamsSize > 0 ? shader : null;
+            reaching ??= shader.Reached ? shader : null;
+            pipelines[k] = DeviceLayer.Pipeline(effect.Passes[call.PickedPass(k)]!);
+        }
+
+        if (valued is not null)
+            ShaderParams.Push(commands, valued, material, null, stage: ParamsStage.Compute);
+        ComputePass compute = Begin(commands, [], [], kept.Buffers, [], effect.Passes[call.Pass]!, reaching ?? build.Passes[call.Pass].Shader);
+        ulong at = DeviceLayer.Address(kept.Buffers[call.Commands]);
+        uint most = (uint)((build.Shape.Buffers[call.Commands].Count - BuildPicked.Header) / BuildPicked.Stride);
+        DeviceLayer.Generate(commands, compute, pipelines, at + BuildPicked.Header * sizeof(uint), at, most);
+        commands.EndComputePass(compute);
+    }
+
+    /// <summary>
     /// A schedule's <c>[Pixels]</c> call over the item's box, a thread a pixel, in its tiles, on the item's images; or over
     /// the texels of the image it names (<c>over:</c>), each standing for a stretch of the box.
     /// </summary>

@@ -1756,6 +1756,37 @@ void build()
   `[Schedule] void name(…)` takes the same kinds of parameters and calls only
   passes. `Slang/StackLibrary.cs` reads them.
 
+### Passes the GPU picks: `Commands`
+
+`build()` is walked on the CPU, so it can only branch on what the CPU knows.
+When a pass works out what runs next (which pass, and how big), it writes
+commands into a `Commands` block, and `build()` runs whatever it wrote
+(`Lab/picked_passes`):
+
+```slang
+[Size(1)] Commands next;                 // room for one command
+
+[Pass(1, groups: 1)]
+void pick(uint i)                        // one thread decides
+{
+    next.set(0, warmer ? 1 : 0, uint3(groups, 1, 1)); // command 0: pass 1 or 0, on `groups` workgroups
+    next.use(1);                         // how many commands run: set it every frame
+}
+
+void graph()
+{
+    pick();
+    next.run(cool, warm);                // runs what pick wrote; 0 is cool, 1 is warm
+}
+```
+
+- The CPU never learns which pass ran or how big: the device layer runs the
+  commands as generated commands, picked and sized on the GPU.
+- Every thread of a command's groups runs (an `over:` turns none away), so a
+  picked pass checks its own bounds.
+- The passes picked between take no arguments, touch no `Image`, and read the
+  same values; up to 8 in one `run`. The GRAPH view shows them as one box.
+
 ## 22. Trace: a compute pass over the pixels
 
 Some looks need the pixels to work together: a raymarcher whose rays share the

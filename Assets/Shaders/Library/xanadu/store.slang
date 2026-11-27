@@ -299,3 +299,40 @@ public struct Pool<T>
     /// Puts value in place i. (A block reaches a stack as a value, so it is put, never assigned.)
     public void put(uint i, T value) { items[i] = value; }
 };
+
+/// Passes the GPU picks and sizes: [Size(n)] Commands name; holds up to n commands, each one of the
+/// passes graph() names in name.run(…) (0 the first) and the workgroups it runs, every thread of
+/// them (an over: turns none away). A pass before the run writes them, from one thread:
+///
+///     next.set(0, hot ? 1 : 0, uint3(groups, 1, 1)); // the first command: pass 1 or 0, on groups
+///     next.use(1);                                    // how many run: set it every frame
+///
+/// and graph() runs whatever it wrote, the CPU never knowing which (the device layer's generated
+/// commands). The passes picked between take no arguments and touch no Image: they share one binding.
+///
+///     pick();
+///     next.run(cool, hot);
+[Block(n)]
+public struct Commands
+{
+    public uint n;
+    [Size(4 + n * 4)] List<uint> words;       // how many run, three spare, then each { pass, x, y, z }
+
+    /// The most commands it holds.
+    public property uint capacity { get { return n; } }
+
+    /// Command k: pass (its place in run's list) over groups. Past the capacity it is dropped.
+    public void set(uint k, uint pass, uint3 groups)
+    {
+        if (k >= n)
+            return;
+        uint at = 4 + k * 4;
+        words[at] = pass;
+        words[at + 1] = groups.x;
+        words[at + 2] = groups.y;
+        words[at + 3] = groups.z;
+    }
+
+    /// How many of the commands run, from the first; at most the capacity.
+    public void use(uint count) { words[0] = min(count, n); }
+};

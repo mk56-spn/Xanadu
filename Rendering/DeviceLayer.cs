@@ -24,6 +24,8 @@ internal static unsafe class DeviceLayer
     private static delegate* unmanaged<byte*> _report;
     private static delegate* unmanaged<int> _active;
     private static delegate* unmanaged<int> _addresses;
+    private static delegate* unmanaged<nint, ulong> _pipeline;
+    private static delegate* unmanaged<int> _generated;
     private static bool _print;
 
     /// <summary>True once the layer is in the chain and saw the device made.</summary>
@@ -56,6 +58,8 @@ internal static unsafe class DeviceLayer
         _report = (delegate* unmanaged<byte*>)NativeLibrary.GetExport(handle, "xdv_report");
         _active = (delegate* unmanaged<int>)NativeLibrary.GetExport(handle, "xdv_active");
         _addresses = (delegate* unmanaged<int>)NativeLibrary.GetExport(handle, "xdv_addresses");
+        _pipeline = (delegate* unmanaged<nint, ulong>)NativeLibrary.GetExport(handle, "xdv_pipeline");
+        _generated = (delegate* unmanaged<int>)NativeLibrary.GetExport(handle, "xdv_generated");
     }
 
     /// <summary>True once the device is made with buffer addresses: stacks then reach their lists by pointer.</summary>
@@ -85,6 +89,36 @@ internal static unsafe class DeviceLayer
         ulong address = _address(buffer.Handle);
         return address != 0 ? address
             : throw new InvalidOperationException("The device layer has no address for this buffer: is it a storage buffer, and is SDL still 3.2?");
+    }
+
+    /// <summary>True once the device can run compute passes the GPU picks and sizes (<see cref="Generate"/>).</summary>
+    public static bool Generated => Active && _generated() != 0;
+
+    /// <summary>The Vulkan pipeline under an SDL compute pipeline, as <see cref="Generate"/> names it.</summary>
+    public static ulong Pipeline(ComputePipeline pipeline)
+    {
+        ulong found = Generated ? _pipeline(pipeline.Handle) : 0;
+        return found != 0 ? found
+            : throw new InvalidOperationException("The device layer has no Vulkan pipeline for this compute pipeline: are generated commands on, and is SDL still 3.2?");
+    }
+
+    /// <summary>
+    /// Runs up to <paramref name="most"/> sequences the GPU wrote at <paramref name="sequences"/>, each
+    /// <c>{ uint pipeline; uint x, y, z; }</c>: an index into <paramref name="pipelines"/> and the workgroups to dispatch it
+    /// with. <paramref name="count"/> is the address of how many there are (0 runs <paramref name="most"/>). Call it inside
+    /// <paramref name="compute"/>, with the first pipeline and the resources the whole set reads bound: every pipeline
+    /// runs on those, so all of them must share one layout. The buffer at <paramref name="sequences"/> needs indirect usage.
+    /// </summary>
+    public static void Generate(CommandBuffer commands, ComputePass compute, ReadOnlySpan<ulong> pipelines, ulong sequences, ulong count, uint most)
+    {
+        if (!Generated)
+            throw new InvalidOperationException("Generated commands need the device layer with VK_EXT_device_generated_commands.");
+        // SDL binds a pass's descriptors when it dispatches: an empty dispatch puts them in place for the set.
+        compute.Dispatch(0, 0, 0);
+        var label = new System.Text.StringBuilder($"generate {most} 0x{sequences:x} 0x{count:x}");
+        foreach (ulong pipeline in pipelines)
+            label.Append($" 0x{pipeline:x}");
+        Send(commands, label.ToString());
     }
 
     /// <summary>A memory barrier recorded into <paramref name="commands"/> (outside a render pass), ordering pointer writes before what follows.</summary>

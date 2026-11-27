@@ -134,7 +134,9 @@ internal sealed class GraphRunner(GraphicsDevice device, CanvasFrame frame, Fram
         BuildBuffers? kept = _resources.For(commands, material, effect);
         GraphResources.Turn(kept.Value, build);
         foreach (GraphNode node in plan.Nodes)
-            if (node.Kind == NodeKind.Compute)
+            if (node.Kind == NodeKind.Compute && node.Call.Picked)
+                _compute.Picked(commands, effect, kept.Value, node.Call, material, frame.Dt, frame.Time);
+            else if (node.Kind == NodeKind.Compute)
                 _compute.Pass(commands, effect, kept.Value, null, node.Call, material, frame.Dt, frame.Time);
         return kept.Value.Buffers;
     }
@@ -169,7 +171,10 @@ internal sealed class GraphRunner(GraphicsDevice device, CanvasFrame frame, Fram
             // A cache a [Pass] fills is the material's: filled when its values move.
             if (node.Fills && !_staleBuffers.Contains(material) && !(effect.HasMaterialSet && MaterialSetStale(commands, material, effect)))
                 return;
-            _compute.Pass(commands, effect, kept.Value, MaterialSet(commands, material, effect), node.Call, material, frame.Dt, frame.Time);
+            if (node.Call.Picked)
+                _compute.Picked(commands, effect, kept.Value, node.Call, material, frame.Dt, frame.Time);
+            else
+                _compute.Pass(commands, effect, kept.Value, MaterialSet(commands, material, effect), node.Call, material, frame.Dt, frame.Time);
             return;
         }
 

@@ -20,6 +20,10 @@ namespace Xanadu.Rendering.Passes;
 /// </summary>
 internal sealed class GraphResources(GraphicsDevice device, MaterialStore materials) : IDisposable
 {
+    /// <summary>A stack's lists: read and written by its passes, read by its draws, and read as commands (a <c>Commands</c> block's, by the device layer).</summary>
+    private const BufferUsageFlags Lists = BufferUsageFlags.ComputeStorageRead | BufferUsageFlags.ComputeStorageWrite
+        | BufferUsageFlags.GraphicsStorageRead | BufferUsageFlags.Indirect;
+
     /// <summary>Bytes of one indirect draw's args: vertices, instances, first vertex, first instance.</summary>
     public const uint ArgsBytes = 16;
 
@@ -146,7 +150,7 @@ internal sealed class GraphResources(GraphicsDevice device, MaterialStore materi
                 continue;
             uint bytes = Math.Min(Math.Max(wanted, buffers[k].Size * 2), (uint)SlangShaders.MaxBufferBytes);
             Buffer bigger = Buffer.Create<byte>(device, $"stack {declared.Name}",
-                BufferUsageFlags.ComputeStorageRead | BufferUsageFlags.ComputeStorageWrite | BufferUsageFlags.GraphicsStorageRead, bytes);
+                Lists, bytes);
             grow ??= commands.BeginCopyPass();
             grow.CopyBufferToBuffer(new BufferLocation { Buffer = buffers[k].Handle }, new BufferLocation { Buffer = bigger.Handle }, buffers[k].Size,
                 cycle: false);
@@ -243,7 +247,7 @@ internal sealed class GraphResources(GraphicsDevice device, MaterialStore materi
             }
 
             buffers[k] = Buffer.Create<byte>(device, $"{(declared.Shared ? "shared" : "stack")} {declared.Name}",
-                BufferUsageFlags.ComputeStorageRead | BufferUsageFlags.ComputeStorageWrite | BufferUsageFlags.GraphicsStorageRead, bytes);
+                Lists, bytes);
             for (uint at = 0; at < bytes; at += ZeroPiece)
                 copy.UploadToBuffer<byte>(_zeroPiece, buffers[k], 0, at, Math.Min(ZeroPiece, bytes - at), cycle: false);
             if (!declared.Shared)

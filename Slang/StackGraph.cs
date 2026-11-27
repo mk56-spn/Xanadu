@@ -53,6 +53,9 @@ public sealed record GraphPass(string Name, StackRole Role, bool Compute, int Ca
 
     /// <summary>What sort of node it is: a <c>[Pass]</c>, a <c>[Pixels]</c> pass, a <c>[Draw]</c>, or the item's own quad.</summary>
     public NodeKind Kind { get; init; } = NodeKind.Compute;
+
+    /// <summary>Passes the GPU picks between and sizes (<see cref="BuildPicked"/>): one box for the set, its threads unknown here.</summary>
+    public bool Picked { get; init; }
 }
 
 /// <summary>A pass touching a resource, by their places in <see cref="StackGraph.Passes"/> and <see cref="StackGraph.Resources"/>.</summary>
@@ -123,6 +126,19 @@ public sealed class StackGraph
         {
             switch (node.Kind)
             {
+                case NodeKind.Compute when node.Call.Picked:
+                {
+                    // One box for the set, named for every pass in it, reading the commands that pick and size them.
+                    int[] set = [.. Enumerable.Range(0, node.Call.PickedCount).Select(node.Call.PickedPass)];
+                    int pass = graph.Pass(string.Join(" | ", set.Select(p => fragment.Build!.Passes[p].Name)), StackRole.Graph, true,
+                        place: node.Place, fills: node.Fills, kind: node.Kind);
+                    graph._passes[pass] = graph._passes[pass] with { Picked = true };
+                    foreach (int p in set)
+                        Uses(pass, fragment.Build!.Passes[p].Buffers, fragment.Build!.Passes[p].Access);
+                    graph.Edge(pass, buffers[node.Call.Commands], GraphAccess.Read);
+                    break;
+                }
+
                 case NodeKind.Compute or NodeKind.Pixels or NodeKind.Draw:
                 {
                     CompiledPass compiled = fragment.Build!.Passes[node.Call.Pass];

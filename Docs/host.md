@@ -708,6 +708,14 @@ both go in the chain through `VulkanLayerChain`, since .NET doesn't see what lib
   `[MeshDraw]` (Docs/shaders.md, `Lab/mesh_shader`).
 - Commands as debug labels: `vkCmdInsertDebugUtilsLabelEXT` with a name starting `xdv:` goes to the layer, never the
   driver (`DeviceLayer.Barrier`, `DeviceLayer.AutoSync`). SDL forwards labels without debug mode.
+- Generated compute commands (`VK_EXT_device_generated_commands`): compute pipelines are made with
+  `INDIRECT_BINDABLE` (flags2) and remembered with their layout. `DeviceLayer.Pipeline` reads the `VkPipeline` out of
+  SDL's compute pipeline struct, checked against the ones the layer saw made. `DeviceLayer.Generate` dispatches
+  nothing (so SDL binds the pass's descriptors and uniforms), then sends `xdv:generate most commands count p0 p1 …`:
+  the layer keeps an execution set, commands layout and preprocess buffer for each list of pipelines (all on one
+  `VkPipelineLayout`, or it refuses and says why on stderr), puts a barrier first (the automatic one also covers the
+  preprocess stage now), executes, and binds the pipeline SDL last bound, which the execute leaves undefined. Stacks
+  use it through a `Commands` block (`Lab/picked_passes`).
 
 **Checked:** song select draws as before with both layers in; Slang (2026.17) compiles `Ptr<T>` lists with 64-bit and
 float atomics through them.
@@ -749,11 +757,22 @@ globals' bindings (plain `SlangShaders.Compile`) leaves modules declaring global
    hash of patch, `launch` and blade. No list, no pass.
 
 *B. Device-generated commands*
-9. Layer: reach the `VkPipeline` inside SDL's compute pipeline; build an indirect execution set and commands layout from
-   an `xdv:` label; preprocess + execute generated commands.
-10. Stack DSL: a pass that writes commands (which of a listed set of passes runs next, and how big); smallest lab first
-    (a pass that picks between two passes).
-11. Loops on the GPU: a generated sequence that re-issues itself until a condition, bounded per frame.
+9. ~~Layer: generated compute commands~~ (done 2026-11-27): every compute pipeline is made indirect-bindable;
+   `xdv_pipeline` finds the `VkPipeline` inside an SDL compute pipeline; the label `xdv:generate most commands count
+   p0 p1 …` (after an empty dispatch, so SDL has bound the set's descriptors) makes and keeps an execution set,
+   a commands layout (pipeline index at 0, dispatch at 4, stride 16) and a preprocess buffer for that list of
+   pipelines, executes, and binds SDL's pipeline again. Preprocessing is implicit. `DeviceLayer.Generate`.
+10. ~~Stack DSL: a pass that writes commands~~ (done 2026-11-27): `[Size(n)] Commands next;` (xanadu.store; one list:
+    how many run, three spare, then `{ pass, x, y, z }` each), written with `next.set(k, pass, groups)` and
+    `next.use(count)`; `next.run(a, b);` in graph() runs them (`BuildPicked`, a `Run` with `Picked`). The passes take
+    no arguments, touch no image and read the same values; they are made with the set's most uniform buffers, so they
+    share one SDL layout. Every thread of a command's groups runs. `Lab/picked_passes`: `pick` chooses `cool` or `warm`
+    and one to eight groups of bars from the time. The GRAPH board shows the set as one box, sized on the GPU.
+11. ~~Loops on the GPU~~ (done 2026-11-27, no new DSL): the commands of one generated run aren't ordered against each
+    other, so a round can't size the next from inside itself. A loop is `for (r < ROUNDS) { next.run(step);
+    decide(); }`: `decide`, one thread, writes the next round's command from what the round found, or none once it
+    is done, and the rounds left cost an empty run. `Lab/flood_rounds`: a flood fill one ring a round, each round
+    sized to its ring, ending itself (about 240 of 320 rounds on its field).
 
 *C. Chess on it* (Labs CHESS)
 12. Draw rules: repetition and fifty moves.
