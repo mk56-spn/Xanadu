@@ -41,6 +41,7 @@ public static partial class PlayfieldRenderer
             DrawChords(canvas, rid, entities, frame.View, frame.Playfield, frame.Playhead.ShownMs);
         DrawDrafts(canvas, rid, entities, frame);
         DrawDashStops(canvas, rid, entities, frame);
+        DrawTeleporters(canvas, rid, entities, frame);
         DrawPads(canvas, rid, entities, frame);
 
         NoteOrder.Clear();

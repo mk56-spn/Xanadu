@@ -39,6 +39,9 @@ public enum EditorPlacementMode
     /// <summary>A dash ender, centred where clicked: a dash entering it ends there.</summary>
     DashStop,
 
+    /// <summary>A teleporter, its entry where clicked and its exit above it (<see cref="Playfields.Teleporters.NewExitOffset"/>).</summary>
+    Teleporter,
+
     /// <summary>A patch of grass (a deco), rooted where clicked: one blade copied across a strip, swaying.</summary>
     Grass,
 

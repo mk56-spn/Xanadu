@@ -59,6 +59,9 @@ public static class PlayfieldColors
     /// <summary>Dash enders: a warm orange, apart from the cool items, so a dash's end reads at a glance.</summary>
     public static readonly Color DashStopColor = new(1f, 0.55f, 0.25f);
 
+    /// <summary>A teleporter's rifts: red, the entrance rift's look in another colour.</summary>
+    public static readonly Color TeleporterColor = new(0.9f, 0.22f, 0.2f);
+
     /// <summary>A pad: hot magenta-pink, like a launch pad.</summary>
     public static readonly Color PadColor = new(1f, 0.35f, 0.75f);
 

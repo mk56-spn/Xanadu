@@ -33,6 +33,8 @@ public static class LevelSerializer
         document.Drafts.RemoveAll(draft => draft is null);
         document.DashStops ??= [];
         document.DashStops.RemoveAll(stop => stop is null);
+        document.Teleporters ??= [];
+        document.Teleporters.RemoveAll(teleporter => teleporter is null);
         document.Decos ??= [];
         document.Decos.RemoveAll(deco => deco?.Xif is null);
         return document;

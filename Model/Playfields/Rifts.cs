@@ -20,8 +20,16 @@ public static class Rifts
 
     public static float BodyHalf => PlayRules.BodyWidth / 2f;
 
-    public static Xif Look => _look ??= Quad("rift", Shader, HalfHeight * 4.8f, new()
+    public static Xif Look => _look ??= MakeLook("rift", RiftBlue);
+
+    /// <summary>A teleporter's rift: the same look in <see cref="PlayfieldColors.TeleporterColor"/>, its own numbers so the entrance's aren't touched.</summary>
+    public static Xif TeleporterLook => _teleporter ??= MakeLook("teleporter rift", PlayfieldColors.TeleporterColor);
+
+    private static readonly Color RiftBlue = new(0.4f, 0.65f, 1f);
+
+    private static Xif MakeLook(string name, Color hue) => Quad(name, Shader, HalfHeight * 4.8f, new()
     {
+        ["rift_hue"] = [hue.R, hue.G, hue.B, 1f],
         ["rift_size"] = [BodyHalf, HalfHeight],
         ["rift_glow"] = [1f, 1f, 0f, 0f],
         ["rift_lens"] = [0f, 0f, 0f, 0f],
@@ -34,7 +42,7 @@ public static class Rifts
 
     public static Xif FlareLook => _flare ??= Quad("rift flare", FlareShader, 0.5f, new() { ["rift_flare"] = [1f, 0f, 0f, 0f] }, centred: false);
 
-    private static Xif? _look, _flare;
+    private static Xif? _look, _teleporter, _flare;
 
     /// <summary>Sets one of a look's values for its next draw.</summary>
     public static void Set(Xif look, string name, float x, float y = 0f, float z = 0f, float w = 0f)

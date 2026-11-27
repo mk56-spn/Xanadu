@@ -21,6 +21,8 @@ public static class ItemKinds
 
     public static readonly DashStopItemKind DashStops = new();
 
+    public static readonly TeleporterItemKind Teleporters = new();
+
     public static readonly DecoItemKind Decos = new();
 
     /// <summary>
@@ -33,6 +35,7 @@ public static class ItemKinds
         Chords,
         Drafts,
         DashStops,
+        Teleporters,
         Pads,
         Notes,
     ];
@@ -45,6 +48,7 @@ public static class ItemKinds
         Notes,
         Pads,
         DashStops,
+        Teleporters,
         Drafts,
         Chords,
         Decos,
@@ -57,6 +61,7 @@ public static class ItemKinds
         [typeof(Pad)] = Pads,
         [typeof(Draft)] = Drafts,
         [typeof(DashStop)] = DashStops,
+        [typeof(Teleporter)] = Teleporters,
         [typeof(Deco)] = Decos,
     };
 

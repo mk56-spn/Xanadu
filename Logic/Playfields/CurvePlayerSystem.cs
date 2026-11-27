@@ -67,8 +67,10 @@ public sealed class CurvePlayerSystem : QuerySystem<Player, Position, PlayfieldV
                     body.Velocity.Y = Drafts.Lift(draft, body.Position.Y, body.Velocity.Y, delta);
                 else
                     body.Velocity.Y += PlayRules.Gravity * delta;
+                Vector2 before = body.Position;
                 body.Position += body.Velocity * delta;
-                Contain(ref body, playfield);
+                BodyWalls.Contain(ref body, playfield);
+                body.Position = Teleports.Through(entity.Store, before, body.Position, clock);
             }
             if (restarted)
                 _touching.Clear();
@@ -111,7 +113,7 @@ public sealed class CurvePlayerSystem : QuerySystem<Player, Position, PlayfieldV
         float after = (float)(clock - orb.EndMs) / 1000f;
         body.Velocity.Y += PlayRules.Gravity * after;
         body.Position += body.Velocity * after;
-        Contain(ref body, playfield);
+        BodyWalls.Contain(ref body, playfield);
     }
 
     /// <summary>
@@ -151,7 +153,8 @@ public sealed class CurvePlayerSystem : QuerySystem<Player, Position, PlayfieldV
     /// <summary>
     /// Runs a dash out at once: the body goes its way until a wall stops it, it
     /// enters a dash ender (stopped on the ender's centre) or it comes onto a pad
-    /// (left dashing, for the pad to end). True when the dash is over here.
+    /// (left dashing, for the pad to end). A teleporter's entry on the way puts
+    /// it at the exit, sweeping on from there. True when the dash is over here.
     /// Enders the body starts in are passed out of, not stopped in.
     /// </summary>
     private bool Sweep(ref CurveBody body, EntityStore store, Playfield playfield, double clock)
@@ -163,7 +166,7 @@ public sealed class CurvePlayerSystem : QuerySystem<Player, Position, PlayfieldV
         bool over = false;
         for (int i = 0; i < steps && !over; i++)
         {
-            body.Position += way * SweepStep;
+            body.Position = Teleports.Through(store, body.Position, body.Position + way * SweepStep, clock);
             foreach (var (stops, _) in store.Query<DashStop>().Chunks)
             {
                 foreach (DashStop stop in stops.Span)
@@ -176,7 +179,7 @@ public sealed class CurvePlayerSystem : QuerySystem<Player, Position, PlayfieldV
                 }
             }
 
-            if (over || Contain(ref body, playfield))
+            if (over || BodyWalls.Contain(ref body, playfield))
             {
                 over = true;
                 break;
@@ -285,7 +288,7 @@ public sealed class CurvePlayerSystem : QuerySystem<Player, Position, PlayfieldV
             float after = (float)(clock - pad.TimeMs) / 1000f;
             body.Velocity.Y += PlayRules.Gravity * after;
             body.Position += body.Velocity * after;
-            Contain(ref body, playfield);
+            BodyWalls.Contain(ref body, playfield);
             pad.FiredMs = pad.TimeMs;
             Burst(entity, pad);
         }
@@ -380,46 +383,5 @@ public sealed class CurvePlayerSystem : QuerySystem<Player, Position, PlayfieldV
             PlayRules.BodySize * view.Scale * 0.4f,
             heading: -body.ImpactWay));
         PlayCameraSystem.Kick(entity, 1.2f);
-    }
-
-    /// <summary>
-    /// The floor and the field's edges are walls: they stop the body, killing
-    /// its speed into them; true when the body was moving into one.
-    /// </summary>
-    private static bool Contain(ref CurveBody body, Playfield playfield)
-    {
-        bool stopped = false;
-        float half = PlayRules.BodyWidth / 2;
-        float halfHeight = PlayRules.BodyHeight / 2;
-        float floor = PlayRules.FloorY(playfield) - halfHeight;
-        if (body.Position.Y > floor)
-        {
-            stopped |= body.Velocity.Y > 0f;
-            body.Position.Y = floor;
-            body.Velocity.Y = MathF.Min(body.Velocity.Y, 0f);
-        }
-
-        if (body.Position.Y < halfHeight)
-        {
-            stopped |= body.Velocity.Y < 0f;
-            body.Position.Y = halfHeight;
-            body.Velocity.Y = MathF.Max(body.Velocity.Y, 0f);
-        }
-
-        if (body.Position.X < half)
-        {
-            stopped |= body.Velocity.X < 0f;
-            body.Position.X = half;
-            body.Velocity.X = MathF.Max(body.Velocity.X, 0f);
-        }
-
-        if (body.Position.X > playfield.Width - half)
-        {
-            stopped |= body.Velocity.X > 0f;
-            body.Position.X = playfield.Width - half;
-            body.Velocity.X = MathF.Min(body.Velocity.X, 0f);
-        }
-
-        return stopped;
     }
 }

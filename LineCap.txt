@@ -14,7 +14,6 @@
 546 Logic/Animator/Commands/AnimatorEditing.cs
 435 Logic/Animator/Commands/AnimatorKeyCommands.cs
 476 Logic/Bench/BenchSystem.cs
-425 Logic/Playfields/CurvePlayerSystem.cs
 438 Model/Animation/RigClothSimulation.cs
 595 Model/Animation/RigPackage.cs
 504 Model/Animation/XifDrawer.cs

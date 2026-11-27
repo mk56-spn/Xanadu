@@ -24,6 +24,8 @@ public enum XmfChunk : uint
 
     /// <summary>The level's groups: a name, the ids of the items held, and a clip on the song's beats.</summary>
     Groups = 16,
+
+    Teleporters = 17,
 }
 
 /// <summary>
@@ -63,6 +65,7 @@ public static class XmfBinary
         byte[]? pads = document.Pads.Count > 0 ? XmfRecords.WriteList(document.Pads, WritePad) : null;
         byte[]? drafts = document.Drafts.Count > 0 ? XmfRecords.WriteList(document.Drafts, WriteDraft) : null;
         byte[]? stops = document.DashStops.Count > 0 ? XmfRecords.WriteList(document.DashStops, WriteDashStop) : null;
+        byte[]? teleporters = document.Teleporters.Count > 0 ? XmfRecords.WriteList(document.Teleporters, WriteTeleporter) : null;
         byte[]? decos = null;
         if (document.Decos.Count > 0)
         {
@@ -98,6 +101,8 @@ public static class XmfBinary
             file.Add((uint)XmfChunk.Drafts, drafts);
         if (stops is not null)
             file.Add((uint)XmfChunk.DashStops, stops);
+        if (teleporters is not null)
+            file.Add((uint)XmfChunk.Teleporters, teleporters);
         if (decos is not null)
             file.Add((uint)XmfChunk.Decos, decos);
         if (groups is not null)
@@ -126,6 +131,9 @@ public static class XmfBinary
                 : [];
             document.DashStops = file.TryGet((uint)XmfChunk.DashStops, out Chunk stops)
                 ? XmfRecords.ReadList(stops, MaxNotes, "dash ender", ReadDashStop)
+                : [];
+            document.Teleporters = file.TryGet((uint)XmfChunk.Teleporters, out Chunk teleporters)
+                ? XmfRecords.ReadList(teleporters, MaxNotes, "teleporter", ReadTeleporter)
                 : [];
             document.Decos = file.TryGet((uint)XmfChunk.Decos, out Chunk decos)
                 ? XmfRecords.ReadList(decos, MaxNotes, "deco", r => ReadDeco(r, strings))
@@ -303,6 +311,29 @@ public static class XmfBinary
         if (!float.IsFinite(stop.X) || !float.IsFinite(stop.Y))
             throw new FormatException("XMF dash ender is not on the field.");
         return stop;
+    }
+
+    /// <summary>A teleporter: its entry, its exit, then when it is in the level.</summary>
+    private static void WriteTeleporter(BinaryWriter writer, TeleporterDocument teleporter)
+    {
+        writer.Write(teleporter.X);
+        writer.Write(teleporter.Y);
+        writer.Write(teleporter.ExitX);
+        writer.Write(teleporter.ExitY);
+        writer.Write(teleporter.FromMs);
+        writer.Write(teleporter.ToMs);
+    }
+
+    private static TeleporterDocument ReadTeleporter(BinaryReader reader)
+    {
+        var teleporter = new TeleporterDocument
+        {
+            X = reader.ReadSingle(), Y = reader.ReadSingle(), ExitX = reader.ReadSingle(), ExitY = reader.ReadSingle(),
+            FromMs = reader.ReadInt64(), ToMs = reader.ReadInt64(),
+        };
+        if (!float.IsFinite(teleporter.X) || !float.IsFinite(teleporter.Y) || !float.IsFinite(teleporter.ExitX) || !float.IsFinite(teleporter.ExitY))
+            throw new FormatException("XMF teleporter is not on the field.");
+        return teleporter;
     }
 
     /// <summary>A deco: its origin, then its Xif tree (XIF's flat node list, sharing the map's string table).</summary>

@@ -43,6 +43,8 @@ public sealed class LevelDocument
     /// <summary>Dash enders: a dash entering one ends there.</summary>
     public List<DashStopDocument> DashStops { get; set; } = [];
 
+    public List<TeleporterDocument> Teleporters { get; set; } = [];
+
     /// <summary>Placed Xifs that only look: grass, flares.</summary>
     public List<DecoDocument> Decos { get; set; } = [];
 
@@ -147,6 +149,34 @@ public sealed class DashStopDocument
 
     public static DashStopDocument From(in DashStop stop) =>
         new() { X = stop.Position.X, Y = stop.Position.Y, FromMs = stop.FromMs, ToMs = stop.ToMs };
+}
+
+/// <summary>A teleporter as saved: its entry and exit, and when it is in the level.</summary>
+public sealed class TeleporterDocument
+{
+    public float X { get; init; }
+
+    public float Y { get; init; }
+
+    public float ExitX { get; init; }
+
+    public float ExitY { get; init; }
+
+    public long FromMs { get; init; } = long.MinValue;
+
+    public long ToMs { get; init; } = long.MaxValue;
+
+    public Teleporter ToTeleporter() => new(new Vector2(X, Y), new Vector2(ExitX, ExitY)) { FromMs = FromMs, ToMs = ToMs };
+
+    public static TeleporterDocument From(in Teleporter teleporter) => new()
+    {
+        X = teleporter.Entry.X,
+        Y = teleporter.Entry.Y,
+        ExitX = teleporter.Exit.X,
+        ExitY = teleporter.Exit.Y,
+        FromMs = teleporter.FromMs,
+        ToMs = teleporter.ToMs,
+    };
 }
 
 /// <summary>A note as saved: an action note at its time and place.</summary>

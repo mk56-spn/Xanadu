@@ -35,6 +35,7 @@ public static class EditorToolGroups
         [
             new(EditorPlacementMode.Dash, "D", "Dashes: click to place one at the snapped playhead; it crosses the whole chord, and the player dashes whichever way they press"),
             new(EditorPlacementMode.DashStop, "S", "Dash enders: click to place one; a dash that enters it ends there, stopped on its centre, instead of running on to a wall"),
+            new(EditorPlacementMode.Teleporter, "T", "Teleporters: click to place a pair of red rifts, the exit above the entry; flying into the entry comes out of the exit with the same speed and heading"),
         ]),
         new("Entrance",
         [

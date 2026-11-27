@@ -189,6 +189,7 @@ public sealed class EditorNoteInputSystem : QuerySystem<Note>
             EditorPlacementMode.TimedPad => EditorItems.Place(_entities, new Pad(point, Pads.DefaultSpeed, time) { FromMs = span.FromMs, ToMs = span.ToMs }),
             EditorPlacementMode.Draft => EditorItems.Place(_entities, new Draft(point, Drafts.DefaultHeight)),
             EditorPlacementMode.DashStop => EditorItems.Place(_entities, new DashStop(point) { FromMs = span.FromMs, ToMs = span.ToMs }),
+            EditorPlacementMode.Teleporter => EditorItems.Place(_entities, new Teleporter(point, point + Teleporters.NewExitOffset) { FromMs = span.FromMs, ToMs = span.ToMs }),
             EditorPlacementMode.Grass => EditorItems.Place(_entities, new Deco(point, Named(Decos.Grass()))),
             EditorPlacementMode.Flare => EditorItems.Place(_entities, new Deco(point, Named(Decos.Flare()))),
             _ => EditorItems.Place(_entities, placed),
