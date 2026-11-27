@@ -744,7 +744,9 @@ globals' bindings (plain `SlangShaders.Compile`) leaves modules declaring global
 7. ~~Level of detail chosen in the task stage~~ (done 2026-11-27): `Lab/lod_meshes` builds each object at 32, 16 and 8
    cells, every level its own pool object; `task:` launches a page when its level is the one `camera.across` (pixels
    a ball covers) picks for its object and `pool.sees` passes.
-8. Amplification lab: one task workgroup a patch, many generated blades/sprites, nothing stored.
+8. ~~Amplification lab~~ (done 2026-11-27): `Lab/grass_field`, 16 x 16 ground patches a copy each; `task:` launches up
+   to `most` mesh workgroups a patch by its size on screen (none off it), each growing 16 wind-bent blades from a
+   hash of patch, `launch` and blade. No list, no pass.
 
 *B. Device-generated commands*
 9. Layer: reach the `VkPipeline` inside SDL's compute pipeline; build an indirect execution set and commands layout from
