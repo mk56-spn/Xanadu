@@ -219,9 +219,27 @@ internal sealed class HostResidentTree(CanvasTree canvas) : IResidentTree
         Rank();
     }
 
-    /// <summary>Ranks every ordered slot by z, then walk order: what paints over what, so the topmost hit wins.</summary>
+    /// <summary>The most tree levels any row sits at, plus one: how many rounds a system running down the tree takes.</summary>
+    public uint Levels { get; private set; }
+
+    /// <summary>
+    /// Ranks every ordered slot by z, then walk order: what paints over what, so the topmost hit wins. Depths too, in
+    /// walk order, where a parent comes before its subtree.
+    /// </summary>
     private void Rank()
     {
+        uint levels = 0;
+        for (int i = 0; i < _orderCount; i++)
+        {
+            int slot = _order[i];
+            uint parent = Rows.Parents[slot];
+            uint depth = parent == ResidentRows.NoParent ? 0 : Rows.Depths[(int)parent] + 1;
+            if (Rows.Depths[slot] != depth)
+                Rows.Depths.Set(slot, depth);
+            levels = Math.Max(levels, depth + 1);
+        }
+
+        Levels = levels;
         _interval.Clear();
         for (int i = 0; i < _orderCount; i++)
             _interval.Add((_z[i], i, _order[i]));

@@ -28,41 +28,14 @@ struct Placing
     uint4 paint;    // theme, state, hover start, press start (float bits): ResidentPaint
 };
 
-// ---- The UI's drawn entities, mirrored: a row per entity of every tree, a column per component (Docs/render-graph.md
-// "UI layout and hits on the GPU"). The host writes the rows of a column that changed; the systems (place, resolve,
-// hits) each read the columns they need and write their own, as ECS systems do on the CPU.
-
-/// A row's place in its parent's space: x axis, y axis, then its origin (Transform2D).
-struct Place
-{
-    float4 basis;
-    float4 origin;  // xy, then a fade where `locals` keeps one
-};
-
 /// A row's canvas item: its own place, tint and cut, and its primitives in the pool.
 struct Item
 {
     float4 basis;
     float4 origin;  // xy, unused
     float4 tint;    // modulate times self modulate
-    float4 clip;    // its own cut, in its space (RowItemClips)
+    float4 clip;    // its own cut, in its space (ItemClips)
     uint4 pool;     // first in the pool, count, unused
-};
-
-/// Tweens played out: offset and scale, then turn and fade (ResidentTween).
-struct TweenPose
-{
-    float4 offsetScale;
-    float4 turnFade;
-};
-
-/// Written by `place`: a row placed in its tree's space by its ancestors.
-struct WorldPlace
-{
-    float4 basis;
-    float4 origin;  // xy, alpha (its fade and its ancestors'), unused
-    float4 cut;     // what its ancestors leave of the tree's space: min x, y, max x, y (WorldCut)
-    uint4 flags;    // WorldCut, WorldGone
 };
 
 /// A drawn row in its tree's order: which row, where its primitives land in its piece, its run slots, its piece and tree.
@@ -99,40 +72,6 @@ struct TreeMount
 [Host] List<Drawn> pool;
 [Host] List<Placing> instances;
 [Host] List<uint> slots;
-/// The row it hangs under, in its tree (NoParent: under the mount).
-[Host] List<uint> parents;
-/// RowItemClips, RowHidden.
-[Host] List<uint> rowTags;
-[Host] List<Item> items;
-/// Theme, state, hover start, press start (float bits): ResidentPaint.
-[Host] List<uint4> rowPaints;
-
-// The UI's components, mirrored (UI/Systems/Canvas/ResidentColumns.cs): the CPU owns them, the systems compose them.
-
-/// Position: where it sits in its parent.
-[Host] List<float2> positions;
-/// Rectangle, in its own space: min x, y, max x, y. What it cuts its children to and where the pointer lands on it.
-[Host] List<float4> boxes;
-/// UiRotation: its own turn, about its origin.
-[Host] List<float> turns;
-/// UiPose: a group's pose, between its slide and its turn.
-[Host] List<Place> groupPoses;
-/// UiTweens played out: their pose about its box's centre, and their fade.
-[Host] List<TweenPose> tweenPoses;
-/// Opacity: multiplies its alpha and its subtree's.
-[Host] List<float> opacities;
-/// UiContainer.Clip: 1 when it cuts its children to its box.
-[Host] List<uint> clips;
-/// The TakesInput tag, unless greyed out: 1 when the pointer can land on it.
-[Host] List<uint> takesInput;
-
-/// Its place in its tree's paint order: z, then walk order.
-[Host] List<uint> ranks;
-/// Its tree.
-[Host] List<uint> owners;
-/// Written by `compose`: each row in its parent's space, its fade in origin.z.
-List<Place> locals;
-List<WorldPlace> worldPlaces;
 [Host] List<TreeEntry> entries;
 [Host] List<uint> runSlots;
 [Host] List<TreePiece> pieces;
@@ -155,8 +94,10 @@ List<Drawn> opaque;
 
 /// Entries in use across every tree; the trees not drawn this frame skip theirs.
 [Default(0)] uniform uint entryCount;
-/// Rows in use across every tree's range: the place and hit systems run over them.
+/// Rows in use across every tree's range: the systems run over them (rows.slang).
 [Default(0)] uniform uint rowCount;
+/// The most levels any drawn tree has: the rounds a system running down the trees takes.
+[Default(0)] uniform uint rowLevels;
 /// Stamped into `hits`, so the host knows which frame a report tested.
 [Default(0)] uniform uint hitFrame;
 [Default(0)] uniform uint treeCount;
@@ -166,8 +107,6 @@ List<Drawn> opaque;
 [Default(1)] uniform uint paintStride;
 
 static const uint NoParent = 0xFFFFFFFF;
-static const uint RowItemClips = 2, RowHidden = 4;
-static const uint WorldCut = 1, WorldGone = 2;
 static const uint NoSlot = 0xFFFFFFFF;
 static const uint AllowOpaque = 1, ResidentSlots = 2;
 /// Depth steps per primitive: room for four million in a frame before they share a depth (PlacedPrimitives.DepthStep).

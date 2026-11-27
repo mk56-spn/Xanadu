@@ -1005,6 +1005,21 @@ Every column has one owner, and data crosses only when the other side reads it:
 - **Foreign rows** (materials, particles) are placed on the CPU from the host's copy of the columns
   (`ForeignPlace`), composing as `compose` and `place` do. Once layout is the GPU's they read their places back.
 
+### Step 3: systems written as systems (done 2026-11-27)
+
+The user's ask: GPU systems should read like the CPU ones ("that, that and that"), not like compute plumbing. A
+`[System]` names its components as parameters (`in`/`out`/`inout`), filters by tags (`[With]`, `[Without]`), and can run
+down the tree a level at a time reading its parent (`[System(down)]`, `[Parent]`); `Slang/BuildSystems.cs` lowers it to
+a `[Pass]` (Docs/shaders.md §21 "Systems"). The canvas's rows live in `rows.slang`, a type per component; `compose`,
+`place`, `findHits` and `nameHits` are systems; the packed row tags became a column each (`hidden`, `itemClips`); the
+host keeps a depth per row (`depths`, from the walk order) and the most levels (`rowLevels`). The device layer is
+required (Docs/host.md §6), so a pass reaches every list and only dependencies split systems into passes.
+
+**Decided with it (user, 2026-11-27): the CPU leaves layout entirely.** It sends what the UI says (containers, gaps,
+grow, anchors, natural sizes) and never decides or waits on a size or place. So drawings are described against their
+box first (the GPU resizes them the same frame), then layout moves; the CPU readers of boxes become GPU systems or
+records as hits did, with reading back kept for whatever truly has to be on the CPU.
+
 ### Stage 2: layout (next)
 
 What has to hold, as found while doing stage 1:

@@ -1,0 +1,177 @@
+// The UI's drawn entities on the GPU (Docs/render-graph.md "UI layout and hits on the GPU"): a row per entity of every
+// tree, a column per component. Each component is its own type, so a [System] names its columns by its parameters.
+// The CPU owns what the UI says (UI/Systems/Canvas/ResidentColumns.cs, sent when it moves); the systems own what they
+// work out (`locals`, `worlds`).
+
+// ---- What the UI says -----------------------------------------------------------------------------------------
+
+/// Position: where it sits in its parent.
+typealias Position = float2;
+/// Rectangle, in its own space: what it cuts its children to and where the pointer lands on it.
+struct Rectangle
+{
+    float2 min;
+    float2 max;
+
+    float2 centre() { return (min + max) * 0.5; }
+
+    bool holds(float2 p) { return all(p >= min) && all(p < max); }
+};
+/// UiRotation: its own turn, about its origin.
+typealias Turn = float;
+/// UiPose: a group's pose, between its slide and its turn (Transform2D: x axis, y axis, then origin).
+struct GroupPose
+{
+    float4 basis;
+    float4 origin;  // xy, unused
+
+    Affine affine() { return Affine(basis, origin.xy); }
+};
+/// UiTweens played out: their pose about its box's centre, and their fade (ResidentTween).
+struct TweenPose
+{
+    float4 offsetScale;
+    float4 turnFade;
+
+    float fade() { return turnFade.y; }
+
+    /// Scaled and turned about `pivot`, then slid (TweenPose.Around).
+    Affine around(float2 pivot)
+    {
+        float c = cos(turnFade.x), s = sin(turnFade.x);
+        float2 x = float2(c, s) * offsetScale.z;
+        float2 y = float2(-s, c) * offsetScale.w;
+        return Affine(float4(x, y), pivot + offsetScale.xy - (x * pivot.x + y * pivot.y));
+    }
+};
+/// Opacity: multiplies its alpha and its subtree's.
+typealias Opacity = float;
+/// UiContainer.Clip: it cuts its children to its box.
+typealias Clips = uint;
+/// The TakesInput tag, unless greyed out: the pointer can land on it.
+typealias TakesInput = uint;
+
+[Host] List<Position> positions;
+[Host] List<Rectangle> boxes;
+[Host] List<Turn> turns;
+[Host] List<GroupPose> groupPoses;
+[Host] List<TweenPose> tweenPoses;
+[Host] List<Opacity> opacities;
+[Host] List<Clips> clips;
+[Host] List<TakesInput> takesInput;
+
+// ---- What the host keeps (Rendering/ResidentRows.cs) -------------------------------------------------------------
+
+/// The row it hangs under, in its tree (NoParent: under the mount).
+typealias ParentSlot = uint;
+/// How deep in its tree: 0 under the mount.
+typealias Depth = uint;
+/// Draws nothing: its item is gone or hidden.
+typealias Hidden = uint;
+/// Cut to its item's own rect.
+typealias ItemClips = uint;
+/// Its place in its tree's paint order: z, then walk order.
+typealias Rank = uint;
+/// Its tree.
+typealias Owner = uint;
+/// Theme, state, hover start, press start (float bits): ResidentPaint.
+typealias Paint = uint4;
+
+[Host] List<ParentSlot> parents;
+[Host] List<Depth> depths;
+[Host] List<Hidden> hidden;
+[Host] List<ItemClips> itemClips;
+[Host] List<Item> items;
+[Host] List<Paint> rowPaints;
+[Host] List<Rank> ranks;
+[Host] List<Owner> owners;
+
+// ---- What the systems work out ----------------------------------------------------------------------------------
+
+/// A row in its parent's space, and its own fade.
+struct Local
+{
+    Affine place;
+    float fade;
+};
+
+/// What its ancestors leave of the tree's space: nothing cut yet, a rect, or nothing at all.
+struct Cut
+{
+    float4 rect;  // min x, y, max x, y
+    uint state;
+
+    __init() { rect = float4(0, 0, 0, 0); state = Uncut; }
+
+    __init(float4 rect, uint state) { this.rect = rect; this.state = state; }
+
+    /// This cut and `r` both (Rect2.Intersection): nothing left unless they overlap with room to spare.
+    Cut meet(float4 r)
+    {
+        if (state == CutAway)
+            return this;
+        if (state == Uncut)
+            return Cut(r, Cutting);
+        float4 m = float4(max(rect.xy, r.xy), min(rect.zw, r.zw));
+        return Cut(m, rect.x < r.z && r.x < rect.z && rect.y < r.w && r.y < rect.w ? Cutting : CutAway);
+    }
+
+    bool keeps(float2 p) { return state == Uncut || (state == Cutting && all(p >= rect.xy) && all(p < rect.zw)); }
+};
+
+static const uint Uncut = 0, Cutting = 1, CutAway = 2;
+
+/// A row in its tree's space: its place and fade with all its ancestors', the cut they give it, and the cut it gives
+/// its children.
+struct World
+{
+    Affine place;
+    float fade;
+    Cut cut;
+    Cut inner;
+
+    /// The tree's own space: what the top rows hang in.
+    __init() { place = Affine(); fade = 1; cut = Cut(); inner = Cut(); }
+
+    /// Whether `p`, in the tree's space, lands inside `box` and every cut above it.
+    bool under(float2 p, Rectangle box) { return cut.keeps(p) && box.holds(place.undo(p)); }
+};
+
+List<Local> locals;
+List<World> worlds;
+
+// ---- The rows systems run over ----------------------------------------------------------------------------------
+
+/// A row: its place in the shared lists, its tree, and where its tree's rows start.
+struct Row
+{
+    uint index;
+    uint first;
+    TreeMount tree;
+
+    /// The pointer, in the tree's space.
+    float2 pointer() { return tree.origin.zw; }
+};
+
+/// A row of a tree drawn this frame, and one of its own (not waste of an older range).
+[Rows(over: rowCount, levels: rowLevels, parent: parentOf, depth: depthOf)]
+bool rowAt(uint index, out Row row)
+{
+    row.index = index;
+    row.first = 0;
+    row.tree = trees[0];
+    uint t = owners[index];
+    if (t >= treeCount)
+        return false;
+    row.tree = trees[t];
+    row.first = row.tree.bases.x;
+    return row.tree.more.z != 0 && index >= row.first && index < row.first + row.tree.more.w;
+}
+
+uint parentOf(Row row)
+{
+    uint p = parents[row.index];
+    return p == NoParent ? NoSlot : row.first + p;
+}
+
+uint depthOf(Row row) { return depths[row.index]; }

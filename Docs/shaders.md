@@ -1753,6 +1753,33 @@ void build()
   `[Schedule] void name(…)` takes the same kinds of parameters and calls only
   passes. `Slang/StackLibrary.cs` reads them.
 
+### Systems: passes written as ECS systems
+
+A stack whose lists are rows of components (the canvas: `Assets/Shaders/Engine/canvas/rows.slang`) writes its passes as
+systems, the way a CPU system reads (`Slang/BuildSystems.cs`, lowered to plain passes before anything else reads it):
+
+```slang
+/// Each row in its tree: its parent's place, then its own.
+[System(down)]
+void place([Parent] World above, Local local, out World world)
+{
+    world.place = above.place.then(local.place);
+    world.fade = above.fade * local.fade;
+}
+```
+
+- **Components are types, columns are their one list.** `typealias Position = float2;` and `List<Position> positions;`
+  make `Position at` read `positions`. A type with no list, or with two, is refused.
+- **`in` (the default) reads, `out` writes, `inout` both.** The generated pass reads the columns, calls the system and
+  writes back what it wrote; the graph orders systems by those reads and writes as it does any pass.
+- **`Row row`** is the row itself; **`[With(T)]` / `[Without(T)]`** skip rows whose tag column `T` is zero / non-zero.
+- **`[System(down)]` with `[Parent] T above`** runs a tree level at a time from the top, so parents are written before
+  their children read them; its call in `graph()` becomes a loop over the levels (a barrier each). `above` is `T()` at
+  the top, so give such types an `__init()`.
+- **The rows** are declared once: `[Rows(over: count, levels: levels, parent: parentOf, depth: depthOf)]
+  bool rowAt(uint index, out Row row)`, false for rows that aren't live.
+- A system's locals can't share a name with a list (`clips` the list, `clipping` the parameter).
+
 ### Passes the GPU picks: `Commands`
 
 `build()` is walked on the CPU, so it can only branch on what the CPU knows.

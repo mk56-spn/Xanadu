@@ -172,7 +172,8 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
         CollectionsMarshal.SetCount(_mounts, (int)_nextIndex);
         CollectionsMarshal.AsSpan(_mounts).Clear();
         var send = new SendTrees(_frame, lists, (uint)cpuInstances, _pieces, _mounts, _rowLists, _stores);
-        _stores = _trees.Each(send).Stores;
+        send = _trees.Each(send);
+        _stores = send.Stores;
 
         foreach (string column in _rowLists)
             lists.Size(column, (int)_stores.Rows);
@@ -182,6 +183,7 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
         Set(lists, "trees", CollectionsMarshal.AsSpan(_mounts));
         canvasStack.Set("entryCount", (int)_stores.Entries);
         canvasStack.Set("rowCount", (int)_stores.Rows);
+        canvasStack.Set("rowLevels", (int)send.Levels);
         canvasStack.Set("hitFrame", (int)(uint)_frame);
         canvasStack.Set("treeCount", _mounts.Count);
     }
@@ -216,7 +218,7 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
     }
 
     /// <summary>The canvas stack's lists with a row per resident entity: what the compose and place systems write, and every tree's columns.</summary>
-    private readonly HashSet<string> _rowLists = ["locals", "worldPlaces"];
+    private readonly HashSet<string> _rowLists = ["locals", "worlds"];
 
     /// <summary>A list's data set whole, and its length to match.</summary>
     private static void Set<T>(HostLists lists, string name, ReadOnlySpan<T> data) where T : unmanaged
@@ -294,12 +296,16 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
     {
         public Stores Stores = stores;
 
+        /// <summary>The most tree levels of any tree drawn: the rounds a system running down the tree takes.</summary>
+        public uint Levels;
+
         public void Execute(ref ResidentGpu gpu)
         {
             if (gpu.DrawnFrame != frame)
                 return;
 
             HostResidentTree tree = gpu.Tree;
+            Levels = Math.Max(Levels, tree.Levels);
             gpu.InstanceBase = instanceBase;
             instanceBase += (uint)tree.Entries.Count;
 

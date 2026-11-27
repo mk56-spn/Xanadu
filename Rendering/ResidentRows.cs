@@ -21,10 +21,14 @@ internal struct GpuItem
 internal sealed class ResidentRows
 {
     public const uint NoParent = 0xFFFFFFFF;
-    public const uint ItemClips = 2, Hidden = 4;
 
     public readonly ResidentColumn<uint> Parents = new("parents", NoParent);
-    public readonly ResidentColumn<uint> Tags = new("rowTags", Hidden);
+    /// <summary>Tags, a column each (1 on): drawing nothing, and cut to its item's own rect.</summary>
+    public readonly ResidentColumn<uint> Hidden = new("hidden", 1);
+    public readonly ResidentColumn<uint> ItemClips = new("itemClips");
+
+    /// <summary>How deep in its tree: 0 under the mount. Systems that run down the tree go a level at a time.</summary>
+    public readonly ResidentColumn<uint> Depths = new("depths");
     public readonly ResidentColumn<GpuItem> Items = new("items");
     public readonly ResidentColumn<GpuPaint> Paints = new("rowPaints", GpuPaint.Rest);
     public readonly ResidentColumn<uint> Ranks = new("ranks");
@@ -34,7 +38,7 @@ internal sealed class ResidentRows
     private readonly Dictionary<string, IResidentColumn> _mirrored = [];
     private int _size;
 
-    public ResidentRows() => _columns = [Parents, Tags, Items, Paints, Ranks, Owners];
+    public ResidentRows() => _columns = [Parents, Hidden, ItemClips, Depths, Items, Paints, Ranks, Owners];
 
     /// <summary>Every column, the mirrored ones included.</summary>
     public IReadOnlyList<IResidentColumn> Columns => _columns;
@@ -78,11 +82,10 @@ internal sealed class ResidentRows
         TouchItem(row);
     }
 
-    private void Tag(int row, uint tag, bool on)
+    private static void Tag(ResidentColumn<uint> tag, int row, bool on)
     {
-        uint tags = on ? Tags[row] | tag : Tags[row] & ~tag;
-        if (tags != Tags[row])
-            Tags.Set(row, tags);
+        if (tag[row] != (on ? 1u : 0u))
+            tag.Set(row, on ? 1u : 0u);
     }
 
     /// <summary>The row's item changed (or went): its record is built again when the frame sends.</summary>
@@ -101,8 +104,8 @@ internal sealed class ResidentRows
         {
             _itemMarked[row] = false;
             CanvasItem? item = itemAt(row);
-            Tag(row, Hidden, item is not { Visible: true });
-            Tag(row, ItemClips, item is { Clip: true, UseCustomRect: true });
+            Tag(Hidden, row, item is not { Visible: true });
+            Tag(ItemClips, row, item is { Clip: true, UseCustomRect: true });
             if (item is null)
             {
                 Items.Set(row, default);
