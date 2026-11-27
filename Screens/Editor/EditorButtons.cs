@@ -1,6 +1,5 @@
 using Friflo.Engine.ECS;
 using Xanadu.Core;
-using Xanadu.Core.Theme;
 using Xanadu.Model.Ecs.Components;
 using Xanadu.Ui.Ecs.Ui;
 
@@ -42,7 +41,7 @@ public static class EditorButtons
         if (!button.Tags.Has<ButtonVisual>())
             return;
 
-        Color normal = selected ? Palette.Primary : Palette.Muted;
-        UiText.SetFill(button, normal, buffer);
+        UiText.SetFill(button, UiRole.Secondary, buffer);
+        UiPaint.Pick(button, selected, buffer);
     }
 }

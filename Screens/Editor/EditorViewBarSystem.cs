@@ -1,7 +1,6 @@
 using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
 using Xanadu.Core;
-using Xanadu.Core.Theme;
 using Xanadu.Logic.Editor;
 using Xanadu.Model.Ecs.Components;
 using Xanadu.Model.Editor.Intents;
@@ -114,12 +113,13 @@ public sealed class EditorViewBarSystem : QuerySystem<EditorViewBar, Playhead, P
     private static Vector2 Size(Entity entity) =>
         entity.TryGetComponent(out Rectangle rect) ? rect.Bounds.Size : Vector2.Zero;
 
-    private static void Tint(Entity button, Color color, CommandBuffer buffer)
+    private static void Tint(Entity button, Color role, bool on, CommandBuffer buffer)
     {
         if (button.IsNull || !button.Tags.Has<ButtonVisual>())
             return;
 
-        UiText.SetFill(button, color, buffer);
+        UiText.SetFill(button, role, buffer);
+        UiPaint.Pick(button, on, buffer);
     }
 
     private readonly record struct RunBar(EntityStore Store, CommandBuffer Buffer, ButtonPress Presses, Vector2 Pointer, bool JustPressed) : IEachEntity<EditorViewBar, Playhead, PlayfieldView>
@@ -155,8 +155,8 @@ public sealed class EditorViewBarSystem : QuerySystem<EditorViewBar, Playhead, P
 
             Show(bar.GridMenu, bar.Open == EditorViewMenu.Grid, bar.GridButton, view, Buffer);
             Show(bar.MusicMenu, bar.Open == EditorViewMenu.Music, bar.MusicButton, view, Buffer);
-            Tint(bar.GridButton, bar.Open == EditorViewMenu.Grid ? Palette.Primary : Palette.PrimaryMuted, Buffer);
-            Tint(bar.MusicButton, bar.Open == EditorViewMenu.Music ? Palette.Primary : Palette.PrimaryMuted, Buffer);
+            Tint(bar.GridButton, UiRole.Primary, bar.Open == EditorViewMenu.Grid, Buffer);
+            Tint(bar.MusicButton, UiRole.Primary, bar.Open == EditorViewMenu.Music, Buffer);
 
             playhead.SnapOff = !EditorMusicSnap.IsOn(Store);
             for (int i = 0; i < bar.DivisionButtons.Length; i++)
@@ -168,7 +168,7 @@ public sealed class EditorViewBarSystem : QuerySystem<EditorViewBar, Playhead, P
                     Store.GetEntityById(id).EmitSignal(new SetSnap(division));
 
                 bool current = playhead.SnapDivision == division;
-                Tint(button, playhead.SnapOff ? Palette.Muted : current ? Palette.Primary : Palette.PrimaryMuted, Buffer);
+                Tint(button, playhead.SnapOff ? UiRole.Secondary : UiRole.Primary, !playhead.SnapOff && current, Buffer);
             }
         }
     }

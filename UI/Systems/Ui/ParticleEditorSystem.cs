@@ -299,7 +299,7 @@ public sealed class ParticleEditorSystem : QuerySystem<ParticleEditor>
         if (button.IsNull || !button.Tags.Has<ButtonVisual>())
             return;
 
-        Color color = on ? UiRole.Chosen : UiRole.Primary;
-        UiText.SetFill(button, color);
+        UiText.SetFill(button, UiRole.Primary);
+        UiPaint.Pick(button, on);
     }
 }

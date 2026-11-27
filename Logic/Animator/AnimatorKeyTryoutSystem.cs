@@ -1,6 +1,5 @@
 using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
-using Xanadu.Core.Theme;
 using Xanadu.Core.Timeline;
 using Xanadu.Logic.Animator.Commands;
 using Xanadu.Model.Animation;
@@ -87,8 +86,8 @@ public sealed class AnimatorKeyTryoutSystem : QuerySystem<AnimatorKeyTryout, Ani
             Entity button = ui.TryoutEases[i];
             if (button.IsNull || !button.Tags.Has<ButtonVisual>())
                 continue;
-            Color color = AnimatorKeyTryoutCommands.Offered[i] == picked ? Palette.Primary : UiRole.Primary;
-            UiText.SetFill(button, color);
+            UiText.SetFill(button, UiRole.Primary);
+            UiPaint.Pick(button, AnimatorKeyTryoutCommands.Offered[i] == picked);
         }
     }
 }

@@ -1,4 +1,5 @@
 using System.Numerics;
+using Friflo.Engine.ECS;
 
 namespace Xanadu.Ui.Ecs.Ui;
 
@@ -47,6 +48,28 @@ public static class UiPaint
     /// <summary><paramref name="paint"/>, taking the hover, press and greyed-out looks of the node it draws on.</summary>
     public static Color Lit(Color paint) =>
         IsRole(paint) ? new Color(paint.R, paint.G, 1f, -1f) : paint.A < 0f ? paint : new Color(paint.R, paint.G, paint.B, -2f - paint.A);
+
+    /// <summary>
+    /// Shows <paramref name="entity"/> as the chosen one of its group, or not: its roles turn on the GPU
+    /// (<see cref="Picked"/>), so nothing is repainted. Through <paramref name="buffer"/> inside a query.
+    /// </summary>
+    public static void Pick(Entity entity, bool on, CommandBuffer? buffer = null)
+    {
+        if (entity.IsNull || entity.Tags.Has<Picked>() == on)
+            return;
+
+        if (buffer is not null)
+        {
+            if (on)
+                buffer.AddTag<Picked>(entity.Id);
+            else
+                buffer.RemoveTag<Picked>(entity.Id);
+        }
+        else if (on)
+            entity.AddTag<Picked>();
+        else
+            entity.RemoveTag<Picked>();
+    }
 
     public static bool IsRole(Color c) => c.A is > -1.5f and < -0.5f;
 
@@ -119,11 +142,11 @@ public static class UiPaint
         _ => t.Category(slot - Slot.Category0),
     };
 
-    /// <summary>What a slot shows on a picked node: a secondary action turns chosen, a raised row selected, the rest stay.</summary>
+    /// <summary>What a slot shows on a picked node: an action turns chosen, a raised row selected, the rest stay.</summary>
     private static Color Picked(UiThemeRoles t, Slot slot) => slot switch
     {
-        Slot.SecondaryFill => t.Chosen.Fill,
-        Slot.SecondaryOn => t.Chosen.On,
+        Slot.PrimaryFill or Slot.SecondaryFill => t.Chosen.Fill,
+        Slot.PrimaryOn or Slot.SecondaryOn => t.Chosen.On,
         Slot.Raised => t.Selected,
         _ => Rest(t, slot),
     };

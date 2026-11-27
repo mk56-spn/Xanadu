@@ -455,7 +455,7 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
             (Entity swatch, Entity label) = editor.ShapeRows[i];
             Paint(swatch, item.Polygons[i].Fill);
             UiText.Set(label, $"{KindName(item.Polygons[i].Kind)} {i + 1}");
-            Paint(label, i == editor.Polygon ? Palette.Primary : UiRole.Primary);
+            Paint(label, UiRole.Primary, i == editor.Polygon);
         }
 
         UiLayout.SetHidden(editor.Parts.FillBox, !editor.FillOpen || item.Polygons.Count == 0);
@@ -481,11 +481,12 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
         return default;
     }
 
-    private static void Paint(Entity button, Color colour)
+    private static void Paint(Entity button, Color colour, bool on = false)
     {
         if (button.IsNull || !button.Tags.Has<ButtonVisual>())
             return;
         UiText.SetFill(button, colour);
+        UiPaint.Pick(button, on);
     }
 
     // ------------------------------------------------------------ settings
@@ -508,7 +509,7 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
 
         bool fitted = item.Get<XifShader>()?.Fit ?? false;
         UiText.Set(editor.Parts.FitToggle, fitted ? "FIT TO SHAPE: ON" : "FIT TO SHAPE: OFF");
-        Paint(editor.Parts.FitToggle, fitted ? Palette.Primary : UiRole.Primary);
+        Paint(editor.Parts.FitToggle, UiRole.Primary, fitted);
 
         foreach (XifSettingField setting in editor.SettingFields)
         {
@@ -913,17 +914,8 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
     }
 
     /// <summary>Sets a background to its colour with the host's opacity on its alpha.</summary>
-    private static void Fade(Entity entity, Color colour, float opacity)
-    {
-        if (entity.IsNull || !entity.HasComponent<FillColor>())
-            return;
-        var faded = new Color(colour, colour.A * opacity);
-        ref FillColor fill = ref entity.GetComponent<FillColor>();
-        if (fill.Value == faded)
-            return;
-        fill.Value = faded;
-        entity.AddTag<Dirty>();
-    }
+    private static void Fade(Entity entity, Color colour, float opacity) =>
+        UiText.SetFill(entity, new Color(colour, colour.A * opacity));
 
     private static void Place(Entity entity, Vector2 position)
     {

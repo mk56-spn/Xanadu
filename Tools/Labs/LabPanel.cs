@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using Friflo.Engine.ECS;
 using Xanadu.Core;
-using Xanadu.Core.Theme;
 using Xanadu.Ui.Ecs.Ui;
 
 namespace Xanadu.Labs;
@@ -58,7 +57,8 @@ internal sealed class LabPanel
     {
         for (int i = 0; i < buttons.Length; i++)
         {
-            UiText.SetFill(buttons[i], i == chosen ? Palette.Primary : Palette.Muted);
+            UiText.SetFill(buttons[i], UiRole.Secondary);
+            UiPaint.Pick(buttons[i], i == chosen);
         }
     }
 
