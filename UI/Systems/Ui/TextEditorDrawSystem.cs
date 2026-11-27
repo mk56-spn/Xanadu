@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
-using Xanadu.Core.Theme;
 using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Editing;
 using Xanadu.Ui.Systems.Canvas;
@@ -26,21 +25,19 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
 {
     private const int InlaySize = 11;
 
-    private static readonly Color Background = Palette.Background;
-    private static readonly Color GutterText = new("#4a5578");
-
-    /// <summary>Plain text: anything no run colours.</summary>
-    public static readonly Color Plain = new("#d8def0");
-
-    private static readonly Color BoxFill = new(1, 1, 1, 0.10f);
-    private static readonly Color InlayText = new("#93a4cf");
-    private static readonly Color InlayPill = new(0.55f, 0.65f, 0.95f, 0.10f);
-    private static readonly Color CaretLine = new(1, 1, 1, 0.04f);
-    private static readonly Color SelectionFill = new(0.35f, 0.55f, 1f, 0.30f);
-    private static readonly Color SwatchRing = new(1, 1, 1, 0.35f);
-    private static readonly Color IndentGuide = new(1, 1, 1, 0.07f);
-    private static readonly Color StrayIndent = new(0.98f, 0.57f, 0.24f, 0.22f);
-    private static readonly Color OpenChevron = new(1, 1, 1, 0.18f);
+    // The code theme's colours, resolved on the GPU (UiCodeColours).
+    private static readonly Color Background = UiCodeRole.Background;
+    private static readonly Color GutterText = UiCodeRole.Gutter;
+    private static readonly Color Plain = UiCodeRole.Plain;
+    private static readonly Color BoxFill = UiCodeRole.Box;
+    private static readonly Color InlayText = UiCodeRole.Inlay;
+    private static readonly Color InlayPill = UiCodeRole.InlayPill;
+    private static readonly Color CaretLine = UiCodeRole.CaretLine;
+    private static readonly Color SelectionFill = UiCodeRole.Selection;
+    private static readonly Color SwatchRing = UiCodeRole.SwatchRing;
+    private static readonly Color IndentGuide = UiCodeRole.IndentGuide;
+    private static readonly Color StrayIndent = UiCodeRole.StrayIndent;
+    private static readonly Color OpenChevron = UiCodeRole.OpenChevron;
 
     private readonly List<TextCell> _boxed = [];
 
@@ -103,7 +100,7 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
                 float from = layout.TextLeft + VisualColumn(decor.Inlays, guides * TextBuffer.Indent) * charWidth;
                 float to = layout.TextLeft + VisualColumn(decor.Inlays, TextIndent.Of(line)) * charWidth;
                 canvas.DrawRect(item, new Rect2(from, y + 1, to - from, LineHeight - 2), StrayIndent);
-                canvas.DrawRect(item, new Rect2(from, y, 1, LineHeight), Palette.Warning);
+                canvas.DrawRect(item, new Rect2(from, y, 1, LineHeight), UiRole.Warn);
             }
 
             canvas.DrawTextMono(
@@ -123,7 +120,7 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
                 float x = layout.TextLeft + VisualColumn(decor.Inlays, buffer.Column) * charWidth;
                 layout.CaretRect = new Rect2(x - 1, y, 2, LineHeight);
                 if (caretOn)
-                    canvas.DrawRect(item, new Rect2(x - 1, y + 2, 2, LineHeight - 4), Palette.Accent);
+                    canvas.DrawRect(item, new Rect2(x - 1, y + 2, 2, LineHeight - 4), UiRole.Accent);
             }
 
             layout.Rows.Add((y, index, null));

@@ -1,0 +1,65 @@
+using Xanadu.Core.Theme;
+
+namespace Xanadu.Ui.Ecs.Ui;
+
+/// <summary>
+/// A theme's code editor: its chrome and its syntax colours, by what a token is rather than by language. A language's
+/// highlighter maps its token kinds onto these (<see cref="UiCodeRole"/>), so the code theme lives in the GPU table
+/// with the rest.
+/// </summary>
+public sealed record UiCodeColours
+{
+    public Color Background { get; init; } = Palette.Background;
+    public Color Gutter { get; init; } = new("#4a5578");
+    public Color Box { get; init; } = new(1, 1, 1, 0.10f);
+    public Color Inlay { get; init; } = new("#93a4cf");
+    public Color InlayPill { get; init; } = new(0.55f, 0.65f, 0.95f, 0.10f);
+    public Color CaretLine { get; init; } = new(1, 1, 1, 0.04f);
+    public Color Selection { get; init; } = new(0.35f, 0.55f, 1f, 0.30f);
+    public Color SwatchRing { get; init; } = new(1, 1, 1, 0.35f);
+    public Color IndentGuide { get; init; } = new(1, 1, 1, 0.07f);
+    public Color StrayIndent { get; init; } = new(0.98f, 0.57f, 0.24f, 0.22f);
+    public Color OpenChevron { get; init; } = new(1, 1, 1, 0.18f);
+
+    /// <summary>Anything no token colours.</summary>
+    public Color Plain { get; init; } = new("#d8def0");
+    public Color Keyword { get; init; } = new("#c792ea");
+    public Color Type { get; init; } = new("#7fb8e6");
+
+    /// <summary>A type family's wider members (two, three, four wide): the same blue, brighter as they grow.</summary>
+    public Color Type2 { get; init; } = new("#a3cdf2");
+    public Color Type3 { get; init; } = new("#c4e0fa");
+    public Color Type4 { get; init; } = new("#eaf5ff");
+
+    /// <summary>A type the language's library gives.</summary>
+    public Color LibraryType { get; init; } = new("#ffcb6b");
+
+    /// <summary>The code's own types: the library's yellow, paler.</summary>
+    public Color OwnType { get; init; } = new("#ffe4a3");
+    public Color Namespace { get; init; } = new("#89ddcb");
+    public Color Function { get; init; } = new("#82aaff");
+    public Color Number { get; init; } = new("#f78c6c");
+    public Color String { get; init; } = new("#c3e88d");
+    public Color Attribute { get; init; } = new("#4fa35e");
+
+    /// <summary>Attributes the library adds, apart from the language's own.</summary>
+    public Color LibraryAttribute { get; init; } = new("#ff9cac");
+    public Color Comment { get; init; } = new("#6b7a99");
+
+    /// <summary>The library's constants: a number's family, warmer.</summary>
+    public Color LibraryConstant { get; init; } = new("#ffb86c");
+
+    /// <summary>Constants, uniforms and state, wherever used: a quiet warm tint, there are many of them.</summary>
+    public Color Global { get; init; } = new("#dcc9a8");
+
+    /// <summary>A field after a dot: tinted off the plain text, quieter than a call.</summary>
+    public Color Member { get; init; } = new("#a6c4dc");
+
+    /// <summary>The colours in the GPU table's order, from <see cref="UiPaint.Slot.CodeBackground"/>.</summary>
+    internal Color[] InOrder() =>
+    [
+        Background, Gutter, Box, Inlay, InlayPill, CaretLine, Selection, SwatchRing, IndentGuide, StrayIndent, OpenChevron,
+        Plain, Keyword, Type, Type2, Type3, Type4, LibraryType, OwnType, Namespace, Function, Number, String, Attribute,
+        LibraryAttribute, Comment, LibraryConstant, Global, Member,
+    ];
+}

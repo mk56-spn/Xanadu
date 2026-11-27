@@ -22,7 +22,14 @@ public static class UiPaint
     public enum Slot
     {
         PrimaryFill, PrimaryOn, SecondaryFill, SecondaryOn, QuietFill, QuietOn, DangerFill, DangerOn,
-        ChosenFill, ChosenOn, Surface, Backing, Edge, Text, TextDim, Accent, Inset, Good, Warn, Bad, Raised, Selected, Focus, Backdrop, Greyed, Category0,
+        ChosenFill, ChosenOn, Surface, Backing, Edge, Text, TextDim, Accent, Inset, Good, Warn, Bad, Raised, Selected, Focus, Backdrop, Greyed,
+
+        /// <summary>The code editor's colours, CodeBackground to CodeMember in <see cref="UiCodeColours.InOrder"/>'s order.</summary>
+        CodeBackground, CodeGutter, CodeBox, CodeInlay, CodeInlayPill, CodeCaretLine, CodeSelection, CodeSwatchRing,
+        CodeIndentGuide, CodeStrayIndent, CodeOpenChevron, CodePlain, CodeKeyword, CodeType, CodeType2, CodeType3, CodeType4,
+        CodeLibraryType, CodeOwnType, CodeNamespace, CodeFunction, CodeNumber, CodeString, CodeAttribute,
+        CodeLibraryAttribute, CodeComment, CodeLibraryConstant, CodeGlobal, CodeMember,
+        Category0,
 
         /// <summary>The surface tinted with each category, as <see cref="UiThemeRoles.CategoryTone"/> gives.</summary>
         CategoryTone0 = Category0 + Categories,
@@ -70,6 +77,12 @@ public static class UiPaint
         else
             entity.RemoveTag<Picked>();
     }
+
+    /// <summary><paramref name="paint"/> at <paramref name="alpha"/> of its own alpha: a role or a plain colour, faded over whatever is under it.</summary>
+    public static Color Faded(Color paint, float alpha) =>
+        IsRole(paint) ? new Color(paint.R, paint.G * alpha, paint.B, -1f)
+        : IsPaint(paint) ? new Color(paint.R, paint.G, paint.B, -2f - (-2f - paint.A) * alpha)
+        : new Color(paint, paint.A * alpha);
 
     public static bool IsRole(Color c) => c.A is > -1.5f and < -0.5f;
 
@@ -138,6 +151,7 @@ public static class UiPaint
         Slot.Focus => t.Focus,
         Slot.Backdrop => t.Backdrop,
         Slot.Greyed => t.Greyed,
+        >= Slot.CodeBackground and <= Slot.CodeMember => t.Code.InOrder()[slot - Slot.CodeBackground],
         >= Slot.CategoryTone0 => t.CategoryTone(slot - Slot.CategoryTone0).Fill,
         _ => t.Category(slot - Slot.Category0),
     };

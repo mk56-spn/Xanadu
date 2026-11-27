@@ -3,7 +3,7 @@ namespace Xanadu.Ui.Ecs.Ui;
 /// <summary>
 /// The theme's roles as paints (<see cref="UiPaint.Role"/>), for any colour field: the GPU resolves each against the
 /// theme in force where it is drawn. Plain colours are for data (swatches, judgement colours, level paint), never
-/// for chrome.
+/// for chrome. <see cref="UiCodeRole"/> has the code editor's.
 /// </summary>
 public static class UiRole
 {
@@ -29,4 +29,38 @@ public static class UiRole
     public static readonly Color Good = UiPaint.Role(UiPaint.Slot.Good);
     public static readonly Color Warn = UiPaint.Role(UiPaint.Slot.Warn);
     public static readonly Color Bad = UiPaint.Role(UiPaint.Slot.Bad);
+}
+
+/// <summary>The theme's code editor colours (<see cref="UiCodeColours"/>) as paints.</summary>
+public static class UiCodeRole
+{
+    public static readonly Color Background = UiPaint.Role(UiPaint.Slot.CodeBackground);
+    public static readonly Color Gutter = UiPaint.Role(UiPaint.Slot.CodeGutter);
+    public static readonly Color Box = UiPaint.Role(UiPaint.Slot.CodeBox);
+    public static readonly Color Inlay = UiPaint.Role(UiPaint.Slot.CodeInlay);
+    public static readonly Color InlayPill = UiPaint.Role(UiPaint.Slot.CodeInlayPill);
+    public static readonly Color CaretLine = UiPaint.Role(UiPaint.Slot.CodeCaretLine);
+    public static readonly Color Selection = UiPaint.Role(UiPaint.Slot.CodeSelection);
+    public static readonly Color SwatchRing = UiPaint.Role(UiPaint.Slot.CodeSwatchRing);
+    public static readonly Color IndentGuide = UiPaint.Role(UiPaint.Slot.CodeIndentGuide);
+    public static readonly Color StrayIndent = UiPaint.Role(UiPaint.Slot.CodeStrayIndent);
+    public static readonly Color OpenChevron = UiPaint.Role(UiPaint.Slot.CodeOpenChevron);
+    public static readonly Color Plain = UiPaint.Role(UiPaint.Slot.CodePlain);
+    public static readonly Color Keyword = UiPaint.Role(UiPaint.Slot.CodeKeyword);
+    public static readonly Color Type = UiPaint.Role(UiPaint.Slot.CodeType);
+    public static readonly Color Type2 = UiPaint.Role(UiPaint.Slot.CodeType2);
+    public static readonly Color Type3 = UiPaint.Role(UiPaint.Slot.CodeType3);
+    public static readonly Color Type4 = UiPaint.Role(UiPaint.Slot.CodeType4);
+    public static readonly Color LibraryType = UiPaint.Role(UiPaint.Slot.CodeLibraryType);
+    public static readonly Color OwnType = UiPaint.Role(UiPaint.Slot.CodeOwnType);
+    public static readonly Color Namespace = UiPaint.Role(UiPaint.Slot.CodeNamespace);
+    public static readonly Color Function = UiPaint.Role(UiPaint.Slot.CodeFunction);
+    public static readonly Color Number = UiPaint.Role(UiPaint.Slot.CodeNumber);
+    public static readonly Color String = UiPaint.Role(UiPaint.Slot.CodeString);
+    public static readonly Color Attribute = UiPaint.Role(UiPaint.Slot.CodeAttribute);
+    public static readonly Color LibraryAttribute = UiPaint.Role(UiPaint.Slot.CodeLibraryAttribute);
+    public static readonly Color Comment = UiPaint.Role(UiPaint.Slot.CodeComment);
+    public static readonly Color LibraryConstant = UiPaint.Role(UiPaint.Slot.CodeLibraryConstant);
+    public static readonly Color Global = UiPaint.Role(UiPaint.Slot.CodeGlobal);
+    public static readonly Color Member = UiPaint.Role(UiPaint.Slot.CodeMember);
 }

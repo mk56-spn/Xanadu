@@ -51,7 +51,6 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
     /// <summary>How much of its owner's colour a bracket takes, the rest being the background: dimmer than the name, so the name leads.</summary>
     private const float BracketStrength = 0.7f;
 
-    private static readonly Color Background = Palette.Background;
     private static readonly Color ErrorLine = new(0.94f, 0.27f, 0.27f, 0.12f);
     private static readonly Color WarningLine = new(0.98f, 0.75f, 0.14f, 0.10f);
 
@@ -183,9 +182,9 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
         for (int i = 0; i < brackets.Count; i++)
         {
             Bracket bracket = brackets[i];
-            Color full = !bracket.Matched ? Palette.DangerBright : bracket.Owner is { } owner ? SlangTokenColours.Of(owner) : TextEditorDrawSystem.Plain;
+            Color full = !bracket.Matched ? Palette.DangerBright : bracket.Owner is { } owner ? SlangTokenColours.Of(owner) : UiCodeRole.Plain;
             bool lit = bracket.Matched && (i == active || i == partner);
-            _brackets[(bracket.Line, bracket.Column)] = lit || !bracket.Matched ? full : Background.Lerp(full, BracketStrength);
+            _brackets[(bracket.Line, bracket.Column)] = lit || !bracket.Matched ? full : UiPaint.Faded(full, BracketStrength);
         }
 
         if (partner >= 0)
@@ -240,7 +239,7 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
             if (faded.Line != line)
                 continue;
             for (int c = faded.Column; c < faded.Column + faded.Length && c < text.Length; c++)
-                colours[c] = Background.Lerp(colours[c] ?? TextEditorDrawSystem.Plain, FadedStrength);
+                colours[c] = UiPaint.Faded(colours[c] ?? UiCodeRole.Plain, FadedStrength);
         }
 
         for (int c = 0; c < text.Length; c++)

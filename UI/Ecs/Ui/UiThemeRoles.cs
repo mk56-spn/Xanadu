@@ -65,6 +65,9 @@ public sealed record UiThemeRoles
     /// <summary>A greyed-out field's fill.</summary>
     public Color Greyed { get; init; } = Palette.SurfaceDisabled;
 
+    /// <summary>The code editor's chrome and syntax colours.</summary>
+    public UiCodeColours Code { get; init; } = new();
+
     /// <summary>A reading that is fine, such as a meter well under its limit.</summary>
     public required Color Good { get; init; }
 
