@@ -192,7 +192,7 @@ internal sealed class CanvasCollect(CanvasTree tree, ResidentTrees residents, Re
             }
 
             if (tree.ItemAt(piece.Slot) is not { Visible: true } item ||
-                !tree.Resolve(piece.Slot, out Transform2D world, out float alpha, out Rect2? cut))
+                !ForeignPlace.Resolve(tree, piece.Slot, out Transform2D world, out float alpha, out Rect2? cut))
                 continue;
 
             Rect within = cut is { } area ? Intersect(clip, Bounds(transform, area)) : clip;

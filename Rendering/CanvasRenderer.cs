@@ -68,6 +68,7 @@ internal sealed class CanvasRenderer : IDisposable
     private readonly StepBuilder _builder;
     private readonly MaterialViews _views;
     private readonly GraphRunner _graphs;
+    private readonly FinishedFrames _finished;
     private readonly ExitDraws _exits;
     private readonly CopiesPipelines _copiesPipelines;
     private readonly CopiedMeshes _copiedMeshes;
@@ -101,6 +102,7 @@ internal sealed class CanvasRenderer : IDisposable
         _builder = new StepBuilder(_frame, Pipelines, _pool, _placed, _residents, _keptMeshes, _grids,
             new CopySteps(_frame, Pipelines, _copiesPipelines, _copiedMeshes));
         _views = new MaterialViews(device, _targets, tree);
+        _finished = new FinishedFrames(device);
         _graphs = new GraphRunner(device, _frame, _targets, Pipelines, _materials, _globals, _views);
         _exits = new ExitDraws(device, _targets, Pipelines, Textures, Particles, _materials, _globals, _grids, _vertices);
         _copies = new CopyDraws(device, _frame, _targets, Pipelines, _copiesPipelines, _globals, _exits);
@@ -129,6 +131,9 @@ internal sealed class CanvasRenderer : IDisposable
 
     /// <summary>Draw calls in the last frame.</summary>
     public int LastBatchCount => _draw.BatchCount;
+
+    /// <summary>The host submitted the frame just rendered: <paramref name="fence"/> says when the GPU has done it.</summary>
+    public void Submitted(MoonWorks.Graphics.Fence fence) => _finished.Submitted(_frame.Number, fence);
 
     /// <summary>Screen copies in the last frame.</summary>
     public int LastCopyCount => _draw.CopyCount;
@@ -177,7 +182,9 @@ internal sealed class CanvasRenderer : IDisposable
     public void Render(CommandBuffer commands, Texture target, MwColor clear, float time, HostFramePhases? phases = null)
     {
         long lap = HostFramePhases.Now;
-        _residents.BeginFrame();
+        _finished.Poll();
+        _graphs.ReadReports(_finished.Newest);
+        _residents.BeginFrame(_canvas.Material);
         _frame.Jobs.Clear();
         foreach ((CanvasItem root, Texture offscreen) in _offscreen)
             _frame.Jobs.Add(_collect.Collect(root, offscreen, new MwColor(0, 0, 0, 0), phases));

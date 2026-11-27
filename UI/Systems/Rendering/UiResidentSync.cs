@@ -30,27 +30,15 @@ internal sealed class UiResidentSync
     private readonly ArchetypeQuery<Layer, VisualItem> _layers;
     private readonly ArchetypeQuery<Rectangle, Drawable, VisualItem, Position> _drawn;
     private readonly ArchetypeQuery<Rectangle, Drawable, VisualItem, Position> _drawnAll;
-    private readonly ArchetypeQuery<Rectangle, Drawable, VisualItem, Position> _plain;
-    private readonly ArchetypeQuery<Rectangle, Drawable, VisualItem, Position> _posed;
-    private readonly ArchetypeQuery<UiContainer, Rectangle, VisualItem> _containers;
-    private readonly ArchetypeQuery<UiMaterial, VisualItem> _materials;
+    private Entity _pointer;
 
     private IResidentTree? _tree;
     private bool _restructure = true;
     private int _lastDrawnCount = -1, _lastLayerCount = -1;
 
-    /// <summary>Each entity's slot, by entity id; -1 for none.</summary>
-    private int[] _slotOf = [];
-
-    /// <summary>By slot: the entity, the item it was made for, the node last sent, and the restructure it was last seen in.</summary>
-    private Entity[] _entityOf = [];
-    private Handle[] _itemOf = [];
-    private ResidentNode[] _sent = [];
-    private int[] _seen = [];
     private int _stamp;
-
-    /// <summary>The origin last sent for each entity, by entity id (NaN for none), so the position scan reads two flat arrays.</summary>
-    private Vector2[] _originOf = [];
+    private readonly UiResidentSlots _slots = new();
+    private readonly UiResidentScan _scan;
 
     private readonly List<Entity> _layerOrder = [];
     private readonly Dictionary<int, List<Entity>> _loose = [];
@@ -66,14 +54,7 @@ internal sealed class UiResidentSync
         _layers = store.Query<Layer, VisualItem>();
         _drawn = store.Query<Rectangle, Drawable, VisualItem, Position>();
         _drawnAll = store.Query<Rectangle, Drawable, VisualItem, Position>().WithDisabled();
-        // Layers are placed by the walk, never by their position.
-        _plain = store.Query<Rectangle, Drawable, VisualItem, Position>()
-            .WithoutAnyComponents(ComponentTypes.Get<UiRotation, UiPose, UiTweens, Layer>());
-        _posed = store.Query<Rectangle, Drawable, VisualItem, Position>()
-            .AnyComponents(ComponentTypes.Get<UiRotation, UiPose, UiTweens>())
-            .WithoutAnyComponents(ComponentTypes.Get<Layer>());
-        _containers = store.Query<UiContainer, Rectangle, VisualItem>();
-        _materials = store.Query<UiMaterial, VisualItem>();
+        _scan = new UiResidentScan(store, _slots);
 
         store.OnTagsChanged += changed =>
         {
@@ -123,23 +104,51 @@ internal sealed class UiResidentSync
         else
         {
             timing.Begin(MountStep.Scan);
-            Scan(tree);
+            _scan.Scan(tree);
         }
 
         Repaint(tree);
+        Point(tree);
+    }
+
+    /// <summary>Hands the tree the pointer, and points the pointer at what the GPU last found under it.</summary>
+    private void Point(IResidentTree tree)
+    {
+        if (_pointer.IsNull)
+            _pointer = UiPointerEntity.Find(_store);
+        if (_pointer.IsNull)
+            return;
+
+        tree.Pointer = _pointer.GetComponent<Position>().Value;
+        ResidentHit hit = tree.Hit;
+        if (!hit.Known)
+            return;
+
+        Entity target = hit.Any && hit.Slot < _slots.EntityOf.Length && _slots.Seen[hit.Slot] != 0 &&
+                        _slots.Generation[hit.Slot] == hit.Generation
+            ? _slots.EntityOf[hit.Slot]
+            : default;
+        UiPointerEntity.Aim(_pointer, target, hit.Tested);
     }
 
     private void Repaint(IResidentTree tree)
     {
         foreach (int id in _repaint)
         {
-            int slot = SlotOf(id);
+            int slot = _slots.Of(id);
             if (slot < 0)
                 continue;
 
-            ResidentNode node = _sent[slot];
-            node.Paint = UiNodePaint.Next(_entityOf[slot], node.Paint, node.Paint.Theme);
-            Send(tree, slot, node);
+            Entity entity = _slots.EntityOf[slot];
+            ResidentNode node = _slots.Sent[slot];
+            node.Paint = UiNodePaint.Next(entity, node.Paint, node.Paint.Theme);
+            if (!entity.IsNull && entity.HasComponent<Rectangle>())
+            {
+                node.TakesInput = UiResidentStructure.TakesInput(entity);
+                node.Box = node.TakesInput ? entity.GetComponent<Rectangle>().Bounds : default;
+            }
+
+            _slots.Send(tree, slot, node);
         }
 
         _repaint.Clear();
@@ -184,12 +193,12 @@ internal sealed class UiResidentSync
             }
         }
 
-        for (int slot = 0; slot < _seen.Length; slot++)
+        for (int slot = 0; slot < _slots.Seen.Length; slot++)
         {
-            if (_seen[slot] == 0 || _seen[slot] == _stamp)
+            if (_slots.Seen[slot] == 0 || _slots.Seen[slot] == _stamp)
                 continue;
 
-            Drop(tree, slot);
+            _slots.Drop(tree, slot);
         }
 
         tree.SetOrder(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_order),
@@ -220,123 +229,26 @@ internal sealed class UiResidentSync
     private int Place(IResidentTree tree, Entity entity, ResidentNode node, int z, uint theme)
     {
         Handle item = entity.GetComponent<VisualItem>().Value;
-        int slot = SlotOf(entity.Id);
-        if (slot >= 0 && _itemOf[slot] != item)
+        int slot = _slots.Of(entity.Id);
+        if (slot >= 0 && _slots.ItemOf[slot] != item)
         {
-            Drop(tree, slot);
+            _slots.Drop(tree, slot);
             slot = -1;
         }
 
-        node.Paint = UiNodePaint.Next(entity, slot >= 0 ? _sent[slot].Paint : ResidentPaint.Rest(theme), theme);
+        node.Paint = UiNodePaint.Next(entity, slot >= 0 ? _slots.Sent[slot].Paint : ResidentPaint.Rest(theme), theme);
         if (slot < 0)
-        {
-            slot = tree.Add(item);
-            Grow(slot);
-            Grow(ref _slotOf, entity.Id + 1, -1);
-            _slotOf[entity.Id] = slot;
-            _entityOf[slot] = entity;
-            _itemOf[slot] = item;
-            _sent[slot] = node;
-            tree.Set(slot, node);
-        }
+            slot = _slots.Take(tree, entity, item, node);
         else
         {
-            Send(tree, slot, node);
+            node.Generation = _slots.Generation[slot];
+            _slots.Send(tree, slot, node);
         }
 
-        Grow(ref _originOf, entity.Id + 1, new Vector2(float.NaN));
-        _originOf[entity.Id] = node.Local.Origin;
-
-        _seen[slot] = _stamp;
+        _slots.Seen[slot] = _stamp;
         _order.Add(slot);
         _z.Add(z);
         return slot;
-    }
-
-    private void Drop(IResidentTree tree, int slot)
-    {
-        Entity entity = _entityOf[slot];
-        if (entity.Id < _slotOf.Length && _slotOf[entity.Id] == slot)
-            _slotOf[entity.Id] = -1;
-        if (entity.Id < _originOf.Length)
-            _originOf[entity.Id] = new Vector2(float.NaN);
-        _entityOf[slot] = default;
-        _itemOf[slot] = default;
-        _seen[slot] = 0;
-        tree.Remove(slot);
-    }
-
-    private int SlotOf(int id) => id < _slotOf.Length ? _slotOf[id] : -1;
-
-    private void Grow(int slot)
-    {
-        int size = slot + 1;
-        Grow(ref _entityOf, size, default);
-        Grow(ref _itemOf, size, default);
-        Grow(ref _sent, size, default);
-        Grow(ref _seen, size, 0);
-    }
-
-    private static void Grow<T>(ref T[] array, int size, T fill)
-    {
-        if (array.Length >= size)
-            return;
-
-        int old = array.Length;
-        Array.Resize(ref array, Math.Max(size, old * 2));
-        array.AsSpan(old).Fill(fill);
-    }
-
-    private void Send(IResidentTree tree, int slot, in ResidentNode node)
-    {
-        if (_sent[slot].Same(node))
-            return;
-
-        _sent[slot] = node;
-        tree.Set(slot, node);
-    }
-
-    // ---- Values -------------------------------------------------------------
-
-    /// <summary>The per-frame values, compared with what was sent; only differences go to the host.</summary>
-    private void Scan(IResidentTree tree)
-    {
-        ScanPositions(tree);
-        _posed.EachEntity(new ScanPosed(this, tree));
-        _containers.EachEntity(new ScanClips(this, tree));
-        _layers.EachEntity(new ScanLayers(this, tree));
-        _materials.Each(new ScanMaterials());
-    }
-
-    /// <summary>
-    /// Entities placed by their position alone: a moved one sends its new place.
-    /// The hot loop of a quiet frame, so it walks the position chunks against
-    /// the flat array of last-sent origins and touches a slot only on a change.
-    /// </summary>
-    private void ScanPositions(IResidentTree tree)
-    {
-        foreach (var (_, _, _, positions, entities) in _plain.Chunks)
-        {
-            Span<Position> at = positions.Span;
-            ReadOnlySpan<int> ids = entities.Ids;
-            for (int i = 0; i < at.Length; i++)
-            {
-                int id = ids[i];
-                Vector2 now = at[i].Value;
-                if (id >= _originOf.Length || _originOf[id] == now)
-                    continue;
-
-                int slot = _slotOf[id];
-                if (slot < 0)
-                    continue;
-
-                ResidentNode node = _sent[slot];
-                node.Local = new Transform2D(0, now);
-                _sent[slot] = node;
-                _originOf[id] = now;
-                tree.Set(slot, node);
-            }
-        }
     }
 
     private readonly record struct CollectLayers(EntityStore Store, List<Entity> Into) : IEachEntity<Layer, VisualItem>
@@ -361,58 +273,5 @@ internal sealed class UiResidentSync
                 Into[drawable.ZIndex] = list = [];
             list.Add(entity);
         }
-    }
-
-    /// <summary>Turned, posed or tweened entities: their whole local place and fade, worked out again.</summary>
-    private readonly record struct ScanPosed(UiResidentSync Sync, IResidentTree Tree)
-        : IEachEntity<Rectangle, Drawable, VisualItem, Position>
-    {
-        public void Execute(ref Rectangle rect, ref Drawable drawable, ref VisualItem visual, ref Position position, int id)
-        {
-            int slot = id < Sync._slotOf.Length ? Sync._slotOf[id] : -1;
-            if (slot < 0)
-                return;
-
-            Entity entity = Sync._store.GetEntityById(id);
-            ResidentNode node = Sync._sent[slot];
-            node.Local = UiTransform.Local(entity, position.Value);
-            node.Opacity = Math.Clamp(UiTween.Pose(entity).Opacity, 0f, 1f);
-            Sync.Send(Tree, slot, node);
-        }
-    }
-
-    private readonly record struct ScanClips(UiResidentSync Sync, IResidentTree Tree) : IEachEntity<UiContainer, Rectangle, VisualItem>
-    {
-        public void Execute(ref UiContainer container, ref Rectangle rect, ref VisualItem visual, int id)
-        {
-            int slot = id < Sync._slotOf.Length ? Sync._slotOf[id] : -1;
-            if (slot < 0)
-                return;
-
-            ResidentNode node = Sync._sent[slot];
-            node.Clips = container.Clip;
-            node.Clip = container.Clip ? rect.Bounds : default;
-            Sync.Send(Tree, slot, node);
-        }
-    }
-
-    private readonly record struct ScanLayers(UiResidentSync Sync, IResidentTree Tree) : IEachEntity<Layer, VisualItem>
-    {
-        public void Execute(ref Layer layer, ref VisualItem visual, int id)
-        {
-            int slot = id < Sync._slotOf.Length ? Sync._slotOf[id] : -1;
-            if (slot < 0)
-                return;
-
-            ResidentNode node = UiResidentStructure.LayerNode(Sync._store.GetEntityById(id));
-            node.Paint = Sync._sent[slot].Paint;
-            Sync.Send(Tree, slot, node);
-        }
-    }
-
-    private readonly struct ScanMaterials : IEach<UiMaterial, VisualItem>
-    {
-        public void Execute(ref UiMaterial material, ref VisualItem visual) =>
-            CanvasServer.Current.SetMaterial(visual.Value, material.Material);
     }
 }

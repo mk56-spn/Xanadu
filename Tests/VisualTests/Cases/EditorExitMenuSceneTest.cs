@@ -42,8 +42,8 @@ public sealed class EditorExitMenuSceneTest : SceneTest
         AddStep("click MENU", () => ClickText("MENU ▾"));
         AddWaitStep("hold MENU", 2);
         AddStep("release MENU", () => Context.Pointer.Release());
-        AddWaitStep("list opens", 2);
-        AddAssert("MENU list is open", () => Owner("MENU ▾").GetComponent<Dropdown>().Open);
+        // A click lands once the GPU has said what was under it, a frame or two later.
+        AddUntilStep("MENU list is open", () => Owner("MENU ▾").GetComponent<Dropdown>().Open);
 
         AddStep("click EXIT", ClickExit);
         AddWaitStep("hold EXIT", 2);

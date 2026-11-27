@@ -4,203 +4,134 @@ using Xanadu.Core;
 using Xanadu.Tests.Support;
 using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Systems.Input;
-using Xanadu.Ui.Systems.Layout;
-using Position = Xanadu.Core.Position;
 
 namespace Xanadu.Ui.Tests.Input;
 
+/// <summary>
+/// What the input system does with the GPU's answer (<see cref="GpuAnswer"/> stands for it): hover, presses that wait
+/// for the answer about where they went down, releases. Which entity is on top is the GPU's hit test, not tested here.
+/// </summary>
 [TestFixture]
 public sealed class InputSystemTests : EcsSystemTest
 {
+    private static readonly Vector2 Here = new(100, 100), There = new(300, 100);
+
     private ScriptedPointerInput _input = null!;
 
     protected override void OnEcsSetUp()
     {
         _input = new ScriptedPointerInput();
-        Root.Add(new ContainerLayoutSystem());
         Root.Add(new InputSystem(_input));
     }
 
     [Test]
-    public void HoverTagTracksButtonUnderPointer()
+    public void HoverTagTracksTheButtonUnderThePointer()
     {
-        Entity button = AddInputRect(
-            new Vector2(100, 100),
-            new Vector2(100, 100),
-            0,
-            button: true);
-        Entity plain = AddInputRect(
-            new Vector2(300, 100),
-            new Vector2(100, 100),
-            0);
+        Entity button = AddInput(button: true);
+        Entity plain = AddInput();
 
-        _input.Current = new PointerInput(new Vector2(100, 100), false);
-        Frame();
-
+        Point(Here, false, button);
         Assert.That(button.Tags.Has<Hovered>(), Is.True);
-        Assert.That(plain.Tags.Has<Hovered>(), Is.False);
 
-        _input.Current = new PointerInput(new Vector2(300, 100), false);
-        Frame();
-
+        Point(There, false, plain);
         Assert.That(button.Tags.Has<Hovered>(), Is.False);
         Assert.That(plain.Tags.Has<Hovered>(), Is.False);
     }
 
     [Test]
-    public void TopLayerGetsPressed()
+    public void APressWaitsForTheAnswerAboutWhereItWentDown()
     {
-        Entity bottom = AddInputRect(new Vector2(100, 100), new Vector2(100, 100), 0);
-        Entity top = AddInputRect(new Vector2(100, 100), new Vector2(100, 100), 5);
+        Entity before = AddInput(), under = AddInput();
+        GpuAnswer.Over(Store, There, before);
 
-        Press(new Vector2(100, 100));
+        // The pointer jumped and pressed in one frame: the GPU still speaks of where it was.
+        _input.Current = new PointerInput(Here, true);
+        Frame();
+        Assert.That(before.Tags.Has<Pressed>(), Is.False);
+        Assert.That(under.Tags.Has<Pressed>(), Is.False);
 
-        Assert.That(bottom.Tags.Has<Pressed>(), Is.False);
-        Assert.That(top.Tags.Has<Pressed>(), Is.True);
-    }
-
-    [Test]
-    public void NonInputRectDoesNotBlockInputRect()
-    {
-        Entity input = AddInputRect(new Vector2(100, 100), new Vector2(100, 100), 0);
-        AddInputRect(new Vector2(100, 100), new Vector2(100, 100), 10, takesInput: false);
-
-        Press(new Vector2(100, 100));
-
-        Assert.That(input.Tags.Has<Pressed>(), Is.True);
-    }
-
-    [Test]
-    public void HitTestUsesCenteredRectangleBounds()
-    {
-        Entity input = AddInputRect(new Vector2(300, 200), new Vector2(100, 50), 0);
-
-        Press(new Vector2(349, 224));
-        Assert.That(input.Tags.Has<Pressed>(), Is.True);
-
-        Release(new Vector2(349, 224));
-        Assert.That(input.Tags.Has<Pressed>(), Is.False);
-
-        Press(new Vector2(351, 224));
-        Assert.That(input.Tags.Has<Pressed>(), Is.False);
-    }
-
-    [Test]
-    public void PressOutsideInputDoesNothing()
-    {
-        Entity input = AddInputRect(new Vector2(100, 100), new Vector2(100, 100), 0);
-
-        Press(new Vector2(0, 0));
-
-        Assert.That(input.Tags.Has<Pressed>(), Is.False);
+        GpuAnswer.Over(Store, Here, under);
+        Frame();
+        Assert.That(under.Tags.Has<Pressed>(), Is.True);
+        Assert.That(before.Tags.Has<Pressed>(), Is.False);
     }
 
     [Test]
     public void ReleaseClearsPressed()
     {
-        Entity input = AddInputRect(new Vector2(100, 100), new Vector2(100, 100), 0);
+        Entity input = AddInput();
 
-        Press(new Vector2(100, 100));
+        Point(Here, true, input);
         Assert.That(input.Tags.Has<Pressed>(), Is.True);
 
-        Release(new Vector2(100, 100));
+        Point(Here, false, input);
         Assert.That(input.Tags.Has<Pressed>(), Is.False);
     }
 
     [Test]
-    public void SameLayerUsesHighestEntityId()
+    public void AQuickClickPressesForAFrameThenLetsGo()
     {
-        Entity first = AddInputRect(new Vector2(100, 100), new Vector2(100, 100), 0);
-        Entity second = AddInputRect(new Vector2(100, 100), new Vector2(100, 100), 0);
+        Entity input = AddInput();
 
-        Press(new Vector2(100, 100));
+        _input.Current = new PointerInput(Here, true);
+        Frame();
+        _input.Current = new PointerInput(Here, false);
+        GpuAnswer.Over(Store, Here, input);
+        Frame();
+        Assert.That(input.Tags.Has<Pressed>(), Is.True);
 
-        Assert.That(first.Tags.Has<Pressed>(), Is.False);
-        Assert.That(second.Tags.Has<Pressed>(), Is.True);
+        Frame();
+        Assert.That(input.Tags.Has<Pressed>(), Is.False);
     }
 
     [Test]
-    public void ChildInputUsesContainerWorldPosition()
+    public void PressOverNothingPressesNothing()
     {
-        Entity container = Store.CreateEntity(new Position(new Vector2(200, 200)));
-        Entity child = AddInputRect(new Vector2(50, 0), new Vector2(40, 40), 0);
-        container.AddChild(child);
+        Entity input = AddInput();
 
-        Press(new Vector2(250, 200));
+        Point(Here, true, default);
 
-        Assert.That(child.Tags.Has<Pressed>(), Is.True);
+        Assert.That(input.Tags.Has<Pressed>(), Is.False);
     }
 
     [Test]
-    public void NestedContainerInputUsesAccumulatedWorldPosition()
+    public void AGreyedOutTargetIsNotPressed()
     {
-        Entity outer = Store.CreateEntity(new Position(new Vector2(200, 100)));
-        Entity inner = Store.CreateEntity(new Position(new Vector2(50, 25)));
-        outer.AddChild(inner);
+        Entity input = AddInput();
+        input.AddTag<UiDisabled>();
 
-        Entity child = AddInputRect(new Vector2(10, 5), new Vector2(20, 20), 0);
-        inner.AddChild(child);
+        Point(Here, true, input);
 
-        Press(new Vector2(260, 130));
-
-        Assert.That(child.Tags.Has<Pressed>(), Is.True);
+        Assert.That(input.Tags.Has<Pressed>(), Is.False);
     }
 
     [Test]
-    public void LayoutedChildInputUsesContainerWorldPosition()
+    public void ThePressIsMarkedOnThePointerWhereItWentDown()
     {
-        Entity container = Store.CreateEntity(
-            new Rectangle(new Rect2(-100, -50, 200, 100)),
-            new UiContainer(StackDirection.Horizontal, 10),
-            new Position(new Vector2(300, 200)),
-            Tags.Get<LayoutDirty>());
+        Entity input = AddInput();
 
-        Entity first = AddInputRect(Vector2.Zero, new Vector2(40, 40), 0);
-        Entity second = AddInputRect(Vector2.Zero, new Vector2(40, 40), 0);
-        container.AddChild(first);
-        container.AddChild(second);
+        Point(Here, true, input);
+        Assert.That(UiPointerEntity.Find(Store).GetComponent<PointerDown>().At, Is.EqualTo(Here));
 
-        Press(new Vector2(275, 200));
-
-        Assert.That(first.GetComponent<Position>().Value, Is.EqualTo(new Vector2(-25, 0)));
-        Assert.That(second.GetComponent<Position>().Value, Is.EqualTo(new Vector2(25, 0)));
-        Assert.That(first.Tags.Has<Pressed>(), Is.True);
-        Assert.That(second.Tags.Has<Pressed>(), Is.False);
+        Point(Here, false, input);
+        Assert.That(UiPointerEntity.Find(Store).HasComponent<PointerDown>(), Is.False);
     }
 
-    private Entity AddInputRect(
-        Vector2 center,
-        Vector2 size,
-        int layer,
-        bool takesInput = true,
-        bool button = false)
+    private Entity AddInput(bool button = false)
     {
-        Tags tags = takesInput ? Tags.Get<TakesInput>() : default;
-
-        Entity entity = Store.CreateEntity(
-            new Rectangle(new Rect2(-size / 2, size)),
-            new Drawable(layer),
-            new Position(center),
-            tags);
-
+        Entity entity = Store.CreateEntity(Tags.Get<TakesInput>());
         if (button)
             entity.AddTag<ButtonVisual>();
-
         return entity;
     }
 
-    private void Press(Vector2 position)
+    /// <summary>The pointer at <paramref name="at"/>, the GPU having said what is under it, for one frame.</summary>
+    private void Point(Vector2 at, bool pressed, Entity over)
     {
-        _input.Current = new PointerInput(position, true);
+        _input.Current = new PointerInput(at, pressed);
+        GpuAnswer.Over(Store, at, over);
         Frame();
     }
-
-    private void Release(Vector2 position)
-    {
-        _input.Current = new PointerInput(position, false);
-        Frame();
-    }
-
 
     private sealed class ScriptedPointerInput : IPointerInputSource
     {

@@ -485,7 +485,7 @@ internal abstract class HostApp : Game
             return;
         }
 
-        GraphicsDevice.Submit(commands);
+        Renderer.Submitted(GraphicsDevice.SubmitAndAcquireFence(commands));
     }
 
     /// <summary>F12, as in the Godot build: a PNG in <c>user://screenshots</c>.</summary>

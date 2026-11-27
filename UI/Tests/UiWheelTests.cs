@@ -75,6 +75,7 @@ public sealed class UiWheelTests : EcsSystemTest
         Entity wheel = AddWheel(selected: 4);
 
         _pointer.Current = new PointerInput(new Vector2(200, 120), true);
+        GpuAnswer.Over(Store, new Vector2(200, 120), wheel);
         Frame(2);
         Assert.That(wheel.GetComponent<UiWheel>().Selected, Is.EqualTo(0));
 

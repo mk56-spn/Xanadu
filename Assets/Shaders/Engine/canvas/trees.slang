@@ -53,6 +53,55 @@ void patchNodes(uint i)
 
 static const uint MaxDepth = 64;
 
+/// A slot placed in its tree's space by its ancestors: its own place and fade, and the cut they give it.
+struct TreePlace
+{
+    Affine world;
+    float alpha;
+    bool cut;   // some ancestor cuts it, to `box`
+    bool gone;  // the cuts left nothing of it
+    float4 box; // the cut in the tree's space: min x, y, max x, y
+};
+
+/// Walks `n`'s ancestors down from the top, as the CPU walk did: each one's place, fade and the cut it gives its children.
+TreePlace placeOf(uint nodeBase, TreeNode n)
+{
+    uint chain[MaxDepth];
+    uint depth = 0;
+    uint p = n.info.x;
+    while (p != NoParent && depth < MaxDepth)
+    {
+        chain[depth++] = p;
+        p = nodes[nodeBase + p].info.x;
+    }
+
+    TreePlace at;
+    at.world = Affine(float4(1, 0, 0, 1), float2(0, 0));
+    at.alpha = 1;
+    at.cut = false;
+    at.gone = false;
+    at.box = float4(0, 0, 0, 0);
+    for (int k = int(depth) - 1; k >= 0; k--)
+    {
+        TreeNode a = nodes[nodeBase + chain[k]];
+        at.world = at.world.then(Affine(a.basis, a.origin.xy));
+        at.alpha *= a.origin.z;
+        if ((a.info.y & NodeClips) != 0)
+        {
+            float4 own = at.world.bounds(a.clip);
+            if (!at.cut)
+                at.box = own;
+            else if (!cutInto(at.box, own))
+                at.gone = true;
+            at.cut = true;
+        }
+    }
+
+    at.world = at.world.then(Affine(n.basis, n.origin.xy));
+    at.alpha *= n.origin.z;
+    return at;
+}
+
 [Pass(over: entryCount)]
 void resolve(uint i)
 {
@@ -67,39 +116,11 @@ void resolve(uint i)
     uint nodeBase = tree.bases.x;
     TreeNode n = nodes[nodeBase + e.slot];
     TreePiece piece = pieces[tree.more.x + e.piece];
-
-    uint chain[MaxDepth];
-    uint depth = 0;
-    uint p = n.info.x;
-    while (p != NoParent && depth < MaxDepth)
-    {
-        chain[depth++] = p;
-        p = nodes[nodeBase + p].info.x;
-    }
-
-    // Down from the top: each ancestor's place, fade and the cut it gives its children, in the mount's space.
-    Affine world = Affine(float4(1, 0, 0, 1), float2(0, 0));
-    float alpha = 1;
-    bool cut = false, gone = false;
-    float4 box = float4(0, 0, 0, 0);
-    for (int k = int(depth) - 1; k >= 0; k--)
-    {
-        TreeNode a = nodes[nodeBase + chain[k]];
-        world = world.then(Affine(a.basis, a.origin.xy));
-        alpha *= a.origin.z;
-        if ((a.info.y & NodeClips) != 0)
-        {
-            float4 own = world.bounds(a.clip);
-            if (!cut)
-                box = own;
-            else if (!cutInto(box, own))
-                gone = true;
-            cut = true;
-        }
-    }
-
-    world = world.then(Affine(n.basis, n.origin.xy));
-    alpha *= n.origin.z;
+    TreePlace walked = placeOf(nodeBase, n);
+    Affine world = walked.world;
+    float alpha = walked.alpha;
+    bool cut = walked.cut, gone = walked.gone;
+    float4 box = walked.box;
 
     Affine mount = Affine(tree.basis, tree.origin.xy);
     Affine at = mount.then(world).then(Affine(n.itemBasis, n.itemOrigin.xy));
@@ -123,4 +144,63 @@ void resolve(uint i)
     placing.more = uint4(AllowOpaque | ResidentSlots, piece.opaqueBase + e.out, 0, piece.depthBase + e.out);
     placing.paint = n.paint;
     instances[tree.bases.w + (i - tree.bases.y)] = placing;
+}
+
+// ---- Hits: what the pointer is over, a row per tree, read back by the host -------------------------------------------
+
+[Pass(over: MostTrees)]
+void clearHits(uint t)
+{
+    hits[t] = uint4(0, NoSlot, 0, hitFrame);
+}
+
+/// An input slot of a drawn tree, by its place in `nodes`; false for waste, another tree's or one not taking input.
+bool inputSlot(uint i, out TreeNode n, out TreeMount tree)
+{
+    n = nodes[i];
+    tree = trees[0];
+    uint t = n.hit.z;
+    if ((n.info.y & NodeTakesInput) == 0 || (n.info.y & NodeHidden) != 0 || t >= treeCount || t >= MostTrees)
+        return false;
+    tree = trees[t];
+    return tree.more.z != 0 && i >= tree.bases.x && i < tree.bases.x + tree.more.w;
+}
+
+/// The pointer, in the tree's space, inside the slot's box and every cut its ancestors give it.
+bool underPointer(TreeNode n, TreeMount tree)
+{
+    TreePlace at = placeOf(tree.bases.x, n);
+    float2 pointer = tree.origin.zw;
+    if (at.gone || (at.cut && !(pointer.x >= at.box.x && pointer.y >= at.box.y && pointer.x < at.box.z && pointer.y < at.box.w)))
+        return false;
+
+    // Back into its own space: the inverse of its place, turned, scaled or skewed as it may be.
+    float2 x = at.world.basis.xy, y = at.world.basis.zw;
+    float det = x.x * y.y - x.y * y.x;
+    if (abs(det) < 1e-12)
+        return false;
+    float2 d = pointer - at.world.origin;
+    float2 local = float2(d.x * y.y - d.y * y.x, x.x * d.y - x.y * d.x) / det;
+    return local.x >= n.box.x && local.y >= n.box.y && local.x < n.box.z && local.y < n.box.w;
+}
+
+[Pass(over: nodeCount)]
+void findHits(uint i)
+{
+    TreeNode n;
+    TreeMount tree;
+    if (!inputSlot(i, n, tree) || !underPointer(n, tree))
+        return;
+    InterlockedMax(hits[n.hit.z].x, n.hit.x + 1);
+}
+
+[Pass(over: nodeCount)]
+void nameHits(uint i)
+{
+    TreeNode n;
+    TreeMount tree;
+    if (!inputSlot(i, n, tree) || hits[n.hit.z].x != n.hit.x + 1)
+        return;
+    hits[n.hit.z].y = i - tree.bases.x;
+    hits[n.hit.z].z = n.hit.y;
 }

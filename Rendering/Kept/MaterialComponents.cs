@@ -48,6 +48,9 @@ internal struct BuildBuffers(CanvasEffect effect, Buffer[] buffers) : IComponent
 
     /// <summary>The frame each slot of <see cref="Reports"/> was last copied into; 0 while it never was.</summary>
     public long[]? ReportedAt;
+
+    /// <summary>The frame whose reports were read last, so a slot is read once.</summary>
+    public long ReadFrame;
 }
 
 /// <summary>

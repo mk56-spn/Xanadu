@@ -30,6 +30,9 @@ internal sealed class HostResidentTree(CanvasTree canvas) : IResidentTree
     private int[] _order = [], _z = [];
     private int _orderCount;
 
+    /// <summary>Each slot's place in the tree's paint order (by z, then walk order), which the hit test ranks by.</summary>
+    private uint[] _rank = [];
+
     public readonly List<ResidentPiece> Pieces = [];
     public readonly List<int> Sorted = [];
 
@@ -56,6 +59,11 @@ internal sealed class HostResidentTree(CanvasTree canvas) : IResidentTree
     /// <summary>Its place in the canvas stack's <c>trees</c>, which every entry names.</summary>
     public uint Index;
 
+    public Vector2 Pointer { get; set; }
+
+    public ResidentHit Hit { get; set; } = ResidentHit.None;
+    public readonly SentPointers Sent = new();
+
     public CanvasItem? ItemAt(int slot) => _items[slot];
 
     public ResidentNode NodeAt(int slot) => _nodes[slot];
@@ -76,7 +84,7 @@ internal sealed class HostResidentTree(CanvasTree canvas) : IResidentTree
 
         _nodes[slot] = default;
         _textures.Remove(slot);
-        _foreign[slot] = item is not null && IsForeign(item);
+        _foreign[slot] = item is not null && ForeignPlace.Is(item);
         Recorded.Add(slot);
         PlanDirty = true;
         return slot;
@@ -99,6 +107,9 @@ internal sealed class HostResidentTree(CanvasTree canvas) : IResidentTree
         }
 
         _items[slot] = null;
+        // Its record goes again, empty: a freed slot must neither draw nor take the pointer.
+        _nodes[slot] = default;
+        MarkRecord(slot);
         PlanDirty = true;
     }
 
@@ -135,7 +146,7 @@ internal sealed class HostResidentTree(CanvasTree canvas) : IResidentTree
         if (_items[slot] is not { } item)
             return;
 
-        bool foreign = IsForeign(item);
+        bool foreign = ForeignPlace.Is(item);
         if (foreign != _foreign[slot])
         {
             _foreign[slot] = foreign;
@@ -193,6 +204,12 @@ internal sealed class HostResidentTree(CanvasTree canvas) : IResidentTree
             r.Parent = node.Parent < 0 ? GpuResidentNode.NoParent : (uint)node.Parent;
             r.Flags = node.Clips ? GpuResidentNode.Clips : 0;
             r.Paint = GpuPaint.Of(node.Paint);
+            r.Box = new Vector4(node.Box.Position.X, node.Box.Position.Y, node.Box.End.X, node.Box.End.Y);
+            r.Rank = _rank[slot];
+            r.Generation = node.Generation;
+            r.Tree = Index;
+            if (node.TakesInput)
+                r.Flags |= GpuResidentNode.TakesInput;
             if (item is null)
             {
                 r.Flags |= GpuResidentNode.Hidden;
@@ -214,11 +231,6 @@ internal sealed class HostResidentTree(CanvasTree canvas) : IResidentTree
             r.Count = (uint)item.Primitives.Count;
         }
     }
-
-    /// <summary>An item the GPU records can't draw: the CPU places it, its children and mounts as before.</summary>
-    private static bool IsForeign(CanvasItem item) =>
-        item.Material is not null || item.Runs.Count > 0 || item.Children.Count > 0 || item.Mounts is { Count: > 0 } ||
-        item.Particles is not null || item.ParticleMesh || item.Copies is { Count: > 0 };
 
     // ---- Plan and layout ----------------------------------------------------
 
@@ -253,6 +265,26 @@ internal sealed class HostResidentTree(CanvasTree canvas) : IResidentTree
         }
 
         Flush();
+        Rank();
+    }
+
+    /// <summary>Ranks every ordered slot by z, then walk order: what paints over what, so the topmost hit wins.</summary>
+    private void Rank()
+    {
+        _interval.Clear();
+        for (int i = 0; i < _orderCount; i++)
+            _interval.Add((_z[i], i, _order[i]));
+        _interval.Sort(static (a, b) => a.Z != b.Z ? a.Z.CompareTo(b.Z) : a.Index.CompareTo(b.Index));
+        for (int r = 0; r < _interval.Count; r++)
+        {
+            int slot = _interval[r].Slot;
+            if (_rank[slot] == (uint)r)
+                continue;
+            _rank[slot] = (uint)r;
+            MarkRecord(slot);
+        }
+
+        _interval.Clear();
     }
 
     private void Flush()
@@ -349,36 +381,6 @@ internal sealed class HostResidentTree(CanvasTree canvas) : IResidentTree
         return used++;
     }
 
-    /// <summary>A foreign slot's place, fade and cut in the mount's space, worked out on the CPU from its ancestors' nodes; false when nothing of it shows.</summary>
-    public bool Resolve(int slot, out Transform2D world, out float alpha, out Rect2? clip)
-    {
-        world = _nodes[slot].Local;
-        alpha = _nodes[slot].Opacity;
-        clip = null;
-        Span<int> chain = stackalloc int[64];
-        int depth = 0;
-        for (int p = _nodes[slot].Parent; p >= 0 && depth < chain.Length; p = _nodes[p].Parent)
-            chain[depth++] = p;
-
-        Transform2D above = Transform2D.Identity;
-        float fade = 1f;
-        for (int k = depth - 1; k >= 0; k--)
-        {
-            ResidentNode node = _nodes[chain[k]];
-            above *= node.Local;
-            fade *= node.Opacity;
-            if (!node.Clips)
-                continue;
-
-            Rect2 own = above * node.Clip;
-            clip = clip is { } outer ? outer.Intersection(own) : own;
-        }
-
-        world = above * world;
-        alpha *= fade;
-        return alpha > 0f;
-    }
-
     private void Grow(int size)
     {
         if (_items.Length >= size)
@@ -390,5 +392,6 @@ internal sealed class HostResidentTree(CanvasTree canvas) : IResidentTree
         Array.Resize(ref _foreign, next);
         Array.Resize(ref _dirty, next);
         Array.Resize(ref Records, next);
+        Array.Resize(ref _rank, next);
     }
 }

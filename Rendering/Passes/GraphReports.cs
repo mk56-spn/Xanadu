@@ -7,15 +7,13 @@ namespace Xanadu.Rendering.Passes;
 
 /// <summary>
 /// A graph's <c>[Reported]</c> lists and stored values, read back for the host without waiting on the GPU: each frame the
-/// ones of every material that ran are copied into the next slot of a ring of download buffers, and the slot copied
-/// <see cref="Late"/> frames ago, finished by now, is read into the material's <see cref="CanvasMaterial.Reports"/>.
+/// ones of every material that ran are copied into the next slot of a ring of download buffers, and at the start of a
+/// frame the newest slot the GPU has finished (<see cref="FinishedFrames"/>) is read into the material's
+/// <see cref="CanvasMaterial.Reports"/>.
 /// </summary>
 internal static class GraphReports
 {
-    /// <summary>
-    /// Slots in the ring: a slot is read back this many frames after it was copied into, past the frames SDL_GPU keeps in
-    /// flight, so its copy has finished.
-    /// </summary>
+    /// <summary>Slots in the ring: more than the frames SDL_GPU keeps in flight, so a slot is free when it comes round.</summary>
     public const int Late = 4;
 
     /// <summary>The ring for a graph that reports something; null otherwise.</summary>
@@ -34,30 +32,46 @@ internal static class GraphReports
     }
 
     /// <summary>
-    /// Reads the slot copied <see cref="Late"/> frames ago into <paramref name="material"/>'s reports, then copies this
-    /// frame's reported buffers into it: after the frame's last node.
+    /// Reads the newest slot of <paramref name="material"/>'s ring whose frame the GPU has finished (up to
+    /// <paramref name="finished"/>) and that wasn't read yet into its reports: the frame after the GPU wrote it, as a rule.
     /// </summary>
-    public static void Run(CommandBuffer commands, CanvasMaterial material, ref BuildBuffers kept, CompiledBuild build, long frame)
+    public static void Read(CanvasMaterial material, ref BuildBuffers kept, CompiledBuild build, long finished)
+    {
+        if (kept.Reports is not { } ring || kept.ReportedAt is not { } at)
+            return;
+
+        int newest = -1;
+        for (int slot = 0; slot < Late; slot++)
+            if (at[slot] > kept.ReadFrame && at[slot] <= finished && (newest < 0 || at[slot] > at[newest]))
+                newest = slot;
+        if (newest < 0)
+            return;
+
+        kept.ReadFrame = at[newest];
+        ReadOnlySpan<byte> held = ring[newest].Map<byte>(cycle: false);
+        int offset = 0;
+        for (int k = 0; k < build.Bytes.Length; k++)
+        {
+            if (!build.Shape.Buffers[k].Reported)
+                continue;
+            int bytes = (int)Bytes(build, k);
+            material.Report(build.Shape.Buffers[k].Name, held.Slice(offset, bytes));
+            offset += bytes;
+        }
+
+        ring[newest].Unmap();
+    }
+
+    /// <summary>
+    /// Copies this frame's reported buffers into the next slot of the ring, after the frame's last node. A slot comes
+    /// round again <see cref="Late"/> frames on, past the frames SDL_GPU keeps in flight, so its last copy is done.
+    /// </summary>
+    public static void Run(CommandBuffer commands, ref BuildBuffers kept, CompiledBuild build, long frame)
     {
         if (kept.Reports is not { } ring)
             return;
         kept.ReportedAt ??= new long[Late];
         int slot = (int)(frame % Late);
-        if (kept.ReportedAt[slot] > 0)
-        {
-            ReadOnlySpan<byte> held = ring[slot].Map<byte>(cycle: false);
-            int at = 0;
-            for (int k = 0; k < build.Bytes.Length; k++)
-            {
-                if (!build.Shape.Buffers[k].Reported)
-                    continue;
-                int bytes = (int)Bytes(build, k);
-                material.Report(build.Shape.Buffers[k].Name, held.Slice(at, bytes));
-                at += bytes;
-            }
-
-            ring[slot].Unmap();
-        }
 
         CopyPass copy = commands.BeginCopyPass();
         uint offset = 0;

@@ -37,8 +37,11 @@ internal static class UiResidentStructure
     public static ResidentNode EntityNode(Entity entity, int parent)
     {
         bool clips = entity.TryGetComponent(out UiContainer container) && container.Clip;
+        bool input = TakesInput(entity);
         return new ResidentNode
         {
+            TakesInput = input,
+            Box = input ? entity.GetComponent<Rectangle>().Bounds : default,
             Parent = parent,
             Local = UiTransform.Local(entity, entity.GetComponent<Position>().Value),
             Opacity = Math.Clamp(UiTween.Pose(entity).Opacity, 0f, 1f),
@@ -46,6 +49,9 @@ internal static class UiResidentStructure
             Clip = clips ? entity.GetComponent<Rectangle>().Bounds : default,
         };
     }
+
+    /// <summary>Whether the pointer can land on it: it takes input and isn't greyed out.</summary>
+    public static bool TakesInput(Entity entity) => entity.Tags.Has<TakesInput>() && !entity.Tags.Has<UiDisabled>();
 
     private static Tags MakeTags()
     {

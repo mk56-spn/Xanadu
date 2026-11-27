@@ -50,6 +50,9 @@ internal sealed class GraphRunner(GraphicsDevice device, CanvasFrame frame, Fram
     /// <summary>The materials whose graphs ran this frame and report something, for <see cref="Report"/>.</summary>
     private readonly List<CanvasMaterial> _reporting = [];
 
+    /// <summary>Every material that has copied reports, so they are read on frames its graph doesn't run.</summary>
+    private readonly HashSet<CanvasMaterial> _reported = [];
+
     /// <summary>Steps whose item has no box to work in (off screen, or its quad cut on the GPU).</summary>
     private readonly HashSet<int> _boxless = [];
 
@@ -133,6 +136,8 @@ internal sealed class GraphRunner(GraphicsDevice device, CanvasFrame frame, Fram
         GraphPlan plan = Lower(material, effect);
         BuildBuffers? kept = _resources.For(commands, material, effect);
         GraphResources.Turn(kept.Value, build);
+        if (kept is { Reports: not null })
+            _reporting.Add(material);
         foreach (GraphNode node in plan.Nodes)
             if (node.Kind == NodeKind.Compute && node.Call.Picked)
                 _compute.Picked(commands, effect, kept.Value, node.Call, material, frame.Dt, frame.Time);
@@ -141,13 +146,28 @@ internal sealed class GraphRunner(GraphicsDevice device, CanvasFrame frame, Fram
         return kept.Value.Buffers;
     }
 
-    /// <summary>The <c>[Reported]</c> buffers of every material whose graph ran this frame, read back (<see cref="GraphReports"/>): after the frame's last draw.</summary>
+    /// <summary>The <c>[Reported]</c> buffers of every material whose graph ran this frame, copied for reading back (<see cref="GraphReports"/>): after the frame's last draw.</summary>
     public void Report(CommandBuffer commands)
     {
         foreach (CanvasMaterial material in _reporting)
         {
+            _reported.Add(material);
             ref BuildBuffers kept = ref materials.For(material).GetComponent<BuildBuffers>();
-            GraphReports.Run(commands, material, ref kept, kept.Effect.Compiled.Build!, frame.Number);
+            GraphReports.Run(commands, ref kept, kept.Effect.Compiled.Build!, frame.Number);
+        }
+    }
+
+    /// <summary>Before the frame: every reporting material's newest finished reports, read into it.</summary>
+    public void ReadReports(long finished)
+    {
+        foreach (CanvasMaterial material in _reported)
+        {
+            Entity entity = materials.For(material);
+            if (entity.IsNull || !entity.HasComponent<BuildBuffers>())
+                continue;
+            ref BuildBuffers kept = ref entity.GetComponent<BuildBuffers>();
+            if (kept.Effect.Compiled.Build is { } build)
+                GraphReports.Read(material, ref kept, build, finished);
         }
     }
 

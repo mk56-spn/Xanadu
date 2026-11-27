@@ -27,6 +27,7 @@ public sealed class TextEditorInputSystemTests : EcsSystemTest
         _entry = new FakeEntry();
         _hostEntry = HostPlatform.TextEntry;
         HostPlatform.TextEntry = _entry;
+        Root.Add(new InputSystem(_pointer));
         Root.Add(new TextEditorInputSystem(_pointer, _keyboard));
         Root.Add(new TextEditorDrawSystem(HostPlatform.NewCanvas()));
     }
@@ -54,6 +55,7 @@ public sealed class TextEditorInputSystemTests : EcsSystemTest
         Entity editor = TextEditors.Create(Store, default, Area, "ab");
         Frame();
         _pointer.Current = new PointerInput(new Vector2(600, 50), true);
+        GpuAnswer.Over(Store, new Vector2(600, 50));
         Frame();
         _entry.Typed = "x";
         Frame();
@@ -72,6 +74,7 @@ public sealed class TextEditorInputSystemTests : EcsSystemTest
         Frame();
         float x = editor.GetComponent<TextEditor>().Layout.TextLeft + 3 * editor.GetComponent<TextEditor>().Layout.CharWidth;
         _pointer.Current = new PointerInput(new Vector2(x, TextEditorLayout.Inset + 5), true);
+        GpuAnswer.Over(Store, new Vector2(x, TextEditorLayout.Inset + 5));
         Frame();
 
         Assert.That(editor.Tags.Has<TextEditorFocused>(), Is.True);

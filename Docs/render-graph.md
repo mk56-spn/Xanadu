@@ -930,6 +930,55 @@ kept beside it.
 - **Not yet:** the stage-1 leftovers (lists bound without cycling, never shrinking, a live recompile starting on
   fresh lists); a run's binding cost on the CPU. Stage 3 (the CPU side) is next.
 
+## UI layout and hits on the GPU (2026-11-27)
+
+Chosen 2026-11-27 ("go for the jugular on some big aspect of the GPU move"; picked: layout + hits on the GPU, read
+back as typed records). Paint already left the CPU (UiPaint); this moves **what the pointer is over** and then **where
+everything is** onto the canvas stack, so the CPU's UI keeps its logic and state but stops owning geometry.
+
+### Stage 1: hits (done 2026-11-27)
+
+- **Records:** a `TreeNode` carries its hit `box` (its `Rectangle` in its own space), `NodeTakesInput` (takes input and
+  isn't greyed out), its rank in its tree's paint order (z, then walk order: `HostResidentTree.Rank`), the slot's
+  generation and its tree's index. A `TreeMount` carries the pointer in the tree's own space (`origin.zw`) and its slot
+  count.
+- **Passes** (`trees.slang`): `clearHits`, `findHits` (every input slot: its ancestors walked with the same
+  `placeOf` as `resolve`, cut by every clipping ancestor, the pointer taken back into its own space, so turned or
+  scaled nodes hit right; the topmost by `InterlockedMax` on rank), `nameHits` (its slot and generation). `hits` is
+  `[Reported]`, a row per tree, stamped with the frame tested.
+- **Read back early:** the host hands the renderer each frame's submit fence (`FinishedFrames`); reports are read at the
+  start of the next render from the newest finished frame (`GraphReports.Read`), before the mounts sync, so an answer
+  is about two frames behind instead of five. `GraphRunner.RunHosted` now reports too (the canvas stack never did).
+- **ECS side:** each store has a pointer entity (`UiPointer`, `Position`); the resident sync hands its tree the pointer
+  and points the pointer's `PointerTarget` link at the slot the GPU named (checked by generation), with
+  `PointerTested` saying which position the answer is about. `InputSystem` no longer hit-tests: it queues button
+  edges and delivers a press only once the answer is about where it went down (a pointer that jumps and presses in one
+  frame lands right), marks it on the pointer (`PointerDown`), and hovers on the latest answer. Raw-pointer readers
+  take their press from `PointerDown` (`DeliveredPress`), so they agree with `Pressed` (the text editor does).
+- **Fixed on the way:** a freed slot's GPU record was never rewritten, so it kept drawing nothing but kept its old
+  flags; it now goes again empty.
+- **Tests:** headless runs have no GPU, so `GpuAnswer.Over(store, at, entity)` stands for it; paint-order and
+  geometry tests of the old CPU hit test were deleted (that is the GPU's now, covered by the visual tests).
+- **Not yet:** other systems still do their own CPU geometry tests (`InputSystem.IsClippedOut` in the colour picker,
+  colour drag, value-field reset, tree overlay inspect); they move with layout.
+
+### Stage 2: layout (next)
+
+What has to hold, as found while doing stage 1:
+
+- **Recordings sized by the GPU.** Every draw system records into a node at its `Rectangle` size on the CPU. Once
+  sizes are the GPU's, a primitive is placed against its node's box (a fraction of the box plus an offset per corner),
+  so a resize redraws nothing. Text: the CPU shapes words once (advances, break points); the GPU breaks lines for the
+  width it gave the node and places glyphs. Natural sizes (text, images, fixed controls) stay CPU inputs.
+- **The solve.** Container (stack, grow/stretch/min/max, grid, anchors, `LayoutIgnore`, hidden) as passes over the
+  trees by depth: measure bottom-up (auto sizes), place top-down, writing each node's place and box, which `resolve`
+  and the hit test then read. `ContainerLayoutSystem` and `UiAnchorSystem` go.
+- **CPU readers of boxes** (about 30 files: scroll extents, popups placed by their opener, the text editor's area,
+  the colour picker and other raw-pointer controls): each one either moves its question onto the GPU as a reported
+  record, or reads the boxes the GPU reports back, a frame or two late. To decide case by case.
+- **Headless tests of layout** (container, flex, grid, wrap): no GPU, no layout. Either a compute-only test host runs
+  the canvas stack, or they become visual tests. To decide before stage 2 deletes the CPU solve.
+
 ## Parked: the GPU deciding the graph's amounts (2026-11-26, not planned)
 
 **Superseded (2026-11-27):** the device layer under SDL_GPU (Docs/host.md §6) gives the GPU generated compute

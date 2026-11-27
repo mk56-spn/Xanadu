@@ -9,14 +9,17 @@ using Position = Xanadu.Core.Position;
 namespace Xanadu.Ui.Systems.Input;
 
 /// <summary>
-/// Hit-tests <see cref="TakesInput"/> drawables in paint order and tags the
-/// topmost hit with <see cref="Pressed"/> while the pointer is down, and with
-/// <see cref="SecondaryPressed"/> while the right button is.
+/// Moves the store's pointer (<see cref="UiPointer"/>) and tags what it is over with <see cref="Pressed"/> while the
+/// pointer is down, and with <see cref="SecondaryPressed"/> while the right button is. What it is over comes from the
+/// GPU: the canvas stack hit-tests every <see cref="TakesInput"/> slot in paint order and the resident sync points
+/// the pointer's <see cref="PointerTarget"/> at the topmost, a few frames late.
 /// </summary>
-public sealed class InputSystem : QuerySystem<Rectangle, Drawable, Position>
+public sealed class InputSystem : QuerySystem<Position>
 {
     private readonly IPointerInputSource _source;
-    private readonly List<Candidate> _candidates = [];
+    private Entity _pointer;
+    private readonly Queue<Edge> _edges = new();
+    private int _waited;
 
     private Entity? _pressed;
     private Entity? _secondary;
@@ -27,23 +30,17 @@ public sealed class InputSystem : QuerySystem<Rectangle, Drawable, Position>
     public InputSystem(IPointerInputSource source)
     {
         _source = source;
-        Filter.AllTags(Tags.Get<TakesInput>());
-        Filter.WithoutAnyTags(Tags.Get<UiDisabled>());
+        Filter.AllTags(Tags.Get<UiPointer>());
     }
 
     protected override void OnUpdate()
     {
+        if (_pointer.IsNull)
+            _pointer = UiPointerEntity.Of(Query.Store);
+
         PointerInput input = _source.Read();
-        _candidates.Clear();
-
-        Query.EachEntity(new UnderPointer(Query.Store, _candidates, input.Position));
-
-        Entity? target = null;
-        foreach (Candidate candidate in _candidates)
-        {
-            if (target is not { } best || IsAbove(candidate, best))
-                target = candidate.Entity;
-        }
+        _pointer.GetComponent<Position>().Value = input.Position;
+        Entity? target = _pointer.TryGetComponent(out PointerTarget over) && Takes(over.Target) ? over.Target : null;
 
         CommandBuffer buffer = CommandBuffer;
 
@@ -70,41 +67,72 @@ public sealed class InputSystem : QuerySystem<Rectangle, Drawable, Position>
             _hovered = hover;
         }
 
-        if (input.Pressed && !_wasPressed)
-        {
-            ReleasePressed();
-
-            if (target is { } pressed)
-            {
-                // Add the tag immediately, not through the command buffer: the
-                // dropdown and scene systems later in this frame must see the
-                // same press, and the buffer is not flushed until the group ends.
-                pressed.AddTag<Pressed>();
-                _pressed = pressed;
-            }
-        }
-        else if (!input.Pressed && _wasPressed)
-        {
-            ReleasePressed();
-        }
-
+        if (input.Pressed != _wasPressed)
+            _edges.Enqueue(new Edge(Secondary: false, input.Pressed, input.Position));
+        if (input.SecondaryPressed != _wasSecondary)
+            _edges.Enqueue(new Edge(Secondary: true, input.SecondaryPressed, input.Position));
         _wasPressed = input.Pressed;
-
-        // The right button marks what it went down on the same way, for menus.
-        if (input.SecondaryPressed && !_wasSecondary)
-        {
-            Release(ref _secondary);
-            if (target is { } secondary)
-            {
-                secondary.AddTag<SecondaryPressed>();
-                _secondary = secondary;
-            }
-        }
-        else if (!input.SecondaryPressed && _wasSecondary)
-            Release(ref _secondary);
-
         _wasSecondary = input.SecondaryPressed;
+        Deliver(target);
     }
+
+    /// <summary>
+    /// The button edges in the order they came. A press waits for the GPU's answer about the place it went down (a
+    /// pointer that jumped and pressed in one frame would otherwise land on what was under it before); a release
+    /// waits behind it. After <see cref="MostWait"/> updates with no answer (nothing drawn), the latest one does.
+    /// </summary>
+    private void Deliver(Entity? target)
+    {
+        while (_edges.TryPeek(out Edge edge))
+        {
+            if (edge.Down)
+            {
+                bool answered = _pointer.TryGetComponent(out PointerTested tested) && tested.At == edge.At;
+                if (!answered && ++_waited < MostWait)
+                    return;
+
+                // Added at once, not through the command buffer: the dropdown and scene systems later in this frame
+                // must see the same press, and the buffer is not flushed until the group ends.
+                if (edge.Secondary)
+                {
+                    Release(ref _secondary);
+                    if (target is { } secondary)
+                    {
+                        secondary.AddTag<SecondaryPressed>();
+                        _secondary = secondary;
+                    }
+                }
+                else
+                {
+                    ReleasePressed();
+                    _pointer.AddComponent(new PointerDown(edge.At));
+                    if (target is { } pressed)
+                    {
+                        pressed.AddTag<Pressed>();
+                        _pressed = pressed;
+                    }
+                }
+            }
+            else if (edge.Secondary)
+                Release(ref _secondary);
+            else
+            {
+                ReleasePressed();
+                if (_pointer.HasComponent<PointerDown>())
+                    _pointer.RemoveComponent<PointerDown>();
+            }
+
+            _waited = 0;
+            _edges.Dequeue();
+            // A press and its release in one frame: the press shows for this frame, the release goes next.
+            if (edge.Down)
+                return;
+        }
+    }
+
+    private const int MostWait = 30;
+
+    private readonly record struct Edge(bool Secondary, bool Down, Vector2 At);
 
     /// <summary>
     /// Whether this frame's press went to something other than <paramref name="entity"/>, what holds it or what it
@@ -160,6 +188,10 @@ public sealed class InputSystem : QuerySystem<Rectangle, Drawable, Position>
         return false;
     }
 
+    /// <summary>Whether the target the GPU named still takes input: it may have gone, hidden or greyed out since.</summary>
+    private static bool Takes(Entity target) =>
+        !target.IsNull && target.Enabled && target.Tags.Has<TakesInput>() && !target.Tags.Has<UiDisabled>();
+
     private void ReleasePressed()
     {
         if (_pressed is not { } pressed || pressed.IsNull)
@@ -170,32 +202,5 @@ public sealed class InputSystem : QuerySystem<Rectangle, Drawable, Position>
 
         pressed.RemoveTag<Pressed>();
         _pressed = null;
-    }
-
-    /// <summary>
-    /// Whether a hit paints over the best so far: the higher layer, then by the
-    /// tree, where a child is above its parent and a later sibling above an earlier
-    /// one. Ids say nothing about this, because deleted ids are recycled.
-    /// </summary>
-    private bool IsAbove(in Candidate candidate, Entity best)
-    {
-        int layer = candidate.Layer.CompareTo(best.GetComponent<Drawable>().ZIndex);
-        return layer != 0 ? layer > 0 : UiTreeOrder.IsPaintedAfter(candidate.Entity, best);
-    }
-
-    private readonly record struct Candidate(Entity Entity, int Layer);
-
-    private readonly record struct UnderPointer(EntityStore Store, List<Candidate> Candidates, Vector2 Pointer) : IEachEntity<Rectangle, Drawable, Position>
-    {
-        public void Execute(ref Rectangle rect, ref Drawable drawable, ref Position position, int id)
-        {
-            Entity entity = Store.GetEntityById(id);
-
-            Rect2 local = rect.Bounds;
-            Vector2 world = UiTransform.ShownPosition(entity, position.Value);
-            Rect2 screen = new(world + local.Position, local.Size);
-            if (screen.HasPoint(Pointer) && !IsClippedOut(entity, Pointer))
-                Candidates.Add(new Candidate(entity, drawable.ZIndex));
-        }
     }
 }

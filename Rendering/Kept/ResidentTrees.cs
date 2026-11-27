@@ -66,7 +66,14 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
     {
         public Vector4 Basis, Origin, Tint, Clip;
         public uint NodeBase, EntryBase, EntryCount, InstanceBase;
-        public uint PieceBase, RunSlotBase, Drawn, Unused;
+        public uint PieceBase, RunSlotBase, Drawn, Slots;
+    }
+
+    /// <summary>A row of the stack's reported <c>hits</c>: the topmost input slot's rank + 1, its slot, its generation, the frame tested.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private struct HitRow
+    {
+        public uint Rank, Slot, Generation, Frame;
     }
 
     /// <summary>Wasted room a store may hold, and its share of the store, before every tree takes fresh ranges.</summary>
@@ -76,6 +83,7 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
     private readonly List<Patch> _patches = [];
     private readonly List<Piece> _pieces = [];
     private readonly List<Mount> _mounts = [];
+    private readonly HitRow[] _hitRows = new HitRow[64];
     private readonly Stack<uint> _freeIndices = [];
     private uint _nextIndex;
     private Stores _stores;
@@ -87,10 +95,11 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
         public uint Nodes, Entries, RunSlots, Waste;
     }
 
-    /// <summary>A new frame: tells each tree which of its items changed since the last.</summary>
-    public void BeginFrame()
+    /// <summary>A new frame: hands each tree the GPU's newest hit, and tells it which of its items changed since the last.</summary>
+    public void BeginFrame(CanvasMaterial canvasStack)
     {
         _frame++;
+        Hits(canvasStack);
         foreach (CanvasItem item in canvas.Touched)
         {
             item.IsTouched = false;
@@ -182,7 +191,33 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
         Set(lists, "trees", CollectionsMarshal.AsSpan(_mounts));
         canvasStack.Set("patchCount", _patches.Count);
         canvasStack.Set("entryCount", (int)_stores.Entries);
+        canvasStack.Set("nodeCount", (int)_stores.Nodes);
+        canvasStack.Set("hitFrame", (int)(uint)_frame);
         canvasStack.Set("treeCount", _mounts.Count);
+    }
+
+    /// <summary>Hands each tree what the pointer was over when the GPU last tested it (read back a few frames late).</summary>
+    private void Hits(CanvasMaterial canvasStack)
+    {
+        if (!canvasStack.Reports.TryGetValue("hits", out byte[]? bytes))
+            return;
+
+        ReadOnlySpan<HitRow> rows = MemoryMarshal.Cast<byte, HitRow>(bytes);
+        rows[..Math.Min(rows.Length, _hitRows.Length)].CopyTo(_hitRows);
+        _trees.Each(new TakeHits(_hitRows));
+    }
+
+    private readonly struct TakeHits(HitRow[] rows) : IEach<ResidentGpu>
+    {
+        public void Execute(ref ResidentGpu gpu)
+        {
+            HostResidentTree tree = gpu.Tree;
+            if (tree.Index >= rows.Length || !tree.Sent.Find(rows[tree.Index].Frame, out Vector2 tested))
+                return;
+
+            HitRow row = rows[tree.Index];
+            tree.Hit = row.Rank > 0 ? new ResidentHit((int)row.Slot, row.Generation, tested, true) : new ResidentHit(-1, 0, tested, true);
+        }
     }
 
     /// <summary>A list's data set whole, and its length to match.</summary>
@@ -293,13 +328,14 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
             foreach (ResidentPiece piece in tree.Pieces)
                 pieces.Add(new Piece { OutBase = piece.OutBase, DepthBase = piece.DepthBase, OpaqueBase = piece.OpaqueBase });
 
+            tree.Sent.Remember((uint)frame, tree.Pointer);
             Transform2D t = gpu.Transform;
             Color m = gpu.Modulate;
             Rect c = gpu.Clip;
             mounts[(int)tree.Index] = new Mount
             {
                 Basis = new Vector4(t.X.X, t.X.Y, t.Y.X, t.Y.Y),
-                Origin = new Vector4(t.Origin.X, t.Origin.Y, 0, 0),
+                Origin = new Vector4(t.Origin.X, t.Origin.Y, tree.Pointer.X, tree.Pointer.Y),
                 Tint = new Vector4(m.R, m.G, m.B, m.A),
                 Clip = new Vector4(c.X, c.Y, c.X + c.W, c.Y + c.H),
                 NodeBase = gpu.Nodes.Base,
@@ -309,6 +345,7 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
                 PieceBase = gpu.PieceBase,
                 RunSlotBase = gpu.RunSlots.Base,
                 Drawn = 1,
+                Slots = (uint)tree.SlotCount,
             };
         }
     }

@@ -26,9 +26,18 @@ public struct ResidentNode
     /// <summary>The theme and state its paints resolve with (<see cref="Xanadu.Ui.Ecs.Ui.UiPaint"/>).</summary>
     public ResidentPaint Paint;
 
+    /// <summary>When set, the pointer can land on it: <see cref="Box"/>, in its own space.</summary>
+    public bool TakesInput;
+
+    public Rect2 Box;
+
+    /// <summary>Counts up each time its slot is given to something new, so a hit read back late names the right one.</summary>
+    public uint Generation;
+
     public readonly bool Same(in ResidentNode other) =>
         Parent == other.Parent && Local == other.Local && Opacity == other.Opacity && Clips == other.Clips &&
-        (!Clips || Clip == other.Clip) && Paint == other.Paint;
+        (!Clips || Clip == other.Clip) && Paint == other.Paint && TakesInput == other.TakesInput &&
+        (!TakesInput || Box == other.Box) && Generation == other.Generation;
 }
 
 /// <summary>
@@ -65,6 +74,23 @@ public interface IResidentTree
     /// with its z within the mount: they draw by z, then in this order.
     /// </summary>
     void SetOrder(ReadOnlySpan<int> slots, ReadOnlySpan<int> z);
+
+    /// <summary>Where the pointer is, in the tree's own space: the GPU tests it against every input slot.</summary>
+    Vector2 Pointer { set; }
+
+    /// <summary>The topmost input slot under the pointer, as the GPU last reported it.</summary>
+    ResidentHit Hit { get; }
+}
+
+/// <summary>
+/// What the pointer was over when the GPU last tested it: a slot and its generation (or none), and the pointer
+/// it tested, so a press waits for the answer about where it went down. <see cref="Known"/> is false before any.
+/// </summary>
+public readonly record struct ResidentHit(int Slot, uint Generation, Vector2 Tested, bool Known)
+{
+    public static readonly ResidentHit None = new(-1, 0, default, false);
+
+    public bool Any => Slot >= 0;
 }
 
 /// <summary>Shared values for <see cref="IResidentTree"/>.</summary>

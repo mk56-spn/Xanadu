@@ -20,7 +20,13 @@ internal struct GpuResidentNode
     /// <summary>Theme, state, hover start and press start (as float bits): <c>ResidentPaint</c>.</summary>
     public GpuPaint Paint;
 
-    public const uint Clips = 1, ItemClips = 2, Hidden = 4;
+    /// <summary>What the pointer hits, in its own space: min x, y, max x, y (with <see cref="TakesInput"/>).</summary>
+    public Vector4 Box;
+
+    /// <summary>Its rank in its tree's paint order, the slot's generation, its tree's index.</summary>
+    public uint Rank, Generation, Tree, Unused;
+
+    public const uint Clips = 1, ItemClips = 2, Hidden = 4, TakesInput = 8;
     public const uint NoParent = 0xFFFFFFFF;
 }
 

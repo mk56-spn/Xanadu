@@ -42,11 +42,11 @@ public sealed class TextEditorInputSystem(IPointerInputSource pointer, IKeyboard
     private static readonly Key[] OwnersOnly = [Key.Escape, Key.F2, Key.F12];
 
     private readonly IPointerInputSource _pointer = pointer;
+    private DeliveredPress _press;
     private readonly IKeyboardState _keyboard = keyboard;
     private readonly IWheelSource? _wheel = wheel;
     private readonly HeldKeys _keys = new(keyboard, Watched);
 
-    private bool _wasHeld;
     private bool _wasSecondary;
     private bool _claimed;
     private float _clock;
@@ -58,8 +58,10 @@ public sealed class TextEditorInputSystem(IPointerInputSource pointer, IKeyboard
         _keys.Read();
 
         PointerInput input = _pointer.Read();
-        bool pressed = input.Pressed && !_wasHeld;
-        _wasHeld = input.Pressed;
+        // The press as the input system delivered it, once the GPU said what was under it (PointerDown), so a press on
+        // a control over the editor is already that control's; it acts where the button went down.
+        bool pressed = _press.Took(Query.Store, out Vector2 at);
+        PointerInput pressInput = pressed ? input with { Position = at } : input;
         bool secondary = input.SecondaryPressed && !_wasSecondary;
         _wasSecondary = input.SecondaryPressed;
 
@@ -76,8 +78,8 @@ public sealed class TextEditorInputSystem(IPointerInputSource pointer, IKeyboard
             bool focused = entity.Tags.Has<TextEditorFocused>();
             // Focus changes are tags, so they wait for the command buffer: a tag moves the component.
             // A press on something over the editor (a menu's entry) isn't the editor's; one beside it still unfocuses it.
-            bool over = pressed && editor.Layout.Area.HasPoint(input.Position) && InputSystem.PressedElsewhere(entity);
-            if (Point(ref editor, input, pressed && !over, secondary, ref breaksRun) is { } focus && focus != focused)
+            bool over = pressed && editor.Layout.Area.HasPoint(pressInput.Position) && InputSystem.PressedElsewhere(entity);
+            if (Point(ref editor, pressInput, pressed && !over, secondary, ref breaksRun) is { } focus && focus != focused)
             {
                 if (focus)
                     CommandBuffer.AddTag<TextEditorFocused>(entity.Id);
