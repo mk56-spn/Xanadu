@@ -2,8 +2,8 @@
   <!--
     The shader tool: every shipped effect under Assets/Shaders in a list with a
     live thumbnail, the picked one in the shared Slang editor
-    (HostCore/Tools/ShaderEditing) beside its preview. Edits stay in memory
-    until saved. A plain exe on HostCore, laid out with containers.
+    (HostCore/Tools/ShaderEditing) beside its preview, the built-in docs (Screens/Docs)
+    over it on the backtick key. Edits stay in memory until saved. A plain exe on HostCore, laid out with containers.
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -15,6 +15,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../HostCore/Xanadu.HostCore.csproj" />
+    <ProjectReference Include="../../Screens/Xanadu.Screens.csproj" />
     <PackageReference Include="Friflo.Engine.ECS" Version="4.0.0-preview.2" />
   </ItemGroup>
   <Import Project="../../Core/Maths/Maths.props" />

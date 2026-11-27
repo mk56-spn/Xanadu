@@ -6,6 +6,7 @@ using Xanadu.Logic.Bench;
 using Xanadu.Logic.Editor;
 using Xanadu.Model.Ecs.Components;
 using Xanadu.Model.Settings;
+using Xanadu.Screens.Docs;
 using Xanadu.Storage.Profiles;
 using Xanadu.Storage.Replays;
 using Xanadu.Storage.Settings;

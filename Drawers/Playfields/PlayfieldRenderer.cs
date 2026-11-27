@@ -21,7 +21,8 @@ public static partial class PlayfieldRenderer
         Playhead playhead,
         Vector2 camera = default,
         Rect2? frame = null,
-        float seconds = 0f)
+        float seconds = 0f,
+        Fighter fighter = Fighter.Lancer)
     {
         // Under a camera the layer is scrolled by it, so the backdrop follows to keep the screen covered.
         // In the field's own colour, so the strips a field not 16:9 leaves read as more field, not a bar.
@@ -35,7 +36,7 @@ public static partial class PlayfieldRenderer
             canvas,
             rid,
             entities,
-            new PlayfieldItemFrame(view, playfield, playhead, seconds, Editor: false),
+            new PlayfieldItemFrame(view, playfield, playhead, seconds, Editor: false, Fighter: fighter),
             () =>
             {
                 DrawEntrance(canvas, rid, entities, view, playfield, playhead);
@@ -43,7 +44,7 @@ public static partial class PlayfieldRenderer
                 DrawPlayer(canvas, rid, entities, view);
             });
         DrawTransport(canvas, rid, frame ?? field, playhead);
-        DrawTimingBar(canvas, rid, entities, frame ?? field, playhead.ShownMs);
+        DrawTimingBar(canvas, rid, entities, frame ?? field, playhead.ShownMs, fighter);
     }
 
     /// <summary>The frame's width in playfield units; the view scales it, within <see cref="FrameMinPixels"/> and <see cref="FrameMaxPixels"/>.</summary>

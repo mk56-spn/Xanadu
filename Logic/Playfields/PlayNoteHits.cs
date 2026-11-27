@@ -21,7 +21,7 @@ public sealed class PlayNoteHits(PlayNoteContext context, PlayNoteActions action
         double shownMs)
     {
         Vector2 hitPosition = view.PlayfieldToScreen(Chords.Landing(context.Entities, note));
-        Color hitColor = PlayfieldColors.ColorFor(note);
+        Color hitColor = PlayfieldColors.ColorFor(note, playfield.Tags.Has<Ranger>() ? Fighter.Ranger : Fighter.Lancer);
         float hitRadius = PlayfieldMetrics.NoteSize * view.Scale / 2f;
         score.JudgementPosition = hitPosition;
         score.JudgementTimeMs = shownMs;

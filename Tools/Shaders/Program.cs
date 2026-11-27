@@ -1,5 +1,6 @@
 using System.IO;
 using Xanadu.Host;
+using Xanadu.Host.Tools.ShaderEditing;
 using Xanadu.Tools.Shaders;
 
 // dotnet run --project Tools/Shaders                        -> the shader tool, on the first shipped effect
@@ -8,6 +9,7 @@ using Xanadu.Tools.Shaders;
 // dotnet run --project Tools/Shaders -- --fill             -> the preview over the whole window (a full-size shot)
 // dotnet run --project Tools/Shaders -- --expand           -> starts with the preview expanded (its corner button brings the editor back)
 // dotnet run --project Tools/Shaders -- --picker           -> starts with the SHADERS grid open, on the open stack's tab
+// dotnet run --project Tools/Shaders -- --docs[=<page>]    -> starts with the built-in docs down, on that page (` toggles them)
 // dotnet run --project Tools/Shaders -- --add-file         -> starts with "+ FILE"'s list of kinds of file up (a stack only)
 // dotnet run --project Tools/Shaders -- --shot=<png>        -> saves frame 60 and quits (--shot-frame=<n> to pick)
 // dotnet run --project Tools/Shaders -- --resolution=WxH    -> window size (default 1600x900)
@@ -47,6 +49,10 @@ foreach (string arg in args)
         Xanadu.Host.Tools.ShaderEditing.PreviewExpand.StartExpanded = true;
     else if (arg == "--picker")
         ShaderGrid.StartOpen = true;
+    else if (arg == "--docs")
+        ShaderDocs.StartPage = 0;
+    else if (arg.StartsWith("--docs=", StringComparison.Ordinal))
+        ShaderDocs.StartPage = int.Parse(arg["--docs=".Length..]);
     else if (arg == "--add-file")
         Xanadu.Host.Tools.ShaderEditing.FilePresets.StartOpen = true;
     else if (arg == "--fill")

@@ -23,6 +23,12 @@ public static class ItemKinds
 
     public static readonly TeleporterItemKind Teleporters = new();
 
+    public static readonly SawItemKind Saws = new();
+
+    public static readonly BlockItemKind Blocks = new();
+
+    public static readonly SpikeItemKind Spikes = new();
+
     public static readonly DecoItemKind Decos = new();
 
     /// <summary>
@@ -36,6 +42,9 @@ public static class ItemKinds
         Drafts,
         DashStops,
         Teleporters,
+        Blocks,
+        Spikes,
+        Saws,
         Pads,
         Notes,
     ];
@@ -49,6 +58,9 @@ public static class ItemKinds
         Pads,
         DashStops,
         Teleporters,
+        Saws,
+        Spikes,
+        Blocks,
         Drafts,
         Chords,
         Decos,
@@ -62,6 +74,9 @@ public static class ItemKinds
         [typeof(Draft)] = Drafts,
         [typeof(DashStop)] = DashStops,
         [typeof(Teleporter)] = Teleporters,
+        [typeof(Saw)] = Saws,
+        [typeof(Block)] = Blocks,
+        [typeof(Spike)] = Spikes,
         [typeof(Deco)] = Decos,
     };
 

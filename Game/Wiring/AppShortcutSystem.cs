@@ -2,6 +2,7 @@ using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
 using Xanadu.Logic.Audio;
 using Xanadu.Logic.Docs;
+using Xanadu.Screens.Docs;
 using Xanadu.Storage.Settings;
 using Xanadu.Ui.Systems.Input;
 using Xanadu.Wiring.Scenes;

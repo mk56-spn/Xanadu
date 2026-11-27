@@ -932,6 +932,11 @@ kept beside it.
 
 ## Parked: the GPU deciding the graph's amounts (2026-11-26, not planned)
 
+**Superseded (2026-11-27):** the device layer under SDL_GPU (Docs/host.md §6) gives the GPU generated compute
+commands (a pass picks which passes run and how big; GPU loops end themselves) and task/mesh shaders (the GPU decides
+how much geometry exists). What follows was written before it; only compiling pipelines and making or growing
+resources still need the CPU.
+
 Could the graph's management move onto the GPU? Partly: the GPU can decide **how much** runs and **whether**, never
 **what kind** of work exists, because SDL_GPU records commands on the CPU only (no device-generated commands, no work
 graphs).

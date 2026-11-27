@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using Xanadu.Core.Items;
 
 namespace Xanadu.Model.Playfields;
@@ -27,7 +26,7 @@ public static class Rifts
 
     private static readonly Color RiftBlue = new(0.4f, 0.65f, 1f);
 
-    private static Xif MakeLook(string name, Color hue) => Quad(name, Shader, HalfHeight * 4.8f, new()
+    private static Xif MakeLook(string name, Color hue) => ItemLooks.Quad(name, Shader, HalfHeight * 4.8f, new()
     {
         ["rift_hue"] = [hue.R, hue.G, hue.B, 1f],
         ["rift_size"] = [BodyHalf, HalfHeight],
@@ -40,7 +39,7 @@ public static class Rifts
         ["rift_release"] = [0f, 0f, 0f, 0f],
     });
 
-    public static Xif FlareLook => _flare ??= Quad("rift flare", FlareShader, 0.5f, new() { ["rift_flare"] = [1f, 0f, 0f, 0f] }, centred: false);
+    public static Xif FlareLook => _flare ??= ItemLooks.Quad("rift flare", FlareShader, 0.5f, new() { ["rift_flare"] = [1f, 0f, 0f, 0f] }, centred: false);
 
     private static Xif? _look, _teleporter, _flare;
 
@@ -52,31 +51,5 @@ public static class Rifts
         if (value.Length > 1) value[1] = y;
         if (value.Length > 2) value[2] = z;
         if (value.Length > 3) value[3] = w;
-    }
-
-    /// <summary>A quad <paramref name="half"/> either way of its origin (or 0..1 both ways), shaded.</summary>
-    private static Xif Quad(string name, string shader, float half, Dictionary<string, float[]> values, bool centred = true)
-    {
-        float low = centred ? -half : 0f, high = centred ? half : 1f;
-        return new Xif
-        {
-            Name = name,
-            Modules =
-            {
-                new XifGeometry
-                {
-                    Polygons =
-                    {
-                        new XifPolygon
-                        {
-                            Fill = Colors.White,
-                            Kind = XifShapeKind.Quad,
-                            Points = [new(low, low), new(high, low), new(high, high), new(low, high)],
-                        },
-                    },
-                },
-                new XifShader { Shader = XifShaderRef.OfCommon(shader), Params = values },
-            },
-        };
     }
 }

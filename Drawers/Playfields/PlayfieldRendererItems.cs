@@ -9,6 +9,7 @@ namespace Xanadu.Drawers.Playfields;
 
 /// <summary>What drawing a frame's items needs, the same for the editor and play.</summary>
 /// <param name="Editor">The editor's view, which draws selection (<paramref name="IsSelected"/>, <paramref name="SelectedNote"/>).</param>
+/// <param name="Fighter">The character played as, whose keys colour the taps.</param>
 public readonly record struct PlayfieldItemFrame(
     PlayfieldView View,
     Playfield Playfield,
@@ -16,7 +17,8 @@ public readonly record struct PlayfieldItemFrame(
     float Seconds,
     bool Editor,
     Func<Entity, bool>? IsSelected = null,
-    Entity SelectedNote = default);
+    Entity SelectedNote = default,
+    Fighter Fighter = Fighter.Lancer);
 
 /// <summary>
 /// Draws the floor, every note and the effects hits leave, then the player:
@@ -42,6 +44,8 @@ public static partial class PlayfieldRenderer
         DrawDrafts(canvas, rid, entities, frame);
         DrawDashStops(canvas, rid, entities, frame);
         DrawTeleporters(canvas, rid, entities, frame);
+        DrawCells(canvas, rid, entities, frame);
+        DrawSaws(canvas, rid, entities, frame);
         DrawPads(canvas, rid, entities, frame);
 
         NoteOrder.Clear();
@@ -76,7 +80,7 @@ public static partial class PlayfieldRenderer
         }
 
         if (frame.Editor || !entity.GetComponent<Note>().IsDash)
-            DrawNote(notes, entity, frame.View, frame.Playhead, frame.SelectedNote);
+            DrawNote(notes, entity, frame.View, frame.Playhead, frame.SelectedNote, frame.Fighter);
     }
 
     private readonly struct DrawPops(IRectCanvas canvas, Handle rid, EntityStore store, Rect2 field) : IEachEntity<NotePop>

@@ -16,12 +16,16 @@ public struct ReplayRecorder : IComponent
 
     public List<ReplayOffset> Offsets;
 
+    /// <summary>The character played as, each time it changed.</summary>
+    public List<ReplayFighter> Fighters;
+
     public static ReplayRecorder Create() => new()
     {
         Events = [],
         Down = new bool[KeybindActions.All.Length],
         SkipFromMs = -1,
         Offsets = [],
+        Fighters = [],
     };
 }
 

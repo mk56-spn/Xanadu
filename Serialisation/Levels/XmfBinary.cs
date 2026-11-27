@@ -26,6 +26,15 @@ public enum XmfChunk : uint
     Groups = 16,
 
     Teleporters = 17,
+
+    /// <summary>The level's saws: each one's centre.</summary>
+    Saws = 18,
+
+    /// <summary>The level's blocks: each one's cell.</summary>
+    Blocks = 19,
+
+    /// <summary>The level's spikes: each one's cell.</summary>
+    Spikes = 20,
 }
 
 /// <summary>
@@ -62,10 +71,13 @@ public static class XmfBinary
         byte[] meta = WriteMeta(document, strings);
         byte[]? notes = document.Notes.Count > 0 ? XmfRecords.WriteList(document.Notes, WriteNote) : null;
         byte[]? chords = document.Chords.Count > 0 ? XmfRecords.WriteList(document.Chords, WriteChord) : null;
-        byte[]? pads = document.Pads.Count > 0 ? XmfRecords.WriteList(document.Pads, WritePad) : null;
-        byte[]? drafts = document.Drafts.Count > 0 ? XmfRecords.WriteList(document.Drafts, WriteDraft) : null;
-        byte[]? stops = document.DashStops.Count > 0 ? XmfRecords.WriteList(document.DashStops, WriteDashStop) : null;
-        byte[]? teleporters = document.Teleporters.Count > 0 ? XmfRecords.WriteList(document.Teleporters, WriteTeleporter) : null;
+        byte[]? pads = document.Pads.Count > 0 ? XmfRecords.WriteList(document.Pads, XmfItemRecords.WritePad) : null;
+        byte[]? drafts = document.Drafts.Count > 0 ? XmfRecords.WriteList(document.Drafts, XmfItemRecords.WriteDraft) : null;
+        byte[]? stops = document.DashStops.Count > 0 ? XmfRecords.WriteList(document.DashStops, XmfItemRecords.WriteDashStop) : null;
+        byte[]? teleporters = document.Teleporters.Count > 0 ? XmfRecords.WriteList(document.Teleporters, XmfItemRecords.WriteTeleporter) : null;
+        byte[]? saws = document.Saws.Count > 0 ? XmfRecords.WriteList(document.Saws, XmfItemRecords.WriteSaw) : null;
+        byte[]? blocks = document.Blocks.Count > 0 ? XmfRecords.WriteList(document.Blocks, XmfItemRecords.WriteCell) : null;
+        byte[]? spikes = document.Spikes.Count > 0 ? XmfRecords.WriteList(document.Spikes, XmfItemRecords.WriteCell) : null;
         byte[]? decos = null;
         if (document.Decos.Count > 0)
         {
@@ -103,6 +115,12 @@ public static class XmfBinary
             file.Add((uint)XmfChunk.DashStops, stops);
         if (teleporters is not null)
             file.Add((uint)XmfChunk.Teleporters, teleporters);
+        if (saws is not null)
+            file.Add((uint)XmfChunk.Saws, saws);
+        if (blocks is not null)
+            file.Add((uint)XmfChunk.Blocks, blocks);
+        if (spikes is not null)
+            file.Add((uint)XmfChunk.Spikes, spikes);
         if (decos is not null)
             file.Add((uint)XmfChunk.Decos, decos);
         if (groups is not null)
@@ -124,16 +142,25 @@ public static class XmfBinary
                 ? XmfRecords.ReadList(chords, MaxNotes, "chord", ReadChord)
                 : [];
             document.Pads = file.TryGet((uint)XmfChunk.Pads, out Chunk pads)
-                ? XmfRecords.ReadList(pads, MaxNotes, "pad", ReadPad)
+                ? XmfRecords.ReadList(pads, MaxNotes, "pad", XmfItemRecords.ReadPad)
                 : [];
             document.Drafts = file.TryGet((uint)XmfChunk.Drafts, out Chunk drafts)
-                ? XmfRecords.ReadList(drafts, MaxNotes, "draft", ReadDraft)
+                ? XmfRecords.ReadList(drafts, MaxNotes, "draft", XmfItemRecords.ReadDraft)
                 : [];
             document.DashStops = file.TryGet((uint)XmfChunk.DashStops, out Chunk stops)
-                ? XmfRecords.ReadList(stops, MaxNotes, "dash ender", ReadDashStop)
+                ? XmfRecords.ReadList(stops, MaxNotes, "dash ender", XmfItemRecords.ReadDashStop)
                 : [];
             document.Teleporters = file.TryGet((uint)XmfChunk.Teleporters, out Chunk teleporters)
-                ? XmfRecords.ReadList(teleporters, MaxNotes, "teleporter", ReadTeleporter)
+                ? XmfRecords.ReadList(teleporters, MaxNotes, "teleporter", XmfItemRecords.ReadTeleporter)
+                : [];
+            document.Saws = file.TryGet((uint)XmfChunk.Saws, out Chunk saws)
+                ? XmfRecords.ReadList(saws, MaxNotes, "saw", XmfItemRecords.ReadSaw)
+                : [];
+            document.Blocks = file.TryGet((uint)XmfChunk.Blocks, out Chunk blocks)
+                ? XmfRecords.ReadList(blocks, MaxNotes, "block", XmfItemRecords.ReadCell)
+                : [];
+            document.Spikes = file.TryGet((uint)XmfChunk.Spikes, out Chunk spikes)
+                ? XmfRecords.ReadList(spikes, MaxNotes, "spike", XmfItemRecords.ReadCell)
                 : [];
             document.Decos = file.TryGet((uint)XmfChunk.Decos, out Chunk decos)
                 ? XmfRecords.ReadList(decos, MaxNotes, "deco", r => ReadDeco(r, strings))
@@ -255,85 +282,6 @@ public static class XmfBinary
         if (!float.IsFinite(chord.X) || !float.IsFinite(chord.Y))
             throw new FormatException("XMF chord is not on the field.");
         return chord;
-    }
-
-    /// <summary>A pad: its centre, its launch speed, its time (-1 fires on touch), then when it is in the level.</summary>
-    private static void WritePad(BinaryWriter writer, PadDocument pad)
-    {
-        writer.Write(pad.X);
-        writer.Write(pad.Y);
-        writer.Write(pad.Speed);
-        writer.Write(pad.TimeMs);
-        writer.Write(pad.FromMs);
-        writer.Write(pad.ToMs);
-    }
-
-    private static PadDocument ReadPad(BinaryReader reader)
-    {
-        var pad = new PadDocument { X = reader.ReadSingle(), Y = reader.ReadSingle(), Speed = reader.ReadSingle(), TimeMs = reader.ReadInt64() };
-        if (XmfRecords.More(reader))
-            pad = new PadDocument { X = pad.X, Y = pad.Y, Speed = pad.Speed, TimeMs = pad.TimeMs, FromMs = reader.ReadInt64(), ToMs = reader.ReadInt64() };
-        if (!float.IsFinite(pad.X) || !float.IsFinite(pad.Y) || !float.IsFinite(pad.Speed))
-            throw new FormatException("XMF pad is not on the field.");
-        return pad;
-    }
-
-    /// <summary>An updraft: its emitter's centre, then its hover height.</summary>
-    private static void WriteDraft(BinaryWriter writer, DraftDocument draft)
-    {
-        writer.Write(draft.X);
-        writer.Write(draft.Y);
-        writer.Write(draft.Height);
-    }
-
-    private static DraftDocument ReadDraft(BinaryReader reader)
-    {
-        var draft = new DraftDocument { X = reader.ReadSingle(), Y = reader.ReadSingle(), Height = reader.ReadSingle() };
-        if (!float.IsFinite(draft.X) || !float.IsFinite(draft.Y) || !float.IsFinite(draft.Height))
-            throw new FormatException("XMF draft is not on the field.");
-        return draft;
-    }
-
-    /// <summary>A dash ender: its centre, then when it is in the level.</summary>
-    private static void WriteDashStop(BinaryWriter writer, DashStopDocument stop)
-    {
-        writer.Write(stop.X);
-        writer.Write(stop.Y);
-        writer.Write(stop.FromMs);
-        writer.Write(stop.ToMs);
-    }
-
-    private static DashStopDocument ReadDashStop(BinaryReader reader)
-    {
-        var stop = new DashStopDocument { X = reader.ReadSingle(), Y = reader.ReadSingle() };
-        if (XmfRecords.More(reader))
-            stop = new DashStopDocument { X = stop.X, Y = stop.Y, FromMs = reader.ReadInt64(), ToMs = reader.ReadInt64() };
-        if (!float.IsFinite(stop.X) || !float.IsFinite(stop.Y))
-            throw new FormatException("XMF dash ender is not on the field.");
-        return stop;
-    }
-
-    /// <summary>A teleporter: its entry, its exit, then when it is in the level.</summary>
-    private static void WriteTeleporter(BinaryWriter writer, TeleporterDocument teleporter)
-    {
-        writer.Write(teleporter.X);
-        writer.Write(teleporter.Y);
-        writer.Write(teleporter.ExitX);
-        writer.Write(teleporter.ExitY);
-        writer.Write(teleporter.FromMs);
-        writer.Write(teleporter.ToMs);
-    }
-
-    private static TeleporterDocument ReadTeleporter(BinaryReader reader)
-    {
-        var teleporter = new TeleporterDocument
-        {
-            X = reader.ReadSingle(), Y = reader.ReadSingle(), ExitX = reader.ReadSingle(), ExitY = reader.ReadSingle(),
-            FromMs = reader.ReadInt64(), ToMs = reader.ReadInt64(),
-        };
-        if (!float.IsFinite(teleporter.X) || !float.IsFinite(teleporter.Y) || !float.IsFinite(teleporter.ExitX) || !float.IsFinite(teleporter.ExitY))
-            throw new FormatException("XMF teleporter is not on the field.");
-        return teleporter;
     }
 
     /// <summary>A deco: its origin, then its Xif tree (XIF's flat node list, sharing the map's string table).</summary>

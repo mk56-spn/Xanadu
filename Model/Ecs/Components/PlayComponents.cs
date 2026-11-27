@@ -105,19 +105,24 @@ public struct JudgementCounter(
 }
 
 /// <summary>
-/// The body's spear poking out on an action key press: which way
-/// (<see cref="Playfields.PlayRules.SpearWay"/>) and how far through its short
-/// life. It stays where the body poked it from (<see cref="From"/>): the body
-/// moves on without it, unless the poke is held. A poke that
+/// The body striking out on an action key press: which way
+/// (<see cref="Playfields.PlayRules.SpearWay"/>, or <see cref="Playfields.PlayRules.RangeWay"/> at the tap struck), how far, and how far through its short
+/// life. It stays where the body struck from (<see cref="From"/>): the body
+/// moves on without it, unless the strike is held. A strike that
 /// hit a held tap stays out until its key is let go (<see cref="EndMs"/>).
+/// A plain one is the spear; <see cref="Pierce"/> and <see cref="Bolt"/> are the
+/// ranger's mid and far strikes.
 /// </summary>
-public struct Thrust(Vector2 from, Vector2 way, Settings.KeybindAction key, float lifetime = 0.16f) : IComponent, IAgingTrail
+public struct Thrust(Vector2 from, Vector2 way, float reach, Settings.KeybindAction key, float lifetime = 0.16f) : IComponent, IAgingTrail
 {
-    /// <summary>Where the body was when it poked, playfield units: the spear's butt.</summary>
+    /// <summary>Where the body was when it struck, playfield units: the spear's butt.</summary>
     public Vector2 From = from;
 
-    /// <summary>The way the spear points, unit length (y points down).</summary>
+    /// <summary>The way the strike points, unit length (y points down).</summary>
     public Vector2 Way = way;
+
+    /// <summary>How far the strike reaches from <see cref="From"/>, playfield units: where a tap for it sits.</summary>
+    public float Reach = reach;
 
     /// <summary>The action key that poked it.</summary>
     public Settings.KeybindAction Key = key;
@@ -179,3 +184,12 @@ public struct BoundKey(Settings.KeybindAction action) : IComponent
     public Settings.KeybindAction Action = action;
     public float Glow;
 }
+
+/// <summary>On the play entity: the body is the ranger (<see cref="Playfields.Fighter.Ranger"/>); without it, the lancer.</summary>
+public struct Ranger : ITag;
+
+/// <summary>On a <see cref="Thrust"/>: the ranger's mid strike, a lance of light that goes through what is in the way.</summary>
+public struct Pierce : ITag;
+
+/// <summary>On a <see cref="Thrust"/>: the ranger's far strike, a bolt that lands where it reaches.</summary>
+public struct Bolt : ITag;

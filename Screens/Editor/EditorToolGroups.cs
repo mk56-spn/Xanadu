@@ -54,6 +54,15 @@ public static class EditorToolGroups
         [
             new(EditorPlacementMode.Draft, "W", "Updrafts: click to place an emitter, one fixed width; above it the player is held at its hover height instead of falling. Still selected, click above it to set that height; set several in a row for a long stretch"),
         ]),
+        new("Blocks",
+        [
+            new(EditorPlacementMode.Block, "B", "Blocks: click to fill a grid cell with solid; the player stops against it like a wall and a dash ends on it, and the ranger's far bolt can't pass it (the mid lance can)"),
+        ]),
+        new("Hazards",
+        [
+            new(EditorPlacementMode.Spike, "K", "Spikes: click to put one in a grid cell, its bottom corners on the cell's and its point at the middle of the top; touching it kills the player"),
+            new(EditorPlacementMode.Saw, "X", "Saws: click to place a spinning blade; touching it kills the player, so saws wall off where a run can go"),
+        ]),
         new("Decor",
         [
             new(EditorPlacementMode.Grass, "G", "Grass: click to plant a patch, rooted where clicked; one blade copied across a strip, each swaying in the wind on its own. Only for show: play never notices it"),

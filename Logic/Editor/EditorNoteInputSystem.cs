@@ -162,6 +162,8 @@ public sealed class EditorNoteInputSystem : QuerySystem<Note>
         Vector2 point = editor.GetComponent<PlayfieldView>().ScreenToPlayfield(screenPosition);
         if (!PlayfieldGrid.IsInside(point, playfield))
             return;
+        // Blocks and spikes always fill the grid cell clicked in, snapping or not.
+        Vector2 cell = PlayfieldGrid.Snap(point, playfield), cellSize = PlayfieldGrid.Cell(playfield);
         if (ViewportSnap.IsOn(_entities))
             point = PlayfieldGrid.NearestCrossing(point, playfield);
 
@@ -189,6 +191,9 @@ public sealed class EditorNoteInputSystem : QuerySystem<Note>
             EditorPlacementMode.TimedPad => EditorItems.Place(_entities, new Pad(point, Pads.DefaultSpeed, time) { FromMs = span.FromMs, ToMs = span.ToMs }),
             EditorPlacementMode.Draft => EditorItems.Place(_entities, new Draft(point, Drafts.DefaultHeight)),
             EditorPlacementMode.DashStop => EditorItems.Place(_entities, new DashStop(point) { FromMs = span.FromMs, ToMs = span.ToMs }),
+            EditorPlacementMode.Saw => EditorItems.Place(_entities, new Saw(point)),
+            EditorPlacementMode.Block => EditorItems.Place(_entities, new Block(cell, cellSize)),
+            EditorPlacementMode.Spike => EditorItems.Place(_entities, new Spike(cell, cellSize)),
             EditorPlacementMode.Teleporter => EditorItems.Place(_entities, new Teleporter(point, point + Teleporters.NewExitOffset) { FromMs = span.FromMs, ToMs = span.ToMs }),
             EditorPlacementMode.Grass => EditorItems.Place(_entities, new Deco(point, Named(Decos.Grass()))),
             EditorPlacementMode.Flare => EditorItems.Place(_entities, new Deco(point, Named(Decos.Flare()))),

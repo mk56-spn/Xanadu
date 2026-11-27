@@ -15,6 +15,21 @@ namespace Xanadu.Logic.Playfields;
 /// </summary>
 public sealed class CurvePlayerSystem : QuerySystem<Player, Position, PlayfieldView, Playfield, Playhead>
 {
+    /// <summary>Whether a saw or a spike touched the body during this frame's dash sweep.</summary>
+    private bool _cut;
+
+    private Hazards? _hazards;
+    private BodyBlocks? _blocks;
+
+    private Hazards HazardsIn(EntityStore store) => _hazards ??= new Hazards(store);
+
+    private BodyBlocks BlocksIn(EntityStore store) => _blocks ??= new BodyBlocks(store);
+
+    private BodyPads? _pads;
+
+    /// <summary>The pads the body meets; made on first use, once the system has its command buffer.</summary>
+    private BodyPads Pads => _pads ??= new BodyPads(CommandBuffer);
+
     /// <summary>A jump back this far in the song (a restart or a seek) puts the body at its start again, ms.</summary>
     private const long RestartJumpMs = 500;
 
@@ -56,7 +71,7 @@ public sealed class CurvePlayerSystem : QuerySystem<Player, Position, PlayfieldV
                 Ride(ref body, playfield, clock);
             else if (body.Dashing)
             {
-                // Instant: straight to where it ends. A pad it reaches ends it below, in TouchPads.
+                // Instant: straight to where it ends. A pad it reaches ends it below, in BodyPads.Touch.
                 if (Sweep(ref body, entity.Store, playfield, clock))
                     EndDash(ref body, entity, clock);
             }
@@ -70,20 +85,25 @@ public sealed class CurvePlayerSystem : QuerySystem<Player, Position, PlayfieldV
                 Vector2 before = body.Position;
                 body.Position += body.Velocity * delta;
                 BodyWalls.Contain(ref body, playfield);
+                BlocksIn(entity.Store).Contain(ref body, before);
                 body.Position = Teleports.Through(entity.Store, before, body.Position, clock);
             }
             if (restarted)
-                _touching.Clear();
+                Pads.Clear();
             bool released = double.IsNaN(body.ReleaseMs) || clock >= body.ReleaseMs;
             if (released && !body.OnOrb)
             {
-                FireTimedPads(entity, ref body, playfield, was, clock);
-                TouchPads(entity, ref body, clock);
+                Pads.FireTimed(entity, ref body, playfield, was, clock);
+                Pads.Touch(entity, ref body, clock);
             }
 
             List<Vector2>? trace = entity.HasComponent<BodyTrace>() ? entity.GetComponent<BodyTrace>().Points : null;
             if (restarted)
                 trace?.Clear();
+            // A saw or a spike kills: touched this frame, or anywhere along a dash's sweep.
+            if ((_cut | (released && HazardsIn(entity.Store).Touch(body.Position))) && entity.HasComponent<PlaySession>())
+                entity.GetComponent<PlaySession>().Died = true;
+            _cut = false;
             body.SongMs = clock;
             body.Alpha = PlayRules.BodyAlpha(clock, body.ReleaseMs);
             if (trace is not null)
@@ -166,7 +186,11 @@ public sealed class CurvePlayerSystem : QuerySystem<Player, Position, PlayfieldV
         bool over = false;
         for (int i = 0; i < steps && !over; i++)
         {
+            Vector2 step = body.Position;
             body.Position = Teleports.Through(store, body.Position, body.Position + way * SweepStep, clock);
+            if (BlocksIn(store).Contain(ref body, step))
+                over = true;
+            _cut |= HazardsIn(store).Touch(body.Position);
             foreach (var (stops, _) in store.Query<DashStop>().Chunks)
             {
                 foreach (DashStop stop in stops.Span)
@@ -185,25 +209,12 @@ public sealed class CurvePlayerSystem : QuerySystem<Player, Position, PlayfieldV
                 break;
             }
 
-            if (ReachesPad(store, body.Position, clock))
+            if (Pads.Reaches(store, body.Position, clock))
                 break;
         }
 
         body.DashTo = body.Position;
         return over;
-    }
-
-    /// <summary>Whether the body has just come onto an untimed pad it wasn't on, which then ends the dash.</summary>
-    private bool ReachesPad(EntityStore store, Vector2 at, double clock)
-    {
-        foreach (Entity padEntity in store.Query<Pad>().Entities)
-        {
-            Pad pad = padEntity.GetComponent<Pad>();
-            if (!pad.IsTimed && pad.LiveAt(clock) && !_touching.Contains(padEntity.Id) && Pads.Touches(pad, at))
-                return true;
-        }
-
-        return false;
     }
 
     /// <summary>The updraft whose column the body is in, the nearest emitter's when columns overlap; null in none.</summary>
@@ -225,87 +236,6 @@ public sealed class CurvePlayerSystem : QuerySystem<Player, Position, PlayfieldV
         }
 
         return holding;
-    }
-
-    /// <summary>The pads the body touched last frame: a pad fires as the body comes onto it, not again until it has left.</summary>
-    private readonly HashSet<int> _touching = [];
-    private readonly HashSet<int> _touchingNow = [];
-
-    /// <summary>
-    /// Fires every pad the body has just come onto: its upward speed is set
-    /// (never added), and a dash that reached it ends there, carrying on
-    /// sideways at cruise speed its run's way. A ride on an orb passes pads by.
-    /// </summary>
-    private void TouchPads(Entity entity, ref CurveBody body, double clock)
-    {
-        _touchingNow.Clear();
-        foreach (Entity padEntity in entity.Store.Query<Pad>().Entities)
-        {
-            ref Pad pad = ref padEntity.GetComponent<Pad>();
-            if (pad.IsTimed || !pad.LiveAt(clock) || !Pads.Touches(pad, body.Position))
-                continue;
-
-            _touchingNow.Add(padEntity.Id);
-            if (_touching.Contains(padEntity.Id))
-                continue;
-
-            if (body.Dashing)
-            {
-                body.Dash = Vector2.Zero;
-                body.Velocity.X = body.RunSide * PlayRules.CruiseSpeed;
-            }
-
-            body.Velocity.Y = -pad.Speed;
-            pad.FiredMs = clock;
-            Burst(entity, pad);
-        }
-
-        _touching.Clear();
-        _touching.UnionWith(_touchingNow);
-    }
-
-    /// <summary>
-    /// Fires every timed pad whose time came this frame and that reaches the
-    /// body: the body stands on it at that moment exactly, launches at its
-    /// speed (a dash ends there), and flies on for the rest of the frame.
-    /// </summary>
-    private void FireTimedPads(Entity entity, ref CurveBody body, Playfield playfield, double was, double clock)
-    {
-        foreach (Entity padEntity in entity.Store.Query<Pad>().Entities)
-        {
-            ref Pad pad = ref padEntity.GetComponent<Pad>();
-            if (!pad.IsTimed || !pad.LiveAt(pad.TimeMs) || pad.TimeMs <= was || pad.TimeMs > clock || !Pads.Reaches(pad, body.Position))
-                continue;
-
-            if (body.Dashing)
-            {
-                body.Dash = Vector2.Zero;
-                body.Velocity.X = body.RunSide * PlayRules.CruiseSpeed;
-            }
-
-            body.Position = Pads.StandingOn(pad);
-            body.Velocity.Y = -pad.Speed;
-            float after = (float)(clock - pad.TimeMs) / 1000f;
-            body.Velocity.Y += PlayRules.Gravity * after;
-            body.Position += body.Velocity * after;
-            BodyWalls.Contain(ref body, playfield);
-            pad.FiredMs = pad.TimeMs;
-            Burst(entity, pad);
-        }
-    }
-
-    /// <summary>A pad's sparks thrown up off it, and a kick.</summary>
-    private void Burst(Entity entity, in Pad pad)
-    {
-        PlayfieldView view = entity.GetComponent<PlayfieldView>();
-        int burst = CommandBuffer.CreateEntity();
-        CommandBuffer.AddComponent(burst, new ParticleBurst(
-            view.PlayfieldToScreen(pad.Position),
-            GameParticles.Hit,
-            PlayfieldColors.PadColor,
-            Pads.Size * view.Scale * new Vector2(0.8f, 0.2f),
-            heading: new Vector2(0f, -1f)));
-        PlayCameraSystem.Kick(entity, 1.2f);
     }
 
     /// <summary>The body bursts out of the entrance: a hard kick (the flare and sparks are drawn by the entrance).</summary>

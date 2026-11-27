@@ -54,6 +54,7 @@ public sealed class PlayfieldSystemGroup : SystemGroup, IDisposable
         Add(new PlayfieldPlaybackSystem(audio));
         Add(new PlaySessionSystem(audio));
         Add(new PlaySkipSystem());
+        Add(new FighterSwitchSystem(replayKeyboard?.Real ?? keyboard));
         if (mapOffsets is not null)
             Add(new MapOffsetSystem(replayKeyboard?.Real ?? keyboard, mapOffsets, offsets));
 

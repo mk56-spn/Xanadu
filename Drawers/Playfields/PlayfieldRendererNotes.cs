@@ -20,7 +20,8 @@ public static partial class PlayfieldRenderer
         Entity entity,
         PlayfieldView view,
         Playhead playhead,
-        Entity selectedNote)
+        Entity selectedNote,
+        Fighter fighter = Fighter.Lancer)
     {
         Note note = entity.GetComponent<Note>();
         double now = playhead.ShownMs;
@@ -29,7 +30,7 @@ public static partial class PlayfieldRenderer
             return;
 
         Vector2 center = view.PlayfieldToScreen(Chords.NoteAt(entity.Store, note, now));
-        Color lane = ColorFor(note);
+        Color lane = ColorFor(note, fighter);
         Color color = entity.Tags.Has<NoteMissed>()
             ? new Color(0.4f, 0.4f, 0.5f, alpha * lane.A * 0.45f)
             : new Color(lane.R, lane.G, lane.B, alpha * lane.A);

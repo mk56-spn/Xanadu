@@ -37,7 +37,8 @@ public sealed class PlayfieldDrawSystem(EntityStore entities, IRectCanvas canvas
                 frame = frame.Intersection(camera.Visible);
             }
 
-            PlayfieldRenderer.DrawPlay(canvas, playfield, entities, view, field, entity.GetComponent<Playhead>(), shift, frame, _seconds);
+            PlayfieldRenderer.DrawPlay(canvas, playfield, entities, view, field, entity.GetComponent<Playhead>(), shift, frame, _seconds,
+                entity.Tags.Has<Ranger>() ? Fighter.Ranger : Fighter.Lancer);
         }
 
         canvas.SetTransform(playfield, new Transform2D(0f, -shift));

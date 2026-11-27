@@ -64,7 +64,8 @@ public sealed partial class SceneSystem
                     results.MissCount),
                 entity.GetComponent<ReplayRecorder>().Events.ToArray(),
                 entity.GetComponent<ReplayRecorder>().SkipFromMs,
-                entity.GetComponent<ReplayRecorder>().Offsets.ToArray());
+                entity.GetComponent<ReplayRecorder>().Offsets.ToArray(),
+                entity.GetComponent<ReplayRecorder>().Fighters.ToArray());
 
             try
             {

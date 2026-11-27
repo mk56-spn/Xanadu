@@ -31,6 +31,7 @@ namespace Xanadu.Tools.Shaders;
 /// (<see cref="ShaderFiles.Create"/>), and opens it. It is all containers: the code, its
 /// status bar, the divider, the preview and the column under it are slots the
 /// editor reads its boxes from; dragging the divider only resizes a container.
+/// The built-in docs drop over it all on the backtick (<see cref="ShaderDocs"/>).
 /// </summary>
 internal sealed class ShaderToolApp : HostApp
 {
@@ -77,12 +78,14 @@ internal sealed class ShaderToolApp : HostApp
 
     private readonly SystemRoot _systems;
     private readonly ToastSystem _toasts;
+    private readonly ShaderDocs _docs;
 
     public ShaderToolApp(HostWindowOptions window, string? open, bool graph = false) : base("Xanadu Shaders", window)
     {
         _showGraph = graph;
         _toasts = new ToastSystem(Entities, new Vector2(Width, Height), HostPlatform.Visuals);
-        _systems = new SystemRoot(Entities, "Shaders") { _toasts };
+        _docs = new ShaderDocs(Entities);
+        _systems = new SystemRoot(Entities, "Shaders") { _toasts, _docs.System };
         UseSystems(_systems);
         _files = [.. ShaderFiles.All()];
         _stills = new ShaderStills(Renderer, Canvas, Width, Height);
@@ -147,6 +150,8 @@ internal sealed class ShaderToolApp : HostApp
         _wanted = _files.Count - 1;
     }
 
+    protected override void BeforeSystems(float delta) => _docs.ReadKeys(Inputs.Keyboard, TerminalOpen);
+
     protected override void Tick(float delta, float time)
     {
         var laps = TickLaps.Start();
@@ -154,7 +159,10 @@ internal sealed class ShaderToolApp : HostApp
         if (!UiLayout.Settled(_codeSlot) || !UiLayout.Settled(_sideSlot))
             return;
 
-        PickFromGrid();
+        // Under the docs nothing here reads a key, a press or the wheel; the preview keeps running.
+        bool docs = _docs.Blocks;
+        if (!docs)
+            PickFromGrid();
 
         if (_wanted != _picked)
             Pick(_wanted);
@@ -181,8 +189,8 @@ internal sealed class ShaderToolApp : HostApp
         UiLayout.SetDisabled(_uvButton, graph);
 
         // Under the grid the code gets no press and no wheel: those are the grid's.
-        bool free = !_grid.Open;
-        var frame = new ToolFrame(delta, time, Pointer.Position, free && Pointer.LeftDown, Inputs, free ? Pointer.TakeWheel() : 0);
+        bool free = !_grid.Open && !docs;
+        var frame = new ToolFrame(delta, time, Pointer.Position, free && Pointer.LeftDown, docs ? null : Inputs, free ? Pointer.TakeWheel() : 0);
         _divider.Update(frame, _code);
         laps.Lap("shader tool: stills, grid, bar");
         _code.Update(frame, pointerFree: free && !_divider.Dragging);
@@ -381,5 +389,9 @@ internal sealed class ShaderToolApp : HostApp
 
     protected override void RenderOffscreen(MoonWorks.Graphics.CommandBuffer commands) => _code?.Render(commands);
 
-    protected override void Shutdown() => _code?.Dispose();
+    protected override void Shutdown()
+    {
+        _code?.Dispose();
+        _docs.System.Dispose();
+    }
 }

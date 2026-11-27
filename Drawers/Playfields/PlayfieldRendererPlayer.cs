@@ -48,6 +48,8 @@ public static partial class PlayfieldRenderer
                 punch = MathF.Max(punch, BornFlash(curveBody));
             }
 
+            if (entity.Tags.Has<Ranger>())
+                DrawRangeGuide(canvas, rid, center, view.Scale, alpha);
             DrawSpears(canvas, rid, entities, view, alpha);
 
             // The bone puppet stands in for the plain body when there is one, flashed the same way.
@@ -69,8 +71,6 @@ public static partial class PlayfieldRenderer
             canvas.DrawPolyline(rid, corners, Faded(BodyEdge, alpha), 2);
             if (punch > 0f)
                 canvas.DrawPolygon(rid, corners[..4], new Color(1f, 1f, 1f, 0.7f * punch * alpha));
-
-            static Color Faded(Color color, float alpha) => new(color.R, color.G, color.B, color.A * alpha);
         }
     }
 

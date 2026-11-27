@@ -12,7 +12,7 @@ namespace Xanadu.Model.Playfields;
 /// right. A dash slides down the middle for <see cref="ApproachMs"/> and
 /// reaches the judgement line on its time. Tap notes are not on chords: they
 /// sit in the world where they were placed, where the body's spear reaches
-/// (<see cref="PlayRules.SpearTip"/>).
+/// (<see cref="PlayRules.SpearReach"/>).
 /// </summary>
 public static class Chords
 {

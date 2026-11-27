@@ -14,11 +14,12 @@ namespace Xanadu.Screens.Play;
 /// <summary>Reuses the editor playfield to play a selected level.</summary>
 public static class PlayScene
 {
-    /// <summary>The field size, units, the view would fit whole before <see cref="PlayZoom"/>: every level is drawn at one size, whatever its field.</summary>
-    private static readonly Vector2 ViewUnits = new(3000, 1500);
-
-    /// <summary>How far the play view is zoomed in past fitting <see cref="ViewUnits"/>; the camera follows the body across the rest.</summary>
-    private const float PlayZoom = 1.6f;
+    /// <summary>
+    /// Stage pixels a playfield unit takes: at 1 a unit is a pixel of the
+    /// 1920 x 1080 stage, so the view shows 1920 x 1080 units of any level and
+    /// the camera follows the body across the rest.
+    /// </summary>
+    private const float PlayZoom = 1f;
 
     public static void Build(
         EntityStore entities,
@@ -36,10 +37,10 @@ public static class PlayScene
         Vector2 screen = UiStage.Full.Size;
 
         // The whole screen (the 1920 x 1080 design stage, scaled to the window)
-        // is the view, showing ViewUnits zoomed in by PlayZoom; the camera
-        // follows the body across what no longer fits.
+        // is the view, a unit a stage pixel at PlayZoom 1; the camera follows
+        // the body across what doesn't fit.
         var viewport = new Rect2(Vector2.Zero, screen);
-        float scale = PlayZoom * Math.Min(screen.X / ViewUnits.X, screen.Y / ViewUnits.Y);
+        float scale = PlayZoom;
 
         float fieldWidth = document.PlayfieldWidth * scale;
         float fieldHeight = document.PlayfieldHeight * scale;

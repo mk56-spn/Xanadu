@@ -116,8 +116,34 @@ public static class PlayRules
     /// <summary>The share of a poke's life spent shooting out to full reach; the rest pulls it back. A held poke stays at full reach.</summary>
     public const float SpearOutShare = 0.3f;
 
-    /// <summary>Where an action key's spear tip is with the body at <paramref name="body"/>: where a tap for that key sits.</summary>
-    public static Vector2 SpearTip(Vector2 body, Settings.KeybindAction key) => body + SpearWay(key) * SpearReach;
+    /// <summary>How far the ranger's mid strike (<see cref="Ecs.Components.Pierce"/>) reaches, playfield units from the body's centre.</summary>
+    public const float MidReach = 425f;
+
+    /// <summary>How far the ranger's far strike (<see cref="Ecs.Components.Bolt"/>) reaches: inside half the view's height, so it lands on screen.</summary>
+    public const float FarReach = 600f;
+
+    /// <summary>
+    /// How far the ranger strikes on an action key: the left key near (the
+    /// spear), the right key mid, Space far. The key picks only the distance: a
+    /// ranger's tap sits anywhere on the circle that far round the body, and
+    /// the strike flies at it (<see cref="RangeWay"/>).
+    /// </summary>
+    public static float RangeReach(Settings.KeybindAction key) => key switch
+    {
+        Settings.KeybindAction.Action1 => SpearReach,
+        Settings.KeybindAction.Action3 => MidReach,
+        Settings.KeybindAction.Action2 => FarReach,
+        _ => 0f,
+    };
+
+    /// <summary>The way the ranger strikes from <paramref name="body"/> at a tap at <paramref name="target"/>, unit length; straight up with nothing struck.</summary>
+    public static Vector2 RangeWay(Vector2 body, Vector2? target) =>
+        target is { } at && Vector2.DistanceSquared(at, body) > 1f ? Vector2.Normalize(at - body) : new Vector2(0f, -1f);
+
+    /// <summary>How far <paramref name="fighter"/> strikes on an action key, playfield units.</summary>
+    public static float StrikeReach(Fighter fighter, Settings.KeybindAction key) =>
+        fighter == Fighter.Lancer ? SpearReach : RangeReach(key);
+
 
     /// <summary>The body's motion as it pops out of the entrance: heading right at <see cref="CruiseSpeed"/>.</summary>
     public static Vector2 SpawnVelocity => new(CruiseSpeed, 0f);

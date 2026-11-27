@@ -2,11 +2,11 @@ using System.Collections.Generic;
 using System.Linq;
 using Xanadu.Rendering;
 using Xanadu.Host.Tools;
-using Xanadu.Host.Tools.ShaderEditing;
+using Xanadu.Core.Storage;
 using Xanadu.Slang;
 using Xanadu.Ui.Systems.Canvas;
 
-namespace Xanadu.Tools.Shaders;
+namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
 /// A shipped shader stack on a 16:9 quad, compiled from the bricks being edited
@@ -16,7 +16,7 @@ namespace Xanadu.Tools.Shaders;
 /// stack with a pool draws the quad once per item, a plain rect each, placed by
 /// its deform brick; the overlays are off for it. Textures it declares
 /// past the item's own draw white until the tool can feed them. Behind it the
-/// backdrop effect (<see cref="ShaderFiles.Backdrop"/>) fills the same quad, so
+/// backdrop effect (<see cref="Backdrop"/>) fills the same quad, so
 /// an effect that reads the screen shows what it does to something. Over it,
 /// on request, the triangles and where uv is 0 and 1 (<see cref="ShowOverlays"/>),
 /// both drawn through the effect's own vertex stage. With <see cref="Beside"/>, a second stack is drawn after it
@@ -25,6 +25,9 @@ namespace Xanadu.Tools.Shaders;
 /// </summary>
 internal sealed class EffectPreview : IEditorPreview
 {
+    /// <summary>The effect drawn behind every preview, so ones that read what is behind them (frosted glass) have something to show.</summary>
+    public const string Backdrop = "Assets/Shaders/Misc/ShaderBackground";
+
     private readonly CanvasRenderer _renderer;
     private readonly CanvasPipelines _pipelines;
     private readonly Handle _backdrop;
@@ -96,15 +99,13 @@ internal sealed class EffectPreview : IEditorPreview
         CanvasServer.Current.SetParent(_uv.Item, item);
         CanvasServer.Current.SetVisible(_triangles.Item, false);
         CanvasServer.Current.SetVisible(_uv.Item, false);
-        CanvasServer.Current.SetMaterial(_backdrop, new CanvasMaterial(ShaderFiles.Backdrop));
+        CanvasServer.Current.SetMaterial(_backdrop, new CanvasMaterial(Backdrop));
         if (Beside is { } beside)
             _beside = Companion(beside, "--beside", item);
 
         if (Post is { } post)
         {
-            ShaderFile file = ShaderFiles.All().FirstOrDefault(file => file.Name == post || file.Path == post)
-                              ?? throw new ArgumentException($"--post: no stack {post} under Assets/Shaders");
-            _post = CanvasMaterial.FromSource(file.Path, ShaderStack.Compose(file.Path, ShaderFiles.Read(file)));
+            _post = FromFolder(post, "--post");
             _renderer.AddPost(_post);
         }
     }
@@ -112,13 +113,21 @@ internal sealed class EffectPreview : IEditorPreview
     /// <summary>Another stack from its folder, drawn under <paramref name="parent"/> as it is on disk, after what is there.</summary>
     private static (Handle Item, CanvasMaterial Material) Companion(string stack, string flag, Handle parent)
     {
-        ShaderFile file = ShaderFiles.All().FirstOrDefault(file => file.Name == stack || file.Path == stack)
-                          ?? throw new ArgumentException($"{flag}: no stack {stack} under Assets/Shaders");
         Handle made = CanvasServer.Current.CreateItem();
         CanvasServer.Current.SetParent(made, parent);
-        var material = CanvasMaterial.FromSource(file.Path, ShaderStack.Compose(file.Path, ShaderFiles.Read(file)));
+        CanvasMaterial material = FromFolder(stack, flag);
         CanvasServer.Current.SetMaterial(made, material);
         return (made, material);
+    }
+
+    /// <summary>A stack as its folder has it, by its path or its name under <c>Assets/Shaders</c>.</summary>
+    private static CanvasMaterial FromFolder(string stack, string flag)
+    {
+        string path = stack.StartsWith("Assets/", StringComparison.Ordinal) ? stack : "Assets/Shaders/" + stack;
+        string folder = GamePaths.Full(path);
+        if (!ShaderStack.IsStack(folder))
+            throw new ArgumentException($"{flag}: no stack {stack} under Assets/Shaders");
+        return CanvasMaterial.FromSource(path, ShaderStack.Compose(path, ShaderStack.Read(folder)));
     }
 
     public string Label => _label;

@@ -1,6 +1,7 @@
 using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
 using Xanadu.Model.Ecs.Components;
+using Xanadu.Model.Playfields;
 using Xanadu.Model.Replays;
 using Xanadu.Model.Settings;
 using Xanadu.Storage.Settings;
@@ -10,7 +11,8 @@ namespace Xanadu.Logic.Replays;
 
 /// <summary>
 /// Notes each key press and release, stamped with the song time the play
-/// systems will judge it against: when the key changed, where the keyboard knows. Nothing is recorded during the countdown,
+/// systems will judge it against: when the key changed, where the keyboard knows,
+/// and each change of offset or of the character played as. Nothing is recorded during the countdown,
 /// while paused, or after the song has ended.
 /// </summary>
 public sealed class ReplayRecordSystem(
@@ -35,6 +37,10 @@ public sealed class ReplayRecordSystem(
             int total = (int)PlayOffset.TotalMs(entity, Offsets.OffsetMs);
             if (recorder.Offsets.Count == 0 || recorder.Offsets[^1].TotalMs != total)
                 recorder.Offsets.Add(new ReplayOffset((int)playhead.TimeMs, total));
+
+            Fighter fighter = entity.Tags.Has<Ranger>() ? Fighter.Ranger : Fighter.Lancer;
+            if (recorder.Fighters.Count == 0 ? fighter != Fighter.Lancer : recorder.Fighters[^1].Fighter != fighter)
+                recorder.Fighters.Add(new ReplayFighter((int)playhead.TimeMs, fighter));
 
             for (int i = 0; i < KeybindActions.All.Length; i++)
             {

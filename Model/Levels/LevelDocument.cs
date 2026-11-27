@@ -45,6 +45,15 @@ public sealed class LevelDocument
 
     public List<TeleporterDocument> Teleporters { get; set; } = [];
 
+    /// <summary>Saws: a touch kills the body.</summary>
+    public List<SawDocument> Saws { get; set; } = [];
+
+    /// <summary>Blocks: one grid cell of solid each.</summary>
+    public List<CellDocument> Blocks { get; set; } = [];
+
+    /// <summary>Spikes: one grid cell each, point up; a touch kills the body.</summary>
+    public List<CellDocument> Spikes { get; set; } = [];
+
     /// <summary>Placed Xifs that only look: grass, flares.</summary>
     public List<DecoDocument> Decos { get; set; } = [];
 
@@ -177,6 +186,36 @@ public sealed class TeleporterDocument
         FromMs = teleporter.FromMs,
         ToMs = teleporter.ToMs,
     };
+}
+
+/// <summary>A saw as saved: its centre.</summary>
+public sealed class SawDocument
+{
+    public float X { get; init; }
+
+    public float Y { get; init; }
+
+    public Saw ToSaw() => new(new Vector2(X, Y));
+
+    public static SawDocument From(in Saw saw) => new() { X = saw.Position.X, Y = saw.Position.Y };
+}
+
+/// <summary>A grid cell as saved, for a block or a spike: its top-left corner and size.</summary>
+public sealed class CellDocument
+{
+    public float X { get; init; }
+
+    public float Y { get; init; }
+
+    public float Width { get; init; }
+
+    public float Height { get; init; }
+
+    public Block ToBlock() => new(new Vector2(X, Y), new Vector2(Width, Height));
+
+    public Spike ToSpike() => new(new Vector2(X, Y), new Vector2(Width, Height));
+
+    public static CellDocument From(Vector2 position, Vector2 size) => new() { X = position.X, Y = position.Y, Width = size.X, Height = size.Y };
 }
 
 /// <summary>A note as saved: an action note at its time and place.</summary>

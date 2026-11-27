@@ -42,6 +42,15 @@ public enum EditorPlacementMode
     /// <summary>A teleporter, its entry where clicked and its exit above it (<see cref="Playfields.Teleporters.NewExitOffset"/>).</summary>
     Teleporter,
 
+    /// <summary>A saw, centred where clicked: touching it kills the body.</summary>
+    Saw,
+
+    /// <summary>A block, filling the grid cell clicked in: solid, the body stops against it.</summary>
+    Block,
+
+    /// <summary>A spike, filling the grid cell clicked in, point up: touching it kills the body.</summary>
+    Spike,
+
     /// <summary>A patch of grass (a deco), rooted where clicked: one blade copied across a strip, swaying.</summary>
     Grass,
 

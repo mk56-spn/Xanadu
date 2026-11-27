@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using Xanadu.Model.Playfields;
 using Xanadu.Model.Replays;
 using Xanadu.Model.Settings;
 
@@ -12,12 +13,13 @@ namespace Xanadu.Serialisation.Replays;
 /// result, then the events as a count followed by (time delta, action and down
 /// flag) pairs. Time deltas are LEB128 varints, so a long replay stays small.
 /// It ends with the song time the entrance was skipped at, or -1, and the
-/// offsets, as a count and (song time, total ms) pairs.
+/// offsets, as a count and (song time, total ms) pairs, then the characters
+/// played as, as a count and (song time, fighter byte) pairs.
 /// </summary>
 public static class ReplayFile
 {
     public const string Extension = ".xrs";
-    public const byte MajorVersion = 1;
+    public const byte MajorVersion = 2;
     public const byte MinorVersion = 0;
 
     private const byte DownFlag = 0x80;
@@ -59,12 +61,20 @@ public static class ReplayFile
 
         writer.Write(replay.SkipFromMs);
 
-        IReadOnlyList<ReplayOffset> offsets = replay.Offsets ?? Array.Empty<ReplayOffset>();
+        IReadOnlyList<ReplayOffset> offsets = replay.Offsets ?? [];
         writer.Write(offsets.Count);
         foreach (ReplayOffset offset in offsets)
         {
             writer.Write(offset.TimeMs);
             writer.Write(offset.TotalMs);
+        }
+
+        IReadOnlyList<ReplayFighter> fighters = replay.Fighters ?? [];
+        writer.Write(fighters.Count);
+        foreach (ReplayFighter fighter in fighters)
+        {
+            writer.Write(fighter.TimeMs);
+            writer.Write((byte)fighter.Fighter);
         }
     }
 
@@ -122,6 +132,20 @@ public static class ReplayFile
             for (int i = 0; i < offsetCount; i++)
                 offsets[i] = new ReplayOffset(reader.ReadInt32(), reader.ReadInt32());
 
+            int fighterCount = reader.ReadInt32();
+            if (fighterCount < 0 || fighterCount > 1_000_000)
+                throw new InvalidDataException("Implausible fighter count.");
+
+            var fighters = new ReplayFighter[fighterCount];
+            for (int i = 0; i < fighterCount; i++)
+            {
+                int at = reader.ReadInt32();
+                byte fighter = reader.ReadByte();
+                if (!Enum.IsDefined((Fighter)fighter))
+                    throw new InvalidDataException($"Unknown fighter {fighter}.");
+                fighters[i] = new ReplayFighter(at, (Fighter)fighter);
+            }
+
             return new Replay(
                 levelId,
                 levelName,
@@ -134,7 +158,8 @@ public static class ReplayFile
                     counts[4], counts[5], counts[6], counts[7], counts[8], counts[9]),
                 events,
                 skipFromMs,
-                offsets);
+                offsets,
+                fighters);
         }
         catch (EndOfStreamException exception)
         {

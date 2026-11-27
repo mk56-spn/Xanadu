@@ -179,3 +179,10 @@ public sealed class Scroll(
             node.Add(_content);
     }
 }
+
+/// <summary>A row of choices with a pill behind the picked one that glides to the next (<see cref="UiNode.PillStrip"/>); pick with <c>Node.Pick()</c>.</summary>
+public sealed class PillStrip(float gap = 0, StackCrossAlignment? cross = null, string? tip = null)
+    : StackSpec(default, gap, 0, null, cross, false, null, null, null, 0, false, null, null, tip, false, false, null)
+{
+    protected override UiNode Create(UiNode parent) => parent.PillStrip();
+}

@@ -39,7 +39,7 @@ internal sealed partial class ShaderCodeEditor
     }
 
     /// <summary>The stack's name, as its files' labels carry it; null while editing one text.</summary>
-    private readonly string? _stack;
+    private string? _stack;
 
     /// <summary>The shader's texts by name: the one text, or each of the stack's files.</summary>
     private readonly List<Tab> _files = [];
@@ -79,6 +79,35 @@ internal sealed partial class ShaderCodeEditor
             if (ReferenceEquals(file, open))
                 _tabs.Add(tab);
         }
+    }
+
+    /// <summary>
+    /// Puts another stack's files in place of these (the docs' next step, or the same one fresh from disk): library
+    /// tabs close and every edit, problem and scroll goes, and it compiles now. The rest stays as it is (the library
+    /// read, completion, the preview), so it takes no longer than the compile.
+    /// </summary>
+    public void Replace(string stack, IReadOnlyList<StackFile> files)
+    {
+        if (files.Count == 0)
+            files = [ShaderStack.NewStack()];
+        Leave();
+        _stack = stack;
+        _tabs.RemoveRange(1, _tabs.Count - 1);
+        _open = 0;
+        _files.Clear();
+        StackFile first = FirstOpen(files);
+        foreach (StackFile file in files.OrderBy(file => file.Name, StringComparer.Ordinal))
+        {
+            Tab tab = NewFile(file);
+            _files.Add(tab);
+            if (ReferenceEquals(file, first))
+                _tabs[0] = tab;
+        }
+
+        Load(Main);
+        _global = [];
+        Changed();
+        ListProblems();
     }
 
     private Tab NewFile(StackFile file)

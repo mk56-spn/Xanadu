@@ -75,6 +75,9 @@ internal abstract class HostApp : Game
     /// <summary>The host's UI; null with <see cref="HostUi.None"/>.</summary>
     private readonly UiRoot? _ui;
 
+    /// <summary>The shader editors UI asks for by tagging a node (the docs'); see <see cref="Tools.ShaderEditing.SlottedShaderEditors"/>.</summary>
+    private readonly Tools.ShaderEditing.SlottedShaderEditors _slotted;
+
     /// <summary>
     /// The text terminal's commands (Ctrl+`). The host adds its own (vsync,
     /// frame cap, window mode…); an exe adds whatever it wants to be told.
@@ -159,9 +162,9 @@ internal abstract class HostApp : Game
         HostPlatform.DescribeMaterial = DescribeMaterial;
         HostPlatform.ApplyVSync = ApplyVSync;
         ApplyVSync(true);
-        HostPlatform.ApplyWindowMode = ApplyWindowMode;
-        TextInput = new HostTextInput(Entities, MainWindow);
-        HostPlatform.TextEntry = TextInput;
+        HostPlatform.ApplyWindowMode = SetWindowMode;
+        HostPlatform.TextEntry = TextInput = new HostTextInput(Entities, MainWindow);
+        _slotted = new Tools.ShaderEditing.SlottedShaderEditors(Entities, Renderer, Pointer);
         HostPlatform.MeasureMono = (text, size) => Text.Width(text, Xanadu.Rendering.Text.FontKind.Mono, size);
         _probe = HostFrameProbe.Enabled ? new HostFrameProbe() : null;
 
@@ -271,39 +274,6 @@ internal abstract class HostApp : Game
         GraphicsDevice.SetAllowedFramesInFlight(3);
     }
 
-    /// <summary>
-    /// Windowed: a decorated window at the launch size. Fullscreen: SDL
-    /// exclusive fullscreen at the display's current mode. Borderless: SDL
-    /// desktop fullscreen, a borderless window covering the whole display.
-    /// </summary>
-    private unsafe void ApplyWindowMode(WindowMode mode)
-    {
-        IntPtr window = MainWindow.Handle;
-        uint display = SDL.SDL_GetDisplayForWindow(window);
-        switch (mode)
-        {
-            case WindowMode.Fullscreen:
-                SDL.SDL_SetWindowBordered(window, true);
-                SDL.SDL_DisplayMode* current = SDL.SDL_GetCurrentDisplayMode(display);
-                if (current is not null)
-                    SDL.SDL_SetWindowFullscreenMode(window, ref *current);
-                SDL.SDL_SetWindowFullscreen(window, true);
-                break;
-            case WindowMode.Borderless:
-                // Desktop fullscreen: no mode of its own, the window covers the
-                // display at the desktop's resolution.
-                SDL.SDL_SetWindowFullscreenMode(window, ref System.Runtime.CompilerServices.Unsafe.NullRef<SDL.SDL_DisplayMode>());
-                SDL.SDL_SetWindowFullscreen(window, true);
-                break;
-            default:
-                SDL.SDL_SetWindowFullscreen(window, false);
-                SDL.SDL_SetWindowBordered(window, true);
-                SDL.SDL_SetWindowSize(window, (int)_window.Width, (int)_window.Height);
-                break;
-        }
-        SDL.SDL_SyncWindow(window);
-    }
-
     /// <summary>What the terminal reads and sets; see <see cref="HostTerminal"/>.</summary>
     internal bool VSync
     {
@@ -328,7 +298,7 @@ internal abstract class HostApp : Game
 
     internal TerminalCommands Commands => Terminal;
 
-    internal void SetWindowMode(WindowMode mode) => ApplyWindowMode(mode);
+    internal void SetWindowMode(WindowMode mode) => HostWindowMode.Apply(MainWindow.Handle, mode, _window.Width, _window.Height);
 
     internal void RequestScreenshot() => _screenshotRequested = true;
 
@@ -392,6 +362,7 @@ internal abstract class HostApp : Game
             terminal.Show(true);
         }
         _ui?.Update(new UpdateTick(delta, time));
+        _slotted.Update(delta, time, Inputs);
         _phases.Lap(HostFramePhases.Phase.UiAndSystems, ref lap);
         Tick(delta, time);
         Pointer.EndFrame();
@@ -472,7 +443,10 @@ internal abstract class HostApp : Game
         // "frame" closes before any submit below; GpuTimes counts frames by it.
         GpuScope frame = commands.Scope(GpuTimes.FrameName(_autopsy?.Number ?? _frameNumber++));
         using (commands.Scope("offscreen"))
+        {
+            _slotted.Render(commands);
             RenderOffscreen(commands);
+        }
         _phases.Lap(HostFramePhases.Phase.Offscreen, ref _drawLap);
 
         Color background = Palette.Background;
@@ -536,6 +510,7 @@ internal abstract class HostApp : Game
         SaveAutopsy();
         _sampler?.Stop();
         Shutdown();
+        _slotted.Dispose();
         _splash?.Dispose();
         _ui?.Dispose();
         Text.Dispose();

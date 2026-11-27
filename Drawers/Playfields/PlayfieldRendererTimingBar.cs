@@ -13,19 +13,19 @@ public static partial class PlayfieldRenderer
     /// shows: a dark strip, the mark, and every note due soon scrolling in
     /// toward it, in muted colours: taps sage, dashes bigger in slate, orbs
     /// ochre; anything with a tail (an orb, a held tap) has a bar to it. A
-    /// missed note greys out.
+    /// missed note greys out. The ranger's taps take their band's colour.
     /// </summary>
-    private static void DrawTimingBar(IRectCanvas canvas, Handle rid, EntityStore entities, Rect2 visible, double nowMs)
+    private static void DrawTimingBar(IRectCanvas canvas, Handle rid, EntityStore entities, Rect2 visible, double nowMs, Fighter fighter)
     {
         Rect2 box = TimingBar.Box(visible);
         canvas.DrawRect(rid, box, TimingBarFill);
         canvas.DrawBorder(rid, box, BorderColor, 1f);
         var mark = new Vector2(box.Position.X + TimingBar.MarkX, box.Position.Y + box.Size.Y / 2f);
         canvas.DrawCircleOutline(rid, mark, TimingBar.DashRadius + 6f, TimingBarMark, 2f);
-        entities.Query<Note>().EachEntity(new DrawBarNote(canvas, rid, entities, box, mark.Y, nowMs));
+        entities.Query<Note>().EachEntity(new DrawBarNote(canvas, rid, entities, box, mark.Y, nowMs, fighter));
     }
 
-    private readonly struct DrawBarNote(IRectCanvas canvas, Handle rid, EntityStore store, Rect2 box, float y, double nowMs) : IEachEntity<Note>
+    private readonly struct DrawBarNote(IRectCanvas canvas, Handle rid, EntityStore store, Rect2 box, float y, double nowMs, Fighter fighter) : IEachEntity<Note>
     {
         public void Execute(ref Note note, int id)
         {
@@ -37,7 +37,7 @@ public static partial class PlayfieldRenderer
                 return;
 
             bool missed = store.GetEntityById(id).Tags.Has<NoteMissed>();
-            Color color = missed ? TimingBarMissed : note.IsDash ? TimingBarDash : note.IsOrb ? TimingBarOrb : ActionColor;
+            Color color = missed ? TimingBarMissed : note.IsDash ? TimingBarDash : note.IsOrb ? TimingBarOrb : ColorFor(note, fighter);
             float left = box.Position.X, right = box.End.X;
             float x = TimingBar.X(box, note.TimeMs, nowMs);
             if (note.HasTail)

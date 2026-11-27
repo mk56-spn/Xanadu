@@ -29,6 +29,7 @@ public sealed class PlayNoteInputSystem : QuerySystem<Note>
     private readonly PlayNoteMisses _misses;
     private readonly PlayHoldTails _tails;
     private readonly PlayPokeTails _pokeTails;
+    private readonly BodyBlocks _walls;
 
     public PlayNoteInputSystem(
         EntityStore entities,
@@ -48,6 +49,7 @@ public sealed class PlayNoteInputSystem : QuerySystem<Note>
         _misses = new PlayNoteMisses(context);
         _tails = new PlayHoldTails(context, keyboard);
         _pokeTails = new PlayPokeTails(context, keyboard);
+        _walls = new BodyBlocks(entities);
     }
 
     protected override void OnUpdate()
@@ -74,24 +76,41 @@ public sealed class PlayNoteInputSystem : QuerySystem<Note>
 
             // Judged when the key went down, not when this frame read it.
             Note? hit = _judge.Note(action, playfield, playfield.GetComponent<Playhead>().KeyMs(_keyboard.ChangedAt(key)));
-            // Direction keys only hit dashes; action keys poke the spear too, held out on a held tap.
+            // Direction keys only hit dashes; action keys strike too, held out on a held tap.
             if (!KeybindActions.IsDirection(action))
-            {
-                Vector2 from = playfield.TryGetComponent(out CurveBody body) ? body.Position : default;
-                var thrust = new Thrust(from, PlayRules.SpearWay(action), action);
-                if (hit is { IsHeld: true } held)
-                {
-                    thrust.EndMs = held.EndMs;
-                    thrust.At = held.Position;
-                }
-
-                _entities.CreateEntity(thrust);
-            }
+                Strike(playfield, action, hit);
         }
 
         _tails.Update(playfield);
         _pokeTails.Update(playfield);
         _misses.Mark(playfield);
+    }
+
+    /// <summary>
+    /// The body's strike for an action key, as the character it plays as: the
+    /// lancer's spear any way, or the ranger's near spear, mid pierce or far bolt,
+    /// flying at the tap it hit.
+    /// </summary>
+    private void Strike(Entity playfield, KeybindAction action, Note? hit)
+    {
+        Fighter fighter = playfield.Tags.Has<Ranger>() ? Fighter.Ranger : Fighter.Lancer;
+        Vector2 from = playfield.TryGetComponent(out CurveBody body) ? body.Position : default;
+        Vector2 way = fighter == Fighter.Lancer ? PlayRules.SpearWay(action) : PlayRules.RangeWay(from, hit?.Position);
+        float reach = PlayRules.StrikeReach(fighter, action);
+        // The far bolt stops at the first block in its way; the mid lance goes through.
+        if (fighter == Fighter.Ranger && action == KeybindAction.Action2)
+            reach = _walls.Clear(from, way, reach);
+        var thrust = new Thrust(from, way, reach, action);
+        if (hit is { IsHeld: true } held)
+        {
+            thrust.EndMs = held.EndMs;
+            thrust.At = held.Position;
+        }
+
+        Tags kind = fighter == Fighter.Lancer || action == KeybindAction.Action1 ? default
+            : action == KeybindAction.Action3 ? Tags.Get<Pierce>()
+            : Tags.Get<Bolt>();
+        _entities.CreateEntity(thrust, kind);
     }
 
     private Entity FindPlayfield()

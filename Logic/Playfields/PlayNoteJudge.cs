@@ -9,13 +9,17 @@ namespace Xanadu.Logic.Playfields;
 
 /// <summary>
 /// Picks what an action key press should judge: the nearest matching note in
-/// the window. Where the player is doesn't matter yet: the spear is a look, and
-/// a tap sits where it reaches when the map is right.
+/// the window. Where the player is mostly doesn't matter: the spear is a look,
+/// and a tap sits where it reaches when the map is right. The one exception is
+/// the ranger's far bolt (Space), which a block between the body and the tap
+/// stops (the mid lance goes through).
 /// </summary>
 public sealed class PlayNoteJudge(PlayNoteContext context, PlayNoteHits hits)
 {
     private readonly ArchetypeQuery<Note> _open =
         context.Entities.Query<Note>().WithoutAnyTags(Tags.Get<NoteMissed>());
+
+    private readonly BodyBlocks _walls = new(context.Entities);
 
     /// <param name="pressMs">The song time the key went down (<see cref="Playhead.KeyMs"/>).</param>
     /// <returns>The note the press hit, or null.</returns>
@@ -33,9 +37,10 @@ public sealed class PlayNoteJudge(PlayNoteContext context, PlayNoteHits hits)
         long missWindow = (long)ScoreRules.JudgementDeviation(Judgement.Miss);
 
         CurveBody body = playfield.TryGetComponent(out CurveBody found) ? found : default;
+        bool bolt = playfield.Tags.Has<Ranger>() && action == KeybindAction.Action2;
         NearestNote nearest = _open.EachEntity(
             new NearestNote(context.Entities, view, action, playerScreen, judgedTime, missWindow,
-                body.Position, playfield.GetComponent<Playfield>(), body.Placed));
+                body.Position, playfield.GetComponent<Playfield>(), body.Placed, bolt ? _walls : null));
         if (nearest.Id == 0)
             return null;
 
@@ -67,7 +72,8 @@ public sealed class PlayNoteJudge(PlayNoteContext context, PlayNoteHits hits)
         long missWindow,
         Vector2 body,
         Playfield field,
-        bool placed) : IEachEntity<Note>
+        bool placed,
+        BodyBlocks? walls) : IEachEntity<Note>
     {
         public int Id;
         public long Offset;
@@ -88,6 +94,11 @@ public sealed class PlayNoteJudge(PlayNoteContext context, PlayNoteHits hits)
 
             // An orb is taken by a dash that reaches its head, or with the body already on the head.
             if (note.IsOrb && (!placed || !Orbs.Catches(note, judgedTime, body, PlayRules.DashDirection(action), field)))
+                return;
+
+            // A far bolt stops at the first block on its way to the tap.
+            if (walls is not null && placed && Vector2.Distance(note.Position, body) is var far and > 1f
+                && walls.Clear(body, (note.Position - body) / far, far) < far - 1f)
                 return;
 
             _bestError = error;

@@ -35,6 +35,12 @@ public static class LevelSerializer
         document.DashStops.RemoveAll(stop => stop is null);
         document.Teleporters ??= [];
         document.Teleporters.RemoveAll(teleporter => teleporter is null);
+        document.Saws ??= [];
+        document.Saws.RemoveAll(saw => saw is null);
+        document.Blocks ??= [];
+        document.Blocks.RemoveAll(block => block is null);
+        document.Spikes ??= [];
+        document.Spikes.RemoveAll(spike => spike is null);
         document.Decos ??= [];
         document.Decos.RemoveAll(deco => deco?.Xif is null);
         return document;

@@ -37,25 +37,30 @@ public static class UiTextFit
 
     /// <summary>
     /// Breaks the text into lines at spaces so each fits a box of this width; a
-    /// newline starts a new line, and a word too long for a line of its own is
-    /// cut where it runs out of room.
+    /// newline starts a new line, keeping the spaces it starts with (indented
+    /// code), and a word too long for a line of its own is cut where it runs out of room.
     /// </summary>
     public static List<string> WrapWords(string text, int fontSize, float width)
     {
         var lines = new List<string>();
         foreach (string paragraph in text.Split('\n'))
         {
-            string line = "";
-            foreach (string word in paragraph.Split(' '))
+            string words = paragraph.TrimStart(' ');
+            string line = paragraph[..(paragraph.Length - words.Length)];
+            bool empty = true;
+            foreach (string word in words.Split(' '))
             {
-                string joined = line.Length == 0 ? word : line + " " + word;
+                bool first = empty;
+                string joined = first ? line + word : line + " " + word;
+                empty = false;
                 if (Fits(joined, fontSize, width))
                 {
                     line = joined;
                     continue;
                 }
 
-                if (line.Length > 0)
+                // Only the indent so far: nothing to keep before the word's own line.
+                if (!first)
                     lines.Add(line);
                 line = word;
                 if (Fits(word, fontSize, width))

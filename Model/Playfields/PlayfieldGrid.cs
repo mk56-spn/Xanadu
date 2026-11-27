@@ -8,8 +8,8 @@ namespace Xanadu.Model.Playfields;
 /// </summary>
 public static class PlayfieldGrid
 {
-    /// <summary>Cells per axis for every <see cref="Span"/> units of field.</summary>
-    public const int Divisions = 20;
+    /// <summary>A grid cell's side, playfield units: 64, so 64 px on screen at play's default zoom (a unit is a stage pixel).</summary>
+    public const float CellSize = 64f;
 
     /// <summary>True when a playfield point is inside the field.</summary>
     public static bool IsInside(Vector2 position, Playfield playfield) =>
@@ -18,20 +18,8 @@ public static class PlayfieldGrid
         position.X <= playfield.Width &&
         position.Y <= playfield.Height;
 
-    /// <summary>
-    /// The field length that gets <see cref="Divisions"/> cells. A field up to
-    /// about this size is split into exactly that many; a bigger one gets that
-    /// many per span, so its cells stay about the same size instead of
-    /// stretching with the field.
-    /// </summary>
-    public const float Span = 1000f;
-
-    /// <summary>Cells along an axis of <paramref name="size"/> units; always even, so the centre lines are cell edges.</summary>
-    public static int DivisionsFor(int size) => Divisions * Math.Max(1, (int)MathF.Round(size / Span));
-
-    public static Vector2 Cell(Playfield playfield) => new(
-        playfield.Width / (float)DivisionsFor(playfield.Width),
-        playfield.Height / (float)DivisionsFor(playfield.Height));
+    /// <summary>The grid's cell, the same in every field: <see cref="CellSize"/> square, from the field's top-left corner.</summary>
+    public static Vector2 Cell(Playfield playfield) => new(CellSize, CellSize);
 
     /// <summary>
     /// The grid crossing nearest <paramref name="point"/>, inside the field: where
