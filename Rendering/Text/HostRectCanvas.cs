@@ -60,7 +60,7 @@ internal sealed class HostRectCanvas(HostText text) : ServerRectCanvas, IRectCan
 
         FontKind kind = bold ? FontKind.Bold : FontKind.Regular;
         Vector2 origin = Origin(bounds, text, fontSize, align, kind);
-        if (glow.Radius > 0 && glow.Color.A > 0)
+        if (glow.Radius > 0 && (glow.Color.A > 0 || UiPaint.IsPaint(glow.Color)))
             Emit(canvas, text, kind, fontSize, origin, glow.Color, glowRadius: glow.Radius, glowIntensity: glow.Intensity);
         if (outline is { } line && line.Size > 0)
             Emit(canvas, text, kind, fontSize, origin, line.Color, outline: line.Size);

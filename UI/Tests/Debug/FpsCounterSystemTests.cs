@@ -65,8 +65,9 @@ public sealed class FpsCounterSystemTests : EcsSystemTest
     [Test]
     public void BetweenStopsItBlends()
     {
-        Color middle = DebugPalette.Fps(210);
-        Color expected = DebugPalette.FpsYellow.Lerp(DebugPalette.FpsGreen, 0.5f);
+        Color middle = UiPaint.Resolve(DebugPalette.Fps(210), UiThemes.Default);
+        Color expected = UiPaint.Resolve(DebugPalette.FpsYellow, UiThemes.Default)
+            .Lerp(UiPaint.Resolve(DebugPalette.FpsGreen, UiThemes.Default), 0.5f);
 
         Assert.That(middle.IsEqualApprox(expected), Is.True);
     }

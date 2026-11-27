@@ -74,7 +74,7 @@ public sealed class SpeedGraphDrawSystem(IRectCanvas canvas, Handle target) : Qu
         Guide(0f, DebugPalette.TextDim, "0");
         foreach (float speed in FixedSpeeds)
         {
-            Color dim = DebugPalette.TextDim with { A = 0.35f };
+            Color dim = UiPaint.Faded(DebugPalette.TextDim, 0.35f);
             Guide(speed, dim, Number(speed));
             Guide(-speed, dim, Number(-speed));
         }

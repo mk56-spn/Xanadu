@@ -36,7 +36,7 @@ internal sealed class HostShapeGlow(ICanvasServer server)
     {
         if (points.Length < 2 && !(filled && points.Length >= 3))
             return;
-        if (glow.Color.A <= 0f || (strokeWidth <= 0f && !(filled && closed)))
+        if ((glow.Color.A <= 0f && !UiPaint.IsPaint(glow.Color)) || (strokeWidth <= 0f && !(filled && closed)))
             return;
 
         // The bake is kept relative to the shape's floored corner, so moving a

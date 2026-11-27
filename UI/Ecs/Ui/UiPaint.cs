@@ -30,6 +30,9 @@ public static class UiPaint
         CodeIndentGuide, CodeStrayIndent, CodeOpenChevron, CodePlain, CodeKeyword, CodeType, CodeType2, CodeType3, CodeType4,
         CodeLibraryType, CodeOwnType, CodeNamespace, CodeFunction, CodeNumber, CodeString, CodeAttribute,
         CodeLibraryAttribute, CodeComment, CodeLibraryConstant, CodeGlobal, CodeMember,
+
+        /// <summary>The debug views' colours (<see cref="DebugPalette"/>), the same under every theme.</summary>
+        DebugPanel, DebugPanelBorder, DebugTitle, DebugHeader, DebugText, DebugTextDim, DebugSelection, DebugWarning, DebugFpsGreen, DebugFpsYellow, DebugFpsOrange, DebugFpsRed, DebugControl, DebugControlText, DebugButtonFill, DebugButtonBorder, DebugContainerFill, DebugContainerBorder, DebugSelectedFill, DebugSelectedBorder, DebugHoveredFill, DebugHoveredBorder, DebugPin, DebugPinOutline, DebugPlayerHitbox, DebugBlockHitbox, DebugSpikeHitbox, DebugNoteReach, DebugHitboxFill,
         Category0,
 
         /// <summary>The surface tinted with each category, as <see cref="UiThemeRoles.CategoryTone"/> gives.</summary>
@@ -100,8 +103,10 @@ public static class UiPaint
     {
         if (!IsPaint(from) && !IsPaint(to))
             return from.Lerp(to, t);
-        if (from == to)
+        if (from == to || t <= 0f)
             return from;
+        if (t >= 1f)
+            return to;
         if (!Whole(from) || !Whole(to))
             throw new ArgumentException("only plain colours or two whole roles mix");
         return new Color(from.R, to.R, Math.Clamp(t, 0f, 1f), -4f);
@@ -175,6 +180,7 @@ public static class UiPaint
         Slot.Backdrop => t.Backdrop,
         Slot.Greyed => t.Greyed,
         >= Slot.CodeBackground and <= Slot.CodeMember => t.Code.InOrder()[slot - Slot.CodeBackground],
+        >= Slot.DebugPanel and <= Slot.DebugHitboxFill => DebugColours.InOrder[slot - Slot.DebugPanel],
         >= Slot.CategoryTone0 => t.CategoryTone(slot - Slot.CategoryTone0).Fill,
         _ => t.Category(slot - Slot.Category0),
     };
