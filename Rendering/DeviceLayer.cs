@@ -66,12 +66,15 @@ internal static unsafe class DeviceLayer
     public static bool Addresses => Active && _addresses() != 0;
 
     /// <summary>
-    /// Once the device is made: stacks compile their lists as pointers when buffers have addresses
-    /// (<see cref="ListReach"/>), and the report prints when asked for (<c>XANADU_DEVICE_LAYER=1</c>).
+    /// Once the device is made: stops unless buffers have addresses, since every stack reaches its lists by pointer
+    /// (<see cref="ListReach"/>) and binds none; then the report prints when asked for (<c>XANADU_DEVICE_LAYER=1</c>).
     /// </summary>
     public static void Announce()
     {
-        ListReach.On = Addresses;
+        if (!Addresses)
+            throw new InvalidOperationException(Active
+                ? "The device layer is loaded but buffers have no addresses: this GPU or driver lacks bufferDeviceAddress (Vulkan 1.2), which every stack needs."
+                : "The device layer isn't in the device chain: every stack reaches its lists through it (Docs/host.md §6, the device layer). Check External/fetch-moonlibs.sh ran and the layer built.");
         if (!_print)
             return;
         Console.WriteLine(Active ? "Device layer:\n  " + Report.TrimEnd().Replace("\n", "\n  ") : "Device layer: not in the device chain");

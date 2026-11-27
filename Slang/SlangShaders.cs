@@ -287,10 +287,10 @@ public static partial class SlangShaders
             throw new InvalidOperationException(
                 $"{name}: expected {globalsAt} samplers before the globals but the shader has {fragment.Samplers.Length}; declare textures as [[vk::binding(n, 2)]] from 3 up, with no gaps.");
         CheckDeclared(name, fragment, 2, globalsAt);
-        CheckStageBuffers(name, "shade", Bound(own, buffers, reached), build, buffers);
+        CheckStageBuffers(name, "shade", own, build, buffers);
         CheckNoImages(name, "shade", build, fragment, 2);
 
-        return new CompiledShader(fragment.Spirv, fragment.Samplers, fragment.UniformBuffers, fragment.Params, fragment.ParamsSize, Bound(own, buffers, reached))
+        return new CompiledShader(fragment.Spirv, fragment.Samplers, fragment.UniformBuffers, fragment.Params, fragment.ParamsSize, own)
         {
             Reached = reached,
             ReadsDepth = SpirvScan.Binds(fragment.Spirv, 2, FragmentDepth),
@@ -325,14 +325,14 @@ public static partial class SlangShaders
         (CompiledShader compiled, int[] buffers, bool reached) = Placed(build, source, 0, 1 + own, (placed, more) => CompileWrapped(
             WrapVertex(name, placed), "xanaduVertex", "vertex", 0, 1,
             [.. GlobalDefines(1, 0), $"XANADU_FRAME_BINDING={VertexFrameSlot}", "XANADU_FRAME_SET=1", "XANADU_DEPTH_BINDING=0", "XANADU_DEPTH_SET=0", .. more]));
-        CheckStageBuffers(name, "deform", Bound(own, buffers, reached), build, buffers);
+        CheckStageBuffers(name, "deform", own, build, buffers);
         CheckNoImages(name, "deform", build, compiled, 0);
         if (SpirvScan.BindsSet(compiled.Spirv, 2) || SpirvScan.BindsSet(compiled.Spirv, 3))
             throw new InvalidOperationException(
                 $"{name}: deform can't read textures (sampleItem, sampleScreen or the effect's own); only shade can, and both can read sampleDepth.");
         CheckDeclared(name, compiled, 0, 1);
         DeformGrid.Check(name, source, build);
-        return new CompiledShader(compiled.Spirv, compiled.Samplers, compiled.UniformBuffers, compiled.Params, compiled.ParamsSize, Bound(own, buffers, reached))
+        return new CompiledShader(compiled.Spirv, compiled.Samplers, compiled.UniformBuffers, compiled.Params, compiled.ParamsSize, own)
         {
             Reached = reached,
             ReadsDepth = SpirvScan.Binds(compiled.Spirv, 0, 0),

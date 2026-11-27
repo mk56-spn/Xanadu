@@ -718,6 +718,10 @@ both go in the chain through `VulkanLayerChain`, since .NET doesn't see what lib
 **Checked:** song select draws as before with both layers in; Slang (2026.17) compiles `Ptr<T>` lists with 64-bit and
 float atomics through them.
 
+**Required since 2026-11-27:** the host stops at start-up without the layer or without buffer addresses
+(`DeviceLayer.Announce`); stacks always reach their lists by pointer and the bound path is gone, so a pass can touch
+as many lists as its stack has (64) and only dependencies decide where passes split.
+
 **Graph lists as pointers (built 2026-11-26).** With buffer addresses (`DeviceLayer.Announce` sets `ListReach.On`),
 xanadu.store's `List<T>` is `Ptr<T>` under `XANADU_LIST_POINTERS`, else a bound `RWStructuredBuffer<T,
 ScalarDataLayout>`: one scalar layout both ways. A pointer takes no methods, so counting is free functions

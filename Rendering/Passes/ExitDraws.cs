@@ -84,7 +84,7 @@ internal sealed class ExitDraws(GraphicsDevice device, FrameTargets targets, Can
         // After the globals: the graph's buffers it reads.
         Buffer[]? built = effect.Compiled.Build is null ? null : materials.Built(step.Material);
         if (effect.Compiled.StorageBuffers > 0)
-            pass.BindFragmentStorageBuffers(globals.Bound(effect.Compiled, built));
+            pass.BindFragmentStorageBuffers(globals.Bound(effect.Compiled));
         ListAddresses.Fragment(commands, effect.Compiled, built);
         if (effect.Compiled.ParamsSize > 0)
             ShaderParams.Push(commands, effect.Compiled, step.Material, step.Values);
@@ -108,7 +108,7 @@ internal sealed class ExitDraws(GraphicsDevice device, FrameTargets targets, Can
             if (vertex.Samplers.Length > 0)
                 pass.BindVertexSamplers(new TextureSamplerBinding(targets.DepthRead, device.PointSampler));
             if (vertex.StorageBuffers > 0)
-                pass.BindVertexStorageBuffers(globals.Bound(vertex, built));
+                pass.BindVertexStorageBuffers(globals.Bound(vertex));
             ListAddresses.Vertex(commands, vertex, built);
             if (vertex.ParamsSize > 0)
                 ShaderParams.Push(commands, vertex, step.Material, step.Values, stage: ParamsStage.Vertex);

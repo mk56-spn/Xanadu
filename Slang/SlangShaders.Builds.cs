@@ -93,9 +93,9 @@ public static partial class SlangShaders
     }
 
     /// <summary>
-    /// One stage compiled with the stack's buffers placed in <paramref name="set"/> from
-    /// <paramref name="first"/>: only the ones it reads, in their order; or, when it reads any and
-    /// <see cref="ListReach.On"/>, none placed and every list reached through its pointer (<c>Reached</c>).
+    /// One stage compiled against the stack's buffers: found bound in <paramref name="set"/> from <paramref name="first"/>
+    /// (which it reads, and how), then, when it reads any, compiled again with none bound and every list reached
+    /// through its pointer (<c>Reached</c>).
     /// <paramref name="compile"/> takes the body and the defines to add. Without a BUILD brick, just compiled.
     /// </summary>
     private static (CompiledShader Shader, int[] Used, bool Reached) Placed(StackBuild? build, string source, int set, int first,
@@ -124,18 +124,11 @@ public static partial class SlangShaders
                 used, seen, true);
         }
 
-        if (used.Length != count)
-            shader = compile(build.Rewrite(source, set, k => Array.IndexOf(used, k) is var at and >= 0 ? first + at : Unplaced + k), []);
-        int[] coherent = [.. used.Select((k, at) => (k, at)).Where(pair => build.Buffers[pair.k].Coherent).Select(pair => first + pair.at)];
-        shader = SpirvCoherence.Applied(shader, set, coherent);
-        return (shader, used, [.. used.Select((_, at) => SpirvScan.Access(shader.Spirv, set, first + at))], false);
+        return (compile(build.Rewrite(source, set, k => Unplaced + k), []), [], [], false);
     }
 
-    /// <summary>Storage buffers a stage binds: its <paramref name="own"/>, then the lists it reads unless it reaches them.</summary>
-    private static int Bound(int own, int[] used, bool reached) => own + (reached ? 0 : used.Length);
-
-    /// <summary>Whether a stage reading <paramref name="used"/> reaches its lists through pointers.</summary>
-    private static bool Reaches(int[] used) => ListReach.On && used.Length > 0;
+    /// <summary>Whether a stage reading <paramref name="used"/> reaches its lists through pointers: whenever it reads any (the device layer is required).</summary>
+    private static bool Reaches(int[] used) => used.Length > 0;
 
     /// <summary>
     /// A stage compiled with its lists as pointers (<paramref name="reached"/>): its loads and stores made coherent when any
@@ -209,9 +202,6 @@ public static partial class SlangShaders
                 if (!build.Images[image].Size.Fixed && !build.Images[image].Screen)
                     throw new InvalidOperationException(
                         $"{Where(name, source, pass.Start)}: error: {pass.Name} runs once for the material, and {build.Images[image].Name} is sized by each item's box; give it a fixed size ([Size(w, h)]) to make it the material's, or touch it from a [Pixels] pass or a [Draw].");
-            if (used.Length > MaxStageBuffers && !Reaches(used))
-                throw new InvalidOperationException(
-                    $"{Where(name, source, pass.Start)}: error: {pass.Name} writes {used.Length} buffers; SDL_GPU binds {MaxStageBuffers} a pass (without the device layer, which reaches them by pointer). Share a buffer between arrays.");
             passes[p] = new CompiledPass(Named(build, p),
                 new CompiledShader(compute.Spirv, compute.Samplers, compute.UniformBuffers, compute.Params, compute.ParamsSize,
                     storageBuffers: Globals.Count) { Reached = Reaches(used) },

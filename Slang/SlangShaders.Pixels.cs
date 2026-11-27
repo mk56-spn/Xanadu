@@ -29,7 +29,7 @@ public static partial class SlangShaders
     /// <see cref="PlacedPass(string, string, StackBuild, Func{string, string[], CompiledShader})"/>, and with
     /// <paramref name="samplers"/> at 0 or more, the float4 images its code reads through <c>sampled</c> given samplers in
     /// set 0 from that binding, in order; <paramref name="compile"/> is told how many, so the globals go after them, and
-    /// the defines to add. A pass touching any list with <see cref="ListReach.On"/> reaches every list through its pointer
+    /// the defines to add. A pass touching any list reaches every list through its pointer
     /// (its shader <see cref="CompiledShader.Reached"/>) and binds only its images.
     /// </summary>
     private static (CompiledShader Shader, int[] Images, int[] Buffers, GraphAccess[] Access, int[] Sampled) PlacedPass(
@@ -44,7 +44,6 @@ public static partial class SlangShaders
         foreach (int k in sampled.Intersect(usedImages))
             throw new InvalidOperationException(
                 $"{name}: a pass reads {build.Images[k].Name} through sampled() and touches it as an image too; a texture is one or the other within a pass.");
-        int first = usedImages.Length;
         Func<int, int> placedImage = k => Array.IndexOf(usedImages, k) is var at and >= 0 ? at : StackBuild.UnplacedImage + k;
         Func<int, int>? placedSampler = unplacedSamplers is null ? null
             : k => Array.IndexOf(sampled, k) is var at and >= 0 ? samplers + at : StackBuild.UnplacedSampler + k;
@@ -58,15 +57,9 @@ public static partial class SlangShaders
             return (Reached(build, used, shader, reached), usedImages, used, seen, sampled);
         }
 
-        if (usedImages.Length != images || used.Length != buffers || sampled.Length > 0)
-            shader = compile(build.Rewrite(source, 1, k => Array.IndexOf(used, k) is var at and >= 0 ? first + at : Unplaced + k,
-                placedImage, sampled: placedSampler), sampled.Length, []);
-        int[] coherent = [.. used.Select((k, at) => (k, at)).Where(pair => build.Buffers[pair.k].Coherent).Select(pair => first + pair.at)];
-        shader = SpirvCoherence.Applied(shader, 1, coherent);
-        if (used.Length > MaxStageBuffers)
-            throw new InvalidOperationException(
-                $"{name}: a pass touches {used.Length} buffers; SDL_GPU binds {MaxStageBuffers} a pass (without the device layer, which reaches them by pointer).");
-        return (shader, usedImages, used, [.. used.Select((_, at) => SpirvScan.Access(shader.Spirv, 1, first + at))], sampled);
+        if (usedImages.Length != images || sampled.Length > 0)
+            shader = compile(build.Rewrite(source, 1, k => Unplaced + k, placedImage, sampled: placedSampler), sampled.Length, []);
+        return (shader, usedImages, used, [], sampled);
     }
 
     /// <summary>Throws when a stage that isn't a pass touches one of the graph's images: only passes read and write them.</summary>

@@ -112,18 +112,6 @@ public sealed class StackLibraryTests
     }
 
     [Test]
-    public void CoherentBuffersStayCoherentWhenLentToALibrary()
-    {
-        CompiledBuild build = Compiled();
-        CompiledPass refit = build.Passes.Single(pass => pass.Name == "bvh.refit");
-
-        int nodes = System.Array.IndexOf(refit.Buffers, Buffer(build, "nodes"));
-        int parents = System.Array.IndexOf(refit.Buffers, Buffer(build, "parents"));
-        Assert.That(Coherent(refit.Shader.Spirv, 1, nodes), Is.True);
-        Assert.That(Coherent(refit.Shader.Spirv, 1, parents), Is.False);
-    }
-
-    [Test]
     public void LendingABufferOfTheWrongTypeIsRefusedWhereItIs()
     {
         string wrong = Tree.Replace("bvh.tree(n, keys, nodes,", "bvh.tree(n, nodes, nodes,");
@@ -150,27 +138,5 @@ public sealed class StackLibraryTests
         Assert.That(prepared, Does.Not.Contain("[Pass").And.Not.Contain("[Schedule").And.Not.Contain("p(n)"));
         Assert.That(prepared.Split('\n').ToList().IndexOf("int after;"), Is.EqualTo(8));
         Assert.That(StackLibrary.Of("m", module)!.Schedules.Single().Name, Is.EqualTo("s"));
-    }
-
-    /// <summary>Whether the variable at this set and binding is decorated Coherent.</summary>
-    private static bool Coherent(byte[] code, int set, int binding)
-    {
-        uint[] words = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(code).ToArray();
-        var sets = new Dictionary<uint, uint>();
-        var bindings = new Dictionary<uint, uint>();
-        var coherent = new HashSet<uint>();
-        for (int i = 5; i < words.Length; i += (int)(words[i] >> 16))
-        {
-            if ((words[i] & 0xFFFF) != 71)
-                continue;
-            if (words[i + 2] == 23)
-                coherent.Add(words[i + 1]);
-            else if (words[i + 2] == 34)
-                sets[words[i + 1]] = words[i + 3];
-            else if (words[i + 2] == 33)
-                bindings[words[i + 1]] = words[i + 3];
-        }
-
-        return bindings.Any(pair => pair.Value == binding && sets.GetValueOrDefault(pair.Key) == set && coherent.Contains(pair.Key));
     }
 }

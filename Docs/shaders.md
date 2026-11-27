@@ -1698,11 +1698,11 @@ void build()
   call passes uints to the parameters after `i` (`smooth(k & 1)`).
 - Passes see the uniforms, the globals (§19), `time` and an UPDATE brick's
   `state`. UPDATE and STEP run before BUILD and can't read its buffers.
-- **Limits:** a pass writes at most 8 buffers, and deform and shade read at
-  most 8 storage buffers each, counting the library's globals (4 now), kept
-  state and a pool's items. Past that the compile says so: share a buffer
-  between arrays (`Lab/bvh_march` keeps two arrays in each half of `keys`).
-  A frame runs at most 1,024 passes; a buffer takes at most 256 MB.
+- **Limits:** a stack keeps at most 64 lists, every one reached by pointer
+  through the device layer (required since 2026-11-27), so no stage binds them
+  and SDL_GPU's 8 storage buffers a stage count only the library's globals.
+  A pass touches at most 8 images. A frame runs at most 1,024 passes; a buffer
+  takes at most 256 MB.
 - **Drawing many from a build:** a `[Draw(…, copies: name)]` draws once per
   copy, the count read on the GPU from `name` (a `Counter`, or a block's
   `[Copies]` part such as `Pool.alive`), so it never comes back to the CPU. The

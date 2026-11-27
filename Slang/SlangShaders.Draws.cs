@@ -93,9 +93,7 @@ public static partial class SlangShaders
         bool vertexReached = Reaches(vertexBuffers);
         if (vertexReached)
             vertex = Reached(build, vertexBuffers, vertex, Vertex(build.Rewrite(source, 0, k => Unplaced + k, reach: 1), [ListReach.Define]));
-        else if (vertexBuffers.Length > 0)
-            vertex = Vertex(build.Rewrite(source, 0, k => Array.IndexOf(vertexBuffers, k) is var at and >= 0 ? 1 + Globals.Count + at : Unplaced + k));
-        CheckStageBuffers(name, pass.Name, Bound(Globals.Count, vertexBuffers, vertexReached), build, vertexBuffers);
+        CheckStageBuffers(name, pass.Name, Globals.Count, build, vertexBuffers);
         CheckDeclared(name, vertex, 0, 1);
         if (SpirvScan.BindsSet(vertex.Spirv, 2) || SpirvScan.BindsSet(vertex.Spirv, 3) || SpirvScan.Binds(vertex.Spirv, 0, 0))
             throw new InvalidOperationException($"{Where(name, source, pass.Start)}: error: a draw's {pass.Name} can't read textures or the depth.");
@@ -112,9 +110,8 @@ public static partial class SlangShaders
         bool fragmentReached = Reaches(fragmentBuffers);
         if (reads.Length > 0 || fragmentBuffers.Length > 0)
         {
-            int buffersAt = globalsAt + reads.Length + Globals.Count;
             CompiledShader scanned = fragment;
-            fragment = Fragment(build.Rewrite(source, 2, k => fragmentReached ? Unplaced + k : Array.IndexOf(fragmentBuffers, k) is var at and >= 0 ? buffersAt + at : Unplaced + k,
+            fragment = Fragment(build.Rewrite(source, 2, k => Unplaced + k,
                 k => Array.IndexOf(reads, k) is var at and >= 0 ? globalsAt + at : StackBuild.UnplacedImage + k, imageSet: 2, reach: fragmentReached ? 3 : null),
                 globalsAt + reads.Length, fragmentReached ? [ListReach.Define] : null);
             if (fragmentReached)
@@ -127,16 +124,16 @@ public static partial class SlangShaders
                         $"{Where(name, source, shadeAt.Index)}: error: {pass.Name} draws into {build.Images[target].Name}, so its {shade} can't read it too.");
         }
 
-        CheckStageBuffers(name, shade, Bound(Globals.Count, fragmentBuffers, fragmentReached), build, fragmentBuffers);
+        CheckStageBuffers(name, shade, Globals.Count, build, fragmentBuffers);
         CheckDeclared(name, fragment, 2, globalsAt + reads.Length);
         if (SpirvScan.Binds(fragment.Spirv, 2, 1) || SpirvScan.Binds(fragment.Spirv, 2, FragmentDepth))
             throw new InvalidOperationException($"{Where(name, source, shadeAt.Index)}: error: a draw's {shade} can't read the screen or the depth yet.");
 
         var drawn = new CompiledDraw(
             new CompiledShader(vertex.Spirv, vertex.Samplers, vertex.UniformBuffers, vertex.Params, vertex.ParamsSize,
-                Bound(Globals.Count, vertexBuffers, vertexReached)) { StackBuffers = vertexBuffers, Reached = vertexReached },
+                Globals.Count) { StackBuffers = vertexBuffers, Reached = vertexReached },
             new CompiledShader(fragment.Spirv, fragment.Samplers, fragment.UniformBuffers, fragment.Params, fragment.ParamsSize,
-                Bound(Globals.Count, fragmentBuffers, fragmentReached)) { StackBuffers = fragmentBuffers, Reached = fragmentReached },
+                Globals.Count) { StackBuffers = fragmentBuffers, Reached = fragmentReached },
             across, down) { Reads = reads, CopiesBuffer = pass.CopiesBuffer, CopiesAt = pass.CopiesAt, Translucent = pass.Translucent, Blend = pass.Blend, CoversBox = pass.CoversBox,
             Opaque = pass.Opaque, OrderDepth = pass.OrderDepth, Mesh = pass.Mesh is not null, Task = pass.Mesh?.Task is not null };
         return new CompiledPass(Named(build, p), drawn.Fragment, [], 1, []) { Drawn = drawn };

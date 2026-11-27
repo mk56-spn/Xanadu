@@ -32,7 +32,7 @@ internal sealed class ComputeNodes(GraphicsDevice device, FrameTargets targets, 
         });
         if (pass.Shader.ParamsSize > 0 && pass.Shader.UniformBuffers > 1)
             ShaderParams.Push(commands, pass.Shader, material, null, stage: ParamsStage.Compute);
-        ComputePass compute = Begin(commands, shared ?? [], pass.Images, kept.Buffers, pass.Buffers, effect.Passes[call.Pass]!, pass.Shader);
+        ComputePass compute = Begin(commands, shared ?? [], pass.Images, kept.Buffers, effect.Passes[call.Pass]!, pass.Shader);
         compute.Dispatch(Math.Min(call.Groups, 65535u), 1, 1);
         commands.EndComputePass(compute);
     }
@@ -59,7 +59,7 @@ internal sealed class ComputeNodes(GraphicsDevice device, FrameTargets targets, 
 
         if (valued is not null)
             ShaderParams.Push(commands, valued, material, null, stage: ParamsStage.Compute);
-        ComputePass compute = Begin(commands, [], [], kept.Buffers, [], effect.Passes[call.Pass]!, reaching ?? build.Passes[call.Pass].Shader);
+        ComputePass compute = Begin(commands, [], [], kept.Buffers, effect.Passes[call.Pass]!, reaching ?? build.Passes[call.Pass].Shader);
         ulong at = DeviceLayer.Address(kept.Buffers[call.Commands]);
         uint most = (uint)((build.Shape.Buffers[call.Commands].Count - BuildPicked.Header) / BuildPicked.Stride);
         DeviceLayer.Generate(commands, compute, pipelines, at + BuildPicked.Header * sizeof(uint), at, most);
@@ -77,7 +77,7 @@ internal sealed class ComputeNodes(GraphicsDevice device, FrameTargets targets, 
         using GpuScope scope = commands.Scope(pass.Name);
         (uint width, uint height) = pass.OverImage < 0 ? ((uint)set.Box.Width, (uint)set.Box.Height) : set.Extents[pass.OverImage];
         PushBox(commands, pass.Shader, step, rest, set.Box, dt, time, pass.OverImage < 0 ? Vector2.One : set.Stretch(pass.OverImage));
-        ComputePass compute = Begin(commands, set.Images, pass.Images, kept.Buffers, pass.Buffers, effect.Passes[call.Pass]!, pass.Shader);
+        ComputePass compute = Begin(commands, set.Images, pass.Images, kept.Buffers, effect.Passes[call.Pass]!, pass.Shader);
         // The canvas so far: its depth and the screen copy, fresh when the pass reads them (it then runs mid-frame); then
         // the images it reads through sampled(), filtered by the GPU.
         Span<TextureSamplerBinding> samplers = stackalloc TextureSamplerBinding[SlangShaders.PixelSamplers + pass.Sampled.Length];
@@ -105,19 +105,16 @@ internal sealed class ComputeNodes(GraphicsDevice device, FrameTargets targets, 
         }, 2);
     }
 
-    /// <summary>A pass begun with the images and buffers it touches read-write (or its lists' addresses), and the globals read-only.</summary>
-    private ComputePass Begin(CommandBuffer commands, Texture?[] images, int[] imagePlaces, Buffer[] buffers, int[] bufferPlaces,
+    /// <summary>A pass begun with the images it touches read-write, its lists' addresses, and the globals read-only.</summary>
+    private ComputePass Begin(CommandBuffer commands, Texture?[] images, int[] imagePlaces, Buffer[] buffers,
         ComputePipeline pipeline, CompiledShader shader)
     {
         Span<StorageTextureReadWriteBinding> writtenImages = stackalloc StorageTextureReadWriteBinding[imagePlaces.Length];
         for (int k = 0; k < writtenImages.Length; k++)
             writtenImages[k] = new StorageTextureReadWriteBinding(images[imagePlaces[k]]!);
-        // A pass reaching its lists through pointers binds none of them: their addresses go in as a uniform.
-        Span<StorageBufferReadWriteBinding> writes = stackalloc StorageBufferReadWriteBinding[shader.Reached ? 0 : bufferPlaces.Length];
-        for (int k = 0; k < writes.Length; k++)
-            writes[k] = new StorageBufferReadWriteBinding(buffers[bufferPlaces[k]], cycle: false);
+        // Lists are reached through pointers, never bound: their addresses go in as a uniform.
         ListAddresses.Compute(commands, shader, buffers);
-        ComputePass compute = commands.BeginComputePass(writtenImages, writes);
+        ComputePass compute = commands.BeginComputePass(writtenImages, []);
         compute.BindComputePipeline(pipeline);
         if (shader.StorageBuffers > 0)
             compute.BindStorageBuffers(globals.Bound(shader.StorageBuffers));

@@ -5,7 +5,7 @@ namespace Xanadu.Slang;
 /// list a stage declares is a property returning a <c>Ptr&lt;T&gt;</c> (xanadu.store's <c>List&lt;T&gt;</c> under
 /// <see cref="Define"/>) from its address in one uniform block at <see cref="Slot"/>, so a stage binds none of them
 /// and SDL_GPU's 8 storage buffers a pass stop counting lists. The host pushes every list's address in
-/// <see cref="StackBuild.Buffers"/> order, as a ulong each.
+/// <see cref="StackBuild.Buffers"/> order, as a ulong each. Always: the device layer is required (Docs/host.md).
 /// </summary>
 public static class ListReach
 {
@@ -17,9 +17,6 @@ public static class ListReach
 
     /// <summary>The define that makes xanadu.store's List&lt;T&gt; a pointer.</summary>
     public const string Define = "XANADU_LIST_POINTERS=1";
-
-    /// <summary>Whether stacks compile their lists as pointers: set by the host once the device layer gives buffers addresses.</summary>
-    public static bool On { get; set; }
 
     /// <summary>The addresses' block and the function reading list k's: one line, for the first declaration to carry.</summary>
     public static string Block(int lists, int set) =>

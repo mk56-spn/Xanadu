@@ -146,7 +146,7 @@ internal sealed class ImageDraws(GraphicsDevice device, FrameTargets targets, Gl
             Shift = shift, Origin = origin, Slice = slice, Corner = quad.Corner, XAxis = quad.XAxis, YAxis = quad.YAxis,
         }, SlangShaders.DrawBoxSlot);
         if (draw.Vertex.StorageBuffers > 0)
-            pass.BindVertexStorageBuffers(globals.Bound(draw.Vertex, kept.Buffers));
+            pass.BindVertexStorageBuffers(globals.Bound(draw.Vertex));
         ListAddresses.Vertex(commands, draw.Vertex, kept.Buffers);
         ListAddresses.Fragment(commands, draw.Fragment, kept.Buffers);
         // Every sampler sees white but the shade's own a host hands it (the canvas's run textures), from 3 on.
@@ -168,6 +168,6 @@ internal sealed class ImageDraws(GraphicsDevice device, FrameTargets targets, Gl
         }
 
         if (draw.Fragment.StorageBuffers > 0)
-            pass.BindFragmentStorageBuffers(globals.Bound(draw.Fragment, kept.Buffers));
+            pass.BindFragmentStorageBuffers(globals.Bound(draw.Fragment));
     }
 }
