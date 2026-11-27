@@ -1,6 +1,5 @@
 using Friflo.Engine.ECS;
 using Xanadu.Core;
-using Xanadu.Core.Theme;
 using Xanadu.Model.Animator;
 using Xanadu.Model.Animator.Intents;
 using Xanadu.Ui.Ecs.Ui;
@@ -30,7 +29,7 @@ public static partial class AnimatorLayout
         IconAction(ui, "PL", "play", new StartPlaying(), transport);
         IconAction(ui, "ST", "stop", new StopPlaying(), transport);
         Entity autoKey = ui.Button("AUTO KEY", new Vector2(84, h), fontSize: UiTheme.SmallFontSize);
-        autoKey.AddComponent(new Toggle("AUTO KEY", "AUTO KEY", false, Palette.Warning));
+        autoKey.AddComponent(new Toggle("AUTO KEY", "AUTO KEY", false, UiRole.Warn));
         autoKey.AddComponent(new Switches(AnimatorModeTags.Of(AnimatorMode.AutoKey)));
         AnimatorTooltips.Attach(autoKey, new ToggleMode(AnimatorMode.AutoKey));
         ui.End();

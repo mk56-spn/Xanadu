@@ -86,7 +86,7 @@ public sealed class UiTabSystemTests
         Frame();
         Click(1);
 
-        Assert.That(_buttons[1].GetComponent<FillColor>().Value, Is.EqualTo(_strip.GetComponent<UiTabs>().OnColor));
-        Assert.That(_buttons[0].GetComponent<FillColor>().Value, Is.EqualTo(_strip.GetComponent<UiTabs>().OffColor));
+        Assert.That(_buttons[1].Tags.Has<Picked>(), Is.True);
+        Assert.That(_buttons[0].Tags.Has<Picked>(), Is.False);
     }
 }

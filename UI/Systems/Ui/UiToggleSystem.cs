@@ -47,7 +47,8 @@ public sealed class ToggleSystem : QuerySystem<Toggle, Text>
 
             if (entity.Tags.Has<ButtonVisual>())
             {
-                UiText.SetFill(entity, toggle.Value ? toggle.OnColor : toggle.OffColor, Buffer);
+                UiText.SetFill(entity, toggle.Value && toggle.OnColor is { } on ? on : UiRole.Secondary, Buffer);
+                UiPaint.Pick(entity, toggle.Value && toggle.OnColor is null, Buffer);
             }
         }
     }

@@ -32,7 +32,7 @@ public sealed class UiTabSystem : QuerySystem<UiTabs>
             {
                 Place(tabs.Bodies[i], tabs.BodyCenter);
                 UiLayout.SetHidden(tabs.Bodies[i], !strip.Enabled || i != tabs.Selected);
-                Tint(tabs.Buttons[i], i == tabs.Selected ? tabs.OnColor : tabs.OffColor);
+                Tint(tabs.Buttons[i], i == tabs.Selected);
                 tabs = ref strip.GetComponent<UiTabs>();
             }
         }
@@ -48,11 +48,12 @@ public sealed class UiTabSystem : QuerySystem<UiTabs>
             body.AddTag<Dirty>();
     }
 
-    private static void Tint(Entity button, Color normal)
+    private static void Tint(Entity button, bool selected)
     {
         if (button.IsNull || !button.Tags.Has<ButtonVisual>())
             return;
 
-        UiText.SetFill(button, normal);
+        UiText.SetFill(button, UiRole.Secondary);
+        UiPaint.Pick(button, selected);
     }
 }

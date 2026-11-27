@@ -1,23 +1,19 @@
 using System.Runtime.CompilerServices;
 using Friflo.Engine.ECS;
-using Xanadu.Core.Theme;
 
 namespace Xanadu.Ui.Ecs.Ui;
 
-/// <summary>Clickable boolean toggle with configurable on/off labels and colors.</summary>
-public struct Toggle(
-    string onText,
-    string offText,
-    bool value,
-    Color? onColor = null,
-    Color? offColor = null) : IComponent
+/// <summary>
+/// Clickable boolean toggle with on/off labels. Off it is a secondary action; on it is picked (the theme's chosen
+/// tone, on the GPU), or filled with <see cref="OnColor"/> when it has one, for an on that means something else.
+/// </summary>
+public struct Toggle(string onText, string offText, bool value, Color? onColor = null) : IComponent
 {
     public string OnText = onText;
     public string OffText = offText;
     public bool Value = value;
     public bool Held = false;
-    public Color OnColor = onColor ?? Palette.Primary;
-    public Color OffColor = offColor ?? Palette.Muted;
+    public Color? OnColor = onColor;
 }
 
 /// <summary>Listening to a toggle through the store's native component events.</summary>

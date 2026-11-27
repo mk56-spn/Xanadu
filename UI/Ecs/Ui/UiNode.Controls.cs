@@ -98,7 +98,7 @@ public readonly partial struct UiNode
     public UiNode ToggleButton(string on, string off, bool value, int type = UiType.Caption) =>
         Button(value ? on : off, type)
             .Height(ControlHeight(type))
-            .With(new Toggle(on, off, value, Roles.Chosen.Fill, Roles.Secondary.Fill));
+            .With(new Toggle(on, off, value));
 
     /// <summary>
     /// A pick of one of <paramref name="names"/>: a dropdown whose button reads
