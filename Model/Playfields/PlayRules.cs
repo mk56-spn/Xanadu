@@ -95,7 +95,10 @@ public static class PlayRules
     };
 
     /// <summary>How far the body's spear pokes, playfield units from the body's centre to its tip.</summary>
-    public const float SpearReach = 200f;
+    public const float SpearReach = 250f;
+
+    /// <summary>How far the spear's butt sticks out behind the body's centre, playfield units.</summary>
+    public const float SpearBack = 100f;
 
     /// <summary>
     /// The way an action key pokes the spear, unit length (y points down),
