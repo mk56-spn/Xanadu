@@ -11,11 +11,11 @@
 // The walks work through each row's children together (children.slang), so a list of thousands costs little more
 // than a short one.
 //
-// It writes `laidBoxes` and `laidPositions`, which nothing draws with yet: `checkLayout` compares them with the CPU's.
+// It writes `laidBoxes` and `laidPositions` (rows.slang): what every row is drawn in and hit in, read back to the CPU.
 
 // ---- What the UI says about layout (UI/Systems/Rendering/UiMirrored.cs) -----------------------------------------
 
-static const uint IsContainer = 1, Horizontal = 2, Grid = 4, AutoWidth = 8, AutoHeight = 16;
+static const uint IsContainer = 1, Horizontal = 2, Grid = 4, AutoWidth = 8, AutoHeight = 16, KeepsTop = 32, KeepsLeft = 64;
 static const uint AlignStart = 0, AlignCenter = 1, AlignEnd = 2, AlignStretch = 3;
 
 /// UiContainer: how a container lays out its children.
@@ -35,6 +35,8 @@ struct Container
     bool isHorizontal() { return (flags & Horizontal) != 0; }
     bool fitsWidth() { return (flags & AutoWidth) != 0; }
     bool fitsHeight() { return (flags & AutoHeight) != 0; }
+    bool keepsTop() { return (flags & KeepsTop) != 0; }
+    bool keepsLeft() { return (flags & KeepsLeft) != 0; }
 
     /// A size's length along its direction, and across it.
     float along(float2 size) { return isHorizontal() ? size.x : size.y; }
@@ -102,22 +104,17 @@ typealias IgnoresLayout = uint;
 
 /// The size a row asks its parent for.
 typealias Asked = float2;
-/// Its box, and its place in its parent, as layout leaves them.
-typealias LaidBox = Rectangle;
-typealias LaidPosition = float2;
 
 List<Asked> asked;
-List<LaidBox> laidBoxes;
-List<LaidPosition> laidPositions;
 
 // ---- measure: sizes, from the leaves up ---------------------------------------------------------------------------
 
 /// What each row asks its parent for: its natural size, or the box it was drawn at, held inside its min and max. An
 /// auto-sized container with no children asks for its padding alone; one with children is measured next.
 [System]
-void askNaturally(Row row, Container container, Flex flex, DrawnBox drawn, out Asked size)
+void askNaturally(Row row, Container container, Flex flex, Rectangle asks, out Asked size)
 {
-    size = flex.exists() ? flex.natural : drawn.size();
+    size = flex.exists() ? flex.natural : asks.size();
     if (fitsContent(container) && childCount(row) == 0)
         size = fitted(container, size, float2(0, 0));
     if (flex.exists())
@@ -198,7 +195,7 @@ float2 roomFor(Row child, float2 size, Container stack)
 void placeTops(Row row, Container container, Position at, Asked size, out LaidBox box, out LaidPosition place)
 {
     box = ownBox(row, container, size);
-    place = parentOf(row) == NoSlot ? at : row.Get<LaidPosition>();
+    place = parentOf(row) == NoSlot ? keptEdges(row, container, at, box) : row.Get<LaidPosition>();
 }
 
 /// Every row's children get their boxes and places: in a stack or grid, its own way; any other keeps the size it asks
@@ -216,8 +213,20 @@ void arrange(Container container, LaidBox box, Scroll scroll, Children children)
         hang(box, scroll.offset, children);
 }
 
-/// The box a row has when no stack sizes it: as drawn, or round the size it asks for when it fits its content.
-Rectangle ownBox(Row row, Container container, float2 size) { return fitsContent(container) ? centred(size) : row.Get<DrawnBox>(); }
+/// The box a row has when no stack sizes it: as the UI says, or round the size it asks for when it fits its content.
+Rectangle ownBox(Row row, Container container, float2 size) { return fitsContent(container) ? centred(size) : row.Get<Rectangle>(); }
+
+/// Where a row its position puts sits: there, but an auto-sized container that keeps its top (or left) edge moves so
+/// that edge stays where the box the UI gave it has it, however it grows.
+float2 keptEdges(Row row, Container container, float2 at, Rectangle box)
+{
+    Rectangle given = row.Get<Rectangle>();
+    if (container.keepsTop())
+        at.y += given.min.y - box.min.y;
+    if (container.keepsLeft())
+        at.x += given.min.x - box.min.x;
+    return at;
+}
 
 /// A child no stack or grid of its parent's arranges: its own box, at its position or stuck to its anchor.
 struct OnItsOwn : IEachChild
@@ -233,7 +242,7 @@ struct OnItsOwn : IEachChild
         Rectangle own = ownBox(child, child.Get<Container>(), child.Get<Asked>());
         Anchor anchor = child.Get<Anchor>();
         child.Set<LaidBox>(own);
-        child.Set<LaidPosition>(anchor.exists() ? anchored(anchor, own, parentBox) : child.Get<Position>());
+        child.Set<LaidPosition>(anchor.exists() ? anchored(anchor, own, parentBox) : keptEdges(child, child.Get<Container>(), child.Get<Position>(), own));
     }
 };
 
@@ -283,7 +292,7 @@ void arrangeStack(Container stack, Rectangle box, Row parent)
     inOrder(parent, OneAfterAnother(stack, box, start(stack, box, total)));
 }
 
-/// A child's size before growing: natural (or as drawn), stretched across when the stack or it says so, held inside
+/// A child's size before growing: what it asks for (measured, when it fits its content), stretched across when the stack or it says so, held inside
 /// its min and max.
 struct Natural : IEachChild
 {
@@ -296,7 +305,7 @@ struct Natural : IEachChild
         if (!takesPart(child))
             return;
         Flex flex = child.Get<Flex>();
-        float2 size = flex.exists() ? flex.natural : child.Get<DrawnBox>().size();
+        float2 size = child.Get<Asked>();
         if (stack.cross == AlignStretch || (flex.exists() && flex.stretches()))
             size = stack.size(stack.along(size), stack.across(inside));
         if (flex.exists())
@@ -544,37 +553,4 @@ void arrangeGrid(Container grid, Rectangle box, Row parent)
         child.Set<LaidPosition>(float2(x + width * 0.5, y + height * 0.5));
         x += width + grid.spacing;
     }
-}
-
-// ---- Checking it against the CPU's, until it takes over -------------------------------------------------------------
-
-/// Rows compared, sizes off, places off, mismatches listed; then a row per mismatch: its row in its tree; its tree, and
-/// what is off (1 size, 2 place) from bit 16; the GPU's size and place, as half pairs. Read back with XANADU_LAYOUT_CHECK=1 (Rendering/Kept/ResidentTrees.cs).
-[Reported] [Size(64)] List<uint4> layoutCheck;
-
-[Pass(over: 64)]
-void clearLayoutCheck(uint i)
-{
-    layoutCheck[i] = uint4(0, 0, 0, 0);
-}
-
-/// Every row's laid box and place against the CPU's.
-[System]
-void checkLayout(Row row, Position at, DrawnBox drawn, LaidPosition laid, LaidBox laidBox, Owner tree)
-{
-    bool sizeOff = any(abs(laidBox.size() - drawn.size()) > 0.5);
-    bool placeOff = any(abs(laid - at) > 0.5);
-    InterlockedAdd(layoutCheck[0].x, 1);
-    if (sizeOff)
-        InterlockedAdd(layoutCheck[0].y, 1);
-    if (placeOff)
-        InterlockedAdd(layoutCheck[0].z, 1);
-    if (!sizeOff && !placeOff)
-        return;
-
-    uint listed;
-    InterlockedAdd(layoutCheck[0].w, 1, listed);
-    if (listed < 63)
-        layoutCheck[1 + listed] = uint4(row.index - row.first, tree | ((sizeOff ? 1 : 0) | (placeOff ? 2 : 0)) << 16,
-            f32tof16(laidBox.size().x) | f32tof16(laidBox.size().y) << 16, f32tof16(laid.x) | f32tof16(laid.y) << 16);
 }

@@ -80,7 +80,6 @@ public sealed class UiBuilderConvenienceTests
         ui.End();
 
         var root = new SystemRoot(store);
-        root.Add(new ContainerLayoutSystem());
         root.Add(new UiDropdownSystem(store));
         dropdown.Button.AddTag<Pressed>();
         root.Update(new UpdateTick(1f / 60f, 1f));

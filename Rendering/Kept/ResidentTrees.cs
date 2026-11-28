@@ -92,7 +92,6 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
     {
         _frame++;
         Hits(canvasStack);
-        LayoutCheck.Report(canvasStack, _frame, _trees);
         foreach (CanvasItem item in canvas.Touched)
         {
             item.IsTouched = false;
@@ -201,6 +200,21 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
         }
 
         _trees.Each(new TakeHits(_hitRows, reported, _frame));
+        if (reported && canvasStack.Reports.TryGetValue("laidBoxes", out byte[]? boxes) && canvasStack.Reports.TryGetValue("laidPositions", out byte[]? places))
+            _trees.Each(new TakeLaid(_hitRows, boxes, places));
+    }
+
+    /// <summary>Hands each tree its rows as laid out in the frame its hit row was tested in, when it was drawn then.</summary>
+    private readonly struct TakeLaid(HitRow[] rows, byte[] boxes, byte[] places) : IEach<ResidentGpu>
+    {
+        public void Execute(ref ResidentGpu gpu)
+        {
+            HostResidentTree tree = gpu.Tree;
+            if (tree.Index >= rows.Length || !tree.Sent.Find(rows[tree.Index].Frame, out _))
+                return;
+            tree.Laid.Take(MemoryMarshal.Cast<byte, Vector4>(boxes), MemoryMarshal.Cast<byte, Vector2>(places), gpu.Rows.Base,
+                tree.SlotCount, rows[tree.Index].Frame);
+        }
     }
 
     private readonly struct TakeHits(HitRow[] rows, bool reported, long frame) : IEach<ResidentGpu>
@@ -315,6 +329,8 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
 
             // A new row range starts empty: every column goes up whole.
             bool rowsMoved = Fit(ref gpu.Rows, tree.SlotCount, ref Stores.Rows, ref Stores.Waste);
+            if (rowsMoved)
+                tree.Laid.RangeMovedAt = frame;
             tree.WriteItems();
             tree.Rows.Send(lists, gpu.Rows.Base, tree.SlotCount, rowsMoved);
             IReadOnlyList<IResidentColumn> columns = tree.Rows.Columns;

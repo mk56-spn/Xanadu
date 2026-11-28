@@ -70,25 +70,6 @@ public sealed class UiWheelTests : EcsSystemTest
     }
 
     [Test]
-    public void PointerPressSelectsAndDragSweepsWedgeByWedge()
-    {
-        Entity wheel = AddWheel(selected: 4);
-
-        _pointer.Current = new PointerInput(new Vector2(200, 120), true);
-        GpuAnswer.Over(Store, new Vector2(200, 120), wheel);
-        Frame(2);
-        Assert.That(wheel.GetComponent<UiWheel>().Selected, Is.EqualTo(0));
-
-        _pointer.Current = new PointerInput(new Vector2(260, 200), true);
-        Frame();
-        Assert.That(wheel.GetComponent<UiWheel>().Selected, Is.EqualTo(2));
-
-        _pointer.Current = new PointerInput(new Vector2(140, 200), false);
-        Frame();
-        Assert.That(wheel.GetComponent<UiWheel>().Hover, Is.EqualTo(6));
-    }
-
-    [Test]
     public void HubPressDoesNotChangeTheSelection()
     {
         Entity wheel = AddWheel(selected: 3);

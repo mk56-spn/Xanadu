@@ -91,14 +91,9 @@ public sealed class UiColorPickerSystem(IPointerInputSource pointer) : QuerySyst
     }
 
     /// <summary>Where a part sits on screen, as laid out.</summary>
-    private static Rect2 Box(Entity part)
-    {
-        Rect2 bounds = part.GetComponent<Rectangle>().Bounds;
-        Vector2 world = UiTransform.WorldPosition(part, part.GetComponent<Position>().Value);
-        return new Rect2(world + bounds.Position, bounds.Size);
-    }
+    private static Rect2 Box(Entity part) => UiLayout.Box(part);
 
-    private static Vector2 Extent(Entity part) => part.GetComponent<Rectangle>().Bounds.Size;
+    private static Vector2 Extent(Entity part) => part.GetComponent<Laid>().Box.Size;
 
     private static float Fraction(float value, float start, float length) =>
         Math.Clamp((value - start) / Math.Max(1f, length), 0f, 1f);

@@ -44,10 +44,13 @@ internal struct BuildBuffers(CanvasEffect effect, Buffer[] buffers) : IComponent
     /// Where its <c>[Reported]</c> buffers are copied each frame for the host to read (<c>GraphReports</c>): a ring of
     /// download buffers, each holding every reported buffer back to back; null when it reports nothing.
     /// </summary>
-    public MoonWorks.Graphics.TransferBuffer[]? Reports;
+    public MoonWorks.Graphics.TransferBuffer?[]? Reports;
 
     /// <summary>The frame each slot of <see cref="Reports"/> was last copied into; 0 while it never was.</summary>
     public long[]? ReportedAt;
+
+    /// <summary>By slot of <see cref="Reports"/>, the bytes each buffer copied there took: a list the host sizes changes length.</summary>
+    public uint[][]? ReportedBytes;
 
     /// <summary>The frame whose reports were read last, so a slot is read once.</summary>
     public long ReadFrame;

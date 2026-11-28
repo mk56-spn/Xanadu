@@ -153,7 +153,7 @@ internal sealed class GraphRunner(GraphicsDevice device, CanvasFrame frame, Fram
         {
             _reported.Add(material);
             ref BuildBuffers kept = ref materials.For(material).GetComponent<BuildBuffers>();
-            GraphReports.Run(commands, ref kept, kept.Effect.Compiled.Build!, frame.Number);
+            GraphReports.Run(device, commands, ref kept, kept.Effect.Compiled.Build!, material.Lists, frame.Number);
         }
     }
 

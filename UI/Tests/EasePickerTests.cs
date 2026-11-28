@@ -60,7 +60,6 @@ public sealed class EasePickerTests : EcsSystemTest
     protected override void OnEcsSetUp()
     {
         _host = new FakeHost();
-        Root.Add(new ContainerLayoutSystem());
         Root.Add(new EasePickerSystem());
         UiNode layer = UiNode.Layer(Store, default, 5, new FakeVisualRidFactory());
         _panel = EasePickerPanel.Build(layer);

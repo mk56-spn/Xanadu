@@ -905,12 +905,7 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
     /// <summary>An entity's box on screen.</summary>
     public static Rect2 Area(Entity entity)
     {
-        if (entity.IsNull || !entity.HasComponent<Rectangle>() || !entity.HasComponent<Position>())
-            return new Rect2();
-
-        Vector2 center = UiTransform.WorldPosition(entity, entity.GetComponent<Position>().Value);
-        Vector2 size = entity.GetComponent<Rectangle>().Bounds.Size;
-        return new Rect2(center - size / 2, size);
+        return entity.IsNull || !entity.HasComponent<Laid>() ? new Rect2() : UiLayout.Box(entity);
     }
 
     /// <summary>Sets a background to its colour with the host's opacity on its alpha.</summary>

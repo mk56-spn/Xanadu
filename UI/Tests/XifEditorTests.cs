@@ -35,7 +35,6 @@ public sealed class XifEditorTests : EcsSystemTest
     {
         _pointer = new FakePointer();
         _host = new FakeHost();
-        Root.Add(new ContainerLayoutSystem());
         Root.Add(new XifEditorSystem(_pointer, new FakeVisualRidFactory()));
         UiNode layer = UiNode.Layer(Store, default, 5, new FakeVisualRidFactory());
         _panel = XifEditorPanel.Build(layer, new Rect2(Home - new Vector2(300, 250), new Vector2(600, 500)), new Vector2(1920, 1080),

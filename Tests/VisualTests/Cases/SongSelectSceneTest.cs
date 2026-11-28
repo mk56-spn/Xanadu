@@ -56,9 +56,7 @@ public sealed class SongSelectSceneTest : SceneTest
                 continue;
             }
 
-            Context.Pointer.Click(UiTransform.WorldPosition(
-                entity,
-                entity.GetComponent<Position>().Value));
+            Context.Pointer.Click(UiTransform.WorldPosition(entity));
             return;
         }
     }

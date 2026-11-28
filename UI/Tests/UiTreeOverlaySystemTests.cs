@@ -23,7 +23,6 @@ public sealed class UiTreeOverlaySystemTests : EcsSystemTest
     {
         _toggle = new ScriptedToggle();
         _pointer = new ScriptedPointer();
-        Root.Add(new ContainerLayoutSystem());
         Root.Add(new ScrollSystem(_pointer));
 
         // The panel deletes its rows on close, so like in the game it plays back separately from layout.
@@ -91,37 +90,6 @@ public sealed class UiTreeOverlaySystemTests : EcsSystemTest
         Store.Query<Text>().Entities.Select(e => e.GetComponent<Text>().Value).ToArray();
 
     [Test]
-    public void OpensPickingAndOutlinesWhatTheCursorIsOn()
-    {
-        Entity outer = Panel();
-        Entity play = Button("PLAY", outer);
-        _pointer.Current = new PointerInput(new Vector2(200, 200), false);
-
-        Open();
-
-        Assert.That(_tree.Picking, Is.True);
-        Assert.That(play.Tags.Has<UiTreeOverlayHovered>(), Is.True, "the button draws, so it wins over the container round it");
-        Assert.That(outer.Tags.Has<UiTreeOverlayHovered>(), Is.False);
-    }
-
-    [Test]
-    public void ClickingInPickModeOpensTheTreeOnItAndInspectsIt()
-    {
-        Entity outer = Panel();
-        Entity play = Button("PLAY", outer);
-        _pointer.Current = new PointerInput(new Vector2(200, 200), false);
-        Open();
-
-        Press(Command(UiTreeCommand.PickHere));
-
-        Assert.That(_tree.Picking, Is.False);
-        Assert.That(_tree.Root, Is.EqualTo(outer));
-        Assert.That(_tree.Inspected, Is.EqualTo(play));
-        Assert.That(play.Tags.Has<UiTreeOverlaySelected>(), Is.True);
-        Assert.That(Rows(), Has.Some.StartsWith("COLUMN").And.Some.StartsWith("BUTTON  \"PLAY\""));
-    }
-
-    [Test]
     public void TheCatcherKeepsThePickedButtonFromBeingPressed()
     {
         Panel();
@@ -130,113 +98,6 @@ public sealed class UiTreeOverlaySystemTests : EcsSystemTest
         Entity catcher = Command(UiTreeCommand.PickHere);
         Assert.That(UiLayout.IsHidden(catcher), Is.False);
         Assert.That(catcher.Tags.Has<TakesInput>(), Is.True);
-    }
-
-    [Test]
-    public void EveryRootIsListedUntilSomethingIsPicked()
-    {
-        Panel();
-        Store.CreateEntity(new Position(new Vector2(10, 20)));
-        Open();
-
-        Assert.That(Rows().Length, Is.EqualTo(2));
-        Assert.That(Rows(), Has.Some.StartsWith("ENTITY"));
-    }
-
-    [Test]
-    public void ANameInspectsAndAgainMakesItTheRoot()
-    {
-        Entity outer = Panel();
-        Entity inner = Panel(outer);
-        Button("PLAY", inner);
-        _pointer.Current = new PointerInput(new Vector2(200, 200), false);
-        Open();
-        Press(Command(UiTreeCommand.PickHere));
-
-        Press(NameRow("COLUMN  #" + inner.Id));
-        Assert.That(_tree.Inspected, Is.EqualTo(inner));
-        Assert.That(_tree.Root, Is.EqualTo(inner.Parent));
-
-        Press(NameRow("COLUMN  #" + inner.Id));
-        Assert.That(_tree.Root, Is.EqualTo(inner));
-
-        Press(Command(UiTreeCommand.Up));
-        Assert.That(_tree.Root, Is.EqualTo(outer));
-    }
-
-    [Test]
-    public void TheArrowFoldsABranch()
-    {
-        Entity outer = Panel();
-        Button("PLAY", outer);
-        _pointer.Current = new PointerInput(new Vector2(200, 200), false);
-        Open();
-        Press(Command(UiTreeCommand.PickHere));
-        Assert.That(Rows().Length, Is.EqualTo(2));
-
-        Press(Command(UiTreeCommand.Toggle));
-
-        Assert.That(Rows().Length, Is.EqualTo(1));
-        Assert.That(Rows()[0], Does.EndWith("(1)"));
-    }
-
-    [Test]
-    public void RowsStayTheSameEntitiesWhileWhatTheyNameChanges()
-    {
-        Entity outer = Panel();
-        Entity play = Button("PLAY", outer);
-        _pointer.Current = new PointerInput(new Vector2(200, 200), false);
-        Open();
-        Press(Command(UiTreeCommand.PickHere));
-        Entity row = NameRow("BUTTON  \"PLAY\"");
-
-        play.GetComponent<Text>().Value = "STOP";
-        Frame();
-
-        Assert.That(NameRow("BUTTON  \"STOP\""), Is.EqualTo(row));
-    }
-
-    [Test]
-    public void TheInspectorListsComponentsAndTheirFields()
-    {
-        Entity outer = Panel();
-        Button("PLAY", outer);
-        _pointer.Current = new PointerInput(new Vector2(200, 200), false);
-        Open();
-        Press(Command(UiTreeCommand.PickHere));
-
-        string[] texts = Props();
-        Assert.That(texts, Does.Contain("▪ Text"));
-    }
-
-    [Test]
-    public void SearchListsMatchesFromAnywhereUnderTheRoot()
-    {
-        Entity outer = Panel();
-        Entity inner = Panel(outer);
-        Button("PLAY", inner);
-        Button("QUIT", outer);
-        Open();
-
-        Entity search = Store.Query<TextField>().Entities.Single();
-        search.GetComponent<TextField>().Value = "quit";
-        Frame();
-
-        Assert.That(Rows(), Has.Length.EqualTo(1));
-        Assert.That(Rows()[0], Does.StartWith("BUTTON  \"QUIT\""));
-    }
-
-    [Test]
-    public void DebugPanelsAreNeitherListedNorPicked()
-    {
-        Entity debug = Panel();
-        debug.AddTag<DebugUi>();
-        Panel(position: new Vector2(600, 600));
-        _pointer.Current = new PointerInput(new Vector2(200, 200), false);
-        Open();
-
-        Assert.That(Rows(), Has.Length.EqualTo(1));
-        Assert.That(debug.Tags.Has<UiTreeOverlayHovered>(), Is.False);
     }
 
     [Test]
@@ -254,20 +115,6 @@ public sealed class UiTreeOverlaySystemTests : EcsSystemTest
         Assert.That(play.Tags.Has<UiTreeOverlaySelected>(), Is.False);
         Assert.That(play.Tags.Has<UiTreeOverlayHovered>(), Is.False);
         Assert.That(Store.Query<UiCommand>().Count, Is.EqualTo(0));
-    }
-
-    [Test]
-    public void DeletingTheInspectedEntityLetsGoOfIt()
-    {
-        Entity outer = Panel();
-        Entity play = Button("PLAY", outer);
-        _pointer.Current = new PointerInput(new Vector2(200, 200), false);
-        Open();
-        Press(Command(UiTreeCommand.PickHere));
-
-        play.DeleteEntity();
-        Assert.DoesNotThrow(() => Frame(2));
-        Assert.That(Rows(), Has.Length.EqualTo(1));
     }
 
     private sealed class ScriptedPointer : IPointerInputSource

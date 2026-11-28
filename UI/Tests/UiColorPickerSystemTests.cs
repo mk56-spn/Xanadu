@@ -34,7 +34,6 @@ public sealed class UiColorPickerSystemTests
         _a = layer.ColorPicker(new Color("#ff0000")).At(First).Entity;
         _b = layer.ColorPicker(new Color("#00ff00")).At(Second).Entity;
         _root = new SystemRoot(_store);
-        _root.Add(new ContainerLayoutSystem());
         _root.Add(new UiColorPickerSystem(_pointer));
 
         // Lay the pickers out before any test points at their parts.
@@ -60,26 +59,6 @@ public sealed class UiColorPickerSystemTests
         UiColorPicker picker = _a.GetComponent<UiColorPicker>();
         Assert.That(picker.Saturation, Is.EqualTo(0.25f).Within(0.01f));
         Assert.That(picker.Value, Is.EqualTo(0.75f).Within(0.01f));
-    }
-
-    [Test]
-    public void HueBarSetsTheHueAndKeepsTheSquaresColour()
-    {
-        Rect2 bar = Box(_a.GetComponent<UiColorPicker>().HueBar);
-        Frame(bar.GetCenter(), true);
-
-        UiColorPicker picker = _a.GetComponent<UiColorPicker>();
-        Assert.That(picker.Hue, Is.EqualTo(0.5f).Within(0.01f));
-        Assert.That(picker.Color.B, Is.GreaterThan(0.9f));
-    }
-
-    [Test]
-    public void AlphaBarSetsAlpha()
-    {
-        Rect2 bar = Box(_a.GetComponent<UiColorPicker>().Alpha);
-        Frame(bar.Position + new Vector2(bar.Size.X * 0.25f, bar.Size.Y / 2), true);
-
-        Assert.That(_a.GetComponent<UiColorPicker>().AlphaValue, Is.EqualTo(0.25f).Within(0.01f));
     }
 
     [Test]

@@ -35,6 +35,12 @@ internal sealed class UiResidentSync
     private IResidentTree? _tree;
     private bool _restructure = true;
     private int _lastDrawnCount = -1, _lastLayerCount = -1;
+    private long _laidFrame = -1;
+
+    /// <summary>Containers changed since the GPU last laid them out (<see cref="LayoutDirty"/>), and the frame the change went up.</summary>
+    private readonly Dictionary<int, long> _laying = [];
+    private readonly ArchetypeQuery<UiContainer> _changedLayout;
+    private readonly List<int> _settled = [];
 
     private int _stamp;
     private readonly UiResidentSlots _slots = new();
@@ -58,6 +64,7 @@ internal sealed class UiResidentSync
         _mirror = new UiMirror(store, _slots);
         _slots.Mirror = _mirror;
         _materials = store.Query<UiMaterial, VisualItem>();
+        _changedLayout = store.Query<UiContainer>().AllTags(Tags.Get<LayoutDirty>()).WithDisabled();
 
         store.OnTagsChanged += changed =>
         {
@@ -110,6 +117,8 @@ internal sealed class UiResidentSync
         timing.Begin(MountStep.Scan);
         _mirror.Scan();
         _materials.Each(new SendMaterials());
+        // After the scan: this frame's recordings were drawn against the boxes it just sent.
+        TakeLaid(tree);
 
         Repaint(tree);
         Point(tree);
@@ -130,6 +139,53 @@ internal sealed class UiResidentSync
 
         Entity target = hit.Any && hit.Slot < _slots.EntityOf.Length && _slots.Seen[hit.Slot] != 0 ? _slots.EntityOf[hit.Slot] : default;
         UiPointerEntity.Aim(_pointer, target, hit.Tested);
+    }
+
+    /// <summary>
+    /// The GPU's layout, as last read back, onto each drawn entity's <see cref="Laid"/>; one whose box changed size is
+    /// drawn again against it next frame (till then the GPU stretches the old drawing to the box it has).
+    /// </summary>
+    private void TakeLaid(IResidentTree tree)
+    {
+        _changedLayout.EachEntity(new Laying(_laying, tree.Frame));
+        if (tree.LaidFrame == _laidFrame)
+            return;
+
+        _laidFrame = tree.LaidFrame;
+        Settle();
+        for (int slot = 0; slot < _slots.EntityOf.Length; slot++)
+        {
+            if (_slots.Seen[slot] == 0 || !tree.TryLaid(slot, out Vector4 b, out Vector2 at))
+                continue;
+
+            Entity entity = _slots.EntityOf[slot];
+            if (entity.IsNull || !entity.HasComponent<Laid>())
+                continue;
+
+            ref Laid laid = ref entity.GetComponent<Laid>();
+            var box = new Rect2(new Vector2(b.X, b.Y), new Vector2(b.Z - b.X, b.W - b.Y));
+            bool resized = laid.Box.Size != box.Size;
+            laid.Box = box;
+            laid.Position = at;
+            if (resized)
+                entity.AddTag<Dirty>();
+        }
+    }
+
+    /// <summary>A container whose change went up by the frame now laid out is settled: its boxes are current.</summary>
+    private void Settle()
+    {
+        _settled.Clear();
+        foreach ((int id, long frame) in _laying)
+            if (frame <= _laidFrame)
+                _settled.Add(id);
+        foreach (int id in _settled)
+        {
+            _laying.Remove(id);
+            Entity entity = _store.GetEntityById(id);
+            if (!entity.IsNull)
+                entity.RemoveTag<LayoutDirty>();
+        }
     }
 
     private void Repaint(IResidentTree tree)
@@ -242,6 +298,12 @@ internal sealed class UiResidentSync
         _order.Add(slot);
         _z.Add(z);
         return slot;
+    }
+
+    /// <summary>Each container newly marked changed, stamped with the frame its change goes up in.</summary>
+    private readonly record struct Laying(Dictionary<int, long> Into, long Frame) : IEachEntity<UiContainer>
+    {
+        public void Execute(ref UiContainer container, int id) => Into.TryAdd(id, Frame);
     }
 
     private readonly struct SendMaterials : IEach<UiMaterial, VisualItem>

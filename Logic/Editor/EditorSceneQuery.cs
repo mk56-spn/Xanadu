@@ -66,35 +66,17 @@ public sealed class EditorSceneQuery(EntityStore entities)
         Store.Query<WarningPopup>().Count > 0 || Store.Query<SceneConfirmation>().Count > 0;
 
     /// <summary>True when a control that takes input covers the screen point.</summary>
-    public bool IsOverPanel(Vector2 screenPosition)
+    public bool IsOverPanel(Vector2 screenPosition) =>
+        Store.Query<Laid>().AllTags(Tags.Get<TakesInput>()).EachEntity(new Covers(Store, screenPosition)).Found;
+
+    public bool IsOverNoteBar(Vector2 screenPosition) =>
+        Store.Query<Laid>().AllTags(Tags.Get<EditorNoteBarPanel>()).EachEntity(new Covers(Store, screenPosition)).Found;
+
+    /// <summary>Whether any of the entities' laid-out boxes covers the point.</summary>
+    private struct Covers(EntityStore store, Vector2 point) : IEachEntity<Laid>
     {
-        foreach (Entity entity in Store
-                     .Query<Rectangle>()
-                     .AllTags(Tags.Get<TakesInput>())
-                     .Entities)
-        {
-            Vector2 local = entity.GetComponent<Position>().Value;
-            Rect2 bounds = entity.GetComponent<Rectangle>().Bounds;
-            Vector2 center = UiTransform.WorldPosition(entity, local);
-            if (new Rect2(center + bounds.Position, bounds.Size).HasPoint(screenPosition))
-                return true;
-        }
+        public bool Found;
 
-        return false;
-    }
-
-    public bool IsOverNoteBar(Vector2 screenPosition)
-    {
-        foreach (Entity panel in Store
-                     .Query<Position, Rectangle>().AllTags(Tags.Get<EditorNoteBarPanel>())
-                     .Entities)
-        {
-            Vector2 center = panel.GetComponent<Position>().Value;
-            Rect2 local = panel.GetComponent<Rectangle>().Bounds;
-            if (new Rect2(center + local.Position, local.Size).HasPoint(screenPosition))
-                return true;
-        }
-
-        return false;
+        public void Execute(ref Laid laid, int id) => Found |= UiLayout.Box(store.GetEntityById(id)).HasPoint(point);
     }
 }

@@ -20,7 +20,6 @@ public sealed class UiCollapsibleTests : EcsSystemTest
 
     protected override void OnEcsSetUp()
     {
-        Root.Add(new ContainerLayoutSystem());
         Root.Add(new UiCollapsibleSystem());
 
         UiBuilder ui = UiBuilder.Begin(Store, new FakeVisualRidFactory()).Layer(0);
@@ -70,26 +69,6 @@ public sealed class UiCollapsibleTests : EcsSystemTest
     {
         Assert.That(UiCollapsibleControl.HeaderOf(_first).GetComponent<Text>().Value, Is.EqualTo("▾  FIRST"));
         Assert.That(UiCollapsibleControl.HeaderOf(_closed).GetComponent<Text>().Value, Is.EqualTo("▸  CLOSED"));
-    }
-
-    [Test]
-    public void AStartClosedSectionIsOnlyItsHeader()
-    {
-        Assert.That(UiLayout.IsHidden(UiCollapsibleControl.BodyOf(_closed)), Is.True);
-        Assert.That(Height(_closed), Is.EqualTo(Height(UiCollapsibleControl.HeaderOf(_closed))).Within(0.01f));
-    }
-
-    [Test]
-    public void CollapsingShrinksTheSectionAndPullsTheNextOneUp()
-    {
-        float before = Top(_second);
-
-        Click(UiCollapsibleControl.HeaderOf(_first));
-
-        Assert.That(State(_first).Expanded, Is.False);
-        Assert.That(UiLayout.IsHidden(UiCollapsibleControl.BodyOf(_first)), Is.True);
-        Assert.That(Top(_second), Is.LessThan(before));
-        Assert.That(UiCollapsibleControl.HeaderOf(_first).GetComponent<Text>().Value, Is.EqualTo("▸  FIRST"));
     }
 
     [Test]

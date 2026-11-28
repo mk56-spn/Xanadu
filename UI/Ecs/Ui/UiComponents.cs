@@ -3,10 +3,25 @@ using Xanadu.Ui.Systems.Canvas;
 
 namespace Xanadu.Ui.Ecs.Ui;
 
-/// <summary>Local rectangle centered on the entity canvas item origin.</summary>
+/// <summary>
+/// The box the UI asks for, in the entity's own space (centred on its origin, as a rule): its size when no stack sizes
+/// it. Where it ends up is <see cref="Laid"/>.
+/// </summary>
 public struct Rectangle(Rect2 bounds) : IComponent
 {
     public Rect2 Bounds = bounds;
+}
+
+/// <summary>
+/// Where layout put it: its box in its own space and its place in its parent. Layout is the GPU's
+/// (Assets/Shaders/Engine/canvas/layout.slang); this is read back a few frames late, and it is what drawings are recorded
+/// against and what code asking where something is reads. Made with the <see cref="Rectangle"/> and
+/// <see cref="Xanadu.Core.Position"/> the UI asks for, which it stays where nothing lays it out (and headless).
+/// </summary>
+public struct Laid(Rect2 box, Vector2 position) : IComponent
+{
+    public Rect2 Box = box;
+    public Vector2 Position = position;
 }
 
 /// <summary>Marks an entity as renderable and defines its draw order.</summary>

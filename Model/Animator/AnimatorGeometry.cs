@@ -15,18 +15,7 @@ public static class AnimatorGeometry
     /// <summary>Screen rectangle of a laid-out panel entity.</summary>
     public static Rect2 PanelArea(Entity panel)
     {
-        if (panel.IsNull ||
-            !panel.HasComponent<Rectangle>() ||
-            !panel.HasComponent<Position>())
-        {
-            return new Rect2();
-        }
-
-        Vector2 center = UiTransform.WorldPosition(
-            panel,
-            panel.GetComponent<Position>().Value);
-        Vector2 size = panel.GetComponent<Rectangle>().Bounds.Size;
-        return new Rect2(center - size / 2, size);
+        return panel.IsNull || !panel.HasComponent<Laid>() ? new Rect2() : UiLayout.Box(panel);
     }
 
     /// <summary>Where a bone's name is drawn beside its joint, which is also its right-click target.</summary>

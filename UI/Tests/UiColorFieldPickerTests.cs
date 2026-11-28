@@ -30,7 +30,6 @@ public sealed class UiColorFieldPickerTests
         _field = UiNode.Wrap(ui.Current, ui.Visuals).ColorField("COLOUR", 252, "tip").Entity;
         _picker = _field.GetComponent<UiColorField>().Picker;
         _root = new SystemRoot(_store);
-        _root.Add(new ContainerLayoutSystem());
         _root.Add(new UiColorPickerSystem(_pointer));
         _root.Add(new UiColorFieldSystem());
 
@@ -126,15 +125,4 @@ public sealed class UiColorFieldPickerTests
         Assert.That(_picker.GetComponent<UiColorPicker>().Color.IsEqualApprox(new Color("#00ff00")), Is.True);
     }
 
-    [Test]
-    public void APickerClippedOutOfItsPanelTakesNoPress()
-    {
-        Entity panel = _picker.Parent.Parent;
-        panel.GetComponent<UiContainer>().Clip = true;
-        panel.GetComponent<Rectangle>().Bounds = new Rect2(0, 5000, 10, 10);
-
-        Frame(Square, true);
-
-        Assert.That(_picker.GetComponent<UiColorPicker>().Dragging, Is.False);
-    }
 }

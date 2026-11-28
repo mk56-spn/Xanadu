@@ -204,12 +204,14 @@ public static class UiLayout
     /// </summary>
     public static Rect2 Box(Entity entity)
     {
-        Rect2 bounds = entity.GetComponent<Rectangle>().Bounds;
-        Vector2 at = entity.TryGetComponent(out Position position) ? position.Value : Vector2.Zero;
-        return new Rect2(UiTransform.WorldPosition(entity, at) + bounds.Position, bounds.Size);
+        Laid laid = entity.GetComponent<Laid>();
+        return new Rect2(UiTransform.WorldPosition(entity, laid.Position) + laid.Box.Position, laid.Box.Size);
     }
 
-    /// <summary>True once no container above or at the node is waiting to be laid out, so <see cref="Box"/> is current.</summary>
+    /// <summary>
+    /// True once no container above or at the node has changed since the GPU last laid it out
+    /// (<see cref="LayoutDirty"/>, cleared when its layout comes back), so <see cref="Box"/> is current.
+    /// </summary>
     public static bool Settled(Entity entity)
     {
         for (Entity at = entity; !at.IsNull; at = at.Parent)

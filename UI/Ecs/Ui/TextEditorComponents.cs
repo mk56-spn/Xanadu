@@ -171,7 +171,7 @@ public static class TextEditors
     /// <summary>An editor on a laid-out node takes the node's box as its area (and its item's clip); a free one keeps its own.</summary>
     public static void Follow(Entity entity, ref TextEditor editor)
     {
-        if (!entity.HasComponent<Rectangle>() || !entity.HasComponent<Core.Position>())
+        if (!entity.HasComponent<Laid>())
             return;
 
         Rect2 area = UiLayout.Box(entity);

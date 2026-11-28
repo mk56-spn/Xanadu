@@ -84,11 +84,11 @@ public sealed class EditorViewBarSystem : QuerySystem<EditorViewBar, Playhead, P
             return;
 
         UiLayout.SetHidden(menu, buffer, !open);
-        if (!open || !menu.HasComponent<Position>() || !trigger.HasComponent<Position>())
+        if (!open || !menu.HasComponent<Position>() || !trigger.HasComponent<Laid>())
             return;
 
         Vector2 size = Size(menu);
-        Vector2 button = UiTransform.WorldPosition(trigger, trigger.GetComponent<Position>().Value);
+        Vector2 button = UiTransform.WorldPosition(trigger);
         float left = button.X - Size(trigger).X / 2f;
         float top = button.Y + Size(trigger).Y / 2f + MenuGap;
         Vector2 centre = new(left + size.X / 2f, top + size.Y / 2f);
@@ -102,16 +102,11 @@ public sealed class EditorViewBarSystem : QuerySystem<EditorViewBar, Playhead, P
 
     private static bool Contains(Entity entity, Vector2 point)
     {
-        if (entity.IsNull || !entity.HasComponent<Position>())
-            return false;
-
-        Vector2 centre = UiTransform.WorldPosition(entity, entity.GetComponent<Position>().Value);
-        Vector2 size = Size(entity);
-        return new Rect2(centre - size / 2f, size).HasPoint(point);
+        return !entity.IsNull && entity.HasComponent<Laid>() && UiLayout.Box(entity).HasPoint(point);
     }
 
     private static Vector2 Size(Entity entity) =>
-        entity.TryGetComponent(out Rectangle rect) ? rect.Bounds.Size : Vector2.Zero;
+        entity.TryGetComponent(out Laid laid) ? laid.Box.Size : Vector2.Zero;
 
     private static void Tint(Entity button, Color role, bool on, CommandBuffer buffer)
     {

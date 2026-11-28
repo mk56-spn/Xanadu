@@ -56,7 +56,7 @@ public sealed class EditorHelpSceneTest : SceneTest
         });
         AddWaitStep("settle", 2);
 
-        AddAssert("the list scrolls inside its panel", () =>
+        AddUntilStep("the list scrolls inside its panel", () =>
         {
             Entity viewport = default;
             foreach (Entity entity in Context.Entities.Query<ScrollOffset>().ToEntityList())
@@ -66,8 +66,8 @@ public sealed class EditorHelpSceneTest : SceneTest
                 return false;
 
             Entity content = viewport.ChildEntities[0];
-            float shown = viewport.GetComponent<Rectangle>().Bounds.Size.Y;
-            float list = content.GetComponent<Rectangle>().Bounds.Size.Y;
+            float shown = viewport.GetComponent<Laid>().Box.Size.Y;
+            float list = content.GetComponent<Laid>().Box.Size.Y;
             return list > shown;
         });
     }

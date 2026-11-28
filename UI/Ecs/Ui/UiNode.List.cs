@@ -127,7 +127,7 @@ public static class UiLists
     /// </summary>
     internal static bool Settle(Entity list, ref UiList view)
     {
-        float height = list.GetComponent<Rectangle>().Bounds.Size.Y;
+        float height = list.GetComponent<Laid>().Box.Size.Y;
         float pitch = view.RowHeight + view.Gap;
         int fits = pitch > 0 ? Math.Min(Pool(list), (int)((height + view.Gap) / pitch)) : 0;
         int first = Math.Clamp(view.First, 0, Math.Max(0, view.Count - fits));

@@ -40,7 +40,7 @@ void resolve(uint i)
     placing.more = uint4(AllowOpaque | ResidentSlots, piece.opaqueBase + e.out, 0, piece.depthBase + e.out);
     placing.paint = rowPaints[row];
     placing.drawn = float4(drawnBoxes[row].min, drawnBoxes[row].max);
-    placing.box = float4(boxes[row].min, boxes[row].max);
+    placing.box = float4(laidBoxes[row].min, laidBoxes[row].max);
     instances[tree.bases.w + (i - tree.bases.y)] = placing;
 }
 

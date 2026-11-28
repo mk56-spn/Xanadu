@@ -52,6 +52,18 @@ public interface IResidentTree
 
     /// <summary>The topmost row under the pointer, as the GPU last reported it (a row given out again since is no answer).</summary>
     ResidentHit Hit { get; }
+
+    /// <summary>The renderer's frame now being sent: what the mount sends now goes up with it.</summary>
+    long Frame { get; }
+
+    /// <summary>The frame the GPU's layout last read back (<see cref="TryLaid"/>) was worked out in, a few frames ago; -1 before any.</summary>
+    long LaidFrame { get; }
+
+    /// <summary>
+    /// A row's box in its own space (min x, y, max x, y) and its place in its parent, as the GPU's layout last left them;
+    /// false before any came back, or when the row was given out again since.
+    /// </summary>
+    bool TryLaid(int slot, out Vector4 box, out Vector2 position);
 }
 
 /// <summary>

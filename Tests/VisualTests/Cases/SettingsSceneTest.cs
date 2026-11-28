@@ -138,8 +138,8 @@ public sealed class SettingsSceneTest : SceneTest
     {
         foreach ((Entity button, _, _) in UiCommand.All<KeybindAction>(Context.Entities))
         {
-            Rectangle bounds = button.GetComponent<Rectangle>();
-            if (bounds.Bounds.Size.X <= 0 || bounds.Bounds.Size.Y <= 0)
+            Rect2 bounds = button.GetComponent<Laid>().Box;
+            if (bounds.Size.X <= 0 || bounds.Size.Y <= 0)
                 return false;
         }
 

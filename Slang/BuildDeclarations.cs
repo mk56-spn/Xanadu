@@ -37,7 +37,7 @@ namespace Xanadu.Slang;
 internal static partial class BuildDeclarations
 {
     private const string Forms =
-        "[Size(n)] List<T> name; (with [Cached], [Host], [Shared] or [Reported] before it if wanted), List<T> name; (sized by the host, [Host] before it if wanted), [History(list)] List<T> name;, Stored<T> name; "
+        "[Size(n)] List<T> name; (with [Cached], [Host], [Shared] or [Reported] before it if wanted), List<T> name; (sized by the host, [Host] or [Reported] before it if wanted), [History(list)] List<T> name;, Stored<T> name; "
         + "(with [Cached], [Host], [Shared] or [Reported] before it if wanted), Counter name;, or Image<T> name; "
         + "(T float, float2, float4, uint, uint2, uint4, int, int2 or int4; with [Kept], [Cached], [History(image)] or [Shared], [Scale(s)] or [Size(w, h)], "
         + "[Clear(value)], and [Precise] or [Compact] before it if wanted; or [View] Image<float4> name; alone), [Size(n)] Gathered<T> name;, [Size(n)] Slots name; "
@@ -299,14 +299,15 @@ internal static partial class BuildDeclarations
         long count = 1;
         if (kind == "List")
         {
-            // No size: the host sizes it at run time (CanvasMaterial.SizeBuffer), so nothing that keeps a copy of it applies.
+            // No size: the host sizes it at run time (CanvasMaterial.SizeBuffer), so nothing that keeps a copy of it applies;
+            // reading it back does (GraphReports reads as much as the host sized).
             if (!said.TryGetValue("Size", out DeclaredArgument? size) || size is null)
             {
-                if (said.Keys.Any(word => word != "Host"))
+                if (said.Keys.Any(word => word is not ("Host" or "Reported")))
                     throw new BuildProblem(match.Index,
-                        $"a list with no [Size] is sized by the host at run time, so it takes nothing but [Host]: [Size(n)] List<{match.Groups["type"].Value}> {name}; or List<{match.Groups["type"].Value}> {name};.");
+                        $"a list with no [Size] is sized by the host at run time, so it takes nothing but [Host] or [Reported]: [Size(n)] List<{match.Groups["type"].Value}> {name}; or List<{match.Groups["type"].Value}> {name};.");
                 return new BuildBuffer(name, match.Groups["type"].Value, 0, match.Groups["coherent"].Success, match.Index,
-                    match.Index + match.Length, Host: said.ContainsKey("Host"));
+                    match.Index + match.Length, Host: said.ContainsKey("Host"), Reported: said.ContainsKey("Reported"));
             }
 
             BuildValue value = BuildPasses.Evaluate(BuildPasses.ParseAt(size.Value, size.Index), size.Index, constant);

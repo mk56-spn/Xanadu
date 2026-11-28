@@ -11,7 +11,7 @@ namespace Xanadu.Ui.Systems.Ui;
 
 /// <summary>Pointer interaction and fill/label rendering for ECS sliders.</summary>
 public sealed class UiSliderSystem(IPointerInputSource pointer)
-    : QuerySystem<UiSlider, Rectangle, Position>
+    : QuerySystem<UiSlider, Laid>
 {
     // The slider under the pointer when the press began. Only it follows the
     // pointer until release, wherever the pointer then goes.
@@ -37,8 +37,7 @@ public sealed class UiSliderSystem(IPointerInputSource pointer)
 
     private static void UpdateVisuals(
         UiSlider slider,
-        Rectangle track,
-        Position trackPosition,
+        Laid track,
         CommandBuffer buffer)
     {
         if (slider.Fill.IsNull || !slider.Fill.HasComponent<Rectangle>())
@@ -49,20 +48,20 @@ public sealed class UiSliderSystem(IPointerInputSource pointer)
             Math.Max(0.001f, slider.Max - slider.Min),
             0f,
             1f);
-        float width = track.Bounds.Size.X * t;
+        float width = track.Box.Size.X * t;
         ref Rectangle fill = ref slider.Fill.GetComponent<Rectangle>();
         fill.Bounds = new Rect2(
             -width / 2,
-            -track.Bounds.Size.Y / 2,
+            -track.Box.Size.Y / 2,
             width,
-            track.Bounds.Size.Y);
+            track.Box.Size.Y);
 
         if (slider.Fill.HasComponent<Position>())
         {
             ref Position fillPosition = ref slider.Fill.GetComponent<Position>();
-            fillPosition.Value = trackPosition.Value +
+            fillPosition.Value = track.Position +
                 new Vector2(
-                    -track.Bounds.Size.X / 2 + width / 2,
+                    -track.Box.Size.X / 2 + width / 2,
                     0);
             buffer.AddTag<Moved>(slider.Fill.Id);
         }
@@ -79,16 +78,12 @@ public sealed class UiSliderSystem(IPointerInputSource pointer)
         }
     }
 
-    private readonly record struct DragSliders(UiSliderSystem System, EntityStore Store, CommandBuffer Buffer, Vector2 Pointer, bool PressStarted, bool ResetStarted) : IEachEntity<UiSlider, Rectangle, Position>
+    private readonly record struct DragSliders(UiSliderSystem System, EntityStore Store, CommandBuffer Buffer, Vector2 Pointer, bool PressStarted, bool ResetStarted) : IEachEntity<UiSlider, Laid>
     {
-        public void Execute(ref UiSlider slider, ref Rectangle rect, ref Position position, int id)
+        public void Execute(ref UiSlider slider, ref Laid laid, int id)
         {
             Entity entity = Store.GetEntityById(id);
-
-            Vector2 world = UiTransform.WorldPosition(entity, position.Value);
-            Rect2 bounds = new(
-                world + rect.Bounds.Position,
-                rect.Bounds.Size);
+            Rect2 bounds = UiLayout.Box(entity);
 
             if (PressStarted && System._dragged.IsNull && bounds.HasPoint(Pointer))
                 System._dragged = entity;
@@ -108,8 +103,7 @@ public sealed class UiSliderSystem(IPointerInputSource pointer)
 
             UpdateVisuals(
                 slider,
-                rect,
-                position,
+                laid,
                 Buffer);
         }
     }

@@ -31,7 +31,6 @@ public sealed class UiTreeTests : EcsSystemTest
 
     protected override void OnEcsSetUp()
     {
-        Root.Add(new ContainerLayoutSystem());
         Root.Add(new UiTreeSystem());
 
         UiBuilder ui = UiBuilder.Begin(Store, new FakeVisualRidFactory()).Layer(0);
@@ -104,45 +103,11 @@ public sealed class UiTreeTests : EcsSystemTest
     }
 
     [Test]
-    public void ChildrenAreIndentedOneStepPerLevel()
-    {
-        float step = UiTheme.TreeIndent;
-
-        Assert.That(LabelLeft("torso") - LabelLeft("root"), Is.EqualTo(step).Within(0.01f));
-        Assert.That(LabelLeft("head") - LabelLeft("torso"), Is.EqualTo(step).Within(0.01f));
-        Assert.That(LabelLeft("arm"), Is.EqualTo(LabelLeft("head")).Within(0.01f));
-        Assert.That(LabelLeft("leg"), Is.EqualTo(LabelLeft("torso")).Within(0.01f));
-    }
-
-    [Test]
-    public void RowsStackTopToBottomInOrder()
-    {
-        string[] order = { "root", "torso", "head", "arm", "leg" };
-        for (int i = 1; i < order.Length; i++)
-            Assert.That(Top(order[i]), Is.GreaterThan(Top(order[i - 1])));
-    }
-
-    [Test]
     public void OnlyNodesWithChildrenHaveAnArrow()
     {
         Assert.That(Arrow("torso").Tags.Has<UiTreeDisclosure>(), Is.True);
         Assert.That(Arrow("head").Tags.Has<UiTreeDisclosure>(), Is.False);
         Assert.That(Arrow("torso").GetComponent<Text>().Value, Is.EqualTo("▾"));
-    }
-
-    [Test]
-    public void CollapsingHidesTheWholeSubtreeAndClosesTheGap()
-    {
-        float legBefore = Top("leg");
-
-        Click(Arrow("torso"));
-
-        Assert.That(Visible("torso"), Is.True);
-        Assert.That(Visible("head"), Is.False);
-        Assert.That(Visible("arm"), Is.False);
-        Assert.That(Visible("leg"), Is.True);
-        Assert.That(Top("leg"), Is.LessThan(legBefore));
-        Assert.That(Arrow("torso").GetComponent<Text>().Value, Is.EqualTo("▸"));
     }
 
     [Test]

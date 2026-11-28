@@ -83,11 +83,10 @@ public sealed partial class BoardInputSystem(IPointerInputSource pointer, IKeybo
     /// <summary>Where the board is this frame: its node's laid-out box.</summary>
     private static void Place(Entity entity, BoardState state)
     {
-        if (!entity.HasComponent<Rectangle>())
+        if (!entity.HasComponent<Laid>())
             return;
 
-        Vector2 at = entity.TryGetComponent(out Position position) ? position.Value : Vector2.Zero;
-        state.Origin = UiTransform.WorldPosition(entity, at);
+        state.Origin = UiTransform.WorldPosition(entity);
         state.Area = UiLayout.Box(entity);
     }
 

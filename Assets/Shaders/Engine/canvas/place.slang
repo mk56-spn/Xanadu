@@ -5,7 +5,7 @@
 /// Each row in its parent's space: slid, posed as its group, turned, then its tweens about its box's centre
 /// (UiTransform.Local). Its fade is its own opacity times its tweens'.
 [System]
-void compose(Position at, Rectangle box, Turn turn, GroupPose group, TweenPose tween, Opacity opacity, out Local local)
+void compose(LaidPosition at, LaidBox box, Turn turn, GroupPose group, TweenPose tween, Opacity opacity, out Local local)
 {
     local.place = slid(at).then(group.affine()).then(turned(turn)).then(tween.around(box.centre()));
     local.fade = opacity * tween.fade();
@@ -14,7 +14,7 @@ void compose(Position at, Rectangle box, Turn turn, GroupPose group, TweenPose t
 /// Each row in its tree: its parent's place, then its own; faded by everything above it; cut to what its ancestors
 /// leave, and, when it clips, cutting its children to its box too.
 [System(downwards)]
-void place([Parent] World above, Local local, Rectangle box, Clips clipping, out World world)
+void place([Parent] World above, Local local, LaidBox box, Clips clipping, out World world)
 {
     world.place = above.place.then(local.place);
     world.fade = above.fade * local.fade;

@@ -13,7 +13,7 @@ namespace Xanadu.Ui.Systems.Rendering;
 /// selected wedge is yellow unless the wheel sets its own colours; the selected
 /// wedge reaches the outer rim. Hovering only lightens a wedge.
 /// </summary>
-public sealed class WheelDrawSystem : QuerySystem<UiWheel, Rectangle, Drawable, VisualItem>
+public sealed class WheelDrawSystem : QuerySystem<UiWheel, Laid, Drawable, VisualItem>
 {
     private const int SegmentsPerWedge = 8;
     private const float SelectionInset = 2.5f;
@@ -39,9 +39,9 @@ public sealed class WheelDrawSystem : QuerySystem<UiWheel, Rectangle, Drawable, 
         Query.EachEntity(new DrawWheels(this, CommandBuffer));
     }
 
-    private void DrawWheel(UiWheel wheel, Rectangle rect, Handle canvas)
+    private void DrawWheel(UiWheel wheel, Laid rect, Handle canvas)
     {
-        float radius = Math.Min(rect.Bounds.Size.X, rect.Bounds.Size.Y) / 2;
+        float radius = Math.Min(rect.Box.Size.X, rect.Box.Size.Y) / 2;
         if (radius <= 1 || wheel.Labels is not { Length: > 0 })
             return;
 
@@ -174,9 +174,9 @@ public sealed class WheelDrawSystem : QuerySystem<UiWheel, Rectangle, Drawable, 
         return Unselected;
     }
 
-    private readonly record struct DrawWheels(WheelDrawSystem System, CommandBuffer Buffer) : IEachEntity<UiWheel, Rectangle, Drawable, VisualItem>
+    private readonly record struct DrawWheels(WheelDrawSystem System, CommandBuffer Buffer) : IEachEntity<UiWheel, Laid, Drawable, VisualItem>
     {
-        public void Execute(ref UiWheel wheel, ref Rectangle rect, ref Drawable _, ref VisualItem visual, int id)
+        public void Execute(ref UiWheel wheel, ref Laid rect, ref Drawable _, ref VisualItem visual, int id)
         {
             System._canvas.Clear(visual.Value);
             System.DrawWheel(wheel, rect, visual.Value);

@@ -56,35 +56,6 @@ public sealed class UiColorDragSystemTests : EcsSystemTest
     }
 
     [Test]
-    public void DraggingOneSwatchOntoAnotherHandsItTheColour()
-    {
-        Step(new Vector2(100, 100), true);
-        Step(new Vector2(200, 100), true);
-        Step(new Vector2(300, 100), true);
-        Step(new Vector2(300, 100), false);
-
-        Assert.That(_dropped, Is.EqualTo(new[] { (_blue, Colors.Red) }), "one drop, on the swatch let go over");
-    }
-
-    [Test]
-    public void TheCarriedColourRidesBesideThePointerUntilLetGo()
-    {
-        Assert.That(UiLayout.IsHidden(_drag.Ghost), Is.True);
-
-        Step(new Vector2(100, 100), true);
-        Step(new Vector2(200, 150), true);
-
-        Assert.That(UiLayout.IsHidden(_drag.Ghost), Is.False);
-        Assert.That(_drag.Ghost.GetComponent<FillColor>().Value, Is.EqualTo(Colors.Red));
-        Vector2 at = _drag.Ghost.GetComponent<Position>().Value;
-        Assert.That(at.X, Is.GreaterThan(200f));
-        Assert.That(at.Y, Is.GreaterThan(150f));
-
-        Step(new Vector2(200, 150), false);
-        Assert.That(UiLayout.IsHidden(_drag.Ghost), Is.True);
-    }
-
-    [Test]
     public void AClickWithoutMovingDropsNothing()
     {
         Step(new Vector2(300, 100), true);

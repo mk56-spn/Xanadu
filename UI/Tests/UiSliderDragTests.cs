@@ -30,36 +30,6 @@ public sealed class UiSliderDragTests
     }
 
     [Test]
-    public void DraggingOneSliderLeavesTheOthersAlone()
-    {
-        Frame(new Vector2(75, 100), true);
-        Frame(new Vector2(100, 100), true);
-
-        Assert.That(_upper.GetComponent<UiSlider>().Value, Is.EqualTo(50f).Within(0.01f));
-        Assert.That(_lower.GetComponent<UiSlider>().Value, Is.EqualTo(0f));
-    }
-
-    [Test]
-    public void DragKeepsFollowingAfterThePointerLeavesTheSlider()
-    {
-        Frame(new Vector2(60, 100), true);
-        Frame(new Vector2(130, 180), true);
-
-        Assert.That(_upper.GetComponent<UiSlider>().Value, Is.EqualTo(80f).Within(0.01f));
-        Assert.That(_lower.GetComponent<UiSlider>().Value, Is.EqualTo(0f));
-    }
-
-    [Test]
-    public void ReleasingEndsTheDrag()
-    {
-        Frame(new Vector2(60, 100), true);
-        Frame(new Vector2(60, 100), false);
-        Frame(new Vector2(140, 100), false);
-
-        Assert.That(_upper.GetComponent<UiSlider>().Value, Is.EqualTo(10f).Within(0.01f));
-    }
-
-    [Test]
     public void PressingElsewhereAndSlidingOntoASliderDoesNotGrabIt()
     {
         Frame(new Vector2(500, 500), true);

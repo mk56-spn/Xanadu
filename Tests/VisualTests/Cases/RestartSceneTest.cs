@@ -1,3 +1,4 @@
+using Xanadu.Ui.Ecs;
 using Xanadu.Model.Ecs.Components;
 using Xanadu.Ui.Ecs.Ui;
 using System;
@@ -89,9 +90,7 @@ public sealed class RestartSceneTest : SceneTest
                 continue;
             }
 
-            Vector2 world = WorldPosition(
-                entity,
-                entity.GetComponent<Position>().Value);
+            Vector2 world = UiTransform.WorldPosition(entity);
 
             if (world.X < -1_000)
                 continue;
@@ -104,21 +103,5 @@ public sealed class RestartSceneTest : SceneTest
     private bool PauseVisible()
     {
         return Context.Scenes.PauseOpen;
-    }
-
-    private static Vector2 WorldPosition(Entity entity, Vector2 local)
-    {
-        Vector2 world = local;
-        Entity parent = entity.Parent;
-
-        while (!parent.IsNull)
-        {
-            if (parent.TryGetComponent<Position>(out var position))
-                world += position.Value;
-
-            parent = parent.Parent;
-        }
-
-        return world;
     }
 }

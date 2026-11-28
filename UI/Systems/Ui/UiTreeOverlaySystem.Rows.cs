@@ -248,8 +248,8 @@ public sealed partial class UiTreeOverlaySystem
     private static string Shorten(string words) => words.Length > 40 ? words[..39] + "…" : words;
 
     private static string SizeOf(Entity entity) =>
-        entity.TryGetComponent(out Rectangle rect) && rect.Bounds.Size != Vector2.Zero
-            ? string.Create(CultureInfo.InvariantCulture, $"{rect.Bounds.Size.X:0}×{rect.Bounds.Size.Y:0}")
+        entity.TryGetComponent(out Laid laid) && laid.Box.Size != Vector2.Zero
+            ? string.Create(CultureInfo.InvariantCulture, $"{laid.Box.Size.X:0}×{laid.Box.Size.Y:0}")
             : "";
 
     /// <summary>What an entity is, from its most telling component.</summary>

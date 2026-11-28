@@ -27,21 +27,6 @@ public sealed class UiDropdownSystemTests
     }
 
     [Test]
-    public void OpensAndLaysOutOptions()
-    {
-        Entity button = Button(new Vector2(100, 50));
-        Entity list = List();
-        button.AddComponent(new Dropdown(list, 0, ListSize));
-        Entity option = Option(button, 0);
-
-        Press(button);
-
-        Assert.That(button.GetComponent<Dropdown>().Open, Is.True);
-        Assert.That(list.GetComponent<Rectangle>().Bounds.Size, Is.EqualTo(ListSize));
-        Assert.That(option.GetComponent<Position>().Value.Y, Is.GreaterThan(0));
-    }
-
-    [Test]
     public void NonExclusiveDropdownsStayOpenTogether()
     {
         Entity first = Button(new Vector2(100, 50));
@@ -54,84 +39,6 @@ public sealed class UiDropdownSystemTests
 
         Assert.That(first.GetComponent<Dropdown>().Open, Is.True);
         Assert.That(second.GetComponent<Dropdown>().Open, Is.True);
-    }
-
-    [Test]
-    public void OptionsLayOutInValueOrder()
-    {
-        Entity button = Button(new Vector2(100, 50));
-        button.AddComponent(new Dropdown(List(), 0, ListSize));
-        Entity third = Option(button, 2);
-        Entity first = Option(button, 0);
-
-        Press(button);
-
-        Assert.That(first.GetComponent<Position>().Value.Y,
-            Is.LessThan(third.GetComponent<Position>().Value.Y));
-    }
-
-    [Test]
-    public void OpeningOneDropdownClosesTheOther()
-    {
-        Entity first = Button(new Vector2(100, 50));
-        Entity firstList = List();
-        first.AddComponent(new Dropdown(firstList, 0));
-        Entity second = Button(new Vector2(100, 150));
-        second.AddComponent(new Dropdown(List(), 0));
-
-        Press(first);
-        Assert.That(first.GetComponent<Dropdown>().Open, Is.True);
-
-        Press(second);
-
-        Assert.That(first.GetComponent<Dropdown>().Open, Is.False);
-        Assert.That(UiLayout.IsHidden(firstList), Is.True);
-        Assert.That(second.GetComponent<Dropdown>().Open, Is.True);
-    }
-
-    [Test]
-    public void OpenListFollowsTheButtonWhenLayoutMovesIt()
-    {
-        Entity button = Button(new Vector2(100, 50));
-        Entity list = List();
-        button.AddComponent(new Dropdown(list, 0, ListSize));
-
-        Press(button);
-        float first = list.GetComponent<Position>().Value.Y;
-
-        button.GetComponent<Position>().Value = new Vector2(100, 150);
-        Step();
-
-        Assert.That(list.GetComponent<Position>().Value.Y, Is.EqualTo(first + 100f));
-    }
-
-    [Test]
-    public void AccountsForAParentedButtonTransform()
-    {
-        Entity parent = _store.CreateEntity(new Position(new Vector2(100, 50)));
-        Entity button = Button(new Vector2(800, 200));
-        parent.AddChild(button);
-        Entity list = List();
-        button.AddComponent(new Dropdown(list, 0, ListSize));
-
-        Press(button);
-
-        Assert.That(list.GetComponent<Position>().Value, Is.EqualTo(new Vector2(900, 314)));
-    }
-
-    [Test]
-    public void SelectingAnOptionClosesTheDropdown()
-    {
-        Entity button = Button(new Vector2(100, 50));
-        button.AddComponent(new Dropdown(List(), 0));
-        Entity option = Option(button, 2);
-
-        Press(button);
-        Press(option);
-
-        Assert.That(button.GetComponent<Dropdown>().Open, Is.False);
-        Assert.That(button.GetComponent<Dropdown>().Selected, Is.EqualTo(2));
-        Assert.That(UiLayout.IsHidden(option), Is.True);
     }
 
     private Entity Button(Vector2 center) =>

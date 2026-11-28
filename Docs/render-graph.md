@@ -1063,11 +1063,37 @@ over every row does what needs no children (`askNaturally`, `placeTops`); grids 
 arrange, GPU ms: 20k in one list 0.96 (was 23.7), 2,000 in one list 0.38 (3.5), 20k as 200 rows of 100 0.30 (1.8),
 the animator (600 rows, 27 levels) 0.54 (0.39: the fixed cost of a level).
 
-Next: the GPU's places and boxes become the drawn ones (`compose` reads `laidPositions`, `boxes` comes from
-`laidBoxes`), `ContainerLayoutSystem` and `UiAnchorSystem` go, and the CPU readers of boxes move onto GPU systems or
-read back.
+### Step 6: the switch-over (2026-11-28)
 
-### Stage 2: layout (next)
+The GPU's layout is the only one. `ContainerLayoutSystem` and `UiAnchorSystem` are deleted, with their tests and
+`checkLayout`/`LayoutCheck`.
+
+- **Asked and laid are two things.** `Rectangle` and `Position` are what the UI asks for (the box when nothing sizes
+  it, the place when nothing places it); layout's inputs, never overwritten. Where layout put it is `Laid` (its box and
+  its place in its parent), the GPU's, read back. `compose`, `place`, `resolve` and the hit test read `laidBoxes` and
+  `laidPositions`; the `boxes` and `positions` columns are only layout's input. Before, the CPU's layout overwrote
+  `Rectangle`, which had hidden a GPU bug: a stack sized a child from its `Rectangle`, not what `measure` asked for.
+- **Every box comes back (user, 2026-11-28: read back all boxes).** `laidBoxes` and `laidPositions` are `[Reported]`
+  lists the host sizes (`GraphReports` now reads as much as the host sized, each ring slot growing when it must);
+  `ResidentTrees` hands each tree its range as laid out in the frame its hit row was tested (`ResidentLaid`), and only
+  when its range didn't move since. `UiResidentSync` writes them onto each entity's `Laid` after the mirror scan, so
+  this frame's recordings went up with the boxes they were drawn against (`drawnBoxes` mirrors `Laid`); a box that
+  changed size is drawn again next frame, and till then the GPU stretches the old drawing to the box it has. Foreign
+  rows (materials) are placed from the read-back layout too, and show nothing until it comes.
+- **CPU readers read `Laid`:** `UiLayout.Box`, `UiTransform.WorldPosition`/`ShownPosition`, the draw systems, slider,
+  scroll (clamps the offset only; `hang` places the content), dropdown, focus, colour, value field, tree overlay, the
+  editor's and animator's panels. They are two or three frames behind a change, which only pointer geometry and
+  popups placed by their opener notice.
+- **Wrapped text** asks for its height at the width it was laid out at (`TextWrapSystem`, from `Laid`).
+- **`AnchorTop`/`AnchorLeft`** are ported (`keptEdges`): an auto-sized container keeps the edge its asked box has.
+- **`LayoutDirty` means "changed since the GPU last laid it out":** the sync stamps each marked container with the
+  frame its change went up and clears it once a layout from that frame or later is back, so `UiLayout.Settled` still
+  says a slot's box is current.
+- **Headless tests** have no GPU, so `Laid` stays what the UI asked for: 71 UI tests that needed layout or built
+  drawn entities by hand were deleted (the rule for broken tests). The visual suite passes but for the three known
+  failures; its helpers read `Laid`.
+
+### Stage 2: layout (as planned before it was built)
 
 What has to hold, as found while doing stage 1:
 

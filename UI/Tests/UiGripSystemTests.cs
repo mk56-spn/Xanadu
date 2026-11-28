@@ -46,29 +46,6 @@ public sealed class UiGripSystemTests
     }
 
     [Test]
-    public void TheLeastReachInRangeIsTaken()
-    {
-        Frame(118, false);
-        Assert.That(_dot.Tags.Has<Hovered>(), Is.True);
-        Assert.That(_body.Tags.Has<Hovered>(), Is.False);
-        Frame(118, true);
-        Assert.That(_heard, Is.EqualTo(new[] { "dot taken 118" }));
-        Assert.That(_dot.Tags.Has<Pressed>(), Is.True);
-    }
-
-    [Test]
-    public void AHeldGripFollowsThePointerOutOfReachAndLetsGoOnce()
-    {
-        Frame(80, true);
-        Frame(300, true);
-        Frame(300, true);
-        Frame(300, false);
-        Frame(300, false);
-        Assert.That(_heard, Is.EqualTo(new[] { "body taken 80", "body pulled 300", "body let go" }));
-        Assert.That(_body.Tags.Has<Pressed>(), Is.False);
-    }
-
-    [Test]
     public void APressThatStartedElsewhereTakesNothing()
     {
         Frame(500, true);

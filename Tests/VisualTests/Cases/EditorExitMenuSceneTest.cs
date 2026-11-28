@@ -108,7 +108,5 @@ public sealed class EditorExitMenuSceneTest : SceneTest
     }
 
     private void ClickNode(Entity entity) =>
-        Context.Pointer.Click(UiTransform.WorldPosition(
-            entity,
-            entity.GetComponent<Position>().Value));
+        Context.Pointer.Click(UiTransform.WorldPosition(entity));
 }

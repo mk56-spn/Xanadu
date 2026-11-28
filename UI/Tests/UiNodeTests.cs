@@ -328,7 +328,6 @@ public sealed class UiNodeTests
     private static void LayOut(EntityStore store)
     {
         var root = new SystemRoot(store);
-        root.Add(new ContainerLayoutSystem());
         root.Update(new UpdateTick(1f / 60f, 1f));
         root.Update(new UpdateTick(1f / 60f, 2f));
     }

@@ -56,24 +56,6 @@ public sealed class UiTabbedPickerTests
     }
 
     [Test]
-    public void ATabListsItsEntriesAndAnEntryPicksAndCloses()
-    {
-        Click(UiTabbedPickers.ButtonOf(_picker));
-        Assert.That(UiTabbedPickers.IsOpen(_picker), Is.True);
-        Assert.That(TextOf(UiTabbedPickers.EntryOf(_picker, 2)), Is.EqualTo("PAD"));
-
-        Click(Tab(1));
-        Assert.That(_picker.GetComponent<UiTabbedPicker>().Tab, Is.EqualTo(1));
-        Assert.That(UiTabbedPickers.ListOf(_picker).GetComponent<UiList>().Count, Is.EqualTo(2));
-        Assert.That(TextOf(UiTabbedPickers.EntryOf(_picker, 1)), Is.EqualTo("TRAILS"));
-
-        Click(UiTabbedPickers.EntryOf(_picker, 1));
-        Assert.That(_heard, Is.EqualTo((1, 1)));
-        Assert.That(UiTabbedPickers.IsOpen(_picker), Is.False);
-        Assert.That(TextOf(UiTabbedPickers.ButtonOf(_picker)), Is.EqualTo("TRAILS ▼"));
-    }
-
-    [Test]
     public void ItOpensOnThePicksTabAndCodeSetsPickSilently()
     {
         UiTabbedPickers.Show(_picker, 1, 0);

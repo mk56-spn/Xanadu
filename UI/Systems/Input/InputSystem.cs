@@ -173,15 +173,11 @@ public sealed class InputSystem : QuerySystem<Position>
     {
         for (Entity parent = entity.Parent; !parent.IsNull; parent = parent.Parent)
         {
-            if (!parent.TryGetComponent(out UiContainer container) || !container.Clip ||
-                !parent.TryGetComponent(out Rectangle rect) ||
-                !parent.TryGetComponent(out Position position))
-            {
+            if (!parent.TryGetComponent(out UiContainer container) || !container.Clip || !parent.TryGetComponent(out Laid laid))
                 continue;
-            }
 
-            Vector2 world = UiTransform.ShownPosition(parent, position.Value);
-            if (!new Rect2(world + rect.Bounds.Position, rect.Bounds.Size).HasPoint(point))
+            Vector2 world = UiTransform.ShownPosition(parent);
+            if (!new Rect2(world + laid.Box.Position, laid.Box.Size).HasPoint(point))
                 return true;
         }
 

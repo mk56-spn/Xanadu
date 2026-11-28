@@ -1,60 +1,37 @@
 using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
-using Xanadu.Core;
-using Xanadu.Ui.Ecs;
 using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Systems.Input;
-using Position = Xanadu.Core.Position;
 
 namespace Xanadu.Ui.Systems.Ui;
 
 /// <summary>
 /// Scrolls the ECS viewport or pooled list (<see cref="UiList"/>) under the
 /// pointer. It takes the wheel only when there is one, leaving the notches for
-/// the host's own wheel behaviour otherwise. Lists are also fitted to their
-/// viewports each frame, so a resize shows more or fewer rows.
+/// the host's own wheel behaviour otherwise. A viewport's offset is held to its
+/// content (layout hangs the content by it, on the GPU); lists are fitted to
+/// their viewports each frame, so a resize shows more or fewer rows.
 /// </summary>
 public sealed partial class ScrollSystem(
     IPointerInputSource? pointerSource = null,
-    IWheelSource? wheel = null) : QuerySystem<ScrollOffset, Rectangle, Position>
+    IWheelSource? wheel = null) : QuerySystem<ScrollOffset, Laid>
 {
     protected override void OnUpdate()
     {
         if (pointerSource is not null && wheel is { Notches: not 0 })
         {
-            Vector2 pointer = pointerSource.Read().Position;
-            Entity target = default;
-            foreach (Entity entity in Query.Entities)
-                Consider(entity, pointer, ref target);
-            foreach (Entity entity in Lists.Entities)
-                Consider(entity, pointer, ref target);
-
+            var topmost = new Topmost(Query.Store, pointerSource.Read().Position);
+            topmost = Query.EachEntity(topmost);
+            topmost = Lists.EachEntity(topmost);
+            Entity target = topmost.Target;
             if (!target.IsNull && target.HasComponent<UiList>())
                 Scroll(target, wheel.TakeWheel());
             else if (!target.IsNull)
                 target.GetComponent<ScrollOffset>().Value -= wheel.TakeWheel() * 48f;
         }
 
-        CommandBuffer buffer = CommandBuffer;
-        foreach (Entity viewport in Query.ToEntityList())
-            Place(viewport, buffer);
+        Query.EachEntity(new HoldOffsets(Query.Store));
         SettleLists();
-    }
-
-    /// <summary>Makes <paramref name="entity"/> the wheel's target when the pointer is over it and it is the topmost so far.</summary>
-    private static void Consider(Entity entity, Vector2 pointer, ref Entity target)
-    {
-        Rectangle rect = entity.GetComponent<Rectangle>();
-        Position position = entity.GetComponent<Position>();
-        Vector2 world = UiTransform.WorldPosition(entity, position.Value);
-        var bounds = new Rect2(
-            world + rect.Bounds.Position,
-            rect.Bounds.Size);
-        if (bounds.HasPoint(pointer) &&
-            (target.IsNull || LayerZ(entity) > LayerZ(target)))
-        {
-            target = entity;
-        }
     }
 
     /// <summary>The z index of the layer a viewport draws on, so the topmost one takes the wheel.</summary>
@@ -68,31 +45,35 @@ public sealed partial class ScrollSystem(
         return int.MinValue;
     }
 
-    /// <summary>Clamps the offset and hangs the content from the viewport's top edge.</summary>
-    private static void Place(Entity viewport, CommandBuffer buffer)
+    /// <summary>The viewport or list under the pointer on the topmost layer.</summary>
+    private struct Topmost(EntityStore store, Vector2 pointer) : IEachEntity<ScrollOffset, Laid>, IEachEntity<UiList, Laid>
     {
-        ref ScrollOffset view = ref viewport.GetComponent<ScrollOffset>();
-        Entity body = viewport.ChildCount > 0 ? viewport.ChildEntities[0] : default;
-        if (body.IsNull ||
-            !body.HasComponent<Position>() ||
-            !body.HasComponent<Rectangle>())
+        public Entity Target;
+
+        public void Execute(ref ScrollOffset view, ref Laid laid, int id) => Consider(id);
+
+        public void Execute(ref UiList list, ref Laid laid, int id) => Consider(id);
+
+        private void Consider(int id)
         {
-            return;
+            Entity entity = store.GetEntityById(id);
+            if (UiLayout.Box(entity).HasPoint(pointer) && (Target.IsNull || LayerZ(entity) > LayerZ(Target)))
+                Target = entity;
         }
+    }
 
-        float viewportHeight = viewport.GetComponent<Rectangle>().Bounds.Size.Y;
-        float contentHeight = body.GetComponent<Rectangle>().Bounds.Size.Y;
-        view.Value = Math.Clamp(
-            view.Value,
-            0,
-            Math.Max(0, contentHeight - viewportHeight));
+    /// <summary>Holds each viewport's offset between its top and as far as its content (its first child) scrolls.</summary>
+    private readonly record struct HoldOffsets(EntityStore Store) : IEachEntity<ScrollOffset, Laid>
+    {
+        public void Execute(ref ScrollOffset view, ref Laid laid, int id)
+        {
+            Entity viewport = Store.GetEntityById(id);
+            Entity body = viewport.ChildCount > 0 ? viewport.ChildEntities[0] : default;
+            if (body.IsNull || !body.HasComponent<Laid>())
+                return;
 
-        ref Position content = ref body.GetComponent<Position>();
-        float y = -viewportHeight / 2 + contentHeight / 2 - view.Value;
-        if (content.Value.Y == y)
-            return;
-
-        content.Value = new Vector2(content.Value.X, y);
-        buffer.AddTag<Moved>(body.Id);
+            float room = laid.Box.Size.Y, height = body.GetComponent<Laid>().Box.Size.Y;
+            view.Value = Math.Clamp(view.Value, 0, Math.Max(0, height - room));
+        }
     }
 }

@@ -19,7 +19,7 @@ namespace Xanadu.Ui.Systems.Ui;
 /// While a text editor has focus Tab and Enter are its own (indent, new line),
 /// so neither moves focus nor presses anything.
 /// </summary>
-public sealed class UiFocusSystem : QuerySystem<Rectangle, Drawable, Position>
+public sealed class UiFocusSystem : QuerySystem<Laid, Drawable>
 {
     private readonly EntityStore _entities;
     private readonly IPointerInputSource _pointer;
@@ -78,11 +78,7 @@ public sealed class UiFocusSystem : QuerySystem<Rectangle, Drawable, Position>
             if (!IsFocusable(entity) || !IsVisible(entity))
                 continue;
 
-            Rectangle rect = entity.GetComponent<Rectangle>();
-            Vector2 world = UiTransform.WorldPosition(
-                entity,
-                entity.GetComponent<Position>().Value);
-            var bounds = new Rect2(world + rect.Bounds.Position, rect.Bounds.Size);
+            Rect2 bounds = UiLayout.Box(entity);
             focusables.Add(new FocusTarget(
                 entity,
                 entity.GetComponent<Drawable>().ZIndex,
@@ -120,39 +116,24 @@ public sealed class UiFocusSystem : QuerySystem<Rectangle, Drawable, Position>
     {
         if (!entity.Enabled ||
             entity.Tags.Has<UiDisabled>() ||
-            !entity.HasComponent<Position>() ||
-            !entity.HasComponent<Rectangle>())
+            !entity.HasComponent<Laid>())
         {
             return false;
         }
 
-        Rectangle rect = entity.GetComponent<Rectangle>();
-        if (rect.Bounds.Size.X <= 0 || rect.Bounds.Size.Y <= 0)
+        Rect2 bounds = UiLayout.Box(entity);
+        if (bounds.Size.X <= 0 || bounds.Size.Y <= 0)
             return false;
 
-        Position position = entity.GetComponent<Position>();
-        Vector2 world = UiTransform.WorldPosition(entity, position.Value);
-        Rect2 bounds = new(world + rect.Bounds.Position, rect.Bounds.Size);
         if (_screen != Vector2.Zero && !bounds.Intersects(new Rect2(Vector2.Zero, _screen)))
             return false;
 
         for (Entity parent = entity.Parent; !parent.IsNull; parent = parent.Parent)
         {
-            if (!parent.TryGetComponent(out UiContainer container) ||
-                !container.Clip ||
-                !parent.TryGetComponent(out Rectangle parentRect) ||
-                !parent.TryGetComponent(out Position parentPosition))
-            {
+            if (!parent.TryGetComponent(out UiContainer container) || !container.Clip || !parent.HasComponent<Laid>())
                 continue;
-            }
 
-            Vector2 parentWorld = UiTransform.WorldPosition(
-                parent,
-                parentPosition.Value);
-            var clip = new Rect2(
-                parentWorld + parentRect.Bounds.Position,
-                parentRect.Bounds.Size);
-            if (!clip.Intersects(bounds))
+            if (!UiLayout.Box(parent).Intersects(bounds))
                 return false;
         }
 

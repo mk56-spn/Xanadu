@@ -404,13 +404,12 @@ public sealed partial class UiBuilder(EntityStore entities, IVisualItemFactory v
     }
 
     /// <summary>Adds an existing entity to a container and flags the container.</summary>
-    public void AddChild(Entity parent, Entity child)
-    {
-        parent.AddChild(child);
-    }
+    public void AddChild(Entity parent, Entity child) => parent.AddChild(child);
 
+    /// <summary>Under the current node, laid out (till the GPU says otherwise) where and how big it asks to be.</summary>
     private void Attach(Entity child)
     {
+        child.AddComponent(new Laid(child.GetComponent<Rectangle>().Bounds, child.GetComponent<Position>().Value));
         AddChild(_current, child);
     }
 

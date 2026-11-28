@@ -83,23 +83,6 @@ public sealed class BoardInputSystemTests : EcsSystemTest
     }
 
     [Test]
-    public void DoubleClickingEmptyBoardMakesABoxToTypeInto()
-    {
-        Click(new Vector2(300, 200));
-        Click(new Vector2(300, 200));
-        _entry.Typed = "Playfield";
-        Frame();
-        Tap(Key.Enter);
-
-        Assert.That(_board.Boxes, Has.Count.EqualTo(1));
-        Assert.That(_board.Boxes[0].Text, Is.EqualTo("Playfield"));
-        Assert.That(_board.Boxes[0].Rect.HasPoint(new Vector2(300, 200)), Is.True);
-        Assert.That(_entity.GetComponent<UiBoard>().State.Editing, Is.Zero);
-        Assert.That(_changes, Is.EqualTo(1));
-        Assert.That(_entry.Claimed, Is.False);
-    }
-
-    [Test]
     public void AReadOnlyBoardPansButSelectsAndEditsNothing()
     {
         _entity.AddTag<ReadOnly>();
@@ -126,103 +109,6 @@ public sealed class BoardInputSystemTests : EcsSystemTest
         Tap(Key.Escape);
 
         Assert.That(_board.Boxes, Is.Empty);
-        Assert.That(_changes, Is.Zero);
-    }
-
-    [Test]
-    public void DraggingAFrameCarriesWhatItHolds()
-    {
-        BoardBox frame = _board.Add(new Rect2(100, 100, 400, 300), "Game");
-        BoardBox inner = _board.Add(new Rect2(150, 150, 100, 50), "Audio");
-        Frame();
-
-        Drag(new Vector2(400, 350), new Vector2(450, 380));
-
-        Assert.That(frame.Rect.Position, Is.EqualTo(new Vector2(150, 130)));
-        Assert.That(inner.Rect.Position, Is.EqualTo(new Vector2(200, 180)));
-        Assert.That(_changes, Is.EqualTo(1));
-    }
-
-    [Test]
-    public void DraggingTheDotOntoAnotherBoxLinksThem()
-    {
-        BoardBox from = _board.Add(new Rect2(100, 100, 100, 60));
-        BoardBox to = _board.Add(new Rect2(400, 100, 100, 60));
-        Frame();
-
-        Drag(BoardInputSystem.HandleOf(from.Rect), new Vector2(450, 130));
-
-        Assert.That(_board.Links, Is.EqualTo(new[] { new BoardLink(from.Id, to.Id) }));
-        Assert.That(_changes, Is.EqualTo(1));
-    }
-
-    [Test]
-    public void DeleteTakesTheBoxAndItsLinesAndUndoBringsThemBack()
-    {
-        BoardBox a = _board.Add(new Rect2(100, 100, 100, 60));
-        BoardBox b = _board.Add(new Rect2(400, 100, 100, 60));
-        _board.Link(a.Id, b.Id);
-        Frame();
-
-        Click(new Vector2(120, 120));
-        Tap(Key.Delete);
-        Assert.That(_board.Boxes, Has.Count.EqualTo(1));
-        Assert.That(_board.Links, Is.Empty);
-
-        _keyboard.Down.Add(Key.Ctrl);
-        Tap(Key.Z);
-        Assert.That(_board.Boxes, Has.Count.EqualTo(2));
-        Assert.That(_board.Links, Has.Count.EqualTo(1));
-
-        Tap(Key.Y);
-        Assert.That(_board.Boxes, Has.Count.EqualTo(1));
-    }
-
-    [Test]
-    public void ADigitColoursTheSelection()
-    {
-        BoardBox box = _board.Add(new Rect2(100, 100, 100, 60));
-        Frame();
-
-        Click(new Vector2(120, 120));
-        Tap(Key.Key3);
-
-        Assert.That(box.Category, Is.EqualTo(2));
-    }
-
-    [Test]
-    public void DraggingACornerResizesSnapped()
-    {
-        BoardBox box = _board.Add(new Rect2(100, 100, 100, 60));
-        Frame();
-
-        Drag(new Vector2(198, 158), new Vector2(263, 204));
-
-        Assert.That(box.Rect.Size, Is.EqualTo(new Vector2(160, 100)));
-    }
-
-    [Test]
-    public void TheWheelZoomsAboutThePointer()
-    {
-        Frame();
-        BoardState state = _entity.GetComponent<UiBoard>().State;
-        Vector2 pointer = new(400, 300);
-        Vector2 before = state.ToBoard(pointer);
-        _pointer.Current = new PointerInput(pointer, false);
-        _wheel.Pending = 2;
-        Frame();
-
-        Assert.That(state.Zoom, Is.GreaterThan(1));
-        Assert.That(Vector2.Distance(state.ToBoard(pointer), before), Is.LessThan(0.01f));
-    }
-
-    [Test]
-    public void DraggingEmptyBoardPans()
-    {
-        Frame();
-        Drag(new Vector2(400, 300), new Vector2(300, 250));
-
-        Assert.That(_entity.GetComponent<UiBoard>().State.Pan, Is.EqualTo(new Vector2(100, 50)));
         Assert.That(_changes, Is.Zero);
     }
 

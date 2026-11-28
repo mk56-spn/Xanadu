@@ -8,13 +8,13 @@ namespace Xanadu.Ui.Systems.Canvas;
 /// </summary>
 public static class ResidentColumns
 {
-    /// <summary><see cref="Xanadu.Core.Position"/>: where it sits in its parent.</summary>
+    /// <summary><see cref="Xanadu.Core.Position"/>: where the UI puts it in its parent, when no stack or anchor places it.</summary>
     public const string Positions = "positions";
 
-    /// <summary><c>Rectangle</c>, as min x, y and max x, y: its box in its own space, what clips cut to and the pointer lands on.</summary>
+    /// <summary><c>Rectangle</c>, as min x, y and max x, y: the box the UI asks for, in its own space, when nothing sizes it.</summary>
     public const string Boxes = "boxes";
 
-    /// <summary><c>Rectangle</c> as its recording was drawn against: its drawings follow the difference from <see cref="Boxes"/>.</summary>
+    /// <summary><c>Laid</c>'s box, as its recording was drawn against: its drawings follow the difference from the box layout gives it.</summary>
     public const string DrawnBoxes = "drawnBoxes";
 
     /// <summary><c>UiRotation</c>: its own turn, about its origin.</summary>
@@ -78,7 +78,7 @@ public record struct ResidentTween(Vector4 OffsetScale, Vector4 TurnFade)
 [StructLayout(LayoutKind.Sequential)]
 public record struct ResidentContainer(uint Flags, uint Main, uint Cross, uint Columns, float Padding, float Spacing, float RowSpacing, float Skew)
 {
-    public const uint IsContainer = 1, Horizontal = 2, Grid = 4, AutoWidth = 8, AutoHeight = 16;
+    public const uint IsContainer = 1, Horizontal = 2, Grid = 4, AutoWidth = 8, AutoHeight = 16, KeepsTop = 32, KeepsLeft = 64;
     public const uint AlignStart = 0, AlignCenter = 1, AlignEnd = 2, AlignStretch = 3;
 }
 

@@ -10,7 +10,7 @@ namespace Xanadu.Ui.Systems.Rendering;
 /// Clears and redraws dirty rectangles into their entity canvas items.
 /// Clean rectangles keep their existing canvas commands.
 /// </summary>
-public sealed class RectDrawSystem : QuerySystem<Rectangle, Drawable, VisualItem, FillColor>
+public sealed class RectDrawSystem : QuerySystem<Laid, Drawable, VisualItem, FillColor>
 {
     private readonly IRectCanvas _canvas;
 
@@ -25,13 +25,13 @@ public sealed class RectDrawSystem : QuerySystem<Rectangle, Drawable, VisualItem
         Query.EachEntity(new DrawRects(_canvas, Query.Store, CommandBuffer));
     }
 
-    private readonly record struct DrawRects(IRectCanvas Canvas, EntityStore Store, CommandBuffer Buffer) : IEachEntity<Rectangle, Drawable, VisualItem, FillColor>
+    private readonly record struct DrawRects(IRectCanvas Canvas, EntityStore Store, CommandBuffer Buffer) : IEachEntity<Laid, Drawable, VisualItem, FillColor>
     {
-        public void Execute(ref Rectangle rect, ref Drawable _, ref VisualItem visual, ref FillColor fillColor, int id)
+        public void Execute(ref Laid rect, ref Drawable _, ref VisualItem visual, ref FillColor fillColor, int id)
         {
             Entity entity = Store.GetEntityById(id);
 
-            if (rect.Bounds.Size.X <= 0 || rect.Bounds.Size.Y <= 0)
+            if (rect.Box.Size.X <= 0 || rect.Box.Size.Y <= 0)
                 return;
 
             Canvas.Clear(visual.Value);
@@ -50,19 +50,19 @@ public sealed class RectDrawSystem : QuerySystem<Rectangle, Drawable, VisualItem
             {
                 Canvas.DrawPolygon(
                     visual.Value,
-                    UiOutline.Points(rect.Bounds, skew, chamfer),
+                    UiOutline.Points(rect.Box, skew, chamfer),
                     fill);
             }
             else
             {
-                Canvas.DrawRect(visual.Value, rect.Bounds, fill);
+                Canvas.DrawRect(visual.Value, rect.Box, fill);
             }
 
             if (entity.TryGetComponent(out UiBorder border) &&
                 (border.Color.A > 0 || UiPaint.IsPaint(border.Color)) &&
                 border.Width > 0)
             {
-                Vector2[] outline = UiOutline.Points(rect.Bounds, skew, chamfer);
+                Vector2[] outline = UiOutline.Points(rect.Box, skew, chamfer);
                 Canvas.DrawPolyline(
                     visual.Value,
                     [.. outline, outline[0]],
@@ -74,7 +74,7 @@ public sealed class RectDrawSystem : QuerySystem<Rectangle, Drawable, VisualItem
             // clear, as Godot's Control does on each NOTIFICATION_DRAW.
             if (hasContainer && container.Clip)
             {
-                CanvasServer.Current.SetCustomRect(visual.Value, true, rect.Bounds);
+                CanvasServer.Current.SetCustomRect(visual.Value, true, rect.Box);
                 CanvasServer.Current.SetClip(visual.Value, true);
             }
 

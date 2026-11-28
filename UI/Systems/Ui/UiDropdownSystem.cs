@@ -124,18 +124,15 @@ public sealed class UiDropdownSystem : QuerySystem<Dropdown>
     {
         if (dropdown.List.IsNull ||
             !dropdown.List.HasComponent<Rectangle>() ||
-            !button.HasComponent<Position>() ||
-            !button.HasComponent<Rectangle>())
+            !button.HasComponent<Laid>())
         {
             return;
         }
 
         ref Position listPosition = ref dropdown.List.GetComponent<Position>();
         ref Rectangle listRectangle = ref dropdown.List.GetComponent<Rectangle>();
-        float buttonHeight = button.GetComponent<Rectangle>().Bounds.Size.Y;
-        Vector2 buttonWorld = UiTransform.WorldPosition(
-            button,
-            button.GetComponent<Position>().Value);
+        float buttonHeight = button.GetComponent<Laid>().Box.Size.Y;
+        Vector2 buttonWorld = UiTransform.WorldPosition(button);
         Vector2 listParentWorld = UiTransform.WorldPosition(
             dropdown.List,
             Vector2.Zero);
@@ -175,7 +172,7 @@ public sealed class UiDropdownSystem : QuerySystem<Dropdown>
 
         foreach (Entity option in options)
         {
-            float height = option.GetComponent<Rectangle>().Bounds.Size.Y;
+            float height = option.GetComponent<Laid>().Box.Size.Y;
             ref Position optionPosition = ref option.GetComponent<Position>();
             Vector2 optionParentWorld = UiTransform.WorldPosition(
                 option,

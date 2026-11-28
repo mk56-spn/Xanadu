@@ -22,7 +22,6 @@ public sealed class FpsCounterSystemTests : EcsSystemTest
     {
         _toggle = new ScriptedToggle();
         _fps = new ScriptedFps { Value = 240 };
-        Root.Add(new ContainerLayoutSystem());
         Root.Add(new FpsCounterSystem(_toggle, Store, _fps, new FakeVisualRidFactory()));
     }
 

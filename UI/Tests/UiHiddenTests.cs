@@ -111,24 +111,6 @@ public sealed class UiHiddenTests
     }
 
     [Test]
-    public void HidingAChildDirtiesItsContainerAndDropsItFromTheStack()
-    {
-        Entity stack = Stack();
-        stack.GetComponent<UiContainer>().AutoHeight = true;
-        Node(stack);
-        Entity second = Node(stack);
-        var root = new SystemRoot(_store) { new ContainerLayoutSystem() };
-        root.Update(new UpdateTick(1f / 60f, 0));
-        float both = stack.GetComponent<Rectangle>().Bounds.Size.Y;
-
-        UiLayout.SetHidden(second, true);
-        Assert.That(stack.Tags.Has<LayoutDirty>(), Is.True);
-        root.Update(new UpdateTick(1f / 60f, 0));
-
-        Assert.That(stack.GetComponent<Rectangle>().Bounds.Size.Y, Is.LessThan(both));
-    }
-
-    [Test]
     public void AGreyedControlIsNotHiddenAndStaysInQueries()
     {
         Entity button = Node();

@@ -15,7 +15,7 @@ namespace Xanadu.Ui.Systems.Ui;
 /// tree, and the one under the cursor or behind the hovered row, are drawn last in their own colours, so
 /// their children's boxes cannot hide them; one without a box gets a cross.
 /// </summary>
-public sealed class DebugElementOverlaySystem : QuerySystem<Rectangle, Position>
+public sealed class DebugElementOverlaySystem : QuerySystem<Laid>
 {
     private readonly IRectCanvas _canvas;
     private readonly Handle _overlay;
@@ -101,13 +101,13 @@ public sealed class DebugElementOverlaySystem : QuerySystem<Rectangle, Position>
             border);
     }
 
-    private readonly record struct DrawElements(DebugElementOverlaySystem System, EntityStore Store) : IEachEntity<Rectangle, Position>
+    private readonly record struct DrawElements(DebugElementOverlaySystem System, EntityStore Store) : IEachEntity<Laid>
     {
-        public void Execute(ref Rectangle rect, ref Position position, int id)
+        public void Execute(ref Laid laid, int id)
         {
             Entity entity = Store.GetEntityById(id);
 
-            if (rect.Bounds.Size.X <= 0 || rect.Bounds.Size.Y <= 0)
+            if (laid.Box.Size.X <= 0 || laid.Box.Size.Y <= 0)
                 return;
 
             bool button = entity.Tags.Has<ButtonVisual>();
@@ -116,8 +116,7 @@ public sealed class DebugElementOverlaySystem : QuerySystem<Rectangle, Position>
             if ((!button && !container) || marked || InDebugView(entity))
                 return;
 
-            Vector2 world = UiTransform.WorldPosition(entity, position.Value);
-            var bounds = new Rect2(world + rect.Bounds.Position, rect.Bounds.Size);
+            Rect2 bounds = UiLayout.Box(entity);
             if (button)
                 System.DrawBounds(bounds, DebugPalette.ButtonFill, DebugPalette.ButtonBorder);
             if (container)
@@ -125,7 +124,7 @@ public sealed class DebugElementOverlaySystem : QuerySystem<Rectangle, Position>
 
             if (entity.TryGetComponent(out UiAnchor anchor))
             {
-                Vector2 pin = world + rect.Bounds.Position + rect.Bounds.Size * anchor.Anchor;
+                Vector2 pin = bounds.Position + bounds.Size * anchor.Anchor;
                 System._draw.Circle(pin, 6, DebugPalette.Pin);
                 System._draw.CircleOutline(pin, 7, DebugPalette.PinOutline, 1);
             }
@@ -138,10 +137,12 @@ public sealed class DebugElementOverlaySystem : QuerySystem<Rectangle, Position>
         {
             Entity entity = Store.GetEntityById(id);
 
-            Vector2 at = UiTransform.WorldPosition(entity, position.Value);
-            if (entity.TryGetComponent(out Rectangle rect) && rect.Bounds.Size.X > 0 && rect.Bounds.Size.Y > 0)
+            // A UI node is where layout put it; anything else is where its Position says.
+            bool laidOut = entity.TryGetComponent(out Laid laid);
+            Vector2 at = UiTransform.WorldPosition(entity, laidOut ? laid.Position : position.Value);
+            if (laidOut && laid.Box.Size.X > 0 && laid.Box.Size.Y > 0)
             {
-                System.DrawBounds(new Rect2(at + rect.Bounds.Position, rect.Bounds.Size), Fill, Border, UiMetrics.Border.Thick);
+                System.DrawBounds(UiLayout.Box(entity), Fill, Border, UiMetrics.Border.Thick);
                 return;
             }
 

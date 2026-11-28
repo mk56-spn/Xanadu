@@ -27,7 +27,7 @@ internal sealed class HostResidentTree(CanvasTree canvas) : IResidentTree
     private long[] _givenAt = [];
 
     /// <summary>The renderer's frame, which a row given out now is stamped with.</summary>
-    public long Frame;
+    public long Frame { get; set; }
 
     private int[] _order = [], _z = [];
     private int _orderCount;
@@ -62,6 +62,14 @@ internal sealed class HostResidentTree(CanvasTree canvas) : IResidentTree
     public Vector2 Pointer { get; set; }
 
     public ResidentHit Hit { get; set; } = ResidentHit.None;
+
+    /// <summary>Its rows as the GPU's layout last left them.</summary>
+    public readonly ResidentLaid Laid = new();
+
+    public long LaidFrame => Laid.Frame;
+
+    public bool TryLaid(int slot, out Vector4 box, out Vector2 position) =>
+        Laid.TryGet(slot, out box, out position) & HeldSince(slot, Laid.Frame);
     public readonly SentPointers Sent = new();
 
     public CanvasItem? ItemAt(int slot) => _items[slot];

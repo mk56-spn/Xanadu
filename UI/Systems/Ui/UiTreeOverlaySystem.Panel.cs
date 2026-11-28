@@ -145,7 +145,7 @@ public sealed partial class UiTreeOverlaySystem
 
         _hintText.Node.SetText($"{Name(hover)}   {SizeOf(hover)}   click to open");
         Vector2 at = Pointer();
-        Vector2 size = _hint.Node.Entity.TryGetComponent(out Rectangle rect) ? rect.Bounds.Size : Vector2.Zero;
+        Vector2 size = _hint.Node.Entity.TryGetComponent(out Laid laid) ? laid.Box.Size : Vector2.Zero;
         Vector2 stage = UiStage.Full.Size;
 
         // Below right of the cursor, flipped where it would leave the screen.

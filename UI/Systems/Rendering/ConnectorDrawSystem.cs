@@ -20,7 +20,7 @@ public sealed class ConnectorDrawSystem(IRectCanvas canvas) : QuerySystem<UiConn
     }
 
     private static bool Shown(Entity end) =>
-        !end.IsNull && end.Enabled && end.HasComponent<Rectangle>();
+        !end.IsNull && end.Enabled && end.HasComponent<Laid>();
 
     private readonly record struct DrawConnectors(IRectCanvas Canvas, EntityStore Store) : IEachEntity<UiConnector, Drawable, VisualItem>
     {

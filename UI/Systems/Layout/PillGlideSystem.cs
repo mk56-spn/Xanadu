@@ -25,11 +25,12 @@ public sealed class PillGlideSystem : QuerySystem<Glide, Rectangle, Position>
         {
             Entity pill = Store.GetEntityById(id);
             Entity picked = PickedSibling(pill);
-            if (picked.IsNull || !picked.HasComponent<Position>())
+            if (picked.IsNull || !picked.HasComponent<Laid>())
                 return;
 
-            Vector2 at = picked.GetComponent<Position>().Value;
-            Vector2 size = picked.GetComponent<Rectangle>().Bounds.Size;
+            Laid laid = picked.GetComponent<Laid>();
+            Vector2 at = laid.Position;
+            Vector2 size = laid.Box.Size;
             if (size == Vector2.Zero)
                 return;
 

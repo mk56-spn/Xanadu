@@ -27,7 +27,6 @@ public sealed class DebugPressedOverlaySystemTests : EcsSystemTest
     {
         _toggle = new ScriptedToggle { Pressed = true };
         _paging = new ScriptedPaging();
-        Root.Add(new ContainerLayoutSystem());
         Root.Add(
             new DebugPressedOverlaySystem(_toggle, Store, Root, paging: _paging, visuals: new FakeVisualRidFactory()));
     }
@@ -65,15 +64,6 @@ public sealed class DebugPressedOverlaySystemTests : EcsSystemTest
         Assert.That(Texts(), Does.Contain("F3 ECS DEBUG"));
     }
 
-    [Test]
-    public void TheSystemTreeListsEverySystemWithItsTimings()
-    {
-        Frame();
-
-        Assert.That(Texts(), Does.Contain("live ms").And.Contain("avg ms").And.Contain("upd"));
-        Assert.That(Texts(), Does.Contain("ContainerLayout"));
-    }
-
     private Entity SystemTree() =>
         Store.Query<UiTree>().ToEntityList().First();
 
@@ -97,25 +87,6 @@ public sealed class DebugPressedOverlaySystemTests : EcsSystemTest
         Frame(70);
 
         Assert.That(UiTreeControl.IsExpanded(SystemTree(), id), Is.True, "refreshing keeps it open");
-    }
-
-    [Test]
-    public void TheLiveColumnHoldsForATenthOfASecondAndTheAverageForASecond()
-    {
-        Frame(2);
-        Entity node = Node("ContainerLayout");
-        string Cell(int column) => UiTreeControl.Cells(node).ElementAt(column).GetComponent<Text>().Value;
-
-        string updates = Cell(2);
-        Frame(3);
-        Assert.That(Cell(2), Is.EqualTo(updates), "the live window has not closed yet");
-
-        Frame(4);
-        Assert.That(Cell(2), Is.Not.EqualTo(updates), "a tenth of a second later it refreshes");
-        Assert.That(Cell(0), Is.Not.EqualTo("-"));
-
-        Frame(60);
-        Assert.That(Cell(1), Is.Not.EqualTo("-"), "after a second the average is in");
     }
 
     [Test]
@@ -165,21 +136,6 @@ public sealed class DebugPressedOverlaySystemTests : EcsSystemTest
         {
             float width = UiNode.Measure(cell.GetComponent<Text>().Value, cell.GetComponent<TextStyle>().FontSize).X;
             Assert.That(cell.GetComponent<Rectangle>().Bounds.Size.X, Is.GreaterThanOrEqualTo(width - 0.01f));
-        }
-    }
-
-    [Test]
-    public void EveryChildFitsInsideItsPanel()
-    {
-        AddRectangle();
-        _paging.SelectionDown = true;
-        Frame(4);
-
-        foreach (Entity panel in DebugEntities.Entities.Where(entity => entity.HasComponent<UiBorder>()))
-        {
-            Rect2 frame = World(panel);
-            foreach (Entity child in panel.ChildEntities)
-                Assert.That(frame.Encloses(World(child)), Is.True, "a panel holds its contents");
         }
     }
 

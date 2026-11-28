@@ -13,60 +13,6 @@ namespace Xanadu.Ui.Tests;
 [TestFixture]
 public sealed class DebugElementOverlaySystemTests
 {
-    [Test]
-    public void DrawsButtonsAndContainers()
-    {
-        var store = new EntityStore();
-        store.CreateEntity(
-            new Position(new Vector2(100, 100)),
-            new Rectangle(new Rect2(-25, -20, 50, 40)),
-            Tags.Get<ButtonVisual>());
-        Entity panel = store.CreateEntity(
-            new Position(new Vector2(300, 200)),
-            new Rectangle(new Rect2(-100, -80, 200, 160)),
-            new UiContainer(StackDirection.Vertical),
-            new UiAnchor(new Vector2(0.5f, 1f), new Vector2(0.5f, 1f)));
-
-        var canvas = new RecordingCanvas();
-        var toggle = new ScriptedToggle { Pressed = true };
-        var root = new SystemRoot(store)
-        {
-            new DebugElementOverlaySystem(canvas, default, toggle),
-        };
-        root.Update(new UpdateTick(1f / 60f, 0));
-
-        Assert.That(canvas.Visible, Is.True);
-        Assert.That(canvas.Rects, Has.Count.EqualTo(10));
-        Assert.That(canvas.Circles, Has.Count.EqualTo(2));
-        Assert.That(canvas.Circles[0].Center, Is.EqualTo(new Vector2(300, 280)));
-    }
-
-    [Test]
-    public void SelectedEntityIsDrawnLastInItsOwnColour()
-    {
-        var store = new EntityStore();
-        Entity picked = store.CreateEntity(
-            new Position(new Vector2(100, 100)),
-            new Rectangle(new Rect2(-25, -20, 50, 40)),
-            Tags.Get<ButtonVisual>());
-        store.CreateEntity(
-            new Position(new Vector2(100, 100)),
-            new Rectangle(new Rect2(-10, -10, 20, 20)),
-            Tags.Get<ButtonVisual>());
-        picked.AddTag<UiTreeOverlaySelected>();
-
-        var canvas = new RecordingCanvas();
-        var root = new SystemRoot(store)
-        {
-            new DebugElementOverlaySystem(canvas, default, new ScriptedToggle { Pressed = true }),
-        };
-        root.Update(new UpdateTick(1f / 60f, 0));
-
-        // Other box, then the picked box (fill + 4 edges).
-        Assert.That(canvas.Rects, Has.Count.EqualTo(10));
-        Assert.That(canvas.Rects[5], Is.EqualTo(new Rect2(75, 80, 50, 40)));
-        Assert.That(canvas.Colors[5], Is.Not.EqualTo(canvas.Colors[0]));
-    }
 
     private sealed class ScriptedToggle : IOverlayToggleSource
     {

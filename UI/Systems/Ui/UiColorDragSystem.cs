@@ -130,14 +130,10 @@ public sealed class UiColorDragSystem : BaseSystem
             : entities.Query().AllTags(Tags.Get<UiColorDrop>()).ToEntityList();
         foreach (Entity entity in candidates)
         {
-            if (!entity.TryGetComponent(out Rectangle rect) || !entity.TryGetComponent(out Position position) ||
-                !Shown(entity) || InputSystem.IsClippedOut(entity, point))
-            {
+            if (!entity.HasComponent<Laid>() || !Shown(entity) || InputSystem.IsClippedOut(entity, point))
                 continue;
-            }
 
-            Vector2 world = UiTransform.WorldPosition(entity, position.Value);
-            if (new Rect2(world + rect.Bounds.Position, rect.Bounds.Size).HasPoint(point))
+            if (UiLayout.Box(entity).HasPoint(point))
                 found = entity;
         }
 

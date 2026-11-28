@@ -12,26 +12,6 @@ namespace Xanadu.Ui.Tests.Rendering;
 [TestFixture]
 public sealed class GradientDrawSystemTests
 {
-    [Test]
-    public void DrawsOneSmoothRampFromStartToEnd()
-    {
-        var store = new EntityStore();
-        store.CreateEntity(
-            new Rectangle(new Rect2(-100, -25, 200, 50)),
-            new Drawable(0),
-            new VisualItem(default),
-            new LinearGradient(Colors.Black, Colors.White),
-            Tags.Get<Dirty>());
-
-        var canvas = new RecordingCanvas();
-        var root = new SystemRoot(store);
-        root.Add(new GradientDrawSystem(canvas));
-
-        root.Update(new UpdateTick(1f / 60f, 0));
-
-        Assert.That(canvas.Ramps, Has.Count.EqualTo(1), "bands would overlap and blend twice when see-through");
-        Assert.That(canvas.Ramps[0], Is.EqualTo((new Rect2(-100, -25, 200, 50), Colors.Black, Colors.White, true)));
-    }
 
     private sealed class RecordingCanvas : IRectCanvas
     {

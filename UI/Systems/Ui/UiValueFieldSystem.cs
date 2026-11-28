@@ -252,7 +252,7 @@ public sealed class UiValueFieldSystem(IPointerInputSource pointer) : QuerySyste
         if (bar.IsNull || !bar.HasComponent<Rectangle>())
             return;
 
-        Rect2 box = slot.GetComponent<Rectangle>().Bounds;
+        Rect2 box = slot.GetComponent<Laid>().Box;
         float span = MathF.Max(1e-6f, field.Max - field.Min);
         float from = Math.Clamp((0 - field.Min) / span, 0, 1);
         float to = Math.Clamp((field.Values[index] - field.Min) / span, 0, 1);
@@ -270,12 +270,7 @@ public sealed class UiValueFieldSystem(IPointerInputSource pointer) : QuerySyste
         UiLayout.Move(bar, new Vector2(box.Position.X + start + width / 2, box.End.Y - 1));
     }
 
-    private static Rect2 Box(Entity part)
-    {
-        Rect2 bounds = part.GetComponent<Rectangle>().Bounds;
-        Vector2 world = UiTransform.WorldPosition(part, part.GetComponent<Position>().Value);
-        return new Rect2(world + bounds.Position, bounds.Size);
-    }
+    private static Rect2 Box(Entity part) => UiLayout.Box(part);
 
     private static bool TryParse(string text, out float value) =>
         float.TryParse(text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out value) && float.IsFinite(value);

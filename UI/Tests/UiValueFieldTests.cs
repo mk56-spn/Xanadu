@@ -29,7 +29,6 @@ public sealed class UiValueFieldTests : EcsSystemTest
     {
         _pointer = new ScriptedPointer();
         _heard.Clear();
-        Root.Add(new ContainerLayoutSystem());
         Root.Add(new TextFieldFocusSystem());
         Root.Add(new ToggleSystem());
         Root.Add(new UiValueFieldSystem(_pointer));

@@ -14,6 +14,7 @@ internal readonly struct UiPosition : IMirrored<Position, Vector2>
     public static Vector2 Of(in Position position) => position.Value;
 }
 
+/// <summary>The box the UI asks for: layout's input (layout.slang), never the box it ends up with.</summary>
 internal readonly struct UiBox : IMirrored<Rectangle, Vector4>
 {
     public static string Column => ResidentColumns.Boxes;
@@ -27,14 +28,15 @@ internal readonly struct UiBox : IMirrored<Rectangle, Vector4>
 }
 
 /// <summary>
-/// The box its recording was drawn against. Today the same <see cref="Rectangle"/> as <see cref="UiBox"/>; once layout
-/// is the GPU's, the box it shows in comes from there and this stays the CPU's, so drawings follow the difference.
+/// The box its recording was drawn against: its <see cref="Laid"/> box as last read back. The box it shows in is
+/// layout's on the GPU, the same frame, so drawings follow the difference.
 /// </summary>
-internal readonly struct UiDrawnBox : IMirrored<Rectangle, Vector4>
+internal readonly struct UiDrawnBox : IMirrored<Laid, Vector4>
 {
     public static string Column => ResidentColumns.DrawnBoxes;
     public static Vector4 Rest => Vector4.Zero;
-    public static Vector4 Of(in Rectangle rect) => UiBox.Of(rect);
+
+    public static Vector4 Of(in Laid laid) => new(laid.Box.Position.X, laid.Box.Position.Y, laid.Box.End.X, laid.Box.End.Y);
 }
 
 internal readonly struct UiTurn : IMirrored<UiRotation, float>
@@ -93,7 +95,9 @@ internal readonly struct UiContainerShape : IMirrored<UiContainer, ResidentConta
             | (c.Direction == StackDirection.Horizontal ? ResidentContainer.Horizontal : 0)
             | (c.IsGrid ? ResidentContainer.Grid : 0)
             | (c.AutoWidth ? ResidentContainer.AutoWidth : 0)
-            | (c.AutoHeight ? ResidentContainer.AutoHeight : 0),
+            | (c.AutoHeight ? ResidentContainer.AutoHeight : 0)
+            | (c.AnchorTop ? ResidentContainer.KeepsTop : 0)
+            | (c.AnchorLeft ? ResidentContainer.KeepsLeft : 0),
         c.Main switch { StackMainAlignment.Start => ResidentContainer.AlignStart, StackMainAlignment.End => ResidentContainer.AlignEnd, _ => ResidentContainer.AlignCenter },
         c.Cross switch
         {

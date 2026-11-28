@@ -1,6 +1,5 @@
 using Friflo.Engine.ECS;
 using Xanadu.Ui.Ecs.Ui;
-using Position = Xanadu.Core.Position;
 
 namespace Xanadu.Ui.Systems.Ui;
 
@@ -10,10 +9,9 @@ public sealed partial class ScrollSystem
     /// <summary>How many rows one wheel notch moves a list.</summary>
     private const int RowsPerNotch = 3;
 
-    private ArchetypeQuery<UiList, Rectangle, Position>? _lists;
+    private ArchetypeQuery<UiList, Laid>? _lists;
 
-    private ArchetypeQuery<UiList, Rectangle, Position> Lists =>
-        _lists ??= Query.Store.Query<UiList, Rectangle, Position>();
+    private ArchetypeQuery<UiList, Laid> Lists => _lists ??= Query.Store.Query<UiList, Laid>();
 
     /// <summary>Moves the list's top by the wheel, held in range; the owner hears it straight away when it moved.</summary>
     private static void Scroll(Entity list, int notches)

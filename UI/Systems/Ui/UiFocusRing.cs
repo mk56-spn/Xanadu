@@ -33,13 +33,7 @@ public sealed class UiFocusRing
     /// <summary>Moves the ring around <paramref name="target"/>.</summary>
     public void Show(Entity target, CommandBuffer buffer)
     {
-        Rectangle rect = target.GetComponent<Rectangle>();
-        Vector2 world = UiTransform.WorldPosition(
-            target,
-            target.GetComponent<Position>().Value);
-        Rect2 outer = new Rect2(
-            world + rect.Bounds.Position,
-            rect.Bounds.Size).Grow(RingWidth);
+        Rect2 outer = UiLayout.Box(target).Grow(RingWidth);
 
         SetEdge(_edges[0], new Vector2(outer.GetCenter().X, outer.Position.Y),
             new Vector2(outer.Size.X, RingWidth), buffer);

@@ -295,7 +295,7 @@ public sealed class EditorDialogSystem : QuerySystem<EditorDialog>
     /// </summary>
     private void FillRows(Entity list, List<string> labels, EditorDialogAction action, int first)
     {
-        float width = list.GetComponent<Rectangle>().Bounds.Size.X;
+        float width = list.GetComponent<Laid>().Box.Size.X;
         var rows = new List<Entity>();
         foreach (Entity child in list.ChildEntities)
             rows.Add(child);

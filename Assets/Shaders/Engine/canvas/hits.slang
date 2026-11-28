@@ -9,7 +9,7 @@ void clearHits(uint t)
 
 /// A row under its tree's pointer, inside its box and every cut above it (turned or scaled as it may be), bids.
 [System] [With(TakesInput)] [Without(Hidden)]
-void findHits(Row row, World world, Rectangle box, Rank rank, Owner tree)
+void findHits(Row row, World world, LaidBox box, Rank rank, Owner tree)
 {
     if (tree < MostTrees && world.under(row.pointer(), box))
         InterlockedMax(hits[tree].x, rank + 1);

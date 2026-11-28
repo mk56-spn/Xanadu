@@ -48,21 +48,19 @@ public static class UiWheelGeometry
     /// <summary>World-space centre of a wheel entity.</summary>
     public static Vector2 Center(Entity wheel)
     {
-        if (wheel.IsNull || !wheel.HasComponent<Position>())
+        if (wheel.IsNull || !wheel.HasComponent<Laid>())
             return Vector2.Zero;
 
-        return UiTransform.WorldPosition(
-            wheel,
-            wheel.GetComponent<Position>().Value);
+        return UiTransform.WorldPosition(wheel);
     }
 
     /// <summary>Outer radius derived from the wheel entity's square bounds.</summary>
     public static float Radius(Entity wheel)
     {
-        if (wheel.IsNull || !wheel.HasComponent<Rectangle>())
+        if (wheel.IsNull || !wheel.HasComponent<Laid>())
             return 0;
 
-        Vector2 size = wheel.GetComponent<Rectangle>().Bounds.Size;
+        Vector2 size = wheel.GetComponent<Laid>().Box.Size;
         return Math.Min(size.X, size.Y) / 2;
     }
 
@@ -87,7 +85,7 @@ public static class UiWheelGeometry
     {
         if (wheel.IsNull ||
             !wheel.HasComponent<UiWheel>() ||
-            !wheel.HasComponent<Rectangle>())
+            !wheel.HasComponent<Laid>())
         {
             return -1;
         }

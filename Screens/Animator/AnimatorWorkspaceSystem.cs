@@ -60,7 +60,7 @@ public sealed class AnimatorWorkspaceSystem : QuerySystem<AnimatorUi>
 
         // The tabs left share the strip's width, as all of them do.
         int shown = rig ? tabs.Buttons.Length - 2 : tabs.Buttons.Length;
-        float width = ui.Tabs.GetComponent<Rectangle>().Bounds.Size.X / shown;
+        float width = ui.Tabs.GetComponent<Laid>().Box.Size.X / shown;
         foreach (Entity button in tabs.Buttons)
         {
             Vector2 size = button.GetComponent<Rectangle>().Bounds.Size;

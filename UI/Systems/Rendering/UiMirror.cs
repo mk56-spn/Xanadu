@@ -39,7 +39,7 @@ internal sealed class UiMirror
         _slots = slots;
         Add<UiPosition, Xanadu.Core.Position, Vector2>(store);
         Add<UiBox, Rectangle, Vector4>(store);
-        Add<UiDrawnBox, Rectangle, Vector4>(store);
+        Add<UiDrawnBox, Laid, Vector4>(store);
         Add<UiTurn, UiRotation, float>(store);
         Add<UiGroupPose, UiPose, ResidentPlace>(store);
         Add<UiTweened, UiTweens, ResidentTween>(store);

@@ -173,12 +173,12 @@ public static partial class SongSelectScene
 
     /// <summary>How much the score rows overflow their viewport.</summary>
     private static float ScoreRange(in SongSelectState state) =>
-        Math.Max(0, state.ScoreContent.Entity.GetComponent<Rectangle>().Bounds.Size.Y - ScoreViewHeight);
+        Math.Max(0, state.ScoreContent.Entity.GetComponent<Laid>().Box.Size.Y - ScoreViewHeight);
 
     /// <summary>The scores' scrollbar; without overflow the thumb fills the track.</summary>
     public static ScrollSlider ScoreSlider(in SongSelectState state)
     {
-        float content = state.ScoreContent.Entity.GetComponent<Rectangle>().Bounds.Size.Y;
+        float content = state.ScoreContent.Entity.GetComponent<Laid>().Box.Size.Y;
         return new ScrollSlider(
             BarTrackTop,
             BarTrackBottom,

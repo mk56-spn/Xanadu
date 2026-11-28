@@ -50,11 +50,6 @@ public static class EditorEasePicker
     private static Rect2 Anchor(EntityStore store)
     {
         Entity button = UiCommand.Find(store, EditorButtonKind.GroupEase);
-        if (button.IsNull || !button.HasComponent<Rectangle>() || !button.HasComponent<Position>())
-            return new Rect2();
-
-        Vector2 centre = Xanadu.Ui.Ecs.UiTransform.WorldPosition(button, button.GetComponent<Position>().Value);
-        Vector2 size = button.GetComponent<Rectangle>().Bounds.Size;
-        return new Rect2(centre - size / 2, size);
+        return button.IsNull || !button.HasComponent<Laid>() ? new Rect2() : UiLayout.Box(button);
     }
 }

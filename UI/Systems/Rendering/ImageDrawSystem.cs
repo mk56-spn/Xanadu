@@ -7,7 +7,7 @@ using Xanadu.Ui.Systems.Canvas;
 namespace Xanadu.Ui.Systems.Rendering;
 
 /// <summary>Draws dirty ECS image entities.</summary>
-public sealed class ImageDrawSystem : QuerySystem<Rectangle, Drawable, VisualItem, UiImage>
+public sealed class ImageDrawSystem : QuerySystem<Laid, Drawable, VisualItem, UiImage>
 {
     private readonly IRectCanvas _canvas;
 
@@ -22,15 +22,15 @@ public sealed class ImageDrawSystem : QuerySystem<Rectangle, Drawable, VisualIte
         Query.EachEntity(new DrawImages(_canvas, CommandBuffer));
     }
 
-    private readonly record struct DrawImages(IRectCanvas Canvas, CommandBuffer Buffer) : IEachEntity<Rectangle, Drawable, VisualItem, UiImage>
+    private readonly record struct DrawImages(IRectCanvas Canvas, CommandBuffer Buffer) : IEachEntity<Laid, Drawable, VisualItem, UiImage>
     {
-        public void Execute(ref Rectangle rect, ref Drawable _, ref VisualItem visual, ref UiImage image, int id)
+        public void Execute(ref Laid rect, ref Drawable _, ref VisualItem visual, ref UiImage image, int id)
         {
-            if (rect.Bounds.Size.X <= 0 || rect.Bounds.Size.Y <= 0)
+            if (rect.Box.Size.X <= 0 || rect.Box.Size.Y <= 0)
                 return;
 
             Canvas.Clear(visual.Value);
-            Canvas.DrawTexture(visual.Value, rect.Bounds, image.Texture);
+            Canvas.DrawTexture(visual.Value, rect.Box, image.Texture);
             Buffer.RemoveTag<Dirty>(id);
         }
     }

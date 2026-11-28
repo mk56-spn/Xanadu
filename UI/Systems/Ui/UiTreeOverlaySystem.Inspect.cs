@@ -109,11 +109,8 @@ public sealed partial class UiTreeOverlaySystem
 
     private void Describe(Entity entity)
     {
-        if (entity.TryGetComponent(out Position position))
-        {
-            Vector2 world = UiTransform.WorldPosition(entity, position.Value);
-            _props.Add(("on screen", Format(world)));
-        }
+        if (entity.HasComponent<Laid>())
+            _props.Add(("on screen", Format(UiTransform.WorldPosition(entity))));
         _props.Add(("shown", IsShown(entity) ? "yes" : "no — it or a parent is hidden"));
         _props.Add(("children", entity.ChildCount.ToString(CultureInfo.InvariantCulture)));
 
@@ -193,17 +190,13 @@ public sealed partial class UiTreeOverlaySystem
         _ => Shorten(value.ToString() ?? ""),
     };
 
-    private readonly record struct HitsAt(EntityStore Store, List<(Entity Entity, int Z)> Hits, Vector2 Point) : IEachEntity<Rectangle, Position>
+    private readonly record struct HitsAt(EntityStore Store, List<(Entity Entity, int Z)> Hits, Vector2 Point) : IEachEntity<Laid>
     {
-        public void Execute(ref Rectangle rect, ref Position position, int id)
+        public void Execute(ref Laid laid, int id)
         {
             Entity entity = Store.GetEntityById(id);
 
-            if (rect.Bounds.Size.X <= 0 || rect.Bounds.Size.Y <= 0)
-                return;
-
-            Vector2 world = UiTransform.WorldPosition(entity, position.Value);
-            if (!new Rect2(world + rect.Bounds.Position, rect.Bounds.Size).HasPoint(Point))
+            if (laid.Box.Size.X <= 0 || laid.Box.Size.Y <= 0 || !UiLayout.Box(entity).HasPoint(Point))
                 return;
 
             Hits.Add((entity, entity.TryGetComponent(out Drawable drawable) ? drawable.ZIndex : 0));

@@ -52,7 +52,6 @@ public sealed class SongTimingSceneTests
         SongTimingScene.Build(_store, root, song);
 
         var systems = new SystemRoot(_store);
-        systems.Add(new ContainerLayoutSystem());
         systems.Update(new UpdateTick(1f / 60f, 1f));
         systems.Update(new UpdateTick(1f / 60f, 2f));
 

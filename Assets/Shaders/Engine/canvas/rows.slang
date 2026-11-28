@@ -1,13 +1,13 @@
 // The UI's drawn entities on the GPU (Docs/render-graph.md "UI layout and hits on the GPU"): a row per entity of every
 // tree, a column per component. Each component is its own type, so a [System] names its columns by its parameters.
 // The CPU owns what the UI says (UI/Systems/Canvas/ResidentColumns.cs, sent when it moves); the systems own what they
-// work out (`locals`, `worlds`).
+// work out (`laidBoxes`, `laidPositions`, `locals`, `worlds`).
 
 // ---- What the UI says -----------------------------------------------------------------------------------------
 
-/// Position: where it sits in its parent.
+/// Position: where the UI puts it in its parent, when no stack or anchor places it.
 typealias Position = float2;
-/// Rectangle, in its own space: what it cuts its children to and where the pointer lands on it.
+/// Rectangle, in its own space: the box the UI asks for, when nothing sizes it. Layout makes the box it has (LaidBox).
 struct Rectangle
 {
     float2 min;
@@ -19,7 +19,8 @@ struct Rectangle
 
     bool holds(float2 p) { return all(p >= min) && all(p < max); }
 };
-/// Rectangle, as its recording was drawn against: its drawings follow the difference from its box.
+/// The box its recording was drawn against (the CPU's Laid, as last read back): its drawings follow the difference
+/// from the box it has now.
 typealias DrawnBox = Rectangle;
 /// UiRotation: its own turn, about its origin.
 typealias Turn = float;
@@ -99,6 +100,14 @@ typealias ChildCount = uint;
 [Host] List<Owner> owners;
 
 // ---- What the systems work out ----------------------------------------------------------------------------------
+
+/// Its box, and its place in its parent, as layout leaves them (layout.slang): what it is drawn in, cuts its children to
+/// and is hit in. Read back to the CPU's Laid, a few frames late.
+typealias LaidBox = Rectangle;
+typealias LaidPosition = float2;
+
+[Reported] List<LaidBox> laidBoxes;
+[Reported] List<LaidPosition> laidPositions;
 
 /// A row in its parent's space, and its own fade.
 struct Local
