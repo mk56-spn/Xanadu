@@ -9,7 +9,7 @@ MeshPart fan(MeshPart m)
     float2 size = m.corner.rest.size;
     float turn = float(k) * TAU / POINTS - TAU / 4.0;
     float reach = k % 2 == 1 ? 120.0 : 46.0;
-    m.at(k == 0 ? float2(0.5) : float2(0.5) + reach * float2(cos(turn), sin(turn)) / size);
+    m.place(k == 0 ? float2(0.5) : float2(0.5) + reach * float2(cos(turn), sin(turn)) / size);
 
     // A corner carries a colour and a uv. The shade gets both blended across the triangle.
     m.corner.colour = k == 0 ? colours.white : float4(colours.hue(float(k) / POINTS).rgb, 1.0);

@@ -1,6 +1,6 @@
 // xanadu: every shipped library module at once (`import xanadu;`).
 //
-// Global: ItemInput and friends (stage), List, Counter and Image (store), PI, TAU, mod, rotate, random (math),
+// Global: ItemInput and friends (stage), List, Stored and Image (store), PI, TAU, mod, rotate, random (math),
 // the shapes (Circle, Box, …; prims; Outline, Polyline, Arrow, Digits; lines; what every shape can do; shape; Grid, Stripes, Checker, …; pattern), the
 // gradients (Linear, Radial, Conical, Diamond, Spiral, …; gradient), Bezier (curve), colour and its paint
 // (colour, paint), clock, Clip and Keys (anim), the noises (Perlin, Simplex, ValueNoise, Worley; noise),
@@ -21,6 +21,7 @@ __exported import xanadu.stage;
 __exported import xanadu.store;
 __exported import xanadu.math;
 __exported import xanadu.colour;
+__exported import xanadu.colours;
 __exported import xanadu.shape;
 __exported import xanadu.prims;
 __exported import xanadu.lines;
@@ -42,7 +43,9 @@ __exported import xanadu.bends;
 __exported import xanadu.mesh;
 __exported import xanadu.march;
 __exported import xanadu.light;
+__exported import xanadu.shadows;
 __exported import xanadu.scene;
+__exported import xanadu.shooting;
 __exported import xanadu.particles;
 __exported import xanadu.field;
 __exported import xanadu.sort;

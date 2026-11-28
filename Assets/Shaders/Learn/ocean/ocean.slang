@@ -15,7 +15,7 @@ static const uint STEPS = 4;
 
 // Laid out for a quad 810 px tall; `s` fits it to the real one.
 Camera camera(float s) { return Camera(900 * s).orbited(0, 0.3); }
-float3 slot(uint k) { return float3((float(k % 2) - 0.5) * 640, (floor(float(k) / 2) - 0.5) * 420 + 80, 0); }
+float3 slot(uint k) => inGrid(k, uint2(2, 2), float2(640, 420)) + float3(0, 80, 0);
 
 Ocean sea() { return Ocean(float2(460, 420), waveHeight, 240, choppiness, 0.3); }
 

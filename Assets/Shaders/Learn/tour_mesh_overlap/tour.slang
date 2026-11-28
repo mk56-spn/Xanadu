@@ -21,7 +21,7 @@ static const uint LIVE_SHAPES[LIVE] = { 7, 8 };
 
 // Laid out for a quad 810 px tall; `scale` fits it to the real one.
 Camera camera(float scale) { return Camera(1400 * scale).orbited(0, 0.35); }
-float3 slot(uint k) { return float3((float(k % 4) - 1.5) * 330, (floor(float(k) / 4) - 1) * 270, 0); }
+float3 slot(uint k) => inGrid(k, uint2(4, 3), float2(330, 270));
 
 /// Shape k's turn and place, set by the draw every frame.
 Placement3 placed(uint k, float scale)

@@ -11,7 +11,7 @@ namespace Xanadu.Slang;
 /// be probed at other times (its passes read this frame's lists whatever the clock says). Each frame the clock moves,
 /// generated passes copy the stack's kept numbers into a ring of the last <see cref="Frames"/> frames on the GPU
 /// (<see cref="List"/>, <c>[lane × frames + frame % frames]</c>): every number of its <c>Stored&lt;T&gt;</c> values
-/// (a struct's scalar fields, array items and vector parts), its <c>Counter</c>s, and every count its bundles and blocks
+/// (a struct's scalar fields, array items and vector parts) and every count its bundles and blocks
 /// tell (<c>pool.count</c>, <c>deaths.heard</c>). <see cref="Head"/> holds (frames recorded, the last frame's time, which
 /// code recorded them, lanes). A recorded lane can be replayed, never scrubbed.
 /// </summary>

@@ -34,9 +34,9 @@ MeshPart star(MeshPart m)
     middle += (launch == 0 ? 0.0 : 0.22) * min(cellSize.x, cellSize.y) * float2(cos(turnAround), sin(turnAround));
     float reach = (launch == 0 ? 0.3 : 0.16) * min(cellSize.x, cellSize.y) * (k % 2 == 1 ? 1.0 : 0.45);
     float turn = time + float(k) * PI / 6.0;
-    m.at((middle + reach * float2(cos(turn), sin(turn))) / size);
+    m.place((middle + reach * float2(cos(turn), sin(turn))) / size);
     if (k == 0)
-        m.at(middle / size);
+        m.place(middle / size);
     m.corner.colour = float4(colours.hue(float(copy) / CELLS + 0.1 * float(launch)).rgb, 1);
     m.triangle = uint3(0, 1 + k, 1 + (k + 1) % 12);
     return m;

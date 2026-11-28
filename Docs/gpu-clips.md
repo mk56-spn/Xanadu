@@ -97,7 +97,7 @@ and what it lacks is added to it):
 
 - **`Slang/RecordProbes.cs`:** a probing stack's kept numbers, found from its declarations: every scalar of a
   `Stored<T>` (a struct's fields in turn, array items over the body's constants, vector parts; `pad` fields skipped),
-  each `Counter`, a `Gathered`/`Slots` count, and a block's public `uint` properties but `capacity` (`pool.count`,
+  a `Gathered`/`Slots` count, and a block's public `uint` properties but `capacity` (`pool.count`,
   `deaths.heard`). Generated passes: `xanaduRecord_begin` (records this frame only when `time` moved; new code, by a
   stamp of the labels, starts the ring over), one a declaration (one thread, binding only what it reads, writing
   `[Shared] List<float> xanaduRecords[lane × 256 + frame % 256]`), `xanaduRecord_end` (moves the ring on).

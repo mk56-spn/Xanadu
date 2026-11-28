@@ -19,6 +19,25 @@ public float3 rotate3(float3 p, float3 angles)
     return float3(c * p.x - s * p.y, s * p.x + c * p.y, p.z);
 }
 
+/// Where thing `k` of a grid `cells` across and down sits, `apart` px between neighbours, the grid
+/// centred on the origin and filled a row at a time from the top left: laying out a tour or a shelf.
+public float3 inGrid(uint k, uint2 cells, float2 apart)
+{
+    float2 at = float2(k % cells.x, k / cells.x) - (float2(cells) - 1.0) * 0.5;
+    return float3(at * apart, 0.0);
+}
+
+/// rotate3's turn as a matrix: mul(rotation3(angles), p) is rotate3(p, angles). Worth it when one
+/// turn is applied to many points (work it out once, not its sines per point).
+public float3x3 rotation3(float3 angles)
+{
+    float3 c = cos(angles), s = sin(angles);
+    float3x3 x = float3x3(1.0, 0.0, 0.0, 0.0, c.x, -s.x, 0.0, s.x, c.x);
+    float3x3 y = float3x3(c.y, 0.0, s.y, 0.0, 1.0, 0.0, -s.y, 0.0, c.y);
+    float3x3 z = float3x3(c.z, -s.z, 0.0, s.z, c.z, 0.0, 0.0, 0.0, 1.0);
+    return mul(z, mul(y, x));
+}
+
 /// Where a 3D thing sits: moved by offset, turned by angles (radians round x, y, then z) and
 /// sized by scale, each round its own centre.
 public struct Placement3

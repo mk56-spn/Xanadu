@@ -1207,7 +1207,7 @@ triangles. `[MeshDraw(shade: fn)]` makes up to 128 corners and 128 triangles, a 
 `[MeshDraw(corners, triangles, shade: fn)]` says otherwise (up to 256 of each; `blend:` and `copies:` as a
 `[Draw]`'s) on `MeshPart name(MeshPart m)`: thread `m.thread` places corner `m.thread` and joins triangle
 `m.thread`, each only while it is under the count. The corner comes on the item's middle with its quad as
-`m.corner.rest`; `m.at(uv)` puts it on the quad, and everything else a deform sets (`position`, `colour`,
+`m.corner.rest`; `m.place(uv)` puts it on the quad, and everything else a deform sets (`position`, `colour`,
 `depth`, `world`, `normal`) works as in a `[Draw]`. The shade is a `[Draw]`'s. `counts: fn` (after
 `blend:`, before `copies:`) gives each workgroup its own counts: `uint2 fn()`, corners then triangles, at
 most the draw's, the same for every thread (it may read `copy`). `counts: pool`, naming a mesh pool, is its
@@ -1234,7 +1234,7 @@ MeshPart star(MeshPart m)
     float2 middle = float2((copy + 0.5) / 5, 0.5);
     float turn = time + float(k) * 3.14159265 / 6.0;
     float2 reach = (k % 2 == 1 ? 60.0 : 25.0) / m.corner.rest.size;
-    m.at(k == 0 ? middle : middle + reach * float2(cos(turn), sin(turn)));
+    m.place(k == 0 ? middle : middle + reach * float2(cos(turn), sin(turn)));
     m.triangle = uint3(0, 1 + k, 1 + (k + 1) % 12);
     return m;
 }
@@ -1711,7 +1711,7 @@ void build()
   A pass touches at most 8 images. A frame runs at most 1,024 passes; a buffer
   takes at most 256 MB.
 - **Drawing many from a build:** a `[Draw(…, copies: name)]` draws once per
-  copy, the count read on the GPU from `name` (a `Counter`, or a block's
+  copy, the count read on the GPU from `name` (a `Stored<uint>`, or a block's
   `[Copies]` part such as `Pool.alive`), so it never comes back to the CPU. The
   draw reads which one it is as `copy` and places it itself.
 - Passes and pool steps read the frame's seconds as `dt` (0 while the clock
@@ -1907,7 +1907,7 @@ float4 trace(ItemInput i, Canvas canvas)
   (`camera.screenDepth(p)` for a point of a 3D scene). The
   stack's own triangles drawn after it are tested against it, so they hide
   behind it or show in front. A pixel left clear (alpha 0) sets no depth.
-  Sparks and glows over it want `[Translucent]` on their deform (§15).
+  Sparks and glows over it want `[Translucent]` on their deform (§15), or a `blend:` on a graph's draw.
 - **Reads:** the uniforms, the globals, `time` and `dt`, kept state, the
   depth (`sampleDepth`), and the BUILD brick's buffers (it may write them too).
   Not the screen or the item's texture.

@@ -14,7 +14,7 @@ import xanadu;
 static Particle item;
 
 /// How far through its life it is, 0..1.
-float lived() { return saturate(item.age / max(item.life, 1e-4)); }
+float lived() => particles.lived(item.age, item.life);
 
 /// Its radius now, and half the length its velocity stretches it to.
 float2 extent()

@@ -20,7 +20,7 @@ MeshPart star(MeshPart m)
     float2 middle = float2((copy + 0.5) / COPIES, 0.5);
     float reach = 0.45 * min(size.x / COPIES, size.y) * (k % 2 == 1 ? 1.0 : dips);
     float turn = time * spin * (copy % 2 == 0 ? 1.0 : -1.0) + float(k) * 3.14159265 / 6.0;
-    m.at(k == 0 ? middle : middle + reach * float2(cos(turn), sin(turn)) / size);
+    m.place(k == 0 ? middle : middle + reach * float2(cos(turn), sin(turn)) / size);
     float hue = float(copy) / COPIES + float(k) / 40.0;
     m.corner.colour = k == 0 ? float4(1) : float4(colours.hue(hue).rgb, 1);
     m.triangle = uint3(0, 1 + k, 1 + (k + 1) % 12);

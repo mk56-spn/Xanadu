@@ -84,8 +84,7 @@ Declarations say what a thing is, not its GPU type (reader: `Slang/BuildDeclarat
 |---|---|
 | `[Size(n)] List<T> name;` | `n` elements of any struct, zeroed when made, kept from frame to frame |
 | `List<T> name;` | a list the host sizes at run time (see Host lists) |
-| `Counter name;` | one uint to count with: `add(name, 1)` |
-| `Stored<T> name;` | one `T`, zero when made, used by its plain name (`book.frame += 1`); a list of one underneath |
+| `Stored<T> name;` | one `T`, zero when made, used by its plain name (`book.frame += 1`); a list of one underneath. A `Stored<uint>` counts from many threads (`InterlockedAdd(name, 1)`) and can be what `copies:` draws by |
 | `[History(list)] List<T> name;` | the list's last frame: swapped with it once a frame before the first node, not cleared |
 | `Image<T> name;` | a storage image, the item's box by default |
 | `[Size(n)] Slots name;`, `[Size(n)] Gathered<T> name;` | built-in bundles: free places, and a list threads add to with its count |
@@ -213,8 +212,8 @@ The format follows what the image holds (`Slang/Texels.cs` is the one table):
   `i.normal` (from `ItemVertex`, a draw's own varyings), `i.rest` (the item's quad at rest, whatever uv the triangles
   carry), `frontFacing`.
 - **Marks:** `[CoversBox]` hands the draw the item's whole box as its quad, so a turned item's images show whole.
-  `[Opaque]` writes depth, no blend, never discards, so early depth stays on. `[Translucent]` tests depth, never writes
-  it. Not both. `[OrderDepth]` keeps the deform's `depth` as its exact z in the slice (the canvas uses it).
+  `[Opaque]` writes depth, no blend, never discards, so early depth stays on. A draw with a `blend:` tests depth and never
+  writes it (glows add over each other instead of cutting holes); one without writes it. `[Opaque]` takes no `blend:`. `[OrderDepth]` keeps the deform's `depth` as its exact z in the slice (the canvas uses it).
 
 ### Mesh draws
 
@@ -270,7 +269,7 @@ no fill reads still refills it.
 
 A **block** is a library struct marked `[Block(sizes…)]` that owns its lists, its passes and its functions, used by
 declaring it (`Slang/BuildBlocks.cs`). Its parts are `uint` sizes, then `[Size(n)] List<T>`, `[History(list)] List<T>`,
-`Stored<T>`, `Counter`, `Slots` and `Gathered<T>` parts.
+`Stored<T>`, `Slots` and `Gathered<T>` parts.
 
 ```slang
 [Size(640, 360)] Field field;           // a stack declares one at its top level
@@ -422,7 +421,7 @@ All plain UI drawing is one engine stack, `Assets/Shaders/Engine/canvas/`, owned
 - **Trees in one store:** `ResidentTrees` gives every tree ranges of the shared lists (a bump store; when more than half
   is waste every tree takes a fresh range). One `resolve` covers every tree's entries.
 - **The draws are exits:** `prepass` (`[Opaque] [OrderDepth]`, the job's opaque rects, drawn first) and `ordered`
-  (`[Translucent] [OrderDepth]`, a run of placed primitives), both `[Draw]`s whose deform places a copy's corners from
+  (`[OrderDepth]` with `blend: mix`, a run of placed primitives), both `[Draw]`s whose deform places a copy's corners from
   `placed` / `opaque`. A run is a `StepKind.Canvas` step: a range of copies (`firstCopy`) and eight texture slots plus
   the glyph pages' layer array, which the shade's own samplers take (`ImageDraws.OwnSamplers`). `ImageDraws.Hosted`
   draws a hosted material over the whole target with no item quad.

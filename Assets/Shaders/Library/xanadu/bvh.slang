@@ -160,12 +160,12 @@ public namespace bvh
 
     // ---- walking it -------------------------------------------------------------------
 
-    /// What a walk asks at each node: how near its box is (bvh.SKIP leaves it out), and, at a
-    /// leaf, what to do there (true stops the walk).
+    /// What a walk asks at each node: how near its box is (bvh.SKIP leaves it out), and what to do
+    /// on reaching a leaf (true stops the walk).
     public interface IVisit
     {
         [mutating] public float near(Node node);
-        [mutating] public bool leaf(Node node);
+        [mutating] public bool reach(Node node);
     };
 
     /// Walks the tree over n things from `root`, depth first and nearer child first: each child
@@ -182,7 +182,7 @@ public namespace bvh
             Node here = nodes[node];
             if (isLeaf(node, n))
             {
-                if (visit.leaf(here))
+                if (visit.reach(here))
                     return;
             }
             else

@@ -21,7 +21,7 @@ static const uint SEA = 36;                      // pages the ocean's 48 x 48 gr
 Camera camera() { return Camera(1400).orbited(0, 0.25); }
 
 /// Where shape k sits, laid out for a quad 810 px tall.
-float3 slot(uint k) { return float3((float(k % 4) - 1.5) * 330, (floor(float(k) / 4) - 0.5) * 300, 0); }
+float3 slot(uint k) => inGrid(k, uint2(4, 2), float2(330, 300));
 
 Bezier3 spine() { return Bezier3(float3(-110, 60, 0), float3(-60, -140, -80), float3(60, 140, 80), float3(110, -60, 0)); }
 Bezier vase() { return Bezier(float2(40, -90), float2(130, -40), float2(10, 40), float2(70, 90)); }

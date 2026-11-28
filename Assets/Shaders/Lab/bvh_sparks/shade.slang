@@ -86,7 +86,7 @@ struct Pushes : bvh.IVisit
         return far < RADIUS ? far : bvh.SKIP;
     }
 
-    [mutating] bool leaf(bvh.Node node)
+    [mutating] bool reach(bvh.Node node)
     {
         if (node.right == self)
             return false;

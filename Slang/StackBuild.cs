@@ -6,8 +6,7 @@ using Xanadu.Core.Rendering;
 namespace Xanadu.Slang;
 
 /// <summary>
-/// A list a graph declares: <c>[Size(n)] List&lt;T&gt; name;</c>, kept on the GPU from frame to frame (a
-/// <c>Counter name;</c> is a list of one uint), or <c>[Host]</c> before it: the same, filled by the host from the material's buffer of that name
+/// A list a graph declares: <c>[Size(n)] List&lt;T&gt; name;</c>, kept on the GPU from frame to frame, or <c>[Host]</c> before it: the same, filled by the host from the material's buffer of that name
 /// (<c>CanvasMaterial.Lists</c>) whenever that changes, for the passes to read.
 /// </summary>
 /// <param name="Count">Elements, from the size expression; 0 for a list the host sizes at run time (<see cref="HostSized"/>).</param>
@@ -58,7 +57,7 @@ public sealed record BuildPass(string Name, int Threads, BuildExpression? Over, 
     /// <summary>A draw's <c>copies:</c> when it is a bare name, which may be a buffer's.</summary>
     public string? CopiesName { get; init; }
 
-    /// <summary>A draw marked <c>[Translucent]</c> just before its <c>[Draw]</c>: it tests the depth and never writes it.</summary>
+    /// <summary>A draw with a <c>blend:</c>: it tests the depth and never writes it, so what it blends shows through.</summary>
     public bool Translucent { get; init; }
 
     /// <summary>A draw's <c>blend:</c>; null when it has none.</summary>

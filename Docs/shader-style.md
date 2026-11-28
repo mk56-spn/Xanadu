@@ -4,7 +4,7 @@ The house style for Xanadu shaders (level shader slots, the shader tool, the
 shader editor, shipped effects). Each rule has an id so the shader editor can
 show it as a warning later and a level can say which ones it ignores.
 
-**Status:** XS002 to XS009 are checked: the shader editor shows them as warnings
+**Status:** XS002 to XS009 are checked (XS010 is style, not checked yet): the shader editor shows them as warnings
 (`Slang/SlangLint.cs`, the shape-cost rules in `Slang/SlangLint.Cost.cs`). The rest are collected here as they come
 up, for the editor to check when that is wanted.
 
@@ -219,3 +219,18 @@ A graph's nodes work on the item's quad as it is placed. A `[Grid]` is cut on th
 GPU, so they get no box to work in.
 
 **Fix** Take the `[Grid]` off and bend in a `[Draw]`'s own grid instead.
+
+## XS010 · A verb that returns, or a past participle that changes (style)
+
+**Flags** a library or stack name that breaks the tense rule: an imperative verb (`rotate`, `paint`,
+`place`, `brighten`) that returns a new value instead of changing the thing it is called on, or a past
+participle (`rotated`, `filled`, `hueShifted`) marked `[mutating]`.
+
+**Why** One rule across the library tells a reader what a call does without looking it up:
+`c.rotate(time)` changes `c` and returns nothing; `c.rotated(time)` leaves it alone and returns the
+turned copy, so it chains. A pair carries both (`saturateBy` / `saturatedBy`, `shiftHue` /
+`hueShifted`), and one name is never both on one type.
+
+**Fix** Rename to the form that matches what it does. Generated hooks (`probeClip`, `probeKey`) are
+not names a reader calls and are left out. The shape joins (`or`, `and`, `minus`, `melted…`) read as
+operators and return a new shape.

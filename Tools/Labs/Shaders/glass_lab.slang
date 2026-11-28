@@ -11,6 +11,7 @@ import xanadu.math;
 import xanadu.shape;
 import xanadu.prims;
 import xanadu.colour;
+import xanadu.colours;
 import xanadu.filter;
 import xanadu.pattern;
 import xanadu.paint;

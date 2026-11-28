@@ -11,7 +11,7 @@ public sealed record CompiledDraw(CompiledShader Vertex, CompiledShader Fragment
     /// <summary>The graph's images its shade reads (by their place), in the order they bind: read-only, after its samplers.</summary>
     public int[] Reads { get; init; } = [];
 
-    /// <summary>Marked <c>[Translucent]</c> before its <c>[Draw]</c>: its triangles test the depth and never write it (glows).</summary>
+    /// <summary>A draw with a <c>blend:</c>: its triangles test the depth and never write it (glows).</summary>
     public bool Translucent { get; init; }
 
     /// <summary>

@@ -1,4 +1,4 @@
-// Once a frame, one thread bounds-checks every sphere against the tiles: `tiles[0]` is what
+// Once a frame, one thread bounds-checks every sphere against the tiles: `tiles` is what
 // shade reads, kept on the GPU.
 import xanadu;
 
@@ -8,7 +8,7 @@ struct Tiles
     uint sets[TILES * WORDS];   // each tile's spheres, a bit apiece: tile t's in sets[t * WORDS ..]
 };
 
-[Size(1)] List<Tiles> tiles;
+Stored<Tiles> tiles;
 
 [Pass(1, over: 1)]
 void bin(uint unused)
@@ -48,7 +48,7 @@ void bin(uint unused)
             }
         }
     }
-    tiles[0] = s;
+    tiles = s;
 }
 
 void graph()

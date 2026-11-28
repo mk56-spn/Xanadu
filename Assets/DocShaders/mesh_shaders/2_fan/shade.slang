@@ -14,7 +14,7 @@ MeshPart fan(MeshPart m)
     // pulled in, so the rim is a star rather than a circle.
     float turn = float(k) * TAU / POINTS - TAU / 4.0;
     float reach = k % 2 == 1 ? 120.0 : 46.0;
-    m.at(k == 0 ? float2(0.5) : float2(0.5) + reach * float2(cos(turn), sin(turn)) / size);
+    m.place(k == 0 ? float2(0.5) : float2(0.5) + reach * float2(cos(turn), sin(turn)) / size);
 
     // Triangle k is the middle and the rim corners either side of it, wrapping round.
     m.triangle = uint3(0, 1 + k, 1 + (k + 1) % POINTS);

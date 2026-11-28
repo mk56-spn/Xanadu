@@ -45,7 +45,7 @@ float field(float3 p, int near[NEAR_RAY], int count, inout int nearest)
     float d = 1e5, best = 1e5;
     for (int k = 0; k < count; k++)
     {
-        float4 b = tiles[0].spheres[near[k]];
+        float4 b = tiles.spheres[near[k]];
         float di = length(p - b.xyz) - b.w;
         if (di < best)
         {
@@ -77,11 +77,11 @@ float4 shade(Canvas canvas)
     float from = 1e5, to = 0.0;
     for (int w = 0; w < WORDS; w++)
     {
-        for (uint left = tiles[0].sets[tile * WORDS + w]; left != 0; left &= left - 1)
+        for (uint left = tiles.sets[tile * WORDS + w]; left != 0; left &= left - 1)
         {
             inTile++;
             int i = w * 32 + int(firstbitlow(left));
-            float4 b = tiles[0].spheres[i];
+            float4 b = tiles.spheres[i];
             float reach = b.w + BLEND;
             float along = dot(dir, b.xyz);
             float h = along * along - dot(b.xyz, b.xyz) + reach * reach;
@@ -136,8 +136,8 @@ float4 shade(Canvas canvas)
             int ignored = 0;
             float3 normal = normalize(e.xyy * field(p + e.xyy, near, count, ignored) + e.yyx * field(p + e.yyx, near, count, ignored)
                                     + e.yxy * field(p + e.yxy, near, count, ignored) + e.xxx * field(p + e.xxx, near, count, ignored));
-            float light = saturate(dot(normal, normalize(float3(-0.6, -0.8, -0.4))));
-            float rim = pow(1.0 - saturate(-dot(normal, dir)), 3.0);
+            float light = lights.diffuse(normal, normalize(float3(-0.6, -0.8, -0.4)));
+            float rim = lights.rim(normal, -dir, 3.0);
             colour c = colours.hue(nearest / float(SPHERES));
             c.brighten(0.15 + 0.85 * light);
             c.tint(colours.white, rim * 0.5);

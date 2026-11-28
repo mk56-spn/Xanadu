@@ -21,6 +21,9 @@ import xanadu.noise;
 
 public namespace particles
 {
+    /// How far through its life a thing `age` seconds old of `life` is: 0 born, 1 at its end.
+    public float lived(float age, float life) => saturate(age / max(life, 1e-4));
+
     // ---- where births land ---------------------------------------------------------
 
     /// An emitter's shapes, for particles.onShape: a point, a line `size.x` long, a circle and a

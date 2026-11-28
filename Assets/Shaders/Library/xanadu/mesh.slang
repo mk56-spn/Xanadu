@@ -513,7 +513,7 @@ public extension MeshPart
         MeshPart m = this;
         float2 own = s.corner(m.thread);
         Placement p = s.placement;
-        m.at(float2(0.5) + (p.offset + rotate(own * p.scale, p.angle)) / m.corner.rest.size);
+        m.place(float2(0.5) + (p.offset + rotate(own * p.scale, p.angle)) / m.corner.rest.size);
         m.corner.local = own;
         m.corner.colour = s.tint;
         m.triangle = s.triangle(m.thread);

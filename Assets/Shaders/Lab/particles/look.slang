@@ -34,7 +34,7 @@ Drawn drawnOf(uint c)
 }
 
 /// How far through its life it is, 0..1.
-float lived(Particle p) { return saturate(p.age / max(p.life, 1e-4)); }
+float lived(Particle p) => particles.lived(p.age, p.life);
 
 /// Its colour at its age: birth to death, its hue nudged, fading in.
 colour colourOf(Emitter e, Particle p)

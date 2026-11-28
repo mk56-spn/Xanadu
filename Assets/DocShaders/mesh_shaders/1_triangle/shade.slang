@@ -10,7 +10,7 @@ MeshPart triangle(MeshPart m)
     float2 place = m.thread == 0 ? float2(0, -110)
                  : m.thread == 1 ? float2(95, 80)
                  : float2(-95, 80);
-    m.at(float2(0.5) + place / m.corner.rest.size);
+    m.place(float2(0.5) + place / m.corner.rest.size);
 
     // Triangle 0 joins corners 0, 1 and 2; the stage takes thread 0's.
     m.triangle = uint3(0, 1, 2);

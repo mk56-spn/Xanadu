@@ -390,7 +390,7 @@ struct ListVisit : bvh.IVisit
     [mutating] float near(bvh.Node node) { return view.sees(node.box) ? 0.0 : bvh.SKIP; }
 
     [mutating]
-    bool leaf(bvh.Node node)
+    bool reach(bvh.Node node)
     {
         uint at;
         InterlockedAdd(listed, 1, at);
@@ -429,7 +429,7 @@ struct GatherVisit : bvh.IVisit
     }
 
     [mutating]
-    bool leaf(bvh.Node node)
+    bool reach(bvh.Node node)
     {
         float4 b = sorted[node.left];
         Span span = Ball(b).grown(grow).entered(ray);
@@ -459,7 +459,7 @@ struct ShadowVisit : bvh.IVisit
     }
 
     [mutating]
-    bool leaf(bvh.Node node)
+    bool reach(bvh.Node node)
     {
         lit = min(lit, blobShadow(p, toSun, sorted[node.left]));
         return lit < 0.01;
@@ -505,9 +505,9 @@ void march(ItemInput i, Canvas canvas)
     {
         float3 normal = hit.normal;
         float lit = sunlit(hit.position + normal * 0.5, cells);
-        float diffuse = saturate(dot(normal, toSun)) * lit;
+        float diffuse = lights.diffuse(normal, toSun) * lit;
         float spec = pow(saturate(dot(normal, normalize(toSun - ray.direction))), 60.0) * lit;
-        float rim = pow(1.0 - saturate(-dot(normal, ray.direction)), 4.0);
+        float rim = lights.rim(normal, -ray.direction, 4.0);
         float ambient = 0.18 - 0.12 * normal.y;
         shown = hit.tint.rgb * (float3(1.0, 0.92, 0.82) * 2.2 * diffuse + float3(0.35, 0.38, 0.62) * ambient)
               + float3(1.0, 0.95, 0.9) * spec * 1.5 + float3(0.6, 0.5, 1.0) * rim * 0.35;

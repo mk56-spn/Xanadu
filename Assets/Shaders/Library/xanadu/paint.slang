@@ -14,6 +14,7 @@
 // paint and erase change the colour; painted and erased give a changed copy, for chains.
 module paint;
 import xanadu.colour;
+import xanadu.colours;
 import xanadu.shape;
 import xanadu.prims;
 import xanadu.blend;

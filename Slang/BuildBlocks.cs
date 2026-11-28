@@ -6,12 +6,12 @@ namespace Xanadu.Slang;
 
 /// <summary>
 /// One list a block keeps: <c>[Size(w * h)] List&lt;float&gt; cells;</c>, <c>[History(cells)] List&lt;float&gt; before;</c>,
-/// <c>Stored&lt;T&gt; name;</c> or <c>Counter name;</c> in the block's struct.
+/// <c>Stored&lt;T&gt; name;</c> in the block's struct.
 /// </summary>
-/// <param name="Kind">List, Stored, Counter, or a bundle the stack's bookkeeping holds: Slots or Gathered.</param>
+/// <param name="Kind">List, Stored, or a bundle the stack's bookkeeping holds: Slots or Gathered.</param>
 /// <param name="Size">A list's size, over the block's sizes and the module's constants; null for one of one or a history.</param>
 /// <param name="History">For a history, the part it is last frame's of; null otherwise.</param>
-/// <param name="Copies">Marked <c>[Copies]</c>: its count (a List or Counter's first uint, a Gathered's count) is what a draw's
+/// <param name="Copies">Marked <c>[Copies]</c>: its count (a List or Stored's first uint, a Gathered's count) is what a draw's
 /// <c>copies: name</c> draws by.</param>
 public sealed record BlockPart(string Name, string Kind, string Type, BuildExpression? Size, string? History, bool Copies = false);
 
@@ -46,7 +46,7 @@ internal static partial class BuildBlocks
     [GeneratedRegex(@"\[\s*Block\s*(?:\((?<sizes>[^\]]*)\))?\s*\]\s*(?:public\s+)?struct\s+(?<name>\w+)\s*(?:<\s*(?<generic>\w+)\s*>)?\s*\{")]
     public static partial Regex BlockDeclaration();
 
-    [GeneratedRegex(@"^(?<attributes>(?:\[\s*\w+\s*(?:\([^\]]*\))?\s*\]\s*)*)(?:public\s+)?(?<kind>List|Stored|Counter|Slots|Gathered|uint)\b\s*(?:<\s*(?<type>[\w:.]+)\s*>)?\s*(?<names>\w+(?:\s*,\s*\w+)*)\s*$", RegexOptions.Singleline)]
+    [GeneratedRegex(@"^(?<attributes>(?:\[\s*\w+\s*(?:\([^\]]*\))?\s*\]\s*)*)(?:public\s+)?(?<kind>List|Stored|Slots|Gathered|uint)\b\s*(?:<\s*(?<type>[\w:.]+)\s*>)?\s*(?<names>\w+(?:\s*,\s*\w+)*)\s*$", RegexOptions.Singleline)]
     private static partial Regex Field();
 
     [GeneratedRegex(@"\[\s*(?<word>Size|History|Copies)\s*(?:\((?<argument>[^\]]*)\))?\s*\]")]
@@ -99,7 +99,7 @@ internal static partial class BuildBlocks
                 Match field = Field().Match(statement.Text);
                 if (!field.Success)
                     throw new BuildProblem(statement.Start,
-                        $"a block holds its sizes (uint {string.Join(", ", sizes)}) and its lists ([Size(n)] List<T>, [History(list)] List<T>, Stored<T>, Counter), then its functions.");
+                        $"a block holds its sizes (uint {string.Join(", ", sizes)}) and its lists ([Size(n)] List<T>, [History(list)] List<T>, Stored<T>), then its functions.");
                 string kind = field.Groups["kind"].Value;
                 string[] names = [.. field.Groups["names"].Value.Split(',', System.StringSplitOptions.TrimEntries)];
                 Dictionary<string, string> said = PartAttribute().Matches(field.Groups["attributes"].Value)
@@ -123,15 +123,15 @@ internal static partial class BuildBlocks
                         throw new BuildProblem(statement.Start, $"a block's list says its size or what it is the history of: [Size(n)] or [History(list)] List<T> {part};.");
                     if (kind is "Slots" or "Gathered" && (size is null || history is not null))
                         throw new BuildProblem(statement.Start, $"a block's {kind} says its size: [Size(n)] {kind} {part};.");
-                    if (copies && !(kind is "Counter" or "Gathered" || kind == "List" && field.Groups["type"].Value == "uint" && history is null))
-                        throw new BuildProblem(statement.Start, $"[Copies] goes on a block's Counter, Gathered or [Size(n)] List<uint>: what it counts is what copies: draws by.");
+                    if (copies && !(kind == "Gathered" || kind is "List" or "Stored" && field.Groups["type"].Value == "uint" && history is null))
+                        throw new BuildProblem(statement.Start, $"[Copies] goes on a block's Stored<uint>, Gathered or [Size(n)] List<uint>: what it counts is what copies: draws by.");
                     if (copies && parts.Exists(other => other.Copies))
                         throw new BuildProblem(statement.Start, $"the block {name} draws by one count: only one part is [Copies].");
                     if (kind is not ("List" or "Slots" or "Gathered") && said.Count > 0)
                         throw new BuildProblem(statement.Start, $"a {kind} in a block takes no attributes but [Copies].");
                     if (history is not null && parts.Find(of => of.Name == history) is not { Kind: "List" } source)
                         throw new BuildProblem(statement.Start, $"{part} is the history of {history}, which isn't a List the block holds before it.");
-                    string type = kind == "Counter" ? "uint" : field.Groups["type"].Value;
+                    string type = field.Groups["type"].Value;
                     parts.Add(new BlockPart(part, kind, type, size, history, copies));
                     fields.Add(part);
                 }
@@ -173,7 +173,6 @@ internal static partial class BuildBlocks
                 string type = kind switch
                 {
                     "uint" => "uint",
-                    "Counter" => "List<uint>",
                     "Slots" => "Slots",
                     "Gathered" => $"Gathered<{field.Groups["type"].Value}>",
                     _ => $"List<{field.Groups["type"].Value}>",

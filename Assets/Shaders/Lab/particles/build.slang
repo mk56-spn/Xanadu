@@ -81,7 +81,7 @@ Stored<Book> book;
 [Size(CAP)] Gathered<uint> trailed;          // the live ones with a trail
 [Size(EVENTS)] Events<Death> deaths;         // this frame's, and last frame's, which burst now
 [Size(FIELD_W, FIELD_H)] Field field;       // particles read last frame's and deposit into this one
-Counter drawn;              // the copies `particle` draws
+Stored<uint> drawn;         // the copies `particle` draws
 
 // ---- the emitters ------------------------------------------------------------------
 
@@ -336,7 +336,7 @@ void simulate(uint i)
 [Pass(1, over: 1)]
 void finish(uint i)
 {
-    drawn[0] = 1 + trailed.count * (TRAIL - 1) + pool.count;
+    drawn = 1 + trailed.count * (TRAIL - 1) + pool.count;
 }
 
 void graph()

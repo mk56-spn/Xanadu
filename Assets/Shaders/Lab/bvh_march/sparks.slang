@@ -1,6 +1,6 @@
 // Each copy of a quad is a spark on a tilted ring that threads through the galaxy and the
-// pillars, turned to face the eye. Its depth is the march's, so the blobs hide it; it is
-// [Translucent], so the glows blend over each other rather than cutting holes in those behind.
+// pillars, turned to face the eye. Its depth is the march's, so the blobs hide it; it blends
+// (blend: add), so the glows add over each other rather than cutting holes in those behind.
 // Its glow is hottest at its heart; its hue by which one it is.
 import xanadu;
 
@@ -14,8 +14,7 @@ float4 sparkAt(uint c)
     return float4(cos(a) * ring * U, (LIFT - y) * U, sin(a) * ring * U, (0.05 + 0.05 * frac(c * 0.3247)) * U);
 }
 
-[Translucent]
-[Draw(shade: sparkLook, copies: SPARKS)]
+[Draw(shade: sparkLook, blend: add, copies: SPARKS)]
 ItemVertex spark(ItemVertex v)
 {
     Camera camera = eyeOn(v.rest);

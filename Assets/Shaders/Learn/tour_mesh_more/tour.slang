@@ -16,7 +16,7 @@ static const uint LIVE_SHAPES[LIVE] = { 9, 10 };
 
 // Laid out for a quad 810 px tall; `scale` fits it to the real one.
 Camera camera(float scale) { return Camera(1400 * scale).orbited(0, 0.3); }
-float3 slot(uint k) { return float3((float(k % 4) - 1.5) * 330, (floor(float(k) / 4) - 1) * 270, 0); }
+float3 slot(uint k) => inGrid(k, uint2(4, 3), float2(330, 270));
 
 Spline3 path()
 {

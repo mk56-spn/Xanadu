@@ -11,7 +11,7 @@ static const uint STEPS = 9;
 
 // Laid out for a quad 810 px tall; `scale` fits it to the real one.
 Camera camera(float scale) { return Camera(1500 * scale).orbited(0, 0.2); }
-float3 slot(uint k) { return float3((float(k % 3) - 1) * 420, (floor(float(k) / 3) - 1) * 270, 0); }
+float3 slot(uint k) => inGrid(k, uint2(3, 3), float2(420, 270));
 
 /// Step 2: a sheet bent part way round a cylinder (u half a turn), a surface of our own.
 struct Bent : ISurface

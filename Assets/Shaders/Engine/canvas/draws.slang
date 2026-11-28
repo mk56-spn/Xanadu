@@ -117,7 +117,7 @@ float4 haloOf(Drawn p, float2 half, float2 uv, float4 colour)
     return colour;
 }
 
-[Translucent] [OrderDepth] [Draw(shade: primitiveLook, blend: mix)]
+[OrderDepth] [Draw(shade: primitiveLook, blend: mix)]
 ItemVertex ordered(ItemVertex v) { return cornerOf(v, placed[copy]); }
 
 float4 primitiveLook(ItemInput i)

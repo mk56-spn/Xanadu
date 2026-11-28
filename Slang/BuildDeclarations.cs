@@ -13,7 +13,7 @@ namespace Xanadu.Slang;
 /// [Host] [Size(WIRES)] List&lt;Wire&gt; wires;         // the host fills it
 /// [Host] List&lt;Wire&gt; wires;                      // the host sizes and fills it at run time
 /// List&lt;Placed&gt; placed;                         // the host sizes it at run time, the passes fill it
-/// Counter drawn;                                // one uint to count with: drawn.add(1)
+/// Stored&lt;uint&gt; drawn;                         // one uint to count with: InterlockedAdd(drawn, 1)
 /// Image&lt;float4&gt; shown;                          // the item's box, colour
 /// [Clear(1e30)] Image&lt;float&gt; depth;
 /// [Scale(0.5)] Image&lt;float4&gt; shadowed;          // half the box
@@ -38,14 +38,14 @@ internal static partial class BuildDeclarations
 {
     private const string Forms =
         "[Size(n)] List<T> name; (with [Cached], [Host], [Shared] or [Reported] before it if wanted), List<T> name; (sized by the host, [Host] or [Reported] before it if wanted), [History(list)] List<T> name;, Stored<T> name; "
-        + "(with [Cached], [Host], [Shared] or [Reported] before it if wanted), Counter name;, or Image<T> name; "
+        + "(with [Cached], [Host], [Shared] or [Reported] before it if wanted; Stored<uint> name; is a count many threads add to), or Image<T> name; "
         + "(T float, float2, float4, uint, uint2, uint4, int, int2 or int4; with [Kept], [Cached], [History(image)] or [Shared], [Scale(s)] or [Size(w, h)], "
         + "[Clear(value)], and [Precise] or [Compact] before it if wanted; or [View] Image<float4> name; alone), [Size(n)] Gathered<T> name;, [Size(n)] Slots name; "
         + "or a library block (with [Cached] before it if it may be)";
 
     private static readonly string[] Words = ["Size", "Cached", "Host", "Kept", "History", "Scale", "Clear", "Precise", "Compact", "Shared", "View", "Reported"];
 
-    [GeneratedRegex(@"(?<attributes>(?:\[\s*\w+\s*(?:\([^\]]*\))?\s*\]\s*)*)(?<coherent>globallycoherent\s+)?\b(?<kind>List|Image|Counter|Stored|Gathered|Slots)\b\s*(?:<\s*(?<type>[\w:.]+)\s*>)?\s*(?<name>\w+)\s*;")]
+    [GeneratedRegex(@"(?<attributes>(?:\[\s*\w+\s*(?:\([^\]]*\))?\s*\]\s*)*)(?<coherent>globallycoherent\s+)?\b(?<kind>List|Image|Stored|Gathered|Slots)\b\s*(?:<\s*(?<type>[\w:.]+)\s*>)?\s*(?<name>\w+)\s*;")]
     private static partial Regex Declaration();
 
     [GeneratedRegex(@"\[\s*(?<word>\w+)\s*(?:\((?<arguments>[^\]]*)\))?\s*\]")]
@@ -61,7 +61,7 @@ internal static partial class BuildDeclarations
         foreach (Match match in BlockUse().Matches(code))
         {
             string type = match.Groups["type"].Value;
-            if (BundleKinds.Kinds.ContainsKey(type) || type is "List" or "Image" or "Counter" or "Stored")
+            if (BundleKinds.Kinds.ContainsKey(type) || type is "List" or "Image" or "Stored")
                 continue;
             int depth = 0;
             foreach (char c in code.AsSpan(0, match.Index))
@@ -201,7 +201,6 @@ internal static partial class BuildDeclarations
         {
             "List" => ["Size", "Cached", "Host", "Shared", "History", "Reported"],
             "Stored" => ["Cached", "Host", "Shared", "Reported"],
-            "Counter" => [],
             "Gathered" or "Slots" => [BundleKinds.Kinds[kind].SizeWord],
             _ => ["Kept", "Cached", "History", "Scale", "Size", "Clear", "Precise", "Compact", "Shared", "View"],
         };
@@ -211,9 +210,7 @@ internal static partial class BuildDeclarations
         {
             string word = attribute.Groups["word"].Value;
             if (!allowed.Contains(word))
-                throw new BuildProblem(attributes.Index + attribute.Index, kind == "Counter"
-                    ? "a Counter takes no attributes: Counter name;."
-                    : $"[{word}] doesn't go on a{(kind == "Image" ? "n" : "")} {kind}: {Forms}.");
+                throw new BuildProblem(attributes.Index + attribute.Index, $"[{word}] doesn't go on a{(kind == "Image" ? "n" : "")} {kind}: {Forms}.");
             if (!said.TryAdd(word, attribute.Groups["arguments"].Success
                     ? new DeclaredArgument(attribute.Groups["arguments"].Value, attributes.Index + attribute.Groups["arguments"].Index)
                     : null))
@@ -316,7 +313,7 @@ internal static partial class BuildDeclarations
             count = value.Long;
         }
 
-        return new BuildBuffer(name, kind == "Counter" ? "uint" : match.Groups["type"].Value, count, match.Groups["coherent"].Success,
+        return new BuildBuffer(name, match.Groups["type"].Value, count, match.Groups["coherent"].Success,
             match.Index, match.Index + match.Length, Host: said.ContainsKey("Host"), Cached: said.ContainsKey("Cached"), Shared: said.ContainsKey("Shared"),
             Stored: kind == "Stored", Reported: said.ContainsKey("Reported"));
     }
@@ -333,7 +330,7 @@ internal static partial class BuildDeclarations
             throw new BuildProblem(match.Index, $"{name} is the history of {from}, which isn't a List this graph declares.");
         BuildBuffer of = buffers[source];
         if (of.Stored)
-            throw new BuildProblem(match.Index, $"{from} is one stored value, not a List: only a List or Counter keeps a history.");
+            throw new BuildProblem(match.Index, $"{from} is one stored value, not a List: only a List keeps a history.");
         if (of.HostSized)
             throw new BuildProblem(match.Index, $"{from} is sized by the host, so it keeps no history.");
         if (of.Host || of.Cached || of.Shared)

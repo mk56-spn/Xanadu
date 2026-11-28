@@ -14,7 +14,7 @@ struct Dot
 };
 
 [Size(MOST)] List<Dot> dots;
-Counter lit;
+Stored<uint> lit;
 
 /// How many of the ring's dots there are.
 [Default(40)] uniform int ring;
@@ -38,7 +38,7 @@ void place(uint i)
         d.size = 18 + 10 * beats.pulse();
         dots[n++] = d;
     }
-    lit[0] = n;
+    lit = n;
 }
 
 [Draw(shade: dotLook, copies: lit)]

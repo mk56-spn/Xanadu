@@ -1,7 +1,7 @@
 // xanadu.store: what a graph keeps, by plain names.
 //
 //     [Size(256)] List<Part> parts;          // 256 parts, kept from frame to frame
-//     Counter drawn;                         // one uint to count with
+//     Stored<uint> drawn;                    // one uint to count with (InterlockedAdd(drawn, 1))
 //     Image<float4> shown;                   // the item's box, colour
 //     [Clear(1e30)] Image<float> depth;      // one float a pixel, starting far away
 //
@@ -58,13 +58,11 @@ public typealias List<T> = RWStructuredBuffer<T, ScalarDataLayout>;
 /// One T the graph keeps on the GPU, used by its plain name: Stored<T> name;.
 public typealias Stored<T> = List<T>;
 
-/// One uint many threads count with at once: Counter name;.
-public typealias Counter = List<uint>;
-
 /// A picture the graph keeps, a T at each pixel: Image<float4> name;.
 public typealias Image<T : ITexelElement> = RWTexture2D<T>;
 
-// Counting in a List<uint> (a Counter is one): free functions, as a pointer takes no methods.
+// Counting in a List<uint>: free functions, as a pointer takes no methods. A Stored<uint> counts by
+// InterlockedAdd(name, by, before), its plain name being its one number.
 
 /// Adds by to the number at `at`, safely when many threads add at once; what it held before.
 public uint add(List<uint> list, uint at, uint by)
@@ -74,7 +72,7 @@ public uint add(List<uint> list, uint at, uint by)
     return before;
 }
 
-/// Adds by to the first number (a Counter's); what it held before.
+/// Adds by to the first number; what it held before.
 public uint add(List<uint> list, uint by) => add(list, 0, by);
 
 /// Takes by from the number at `at`, safely when many threads take at once; what it held before.

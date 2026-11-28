@@ -9,7 +9,21 @@
 - Done 2026-11-28: slice 5's `mesh` part. `space` (turns, `Placement3`, `Camera`, `SurfacePoint`, `lights.`), `surfaces`,
   `bends` and `mesh` (pool, mesh draws, shapes). `lights` went to `space`, not `light`: `march` needs it and `light` imports `mesh`.
 - Done 2026-11-28: slice 5's `shape` part. `shape` (what a shape is and can do: placement, anchors, `sdf.`, joins and
-  changes, `Measured`), `prims` (`Circle` .. `Egg`) and `lines` (`Outline`, `Polyline`, `Arrow`, `Digits`). `scene` is left.
+  changes, `Measured`), `prims` (`Circle` .. `Egg`) and `lines` (`Outline`, `Polyline`, `Arrow`, `Digits`); `scene` keeps solids and recording,
+  `shooting` shoots it, both in the `scene.` namespace (Slang merges a namespace across modules).
+- Done 2026-11-28: slice 6. `colours` (the named colours), `tonemap` in `filter`, `shadows` (the casters; `IShadows`
+  stays in `light`), `attributes` (re-exported by `stage`). Not done: `stage`'s compute side, which reads `ItemInput`,
+  `frame` and `Canvas`, so it can't be re-exported by `stage`, and nine code generators import `stage` alone.
+- Done 2026-11-28: slice 7, `Counter` is gone (`Stored<uint>`, which `copies:` and `[Copies]` take), and `swarm`,
+  `klein_swarm`, `raymarch_tiled` keep `Stored` values. `[Kept]` stays: it is written only where something lands,
+  while a `[History]` pair rewrites every pixel each frame and holds two images.
+- Done 2026-11-28: slice 8's `slot`: `inGrid(k, cells, apart)` in `space`. The tours' `remake` / `kept` / `live`
+  stay: stacks share no include, and tour code doesn't belong in the library.
+- Done 2026-11-28: slice 9. `particles.lived`, `rotation3`; labs call `lights.rim` / `lights.diffuse` (already there).
+- Done 2026-11-28: slice 10. A draw with `blend:` never writes depth; `[Translucent]` is `deform`'s alone.
+- Done 2026-11-28: slice 11. `MeshPart.at(uv)` is `place(uv)`, `bvh.IVisit.leaf` is `reach`; the tense rule is
+  `shader-style.md` XS010. Open: whether the shape joins (`and`, `minus`) keep operator names.
+- Waiting on the user: slice 12 (block language) and 13 (pruning vocabulary).
 - Keep: named colours (for beginners), `[Precise]` / `[Compact]` (a cheap format knob, nobody needs it yet).
 
 

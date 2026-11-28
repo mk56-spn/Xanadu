@@ -18,7 +18,7 @@ struct Dot
 };
 
 [Size(DOTS)] List<Dot> dots;
-[Size(1)] List<uint> made;
+Stored<uint> made;
 
 Dot start(uint i)
 {
@@ -33,7 +33,7 @@ Dot start(uint i)
 [Pass(over: DOTS)]
 void move(uint i)
 {
-    Dot d = made[0] == 0 ? start(i) : dots[i];
+    Dot d = made == 0 ? start(i) : dots[i];
     float2 towards = attractor - d.position;
     d.velocity += normalize(towards + 0.001) * pull * dt;
     // A little drag, so they swirl round the attractor instead of flying off.
@@ -43,7 +43,7 @@ void move(uint i)
 }
 
 [Pass(1, over: 1)]
-void ready(uint i) { made[0] = 1; }
+void ready(uint i) { made = 1; }
 
 void graph()
 {
