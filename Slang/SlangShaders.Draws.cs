@@ -23,9 +23,6 @@ public sealed record CompiledDraw(CompiledShader Vertex, CompiledShader Fragment
     /// <summary>The uint buffer counting its copies on the GPU (its place in the graph's buffers), or -1: its call says how many.</summary>
     public int CopiesBuffer { get; init; } = -1;
 
-    /// <summary>Where in <see cref="CopiesBuffer"/> the count sits, in uints.</summary>
-    public long CopiesAt { get; init; }
-
     /// <summary>Marked <c>[Opaque]</c>: writes the depth, overwrites its target, never discards; drawable depth only.</summary>
     public bool Opaque { get; init; }
 
@@ -134,7 +131,7 @@ public static partial class SlangShaders
                 Globals.Count) { StackBuffers = vertexBuffers, Reached = vertexReached },
             new CompiledShader(fragment.Spirv, fragment.Samplers, fragment.UniformBuffers, fragment.Params, fragment.ParamsSize,
                 Globals.Count) { StackBuffers = fragmentBuffers, Reached = fragmentReached },
-            across, down) { Reads = reads, CopiesBuffer = pass.CopiesBuffer, CopiesAt = pass.CopiesAt, Translucent = pass.Translucent, Blend = pass.Blend, CoversBox = pass.CoversBox,
+            across, down) { Reads = reads, CopiesBuffer = pass.CopiesBuffer, Translucent = pass.Translucent, Blend = pass.Blend, CoversBox = pass.CoversBox,
             Opaque = pass.Opaque, OrderDepth = pass.OrderDepth, Mesh = pass.Mesh is not null, Task = pass.Mesh?.Task is not null };
         return new CompiledPass(Named(build, p), drawn.Fragment, [], 1, []) { Drawn = drawn };
     }

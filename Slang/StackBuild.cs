@@ -84,9 +84,6 @@ public sealed record BuildPass(string Name, int Threads, BuildExpression? Over, 
     /// <summary>The uint buffer whose first element counts a draw's copies on the GPU (its place in the buffers), or -1.</summary>
     public int CopiesBuffer { get; init; } = -1;
 
-    /// <summary>Where in <see cref="CopiesBuffer"/> the count sits, in uints: a bundle's place in the bookkeeping, else 0.</summary>
-    public long CopiesAt { get; init; }
-
     /// <summary>The library module it comes from; null for the brick's own.</summary>
     public StackLibrary? Library { get; init; }
 
@@ -262,17 +259,15 @@ public sealed partial class StackBuild
         for (int p = 0; p < _passes.Count; p++)
         {
             if (_passes[p].CopiesName is { } counted && bundles.Find(bundle => bundle.Name == counted) is { } bundle)
-                _passes[p] = bundle.CountAt >= 0
-                    ? _passes[p] with { Copies = null, CopiesBuffer = buffers.FindIndex(buffer => buffer.Name == bundle.CountIn), CopiesAt = bundle.CountAt }
+                _passes[p] = bundle.CountIn is { } countIn
+                    ? _passes[p] with { Copies = null, CopiesBuffer = buffers.FindIndex(buffer => buffer.Name == countIn) }
                     : throw new BuildProblem(_passes[p].Start, $"{_passes[p].Name}'s copies come from {counted}, a {bundle.Type}, which has no count to draw by.");
             else if (_passes[p].CopiesName is { } named && buffers.FindIndex(buffer => buffer.Name == named) is var count and >= 0)
                 _passes[p] = buffers[count].Type == "uint"
                     ? _passes[p] with { Copies = null, CopiesBuffer = count }
                     : throw new BuildProblem(_passes[p].Start, $"{_passes[p].Name}'s copies come from {named}, so it holds uints: its first is the count.");
             if (_passes[p].Mesh is { Counts: { } paged } mesh && bundles.Find(bundle => bundle.Name == paged) is { } pages)
-                _passes[p] = pages.Block is not null
-                    ? _passes[p] with { Mesh = mesh with { Counts = paged + ".counts" } }
-                    : throw new BuildProblem(_passes[p].Start, $"{_passes[p].Name}'s counts come from {paged}, a {pages.Type}: counts: names a uint2 function or a mesh pool.");
+                _passes[p] = _passes[p] with { Mesh = mesh with { Counts = paged + ".counts" } };
             if (_passes[p] is { CopiesBuffer: >= 0, Mesh.Task: not null })
                 throw new BuildProblem(_passes[p].Start, $"{_passes[p].Name} has a task, so its copies are the most it weighs: a number, not a count on the GPU (its task drops the rest).");
             if (_passes[p].PixelsOver is { } over)
@@ -351,7 +346,7 @@ public sealed partial class StackBuild
             if (Buffers[k].Bundle is null)
                 spans.Add((Buffers[k].Start, Buffers[k].End, Declared(k)));
         foreach (BuildBundle bundle in Bundles)
-            spans.Add((bundle.Start, bundle.End, BundleKinds.Rewritten(bundle, Buffers, Declared)));
+            spans.Add((bundle.Start, bundle.End, bundle.Rewritten(Buffers, Declared)));
 
         for (int k = 0; k < Images.Count; k++)
         {

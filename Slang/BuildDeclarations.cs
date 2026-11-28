@@ -26,7 +26,7 @@ namespace Xanadu.Slang;
 /// [History(deaths)] List&lt;Death&gt; lastDeaths;     // last frame's deaths: the two swap each frame
 /// [View] Image&lt;float4&gt; mirrored;               // the screen's size, drawn by the host from the subtree the material names
 /// </code>
-/// Gathered, Slots and Meshes keep several lists under one name (<see cref="BuildBundle"/>).
+/// A library block keeps several lists under one name (<see cref="BuildBundle"/>).
 /// An image's texel format comes from what it holds and its <c>[Precise]</c> or <c>[Compact]</c> (<see cref="Texel.All"/>):
 /// <c>float</c> is r32f, <c>float2</c> rg16f, <c>float4</c> rgba16f, uints and ints 32 bits a channel.
 /// <c>[Shared]</c> makes a list or image the frame's, not the material's or the item's: every graph that declares one of
@@ -40,12 +40,12 @@ internal static partial class BuildDeclarations
         "[Size(n)] List<T> name; (with [Cached], [Host], [Shared] or [Reported] before it if wanted), List<T> name; (sized by the host, [Host] or [Reported] before it if wanted), [History(list)] List<T> name;, Stored<T> name; "
         + "(with [Cached], [Host], [Shared] or [Reported] before it if wanted; Stored<uint> name; is a count many threads add to), or Image<T> name; "
         + "(T float, float2, float4, uint, uint2, uint4, int, int2 or int4; with [Kept], [Cached], [History(image)] or [Shared], [Scale(s)] or [Size(w, h)], "
-        + "[Clear(value)], and [Precise] or [Compact] before it if wanted; or [View] Image<float4> name; alone), [Size(n)] Gathered<T> name;, [Size(n)] Slots name; "
-        + "or a library block (with [Cached] before it if it may be)";
+        + "[Clear(value)], and [Precise] or [Compact] before it if wanted; or [View] Image<float4> name; alone), "
+        + "or a library block such as [Size(n)] Gathered<T> name; (with [Cached] before it if it may be)";
 
     private static readonly string[] Words = ["Size", "Cached", "Host", "Kept", "History", "Scale", "Clear", "Precise", "Compact", "Shared", "View", "Reported"];
 
-    [GeneratedRegex(@"(?<attributes>(?:\[\s*\w+\s*(?:\([^\]]*\))?\s*\]\s*)*)(?<coherent>globallycoherent\s+)?\b(?<kind>List|Image|Stored|Gathered|Slots)\b\s*(?:<\s*(?<type>[\w:.]+)\s*>)?\s*(?<name>\w+)\s*;")]
+    [GeneratedRegex(@"(?<attributes>(?:\[\s*\w+\s*(?:\([^\]]*\))?\s*\]\s*)*)(?<coherent>globallycoherent\s+)?\b(?<kind>List|Image|Stored)\b\s*(?:<\s*(?<type>[\w:.]+)\s*>)?\s*(?<name>\w+)\s*;")]
     private static partial Regex Declaration();
 
     [GeneratedRegex(@"\[\s*(?<word>\w+)\s*(?:\((?<arguments>[^\]]*)\))?\s*\]")]
@@ -61,7 +61,7 @@ internal static partial class BuildDeclarations
         foreach (Match match in BlockUse().Matches(code))
         {
             string type = match.Groups["type"].Value;
-            if (BundleKinds.Kinds.ContainsKey(type) || type is "List" or "Image" or "Stored")
+            if (type is "List" or "Image" or "Stored")
                 continue;
             int depth = 0;
             foreach (char c in code.AsSpan(0, match.Index))
@@ -98,13 +98,11 @@ internal static partial class BuildDeclarations
         List<BuildBuffer> buffers = [];
         List<BuildImage> images = [];
         List<BuildBundle> bundles = [];
-        long book = 0;
-        string? keeper = null;
         List<(Match Match, Dictionary<string, DeclaredArgument?> Said)> histories = [], listHistories = [];
         foreach (Match match in Declaration().Matches(code))
         {
             string name = match.Groups["name"].Value, kind = match.Groups["kind"].Value;
-            if (name == BundleKinds.Bookkeeping || buffers.Any(buffer => buffer.Name == name || buffer.Bundle == name)
+            if (buffers.Any(buffer => buffer.Name == name || buffer.Bundle == name)
                 || images.Any(image => image.Name == name) || bundles.Any(bundle => bundle.Name == name))
                 throw new BuildProblem(match.Index, $"{name} is declared twice.");
             Dictionary<string, DeclaredArgument?> said = Said(match, kind);
@@ -114,12 +112,6 @@ internal static partial class BuildDeclarations
                 listHistories.Add((match, said));
             else if (kind == "Image")
                 images.Add(ImageDeclarations.Read(match, said, constant));
-            else if (BundleKinds.Kinds.ContainsKey(kind))
-            {
-                bundles.Add(ReadBundle(match, said, kind, buffers, ref book, constant));
-                if (book > 0)
-                    keeper ??= bundles[^1].Name;
-            }
             else
                 buffers.Add(ReadBuffer(match, said, kind, constant));
         }
@@ -127,7 +119,7 @@ internal static partial class BuildDeclarations
         foreach ((Match match, BlockType block) in Blocks(code))
         {
             string name = match.Groups["name"].Value;
-            if (name == BundleKinds.Bookkeeping || buffers.Any(buffer => buffer.Name == name || buffer.Bundle == name)
+            if (buffers.Any(buffer => buffer.Name == name || buffer.Bundle == name)
                 || images.Any(image => image.Name == name) || bundles.Any(bundle => bundle.Name == name))
                 throw new BuildProblem(match.Index, $"{name} is declared twice.");
             string? holds = match.Groups["holds"] is { Success: true } held ? held.Value : null;
@@ -136,9 +128,7 @@ internal static partial class BuildDeclarations
                     ? $"{name} holds what a {block.Name} always does: {block.Name} {name};."
                     : $"say what {name} holds: {block.Name}<T> {name};.");
             (long[] sizes, bool cached) = BlockSizes(match, block, constant);
-            bundles.Add(BuildBlocks.Lay(block, name, holds, sizes, cached, match.Index, match.Index + match.Length, buffers, ref book));
-            if (book > 0)
-                keeper ??= name;
+            bundles.Add(BuildBlocks.Lay(block, name, holds, sizes, cached, match.Index, match.Index + match.Length, buffers));
         }
 
         // After every image, so a history may come before its source.
@@ -148,13 +138,6 @@ internal static partial class BuildDeclarations
         int lists = buffers.Count;
         foreach ((Match match, Dictionary<string, DeclaredArgument?> said) in listHistories)
             buffers.Add(ReadListHistory(match, said, buffers, lists));
-        // The bookkeeping is declared with the first bundle that keeps anything in it.
-        if (keeper is not null)
-        {
-            BuildBundle first = bundles.Find(bundle => bundle.Name == keeper)!;
-            buffers.Add(new BuildBuffer(BundleKinds.Bookkeeping, "uint", book, false, first.Start, first.End, Bundle: keeper));
-        }
-
         ClaimNames(code, [
             .. buffers.Where(buffer => buffer.Bundle is null).Select(buffer => (buffer.Name, buffer.Start, buffer.End)),
             .. images.Select(image => (image.Name, image.Start, image.End)),
@@ -201,7 +184,6 @@ internal static partial class BuildDeclarations
         {
             "List" => ["Size", "Cached", "Host", "Shared", "History", "Reported"],
             "Stored" => ["Cached", "Host", "Shared", "Reported"],
-            "Gathered" or "Slots" => [BundleKinds.Kinds[kind].SizeWord],
             _ => ["Kept", "Cached", "History", "Scale", "Size", "Clear", "Precise", "Compact", "Shared", "View"],
         };
         Dictionary<string, DeclaredArgument?> said = [];
@@ -219,10 +201,7 @@ internal static partial class BuildDeclarations
 
         if (match.Groups["coherent"].Success && kind != "List")
             throw new BuildProblem(match.Index, "only a List can be globallycoherent.");
-        bool generic = kind is "List" or "Image" or "Stored" || BundleKinds.Kinds.TryGetValue(kind, out var bundle) && bundle.Generic;
-        if (!generic && match.Groups["type"].Success)
-            throw new BuildProblem(match.Index, $"a {kind} holds what it always does: {kind} {match.Groups["name"].Value};.");
-        if (generic && !match.Groups["type"].Success)
+        if (!match.Groups["type"].Success)
             throw new BuildProblem(match.Index, $"say what a{(kind == "Image" ? "n" : "")} {kind} holds: {kind}<T> {match.Groups["name"].Value};.");
         if (kind == "Image" && (said.ContainsKey("Kept") && said.ContainsKey("Cached") || said.ContainsKey("History") && (said.ContainsKey("Kept") || said.ContainsKey("Cached"))))
             throw new BuildProblem(match.Index, "an image is [Kept], [Cached] or a [History], one of them.");
@@ -253,7 +232,7 @@ internal static partial class BuildDeclarations
         Match[] all = [.. Attribute().Matches(attributes.Value).Cast<Match>()];
         bool cached = all.Any(attribute => attribute.Groups["word"].Value == "Cached");
         if (cached && !block.Cacheable)
-            throw new BuildProblem(match.Index, $"a {block.Name} changes every frame (it keeps a history, Slots or Gathered), so it is never [Cached].");
+            throw new BuildProblem(match.Index, $"a {block.Name} changes every frame (it keeps a history), so it is never [Cached].");
         Match[] said = [.. all.Where(attribute => attribute.Groups["word"].Value != "Cached")];
         if (said.Any(attribute => attribute.Groups["word"].Value != "Size") || said.Length > 1 || said.Length != (block.Sizes.Length > 0 ? 1 : 0)
             || all.Length - said.Length > 1)
@@ -275,19 +254,6 @@ internal static partial class BuildDeclarations
         }
 
         return (sizes, cached);
-    }
-
-    private static BuildBundle ReadBundle(Match match, Dictionary<string, DeclaredArgument?> said, string kind, List<BuildBuffer> buffers,
-        ref long book, System.Func<string, BuildValue?> constant)
-    {
-        string name = match.Groups["name"].Value, type = match.Groups["type"].Value;
-        string word = BundleKinds.Kinds[kind].SizeWord;
-        if (!said.TryGetValue(word, out DeclaredArgument? size) || size is null)
-            throw new BuildProblem(match.Index, $"say how big {name} is: [{word}(n)] {kind}{(type == "" ? "" : $"<{type}>")} {name};.");
-        BuildValue value = BuildPasses.Evaluate(BuildPasses.ParseAt(size.Value, size.Index), size.Index, constant);
-        if (!value.Whole || value.Long < 1)
-            throw new BuildProblem(size.Index, $"a {kind}'s {word.ToLowerInvariant()} is a whole number, at least 1 ({name} has {value}).");
-        return BundleKinds.Lay(kind, name, type, value.Long, match.Index, match.Index + match.Length, buffers, ref book);
     }
 
     private static BuildBuffer ReadBuffer(Match match, Dictionary<string, DeclaredArgument?> said, string kind, System.Func<string, BuildValue?> constant)

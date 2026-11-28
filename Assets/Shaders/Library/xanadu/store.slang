@@ -26,7 +26,7 @@
 //     [Size(CELLS)] List<float> field;       // this frame's, written whole
 //     [History(field)] List<float> fieldBefore;  // last frame's, read
 //
-// Two more keep a list and its bookkeeping under one name, so no header slots are numbered by hand:
+// Two blocks keep a list and its count under one name, so no header slots are numbered by hand:
 //
 //     [Size(CAP)] Slots free;                // the free places in a pool of CAP, all free at first
 //     [Size(CAP)] Gathered<uint> alive;      // a list threads add to, and how many it holds
@@ -95,30 +95,20 @@ public uint keepSmaller(List<uint> list, uint at, uint value)
 }
 
 /// A list many threads add to at once, and how many it holds: [Size(n)] Gathered<T> name;.
-/// Adding past n is turned away. Clear it from one thread before the pass that adds. The build
-/// lays it out: its count (and a uint list's items) share the graph's bookkeeping list.
+/// Adding past n is turned away. Clear it from one thread before the pass that adds. Its tally is
+/// what copies: draws by.
+[Block(n)]
 public struct Gathered<T>
 {
-    List<uint> tally;
-    uint at;
-    List<T> items;
-    uint from;
-    uint most;
-
-    public __init(List<uint> tally, uint at, List<T> items, uint from, uint most)
-    {
-        this.tally = tally;
-        this.at = at;
-        this.items = items;
-        this.from = from;
-        this.most = most;
-    }
+    public uint n;
+    [Size(n)] List<T> items;
+    [Copies] Stored<uint> tally;              // how many were added (may pass n while a full add backs out)
 
     /// The most it holds.
-    public property uint capacity => most;
+    public property uint capacity => n;
 
     /// How many it holds.
-    public property uint count => min(tally[at], most);
+    public property uint count => min(tally, n);
 
     /// Puts value on the end; false when it was full.
     public bool add(T value)
@@ -130,58 +120,63 @@ public struct Gathered<T>
     /// Puts value on the end, at `place`; false when it was full.
     public bool add(T value, out uint place)
     {
-        InterlockedAdd(tally[at], 1, place);
-        if (place >= most)
+        InterlockedAdd(tally, 1, place);
+        if (place >= n)
         {
-            InterlockedAdd(tally[at], 0u - 1u);
+            InterlockedAdd(tally, 0u - 1u);
             return false;
         }
-        items[from + place] = value;
+        items[place] = value;
         return true;
     }
 
     /// Empties it.
-    public void clear() => tally[at] = 0;
+    public void clear() => tally = 0;
 
-    public __subscript(uint i) -> T
-    {
-        get => items[from + i];
-        [nonmutating] set { items[from + i] = newValue; }
-    }
+    /// The i-th it holds.
+    public __subscript(uint i) -> T { get => items[i]; }
+
+    /// Puts value at i. (A block reaches a stack as a value, so it is put, never assigned.)
+    public void put(uint i, T value) => items[i] = value;
+};
+
+/// How a Slots stands: how many places were given back, and how many handed out fresh.
+public struct SlotTally
+{
+    public uint back;       // places given back, stacked in the Slots' list
+    public uint fresh;      // places handed out fresh, from 0 up
 };
 
 /// The free places in a pool of n, taken and given back by many threads at once: [Size(n)] Slots name;.
-/// All n are free at first, in order from 0. The build lays it out in the graph's bookkeeping list.
+/// All n are free at first, in order from 0.
+[Block(n)]
 public struct Slots
 {
-    // book[at]: places given back, stacked from book[at + 2]; book[at + 1]: places handed out fresh, from 0 up.
-    List<uint> book;
-    uint at;
-    uint most;
-
-    public __init(List<uint> book, uint at, uint most) { this.book = book; this.at = at; this.most = most; }
+    public uint n;
+    [Size(n)] List<uint> given;               // the places given back, stacked
+    Stored<SlotTally> tally;
 
     /// The places in the pool.
-    public property uint capacity => most;
+    public property uint capacity => n;
 
     /// How many are free.
-    public property uint count => book[at] + most - min(book[at + 1], most);
+    public property uint count => tally.back + n - min(tally.fresh, n);
 
     /// A free place into slot; false (slot 0) when none is.
     public bool take(out uint slot)
     {
         uint back;
-        InterlockedAdd(book[at], 0u - 1u, back);
+        InterlockedAdd(tally.back, 0u - 1u, back);
         if (int(back) > 0)
         {
-            slot = book[at + 2 + back - 1];
+            slot = given[back - 1];
             return true;
         }
-        InterlockedAdd(book[at], 1);
-        InterlockedAdd(book[at + 1], 1, slot);
-        if (slot < most)
+        InterlockedAdd(tally.back, 1);
+        InterlockedAdd(tally.fresh, 1, slot);
+        if (slot < n)
             return true;
-        InterlockedAdd(book[at + 1], 0u - 1u);
+        InterlockedAdd(tally.fresh, 0u - 1u);
         slot = 0;
         return false;
     }
@@ -190,15 +185,15 @@ public struct Slots
     public void give(uint i)
     {
         uint place;
-        InterlockedAdd(book[at], 1, place);
-        book[at + 2 + place] = i;
+        InterlockedAdd(tally.back, 1, place);
+        given[place] = i;
     }
 
     /// Every place free again.
     public void reset()
     {
-        book[at] = 0;
-        book[at + 1] = 0;
+        tally.back = 0;
+        tally.fresh = 0;
     }
 };
 
@@ -324,8 +319,8 @@ public struct Pool<T>
 {
     public uint n;
     [Size(n)] List<T> items;
-    [Size(n)] Slots places;                   // the free places
-    [Copies] [Size(n)] Gathered<uint> alive;  // this frame's live ones: what copies: pool draws
+    Slots(n) places;                          // the free places
+    [Copies] Gathered<uint>(n) alive;         // this frame's live ones: what copies: pool draws
 
     /// The places in the pool.
     public property uint capacity => n;

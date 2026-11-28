@@ -155,15 +155,17 @@ public sealed class BlockTests
         """;
 
     [Test]
-    public void ABlocksSlotsAndGatheredShareTheBookkeeping()
+    public void ABlockInABlockLaysItsListsByTheirPath()
     {
         StackBuild build = Compile(Pooled).Build!.Shape;
         List<BuildBuffer> buffers = [.. build.Buffers];
 
-        Assert.That(buffers.Select(buffer => buffer.Name), Is.EquivalentTo(new[] { "sparks_items", "bookkeeping" }));
-        // The stack's own Slots (2 + 32), then the pool's free places (2 + 256) and live list (1 + 256).
-        Assert.That(buffers.Single(buffer => buffer.Name == "bookkeeping").Count, Is.EqualTo(258 + 257 + 34));
+        Assert.That(buffers.Select(buffer => buffer.Name), Is.EqualTo(new[]
+            { "sparks_items", "sparks_places_given", "sparks_places_tally", "sparks_alive_items", "sparks_alive_tally", "spare_given", "spare_tally" }));
         Assert.That(buffers.Single(buffer => buffer.Name == "sparks_items").Type, Is.EqualTo("Spark"));
+        Assert.That(buffers.Single(buffer => buffer.Name == "sparks_alive_items"), Has.Property("Type").EqualTo("uint").And.Property("Count").EqualTo(256));
+        Assert.That(buffers.Single(buffer => buffer.Name == "spare_given").Count, Is.EqualTo(32));
+        Assert.That(buffers.Where(buffer => buffer.Name.StartsWith("sparks", System.StringComparison.Ordinal)).All(buffer => buffer.Bundle == "sparks"), Is.True);
     }
 
     private const string Meshed = """
@@ -200,11 +202,10 @@ public sealed class BlockTests
         BuildPass shown = build.Passes.Single(pass => pass.Name == "shown");
 
         Assert.That(build.Buffers[shown.CopiesBuffer].Name, Is.EqualTo("pool_book"));
-        Assert.That(shown.CopiesAt, Is.Zero);
     }
 
     [Test]
-    public void ABlockCountedByAGatheredDrawsByItsPlaceInTheBookkeeping()
+    public void ABlockCountedByAnInnerBlockDrawsByItsCount()
     {
         string drawn = Pooled.Replace("void graph() { plan(); step(); }", """
             [Draw(1, 1, shade: look, copies: sparks)]
@@ -215,9 +216,8 @@ public sealed class BlockTests
         StackBuild build = Compile(drawn).Build!.Shape;
         BuildPass shown = build.Passes.Single(pass => pass.Name == "shown");
 
-        // After the stack's own Slots (2 + 32) and the pool's free places (2 + 256), the live list's count.
-        Assert.That(build.Buffers[shown.CopiesBuffer].Name, Is.EqualTo("bookkeeping"));
-        Assert.That(shown.CopiesAt, Is.EqualTo(34 + 258));
+        // The pool's [Copies] part is its live list, whose own [Copies] part is its tally.
+        Assert.That(build.Buffers[shown.CopiesBuffer].Name, Is.EqualTo("sparks_alive_tally"));
     }
 
     [Test]

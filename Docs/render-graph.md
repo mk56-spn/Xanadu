@@ -87,8 +87,7 @@ Declarations say what a thing is, not its GPU type (reader: `Slang/BuildDeclarat
 | `Stored<T> name;` | one `T`, zero when made, used by its plain name (`book.frame += 1`); a list of one underneath. A `Stored<uint>` counts from many threads (`InterlockedAdd(name, 1)`) and can be what `copies:` draws by |
 | `[History(list)] List<T> name;` | the list's last frame: swapped with it once a frame before the first node, not cleared |
 | `Image<T> name;` | a storage image, the item's box by default |
-| `[Size(n)] Slots name;`, `[Size(n)] Gathered<T> name;` | built-in bundles: free places, and a list threads add to with its count |
-| a library block | `[Size(640, 360)] Field field;` (see Blocks) |
+| a library block | `[Size(640, 360)] Field field;`, `[Size(n)] Slots free;` (free places), `[Size(n)] Gathered<T> alive;` (a list threads add to, with its count) (see Blocks) |
 
 Atomics on uint lists are free functions: `add(list, at, by)`, `take`, `keepLarger`, `keepSmaller`. A `Stored<T>`'s uint
 fields take `InterlockedAdd` and friends.
@@ -269,7 +268,7 @@ no fill reads still refills it.
 
 A **block** is a library struct marked `[Block(sizes…)]` that owns its lists, its passes and its functions, used by
 declaring it (`Slang/BuildBlocks.cs`). Its parts are `uint` sizes, then `[Size(n)] List<T>`, `[History(list)] List<T>`,
-`Stored<T>`, `Slots` and `Gathered<T>` parts.
+`Stored<T>` and other blocks, sized from its own: `Slots(n) places;`, `[Copies] Gathered<uint>(n) alive;`.
 
 ```slang
 [Size(640, 360)] Field field;           // a stack declares one at its top level
@@ -277,15 +276,16 @@ field.deposit(uv, 1);                   // its methods, from any pass or draw
 void graph() { …; field.spread(fade, amount); }   // its pass, run on this declaration
 ```
 
-- A declaration lays the parts out as `name_part` lists with a property by its name that builds the struct. A block
+- A declaration lays the parts out as lists named by their path (`sparks_items`, `sparks_places_given`) with a property
+  by its name that builds the struct, inner blocks first. A block
   reaches the stack through a read-only property, so blocks write with methods, not subscript setters.
 - A block's pass takes the block first after `i`; its sizes are in scope for `over:`; one pass per declaration (the
   board calls it `field.spread`).
 - Generic over one type: `Events<Death>`.
-- `[Cached]` on a declaration caches every list of the block; a block holding a history, `Slots` or `Gathered` changes
-  every frame and refuses it.
-- `[Copies]` on one part is what `copies: name` draws by.
-- Shipped: `Field` (`xanadu.field`), `Events<T>`, `Pool<T>` and `Commands` (`xanadu.store`), `Trails`
+- `[Cached]` on a declaration caches every list of the block, all the way down; a block holding a history anywhere
+  changes every frame and refuses it.
+- `[Copies]` on one part is what `copies: name` draws by; on an inner block, that block's own `[Copies]` part.
+- Shipped: `Field` (`xanadu.field`), `Slots`, `Gathered<T>`, `Events<T>`, `Pool<T>` and `Commands` (`xanadu.store`), `Trails`
   (`xanadu.particles`), `Meshes` (`xanadu.mesh`). `Lab/particles` runs on Field, Pool, Events and Trails.
 
 ### Blocks, the full language (agreed 2026-11-28, stages A–D)
@@ -294,13 +294,13 @@ The plan that takes every block special case out of C#. The device layer made li
 the bookkeeping list that packs bundle counts has no job left. Each stage is committed alone, with the Slang suite and
 a shot of the labs it touches.
 
-- **A: blocks hold blocks.** A part may be a block, sized from the outer block's sizes: `Slots(n) places;`,
+- **A: blocks hold blocks** (done 2026-11-28). A part may be a block, sized from the outer block's sizes: `Slots(n) places;`,
   `[Copies] Gathered<uint>(n) alive;`. Laying out is recursive: nested lists are named by their path
-  (`sparks_places_free`), structs built inside out, `[Copies]` follows the path to its count, `[Cached]` asks every part
-  down. `Slots` (`[Size(n)] List<uint> free; Stored<uint> count`) and `Gathered<T>` (`[Size(n)] List<T> items;
-  [Copies] Stored<uint> count`) become library blocks; `Pool<T>` is `things` + `Slots` + `Gathered<uint>`.
+  (`sparks_places_given`), structs built inside out, `[Copies]` follows the path to its count, `[Cached]` asks every part
+  down. `Slots` (`[Size(n)] List<uint> given; Stored<SlotTally> tally`) and `Gathered<T>` (`[Size(n)] List<T> items;
+  [Copies] Stored<uint> tally`) become library blocks; `Pool<T>` is `things` + `Slots` + `Gathered<uint>`.
   Deleted: `BundleKinds`, the bookkeeping list, `Slots`/`Gathered` in every regex and message, the bundle branch of
-  `BuildBlocks.Lay`.
+  `BuildBlocks.Lay`, and a draw's count offset (`CopiesAt`): every count is the first uint of its own list.
 - **B: passes take several blocks.** `[Pass(over: pool.n)] void blow<T : IMoving>(uint i, Pool<T> pool, Field wind)`.
   Two call forms, both kept: `sparks.blow(wind)` (first block in front) and `particles.blow(sparks, wind)`. `over:` names
   any block argument's sizes. The generated entry hands each block argument its laid lists.

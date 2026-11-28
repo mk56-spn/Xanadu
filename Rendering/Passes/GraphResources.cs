@@ -105,7 +105,7 @@ internal sealed class GraphResources(GraphicsDevice device, MaterialStore materi
     {
         CopyPass copy = commands.BeginCopyPass();
         CompiledDraw drawn = build.Passes[pass].Drawn!;
-        copy.CopyBufferToBuffer(new BufferLocation { Buffer = kept.Buffers[drawn.CopiesBuffer].Handle, Offset = (uint)drawn.CopiesAt * 4 },
+        copy.CopyBufferToBuffer(new BufferLocation { Buffer = kept.Buffers[drawn.CopiesBuffer].Handle },
             new BufferLocation { Buffer = kept.DrawArgs!.Handle, Offset = (uint)pass * ArgsBytes + 4 }, 4, cycle: false);
         commands.EndCopyPass(copy);
     }

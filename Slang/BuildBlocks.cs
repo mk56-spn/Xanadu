@@ -8,12 +8,20 @@ namespace Xanadu.Slang;
 /// One list a block keeps: <c>[Size(w * h)] List&lt;float&gt; cells;</c>, <c>[History(cells)] List&lt;float&gt; before;</c>,
 /// <c>Stored&lt;T&gt; name;</c> in the block's struct.
 /// </summary>
-/// <param name="Kind">List, Stored, or a bundle the stack's bookkeeping holds: Slots or Gathered.</param>
+/// <param name="Kind">List, Stored, or Block: a block of its own, sized from this one's (<c>Slots(n) places;</c>).</param>
+/// <param name="Type">What a list holds, or the inner block's name.</param>
 /// <param name="Size">A list's size, over the block's sizes and the module's constants; null for one of one or a history.</param>
 /// <param name="History">For a history, the part it is last frame's of; null otherwise.</param>
-/// <param name="Copies">Marked <c>[Copies]</c>: its count (a List or Stored's first uint, a Gathered's count) is what a draw's
-/// <c>copies: name</c> draws by.</param>
-public sealed record BlockPart(string Name, string Kind, string Type, BuildExpression? Size, string? History, bool Copies = false);
+/// <param name="Copies">Marked <c>[Copies]</c>: its count (a List or Stored's first uint, an inner block's own
+/// <c>[Copies]</c> part) is what a draw's <c>copies: name</c> draws by.</param>
+public sealed record BlockPart(string Name, string Kind, string Type, BuildExpression? Size, string? History, bool Copies = false)
+{
+    /// <summary>An inner block's sizes, over this block's sizes and the module's constants; none for a list.</summary>
+    public BuildExpression[] Sizes { get; init; } = [];
+
+    /// <summary>What a generic inner block holds (<c>uint</c> in <c>Gathered&lt;uint&gt;(n) alive;</c>); null otherwise.</summary>
+    public string? Holds { get; init; }
+}
 
 /// <summary>
 /// A block a library module declares: a struct that owns its lists, its passes and its functions, used by declaring it in
@@ -36,8 +44,9 @@ public sealed record BlockPart(string Name, string Kind, string Type, BuildExpre
 /// <param name="Generic">The type it holds, as its struct names it (<c>T</c> in <c>Events&lt;T&gt;</c>); null for a block of fixed types.</param>
 public sealed record BlockType(string Name, StackLibrary Library, string[] Sizes, BlockPart[] Parts, string[] Fields, string? Generic = null)
 {
-    /// <summary>It may be declared <c>[Cached]</c>: none of its parts changes every frame on its own (no history, Slots or Gathered).</summary>
-    public bool Cacheable => System.Array.TrueForAll(Parts, part => part.History is null && part.Kind is not ("Slots" or "Gathered"));
+    /// <summary>It may be declared <c>[Cached]</c>: none of its parts, all the way down, is a history that turns every frame.</summary>
+    public bool Cacheable => System.Array.TrueForAll(Parts, part =>
+        part.History is null && (part.Kind != "Block" || StackLibrary.Block(part.Type) is not { Cacheable: false }));
 }
 
 /// <summary>Reads blocks out of a library module, prepares them for Slang, and lays one out where a stack declares it.</summary>
@@ -46,7 +55,7 @@ internal static partial class BuildBlocks
     [GeneratedRegex(@"\[\s*Block\s*(?:\((?<sizes>[^\]]*)\))?\s*\]\s*(?:public\s+)?struct\s+(?<name>\w+)\s*(?:<\s*(?<generic>\w+)\s*>)?\s*\{")]
     public static partial Regex BlockDeclaration();
 
-    [GeneratedRegex(@"^(?<attributes>(?:\[\s*\w+\s*(?:\([^\]]*\))?\s*\]\s*)*)(?:public\s+)?(?<kind>List|Stored|Slots|Gathered|uint)\b\s*(?:<\s*(?<type>[\w:.]+)\s*>)?\s*(?<names>\w+(?:\s*,\s*\w+)*)\s*$", RegexOptions.Singleline)]
+    [GeneratedRegex(@"^(?<attributes>(?:\[\s*\w+\s*(?:\([^\]]*\))?\s*\]\s*)*)(?:public\s+)?(?<kind>List|Stored|uint|[A-Z]\w*)\b\s*(?:<\s*(?<type>[\w:.]+)\s*>)?\s*(?<call>\((?<sizes>[^()]*)\))?\s*(?<names>\w+(?:\s*,\s*\w+)*)\s*$", RegexOptions.Singleline)]
     private static partial Regex Field();
 
     [GeneratedRegex(@"\[\s*(?<word>Size|History|Copies)\s*(?:\((?<argument>[^\]]*)\))?\s*\]")]
@@ -106,32 +115,47 @@ internal static partial class BuildBlocks
                     .ToDictionary(attribute => attribute.Groups["word"].Value, attribute => attribute.Groups["argument"].Value.Trim());
                 if (kind == "uint")
                 {
-                    if (names.Any(size => !sizes.Contains(size)) || said.Count > 0)
+                    if (names.Any(size => !sizes.Contains(size)) || said.Count > 0 || field.Groups["call"].Success)
                         throw new BuildProblem(statement.Start, $"a block's uints are its sizes, as [Block({string.Join(", ", sizes)})] names them.");
                     fields.AddRange(names);
                     continue;
                 }
 
+                bool inner = kind is not ("List" or "Stored");
+                if (!inner && field.Groups["call"].Success)
+                    throw new BuildProblem(statement.Start, $"a block's {kind} is sized by [Size(n)] before it, or is one of one: [Size(n)] List<T> {names[0]};.");
                 bool copies = said.Remove("Copies");
                 if (copies && names.Length > 1)
                     throw new BuildProblem(statement.Start, "[Copies] marks one part: declare it on its own.");
                 foreach (string part in names)
                 {
+                    string type = field.Groups["type"].Value;
+                    if (copies && parts.Exists(other => other.Copies))
+                        throw new BuildProblem(statement.Start, $"the block {name} draws by one count: only one part is [Copies].");
+                    if (inner)
+                    {
+                        if (said.Count > 0)
+                            throw new BuildProblem(statement.Start, $"a block in a block takes no attributes but [Copies]: its sizes go in brackets, {kind}(n) {part};.");
+                        parts.Add(new BlockPart(part, "Block", kind, null, null, copies)
+                        {
+                            Sizes = [.. BuildText.SplitTop(field.Groups["sizes"].Value).Where(size => size.Trim().Length > 0)
+                                .Select(size => BuildPasses.ParseAt(size, statement.Start))],
+                            Holds = type.Length > 0 ? type : null,
+                        });
+                        fields.Add(part);
+                        continue;
+                    }
+
                     BuildExpression? size = said.TryGetValue("Size", out string? text) ? BuildPasses.ParseAt(text, statement.Start) : null;
                     string? history = said.GetValueOrDefault("History");
                     if (kind == "List" && (size is null) == (history is null))
                         throw new BuildProblem(statement.Start, $"a block's list says its size or what it is the history of: [Size(n)] or [History(list)] List<T> {part};.");
-                    if (kind is "Slots" or "Gathered" && (size is null || history is not null))
-                        throw new BuildProblem(statement.Start, $"a block's {kind} says its size: [Size(n)] {kind} {part};.");
-                    if (copies && !(kind == "Gathered" || kind is "List" or "Stored" && field.Groups["type"].Value == "uint" && history is null))
-                        throw new BuildProblem(statement.Start, $"[Copies] goes on a block's Stored<uint>, Gathered or [Size(n)] List<uint>: what it counts is what copies: draws by.");
-                    if (copies && parts.Exists(other => other.Copies))
-                        throw new BuildProblem(statement.Start, $"the block {name} draws by one count: only one part is [Copies].");
-                    if (kind is not ("List" or "Slots" or "Gathered") && said.Count > 0)
+                    if (copies && !(type == "uint" && history is null))
+                        throw new BuildProblem(statement.Start, $"[Copies] goes on a block's Stored<uint>, [Size(n)] List<uint> or inner block: what it counts is what copies: draws by.");
+                    if (kind != "List" && said.Count > 0)
                         throw new BuildProblem(statement.Start, $"a {kind} in a block takes no attributes but [Copies].");
-                    if (history is not null && parts.Find(of => of.Name == history) is not { Kind: "List" } source)
+                    if (history is not null && parts.Find(of => of.Name == history) is not { Kind: "List" })
                         throw new BuildProblem(statement.Start, $"{part} is the history of {history}, which isn't a List the block holds before it.");
-                    string type = field.Groups["type"].Value;
                     parts.Add(new BlockPart(part, kind, type, size, history, copies));
                     fields.Add(part);
                 }
@@ -162,20 +186,22 @@ internal static partial class BuildBlocks
             spans.Add((match.Index, attributeEnd, ""));
             var parameters = new List<string>();
             var stored = new List<string>();
-            foreach (Statement statement in Fields(code, open, close))
+            List<Statement> statements = Fields(code, open, close);
+            foreach (Statement statement in statements)
             {
                 Match field = Field().Match(statement.Text);
                 if (!field.Success)
                     continue;
                 foreach (Match attribute in PartAttribute().Matches(field.Groups["attributes"].Value))
                     spans.Add((statement.Start + attribute.Index, statement.Start + attribute.Index + attribute.Length, ""));
-                string kind = field.Groups["kind"].Value;
+                if (field.Groups["call"] is { Success: true } call)
+                    spans.Add((statement.Start + call.Index, statement.Start + call.Index + call.Length, ""));
+                string kind = field.Groups["kind"].Value, holds = field.Groups["type"].Value;
                 string type = kind switch
                 {
                     "uint" => "uint",
-                    "Slots" => "Slots",
-                    "Gathered" => $"Gathered<{field.Groups["type"].Value}>",
-                    _ => $"List<{field.Groups["type"].Value}>",
+                    "List" or "Stored" => $"List<{holds}>",
+                    _ => holds.Length > 0 ? $"{kind}<{holds}>" : kind,
                 };
                 foreach (string name in field.Groups["names"].Value.Split(',', System.StringSplitOptions.TrimEntries))
                 {
@@ -186,8 +212,8 @@ internal static partial class BuildBlocks
             }
 
             foreach (string name in stored)
-                foreach (Match use in Regex.Matches(code[..close], $@"(?<![\w.:<]){name}\b(?!\s*[;,:])"))
-                    if (use.Index > open)
+                foreach (Match use in Regex.Matches(code[..close], $@"(?<![\w.:<]){name}\b"))
+                    if (use.Index > open && !statements.Exists(statement => use.Index >= statement.Start && use.Index < statement.End))
                         spans.Add((use.Index, use.Index + use.Length, $"{name}[0]"));
             string assigned = string.Concat(parameters.Select(parameter => parameter[(parameter.LastIndexOf(' ') + 1)..])
                 .Select(name => $" this.{name} = {name};"));
@@ -199,61 +225,66 @@ internal static partial class BuildBlocks
 
     /// <summary>
     /// Block <paramref name="block"/> declared as <paramref name="name"/> with <paramref name="sizes"/> (holding
-    /// <paramref name="holds"/>, for a generic one): its parts added to <paramref name="buffers"/> as <c>name_part</c>, its
-    /// history parts last frame's of theirs, and the bundle that hands them to its struct.
+    /// <paramref name="holds"/>, for a generic one): its parts added to <paramref name="buffers"/> by their path
+    /// (<c>name_part</c>, <c>name_inner_part</c> for a block it holds), its history parts last frame's of theirs, and the
+    /// bundle that hands them to its struct, built inside out.
     /// </summary>
     /// <param name="cached">Declared <c>[Cached]</c>: its lists are filled once and kept until the values they're built from move.</param>
-    /// <param name="book">The uints the stack's bookkeeping holds so far: a Slots or Gathered part takes its place there.</param>
+    /// <param name="declared">The stack's declaration the lists belong to: <paramref name="name"/> for the outermost block.</param>
     public static BuildBundle Lay(BlockType block, string name, string? holds, long[] sizes, bool cached, int start, int end,
-        List<BuildBuffer> buffers, ref long book)
+        List<BuildBuffer> buffers, string? declared = null)
     {
-        (long At, string In) counted = (-1, "");
-        var bundled = new Dictionary<string, string>();
-        string TypeOf(BlockPart part) => part.Type == block.Generic ? holds! : part.Type;
+        declared ??= name;
+        string? counted = null;
+        var built = new Dictionary<string, string>();
+        string? Held(string? type) => type is not null && type == block.Generic ? holds : type;
         var given = new Dictionary<string, BuildValue>();
         for (int k = 0; k < sizes.Length; k++)
             given[block.Sizes[k]] = BuildValue.Of(sizes[k]);
         BuildValue? Lookup(string word) => given.TryGetValue(word, out BuildValue value) ? value : block.Library.Constant(word);
+        long Count(BuildExpression size, string what)
+        {
+            BuildValue value = BuildPasses.Evaluate(size, start, Lookup);
+            if (!value.Whole || value.Long < 1)
+                throw new BuildProblem(start, $"{name}'s {what} comes to {value}; it is a whole number, at least 1.");
+            return value.Long;
+        }
+
         foreach (BlockPart part in block.Parts)
         {
             string own = $"{name}_{part.Name}";
             if (part.History is { } of)
             {
                 int source = buffers.FindIndex(buffer => buffer.Name == $"{name}_{of}");
-                buffers.Add(new BuildBuffer(own, TypeOf(part), buffers[source].Count, false, start, end, Bundle: name, Source: source));
+                buffers.Add(new BuildBuffer(own, Held(part.Type)!, buffers[source].Count, false, start, end, Bundle: declared, Source: source));
                 continue;
             }
 
-            long count = 1;
-            if (part.Size is { } size)
+            if (part.Kind == "Block")
             {
-                BuildValue value = BuildPasses.Evaluate(size, start, Lookup);
-                if (!value.Whole || value.Long < 1)
-                    throw new BuildProblem(start, $"{name}'s {part.Name} comes to {value} elements; a list holds at least 1.");
-                count = value.Long;
-            }
-
-            if (part.Kind is "Slots" or "Gathered")
-            {
-                // Laid out as the stack's own would be, its lists the block's: one binding for every count.
-                int before = buffers.Count;
-                BuildBundle inner = BundleKinds.Lay(part.Kind, own, part.Kind == "Slots" ? "" : TypeOf(part), count, start, end, buffers, ref book);
-                for (int k = before; k < buffers.Count; k++)
-                    buffers[k] = buffers[k] with { Bundle = name };
-                bundled[part.Name] = $"{inner.Type}({inner.Made})";
+                if (StackLibrary.Block(part.Type) is not { } inner)
+                    throw new BuildProblem(start, $"{block.Name}'s {part.Name} is a {part.Type}, which no library module ships as a block.");
+                string? within = Held(part.Holds);
+                if ((within is null) != (inner.Generic is null) || part.Sizes.Length != inner.Sizes.Length)
+                    throw new BuildProblem(start, $"{block.Name}'s {part.Name} is declared as {inner.Name}{(inner.Generic is null ? "" : "<T>")}({string.Join(", ", inner.Sizes)}) {part.Name};.");
+                long[] innerSizes = [.. part.Sizes.Select((size, k) => Count(size, $"{part.Name}'s {inner.Sizes[k]}"))];
+                BuildBundle laid = Lay(inner, own, within, innerSizes, cached, start, end, buffers, declared);
+                built[part.Name] = $"{laid.Type}({laid.Made})";
                 if (part.Copies)
-                    counted = (inner.CountAt, inner.CountIn);
+                    counted = laid.CountIn
+                        ?? throw new BuildProblem(start, $"{block.Name}'s {part.Name} is [Copies], but a {inner.Name} has no count to draw by.");
                 continue;
             }
 
+            long count = part.Size is { } size ? Count(size, part.Name) : 1;
             if (part.Copies)
-                counted = (0, own);
-            buffers.Add(new BuildBuffer(own, TypeOf(part), count, false, start, end, Cached: cached, Bundle: name, Stored: part.Kind == "Stored"));
+                counted = own;
+            buffers.Add(new BuildBuffer(own, Held(part.Type)!, count, false, start, end, Cached: cached, Bundle: declared, Stored: part.Kind == "Stored"));
         }
 
         string made = string.Join(", ", block.Fields.Select(field =>
             System.Array.IndexOf(block.Sizes, field) is var k and >= 0 ? $"{sizes[k]}u"
-            : bundled.TryGetValue(field, out string? inner) ? inner : $"{name}_{field}"));
-        return new BuildBundle(name, holds is null ? block.Name : $"{block.Name}<{holds}>", start, end, made, counted.At, counted.In) { Block = block, Sizes = given };
+            : built.TryGetValue(field, out string? inner) ? inner : $"{name}_{field}"));
+        return new BuildBundle(name, holds is null ? block.Name : $"{block.Name}<{holds}>", start, end, made, counted) { Block = block, Sizes = given };
     }
 }
