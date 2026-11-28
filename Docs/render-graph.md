@@ -349,8 +349,9 @@ die and are born again by `T.born(inout Birth b)`, with a `Life` beside each).
 - `[Cached] [Size(PAGES)] Meshes pool;` for a mesh built once; without `[Cached]` it is rebuilt every frame.
 - **Generators are passes** the stack writes: `pool.grid(surface, page, cells)` builds any `ISurface` as a grid;
   `pool.list(triangles, …)` any `ITriangles` (`CornerList`, `IndexedList`), `mesh.LISTED` (42) triangles a page.
-- **Pages are taken as needed:** `pool.clear()`, `pool.take(n)`, `pool.place(object, first)`, `pool.taken(i, each)`;
-  `copies: pool` draws the pages taken (the `book` part is `[Copies]`). `pool.bound(n)` works out a page's bounds.
+- **Pages are taken as needed:** `pool.restart()` (the block's pass: every page back), then `pool.take(n)`,
+  `pool.place(object, first)`, `pool.taken(i, each)`; `copies: pool` draws the pages taken (the `book` part is
+  `[Copies]`). `pool.bounds()`, the block's other pass, works out the bounds of every page taken (`pool.bound(n)` one).
 - **One mesh draw**, a page a workgroup, each corner placed once. Two front doors: `pool.pulled(m, placement, camera)`
   (3D, placed live by the draw, so a cached mesh still moves) and `pool.flat(m, offset, angle, scale)` (2D: pixels on
   the item, z the layer, unlit). `mesh.lit(i, camera, base)` lights a pixel.

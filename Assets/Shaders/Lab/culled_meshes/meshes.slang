@@ -64,9 +64,6 @@ void shape(uint i)
     ico[i] = c;
 }
 
-[Pass(1, over: 1)]
-void restart(uint i) { pool.clear(); }
-
 [Pass(over: OBJECTS)]
 void claim(uint k) { pool.place(k, pool.take(pagesOf(k))); }
 
@@ -82,13 +79,6 @@ void make(uint i)
         pool.grid(Sphere(80), p, uint2(cellsOf(p.object)));
     else
         pool.grid(Torus(70, 26), p, uint2(cellsOf(p.object)));
-}
-
-[Pass(over: PAGES)]
-void bounds(uint i)
-{
-    if (i < pool.used)
-        pool.bound(i);
 }
 
 /// Page `copy` drawn when it is taken and the camera sees it (every page taken with `cull` 0).
@@ -115,9 +105,9 @@ float4 paint(ItemInput i)
 void graph()
 {
     shape();
-    restart();
+    pool.restart();
     claim();
     make();
-    bounds();
+    pool.bounds();
     shown(frame);
 }

@@ -44,9 +44,6 @@ uint levelOf(uint k)
     return pixels >= fine ? 0 : pixels >= 0.5 * fine ? 1 : 2;
 }
 
-[Pass(1, over: 1)]
-void restart(uint i) { pool.clear(); }
-
 /// Pool object o is object o / LEVELS at level o % LEVELS.
 [Pass(over: OBJECTS * LEVELS)]
 void claim(uint o) { pool.place(o, pool.take(mesh.pagesFor(uint2(cellsAt(o % LEVELS))))); }
@@ -62,13 +59,6 @@ void make(uint i)
         pool.grid(Sphere(RADIUS), p, cells);
     else
         pool.grid(Torus(RADIUS - 26, 26), p, cells);
-}
-
-[Pass(over: PAGES)]
-void bounds(uint i)
-{
-    if (i < pool.used)
-        pool.bound(i);
 }
 
 /// Page `copy` drawn when its level is its object's and the camera sees it.
@@ -93,9 +83,9 @@ float4 paint(ItemInput i)
 
 void graph()
 {
-    restart();
+    pool.restart();
     claim();
     make();
-    bounds();
+    pool.bounds();
     shown(frame);
 }

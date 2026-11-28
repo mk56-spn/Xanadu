@@ -1250,12 +1250,12 @@ public struct Meshes
 
     // ---- pages taken as needed: objects of any size, packed one after another ----
     //
-    //     [Pass(1, over: 1)] void restart(uint i) { pool.clear(); }
+    //     pool.restart();                                                 // the block's pass: every page back
     //     [Pass(over: OBJECTS)] void claim(uint o) { pool.place(o, pool.take(mesh.pagesFor(cellsOf(o)))); }
     //     [Pass(128, over: OBJECTS * MOST * 128)] void build(uint i) { MeshPage p = pool.taken(i, MOST); … }
     //     [Draw(64, 1, shade: look, copies: pool)] …      // only the pages taken
 
-    /// Gives every page back: run it alone in a pass before the claims.
+    /// Gives every page back: run it alone in a pass before the claims (pool.restart() is that pass).
     public void clear() { book[0] = 0; }
 
     /// The pages taken so far.
@@ -1288,13 +1288,13 @@ public struct Meshes
     //
     // The draw's task stage weighs every page and launches the ones the camera sees:
     //
-    //     [Pass(over: PAGES)] void bounds(uint i) { pool.bound(i); }      // after building (cached with it)
+    //     pool.bounds();                                                  // the block's pass, after building
     //     uint seen() { return pool.sees(copy, placed(pool.objectOf(copy)), camera(), VIEW) ? 1 : 0; }
     //     [MeshDraw(shade: lit, counts: pool, task: seen, copies: PAGES)]
     //     MeshPart shown(MeshPart m) { return pool.pulled(m, placed(pool.objectOf(copy)), camera()); }
 
     /// Works out page `n`'s bounds from its corners: a ball round them, and the cone its triangles
-    /// face within. Run it a thread a page, after the pages are built.
+    /// face within. Run it a thread a page, after the pages are built (pool.bounds() is that pass).
     public void bound(uint n)
     {
         if (n >= most)
@@ -1503,6 +1503,21 @@ public struct Meshes
         return m;
     }
 };
+
+namespace mesh
+{
+    /// The pool's passes, called on it: pool.restart() gives every page back before the claims;
+    /// pool.bounds() works out the bounds of every page taken, after they are built.
+    [Pass(1, over: 1)]
+    public void restart(uint i, Meshes pool) { pool.clear(); }
+
+    [Pass(over: most)]
+    public void bounds(uint i, Meshes pool)
+    {
+        if (i < pool.used)
+            pool.bound(i);
+    }
+}
 
 // ---- Shapes a mesh draw makes ---------------------------------------------------------------
 //

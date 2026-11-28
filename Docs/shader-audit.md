@@ -5,6 +5,7 @@
   upload), `Lab/zz_knot_test`, and the stale `[Draws]` text (docs, `stage.slang`, the XS008/XS009 lint test).
 - Done: defaults. `[Pass(over: n)]` is 64 threads, `[Pixels]` / `[Pixels(over: x)]` 8 × 8 tiles, `[Draw(shade: f)]` one
   cell, `[MeshDraw(shade: f)]` 128 corners and triangles; `counts: pool` reads a mesh pool page (17 `parts()` gone).
+- Done 2026-11-28: slice 4, `Meshes` ships `restart` and `bounds` as block passes (`pool.restart()`, `pool.bounds()`).
 - Keep: named colours (for beginners), `[Precise]` / `[Compact]` (a cheap format knob, nobody needs it yet).
 
 
