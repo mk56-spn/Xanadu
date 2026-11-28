@@ -29,16 +29,24 @@ internal static class MeshShaders
                 "and still decides the final pixel.",
                 Folder + "3_colour"),
             new DocStep(
-                "Copies. copies: 5 runs the same workgroup five times; copy says which. Copies cost nothing extra " +
-                "on the CPU: one workgroup is one copy, however many corners it makes.",
-                Folder + "4_copies"),
+                "Shapes. A [MeshDraw] can hand back a shape instead of placing corners itself. mesh.Star<6> knows " +
+                "it has 13 corners and 12 triangles, so the draw takes its sizes from it and each thread takes its " +
+                "own. It sits, turns, moves and colours like the SDF shapes, and i.local is the corner in its own " +
+                "space. mesh.Polygon<N>, mesh.Ring<N> and mesh.Quad are the others.",
+                Folder + "4_shapes"),
             new DocStep(
-                "A task stage. task: puts a function in front of the mesh stage: for each copy it returns how many " +
-                "mesh workgroups to launch, and 0 skips the copy. Here a wave crosses 48 cells, launching none, one, " +
-                "two or three stars; launch says which of a copy's workgroups this one is.",
-                Folder + "5_task"))
+                "Copies. each: grid(5, 1) lays five cells across the rectangle and draws a copy in each, one " +
+                "workgroup a copy; c is the cell, with its number, its middle and its size. each: a list draws one " +
+                "for every thing in it instead.",
+                Folder + "5_copies"),
+            new DocStep(
+                "A task stage. count: asks a function, for each cell, how many to draw before any mesh workgroup " +
+                "runs, and 0 skips the cell. Here a wave crosses 48 cells, drawing none, one, two or three stars; " +
+                "nth says which of a cell's stars this one is.",
+                Folder + "6_task"))
         .Text(
-            "That is the whole of it: corners in, triangles out, a shade over them. A workgroup makes 128 corners " +
+            "That is the whole of it: corners in, triangles out, a shade over them. Underneath, shapes, each: and " +
+                "count: are steps 1 to 3 written for you: m.thread, copies: and task: with launch. A workgroup makes 128 corners " +
             "and 128 triangles unless the draw gives sizes, up to 256 of each; counts: gives it its own numbers " +
             "each frame, which is how the mesh pool draws a page a workgroup (counts: pool). A task stage can cull " +
             "what the camera cannot see (Lab/culled_meshes) or pick a level of detail (Lab/lod_meshes). Mesh " +

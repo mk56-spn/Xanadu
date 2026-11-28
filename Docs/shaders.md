@@ -548,7 +548,7 @@ measures as hexagons do), `pattern.bricks(size, offset = 0.5)` and
 
 **Voronoi cells:** `pattern.cells(size, jitter = 1, phase = 0)` splits space
 among points scattered one per tile, each owning what's nearest it, and gives a
-`Cell`: `.id` (seed colours with it), `.centre`, `.local` (from the cell's
+`Site`: `.id` (seed colours with it), `.centre`, `.local` (from the cell's
 point), `.nearest` and `.second` (Worley's F1 and F2) and `.edge`, the exact
 distance to the cell's wall, so `sdf.stroked(cell.edge, 2)` draws even walls.
 
@@ -1387,9 +1387,9 @@ particles.bounce(position, velocity, -world / 2, world / 2, bool4(true), 0.5, 0.
   - selection, copy and paste, undo and redo.
 - **Walkthroughs and tours** (`Assets/Shaders/Learn/`, open in the shader tool
   as `Learn/…`): effects built in numbered steps, each panel showing the picture
-  as it was after that step (glow badge, clouds, stained glass, fire, a beat hit,
+  as it was after that step (glow badge, clouds, fire, a beat hit,
   a synthwave stage), and one tour per library area drawing everything in it
-  (`tour_shapes`, `tour_noise`, `tour_pattern`, `tour_colour`, `tour_filter`,
+  (`tour_shapes`, `tour_pattern`, `tour_colour`, `tour_filter`,
   `tour_looks`). `Learn/README.md` lists them.
 
 ### Showing your steps: `xanadu.steps`
@@ -1818,6 +1818,13 @@ ItemVertex speck(Spark s, Life life, ItemVertex v) { … life.lived … }
   first lives wait a random share of their length so they don't start together. Passes and draws over it see only the
   living (a draw folds the rest away); `life.lived` runs 0 to 1. The ageing runs inside the first `[Each]` over it that
   `graph()` calls once at its top level, or else in a generated `name_lives` pass called first.
+- **Mesh draws** take `each:` too, and hand back a shape instead of placing corners: `[MeshDraw(each: grid(8, 6),
+  count: starsIn, shade: look)] mesh.Star<6> star(Cell c, uint nth) { return mesh.Star<6>(c.shorter * 0.3).moved(c.middle); }`.
+  The shape's type gives the draw's corners and triangles (`mesh.Star<N>`, `mesh.Polygon<N>`, `mesh.Ring<N>`,
+  `mesh.Quad`, or a struct of the stack's own with `static const uint CORNERS`, `TRIANGLES`, `corner(k)`, `triangle(k)`);
+  shapes sit pixels from the box's middle and take `rotated`, `moved`, `scaled` and `coloured`, and `i.local` is the
+  corner in the shape's own space. `each: grid(w, h)` hands a `Cell` (`index`, `at`, `middle`, `size`, `shorter`);
+  `count: f` asks `uint f(Cell c)` how many to draw of a copy (a task stage), `uint nth` saying which.
 - The low step stays: `[Pass(over: n)] void f(uint i)` for anything that isn't one thing at a time (sorting, scans,
   scattering into a grid).
 

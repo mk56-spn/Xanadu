@@ -65,6 +65,7 @@ internal static class MeshDrawWrap
                 OutputPrimitives<XanaduMeshTriangle, {{triangles}}> faces)
             {
                 vertexClock();
+                boxSize = float2(length(xanaduDrawQuad.xAxis), length(xanaduDrawQuad.yAxis));
                 {{picked}}
                 {{clock}}
                 uint2 xanaduCounts = {{counted}};
@@ -123,6 +124,7 @@ internal static class MeshDrawWrap
             vertexClock();
             uint at = (group.y + group.x) * {{TaskThreads}} + thread;
             copy = xanaduDrawQuad.firstCopy + at;
+            boxSize = float2(length(xanaduDrawQuad.xAxis), length(xanaduDrawQuad.yAxis));
             {{clock}}
             if (thread == 0)
                 xanaduTaken = 0;

@@ -15,7 +15,6 @@ step's numbers and only that panel and the ones after it move.
 |---|---|
 | `glow_badge` | a shape's distance → filled → outlined → glowing → a ring of copies → a beat pulse |
 | `clouds` | one noise → fbm → warped → cut by cover → coloured → lit from above |
-| `stained_glass` | Worley distance → Voronoi cells → lead walls → thickness → grain → light sweeping through |
 | `fire` | billowed noise → rising → a swaying teardrop → temperature → inferno colours → HDR and tonemapping |
 | `beat_hit` | the screen behind → a shockwave → colour fringes → a flash → vignette → zoom blur and grain |
 | `planet` | in 3D (`xanadu.mesh`'s pool): the flat grid → bent → a cylinder → a sphere → coloured, depth hiding its far side → lit → shiny → painted → mountains, clouds and city lights |
@@ -32,7 +31,6 @@ One per library area, a panel for each thing in it:
 | File | Shows |
 |---|---|
 | `tour_shapes` | every shape and join as its distance field (`sdf.shown`) |
-| `tour_noise` | value, Perlin, simplex, Worley, fbm, ridged, billowed, warped, cells, curl |
 | `tour_pattern` | hexagons, Truchet, dots, waves, zigzag, bricks, triangles, shaping curves, a Julia set, a log-polar warp |
 | `tour_colour` | hsv against Oklch, lerp against Oklab mixing, colour maps, blackbody, the tonemaps |
 | `tour_filter` | every filter in `xanadu.filter`, reading the shader tool's own code |

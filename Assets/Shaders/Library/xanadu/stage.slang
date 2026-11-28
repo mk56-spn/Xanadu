@@ -404,6 +404,10 @@ public static uint copy = 0;
 /// that copy, less than 256. 0 everywhere else.
 public static uint launch = 0;
 
+/// The item's box a mesh draw draws in, in pixels: set in its task and mesh stages, so a task can
+/// lay copies out over it (a Cell of each: grid). 0 everywhere else.
+public static float2 boxSize = float2(0.0);
+
 /// Which triangle of a draw's grid the pixel is on (its first corner's number / 3), set in a
 /// draw's shade: with `copy`, one triangle of a mesh pool's page. 0 everywhere else.
 public static uint drawnTriangle = 0;

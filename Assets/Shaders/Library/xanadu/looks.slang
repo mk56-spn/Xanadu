@@ -166,8 +166,8 @@ public namespace looks
     /// @cost 14
     public float caustics(float2 position, float size = 80.0)
     {
-        Cell a = pattern.cells(position + float2(time * 9.0, time * 4.0), size, 1.0, time * 0.9);
-        Cell b = pattern.cells(position * 1.3 - float2(time * 6.0, -time * 7.0) + 300.0, size, 1.0, time * 1.1 + 2.0);
+        Site a = pattern.cells(position + float2(time * 9.0, time * 4.0), size, 1.0, time * 0.9);
+        Site b = pattern.cells(position * 1.3 - float2(time * 6.0, -time * 7.0) + 300.0, size, 1.0, time * 1.1 + 2.0);
         float la = exp(-a.edge / (size * 0.08));
         float lb = exp(-b.edge / (size * 0.08));
         return saturate(la * 0.6 + lb * 0.4 + la * lb * 2.0) * 0.8;

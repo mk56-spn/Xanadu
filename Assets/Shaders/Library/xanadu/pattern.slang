@@ -36,7 +36,7 @@ public struct Slice
 
 /// Where a point falls among scattered points, each owning the space nearest it (Voronoi
 /// cells, Worley's cellular noise; pattern.cells). Distances are in the units of the position.
-public struct Cell
+public struct Site
 {
     /// The point from its cell's own scattered point: length(cell.local) is cell.nearest.
     public float2 local;
@@ -471,11 +471,11 @@ public namespace pattern
     /// it (Voronoi; Worley's cellular noise), from the quad's centre. `jitter` scatters them (0
     /// leaves them on a square grid, 1 anywhere in their tile); `phase` moves each round its home
     /// (a whole turn every TAU: pass time for cells that wobble).
-    public Cell cells(float size, float jitter = 1.0, float phase = 0.0) { return cells(shading.canvas.centred, size, jitter, phase); }
+    public Site cells(float size, float jitter = 1.0, float phase = 0.0) { return cells(shading.canvas.centred, size, jitter, phase); }
 
     /// Voronoi cells about `size` across at `position` (see cells(size)).
     /// @cost 6
-    public Cell cells(float2 position, float size, float jitter = 1.0, float phase = 0.0)
+    public Site cells(float2 position, float size, float jitter = 1.0, float phase = 0.0)
     {
         float2 x = position / size;
         float2 n = floor(x), f = x - n;
@@ -506,7 +506,7 @@ public namespace pattern
                     edge = min(edge, dot(0.5 * (nearestTo + to), normalize(between)));
             }
 
-        Cell c;
+        Site c;
         c.id = n + nearestTile;
         c.centre = (x + nearestTo) * size;
         c.local = -nearestTo * size;

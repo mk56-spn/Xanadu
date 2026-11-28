@@ -1503,3 +1503,162 @@ public struct Meshes
         return m;
     }
 };
+
+// ---- Shapes a mesh draw makes ---------------------------------------------------------------
+//
+// A [MeshDraw] can hand back a shape instead of placing corners itself: the shape knows how many
+// corners and triangles it has, so the draw's sizes come from its type, and each thread takes its
+// own corner and triangle from it (MeshPart.shaped). They sit like the SDF shapes do, pixels from
+// the box's middle, and move, turn and scale like them:
+//
+//     [MeshDraw(shade: look)]
+//     mesh.Star<5> star() { return mesh.Star<5>(80).rotated(time).coloured(colours.gold); }
+//
+// i.local is the corner in the shape's own space, so the shade can measure the matching SDF shape
+// there (Star(5, 80, …).filled(i.local)) for a soft edge.
+
+/// A shape of triangles: CORNERS corners and TRIANGLES triangles, each worked out on its own.
+public interface IMeshShape : IPlaced
+{
+    /// Corner k in the shape's own space: pixels from its middle, before its placement.
+    public float2 corner(uint k);
+    /// Triangle k, as three of its corners.
+    public uint3 triangle(uint k);
+    /// The colour its corners carry.
+    public property float4 tint { get; set; }
+};
+
+/// What every mesh shape gives.
+public extension<S : IMeshShape> S
+{
+    /// A copy coloured c.
+    public S coloured(float4 c) { S r = this; r.tint = c; return r; }
+};
+
+/// What a mesh draw's function does with a shape: this thread's corner and triangle of it.
+public extension MeshPart
+{
+    public MeshPart shaped<S : IMeshShape>(S s)
+    {
+        MeshPart m = this;
+        float2 own = s.corner(m.thread);
+        Placement p = s.placement;
+        m.at(float2(0.5) + (p.offset + rotate(own * p.scale, p.angle)) / m.corner.rest.size);
+        m.corner.local = own;
+        m.corner.colour = s.tint;
+        m.triangle = s.triangle(m.thread);
+        return m;
+    }
+};
+
+/// One cell of a grid laid over the box, for a mesh draw with each: grid(across, down).
+public struct Cell
+{
+    /// Which cell: 0 to across × down - 1, a row at a time.
+    public uint index;
+    /// Its column and row.
+    public uint2 at;
+    /// Its middle, in pixels from the box's middle (where shapes sit).
+    public float2 middle;
+    /// Its width and height in pixels.
+    public float2 size;
+
+    public __init(uint index, uint2 cells, float2 box)
+    {
+        this.index = index;
+        at = uint2(index % cells.x, index / cells.x);
+        size = box / float2(cells);
+        middle = (float2(at) + 0.5) * size - 0.5 * box;
+    }
+
+    /// Its shorter side, in pixels: what fits in it whichever way round it is.
+    public property float shorter { get { return min(size.x, size.y); } }
+};
+
+namespace mesh
+{
+    /// A star of N points, `radius` to its tips and `inner` of that between them, the first tip up.
+    public struct Star<let N : uint> : IMeshShape
+    {
+        public static const uint CORNERS = 2 * N + 1;
+        public static const uint TRIANGLES = 2 * N;
+        public Placement placement = Placement();
+        public float4 tint = float4(1.0);
+        public float radius;
+        public float inner;
+
+        public __init(float radius, float inner = 0.45) { this.radius = radius; this.inner = inner; }
+
+        public float2 corner(uint k)
+        {
+            if (k == 0)
+                return float2(0.0);
+            float turn = float(k - 1) * PI / float(N) - PI / 2.0;
+            return (k % 2 == 1 ? radius : radius * inner) * float2(cos(turn), sin(turn));
+        }
+
+        public uint3 triangle(uint k) { return uint3(0, 1 + k, 1 + (k + 1) % (2 * N)); }
+    };
+
+    /// A regular polygon of N sides, `radius` to its corners, the first one up: a disc when N is large.
+    public struct Polygon<let N : uint> : IMeshShape
+    {
+        public static const uint CORNERS = N + 1;
+        public static const uint TRIANGLES = N;
+        public Placement placement = Placement();
+        public float4 tint = float4(1.0);
+        public float radius;
+
+        public __init(float radius) { this.radius = radius; }
+
+        public float2 corner(uint k)
+        {
+            float turn = float(k - 1) * TAU / float(N) - PI / 2.0;
+            return k == 0 ? float2(0.0) : radius * float2(cos(turn), sin(turn));
+        }
+
+        public uint3 triangle(uint k) { return uint3(0, 1 + k, 1 + (k + 1) % N); }
+    };
+
+    /// A ring of N steps round, `radius` to its outer edge and `width` thick.
+    public struct Ring<let N : uint> : IMeshShape
+    {
+        public static const uint CORNERS = 2 * N;
+        public static const uint TRIANGLES = 2 * N;
+        public Placement placement = Placement();
+        public float4 tint = float4(1.0);
+        public float radius;
+        public float width;
+
+        public __init(float radius, float width) { this.radius = radius; this.width = width; }
+
+        public float2 corner(uint k)
+        {
+            float turn = float(k / 2) * TAU / float(N);
+            return (k % 2 == 0 ? radius : radius - width) * float2(cos(turn), sin(turn));
+        }
+
+        /// Step j's outer and inner corners and the next step's make two triangles.
+        public uint3 triangle(uint k)
+        {
+            uint j = k / 2, next = (j + 1) % N;
+            return k % 2 == 0 ? uint3(2 * j, 2 * next, 2 * j + 1) : uint3(2 * j + 1, 2 * next, 2 * next + 1);
+        }
+    };
+
+    /// A rectangle `size` wide and high round its middle.
+    public struct Quad : IMeshShape
+    {
+        public static const uint CORNERS = 4;
+        public static const uint TRIANGLES = 2;
+        public Placement placement = Placement();
+        public float4 tint = float4(1.0);
+        public float2 size;
+
+        public __init(float2 size) { this.size = size; }
+
+        public float2 corner(uint k) { return (float2(float(k & 1), float(k >> 1)) - 0.5) * size; }
+
+        public uint3 triangle(uint k) { return k == 0 ? uint3(0, 1, 2) : uint3(1, 3, 2); }
+    };
+}

@@ -54,7 +54,7 @@ public static partial class BuildEach
     private sealed record Param(Mode Mode, string Type, string Name);
 
     /// <summary>A list things are run over: its name, what it holds, its size as written, and whether it is a <c>Lives</c>.</summary>
-    private sealed record Things(string Name, string Type, string Size, bool Lives)
+    internal sealed record Things(string Name, string Type, string Size, bool Lives)
     {
         /// <summary>The list holding the things themselves.</summary>
         public string Items => Lives ? $"{Name}_items" : Name;
@@ -128,7 +128,7 @@ public static partial class BuildEach
     }
 
     /// <summary>Every sized list and every <c>Lives</c> the stack declares, by name.</summary>
-    private static Dictionary<string, Things> ListsOf(string source)
+    internal static Dictionary<string, Things> ListsOf(string source)
     {
         var lists = new Dictionary<string, Things>();
         foreach (Match list in ListDeclaration().Matches(source))
@@ -187,7 +187,7 @@ public static partial class BuildEach
     }
 
     /// <summary>The list <paramref name="name"/> runs over: <paramref name="named"/>, or the one sized list holding <paramref name="type"/>.</summary>
-    private static Things OverOf(string name, string type, string? named, Dictionary<string, Things> lists, int at)
+    internal static Things OverOf(string name, string type, string? named, Dictionary<string, Things> lists, int at)
     {
         if (named is not null)
             return lists.TryGetValue(named, out Things? list) && list.Type == type ? list
@@ -304,5 +304,5 @@ public static partial class BuildEach
     private static string BodyName(string name) => name + "Each";
 
     /// <summary>Spaces as long as <paramref name="text"/>, its line breaks kept: every place after it stays put.</summary>
-    private static string Blank(string text) => Regex.Replace(text, @"[^\n]", " ");
+    internal static string Blank(string text) => Regex.Replace(text, @"[^\n]", " ");
 }
