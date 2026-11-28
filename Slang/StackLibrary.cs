@@ -47,7 +47,7 @@ public sealed partial class StackLibrary
         Code = code;
         _constants = new BuildConstants(code);
         Blocks = BuildBlocks.Read(code, this);
-        Passes = BuildPasses.Read(code, _constants.Of, library: true, blocks: [.. Blocks.Select(block => block.Name)]);
+        Passes = BuildPasses.Read(code, _constants.Of, library: true);
         Schedules = ReadSchedules(code);
     }
 
@@ -154,6 +154,29 @@ public sealed partial class StackLibrary
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Every library pass called <paramref name="name"/> whose first block parameter is a <paramref name="block"/>: what
+    /// <c>sparks.blow(wind)</c> calls, from whichever module ships it.
+    /// </summary>
+    public static List<(StackLibrary Library, BuildPass Pass)> PassesOn(string block, string name)
+    {
+        var found = new List<(StackLibrary, BuildPass)>();
+        if (SlangShaders.LibraryPath is not { } library || !Directory.Exists(library))
+            return found;
+        foreach (string file in Directory.EnumerateFiles(library, "*.slang", SearchOption.AllDirectories).Order(System.StringComparer.Ordinal))
+        {
+            string text = File.ReadAllText(file);
+            if (!text.Contains(name, System.StringComparison.Ordinal) || !text.Contains(block, System.StringComparison.Ordinal))
+                continue;
+            if (Named(Path.GetFileNameWithoutExtension(file)) is { } module)
+                found.AddRange(module.Passes
+                    .Where(pass => pass.Name == name && pass.Parameters.FirstOrDefault(parameter => !parameter.IsNumber)?.Block == block)
+                    .Select(pass => (module, pass)));
+        }
+
+        return found;
     }
 
     /// <summary>The block a stack declares by <paramref name="type"/>, from whichever library module ships it; null when none does.</summary>

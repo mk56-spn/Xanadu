@@ -272,7 +272,11 @@ internal sealed class BuildTokens
             return new BuildExpression.Call(token.Text, [.. arguments]);
         }
 
-        return new BuildExpression.Name(token.Text);
+        // A block's size by its name: pool.n.
+        string name = token.Text;
+        while (Take("."))
+            name += "." + ExpectName();
+        return new BuildExpression.Name(name);
     }
 
     private static BuildValue ParseNumber(string text)

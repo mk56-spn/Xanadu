@@ -5,7 +5,7 @@
 // from, fading and spreading each frame. The moves come from xanadu.particles; which ones run
 // on which emitter is `move` below, and the emitters are `emitterOf`: edit those to make it yours.
 //
-// A frame: plan → burst → emit → simulate → finish → field.spread (the Field block's pass).
+// A frame: plan → burst → emit → simulate → pool.blow (down the field) → finish → field.spread.
 // `particle` (look.slang) draws the field under it all, then every trail segment, then every
 // live particle, as copies of a quad, as many as `drawn` says (counted on the GPU). Each
 // emitter's `glow` picks normal or additive, or between: the draw is premultiplied, so one
@@ -20,7 +20,9 @@ static const uint EVENTS = 16384;           // deaths a frame that can burst
 static const uint MOST_SPAWNS = 65536;      // births a frame
 static const uint FIELD_W = 640;           // the field's cells across and down
 static const uint FIELD_H = 360;
-static const float2 WORLD = float2(1280, 720);   // px, centred, y down
+static const float WORLD_W = 1280;
+static const float WORLD_H = 720;
+static const float2 WORLD = float2(WORLD_W, WORLD_H);   // px, centred, y down
 
 
 // Item pixels a world pixel: the world is the lab's 1280 x 720, drawn this much smaller or bigger.
@@ -38,7 +40,7 @@ static const float2 WORLD = float2(1280, 720);   // px, centred, y down
 [Default(0.3, 0.9, 0.6, 1)] uniform colour tint;
 [Default(0.02, 0.02, 0.035, 1)] uniform colour background;
 
-struct Particle
+struct Particle : IMoving
 {
     float2 position;        // px from the middle, y down
     float2 velocity;        // px/s
@@ -170,7 +172,6 @@ void move(uint e, inout float2 position, inout float2 velocity, inout bool kille
     {
         velocity = particles.forced(velocity, float2(0, 520));
         velocity = particles.dragged(velocity, 0.15);
-        velocity += field.slope(uvOf(position), 6 / WORLD) * slope * dt;
         particles.bounce(position, velocity, low, high, bool4(true), 0.35, 0.2);
     }
     else
@@ -345,6 +346,7 @@ void graph()
     burst();
     emit();
     simulate();
+    pool.blow(field, WORLD_W, WORLD_H, slope);     // every live one down the field's slope
     finish();
     field.spread(fade, spread);
     particle(frame);

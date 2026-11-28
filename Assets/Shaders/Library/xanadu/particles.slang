@@ -18,9 +18,75 @@ import xanadu.store;
 import xanadu.stage;
 import xanadu.shape;
 import xanadu.noise;
+import xanadu.field;
+
+/// A thing a Pool<T> runs by itself (particles.begin, bear and retire): how one is born, and one
+/// frame of its life.
+public interface IPooled
+{
+    /// A new one, for birth b: b.random(salt) is new every birth.
+    static This born(inout Birth b);
+
+    /// One frame of its life; false once it dies.
+    [mutating] bool lived();
+};
+
+/// A thing that moves: what passes over a pool of them (particles.blow) read and nudge.
+public interface IMoving
+{
+    property float2 position { get; }
+    property float2 velocity { get; set; }
+};
 
 public namespace particles
 {
+    // ---- passes over a pool --------------------------------------------------------
+
+    /// One thread, first: no live ones listed yet, and rate a second more births owed.
+    [Pass(1, over: 1)]
+    public void begin<T>(uint i, Pool<T> pool, float rate) => pool.begin(rate * dt);
+
+    /// This frame's births, each in a free place: T.born says what each is.
+    [Pass(over: pool.n)]
+    public void bear<T : IPooled>(uint i, Pool<T> pool)
+    {
+        uint slot, number;
+        if (i >= pool.due || !pool.bear(slot, number))
+            return;
+        Birth b = Birth(slot, number);
+        pool.put(slot, T.born(b));
+    }
+
+    /// Every held thing a frame on: dying frees its place, living lists it as live.
+    [Pass(over: pool.n)]
+    public void retire<T : IPooled>(uint i, Pool<T> pool)
+    {
+        if (!pool.holds(i))
+            return;
+        T t = pool[i];
+        if (!t.lived())
+        {
+            pool.retire(i);
+            return;
+        }
+        pool.put(i, t);
+        pool.live(i);
+    }
+
+    /// Every live thing pushed down wind's slope (up it when strength is negative); the field
+    /// spans a world `across` by `down`, centred.
+    [Pass(over: pool.n)]
+    public void blow<T : IMoving>(uint i, Pool<T> pool, Field wind, float across, float down, float strength)
+    {
+        float2 world = float2(across, down);
+        if (i >= pool.count)
+            return;
+        uint at = pool.living(i);
+        T t = pool[at];
+        t.velocity += wind.slope(t.position / world + 0.5, 6 / world) * strength * dt;
+        pool.put(at, t);
+    }
+
     /// How far through its life a thing `age` seconds old of `life` is: 0 born, 1 at its end.
     public float lived(float age, float life) => saturate(age / max(life, 1e-4));
 

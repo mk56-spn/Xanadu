@@ -279,8 +279,14 @@ void graph() { …; field.spread(fade, amount); }   // its pass, run on this dec
 - A declaration lays the parts out as lists named by their path (`sparks_items`, `sparks_places_given`) with a property
   by its name that builds the struct, inner blocks first. A block
   reaches the stack through a read-only property, so blocks write with methods, not subscript setters.
-- A block's pass takes the block first after `i`; its sizes are in scope for `over:`; one pass per declaration (the
-  board calls it `field.spread`).
+- A library pass takes blocks among its parameters, from any module: `[Pass(over: pool.n)] void blow<T : IMoving>(uint i,
+  Pool<T> pool, Field wind, …)`. It is called on its first block, `sparks.blow(wind, …)` (found in whichever module
+  ships it), or by its module, `particles.blow(sparks, wind, …)`: one pass for each set of blocks lent. `over:` reads
+  any block argument's sizes as `pool.n`, the first one's bare too (`n`). The board calls it `sparks.blow`.
+- A generic pass takes its type from the declarations it is lent (`Pool<Spark> sparks;`); the generated entry hands
+  them over and Slang infers `T`. Only library passes are generic.
+- A `Pool<T>` of an `IPooled` T runs itself: `fountain.begin(rate); fountain.bear(); fountain.retire();`
+  (`xanadu.particles`; `T.born(inout Birth b)` makes one, `[mutating] bool lived()` steps one, `Lab/fountain`).
 - Generic over one type: `Events<Death>`.
 - `[Cached]` on a declaration caches every list of the block, all the way down; a block holding a history anywhere
   changes every frame and refuses it.
@@ -301,10 +307,11 @@ a shot of the labs it touches.
   [Copies] Stored<uint> tally`) become library blocks; `Pool<T>` is `things` + `Slots` + `Gathered<uint>`.
   Deleted: `BundleKinds`, the bookkeeping list, `Slots`/`Gathered` in every regex and message, the bundle branch of
   `BuildBlocks.Lay`, and a draw's count offset (`CopiesAt`): every count is the first uint of its own list.
-- **B: passes take several blocks.** `[Pass(over: pool.n)] void blow<T : IMoving>(uint i, Pool<T> pool, Field wind)`.
+- **B: passes take several blocks** (done 2026-11-28). `[Pass(over: pool.n)] void blow<T : IMoving>(uint i, Pool<T> pool, Field wind)`.
   Two call forms, both kept: `sparks.blow(wind)` (first block in front) and `particles.blow(sparks, wind)`. `over:` names
   any block argument's sizes. The generated entry hands each block argument its laid lists.
-- **C: generic passes.** T comes from the stack's declaration (`Pool<Spark> sparks;`); the generated entry calls
+- **C: generic passes** (done 2026-11-28; `bvh_sparks` runs on `Lives<T>`, and `Lab/particles` keeps its own
+  births, as its emitters and bursts are its own: it moved its field slope onto `pool.blow` instead). T comes from the stack's declaration (`Pool<Spark> sparks;`); the generated entry calls
   `blow<Spark>(…)` and Slang does the rest. `Pool<T>` ships `bear` / `retire`, so `fountain`, `particles` and
   `bvh_sparks` lose their hand-written copies.
 - **D: schedules take blocks and passes.** `[Schedule] void rebuild(Meshes pool, pass claim, pass make) {

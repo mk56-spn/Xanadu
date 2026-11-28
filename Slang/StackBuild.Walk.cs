@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.CompilerServices;
 
 namespace Xanadu.Slang;
@@ -158,7 +159,12 @@ public sealed partial class StackBuild
         int at = pass.Start;
         if (pass.Library is { } library)
         {
-            var given = new Dictionary<string, BuildValue>(pass.Instance?.Sizes ?? new Dictionary<string, BuildValue>());
+            // Each block argument's sizes by its parameter's name (pool.n), and the first one's bare too (n).
+            var given = new Dictionary<string, BuildValue>();
+            BuildParameter[] blocks = [.. pass.Parameters.Where(parameter => parameter.Block is not null)];
+            for (int b = blocks.Length - 1; b >= 0; b--)
+                foreach ((string size, BuildValue value) in pass.Blocks[b].Sizes)
+                    given[$"{blocks[b].Name}.{size}"] = given[size] = value;
             for (int k = 0; k < pass.Arguments.Length; k++)
                 given[pass.Arguments[k]] = values[k];
             sizes = name => given.TryGetValue(name, out BuildValue value) ? value : library.Constant(name);

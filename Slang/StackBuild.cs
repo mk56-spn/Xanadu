@@ -48,8 +48,8 @@ public sealed record BuildPass(string Name, int Threads, BuildExpression? Over, 
     /// <summary>Which of <see cref="Arguments"/> are floats, carried as their bits.</summary>
     public bool[] Floats { get; } = [.. Parameters.Where(parameter => parameter.IsNumber).Select(parameter => parameter.Scalar == "float")];
 
-    /// <summary>For a block's pass, the declared block it is called on (<c>field</c> in <c>field.spread(…)</c>); null otherwise.</summary>
-    public BuildBundle? Instance { get; init; }
+    /// <summary>For a library pass taking blocks, the declared blocks its call lends, in order (<c>sparks</c>, <c>wind</c>).</summary>
+    public BuildBundle[] Blocks { get; init; } = [];
 
     /// <summary>A draw's <c>copies:</c>, worked out when lowered; null for one copy, or when <see cref="CopiesBuffer"/> counts them.</summary>
     public BuildExpression? Copies { get; init; }
@@ -119,7 +119,8 @@ public sealed record BuildPass(string Name, int Threads, BuildExpression? Over, 
     public string Signature { get; init; } = "";
 
     /// <summary>What build() calls it: <c>link</c>, or <c>bvh.link</c> for a library's.</summary>
-    public string Called => Instance is { } block ? $"{block.Name}.{Name}" : Library is null ? Name : $"{Library.Name}.{Name}";
+    public string Called => Parameters.FirstOrDefault(parameter => !parameter.IsNumber)?.Block is not null ? $"{Blocks[0].Name}.{Name}"
+        : Library is null ? Name : $"{Library.Name}.{Name}";
 }
 
 /// <summary>One step of a <c>build()</c> schedule.</summary>

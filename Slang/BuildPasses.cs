@@ -6,13 +6,15 @@ using Xanadu.Core.Rendering;
 namespace Xanadu.Slang;
 
 /// <summary>
-/// A pass's parameter after its thread: a number its calls pass (uint, int or float), or (in a library) a buffer the call
-/// lends it, or the block it is called on.
+/// A pass's parameter after its thread: a number its calls pass (uint, int or float), or (in a library) a buffer or a
+/// declared block the call lends it.
 /// </summary>
 /// <param name="BufferType">The element type of a <c>List&lt;T&gt;</c> parameter; null for a number or a block.</param>
 /// <param name="Scalar">A number's type: uint, int or float.</param>
-/// <param name="Block">A block parameter's type (<see cref="BlockType"/>): the pass is called on a declared block.</param>
-public sealed record BuildParameter(string Name, string? BufferType, string Scalar = "uint", string? Block = null)
+/// <param name="Block">A block parameter's type (<see cref="BlockType"/>, <c>Pool</c> in <c>Pool&lt;T&gt; pool</c>).</param>
+/// <param name="Holds">What a block parameter holds when the pass names it (<c>Pool&lt;Spark&gt;</c>); null when any will do
+/// (a type parameter of the pass's, <c>Pool&lt;T&gt;</c>) or the block holds nothing of the author's.</param>
+public sealed record BuildParameter(string Name, string? BufferType, string Scalar = "uint", string? Block = null, string? Holds = null)
 {
     public bool IsBuffer => BufferType is not null;
 
@@ -60,7 +62,7 @@ internal sealed partial class BuildConstants(string code)
 /// <summary>Reads the <c>[Pass]</c> declarations of a BUILD brick or a library module.</summary>
 internal static partial class BuildPasses
 {
-    [GeneratedRegex(@"(?<attribute>\[\s*Pass\s*\((?<args>[^\]]*)\)\s*\])\s*(?:public\s+)?void\s+(?<name>\w+)\s*\((?<params>[^)]*)\)")]
+    [GeneratedRegex(@"(?<attribute>\[\s*Pass\s*\((?<args>[^\]]*)\)\s*\])\s*(?:public\s+)?void\s+(?<name>\w+)\s*(?:<(?<generics>[^>]*)>)?\s*\((?<params>[^)]*)\)")]
     private static partial Regex PassDeclaration();
 
     [GeneratedRegex(@"\[\s*Pixels\s*[(\]]")]
@@ -128,8 +130,7 @@ internal static partial class BuildPasses
     /// their thread; a library's (<paramref name="library"/>) may take buffers too, the calls lending
     /// it the brick's, and its <c>over:</c> and <c>groups:</c> may name its own parameters.
     /// </summary>
-    /// <param name="blocks">A library's block types: a pass may take one first, after its thread, and is called on it.</param>
-    public static List<BuildPass> Read(string code, System.Func<string, BuildValue?> constant, bool library, IReadOnlyCollection<string>? blocks = null)
+    public static List<BuildPass> Read(string code, System.Func<string, BuildValue?> constant, bool library)
     {
         var passes = new List<BuildPass>();
         var declared = PassDeclaration().Matches(code);
@@ -145,7 +146,11 @@ internal static partial class BuildPasses
             if (passes.Any(pass => pass.Name == name))
                 throw new BuildProblem(match.Index, $"the pass {name} is declared twice.");
             (int threads, BuildExpression? over, BuildExpression? groups) = Shape(name, match.Groups["args"], constant);
-            BuildParameter[] parameters = Parameters(name, match.Groups["params"], library, blocks ?? []);
+            string[] generics = [.. match.Groups["generics"].Value.Split(',', System.StringSplitOptions.TrimEntries | System.StringSplitOptions.RemoveEmptyEntries)
+                .Select(generic => generic.Split(':')[0].Trim())];
+            if (generics.Length > 0 && !library)
+                throw new BuildProblem(match.Index, $"only a library pass is generic: {name} takes the stack's own types.");
+            BuildParameter[] parameters = Parameters(name, match.Groups["params"], library, generics);
             passes.Add(new BuildPass(name, threads, over, groups, parameters, match.Index, match.Index + match.Groups["attribute"].Length));
         }
 
@@ -291,7 +296,7 @@ internal static partial class BuildPasses
         return (threads, over, groups);
     }
 
-    private static BuildParameter[] Parameters(string name, Group parameters, bool library, IReadOnlyCollection<string> blocks)
+    private static BuildParameter[] Parameters(string name, Group parameters, bool library, string[] generics)
     {
         string[] declared = parameters.Value.Split(',', System.StringSplitOptions.TrimEntries);
         var read = new List<BuildParameter>();
@@ -300,18 +305,19 @@ internal static partial class BuildPasses
             string text = Regex.Replace(declared[k], @"\s+", " ");
             Match number = Regex.Match(text, @"^(?<scalar>uint|int|float) (?<name>\w+)$");
             Match buffer = BufferParameter().Match(text);
-            Match block = Regex.Match(text, @"^(?<type>\w+) (?<name>\w+)$");
+            Match block = Regex.Match(text, @"^(?<type>[A-Z]\w*) ?(?:< ?(?<holds>[\w:.]+) ?> )?(?<name>\w+)$");
             if (k == 0 && text.StartsWith("uint "))
                 continue;
             if (k > 0 && library && buffer.Success)
                 read.Add(new BuildParameter(buffer.Groups["name"].Value, buffer.Groups["type"].Value));
             else if (k > 0 && number.Success)
                 read.Add(new BuildParameter(number.Groups["name"].Value, null, number.Groups["scalar"].Value));
-            else if (k == 1 && block.Success && blocks.Contains(block.Groups["type"].Value))
-                read.Add(new BuildParameter(block.Groups["name"].Value, null, Block: block.Groups["type"].Value));
+            else if (k > 0 && library && block.Success)
+                read.Add(new BuildParameter(block.Groups["name"].Value, null, Block: block.Groups["type"].Value,
+                    Holds: block.Groups["holds"] is { Success: true } holds && !generics.Contains(holds.Value) ? holds.Value : null));
             else
                 throw new BuildProblem(parameters.Index, library
-                    ? $"a library pass takes uint i (its thread), then maybe the block it is called on, then numbers (uint, int, float) and List<T>s its calls pass it: {name}(uint i, uint n, List<uint> keys)."
+                    ? $"a library pass takes uint i (its thread), then numbers (uint, int, float), List<T>s and blocks its calls pass it: {name}(uint i, Pool<T> pool, Field wind, float strength)."
                     : $"a pass takes uint i (its thread), then up to {StackBuild.MaxArguments} numbers (uint, int, float) its calls in graph() pass it: {name}(uint i, uint round, float fade).");
         }
 
