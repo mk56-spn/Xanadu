@@ -33,20 +33,29 @@ public sealed class TimelineInputSystem(IPointerInputSource pointer, IWheelSourc
         TimelineFrame frame = entity.GetComponent<TimelineFrame>();
         TimelineGesture gesture = frame.Gesture;
         TimelineScene? scene = frame.Blocked ? null : frame.Scene;
-        if (scene is null)
+        PointerInput press = pointer.Read();
+        if (scene is null || !entity.TryGetComponent(out TimelineLayer layer))
         {
             if (gesture.Active)
-                End(entity, input, gesture, pointer.Read().Position);
+                End(entity, input, gesture, press.Position);
             gesture.SurfaceHeld = false;
+            gesture.Waiting = false;
             return;
         }
 
-        PointerInput press = pointer.Read();
+        TimelineStack stack = layer.Stack;
+        TimelineAnswer? answer = stack.Answer;
         bool pressed = scene.Surface.IsNull ? press.Pressed : scene.Surface.Tags.Has<Pressed>();
-        bool begin = pressed && !gesture.SurfaceHeld;
-        gesture.SurfaceHeld = pressed;
+        if (pressed && !gesture.SurfaceHeld)
+        {
+            // The press waits for the GPU's answer about where it went down.
+            gesture.Waiting = true;
+            gesture.PressedAt = press.Position;
+            gesture.PressedShift = press.Shift;
+        }
 
-        if (wheel.Notches != 0 && scene.Lanes is { } wheeled && scene.Panel.HasPoint(press.Position))
+        gesture.SurfaceHeld = pressed;
+        if (wheel.Notches != 0 && scene.Lanes is { } wheeled && answer is { } over && over.In(TimelineAnswer.Panel))
         {
             // Zooming is the wheel system's; what reaches here scrolls the rows.
             input.ScrollRows(wheeled.Clamp(wheeled.First - Math.Sign(wheel.TakeWheel())));
@@ -55,22 +64,31 @@ public sealed class TimelineInputSystem(IPointerInputSource pointer, IWheelSourc
             scene = input.Scene() ?? scene;
         }
 
-        if (begin && scene.Panel.HasPoint(press.Position))
-            Begin(entity, input, gesture, scene, press);
+        Settle(input, gesture, answer);
+        if (gesture.Waiting && answer is { } about && about.Tested == gesture.PressedAt)
+        {
+            gesture.Waiting = false;
+            if (about.In(TimelineAnswer.Panel))
+                Begin(entity, input, gesture, scene, about, press with { Position = gesture.PressedAt, Shift = gesture.PressedShift });
+        }
         else if (gesture.Active && !press.Pressed)
             End(entity, input, gesture, press.Position);
         else if (gesture.Active)
-            Drag(entity, input, gesture, scene, press);
+            Drag(entity, input, gesture, scene, press, answer);
+
+        // What the stack is asked about this frame: a press until it answers, else the pointer; the box being dragged,
+        // or the one let go until its selection is in.
+        Rect2 box = gesture.Box.Active ? gesture.Box.Bounds : gesture.Settling ?? default;
+        stack.Ask(scene, gesture.Waiting ? gesture.PressedAt : press.Position, box);
     }
 
-    private static void Begin(Entity entity, Owner input, TimelineGesture gesture, TimelineScene scene, PointerInput press)
+    private static void Begin(Entity entity, Owner input, TimelineGesture gesture, TimelineScene scene, TimelineAnswer answer, PointerInput press)
     {
         Vector2 point = press.Position;
         gesture.Clear();
         gesture.StartPointer = point;
 
-        if (scene.TimeBar is { } timeBar && timeBar.Hit.HasPoint(point) &&
-            TimelineTimeBar.Shows(scene.Axis, scene.DurationMs))
+        if (scene.TimeBar is { } timeBar && answer.In(TimelineAnswer.TimeBar))
         {
             Start(input, gesture, TimelineGestureKind.TimeScroll);
             gesture.ScrollGrab = timeBar.Slider(scene.Axis, scene.DurationMs)
@@ -79,7 +97,7 @@ public sealed class TimelineInputSystem(IPointerInputSource pointer, IWheelSourc
             return;
         }
 
-        if (scene.Lanes is { HasBar: true } barred && barred.BarHit.HasPoint(point))
+        if (scene.Lanes is { HasBar: true } barred && answer.In(TimelineAnswer.RowBar))
         {
             Start(input, gesture, TimelineGestureKind.RowScroll);
             gesture.ScrollGrab = barred.Slider.Grab(point.Y, barred.Value);
@@ -87,13 +105,13 @@ public sealed class TimelineInputSystem(IPointerInputSource pointer, IWheelSourc
             return;
         }
 
-        if (Pick(scene, point, -1) is { } handle)
+        if (Current(scene, answer.Fixed) is { } handle)
         {
             Take(entity, input, gesture, scene, handle.Item, handle.Part, press.Shift);
             return;
         }
 
-        if (scene.ScrubBand.HasPoint(point) && !(press.Shift && scene.ShiftBoxesOnScrub))
+        if (answer.In(TimelineAnswer.Scrub) && !(press.Shift && scene.ShiftBoxesOnScrub))
         {
             Hold(entity, scene);
             Start(input, gesture, TimelineGestureKind.Scrub);
@@ -101,20 +119,16 @@ public sealed class TimelineInputSystem(IPointerInputSource pointer, IWheelSourc
             return;
         }
 
-        if (scene.Lanes is not { } lanes)
+        if (scene.Lanes is not { } lanes || answer.Lane < 0)
             return;
 
-        int lane = lanes.LaneAt(point);
-        if (lane < 0)
-            return;
-
-        if (!lanes.Body.HasPoint(point))
+        if (!answer.In(TimelineAnswer.Body))
         {
-            input.LabelPressed(lane, point);
+            input.LabelPressed(answer.Lane, point);
             return;
         }
 
-        if (Pick(scene, point, lane) is { } onLane)
+        if (Current(scene, answer.OnLane) is { } onLane)
         {
             Take(entity, input, gesture, scene, onLane.Item, onLane.Part, press.Shift);
             return;
@@ -124,12 +138,44 @@ public sealed class TimelineInputSystem(IPointerInputSource pointer, IWheelSourc
         List<object> existing = TimelineGesture.Selected(scene);
         Hold(entity, scene);
         Start(input, gesture, TimelineGestureKind.Box);
-        input.LanePressed(lane, scene.SnappedAt(point.X, press.Shift), press.Shift);
+        input.LanePressed(answer.Lane, scene.SnappedAt(point.X, press.Shift), press.Shift);
         Vector2 content = lanes.ToContent(point);
         if (press.Shift)
             gesture.Box.Begin(content, additive: true, existing);
         else
             gesture.Box.Arm(content);
+    }
+
+    /// <summary>The item the GPU named, as the owner describes it now (it named it as it was a few frames ago); null when it has gone.</summary>
+    private static (TimelineItem Item, TimelineGrabPart Part)? Current(TimelineScene scene, (TimelineItem Item, TimelineGrabPart Part)? named)
+    {
+        if (named is not { } picked)
+            return null;
+        foreach (TimelineItem item in scene.Items)
+        {
+            if (Equals(item.Ref, picked.Item.Ref))
+                return (item, picked.Part);
+        }
+
+        return null;
+    }
+
+    /// <summary>A box let go: once the GPU has answered about it, it becomes the selection.</summary>
+    private static void Settle(Owner input, TimelineGesture gesture, TimelineAnswer? answer)
+    {
+        if (gesture.Settling is not { } box || answer is null || answer.Box != box)
+            return;
+        gesture.Settling = null;
+        input.BoxSelected(Joined(gesture.SettlingBasis, answer.Covered));
+    }
+
+    private static List<object> Joined(List<object> basis, List<object> hits)
+    {
+        var selection = new List<object>(basis);
+        foreach (object hit in hits)
+            if (!selection.Contains(hit))
+                selection.Add(hit);
+        return selection;
     }
 
     private static void Take(
@@ -159,7 +205,7 @@ public sealed class TimelineInputSystem(IPointerInputSource pointer, IWheelSourc
         input.GestureStarted(kind);
     }
 
-    private void Drag(Entity entity, Owner input, TimelineGesture gesture, TimelineScene scene, PointerInput press)
+    private void Drag(Entity entity, Owner input, TimelineGesture gesture, TimelineScene scene, PointerInput press, TimelineAnswer? answer)
     {
         Vector2 point = press.Position;
         switch (gesture.Kind)
@@ -176,7 +222,12 @@ public sealed class TimelineInputSystem(IPointerInputSource pointer, IWheelSourc
                 if (!gesture.Box.Update(lanes.ToContent(point), out _))
                     return;
                 Publish(entity, gesture);
-                input.BoxSelected(gesture.Box.Selection(Covered(scene, lanes, gesture.Box.Bounds)));
+                // What the GPU found under a box a few frames ago, while it is dragged; the box let go settles exactly.
+                if (answer is not null && answer != gesture.Answered && answer.Box.Size != Vector2.Zero)
+                {
+                    gesture.Answered = answer;
+                    input.BoxSelected(gesture.Box.Selection(answer.Covered));
+                }
                 return;
 
             case TimelineGestureKind.Scrub:
@@ -256,6 +307,12 @@ public sealed class TimelineInputSystem(IPointerInputSource pointer, IWheelSourc
 
         if (kind == TimelineGestureKind.Box)
         {
+            if (gesture.Box.Active)
+            {
+                gesture.Settling = gesture.Box.Bounds;
+                gesture.SettlingBasis = gesture.Box.Selection([]);
+            }
+
             gesture.Box.End();
             Publish(entity, gesture);
         }
@@ -275,94 +332,6 @@ public sealed class TimelineInputSystem(IPointerInputSource pointer, IWheelSourc
     {
         if (entity.HasComponent<UiMarqueeBox>())
             gesture.Box.Publish(ref entity.GetComponent<UiMarqueeBox>());
-    }
-
-    /// <summary>
-    /// The item a press at <paramref name="point"/> takes among the fixed items
-    /// (<paramref name="lane"/> -1) or those on one lane. Markers in a group go
-    /// to the nearest within reach; the first group with anything in reach wins.
-    /// </summary>
-    public static (TimelineItem Item, TimelineGrabPart Part)? Pick(TimelineScene scene, Vector2 point, int lane)
-    {
-        TimelineLanes? lanes = scene.Lanes;
-        if (lane >= 0 && (lanes is not { } shown || !shown.Shows(lane) || !shown.Body.HasPoint(point)))
-            return null;
-
-        List<TimelineItem> items = scene.Items;
-        var groupsDone = new HashSet<int>();
-        for (int start = 0; start < items.Count; start++)
-        {
-            int group = items[start].Group;
-            if (items[start].Lane != lane || !groupsDone.Add(group))
-                continue;
-
-            (TimelineItem, TimelineGrabPart)? best = null;
-            float closest = float.MaxValue;
-            for (int i = start; i < items.Count; i++)
-            {
-                TimelineItem item = items[i];
-                if (item.Group != group || item.Lane != lane || (lane < 0 && !item.Area.HasPoint(point)))
-                    continue;
-
-                if (item.Shape == TimelineItemShape.Span)
-                {
-                    if (best is null &&
-                        TimelineGrab.Span(scene.Axis, item.FromMs, item.ToMs, point.X, item.Reach) is { } part)
-                    {
-                        best = (item, part);
-                        closest = -1f;
-                    }
-                    continue;
-                }
-
-                float distance = Math.Abs(point.X - scene.Axis.X(item.FromMs));
-                if (distance <= item.Reach && distance <= closest)
-                {
-                    closest = distance;
-                    best = (item, TimelineGrabPart.Body);
-                }
-            }
-
-            if (best is not null)
-                return best;
-        }
-
-        return null;
-    }
-
-    /// <summary>
-    /// The selectable items whose markers touch a box in content space, among the
-    /// times on screen: a lane item's marker sits in the middle of its row, a
-    /// fixed one's in the middle of its area.
-    /// </summary>
-    public static List<object> Covered(TimelineScene scene, TimelineLanes lanes, Rect2 box)
-    {
-        var hits = new List<object>();
-        foreach (TimelineItem item in scene.Items)
-        {
-            if (item.Role != TimelineItemRole.Selectable || !scene.Axis.Shows(item.FromMs))
-                continue;
-
-            float middle;
-            if (item.Lane >= 0)
-            {
-                Rect2 row = lanes.Row(item.Lane);
-                if (!box.Intersects(row, includeBorders: true))
-                    continue;
-                middle = row.GetCenter().Y;
-            }
-            else
-            {
-                middle = item.Area.GetCenter().Y + lanes.ScrollY;
-            }
-
-            var centre = new Vector2(scene.Axis.X(item.FromMs), middle);
-            var marker = new Rect2(centre - new Vector2(item.Size, item.Size), new Vector2(item.Size * 2, item.Size * 2));
-            if (box.Intersects(marker, includeBorders: true) && !hits.Contains(item.Ref))
-                hits.Add(item.Ref);
-        }
-
-        return hits;
     }
 
     /// <summary>The owner of one timeline, reached through signals on its entity.</summary>

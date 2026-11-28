@@ -33,6 +33,18 @@ public sealed class TimelineGesture
 
     public readonly UiMarquee<object> Box = new();
 
+    /// <summary>A press waiting for the GPU's answer about where it went down (<see cref="TimelineAnswer"/>), and its Shift.</summary>
+    public bool Waiting;
+    public Vector2 PressedAt;
+    public bool PressedShift;
+
+    /// <summary>The answer a dragged box last took its selection from.</summary>
+    public TimelineAnswer? Answered;
+
+    /// <summary>A box let go whose selection waits for the GPU's answer about it, and what it adds to; outlives <see cref="Clear"/>.</summary>
+    public Rect2? Settling;
+    public List<object> SettlingBasis = [];
+
     public bool Active => Kind != TimelineGestureKind.None;
 
     public void Clear()

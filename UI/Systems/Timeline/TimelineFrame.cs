@@ -96,14 +96,18 @@ public readonly record struct TimelineItemReleased(TimelineItem Item, bool Remov
 public readonly record struct TimelineBoxSelected(IReadOnlyList<object> Selection);
 
 /// <summary>
-/// First in the timeline group: has every timeline's owner write its
-/// <see cref="TimelineFrame"/>, so the systems after it read this frame's.
+/// First in the timeline group: gives a new timeline its GPU stack (<see cref="TimelineLayer"/>), and has every
+/// timeline's owner write its <see cref="TimelineFrame"/>, so the systems after it read this frame's.
 /// </summary>
 public sealed class TimelineFrameSystem : Friflo.Engine.ECS.Systems.QuerySystem<TimelineFrame>
 {
     protected override void OnUpdate()
     {
         foreach (Entity entity in Query.ToEntityList())
+        {
+            if (!entity.HasComponent<TimelineLayer>())
+                entity.AddComponent(new TimelineLayer(new TimelineStack()));
             entity.EmitSignal(new TimelineFrameDue());
+        }
     }
 }

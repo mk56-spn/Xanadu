@@ -325,7 +325,7 @@ internal sealed class VisualTestMain : HostApp
             _paneSize,
             new KeybindSettings(persist: false),
             transitions: false,
-            keyboard: _keyboard);
+            keyboard: _keyboard, wheel: _pointer);
         _ui = new UiRoot(_entities, _testHost, _pointer, _paneSize, _keyboard);
         _ui.Run(_systems);
 

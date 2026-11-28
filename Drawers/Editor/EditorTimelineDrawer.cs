@@ -44,13 +44,15 @@ public sealed class EditorTimelineDrawer(EditorDrawSurface surface)
         Playhead playhead = frame.Playhead;
         TimelineView timeline = frame.Timeline;
         Rect2 ruler = EditorLayout.RulerRect(view);
+        TimelineStack? stack = frame.Entity.TryGetComponent(out TimelineLayer layer) ? layer.Stack : null;
+        stack?.Show(false);
         _surface.Canvas.DrawRect(_surface.Target, ruler, Palette.SurfaceDeep);
         // A shade along the top, so the panel reads as sunk into the footer.
         _surface.Canvas.DrawGradientRect(_surface.Target, new Rect2(ruler.Position, new Vector2(ruler.Size.X, ruler.Size.Y * 0.35f)),
             new Color(0f, 0f, 0f, 0.35f), new Color(0f, 0f, 0f, 0f), horizontal: false);
         _surface.Canvas.DrawBorder(_surface.Target, ruler, PlayfieldColors.BorderColor, 1);
 
-        if (playhead.DurationMs <= 0)
+        if (playhead.DurationMs <= 0 || stack is null)
         {
             _surface.Canvas.DrawText(
                 _surface.Target,
@@ -66,8 +68,9 @@ public sealed class EditorTimelineDrawer(EditorDrawSurface surface)
         _waveform.Draw(ruler, frame.Preview, windowStart, windowEnd);
         DrawBarNumbers(ruler, playhead, windowStart, windowEnd);
         DrawBpmMarker(ruler, playhead, windowStart, windowEnd);
-        var painter = new TimelinePainter(_surface.Canvas, _surface.Target);
         TimelineAxis axis = Axis(ruler, windowStart, windowEnd);
+        stack.Begin(_surface.Target, ruler, axis);
+        var painter = new TimelinePainter(_surface.Canvas, _surface.Target, stack);
         painter.RulerTicks(axis, ruler, TempoTimelineTicks.For(axis, playhead.Tempo), RulerLook);
 
         foreach ((Entity entity, Rect2 bounds) in EditorTimelineNotes.Slots(
@@ -77,6 +80,8 @@ public sealed class EditorTimelineDrawer(EditorDrawSurface surface)
         long shownMs = Math.Clamp((long)Math.Round(playhead.ShownMs), windowStart, windowEnd);
         DrawGroupKeys(view, playhead, axis, windowStart, windowEnd, shownMs);
         DrawPlayhead(painter, axis, ruler, shownMs);
+        stack.Send();
+        stack.Show(true);
     }
 
     /// <summary>

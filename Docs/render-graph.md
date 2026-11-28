@@ -1117,6 +1117,39 @@ or where in them it is; the GPU answers beside the hit test.
   and 75% value, and a drag held far past its corner pins it there. Four headless picker tests went (no GPU answers
   there).
 
+## Timelines on the GPU (2026-11-28)
+
+The user's steer after the pointer moved: "shouldn't the timeline be its own compute shader, as with all other
+special elements"; then "do whatever … once it's all on the GPU, a second taste pass". So every special element gets
+its own stack that draws it and answers the pointer, starting with the timeline that three tools share (the
+animator's, the level editor's ruler, the shader tool's clips).
+
+**Slice 1 (done): the shared parts and the pick.** `Assets/Shaders/Engine/timeline` is one stack per timeline
+(`TimelineStack`, on the timeline's entity as `TimelineLayer`, made by `TimelineFrameSystem`):
+
+- **Marks** (`marks.slang`): what `TimelinePainter` draws (ruler ticks, grid lines, the playhead and its tab, key
+  markers shaped by their ease, ease bands, flat bars, lines at a time) is data in time across and pixels down, one
+  instanced quad each, shaded per kind. A band's thickness is its curve's speed, sampled once a frame per preset (or
+  per clip curve) into `curves`, so presets and the clip timeline's own curves draw alike, per pixel. Zoom and pan are
+  the `axis` uniform: nothing is placed on the CPU. The stack's item is a child of the tool's own canvas item, so the
+  marks draw over the tool's CPU drawing (rows, labels) in the same frame (`Begin` … `Send` around the drawer).
+- **Pick** (`pick.slang`): the scene's items go up as `pickables` with the panel's parts; `bid` / `name` / `part`
+  find, as `TimelineInputSystem.Pick` did, the item a press takes among the fixed items and among the lane's (groups
+  by rank, markers nearest within reach and the last of a tie, spans first and which end), the bands the pointer is in
+  and the lane under it; `cover` lists what a dragged box touches. Read back as `TimelineAnswer`, naming items in the
+  list as sent (`TimelinePicks` keeps the last eight sends), re-found in the owner's current items by their handle.
+- **Input** waits on it: a press is asked about where it went down and begins once the answer about that point is
+  back; a dragged box takes its selection from the newest answer, and the box let go settles on the answer about it
+  exactly. CPU `Pick`, `Covered` and `LaneAt` are gone.
+- **Found on the way:** a list the host sizes grows only on `Lists.Size`, not `Lists.Set` (only the first mark drew);
+  the visual-test harness had no wheel, so the editor's timeline systems never ran in tests: the scripted pointer is
+  the wheel now, as the host's is. New visual test `editor-timeline`: scrub on empty ruler, pick a note, drag it later.
+
+**Left:** each tool's own drawing (the animator's ruler band, rows, override bars, events, loop tabs, scrollbars and
+marquee; the editor's beat bands, bar numbers, BPM tags, note slots and group key strips; the clip rows and labels),
+text (labels are still CPU-shaped and placed), theme roles resolved on the CPU under the tools' theme, and a press
+waiting both for the UI's hit and for the timeline's answer (a few frames of latency).
+
 ### Stage 2: layout (as planned before it was built)
 
 What has to hold, as found while doing stage 1:

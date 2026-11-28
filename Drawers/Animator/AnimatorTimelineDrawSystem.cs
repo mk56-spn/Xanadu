@@ -42,11 +42,16 @@ public sealed class AnimatorTimelineDrawSystem(IRectCanvas canvas, Handle target
     private static readonly Color EventSelected = Palette.Warning;
     private static readonly Color EventLine = new(Palette.Lime, 0.25f);
 
+    /// <summary>This frame's painter, onto the session timeline's GPU stack (<see cref="TimelineStack"/>).</summary>
+    private TimelinePainter _painter;
+
     protected override void OnUpdate()
     {
         canvas.Clear(target);
         foreach (Entity session in Query.ToEntityList())
         {
+            TimelineStack? stack = session.TryGetComponent(out TimelineLayer layer) ? layer.Stack : null;
+            stack?.Show(false);
             // EDIT RIG: the rest pose has no keys, so a note takes the rows' place
             // (AnimatorTimelineHeaderSystem hides the bar's controls).
             if (AnimatorModes.Of(session).Rest)
@@ -56,8 +61,13 @@ public sealed class AnimatorTimelineDrawSystem(IRectCanvas canvas, Handle target
             }
 
             AnimatorTimelineModel? model = AnimatorTimelineModel.Create(session);
-            if (model is not null)
-                Draw(session, model);
+            if (model is null || stack is null)
+                continue;
+            stack.Begin(target, AnimatorGeometry.PanelArea(session.GetComponent<AnimatorUi>().Timeline), model.Axis);
+            _painter = new TimelinePainter(canvas, target, stack);
+            Draw(session, model);
+            stack.Send();
+            stack.Show(true);
         }
     }
 
@@ -144,7 +154,7 @@ public sealed class AnimatorTimelineDrawSystem(IRectCanvas canvas, Handle target
                 LoopBand);
         }
 
-        var painter = new TimelinePainter(canvas, target);
+        TimelinePainter painter = _painter;
         List<TimelineTick> ticks = model.Ticks();
         painter.RulerTicks(model.Axis, ruler, ticks, RulerLook);
         painter.Labels(model.Axis, ruler, ticks, Dim);
@@ -230,7 +240,7 @@ public sealed class AnimatorTimelineDrawSystem(IRectCanvas canvas, Handle target
 
     /// <summary>A line down through the rows at each labelled ruler tick.</summary>
     private void DrawGridLines(AnimatorTimelineModel model) =>
-        new TimelinePainter(canvas, target).GridLines(model.Axis, model.Rows.Position.Y, model.RowsBottom, model.Ticks(), Grid);
+        _painter.GridLines(model.Axis, model.Rows.Position.Y, model.RowsBottom, model.Ticks(), Grid);
 
     private void DrawKeys(
         AnimatorTimelineModel model,
@@ -243,7 +253,7 @@ public sealed class AnimatorTimelineDrawSystem(IRectCanvas canvas, Handle target
 
         DrawDrivenSpans(model, track, row);
         DrawEaseBands(model, track, row);
-        var painter = new TimelinePainter(canvas, target);
+        TimelinePainter painter = _painter;
         foreach (float time in AnimatorTrackRows.KeyTimes(model.Clip, track))
         {
             EasePreset? ease = track.Property is { } property
@@ -270,7 +280,7 @@ public sealed class AnimatorTimelineDrawSystem(IRectCanvas canvas, Handle target
                 continue;
             }
 
-            new TimelinePainter(canvas, target).Bar(model.Axis, row, limb.From * 1000.0, limb.To * 1000.0, DrivenBand);
+            _painter.Bar(model.Axis, row, limb.From * 1000.0, limb.To * 1000.0, DrivenBand);
         }
     }
 
@@ -278,7 +288,7 @@ public sealed class AnimatorTimelineDrawSystem(IRectCanvas canvas, Handle target
     private void DrawEaseBands(AnimatorTimelineModel model, AnimatorTrackRow track, Rect2 row)
     {
         var keys = AnimatorTrackRows.KeyTimes(model.Clip, track);
-        var painter = new TimelinePainter(canvas, target);
+        TimelinePainter painter = _painter;
         for (int i = 0; i + 1 < keys.Count; i++)
         {
             RigEaseSegment segment = RigEasing.ReadSegment(model.Clip, track.Target, track.Id, track.Property, keys[i]);
@@ -327,8 +337,8 @@ public sealed class AnimatorTimelineDrawSystem(IRectCanvas canvas, Handle target
         float endX = model.XForSeconds(model.Clip.LoopEnd);
         float top = model.Ruler.Position.Y;
         float bottom = model.RowsBottom;
-        canvas.DrawLine(target, new Vector2(startX, top), new Vector2(startX, bottom), LoopLine, 1);
-        canvas.DrawLine(target, new Vector2(endX, top), new Vector2(endX, bottom), LoopLine, 1);
+        _painter.Line(model.Clip.LoopStart * 1000.0, top, bottom, LoopLine);
+        _painter.Line(model.Clip.LoopEnd * 1000.0, top, bottom, LoopLine);
         float tabTop = model.Ruler.End.Y - AnimatorTimelineModel.LoopTabHeight;
         canvas.DrawRect(target, new Rect2(startX - 4, tabTop, 8, AnimatorTimelineModel.LoopTabHeight), LoopLine);
         canvas.DrawRect(target, new Rect2(endX - 4, tabTop, 8, AnimatorTimelineModel.LoopTabHeight), LoopLine);
@@ -349,7 +359,7 @@ public sealed class AnimatorTimelineDrawSystem(IRectCanvas canvas, Handle target
                 continue;
 
             Color color = i == selected ? EventSelected : EventColor;
-            canvas.DrawLine(target, new Vector2(x, ruler.End.Y), new Vector2(x, model.RowsBottom), EventLine, 1);
+            _painter.Line(item.Time * 1000.0, ruler.End.Y, model.RowsBottom, EventLine);
             canvas.DrawRect(target, new Rect2(x - 1, ruler.Position.Y, 2, ruler.Size.Y), color);
             canvas.DrawRect(target, new Rect2(x + 1, ruler.Position.Y, 8, 7), color);
             if (x + 4 + 60 <= ruler.End.X)
@@ -361,5 +371,5 @@ public sealed class AnimatorTimelineDrawSystem(IRectCanvas canvas, Handle target
     }
 
     private void DrawPlayhead(AnimatorTimelineModel model, float time) =>
-        new TimelinePainter(canvas, target).Playhead(model.Axis, time * 1000.0, model.Ruler.Position.Y, model.RowsBottom, Playhead);
+        _painter.Playhead(model.Axis, time * 1000.0, model.Ruler.Position.Y, model.RowsBottom, Playhead);
 }

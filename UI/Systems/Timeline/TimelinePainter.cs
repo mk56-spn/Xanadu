@@ -30,10 +30,12 @@ public readonly record struct TimelineRulerLook(
 /// <summary>
 /// Draws the parts every timeline has, the same way in each tool: the ruler's
 /// ticks and labels, lines down through the rows, the playhead, key markers
-/// and eased spans. Each tool still draws its own rows, labels and extras
-/// around these; all of them place through a <see cref="TimelineAxis"/>.
+/// and eased spans. All but the labels are marks on the timeline's GPU stack
+/// (<see cref="TimelineStack"/>), in time across, so the stack places them;
+/// the labels are text on <paramref name="target"/>. Each tool still draws its
+/// own rows, labels and extras around these.
 /// </summary>
-public readonly struct TimelinePainter(IRectCanvas canvas, Handle target)
+public readonly struct TimelinePainter(IRectCanvas canvas, Handle target, TimelineStack stack)
 {
     /// <summary>The key marker's size, so keys and pins look the same in every timeline.</summary>
     public const float KeyRadius = 6f;
@@ -47,12 +49,8 @@ public readonly struct TimelinePainter(IRectCanvas canvas, Handle target)
     {
         foreach (TimelineTick tick in ticks)
         {
-            if (!axis.Shows(tick.TimeMs))
-                continue;
-
             TimelineTickLook part = look.For(tick.Level);
-            float x = axis.ClampedX(tick.TimeMs);
-            canvas.DrawLine(target, new Vector2(x, ruler.End.Y - part.Height), new Vector2(x, ruler.End.Y), part.Color, part.Width);
+            Line(tick.TimeMs, ruler.End.Y - part.Height, ruler.End.Y, part.Color, part.Width, clamped: true);
         }
     }
 
@@ -83,88 +81,60 @@ public readonly struct TimelinePainter(IRectCanvas canvas, Handle target)
     {
         foreach (TimelineTick tick in ticks)
         {
-            if (!axis.Shows(tick.TimeMs))
-                continue;
-
-            Color color = tick.Level == TimelineTickLevel.Major ? major : minor ?? default;
             if (tick.Level != TimelineTickLevel.Major && minor is null)
                 continue;
-
-            float x = axis.ClampedX(tick.TimeMs);
-            canvas.DrawLine(target, new Vector2(x, top), new Vector2(x, bottom), color, 1);
+            Line(tick.TimeMs, top, bottom, tick.Level == TimelineTickLevel.Major ? major : minor ?? default, 1, clamped: true);
         }
     }
 
     /// <summary>The playhead: a line from <paramref name="top"/> to <paramref name="bottom"/>, with a tab on top when <paramref name="tab"/>. Nothing when it is out of the window.</summary>
-    public void Playhead(TimelineAxis axis, double ms, float top, float bottom, Color color, bool tab = true)
-    {
-        if (!axis.Shows(ms))
-            return;
+    public void Playhead(TimelineAxis axis, double ms, float top, float bottom, Color color, bool tab = true) =>
+        stack.Add(new TimelineMark(new Vector4((float)ms, (float)ms, top, bottom), TimelineStack.Plain(color),
+            new Vector4(tab ? PlayheadTab : 0, 0, 0, 0), TimelineMark.Playhead, 0, 0, PlayheadWidth));
 
-        float x = axis.ClampedX(ms);
-        canvas.DrawLine(target, new Vector2(x, top), new Vector2(x, bottom), color, PlayheadWidth);
-        if (tab)
-            canvas.DrawRect(target, new Rect2(x - PlayheadTab / 2, top - 4f, PlayheadTab, PlayheadTab), color);
-    }
+    /// <summary>A line down at a time, from <paramref name="top"/> to <paramref name="bottom"/>; held to the axis's ends when <paramref name="clamped"/>, else gone off them.</summary>
+    public void Line(double ms, float top, float bottom, Color color, float width = 1f, bool clamped = false) =>
+        stack.Add(new TimelineMark(new Vector4((float)ms, (float)ms, top, bottom), TimelineStack.Plain(color), default,
+            TimelineMark.Line, 0, clamped ? TimelineMark.Clamped : 0, width));
 
-    /// <summary>A key's marker, shaped by how it eases: a square holds, a diamond is linear, a circle is eased.</summary>
-    public void Key(Vector2 center, float radius, Color color, EasePreset ease)
-    {
-        switch (ease)
-        {
-            case EasePreset.Step:
-                canvas.DrawRect(target, new Rect2(center - new Vector2(radius, radius), new Vector2(radius * 2, radius * 2)), color);
-                break;
-            case EasePreset.Linear:
-                canvas.DrawPolygon(target,
-                [
-                    center + new Vector2(0, -radius), center + new Vector2(radius, 0),
-                    center + new Vector2(0, radius), center + new Vector2(-radius, 0),
-                ], color);
-                break;
-            default:
-                canvas.DrawCircle(target, center, radius, color);
-                break;
-        }
-    }
+    /// <summary>A key marker at a time on a row's middle, shaped by how it eases (a square holds, a diamond is linear, a circle is eased), the selected one larger.</summary>
+    public void Key(TimelineAxis axis, Rect2 row, double ms, Color color, EasePreset ease, bool selected) =>
+        Key(row, ms, selected ? KeyRadius + 1 : KeyRadius - 1, selected ? Colors.White : color, ease);
 
-    /// <summary>A key marker at a time on a row's middle, the selected one larger; nothing when it is out of the window.</summary>
-    public void Key(TimelineAxis axis, Rect2 row, double ms, Color color, EasePreset ease, bool selected)
-    {
-        if (!axis.Shows(ms))
-            return;
-
-        Key(
-            new Vector2(axis.X(ms), row.Position.Y + row.Size.Y / 2f),
-            selected ? KeyRadius + 1 : KeyRadius - 1,
-            selected ? Colors.White : color,
-            ease);
-    }
+    /// <summary>A key marker of <paramref name="radius"/> at a time on a row's middle.</summary>
+    public void Key(Rect2 row, double ms, float radius, Color color, EasePreset ease) =>
+        stack.Add(new TimelineMark(new Vector4((float)ms, (float)ms, row.Position.Y, row.End.Y), TimelineStack.Plain(color), default,
+            ease switch { EasePreset.Step => TimelineMark.KeySquare, EasePreset.Linear => TimelineMark.KeyDiamond, _ => TimelineMark.KeyCircle },
+            0, 0, radius));
 
     /// <summary>
     /// A timed change across a row as a band whose thickness follows its
     /// easing (see <see cref="TimelineEaseBand"/>), cut at the axis's ends.
     /// Where the value runs backwards it takes <paramref name="reverse"/>.
     /// </summary>
-    public void Span(TimelineAxis axis, Rect2 row, double fromMs, double toMs, EasePreset? ease, Color color, Color? reverse = null) =>
-        Fill(TimelineEaseBand.Pieces(ease, axis.X(fromMs), axis.X(toMs), axis.Left, axis.Right, row), color, reverse);
+    public void Span(TimelineAxis axis, Rect2 row, double fromMs, double toMs, EasePreset? ease, Color color, Color? reverse = null)
+    {
+        uint kind = ease is null ? TimelineMark.Hairline : ease == EasePreset.Step ? TimelineMark.StepBand : TimelineMark.Band;
+        Band(row, fromMs, toMs, kind, ease is { } shaped && kind == TimelineMark.Band ? stack.Curve(shaped) : 0, color, reverse);
+    }
 
     /// <summary>A span whose band follows any curve, such as a cycle that goes out and back.</summary>
     public void Span(TimelineAxis axis, Rect2 row, double fromMs, double toMs, Func<float, float> progress, Color color) =>
-        Fill(TimelineEaseBand.Pieces(progress, axis.X(fromMs), axis.X(toMs), axis.Left, axis.Right, row), color, null);
+        Span(row, fromMs, toMs, Curve(progress), color);
+
+    /// <summary>A curve sampled once for this frame, for many spans that follow it (<see cref="Span(Rect2, double, double, uint, Color)"/>).</summary>
+    public uint Curve(Func<float, float> progress) => stack.Curve(progress);
+
+    /// <summary>A span whose band follows a curve already sampled this frame.</summary>
+    public void Span(Rect2 row, double fromMs, double toMs, uint curve, Color color) =>
+        Band(row, fromMs, toMs, TimelineMark.Band, curve, color, null);
 
     /// <summary>A flat bar across a row between two times, inset from its top and bottom, cut at the axis's ends.</summary>
-    public void Bar(TimelineAxis axis, Rect2 row, double fromMs, double toMs, Color color, float inset = 1f)
-    {
-        float left = Math.Max(axis.X(fromMs), axis.Left);
-        float right = Math.Min(axis.X(toMs), axis.Right);
-        if (right > left)
-            canvas.DrawRect(target, new Rect2(left, row.Position.Y + inset, right - left, row.Size.Y - inset * 2), color);
-    }
+    public void Bar(TimelineAxis axis, Rect2 row, double fromMs, double toMs, Color color, float inset = 1f) =>
+        stack.Add(new TimelineMark(new Vector4((float)fromMs, (float)toMs, row.Position.Y + inset, row.End.Y - inset),
+            TimelineStack.Plain(color), default, TimelineMark.Bar, 0, 0, 0));
 
-    private void Fill(List<EaseBandPiece> pieces, Color color, Color? reverse)
-    {
-        foreach (EaseBandPiece piece in pieces)
-            canvas.DrawPolygon(target, piece.Polygon, piece.Reverse && reverse is { } back ? back : color);
-    }
+    private void Band(Rect2 row, double fromMs, double toMs, uint kind, uint curve, Color color, Color? reverse) =>
+        stack.Add(new TimelineMark(new Vector4((float)fromMs, (float)toMs, row.Position.Y, row.End.Y), TimelineStack.Plain(color),
+            TimelineStack.Plain(reverse ?? color), kind, curve, 0, 0));
 }

@@ -48,8 +48,6 @@ internal sealed class ClipTimeline : IDisposable
     /// <summary>The longest common loop worked out before the window falls back to the longest loop alone.</summary>
     private const double MostWindow = 16;
 
-    /// <summary>Copies of a staggered clip drawn after the first.</summary>
-    private const int StaggerCopies = 4;
 
     private static readonly Color[] LaneColours =
     [
@@ -211,7 +209,6 @@ internal sealed class ClipTimeline : IDisposable
     private double Wrap(double seconds) => _window > 0 ? seconds - _window * Math.Floor(seconds / _window) : seconds;
 
     /// <summary>Seconds one unit of a clip's clock is.</summary>
-    private static double Unit(SlangClip clip) => clip.Beats ? 60 / LabBpm : 1;
 
     /// <summary>
     /// How long to play before going round: the loops' common length when it is
@@ -230,13 +227,13 @@ internal sealed class ClipTimeline : IDisposable
                 continue;
             if (clip.Loop > 0 && double.IsFinite(clip.Loop))
             {
-                double period = clip.Loop * Unit(clip);
+                double period = clip.Loop * ClipBands.Unit(clip);
                 longest = Math.Max(longest, period);
                 long ms = Math.Max(1, (long)Math.Round(period * 1000));
                 common = common == 0 ? ms : Lcm(common, ms);
             }
             else
-                once = Math.Max(once, (clip.End + clip.StaggerStep * StaggerCopies) * Unit(clip) + 0.5);
+                once = Math.Max(once, (clip.End + clip.StaggerStep * ClipBands.StaggerCopies) * ClipBands.Unit(clip) + 0.5);
         }
 
         double loops = common == 0 ? 0 : common / 1000.0 <= MostWindow ? common / 1000.0 : longest;
@@ -293,7 +290,7 @@ internal sealed class ClipTimeline : IDisposable
         foreach (SlangClip clip in _clips)
         {
             if (!clip.OnKey)
-                frame.Markers.Add(clip.Start * Unit(clip) * 1000);
+                frame.Markers.Add(clip.Start * ClipBands.Unit(clip) * 1000);
         }
 
         frame.Scene = Scene();
@@ -348,10 +345,12 @@ internal sealed class ClipTimeline : IDisposable
         IRectCanvas canvas = _canvas;
         Handle item = _item;
         canvas.Clear(item);
-        if (_area.Size.X <= 0)
+        TimelineStack? stack = _entity.TryGetComponent(out TimelineLayer layer) ? layer.Stack : null;
+        stack?.Show(false);
+        if (_area.Size.X <= 0 || stack is null)
             return;
 
-        var painter = new TimelinePainter(canvas, item);
+        var painter = new TimelinePainter(canvas, item, stack);
         canvas.DrawRect(item, _area, Back);
         Rect2 ruler = Ruler;
         canvas.DrawRect(item, new Rect2(_area.Position, new Vector2(_area.Size.X, RulerHeight)), RulerBack);
@@ -375,6 +374,7 @@ internal sealed class ClipTimeline : IDisposable
         }
 
         TimelineAxis axis = Axis;
+        stack.Begin(item, _area, axis);
         List<TimelineTick> ticks = TimelineTicks.Seconds(axis, 56, 10, "s");
         painter.RulerTicks(axis, ruler, ticks, TimelineRulerLook.TwoLevel(
             new TimelineTickLook(10, UiRole.Edge), new TimelineTickLook(4, UiRole.EdgeSubtle)));
@@ -392,16 +392,15 @@ internal sealed class ClipTimeline : IDisposable
             canvas.DrawTextMono(item, label, clip.Name, colour, 12, TextAlign.Left);
             if (!clip.OnKey)
             {
-                DrawClip(painter, canvas, item, axis, row, clip, colour, 0);
+                ClipBands.Draw(painter, axis, row, clip, colour, 0);
                 continue;
             }
 
             // A key clip: from the key's last press here, or a note of which key it waits for.
             if (PressedAt(clip.Pressed) is { } pressed && axis.Shows(pressed * 1000, 1e9))
             {
-                float x = Math.Clamp(axis.X(pressed * 1000), axis.Left, axis.Right);
-                canvas.DrawRect(item, new Rect2(x - 1, row.Position.Y, 2, row.Size.Y), UiRole.TextBright);
-                DrawClip(painter, canvas, item, axis, row, clip, colour, pressed * 1000);
+                painter.Line(pressed * 1000, row.Position.Y, row.End.Y, UiRole.TextBright, 2, clamped: true);
+                ClipBands.Draw(painter, axis, row, clip, colour, pressed * 1000);
             }
             else
             {
@@ -418,50 +417,16 @@ internal sealed class ClipTimeline : IDisposable
         }
 
         painter.Playhead(axis, NowMs, ruler.Position.Y + 4, lanes.Body.End.Y, UiRole.TextBright);
+        stack.Send();
+        stack.Show(true);
     }
-
-    /// <summary>One clip's band on its row: at each turn of its loop in the window, then its staggered copies fading.</summary>
-    /// <param name="originMs">Where its clock reads 0 on the timeline: 0, or a key's press.</param>
-    private void DrawClip(TimelinePainter painter, IRectCanvas canvas, Handle item, TimelineAxis axis, Rect2 row, SlangClip clip, Color colour, double originMs)
-    {
-        double unit = Unit(clip) * 1000;
-        double period = clip.Loop > 0 && double.IsFinite(clip.Loop) ? clip.Loop * unit : 0;
-        double reach = (clip.Span + clip.StaggerStep * StaggerCopiesOf(clip)) * unit;
-        int firstTurn = period > 0 ? (int)Math.Floor((axis.StartMs - originMs - clip.Start * unit - reach) / period) : 0;
-        int lastTurn = period > 0 ? (int)Math.Ceiling((axis.EndMs - originMs) / period) : 0;
-        // A key's clock starts at its press: nothing before it.
-        if (clip.OnKey)
-            firstTurn = Math.Max(0, firstTurn);
-        Rect2 band = new(row.Position.X, row.Position.Y + 2, row.Size.X, row.Size.Y - 4);
-        for (int copy = StaggerCopiesOf(clip); copy >= 0; copy--)
-        {
-            Color shade = colour with { A = copy == 0 ? 0.85f : 0.45f / copy };
-            double shift = copy * clip.StaggerStep * unit;
-            for (int turn = firstTurn; turn <= lastTurn; turn++)
-            {
-                double from = originMs + clip.Start * unit + shift + turn * period;
-                double to = from + clip.Span * unit;
-                painter.Span(axis, band, from, to, clip.ProgressAt, shade);
-                if (copy != 0)
-                    continue;
-
-                // Its start, and each key where the clip's progress reaches it.
-                canvas.DrawRect(item, new Rect2(Math.Clamp(axis.X(from), axis.Left, axis.Right), band.Position.Y, 2, band.Size.Y), colour);
-                foreach (double key in clip.Keys)
-                {
-                    double at = from + clip.KeyFraction(key) * clip.Length * unit;
-                    if (axis.Shows(at))
-                        painter.Key(new Vector2(axis.X(at), band.GetCenter().Y), 4, UiRole.TextBright, EasePreset.Linear);
-                }
-            }
-        }
-    }
-
-    private static int StaggerCopiesOf(SlangClip clip) => clip.StaggerStep > 0 ? StaggerCopies : 0;
 
     public void Dispose()
     {
-        if (!_entity.IsNull)
-            _entity.DeleteEntity();
+        if (_entity.IsNull)
+            return;
+        if (_entity.TryGetComponent(out TimelineLayer layer))
+            layer.Stack.Free();
+        _entity.DeleteEntity();
     }
 }
