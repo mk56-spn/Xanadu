@@ -33,9 +33,9 @@ public namespace sort
     groupshared uint scanSums[SCAN];
 
     /// The radix blocks n keys take.
-    public uint blocks(uint n) { return (n + BLOCK - 1) / BLOCK; }
+    public uint blocks(uint n) => (n + BLOCK - 1) / BLOCK;
 
-    uint digitOf(uint key, uint round) { return (key >> (round * 8)) & 0xFF; }
+    uint digitOf(uint key, uint round) => (key >> (round * 8)) & 0xFF;
 
     /// Each block's count of each digit of this round, digit-major: counts[digit * blocks + block].
     [Pass(BLOCK, groups: (n + BLOCK - 1) / BLOCK)]

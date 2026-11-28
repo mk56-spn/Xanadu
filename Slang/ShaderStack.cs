@@ -108,7 +108,7 @@ public static partial class ShaderStack
         foreach (StackFile file in Ordered(files))
         {
             composed.Append("#line 1 \"").Append(Label(name, file.Name)).Append("\"\n");
-            composed.Append(file.Text.ReplaceLineEndings("\n"));
+            composed.Append(SlangArrows.Lowered(file.Text.ReplaceLineEndings("\n")));
             if (!file.Text.EndsWith('\n'))
                 composed.Append('\n');
         }

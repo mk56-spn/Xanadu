@@ -41,7 +41,7 @@ public struct Ray
     }
 
     /// The point `t` along it.
-    public float3 at(float t) { return origin + direction * t; }
+    public float3 at(float t) => origin + direction * t;
 
     /// Marched through `field` within `span`: stepped by the distance the field gives until it
     /// is within `close` of the surface (found), past the span's far end, or out of `steps`.
@@ -83,10 +83,10 @@ public struct Span
         this.far = far;
     }
 
-    public property bool missed { get { return far < near; } }
+    public property bool missed => far < near;
 
     /// Both together: from the nearer start to the farther end.
-    public Span joined(Span other) { return Span(min(near, other.near), max(far, other.far)); }
+    public Span joined(Span other) => Span(min(near, other.near), max(far, other.far));
 };
 
 /// A ball: its centre and radius.
@@ -109,13 +109,13 @@ public struct Ball
     }
 
     /// The same ball, `by` bigger all round: what a melt can reach.
-    public Ball grown(float by) { return Ball(centre, radius + by); }
+    public Ball grown(float by) => Ball(centre, radius + by);
 
     /// The box round it: what a BVH leaf keeps.
-    public property Bounds box { get { return Bounds(centre - radius, centre + radius); } }
+    public property Bounds box => Bounds(centre - radius, centre + radius);
 
     /// How far p is from its surface (negative inside).
-    public float distance(float3 p) { return length(p - centre) - radius; }
+    public float distance(float3 p) => length(p - centre) - radius;
 
     /// Where `ray` is inside it, from the eye on (a ray starting inside enters at 0); missed
     /// when it passes by.
@@ -145,7 +145,7 @@ public struct Bounds
     }
 
     /// The same box, `by` bigger on every side.
-    public Bounds grown(float by) { return Bounds(low - by, high + by); }
+    public Bounds grown(float by) => Bounds(low - by, high + by);
 
     /// Where `ray` is inside it, from where it starts on; missed when it passes by. `inverse` is
     /// 1 / ray.direction, worked out once a ray when it crosses many boxes (a BVH walk).
@@ -157,7 +157,7 @@ public struct Bounds
     }
 
     /// Where `ray` is inside it; see the other entered for crossing many.
-    public Span entered(Ray ray) { return entered(ray, 1.0 / ray.direction); }
+    public Span entered(Ray ray) => entered(ray, 1.0 / ray.direction);
 };
 
 /// What a bundle of rays from one eye can see: inside four planes through the eye (each normal
@@ -211,7 +211,7 @@ public struct Hit
     public property SurfacePoint point { get { SurfacePoint s; s.position = position; s.normal = normal; return s; } }
 
     /// Its colour lit as a mesh surface is (lights.studio), seen from the camera.
-    public colour lit(Camera camera, float shininess = 40.0) { return lights.studio(point, camera.eye, tint, shininess); }
+    public colour lit(Camera camera, float shininess = 40.0) => lights.studio(point, camera.eye, tint, shininess);
 };
 
 /// Balls melted into each other over `blend`, built one at a time at one point: Quilez's
@@ -257,7 +257,7 @@ public struct Footprint
     public float2 high;
 
     /// The point at `uv` across it (0..1): a quad's corner, from its own uv.
-    public float2 at(float2 uv) { return lerp(low, high, uv); }
+    public float2 at(float2 uv) => lerp(low, high, uv);
 };
 
 public extension Camera
@@ -294,5 +294,5 @@ public extension Camera
     }
 
     /// How far ahead of the camera a ball's nearest point is: its depth to draw at.
-    public float depth(Ball ball) { return depth(ball.centre) - ball.radius; }
+    public float depth(Ball ball) => depth(ball.centre) - ball.radius;
 };

@@ -43,9 +43,9 @@ import xanadu.bends;
 //     }
 //
 //     [MeshDraw(shade: look, counts: pool, copies: PAGES)]
-//     MeshPart shown(MeshPart m) { return pool.pulled(m, placed(pool.objectOf(copy)), camera()); }
+//     MeshPart shown(MeshPart m) => pool.pulled(m, placed(pool.objectOf(copy)), camera());
 //
-//     float4 look(ItemInput i) { return colour(mesh.lit(i, camera(), colours.gold), 1); }
+//     float4 look(ItemInput i) => colour(mesh.lit(i, camera(), colours.gold), 1);
 //
 // The same pool has two front doors: pool.pulled for 3D (a placement and a camera, lit from
 // the world point and normal it hands the shade) and pool.flat for 2D (x and y in pixels on
@@ -62,7 +62,7 @@ public struct MeshVertex
     public float v;
 
     /// Its uv on the surface it was built from.
-    public property float2 uv { get { return float2(u, v); } }
+    public property float2 uv => float2(u, v);
 };
 
 /// One page of the pool: whose it is, how many of its triangles and corners are used, and its bounds
@@ -96,8 +96,8 @@ public struct CornerList : ITriangles
     public uint triangles;
 
     public __init(List<MeshVertex> corners, uint triangles) { this.corners = corners; this.triangles = triangles; }
-    public uint count() { return triangles; }
-    public MeshVertex corner(uint t, uint k) { return corners[t * 3 + k]; }
+    public uint count() => triangles;
+    public MeshVertex corner(uint t, uint k) => corners[t * 3 + k];
 };
 
 /// Triangles as three corner numbers each into a list of corners, as model files keep them.
@@ -113,8 +113,8 @@ public struct IndexedList : ITriangles
         this.indices = indices;
         this.triangles = triangles;
     }
-    public uint count() { return triangles; }
-    public MeshVertex corner(uint t, uint k) { return vertices[indices[t * 3 + k]]; }
+    public uint count() => triangles;
+    public MeshVertex corner(uint t, uint k) => vertices[indices[t * 3 + k]];
 };
 
 public extension ItemVertex
@@ -169,7 +169,7 @@ public namespace mesh
     public static const uint LISTED = 42;
 
     /// How many pages a list of `triangles` takes.
-    public uint pagesForTriangles(uint triangles) { return (triangles + LISTED - 1) / LISTED; }
+    public uint pagesForTriangles(uint triangles) => (triangles + LISTED - 1) / LISTED;
 
     /// `base` lit at a pool draw's pixel as `lit` lights a surface (the studio's key, fill, sheen
     /// and rim), from the world point and normal its vertex stage handed on. Two-sided.
@@ -206,15 +206,15 @@ public struct Meshes
     // ---- pages taken as needed: objects of any size, packed one after another ----
     //
     //     pool.restart();                                                 // the block's pass: every page back
-    //     [Pass(over: OBJECTS)] void claim(uint o) { pool.place(o, pool.take(mesh.pagesFor(cellsOf(o)))); }
+    //     [Pass(over: OBJECTS)] void claim(uint o) => pool.place(o, pool.take(mesh.pagesFor(cellsOf(o))));
     //     [Pass(128, over: OBJECTS * MOST * 128)] void build(uint i) { MeshPage p = pool.taken(i, MOST); … }
     //     [Draw(64, 1, shade: look, copies: pool)] …      // only the pages taken
 
     /// Gives every page back: run it alone in a pass before the claims (pool.restart() is that pass).
-    public void clear() { book[0] = 0; }
+    public void clear() => book[0] = 0;
 
     /// The pages taken so far.
-    public property uint used { get { return min(book[0], most); } }
+    public property uint used => min(book[0], most);
 
     /// Takes `count` pages one after another and returns the first; past the pool's end
     /// (most), nothing is built there.
@@ -226,10 +226,10 @@ public struct Meshes
     }
 
     /// Notes that `object`'s pages start at `first`, for the builders (firstOf).
-    public void place(uint object, uint first) { book[1 + object] = first; }
+    public void place(uint object, uint first) => book[1 + object] = first;
 
     /// Where `object`'s pages start, as place noted it.
-    public uint firstOf(uint object) { return book[1 + object]; }
+    public uint firstOf(uint object) => book[1 + object];
 
     /// Thread `i` of a build where each object takes up to `each` pages, from the first it took.
     public MeshPage taken(uint i, uint each)
@@ -244,9 +244,9 @@ public struct Meshes
     // The draw's task stage weighs every page and launches the ones the camera sees:
     //
     //     pool.bounds();                                                  // the block's pass, after building
-    //     uint seen() { return pool.sees(copy, placed(pool.objectOf(copy)), camera(), VIEW) ? 1 : 0; }
+    //     uint seen() => pool.sees(copy, placed(pool.objectOf(copy)), camera(), VIEW) ? 1 : 0;
     //     [MeshDraw(shade: lit, counts: pool, task: seen, copies: PAGES)]
-    //     MeshPart shown(MeshPart m) { return pool.pulled(m, placed(pool.objectOf(copy)), camera()); }
+    //     MeshPart shown(MeshPart m) => pool.pulled(m, placed(pool.objectOf(copy)), camera());
 
     /// Works out page `n`'s bounds from its corners: a ball round them, and the cone its triangles
     /// face within. Run it a thread a page, after the pages are built (pool.bounds() is that pass).
@@ -323,7 +323,7 @@ public struct Meshes
     }
 
     /// The object drawn page `n` (a draw's `copy`) belongs to.
-    public uint objectOf(uint n) { return pages[n].object; }
+    public uint objectOf(uint n) => pages[n].object;
 
     /// Thread `t` of building triangle list `list` into the pages from `first` on, each marked
     /// `object`: run it over mesh.pagesForTriangles(n) × mesh.PAGE threads (t from 0). Each page holds
@@ -354,7 +354,7 @@ public struct Meshes
     }
 
     /// Builds surface `s` as a grid of `cells` for page p's object, at its pages.
-    public void grid<S : ISurface>(S s, MeshPage p, uint2 cells) { grid(s, p.thread, cells, p.first, p.object); }
+    public void grid<S : ISurface>(S s, MeshPage p, uint2 cells) => grid(s, p.thread, cells, p.first, p.object);
 
     /// Thread `t` of building surface `s` as a grid of `cells`, into the pages from `first` on,
     /// each marked `object`: run it over mesh.pagesFor(cells) × mesh.PAGE threads (t from 0). Each
@@ -464,7 +464,7 @@ namespace mesh
     /// The pool's passes, called on it: pool.restart() gives every page back before the claims;
     /// pool.bounds() works out the bounds of every page taken, after they are built.
     [Pass(1, over: 1)]
-    public void restart(uint i, Meshes pool) { pool.clear(); }
+    public void restart(uint i, Meshes pool) => pool.clear();
 
     [Pass(over: most)]
     public void bounds(uint i, Meshes pool)
@@ -482,7 +482,7 @@ namespace mesh
 // the box's middle, and move, turn and scale like them:
 //
 //     [MeshDraw(shade: look)]
-//     mesh.Star<5> star() { return mesh.Star<5>(80).rotated(time).coloured(colours.gold); }
+//     mesh.Star<5> star() => mesh.Star<5>(80).rotated(time).coloured(colours.gold);
 //
 // i.local is the corner in the shape's own space, so the shade can measure the matching SDF shape
 // there (Star(5, 80, …).filled(i.local)) for a soft edge.
@@ -542,7 +542,7 @@ public struct Cell
     }
 
     /// Its shorter side, in pixels: what fits in it whichever way round it is.
-    public property float shorter { get { return min(size.x, size.y); } }
+    public property float shorter => min(size.x, size.y);
 };
 
 namespace mesh
@@ -567,7 +567,7 @@ namespace mesh
             return (k % 2 == 1 ? radius : radius * inner) * float2(cos(turn), sin(turn));
         }
 
-        public uint3 triangle(uint k) { return uint3(0, 1 + k, 1 + (k + 1) % (2 * N)); }
+        public uint3 triangle(uint k) => uint3(0, 1 + k, 1 + (k + 1) % (2 * N));
     };
 
     /// A regular polygon of N sides, `radius` to its corners, the first one up: a disc when N is large.
@@ -579,7 +579,7 @@ namespace mesh
         public float4 tint = float4(1.0);
         public float radius;
 
-        public __init(float radius) { this.radius = radius; }
+        public __init(float radius) => this.radius = radius;
 
         public float2 corner(uint k)
         {
@@ -587,7 +587,7 @@ namespace mesh
             return k == 0 ? float2(0.0) : radius * float2(cos(turn), sin(turn));
         }
 
-        public uint3 triangle(uint k) { return uint3(0, 1 + k, 1 + (k + 1) % N); }
+        public uint3 triangle(uint k) => uint3(0, 1 + k, 1 + (k + 1) % N);
     };
 
     /// A ring of N steps round, `radius` to its outer edge and `width` thick.
@@ -625,10 +625,10 @@ namespace mesh
         public float4 tint = float4(1.0);
         public float2 size;
 
-        public __init(float2 size) { this.size = size; }
+        public __init(float2 size) => this.size = size;
 
-        public float2 corner(uint k) { return (float2(float(k & 1), float(k >> 1)) - 0.5) * size; }
+        public float2 corner(uint k) => (float2(float(k & 1), float(k >> 1)) - 0.5) * size;
 
-        public uint3 triangle(uint k) { return k == 0 ? uint3(0, 1, 2) : uint3(1, 3, 2); }
+        public uint3 triangle(uint k) => k == 0 ? uint3(0, 1, 2) : uint3(1, 3, 2);
     };
 }

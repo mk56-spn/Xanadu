@@ -9,11 +9,11 @@
 //     Image<uint> ids;      // whose: makers.NONE where nothing is
 //     Image<float4> shown;
 //
-//     Visibility seen() { return Visibility(depth, ids); }
+//     Visibility seen() => Visibility(depth, ids);
 //
 //     [MeshDraw(shade: ringSeen, counts: pool, copies: PAGES)]    // a pool draw writes depth and ids
-//     MeshPart ringDrawn(MeshPart m) { return pool.pulled(m, placed(), eye(m.corner.rest.size)); }
-//     IdTexels ringSeen(ItemInput i) { return Visibility.texels(i.depth, makers.mesh(copy, drawnTriangle)); }
+//     MeshPart ringDrawn(MeshPart m) => pool.pulled(m, placed(), eye(m.corner.rest.size));
+//     IdTexels ringSeen(ItemInput i) => Visibility.texels(i.depth, makers.mesh(copy, drawnTriangle));
 //
 //     [Pixels]
 //     void illuminate(ItemInput i, Canvas canvas)
@@ -57,7 +57,7 @@ public struct Material
     public Material glowing(float amount) { Material m = this; m.glow = amount; return m; }
 
     /// Between this one and `other`, `t` of the way.
-    public Material mixed(Material other, float t) { return Material(lerp(base, other.base, t), lerp(shine, other.shine, t), lerp(glow, other.glow, t)); }
+    public Material mixed(Material other, float t) => Material(lerp(base, other.base, t), lerp(shine, other.shine, t), lerp(glow, other.glow, t));
 };
 
 // ---- The light ---------------------------------------------------------------------------
@@ -153,7 +153,7 @@ public struct Surface
         material = m;
     }
 
-    public __init(float3 normal, colour c) { this = Surface(normal, Material(c)); }
+    public __init(float3 normal, colour c) => this = Surface(normal, Material(c));
 
     /// A copy facing the eye, whichever side it was seen from: for open sheets lit on both sides.
     public Surface facing(float3 toEye) { Surface s = this; if (dot(s.normal, toEye) < 0.0) s.normal = -s.normal; return s; }
@@ -169,16 +169,16 @@ public namespace makers
     public static const uint NONE = 0, SDF = 1, MESH = 2;
 
     /// A recorded scene's object (scene.Object, counted from 0).
-    public uint sdf(uint object) { return (SDF << 30) | object; }
+    public uint sdf(uint object) => (SDF << 30) | object;
 
     /// A mesh pool's triangle: its page (a pool draw's `copy`) and its number there (`drawnTriangle`).
-    public uint mesh(uint page, uint triangle) { return (MESH << 30) | (page * POOL_PAGE + triangle); }
+    public uint mesh(uint page, uint triangle) => (MESH << 30) | (page * POOL_PAGE + triangle);
 
     /// Which maker an id is: NONE, SDF or MESH.
-    public uint kind(uint id) { return id >> 30; }
+    public uint kind(uint id) => id >> 30;
 
     /// Which of the maker's things it is.
-    public uint index(uint id) { return id & 0x3FFFFFFFu; }
+    public uint index(uint id) => id & 0x3FFFFFFFu;
 }
 
 /// What a draw's shade returns to write Visibility's two images (Visibility.texels).
@@ -199,7 +199,7 @@ public struct Seen
     public float3 position;
 
     /// Its maker: makers.NONE, SDF or MESH.
-    public property uint maker { get { return makers.kind(id); } }
+    public property uint maker => makers.kind(id);
 };
 
 /// Where a pool triangle was seen: its normal (world space, out of its front) and uv there.
@@ -256,7 +256,7 @@ public struct Visibility
     }
 
     /// How deep the nearest thing at `pixel` is: EMPTY where nothing is.
-    public float depthAt(uint2 pixel) { return depth[pixel]; }
+    public float depthAt(uint2 pixel) => depth[pixel];
 
     /// `id` put at `pixel`, `depth` deep, over whatever was there: test depthAt first to keep the nearest.
     public void put(uint2 pixel, float depth, uint id)
@@ -275,7 +275,7 @@ public struct Visibility
     }
 
     /// The pixel read back, seen through `camera` (a pixel pass's own pixel and canvas).
-    public Seen at(uint2 pixel, Camera camera, Canvas canvas) { return at(pixel, camera, canvas.centred); }
+    public Seen at(uint2 pixel, Camera camera, Canvas canvas) => at(pixel, camera, canvas.centred);
 
     /// The pixel read back, its place on the box (`centred`, from the box's middle) given: for a pass
     /// over a smaller image reading the full-size one (ShadowMask.of).
@@ -292,8 +292,8 @@ public struct Visibility
 
     /// For a pass over an image `every` times smaller: the full-size pixel its texel reads (the
     /// texel's top-left one), and that pixel's place on the box from the texel's.
-    public static uint2 under(uint2 texel, uint every) { return texel * every; }
-    public static float2 underCentred(float2 centred, uint every) { return centred + 0.5 - float(every) * 0.5; }
+    public static uint2 under(uint2 texel, uint every) => texel * every;
+    public static float2 underCentred(float2 centred, uint every) => centred + 0.5 - float(every) * 0.5;
 };
 
 // ---- Shadows ------------------------------------------------------------------------------
@@ -312,8 +312,8 @@ public interface IShadows
 /// No shadows and no occlusion: every light reaches everything.
 public struct Unshadowed : IShadows
 {
-    public float shadow(uint light, float3 p, float3 toLight, float far, float hardness) { return 1.0; }
-    public float open(float3 p, float3 normal, float reach) { return 1.0; }
+    public float shadow(uint light, float3 p, float3 toLight, float far, float hardness) => 1.0;
+    public float open(float3 p, float3 normal, float reach) => 1.0;
 };
 
 /// Two casters at once (made by both(a, b)): a scene's soft SDF shadows and a lamp's shadow map
@@ -331,11 +331,11 @@ public struct BothShadows<A : IShadows, B : IShadows> : IShadows
         return lit > 0.0 ? lit * b.shadow(light, p, toLight, far, hardness) : 0.0;
     }
 
-    public float open(float3 p, float3 normal, float reach) { return min(a.open(p, normal, reach), b.open(p, normal, reach)); }
+    public float open(float3 p, float3 normal, float reach) => min(a.open(p, normal, reach), b.open(p, normal, reach));
 };
 
 /// `a` and `b` casting together (BothShadows): `both(scene.shadows(...), ShadowMap(...))`.
-public BothShadows<A, B> both<A : IShadows, B : IShadows>(A a, B b) { return BothShadows<A, B>(a, b); }
+public BothShadows<A, B> both<A : IShadows, B : IShadows>(A a, B b) => BothShadows<A, B>(a, b);
 
 /// One light's shadow map: how deep the nearest drawn thing is as `camera` (at the light,
 /// looking at the origin) sees it, in an image the item's box's size, drawn by any maker's draw
@@ -343,8 +343,8 @@ public BothShadows<A, B> both<A : IShadows, B : IShadows>(A a, B b) { return Bot
 ///
 ///     [Clear(1e30)] Image<float> lampDepth;
 ///     [MeshDraw(shade: fromLamp, counts: pool, copies: PAGES)]
-///     MeshPart seenByLamp(MeshPart m) { return pool.pulled(m, placed(), lampEye(m.corner.rest.size)); }
-///     float fromLamp(ItemInput i) { return i.depth; }
+///     MeshPart seenByLamp(MeshPart m) => pool.pulled(m, placed(), lampEye(m.corner.rest.size));
+///     float fromLamp(ItemInput i) => i.depth;
 ///     // graph(): seenByLamp(lampDepth);   lighting: ShadowMap(Lighting.LAMP, lampDepth, lampEye(canvas.size), canvas.size)
 public struct ShadowMap : IShadows
 {
@@ -386,7 +386,7 @@ public struct ShadowMap : IShadows
         return lit / 9.0;
     }
 
-    public float open(float3 p, float3 normal, float reach) { return 1.0; }
+    public float open(float3 p, float3 normal, float reach) => 1.0;
 };
 
 /// A lamp's shadows all round: the six faces of a cube round it (+x, -x, +y, -y, +z, -z), tiled
@@ -395,10 +395,10 @@ public struct ShadowMap : IShadows
 /// lighting asks it for light `light` only.
 ///
 ///     [Clear(1e30)] Image<float> lampDepth;
-///     uint2 lampParts() { return LampShadow.counts(PAGES, pool); }
+///     uint2 lampParts() => LampShadow.counts(PAGES, pool);
 ///     [MeshDraw(shade: fromLamp, counts: lampParts, copies: PAGES * 6)]
-///     MeshPart seenByLamp(MeshPart m) { return LampShadow.pulled(m, placed(), LAMP, PAGES, pool); }
-///     float fromLamp(ItemInput i) { return LampShadow.depthOf(i, PAGES); }
+///     MeshPart seenByLamp(MeshPart m) => LampShadow.pulled(m, placed(), LAMP, PAGES, pool);
+///     float fromLamp(ItemInput i) => LampShadow.depthOf(i, PAGES);
 ///     // lighting: LampShadow(Lighting.LAMP, lampDepth, LAMP, canvas.size)
 public struct LampShadow : IShadows
 {
@@ -454,7 +454,7 @@ public struct LampShadow : IShadows
     }
 
     /// The page a lamp draw's workgroup draws: `copy % pages` (its counts for the draw's `counts:`).
-    public static uint2 counts(uint pages, Meshes pool) { return pool.counts(int(copy % pages)); }
+    public static uint2 counts(uint pages, Meshes pool) => pool.counts(int(copy % pages));
 
     /// A pool mesh draw's corner as face `copy / pages` sees it from `lamp`, for the lamp's map: the
     /// page is `copy % pages`. A triangle with a corner behind the face is dropped (the face it
@@ -508,7 +508,7 @@ public struct LampShadow : IShadows
         return lit / 9.0;
     }
 
-    public float open(float3 p, float3 normal, float reach) { return 1.0; }
+    public float open(float3 p, float3 normal, float reach) => 1.0;
 };
 
 /// Ambient occlusion from what is drawn: around a point, how much of its half of the space is
@@ -524,7 +524,7 @@ public struct ScreenOcclusion : IShadows
     public float2 size;
 
     /// At this pixel pass's own pixel.
-    public __init(Image<float> depth, Camera camera, Canvas canvas) { this = ScreenOcclusion(depth, camera, float2(group.pixel), canvas.centred, canvas.size); }
+    public __init(Image<float> depth, Camera camera, Canvas canvas) => this = ScreenOcclusion(depth, camera, float2(group.pixel), canvas.centred, canvas.size);
 
     /// At full-size `pixel` (`centred` on the box), from a pass over a smaller image (ShadowMask.of).
     public __init(Image<float> depth, Camera camera, float2 pixel, float2 centred, float2 size)
@@ -536,7 +536,7 @@ public struct ScreenOcclusion : IShadows
         this.size = size;
     }
 
-    public float shadow(uint light, float3 p, float3 toLight, float far, float hardness) { return 1.0; }
+    public float shadow(uint light, float3 p, float3 toLight, float far, float hardness) => 1.0;
 
     /// Twelve points in the half ball over p, `reach` px across, each closed when the depth drawn
     /// where it lands is nearer than it (but not so much nearer that it is something far in front).
@@ -639,7 +639,7 @@ public struct ShadowMask : IShadows
         return light == Lighting.SUN ? here.x : light == Lighting.LAMP ? here.y : light == Lighting.LAMP + 1 ? here.z : 1.0;
     }
 
-    public float open(float3 p, float3 normal, float reach) { return here.w; }
+    public float open(float3 p, float3 normal, float reach) => here.w;
 };
 
 // ---- Lighting a surface -------------------------------------------------------------------

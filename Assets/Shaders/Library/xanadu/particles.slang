@@ -67,7 +67,7 @@ public namespace particles
     // ---- moves: each gives the velocity after a frame ------------------------------
 
     /// A steady push: `accel` px/s² (gravity, wind, buoyancy).
-    public float2 forced(float2 velocity, float2 accel) { return velocity + accel * dt; }
+    public float2 forced(float2 velocity, float2 accel) => velocity + accel * dt;
 
     /// Slowed down: `linear` is the share of the speed lost a second (air), `quadratic` more
     /// loss the faster it goes (per 100 px/s).
@@ -206,7 +206,7 @@ public namespace particles
     public static const uint SQUARE = 4;
 
     /// How far past its spine a look of `radius` reaches: the half height of the quad it needs.
-    public float reachOf(uint look, float radius) { return look == GLOW ? radius * 2.5 : radius + 1; }
+    public float reachOf(uint look, float radius) => look == GLOW ? radius * 2.5 : radius + 1;
 
     /// How much of a particle covers `local` (px from its middle, x along its velocity): a
     /// capsule `halfLength` either side of the middle and `radius` round it (a circle when
@@ -284,5 +284,5 @@ public struct Trails
     }
 
     /// Thing i's position k samples back from the newest (0 the newest, up to length).
-    public float2 back(uint i, uint k) { return ring[i * length + (clock.head + length - min(k, length)) % length]; }
+    public float2 back(uint i, uint k) => ring[i * length + (clock.head + length - min(k, length)) % length];
 };

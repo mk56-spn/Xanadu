@@ -32,9 +32,9 @@ public struct Linear : IGradient
     public Placement placement = Placement();
     public float length;
 
-    public __init(float length) { this.length = length; }
+    public __init(float length) => this.length = length;
 
-    public float local(float2 p) { return length > 0.0001 ? p.x / length + 0.5 : 0.0; }
+    public float local(float2 p) => length > 0.0001 ? p.x / length + 0.5 : 0.0;
 }
 
 /// Out from the centre (0) to a circle `radius` pixels round it (1). A float2
@@ -44,10 +44,10 @@ public struct Radial : IGradient
     public Placement placement = Placement();
     public float2 radius;
 
-    public __init(float radius) { this.radius = float2(radius); }
-    public __init(float2 radius) { this.radius = radius; }
+    public __init(float radius) => this.radius = float2(radius);
+    public __init(float2 radius) => this.radius = radius;
 
-    public float local(float2 p) { return length(p / max(radius, 0.0001)); }
+    public float local(float2 p) => length(p / max(radius, 0.0001));
 }
 
 /// Round the centre (conic, angular, sweep): 0 pointing right, going clockwise
@@ -58,7 +58,7 @@ public struct Conical : IGradient
 
     public __init() {}
 
-    public float local(float2 p) { return mod(atan2(p.y, p.x), TAU) / TAU; }
+    public float local(float2 p) => mod(atan2(p.y, p.x), TAU) / TAU;
 }
 
 /// Out from a line through the centre (0) to `length / 2` either side (1):
@@ -68,9 +68,9 @@ public struct Reflected : IGradient
     public Placement placement = Placement();
     public float length;
 
-    public __init(float length) { this.length = length; }
+    public __init(float length) => this.length = length;
 
-    public float local(float2 p) { return length > 0.0001 ? abs(p.x) / (length * 0.5) : 0.0; }
+    public float local(float2 p) => length > 0.0001 ? abs(p.x) / (length * 0.5) : 0.0;
 }
 
 /// Out from the centre (0) in diamonds, to the one whose corners are `radius` away (1).
@@ -79,9 +79,9 @@ public struct Diamond : IGradient
     public Placement placement = Placement();
     public float radius;
 
-    public __init(float radius) { this.radius = radius; }
+    public __init(float radius) => this.radius = radius;
 
-    public float local(float2 p) { return radius > 0.0001 ? (abs(p.x) + abs(p.y)) / radius : 0.0; }
+    public float local(float2 p) => radius > 0.0001 ? (abs(p.x) + abs(p.y)) / radius : 0.0;
 }
 
 /// Out from the centre (0) in squares, to the one whose sides are `radius` away (1).
@@ -91,8 +91,8 @@ public struct Square : IGradient
     public Placement placement = Placement();
     public float2 radius;
 
-    public __init(float radius) { this.radius = float2(radius); }
-    public __init(float2 radius) { this.radius = radius; }
+    public __init(float radius) => this.radius = float2(radius);
+    public __init(float2 radius) => this.radius = radius;
 
     public float local(float2 p)
     {
@@ -168,35 +168,35 @@ public struct Spread<G : IGradient> : IGradient
 public extension<G : IGradient> G
 {
     /// How far along it `position` is, 0..1.
-    public float amount(float2 position) { return saturate(local(placement.toLocal(position))); }
+    public float amount(float2 position) => saturate(local(placement.toLocal(position)));
 
     /// How far along it the pixel being shaded is, 0..1, from the quad's centre.
-    public float amount() { return amount(shading.canvas.centred); }
+    public float amount() => amount(shading.canvas.centred);
 
     /// `from` at its start fading to `to` at its end, at `position`.
-    public float4 coloured(float2 position, float4 from, float4 to) { return lerp(from, to, amount(position)); }
+    public float4 coloured(float2 position, float4 from, float4 to) => lerp(from, to, amount(position));
 
     /// `from` at its start fading to `to` at its end, at the pixel being shaded.
-    public float4 coloured(float4 from, float4 to) { return coloured(shading.canvas.centred, from, to); }
+    public float4 coloured(float4 from, float4 to) => coloured(shading.canvas.centred, from, to);
 
     /// Three stops evenly spaced: `from` at the start, `via` halfway, `to` at the end.
-    public float4 coloured(float2 position, float4 from, float4 via, float4 to) { return gradient.stops(amount(position), from, via, to); }
+    public float4 coloured(float2 position, float4 from, float4 via, float4 to) => gradient.stops(amount(position), from, via, to);
 
     /// Three stops evenly spaced, at the pixel being shaded.
-    public float4 coloured(float4 from, float4 via, float4 to) { return coloured(shading.canvas.centred, from, via, to); }
+    public float4 coloured(float4 from, float4 via, float4 to) => coloured(shading.canvas.centred, from, via, to);
 
     /// Four stops evenly spaced, at `position`.
-    public float4 coloured(float2 position, float4 a, float4 b, float4 c, float4 d) { return gradient.stops(amount(position), a, b, c, d); }
+    public float4 coloured(float2 position, float4 a, float4 b, float4 c, float4 d) => gradient.stops(amount(position), a, b, c, d);
 
     /// Four stops evenly spaced, at the pixel being shaded.
-    public float4 coloured(float4 a, float4 b, float4 c, float4 d) { return coloured(shading.canvas.centred, a, b, c, d); }
+    public float4 coloured(float4 a, float4 b, float4 c, float4 d) => coloured(shading.canvas.centred, a, b, c, d);
 
     /// `from` at its start into `to` at its end through Oklab, as the eye sees halfway: no muddy
     /// middle between complementary colours (coloured blends rgb straight).
-    public float4 mixed(float2 position, float4 from, float4 to) { return from.mixed(to, amount(position)); }
+    public float4 mixed(float2 position, float4 from, float4 to) => from.mixed(to, amount(position));
 
     /// `from` into `to` through Oklab, at the pixel being shaded.
-    public float4 mixed(float4 from, float4 to) { return mixed(shading.canvas.centred, from, to); }
+    public float4 mixed(float4 from, float4 to) => mixed(shading.canvas.centred, from, to);
 
     /// The gradient run `times` over its length, starting again each time (CSS's repeating-…).
     public Spread<G> repeated(float times = 1.0)

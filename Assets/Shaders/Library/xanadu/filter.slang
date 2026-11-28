@@ -32,8 +32,8 @@ public interface IPicture
 /// Gaussian-filtered by the host, so a blur reads a blurrier one rather than many pixels.
 public struct ScreenPicture : IPicture
 {
-    public float4 at(float2 uv, float lod) { return sampleScreen(uv, lod); }
-    public property float2 size { get { return frame.screen; } }
+    public float4 at(float2 uv, float lod) => sampleScreen(uv, lod);
+    public property float2 size => frame.screen;
 };
 
 /// The item's own texture (sampleItem): pictures.item().
@@ -63,9 +63,9 @@ public struct TexturePicture : IPicture
 {
     public Sampler2D texture;
 
-    public __init(Sampler2D texture) { this.texture = texture; }
+    public __init(Sampler2D texture) => this.texture = texture;
 
-    public float4 at(float2 uv, float lod) { return texture.SampleLevel(uv, lod); }
+    public float4 at(float2 uv, float lod) => texture.SampleLevel(uv, lod);
 
     public property float2 size
     {
@@ -82,13 +82,13 @@ public struct TexturePicture : IPicture
 public namespace pictures
 {
     /// What has been drawn on the target so far: read it at i.screenUv.
-    public ScreenPicture screen() { return ScreenPicture(); }
+    public ScreenPicture screen() => ScreenPicture();
 
     /// The item's own texture: read it at i.uv.
-    public ItemPicture item() { return ItemPicture(); }
+    public ItemPicture item() => ItemPicture();
 
     /// Any texture the effect binds.
-    public TexturePicture of(Sampler2D texture) { return TexturePicture(texture); }
+    public TexturePicture of(Sampler2D texture) => TexturePicture(texture);
 }
 
 // ---- What every picture can do ----------------------------------------------------
@@ -96,7 +96,7 @@ public namespace pictures
 public extension<P : IPicture> P
 {
     /// Its colour at `uv`, the sharpest mip.
-    public float4 sampled(float2 uv) { return at(uv, 0.0); }
+    public float4 sampled(float2 uv) => at(uv, 0.0);
 
     /// Blurred over about `radius` pixels: a blurrier mip, smoothed by 8 reads round a ring so
     /// the mip's blocks don't show. Cheap at any radius.
@@ -426,7 +426,7 @@ public extension float4
 {
     /// Cuts each channel to `levels` steps, dithered by Bayer's pattern at `pixel` so the steps
     /// cross-hatch into each other instead of banding: retro palettes and 1-bit looks.
-    [mutating] public void dither(float2 pixel, float levels = 2.0) { this = dithered(pixel, levels); }
+    [mutating] public void dither(float2 pixel, float levels = 2.0) => this = dithered(pixel, levels);
 
     /// A copy cut to `levels` steps per channel, dithered by Bayer's pattern at `pixel`.
     public float4 dithered(float2 pixel, float levels = 2.0)
@@ -438,7 +438,7 @@ public extension float4
 
     /// The faintest dither to hide banding in a smooth gradient (a fraction of one 8-bit step),
     /// by interleaved gradient noise at `pixel`.
-    [mutating] public void deband(float2 pixel) { this.rgb += (filter.ign(pixel) - 0.5) / 255.0; }
+    [mutating] public void deband(float2 pixel) => this.rgb += (filter.ign(pixel) - 0.5) / 255.0;
 
     /// A copy with the faintest dither added to hide banding.
     public float4 debanded(float2 pixel) { float4 r = this; r.deband(pixel); return r; }

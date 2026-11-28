@@ -57,13 +57,13 @@ public namespace blend
         }
 
         /// The same mode, laid on top (the presets already are).
-        public property Blend over { get { return Blend(mode, Alpha.Over); } }
+        public property Blend over => Blend(mode, Alpha.Over);
 
         /// The same mode, laid behind: shows only where the picture is see-through.
-        public property Blend behind { get { return Blend(mode, Alpha.Behind); } }
+        public property Blend behind => Blend(mode, Alpha.Behind);
 
         /// The same mode, multiplying the alpha by the paint's: see-through paint erases.
-        public property Blend erasing { get { return Blend(mode, Alpha.Multiply); } }
+        public property Blend erasing => Blend(mode, Alpha.Multiply);
     }
 
     /// The paint as it is.
@@ -101,19 +101,19 @@ public namespace blend
     /// The colour formulas on their own: `under` is the colour underneath, `over` the one laid on.
     public namespace colours
     {
-        public float3 normal(float3 under, float3 over) { return over; }
-        public float3 multiply(float3 under, float3 over) { return under * over; }
-        public float3 screen(float3 under, float3 over) { return 1.0 - (1.0 - under) * (1.0 - over); }
-        public float3 darken(float3 under, float3 over) { return min(under, over); }
-        public float3 lighten(float3 under, float3 over) { return max(under, over); }
-        public float3 overlay(float3 under, float3 over) { return lerp(2.0 * under * over, 1.0 - 2.0 * (1.0 - under) * (1.0 - over), step(0.5, under)); }
-        public float3 hardLight(float3 under, float3 over) { return lerp(2.0 * under * over, 1.0 - 2.0 * (1.0 - under) * (1.0 - over), step(0.5, over)); }
-        public float3 softLight(float3 under, float3 over) { return lerp(2.0 * under * over + under * under * (1.0 - 2.0 * over), sqrt(under) * (2.0 * over - 1.0) + 2.0 * under * (1.0 - over), step(0.5, over)); }
-        public float3 difference(float3 under, float3 over) { return abs(under - over); }
-        public float3 exclusion(float3 under, float3 over) { return under + over - 2.0 * under * over; }
-        public float3 dodge(float3 under, float3 over) { return saturate(under / max(1.0 - over, 1e-5)); }
-        public float3 burn(float3 under, float3 over) { return 1.0 - saturate((1.0 - under) / max(over, 1e-5)); }
-        public float3 add(float3 under, float3 over) { return min(under + over, 1.0); }
+        public float3 normal(float3 under, float3 over) => over;
+        public float3 multiply(float3 under, float3 over) => under * over;
+        public float3 screen(float3 under, float3 over) => 1.0 - (1.0 - under) * (1.0 - over);
+        public float3 darken(float3 under, float3 over) => min(under, over);
+        public float3 lighten(float3 under, float3 over) => max(under, over);
+        public float3 overlay(float3 under, float3 over) => lerp(2.0 * under * over, 1.0 - 2.0 * (1.0 - under) * (1.0 - over), step(0.5, under));
+        public float3 hardLight(float3 under, float3 over) => lerp(2.0 * under * over, 1.0 - 2.0 * (1.0 - under) * (1.0 - over), step(0.5, over));
+        public float3 softLight(float3 under, float3 over) => lerp(2.0 * under * over + under * under * (1.0 - 2.0 * over), sqrt(under) * (2.0 * over - 1.0) + 2.0 * under * (1.0 - over), step(0.5, over));
+        public float3 difference(float3 under, float3 over) => abs(under - over);
+        public float3 exclusion(float3 under, float3 over) => under + over - 2.0 * under * over;
+        public float3 dodge(float3 under, float3 over) => saturate(under / max(1.0 - over, 1e-5));
+        public float3 burn(float3 under, float3 over) => 1.0 - saturate((1.0 - under) / max(over, 1e-5));
+        public float3 add(float3 under, float3 over) => min(under + over, 1.0);
 
         /// One mode chosen at run time.
         public float3 by(Mode mode, float3 under, float3 over)

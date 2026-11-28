@@ -40,7 +40,7 @@ public namespace bvh
         public uint right;          // inner: the other child; leaf: the thing's id
 
         /// Its box.
-        public property Bounds box { get { return Bounds(low, high); } }
+        public property Bounds box => Bounds(low, high);
     };
 
     /// A leaf round `box`, for the thing `id` at sorted place `place`.
@@ -55,7 +55,7 @@ public namespace bvh
     }
 
     /// Whether node `node` of a tree over n things is a leaf.
-    public bool isLeaf(uint node, uint n) { return node >= n - 1; }
+    public bool isLeaf(uint node, uint n) => node >= n - 1;
 
     /// Ten bits spread three apart, for a Morton code.
     public uint spread(uint x)

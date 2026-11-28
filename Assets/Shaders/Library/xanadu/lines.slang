@@ -20,7 +20,7 @@ public struct Outline : IShape
     public float2 corners[32];
     public int count = 0;
 
-    public __init() { count = 0; }
+    public __init() => count = 0;
 
     /// Adds a corner after the last; past 32 they're dropped.
     [mutating] public void add(float2 corner)

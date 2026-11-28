@@ -54,8 +54,8 @@ public struct ValueNoise : INoise
 
     public __init(float size, float seed = 0.0) { this.size = size; this.seed = seed; }
 
-    public float signedAt(float2 p) { return noise.value(float3(p / max(size, 1e-5), phase) + noise.offsetOf(seed)) * 2.0 - 1.0; }
-    public float local(float2 p) { return signedAt(p) * 0.5 + 0.5; }
+    public float signedAt(float2 p) => noise.value(float3(p / max(size, 1e-5), phase) + noise.offsetOf(seed)) * 2.0 - 1.0;
+    public float local(float2 p) => signedAt(p) * 0.5 + 0.5;
 }
 
 /// Perlin's gradient noise: smooth hills and hollows about `size` across, with a random slope at
@@ -70,8 +70,8 @@ public struct Perlin : INoise
 
     public __init(float size, float seed = 0.0) { this.size = size; this.seed = seed; }
 
-    public float signedAt(float2 p) { return noise.perlin(float3(p / max(size, 1e-5), phase) + noise.offsetOf(seed)) * 2.0 - 1.0; }
-    public float local(float2 p) { return signedAt(p) * 0.5 + 0.5; }
+    public float signedAt(float2 p) => noise.perlin(float3(p / max(size, 1e-5), phase) + noise.offsetOf(seed)) * 2.0 - 1.0;
+    public float local(float2 p) => signedAt(p) * 0.5 + 0.5;
 }
 
 /// Simplex noise (Perlin's later design, Gustavson's form): like Perlin, on triangles instead of
@@ -86,8 +86,8 @@ public struct Simplex : INoise
 
     public __init(float size, float seed = 0.0) { this.size = size; this.seed = seed; }
 
-    public float signedAt(float2 p) { return noise.simplex(float3(p / max(size, 1e-5), phase) + noise.offsetOf(seed)) * 2.0 - 1.0; }
-    public float local(float2 p) { return signedAt(p) * 0.5 + 0.5; }
+    public float signedAt(float2 p) => noise.simplex(float3(p / max(size, 1e-5), phase) + noise.offsetOf(seed)) * 2.0 - 1.0;
+    public float local(float2 p) => signedAt(p) * 0.5 + 0.5;
 }
 
 /// Worley's cellular noise: how far the nearest of points scattered about `size` apart is, 0 on
@@ -103,8 +103,8 @@ public struct Worley : INoise
 
     public __init(float size, float jitter = 1.0) { this.size = size; this.jitter = jitter; }
 
-    public float local(float2 p) { return saturate(pattern.cells(p, size, jitter, phase).nearest / max(size, 1e-5)); }
-    public float signedAt(float2 p) { return local(p) * 2.0 - 1.0; }
+    public float local(float2 p) => saturate(pattern.cells(p, size, jitter, phase).nearest / max(size, 1e-5));
+    public float signedAt(float2 p) => local(p) * 2.0 - 1.0;
 }
 
 // ---- Built from others --------------------------------------------------------
@@ -135,7 +135,7 @@ public struct Fractal<N : INoise> : INoise
 
     public property float phase
     {
-        get { return noise.phase; }
+        get => noise.phase;
         set { noise.phase = newValue; }
     }
 
@@ -171,7 +171,7 @@ public struct Fractal<N : INoise> : INoise
         return weight > 0.0 ? sum / weight : 0.0;
     }
 
-    public float local(float2 p) { return saturate(signedAt(p) * 0.5 + 0.5); }
+    public float local(float2 p) => saturate(signedAt(p) * 0.5 + 0.5);
 }
 
 /// A noise read at a point pushed about by another noise: `amount` units along x and y by two
@@ -186,7 +186,7 @@ public struct Warped<N : INoise, W : INoise> : INoise
 
     public property float phase
     {
-        get { return noise.phase; }
+        get => noise.phase;
         set { noise.phase = newValue; by.phase = newValue; }
     }
 
@@ -198,7 +198,7 @@ public struct Warped<N : INoise, W : INoise> : INoise
         return noise.signedAt(noise.placement.toLocal(p + push * amount));
     }
 
-    public float local(float2 p) { return saturate(signedAt(p) * 0.5 + 0.5); }
+    public float local(float2 p) => saturate(signedAt(p) * 0.5 + 0.5);
 }
 
 // ---- What every noise can do ----------------------------------------------------
@@ -206,16 +206,16 @@ public struct Warped<N : INoise, W : INoise> : INoise
 public extension<N : INoise> N
 {
     /// Moves it `amount` features along its third axis: changes it in place (evolve(time) boils it).
-    [mutating] public void evolve(float amount) { phase = phase + amount; }
+    [mutating] public void evolve(float amount) => phase = phase + amount;
 
     /// A copy moved `amount` features along its third axis: n.evolved(time * 0.3) changes in place.
     public N evolved(float amount) { N r = this; r.evolve(amount); return r; }
 
     /// Its value at `position`, -1..1 around 0.
-    public float signed(float2 position) { return signedAt(placement.toLocal(position)); }
+    public float signed(float2 position) => signedAt(placement.toLocal(position));
 
     /// Its value at the pixel being shaded, -1..1 around 0, from the quad's centre.
-    public float signed() { return signed(shading.canvas.centred); }
+    public float signed() => signed(shading.canvas.centred);
 
     /// Stacked in `octaves` layers, each `lacunarity` times finer and `gain` times fainter: fbm.
     public Fractal<N> fractal(int octaves = 5, float gain = 0.5, float lacunarity = 2.0)
@@ -274,10 +274,10 @@ public namespace noise
 
     /// Perlin's quintic fade, 6t⁵ - 15t⁴ + 10t³: smooth to the second derivative at both ends.
     /// @hidden
-    public float2 faded(float2 t) { return t * t * t * (t * (t * 6.0 - 15.0) + 10.0); }
+    public float2 faded(float2 t) => t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
 
     /// @hidden
-    public float3 faded(float3 t) { return t * t * t * (t * (t * 6.0 - 15.0) + 10.0); }
+    public float3 faded(float3 t) => t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
 
     /// Value noise, 0..1: a random level at each whole point, blended smoothly.
     public float value(float2 p)
@@ -419,7 +419,7 @@ public namespace noise
 
     /// Worley's cellular noise: how far the nearest point scattered one per whole tile is (F1),
     /// in tiles (0 on a point, rarely past 1). pattern.cells has the rest (F2, ids, walls).
-    public float worley(float2 p, float jitter = 1.0) { return pattern.cells(p, 1.0, jitter).nearest; }
+    public float worley(float2 p, float jitter = 1.0) => pattern.cells(p, 1.0, jitter).nearest;
 
     /// Quilez's domain warp, 0..1: fbm read at a point pushed by fbm read at a point pushed by fbm,
     /// `amount` features each time. The swirled-marble look.

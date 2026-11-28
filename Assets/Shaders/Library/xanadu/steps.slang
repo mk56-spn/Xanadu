@@ -43,10 +43,10 @@ public struct Step
     public float2 uv;
 
     /// True in the panel that stops at step `k`: return what you have there.
-    public bool stopsAt(int k) { return index == k; }
+    public bool stopsAt(int k) => index == k;
 
     /// True in every panel from step `k` on: for a part that stays once it has appeared.
-    public bool from(int k) { return index >= k; }
+    public bool from(int k) => index >= k;
 
     /// `picture` with the step's number marked in the panel's top left, as dots (1 dot for the first
     /// step); every fifth a bar, so it counts at a glance.

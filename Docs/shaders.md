@@ -115,6 +115,12 @@ float4 shade(Canvas canvas)
   Slang makes them floats where floats are wanted. See `Docs/shader-style.md`.
 - **Named arguments:** Slang has none, so the shader editor shows parameter
   names as hints (`Box(size: …, radius: …)`).
+- **Arrow bodies:** a function, `__init`, getter or property that is one expression
+  can be written as in C#: `float twice(float x) => x * 2;`,
+  `[mutating] void grow(float by) => size += by;`, `property float half => size / 2;`,
+  `get => x;`. Slang has no arrows; the stack's files and the library are lowered to
+  braces before it reads them (`Slang/SlangArrows.cs`), lines kept, so an error inside
+  an arrow body lands on its line a few columns right of where it was written.
 
 ## 2. Where a pixel is
 

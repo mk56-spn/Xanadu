@@ -71,7 +71,7 @@ public struct ChartNote
 [Global] public StructuredBuffer<ChartNote> chart;
 
 /// The play state this frame.
-public property PlayFrame playState { get { return playFrame[0]; } }
+public property PlayFrame playState => playFrame[0];
 
 /// A play key: a direction (S D K L by default) or an action key (F Space J).
 /// The presets are under `keys.`.
@@ -79,7 +79,7 @@ public struct Key : ISince
 {
     internal int id;
 
-    public __init(int id) { this.id = id; }
+    public __init(int id) => this.id = id;
 
     /// Seconds since it was last pressed; 1e6 when it never has been.
     public property float since
@@ -97,10 +97,10 @@ public struct Key : ISince
         }
     }
 
-    public property int sinceId { get { return id; } }
+    public property int sinceId => id;
 
     /// Whether it was pressed within the last `seconds`.
-    public bool pressedWithin(float seconds) { return since < seconds; }
+    public bool pressedWithin(float seconds) => since < seconds;
 };
 
 /// The play keys, as the game numbers them (rebindable; the defaults in brackets).
@@ -132,7 +132,7 @@ public struct Event : ISince
     /// Its number, as the game numbers it (see `events.`).
     public int id;
 
-    public __init(int id) { this.id = id; }
+    public __init(int id) => this.id = id;
 
     /// Seconds since it last happened; 1e6 when it never has.
     public property float since
@@ -147,10 +147,10 @@ public struct Event : ISince
         }
     }
 
-    public property int sinceId { get { return 1000 + id; } }
+    public property int sinceId => 1000 + id;
 
     /// Whether it happened within the last `seconds`.
-    public bool within(float seconds) { return since < seconds; }
+    public bool within(float seconds) => since < seconds;
 };
 
 /// The play events, numbered as the game numbers them.
@@ -209,43 +209,43 @@ public struct Player
 {
     internal int unused;
 
-    public __init() { unused = 0; }
+    public __init() => unused = 0;
 
     /// Its centre on the target, in pixels.
-    public property float2 screen { get { return playState.player.xy; } }
+    public property float2 screen => playState.player.xy;
 
     /// Its centre in the quad's pixels from its middle, like `canvas.centred` (and the lab's `mouse`).
-    public property float2 position { get { return (shading.canvas.uvAt(screen) - 0.5) * shading.canvas.size; } }
+    public property float2 position => (shading.canvas.uvAt(screen) - 0.5) * shading.canvas.size;
 
     /// Its velocity in pixels a second, on the target.
-    public property float2 velocity { get { return playState.player.zw; } }
+    public property float2 velocity => playState.player.zw;
 
     /// How fast it is going, in pixels a second.
-    public property float speed { get { return length(velocity); } }
+    public property float speed => length(velocity);
 
     /// Where it is on the playfield, 0..1 from the top-left.
-    public property float2 onPlayfield { get { return (screen - playState.playfield.xy) / max(playState.playfield.zw, float2(1.0)); } }
+    public property float2 onPlayfield => (screen - playState.playfield.xy) / max(playState.playfield.zw, float2(1.0));
 
     /// Standing on the floor or a block.
-    public property bool grounded { get { return playState.state.x > 0.5; } }
+    public property bool grounded => playState.state.x > 0.5;
 
     /// Off the ground.
-    public property bool inAir { get { return !grounded; } }
+    public property bool inAir => !grounded;
 
     /// Hanging in a dash.
-    public property bool dashing { get { return playState.state.y > 0.5; } }
+    public property bool dashing => playState.state.y > 0.5;
 
     /// The ground mode is HOLD: sideways speed lasts only while the key is held.
-    public property bool holding { get { return playState.state.z > 0.5; } }
+    public property bool holding => playState.state.z > 0.5;
 
     /// The ground mode is SKID: the ground keeps sideways speed.
-    public property bool skidding { get { return !holding; } }
+    public property bool skidding => !holding;
 
     /// Dead: a spike shattered it.
-    public property bool dead { get { return playState.state.w > 0.5; } }
+    public property bool dead => playState.state.w > 0.5;
 
     /// The way the last dash or momentum note sent it, unit length (y down); 0 before any.
-    public property float2 lastMove { get { return playState.moves.xy; } }
+    public property float2 lastMove => playState.moves.xy;
 };
 
 public static const Player player = Player();
@@ -255,20 +255,20 @@ public struct Score
 {
     internal int unused;
 
-    public __init() { unused = 0; }
+    public __init() => unused = 0;
 
     /// 0..1.
-    public property float accuracy { get { return playState.score.x; } }
+    public property float accuracy => playState.score.x;
 
-    public property int combo { get { return int(playState.score.y); } }
+    public property int combo => int(playState.score.y);
 
-    public property int maxCombo { get { return int(playState.score.z); } }
+    public property int maxCombo => int(playState.score.z);
 
     /// 0 to 1,000,000.
-    public property float points { get { return playState.score.w; } }
+    public property float points => playState.score.w;
 
     /// The last judgement: `judgements.flawless`, `judgements.miss`, ….
-    public property int judgement { get { return int(playState.judgement.x); } }
+    public property int judgement => int(playState.judgement.x);
 };
 
 public static const Score score = Score();
@@ -278,22 +278,22 @@ public struct Song
 {
     internal int unused;
 
-    public __init() { unused = 0; }
+    public __init() => unused = 0;
 
     /// How far through it is, 0..1.
-    public property float progress { get { return playState.judgement.y; } }
+    public property float progress => playState.judgement.y;
 
     /// Seconds into it.
-    public property float seconds { get { return playState.song.z; } }
+    public property float seconds => playState.song.z;
 
     /// Its tempo now.
-    public property float bpm { get { return playState.song.w; } }
+    public property float bpm => playState.song.w;
 
     /// Beats since it started, from its timing (the same as `beat`).
-    public property float beats { get { return playState.song.x; } }
+    public property float beats => playState.song.x;
 
     /// Seconds until the next note is due; 1e6 when none is left.
-    public property float untilNote { get { return playState.song.y; } }
+    public property float untilNote => playState.song.y;
 };
 
 public static const Song song = Song();
@@ -303,16 +303,16 @@ public struct Contact
 {
     internal int unused;
 
-    public __init() { unused = 0; }
+    public __init() => unused = 0;
 
     /// The three bars, 0 to `cap` each.
-    public property float3 bars { get { return playState.contact.xyz; } }
+    public property float3 bars => playState.contact.xyz;
 
     /// The most a bar holds.
-    public property float cap { get { return playState.contact.w; } }
+    public property float cap => playState.contact.w;
 
     /// The three bars, 0..1 full.
-    public property float3 fill { get { return bars / max(cap, 1.0); } }
+    public property float3 fill => bars / max(cap, 1.0);
 };
 
 public static const Contact contact = Contact();
@@ -337,77 +337,77 @@ public struct Note : ISince
     /// Its place in the chart, by time.
     public int index;
 
-    public __init(int index) { this.index = index; }
+    public __init(int index) => this.index = index;
 
     /// Whether the chart has it: false past the end, or with no chart.
-    public property bool exists { get { return index >= 0 && index < notes.count; } }
+    public property bool exists => index >= 0 && index < notes.count;
 
     /// The chart's record of it (`ChartNote`).
-    public property ChartNote data { get { return exists ? chart[index] : chart[0]; } }
+    public property ChartNote data => exists ? chart[index] : chart[0];
 
     /// Song seconds it is due.
-    public property float time { get { return data.timing.x; } }
+    public property float time => data.timing.x;
 
     /// Seconds until it is due: negative once it is past.
-    public property float until { get { return time - song.seconds; } }
+    public property float until => time - song.seconds;
 
     /// What kind it is: `noteKinds.hit`, `noteKinds.dash`, ….
-    public property int kind { get { return int(data.timing.y); } }
+    public property int kind => int(data.timing.y);
 
     /// The action key it asks for (0, 1, 2), for the kinds that ask for one.
-    public property int key { get { return int(data.timing.z); } }
+    public property int key => int(data.timing.z);
 
-    public property float4 colour { get { return data.colour; } }
+    public property float4 colour => data.colour;
 
     /// Where it is placed, in playfield units; groups' moves are not in it.
-    public property float2 place { get { return data.place.xy; } }
+    public property float2 place => data.place.xy;
 
     /// Where it is placed, on the target in pixels.
-    public property float2 screen { get { return onTarget(place); } }
+    public property float2 screen => onTarget(place);
 
     /// Where it is placed, in the quad's pixels from its middle (like `player.position`).
-    public property float2 position { get { return inQuad(screen); } }
+    public property float2 position => inQuad(screen);
 
     /// Not judged yet.
-    public property bool waiting { get { return data.result.w < 0.5; } }
+    public property bool waiting => data.result.w < 0.5;
 
     /// Hit, at any judgement.
-    public property bool hit { get { return abs(data.result.w - 1.0) < 0.5; } }
+    public property bool hit => abs(data.result.w - 1.0) < 0.5;
 
     /// Missed.
-    public property bool missed { get { return data.result.w > 1.5; } }
+    public property bool missed => data.result.w > 1.5;
 
     /// Hit or missed.
-    public property bool judged { get { return !waiting; } }
+    public property bool judged => !waiting;
 
     /// The judgement it got: `judgements.flawless`, `judgements.miss`, …; `judgements.none` while waiting.
-    public property int judgement { get { return int(data.result.y); } }
+    public property int judgement => int(data.result.y);
 
     /// How early (-) or late (+) it was hit, in milliseconds.
-    public property float error { get { return data.result.z; } }
+    public property float error => data.result.z;
 
     /// Song seconds since it was judged; 1e6 while it waits. Time clips from it
     /// as from a clock: `Clip pop = clip(note.sinceJudged, 0, 0.3)`.
-    public property float sinceJudged { get { return judged ? song.seconds - data.result.x : 1e6; } }
+    public property float sinceJudged => judged ? song.seconds - data.result.x : 1e6;
 
     /// The same as `sinceJudged`, so a clock can count from it: `clock.since(notes[i])`.
-    public property float since { get { return sinceJudged; } }
+    public property float since => sinceJudged;
 
     /// A note's clock plays on any judgement, as `events.judged` (1000 + 8).
-    public property int sinceId { get { return 1008; } }
+    public property int sinceId => 1008;
 
     /// Where it was when judged, groups' moves included, on the target in pixels.
-    public property float2 judgedScreen { get { return onTarget(data.judged.xy); } }
+    public property float2 judgedScreen => onTarget(data.judged.xy);
 
     /// Where it was when judged, in the quad's pixels from its middle.
-    public property float2 judgedPosition { get { return inQuad(judgedScreen); } }
+    public property float2 judgedPosition => inQuad(judgedScreen);
 };
 
 /// A playfield point on the target, in pixels.
-public float2 onTarget(float2 place) { return playState.playfield.xy + place * playState.chart.y; }
+public float2 onTarget(float2 place) => playState.playfield.xy + place * playState.chart.y;
 
 /// A target pixel in the quad's pixels from its middle, as `canvas.centred` measures.
-public float2 inQuad(float2 screen) { return (shading.canvas.uvAt(screen) - 0.5) * shading.canvas.size; }
+public float2 inQuad(float2 screen) => (shading.canvas.uvAt(screen) - 0.5) * shading.canvas.size;
 
 /// The whole chart of the run, every note from the start, results included.
 /// Read it through `notes.`:
@@ -418,12 +418,12 @@ public struct Notes
 {
     internal int unused;
 
-    public __init() { unused = 0; }
+    public __init() => unused = 0;
 
     /// How many notes the chart has; 0 with no chart (and in `update`).
-    public property int count { get { return int(playState.chart.x); } }
+    public property int count => int(playState.chart.x);
 
-    public __subscript(int index) -> Note { get { return Note(index); } }
+    public __subscript(int index) -> Note { get => Note(index); }
 
     /// The first note due at or after `seconds` (`notes.dueAfter(song.seconds)` is the next one); one past the end when none is.
     public Note dueAfter(float seconds)

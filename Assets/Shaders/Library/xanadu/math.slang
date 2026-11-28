@@ -5,22 +5,22 @@ public static const float PI = 3.14159265359;
 public static const float TAU = 6.28318530718;
 
 /// GLSL's mod: the remainder with the divisor's sign (HLSL's fmod truncates instead).
-public float mod(float x, float y) { return x - y * floor(x / y); }
-public float2 mod(float2 x, float2 y) { return x - y * floor(x / y); }
-public float2 mod(float2 x, float y) { return x - y * floor(x / y); }
-public float3 mod(float3 x, float3 y) { return x - y * floor(x / y); }
+public float mod(float x, float y) => x - y * floor(x / y);
+public float2 mod(float2 x, float2 y) => x - y * floor(x / y);
+public float2 mod(float2 x, float y) => x - y * floor(x / y);
+public float3 mod(float3 x, float3 y) => x - y * floor(x / y);
 
 /// A sine from 0 to 1 instead of -1 to 1: sin(x) * 0.5 + 0.5. 0.5 at x = 0, rising first.
-public float sin01(float x) { return sin(x) * 0.5 + 0.5; }
+public float sin01(float x) => sin(x) * 0.5 + 0.5;
 
 /// A cosine from 0 to 1 instead of -1 to 1: cos(x) * 0.5 + 0.5. 1 at x = 0.
-public float cos01(float x) { return cos(x) * 0.5 + 0.5; }
+public float cos01(float x) => cos(x) * 0.5 + 0.5;
 
 /// A ramp from 0 to 1 every `period`, dropping back to 0: frac(x / period).
-public float saw(float x, float period = 1.0) { return frac(x / period); }
+public float saw(float x, float period = 1.0) => frac(x / period);
 
 /// Up from 0 to 1 and back down every `period`, 0 at x = 0.
-public float triangle(float x, float period = 1.0) { return 1.0 - abs(2.0 * frac(x / period) - 1.0); }
+public float triangle(float x, float period = 1.0) => 1.0 - abs(2.0 * frac(x / period) - 1.0);
 
 /// x moved from the range `from` (low, high) to the range `to`, in proportion; not held
 /// inside it: remapped(sin(t), float2(-1, 1), float2(0.25, 0.75)).
@@ -32,10 +32,10 @@ public float remapped(float x, float2 from, float2 to)
 public extension float
 {
     /// Scales how far it is from 0.5: 0 flat 0.5, 1 as it is, above 1 punchier (as a colour's contrast).
-    [mutating] public void contrast(float factor) { this = (this - 0.5) * factor + 0.5; }
+    [mutating] public void contrast(float factor) => this = (this - 0.5) * factor + 0.5;
 
     /// A copy scaled in how far it is from 0.5: 0 flat 0.5, 1 as it is, above 1 punchier.
-    public float contrasted(float factor) { return (this - 0.5) * factor + 0.5; }
+    public float contrasted(float factor) => (this - 0.5) * factor + 0.5;
 }
 
 /// p turned round the origin by angle radians, clockwise on screen (y down), as shapes turn.
@@ -72,36 +72,36 @@ uint3 pcg3(uint3 v)
     return v;
 }
 
-float3 unit(uint3 v) { return float3(v >> 8u) * (1.0 / 16777216.0); }
+float3 unit(uint3 v) => float3(v >> 8u) * (1.0 / 16777216.0);
 
 /// A random number in 0..1 from whole numbers (an index, a frame, a salt), for code that counts
 /// rather than measures: a GPU particle's slot and the frame it was born on.
-public float random(uint3 seed) { return unit(pcg3(seed ^ uint3(0x1b873593u, 0xcc9e2d51u, 0xe6546b64u))).x; }
+public float random(uint3 seed) => unit(pcg3(seed ^ uint3(0x1b873593u, 0xcc9e2d51u, 0xe6546b64u))).x;
 
 /// Random bits from whole numbers: a fresh seed to hand on (a particle's children, the next frame).
-public uint randomBits(uint3 seed) { return pcg3(seed).x; }
+public uint randomBits(uint3 seed) => pcg3(seed).x;
 
 /// A random number in 0..1 for a seed.
-public float random(float seed) { return unit(pcg3(uint3(asuint(seed), 0x9e3779b9u, 0x85ebca6bu))).x; }
+public float random(float seed) => unit(pcg3(uint3(asuint(seed), 0x9e3779b9u, 0x85ebca6bu))).x;
 
 /// A random number in 0..1 for a 2D seed (a cell's id, a position).
-public float random(float2 seed) { return unit(pcg3(uint3(asuint(seed), 0x27d4eb2fu))).x; }
+public float random(float2 seed) => unit(pcg3(uint3(asuint(seed), 0x27d4eb2fu))).x;
 
 /// A random point in 0..1 for a 2D seed: each axis independent.
-public float2 random2(float2 seed) { return unit(pcg3(uint3(asuint(seed), 0x165667b1u))).xy; }
+public float2 random2(float2 seed) => unit(pcg3(uint3(asuint(seed), 0x165667b1u))).xy;
 
 /// Three random numbers in 0..1 for a 2D seed (a colour, a point and a size, …).
-public float3 random3(float2 seed) { return unit(pcg3(uint3(asuint(seed), 0x9e3779b9u))); }
+public float3 random3(float2 seed) => unit(pcg3(uint3(asuint(seed), 0x9e3779b9u)));
 
 /// A random number in 0..1 for a 3D seed (a lattice point in space, a cell and a time).
-public float random(float3 seed) { return unit(pcg3(asuint(seed))).x; }
+public float random(float3 seed) => unit(pcg3(asuint(seed))).x;
 
 /// Three random numbers in 0..1 for a 3D seed: each independent.
-public float3 random3(float3 seed) { return unit(pcg3(asuint(seed) ^ uint3(0x85ebca6bu, 0xc2b2ae35u, 0x27d4eb2fu))); }
+public float3 random3(float3 seed) => unit(pcg3(asuint(seed) ^ uint3(0x85ebca6bu, 0xc2b2ae35u, 0x27d4eb2fu)));
 
 /// A random whole number for a seed: all 32 bits, for picking (random(id) % count would be
 /// biased by the float; randomBits(id) % count isn't).
-public uint randomBits(float2 seed) { return pcg3(uint3(asuint(seed), 0x68e31da4u)).x; }
+public uint randomBits(float2 seed) => pcg3(uint3(asuint(seed), 0x68e31da4u)).x;
 
 /// A random direction for a 2D seed: a point on the unit circle, every angle as likely.
 public float2 randomDirection(float2 seed)
@@ -120,24 +120,24 @@ public float3 randomDirection(float3 seed)
 }
 
 /// A random number in `range` (low, high) for a seed: remapped(random(seed), 0..1, range).
-public float randomIn(float2 seed, float2 range) { return lerp(range.x, range.y, random(seed)); }
+public float randomIn(float2 seed, float2 range) => lerp(range.x, range.y, random(seed));
 
 // ---- Ranges and steps -------------------------------------------------------------
 
 /// How far x is from a to b, 0 at a and 1 at b, not held inside (lerp's inverse): unlerp(10, 20, 15) is 0.5.
-public float unlerp(float a, float b, float x) { return (x - a) / (b - a); }
+public float unlerp(float a, float b, float x) => (x - a) / (b - a);
 
 /// A straight ramp from 0 at `edge0` to 1 at `edge1`, held at both ends: smoothstep without the curve.
-public float linearstep(float edge0, float edge1, float x) { return saturate((x - edge0) / (edge1 - edge0)); }
+public float linearstep(float edge0, float edge1, float x) => saturate((x - edge0) / (edge1 - edge0));
 
 /// x moved to the nearest multiple of `step`: snapped(13, 5) is 15. Stepped motion, pixel grids.
-public float snapped(float x, float step) { return round(x / step) * step; }
+public float snapped(float x, float step) => round(x / step) * step;
 
 /// p moved to the nearest multiple of `step` on each axis.
-public float2 snapped(float2 p, float2 step) { return round(p / step) * step; }
+public float2 snapped(float2 p, float2 step) => round(p / step) * step;
 
 /// x wrapped into `low`..`high`, going round as it leaves: angles, scrolling, looping counters.
-public float wrap(float x, float low, float high) { return low + mod(x - low, high - low); }
+public float wrap(float x, float low, float high) => low + mod(x - low, high - low);
 
 /// 0 below `edge`, 1 above, the step smoothed over one screen pixel of x: step without jaggies,
 /// whatever units x is in.
@@ -149,10 +149,10 @@ public float aastep(float edge, float x)
 
 /// Moves `current` towards `target` by `rate` of the way per second, however long `dt` is
 /// (exponential smoothing that frame rate doesn't change): for kept state.
-public float damped(float current, float target, float rate, float dt) { return lerp(target, current, exp(-rate * dt)); }
+public float damped(float current, float target, float rate, float dt) => lerp(target, current, exp(-rate * dt));
 
 /// Moves `current` towards `target`, frame rate free (see damped on floats).
-public float2 damped(float2 current, float2 target, float rate, float dt) { return lerp(target, current, exp(-rate * dt)); }
+public float2 damped(float2 current, float2 target, float rate, float dt) => lerp(target, current, exp(-rate * dt));
 
 // ---- Angles and turning --------------------------------------------------------------
 
@@ -164,13 +164,13 @@ public float2x2 rotationMatrix(float angle)
 }
 
 /// A point as (how far from the origin, its angle in radians clockwise from pointing right).
-public float2 polar(float2 p) { return float2(length(p), atan2(p.y, p.x)); }
+public float2 polar(float2 p) => float2(length(p), atan2(p.y, p.x));
 
 /// A point from how far out it is and its angle (polar's inverse).
-public float2 fromPolar(float radius, float angle) { return radius * float2(cos(angle), sin(angle)); }
+public float2 fromPolar(float radius, float angle) => radius * float2(cos(angle), sin(angle));
 
 /// A point from (how far, angle), as polar gives (polar's inverse).
-public float2 fromPolar(float2 radiusAngle) { return fromPolar(radiusAngle.x, radiusAngle.y); }
+public float2 fromPolar(float2 radiusAngle) => fromPolar(radiusAngle.x, radiusAngle.y);
 
 // ---- Shaping: Quilez's little functions --------------------------------------------
 
@@ -196,7 +196,7 @@ public namespace shaping
     }
 
     /// 0 at 0, 1 at 0.5, 0 at 1, raised to `k` (higher is narrower): a hump over 0..1.
-    public float parabola(float x, float k) { return pow(4.0 * x * (1.0 - x), k); }
+    public float parabola(float x, float k) => pow(4.0 * x * (1.0 - x), k);
 
     /// A hump over 0..1 leaning: `a` shapes the rise, `b` the fall; its top is 1.
     public float pcurve(float x, float a, float b)
@@ -206,10 +206,10 @@ public namespace shaping
     }
 
     /// A step from 0 to 1 whose sharpness is `k`: 1 a straight-ish ramp, higher snaps (exp(-k x^n)).
-    public float expStep(float x, float k, float n = 2.0) { return exp(-k * pow(x, n)); }
+    public float expStep(float x, float k, float n = 2.0) => exp(-k * pow(x, n));
 
     /// Schlick's bias: pushes 0..1 values towards 0 (`b` below 0.5) or 1 (above); 0.5 leaves them.
-    public float bias(float x, float b) { return x / ((1.0 / max(b, 1e-5) - 2.0) * (1.0 - x) + 1.0); }
+    public float bias(float x, float b) => x / ((1.0 / max(b, 1e-5) - 2.0) * (1.0 - x) + 1.0);
 
     /// Schlick's gain: an S (`g` above 0.5) or its inverse (below) about the middle; 0.5 leaves it.
     public float gain(float x, float g)
@@ -260,16 +260,16 @@ public namespace shaping
 ///     for (int k = 0; k < 64 && dot(z, z) < 4; k++) z = complex.square(z) + c;
 public namespace complex
 {
-    public float2 mul(float2 a, float2 b) { return float2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
-    public float2 div(float2 a, float2 b) { return float2(a.x * b.x + a.y * b.y, a.y * b.x - a.x * b.y) / max(dot(b, b), 1e-12); }
-    public float2 square(float2 z) { return float2(z.x * z.x - z.y * z.y, 2.0 * z.x * z.y); }
+    public float2 mul(float2 a, float2 b) => float2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x);
+    public float2 div(float2 a, float2 b) => float2(a.x * b.x + a.y * b.y, a.y * b.x - a.x * b.y) / max(dot(b, b), 1e-12);
+    public float2 square(float2 z) => float2(z.x * z.x - z.y * z.y, 2.0 * z.x * z.y);
     /// 1 / z: turns the plane inside out round the unit circle.
-    public float2 inverse(float2 z) { return float2(z.x, -z.y) / max(dot(z, z), 1e-12); }
-    public float2 conjugate(float2 z) { return float2(z.x, -z.y); }
+    public float2 inverse(float2 z) => float2(z.x, -z.y) / max(dot(z, z), 1e-12);
+    public float2 conjugate(float2 z) => float2(z.x, -z.y);
     /// e^z: wraps a straight strip round into rings (log-polar tunnels).
-    public float2 exp(float2 z) { return ::exp(z.x) * float2(cos(z.y), sin(z.y)); }
+    public float2 exp(float2 z) => ::exp(z.x) * float2(cos(z.y), sin(z.y));
     /// The natural log: (ln|z|, its angle). Turns rings into straight strips.
-    public float2 log(float2 z) { return float2(::log(max(length(z), 1e-12)), atan2(z.y, z.x)); }
+    public float2 log(float2 z) => float2(::log(max(length(z), 1e-12)), atan2(z.y, z.x));
     /// z to the power `n`, any real n.
     public float2 pow(float2 z, float n)
     {

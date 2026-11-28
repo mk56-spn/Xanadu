@@ -68,7 +68,7 @@ public namespace anchor
 public namespace sdf
 {
     /// 1 inside, 0 outside, the edge smoothed over `soft` units.
-    public float filled(float d, float soft = 1.0) { return 1.0 - smoothstep(-soft * 0.5, soft * 0.5, d); }
+    public float filled(float d, float soft = 1.0) => 1.0 - smoothstep(-soft * 0.5, soft * 0.5, d);
 
     /// 1 on a line `width` wide along the edge, 0 elsewhere.
     public float stroked(float d, float width, float soft = 1.0)
@@ -77,16 +77,16 @@ public namespace sdf
     }
 
     /// 1 at the edge fading to 0 `reach` units away on both sides, shaped by `falloff` (higher is tighter).
-    public float haloed(float d, float reach, float falloff = 1.0) { return pow(1.0 - saturate(abs(d) / reach), falloff); }
+    public float haloed(float d, float reach, float falloff = 1.0) => pow(1.0 - saturate(abs(d) / reach), falloff);
 
     /// 1 inside, fading to 0 `width` units outside the edge: a soft edge that only grows outwards
     /// (filled fades across the edge instead, half in, half out). smoothstep(width, 0, d).
-    public float feathered(float d, float width) { return 1.0 - smoothstep(0.0, max(width, 1e-5), d); }
+    public float feathered(float d, float width) => 1.0 - smoothstep(0.0, max(width, 1e-5), d);
 
     /// A shadow hugging the edge on both sides: 0 at the edge, rising to 1 away from it, 63% of
     /// the way there `reach` units out (1 - e^(-|d|/reach), the shape of fog falloff). Multiply a
     /// colour by it: c.brighten(sdf.shadowed(d, 80)).
-    public float shadowed(float d, float reach) { return 1.0 - exp(-abs(d) / max(reach, 1e-5)); }
+    public float shadowed(float d, float reach) => 1.0 - exp(-abs(d) / max(reach, 1e-5));
 
     /// Contour lines, bands at equal distance from the edge `spacing` units apart, like a map's
     /// height lines: 1 on a line, 1 - `depth` halfway between. Multiply a colour by it:
@@ -112,18 +112,18 @@ public namespace sdf
 
     /// filled with an edge exactly one screen pixel wide, whatever the units: for shapes drawn in
     /// uv, tiles or any space that isn't pixels (the soft width comes from how fast d changes).
-    public float antialiased(float d) { return filled(d, max(fwidth(d), 1e-6)); }
+    public float antialiased(float d) => filled(d, max(fwidth(d), 1e-6));
 
     /// A neon glow: `width` / |d|, so it is 1 `width` units from the edge, brighter nearer and
     /// falling slowly away; `falloff` above 1 tightens it. Not held to 1: meant for blend.add or
     /// brighten, where the blown-out middle is the look (shadertoy's 0.02 / abs(d)).
-    public float glowed(float d, float width, float falloff = 1.0) { return min(pow(width / max(abs(d), 1e-4), falloff), 1e3); }
+    public float glowed(float d, float width, float falloff = 1.0) => min(pow(width / max(abs(d), 1e-4), falloff), 1e3);
 
     /// Where only one of the two is (exclusive or).
-    public float xor(float a, float b) { return max(min(a, b), -max(a, b)); }
+    public float xor(float a, float b) => max(min(a, b), -max(a, b));
 
     /// Both together, joined with a 45° bevel `size` across instead of a round (a chamfered union).
-    public float bevelled(float a, float b, float size) { return min(min(a, b), (a - size + b) * 0.70710678); }
+    public float bevelled(float a, float b, float size) => min(min(a, b), (a - size + b) * 0.70710678);
 
     /// Both together, `steps` stair steps filling the join over `size` units (Mercury's hg_sdf opUnionStairs).
     public float stairs(float a, float b, float size, float steps)
@@ -134,10 +134,10 @@ public namespace sdf
     }
 
     /// A groove `depth` deep and `width` wide cut along where `b`'s edge crosses `a`.
-    public float grooved(float a, float b, float width, float depth) { return max(a, min(a + depth, width - abs(b))); }
+    public float grooved(float a, float b, float width, float depth) => max(a, min(a + depth, width - abs(b)));
 
     /// A distance cut into bands `width` units wide, 0 and 1 by turns: rings round any shape.
-    public float banded(float d, float width) { return step(0.5, frac(d / max(width, 1e-5))); }
+    public float banded(float d, float width) => step(0.5, frac(d / max(width, 1e-5)));
 
     /// Both together, melted over `blend` units: a smooth min (Quilez's polynomial smin).
     public float melted(float a, float b, float blend)
@@ -147,10 +147,10 @@ public namespace sdf
     }
 
     /// Only where both are, the edge rounded over `blend` units: a smooth max.
-    public float meltedAnd(float a, float b, float blend) { return -melted(-a, -b, blend); }
+    public float meltedAnd(float a, float b, float blend) => -melted(-a, -b, blend);
 
     /// `a` with `b` cut out, the cut rounded over `blend` units.
-    public float meltedMinus(float a, float b, float blend) { return -melted(-a, b, blend); }
+    public float meltedMinus(float a, float b, float blend) => -melted(-a, b, blend);
 }
 
 /// Where a shape sits: moved by offset, turned by angle (radians, clockwise, y
@@ -222,7 +222,7 @@ public struct Hollow<S : IShape> : IShape
     public S shape;
     public float thickness;
 
-    public float local(float2 p) { return abs(shape.distance(p)) - thickness; }
+    public float local(float2 p) => abs(shape.distance(p)) - thickness;
 }
 
 public struct Union<A : IShape, B : IShape> : IShape
@@ -231,7 +231,7 @@ public struct Union<A : IShape, B : IShape> : IShape
     public A a;
     public B b;
 
-    public float local(float2 p) { return min(a.distance(p), b.distance(p)); }
+    public float local(float2 p) => min(a.distance(p), b.distance(p));
 }
 
 public struct Intersection<A : IShape, B : IShape> : IShape
@@ -240,7 +240,7 @@ public struct Intersection<A : IShape, B : IShape> : IShape
     public A a;
     public B b;
 
-    public float local(float2 p) { return max(a.distance(p), b.distance(p)); }
+    public float local(float2 p) => max(a.distance(p), b.distance(p));
 }
 
 public struct Difference<A : IShape, B : IShape> : IShape
@@ -249,7 +249,7 @@ public struct Difference<A : IShape, B : IShape> : IShape
     public A a;
     public B b;
 
-    public float local(float2 p) { return max(a.distance(p), -b.distance(p)); }
+    public float local(float2 p) => max(a.distance(p), -b.distance(p));
 }
 
 /// Two shapes melted together over `blend` units.
@@ -274,7 +274,7 @@ public struct SmoothIntersection<A : IShape, B : IShape> : IShape
     public B b;
     public float blend;
 
-    public float local(float2 p) { return sdf.meltedAnd(a.distance(p), b.distance(p), blend); }
+    public float local(float2 p) => sdf.meltedAnd(a.distance(p), b.distance(p), blend);
 }
 
 /// `a` with `b` cut out of it, the cut rounded over `blend` units.
@@ -285,7 +285,7 @@ public struct SmoothDifference<A : IShape, B : IShape> : IShape
     public B b;
     public float blend;
 
-    public float local(float2 p) { return sdf.meltedMinus(a.distance(p), b.distance(p), blend); }
+    public float local(float2 p) => sdf.meltedMinus(a.distance(p), b.distance(p), blend);
 }
 
 /// Where only one of the two shapes is, not both (exclusive or).
@@ -295,7 +295,7 @@ public struct Exclusive<A : IShape, B : IShape> : IShape
     public A a;
     public B b;
 
-    public float local(float2 p) { return sdf.xor(a.distance(p), b.distance(p)); }
+    public float local(float2 p) => sdf.xor(a.distance(p), b.distance(p));
 }
 
 /// A shape with its edge moved `amount` out (in if negative): sharp corners grow round.
@@ -305,7 +305,7 @@ public struct Grown<S : IShape> : IShape
     public S shape;
     public float amount;
 
-    public float local(float2 p) { return shape.distance(p) - amount; }
+    public float local(float2 p) => shape.distance(p) - amount;
 }
 
 /// A shape copied over a grid, a copy every `spacing`; `count` (when above 0) keeps that many
@@ -366,7 +366,7 @@ public struct Swirled<S : IShape> : IShape
     public S shape;
     public float turns;
 
-    public float local(float2 p) { return shape.distance(rotate(p, -length(p) * turns)); }
+    public float local(float2 p) => shape.distance(rotate(p, -length(p) * turns));
 }
 
 // ---- What everything placed can do -------------------------------------------
@@ -374,16 +374,16 @@ public struct Swirled<S : IShape> : IShape
 public extension<P : IPlaced> P
 {
     /// Turns it by `angle` radians round its centre, clockwise (y down).
-    [mutating] public void rotate(float angle) { placement.angle += angle; }
+    [mutating] public void rotate(float angle) => placement.angle += angle;
 
     /// Moves it by `offset`.
-    [mutating] public void move(float2 offset) { placement.offset += offset; }
+    [mutating] public void move(float2 offset) => placement.offset += offset;
 
     /// Makes it `factor` times bigger round its centre.
-    [mutating] public void scale(float factor) { placement.scale *= factor; }
+    [mutating] public void scale(float factor) => placement.scale *= factor;
 
     /// Moves it by a point of the quad: anchor.topLeft, anchor.right, … or any fraction of its size from the centre.
-    [mutating] public void anchor(float2 place) { placement.offset += place * shading.canvas.size; }
+    [mutating] public void anchor(float2 place) => placement.offset += place * shading.canvas.size;
 
     /// A copy turned by `angle` radians round its centre, clockwise (y down).
     /// @handle angle turn
@@ -413,7 +413,7 @@ public extension<S : IShape> S
     }
 
     /// Worked out once at `position`: a Measured that filled, and, paint and the rest reuse.
-    public Measured measured(float2 position) { return Measured(distance(position), position); }
+    public Measured measured(float2 position) => Measured(distance(position), position);
 
     /// The way out of the shape at `position`: a unit direction across its edge, away from the
     /// inside (the distance's slope, from four reads round the point). What light or a lens bends by.
@@ -428,7 +428,7 @@ public extension<S : IShape> S
     }
 
     /// measured at the pixel being shaded, from the quad's centre.
-    public Measured measured() { return measured(shading.canvas.centred); }
+    public Measured measured() => measured(shading.canvas.centred);
 
     /// `count` copies in a circle, each `radius` out from the centre.
     /// @cost 2
@@ -465,14 +465,14 @@ public extension<S : IShape> S
     public Grown<S> grown(float amount) { Grown<S> r; r.placement = Placement(); r.shape = this; r.amount = amount; return r; }
 
     /// Its edge moved `amount` units in: corners stay sharp, parts thinner than twice `amount` vanish.
-    public Grown<S> shrunk(float amount) { return grown(-amount); }
+    public Grown<S> shrunk(float amount) => grown(-amount);
 
     /// Copies over a grid, one every `spacing`, forever.
     /// @cost 1
     public Tiled<S> tiled(float2 spacing) { Tiled<S> r; r.placement = Placement(); r.shape = this; r.spacing = spacing; r.count = float2(0.0); return r; }
 
     /// Copies over a grid, one every `spacing`, forever.
-    public Tiled<S> tiled(float spacing) { return tiled(float2(spacing)); }
+    public Tiled<S> tiled(float spacing) => tiled(float2(spacing));
 
     /// Copies over a grid, one every `spacing`, `count` of them either side of the middle on each axis.
     public Tiled<S> tiled(float2 spacing, float2 count) { Tiled<S> r = tiled(spacing); r.count = max(count, float2(1e-3)); return r; }
@@ -489,38 +489,38 @@ public extension<S : IShape> S
     public Swirled<S> swirled(float turns) { Swirled<S> r; r.placement = Placement(); r.shape = this; r.turns = turns; return r; }
 
     /// This and a measured shape together, this measured at its point.
-    public Measured or(Measured other) { return measured(other.at).or(other); }
+    public Measured or(Measured other) => measured(other.at).or(other);
 
     /// Only where this and a measured shape overlap, this measured at its point.
-    public Measured and(Measured other) { return measured(other.at).and(other); }
+    public Measured and(Measured other) => measured(other.at).and(other);
 
     /// This with a measured shape cut out of it, this measured at its point.
-    public Measured minus(Measured other) { return measured(other.at).minus(other); }
+    public Measured minus(Measured other) => measured(other.at).minus(other);
 
     /// This and a measured shape melted together over `blend` units, this measured at its point.
-    public Measured melted(Measured other, float blend) { return measured(other.at).melted(other, blend); }
+    public Measured melted(Measured other, float blend) => measured(other.at).melted(other, blend);
 
     /// Only where this and a measured shape overlap, rounded over `blend` units, this measured at its point.
-    public Measured meltedAnd(Measured other, float blend) { return measured(other.at).meltedAnd(other, blend); }
+    public Measured meltedAnd(Measured other, float blend) => measured(other.at).meltedAnd(other, blend);
 
     /// This with a measured shape cut out, the cut rounded over `blend` units, this measured at its point.
-    public Measured meltedMinus(Measured other, float blend) { return measured(other.at).meltedMinus(other, blend); }
+    public Measured meltedMinus(Measured other, float blend) => measured(other.at).meltedMinus(other, blend);
 
     /// 1 inside, 0 outside, the edge smoothed over `soft` units.
-    public float filled(float2 position, float soft = 1.0) { return sdf.filled(distance(position), soft); }
+    public float filled(float2 position, float soft = 1.0) => sdf.filled(distance(position), soft);
 
     /// 1 on a line `width` wide along the edge, 0 elsewhere.
-    public float stroked(float2 position, float width, float soft = 1.0) { return sdf.stroked(distance(position), width, soft); }
+    public float stroked(float2 position, float width, float soft = 1.0) => sdf.stroked(distance(position), width, soft);
 
     /// 1 inside, fading to 0 `width` units outside the edge (filled fades across it instead).
-    public float feathered(float2 position, float width) { return sdf.feathered(distance(position), width); }
+    public float feathered(float2 position, float width) => sdf.feathered(distance(position), width);
 
     /// 1 at the edge fading to 0 `reach` units away on both sides, shaped by `falloff` (higher is tighter).
-    public float haloed(float2 position, float reach, float falloff = 1.0) { return sdf.haloed(distance(position), reach, falloff); }
+    public float haloed(float2 position, float reach, float falloff = 1.0) => sdf.haloed(distance(position), reach, falloff);
 
     /// 1 on a line `width` wide just inside the edge, 0 elsewhere: the shape keeps its size
     /// (stroked is centred on the edge instead, half outside).
-    public float outlined(float2 position, float width, float soft = 1.0) { return sdf.stroked(distance(position) + width * 0.5, width, soft); }
+    public float outlined(float2 position, float width, float soft = 1.0) => sdf.stroked(distance(position) + width * 0.5, width, soft);
 }
 
 // ---- Measured: a shape worked out once ----------------------------------------
@@ -545,39 +545,39 @@ public struct Measured : IMeasurable
     public __init(float d, float2 at) { this.d = d; this.at = at; }
 
     /// Itself: it was measured already.
-    public Measured measured() { return this; }
+    public Measured measured() => this;
 
     /// Itself: it only knows its own point, so `position` is not used. Keep the shape to measure elsewhere.
-    public Measured measured(float2 position) { return this; }
+    public Measured measured(float2 position) => this;
 
     /// Just a shell round its edge, `thickness` out on each side (as a shape's hollowed).
-    public Measured hollowed(float thickness) { return Measured(abs(d) - thickness, at); }
+    public Measured hollowed(float thickness) => Measured(abs(d) - thickness, at);
 
     /// The edge moved `amount` units out (d - amount): sharp corners come out rounded. One
     /// subtraction on the stored distance; the shape isn't worked out again.
-    public Measured grown(float amount) { return Measured(d - amount, at); }
+    public Measured grown(float amount) => Measured(d - amount, at);
 
     /// The edge moved `amount` units in (d + amount): corners stay sharp, parts thinner than
     /// twice `amount` vanish. One addition on the stored distance.
-    public Measured shrunk(float amount) { return Measured(d + amount, at); }
+    public Measured shrunk(float amount) => Measured(d + amount, at);
 
     /// This and `other` together; a shape is measured at the same point.
-    public Measured or<T : IMeasurable>(T other) { return Measured(min(d, other.measured(at).d), at); }
+    public Measured or<T : IMeasurable>(T other) => Measured(min(d, other.measured(at).d), at);
 
     /// Only where this and `other` overlap; a shape is measured at the same point.
-    public Measured and<T : IMeasurable>(T other) { return Measured(max(d, other.measured(at).d), at); }
+    public Measured and<T : IMeasurable>(T other) => Measured(max(d, other.measured(at).d), at);
 
     /// This with `other` cut out of it; a shape is measured at the same point.
-    public Measured minus<T : IMeasurable>(T other) { return Measured(max(d, -other.measured(at).d), at); }
+    public Measured minus<T : IMeasurable>(T other) => Measured(max(d, -other.measured(at).d), at);
 
     /// This and `other` melted together over `blend` units; a shape is measured at the same point.
-    public Measured melted<T : IMeasurable>(T other, float blend) { return Measured(sdf.melted(d, other.measured(at).d, blend), at); }
+    public Measured melted<T : IMeasurable>(T other, float blend) => Measured(sdf.melted(d, other.measured(at).d, blend), at);
 
     /// Only where this and `other` overlap, the edge rounded over `blend` units; a shape is measured at the same point.
-    public Measured meltedAnd<T : IMeasurable>(T other, float blend) { return Measured(sdf.meltedAnd(d, other.measured(at).d, blend), at); }
+    public Measured meltedAnd<T : IMeasurable>(T other, float blend) => Measured(sdf.meltedAnd(d, other.measured(at).d, blend), at);
 
     /// This with `other` cut out of it, the cut rounded over `blend` units; a shape is measured at the same point.
-    public Measured meltedMinus<T : IMeasurable>(T other, float blend) { return Measured(sdf.meltedMinus(d, other.measured(at).d, blend), at); }
+    public Measured meltedMinus<T : IMeasurable>(T other, float blend) => Measured(sdf.meltedMinus(d, other.measured(at).d, blend), at);
 }
 
 // ---- What everything measurable can do ----------------------------------------
@@ -587,36 +587,36 @@ public struct Measured : IMeasurable
 public extension<M : IMeasurable> M
 {
     /// The signed distance: negative inside.
-    public float distance() { return measured().d; }
+    public float distance() => measured().d;
 
     /// 1 inside, 0 outside, the edge smoothed over `soft` units.
-    public float filled(float soft = 1.0) { return sdf.filled(measured().d, soft); }
+    public float filled(float soft = 1.0) => sdf.filled(measured().d, soft);
 
     /// 1 on a line `width` wide along the edge, 0 elsewhere.
-    public float stroked(float width, float soft = 1.0) { return sdf.stroked(measured().d, width, soft); }
+    public float stroked(float width, float soft = 1.0) => sdf.stroked(measured().d, width, soft);
 
     /// 1 on a line `width` wide just inside the edge, 0 elsewhere: the shape keeps its size
     /// (stroked is centred on the edge instead, half outside).
-    public float outlined(float width, float soft = 1.0) { return sdf.stroked(measured().d + width * 0.5, width, soft); }
+    public float outlined(float width, float soft = 1.0) => sdf.stroked(measured().d + width * 0.5, width, soft);
 
     /// 1 inside, fading to 0 `width` units outside the edge (filled fades across it instead).
-    public float feathered(float width) { return sdf.feathered(measured().d, width); }
+    public float feathered(float width) => sdf.feathered(measured().d, width);
 
     /// 1 at the edge fading to 0 `reach` units away on both sides, shaped by `falloff` (higher is tighter).
-    public float haloed(float reach, float falloff = 1.0) { return sdf.haloed(measured().d, reach, falloff); }
+    public float haloed(float reach, float falloff = 1.0) => sdf.haloed(measured().d, reach, falloff);
 
     /// A shadow hugging the edge on both sides, 63% back to 1 `reach` units out; multiply a colour by it.
-    public float shadowed(float reach) { return sdf.shadowed(measured().d, reach); }
+    public float shadowed(float reach) => sdf.shadowed(measured().d, reach);
 
     /// Contour lines `spacing` units apart: 1 on a line, 1 - `depth` between; multiply a colour by it.
-    public float contoured(float spacing, float depth = 0.4) { return sdf.contoured(measured().d, spacing, depth); }
+    public float contoured(float spacing, float depth = 0.4) => sdf.contoured(measured().d, spacing, depth);
 
     /// filled with an edge exactly one screen pixel wide, whatever the units.
-    public float antialiased() { return sdf.antialiased(measured().d); }
+    public float antialiased() => sdf.antialiased(measured().d);
 
     /// A neon glow, 1 `width` units from the edge and brighter nearer; not held to 1 (for blend.add).
-    public float glowed(float width, float falloff = 1.0) { return sdf.glowed(measured().d, width, falloff); }
+    public float glowed(float width, float falloff = 1.0) => sdf.glowed(measured().d, width, falloff);
 
     /// The field drawn the way Inigo Quilez draws one, scaled from `reach`: for seeing a distance.
-    public float4 shown(float reach = 80.0) { return sdf.shown(measured().d, reach); }
+    public float4 shown(float reach = 80.0) => sdf.shown(measured().d, reach);
 }

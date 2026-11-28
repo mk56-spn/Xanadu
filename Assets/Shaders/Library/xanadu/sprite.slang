@@ -62,16 +62,16 @@ public struct Sprite : IPlaced
     }
 
     /// Its own colour at `position`, straight: see-through outside its box.
-    public float4 sampled(float2 position) { return sampledInBox(boxAt(position)); }
+    public float4 sampled(float2 position) => sampledInBox(boxAt(position));
 
     /// Its own colour at the pixel being shaded, from the quad's centre.
-    public float4 sampled() { return sampled(shading.canvas.centred); }
+    public float4 sampled() => sampled(shading.canvas.centred);
 
     /// How much of its ink covers `position`, 0..1: its alpha, as a shape's filled.
-    public float filled(float2 position) { return sampled(position).a; }
+    public float filled(float2 position) => sampled(position).a;
 
     /// How much of its ink covers the pixel being shaded, from the quad's centre.
-    public float filled() { return filled(shading.canvas.centred); }
+    public float filled() => filled(shading.canvas.centred);
 
     /// A soft glow hugging its ink's outline, reaching `reach` past it (in the
     /// units of the position): a centre and two rings of eight samples from the
@@ -98,5 +98,5 @@ public struct Sprite : IPlaced
     }
 
     /// A soft glow round its ink at the pixel being shaded, from the quad's centre.
-    public float haloed(float reach, float lod = 3.0) { return haloed(shading.canvas.centred, reach, lod); }
+    public float haloed(float reach, float lod = 3.0) => haloed(shading.canvas.centred, reach, lod);
 }

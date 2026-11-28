@@ -55,7 +55,7 @@ public struct Site
 };
 
 /// How far p is from the nearest multiple of `spacing`, on each axis.
-float2 offGrid(float2 p, float2 spacing) { return abs(p - spacing * round(p / spacing)); }
+float2 offGrid(float2 p, float2 spacing) => abs(p - spacing * round(p / spacing));
 
 /// Graph paper: lines across and down `width` thick and `spacing` apart, one
 /// of each through the centre. `spacing` can be a float2 for oblong cells.
@@ -94,7 +94,7 @@ public struct Columns : IShape
 
     public __init(float width, float spacing) { this.width = width; this.spacing = spacing; }
 
-    public float local(float2 p) { return offGrid(p, float2(spacing)).x - width * 0.5; }
+    public float local(float2 p) => offGrid(p, float2(spacing)).x - width * 0.5;
 }
 
 /// Level lines `width` thick and `spacing` apart, one through the centre. A shape.
@@ -109,7 +109,7 @@ public struct Rows : IShape
 
     public __init(float width, float spacing) { this.width = width; this.spacing = spacing; }
 
-    public float local(float2 p) { return offGrid(p, float2(spacing)).y - width * 0.5; }
+    public float local(float2 p) => offGrid(p, float2(spacing)).y - width * 0.5;
 }
 
 /// Diagonal bands repeating every `size` px across them, each band `fill` of that
@@ -193,7 +193,7 @@ public struct Cells : IShape
         this.size = size; this.width = width; this.jitter = jitter; this.phase = phase;
     }
 
-    public float local(float2 p) { return pattern.cells(p, size, jitter, phase).edge - width * 0.5; }
+    public float local(float2 p) => pattern.cells(p, size, jitter, phase).edge - width * 0.5;
 }
 
 /// Hexagon walls: a honeycomb of hexagons `size` across (flat side to flat side), pointing up,
@@ -348,13 +348,13 @@ public namespace pattern
 {
     /// Space cut into tiles `size` across, from the quad's centre: draw one
     /// shape at tile.local and it repeats in every tile; seed randomness with tile.id.
-    public Tile tile(float size) { return tile(shading.canvas.centred, size); }
+    public Tile tile(float size) => tile(shading.canvas.centred, size);
 
     /// Space cut into tiles `size` across, at `position`: for tiles that move, scale or layer.
-    public Tile tile(float2 position, float size) { return tile(position, float2(size)); }
+    public Tile tile(float2 position, float size) => tile(position, float2(size));
 
     /// Oblong tiles `size` wide and high, from the quad's centre.
-    public Tile tile(float2 size) { return tile(shading.canvas.centred, size); }
+    public Tile tile(float2 size) => tile(shading.canvas.centred, size);
 
     /// Oblong tiles `size` wide and high, at `position`.
     public Tile tile(float2 position, float2 size)
@@ -376,15 +376,15 @@ public namespace pattern
 
     /// Tiles `size` across with `place` of a tile on the quad's centre (anchor.topLeft: a corner
     /// there, as GLSL's fract(uv * n) cuts them); .local is still from the tile's own centre.
-    public Tile tile(float size, float2 place) { return tile(shading.canvas.centred, size, place); }
+    public Tile tile(float size, float2 place) => tile(shading.canvas.centred, size, place);
 
     /// Tiles `size` across with `place` of a tile (anchor.topLeft, …) on the origin, at `position`.
-    public Tile tile(float2 position, float size, float2 place) { return tile(position, float2(size), place); }
+    public Tile tile(float2 position, float size, float2 place) => tile(position, float2(size), place);
 
     /// Space folded into `count` equal slices round the quad's centre, like a kaleidoscope: draw
     /// one thing at slice.local and it repeats in every slice. The first slice is centred on
     /// `facing` (straight up by default); slice.index counts them clockwise (y down).
-    public Slice slice(float count, float2 facing = float2(0.0, -1.0)) { return slice(shading.canvas.centred, count, facing); }
+    public Slice slice(float count, float2 facing = float2(0.0, -1.0)) => slice(shading.canvas.centred, count, facing);
 
     /// Space folded into `count` slices round the origin, at `position` (see slice(count)).
     public Slice slice(float2 position, float count, float2 facing = float2(0.0, -1.0))
@@ -402,7 +402,7 @@ public namespace pattern
     }
     /// Space cut into hexagons `size` across (flat side to flat side), pointing up, from the quad's
     /// centre: tile.local is from the hexagon's middle, tile.id names it (whole numbers), tile.centre is its middle.
-    public Tile hex(float size) { return hex(shading.canvas.centred, size); }
+    public Tile hex(float size) => hex(shading.canvas.centred, size);
 
     /// Hexagons `size` across at `position` (see hex(size)).
     public Tile hex(float2 position, float size)
@@ -431,7 +431,7 @@ public namespace pattern
 
     /// Space cut into bricks `size` wide and high from the quad's centre, every other row
     /// shifted `offset` of a brick.
-    public Tile bricks(float2 size, float offset = 0.5) { return bricks(shading.canvas.centred, size, offset); }
+    public Tile bricks(float2 size, float offset = 0.5) => bricks(shading.canvas.centred, size, offset);
 
     /// Bricks `size` wide and high at `position`, every other row shifted `offset` of a brick.
     public Tile bricks(float2 position, float2 size, float offset = 0.5)
@@ -446,7 +446,7 @@ public namespace pattern
     /// Space cut into equilateral triangles with sides `size` long, from the quad's centre:
     /// tile.local is from the triangle's middle; tile.id.x is even for one pointing down, odd for
     /// one pointing up, and tile.id.y is its row.
-    public Tile triangles(float size) { return triangles(shading.canvas.centred, size); }
+    public Tile triangles(float size) => triangles(shading.canvas.centred, size);
 
     /// Triangles with sides `size` long at `position` (see triangles(size)).
     public Tile triangles(float2 position, float size)
@@ -471,7 +471,7 @@ public namespace pattern
     /// it (Voronoi; Worley's cellular noise), from the quad's centre. `jitter` scatters them (0
     /// leaves them on a square grid, 1 anywhere in their tile); `phase` moves each round its home
     /// (a whole turn every TAU: pass time for cells that wobble).
-    public Site cells(float size, float jitter = 1.0, float phase = 0.0) { return cells(shading.canvas.centred, size, jitter, phase); }
+    public Site cells(float size, float jitter = 1.0, float phase = 0.0) => cells(shading.canvas.centred, size, jitter, phase);
 
     /// Voronoi cells about `size` across at `position` (see cells(size)).
     /// @cost 6

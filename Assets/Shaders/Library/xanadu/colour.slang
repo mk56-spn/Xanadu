@@ -20,13 +20,13 @@ public typealias colour = float4;
 public extension float4
 {
     /// An opaque colour from red, green and blue: colour(1.0, 0.3, 1.0) has alpha 1.
-    public __init(float r, float g, float b) { this = float4(r, g, b, 1.0); }
+    public __init(float r, float g, float b) => this = float4(r, g, b, 1.0);
 
     /// An opaque colour from an rgb: colour(c.rgb) has alpha 1.
-    public __init(float3 rgb) { this = float4(rgb, 1.0); }
+    public __init(float3 rgb) => this = float4(rgb, 1.0);
 
     /// The same colour with alpha `a`: colours.black.withAlpha(0.5).
-    public colour withAlpha(float a) { return colour(this.rgb, a); }
+    public colour withAlpha(float a) => colour(this.rgb, a);
 
     /// This colour over another with straight (not premultiplied) alpha.
     public colour over(colour bottom)
@@ -42,69 +42,69 @@ public extension float4
     // Verbs change the colour (c.invert()); past participles give a changed copy (c.inverted()).
 
     /// The same alpha with another rgb: c.withRgb(c.rgb * 0.5).
-    public colour withRgb(float3 rgb) { return colour(rgb, this.a); }
+    public colour withRgb(float3 rgb) => colour(rgb, this.a);
 
     /// How bright it looks, 0..1: the rgb weighted as the eye weighs it (Rec. 709).
-    public float luminance() { return dot(this.rgb, float3(0.2126, 0.7152, 0.0722)); }
+    public float luminance() => dot(this.rgb, float3(0.2126, 0.7152, 0.0722));
 
     /// Turns it into its opposite: 1 - rgb.
-    [mutating] public void invert() { this = colour(1.0 - this.rgb, this.a); }
+    [mutating] public void invert() => this = colour(1.0 - this.rgb, this.a);
 
     /// A copy turned into its opposite: 1 - rgb.
-    public colour inverted() { return colour(1.0 - this.rgb, this.a); }
+    public colour inverted() => colour(1.0 - this.rgb, this.a);
 
     /// Takes its colour away, leaving how bright it looks.
-    [mutating] public void grey() { this = colour(float3(luminance()), this.a); }
+    [mutating] public void grey() => this = colour(float3(luminance()), this.a);
 
     /// A copy with its colour taken away, leaving how bright it looks.
-    public colour greyed() { return colour(float3(luminance()), this.a); }
+    public colour greyed() => colour(float3(luminance()), this.a);
 
     /// Multiplies the rgb by `factor`: above 1 brighter, below darker, 0 black.
-    [mutating] public void brighten(float factor) { this = colour(this.rgb * factor, this.a); }
+    [mutating] public void brighten(float factor) => this = colour(this.rgb * factor, this.a);
 
     /// A copy with the rgb multiplied by `factor`: above 1 brighter, below darker.
-    public colour brightened(float factor) { return colour(this.rgb * factor, this.a); }
+    public colour brightened(float factor) => colour(this.rgb * factor, this.a);
 
     /// Scales how colourful it is: 0 grey, 1 as it is, above 1 more vivid.
-    [mutating] public void saturateBy(float factor) { this = saturatedBy(factor); }
+    [mutating] public void saturateBy(float factor) => this = saturatedBy(factor);
 
     /// A copy scaled in how colourful it is: 0 grey, 1 as it is, above 1 more vivid.
-    public colour saturatedBy(float factor) { return colour(lerp(float3(luminance()), this.rgb, factor), this.a); }
+    public colour saturatedBy(float factor) => colour(lerp(float3(luminance()), this.rgb, factor), this.a);
 
     /// Scales how far the rgb is from mid grey: 0 flat grey, 1 as it is, above 1 punchier.
-    [mutating] public void contrast(float factor) { this = contrasted(factor); }
+    [mutating] public void contrast(float factor) => this = contrasted(factor);
 
     /// A copy with the rgb's distance from mid grey scaled: 0 flat grey, 1 as it is, above 1 punchier.
-    public colour contrasted(float factor) { return colour((this.rgb - 0.5) * factor + 0.5, this.a); }
+    public colour contrasted(float factor) => colour((this.rgb - 0.5) * factor + 0.5, this.a);
 
     /// Moves the rgb towards `to`'s by `amount` (0 none, 1 all the way); its own alpha kept.
-    [mutating] public void tint(colour to, float amount) { this = tinted(to, amount); }
+    [mutating] public void tint(colour to, float amount) => this = tinted(to, amount);
 
     /// A copy with the rgb moved towards `to`'s by `amount` (0 none, 1 all the way).
-    public colour tinted(colour to, float amount) { return colour(lerp(this.rgb, to.rgb, amount), this.a); }
+    public colour tinted(colour to, float amount) => colour(lerp(this.rgb, to.rgb, amount), this.a);
 
     /// Encodes it for the screen: rgb to the power 1 / `gamma` (lighter mid-tones), as shaders that
     /// work in linear light finish with pow(rgb, 1.0 / 2.2).
-    [mutating] public void gammaCorrect(float gamma = 2.2) { this = gammaCorrected(gamma); }
+    [mutating] public void gammaCorrect(float gamma = 2.2) => this = gammaCorrected(gamma);
 
     /// A copy encoded for the screen: rgb to the power 1 / `gamma`.
-    public colour gammaCorrected(float gamma = 2.2) { return colour(pow(max(this.rgb, 0.0), 1.0 / gamma), this.a); }
+    public colour gammaCorrected(float gamma = 2.2) => colour(pow(max(this.rgb, 0.0), 1.0 / gamma), this.a);
 
     // ---- Colour spaces ---------------------------------------------------------------
     // Colours are stored as the screen shows them (sRGB-encoded). Light adds up in linear
     // values, and the eye judges "halfway" in Oklab, so mixing, glows and HDR go through those.
 
     /// Turns it from sRGB-encoded into linear light (the exact sRGB curve), alpha kept: add light up in these.
-    [mutating] public void linearise() { this = linearised(); }
+    [mutating] public void linearise() => this = linearised();
 
     /// A copy in linear light (the exact sRGB curve, not pow 2.2), alpha kept.
-    public colour linearised() { return colour(colours.toLinear(this.rgb), this.a); }
+    public colour linearised() => colour(colours.toLinear(this.rgb), this.a);
 
     /// Turns it from linear light back into sRGB for the screen, alpha kept.
-    [mutating] public void encode() { this = encoded(); }
+    [mutating] public void encode() => this = encoded();
 
     /// A copy from linear light encoded for the screen (the exact sRGB curve), alpha kept.
-    public colour encoded() { return colour(colours.toSrgb(this.rgb), this.a); }
+    public colour encoded() => colour(colours.toSrgb(this.rgb), this.a);
 
     /// Its hue, saturation and value, each 0..1 (colours.hsv turns them back).
     public float3 hsv()
@@ -127,7 +127,7 @@ public extension float4
 
     /// It in Oklab (Björn Ottosson's): lightness 0..1, then a (green to red) and b (blue to
     /// yellow), each about -0.4..0.4. Even steps in it look even.
-    public float3 oklab() { return colours.linearToOklab(colours.toLinear(this.rgb)); }
+    public float3 oklab() => colours.linearToOklab(colours.toLinear(this.rgb));
 
     /// It in Oklch: lightness 0..1, chroma (how colourful, 0 grey, about 0.4 at most) and hue in turns 0..1.
     public float3 oklch()
@@ -138,7 +138,7 @@ public extension float4
 
     /// Moves it towards `to` by `amount` as the eye sees it (through Oklab): no muddy grey middle
     /// between complementary colours, as lerp gives. Alphas mix plainly.
-    [mutating] public void mix(colour to, float amount) { this = mixed(to, amount); }
+    [mutating] public void mix(colour to, float amount) => this = mixed(to, amount);
 
     /// A copy moved towards `to` by `amount` through Oklab: the perceptual blend.
     public colour mixed(colour to, float amount)
@@ -148,7 +148,7 @@ public extension float4
     }
 
     /// Cuts each channel to `levels` steps (2 is on/off): a poster's flat bands.
-    [mutating] public void posterize(float levels) { this = posterized(levels); }
+    [mutating] public void posterize(float levels) => this = posterized(levels);
 
     /// A copy with each channel cut to `levels` steps.
     public colour posterized(float levels)
@@ -158,13 +158,13 @@ public extension float4
     }
 
     /// Changes its exposure by `stops` (each doubles the light, in linear light): +1 twice as bright.
-    [mutating] public void expose(float stops) { this = exposed(stops); }
+    [mutating] public void expose(float stops) => this = exposed(stops);
 
     /// A copy `stops` brighter (or darker if negative), doubling the light per stop in linear light.
-    public colour exposed(float stops) { return colour(colours.toSrgb(colours.toLinear(this.rgb) * exp2(stops)), this.a); }
+    public colour exposed(float stops) => colour(colours.toSrgb(colours.toLinear(this.rgb) * exp2(stops)), this.a);
 
     /// Warms it (positive, towards orange) or cools it (negative, towards blue) by `amount` (about -1..1), as white balance does.
-    [mutating] public void warm(float amount) { this = warmed(amount); }
+    [mutating] public void warm(float amount) => this = warmed(amount);
 
     /// A copy warmed (positive) or cooled (negative) by `amount`.
     public colour warmed(float amount)
@@ -178,7 +178,7 @@ public extension float4
 
     /// Stretches `black`..`white` (0..1 brightness) to the full range, mid-tones bent by `gamma`
     /// (above 1 lighter): Photoshop's Levels.
-    [mutating] public void level(float black, float white, float gamma = 1.0) { this = levelled(black, white, gamma); }
+    [mutating] public void level(float black, float white, float gamma = 1.0) => this = levelled(black, white, gamma);
 
     /// A copy with `black`..`white` stretched to the full range, mid-tones bent by `gamma`.
     public colour levelled(float black, float white, float gamma = 1.0)
@@ -189,7 +189,7 @@ public extension float4
 
     /// Colour grading by lift (raises the shadows), gamma (bends the mid-tones) and gain (scales
     /// the highlights), each per channel, 0 / 1 / 1 leaving it alone: a colourist's three wheels.
-    [mutating] public void grade(float3 lift, float3 gamma, float3 gain) { this = graded(lift, gamma, gain); }
+    [mutating] public void grade(float3 lift, float3 gamma, float3 gain) => this = graded(lift, gamma, gain);
 
     /// A copy graded by lift, gamma and gain (each per channel; 0, 1, 1 leave it alone).
     public colour graded(float3 lift, float3 gamma, float3 gain)
@@ -200,7 +200,7 @@ public extension float4
 
     /// Maps how bright it is onto two colours: black to `shadows`, white to `highlights` (a duotone
     /// print, a tinted photo).
-    [mutating] public void duotone(colour shadows, colour highlights) { this = duotoned(shadows, highlights); }
+    [mutating] public void duotone(colour shadows, colour highlights) => this = duotoned(shadows, highlights);
 
     /// A copy mapped by brightness from `shadows` to `highlights`.
     public colour duotoned(colour shadows, colour highlights)
@@ -209,7 +209,7 @@ public extension float4
     }
 
     /// Turns it the warm brown of an old photo by `amount` (0 none, 1 all the way).
-    [mutating] public void sepiaTone(float amount = 1.0) { this = sepiaToned(amount); }
+    [mutating] public void sepiaTone(float amount = 1.0) => this = sepiaToned(amount);
 
     /// A copy toned the brown of an old photo by `amount`.
     public colour sepiaToned(float amount = 1.0)
@@ -220,7 +220,7 @@ public extension float4
     }
 
     /// Black or white by whether it is brighter than `level`, the step smoothed over `soft`.
-    [mutating] public void threshold(float level = 0.5, float soft = 0.0) { this = thresholded(level, soft); }
+    [mutating] public void threshold(float level = 0.5, float soft = 0.0) => this = thresholded(level, soft);
 
     /// A copy black or white by whether it is brighter than `level`.
     public colour thresholded(float level = 0.5, float soft = 0.0)
@@ -232,7 +232,7 @@ public extension float4
 
     /// Makes the dull colours more colourful by `amount` and leaves vivid ones nearly alone, so skin
     /// and skies don't blow out the way saturateBy does (vibrance).
-    [mutating] public void enliven(float amount) { this = enlivened(amount); }
+    [mutating] public void enliven(float amount) => this = enlivened(amount);
 
     /// A copy whose dull colours are made more colourful by `amount` (vibrance).
     public colour enlivened(float amount)
@@ -245,7 +245,7 @@ public extension float4
     }
 
     /// Turns the hue round by `turns` (1 is all the way round, back where it started), keeping how bright it is.
-    [mutating] public void shiftHue(float turns) { this = hueShifted(turns); }
+    [mutating] public void shiftHue(float turns) => this = hueShifted(turns);
 
     /// A copy with the hue turned round by `turns` (1 is all the way round).
     public colour hueShifted(float turns)
@@ -330,7 +330,7 @@ public namespace colours
     }
 
     /// A colour from Oklab: lightness 0..1, a (green to red) and b (blue to yellow), each about -0.4..0.4.
-    public colour oklab(float lightness, float a, float b) { return colour(saturate(toSrgb(oklabToLinear(float3(lightness, a, b)))), 1.0); }
+    public colour oklab(float lightness, float a, float b) => colour(saturate(toSrgb(oklabToLinear(float3(lightness, a, b)))), 1.0);
 
     /// A colour from Oklch: lightness 0..1, chroma (0 grey, about 0.37 at most) and hue in turns.
     /// Even lightness across hues, which hsv doesn't give: colours.oklch(0.7, 0.15, t) is a rainbow
@@ -589,7 +589,7 @@ public namespace colours
 public namespace tonemap
 {
     /// Reinhard's x / (1 + x): soft, never quite white, a little flat.
-    public colour reinhard(colour hdr) { return colour(colours.toSrgb(hdr.rgb / (1.0 + hdr.rgb)), hdr.a); }
+    public colour reinhard(colour hdr) => colour(colours.toSrgb(hdr.rgb / (1.0 + hdr.rgb)), hdr.a);
 
     /// Reinhard's with a `white`: light that bright lands on white, and brighter clips.
     public colour reinhard(colour hdr, float white)

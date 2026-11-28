@@ -16,7 +16,7 @@ namespace surfaces
 {
     /// x to the power e keeping its sign: a superquadric's bend.
     /// @hidden
-    public float signedPower(float x, float e) { return sign(x) * pow(abs(x), e); }
+    public float signedPower(float x, float e) => sign(x) * pow(abs(x), e);
 
     /// The four cubic Bernstein weights at t: how much each of a Bézier's points pulls.
     /// @hidden
@@ -54,9 +54,9 @@ public struct Sheet : ISurface
     public Placement3 placement3 = Placement3();
     public float2 size;
 
-    public __init(float2 size) { this.size = size; }
+    public __init(float2 size) => this.size = size;
 
-    public float3 local(float2 uv) { return float3((uv - 0.5) * size, 0.0); }
+    public float3 local(float2 uv) => float3((uv - 0.5) * size, 0.0);
 }
 
 /// A flat round disc `radius` across, lying flat and facing up: u goes round it, v from its rim
@@ -84,7 +84,7 @@ public struct Sphere : ISurface
     public Placement3 placement3 = Placement3();
     public float radius;
 
-    public __init(float radius) { this.radius = radius; }
+    public __init(float radius) => this.radius = radius;
 
     public float3 local(float2 uv)
     {
@@ -161,7 +161,7 @@ public struct Extrusion<C : ICurve2> : ISurface
     public C path;
     public float depth;
 
-    public float3 local(float2 uv) { return float3(path.at(uv.x), (uv.y - 0.5) * depth); }
+    public float3 local(float2 uv) => float3(path.at(uv.x), (uv.y - 0.5) * depth);
 }
 
 /// A 2D curve drawn as a flat strip `width` wide, lying in the plane (z = 0): a brush stroke,
@@ -437,7 +437,7 @@ public struct Patch : ISurface
     }
 
     /// Pulls control point (`column`, `row`) by `offset`.
-    [mutating] public void raise(int column, int row, float3 offset) { points[clamp(row, 0, 3) * 4 + clamp(column, 0, 3)] += offset; }
+    [mutating] public void raise(int column, int row, float3 offset) => points[clamp(row, 0, 3) * 4 + clamp(column, 0, 3)] += offset;
 
     /// A copy with control point (`column`, `row`) pulled by `offset`.
     public Patch raised(int column, int row, float3 offset) { Patch r = this; r.raise(column, row, offset); return r; }
@@ -462,7 +462,7 @@ public struct Morph<A : ISurface, B : ISurface> : ISurface
     public B b;
     public float amount;
 
-    public float3 local(float2 uv) { return lerp(a.at(uv), b.at(uv), amount); }
+    public float3 local(float2 uv) => lerp(a.at(uv), b.at(uv), amount);
 }
 
 /// Rolling ground `size` wide and deep lying flat, hills up to `height` from fractal noise
@@ -482,7 +482,7 @@ public struct Terrain : ISurface
     }
 
     /// How high the ground is (0..1 of `height`) at a point on it.
-    public float heightAt(float2 xz) { return noise.fbm(float2(xz.x, xz.y + travel) / max(feature, 1e-3), 4); }
+    public float heightAt(float2 xz) => noise.fbm(float2(xz.x, xz.y + travel) / max(feature, 1e-3), 4);
 
     public float3 local(float2 uv)
     {
@@ -531,10 +531,10 @@ public struct Ocean : ISurface
         return p;
     }
 
-    public float3 local(float2 uv) { return displaced(float2((uv.x - 0.5) * size.x, (0.5 - uv.y) * size.y)); }
+    public float3 local(float2 uv) => displaced(float2((uv.x - 0.5) * size.x, (0.5 - uv.y) * size.y));
 
     /// How much of the surface at uv is crest (0..1): white water where the waves peak.
-    public float crestAt(float2 uv) { return saturate(-local(uv).y / max(height, 1e-3) * 1.2 - 0.25); }
+    public float crestAt(float2 uv) => saturate(-local(uv).y / max(height, 1e-3) * 1.2 - 0.25);
 }
 
 /// A surface pushed out along its normal by `amount` × a noise read at its uv: a lumpy rock, a
@@ -637,7 +637,7 @@ public struct Tapered<S : ISurface> : ISurface
 public extension<S : ISurface> S
 {
     /// Where uv sits in the world, placed.
-    public float3 at(float2 uv) { return placement3.toWorld(local(uv)); }
+    public float3 at(float2 uv) => placement3.toWorld(local(uv));
 
     /// Which way the surface faces at uv, in the world: out of its front (the side whose uv
     /// reads left to right, top to bottom). From two nearby points, so any surface has one.

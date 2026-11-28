@@ -34,7 +34,7 @@ public extension ItemVertex
     public ItemVertex placed(float3 p, Camera camera) { ItemVertex r = this; r.place(p, camera); return r; }
 
     /// This corner's place on the quad at rest, from its middle, in pixels.
-    public property float2 fromMiddle { get { return position - rest.position; } }
+    public property float2 fromMiddle => position - rest.position;
 
     /// Waves it up and down: `amplitude` px, a wave every `wavelength` px across, moving with `phase` (pass time).
     [mutating] public void wave(float amplitude, float wavelength, float phase = 0.0)

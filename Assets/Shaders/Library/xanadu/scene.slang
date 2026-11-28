@@ -124,26 +124,26 @@ public struct Solid : IPlaced3
 };
 
 /// A box `size` across (x, y, z) with its edges rounded by `round`.
-public Solid Block(float3 size, float round = 0.0) { return Solid(scene.BLOCK, float4(size, round)); }
+public Solid Block(float3 size, float round = 0.0) => Solid(scene.BLOCK, float4(size, round));
 /// A cube `size` across.
-public Solid Block(float size, float round = 0.0) { return Solid(scene.BLOCK, float4(size, size, size, round)); }
+public Solid Block(float size, float round = 0.0) => Solid(scene.BLOCK, float4(size, size, size, round));
 /// A ball `radius` round.
-public Solid Orb(float radius) { return Solid(scene.ORB, float4(radius, 0.0, 0.0, 0.0)); }
+public Solid Orb(float radius) => Solid(scene.ORB, float4(radius, 0.0, 0.0, 0.0));
 
 /// A room to stand in (room.box): the inside of a block `size` big, its floor at y = 0 and the
 /// rest above it (up is -y), walls, floor and ceiling one object. Add it first.
-public Solid Room(float3 size) { return Block(size).moved(float3(0.0, -size.y * 0.5, 0.0)).inverted(); }
+public Solid Room(float3 size) => Block(size).moved(float3(0.0, -size.y * 0.5, 0.0)).inverted();
 /// Everything on one side of a flat plane through the origin: `normal` points out of it, up
 /// (-y) by default, so it is a floor; move it down to where the floor is.
-public Solid Plane(float3 normal = float3(0.0, -1.0, 0.0)) { return Solid(scene.PLANE, float4(normalize(normal), 0.0)); }
+public Solid Plane(float3 normal = float3(0.0, -1.0, 0.0)) => Solid(scene.PLANE, float4(normalize(normal), 0.0));
 /// A standing cylinder: `radius` round, `height` tall along y, centred.
-public Solid Pillar(float radius, float height) { return Solid(scene.PILLAR, float4(radius, height, 0.0, 0.0)); }
+public Solid Pillar(float radius, float height) => Solid(scene.PILLAR, float4(radius, height, 0.0, 0.0));
 /// A capsule standing along y: `height` between the middles of its round ends, `radius` round.
-public Solid Pill(float radius, float height) { return Solid(scene.PILL, float4(radius, height, 0.0, 0.0)); }
+public Solid Pill(float radius, float height) => Solid(scene.PILL, float4(radius, height, 0.0, 0.0));
 /// A ring lying flat (round y): `radius` to the middle of its tube, `thickness` the tube's radius.
-public Solid Hoop(float radius, float thickness) { return Solid(scene.HOOP, float4(radius, thickness, 0.0, 0.0)); }
+public Solid Hoop(float radius, float thickness) => Solid(scene.HOOP, float4(radius, thickness, 0.0, 0.0));
 /// A cone standing on its base, tip up: `radius` across the base, `height` tall, centred.
-public Solid Cone(float radius, float height) { return Solid(scene.CONE, float4(radius, height, 0.0, 0.0)); }
+public Solid Cone(float radius, float height) => Solid(scene.CONE, float4(radius, height, 0.0, 0.0));
 
 // ---- Recording ---------------------------------------------------------------------------
 
@@ -189,7 +189,7 @@ public struct Scene
         put(solid, m, scene.ADD, 0.0);
     }
 
-    [mutating] public void add(Solid solid, colour c) { add(solid, Material(c)); }
+    [mutating] public void add(Solid solid, colour c) => add(solid, Material(c));
 
     /// The solid melted into the object being built over `blend` pixels; the materials blend too.
     [mutating]
@@ -206,13 +206,13 @@ public struct Scene
         put(solid, m, scene.MELT, blend);
     }
 
-    [mutating] public void melt(Solid solid, colour c, float blend) { melt(solid, Material(c), blend); }
+    [mutating] public void melt(Solid solid, colour c, float blend) => melt(solid, Material(c), blend);
 
     /// The solid carved out of the object being built; `blend` softens the cut's edge.
-    [mutating] public void cut(Solid solid, float blend = 0.0) { if (isOpen) put(solid, Material(colours.black), scene.CUT, blend); }
+    [mutating] public void cut(Solid solid, float blend = 0.0) => if (isOpen) put(solid, Material(colours.black), scene.CUT, blend);
 
     /// Only what is inside the solid kept, of the object being built.
-    [mutating] public void keep(Solid solid) { if (isOpen) put(solid, Material(colours.black), scene.KEEP, 0.0); }
+    [mutating] public void keep(Solid solid) => if (isOpen) put(solid, Material(colours.black), scene.KEEP, 0.0);
 
     /// Closes the last object and writes how many there are: call it last.
     [mutating]
@@ -293,7 +293,7 @@ public namespace scene
         public float3 high;
         public uint count;
 
-        public property Bounds box { get { return Bounds(low, high); } }
+        public property Bounds box => Bounds(low, high);
     };
 
     /// Where a march met the scene: whether, how far along, where, facing which way, which
@@ -452,7 +452,7 @@ public namespace scene
         }
     }
 
-    float3 applied(float4 r0, float4 r1, float4 r2, float3 p) { return float3(dot(r0.xyz, p) + r0.w, dot(r1.xyz, p) + r1.w, dot(r2.xyz, p) + r2.w); }
+    float3 applied(float4 r0, float4 r1, float4 r2, float3 p) => float3(dot(r0.xyz, p) + r0.w, dot(r1.xyz, p) + r1.w, dot(r2.xyz, p) + r2.w);
 
     float3 mirroredPoint(float3 q, uint flags)
     {
@@ -550,13 +550,13 @@ public namespace scene
     }
 
     /// How far p is from an object's box: 0 inside, never more than the way to its surface.
-    public float boxDistance(Object o, float3 p) { return length(max(max(o.low - p, p - o.high), 0.0)); }
+    public float boxDistance(Object o, float3 p) => length(max(max(o.low - p, p - o.high), 0.0));
 
     /// How many objects the scene holds.
-    public uint objectCount(List<Object> objects) { return objects[0].first; }
+    public uint objectCount(List<Object> objects) => objects[0].first;
 
     /// Whether an object's box is everywhere (a plane, an inverted solid).
-    bool endless(Object o) { return o.high.x - o.low.x > ENDLESS; }
+    bool endless(Object o) => o.high.x - o.low.x > ENDLESS;
 
     // ---- shooting -------------------------------------------------------------------
 
@@ -841,7 +841,7 @@ public namespace scene
         return found;
     }
 
-    float3 turnedBy(float4 r0, float4 r1, float4 r2, float3 v) { return float3(dot(r0.xyz, v), dot(r1.xyz, v), dot(r2.xyz, v)); }
+    float3 turnedBy(float4 r0, float4 r1, float4 r2, float3 v) => float3(dot(r0.xyz, v), dot(r1.xyz, v), dot(r2.xyz, v));
 
     /// How much of the light towards `toLight` reaches p, 0..1, looking `far`: soft at
     /// `hardness` (Quilez's penumbra from the closest miss). Only the tile's shadowing objects
@@ -949,7 +949,7 @@ public namespace scene
             return scene.shadow(parts, objects, p, toLight, far, hardness, listed);
         }
 
-        public float open(float3 p, float3 normal, float reach) { return occlusion(parts, objects, p, normal, reach, listed); }
+        public float open(float3 p, float3 normal, float reach) => occlusion(parts, objects, p, normal, reach, listed);
     };
 
     /// The scene casting shadows on this pixel pass's tile, whoever drew what is there: lists

@@ -75,10 +75,10 @@ public uint add(List<uint> list, uint at, uint by)
 }
 
 /// Adds by to the first number (a Counter's); what it held before.
-public uint add(List<uint> list, uint by) { return add(list, 0, by); }
+public uint add(List<uint> list, uint by) => add(list, 0, by);
 
 /// Takes by from the number at `at`, safely when many threads take at once; what it held before.
-public uint take(List<uint> list, uint at, uint by) { return add(list, at, 0u - by); }
+public uint take(List<uint> list, uint at, uint by) => add(list, at, 0u - by);
 
 /// Keeps the larger of the number at `at` and value; what it held before.
 public uint keepLarger(List<uint> list, uint at, uint value)
@@ -117,10 +117,10 @@ public struct Gathered<T>
     }
 
     /// The most it holds.
-    public property uint capacity { get { return most; } }
+    public property uint capacity => most;
 
     /// How many it holds.
-    public property uint count { get { return min(tally[at], most); } }
+    public property uint count => min(tally[at], most);
 
     /// Puts value on the end; false when it was full.
     public bool add(T value)
@@ -143,11 +143,11 @@ public struct Gathered<T>
     }
 
     /// Empties it.
-    public void clear() { tally[at] = 0; }
+    public void clear() => tally[at] = 0;
 
     public __subscript(uint i) -> T
     {
-        get { return items[from + i]; }
+        get => items[from + i];
         [nonmutating] set { items[from + i] = newValue; }
     }
 };
@@ -164,10 +164,10 @@ public struct Slots
     public __init(List<uint> book, uint at, uint most) { this.book = book; this.at = at; this.most = most; }
 
     /// The places in the pool.
-    public property uint capacity { get { return most; } }
+    public property uint capacity => most;
 
     /// How many are free.
-    public property uint count { get { return book[at] + most - min(book[at + 1], most); } }
+    public property uint count => book[at] + most - min(book[at + 1], most);
 
     /// A free place into slot; false (slot 0) when none is.
     public bool take(out uint slot)
@@ -227,10 +227,10 @@ public struct Events<T>
     Stored<EventTally> tally;
 
     /// The most a frame keeps.
-    public property uint capacity { get { return n; } }
+    public property uint capacity => n;
 
     /// How many of last frame's there are to read.
-    public property uint heard { get { return tally.heard; } }
+    public property uint heard => tally.heard;
 
     /// Adds e to this frame's; false when the frame's room is full.
     public bool add(T e)
@@ -244,7 +244,7 @@ public struct Events<T>
     }
 
     /// Last frame's i-th.
-    public __subscript(uint i) -> T { get { return last[i]; } }
+    public __subscript(uint i) -> T { get => last[i]; }
 
     /// From one thread, before anything adds: this frame's become last frame's to read.
     public void turn()
@@ -262,13 +262,13 @@ public struct Life
     public uint births;     // how often the place was born; 0 before its first
 
     /// Living this frame: born, and not still waiting to start.
-    public property bool alive { get { return births > 0 && age >= 0; } }
+    public property bool alive => births > 0 && age >= 0;
 
     /// How far through its life it is: 0 at birth, 1 at death.
-    public property float lived { get { return saturate(age / lasts); } }
+    public property float lived => saturate(age / lasts);
 
     /// Seconds it has left.
-    public property float left { get { return max(lasts - age, 0); } }
+    public property float left => max(lasts - age, 0);
 };
 
 /// What a T.born is handed: which place, which of its births, and how long the life lasts
@@ -282,7 +282,7 @@ public struct Birth
     public __init(uint place, uint births) { this.place = place; this.births = births; lasts = 1; }
 
     /// A random number in 0..1 for this birth and salt: new every life, the same all through it.
-    public float random(uint salt) { return float(randomBits(uint3(place, births, salt)) >> 8u) * (1.0 / 16777216.0); }
+    public float random(uint salt) => float(randomBits(uint3(place, births, salt)) >> 8u) * (1.0 / 16777216.0);
 };
 
 /// n places that live, die and are born again for ever: [Size(n)] Lives<Spark> sparks;. Spark
@@ -301,13 +301,13 @@ public struct Lives<T>
     [Size(n)] List<Life> lives;
 
     /// The places it holds.
-    public property uint capacity { get { return n; } }
+    public property uint capacity => n;
 
     /// The thing in place i.
-    public __subscript(uint i) -> T { get { return items[i]; } }
+    public __subscript(uint i) -> T { get => items[i]; }
 
     /// Place i's life.
-    public Life life(uint i) { return lives[i]; }
+    public Life life(uint i) => lives[i];
 };
 
 /// A pool of n things, each in a place of its own from birth to death, and the live ones this
@@ -330,31 +330,31 @@ public struct Pool<T>
     [Copies] [Size(n)] Gathered<uint> alive;  // this frame's live ones: what copies: pool draws
 
     /// The places in the pool.
-    public property uint capacity { get { return n; } }
+    public property uint capacity => n;
 
     /// How many are listed as live this frame.
-    public property uint count { get { return alive.count; } }
+    public property uint count => alive.count;
 
     /// A free place into slot; false (slot 0) when none is.
-    public bool take(out uint slot) { return places.take(slot); }
+    public bool take(out uint slot) => places.take(slot);
 
     /// Hands place i back.
-    public void give(uint i) { places.give(i); }
+    public void give(uint i) => places.give(i);
 
     /// Lists thing i as live this frame.
-    public void live(uint i) { alive.add(i); }
+    public void live(uint i) => alive.add(i);
 
     /// The k-th live one's place.
-    public uint living(uint k) { return alive[k]; }
+    public uint living(uint k) => alive[k];
 
     /// From one thread, before anything lists: no live ones yet this frame.
-    public void turn() { alive.clear(); }
+    public void turn() => alive.clear();
 
     /// Thing i.
-    public __subscript(uint i) -> T { get { return items[i]; } }
+    public __subscript(uint i) -> T { get => items[i]; }
 
     /// Puts value in place i. (A block reaches a stack as a value, so it is put, never assigned.)
-    public void put(uint i, T value) { items[i] = value; }
+    public void put(uint i, T value) => items[i] = value;
 };
 
 /// Passes the GPU picks and sizes: [Size(n)] Commands name; holds up to n commands, each one of the
@@ -376,7 +376,7 @@ public struct Commands
     [Size(4 + n * 4)] List<uint> words;       // how many run, three spare, then each { pass, x, y, z }
 
     /// The most commands it holds.
-    public property uint capacity { get { return n; } }
+    public property uint capacity => n;
 
     /// Command k: pass (its place in run's list) over groups. Past the capacity it is dropped.
     public void set(uint k, uint pass, uint3 groups)
@@ -391,5 +391,5 @@ public struct Commands
     }
 
     /// How many of the commands run, from the first; at most the capacity.
-    public void use(uint count) { words[0] = min(count, n); }
+    public void use(uint count) => words[0] = min(count, n);
 };

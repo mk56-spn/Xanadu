@@ -139,7 +139,7 @@ public struct Spline3 : ICurve3
     public float3 points[16];
     public int count = 0;
 
-    public __init() { count = 0; }
+    public __init() => count = 0;
 
     /// Adds a point after the last; past 16 they're dropped.
     [mutating] public void add(float3 point)

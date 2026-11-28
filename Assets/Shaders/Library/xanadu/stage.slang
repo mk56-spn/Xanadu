@@ -24,8 +24,8 @@
 //
 //     [Default(0.5)] uniform float strength;
 //     uniform float4 tint;
-//     float4 shade(ItemInput i) { return i.colour * tint * strength; }
-//     float4 shade(Canvas canvas) { return tint * (canvas.centred.x > 0 ? 1 : 0); }
+//     float4 shade(ItemInput i) => i.colour * tint * strength;
+//     float4 shade(Canvas canvas) => tint * (canvas.centred.x > 0 ? 1 : 0);
 //
 // A body may also declare `ItemVertex deform(ItemVertex v)`: its own vertex
 // stage, run on every corner before it lands. It sees the same globals (time,
@@ -111,7 +111,7 @@ public struct TranslucentAttribute
 /// show whole. Its deform and shade then see the box as the item: `canvas.size` is the box's.
 /// What `present(colour, depth)` is lowered to.
 ///
-///     [CoversBox] [Draw(shade: look)] ItemVertex shown(ItemVertex v) { return v; }
+///     [CoversBox] [Draw(shade: look)] ItemVertex shown(ItemVertex v) => v;
 [__AttributeUsage(_AttributeTargets.Function)]
 public struct CoversBoxAttribute
 {
@@ -234,7 +234,7 @@ public struct Canvas
     public float2 centred;
 
     /// Width over height.
-    public property float aspect { get { return size.y > 0.0 ? size.x / size.y : 0.0; } }
+    public property float aspect => size.y > 0.0 ? size.x / size.y : 0.0;
 
     /// Where on the quad (as uv) a target pixel falls.
     public float2 uvAt(float2 pixel)
@@ -247,7 +247,7 @@ public struct Canvas
     }
 
     /// The target pixel at a place on the quad (as uv): uvAt the other way.
-    public float2 pixelAt(float2 uv) { return corner + uv.x * xAxis + uv.y * yAxis; }
+    public float2 pixelAt(float2 uv) => corner + uv.x * xAxis + uv.y * yAxis;
 };
 
 /// One thread of a mesh draw (`[MeshDraw(corners, triangles, shade: fn)] MeshPart name(MeshPart m)`): the draw's
@@ -310,7 +310,7 @@ public struct ItemInput
     public Canvas rest;
 
     /// `units` of the item as pixels, never under `least`: a line two units wide is i.pixels(2, 1).
-    public float pixels(float units, float least = 0.0) { return max(units * unit, least); }
+    public float pixels(float units, float least = 0.0) => max(units * unit, least);
 };
 
 /// A canvas from its two sides, its uv-(0, 0) corner, and this pixel's uv on it.
@@ -468,11 +468,11 @@ public float4 filtered(Image<float4> image, float2 at, float2 size)
 /// An image read between its texels, as `filtered` reads it (`at` in texels, clamped to the `size` texels
 /// it covers), but through the GPU's own bilinear filter in a [Pixels] pass: one fetch instead of four.
 /// Anywhere else it is `filtered`. The image is named directly: sampled(glow, at, size).
-public float4 sampled(Image<float4> image, float2 at, float2 size) { return filtered(image, at, size); }
+public float4 sampled(Image<float4> image, float2 at, float2 size) => filtered(image, at, size);
 
 /// A float4 image read through the GPU's filter: what sampled(image) hands out in a [Pixels] pass,
 /// to pass to helpers. Read it with at(texel, size), as sampled(image, at, size) reads.
-///     float4 blurred(Sampled image, float2 at, float2 size) { return image.at(at + 1, size) + image.at(at - 1, size); }
+///     float4 blurred(Sampled image, float2 at, float2 size) => image.at(at + 1, size) + image.at(at - 1, size);
 ///     glow[group.pixel] = blurred(sampled(soft), at, size);
 public struct Sampled
 {
@@ -500,7 +500,7 @@ public Sampled xanaduHandle(Sampler2D<float4> texture)
 
 /// What sampled(image, at, size) is in a [Pixels] pass: the image's sampler, read at `at` clamped inside `size`.
 /// @hidden
-public float4 xanaduSampled(Sampler2D<float4> image, float2 at, float2 size) { return xanaduHandle(image).at(at, size); }
+public float4 xanaduSampled(Sampler2D<float4> image, float2 at, float2 size) => xanaduHandle(image).at(at, size);
 
 /// Sets the globals (time, beat) from the frame for a vertex stage, as input()
 /// does for a pixel.

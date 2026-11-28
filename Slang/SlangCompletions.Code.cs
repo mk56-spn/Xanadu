@@ -262,7 +262,7 @@ public sealed partial class SlangCompletions
     [GeneratedRegex(@"\bproperty\s+([\w<>]+)\s+(\w+)")]
     private static partial Regex CodeProperty();
 
-    [GeneratedRegex(@"(?:\b(?:public|private|internal|static)\s+)*\b([A-Za-z_][\w<>]*)\s+([A-Za-z_]\w*)\s*\(([^)]*)\)\s*\{")]
+    [GeneratedRegex(@"(?:\b(?:public|private|internal|static)\s+)*\b([A-Za-z_][\w<>]*)\s+([A-Za-z_]\w*)\s*\(([^)]*)\)\s*(?:\{|=>)")]
     private static partial Regex CodeMethod();
 
     /// <summary>Words that start a statement, never a field's type.</summary>

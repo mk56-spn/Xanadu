@@ -60,6 +60,7 @@ public sealed partial class StackLibrary
     /// <summary>The module read, or null when it declares no pass and no schedule; throws <see cref="BuildProblem"/> when one is written wrong.</summary>
     public static StackLibrary? Of(string module, string source)
     {
+        source = SlangArrows.Lowered(source);
         string code = BuildText.Blank(source);
         return Ships(code) ? new StackLibrary(module, code) : null;
     }

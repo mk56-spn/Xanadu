@@ -28,10 +28,10 @@ public struct Placement3
     public float scale = 1.0;
 
     /// A point in the thing's own space, placed.
-    public float3 toWorld(float3 p) { return rotate3(p * scale, angles) + offset; }
+    public float3 toWorld(float3 p) => rotate3(p * scale, angles) + offset;
 
     /// A world point in the thing's own space: toWorld undone.
-    public float3 toLocal(float3 p) { return unrotate3(p - offset, angles) / scale; }
+    public float3 toLocal(float3 p) => unrotate3(p - offset, angles) / scale;
 }
 
 /// p turned back by `angles`: rotate3 undone (z, then y, then x, each the other way).
@@ -101,19 +101,19 @@ public struct Camera
     }
 
     /// How far ahead of the camera a world point is.
-    public float depth(float3 p) { return viewed(p).z; }
+    public float depth(float3 p) => viewed(p).z;
 
     /// How many pixels across a ball of `radius` round world point `centre` shows: what a level of
     /// detail is picked by. A ball reaching behind the camera counts from 1 pixel ahead.
-    public float across(float3 centre, float radius) { return 2.0 * radius * focal / max(depth(centre) - radius, 1.0); }
+    public float across(float3 centre, float radius) => 2.0 * radius * focal / max(depth(centre) - radius, 1.0);
 
     /// How far into the screen a world point is, in pixels: 0 on the orbit's centre (the item's
     /// plane), as ItemVertex.depth, present's depth and Surfaces measure it.
-    public float screenDepth(float3 p) { return depth(p) - distance; }
+    public float screenDepth(float3 p) => depth(p) - distance;
 
     /// How much fog lies between the camera and `p`, 0 nearer than `near` to 1 at `far` and
     /// beyond: lerp a colour towards the sky by it so distance fades.
-    public float fog(float3 p, float near, float far) { return smoothstep(near, far, depth(p)); }
+    public float fog(float3 p, float near, float far) => smoothstep(near, far, depth(p));
 
     /// Where the camera is, in world space.
     public property float3 eye
@@ -180,10 +180,10 @@ public namespace lights
     }
 
     /// Lambert's diffuse light: how squarely the surface faces the light.
-    public float diffuse(float3 normal, float3 toLight) { return saturate(dot(normal, toLight)); }
+    public float diffuse(float3 normal, float3 toLight) => saturate(dot(normal, toLight));
 
     /// Diffuse light wrapped round the edge by `wrap` (0 plain, 1 all the way): soft, skin-like.
-    public float wrapped(float3 normal, float3 toLight, float wrap = 0.5) { return saturate((dot(normal, toLight) + wrap) / (1.0 + wrap)); }
+    public float wrapped(float3 normal, float3 toLight, float wrap = 0.5) => saturate((dot(normal, toLight) + wrap) / (1.0 + wrap));
 
     /// Blinn-Phong's highlight: tighter with a higher `shininess`.
     public float specular(float3 normal, float3 toLight, float3 toEye, float shininess = 40.0)
@@ -193,7 +193,7 @@ public namespace lights
     }
 
     /// A rim light: bright where the surface turns away at its edge (Fresnel's look); `power` tightens it.
-    public float rim(float3 normal, float3 toEye, float power = 3.0) { return pow(1.0 - saturate(dot(normal, toEye)), power); }
+    public float rim(float3 normal, float3 toEye, float power = 3.0) => pow(1.0 - saturate(dot(normal, toEye)), power);
 
     /// A matcap: the colour a lit studio ball would have where it faces the same way, from just
     /// the normal and the eye: `shadow` facing away, `base` side-on, `light` towards the upper

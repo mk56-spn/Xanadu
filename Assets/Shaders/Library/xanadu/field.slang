@@ -48,10 +48,10 @@ public struct Field
     }
 
     /// Last frame's field at a 0..1 position.
-    public float at(float2 uv) { return blended(before, uv); }
+    public float at(float2 uv) => blended(before, uv);
 
     /// This frame's field at a 0..1 position: read it after the spread (in a draw).
-    public float shown(float2 uv) { return blended(cells, uv); }
+    public float shown(float2 uv) => blended(cells, uv);
 
     /// Which way last frame's field climbs at uv, measured probe either side.
     public float2 slope(float2 uv, float2 probe)
@@ -89,5 +89,5 @@ public namespace field
 {
     /// This frame's field from last frame's: every cell spread, faded and deposited into.
     [Pass(over: w * h)]
-    public void spread(uint i, Field f, float fade, float amount) { f.spreadCell(i, fade, amount); }
+    public void spread(uint i, Field f, float fade, float amount) => f.spreadCell(i, fade, amount);
 }

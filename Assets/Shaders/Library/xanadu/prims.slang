@@ -13,9 +13,9 @@ public struct Circle : IShape
     public Placement placement = Placement();
     public float radius;
 
-    public __init(float radius) { this.radius = radius; }
+    public __init(float radius) => this.radius = radius;
 
-    public float local(float2 p) { return length(p) - radius; }
+    public float local(float2 p) => length(p) - radius;
 }
 
 /// A line from `a` to `b`, `width` thick with round ends (a capsule); 0 for a bare line to draw with stroked or haloed.
@@ -77,7 +77,7 @@ public extension Box
     }
 
     /// outlined at the pixel being shaded, from the quad's centre.
-    public float outlined(uint sides, float width, float soft = 1.0) { return outlined(shading.canvas.centred, sides, width, soft); }
+    public float outlined(uint sides, float width, float soft = 1.0) => outlined(shading.canvas.centred, sides, width, soft);
 }
 
 /// A box `size` wide and high with its own radius per corner: (bottom right, top right, bottom left, top left), y down.
@@ -182,7 +182,7 @@ public struct Triangle : IShape
     public Placement placement = Placement();
     public float radius;
 
-    public __init(float radius) { this.radius = radius; }
+    public __init(float radius) => this.radius = radius;
 
     public float local(float2 p)
     {
@@ -235,7 +235,7 @@ public struct Star6 : IShape
     public Placement placement = Placement();
     public float radius;
 
-    public __init(float radius) { this.radius = radius; }
+    public __init(float radius) => this.radius = radius;
 
     public float local(float2 p)
     {
@@ -280,7 +280,7 @@ public struct Ellipse : IShape
     public Placement placement = Placement();
     public float2 radius;
 
-    public __init(float2 radius) { this.radius = radius; }
+    public __init(float2 radius) => this.radius = radius;
 
     public float local(float2 p)
     {
@@ -381,7 +381,7 @@ public struct Rhombus : IShape
     public Placement placement = Placement();
     public float2 size;
 
-    public __init(float2 size) { this.size = size; }
+    public __init(float2 size) => this.size = size;
 
     public float local(float2 p)
     {
@@ -472,7 +472,7 @@ public struct Heart : IShape
     public Placement placement = Placement();
     public float size;
 
-    public __init(float size) { this.size = size; }
+    public __init(float size) => this.size = size;
 
     public float local(float2 p)
     {

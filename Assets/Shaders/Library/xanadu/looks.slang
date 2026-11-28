@@ -352,10 +352,10 @@ public namespace looks
 public namespace beats
 {
     /// How far through the current one it is, 0 on it to 1 just before the next.
-    public float phase(float every = 1.0) { return frac(beat / max(every, 1e-3)); }
+    public float phase(float every = 1.0) => frac(beat / max(every, 1e-3));
 
     /// Which one it is: 0 for the first, counting up.
-    public float index(float every = 1.0) { return floor(beat / max(every, 1e-3)); }
+    public float index(float every = 1.0) => floor(beat / max(every, 1e-3));
 
     /// A thump on each one: 1 right on it, dying away by about `decay` of the way to the next
     /// (shaping.impulse's curve, peaking just after the beat).
@@ -366,13 +366,13 @@ public namespace beats
     }
 
     /// 1 for the first `length` of each one (0..1 of it), else 0: a flash on the beat.
-    public float flash(float every = 1.0, float length = 0.15) { return phase(every) < length ? 1.0 : 0.0; }
+    public float flash(float every = 1.0, float length = 0.15) => phase(every) < length ? 1.0 : 0.0;
 
     /// +1 and -1 by turns, one each: a bop left, then right.
-    public float alternate(float every = 1.0) { return mod(index(every), 2.0) < 0.5 ? 1.0 : -1.0; }
+    public float alternate(float every = 1.0) => mod(index(every), 2.0) < 0.5 ? 1.0 : -1.0;
 
     /// A smooth sway, -1..1, one whole swing every two: a head nod in time.
-    public float sway(float every = 1.0) { return sin(beat / max(every, 1e-3) * PI); }
+    public float sway(float every = 1.0) => sin(beat / max(every, 1e-3) * PI);
 
     /// A spring released on each one: overshoots and settles before the next (shaping.spring),
     /// `frequency` swings per beat.

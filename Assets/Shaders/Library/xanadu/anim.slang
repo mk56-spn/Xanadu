@@ -29,10 +29,10 @@ public struct Ease
 {
     public int id;
 
-    public __init(int id) { this.id = id; }
+    public __init(int id) => this.id = id;
 
     /// t eased: 0..1 in, the eased 0..1 out.
-    public float at(float t) { return ease.by(id, t); }
+    public float at(float t) => ease.by(id, t);
 };
 
 /// One easing per `ease.` function, as values: `clip.eased(eases.outBack)`.
@@ -125,22 +125,16 @@ public struct Clock
     public Clock looped(float length) { Clock c = this; c.loop = length; return c; }
 
     /// The clock's reading before any loop: seconds or beats since the start, or since its key's press.
-    public property float total
-    {
-        get
-        {
-            return counting ? sinceThen : inBeats ? beat : time;
-        }
-    }
+    public property float total => counting ? sinceThen : inBeats ? beat : time;
 
     /// Where the clock is now: inside its loop when it has one.
-    public property float now { get { return loop > 0.0 ? mod(total, loop) : total; } }
+    public property float now => loop > 0.0 ? mod(total, loop) : total;
 
     /// How many loops are done (whole seconds or beats when it doesn't loop).
-    public property int count { get { return int(floor(loop > 0.0 ? total / loop : total)); } }
+    public property int count => int(floor(loop > 0.0 ? total / loop : total));
 
     /// A clip on this clock: `length` long, starting `start` in (seconds or beats).
-    public Clip clip(float start, float length) { return Clip(this, start, length); }
+    public Clip clip(float start, float length) => Clip(this, start, length);
 };
 
 /// Seconds since the game started, as a clock; `clock.beats` counts music beats.
@@ -180,7 +174,7 @@ public struct Clip
     public Clip delayed(float by) { Clip c = this; c.start += by; return c; }
 
     /// A copy that starts `index × step` later: per tile, per ring, per copy.
-    public Clip staggered(float index, float step) { return delayed(index * step); }
+    public Clip staggered(float index, float step) => delayed(index * step);
 
     /// A copy that plays forward then back, taking twice as long.
     public Clip bounced() { Clip c = this; c.bounces = true; return c; }
@@ -189,13 +183,13 @@ public struct Clip
     public Clip reversed() { Clip c = this; c.backwards = !backwards; return c; }
 
     /// How long it takes from start to end (twice its length when bounced).
-    public property float span { get { return bounces ? length * 2.0 : length; } }
+    public property float span => bounces ? length * 2.0 : length;
 
     /// Where it ends on its clock.
-    public property float end { get { return start + span; } }
+    public property float end => start + span;
 
     /// A new clip, `length` long, starting where this one ends.
-    public Clip then(float length) { return Clip(clock, end, length); }
+    public Clip then(float length) => Clip(clock, end, length);
 
     /// The same clip, as made by `Clip name = …;` number `site` of the code: it reports itself to a probe here, as
     /// declared, whether or not the code goes on to read it.
@@ -220,33 +214,33 @@ public struct Clip
     }
 
     /// The way out: eased progress at an explicit reading of its clock.
-    public float at(float now) { return easing.at(linearAt(now)); }
+    public float at(float now) => easing.at(linearAt(now));
 
     /// Progress now without the easing, 0..1.
-    public property float linear { get { return linearAt(clock.now); } }
+    public property float linear => linearAt(clock.now);
 
     /// Eased progress now: 0 before it starts, 1 after it ends (overshooting for back and elastic).
-    public property float progress { get { return at(clock.now); } }
+    public property float progress => at(clock.now);
 
     /// Whether its clock has reached its start.
-    public property bool started { get { return clock.now >= start; } }
+    public property bool started => clock.now >= start;
 
     /// Whether its clock has passed its end.
-    public property bool finished { get { return clock.now >= end; } }
+    public property bool finished => clock.now >= end;
 
     /// Whether the clock is inside it now: started and not yet finished.
-    public property bool playing { get { return started && !finished; } }
+    public property bool playing => started && !finished;
 
     /// A new clip over the stretch of this one from `from` to `to` (fractions of its span, 0..1),
     /// linear, on the same clock: a fade inside a scene. smoothstep(0.8, 0.2, scene.linear) is
     /// scene.part(0.2, 0.8).eased(eases.smooth).reversed().progress.
-    public Clip part(float from, float to) { return Clip(clock, start + from * span, (to - from) * span); }
+    public Clip part(float from, float to) => Clip(clock, start + from * span, (to - from) * span);
 
     /// From one value to another by its progress.
-    public float mixed(float from, float to) { return lerp(from, to, progress); }
-    public float2 mixed(float2 from, float2 to) { return lerp(from, to, progress); }
-    public float3 mixed(float3 from, float3 to) { return lerp(from, to, progress); }
-    public float4 mixed(float4 from, float4 to) { return lerp(from, to, progress); }
+    public float mixed(float from, float to) => lerp(from, to, progress);
+    public float2 mixed(float2 from, float2 to) => lerp(from, to, progress);
+    public float3 mixed(float3 from, float3 to) => lerp(from, to, progress);
+    public float4 mixed(float4 from, float4 to) => lerp(from, to, progress);
 };
 
 /// What keys can hold: values that mix by a fraction.
@@ -289,7 +283,7 @@ public struct Keys<T : IMixable>
     }
 
     /// A copy with one more key at progress `at`, reached linearly.
-    public Keys<T> to(float at, T value) { return to(at, value, Ease(0)); }
+    public Keys<T> to(float at, T value) => to(at, value, Ease(0));
 
     /// A copy with one more key at progress `at`, reached with `easing`.
     public Keys<T> to(float at, T value, Ease easing)
