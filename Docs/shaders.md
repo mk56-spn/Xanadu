@@ -1779,6 +1779,14 @@ void place([Parent] World above, Local local, out World world)
 - **The rows** are declared once: `[Rows(over: count, levels: levels, parent: parentOf, depth: depthOf)]
   bool rowAt(uint index, out Row row)`, false for rows that aren't live.
 - A system's locals can't share a name with a list (`clips` the list, `clipping` the parameter).
+- **Children:** a `Children children` parameter, walked with `foreach (Row child in children)`; any row's components
+  read with `child.Get<T>()`, written with `child.Set<T>(value)`, tested with `child.Has<T>()` (`Slang/RowSugar.cs`).
+  `[System(upwards)]` runs from the deepest level up, so children are done before their parent.
+- **Together:** `[System(downwards, together)]` runs a workgroup of 256 lanes for each row with children at the level
+  instead of a thread per row, and the stack's helpers share the children out: `sumOverChildren(parent, per)`,
+  `mostOverChildren`, `eachChild` and `inOrder` (each told what the children before it took), `per` being a small
+  struct with a `value`, `visit` or `length` method, the way a comparer is passed in C# (canvas `children.slang`).
+  A list of 20,000 children lays out in under a millisecond.
 
 ### Passes the GPU picks: `Commands`
 

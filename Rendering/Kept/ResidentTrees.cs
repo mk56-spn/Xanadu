@@ -185,6 +185,7 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
         canvasStack.Set("entryCount", (int)_stores.Entries);
         canvasStack.Set("rowCount", (int)_stores.Rows);
         canvasStack.Set("rowLevels", (int)send.Levels);
+        _levelParents.Send(canvasStack, lists, _trees, _frame, send.Levels);
         canvasStack.Set("hitFrame", (int)(uint)_frame);
         canvasStack.Set("treeCount", _mounts.Count);
     }
@@ -219,6 +220,8 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
     }
 
     /// <summary>The canvas stack's lists with a row per resident entity: what the compose and place systems write, and every tree's columns.</summary>
+    private readonly LevelParents _levelParents = new();
+
     private readonly HashSet<string> _rowLists = ["locals", "worlds", "asked", "laidBoxes", "laidPositions"];
 
     /// <summary>A list's data set whole, and its length to match.</summary>
@@ -306,7 +309,7 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
                 return;
 
             HostResidentTree tree = gpu.Tree;
-            Levels = Math.Max(Levels, tree.Levels);
+            Levels = Math.Max(Levels, tree.Shape.Levels);
             gpu.InstanceBase = instanceBase;
             instanceBase += (uint)tree.Entries.Count;
 

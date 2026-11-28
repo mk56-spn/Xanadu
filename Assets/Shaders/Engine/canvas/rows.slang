@@ -81,14 +81,16 @@ typealias Rank = uint;
 typealias Owner = uint;
 /// Theme, state, hover start, press start (float bits): ResidentPaint.
 typealias Paint = uint4;
-/// Its first child and next sibling, in its tree's rows (NoParent: none).
-typealias FirstChild = uint;
-typealias NextSibling = uint;
+/// Its children: where they start in `childOrder`, and how many. Every parent's sit back to back there.
+typealias ChildStart = uint;
+typealias ChildCount = uint;
 
 [Host] List<ParentSlot> parents;
 [Host] List<Depth> depths;
-[Host] List<FirstChild> firstChildren;
-[Host] List<NextSibling> nextSiblings;
+[Host] List<ChildStart> childStarts;
+[Host] List<ChildCount> childCounts;
+/// Not a row's own: every parent's children, back to back, in their order (rows of their tree).
+[Host] List<uint> childOrder;
 [Host] List<Hidden> hidden;
 [Host] List<ItemClips> itemClips;
 [Host] List<Item> items;
@@ -158,17 +160,22 @@ struct Row
     uint index;
     uint first;
     TreeMount tree;
+    uint sibling;   // where it sits among its parent's children, when it was reached as one
+    uint siblings;  // just past its parent's last child
 
     /// The pointer, in the tree's space.
     float2 pointer() { return tree.origin.zw; }
 };
 
 /// A row of a tree drawn this frame, and one of its own (not waste of an older range).
-[Rows(over: rowCount, levels: rowLevels, parent: parentOf, depth: depthOf, children: firstChild, next: nextSibling)]
+[Rows(over: rowCount, levels: rowLevels, parent: parentOf, depth: depthOf, children: firstChild, next: nextSibling,
+    parents: parentAt, most: mostParents)]
 bool rowAt(uint index, out Row row)
 {
     row.index = index;
     row.first = 0;
+    row.sibling = 0;
+    row.siblings = 0;
     row.tree = trees[0];
     uint t = owners[index];
     if (t >= treeCount)
@@ -186,15 +193,49 @@ uint parentOf(Row row)
 
 uint depthOf(Row row) { return depths[row.index]; }
 
+/// The rows with children, level by level (Rendering/Kept/LevelParents.cs): where each level's start, then the end.
+[Host] List<uint> levelParents;
+[Host] List<uint> levelStarts;
+/// The most rows with children at any level: how many workgroups a system working through children together runs.
+[Default(0)] uniform uint mostParents;
+
+/// The `g`th row with children at `level`, when there is one.
+bool parentAt(uint level, uint g, out Row row)
+{
+    uint at = levelStarts[level] + g;
+    if (at >= levelStarts[level + 1])
+    {
+        rowAt(0, row);
+        return false;
+    }
+
+    return rowAt(levelParents[at], row);
+}
+
 /// Its first child; one whose index is NoSlot when it has none.
-Row firstChild(Row parent) { return inTree(parent, firstChildren[parent.index]); }
+Row firstChild(Row parent)
+{
+    uint start = childStarts[parent.index];
+    return sibling(parent, start, start + childCounts[parent.index]);
+}
 
 /// The next sibling; one whose index is NoSlot when there is none.
-Row nextSibling(Row child) { return inTree(child, nextSiblings[child.index]); }
+Row nextSibling(Row child) { return sibling(child, child.sibling + 1, child.siblings); }
 
-/// Row `slot` of the same tree as `row`.
-Row inTree(Row row, uint slot)
+/// How many children it has, and its `k`th (counting from 0).
+uint childCount(Row parent) { return childCounts[parent.index]; }
+
+Row childAt(Row parent, uint k)
 {
-    row.index = slot == NoParent ? NoSlot : row.first + slot;
+    uint start = childStarts[parent.index];
+    return sibling(parent, start + k, start + childCounts[parent.index]);
+}
+
+/// The child at `at` of a range of `childOrder` ending at `end`, in the same tree as `row`.
+Row sibling(Row row, uint at, uint end)
+{
+    row.sibling = at;
+    row.siblings = end;
+    row.index = at < end ? row.first + childOrder[row.first + at] : NoSlot;
     return row;
 }

@@ -3,7 +3,9 @@
 // instance's primitives (expand), drawn onto the frame by the pre-pass and the ordered runs.
 void graph()
 {
+    askNaturally();
     measure();
+    placeTops();
     arrange();
     clearLayoutCheck();
     checkLayout();

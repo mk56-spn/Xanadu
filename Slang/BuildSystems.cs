@@ -20,6 +20,8 @@ namespace Xanadu.Slang;
 /// <item><c>[System(downwards)]</c>: run a tree level at a time from the top, so a parent's columns are written before its
 /// children read them; <c>[System(upwards)]</c> from the deepest level up, so children are done before their parent.
 /// Either's call in the graph becomes a loop over the levels.</item>
+/// <item><c>[System(…, together)]</c>: a workgroup of <see cref="Lanes"/> a row instead of a thread, so a row with many
+/// children shares them out (the stack's helpers sum, take the most of and walk them in order across the lanes).</item>
 /// <item><c>Children children</c>: the row's children, walked with <c>foreach (Row child in children)</c>; any row's
 /// components read and written with <c>child.Get&lt;T&gt;()</c>, <c>child.Set&lt;T&gt;(value)</c> and tested with
 /// <c>child.Has&lt;T&gt;()</c> (<see cref="RowSugar"/>).</item>
@@ -60,9 +62,13 @@ public static partial class BuildSystems
 
     private sealed record Param(Mode Mode, string Type, string Name, string? List);
 
-    internal sealed record Rows(string Function, string Over, string? Levels, string? Parent, string? Depth, string? Children, string? Next);
+    internal sealed record Rows(string Function, string Over, string? Levels, string? Parent, string? Depth, string? Children, string? Next,
+        string? Parents, string? Most);
 
-    private sealed record Declared(string Name, int Index, Walk Walk, Param[] Params, string[] With, string[] Without);
+    private sealed record Declared(string Name, int Index, Walk Walk, bool Together, Param[] Params, string[] With, string[] Without);
+
+    /// <summary>The lanes of a <c>together</c> system's workgroup, one workgroup a row; the stack declares <c>static uint lane;</c>.</summary>
+    public const int Lanes = 256;
 
     /// <summary>
     /// <paramref name="source"/> with every <c>[System]</c> lowered to a <c>[Pass]</c> after its last line; unchanged when
@@ -134,12 +140,13 @@ public static partial class BuildSystems
         return new Rows(found[0].Groups["name"].Value,
             args.TryGetValue("over", out string? over) ? over : throw new BuildProblem(found[0].Index, "[Rows] says what it runs over: over: a count."),
             args.GetValueOrDefault("levels"), args.GetValueOrDefault("parent"), args.GetValueOrDefault("depth"),
-            args.GetValueOrDefault("children"), args.GetValueOrDefault("next"));
+            args.GetValueOrDefault("children"), args.GetValueOrDefault("next"), args.GetValueOrDefault("parents"), args.GetValueOrDefault("most"));
     }
 
     private static Declared Read(Match match, Dictionary<string, List<string>> lists)
     {
         Walk walk = Walk.None;
+        bool together = false;
         List<string> with = [], without = [];
         foreach (Match attribute in SystemAttribute().Matches(match.Groups["attrs"].Value))
         {
@@ -148,6 +155,7 @@ public static partial class BuildSystems
             {
                 case "System":
                     walk = args.Contains("downwards") ? Walk.Downwards : args.Contains("upwards") ? Walk.Upwards : Walk.None;
+                    together = args.Contains("together");
                     break;
                 case "With":
                     with.AddRange(args.Select(tag => ListOf(tag, lists, match.Index)));
@@ -172,9 +180,11 @@ public static partial class BuildSystems
             parameters.Add(new Param(mode, type, name, mode is Mode.Row or Mode.Children ? null : ListOf(type, lists, match.Index)));
         }
 
+        if (together && walk == Walk.None)
+            throw new BuildProblem(match.Index, $"{match.Groups["name"].Value} works through its children together: say which way it walks the tree, [System(upwards, together)] or [System(downwards, together)].");
         if (parameters.Any(p => p.Mode == Mode.Parent) && walk != Walk.Downwards)
             throw new BuildProblem(match.Index, $"{match.Groups["name"].Value} reads its parent's columns: make it [System(downwards)], so parents are written first.");
-        return new Declared(match.Groups["name"].Value, match.Index, walk, [.. parameters], [.. with], [.. without]);
+        return new Declared(match.Groups["name"].Value, match.Index, walk, together, [.. parameters], [.. with], [.. without]);
     }
 
     /// <summary>The one list holding <paramref name="type"/>: that component's column.</summary>
@@ -211,10 +221,23 @@ public static partial class BuildSystems
     {
         var code = new StringBuilder();
         bool walks = system.Walk != Walk.None;
-        code.Append($"[Pass(over: {rows.Over})]\nvoid {system.Name}(uint index{(walks ? ", uint level" : "")})\n{{\n");
-        code.Append($"    Row row;\n    if (!{rows.Function}(index, row)) return;\n");
-        if (walks)
-            code.Append($"    if ({rows.Depth}(row) != level) return;\n");
+        string level = walks ? ", uint level" : "";
+        // Together: a workgroup for each row with children at the level, its lanes sharing out the children; lane 0
+        // writes the row's own.
+        if (system.Together)
+        {
+            if (rows.Parents is null || rows.Most is null)
+                throw new BuildProblem(system.Index, $"{system.Name} works through children together: [Rows] names parents: and most:.");
+            code.Append($"[Pass({Lanes}, groups: {rows.Most})]\nvoid {system.Name}(uint thread{level})\n{{\n    lane = thread % {Lanes};\n");
+            code.Append($"    Row row;\n    if (!{rows.Parents}(level, thread / {Lanes}, row)) return;\n    uint index = row.index;\n");
+        }
+        else
+        {
+            code.Append($"[Pass(over: {rows.Over})]\nvoid {system.Name}(uint index{level})\n{{\n");
+            code.Append($"    Row row;\n    if (!{rows.Function}(index, row)) return;\n");
+            if (walks)
+                code.Append($"    if ({rows.Depth}(row) != level) return;\n");
+        }
         foreach (string tag in system.With)
             code.Append($"    if ({tag}[index] == 0) return;\n");
         foreach (string tag in system.Without)
@@ -249,7 +272,7 @@ public static partial class BuildSystems
 
         code.Append($"    {BodyName(system.Name)}({string.Join(", ", arguments)});\n");
         foreach (Param p in system.Params.Where(p => p.Mode is Mode.Out or Mode.InOut))
-            code.Append($"    {p.List}[index] = {p.Name};\n");
+            code.Append(system.Together ? $"    if (lane == 0)\n        {p.List}[index] = {p.Name};\n" : $"    {p.List}[index] = {p.Name};\n");
         code.Append("}\n\n");
         return code.ToString();
     }

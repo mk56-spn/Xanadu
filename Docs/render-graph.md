@@ -1054,6 +1054,15 @@ the CPU a frame behind on a list that had just grown. Found on the way: a freed 
 container still laid out rows reused since; freed rows now go back to rest. Not ported: `AnchorTop`/`AnchorLeft`
 (auto-sized containers keeping an edge when they resize) and wrapped text's height (the CPU still measures it).
 
+**Made fast (2026-11-28, the user asked whether 20k items would choke it).** Measured with a throwaway hook: one thread
+per container walked its children one after another, a chain of dependent reads, so 20,000 children in one list cost
+24 ms. Now the host keeps every parent's children as one range (`childStarts`, `childCounts`, `childOrder`) and the
+rows with children per level (`levelParents`, `levelStarts`, `mostParents`); `measure` and `arrange` are `together`
+systems, a workgroup of 256 lanes for each row with children (children.slang's sums and in-order walk), and a pass
+over every row does what needs no children (`askNaturally`, `placeTops`); grids lost their local arrays. measure +
+arrange, GPU ms: 20k in one list 0.96 (was 23.7), 2,000 in one list 0.38 (3.5), 20k as 200 rows of 100 0.30 (1.8),
+the animator (600 rows, 27 levels) 0.54 (0.39: the fixed cost of a level).
+
 Next: the GPU's places and boxes become the drawn ones (`compose` reads `laidPositions`, `boxes` comes from
 `laidBoxes`), `ContainerLayoutSystem` and `UiAnchorSystem` go, and the CPU readers of boxes move onto GPU systems or
 read back.
