@@ -1070,7 +1070,7 @@ float4 shade(Canvas canvas) { return colours.gold * Circle(120).filled(); }
 - Kept state isn't there: `state` reads as zeros in `deform`.
 - Without a `deform` the host's standard vertex stage draws the effect.
 
-**Ready-made moves** (`xanadu.mesh`), on the corner itself: each a verb that
+**Ready-made moves** (`xanadu.bends`), on the corner itself: each a verb that
 moves it (`v.wave(…)`) or a copy (`v.waved(…)`), measured from the quad at
 rest so they stack in any order:
 
@@ -1096,7 +1096,8 @@ ItemVertex deform(ItemVertex v)
 
 ### 3D and 2D meshes: `xanadu.mesh`
 
-A **surface** says where each uv (0..1 across and down) sits in 3D. A **generator**
+A **surface** (`xanadu.surfaces`) says where each uv (0..1 across and down) sits in 3D; placements, the
+**camera** and the lighting terms are `xanadu.space`'s, shared with marching and scenes. A **generator**
 (a `[Pass]` calling `pool.grid`) builds it into the **pool** (`Meshes`): pages of
 128 corners and 128 triangles. One mesh draw (`[MeshDraw]`, below) shows every
 page, a page a workgroup, and places its corners through a **camera**

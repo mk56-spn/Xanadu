@@ -1,4 +1,4 @@
-// Library tour: the 2D corner moves for deform (xanadu.mesh): wave, twist, bulge, squash, sway,
+// Library tour: the 2D corner moves for deform (xanadu.bends): wave, twist, bulge, squash, sway,
 // shake, jitter, tilt, page curl. One draw of nine copies, each a grid of its own: a copy is
 // moved to its own place first, then bent as if it were the whole quad.
 import xanadu;

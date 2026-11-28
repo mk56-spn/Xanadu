@@ -6,6 +6,8 @@
 - Done: defaults. `[Pass(over: n)]` is 64 threads, `[Pixels]` / `[Pixels(over: x)]` 8 × 8 tiles, `[Draw(shade: f)]` one
   cell, `[MeshDraw(shade: f)]` 128 corners and triangles; `counts: pool` reads a mesh pool page (17 `parts()` gone).
 - Done 2026-11-28: slice 4, `Meshes` ships `restart` and `bounds` as block passes (`pool.restart()`, `pool.bounds()`).
+- Done 2026-11-28: slice 5's `mesh` part. `space` (turns, `Placement3`, `Camera`, `SurfacePoint`, `lights.`), `surfaces`,
+  `bends` and `mesh` (pool, mesh draws, shapes). `lights` went to `space`, not `light`: `march` needs it and `light` imports `mesh`.
 - Keep: named colours (for beginners), `[Precise]` / `[Compact]` (a cheap format knob, nobody needs it yet).
 
 

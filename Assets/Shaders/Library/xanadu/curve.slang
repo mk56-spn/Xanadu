@@ -7,7 +7,7 @@ import xanadu.stage;
 import xanadu.shape;
 
 /// A path in 2D: where it is `t` (0..1) along, and which way it heads. A curve spins into a
-/// solid (curve.lathed(), xanadu.mesh) or stands up as a wall (curve.extruded(depth)).
+/// solid (curve.lathed(), xanadu.surfaces) or stands up as a wall (curve.extruded(depth)).
 public interface ICurve2
 {
     /// The point `t` (0..1) along it.
@@ -47,7 +47,7 @@ public struct Bezier : ICurve2
 }
 
 /// A path through 3D: where it is `t` (0..1) along, and which way it heads. Anything that is one
-/// gives a tube or a ribbon along it (xanadu.mesh): spine.tube(radius), spine.ribbon(width).
+/// gives a tube or a ribbon along it (xanadu.surfaces): spine.tube(radius), spine.ribbon(width).
 public interface ICurve3
 {
     /// The point `t` (0..1) along it.

@@ -6,8 +6,9 @@
 // (colour, paint), clock, Clip and Keys (anim), the noises (Perlin, Simplex, ValueNoise, Worley; noise),
 // pictures and their filters (filter). Everything else is under its own name: colours., sdf., anchor.,
 // ease., eases., blend., gradient., pattern., sprite., noise., filter., pictures., tonemap., shaping., complex.,
-// steps. (Step), looks. and beats. (with the Lightning and Sunburst shapes), 3D from the grid:
-// surfaces, Camera, lights. and mesh. (mesh), 3D by marching: Ray, Ball, Span, Bounds, Frustum, Melt, Hit (march),
+// steps. (Step), looks. and beats. (with the Lightning and Sunburst shapes), what all 3D shares:
+// Placement3, Camera, SurfacePoint and lights. (space), 3D surfaces (surfaces), deform's corner moves
+// (bends), mesh pools and mesh draws: Meshes, MeshPart and mesh. (mesh), 3D by marching: Ray, Ball, Span, Bounds, Frustum, Melt, Hit (march),
 // 3D scenes of solids recorded in a BUILD pass and shot in TRACE: Solid (Block, Orb, Plane, Pillar, Pill, Hoop, Cone),
 // Scene, scene.shot, scene.shoot and scene.shadows (scene), what 3D producers and the lighting share:
 // Material, Lighting, Surface, Visibility, Seen, makers and IShadows (light),
@@ -33,6 +34,9 @@ __exported import xanadu.noise;
 __exported import xanadu.filter;
 __exported import xanadu.steps;
 __exported import xanadu.looks;
+__exported import xanadu.space;
+__exported import xanadu.surfaces;
+__exported import xanadu.bends;
 __exported import xanadu.mesh;
 __exported import xanadu.march;
 __exported import xanadu.light;

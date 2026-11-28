@@ -9,7 +9,7 @@ import xanadu;
 Camera camera(float s) { return Camera(1600 * s, 1100 * s); }
 
 /// Where uv is on bottle `b`, in the preview's pixels, and (`normal`) which way it faces there.
-/// The figure-8 Klein bottle of xanadu.mesh's Klein, with its normal from the formula's own
+/// The figure-8 Klein bottle of xanadu.surfaces's Klein, with its normal from the formula's own
 /// derivatives rather than four more points, and the bottle's turn from the matrix STEP made.
 float3 bottleAt(Bottle b, float2 uv, float s, out float3 normal)
 {

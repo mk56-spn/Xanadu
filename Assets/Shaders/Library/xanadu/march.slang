@@ -26,7 +26,7 @@
 module march;
 import xanadu.math;
 import xanadu.colour;
-import xanadu.mesh;
+import xanadu.space;
 
 /// A ray: where it starts and the way it goes (normalised).
 public struct Ray

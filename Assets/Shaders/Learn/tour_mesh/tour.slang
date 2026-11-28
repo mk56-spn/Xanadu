@@ -1,4 +1,4 @@
-// Library tour: every surface in xanadu.mesh, built into the mesh pool (Docs/render-graph.md
+// Library tour: every surface in xanadu.surfaces, built into the mesh pool (Docs/render-graph.md
 // "The mesh pool"). Shapes that only turn are built once into [Cached] pages and turned live by the
 // draw; the three whose shape moves (a waving sheet, travelling terrain, a lumpy ball) are
 // rebuilt each frame into plain pages. Each draw is one counted draw, a page a copy.

@@ -44,7 +44,7 @@ module scene;
 import xanadu.stage;
 import xanadu.math;
 import xanadu.colour;
-import xanadu.mesh;
+import xanadu.space;
 import xanadu.march;
 import xanadu.light;
 

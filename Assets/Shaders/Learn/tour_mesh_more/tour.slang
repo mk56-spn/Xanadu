@@ -1,4 +1,4 @@
-// Library tour: more 3D from xanadu.mesh, built into the mesh pool: tubes along a spline and a
+// Library tour: more 3D from xanadu.surfaces, built into the mesh pool: tubes along a spline and a
 // helix, superquadrics from cube to star, a Bézier patch, two morphs, and a 2D spline on a
 // flat sheet. Shapes that only turn are built once ([Cached]); the morphs change shape every
 // frame, so they are rebuilt each frame into plain pages.

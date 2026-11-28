@@ -1,4 +1,4 @@
-// A card that folds into a ball on every beat and springs back flat (xanadu.mesh morphed,
+// A card that folds into a ball on every beat and springs back flat (xanadu.surfaces morphed,
 // beats.bounce). Its shape changes every frame, so it is rebuilt into the mesh pool each frame
 // and drawn by one counted draw. Play the shader tool's timeline to see it move: it runs on
 // the beat, as it would in a level.
