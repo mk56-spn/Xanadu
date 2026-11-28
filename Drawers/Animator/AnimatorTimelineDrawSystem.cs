@@ -67,8 +67,7 @@ public sealed class AnimatorTimelineDrawSystem(IRectCanvas canvas, Handle target
             _painter = new TimelinePainter(canvas, target, stack);
             Draw(session, model);
             stack.Send();
-            stack.Show(true);
-        }
+            }
     }
 
     private void DrawRestNote(AnimatorUi ui)
@@ -104,7 +103,8 @@ public sealed class AnimatorTimelineDrawSystem(IRectCanvas canvas, Handle target
         if (session.TryGetComponent(out UiMarqueeBox box) && box.Active &&
             model.BoxOnScreen(box.Bounds) is { } onScreen)
         {
-            CanvasMarquee.Draw(canvas, target, onScreen);
+            _painter.Rect(onScreen, CanvasMarquee.FillColor);
+            _painter.Rect(onScreen, CanvasMarquee.BorderColor, 1f);
         }
     }
 
@@ -116,11 +116,8 @@ public sealed class AnimatorTimelineDrawSystem(IRectCanvas canvas, Handle target
 
         Rect2 bar = model.RowBar;
         ScrollSlider slider = model.RowSlider;
-        canvas.DrawRect(target, bar, RowEven);
-        canvas.DrawRect(
-            target,
-            new Rect2(bar.Position.X, slider.ThumbStart(model.RowValue), bar.Size.X, slider.ThumbLength),
-            dragging ? Text : Tick);
+        _painter.Rect(bar, RowEven);
+        _painter.Rect(new Rect2(bar.Position.X, slider.ThumbStart(model.RowValue), bar.Size.X, slider.ThumbLength), dragging ? Text : Tick);
     }
 
     /// <summary>The scrollbar along time under the rows, only while zoomed in past the whole clip.</summary>
@@ -133,26 +130,17 @@ public sealed class AnimatorTimelineDrawSystem(IRectCanvas canvas, Handle target
         double duration = model.Clip.Duration * 1000.0;
         Rect2 bar = timeBar.Bar;
         ScrollSlider slider = timeBar.Slider(model.Axis, duration);
-        canvas.DrawRect(target, bar, RowEven);
-        canvas.DrawRect(
-            target,
-            new Rect2(slider.ThumbStart(TimelineTimeBar.Value(model.Axis, duration)), bar.Position.Y, slider.ThumbLength, bar.Size.Y),
+        _painter.Rect(bar, RowEven);
+        _painter.Rect(new Rect2(slider.ThumbStart(TimelineTimeBar.Value(model.Axis, duration)), bar.Position.Y, slider.ThumbLength, bar.Size.Y),
             dragging ? Text : Tick);
     }
 
     private void DrawRuler(AnimatorTimelineModel model)
     {
         Rect2 ruler = model.Ruler;
-        canvas.DrawRect(target, model.RulerBand, RulerBackground);
+        _painter.Rect(model.RulerBand, RulerBackground);
         if (model.Clip.Loop)
-        {
-            float startX = model.XForSeconds(model.Clip.LoopStart);
-            float endX = model.XForSeconds(model.Clip.LoopEnd);
-            canvas.DrawRect(
-                target,
-                new Rect2(startX, ruler.Position.Y, Math.Max(1f, endX - startX), ruler.Size.Y),
-                LoopBand);
-        }
+            _painter.Held(model.Clip.LoopStart * 1000.0, model.Clip.LoopEnd * 1000.0, ruler.Position.Y, ruler.End.Y, LoopBand, 1f);
 
         TimelinePainter painter = _painter;
         List<TimelineTick> ticks = model.Ticks();
@@ -196,7 +184,7 @@ public sealed class AnimatorTimelineDrawSystem(IRectCanvas canvas, Handle target
                     ? track.IsChannel ? RowSelectedChannel : RowSelected
                     : RowSelectedExtra
                 : screenRow % 2 == 0 ? RowEven : RowOdd;
-            canvas.DrawRect(target, row, background);
+            _painter.Rect(row, background);
 
             string label;
             float labelX = model.Labels.Position.X + 6 + model.Depth(track) * 12;
@@ -233,7 +221,7 @@ public sealed class AnimatorTimelineDrawSystem(IRectCanvas canvas, Handle target
 
         // Over the stripes, under the keys.
         DrawGridLines(model);
-        AnimatorOverrideBars.Draw(canvas, target, model, _selectedOverride);
+        AnimatorOverrideBars.Draw(canvas, target, _painter, model, _selectedOverride);
         for (int screenRow = 0; screenRow < model.LastRow - model.FirstRow; screenRow++)
             DrawKeys(model, selection, model.Tracks[model.FirstRow + screenRow], model.RowRect(screenRow));
     }
@@ -340,8 +328,8 @@ public sealed class AnimatorTimelineDrawSystem(IRectCanvas canvas, Handle target
         _painter.Line(model.Clip.LoopStart * 1000.0, top, bottom, LoopLine);
         _painter.Line(model.Clip.LoopEnd * 1000.0, top, bottom, LoopLine);
         float tabTop = model.Ruler.End.Y - AnimatorTimelineModel.LoopTabHeight;
-        canvas.DrawRect(target, new Rect2(startX - 4, tabTop, 8, AnimatorTimelineModel.LoopTabHeight), LoopLine);
-        canvas.DrawRect(target, new Rect2(endX - 4, tabTop, 8, AnimatorTimelineModel.LoopTabHeight), LoopLine);
+        _painter.TimeRect(model.Clip.LoopStart * 1000.0, model.Clip.LoopStart * 1000.0, tabTop, tabTop + AnimatorTimelineModel.LoopTabHeight, LoopLine, -4, 4);
+        _painter.TimeRect(model.Clip.LoopEnd * 1000.0, model.Clip.LoopEnd * 1000.0, tabTop, tabTop + AnimatorTimelineModel.LoopTabHeight, LoopLine, -4, 4);
     }
 
     /// <summary>
@@ -360,8 +348,8 @@ public sealed class AnimatorTimelineDrawSystem(IRectCanvas canvas, Handle target
 
             Color color = i == selected ? EventSelected : EventColor;
             _painter.Line(item.Time * 1000.0, ruler.End.Y, model.RowsBottom, EventLine);
-            canvas.DrawRect(target, new Rect2(x - 1, ruler.Position.Y, 2, ruler.Size.Y), color);
-            canvas.DrawRect(target, new Rect2(x + 1, ruler.Position.Y, 8, 7), color);
+            _painter.TimeRect(item.Time * 1000.0, item.Time * 1000.0, ruler.Position.Y, ruler.End.Y, color, -1, 1);
+            _painter.TimeRect(item.Time * 1000.0, item.Time * 1000.0, ruler.Position.Y, ruler.Position.Y + 7, color, 1, 9);
             if (x + 4 + 60 <= ruler.End.X)
             {
                 canvas.DrawTextStyledLeft(target, new Rect2(x + 4, ruler.Position.Y + 12, 90, 12),

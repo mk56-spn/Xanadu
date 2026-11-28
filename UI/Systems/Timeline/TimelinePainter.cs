@@ -134,6 +134,53 @@ public readonly struct TimelinePainter(IRectCanvas canvas, Handle target, Timeli
         stack.Add(new TimelineMark(new Vector4((float)fromMs, (float)toMs, row.Position.Y + inset, row.End.Y - inset),
             TimelineStack.Plain(color), default, TimelineMark.Bar, 0, 0, 0));
 
+    /// <summary>A rect in pixels, filled, or only its edge <paramref name="outline"/> thick.</summary>
+    public void Rect(Rect2 area, Color color, float outline = 0f) =>
+        stack.Add(new TimelineMark(new Vector4(area.Position.X, area.End.X, area.Position.Y, area.End.Y), TimelineStack.Plain(color), default,
+            TimelineMark.Bar, 0, TimelineMark.Pixels | (outline > 0 ? TimelineMark.Outline : 0), outline));
+
+    /// <summary>A rect in pixels shading from <paramref name="top"/> to <paramref name="bottom"/>.</summary>
+    public void Gradient(Rect2 area, Color top, Color bottom) =>
+        stack.Add(new TimelineMark(new Vector4(area.Position.X, area.End.X, area.Position.Y, area.End.Y), TimelineStack.Plain(top),
+            TimelineStack.Plain(bottom), TimelineMark.Gradient, 0, TimelineMark.Pixels, 0));
+
+    /// <summary>
+    /// A rect between two times (cut at the axis's ends), <paramref name="left"/> and <paramref name="right"/> pixels
+    /// added to its ends: a flag beside a time is <c>TimeRect(t, t, …, 1, 9)</c>.
+    /// </summary>
+    public void TimeRect(double fromMs, double toMs, float top, float bottom, Color color, float left = 0f, float right = 0f, float outline = 0f) =>
+        stack.Add(new TimelineMark(new Vector4((float)fromMs, (float)toMs, top, bottom), TimelineStack.Plain(color), new Vector4(left, right, 0, 0),
+            TimelineMark.Bar, 0, outline > 0 ? TimelineMark.Outline : 0, outline));
+
+    /// <summary>
+    /// A bar between two times at least <paramref name="minWidth"/> pixels wide (widened about its middle), cut at the
+    /// axis's ends; with <paramref name="grip"/>, only that many pixels at its start (<paramref name="end"/> false) or end.
+    /// </summary>
+    public void Held(double fromMs, double toMs, float top, float bottom, Color color, float minWidth, float grip = 0f, bool end = false) =>
+        stack.Add(new TimelineMark(new Vector4((float)fromMs, (float)toMs, top, bottom), TimelineStack.Plain(color), new Vector4(0, 0, minWidth, 0),
+            TimelineMark.Bar, 0, grip <= 0 ? 0 : end ? TimelineMark.EdgeEnd : TimelineMark.EdgeStart, grip));
+
+    /// <summary>A disc at a time (<paramref name="shift"/> pixels across from it), centred <paramref name="y"/> down, or a ring <paramref name="ring"/> thick.</summary>
+    public void Circle(double ms, float y, float radius, Color color, float ring = 0f, float shift = 0f) =>
+        stack.Add(new TimelineMark(new Vector4((float)ms, (float)ms, y, y), TimelineStack.Plain(color), new Vector4(ring, shift, 0, 0),
+            TimelineMark.KeyCircle, 0, ring > 0 ? TimelineMark.Outline : 0, radius));
+
+    /// <summary>A diamond at a time, centred <paramref name="y"/> down, its corners <paramref name="radius"/> out.</summary>
+    public void Diamond(double ms, float y, float radius, Color color) =>
+        stack.Add(new TimelineMark(new Vector4((float)ms, (float)ms, y, y), TimelineStack.Plain(color), default, TimelineMark.KeyDiamond, 0, 0, radius));
+
+    /// <summary>A filled polygon, its corners in pixels from an anchor at a time (or at <paramref name="ms"/> pixels when <paramref name="pixels"/>) and <paramref name="y"/> down.</summary>
+    public void Polygon(double ms, float y, ReadOnlySpan<Vector2> corners, Color color, bool pixels = false)
+    {
+        if (corners.Length < 3)
+            return;
+        stack.Add(new TimelineMark(new Vector4((float)ms, 0, y, corners.Length), TimelineStack.Plain(color), default,
+            TimelineMark.Polygon, stack.Points(corners), pixels ? TimelineMark.Pixels : 0, 0));
+    }
+
+    /// <summary>The time under a pixel across, for parts a tool still places by pixel (text).</summary>
+    public double TimeAt(float x) => stack.Axis.TimeAt(x);
+
     private void Band(Rect2 row, double fromMs, double toMs, uint kind, uint curve, Color color, Color? reverse) =>
         stack.Add(new TimelineMark(new Vector4((float)fromMs, (float)toMs, row.Position.Y, row.End.Y), TimelineStack.Plain(color),
             TimelineStack.Plain(reverse ?? color), kind, curve, 0, 0));

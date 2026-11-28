@@ -2,6 +2,7 @@ using Xanadu.Core.Theme;
 using Xanadu.Model.Animation;
 using Xanadu.Model.Animator;
 using Xanadu.Ui.Systems.Canvas;
+using Xanadu.Ui.Systems.Timeline;
 
 namespace Xanadu.Drawers.Animator;
 
@@ -15,7 +16,7 @@ public static class AnimatorOverrideBars
     /// <summary>The narrowest a bar is drawn, so even a very short override shows and can be grabbed.</summary>
     private const float MinWidth = GripWidth * 2 + 4f;
 
-    public static void Draw(IRectCanvas canvas, Handle target, AnimatorTimelineModel model, RigLimbTarget? selected)
+    public static void Draw(IRectCanvas canvas, Handle target, TimelinePainter painter, AnimatorTimelineModel model, RigLimbTarget? selected)
     {
         for (int screenRow = 0; screenRow < model.LastRow - model.FirstRow; screenRow++)
         {
@@ -27,7 +28,7 @@ public static class AnimatorOverrideBars
             foreach (RigLimbTarget item in model.Clip.Targets)
             {
                 if (item.BoneId == track.Id)
-                    DrawBar(canvas, target, model, row, item, ReferenceEquals(item, selected));
+                    DrawBar(canvas, target, painter, model, row, item, ReferenceEquals(item, selected));
             }
         }
     }
@@ -35,6 +36,7 @@ public static class AnimatorOverrideBars
     private static void DrawBar(
         IRectCanvas canvas,
         Handle target,
+        TimelinePainter painter,
         AnimatorTimelineModel model,
         Rect2 row,
         RigLimbTarget item,
@@ -56,9 +58,10 @@ public static class AnimatorOverrideBars
 
         Color color = item.Shape == RigTargetShape.Spot ? Palette.Lime : Palette.Violet;
         var bar = new Rect2(left, row.Position.Y + Inset, right - left, row.Size.Y - Inset * 2);
-        canvas.DrawRect(target, bar, new Color(color, selected ? 0.55f : 0.3f));
-        canvas.DrawRect(target, new Rect2(bar.Position, new Vector2(GripWidth, bar.Size.Y)), color);
-        canvas.DrawRect(target, new Rect2(bar.End.X - GripWidth, bar.Position.Y, GripWidth, bar.Size.Y), color);
+        double from = item.From * 1000.0, to = item.To * 1000.0;
+        painter.Held(from, to, bar.Position.Y, bar.End.Y, new Color(color, selected ? 0.55f : 0.3f), MinWidth);
+        painter.Held(from, to, bar.Position.Y, bar.End.Y, color, MinWidth, GripWidth);
+        painter.Held(from, to, bar.Position.Y, bar.End.Y, color, MinWidth, GripWidth, end: true);
         if (bar.Size.X > GripWidth * 2 + 40f)
         {
             canvas.DrawTextStyledLeft(

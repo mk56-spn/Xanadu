@@ -7,16 +7,22 @@ import xanadu;
 /// One thing drawn on a timeline: where it runs in time and down the panel, its colours and its kind.
 struct Mark
 {
-    float4 place;   // from ms, to ms, top, bottom (pixels, the panel's space)
+    float4 place;   // from, to (ms, or pixels when PIXELS), top, bottom (pixels, the panel's space); a polygon's
+                    // anchor across, unused, its anchor down, its corners
     float4 colour;
-    float4 other;   // a band's colour where it runs backwards; a playhead's tab size in x
-    uint4 look;     // kind, its curve's first sample in `curves`, flags, width or radius (float bits)
+    float4 other;   // a band's colour where it runs backwards; a playhead's tab size in x; a bar's pixels added to
+                    // its ends in x and y (in time); a gradient's colour at its bottom; a key's ring thickness in x and
+                    // its shift across (pixels) in y
+    uint4 look;     // kind, its curve's first sample in `curves` (a polygon's first corner in `points`), flags, width
+                    // or radius, or an outline's thickness (float bits)
 };
 
 static const uint LINE = 0, PLAYHEAD = 1, KEY_SQUARE = 2, KEY_DIAMOND = 3, KEY_CIRCLE = 4, BAND = 5, STEP_BAND = 6,
-    BAR = 7, HAIRLINE = 8;
-/// A line held to the axis's ends rather than left off it.
-static const uint CLAMPED = 1;
+    BAR = 7, HAIRLINE = 8, GRADIENT = 9, POLYGON = 10;
+/// A line held to the axis's ends rather than left off it; across in pixels, not time; only its edge, `width` thick.
+static const uint CLAMPED = 1, PIXELS = 2, OUTLINE = 4;
+/// Only a bar's first, or last, `width` pixels: the grips at its ends.
+static const uint EDGE_START = 8, EDGE_END = 16;
 
 /// Samples of a band's curve, its whole span evenly.
 static const uint SAMPLES = 49;
@@ -26,6 +32,8 @@ static const float ROW_PADDING = 4, HAIR_HALF = 0.75, MIN_SHAPE = 12, STEP_TICK 
 [Host] List<Mark> marks;
 /// Each band's speed over its span at SAMPLES even steps, over its peak (1 the fastest): negative where it runs back.
 [Host] List<float> curves;
+/// Polygons' corners, from their anchor, in pixels.
+[Host] List<float2> points;
 
 [Default(0)] uniform int markCount;
 /// The panel: where its top left is, and its size, in the pixels the marks are in.
@@ -36,6 +44,23 @@ uniform float2 origin;
 
 /// The pixel x of a time; off the axis's ends outside the window.
 float xOf(float ms) { return axis.z + (ms - axis.x) / max(axis.y - axis.x, 1e-6) * (axis.w - axis.z); }
+
+/// A mark's ends across: in pixels as given, or its times placed, with any pixels added on.
+float2 across(Mark m)
+{
+    if ((m.look.z & PIXELS) != 0)
+        return m.place.xy;
+    float2 x = float2(xOf(m.place.x), xOf(m.place.y)) + m.other.xy;
+    // A bar is never narrower than `other.z` pixels, widened about its middle, so a short one still shows.
+    if (m.look.x == BAR && x.y - x.x < m.other.z)
+        x = (x.x + x.y) * 0.5 + float2(-0.5, 0.5) * m.other.z;
+    float w = widthOf(m);
+    if ((m.look.z & EDGE_START) != 0)
+        x.y = x.x + w;
+    if ((m.look.z & EDGE_END) != 0)
+        x.x = x.y - w;
+    return x;
+}
 
 /// Whether a time is in the window, a little either side for times that round onto its ends.
 bool shows(float ms) { return ms >= axis.x - 1 && ms <= axis.y + 1; }
@@ -64,11 +89,45 @@ float4 extent(Mark m)
     {
         if (!shows(m.place.x))
             return float4(0, 0, 0, 0);
-        float2 c = float2(xOf(m.place.x), (top + bottom) * 0.5);
-        return float4(c - w - 1, c + w + 1);
+        float2 c = float2(xOf(m.place.x) + m.other.y, (top + bottom) * 0.5);
+        float reach = w + max(m.other.x, 0) + 1;
+        return float4(c - reach, c + reach);
+    }
+    if (kind == POLYGON)
+    {
+        float2 anchor = float2((m.look.z & PIXELS) != 0 ? m.place.x : xOf(m.place.x), m.place.z), lo = 1e9, hi = -1e9;
+        for (uint k = 0; k < uint(m.place.w); k++)
+        {
+            lo = min(lo, points[m.look.y + k]);
+            hi = max(hi, points[m.look.y + k]);
+        }
+        return float4(anchor + lo - 1, anchor + hi + 1);
+    }
+    if (kind == BAR || kind == GRADIENT)
+    {
+        float2 x = across(m);
+        if ((m.look.z & PIXELS) == 0)
+            x = float2(max(x.x, axis.z), min(x.y, axis.w));
+        return x.y > x.x ? float4(x.x, top, x.y, bottom) : float4(0, 0, 0, 0);
     }
     float from = max(xOf(m.place.x), axis.z), to = min(xOf(m.place.y), axis.w);
     return to > from ? float4(from, top, to, bottom) : float4(0, 0, 0, 0);
+}
+
+/// How far inside a polygon a point is, in pixels (negative outside), its corners from `first` on.
+float insidePolygon(float2 p, uint first, uint count)
+{
+    float d = 1e9;
+    bool inside = false;
+    for (uint k = 0, j = count - 1; k < count; j = k++)
+    {
+        float2 a = points[first + j], b = points[first + k], e = b - a, w = p - a;
+        float2 q = w - e * saturate(dot(w, e) / max(dot(e, e), 1e-9));
+        d = min(d, length(q));
+        if ((a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) / (b.y - a.y) * e.x)
+            inside = !inside;
+    }
+    return inside ? d : -d;
 }
 
 /// Mark `copy`'s quad, round what it covers; `local` is the pixel in the marks' space.
@@ -116,14 +175,24 @@ float4 markLook(ItemInput i)
     }
     else if (kind <= KEY_CIRCLE)
     {
-        float2 d = abs(px - float2(xOf(m.place.x), middle));
+        float2 d = abs(px - float2(xOf(m.place.x) + m.other.y, middle));
         float edge = kind == KEY_SQUARE ? max(d.x, d.y) : kind == KEY_DIAMOND ? (d.x + d.y) * 0.70710678 : length(d);
         float r = kind == KEY_DIAMOND ? w * 0.70710678 : w;
-        cover = saturate(r - edge + 0.5);
+        cover = (m.look.z & OUTLINE) != 0 ? saturate(m.other.x * 0.5 + 0.5 - abs(r - edge)) : saturate(r - edge + 0.5);
     }
-    else if (kind == BAR)
+    else if (kind == BAR || kind == GRADIENT)
     {
-        cover = barCover(px, xOf(m.place.x), xOf(m.place.y), top, bottom);
+        float2 x = across(m);
+        cover = barCover(px, x.x, x.y, top, bottom);
+        if ((m.look.z & OUTLINE) != 0)
+            cover = min(cover, 1 - barCover(px, x.x + w, x.y - w, top + w, bottom - w));
+        if (kind == GRADIENT)
+            c = lerp(m.colour, m.other, saturate((px.y - top) / max(bottom - top, 1)));
+    }
+    else if (kind == POLYGON)
+    {
+        float2 anchor = float2((m.look.z & PIXELS) != 0 ? m.place.x : xOf(m.place.x), m.place.z);
+        cover = saturate(insidePolygon(px - anchor, m.look.y, uint(m.place.w)) + 0.5);
     }
     else
     {

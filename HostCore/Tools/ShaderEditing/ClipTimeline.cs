@@ -351,14 +351,16 @@ internal sealed class ClipTimeline : IDisposable
             return;
 
         var painter = new TimelinePainter(canvas, item, stack);
-        canvas.DrawRect(item, _area, Back);
+        TimelineAxis axis = Axis;
+        stack.Begin(item, _area, axis);
+        painter.Rect(_area, Back);
         Rect2 ruler = Ruler;
-        canvas.DrawRect(item, new Rect2(_area.Position, new Vector2(_area.Size.X, RulerHeight)), RulerBack);
+        painter.Rect(new Rect2(_area.Position, new Vector2(_area.Size.X, RulerHeight)), RulerBack);
 
         if (Scrubs)
         {
             Rect2 button = PlayButton;
-            canvas.DrawRect(item, button, _playing ? UiRole.Primary : UiRole.Chosen);
+            painter.Rect(button, _playing ? UiRole.Primary : UiRole.Chosen);
             canvas.DrawTextStyled(item, button, _playing ? "pause" : "play", UiRole.TextBright, 12);
         }
         else
@@ -370,11 +372,10 @@ internal sealed class ClipTimeline : IDisposable
         {
             canvas.DrawTextStyledLeft(item, new Rect2(ruler.Position.X + 8, _area.Position.Y + RulerHeight + 6, ruler.Size.X, RowHeight),
                 "No clips in the code yet. Make one: Clip pop = clock.looped(2).clip(0.2, 0.6);", UiRole.TextMuted, 13);
+            stack.Send();
             return;
         }
 
-        TimelineAxis axis = Axis;
-        stack.Begin(item, _area, axis);
         List<TimelineTick> ticks = TimelineTicks.Seconds(axis, 56, 10, "s");
         painter.RulerTicks(axis, ruler, ticks, TimelineRulerLook.TwoLevel(
             new TimelineTickLook(10, UiRole.Edge), new TimelineTickLook(4, UiRole.EdgeSubtle)));
@@ -412,13 +413,12 @@ internal sealed class ClipTimeline : IDisposable
         if (lanes.HasBar)
         {
             ScrollSlider slider = lanes.Slider;
-            canvas.DrawRect(item, lanes.Bar, UiRole.Inset);
-            canvas.DrawRect(item, new Rect2(lanes.Bar.Position.X, slider.ThumbStart(lanes.Value), lanes.Bar.Size.X, slider.ThumbLength), UiRole.Edge);
+            painter.Rect(lanes.Bar, UiRole.Inset);
+            painter.Rect(new Rect2(lanes.Bar.Position.X, slider.ThumbStart(lanes.Value), lanes.Bar.Size.X, slider.ThumbLength), UiRole.Edge);
         }
 
         painter.Playhead(axis, NowMs, ruler.Position.Y + 4, lanes.Body.End.Y, UiRole.TextBright);
         stack.Send();
-        stack.Show(true);
     }
 
     public void Dispose()
