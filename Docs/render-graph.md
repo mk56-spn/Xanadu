@@ -288,6 +288,29 @@ void graph() { …; field.spread(fade, amount); }   // its pass, run on this dec
 - Shipped: `Field` (`xanadu.field`), `Events<T>`, `Pool<T>` and `Commands` (`xanadu.store`), `Trails`
   (`xanadu.particles`), `Meshes` (`xanadu.mesh`). `Lab/particles` runs on Field, Pool, Events and Trails.
 
+### Blocks, the full language (agreed 2026-11-28, stages A–D)
+
+The plan that takes every block special case out of C#. The device layer made lists pointers, so binding is free and
+the bookkeeping list that packs bundle counts has no job left. Each stage is committed alone, with the Slang suite and
+a shot of the labs it touches.
+
+- **A: blocks hold blocks.** A part may be a block, sized from the outer block's sizes: `Slots(n) places;`,
+  `[Copies] Gathered<uint>(n) alive;`. Laying out is recursive: nested lists are named by their path
+  (`sparks_places_free`), structs built inside out, `[Copies]` follows the path to its count, `[Cached]` asks every part
+  down. `Slots` (`[Size(n)] List<uint> free; Stored<uint> count`) and `Gathered<T>` (`[Size(n)] List<T> items;
+  [Copies] Stored<uint> count`) become library blocks; `Pool<T>` is `things` + `Slots` + `Gathered<uint>`.
+  Deleted: `BundleKinds`, the bookkeeping list, `Slots`/`Gathered` in every regex and message, the bundle branch of
+  `BuildBlocks.Lay`.
+- **B: passes take several blocks.** `[Pass(over: pool.n)] void blow<T : IMoving>(uint i, Pool<T> pool, Field wind)`.
+  Two call forms, both kept: `sparks.blow(wind)` (first block in front) and `particles.blow(sparks, wind)`. `over:` names
+  any block argument's sizes. The generated entry hands each block argument its laid lists.
+- **C: generic passes.** T comes from the stack's declaration (`Pool<Spark> sparks;`); the generated entry calls
+  `blow<Spark>(…)` and Slang does the rest. `Pool<T>` ships `bear` / `retire`, so `fountain`, `particles` and
+  `bvh_sparks` lose their hand-written copies.
+- **D: schedules take blocks and passes.** `[Schedule] void rebuild(Meshes pool, pass claim, pass make) {
+  pool.restart(); claim(); make(); pool.bounds(); }`, called `pool.rebuild(claim, make)`. A `pass` argument is one of the
+  stack's own passes, substituted by name before the schedule expands (no fixed hook names).
+
 ## Systems
 
 A stack whose lists are rows of components writes passes as ECS systems (`Slang/BuildSystems.cs`, lowered to plain
