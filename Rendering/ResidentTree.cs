@@ -70,6 +70,12 @@ internal sealed class HostResidentTree(CanvasTree canvas) : IResidentTree
 
     public bool TryLaid(int slot, out Vector4 box, out Vector2 position) =>
         Laid.TryGet(slot, out box, out position) & HeldSince(slot, Laid.Frame);
+
+    public bool TryPointed(int slot, out ResidentPointer pointer, out Vector2 tested)
+    {
+        tested = Laid.Tested;
+        return Laid.TryGet(slot, out pointer) & HeldSince(slot, Laid.Frame);
+    }
     public readonly SentPointers Sent = new();
 
     public CanvasItem? ItemAt(int slot) => _items[slot];

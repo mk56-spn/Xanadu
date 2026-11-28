@@ -959,8 +959,8 @@ everything is** onto the canvas stack, so the CPU's UI keeps its logic and state
   flags; it now goes again empty.
 - **Tests:** headless runs have no GPU, so `GpuAnswer.Over(store, at, entity)` stands for it; paint-order and
   geometry tests of the old CPU hit test were deleted (that is the GPU's now, covered by the visual tests).
-- **Not yet:** other systems still do their own CPU geometry tests (`InputSystem.IsClippedOut` in the colour picker,
-  colour drag, value-field reset, tree overlay inspect); they move with layout.
+- **Not yet** then: other systems still did their own CPU geometry tests (`InputSystem.IsClippedOut` in the colour
+  picker, colour drag, value-field reset, tree overlay inspect); moved in step 7.
 
 ### Step 1 of the ECS shape: columns and systems (done 2026-11-27)
 
@@ -1092,6 +1092,30 @@ The GPU's layout is the only one. `ContainerLayoutSystem` and `UiAnchorSystem` a
 - **Headless tests** have no GPU, so `Laid` stays what the UI asked for: 71 UI tests that needed layout or built
   drawn entities by hand were deleted (the rule for broken tests). The visual suite passes but for the three known
   failures; its helpers read `Laid`.
+
+### Step 7: the pointer on the GPU (2026-11-28)
+
+The user's ask: "move the pointer to the GPU". Controls no longer work out on the CPU whether the pointer is over them
+or where in them it is; the GPU answers beside the hit test.
+
+- **`pointAt`** (hits.slang), a system over every row: the pointer taken back into the row's own space through its
+  place in the tree (turns, scales, tweens), as a fraction of its laid box; how that fraction moves per unit the
+  pointer moves along x and y; whether the row draws; and what its clipping ancestors leave of the tree's space.
+  `pointerIns` is `[Reported]` with the layout and comes back the same way (`ResidentLaid`, the pointer tested kept
+  with it).
+- **`PointerIn`** on every UI node (made with `Laid`): `Over(pointer)` (in the box, drawn, not cut away) and
+  `At(pointer)`. The fraction is a straight line in the pointer, so `At` carries the GPU's answer to where the pointer
+  is now: a drag follows the pointer with no lag, even off the box, though the answer is a few frames old. Nothing is
+  over until the GPU first answers.
+- **Moved onto it:** slider (press, reset, drag), colour picker (which part, and where in it), value-field reset,
+  colour drag targets, the wheel's scroll target, the tree overlay's pick, the editor's view bar and "is a panel under
+  the pointer", the shader tool's tabs, confirm and problem rows, the animator's panels and rig-tree labels.
+  `InputSystem.IsClippedOut` is gone: the GPU's cut covers it.
+- **Left on the CPU:** geometry inside a control's own drawing, not node boxes: timeline lanes and bars, the text
+  editor's rows, board boxes, the HUD layout editor, the animator's viewport and bones, labs and autopsy stages.
+- **Checked** by a new visual test, `profile-picker`: a real press a quarter into the tint square sets 25% saturation
+  and 75% value, and a drag held far past its corner pins it there. Four headless picker tests went (no GPU answers
+  there).
 
 ### Stage 2: layout (as planned before it was built)
 

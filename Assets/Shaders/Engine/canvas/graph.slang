@@ -14,6 +14,7 @@ void graph()
     clearHits();
     findHits();
     nameHits();
+    pointAt();
     expand();
     prepass(frame);
     ordered(frame);

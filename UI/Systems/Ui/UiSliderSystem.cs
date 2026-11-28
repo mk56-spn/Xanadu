@@ -2,7 +2,6 @@ using System.Globalization;
 using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
 using Xanadu.Core;
-using Xanadu.Ui.Ecs;
 using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Systems.Input;
 using Position = Xanadu.Core.Position;
@@ -83,23 +82,18 @@ public sealed class UiSliderSystem(IPointerInputSource pointer)
         public void Execute(ref UiSlider slider, ref Laid laid, int id)
         {
             Entity entity = Store.GetEntityById(id);
-            Rect2 bounds = UiLayout.Box(entity);
+            PointerIn pointing = entity.TryGetComponent(out PointerIn found) ? found : default;
+            bool over = pointing.Over(Pointer);
 
-            if (PressStarted && System._dragged.IsNull && bounds.HasPoint(Pointer))
+            if (PressStarted && System._dragged.IsNull && over)
                 System._dragged = entity;
 
-            if (ResetStarted && bounds.HasPoint(Pointer))
+            if (ResetStarted && over)
                 slider.Value = slider.Default;
 
+            // Held, it follows the pointer along the track wherever the pointer goes.
             if (System._dragged == entity)
-            {
-                float t = Math.Clamp(
-                    (Pointer.X - bounds.Position.X) /
-                    Math.Max(1f, bounds.Size.X),
-                    0f,
-                    1f);
-                slider.Value = float.Lerp(slider.Min, slider.Max, t);
-            }
+                slider.Value = float.Lerp(slider.Min, slider.Max, Math.Clamp(pointing.At(Pointer).X, 0f, 1f));
 
             UpdateVisuals(
                 slider,

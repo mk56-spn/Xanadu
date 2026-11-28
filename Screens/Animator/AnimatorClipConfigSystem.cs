@@ -58,7 +58,7 @@ public sealed class AnimatorClipConfigSystem(IPointerInputSource pointer)
         if (justOpened || !primary)
             return;
 
-        if (!AnimatorGeometry.PanelArea(ui.ClipLengthPanel).HasPoint(point))
+        if (!PointerIn.IsOver(ui.ClipLengthPanel, point))
         {
             panel.SetOpen(false);
             _wasOpen = false;

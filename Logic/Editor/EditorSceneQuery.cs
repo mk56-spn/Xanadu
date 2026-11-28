@@ -1,9 +1,7 @@
 using Friflo.Engine.ECS;
 using Xanadu.Core;
 using Xanadu.Model.Ecs.Components;
-using Xanadu.Ui.Ecs;
 using Xanadu.Ui.Ecs.Ui;
-using Position = Xanadu.Core.Position;
 
 namespace Xanadu.Logic.Editor;
 
@@ -67,16 +65,16 @@ public sealed class EditorSceneQuery(EntityStore entities)
 
     /// <summary>True when a control that takes input covers the screen point.</summary>
     public bool IsOverPanel(Vector2 screenPosition) =>
-        Store.Query<Laid>().AllTags(Tags.Get<TakesInput>()).EachEntity(new Covers(Store, screenPosition)).Found;
+        Store.Query<PointerIn>().AllTags(Tags.Get<TakesInput>()).Each(new Covers(screenPosition)).Found;
 
     public bool IsOverNoteBar(Vector2 screenPosition) =>
-        Store.Query<Laid>().AllTags(Tags.Get<EditorNoteBarPanel>()).EachEntity(new Covers(Store, screenPosition)).Found;
+        Store.Query<PointerIn>().AllTags(Tags.Get<EditorNoteBarPanel>()).Each(new Covers(screenPosition)).Found;
 
-    /// <summary>Whether any of the entities' laid-out boxes covers the point.</summary>
-    private struct Covers(EntityStore store, Vector2 point) : IEachEntity<Laid>
+    /// <summary>Whether the GPU puts the point over any of the entities.</summary>
+    private struct Covers(Vector2 point) : IEach<PointerIn>
     {
         public bool Found;
 
-        public void Execute(ref Laid laid, int id) => Found |= UiLayout.Box(store.GetEntityById(id)).HasPoint(point);
+        public void Execute(ref PointerIn pointing) => Found |= pointing.Over(point);
     }
 }

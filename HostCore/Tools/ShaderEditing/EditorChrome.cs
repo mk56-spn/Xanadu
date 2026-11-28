@@ -181,7 +181,7 @@ internal sealed class EditorChrome
     {
         foreach ((UiNode row, SlangProblem problem) in _problemRows)
         {
-            if (UiLayout.Box(row.Entity).HasPoint(point) && problem.Line > 0)
+            if (PointerIn.IsOver(row.Entity, point) && problem.Line > 0)
                 return problem;
         }
 

@@ -57,7 +57,7 @@ public sealed partial class ScrollSystem(
         private void Consider(int id)
         {
             Entity entity = store.GetEntityById(id);
-            if (UiLayout.Box(entity).HasPoint(pointer) && (Target.IsNull || LayerZ(entity) > LayerZ(Target)))
+            if (PointerIn.IsOver(entity, pointer) && (Target.IsNull || LayerZ(entity) > LayerZ(Target)))
                 Target = entity;
         }
     }

@@ -34,7 +34,7 @@ public enum UiTreeCommand
 public sealed partial class UiTreeOverlaySystem(
     IOverlayToggleSource toggle,
     IVisualItemFactory? visuals = null,
-    IPointerInputSource? pointer = null) : QuerySystem<Laid>
+    IPointerInputSource? pointer = null) : QuerySystem<PointerIn>
 {
     private readonly IVisualItemFactory? _visuals = visuals;
     private readonly IPointerInputSource? _pointer = pointer;

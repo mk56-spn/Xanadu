@@ -1,7 +1,6 @@
 using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
 using Xanadu.Core;
-using Xanadu.Ui.Ecs;
 using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Systems.Input;
 using Position = Xanadu.Core.Position;
@@ -121,33 +120,22 @@ public sealed class UiColorDragSystem : BaseSystem
         UiLayout.SetHidden(_ghost, true);
     }
 
-    /// <summary>The topmost visible swatch, or drop target, under a screen point.</summary>
+    /// <summary>A shown swatch, or drop target, the GPU puts under a screen point (the last of them, as they were made).</summary>
     private Entity Under(Vector2 point, bool swatches)
     {
-        Entity found = default;
-        EntityList candidates = swatches
-            ? entities.Query<FillColor>().AllTags(Tags.Get<UiColorSwatch>()).ToEntityList()
-            : entities.Query().AllTags(Tags.Get<UiColorDrop>()).ToEntityList();
-        foreach (Entity entity in candidates)
-        {
-            if (!entity.HasComponent<Laid>() || !Shown(entity) || InputSystem.IsClippedOut(entity, point))
-                continue;
-
-            if (UiLayout.Box(entity).HasPoint(point))
-                found = entity;
-        }
-
-        return found;
+        Tags kind = swatches ? Tags.Get<UiColorSwatch>() : Tags.Get<UiColorDrop>();
+        return entities.Query<PointerIn>().AllTags(kind).EachEntity(new Last(entities, point)).Found;
     }
 
-    private static bool Shown(Entity entity)
+    /// <summary>The last entity the point is over; hidden ones are out of the query, and the GPU leaves out cut ones.</summary>
+    private struct Last(EntityStore store, Vector2 point) : IEachEntity<PointerIn>
     {
-        for (Entity at = entity; !at.IsNull; at = at.Parent)
-        {
-            if (!at.Enabled || at.Tags.Has<UiHidden>())
-                return false;
-        }
+        public Entity Found;
 
-        return true;
+        public void Execute(ref PointerIn pointing, int id)
+        {
+            if (pointing.Over(point))
+                Found = store.GetEntityById(id);
+        }
     }
 }

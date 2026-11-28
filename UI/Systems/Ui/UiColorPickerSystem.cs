@@ -7,7 +7,6 @@ using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Systems.Input;
 using Color = Xanadu.Core.Maths.Color;
 using Position = Xanadu.Core.Position;
-using Rect2 = Xanadu.Core.Maths.Rect2;
 
 namespace Xanadu.Ui.Systems.Ui;
 
@@ -47,8 +46,8 @@ public sealed class UiColorPickerSystem(IPointerInputSource pointer) : QuerySyst
         {
             ref UiColorPicker picker = ref entity.GetComponent<UiColorPicker>();
 
-            // A picker scrolled out of its panel must not take presses meant for what is there now.
-            if (pressStarted && _dragged.IsNull && !InputSystem.IsClippedOut(entity, input.Position))
+            // A part scrolled out of its panel isn't over the pointer (PointerIn), so it takes no press meant for what is there now.
+            if (pressStarted && _dragged.IsNull)
                 Grab(entity, picker, input.Position);
 
             picker.Dragging = _dragged == entity;
@@ -61,9 +60,9 @@ public sealed class UiColorPickerSystem(IPointerInputSource pointer) : QuerySyst
 
     private void Grab(Entity entity, in UiColorPicker picker, Vector2 point)
     {
-        _region = Box(picker.Square).HasPoint(point) ? Region.Square
-            : Box(picker.HueBar).HasPoint(point) ? Region.Hue
-            : !picker.Alpha.IsNull && Box(picker.Alpha).HasPoint(point) ? Region.Alpha
+        _region = PointerIn.IsOver(picker.Square, point) ? Region.Square
+            : PointerIn.IsOver(picker.HueBar, point) ? Region.Hue
+            : PointerIn.IsOver(picker.Alpha, point) ? Region.Alpha
             : Region.None;
         if (_region != Region.None)
             _dragged = entity;
@@ -74,29 +73,25 @@ public sealed class UiColorPickerSystem(IPointerInputSource pointer) : QuerySyst
         switch (_region)
         {
             case Region.Square:
-                Rect2 square = Box(picker.Square);
-                picker.Saturation = Fraction(point.X, square.Position.X, square.Size.X);
-                picker.Value = 1 - Fraction(point.Y, square.Position.Y, square.Size.Y);
+                Vector2 square = At(picker.Square, point);
+                picker.Saturation = square.X;
+                picker.Value = 1 - square.Y;
                 break;
             case Region.Hue:
-                Rect2 hue = Box(picker.HueBar);
                 // The bar runs red to red, so the very bottom is the same colour as the top.
-                picker.Hue = Math.Min(Fraction(point.Y, hue.Position.Y, hue.Size.Y), 0.9999f);
+                picker.Hue = Math.Min(At(picker.HueBar, point).Y, 0.9999f);
                 break;
             case Region.Alpha:
-                Rect2 alpha = Box(picker.Alpha);
-                picker.AlphaValue = Fraction(point.X, alpha.Position.X, alpha.Size.X);
+                picker.AlphaValue = At(picker.Alpha, point).X;
                 break;
         }
     }
 
-    /// <summary>Where a part sits on screen, as laid out.</summary>
-    private static Rect2 Box(Entity part) => UiLayout.Box(part);
+    /// <summary>Where the pointer is across a part, held to it: off the part it is at the nearest edge.</summary>
+    private static Vector2 At(Entity part, Vector2 point) =>
+        Vector2.Clamp(part.GetComponent<PointerIn>().At(point), Vector2.Zero, Vector2.One);
 
     private static Vector2 Extent(Entity part) => part.GetComponent<Laid>().Box.Size;
-
-    private static float Fraction(float value, float start, float length) =>
-        Math.Clamp((value - start) / Math.Max(1f, length), 0f, 1f);
 
     /// <summary>Puts each cursor where the colour is on its bar; a bar's space is centred on it.</summary>
     private static void Refresh(ref UiColorPicker picker)

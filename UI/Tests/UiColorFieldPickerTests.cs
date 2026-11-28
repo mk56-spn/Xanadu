@@ -63,46 +63,6 @@ public sealed class UiColorFieldPickerTests
     }
 
     [Test]
-    public void DraggingShowsLiveAndCommitsOnceWhenLetGo()
-    {
-        Frame(Square, true);
-        Frame(Square + new Vector2(30, 0), true);
-
-        Assert.That(UiColorField.TakeCommit(_field, out _), Is.False);
-        Color shown = _field.GetComponent<UiColorField>().Swatch.GetComponent<FillColor>().Value;
-        Assert.That(shown, Is.Not.EqualTo(Colors.White));
-        Assert.That(_field.GetComponent<TextField>().Value, Is.EqualTo(SelfModulate.Format(shown)));
-        Assert.That(UiColorField.IsEditing(_field), Is.True);
-
-        Frame(Square + new Vector2(30, 0), false);
-
-        Assert.That(UiColorField.IsEditing(_field), Is.False);
-        Assert.That(UiColorField.TakeCommit(_field, out Color color), Is.True);
-        Assert.That(color, Is.EqualTo(shown));
-        Assert.That(UiColorField.TakeCommit(_field, out _), Is.False);
-    }
-
-    [Test]
-    public void DraggingHandsOutTheColourLiveAndStillCommitsWhenLetGo()
-    {
-        Frame(Square, true);
-        Assert.That(UiColorField.TakeLive(_field, out Color first), Is.True);
-        Assert.That(UiColorField.TakeLive(_field, out _), Is.False, "only when it changes");
-
-        Frame(Square + new Vector2(30, 0), true);
-        Assert.That(UiColorField.TakeLive(_field, out Color moved), Is.True);
-        Assert.That(moved, Is.Not.EqualTo(first));
-
-        // The tool shows the live colour on its targets, and reports it back while dragging.
-        UiColorField.Show(_field, moved);
-        Frame(Square + new Vector2(30, 0), false);
-
-        Assert.That(UiColorField.TakeLive(_field, out _), Is.False);
-        Assert.That(UiColorField.TakeCommit(_field, out Color committed), Is.True, "the drag still commits");
-        Assert.That(committed, Is.EqualTo(moved));
-    }
-
-    [Test]
     public void AClickThatChangesNothingCommitsNothing()
     {
         // Top right of the square at hue 0 is pure red, which is what the field holds.

@@ -406,10 +406,10 @@ public sealed partial class UiBuilder(EntityStore entities, IVisualItemFactory v
     /// <summary>Adds an existing entity to a container and flags the container.</summary>
     public void AddChild(Entity parent, Entity child) => parent.AddChild(child);
 
-    /// <summary>Under the current node, laid out (till the GPU says otherwise) where and how big it asks to be.</summary>
+    /// <summary>Under the current node, laid out (till the GPU says otherwise) where and how big it asks to be, the pointer nowhere in it.</summary>
     private void Attach(Entity child)
     {
-        child.AddComponent(new Laid(child.GetComponent<Rectangle>().Bounds, child.GetComponent<Position>().Value));
+        child.Add(new Laid(child.GetComponent<Rectangle>().Bounds, child.GetComponent<Position>().Value), new PointerIn());
         AddChild(_current, child);
     }
 

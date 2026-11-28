@@ -2,7 +2,6 @@ using System.Globalization;
 using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
 using Xanadu.Core;
-using Xanadu.Ui.Ecs;
 using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Systems.Input;
 using Position = Xanadu.Core.Position;
@@ -145,7 +144,7 @@ public sealed class UiValueFieldSystem(IPointerInputSource pointer) : QuerySyste
             _scrubbing = false;
         }
 
-        if (resetStarted && Box(slot).HasPoint(input.Position) && !InputSystem.IsClippedOut(slot, input.Position))
+        if (resetStarted && PointerIn.IsOver(slot, input.Position))
         {
             changed |= Assign(ref field, index, field.Defaults[index]);
             CommandBuffer.RemoveTag<TextFieldFocused>(slot.Id);
@@ -270,7 +269,6 @@ public sealed class UiValueFieldSystem(IPointerInputSource pointer) : QuerySyste
         UiLayout.Move(bar, new Vector2(box.Position.X + start + width / 2, box.End.Y - 1));
     }
 
-    private static Rect2 Box(Entity part) => UiLayout.Box(part);
 
     private static bool TryParse(string text, out float value) =>
         float.TryParse(text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out value) && float.IsFinite(value);

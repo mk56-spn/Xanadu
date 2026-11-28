@@ -14,6 +14,7 @@ public static class SceneTestCatalog
         new ProfilesSceneTest(),
         new ProfileEditSceneTest(),
         new ProfileTintSceneTest(),
+        new ProfilePickerSceneTest(),
         new MainMenuSceneTest(),
         new UiTreeSceneTest(click: false),
         new UiTreeSceneTest(click: true),

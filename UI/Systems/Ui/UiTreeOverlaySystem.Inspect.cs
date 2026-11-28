@@ -7,7 +7,6 @@ using Friflo.Engine.ECS;
 using Xanadu.Ui.Ecs;
 using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Ecs.Ui.Tree;
-using Xanadu.Ui.Systems.Input;
 using Position = Xanadu.Core.Position;
 
 namespace Xanadu.Ui.Systems.Ui;
@@ -40,7 +39,7 @@ public sealed partial class UiTreeOverlaySystem
         bool bestDraws = false;
         foreach ((Entity entity, int z) in _hits)
         {
-            if (IsDebug(entity) || !IsShown(entity) || InputSystem.IsClippedOut(entity, point))
+            if (IsDebug(entity) || !IsShown(entity))
                 continue;
 
             bool draws = Draws(entity);
@@ -190,14 +189,15 @@ public sealed partial class UiTreeOverlaySystem
         _ => Shorten(value.ToString() ?? ""),
     };
 
-    private readonly record struct HitsAt(EntityStore Store, List<(Entity Entity, int Z)> Hits, Vector2 Point) : IEachEntity<Laid>
+    /// <summary>Every node the GPU puts the point over (inside its box, not cut away), whether or not it takes input.</summary>
+    private readonly record struct HitsAt(EntityStore Store, List<(Entity Entity, int Z)> Hits, Vector2 Point) : IEachEntity<PointerIn>
     {
-        public void Execute(ref Laid laid, int id)
+        public void Execute(ref PointerIn pointing, int id)
         {
-            Entity entity = Store.GetEntityById(id);
-
-            if (laid.Box.Size.X <= 0 || laid.Box.Size.Y <= 0 || !UiLayout.Box(entity).HasPoint(Point))
+            if (!pointing.Over(Point))
                 return;
+
+            Entity entity = Store.GetEntityById(id);
 
             Hits.Add((entity, entity.TryGetComponent(out Drawable drawable) ? drawable.ZIndex : 0));
         }

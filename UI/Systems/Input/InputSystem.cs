@@ -168,22 +168,6 @@ public sealed class InputSystem : QuerySystem<Position>
         held = null;
     }
 
-    /// <summary>True when a clipping ancestor hides the point, e.g. scrolled-out rows.</summary>
-    public static bool IsClippedOut(Entity entity, Vector2 point)
-    {
-        for (Entity parent = entity.Parent; !parent.IsNull; parent = parent.Parent)
-        {
-            if (!parent.TryGetComponent(out UiContainer container) || !container.Clip || !parent.TryGetComponent(out Laid laid))
-                continue;
-
-            Vector2 world = UiTransform.ShownPosition(parent);
-            if (!new Rect2(world + laid.Box.Position, laid.Box.Size).HasPoint(point))
-                return true;
-        }
-
-        return false;
-    }
-
     /// <summary>Whether the target the GPU named still takes input: it may have gone, hidden or greyed out since.</summary>
     private static bool Takes(Entity target) =>
         !target.IsNull && target.Enabled && target.Tags.Has<TakesInput>() && !target.Tags.Has<UiDisabled>();

@@ -102,7 +102,7 @@ public sealed class EditorViewBarSystem : QuerySystem<EditorViewBar, Playhead, P
 
     private static bool Contains(Entity entity, Vector2 point)
     {
-        return !entity.IsNull && entity.HasComponent<Laid>() && UiLayout.Box(entity).HasPoint(point);
+        return PointerIn.IsOver(entity, point);
     }
 
     private static Vector2 Size(Entity entity) =>

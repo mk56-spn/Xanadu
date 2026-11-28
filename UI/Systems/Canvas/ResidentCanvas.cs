@@ -64,7 +64,18 @@ public interface IResidentTree
     /// false before any came back, or when the row was given out again since.
     /// </summary>
     bool TryLaid(int slot, out Vector4 box, out Vector2 position);
+
+    /// <summary>Where the pointer was in a row's box when its layout came back (<see cref="TryLaid"/>), and the pointer tested then.</summary>
+    bool TryPointed(int slot, out ResidentPointer pointer, out Vector2 tested);
 }
+
+/// <summary>
+/// Where the pointer is in a row's laid box, as the canvas stack's <c>PointerIn</c> (hits.slang): the pointer as a fraction
+/// of the box and how that moves per unit along x; per unit along y, the cut's state (0 uncut, 1 cutting, 2 cut away) and
+/// 1 when the row draws nothing; and the rect the cut leaves (min x, y, max x, y).
+/// </summary>
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+public readonly record struct ResidentPointer(Vector4 AtAndPerX, Vector4 PerYAndCut, Vector4 Left);
 
 /// <summary>
 /// What the pointer was over when the GPU last tested it: a row (or none), and the pointer it tested, so a press waits

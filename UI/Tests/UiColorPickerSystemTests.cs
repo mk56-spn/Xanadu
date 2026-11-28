@@ -51,30 +51,6 @@ public sealed class UiColorPickerSystemTests
     }
 
     [Test]
-    public void SquareSetsSaturationAndValueFromThePointer()
-    {
-        // A quarter across and a quarter down: 25% saturation, 75% value.
-        Frame(SquareOf(_a).GetCenter() - ColorPickerLayout.Size / 4, true);
-
-        UiColorPicker picker = _a.GetComponent<UiColorPicker>();
-        Assert.That(picker.Saturation, Is.EqualTo(0.25f).Within(0.01f));
-        Assert.That(picker.Value, Is.EqualTo(0.75f).Within(0.01f));
-    }
-
-    [Test]
-    public void DragKeepsFollowingOutsideTheSquareButStaysOnItsPicker()
-    {
-        Vector2 square = SquareOf(_a).GetCenter();
-        Frame(square, true);
-        Frame(square + new Vector2(500, 500), true);
-
-        UiColorPicker picker = _a.GetComponent<UiColorPicker>();
-        Assert.That(picker.Saturation, Is.EqualTo(1f));
-        Assert.That(picker.Value, Is.EqualTo(0f));
-        Assert.That(_b.GetComponent<UiColorPicker>().Color, Is.EqualTo(new Color("#00ff00")));
-    }
-
-    [Test]
     public void PressingElsewhereAndSlidingOntoAPickerDoesNotGrabIt()
     {
         Frame(new Vector2(900, 900), true);

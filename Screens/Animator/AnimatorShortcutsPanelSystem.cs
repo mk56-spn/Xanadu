@@ -3,6 +3,7 @@ using Friflo.Engine.ECS.Systems;
 using Xanadu.Core;
 using Xanadu.Logic.Animator;
 using Xanadu.Model.Animator;
+using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Systems.Input;
 
 namespace Xanadu.Screens.Animator;
@@ -31,7 +32,7 @@ public sealed class AnimatorShortcutsPanelSystem(IPointerInputSource pointer)
             Entity panel = ui.ShortcutsPanel;
             bool justOpened = panel.IsOpen() && !_wasOpen;
             if (panel.IsOpen() && primary && !justOpened &&
-                !AnimatorGeometry.PanelArea(ui.ShortcutsPanel).HasPoint(input.Position))
+                !PointerIn.IsOver(ui.ShortcutsPanel, input.Position))
             {
                 panel.SetOpen(false);
             }

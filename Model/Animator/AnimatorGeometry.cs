@@ -1,6 +1,5 @@
 using Friflo.Engine.ECS;
 using Xanadu.Model.Animation;
-using Xanadu.Ui.Ecs;
 using Xanadu.Ui.Ecs.Ui;
 using Position = Xanadu.Core.Position;
 
@@ -59,20 +58,16 @@ public static class AnimatorGeometry
     /// <summary>
     /// Id of the bone whose row label in the bone tree is under the pointer,
     /// or null. Collapsed rows and rows scrolled out of the clipping viewport
-    /// are skipped.
+    /// are skipped (the GPU's <see cref="PointerIn"/> leaves out cut ones).
     /// </summary>
     public static string? TreeLabelAt(Entity tree, Vector2 pointer)
     {
         if (tree.IsNull)
             return null;
 
-        Entity viewport = ClipViewport(tree);
-        if (!viewport.IsNull && !PanelArea(viewport).HasPoint(pointer))
-            return null;
-
         foreach (Entity node in UiTreeControl.Nodes(tree))
         {
-            if (node.Enabled && PanelArea(UiTreeControl.Label(node)).HasPoint(pointer))
+            if (node.Enabled && PointerIn.IsOver(UiTreeControl.Label(node), pointer))
                 return node.GetComponent<UiTreeNode>().Id;
         }
         return null;
@@ -85,16 +80,6 @@ public static class AnimatorGeometry
         if (node.IsNull || !node.Enabled)
             return null;
         return PanelArea(UiTreeControl.Label(node));
-    }
-
-    private static Entity ClipViewport(Entity entity)
-    {
-        for (Entity parent = entity.Parent; !parent.IsNull; parent = parent.Parent)
-        {
-            if (parent.HasComponent<ScrollOffset>())
-                return parent;
-        }
-        return default;
     }
 
     /// <summary>Skeleton space origin with the default view: the middle of the preview panel.</summary>

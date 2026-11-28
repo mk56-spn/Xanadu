@@ -63,7 +63,7 @@ public sealed class AnimatorNewClipDialogSystem(IPointerInputSource pointer)
         if (justOpened || !primary)
             return;
 
-        if (!AnimatorGeometry.PanelArea(ui.NewClipDialog).HasPoint(point))
+        if (!PointerIn.IsOver(ui.NewClipDialog, point))
         {
             dialog.SetOpen(false);
             _wasOpen = false;

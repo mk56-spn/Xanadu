@@ -142,8 +142,9 @@ internal sealed class UiResidentSync
     }
 
     /// <summary>
-    /// The GPU's layout, as last read back, onto each drawn entity's <see cref="Laid"/>; one whose box changed size is
-    /// drawn again against it next frame (till then the GPU stretches the old drawing to the box it has).
+    /// The GPU's layout, as last read back, onto each drawn entity's <see cref="Laid"/> and <see cref="PointerIn"/>; one
+    /// whose box changed size is drawn again against it next frame (till then the GPU stretches the old drawing to the
+    /// box it has).
     /// </summary>
     private void TakeLaid(IResidentTree tree)
     {
@@ -167,10 +168,24 @@ internal sealed class UiResidentSync
             bool resized = laid.Box.Size != box.Size;
             laid.Box = box;
             laid.Position = at;
+            if (entity.HasComponent<PointerIn>() && tree.TryPointed(slot, out ResidentPointer pointer, out Vector2 tested))
+                entity.GetComponent<PointerIn>() = Pointed(pointer, tested);
             if (resized)
                 entity.AddTag<Dirty>();
         }
     }
+
+    /// <summary>The GPU's answer about where the pointer is in a row, as its entity's <see cref="PointerIn"/>.</summary>
+    private static PointerIn Pointed(in ResidentPointer p, Vector2 tested) => new()
+    {
+        Fraction = new Vector2(p.AtAndPerX.X, p.AtAndPerX.Y),
+        PerX = new Vector2(p.AtAndPerX.Z, p.AtAndPerX.W),
+        PerY = new Vector2(p.PerYAndCut.X, p.PerYAndCut.Y),
+        Tested = tested,
+        Left = new Rect2(new Vector2(p.Left.X, p.Left.Y), new Vector2(p.Left.Z - p.Left.X, p.Left.W - p.Left.Y)),
+        Cut = p.PerYAndCut.Z == 1,
+        Shows = p.PerYAndCut.Z != 2 && p.PerYAndCut.W == 0,
+    };
 
     /// <summary>A container whose change went up by the frame now laid out is settled: its boxes are current.</summary>
     private void Settle()

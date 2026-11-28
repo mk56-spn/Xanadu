@@ -41,7 +41,7 @@ public sealed class AnimatorInfoPanelSystem(IPointerInputSource pointer)
         Entity panel = ui.InfoPanel;
         bool justOpened = panel.IsOpen() && !_wasOpen;
         if (panel.IsOpen() && primary && !justOpened &&
-            !AnimatorGeometry.PanelArea(ui.InfoPanel).HasPoint(point))
+            !PointerIn.IsOver(ui.InfoPanel, point))
         {
             panel.SetOpen(false);
         }

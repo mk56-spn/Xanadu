@@ -200,20 +200,21 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
         }
 
         _trees.Each(new TakeHits(_hitRows, reported, _frame));
-        if (reported && canvasStack.Reports.TryGetValue("laidBoxes", out byte[]? boxes) && canvasStack.Reports.TryGetValue("laidPositions", out byte[]? places))
-            _trees.Each(new TakeLaid(_hitRows, boxes, places));
+        if (reported && canvasStack.Reports.TryGetValue("laidBoxes", out byte[]? boxes) &&
+            canvasStack.Reports.TryGetValue("laidPositions", out byte[]? places) && canvasStack.Reports.TryGetValue("pointerIns", out byte[]? pointers))
+            _trees.Each(new TakeLaid(_hitRows, boxes, places, pointers));
     }
 
-    /// <summary>Hands each tree its rows as laid out in the frame its hit row was tested in, when it was drawn then.</summary>
-    private readonly struct TakeLaid(HitRow[] rows, byte[] boxes, byte[] places) : IEach<ResidentGpu>
+    /// <summary>Hands each tree its rows as laid out (and pointed at) in the frame its hit row was tested in, when it was drawn then.</summary>
+    private readonly struct TakeLaid(HitRow[] rows, byte[] boxes, byte[] places, byte[] pointers) : IEach<ResidentGpu>
     {
         public void Execute(ref ResidentGpu gpu)
         {
             HostResidentTree tree = gpu.Tree;
-            if (tree.Index >= rows.Length || !tree.Sent.Find(rows[tree.Index].Frame, out _))
+            if (tree.Index >= rows.Length || !tree.Sent.Find(rows[tree.Index].Frame, out Vector2 tested))
                 return;
-            tree.Laid.Take(MemoryMarshal.Cast<byte, Vector4>(boxes), MemoryMarshal.Cast<byte, Vector2>(places), gpu.Rows.Base,
-                tree.SlotCount, rows[tree.Index].Frame);
+            tree.Laid.Take(MemoryMarshal.Cast<byte, Vector4>(boxes), MemoryMarshal.Cast<byte, Vector2>(places),
+                MemoryMarshal.Cast<byte, ResidentPointer>(pointers), tested, gpu.Rows.Base, tree.SlotCount, rows[tree.Index].Frame);
         }
     }
 
@@ -236,7 +237,7 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
     /// <summary>The canvas stack's lists with a row per resident entity: what the compose and place systems write, and every tree's columns.</summary>
     private readonly LevelParents _levelParents = new();
 
-    private readonly HashSet<string> _rowLists = ["locals", "worlds", "asked", "laidBoxes", "laidPositions"];
+    private readonly HashSet<string> _rowLists = ["locals", "worlds", "asked", "laidBoxes", "laidPositions", "pointerIns"];
 
     /// <summary>A list's data set whole, and its length to match.</summary>
     private static void Set<T>(HostLists lists, string name, ReadOnlySpan<T> data) where T : unmanaged

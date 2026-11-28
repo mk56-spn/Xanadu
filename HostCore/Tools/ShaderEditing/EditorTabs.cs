@@ -112,9 +112,9 @@ internal sealed class EditorTabs : IDisposable
     {
         for (int i = 0; i < _tabs.Count; i++)
         {
-            if (!_tabs[i].Cross.IsNull && UiLayout.Box(_tabs[i].Cross).HasPoint(point))
+            if (PointerIn.IsOver(_tabs[i].Cross, point))
                 return (i, true);
-            if (UiLayout.Box(_tabs[i].Tab).HasPoint(point))
+            if (PointerIn.IsOver(_tabs[i].Tab, point))
                 return (i, false);
         }
 
@@ -123,7 +123,7 @@ internal sealed class EditorTabs : IDisposable
 
     /// <summary>A press while asking: true on yes, false on cancel, null elsewhere.</summary>
     private bool? AnswerAt(Vector2 point) =>
-        UiLayout.Box(_yes).HasPoint(point) ? true : UiLayout.Box(_no).HasPoint(point) ? false : null;
+        PointerIn.IsOver(_yes, point) ? true : PointerIn.IsOver(_no, point) ? false : null;
 
     /// <summary>
     /// Answers the open question from a press or Enter / Esc: yes runs it, no gives the code its
