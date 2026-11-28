@@ -5,8 +5,8 @@ namespace Xanadu.Slang;
 
 /// <summary>
 /// The <c>[Shared]</c> lists and images a graph writes and reads, each by its key: what the runner orders materials by,
-/// writers before readers (Docs/render-graph.md, stage F). Worked out once a compile, over every pass whatever its
-/// values call: a graph that may write a shared resource goes before every graph that reads it.
+/// writers before readers (Docs/render-graph.md "Shared and view resources"). Worked out once a compile, over every
+/// pass whatever its values call: a graph that may write a shared resource goes before every graph that reads it.
 /// </summary>
 /// <param name="Writes">The keys of what any of its passes writes.</param>
 /// <param name="Reads">The keys of what any of its passes reads.</param>

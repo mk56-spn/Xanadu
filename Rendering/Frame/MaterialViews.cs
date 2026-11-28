@@ -7,11 +7,11 @@ using MwColor = MoonWorks.Graphics.Color;
 namespace Xanadu.Rendering.Frame;
 
 /// <summary>
-/// The frame's <c>[View]</c> images (Docs/render-graph.md, stage F): for every material the frame shows that names a view
-/// (<see cref="CanvasMaterial.Views"/>), a job drawing that subtree into a screen-sized rgba8 texture, the one its graph
-/// binds under the view's name. A view's own items may show materials with views of their own: those are collected too
-/// and drawn first, each (material, name) once a frame, so a cycle ends where it meets a view already taken. A texture no
-/// frame asked for in a while is let go.
+/// The frame's <c>[View]</c> images (Docs/render-graph.md "Shared and view resources"): for every material the frame
+/// shows that names a view (<see cref="CanvasMaterial.Views"/>), a job drawing that subtree into a screen-sized rgba8
+/// texture, the one its graph binds under the view's name. A view's own items may show materials with views of their
+/// own: those are collected too and drawn first, each (material, name) once a frame, so a cycle ends where it meets a
+/// view already taken. A texture no frame asked for in a while is let go.
 /// </summary>
 internal sealed class MaterialViews(GraphicsDevice device, FrameTargets targets, CanvasTree tree) : IDisposable
 {

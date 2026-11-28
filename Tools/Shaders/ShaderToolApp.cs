@@ -87,7 +87,7 @@ internal sealed class ShaderToolApp : HostApp
         _docs = new ShaderDocs(Entities);
         _systems = new SystemRoot(Entities, "Shaders") { _toasts, _docs.System };
         UseSystems(_systems);
-        _files = [.. ShaderFiles.All()];
+        _files = [.. ShaderFiles.All(), .. ShaderFiles.Elsewhere(open)];
         _stills = new ShaderStills(Renderer, Canvas, Width, Height);
         _wanted = Math.Max(0, _files.FindIndex(file => file.Name == open || file.Path == open));
         Build();

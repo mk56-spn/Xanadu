@@ -26,6 +26,8 @@ public static class DocShelf
                 .Shader("Assets/Shaders/Learn/fire", 960, 360)
                 .Text(Paragraph),
             FirstBox.Page,
+            MeshShaders.Page,
+            FirstParticles.Page,
         ]),
         Placeholder("SONGS", "Songs"),
         Placeholder("UI", "UI"),

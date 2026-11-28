@@ -44,6 +44,7 @@
 // holds, so a float is precise and a float4 is a half-float colour. [Precise] and [Compact]
 // before an image change that (Slang/Texels.cs has the table).
 module store;
+import xanadu.math;
 
 /// A list of T the graph keeps on the GPU: [Size(n)] List<T> name;. With the device layer it is a
 /// pointer (the build pushes every list's address; a pass binds none of them), else a bound buffer.
@@ -251,6 +252,62 @@ public struct Events<T>
         tally.heard = min(tally.written, n);
         tally.written = 0;
     }
+};
+
+/// One place's life in a Lives: how old it is, how long it lasts and how often it was born.
+public struct Life
+{
+    public float age;       // seconds since its birth; below 0 while its first waits to start
+    public float lasts;     // seconds it lives
+    public uint births;     // how often the place was born; 0 before its first
+
+    /// Living this frame: born, and not still waiting to start.
+    public property bool alive { get { return births > 0 && age >= 0; } }
+
+    /// How far through its life it is: 0 at birth, 1 at death.
+    public property float lived { get { return saturate(age / lasts); } }
+
+    /// Seconds it has left.
+    public property float left { get { return max(lasts - age, 0); } }
+};
+
+/// What a T.born is handed: which place, which of its births, and how long the life lasts
+/// (1 second unless born says, b.lasts = 2.5).
+public struct Birth
+{
+    public uint place;
+    public uint births;     // 1 for the place's first
+    public float lasts;
+
+    public __init(uint place, uint births) { this.place = place; this.births = births; lasts = 1; }
+
+    /// A random number in 0..1 for this birth and salt: new every life, the same all through it.
+    public float random(uint salt) { return float(randomBits(uint3(place, births, salt)) >> 8u) * (1.0 / 16777216.0); }
+};
+
+/// n places that live, die and are born again for ever: [Size(n)] Lives<Spark> sparks;. Spark
+/// says how one is born, static Spark born(inout Birth b), and [Each] and [Draw(each: sparks)]
+/// run over the living only. The first lives wait a random share of their length, so they don't
+/// all start at once (Docs/render-graph.md "Each").
+///
+///     [Each] void move(inout Spark s, Life life) { … }    // once a frame for each living one
+///     Spark s = sparks[i];                                 // place i, from any pass or draw
+///     if (sparks.life(i).alive) …
+[Block(n)]
+public struct Lives<T>
+{
+    public uint n;
+    [Size(n)] List<T> items;
+    [Size(n)] List<Life> lives;
+
+    /// The places it holds.
+    public property uint capacity { get { return n; } }
+
+    /// The thing in place i.
+    public __subscript(uint i) -> T { get { return items[i]; } }
+
+    /// Place i's life.
+    public Life life(uint i) { return lives[i]; }
 };
 
 /// A pool of n things, each in a place of its own from birth to death, and the live ones this

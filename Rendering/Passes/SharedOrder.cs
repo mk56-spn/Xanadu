@@ -6,12 +6,12 @@ using Xanadu.Ui.Systems.Canvas;
 namespace Xanadu.Rendering.Passes;
 
 /// <summary>
-/// The order a frame's steps run their preludes in (Docs/render-graph.md, stage F): tree order, except that a material
-/// whose graph writes a <c>[Shared]</c> list or image goes before every material whose graph reads it, as UE5's RDG
-/// orders passes by what they produce and consume. Each material sits at a level one past the highest of the writers it
-/// reads from; steps run level by level, in tree order within one. Materials that read what each other write (a cycle)
-/// stop climbing at the number of materials sharing, and keep tree order between them. A frame with no shared resource
-/// runs in tree order and pays one pass over its steps.
+/// The order a frame's steps run their preludes in (Docs/render-graph.md "Shared and view resources"): tree order,
+/// except that a material whose graph writes a <c>[Shared]</c> list or image goes before every material whose graph
+/// reads it, as UE5's RDG orders passes by what they produce and consume. Each material sits at a level one past the
+/// highest of the writers it reads from; steps run level by level, in tree order within one. Materials that read what
+/// each other write (a cycle) stop climbing at the number of materials sharing, and keep tree order between them. A
+/// frame with no shared resource runs in tree order and pays one pass over its steps.
 /// </summary>
 internal sealed class SharedOrder
 {

@@ -16,7 +16,7 @@ public sealed record ImagePack(int Texture, PackedImage[] Members)
 }
 
 /// <summary>
-/// Packing a graph's images for its draws (Docs/render-graph.md, stage F): where a draw's layout (<see cref="DrawLayout"/>)
+/// Packing a graph's images for its draws (Docs/render-graph.md "Draws"): where a draw's layout (<see cref="DrawLayout"/>)
 /// puts several outputs in one target, the images its calls name for them become one texture, each the channels its
 /// output fills. Every image reaches the runner as a texture of its own or a pack, so the runner never knows: the
 /// schedule's draws name packs, and the code reads and writes a packed image through a small struct that picks its

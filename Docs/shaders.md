@@ -1788,6 +1788,39 @@ void place([Parent] World above, Local local, out World world)
   struct with a `value`, `visit` or `length` method, the way a comparer is passed in C# (canvas `children.slang`).
   A list of 20,000 children lays out in under a millisecond.
 
+### Each: passes and draws for one thing of a list
+
+Most passes run once for each thing of a list, so they are written for the thing, not the thread
+(`Slang/BuildEach.cs`, lowered to plain passes and draws before anything else reads them):
+
+```slang
+struct Spark
+{
+    float2 position, velocity;
+    static Spark born(inout Birth b) { Spark s; s.position = 0; s.velocity = float2(b.random(1) - 0.5, -1) * 200; b.lasts = 3; return s; }
+};
+
+[Size(3000)] Lives<Spark> sparks;
+
+[Each] void move(inout Spark s) { s.velocity.y += 260 * dt; s.position += s.velocity * dt; }
+
+[Draw(each: sparks, shade: look)]
+ItemVertex speck(Spark s, Life life, ItemVertex v) { … life.lived … }
+```
+
+- **`[Each]`** runs over the `[Size(n)] List<T>` or `Lives<T>` holding its parameter's type (`[Each(name)]` when two
+  do). `in` (the default) reads the thing, `inout` reads and keeps it, `out` only writes it. A `uint` parameter is its
+  place; a `Life` one its age, length and births.
+- **`[Draw(each: list, …)]`** draws a copy for every thing, the body handed it with the `ItemVertex`; `copies:` is
+  worked out, so it takes none.
+- **`Lives<T>`** (xanadu.store) is `n` places that live, die and are born again for ever. `T` says how one is born:
+  `static T born(inout Birth b)`, with `b.random(salt)` new every life and `b.lasts` its length (1 s unless set). The
+  first lives wait a random share of their length so they don't start together. Passes and draws over it see only the
+  living (a draw folds the rest away); `life.lived` runs 0 to 1. The ageing runs inside the first `[Each]` over it that
+  `graph()` calls once at its top level, or else in a generated `name_lives` pass called first.
+- The low step stays: `[Pass(over: n)] void f(uint i)` for anything that isn't one thing at a time (sorting, scans,
+  scattering into a grid).
+
 ### Passes the GPU picks: `Commands`
 
 `build()` is walked on the CPU, so it can only branch on what the CPU knows.

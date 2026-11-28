@@ -45,8 +45,11 @@ public sealed class DocsLayout : IScreenLayout<DocsLogic>
     private Column _panel = null!;
     private int _shown = -1;
 
-    /// <summary>How tall a walkthrough's editor is: most of a page, the code needs the rows.</summary>
-    private const float EditorHeight = 640;
+    /// <summary>
+    /// A walkthrough editor's least height: with its step's words, about a page, the code needs the rows. It grows
+    /// when its column under the preview needs more, so nothing after it is drawn over it.
+    /// </summary>
+    private const float EditorHeight = 780;
 
     /// <summary>The step buttons' width, the same for each number so the pill keeps its size as it glides.</summary>
     private const float StepWidth = 44;
@@ -206,7 +209,7 @@ public sealed class DocsLayout : IScreenLayout<DocsLogic>
     /// <summary>The node the host fills with the shader editor once it is told what to edit.</summary>
     private static UiNode EditorSlot(UiNode parent)
     {
-        UiNode slot = parent.Column().Height(EditorHeight).Cross(StackCrossAlignment.Stretch);
+        UiNode slot = parent.Column().MinHeight(EditorHeight).Cross(StackCrossAlignment.Stretch);
         slot.Entity.AddTag<ShaderEditorSlot>();
         return slot;
     }

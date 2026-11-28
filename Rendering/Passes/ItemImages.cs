@@ -33,12 +33,12 @@ internal sealed record ItemSet(Texture[] Images, (uint Width, uint Height)[] Ext
 }
 
 /// <summary>
-/// Frame images for graphs (Docs/render-graph.md, stage B): each item showing a graph takes its own set, the size of its
-/// box, cleared to each image's value. A frame's sets go back to the pool when the next frame begins, bucketed by format
-/// and size, so items of the same size reuse the same memory; a bucket nothing took for a while is let go. Sizes round
-/// up to a step, so a box that moves or grows a little keeps its textures. Images that outlive the frame are the item's
-/// own (<see cref="HeldImages"/>), not the pool's. A material's images (fixed size, touched by a <c>[Pass]</c>) are one
-/// set for all its items (<see cref="Material"/>), taken the same way but held on the material's entity. A
+/// Frame images for graphs (Docs/render-graph.md "Lifetimes"): each item showing a graph takes its own set, the size of
+/// its box, cleared to each image's value. A frame's sets go back to the pool when the next frame begins, bucketed by
+/// format and size, so items of the same size reuse the same memory; a bucket nothing took for a while is let go. Sizes
+/// round up to a step, so a box that moves or grows a little keeps its textures. Images that outlive the frame are the
+/// item's own (<see cref="HeldImages"/>), not the pool's. A material's images (fixed size, touched by a <c>[Pass]</c>)
+/// are one set for all its items (<see cref="Material"/>), taken the same way but held on the material's entity. A
 /// <c>[Shared]</c> image is the frame's: one texture for every graph declaring it (by name and format), the screen's
 /// size, taken from the pool and cleared at its first use in the frame. A <c>[View]</c> image is the material's view's
 /// texture, drawn before the preludes (<see cref="MaterialViews"/>); clear when the material names no such view.

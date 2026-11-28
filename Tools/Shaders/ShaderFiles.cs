@@ -27,6 +27,15 @@ internal static class ShaderFiles
     }
 
     /// <summary>
+    /// The stack <c>--open=</c> names by its folder when it sits outside <c>Assets/Shaders</c> (a doc shader,
+    /// <c>Assets/DocShaders/particles/4_forces</c>), so it opens as the listed ones do; none otherwise.
+    /// </summary>
+    public static ShaderFile[] Elsewhere(string? open) =>
+        open is not null && !open.StartsWith(Root + "/", System.StringComparison.Ordinal) && ShaderStack.IsStack(GamePaths.Full(open))
+            ? [new ShaderFile(open, System.IO.Path.GetFileName(open))]
+            : [];
+
+    /// <summary>
     /// Makes a new stack, one shade file (<see cref="ShaderStack.NewStack"/>), at the top of <c>Assets/Shaders</c>,
     /// named <c>new_shader</c> (then <c>new_shader_2</c>, …) so it never overwrites one; false (and
     /// the message) when the disk refuses. Rename the folder to give it a real name.

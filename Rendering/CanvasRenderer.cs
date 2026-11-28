@@ -155,9 +155,9 @@ internal sealed class CanvasRenderer : IDisposable
     public void RemoveOffscreen(CanvasItem root) => _offscreen.RemoveAll(entry => entry.Root == root);
 
     /// <summary>
-    /// Adds <paramref name="material"/> to the end of the post list (Docs/render-graph.md, stage F): drawn over the whole
-    /// frame after the tree, after every material listed before it, as a full-screen item (its <c>screen</c> is the frame
-    /// so far). Listing one twice does nothing.
+    /// Adds <paramref name="material"/> to the end of the post list (Docs/render-graph.md "The post list"): drawn over
+    /// the whole frame after the tree, after every material listed before it, as a full-screen item (its <c>screen</c>
+    /// is the frame so far). Listing one twice does nothing.
     /// </summary>
     public void AddPost(CanvasMaterial material)
     {

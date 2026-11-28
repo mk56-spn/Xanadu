@@ -85,7 +85,9 @@ public static partial class SlangUnused
             if (inStruct && (param || depth[at] != depth[owner.Open] + 1))
                 continue;
             bool function = code.AsSpan(at + name.Length).TrimStart().StartsWith("(");
-            if (function && depth[at] == 0 && Entries.Contains(name) || (depth[at] == 0 || inStruct) && named.Contains(name))
+            // A struct's born is what a Lives of it calls (BuildEach), never named in the stack.
+            if (function && depth[at] == 0 && Entries.Contains(name) || function && inStruct && name == "born"
+                || (depth[at] == 0 || inStruct) && named.Contains(name))
                 continue;
 
             (int line, int column) = Place(code, at);

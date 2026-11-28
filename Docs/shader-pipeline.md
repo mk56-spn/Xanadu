@@ -218,7 +218,7 @@ float4 shade(Canvas canvas)
   `Lab/trace_wave`, `Lab/bvh_march`. `[Translucent]` on deform (test, never
   write depth) came with it, for the sparks.
   **Gone 2026-11-25:** TRACE is a `[Pixels]` pass and `present` in a graph
-  (Docs/render-graph.md, C2.3), and `present` is lowered to a generated
+  (Docs/render-graph.md "Stacks and files"), and `present` is lowered to a generated
   `[CoversBox] [Draw]` onto the frame (`Slang/PresentDraws.cs`); traced.slang,
   `SlangShaders.Traces.cs` and the present pipeline are deleted.
 - **Draws (built 2026-11-24, gone since: counted draws are `[Draw(…, copies: name)]`):** a BUILD brick may

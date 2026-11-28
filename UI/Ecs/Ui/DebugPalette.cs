@@ -49,8 +49,13 @@ public static class DebugPalette
     public static readonly Color NoteReach = UiPaint.Role(UiPaint.Slot.DebugNoteReach);
     public static readonly Color HitboxFill = UiPaint.Role(UiPaint.Slot.DebugHitboxFill);
 
-    /// <summary>A soft version of a text colour, for the glow behind it.</summary>
-    public static Color Glow(Color color) => UiPaint.Faded(color, 0.5f);
+    /// <summary>
+    /// A soft version of a text colour, for the glow behind it. A role or plain colour fades in the paint; a mix of
+    /// roles can't carry a fade, so it resolves on the CPU first — exact, since the debug colours are the same under
+    /// every theme.
+    /// </summary>
+    public static Color Glow(Color color) =>
+        UiPaint.Faded(UiPaint.IsMix(color) ? UiPaint.Resolve(color, UiThemes.Default) : color, 0.5f);
 
     /// <summary>The colour of a frame rate: pure green from 240 up, pure red from 60 down.</summary>
     public static Color Fps(double fps)

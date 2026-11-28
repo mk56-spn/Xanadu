@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 namespace Xanadu.Slang;
 
 /// <summary>
-/// One target a <c>[Draw]</c> writes, from its shade's return type (Docs/render-graph.md, stage C): a <c>float4</c> (or
+/// One target a <c>[Draw]</c> writes, from its shade's return type (Docs/render-graph.md "Draws"): a <c>float4</c> (or
 /// <c>colour</c>) shade writes one, blended out where its alpha is 0; a <c>float</c>, <c>float2</c> or <c>uint</c> shade
 /// writes that one value (a shadow map's depth); a shade returning a struct writes one per field, in order. Its call names an image for each, checked against the field's type.
 /// </summary>

@@ -97,8 +97,7 @@ internal sealed class SlottedShaderEditors : IDisposable
             if (!slot.Node.Enabled)
                 continue;
 
-            CanvasServer.Current.SetTransform(slot.Item,
-                new Transform2D(0, -UiTransform.WorldPosition(slot.Node, slot.Node.GetComponent<Core.Position>().Value)));
+            CanvasServer.Current.SetTransform(slot.Item, new Transform2D(0, -UiTransform.WorldPosition(slot.Node)));
             if (slot.Editor is null && slot.Wanted is { } path && UiLayout.Settled(slot.Parts.Code.Entity) && UiLayout.Settled(slot.Parts.Side.Entity))
                 slot.Editor = Open(slot, path);
             slot.Editor?.Update(frame);

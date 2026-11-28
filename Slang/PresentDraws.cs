@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 namespace Xanadu.Slang;
 
 /// <summary>
-/// <c>present(colour)</c> and <c>present(colour, depth)</c> are sugar for a library draw (Docs/render-graph.md, stage C):
+/// <c>present(colour)</c> and <c>present(colour, depth)</c> are sugar for a library draw (Docs/render-graph.md "present"):
 /// before a stack compiles, each distinct call becomes a generated <c>[CoversBox] [Draw(…)]</c> drawn onto
 /// <c>frame</c>, its shade reading the images over the item's box: a box-sized one texel for pixel, a scaled or fixed
 /// one stretched over the box (the colour <c>filtered</c>, the depth nearest), the depth written through an

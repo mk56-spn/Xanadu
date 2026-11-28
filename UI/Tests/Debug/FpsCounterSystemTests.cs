@@ -99,6 +99,19 @@ public sealed class FpsCounterSystemTests : EcsSystemTest
     }
 
     [Test]
+    public void BetweenStopsTheGlowTakesTheBlendWithoutThrowing()
+    {
+        Toggle();
+        _fps.Value = 210;
+        Assert.DoesNotThrow(() => Frame(), "a mix of roles is a paint too and must glow");
+
+        Color blend = UiPaint.Resolve(DebugPalette.FpsYellow, UiThemes.Default)
+            .Lerp(UiPaint.Resolve(DebugPalette.FpsGreen, UiThemes.Default), 0.5f);
+        Color glow = Label.GetComponent<Glow>().Color;
+        Assert.That(glow.IsEqualApprox(new Color(blend, blend.A * 0.5f)), Is.True, "the glow is the blend, softened");
+    }
+
+    [Test]
     public void TheBoxSitsInTheTopRightAndHoldsAnyReading()
     {
         Toggle();

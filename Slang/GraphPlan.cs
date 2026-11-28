@@ -88,7 +88,7 @@ public sealed class GraphPlan
 
     /// <summary>
     /// Whether the last lowering read any of the stack's values. A schedule that read none comes out the same every
-    /// frame, so it is lowered once (Docs/render-graph.md, stage D: static graphs flattened).
+    /// frame, so it is lowered once (Docs/render-graph.md "Schedules": flattening).
     /// </summary>
     public bool ReadsValues { get; private set; }
 

@@ -270,23 +270,23 @@ Passes that predate `Commands`: the 12 `[Pass(1, over: 1)]` one-thread passes (`
 
 | Gap | Source | Blocks in the library |
 |---|---|---|
-| A block's pass is called on one block, by its first parameter | `render-graph.md:801` | `sort(keys, values)`, a scene that also uses a `Meshes` pool, `Field` plus `Events` in one pass |
-| A library `[Schedule]` cannot call block passes | `render-graph.md:801` | `bvh.build` and `sort` stay raw-list schedules; `Meshes.rebuild()` (`restart`, `bounds`) cannot be one call |
-| Block passes cannot be generic | `render-graph.md:801` | `Pool<T>`, `Events<T>`, `Gathered<T>` cannot ship their passes; each stack writes them |
-| Blocks cannot hold blocks (`BuildBlocks.cs:49` part grammar: `List`, `Stored`, `Counter`, `Slots`, `Gathered`, `uint`) | inferred | `Slots`/`Gathered` as plain blocks (1.4); `Scene` as a block (it keeps its own record buffers, `render-graph.md:545`) |
-| A stored value cannot be lent to a library pass as itself | `render-graph.md:257` | block passes taking a `Stored<T>` argument |
-| Lists have no `[Clear]` or frame lifetime | `render-graph.md:257` | scratch lists (`tiles`, scene's lit lists) live for ever and are zeroed by passes |
-| Shared mid-frame writer not ordered; shared image never drawn into | `render-graph.md:681` | cross-material effects beyond `probe_lanes` |
-| `[View]` single-sampled, no `[Scale]` | `render-graph.md:697` | a cheap reflection or minimap |
-| Draws and `[Pass]`es filter by hand; float4 images only; packed images cannot be sampled | `render-graph.md:726` | `filter` pictures on stack images; `dual_kawase` |
+| A block's pass is called on one block, by its first parameter | `render-graph.md` "Still open" | `sort(keys, values)`, a scene that also uses a `Meshes` pool, `Field` plus `Events` in one pass |
+| A library `[Schedule]` cannot call block passes | `render-graph.md` "Still open" | `bvh.build` and `sort` stay raw-list schedules; `Meshes.rebuild()` (`restart`, `bounds`) cannot be one call |
+| Block passes cannot be generic | `render-graph.md` "Still open" | `Pool<T>`, `Events<T>`, `Gathered<T>` cannot ship their passes; each stack writes them |
+| Blocks cannot hold blocks (`BuildBlocks.cs:49` part grammar: `List`, `Stored`, `Counter`, `Slots`, `Gathered`, `uint`) | inferred | `Slots`/`Gathered` as plain blocks (1.4); `Scene` as a block (it keeps its own record buffers, `render-graph.md` "The shared scene") |
+| A stored value cannot be lent to a library pass as itself | `render-graph.md` "Still open" | block passes taking a `Stored<T>` argument |
+| Lists have no `[Clear]` or frame lifetime | `render-graph.md` "Still open" | scratch lists (`tiles`, scene's lit lists) live for ever and are zeroed by passes |
+| Shared mid-frame writer not ordered; shared image never drawn into | `render-graph.md` "Still open" | cross-material effects beyond `probe_lanes` |
+| `[View]` single-sampled, no `[Scale]` | `render-graph.md` "Still open" | a cheap reflection or minimap |
+| Draws and `[Pass]`es filter by hand; float4 images only; packed images cannot be sampled | `render-graph.md` "Still open" | `filter` pictures on stack images; `dual_kawase` |
 | Picked (generated) passes take no arguments and touch no image | `host.md` §6 B.10 | any library routine meant to run at a GPU-chosen size (`sort` of a GPU count) |
 | `counts:` names a free function, not a block method | found here | the 22 `parts()` lines (1.4) |
-| The game's post list is empty | `render-graph.md:706` | `post_grade` and friends |
+| The game's post list is empty | `render-graph.md` "Still open" | `post_grade` and friends |
 
 ### 3.3 Conversions that need no language change
 
 - `swarm`, `klein_swarm` (`made[0]`) and `raymarch_tiled` (`tiles[0]`) still use one-element lists: the
-  `Stored<T>` conversion `render-graph.md:257` lists as pending.
+  `Stored<T>` conversion `render-graph.md` "Still open" lists as pending.
 - `Lab/zz_knot_test` (the only `[Grid]` user, 19 lines) and `new_shader/shade.slang` (a scratch template that
   `Tools/Shaders/ShaderFiles.cs` names) are leftovers. Delete or move under `Learn`.
 
@@ -310,9 +310,7 @@ Other things to record:
 
 - The file only holds gaps found by shadertoy ports (11-21). It has no row for the DSL itself since graphs,
   blocks and device passes arrived. Add a **language** kind: this audit's 3.2.
-- Stale claims in other docs found while reading: `render-graph.md` "Parked: the GPU deciding the graph's amounts"
-  says there are no device-generated commands (they exist: `Commands`); its "Not yet: no culling per page"
-  (`:519`) is done (Stage F item 3); `shader-style.md` XS008/XS009 and `stage.slang:138` talk about a
+- Stale claims in other docs found while reading: `shader-style.md` XS008/XS009 and `stage.slang:138` talk about a
   `[Draws]` buffer; `mesh.slang:1257` comments `[Draw(64, 1, shade: look, copies: pool)]` for what is now a
   `[MeshDraw]`.
 

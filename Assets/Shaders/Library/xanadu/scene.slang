@@ -986,7 +986,7 @@ public namespace scene
 
     /// How far a cone through this pixel pass's texel (`every` pixels across, of a smaller image)
     /// gets before anything but a room it starts in comes within it: no ray through those pixels
-    /// meets anything nearer, so shoot can start them there (Docs/render-graph.md: coarse to fine).
+    /// meets anything nearer, so shoot can start them there (Docs/render-graph.md "The shared scene").
     /// Lists the tile, so every thread of it must call it.
     public float coneDepth(List<Part> parts, List<Object> objects, Camera camera, Canvas canvas, Lighting light, uint every)
     {

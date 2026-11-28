@@ -1,0 +1,79 @@
+import xanadu;
+
+static const uint COUNT = 3000;
+static const float LIFE = 3.0;                  // seconds
+static const float2 WALL = float2(240, 125);    // pixels from the middle
+
+static const float2 EMITTER = float2(0, 60);   // where they are born
+static const float GRAVITY = 260;               // pixels a second, every second
+static const float DRAG = 0.4;                  // share of the speed lost a second
+static const float WIND = 180;                  // how hard the swirling flow pushes
+static const float BOUNCE = 0.5;                // share of the speed a wall gives back
+
+// How each one is drawn: particles.GLOW, DOT, RINGED, SPARK or SQUARE.
+static const uint SHAPE = particles.GLOW;
+static const float RADIUS = 3;                  // pixels, at birth
+static const float STRETCH = 0.015;             // seconds of travel a moving one stretches along
+
+struct Spark
+{
+    float2 position;    // pixels from the middle, y down
+    float2 velocity;    // pixels a second
+
+    // A new spark, and how long it lasts. b.random(n) is new every life, so no two
+    // lives are alike.
+    static Spark born(inout Birth b)
+    {
+        Spark s;
+        s.position = EMITTER;
+        s.velocity = float2(b.random(1) * 140 - 70, -180 - 80 * b.random(2));
+        b.lasts = LIFE * (0.6 + 0.4 * b.random(3));
+        return s;
+    }
+};
+
+// COUNT places that live, die and are born again for ever.
+[Size(COUNT)] Lives<Spark> sparks;
+
+[Each]
+void move(inout Spark s)
+{
+    s.velocity = particles.forced(s.velocity, float2(0, GRAVITY));
+    s.velocity = particles.dragged(s.velocity, DRAG);
+    s.velocity = particles.flowed(s.position, s.velocity, WIND, 120, 0.3);
+    s.position += s.velocity * dt;
+    particles.bounce(s.position, s.velocity, -WALL, WALL, bool4(true), BOUNCE, 0.1);
+}
+
+// The quad is turned to lie along the velocity, longer the faster it goes, with room
+// round it for the look. uv carries the half length and the radius on to the shade.
+// blend: add adds each one's light to what is under it, so crowds burn bright.
+[Draw(each: sparks, shade: look, blend: add)]
+ItemVertex speck(Spark s, Life life, ItemVertex v)
+{
+    float lived = life.lived;
+    float size = RADIUS * (1 - 0.7 * lived);
+    float speed = length(s.velocity);
+    float2 along = speed > 1e-3 ? s.velocity / speed : float2(1, 0);
+    float halfLength = speed * STRETCH * 0.5;
+    float reach = particles.reachOf(SHAPE, size);
+
+    float2 corner = (v.uv * 2 - 1) * float2(halfLength + reach, reach);
+    v.position = v.rest.position + s.position + along * corner.x + float2(-along.y, along.x) * corner.y;
+    v.local = corner;
+    v.uv = float2(halfLength, size);
+    v.colour = lerp(colours.gold, colours.tomato.withAlpha(0), lived);
+    return v;
+}
+
+float4 look(ItemInput i)
+{
+    float cover = particles.cover(SHAPE, i.local, i.uv.x, i.uv.y);
+    return float4(i.vertexColour.rgb, i.vertexColour.a * cover);
+}
+
+void graph()
+{
+    move();
+    speck(frame);
+}
