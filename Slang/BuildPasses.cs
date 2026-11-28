@@ -14,11 +14,13 @@ namespace Xanadu.Slang;
 /// <param name="Block">A block parameter's type (<see cref="BlockType"/>, <c>Pool</c> in <c>Pool&lt;T&gt; pool</c>).</param>
 /// <param name="Holds">What a block parameter holds when the pass names it (<c>Pool&lt;Spark&gt;</c>); null when any will do
 /// (a type parameter of the pass's, <c>Pool&lt;T&gt;</c>) or the block holds nothing of the author's.</param>
-public sealed record BuildParameter(string Name, string? BufferType, string Scalar = "uint", string? Block = null, string? Holds = null)
+/// <param name="Pass">A schedule's <c>pass name</c>: one of the stack's own passes, run where the schedule names it.</param>
+public sealed record BuildParameter(string Name, string? BufferType, string Scalar = "uint", string? Block = null, string? Holds = null,
+    bool Pass = false)
 {
     public bool IsBuffer => BufferType is not null;
 
-    public bool IsNumber => BufferType is null && Block is null;
+    public bool IsNumber => BufferType is null && Block is null && !Pass;
 }
 
 /// <summary>The <c>static const</c>s of a brick or library module, worked out on demand.</summary>

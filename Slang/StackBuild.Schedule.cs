@@ -16,7 +16,7 @@ public sealed partial class StackBuild
     /// brick the outermost library call sits: what a library pass's compile errors point at.
     /// </summary>
     private sealed record Scope(StackLibrary? Library, IReadOnlyDictionary<string, int>? Lent, int Depth, int Site = -1,
-        IReadOnlyDictionary<string, BuildBundle>? Blocks = null);
+        IReadOnlyDictionary<string, BuildBundle>? Blocks = null, IReadOnlyDictionary<string, int>? Passes = null);
 
     private List<BuildStep> ReadSchedule()
     {
@@ -80,6 +80,9 @@ public sealed partial class StackBuild
         string name = tokens.ExpectName();
         if (name == "present" && scope.Library is null && tokens.Is("("))
             return [Present(tokens, first)];
+        // A pass the schedule was lent: the caller's own, by the schedule's name for it.
+        if (scope.Passes?.GetValueOrDefault(name, -1) is >= 0 and var lentPass)
+            return [Call(tokens, scope, null, _passes[lentPass].Name, first)];
         StackLibrary? library = scope.Library;
         if (tokens.Take("."))
         {
@@ -221,70 +224,85 @@ public sealed partial class StackBuild
                 throw new BuildProblem(first.Index, $"{name} isn't a pass: mark it [Pass(threads, over: n)], or call only passes in build().");
             if (_passes[own].Draw is not null)
                 return DrawCall(tokens, own, first);
-            BuildExpression[] arguments = Arguments(tokens, scope, called, _passes[own].Parameters, first.Index, out _, out _);
-            return new BuildCall(first.Index, own, arguments);
+            return new BuildCall(first.Index, own, BuildArguments.Read(tokens, Sight(scope), called, _passes[own].Parameters, first.Index).Numbers);
         }
 
         if (library.Passes.FirstOrDefault(pass => pass.Name == name) is { } declared)
         {
-            BuildExpression[] arguments = Arguments(tokens, scope, called, declared.Parameters, first.Index, out int[] bound, out BuildBundle[] blocks);
-            return new BuildCall(first.Index, Lent(declared, library, bound, blocks, scope.Site >= 0 ? scope.Site : first.Index), arguments);
+            BuildLending lending = BuildArguments.Read(tokens, Sight(scope), called, declared.Parameters, first.Index);
+            return new BuildCall(first.Index, Lent(declared, library, lending, scope.Site >= 0 ? scope.Site : first.Index), lending.Numbers);
         }
 
         if (library.Schedules.FirstOrDefault(schedule => schedule.Name == name) is { } inlined)
-        {
-            if (scope.Depth >= MaxDepth)
-                throw new BuildProblem(first.Index, $"library schedules call each other more than {MaxDepth} deep.");
-            BuildExpression[] arguments = Arguments(tokens, scope, called, inlined.Parameters, first.Index, out int[] bound, out _);
-            BuildParameter[] buffers = [.. inlined.Parameters.Where(parameter => parameter.IsBuffer)];
-            var lent = new Dictionary<string, int>();
-            for (int k = 0; k < buffers.Length; k++)
-                lent[buffers[k].Name] = bound[k];
-            List<BuildStep> body;
-            try
-            {
-                body = Steps(library.Code, inlined.Body.Start, inlined.Body.End, new Scope(library, lent, scope.Depth + 1, scope.Site >= 0 ? scope.Site : first.Index));
-            }
-            catch (BuildProblem problem)
-            {
-                throw new BuildProblem(first.Index, $"in {called}: {problem.Message}");
-            }
-
-            string[] numbers = [.. inlined.Parameters.Where(parameter => !parameter.IsBuffer).Select(parameter => parameter.Name)];
-            return new BuildInline(first.Index, library, called, numbers, arguments, [.. body]);
-        }
+            return Inline(library, inlined, BuildArguments.Read(tokens, Sight(scope), called, inlined.Parameters, first.Index), called, scope, first);
 
         throw new BuildProblem(first.Index, $"the library {library.Name} has no pass or schedule {name}.");
     }
 
     /// <summary>
-    /// A library pass called on a declared block: <c>sparks.blow(wind)</c> is <c>particles.blow(sparks, wind)</c>, the
-    /// block standing in for the pass's first block parameter. The pass is found in any library module.
+    /// A library schedule's body read where it is called, its parameters bound to what the call lends: buffers, blocks and
+    /// the caller's passes by the schedule's names for them, numbers as the walk's variables.
     /// </summary>
-    private BuildCall BlockCall(BuildTokens tokens, Scope scope, BuildBundle block, string name, BuildToken first)
+    private BuildInline Inline(StackLibrary library, LibrarySchedule inlined, BuildLending lending, string called, Scope scope, BuildToken first)
     {
-        BlockType type = block.Block;
+        if (scope.Depth >= MaxDepth)
+            throw new BuildProblem(first.Index, $"library schedules call each other more than {MaxDepth} deep.");
+        var buffers = new Dictionary<string, int>();
+        var blocks = new Dictionary<string, BuildBundle>();
+        var passes = new Dictionary<string, int>();
+        int buffer = 0, block = 0, pass = 0;
+        foreach (BuildParameter parameter in inlined.Parameters)
+            if (parameter.IsBuffer)
+                buffers[parameter.Name] = lending.Buffers[buffer++];
+            else if (parameter.Block is not null)
+                blocks[parameter.Name] = lending.Blocks[block++];
+            else if (parameter.Pass)
+                passes[parameter.Name] = lending.Passes[pass++];
+        List<BuildStep> body;
+        try
+        {
+            body = Steps(library.Code, inlined.Body.Start, inlined.Body.End,
+                new Scope(library, buffers, scope.Depth + 1, scope.Site >= 0 ? scope.Site : first.Index, blocks, passes));
+        }
+        catch (BuildProblem problem)
+        {
+            throw new BuildProblem(first.Index, $"in {called}: {problem.Message}");
+        }
+
+        string[] numbers = [.. inlined.Parameters.Where(parameter => parameter.IsNumber).Select(parameter => parameter.Name)];
+        return new BuildInline(first.Index, library, called, numbers, lending.Numbers, [.. body]);
+    }
+
+    /// <summary>
+    /// A library pass or schedule called on a declared block: <c>sparks.blow(wind)</c> is <c>particles.blow(sparks, wind)</c>,
+    /// the block standing in for the first block parameter. It is found in any library module.
+    /// </summary>
+    private BuildStep BlockCall(BuildTokens tokens, Scope scope, BuildBundle block, string name, BuildToken first)
+    {
         string called = $"{block.Name}.{name}";
-        List<(StackLibrary Library, BuildPass Pass)> found = StackLibrary.PassesOn(type.Name, name);
-        if (found is not [var (library, declared)])
+        List<(StackLibrary Library, BuildPass? Pass, LibrarySchedule? Schedule)> found = StackLibrary.On(block.Block.Name, name);
+        if (found is not [var (library, declared, schedule)])
             throw new BuildProblem(first.Index, found.Count > 1
-                ? $"{called} is a pass of {string.Join(" and ", found.Select(pass => pass.Library.Name))}: call it {found[0].Library.Name}.{name}({block.Name}, …)."
+                ? $"{called} is {string.Join(" and ", found.Select(pass => pass.Library.Name))}'s: call it {found[0].Library.Name}.{name}({block.Name}, …)."
                 : BuildCallChecks.NoPass(block, name));
-        int front = System.Array.FindIndex(declared.Parameters, parameter => !parameter.IsNumber);
-        BuildParameter[] rest = [.. declared.Parameters.Where((_, k) => k != front)];
-        BuildCallChecks.Block(block, declared.Parameters[front], called, first.Index);
-        BuildExpression[] arguments = Arguments(tokens, scope, called, rest, first.Index, out int[] bound, out BuildBundle[] blocks);
-        return new BuildCall(first.Index, Lent(declared, library, bound, [block, .. blocks], first.Index), arguments);
+        BuildParameter[] parameters = declared?.Parameters ?? schedule!.Parameters;
+        int front = System.Array.FindIndex(parameters, parameter => parameter.Block is not null);
+        BuildCallChecks.Block(block, parameters[front], called, first.Index);
+        BuildLending rest = BuildArguments.Read(tokens, Sight(scope), called, [.. parameters.Where((_, k) => k != front)], first.Index);
+        BuildLending lending = rest with { Blocks = [block, .. rest.Blocks] };
+        return declared is not null
+            ? new BuildCall(first.Index, Lent(declared, library, lending, scope.Site >= 0 ? scope.Site : first.Index), lending.Numbers)
+            : Inline(library, schedule!, lending, called, scope, first);
     }
 
     /// <summary>The library pass as lent these buffers and blocks: one pass for each distinct lending, made on first use.</summary>
-    private int Lent(BuildPass declared, StackLibrary library, int[] bound, BuildBundle[] blocks, int site)
+    private int Lent(BuildPass declared, StackLibrary library, BuildLending lending, int site)
     {
-        int at = _passes.FindIndex(pass => pass.Library == library && pass.Name == declared.Name && pass.Bound.SequenceEqual(bound)
-            && pass.Blocks.SequenceEqual(blocks));
+        int at = _passes.FindIndex(pass => pass.Library == library && pass.Name == declared.Name && pass.Bound.SequenceEqual(lending.Buffers)
+            && pass.Blocks.SequenceEqual(lending.Blocks));
         if (at >= 0)
             return at;
-        _passes.Add(declared with { Library = library, Bound = bound, Blocks = blocks, Start = site, End = site });
+        _passes.Add(declared with { Library = library, Bound = lending.Buffers, Blocks = lending.Blocks, Start = site, End = site });
         return _passes.Count - 1;
     }
 
@@ -330,57 +348,11 @@ public sealed partial class StackBuild
     /// <summary>Every set of passes a <c>Commands</c> block picks between (<see cref="BuildPicked"/>): each set's passes share one binding layout.</summary>
     public IReadOnlyList<int[]> PickedSets => _picked;
 
-    /// <summary>
-    /// A call's arguments: the uints as expressions (returned), the buffers as the brick buffer each
-    /// lends (<paramref name="bound"/>, in order), checked against the parameters.
-    /// </summary>
-    private BuildExpression[] Arguments(BuildTokens tokens, Scope scope, string called, BuildParameter[] parameters, int index, out int[] bound,
-        out BuildBundle[] blocks)
-    {
-        tokens.Expect("(");
-        var numbers = new List<BuildExpression>();
-        var buffers = new List<int>();
-        var lentBlocks = new List<BuildBundle>();
-        for (int k = 0; !tokens.Is(")"); k++)
-        {
-            if (k > 0)
-                tokens.Expect(",");
-            if (k >= parameters.Length)
-                throw new BuildProblem(index, BuildCallChecks.Takes(called, parameters));
-            if (parameters[k].IsNumber)
-            {
-                numbers.Add(tokens.Expression());
-                continue;
-            }
-
-            BuildToken given = tokens.Peek;
-            string name = tokens.ExpectName();
-            if (parameters[k].Block is not null)
-            {
-                BuildBundle block = BlockNamed(scope, name)
-                    ?? throw new BuildProblem(given.Index, $"{called} takes a {parameters[k].Block} for {parameters[k].Name}; {name} isn't a block {(scope.Library is null ? "the stack declares" : "the schedule was lent")}.");
-                BuildCallChecks.Block(block, parameters[k], called, given.Index);
-                lentBlocks.Add(block);
-                continue;
-            }
-
-            int buffer = scope.Lent is { } lent
-                ? lent.GetValueOrDefault(name, -1)
-                : Buffers.ToList().FindIndex(declared => declared.Name == name);
-            if (buffer < 0)
-                throw new BuildProblem(given.Index, $"{called} takes a buffer for {parameters[k].Name}; {name} isn't one {(scope.Lent is null ? "the stack declares" : "the schedule was lent")}.");
-            if (BuildCallChecks.Element(Buffers[buffer].Type) != BuildCallChecks.Element(parameters[k].BufferType!))
-                throw new BuildProblem(given.Index,
-                    $"{called} takes List<{parameters[k].BufferType}> for {parameters[k].Name}; {Buffers[buffer].Name} holds {Buffers[buffer].Type}.");
-            buffers.Add(buffer);
-        }
-
-        tokens.Expect(")");
-        tokens.Expect(";");
-        if (numbers.Count + buffers.Count + lentBlocks.Count != parameters.Length)
-            throw new BuildProblem(index, BuildCallChecks.Takes(called, parameters));
-        bound = [.. buffers];
-        blocks = [.. lentBlocks];
-        return [.. numbers];
-    }
+    /// <summary>The names a call in <paramref name="scope"/> can lend.</summary>
+    private CallSight Sight(Scope scope) => new(Buffers,
+        name => scope.Lent is { } lent ? lent.GetValueOrDefault(name, -1) : Buffers.ToList().FindIndex(declared => declared.Name == name),
+        name => BlockNamed(scope, name),
+        name => scope.Library is null ? _passes.FindIndex(pass => pass.Library is null && pass.Name == name && pass.Draw is null && pass.Pixels is null)
+            : scope.Passes?.GetValueOrDefault(name, -1) ?? -1,
+        scope.Library is not null);
 }

@@ -105,9 +105,6 @@ float4 paint(ItemInput i)
 void graph()
 {
     shape();
-    pool.restart();
-    claim();
-    make();
-    pool.bounds();
+    pool.rebuild(claim, make);
     shown(frame);
 }

@@ -54,7 +54,7 @@ public sealed partial class StackLibrary
     /// <summary>A constant of the module, worked out; null when there is none by that name.</summary>
     public BuildValue? Constant(string name) => _constants.Of(name);
 
-    [GeneratedRegex(@"\[\s*Schedule\s*\]\s*(?:public\s+)?void\s+(?<name>\w+)\s*\((?<params>[^)]*)\)")]
+    [GeneratedRegex(@"\[\s*Schedule\s*\]\s*(?:public\s+)?void\s+(?<name>\w+)\s*(?:<(?<generics>[^>]*)>)?\s*\((?<params>[^)]*)\)")]
     private static partial Regex ScheduleDeclaration();
 
     /// <summary>The module read, or null when it declares no pass and no schedule; throws <see cref="BuildProblem"/> when one is written wrong.</summary>
@@ -107,18 +107,27 @@ public sealed partial class StackLibrary
             int close = BuildText.Matching(code, open);
             if (open < 0 || close < 0)
                 throw new BuildProblem(match.Index, $"the schedule {name} needs a body in braces.");
+            string[] generics = [.. match.Groups["generics"].Value.Split(',', System.StringSplitOptions.TrimEntries | System.StringSplitOptions.RemoveEmptyEntries)
+                .Select(generic => generic.Split(':')[0].Trim())];
             var parameters = new List<BuildParameter>();
             foreach (string declared in match.Groups["params"].Value.Split(',', System.StringSplitOptions.TrimEntries | System.StringSplitOptions.RemoveEmptyEntries))
             {
                 string text = Regex.Replace(declared, @"\s+", " ");
                 Match buffer = Regex.Match(text, @"^List ?< ?(?<type>[\w:.]+) ?> (?<name>\w+)$");
-                Match number = Regex.Match(text, @"^(?:uint|int) (\w+)$");
+                Match number = Regex.Match(text, @"^(?<scalar>uint|int|float) (?<name>\w+)$");
+                Match pass = Regex.Match(text, @"^pass (?<name>\w+)$");
+                Match block = Regex.Match(text, @"^(?<type>[A-Z]\w*) ?(?:< ?(?<holds>[\w:.]+) ?> )?(?<name>\w+)$");
                 if (buffer.Success)
                     parameters.Add(new BuildParameter(buffer.Groups["name"].Value, buffer.Groups["type"].Value));
                 else if (number.Success)
-                    parameters.Add(new BuildParameter(number.Groups[1].Value, null));
+                    parameters.Add(new BuildParameter(number.Groups["name"].Value, null, number.Groups["scalar"].Value));
+                else if (pass.Success)
+                    parameters.Add(new BuildParameter(pass.Groups["name"].Value, null, Pass: true));
+                else if (block.Success)
+                    parameters.Add(new BuildParameter(block.Groups["name"].Value, null, Block: block.Groups["type"].Value,
+                        Holds: block.Groups["holds"] is { Success: true } holds && !generics.Contains(holds.Value) ? holds.Value : null));
                 else
-                    throw new BuildProblem(match.Index, $"a schedule takes uints and List<T>s: {name}(uint n, List<uint> keys).");
+                    throw new BuildProblem(match.Index, $"a schedule takes numbers, List<T>s, blocks and the caller's passes: {name}(uint n, List<uint> keys, Meshes pool, pass make).");
             }
 
             schedules.Add(new LibrarySchedule(name, [.. parameters], match.Index, (open + 1, close)));
@@ -157,12 +166,13 @@ public sealed partial class StackLibrary
     }
 
     /// <summary>
-    /// Every library pass called <paramref name="name"/> whose first block parameter is a <paramref name="block"/>: what
-    /// <c>sparks.blow(wind)</c> calls, from whichever module ships it.
+    /// Every library pass or schedule called <paramref name="name"/> whose first block parameter is a <paramref name="block"/>:
+    /// what <c>sparks.blow(wind)</c> calls, from whichever module ships it.
     /// </summary>
-    public static List<(StackLibrary Library, BuildPass Pass)> PassesOn(string block, string name)
+    public static List<(StackLibrary Library, BuildPass? Pass, LibrarySchedule? Schedule)> On(string block, string name)
     {
-        var found = new List<(StackLibrary, BuildPass)>();
+        var found = new List<(StackLibrary, BuildPass?, LibrarySchedule?)>();
+        static bool First(BuildParameter[] parameters, string block) => parameters.FirstOrDefault(parameter => parameter.Block is not null)?.Block == block;
         if (SlangShaders.LibraryPath is not { } library || !Directory.Exists(library))
             return found;
         foreach (string file in Directory.EnumerateFiles(library, "*.slang", SearchOption.AllDirectories).Order(System.StringComparer.Ordinal))
@@ -170,10 +180,12 @@ public sealed partial class StackLibrary
             string text = File.ReadAllText(file);
             if (!text.Contains(name, System.StringComparison.Ordinal) || !text.Contains(block, System.StringComparison.Ordinal))
                 continue;
-            if (Named(Path.GetFileNameWithoutExtension(file)) is { } module)
-                found.AddRange(module.Passes
-                    .Where(pass => pass.Name == name && pass.Parameters.FirstOrDefault(parameter => !parameter.IsNumber)?.Block == block)
-                    .Select(pass => (module, pass)));
+            if (Named(Path.GetFileNameWithoutExtension(file)) is not { } module)
+                continue;
+            found.AddRange(module.Passes.Where(pass => pass.Name == name && First(pass.Parameters, block))
+                .Select(pass => (module, (BuildPass?)pass, (LibrarySchedule?)null)));
+            found.AddRange(module.Schedules.Where(schedule => schedule.Name == name && First(schedule.Parameters, block))
+                .Select(schedule => (module, (BuildPass?)null, (LibrarySchedule?)schedule)));
         }
 
         return found;

@@ -16,7 +16,7 @@ internal static class BuildCallChecks
     /// <summary>The problem with <c>block.name(…)</c> when no library pass takes such a block first: the ones its module gives it.</summary>
     public static string NoPass(BuildBundle block, string name) =>
         $"{block.Name} is a {block.Block.Name}, which has no pass {name}" + (block.Block.Library.Passes
-            .Where(pass => pass.Parameters.FirstOrDefault(parameter => !parameter.IsNumber)?.Block == block.Block.Name)
+            .Where(pass => pass.Parameters.FirstOrDefault(parameter => parameter.Block is not null)?.Block == block.Block.Name)
             .Select(pass => pass.Name).ToList() is { Count: > 0 } passes ? $": {block.Block.Library.Name} gives it {string.Join(", ", passes)}." : ".");
 
     /// <summary>A type's own name, without the module or namespace before it: <c>bvh.Node</c> is <c>Node</c>.</summary>

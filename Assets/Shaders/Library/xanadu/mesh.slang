@@ -205,7 +205,7 @@ public struct Meshes
 
     // ---- pages taken as needed: objects of any size, packed one after another ----
     //
-    //     pool.restart();                                                 // the block's pass: every page back
+    //     pool.rebuild(claim, build);                                     // in graph(): pages back, claim, build, bounds
     //     [Pass(over: OBJECTS)] void claim(uint o) => pool.place(o, pool.take(mesh.pagesFor(cellsOf(o))));
     //     [Pass(128, over: OBJECTS * MOST * 128)] void build(uint i) { MeshPage p = pool.taken(i, MOST); … }
     //     [Draw(64, 1, shade: look, copies: pool)] …      // only the pages taken
@@ -243,7 +243,7 @@ public struct Meshes
     //
     // The draw's task stage weighs every page and launches the ones the camera sees:
     //
-    //     pool.bounds();                                                  // the block's pass, after building
+    //     (pool.rebuild ran pool.bounds after building)
     //     uint seen() => pool.sees(copy, placed(pool.objectOf(copy)), camera(), VIEW) ? 1 : 0;
     //     [MeshDraw(shade: lit, counts: pool, task: seen, copies: PAGES)]
     //     MeshPart shown(MeshPart m) => pool.pulled(m, placed(pool.objectOf(copy)), camera());
@@ -471,6 +471,17 @@ namespace mesh
     {
         if (i < pool.used)
             pool.bound(i);
+    }
+
+    /// The pool built again from nothing, with the stack's own passes: claim takes each object's
+    /// pages (pool.take, pool.place), make builds them; then the bounds. pool.rebuild(claim, make).
+    [Schedule]
+    public void rebuild(Meshes pool, pass claim, pass make)
+    {
+        pool.restart();
+        claim();
+        make();
+        pool.bounds();
     }
 }
 

@@ -93,4 +93,48 @@ public sealed class BlockPassTests
         string wrong = Pooled.Replace("sparks.retire();", "wind.retire();");
         Assert.That(() => Build(wrong), Throws.Exception.With.Message.Contains("wind is a Field, which has no pass retire: field gives it spread"));
     }
+
+    private const string Rebuilt = """
+        import xanadu;
+
+        [Size(4)] Meshes pool;
+
+        [Pass(over: 4)]
+        void claim(uint o) { pool.place(o, pool.take(1)); }
+
+        [Pass(128, over: 4 * 128)]
+        void make(uint i) { pool.grid(Sphere(100), pool.page(i, 1), uint2(8)); }
+
+        [MeshDraw(128, 128, shade: look, copies: pool)]
+        MeshPart shown(MeshPart m) { return pool.pulled(m, Placement3(), Camera(900)); }
+
+        float4 look(ItemInput i) { return float4(1); }
+
+        void graph() { pool.rebuild(claim, make); shown(frame); }
+        """;
+
+    [Test]
+    public void AScheduleRunsTheBlocksPassesAndTheStacksItWasLent()
+    {
+        (StackBuild build, List<StackBuild.Run> runs) = Walked(Rebuilt);
+
+        Assert.That(runs.Select(run => build.Passes[run.Pass].Called).Take(4),
+            Is.EqualTo(new[] { "pool.restart", "claim", "make", "pool.bounds" }));
+    }
+
+    [Test]
+    public void AScheduleIsCalledByItsModuleToo()
+    {
+        (StackBuild build, List<StackBuild.Run> runs) = Walked(Rebuilt.Replace("pool.rebuild(claim, make);", "mesh.rebuild(pool, claim, make);"));
+
+        Assert.That(runs.Select(run => build.Passes[run.Pass].Called).Take(4),
+            Is.EqualTo(new[] { "pool.restart", "claim", "make", "pool.bounds" }));
+    }
+
+    [Test]
+    public void APassArgumentIsOneOfTheStacksPasses()
+    {
+        Assert.That(() => Build(Rebuilt.Replace("pool.rebuild(claim, make);", "pool.rebuild(claim, shown);")),
+            Throws.Exception.With.Message.Contains("takes a pass for make; shown isn't a [Pass] of the stack's"));
+    }
 }

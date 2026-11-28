@@ -246,9 +246,12 @@ a node sees everything the nodes before it wrote. At most 1,024 passes a frame (
   is lowered once per compile and kept (`LoweredGraph`); one that reads values is lowered every frame.
 - **Problems:** a schedule its values make impossible keeps the reason on the plan (`GraphPlan.Problem`), shown by the
   shader tool under PROBLEMS (`CanvasRenderer.GraphProblem`). Nothing is logged per frame.
-- **Library passes and schedules:** a library `[Pass]` is called by module name, lent the stack's lists; a library
-  `[Schedule]` is a body of pass calls spread into the caller's schedule, each pass its own node on the board
-  (`xanadu.sort`, `xanadu.bvh`). The library owns no list.
+- **Library passes and schedules:** a library `[Pass]` is called by module name, lent the stack's lists and blocks; a
+  library `[Schedule]` is a body of pass calls spread into the caller's schedule, each pass its own node on the board
+  (`xanadu.sort`, `xanadu.bvh`). The library owns no list. A schedule takes numbers, lists, blocks and `pass` parameters,
+  the caller's own `[Pass]`es run where it names them: `[Schedule] void rebuild(Meshes pool, pass claim, pass make)`,
+  called `pool.rebuild(claim, make)` or `mesh.rebuild(pool, claim, make)`. A lent pass sizes itself from the stack's
+  names, as it would in `graph()`.
 - **Passes the GPU picks:** a `[Size(n)] Commands next;` block written by a pass (`next.set(k, pass, groups)`,
   `next.use(count)`) and run with `next.run(a, b, …);` (up to 8 passes) executes as device-generated commands: the GPU
   picks which pass and how big. The picked passes take no arguments, touch no image and read the same values. Loops on
@@ -314,7 +317,7 @@ a shot of the labs it touches.
   births, as its emitters and bursts are its own: it moved its field slope onto `pool.blow` instead). T comes from the stack's declaration (`Pool<Spark> sparks;`); the generated entry calls
   `blow<Spark>(…)` and Slang does the rest. `Pool<T>` ships `bear` / `retire`, so `fountain`, `particles` and
   `bvh_sparks` lose their hand-written copies.
-- **D: schedules take blocks and passes.** `[Schedule] void rebuild(Meshes pool, pass claim, pass make) {
+- **D: schedules take blocks and passes** (done 2026-11-28; `culled_meshes` and `lod_meshes` run on `mesh.rebuild`). `[Schedule] void rebuild(Meshes pool, pass claim, pass make) {
   pool.restart(); claim(); make(); pool.bounds(); }`, called `pool.rebuild(claim, make)`. A `pass` argument is one of the
   stack's own passes, substituted by name before the schedule expands (no fixed hook names).
 

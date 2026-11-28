@@ -77,29 +77,31 @@ public sealed partial class StackBuild
         var variables = new Dictionary<string, BuildValue>();
         BuildValue? Lookup(string name) =>
             variables.TryGetValue(name, out BuildValue value) ? value : uniform(name) ?? Constant(name);
-        Walk(Schedule, Lookup, variables, runs);
+        Walk(Schedule, Lookup, Lookup, variables, runs);
     }
 
-    private void Walk(IReadOnlyList<BuildStep> steps, Func<string, BuildValue?> lookup, Dictionary<string, BuildValue> variables, List<Run> runs)
+    /// <param name="stack">The stack's own names, for its own passes a library schedule was lent: they size themselves there.</param>
+    private void Walk(IReadOnlyList<BuildStep> steps, Func<string, BuildValue?> lookup, Func<string, BuildValue?> stack,
+        Dictionary<string, BuildValue> variables, List<Run> runs)
     {
         foreach (BuildStep step in steps)
         {
             switch (step)
             {
                 case BuildCall call:
-                    runs.Add(Dispatch(call, lookup, runs.Count));
+                    runs.Add(Dispatch(call, lookup, stack, runs.Count));
                     break;
                 case BuildLet let:
                     variables[let.Variable] = BuildPasses.Evaluate(let.Value, let.Index, lookup);
                     break;
                 case BuildBranch branch:
-                    Walk(BuildPasses.Evaluate(branch.Test, branch.Index, lookup).IsTrue ? branch.Yes : branch.No, lookup, variables, runs);
+                    Walk(BuildPasses.Evaluate(branch.Test, branch.Index, lookup).IsTrue ? branch.Yes : branch.No, lookup, stack, variables, runs);
                     break;
                 case BuildLoop loop:
-                    WalkLoop(loop, lookup, variables, runs);
+                    WalkLoop(loop, lookup, stack, variables, runs);
                     break;
                 case BuildInline inline:
-                    WalkInline(inline, lookup, runs);
+                    WalkInline(inline, lookup, stack, runs);
                     break;
                 case BuildDraw draw:
                     if (runs.Count >= MaxCalls)
@@ -140,7 +142,7 @@ public sealed partial class StackBuild
         return RunValues.Of(targets, Run.None);
     }
 
-    private Run Dispatch(BuildCall call, Func<string, BuildValue?> lookup, int count)
+    private Run Dispatch(BuildCall call, Func<string, BuildValue?> lookup, Func<string, BuildValue?> stack, int count)
     {
         if (count >= MaxCalls)
             throw new BuildProblem(call.Index, $"build() runs more than {MaxCalls} passes a frame.");
@@ -155,7 +157,7 @@ public sealed partial class StackBuild
         }
 
         // A library's pass sizes itself from its own parameters and constants (and a block's from its sizes), never the brick's names.
-        Func<string, BuildValue?> sizes = lookup;
+        Func<string, BuildValue?> sizes = stack;
         int at = pass.Start;
         if (pass.Library is { } library)
         {
@@ -184,7 +186,8 @@ public sealed partial class StackBuild
         return new Run(call.Pass, groups, over, RunValues.Of(args));
     }
 
-    private void WalkLoop(BuildLoop loop, Func<string, BuildValue?> lookup, Dictionary<string, BuildValue> variables, List<Run> runs)
+    private void WalkLoop(BuildLoop loop, Func<string, BuildValue?> lookup, Func<string, BuildValue?> stack, Dictionary<string, BuildValue> variables,
+        List<Run> runs)
     {
         bool had = variables.TryGetValue(loop.Variable, out BuildValue outer);
         variables[loop.Variable] = BuildPasses.Evaluate(loop.Start, loop.Index, lookup);
@@ -192,7 +195,7 @@ public sealed partial class StackBuild
         {
             if (turns >= MaxIterations)
                 throw new BuildProblem(loop.Index, $"this loop runs more than {MaxIterations} times.");
-            Walk(loop.Body, lookup, variables, runs);
+            Walk(loop.Body, lookup, stack, variables, runs);
             long v = variables[loop.Variable].Long;
             long by = loop.By is null ? 1 : BuildPasses.Evaluate(loop.By, loop.Index, lookup).Long;
             variables[loop.Variable] = BuildValue.Of(loop.Op switch
@@ -215,7 +218,7 @@ public sealed partial class StackBuild
     }
 
     /// <summary>A library's schedule: its uints given, then its body with only those and the library's constants in sight.</summary>
-    private void WalkInline(BuildInline inline, Func<string, BuildValue?> lookup, List<Run> runs)
+    private void WalkInline(BuildInline inline, Func<string, BuildValue?> lookup, Func<string, BuildValue?> stack, List<Run> runs)
     {
         var variables = new Dictionary<string, BuildValue>();
         for (int k = 0; k < inline.Parameters.Length; k++)
@@ -224,7 +227,7 @@ public sealed partial class StackBuild
             variables.TryGetValue(name, out BuildValue value) ? value : inline.Library.Constant(name);
         try
         {
-            Walk(inline.Body, Inside, variables, runs);
+            Walk(inline.Body, Inside, stack, variables, runs);
         }
         catch (BuildProblem problem) when (problem.Index != inline.Index)
         {
