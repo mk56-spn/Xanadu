@@ -8,6 +8,8 @@
 - Done 2026-11-28: slice 4, `Meshes` ships `restart` and `bounds` as block passes (`pool.restart()`, `pool.bounds()`).
 - Done 2026-11-28: slice 5's `mesh` part. `space` (turns, `Placement3`, `Camera`, `SurfacePoint`, `lights.`), `surfaces`,
   `bends` and `mesh` (pool, mesh draws, shapes). `lights` went to `space`, not `light`: `march` needs it and `light` imports `mesh`.
+- Done 2026-11-28: slice 5's `shape` part. `shape` (what a shape is and can do: placement, anchors, `sdf.`, joins and
+  changes, `Measured`), `prims` (`Circle` .. `Egg`) and `lines` (`Outline`, `Polyline`, `Arrow`, `Digits`). `scene` is left.
 - Keep: named colours (for beginners), `[Precise]` / `[Compact]` (a cheap format knob, nobody needs it yet).
 
 

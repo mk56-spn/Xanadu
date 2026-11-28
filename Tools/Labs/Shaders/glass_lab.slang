@@ -9,6 +9,7 @@
 
 import xanadu.math;
 import xanadu.shape;
+import xanadu.prims;
 import xanadu.colour;
 import xanadu.filter;
 import xanadu.pattern;

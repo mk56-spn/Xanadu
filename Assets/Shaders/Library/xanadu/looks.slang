@@ -14,6 +14,7 @@ module looks;
 import xanadu.math;
 import xanadu.stage;
 import xanadu.shape;
+import xanadu.prims;
 import xanadu.colour;
 import xanadu.pattern;
 import xanadu.noise;

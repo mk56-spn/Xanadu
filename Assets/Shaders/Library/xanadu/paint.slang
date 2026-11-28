@@ -15,6 +15,7 @@
 module paint;
 import xanadu.colour;
 import xanadu.shape;
+import xanadu.prims;
 import xanadu.blend;
 import xanadu.gradient;
 

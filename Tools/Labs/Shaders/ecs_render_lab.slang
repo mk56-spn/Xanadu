@@ -10,6 +10,7 @@
 
 import xanadu.math;
 import xanadu.shape;
+import xanadu.prims;
 
 struct Instance
 {

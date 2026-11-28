@@ -5,6 +5,7 @@
 // scale without being cut into triangles; free triangles carry their own corners. Each primitive's depth is its place
 // in the frame, kept exactly. A run's eight textures and the glyph pages are the host's (Rendering/Passes/CanvasStack.cs).
 import xanadu.shape;
+import xanadu.prims;
 
 static const uint KindDisc = 1, KindTexture = 2, KindHalo = 4;
 static const uint FlagVertical = 1 << 8;
