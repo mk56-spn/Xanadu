@@ -1,5 +1,12 @@
 <Project>
   <!--
+    Debug builds are optimised too: the game is played and judged from them, and unoptimised they spent 2-3x the
+    CPU a frame. For stepping through code, pass -p:Optimize=false.
+  -->
+  <PropertyGroup>
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+  <!--
     Only the UI library reads the pointer and the wheel (BannedSymbols.txt),
     and only Storage touches disk (BannedSymbols.Io.txt).
     Every other project of ours gets the banned-API analyzer with RS0030 as an
