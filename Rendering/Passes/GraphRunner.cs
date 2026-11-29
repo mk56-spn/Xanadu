@@ -139,11 +139,7 @@ internal sealed class GraphRunner(GraphicsDevice device, CanvasFrame frame, Fram
         GraphResources.Turn(kept.Value, build);
         if (kept is { Reports: not null })
             _reporting.Add(material);
-        foreach (GraphNode node in plan.Nodes)
-            if (node.Kind == NodeKind.Compute && node.Call.Picked)
-                _compute.Picked(commands, effect, kept.Value, node.Call, material, frame.Dt, frame.Time);
-            else if (node.Kind == NodeKind.Compute)
-                _compute.Pass(commands, effect, kept.Value, null, node.Call, material, frame.Dt, frame.Time);
+        _compute.Hosted(commands, effect, kept.Value, plan, material, frame.Dt, frame.Time);
         return kept.Value.Buffers;
     }
 

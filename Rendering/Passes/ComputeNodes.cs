@@ -20,18 +20,83 @@ namespace Xanadu.Rendering.Passes;
 /// </remarks>
 internal sealed class ComputeNodes(GraphicsDevice device, FrameTargets targets, GlobalBindings globals)
 {
-    /// <summary>A schedule's <c>[Pass]</c> call over elements or groups, once for the material, on its buffers and its own images.</summary>
-    public void Pass(CommandBuffer commands, CanvasEffect effect, BuildBuffers kept, Texture?[]? shared, StackBuild.Run call,
-        CanvasMaterial material, float dt, float time)
+    /// <summary>
+    /// A hosted graph's compute nodes (the canvas stack's). Passes that touch no image share one SDL compute pass: they
+    /// reach their lists by address, and the device layer puts a barrier before every dispatch, so a pass each ordered
+    /// nothing more and cost several times as much to record (the stack runs one a tree level, every frame).
+    /// </summary>
+    public void Hosted(CommandBuffer commands, CanvasEffect effect, BuildBuffers kept, GraphPlan plan, CanvasMaterial material,
+        float dt, float time)
     {
-        CompiledPass pass = effect.Compiled.Build!.Passes[call.Pass];
-        using GpuScope scope = commands.Scope(pass.Name);
+        ComputePass? open = null;
+        ComputePipeline? bound = null;
+        foreach (GraphNode node in plan.Nodes)
+        {
+            if (node.Kind != NodeKind.Compute)
+                continue;
+
+            StackBuild.Run call = node.Call;
+            CompiledPass pass = effect.Compiled.Build!.Passes[call.Pass];
+            if (call.Picked || pass.Images.Length > 0 || !pass.Shader.Reached)
+            {
+                Close(commands, ref open);
+                bound = null;
+                if (call.Picked)
+                    Picked(commands, effect, kept, call, material, dt, time);
+                else
+                    Pass(commands, effect, kept, null, call, material, dt, time);
+                continue;
+            }
+
+            if (open is null)
+            {
+                ListAddresses.Compute(commands, pass.Shader, kept.Buffers);
+                open = commands.BeginComputePass([], []);
+            }
+
+            using GpuScope scope = commands.Scope(pass.Name);
+            Push(commands, pass, call, material, dt, time);
+            ComputePipeline pipeline = effect.Passes[call.Pass]!;
+            if (pipeline != bound)
+                Bind(open, bound = pipeline, pass.Shader);
+
+            open.Dispatch(Math.Min(call.Groups, 65535u), 1, 1);
+        }
+
+        Close(commands, ref open);
+    }
+
+    private static void Close(CommandBuffer commands, ref ComputePass? open)
+    {
+        if (open is not null)
+            commands.EndComputePass(open);
+        open = null;
+    }
+
+    private static void Push(CommandBuffer commands, CompiledPass pass, StackBuild.Run call, CanvasMaterial material, float dt, float time)
+    {
         commands.PushComputeUniformData(new PassUniforms
         {
             Dt = dt, Time = time, Over = call.Over, Beat = ShaderClock.Beat, Arguments = call.Values,
         });
         if (pass.Shader.ParamsSize > 0 && pass.Shader.UniformBuffers > 1)
             ShaderParams.Push(commands, pass.Shader, material, null, stage: ParamsStage.Compute);
+    }
+
+    private void Bind(ComputePass compute, ComputePipeline pipeline, CompiledShader shader)
+    {
+        compute.BindComputePipeline(pipeline);
+        if (shader.StorageBuffers > 0)
+            compute.BindStorageBuffers(globals.Bound(shader.StorageBuffers));
+    }
+
+    /// <summary>A schedule's <c>[Pass]</c> call over elements or groups, once for the material, on its buffers and its own images.</summary>
+    public void Pass(CommandBuffer commands, CanvasEffect effect, BuildBuffers kept, Texture?[]? shared, StackBuild.Run call,
+        CanvasMaterial material, float dt, float time)
+    {
+        CompiledPass pass = effect.Compiled.Build!.Passes[call.Pass];
+        using GpuScope scope = commands.Scope(pass.Name);
+        Push(commands, pass, call, material, dt, time);
         ComputePass compute = Begin(commands, shared ?? [], pass.Images, kept.Buffers, effect.Passes[call.Pass]!, pass.Shader);
         compute.Dispatch(Math.Min(call.Groups, 65535u), 1, 1);
         commands.EndComputePass(compute);
@@ -115,9 +180,7 @@ internal sealed class ComputeNodes(GraphicsDevice device, FrameTargets targets, 
         // Lists are reached through pointers, never bound: their addresses go in as a uniform.
         ListAddresses.Compute(commands, shader, buffers);
         ComputePass compute = commands.BeginComputePass(writtenImages, []);
-        compute.BindComputePipeline(pipeline);
-        if (shader.StorageBuffers > 0)
-            compute.BindStorageBuffers(globals.Bound(shader.StorageBuffers));
+        Bind(compute, pipeline, shader);
         return compute;
     }
 }
