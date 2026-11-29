@@ -18,6 +18,9 @@ public struct UiTweens(TweenTarget target) : IComponent
 /// <summary>The UI's own named tween layers (<see cref="Tween.Key"/>); a screen picks its own from <see cref="FirstFree"/> up.</summary>
 public static class UiTweenKeys
 {
+    /// <summary>The three layers a <see cref="UiMotion"/> plays on.</summary>
+    public const ushort Motion = 1;
+
     public const ushort FirstFree = 100;
 }
 

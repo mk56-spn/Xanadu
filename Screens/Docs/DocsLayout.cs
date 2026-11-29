@@ -2,8 +2,6 @@ using System.Collections.Generic;
 using System.Linq;
 using Friflo.Engine.ECS;
 using Xanadu.Core.Theme;
-using Xanadu.Core.Timeline;
-using Xanadu.Core.Tweens;
 using Xanadu.Logic.Docs;
 using Xanadu.Model.Docs;
 using Xanadu.Screens.Shared;
@@ -28,7 +26,6 @@ public sealed class DocsLayout : IScreenLayout<DocsLogic>
 {
     /// <summary>The panel takes the whole stage, top to bottom.</summary>
     private static readonly float PanelHeight = UiStage.Full.Height;
-    private const float DropSeconds = 0.22f;
 
     private static readonly Flex Fill = new(Grow: 1, Cross: Cross.Stretch);
 
@@ -68,11 +65,8 @@ public sealed class DocsLayout : IScreenLayout<DocsLogic>
     /// <summary>Plays the opening: the panel drops from above the screen as the backing fades in.</summary>
     public void DropIn(Entity layer)
     {
-        Clip drop = Clip.FromNow(DropSeconds).Eased(EasePreset.CubicOut);
-        UiTween.Clear(layer);
-        UiTween.Clear(_panel.Node);
-        UiTween.Play(layer, Tween.FadeOpacityIn(0f, drop));
-        UiTween.MoveIn(_panel.Node, new Vector2(0, -PanelHeight), drop);
+        UiMotions.Enter(layer, UiMotion.Fade(UiMotion.Normal));
+        UiMotions.Enter(_panel.Node, UiMotion.Slide(new Vector2(0, -PanelHeight)) with { Opacity = 1f });
     }
 
     public void Build(UiNode layer, DocsLogic logic)

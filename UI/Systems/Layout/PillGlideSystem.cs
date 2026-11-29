@@ -1,8 +1,6 @@
+using System.Collections.Generic;
 using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
-using Xanadu.Core;
-using Xanadu.Core.Timeline;
-using Xanadu.Core.Tweens;
 using Xanadu.Ui.Ecs.Ui;
 using Position = Xanadu.Core.Position;
 
@@ -10,18 +8,41 @@ namespace Xanadu.Ui.Systems.Layout;
 
 /// <summary>
 /// After layout: each <see cref="FollowsPicked"/> node takes its <see cref="Picked"/> sibling's place and size,
-/// gliding there over <see cref="UiNode.PillSeconds"/> when the pick moves (<see cref="Glide"/>). It has no size
-/// until a sibling is picked.
+/// easing there over <see cref="UiNode.PillSeconds"/> when the pick moves (<see cref="UiAnimate"/>). It has no size
+/// until a sibling is picked, and takes the first one's at once rather than gliding to it from nothing.
 /// </summary>
-public sealed class PillGlideSystem : QuerySystem<Glide, Rectangle, Position>
+public sealed class PillGlideSystem : QuerySystem<Rectangle, Position>
 {
+    private readonly List<(Entity Pill, Vector2 At, Vector2 Size)> _follows = [];
+
     public PillGlideSystem() => Filter.AllTags(Tags.Get<FollowsPicked>());
 
-    protected override void OnUpdate() => Query.EachEntity(new Follow(Query.Store, CommandBuffer));
-
-    private readonly record struct Follow(EntityStore Store, CommandBuffer Buffer) : IEachEntity<Glide, Rectangle, Position>
+    protected override void OnUpdate()
     {
-        public void Execute(ref Glide glide, ref Rectangle rect, ref Position position, int id)
+        Query.EachEntity(new Follow(Query.Store, _follows));
+
+        // Easing adds a relation, which the query can't be open for.
+        foreach ((Entity pill, Vector2 at, Vector2 size) in _follows)
+        {
+            if (pill.GetComponent<Rectangle>().Bounds.Size == Vector2.Zero)
+            {
+                UiProperties.Place.Write(pill, UiProperty<Vector2>.Pack(at), CommandBuffer);
+                UiProperties.Size.Write(pill, UiProperty<Vector2>.Pack(size), CommandBuffer);
+            }
+            else
+            {
+                UiAnimate.To(pill, UiProperties.Place, at, UiNode.PillSeconds);
+                UiAnimate.To(pill, UiProperties.Size, size, UiNode.PillSeconds);
+            }
+        }
+
+        _follows.Clear();
+    }
+
+    private readonly record struct Follow(EntityStore Store, List<(Entity, Vector2, Vector2)> Found)
+        : IEachEntity<Rectangle, Position>
+    {
+        public void Execute(ref Rectangle rect, ref Position position, int id)
         {
             Entity pill = Store.GetEntityById(id);
             Entity picked = PickedSibling(pill);
@@ -29,36 +50,8 @@ public sealed class PillGlideSystem : QuerySystem<Glide, Rectangle, Position>
                 return;
 
             Laid laid = picked.GetComponent<Laid>();
-            Vector2 at = laid.Position;
-            Vector2 size = laid.Box.Size;
-            if (size == Vector2.Zero)
-                return;
-
-            if (!glide.Placed)
-            {
-                glide = new Glide { FromAt = at, FromSize = size, ToAt = at, ToSize = size, Placed = true };
-            }
-            else if (glide.ToAt != at || glide.ToSize != size)
-            {
-                // From wherever it is now, so a pick mid-glide turns smoothly.
-                (glide.FromAt, glide.FromSize) = (glide.Clip.Mixed(glide.FromAt, glide.ToAt), glide.Clip.Mixed(glide.FromSize, glide.ToSize));
-                (glide.ToAt, glide.ToSize) = (at, size);
-                glide.Clip = Clip.FromNow(UiNode.PillSeconds).Eased(EasePreset.CubicOut);
-            }
-
-            Vector2 shownAt = glide.Clip.Mixed(glide.FromAt, glide.ToAt);
-            Vector2 shownSize = glide.Clip.Mixed(glide.FromSize, glide.ToSize);
-            if (position.Value != shownAt)
-            {
-                position.Value = shownAt;
-                Buffer.AddTag<Moved>(id);
-            }
-
-            if (rect.Bounds.Size != shownSize)
-            {
-                rect.Bounds = new Rect2(-shownSize / 2, shownSize);
-                Buffer.AddTag<Dirty>(id);
-            }
+            if (laid.Box.Size != Vector2.Zero)
+                Found.Add((pill, laid.Position, laid.Box.Size));
         }
 
         private static Entity PickedSibling(Entity pill)

@@ -44,6 +44,9 @@ public abstract class UiSpec(
     /// <summary>Built hidden (<see cref="UiNode.Hidden"/>).</summary>
     public bool Hidden { get; init; }
 
+    /// <summary>Played every time it is shown (<see cref="UiNode.Enters"/>).</summary>
+    public UiMotion? Enters { get; init; }
+
     /// <summary>Anything else, chained on the built node: <c>Style = n =&gt; n.Chamfer(6)</c>.</summary>
     public Action<UiNode>? Style { get; init; }
 
@@ -104,6 +107,8 @@ public abstract class UiSpec(
             node.Input().Tooltip(tip);
         if (Hidden)
             node.Hidden();
+        if (Enters is { } motion)
+            node.Enters(motion);
         Style?.Invoke(node);
     }
 

@@ -96,6 +96,28 @@ it directly.
   against the 1920×1080 `UiStage`; the host scales it, so a screen never reads
   the window size.
 
+## Animation
+
+Three tools, picked by what has to stay true afterwards. All run on the seconds
+clock with the shared easings, so nothing is stepped by hand.
+
+| Want | Use |
+| --- | --- |
+| A node that comes and goes | `UiMotion` (`Fade`, `Slide`, `Pop`): `Enters = …` on a spec or `.Enters(m)` (every time it is shown), `.Enter(m)`, `.Leave(m)` (hides when done) |
+| A real value that should end up different (size, colour, stroke, a tool's own field) | `UiAnimate.To(entity, property, value, seconds)` or `.Ease(property, value)`; layout and drawing follow |
+| Something over the top of a node that leaves its values alone (punch, flash, bob, slide) | `UiTween` and `Tween` layers |
+
+- **Anything is a property.** One line names a field of any component:
+  `UiProperty.Of<TComponent, T>(name, get, set)`, `T` a float, `Vector2` or
+  `Color`. Add the tag type (`<TComponent, T, Moved>`) when redrawing isn't what
+  a write needs. Shared ones are in `UiProperties`.
+- **Ask every frame if you like.** `To` with the value it is already heading for
+  carries on; with another it turns from where it has got to. It adds a relation,
+  so collect inside a query and call after.
+- **Motions turn round.** `Enter` on a node part way out comes back from there.
+- **No timing numbers on screens** where `UiMotion.Quick` / `Normal` fit, and no
+  hand-rolled from/to/progress fields: that is an ease.
+
 ## Player-facing screens: logic and layout
 
 Every screen a player sees (main menu, profiles, song select, results,

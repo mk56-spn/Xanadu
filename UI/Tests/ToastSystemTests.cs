@@ -4,6 +4,7 @@ using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
 using NUnit.Framework;
 using Xanadu.Ui.Ecs.Ui;
+using Xanadu.Ui.Systems.Layout;
 using Xanadu.Ui.Systems.Ui;
 using Position = Xanadu.Core.Position;
 
@@ -22,6 +23,7 @@ public sealed class ToastSystemTests
             new Vector2(1280, 720),
             new FakeVisualRidFactory());
         root.Add(toasts);
+        root.Add(new UiAnimationSystem());
 
         toasts.Show("Screenshot saved");
         Step(root, 0.1f);
@@ -49,6 +51,7 @@ public sealed class ToastSystemTests
             new Vector2(1280, 720),
             new FakeVisualRidFactory());
         root.Add(toasts);
+        root.Add(new UiAnimationSystem());
 
         // As the editor's HUD system does: showing must not change the store mid-loop.
         store.CreateEntity(new TextStyle());
@@ -71,6 +74,7 @@ public sealed class ToastSystemTests
             new Vector2(1280, 720),
             new FakeVisualRidFactory());
         root.Add(toasts);
+        root.Add(new UiAnimationSystem());
 
         toasts.Show("First", duration: 0.1f);
         toasts.Show("Second", duration: 0.1f);

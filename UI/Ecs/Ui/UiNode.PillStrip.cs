@@ -16,7 +16,7 @@ public readonly partial struct UiNode
     {
         UiNode strip = Row();
         // No size until a child is picked, so it draws nothing till then.
-        UiNode pill = strip.Rect(UiPaint.Role(UiPaint.Slot.ChosenFill)).With(new Glide());
+        UiNode pill = strip.Rect(UiPaint.Role(UiPaint.Slot.ChosenFill));
         pill.Entity.AddTag<FollowsPicked>();
         pill.Entity.AddTag<LayoutIgnore>();
         return strip;

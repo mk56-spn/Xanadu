@@ -16,8 +16,6 @@ namespace Xanadu.Ui.Systems.Ui;
 /// </summary>
 public sealed class ToastSystem : BaseSystem
 {
-    private const float PopInSeconds = 0.16f;
-    private const float FadeOutSeconds = 0.28f;
     private const float DefaultDuration = 1.8f;
     private const int FontSize = 16;
     private const int SmallFontSize = 13;
@@ -26,9 +24,9 @@ public sealed class ToastSystem : BaseSystem
     private const float MinWidth = 220f;
     private const float ScreenMargin = 16f;
 
-    /// <summary>How far below its place it pops in from, and how far above it it leaves to.</summary>
-    private const float PopRise = 10f;
-    private const float LeaveRise = 8f;
+    /// <summary>It pops in from just below its place and leaves just above it.</summary>
+    private static readonly UiMotion PopIn = UiMotion.Slide(new Vector2(0, 10), UiMotion.Quick);
+    private static readonly UiMotion Rise = UiMotion.Slide(new Vector2(0, -8), UiMotion.Normal);
 
     /// <summary>Extra time on screen per character, so a long message stays long enough to read.</summary>
     private const float SecondsPerCharacter = 0.05f;
@@ -42,7 +40,7 @@ public sealed class ToastSystem : BaseSystem
     private readonly Vector2 _home;
     private readonly float _maxWidth;
     private readonly Entity _toast;
-    private float _gone;
+    private float _leaves;
     private bool _active;
 
     /// <summary>The toast's entity: its panel and text.</summary>
@@ -118,31 +116,27 @@ public sealed class ToastSystem : BaseSystem
             Begin(message, duration);
         }
 
-        if (ClipClocks.Seconds < _gone)
+        // Its time up, it leaves; hidden once the leave has played.
+        if (ClipClocks.Seconds >= _leaves)
+            UiMotions.Leave(_toast, Rise);
+        if (!UiLayout.IsHidden(_toast))
             return;
 
         _active = false;
-        UiTween.Clear(_toast);
         SetText(string.Empty);
-        UiLayout.SetHidden(_toast, true);
     }
 
     /// <summary>Puts the message up and plays its whole life: in now, out once its time is up.</summary>
     private void Begin(string message, float duration)
     {
-        UiLayout.SetHidden(_toast, false);
         _active = true;
         Fit(message);
         SetText(message);
 
-        Clip popIn = Clip.FromNow(PopInSeconds);
-        Clip fadeOut = popIn.Then(Math.Max(0.1f, duration)).Then(FadeOutSeconds);
-        _gone = fadeOut.End;
+        // A newer message takes the place of one that is up, popping in afresh.
         UiTween.Clear(_toast);
-        UiTween.Play(_toast, Tween.FadeOpacityIn(0f, popIn));
-        UiTween.MoveIn(_toast, new Vector2(0, PopRise), popIn);
-        UiTween.Play(_toast, Tween.FadeOpacity(0f, fadeOut));
-        UiTween.MoveBy(_toast, new Vector2(0, -LeaveRise), fadeOut);
+        UiMotions.Enter(_toast, PopIn);
+        _leaves = ClipClocks.Seconds + PopIn.Seconds + Math.Max(0.1f, duration);
     }
 
     /// <summary>Sizes the toast to the whole message, dropping to a smaller font before it would run off screen.</summary>

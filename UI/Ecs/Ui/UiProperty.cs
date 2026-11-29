@@ -1,0 +1,123 @@
+using Friflo.Engine.ECS;
+using Xanadu.Core;
+using Position = Xanadu.Core.Position;
+
+namespace Xanadu.Ui.Ecs.Ui;
+
+/// <summary>
+/// A value on some component that can ease (<see cref="UiAnimate.To{T}"/>): how to read it, how to write it, and the
+/// tag that says it moved. Anything with a component is animatable by declaring one, in any module:
+/// <code>
+/// static readonly UiProperty&lt;float&gt; Gap = UiProperty.Of&lt;UiContainer, float&gt;("gap",
+///     static (in UiContainer c) => c.Spacing, static (ref UiContainer c, float v) => c.Spacing = v);
+/// </code>
+/// Values are packed into a <see cref="Vector4"/>: a float, a <see cref="Vector2"/> or a <see cref="Color"/>.
+/// Declare it once and keep it: the instance is what names it.
+/// </summary>
+public abstract class UiProperty(string name)
+{
+    public delegate T Getter<TComponent, out T>(in TComponent component);
+
+    public delegate void Setter<TComponent, in T>(ref TComponent component, T value);
+
+    public string Name { get; } = name;
+
+    /// <summary>The value now; false when the entity has no such component.</summary>
+    internal abstract bool TryRead(Entity entity, out Vector4 value);
+
+    /// <summary>Writes the value and tags the entity through <paramref name="buffer"/>; nothing when it has no such component.</summary>
+    internal abstract void Write(Entity entity, Vector4 value, CommandBuffer buffer);
+
+    /// <summary>A property of <typeparamref name="TComponent"/>, raising <typeparamref name="TTag"/> when written.</summary>
+    public static UiProperty<T> Of<TComponent, T, TTag>(string name, Getter<TComponent, T> get, Setter<TComponent, T> set)
+        where TComponent : struct, IComponent
+        where T : unmanaged
+        where TTag : struct, ITag =>
+        new Field<TComponent, T, TTag>(name, get, set);
+
+    /// <summary>A property that only needs redrawing (<see cref="Dirty"/>) when written.</summary>
+    public static UiProperty<T> Of<TComponent, T>(string name, Getter<TComponent, T> get, Setter<TComponent, T> set)
+        where TComponent : struct, IComponent
+        where T : unmanaged =>
+        new Field<TComponent, T, Dirty>(name, get, set);
+
+    private sealed class Field<TComponent, T, TTag>(string name, Getter<TComponent, T> get, Setter<TComponent, T> set)
+        : UiProperty<T>(name)
+        where TComponent : struct, IComponent
+        where T : unmanaged
+        where TTag : struct, ITag
+    {
+        internal override bool TryRead(Entity entity, out Vector4 value)
+        {
+            bool has = entity.HasComponent<TComponent>();
+            value = has ? Pack(get(in entity.GetComponent<TComponent>())) : default;
+            return has;
+        }
+
+        internal override void Write(Entity entity, Vector4 value, CommandBuffer buffer)
+        {
+            if (!entity.HasComponent<TComponent>())
+                return;
+
+            ref TComponent component = ref entity.GetComponent<TComponent>();
+            if (Pack(get(in component)) == value)
+                return;
+
+            set(ref component, Unpack(value));
+            buffer.AddTag<TTag>(entity.Id);
+        }
+    }
+}
+
+/// <summary>A <see cref="UiProperty"/> holding a <typeparamref name="T"/>.</summary>
+public abstract class UiProperty<T> : UiProperty
+    where T : unmanaged
+{
+    private protected UiProperty(string name) : base(name)
+    {
+        if (typeof(T) != typeof(float) && typeof(T) != typeof(Vector2) && typeof(T) != typeof(Color))
+            throw new NotSupportedException($"{name}: a property holds a float, a Vector2 or a Color, not {typeof(T).Name}.");
+    }
+
+    internal static Vector4 Pack(T value) => value switch
+    {
+        float f => new Vector4(f, 0, 0, 0),
+        Vector2 v => new Vector4(v.X, v.Y, 0, 0),
+        Color c => new Vector4(c.R, c.G, c.B, c.A),
+        _ => default,
+    };
+
+    private protected static T Unpack(Vector4 v)
+    {
+        if (typeof(T) == typeof(float))
+            return (T)(object)v.X;
+        if (typeof(T) == typeof(Vector2))
+            return (T)(object)new Vector2(v.X, v.Y);
+        return (T)(object)new Color(v.X, v.Y, v.Z, v.W);
+    }
+}
+
+/// <summary>The UI's own properties. A screen or tool declares its own the same way.</summary>
+public static class UiProperties
+{
+    /// <summary>The place asked for, in the parent's space (layout moves it back unless the node is free).</summary>
+    public static readonly UiProperty<Vector2> Place = UiProperty.Of<Position, Vector2, Moved>(
+        "place", static (in Position p) => p.Value, static (ref Position p, Vector2 v) => p.Value = v);
+
+    /// <summary>The size asked for, the box staying centred on its place; layout follows it.</summary>
+    public static readonly UiProperty<Vector2> Size = UiProperty.Of<Rectangle, Vector2>(
+        "size", static (in Rectangle r) => r.Bounds.Size, static (ref Rectangle r, Vector2 v) => r.Bounds = new Rect2(-v / 2, v));
+
+    /// <summary>A label's own colour; a themed label takes its role's instead.</summary>
+    public static readonly UiProperty<Color> TextColour = UiProperty.Of<TextStyle, Color>(
+        "text colour", static (in TextStyle s) => s.Color, static (ref TextStyle s, Color v) => s.Color = v);
+
+    public static readonly UiProperty<Color> ShapeFill = UiProperty.Of<UiShape, Color>(
+        "shape fill", static (in UiShape s) => s.Fill, static (ref UiShape s, Color v) => s.Fill = v);
+
+    public static readonly UiProperty<Color> ShapeStroke = UiProperty.Of<UiShape, Color>(
+        "shape stroke", static (in UiShape s) => s.Stroke, static (ref UiShape s, Color v) => s.Stroke = v);
+
+    public static readonly UiProperty<float> ShapeStrokeWidth = UiProperty.Of<UiShape, float>(
+        "shape stroke width", static (in UiShape s) => s.StrokeWidth, static (ref UiShape s, float v) => s.StrokeWidth = v);
+}
