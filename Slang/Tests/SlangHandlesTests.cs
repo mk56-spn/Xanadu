@@ -24,6 +24,33 @@ public sealed class SlangHandlesTests
 
     private ChainHandles Handles(ShapeChain chain) => SlangHandles.Of(chain, _tags, _completions.ParameterNames, Canvas)!;
 
+    /// <summary>A drag's compile reads every draggable number from a uniform, and a shader of them compiles.</summary>
+    [Test]
+    public void ADragsTextReadsItsNumbersFromUniformsAndCompiles()
+    {
+        const string Code = """
+            import xanadu;
+            float4 shade(Canvas canvas)
+            {
+                colour c = colours.navy;
+                c.paint(Box(float2(80, 40)).moved(float2(40, -12)), colours.gold);
+                c.paint(Circle(60).melted(Line(float2(0, 0), float2(50, 50), 4), 8).filled(), colours.white);
+                return c;
+            }
+            """;
+        SlangDragLift lift = SlangDragLift.Of(Code, _tags, _completions.ParameterNames, _ => null);
+        Assert.That(lift.Text, Does.Not.Contain("Box(float2(80, 40)").And.Not.Contain("Circle(60)"));
+        Assert.That(lift.Values.Where(value => value.Chain == 0).Select(value => value.Parameter),
+            Is.EqualTo(new[] { "size", "radius", "moved", "rotated", "scaled" }));
+        Assert.That(lift.Values.Single(value => value.Chain == 0 && value.Parameter == "moved").Value, Is.EqualTo(new[] { 40f, -12f }));
+        ShippedLibrary.UseForCompiling();
+        Assert.DoesNotThrow(() => SlangShaders.CompileEffectBody("lifted", lift.Text));
+
+        // Writing a number into the text changes no more than values: the same compile still serves.
+        SlangDragLift again = SlangDragLift.Of(Code.Replace("80, 40", "90, 45"), _tags, _completions.ParameterNames, _ => null);
+        Assert.That(again.Text, Is.EqualTo(lift.Text));
+    }
+
     [Test]
     public void TheLibraryTagsItsShapesAndPlacements()
     {

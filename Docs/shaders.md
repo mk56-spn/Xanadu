@@ -1331,7 +1331,11 @@ particles.bounce(position, velocity, -world / 2, world / 2, bool4(true), 0.5, 0.
     pixels (radians and scales to two places), the drag one undo step: a
     literal is rewritten, a step or a trailing argument not written yet is
     added (`.moved(…)`, `.rotated(…)`, a box's radius), a tuned uniform is set.
-    A worked-out value has no handle; a placement the CPU can't work out
+    A worked-out value has no handle; a drag doesn't wait for Slang: after each
+    compile the preview also compiles the text with every draggable number as a
+    hidden uniform (`SlangDragLift.cs`, `DragPreview.cs`), shows that while the
+    handle is held and only writes values; letting go compiles the text itself.
+    A placement the CPU can't work out
     leaves the shape without any. Handles assume the shape is measured from the
     preview's centre. What a shape gets comes from the library's
     `/// @handle parameter kind` tags (kinds: radius, size, half, corner, point

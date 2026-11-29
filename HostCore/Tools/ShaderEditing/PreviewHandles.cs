@@ -37,6 +37,7 @@ internal sealed class PreviewHandles
 
     private readonly Func<string, int, IReadOnlyList<string>> _parameterNames;
     private readonly EditorTuning _tuning;
+    private readonly DragPreview _preview;
 
     /// <summary>The shapes as last read, and what they were read from.</summary>
     private List<ChainHandles> _shapes = [];
@@ -46,9 +47,10 @@ internal sealed class PreviewHandles
 
     /// <param name="parameterNames">The library's parameter names by call and argument.</param>
     /// <param name="tuning">The tuned values a shape may read, and that a drag may set.</param>
-    public PreviewHandles(EntityStore entities, Func<string, int, IReadOnlyList<string>> parameterNames, EditorTuning tuning)
+    /// <param name="preview">Runs the drag without compiling each pull.</param>
+    public PreviewHandles(EntityStore entities, Func<string, int, IReadOnlyList<string>> parameterNames, EditorTuning tuning, DragPreview preview)
     {
-        (_parameterNames, _tuning) = (parameterNames, tuning);
+        (_parameterNames, _tuning, _preview) = (parameterNames, tuning, preview);
         _layer = UiNode.Layer(entities, default, UiLayers.ShaderPreviewHandles, null, UiStage.Full).Theme(UiThemes.Tools);
         _frame = _layer.Column().IgnoreLayout();
         _outline = _frame.Shape([Vector2.Zero, Vector2.One], default, Guide, 1.5f).IgnoreLayout();
@@ -122,6 +124,9 @@ internal sealed class PreviewHandles
         Show(selected);
         _switches.Show(selected?.Chain, buffer, history, done);
     }
+
+    /// <summary><paramref name="text"/> with its draggable numbers as uniforms.</summary>
+    public SlangDragLift Lift(string text) => SlangDragLift.Of(text, Tags, _parameterNames, _tuning.Values);
 
     /// <summary>Every shape in the text the CPU can place, with its handles.</summary>
     private List<ChainHandles> Read(TextBuffer? buffer)
@@ -246,6 +251,7 @@ internal sealed class PreviewHandles
             return;
         _drag = SlangHandleDrag.Take(shape, taken, pointer - _framed.GetCenter(), _parameterNames);
         _history?.Hold();
+        _preview.Grab();
     }
 
     /// <summary>The held handle's new value, written into the code as it is now, or into its tuned value.</summary>
@@ -253,8 +259,10 @@ internal sealed class PreviewHandles
     {
         if (_drag is not { } drag || _buffer is not { } buffer)
             return;
-        ShapeChain? chain = SlangShapeChains.Find(buffer.Text, Tags, _tuning.Values).Find(found => found.Start == drag.ChainStart);
-        if (chain is null || drag.Edit(chain, drag.Pull(pointer - _framed.GetCenter(), Canvas), _parameterNames) is not { } edit)
+        List<ShapeChain> chains = SlangShapeChains.Find(buffer.Text, Tags, _tuning.Values);
+        int at = chains.FindIndex(found => found.Start == drag.ChainStart);
+        float[] value = drag.Pull(pointer - _framed.GetCenter(), Canvas);
+        if (at < 0 || drag.Edit(chains[at], value, _parameterNames) is not { } edit)
             return;
         if (edit.Uniform is { } uniform)
         {
@@ -262,6 +270,7 @@ internal sealed class PreviewHandles
             return;
         }
 
+        _preview.Set(at, drag.Handle.Parameter, SlangHandles.Rounded(drag.Handle.Kind, value));
         (int line, int from) = TextPlaces.Place(buffer.Lines, edit.From);
         (int endLine, int to) = TextPlaces.Place(buffer.Lines, edit.To);
         if (endLine == line && buffer.Lines[line][from..to] != edit.Text)
@@ -273,6 +282,7 @@ internal sealed class PreviewHandles
         if (_drag is null)
             return;
         _drag = null;
+        _preview.LetGo();
         _history?.LetGo();
         _done();
     }

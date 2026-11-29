@@ -10,6 +10,8 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// <summary>The compile off the frame, and its problems and colour conversions spread back over the texts they are on.</summary>
 internal sealed partial class ShaderCodeEditor
 {
+    private readonly DragPreview _drag;
+
     /// <summary>Compiles the text off the frame, so typing never waits on Slang; a stack is composed there too.</summary>
     private void Compile()
     {
@@ -46,6 +48,32 @@ internal sealed partial class ShaderCodeEditor
         });
     }
 
+    /// <summary>
+    /// Once a frame: shows a finished compile and starts the next, except while a handle is held,
+    /// when the preview runs the drag's own compile and only its values change (<see cref="DragPreview"/>).
+    /// </summary>
+    private void CompileOrHold(int version)
+    {
+        Finish();
+        if (_drag.TakeReleased())
+            (_compiledVersion, _sinceEdit) = (-1, Settle);
+        if (_drag.Holds)
+            _drag.Show();
+        else if (_compiling is null && _compiledVersion != version)
+        {
+            if (_sinceEdit >= Settle)
+                Compile();
+        }
+        else if (_compiling is null && _everCompiled)
+            _drag.Warm(version);
+    }
+
+    /// <summary>The source a compile would read with <paramref name="text"/> in place of the open file's.</summary>
+    private string ComposedWith(string text) =>
+        _stack is null
+            ? text
+            : ShaderStack.Compose(_stack, [.. _files.Select(file => new StackFile(file.File!, file == Main ? text : file.Buffer.Text))]);
+
     private void Finish()
     {
         if (_compiling is not { IsCompleted: true } done)
@@ -62,6 +90,7 @@ internal sealed partial class ShaderCodeEditor
             try
             {
                 said = _view.Show(compiled.Build!);
+                _drag.Replaced();
                 _compiledStack = compiled.Build!.Stack;
             }
             catch (Exception exception)

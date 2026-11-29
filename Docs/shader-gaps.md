@@ -19,6 +19,9 @@ A gap seen in more than one shader gets its count bumped; fixed ones say how.
 | No 3D: distances (`length(p - c) - r`), a camera ray from the pixel (`normalize(float3(uv, focal))`), a field's normal (4 tetrahedron samples), a march loop | missing | raymarch tiled + single | a `xanadu.space` module: 3D shapes as IShape3 values, `Camera(focal).ray()`, `normalOf(field, p)`; wait to see whether levels want 3D at all |
 
 | Particles from the grid: a grid's corners are shared by the four cells round them (`v.index` says so), so no cell can fly off on its own | engine | xanadu.mesh (2026-11-21) | a grid of unshared quads (4 corners each, with a quad index) for an effect that asks for one: the triangle-array counterpart of a particle system |
+| No slider range or step on a uniform (`hint_range`): `appear` is 0..1 but its slider runs past it | missing | magic circle | `[Range(min, max)]`, read by the tool's sliders and the tuners |
+| Things set round a ring: the move out to the ring and a slice's width there (`TAU * radius / count`) worked out by hand | unreadable | magic circle | `pattern.ring(count, radius)`: a Slice whose `local` is from the slice's spot on the ring, plus `width` |
+| XS005 flags a changed copy drawn after its source (`t.stroked(2)` then `t.rotated(PI).stroked(2)`), which is another shape | editor | magic circle | the lint treats `-ed` placement calls in the chain as a new shape |
 
 ## Fixed
 

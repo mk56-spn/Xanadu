@@ -33,6 +33,9 @@ internal sealed class EditorTuning : IDisposable
     /// <summary>Every value as last tuned, by name: kept when a compile drops a value, for when it comes back.</summary>
     private readonly Dictionary<string, float[]> _tuned = [];
 
+    /// <summary>Values no field shows, put on the materials with the rest: a drag's (<see cref="DragPreview"/>).</summary>
+    private Dictionary<string, float[]> _held = [];
+
     /// <summary>Each value's field (or a pick's button) as built.</summary>
     private readonly Dictionary<string, Entity> _fields = [];
 
@@ -118,9 +121,17 @@ internal sealed class EditorTuning : IDisposable
         UiValueFields.Set(field, values);
     }
 
-    /// <summary>Puts the tuned values on a material.</summary>
+    /// <summary>Replaces the values held outside the fields.</summary>
+    public void Hold(Dictionary<string, float[]> values) => _held = values;
+
+    /// <summary>Changes one held value.</summary>
+    public void Hold(string name, float[] value) => _held[name] = value;
+
+    /// <summary>Puts the tuned values, and any held, on a material.</summary>
     public void Apply(CanvasMaterial material)
     {
+        foreach ((string name, float[] value) in _held)
+            material.Set(name, UiValueFields.AsVector(value));
         foreach (MaterialParam param in _declared)
         {
             float[] values = _tuned[param.Name];

@@ -130,12 +130,17 @@ public static class SlangHandles
         return -1;
     }
 
-    /// <summary>A value as the code writes it: whole pixels for places and sizes, two decimals for turns and scales.</summary>
+    /// <summary>A value as precise as the code writes it: whole pixels for places and sizes, two decimals for turns and scales.</summary>
+    public static float[] Rounded(HandleKind kind, float[] value) =>
+        [.. value.Select(v => kind is HandleKind.Turn or HandleKind.Scale ? MathF.Round(v, 2) : MathF.Round(v))];
+
+    /// <summary>A value as the code writes it (<see cref="Rounded"/>).</summary>
     public static string Text(HandleKind kind, float[] value)
     {
+        value = Rounded(kind, value);
         string One(float v) => kind is HandleKind.Turn or HandleKind.Scale
-            ? MathF.Round(v, 2).ToString("0.0#", CultureInfo.InvariantCulture)
-            : ((int)MathF.Round(v)).ToString(CultureInfo.InvariantCulture);
+            ? v.ToString("0.0#", CultureInfo.InvariantCulture)
+            : ((int)v).ToString(CultureInfo.InvariantCulture);
         return value.Length == 2 ? $"float2({One(value[0])}, {One(value[1])})" : One(value[0]);
     }
 }

@@ -175,7 +175,8 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         SlangHints hints = SlangHints.FromLibrary(library);
         _typeNames = [.. SlangSyntax.BuiltInTypes, .. hints.Types, .. hints.Aliases, .. _view.Types];
         _shapeCosts = hints.Costs;
-        _handles = new PreviewHandles(entities, (name, index) => _completions.ParameterNames(name, index), _tuning);
+        _drag = new DragPreview(_view, _tuning, () => _handles!.Lift(Main.Buffer.Text), ComposedWith);
+        _handles = new PreviewHandles(entities, (name, index) => _completions.ParameterNames(name, index), _tuning, _drag);
         (_completions, _declarations) = ReadLibrary();
         // Made last, so the boxes draw over the code and everything round it; the list over a hover box, the tabs' question over all.
         Rect2 code = UiLayout.Box(_code.Entity);
@@ -486,10 +487,8 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         _hover.Follow(buffer, _completions, _host.FadedAt, quiet ? editor.Layout.Under(buffer, frame.Mouse) : null, frame.Mouse, frame.Delta);
         laps.Lap("editor: pointer, popups, hover");
 
-        Finish();
         int version = Version;
-        if (_compiling is null && _compiledVersion != version && _sinceEdit >= Settle)
-            Compile();
+        CompileOrHold(version);
 
         // The clips follow the shader's text as it is typed, not the last compile.
         if (_clipsVersion != version)
