@@ -74,15 +74,16 @@ public sealed partial class SlangDeclared
             }
         }
 
+        var names = new SlangNames(lines);
         foreach (int at in declarations)
         {
-            (int line, int column) = Place(text, at);
-            foreach ((int Line, int Column) place in SlangRename.Find(lines, line, column)?.Places ?? [])
+            (int line, int column) = names.Place(at);
+            foreach ((int Line, int Column) place in SlangRename.Find(names, line, column)?.Places ?? [])
                 found._globalPlaces.Add(place);
         }
 
         if (elsewhere is not null)
-            found.MarkElsewhere(lines, source, text, elsewhere);
+            found.MarkElsewhere(names, source, elsewhere);
         return found;
     }
 
@@ -90,7 +91,7 @@ public sealed partial class SlangDeclared
     /// The other files' globals: a name of one is theirs wherever this file doesn't declare that name in scope
     /// (no field, local or global of its own), and it isn't a member after a dot.
     /// </summary>
-    private void MarkElsewhere(IReadOnlyList<string> lines, string source, string text, IEnumerable<string> elsewhere)
+    private void MarkElsewhere(SlangNames names, string source, IEnumerable<string> elsewhere)
     {
         var theirs = new HashSet<string>(StringComparer.Ordinal);
         foreach (string other in elsewhere)
@@ -103,8 +104,8 @@ public sealed partial class SlangDeclared
         {
             if (!theirs.Contains(word.Value) || Before(source, word.Index) == '.')
                 continue;
-            (int line, int column) = Place(text, word.Index);
-            if (SlangRename.Find(lines, line, column) is null)
+            (int line, int column) = names.Place(word.Index);
+            if (SlangRename.Find(names, line, column) is null)
                 _globalPlaces.Add((line, column));
         }
     }
@@ -140,14 +141,4 @@ public sealed partial class SlangDeclared
         return at > 0 ? source[at - 1] : ' ';
     }
 
-    private static (int Line, int Column) Place(string text, int offset)
-    {
-        int lineStart = text.LastIndexOf('\n', Math.Max(0, offset - 1)) + 1;
-        if (offset == 0)
-            lineStart = 0;
-        int line = 0;
-        for (int i = 0; i < lineStart; i++)
-            line += text[i] == '\n' ? 1 : 0;
-        return (line, offset - lineStart);
-    }
 }

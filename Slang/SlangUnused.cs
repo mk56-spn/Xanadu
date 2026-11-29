@@ -73,6 +73,7 @@ public static partial class SlangUnused
             candidates.Add((match.Groups[1].Index, match.Groups[1].Value, true));
 
         var found = new List<Faded>();
+        var names = new SlangNames(lines);
         var seen = new HashSet<int>();
         foreach ((int at, string name, bool initialised) in candidates.OrderBy(c => c.At))
         {
@@ -90,10 +91,10 @@ public static partial class SlangUnused
                 || (depth[at] == 0 || inStruct) && named.Contains(name))
                 continue;
 
-            (int line, int column) = Place(code, at);
-            if (SlangRename.Find(lines, line, column) is not { } rename)
+            (int line, int column) = names.Place(at);
+            if (SlangRename.Find(names, line, column) is not { } rename)
                 continue;
-            var places = rename.Places.Select(p => Offset(lines, p.Line, p.Column)).ToList();
+            var places = rename.Places.Select(p => names.Offset(p.Line, p.Column)).ToList();
             foreach (int place in places)
                 seen.Add(place);
             var others = places.Where(p => p != at).ToList();
@@ -221,28 +222,5 @@ public static partial class SlangUnused
 
         depth[code.Length] = open;
         return depth;
-    }
-
-    private static (int Line, int Column) Place(string code, int index)
-    {
-        int line = 0, start = 0;
-        for (int i = 0; i < index; i++)
-        {
-            if (code[i] == '\n')
-            {
-                line++;
-                start = i + 1;
-            }
-        }
-
-        return (line, index - start);
-    }
-
-    private static int Offset(IReadOnlyList<string> lines, int line, int column)
-    {
-        int offset = 0;
-        for (int i = 0; i < line; i++)
-            offset += lines[i].Length + 1;
-        return offset + column;
     }
 }
