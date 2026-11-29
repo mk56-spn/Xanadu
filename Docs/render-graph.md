@@ -555,9 +555,9 @@ The CPU builds the tree and shapes text; the GPU does everything after, and the 
 someone with only the slang graph, handed shaped text, can build a UI like the game's. No stage may cost frame time
 (docs page 2 before stage 1: frame 0.397 ms, canvas stack 0.057).
 
-1. **Input on the graph** (built): `xanadu.input`, written by `UI/Systems/Input/ShaderInput.cs`, sent only when it moves.
+1. **Input on the graph** (built): `ui.input`, written by `UI/Systems/Input/ShaderInput.cs`, sent only when it moves.
 2. **Shaped text on the graph** (built): `[Words]` lists filled by `Rendering/Text/HostWords.cs`, glyphs as distance
-   fields in the global `wordFields` (`xanadu.glyphs`). Strings are fixed in the source; text that changes at run time
+   fields in the global `wordFields` (`ui.glyphs`). Strings are fixed in the source; text that changes at run time
    is still the CPU's to hand over.
 3. **Press, hover, click in the canvas:** the hit pass keeps the held row per tree on the GPU and reports counts (never
    one-frame flags: reports skip frames). `InputSystem` becomes those answers turned into tags and signals; its

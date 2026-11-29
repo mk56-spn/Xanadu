@@ -58,7 +58,7 @@ public static partial class SlangShaders
             SlangCache.Forget();
             lock (ConversionsLock)
             {
-                _libraryText = null;
+                LibraryImports.Forget();
                 _globals = null;
                 KnownConversions.Clear();
             }
@@ -215,7 +215,7 @@ public static partial class SlangShaders
             {
                 // A stack's files each report under their own label: every mark says where its line 1 is.
                 List<(string, int)> marks = [(label, 1), .. LineMarks(source)];
-                List<ColourConversion> found = [.. SlangColourConversions.Find(exception.Message, marks, source, compiled, origin, LibraryText()).Where(conversion => !conversions.Contains(conversion))];
+                List<ColourConversion> found = [.. SlangColourConversions.Find(exception.Message, marks, source, compiled, origin, string.Join("\n", LibraryImports.Of(source))).Where(conversion => !conversions.Contains(conversion))];
                 if (found.Count == 0)
                 {
                     RememberConversions(source, conversions);
@@ -232,7 +232,6 @@ public static partial class SlangShaders
 
     private static readonly Lock ConversionsLock = new();
     private static readonly Dictionary<string, ColourConversion[]> KnownConversions = new(StringComparer.Ordinal);
-    private static string? _libraryText;
 
     /// <summary>
     /// The float3s the last compile of exactly this body took as colours (<see cref="SlangColourConversions"/>),
@@ -253,12 +252,6 @@ public static partial class SlangShaders
                 KnownConversions.Clear();
             KnownConversions[source] = [.. conversions];
         }
-    }
-
-    private static string LibraryText()
-    {
-        lock (ConversionsLock)
-            return _libraryText ??= string.Join("\n", LibraryModules().Select(module => module.Text));
     }
 
     private static CompiledShader CompileAsWritten(string name, string source, string? shadeWith)

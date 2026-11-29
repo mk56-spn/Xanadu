@@ -90,8 +90,9 @@ public static partial class SlangFixes
                 return [Replace("add ;", column, column, ";")];
             case SlangRule.Undefined when word.Length > 2:
                 List<SlangFix> fixes = [.. Closest(word, lines, names).Select(name => Replace($"change to {name}", column, column + word.Length, name))];
-                if (names.Contains(word) && !lines.Any(other => other.TrimStart().StartsWith("import xanadu;", StringComparison.Ordinal)))
-                    fixes.Insert(0, new SlangFix("import xanadu", [new SlangEdit(0, 0, 0, "import xanadu;\n")]));
+                string library = LibraryImports.Declaring(word);
+                if (names.Contains(word) && !lines.Any(other => other.TrimStart().StartsWith($"import {library};", StringComparison.Ordinal)))
+                    fixes.Insert(0, new SlangFix($"import {library}", [new SlangEdit(0, 0, 0, $"import {library};\n")]));
                 return fixes;
             default:
                 return [];

@@ -45,7 +45,7 @@ public sealed record DrawOutput(string? Field, string Type)
             return [new DrawOutput(null, type)];
 
         string body = StructBody(code, type)
-                      ?? SlangShaders.LibraryModules().Select(module => StructBody(BuildText.Blank(module.Text), type)).FirstOrDefault(found => found is not null)
+                      ?? LibraryImports.Of(code).Select(module => StructBody(BuildText.Blank(module), type)).FirstOrDefault(found => found is not null)
                       ?? throw new BuildProblem(declared.Index, $"{shade} returns {type}, which is neither a float4, float, float2, uint nor a struct the stack or the library declares.");
         var outputs = new List<DrawOutput>();
         foreach (string part in TopLevel(body).Split(';'))

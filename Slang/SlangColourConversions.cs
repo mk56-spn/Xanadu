@@ -408,7 +408,11 @@ public static partial class SlangColourConversions
 
         private void Add(string name, List<string> parameters)
         {
-            bool[] colours = [.. parameters.Select(IsColourParameter)];
+            string?[] types = [.. parameters.Select(TypeOf)];
+            bool[] colours = [.. types.Select(type => type == "colour")];
+            // A float3 can't be a struct, so an overload taking one (over(Rect)) is no rival of over(colour).
+            if (!colours.Contains(true) && types.Any(type => type is { Length: > 0 } && char.IsUpper(type[0])))
+                return;
             int required = parameters.Count(p => !p.Contains('='));
             // A call may leave off any of the defaulted parameters at the end.
             for (int count = required; count <= colours.Length; count++)
@@ -421,13 +425,8 @@ public static partial class SlangColourConversions
             }
         }
 
-        private static bool IsColourParameter(string parameter)
-        {
-            string head = Regex.Replace(parameter.Split('=')[0], @"\[[^\]]*\]", " ").Trim();
-            string? type = head.Split((char[])[' ', '\t', '\n'], StringSplitOptions.RemoveEmptyEntries)
-                .FirstOrDefault(word => !Modifiers.Contains(word));
-            return type == "colour";
-        }
+        private static string? TypeOf(string parameter) => Regex.Replace(parameter.Split('=')[0], @"\[[^\]]*\]", " ")
+            .Split((char[])[' ', '\t', '\n'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault(word => !Modifiers.Contains(word));
     }
 
     /// <summary>The index of the bracket closing (or opening, for a closer) the one at <paramref name="at"/>; -1 if none.</summary>

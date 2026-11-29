@@ -1594,25 +1594,31 @@ chart) the same way anyone would.
   the editor's stand-ins fill them.
 - Read-only everywhere. A global with nothing written yet reads as zeros.
 
-### The mouse and keyboard: `xanadu.input`
+### The UI library: `import ui;`
 
-Part of `import xanadu;`, read by any pass, deform or shade. Places are target pixels.
+What a UI takes lives in its own library, apart from `xanadu` (drawing), so their names never meet: a shader imports
+either or both. `ui` has `Rect` (`holds`, `fraction`, `coverage(p, radius)`, which draws it rounded), the input below
+and the words after it. The compile's own reading of library code follows the imports too.
+
+### The mouse and keyboard: `ui.input`
+
+Part of `import ui;` (see "The UI library"), read by any pass, deform or shade. Places are target pixels.
 
 | | |
 |---|---|
 | `cursor.at`, `cursor.pressedAt` | where the pointer is, and where the last press went down |
 | `cursor.held(b)`, `cursor.pressed(b)`, `cursor.released(b)` | `buttons.left`, `right`, `middle`: down now, or this frame's edges |
-| `cursor.within(rect)`, `cursor.pressedOn(rect)` | over a `Rect` now; the last press went down in it |
+| `cursor.over(rect)`, `cursor.pressedOn(rect)` | over a `Rect` now; the last press went down in it |
 | `cursor.wheel` | this frame's notches, positive up |
 | `keyboard.held(KeyCode.A)`, `keyboard.pressed(…)` | letters, digits, arrows, Space, Enter, Escape, Tab, editing keys |
 | `keyboard.shift`, `ctrl`, `alt` | |
 
 A list keeps its values from frame to frame, so a pass that answers these is a control
 (`Lab/gpu_controls`: a button, switch, slider and scroll list with no C#; open it with
-`--post=Lab/gpu_controls`). A click is `released` while `within` and `pressedOn`; a drag starts with
+`--post=Lab/gpu_controls`). A click is `released` while `over` and `pressedOn`; a drag starts with
 `pressed` and `pressedOn` and ends when the button is no longer `held`.
 
-### Words in the UI's fonts: `xanadu.glyphs`
+### Words in the UI's fonts: `ui.glyphs`
 
 `xanadu.text` (§10) writes short monospaced ASCII from the GPU. For real text, name the words on a list and the host
 shapes them (HarfBuzz: kerning, ligatures, fallback fonts) into a `Glyph` a character:

@@ -7,7 +7,7 @@ namespace Xanadu.Slang;
 public sealed record WordList(string Name, string Text, int Size, string Font);
 
 /// <summary>
-/// <c>[Words("PLAY", 40)] List&lt;Glyph&gt; play;</c> (xanadu.glyphs), which Slang can't read, lowered to the
+/// <c>[Words("PLAY", 40)] List&lt;Glyph&gt; play;</c> (ui.glyphs), which Slang can't read, lowered to the
 /// <c>[Host]</c> list it is; the words go with the build, for the host to shape. Lines stay put.
 /// </summary>
 public static partial class WordLiterals

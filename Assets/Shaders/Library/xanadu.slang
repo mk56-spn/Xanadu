@@ -4,8 +4,7 @@
 // the shapes (Circle, Box, …; prims; Outline, Polyline, Arrow, Digits; lines; what every shape can do; shape; Grid, Stripes, Checker, …; pattern), the
 // gradients (Linear, Radial, Conical, Diamond, Spiral, …; gradient), Bezier (curve), colour and its paint
 // (colour, paint), clock, Clip and Keys (anim), the noises (Perlin, Simplex, ValueNoise, Worley; noise),
-// pictures and their filters (filter), a line of text: Text and Label (text), words in the UI fonts: Glyph and glyphs.
-// (glyphs). Everything else is under its own name: colours., sdf., anchor.,
+// pictures and their filters (filter), a line of text: Text and Label (text),
 // ease., eases., blend., gradient., pattern., sprite., noise., filter., pictures., tonemap., shaping., complex.,
 // steps. (Step), looks. and beats. (with the Lightning and Sunburst shapes), what all 3D shares:
 // Placement3, Camera, SurfacePoint and lights. (space), 3D surfaces (surfaces), deform's corner moves
@@ -15,19 +14,16 @@
 // Material, Lighting, Surface, Visibility, Seen, makers and IShadows (light),
 // a particle system's shapes, moves and looks under particles. (particles), Field (field: a grid that fades and spreads, a block), and for BUILD bricks, GPU sorts and
 // prefix sums under sort. (sort) and a BVH rebuilt every frame, with its walk, under bvh. (bvh).
-// The mouse and keyboard as a stack sees them: cursor., keyboard., mouse., KeyCode and Rect (input).
 // Nothing here knows the game: its play state and chart are `import rhythm;`.
 module xanadu;
 
 __exported import xanadu.stage;
-__exported import xanadu.input;
 __exported import xanadu.store;
 __exported import xanadu.math;
 __exported import xanadu.colour;
 __exported import xanadu.colours;
 __exported import xanadu.shape;
 __exported import xanadu.text;
-__exported import xanadu.glyphs;
 __exported import xanadu.prims;
 __exported import xanadu.lines;
 __exported import xanadu.ease;

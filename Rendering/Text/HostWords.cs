@@ -7,7 +7,7 @@ using Xanadu.Ui.Systems.Canvas;
 namespace Xanadu.Rendering.Text;
 
 /// <summary>
-/// Words for shaders (<c>xanadu.glyphs</c>): a stack's <c>[Words]</c> lists filled with shaped glyphs, and every glyph
+/// Words for shaders (<c>ui.glyphs</c>): a stack's <c>[Words]</c> lists filled with shaped glyphs, and every glyph
 /// asked for so far as a distance field in the global <c>wordFields</c>. A run is shaped once.
 /// </summary>
 internal static class HostWords

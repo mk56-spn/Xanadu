@@ -1,4 +1,4 @@
-// xanadu.input: what the mouse and keyboard are doing, for stacks that answer them. Written once a frame by the host
+// ui.input: what the mouse and keyboard are doing, for stacks that answer them. Written once a frame by the host
 // (HostCore/Input/HostShaderInput.cs). Places are target pixels, the space draws put corners in.
 //
 //     [Size(1)] List<uint> count;
@@ -13,6 +13,8 @@
 //
 // `held` is down now, `pressed` and `released` are this frame's edges: a click shorter than a frame shows both.
 module input;
+import xanadu.stage;
+import ui.rect;
 
 /// One frame of input, as the host writes it.
 /// @hidden
@@ -36,25 +38,6 @@ public namespace buttons
     public static const uint left = 1, right = 2, middle = 4;
 }
 
-/// A box by its corners, in target pixels.
-public struct Rect
-{
-    public float2 topLeft;
-    public float2 bottomRight;
-
-    public __init() { topLeft = 0; bottomRight = 0; }
-    public __init(float2 topLeft, float2 bottomRight) { this.topLeft = topLeft; this.bottomRight = bottomRight; }
-    public __init(float left, float top, float right, float bottom) { topLeft = float2(left, top); bottomRight = float2(right, bottom); }
-
-    public property float2 size { get { return bottomRight - topLeft; } }
-    public property float2 centre { get { return (topLeft + bottomRight) * 0.5; } }
-
-    public bool holds(float2 p) => all(p >= topLeft) && all(p < bottomRight);
-
-    /// Where `p` is across it: (0, 0) its top left, (1, 1) its bottom right, past those outside it.
-    public float2 fraction(float2 p) => (p - topLeft) / max(size, float2(1e-6));
-}
-
 /// The pointer.
 public struct Cursor
 {
@@ -68,7 +51,7 @@ public struct Cursor
     public bool pressed(uint button) => (inputFrame[0].buttons & (button << 8)) != 0;
     public bool released(uint button) => (inputFrame[0].buttons & (button << 16)) != 0;
 
-    public bool within(Rect r) => r.holds(at);
+    public bool over(Rect r) => r.holds(at);
     /// Whether the last press went down in `r`: a drag that began there keeps it while held.
     public bool pressedOn(Rect r) => r.holds(pressedAt);
 }

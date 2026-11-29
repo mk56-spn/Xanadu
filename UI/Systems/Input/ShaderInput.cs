@@ -6,7 +6,7 @@ using Xanadu.Core.Rendering;
 namespace Xanadu.Ui.Systems.Input;
 
 /// <summary>
-/// The mouse and keyboard as every shader reads them (<c>xanadu.input</c>, the global <c>inputFrame</c>). Updates
+/// The mouse and keyboard as every shader reads them (<c>ui.input</c>, the global <c>inputFrame</c>). Updates
 /// gather edges and wheel notches; the renderer takes them once a frame, so none is lost when updates outrun frames.
 /// </summary>
 public sealed class ShaderInput(IPointerInputSource pointer, IWheelSource wheel, IKeyboardState keyboard)

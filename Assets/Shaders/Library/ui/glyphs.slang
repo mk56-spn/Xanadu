@@ -1,4 +1,4 @@
-// xanadu.glyphs: words in the UI's fonts, shaped by the host (HarfBuzz, kerning, fallback fonts) and drawn by the
+// ui.glyphs: words in the UI's fonts, shaped by the host (HarfBuzz, kerning, fallback fonts) and drawn by the
 // stack. The stack says the words on a list; the host fills it (Rendering/Text/HostWords.cs), a Glyph a character:
 //
 //     [Words("PLAY", 40)] List<Glyph> play;                 // also: 40, bold   or   40, mono
