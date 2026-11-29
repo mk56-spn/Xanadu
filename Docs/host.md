@@ -633,6 +633,19 @@ host fills; tests leave the headless defaults.
   `External/fetch-vulkan-headers.sh` (gitignored); without them it's skipped.
   On by default when built; `XANADU_GPU_TIMES=0` turns it off, `=1` also prints
   a tree each second. Name GPU work with `commands.Scope("name")` (§5.3).
+  - The printed tree is headed by the card's clock, performance state, power and
+    why it is held back (`Rendering/GpuClocks.cs`, NVIDIA only), and gives each
+    group's thousands of cycles at that clock: compare cycles between runs, since
+    milliseconds move with the clock.
+  - Each group also lists its fragment and compute shader invocations
+    (pipeline statistics queries). Counting makes the GPU wait between groups, so
+    one command buffer in 31 counts and its times are thrown away.
+- **Pipeline statistics** (`XANADU_GPU_STATS=1`,
+  `HostCore/Native/pipeline_statistics.h` in the device layer): one line per
+  compiled stage with what the driver reports (registers, binary size, stack,
+  local and shared memory). `DeviceLayer.Naming` names the next pipeline; the
+  unnamed ones are the plain canvas and its post effects. NVIDIA gives no
+  instruction counts, and none of this says where inside a shader the time goes.
 - **Autopsy of a Frame** (`HostCore/Autopsy`, the AUTOPSY tab of `Tools/DevTools`):
   - Every host exe records each launch: the CPU frame split into update (every
     Friflo system, nested), draw (wait for swapchain, record + submit) and

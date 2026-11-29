@@ -26,6 +26,7 @@ internal static unsafe class DeviceLayer
     private static delegate* unmanaged<int> _addresses;
     private static delegate* unmanaged<nint, ulong> _pipeline;
     private static delegate* unmanaged<int> _generated;
+    private static delegate* unmanaged<byte*, void> _naming;
     private static bool _print;
 
     /// <summary>True once the layer is in the chain and saw the device made.</summary>
@@ -60,6 +61,20 @@ internal static unsafe class DeviceLayer
         _addresses = (delegate* unmanaged<int>)NativeLibrary.GetExport(handle, "xdv_addresses");
         _pipeline = (delegate* unmanaged<nint, ulong>)NativeLibrary.GetExport(handle, "xdv_pipeline");
         _generated = (delegate* unmanaged<int>)NativeLibrary.GetExport(handle, "xdv_generated");
+        if (Environment.GetEnvironmentVariable("XANADU_GPU_STATS") == "1")
+            _naming = (delegate* unmanaged<byte*, void>)NativeLibrary.GetExport(handle, "xdv_naming");
+    }
+
+    /// <summary>
+    /// Names the pipeline this thread creates next, for the statistics the layer prints about it
+    /// (<c>XANADU_GPU_STATS=1</c>: registers, binary size, local memory). Nothing otherwise.
+    /// </summary>
+    public static void Naming(string name)
+    {
+        if (_naming == null)
+            return;
+        fixed (byte* bytes = System.Text.Encoding.UTF8.GetBytes(name + "\0"))
+            _naming(bytes);
     }
 
     /// <summary>True once the device is made with buffer addresses: stacks then reach their lists by pointer.</summary>

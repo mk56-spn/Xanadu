@@ -58,6 +58,8 @@ static Key key_of(const void *handle) { return *(void *const *)handle; }
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 
+#include "pipeline_statistics.h"
+
 /// Whether a pNext chain holds a struct of this type.
 static int in_chain(const void *chain, VkStructureType type)
 {
@@ -493,7 +495,34 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreateGraphicsPipelines(VkDevice d, VkPipe
             at += n;
         }
     }
-    VkResult result = device.create_graphics_pipelines(d, cache, count, copies ? copies : infos, allocator, out);
+    // With statistics on, each pipeline is also made to keep them.
+    const VkGraphicsPipelineCreateInfo *make_from = copies ? copies : infos;
+    VkGraphicsPipelineCreateInfo *kept = NULL;
+    VkPipelineCreateFlags2CreateInfo *flags = NULL;
+    if (executables && count)
+    {
+        kept = malloc(count * sizeof(*kept));
+        flags = malloc(count * sizeof(*flags));
+        for (uint32_t i = 0; i < count; i++)
+        {
+            kept[i] = make_from[i];
+            if (in_chain(kept[i].pNext, VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO))
+                continue;
+            flags[i] = (VkPipelineCreateFlags2CreateInfo){
+                .sType = VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO,
+                .pNext = kept[i].pNext,
+                .flags = (VkPipelineCreateFlags2)kept[i].flags | VK_PIPELINE_CREATE_2_CAPTURE_STATISTICS_BIT_KHR,
+            };
+            kept[i].pNext = &flags[i];
+        }
+        make_from = kept;
+    }
+    VkResult result = device.create_graphics_pipelines(d, cache, count, make_from, allocator, out);
+    if (result == VK_SUCCESS && kept)
+        for (uint32_t i = 0; i < count; i++)
+            print_statistics(d, out[i]);
+    free(kept);
+    free(flags);
     // A mesh pipeline the driver refuses says so, with its stages: SDL only reports "unhandled VkResult".
     if (result != VK_SUCCESS && total)
         for (uint32_t i = 0; i < count; i++)
@@ -615,9 +644,11 @@ static Generated generated[SETS];
 static VKAPI_ATTR VkResult VKAPI_CALL CreateComputePipelines(VkDevice d, VkPipelineCache cache, uint32_t count,
     const VkComputePipelineCreateInfo *infos, const VkAllocationCallbacks *allocator, VkPipeline *out)
 {
-    if (!device.generated || count == 0)
-        return device.create_compute_pipelines(d, cache, count, infos, allocator, out);
     // Every compute pipeline can go in an execution set: generated commands bind only those made indirect-bindable.
+    VkPipelineCreateFlags2 ours = (device.generated ? VK_PIPELINE_CREATE_2_INDIRECT_BINDABLE_BIT_EXT : 0)
+        | (executables ? VK_PIPELINE_CREATE_2_CAPTURE_STATISTICS_BIT_KHR : 0);
+    if (!ours || count == 0)
+        return device.create_compute_pipelines(d, cache, count, infos, allocator, out);
     VkComputePipelineCreateInfo *copies = malloc(count * sizeof(*copies));
     VkPipelineCreateFlags2CreateInfo *flags = malloc(count * sizeof(*flags));
     for (uint32_t i = 0; i < count; i++)
@@ -628,14 +659,18 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreateComputePipelines(VkDevice d, VkPipel
         flags[i] = (VkPipelineCreateFlags2CreateInfo){
             .sType = VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO,
             .pNext = infos[i].pNext,
-            .flags = (VkPipelineCreateFlags2)infos[i].flags | VK_PIPELINE_CREATE_2_INDIRECT_BINDABLE_BIT_EXT,
+            .flags = (VkPipelineCreateFlags2)infos[i].flags | ours,
         };
         copies[i].pNext = &flags[i];
     }
     VkResult result = device.create_compute_pipelines(d, cache, count, copies, allocator, out);
     if (result == VK_SUCCESS)
         for (uint32_t i = 0; i < count; i++)
-            put(compute_pipelines, (uint64_t)out[i], (uint64_t)infos[i].layout);
+        {
+            if (device.generated)
+                put(compute_pipelines, (uint64_t)out[i], (uint64_t)infos[i].layout);
+            print_statistics(d, out[i]);
+        }
     free(copies);
     free(flags);
     return result;
@@ -872,6 +907,8 @@ static const Extra extras[] = {
         sizeof(VkPhysicalDeviceMeshShaderFeaturesEXT), VK_API_VERSION_1_2 },
     { VK_EXT_DEVICE_GENERATED_COMMANDS_EXTENSION_NAME, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEVICE_GENERATED_COMMANDS_FEATURES_EXT,
         sizeof(VkPhysicalDeviceDeviceGeneratedCommandsFeaturesEXT), VK_API_VERSION_1_4 },
+    { VK_KHR_PIPELINE_EXECUTABLE_PROPERTIES_EXTENSION_NAME, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_EXECUTABLE_PROPERTIES_FEATURES_KHR,
+        sizeof(VkPhysicalDevicePipelineExecutablePropertiesFeaturesKHR), VK_API_VERSION_1_0 },
 };
 #define EXTRAS (int)(sizeof(extras) / sizeof(extras[0]))
 
@@ -1077,6 +1114,12 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreateDevice(VkPhysicalDevice physical, co
         LOAD(destroy_commands_layout, "vkDestroyIndirectCommandsLayoutEXT");
         LOAD(generated_requirements, "vkGetGeneratedCommandsMemoryRequirementsEXT");
         LOAD(cmd_execute_generated, "vkCmdExecuteGeneratedCommandsEXT");
+        executables = NULL;
+        if (statistics_wanted())
+        {
+            executables = (void *)next_gdpa(d, "vkGetPipelineExecutablePropertiesKHR");
+            executable_statistics = (void *)next_gdpa(d, "vkGetPipelineExecutableStatisticsKHR");
+        }
 #undef LOAD
         device.physical = physical;
         for (int i = 0; i < EXTRAS; i++)

@@ -129,6 +129,7 @@ internal sealed class CanvasPipelines : IDisposable
     {
         try
         {
+            DeviceLayer.Naming($"effect {name}");
             return compiled is null ? null : Make(compiled);
         }
         catch (Exception exception)

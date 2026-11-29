@@ -98,6 +98,7 @@ internal sealed class CanvasEffect(
         for (int k = 0; k < descriptions.Length; k++)
             descriptions[k] = new ColorTargetDescription { Format = targets[k], BlendState = state };
         (Shader vertexStage, Shader fragmentStage) = Draws[pass]!.Value;
+        DeviceLayer.Naming($"draw {Compiled.Build!.Passes[pass].Name}");
         made = GraphicsPipeline.Create(device, new GraphicsPipelineCreateInfo
         {
             VertexShader = vertexStage,
@@ -135,6 +136,7 @@ internal sealed class CanvasEffect(
         if (_exitPipelines.TryGetValue((pass, blend, custom, samples), out GraphicsPipeline? made))
             return made;
         (Shader vertexStage, Shader fragmentStage) = Draws[pass]!.Value;
+        DeviceLayer.Naming($"draw {Compiled.Build!.Passes[pass].Name}");
         made = GraphicsPipeline.Create(device, new GraphicsPipelineCreateInfo
         {
             VertexShader = vertexStage,
@@ -173,6 +175,7 @@ internal sealed class CanvasEffect(
         if (!Compiled.Build!.Passes[pass].Drawn!.Opaque)
             throw new InvalidOperationException($"{Compiled.Build.Passes[pass].Name} isn't [Opaque], so it can't be drawn depth only.");
         (Shader vertexStage, Shader fragmentStage) = Draws[pass]!.Value;
+        DeviceLayer.Naming($"draw {Compiled.Build!.Passes[pass].Name}");
         made = GraphicsPipeline.Create(device, new GraphicsPipelineCreateInfo
         {
             VertexShader = vertexStage,

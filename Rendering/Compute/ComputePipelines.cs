@@ -22,6 +22,7 @@ internal static class ComputePipelines
         if (info.NumReadWriteStorageTextures > MaxReadWrite)
             throw new InvalidOperationException(
                 $"Compute pipeline '{name}' binds {info.NumReadWriteStorageTextures} read-write storage textures; SDL_GPU allows {MaxReadWrite}.");
+        DeviceLayer.Naming(name);
         return ComputePipeline.Create(device, spirv, "main", info)
             ?? throw new InvalidOperationException($"Compute pipeline '{name}' could not be created (see the SDL error logged above).");
     }

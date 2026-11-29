@@ -46,6 +46,10 @@ internal sealed class DrawPass(CanvasFrame frame, FrameTargets targets, CanvasPi
             BatchCount++;
     }
 
+    /// <summary>A step's timing group: what kind it is and whose effect it draws.</summary>
+    private static string Named(string kind, Step step) =>
+        GpuTimes.Enabled && step.Material?.Shader is { Length: > 0 } path ? $"{kind} {System.IO.Path.GetFileName(path)}" : kind;
+
     /// <summary>Whether any effect the job draws samples the depth, in its shade or its deform.</summary>
     private bool ReadsDepth(Job job)
     {
@@ -86,8 +90,9 @@ internal sealed class DrawPass(CanvasFrame frame, FrameTargets targets, CanvasPi
             return;
         }
 
-        if (_canvas.Prepass(commands, pass, samples, job.OpaqueStart, job.OpaqueReserved, time))
-            BatchCount++;
+        using (commands.Scope("pre-pass"))
+            if (_canvas.Prepass(commands, pass, samples, job.OpaqueStart, job.OpaqueReserved, time))
+                BatchCount++;
 
         var frame = FrameUniforms.Now(_targets.Width, _targets.Height, time);
         bool copied = false, clocked = false;
@@ -97,17 +102,23 @@ internal sealed class DrawPass(CanvasFrame frame, FrameTargets targets, CanvasPi
             switch (step.Kind)
             {
                 case StepKind.Canvas:
+                {
+                    using GpuScope run = commands.Scope("canvas run");
                     DrawRun(commands, pass, samples, step, time);
                     clocked = false;
                     continue;
+                }
 
                 case StepKind.Particles:
+                {
+                    using GpuScope run = commands.Scope("particles");
                     pass.SetScissor(step.Clip);
                     _particles.Draw(commands, pass, step.Particles!, step.Transform, step.Color, _targets.Width, _targets.Height,
                         _textures.GetValueOrDefault(step.Texture) ?? _targets.White, _targets.Sampler, samples, step.Depth);
                     BatchCount++;
                     clocked = false;
                     continue;
+                }
             }
 
             CanvasEffect effect = _pipelines.Effect(step.Material);
@@ -125,6 +136,7 @@ internal sealed class DrawPass(CanvasFrame frame, FrameTargets targets, CanvasPi
             // Copies draw through the effect's copied form: no graph, every value per copy.
             if (step.Kind == StepKind.Copies)
             {
+                using GpuScope run = commands.Scope(Named("copies", step));
                 if (copies.Draw(commands, pass, step, samples, frame))
                     BatchCount++;
                 clocked = false;
@@ -134,6 +146,7 @@ internal sealed class DrawPass(CanvasFrame frame, FrameTargets targets, CanvasPi
                         // A particle mesh borrows the effect's shade only; its graph ran with the material's own items.
             if (step.Kind == StepKind.MeshParticles)
             {
+                using GpuScope run = commands.Scope(Named("mesh particles", step));
                 if (_exits.Shade(commands, pass, step, effect, samples, frame, ref clocked))
                     BatchCount++;
                 continue;
@@ -156,6 +169,7 @@ internal sealed class DrawPass(CanvasFrame frame, FrameTargets targets, CanvasPi
                 clocked = false;
             }
 
+            using GpuScope shaded = commands.Scope(Named("effect", step));
             foreach (GraphNode node in plan.Nodes)
             {
                 if (node.Kind == NodeKind.Shade && _exits.Shade(commands, pass, step, effect, samples, frame, ref clocked))

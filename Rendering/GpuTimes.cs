@@ -12,7 +12,7 @@ namespace Xanadu.Rendering;
 /// the layer puts them around every <see cref="GpuScopes.Scope"/> and every
 /// command buffer. On whenever the layer is built (gcc and
 /// External/fetch-vulkan-headers.sh); <c>XANADU_GPU_TIMES=0</c> turns it off,
-/// <c>=1</c> also prints a tree of milliseconds per frame once a second. Each
+/// <c>=1</c> also prints a tree of milliseconds per frame once a second, under the clock they ran at (<see cref="GpuClocks"/>), with each group's fragment and compute shader invocations. Each
 /// frame's groups go to <see cref="FrameTimed"/> (the frame autopsy recorder).
 /// </summary>
 /// <remarks>
@@ -35,12 +35,15 @@ internal static unsafe class GpuTimes
         public ulong Serial;
         public double StartNs;
         public double DurationNs;
+        public ulong Fragments;
+        public ulong Threads;
+        public int Counted;
     }
 
     private sealed class Total
     {
-        public double Ns;
-        public int Count;
+        public double Ns, Fragments, Threads;
+        public int Count, CountedFrames;
         public int Depth;
     }
 
@@ -102,6 +105,8 @@ internal static unsafe class GpuTimes
     {
         if (!Enabled)
             return;
+        if (_print)
+            GpuClocks.Sample();
 
         if (_active() == 0)
         {
@@ -169,7 +174,10 @@ internal static unsafe class GpuTimes
             return;
         }
 
-        _frames++;
+        // A frame that counted invocations ran slower for it: its counts are kept, its times aren't.
+        bool counted = ranges[start].Counted != 0;
+        if (!counted)
+            _frames++;
         FrameRanges.Clear();
         for (int i = start; i < end; i++)
         {
@@ -186,10 +194,20 @@ internal static unsafe class GpuTimes
                 Totals[key] = total;
                 Order.Add(key);
             }
+            if (counted)
+            {
+                total.Fragments += range.Fragments;
+                total.Threads += range.Threads;
+                total.CountedFrames++;
+                continue;
+            }
+
             total.Ns += range.DurationNs;
             total.Count++;
         }
-        FrameTimed?.Invoke(number, CollectionsMarshal.AsSpan(FrameRanges));
+
+        if (!counted)
+            FrameTimed?.Invoke(number, CollectionsMarshal.AsSpan(FrameRanges));
     }
 
     private static string Name(ref Range range)
@@ -198,10 +216,16 @@ internal static unsafe class GpuTimes
             return Marshal.PtrToStringUTF8((nint)name) ?? "?";
     }
 
+    private static string Ran(double invocations, string unit) =>
+        invocations < 1 ? "" : invocations < 10_000 ? $"  {invocations:0} {unit}" : $"  {invocations / 1000:0}k {unit}";
+
     private static void Print()
     {
         var text = new StringBuilder();
-        text.AppendLine($"GPU times: ms per frame, mean of {_frames} frames");
+        double mhz = GpuClocks.MeanMHz;
+        if (GpuClocks.Take() is { Length: > 0 } clocks)
+            text.AppendLine(clocks);
+        text.AppendLine($"GPU times: ms per frame, mean of {_frames} frames{(mhz > 0 ? "; thousands of GPU cycles at the mean clock" : "")}");
         foreach (string key in Order)
         {
             Total total = Totals[key];
@@ -209,7 +233,11 @@ internal static unsafe class GpuTimes
             double ms = total.Ns / 1e6 / _frames;
             double calls = (double)total.Count / _frames;
             string each = calls > 1.01 ? $"  ×{calls:0.#}" : "";
-            text.AppendLine($"  {name,-44} {ms,8:0.000}{each}");
+            string cycles = mhz > 0 ? $" {ms * mhz,8:0.0}k" : "";
+            // Per call, then times the calls: a group can open several times a frame.
+            double perCount = total.CountedFrames == 0 ? 0 : calls / total.CountedFrames;
+            string ran = Ran(total.Fragments * perCount, "frag") + Ran(total.Threads * perCount, "thread");
+            text.AppendLine($"  {name,-44} {ms,8:0.000}{cycles}{ran}{each}");
         }
         if (_otherCount > 0)
             text.AppendLine($"  {"other command buffers",-44} {_otherNs / 1e6 / _frames,8:0.000}  ×{(double)_otherCount / _frames:0.#}");

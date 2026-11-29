@@ -13,6 +13,12 @@
 // the end of what came before it to the end of its own work, and siblings add up
 // to their parent with nothing counted twice.
 //
+// With XANADU_GPU_TIMES=1 one command buffer in COUNT_EVERY also counts the fragment
+// and compute shader invocations run inside each range (pipeline statistics queries).
+// Those can't nest, so the buffer is cut into segments at every label and render pass
+// boundary, and each segment counts for every range open over it. The queries make the
+// GPU wait between ranges, so a counted buffer's times are marked and not to be read.
+//
 // Results are read without waiting, the next time any command buffer begins
 // (SDL only reuses one after its fence), and go into a ring the app drains with
 // xgt_read (HostCore/Rendering/GpuTimes.cs loads this same .so to call it).
@@ -35,6 +41,8 @@
 #define MAX_DEPTH 32
 #define RING 16384
 #define NAME 56
+#define MAX_SEGMENTS 2048
+#define COUNT_EVERY 32
 
 typedef void *Key;
 static Key key_of(const void *handle) { return *(void *const *)handle; }
@@ -66,6 +74,11 @@ typedef struct
     PFN_vkFreeCommandBuffers free_command_buffers;
     PFN_vkCmdBeginDebugUtilsLabelEXT cmd_begin_label;
     PFN_vkCmdEndDebugUtilsLabelEXT cmd_end_label;
+    int counting; // XANADU_GPU_TIMES=1: shader invocations are counted too
+    PFN_vkCmdBeginQuery cmd_begin_query;
+    PFN_vkCmdEndQuery cmd_end_query;
+    PFN_vkCmdBeginRenderPass cmd_begin_render_pass;
+    PFN_vkCmdEndRenderPass cmd_end_render_pass;
 } Device;
 
 typedef struct
@@ -73,6 +86,8 @@ typedef struct
     char name[NAME];
     int32_t depth;
     uint32_t begin, end;
+    int32_t parent;
+    uint64_t fragments, threads;
 } Range;
 
 enum { SLOT_FREE, SLOT_RECORDING, SLOT_PENDING, SLOT_IDLE };
@@ -89,6 +104,11 @@ typedef struct
     int stack[MAX_DEPTH];
     int top;
     Range ranges[MAX_RANGES];
+    VkQueryPool counts;
+    uint32_t segments;
+    int counting;                 // a segment's query is open
+    int counted;                  // this recording counts invocations
+    int16_t owner[MAX_SEGMENTS];  // the innermost range open when the segment began
 } Slot;
 
 /// What xgt_read hands out: one finished range.
@@ -100,6 +120,9 @@ typedef struct
     uint64_t serial;    // which command buffer (in begin order)
     double start_ns;    // GPU clock
     double duration_ns;
+    uint64_t fragments; // fragment shader invocations inside it
+    uint64_t threads;   // compute shader invocations
+    int32_t counted;    // invocations were counted, which spoils the times
 } XgtRange;
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -157,6 +180,18 @@ static Slot *find_slot(VkCommandBuffer buffer, int create, Device *device)
             free(slot);
             return NULL;
         }
+        if (device->counting)
+        {
+            VkQueryPoolCreateInfo counts = {
+                .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
+                .queryType = VK_QUERY_TYPE_PIPELINE_STATISTICS,
+                .queryCount = MAX_SEGMENTS,
+                .pipelineStatistics = VK_QUERY_PIPELINE_STATISTIC_FRAGMENT_SHADER_INVOCATIONS_BIT
+                    | VK_QUERY_PIPELINE_STATISTIC_COMPUTE_SHADER_INVOCATIONS_BIT,
+            };
+            if (device->create_query_pool(device->device, &counts, NULL, &slot->counts) != VK_SUCCESS)
+                slot->counts = VK_NULL_HANDLE;
+        }
         slot->buffer = buffer;
         slot->device = device;
         slots[i] = slot;
@@ -181,6 +216,24 @@ static void collect(Slot *slot)
         sizeof(uint64_t) * slot->used, stamps, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT);
     if (result == VK_NOT_READY)
         return;
+    if (result == VK_SUCCESS && slot->segments > 0)
+    {
+        static uint64_t values[MAX_SEGMENTS * 2];
+        VkResult counted = device->get_query_pool_results(device->device, slot->counts, 0, slot->segments,
+            sizeof(uint64_t) * 2 * slot->segments, values, sizeof(uint64_t) * 2, VK_QUERY_RESULT_64_BIT);
+        if (counted == VK_NOT_READY)
+        {
+            slot->state = SLOT_PENDING;
+            return;
+        }
+        if (counted == VK_SUCCESS)
+            for (uint32_t s = 0; s < slot->segments; s++)
+                for (int i = slot->owner[s]; i >= 0; i = slot->ranges[i].parent)
+                {
+                    slot->ranges[i].fragments += values[s * 2];
+                    slot->ranges[i].threads += values[s * 2 + 1];
+                }
+    }
     slot->state = SLOT_IDLE;
     if (result != VK_SUCCESS)
         return;
@@ -199,10 +252,32 @@ static void collect(Slot *slot)
         out->serial = slot->serial;
         out->start_ns = (double)begin * device->period_ns;
         out->duration_ns = end >= begin ? (double)(end - begin) * device->period_ns : 0.0;
+        out->fragments = range->fragments;
+        out->threads = range->threads;
+        out->counted = slot->counted;
         ring_written++;
     }
     if (ring_written - ring_read > RING)
         ring_read = ring_written - RING;
+}
+
+/// Ends the open segment, before a range or a render pass opens or closes.
+static void cut(Slot *slot)
+{
+    if (!slot->counting)
+        return;
+    slot->device->cmd_end_query(slot->buffer, slot->counts, slot->segments++);
+    slot->counting = 0;
+}
+
+/// Starts counting a segment for the innermost open range.
+static void count_on(Slot *slot)
+{
+    if (!slot->counted || slot->counting || slot->segments >= MAX_SEGMENTS || slot->top == 0)
+        return;
+    slot->owner[slot->segments] = (int16_t)slot->stack[slot->top - 1];
+    slot->device->cmd_begin_query(slot->buffer, slot->counts, slot->segments, 0);
+    slot->counting = 1;
 }
 
 static void open_range(Slot *slot, const char *name)
@@ -215,19 +290,25 @@ static void open_range(Slot *slot, const char *name)
     range->depth = slot->top;
     range->begin = slot->used++;
     range->end = UINT32_MAX;
+    range->parent = slot->top > 0 ? slot->stack[slot->top - 1] : -1;
+    range->fragments = range->threads = 0;
+    cut(slot);
     slot->device->cmd_write_timestamp(slot->buffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, slot->pool, range->begin);
     slot->stack[slot->top++] = slot->count++;
+    count_on(slot);
 }
 
 static void close_range(Slot *slot)
 {
     if (slot->top == 0)
         return;
+    cut(slot);
     Range *range = &slot->ranges[slot->stack[--slot->top]];
     if (slot->used >= MAX_RANGES * 2)
         return;
     range->end = slot->used++;
     slot->device->cmd_write_timestamp(slot->buffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, slot->pool, range->end);
+    count_on(slot);
 }
 
 // ---- command buffer hooks ------------------------------------------------------
@@ -252,7 +333,13 @@ static VKAPI_ATTR VkResult VKAPI_CALL BeginCommandBuffer(VkCommandBuffer buffer,
         slot->used = 0;
         slot->count = 0;
         slot->top = 0;
+        slot->segments = 0;
+        slot->counting = 0;
         device->cmd_reset_query_pool(buffer, slot->pool, 0, MAX_RANGES * 2);
+        // Frames, uploads and the rest each begin buffers, so the step is prime to any small cycle of them.
+        slot->counted = slot->counts && serials % (COUNT_EVERY - 1) == 0;
+        if (slot->counted)
+            device->cmd_reset_query_pool(buffer, slot->counts, 0, MAX_SEGMENTS);
         open_range(slot, "(command buffer)");
     }
     pthread_mutex_unlock(&lock);
@@ -297,6 +384,33 @@ static VKAPI_ATTR void VKAPI_CALL CmdEndDebugUtilsLabel(VkCommandBuffer buffer)
     pthread_mutex_unlock(&lock);
     if (device->cmd_end_label)
         device->cmd_end_label(buffer);
+}
+
+// A query begun outside a render pass can't end inside one, so segments are cut on both sides.
+static VKAPI_ATTR void VKAPI_CALL CmdBeginRenderPass(VkCommandBuffer buffer, const VkRenderPassBeginInfo *info, VkSubpassContents contents)
+{
+    Device *device = find_device(key_of(buffer));
+    pthread_mutex_lock(&lock);
+    Slot *slot = find_slot(buffer, 0, device);
+    if (slot && slot->state == SLOT_RECORDING)
+        cut(slot);
+    device->cmd_begin_render_pass(buffer, info, contents);
+    if (slot && slot->state == SLOT_RECORDING)
+        count_on(slot);
+    pthread_mutex_unlock(&lock);
+}
+
+static VKAPI_ATTR void VKAPI_CALL CmdEndRenderPass(VkCommandBuffer buffer)
+{
+    Device *device = find_device(key_of(buffer));
+    pthread_mutex_lock(&lock);
+    Slot *slot = find_slot(buffer, 0, device);
+    if (slot && slot->state == SLOT_RECORDING)
+        cut(slot);
+    device->cmd_end_render_pass(buffer);
+    if (slot && slot->state == SLOT_RECORDING)
+        count_on(slot);
+    pthread_mutex_unlock(&lock);
 }
 
 static VKAPI_ATTR void VKAPI_CALL FreeCommandBuffers(VkDevice vkDevice, VkCommandPool pool, uint32_t count, const VkCommandBuffer *buffers)
@@ -403,7 +517,14 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreateDevice(VkPhysicalDevice physical, co
         LOAD(free_command_buffers, "vkFreeCommandBuffers");
         LOAD(cmd_begin_label, "vkCmdBeginDebugUtilsLabelEXT");
         LOAD(cmd_end_label, "vkCmdEndDebugUtilsLabelEXT");
+        LOAD(cmd_begin_query, "vkCmdBeginQuery");
+        LOAD(cmd_end_query, "vkCmdEndQuery");
+        LOAD(cmd_begin_render_pass, "vkCmdBeginRenderPass");
+        LOAD(cmd_end_render_pass, "vkCmdEndRenderPass");
 #undef LOAD
+        // The device layer switches every feature on, pipeline statistics queries among them.
+        const char *setting = getenv("XANADU_GPU_TIMES");
+        device->counting = setting && !strcmp(setting, "1");
         // Debug utils is an instance extension; some drivers only hand its commands out per instance.
         if (!device->cmd_begin_label && instance)
         {
@@ -427,6 +548,8 @@ static VKAPI_ATTR void VKAPI_CALL DestroyDevice(VkDevice vkDevice, const VkAlloc
             if (slots[i] && slots[i]->device == device)
             {
                 device->destroy_query_pool(vkDevice, slots[i]->pool, NULL);
+                if (slots[i]->counts)
+                    device->destroy_query_pool(vkDevice, slots[i]->counts, NULL);
                 free(slots[i]);
                 slots[i] = NULL;
             }
@@ -446,6 +569,8 @@ static PFN_vkVoidFunction device_hook(const char *name)
     HOOK(BeginCommandBuffer);
     HOOK(EndCommandBuffer);
     HOOK(FreeCommandBuffers);
+    HOOK(CmdBeginRenderPass);
+    HOOK(CmdEndRenderPass);
     HOOK(DestroyDevice);
     if (!strcmp(name, "vkCmdBeginDebugUtilsLabelEXT")) return (PFN_vkVoidFunction)CmdBeginDebugUtilsLabel;
     if (!strcmp(name, "vkCmdEndDebugUtilsLabelEXT")) return (PFN_vkVoidFunction)CmdEndDebugUtilsLabel;
