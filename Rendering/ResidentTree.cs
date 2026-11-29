@@ -61,6 +61,8 @@ internal sealed class HostResidentTree(CanvasTree canvas) : IResidentTree
 
     public Vector2 Pointer { get; set; }
 
+    public uint Presses { get; set; }
+
     public ResidentHit Hit { get; set; } = ResidentHit.None;
 
     /// <summary>Its rows as the GPU's layout last left them.</summary>

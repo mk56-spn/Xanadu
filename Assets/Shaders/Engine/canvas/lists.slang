@@ -69,6 +69,18 @@ struct TreeMount
     float4 clip;    // pixels: min x, y, max x, y
     uint4 bases;    // first row, first entry, entries, first instance
     uint4 more;     // first piece, first run slot, drawn this frame, rows
+    uint4 press;    // presses so far, unused
+};
+
+/// What a tree's pointer hovers and pressed, as resolve latches it (resolve.slang): rows plus one (0 for none).
+struct Pointing
+{
+    uint hovered;
+    uint left;          // the row hovered before, fading out
+    uint pressed;
+    uint presses;       // the tree's press count this was latched at
+    float hoverAt;
+    float pressAt;
 };
 
 [Host] List<Drawn> pool;
@@ -89,6 +101,9 @@ static const uint MostTrees = 64;
 /// What the pointer is over, a row per tree (Docs/render-graph.md "UI layout and hits on the GPU"): the topmost
 /// input row's rank + 1 (0 for none), the row, unused, and the frame tested; read back by the host.
 [Reported] [Size(MostTrees)] List<uint4> hits;
+
+/// Each tree's pointing, this frame's half and the last's, turn about: written by one thread while all read the other.
+[Size(2 * MostTrees)] List<Pointing> pointings;
 
 /// The frame's primitives in pixels and draw order, and the pre-pass slots (a plain opaque rect cut to its clip, or a skip).
 List<Drawn> placed;

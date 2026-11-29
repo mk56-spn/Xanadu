@@ -18,7 +18,8 @@ internal sealed class UiResidentSlots
     public int[] Seen = [];
 
     private int[] _parent = [];
-    private bool[] _takesInput = [], _ignoresLayout = [];
+    private bool[] _ignoresLayout = [];
+    private uint[] _takesInput = [];
     private ResidentColumn<uint>? _inputs, _ignored;
 
     /// <summary>The paint last sent, by row: the next one starts from it (hover and press start times).</summary>
@@ -41,7 +42,7 @@ internal sealed class UiResidentSlots
         int slot = tree.Add(item);
         Grow(slot);
         _parent[slot] = ResidentTree.NoParent;
-        _takesInput[slot] = false;
+        _takesInput[slot] = 0;
         _ignoresLayout[slot] = false;
         Paint[slot] = ResidentPaint.Rest(0);
         Grow(ref SlotOf, entity.Id + 1, -1);
@@ -85,12 +86,12 @@ internal sealed class UiResidentSlots
         tree.SetPaint(slot, paint);
     }
 
-    public void SendTakesInput(int slot, bool takes)
+    public void SendTakesInput(int slot, uint takes)
     {
         if (_takesInput[slot] == takes || _inputs is null)
             return;
         _takesInput[slot] = takes;
-        _inputs.Set(slot, takes ? 1u : 0u);
+        _inputs.Set(slot, takes);
     }
 
     public void SendIgnoresLayout(int slot, bool ignores)
@@ -108,7 +109,7 @@ internal sealed class UiResidentSlots
         Grow(ref ItemOf, size, default);
         Grow(ref Seen, size, 0);
         Grow(ref _parent, size, ResidentTree.NoParent);
-        Grow(ref _takesInput, size, false);
+        Grow(ref _takesInput, size, 0u);
         Grow(ref _ignoresLayout, size, false);
         Grow(ref Paint, size, default);
     }

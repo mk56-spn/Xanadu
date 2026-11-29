@@ -60,6 +60,7 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
         public Vector4 Basis, Origin, Tint, Clip;
         public uint NodeBase, EntryBase, EntryCount, InstanceBase;
         public uint PieceBase, RunSlotBase, Drawn, Slots;
+        public uint Presses, Unused1, Unused2, Unused3;
     }
 
     /// <summary>A row of the stack's reported <c>hits</c>: the topmost input row's rank + 1, the row, unused, the frame tested.</summary>
@@ -372,6 +373,7 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
                 RunSlotBase = gpu.RunSlots.Base,
                 Drawn = 1,
                 Slots = (uint)tree.SlotCount,
+                Presses = tree.Presses,
             };
         }
     }

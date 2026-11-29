@@ -133,6 +133,7 @@ internal sealed class UiResidentSync
             return;
 
         tree.Pointer = _pointer.GetComponent<Position>().Value;
+        tree.Presses = _pointer.TryGetComponent(out PointerPresses presses) ? presses.Count : 0;
         ResidentHit hit = tree.Hit;
         if (!hit.Known)
             return;

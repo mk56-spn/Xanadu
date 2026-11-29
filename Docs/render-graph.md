@@ -536,6 +536,14 @@ A box that changed size is drawn again by the CPU next frame; until then the GPU
   `PointerDown` (`DeliveredPress`), so they agree with `Pressed`.
 - Headless tests stand in for the GPU with `GpuAnswer.Over(store, at, entity)` (`UI/Tests/Support/GpuAnswer.cs`).
 
+### Hover and press on the GPU
+
+`resolve` latches, per tree, the row the pointer is over and the row it pressed (`pointings`, two halves turn about),
+straight from the frame's hit test, so a button hovers and flashes the frame it happens. A tree's `press` count (the
+UI's `PointerPresses`) says when a press is new. Rows that light are those whose `takesInput` is 2: buttons and things
+with tooltips. The CPU sends no hover state; it still times a press made from the keyboard. Its own `Hovered` /
+`Pressed` tags (logic, not looks) still come from the read-back hit.
+
 ### The pointer on the GPU
 
 `pointAt` (`hits.slang`), a system over every row, writes `pointerIns` (`[Reported]` with the layout): the pointer as a
@@ -559,8 +567,8 @@ someone with only the slang graph, handed shaped text, can build a UI like the g
 2. **Shaped text on the graph** (built): `[Words]` lists filled by `Rendering/Text/HostWords.cs`, glyphs as distance
    fields in the global `wordFields` (`ui.glyphs`). Strings are fixed in the source; text that changes at run time
    is still the CPU's to hand over.
-3. **Press, hover, click in the canvas:** the hit pass keeps the held row per tree on the GPU and reports counts (never
-   one-frame flags: reports skip frames). `InputSystem` becomes those answers turned into tags and signals; its
+3. **Press, hover, click in the canvas:** the looks are built ("Hover and press on the GPU"). Left: report the latched
+   press so `InputSystem` takes it as its answer (counts, never one-frame flags: reports skip frames) and its
    wait-for-the-answer edge queue goes.
 4. **Controls as systems:** toggle, slider, value field, colour drag and picker, tabs, collapsible, dropdown: value and
    drag live in columns, the look follows the same frame, changes are reported.

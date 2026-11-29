@@ -32,7 +32,7 @@ internal static class UiResidentStructure
     public static void SendLayer(IResidentTree tree, UiResidentSlots slots, int slot)
     {
         slots.SendParent(tree, slot, ResidentTree.NoParent);
-        slots.SendTakesInput(slot, false);
+        slots.SendTakesInput(slot, 0);
     }
 
     /// <summary>A drawn entity's row: its parent row and whether the pointer lands on it; the rest is mirrored components.</summary>
@@ -43,8 +43,13 @@ internal static class UiResidentStructure
         slots.SendIgnoresLayout(slot, entity.Tags.Has<LayoutIgnore>());
     }
 
-    /// <summary>Whether the pointer can land on it: it takes input and isn't greyed out.</summary>
-    public static bool TakesInput(Entity entity) => entity.Tags.Has<TakesInput>() && !entity.Tags.Has<UiDisabled>();
+    /// <summary>
+    /// The <c>takesInput</c> column: 0 when the pointer can't land on it (it takes none, or is greyed out), 2 when it
+    /// lights while it does (a button, or something with a tooltip), else 1.
+    /// </summary>
+    public static uint TakesInput(Entity entity) =>
+        !entity.Tags.Has<TakesInput>() || entity.Tags.Has<UiDisabled>() ? 0u
+        : entity.Tags.Has<ButtonVisual>() || entity.HasComponent<UiTooltip>() ? 2u : 1u;
 
     private static Tags MakeTags()
     {

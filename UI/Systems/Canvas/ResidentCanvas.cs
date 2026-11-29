@@ -50,6 +50,9 @@ public interface IResidentTree
     /// <summary>Where the pointer is, in the tree's own space: the GPU's hit system tests it against every row taking it.</summary>
     Vector2 Pointer { set; }
 
+    /// <summary>How many times the store's pointer has pressed: when it moves on, the canvas latches what is under it.</summary>
+    uint Presses { set; }
+
     /// <summary>The topmost row under the pointer, as the GPU last reported it (a row given out again since is no answer).</summary>
     ResidentHit Hit { get; }
 

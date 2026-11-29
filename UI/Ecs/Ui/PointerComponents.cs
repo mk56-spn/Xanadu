@@ -40,6 +40,12 @@ public struct PointerDown(Vector2 at) : IComponent
     public Vector2 At = at;
 }
 
+/// <summary>How many times the pointer's primary button has gone down, on its entity.</summary>
+public struct PointerPresses(uint count) : IComponent
+{
+    public uint Count = count;
+}
+
 /// <summary>Finds a store's pointer entity, made the first time it's asked for.</summary>
 public static class UiPointerEntity
 {

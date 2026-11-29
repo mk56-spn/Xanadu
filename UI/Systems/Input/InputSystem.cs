@@ -20,6 +20,7 @@ public sealed class InputSystem : QuerySystem<Position>
     private Entity _pointer;
     private readonly Queue<Edge> _edges = new();
     private int _waited;
+    private uint _presses;
 
     private Entity? _pressed;
     private Entity? _secondary;
@@ -69,6 +70,8 @@ public sealed class InputSystem : QuerySystem<Position>
 
         if (input.Pressed != _wasPressed)
             _edges.Enqueue(new Edge(Secondary: false, input.Pressed, input.Position));
+        if (input.Pressed && !_wasPressed)
+            _pointer.AddComponent(new PointerPresses(++_presses));
         if (input.SecondaryPressed != _wasSecondary)
             _edges.Enqueue(new Edge(Secondary: true, input.SecondaryPressed, input.Position));
         _wasPressed = input.Pressed;
