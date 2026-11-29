@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Friflo.Engine.ECS;
 using Xanadu.Core;
 using Position = Xanadu.Core.Position;
@@ -14,13 +15,47 @@ namespace Xanadu.Ui.Ecs.Ui;
 /// Values are packed into a <see cref="Vector4"/>: a float, a <see cref="Vector2"/> or a <see cref="Color"/>.
 /// Declare it once and keep it: the instance is what names it.
 /// </summary>
-public abstract class UiProperty(string name)
+public abstract class UiProperty
 {
     public delegate T Getter<TComponent, out T>(in TComponent component);
 
     public delegate void Setter<TComponent, in T>(ref TComponent component, T value);
 
-    public string Name { get; } = name;
+    private protected UiProperty(string name)
+    {
+        Name = name;
+        if (!Declared.TryAdd(name, this))
+            throw new ArgumentException($"A property called {name} is declared already.");
+    }
+
+    /// <summary>Every property declared so far, by name: what a clip's field can key.</summary>
+    private static readonly Dictionary<string, UiProperty> Declared = [];
+
+    /// <summary>
+    /// Sets one number of the property <paramref name="field"/> names: the property itself for a float, else
+    /// <c>name.x</c> / <c>.y</c> of a vector or <c>name.r</c> / <c>.g</c> / <c>.b</c> / <c>.a</c> of a colour.
+    /// </summary>
+    internal static void SetNamed(Entity entity, string field, float value, CommandBuffer buffer)
+    {
+        int part = 0;
+        string name = field;
+        if (field.Length > 2 && field[^2] == '.')
+        {
+            part = field[^1] switch { 'x' or 'r' => 0, 'y' or 'g' => 1, 'b' => 2, 'a' => 3, _ => 0 };
+            name = field[..^2];
+        }
+
+        if (!Declared.TryGetValue(name, out UiProperty? property))
+            throw new ArgumentException($"No UI property is called {name} (keyed as {field}).");
+
+        if (property.TryRead(entity, out Vector4 now))
+        {
+            now[part] = value;
+            property.Write(entity, now, buffer);
+        }
+    }
+
+    public string Name { get; }
 
     /// <summary>The value now; false when the entity has no such component.</summary>
     internal abstract bool TryRead(Entity entity, out Vector4 value);
@@ -100,6 +135,14 @@ public abstract class UiProperty<T> : UiProperty
 /// <summary>The UI's own properties. A screen or tool declares its own the same way.</summary>
 public static class UiProperties
 {
+    // Explicit, so the properties below are declared before anything looks one up by name.
+    static UiProperties()
+    {
+    }
+
+    internal static void Set(Entity entity, string field, float value, CommandBuffer buffer) =>
+        UiProperty.SetNamed(entity, field, value, buffer);
+
     /// <summary>The place asked for, in the parent's space (layout moves it back unless the node is free).</summary>
     public static readonly UiProperty<Vector2> Place = UiProperty.Of<Position, Vector2, Moved>(
         "place", static (in Position p) => p.Value, static (ref Position p, Vector2 v) => p.Value = v);

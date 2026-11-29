@@ -1,9 +1,27 @@
 namespace Xanadu.Ui.Ecs.Ui;
 
+using Friflo.Engine.ECS;
+using Xanadu.Core.Keys;
 using Xanadu.Core.Timeline;
 
 public readonly partial struct UiNode
 {
+    /// <summary>What a clip's channels call this node (<see cref="UiClips"/>).</summary>
+    public UiNode Named(string name)
+    {
+        if (!IsNull)
+            _entity.AddComponent(new EntityName(name));
+        return this;
+    }
+
+    /// <summary>Plays a keyed clip on the node and the named nodes under it.</summary>
+    public UiNode Play(KeyClip clip, float delay = 0f)
+    {
+        if (!IsNull)
+            UiClips.Play(_entity, clip, delay);
+        return this;
+    }
+
     /// <summary>Plays <paramref name="motion"/> every time the node is shown, starting now if it already is.</summary>
     public UiNode Enters(UiMotion motion)
     {

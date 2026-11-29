@@ -15,5 +15,6 @@ public sealed class InitializationSystemGroup : SystemGroup
         Add(new TextWrapSystem());
         Add(new PillGlideSystem());
         Add(new UiAnimationSystem());
+        Add(new UiClipSystem());
     }
 }

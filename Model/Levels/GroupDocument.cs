@@ -84,24 +84,12 @@ public readonly record struct GroupLayer(Vector2 Offset, float Rotation, float S
     public static GroupLayer None => new(Vector2.Zero, 0f, 1f, 1f);
 }
 
-/// <summary>
-/// The fields every placed item has for groups to key, whatever its Xif:
-/// where it is (added to its own place), how it is turned and sized, and how
-/// see-through (multiplied).
-/// </summary>
+/// <summary>The fields every placed item has for groups to key, whatever its Xif: the pose (<see cref="PoseFields"/>).</summary>
 public static class LevelItemFields
 {
-    public static readonly KeyField[] All =
-    [
-        new("x", KeyValueKind.Number, KeyCombine.Add, "move x"),
-        new("y", KeyValueKind.Number, KeyCombine.Add, "move y"),
-        new("rotation", KeyValueKind.Angle, KeyCombine.Add, "turn"),
-        new("scale", KeyValueKind.Number, KeyCombine.Multiply, "size"),
-        new("opacity", KeyValueKind.Number, KeyCombine.Multiply, "alpha"),
-    ];
+    public static readonly KeyField[] All = PoseFields.All;
 
-    /// <summary>The value that changes nothing: no move or turn, full size and full opacity.</summary>
-    public static float Neutral(string field) => field is "scale" or "opacity" ? 1f : 0f;
+    public static float Neutral(string field) => PoseFields.Neutral(field);
 
     /// <summary>
     /// What every group lays over each of its members at <paramref name="beat"/>,

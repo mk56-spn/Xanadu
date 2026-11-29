@@ -44,6 +44,9 @@ public abstract class UiSpec(
     /// <summary>Built hidden (<see cref="UiNode.Hidden"/>).</summary>
     public bool Hidden { get; init; }
 
+    /// <summary>What a clip's channels call it (<see cref="UiNode.Named"/>).</summary>
+    public string? Named { get; init; }
+
     /// <summary>Played every time it is shown (<see cref="UiNode.Enters"/>).</summary>
     public UiMotion? Enters { get; init; }
 
@@ -107,6 +110,8 @@ public abstract class UiSpec(
             node.Input().Tooltip(tip);
         if (Hidden)
             node.Hidden();
+        if (Named is not null)
+            node.Named(Named);
         if (Enters is { } motion)
             node.Enters(motion);
         Style?.Invoke(node);

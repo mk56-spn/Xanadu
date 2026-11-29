@@ -153,13 +153,18 @@ public sealed class TweenPool
     /// Holds the named layer at <paramref name="value"/>, at full weight, from now
     /// on: for a pose worked out from something else each frame (a row's place
     /// along a carousel). Nothing changes when it already holds that value, and a
-    /// zero value drops the layer.
+    /// value that changes nothing (a zero slide, full scale or opacity) drops the layer.
     /// </summary>
     public void Hold(TweenTarget target, ushort key, TweenChannel channel, Vector4 value)
     {
         if (!IsLive(target) || key == 0)
             return;
-        bool none = channel == TweenChannel.Scale ? value == new Vector4(1f, 1f, 1f, 1f) : value == Vector4.Zero;
+        bool none = channel switch
+        {
+            TweenChannel.Scale => value == Vector4.One,
+            TweenChannel.Opacity => value.X == 1f,
+            _ => value == Vector4.Zero,
+        };
         foreach (Tween playing in Of(target))
         {
             if (playing.Key == key && playing.Channel == channel && playing.Clip.Length == 0f &&

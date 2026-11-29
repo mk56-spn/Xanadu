@@ -21,6 +21,9 @@ public static class UiTweenKeys
     /// <summary>The three layers a <see cref="UiMotion"/> plays on.</summary>
     public const ushort Motion = 1;
 
+    /// <summary>The four layers a keyed clip's pose holds (<see cref="UiClips"/>).</summary>
+    public const ushort Clip = 4;
+
     public const ushort FirstFree = 100;
 }
 

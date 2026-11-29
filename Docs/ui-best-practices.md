@@ -107,6 +107,14 @@ clock with the shared easings, so nothing is stepped by hand.
 | A real value that should end up different (size, colour, stroke, a tool's own field) | `UiAnimate.To(entity, property, value, seconds)` or `.Ease(property, value)`; layout and drawing follow |
 | Something over the top of a node that leaves its values alone (punch, flash, bob, slide) | `UiTween` and `Tween` layers |
 
+- **Authored motion is a clip.** A `KeyClip` (the animator's and level groups'
+  keys) plays on a node and the nodes under it: `node.Play(clip, delay)`.
+  Channels name a node (`Named = "title"` on a spec, `""` for the one played on)
+  and a field: a pose field (`PoseFields`: x, y, rotation, scale, opacity; laid
+  over, layout never sees it) or a property's name (`size.x`, `text colour.a`;
+  takes the value's place). Write one in code with
+  `new KeyClip().Keyed("title", PoseFields.Y, EasePreset.CubicOut, (0f, -40f), (0.3f, 0f))`.
+  `UiClips.Show(node, clip, time)` scrubs; `UiClips.Stop` lifts the pose.
 - **Anything is a property.** One line names a field of any component:
   `UiProperty.Of<TComponent, T>(name, get, set)`, `T` a float, `Vector2` or
   `Color`. Add the tag type (`<TComponent, T, Moved>`) when redrawing isn't what

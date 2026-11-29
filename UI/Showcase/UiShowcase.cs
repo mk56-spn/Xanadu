@@ -1,5 +1,6 @@
 using Friflo.Engine.ECS;
 using Xanadu.Core.Theme;
+using Xanadu.Core.Keys;
 using Xanadu.Core.Timeline;
 using Xanadu.Core.Tweens;
 using Xanadu.Host;
@@ -220,15 +221,21 @@ internal sealed class UiShowcase : HostApp
             spacing: 8,
             color: Palette.SurfaceAlt,
             padding: 14);
+        Entity list = ui.Current;
+        var intro = new KeyClip();
         for (int i = 0; i < 4; i++)
         {
             Entity row = ui.RectEntity(
                 Vector2.Zero, new Vector2(460, 26), Palette.Muted,
                 $"NESTED ROW {i + 1}");
             Style(row, 15, Palette.TextMuted);
-            // After layout: the container keeps the rows' places, they slide in to them.
-            UiTween.MoveIn(row, new Vector2(-260, 0), Clip.FromNow(2.4f).Eased(EasePreset.CubicOut).Staggered(i, 0.25f));
+            row.AddComponent(new EntityName($"row{i}"));
+            // After layout: the container keeps the rows' places, the clip brings them in to them.
+            float from = i * 0.25f;
+            intro.Keyed($"row{i}", PoseFields.X, EasePreset.CubicOut, (from, -260f), (from + 2.4f, 0f))
+                .Keyed($"row{i}", PoseFields.Opacity, EasePreset.Linear, (from, 0f), (from + 0.8f, 1f));
         }
+        UiClips.Play(list, intro);
         ui.End();
 
         ui.RectEntity(new Vector2(1030, 170), new Vector2(360, 260),
