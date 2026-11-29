@@ -63,7 +63,8 @@ public static class UiTextFit
                 if (!first)
                     lines.Add(line);
                 line = word;
-                if (Fits(word, fontSize, width))
+                // An empty word (two spaces) has nothing to cut, however narrow the box.
+                if (word.Length == 0 || Fits(word, fontSize, width))
                     continue;
 
                 List<string> pieces = Wrap(word, fontSize, width);

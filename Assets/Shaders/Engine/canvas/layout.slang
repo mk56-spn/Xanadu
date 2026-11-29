@@ -1,19 +1,17 @@
-// Layout and placing, one pass (Docs/render-graph.md "Layout on the GPU"): what UI/Systems/Layout/ContainerLayoutSystem.cs
-// does on the CPU, then what a transform system does. One workgroup loops the tree's levels itself, a thread a row with
-// children, with a barrier between levels:
+// Layout (Docs/render-graph.md "Layout on the GPU"): what UI/Systems/Layout/ContainerLayoutSystem.cs does on the CPU.
 //
-//   fit      (deepest first)  each child with none asks for its natural size; an auto-sized container then fits its
-//                             children.
-//   settleTop                 a row under no other keeps the size it asks for, where its position puts it.
-//   arrange  (top down)       a row gives its children their sizes and places: a stack or grid its own way (grow,
-//                             stretch, min and max; one after another, or in cells), any other child keeps the size it
-//                             asks for at its position, or sticks to its anchor; a viewport hangs its content.
+//   askNaturally  a thread a row: its natural size, or the box it was drawn at.
+//   layOut        one workgroup that loops the tree's levels itself, a thread a row with children:
+//     fit           (deepest first) an auto-sized container fits its children.
+//     settleTop     a row under no other keeps the size it asks for, where its position puts it.
+//     arrange       (top down) a row gives its children their sizes and places: a stack or grid its own way (grow,
+//                   stretch, min and max; one after another, or in cells), any other child keeps the size it asks for
+//                   at its position, or sticks to its anchor; a viewport hangs its content.
 //
-// A child is read once a visit: what its parent works from is kept in the thread (Kid), and everything written about it
-// (box, position, place in its tree) is written in one go (settle).
+// What needs no order is a pass of its own: a thread alone waits on every load in turn, so the walk only does what the
+// tree's order makes it. It reads each child once (Kid).
 //
-// It writes `laidBoxes` and `laidPositions` (rows.slang), what every row is drawn in and hit in, read back to the CPU,
-// and `worlds`, where every row is in its tree (place.slang).
+// It writes `laidBoxes` and `laidPositions` (rows.slang): what every row is drawn in and hit in, read back to the CPU.
 
 // ---- What the UI says about layout (UI/Systems/Rendering/UiMirrored.cs) -----------------------------------------
 
@@ -109,6 +107,20 @@ typealias Asked = float2;
 
 List<Asked> asked;
 
+// ---- Sizes --------------------------------------------------------------------------------------------------------
+
+/// What each row asks its parent for, a thread a row: its natural size, or the box it was drawn at, held inside its min
+/// and max. An auto-sized container asks for its padding alone; one with children is measured by the walk.
+[System]
+void askNaturally(Container container, Flex flex, Rectangle drawn, out Asked size)
+{
+    size = flex.exists() ? flex.natural : drawn.size();
+    if (fitsContent(container))
+        size = fitted(container, size, float2(0, 0));
+    if (flex.exists())
+        size = flex.clamp(size);
+}
+
 // ---- The walk -----------------------------------------------------------------------------------------------------
 
 /// The threads of the one workgroup that walks the trees.
@@ -174,26 +186,10 @@ Family childrenOf(uint row, uint first)
     return family;
 }
 
-// ---- fit: sizes, from the leaves up -------------------------------------------------------------------------------
+// ---- fit: from the deepest level up -------------------------------------------------------------------------------
 
-/// What a row with no children asks its parent for: its natural size, or the box it was drawn at, held inside its min
-/// and max. An auto-sized container asks for its padding alone.
-float2 askLeaf(uint row)
-{
-    Flex flex = flexes[row];
-    Container container = containers[row];
-    float2 size = flex.exists() ? flex.natural : boxes[row].size();
-    if (fitsContent(container))
-        size = fitted(container, size, float2(0, 0));
-    if (flex.exists())
-        size = flex.clamp(size);
-    asked[row] = size;
-    return size;
-}
-
-/// Asks for every child with none (the others have asked: they are deeper), then for the row itself: an auto-sized
-/// container fits its children end to end along its direction with the gaps between, as wide across as the widest, with
-/// its padding round them.
+/// A row with children, once they have all asked (the deeper ones first): an auto-sized container fits them end to end
+/// along its direction with the gaps between, as wide across as the widest, with its padding round them.
 void fit(Family children, uint row)
 {
     Container container = containers[row];
@@ -203,7 +199,7 @@ void fit(Family children, uint row)
     for (uint k = 0; k < children.count; k++)
     {
         uint child = children.at(k);
-        float2 size = childCounts[child] == 0 ? askLeaf(child) : asked[child];
+        float2 size = asked[child];
         if (!stacks || !takesPart(child))
             continue;
         float2 room = roomFor(dropdownLists[child], size, container);
@@ -251,28 +247,25 @@ float2 roomFor(DropdownList list, float2 size, Container stack)
 
 // ---- arrange: sizes and places, from the top down -------------------------------------------------------------------
 
-/// A row's box and place, and where they put it in its tree, under `above`.
-void settle(uint row, Rectangle box, float2 at, World above)
+/// A row's box, and its place in its parent.
+void settle(uint row, Rectangle box, float2 at)
 {
     laidBoxes[row] = box;
     laidPositions[row] = at;
-    worlds[row] = inTree(above, row, box, at);
 }
 
 /// A row under no other keeps the size it asks for, where its position puts it.
 void settleTop(uint row)
 {
-    float2 size = childCounts[row] == 0 ? askLeaf(row) : asked[row];
     Container container = containers[row];
-    Rectangle box = ownBox(row, container, size);
-    settle(row, box, keptEdges(row, container, positions[row], box), World());
+    Rectangle box = ownBox(row, container, asked[row]);
+    settle(row, box, keptEdges(row, container, positions[row], box));
 }
 
-/// What a row's children are placed against: its box and place in its tree, and how far it is scrolled.
+/// What a row's children are placed against: its box, and how far it is scrolled.
 struct Home
 {
     Rectangle box;
-    World world;
     Scroll scroll;
 
     /// A child settled at `at`; a viewport's content (its first child) hangs from its top edge instead, scrolled up by
@@ -285,7 +278,7 @@ struct Home
             at.y = -room * 0.5 + height * 0.5 - clamp(scroll.offset, 0, max(0, height - room));
         }
 
-        settle(child, own, at, world);
+        settle(child, own, at);
     }
 
     /// A child no stack or grid arranges: its own box, at its position or stuck to its anchor.
@@ -303,7 +296,6 @@ void arrange(Family children, uint row)
 {
     Home home;
     home.box = laidBoxes[row];
-    home.world = worlds[row];
     home.scroll = scrolls[row];
     Container container = containers[row];
     if (!container.exists())

@@ -109,6 +109,13 @@ typealias LaidPosition = float2;
 [Reported] List<LaidBox> laidBoxes;
 [Reported] List<LaidPosition> laidPositions;
 
+/// A row in its parent's space, and its own fade.
+struct Local
+{
+    Affine place;
+    float fade;
+};
+
 /// What its ancestors leave of the tree's space: nothing cut yet, a rect, or nothing at all.
 struct Cut
 {
@@ -151,6 +158,7 @@ struct World
     bool under(float2 p, Rectangle box) { return cut.keeps(p) && box.holds(place.undo(p)); }
 };
 
+List<Local> locals;
 List<World> worlds;
 
 // ---- The rows systems run over ----------------------------------------------------------------------------------
@@ -167,7 +175,7 @@ struct Row
 };
 
 /// A row of a tree drawn this frame, and one of its own (not waste of an older range).
-[Rows(over: rowCount)]
+[Rows(over: rowCount, levels: rowLevels, parent: parentOf, depth: depthOf)]
 bool rowAt(uint index, out Row row)
 {
     row.index = index;
@@ -180,3 +188,11 @@ bool rowAt(uint index, out Row row)
     row.first = row.tree.bases.x;
     return row.tree.more.z != 0 && index >= row.first && index < row.first + row.tree.more.w;
 }
+
+uint parentOf(Row row)
+{
+    uint p = parents[row.index];
+    return p == NoParent ? NoSlot : row.first + p;
+}
+
+uint depthOf(Row row) { return depths[row.index]; }

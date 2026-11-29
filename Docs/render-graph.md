@@ -339,9 +339,7 @@ void place([Parent] World above, Local local, LaidBox box, Clips clipping, out W
 - `Children children` is walked with `foreach (Row child in children)`; `child.Get<T>()`, `child.Set<T>(v)`,
   `child.Has<T>()` (`Slang/RowSugar.cs`).
 - A walk is one dispatch: one workgroup loops the levels, a group barrier between them.
-- `parents` (`[System(upwards, parents)]`) runs only the rows with children, a thread a row; `children.slang`'s
-  `sumOverChildren`, `mostOverChildren`, `eachChild` and `inOrder` go through them, each taking a small struct the way a
-  comparer is passed in C#.
+- `parents` (`[System(upwards, parents)]`) runs only the rows with children, a thread a row.
 - The rows are declared once with `[Rows(over:, levels:, parent:, depth:, …)] bool rowAt(uint index, out Row row)`.
 
 ## Each
@@ -445,7 +443,7 @@ The device layer is required: the host stops at start-up without it or without b
 
 All plain UI drawing is one engine stack, `Assets/Shaders/Engine/canvas/`, owned and run by the renderer
 (`Rendering/Passes/CanvasStack.cs`) through `GraphRunner.RunHosted`, and shown on the board like any stack. Its graph
-(`graph.slang`): `askNaturally`, `measure`, `placeTops`, `arrange` (layout), `compose`, `place`, `resolve`,
+(`graph.slang`): `askNaturally`, `layOut` (layout), `compose`, `place`, `resolve`,
 `clearHits`, `findHits`, `nameHits`, `pointAt`, `expand`, then the exits `prepass(frame)` and `ordered(frame)`.
 
 - **Host lists** (`lists.slang`, `rows.slang`, `layout.slang`): the primitive `pool` (every recording's primitives in
@@ -481,13 +479,18 @@ work is ECS systems over component columns, one list per component, rather than 
 
 ### Layout on the GPU
 
-`layout.slang` is the only layout: `measure` (upwards: every row's asked size, auto-sized containers fitting their
-children) and `arrange` (downwards: a container sizes its children, grow with caps, stretch, min and max, and places
-them in a stack or grid; others keep their asked size at their position or anchor; a viewport hangs its content by its
-scroll offset). `askNaturally` and `placeTops` do what needs no children. `keptEdges` keeps `AnchorTop`/`AnchorLeft`.
-The host keeps every parent's children as one range (`childStarts`, `childCounts`, `childOrder`) and the rows with
-children per level (`levelParents`, `levelStarts`), so `measure` and `arrange` run over `parents`, one thread to a
-row (a list of thousands is walked by its one thread).
+`layout.slang` is the only layout. `askNaturally` runs a thread a row: its natural size, or the box it was drawn at.
+`layOut` is one workgroup that loops the tree's levels itself: deepest first, auto-sized containers fit their children;
+then the rows under no other; then top down, a container sizes its children (grow with caps, stretch, min and max) and
+places them in a stack or grid, others keep their asked size at their position or anchor, and a viewport hangs its
+content by its scroll offset. `keptEdges` keeps `AnchorTop`/`AnchorLeft`. The host keeps every parent's children as one
+range (`childStarts`, `childCounts`, `childOrder`) and the rows with children per level, with the rows under no other
+as one level past the last (`levelParents`, `levelStarts`); one thread takes a row with children, so a list of thousands
+is walked by its one thread.
+
+**Measured on the docs page (2026-11-29).** Placing rows in their trees while arranging cost 0.065 ms against 0.023 ms
+as the separate `place` pass, and work needing no tree order (`compose`) costs 0.004 ms as its own pass. The walk with
+its work cut out still takes 0.038 ms. Why is not yet known.
 
 - **Asked and laid are two things.** `Rectangle` and `Position` are what the UI asks for, layout's inputs, never
   overwritten. `Laid` (box and place in its parent) is where layout put it. `compose`, `place`, `resolve` and the hit

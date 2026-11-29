@@ -1820,9 +1820,7 @@ void place([Parent] World above, Local local, out World world)
   read with `child.Get<T>()`, written with `child.Set<T>(value)`, tested with `child.Has<T>()` (`Slang/RowSugar.cs`).
   `[System(upwards)]` runs from the deepest level up, so children are done before their parent.
 - **Parents:** `[System(downwards, parents)]` runs only the rows with children, a thread a row, from the list
-  `[Rows]`' `parents:` reads. The canvas's helpers then go through a row's children: `sumOverChildren(parent, per)`,
-  `mostOverChildren`, `eachChild` and `inOrder` (each told what the children before it took), `per` being a small
-  struct with a `value`, `visit` or `length` method, the way a comparer is passed in C# (canvas `children.slang`).
+  `[Rows]`' `parents:` reads.
 
 ### Each: passes and draws for one thing of a list
 
