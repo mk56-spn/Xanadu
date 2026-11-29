@@ -60,9 +60,6 @@ internal sealed partial class ShaderCodeEditor
     /// <summary>Where each text was in the whole the clips were read from.</summary>
     private List<Placed> _clipPlaces = [];
 
-    /// <summary>A text in the joined whole: its line 1 is the whole's line <c>Start + 1</c>, and it has <c>Count</c> lines.</summary>
-    private readonly record struct Placed(Tab Tab, int Start, int Count);
-
     /// <summary>The file a stack opens on: the one with its graph, else its shade, else the first.</summary>
     private static StackFile FirstOpen(IReadOnlyList<StackFile> files) =>
         files.FirstOrDefault(file => ShaderStack.RolesOf(file.Text).Contains(StackRole.Graph))
@@ -127,36 +124,9 @@ internal sealed partial class ShaderCodeEditor
     private string LabelOf(Tab tab) => _stack is null ? _view.Label : ShaderStack.Label(_stack, tab.File!);
 
     /// <summary>The texts as one, as the compile reads them, and where each one is in it.</summary>
-    private (string Text, List<Placed> Places) Joined()
-    {
-        if (_stack is null)
-        {
-            TextBuffer only = _files[0].Buffer;
-            return (only.Text, [new Placed(_files[0], 0, only.Lines.Count)]);
-        }
+    private (string Text, List<Placed> Places) Joined() => StackTexts.Join(_stack, _files, Files, LabelOf);
 
-        string joined = ShaderStack.Join(_stack, Files);
-        var places = new List<Placed>();
-        foreach ((string label, int line) in SlangShaders.LineMarks(joined))
-        {
-            if (_files.Find(file => LabelOf(file) == label) is { } tab)
-                places.Add(new Placed(tab, line - 1, tab.Buffer.Lines.Count));
-        }
-
-        return (joined, places);
-    }
-
-    /// <summary>The text a 1-based line of the whole is on, and its own 1-based line there; null on none (a mark between them).</summary>
-    private static (Tab Tab, int Line)? Unjoin(List<Placed> places, int line)
-    {
-        foreach (Placed place in places)
-        {
-            if (line > place.Start && line <= place.Start + place.Count)
-                return (place.Tab, line - place.Start);
-        }
-
-        return null;
-    }
+    private static (Tab Tab, int Line)? Unjoin(List<Placed> places, int line) => StackTexts.Unjoin(places, line);
 
     /// <summary>Puts a text in the first tab and shows it.</summary>
     private void OpenFile(Tab tab)
@@ -178,7 +148,19 @@ internal sealed partial class ShaderCodeEditor
         ListProblems();
     }
 
-    /// <summary>The roles the stack's files take now.</summary>
+    /// <summary>The stack's files beside the code; none for one text.</summary>
+    private readonly FileColumn? _fileColumn;
+
+    /// <summary>Opens the other file declaring the name at the caret, on its declaration; false when none does.</summary>
+    private bool GoToStackFile(TextBuffer buffer)
+    {
+        if (StackTexts.Elsewhere(_files, buffer) is not (Tab tab, int line, int column))
+            return false;
+        OpenFile(tab);
+        Main.Buffer.Place(line, column);
+        return true;
+    }
+
     /// <summary>The stack's files other than the one in the editor, as they are now.</summary>
     private IEnumerable<string> OtherFiles() => _files.Where(file => file.Buffer != _editor.GetComponent<TextEditor>().Buffer).Select(file => file.Buffer.Text);
 
@@ -248,7 +230,7 @@ internal sealed partial class ShaderCodeEditor
             return;
         if (!ShaderStack.IsFileName(name) || _files.Exists(file => string.Equals(file.File, name, StringComparison.OrdinalIgnoreCase)))
         {
-            Toasts?.ShowStatus($"{name} can't be a file of this stack: a plain name (letters, digits, _ and -) the stack hasn't got");
+            Toasts?.ShowStatus($"{name} can't be a file of this stack: letters, digits, _ and - (and / for folders), a name the stack hasn't got");
             return;
         }
 
@@ -350,11 +332,13 @@ internal sealed partial class ShaderCodeEditor
         }
 
         _fileStrip.Draw(_looks, Main.File!);
+        _fileColumn?.Draw(_looks, Main.File!);
     }
 
     private void DisposeFiles()
     {
         _fileStrip?.Dispose();
+        _fileColumn?.Dispose();
         _presets?.Dispose();
     }
 
@@ -363,6 +347,13 @@ internal sealed partial class ShaderCodeEditor
     {
         if (_presets is { Open: true })
             return true; // the list has the pointer
+        if (_fileColumn?.TakePicked() is { } picked && _files.Find(file => file.File == picked) is { } chosen)
+        {
+            OpenFile(chosen);
+            Focus();
+            return true;
+        }
+
         if (_fileStrip?.TakePress() is not (FilePress press, string name))
             return false;
         switch (press)

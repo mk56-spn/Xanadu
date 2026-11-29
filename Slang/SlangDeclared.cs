@@ -88,14 +88,19 @@ public sealed partial class SlangDeclared
     }
 
     /// <summary>
-    /// The other files' globals: a name of one is theirs wherever this file doesn't declare that name in scope
+    /// The other files' types, and their globals: a name of one is theirs wherever this file doesn't declare that name in scope
     /// (no field, local or global of its own), and it isn't a member after a dot.
     /// </summary>
     private void MarkElsewhere(SlangNames names, string source, IEnumerable<string> elsewhere)
     {
         var theirs = new HashSet<string>(StringComparer.Ordinal);
         foreach (string other in elsewhere)
-            theirs.UnionWith(Find(other.Split('\n')).Globals);
+        {
+            SlangDeclared said = Find(other.Split('\n'));
+            theirs.UnionWith(said.Globals);
+            Types.UnionWith(said.Types);
+        }
+
         theirs.ExceptWith(Globals);
         if (theirs.Count == 0)
             return;

@@ -37,6 +37,9 @@ internal sealed class CompletionPopup(IRectCanvas canvas, Handle item, Rect2 bou
 
     public bool Open { get; private set; }
 
+    /// <summary>The stack's other files: their names complete too.</summary>
+    public Func<System.Collections.Generic.IEnumerable<string>>? Elsewhere { get; set; }
+
     /// <summary>Where the typed part starts: what a choice replaces up to the caret.</summary>
     public int Start { get; private set; }
 
@@ -44,7 +47,7 @@ internal sealed class CompletionPopup(IRectCanvas canvas, Handle item, Rect2 bou
     public void Follow(TextBuffer buffer, SlangCompletions completions, bool edited)
     {
         string before = buffer.Lines[buffer.Line][..buffer.Column];
-        List<Completion>? found = completions.At(before, buffer.Lines, out int start, buffer.Line);
+        List<Completion>? found = completions.At(before, StackTexts.With(buffer.Lines, Elsewhere), out int start, buffer.Line);
         if (found is null || _dismissed == (buffer.Line, start))
         {
             Open = false;

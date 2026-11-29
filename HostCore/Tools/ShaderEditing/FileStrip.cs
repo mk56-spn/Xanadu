@@ -72,20 +72,21 @@ internal sealed class FileStrip : IDisposable
         {
             if (file.Name == Renaming)
             {
-                _field = _row.Add(new Field(System.IO.Path.GetFileNameWithoutExtension(file.Name), UiType.Small, width: NameWidth, height: button)).Node.Entity;
+                _field = _row.Add(new Field(file.Name[..^ShaderStack.Extension.Length], UiType.Small, width: NameWidth, height: button)).Node.Entity;
                 _field.AddTag<TextFieldFocused>();
                 continue;
             }
 
             string problems = file.Errors > 0 ? $" · {file.Errors}✕" : file.Warnings > 0 ? $" · {file.Warnings}!" : "";
-            UiNode node = _row.Button(file.Name + problems, UiType.Small).Mono().Height(button);
+            // Its name alone: the folders are the tree's to show, and long paths would push the column wide.
+            UiNode node = _row.Button(System.IO.Path.GetFileName(file.Name) + problems, UiType.Small).Mono().Height(button);
             if (file.Name == open)
                 node.CategoryTone(Category(file.Role));
             else
                 node.Quiet();
             node.With(Press(FilePress.Open, file.Name)).CategoryText(Category(file.Role)).Tooltip(file.Role is { } role
                 ? $"Holds {string.Join(", ", ShaderStack.Entries(role).Take(1))}(): {ShaderStack.Title(role)}."
-                : "Declarations the stack's other files read.");
+                : $"{file.Name}: declarations the stack's other files read.");
         }
 
         _row.Button("+ FILE", UiType.Small).Mono().Quiet().DimText().Height(button).With(Press(FilePress.Add, open))
@@ -93,7 +94,7 @@ internal sealed class FileStrip : IDisposable
         _row.Text("blend (where placed)", UiType.Small).DimText().Tooltip(ShaderStack.BlendDescription);
         _row.Column().Grow();
         _row.Button("RENAME", UiType.Small).Quiet().Height(button).With(Press(FilePress.Rename, open)).Tooltip($"Rename {open} (saving renames its file)");
-        UiNode remove = _row.Button("REMOVE " + open, UiType.Small).Quiet().Height(button).With(Press(FilePress.Remove, open))
+        UiNode remove = _row.Button("REMOVE " + System.IO.Path.GetFileName(open), UiType.Small).Quiet().Height(button).With(Press(FilePress.Remove, open))
             .Tooltip("Take the open file out of the stack (saving deletes it)");
         UiLayout.SetDisabled(remove.Entity, files.Count <= 1);
     }

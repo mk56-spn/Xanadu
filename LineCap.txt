@@ -8,7 +8,7 @@
 570 Drawers/Animator/AnimatorPreviewDrawSystem.cs
 503 HostCore/HostApp.cs
 432 HostCore/Tools/ShaderEditing/ClipTimeline.cs
-560 HostCore/Tools/ShaderEditing/ShaderCodeEditor.cs
+559 HostCore/Tools/ShaderEditing/ShaderCodeEditor.cs
 534 HostCore/Tools/ShaderEditing/SlangEditorHost.cs
 413 Logic/Animator/AnimatorTimeline.cs
 546 Logic/Animator/Commands/AnimatorEditing.cs

@@ -142,8 +142,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         if (stack is not null && slots.Files)
             _fileStrip = new FileStrip(slots.Code);
         _strip = new EditorTabs(entities, slots.Code, alone: slots.Files);
-        _code = slots.Code.Column().Grow();
-        _graph = new StackGraphView(slots.Code);
+        (_code, _graph, _fileColumn) = FileColumn.Beside(slots.Code, stack is not null && slots.Files);
         // Under the preview: the clips, then the rest on the column's own background.
         slots.Side.Gap(UnderGap).Cross(StackCrossAlignment.Stretch);
         _column = new TimelineColumn(slots.Side);
@@ -190,15 +189,15 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         CodeMenu.Attach(_editor, _host, Focus, FixAtCaret);
         ref TextEditor editor = ref _editor.GetComponent<TextEditor>();
         MakeFiles(files, first, editor.Buffer, editor.History);
+        _popup.Elsewhere = _hover.Elsewhere = OtherFiles;
     }
 
-    /// <summary>The name at the caret isn't declared in the open text: the library's declaration of it, opened next frame.</summary>
+    /// <summary>The name at the caret isn't declared in the open text: another file's, else the library's, opened next frame.</summary>
     private bool GoElsewhere(TextBuffer buffer)
     {
-        string line = buffer.Lines[buffer.Line];
-        LibraryPlace? found = _library.Declarations.Find(line, buffer.Column);
-        if (found is null && buffer.Column > 0)
-            found = _library.Declarations.Find(line, buffer.Column - 1);
+        if (GoToStackFile(buffer))
+            return true;
+        LibraryPlace? found = _library.Find(buffer);
         _goTo = found ?? _goTo;
         return found is not null;
     }

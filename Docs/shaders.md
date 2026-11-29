@@ -122,6 +122,10 @@ float4 shade(Canvas canvas)
   braces before it reads them (`Slang/SlangArrows.cs`), lines kept, so an error inside
   an arrow body lands on its line a few columns right of where it was written.
 
+**Folders.** A stack's files can sit in folders inside it (`rules/deck.slang`); a folder that holds `.slang` files
+owns everything under it. Every file still reads as one, so a struct in one is known in all of them (colour, completion,
+hover, F12). The shader tool shows the tree beside the code (`«` folds it away); type a name with `/` to move a file.
+
 ## 2. Where a pixel is
 
 `Canvas canvas` is the quad being drawn, and the pixel's place on it:

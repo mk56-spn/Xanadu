@@ -39,4 +39,11 @@ internal sealed class EditorLibrary
     public SlangCompletions? Ready => _read.IsCompletedSuccessfully ? _read.Result.Completions : null;
 
     public SlangLibraryDeclarations Declarations => _read.Result.Declarations;
+
+    /// <summary>Where the library declares the name at (or just before) the caret; null when it doesn't.</summary>
+    public LibraryPlace? Find(Xanadu.Ui.Editing.TextBuffer buffer)
+    {
+        string line = buffer.Lines[buffer.Line];
+        return Declarations.Find(line, buffer.Column) ?? (buffer.Column > 0 ? Declarations.Find(line, buffer.Column - 1) : null);
+    }
 }

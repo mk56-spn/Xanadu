@@ -43,6 +43,9 @@ internal sealed class HoverPopup(IRectCanvas canvas, Handle item, Rect2 bounds)
     private int _start;
     private float _lineHeight;
 
+    /// <summary>The stack's other files: what they declare can be hovered too.</summary>
+    public Func<System.Collections.Generic.IEnumerable<string>>? Elsewhere { get; set; }
+
     /// <summary>
     /// Follows the pointer: <paramref name="under"/> is the code under it (null when it is
     /// off the code, or when the box mustn't show: typing, a press, the completion list).
@@ -61,7 +64,7 @@ internal sealed class HoverPopup(IRectCanvas canvas, Handle item, Rect2 bounds)
             if (ask != _asked)
             {
                 _asked = ask;
-                _found = completions.Describe(buffer.Lines[at.Line], at.Column, buffer.Lines, out _start);
+                _found = completions.Describe(buffer.Lines[at.Line], at.Column, StackTexts.With(buffer.Lines, Elsewhere), out _start);
             }
 
             found = _found;

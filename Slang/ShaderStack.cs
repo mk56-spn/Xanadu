@@ -139,7 +139,7 @@ public static partial class ShaderStack
         foreach (StackFile file in files)
         {
             if (!IsFileName(file.Name))
-                throw new InvalidOperationException($"{Label(name, file.Name)}(1): error: a stack's file is a plain name ending in {Extension}.");
+                throw new InvalidOperationException($"{Label(name, file.Name)}(1): error: a stack's file is a plain name ending in {Extension}, in folders or not.");
             if (!seen.Add(file.Name))
                 throw new InvalidOperationException($"{Label(name, file.Name)}(1): error: the stack has two files called {file.Name}.");
 
@@ -158,10 +158,13 @@ public static partial class ShaderStack
         }
     }
 
-    /// <summary>Whether a name can be a stack's file: a plain name (letters, digits, _ and -) ending in <see cref="Extension"/>.</summary>
+    /// <summary>
+    /// Whether a name can be a stack's file: plain names (letters, digits, _ and -) ending in <see cref="Extension"/>,
+    /// with <c>/</c> between the folders it is in.
+    /// </summary>
     public static bool IsFileName(string name) => FileNamePattern().IsMatch(name);
 
-    [GeneratedRegex(@"^[A-Za-z0-9_-]+\.slang$")]
+    [GeneratedRegex(@"^(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.slang$")]
     private static partial Regex FileNamePattern();
 
     private static int LineAt(string text, int index) => 1 + text.AsSpan(0, index).Count('\n');
@@ -201,32 +204,66 @@ public static partial class ShaderStack
 
     // ---- on disk -------------------------------------------------------------------
 
-    /// <summary>Whether a folder is a stack: it holds at least one <c>.slang</c> file.</summary>
+    /// <summary>Whether a folder is a stack: it holds at least one <c>.slang</c> file itself. Folders under it are its own.</summary>
     public static bool IsStack(string folder) =>
         Directory.Exists(folder) && Directory.EnumerateFiles(folder, "*" + Extension).Any();
 
-    /// <summary>The stack's files, by name.</summary>
+    /// <summary>The stack's files, those in its folders too, by name.</summary>
     public static List<StackFile> Read(string folder) =>
     [
-        .. Directory.EnumerateFiles(folder, "*" + Extension).Order(StringComparer.Ordinal)
-            .Select(file => new StackFile(Path.GetFileName(file), File.ReadAllText(file))),
+        .. Held(folder).Select(file => new StackFile(Path.GetRelativePath(folder, file).Replace('\\', '/'), File.ReadAllText(file)))
+            .OrderBy(file => file.Name, StringComparer.Ordinal),
     ];
 
-    /// <summary>Writes the files into the folder (made if needed) and deletes the <c>.slang</c> files it no longer has.</summary>
+    /// <summary>
+    /// Writes the files into the folder (made if needed) and deletes the <c>.slang</c> files it no longer has, then any
+    /// folder that left empty.
+    /// </summary>
     public static void Write(string folder, IReadOnlyList<StackFile> files)
     {
         Directory.CreateDirectory(folder);
         foreach (StackFile file in files)
-            File.WriteAllText(Path.Combine(folder, file.Name), file.Text);
-        foreach (string old in Directory.EnumerateFiles(folder, "*" + Extension))
-            if (!files.Any(file => string.Equals(file.Name, Path.GetFileName(old), StringComparison.OrdinalIgnoreCase)))
-                File.Delete(old);
+        {
+            string path = Path.Combine(folder, file.Name);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, file.Text);
+        }
+
+        foreach (string old in Held(folder).ToList())
+        {
+            string name = Path.GetRelativePath(folder, old).Replace('\\', '/');
+            if (files.Any(file => string.Equals(file.Name, name, StringComparison.OrdinalIgnoreCase)))
+                continue;
+            File.Delete(old);
+            for (string? left = Path.GetDirectoryName(old); left is not null && left.Length > folder.TrimEnd('/').Length; left = Path.GetDirectoryName(left))
+            {
+                if (Directory.EnumerateFileSystemEntries(left).Any())
+                    break;
+                Directory.Delete(left);
+            }
+        }
     }
 
-    /// <summary>Every stack under <paramref name="root"/> (full paths), outside <paramref name="skip"/>, in order.</summary>
+    private static IEnumerable<string> Held(string folder) => Directory.EnumerateFiles(folder, "*" + Extension, SearchOption.AllDirectories);
+
+    /// <summary>
+    /// Every stack under <paramref name="root"/> (full paths), outside <paramref name="skip"/>, in order. A stack's own
+    /// folders aren't stacks of their own.
+    /// </summary>
     public static IEnumerable<string> Under(string root, string? skip = null) =>
         Directory.EnumerateDirectories(root, "*", SearchOption.AllDirectories)
             .Where(folder => skip is null || !folder.StartsWith(skip, StringComparison.Ordinal))
-            .Where(IsStack)
+            .Where(folder => IsStack(folder) && !InStack(root, folder))
             .Order(StringComparer.Ordinal);
+
+    private static bool InStack(string root, string folder)
+    {
+        for (string? above = Path.GetDirectoryName(folder); above is not null && above.Length > root.TrimEnd('/').Length; above = Path.GetDirectoryName(above))
+        {
+            if (IsStack(above))
+                return true;
+        }
+
+        return false;
+    }
 }
