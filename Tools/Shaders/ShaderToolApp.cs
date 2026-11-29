@@ -159,14 +159,14 @@ internal sealed class ShaderToolApp : HostApp
         if (!UiLayout.Settled(_codeSlot) || !UiLayout.Settled(_sideSlot))
             return;
 
-        // Under the docs nothing here reads a key, a press or the wheel; the preview keeps running.
+        // Under the docs the tool rests: its editor's stand-ins would overwrite the player the docs' editor sets.
         bool docs = _docs.Blocks;
         if (!docs)
             PickFromGrid();
 
         if (_wanted != _picked)
             Pick(_wanted);
-        if (_code is null)
+        if (_code is null || docs)
             return;
 
         if (Clicked(_graphButton))
@@ -189,8 +189,8 @@ internal sealed class ShaderToolApp : HostApp
         UiLayout.SetDisabled(_uvButton, graph);
 
         // Under the grid the code gets no press and no wheel: those are the grid's.
-        bool free = !_grid.Open && !docs;
-        var frame = new ToolFrame(delta, time, Pointer.Position, free && Pointer.LeftDown, docs ? null : Inputs, free ? Pointer.TakeWheel() : 0);
+        bool free = !_grid.Open;
+        var frame = new ToolFrame(delta, time, Pointer.Position, free && Pointer.LeftDown, Inputs, free ? Pointer.TakeWheel() : 0);
         _divider.Update(frame, _code);
         laps.Lap("shader tool: stills, grid, bar");
         _code.Update(frame, pointerFree: free && !_divider.Dragging);

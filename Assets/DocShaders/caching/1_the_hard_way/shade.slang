@@ -1,0 +1,32 @@
+import xanadu;
+
+static const int CURVES = 60;      // more curves, more work
+
+// The distance from p to the nearest of CURVES Bezier curves, each cut into 32 straight
+// pieces. That is nearly two thousand little distances for every single pixel.
+float tangle(float2 p)
+{
+    float nearest = 10000;
+    for (int k = 0; k < CURVES; k++)
+    {
+        float2 a = (random2(float2(k, 1)) - 0.5) * float2(430, 230);
+        float2 b = (random2(float2(k, 2)) - 0.5) * float2(430, 230);
+        float2 c = (random2(float2(k, 3)) - 0.5) * float2(430, 230);
+        float2 d = (random2(float2(k, 4)) - 0.5) * float2(430, 230);
+        nearest = min(nearest, BezierLine(Bezier(a, b, c, d), 0, 32).distance(p));
+    }
+    return nearest;
+}
+
+// Colouring from a distance: a bright core and a soft glow. This part is cheap.
+float3 look(float d)
+{
+    float core = saturate(2 - d);
+    float glow = exp(-d * 0.15);
+    return colours.midnightBlue.rgb * 0.5 + colours.cyan.rgb * glow * 0.6 + core;
+}
+
+float4 shade(ItemInput i, Canvas canvas)
+{
+    return float4(look(tangle(canvas.centred)), 1);
+}
