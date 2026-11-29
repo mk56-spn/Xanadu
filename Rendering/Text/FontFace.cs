@@ -283,6 +283,26 @@ internal sealed unsafe class FontFace : IDisposable
         }
     }
 
+    /// <summary>
+    /// One character as a distance field: a byte per pixel, 128 on the edge, rising inwards, reaching
+    /// <paramref name="spread"/> pixels either side; the bitmap is that much larger than the glyph all round.
+    /// </summary>
+    public GlyphBitmap RenderField(int codepoint, int size, int spread)
+    {
+        ReadOnlySpan<byte> module = "sdf\0"u8, property = "spread\0"u8;
+        fixed (byte* sdf = module, name = property)
+            Check(FT_Property_Set(_library, sdf, name, &spread), "set the field's spread");
+        UseSize(size);
+        // Unhinted: the field is read at any size, so the outline stays as the font drew it.
+        if (FT_Load_Glyph(_face, FT_Get_Char_Index(_face, (nuint)codepoint), FT_LOAD.FT_LOAD_NO_HINTING) != 0)
+            return default;
+        FT_GlyphSlotRec_* slot = _face->glyph;
+        // A blank glyph (the space) has no outline to measure from.
+        if (FT_Render_Glyph(slot, FT_Render_Mode_.FT_RENDER_MODE_SDF) != 0)
+            return default;
+        return Copy(slot->bitmap, slot->bitmap_left, slot->bitmap_top);
+    }
+
     private static GlyphBitmap Copy(FT_Bitmap_ bitmap, int left, int top)
     {
         int width = (int)bitmap.width, height = (int)bitmap.rows;

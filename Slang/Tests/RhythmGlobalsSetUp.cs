@@ -1,4 +1,5 @@
 using NUnit.Framework;
+using Xanadu.Core.Rendering;
 using Xanadu.Core.Rendering.Rhythm;
 
 namespace Xanadu.Slang.Tests;
@@ -8,5 +9,10 @@ namespace Xanadu.Slang.Tests;
 public sealed class RhythmGlobalsSetUp
 {
     [OneTimeSetUp]
-    public void Declare() => RhythmGlobals.Declare();
+    public void Declare()
+    {
+        RhythmGlobals.Declare();
+        // The host's font field (Rendering/Text/ShaderFont.cs): the name is enough to compile against.
+        ShaderGlobals.Declare("fontField", sizeof(uint));
+    }
 }

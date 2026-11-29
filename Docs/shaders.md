@@ -663,6 +663,24 @@ and `elastic` overshoot).
 **`Bezier(start, control1, control2, end)`** is a cubic curve. `.at(t)` gives
 its point and `.tangent(t)` its direction, for `t` in 0..1.
 
+### Text: `xanadu.text`
+
+One line of up to 20 characters as a value, monospaced, plain ASCII. `text("COMBO ")` is a literal
+(the compile writes it out as numbers), `Text()` an empty one, and the GPU can add to either:
+
+```slang
+Text t = text("COMBO ");
+t.append(combo);                                   // uint, int, or a float with its decimals
+c.paint(Label(t, 60).filled(), colours.white);     // a Label is a shape: haloed, stroked, moved, …
+```
+
+`Label(t, height)` takes the height of the line; capitals are a bit over half of it. Its distance is
+true up to about 0.3 of the height outside, so halos and outlines should stay within that. For
+letters that move on their own, `Letter(t, index, height)` is one character alone, and
+`t.letterAt(index, height)` and `t.letterBox(height)` place a `mesh.Quad` for it
+(`Lab/text_letters`; `Lab/text_line` is the plain line). Past 20 characters is dropped, and there is
+no kerning, wrapping or other font.
+
 ## 11. Animating: clocks, clips and keys
 
 `xanadu.anim` makes animation a value, the way shapes are. A **clock** says

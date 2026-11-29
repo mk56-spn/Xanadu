@@ -6,13 +6,19 @@ namespace Xanadu.Slang;
 /// <summary>Text helpers the BUILD brick's reader and a library's pass reader share.</summary>
 internal static class BuildText
 {
-    /// <summary>The source with comments turned to spaces, every other character (and newline) where it was.</summary>
+    /// <summary>The source with comments turned to spaces, every other character (and newline) where it was. A comment marker inside a string isn't one.</summary>
     public static string Blank(string source)
     {
         var text = new StringBuilder(source);
         for (int i = 0; i + 1 < text.Length; i++)
         {
-            if (text[i] == '/' && text[i + 1] == '/')
+            if (text[i] == '"')
+            {
+                for (i++; i < text.Length && text[i] != '"' && text[i] != '\n'; i++)
+                    if (text[i] == '\\')
+                        i++;
+            }
+            else if (text[i] == '/' && text[i + 1] == '/')
             {
                 for (; i < text.Length && text[i] != '\n'; i++)
                     text[i] = ' ';
