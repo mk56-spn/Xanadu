@@ -7,8 +7,8 @@ namespace Xanadu.Rendering.Kept;
 
 /// <summary>
 /// Every drawn tree's rows with children, level by level, as the canvas stack's <c>levelParents</c> (absolute rows)
-/// with <c>levelStarts</c> (where each level's begin, then the end): what a system over the rows with children walks
-/// (layout.slang).
+/// then one level more holding the rows under no other, with <c>levelStarts</c> (where each level's begin, then the
+/// end): what layout walks (layout.slang).
 /// </summary>
 internal sealed class LevelParents
 {
@@ -25,6 +25,9 @@ internal sealed class LevelParents
             trees.Each(new Gather(level, frame, _parents));
         }
 
+        // One level more: the rows under no other.
+        _starts.Add((uint)_parents.Count);
+        trees.Each(new GatherTops(frame, _parents));
         _starts.Add((uint)_parents.Count);
         if (_parents.Count == 0)
             _parents.Add(0);
@@ -36,6 +39,17 @@ internal sealed class LevelParents
     {
         lists.Size(name, data.Length);
         lists.Set(name, data);
+    }
+
+    private readonly struct GatherTops(long frame, List<uint> into) : IEach<ResidentGpu>
+    {
+        public void Execute(ref ResidentGpu gpu)
+        {
+            if (gpu.DrawnFrame != frame)
+                return;
+            foreach (int slot in gpu.Tree.Shape.Tops)
+                into.Add(gpu.Rows.Base + (uint)slot);
+        }
     }
 
     private readonly struct Gather(int level, long frame, List<uint> into) : IEach<ResidentGpu>

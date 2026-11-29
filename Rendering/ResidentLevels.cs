@@ -5,14 +5,18 @@ namespace Xanadu.Rendering;
 
 /// <summary>
 /// A resident tree's shape by level, worked out when its order changes (Docs/render-graph.md "Layout on the GPU"):
-/// each row's depth; each parent's children as a range of <see cref="ResidentRows.ChildOrder"/>; and the rows with
-/// children at each level, so a system working through children together runs a workgroup for each of those only.
+/// each row's depth; each parent's children as a range of <see cref="ResidentRows.ChildOrder"/>; the rows with
+/// children at each level, so layout runs a thread for each of those only; and the rows under no other.
 /// </summary>
 internal sealed class ResidentLevels
 {
     private int[] _filled = [];
     private readonly List<int> _parents = [];
     private readonly List<int> _levelStarts = [];
+    private readonly List<int> _tops = [];
+
+    /// <summary>The rows under no other.</summary>
+    public ReadOnlySpan<int> Tops => System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_tops);
 
     /// <summary>The most levels any row sits at, plus one: how many rounds a system walking the tree takes.</summary>
     public uint Levels { get; private set; }
@@ -43,6 +47,12 @@ internal sealed class ResidentLevels
         }
 
         Levels = levels;
+        _tops.Clear();
+        foreach (int slot in order)
+        {
+            if (rows.Parents[slot] == ResidentRows.NoParent)
+                _tops.Add(slot);
+        }
 
         // Each parent's children get a range, parents in walk order; then the children fill them in theirs.
         uint start = 0;

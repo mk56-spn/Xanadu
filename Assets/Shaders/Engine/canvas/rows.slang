@@ -1,7 +1,7 @@
 // The UI's drawn entities on the GPU (Docs/render-graph.md "UI layout and hits on the GPU"): a row per entity of every
 // tree, a column per component. Each component is its own type, so a [System] names its columns by its parameters.
 // The CPU owns what the UI says (UI/Systems/Canvas/ResidentColumns.cs, sent when it moves); the systems own what they
-// work out (`laidBoxes`, `laidPositions`, `locals`, `worlds`).
+// work out (`laidBoxes`, `laidPositions`, `worlds`).
 
 // ---- What the UI says -----------------------------------------------------------------------------------------
 
@@ -109,13 +109,6 @@ typealias LaidPosition = float2;
 [Reported] List<LaidBox> laidBoxes;
 [Reported] List<LaidPosition> laidPositions;
 
-/// A row in its parent's space, and its own fade.
-struct Local
-{
-    Affine place;
-    float fade;
-};
-
 /// What its ancestors leave of the tree's space: nothing cut yet, a rect, or nothing at all.
 struct Cut
 {
@@ -158,7 +151,6 @@ struct World
     bool under(float2 p, Rectangle box) { return cut.keeps(p) && box.holds(place.undo(p)); }
 };
 
-List<Local> locals;
 List<World> worlds;
 
 // ---- The rows systems run over ----------------------------------------------------------------------------------
@@ -169,22 +161,17 @@ struct Row
     uint index;
     uint first;
     TreeMount tree;
-    uint sibling;   // where it sits among its parent's children, when it was reached as one
-    uint siblings;  // just past its parent's last child
 
     /// The pointer, in the tree's space.
     float2 pointer() { return tree.origin.zw; }
 };
 
 /// A row of a tree drawn this frame, and one of its own (not waste of an older range).
-[Rows(over: rowCount, levels: rowLevels, parent: parentOf, depth: depthOf, children: firstChild, next: nextSibling,
-    parents: parentAt)]
+[Rows(over: rowCount)]
 bool rowAt(uint index, out Row row)
 {
     row.index = index;
     row.first = 0;
-    row.sibling = 0;
-    row.siblings = 0;
     row.tree = trees[0];
     uint t = owners[index];
     if (t >= treeCount)
@@ -192,57 +179,4 @@ bool rowAt(uint index, out Row row)
     row.tree = trees[t];
     row.first = row.tree.bases.x;
     return row.tree.more.z != 0 && index >= row.first && index < row.first + row.tree.more.w;
-}
-
-uint parentOf(Row row)
-{
-    uint p = parents[row.index];
-    return p == NoParent ? NoSlot : row.first + p;
-}
-
-uint depthOf(Row row) { return depths[row.index]; }
-
-/// The rows with children, level by level (Rendering/Kept/LevelParents.cs): where each level's start, then the end.
-[Host] List<uint> levelParents;
-[Host] List<uint> levelStarts;
-
-/// The `g`th row with children at `level`, when there is one.
-bool parentAt(uint level, uint g, out Row row)
-{
-    uint at = levelStarts[level] + g;
-    if (at >= levelStarts[level + 1])
-    {
-        rowAt(0, row);
-        return false;
-    }
-
-    return rowAt(levelParents[at], row);
-}
-
-/// Its first child; one whose index is NoSlot when it has none.
-Row firstChild(Row parent)
-{
-    uint start = childStarts[parent.index];
-    return sibling(parent, start, start + childCounts[parent.index]);
-}
-
-/// The next sibling; one whose index is NoSlot when there is none.
-Row nextSibling(Row child) { return sibling(child, child.sibling + 1, child.siblings); }
-
-/// How many children it has, and its `k`th (counting from 0).
-uint childCount(Row parent) { return childCounts[parent.index]; }
-
-Row childAt(Row parent, uint k)
-{
-    uint start = childStarts[parent.index];
-    return sibling(parent, start + k, start + childCounts[parent.index]);
-}
-
-/// The child at `at` of a range of `childOrder` ending at `end`, in the same tree as `row`.
-Row sibling(Row row, uint at, uint end)
-{
-    row.sibling = at;
-    row.siblings = end;
-    row.index = at < end ? row.first + childOrder[row.first + at] : NoSlot;
-    return row;
 }

@@ -1,16 +1,19 @@
-// Layout, as systems (Docs/render-graph.md "Layout on the GPU"): what UI/Systems/Layout/ContainerLayoutSystem.cs does
-// on the CPU. A pass over every row, then two walks over the rows with children:
+// Layout and placing, one pass (Docs/render-graph.md "Layout on the GPU"): what UI/Systems/Layout/ContainerLayoutSystem.cs
+// does on the CPU, then what a transform system does. One workgroup loops the tree's levels itself, a thread a row with
+// children, with a barrier between levels:
 //
-//   askNaturally          every row asks for its natural size, or the box it was drawn at.
-//   measure  (upwards)    an auto-sized container fits its children instead, so they go first.
-//   placeTops             a row under no other keeps the size it asks for, where its position puts it.
-//   arrange  (downwards)  every row gives its children their sizes and places: a stack or grid its own way (grow,
-//                         stretch, min and max; one after another, or in cells), any other child keeps the size it
-//                         asks for at its position, or sticks to its anchor; a viewport hangs its content.
+//   fit      (deepest first)  each child with none asks for its natural size; an auto-sized container then fits its
+//                             children.
+//   settleTop                 a row under no other keeps the size it asks for, where its position puts it.
+//   arrange  (top down)       a row gives its children their sizes and places: a stack or grid its own way (grow,
+//                             stretch, min and max; one after another, or in cells), any other child keeps the size it
+//                             asks for at its position, or sticks to its anchor; a viewport hangs its content.
 //
-// Each walk is one dispatch that loops the tree's levels itself, a thread a row with children (children.slang).
+// A child is read once a visit: what its parent works from is kept in the thread (Kid), and everything written about it
+// (box, position, place in its tree) is written in one go (settle).
 //
-// It writes `laidBoxes` and `laidPositions` (rows.slang): what every row is drawn in and hit in, read back to the CPU.
+// It writes `laidBoxes` and `laidPositions` (rows.slang), what every row is drawn in and hit in, read back to the CPU,
+// and `worlds`, where every row is in its tree (place.slang).
 
 // ---- What the UI says about layout (UI/Systems/Rendering/UiMirrored.cs) -----------------------------------------
 
@@ -106,30 +109,121 @@ typealias Asked = float2;
 
 List<Asked> asked;
 
-// ---- measure: sizes, from the leaves up ---------------------------------------------------------------------------
+// ---- The walk -----------------------------------------------------------------------------------------------------
 
-/// What each row asks its parent for: its natural size, or the box it was drawn at, held inside its min and max. An
-/// auto-sized container with no children asks for its padding alone; one with children is measured next.
-[System]
-void askNaturally(Row row, Container container, Flex flex, Rectangle asks, out Asked size)
+/// The threads of the one workgroup that walks the trees.
+static const uint Walkers = 64;
+
+[Pass(64, groups: 1)]
+void layOut(uint thread)
 {
-    size = flex.exists() ? flex.natural : asks.size();
-    if (fitsContent(container) && childCount(row) == 0)
+    uint row, first;
+    for (uint level = rowLevels; level-- > 0;)
+    {
+        for (uint g = thread; parentAt(level, g, row, first); g += Walkers)
+            fit(childrenOf(row, first), row);
+        AllMemoryBarrierWithGroupSync();
+    }
+
+    for (uint g = thread; parentAt(rowLevels, g, row, first); g += Walkers)
+        settleTop(row);
+    AllMemoryBarrierWithGroupSync();
+
+    for (uint level = 0; level < rowLevels; level++)
+    {
+        for (uint g = thread; parentAt(level, g, row, first); g += Walkers)
+            arrange(childrenOf(row, first), row);
+        AllMemoryBarrierWithGroupSync();
+    }
+}
+
+/// The rows with children, level by level, then one level more holding the rows under no other
+/// (Rendering/Kept/LevelParents.cs): where each starts, then the end.
+[Host] List<uint> levelParents;
+[Host] List<uint> levelStarts;
+
+/// The `g`th row at `level` of `levelParents`, and where its tree's rows start.
+bool parentAt(uint level, uint g, out uint row, out uint first)
+{
+    row = 0;
+    first = 0;
+    uint at = levelStarts[level] + g;
+    if (at >= levelStarts[level + 1])
+        return false;
+    row = levelParents[at];
+    first = trees[owners[row]].bases.x;
+    return true;
+}
+
+/// A row's children: a range of its tree's `childOrder`.
+struct Family
+{
+    uint first;  // where the tree's rows start
+    uint start;
+    uint count;
+
+    uint at(uint k) { return first + childOrder[first + start + k]; }
+};
+
+Family childrenOf(uint row, uint first)
+{
+    Family family;
+    family.first = first;
+    family.start = childStarts[row];
+    family.count = childCounts[row];
+    return family;
+}
+
+// ---- fit: sizes, from the leaves up -------------------------------------------------------------------------------
+
+/// What a row with no children asks its parent for: its natural size, or the box it was drawn at, held inside its min
+/// and max. An auto-sized container asks for its padding alone.
+float2 askLeaf(uint row)
+{
+    Flex flex = flexes[row];
+    Container container = containers[row];
+    float2 size = flex.exists() ? flex.natural : boxes[row].size();
+    if (fitsContent(container))
         size = fitted(container, size, float2(0, 0));
     if (flex.exists())
         size = flex.clamp(size);
+    asked[row] = size;
+    return size;
 }
 
-/// An auto-sized container fits its children with its padding round them; held inside its min and max.
-[System(upwards, parents)]
-void measure(Container container, Flex flex, Children children, inout Asked size)
+/// Asks for every child with none (the others have asked: they are deeper), then for the row itself: an auto-sized
+/// container fits its children end to end along its direction with the gaps between, as wide across as the widest, with
+/// its padding round them.
+void fit(Family children, uint row)
 {
-    if (!fitsContent(container))
-        return;
-    float2 content = container.isGrid() ? gridSize(container, children) : stackSize(container, children);
-    size = fitted(container, flex.exists() ? flex.natural : size, content);
+    Container container = containers[row];
+    bool fits = fitsContent(container), stacks = fits && !container.isGrid();
+    uint count = 0;
+    float along = 0, across = 0;
+    for (uint k = 0; k < children.count; k++)
+    {
+        uint child = children.at(k);
+        float2 size = childCounts[child] == 0 ? askLeaf(child) : asked[child];
+        if (!stacks || !takesPart(child))
+            continue;
+        float2 room = roomFor(dropdownLists[child], size, container);
+        along += container.along(room);
+        across = max(across, container.across(room));
+        count++;
+    }
+
+    Flex flex = flexes[row];
+    float2 size = flex.exists() ? flex.natural : boxes[row].size();
+    if (fits)
+    {
+        if (count > 1)
+            along += container.spacing * (count - 1);
+        size = fitted(container, size, stacks ? container.size(along, across) : gridSize(container, children));
+    }
+
     if (flex.exists())
         size = flex.clamp(size);
+    asked[row] = size;
 }
 
 /// Whether it is a container sizing itself to its content, either way.
@@ -142,44 +236,12 @@ float2 fitted(Container container, float2 size, float2 content)
     return float2(container.fitsWidth() ? content.x : size.x, container.fitsHeight() ? content.y : size.y);
 }
 
-/// Its children end to end along its direction with the gaps between; as wide across as the widest.
-float2 stackSize(Container stack, Row parent)
-{
-    uint count = uint(sumOverChildren(parent, Taking()));
-    float along = sumOverChildren(parent, AskedAlong(stack));
-    if (count > 1)
-        along += stack.spacing * (count - 1);
-    return stack.size(along, mostOverChildren(parent, AskedAcross(stack)));
-}
-
 /// Whether a child takes part in its parent's stack.
-bool takesPart(Row child) { return !child.Has<IgnoresLayout>(); }
-
-/// One for each child that takes part.
-struct Taking : IPerChild
-{
-    float value(Row child) { return takesPart(child) ? 1 : 0; }
-};
-
-/// The room a child asks for, along its parent's stack and across it.
-struct AskedAlong : IPerChild
-{
-    Container stack;
-    __init(Container stack) { this.stack = stack; }
-    float value(Row child) { return takesPart(child) ? stack.along(roomFor(child, child.Get<Asked>(), stack)) : 0; }
-};
-
-struct AskedAcross : IPerChild
-{
-    Container stack;
-    __init(Container stack) { this.stack = stack; }
-    float value(Row child) { return takesPart(child) ? stack.across(roomFor(child, child.Get<Asked>(), stack)) : 0; }
-};
+bool takesPart(uint child) { return ignoresLayout[child] == 0; }
 
 /// The room a child takes in its stack: its size, and an open dropdown's list.
-float2 roomFor(Row child, float2 size, Container stack)
+float2 roomFor(DropdownList list, float2 size, Container stack)
 {
-    float2 list = child.Get<DropdownList>();
     if (all(list == 0))
         return size;
     if (stack.isHorizontal())
@@ -189,73 +251,87 @@ float2 roomFor(Row child, float2 size, Container stack)
 
 // ---- arrange: sizes and places, from the top down -------------------------------------------------------------------
 
-/// A row under no other keeps the size it asks for, where its position puts it.
-[System]
-void placeTops(Row row, Container container, Position at, Asked size, out LaidBox box, out LaidPosition place)
+/// A row's box and place, and where they put it in its tree, under `above`.
+void settle(uint row, Rectangle box, float2 at, World above)
 {
-    box = ownBox(row, container, size);
-    place = parentOf(row) == NoSlot ? keptEdges(row, container, at, box) : row.Get<LaidPosition>();
+    laidBoxes[row] = box;
+    laidPositions[row] = at;
+    worlds[row] = inTree(above, row, box, at);
 }
 
-/// Every row's children get their boxes and places: in a stack or grid, its own way; any other keeps the size it asks
-/// for at its position, or sticks to its anchor. A viewport then hangs its content from its top edge, as far up as it
-/// is scrolled.
-[System(downwards, parents)]
-void arrange(Container container, LaidBox box, Scroll scroll, Children children)
+/// A row under no other keeps the size it asks for, where its position puts it.
+void settleTop(uint row)
 {
-    eachChild(children, OnItsOwn(container, box));
-    if (container.exists() && container.isGrid())
-        arrangeGrid(container, box, children);
-    else if (container.exists())
-        arrangeStack(container, box, children);
-    if (scroll.exists != 0)
-        hang(box, scroll.offset, children);
+    float2 size = childCounts[row] == 0 ? askLeaf(row) : asked[row];
+    Container container = containers[row];
+    Rectangle box = ownBox(row, container, size);
+    settle(row, box, keptEdges(row, container, positions[row], box), World());
+}
+
+/// What a row's children are placed against: its box and place in its tree, and how far it is scrolled.
+struct Home
+{
+    Rectangle box;
+    World world;
+    Scroll scroll;
+
+    /// A child settled at `at`; a viewport's content (its first child) hangs from its top edge instead, scrolled up by
+    /// its offset, never past either end.
+    void place(uint k, uint child, Rectangle own, float2 at)
+    {
+        if (k == 0 && scroll.exists != 0)
+        {
+            float room = box.size().y, height = own.size().y;
+            at.y = -room * 0.5 + height * 0.5 - clamp(scroll.offset, 0, max(0, height - room));
+        }
+
+        settle(child, own, at, world);
+    }
+
+    /// A child no stack or grid arranges: its own box, at its position or stuck to its anchor.
+    void placeOnItsOwn(uint k, uint child)
+    {
+        Container container = containers[child];
+        Rectangle own = ownBox(child, container, asked[child]);
+        Anchor anchor = anchors[child];
+        place(k, child, own, anchor.exists() ? anchored(anchor, own, box) : keptEdges(child, container, positions[child], own));
+    }
+};
+
+/// Every child gets its box and place: in a stack or grid, its own way; any other on its own.
+void arrange(Family children, uint row)
+{
+    Home home;
+    home.box = laidBoxes[row];
+    home.world = worlds[row];
+    home.scroll = scrolls[row];
+    Container container = containers[row];
+    if (!container.exists())
+    {
+        for (uint k = 0; k < children.count; k++)
+            home.placeOnItsOwn(k, children.at(k));
+    }
+    else if (container.isGrid())
+        arrangeGrid(container, home, children);
+    else
+        arrangeStack(container, home, children);
 }
 
 /// The box a row has when no stack sizes it: as the UI says, or round the size it asks for when it fits its content.
-Rectangle ownBox(Row row, Container container, float2 size) { return fitsContent(container) ? centred(size) : row.Get<Rectangle>(); }
+Rectangle ownBox(uint row, Container container, float2 size) { return fitsContent(container) ? centred(size) : boxes[row]; }
 
 /// Where a row its position puts sits: there, but an auto-sized container that keeps its top (or left) edge moves so
 /// that edge stays where the box the UI gave it has it, however it grows.
-float2 keptEdges(Row row, Container container, float2 at, Rectangle box)
+float2 keptEdges(uint row, Container container, float2 at, Rectangle box)
 {
-    Rectangle given = row.Get<Rectangle>();
+    if (!container.keepsTop() && !container.keepsLeft())
+        return at;
+    Rectangle given = boxes[row];
     if (container.keepsTop())
         at.y += given.min.y - box.min.y;
     if (container.keepsLeft())
         at.x += given.min.x - box.min.x;
     return at;
-}
-
-/// A child no stack or grid of its parent's arranges: its own box, at its position or stuck to its anchor.
-struct OnItsOwn : IEachChild
-{
-    Container parent;
-    Rectangle parentBox;
-    __init(Container parent, Rectangle parentBox) { this.parent = parent; this.parentBox = parentBox; }
-
-    void visit(Row child)
-    {
-        if (parent.exists() && takesPart(child))
-            return;
-        Rectangle own = ownBox(child, child.Get<Container>(), child.Get<Asked>());
-        Anchor anchor = child.Get<Anchor>();
-        child.Set<LaidBox>(own);
-        child.Set<LaidPosition>(anchor.exists() ? anchored(anchor, own, parentBox) : keptEdges(child, child.Get<Container>(), child.Get<Position>(), own));
-    }
-};
-
-/// A viewport's content (its first child) hung from its top edge, scrolled up by `offset`, never past either end.
-void hang(Rectangle viewport, float offset, Row parent)
-{
-    Row content = firstChild(parent);
-    if (content.index == NoSlot)
-        return;
-
-    float room = viewport.size().y, height = content.Get<LaidBox>().size().y;
-    float scrolled = clamp(offset, 0, max(0, height - room));
-    float2 place = content.Get<LaidPosition>();
-    content.Set<LaidPosition>(float2(place.x, -room * 0.5 + height * 0.5 - scrolled));
 }
 
 /// A box of this size round its origin.
@@ -274,165 +350,162 @@ float2 anchored(Anchor anchor, Rectangle own, Rectangle parentBox)
     return parentBox.min + parentBox.size() * anchor.point - size * anchor.pivot + size * 0.5 + anchor.inset;
 }
 
-/// A stack: each child gets its size (its natural size, stretched across and grown along as the stack says, held
-/// inside its min and max), then they go end to end from where the stack's alignment starts them.
-void arrangeStack(Container stack, Rectangle box, Row parent)
+// ---- Stacks -------------------------------------------------------------------------------------------------------
+
+/// What a stack works from, a child: read once.
+struct Kid
 {
-    float2 inside = box.size() - stack.padding * 2;
-    eachChild(parent, Natural(stack, inside));
+    uint row;
+    uint takes;   // part in the stack
+    float2 size;  // before growing: what it asks for, stretched across, held inside its min and max
+    float2 list;  // an open dropdown's
+    float grow;   // its share of the room left over; zero when it doesn't grow, or is at its max already
+    float most;   // its max along the stack; zero or less: none
 
-    uint count = uint(sumOverChildren(parent, Taking()));
-    float gaps = count > 1 ? stack.spacing * (count - 1) : 0;
-    float used = sumOverChildren(parent, LaidAlong(stack)) + gaps;
-    if (sumOverChildren(parent, Weight(stack)) > 0 && stack.along(inside) > used)
-        share(stack, parent, stack.along(inside) - used);
+    /// Its length along the stack once grown by `each` a weight.
+    float grown(Container stack, float each)
+    {
+        float along = stack.along(size);
+        if (grow <= 0 || each <= 0)
+            return along;
+        along += each * grow;
+        return most > 0 ? min(along, most) : along;
+    }
 
-    float total = sumOverChildren(parent, LaidAlong(stack)) + gaps;
-    inOrder(parent, OneAfterAnother(stack, box, start(stack, box, total)));
+    /// The room it takes along the stack at that length.
+    float room(Container stack, float along) { return stack.along(roomFor(list, stack.size(along, stack.across(size)), stack)); }
+};
+
+Kid readKid(Container stack, float2 inside, uint row)
+{
+    Kid kid;
+    kid.row = row;
+    kid.takes = takesPart(row) ? 1 : 0;
+    kid.size = float2(0, 0);
+    kid.list = float2(0, 0);
+    kid.grow = 0;
+    kid.most = 0;
+    if (kid.takes == 0)
+        return kid;
+
+    Flex flex = flexes[row];
+    float2 size = asked[row];
+    if (stack.cross == AlignStretch || (flex.exists() && flex.stretches()))
+        size = stack.size(stack.along(size), stack.across(inside));
+    if (flex.exists())
+    {
+        size = flex.clamp(size);
+        kid.most = stack.along(flex.max);
+        if (flex.grow > 0 && !(kid.most > 0 && stack.along(size) >= kid.most))
+            kid.grow = flex.grow;
+    }
+
+    kid.size = size;
+    kid.list = dropdownLists[row];
+    return kid;
 }
 
-/// A child's size before growing: what it asks for (measured, when it fits its content), stretched across when the stack or it says so, held inside
-/// its min and max.
-struct Natural : IEachChild
-{
-    Container stack;
-    float2 inside;
-    __init(Container stack, float2 inside) { this.stack = stack; this.inside = inside; }
+/// The children a thread keeps; a stack with more reads the rest again each time round.
+static const uint Held = 16;
 
-    void visit(Row child)
+/// A stack: each child gets its size (its natural size, stretched across and grown along as the stack says, held
+/// inside its min and max), then they go end to end from where the stack's alignment starts them.
+void arrangeStack(Container stack, Home home, Family children)
+{
+    float2 inside = home.box.size() - stack.padding * 2;
+    Kid kids[Held];
+    uint count = 0;
+    float used = 0, weights = 0;
+    bool capped = false, listed = false;
+    for (uint k = 0; k < children.count; k++)
     {
-        if (!takesPart(child))
-            return;
-        Flex flex = child.Get<Flex>();
-        float2 size = child.Get<Asked>();
-        if (stack.cross == AlignStretch || (flex.exists() && flex.stretches()))
-            size = stack.size(stack.along(size), stack.across(inside));
-        if (flex.exists())
-            size = flex.clamp(size);
-        child.Set<LaidBox>(centred(size));
-    }
-};
-
-/// The room a child takes along the stack, as laid so far.
-struct LaidAlong : IPerChild
-{
-    Container stack;
-    __init(Container stack) { this.stack = stack; }
-    float value(Row child) { return takesPart(child) ? stack.along(roomFor(child, child.Get<LaidBox>().size(), stack)) : 0; }
-};
-
-/// Each child after the ones before it, the gap between each, centred across as the stack aligns them.
-struct OneAfterAnother : IInOrder
-{
-    Container stack;
-    Rectangle box;
-    float start;
-    __init(Container stack, Rectangle box, float start) { this.stack = stack; this.box = box; this.start = start; }
-
-    float length(Row child)
-    {
-        return takesPart(child) ? stack.along(roomFor(child, child.Get<LaidBox>().size(), stack)) + stack.spacing : 0;
+        Kid kid = readKid(stack, inside, children.at(k));
+        if (k < Held)
+            kids[k] = kid;
+        if (kid.takes == 0)
+            continue;
+        count++;
+        used += kid.room(stack, stack.along(kid.size));
+        weights += kid.grow;
+        capped = capped || (kid.grow > 0 && kid.most > 0);
+        listed = listed || any(kid.list != 0);
     }
 
-    void visit(Row child, float before)
-    {
-        if (!takesPart(child))
-            return;
-        float2 size = child.Get<LaidBox>().size();
-        float2 place = stack.size(start + before + stack.along(size) * 0.5, crossOffset(stack, box, stack.across(size)));
-        // A skewed vertical stack flows along its slanted sides: the higher a child sits, the further right.
-        if (stack.skew != 0 && !stack.isHorizontal())
-            place.x -= tan(stack.skew) * place.y;
-        child.Set<LaidPosition>(place);
-    }
-};
+    float gaps = count > 1 ? stack.spacing * (count - 1) : 0;
+    used += gaps;
 
-/// Shares `free` room along the stack between its growing children, by weight. A child that would pass its max stops
-/// there and the rest share what it left, round after round.
-void share(Container stack, Row parent, float free)
-{
-    for (uint round = 0; round < 64 && free > 0.001; round++)
+    // The room left over, shared between the growing children by weight: `each` is what one weight takes. A child that
+    // would pass its max stops there and the rest share what it left, round after round.
+    float spare = stack.along(inside) - used, free = spare, each = 0;
+    if (weights > 0 && spare > 0.001)
     {
-        float weights = sumOverChildren(parent, Weight(stack));
-        if (weights <= 0)
-            return;
-
-        float each = free / weights;
-        if (sumOverChildren(parent, WouldPassMax(stack, each)) > 0)
+        float left = weights;
+        each = free / left;
+        for (uint round = 0; capped && round < 64; round++)
         {
-            free -= sumOverChildren(parent, StopAtMax(stack, each));
+            float taken = 0, stopped = 0;
+            for (uint k = 0; k < children.count; k++)
+            {
+                Kid kid = k < Held ? kids[k] : readKid(stack, inside, children.at(k));
+                if (kid.grow > 0 && kid.most > 0 && stack.along(kid.size) + each * kid.grow >= kid.most)
+                {
+                    taken += kid.most - stack.along(kid.size);
+                    stopped += kid.grow;
+                }
+            }
+
+            free = spare - taken;
+            float rest = weights - stopped;
+            if (rest == left)
+                break;
+            left = rest;
+            if (left <= 0 || free <= 0.001)
+                break;
+            each = free / left;
+        }
+
+        // Every growing child stopped short of the room: the stack holds only what they took.
+        if (left <= 0)
+            spare -= max(free, 0);
+    }
+
+    float total = used;
+    if (each > 0)
+    {
+        total += spare;
+        // An open list can hide what its child grew by: added up child by child.
+        if (listed)
+        {
+            total = gaps;
+            for (uint k = 0; k < children.count; k++)
+            {
+                Kid kid = k < Held ? kids[k] : readKid(stack, inside, children.at(k));
+                if (kid.takes != 0)
+                    total += kid.room(stack, kid.grown(stack, each));
+            }
+        }
+    }
+
+    float before = start(stack, home.box, total);
+    for (uint k = 0; k < children.count; k++)
+    {
+        Kid kid = k < Held ? kids[k] : readKid(stack, inside, children.at(k));
+        if (kid.takes == 0)
+        {
+            home.placeOnItsOwn(k, kid.row);
             continue;
         }
 
-        eachChild(parent, Grow(stack, each));
-        return;
+        float along = kid.grown(stack, each);
+        float2 size = stack.size(along, stack.across(kid.size));
+        float2 at = stack.size(before + along * 0.5, crossOffset(stack, home.box, stack.across(size)));
+        // A skewed vertical stack flows along its slanted sides: the higher a child sits, the further right.
+        if (stack.skew != 0 && !stack.isHorizontal())
+            at.x -= tan(stack.skew) * at.y;
+        home.place(k, kid.row, centred(size), at);
+        before += kid.room(stack, along) + stack.spacing;
     }
 }
-
-/// A growing child's weight: it takes part, grows, and hasn't reached its max.
-struct Weight : IPerChild
-{
-    Container stack;
-    __init(Container stack) { this.stack = stack; }
-
-    float value(Row child)
-    {
-        Flex flex = child.Get<Flex>();
-        if (!takesPart(child) || !flex.exists() || flex.grow <= 0)
-            return 0;
-        float most = stack.along(flex.max);
-        return most > 0 && stack.along(child.Get<LaidBox>().size()) >= most ? 0 : flex.grow;
-    }
-};
-
-/// One for a growing child that its share would take past its max.
-struct WouldPassMax : IPerChild
-{
-    Container stack;
-    float each;
-    __init(Container stack, float each) { this.stack = stack; this.each = each; }
-
-    float value(Row child)
-    {
-        float grow = Weight(stack).value(child), most = stack.along(child.Get<Flex>().max);
-        return grow > 0 && most > 0 && stack.along(child.Get<LaidBox>().size()) + each * grow >= most ? 1 : 0;
-    }
-};
-
-/// Such a child stopped at its max; its value is the room it took.
-struct StopAtMax : IPerChild
-{
-    Container stack;
-    float each;
-    __init(Container stack, float each) { this.stack = stack; this.each = each; }
-
-    float value(Row child)
-    {
-        if (WouldPassMax(stack, each).value(child) == 0)
-            return 0;
-        float2 size = child.Get<LaidBox>().size();
-        float most = stack.along(child.Get<Flex>().max), now = stack.along(size);
-        child.Set<LaidBox>(centred(stack.size(max(now, most), stack.across(size))));
-        return max(0, most - now);
-    }
-};
-
-/// Every growing child given its share.
-struct Grow : IEachChild
-{
-    Container stack;
-    float each;
-    __init(Container stack, float each) { this.stack = stack; this.each = each; }
-
-    void visit(Row child)
-    {
-        float grow = Weight(stack).value(child);
-        if (grow <= 0)
-            return;
-        float2 size = child.Get<LaidBox>().size();
-        child.Set<LaidBox>(centred(stack.size(stack.along(size) + each * grow, stack.across(size))));
-    }
-};
 
 /// Where the first child starts along the stack, for its main alignment.
 float start(Container stack, Rectangle box, float total)
@@ -462,15 +535,16 @@ float crossOffset(Container stack, Rectangle box, float childAcross)
 uint columnsOf(Container grid) { return max(grid.columns, 1); }
 
 /// A grid's size: each column as wide as its widest child, each row as tall as its tallest, the gaps between.
-float2 gridSize(Container grid, Row parent)
+float2 gridSize(Container grid, Family children)
 {
     uint columns = columnsOf(grid), count = 0;
     float height = 0, line = 0;
-    foreach (Row child in parent)
+    for (uint k = 0; k < children.count; k++)
     {
-        if (child.Has<IgnoresLayout>())
+        uint child = children.at(k);
+        if (!takesPart(child))
             continue;
-        line = max(line, child.Get<Asked>().y);
+        line = max(line, asked[child].y);
         if (++count % columns == 0)
         {
             height += line;
@@ -481,7 +555,7 @@ float2 gridSize(Container grid, Row parent)
     uint rows = (count + columns - 1) / columns, used = min(columns, count);
     float width = 0;
     for (uint c = 0; c < used; c++)
-        width += columnWidth(parent, columns, c);
+        width += columnWidth(children, columns, c);
     if (count % columns != 0)
         height += line;
     if (used > 1)
@@ -492,31 +566,31 @@ float2 gridSize(Container grid, Row parent)
 }
 
 /// The widest child in column `column`.
-float columnWidth(Row parent, uint columns, uint column)
+float columnWidth(Family children, uint columns, uint column)
 {
     float width = 0;
     uint index = 0;
-    foreach (Row child in parent)
+    for (uint k = 0; k < children.count; k++)
     {
-        if (child.Has<IgnoresLayout>())
-            continue;
-        if (index++ % columns == column)
-            width = max(width, child.Get<Asked>().x);
+        uint child = children.at(k);
+        if (takesPart(child) && index++ % columns == column)
+            width = max(width, asked[child].x);
     }
 
     return width;
 }
 
-/// The tallest of the `columns` children from `first` on: a grid row's height.
-float lineHeight(Row first, uint columns)
+/// The tallest of the `columns` children from the `from`th on: a grid row's height.
+float lineHeight(Family children, uint from, uint columns)
 {
     float height = 0;
     uint taken = 0;
-    for (Row child = first; child.index != NoSlot && taken < columns; child = nextSibling(child))
+    for (uint k = from; k < children.count && taken < columns; k++)
     {
-        if (child.Has<IgnoresLayout>())
+        uint child = children.at(k);
+        if (!takesPart(child))
             continue;
-        height = max(height, child.Get<Asked>().y);
+        height = max(height, asked[child].y);
         taken++;
     }
 
@@ -524,9 +598,9 @@ float lineHeight(Row first, uint columns)
 }
 
 /// A grid: every child centred in its cell, the grid placed in the box by its alignments.
-void arrangeGrid(Container grid, Rectangle box, Row parent)
+void arrangeGrid(Container grid, Home home, Family children)
 {
-    float2 extent = gridSize(grid, parent), size = box.size();
+    float2 extent = gridSize(grid, children), size = home.box.size();
     float left = grid.main == AlignStart ? -size.x * 0.5 + grid.padding
         : grid.main == AlignEnd ? size.x * 0.5 - grid.padding - extent.x : -extent.x * 0.5;
     float top = grid.cross == AlignStart ? -size.y * 0.5 + grid.padding
@@ -534,21 +608,25 @@ void arrangeGrid(Container grid, Rectangle box, Row parent)
 
     uint columns = columnsOf(grid), index = 0;
     float y = top, height = 0, x = left;
-    foreach (Row child in parent)
+    for (uint k = 0; k < children.count; k++)
     {
-        if (child.Has<IgnoresLayout>())
+        uint child = children.at(k);
+        if (!takesPart(child))
+        {
+            home.placeOnItsOwn(k, child);
             continue;
+        }
+
         uint column = index++ % columns;
         if (column == 0)
         {
             y += height + (index > 1 ? grid.rowSpacing : 0);
-            height = lineHeight(child, columns);
+            height = lineHeight(children, k, columns);
             x = left;
         }
 
-        float width = columnWidth(parent, columns, column);
-        child.Set<LaidBox>(centred(child.Get<Asked>()));
-        child.Set<LaidPosition>(float2(x + width * 0.5, y + height * 0.5));
+        float width = columnWidth(children, columns, column);
+        home.place(k, child, centred(asked[child]), float2(x + width * 0.5, y + height * 0.5));
         x += width + grid.spacing;
     }
 }
