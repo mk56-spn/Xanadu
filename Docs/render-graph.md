@@ -338,7 +338,8 @@ void place([Parent] World above, Local local, LaidBox box, Clips clipping, out W
   deepest level up.
 - `Children children` is walked with `foreach (Row child in children)`; `child.Get<T>()`, `child.Set<T>(v)`,
   `child.Has<T>()` (`Slang/RowSugar.cs`).
-- A walk is one dispatch: one workgroup loops the levels, a group barrier between them.
+- A walk is one dispatch: one workgroup loops the levels, a group barrier between them. A generated one first touches
+  its columns' rows with every thread, so the levels' reads hit the cache.
 - `parents` (`[System(upwards, parents)]`) runs only the rows with children, a thread a row.
 - The rows are declared once with `[Rows(over:, levels:, parent:, depth:, …)] bool rowAt(uint index, out Row row)`.
 
@@ -444,7 +445,7 @@ The device layer is required: the host stops at start-up without it or without b
 All plain UI drawing is one engine stack, `Assets/Shaders/Engine/canvas/`, owned and run by the renderer
 (`Rendering/Passes/CanvasStack.cs`) through `GraphRunner.RunHosted`, and shown on the board like any stack. Its graph
 (`graph.slang`): `askNaturally`, `layOut` (layout), `compose`, `place`, `resolve`,
-`clearHits`, `findHits`, `nameHits`, `pointAt`, `expand`, then the exits `prepass(frame)` and `ordered(frame)`.
+`clearHits`, `findHits`, `nameHits`, `pointAt`, `clearChunks`, `chunk`, `expand`, then the exits `prepass(frame)` and `ordered(frame)`.
 
 - **Host lists** (`lists.slang`, `rows.slang`, `layout.slang`): the primitive `pool` (every recording's primitives in
   its own space, ranges sent when they change), `instances` (the CPU's placements), `slots`, the trees' `entries`,
@@ -488,9 +489,11 @@ range (`childStarts`, `childCounts`, `childOrder`) and the rows with children pe
 as one level past the last (`levelParents`, `levelStarts`); one thread takes a row with children, so a list of thousands
 is walked by its one thread.
 
-**Measured on the docs page (2026-11-29).** Placing rows in their trees while arranging cost 0.065 ms against 0.023 ms
-as the separate `place` pass, and work needing no tree order (`compose`) costs 0.004 ms as its own pass. The walk with
-its work cut out still takes 0.038 ms. Why is not yet known.
+**What decides a walk's cost** (measured with xanadu.cycles on the docs page, 2026-11-29). A level waits on the one
+before it, so each load's wait adds straight onto the pass: about 475 cycles for one that misses the cache, 135 for one
+that doesn't. So `layOut` first has all its threads read every row's inputs at once (`warm`; 0.085 -> 0.056 ms), and the
+generated walks do the same for their columns (`place` 0.024 -> 0.021 ms). Work needing no tree order is a pass of its
+own (`compose`).
 
 - **Asked and laid are two things.** `Rectangle` and `Position` are what the UI asks for, layout's inputs, never
   overwritten. `Laid` (box and place in its parent) is where layout put it. `compose`, `place`, `resolve` and the hit

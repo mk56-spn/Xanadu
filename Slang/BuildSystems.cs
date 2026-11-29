@@ -210,6 +210,8 @@ public static partial class BuildSystems
                 throw new BuildProblem(system.Index, $"{system.Name} runs over the rows with children: [Rows] names parents:.");
             string level = system.Walk == Walk.Downwards ? "step" : $"{rows.Levels} - 1 - step";
             code.Append($"[Pass({WalkThreads}, groups: 1)]\nvoid {system.Name}(uint thread)\n{{\n");
+            if (!system.OverParents)
+                code.Append(Warm(system, rows));
             code.Append($"    for (uint step = 0; step < {rows.Levels}; step++)\n    {{\n");
             if (system.OverParents)
                 code.Append($"        Row row;\n        for (uint g = thread; {rows.Parents}({level}, g, row); g += {WalkThreads}) {body}(row);\n");
@@ -261,6 +263,25 @@ public static partial class BuildSystems
         foreach (Param p in system.Params.Where(p => p.Mode is Mode.Out or Mode.InOut))
             code.Append($"    {p.List}[index] = {p.Name};\n");
         code.Append("}\n\n");
+        return code.ToString();
+    }
+
+    /// <summary>
+    /// Every row's columns touched by all the walk's threads at once, before it starts. Its levels' reads wait on one
+    /// another, and one that misses the cache takes several times as long as one that doesn't.
+    /// </summary>
+    private static string Warm(Declared system, Rows rows)
+    {
+        var code = new StringBuilder();
+        code.Append($"    uint warmth = 0;\n    for (uint index = thread; index < {rows.Over}; index += {WalkThreads})\n    {{\n");
+        code.Append($"        Row row;\n        if (!{rows.Function}(index, row)) continue;\n        warmth += {rows.Depth}(row) + {rows.Parent}(row);\n");
+        // Only the pointer compile can read a list's first word whatever its element is.
+        code.Append("#ifdef XANADU_LIST_POINTERS\n");
+        foreach (string list in system.Params.Where(p => p.List is not null).Select(p => p.List!).Concat(system.With).Concat(system.Without).Distinct())
+            code.Append($"        warmth += *(uint*)(uint64_t({list} + index));\n");
+        code.Append("#endif\n");
+        // Never true: it only keeps the reads.
+        code.Append("    }\n    if (warmth == 0xDEADBEEFu) DeviceMemoryBarrier();\n    AllMemoryBarrierWithGroupSync();\n");
         return code.ToString();
     }
 

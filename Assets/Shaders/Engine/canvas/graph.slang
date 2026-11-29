@@ -13,6 +13,8 @@ void graph()
     findHits();
     nameHits();
     pointAt();
+    clearChunks();
+    chunk();
     expand();
     prepass(frame);
     ordered(frame);

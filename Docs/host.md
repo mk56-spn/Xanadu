@@ -640,12 +640,16 @@ host fills; tests leave the headless defaults.
   - Each group also lists its fragment and compute shader invocations
     (pipeline statistics queries). Counting makes the GPU wait between groups, so
     one command buffer in 31 counts and its times are thrown away.
+- **Cycles inside a shader** (`xanadu.cycles`, `Rendering/GpuLaps.cs`): a stack
+  declaring `[Reported] List<uint> laps` and adding `Lap` times into it gets each
+  slot printed per frame under the GPU times. Temporary: take the laps out once
+  you know, they slow what they measure.
 - **Pipeline statistics** (`XANADU_GPU_STATS=1`,
   `HostCore/Native/pipeline_statistics.h` in the device layer): one line per
   compiled stage with what the driver reports (registers, binary size, stack,
   local and shared memory). `DeviceLayer.Naming` names the next pipeline; the
   unnamed ones are the plain canvas and its post effects. NVIDIA gives no
-  instruction counts, and none of this says where inside a shader the time goes.
+  instruction counts.
 - **Autopsy of a Frame** (`HostCore/Autopsy`, the AUTOPSY tab of `Tools/DevTools`):
   - Every host exe records each launch: the CPU frame split into update (every
     Friflo system, nested), draw (wait for swapchain, record + submit) and

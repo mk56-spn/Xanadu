@@ -1,4 +1,5 @@
-// Every instance's primitives placed for the frame, a group of 64 an instance: in pixels, tinted, clipped, their
+// Every instance's primitives placed for the frame, a group for every 64 of them (`chunk` lists the groups, so a long
+// text isn't left to one group's 64 threads while the rest are done): in pixels, tinted, clipped, their
 // depth and run slot, in order. A primitive outside its clip becomes a skip (the vertex stage folds it away), so
 // order needs no scan. Plain opaque rects leave the ordered list for the pre-pass list: a slot per placed primitive,
 // holding its opaque cut or a skip, drawn whole.
@@ -118,13 +119,30 @@ Drawn followed(Drawn p, uint kind, float4 drawn, float4 box)
 
 uint2 paintedPack(uint rg, uint ba, uint4 paint, float4 tint) { return packColour(painted(unpackColour(rg, ba), paint) * tint); }
 
-[Pass(groups: instanceCount)]
+[Pass(1, groups: 1)]
+void clearChunks(uint i) { chunkCount[0] = 0; }
+
+[Pass(over: instanceCount)]
+void chunk(uint i)
+{
+    uint wanted = (instances[i].range.y + 63) / 64;
+    if (wanted == 0)
+        return;
+    uint first = add(chunkCount, 0, wanted);
+    for (uint n = 0; n < wanted && first + n < chunkBound; n++)
+        chunks[first + n] = uint2(i, n * 64);
+}
+
+[Pass(groups: chunkBound)]
 void expand(uint i)
 {
-    Placing at = instances[i / 64];
+    if (i / 64 >= chunkCount[0])
+        return;
+    uint2 work = chunks[i / 64];
+    Placing at = instances[work.x];
     Affine place = Affine(at.basis, at.origin.xy);
-    uint count = at.range.y;
-    for (uint k = i % 64; k < count; k += 64)
+    uint k = work.y + i % 64;
+    if (k < at.range.y)
     {
         Drawn p = pool[at.range.x + k];
         uint kind = p.more.z & 0xFF;

@@ -241,6 +241,7 @@ internal static unsafe class GpuTimes
         }
         if (_otherCount > 0)
             text.AppendLine($"  {"other command buffers",-44} {_otherNs / 1e6 / _frames,8:0.000}  ×{(double)_otherCount / _frames:0.#}");
+        GpuLaps.Print(text);
         Report = text.ToString();
         Console.Write(Report);
     }

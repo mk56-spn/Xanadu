@@ -9,7 +9,8 @@
 //                   at its position, or sticks to its anchor; a viewport hangs its content.
 //
 // What needs no order is a pass of its own: a thread alone waits on every load in turn, so the walk only does what the
-// tree's order makes it. It reads each child once (Kid).
+// tree's order makes it, reads each child once (Kid), and starts with everything it will read already in the cache
+// (warm).
 //
 // It writes `laidBoxes` and `laidPositions` (rows.slang): what every row is drawn in and hit in, read back to the CPU.
 
@@ -126,9 +127,29 @@ void askNaturally(Container container, Flex flex, Rectangle drawn, out Asked siz
 /// The threads of the one workgroup that walks the trees.
 static const uint Walkers = 64;
 
+/// Every row's walk inputs read by all the threads at once. The walk's own reads go one after another, a level waiting
+/// on each, and one that misses the cache takes some 500 cycles against some 130 for one that doesn't.
+void warm(uint thread)
+{
+    uint sum = 0;
+    for (uint r = thread; r < rowCount; r += Walkers)
+    {
+        sum += containers[r].flags + asuint(asked[r].x) + asuint(flexes[r].natural.x) + asuint(flexes[r].max.y)
+            + ignoresLayout[r] + asuint(dropdownLists[r].x) + asuint(boxes[r].min.x) + childStarts[r] + childCounts[r]
+            + childOrder[r] + asuint(positions[r].x) + asuint(anchors[r].point.x) + asuint(scrolls[r].exists)
+            + asuint(laidBoxes[r].min.x);
+    }
+
+    // Never true: it only keeps the reads.
+    if (sum == 0xdeadbeef)
+        DeviceMemoryBarrier();
+    AllMemoryBarrierWithGroupSync();
+}
+
 [Pass(64, groups: 1)]
 void layOut(uint thread)
 {
+    warm(thread);
     uint row, first;
     for (uint level = rowLevels; level-- > 0;)
     {

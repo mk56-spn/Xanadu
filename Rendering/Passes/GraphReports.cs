@@ -45,7 +45,7 @@ internal static class GraphReports
         if (newest < 0 || ring[newest] is not { } held)
             return;
 
-        kept.ReadFrame = at[newest];
+        long frame = kept.ReadFrame = at[newest];
         ReadOnlySpan<byte> bytes = held.Map<byte>(cycle: false);
         int offset = 0;
         for (int k = 0; k < build.Bytes.Length; k++)
@@ -54,6 +54,8 @@ internal static class GraphReports
                 continue;
             int length = (int)sizes[newest][k];
             material.Report(build.Shape.Buffers[k].Name, bytes.Slice(offset, length));
+            if (build.Shape.Buffers[k].Name == GpuLaps.List)
+                GpuLaps.Read(material.Shader, bytes.Slice(offset, length), frame);
             offset += length;
         }
 

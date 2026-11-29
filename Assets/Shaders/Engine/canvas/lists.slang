@@ -94,6 +94,10 @@ static const uint MostTrees = 64;
 List<Drawn> placed;
 List<Drawn> opaque;
 
+/// `expand`'s work: an instance and where in it a group of 64 starts, and how many there are.
+List<uint2> chunks;
+[Size(1)] List<uint> chunkCount;
+
 /// Entries in use across every tree; the trees not drawn this frame skip theirs.
 [Default(0)] uniform uint entryCount;
 /// Rows in use across every tree's range: the systems run over them (rows.slang).
@@ -105,6 +109,8 @@ List<Drawn> opaque;
 [Default(0)] uniform uint treeCount;
 /// The CPU's instances and the drawn trees' after them.
 [Default(0)] uniform uint instanceCount;
+/// The most chunks the instances can make: one each, and one more for every 64 primitives placed.
+[Default(0)] uniform uint chunkBound;
 /// Rows of `paints` per theme.
 [Default(1)] uniform uint paintStride;
 

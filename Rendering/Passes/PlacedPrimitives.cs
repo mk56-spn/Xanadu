@@ -50,5 +50,8 @@ internal sealed class PlacedPrimitives
         lists.Size("placed", PlacedCount);
         lists.Size("opaque", OpaqueReserved);
         canvasStack.Set("instanceCount", instances);
+        int chunks = instances + PlacedCount / 64;
+        lists.Size("chunks", chunks);
+        canvasStack.Set("chunkBound", chunks);
     }
 }
