@@ -1350,6 +1350,13 @@ particles.bounce(position, velocity, -world / 2, world / 2, bool4(true), 0.5, 0.
     while on. A press writes the step, after the shape's own placement, its
     arguments only as far as they differ from the defaults, and takes it out
     with every flag off (`Slang/SlangShapeSwitches.cs`, `PreviewSwitches.cs`)
+  - **quick fixes:** a problem the editor knows how to put right has a FIX
+    button under it in the list; Ctrl+Enter (or QUICK FIX on the right-click
+    menu) takes the first one on the caret's line, one undo step. Whole-number
+    division, a local with no value, `anchor(mouse)`, a name hiding a function,
+    a `[Grid]` missing or in the way, a missing `;`, a misspelt name and a
+    missing `import xanadu;`. A new one is a `SlangRule` on the problem and its
+    edits in `Slang/SlangFixes.cs` (`ProblemFixes.cs` puts them in)
   - completion follows a few rules, so a new wish is a new rule (or a tag in
     the library), never a special case (`Slang/SlangCompletions*.cs`; each rule
     is a row in `SlangCompletionsTests.Rules`):

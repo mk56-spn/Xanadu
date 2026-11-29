@@ -4,19 +4,21 @@ using Friflo.Engine.ECS;
 using Xanadu.Core.Theme;
 using Xanadu.Slang;
 using Xanadu.Ui.Ecs.Ui;
+using Xanadu.Ui.Ecs.Ui.Tree;
+using static Xanadu.Ui.Ecs.Ui.Tree.UiSpecs;
 
 namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>What the editor's surroundings show this frame.</summary>
 internal readonly record struct EditorState(
     int Line, int Column, string Status, Color StatusColour, bool PreviewStale, string PreviewNote,
-    IReadOnlyList<SlangProblem> Problems);
+    IReadOnlyList<SlangProblem> Problems, IReadOnlyList<IReadOnlyList<SlangFix>> Fixes);
 
 /// <summary>
 /// Everything round the code, as UI nodes in the editor's slots: the status bar under it (compile
 /// result, caret place), a badge on the preview while it shows an older version (on a layer of its
 /// own over the preview), the line in the divider, the problem list under the preview (a click
-/// jumps to the line) and a short key guide at the bottom of that column. Built once; each frame
+/// jumps to the line, a button under one puts its fix in) and a short key guide at the bottom of that column. Built once; each frame
 /// only what changed is set, so a still frame costs nothing.
 /// </summary>
 internal sealed class EditorChrome
@@ -48,6 +50,13 @@ internal sealed class EditorChrome
 
     private readonly UiNode _status, _place, _badgeLayer, _badgeFrame, _badge, _badgeNote, _dividerLine, _problemList, _none, _guide;
     private readonly List<(UiNode Row, SlangProblem Problem)> _problemRows = [];
+
+    private enum ProblemCommand { Fix }
+
+    /// <summary>Each fix button's problem and the fix's title, by the button's argument.</summary>
+    private readonly List<(SlangProblem Problem, string Title)> _fixButtons = [];
+
+    private readonly IDisposable _fixPresses;
     private IReadOnlyList<SlangProblem>? _listed;
     private float _listedWidth;
     private (int Line, int Column) _caret = (-1, -1);
@@ -77,7 +86,15 @@ internal sealed class EditorChrome
         _problemList = problems.Column().Cross(StackCrossAlignment.Stretch);
         _none = problems.Text("none", UiType.Small, UiRole.TextMuted).Height(Row);
         _guide = guide.Pad(Inset).Cross(StackCrossAlignment.Stretch);
+        _fixPresses = UiCommandEvents.OnPressed<ProblemCommand>(entities, (_, press, _) =>
+        {
+            if (press.Arg < _fixButtons.Count)
+                FixPicked?.Invoke(_fixButtons[press.Arg].Problem, _fixButtons[press.Arg].Title);
+        });
     }
+
+    /// <summary>A problem's fix button was pressed: the problem and the fix's title.</summary>
+    public Action<SlangProblem, string>? FixPicked { get; set; }
 
     /// <summary>The lines under the values: the editor's own keys; the stage puts its preview's lines before them.</summary>
     public string[] Help
@@ -144,20 +161,22 @@ internal sealed class EditorChrome
 
         float width = UiLayout.Box(_problemList.Entity).Size.X;
         if (!ReferenceEquals(state.Problems, _listed) || width != _listedWidth)
-            List(state.Problems, width);
+            List(state.Problems, state.Fixes, width);
     }
 
     /// <summary>The problems again, a row each, wrapped to the list's width; as many rows as fit.</summary>
-    private void List(IReadOnlyList<SlangProblem> problems, float width)
+    private void List(IReadOnlyList<SlangProblem> problems, IReadOnlyList<IReadOnlyList<SlangFix>> fixes, float width)
     {
         (_listed, _listedWidth) = (problems, width);
         UiLayout.DeleteChildren(_problemList.Entity);
         _problemRows.Clear();
+        _fixButtons.Clear();
         UiLayout.SetHidden(_none.Entity, problems.Count > 0);
         int fits = Math.Max(8, (int)((width - LineWidth - Pad) / ProblemCharWidth));
         int left = ProblemRows;
-        foreach (SlangProblem problem in problems)
+        for (int i = 0; i < problems.Count; i++)
         {
+            SlangProblem problem = problems[i];
             if (left == 0)
                 break;
             List<string> rows = UiTextFit.WrapColumns(problem.Message, fits);
@@ -173,7 +192,33 @@ internal sealed class EditorChrome
             for (int r = 0; r < shown; r++)
                 lines.Text(rows[r], UiType.Caption, ink).Mono().Fit().Height(Row);
             _problemRows.Add((row, problem));
+            if (left > 0 && i < fixes.Count && fixes[i].Count > 0)
+            {
+                left--;
+                AddFixes(problem, fixes[i]);
+            }
         }
+    }
+
+    /// <summary>A row of the problem's fixes, under its message.</summary>
+    private void AddFixes(SlangProblem problem, IReadOnlyList<SlangFix> fixes)
+    {
+        UiNode line = _problemList.Row().Height(Row);
+        // Under the message, past the line numbers.
+        line.Column().Width(LineWidth);
+        var row = new Row(gap: UiMetrics.Space.Xs);
+        var buttons = new List<Button>();
+        foreach (SlangFix fix in fixes)
+        {
+            var button = new Button($"FIX · {fix.Title}", UiType.Caption, cmd: Cmd(ProblemCommand.Fix, _fixButtons.Count));
+            buttons.Add(button);
+            row.Add(button);
+            _fixButtons.Add((problem, fix.Title));
+        }
+
+        line.Add(row);
+        foreach (Button button in buttons)
+            button.Node.Height(Row);
     }
 
     /// <summary>The problem whose row is under a point, if it has a place in the code.</summary>
@@ -188,7 +233,11 @@ internal sealed class EditorChrome
         return null;
     }
 
-    public void Delete() => UiLayout.DeleteSubtree(_badgeLayer.Entity);
+    public void Delete()
+    {
+        _fixPresses.Dispose();
+        UiLayout.DeleteSubtree(_badgeLayer.Entity);
+    }
 
     /// <summary>The last row that fits, marked as going on.</summary>
     private static string Clip(string text, int length) => text.Length >= length ? text[..(length - 1)] + "…" : text + "…";

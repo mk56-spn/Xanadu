@@ -296,6 +296,37 @@ internal sealed partial class ShaderCodeEditor
         }
 
         (_shownProblems, _listed) = (shown, listed);
+        _offered = [.. shown.Select((problem, i) => listed[i] is { } tab ? Fixes.For(problem, tab.Buffer) : [])];
+        _chrome.FixPicked = Fix;
+    }
+
+    /// <summary>Each listed problem's fixes, in step with the list.</summary>
+    private List<List<SlangFix>> _offered = [];
+
+    private ProblemFixes Fixes => field ??= new ProblemFixes([.. _typeNames, .. SlangHints.FromLibrary(SlangShaders.LibraryPath ?? "").Namespaces]);
+
+    /// <summary>Opens the problem's text and puts the fix in, the caret staying with the code.</summary>
+    private void Fix(SlangProblem problem, string title)
+    {
+        int index = _shownProblems.IndexOf(problem);
+        if (index < 0 || _listed[index] is not { } on)
+            return;
+        OpenFile(on);
+        Fixes.Apply(problem, title, Main.Buffer, Main.History);
+        Focus();
+    }
+
+    /// <summary>The first fix of a problem on the caret's line of the open file; false when it has none.</summary>
+    private bool FixAtCaret()
+    {
+        for (int i = 0; _open == 0 && i < _shownProblems.Count; i++)
+        {
+            SlangProblem problem = _shownProblems[i];
+            if (_listed[i] == Main && problem.Line == Main.Buffer.Line + 1 && Fixes.For(problem, Main.Buffer) is [var first, ..])
+                return Fixes.Apply(problem, first.Title, Main.Buffer, Main.History);
+        }
+
+        return false;
     }
 
     /// <summary>The file strip, following the files and their problems; a name typed there is taken once its field lets go.</summary>

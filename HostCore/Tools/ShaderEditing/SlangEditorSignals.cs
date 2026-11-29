@@ -1,4 +1,5 @@
 using Friflo.Engine.ECS;
+using Xanadu.Core;
 using Xanadu.Ui.Ecs.Ui;
 
 namespace Xanadu.Host.Tools.ShaderEditing;
@@ -6,7 +7,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// <summary>Has a <see cref="SlangEditorHost"/> answer a text editor's signals, so the plain editor becomes the Slang one.</summary>
 internal static class SlangEditorSignals
 {
-    public static void Listen(Entity code, SlangEditorHost host)
+    public static void Listen(Entity code, SlangEditorHost host, Func<bool> fix)
     {
         code.GetComponent<TextEditor>().LineComment = "//";
         code.AddSignalHandler<TextVersionDue>(signal => signal.Entity.GetComponent<TextEditor>().OwnerVersion = host.Version);
@@ -16,7 +17,8 @@ internal static class SlangEditorSignals
         code.AddSignalHandler<TextKey>(signal =>
         {
             TextKey key = signal.Event;
-            if (host.TakeKey(key.Buffer, key.Key, key.Shift, key.Ctrl))
+            bool fixing = key.Ctrl && key.Key is Key.Enter or Key.KpEnter;
+            if (fixing && fix() || host.TakeKey(key.Buffer, key.Key, key.Shift, key.Ctrl))
                 signal.Entity.Take();
         });
         code.AddSignalHandler<TextTyped>(signal =>

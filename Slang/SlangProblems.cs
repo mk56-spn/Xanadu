@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 namespace Xanadu.Slang;
 
 /// <summary>One complaint from Slang: where (1-based; line 0 when it isn't in the author's code) and what.</summary>
-public readonly record struct SlangProblem(int Line, int Column, string Message, bool Warning);
+public readonly record struct SlangProblem(int Line, int Column, string Message, bool Warning, SlangRule Rule = SlangRule.None);
 
 /// <summary>
 /// Reads Slang's diagnostics for code compiled under a <c>#line 1 "label"</c>
@@ -70,7 +70,7 @@ public static partial class SlangProblems
                     message = caret.Groups[1].Value.Trim();
             }
 
-            problems.Add(new SlangProblem(line, column, Explained(message), header.Groups[1].Value == "warning"));
+            problems.Add(new SlangProblem(line, column, Explained(message), header.Groups[1].Value == "warning", RuleOf(message)));
         }
 
         if (code is not null)
@@ -86,6 +86,12 @@ public static partial class SlangProblems
             problems.Add(new SlangProblem(0, 1, output.Trim().Split('\n')[0], false));
         return problems;
     }
+
+    /// <summary>The mistakes of Slang's that have a fix, by its wording.</summary>
+    private static SlangRule RuleOf(string message) =>
+        message.StartsWith("undefined identifier", StringComparison.Ordinal) ? SlangRule.Undefined
+        : message.EndsWith("expected ';'", StringComparison.Ordinal) ? SlangRule.MissingSemicolon
+        : SlangRule.None;
 
     /// <summary>A vector where one true or false was wanted: <c>if (a != b)</c> on float2s.</summary>
     [GeneratedRegex(@"expected an expression of type 'bool', got 'vector<bool,\s*\d>'")]
@@ -118,7 +124,7 @@ public static partial class SlangProblems
             string before = (comment >= 0 ? text[..comment] : text).TrimEnd();
             if (before.Trim().Length == 0)
                 continue;
-            return problem with { Line = line + 1, Column = before.Length + 1, Message = "missing ';' at the end of this line" };
+            return problem with { Line = line + 1, Column = before.Length + 1, Message = "missing ';' at the end of this line", Rule = SlangRule.MissingSemicolon };
         }
 
         return problem;

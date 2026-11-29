@@ -188,7 +188,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
             EntryColours = ShaderStack.Roles.SelectMany(role => ShaderStack.Entries(role).Select(name => (name, role)))
                 .ToDictionary(entry => entry.name, entry => FileStrip.Colour(entry.role)),
         };
-        CodeMenu.Attach(_editor, _host, Focus);
+        CodeMenu.Attach(_editor, _host, Focus, FixAtCaret);
         ref TextEditor editor = ref _editor.GetComponent<TextEditor>();
         MakeFiles(files, first, editor.Buffer, editor.History);
     }
@@ -519,7 +519,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
             buffer.Line, buffer.Column, _status, _statusColour,
             PreviewStale: _shownProblems.Exists(problem => !problem.Warning) || !_everCompiled,
             PreviewNote: _everCompiled ? "showing the last version that compiled" : "nothing has compiled yet",
-            _shownProblems));
+            _shownProblems, _offered));
         laps.Lap("editor: draw chrome (bar, problems, guide)");
         _column.Draw();
         laps.Lap("editor: draw clips");
