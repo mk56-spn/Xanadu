@@ -179,6 +179,9 @@ public sealed class BuildProblem(int index, string message) : Exception(message)
 /// </summary>
 public sealed partial class StackBuild
 {
+    /// <summary>The <c>[Words]</c> lists, for the host to shape (xanadu.glyphs).</summary>
+    public WordList[] Words { get; set; } = [];
+
     /// <summary>The most passes one frame's schedule may run.</summary>
     public const int MaxCalls = 1024;
 

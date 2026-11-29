@@ -95,6 +95,7 @@ internal sealed unsafe class HostText : IDisposable
         _faces = [.. faces];
         Atlas = new TextAtlas(device, registerTexture);
         ShaderFont.Declare(faces[(int)FontKind.Mono]);
+        HostWords.Declare(Face);
     }
 
     public FontFace Face(FontKind kind) => _faces[(int)kind];

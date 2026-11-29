@@ -556,8 +556,9 @@ someone with only the slang graph, handed shaped text, can build a UI like the g
 (docs page 2 before stage 1: frame 0.397 ms, canvas stack 0.057).
 
 1. **Input on the graph** (built): `xanadu.input`, written by `UI/Systems/Input/ShaderInput.cs`, sent only when it moves.
-2. **Shaped text on the graph:** a stack names its strings, the host shapes them once into a glyph list, and the library
-   draws a run from the glyph pages, so any draw writes in the UI's fonts.
+2. **Shaped text on the graph** (built): `[Words]` lists filled by `Rendering/Text/HostWords.cs`, glyphs as distance
+   fields in the global `wordFields` (`xanadu.glyphs`). Strings are fixed in the source; text that changes at run time
+   is still the CPU's to hand over.
 3. **Press, hover, click in the canvas:** the hit pass keeps the held row per tree on the GPU and reports counts (never
    one-frame flags: reports skip frames). `InputSystem` becomes those answers turned into tags and signals; its
    wait-for-the-answer edge queue goes.

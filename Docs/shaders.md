@@ -1612,6 +1612,27 @@ A list keeps its values from frame to frame, so a pass that answers these is a c
 `--post=Lab/gpu_controls`). A click is `released` while `within` and `pressedOn`; a drag starts with
 `pressed` and `pressedOn` and ends when the button is no longer `held`.
 
+### Words in the UI's fonts: `xanadu.glyphs`
+
+`xanadu.text` (§10) writes short monospaced ASCII from the GPU. For real text, name the words on a list and the host
+shapes them (HarfBuzz: kerning, ligatures, fallback fonts) into a `Glyph` a character:
+
+```slang
+[Words("Settings", 34, bold)] List<Glyph> title;    // regular when left out; also mono
+
+[Draw(shade: ink, copies: 64)]                      // at least as many copies as glyphs
+ItemVertex heading(ItemVertex v)
+{
+    Glyph g = title[glyphs.at(copy, title[0])];
+    return glyphs.quad(v, g, copy, float2(90, 600));   // the run's top left
+}
+
+float4 ink(ItemInput i) => float4(1, 1, 1, glyphs.coverage(title[glyphs.at(copy, title[0])], i.local));
+```
+
+`g.run` is the run's width and line height, for layout. `glyphs.distance(g, p)` is true up to `glyphs.SPREAD`
+pixels outside a letter, for outlines and glows.
+
 ## 20. Pools: things the GPU keeps
 
 An effect draws pixels and forgets them. A STEP brick (`step.slang`) keeps a

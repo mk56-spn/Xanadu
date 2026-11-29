@@ -263,7 +263,7 @@ public static partial class SlangShaders
 
     private static CompiledShader CompileAsWritten(string name, string source, string? shadeWith)
     {
-        StackBuild? build = BuildOf(name, source = shadeWith is null ? ProbeNodes.Lower(PresentDraws.Lower(BuildMeshEach.Lower(name, BuildEach.Lower(name, BuildSystems.Lower(name, TextLiterals.Lower(name, source)))))) : PresentDraws.Lower(source));
+        StackBuild? build = BuildOf(name, source = StackLowering.Lower(name, source, shadeWith is not null, out WordList[] words), words);
         if (shadeWith is not null)
         {
             if (build is not null)

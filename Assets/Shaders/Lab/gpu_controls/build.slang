@@ -1,5 +1,5 @@
 // A button, a switch, a slider and a wheel-scrolled list that live wholly on the GPU: their state is a list, a pass
-// answers xanadu.input, and shade draws them. No C# knows they exist. Laid out in screen pixels, so open it over the
+// answers xanadu.input, and shade draws them; the heading is shaped by the host (xanadu.glyphs). No C# knows they exist. Laid out in screen pixels, so open it over the
 // window: dotnet run --project Tools/Shaders -- --post=Lab/gpu_controls
 import xanadu;
 
@@ -16,7 +16,9 @@ struct Controls
 
 [Size(1)] List<Controls> controls;
 
-static const Rect Panel = Rect(60, 60, 460, 600);
+[Words("Settings — Wavy fjords", 34, bold)] List<Glyph> title;
+
+static const Rect Panel = Rect(60, 60, 460, 640);
 static const Rect Button = Rect(90, 90, 430, 150);
 static const Rect Switch = Rect(90, 180, 190, 230);
 static const Rect Slider = Rect(90, 260, 430, 300);
@@ -109,8 +111,18 @@ float4 panel(ItemInput i)
 [Draw(shade: panel)]
 ItemVertex whole(ItemVertex v) => v;
 
+[Draw(shade: ink, copies: 64)]
+ItemVertex heading(ItemVertex v)
+{
+    Glyph g = title[glyphs.at(copy, title[0])];
+    return glyphs.quad(v, g, copy, float2(Panel.topLeft.x + 30, Panel.bottomRight.y - 58));
+}
+
+float4 ink(ItemInput i) => float4(1, 1, 1, glyphs.coverage(title[glyphs.at(copy, title[0])], i.local));
+
 void graph()
 {
     think();
     whole(frame);
+    heading(frame);
 }

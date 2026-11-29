@@ -287,14 +287,17 @@ internal sealed unsafe class FontFace : IDisposable
     /// One character as a distance field: a byte per pixel, 128 on the edge, rising inwards, reaching
     /// <paramref name="spread"/> pixels either side; the bitmap is that much larger than the glyph all round.
     /// </summary>
-    public GlyphBitmap RenderField(int codepoint, int size, int spread)
+    public GlyphBitmap RenderField(int codepoint, int size, int spread) => RenderGlyphField(FT_Get_Char_Index(_face, (nuint)codepoint), size, spread);
+
+    /// <summary><see cref="RenderField"/> for a glyph by its index in this face, as shaping names it.</summary>
+    public GlyphBitmap RenderGlyphField(uint index, int size, int spread)
     {
         ReadOnlySpan<byte> module = "sdf\0"u8, property = "spread\0"u8;
         fixed (byte* sdf = module, name = property)
             Check(FT_Property_Set(_library, sdf, name, &spread), "set the field's spread");
         UseSize(size);
         // Unhinted: the field is read at any size, so the outline stays as the font drew it.
-        if (FT_Load_Glyph(_face, FT_Get_Char_Index(_face, (nuint)codepoint), FT_LOAD.FT_LOAD_NO_HINTING) != 0)
+        if (FT_Load_Glyph(_face, index, FT_LOAD.FT_LOAD_NO_HINTING) != 0)
             return default;
         FT_GlyphSlotRec_* slot = _face->glyph;
         // A blank glyph (the space) has no outline to measure from.

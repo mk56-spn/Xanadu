@@ -80,11 +80,14 @@ public static partial class SlangShaders
     private const int Unplaced = 64;
 
     /// <summary>The body's BUILD brick, read; null without one. Its problems throw worded as Slang's errors are.</summary>
-    private static StackBuild? BuildOf(string name, string source)
+    private static StackBuild? BuildOf(string name, string source, WordList[]? words = null)
     {
         try
         {
-            return StackBuild.Of(source);
+            StackBuild? build = StackBuild.Of(source);
+            if (build is not null && words is not null)
+                build.Words = words;
+            return build;
         }
         catch (BuildProblem problem)
         {
