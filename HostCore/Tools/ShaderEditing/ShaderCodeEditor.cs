@@ -73,8 +73,8 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     /// <summary>The UI text editor the code lives in; the input and drawing are its systems'.</summary>
     private readonly Entity _editor;
     private readonly SlangEditorHost _host;
-    private SlangCompletions _completions;
-    private SlangLibraryDeclarations _declarations;
+    private EditorLibrary _library = null!;
+    private SlangCompletions _completions => _library.Completions;
 
     /// <summary>The open texts: the shader's own (the open file) first, then library modules.</summary>
     private readonly List<Tab> _tabs = [];
@@ -177,7 +177,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         _shapeCosts = hints.Costs;
         _drag = new DragPreview(_view, _tuning, () => _handles!.Lift(Main.Buffer.Text), ComposedWith);
         _handles = new PreviewHandles(entities, (name, index) => _completions.ParameterNames(name, index), _tuning, _drag);
-        (_completions, _declarations) = ReadLibrary();
+        _handles.Tags = (_library = new EditorLibrary(_view)).Tags;
         // Made last, so the boxes draw over the code and everything round it; the list over a hover box, the tabs' question over all.
         Rect2 code = UiLayout.Box(_code.Entity);
         IRectCanvas canvas = HostPlatform.NewCanvas();
@@ -193,28 +193,13 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         MakeFiles(files, first, editor.Buffer, editor.History);
     }
 
-    /// <summary>The library's completions and where its names are declared, from the modules as they are on disk.</summary>
-    private (SlangCompletions, SlangLibraryDeclarations) ReadLibrary()
-    {
-        List<(string Path, string Text)> modules = SlangShaders.LibraryModules();
-        string root = Path.TrimEndingDirectorySeparator(SlangShaders.LibraryPath ?? "");
-        // Completions read the modules in the library's folders (xanadu/, rhythm/), as imported; the umbrella modules only re-export them.
-        IEnumerable<string> sources = modules.Where(m => Path.GetDirectoryName(m.Path) != root).Select(m => m.Text);
-        var completions = SlangCompletions.FromSources(
-            _view.Prelude.Length > 0 ? sources.Append(_view.Prelude) : sources,
-            ShaderConstants.Library,
-            _view.Provided);
-        _handles.Tags = SlangHandleTags.FromSources(sources);
-        return (completions, SlangLibraryDeclarations.FromModules(modules));
-    }
-
     /// <summary>The name at the caret isn't declared in the open text: the library's declaration of it, opened next frame.</summary>
     private bool GoElsewhere(TextBuffer buffer)
     {
         string line = buffer.Lines[buffer.Line];
-        LibraryPlace? found = _declarations.Find(line, buffer.Column);
+        LibraryPlace? found = _library.Declarations.Find(line, buffer.Column);
         if (found is null && buffer.Column > 0)
-            found = _declarations.Find(line, buffer.Column - 1);
+            found = _library.Declarations.Find(line, buffer.Column - 1);
         _goTo = found ?? _goTo;
         return found is not null;
     }
@@ -311,7 +296,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         }
 
         tab.Saved();
-        (_completions, _declarations) = ReadLibrary();
+        _handles.Tags = (_library = new EditorLibrary(_view)).Tags;
         // The shader imports what was just written: compile it again.
         _compiledVersion = -1;
         _sinceEdit = Settle;

@@ -105,9 +105,9 @@ internal sealed class HostTextures(GraphicsDevice device, CanvasTree tree, Canva
         commands.EndCopyPass(copy);
         if (levels > 1)
             SDL.SDL_GenerateMipmapsForGPUTexture(commands.Handle, texture.Handle);
-        Fence fence = device.SubmitAndAcquireFence(commands);
-        device.WaitForFence(fence);
-        device.ReleaseFence(fence);
+        // No wait: what draws with it is submitted after, and SDL_GPU runs submissions in order. Waiting here held the
+        // frame until the GPU had finished everything queued ahead (150 ms for the first icon).
+        device.Submit(commands);
         return texture;
     }
 }

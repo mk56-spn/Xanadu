@@ -1,0 +1,38 @@
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using Xanadu.Slang;
+
+namespace Xanadu.Host.Tools.ShaderEditing;
+
+/// <summary>
+/// The shader library as the editor reads it from disk: completions, where its names are declared and its shapes'
+/// handle tags. The first two are read off the frame, as nothing asks for them until the code is worked on and
+/// reading them takes a while; the tags are read at once, for the preview's handles.
+/// </summary>
+internal sealed class EditorLibrary
+{
+    private readonly Task<(SlangCompletions Completions, SlangLibraryDeclarations Declarations)> _read;
+
+    /// <param name="view">The preview, whose prelude and provided values the completions offer too.</param>
+    public EditorLibrary(IEditorPreview view)
+    {
+        List<(string Path, string Text)> modules = SlangShaders.LibraryModules();
+        string root = Path.TrimEndingDirectorySeparator(SlangShaders.LibraryPath ?? "");
+        // Completions read the modules in the library's folders (xanadu/, rhythm/), as imported; the umbrella modules only re-export them.
+        string[] sources = [.. modules.Where(m => Path.GetDirectoryName(m.Path) != root).Select(m => m.Text)];
+        Tags = SlangHandleTags.FromSources(sources);
+        string prelude = view.Prelude;
+        var provided = view.Provided.ToArray();
+        _read = Task.Run(() => (
+            SlangCompletions.FromSources(prelude.Length > 0 ? sources.Append(prelude) : sources, ShaderConstants.Library, provided),
+            SlangLibraryDeclarations.FromModules(modules)));
+    }
+
+    public SlangHandleTags Tags { get; }
+
+    public SlangCompletions Completions => _read.Result.Completions;
+
+    public SlangLibraryDeclarations Declarations => _read.Result.Declarations;
+}

@@ -51,9 +51,7 @@ internal static class GlyphStrips
         commands.EndCopyPass(copy);
         if (levels > 1)
             SDL.SDL_GenerateMipmapsForGPUTexture(commands.Handle, texture.Handle);
-        Fence fence = device.SubmitAndAcquireFence(commands);
-        device.WaitForFence(fence);
-        device.ReleaseFence(fence);
+        device.Submit(commands); // what draws with it is submitted after: nothing to wait for
         return texture;
     }
 }
