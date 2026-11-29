@@ -292,17 +292,20 @@ internal sealed unsafe class FontFace : IDisposable
     /// <summary><see cref="RenderField"/> for a glyph by its index in this face, as shaping names it.</summary>
     public GlyphBitmap RenderGlyphField(uint index, int size, int spread)
     {
-        ReadOnlySpan<byte> module = "sdf\0"u8, property = "spread\0"u8;
+        // The field is made from the glyph's bitmap (bsdf), not its outlines (sdf): the variable fonts draw a letter
+        // from outlines that cross, which leave specks in a field made from them.
+        ReadOnlySpan<byte> module = "bsdf\0"u8, property = "spread\0"u8;
         fixed (byte* sdf = module, name = property)
             Check(FT_Property_Set(_library, sdf, name, &spread), "set the field's spread");
         UseSize(size);
         // Unhinted: the field is read at any size, so the outline stays as the font drew it.
         if (FT_Load_Glyph(_face, index, FT_LOAD.FT_LOAD_NO_HINTING) != 0)
-            return default;
+            return new GlyphBitmap(0, 0, 0, 0, []);
         FT_GlyphSlotRec_* slot = _face->glyph;
-        // A blank glyph (the space) has no outline to measure from.
-        if (FT_Render_Glyph(slot, FT_Render_Mode_.FT_RENDER_MODE_SDF) != 0)
-            return default;
+        // A blank glyph (the space) has nothing to measure from.
+        if (FT_Render_Glyph(slot, FT_Render_Mode_.FT_RENDER_MODE_NORMAL) != 0 || slot->bitmap.width == 0
+            || FT_Render_Glyph(slot, FT_Render_Mode_.FT_RENDER_MODE_SDF) != 0)
+            return new GlyphBitmap(0, 0, 0, 0, []);
         return Copy(slot->bitmap, slot->bitmap_left, slot->bitmap_top);
     }
 

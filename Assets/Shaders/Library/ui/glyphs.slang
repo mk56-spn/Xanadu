@@ -1,20 +1,19 @@
-// ui.glyphs: words in the UI's fonts, shaped by the host (HarfBuzz, kerning, fallback fonts) and drawn by the
-// stack. The stack says the words on a list; the host fills it (Rendering/Text/HostWords.cs), a Glyph a character:
+// ui.glyphs: words in the UI's fonts, shaped by the host (HarfBuzz, kerning, fallback fonts) and drawn by the stack.
 //
-//     [Words("PLAY", 40)] List<Glyph> play;                 // also: 40, bold   or   40, mono
+//     [Words("Play", "Quit", 40, bold)] List<Glyph> labels;      // strings, size, then a font and a wrap width if wanted
+//     Glyph g = glyphs.get(labels, 1, copy);                      // glyph `copy` of "Quit"; draw at least as many copies
 //
-//     [Draw(shade: ink, copies: 32)]                        // at least as many copies as glyphs
-//     ItemVertex word(ItemVertex v)
-//     {
-//         Glyph g = play[glyphs.at(copy, play[0])];
-//         return glyphs.quad(v, g, copy, middle - g.run * 0.5);
-//     }
+// Text made on the GPU is written as character codes into a list the host reads, and comes back shaped two or three
+// frames later:
 //
-//     float4 ink(ItemInput i) => float4(1, 1, 1, glyphs.coverage(play[glyphs.at(copy, play[0])], i.local));
+//     [Reported] [Size(64)] List<uint> score;
+//     [Typeset(score, 26)] List<Glyph> scoreText;
+//     uint at = glyphs.write(score, 0, text("Score "));          // import xanadu.text; for text(...)
 //
-// The distance is true up to SPREAD pixels outside a letter, for outlines and glows.
+// ui.screen draws them in a game's own units. The distance is true up to SPREAD pixels outside a letter.
 module glyphs;
 import xanadu.stage;
+import xanadu.text;
 
 /// One shaped glyph: its box from the run's top left, in pixels, and where its distance field sits.
 public struct Glyph
@@ -37,8 +36,27 @@ public namespace glyphs
     /// How far outside a letter its distance reaches, in pixels.
     public static const int SPREAD = 8;
 
-    /// The list's place for copy `nth`, given any glyph of it (`list[0]`).
-    public uint at(uint nth, Glyph first) => nth < first.count ? nth : 0;
+    /// Glyph `nth` of string `k` of the list; its `count` says how many that string has.
+    public Glyph get(List<Glyph> words, uint k, uint nth)
+    {
+        Glyph head = words[k];
+        Glyph g = words[head.field + min(nth, max(head.count, 1u) - 1)];
+        g.count = head.count;
+        g.run = head.run;
+        return g;
+    }
+
+    /// The width and height of string `k`.
+    public float2 size(List<Glyph> words, uint k = 0) => words[k].run;
+
+    /// Puts `t`'s characters at `at` in a list for [Typeset], ended there; where the next write goes on comes back.
+    public uint write(List<uint> into, uint at, Text t)
+    {
+        for (uint i = 0; i < t.count; i++)
+            into[at + i] = t.code(i);
+        into[at + t.count] = 0;
+        return at + t.count;
+    }
 
     /// A draw's corner placed on glyph `g`, copy `nth`, the run's top left at `origin`; copies past the run fold away.
     public ItemVertex quad(ItemVertex v, Glyph g, uint nth, float2 origin)

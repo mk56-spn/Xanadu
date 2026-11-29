@@ -557,24 +557,15 @@ overlay pick, editor view bar and panels, shader tool tabs and problems, animato
 the CPU is geometry inside a control's own drawing: the text editor's rows, board boxes, the HUD layout editor, the
 animator's viewport and bones, labs and autopsy stages.
 
-### What moves next (agreed task, 2026-11-29)
+### Games made in the graph
 
-The CPU builds the tree and shapes text; the GPU does everything after, and the CPU hears typed events back. The test:
-someone with only the slang graph, handed shaped text, can build a UI like the game's. No stage may cost frame time
-(docs page 2 before stage 1: frame 0.397 ms, canvas stack 0.057).
+The goal (2026-11-29): players get no C#, but can make a game (a card game, say) entirely in a stack, with properly
+shaped text and buttons of their own. Our own UI does not have to move. Built, as the `ui` library and
+`Games/cards`: input, shaped and wrapped words, text the GPU writes shaped for it (`[Typeset]`), and a design space
+on the item (`[Screen]`); the host fills those lists (`Rendering/Passes/HostFills.cs`).
 
-1. **Input on the graph** (built): `ui.input`, written by `UI/Systems/Input/ShaderInput.cs`, sent only when it moves.
-2. **Shaped text on the graph** (built): `[Words]` lists filled by `Rendering/Text/HostWords.cs`, glyphs as distance
-   fields in the global `wordFields` (`ui.glyphs`). Strings are fixed in the source; text that changes at run time
-   is still the CPU's to hand over.
-3. **Press, hover, click in the canvas:** the looks are built ("Hover and press on the GPU"). Left: report the latched
-   press so `InputSystem` takes it as its answer (counts, never one-frame flags: reports skip frames) and its
-   wait-for-the-answer edge queue goes.
-4. **Controls as systems:** toggle, slider, value field, colour drag and picker, tabs, collapsible, dropdown: value and
-   drag live in columns, the look follows the same frame, changes are reported.
-5. **Scrolling and motion:** wheel and drag scroll, pill glide, tooltip delay, spinners, tweens.
-6. **Drawing the CPU still records:** wheel, gradient, shape, bar graph, connector, grip.
-7. **The text editor and board:** caret, selection and picking on the GPU; edits of a string stay CPU (shaping).
+Not built: input focus (a stack hears every click and key), images for art, running stacks with state outside the
+shader editor, bounds checks on players' list reads, sound and saving.
 
 ## Timelines on the GPU
 

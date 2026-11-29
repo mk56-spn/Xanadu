@@ -1613,31 +1613,36 @@ Part of `import ui;` (see "The UI library"), read by any pass, deform or shade. 
 | `keyboard.held(KeyCode.A)`, `keyboard.pressed(…)` | letters, digits, arrows, Space, Enter, Escape, Tab, editing keys |
 | `keyboard.shift`, `ctrl`, `alt` | |
 
-A list keeps its values from frame to frame, so a pass that answers these is a control
-(`Lab/gpu_controls`: a button, switch, slider and scroll list with no C#; open it with
-`--post=Lab/gpu_controls`). A click is `released` while `over` and `pressedOn`; a drag starts with
-`pressed` and `pressedOn` and ends when the button is no longer `held`.
+A list keeps its values from frame to frame, so a pass that answers these is a control: a click is `released` while
+`over` and `pressedOn`; a drag starts with `pressed` and `pressedOn` and ends when the button is no longer `held`.
 
 ### Words in the UI's fonts: `ui.glyphs`
 
-`xanadu.text` (§10) writes short monospaced ASCII from the GPU. For real text, name the words on a list and the host
-shapes them (HarfBuzz: kerning, ligatures, fallback fonts) into a `Glyph` a character:
+`xanadu.text` (§10) writes short monospaced ASCII from the GPU. For real text the host shapes it (HarfBuzz: kerning,
+ligatures, fallback fonts) into a list of `Glyph`s:
 
 ```slang
-[Words("Settings", 34, bold)] List<Glyph> title;    // regular when left out; also mono
-
-[Draw(shade: ink, copies: 64)]                      // at least as many copies as glyphs
-ItemVertex heading(ItemVertex v)
-{
-    Glyph g = title[glyphs.at(copy, title[0])];
-    return glyphs.quad(v, g, copy, float2(90, 600));   // the run's top left
-}
-
-float4 ink(ItemInput i) => float4(1, 1, 1, glyphs.coverage(title[glyphs.at(copy, title[0])], i.local));
+[Words("Play", "Quit", 34, bold)] List<Glyph> labels;       // strings, size; then a font and a wrap width if wanted
+Glyph g = glyphs.get(labels, 1, copy);                       // glyph `copy` of "Quit"; g.count says how many it has
+float2 size = glyphs.size(labels, 1);                        // its width and height, for layout
 ```
 
-`g.run` is the run's width and line height, for layout. `glyphs.distance(g, p)` is true up to `glyphs.SPREAD`
-pixels outside a letter, for outlines and glows.
+Text made on the GPU goes the other way round: a pass writes character codes, the host reads them and fills the
+shaped list, two or three frames later.
+
+```slang
+[Reported] [Size(64)] List<uint> score;
+[Typeset(score, 26)] List<Glyph> scoreText;
+uint at = glyphs.write(score, 0, text("Score "));            // import xanadu.text; for text(...)
+```
+
+### A game's own units: `ui.screen`
+
+`[Screen(960, 540)] List<Screen> table;` fits that space in the middle of the item. `table[0]` gives the pointer in
+those units (`at`, `pressedAt`, `over`, `grabbed`, `clicked`, `held`, `released`), places draws (`quad(v, rect)`,
+`glyph(v, g, nth, at)`) and smooths their edges (`box(local, size, radius)`, `ink(g, local)`).
+
+`Games/cards` is a whole card game written this way: open it with `./run.sh shaders --open=Games/cards`.
 
 ## 20. Pools: things the GPU keeps
 

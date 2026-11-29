@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
 using MoonWorks.Graphics;
-using Xanadu.Rendering.Text;
 using Xanadu.Rendering.Gpu;
 using Xanadu.Rendering.Kept;
 using Xanadu.Slang;
@@ -66,9 +65,6 @@ internal sealed class GraphResources(GraphicsDevice device, MaterialStore materi
                     kept.Buffers[k] = _shared[SharedUse.Key(sharing.Shape.Buffers[k])];
             entity.GetComponent<BuildBuffers>().SharedGeneration = kept.SharedGeneration = _sharedGeneration;
         }
-
-        if (effect.Compiled.Build is { Shape.Words.Length: > 0 } worded)
-            HostWords.Fill(material.Lists, worded.Shape.Words);
 
         if (kept.HostVersion != material.Lists.Version && effect.Compiled.Build is { } built)
         {

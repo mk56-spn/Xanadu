@@ -100,6 +100,9 @@ internal sealed class GraphRunner(GraphicsDevice device, CanvasFrame frame, Fram
             CanvasEffect effect = pipelines.Effect(material);
             bool first = materials.FirstRun(material, frame.Number);
             GraphPlan plan = first ? Lower(material, effect) : Plan(material, effect);
+            // Before the buffers: what the host fills them with (words, the item's design space) goes up with them.
+            if (first && effect.Compiled.Build is { Shape.Filled.Length: > 0 } asking && step.Mesh is { } mesh && step.Start < mesh.Vertices.Count)
+                HostFills.Fill(material, asking.Shape.Filled, mesh.Vertices[(int)step.Start].Rest);
             // A schedule's buffers exist from its first frame, whether or not its values call anything yet.
             BuildBuffers? kept = effect.Compiled.Build is null || !first ? null : _resources.For(commands, material, effect);
             if (kept is { } turning)

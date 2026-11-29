@@ -1,0 +1,66 @@
+// ui.screen: a game's own units on its item. [Screen(960, 540)] List<Screen> table; the host fits that space in the
+// item; every place below is in its units, the pointer too:
+//
+//     Screen s = table[0];
+//     if (s.clicked(button)) ...                                  // in a pass
+//     [Draw(...)] ItemVertex box(ItemVertex v) => table[0].quad(v, button);
+module screen;
+import xanadu.stage;
+import ui.rect;
+import ui.input;
+import ui.glyphs;
+
+public struct Screen
+{
+    /// @hidden
+    public float2 origin;
+    /// Target pixels a unit.
+    public float scale;
+    float unused;
+    public float2 size;
+    float2 unused2;
+
+    /// The pointer, and where the last press went down.
+    public property float2 at { get { return inside(cursor.at); } }
+    public property float2 pressedAt { get { return inside(cursor.pressedAt); } }
+    /// The left button: down now, and this frame's edges.
+    public property bool held { get { return cursor.held(buttons.left); } }
+    public property bool pressed { get { return cursor.pressed(buttons.left); } }
+    public property bool released { get { return cursor.released(buttons.left); } }
+
+    /// A place on the target in these units, and back.
+    public float2 inside(float2 onTarget) => (onTarget - origin) / scale;
+    public float2 target(float2 p) => origin + p * scale;
+
+    public bool over(Rect r) => r.holds(at);
+    /// Pressed on it this frame.
+    public bool grabbed(Rect r) => pressed && r.holds(pressedAt);
+    /// Let go on it after pressing on it.
+    public bool clicked(Rect r) => released && over(r) && r.holds(pressedAt);
+
+    /// A draw's corner on `r`; `v.local` is the corner's place from r's top left.
+    public ItemVertex quad(ItemVertex v, Rect r)
+    {
+        v.local = v.uv * r.size;
+        v.position = target(r.topLeft + v.local);
+        return v;
+    }
+
+    /// A draw's corner on glyph `g`, copy `nth` of its string, the string's top left at `at`.
+    public ItemVertex glyph(ItemVertex v, Glyph g, uint nth, float2 at)
+    {
+        v.local = v.uv * g.size;
+        v.position = nth < g.count ? target(at + g.at + v.local) : float2(-16);
+        return v;
+    }
+
+    /// How much of the pixel a box of `size`, corners rounded by `radius`, covers at `local` from its top left.
+    public float box(float2 local, float2 size, float radius)
+    {
+        float2 d = abs(local - size * 0.5) - size * 0.5 + radius;
+        return saturate(0.5 - (length(max(d, float2(0))) + min(max(d.x, d.y), 0.0) - radius) * scale);
+    }
+
+    /// How much of the pixel a letter covers at `local` from its glyph's top left.
+    public float ink(Glyph g, float2 local) => saturate(0.5 - glyphs.distance(g, local) * scale);
+};
