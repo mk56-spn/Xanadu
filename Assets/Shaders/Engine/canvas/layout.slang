@@ -8,8 +8,7 @@
 //                         stretch, min and max; one after another, or in cells), any other child keeps the size it
 //                         asks for at its position, or sticks to its anchor; a viewport hangs its content.
 //
-// The walks work through each row's children together (children.slang), so a list of thousands costs little more
-// than a short one.
+// Each walk is one dispatch that loops the tree's levels itself, a thread a row with children (children.slang).
 //
 // It writes `laidBoxes` and `laidPositions` (rows.slang): what every row is drawn in and hit in, read back to the CPU.
 
@@ -122,7 +121,7 @@ void askNaturally(Row row, Container container, Flex flex, Rectangle asks, out A
 }
 
 /// An auto-sized container fits its children with its padding round them; held inside its min and max.
-[System(upwards, together)]
+[System(upwards, parents)]
 void measure(Container container, Flex flex, Children children, inout Asked size)
 {
     if (!fitsContent(container))
@@ -201,7 +200,7 @@ void placeTops(Row row, Container container, Position at, Asked size, out LaidBo
 /// Every row's children get their boxes and places: in a stack or grid, its own way; any other keeps the size it asks
 /// for at its position, or sticks to its anchor. A viewport then hangs its content from its top edge, as far up as it
 /// is scrolled.
-[System(downwards, together)]
+[System(downwards, parents)]
 void arrange(Container container, LaidBox box, Scroll scroll, Children children)
 {
     eachChild(children, OnItsOwn(container, box));
@@ -362,7 +361,6 @@ void share(Container stack, Row parent, float free)
         if (sumOverChildren(parent, WouldPassMax(stack, each)) > 0)
         {
             free -= sumOverChildren(parent, StopAtMax(stack, each));
-            AllMemoryBarrierWithGroupSync();
             continue;
         }
 

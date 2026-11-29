@@ -1810,19 +1810,19 @@ void place([Parent] World above, Local local, out World world)
   writes back what it wrote; the graph orders systems by those reads and writes as it does any pass.
 - **`Row row`** is the row itself; **`[With(T)]` / `[Without(T)]`** skip rows whose tag column `T` is zero / non-zero.
 - **`[System(downwards)]` with `[Parent] T above`** runs a tree level at a time from the top, so parents are written before
-  their children read them; its call in `graph()` becomes a loop over the levels (a barrier each). `above` is `T()` at
-  the top, so give such types an `__init()`.
+  their children read them. The whole walk is one dispatch of one 64-thread group that loops the levels with a group
+  barrier between them: a dispatch a level cost a GPU barrier each, far more than a UI's levels have work. `above` is
+  `T()` at the top, so give such types an `__init()`.
 - **The rows** are declared once: `[Rows(over: count, levels: levels, parent: parentOf, depth: depthOf)]
   bool rowAt(uint index, out Row row)`, false for rows that aren't live.
 - A system's locals can't share a name with a list (`clips` the list, `clipping` the parameter).
 - **Children:** a `Children children` parameter, walked with `foreach (Row child in children)`; any row's components
   read with `child.Get<T>()`, written with `child.Set<T>(value)`, tested with `child.Has<T>()` (`Slang/RowSugar.cs`).
   `[System(upwards)]` runs from the deepest level up, so children are done before their parent.
-- **Together:** `[System(downwards, together)]` runs a workgroup of 256 lanes for each row with children at the level
-  instead of a thread per row, and the stack's helpers share the children out: `sumOverChildren(parent, per)`,
+- **Parents:** `[System(downwards, parents)]` runs only the rows with children, a thread a row, from the list
+  `[Rows]`' `parents:` reads. The canvas's helpers then go through a row's children: `sumOverChildren(parent, per)`,
   `mostOverChildren`, `eachChild` and `inOrder` (each told what the children before it took), `per` being a small
   struct with a `value`, `visit` or `length` method, the way a comparer is passed in C# (canvas `children.slang`).
-  A list of 20,000 children lays out in under a millisecond.
 
 ### Each: passes and draws for one thing of a list
 

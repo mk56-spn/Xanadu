@@ -61,7 +61,7 @@ public sealed class BuildSystemsTests
     }
 
     [Test]
-    public void ASystemRunningDownTheTreeLoopsOverTheLevels()
+    public void ASystemRunningDownTheTreeLoopsTheLevelsInOneDispatch()
     {
         string lowered = BuildSystems.Lower(Rows + """
             [System(downwards)]
@@ -69,7 +69,9 @@ public sealed class BuildSystemsTests
             void graph() { follow(); }
             """);
 
-        Assert.That(lowered, Does.Contain("for (uint step = 0; step < levels; step++) follow(step);"));
+        Assert.That(lowered, Does.Contain("[Pass(64, groups: 1)]"));
+        Assert.That(lowered, Does.Contain("followRow(index, step);"));
+        Assert.That(lowered, Does.Contain("AllMemoryBarrierWithGroupSync();"));
         Assert.That(lowered, Does.Contain("if (depthOf(row) != level) return;"));
         Assert.That(lowered, Does.Contain("(above == 0xFFFFFFFFu ? Position() : positions[above])"));
         Assert.That(lowered, Does.Not.Contain("[Parent]"));
@@ -84,7 +86,7 @@ public sealed class BuildSystemsTests
             void graph() { fit(); }
             """);
 
-        Assert.That(lowered, Does.Contain("for (uint step = 0; step < levels; step++) fit(levels - 1 - step);"));
+        Assert.That(lowered, Does.Contain("fitRow(index, levels - 1 - step);"));
         Assert.That(lowered, Does.Contain("void fitSystem(Row children, out Size size)"));
         Assert.That(lowered, Does.Contain("fitSystem(row, size);"));
     }

@@ -131,12 +131,14 @@ public static partial class SlangShaders
     private static bool Reaches(int[] used) => used.Length > 0;
 
     /// <summary>
-    /// A stage compiled with its lists as pointers (<paramref name="reached"/>): its loads and stores made coherent when any
+    /// A stage compiled with its lists as pointers (<paramref name="reached"/>): its loads and stores told their alignment, made coherent when any
     /// list it uses is, and the element sizes the bound compile (<paramref name="bound"/>) reported, as a pointer reports none.
     /// </summary>
     private static CompiledShader Reached(StackBuild build, int[] used, CompiledShader bound, CompiledShader reached)
     {
-        byte[] code = used.Any(k => build.Buffers[k].Coherent) ? SpirvCoherence.Pointers(reached.Spirv) : reached.Spirv;
+        byte[] code = SpirvAlignment.Pointers(reached.Spirv);
+        if (used.Any(k => build.Buffers[k].Coherent))
+            code = SpirvCoherence.Pointers(code);
         return new CompiledShader(code, reached.Samplers, reached.UniformBuffers, reached.Params, reached.ParamsSize)
         {
             BufferBytes = bound.BufferBytes,

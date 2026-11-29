@@ -338,9 +338,10 @@ void place([Parent] World above, Local local, LaidBox box, Clips clipping, out W
   deepest level up.
 - `Children children` is walked with `foreach (Row child in children)`; `child.Get<T>()`, `child.Set<T>(v)`,
   `child.Has<T>()` (`Slang/RowSugar.cs`).
-- `together` (`[System(upwards, together)]`) runs a workgroup of 256 lanes for each row with children at the level;
-  `children.slang`'s `sumOverChildren`, `mostOverChildren`, `eachChild` and `inOrder` share the children out, each
-  taking a small struct the way a comparer is passed in C#.
+- A walk is one dispatch: one workgroup loops the levels, a group barrier between them.
+- `parents` (`[System(upwards, parents)]`) runs only the rows with children, a thread a row; `children.slang`'s
+  `sumOverChildren`, `mostOverChildren`, `eachChild` and `inOrder` go through them, each taking a small struct the way a
+  comparer is passed in C#.
 - The rows are declared once with `[Rows(over:, levels:, parent:, depth:, …)] bool rowAt(uint index, out Row row)`.
 
 ## Each
@@ -485,8 +486,8 @@ children) and `arrange` (downwards: a container sizes its children, grow with ca
 them in a stack or grid; others keep their asked size at their position or anchor; a viewport hangs its content by its
 scroll offset). `askNaturally` and `placeTops` do what needs no children. `keptEdges` keeps `AnchorTop`/`AnchorLeft`.
 The host keeps every parent's children as one range (`childStarts`, `childCounts`, `childOrder`) and the rows with
-children per level (`levelParents`, `levelStarts`, `mostParents`), so `measure` and `arrange` run `together`: 20,000
-children in one list lay out in under a millisecond.
+children per level (`levelParents`, `levelStarts`), so `measure` and `arrange` run over `parents`, one thread to a
+row (a list of thousands is walked by its one thread).
 
 - **Asked and laid are two things.** `Rectangle` and `Position` are what the UI asks for, layout's inputs, never
   overwritten. `Laid` (box and place in its parent) is where layout put it. `compose`, `place`, `resolve` and the hit

@@ -19,9 +19,9 @@ namespace Xanadu.Slang;
 /// <item><c>[Parent] T above</c>: the parent row's <c>T</c>, or a default <c>T()</c> at the top.</item>
 /// <item><c>[System(downwards)]</c>: run a tree level at a time from the top, so a parent's columns are written before its
 /// children read them; <c>[System(upwards)]</c> from the deepest level up, so children are done before their parent.
-/// Either's call in the graph becomes a loop over the levels.</item>
-/// <item><c>[System(…, together)]</c>: a workgroup of <see cref="Lanes"/> a row instead of a thread, so a row with many
-/// children shares them out (the stack's helpers sum, take the most of and walk them in order across the lanes).</item>
+/// Either is still one dispatch: its one workgroup loops the levels, with a barrier between them.</item>
+/// <item><c>[System(…, parents)]</c>: only the rows with children, a thread a row, as <c>[Rows]</c>' <c>parents:</c> lists
+/// them (<c>bool parentAt(uint level, uint g, out Row row)</c>).</item>
 /// <item><c>Children children</c>: the row's children, walked with <c>foreach (Row child in children)</c>; any row's
 /// components read and written with <c>child.Get&lt;T&gt;()</c>, <c>child.Set&lt;T&gt;(value)</c> and tested with
 /// <c>child.Has&lt;T&gt;()</c> (<see cref="RowSugar"/>).</item>
@@ -50,9 +50,6 @@ public static partial class BuildSystems
     [GeneratedRegex(@"\bList\s*<\s*(?<type>\w+)\s*>\s+(?<name>\w+)\s*;")]
     private static partial Regex ListDeclaration();
 
-    [GeneratedRegex(@"\bvoid\s+(?:graph|build)\s*\(\s*\)\s*\{")]
-    private static partial Regex GraphEntry();
-
     [GeneratedRegex(@"^\s*(?<parent>\[\s*Parent\s*\]\s*)?(?:(?<mode>in|out|inout)\s+)?(?<type>\w+)\s+(?<name>\w+)\s*$")]
     private static partial Regex Parameter();
 
@@ -63,12 +60,12 @@ public static partial class BuildSystems
     private sealed record Param(Mode Mode, string Type, string Name, string? List);
 
     internal sealed record Rows(string Function, string Over, string? Levels, string? Parent, string? Depth, string? Children, string? Next,
-        string? Parents, string? Most);
+        string? Parents);
 
-    private sealed record Declared(string Name, int Index, Walk Walk, bool Together, Param[] Params, string[] With, string[] Without);
+    private sealed record Declared(string Name, int Index, Walk Walk, bool OverParents, Param[] Params, string[] With, string[] Without);
 
-    /// <summary>The lanes of a <c>together</c> system's workgroup, one workgroup a row; the stack declares <c>static uint lane;</c>.</summary>
-    public const int Lanes = 256;
+    /// <summary>The threads of the one workgroup that walks a tree.</summary>
+    private const int WalkThreads = 64;
 
     /// <summary>
     /// <paramref name="source"/> with every <c>[System]</c> lowered to a <c>[Pass]</c> after its last line; unchanged when
@@ -108,7 +105,7 @@ public static partial class BuildSystems
         int open = rowsAttribute.Value.IndexOf("bool", StringComparison.Ordinal);
         lowered.Remove(rowsAttribute.Index, open).Insert(rowsAttribute.Index, Blank(rowsAttribute.Value[..open]));
 
-        string text = RowSugar.Apply(LoopLevels(lowered.ToString(), read, rows), lists, rows);
+        string text = RowSugar.Apply(lowered.ToString(), lists, rows);
         var generated = new StringBuilder(text);
         generated.Append($"\n#line 1 \"{Label}\"\n");
         foreach (Declared system in Enumerable.Reverse(read))
@@ -140,13 +137,13 @@ public static partial class BuildSystems
         return new Rows(found[0].Groups["name"].Value,
             args.TryGetValue("over", out string? over) ? over : throw new BuildProblem(found[0].Index, "[Rows] says what it runs over: over: a count."),
             args.GetValueOrDefault("levels"), args.GetValueOrDefault("parent"), args.GetValueOrDefault("depth"),
-            args.GetValueOrDefault("children"), args.GetValueOrDefault("next"), args.GetValueOrDefault("parents"), args.GetValueOrDefault("most"));
+            args.GetValueOrDefault("children"), args.GetValueOrDefault("next"), args.GetValueOrDefault("parents"));
     }
 
     private static Declared Read(Match match, Dictionary<string, List<string>> lists)
     {
         Walk walk = Walk.None;
-        bool together = false;
+        bool overParents = false;
         List<string> with = [], without = [];
         foreach (Match attribute in SystemAttribute().Matches(match.Groups["attrs"].Value))
         {
@@ -155,7 +152,7 @@ public static partial class BuildSystems
             {
                 case "System":
                     walk = args.Contains("downwards") ? Walk.Downwards : args.Contains("upwards") ? Walk.Upwards : Walk.None;
-                    together = args.Contains("together");
+                    overParents = args.Contains("parents");
                     break;
                 case "With":
                     with.AddRange(args.Select(tag => ListOf(tag, lists, match.Index)));
@@ -180,11 +177,11 @@ public static partial class BuildSystems
             parameters.Add(new Param(mode, type, name, mode is Mode.Row or Mode.Children ? null : ListOf(type, lists, match.Index)));
         }
 
-        if (together && walk == Walk.None)
-            throw new BuildProblem(match.Index, $"{match.Groups["name"].Value} works through its children together: say which way it walks the tree, [System(upwards, together)] or [System(downwards, together)].");
+        if (overParents && walk == Walk.None)
+            throw new BuildProblem(match.Index, $"{match.Groups["name"].Value} runs over the rows with children: say which way it walks the tree, [System(upwards, parents)] or [System(downwards, parents)].");
         if (parameters.Any(p => p.Mode == Mode.Parent) && walk != Walk.Downwards)
             throw new BuildProblem(match.Index, $"{match.Groups["name"].Value} reads its parent's columns: make it [System(downwards)], so parents are written first.");
-        return new Declared(match.Groups["name"].Value, match.Index, walk, together, [.. parameters], [.. with], [.. without]);
+        return new Declared(match.Groups["name"].Value, match.Index, walk, overParents, [.. parameters], [.. with], [.. without]);
     }
 
     /// <summary>The one list holding <paramref name="type"/>: that component's column.</summary>
@@ -194,50 +191,40 @@ public static partial class BuildSystems
                 ? $"{type} has no column: declare a List<{type}>."
                 : $"{type} has {names.Count} columns ({string.Join(", ", names)}): a component type names one list.");
 
-    /// <summary>Each system walking the tree has its call in the graph as a loop over the levels: from the top (downwards) or the deepest (upwards).</summary>
-    private static string LoopLevels(string text, List<Declared> systems, Rows rows)
-    {
-        if (!systems.Any(system => system.Walk != Walk.None))
-            return text;
-        Match entry = GraphEntry().Match(text);
-        if (!entry.Success)
-            return text;
-
-        int end = Closing(text, entry.Index + entry.Length - 1);
-        string graph = text[entry.Index..end];
-        foreach (Declared system in systems.Where(system => system.Walk != Walk.None))
-        {
-            if (rows.Levels is null || rows.Depth is null || rows.Parent is null)
-                throw new BuildProblem(system.Index, $"{system.Name} walks the tree: [Rows] names its levels:, depth: and parent:.");
-            string level = system.Walk == Walk.Downwards ? "step" : $"{rows.Levels} - 1 - step";
-            graph = Regex.Replace(graph, $@"\b{system.Name}\s*\(\s*\)\s*;",
-                $"for (uint step = 0; step < {rows.Levels}; step++) {system.Name}({level});");
-        }
-
-        return text[..entry.Index] + graph + text[end..];
-    }
-
+    /// <summary>
+    /// A system's pass. One walking the tree is a single dispatch of a single workgroup that loops over the levels itself,
+    /// its threads sharing each level's rows with a barrier before the next: a dispatch a level cost a GPU barrier each,
+    /// far more than the work in one, on trees as deep and narrow as a UI's.
+    /// </summary>
     private static string Pass(Declared system, Rows rows)
     {
         var code = new StringBuilder();
-        bool walks = system.Walk != Walk.None;
-        string level = walks ? ", uint level" : "";
-        // Together: a workgroup for each row with children at the level, its lanes sharing out the children; lane 0
-        // writes the row's own.
-        if (system.Together)
-        {
-            if (rows.Parents is null || rows.Most is null)
-                throw new BuildProblem(system.Index, $"{system.Name} works through children together: [Rows] names parents: and most:.");
-            code.Append($"[Pass({Lanes}, groups: {rows.Most})]\nvoid {system.Name}(uint thread{level})\n{{\n    lane = thread % {Lanes};\n");
-            code.Append($"    Row row;\n    if (!{rows.Parents}(level, thread / {Lanes}, row)) return;\n    uint index = row.index;\n");
-        }
+        string body = system.Name + "Row";
+        if (system.Walk == Walk.None)
+            code.Append($"[Pass(over: {rows.Over})]\nvoid {system.Name}(uint index)\n{{\n    Row row;\n    if (!{rows.Function}(index, row)) return;\n");
         else
         {
-            code.Append($"[Pass(over: {rows.Over})]\nvoid {system.Name}(uint index{level})\n{{\n");
-            code.Append($"    Row row;\n    if (!{rows.Function}(index, row)) return;\n");
-            if (walks)
+            if (rows.Levels is null || rows.Depth is null || rows.Parent is null)
+                throw new BuildProblem(system.Index, $"{system.Name} walks the tree: [Rows] names its levels:, depth: and parent:.");
+            if (system.OverParents && rows.Parents is null)
+                throw new BuildProblem(system.Index, $"{system.Name} runs over the rows with children: [Rows] names parents:.");
+            string level = system.Walk == Walk.Downwards ? "step" : $"{rows.Levels} - 1 - step";
+            code.Append($"[Pass({WalkThreads}, groups: 1)]\nvoid {system.Name}(uint thread)\n{{\n");
+            code.Append($"    for (uint step = 0; step < {rows.Levels}; step++)\n    {{\n");
+            if (system.OverParents)
+                code.Append($"        Row row;\n        for (uint g = thread; {rows.Parents}({level}, g, row); g += {WalkThreads}) {body}(row);\n");
+            else
+                code.Append($"        for (uint index = thread; index < {rows.Over}; index += {WalkThreads}) {body}(index, {level});\n");
+            code.Append("        AllMemoryBarrierWithGroupSync();\n    }\n}\n\n");
+            if (system.OverParents)
+                code.Append($"void {body}(Row row)\n{{\n    uint index = row.index;\n");
+            else
+            {
+                code.Append($"void {body}(uint index, uint level)\n{{\n    Row row;\n    if (!{rows.Function}(index, row)) return;\n");
                 code.Append($"    if ({rows.Depth}(row) != level) return;\n");
+            }
         }
+
         foreach (string tag in system.With)
             code.Append($"    if ({tag}[index] == 0) return;\n");
         foreach (string tag in system.Without)
@@ -272,24 +259,9 @@ public static partial class BuildSystems
 
         code.Append($"    {BodyName(system.Name)}({string.Join(", ", arguments)});\n");
         foreach (Param p in system.Params.Where(p => p.Mode is Mode.Out or Mode.InOut))
-            code.Append(system.Together ? $"    if (lane == 0)\n        {p.List}[index] = {p.Name};\n" : $"    {p.List}[index] = {p.Name};\n");
+            code.Append($"    {p.List}[index] = {p.Name};\n");
         code.Append("}\n\n");
         return code.ToString();
-    }
-
-    /// <summary>Just past the brace closing the one at <paramref name="open"/>.</summary>
-    private static int Closing(string text, int open)
-    {
-        int depth = 0;
-        for (int i = open; i < text.Length; i++)
-        {
-            if (text[i] == '{')
-                depth++;
-            else if (text[i] == '}' && --depth == 0)
-                return i + 1;
-        }
-
-        return text.Length;
     }
 
     private static string BodyName(string name) => name + "System";

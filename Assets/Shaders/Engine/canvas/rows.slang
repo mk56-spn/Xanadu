@@ -178,7 +178,7 @@ struct Row
 
 /// A row of a tree drawn this frame, and one of its own (not waste of an older range).
 [Rows(over: rowCount, levels: rowLevels, parent: parentOf, depth: depthOf, children: firstChild, next: nextSibling,
-    parents: parentAt, most: mostParents)]
+    parents: parentAt)]
 bool rowAt(uint index, out Row row)
 {
     row.index = index;
@@ -205,8 +205,6 @@ uint depthOf(Row row) { return depths[row.index]; }
 /// The rows with children, level by level (Rendering/Kept/LevelParents.cs): where each level's start, then the end.
 [Host] List<uint> levelParents;
 [Host] List<uint> levelStarts;
-/// The most rows with children at any level: how many workgroups a system working through children together runs.
-[Default(0)] uniform uint mostParents;
 
 /// The `g`th row with children at `level`, when there is one.
 bool parentAt(uint level, uint g, out Row row)

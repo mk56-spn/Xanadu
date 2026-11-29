@@ -7,8 +7,8 @@ namespace Xanadu.Rendering.Kept;
 
 /// <summary>
 /// Every drawn tree's rows with children, level by level, as the canvas stack's <c>levelParents</c> (absolute rows)
-/// with <c>levelStarts</c> (where each level's begin, then the end), and <c>mostParents</c>, the most at any level: a
-/// system working through children together runs that many workgroups a level (children.slang).
+/// with <c>levelStarts</c> (where each level's begin, then the end): what a system over the rows with children walks
+/// (layout.slang).
 /// </summary>
 internal sealed class LevelParents
 {
@@ -19,13 +19,10 @@ internal sealed class LevelParents
     {
         _parents.Clear();
         _starts.Clear();
-        int most = 0;
         for (int level = 0; level < levels; level++)
         {
-            int from = _parents.Count;
-            _starts.Add((uint)from);
+            _starts.Add((uint)_parents.Count);
             trees.Each(new Gather(level, frame, _parents));
-            most = Math.Max(most, _parents.Count - from);
         }
 
         _starts.Add((uint)_parents.Count);
@@ -33,7 +30,6 @@ internal sealed class LevelParents
             _parents.Add(0);
         Set(lists, "levelParents", CollectionsMarshal.AsSpan(_parents));
         Set(lists, "levelStarts", CollectionsMarshal.AsSpan(_starts));
-        canvasStack.Set("mostParents", most);
     }
 
     private static void Set(HostLists lists, string name, ReadOnlySpan<uint> data)
