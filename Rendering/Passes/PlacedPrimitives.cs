@@ -49,7 +49,7 @@ internal sealed class PlacedPrimitives
         lists.Set("slots", CollectionsMarshal.AsSpan(Slots));
         lists.Size("placed", PlacedCount);
         lists.Size("opaque", OpaqueReserved);
-        canvasStack.Set("instanceCount", instances);
+        canvasStack.Set("cpuInstanceCount", Instances.Count);
         int chunks = instances + PlacedCount / 64;
         lists.Size("chunks", chunks);
         canvasStack.Set("chunkBound", chunks);

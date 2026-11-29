@@ -181,7 +181,7 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
         lists.Size("runSlots", (int)_stores.RunSlots);
         Set(lists, "pieces", CollectionsMarshal.AsSpan(_pieces));
         Set(lists, "trees", CollectionsMarshal.AsSpan(_mounts));
-        canvasStack.Set("entryCount", (int)_stores.Entries);
+        canvasStack.Set("resolveCount", cpuInstances + (int)_stores.Entries);
         canvasStack.Set("rowCount", (int)_stores.Rows);
         canvasStack.Set("rowLevels", (int)send.Levels);
         _levelParents.Send(canvasStack, lists, _trees, _frame, send.Levels);
@@ -228,9 +228,12 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
                 return;
 
             // A row given out again since the frame tested is no answer.
+            // hits.slang packs ((rank + 1) << 16) | slot into Rank so no second naming pass is needed.
             HitRow row = rows[tree.Index];
-            bool held = row.Rank > 0 && tree.HeldSince((int)row.Slot, row.Frame);
-            tree.Hit = new ResidentHit(held ? (int)row.Slot : -1, tested, true);
+            uint rank = row.Rank >> 16;
+            int slot = (int)(row.Rank & 0xFFFF);
+            bool held = rank > 0 && tree.HeldSince(slot, row.Frame);
+            tree.Hit = new ResidentHit(held ? slot : -1, tested, true);
         }
     }
 

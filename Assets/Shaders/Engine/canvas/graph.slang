@@ -1,20 +1,21 @@
-// The canvas each frame (rows.slang): every row's box and place laid out (layout.slang), its place in its parent made
-// from them and its other components (compose), then in its tree (place), turned into an instance (resolve); what the
-// pointer is over found (hits); then every instance's primitives (expand), drawn onto the frame by the pre-pass and the
-// ordered runs.
+// The canvas each frame (rows.slang): on the fast path `layOutFast` runs layout, compose, place, hit-testing,
+// pointer coordinates and hit/chunk clears in one shared-memory dispatch; larger or gridded trees fall back to
+// `layOutLarge`, `compose`, `place`, `hitAndPoint`. Then `resolve` turns drawn rows into instances and chunks both
+// CPU and resident instances, `expand` places every primitive, and `prepass` + `ordered` draw onto the frame.
 void graph()
 {
-    askNaturally();
-    layOut();
-    compose();
-    place();
+    if (rowCount <= 512 && parentCount <= 256 && rowLevels < 31 && maxChildren <= 32 && maxLevelParents <= 44 && hasGrids == 0)
+    {
+        layOutFast();
+    }
+    else
+    {
+        layOutLarge();
+        compose();
+        place();
+        hitAndPoint();
+    }
     resolve();
-    clearHits();
-    findHits();
-    nameHits();
-    pointAt();
-    clearChunks();
-    chunk();
     expand();
     prepass(frame);
     ordered(frame);

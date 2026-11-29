@@ -119,20 +119,6 @@ Drawn followed(Drawn p, uint kind, float4 drawn, float4 box)
 
 uint2 paintedPack(uint rg, uint ba, uint4 paint, float4 tint) { return packColour(painted(unpackColour(rg, ba), paint) * tint); }
 
-[Pass(1, groups: 1)]
-void clearChunks(uint i) { chunkCount[0] = 0; }
-
-[Pass(over: instanceCount)]
-void chunk(uint i)
-{
-    uint wanted = (instances[i].range.y + 63) / 64;
-    if (wanted == 0)
-        return;
-    uint first = add(chunkCount, 0, wanted);
-    for (uint n = 0; n < wanted && first + n < chunkBound; n++)
-        chunks[first + n] = uint2(i, n * 64);
-}
-
 [Pass(groups: chunkBound)]
 void expand(uint i)
 {

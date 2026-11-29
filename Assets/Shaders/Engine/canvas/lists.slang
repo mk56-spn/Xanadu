@@ -98,17 +98,24 @@ List<Drawn> opaque;
 List<uint2> chunks;
 [Size(1)] List<uint> chunkCount;
 
-/// Entries in use across every tree; the trees not drawn this frame skip theirs.
-[Default(0)] uniform uint entryCount;
+/// CPU instances plus resident entries: `resolve` runs over both and emits chunks for `expand`.
+[Default(0)] uniform uint resolveCount;
 /// Rows in use across every tree's range: the systems run over them (rows.slang).
 [Default(0)] uniform uint rowCount;
 /// The most levels any drawn tree has: the rounds a system running down the trees takes.
 [Default(0)] uniform uint rowLevels;
+/// Total entries in levelParents (all parents plus top rows), widest parent's child count, widest level, and grids.
+[Default(0)] uniform uint parentCount;
+[Default(0)] uniform uint maxChildren;
+[Default(0)] uniform uint maxLevelParents;
+[Default(0)] uniform uint hasGrids;
+/// Bitmask of levels (0..30) containing at least one auto-sizing container.
+[Default(0)] uniform uint fitLevelsMask;
 /// Stamped into `hits`, so the host knows which frame a report tested.
 [Default(0)] uniform uint hitFrame;
 [Default(0)] uniform uint treeCount;
-/// The CPU's instances and the drawn trees' after them.
-[Default(0)] uniform uint instanceCount;
+/// The CPU's instances at the start of `instances`.
+[Default(0)] uniform uint cpuInstanceCount;
 /// The most chunks the instances can make: one each, and one more for every 64 primitives placed.
 [Default(0)] uniform uint chunkBound;
 /// Rows of `paints` per theme.
