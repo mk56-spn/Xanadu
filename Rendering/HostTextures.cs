@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using MoonWorks.Graphics;
 using SDL3;
 using Xanadu.Core.Rendering;
@@ -18,6 +19,9 @@ namespace Xanadu.Rendering;
 internal sealed class HostTextures(GraphicsDevice device, CanvasTree tree, CanvasRenderer renderer) : ITextureServer
 {
     private readonly Dictionary<string, Handle> _loaded = new(StringComparer.Ordinal);
+
+    /// <summary>The SVG reader's first use loads it and the system's fonts (well over 100 ms), so that happens off the frame at start-up.</summary>
+    private readonly Task _warm = Task.Run(() => SvgRaster.Render("<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'><path d='M0 0h4v4z'/></svg>", 1f));
 
     public Handle Create(int width, int height, byte[] pixels, bool mipmaps)
     {

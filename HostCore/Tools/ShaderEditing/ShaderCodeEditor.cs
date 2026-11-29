@@ -74,7 +74,6 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     private readonly Entity _editor;
     private readonly SlangEditorHost _host;
     private EditorLibrary _library = null!;
-    private SlangCompletions _completions => _library.Completions;
 
     /// <summary>The open texts: the shader's own (the open file) first, then library modules.</summary>
     private readonly List<Tab> _tabs = [];
@@ -176,7 +175,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         _typeNames = [.. SlangSyntax.BuiltInTypes, .. hints.Types, .. hints.Aliases, .. _view.Types];
         _shapeCosts = hints.Costs;
         _drag = new DragPreview(_view, _tuning, () => _handles!.Lift(Main.Buffer.Text), ComposedWith);
-        _handles = new PreviewHandles(entities, (name, index) => _completions.ParameterNames(name, index), _tuning, _drag);
+        _handles = new PreviewHandles(entities, (name, index) => _library.Completions.ParameterNames(name, index), _tuning, _drag);
         _handles.Tags = (_library = new EditorLibrary(_view)).Tags;
         // Made last, so the boxes draw over the code and everything round it; the list over a hover box, the tabs' question over all.
         Rect2 code = UiLayout.Box(_code.Entity);
@@ -465,11 +464,12 @@ internal sealed partial class ShaderCodeEditor : IDisposable
             _host.StopRename();
         if (_host.IsRenaming && _popup.Open)
             _popup.Dismiss(buffer);
-        else if (!_host.IsRenaming)
-            _popup.Follow(buffer, _completions, edited: did.Edited && !did.SteppedHistory);
+        else if (!_host.IsRenaming && _library.Ready is { } offered)
+            _popup.Follow(buffer, offered, edited: did.Edited && !did.SteppedHistory);
         _sinceEdit = did.Edited && onMain ? 0 : _sinceEdit + frame.Delta;
         bool quiet = !_popup.Open && !frame.Held && !did.Edited;
-        _hover.Follow(buffer, _completions, _host.FadedAt, quiet ? editor.Layout.Under(buffer, frame.Mouse) : null, frame.Mouse, frame.Delta);
+        if (_library.Ready is { } known)
+            _hover.Follow(buffer, known, _host.FadedAt, quiet ? editor.Layout.Under(buffer, frame.Mouse) : null, frame.Mouse, frame.Delta);
         laps.Lap("editor: pointer, popups, hover");
 
         int version = Version;

@@ -32,7 +32,11 @@ internal sealed class EditorLibrary
 
     public SlangHandleTags Tags { get; }
 
+    /// <summary>The completions, waiting for them if they are still being read.</summary>
     public SlangCompletions Completions => _read.Result.Completions;
+
+    /// <summary>The completions once read, else null: for what asks every frame and can do without for now.</summary>
+    public SlangCompletions? Ready => _read.IsCompletedSuccessfully ? _read.Result.Completions : null;
 
     public SlangLibraryDeclarations Declarations => _read.Result.Declarations;
 }
