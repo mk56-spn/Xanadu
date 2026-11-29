@@ -59,6 +59,12 @@ public static class HostPlatform
     /// </summary>
     public static System.Func<CanvasMaterial, System.Collections.Generic.IReadOnlyList<MaterialParam>?>? DescribeMaterial { get; set; }
 
+    /// <summary>
+    /// Whether a material can be drawn without stalling the frame; asking starts getting it ready. Always where
+    /// nothing compiles (tests).
+    /// </summary>
+    public static System.Func<CanvasMaterial, bool> MaterialReady { get; set; } = static _ => true;
+
     /// <summary>The host's particles (Docs/host.md §5.6); null in tests.</summary>
     public static IParticleServer? Particles { get; set; }
 

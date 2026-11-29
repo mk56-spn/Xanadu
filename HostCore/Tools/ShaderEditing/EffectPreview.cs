@@ -92,6 +92,8 @@ internal sealed class EffectPreview : IEditorPreview
             _under = Companion(under, "--under", item);
         _item = CanvasServer.Current.CreateItem();
         CanvasServer.Current.SetParent(_item, item);
+        // Nothing to show until a compile hands over a material: the bare quad would be a white box.
+        CanvasServer.Current.SetVisible(_item, false);
         // Made after the effect's item, so they draw over it: triangles, then the uv lines on top.
         _triangles = new Overlay(MaterialOverlay.Triangles, CanvasServer.Current.CreateItem());
         _uv = new Overlay(MaterialOverlay.UvLines, CanvasServer.Current.CreateItem());
@@ -205,6 +207,7 @@ internal sealed class EffectPreview : IEditorPreview
         _views = build.Stack?.Build?.Shape.Images.Where(image => image.View).Select(image => image.Name).ToArray() ?? [];
         Mirror();
         CanvasServer.Current.SetMaterial(_item, _material);
+        CanvasServer.Current.SetVisible(_item, true);
         if (previous is not null)
             _pipelines.Forget(previous);
         _source = (string)build.Result;

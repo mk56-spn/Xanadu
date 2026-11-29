@@ -11,6 +11,9 @@ namespace Xanadu.Core.Theme;
 /// </summary>
 public static class UiMetrics
 {
+    /// <summary>A spinner's width and height.</summary>
+    public const float SpinnerSize = 48;
+
     /// <summary>Heights of interactive controls and rows.</summary>
     public static class Control
     {

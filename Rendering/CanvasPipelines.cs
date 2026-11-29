@@ -36,6 +36,7 @@ internal sealed class CanvasPipelines : IDisposable
     private readonly Dictionary<(CanvasEffect, BlendMode, CustomBlend?, SampleCount), GraphicsPipeline> _particlePipelines = [];
     private readonly CanvasEffect _plain;
     private readonly Dictionary<string, CanvasEffect?> _effects = [];
+    private readonly EffectLoader _loader = new();
     /// <summary>By effect, blend and whether it draws only the triangles' edges (the triangles overlay).</summary>
     private readonly Dictionary<(CanvasEffect, BlendMode, CustomBlend?, bool Lines, SampleCount Samples, bool Depth), GraphicsPipeline> _pipelines = [];
 
@@ -73,20 +74,28 @@ internal sealed class CanvasPipelines : IDisposable
         // Keyed by the code, not the name: two slots may share a name, and an edit makes a new effect.
         string key = SourceKey(material, source);
         if (!_effects.TryGetValue(key, out CanvasEffect? effect))
-        {
-            try
-            {
-                effect = Make(SlangShaders.CompileEffectBody(material.Shader, source, ShadeWith(material.Overlay)));
-            }
-            catch (Exception exception)
-            {
-                Console.Error.WriteLine($"Shader {material.Shader} failed to compile; drawing plain.\n{exception.Message}");
-            }
-
-            _effects[key] = effect;
-        }
+            _effects[key] = effect = Build(material.Shader, EffectLoader.Code(material.Shader, source, ShadeWith(material.Overlay)));
 
         return effect ?? _plain;
+    }
+
+    /// <summary>
+    /// Whether a material's effect is made, so drawing it won't stall: asking for one that isn't compiles it off the
+    /// frame, and a later ask finds it ready (the plain one standing in for one that doesn't compile).
+    /// </summary>
+    public bool Ready(CanvasMaterial material)
+    {
+        (string path, string? source, string? shadeWith) = (material.Shader, material.Source, ShadeWith(material.Overlay));
+        if (source is null && path.Length == 0)
+            return true;
+        string key = source is null ? OverlayKey(material.Overlay) + path : SourceKey(material, source);
+        if (_effects.ContainsKey(key))
+            return true;
+        if (!_loader.TryTake(key, () => source is null ? EffectLoader.Shipped(path, shadeWith) : EffectLoader.Code(path, source, shadeWith),
+                out CompiledShader? compiled))
+            return false;
+        _effects[key] = Build(path, compiled);
+        return true;
     }
 
     private static string SourceKey(CanvasMaterial material, string source) =>
@@ -111,58 +120,20 @@ internal sealed class CanvasPipelines : IDisposable
 
         string key = OverlayKey(overlay) + path;
         if (!_effects.TryGetValue(key, out CanvasEffect? effect))
-        {
-            effect = TryCompile(path, ShadeWith(overlay));
-            _effects[key] = effect;
-        }
+            _effects[key] = effect = Build(path, EffectLoader.Shipped(path, ShadeWith(overlay)));
 
         return effect ?? _plain;
     }
 
-    private CanvasEffect? TryCompile(string path, string? shadeWith)
-    {
-        if (ShaderLayersKey.TryParse(path, out string[] layers))
-            return TryCompileStack(path, layers, shadeWith);
-
-        string folder = GamePaths.Full(path);
-        if (!ShaderStack.IsStack(folder))
-        {
-            Console.Error.WriteLine($"Shader stack {path} not found; drawing plain.");
-            return null;
-        }
-
-        try
-        {
-            // Its files as one body, written as level shaders are: the same wrapper calls its shade.
-            string body = ShaderStack.Compose(path, ShaderStack.Read(folder));
-            return Make(SlangShaders.CompileEffectBody(path, body, shadeWith));
-        }
-        catch (Exception exception)
-        {
-            Console.Error.WriteLine($"Shader {path} failed to compile; drawing plain.\n{exception.Message}");
-            return null;
-        }
-    }
-
-    /// <summary>Layered shaders (<see cref="ShaderLayersKey"/>) stitched into one and compiled, or null with its error logged.</summary>
-    private CanvasEffect? TryCompileStack(string key, string[] layers, string? shadeWith)
+    private CanvasEffect? Build(string name, CompiledShader? compiled)
     {
         try
         {
-            var sources = new List<(string, string)>(layers.Length);
-            foreach (string layer in layers)
-            {
-                string folder = GamePaths.Full(layer);
-                if (!ShaderStack.IsStack(folder))
-                    throw new DirectoryNotFoundException($"layer {layer} not found");
-                sources.Add((layer, ShaderStack.Compose(layer, ShaderStack.Read(folder))));
-            }
-
-            return Make(SlangShaders.CompileEffectBody(key, ShaderLayers.Stitch(sources), shadeWith));
+            return compiled is null ? null : Make(compiled);
         }
         catch (Exception exception)
         {
-            Console.Error.WriteLine($"Shader stack {key} failed to compile; drawing plain.\n{exception.Message}");
+            Console.Error.WriteLine($"Shader {name}: the GPU refused it; drawing plain.\n{exception.Message}");
             return null;
         }
     }
@@ -198,7 +169,10 @@ internal sealed class CanvasPipelines : IDisposable
     public void Forget(CanvasMaterial material)
     {
         Forgotten?.Invoke(material);
-        if (material.Source is not { } source || !_effects.Remove(SourceKey(material, source), out CanvasEffect? effect))
+        if (material.Source is not { } source)
+            return;
+        _loader.Forget(SourceKey(material, source));
+        if (!_effects.Remove(SourceKey(material, source), out CanvasEffect? effect))
             return;
 
         Drop(effect);
@@ -212,6 +186,7 @@ internal sealed class CanvasPipelines : IDisposable
     {
         foreach (MaterialOverlay overlay in Enum.GetValues<MaterialOverlay>())
         {
+            _loader.Forget(OverlayKey(overlay) + path);
             if (_effects.Remove(OverlayKey(overlay) + path, out CanvasEffect? effect))
                 Drop(effect);
         }

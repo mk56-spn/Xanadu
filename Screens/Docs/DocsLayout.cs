@@ -217,9 +217,7 @@ public sealed class DocsLayout : IScreenLayout<DocsLogic>
     /// <summary>A box the shader draws itself into; without assets (tests) it stays a plain box.</summary>
     private static Custom ShaderBox(DocShader shader) => new(parent =>
     {
-        UiNode box = parent.Rect(Colors.White, size: new Vector2(shader.Width, shader.Height));
-        if (parent.LoadsAssets)
-            box.With(new UiMaterial(new CanvasMaterial(shader.Path)));
-        return box;
+        var size = new Vector2(shader.Width, shader.Height);
+        return parent.LoadsAssets ? parent.Deferred(new CanvasMaterial(shader.Path), size) : parent.Rect(Colors.White, size: size);
     });
 }

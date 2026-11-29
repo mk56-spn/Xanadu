@@ -159,7 +159,7 @@ internal abstract class HostApp : Game
         };
         // The slow step on a cold shader cache: one shader at a time, the bar moving with each.
         Renderer.Pipelines.WarmShipped((done, total) => _splash.Show(0.35f + 0.5f * done / total));
-        HostPlatform.DescribeMaterial = DescribeMaterial;
+        HostMaterials.Use(Renderer);
         HostPlatform.ApplyVSync = ApplyVSync;
         ApplyVSync(true);
         HostPlatform.ApplyWindowMode = SetWindowMode;
@@ -318,16 +318,6 @@ internal abstract class HostApp : Game
             if (GamePaths.IsGameFolder(folder.FullName) && Directory.Exists(Path.Combine(folder.FullName, "Assets", "Shaders")))
                 return folder.FullName;
         throw new InvalidOperationException($"Could not find the game folder ({GamePaths.RootMarker}) above " + AppContext.BaseDirectory);
-    }
-
-    /// <summary>A material's values as the compiled effect declares them, for the F2 tuner.</summary>
-    private IReadOnlyList<MaterialParam>? DescribeMaterial(CanvasMaterial material)
-    {
-        CanvasEffect effect = Renderer.Pipelines.Effect(material);
-        if (effect == Renderer.Pipelines.Plain)
-            return null;
-
-        return effect.Compiled.Params.Select(MaterialParams.Describe).ToList();
     }
 
     protected override void Step() { }

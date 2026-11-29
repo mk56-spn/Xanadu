@@ -106,6 +106,7 @@ internal sealed partial class ShaderCodeEditor
 
         Load(Main);
         _global = [];
+        _loading = true;
         Changed();
         ListProblems();
     }

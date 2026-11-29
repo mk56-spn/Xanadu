@@ -64,7 +64,7 @@ it directly.
 | | Specs (`Xanadu.Ui.Tree`) |
 | --- | --- |
 | Stacks | `Column(flex, gap:, pad:, main:, cross:, clip:, …) { children }`, `Row(…) { … }`, `Panel(…) { … }`, `Spacer(grow)` |
-| Content | `Label(text, type, ink:, align:, fit:, wrap:, bold:, mono:)`, `Button(label, type, tone:, cmd:, tip:)`, `Box(width:, size:, category:, tone:)`, `Meter(share, size:)`, `Field(value, type, numeric:, size:, width:, height:)`, `Connector(from, to, category)`, `PooledList(rowHeight, gap, changed:, width:, height:, grow:) { Row = slot => … }`, `Custom(build)` |
+| Content | `Label(text, type, ink:, align:, fit:, wrap:, bold:, mono:)`, `Button(label, type, tone:, cmd:, tip:)`, `Box(width:, size:, category:, tone:)`, `Meter(share, size:)`, `Field(value, type, numeric:, size:, width:, height:)`, `Connector(from, to, category)`, `Spinner(size)`, `DeferredRect(material, width, height)` (spins until its shader is compiled, off the frame), `PooledList(rowHeight, gap, changed:, width:, height:, grow:) { Row = slot => … }`, `Custom(build)` |
 | On most specs | `width:` `height:` `size:` `grow:` `stretch:` `tip:` (and `tone:` `cmd:` where they make sense) |
 | Rare | `{ Free, Hidden, MinWidth, MaxWidth, Style }` on leaves; `free:` `hidden:` `style:` on stacks |
 | Roles | `Tone.Primary/Secondary/Quiet/Danger/Solid/Backing`, `Ink.Normal/Dim/Accent` |
@@ -78,6 +78,7 @@ it directly.
 | Text | `.SetText(s)` `.Fit()` `.WrapText()` `.Align(...)` `.Bold()` `.Mono()` |
 | Geometry and flex | `.Size(w, h)` `.Width(w)` `.Height(h)` `.Grow(w)` `.Stretch()` `.IgnoreLayout()` `.Anchor(UiEdge)` |
 | Behaviour | `.Tooltip(s)` `.Input()` `.Disabled()` `.Hidden()` `.With(UiCommand.Of(...))` `.Menu(new MenuItem("RENAME"), new MenuItem("DELETE", Confirm: true))` (right-click menu on the node and anything under it; `.OnMenuPicked(i => …)`) |
+| Waiting | `.Busy(on)` (a spinner over the node), `.Spinner()`, `.Deferred(material, size)` |
 | Lists, lines, meters | `UiLists.SetCount / Reveal / Row / Pool / OnChanged`, the `UiList` component (`First`, `Shown`, `Count`), `UiConnectors.Join`, `UiMeters.Set` |
 | More structure | `.Grid(n)` `.Edge(UiEdge.X)` `.Collapsible(...)` `.Dropdown(...)` `.TabbedPicker(tabs, width)` (long lists in categories) `.IconButton` `.Image` `.Shape` (no spec yet: use `Custom`) |
 

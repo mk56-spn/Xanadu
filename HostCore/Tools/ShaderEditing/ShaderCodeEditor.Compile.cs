@@ -66,7 +66,14 @@ internal sealed partial class ShaderCodeEditor
         }
         else if (_compiling is null && _everCompiled)
             _drag.Warm(version);
+
+        // A spinner over the preview until the text now loaded has had its first compile, good or bad.
+        _loading &= _compiledVersion != version;
+        _slots.Preview.Busy(_loading);
     }
+
+    /// <summary>Set while a stack just opened is still compiling.</summary>
+    private bool _loading = true;
 
     /// <summary>The source a compile would read with <paramref name="text"/> in place of the open file's.</summary>
     private string ComposedWith(string text) =>
