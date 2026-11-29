@@ -98,13 +98,24 @@ it directly.
 
 ## Animation
 
+**Animation is post-layout: it never changes what layout reads**, so nothing
+moving pushes anything else around. Showing and hiding are layout changes; the
+motion that goes with them is not.
+
+**Don't animate what already comes in.** Tooltips, the context menu, dropdown
+lists, the ease picker, tab, fold, tree-branch and tabbed-picker bodies and the
+editor's dialogs have a motion of their kind (`UiDefaultMotions`), played on
+every show after they are built. `.Enters(m)` gives one node another,
+`.Still()` none. Toasts have their own. A new kind of popup takes one where it is
+built (`UiMotions.Default`). Hover and press on buttons are the canvas's.
+
 Three tools, picked by what has to stay true afterwards. All run on the seconds
 clock with the shared easings, so nothing is stepped by hand.
 
 | Want | Use |
 | --- | --- |
 | A node that comes and goes | `UiMotion` (`Fade`, `Slide`, `Pop`): `Enters = …` on a spec or `.Enters(m)` (every time it is shown), `.Enter(m)`, `.Leave(m)` (hides when done) |
-| A real value that should end up different (size, colour, stroke, a tool's own field) | `UiAnimate.To(entity, property, value, seconds)` or `.Ease(property, value)`; layout and drawing follow |
+| A real value that should end up different (colour, stroke, a tool's own field) | `UiAnimate.To(entity, property, value, seconds)` or `.Ease(property, value)`; drawing follows |
 | Something over the top of a node that leaves its values alone (punch, flash, bob, slide) | `UiTween` and `Tween` layers |
 
 - **Authored motion is a clip.** A `KeyClip` (the animator's and level groups'
@@ -112,13 +123,16 @@ clock with the shared easings, so nothing is stepped by hand.
   Channels name a node (`Named = "title"` on a spec, `""` for the one played on)
   and a field: a pose field (`PoseFields`: x, y, rotation, scale, opacity; laid
   over, layout never sees it) or a property's name (`size.x`, `text colour.a`;
-  takes the value's place). Write one in code with
+  takes the value's place, under the same layout rule). Write one in code with
   `new KeyClip().Keyed("title", PoseFields.Y, EasePreset.CubicOut, (0f, -40f), (0.3f, 0f))`.
   `UiClips.Show(node, clip, time)` scrubs; `UiClips.Stop` lifts the pose.
 - **Anything is a property.** One line names a field of any component:
   `UiProperty.Of<TComponent, T>(name, get, set)`, `T` a float, `Vector2` or
   `Color`. Add the tag type (`<TComponent, T, Moved>`) when redrawing isn't what
   a write needs. Shared ones are in `UiProperties`.
+- **A property layout reads says so** (`layout: true`; `Place` and `Size` do),
+  and then animates only on a node out of the flow (`LayoutIgnore`, as the pill
+  strip's pill is); anywhere else it throws.
 - **Ask every frame if you like.** `To` with the value it is already heading for
   carries on; with another it turns from where it has got to. It adds a relation,
   so collect inside a query and call after.

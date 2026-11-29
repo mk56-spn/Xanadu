@@ -214,7 +214,7 @@ internal abstract class TabbedToolApp : HostApp
         for (int i = 0; i < _tabs.Length; i++)
             _bodies[i] = slot.Column().Cross(StackCrossAlignment.Stretch).Grow().Hidden();
 
-        _strip.AddComponent(new UiTabs(buttons, bodies, Vector2.Zero));
+        UiTabs.Attach(_strip, new UiTabs(buttons, bodies, Vector2.Zero));
     }
 
     protected sealed override void Tick(float delta, float time)

@@ -30,6 +30,14 @@ public readonly partial struct UiNode
         return this;
     }
 
+    /// <summary>No motion when shown, whatever its kind does by default (<see cref="UiDefaultMotions"/>).</summary>
+    public UiNode Still()
+    {
+        if (!IsNull)
+            UiMotions.Still(_entity);
+        return this;
+    }
+
     /// <summary>Shows the node, bringing it in.</summary>
     public UiNode Enter(UiMotion motion)
     {

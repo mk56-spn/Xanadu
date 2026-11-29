@@ -10,10 +10,14 @@ namespace Xanadu.Ui.Ecs.Ui;
 /// tag that says it moved. Anything with a component is animatable by declaring one, in any module:
 /// <code>
 /// static readonly UiProperty&lt;float&gt; Gap = UiProperty.Of&lt;UiContainer, float&gt;("gap",
-///     static (in UiContainer c) => c.Spacing, static (ref UiContainer c, float v) => c.Spacing = v);
+///     static (in UiContainer c) => c.Spacing, static (ref UiContainer c, float v) => c.Spacing = v, layout: true);
 /// </code>
 /// Values are packed into a <see cref="Vector4"/>: a float, a <see cref="Vector2"/> or a <see cref="Color"/>.
 /// Declare it once and keep it: the instance is what names it.
+/// <para>
+/// Animation never changes what layout reads. A property layout does read says so (<c>layout: true</c>), and then
+/// only animates on a node out of its parent's flow (<see cref="LayoutIgnore"/>), which can push nothing around.
+/// </para>
 /// </summary>
 public abstract class UiProperty
 {
@@ -21,9 +25,10 @@ public abstract class UiProperty
 
     public delegate void Setter<TComponent, in T>(ref TComponent component, T value);
 
-    private protected UiProperty(string name)
+    private protected UiProperty(string name, bool layout)
     {
         Name = name;
+        ReadByLayout = layout;
         if (!Declared.TryAdd(name, this))
             throw new ArgumentException($"A property called {name} is declared already.");
     }
@@ -48,6 +53,7 @@ public abstract class UiProperty
         if (!Declared.TryGetValue(name, out UiProperty? property))
             throw new ArgumentException($"No UI property is called {name} (keyed as {field}).");
 
+        property.RequireAnimatable(entity);
         if (property.TryRead(entity, out Vector4 now))
         {
             now[part] = value;
@@ -57,6 +63,18 @@ public abstract class UiProperty
 
     public string Name { get; }
 
+    public bool ReadByLayout { get; }
+
+    /// <summary>Throws when animating the property here would move the layout.</summary>
+    internal void RequireAnimatable(Entity entity)
+    {
+        if (ReadByLayout && !entity.Tags.Has<LayoutIgnore>())
+        {
+            throw new InvalidOperationException(
+                $"{Name} is read by layout: animate it only on a node out of the flow, or move the node with a UiMotion or tween.");
+        }
+    }
+
     /// <summary>The value now; false when the entity has no such component.</summary>
     internal abstract bool TryRead(Entity entity, out Vector4 value);
 
@@ -64,20 +82,23 @@ public abstract class UiProperty
     internal abstract void Write(Entity entity, Vector4 value, CommandBuffer buffer);
 
     /// <summary>A property of <typeparamref name="TComponent"/>, raising <typeparamref name="TTag"/> when written.</summary>
-    public static UiProperty<T> Of<TComponent, T, TTag>(string name, Getter<TComponent, T> get, Setter<TComponent, T> set)
+    public static UiProperty<T> Of<TComponent, T, TTag>(
+        string name, Getter<TComponent, T> get, Setter<TComponent, T> set, bool layout = false)
         where TComponent : struct, IComponent
         where T : unmanaged
         where TTag : struct, ITag =>
-        new Field<TComponent, T, TTag>(name, get, set);
+        new Field<TComponent, T, TTag>(name, get, set, layout);
 
     /// <summary>A property that only needs redrawing (<see cref="Dirty"/>) when written.</summary>
-    public static UiProperty<T> Of<TComponent, T>(string name, Getter<TComponent, T> get, Setter<TComponent, T> set)
+    public static UiProperty<T> Of<TComponent, T>(
+        string name, Getter<TComponent, T> get, Setter<TComponent, T> set, bool layout = false)
         where TComponent : struct, IComponent
         where T : unmanaged =>
-        new Field<TComponent, T, Dirty>(name, get, set);
+        new Field<TComponent, T, Dirty>(name, get, set, layout);
 
-    private sealed class Field<TComponent, T, TTag>(string name, Getter<TComponent, T> get, Setter<TComponent, T> set)
-        : UiProperty<T>(name)
+    private sealed class Field<TComponent, T, TTag>(
+        string name, Getter<TComponent, T> get, Setter<TComponent, T> set, bool layout)
+        : UiProperty<T>(name, layout)
         where TComponent : struct, IComponent
         where T : unmanaged
         where TTag : struct, ITag
@@ -108,7 +129,7 @@ public abstract class UiProperty
 public abstract class UiProperty<T> : UiProperty
     where T : unmanaged
 {
-    private protected UiProperty(string name) : base(name)
+    private protected UiProperty(string name, bool layout) : base(name, layout)
     {
         if (typeof(T) != typeof(float) && typeof(T) != typeof(Vector2) && typeof(T) != typeof(Color))
             throw new NotSupportedException($"{name}: a property holds a float, a Vector2 or a Color, not {typeof(T).Name}.");
@@ -143,13 +164,13 @@ public static class UiProperties
     internal static void Set(Entity entity, string field, float value, CommandBuffer buffer) =>
         UiProperty.SetNamed(entity, field, value, buffer);
 
-    /// <summary>The place asked for, in the parent's space (layout moves it back unless the node is free).</summary>
+    /// <summary>The place asked for, in the parent's space.</summary>
     public static readonly UiProperty<Vector2> Place = UiProperty.Of<Position, Vector2, Moved>(
-        "place", static (in Position p) => p.Value, static (ref Position p, Vector2 v) => p.Value = v);
+        "place", static (in Position p) => p.Value, static (ref Position p, Vector2 v) => p.Value = v, layout: true);
 
-    /// <summary>The size asked for, the box staying centred on its place; layout follows it.</summary>
+    /// <summary>The size asked for, the box staying centred on its place.</summary>
     public static readonly UiProperty<Vector2> Size = UiProperty.Of<Rectangle, Vector2>(
-        "size", static (in Rectangle r) => r.Bounds.Size, static (ref Rectangle r, Vector2 v) => r.Bounds = new Rect2(-v / 2, v));
+        "size", static (in Rectangle r) => r.Bounds.Size, static (ref Rectangle r, Vector2 v) => r.Bounds = new Rect2(-v / 2, v), layout: true);
 
     /// <summary>A label's own colour; a themed label takes its role's instead.</summary>
     public static readonly UiProperty<Color> TextColour = UiProperty.Of<TextStyle, Color>(

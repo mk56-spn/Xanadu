@@ -98,6 +98,10 @@ public static class EasePickerPanel
         parts.RailDot = Float(floating.Shape(Circle(DotRadius), DotColor));
 
         panel.With(new EasePicker { Parts = parts }).With(new EasePickerFrame { EmptyHint = "" });
+
+        // The floating drawing is no child of the panel, so it comes in alongside it.
+        foreach (Entity part in new[] { picker, parts.Guides, parts.Curve, parts.Rail, parts.Dot, parts.RailDot })
+            UiMotions.Default(part, UiDefaultMotions.Picker);
         return picker;
     }
 

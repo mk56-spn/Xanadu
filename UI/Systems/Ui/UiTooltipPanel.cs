@@ -37,6 +37,7 @@ public static class UiTooltipPanel
         ui.End();
         label.AddComponent(new TextStyle(UiTheme.SmallFontSize, UiRole.Text));
         UiLayout.SetHidden(panel, true);
+        UiMotions.Default(panel, UiDefaultMotions.Tooltip);
         return panel;
     }
 

@@ -1,6 +1,7 @@
 using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
 using NUnit.Framework;
+using Xanadu.Core;
 using Xanadu.Core.Timeline;
 using Xanadu.Core.Tweens;
 using Xanadu.Ui.Ecs.Ui;
@@ -47,6 +48,7 @@ public sealed class UiAnimationTests
     public void AskingAgainCarriesOnAndANewValueTurnsFromWhereItIs()
     {
         Entity entity = _store.CreateEntity(new Gauge(), new Rectangle());
+        entity.AddTag<LayoutIgnore>();
 
         UiAnimate.To(entity, Level, 10f, 1f, EasePreset.Linear);
         UiAnimate.To(entity, UiProperties.Size, new Vector2(4, 8), 1f, EasePreset.Linear);
@@ -94,6 +96,35 @@ public sealed class UiAnimationTests
         Assert.That(UiTween.Pose(entity).Opacity, Is.EqualTo(0.5f).Within(0.01f));
         Step(1f);
         Assert.That(UiLayout.IsHidden(entity), Is.False);
+        Assert.That(UiTween.Pose(entity).Opacity, Is.EqualTo(1f));
+    }
+
+    [Test]
+    public void WhatLayoutReadsOnlyAnimatesOutOfTheFlow()
+    {
+        Entity entity = _store.CreateEntity(new Rectangle());
+
+        Assert.That(
+            () => UiAnimate.To(entity, UiProperties.Size, new Vector2(4, 8), 1f),
+            Throws.InvalidOperationException);
+        entity.AddTag<LayoutIgnore>();
+        Assert.That(() => UiAnimate.To(entity, UiProperties.Size, new Vector2(4, 8), 1f), Throws.Nothing);
+    }
+
+    [Test]
+    public void ADefaultMotionPlaysOnLaterShowsOnlyAndCanBeTakenAway()
+    {
+        Entity entity = _store.CreateEntity();
+        UiMotions.Default(entity, UiMotion.Fade(1f));
+        Assert.That(UiTween.Pose(entity).Opacity, Is.EqualTo(1f));
+
+        UiLayout.SetHidden(entity, true);
+        UiLayout.SetHidden(entity, false);
+        Assert.That(UiTween.Pose(entity).Opacity, Is.Zero);
+
+        UiMotions.Still(entity);
+        UiLayout.SetHidden(entity, true);
+        UiLayout.SetHidden(entity, false);
         Assert.That(UiTween.Pose(entity).Opacity, Is.EqualTo(1f));
     }
 

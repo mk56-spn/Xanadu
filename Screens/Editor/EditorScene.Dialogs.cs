@@ -54,6 +54,7 @@ public static class EditorSceneDialogs
             .Main(StackMainAlignment.Center)
             .Cross(StackCrossAlignment.Center)
             .Hidden()
+            .Enters(UiDefaultMotions.Dialog)
             .With(new EditorDialog(kind));
         UiNode panel = scrim.Column()
             .Size(width, height)

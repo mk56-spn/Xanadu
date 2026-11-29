@@ -1,6 +1,7 @@
 using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
 using NUnit.Framework;
+using Xanadu.Core;
 using Xanadu.Core.Keys;
 using Xanadu.Core.Timeline;
 using Xanadu.Core.Tweens;
@@ -25,6 +26,7 @@ public sealed class UiClipTests
         _panel = _store.CreateEntity();
         Entity row = _store.CreateEntity();
         _title = _store.CreateEntity(new EntityName("title"), new Rectangle(new Rect2(-50, -10, 100, 20)));
+        _title.AddTag<LayoutIgnore>();
         _panel.AddChild(row);
         row.AddChild(_title);
     }

@@ -44,8 +44,7 @@ internal abstract class HostApp : Game
     private const TextureFormat TargetFormat = TextureFormat.R8G8B8A8Unorm;
 
     private readonly HostWindowOptions _window;
-    private readonly DateTime _started = DateTime.UtcNow;
-    private DateTime _lastUpdate = DateTime.UtcNow;
+    private readonly HostClock _clock = new();
     private int _frames;
     private bool _screenshotRequested;
     private string? _requestedShot;
@@ -104,8 +103,8 @@ internal abstract class HostApp : Game
     /// <summary>Hands the exe's own root to the UI's frame: run after UI input, before layout. The exe keeps owning it.</summary>
     protected void UseSystems(SystemRoot systems) => _ui!.Run(systems);
 
-    /// <summary>Seconds since the window opened: the TIME effects see.</summary>
-    protected float Seconds => (float)(DateTime.UtcNow - _started).TotalSeconds;
+    /// <summary>The TIME effects see, and UI motion runs on (<see cref="HostClock"/>).</summary>
+    protected float Seconds => _clock.Seconds;
 
     /// <summary>Runs before any instance's base constructor makes the graphics device, which is when the layers must be in place.</summary>
     static HostApp() => HostBeforeDevice.Install();
@@ -318,9 +317,7 @@ internal abstract class HostApp : Game
     {
         // Real time since the last update, as Godot's _Process had: a slow frame
         // drops the catch-up updates (one per tick), so the fixed step would undercount.
-        DateTime now = DateTime.UtcNow;
-        float delta = (float)(now - _lastUpdate).TotalSeconds;
-        _lastUpdate = now;
+        float delta = _clock.Step();
 
         if (_drawnSinceUpdate)
             _autopsy?.BeginFrame();
@@ -333,7 +330,7 @@ internal abstract class HostApp : Game
         FollowWindowSize();
         Pointer.Poll();
         _shaderInput.Poll();
-        float time = (float)(now - _started).TotalSeconds;
+        float time = _clock.Seconds;
         Xanadu.Core.Tweens.ClipClocks.SetSeconds(time);
         BeforeSystems(delta);
         _phases.Lap(HostFramePhases.Phase.Input, ref lap);

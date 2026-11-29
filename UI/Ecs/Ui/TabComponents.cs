@@ -14,4 +14,12 @@ public struct UiTabs(Entity[] buttons, Entity[] bodies, Vector2 bodyCenter, int 
     public Vector2 BodyCenter = bodyCenter;
     public int Selected = selected;
     public bool[] Held = new bool[buttons.Length];
+
+    /// <summary>Puts the strip on <paramref name="strip"/>, its bodies coming in as bodies do (<see cref="UiDefaultMotions.Body"/>).</summary>
+    public static void Attach(Entity strip, UiTabs tabs)
+    {
+        strip.AddComponent(tabs);
+        foreach (Entity body in tabs.Bodies)
+            UiMotions.Default(body, UiDefaultMotions.Body);
+    }
 }

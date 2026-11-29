@@ -37,7 +37,7 @@ public readonly partial struct UiNode
         entity.AddComponent(new UiTabbedPicker([.. tabs], empty));
         list.Entity.OnChanged(() => UiTabbedPickers.Fill(entity));
         UiTabbedPickers.ShowTab(entity, 0);
-        body.Hidden();
+        body.Hidden().Enters(UiDefaultMotions.Body);
         return picker;
     }
 }

@@ -104,9 +104,12 @@ public sealed partial class UiBuilder
     private Entity Body(Entity node, in UiTree state)
     {
         Entity body = UiTreeControl.Body(node);
-        return body.IsNull
-            ? new UiBuilder(_entities, _visuals).Use(node).TreeStack(state.Width)
-            : body;
+        if (!body.IsNull)
+            return body;
+
+        body = new UiBuilder(_entities, _visuals).Use(node).TreeStack(state.Width);
+        UiMotions.Default(body, UiDefaultMotions.Body);
+        return body;
     }
 
     /// <summary>Builds the row, or rebuilds it when its arrow or indent no longer fits.</summary>

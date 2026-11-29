@@ -116,7 +116,7 @@ internal sealed class ShaderGrid
         _tabs.Add((folder, button, grid));
         // The strip's component is its buttons and bodies, so it is made again with every tab.
         int selected = _strip.Entity.TryGetComponent(out UiTabs had) ? had.Selected : 0;
-        _strip.Entity.AddComponent(new UiTabs([.. _tabs.Select(made => made.Button)], [.. _tabs.Select(made => made.Grid.Entity)], Vector2.Zero, selected));
+        UiTabs.Attach(_strip.Entity, new UiTabs([.. _tabs.Select(made => made.Button)], [.. _tabs.Select(made => made.Grid.Entity)], Vector2.Zero, selected));
         return _tabs.Count - 1;
     }
 

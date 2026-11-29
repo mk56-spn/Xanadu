@@ -33,6 +33,28 @@ public readonly record struct UiMotion(
     public static UiMotion Pop(float scale = 0.92f, float seconds = Quick) => new(seconds, Scale: scale);
 }
 
+/// <summary>
+/// How each kind of thing comes in when it is shown. The controls and popups take these when they are built, so a
+/// screen animates nothing itself; <see cref="UiNode.Enters"/> gives one node another, <see cref="UiNode.Still"/> none.
+/// All post-layout. (Toasts have their own pair, being timed.)
+/// </summary>
+public static class UiDefaultMotions
+{
+    public static readonly UiMotion Tooltip = UiMotion.Fade();
+
+    public static readonly UiMotion Menu = UiMotion.Fade();
+
+    /// <summary>A dropdown's list and options, coming out from under the button.</summary>
+    public static readonly UiMotion Dropdown = UiMotion.Slide(new Vector2(0, -8), UiMotion.Quick);
+
+    public static readonly UiMotion Picker = UiMotion.Fade();
+
+    /// <summary>The body of a tab, a fold, a tree branch or a tabbed picker.</summary>
+    public static readonly UiMotion Body = UiMotion.Slide(new Vector2(0, -6), UiMotion.Quick);
+
+    public static readonly UiMotion Dialog = UiMotion.Fade(UiMotion.Normal);
+}
+
 /// <summary>Played every time the node is shown (<see cref="UiLayout.SetHidden(Entity, bool)"/>).</summary>
 public struct UiEnters(UiMotion motion) : IComponent
 {
@@ -92,6 +114,27 @@ public static class UiMotions
         entity.AddComponent(new UiEnters(motion));
         if (!UiLayout.IsHidden(entity))
             Arrive(target, motion);
+    }
+
+    /// <summary>
+    /// Gives a node its kind's motion for the times it is shown later, nothing playing now: a screen being built (or
+    /// rebuilt) doesn't move. A node that has a motion keeps it. Not from inside a query.
+    /// </summary>
+    public static void Default(Entity entity, UiMotion motion)
+    {
+        if (entity.IsNull || entity.HasComponent<UiEnters>())
+            return;
+
+        Watch(entity.Store);
+        UiTween.Target(entity);
+        entity.AddComponent(new UiEnters(motion));
+    }
+
+    /// <summary>Takes away what <see cref="EnterOnShow"/> or <see cref="Default"/> gave, a default included. Not from inside a query.</summary>
+    public static void Still(Entity entity)
+    {
+        entity.RemoveComponent<UiEnters>();
+        Forget(entity);
     }
 
     /// <summary>What a finished leave drops, so the node rests where it belongs when next shown.</summary>

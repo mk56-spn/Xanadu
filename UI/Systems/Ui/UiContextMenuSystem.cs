@@ -48,7 +48,7 @@ public sealed class UiContextMenuSystem : BaseSystem
         _layer = UiNode.Layer(entities, default, UiLayers.ContextMenu, visuals);
         _cover = _layer.Column().Cover().Input();
         _panel = _layer.Panel().Pad(UiMetrics.Space.Xs).Gap(UiMetrics.Space.Xxs).Cross(StackCrossAlignment.Stretch).Input();
-        _layer.Hidden();
+        _layer.Hidden().Enters(UiDefaultMotions.Menu);
     }
 
     /// <summary>The menu's panel, for tests: its children are the entries shown.</summary>

@@ -38,6 +38,8 @@ public sealed partial class UiBuilder
             UiLayout.SetHidden(body, true);
         }
 
+        UiMotions.Default(body, UiDefaultMotions.Body);
+
         section.AddComponent(new UiCollapsible
         {
             Title = title,

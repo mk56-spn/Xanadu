@@ -261,6 +261,7 @@ public sealed partial class UiBuilder(EntityStore entities, IVisualItemFactory v
         list.AddTag<LayoutIgnore>();
         UiLayout.SetHidden(list, true);
         list.AddTag<DropdownListPanel>();
+        UiMotions.Default(list, UiDefaultMotions.Dropdown);
         var optionEntities = new List<Entity>();
         for (int i = 0; i < options.Count; i++)
         {
@@ -273,6 +274,7 @@ public sealed partial class UiBuilder(EntityStore entities, IVisualItemFactory v
                 takesInput: true);
             option.AddTag<LayoutIgnore>();
             UiLayout.SetHidden(option, true);
+            UiMotions.Default(option, UiDefaultMotions.Dropdown);
             option.AddComponent(new TextStyle(
                 UiTheme.FontSize,
                 UiRole.Text));
@@ -281,12 +283,7 @@ public sealed partial class UiBuilder(EntityStore entities, IVisualItemFactory v
             optionEntities.Add(option);
         }
 
-
-        button.AddComponent(new Dropdown(
-            list,
-            selected,
-            new Vector2(width, listHeight),
-            closeOthers));
+        button.AddComponent(new Dropdown(list, selected, new Vector2(width, listHeight), closeOthers));
         return new UiDropdownControl(button, list, optionEntities);
     }
 

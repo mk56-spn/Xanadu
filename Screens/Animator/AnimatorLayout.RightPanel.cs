@@ -153,7 +153,7 @@ public static partial class AnimatorLayout
             menu.End();
         }
 
-        refs.TabStrip.AddComponent(new UiTabs(
+        UiTabs.Attach(refs.TabStrip, new UiTabs(
             refs.TabButtons,
             bodies,
             shell.Properties.Position + shell.Properties.Size / 2));

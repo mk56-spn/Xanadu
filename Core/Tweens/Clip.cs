@@ -32,7 +32,8 @@ public enum ClipShape : byte
 
 /// <summary>
 /// Where each <see cref="ClipClock"/> is now on the CPU. Seconds: the host
-/// writes it once a frame, from the same start as the shader's <c>time</c>.
+/// writes it once a frame, the same number as the shader's <c>time</c> (it
+/// stands still through a hitch, so motion isn't skipped).
 /// Beats: the shader's own <c>beat</c> (<see cref="ShaderClock.Beat"/>), whoever
 /// plays music writes it. One writer each, the same numbers the GPU reads.
 /// </summary>

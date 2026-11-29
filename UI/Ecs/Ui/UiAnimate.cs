@@ -21,8 +21,8 @@ public struct UiEase(UiProperty property, Vector4 from, Vector4 to, Clip clip) :
 }
 
 /// <summary>
-/// Eases real values: the property ends up holding what was asked for, and layout and drawing follow it on the way.
-/// For movement and fades over the top of a node, which leave its values alone, use <see cref="UiTween"/>.
+/// Eases real values: the property ends up holding what was asked for, and drawing follows it on the way. Never
+/// something that moves the layout (<see cref="UiProperty.ReadByLayout"/>). For movement and fades over the top of a node, which leave its values alone, use <see cref="UiTween"/>.
 /// </summary>
 public static class UiAnimate
 {
@@ -34,6 +34,7 @@ public static class UiAnimate
     public static void To<T>(Entity entity, UiProperty<T> property, T value, float seconds, EasePreset ease = EasePreset.CubicOut)
         where T : unmanaged
     {
+        property.RequireAnimatable(entity);
         Vector4 to = UiProperty<T>.Pack(value);
         if (!property.TryRead(entity, out Vector4 now))
             return;
