@@ -30,6 +30,7 @@ internal sealed class EditorTabs : IDisposable
     private const float Cross = 20;
 
     private readonly UiNode _layer;
+    private readonly bool _alone;
     private readonly UiNode _strip;
     private readonly UiNode _scrim;
     private readonly UiNode _dialog;
@@ -40,8 +41,10 @@ internal sealed class EditorTabs : IDisposable
     private EditorQuestion? _question;
 
     /// <param name="column">The code's column: the strip is its first row.</param>
-    public EditorTabs(EntityStore entities, UiNode column)
+    /// <param name="alone">Whether the strip shows while it holds only the shader's own tab.</param>
+    public EditorTabs(EntityStore entities, UiNode column, bool alone)
     {
+        _alone = alone;
         _layer = UiNode.Layer(entities, default, UiLayers.ShaderEditorValues, null, UiStage.Full).Theme(UiThemes.Tools);
         _strip = column.Row().Height(Height).Gap(1).Cross(StackCrossAlignment.Stretch).Fill(column.Roles.Inset);
 
@@ -88,6 +91,7 @@ internal sealed class EditorTabs : IDisposable
         if (shown == _shown)
             return;
         _shown = shown;
+        UiLayout.SetHidden(_strip.Entity, !_alone && tabs.Count == 1);
 
         UiLayout.DeleteChildren(_strip.Entity);
         _tabs.Clear();

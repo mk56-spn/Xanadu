@@ -5,6 +5,7 @@ using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Systems.Input;
 using Xanadu.Ui.Systems.Ui;
 using Position = Xanadu.Core.Position;
+using Rect2 = Xanadu.Core.Maths.Rect2;
 
 namespace Xanadu.Ui.Tests;
 
@@ -25,6 +26,40 @@ public sealed class ScrollSystemTests
 
         Assert.That(pointer.Notches, Is.EqualTo(-1));
         Assert.That(viewport.GetComponent<ScrollOffset>().Value, Is.Zero);
+    }
+
+    [Test]
+    public void AnEditorWithNoViewportAnywhereStillScrolls()
+    {
+        var store = new EntityStore();
+        Entity editor = TextEditors.Create(store, default, new Rect2(400, 200, 300, 200), "a\nb\nc\nd\ne\nf\ng\nh");
+        var pointer = new Pointer { Notches = -1 };
+        var root = new SystemRoot(store);
+        root.Add(new ScrollSystem(pointer, pointer));
+
+        root.Update(new UpdateTick(1f / 60f, 0));
+
+        Assert.That(pointer.Notches, Is.Zero);
+        Assert.That(editor.GetComponent<TextEditor>().Layout.Scroll, Is.EqualTo(3));
+    }
+
+    [TestCase(40, 0, TestName = "ALongEditorInAPageTakesTheWheelItself")]
+    [TestCase(3, 48, TestName = "AnEditorWhoseTextFitsLeavesTheWheelToItsPage")]
+    public void AnEditorInsideAScrollingPage(int lines, int pageScrolls)
+    {
+        var store = new EntityStore();
+        Entity page = store.CreateEntity(new ScrollOffset(), new Laid(),
+            new PointerIn { Shows = true, Fraction = new Vector2(0.5f, 0.5f) });
+        Entity editor = TextEditors.Create(store, default, new Rect2(400, 200, 300, 200), string.Join('\n', new string[lines]));
+        page.AddChild(editor);
+        var pointer = new Pointer { Notches = -1 };
+        var root = new SystemRoot(store);
+        root.Add(new ScrollSystem(pointer, pointer));
+
+        root.Update(new UpdateTick(1f / 60f, 0));
+
+        Assert.That(page.GetComponent<ScrollOffset>().Value, Is.EqualTo(pageScrolls));
+        Assert.That(editor.GetComponent<TextEditor>().Layout.Scroll, Is.EqualTo(pageScrolls == 0 ? 3 : 0));
     }
 
     private sealed class Pointer : IPointerInputSource, IWheelSource

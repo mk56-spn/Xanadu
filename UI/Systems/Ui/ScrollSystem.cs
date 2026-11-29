@@ -6,8 +6,10 @@ using Xanadu.Ui.Systems.Input;
 namespace Xanadu.Ui.Systems.Ui;
 
 /// <summary>
-/// Scrolls the ECS viewport or pooled list (<see cref="UiList"/>) under the
-/// pointer. It takes the wheel only when there is one, leaving the notches for
+/// The one reader of the wheel over UI: scrolls the ECS viewport, pooled list
+/// (<see cref="UiList"/>) or text editor under the pointer, the one on the
+/// topmost layer and, on that layer, the innermost: an editor in a scrolling
+/// page scrolls itself, not the page. It takes the wheel only when there is one, leaving the notches for
 /// the host's own wheel behaviour otherwise. A viewport's offset is held to its
 /// content (layout hangs the content by it, on the GPU); lists are fitted to
 /// their viewports each frame, so a resize shows more or fewer rows.
@@ -16,6 +18,12 @@ public sealed partial class ScrollSystem(
     IPointerInputSource? pointerSource = null,
     IWheelSource? wheel = null) : QuerySystem<ScrollOffset, Laid>
 {
+    private const int EditorLinesPerNotch = 3;
+
+    private ArchetypeQuery<TextEditor>? _editors;
+
+    private ArchetypeQuery<TextEditor> Editors => _editors ??= Query.Store.Query<TextEditor>();
+
     protected override void OnUpdate()
     {
         if (pointerSource is not null && wheel is { Notches: not 0 })
@@ -23,9 +31,12 @@ public sealed partial class ScrollSystem(
             var topmost = new Topmost(Query.Store, pointerSource.Read().Position);
             topmost = Query.EachEntity(topmost);
             topmost = Lists.EachEntity(topmost);
+            topmost = Editors.EachEntity(topmost);
             Entity target = topmost.Target;
             if (!target.IsNull && target.HasComponent<UiList>())
                 Scroll(target, wheel.TakeWheel());
+            else if (!target.IsNull && target.HasComponent<TextEditor>())
+                Scroll(target.GetComponent<TextEditor>(), wheel.TakeWheel());
             else if (!target.IsNull)
                 target.GetComponent<ScrollOffset>().Value -= wheel.TakeWheel() * 48f;
         }
@@ -33,6 +44,9 @@ public sealed partial class ScrollSystem(
         Query.EachEntity(new HoldOffsets(Query.Store));
         SettleLists();
     }
+
+    private static void Scroll(in TextEditor editor, int notches) =>
+        editor.Layout.Scroll = editor.Layout.Folds(editor.Buffer).Step(editor.Layout.Scroll, -notches * EditorLinesPerNotch, editor.Buffer.Lines.Count);
 
     /// <summary>The z index of the layer a viewport draws on, so the topmost one takes the wheel.</summary>
     private static int LayerZ(Entity entity)
@@ -45,19 +59,65 @@ public sealed partial class ScrollSystem(
         return int.MinValue;
     }
 
-    /// <summary>The viewport or list under the pointer on the topmost layer.</summary>
-    private struct Topmost(EntityStore store, Vector2 pointer) : IEachEntity<ScrollOffset, Laid>, IEachEntity<UiList, Laid>
+    private static bool IsInside(Entity entity, Entity other)
+    {
+        for (entity = entity.Parent; !entity.IsNull; entity = entity.Parent)
+        {
+            if (entity == other)
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>What takes the wheel under the pointer.</summary>
+    private struct Topmost(EntityStore store, Vector2 pointer) : IEachEntity<ScrollOffset, Laid>, IEachEntity<UiList, Laid>, IEachEntity<TextEditor>
     {
         public Entity Target;
 
-        public void Execute(ref ScrollOffset view, ref Laid laid, int id) => Consider(id);
+        public void Execute(ref ScrollOffset view, ref Laid laid, int id) => ConsiderNode(store.GetEntityById(id));
 
-        public void Execute(ref UiList list, ref Laid laid, int id) => Consider(id);
+        public void Execute(ref UiList list, ref Laid laid, int id) => ConsiderNode(store.GetEntityById(id));
 
-        private void Consider(int id)
+        /// <summary>
+        /// An editor is under the pointer when its text is and so is every viewport it scrolls in (none of it is cut
+        /// away there). One whose text fits leaves the wheel to the page it sits in, when there is one.
+        /// </summary>
+        public void Execute(ref TextEditor editor, int id)
         {
+            if (!editor.Layout.Area.HasPoint(pointer))
+                return;
+
             Entity entity = store.GetEntityById(id);
-            if (PointerIn.IsOver(entity, pointer) && (Target.IsNull || LayerZ(entity) > LayerZ(Target)))
+            bool inPage = false;
+            for (Entity above = entity.Parent; !above.IsNull; above = above.Parent)
+            {
+                if (!above.HasComponent<ScrollOffset>())
+                    continue;
+                if (!PointerIn.IsOver(above, pointer))
+                    return;
+                inPage = true;
+            }
+
+            if (!inPage || editor.Layout.Scroll > 0 || editor.Buffer.Lines.Count > editor.Layout.VisibleRows)
+                Consider(entity);
+        }
+
+        private void ConsiderNode(Entity entity)
+        {
+            if (PointerIn.IsOver(entity, pointer))
+                Consider(entity);
+        }
+
+        private void Consider(Entity entity)
+        {
+            if (Target.IsNull)
+            {
+                Target = entity;
+                return;
+            }
+
+            int z = LayerZ(entity), taken = LayerZ(Target);
+            if (z > taken || (z == taken && IsInside(entity, Target)))
                 Target = entity;
         }
     }

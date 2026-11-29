@@ -18,13 +18,12 @@ namespace Xanadu.Ui.Systems.Ui;
 /// and presses first. A press in the gutter of a block, or on a folded one's pill, folds or opens it, as do
 /// Ctrl+Shift+[ and ] for the block round the caret; Up, Down, the page keys and the wheel step over folded blocks.
 /// </summary>
-public sealed class TextEditorInputSystem(IPointerInputSource pointer, IKeyboardState keyboard, IWheelSource? wheel = null) : QuerySystem<TextEditor>
+public sealed class TextEditorInputSystem(IPointerInputSource pointer, IKeyboardState keyboard) : QuerySystem<TextEditor>
 {
     /// <summary>A second click on the same place within this long selects the word.</summary>
     private const float DoubleClick = 0.4f;
 
     /// <summary>Lines one wheel notch scrolls.</summary>
-    private const int WheelLines = 3;
 
     private static readonly Key[] Repeating =
     [
@@ -44,7 +43,6 @@ public sealed class TextEditorInputSystem(IPointerInputSource pointer, IKeyboard
     private readonly IPointerInputSource _pointer = pointer;
     private DeliveredPress _press;
     private readonly IKeyboardState _keyboard = keyboard;
-    private readonly IWheelSource? _wheel = wheel;
     private readonly HeldKeys _keys = new(keyboard, Watched);
 
     private bool _wasSecondary;
@@ -185,7 +183,6 @@ public sealed class TextEditorInputSystem(IPointerInputSource pointer, IKeyboard
                 }
             }
 
-            Scroll(ref editor, input);
             return true;
         }
         else if (editor.Dragging && layout.Hit(buffer, input.Position, dragging: true) is { } to)
@@ -197,7 +194,6 @@ public sealed class TextEditorInputSystem(IPointerInputSource pointer, IKeyboard
                 buffer.Place(to.Line, to.Column, extend: true);
         }
 
-        Scroll(ref editor, input);
         return null;
     }
 
@@ -215,16 +211,6 @@ public sealed class TextEditorInputSystem(IPointerInputSource pointer, IKeyboard
         buffer.Reindent(hit.Line, wanted);
         buffer.Place(hit.Line, wanted);
         return true;
-    }
-
-    private void Scroll(ref TextEditor editor, PointerInput input)
-    {
-        TextEditorLayout layout = editor.Layout;
-        if (_wheel is { Notches: not 0 } && layout.Area.HasPoint(input.Position))
-        {
-            int notches = _wheel.TakeWheel();
-            layout.Scroll = layout.Folds(editor.Buffer).Step(layout.Scroll, -notches * WheelLines, editor.Buffer.Lines.Count);
-        }
     }
 
     private void Keys(ref TextEditor editor, float delta, ref bool breaksRun, ref bool stepped, ref bool refused)

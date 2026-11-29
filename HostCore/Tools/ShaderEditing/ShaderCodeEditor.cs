@@ -17,9 +17,9 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// <summary>
 /// The owner's laid-out slots the editor lives in: the code's column (the tab strip and the
 /// code go in it), the bar under it, the preview, the column under the preview (the clips,
-/// problems, values and key guide go in it) and the divider between.
+/// problems, values and key guide go in it) and the divider between. Without <c>Files</c> no row of files is shown, nor tabs for a lone text.
 /// </summary>
-internal readonly record struct ShaderEditorSlots(UiNode Code, UiNode Bar, UiNode Preview, UiNode Side, UiNode Divider);
+internal readonly record struct ShaderEditorSlots(UiNode Code, UiNode Bar, UiNode Preview, UiNode Side, UiNode Divider, bool Files = true);
 
 /// <summary>
 /// Slang code being edited with its preview: the text (a UI text editor), its
@@ -140,9 +140,9 @@ internal sealed partial class ShaderCodeEditor : IDisposable
 
         // The code's column: the files (a stack's), the tab strip, then the code taking the rest.
         slots.Code.Cross(StackCrossAlignment.Stretch);
-        if (stack is not null)
+        if (stack is not null && slots.Files)
             _fileStrip = new FileStrip(slots.Code);
-        _strip = new EditorTabs(entities, slots.Code);
+        _strip = new EditorTabs(entities, slots.Code, alone: slots.Files);
         _code = slots.Code.Column().Grow();
         _graph = new StackGraphView(slots.Code);
         // Under the preview: the clips, then the rest on the column's own background.

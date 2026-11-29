@@ -54,7 +54,7 @@ public sealed class UiRoot : SystemRoot, IDisposable
             visuals,
             screen,
             tooltips: tooltips),
-            new TextEditorInputSystem(pointer, keyboard ?? HostPlatform.Keyboard, wheel),
+            new TextEditorInputSystem(pointer, keyboard ?? HostPlatform.Keyboard),
             new BoardInputSystem(pointer, keyboard ?? HostPlatform.Keyboard, wheel)
         };
         Add(input);

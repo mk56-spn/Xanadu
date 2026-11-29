@@ -83,7 +83,7 @@ internal sealed class SlottedShaderEditors : IDisposable
 
         Handle item = CanvasServer.Current.CreateItem();
         CanvasServer.Current.SetParent(item, node.GetComponent<VisualItem>().Value);
-        var slot = new Slot(node, new ShaderEditorSlots(codeSlot, bar, preview, under, divider), item);
+        var slot = new Slot(node, new ShaderEditorSlots(codeSlot, bar, preview, under, divider, Files: false), item);
         _slots.Add(slot);
         return slot;
     }
