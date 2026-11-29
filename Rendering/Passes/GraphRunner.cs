@@ -75,6 +75,7 @@ internal sealed class GraphRunner(GraphicsDevice device, CanvasFrame frame, Fram
     /// <summary>Starts the frame: last frame's images go back, nothing is taken yet.</summary>
     public void Begin()
     {
+        ListAddresses.Forget();
         _images.Begin(frame.Number);
         _sets.Clear();
         _materialSets.Clear();

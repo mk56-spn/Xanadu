@@ -13,14 +13,29 @@ internal unsafe struct ListAddresses
 {
     private fixed ulong _at[ListReach.MaxLists];
 
-    /// <summary>The addresses of <paramref name="buffers"/> now: asked each time, as SDL may have moved one since.</summary>
+    // The last set asked for. A stack's passes come one after another on the same buffers, and asking the device
+    // layer for each of them again cost more than the rest of recording the pass.
+    private static readonly Buffer?[] Asked = new Buffer?[ListReach.MaxLists];
+    private static ListAddresses _last;
+    private static int _asked = -1;
+
+    /// <summary>At the start of a frame: SDL may have moved a buffer since the last one, so ask again.</summary>
+    public static void Forget() => _asked = -1;
+
     private static ListAddresses Of(Buffer[]? buffers)
     {
+        int count = Math.Min(buffers?.Length ?? 0, ListReach.MaxLists);
+        bool same = count == _asked;
+        for (int k = 0; same && k < count; k++)
+            same = ReferenceEquals(Asked[k], buffers![k]);
+        if (same)
+            return _last;
+
         var addresses = new ListAddresses();
-        if (buffers is not null)
-            for (int k = 0; k < buffers.Length && k < ListReach.MaxLists; k++)
-                addresses._at[k] = DeviceLayer.Address(buffers[k]);
-        return addresses;
+        for (int k = 0; k < count; k++)
+            addresses._at[k] = DeviceLayer.Address(Asked[k] = buffers![k]);
+        _asked = count;
+        return _last = addresses;
     }
 
     /// <summary>Pushes the lists' addresses for a compute stage that reaches them.</summary>
