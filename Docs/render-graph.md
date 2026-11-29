@@ -549,6 +549,24 @@ overlay pick, editor view bar and panels, shader tool tabs and problems, animato
 the CPU is geometry inside a control's own drawing: the text editor's rows, board boxes, the HUD layout editor, the
 animator's viewport and bones, labs and autopsy stages.
 
+### What moves next (agreed task, 2026-11-29)
+
+The CPU builds the tree and shapes text; the GPU does everything after, and the CPU hears typed events back. The test:
+someone with only the slang graph, handed shaped text, can build a UI like the game's. No stage may cost frame time
+(docs page 2 before stage 1: frame 0.397 ms, canvas stack 0.057).
+
+1. **Input on the graph** (built): `xanadu.input`, written by `UI/Systems/Input/ShaderInput.cs`, sent only when it moves.
+2. **Shaped text on the graph:** a stack names its strings, the host shapes them once into a glyph list, and the library
+   draws a run from the glyph pages, so any draw writes in the UI's fonts.
+3. **Press, hover, click in the canvas:** the hit pass keeps the held row per tree on the GPU and reports counts (never
+   one-frame flags: reports skip frames). `InputSystem` becomes those answers turned into tags and signals; its
+   wait-for-the-answer edge queue goes.
+4. **Controls as systems:** toggle, slider, value field, colour drag and picker, tabs, collapsible, dropdown: value and
+   drag live in columns, the look follows the same frame, changes are reported.
+5. **Scrolling and motion:** wheel and drag scroll, pill glide, tooltip delay, spinners, tweens.
+6. **Drawing the CPU still records:** wheel, gradient, shape, bar graph, connector, grip.
+7. **The text editor and board:** caret, selection and picking on the GPU; edits of a string stay CPU (shaping).
+
 ## Timelines on the GPU
 
 Every custom-drawn control gets its own stack that draws it and answers the pointer. The timeline that three tools

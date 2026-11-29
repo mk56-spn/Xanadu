@@ -14,5 +14,7 @@ public sealed class RhythmGlobalsSetUp
         RhythmGlobals.Declare();
         // The host's font field (Rendering/Text/ShaderFont.cs): the name is enough to compile against.
         ShaderGlobals.Declare("fontField", sizeof(uint));
+        // The host's input (HostCore/Input/HostShaderInput.cs).
+        ShaderGlobals.Declare("inputFrame", 48);
     }
 }

@@ -66,7 +66,7 @@ for (int i = first; i < args.Length; i++)
 
     if (tab == DevToolsApp.AutopsyTab && (arg == "--dump" || arg.StartsWith("--dump=", StringComparison.Ordinal)))
     {
-        HostApp.UseGameRoots();
+        HostRoots.Use();
         string? under = Array.Find(args, a => a.StartsWith("--under=", StringComparison.Ordinal))?["--under=".Length..];
         AutopsyDump.Print(arg.Length > "--dump=".Length ? arg["--dump=".Length..] : null, under);
         return;
@@ -74,7 +74,7 @@ for (int i = first; i < args.Length; i++)
 
     if (tab == DevToolsApp.ClockTab && (arg == "--dump" || arg.StartsWith("--dump=", StringComparison.Ordinal)))
     {
-        HostApp.UseGameRoots();
+        HostRoots.Use();
         ClockDump.Print(arg.Length > "--dump=".Length ? double.Parse(arg["--dump=".Length..], System.Globalization.CultureInfo.InvariantCulture) : 5);
         return;
     }

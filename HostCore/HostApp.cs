@@ -15,6 +15,7 @@ using Xanadu.Slang;
 using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Systems;
 using Xanadu.Ui.Systems.Canvas;
+using Xanadu.Ui.Systems.Input;
 using Xanadu.Ui.Systems.Ui;
 using Xanadu.Ui.Terminal;
 using Color = Xanadu.Core.Maths.Color;
@@ -66,6 +67,7 @@ internal abstract class HostApp : Game
     protected HostText Text { get; }
     protected HostKeyboard Keyboard { get; }
     protected HostPointer Pointer { get; }
+    private readonly ShaderInput _shaderInput;
     protected HostTextInput TextInput { get; }
     protected HostFps Fps { get; } = new();
 
@@ -119,7 +121,7 @@ internal abstract class HostApp : Game
         DeviceLayer.Announce();
         Target = Texture.Create2D(GraphicsDevice, "frame", Width, Height, TargetFormat,
             TextureUsageFlags.ColorTarget | TextureUsageFlags.Sampler);
-        UseGameRoots();
+        HostRoots.Use();
         HostWindowIcon.Apply(MainWindow.Handle);
         // The window is up from here: everything below loads behind the splash.
         _splash = new HostSplash(GraphicsDevice, MainWindow);
@@ -144,6 +146,8 @@ internal abstract class HostApp : Game
         {
             Scale = new Vector2((float)Width / window.Width, (float)Height / window.Height),
         };
+        _shaderInput = new ShaderInput(Pointer, Pointer, Keyboard);
+        _shaderInput.Declare();
         HostPlatform.Use(Canvas, () => new HostRectCanvas(Text), Keyboard, new CanvasServerItemFactory(loadsAssets: true), Fps);
         HostPlatform.Particles = Renderer.Particles;
         HostPlatform.GpuMemory = _gpuMemory;
@@ -308,18 +312,6 @@ internal abstract class HostApp : Game
         return display is null || display->refresh_rate < 1 ? 60 : (int)MathF.Round(display->refresh_rate);
     }
 
-    /// <summary>Points the game folder and user:// where every host exe has them; for a command that runs without a window.</summary>
-    internal static void UseGameRoots() => GamePaths.UseRoots(FindGameFolder(), GamePaths.UserFolder("xanadu"));
-
-    /// <summary>The game folder: the one holding <see cref="GamePaths.RootMarker"/>, above the exe.</summary>
-    private static string FindGameFolder()
-    {
-        for (DirectoryInfo? folder = new(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (GamePaths.IsGameFolder(folder.FullName) && Directory.Exists(Path.Combine(folder.FullName, "Assets", "Shaders")))
-                return folder.FullName;
-        throw new InvalidOperationException($"Could not find the game folder ({GamePaths.RootMarker}) above " + AppContext.BaseDirectory);
-    }
-
     protected override void Step() { }
 
     protected override void Update(TimeSpan step)
@@ -340,6 +332,7 @@ internal abstract class HostApp : Game
         HostKeys.Poll(this, Inputs.Keyboard, TextInput.Claimed);
         FollowWindowSize();
         Pointer.Poll();
+        _shaderInput.Poll();
         float time = (float)(now - _started).TotalSeconds;
         Xanadu.Core.Tweens.ClipClocks.SetSeconds(time);
         BeforeSystems(delta);

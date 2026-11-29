@@ -6,7 +6,7 @@
 570 Core/Maths/Transform2D.cs
 1951 Core/Maths/VectorExtensions.cs
 570 Drawers/Animator/AnimatorPreviewDrawSystem.cs
-510 HostCore/HostApp.cs
+503 HostCore/HostApp.cs
 432 HostCore/Tools/ShaderEditing/ClipTimeline.cs
 560 HostCore/Tools/ShaderEditing/ShaderCodeEditor.cs
 534 HostCore/Tools/ShaderEditing/SlangEditorHost.cs

@@ -1594,6 +1594,24 @@ chart) the same way anyone would.
   the editor's stand-ins fill them.
 - Read-only everywhere. A global with nothing written yet reads as zeros.
 
+### The mouse and keyboard: `xanadu.input`
+
+Part of `import xanadu;`, read by any pass, deform or shade. Places are target pixels.
+
+| | |
+|---|---|
+| `cursor.at`, `cursor.pressedAt` | where the pointer is, and where the last press went down |
+| `cursor.held(b)`, `cursor.pressed(b)`, `cursor.released(b)` | `buttons.left`, `right`, `middle`: down now, or this frame's edges |
+| `cursor.within(rect)`, `cursor.pressedOn(rect)` | over a `Rect` now; the last press went down in it |
+| `cursor.wheel` | this frame's notches, positive up |
+| `keyboard.held(KeyCode.A)`, `keyboard.pressed(…)` | letters, digits, arrows, Space, Enter, Escape, Tab, editing keys |
+| `keyboard.shift`, `ctrl`, `alt` | |
+
+A list keeps its values from frame to frame, so a pass that answers these is a control
+(`Lab/gpu_controls`: a button, switch, slider and scroll list with no C#; open it with
+`--post=Lab/gpu_controls`). A click is `released` while `within` and `pressedOn`; a drag starts with
+`pressed` and `pressedOn` and ends when the button is no longer `held`.
+
 ## 20. Pools: things the GPU keeps
 
 An effect draws pixels and forgets them. A STEP brick (`step.slang`) keeps a
