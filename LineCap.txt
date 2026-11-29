@@ -9,7 +9,7 @@
 510 HostCore/HostApp.cs
 432 HostCore/Tools/ShaderEditing/ClipTimeline.cs
 560 HostCore/Tools/ShaderEditing/ShaderCodeEditor.cs
-570 HostCore/Tools/ShaderEditing/SlangEditorHost.cs
+534 HostCore/Tools/ShaderEditing/SlangEditorHost.cs
 413 Logic/Animator/AnimatorTimeline.cs
 546 Logic/Animator/Commands/AnimatorEditing.cs
 435 Logic/Animator/Commands/AnimatorKeyCommands.cs

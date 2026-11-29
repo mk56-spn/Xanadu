@@ -50,9 +50,8 @@ public static partial class SlangUnused
         foreach (string other in elsewhere ?? [])
             foreach (Match word in Regex.Matches(Regex.Replace(other, @"/\*.*?\*/|//[^\n]*", " ", RegexOptions.Singleline), @"[A-Za-z_]\w*"))
                 named.Add(word.Value);
-        string text = string.Join('\n', lines);
-        string code = Regex.Replace(text, @"/\*.*?\*/|//[^\n]*|""(?:[^""\\\n]|\\.)*""",
-            m => Regex.Replace(m.Value, @"[^\n]", " "), RegexOptions.Singleline);
+        var names = new SlangNames(lines);
+        string code = names.Code;
         int[] depth = Depths(code);
         var structs = new List<(string Name, int Open, int End)>();
         foreach (Match match in Struct().Matches(code))
@@ -73,7 +72,6 @@ public static partial class SlangUnused
             candidates.Add((match.Groups[1].Index, match.Groups[1].Value, true));
 
         var found = new List<Faded>();
-        var names = new SlangNames(lines);
         var seen = new HashSet<int>();
         foreach ((int at, string name, bool initialised) in candidates.OrderBy(c => c.At))
         {

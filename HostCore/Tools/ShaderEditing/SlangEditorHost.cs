@@ -47,9 +47,6 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
     /// <summary>How much of its colour a name that does nothing keeps, the rest being the background.</summary>
     private const float FadedStrength = 0.4f;
 
-    /// <summary>How much of its owner's colour a bracket takes, the rest being the background: dimmer than the name, so the name leads.</summary>
-    private const float BracketStrength = 0.7f;
-
     private static readonly Color ErrorLine = new(0.94f, 0.27f, 0.27f, 0.12f);
     private static readonly Color WarningLine = new(0.98f, 0.75f, 0.14f, 0.10f);
 
@@ -77,7 +74,12 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
     public bool ReadOnly { get; set; }
 
     /// <summary>Drops what was worked out for the text, after another text was put in the editor.</summary>
-    public void Forget() => (_rename, _fadedVersion) = (null, -1);
+    public void Forget()
+    {
+        _rename = null;
+        _analysis.Forget();
+        _brackets.Forget();
+    }
 
     /// <summary>A rename under way: the name as it was, as it is now, and its places (the caret's one first).</summary>
     private sealed class Renaming(string original, List<(int Line, int Column)> places)
@@ -94,9 +96,6 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
 
     /// <summary>Ends a rename where it stands (undo moved the text under it).</summary>
     public void StopRename() => _rename = null;
-
-    /// <summary>This frame's bracket colours by line, column.</summary>
-    private readonly Dictionary<(int Line, int Column), Color> _brackets = [];
 
     /// <summary>What Slang and the lint found, by 1-based line; the first on a line is the one shown.</summary>
     public IReadOnlyList<SlangProblem> Problems
@@ -128,24 +127,22 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
     private int _version;
 
     /// <summary>Problems or conversions swapped for a new list, a rename begun, typed or ended, the library's names read.</summary>
-    public int Version => HashCode.Combine(_version, hints.Version, _rename, _rename?.Name, ReadOnly);
+    public int Version => HashCode.Combine(_version, hints.Version, _rename, _rename?.Name, ReadOnly, _analysis.Landed);
 
     /// <summary>The inlay in front of a float3 taken as a colour, read as the cast it stands for.</summary>
     private const string ConversionLabel = "(colour)";
 
     /// <summary>The names that do nothing, found again whenever the text changes.</summary>
-    public IReadOnlyList<Faded> Faded => _faded;
+    public IReadOnlyList<Faded> Faded => _analysis.Faded;
 
-    private List<Faded> _faded = [];
-    private List<LoopIndex> _loopIndexes = [];
-    private Dictionary<string, System.Numerics.Vector4> _declaredColours = [];
-    private SlangDeclared _declared = SlangDeclared.None;
-    private int _fadedVersion = -1;
+    private readonly EditorAnalysis _analysis = new();
+    private readonly EditorBrackets _brackets = new();
+
 
     /// <summary>Why the name at a place is faded, or null when it isn't.</summary>
     public string? FadedAt(int line, int column)
     {
-        foreach (Faded faded in _faded)
+        foreach (Faded faded in _analysis.Faded)
         {
             if (faded.Line == line && faded.Column <= column && column < faded.Column + faded.Length)
                 return faded.Reason;
@@ -154,43 +151,14 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
         return null;
     }
 
-    private List<Token> Tokens(string line) => SlangSyntax.Tokens(line, hints.Types, hints.Namespaces, hints.Aliases, hints.Attributes, _declared, hints);
-    private List<Token> Tokens(TextBuffer buffer, int line) => _declared.Mark(line, Tokens(buffer.Lines[line]));
+    private List<Token> Tokens(string line) => SlangSyntax.Tokens(line, hints.Types, hints.Namespaces, hints.Aliases, hints.Attributes, _analysis.Declared, hints);
+    private List<Token> Tokens(TextBuffer buffer, int line) => _analysis.Declared.Mark(line, Tokens(buffer.Lines[line]));
 
     public void Prepare(TextBuffer buffer, List<TextCell> boxed)
     {
-        _brackets.Clear();
         FollowRename(buffer, boxed);
-        if (_fadedVersion != buffer.Version)
-        {
-            _fadedVersion = buffer.Version;
-            List<string> elsewhere = [.. Elsewhere?.Invoke() ?? []];
-            (_faded, _declared) = (SlangUnused.Find(buffer.Lines, elsewhere), SlangDeclared.Find(buffer.Lines, elsewhere));
-            _loopIndexes = SlangLoops.Find(buffer.Lines);
-            _declaredColours = SlangColours.Declared(buffer.Lines);
-        }
-
-        List<Bracket> brackets = SlangBrackets.Find(buffer.Lines, line => Tokens(buffer, line));
-
-        // The bracket just after the caret, else the one just before it.
-        int active = brackets.FindIndex(b => b.Line == buffer.Line && b.Column == buffer.Column);
-        if (active < 0)
-            active = brackets.FindIndex(b => b.Line == buffer.Line && b.Column == buffer.Column - 1);
-        int partner = active >= 0 ? brackets[active].Partner : -1;
-
-        for (int i = 0; i < brackets.Count; i++)
-        {
-            Bracket bracket = brackets[i];
-            Color full = !bracket.Matched ? UiRole.Bad : bracket.Owner is { } owner ? SlangTokenColours.Of(owner) : UiCodeRole.Plain;
-            bool lit = bracket.Matched && (i == active || i == partner);
-            _brackets[(bracket.Line, bracket.Column)] = lit || !bracket.Matched ? full : UiPaint.Faded(full, BracketStrength);
-        }
-
-        if (partner >= 0)
-        {
-            boxed.Add(new TextCell(brackets[active].Line, brackets[active].Column));
-            boxed.Add(new TextCell(brackets[partner].Line, brackets[partner].Column));
-        }
+        _analysis.Follow(buffer, Elsewhere);
+        _brackets.Prepare(buffer, HashCode.Combine(hints.Version, _analysis.Landed), line => Tokens(buffer, line), boxed);
     }
 
     public void Decorate(TextBuffer buffer, int line, TextLineDecor decor)
@@ -213,7 +181,7 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
                 colours[c] = entry;
         }
 
-        foreach (LoopIndex index in _loopIndexes)
+        foreach (LoopIndex index in _analysis.Loops)
         {
             if (index.Line != line)
                 continue;
@@ -233,7 +201,7 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
                 colours[c] = Channels[text[c]];
         }
 
-        foreach (Faded faded in _faded)
+        foreach (Faded faded in _analysis.Faded)
         {
             if (faded.Line != line)
                 continue;
@@ -241,11 +209,7 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
                 colours[c] = UiPaint.Faded(colours[c] ?? UiCodeRole.Plain, FadedStrength);
         }
 
-        for (int c = 0; c < text.Length; c++)
-        {
-            if (_brackets.TryGetValue((line, c), out Color bracket))
-                colours[c] = bracket;
-        }
+        _brackets.Colour(line, colours);
 
         for (int start = 0; start < text.Length;)
         {
@@ -265,7 +229,7 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
                 && string.CompareOrdinal(text, place.Column, covered, 0, covered.Length) == 0)
                 decor.Inlays.Add(new TextInlay(place.Column, ConversionLabel));
         }
-        foreach (ColourUse use in colourConstants.In(text, _declaredColours))
+        foreach (ColourUse use in colourConstants.In(text, _analysis.Colours))
             decor.Inlays.Add(TextInlay.ColourSwatch(use.Column, new Color(use.Colour.X, use.Colour.Y, use.Colour.Z, use.Colour.W)));
         // Swatches go in front of a name, hints in front of an argument: at one column the swatch sits nearer the text.
         decor.Inlays.Sort((a, b) => a.Column != b.Column ? a.Column.CompareTo(b.Column) : (a.Swatch is null ? 0 : 1).CompareTo(b.Swatch is null ? 0 : 1));
