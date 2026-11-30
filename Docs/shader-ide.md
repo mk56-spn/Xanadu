@@ -344,7 +344,8 @@ and F are the payoff. G unlocks the engine stacks. H and I make it an editor you
 - **D1. Yes:** the shell is a container spec in `Xanadu.Ui.Tree`; the animator and level editor can move onto it
   later.
 - **D2.** Every boundary drags, editor groups split side by side (see "Splits and drags").
-- **D3. Open:** fixtures in Slang plus captures from the exe ("Inputs" above), waiting on the user.
+- **D3. Fixtures** in Slang (`[Fixture]` schedules). Captures from the exe were explained; the user said "use a
+  fixture", so build fixtures first and ask before building captures.
 - **D4. Anything needed,** reusable in `UI/` unless it only makes sense for the IDE. Reusable: shell spec, footer dock,
   split pane and draggable dividers, editor groups with tab drags, explorer tree with drag to move and in-place
   rename, filter box, find bar on the text editor, fuzzy list (palette, go to), gutter marks and inlays from the
@@ -353,6 +354,58 @@ and F are the payoff. G unlocks the engine stacks. H and I make it an editor you
 - **D5.** The IDE is a library the game can host; the tool exe is a thin window (see "Where it lives").
 - **D6.** The `debug` library is shaped for the game: compiled out unless the game's debug switch is on. Not verified
   in-game yet; just never made hard.
+
+## Progress (2026-11-30)
+
+**Stage A, done** (commits fc5feb69, 1d2681c6, 7a066294, e199c7a8), each built and shot:
+
+- **Shell:** `UI/Ecs/Ui/Tree/Shell.cs` (spec: Header, Strip, Left, Centre, Right, Footer; `…Region` / `…Split`
+  nodes). Splits: `UiSplit` + `UiSplitSystem` + `Split` spec (`UI/Ecs/Ui/SplitComponents.cs`, `UiNode.Split.cs`),
+  tests `UI/Tests/UiSplitSystemTests.cs`. The animator and level editor still use the old rect `EditorShell.Compute`.
+- **Tool layout:** `Tools/Shaders/ShaderToolLayout.cs` (header: path, saved note, GRAPH/TRIANGLES/UV/REVERT/SAVE;
+  strip: EX explorer, BR browse grid; left: explorer; centre: code + status bar; right: preview + side column).
+  The preview keeps 16:9 in `ShaderToolApp.FitPreview`. Tool buttons are `ToolCommand`s, the grid's `GridCommand`s.
+- **Explorer:** `HostCore/Tools/ShaderEditing/WorkspaceExplorer.cs`, signals in `WorkspaceSignals.cs` (queued by the
+  app, acted on in `Tick`). Disk: `IShaderStackStore` (`Slang/ShaderStacks.cs`) implemented by
+  `Storage/Shaders/ShaderStackStore.cs`, installed by `GameFiles.Install`. `Tools/Shaders/StackShelf.cs` keeps
+  stacks, grid cards and unsaved edits in step.
+- **No pointer reading:** UI `PointerAt` (+ `PointerAtSystem`) for hover/preview; tabs, question box and problem rows
+  are `UiCommand`s. No RS0030 pragma left in `Tools/Shaders` or `HostCore/Tools/ShaderEditing`.
+- **Views side by side:** `EditorGroup` (one text view: editor, tabs, completion, hover, menu, question) and
+  `EditorGroups` (one or two in a row with a split; SPLIT, Ctrl+\, `--split`, CLOSE). `ShaderCodeEditor` is the
+  session (texts, compile, preview, values, clips, problems).
+- **Line cap:** `ShaderCodeEditor`, `SlangEditorHost` (→ `InPlaceRename`, `BraceIndent`), `ClipTimeline`
+  (→ `ClipClock`) all under 400, out of `LineCap.txt`.
+
+**Stage A, left** (not done):
+
+- Documents, folders and stacks as ECS entities (still C# objects: `Tab`, `StackShelf`); the explorer drives a
+  string-id `UiBuilder.Tree`.
+- Explorer: drag to move (`MovePlace` is handled by the app, nothing emits it yet), the library and DocShaders roots,
+  a placeholder in the filter field, a right-click that targets the row under the pointer (menus sit on row labels).
+- Kept per user: panel sizes, open stack and tabs (needs a Storage-owned binary file).
+- Footer region unused; problems still under the preview.
+- Presses (explorer rows and menus, tabs, problem rows, SPLIT/CLOSE) are on the standard `UiCommand` path but were
+  never clicked through by eye; the visual-test harness only drives game scenes.
+
+**Stage B, started** (8b9a8aad, built, **not yet seen**): `StackGraph.DrawsFrame`; `ShaderCodeEditor.Shape` and
+`SquareShown` hide the square, expand button, stale note and handles for stacks that draw nothing (first compile
+decides, later ones only grow it back). First check: open a compute-only stack (a copy of
+`Lab/flood_rounds/build.slang` alone in a folder, `--open=<folder>`) and shoot it. Then the rest of B as planned
+(resources, inspector, selection; kind tags incl. `Hosted` from `BuildBuffer.Host`).
+
+**Noticed, not from this work:** at frame 200 of a `--shot` run, `Learn/tour_clips` shows no clip rows and
+`Lab/fountain` no particles, in the tool before these changes too.
+
+## Task list (added by the user, not yet planned into stages)
+
+- **Un-hardcode the colours.** The IDE's own colours (syntax, chrome, explorer tints, file roles, lanes) come from
+  one place the user can change, not constants in the code (`SlangEditorHost.Channels` / `LoopIndexes` /
+  `ErrorLine` / `WarningLine`, `ClipTimeline.LaneColours`, `FileStrip` categories, …).
+- **An IDE settings menu** listing each "thing" with its colour, editable there (the settings button in the
+  shell's header; values kept per user through Storage).
+- **Hovering a stack in the explorer tree shows its cached image** (the grid's still / thumbnail) when it is an
+  image (drawing) shader.
 
 ## Out of scope for this week
 
