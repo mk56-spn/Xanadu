@@ -401,10 +401,10 @@ Every constructor in §4 and every row of §6 gets its tag lines; `Docs/shaders.
 - **Loops.** A shape inside `for (i …)` has one site and many instances (K1). Dragging an instance edits the
   expression in a way that moves *that* instance: the term that doesn't depend on `i` by default, the `i`
   coefficient with Shift (spacing the whole row out). The ghosts show the whole row moving live.
-- **Time and clips.** A value that depends on `time` or a clip: the drag edits the base value by default (the
-  motion keeps playing round it). With **KEY** on in the strip, it writes a key on the clip at the playhead
-  (`xanadu.anim`, shown on CLIPS); a value with no clip yet gets one made (`clip.at(…)` with two keys) on the
-  first keyed drag. The motion path draws as a dotted trail of the placement over the clip's length, and its key
+- **Time and clips.** A value that depends on `time` or a clip has two drags, each its own key binding (user,
+  11-30: "make bindings for both"): **edit the base** (the motion keeps playing round it) and **write a key** on
+  the clip at the playhead (`xanadu.anim`, shown on CLIPS); a value with no clip yet gets one made (`clip.at(…)` with
+  two keys) on the first keyed drag. A KEY toggle in the strip swaps which of the two a plain drag does. The motion path draws as a dotted trail of the placement over the clip's length, and its key
   points drag in place.
 
 #### K4. Selection and gestures
@@ -428,7 +428,7 @@ Every constructor in §4 and every row of §6 gets its tag lines; `Docs/shaders.
 
 #### K5. Making shapes from the canvas
 
-- **SHAPES palette:** a strip (tool strip entry, or the preview's left edge) of every library shape as an icon,
+- **SHAPES palette:** a column along the preview's left edge (decided 11-30) of every library shape as an icon,
   drawn by a stack from the library's own SDFs, so a new library shape is in the palette with no icon to draw.
 - **Draw to create:** pick a shape, drag on the preview: a box from corner to corner, a circle from centre out, a
   line end to end, a star by centre then radius. On release the code gains
@@ -504,13 +504,15 @@ The same machinery, tags and sites, extended once K1–K9 stand:
   `[Draw]` copies).
 - **3D (later):** `xanadu.mesh` and `xanadu.march` objects with a move / turn / scale gizmo in the scene's camera.
 
-#### K: open questions for the user
+#### K: decisions (11-30)
 
-1. Where created shapes go: after the caret's statement (proposed) or always at the end of the painting?
-2. Created names: kind + number (`box2`, proposed) or ask for a name on creation?
-3. Steps turned off: commented out in place (proposed) or removed and remembered by the IDE?
-4. KEY (drag writes a clip key) on by default for animated values, or base value by default (proposed)?
-5. The SHAPES palette on the tool strip as a panel, or as a column along the preview's left edge?
+1. **Created shapes go after the caret's statement** (the proposal, user said take it).
+2. **Created names are kind + number** (`box2`), renamed afterwards with F2 (the proposal, user said take it).
+3. **Turning a step off: open.** Asked again in plainer words: when you switch a step off in the step strip
+   (say REPEAT on a star), does it stay in the code as a comment (`/*.repeated(8, 140)*/`, so turning it back on
+   restores exactly what was written), or vanish from the code with the IDE remembering it until the stack closes?
+4. **Both drags for animated values, each its own key binding** (see K3, time and clips).
+5. **The palette is a column** along the preview's left edge.
 
 ## Stages
 
