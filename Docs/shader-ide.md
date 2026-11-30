@@ -577,9 +577,15 @@ spread (5/643), the square empty since the shade is past the stop):
 - **`Engine/timeline/fixture.slang`** (`forty`): grid lines, keys of each shape (some outlined), four bands with speed
   curves (one running back), step bands, bars (one outlined, one edge grip), gradients, two polygons, a playhead, and
   the keys as pickables.
-- **Left in G:** `Engine/canvas`. Its draws take their copy ranges from the renderer's jobs and place in screen pixels,
-  and its rows need the level tables the renderer builds (`ResidentLevels`, `LevelParents`), so a fixture alone
-  doesn't run it in the preview; captures (D3, ask first) are the other way in.
+- **Draws the host decides** (`Slang/FixtureDraws.cs`): `ordered.copies = 9;` gives a draw its copies (the renderer's
+  job ranges otherwise); `ordered.screen = float2(640, 360);` says the draw places in a screen that size, which the IDE
+  fits onto the preview item by wrapping the draw's vertex function (`xanaduFixtured_<draw>`) and its shade (which
+  sees `i.pixel` back in that screen, so clip rects and cuts made in it still hold). The stack's own code is untouched.
+- **`Engine/canvas/fixture.slang`** (`smallTree`, seen 11-30): one resident tree of 8 rows as ResidentRows,
+  ResidentLevels and LevelParents would send it: a clipping column panel holding a header row of three buttons, a
+  gradient bar, a disc and a bar; level tables, child order, entries, one piece and one mount; the pointer on the middle
+  button. Runs the fast layout path, resolve, expand and both draws; `hits` reads (rank 3 + 1) << 16 | slot 3.
+- **Left in G:** captures (D3: ask first), and a canvas fixture taking the large path (more than 512 rows, grids).
 
 **Run toggle** (11-30, the user's ask: "it should feel like a shader editor"): PAUSE is a square button whose face is a
 stack, `Assets/Shaders/Ui/run_toggle`: a triangle SDF while paused, two bar SDFs while running, their distances

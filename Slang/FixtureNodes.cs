@@ -12,7 +12,8 @@ public sealed record StackFixture(string Name, IReadOnlyList<(string List, strin
 /// Fixtures (Docs/shader-ide.md "Inputs: fixtures and captures"): a hosted stack's inputs written in Slang, so the IDE
 /// runs it with no host. A <c>fixture.slang</c> (or <c>fixture_*.slang</c>) in the stack holds
 /// <c>[Fixture(list: n, …)] void name() { … }</c> schedules: uniform assignments (<c>markCount = 40;</c>) and calls of
-/// the file's own <c>[Pass]</c>es that fill the <c>[Host]</c> lists. When the IDE asks for one (<see cref="Ask"/>),
+/// the file's own <c>[Pass]</c>es that fill the <c>[Host]</c> lists, and what the host would say about the draws
+/// (<see cref="FixtureDraws"/>). When the IDE asks for one (<see cref="Ask"/>),
 /// every <c>[Host]</c> list becomes a <c>[Cached]</c> one, sized as the fixture says (1 when it doesn't say and the host
 /// would size it), a list the host only sizes takes the fixture's size, its assignments become the uniforms' defaults and its calls run at the start of <c>graph()</c>,
 /// where the cache rule (Docs/render-graph.md "Caches") runs them only when stale. Unasked, the fixture files are
@@ -62,7 +63,7 @@ public static partial class FixtureNodes
             spans.Add((fixture.Start, fixture.End, ""));
 
         // Its body, assignments taken out: they set the uniforms' defaults instead.
-        string body = code[(picked.Body.Start + 1)..(picked.Body.End - 1)];
+        string body = FixtureDraws.Take(code, code[(picked.Body.Start + 1)..(picked.Body.End - 1)], picked.Start, spans, out string generated);
         Dictionary<string, Match> uniforms = Uniform().Matches(code).ToDictionary(m => m.Groups["name"].Value, m => m, System.StringComparer.Ordinal);
         var defaults = new Dictionary<string, string>(System.StringComparer.Ordinal);
         body = Assignment().Replace(body, assignment =>
@@ -107,7 +108,7 @@ public static partial class FixtureNodes
         if (picked.Sizes.FirstOrDefault(s => !sized.Contains(s.List)) is { List: { } unknown })
             throw new BuildProblem(picked.Start, $"the fixture {picked.Name} sizes {unknown}, which isn't a list the host sizes or fills.");
 
-        return BuildText.Replaced(source, spans);
+        return BuildText.Replaced(source, spans) + generated;
     }
 
     private static bool InAny(int at, Fixture fixture) => at >= fixture.Start && at < fixture.End;

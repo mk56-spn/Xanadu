@@ -80,6 +80,19 @@ public sealed class FixtureNodeTests
         Assert.Throws<BuildProblem>(() => FixtureNodes.Lower(FixtureNodes.Ask(HostedStack(Fixture.Replace("made: 8", "maed: 8")), "eight")));
 
     [Test]
+    public void TheCanvasRunsFromItsTreeWithItsDrawsSaid()
+    {
+        string folder = Path.Combine(Path.GetDirectoryName(ShippedLibrary.Path)!, "Engine/canvas");
+        string source = FixtureNodes.Ask(ShaderStack.Compose("Engine/canvas", ShaderStack.Read(folder)), "smallTree");
+        CompiledShader compiled = SlangShaders.CompileEffectBody("canvas", source);
+        StackBuild build = compiled.Build!.Shape;
+        Assert.That(build.Buffers.Where(b => b.Host), Is.Empty);
+        Assert.That(build.Buffers.Single(b => b.Name == "placed").Count, Is.EqualTo(9));
+        Assert.That(compiled.Params.Single(p => p.Name == "rowCount").Default.X, Is.EqualTo(8));
+        Assert.That(FixtureNodes.Lower(source), Does.Contain("ItemVertex xanaduFixtured_ordered(").And.Contain("copies: 9"));
+    }
+
+    [Test]
     public void LinesStayPut()
     {
         string source = FixtureNodes.Ask(Timeline(), "forty");
