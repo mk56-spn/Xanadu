@@ -113,6 +113,7 @@ internal sealed class GraphRunner(GraphicsDevice device, CanvasFrame frame, Fram
                 _staleBuffers.Add(material);
             // A particle mesh borrows the effect's shade only: its graph runs for the material's own items.
             bool item = step.Kind == StepKind.Effect;
+            using GpuScope stackScope = plan.Nodes.Count > 0 ? commands.Scope(GpuTimes.StackScope(material.Shader)) : default;
             foreach (GraphNode node in plan.Nodes)
             {
                 // A draw counted on the GPU takes its count once a frame, wherever it draws, after the passes before it.
@@ -142,7 +143,8 @@ internal sealed class GraphRunner(GraphicsDevice device, CanvasFrame frame, Fram
         GraphResources.Turn(kept.Value, build);
         if (kept is { Reports: not null })
             _reporting.Add(material);
-        _compute.Hosted(commands, effect, kept.Value, plan, material, Dt(material), Time(material));
+        using (commands.Scope(GpuTimes.StackScope(material.Shader)))
+            _compute.Hosted(commands, effect, kept.Value, plan, material, Dt(material), Time(material));
         return kept.Value.Buffers;
     }
 
@@ -175,6 +177,7 @@ internal sealed class GraphRunner(GraphicsDevice device, CanvasFrame frame, Fram
     public void MidFrame(CommandBuffer commands, GraphPlan plan, CanvasEffect effect, Step step, int s)
     {
         BuildBuffers? kept = null;
+        using GpuScope stackScope = step.Material is { } mat ? commands.Scope(GpuTimes.StackScope(mat.Shader)) : default;
         foreach (GraphNode node in plan.Nodes)
         {
             if (node.Place == NodePlace.MidFrame)

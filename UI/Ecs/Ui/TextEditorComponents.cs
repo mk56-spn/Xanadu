@@ -105,11 +105,15 @@ public sealed class TextLineDecor
 
     public TextLineMark? Mark;
 
+    /// <summary>Optional right-aligned annotation on the line (e.g. GPU pass time or cycle count).</summary>
+    public (string Text, Color Colour)? RightNote;
+
     public void Clear()
     {
         Runs.Clear();
         Inlays.Clear();
         Mark = null;
+        RightNote = null;
     }
 }
 

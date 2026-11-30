@@ -73,4 +73,10 @@ internal interface IEditorPreview : IDisposable
 
     /// <summary>The preview's own GPU passes, before the canvas draws.</summary>
     void Render(MoonWorks.Graphics.CommandBuffer commands) { }
+
+    /// <summary>The material currently shown, for reading <c>[Reported]</c> buffers and setting watch windows.</summary>
+    Xanadu.Ui.Systems.Canvas.CanvasMaterial? Material => null;
+
+    /// <summary>Sets the buffer and image names whose watch copy passes are compiled into the stack.</summary>
+    void UseWatches(string[] buffers, string? image) { }
 }

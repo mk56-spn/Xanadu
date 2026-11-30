@@ -17,12 +17,13 @@ public sealed class BoardBox
     public int Category;
     public string Flag = "";
     public FlagTone FlagTone;
+    public Color? Heat;
 
     public bool Labelled => Kind.Length > 0 || Value.Length > 0;
 
     public BoardBox Clone() => new()
     {
-        Id = Id, Rect = Rect, Text = Text, Kind = Kind, Value = Value, Category = Category, Flag = Flag, FlagTone = FlagTone,
+        Id = Id, Rect = Rect, Text = Text, Kind = Kind, Value = Value, Category = Category, Flag = Flag, FlagTone = FlagTone, Heat = Heat,
     };
 }
 

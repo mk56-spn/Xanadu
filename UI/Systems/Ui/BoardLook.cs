@@ -39,6 +39,7 @@ internal static class BoardLook
             look.Add(box.Category);
             look.Add(box.Flag);
             look.Add(box.FlagTone);
+            look.Add(box.Heat);
         }
 
         foreach (BoardLink link in board.Links)

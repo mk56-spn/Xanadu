@@ -59,11 +59,30 @@ internal static unsafe class GpuTimes
     private static long _lastPrint = Environment.TickCount64;
     private static bool _warned, _print;
     private static readonly List<(int Depth, string Name, double Ms)> FrameRanges = [];
+    private static readonly List<GpuRangeSample> FrameSamples = [];
+
+    /// <summary>One debug group's timing and (on counted frames) fragment/compute invocation counts.</summary>
+    public readonly record struct GpuRangeSample(int Depth, string Name, double Ms, ulong Fragments, ulong Threads, bool Counted);
 
     /// <summary>One frame's groups once the GPU has run them: the frame number from its "frame N" group, then each group (depth 1 is the frame) in recording order.</summary>
     public delegate void FrameHandler(long number, ReadOnlySpan<(int Depth, string Name, double Ms)> ranges);
 
+    /// <summary>Per-frame callback with both timings and invocation counts, for the shader IDE.</summary>
+    public delegate void SampleHandler(long number, ReadOnlySpan<GpuRangeSample> ranges);
+
     public static FrameHandler? FrameTimed { get; set; }
+
+    public static SampleHandler? FrameSampled { get; set; }
+
+    /// <summary>Mean GPU clock in MHz over recent polls (0 when unavailable).</summary>
+    public static double MeanMHz => GpuClocks.MeanMHz;
+
+    /// <summary>Short path for a stack's GPU scope name (strips <c>Assets/Shaders/</c>).</summary>
+    public static string ShortPath(string path) =>
+        path.StartsWith("Assets/Shaders/", StringComparison.Ordinal) ? path["Assets/Shaders/".Length..] : path;
+
+    /// <summary>Debug-group name wrapping a stack's graph passes.</summary>
+    public static string StackScope(string path) => "stack " + ShortPath(path);
 
     /// <summary>The name of a frame's outer group; <see cref="FrameTimed"/> gets the number back.</summary>
     public static string FrameName(long number) => FramePrefix + number.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -105,7 +124,7 @@ internal static unsafe class GpuTimes
     {
         if (!Enabled)
             return;
-        if (_print)
+        if (_print || FrameSampled is not null)
             GpuClocks.Sample();
 
         if (_active() == 0)
@@ -179,6 +198,7 @@ internal static unsafe class GpuTimes
         if (!counted)
             _frames++;
         FrameRanges.Clear();
+        FrameSamples.Clear();
         for (int i = start; i < end; i++)
         {
             ref Range range = ref ranges[i];
@@ -186,7 +206,10 @@ internal static unsafe class GpuTimes
                 continue;
             int depth = Math.Min(range.Depth, Names.Length - 1);
             Names[depth] = depth == 1 ? "frame" : Name(ref range);
-            FrameRanges.Add((depth, Names[depth], range.DurationNs / 1e6));
+            double ms = range.DurationNs / 1e6;
+            FrameRanges.Add((depth, Names[depth], ms));
+            if (FrameSampled is not null)
+                FrameSamples.Add(new GpuRangeSample(depth, Names[depth], ms, range.Fragments, range.Threads, counted));
             string key = string.Join(" / ", Names, 1, depth);
             if (!Totals.TryGetValue(key, out Total? total))
             {
@@ -208,6 +231,7 @@ internal static unsafe class GpuTimes
 
         if (!counted)
             FrameTimed?.Invoke(number, CollectionsMarshal.AsSpan(FrameRanges));
+        FrameSampled?.Invoke(number, CollectionsMarshal.AsSpan(FrameSamples));
     }
 
     private static string Name(ref Range range)

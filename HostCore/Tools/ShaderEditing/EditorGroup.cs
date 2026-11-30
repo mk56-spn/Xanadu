@@ -15,7 +15,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// One view of the code in a session (<see cref="ShaderCodeEditor"/>): a UI text editor, the strip of its open
 /// texts over it, and its completion list, hover box, right-click menu and question box. Its first tab is always a
 /// text of the shader (the one text, or one of the stack's files); the tabs after it are library modules gone to
-/// (F12, Ctrl+click), read-only until the first try at an edit is answered yes. A session has one group, or two side
+/// (Ctrl+B, Ctrl+click), read-only until the first try at an edit is answered yes. A session has one group, or two side
 /// by side; the texts are the session's, so a file open in both is one text.
 /// </summary>
 internal sealed class EditorGroup : IDisposable
@@ -27,6 +27,7 @@ internal sealed class EditorGroup : IDisposable
     private readonly EditorTabs _strip;
     private readonly CompletionPopup _popup;
     private readonly HoverPopup _hover;
+    private readonly UsagesPopup _usages;
 
     /// <summary>The open texts, in the order they were opened beside each other: the shader's files, library modules, generated texts.</summary>
     private readonly List<Tab> _tabs = [];
@@ -58,8 +59,11 @@ internal sealed class EditorGroup : IDisposable
         IRectCanvas canvas = HostPlatform.NewCanvas();
         _hover = new HoverPopup(canvas, Child(parent), code) { Elsewhere = Others };
         _popup = new CompletionPopup(canvas, Child(parent), code) { Elsewhere = Others };
-        _host = new SlangEditorHost(hints, colours, _popup) {
-            Save = Save, GoElsewhere = GoElsewhere, Elsewhere = Others,
+        _usages = new UsagesPopup(canvas, Child(parent), code);
+        _host = new SlangEditorHost(hints, colours, _popup, _usages) {
+            Ide = new SlangIdeActions(Save, GoElsewhere, _session.RecordJump, _session.NextProblem, SwitchTab, CloseCurrentTab, _session.Navigate,
+                buffer => _usages.OpenAt(_session.FileTabs, Shown, buffer), JumpToUsage),
+            Elsewhere = Others,
             EntryColours = ShaderStack.Roles.SelectMany(role => ShaderStack.Entries(role).Select(name => (name, role)))
                 .ToDictionary(entry => entry.name, entry => StackFileLooks.Colour(entry.role)),
         };
@@ -106,14 +110,27 @@ internal sealed class EditorGroup : IDisposable
     /// <summary>Gives the code the keys.</summary>
     public void Focus() => _editor.AddTag<TextEditorFocused>();
 
-    /// <summary>The name at the caret isn't declared in the open text: another of the stack's files, else the library's, opened next frame.</summary>
+    /// <summary>Switches back to the shader's own code tab (leaving a generated tab such as SPIR-V).</summary>
+    public void ShowMain() => OpenFile(_main);
+
+    private bool SwitchTab(int delta) { if (_tabs.Count <= 1) return false; Show((_open + delta + _tabs.Count) % _tabs.Count); return true; }
+
+    private bool CloseCurrentTab() { if (_tabs.Count <= 1) return false; Close(_open); return true; }
+
     private bool GoElsewhere(TextBuffer buffer)
     {
-        if (_session.GoToStackFile(this, buffer))
-            return true;
-        LibraryPlace? found = _session.Library.Find(buffer);
-        _goTo = found ?? _goTo;
-        return found is not null;
+        if (_session.GoToStackFile(this, buffer)) return true;
+        if (_session.Library.Find(buffer) is not { } found) return false;
+        _session.RecordJump(); _goTo = found; return true;
+    }
+
+    private void JumpToUsage(UsageEntry entry)
+    {
+        _session.RecordJump();
+        if (entry.Tab != Shown) OpenFile(entry.Tab);
+        ref TextEditor editor = ref _editor.GetComponent<TextEditor>();
+        editor.Buffer.Place(entry.Line, entry.Column);
+        editor.Layout.Scroll = Math.Max(0, entry.Line - editor.Layout.VisibleRows / 3);
     }
 
     /// <summary>Shows a text of the shader: its tab if open here, else a new one beside the shown tab.</summary>
@@ -216,11 +233,10 @@ internal sealed class EditorGroup : IDisposable
         Load(_tabs[index]);
     }
 
-    /// <summary>Keeps where the open tab was scrolled to, as the editor leaves it.</summary>
     private void Leave()
     {
         ref TextEditor editor = ref _editor.GetComponent<TextEditor>();
-        _popup.Dismiss(editor.Buffer);
+        _popup.Dismiss(editor.Buffer); _usages.Dismiss();
         _tabs[_open].Scroll = editor.Layout.Scroll;
     }
 
@@ -237,19 +253,12 @@ internal sealed class EditorGroup : IDisposable
         _host.Forget();
     }
 
-    /// <summary>
-    /// Closes a tab while another stays, asking first when a library module has unsaved changes. A stack file's edits stay
-    /// with the session: closing its tab only stops showing it.
-    /// </summary>
     private void Close(int index)
     {
-        if (_tabs.Count <= 1 || index < 0 || index >= _tabs.Count)
-            return;
+        if (_tabs.Count <= 1 || index < 0 || index >= _tabs.Count) return;
         Tab tab = _tabs[index];
-        if (tab.Dirty)
-            _strip.Question = new EditorQuestion($"Close {tab.Label}?", "Its unsaved changes will be lost.", "DISCARD", () => Remove(_tabs.IndexOf(tab)));
-        else
-            Remove(index);
+        if (tab.Dirty) _strip.Question = new EditorQuestion($"Close {tab.Label}?", "Its unsaved changes will be lost.", "DISCARD", () => Remove(_tabs.IndexOf(tab)));
+        else Remove(index);
     }
 
     /// <summary>Takes a tab away; when it was shown, the one before it (or after, for the first) shows.</summary>
@@ -314,13 +323,10 @@ internal sealed class EditorGroup : IDisposable
         CanvasServer.Current.SetVisible(_editor.GetComponent<TextEditor>().Item, !hidden);
     }
 
-    /// <summary>The boxes follow the code's laid box.</summary>
     public void Follow()
     {
         Rect2 code = UiLayout.Box(_code.Entity);
-        _hover.Bounds = code;
-        _popup.Bounds = code;
-        _strip.Code = code;
+        _hover.Bounds = _popup.Bounds = _usages.Bounds = _strip.Code = code;
     }
 
     /// <summary>
@@ -361,28 +367,22 @@ internal sealed class EditorGroup : IDisposable
         TextEditorFrame did = editor.Frame;
         _host.Problems = OnMain ? Main.Problems : [];
         _host.ColourConversions = OnMain ? Main.Conversions : [];
-        if (did.SteppedHistory)
-        {
-            _popup.Dismiss(buffer);
-            _host.StopRename();
-        }
+        if (did.SteppedHistory) { _popup.Dismiss(buffer); _usages.Dismiss(); _host.StopRename(); }
+        if (UsagesPopup.StartOpen && PreviewHandles.StartCaret is null) { UsagesPopup.StartOpen = false; _host.ShowUsages(buffer); }
+        _usages.Follow(buffer);
+        if (_host.IsRenaming && _popup.Open) _popup.Dismiss(buffer);
+        else if (!_host.IsRenaming && !_usages.Open && library.Ready is { } offered) _popup.Follow(buffer, offered, edited: did.Edited && !did.SteppedHistory);
 
-        if (_host.IsRenaming && _popup.Open)
-            _popup.Dismiss(buffer);
-        else if (!_host.IsRenaming && library.Ready is { } offered)
-            _popup.Follow(buffer, offered, edited: did.Edited && !did.SteppedHistory);
-
-        // The pointer as the UI sees it, in the code's space (and past its box: the place carries on in a straight line).
         PointerAt at = _code.Entity.GetComponent<PointerAt>();
         Vector2 mouse = at.In(UiLayout.Box(_code.Entity));
         if (library.Ready is { } known)
-            _hover.Follow(buffer, known, _host.FadedAt, !_popup.Open && !at.Held && !did.Edited ? editor.Layout.Under(buffer, mouse) : null, mouse, delta);
+            _hover.Follow(buffer, known, _host.FadedAt, !_popup.Open && !_usages.Open && !at.Held && !did.Edited ? editor.Layout.Under(buffer, mouse) : null, mouse, delta);
     }
 
     public void Draw()
     {
-        _hover.Draw();
-        _popup.Draw(_editor.GetComponent<TextEditor>().Layout.CaretRect);
+        Rect2? caret = _editor.GetComponent<TextEditor>().Layout.CaretRect;
+        _hover.Draw(); _popup.Draw(caret); _usages.Draw(caret);
         _strip.Draw([.. _tabs.Select(tab => new TabLook(tab.Label, tab.Dirty, tab.ReadOnly, _tabs.Count > 1, tab.Generated))], _open);
     }
 

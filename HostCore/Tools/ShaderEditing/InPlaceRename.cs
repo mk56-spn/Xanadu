@@ -7,7 +7,7 @@ using Xanadu.Ui.Editing;
 namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
-/// F2's rename in place: every place of a name the code declares is boxed and typing into the caret's one changes
+/// Shift+F6's rename in place: every place of a name the code declares is boxed and typing into the caret's one changes
 /// them all. It ends when the caret leaves the name, or when another place stops holding it (an undo).
 /// </summary>
 internal sealed class InPlaceRename

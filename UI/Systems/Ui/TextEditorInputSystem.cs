@@ -8,42 +8,27 @@ using Xanadu.Ui.Systems.Input;
 namespace Xanadu.Ui.Systems.Ui;
 
 /// <summary>
-/// Edits the focused <see cref="TextEditor"/>: typing, the caret keys (repeating
-/// when held), Shift to select, Ctrl+A/C/X/V, Ctrl+Z/Y (and Ctrl+Shift+Z) for
-/// undo, Enter keeping the indent, Tab to the next indent step; Esc, F2, F12 and
-/// Ctrl+S go only to the owner. The pointer works
-/// on every editor: a press focuses the one it lands in (and unfocuses the rest),
-/// a click places the caret (with Ctrl, the owner may then go somewhere), a double click selects a word, a drag selects, and
-/// the wheel scrolls. The owner hears keys, typing
-/// and presses first. A press in the gutter of a block, or on a folded one's pill, folds or opens it, as do
-/// Ctrl+Shift+[ and ] for the block round the caret; Up, Down, the page keys and the wheel step over folded blocks.
+/// Edits the focused <see cref="TextEditor"/> with Rider-matching shortcuts: typing, the caret keys (repeating
+/// when held), Shift to select, Ctrl+A/C/X/V (whole-line copy/cut with no selection), Ctrl+Z/Ctrl+Shift+Z for
+/// undo/redo, Ctrl+Y delete line, Ctrl+D duplicate, Alt+Shift+Up/Down move lines, Shift+Enter / Ctrl+Alt+Enter
+/// new line below/above, Ctrl+W / Ctrl+Shift+W extend/shrink selection, Ctrl+Shift+J join lines, Ctrl+Shift+U
+/// toggle case, Ctrl+Alt+L reformat, Ctrl+/ and Ctrl+Shift+/ comments, Ctrl+-/= and Ctrl+Shift+-/= folding,
+/// Ctrl+[/] block bounds, Ctrl+Home/End file bounds, Enter keeping the indent, Tab to the next indent step;
+/// Esc, F2/Shift+F2, Ctrl+F4, Shift+F6, Ctrl+B, Ctrl+Shift+M, Ctrl+Space, Alt+Enter, Alt/Ctrl+Alt+Left/Right and
+/// Ctrl+S go to the owner. The pointer works on every editor: a press focuses the one it lands in (and unfocuses
+/// the rest), a click places the caret (with Ctrl, the owner may then go somewhere), a double click selects a word,
+/// a drag selects, and the wheel scrolls. The owner hears keys, typing and presses first.
 /// </summary>
 public sealed class TextEditorInputSystem(IPointerInputSource pointer, IKeyboardState keyboard) : QuerySystem<TextEditor>
 {
     /// <summary>A second click on the same place within this long selects the word.</summary>
     private const float DoubleClick = 0.4f;
 
-    /// <summary>Lines one wheel notch scrolls.</summary>
-
-    private static readonly Key[] Repeating =
-    [
-        Key.Left, Key.Right, Key.Up, Key.Down, Key.Pageup, Key.Pagedown,
-        Key.Backspace, Key.Delete, Key.Enter, Key.KpEnter, Key.Tab,
-    ];
-
-    private static readonly Key[] Watched =
-    [
-        .. Repeating, Key.Home, Key.End, Key.Escape, Key.F2, Key.F12, Key.A, Key.C, Key.S, Key.V, Key.X, Key.Y, Key.Z, Key.Slash, Key.KpDivide,
-        Key.Bracketleft, Key.Bracketright,
-    ];
-
-    /// <summary>Keys the editor itself does nothing with, passed to its owner once per press.</summary>
-    private static readonly Key[] OwnersOnly = [Key.Escape, Key.F2, Key.F12];
-
     private readonly IPointerInputSource _pointer = pointer;
     private DeliveredPress _press;
     private readonly IKeyboardState _keyboard = keyboard;
-    private readonly HeldKeys _keys = new(keyboard, Watched);
+    private readonly HeldKeys _keys = new(keyboard, TextEditorShortcuts.Watched);
+    private readonly TextSelectionStack _selections = new();
 
     private bool _wasSecondary;
     private bool _claimed;
@@ -219,25 +204,22 @@ public sealed class TextEditorInputSystem(IPointerInputSource pointer, IKeyboard
         Entity owner = editor.Layout.Editor;
         bool ctrl = _keyboard.IsPressed(Key.Ctrl) || _keyboard.IsPressed(Key.Meta);
         bool shift = _keyboard.IsPressed(Key.Shift);
+        bool alt = _keyboard.IsPressed(Key.Alt);
         ITextEntry entry = HostPlatform.TextEntry;
         string typed = entry.Claimed ? entry.TakeTyped() : "";
 
-        // Ctrl+Shift+[ folds the block round the caret, ] opens it; a read-only text folds too.
-        if (ctrl && shift && (_keys.Pressed.Contains(Key.Bracketleft) || _keys.Pressed.Contains(Key.Bracketright))
-            && editor.Layout.Folds(buffer) is var folds && folds.BlockAt(buffer.Line) is var block and >= 0
-            && folds.IsFolded(block) != _keys.Pressed.Contains(Key.Bracketleft))
-            editor.Layout.ToggleFold(buffer, block);
+        TextEditorShortcuts.HandleNavigation(editor, _keys, _selections, ctrl, shift, alt);
 
         if (editor.ReadOnly)
         {
-            ReadOnlyKeys(ref editor, delta, typed, ctrl, shift, ref refused);
+            ReadOnlyKeys(ref editor, delta, typed, ctrl, shift, alt, ref refused);
             return;
         }
 
-        // Undo and redo take the whole frame, so nothing else edits around them.
-        if (ctrl && (_keys.Pressed.Contains(Key.Z) || _keys.Pressed.Contains(Key.Y)))
+        // Undo (Ctrl+Z) and redo (Ctrl+Shift+Z) take the whole frame, so nothing else edits around them.
+        if (ctrl && !alt && _keys.Pressed.Contains(Key.Z))
         {
-            if (_keys.Pressed.Contains(Key.Z) && !shift)
+            if (!shift)
                 editor.History.Undo();
             else
                 editor.History.Redo();
@@ -248,135 +230,82 @@ public sealed class TextEditorInputSystem(IPointerInputSource pointer, IKeyboard
         // Anything typed over a selection replaces it: its own step, not part of a run.
         breaksRun = buffer.HasSelection;
 
-        if (typed.Length > 0 && !ctrl && !owner.Asks(new TextTyped(buffer, typed)))
+        if (typed.Length > 0 && !ctrl && !alt && !owner.Asks(new TextTyped(buffer, typed)))
             buffer.Insert(typed);
-        if (ctrl && _keys.Pressed.Contains(Key.A))
+        if (ctrl && !shift && !alt && _keys.Pressed.Contains(Key.A))
             buffer.SelectAll();
-        if (ctrl && (_keys.Pressed.Contains(Key.C) || _keys.Pressed.Contains(Key.X)) && buffer.HasSelection)
+        if (ctrl && !shift && !alt && (_keys.Pressed.Contains(Key.C) || _keys.Pressed.Contains(Key.X)))
         {
-            entry.Clipboard = buffer.SelectedText;
-            if (_keys.Pressed.Contains(Key.X))
+            bool cut = _keys.Pressed.Contains(Key.X);
+            if (buffer.HasSelection)
             {
-                buffer.DeleteSelection();
-                breaksRun = true;
+                entry.Clipboard = buffer.SelectedText;
+                if (cut)
+                {
+                    buffer.DeleteSelection();
+                    breaksRun = true;
+                }
+            }
+            else
+            {
+                entry.Clipboard = buffer.CopyOrCutLine(cut);
+                if (cut)
+                    breaksRun = true;
             }
         }
 
-        // Ctrl+/: comment the lines out, or back in, when the text has line comments.
-        if (ctrl && (_keys.Pressed.Contains(Key.Slash) || _keys.Pressed.Contains(Key.KpDivide)) && editor.LineComment is { Length: > 0 } marker)
-        {
-            buffer.ToggleComment(marker);
-            breaksRun = true;
-        }
-
-        if (ctrl && _keys.Pressed.Contains(Key.V) && entry.Clipboard is { Length: > 0 } clip)
+        if (ctrl && !shift && !alt && _keys.Pressed.Contains(Key.V) && entry.Clipboard is { Length: > 0 } clip)
         {
             buffer.Insert(clip);
             breaksRun = true;
         }
 
-        // Saving is the owner's: the editor only holds text.
-        if (ctrl && _keys.Pressed.Contains(Key.S))
-            breaksRun |= owner.Asks(new TextKey(buffer, Key.S, shift, ctrl));
+        breaksRun |= TextEditorShortcuts.HandleEditShortcuts(editor, _keys, ctrl, shift, alt);
+        breaksRun |= TextEditorShortcuts.ForwardOwnerNavigation(owner, buffer, _keys, ctrl, shift, alt);
+        breaksRun |= TextEditorShortcuts.ForwardOwnerEdit(owner, buffer, _keys, ctrl, shift, alt);
 
-        // Keys only an owner has a use for (F2: rename, F12: go to a declaration in a code editor).
-        foreach (Key key in OwnersOnly)
-        {
-            if (_keys.Pressed.Contains(key))
-                breaksRun |= owner.Asks(new TextKey(buffer, key, shift, ctrl));
-        }
-
-        foreach (Key key in Repeating)
+        foreach (Key key in TextEditorShortcuts.Repeating)
         {
             if (!_keys.Fires(key, delta))
                 continue;
             int version = buffer.Version;
-            if (owner.Asks(new TextKey(buffer, key, shift, ctrl)))
+            if (owner.Asks(new TextKey(buffer, key, shift, ctrl, alt)))
             {
                 breaksRun |= buffer.Version != version;
                 continue;
             }
 
-            breaksRun |= Press(editor, key, shift, ctrl);
+            breaksRun |= TextEditorShortcuts.Press(editor, key, shift, ctrl, alt);
         }
-
-        if (_keys.Pressed.Contains(Key.Home))
-            buffer.Home(shift);
-        if (_keys.Pressed.Contains(Key.End))
-            buffer.End(shift);
     }
 
-    /// <summary>Keys for a read-only editor: moves, selecting, copying and the owner's keys go ahead; anything that edits is refused.</summary>
-    private void ReadOnlyKeys(ref TextEditor editor, float delta, string typed, bool ctrl, bool shift, ref bool refused)
+    /// <summary>Keys for a read-only editor: moves, selecting, copying, folding and navigation go ahead; anything that edits is refused.</summary>
+    private void ReadOnlyKeys(ref TextEditor editor, float delta, string typed, bool ctrl, bool shift, bool alt, ref bool refused)
     {
         TextBuffer buffer = editor.Buffer;
         Entity owner = editor.Layout.Editor;
-        refused |= typed.Length > 0 && !ctrl;
-        refused |= ctrl && (_keys.Pressed.Contains(Key.Z) || _keys.Pressed.Contains(Key.Y) || _keys.Pressed.Contains(Key.X) || _keys.Pressed.Contains(Key.V)
-                            || _keys.Pressed.Contains(Key.Slash) || _keys.Pressed.Contains(Key.KpDivide));
-        if (ctrl && _keys.Pressed.Contains(Key.A))
+        refused |= typed.Length > 0 && !ctrl && !alt;
+        refused |= TextEditorShortcuts.RefusedEdit(_keys, ctrl, shift, alt);
+        if (ctrl && !shift && !alt && _keys.Pressed.Contains(Key.A))
             buffer.SelectAll();
-        if (ctrl && _keys.Pressed.Contains(Key.C) && buffer.HasSelection)
-            HostPlatform.TextEntry.Clipboard = buffer.SelectedText;
-        if (ctrl && _keys.Pressed.Contains(Key.S))
-            owner.Asks(new TextKey(buffer, Key.S, shift, ctrl));
-        foreach (Key key in OwnersOnly)
-        {
-            if (_keys.Pressed.Contains(key))
-                owner.Asks(new TextKey(buffer, key, shift, ctrl));
-        }
+        if (ctrl && !shift && !alt && _keys.Pressed.Contains(Key.C))
+            HostPlatform.TextEntry.Clipboard = buffer.HasSelection ? buffer.SelectedText : buffer.CopyOrCutLine(cut: false);
+        TextEditorShortcuts.ForwardOwnerNavigation(owner, buffer, _keys, ctrl, shift, alt);
 
-        foreach (Key key in Repeating)
+        foreach (Key key in TextEditorShortcuts.Repeating)
         {
             if (!_keys.Fires(key, delta))
                 continue;
-            if (key is Key.Backspace or Key.Delete or Key.Enter or Key.KpEnter or Key.Tab)
+            if (owner.Asks(new TextKey(buffer, key, shift, ctrl, alt)))
+                continue;
+            if (key is Key.Backspace or Key.Delete or Key.Enter or Key.KpEnter or Key.Tab
+                || (alt && shift && key is Key.Up or Key.Down))
+            {
                 refused = true;
-            else
-                Press(editor, key, shift, ctrl);
+                continue;
+            }
+
+            TextEditorShortcuts.Press(editor, key, shift, ctrl, alt);
         }
-
-        if (_keys.Pressed.Contains(Key.Home))
-            buffer.Home(shift);
-        if (_keys.Pressed.Contains(Key.End))
-            buffer.End(shift);
-    }
-
-    /// <summary>
-    /// A key's edit or move; with Shift held, moves extend the selection, with Ctrl Left, Right,
-    /// Backspace and Delete go a word at a time. True for an edit that is its own undo step.
-    /// </summary>
-    private static bool Press(in TextEditor editor, Key key, bool shift, bool ctrl)
-    {
-        TextBuffer buffer = editor.Buffer;
-        switch (key)
-        {
-            case Key.Left when ctrl: buffer.MoveWord(-1, shift); break;
-            case Key.Right when ctrl: buffer.MoveWord(1, shift); break;
-            case Key.Backspace when ctrl: buffer.DeleteWord(-1); return true;
-            case Key.Delete when ctrl: buffer.DeleteWord(1); return true;
-            case Key.Left: buffer.MoveColumn(-1, shift); break;
-            case Key.Right: buffer.MoveColumn(1, shift); break;
-            case Key.Up or Key.Down or Key.Pageup or Key.Pagedown:
-                int rows = key is Key.Up or Key.Down ? 1 : editor.Layout.VisibleRows;
-                int to = editor.Layout.Folds(buffer).Step(buffer.Line, key is Key.Up or Key.Pageup ? -rows : rows, buffer.Lines.Count);
-                buffer.MoveLine(to - buffer.Line, shift);
-                break;
-            case Key.Backspace: buffer.Backspace(); break;
-            case Key.Delete: buffer.Delete(); break;
-            case Key.Enter or Key.KpEnter:
-                buffer.DeleteSelection();
-                buffer.NewLine(indent: editor.Layout.Editor.WantedIndent(buffer, buffer.Line));
-                return true;
-            case Key.Tab when shift:
-                buffer.OutdentLines();
-                return true;
-            case Key.Tab when buffer.HasSelection:
-                buffer.IndentLines();
-                return true;
-            case Key.Tab: buffer.IndentLines(); break;
-        }
-
-        return false;
     }
 }

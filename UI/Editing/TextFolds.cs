@@ -87,6 +87,25 @@ public sealed class TextFolds
             Version++;
     }
 
+    /// <summary>Folds every foldable block in the text.</summary>
+    public void FoldAll()
+    {
+        bool changed = false;
+        foreach (int header in _ends.Keys)
+            changed |= _folded.Add(header);
+        if (changed)
+            Version++;
+    }
+
+    /// <summary>Opens every folded block in the text.</summary>
+    public void OpenAll()
+    {
+        if (_folded.Count == 0)
+            return;
+        _folded.Clear();
+        Version++;
+    }
+
     /// <summary>Opens every fold hiding <paramref name="line"/>.</summary>
     public void Show(int line)
     {

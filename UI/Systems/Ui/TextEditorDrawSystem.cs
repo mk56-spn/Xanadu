@@ -113,6 +113,15 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
             }
 
             DrawLine(item, layout, line, decor, y);
+            if (decor.RightNote is var (rightText, rightColour))
+            {
+                float textEnd = layout.TextLeft + (VisualColumn(decor.Inlays, line.Length) + 2) * charWidth;
+                float noteWidth = rightText.Length * charWidth;
+                float rightEdge = layout.Area.End.X - Inset;
+                float x = MathF.Max(textEnd, rightEdge - noteWidth);
+                if (x + noteWidth <= layout.Area.End.X)
+                    canvas.DrawTextMono(item, new Rect2(x, y, noteWidth + charWidth, LineHeight), rightText, rightColour, FontSize, TextAlign.Left);
+            }
             if (folds.CanFold(index))
                 DrawFold(item, layout, buffer, folds, index, VisualColumn(decor.Inlays, line.Length), y);
             if (index == buffer.Line)

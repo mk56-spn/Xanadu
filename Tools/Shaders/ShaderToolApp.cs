@@ -19,7 +19,7 @@ using Xanadu.Ui.Systems.Ui;
 namespace Xanadu.Tools.Shaders;
 
 /// <summary>What the tool's own buttons ask.</summary>
-internal enum ToolCommand { Explorer, Resources, Browse, Graph, Spirv, Triangles, Uv, Revert, Save, Pause, Step, RunFast, Reset }
+internal enum ToolCommand { Explorer, Resources, Data, Perf, Browse, Code, Graph, Spirv, Triangles, Uv, Revert, Save, Pause, Step, RunFast, Reset }
 
 /// <summary>
 /// The shader IDE: the editor's shell (<see cref="Shell"/>) with the explorer of every folder and stack on the left
@@ -36,6 +36,7 @@ internal sealed class ShaderToolApp : HostApp
     {
         RhythmGlobals.Declare();
         Xanadu.Storage.GameFiles.Install();
+        PerfDock.EnableNative();
     }
 
     /// <summary>Stages draw above the ECS layer they sit on.</summary>
@@ -48,6 +49,9 @@ internal sealed class ShaderToolApp : HostApp
     private readonly ShaderToolLayout _ui;
     private readonly WorkspaceExplorer _explorer;
     private readonly PlanPanels _plan;
+    private readonly DataDock _data;
+    private readonly PerfTracker _perf = new();
+    private readonly PerfDock _perfDock;
     private float _previewFor = -1;
 
     /// <summary>The preview's overlays, kept across shaders: the triangles' edges, and where uv is 0 and 1.</summary>
@@ -83,6 +87,9 @@ internal sealed class ShaderToolApp : HostApp
         _ui = new ShaderToolLayout(Entities, _showGraph);
         _explorer = new WorkspaceExplorer(_ui.ExplorerSlot, EditorShellMetrics.RightPanelWidth);
         _plan = new PlanPanels(Entities, _ui.ResourcesSlot, _ui.InspectorSlot);
+        _data = new DataDock(Entities, Renderer, Canvas.RootHandle, StageZ + 1, _ui.FooterSlot);
+        _perfDock = new PerfDock(Entities, Renderer, Canvas.RootHandle, StageZ + 1, _ui.PerfSlot);
+        _plan.Watched = name => { _ui.ShowFooter(ToolCommand.Data); _data.Focus(name); };
         _presses = UiCommandEvents.OnPressed<ToolCommand>(Entities, (command, _, _) => Pressed(command));
         _gridPresses = UiCommandEvents.OnPressed<GridCommand>(Entities, (command, press, _) => GridPressed(command, press.Arg));
         ListenToExplorer();
@@ -122,8 +129,13 @@ internal sealed class ShaderToolApp : HostApp
         _code.Update(delta, time, Inputs);
         if (PlanPanels.TakeStartOpen())
             _ui.ShowLeft(ToolCommand.Resources);
-        _plan.Show(_code);
-        RunStrip.Show(_code, _ui.RunClock, _ui.PauseButton);
+        if (PerfDock.TakeStartOpen())
+            _ui.ShowFooter(ToolCommand.Perf);
+        _plan.Show(_code, _perf);
+        _data.Update(_code, _ui.DataOpen);
+        _perfDock.Update(_code, _perf, _ui.PerfOpen, time);
+        RunStrip.Show(_code, _ui.RunClock, _ui.PauseButton, _perf);
+        _ui.ShowView(_code.ShowsGraph ? ShaderViewMode.Graph : _code.ShowsSpirv ? ShaderViewMode.Spirv : ShaderViewMode.Code);
         ShowChanges();
         _explorer.Show(_shelf.Places, _shelf[_picked].Path, _code.FileLooks, _code.OpenFileName,
             _shelf.Unsaved.Keys.Select(file => file.Path).ToHashSet());
@@ -145,33 +157,17 @@ internal sealed class ShaderToolApp : HostApp
             return;
         switch (command)
         {
-            case ToolCommand.Explorer or ToolCommand.Resources:
-                _ui.ShowLeft(command);
-                break;
-            case ToolCommand.Browse:
-                _grid.Show(true);
-                return;
-            case ToolCommand.Graph:
-                _code.ShowsGraph = Flip(ref _showGraph, _ui.GraphButton);
-                break;
-            case ToolCommand.Spirv:
-                _code.ShowSpirv();
-                break;
-            case ToolCommand.Triangles:
-                Flip(ref _showTriangles, _ui.TrianglesButton);
-                break;
-            case ToolCommand.Uv:
-                Flip(ref _showUv, _ui.UvButton);
-                break;
-            case ToolCommand.Save:
-                Save();
-                break;
-            case ToolCommand.Revert:
-                Revert();
-                break;
-            case ToolCommand.Pause or ToolCommand.Step or ToolCommand.RunFast or ToolCommand.Reset:
-                RunStrip.Press(command, _code);
-                break;
+            case ToolCommand.Explorer or ToolCommand.Resources: _ui.ShowLeft(command); break;
+            case ToolCommand.Data or ToolCommand.Perf: _ui.ShowFooter(command, toggle: true); break;
+            case ToolCommand.Browse: _grid.Show(true); return;
+            case ToolCommand.Code: _showGraph = false; _code.ShowCode(); _ui.ShowView(ShaderViewMode.Code); break;
+            case ToolCommand.Graph: _showGraph = true; _code.ShowsGraph = true; _ui.ShowView(ShaderViewMode.Graph); break;
+            case ToolCommand.Spirv: _showGraph = false; _code.ShowSpirv(); _ui.ShowView(_code.ShowsSpirv ? ShaderViewMode.Spirv : ShaderViewMode.Code); break;
+            case ToolCommand.Triangles: Flip(ref _showTriangles, _ui.TrianglesButton); break;
+            case ToolCommand.Uv: Flip(ref _showUv, _ui.UvButton); break;
+            case ToolCommand.Save: Save(); break;
+            case ToolCommand.Revert: Revert(); break;
+            case ToolCommand.Pause or ToolCommand.Step or ToolCommand.RunFast or ToolCommand.Reset: RunStrip.Press(command, _code); break;
         }
         _code?.Focus();
     }
@@ -196,6 +192,7 @@ internal sealed class ShaderToolApp : HostApp
 
         _picked = index;
         ShaderFile file = _shelf[index];
+        _perf.SetStack(file.Path);
         _disk = ShaderStacks.Store.Read(file.Path);
         List<StackFile> files = _shelf.Unsaved.GetValueOrDefault(file, _disk);
 
@@ -395,6 +392,9 @@ internal sealed class ShaderToolApp : HostApp
         _gridPresses.Dispose();
         _explorer.Dispose();
         _plan.Dispose();
+        _data.Dispose();
+        _perfDock.Dispose();
+        _perf.Dispose();
         _docs.System.Dispose();
     }
 }

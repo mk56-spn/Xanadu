@@ -48,7 +48,7 @@ internal sealed class DrawPass(CanvasFrame frame, FrameTargets targets, CanvasPi
 
     /// <summary>A step's timing group: what kind it is and whose effect it draws.</summary>
     private static string Named(string kind, Step step) =>
-        GpuTimes.Enabled && step.Material?.Shader is { Length: > 0 } path ? $"{kind} {System.IO.Path.GetFileName(path)}" : kind;
+        GpuTimes.Enabled && step.Material?.Shader is { Length: > 0 } path ? $"{kind} {GpuTimes.ShortPath(path)}" : kind;
 
     /// <summary>Whether any effect the job draws samples the depth, in its shade or its deform.</summary>
     private bool ReadsDepth(Job job)
@@ -177,10 +177,15 @@ internal sealed class DrawPass(CanvasFrame frame, FrameTargets targets, CanvasPi
             using GpuScope shaded = commands.Scope(Named("effect", step));
             foreach (GraphNode node in plan.Nodes)
             {
-                if (node.Kind == NodeKind.Shade && _exits.Shade(commands, pass, step, effect, samples, clock, ref clocked))
-                    BatchCount++;
+                if (node.Kind == NodeKind.Shade)
+                {
+                    using GpuScope nodeScope = commands.Scope("shade");
+                    if (_exits.Shade(commands, pass, step, effect, samples, clock, ref clocked))
+                        BatchCount++;
+                }
                 else if (node is { Kind: NodeKind.Draw, Place: NodePlace.Exit } && step.Mesh is { } mesh && step.Start < mesh.Vertices.Count)
                 {
+                    using GpuScope nodeScope = commands.Scope(effect.Compiled.Build!.Passes[node.Call.Pass].Name);
                     if (_graphs.Draws.Exit(commands, pass, effect, _graphs.Images(s), mesh.Vertices[(int)step.Start].Rest, node.Call, step, samples,
                             clock.Time))
                         BatchCount++;

@@ -59,5 +59,16 @@ internal sealed class EditorBrackets
         }
     }
 
+    /// <summary>Ctrl+Shift+M: the partner of the bracket at (or just before) the caret, or null when not on one.</summary>
+    public (int Line, int Column)? PartnerAt(TextBuffer buffer)
+    {
+        int active = _matched.FindIndex(b => b.Line == buffer.Line && b.Column == buffer.Column);
+        if (active < 0)
+            active = _matched.FindIndex(b => b.Line == buffer.Line && b.Column == buffer.Column - 1);
+        if (active < 0 || _matched[active].Partner is not (>= 0 and int partner))
+            return null;
+        return (_matched[partner].Line, _matched[partner].Column);
+    }
+
     public void Forget() => _from = null;
 }

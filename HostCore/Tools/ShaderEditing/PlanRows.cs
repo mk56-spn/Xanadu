@@ -7,8 +7,8 @@ using Xanadu.Ui.Ecs.Ui;
 
 namespace Xanadu.Host.Tools.ShaderEditing;
 
-/// <summary>The one command of a plan row: select the pass or resource it is about (its <see cref="Subject"/>).</summary>
-internal enum PlanCommand { Pick }
+/// <summary>Commands on a plan row: select the pass or resource, or toggle watching its live GPU data.</summary>
+internal enum PlanCommand { Pick, Watch }
 
 /// <summary>
 /// The rows the RESOURCES panel and the inspector list plan things with: a button naming a pass or resource, lit
@@ -22,6 +22,24 @@ internal static class PlanRows
         parent.Button(label, UiType.Small).Align(TextAlign.Left).Height(RowHeight).Stretch()
             .Chosen(thing.Tags.Has<Selected>()).Tooltip(tip)
             .With(UiCommand.Of(PlanCommand.Pick)).With(new Subject(thing));
+
+    /// <summary>A resource row with a watch toggle beside it for watchable buffers and images.</summary>
+    public static void ResourceRow(UiNode parent, Entity thing, string label, string tip)
+    {
+        if (!StackPlan.IsWatchable(thing))
+        {
+            Row(parent, thing, label, tip);
+            return;
+        }
+        UiNode row = parent.Row().Height(RowHeight).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Center).Stretch();
+        bool watched = thing.Tags.Has<Watched>();
+        row.Button(watched ? "●" : "○", UiType.Small).Size(RowHeight, RowHeight).Quiet()
+            .Chosen(watched).Tooltip(watched ? "Stop watching this resource" : "Watch its live GPU data in the DATA dock")
+            .With(UiCommand.Of(PlanCommand.Watch)).With(new Subject(thing));
+        row.Button(label, UiType.Small).Align(TextAlign.Left).Height(RowHeight).Grow()
+            .Chosen(thing.Tags.Has<Selected>()).Tooltip(tip)
+            .With(UiCommand.Of(PlanCommand.Pick)).With(new Subject(thing));
+    }
 
     public static UiNode Heading(UiNode parent, string text) => parent.Text(text, UiType.Small).DimText();
 

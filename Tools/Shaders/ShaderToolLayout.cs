@@ -6,6 +6,9 @@ using Xanadu.Ui.Ecs.Ui.Tree;
 
 namespace Xanadu.Tools.Shaders;
 
+/// <summary>The three mutually-exclusive centre views in the shader IDE header.</summary>
+internal enum ShaderViewMode { Code, Graph, Spirv }
+
 /// <summary>
 /// The shader tool's frame on the editor shell: the header (the stack's path, whether it is saved, the view switches,
 /// REVERT and SAVE), the tool strip, the explorer's panel on the left, the code over its status bar in the centre,
@@ -13,24 +16,39 @@ namespace Xanadu.Tools.Shaders;
 /// </summary>
 internal sealed class ShaderToolLayout
 {
-    private const float StatusHeight = 32, PreviewWidth = 680;
+    private const float StatusHeight = 32, PreviewWidth = 680, FooterHeight = 260;
+
+    private static readonly ModeSwitchOption[] ViewOptions =
+    [
+        new("CODE", UiRole.Chosen, "Edit the stack's Slang source code", UiCommand.Of(ToolCommand.Code)),
+        new("GRAPH", Palette.Warning,
+            "Show the stack's render graph where the code is: its passes in order, the data they share, and who reads and writes what",
+            UiCommand.Of(ToolCommand.Graph)),
+        new("SPIR-V", Palette.Violet,
+            "Open what the stack compiled into: every stage's SPIR-V, disassembled, in a read-only tab that follows each good compile",
+            UiCommand.Of(ToolCommand.Spirv)),
+    ];
 
     public Shell Shell { get; }
-    public UiNode Title, Note, Save, Revert, RunClock, PauseButton, GraphButton, TrianglesButton, UvButton, ExplorerButton, ResourcesButton;
-    public UiNode ExplorerSlot, ResourcesSlot, CodeSlot, BarSlot, SideSlot, DividerSlot, Preview, InspectorSlot;
+    public ModeSwitch ViewSwitch { get; }
+    public UiNode Title, Note, Save, Revert, RunClock, PauseButton, TrianglesButton, UvButton, ExplorerButton, ResourcesButton, DataButton, PerfButton;
+    public UiNode ExplorerSlot, ResourcesSlot, CodeSlot, BarSlot, SideSlot, DividerSlot, Preview, InspectorSlot, FooterSlot, PerfSlot;
+    private ShaderViewMode _viewMode;
 
     public ShaderToolLayout(EntityStore entities, bool graph)
     {
+        _viewMode = graph ? ShaderViewMode.Graph : ShaderViewMode.Code;
+        ViewSwitch = new ModeSwitch(ViewOptions, selected: (int)_viewMode);
         UiNode ui = UiNode.Layer(entities, default, UiLayers.Base, null, UiStage.Full).Theme(UiThemes.Tools);
         UiNode page = ui.Page().Cross(StackCrossAlignment.Stretch);
-        page.Add(Shell = new Shell(right: PreviewWidth)
+        page.Add(Shell = new Shell(right: PreviewWidth, footer: FooterHeight)
         {
             Header = new Row(grow: 1, gap: UiMetrics.Space.Sm, cross: StackCrossAlignment.Center)
             {
                 new Custom(p => Title = p.Text("", UiType.Label).AccentText(), grow: 1),
                 // Sized for its longest words: a text box is measured from what it holds when made.
                 new Custom(p => Note = p.Text("unsaved changes", UiType.Small, align: TextAlign.Right).DimText()),
-                new Custom(p => RunClock = p.Text("frame 000000 · 0000.00 s", UiType.Small, align: TextAlign.Right).DimText()),
+                new Custom(p => RunClock = p.Text("frame 000000 · 0000.00 s · 00.00 ms", UiType.Small, align: TextAlign.Right).DimText()),
                 new Custom(p => PauseButton = Tool(p, "PAUSE", ToolCommand.Pause,
                     "Stop the stack: nothing of it runs, its lists and images hold, and the preview keeps its last frame. Again to run on")),
                 new Custom(p => Tool(p, "STEP", ToolCommand.Step, "Run the stack one frame (1/60 s of its clock), then hold; pauses it first if running")),
@@ -38,10 +56,7 @@ internal sealed class ShaderToolLayout
                     "Run the stack 600 frames (10 s of its clock) as fast as the GPU goes, then hold: what its lists look like after a while")),
                 new Custom(p => Tool(p, "RESET", ToolCommand.Reset,
                     "Start the stack again: its kept lists, histories and caches dropped and its clock at 0, as a new compile does, without compiling")),
-                new Custom(p => GraphButton = Tool(p, "GRAPH", ToolCommand.Graph,
-                    "Show the stack's render graph where the code is: its passes in order, the data they share, and who reads and writes what")),
-                new Custom(p => Tool(p, "SPIR-V", ToolCommand.Spirv,
-                    "Open what the stack compiled into: every stage's SPIR-V, disassembled, in a read-only tab that follows each good compile")),
+                ViewSwitch,
                 new Custom(p => TrianglesButton = Tool(p, "TRIANGLES", ToolCommand.Triangles,
                     "Outline every triangle of the preview's mesh, where the vertex stage put it (not for pools yet)")),
                 new Custom(p => UvButton = Tool(p, "UV", ToolCommand.Uv,
@@ -54,6 +69,10 @@ internal sealed class ShaderToolLayout
                 new Custom(p => ExplorerButton = Strip(p, "EX", ToolCommand.Explorer, "The explorer: every folder and stack").Chosen(true)),
                 new Custom(p => ResourcesButton = Strip(p, "RS", ToolCommand.Resources,
                     "The resources: every list, value and image of the stack's plan, and its passes")),
+                new Custom(p => DataButton = Strip(p, "DA", ToolCommand.Data,
+                    "The DATA dock: live tables, plots and image viewer for watched GPU resources")),
+                new Custom(p => PerfButton = Strip(p, "PF", ToolCommand.Perf,
+                    "The PERF dock: per-pass GPU timings, 256-frame lanes, invocations, pipeline stats and pinned compare")),
                 new Custom(p => Strip(p, "BR", ToolCommand.Browse, "Browse every stack as a grid of live thumbnails")),
             },
             Left = new Column(grow: 1, stretch: true, cross: StackCrossAlignment.Stretch)
@@ -73,8 +92,38 @@ internal sealed class ShaderToolLayout
                 new Custom(p => InspectorSlot = p.Column().Cross(StackCrossAlignment.Stretch)),
                 new Custom(p => SideSlot = p.Column().Grow()),
             },
+            Footer = new Column(grow: 1, stretch: true, cross: StackCrossAlignment.Stretch)
+            {
+                new Custom(p => FooterSlot = p.Column().Grow().Cross(StackCrossAlignment.Stretch)),
+                new Custom(p => PerfSlot = p.Column().Grow().Cross(StackCrossAlignment.Stretch).Hidden()),
+            },
         });
-        GraphButton.Chosen(graph);
+        ShowFooter(null);
+    }
+
+    /// <summary>Lights the active centre view on the 3-way CODE / GRAPH / SPIR-V switch.</summary>
+    public void ShowView(ShaderViewMode mode)
+    {
+        if (_viewMode == mode)
+            return;
+        _viewMode = mode;
+        ViewSwitch.Select((int)mode);
+    }
+
+    public bool DataOpen => !UiLayout.IsHidden(Shell.FooterRegion) && !UiLayout.IsHidden(FooterSlot);
+    public bool PerfOpen => !UiLayout.IsHidden(Shell.FooterRegion) && !UiLayout.IsHidden(PerfSlot);
+
+    /// <summary>Opens <paramref name="panel"/> (DATA or PERF) in the footer, or folds it away when null or pressed again.</summary>
+    public void ShowFooter(ToolCommand? panel, bool toggle = false)
+    {
+        bool perf = panel == ToolCommand.Perf;
+        bool open = panel is not null && !(toggle && (perf ? PerfOpen : DataOpen));
+        Shell.FooterRegion.Hidden(!open);
+        Shell.FooterSplit.Hidden(!open);
+        FooterSlot.Hidden(!open || perf);
+        PerfSlot.Hidden(!open || !perf);
+        DataButton.Chosen(open && !perf);
+        PerfButton.Chosen(open && perf);
     }
 
     /// <summary>

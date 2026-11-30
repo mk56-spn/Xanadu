@@ -24,6 +24,9 @@ internal struct FrameResource : ITag { }
 /// <summary>A copy of the frame drawn so far, sampled by a shade.</summary>
 internal struct ScreenResource : ITag { }
 
+/// <summary>Marked on a plan resource whose live GPU data the IDE watches in the DATA dock.</summary>
+internal struct Watched : ITag { }
+
 /// <summary>A pass writing a resource; the resource's incoming links are its writers.</summary>
 internal struct Writes(Entity target) : ILinkRelation
 {
@@ -56,8 +59,11 @@ internal sealed class StackPlan(EntityStore entities) : IDisposable
     /// <summary>The graph the entities were last made from; null before a good compile.</summary>
     public StackGraph? Shown { get; private set; }
 
-    /// <summary>Changes whenever the entities, their links or the selection change; never the same for two plans.</summary>
+    /// <summary>Changes whenever the entities, their links, the selection or watches change; never the same for two plans.</summary>
     public int Version { get; private set; } = ++_versions;
+
+    /// <summary>Changes only when the set of watched resources changes, triggering a recompile with watch lowering.</summary>
+    public int WatchVersion { get; private set; }
 
     private static int _versions;
 
@@ -67,6 +73,47 @@ internal sealed class StackPlan(EntityStore entities) : IDisposable
     public IEnumerable<Entity> Passes => Root.ChildEntities.Where(child => child.Tags.Has<PlanPass>());
 
     public IEnumerable<Entity> Resources => Root.ChildEntities.Where(child => child.Tags.HasAny(Kinds));
+
+    /// <summary>Watched buffer resource names, in plan order.</summary>
+    public string[] WatchedBuffers =>
+        [.. Root.ChildEntities.Where(child => child.Tags.Has<BufferResource>() && child.Tags.Has<Watched>()).Select(child => child.GetComponent<Name>().Value)];
+
+    /// <summary>The watched image resource name, if any (at most one image is watched at a time).</summary>
+    public string? WatchedImage =>
+        Root.ChildEntities.FirstOrDefault(child => child.Tags.Has<ImageResource>() && child.Tags.Has<Watched>()) is { IsNull: false } img
+            ? img.GetComponent<Name>().Value
+            : null;
+
+    /// <summary>Every watched resource entity (buffers and image), in plan order.</summary>
+    public IEnumerable<Entity> WatchedResources =>
+        Root.ChildEntities.Where(child => child.Tags.Has<Watched>());
+
+    /// <summary>Whether a plan entity is a generated probe/watch resource or pass hidden from the RESOURCES list.</summary>
+    public static bool IsGenerated(string name) => name.StartsWith("xanadu", StringComparison.Ordinal);
+
+    /// <summary>Whether <paramref name="thing"/> can be watched (a user buffer or image).</summary>
+    public static bool IsWatchable(Entity thing) =>
+        !thing.IsNull && (thing.Tags.Has<BufferResource>() || thing.Tags.Has<ImageResource>()) && !IsGenerated(thing.GetComponent<Name>().Value);
+
+    /// <summary>Toggles watching <paramref name="thing"/>; watching an image unwatches any previously watched image.</summary>
+    public bool ToggleWatch(Entity thing) => Watch(thing, !thing.Tags.Has<Watched>());
+
+    /// <summary>Sets whether <paramref name="thing"/> is watched; returns true when it is now watched.</summary>
+    public bool Watch(Entity thing, bool on)
+    {
+        if (!IsWatchable(thing))
+            return false;
+        if (on && thing.Tags.Has<ImageResource>())
+            foreach (Entity other in Root.ChildEntities)
+                if (other != thing && other.Tags.Has<ImageResource>() && other.Tags.Has<Watched>())
+                    other.SetTag<Watched>(false);
+        if (thing.Tags.Has<Watched>() == on)
+            return on;
+        thing.SetTag<Watched>(on);
+        WatchVersion++;
+        Version = ++_versions;
+        return on;
+    }
 
     /// <summary>
     /// Makes the entities match <paramref name="graph"/>: new names added, gone ones deleted, links made again. Nodes

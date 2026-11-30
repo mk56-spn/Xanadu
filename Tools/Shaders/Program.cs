@@ -61,6 +61,12 @@ foreach (string arg in args)
         Xanadu.Host.Tools.ShaderEditing.PlanPanels.StartOpen = true;
         Xanadu.Host.Tools.ShaderEditing.PlanPanels.StartPick = arg.Contains('=') ? arg[(arg.IndexOf('=') + 1)..] : null;
     }
+    else if (arg.StartsWith("--watch=", StringComparison.Ordinal))
+        Xanadu.Host.Tools.ShaderEditing.PlanPanels.StartWatch = arg["--watch=".Length..];
+    else if (arg == "--perf")
+        Xanadu.Host.Tools.ShaderEditing.PerfDock.StartOpen = true;
+    else if (arg == "--perf-pin")
+        Xanadu.Host.Tools.ShaderEditing.PerfDock.StartPin = true;
     else if (arg.StartsWith("--pause=", StringComparison.Ordinal))
         Xanadu.Tools.Shaders.RunStrip.PauseAt = long.Parse(arg["--pause=".Length..]);
     else if (arg.StartsWith("--seek=", StringComparison.Ordinal))
@@ -78,6 +84,8 @@ foreach (string arg in args)
         EditorGroups.StartSplit = true;
     else if (arg == "--add-file")
         Xanadu.Host.Tools.ShaderEditing.FilePresets.StartOpen = true;
+    else if (arg == "--usages")
+        Xanadu.Host.Tools.ShaderEditing.UsagesPopup.StartOpen = true;
     else if (arg == "--fill")
         Xanadu.Host.Tools.ShaderEditing.ShaderCodeEditor.FillPreview = new Rect2(0, 0, 1920, 1080);
     else if (arg.StartsWith("--resolution=", StringComparison.Ordinal))

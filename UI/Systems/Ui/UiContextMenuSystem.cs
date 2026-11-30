@@ -142,10 +142,12 @@ public sealed class UiContextMenuSystem : BaseSystem
         _buttons.Clear();
         // It opens over panels of the same surface, so its edge sets it apart.
         _panel.Fill(_panel.Roles.Surface).Border(_panel.Roles.Edge, UiMetrics.Border.Thin);
+        float width = Width;
         float height = UiMetrics.Space.Xs * 2;
         for (int i = 0; i < labels.Count; i++)
         {
-            UiNode button = _panel.Button(labels[i], UiType.Small).Height(UiMetrics.Control.Sm);
+            width = Math.Max(width, UiTextMetrics.Width(labels[i], UiType.Caption) + UiMetrics.Space.Lg * 2);
+            UiNode button = _panel.Button(labels[i], UiType.Caption).Height(UiMetrics.Control.Xs);
             if (question && i == 0)
                 button.Quiet().Input(false);
             else if (question && i == 1)
@@ -153,10 +155,10 @@ public sealed class UiContextMenuSystem : BaseSystem
             else
                 button.Quiet();
             _buttons.Add(button);
-            height += UiMetrics.Control.Sm + (i > 0 ? UiMetrics.Space.Xxs : 0);
+            height += UiMetrics.Control.Xs + (i > 0 ? UiMetrics.Space.Xxs : 0);
         }
 
-        var size = new Vector2(Width, height);
+        var size = new Vector2(width, height);
         Vector2 corner = at;
         if (_screen != Vector2.Zero)
             corner = Vector2.Clamp(corner, Vector2.Zero, Vector2.Max(Vector2.Zero, _screen - size));

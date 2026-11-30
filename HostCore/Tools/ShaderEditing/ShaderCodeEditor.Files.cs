@@ -44,6 +44,7 @@ internal sealed partial class ShaderCodeEditor
 
     /// <summary>The shader's texts by name: the one text, or each of the stack's files.</summary>
     private readonly List<Tab> _files = [];
+    public IReadOnlyList<Tab> FileTabs => _files;
 
     /// <summary>The kinds of file "+ FILE" offers, made the first time it is pressed.</summary>
     private FilePresets? _presets;
@@ -83,6 +84,7 @@ internal sealed partial class ShaderCodeEditor
         _stack = stack;
         _shapeDecided = false;
         _files.Clear();
+        _history.Clear();
         MakeFiles(files);
         _groups.Reset(_files.Find(file => file.File == FirstOpen(files).Name) ?? _files[0]);
         _global = [];
@@ -132,6 +134,31 @@ internal sealed partial class ShaderCodeEditor
 
     /// <summary>The stack's files beside the code; none for one text.</summary>
     private readonly FileColumn? _fileColumn;
+    private readonly NavigationHistory _history = new();
+
+    /// <summary>Records the focused caret spot before a jump, for Ctrl+Alt+Left/Right.</summary>
+    public void RecordJump() => _history.Push(Focused.Shown, Focused.Shown.Buffer.Line, Focused.Shown.Buffer.Column);
+
+    /// <summary>Ctrl+Alt+Left/Right: steps back or forward through recorded caret locations.</summary>
+    public bool Navigate(int delta)
+    {
+        if (_history.Step(delta, Focused.Shown, Focused.Shown.Buffer.Line, Focused.Shown.Buffer.Column) is not { } spot)
+            return false;
+        OpenFile(spot.Tab);
+        Focused.Shown.Buffer.Place(spot.Line, spot.Column);
+        return true;
+    }
+
+    /// <summary>F2 / Shift+F2: jumps to the next or previous problem in the open file (or stack).</summary>
+    public bool NextProblem(bool backward)
+    {
+        if (NavigationHistory.NextProblem(_shownProblems, _listed, Focused.Shown, Focused.Shown.Buffer.Line, Focused.Shown.Buffer.Column, backward) is not { } hit)
+            return false;
+        RecordJump();
+        OpenFile(hit.Tab);
+        Focused.Shown.Buffer.Place(hit.Line, hit.Column);
+        return true;
+    }
 
     /// <summary>Opens the other file declaring the name at <paramref name="group"/>'s caret, on its declaration; false when none does.</summary>
     public bool GoToStackFile(EditorGroup group, TextBuffer buffer)
@@ -139,6 +166,7 @@ internal sealed partial class ShaderCodeEditor
         if (StackTexts.Elsewhere(_files, buffer) is not (Tab tab, int line, int column))
             return false;
         _groups.Focused = group;
+        RecordJump();
         OpenFile(tab);
         Main.Buffer.Place(line, column);
         return true;
@@ -229,6 +257,7 @@ internal sealed partial class ShaderCodeEditor
         {
             foreach (EditorGroup group in _groups.All)
                 group.Drop(gone, _files.First(file => file != gone));
+            _history.Drop(gone);
             _files.Remove(gone);
             Changed();
             ListProblems();

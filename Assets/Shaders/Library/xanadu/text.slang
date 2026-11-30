@@ -1,29 +1,33 @@
-// xanadu.text: one line of up to 20 characters as a value, and the shape that draws it.
-// Monospaced, plain ASCII (anything else shows '?'), no kerning or wrapping.
+// xanadu.text: one line of up to 20 Unicode characters as a value, and the shape that draws it.
+// Supports ASCII, CJK, symbols and monochrome emoji (anything missing shows '?'); no kerning or wrapping.
 //
-//     Text t = text("COMBO ");          // a literal, written into the shader as numbers
+//     Text t = text("桜ノ雨 ");          // a literal, written into the shader as codepoints
 //     t.append(combo);                  // a number worked out here, on the GPU
 //     c.paint(Label(t, 60).filled(), colours.white);
 //     c.paint(Label(t, 60).haloed(12), colours.gold, blend.add);
 //
-// A Label is a shape like any other: moved, rotated, stroked, haloed, melted with
-// others. A Text is 24 bytes, so a particle can carry its own.
+// A Label or Letter is a shape like any other: moved, rotated, stroked, haloed, melted with others.
 module text;
 import xanadu.math;
 import xanadu.stage;
 import xanadu.shape;
 
-/// The mono font's printable ASCII as distance fields, written by the host
+/// Printable ASCII plus any non-ASCII glyphs used by shaders, as distance fields written by the host
 /// (Rendering/Text/ShaderFont.cs, which has the same cell numbers).
 /// @hidden
 [Global] public StructuredBuffer<uint> fontField;
 
-// In the field's texels: a character's advance, a line's height, the room the field
-// reaches past them, and the cell holding one character.
+/// Sorted lookup table for non-ASCII glyphs: [0] = count, then pairs of (codepoint, (slot << 8) | advance).
+/// @hidden
+[Global] public StructuredBuffer<uint> fontGlyphs;
+
+// In the field's texels: half-width ASCII advance, widest cell advance (fits full-width CJK),
+// a line's height, the room the field reaches past them, and the cell holding one character.
 static const int ADVANCE = 24;
+static const int MAX_ADVANCE = 44;
 static const int LINE = 53;
 static const int SPREAD = 16;
-static const int CELL_WIDTH = ADVANCE + 2 * SPREAD;
+static const int CELL_WIDTH = MAX_ADVANCE + 2 * SPREAD;
 static const int CELL_HEIGHT = LINE + 2 * SPREAD;
 
 float fieldTexel(uint glyph, int2 at)
@@ -32,10 +36,51 @@ float fieldTexel(uint glyph, int2 at)
     return float((fontField[byte >> 2] >> ((byte & 3) * 8)) & 255);
 }
 
-/// Distance to a character, in texels, from a point measured from its own top left.
-float glyphDistance(uint code, float2 p)
+/// Resolves a Unicode codepoint to its cell slot in `fontField` and horizontal advance in texels.
+void lookupGlyph(uint code, out uint slot, out float adv)
 {
-    uint glyph = (code >= 32 && code <= 126 ? code : 63) - 32;
+    if (code >= 32 && code <= 126)
+    {
+        slot = code - 32;
+        adv = float(ADVANCE);
+        return;
+    }
+
+    uint extra = fontGlyphs[0];
+    uint lo = 0;
+    uint hi = extra;
+    while (lo < hi)
+    {
+        uint mid = (lo + hi) >> 1;
+        if (fontGlyphs[1 + mid * 2] < code)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+
+    if (lo < extra && fontGlyphs[1 + lo * 2] == code)
+    {
+        uint meta = fontGlyphs[1 + lo * 2 + 1];
+        slot = meta >> 8;
+        adv = float(meta & 255);
+        return;
+    }
+
+    slot = 63 - 32; // '?'
+    adv = float(ADVANCE);
+}
+
+float glyphAdvance(uint code)
+{
+    uint slot;
+    float adv;
+    lookupGlyph(code, slot, adv);
+    return adv;
+}
+
+/// Distance to a character slot, in texels, from a point measured from its own top left.
+float glyphDistance(uint glyph, float2 p)
+{
     float2 cell = p + float(SPREAD) - 0.5;
     float2 held = clamp(cell, float2(0), float2(CELL_WIDTH - 1, CELL_HEIGHT - 1));
     int2 low = min(int2(held), int2(CELL_WIDTH - 2, CELL_HEIGHT - 2));
@@ -45,12 +90,12 @@ float glyphDistance(uint code, float2 p)
     return (128.0 - value) * float(SPREAD) / 128.0 + length(cell - held);
 }
 
-/// One line of up to 20 characters. Start from a literal, text("SCORE "), or
-/// empty, Text(); what doesn't fit is dropped.
+/// One line of up to 20 Unicode characters. Start from a literal, text("SCORE ") or text("桜ノ雨"),
+/// or empty, Text(); what doesn't fit is dropped.
 public struct Text
 {
     /// @hidden
-    public uint words[5];
+    public uint codes[20];
     /// How many characters it holds.
     public uint count;
 
@@ -59,30 +104,30 @@ public struct Text
 
     public __init()
     {
-        words = { 0, 0, 0, 0, 0 };
+        codes = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
         count = 0;
     }
 
     /// What text("...") is written as.
     /// @hidden
-    public static Text packed(uint length, uint a, uint b, uint c, uint d, uint e)
+    public static Text packed(uint length, uint codes[20])
     {
         Text made = Text();
-        made.words = { a, b, c, d, e };
+        made.codes = codes;
         made.count = length;
         return made;
     }
 
-    /// The character at `index`, as its ASCII code.
-    public uint code(uint index) => (words[index >> 2] >> ((index & 3) * 8)) & 255;
+    /// The character at `index`, as its Unicode codepoint.
+    public uint code(uint index) => codes[index];
 
-    /// One character by its ASCII code (65 is A).
+    /// One character by its Unicode codepoint (65 is 'A', 0x685C is '桜').
     [mutating]
     public void add(uint code)
     {
         if (count >= most)
             return;
-        words[count >> 2] |= (code & 255) << ((count & 3) * 8);
+        codes[count] = code;
         count++;
     }
 
@@ -163,14 +208,40 @@ public struct Text
         return made;
     }
 
-    /// How wide it is set `height` tall.
-    public float width(float height) => float(count * ADVANCE) * height / float(LINE);
+    float totalTexels()
+    {
+        float total = 0;
+        for (uint i = 0; i < count; i++)
+            total += glyphAdvance(codes[i]);
+        return total;
+    }
 
-    /// From one character's middle to the next, set `height` tall.
+    /// How wide it is set `height` tall.
+    public float width(float height) => totalTexels() * height / float(LINE);
+
+    /// Half-width character advance, set `height` tall.
     public float advance(float height) => float(ADVANCE) * height / float(LINE);
 
+    /// Advance of the character at `index`, set `height` tall.
+    public float advance(uint index, float height) => (index < count ? glyphAdvance(codes[index]) : float(ADVANCE)) * height / float(LINE);
+
     /// The middle of the character at `index`, from the middle of the line.
-    public float2 letterAt(uint index, float height) => float2((float(index) - (float(count) - 1) * 0.5) * advance(height), 0);
+    public float2 letterAt(uint index, float height)
+    {
+        float total = 0;
+        float before = 0;
+        float own = float(ADVANCE);
+        for (uint i = 0; i < count; i++)
+        {
+            float adv = glyphAdvance(codes[i]);
+            if (i < index)
+                before += adv;
+            else if (i == index)
+                own = adv;
+            total += adv;
+        }
+        return float2((before + own * 0.5 - total * 0.5) * height / float(LINE), 0);
+    }
 
     /// The box round one character that holds all its distance reaches: the size of
     /// a quad to draw a character on its own.
@@ -183,17 +254,24 @@ public struct Text
         if (count == 0)
             return 1e5;
         float texels = float(LINE) / height;
-        float2 size = float2(count * ADVANCE, LINE);
+        float total = totalTexels();
+        float2 size = float2(total, LINE);
         float2 q = p * texels + size * 0.5;
         // Far from the line nothing is read: the distance to its box will do.
         float away = length(max(abs(q - size * 0.5) - size * 0.5, float2(0)));
         if (away > float(SPREAD))
             return away / texels;
-        // Only the character under the point and its neighbours can be within reach.
-        int under = clamp(int(floor(q.x / float(ADVANCE))), 0, int(count) - 1);
+        float x = 0;
         float nearest = 1e5;
-        for (int i = max(under - 1, 0); i <= min(under + 1, int(count) - 1); i++)
-            nearest = min(nearest, glyphDistance(code(uint(i)), q - float2(i * ADVANCE, 0)));
+        for (uint i = 0; i < count; i++)
+        {
+            uint slot;
+            float adv;
+            lookupGlyph(codes[i], slot, adv);
+            if (q.x >= x - float(SPREAD) && q.x <= x + adv + float(SPREAD))
+                nearest = min(nearest, glyphDistance(slot, q - float2(x, 0)));
+            x += adv;
+        }
         return nearest / texels;
     }
 }
@@ -235,6 +313,9 @@ public struct Letter : IShape
         if (index >= text.count)
             return 1e5;
         float texels = float(LINE) / height;
-        return glyphDistance(text.code(index), p * texels + float2(ADVANCE, LINE) * 0.5) / texels;
+        uint slot;
+        float adv;
+        lookupGlyph(text.code(index), slot, adv);
+        return glyphDistance(slot, p * texels + float2(adv, float(LINE)) * 0.5) / texels;
     }
 }

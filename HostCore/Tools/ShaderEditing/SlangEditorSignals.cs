@@ -17,8 +17,8 @@ internal static class SlangEditorSignals
         code.AddSignalHandler<TextKey>(signal =>
         {
             TextKey key = signal.Event;
-            bool fixing = key.Ctrl && key.Key is Key.Enter or Key.KpEnter;
-            if (fixing && fix() || host.TakeKey(key.Buffer, key.Key, key.Shift, key.Ctrl))
+            bool fixing = key.Alt && !key.Ctrl && !key.Shift && key.Key is Key.Enter or Key.KpEnter;
+            if (fixing && fix() || host.TakeKey(key.Buffer, key.Key, key.Shift, key.Ctrl, key.Alt))
                 signal.Entity.Take();
         });
         code.AddSignalHandler<TextTyped>(signal =>

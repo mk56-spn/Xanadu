@@ -39,13 +39,16 @@ internal sealed class ResourcesPanel
         }
 
         foreach (Entity resource in plan.Resources)
-            if (plan.ResourceOf(resource) is { } shape)
-                PlanRows.Row(_rows, resource, $"{resource.GetComponent<Name>().Value}   {PlanRows.Words(shape)}", "Show it in the inspector: who writes it and who reads it");
+            if (!StackPlan.IsGenerated(resource.GetComponent<Name>().Value) && plan.ResourceOf(resource) is { } shape)
+                PlanRows.ResourceRow(_rows, resource, $"{resource.GetComponent<Name>().Value}   {PlanRows.Words(shape)}", "Show it in the inspector: who writes it and who reads it");
         PlanRows.Heading(_rows, "PASSES");
         foreach (Entity pass in plan.Passes)
         {
+            string name = pass.GetComponent<Name>().Value;
+            if (StackPlan.IsGenerated(name))
+                continue;
             int runs = plan.Runs(pass);
-            string label = runs > 1 ? $"{pass.GetComponent<Name>().Value}   ×{runs}" : pass.GetComponent<Name>().Value;
+            string label = runs > 1 ? $"{name}   ×{runs}" : name;
             PlanRows.Row(_rows, pass, label, "Show it in the inspector: what it reads and writes");
         }
     }

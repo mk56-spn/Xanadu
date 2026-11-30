@@ -6,14 +6,20 @@ namespace Xanadu.Slang;
 
 public sealed partial class SlangCompletions
 {
+    /// <summary>Library attributes (<c>[Default]</c>, <c>[Global]</c>, …) read from <c>*Attribute</c> structs, for hovering.</summary>
+    private readonly Dictionary<string, Completion> _attributes = new(StringComparer.Ordinal);
+
     /// <summary>
     /// What the name at a column is, for hovering: every declaration of it (overloads each), or null
     /// for no name or one nothing is known about. After a dot it is a member, found the way completion
-    /// finds the scope; otherwise the code's, the host's, the library's or an intrinsic.
+    /// finds the scope; inside <c>[…]</c> it is an attribute; otherwise the code's, the host's, the library's or an intrinsic.
     /// <paramref name="start"/> is where the name begins.
     /// </summary>
     public List<Completion>? Describe(string line, int column, IReadOnlyList<string> code, out int start)
     {
+        if (SlangAttributes.Describe(line, column, _attributes, out start) is { } attribute)
+            return [attribute];
+
         static bool Word(char c) => char.IsLetterOrDigit(c) || c == '_';
         Learn(code);
         start = column;

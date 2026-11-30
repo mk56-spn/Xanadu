@@ -36,8 +36,7 @@ public sealed class AnimatorWorkspaceSystem : QuerySystem<AnimatorUi>
 
             if (ui.WorkspaceButtons is not { } buttons)
                 continue;
-            for (int i = 0; i < buttons.Length; i++)
-                Light(buttons[i], i == (int)current ? Lit((AnimatorWorkspace)i) : UiRole.Primary);
+            UiModeSwitch.Select(buttons, (int)current, WorkspaceLit, UiRole.Primary);
         }
     }
 
@@ -68,17 +67,7 @@ public sealed class AnimatorWorkspaceSystem : QuerySystem<AnimatorUi>
         }
     }
 
-    private static Color Lit(AnimatorWorkspace workspace) => workspace switch
-    {
-        AnimatorWorkspace.Rig => Palette.Warning,
-        AnimatorWorkspace.Preview => Palette.Violet,
-        _ => UiRole.Chosen,
-    };
+    private static readonly Color?[] WorkspaceLit = [Palette.Warning, UiRole.Chosen, Palette.Violet];
 
-    private static void Light(Entity button, Color color)
-    {
-        if (button.IsNull || !button.Tags.Has<ButtonVisual>())
-            return;
-        UiText.SetFill(button, color);
-    }
+    internal static Color Lit(AnimatorWorkspace workspace) => WorkspaceLit[(int)workspace]!.Value;
 }

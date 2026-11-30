@@ -27,6 +27,7 @@ internal static unsafe class DeviceLayer
     private static delegate* unmanaged<nint, ulong> _pipeline;
     private static delegate* unmanaged<int> _generated;
     private static delegate* unmanaged<byte*, void> _naming;
+    private static delegate* unmanaged<byte*, int, int> _readStats;
     private static bool _print;
 
     /// <summary>True once the layer is in the chain and saw the device made.</summary>
@@ -61,8 +62,44 @@ internal static unsafe class DeviceLayer
         _addresses = (delegate* unmanaged<int>)NativeLibrary.GetExport(handle, "xdv_addresses");
         _pipeline = (delegate* unmanaged<nint, ulong>)NativeLibrary.GetExport(handle, "xdv_pipeline");
         _generated = (delegate* unmanaged<int>)NativeLibrary.GetExport(handle, "xdv_generated");
-        if (Environment.GetEnvironmentVariable("XANADU_GPU_STATS") == "1")
+        string? stats = Environment.GetEnvironmentVariable("XANADU_GPU_STATS");
+        if (stats is "1" or "ide")
+        {
             _naming = (delegate* unmanaged<byte*, void>)NativeLibrary.GetExport(handle, "xdv_naming");
+            _readStats = (delegate* unmanaged<byte*, int, int>)NativeLibrary.GetExport(handle, "xdv_read_stats");
+        }
+    }
+
+    /// <summary>One compiled pipeline stage's driver statistics (registers, local/shared memory, binary size).</summary>
+    public readonly record struct PipelineStageStat(string Pipeline, string Stage, (string Name, string Value)[] Metrics);
+
+    /// <summary>Drains pipeline statistics captured since the last call (when <c>XANADU_GPU_STATS</c> is <c>1</c> or <c>ide</c>).</summary>
+    public static System.Collections.Generic.List<PipelineStageStat> ReadStats()
+    {
+        var result = new System.Collections.Generic.List<PipelineStageStat>();
+        if (_readStats == null)
+            return result;
+        byte[] buf = new byte[64 * 1024];
+        int n;
+        fixed (byte* ptr = buf)
+            n = _readStats(ptr, buf.Length);
+        if (n <= 0)
+            return result;
+        string text = System.Text.Encoding.UTF8.GetString(buf, 0, n);
+        foreach (string line in text.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            string[] parts = line.Split('\t');
+            if (parts.Length < 2)
+                continue;
+            var metrics = new (string Name, string Value)[parts.Length - 2];
+            for (int i = 2; i < parts.Length; i++)
+            {
+                int eq = parts[i].IndexOf('=');
+                metrics[i - 2] = eq > 0 ? (parts[i][..eq], parts[i][(eq + 1)..]) : (parts[i], "");
+            }
+            result.Add(new PipelineStageStat(parts[0], parts[1], metrics));
+        }
+        return result;
     }
 
     /// <summary>

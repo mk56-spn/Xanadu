@@ -181,7 +181,9 @@ public sealed class BoardDrawSystem(IRectCanvas canvas) : QuerySystem<UiBoard>
 
         var value = new Rect2(local.Position.X + inner, head.End.Y + inner, local.Size.X - inner * 2, local.End.Y - head.End.Y - inner * 2);
         canvas.DrawRect(item, value, UiRole.Inset);
-        Outline(item, value, UiPaint.Faded(colour, 0.5f), 1);
+        Outline(item, value, UiPaint.Faded(box.Heat ?? colour, box.Heat is not null ? 0.9f : 0.5f), box.Heat is not null ? 2 : 1);
+        if (box.Heat is { } heat)
+            canvas.DrawRect(item, new Rect2(local.Position.X, local.End.Y - 4, local.Size.X, 4), heat);
         canvas.DrawTextStyledLeft(item, new Rect2(value.Position.X + inner, value.Position.Y, value.Size.X - inner * 2, value.Size.Y), box.Value, UiRole.Text, size);
     }
 

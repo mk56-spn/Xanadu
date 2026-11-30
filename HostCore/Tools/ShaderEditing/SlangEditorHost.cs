@@ -21,16 +21,16 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// closer with the caret between; typing that closer steps over it, and
 /// Backspace inside an empty pair removes both.
 /// <para>
-/// F2 on a name the code declares renames it in place: every place of it is
+/// Shift+F6 on a name the code declares renames it in place: every place of it is
 /// boxed and typing changes them all. Enter, or the caret leaving the name, keeps
 /// the new name; Esc puts the old one back.
 /// </para>
 /// <para>
-/// F12, or Ctrl+click, on a name the code declares puts the caret on its declaration;
-/// a name declared elsewhere (the library's) goes to <see cref="GoElsewhere"/>.
+/// Ctrl+B, or Ctrl+click, on a name the code declares puts the caret on its declaration;
+/// a name declared elsewhere (the library's) goes to <see cref="Ide"/>.
 /// </para>
 /// </summary>
-internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours colourConstants, CompletionPopup popup)
+internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours colourConstants, CompletionPopup popup, UsagesPopup? usages = null)
 {
     /// <summary>Each letter of a colour swizzle (<c>.rgb</c>, <c>.a</c>, <c>.bgra</c>) in its own channel's colour.</summary>
     private static readonly Dictionary<char, Color> Channels = new()
@@ -55,8 +55,8 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
 
     private static readonly HashSet<char> Closers = [')', ']', '}'];
 
-    /// <summary>Ctrl+S in the code; null leaves the key to nobody.</summary>
-    public Action? Save { get; init; }
+    /// <summary>IDE-level callbacks (save, cross-file go-to, problem/tab/history navigation).</summary>
+    public SlangIdeActions Ide { get; init; }
 
     /// <summary>The colour each stack entry's name takes where it is declared (<c>shade</c>, <c>deform</c>, …).</summary>
     public IReadOnlyDictionary<string, Color> EntryColours { get; init; } = new Dictionary<string, Color>();
@@ -67,19 +67,11 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
     /// <summary>The stack's other files as they are now: what they name isn't faded here as never used.</summary>
     public Func<IEnumerable<string>>? Elsewhere { get; init; }
 
-    /// <summary>Go to the declaration of the name at the caret when this text doesn't declare it; true when there is one.</summary>
-    public Func<TextBuffer, bool>? GoElsewhere { get; init; }
-
-    /// <summary>The text can't be edited: F2 doesn't start a rename.</summary>
+    /// <summary>The text can't be edited: Shift+F6 doesn't start a rename.</summary>
     public bool ReadOnly { get; set; }
 
     /// <summary>Drops what was worked out for the text, after another text was put in the editor.</summary>
-    public void Forget()
-    {
-        _rename.Stop();
-        _analysis.Forget();
-        _brackets.Forget();
-    }
+    public void Forget() { _rename.Stop(); usages?.Dismiss(); _analysis.Forget(); _brackets.Forget(); }
 
     /// <summary>F2's rename in place, while one is under way.</summary>
     private readonly InPlaceRename _rename = new();
@@ -93,11 +85,14 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
     /// <summary>Starts renaming the name at (or just before) the caret, if the code declares it; true when it did.</summary>
     public bool StartRename(TextBuffer buffer)
     {
-        if (ReadOnly || !_rename.Start(buffer))
-            return false;
+        if (ReadOnly || !_rename.Start(buffer)) return false;
         popup.Dismiss(buffer);
+        usages?.Dismiss();
         return true;
     }
+
+    /// <summary>Lists every usage of the name at the caret in the Show Usages popup.</summary>
+    public bool ShowUsages(TextBuffer buffer) { _rename.Stop(); popup.Dismiss(buffer); return Ide.ShowUsages?.Invoke(buffer) == true; }
 
     private readonly BraceIndent _indent = new();
 
@@ -108,28 +103,31 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
     public IReadOnlyList<SlangProblem> Problems
     {
         get;
-        set
-        {
-            if (!ReferenceEquals(field, value))
-                _version++;
-            field = value;
-        }
+        set { if (!ReferenceEquals(field, value)) _version++; field = value; }
     } = [];
 
-    /// <summary>
-    /// The float3s the last compile took as colours, with the text each covered: a hint shows only
-    /// while that text is still where it was, so edits since don't leave it hanging on something else.
-    /// </summary>
+    /// <summary>The float3s the last compile took as colours, with the text each covered.</summary>
     public IReadOnlyList<(ColourConversion Place, string Text)> ColourConversions
     {
         get;
-        set
-        {
-            if (!ReferenceEquals(field, value))
-                _version++;
-            field = value;
-        }
+        set { if (!ReferenceEquals(field, value)) _version++; field = value; }
     } = [];
+
+    /// <summary>Live watched values at line ends (0-based line -> text) and GPU perf notes right-aligned on lines.</summary>
+    public IReadOnlyDictionary<int, string> WatchInlays { get; private set; } = new Dictionary<int, string>();
+    public IReadOnlyDictionary<int, (string Text, Color Colour)> PerfNotes { get; private set; } = new Dictionary<int, (string, Color)>();
+
+    public void SetWatchInlays(Dictionary<int, string> next)
+    {
+        if (WatchInlays.Count == next.Count && next.All(pair => WatchInlays.TryGetValue(pair.Key, out string? v) && v == pair.Value)) return;
+        WatchInlays = next; _version++;
+    }
+
+    public void SetPerfNotes(Dictionary<int, (string Text, Color Colour)> next)
+    {
+        if (PerfNotes.Count == next.Count && next.All(p => PerfNotes.TryGetValue(p.Key, out var v) && v == p.Value)) return;
+        PerfNotes = next; _version++;
+    }
 
     private int _version;
 
@@ -238,6 +236,10 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
         }
         foreach (ColourUse use in colourConstants.In(text, _analysis.Colours))
             decor.Inlays.Add(TextInlay.ColourSwatch(use.Column, new Color(use.Colour.X, use.Colour.Y, use.Colour.Z, use.Colour.W)));
+        if (WatchInlays.TryGetValue(line, out string? watched))
+            decor.Inlays.Add(new TextInlay(text.Length, "  " + watched));
+        if (PerfNotes.TryGetValue(line, out (string Text, Color Colour) perf))
+            decor.RightNote = perf;
         // Swatches go in front of a name, hints in front of an argument: at one column the swatch sits nearer the text.
         decor.Inlays.Sort((a, b) => a.Column != b.Column ? a.Column.CompareTo(b.Column) : (a.Swatch is null ? 0 : 1).CompareTo(b.Swatch is null ? 0 : 1));
 
@@ -252,21 +254,20 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
         }
     }
 
-    public bool TakeKey(TextBuffer buffer, Key key, bool shift, bool ctrl)
+    public bool TakeKey(TextBuffer buffer, Key key, bool shift, bool ctrl, bool alt = false)
     {
-        if (key == Key.S && ctrl)
-        {
-            Save?.Invoke();
-            return Save is not null;
-        }
+        if (key == Key.S && ctrl && !shift && !alt) { Ide.Save?.Invoke(); return Ide.Save is not null; }
+        if (key == Key.B && ctrl && !shift && !alt) return GoToDeclaration(buffer);
+        if (key == Key.F7 && alt && !shift) return ShowUsages(buffer);
+        if (key == Key.F6 && shift && !ctrl && !alt) return StartRename(buffer);
+        if (key == Key.F2 && !ctrl && !alt) return Ide.NextProblem?.Invoke(shift) == true;
+        if (key == Key.F4 && ctrl && !shift && !alt) return Ide.CloseTab?.Invoke() == true;
+        if (key == Key.Space && ctrl && !alt && !ReadOnly) { usages?.Dismiss(); popup.RequestOpen(); return true; }
+        if (key == Key.M && ctrl && shift && !alt && _brackets.PartnerAt(buffer) is { } partner) { buffer.Place(partner.Line, partner.Column); return true; }
+        if (alt && !shift && key is Key.Left or Key.Right)
+            return (ctrl ? Ide.Navigate : Ide.SwitchTab)?.Invoke(key == Key.Left ? -1 : 1) == true;
 
-        if (key == Key.F12)
-            return GoToDeclaration(buffer);
-
-        if (key == Key.F2)
-            return StartRename(buffer);
-
-        if (_rename.Active && key is Key.Escape or Key.Enter or Key.KpEnter)
+        if (_rename.Active && key is Key.Escape or Key.Enter or Key.KpEnter && !alt)
         {
             if (key == Key.Escape)
                 _rename.PutBack(buffer);
@@ -274,40 +275,44 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
             return true;
         }
 
-        if (popup.Open)
+        if (usages is { Open: true })
         {
-            if (key == Key.Escape)
+            if (key == Key.Escape) { usages.Dismiss(); return true; }
+            if (!shift && !ctrl && !alt && key is Key.Up or Key.Down or Key.Pageup or Key.Pagedown or Key.Enter or Key.KpEnter or Key.Tab)
             {
-                popup.Dismiss(buffer);
-                return true;
-            }
-
-            // While the list is open its keys choose and take, not move the caret.
-            if (!shift && key is Key.Up or Key.Down or Key.Enter or Key.Tab)
-            {
-                if (key == Key.Up)
-                    popup.Move(-1);
-                else if (key == Key.Down)
-                    popup.Move(1);
-                else
-                    popup.Accept(buffer);
+                if (key is Key.Up or Key.Pageup) usages.Move(key == Key.Up ? -1 : -5);
+                else if (key is Key.Down or Key.Pagedown) usages.Move(key == Key.Down ? 1 : 5);
+                else if (usages.Accept() is { } picked) Ide.JumpToUsage?.Invoke(picked);
                 return true;
             }
         }
+
+        if (popup.Open)
+        {
+            if (key == Key.Escape) { popup.Dismiss(buffer); return true; }
+            if (!shift && !ctrl && !alt && key is Key.Up or Key.Down or Key.Enter or Key.Tab)
+            {
+                if (key == Key.Up) popup.Move(-1);
+                else if (key == Key.Down) popup.Move(1);
+                else popup.Accept(buffer);
+                return true;
+            }
+        }
+
+        if (ReadOnly)
+            return false;
 
         string line = buffer.Lines[buffer.Line];
         char? previous = buffer.Column > 0 ? line[buffer.Column - 1] : null;
         char? next = buffer.Column < line.Length ? line[buffer.Column] : null;
 
-        // Backspace inside an empty pair takes both brackets.
-        if (key == Key.Backspace && !ctrl && !buffer.HasSelection && previous is { } open && Pairs.TryGetValue(open, out char close) && next == close)
+        if (key == Key.Backspace && !ctrl && !alt && !buffer.HasSelection && previous is { } open && Pairs.TryGetValue(open, out char close) && next == close)
         {
             buffer.Replace(buffer.Column - 1, buffer.Column + 1, "");
             return true;
         }
 
-        // Enter after an opening brace indents the new line one step more; between {} the } goes to a line of its own.
-        if (key is Key.Enter or Key.KpEnter && line[..buffer.Column].TrimEnd().EndsWith('{'))
+        if (key is Key.Enter or Key.KpEnter && !shift && !ctrl && !alt && line[..buffer.Column].TrimEnd().EndsWith('{'))
         {
             bool closing = !buffer.HasSelection && line[buffer.Column..].TrimStart().StartsWith('}');
             buffer.DeleteSelection();
@@ -318,7 +323,6 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
                 buffer.NewLine(-TextBuffer.Indent);
                 buffer.Place(buffer.Line - 1, caret);
             }
-
             return true;
         }
 
@@ -356,22 +360,26 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
         return true;
     }
 
-    public bool TakePress(TextBuffer buffer, Vector2 point) => popup.Click(buffer, point);
+    public bool TakePress(TextBuffer buffer, Vector2 point)
+    {
+        if (usages?.Click(point, out UsageEntry? picked) == true) { if (picked is { } p) Ide.JumpToUsage?.Invoke(p); return true; }
+        return popup.Click(buffer, point);
+    }
 
     public bool TakeCtrlClick(TextBuffer buffer) => GoToDeclaration(buffer);
-
     public string LineComment => "//";
 
-    /// <summary>Puts the caret at the start of the declaration of the name at (or just before) it; false when the code doesn't declare one.</summary>
+    /// <summary>Puts the caret on the declaration of the name at it, or lists its usages when already on the declaration.</summary>
     public bool GoToDeclaration(TextBuffer buffer)
     {
-        (int Line, int Column)? found = SlangRename.Declaration(buffer.Lines, buffer.Line, buffer.Column);
-        if (found is null && buffer.Column > 0)
-            found = SlangRename.Declaration(buffer.Lines, buffer.Line, buffer.Column - 1);
-        if (found is not { } at)
-            return GoElsewhere?.Invoke(buffer) == true;
-        _rename.Stop();
-        popup.Dismiss(buffer);
+        (int Line, int Column)? found = SlangRename.Declaration(buffer.Lines, buffer.Line, buffer.Column)
+            ?? (buffer.Column > 0 ? SlangRename.Declaration(buffer.Lines, buffer.Line, buffer.Column - 1) : null);
+        if (found is not { } at) return Ide.GoElsewhere?.Invoke(buffer) == true;
+        string declLine = buffer.Lines[at.Line];
+        int end = at.Column;
+        while (end < declLine.Length && (char.IsLetterOrDigit(declLine[end]) || declLine[end] == '_')) end++;
+        if (at.Line == buffer.Line && buffer.Column >= at.Column && buffer.Column <= end) return ShowUsages(buffer);
+        Ide.BeforeJump?.Invoke(); _rename.Stop(); popup.Dismiss(buffer); usages?.Dismiss();
         buffer.Place(at.Line, at.Column);
         return true;
     }

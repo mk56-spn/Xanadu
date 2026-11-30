@@ -19,6 +19,7 @@ internal static class GpuLaps
         public uint[] Last = [];
         public long Frame;
         public double[] Gained = [];
+        public double[] Rate = [];
         public long Frames;
     }
 
@@ -30,19 +31,26 @@ internal static class GpuLaps
         ReadOnlySpan<uint> now = MemoryMarshal.Cast<byte, uint>(bytes);
         if (!Stacks.TryGetValue(stack, out Stack? held) || held.Last.Length != now.Length)
         {
-            Stacks[stack] = new Stack { Last = now.ToArray(), Frame = frame, Gained = new double[now.Length] };
+            Stacks[stack] = new Stack { Last = now.ToArray(), Frame = frame, Gained = new double[now.Length], Rate = new double[now.Length] };
             return;
         }
 
+        long deltaFrames = Math.Max(1, frame - held.Frame);
         for (int k = 0; k < now.Length; k++)
         {
-            held.Gained[k] += unchecked(now[k] - held.Last[k]);
+            double diff = unchecked(now[k] - held.Last[k]);
+            held.Gained[k] += diff;
+            held.Rate[k] = held.Rate[k] == 0 ? diff / deltaFrames : held.Rate[k] * 0.8 + (diff / deltaFrames) * 0.2;
             held.Last[k] = now[k];
         }
 
         held.Frames += frame - held.Frame;
         held.Frame = frame;
     }
+
+    /// <summary>Smoothed cycles per frame for each <c>laps</c> slot of <paramref name="stack"/>, or empty if none.</summary>
+    public static ReadOnlySpan<double> Rates(string stack) =>
+        Stacks.TryGetValue(stack, out Stack? held) ? held.Rate : [];
 
     /// <summary>A line per stack with laps: each slot that moved, in thousands a frame since the last call.</summary>
     public static void Print(StringBuilder text)

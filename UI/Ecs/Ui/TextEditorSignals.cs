@@ -19,7 +19,7 @@ public readonly record struct TextPrepare(TextBuffer Buffer, List<TextCell> Boxe
 public readonly record struct TextDecorate(TextBuffer Buffer, int Line, TextLineDecor Decor);
 
 /// <summary>A key press (or a held key repeating) before the editor's own handling; asks.</summary>
-public readonly record struct TextKey(TextBuffer Buffer, Key Key, bool Shift, bool Ctrl);
+public readonly record struct TextKey(TextBuffer Buffer, Key Key, bool Shift, bool Ctrl, bool Alt = false);
 
 /// <summary>Characters typed, before they are inserted; asks whether the owner put them in itself.</summary>
 public readonly record struct TextTyped(TextBuffer Buffer, string Text);
@@ -53,13 +53,16 @@ public static class TextEditorAsking
     /// <summary>The owner's answer to <see cref="TextIndentAsked"/>.</summary>
     public static void AnswerIndent(this Entity editor, int? spaces) => editor.GetComponent<TextEditor>().Indent = spaces;
 
-    /// <summary>Where a line's text belongs (<see cref="TextIndent.Wanted"/>), asking the owner when it is off the steps.</summary>
-    public static int WantedIndent(this Entity editor, TextBuffer buffer, int line) => WantedIndent(buffer, line, (_, _) =>
+    /// <summary>Asks the owner for the exact indent of <paramref name="line"/> (for reformatting).</summary>
+    public static int? AskIndent(this Entity editor, TextBuffer buffer, int line)
     {
         editor.GetComponent<TextEditor>().Indent = null;
         editor.EmitSignal(new TextIndentAsked(buffer, line));
         return editor.GetComponent<TextEditor>().Indent;
-    });
+    }
+
+    /// <summary>Where a line's text belongs (<see cref="TextIndent.Wanted"/>), asking the owner when it is off the steps.</summary>
+    public static int WantedIndent(this Entity editor, TextBuffer buffer, int line) => WantedIndent(buffer, line, (_, _) => editor.AskIndent(buffer, line));
 
     /// <summary>Where a line's text belongs, asking <paramref name="indentFor"/> only when it is off the steps.</summary>
     public static int WantedIndent(TextBuffer buffer, int line, Func<TextBuffer, int, int?> indentFor)

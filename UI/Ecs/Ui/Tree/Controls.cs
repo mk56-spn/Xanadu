@@ -79,3 +79,28 @@ public sealed class Choice(
 {
     protected override UiNode Create(UiNode parent) => parent.Choice(names, selected, width, type);
 }
+
+/// <summary>
+/// A mutually-exclusive segmented switch (<see cref="UiNode.ModeSwitch"/>): tight row of buttons where only the active
+/// choice is lit. Call <see cref="Select"/> to switch the highlighted option.
+/// </summary>
+public sealed class ModeSwitch(
+    System.Collections.Generic.IReadOnlyList<ModeSwitchOption> options,
+    int selected = 0,
+    float? buttonWidth = null,
+    float? height = null,
+    int type = UiType.Small,
+    Color? rest = null)
+    : UiSpec
+{
+    private Entity[] _buttons = [];
+
+    /// <summary>The option button entities, in order, once built.</summary>
+    public Entity[] Buttons => _buttons;
+
+    /// <summary>Updates which option is lit.</summary>
+    public void Select(int index) => UiModeSwitch.Select(_buttons, index, options, rest);
+
+    protected override UiNode Create(UiNode parent) =>
+        parent.ModeSwitch(options, out _buttons, selected, buttonWidth, height, type, rest);
+}

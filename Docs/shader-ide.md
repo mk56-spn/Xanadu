@@ -483,6 +483,43 @@ tab bar holds only what is open there (stack files, library modules, SPIR-V), an
 The explorer opens files and has + FILE, and a file row's menu renames or removes it (`MakeStackFile`,
 `RenameStackFile`, `RemoveStackFile`). The shell's tool strip is thinner, its buttons in a box of their own.
 
+**Stage D, Watch and DATA** (seen 11-30 on `Lab/particles --resources=pool_items --watch=pool_items` and `Lab/dual_kawase --resources=down1 --watch=down1`):
+
+- **Buffer layout reflection & watch lowering (`Slang/`):** `BufferLayout` (`Slang/BufferLayout.cs`) read from Slang's
+  JSON reflection (`Slang/SlangReflection.cs`, also bringing `Slang/SlangShaders.cs` down to 647 lines) captures
+  struct fields, nested structs, arrays, byte offsets and scalar kinds on `CompiledShader.BufferLayouts`.
+  `WatchNodes` (`Slang/WatchNodes.cs`, in `StackLowering`) lowers `uniform float4 xanaduWatchBuf_<name>;` into a
+  windowed `[Reported]` copy pass (64 rows for `List<T>`, 1 value for `Stored<T>`, including bundle buffers like
+  `pool_items`) and `uniform float4 xanaduWatchImg_<name>;` into a copy into `[Shared] Image<float4> xanaduWatchImage`
+  + `xanaduWatchImageInfo`, leaving unwatched stacks untouched and showing the copy pass on the GRAPH board. Tested in
+  `Slang/Tests/WatchNodeTests.cs`.
+- **Watch state & footer DATA dock:** `Watched` tag on `StackPlan` entities (surviving recompiles by name); `○`/`●`
+  toggles on `RESOURCES` rows and `WATCH`/`WATCHING` in `INSPECTOR`; `--watch=<name>` CLI flag; footer region wired on
+  `Shell` (`DA` strip toggle, `Shell`'s `body` given `Height(0).Clip()` so the footer holds its 260 px height).
+- **DATA views (`HostCore/Tools/ShaderEditing/DataDock.cs`):**
+  - **Table (`DataTableView`):** virtual-row paging (`◀`/`▶`, moves the GPU copy window without recompiling), Slang
+    reflected columns, `HEX` toggle for `uint`, changed rows highlighted in accent.
+  - **Plot (`DataPlotView` + `Assets/Shaders/Editor/data_plot/plot.slang`):** GPU line/bar chart of any numeric field
+    with `FIELD` cycling.
+  - **Image viewer (`DataImageView` + `Assets/Shaders/Editor/image_view/view.slang`):** reads `xanaduWatchImage`
+    mid-frame, latches into `[Kept] held` so it stays frozen while paused, measures `[min..max]` and hovered texel,
+    with `RGBA`/`R`/`G`/`B`/`A`/`FALSE`, `AUTO` range remap, and `FIT`/`2×`/`4×` zoom.
+  - **Inline code inlays:** `SlangEditorHost.WatchInlays` displays live first-element summaries at the end of watched
+    declarations' lines.
+
+**Stage E, Perf in place** (seen 11-30 on `Lab/particles --perf --resources=simulate`, `Lab/dual_kawase --graph --perf --perf-pin`, `Lab/dual_kawase --perf --resources=first`, and `Learn/fire --perf --resources=shade`):
+
+- **Per-stack GPU timings, invocations, laps & pipeline stats (`Rendering/` & `HostCore/Native/`):**
+  - `GraphRunner` wraps each material's prelude, mid-frame and hosted passes in `GpuTimes.StackScope(material.Shader)`; `DrawPass` scopes exit draws and `shade` under `effect <shortPath>`.
+  - `GpuTimes.FrameSampled` delivers per-frame timings and invocation counts (`XANADU_GPU_COUNTS=1` in `gpu_times_layer.c`) alongside `GpuTimes.MeanMHz`; `GpuLaps.Rates` exposes smoothed `xanadu.cycles` lap rates.
+  - `pipeline_statistics.h` (`XANADU_GPU_STATS=ide` + `xdv_read_stats` in `DeviceLayer.ReadStats`) captures driver pipeline stats (registers, binary size, stack, local/shared memory) silently for the IDE.
+- **In-place perf views (`HostCore/Tools/ShaderEditing/` & `UI/`):**
+  - **Tracker (`PerfTracker`):** tracks smoothed ms, 256-frame history ring, invocations, pipeline stats, `xanadu.cycles` laps, heat colouring, and pinned before/after deltas.
+  - **Code gutter (`TextLineDecor.RightNote` + `SlangEditorHost.PerfNotes`):** right-aligned pass `ms · cycles` (and green/red pinned deltas) beside pass declarations, and `lap N: Xk cyc` beside `add(laps, …)`.
+  - **GRAPH board (`BoardBox.Heat` + `StackGraphView.ApplyPerf`):** live ms and heat bar on pass boxes.
+  - **Header & INSPECTOR:** total GPU ms (with pinned delta) in `RunStrip`; per-pass `PERF` section with timing, invocations and driver pipeline stats in `PlanInspector`.
+  - **PERF footer dock (`PerfDock` + `PerfLanesView` + `Assets/Shaders/Editor/perf_lanes/lanes.slang`):** `PF` strip toggle sharing the footer with `DA`, scrollable pass list with pipeline-stat hover tooltips, `PIN`/`UNPIN` compare, and GPU-rendered 256-frame sparkline lanes (`--perf`, `--perf-pin`).
+
 **Noticed, not from this work:** `Lab/fountain` draws no particles in the tool (frame 200 of a `--shot` run, before
 these changes too); its plan looks whole on GRAPH (begin, bear, retire, the draw). `Learn/tour_clips` showing no
 clip rows was the dead timeline above.

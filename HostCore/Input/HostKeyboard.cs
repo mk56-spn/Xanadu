@@ -71,6 +71,9 @@ internal sealed class HostKeyboard(Keyboard keyboard) : IKeyboardState
         [Key.F1] = KeyCode.F1, [Key.F2] = KeyCode.F2, [Key.F3] = KeyCode.F3, [Key.F4] = KeyCode.F4,
         [Key.F5] = KeyCode.F5, [Key.F6] = KeyCode.F6, [Key.F7] = KeyCode.F7, [Key.F8] = KeyCode.F8,
         [Key.F9] = KeyCode.F9, [Key.F10] = KeyCode.F10, [Key.F11] = KeyCode.F11, [Key.F12] = KeyCode.F12,
+        [Key.KpDivide] = KeyCode.KeypadDivide,
+        [Key.KpSubtract] = KeyCode.KeypadMinus,
+        [Key.KpAdd] = KeyCode.KeypadPlus,
     };
 
     private static readonly List<(Key, KeyCode)> Pairs = BuildPairs();

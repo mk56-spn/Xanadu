@@ -48,6 +48,14 @@ internal sealed partial class ShaderCodeEditor
         });
     }
 
+    private int _watchedVersion;
+
+    /// <summary>The last good compile's shader (with its reflected <see cref="CompiledShader.BufferLayouts"/>).</summary>
+    public CompiledShader? CompiledStack => _compiledStack;
+
+    /// <summary>The preview's live material, for reading <c>[Reported]</c> buffers and setting watch uniforms.</summary>
+    public CanvasMaterial? Material => _view.Material;
+
     /// <summary>
     /// Once a frame: shows a finished compile and starts the next, except while a handle is held,
     /// when the preview runs the drag's own compile and only its values change (<see cref="DragPreview"/>).
@@ -55,6 +63,12 @@ internal sealed partial class ShaderCodeEditor
     private void CompileOrHold(int version)
     {
         Finish();
+        if (Plan.WatchVersion != _watchedVersion)
+        {
+            _watchedVersion = Plan.WatchVersion;
+            _view.UseWatches(Plan.WatchedBuffers, Plan.WatchedImage);
+            (_compiledVersion, _sinceEdit) = (-1, Settle);
+        }
         if (_drag.TakeReleased())
             (_compiledVersion, _sinceEdit) = (-1, Settle);
         if (_drag.Holds)
@@ -168,6 +182,17 @@ internal sealed partial class ShaderCodeEditor
     /// <summary>From <c>--spirv</c>: the SPIR-V tab opens after the first good compile.</summary>
     public static bool StartSpirv { get; set; }
 
+    /// <summary>Whether the focused view is currently showing the generated SPIR-V tab.</summary>
+    public bool ShowsSpirv => !ShowsGraph && Focused.Shown.Generated && Focused.Shown.Label == SpirvLabel;
+
+    /// <summary>Returns to the normal code editor view, leaving the render graph or SPIR-V tab.</summary>
+    public void ShowCode()
+    {
+        ShowsGraph = false;
+        if (Focused.Shown.Generated)
+            Focused.ShowMain();
+    }
+
     /// <summary>
     /// Opens the last good compile's SPIR-V, every stage disassembled (<see cref="SpirvText.Stack"/>), in a read-only tab
     /// of the view with the keys; it follows each good compile after while it is open.
@@ -180,7 +205,77 @@ internal sealed partial class ShaderCodeEditor
             return;
         }
 
+        ShowsGraph = false;
         Focused.ShowGenerated(SpirvLabel, SpirvText.Stack(stack), open: true);
+    }
+
+    /// <summary>Updates inline watched-value inlays on every open editor group whose shown document declares a watched buffer.</summary>
+    public void UpdateWatchInlays(IReadOnlyDictionary<string, string> values)
+    {
+        foreach (EditorGroup group in _groups.All)
+        {
+            var lines = new Dictionary<int, string>();
+            if (values.Count > 0 && group.OnMain)
+            {
+                foreach (OutlineEntry decl in SlangOutline.Find(group.Shown.Buffer.Text))
+                {
+                    if (values.TryGetValue(decl.Name, out string? direct))
+                        lines[decl.Line] = direct;
+                    else
+                    {
+                        string prefix = decl.Name + "_";
+                        foreach ((string name, string text) in values)
+                            if (name.StartsWith(prefix, StringComparison.Ordinal))
+                            {
+                                lines[decl.Line] = $"{name[prefix.Length..]}: {text}";
+                                break;
+                            }
+                    }
+                }
+            }
+            group.Host.SetWatchInlays(lines);
+        }
+    }
+
+    /// <summary>Updates right-aligned GPU timing and <c>xanadu.cycles</c> lap notes on every open editor group.</summary>
+    public void UpdatePerfNotes(PerfTracker perf)
+    {
+        double[] laps = perf.LapRates();
+        foreach (EditorGroup group in _groups.All)
+        {
+            var notes = new Dictionary<int, (string Text, Color Colour)>();
+            if (group.OnMain)
+            {
+                string text = group.Shown.Buffer.Text;
+                foreach (OutlineEntry decl in SlangOutline.Find(text))
+                {
+                    if (perf.Find(decl.Name) is not { } pass)
+                        continue;
+                    double? delta = perf.DeltaMs(pass.Name);
+                    Color colour = delta is { } d && Math.Abs(d) >= 0.002
+                        ? (d < 0 ? UiRole.Good : UiRole.Bad)
+                        : PerfTracker.HeatColour(pass.SmoothedMs, perf.TotalMs);
+                    notes[decl.Line] = (PerfTracker.FormatTiming(pass.SmoothedMs, perf.MeanMHz, delta), colour);
+                }
+
+                if (laps.Length > 0)
+                {
+                    var lines = group.Shown.Buffer.Lines;
+                    for (int i = 0; i < lines.Count; i++)
+                    {
+                        int at = lines[i].IndexOf("add(laps,", StringComparison.Ordinal);
+                        if (at < 0)
+                            continue;
+                        int start = at + "add(laps,".Length;
+                        int comma = lines[i].IndexOf(',', start);
+                        if (comma > start && int.TryParse(lines[i].AsSpan(start, comma - start).Trim(), out int slot)
+                            && slot >= 0 && slot < laps.Length && laps[slot] > 0)
+                            notes[i] = ($"lap {slot}: {laps[slot] / 1000.0:0.0}k cyc", UiRole.Warn);
+                    }
+                }
+            }
+            group.Host.SetPerfNotes(notes);
+        }
     }
 
     private void RefreshSpirv()

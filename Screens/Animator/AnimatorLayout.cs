@@ -151,20 +151,16 @@ public static partial class AnimatorLayout
         Entity undo = IconAction(ui, "UN", "undo", new Undo(), history);
         Entity redo = IconAction(ui, "RE", "redo", new Redo(), history);
 
-        // The three workspaces exclude each other, so they are one three-way
-        // switch: rig building, animating, watching. No one-letter shortcut for
-        // RIG; Tab and Esc go in and out of PREVIEW.
-        ui.Container(Vector2.Zero, new Vector2(4, HeaderControl), spacing: 2, color: Clear, autoWidth: true);
-        var workspaces = new Entity[3];
-        foreach (AnimatorWorkspace workspace in new[] { AnimatorWorkspace.Rig, AnimatorWorkspace.Animate, AnimatorWorkspace.Preview })
+        // The three workspaces exclude each other, so they are one shared three-way switch: rig, animate, preview.
+        AnimatorWorkspace[] modes = [AnimatorWorkspace.Rig, AnimatorWorkspace.Animate, AnimatorWorkspace.Preview];
+        ModeSwitchOption[] options = [.. System.Array.ConvertAll(modes, w => new ModeSwitchOption(w.ToString().ToUpperInvariant(), AnimatorWorkspaceSystem.Lit(w)))];
+        UiNode.Wrap(ui.Current, ui.Visuals).ModeSwitch(options, out Entity[] workspaces, selected: (int)AnimatorWorkspace.Animate,
+            buttonWidth: WorkspaceButtonWidth, height: HeaderControl, type: UiTheme.SmallFontSize, rest: UiRole.Primary);
+        for (int i = 0; i < modes.Length; i++)
         {
-            Entity button = ui.Button(workspace.ToString().ToUpperInvariant(), new Vector2(WorkspaceButtonWidth, HeaderControl),
-                fontSize: UiTheme.SmallFontSize);
-            button.AddComponent(new Intent(new SetWorkspace(workspace)));
-            AnimatorTooltips.Attach(button, new SetWorkspace(workspace));
-            workspaces[(int)workspace] = button;
+            workspaces[i].AddComponent(new Intent(new SetWorkspace(modes[i])));
+            AnimatorTooltips.Attach(workspaces[i], new SetWorkspace(modes[i]));
         }
-        ui.End();
         refs.Ui.WorkspaceButtons = workspaces;
         refs.Ui.PreviewButton = workspaces[(int)AnimatorWorkspace.Preview];
         Action(ui, "KEYS ?", new ToggleShortcuts(), new Vector2(70f, HeaderControl), UiTheme.SmallFontSize);

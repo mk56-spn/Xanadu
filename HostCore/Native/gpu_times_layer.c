@@ -524,7 +524,8 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreateDevice(VkPhysicalDevice physical, co
 #undef LOAD
         // The device layer switches every feature on, pipeline statistics queries among them.
         const char *setting = getenv("XANADU_GPU_TIMES");
-        device->counting = setting && !strcmp(setting, "1");
+        const char *counts = getenv("XANADU_GPU_COUNTS");
+        device->counting = (setting && !strcmp(setting, "1")) || (counts && !strcmp(counts, "1"));
         // Debug utils is an instance extension; some drivers only hand its commands out per instance.
         if (!device->cmd_begin_label && instance)
         {

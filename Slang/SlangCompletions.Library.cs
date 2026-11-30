@@ -259,9 +259,9 @@ public sealed partial class SlangCompletions
         {
             string name = match.Groups[1].Value;
             _typeNames.Add(name);
-            // Generic structs (Rotated<S>, Union<A, B>) are what the shape changes return, never written out.
-            if (!top[match.Index] || name.EndsWith("Attribute", StringComparison.Ordinal) || match.Groups[2].Value == "<")
-                continue;
+            if (top[match.Index] && name.EndsWith("Attribute", StringComparison.Ordinal) && name.Length > 9)
+                _attributes[name[..^9]] = SlangAttributes.FromStruct(name[..^9], source[match.Index..Close(source, match.Index + match.Length - 1)], doc(match.Index));
+            if (!top[match.Index] || name.EndsWith("Attribute", StringComparison.Ordinal) || match.Groups[2].Value == "<") continue;
             MatchCollection inits = Regex.Matches(source[match.Index..Close(source, match.Index + match.Length - 1)], @"public\s+__init\s*\(([^)]*)\)");
             foreach (Match each in inits)
                 Parameters("", name, "", Regex.Replace(each.Groups[1].Value.Trim(), @"\s+", " "));

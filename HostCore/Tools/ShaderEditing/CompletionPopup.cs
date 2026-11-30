@@ -34,8 +34,16 @@ internal sealed class CompletionPopup(IRectCanvas canvas, Handle item, Rect2 bou
 
     /// <summary>The (line, column) it was closed at with Esc; it stays shut there.</summary>
     private (int Line, int Start)? _dismissed;
+    private bool _forced;
 
     public bool Open { get; private set; }
+
+    /// <summary>Ctrl+Space: opens the completion list at the caret on the next follow, even if dismissed.</summary>
+    public void RequestOpen()
+    {
+        _dismissed = null;
+        _forced = true;
+    }
 
     /// <summary>The stack's other files: their names complete too.</summary>
     public Func<System.Collections.Generic.IEnumerable<string>>? Elsewhere { get; set; }
@@ -46,6 +54,8 @@ internal sealed class CompletionPopup(IRectCanvas canvas, Handle item, Rect2 bou
     /// <summary>Follows the caret: opens after an edit when there is something to offer, closes when there isn't.</summary>
     public void Follow(TextBuffer buffer, SlangCompletions completions, bool edited)
     {
+        bool force = _forced;
+        _forced = false;
         string before = buffer.Lines[buffer.Line][..buffer.Column];
         List<Completion>? found = completions.At(before, StackTexts.With(buffer.Lines, Elsewhere), out int start, buffer.Line);
         if (found is null || _dismissed == (buffer.Line, start))
@@ -56,7 +66,7 @@ internal sealed class CompletionPopup(IRectCanvas canvas, Handle item, Rect2 bou
             return;
         }
 
-        if (!Open && !edited)
+        if (!Open && !edited && !force)
             return;
 
         if (!Open || start != Start)

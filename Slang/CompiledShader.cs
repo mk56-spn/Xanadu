@@ -42,6 +42,9 @@ public sealed class CompiledShader(byte[] spirv, string[] samplers, uint uniform
     /// <summary>Bytes in one element of every structured buffer it declares, by name: a BUILD brick's buffers are sized from it.</summary>
     public IReadOnlyDictionary<string, int> BufferBytes { get; init; } = new Dictionary<string, int>();
 
+    /// <summary>Reflected field layout of one element of every structured buffer it declares, by name (for the IDE's DATA view).</summary>
+    public IReadOnlyDictionary<string, BufferLayout> BufferLayouts { get; init; } = new Dictionary<string, BufferLayout>();
+
     /// <summary>
     /// The stack's BUILD buffers this stage reads, by their place in <see cref="StackBuild.Buffers"/>: bound in
     /// that order after its own storage buffers (counted in <see cref="StorageBuffers"/>), unless <see cref="Reached"/>.

@@ -14,6 +14,7 @@ public enum CompletionKind
     Keyword,
     Namespace,
     Variable,
+    Attribute,
     /// <summary>A whole function the host calls (shade, update), written out with its body.</summary>
     Snippet,
 }
@@ -36,6 +37,7 @@ public readonly record struct Completion(string Name, CompletionKind Kind, strin
         CompletionKind.Type => Detail + " " + Name,
         CompletionKind.EnumValue => Detail + "." + Name,
         CompletionKind.Namespace => "namespace " + Name,
+        CompletionKind.Attribute => Detail.Length > 0 ? $"[{Name}({Detail})]" : $"[{Name}]",
         CompletionKind.Snippet => Detail,
         _ => Detail + " " + Name,
     };

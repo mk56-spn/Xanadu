@@ -17,11 +17,18 @@ internal sealed class PlanPanels : IDisposable
     private readonly PlanInspector _inspector;
     private readonly IDisposable _presses;
     private Entity? _asked;
+    private Entity? _watchAsked;
     private string? _caret;
 
     /// <summary>From <c>--resources[=name]</c>: the panel starts open, and the thing of that name (if any) selected once planned.</summary>
     public static bool StartOpen { get; set; }
     public static string? StartPick { get; set; }
+
+    /// <summary>From <c>--watch=name</c>: watch that resource once planned and open the DATA dock.</summary>
+    public static string? StartWatch { get; set; }
+
+    /// <summary>Raised when a resource is watched so the shell can open the DATA dock.</summary>
+    public Action<string>? Watched { get; set; }
 
     /// <summary>Whether the panel should open now (true once).</summary>
     public static bool TakeStartOpen()
@@ -35,21 +42,38 @@ internal sealed class PlanPanels : IDisposable
     {
         _resources = new ResourcesPanel(resourcesRegion);
         _inspector = new PlanInspector(inspectorSlot);
-        _presses = UiCommandEvents.OnPressed<PlanCommand>(entities, (_, _, row) =>
+        _presses = UiCommandEvents.OnPressed<PlanCommand>(entities, (command, _, row) =>
         {
-            if (row.TryGetComponent(out Subject subject))
+            if (!row.TryGetComponent(out Subject subject))
+                return;
+            if (command == PlanCommand.Watch)
+                _watchAsked = subject.Target;
+            else
                 _asked = subject.Target;
         });
     }
 
     /// <summary>Selects what was pressed or what the caret went into, then shows <paramref name="code"/>'s plan in both views.</summary>
-    public void Show(ShaderCodeEditor code)
+    public void Show(ShaderCodeEditor code, PerfTracker? perf = null)
     {
         StackPlan plan = code.Plan;
+        if (StartWatch is { } watchName && plan.Shown is not null)
+        {
+            StartWatch = null;
+            Entity target = plan.Named(watchName);
+            if (!target.IsNull && plan.Watch(target, true))
+                Watched?.Invoke(watchName);
+        }
         if (StartPick is { } name && plan.Shown is not null)
         {
             StartPick = null;
             _asked = plan.Named(name);
+        }
+        if (_watchAsked is { } watchTarget)
+        {
+            _watchAsked = null;
+            if (watchTarget.Parent == plan.Root && plan.ToggleWatch(watchTarget))
+                Watched?.Invoke(watchTarget.GetComponent<Name>().Value);
         }
         if (code.Board.TakePick(out string? boxed))
             _asked = boxed is null ? default : plan.Named(boxed);
@@ -71,7 +95,7 @@ internal sealed class PlanPanels : IDisposable
                 plan.Pick(thing);
         }
         _resources.Show(plan);
-        _inspector.Show(plan);
+        _inspector.Show(plan, perf);
         code.Board.Light(plan.Picked is { IsNull: false } picked ? picked.GetComponent<Name>().Value : null);
     }
 

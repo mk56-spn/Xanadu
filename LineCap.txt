@@ -15,7 +15,7 @@
 595 Model/Animation/RigPackage.cs
 504 Model/Animation/XifDrawer.cs
 446 Model/Animator/AnimatorTimelineModel.cs
-440 Screens/Animator/AnimatorLayout.cs
+436 Screens/Animator/AnimatorLayout.cs
 495 Screens/Animator/AnimatorLayout.Menus.cs
 863 Screens/Play/HudLayoutSystem.cs
 421 Screens/Play/PlayHudBuilder.cs
@@ -26,7 +26,7 @@
 485 Slang/SlangCompletions.Library.cs
 443 Slang/SlangLint.Cost.cs
 502 Slang/SlangLint.cs
-790 Slang/SlangShaders.cs
+647 Slang/SlangShaders.cs
 993 Slang/Tests/SlangEditorLanguageTests.cs
 604 Tests/VisualTests/Harness/VisualTestMain.cs
 464 Tools/Animator/AnimatorTool.cs

@@ -44,7 +44,7 @@ public sealed class Shell(float left = EditorShellMetrics.RightPanelWidth, float
             HeaderRegion = Region(shell.Row().Height(EditorShellMetrics.HeaderHeight).Pad(EditorShellMetrics.HeaderPad)
                 .Gap(EditorShellMetrics.HeaderGap).Cross(StackCrossAlignment.Center).Backing(), Header);
 
-        UiNode body = shell.Row().Grow().Cross(StackCrossAlignment.Stretch);
+        UiNode body = shell.Row().Height(0).Grow().Clip().Cross(StackCrossAlignment.Stretch);
         if (Strip is not null)
         {
             // The buttons sit together in a box of their own, not loose on the backing.

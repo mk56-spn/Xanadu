@@ -45,8 +45,8 @@ internal static class RunStrip
         }
     }
 
-    /// <summary>Each frame: the clock's words and the pause button's light.</summary>
-    public static void Show(ShaderCodeEditor code, UiNode clock, UiNode pause)
+    /// <summary>Each frame: the clock's words (with GPU total ms) and the pause button's light.</summary>
+    public static void Show(ShaderCodeEditor code, UiNode clock, UiNode pause, PerfTracker? perf = null)
     {
         PreviewRun? run = code.Run;
         if (run is not null && PauseAt is { } at && run.Ran >= at)
@@ -68,7 +68,10 @@ internal static class RunStrip
             run.Seek(seconds);
         }
 
-        clock.SetText(run is null ? "" : $"frame {run.Ran} · {run.Clock.Time:0.00} s");
+        string gpu = perf is { Samples: > 0 }
+            ? (perf.TotalDeltaMs is { } d ? $" · {perf.TotalMs:0.00} ms ({(d >= 0 ? "+" : "")}{d:0.00})" : $" · {perf.TotalMs:0.00} ms")
+            : "";
+        clock.SetText(run is null ? "" : $"frame {run.Ran} · {run.Clock.Time:0.00} s{gpu}");
         pause.Chosen(run?.Paused == true);
     }
 }

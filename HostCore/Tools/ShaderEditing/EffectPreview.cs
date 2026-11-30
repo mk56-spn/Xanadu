@@ -147,19 +147,30 @@ internal sealed class EffectPreview : IEditorPreview
         "Ctrl+S saves every file to the folder. Picking another stack keeps these edits until the tool closes.",
     ];
 
+    private string[] _watchBuffers = [];
+    private string? _watchImage;
+
+    public CanvasMaterial? Material => _material;
+
+    public void UseWatches(string[] buffers, string? image) => (_watchBuffers, _watchImage) = (buffers, image);
+
     public PreviewBuild Compile(string source)
     {
         // Probed: its clips report themselves and its draws' motion is measured for the timeline (ProbeNodes), the
-        // window set each frame. Code the probe can't run (a [Grid] stack can't have a graph) shows unprobed.
+        // window set each frame. Watched resources get copy passes (WatchNodes). Code the probe can't run (a [Grid]
+        // stack can't have a graph) shows unprobed.
+        string watched = _watchBuffers.Length > 0 || _watchImage is not null ? WatchNodes.Ask(source, _watchBuffers, _watchImage) : source;
         CompiledShader compiled;
         try
         {
-            compiled = SlangShaders.CompileEffectBody(Label, source + $"\nuniform float4 {ProbeNodes.Window};\n");
-            source += $"\nuniform float4 {ProbeNodes.Window};\n";
+            string instrumented = watched + $"\nuniform float4 {ProbeNodes.Window};\n";
+            compiled = SlangShaders.CompileEffectBody(Label, instrumented);
+            source = instrumented;
         }
         catch (Exception)
         {
-            compiled = SlangShaders.CompileEffectBody(Label, source);
+            compiled = SlangShaders.CompileEffectBody(Label, watched);
+            source = watched;
         }
 
         PreviewBuild build = new(source, compiled.Params, compiled);

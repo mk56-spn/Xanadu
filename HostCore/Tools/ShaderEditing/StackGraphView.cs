@@ -49,6 +49,7 @@ internal sealed class StackGraphView
 
     /// <summary>The pass or resource each box stands for, by its id.</summary>
     private readonly Dictionary<int, string> _names = [];
+    private readonly Dictionary<int, string> _passBaseValues = [];
     private int? _clicked;
     private (string? Name, string Shown) _lit;
 
@@ -113,6 +114,7 @@ internal sealed class StackGraphView
         _board.Links.Clear();
         _board.NextId = 1;
         _names.Clear();
+        _passBaseValues.Clear();
         _underlay.Rebuilt();
 
         (int[] passColumn, (int Resource, int Column)[] versions, List<Wire> wires) = Versions(graph);
@@ -139,6 +141,7 @@ internal sealed class StackGraphView
                     BoardBox box = _board.Add(rect, Title(pass), Category(pass), Kind(pass), Value(pass));
                     passes[index] = box.Id;
                     _names[box.Id] = pass.Name;
+                    _passBaseValues[box.Id] = box.Value;
                     (box.Flag, box.FlagTone) = Flag(pass);
                 }
                 else
@@ -175,6 +178,21 @@ internal sealed class StackGraphView
         state.Zoom = Math.Clamp(Math.Min(state.Area.Size.X / all.Size.X, state.Area.Size.Y / all.Size.Y) * Fill, 0.2f, 1f);
         state.Pan = all.GetCenter() - state.Area.Size / 2 / state.Zoom;
         _fit = false;
+    }
+
+    /// <summary>Applies live per-pass GPU timings and heat colours to pass boxes on the board.</summary>
+    public void ApplyPerf(PerfTracker perf)
+    {
+        foreach (BoardBox box in _board.Boxes)
+        {
+            if (!_passBaseValues.TryGetValue(box.Id, out string? baseValue) || !_names.TryGetValue(box.Id, out string? name)) continue;
+            if (perf.Find(name) is { } pass)
+            {
+                string t = PerfTracker.FormatTiming(pass.SmoothedMs, 0, perf.DeltaMs(name));
+                (box.Value, box.Heat) = (baseValue == "–" ? t : $"{baseValue} · {t}", PerfTracker.HeatColour(pass.SmoothedMs, perf.TotalMs));
+            }
+            else (box.Value, box.Heat) = (baseValue, null);
+        }
     }
 
     public void Delete() => UiLayout.DeleteSubtree(_node.Entity);

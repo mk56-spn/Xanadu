@@ -196,15 +196,9 @@ internal sealed unsafe class FontFace : IDisposable
 
     private FontFace For(int codepoint)
     {
-        if (Has(codepoint))
-            return this;
-
+        if (Has(codepoint)) return this;
         foreach (FontFace fallback in Fallbacks)
-        {
-            if (fallback.Has(codepoint))
-                return fallback;
-        }
-
+            if (fallback.Has(codepoint)) return fallback;
         return this;
     }
 
@@ -288,6 +282,14 @@ internal sealed unsafe class FontFace : IDisposable
     /// <paramref name="spread"/> pixels either side; the bitmap is that much larger than the glyph all round.
     /// </summary>
     public GlyphBitmap RenderField(int codepoint, int size, int spread) => RenderGlyphField(FT_Get_Char_Index(_face, (nuint)codepoint), size, spread);
+
+    /// <summary>Renders a distance field using this face or its first fallback with the glyph, returning its pixel advance (0 if missing).</summary>
+    public (GlyphBitmap Bitmap, int Advance) RenderFieldWithFallback(int codepoint, int size, int spread)
+    {
+        FontFace face = For(codepoint);
+        uint index = FT_Get_Char_Index(face._face, (nuint)codepoint);
+        return index == 0 ? (new GlyphBitmap(0, 0, 0, 0, []), 0) : (face.RenderGlyphField(index, size, spread), (int)MathF.Round(face._face->glyph->advance.x / 64f));
+    }
 
     /// <summary><see cref="RenderField"/> for a glyph by its index in this face, as shaping names it.</summary>
     public GlyphBitmap RenderGlyphField(uint index, int size, int spread)

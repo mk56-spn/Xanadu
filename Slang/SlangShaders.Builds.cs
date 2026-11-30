@@ -145,6 +145,7 @@ public static partial class SlangShaders
         return new CompiledShader(code, reached.Samplers, reached.UniformBuffers, reached.Params, reached.ParamsSize)
         {
             BufferBytes = bound.BufferBytes,
+            BufferLayouts = bound.BufferLayouts,
         };
     }
 

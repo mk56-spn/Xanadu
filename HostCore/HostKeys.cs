@@ -13,7 +13,7 @@ namespace Xanadu.Host;
 /// </summary>
 internal static class HostKeys
 {
-    /// <param name="textClaimed">A code editor has the keys: F12 is its go-to-declaration then.</param>
+    /// <param name="textClaimed">True while a text/code editor has the keyboard.</param>
     public static void Poll(HostApp host, Keyboard keyboard, bool textClaimed)
     {
         if (Pressed(keyboard, DebugKeys.Screenshot) && !textClaimed)

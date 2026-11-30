@@ -59,6 +59,9 @@ public static class SlangSyntax
         "__init", "__exported",
     ];
 
+    /// <summary>Whether <paramref name="word"/> is a Slang language keyword.</summary>
+    public static bool IsKeyword(string word) => Keywords.Contains(word);
+
     /// <summary>Slang's own types (and the stage's), which completion offers too.</summary>
     public static IReadOnlySet<string> BuiltInTypes => Types;
 

@@ -1,0 +1,179 @@
+using System.Collections.Generic;
+using System.Linq;
+using Friflo.Engine.ECS;
+using Xanadu.Core;
+using Xanadu.Core.Theme;
+using Xanadu.Rendering;
+using Xanadu.Ui.Ecs.Ui;
+using Xanadu.Ui.Ecs.Ui.Tree;
+
+namespace Xanadu.Host.Tools.ShaderEditing;
+
+/// <summary>Commands on the PERF footer dock.</summary>
+internal enum PerfDockCommand { TogglePin, PickPass }
+
+/// <summary>
+/// The footer PERF dock: per-pass GPU timings, 256-frame GPU-rendered lanes (<see cref="PerfLanesView"/>),
+/// shader invocations, driver pipeline statistics on hover, and pinned before/after comparison.
+/// </summary>
+internal sealed class PerfDock : IDisposable
+{
+    private const float ListWidth = 430;
+
+    /// <summary>From <c>--perf</c>: opens the PERF footer dock on start.</summary>
+    public static bool StartOpen { get; set; }
+
+    /// <summary>From <c>--perf-pin</c>: pins timings once enough samples have arrived (for shots).</summary>
+    public static bool StartPin { get; set; }
+
+    /// <summary>Enables silent pipeline-stat capture and invocation counting in the Vulkan layers before device creation.</summary>
+    public static void EnableNative()
+    {
+        if (Environment.GetEnvironmentVariable("XANADU_GPU_STATS") is null)
+            Environment.SetEnvironmentVariable("XANADU_GPU_STATS", "ide");
+        if (Environment.GetEnvironmentVariable("XANADU_GPU_COUNTS") is null)
+            Environment.SetEnvironmentVariable("XANADU_GPU_COUNTS", "1");
+    }
+
+    public static bool TakeStartOpen()
+    {
+        bool open = StartOpen;
+        StartOpen = false;
+        return open;
+    }
+
+    private readonly UiNode _root, _summary, _pinButton, _lanesSlot;
+    private UiNode _list;
+    private readonly PerfLanesView _lanes;
+    private readonly IDisposable _presses;
+
+    private PerfDockCommand? _pendingCommand;
+    private string? _pendingPass;
+    private double _nextListRefresh, _nextOverlayRefresh;
+    private string _lastListSignature = "";
+
+    public PerfDock(EntityStore entities, CanvasRenderer renderer, Handle canvasParent, int zIndex, UiNode footerSlot)
+    {
+        _root = footerSlot.Column().Grow().Pad(UiMetrics.Space.Xs).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Stretch);
+        UiNode header = _root.Row().Height(PlanRows.RowHeight).Gap(UiMetrics.Space.Sm).Cross(StackCrossAlignment.Center).Stretch();
+        header.Text("PERF", UiType.Small).DimText();
+        _summary = header.Text("waiting for GPU timings…", UiType.Small).DimText().Grow();
+        _pinButton = header.Button("PIN", UiType.Small).Height(PlanRows.RowHeight).Secondary()
+            .Tooltip("Pin current per-pass timings to compare edits (green = faster, red = slower)")
+            .With(UiCommand.Of(PerfDockCommand.TogglePin));
+
+        UiNode body = _root.Row().Grow().Gap(UiMetrics.Space.Sm).Cross(StackCrossAlignment.Stretch);
+        UiNode listCol = body.Column().Width(ListWidth).Cross(StackCrossAlignment.Stretch);
+        listCol.Add(new Scroll(grow: 1, stretch: true) { new Custom(p => _list = p.Column().Gap(2).Cross(StackCrossAlignment.Stretch)) });
+        _list.Text("No GPU timings yet (requires Vulkan timing layer).", UiType.Small).DimText();
+        _lanesSlot = body.Column().Grow().Cross(StackCrossAlignment.Stretch);
+
+        _lanes = new PerfLanesView(renderer, canvasParent, zIndex);
+
+        _presses = UiCommandEvents.OnPressed<PerfDockCommand>(entities, (cmd, _, btn) =>
+        {
+            _pendingCommand = cmd;
+            if (cmd == PerfDockCommand.PickPass && btn.TryGetComponent(out Name name))
+                _pendingPass = name.Value;
+        });
+    }
+
+    public void Update(ShaderCodeEditor code, PerfTracker perf, bool open, float time)
+    {
+        perf.PollStats();
+        if (time >= _nextOverlayRefresh)
+        {
+            _nextOverlayRefresh = time + 0.25f;
+            code.UpdatePerfNotes(perf);
+            code.Board.ApplyPerf(perf);
+        }
+        if (StartPin && perf.Samples >= 15)
+        {
+            StartPin = false;
+            perf.Pin();
+        }
+
+        if (_pendingCommand is { } cmd)
+        {
+            _pendingCommand = null;
+            if (cmd == PerfDockCommand.TogglePin)
+            {
+                if (perf.Pinned) perf.Unpin();
+                else perf.Pin();
+                _lastListSignature = "";
+            }
+            else if (cmd == PerfDockCommand.PickPass && _pendingPass is { } passName)
+            {
+                Entity found = code.Plan.Named(passName);
+                if (!found.IsNull)
+                    code.Plan.Pick(found);
+                _pendingPass = null;
+            }
+        }
+
+        _lanes.Show(open);
+        if (!open)
+            return;
+
+        List<PerfTracker.PassPerf> passes = perf.Snapshot();
+        string clockText = perf.MeanMHz > 0 ? $" · {perf.MeanMHz:0} MHz" : "";
+        string pinText = perf.TotalDeltaMs is { } td ? $" · vs pinned: {(td >= 0 ? "+" : "")}{td:0.000} ms" : "";
+        _summary.SetText(passes.Count == 0
+            ? (GpuTimes.Enabled ? "waiting for stack frames…" : "GPU timing layer inactive")
+            : $"{perf.TotalMs:0.000} ms total{clockText}{pinText}");
+        _pinButton.SetText(perf.Pinned ? "UNPIN" : "PIN");
+        _pinButton.Chosen(perf.Pinned);
+
+        string? pickedName = code.Plan.Picked is { IsNull: false } picked ? picked.GetComponent<Name>().Value : null;
+        int selectedIndex = pickedName is null ? -1 : passes.FindIndex(p => p.Name == pickedName);
+
+        Rect2 lanesArea = UiLayout.Box(_lanesSlot.Entity);
+        _lanes.Update(passes, perf.FrameHead, selectedIndex, lanesArea);
+
+        if (time < _nextListRefresh && _lastListSignature.Length > 0)
+            return;
+        _nextListRefresh = time + 0.25f;
+
+        string sig = string.Join("|", passes.Select(p => $"{p.Name}:{p.SmoothedMs:0.000}:{p.Fragments}:{p.Threads}:{p.Stats.Count}"))
+            + "#" + pickedName + "#" + perf.Pinned;
+        if (sig == _lastListSignature)
+            return;
+        _lastListSignature = sig;
+
+        RebuildList(passes, perf, pickedName);
+    }
+
+    private void RebuildList(List<PerfTracker.PassPerf> passes, PerfTracker perf, string? pickedName)
+    {
+        UiLayout.DeleteChildren(_list.Entity);
+        if (passes.Count == 0)
+        {
+            _list.Text(GpuTimes.Enabled ? "No passes timed yet for this stack." : "GPU timing layer is not loaded.", UiType.Small).DimText();
+            return;
+        }
+
+        for (int i = 0; i < passes.Count; i++)
+        {
+            PerfTracker.PassPerf pass = passes[i];
+            double? delta = perf.DeltaMs(pass.Name);
+            string timing = PerfTracker.FormatTiming(pass.SmoothedMs, 0, delta);
+            string inv = PerfTracker.FormatInvocations(pass.Fragments, pass.Threads);
+            string label = inv.Length > 0 ? $"{pass.Name,-16} {timing} · {inv}" : $"{pass.Name,-16} {timing}";
+            string tip = PerfTracker.FormatStats(pass.Stats);
+
+            UiNode row = _list.Row().Height(PlanRows.RowHeight).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Center).Stretch();
+            row.Column().Size(6, PlanRows.RowHeight - 6).Fill(PerfLanesView.ColourOf(i));
+            row.Button(label, UiType.Small).Align(TextAlign.Left).Height(PlanRows.RowHeight).Grow().Quiet()
+                .Chosen(pass.Name == pickedName)
+                .Tooltip(tip)
+                .With(UiCommand.Of(PerfDockCommand.PickPass))
+                .With(new Name(pass.Name));
+        }
+    }
+
+    public void Dispose()
+    {
+        _presses.Dispose();
+        _lanes.Dispose();
+    }
+}
