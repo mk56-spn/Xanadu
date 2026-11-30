@@ -54,6 +54,9 @@ public struct Moved : ITag { }
 /// </summary>
 public struct Open : ITag { }
 
+/// <summary>Chosen by the user: the thing an inspector shows and the views light up. It sits on the thing, not on its control.</summary>
+public struct Selected : ITag { }
+
 /// <summary>Reading and setting <see cref="Open"/> on an entity that may be null.</summary>
 public static class OpenTag
 {

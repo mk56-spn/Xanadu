@@ -148,6 +148,8 @@ internal sealed partial class ShaderCodeEditor
     private void FollowShape()
     {
         Shape = _compiledStack is { } stack ? StackGraph.Of(stack) : null;
+        if (Shape is not null)
+            Plan.Follow(Shape);
         bool draws = Shape is null || Shape.DrawsFrame;
         if (!_shapeDecided || (draws && !SquareShown))
             ShowSquare(draws);

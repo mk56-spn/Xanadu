@@ -1,0 +1,52 @@
+using Friflo.Engine.ECS;
+using Xanadu.Core;
+using Xanadu.Core.Theme;
+using Xanadu.Ui.Ecs.Ui;
+using Xanadu.Ui.Ecs.Ui.Tree;
+
+namespace Xanadu.Host.Tools.ShaderEditing;
+
+/// <summary>
+/// The RESOURCES side panel: every resource of the open stack's plan with its kind and size, then every pass, as
+/// rows (<see cref="PlanRows"/>). Pressing a row selects that thing; the inspector shows it. Rows are made again
+/// whenever the plan or the selection changes.
+/// </summary>
+internal sealed class ResourcesPanel
+{
+    private readonly UiNode _column;
+    private UiNode _rows;
+    private int _shown = -1;
+
+    public ResourcesPanel(UiNode region)
+    {
+        _column = region.Column().Grow().Pad(UiMetrics.Space.Xs).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Stretch);
+        _column.Row().Height(PlanRows.RowHeight).Cross(StackCrossAlignment.Center).Text("RESOURCES", UiType.Small).DimText();
+        _column.Add(new Scroll(grow: 1, stretch: true) { new Custom(p => _rows = p.Column().Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Stretch)) });
+    }
+
+    public UiNode Node => _column;
+
+    public void Show(StackPlan plan)
+    {
+        if (plan.Version == _shown)
+            return;
+        _shown = plan.Version;
+        UiLayout.DeleteChildren(_rows.Entity);
+        if (plan.Shown is null)
+        {
+            _rows.Text("compiling…", UiType.Small).DimText();
+            return;
+        }
+
+        foreach (Entity resource in plan.Resources)
+            if (plan.ResourceOf(resource) is { } shape)
+                PlanRows.Row(_rows, resource, $"{resource.GetComponent<Name>().Value}   {PlanRows.Words(shape)}", "Show it in the inspector: who writes it and who reads it");
+        PlanRows.Heading(_rows, "PASSES");
+        foreach (Entity pass in plan.Passes)
+        {
+            int runs = plan.Runs(pass);
+            string label = runs > 1 ? $"{pass.GetComponent<Name>().Value}   ×{runs}" : pass.GetComponent<Name>().Value;
+            PlanRows.Row(_rows, pass, label, "Show it in the inspector: what it reads and writes");
+        }
+    }
+}

@@ -16,8 +16,8 @@ internal sealed class ShaderToolLayout
     private const float StatusHeight = 32, PreviewWidth = 680;
 
     public Shell Shell { get; }
-    public UiNode Title, Note, Save, Revert, GraphButton, TrianglesButton, UvButton, ExplorerButton;
-    public UiNode ExplorerSlot, CodeSlot, BarSlot, SideSlot, DividerSlot, Preview;
+    public UiNode Title, Note, Save, Revert, GraphButton, TrianglesButton, UvButton, ExplorerButton, ResourcesButton;
+    public UiNode ExplorerSlot, ResourcesSlot, CodeSlot, BarSlot, SideSlot, DividerSlot, Preview, InspectorSlot;
 
     public ShaderToolLayout(EntityStore entities, bool graph)
     {
@@ -42,9 +42,15 @@ internal sealed class ShaderToolLayout
             Strip = new Column(gap: EditorShellMetrics.ToolGap)
             {
                 new Custom(p => ExplorerButton = Strip(p, "EX", ToolCommand.Explorer, "The explorer: every folder and stack").Chosen(true)),
+                new Custom(p => ResourcesButton = Strip(p, "RS", ToolCommand.Resources,
+                    "The resources: every list, value and image of the stack's plan, and its passes")),
                 new Custom(p => Strip(p, "BR", ToolCommand.Browse, "Browse every stack as a grid of live thumbnails")),
             },
-            Left = new Custom(p => ExplorerSlot = p.Column().Grow().Cross(StackCrossAlignment.Stretch)),
+            Left = new Column(grow: 1, stretch: true, cross: StackCrossAlignment.Stretch)
+            {
+                new Custom(p => ExplorerSlot = p.Column().Grow().Cross(StackCrossAlignment.Stretch)),
+                new Custom(p => ResourcesSlot = p.Column().Grow().Cross(StackCrossAlignment.Stretch).Hidden()),
+            },
             Centre = new Column(grow: 1, stretch: true, gap: UiMetrics.Space.Sm, pad: UiMetrics.Space.Sm, cross: StackCrossAlignment.Stretch)
             {
                 new Custom(p => CodeSlot = p.Column().Grow()),
@@ -54,10 +60,27 @@ internal sealed class ShaderToolLayout
             Right = new Column(grow: 1, stretch: true, gap: UiMetrics.Space.Sm, pad: UiMetrics.Space.Sm, cross: StackCrossAlignment.Stretch)
             {
                 new Custom(p => Preview = p.Column().Height(PreviewHeight(PreviewWidth))),
+                new Custom(p => InspectorSlot = p.Column().Cross(StackCrossAlignment.Stretch)),
                 new Custom(p => SideSlot = p.Column().Grow()),
             },
         });
         GraphButton.Chosen(graph);
+    }
+
+    /// <summary>
+    /// A strip button's panel: shown in the left region, the other one hidden; its button pressed again while it
+    /// shows folds the region away.
+    /// </summary>
+    public void ShowLeft(ToolCommand panel)
+    {
+        bool resources = panel == ToolCommand.Resources;
+        bool fold = !UiLayout.IsHidden(Shell.LeftRegion) && !UiLayout.IsHidden(resources ? ResourcesSlot : ExplorerSlot);
+        Shell.LeftRegion.Hidden(fold);
+        Shell.LeftSplit.Hidden(fold);
+        ExplorerSlot.Hidden(resources);
+        ResourcesSlot.Hidden(!resources);
+        ExplorerButton.Chosen(!fold && !resources);
+        ResourcesButton.Chosen(!fold && resources);
     }
 
     private static UiNode Tool(UiNode parent, string label, ToolCommand command, string tip) =>

@@ -18,6 +18,7 @@ using Xanadu.Tools.Shaders;
 // dotnet run --project Tools/Shaders -- --under=<name>      -> another stack drawn before the open one, over the same quad (what it reads under it)
 // dotnet run --project Tools/Shaders -- --text=<line>       -> the open stack draws that line (a quad per glyph) instead of its quad
 // dotnet run --project Tools/Shaders -- --post=<name>       -> a stack on the renderer's post list, drawn over the whole window last
+// dotnet run --project Tools/Shaders -- --resources[=<name>] -> the RESOURCES panel open, that pass or resource inspected
 // dotnet run --project Tools/Shaders -- --caret=<line>:<col> -> the caret starts there (from 0), showing that shape's handles
 string? shot = null, open = null;
 bool graph = false;
@@ -54,6 +55,11 @@ foreach (string arg in args)
         ShaderDocs.StartPage = 0;
     else if (arg.StartsWith("--docs=", StringComparison.Ordinal))
         ShaderDocs.StartPage = int.Parse(arg["--docs=".Length..]);
+    else if (arg.StartsWith("--resources", StringComparison.Ordinal))
+    {
+        Xanadu.Host.Tools.ShaderEditing.PlanPanels.StartOpen = true;
+        Xanadu.Host.Tools.ShaderEditing.PlanPanels.StartPick = arg.Contains('=') ? arg[(arg.IndexOf('=') + 1)..] : null;
+    }
     else if (arg == "--split")
         EditorGroups.StartSplit = true;
     else if (arg == "--add-file")

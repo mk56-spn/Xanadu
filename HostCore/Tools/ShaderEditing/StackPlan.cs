@@ -1,0 +1,164 @@
+using System.Collections.Generic;
+using System.Linq;
+using Friflo.Engine.ECS;
+using Xanadu.Core;
+using Xanadu.Slang;
+
+namespace Xanadu.Host.Tools.ShaderEditing;
+
+/// <summary>One pass of a stack's plan (a <c>[Pass]</c>, a draw, the item's own quad).</summary>
+internal struct PlanPass : ITag { }
+
+/// <summary>A plan's <c>List</c> or <c>Stored</c>.</summary>
+internal struct BufferResource : ITag { }
+
+/// <summary>A plan's <c>Image</c>.</summary>
+internal struct ImageResource : ITag { }
+
+/// <summary>The target's depth.</summary>
+internal struct DepthResource : ITag { }
+
+/// <summary>The target's colour, where the stack draws.</summary>
+internal struct FrameResource : ITag { }
+
+/// <summary>A copy of the frame drawn so far, sampled by a shade.</summary>
+internal struct ScreenResource : ITag { }
+
+/// <summary>A pass writing a resource; the resource's incoming links are its writers.</summary>
+internal struct Writes(Entity target) : ILinkRelation
+{
+    public Entity Target = target;
+
+    public readonly Entity GetRelationKey() => Target;
+}
+
+/// <summary>A pass reading a resource; the resource's incoming links are its readers.</summary>
+internal struct Reads(Entity target) : ILinkRelation
+{
+    public Entity Target = target;
+
+    public readonly Entity GetRelationKey() => Target;
+}
+
+/// <summary>
+/// The open stack's plan as entities (Docs/shader-ide.md, "The model"): one per pass (<see cref="PlanPass"/>) and per
+/// resource (a kind tag), children of <see cref="Root"/>, each with its <see cref="Name"/>, the passes linked to what
+/// they read and write. Made again from each good compile's <see cref="StackGraph"/>, keeping an entity whose name
+/// is still planned, so a selection survives typing. The graph's numbers (sizes, threads, formats) stay on the graph
+/// (<see cref="Shown"/>); the entities are who is who and who touches whom.
+/// </summary>
+internal sealed class StackPlan(EntityStore entities) : IDisposable
+{
+    private static readonly Tags Kinds = Tags.Get<BufferResource, ImageResource, DepthResource, FrameResource, ScreenResource>();
+
+    public Entity Root { get; } = entities.CreateEntity();
+
+    /// <summary>The graph the entities were last made from; null before a good compile.</summary>
+    public StackGraph? Shown { get; private set; }
+
+    /// <summary>Changes whenever the entities, their links or the selection change; never the same for two plans.</summary>
+    public int Version { get; private set; } = ++_versions;
+
+    private static int _versions;
+
+    /// <summary>The one selected pass or resource; null when none is.</summary>
+    public Entity Picked => Root.ChildEntities.FirstOrDefault(child => child.Tags.Has<Selected>());
+
+    public IEnumerable<Entity> Passes => Root.ChildEntities.Where(child => child.Tags.Has<PlanPass>());
+
+    public IEnumerable<Entity> Resources => Root.ChildEntities.Where(child => child.Tags.HasAny(Kinds));
+
+    /// <summary>
+    /// Makes the entities match <paramref name="graph"/>: new names added, gone ones deleted, links made again. Nodes
+    /// sharing a name (the rounds of a loop) are one pass entity.
+    /// </summary>
+    public void Follow(StackGraph graph)
+    {
+        Shown = graph;
+        var kept = new HashSet<Entity>();
+        Entity[] passes = [.. graph.Passes.Select(pass => Keep(pass.Name, Tags.Get<PlanPass>(), kept))];
+        Entity[] resources = [.. graph.Resources.Select(resource => Keep(resource.Name, KindTag(resource.Kind), kept))];
+        foreach (Entity gone in Root.ChildEntities.Where(child => !kept.Contains(child)).ToList())
+            gone.DeleteEntity();
+
+        foreach (Entity pass in passes)
+        {
+            foreach (Entity target in Targets(pass.GetRelations<Writes>()))
+                pass.RemoveRelation<Writes>(target);
+            foreach (Entity target in Targets(pass.GetRelations<Reads>()))
+                pass.RemoveRelation<Reads>(target);
+        }
+        foreach (GraphEdge edge in graph.Edges)
+        {
+            Entity pass = passes[edge.Pass], resource = resources[edge.Resource];
+            if (edge.Access.HasFlag(GraphAccess.Write))
+                pass.AddRelation(new Writes(resource));
+            if (edge.Access.HasFlag(GraphAccess.Read))
+                pass.AddRelation(new Reads(resource));
+        }
+        Version = ++_versions;
+    }
+
+    /// <summary>Selects <paramref name="thing"/> (one of the plan's), or nothing with a null entity.</summary>
+    public void Pick(Entity thing)
+    {
+        foreach (Entity child in Root.ChildEntities)
+            child.SetTag<Selected>(child == thing);
+        Version = ++_versions;
+    }
+
+    /// <summary>The graph's resource an entity stands for, by name; null when it isn't one.</summary>
+    public GraphResource? ResourceOf(Entity thing) =>
+        thing.Tags.HasAny(Kinds) ? Shown?.Resources.FirstOrDefault(resource => resource.Name == thing.GetComponent<Name>().Value) : null;
+
+    /// <summary>The graph's pass an entity stands for, by name; null when it isn't one.</summary>
+    public GraphPass? PassOf(Entity thing) =>
+        thing.Tags.Has<PlanPass>() ? Shown?.Passes.FirstOrDefault(pass => pass.Name == thing.GetComponent<Name>().Value) : null;
+
+    /// <summary>How many of the plan's nodes a pass entity stands for: a pass the frame runs again in rounds counts each.</summary>
+    public int Runs(Entity pass)
+    {
+        string name = pass.GetComponent<Name>().Value;
+        return Shown?.Passes.Count(node => node.Name == name) ?? 0;
+    }
+
+    /// <summary>The entities a pass's links point at, copied out so the links can change.</summary>
+    public static List<Entity> Targets<T>(Relations<T> links)
+        where T : struct, ILinkRelation
+    {
+        var targets = new List<Entity>();
+        foreach (T link in links)
+            targets.Add(link.GetRelationKey());
+        return targets;
+    }
+
+    private Entity Keep(string name, Tags kind, HashSet<Entity> kept)
+    {
+        // One entity a name: a pass the plan runs again (a round of a loop) is the same pass.
+        Entity found = Root.ChildEntities.FirstOrDefault(child => child.Tags.HasAll(kind) && child.GetComponent<Name>().Value == name);
+        if (found.IsNull)
+        {
+            found = Root.Store.CreateEntity(new Name(name));
+            found.AddTags(kind);
+            Root.AddChild(found);
+        }
+        kept.Add(found);
+        return found;
+    }
+
+    private static Tags KindTag(GraphResourceKind kind) => kind switch
+    {
+        GraphResourceKind.Buffer => Tags.Get<BufferResource>(),
+        GraphResourceKind.Image => Tags.Get<ImageResource>(),
+        GraphResourceKind.Depth => Tags.Get<DepthResource>(),
+        GraphResourceKind.Frame => Tags.Get<FrameResource>(),
+        _ => Tags.Get<ScreenResource>(),
+    };
+
+    public void Dispose()
+    {
+        foreach (Entity child in Root.ChildEntities.ToList())
+            child.DeleteEntity();
+        Root.DeleteEntity();
+    }
+}

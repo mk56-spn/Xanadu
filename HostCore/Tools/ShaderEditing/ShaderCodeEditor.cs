@@ -135,7 +135,11 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         _drag = new DragPreview(_view, _tuning, () => _handles!.Lift(Main.Buffer.Text), ComposedWith);
         _handles = new PreviewHandles(entities, (name, index) => Library.Completions.ParameterNames(name, index), _tuning, _drag);
         _handles.Tags = (Library = new EditorLibrary(_view)).Tags;
+        Plan = new StackPlan(entities);
     }
+
+    /// <summary>The last good compile's passes and resources as entities, and which one is selected.</summary>
+    public StackPlan Plan { get; }
 
     /// <summary>Ctrl+S on the shader's own text: the owner saves the stack. Without a handler the key does nothing.</summary>
     public void SaveShader() => SaveRequested?.Invoke();
@@ -333,6 +337,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         _tuning.Dispose();
         DisposeFiles();
         _column.Dispose();
+        Plan.Dispose();
         _view.Dispose();
         _graph.Delete(); _expand?.Delete(); _handles.Delete(); _chrome.Delete();
         UiLayout.DeleteSubtree(_rest.Entity);

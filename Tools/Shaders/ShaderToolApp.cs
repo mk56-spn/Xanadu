@@ -19,7 +19,7 @@ using Xanadu.Ui.Systems.Ui;
 namespace Xanadu.Tools.Shaders;
 
 /// <summary>What the tool's own buttons ask.</summary>
-internal enum ToolCommand { Explorer, Browse, Graph, Triangles, Uv, Revert, Save }
+internal enum ToolCommand { Explorer, Resources, Browse, Graph, Triangles, Uv, Revert, Save }
 
 /// <summary>
 /// The shader IDE: the editor's shell (<see cref="Shell"/>) with the explorer of every folder and stack on the left
@@ -47,6 +47,7 @@ internal sealed class ShaderToolApp : HostApp
 
     private readonly ShaderToolLayout _ui;
     private readonly WorkspaceExplorer _explorer;
+    private readonly PlanPanels _plan;
     private float _previewFor = -1;
 
     /// <summary>The preview's overlays, kept across shaders: the triangles' edges, and where uv is 0 and 1.</summary>
@@ -81,6 +82,7 @@ internal sealed class ShaderToolApp : HostApp
         _wanted = Math.Max(0, _shelf.Find(open));
         _ui = new ShaderToolLayout(Entities, _showGraph);
         _explorer = new WorkspaceExplorer(_ui.ExplorerSlot, EditorShellMetrics.RightPanelWidth);
+        _plan = new PlanPanels(Entities, _ui.ResourcesSlot, _ui.InspectorSlot);
         _presses = UiCommandEvents.OnPressed<ToolCommand>(Entities, (command, _, _) => Pressed(command));
         _gridPresses = UiCommandEvents.OnPressed<GridCommand>(Entities, (command, press, _) => GridPressed(command, press.Arg));
         ListenToExplorer();
@@ -117,6 +119,9 @@ internal sealed class ShaderToolApp : HostApp
 
         laps.Lap("shader tool: stills, grid, bar");
         _code.Update(delta, time, Inputs);
+        if (PlanPanels.TakeStartOpen())
+            _ui.ShowLeft(ToolCommand.Resources);
+        _plan.Show(_code.Plan);
         ShowChanges();
         _explorer.Show(_shelf.Places, _shelf[_picked].Path, _code.FileLooks, _code.OpenFileName,
             _shelf.Unsaved.Keys.Select(file => file.Path).ToHashSet());
@@ -138,11 +143,8 @@ internal sealed class ShaderToolApp : HostApp
             return;
         switch (command)
         {
-            case ToolCommand.Explorer:
-                bool shown = UiLayout.IsHidden(_ui.Shell.LeftRegion);
-                _ui.Shell.LeftRegion.Hidden(!shown);
-                _ui.Shell.LeftSplit.Hidden(!shown);
-                _ui.ExplorerButton.Chosen(shown);
+            case ToolCommand.Explorer or ToolCommand.Resources:
+                _ui.ShowLeft(command);
                 break;
             case ToolCommand.Browse:
                 _grid.Show(true);
@@ -379,6 +381,7 @@ internal sealed class ShaderToolApp : HostApp
         _presses.Dispose();
         _gridPresses.Dispose();
         _explorer.Dispose();
+        _plan.Dispose();
         _docs.System.Dispose();
     }
 }

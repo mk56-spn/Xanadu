@@ -392,8 +392,23 @@ and F are the payoff. G unlocks the engine stacks. H and I make it an editor you
 `SquareShown` hide the square, expand button, stale note and handles for stacks that draw nothing (first compile
 decides, later ones only grow it back). Shot with a copy of `Lab/flood_rounds/build.slang` alone in a folder: no
 square; `Learn/fire` keeps it. The clip timeline now hides when the code plays no clips (`TimelineColumn.Use`), so a
-compute stack's column starts with PROBLEMS. Next: the rest of B (resources, inspector, selection; kind tags incl.
-`Hosted` from `BuildBuffer.Host`).
+compute stack's column starts with PROBLEMS.
+
+**Stage B, resources and inspector** (seen 11-30, `--open=Lab/flood_rounds --resources=spread`):
+
+- `StackPlan` (HostCore/Tools/ShaderEditing): the last good compile's passes and resources as entities under one
+  root, `Name` (new Core atom, indexed) + `PlanPass` or a kind tag (`BufferResource`, `ImageResource`, …), passes
+  linked by `Writes` / `Reads` (`ILinkRelation`; a resource's incoming links are its writers and readers). Kept by
+  name across compiles; same-named nodes (a loop's rounds) are one pass (`Runs` counts them). `Selected` (new Core
+  tag) marks the picked one. The numbers stay on `StackGraph` (`ResourceOf`, `PassOf`).
+- RESOURCES panel (strip RS, `ResourcesPanel`) and INSPECTOR under the preview (`PlanInspector`), rows from
+  `PlanRows` (`PlanCommand.Pick` + `Subject`), owned by `PlanPanels` (picks heard in the press, applied in the tick).
+  `--resources[=name]` opens the panel and picks a thing.
+
+**Stage B, left:** selection shared with the code (caret into a pass selects it; picking puts the caret on its
+declaration: passes need a source place from the plan) and with the GRAPH board; the INSPECTOR has no height cap yet
+(a long list pushes the problems down); stack kind tags (`DrawsImages`, `ComputeOnly`, `Hosted` from
+`BuildBuffer.Host`) on a stack entity, waiting on stacks becoming entities (stage A, left).
 
 **Noticed, not from this work:** at frame 200 of a `--shot` run, `Learn/tour_clips` shows no clip rows and
 `Lab/fountain` no particles, in the tool before these changes too.
