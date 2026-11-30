@@ -61,6 +61,12 @@ foreach (string arg in args)
         Xanadu.Host.Tools.ShaderEditing.PlanPanels.StartOpen = true;
         Xanadu.Host.Tools.ShaderEditing.PlanPanels.StartPick = arg.Contains('=') ? arg[(arg.IndexOf('=') + 1)..] : null;
     }
+    else if (arg.StartsWith("--pause=", StringComparison.Ordinal))
+        Xanadu.Tools.Shaders.RunStrip.PauseAt = long.Parse(arg["--pause=".Length..]);
+    else if (arg.StartsWith("--then=", StringComparison.Ordinal))
+        Xanadu.Tools.Shaders.RunStrip.Then = arg == "--then=reset"
+            ? (Xanadu.Tools.Shaders.ToolCommand.Reset, 1)
+            : (Xanadu.Tools.Shaders.ToolCommand.Step, int.Parse(arg["--then=step:".Length..]));
     else if (arg == "--spirv")
         ShaderCodeEditor.StartSpirv = true;
     else if (arg == "--split")

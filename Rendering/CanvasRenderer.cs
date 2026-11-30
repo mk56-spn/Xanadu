@@ -154,6 +154,27 @@ internal sealed class CanvasRenderer : IDisposable
 
     public void RemoveOffscreen(CanvasItem root) => _offscreen.RemoveAll(entry => entry.Root == root);
 
+    /// <summary>Draws the item <paramref name="root"/> (one with no parent) into <paramref name="target"/> each frame, until removed.</summary>
+    public void AddOffscreen(Handle root, Texture target)
+    {
+        if (_tree.Item(root) is { } item)
+            AddOffscreen(item, target);
+    }
+
+    public void RemoveOffscreen(Handle root)
+    {
+        if (_tree.Item(root) is { } item)
+            RemoveOffscreen(item);
+    }
+
+    /// <summary>A handle the canvas draws <paramref name="texture"/> by (<c>AddTextureRegion</c>): a target shown on the tree.</summary>
+    public Handle Shown(Texture texture)
+    {
+        Handle handle = _tree.MintHandle();
+        Textures[handle.Id] = texture;
+        return handle;
+    }
+
     /// <summary>
     /// Adds <paramref name="material"/> to the end of the post list (Docs/render-graph.md "The post list"): drawn over
     /// the whole frame after the tree, after every material listed before it, as a full-screen item (its <c>screen</c>

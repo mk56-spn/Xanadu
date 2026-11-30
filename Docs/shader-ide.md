@@ -438,6 +438,21 @@ pans). The INSPECTOR stops at 320 px and scrolls.
 entity, waiting on stacks becoming entities (stage A, left). Library passes (sort, bvh) have no declaration in the
 stack's files, so picking one leaves the caret where it is; opening the library module there is the obvious next bit.
 
+**Stage C, run control** (seen 11-30 on `Lab/particles`: `--pause=40` holds frame 41 at frame 100 and 200;
+`--then=step:30` reaches frame 71, 0.5 s on; `--then=reset` shows frame 1 with the pool empty):
+
+- `PreviewRun` (HostCore/Tools/ShaderEditing): PAUSE (lit while paused), STEP, RESET in the header with the clock as
+  `frame N · t s` (`Tools/Shaders/RunStrip.cs`). Paused, the preview's subtree (backdrop, stack, overlays) is lifted
+  onto an offscreen root drawn into a frame-sized target only on the frames asked for (`CanvasRenderer.AddOffscreen`
+  by handle, `Shown` for the target); the square shows that target. Nothing of the stack runs in between, so kept
+  lists, histories and images hold. Running costs nothing extra: the subtree is in the tree as before.
+- One clock: `CanvasMaterial.Clock` (`MaterialClock`: time and dt) replaces the frame's for that material's graph
+  passes, draws and shade (`GraphRunner.Time`, `DrawPass`). The run control drives it: real time while running (dt at
+  most 0.1 s), 1/60 s a step, held while paused, 0 on RESET; the clip timeline follows it.
+- RESET puts the last build in again as a new material (the effect rebuilt from the Slang cache), as a compile does.
+- Not done: keys (every F-key is a debug key; Space is a play key while the code is unfocused), RUN N frames as fast
+  as the GPU goes, CLIPS scrubbing the run clock (backwards = reset and re-run), the workspace seed.
+
 **SPIR-V view** (seen 11-30, `--open=Lab/flood_rounds --spirv`): the header's SPIR-V button opens a read-only tab
 (`Tab.Generated`) with every stage of the last good compile disassembled (`Slang/SpirvText.cs`: SPIRV-Tools through
 the `glslang_disassembleSPIRVWithResult` export of the glslang library Slang already ships), each under a banner

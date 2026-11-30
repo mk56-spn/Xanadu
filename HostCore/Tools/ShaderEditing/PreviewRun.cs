@@ -1,0 +1,153 @@
+using MoonWorks.Graphics;
+using Xanadu.Rendering;
+using Xanadu.Ui.Systems.Canvas;
+
+namespace Xanadu.Host.Tools.ShaderEditing;
+
+/// <summary>
+/// Run control for a preview (Docs/shader-ide.md, "Run control"): whether its stack's graph runs. Running, its subtree
+/// draws in the tree as any item does. Paused, the subtree is lifted out of the tree onto an offscreen root drawn into
+/// a target only on the frames asked for (the one it was paused on, then each <see cref="Step"/>), and the square shows
+/// that target: nothing of the stack runs in between, so its kept lists, histories and images hold still, and the
+/// picture is the last frame it ran. Costs nothing while running. The stack runs on its own clock (<see cref="Clock"/>,
+/// set on its material): real time while running, one fixed frame a step, held while paused, 0 after a reset.
+/// </summary>
+internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle subtree) : IDisposable
+{
+    private Texture? _target;
+    private Handle _still, _shown;
+    private Rect2 _area;
+
+    /// <summary>Paused frames still to run, and whether the offscreen root is being drawn.</summary>
+    private int _left;
+    private bool _drawing;
+
+    /// <summary>Whether a material was ever put in: before one, nothing runs and nothing is counted.</summary>
+    private bool _made;
+
+    /// <summary>The time a stepped frame takes.</summary>
+    public const float FixedStep = 1f / 60;
+
+    /// <summary>The longest frame a running stack is handed, so a hitch doesn't throw its simulation.</summary>
+    private const float LongestStep = 0.1f;
+
+    public bool Paused { get; private set; }
+
+    /// <summary>The frames the stack has run since the last reset.</summary>
+    public long Ran { get; private set; }
+
+    /// <summary>The stack's clock this frame: what its material runs on, and what the clip timeline shows.</summary>
+    public MaterialClock Clock { get; private set; }
+
+    /// <summary>
+    /// Once a frame, after this frame's asks (pause, step, a new material) and before it draws: whether the stack runs
+    /// in it, paused, and the count of frames it ran.
+    /// </summary>
+    public void Tick(float delta)
+    {
+        if (!_made)
+            return;
+        if (!Paused)
+        {
+            Ran++;
+            float dt = Math.Clamp(delta, 0, LongestStep);
+            Clock = new MaterialClock(Clock.Time + dt, dt);
+            return;
+        }
+
+        bool runs = _left > 0;
+        if (runs != _drawing)
+        {
+            if (runs)
+                renderer.AddOffscreen(subtree, _target!);
+            else
+                renderer.RemoveOffscreen(subtree);
+            _drawing = runs;
+        }
+
+        if (!runs)
+        {
+            Clock = Clock with { Dt = 0 };
+            return;
+        }
+        _left--;
+        Ran++;
+        Clock = new MaterialClock(Clock.Time + FixedStep, FixedStep);
+    }
+
+    /// <summary>Stops the stack: it runs this frame once more, offscreen, and the square holds that picture.</summary>
+    public void Pause()
+    {
+        if (Paused)
+            return;
+        Paused = true;
+        if (_target is null)
+        {
+            _target = renderer.CreateTarget("paused preview");
+            _shown = renderer.Shown(_target);
+            _still = CanvasServer.Current.CreateItem();
+            CanvasServer.Current.SetParent(_still, host);
+            Place(_area);
+        }
+
+        CanvasServer.Current.SetParent(subtree, default);
+        CanvasServer.Current.SetVisible(_still, true);
+        Draw(1);
+    }
+
+    /// <summary>Lets the stack run again, back in the tree.</summary>
+    public void Play()
+    {
+        if (!Paused)
+            return;
+        Paused = false;
+        if (_drawing)
+            renderer.RemoveOffscreen(subtree);
+        (_left, _drawing) = (0, false);
+        CanvasServer.Current.SetParent(subtree, host);
+        CanvasServer.Current.SetVisible(_still, false);
+    }
+
+    /// <summary>Paused, runs the stack <paramref name="frames"/> more frames; running, pauses it.</summary>
+    public void Step(int frames = 1)
+    {
+        if (!Paused)
+            Pause();
+        else
+            Draw(frames);
+    }
+
+    /// <summary>A new material was put in (a compile, or a reset): shown once if paused.</summary>
+    public void Made()
+    {
+        _made = true;
+        if (Paused)
+            Draw(1);
+    }
+
+    /// <summary>Back to the start: the clock and the frame count at 0. The new material comes from <see cref="Made"/>.</summary>
+    public void Restart() => (Ran, Clock) = (0, default);
+
+    private void Draw(int frames) => _left += frames;
+
+    /// <summary>Where the square is: the still shows the same part of the frame-sized target.</summary>
+    public void Place(Rect2 area)
+    {
+        _area = area;
+        if (_target is null)
+            return;
+        CanvasServer.Current.Clear(_still);
+        var frame = new Vector2(_target.Width, _target.Height);
+        CanvasServer.Current.AddTextureRegion(_still, area, new Rect2(area.Position / frame, area.Size / frame), Colors.White, _shown);
+    }
+
+    /// <summary>Lets go of the target and the still; <see cref="Play"/> first, so the subtree is back in the tree.</summary>
+    public void Dispose()
+    {
+        if (_target is null)
+            return;
+        CanvasServer.Current.Free(_still);
+        renderer.Textures.Remove(_shown.Id);
+        _target.Dispose();
+    }
+}

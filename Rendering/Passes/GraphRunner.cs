@@ -142,7 +142,7 @@ internal sealed class GraphRunner(GraphicsDevice device, CanvasFrame frame, Fram
         GraphResources.Turn(kept.Value, build);
         if (kept is { Reports: not null })
             _reporting.Add(material);
-        _compute.Hosted(commands, effect, kept.Value, plan, material, frame.Dt, frame.Time);
+        _compute.Hosted(commands, effect, kept.Value, plan, material, Dt(material), Time(material));
         return kept.Value.Buffers;
     }
 
@@ -192,9 +192,9 @@ internal sealed class GraphRunner(GraphicsDevice device, CanvasFrame frame, Fram
             if (node.Fills && !_staleBuffers.Contains(material) && !(effect.HasMaterialSet && MaterialSetStale(commands, material, effect)))
                 return;
             if (node.Call.Picked)
-                _compute.Picked(commands, effect, kept.Value, node.Call, material, frame.Dt, frame.Time);
+                _compute.Picked(commands, effect, kept.Value, node.Call, material, Dt(material), Time(material));
             else
-                _compute.Pass(commands, effect, kept.Value, MaterialSet(commands, material, effect), node.Call, material, frame.Dt, frame.Time);
+                _compute.Pass(commands, effect, kept.Value, MaterialSet(commands, material, effect), node.Call, material, Dt(material), Time(material));
             return;
         }
 
@@ -204,10 +204,10 @@ internal sealed class GraphRunner(GraphicsDevice device, CanvasFrame frame, Fram
         switch (node.Kind)
         {
             case NodeKind.Pixels:
-                _compute.Pixels(commands, effect, kept.Value, set, rest, node.Call, step, frame.Dt, frame.Time);
+                _compute.Pixels(commands, effect, kept.Value, set, rest, node.Call, step, Dt(material), Time(material));
                 break;
             case NodeKind.Draw:
-                _draws.Draw(commands, effect, kept.Value, set, rest, node.Call, step, frame.Time);
+                _draws.Draw(commands, effect, kept.Value, set, rest, node.Call, step, Time(material));
                 break;
         }
     }
@@ -247,6 +247,11 @@ internal sealed class GraphRunner(GraphicsDevice device, CanvasFrame frame, Fram
 
         return set;
     }
+
+    /// <summary>The time a material's graph sees: its own clock's, or the frame's.</summary>
+    public float Time(CanvasMaterial? material) => material?.Clock?.Time ?? frame.Time;
+
+    private float Dt(CanvasMaterial material) => material.Clock?.Dt ?? frame.Dt;
 
     /// <summary>What a cache is filled against: the material's values and host buffers, as their versions.</summary>
     private static long Stamp(CanvasMaterial material) => ((long)material.Version << 32) | (uint)material.Lists.Version;

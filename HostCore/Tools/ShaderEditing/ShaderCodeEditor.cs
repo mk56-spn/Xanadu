@@ -140,6 +140,12 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     /// <summary>The last good compile's passes and resources as entities, and which one is selected.</summary>
     public StackPlan Plan { get; }
 
+    /// <summary>Whether the stack runs (pause, step); null for a preview without run control.</summary>
+    public PreviewRun? Run => _view.Run;
+
+    /// <summary>Drops the stack's kept state and starts its clock again, without compiling.</summary>
+    public void ResetRun() => _view.Reset();
+
     /// <summary>The GRAPH board: the plan as boxes, sharing its selection.</summary>
     public StackGraphView Board => _graph;
 
@@ -291,7 +297,9 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         // While the code doesn't have the keys (a press on the preview took them), the play keys are the shader's.
         if (inputs is not null && !_groups.AnyFocused)
             _standIns.PressKeys(inputs);
-        _timeline.Advance(delta, _view.TakesClock ? null : time);
+        // A preview with run control runs the stack on its own clock, which the clips show; others keep the host's time.
+        _view.Run?.Tick(delta);
+        _timeline.Advance(delta, _view.TakesClock ? null : _view.Run?.Clock.Time ?? time);
         (float seconds, float beats) = _timeline.Clock;
         _view.UseClock(seconds, beats);
         _view.UseProbeWindow(_column.ProbeWindow);

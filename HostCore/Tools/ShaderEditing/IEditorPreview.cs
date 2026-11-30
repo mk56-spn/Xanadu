@@ -65,6 +65,12 @@ internal interface IEditorPreview : IDisposable
     /// </summary>
     string? Problem => null;
 
+    /// <summary>Whether the code runs, paused and stepped; null for a preview that always runs.</summary>
+    PreviewRun? Run => null;
+
+    /// <summary>Drops what the code keeps from frame to frame, as a new compile does, without compiling.</summary>
+    void Reset() { }
+
     /// <summary>The preview's own GPU passes, before the canvas draws.</summary>
     void Render(MoonWorks.Graphics.CommandBuffer commands) { }
 }

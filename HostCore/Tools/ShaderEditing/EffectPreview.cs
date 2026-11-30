@@ -22,6 +22,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// both drawn through the effect's own vertex stage. With <see cref="Beside"/>, a second stack is drawn after it
 /// over the same quad, as it is on disk: two materials in one frame, for graphs that share resources. A stack's
 /// <see cref="Text"/> draws a line of glyphs in place of the quad. <see cref="Post"/> adds a stack to the renderer's post list. A stack's <c>[View]</c> images show the backdrop's subtree mirrored top to bottom (<see cref="Mirror"/>).
+/// The backdrop's subtree is what <see cref="Run"/> pauses: lifted offscreen, its last frame held in the square.
 /// </summary>
 internal sealed class EffectPreview : IEditorPreview
 {
@@ -31,6 +32,7 @@ internal sealed class EffectPreview : IEditorPreview
     private readonly CanvasRenderer _renderer;
     private readonly CanvasPipelines _pipelines;
     private readonly Handle _backdrop;
+    private readonly PreviewRun _run;
     private readonly Handle _item;
     private readonly string _label;
     private CanvasMaterial? _material;
@@ -80,12 +82,14 @@ internal sealed class EffectPreview : IEditorPreview
         public CanvasMaterial? Material;
     }
 
-    /// <param name="item">Draws the backdrop; the effect goes in a child of it, so it draws over.</param>
-    public EffectPreview(CanvasRenderer renderer, Handle item, string label)
+    /// <param name="host">Where the preview hangs: its backdrop is a child, the effect a child of that, so it draws over.</param>
+    public EffectPreview(CanvasRenderer renderer, Handle host, string label)
     {
         _renderer = renderer;
         _pipelines = renderer.Pipelines;
-        _backdrop = item;
+        Handle item = _backdrop = CanvasServer.Current.CreateItem();
+        CanvasServer.Current.SetParent(item, host);
+        _run = new PreviewRun(renderer, host, item);
         _label = label;
         // Made before the stack's item, so it draws under it.
         if (Under is { } under)
@@ -200,8 +204,24 @@ internal sealed class EffectPreview : IEditorPreview
 
     public string? Problem => _material is { } material && _renderer.GraphProblem(material) is { } problem ? $"graph() can't run: {problem}" : null;
 
+    /// <summary>Whether the stack runs: pause, step and reset.</summary>
+    public PreviewRun Run => _run;
+
+    /// <summary>The build last shown, which a reset puts in again as a new material.</summary>
+    private PreviewBuild? _shownBuild;
+
+    /// <summary>Drops the stack's kept state (lists, histories, caches) by making its material again from the same code.</summary>
+    public void Reset()
+    {
+        _run.Restart();
+        if (_shownBuild is { } build)
+            Show(build);
+    }
+
     public string Show(PreviewBuild build)
     {
+        _shownBuild = build;
+        _run.Made();
         CanvasMaterial? previous = _material;
         _material = CanvasMaterial.FromSource(Label, (string)build.Result);
         _views = build.Stack?.Build?.Shape.Images.Where(image => image.View).Select(image => image.Name).ToArray() ?? [];
@@ -251,6 +271,7 @@ internal sealed class EffectPreview : IEditorPreview
     public void Place(Rect2 area)
     {
         _area = area;
+        _run.Place(area);
         Mirror();
         // Everything over the backdrop stays on the preview: a deform or a graph's draws may land past it.
         CanvasServer.Current.SetCustomRect(_backdrop, true, area);
@@ -292,6 +313,7 @@ internal sealed class EffectPreview : IEditorPreview
     {
         if (_material is not null)
         {
+            _material.Clock = _run.Clock;
             tuning.Apply(_material);
             _material.Set(ProbeNodes.Window, _probeWindow);
         }
@@ -305,6 +327,9 @@ internal sealed class EffectPreview : IEditorPreview
 
     public void Dispose()
     {
+        _run.Play();
+        _run.Dispose();
+        CanvasServer.Current.Free(_backdrop);
         if (_material is not null)
             _pipelines.Forget(_material);
         foreach (Overlay overlay in (ReadOnlySpan<Overlay>)[_triangles, _uv])

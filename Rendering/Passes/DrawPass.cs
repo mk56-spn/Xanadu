@@ -95,7 +95,7 @@ internal sealed class DrawPass(CanvasFrame frame, FrameTargets targets, CanvasPi
                 BatchCount++;
 
         var frame = FrameUniforms.Now(_targets.Width, _targets.Height, time);
-        bool copied = false, clocked = false;
+        bool copied = false, clocked = false, ownClock = false;
         for (int s = job.FirstStep; s < job.FirstStep + job.StepCount; s++)
         {
             Step step = _steps[s];
@@ -153,6 +153,11 @@ internal sealed class DrawPass(CanvasFrame frame, FrameTargets targets, CanvasPi
             }
 
             GraphPlan plan = _graphs.Plan(step.Material, effect);
+            // A material on its own clock pushes its own time, and the next effect pushes the frame's again.
+            FrameUniforms clock = step.Material?.Clock is { } own ? frame with { Time = own.Time } : frame;
+            if (step.Material?.Clock is not null || ownClock)
+                clocked = false;
+            ownClock = step.Material?.Clock is not null;
             if (plan.BreaksPass)
             {
                 // Mid-frame nodes read the canvas so far: the pass ends, they run, and it starts again.
@@ -172,12 +177,12 @@ internal sealed class DrawPass(CanvasFrame frame, FrameTargets targets, CanvasPi
             using GpuScope shaded = commands.Scope(Named("effect", step));
             foreach (GraphNode node in plan.Nodes)
             {
-                if (node.Kind == NodeKind.Shade && _exits.Shade(commands, pass, step, effect, samples, frame, ref clocked))
+                if (node.Kind == NodeKind.Shade && _exits.Shade(commands, pass, step, effect, samples, clock, ref clocked))
                     BatchCount++;
                 else if (node is { Kind: NodeKind.Draw, Place: NodePlace.Exit } && step.Mesh is { } mesh && step.Start < mesh.Vertices.Count)
                 {
                     if (_graphs.Draws.Exit(commands, pass, effect, _graphs.Images(s), mesh.Vertices[(int)step.Start].Rest, node.Call, step, samples,
-                            frame.Time))
+                            clock.Time))
                         BatchCount++;
                     clocked = false;
                 }

@@ -37,6 +37,9 @@ public enum MaterialOverlay
     UvLines,
 }
 
+/// <summary>A material's own clock: the time its graph and shade see, and the step its graph's passes take this frame.</summary>
+public readonly record struct MaterialClock(float Time, float Dt);
+
 /// <summary>
 /// What a canvas item draws with when it isn't the plain canvas shader: a
 /// shader (a Slang effect by its path in the game folder, Docs/host.md §5.5),
@@ -93,6 +96,12 @@ public sealed class CanvasMaterial(string shader, BlendMode blend = BlendMode.Mi
     public MaterialOverlay Overlay { get; private init; }
 
     public BlendMode Blend { get; } = blend;
+
+    /// <summary>
+    /// The clock its graph and shade run on, in place of the frame's; null for the frame's. The shader IDE's run control
+    /// sets it, so a paused stack's time holds and a step moves it one fixed frame.
+    /// </summary>
+    public MaterialClock? Clock { get; set; }
 
     /// <summary>
     /// The full fixed-function blend, overriding <see cref="Blend"/> when set

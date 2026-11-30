@@ -16,7 +16,7 @@ internal sealed class ShaderToolLayout
     private const float StatusHeight = 32, PreviewWidth = 680;
 
     public Shell Shell { get; }
-    public UiNode Title, Note, Save, Revert, GraphButton, TrianglesButton, UvButton, ExplorerButton, ResourcesButton;
+    public UiNode Title, Note, Save, Revert, RunClock, PauseButton, GraphButton, TrianglesButton, UvButton, ExplorerButton, ResourcesButton;
     public UiNode ExplorerSlot, ResourcesSlot, CodeSlot, BarSlot, SideSlot, DividerSlot, Preview, InspectorSlot;
 
     public ShaderToolLayout(EntityStore entities, bool graph)
@@ -30,6 +30,12 @@ internal sealed class ShaderToolLayout
                 new Custom(p => Title = p.Text("", UiType.Label).AccentText(), grow: 1),
                 // Sized for its longest words: a text box is measured from what it holds when made.
                 new Custom(p => Note = p.Text("unsaved changes", UiType.Small, align: TextAlign.Right).DimText()),
+                new Custom(p => RunClock = p.Text("frame 000000 · 0000.00 s", UiType.Small, align: TextAlign.Right).DimText()),
+                new Custom(p => PauseButton = Tool(p, "PAUSE", ToolCommand.Pause,
+                    "Stop the stack: nothing of it runs, its lists and images hold, and the preview keeps its last frame. Again to run on")),
+                new Custom(p => Tool(p, "STEP", ToolCommand.Step, "Run the stack one frame (1/60 s of its clock), then hold; pauses it first if running")),
+                new Custom(p => Tool(p, "RESET", ToolCommand.Reset,
+                    "Start the stack again: its kept lists, histories and caches dropped and its clock at 0, as a new compile does, without compiling")),
                 new Custom(p => GraphButton = Tool(p, "GRAPH", ToolCommand.Graph,
                     "Show the stack's render graph where the code is: its passes in order, the data they share, and who reads and writes what")),
                 new Custom(p => Tool(p, "SPIR-V", ToolCommand.Spirv,
