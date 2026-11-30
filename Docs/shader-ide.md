@@ -442,7 +442,7 @@ Every constructor in §4 and every row of §6 gets its tag lines; `Docs/shaders.
   join (`a.meltedMinus(b, 8)`), the second's draw call dropped. A join's operands can be pulled back out (UNJOIN).
 - **Steps from the canvas:** the switch strip becomes a **step strip**: every step of the selected chain as a chip
   (MOVE, TURN, REPEAT ×8, MIRROR X, HOLLOW 6…) in chain order; drag chips to reorder, a chip's dot turns the step
-  off (commented out in the text, `/*.repeated(8, 140)*/`, so it comes back as written), `+` adds any step from a
+  off (taken out of the text; the chip stays, greyed, and puts it back as written; decision 3), `+` adds any step from a
   list built from the tags. Flags keep their bright-blue-when-on look.
 
 #### K6. Seeing what you edit
@@ -508,9 +508,9 @@ The same machinery, tags and sites, extended once K1–K9 stand:
 
 1. **Created shapes go after the caret's statement** (the proposal, user said take it).
 2. **Created names are kind + number** (`box2`), renamed afterwards with F2 (the proposal, user said take it).
-3. **Turning a step off: open.** Asked again in plainer words: when you switch a step off in the step strip
-   (say REPEAT on a star), does it stay in the code as a comment (`/*.repeated(8, 140)*/`, so turning it back on
-   restores exactly what was written), or vanish from the code with the IDE remembering it until the stack closes?
+3. **A step turned off leaves the code** (user's pick, 11-30): the text loses it (`Star(5, 60)`), the step's
+   entity stays with an `Off` tag and keeps the removed text, so its chip in the step strip stays (greyed) and
+   turning it on writes it back in place. Kept for the session only; closing the stack forgets it.
 4. **Both drags for animated values, each its own key binding** (see K3, time and clips).
 5. **The palette is a column** along the preview's left edge.
 
