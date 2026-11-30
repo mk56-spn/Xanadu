@@ -298,6 +298,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         if (inputs is not null && !_groups.AnyFocused)
             _standIns.PressKeys(inputs);
         // A preview with run control runs the stack on its own clock, which the clips show; others keep the host's time.
+        _timeline.Run = _view.Run;
         _view.Run?.Tick(delta);
         _timeline.Advance(delta, _view.TakesClock ? null : _view.Run?.Clock.Time ?? time);
         (float seconds, float beats) = _timeline.Clock;

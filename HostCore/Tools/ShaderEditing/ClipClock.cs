@@ -43,6 +43,9 @@ internal sealed class ClipClock
     /// <summary>The turn the ruler shows now, in seconds: where it starts and how long it is (0 long with nothing on it).</summary>
     public (double Start, double Length) Shown => (View > 0 ? Math.Floor(Seconds / View) * View : 0, View);
 
+    /// <summary>Where the turn the clock is in started on a preview's own time; 0 on the timeline's own.</summary>
+    public double Lap { get; private set; }
+
     /// <summary>The window worked out again from the clips as they are now.</summary>
     public void Use(List<SlangClip> clips)
     {
@@ -59,7 +62,10 @@ internal sealed class ClipClock
     {
         double before = Seconds;
         if (ownTime is { } own)
+        {
             Seconds = Window > 0 ? Wrap(own) : own;
+            Lap = own - Seconds;
+        }
         else if (Playing)
             Seconds = Window > 0 ? Wrap(Seconds + delta) : Seconds + delta;
 

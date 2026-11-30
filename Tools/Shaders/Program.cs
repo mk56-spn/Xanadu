@@ -63,6 +63,8 @@ foreach (string arg in args)
     }
     else if (arg.StartsWith("--pause=", StringComparison.Ordinal))
         Xanadu.Tools.Shaders.RunStrip.PauseAt = long.Parse(arg["--pause=".Length..]);
+    else if (arg.StartsWith("--seek=", StringComparison.Ordinal))
+        Xanadu.Tools.Shaders.RunStrip.SeekTo = double.Parse(arg["--seek=".Length..], System.Globalization.CultureInfo.InvariantCulture);
     else if (arg.StartsWith("--then=", StringComparison.Ordinal))
         Xanadu.Tools.Shaders.RunStrip.Then = arg switch
         {

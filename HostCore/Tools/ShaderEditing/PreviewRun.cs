@@ -12,7 +12,8 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// picture is the last frame it ran. Costs nothing while running. The stack runs on its own clock (<see cref="Clock"/>,
 /// set on its material): real time while running, one fixed frame a step, held while paused, 0 after a reset.
 /// </summary>
-internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle subtree) : IDisposable
+/// <param name="remake">Puts the last build in again as a new material, its kept state dropped (a reset).</param>
+internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle subtree, Action remake) : IDisposable
 {
     private Texture? _target;
     private Handle _still, _shown;
@@ -27,6 +28,9 @@ internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle su
 
     /// <summary>The time a stepped frame takes.</summary>
     public const float FixedStep = 1f / 60;
+
+    /// <summary>The most frames a seek runs: past it the clock stops short, not to hang the tool on a far scrub.</summary>
+    private const int MostSeekFrames = 3600;
 
     /// <summary>The longest frame a running stack is handed, so a hitch doesn't throw its simulation.</summary>
     private const float LongestStep = 0.1f;
@@ -114,6 +118,23 @@ internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle su
         Pause();
         Fast += frames;
     }
+
+    /// <summary>
+    /// Puts the stack's clock at <paramref name="seconds"/>, paused: forward runs the frames between as fast as the GPU
+    /// goes; backward starts again from 0 and runs up to it, since kept lists can't honestly go back. At most
+    /// <see cref="MostSeekFrames"/> are run.
+    /// </summary>
+    public void Seek(double seconds)
+    {
+        Pause();
+        if (seconds < Due - FixedStep / 2)
+            remake();
+        int frames = (int)Math.Round((seconds - Due) / FixedStep);
+        Fast += Math.Clamp(frames, 0, MostSeekFrames);
+    }
+
+    /// <summary>Where the clock will be once the frames asked for have run.</summary>
+    private double Due => Clock.Time + (_left + Fast) * (double)FixedStep;
 
     /// <summary>Between the host's burst frames: whether one more is wanted, stepping the clock for it.</summary>
     public bool Burst()

@@ -18,6 +18,9 @@ internal static class RunStrip
     /// <summary>From <c>--then=step:N</c>, <c>--then=run</c> or <c>--then=reset</c>: pressed once, the frame after the pause.</summary>
     public static (ToolCommand Command, int Times)? Then { get; set; }
 
+    /// <summary>From <c>--seek=S</c>: once paused (and after any <see cref="Then"/>), the clock is put at S seconds, as a scrub does.</summary>
+    public static double? SeekTo { get; set; }
+
     public static void Press(ToolCommand command, ShaderCodeEditor code)
     {
         if (code.Run is not { } run)
@@ -57,6 +60,12 @@ internal static class RunStrip
             Press(command, code);
             for (int more = 1; more < times; more++)
                 run.Step();
+        }
+
+        else if (run is { Paused: true, Fast: 0 } && PauseAt is null && Then is null && SeekTo is { } seconds)
+        {
+            SeekTo = null;
+            run.Seek(seconds);
         }
 
         clock.SetText(run is null ? "" : $"frame {run.Ran} · {run.Clock.Time:0.00} s");

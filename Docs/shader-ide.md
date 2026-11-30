@@ -456,8 +456,21 @@ stack's files, so picking one leaves the caret where it is; opening the library 
   time a host frame and two frames in flight (`CanvasRenderer.HoldFramesInFlight`). `PreviewRun` owns its material's
   clock now (`PreviewRun.Material`), so each burst frame steps it. A menu of counts (60 / 600 / custom) waits on a
   dropdown control.
-- Not done: keys (every F-key is a debug key; Space is a play key while the code is unfocused), CLIPS scrubbing the
-  run clock (backwards = reset and re-run), the workspace seed.
+- **CLIPS drives the run** (seen 11-30, `--open=Learn/tour_clips --pause=10 --seek=2.5`: frame 130 · 2.50 s, the
+  playhead at 0.5 s of the 2 s turn; `Lab/particles --pause=40 --then=run --seek=3`: back from 12 s to frame 180 ·
+  3.00 s). With run control the timeline's play button and scrubs act on `PreviewRun` (`ClipTimeline.Run`):
+  `PreviewRun.Seek` pauses, runs forward as fast as the GPU goes, and backwards puts the build in again and runs up to
+  the time (at most 3600 frames a seek). A scrub lands in the turn the run is in (`ClipClock.Lap`). `--seek=S` does
+  the same once paused. The ruler scrub was not dragged by eye (the visual-test harness drives game scenes only).
+- **The CLIPS timeline was dead since stage A:** the tool stopped being a `TabbedToolApp`, whose `TimelineSystemGroup`
+  gave the timeline its GPU stack and read its presses, so it drew nothing. The tool runs the group itself now.
+- **No seed:** the library's random numbers are hashes of an index, a frame counter the stack keeps and a salt, so a
+  reset already replays. Two launches stepping `Lab/particles` 90 frames from frame 0 agree on the clock; 1.2 % of the
+  square's pixels differ, all in the fountain spray, where atomics hand out pool places in a different order and
+  overlapping blended particles draw in that order. A seed wouldn't change that; a "run it another way" seed can come
+  if wanted.
+- Not done: keys. The plan's `Space` / `F5` / `F6` / `F10` clash (every F-key is a debug key in `DebugKeys`; Space is
+  a play key while the code is unfocused), so which keys is the user's call.
 
 **SPIR-V view** (seen 11-30, `--open=Lab/flood_rounds --spirv`): the header's SPIR-V button opens a read-only tab
 (`Tab.Generated`) with every stage of the last good compile disassembled (`Slang/SpirvText.cs`: SPIRV-Tools through
@@ -470,8 +483,9 @@ tab bar holds only what is open there (stack files, library modules, SPIR-V), an
 The explorer opens files and has + FILE, and a file row's menu renames or removes it (`MakeStackFile`,
 `RenameStackFile`, `RemoveStackFile`). The shell's tool strip is thinner, its buttons in a box of their own.
 
-**Noticed, not from this work:** at frame 200 of a `--shot` run, `Learn/tour_clips` shows no clip rows and
-`Lab/fountain` no particles, in the tool before these changes too.
+**Noticed, not from this work:** `Lab/fountain` draws no particles in the tool (frame 200 of a `--shot` run, before
+these changes too); its plan looks whole on GRAPH (begin, bear, retire, the draw). `Learn/tour_clips` showing no
+clip rows was the dead timeline above.
 
 ## Task list (added by the user, not yet planned into stages)
 

@@ -20,7 +20,8 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// preview's shader reads: it plays round the clips' loop, a press on the ruler
 /// scrubs it (and pauses), the button left of the ruler plays and pauses, and a
 /// press on a row's name puts the caret on that clip in the code. Presses and
-/// drags are read by the shared <see cref="TimelineInputSystem"/>.
+/// drags are read by the shared <see cref="TimelineInputSystem"/>. A preview with run control (<see cref="Run"/>)
+/// keeps the clock instead: the timeline follows it, and the button and scrubs pause, play and seek the run.
 /// </summary>
 internal sealed class ClipTimeline : IDisposable
 {
@@ -77,12 +78,12 @@ internal sealed class ClipTimeline : IDisposable
         (_canvas, _item) = (canvas, item);
         _entity = entities.CreateEntity(new TimelineView(1f), new TimelineFrame());
         _entity.AddSignalHandler<TimelineFrameDue>(_ => Write(ref _entity.GetComponent<TimelineFrame>()));
-        _entity.AddSignalHandler<TimelineSeek>(signal => _clock.Seek(signal.Event.Ms / 1000));
-        _entity.AddSignalHandler<TimelineTogglePlay>(_ => _clock.Playing = !_clock.Playing);
+        _entity.AddSignalHandler<TimelineSeek>(signal => Seek(signal.Event.Ms / 1000));
+        _entity.AddSignalHandler<TimelineTogglePlay>(_ => TogglePlay());
         _entity.AddSignalHandler<TimelineGestureStarted>(signal =>
         {
             if (signal.Event.Kind == TimelineGestureKind.Scrub)
-                _clock.Playing = false;
+                Hold();
         });
         _entity.AddSignalHandler<TimelineGestureEnded>(_ => Released?.Invoke());
         _entity.AddSignalHandler<TimelineRowsScrolled>(signal =>
@@ -92,12 +93,44 @@ internal sealed class ClipTimeline : IDisposable
         _entity.AddSignalHandler<TimelineItemPressed>(signal =>
         {
             if (signal.Event.Item.Ref == _play)
-                _clock.Playing = !_clock.Playing;
+                TogglePlay();
         });
     }
 
     /// <summary>Whether a press on the ruler moves the shader's clock: false for a preview that keeps its own.</summary>
-    public bool Scrubs { get; init; } = true;
+    public bool Scrubs { get => field || Run is not null; init; } = true;
+
+    /// <summary>The run control of a preview that keeps its own clock: what the play button and scrubs act on.</summary>
+    public PreviewRun? Run { get; set; }
+
+    private bool Playing => Run is { } run ? !run.Paused : _clock.Playing;
+
+    private void TogglePlay()
+    {
+        if (Run is not { } run)
+            _clock.Playing = !_clock.Playing;
+        else if (run.Paused)
+            run.Play();
+        else
+            run.Pause();
+    }
+
+    private void Hold()
+    {
+        if (Run is { } run)
+            run.Pause();
+        else
+            _clock.Playing = false;
+    }
+
+    /// <summary>To <paramref name="seconds"/> on the timeline: the run's clock goes to that place in the turn it is in.</summary>
+    private void Seek(double seconds)
+    {
+        if (Run is { } run)
+            run.Seek(_clock.Lap + seconds);
+        else
+            _clock.Seek(seconds);
+    }
 
     /// <summary>A row's name was pressed: the caret goes to its clip (0-based line and column).</summary>
     public event Action<int, int>? Jump;
@@ -207,7 +240,7 @@ internal sealed class ClipTimeline : IDisposable
     private void Scrub(double ms)
     {
         TimelineAxis axis = Axis;
-        _clock.Seek(Math.Clamp(ms, axis.StartMs, axis.EndMs - 1) / 1000);
+        Seek(Math.Clamp(ms, axis.StartMs, axis.EndMs - 1) / 1000);
     }
 
     private void LabelPressed(int lane)
@@ -238,8 +271,8 @@ internal sealed class ClipTimeline : IDisposable
         if (Scrubs)
         {
             Rect2 button = PlayButton;
-            painter.Rect(button, _clock.Playing ? UiRole.Primary : UiRole.Chosen);
-            canvas.DrawTextStyled(item, button, _clock.Playing ? "pause" : "play", UiRole.TextBright, 12);
+            painter.Rect(button, Playing ? UiRole.Primary : UiRole.Chosen);
+            canvas.DrawTextStyled(item, button, Playing ? "pause" : "play", UiRole.TextBright, 12);
         }
         else
         {

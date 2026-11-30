@@ -89,7 +89,7 @@ internal sealed class EffectPreview : IEditorPreview
         _pipelines = renderer.Pipelines;
         Handle item = _backdrop = CanvasServer.Current.CreateItem();
         CanvasServer.Current.SetParent(item, host);
-        _run = new PreviewRun(renderer, host, item);
+        _run = new PreviewRun(renderer, host, item, Reset);
         _label = label;
         // Made before the stack's item, so it draws under it.
         if (Under is { } under)
