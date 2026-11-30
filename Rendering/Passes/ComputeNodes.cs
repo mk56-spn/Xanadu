@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using MoonWorks.Graphics;
 using Xanadu.Core.Rendering;
 using Xanadu.Rendering.Frame;
@@ -25,12 +26,12 @@ internal sealed class ComputeNodes(GraphicsDevice device, FrameTargets targets, 
     /// reach their lists by address, and the device layer puts a barrier before every dispatch, so a pass each ordered
     /// nothing more and cost several times as much to record (the stack runs one a tree level, every frame).
     /// </summary>
-    public void Hosted(CommandBuffer commands, CanvasEffect effect, BuildBuffers kept, GraphPlan plan, CanvasMaterial material,
+    public void Hosted(CommandBuffer commands, CanvasEffect effect, BuildBuffers kept, IReadOnlyList<GraphNode> nodes, CanvasMaterial material,
         float dt, float time)
     {
         ComputePass? open = null;
         ComputePipeline? bound = null;
-        foreach (GraphNode node in plan.Nodes)
+        foreach (GraphNode node in nodes)
         {
             if (node.Kind != NodeKind.Compute)
                 continue;

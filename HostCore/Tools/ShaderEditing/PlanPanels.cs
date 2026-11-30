@@ -18,6 +18,10 @@ internal sealed class PlanPanels : IDisposable
     private readonly IDisposable _presses;
     private Entity? _asked;
     private Entity? _watchAsked;
+    private Entity? _runAsked;
+
+    /// <summary>The node the shown cut stopped at, so the pass it stopped in is selected once when it moves.</summary>
+    private int? _cutShown;
     private string? _caret;
 
     /// <summary>From <c>--resources[=name]</c>: the panel starts open, and the thing of that name (if any) selected once planned.</summary>
@@ -48,6 +52,8 @@ internal sealed class PlanPanels : IDisposable
                 return;
             if (command == PlanCommand.Watch)
                 _watchAsked = subject.Target;
+            else if (command == PlanCommand.RunTo)
+                _runAsked = subject.Target;
             else
                 _asked = subject.Target;
         });
@@ -74,6 +80,22 @@ internal sealed class PlanPanels : IDisposable
             _watchAsked = null;
             if (watchTarget.Parent == plan.Root && plan.ToggleWatch(watchTarget))
                 Watched?.Invoke(watchTarget.GetComponent<Name>().Value);
+        }
+        if (_runAsked is { } runTarget)
+        {
+            _runAsked = null;
+            string?[] nodes = code.RunNodes();
+            if (code.Run is { } run && runTarget.Parent == plan.Root
+                && RunNodes.Next(nodes, runTarget.GetComponent<Name>().Value, run.Cut) is var node and >= 0)
+                run.RunTo(node);
+        }
+        // Where a cut stopped is what is selected: the board lights it and the inspector says it.
+        if (code.Run?.Cut is var cut && cut != _cutShown)
+        {
+            _cutShown = cut;
+            string?[] nodes = code.RunNodes();
+            if (cut is { } at && at < nodes.Length && nodes[at] is { } stopped && plan.Named(stopped) is { IsNull: false } thing)
+                plan.Pick(thing);
         }
         if (code.Board.TakePick(out string? boxed))
             _asked = boxed is null ? default : plan.Named(boxed);

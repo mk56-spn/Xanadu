@@ -6,6 +6,7 @@ namespace Xanadu.Tools.Shaders;
 /// <summary>
 /// The header's run control (Docs/shader-ide.md, "Run control"): PAUSE (lit while paused), STEP, RUN 10 s and RESET
 /// acting on the open stack's <see cref="PreviewRun"/>, and the clock it runs on, as frames and seconds since its last reset.
+/// With the frame stopped after a node (run to pass), ◀ NODE and NODE ▶ move the stop and the clock says where it is.
 /// </summary>
 internal static class RunStrip
 {
@@ -20,6 +21,9 @@ internal static class RunStrip
 
     /// <summary>From <c>--seek=S</c>: once paused (and after any <see cref="Then"/>), the clock is put at S seconds, as a scrub does.</summary>
     public static double? SeekTo { get; set; }
+
+    /// <summary>From <c>--run-to=pass[:N]</c>: once paused, the frame is stopped after that pass, then moved N nodes on.</summary>
+    public static (string Pass, int On)? RunToAt { get; set; }
 
     public static void Press(ToolCommand command, ShaderCodeEditor code)
     {
@@ -42,11 +46,14 @@ internal static class RunStrip
             case ToolCommand.Reset:
                 code.ResetRun();
                 break;
+            case ToolCommand.NodeBack or ToolCommand.NodeOn when run.Cut is { } at:
+                run.RunTo(RunNodes.Step(code.RunNodes(), at, command == ToolCommand.NodeOn ? 1 : -1));
+                break;
         }
     }
 
     /// <summary>Each frame: the clock's words (with GPU total ms) and the pause button's light.</summary>
-    public static void Show(ShaderCodeEditor code, UiNode clock, UiNode pause, PerfTracker? perf = null)
+    public static void Show(ShaderCodeEditor code, ShaderToolLayout ui, PerfTracker? perf = null)
     {
         PreviewRun? run = code.Run;
         if (run is not null && PauseAt is { } at && run.Ran >= at)
@@ -67,11 +74,32 @@ internal static class RunStrip
             SeekTo = null;
             run.Seek(seconds);
         }
+        else if (run is { Paused: true, Fast: 0 } && PauseAt is null && Then is null && SeekTo is null && RunToAt is var (pass, on)
+                 && code.RunNodes() is { Length: > 0 } nodes && RunNodes.Next(nodes, pass, null) is var first and >= 0)
+        {
+            RunToAt = null;
+            int stop = first;
+            for (int k = 0; k < on; k++)
+                stop = RunNodes.Step(nodes, stop, 1);
+            run.RunTo(stop);
+        }
 
         string gpu = perf is { Samples: > 0 }
             ? (perf.TotalDeltaMs is { } d ? $" · {perf.TotalMs:0.00} ms ({(d >= 0 ? "+" : "")}{d:0.00})" : $" · {perf.TotalMs:0.00} ms")
             : "";
-        clock.SetText(run is null ? "" : $"frame {run.Ran} · {run.Clock.Time:0.00} s{gpu}");
-        pause.Chosen(run?.Paused == true);
+        string stopped = "";
+        if (run?.Cut is { } cut)
+        {
+            string?[] nodes = code.RunNodes();
+            (int place, int count) = RunNodes.Count(nodes, cut);
+            stopped = $"after {(cut < nodes.Length ? nodes[cut] : "?")} ({place}/{count})";
+        }
+
+        ui.RunClock.SetText(run is null ? "" : $"frame {run.Ran} · {run.Clock.Time:0.00} s{gpu}");
+        ui.CutWords.SetText(stopped);
+        ui.CutWords.Hidden(stopped.Length == 0);
+        ui.PauseButton.Chosen(run?.Paused == true);
+        ui.NodeBack.Hidden(run?.Cut is null);
+        ui.NodeOn.Hidden(run?.Cut is null);
     }
 }

@@ -31,6 +31,7 @@ internal sealed class GraphRunner(GraphicsDevice device, CanvasFrame frame, Fram
     private readonly ComputeNodes _compute = new(device, targets, globals);
     private readonly ImageDraws _draws = new(device, targets, globals, materials);
     private readonly SharedOrder _order = new();
+    private readonly GraphCut _cut = new();
 
     /// <summary>The draw nodes: into the item's images here, onto the frame from the pass (<see cref="ImageDraws.Exit"/>).</summary>
     public ImageDraws Draws => _draws;
@@ -65,6 +66,9 @@ internal sealed class GraphRunner(GraphicsDevice device, CanvasFrame frame, Fram
         Entity entity = materials.Find(material);
         return !entity.IsNull && entity.TryGetComponent(out LoweredGraph lowered) ? lowered.Plan : effect.Plan;
     }
+
+    /// <summary>The nodes of <paramref name="plan"/> that run this frame: all of them, or those a cut leaves (<see cref="GraphCut"/>). Walk it before asking again.</summary>
+    public IReadOnlyList<GraphNode> Running(CanvasMaterial? material, CanvasEffect effect, GraphPlan plan) => _cut.Of(material, plan, effect.Compiled.Build);
 
     /// <summary>Why one of the effect's <c>[Shared]</c> images couldn't be shared last frame; null when every one was.</summary>
     public string? SharedProblem(CanvasEffect effect) => _images.Disagreement(effect);
@@ -114,7 +118,7 @@ internal sealed class GraphRunner(GraphicsDevice device, CanvasFrame frame, Fram
             // A particle mesh borrows the effect's shade only: its graph runs for the material's own items.
             bool item = step.Kind == StepKind.Effect;
             using GpuScope stackScope = plan.Nodes.Count > 0 ? commands.Scope(GpuTimes.StackScope(material.Shader)) : default;
-            foreach (GraphNode node in plan.Nodes)
+            foreach (GraphNode node in Running(material, effect, plan))
             {
                 // A draw counted on the GPU takes its count once a frame, wherever it draws, after the passes before it.
                 if (first && kept is { } counting && node.Kind == NodeKind.Draw && effect.Compiled.Build!.Passes[node.Call.Pass].Drawn!.CopiesBuffer >= 0)
@@ -144,7 +148,7 @@ internal sealed class GraphRunner(GraphicsDevice device, CanvasFrame frame, Fram
         if (kept is { Reports: not null })
             _reporting.Add(material);
         using (commands.Scope(GpuTimes.StackScope(material.Shader)))
-            _compute.Hosted(commands, effect, kept.Value, plan, material, Dt(material), Time(material));
+            _compute.Hosted(commands, effect, kept.Value, Running(material, effect, plan), material, Dt(material), Time(material));
         return kept.Value.Buffers;
     }
 
@@ -178,7 +182,7 @@ internal sealed class GraphRunner(GraphicsDevice device, CanvasFrame frame, Fram
     {
         BuildBuffers? kept = null;
         using GpuScope stackScope = step.Material is { } mat ? commands.Scope(GpuTimes.StackScope(mat.Shader)) : default;
-        foreach (GraphNode node in plan.Nodes)
+        foreach (GraphNode node in Running(step.Material, effect, plan))
         {
             if (node.Place == NodePlace.MidFrame)
                 Run(commands, node, effect, step, s, ref kept);

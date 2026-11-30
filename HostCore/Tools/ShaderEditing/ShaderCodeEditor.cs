@@ -149,6 +149,9 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     /// <summary>The GRAPH board: the plan as boxes, sharing its selection.</summary>
     public StackGraphView Board => _graph;
 
+    /// <summary>The plan's nodes with the tuned values, as run to pass names them (<see cref="RunNodes"/>); none before a good compile.</summary>
+    public string?[] RunNodes() => _compiledStack is { } stack ? ShaderEditing.RunNodes.Of(stack, name => stack.ScheduleValue(name, _tuning.Value(name))) : [];
+
     /// <summary>Ctrl+S on the shader's own text: the owner saves the stack. Without a handler the key does nothing.</summary>
     public void SaveShader() => SaveRequested?.Invoke();
 

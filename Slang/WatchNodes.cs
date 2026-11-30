@@ -25,6 +25,13 @@ public static partial class WatchNodes
     public const string ImgPrefix = "xanaduWatchImg_";
     public const string OutPrefix = "xanaduWatchOut_";
     public const string CopyPrefix = "xanaduWatchCopy_";
+
+    /// <summary>
+    /// A watched list's second copy, made just before the node a run stops at (Docs/shader-ide.md "Snapshots between
+    /// nodes"): the runner leaves it out of whole frames, so it is only ever "before" a cut.
+    /// </summary>
+    public const string BeforePrefix = "xanaduWatchBefore_";
+    public const string BeforeCopyPrefix = "xanaduWatchBeforeCopy_";
     public const string SharedImage = "xanaduWatchImage";
     public const string SharedImageInfo = "xanaduWatchImageInfo";
 
@@ -112,9 +119,14 @@ public static partial class WatchNodes
 
     private static void EmitBuffer(StringBuilder decls, StringBuilder calls, BuildBuffer buffer)
     {
+        Copy(decls, calls, buffer, OutPrefix + buffer.Name, CopyPrefix + buffer.Name);
+        Copy(decls, calls, buffer, BeforePrefix + buffer.Name, BeforeCopyPrefix + buffer.Name);
+    }
+
+    /// <summary>One copy of a watched buffer into <paramref name="outName"/> by the pass <paramref name="passName"/>.</summary>
+    private static void Copy(StringBuilder decls, StringBuilder calls, BuildBuffer buffer, string outName, string passName)
+    {
         string name = buffer.Name;
-        string outName = OutPrefix + name;
-        string passName = CopyPrefix + name;
         if (buffer.Stored)
         {
             decls.Append($$"""

@@ -19,6 +19,7 @@ using Xanadu.Tools.Shaders;
 // dotnet run --project Tools/Shaders -- --text=<line>       -> the open stack draws that line (a quad per glyph) instead of its quad
 // dotnet run --project Tools/Shaders -- --post=<name>       -> a stack on the renderer's post list, drawn over the whole window last
 // dotnet run --project Tools/Shaders -- --resources[=<name>] -> the RESOURCES panel open, that pass or resource inspected
+// dotnet run --project Tools/Shaders -- --run-to=<pass>[:N] -> once paused, the frame stopped after that pass, then N nodes on
 // dotnet run --project Tools/Shaders -- --spirv            -> opens the stack's SPIR-V tab after its first good compile
 // dotnet run --project Tools/Shaders -- --caret=<line>:<col> -> the caret starts there (from 0), showing that shape's handles
 string? shot = null, open = null;
@@ -71,6 +72,11 @@ foreach (string arg in args)
         Xanadu.Host.Tools.ShaderEditing.PerfDock.StartPin = true;
     else if (arg.StartsWith("--pause=", StringComparison.Ordinal))
         Xanadu.Tools.Shaders.RunStrip.PauseAt = long.Parse(arg["--pause=".Length..]);
+    else if (arg.StartsWith("--run-to=", StringComparison.Ordinal))
+    {
+        string[] to = arg["--run-to=".Length..].Split(':');
+        Xanadu.Tools.Shaders.RunStrip.RunToAt = (to[0], to.Length > 1 ? int.Parse(to[1]) : 0);
+    }
     else if (arg.StartsWith("--seek=", StringComparison.Ordinal))
         Xanadu.Tools.Shaders.RunStrip.SeekTo = double.Parse(arg["--seek=".Length..], System.Globalization.CultureInfo.InvariantCulture);
     else if (arg.StartsWith("--then=", StringComparison.Ordinal))

@@ -139,6 +139,10 @@ public sealed class StackGraph
                     break;
                 }
 
+                // A watch's before copy runs only around a cut (GraphCut): a whole frame doesn't run it.
+                case NodeKind.Compute when fragment.Build!.Passes[node.Call.Pass].Before:
+                    break;
+
                 case NodeKind.Compute or NodeKind.Pixels or NodeKind.Draw:
                 {
                     CompiledPass compiled = fragment.Build!.Passes[node.Call.Pass];

@@ -175,7 +175,7 @@ internal sealed class DrawPass(CanvasFrame frame, FrameTargets targets, CanvasPi
             }
 
             using GpuScope shaded = commands.Scope(Named("effect", step));
-            foreach (GraphNode node in plan.Nodes)
+            foreach (GraphNode node in _graphs.Running(step.Material, effect, plan))
             {
                 if (node.Kind == NodeKind.Shade)
                 {

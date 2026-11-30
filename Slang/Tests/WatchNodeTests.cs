@@ -35,6 +35,8 @@ public sealed class WatchNodeTests
 
         Assert.That(build.Buffers.Single(b => b.Name == WatchNodes.OutPrefix + "dots").Reported, Is.True);
         Assert.That(build.Passes.Select(p => p.Name), Does.Contain(WatchNodes.CopyPrefix + "dots"));
+        Assert.That(build.Passes.Select(p => p.Name), Does.Contain(WatchNodes.BeforeCopyPrefix + "dots"));
+        Assert.That(compiled.Build.Snapshots, Is.True);
 
         Assert.That(compiled.BufferLayouts.TryGetValue("dots", out BufferLayout? layout), Is.True);
         Assert.That(layout!.Stride, Is.EqualTo(24));

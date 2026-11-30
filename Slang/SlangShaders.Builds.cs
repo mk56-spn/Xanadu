@@ -35,6 +35,12 @@ public sealed record CompiledPass(string Name, CompiledShader Shader, int[] Buff
 
     /// <summary>A draw's stages; null for a compute pass.</summary>
     public CompiledDraw? Drawn { get; init; }
+
+    /// <summary>The IDE's lowering made it (the debug ring's clear, a watch copy), not the stack's code: a cut runs it anyway.</summary>
+    public bool Generated { get; } = Name.StartsWith("xanadu", StringComparison.Ordinal);
+
+    /// <summary>A watch's before copy (<see cref="WatchNodes.BeforeCopyPrefix"/>): run only just before a cut's node.</summary>
+    public bool Before { get; } = Name.StartsWith(WatchNodes.BeforeCopyPrefix, StringComparison.Ordinal);
 }
 
 /// <summary>
@@ -54,6 +60,9 @@ public sealed record CompiledBuild(StackBuild Shape, long[] Bytes, CompiledPass[
 
     /// <summary>The <c>[Shared]</c> lists and images it writes and reads: what orders it against other materials.</summary>
     public SharedUse Shared { get; init; } = SharedUse.None;
+
+    /// <summary>Whether a watch asked for before copies: the runner then reorders around a cut, or leaves them out.</summary>
+    public bool Snapshots { get; } = Array.Exists(Passes, pass => pass.Before);
 }
 
 /// <summary>

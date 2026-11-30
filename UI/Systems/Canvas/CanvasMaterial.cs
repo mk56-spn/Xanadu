@@ -104,6 +104,12 @@ public sealed class CanvasMaterial(string shader, BlendMode blend = BlendMode.Mi
     public MaterialClock? Clock { get; set; }
 
     /// <summary>
+    /// The last node of its graph's plan to run this frame, by its place in the plan; null to run it whole. The shader
+    /// IDE's run to pass sets it for one frame: the stack's own nodes after it don't run, generated ones still report.
+    /// </summary>
+    public int? Cut { get; set; }
+
+    /// <summary>
     /// The full fixed-function blend, overriding <see cref="Blend"/> when set
     /// (Labs' blend lab). Fixed for the material's life: make a new material to change it.
     /// </summary>

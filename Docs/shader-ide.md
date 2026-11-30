@@ -537,8 +537,28 @@ The explorer opens files and has + FILE, and a file row's menu renames or remove
 - **Checks as problems:** `Tab.Problems` is now the checks failing now (`Tab.Firing`) then the compile's
   (`Tab.Compiled`); a failing check is an error on its line in PROBLEMS, the gutter and the explorer's count, open
   dock or not. Generated uniforms (`xanadu…`) no longer show in VALUES.
-- **Left in F:** run to pass, before/after snapshots, the thread filter for pixels (`print.only`), the game's debug
-  switch (D6: never made hard, not wired).
+
+**Stage F, run to pass and snapshots** (seen 11-30 on `Lab/flood_rounds --pause=40 --run-to=spread:3 --watch=book`:
+frame 41 stopped "after decide (6/643)", book's row lit as changed by it; `--run-to=spread:2 --watch=steps`: after
+spread (5/643), the square empty since the shade is past the stop):
+
+- **The cut:** `CanvasMaterial.Cut` is the last plan node to run this frame. `GraphCut` (Rendering/Passes) hands the
+  runner the nodes that run (`GraphRunner.Running`, used by the prelude, mid-frame, hosted and exit loops): the stack's
+  own nodes up to the cut, every generated one (`CompiledPass.Generated`: the debug clear, watch copies) so the cut
+  frame still reports. A plan with no cut and no snapshots is handed back as it is.
+- **Run control:** `PreviewRun.RunTo(node)` keeps the paused frame: it puts the build in again, runs the frames before
+  it whole as fast as the GPU goes and that one cut (only the last frame asked for gets the cut, in `Stepped`). Moving
+  the cut reruns it all; STEP, PLAY, RUN and a seek first rerun the cut frame whole (PLAY then plays), so nothing runs on
+  from half a frame. A new compile drops the cut.
+- **UI:** RUN TO on a pass in the INSPECTOR (again: its next run in the frame, a loop's next round); ◀ NODE / NODE ▶ in
+  the header with the stop as `after spread (5/643)`, counting the stack's own nodes (`RunNodes`, null for generated
+  ones). Where the frame stopped is the selection, so the board lights it and the inspector shows it. `--run-to=pass[:N]`.
+- **Snapshots:** a watched list or stored value gets a second copy, `xanaduWatchBefore_<name>` by
+  `xanaduWatchBeforeCopy_<name>` (`CompiledPass.Before`, `CompiledBuild.Snapshots`), which `GraphCut` leaves out of
+  whole frames and runs just before the cut's node; the board doesn't show it. Stopped, DATA's table lights rows that
+  differ from it, and BEFORE shows it. Lists and stored values only; images not yet.
+- **Left in F:** the thread filter for pixels (`print.only`), the game's debug switch (D6: never made hard, not
+  wired), snapshots of images, a gutter ⏭ on the code (the inspector's RUN TO is the way in for now).
 
 **Noticed, not from this work:** `Lab/fountain` draws no particles in the tool (frame 200 of a `--shot` run, before
 these changes too); its plan looks whole on GRAPH (begin, bear, retire, the draw). `Learn/tour_clips` showing no

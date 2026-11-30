@@ -19,7 +19,7 @@ using Xanadu.Ui.Systems.Ui;
 namespace Xanadu.Tools.Shaders;
 
 /// <summary>What the tool's own buttons ask.</summary>
-internal enum ToolCommand { Explorer, Resources, Data, Perf, Output, Browse, Code, Graph, Spirv, Triangles, Uv, Revert, Save, Pause, Step, RunFast, Reset }
+internal enum ToolCommand { Explorer, Resources, Data, Perf, Output, Browse, Code, Graph, Spirv, Triangles, Uv, Revert, Save, Pause, Step, RunFast, Reset, NodeBack, NodeOn }
 
 /// <summary>
 /// The shader IDE: the editor's shell (<see cref="Shell"/>) with the explorer of every folder and stack on the left
@@ -128,7 +128,7 @@ internal sealed class ShaderToolApp : HostApp
             _ui.ShowLeft(ToolCommand.Resources);
         _plan.Show(_code, _footer.Perf);
         _footer.Update(_code, _ui, time);
-        RunStrip.Show(_code, _ui.RunClock, _ui.PauseButton, _footer.Perf);
+        RunStrip.Show(_code, _ui, _footer.Perf);
         _ui.ShowView(_code.ShowsGraph ? ShaderViewMode.Graph : _code.ShowsSpirv ? ShaderViewMode.Spirv : ShaderViewMode.Code);
         ShowChanges();
         _explorer.Show(_shelf.Places, _shelf[_picked].Path, _code.FileLooks, _code.OpenFileName,
@@ -161,7 +161,7 @@ internal sealed class ShaderToolApp : HostApp
             case ToolCommand.Uv: Flip(ref _showUv, _ui.UvButton); break;
             case ToolCommand.Save: Save(); break;
             case ToolCommand.Revert: Revert(); break;
-            case ToolCommand.Pause or ToolCommand.Step or ToolCommand.RunFast or ToolCommand.Reset: RunStrip.Press(command, _code); break;
+            case ToolCommand.Pause or ToolCommand.Step or ToolCommand.RunFast or ToolCommand.Reset or ToolCommand.NodeBack or ToolCommand.NodeOn: RunStrip.Press(command, _code); break;
         }
         _code?.Focus();
     }

@@ -63,6 +63,9 @@ internal sealed class PlanInspector
         }
         else if (plan.PassOf(picked) is { } pass)
         {
+            header.Button("RUN TO", UiType.Small).Height(PlanRows.RowHeight)
+                .Tooltip("Run the paused frame up to and including this pass, then hold: every resource as it stood there. Again for its next run in the frame")
+                .With(UiCommand.Of(PlanCommand.RunTo)).With(new Subject(picked));
             _column.Text(PlanRows.Words(pass, plan.Runs(picked)), UiType.Small).WrapText();
             if (perf is not null)
                 ShowPassPerf(_column, pass.Name, perf);

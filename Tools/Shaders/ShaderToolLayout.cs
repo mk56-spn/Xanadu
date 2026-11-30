@@ -31,7 +31,7 @@ internal sealed class ShaderToolLayout
 
     public Shell Shell { get; }
     public ModeSwitch ViewSwitch { get; }
-    public UiNode Title, Note, Save, Revert, RunClock, PauseButton, TrianglesButton, UvButton, ExplorerButton, ResourcesButton, DataButton, PerfButton, OutputButton;
+    public UiNode Title, Note, Save, Revert, RunClock, CutWords, PauseButton, NodeBack, NodeOn, TrianglesButton, UvButton, ExplorerButton, ResourcesButton, DataButton, PerfButton, OutputButton;
     public UiNode ExplorerSlot, ResourcesSlot, CodeSlot, BarSlot, SideSlot, DividerSlot, Preview, InspectorSlot, FooterSlot, PerfSlot, OutputSlot;
     private ShaderViewMode _viewMode;
 
@@ -51,6 +51,11 @@ internal sealed class ShaderToolLayout
                 new Custom(p => RunClock = p.Text("frame 000000 · 0000.00 s · 00.00 ms", UiType.Small, align: TextAlign.Right).DimText()),
                 new Custom(p => PauseButton = Tool(p, "PAUSE", ToolCommand.Pause,
                     "Stop the stack: nothing of it runs, its lists and images hold, and the preview keeps its last frame. Again to run on")),
+                new Custom(p => CutWords = p.Text("after xxxxxxxxxx (00/000)", UiType.Small, align: TextAlign.Right).AccentText().Hidden()),
+                new Custom(p => NodeBack = Tool(p, "◀ NODE", ToolCommand.NodeBack,
+                    "Stop the paused frame one node earlier: everything as it stood after the pass before").Hidden()),
+                new Custom(p => NodeOn = Tool(p, "NODE ▶", ToolCommand.NodeOn,
+                    "Run the paused frame one node further: everything as it stood after the next pass").Hidden()),
                 new Custom(p => Tool(p, "STEP", ToolCommand.Step, "Run the stack one frame (1/60 s of its clock), then hold; pauses it first if running")),
                 new Custom(p => Tool(p, "RUN 10 s", ToolCommand.RunFast,
                     "Run the stack 600 frames (10 s of its clock) as fast as the GPU goes, then hold: what its lists look like after a while")),

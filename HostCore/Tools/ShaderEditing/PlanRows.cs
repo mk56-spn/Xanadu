@@ -7,8 +7,8 @@ using Xanadu.Ui.Ecs.Ui;
 
 namespace Xanadu.Host.Tools.ShaderEditing;
 
-/// <summary>Commands on a plan row: select the pass or resource, or toggle watching its live GPU data.</summary>
-internal enum PlanCommand { Pick, Watch }
+/// <summary>Commands on a plan row: select the pass or resource, toggle watching its live GPU data, or run the frame to a pass.</summary>
+internal enum PlanCommand { Pick, Watch, RunTo }
 
 /// <summary>
 /// The rows the RESOURCES panel and the inspector list plan things with: a button naming a pass or resource, lit

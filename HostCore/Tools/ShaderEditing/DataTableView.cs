@@ -11,20 +11,21 @@ using Xanadu.Ui.Systems.Canvas;
 namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>Commands of the DATA buffer table toolbar.</summary>
-internal enum TableCommand { PrevPage, NextPage, ToggleHex, TogglePlot, NextField }
+internal enum TableCommand { PrevPage, NextPage, ToggleHex, TogglePlot, NextField, ToggleBefore }
 
 /// <summary>
 /// Virtual-row table for a watched <c>List&lt;T&gt;</c> or <c>Stored&lt;T&gt;</c>: reads the bytes from
 /// <see cref="CanvasMaterial.Reports"/> using Slang's reflected <see cref="BufferLayout"/>, recycles a fixed pool of
 /// visible UI rows (no per-frame entity churn), highlights rows whose bytes changed, and moves the GPU copy window
-/// without recompiling.
+/// without recompiling. With the frame stopped after a node (run to pass), "changed" is against the watch's before copy,
+/// made just before that node, and BEFORE shows that copy: the rows the node touched, before and after it.
 /// </summary>
 internal sealed class DataTableView : IDisposable
 {
     private const int VisibleRows = 10;
     private const int MaxCols = 8;
 
-    private readonly UiNode _root, _header, _rangeText, _hexButton, _plotButton, _fieldButton, _rowsBox;
+    private readonly UiNode _root, _header, _rangeText, _hexButton, _plotButton, _fieldButton, _beforeButton, _rowsBox;
     private readonly UiNode[] _rowLabels = new UiNode[VisibleRows];
     private readonly IDisposable _presses;
 
@@ -32,6 +33,7 @@ internal sealed class DataTableView : IDisposable
     private int _firstRow;
     private bool _hex;
     private bool _plot;
+    private bool _showBefore;
     private int _plotField;
     private byte[]? _previous;
     private int _headerKey;
@@ -46,6 +48,9 @@ internal sealed class DataTableView : IDisposable
         bar.Button("◀", UiType.Small).Height(PlanRows.RowHeight).Quiet().Tooltip("Previous rows").With(UiCommand.Of(TableCommand.PrevPage));
         bar.Button("▶", UiType.Small).Height(PlanRows.RowHeight).Quiet().Tooltip("Next rows").With(UiCommand.Of(TableCommand.NextPage));
         _rangeText = bar.Text("rows 0..0", UiType.Small).DimText().Grow();
+        _beforeButton = bar.Button("BEFORE", UiType.Small).Height(PlanRows.RowHeight).Quiet()
+            .Tooltip("Show the rows as they were just before the node the frame stopped at; lit rows are the ones it changed")
+            .With(UiCommand.Of(TableCommand.ToggleBefore)).Hidden();
         _hexButton = bar.Button("HEX", UiType.Small).Height(PlanRows.RowHeight).Quiet().Tooltip("Show uint fields in hexadecimal").With(UiCommand.Of(TableCommand.ToggleHex));
         _fieldButton = bar.Button("FIELD", UiType.Small).Height(PlanRows.RowHeight).Quiet().Tooltip("Cycle plotted numeric field").With(UiCommand.Of(TableCommand.NextField)).Hidden();
         _plotButton = bar.Button("PLOT", UiType.Small).Height(PlanRows.RowHeight).Quiet().Tooltip("Toggle numeric plot view").With(UiCommand.Of(TableCommand.TogglePlot));
@@ -109,7 +114,16 @@ internal sealed class DataTableView : IDisposable
         }
 
         int rows = Math.Min(bytes.Length / layout.Stride, stored ? 1 : (int)Math.Max(0, total - _firstRow));
-        _rangeText.SetText(stored ? $"stored · {layout.Stride} B" : $"rows {_firstRow}..{_firstRow + Math.Max(0, rows - 1)} of {total:N0} · {layout.Stride} B/row");
+        // Stopped after a node: compared with the copy made just before it, not with last frame.
+        byte[]? before = material.Cut is not null && material.Reports.TryGetValue(WatchNodes.BeforePrefix + name, out byte[]? b)
+            && b.Length == bytes.Length ? b : null;
+        _beforeButton.Hidden(before is null);
+        _beforeButton.Chosen(_showBefore && before is not null);
+        string side = before is null ? "" : _showBefore ? " · before the node" : " · after the node";
+        _rangeText.SetText((stored ? $"stored · {layout.Stride} B" : $"rows {_firstRow}..{_firstRow + Math.Max(0, rows - 1)} of {total:N0} · {layout.Stride} B/row") + side);
+        byte[]? against = before is null ? _previous : _showBefore ? bytes : before;
+        if (before is not null && _showBefore)
+            bytes = before;
 
         _fieldButton.Hidden(!_plot || layout.Fields.Length <= 1);
         _rowsBox.Hidden(_plot);
@@ -134,8 +148,8 @@ internal sealed class DataTableView : IDisposable
             }
             int offset = r * layout.Stride;
             ReadOnlySpan<byte> slice = bytes.AsSpan(offset, layout.Stride);
-            bool changed = _previous is not null && offset + layout.Stride <= _previous.Length
-                && !slice.SequenceEqual(_previous.AsSpan(offset, layout.Stride));
+            bool changed = against is not null && offset + layout.Stride <= against.Length
+                && !slice.SequenceEqual(against.AsSpan(offset, layout.Stride));
             _rowLabels[r].SetText(FormatRow(_firstRow + r, slice, layout, _hex));
             if (changed)
                 _rowLabels[r].AccentText();
@@ -176,6 +190,7 @@ internal sealed class DataTableView : IDisposable
             case TableCommand.ToggleHex: _hex = !_hex; _hexButton.Chosen(_hex); break;
             case TableCommand.TogglePlot: _plot = !_plot; _plotButton.Chosen(_plot); break;
             case TableCommand.NextField: _plotField++; break;
+            case TableCommand.ToggleBefore: _showBefore = !_showBefore; break;
         }
     }
 

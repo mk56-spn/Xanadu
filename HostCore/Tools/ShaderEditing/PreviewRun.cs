@@ -11,6 +11,13 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// that target: nothing of the stack runs in between, so its kept lists, histories and images hold still, and the
 /// picture is the last frame it ran. Costs nothing while running. The stack runs on its own clock (<see cref="Clock"/>,
 /// set on its material): real time while running, one fixed frame a step, held while paused, 0 after a reset.
+/// <para>
+/// Run to pass (<see cref="RunTo"/>) shows the paused frame stopped after one node of its plan: the stack starts again,
+/// runs the frames before that one whole as fast as the GPU goes, then that one with a cut on its material
+/// (<see cref="CanvasMaterial.Cut"/>), so every resource is as it stood after the node. Moving the cut runs it all again;
+/// anything that runs on (a step, play, a seek) first runs the cut frame again whole, since a cut frame's state is half
+/// of one.
+/// </para>
 /// </summary>
 /// <param name="remake">Puts the last build in again as a new material, its kept state dropped (a reset).</param>
 internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle subtree, Action remake) : IDisposable
@@ -36,6 +43,15 @@ internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle su
     private const float LongestStep = 0.1f;
 
     public bool Paused { get; private set; }
+
+    /// <summary>The plan node the paused frame stops after; null while frames run whole.</summary>
+    public int? Cut { get; private set; }
+
+    /// <summary>With a cut: the frames run whole before the cut one.</summary>
+    private long _cutBase;
+
+    /// <summary>Play was pressed on a cut: the cut frame is run again whole first, then the stack plays.</summary>
+    private bool _playAfter;
 
     /// <summary>Frames still to run as fast as the GPU goes (<see cref="RunFast"/>).</summary>
     public int Fast { get; private set; }
@@ -94,6 +110,12 @@ internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle su
         if (!runs)
         {
             Clock = Clock with { Dt = 0 };
+            if (_playAfter)
+            {
+                _playAfter = false;
+                Play();
+            }
+
             return;
         }
         if (_left > 0)
@@ -107,6 +129,32 @@ internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle su
     {
         Ran++;
         Clock = new MaterialClock(Clock.Time + FixedStep, FixedStep);
+        // Only the last frame asked for is cut: the ones before it are the frames run whole up to it.
+        Material?.Cut = _left + Fast == 0 ? Cut : null;
+    }
+
+    /// <summary>
+    /// Shows the paused frame stopped after plan node <paramref name="node"/> (pausing first): the stack starts again and
+    /// runs up to it, the frames before whole. Moving a cut keeps the frame it is in.
+    /// </summary>
+    public void RunTo(int node)
+    {
+        Pause();
+        long before = Cut is null ? Math.Max(0, Ran + _left + Fast - 1) : _cutBase;
+        remake();
+        (Cut, _cutBase) = (Math.Max(0, node), before);
+        Fast += (int)Math.Min(before, MostSeekFrames);
+    }
+
+    /// <summary>Ends a cut: the cut frame runs again whole, so whatever runs next starts from a whole frame.</summary>
+    private bool EndCut()
+    {
+        if (Cut is null)
+            return false;
+        long before = _cutBase;
+        remake();
+        Fast += (int)Math.Min(before, MostSeekFrames);
+        return true;
     }
 
     /// <summary>
@@ -116,6 +164,7 @@ internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle su
     public void RunFast(int frames)
     {
         Pause();
+        EndCut();
         Fast += frames;
     }
 
@@ -127,6 +176,7 @@ internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle su
     public void Seek(double seconds)
     {
         Pause();
+        EndCut();
         if (seconds < Due - FixedStep / 2)
             remake();
         int frames = (int)Math.Round((seconds - Due) / FixedStep);
@@ -171,6 +221,12 @@ internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle su
     {
         if (!Paused)
             return;
+        if (EndCut())
+        {
+            _playAfter = true;
+            return;
+        }
+
         Paused = false;
         Fast = 0;
         if (_drawing)
@@ -185,7 +241,7 @@ internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle su
     {
         if (!Paused)
             Pause();
-        else
+        else if (!EndCut())
             Draw(frames);
     }
 
@@ -193,12 +249,14 @@ internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle su
     public void Made()
     {
         _made = true;
+        // A new compile's plan may not have the node: its frames run whole again.
+        Cut = null;
         if (Paused)
             Draw(1);
     }
 
     /// <summary>Back to the start: the clock and the frame count at 0. The new material comes from <see cref="Made"/>.</summary>
-    public void Restart() => (Ran, Clock, Fast) = (0, default, 0);
+    public void Restart() => (Ran, Clock, Fast, _left, Cut, _playAfter) = (0, default, 0, 0, null, false);
 
     private void Draw(int frames) => _left += frames;
 
