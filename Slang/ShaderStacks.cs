@@ -1,0 +1,61 @@
+using System.Collections.Generic;
+
+namespace Xanadu.Slang;
+
+/// <summary>A place in the shader folders: a folder of stacks, or a stack. <see cref="Path"/> is as materials name it (<c>Assets/Shaders/Lab/particles</c>).</summary>
+public readonly record struct ShaderPlace(string Path, bool Stack);
+
+/// <summary>
+/// The shader folders as the IDE works on them: every folder and stack, a stack's files, and making, moving and
+/// deleting them. Storage provides it (<c>GameFiles.Install</c>); nothing else touches those files for the IDE. Paths
+/// are game paths (<c>Assets/Shaders/…</c>); every change returns null, or why the disk refused.
+/// </summary>
+public interface IShaderStackStore
+{
+    /// <summary>The folder every listed place is under.</summary>
+    string Root { get; }
+
+    /// <summary>Every folder and stack under <see cref="Root"/>, the library left out, parents before children. A stack's own folders aren't listed.</summary>
+    IReadOnlyList<ShaderPlace> Places();
+
+    bool IsStack(string path);
+
+    /// <summary>The stack's files, those in its folders too, by name.</summary>
+    List<StackFile> Read(string stack);
+
+    /// <summary>Writes the stack's files (its folder made if needed), deleting the ones it no longer has.</summary>
+    string? Write(string stack, IReadOnlyList<StackFile> files);
+
+    /// <summary>A new folder <paramref name="name"/> in <paramref name="parent"/>.</summary>
+    string? MakeFolder(string parent, string name);
+
+    /// <summary>A free name in <paramref name="folder"/> starting with <paramref name="stem"/> (<c>new_shader</c>, <c>new_shader_2</c>, …).</summary>
+    string FreePath(string folder, string stem);
+
+    /// <summary>Moves (or renames) a stack or a folder to <paramref name="to"/>; refused when it is taken.</summary>
+    string? Move(string from, string to);
+
+    /// <summary>Deletes a stack or a folder and everything in it.</summary>
+    string? Delete(string path);
+}
+
+/// <summary>Where the IDE finds <see cref="IShaderStackStore"/>; every app installs one at start-up.</summary>
+public static class ShaderStacks
+{
+    private static IShaderStackStore? _store;
+
+    public static IShaderStackStore Store =>
+        _store ?? throw new InvalidOperationException("No shader stack store: call GameFiles.Install() at start-up.");
+
+    public static void Use(IShaderStackStore store) => _store = store;
+
+    /// <summary>Whether a name can be a folder or a stack: letters, digits, _ and -.</summary>
+    public static bool IsPlainName(string name) =>
+        name.Length > 0 && name.AsSpan().IndexOfAnyExcept("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") < 0;
+
+    /// <summary>The last part of a path: <c>particles</c> of <c>Assets/Shaders/Lab/particles</c>.</summary>
+    public static string NameOf(string path) => path[(path.LastIndexOf('/') + 1)..];
+
+    /// <summary>The folder a path is in: <c>Assets/Shaders/Lab</c> of <c>Assets/Shaders/Lab/particles</c>.</summary>
+    public static string FolderOf(string path) => path[..Math.Max(0, path.LastIndexOf('/'))];
+}

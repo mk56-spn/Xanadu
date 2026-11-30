@@ -1,0 +1,72 @@
+using Friflo.Engine.ECS;
+using Xanadu.Core;
+using Xanadu.Core.Theme;
+using Xanadu.Ui.Ecs.Ui;
+using Xanadu.Ui.Ecs.Ui.Tree;
+
+namespace Xanadu.Tools.Shaders;
+
+/// <summary>
+/// The shader tool's frame on the editor shell: the header (the stack's path, whether it is saved, the view switches,
+/// REVERT and SAVE), the tool strip, the explorer's panel on the left, the code over its status bar in the centre,
+/// the preview over its column on the right. The editor and the explorer build into the slots it leaves.
+/// </summary>
+internal sealed class ShaderToolLayout
+{
+    private const float StatusHeight = 32, PreviewWidth = 680;
+
+    public Shell Shell { get; }
+    public UiNode Title, Note, Save, Revert, GraphButton, TrianglesButton, UvButton, ExplorerButton;
+    public UiNode ExplorerSlot, CodeSlot, BarSlot, SideSlot, DividerSlot, Preview;
+
+    public ShaderToolLayout(EntityStore entities, bool graph)
+    {
+        UiNode ui = UiNode.Layer(entities, default, UiLayers.Base, null, UiStage.Full).Theme(UiThemes.Tools);
+        UiNode page = ui.Page().Cross(StackCrossAlignment.Stretch);
+        page.Add(Shell = new Shell(right: PreviewWidth)
+        {
+            Header = new Row(grow: 1, gap: UiMetrics.Space.Sm, cross: StackCrossAlignment.Center)
+            {
+                new Custom(p => Title = p.Text("", UiType.Label).AccentText(), grow: 1),
+                // Sized for its longest words: a text box is measured from what it holds when made.
+                new Custom(p => Note = p.Text("unsaved changes", UiType.Small, align: TextAlign.Right).DimText()),
+                new Custom(p => GraphButton = Tool(p, "GRAPH", ToolCommand.Graph,
+                    "Show the stack's render graph where the code is: its passes in order, the data they share, and who reads and writes what")),
+                new Custom(p => TrianglesButton = Tool(p, "TRIANGLES", ToolCommand.Triangles,
+                    "Outline every triangle of the preview's mesh, where the vertex stage put it (not for pools yet)")),
+                new Custom(p => UvButton = Tool(p, "UV", ToolCommand.Uv,
+                    "Lines where uv is 0 (solid) and 1 (dashed): red for u, green for v, after the vertex stage (not for pools yet)")),
+                new Custom(p => Revert = Tool(p, "REVERT", ToolCommand.Revert, "Put the code back as the file has it")),
+                new Custom(p => Save = Tool(p, "SAVE", ToolCommand.Save, "Write the code to the file (Ctrl+S)").Primary()),
+            },
+            Strip = new Column(gap: EditorShellMetrics.ToolGap)
+            {
+                new Custom(p => ExplorerButton = Strip(p, "EX", ToolCommand.Explorer, "The explorer: every folder and stack").Chosen(true)),
+                new Custom(p => Strip(p, "BR", ToolCommand.Browse, "Browse every stack as a grid of live thumbnails")),
+            },
+            Left = new Custom(p => ExplorerSlot = p.Column().Grow().Cross(StackCrossAlignment.Stretch)),
+            Centre = new Column(grow: 1, stretch: true, gap: UiMetrics.Space.Sm, pad: UiMetrics.Space.Sm, cross: StackCrossAlignment.Stretch)
+            {
+                new Custom(p => CodeSlot = p.Column().Grow()),
+                new Custom(p => BarSlot = p.Column().Height(StatusHeight)),
+                new Custom(p => DividerSlot = p.Column().Width(0).Hidden()),
+            },
+            Right = new Column(grow: 1, stretch: true, gap: UiMetrics.Space.Sm, pad: UiMetrics.Space.Sm, cross: StackCrossAlignment.Stretch)
+            {
+                new Custom(p => Preview = p.Column().Height(PreviewHeight(PreviewWidth))),
+                new Custom(p => SideSlot = p.Column().Grow()),
+            },
+        });
+        GraphButton.Chosen(graph);
+    }
+
+    private static UiNode Tool(UiNode parent, string label, ToolCommand command, string tip) =>
+        parent.Button(label, UiType.Small).Secondary().Tooltip(tip).With(UiCommand.Of(command));
+
+    private static UiNode Strip(UiNode parent, string label, ToolCommand command, string tip) =>
+        parent.Button(label, UiType.Small).Size(EditorShellMetrics.ToolButton, EditorShellMetrics.ToolButton).Secondary().Tooltip(tip)
+            .With(UiCommand.Of(command));
+
+    /// <summary>The preview's height for a panel <paramref name="width"/> wide, less its padding: 16:9.</summary>
+    public static float PreviewHeight(float width) => MathF.Round((width - UiMetrics.Space.Sm * 2) * 9f / 16f);
+}

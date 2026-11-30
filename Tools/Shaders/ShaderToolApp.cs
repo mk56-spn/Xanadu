@@ -11,59 +11,50 @@ using Xanadu.Host.Tools.ShaderEditing;
 using Xanadu.Rendering;
 using Xanadu.Slang;
 using Xanadu.Ui.Ecs.Ui;
+using Xanadu.Ui.Ecs.Ui.Tree;
 using Xanadu.Ui.Systems;
 using Xanadu.Ui.Systems.Canvas;
 using Xanadu.Ui.Systems.Ui;
 
 namespace Xanadu.Tools.Shaders;
 
-// Reads the pointer outside UI (BannedSymbols.txt): as the tool shell does, the app hands the editor its frame.
+// Reads the pointer outside UI (BannedSymbols.txt): the code editor still takes its frame's pointer from its owner.
 #pragma warning disable RS0030
 
+/// <summary>What the tool's own buttons ask.</summary>
+internal enum ToolCommand { Explorer, Browse, Graph, Triangles, Uv, Revert, Save }
+
 /// <summary>
-/// The shader tool: the picked shader stack's files in the shared Slang editor
-/// (<see cref="ShaderCodeEditor"/>), its pipeline over the code, with its preview
-/// and problems on the right. Edits (files added, renamed and removed too) stay in memory,
-/// kept per stack while others are picked, until saved (Ctrl+S or SAVE) or put
-/// back (REVERT). The bar's SHADERS button opens every shipped stack as a grid of
-/// live thumbnails (<see cref="ShaderGrid"/>) over the editor, so the editor keeps the
-/// whole width; a card opens its stack. NEW makes a stack, a shade brick from its template
-/// (<see cref="ShaderFiles.Create"/>), and opens it. It is all containers: the code, its
-/// status bar, the divider, the preview and the column under it are slots the
-/// editor reads its boxes from; dragging the divider only resizes a container.
-/// The built-in docs drop over it all on the backtick (<see cref="ShaderDocs"/>).
+/// The shader IDE: the editor's shell (<see cref="Shell"/>) with the explorer of every folder and stack on the left
+/// (<see cref="WorkspaceExplorer"/>), the open stack's code in the centre (<see cref="ShaderCodeEditor"/>) and its
+/// preview, values, clips and problems on the right. Every panel edge drags; the preview stays 16:9 in whatever width
+/// its panel has. Edits (files added, renamed and removed too) stay in memory, kept per stack while others are
+/// picked, until saved (Ctrl+S or SAVE) or put back (REVERT). The strip's BR opens every stack as live
+/// thumbnails (<see cref="ShaderGrid"/>). The built-in docs drop over it all on the backtick (<see cref="ShaderDocs"/>).
 /// </summary>
 internal sealed class ShaderToolApp : HostApp
 {
     // The game's shader globals, filled by the editor's stand-ins; declared before the shipped effects warm.
-    static ShaderToolApp() => RhythmGlobals.Declare();
-
-    private const float Margin = UiMetrics.Space.Lg;
-    private const float Gap = UiMetrics.Space.Md;
-
-    private const float StatusHeight = 32;
+    static ShaderToolApp()
+    {
+        RhythmGlobals.Declare();
+        Xanadu.Storage.GameFiles.Install();
+    }
 
     /// <summary>Stages draw above the ECS layer they sit on.</summary>
     private const int StageZ = UiLayers.Base + 1;
 
-    private readonly List<ShaderFile> _files;
     private readonly ShaderStills _stills;
+    private readonly ShaderGrid _grid;
+    private readonly StackShelf _shelf;
 
-    /// <summary>Stacks deleted this run, by file index: their places stay so every other index holds.</summary>
-    private readonly HashSet<int> _gone = [];
-    private ShaderGrid _grid = null!;
-
-    /// <summary>Edited files not yet saved, by stack; a stack without an entry is as on disk.</summary>
-    private readonly Dictionary<ShaderFile, List<StackFile>> _unsaved = [];
-
-    private Entity _shaders, _title, _save, _revert, _note, _graphButton, _trianglesButton, _uvButton;
+    private readonly ShaderToolLayout _ui;
+    private readonly WorkspaceExplorer _explorer;
+    private float _previewFor = -1;
 
     /// <summary>The preview's overlays, kept across shaders: the triangles' edges, and where uv is 0 and 1.</summary>
     private bool _showGraph, _showTriangles, _showUv;
     private EffectPreview? _effect;
-    private Entity _body, _side, _preview;
-    private Entity _codeSlot, _barSlot, _sideSlot, _dividerSlot;
-    private readonly HashSet<long> _held = [];
 
     private int _picked = -1;
     private int _wanted;
@@ -74,11 +65,10 @@ internal sealed class ShaderToolApp : HostApp
     private List<StackFile> _disk = [];
     private int _seenVersion = -1;
 
-    private ShaderDivider _divider = null!;
-
     private readonly SystemRoot _systems;
     private readonly ToastSystem _toasts;
     private readonly ShaderDocs _docs;
+    private readonly IDisposable _presses, _gridPresses;
 
     public ShaderToolApp(HostWindowOptions window, string? open, bool graph = false) : base("Xanadu Shaders", window)
     {
@@ -87,67 +77,16 @@ internal sealed class ShaderToolApp : HostApp
         _docs = new ShaderDocs(Entities);
         _systems = new SystemRoot(Entities, "Shaders") { _toasts, _docs.System };
         UseSystems(_systems);
-        _files = [.. ShaderFiles.All(), .. ShaderFiles.Elsewhere(open)];
         _stills = new ShaderStills(Renderer, Canvas, Width, Height);
-        _wanted = Math.Max(0, _files.FindIndex(file => file.Name == open || file.Path == open));
-        Build();
-    }
-
-    private void Build()
-    {
-        UiNode ui = UiNode.Layer(Entities, default, UiLayers.Base, null, UiStage.Full).Theme(UiThemes.Tools);
-        UiNode page = ui.Page().Pad(Margin).Gap(Gap).Cross(StackCrossAlignment.Stretch);
-        UiNode body = page.Row().Gap(Gap).Cross(StackCrossAlignment.Stretch).Grow();
-        _body = body;
-
-        // The editor: code over its status bar, the divider, then the preview over its column.
-        UiNode editor = body.Row().Cross(StackCrossAlignment.Stretch).Grow();
-        UiNode code = editor.Column().Gap(UiMetrics.Space.Sm).Cross(StackCrossAlignment.Stretch).Grow().MinWidth(ShaderDivider.MinCode);
-        UiNode bar = code.Row().Gap(UiMetrics.Space.Sm).Cross(StackCrossAlignment.Center);
-        _shaders = bar.Button("SHADERS", UiType.Small).Secondary().Tooltip("Every shader as a grid of thumbnails: pick one to open it");
-        _title = bar.Text("", UiType.Label).AccentText().Grow();
-        // Sized for its longest words: a text box is measured from what it holds when made.
-        _note = bar.Text("unsaved changes", UiType.Small, align: TextAlign.Right).DimText();
-        _graphButton = bar.Button("GRAPH", UiType.Small).Secondary()
-            .Tooltip("Show the stack's render graph where the code is: its passes in order, the data they share, and who reads and writes what");
-        if (_showGraph)
-            UiNode.Wrap(_graphButton).Primary();
-        _trianglesButton = bar.Button("TRIANGLES", UiType.Small).Secondary()
-            .Tooltip("Outline every triangle of the preview's mesh, where the vertex stage put it (not for pools yet)");
-        _uvButton = bar.Button("UV", UiType.Small).Secondary()
-            .Tooltip("Lines where uv is 0 (solid) and 1 (dashed): red for u, green for v, after the vertex stage (not for pools yet)");
-        _revert = bar.Button("REVERT", UiType.Small).Secondary().Tooltip("Put the code back as the file has it");
-        _save = bar.Button("SAVE", UiType.Small).Primary().Tooltip("Write the code to the file (Ctrl+S)");
-        _codeSlot = code.Column().Grow();
-        _barSlot = code.Column().Height(StatusHeight);
-
-        _dividerSlot = editor.Column().Width(Gap);
-        UiNode side = editor.Column().Gap(Gap).Cross(StackCrossAlignment.Stretch).Width(ShaderDivider.SideWidth);
-        _side = side;
-        _preview = side.Column().Height(ShaderDivider.PreviewHeight(ShaderDivider.SideWidth));
-        _divider = new ShaderDivider(_body, _side, _preview, _dividerSlot, Gap);
-        _sideSlot = side.Column().Grow();
-
         _grid = new ShaderGrid(UiNode.Layer(Entities, default, UiLayers.ShaderPicker, null, UiStage.Full).Theme(UiThemes.Tools));
-        for (int i = 0; i < _files.Count; i++)
-            AddCard(i);
-    }
-
-    /// <summary>A file's card in the grid; saving makes its thumbnail compile again.</summary>
-    private void AddCard(int i) => _grid.Add(_files[i], SlangShaders.IsLabOnly(_files[i].Path) ? _stills.Make(i, _files[i].Path) : null);
-
-    /// <summary>NEW: writes a fresh effect from the template, lists it and opens it.</summary>
-    private void New()
-    {
-        if (!ShaderFiles.Create(out ShaderFile? file, out string? error))
-        {
-            UiText.Set(_note, "not made: " + error);
-            return;
-        }
-
-        _files.Add(file!);
-        AddCard(_files.Count - 1);
-        _wanted = _files.Count - 1;
+        _shelf = new StackShelf(_grid, _stills);
+        _shelf.Load(open);
+        _wanted = Math.Max(0, _shelf.Find(open));
+        _ui = new ShaderToolLayout(Entities, _showGraph);
+        _explorer = new WorkspaceExplorer(_ui.ExplorerSlot, EditorShellMetrics.RightPanelWidth);
+        _presses = UiCommandEvents.OnPressed<ToolCommand>(Entities, (command, _, _) => Pressed(command));
+        _gridPresses = UiCommandEvents.OnPressed<GridCommand>(Entities, (command, press, _) => GridPressed(command, press.Arg));
+        ListenToExplorer();
     }
 
     protected override void BeforeSystems(float delta) => _docs.ReadKeys(Inputs.Keyboard, TerminalOpen);
@@ -156,45 +95,91 @@ internal sealed class ShaderToolApp : HostApp
     {
         var laps = TickLaps.Start();
         _stills.Settle();
-        if (!UiLayout.Settled(_codeSlot) || !UiLayout.Settled(_sideSlot))
+        if (!UiLayout.Settled(_ui.CodeSlot) || !UiLayout.Settled(_ui.SideSlot))
             return;
+        FitPreview();
 
         // Under the docs the tool rests: its editor's stand-ins would overwrite the player the docs' editor sets.
         bool docs = _docs.Blocks;
+        if (!docs && _wanted == _picked && ShaderGrid.TakeStartOpen())
+            _grid.Show(true);
+        if (_grid.Open && Inputs.Keyboard.IsPressed(MoonWorks.Input.KeyCode.Escape))
+            CloseGrid();
         if (!docs)
-            PickFromGrid();
+            FollowGrid();
 
         if (_wanted != _picked)
             Pick(_wanted);
         if (_code is null || docs)
             return;
 
-        if (Clicked(_graphButton))
-        {
-            Toggle(ref _showGraph, _graphButton);
-            _code.ShowsGraph = _showGraph;
-        }
-        if (Clicked(_trianglesButton))
-            Toggle(ref _showTriangles, _trianglesButton);
-        if (Clicked(_uvButton))
-            Toggle(ref _showUv, _uvButton);
-        if (Clicked(_save))
-            Save();
-        if (Clicked(_revert))
-            Revert();
-
         // The overlays don't draw graphs yet: their buttons rest while one is shown.
         bool graph = _effect?.HasGraph == true;
-        UiLayout.SetDisabled(_trianglesButton, graph);
-        UiLayout.SetDisabled(_uvButton, graph);
+        UiLayout.SetDisabled(_ui.TrianglesButton, graph);
+        UiLayout.SetDisabled(_ui.UvButton, graph);
 
         // Under the grid the code gets no press and no wheel: those are the grid's.
         bool free = !_grid.Open;
         var frame = new ToolFrame(delta, time, Pointer.Position, free && Pointer.LeftDown, Inputs, free ? Pointer.TakeWheel() : 0);
-        _divider.Update(frame, _code);
         laps.Lap("shader tool: stills, grid, bar");
-        _code.Update(frame, pointerFree: free && !_divider.Dragging);
+        _code.Update(frame, pointerFree: free);
         ShowChanges();
+        _explorer.Show(_shelf.Places, _shelf[_picked].Path, _code.FileLooks, _code.OpenFileName,
+            _shelf.Unsaved.Keys.Select(file => file.Path).ToHashSet());
+    }
+
+    /// <summary>The preview keeps 16:9 in whatever width its panel was dragged to.</summary>
+    private void FitPreview()
+    {
+        float width = UiLayout.Box(_ui.Shell.RightRegion).Size.X;
+        if (width == _previewFor || width <= 0)
+            return;
+        _previewFor = width;
+        _ui.Preview.Height(ShaderToolLayout.PreviewHeight(width));
+    }
+
+    private void Pressed(ToolCommand command)
+    {
+        if (_code is null)
+            return;
+        switch (command)
+        {
+            case ToolCommand.Explorer:
+                bool shown = UiLayout.IsHidden(_ui.Shell.LeftRegion);
+                _ui.Shell.LeftRegion.Hidden(!shown);
+                _ui.Shell.LeftSplit.Hidden(!shown);
+                _ui.ExplorerButton.Chosen(shown);
+                break;
+            case ToolCommand.Browse:
+                _grid.Show(true);
+                return;
+            case ToolCommand.Graph:
+                _code.ShowsGraph = Flip(ref _showGraph, _ui.GraphButton);
+                break;
+            case ToolCommand.Triangles:
+                Flip(ref _showTriangles, _ui.TrianglesButton);
+                break;
+            case ToolCommand.Uv:
+                Flip(ref _showUv, _ui.UvButton);
+                break;
+            case ToolCommand.Save:
+                Save();
+                break;
+            case ToolCommand.Revert:
+                Revert();
+                break;
+        }
+
+        _code?.Focus();
+    }
+
+    /// <summary>Flips an overlay: bright blue while it shows (the buttons at rest are muted).</summary>
+    private bool Flip(ref bool on, UiNode button)
+    {
+        on = !on;
+        button.Chosen(on);
+        _effect?.ShowOverlays(_showTriangles, _showUv);
+        return on;
     }
 
     /// <summary>Opens a stack: its unsaved files if it has some, else the folder's.</summary>
@@ -207,15 +192,14 @@ internal sealed class ShaderToolApp : HostApp
             CanvasServer.Current.Free(_codeItem);
 
         _picked = index;
-        ShaderFile file = _files[index];
-        _disk = ShaderFiles.Read(file);
-        List<StackFile> files = _unsaved.GetValueOrDefault(file, _disk);
+        ShaderFile file = _shelf[index];
+        _disk = ShaderStacks.Store.Read(file.Path);
+        List<StackFile> files = _shelf.Unsaved.GetValueOrDefault(file, _disk);
 
         _codeItem = CanvasServer.Current.CreateItem();
         CanvasServer.Current.SetParent(_codeItem, Canvas.RootHandle);
         CanvasServer.Current.SetZIndex(_codeItem, StageZ);
-        var slots = new ShaderEditorSlots(UiNode.Wrap(_codeSlot), UiNode.Wrap(_barSlot), UiNode.Wrap(_preview),
-            UiNode.Wrap(_sideSlot), UiNode.Wrap(_dividerSlot));
+        var slots = new ShaderEditorSlots(_ui.CodeSlot, _ui.BarSlot, _ui.Preview, _ui.SideSlot, _ui.DividerSlot, Column: false);
         _effect = null;
         _code = new ShaderCodeEditor(Entities, _codeItem, slots, file.Path, files,
             item =>
@@ -229,59 +213,19 @@ internal sealed class ShaderToolApp : HostApp
         _code.ShowsGraph = _showGraph;
         _seenVersion = -1;
 
-        UiText.Set(_title, file.Path);
+        _ui.Title.SetText(file.Path);
         _grid.Mark(index);
-    }
-
-    /// <summary>SHADERS opens the grid; a card picks and closes it, as do CLOSE, Escape and a press around the panel.</summary>
-    private void PickFromGrid()
-    {
-        if (Clicked(_shaders) || (_wanted == _picked && ShaderGrid.TakeStartOpen()))
-            _grid.Show(true);
-        if (!_grid.Open)
-            return;
-
-        if (Clicked(_grid.NewButton))
-            New();
-        if (_grid.TakeMenuPick() is { } pick)
-            OnCardMenu(pick.File, pick.Item);
-        if (_grid.Renamed() is { } renamed)
-            Rename(renamed.File, renamed.Typed);
-        for (int i = 0; i < _files.Count; i++)
-        {
-            if (Clicked(_grid.Cards[i]) || Clicked(_grid.Thumbs[i]))
-                _wanted = i;
-        }
-
-        if (_wanted != _picked || Clicked(_grid.CloseButton) || Clicked(_grid.Scrim) || Inputs.Keyboard.IsPressed(MoonWorks.Input.KeyCode.Escape))
-        {
-            _grid.Show(false);
-            _code?.Focus();
-        }
-    }
-
-    /// <summary>Flips an overlay: bright blue while it shows (the buttons at rest are muted).</summary>
-    private void Toggle(ref bool on, Entity button)
-    {
-        on = !on;
-        UiNode node = UiNode.Wrap(button);
-        if (on)
-            node.Primary();
-        else
-            node.Secondary();
-        button.AddTag<Dirty>();
-        _effect?.ShowOverlays(_showTriangles, _showUv);
     }
 
     /// <summary>Remembers the open stack's files while another is picked, if they differ from the folder.</summary>
     private void Keep()
     {
-        ShaderFile file = _files[_picked];
+        ShaderFile file = _shelf[_picked];
         List<StackFile> files = _code!.Files;
         if (files.SequenceEqual(_disk))
-            _unsaved.Remove(file);
+            _shelf.Unsaved.Remove(file);
         else
-            _unsaved[file] = files;
+            _shelf.Unsaved[file] = files;
     }
 
     private void Save()
@@ -289,34 +233,37 @@ internal sealed class ShaderToolApp : HostApp
         if (_code is null)
             return;
 
-        ShaderFile file = _files[_picked];
+        ShaderFile file = _shelf[_picked];
         List<StackFile> files = _code.Files;
-        if (!ShaderFiles.Write(file, files, out string? error))
+        if (ShaderStacks.Store.Write(file.Path, files) is { } error)
         {
-            UiText.Set(_note, "not saved: " + error);
+            _ui.Note.SetText("not saved: " + error);
             return;
         }
 
         _disk = files;
-        _unsaved.Remove(file);
+        _shelf.Unsaved.Remove(file);
         _seenVersion = -1;
         // The thumbnail draws the file, so it compiles again from what was just written.
-        Renderer.Pipelines.Reload(file.Path);
-        _stills.Redraw(_picked, file.Path);
+        _shelf.Saved(_picked, Renderer);
     }
 
     /// <summary>Puts the folder's files back: a fresh editor on them.</summary>
     private void Revert()
     {
-        _unsaved.Remove(_files[_picked]);
-        int index = _picked;
-        _picked = -1;
-        _code!.Dispose();
-        _code = null;
-        Pick(index);
+        _shelf.Unsaved.Remove(_shelf[_picked]);
+        Reopen(_picked);
     }
 
-    /// <summary>Marks the list and the bar when the files differ from the folder; checked only when they change.</summary>
+    /// <summary>Opens a stack again next frame, its editor made afresh.</summary>
+    private void Reopen(int index)
+    {
+        _code?.Dispose();
+        _code = null;
+        (_picked, _wanted) = (-1, index);
+    }
+
+    /// <summary>Marks the bar and the grid when the files differ from the folder; checked only when they change.</summary>
     private void ShowChanges()
     {
         if (_code!.Version == _seenVersion)
@@ -326,72 +273,118 @@ internal sealed class ShaderToolApp : HostApp
         List<StackFile> files = _code.Files;
         bool changed = !files.SequenceEqual(_disk);
         if (changed)
-            _unsaved[_files[_picked]] = files;
+            _shelf.Unsaved[_shelf[_picked]] = files;
         else
-            _unsaved.Remove(_files[_picked]);
+            _shelf.Unsaved.Remove(_shelf[_picked]);
 
-        UiText.Set(_note, changed ? "unsaved changes" : "saved");
-        UiLayout.SetDisabled(_save, !changed);
-        UiLayout.SetDisabled(_revert, !changed);
-        for (int i = 0; i < _files.Count; i++)
-            _grid.Name(i, _unsaved.ContainsKey(_files[i]) ? _files[i].Name + " •" : _files[i].Name);
+        _ui.Note.SetText(changed ? "unsaved changes" : "saved");
+        UiLayout.SetDisabled(_ui.Save, !changed);
+        UiLayout.SetDisabled(_ui.Revert, !changed);
+        _shelf.Name(_shelf.Unsaved.ContainsKey);
     }
 
-    /// <summary>A card's right-click menu: RENAME puts a field on it; DELETE (asked first) deletes the stack's folder.</summary>
-    private void OnCardMenu(int index, int item)
+    #region Explorer and grid
+
+    /// <summary>The explorer's and the grid's wishes, heard while the UI's systems run and acted on in the tick.</summary>
+    private readonly List<object> _asked = [];
+
+    private void ListenToExplorer()
     {
-        if (item == ShaderGrid.Rename)
-            _grid.BeginRename(index, _files[index]);
-        else if (!ShaderFiles.Delete(_files[index], out string? error))
-            UiText.Set(_note, "not deleted: " + error);
-        else
+        Entity explorer = _explorer.Entity;
+        explorer.AddSignalHandler<OpenStack>(signal => _asked.Add(signal.Event));
+        explorer.AddSignalHandler<OpenStackFile>(signal => _asked.Add(signal.Event));
+        explorer.AddSignalHandler<MakeStack>(signal => _asked.Add(signal.Event));
+        explorer.AddSignalHandler<MakeFolder>(signal => _asked.Add(signal.Event));
+        explorer.AddSignalHandler<RenamePlace>(signal => _asked.Add(signal.Event));
+        explorer.AddSignalHandler<MovePlace>(signal => _asked.Add(signal.Event));
+        explorer.AddSignalHandler<DeletePlace>(signal => _asked.Add(signal.Event));
+    }
+
+    private void GridPressed(GridCommand command, int card) => _asked.Add((command, card));
+
+    /// <summary>Does what was asked since the last tick, the disk first; a refusal is said on the bar.</summary>
+    private void FollowGrid()
+    {
+        if (_grid.TakeMenuPick() is { } pick)
         {
-            _unsaved.Remove(_files[index]);
-            _gone.Add(index);
-            _grid.Remove(index);
-            // The open stack went: the first one left opens in its place.
-            if (index == _picked)
-                (_picked, _wanted) = (-1, Enumerable.Range(0, _files.Count).First(i => !_gone.Contains(i)));
+            if (pick.Item == ShaderGrid.Rename)
+                _grid.BeginRename(pick.File, _shelf[pick.File]);
+            else
+                _asked.Add(new DeletePlace(_shelf[pick.File].Path));
+        }
+
+        if (_grid.Renamed() is { } renamed)
+            _asked.Add(new RenamePlace(_shelf[renamed.File].Path, renamed.Typed));
+
+        List<object> asked = [.. _asked];
+        _asked.Clear();
+        foreach (object wish in asked)
+        {
+            switch (wish)
+            {
+                case OpenStack open when _shelf.Find(open.Path) is >= 0 and int index: _wanted = index; break;
+                case OpenStackFile file: _code?.ShowFile(file.Name); break;
+                case MakeStack make: Made(_shelf.Make(make.Folder)); break;
+                case MakeFolder make: Said(_shelf.MakeFolder(make.Folder)); break;
+                case RenamePlace rename: Move(rename.Path, $"{ShaderStacks.FolderOf(rename.Path)}/{rename.Name}"); break;
+                case MovePlace move: Move(move.Path, $"{move.Into}/{ShaderStacks.NameOf(move.Path)}"); break;
+                case DeletePlace delete: Delete(delete.Path); break;
+                case (GridCommand.Pick, int card): _wanted = card; CloseGrid(); break;
+                case (GridCommand.New, int): Made(_shelf.Make(ShaderStacks.Store.Root)); CloseGrid(); break;
+                case (GridCommand.Close, int): CloseGrid(); break;
+            }
         }
     }
 
-    /// <summary>Renames a stack in its folder, keeping its unsaved edits; the open one opens again under its new path.</summary>
-    private void Rename(int index, string typed)
+    private void CloseGrid()
     {
-        ShaderFile old = _files[index];
-        if (typed.Length == 0 || old.Name == typed || old.Name.EndsWith("/" + typed, StringComparison.Ordinal))
+        _grid.Show(false);
+        _code?.Focus();
+    }
+
+    private void Made((int Index, string? Error) made)
+    {
+        if (!Said(made.Error))
+            _wanted = made.Index;
+    }
+
+    /// <summary>Says the disk's refusal on the bar; true when there was one.</summary>
+    private bool Said(string? error)
+    {
+        if (error is not null)
+            _ui.Note.SetText("not done: " + error);
+        return error is not null;
+    }
+
+    /// <summary>Moves a stack or a folder, its stacks keeping their unsaved edits; the open one opens again at its new path.</summary>
+    private void Move(string from, string to)
+    {
+        if (from == to)
             return;
-        if (index == _picked)
+        if (_picked >= 0 && _code is not null)
             Keep();
-        if (!ShaderFiles.Rename(old, typed, out ShaderFile renamed, out string? error))
-        {
-            UiText.Set(_note, "not renamed: " + error);
-            return;
-        }
-
-        _files[index] = renamed;
-        if (_unsaved.Remove(old, out List<StackFile>? kept))
-            _unsaved[renamed] = kept;
-        _grid.Retarget(index, renamed, SlangShaders.IsLabOnly(renamed.Path));
-        if (index == _picked)
-            (_picked, _wanted) = (-1, index);
+        (List<int> moved, string? error) = _shelf.Move(from, to);
+        if (!Said(error) && moved.Contains(_picked))
+            Reopen(_picked);
     }
 
-    /// <summary>True on the frame a button goes down.</summary>
-    private bool Clicked(Entity button)
+    private void Delete(string path)
     {
-        if (button.Tags.Has<Pressed>())
-            return _held.Add(button.Id);
-
-        _held.Remove(button.Id);
-        return false;
+        (List<int> gone, string? error) = _shelf.Delete(path);
+        if (!Said(error) && gone.Contains(_picked))
+            Reopen(_shelf.First());
     }
+
+    #endregion
 
     protected override void RenderOffscreen(MoonWorks.Graphics.CommandBuffer commands) => _code?.Render(commands);
 
     protected override void Shutdown()
     {
         _code?.Dispose();
+        _presses.Dispose();
+        _gridPresses.Dispose();
+        _explorer.Dispose();
         _docs.System.Dispose();
     }
 }

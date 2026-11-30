@@ -186,3 +186,13 @@ public sealed class PillStrip(float gap = 0, StackCrossAlignment? cross = null, 
 {
     protected override UiNode Create(UiNode parent) => parent.PillStrip();
 }
+
+/// <summary>
+/// A bar dragging the size of the child before it (after it, with <paramref name="next"/>) along its stack
+/// (<see cref="UiNode.Split"/>): at least <paramref name="min"/>, leaving the stack's growing children
+/// <paramref name="rest"/>, folding away under half its least when <paramref name="folds"/>.
+/// </summary>
+public sealed class Split(float min, float rest, float @default, bool next = false, bool folds = false) : UiSpec
+{
+    protected override UiNode Create(UiNode parent) => parent.Split(min, rest, @default, next, folds);
+}

@@ -13,6 +13,7 @@
     <ProjectReference Include="../Model/Xanadu.Model.csproj" />
     <ProjectReference Include="../Serialisation/Xanadu.Serialisation.csproj" />
     <ProjectReference Include="../UI/Xanadu.Ui.csproj" />
+    <ProjectReference Include="../Slang/Xanadu.Slang.csproj" />
     <InternalsVisibleTo Include="Xanadu.Tests" />
   </ItemGroup>
   <Import Project="../Core/Maths/Maths.props" />

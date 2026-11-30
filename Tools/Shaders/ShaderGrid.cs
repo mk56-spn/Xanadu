@@ -10,6 +10,9 @@ using Handle = Xanadu.Core.Maths.Handle;
 
 namespace Xanadu.Tools.Shaders;
 
+/// <summary>What a press in the grid asks: open card <c>Arg</c>, a new stack, or back to the code.</summary>
+internal enum GridCommand { Pick, New, Close }
+
 /// <summary>
 /// The shader tool's picker: every stack as a card (a live thumbnail over its name)
 /// in a scrolling grid, a tab per folder (Game, Lab, Learn…; <see cref="UiTabs"/>), on a
@@ -56,29 +59,19 @@ internal sealed class ShaderGrid
 
     public ShaderGrid(UiNode layer)
     {
-        _scrim = layer.Column().Cover().Fill(ScrimColour).Input()
+        _scrim = layer.Column().Cover().Fill(ScrimColour).Input().With(UiCommand.Of(GridCommand.Close))
             .Pad(UiMetrics.Space.Xl).Cross(StackCrossAlignment.Center).Main(StackMainAlignment.Center);
         UiNode panel = _scrim.Panel().Input().Gap(UiMetrics.Space.Md).Cross(StackCrossAlignment.Stretch).Grow();
         UiNode head = panel.Row().Gap(UiMetrics.Space.Sm).Cross(StackCrossAlignment.Center);
         head.Text("SHADERS", UiType.Section).AccentText().Grow();
-        NewButton = head.Button("NEW", UiType.Small).Secondary().Tooltip("Make a new effect from the template and open it");
-        CloseButton = head.Button("CLOSE", UiType.Small).Secondary().Tooltip("Back to the open shader (Escape)");
+        head.Button("NEW", UiType.Small).Secondary().Tooltip("Make a new effect from the template and open it").With(UiCommand.Of(GridCommand.New));
+        head.Button("CLOSE", UiType.Small).Secondary().Tooltip("Back to the open shader (Escape)").With(UiCommand.Of(GridCommand.Close));
         _strip = panel.Row().Gap(UiMetrics.Space.Xs);
         UiNode pages = default;
         panel.Add(new Scroll(grow: 1, stretch: true) { new Custom(p => pages = p.Column().Cross(StackCrossAlignment.Start)) });
         _pages = pages;
         _scrim.Hidden();
     }
-
-    public Entity Scrim => _scrim;
-    public Entity NewButton { get; }
-    public Entity CloseButton { get; }
-
-    /// <summary>Each stack's name button, by file index.</summary>
-    public IReadOnlyList<Entity> Cards => _cards;
-
-    /// <summary>Each stack's thumbnail, by file index; a press on it picks too.</summary>
-    public IReadOnlyList<Entity> Thumbs => _thumbs;
 
     public bool Open { get; private set; }
 
@@ -136,8 +129,9 @@ internal sealed class ShaderGrid
                 ? frame.Image(texture, size)
                 : frame.Rect(Colors.White, size: size).With(new UiMaterial(new CanvasMaterial(file.Path))))
             .Input()
-            .Tooltip(file.Path));
-        _cards.Add(card.Button(file.Name, UiType.Small).Quiet());
+            .Tooltip(file.Path)
+            .With(UiCommand.Of(GridCommand.Pick, _cards.Count)));
+        _cards.Add(card.Button(file.Name, UiType.Small).Quiet().With(UiCommand.Of(GridCommand.Pick, _cards.Count)));
         int index = _whole.Count;
         _whole.Add(card.With(CardMenu(file)).Entity.OnMenuPicked(item => _menuPick = (index, item)));
     }
