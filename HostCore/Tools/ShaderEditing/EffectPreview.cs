@@ -185,7 +185,7 @@ internal sealed class EffectPreview : IEditorPreview
 
         PreviewBuild build = new(source, compiled.Params, compiled, fixtures, fixture);
         // Off the frame, so the overlays' first draw finds them in Slang's cache. Graphs have none (yet).
-        if (Graphs(source))
+        if (Graphs(build))
             return build;
         if (_triangles.On)
             SlangShaders.CompileEffectBody(Label, source, SlangShaders.TrianglesOverlay);
@@ -253,7 +253,7 @@ internal sealed class EffectPreview : IEditorPreview
             _pipelines.Forget(previous);
         _source = (string)build.Result;
         (int, int)? grid = DeformGrid.Of(_source);
-        bool graph = Graphs(_source);
+        bool graph = Graphs(build);
         if (grid != _grid || graph != _graph)
         {
             (_grid, _graph) = (grid, graph);
@@ -282,8 +282,15 @@ internal sealed class EffectPreview : IEditorPreview
             _material.SetView(view, _backdrop, flipped);
     }
 
-    /// <summary>Whether code has a graph.</summary>
-    private static bool Graphs(string source) => ShaderStack.RolesOf(source).Contains(StackRole.Graph);
+    /// <summary>
+    /// Whether the build runs a graph of its own. The IDE's lowerings (probes, prints, watches) give nearly every stack a
+    /// <c>graph()</c> of generated <c>xanadu…</c> passes; those don't count, so a stack that only shades keeps its fine
+    /// mesh and its TRIANGLES and UV overlays.
+    /// </summary>
+    private static bool Graphs(PreviewBuild build) =>
+        build.Stack is { } stack
+            ? stack.Build is { } plan && Array.Exists(plan.Passes, pass => !pass.Generated)
+            : ShaderStack.RolesOf((string)build.Result).Contains(StackRole.Graph);
 
     /// <remarks>
     /// An effect with a <c>[Grid]</c> or a graph gets one plain rect, cut by the renderer as a level item's

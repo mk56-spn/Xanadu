@@ -125,7 +125,7 @@ internal sealed class EditorTabs : IDisposable
         for (int i = 0; i < tabs.Count; i++)
         {
             TabLook tab = tabs[i];
-            UiNode button = _strip.Button(tab.Dirty ? tab.Label + " •" : tab.Label, UiType.Small).Mono().Height(Height).Chosen(i == open)
+            UiNode button = _strip.Button(tab.Dirty ? tab.Label + " •" : tab.Label, UiType.Small).Height(Height).Chosen(i == open)
                 .With(Command(TabCommand.Show, i));
             if (i != open)
                 button.Quiet();

@@ -26,6 +26,12 @@ internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle su
     private Handle _still, _shown;
     private Rect2 _area;
 
+    /// <summary>Where the square was when the target last drew: the still shows that part of it until it draws again.</summary>
+    private Rect2 _drawn;
+
+    /// <summary>Host frames until a paused square that moved or grew (expanded, a panel dragged) runs its frame again there.</summary>
+    private int _settling;
+
     /// <summary>Paused frames still to run, one a host frame, and whether the offscreen root is being drawn.</summary>
     private int _left;
     private bool _drawing;
@@ -97,7 +103,14 @@ internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle su
             return;
         }
 
+        if (_settling > 0 && --_settling == 0)
+            Redraw();
         bool runs = _left > 0 || Fast > 0;
+        if (runs && _drawn != _area)
+        {
+            _drawn = _area;
+            ShowStill();
+        }
         if (runs != _drawing)
         {
             if (runs)
@@ -144,6 +157,28 @@ internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle su
         remake();
         (Cut, _cutBase) = (Math.Max(0, node), before);
         Fast += (int)Math.Min(before, MostSeekFrames);
+    }
+
+    /// <summary>
+    /// The paused frame again, drawn where the square is now: the stack starts again and runs up to the frame it was
+    /// paused on (stopped at the same node, with a cut), as fast as the GPU goes. A paused frame only ever drew the part
+    /// of the target the square covered then, so a square that moved or grew has nothing to show without it.
+    /// </summary>
+    private void Redraw()
+    {
+        if (Cut is { } cut)
+        {
+            long before = _cutBase;
+            remake();
+            (Cut, _cutBase) = (cut, before);
+            Fast += (int)Math.Min(before, MostSeekFrames);
+            return;
+        }
+
+        // remake() asks for the first frame itself (Made); the rest run fast.
+        long frames = Ran + _left + Fast;
+        remake();
+        Fast += (int)Math.Clamp(frames - 1, 0, MostSeekFrames);
     }
 
     /// <summary>Ends a cut: the cut frame runs again whole, so whatever runs next starts from a whole frame.</summary>
@@ -208,7 +243,8 @@ internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle su
             _shown = renderer.Shown(_target);
             _still = CanvasServer.Current.CreateItem();
             CanvasServer.Current.SetParent(_still, host);
-            Place(_area);
+            _drawn = _area;
+            ShowStill();
         }
 
         CanvasServer.Current.SetParent(subtree, default);
@@ -263,12 +299,23 @@ internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle su
     /// <summary>Where the square is: the still shows the same part of the frame-sized target.</summary>
     public void Place(Rect2 area)
     {
+        if (area == _area)
+            return;
         _area = area;
         if (_target is null)
             return;
+        ShowStill();
+        // Paused, wait for the square to stop moving (a drag moves it every frame), then draw the frame again there.
+        if (Paused)
+            _settling = 2;
+    }
+
+    /// <summary>The still: the part of the target drawn last, stretched over the square until it draws again.</summary>
+    private void ShowStill()
+    {
         CanvasServer.Current.Clear(_still);
-        var frame = new Vector2(_target.Width, _target.Height);
-        CanvasServer.Current.AddTextureRegion(_still, area, new Rect2(area.Position / frame, area.Size / frame), Colors.White, _shown);
+        var frame = new Vector2(_target!.Width, _target.Height);
+        CanvasServer.Current.AddTextureRegion(_still, _area, new Rect2(_drawn.Position / frame, _drawn.Size / frame), Colors.White, _shown);
     }
 
     /// <summary>Lets go of the target and the still; <see cref="Play"/> first, so the subtree is back in the tree.</summary>

@@ -514,11 +514,11 @@ The explorer opens files and has + FILE, and a file row's menu renames or remove
   - `GpuTimes.FrameSampled` delivers per-frame timings and invocation counts (`XANADU_GPU_COUNTS=1` in `gpu_times_layer.c`) alongside `GpuTimes.MeanMHz`; `GpuLaps.Rates` exposes smoothed `xanadu.cycles` lap rates.
   - `pipeline_statistics.h` (`XANADU_GPU_STATS=ide` + `xdv_read_stats` in `DeviceLayer.ReadStats`) captures driver pipeline stats (registers, binary size, stack, local/shared memory) silently for the IDE.
 - **In-place perf views (`HostCore/Tools/ShaderEditing/` & `UI/`):**
-  - **Tracker (`PerfTracker`):** tracks smoothed ms, 256-frame history ring, invocations, pipeline stats, `xanadu.cycles` laps, heat colouring, and pinned before/after deltas.
+  - **Tracker (`PerfTracker`):** tracks smoothed ms, 600-frame history ring, invocations, pipeline stats, `xanadu.cycles` laps, heat colouring, and pinned before/after deltas.
   - **Code gutter (`TextLineDecor.RightNote` + `SlangEditorHost.PerfNotes`):** right-aligned pass `ms · cycles` (and green/red pinned deltas) beside pass declarations, and `lap N: Xk cyc` beside `add(laps, …)`.
   - **GRAPH board (`BoardBox.Heat` + `StackGraphView.ApplyPerf`):** live ms and heat bar on pass boxes.
   - **Header & INSPECTOR:** total GPU ms (with pinned delta) in `RunStrip`; per-pass `PERF` section with timing, invocations and driver pipeline stats in `PlanInspector`.
-  - **PERF footer dock (`PerfDock` + `PerfLanesView` + `Assets/Shaders/Editor/perf_lanes/lanes.slang`):** `PF` strip toggle sharing the footer with `DA`, scrollable pass list with pipeline-stat hover tooltips, `PIN`/`UNPIN` compare, and GPU-rendered 256-frame sparkline lanes (`--perf`, `--perf-pin`).
+  - **PERF footer dock (`PerfDock` + `PerfLanesView` + `Assets/Shaders/Editor/perf_lanes/lanes.slang`):** `PF` strip toggle sharing the footer with `DA`, scrollable pass list with pipeline-stat hover tooltips, `PIN`/`UNPIN` compare, and GPU-rendered 600-frame sparkline lanes (`--perf`, `--perf-pin`).
 
 **Stage F, debugging: print and check** (seen 11-30 on `Lab/flood_rounds --output`, with a deliberately failing check):
 
@@ -591,6 +591,15 @@ spread (5/643), the square empty since the shade is past the stop):
 stack, `Assets/Shaders/Ui/run_toggle`: a triangle SDF while paused, two bar SDFs while running, their distances
 blended over 0.24 s (eased, giving a little halfway) from the moment the state changed on the shaders' clock. UI
 library control `UiNode.RunToggle` / `.Running(on, seconds)`; neutral ink (the theme's text) for now.
+
+**Fixes from the user's list** (11-30, each shot): the INSPECTOR and the PERF dock's pass list update their rows in
+place (rebuilt on every timing change, they flickered); the explorer's tree stretches across its panel and never goes
+under 220 px (`UiBuilder.Tree` stretches every tree, the width given is its least; `Shell(leftLeast:)` keeps the
+panel from being dragged narrower); the header names the stack as `Lab / particles` (folders dim) with `• unsaved`
+beside it; tab labels are no longer monospace; PERF lanes hold 600 frames (10 s); expanding (or moving) a paused
+preview runs its frame again where the square now is (`PreviewRun.Redraw`; `--expand=N` expands on host frame N);
+TRIANGLES / UV only rest for stacks with passes of their own: the IDE's generated `xanadu…` graph no longer counts
+(`EffectPreview.Graphs`), and `--triangles` starts the overlay on.
 
 **Noticed, not from this work:** `Lab/fountain` draws no particles in the tool (frame 200 of a `--shot` run, before
 these changes too); its plan looks whole on GRAPH (begin, bear, retire, the draw). `Learn/tour_clips` showing no

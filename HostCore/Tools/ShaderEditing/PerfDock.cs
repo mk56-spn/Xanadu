@@ -13,7 +13,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 internal enum PerfDockCommand { TogglePin, PickPass }
 
 /// <summary>
-/// The footer PERF dock: per-pass GPU timings, 256-frame GPU-rendered lanes (<see cref="PerfLanesView"/>),
+/// The footer PERF dock: per-pass GPU timings, 600-frame (10 s) GPU-rendered lanes (<see cref="PerfLanesView"/>),
 /// shader invocations, driver pipeline statistics on hover, and pinned before/after comparison.
 /// </summary>
 internal sealed class PerfDock : IDisposable
@@ -34,6 +34,8 @@ internal sealed class PerfDock : IDisposable
 
     private readonly UiNode _root, _summary, _pinButton, _lanesSlot;
     private UiNode _list;
+    private readonly UiNode _none;
+    private readonly List<PassRow> _rows = [];
     private readonly PerfLanesView _lanes;
     private readonly IDisposable _presses;
 
@@ -55,7 +57,7 @@ internal sealed class PerfDock : IDisposable
         UiNode body = _root.Row().Grow().Gap(UiMetrics.Space.Sm).Cross(StackCrossAlignment.Stretch);
         UiNode listCol = body.Column().Width(ListWidth).Cross(StackCrossAlignment.Stretch);
         listCol.Add(new Scroll(grow: 1, stretch: true) { new Custom(p => _list = p.Column().Gap(2).Cross(StackCrossAlignment.Stretch)) });
-        _list.Text("No GPU timings yet (requires Vulkan timing layer).", UiType.Small).DimText();
+        _none = _list.Text("No GPU timings yet (requires Vulkan timing layer).", UiType.Small).DimText();
         _lanesSlot = body.Column().Grow().Cross(StackCrossAlignment.Stretch);
 
         _lanes = new PerfLanesView(renderer, canvasParent, zIndex);
@@ -130,34 +132,69 @@ internal sealed class PerfDock : IDisposable
             return;
         _lastListSignature = sig;
 
-        RebuildList(passes, perf, pickedName);
+        ShowList(passes, perf, pickedName);
     }
 
-    private void RebuildList(List<PerfTracker.PassPerf> passes, PerfTracker perf, string? pickedName)
+    /// <summary>
+    /// The pass rows, a pool updated in place: rows made again on every change in the timings flickered for a frame or
+    /// two. Rows past the passes shown are hidden, never deleted.
+    /// </summary>
+    private void ShowList(List<PerfTracker.PassPerf> passes, PerfTracker perf, string? pickedName)
     {
-        UiLayout.DeleteChildren(_list.Entity);
-        if (passes.Count == 0)
+        _none.SetText(GpuTimes.Enabled ? "No passes timed yet for this stack." : "GPU timing layer is not loaded.").Hidden(passes.Count > 0);
+        for (int i = 0; i < Math.Max(passes.Count, _rows.Count); i++)
         {
-            _list.Text(GpuTimes.Enabled ? "No passes timed yet for this stack." : "GPU timing layer is not loaded.", UiType.Small).DimText();
-            return;
+            if (i >= passes.Count)
+            {
+                _rows[i].Row.Hidden();
+                continue;
+            }
+
+            PerfTracker.PassPerf pass = passes[i];
+            string timing = PerfTracker.FormatTiming(pass.SmoothedMs, 0, perf.DeltaMs(pass.Name));
+            string inv = PerfTracker.FormatInvocations(pass.Fragments, pass.Threads);
+            if (i == _rows.Count)
+                _rows.Add(new PassRow(_list, i));
+            _rows[i].Show(pass.Name, inv.Length > 0 ? $"{pass.Name,-16} {timing} · {inv}" : $"{pass.Name,-16} {timing}",
+                PerfTracker.FormatStats(pass.Stats), pass.Name == pickedName);
+        }
+    }
+
+    /// <summary>One pass's row: its lane's colour, then a button naming the pass and its timing that picks it.</summary>
+    private sealed class PassRow
+    {
+        public readonly UiNode Row;
+        private readonly UiNode _button;
+        private string _name = "", _tip = "";
+        private bool? _picked;
+
+        public PassRow(UiNode list, int index)
+        {
+            Row = list.Row().Height(PlanRows.RowHeight).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Center).Stretch();
+            Row.Column().Size(6, PlanRows.RowHeight - 6).Fill(PerfLanesView.ColourOf(index));
+            _button = Row.Button("", UiType.Small).Align(TextAlign.Left).Height(PlanRows.RowHeight).Grow().Quiet()
+                .With(UiCommand.Of(PerfDockCommand.PickPass));
         }
 
-        for (int i = 0; i < passes.Count; i++)
+        public void Show(string name, string label, string tip, bool picked)
         {
-            PerfTracker.PassPerf pass = passes[i];
-            double? delta = perf.DeltaMs(pass.Name);
-            string timing = PerfTracker.FormatTiming(pass.SmoothedMs, 0, delta);
-            string inv = PerfTracker.FormatInvocations(pass.Fragments, pass.Threads);
-            string label = inv.Length > 0 ? $"{pass.Name,-16} {timing} · {inv}" : $"{pass.Name,-16} {timing}";
-            string tip = PerfTracker.FormatStats(pass.Stats);
-
-            UiNode row = _list.Row().Height(PlanRows.RowHeight).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Center).Stretch();
-            row.Column().Size(6, PlanRows.RowHeight - 6).Fill(PerfLanesView.ColourOf(i));
-            row.Button(label, UiType.Small).Align(TextAlign.Left).Height(PlanRows.RowHeight).Grow().Quiet()
-                .Chosen(pass.Name == pickedName)
-                .Tooltip(tip)
-                .With(UiCommand.Of(PerfDockCommand.PickPass))
-                .With(new Name(pass.Name));
+            Row.Hidden(false);
+            _button.SetText(label);
+            if (name != _name)
+            {
+                _name = name;
+                _button.With(new Name(name));
+            }
+            if (tip != _tip)
+            {
+                _tip = tip;
+                _button.Tooltip(tip);
+            }
+            if (picked != _picked)
+            {
+                _picked = picked;
+                _button.Chosen(picked);
+            }
         }
     }
 

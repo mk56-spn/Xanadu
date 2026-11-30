@@ -7,7 +7,8 @@ using Xanadu.Tools.Shaders;
 // dotnet run --project Tools/Shaders -- --open=<name>       -> opens that one first (Game/note_background, Ui/colour_hue, or its path)
 // dotnet run --project Tools/Shaders -- --graph            -> starts with the render graph where the code is (GRAPH on)
 // dotnet run --project Tools/Shaders -- --fill             -> the preview over the whole window (a full-size shot)
-// dotnet run --project Tools/Shaders -- --expand           -> starts with the preview expanded (its corner button brings the editor back)
+// dotnet run --project Tools/Shaders -- --expand[=N]      -> starts with the preview expanded, or expands it on host frame N (its corner button brings the editor back)
+// dotnet run --project Tools/Shaders -- --triangles        -> starts with the TRIANGLES overlay on
 // dotnet run --project Tools/Shaders -- --picker           -> starts with the SHADERS grid open, on the open stack's tab
 // dotnet run --project Tools/Shaders -- --docs[=<page>]    -> starts with the built-in docs down, on that page (` toggles them)
 // dotnet run --project Tools/Shaders -- --split            -> starts with two views of the code side by side
@@ -50,8 +51,10 @@ foreach (string arg in args)
     }
     else if (arg == "--graph")
         graph = true;
-    else if (arg == "--expand")
-        Xanadu.Host.Tools.ShaderEditing.PreviewExpand.StartExpanded = true;
+    else if (arg.StartsWith("--expand", StringComparison.Ordinal))
+        Xanadu.Host.Tools.ShaderEditing.PreviewExpand.ExpandAt = arg.Contains('=') ? int.Parse(arg["--expand=".Length..]) : 0;
+    else if (arg == "--triangles")
+        Xanadu.Tools.Shaders.ShaderToolApp.StartTriangles = true;
     else if (arg == "--picker")
         ShaderGrid.StartOpen = true;
     else if (arg == "--docs")

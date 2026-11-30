@@ -53,7 +53,10 @@ internal sealed class ShaderToolApp : HostApp
     private float _previewFor = -1;
 
     /// <summary>The preview's overlays, kept across shaders: the triangles' edges, and where uv is 0 and 1.</summary>
-    private bool _showGraph, _showTriangles, _showUv;
+    private bool _showGraph, _showTriangles = StartTriangles, _showUv;
+
+    /// <summary>Whether the TRIANGLES overlay starts on (<c>--triangles</c>).</summary>
+    public static bool StartTriangles { get; set; }
     private EffectPreview? _effect;
 
     private int _picked = -1;
@@ -83,7 +86,8 @@ internal sealed class ShaderToolApp : HostApp
         _shelf.Load(open);
         _wanted = Math.Max(0, _shelf.Find(open));
         _ui = new ShaderToolLayout(Entities, _showGraph);
-        _explorer = new WorkspaceExplorer(_ui.ExplorerSlot, EditorShellMetrics.RightPanelWidth);
+        _ui.TrianglesButton.Chosen(_showTriangles);
+        _explorer = new WorkspaceExplorer(_ui.ExplorerSlot);
         _plan = new PlanPanels(Entities, _ui.ResourcesSlot, _ui.InspectorSlot);
         _footer = new FooterDocks(Entities, Renderer, Canvas.RootHandle, StageZ + 1, _ui);
         _plan.Watched = name => { _ui.ShowFooter(ToolCommand.Data); _footer.Data.Focus(name); };
@@ -208,7 +212,7 @@ internal sealed class ShaderToolApp : HostApp
         _code.ShowsGraph = _showGraph;
         _seenVersion = -1;
 
-        _ui.Title.SetText(file.Path);
+        _ui.ShowStack(file.Name);
         _grid.Mark(index);
     }
 
@@ -232,7 +236,7 @@ internal sealed class ShaderToolApp : HostApp
         List<StackFile> files = _code.Files;
         if (ShaderStacks.Store.Write(file.Path, files) is { } error)
         {
-            _ui.Note.SetText("not saved: " + error);
+            _ui.ShowRefusal("not saved: " + error);
             return;
         }
 
@@ -272,7 +276,7 @@ internal sealed class ShaderToolApp : HostApp
         else
             _shelf.Unsaved.Remove(_shelf[_picked]);
 
-        _ui.Note.SetText(changed ? "unsaved changes" : "saved");
+        _ui.ShowSaved(changed);
         UiLayout.SetDisabled(_ui.Save, !changed);
         UiLayout.SetDisabled(_ui.Revert, !changed);
         _shelf.Name(_shelf.Unsaved.ContainsKey);
@@ -353,7 +357,7 @@ internal sealed class ShaderToolApp : HostApp
     private bool Said(string? error)
     {
         if (error is not null)
-            _ui.Note.SetText("not done: " + error);
+            _ui.ShowRefusal("not done: " + error);
         return error is not null;
     }
 

@@ -13,6 +13,8 @@ public sealed partial class UiBuilder
     /// <summary>
     /// Creates an empty tree control in the current parent. Fill it with
     /// <see cref="SetTreeItems"/>; drive and read it with <see cref="UiTreeControl"/>.
+    /// It stretches across its parent, never narrower than <paramref name="width"/>: each
+    /// row's label takes the room past that.
     /// </summary>
     public Entity Tree(
         float width,
@@ -21,6 +23,7 @@ public sealed partial class UiBuilder
         float[]? cellWidths = null)
     {
         Entity tree = TreeStack(width);
+        tree.GetComponent<UiFlex>().Min = new Vector2(width, 0);
         tree.AddComponent(UiTree.Create(width, rowHeight, indent, cellWidths));
         return tree;
     }
@@ -84,10 +87,11 @@ public sealed partial class UiBuilder
             StackDirection.Vertical,
             spacing: TreeSpacing,
             color: new Color(0, 0, 0, 0),
-            cross: StackCrossAlignment.Start,
+            cross: StackCrossAlignment.Stretch,
             autoHeight: true,
             main: StackMainAlignment.Start);
         Entity stack = _current;
+        stack.AddComponent(new UiFlex(new Vector2(width, 4)) { Stretch = true });
         End();
         return stack;
     }
@@ -152,7 +156,8 @@ public sealed partial class UiBuilder
         Container(
             Vector2.Zero,
             new Vector2(state.Width, state.RowHeight),
-            color: new Color(0, 0, 0, 0));
+            color: new Color(0, 0, 0, 0),
+            main: StackMainAlignment.Start);
 
         if (row.Depth > 0)
             IndentGuides(row.Depth, state);
@@ -166,6 +171,8 @@ public sealed partial class UiBuilder
             new Vector2(state.Width - indent - DisclosureWidth - cells - badges.Length * state.RowHeight, state.RowHeight),
             UiRole.Raised);
         label.AddComponent(new TextAlignment(TextAlign.Left));
+        // The row is stretched across the tree; the label takes what is past the width the tree was made for.
+        label.AddComponent(new UiFlex(label.GetComponent<Rectangle>().Bounds.Size) { Grow = 1 });
         label.AddTag<UiTreeLabel>();
         TintLabel(label, row.Item.Tint);
         string tips = BadgeTips(badges);

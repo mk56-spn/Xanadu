@@ -22,8 +22,10 @@ internal sealed class PreviewExpand
     private Rect2 _framed;
     private bool _held, _escapeHeld;
 
-    /// <summary>Whether a preview starts expanded (the shader tool's <c>--expand</c>).</summary>
-    public static bool StartExpanded { get; set; }
+    /// <summary>The host frame a preview expands on by itself (the shader tool's <c>--expand[=frame]</c>); null never.</summary>
+    public static int? ExpandAt { get; set; }
+
+    private int _frames;
 
     /// <summary>Whether the preview fills the stage.</summary>
     public bool Expanded { get; private set; }
@@ -36,8 +38,6 @@ internal sealed class PreviewExpand
         _frame = _layer.Column().IgnoreLayout();
         _button = _frame.IconButton("[ ]", Icon, UiMetrics.Control.Sm).Secondary().Anchor(UiEdge.TopRight, UiMetrics.Space.Sm)
             .Tooltip("Fill the window with the shader; press again or Escape for the editor");
-        if (StartExpanded)
-            Flip();
     }
 
     /// <summary>
@@ -48,6 +48,8 @@ internal sealed class PreviewExpand
     {
         bool pressed = _button.Entity.Tags.Has<Pressed>();
         bool escape = HostPlatform.Keyboard.IsPressed(Key.Escape);
+        if (ExpandAt == _frames++)
+            Flip();
         if ((pressed && !_held) || (escape && !_escapeHeld && Expanded))
             Flip();
         (_held, _escapeHeld) = (pressed, escape);

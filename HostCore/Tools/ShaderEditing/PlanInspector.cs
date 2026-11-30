@@ -18,7 +18,9 @@ internal sealed class PlanInspector
 
     private readonly UiNode _view, _column;
     private int _shown = -1;
+    private Entity _shownPick;
     private string _shownPerf = "";
+    private UiNode _perfLine, _perfStats;
 
     public PlanInspector(UiNode slot)
     {
@@ -34,10 +36,18 @@ internal sealed class PlanInspector
         string perfKey = !picked.IsNull && picked.Tags.Has<PlanPass>() && perf is not null
             ? PerfKey(picked.GetComponent<Name>().Value, perf)
             : "";
-        if (plan.Version == _shown && perfKey == _shownPerf)
+        if (plan.Version == _shown && picked == _shownPick)
+        {
+            // Only the numbers moved: rewrite the perf lines in place, never rebuild (a rebuilt subtree flickers).
+            if (perfKey != _shownPerf && perf is not null && !picked.IsNull)
+                ShowPassPerf(picked.GetComponent<Name>().Value, perf);
+            _shownPerf = perfKey;
             return;
+        }
         _shown = plan.Version;
+        _shownPick = picked;
         _shownPerf = perfKey;
+        _perfLine = _perfStats = default;
         UiLayout.DeleteChildren(_column.Entity);
         _view.Hidden(picked.IsNull);
         if (picked.IsNull)
@@ -67,8 +77,10 @@ internal sealed class PlanInspector
                 .Tooltip("Run the paused frame up to and including this pass, then hold: every resource as it stood there. Again for its next run in the frame")
                 .With(UiCommand.Of(PlanCommand.RunTo)).With(new Subject(picked));
             _column.Text(PlanRows.Words(pass, plan.Runs(picked)), UiType.Small).WrapText();
-            if (perf is not null)
-                ShowPassPerf(_column, pass.Name, perf);
+            PlanRows.Heading(_column, "PERF");
+            _perfLine = _column.Text("not timed yet", UiType.Small).WrapText();
+            _perfStats = _column.Text("…", UiType.Small).DimText().WrapText();
+            ShowPassPerf(pass.Name, perf);
             Things(_column, "WRITES", StackPlan.Targets(picked.GetRelations<Writes>()));
             Things(_column, "READS", StackPlan.Targets(picked.GetRelations<Reads>()));
         }
@@ -81,21 +93,23 @@ internal sealed class PlanInspector
         return p is null ? $"s:{stats}" : $"{p.SmoothedMs:0.00}:{p.Fragments}:{p.Threads}:{perf.Pinned}:{stats}";
     }
 
-    private static void ShowPassPerf(UiNode column, string passName, PerfTracker perf)
+    /// <summary>Writes the picked pass's timing and pipeline stats into the PERF lines made with it.</summary>
+    private void ShowPassPerf(string passName, PerfTracker? perf)
     {
-        PerfTracker.PassPerf? p = perf.Find(passName);
-        var stats = perf.StatsFor(passName);
-        if (p is null && stats.Count == 0)
+        if (_perfLine.Entity.IsNull)
             return;
-        PlanRows.Heading(column, "PERF");
+        PerfTracker.PassPerf? p = perf?.Find(passName);
+        var stats = perf?.StatsFor(passName);
+        string line = "not timed yet";
         if (p is not null)
         {
-            string line = PerfTracker.FormatTiming(p.SmoothedMs, perf.MeanMHz, perf.DeltaMs(passName));
+            string timing = PerfTracker.FormatTiming(p.SmoothedMs, perf!.MeanMHz, perf.DeltaMs(passName));
             string inv = PerfTracker.FormatInvocations(p.Fragments, p.Threads);
-            column.Text(inv.Length > 0 ? $"{line} · {inv}" : line, UiType.Small).WrapText();
+            line = inv.Length > 0 ? $"{timing} · {inv}" : timing;
         }
-        if (stats.Count > 0)
-            column.Text(PerfTracker.FormatStats(stats), UiType.Small).DimText().WrapText();
+        _perfLine.SetText(line);
+        bool hasStats = stats is { Count: > 0 };
+        _perfStats.SetText(hasStats ? PerfTracker.FormatStats(stats!) : "").Hidden(!hasStats);
     }
 
     private static void Things(UiNode column, string heading, IEnumerable<Entity> things)

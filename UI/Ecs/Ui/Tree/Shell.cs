@@ -10,8 +10,13 @@ namespace Xanadu.Ui.Ecs.Ui.Tree;
 /// left and right panels and the footer sit behind splits (<see cref="UiSplit"/>): dragged, they fold away under half
 /// their least, and a double press puts the size they were built with back. Read a region's stack from its
 /// <c>…Region</c> node once built, a split's from its <c>…Split</c> node. The strip's buttons sit in a box on it.
+/// <paramref name="leftLeast"/> is the least the left panel is dragged to, for content that can't get narrower.
 /// </summary>
-public sealed class Shell(float left = EditorShellMetrics.RightPanelWidth, float right = EditorShellMetrics.RightPanelWidth, float footer = 0)
+public sealed class Shell(
+    float left = EditorShellMetrics.RightPanelWidth,
+    float right = EditorShellMetrics.RightPanelWidth,
+    float footer = 0,
+    float leftLeast = Shell.MinSide)
     : UiSpec(grow: 1, stretch: true)
 {
     /// <summary>The least a side panel is dragged to, and the least the centre keeps.</summary>
@@ -54,7 +59,7 @@ public sealed class Shell(float left = EditorShellMetrics.RightPanelWidth, float
         if (Left is not null)
         {
             LeftRegion = Region(body.Column().Width(left).Backing(), Left);
-            LeftSplit = body.Split(MinSide, MinCentre, left, folds: true);
+            LeftSplit = body.Split(leftLeast, MinCentre, left, folds: true);
         }
 
         CentreRegion = Region(body.Column().Grow(), Centre);

@@ -6,12 +6,12 @@ using Xanadu.Ui.Ecs.Ui;
 namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
-/// Per-pass GPU timings, 256-frame history, shader invocations, driver pipeline statistics,
+/// Per-pass GPU timings, 600-frame (10 s) history, shader invocations, driver pipeline statistics,
 /// <c>xanadu.cycles</c> lap rates, and pinned-baseline deltas for the open stack in the shader IDE.
 /// </summary>
 internal sealed class PerfTracker : IDisposable
 {
-    public const int HistoryLength = 256;
+    public const int HistoryLength = 600;
 
     /// <summary>Live measurements for one pass of the open stack.</summary>
     public sealed class PassPerf

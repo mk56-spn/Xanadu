@@ -27,6 +27,12 @@ internal sealed class WorkspaceExplorer : IDisposable
 {
     private const float RowHeight = 24, Indent = 14;
 
+    /// <summary>The narrowest the tree gets; wider panels stretch its rows.</summary>
+    private const float TreeLeast = 220;
+
+    /// <summary>The narrowest the explorer's panel gets: the tree and the column's padding.</summary>
+    public const float Least = TreeLeast + UiMetrics.Space.Xs * 2;
+
     /// <summary>Between a stack's path and one of its files' names in a row's id.</summary>
     private const string InStack = "//";
 
@@ -50,7 +56,7 @@ internal sealed class WorkspaceExplorer : IDisposable
     /// <summary>Where the explorer's wishes are emitted.</summary>
     public Entity Entity => _column.Entity;
 
-    public WorkspaceExplorer(UiNode region, float width)
+    public WorkspaceExplorer(UiNode region)
     {
         _column = region.Column().Grow().Pad(UiMetrics.Space.Xs).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Stretch);
         UiNode head = _column.Row().Height(RowHeight).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Center);
@@ -63,7 +69,7 @@ internal sealed class WorkspaceExplorer : IDisposable
         UiNode rows = default;
         _column.Add(new Scroll(grow: 1, stretch: true) { new Custom(p => rows = p.Column()) });
         _builder = new UiBuilder(region.Entity.Store, HostPlatform.Visuals).Use(rows.Entity);
-        _tree = _builder.Tree(width - UiMetrics.Space.Xs * 2, RowHeight, Indent);
+        _tree = _builder.Tree(TreeLeast, RowHeight, Indent);
         _tree.OnSelected(Picked);
         _presses = UiCommandEvents.OnPressed<ExplorerCommand>(region.Entity.Store, (command, press, _) =>
         {

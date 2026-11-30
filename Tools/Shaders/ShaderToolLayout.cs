@@ -1,6 +1,7 @@
 using Friflo.Engine.ECS;
 using Xanadu.Core;
 using Xanadu.Core.Theme;
+using Xanadu.Host.Tools.ShaderEditing;
 using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Ecs.Ui.Tree;
 
@@ -31,7 +32,7 @@ internal sealed class ShaderToolLayout
 
     public Shell Shell { get; }
     public ModeSwitch ViewSwitch { get; }
-    public UiNode Title, Note, Save, Revert, RunClock, CutWords, PauseButton, NodeBack, NodeOn, FixtureButton, TrianglesButton, UvButton, ExplorerButton, ResourcesButton, DataButton, PerfButton, OutputButton;
+    public UiNode Crumbs, Note, Save, Revert, RunClock, CutWords, PauseButton, NodeBack, NodeOn, FixtureButton, TrianglesButton, UvButton, ExplorerButton, ResourcesButton, DataButton, PerfButton, OutputButton;
     public UiNode ExplorerSlot, ResourcesSlot, CodeSlot, BarSlot, SideSlot, DividerSlot, Preview, InspectorSlot, FooterSlot, PerfSlot, OutputSlot;
     private ShaderViewMode _viewMode;
 
@@ -41,13 +42,12 @@ internal sealed class ShaderToolLayout
         ViewSwitch = new ModeSwitch(ViewOptions, selected: (int)_viewMode);
         UiNode ui = UiNode.Layer(entities, default, UiLayers.Base, null, UiStage.Full).Theme(UiThemes.Tools);
         UiNode page = ui.Page().Cross(StackCrossAlignment.Stretch);
-        page.Add(Shell = new Shell(right: PreviewWidth, footer: FooterHeight)
+        page.Add(Shell = new Shell(right: PreviewWidth, footer: FooterHeight, leftLeast: WorkspaceExplorer.Least)
         {
             Header = new Row(grow: 1, gap: UiMetrics.Space.Sm, cross: StackCrossAlignment.Center)
             {
-                new Custom(p => Title = p.Text("", UiType.Label).AccentText(), grow: 1),
-                // Sized for its longest words: a text box is measured from what it holds when made.
-                new Custom(p => Note = p.Text("unsaved changes", UiType.Small, align: TextAlign.Right).DimText()),
+                new Custom(p => Crumbs = p.Row().Cross(StackCrossAlignment.Center)),
+                new Custom(p => Note = p.Text("", UiType.Small).DimText().Fit(), grow: 1),
                 new Custom(p => RunClock = p.Text("frame 000000 · 0000.00 s · 00.00 ms", UiType.Small, align: TextAlign.Right).DimText()),
                 new Custom(p => FixtureButton = Tool(p, "FIXTURE xxxxxxxxxxxx", ToolCommand.Fixture,
                     "The fixture the stack runs from in place of its host (its fixture.slang): the next one, then none").Hidden()),
@@ -79,7 +79,7 @@ internal sealed class ShaderToolLayout
                 new Custom(p => DataButton = Strip(p, "DA", ToolCommand.Data,
                     "The DATA dock: live tables, plots and image viewer for watched GPU resources")),
                 new Custom(p => PerfButton = Strip(p, "PF", ToolCommand.Perf,
-                    "The PERF dock: per-pass GPU timings, 256-frame lanes, invocations, pipeline stats and pinned compare")),
+                    "The PERF dock: per-pass GPU timings, 10 s lanes, invocations, pipeline stats and pinned compare")),
                 new Custom(p => OutputButton = Strip(p, "OU", ToolCommand.Output,
                     "The OUTPUT dock: the last frame's print(…) lines from the stack's passes and shade, each opening its line")),
                 new Custom(p => Strip(p, "BR", ToolCommand.Browse, "Browse every stack as a grid of live thumbnails")),
@@ -110,6 +110,37 @@ internal sealed class ShaderToolLayout
         });
         ShowFooter(null);
     }
+
+    /// <summary>
+    /// Names the open stack: its folders dim, its own name plain. Made again for each stack, since a text box is
+    /// measured from what it holds when made.
+    /// </summary>
+    public void ShowStack(string name)
+    {
+        UiLayout.DeleteChildren(Crumbs.Entity);
+        int cut = name.LastIndexOf('/');
+        if (cut > 0)
+            Crumbs.Text(name[..cut].Replace("/", " / ") + " /", UiType.Label).DimText();
+        Crumbs.Text(name[(cut + 1)..], UiType.Label);
+    }
+
+    /// <summary>Beside the name: unsaved edits in the warning colour, nothing once saved.</summary>
+    public void ShowSaved(bool changed)
+    {
+        if (_saved == !changed)
+            return;
+        _saved = !changed;
+        Note.SetText(changed ? "• unsaved" : "").TextColor(UiPaint.Role(UiPaint.Slot.Warn));
+    }
+
+    /// <summary>Beside the name: what the disk refused, until the saved state next changes.</summary>
+    public void ShowRefusal(string words)
+    {
+        _saved = null;
+        Note.SetText(words).BadText();
+    }
+
+    private bool? _saved;
 
     /// <summary>Lights the active centre view on the 3-way CODE / GRAPH / SPIR-V switch.</summary>
     public void ShowView(ShaderViewMode mode)
