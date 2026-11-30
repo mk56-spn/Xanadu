@@ -79,7 +79,6 @@ public static partial class SlangShaders
     /// </summary>
     public static string? CacheFolder { get; set; }
 
-
     private static readonly Lock ModuleLock = new();
 
     /// <summary>Each precompiled library by its folder (named by library hash, compiler and defines); null where building it failed.</summary>
@@ -170,16 +169,17 @@ public static partial class SlangShaders
         [.. Globals.Select((name, i) => $"{SlangModules.GlobalBindingDefine(name)}={first + i}"), $"{SlangModules.GlobalSetDefine}={set}"];
 
     /// <summary>
-    /// Throws when the compiled stage reads a global nothing in this run declares
-    /// (<see cref="Xanadu.Core.Rendering.ShaderGlobals"/>): the host it runs in doesn't have that data.
+    /// Checks every global the stage binds is declared (<see cref="Xanadu.Core.Rendering.ShaderGlobals"/>) and returns
+    /// how many global slots to bind (one past the highest bound global, or 0 when the stage reads none).
     /// </summary>
-    internal static void CheckDeclared(string name, CompiledShader compiled, int set, int first)
+    internal static int CheckDeclared(string name, CompiledShader compiled, int set, int first)
     {
+        int need = 0;
         for (int i = 0; i < Globals.Count; i++)
-        {
-            if (!Core.Rendering.ShaderGlobals.IsDeclared(Globals[i]) && SpirvScan.Binds(compiled.Spirv, set, first + i))
-                throw new InvalidOperationException($"{name}: reads the global `{Globals[i]}`, which nothing here declares.");
-        }
+            if (SpirvScan.Binds(compiled.Spirv, set, first + i))
+                need = Core.Rendering.ShaderGlobals.IsDeclared(Globals[i]) ? i + 1
+                    : throw new InvalidOperationException($"{name}: reads the global `{Globals[i]}`, which nothing here declares.");
+        return need;
     }
 
     // One shared folder: every file in it has a fresh GUID name and is deleted after use,
@@ -264,8 +264,8 @@ public static partial class SlangShaders
             // Only the body's deform and values matter: the fragment is the library's.
             int first = StorageBinding(source);
             CompiledShader overlay = CompileWrapped(Wrap(name, source, shadeWith), "xanaduFragment", "fragment", 2, 3, GlobalDefines(first, 2));
-            CheckDeclared(name, overlay, 2, first);
-            return new CompiledShader(overlay.Spirv, overlay.Samplers, overlay.UniformBuffers, overlay.Params, overlay.ParamsSize, storageBuffers: Globals.Count)
+            int overlayGlobals = CheckDeclared(name, overlay, 2, first);
+            return new CompiledShader(overlay.Spirv, overlay.Samplers, overlay.UniformBuffers, overlay.Params, overlay.ParamsSize, storageBuffers: overlayGlobals)
             {
                 Vertex = Deforms(source) ? CompileVertex(name, source, null) : null,
             };
@@ -279,11 +279,11 @@ public static partial class SlangShaders
         if (fragment.Samplers.Length != globalsAt)
             throw new InvalidOperationException(
                 $"{name}: expected {globalsAt} samplers before the globals but the shader has {fragment.Samplers.Length}; declare textures as [[vk::binding(n, 2)]] from 3 up, with no gaps.");
-        CheckDeclared(name, fragment, 2, globalsAt);
+        int fragmentGlobals = CheckDeclared(name, fragment, 2, globalsAt);
         CheckStageBuffers(name, "shade", own, build, buffers);
         CheckNoImages(name, "shade", build, fragment, 2);
 
-        return new CompiledShader(fragment.Spirv, fragment.Samplers, fragment.UniformBuffers, fragment.Params, fragment.ParamsSize, own)
+        return new CompiledShader(fragment.Spirv, fragment.Samplers, fragment.UniformBuffers, fragment.Params, fragment.ParamsSize, fragmentGlobals)
         {
             Reached = reached,
             ReadsDepth = SpirvScan.Binds(fragment.Spirv, 2, FragmentDepth),
@@ -324,9 +324,9 @@ public static partial class SlangShaders
         if (SpirvScan.BindsSet(compiled.Spirv, 2) || SpirvScan.BindsSet(compiled.Spirv, 3))
             throw new InvalidOperationException(
                 $"{name}: deform can't read textures (sampleItem, sampleScreen or the effect's own); only shade can, and both can read sampleDepth.");
-        CheckDeclared(name, compiled, 0, 1);
+        int vertexGlobals = CheckDeclared(name, compiled, 0, 1);
         DeformGrid.Check(name, source, build);
-        return new CompiledShader(compiled.Spirv, compiled.Samplers, compiled.UniformBuffers, compiled.Params, compiled.ParamsSize, own)
+        return new CompiledShader(compiled.Spirv, compiled.Samplers, compiled.UniformBuffers, compiled.Params, compiled.ParamsSize, vertexGlobals)
         {
             Reached = reached,
             ReadsDepth = SpirvScan.Binds(compiled.Spirv, 0, 0),

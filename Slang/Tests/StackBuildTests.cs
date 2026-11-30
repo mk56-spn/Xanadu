@@ -84,13 +84,13 @@ public sealed class StackBuildTests
     }
 
     [Test]
-    public void ShadeReachesTheBuffersItReadsAndBindsOnlyTheGlobals()
+    public void ShadeReachesTheBuffersItReadsAndBindsNoUnusedGlobals()
     {
         CompiledShader compiled = SlangShaders.CompileEffectBody("s", Body(Sort));
 
         Assert.That(compiled.StackBuffers, Is.EqualTo((int[])[2]));
         Assert.That(compiled.Reached, Is.True);
-        Assert.That(compiled.StorageBuffers, Is.EqualTo(SlangShaders.Globals.Count));
+        Assert.That(compiled.StorageBuffers, Is.EqualTo(0));
     }
 
     [Test]

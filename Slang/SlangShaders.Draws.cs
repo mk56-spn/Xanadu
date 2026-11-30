@@ -93,7 +93,7 @@ public static partial class SlangShaders
         if (vertexReached)
             vertex = Reached(build, vertexBuffers, vertex, Vertex(build.Rewrite(source, 0, k => Unplaced + k, reach: 1), [ListReach.Define]));
         CheckStageBuffers(name, pass.Name, Globals.Count, build, vertexBuffers);
-        CheckDeclared(name, vertex, 0, 1);
+        int vertexGlobals = CheckDeclared(name, vertex, 0, 1);
         if (SpirvScan.BindsSet(vertex.Spirv, 2) || SpirvScan.BindsSet(vertex.Spirv, 3) || SpirvScan.Binds(vertex.Spirv, 0, 0))
             throw new InvalidOperationException($"{Where(name, source, pass.Start)}: error: a draw's {pass.Name} can't read textures or the depth.");
 
@@ -124,15 +124,15 @@ public static partial class SlangShaders
         }
 
         CheckStageBuffers(name, shade, Globals.Count, build, fragmentBuffers);
-        CheckDeclared(name, fragment, 2, globalsAt + reads.Length);
+        int fragmentGlobals = CheckDeclared(name, fragment, 2, globalsAt + reads.Length);
         if (SpirvScan.Binds(fragment.Spirv, 2, 1) || SpirvScan.Binds(fragment.Spirv, 2, FragmentDepth))
             throw new InvalidOperationException($"{Where(name, source, shadeAt.Index)}: error: a draw's {shade} can't read the screen or the depth yet.");
 
         var drawn = new CompiledDraw(
             new CompiledShader(vertex.Spirv, vertex.Samplers, vertex.UniformBuffers, vertex.Params, vertex.ParamsSize,
-                Globals.Count) { StackBuffers = vertexBuffers, Reached = vertexReached },
+                vertexGlobals) { StackBuffers = vertexBuffers, Reached = vertexReached },
             new CompiledShader(fragment.Spirv, fragment.Samplers, fragment.UniformBuffers, fragment.Params, fragment.ParamsSize,
-                Globals.Count) { StackBuffers = fragmentBuffers, Reached = fragmentReached },
+                fragmentGlobals) { StackBuffers = fragmentBuffers, Reached = fragmentReached },
             across, down) { Reads = reads, CopiesBuffer = pass.CopiesBuffer, Translucent = pass.Translucent, Blend = pass.Blend, CoversBox = pass.CoversBox,
             Opaque = pass.Opaque, OrderDepth = pass.OrderDepth, Mesh = pass.Mesh is not null, Task = pass.Mesh?.Task is not null };
         return new CompiledPass(Named(build, p), drawn.Fragment, [], 1, []) { Drawn = drawn };

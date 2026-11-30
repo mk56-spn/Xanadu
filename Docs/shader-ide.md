@@ -818,17 +818,15 @@ picked a camera that re-renders, on every preview, fragment-only stacks too):
 - **Not covered yet:** the backdrop, `--beside` / `--under` companions and `--post` stay unzoomed; level copies
   (`SlangCopies`) never take it (not an IDE path); `[View]` mirrors are of the unzoomed backdrop.
 
-**Open bug, bisected 11-30:** in a graph `[Draw]`'s shade, `sampleItem` reads (0,0,0,0), so `i.colour` (vertex
-colour times the item's texture) is clear. Every draw shade that reads `i.colour` draws nothing or black: `Lab/fountain`,
-`Lab/bvh_sparks` (nothing), `Lab/swarm` (black), likely `Game/notes`; shades on `i.vertexColour` (`Lab/particles`) are
-fine. The pool and the vertex colour are right (DATA: 6423 alive; a debug `print` shows vertex colour set, item 0).
-**First bad commit: e7792760** (stages D and E: watch lowering, perf in place); 97ae7492..e7792760^ draw the sparks.
-Checked and fine: the compiled draw fragment names samplers `[itemTexture, screenTexture, depthTexture]` and reads set 2
-binding 0; `ImageDraws.Bind` binds `targets.White` for samplers 0..2; `EffectCompute.Stage` gives `NumSamplers` from them.
-So look at what e7792760 changed on the draw / exit path (GpuTimes scopes around exit draws, `StackScope`, watch copies
-recorded mid-pass, anything rebinding or ending the render pass before the draw). Bisect script: build Tools/Shaders,
-`--open=Lab/bvh_sparks --shot-frame=120`, count bright pixels in the preview (crop 1260,60 to 1900,420; over 200 = good). `Learn/tour_clips` showing no
-clip rows was the dead timeline above.
+**Graph `[Draw]` `sampleItem` bug (fixed 11-30):** in a graph `[Draw]`'s shade, `sampleItem` read (0,0,0,0), so
+`i.colour` was clear (`Lab/fountain`, `Lab/bvh_sparks` empty; `Lab/swarm` black). Root cause: `e7792760` added the 6th
+`[Global]` buffer (`fontGlyphs` in `xanadu/text.slang`), and every graphics stage unconditionally declared and bound all
+`Globals.Count` storage buffers on both vertex and fragment even when reading none — pushing a draw's combined storage
+buffer count past 10 (`6 + 6 = 12`; `5 + 5` and `6 + 4` worked, `6 + 5` and `5 + 6` failed on SDL3 3.2.17 Vulkan).
+Fixed by tightening `SlangShaders.CheckDeclared` to return the highest global slot a stage's SPIR-V actually binds (0
+when it reads none) and using that count for `StorageBuffers` on all graphics stages (`SlangShaders.cs`,
+`SlangShaders.Draws.cs`). Verified on `Lab/bvh_sparks`, `Lab/fountain`, `Lab/swarm` and `Lab/TextParticles`.
+`Learn/tour_clips` showing no clip rows was the dead timeline above.
 
 ## Task list (added by the user, not yet planned into stages)
 
