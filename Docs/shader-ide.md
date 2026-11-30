@@ -325,6 +325,193 @@ you can attach to a Xif". The Xif holds what exists, where, and what it carries,
 stack is a program a Xif node runs on the GPU, however much it does there. The sandbox Xif is the root of a
 workspace; the IDE is a lens on it.
 
+### 9. Live shape editing (added 11-30, stage K)
+
+**Goal:** the preview is a canvas you draw on as much as a picture you look at. Everything a shader makes out of
+`xanadu.shape`, `xanadu.prims` and the paint calls can be picked, dragged, created, combined and animated on the
+preview, and every gesture lands in the code as the text a person would have written. The code stays the document;
+the canvas is a second way of typing it.
+
+**Where it stands (11-26 / 11-29):** handles from `/// @handle` tags (22 tags: radius, size, half, corner, point on
+constructors; move, turn, scale on placement; MIRROR X/Y flags), the caret's shape shows its grips, any placed
+shape's body can be pressed and moved, drags preview through the lifted variant (`SlangDragLift`, `DragPreview`) and
+write on release. The limits that shape this plan:
+
+- **Placement is worked out on the CPU** from the chain (`ShapePlacement`), assuming the shape is measured from the
+  preview's centre: panel shaders, `anchor`, `canvas` offsets, `[Draw]` copies and anything after the camera put
+  handles in the wrong place, and a placement the CPU can't evaluate gets none.
+- **Only literals drag.** A worked-out value (`size * 2`, `base + float2(0, 40)`, `sin(time) * 30`) has no handle.
+- **Only chains written in one expression are followed.** `let c = Circle(40); c.move(…);` across statements,
+  shapes passed to functions, shapes made in loops: no handles.
+- **Joins, combinators and most constructors carry no tags:** no blend grip, no repeat count, no arc gap, no star
+  sharpness, no `Outline` / `Polyline` points.
+- **No creation, no selection of more than one, no snapping, no numbers typed while dragging, no structure view.**
+- Real mouse drags were never tried by hand (only unit tests and shots).
+
+#### K1. The GPU says where a shape is (foundation)
+
+Handles sit where the GPU drew the shape, not where the CPU guesses. A lowering, like watches and probes, gives
+every shape expression the IDE found a **site id** (its source span) and, in the edit-time compile only, wraps the
+draw call (`filled`, `stroked`, `paint`, …) to append `(site, placement, the shape's tagged parameters, the
+pixel→preview transform at that call)` into a `[Reported]` list, once per site per frame (first thread wins; a
+`[Draw]` copy or loop iteration reports per instance up to a cap). `PreviewHandles` reads that list instead of
+`ShapePlacement`.
+
+- Fixes in one go: panel shaders off-centre, anchors, `canvas` offsets, the camera, `deform`ed quads (the reported
+  transform includes the vertex stage), item copies, shapes inside functions and loops.
+- **Instances:** a shape drawn many times (a loop, `repeated`, `tiled`, a `[Draw]` with copies) reports each
+  instance; one is the "live" instance (nearest the pointer), the others draw ghost outlines.
+- **GPU picking:** a pick pass evaluates every reported site's distance at the pointer and writes the nearest leaf
+  (inside a join, the operand, not the join) with its depth in the paint order. Hover outlines what a click would
+  pick; Alt+click cycles through what's under the pointer.
+- `ShapePlacement` stays only as the drag's predictor between reports (the lifted variant already draws the truth).
+
+#### K2. Every shape and every step has handles
+
+The tag vocabulary grows so each library shape and combinator says what it can be dragged by. New kinds, each a
+grip look drawn by the handle stack (K9):
+
+| Kind | Grip | Used by |
+|---|---|---|
+| `angle` | a dial arc round the centre, drag round | `Arc` gap, `Pie` angle, `swirled` turns, `rotated` (already `turn`) |
+| `count` | − / + in the step strip (discrete, per the stepper rule) and a ring of dots to drag | `Polygon` sides, `Star` points, `repeated` count, `tiled` count |
+| `width` | a band either side of the edge, drag across it | `hollowed`, `stroked`, `outlined`, `feathered`, `haloed`, `Line` width, `TaperedLine` ends |
+| `blend` | a shaded seam where two operands meet, drag out of it | `melted`, `meltedAnd`, `meltedMinus` |
+| `offset` (along an axis) | an arrow on the axis | `grown` / `shrunk`, `elongated`, `Moon` bite offset, `Vesica` offset, `Parallelogram` skew |
+| `ratio` | a slider-like grip on an arm, 0..1 | `Star` sharpness, `Egg` tip, `Squircle` power |
+| `ring` | a circle at the radius, drag in and out | `repeated` radius |
+| `spacing` | a cell drawn beside the shape, drag its corner | `tiled` spacing |
+| `points` | every point a dot; click an edge to add one, Delete to drop one | `Outline`, `Polyline` |
+| `soft` | a faint outer band | `filled` soft, shadows |
+
+Every constructor in §4 and every row of §6 gets its tag lines; `Docs/shaders.md` §16 lists the kinds. A
+`SlangHandleTags` test fails for any public `IShape` or combinator with a tagged-able parameter and no tag.
+
+#### K3. Dragging what isn't a literal
+
+- **Solve for a literal.** For a worked-out value, the IDE finds the literals (and tuned uniforms) the value
+  depends on, picks the one nearest the drag's meaning (the last literal of the innermost expression, or the one
+  under the caret), and solves for it numerically on the lifted variant: the lift already makes every draggable
+  number a hidden uniform, so a few finite-difference steps per pointer move find the value that puts the grip
+  under the pointer. `size * 2` drags `size`'s literal; `base + float2(0, 40)` drags the `40`s. The hover says what
+  will change ("drags 40 in `base + float2(0, 40)`").
+- **Shapes across statements and functions.** `SlangShapeChains` follows a variable from its `let` / declaration
+  through in-place steps (`c.move(…)`, `c = c.rotated(…)`) and into calls of the stack's own functions (the
+  argument's span is the site). A drag on a step written in a later statement rewrites that statement.
+- **Loops.** A shape inside `for (i …)` has one site and many instances (K1). Dragging an instance edits the
+  expression in a way that moves *that* instance: the term that doesn't depend on `i` by default, the `i`
+  coefficient with Shift (spacing the whole row out). The ghosts show the whole row moving live.
+- **Time and clips.** A value that depends on `time` or a clip: the drag edits the base value by default (the
+  motion keeps playing round it). With **KEY** on in the strip, it writes a key on the clip at the playhead
+  (`xanadu.anim`, shown on CLIPS); a value with no clip yet gets one made (`clip.at(…)` with two keys) on the
+  first keyed drag. The motion path draws as a dotted trail of the placement over the clip's length, and its key
+  points drag in place.
+
+#### K4. Selection and gestures
+
+- **Many at once:** Shift+click adds, a drag on empty canvas box-selects; the selection is a tag on the shape
+  entities (K8). Move / turn / scale act on all round their shared centre, one undo step, each shape's text
+  rewritten.
+- **Snapping** (on by default, Ctrl holds it off): whole pixels, the 15° turn steps, other shapes' centres, edges
+  and bounding boxes (smart guides drawn while they hold), the preview's anchor points, a grid (VIEW → GRID, size in
+  the strip). Snaps prefer values the code would read well (`40`, not `39.7`).
+- **Constraints:** Shift locks a move to an axis or a size to its proportions; Alt sizes about the centre (as
+  shapes are) or from the opposite edge (moving the centre to match).
+- **Typed values, Blender's way:** while a grip is held, typing a number (`20`, `-4.5`, `*2`, `x 30`) sets it
+  exactly; Enter keeps, Esc cancels the whole drag. With no drag, G / R / S start move / turn / scale from the
+  pointer, X / Y lock an axis.
+- **Nudge:** arrows move the selection a pixel, Shift+arrows ten.
+- **Measure:** hold M over the canvas for distances between the selection's edges and the shape under the pointer.
+- **Edit commands on the canvas:** Ctrl+D duplicates (the shape's declaration copied below with a new name, its
+  draw call copied after), Delete removes the shape and its draw, `[` / `]` move its draw call earlier or later in
+  the paint order, Ctrl+G joins the selection with `or`.
+
+#### K5. Making shapes from the canvas
+
+- **SHAPES palette:** a strip (tool strip entry, or the preview's left edge) of every library shape as an icon,
+  drawn by a stack from the library's own SDFs, so a new library shape is in the palette with no icon to draw.
+- **Draw to create:** pick a shape, drag on the preview: a box from corner to corner, a circle from centre out, a
+  line end to end, a star by centre then radius. On release the code gains
+  `let box2 = Box(float2(120, 80), 0).moved(float2(-40, 12));` and a draw call (`c.paint(box2, colour)` in a
+  `paint` chain, else `filled` mixed in like its neighbours), placed after the caret's statement or at the end of the
+  painting, following how the shader already draws (the IDE reads the nearest paint call's shape). Names are the kind
+  plus a number, then renamable in place (F2, existing `InPlaceRename`).
+- **Pen:** for `Outline`, `Polyline` and `Arch`: click points, drag for a curve's control, Enter closes. Each point
+  is a `.added(…)` / `o.add(…)` line.
+- **Boolean from the canvas:** with two selected, OR / AND / MINUS / MELT / XOR in the strip rewrite them into one
+  join (`a.meltedMinus(b, 8)`), the second's draw call dropped. A join's operands can be pulled back out (UNJOIN).
+- **Steps from the canvas:** the switch strip becomes a **step strip**: every step of the selected chain as a chip
+  (MOVE, TURN, REPEAT ×8, MIRROR X, HOLLOW 6…) in chain order; drag chips to reorder, a chip's dot turns the step
+  off (commented out in the text, `/*.repeated(8, 140)*/`, so it comes back as written), `+` adds any step from a
+  list built from the tags. Flags keep their bright-blue-when-on look.
+
+#### K6. Seeing what you edit
+
+All drawn by the handle stack (K9), over the preview through the camera:
+
+- The selection's **outline and bounding box**; other shapes' outlines faint while a shape is held (so alignment is
+  visible on busy pictures); the hovered pick bright.
+- **Operands of joins** ghosted: a `minus` shows the cut-away shape dashed, a `melt` shades its blend zone.
+- **The distance field** of the selection on request (VIEW → FIELD: contour lines and the zero edge, `shown` from §7),
+  for tuning `grown`, `haloed`, soft edges.
+- **Isolate:** H hides the selection's draw, Shift+H shows only it (an edit-time lowering skipping draw calls, the
+  text untouched); a SOLO badge on the preview while anything is isolated.
+- **Onion skin** for animated shapes: N past and future placements over the clip, faint.
+- A **readout** by the grip while dragging: the value being written (`radius 64`, `turn 0.52 (30°)`, `x 120 y -40`).
+
+#### K7. The INSPECTOR and SHAPES panel
+
+- **SHAPES** (tool strip): the shape tree of the open stack from its sites: each declared shape, its joins as nodes
+  with operands under them, its steps as leaves; a draw call is a row too, in paint order. Click selects (caret
+  follows), drag reorders paint order or drops a shape into a join, eye hides (the isolate lowering), F2 renames.
+- **INSPECTOR, a shape picked:** its constructor parameters and steps as rows, sliders for continuous values and
+  − / + for discrete ones (the stepper rule), angles in degrees shown, radians written; a paint's colour as a swatch
+  opening the colour picker (writes the literal, or the theme role if it was one); the same "drags 40 in …" note for
+  worked-out values. Every row edit is the same text rewrite as a grip.
+
+#### K8. The model (ECS)
+
+- **Site** entities, one per shape expression in the last compile (`SourceSpan`, a `ShapeKind` link to the tag set
+  entity for its type), under the document in the tree; **step** entities as their children in chain order;
+  **instance** data is the reported list, not entities.
+- **Grip** entities (existing `UiGrip`) are children of the selected sites, made from the tags, one per kind; the
+  drag is the grip's own signals. `Selected` and `Hovered` are tags; `Isolated` / `HiddenInPreview` tags drive the
+  lowering.
+- Gestures emit typed signals on the site (`MoveShape`, `SetShapeValue`, `JoinShapes`, `AddStep`, `CreateShape`,
+  …); one handler owns the text rewrite and the undo step. No envelope command, no string ids: the site link is
+  "which one".
+- Sites survive recompiles by span when the text around them hasn't moved, else by name + kind, so the selection
+  doesn't drop while typing.
+
+#### K9. Drawn by stacks
+
+Grips, outlines, guides, the field view, ghosts, onion skin and the palette icons are one stack under
+`Assets/Shaders/Editor/shape_overlay/`, fed the reported sites and the selection, drawn over the preview through the
+camera (principle 3; GPU special elements). Hits on the grips go through the UI's GPU hit path, so no pointer is read
+outside UI.
+
+#### K10. Beyond shapes
+
+The same machinery, tags and sites, extended once K1–K9 stand:
+
+- **Gradients and sprites** (`IPlaced`): start / end / centre grips, stops as dots along the gradient line with
+  their colours, drag a stop off to delete.
+- **Paint:** colour swatches by the shape (picker on the canvas), opacity as a `ratio` grip.
+- **`deform`** (§15): the quad's corners as grips writing the deform offsets.
+- **Text** (`xanadu.text`): position, size and box width.
+- **Patterns and noise:** scale and offset as a cell grip (like `tiled`'s spacing).
+- **Particles and graph draws:** an emitter's position and spread as grips (the reported instances already cover
+  `[Draw]` copies).
+- **3D (later):** `xanadu.mesh` and `xanadu.march` objects with a move / turn / scale gizmo in the scene's camera.
+
+#### K: open questions for the user
+
+1. Where created shapes go: after the caret's statement (proposed) or always at the end of the painting?
+2. Created names: kind + number (`box2`, proposed) or ask for a name on creation?
+3. Steps turned off: commented out in place (proposed) or removed and remembered by the IDE?
+4. KEY (drag writes a clip key) on by default for animated values, or base value by default (proposed)?
+5. The SHAPES palette on the tool strip as a panel, or as a column along the preview's left edge?
+
 ## Stages
 
 A week of work, in order; each ends built, shot and committed. Sizes are guesses in sessions.
@@ -341,6 +528,7 @@ A week of work, in order; each ends built, shot and committed. Sizes are guesses
 | H | **Editor proper** | Find/replace, find in stack, go to symbol/file, palette, outline, editor groups (split side by side, tab drags), peek, lowered view, local history, breadcrumbs | 2 |
 | I | **GPU tests** | `[Test]`, `expect`, TESTS panel, the `Slang/Tests` runner; first tests for sort, bvh, store, canvas layout | 1 |
 | J | **Taste pass and docs** | Look and feel pass; `Docs/shaders.md` §16 rewritten for the IDE; a docs chapter "debugging compute" with a walkthrough | 1 |
+| K | **Live shape editing** (feature area 9) | K1 GPU-reported sites + GPU picking; K2 tags for every shape and step; K3 solve-for-literal, variables, loops, keys; K4 multi-select, snapping, typed values; K5 palette, draw to create, pen, booleans, step strip; K6 overlays; K7 SHAPES panel + inspector rows; K8 model; K9 overlay stack; K10 gradients, paint, deform, text | 4 |
 
 A–C are the spine: after them the IDE is usable for compute already (pick a stack, see its resources, step it). D, E
 and F are the payoff. G unlocks the engine stacks. H and I make it an editor you'd choose.
@@ -359,6 +547,12 @@ and F are the payoff. G unlocks the engine stacks. H and I make it an editor you
 - **G:** `Engine/timeline` runs in the IDE from its fixture; a capture from the docs page opens and runs
   `Engine/canvas` with the same tree.
 - **H, I:** shot of each panel; `dotnet test Slang/Tests` runs the shader tests.
+- **K:** in order of the slices, each shot with `--caret=` / `XANADU_POINTER` and tried once with a real mouse:
+  a panel shader's shapes show grips on the shapes, not the centre (K1); every §4 / §6 row has a grip and the tag
+  test passes (K2); dragging `size * 2` moves the grip under the pointer and rewrites `size`'s literal, a shape in a
+  loop moves its instance (K3); three shapes box-selected turn together, snapping to a neighbour's edge (K4); a star
+  drawn on an empty `Learn/` copy adds two readable lines, two shapes melted from the strip (K5); FIELD and SOLO
+  shown (K6); SHAPES lists `Learn/glow_badge`'s tree (K7); a gradient's stops drag (K10).
 
 ## Decisions
 
