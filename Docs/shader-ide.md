@@ -520,6 +520,26 @@ The explorer opens files and has + FILE, and a file row's menu renames or remove
   - **Header & INSPECTOR:** total GPU ms (with pinned delta) in `RunStrip`; per-pass `PERF` section with timing, invocations and driver pipeline stats in `PlanInspector`.
   - **PERF footer dock (`PerfDock` + `PerfLanesView` + `Assets/Shaders/Editor/perf_lanes/lanes.slang`):** `PF` strip toggle sharing the footer with `DA`, scrollable pass list with pipeline-stat hover tooltips, `PIN`/`UNPIN` compare, and GPU-rendered 256-frame sparkline lanes (`--perf`, `--perf-pin`).
 
+**Stage F, debugging: print and check** (seen 11-30 on `Lab/flood_rounds --output`, with a deliberately failing check):
+
+- **`debug` library (`Assets/Shaders/Library/debug.slang`, `import debug;`):** `print("…{}", values…)` and
+  `check(cond, "…{}", values…)` from any pass or shade of a stack with a `graph()`; up to four float/int/uint/bool
+  values, scalars or vectors. `Slang/DebugNodes.cs` (first in `StackLowering`) rewrites each call, keeping lines put:
+  the format never reaches the GPU, only a site number and the values' bits. Prints go into a `[Reported]` ring
+  (`xanaduPrints`, the first 256 a frame, all counted); a check counts its failing threads in its own slot of
+  `xanaduChecks`, the first one leaving its values. A generated pass at the start of `graph()` empties both. Only the
+  IDE's compile asks for it (`DebugNodes.Ask`, the `xanaduDebugOn` uniform); anywhere else each call is `debugSkip()`
+  and its values aren't evaluated. Tested in `Slang/Tests/DebugNodeTests.cs`.
+- **OUTPUT footer dock (`OutputDock`, `OU` on the strip, `--output`):** failing checks first (bad colour, thread
+  count), then the frame's prints in GPU order, each with a `file:line` button opening its line; rows are a pool
+  updated in place (rebuilt rows flickered for a frame or two). The footer's three docks are owned by
+  `Tools/Shaders/FooterDocks.cs`.
+- **Checks as problems:** `Tab.Problems` is now the checks failing now (`Tab.Firing`) then the compile's
+  (`Tab.Compiled`); a failing check is an error on its line in PROBLEMS, the gutter and the explorer's count, open
+  dock or not. Generated uniforms (`xanadu…`) no longer show in VALUES.
+- **Left in F:** run to pass, before/after snapshots, the thread filter for pixels (`print.only`), the game's debug
+  switch (D6: never made hard, not wired).
+
 **Noticed, not from this work:** `Lab/fountain` draws no particles in the tool (frame 200 of a `--shot` run, before
 these changes too); its plan looks whole on GRAPH (begin, bear, retire, the draw). `Learn/tour_clips` showing no
 clip rows was the dead timeline above.

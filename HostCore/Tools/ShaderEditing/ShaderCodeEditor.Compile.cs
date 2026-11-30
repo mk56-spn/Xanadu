@@ -53,8 +53,24 @@ internal sealed partial class ShaderCodeEditor
     /// <summary>The last good compile's shader (with its reflected <see cref="CompiledShader.BufferLayouts"/>).</summary>
     public CompiledShader? CompiledStack => _compiledStack;
 
-    /// <summary>The last good compile's <c>print</c> calls, numbered as its ring reports them (<see cref="PrintNodes"/>).</summary>
-    public IReadOnlyList<PrintSite> PrintSites { get; private set; } = [];
+    /// <summary>The last good compile's <c>print</c> calls, numbered as its ring reports them (<see cref="DebugNodes"/>).</summary>
+    public IReadOnlyList<DebugSite> DebugSites { get; private set; } = [];
+
+    /// <summary>
+    /// Shows the GPU checks failing now as problems on their lines (<see cref="Tab.Firing"/>), beside the compile's;
+    /// an empty list clears them.
+    /// </summary>
+    public void ShowChecks(IReadOnlyList<FailedCheck> failed)
+    {
+        foreach (Tab tab in _files.Where(file => file.File is not null))
+        {
+            string label = LabelOf(tab);
+            tab.Firing = [.. failed.Where(check => check.Site.Label == label)
+                .Select(check => new SlangProblem(check.Site.Line, 1, $"check failed in {check.Threads} thread{(check.Threads == 1 ? "" : "s")}: {check.Text}", Warning: false))];
+        }
+        _looksVersion = -1;
+        ListProblems();
+    }
 
     /// <summary>Opens the stack's file Slang labels <paramref name="label"/> on <paramref name="line"/> (from 1), with the keys.</summary>
     public void ShowPlace(string label, int line)
@@ -127,7 +143,7 @@ internal sealed partial class ShaderCodeEditor
                 said = _view.Show(compiled.Build!);
                 _drag.Replaced();
                 _compiledStack = compiled.Build!.Stack;
-                PrintSites = PrintNodes.Sites(compiled.Source);
+                DebugSites = DebugNodes.Sites(compiled.Source);
                 FollowShape();
             }
             catch (Exception exception)
@@ -347,7 +363,7 @@ internal sealed partial class ShaderCodeEditor
     private void SpreadProblems(List<Placed> places, string source, string? error, List<SlangProblem> lint)
     {
         foreach (Tab file in _files)
-            file.Problems = [];
+            file.Compiled = [];
         _looksVersion = -1;
         string[] lines = source.Split('\n');
         // Slang's wording of each problem a text took, before a missing ; is moved and reworded.
@@ -362,7 +378,7 @@ internal sealed partial class ShaderCodeEditor
                 .Select(warning => (Place: Unjoin(places, warning.Line), Warning: warning))
                 .Where(found => found.Place?.Tab == place.Tab)
                 .Select(found => found.Warning with { Line = found.Place!.Value.Line });
-            place.Tab.Problems = WithLint(slang, warnings);
+            place.Tab.Compiled = WithLint(slang, warnings);
             if (error is not null)
                 placed.AddRange(SlangProblems.Parse(error, LabelOf(place.Tab)).Where(problem => problem.Line > 0).Select(problem => problem.Message));
         }

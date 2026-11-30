@@ -3,10 +3,13 @@
 //
 //     print("round {} found {}", book.round, found);   // from any pass, or shade, of a stack with a graph()
 //     if (i == 17) print("cell {}", steps[i]);       // keep it to the threads you care about
+//     check(at < CELLS, "cell {} is past the grid", at); // a problem on its line while any thread fails it
 //
+// A check counts the threads failing it each frame and keeps the first one's values: one problem per check, never a
+// flood.
 // Each `{}` takes the next value; values left over follow at the end. Up to four values: float, int, uint or bool,
 // alone or as vectors of 2 to 4. A frame keeps its first 256 prints; OUTPUT says how many more there were.
-// Slang/PrintNodes.cs rewrites the calls: nothing here is for a stack to call by these names.
+// Slang/DebugNodes.cs rewrites the calls: nothing here is for a stack to call by these names.
 module debug;
 
 import xanadu.stage;
@@ -116,6 +119,52 @@ public void debugPrint(List<uint> ring, uint site, DebugArg a, DebugArg b, Debug
     debugPut(ring, at, 1, b);
     debugPut(ring, at, 2, c);
     debugPut(ring, at, 3, d);
+}
+
+/// Counts a failing thread in the check's slot at `at`; the first of a frame leaves its values.
+/// @hidden
+uint debugFail(List<uint> checks, uint at, bool ok)
+{
+    if (ok)
+        return 0u;
+    uint before;
+    InterlockedAdd(checks[at], 1u, before);
+    if (before == 0u)
+        checks[at + 1] = 0u;
+    return before == 0u ? 1u : 0u;
+}
+
+/// @hidden
+public void debugCheck(List<uint> checks, uint at, bool ok) { debugFail(checks, at, ok); }
+/// @hidden
+public void debugCheck(List<uint> checks, uint at, bool ok, DebugArg a)
+{
+    if (debugFail(checks, at, ok) == 0u) return;
+    debugPut(checks, at, 0, a);
+}
+/// @hidden
+public void debugCheck(List<uint> checks, uint at, bool ok, DebugArg a, DebugArg b)
+{
+    if (debugFail(checks, at, ok) == 0u) return;
+    debugPut(checks, at, 0, a);
+    debugPut(checks, at, 1, b);
+}
+/// @hidden
+public void debugCheck(List<uint> checks, uint at, bool ok, DebugArg a, DebugArg b, DebugArg c)
+{
+    if (debugFail(checks, at, ok) == 0u) return;
+    debugPut(checks, at, 0, a);
+    debugPut(checks, at, 1, b);
+    debugPut(checks, at, 2, c);
+}
+/// @hidden
+public void debugCheck(List<uint> checks, uint at, bool ok, DebugArg a, DebugArg b, DebugArg c, DebugArg d)
+{
+    if (debugFail(checks, at, ok) == 0u) return;
+    debugPut(checks, at, 0, a);
+    debugPut(checks, at, 1, b);
+    debugPut(checks, at, 2, c);
+    debugPut(checks, at, 3, d);
 }
 
 /// What a debug call becomes outside the IDE: nothing.

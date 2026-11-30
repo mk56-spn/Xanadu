@@ -64,6 +64,9 @@ public readonly partial struct UiNode
     /// <summary>Text in the theme's dim colour, for captions.</summary>
     public UiNode DimText() => TextColor(UiPaint.Role(UiPaint.Slot.TextDim));
 
+    /// <summary>Text in the theme's bad colour, for what failed.</summary>
+    public UiNode BadText() => TextColor(UiPaint.Role(UiPaint.Slot.Bad));
+
     private UiNode Tone(UiPaint.Slot fill, UiPaint.Slot on) => Tone(UiPaint.Role(fill), UiPaint.Role(on));
 
     /// <summary>Fills with a tone and colours the text on it.</summary>

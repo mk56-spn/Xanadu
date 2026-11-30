@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
 using Friflo.Engine.ECS;
 using Xanadu.Core.Theme;
 using Xanadu.Slang;
@@ -13,18 +12,24 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 internal enum OutputDockCommand { PickLine }
 
 /// <summary>
-/// The footer OUTPUT dock: the last frame's GPU prints of the open stack (<see cref="PrintNodes"/>), in the order the
-/// GPU made them, each naming its file and line and opening it there when pressed. Paused, the frame holds still.
+/// The footer OUTPUT dock: the last frame's failing GPU checks of the open stack, then its prints in the order the GPU
+/// made them (<see cref="DebugNodes"/>), each naming its file and line and opening it there when pressed. Paused, the
+/// frame holds still. Failing checks also go to the code as problems on their lines, open or not.
 /// </summary>
 internal sealed class OutputDock : IDisposable
 {
     /// <summary>How often the list is read again: prints change every frame, eyes don't.</summary>
     private const float Refresh = 0.25f;
 
+    /// <summary>One shown line: the button naming its file and line, and its words.</summary>
+    private readonly record struct Line(UiNode Row, UiNode Place, UiNode Words);
+
     private readonly UiNode _root, _summary;
-    private UiNode _list;
+    private UiNode _checkRows, _printRows;
+    private readonly List<Line> _checkLines = [], _printLines = [];
     private readonly IDisposable _presses;
-    private List<(PrintSite Site, string Text)> _shown = [];
+    private List<(DebugSite Site, string Text)> _shown = [];
+    private string _checks = "";
     private int? _picked;
     private double _next;
     private string _signature = "";
@@ -35,7 +40,14 @@ internal sealed class OutputDock : IDisposable
         UiNode header = _root.Row().Height(PlanRows.RowHeight).Gap(UiMetrics.Space.Sm).Cross(StackCrossAlignment.Center).Stretch();
         header.Text("OUTPUT", UiType.Small).DimText();
         _summary = header.Text("", UiType.Small).DimText().Grow();
-        _root.Add(new Scroll(grow: 1, stretch: true) { new Custom(p => _list = p.Column().Gap(2).Cross(StackCrossAlignment.Stretch)) });
+        _root.Add(new Scroll(grow: 1, stretch: true)
+        {
+            new Column(gap: 2, stretch: true, cross: StackCrossAlignment.Stretch)
+            {
+                new Custom(p => _checkRows = p.Column().Gap(2).Cross(StackCrossAlignment.Stretch)),
+                new Custom(p => _printRows = p.Column().Gap(2).Cross(StackCrossAlignment.Stretch)),
+            },
+        });
         _presses = UiCommandEvents.OnPressed<OutputDockCommand>(entities, (_, press, _) => _picked = press.Arg);
     }
 
@@ -47,25 +59,40 @@ internal sealed class OutputDock : IDisposable
             if (picked >= 0 && picked < _shown.Count)
                 code.ShowPlace(_shown[picked].Site.Label, _shown[picked].Site.Line);
         }
-        if (!open || time < _next)
+        if (time < _next)
             return;
         _next = time + Refresh;
 
-        IReadOnlyList<PrintSite> sites = code.PrintSites;
+        IReadOnlyList<DebugSite> sites = code.DebugSites;
+        List<FailedCheck> failed = code.Material?.Reports.TryGetValue(DebugNodes.Checks, out byte[]? checks) == true && checks is not null
+            ? DebugNodes.ReadChecks(checks, sites)
+            : [];
+        string checksSaid = string.Join('\n', failed.Select(check => $"{check.Site.Line}:{check.Threads}:{check.Text}"));
+        if (checksSaid != _checks)
+        {
+            _checks = checksSaid;
+            code.ShowChecks(failed);
+        }
+        if (!open)
+            return;
+
         string said;
-        List<(PrintSite Site, string Text)> lines = [];
+        List<(DebugSite Site, string Text)> lines = [.. failed.Select(check => (check.Site, $"✕ {check.Text}  ({check.Threads} thread{(check.Threads == 1 ? "" : "s")})"))];
         if (sites.Count == 0)
-            said = "No prints: import debug; then print(\"…{}\", value) in a pass or shade.";
-        else if (code.Material?.Reports.TryGetValue(PrintNodes.Ring, out byte[]? bytes) != true || bytes is null)
+            said = "No prints: import debug; then print(\"…{}\", value) or check(cond, \"…\") in a pass or shade.";
+        else if (code.Material?.Reports.TryGetValue(DebugNodes.Ring, out byte[]? bytes) != true || bytes is null)
             said = code.CompiledStack?.Build is null
                 ? "print reports from a stack with a graph(); this one only shades."
                 : "waiting for the GPU…";
         else
         {
-            lines = PrintNodes.Read(bytes, sites, out int total);
-            said = total > lines.Count
-                ? $"{total} prints last frame, the first {lines.Count} shown"
+            List<(DebugSite Site, string Text)> printed = DebugNodes.Read(bytes, sites, out int total);
+            said = total > printed.Count
+                ? $"{total} prints last frame, the first {printed.Count} shown"
                 : $"{total} print{(total == 1 ? "" : "s")} last frame";
+            if (failed.Count > 0)
+                said = $"{failed.Count} check{(failed.Count == 1 ? "" : "s")} failing · {said}";
+            lines.AddRange(printed);
         }
 
         _summary.SetText(said);
@@ -74,22 +101,44 @@ internal sealed class OutputDock : IDisposable
             return;
         _signature = signature;
         _shown = lines;
-        Rebuild();
+        Show();
     }
 
-    private void Rebuild()
+    /// <summary>
+    /// Puts <see cref="_shown"/> on the rows, the failing checks in theirs (in the bad colour) and the prints in
+    /// theirs, made only when more are needed and hidden when fewer are: rows made again each refresh would flicker.
+    /// </summary>
+    private void Show()
     {
-        UiLayout.DeleteChildren(_list.Entity);
-        var place = new StringBuilder();
+        int checks = _shown.Count(line => line.Site.Check);
         for (int k = 0; k < _shown.Count; k++)
         {
-            (PrintSite site, string text) = _shown[k];
-            place.Clear().Append(site.Label[(site.Label.LastIndexOf('/') + 1)..]).Append(':').Append(site.Line);
-            UiNode row = _list.Row().Height(PlanRows.RowHeight).Gap(UiMetrics.Space.Sm).Cross(StackCrossAlignment.Center).Stretch();
-            row.Button(place.ToString(), UiType.Small).Height(PlanRows.RowHeight).Quiet()
-                .Tooltip("Open the print's line").With(UiCommand.Of(OutputDockCommand.PickLine, k));
-            row.Text(text, UiType.Small).Grow();
+            bool check = k < checks;
+            (List<Line> pool, int at) = check ? (_checkLines, k) : (_printLines, k - checks);
+            if (at == pool.Count)
+                pool.Add(Made(check ? _checkRows : _printRows, check));
+            (DebugSite site, string text) = _shown[k];
+            Line line = pool[at];
+            line.Row.Hidden(false);
+            line.Place.SetText($"{site.Label[(site.Label.LastIndexOf('/') + 1)..]}:{site.Line}").With(UiCommand.Of(OutputDockCommand.PickLine, k));
+            line.Words.SetText(text);
         }
+        for (int at = checks; at < _checkLines.Count; at++)
+            _checkLines[at].Row.Hidden(true);
+        for (int at = _shown.Count - checks; at < _printLines.Count; at++)
+            _printLines[at].Row.Hidden(true);
+    }
+
+    private static Line Made(UiNode list, bool check)
+    {
+        UiNode row = list.Row().Height(PlanRows.RowHeight).Gap(UiMetrics.Space.Sm).Cross(StackCrossAlignment.Center).Stretch();
+        // Sized for a long name: a text box is measured from what it holds when made.
+        UiNode place = row.Button("shade_and_more.slang:0000", UiType.Small).Height(PlanRows.RowHeight).Quiet().Align(TextAlign.Left)
+            .Tooltip("Open its line");
+        UiNode words = row.Text("", UiType.Small).Grow();
+        if (check)
+            words.BadText();
+        return new Line(row, place, words);
     }
 
     public void Dispose() => _presses.Dispose();

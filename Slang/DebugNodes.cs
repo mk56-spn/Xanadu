@@ -5,21 +5,31 @@ using System.Text.RegularExpressions;
 
 namespace Xanadu.Slang;
 
-/// <summary>A <c>print</c> call of a stack: the file label and line it stands on, its format, how many values it gives.</summary>
-public sealed record PrintSite(string Label, int Line, string Format, int Values);
+/// <summary>
+/// A <c>print</c> or <c>check</c> call of a stack: the file label and line it stands on, its format, how many values it
+/// gives, and whether it is a check.
+/// </summary>
+public sealed record DebugSite(string Label, int Line, string Format, int Values, bool Check);
+
+/// <summary>A check that failed last frame: its site, how many threads failed it, and the first one's words filled in.</summary>
+public sealed record FailedCheck(DebugSite Site, int Threads, string Text);
 
 /// <summary>
-/// <c>print("…", values…)</c> from the <c>debug</c> library (Docs/shader-ide.md "Compute debugging"). A shader has no
-/// strings, so the format never reaches the GPU: each call becomes <c>debugPrint(ring, site, debugArg(v)…)</c> writing
-/// its site number and its values' bits into a <c>[Reported]</c> ring, and the IDE reads the formats back from
-/// <see cref="Sites"/>, which numbers the calls in the same order. A pass at the start of <c>graph()</c> empties the
-/// ring each frame. Only the IDE asks for it (<see cref="Ask"/>); anywhere else, or without a graph, a call is
+/// <c>print("…", values…)</c> and <c>check(cond, "…", values…)</c> from the <c>debug</c> library (Docs/shader-ide.md
+/// "Compute debugging"). A shader has no strings, so the format never reaches the GPU: a print becomes
+/// <c>debugPrint(ring, site, debugArg(v)…)</c> writing its site number and its values' bits into a <c>[Reported]</c>
+/// ring, a check <c>debugCheck(checks, slot, cond, …)</c> counting the threads that fail it in its site's own slot, the
+/// first of them leaving its values. The IDE reads the formats back from <see cref="Sites"/>, which numbers the calls
+/// in the same order. A pass at the start of <c>graph()</c> empties both each frame. Only the IDE asks for it (<see cref="Ask"/>); anywhere else, or without a graph, a call is
 /// <c>debugSkip()</c>, its values not even evaluated. Lines stay put.
 /// </summary>
-public static partial class PrintNodes
+public static partial class DebugNodes
 {
     /// <summary>The ring the prints go to: <see cref="Head"/> words (the first counts the frame's prints), then records.</summary>
     public const string Ring = "xanaduPrints";
+
+    /// <summary>One <see cref="Stride"/>-word slot per site: the failing threads' count, then the first one's record.</summary>
+    public const string Checks = "xanaduChecks";
 
     /// <summary>The uniform the IDE appends to turn prints on.</summary>
     public const string On = "xanaduDebugOn";
@@ -29,13 +39,13 @@ public static partial class PrintNodes
 
     private const string ClearPass = "xanaduPrintsClear";
 
-    /// <summary><paramref name="source"/> with prints turned on (the IDE's compile).</summary>
+    /// <summary><paramref name="source"/> with prints and checks turned on (the IDE's compile).</summary>
     public static string Ask(string source) => source + $"\nuniform float4 {On};\n";
 
-    /// <summary>Every print call of <paramref name="source"/>, in the order <see cref="Lower"/> numbers them.</summary>
-    public static List<PrintSite> Sites(string source)
+    /// <summary>Every print and check call of <paramref name="source"/>, in the order <see cref="Lower"/> numbers them.</summary>
+    public static List<DebugSite> Sites(string source)
     {
-        var sites = new List<PrintSite>();
+        var sites = new List<DebugSite>();
         if (!Imports(source))
             return sites;
         foreach (Call call in Calls(source, BuildText.Blank(source)))
@@ -43,7 +53,7 @@ public static partial class PrintNodes
         return sites;
     }
 
-    /// <summary>Rewrites every print call of <paramref name="source"/>: into the ring when asked and the stack has a graph, else away.</summary>
+    /// <summary>Rewrites every print and check call of <paramref name="source"/>: into the ring when asked and the stack has a graph, else away.</summary>
     public static string Lower(string source)
     {
         if (!Imports(source))
@@ -63,7 +73,7 @@ public static partial class PrintNodes
         {
             lowered.Append(source, at, call.Start - at);
             string original = source[call.Start..call.End];
-            string replacement = on ? Printing(site++, call) : "debugSkip()";
+            string replacement = on ? Lowered(site++, call) : "debugSkip()";
             lowered.Append(replacement).Append('\n', Math.Max(0, Newlines(original) - Newlines(replacement)));
             at = call.End;
         }
@@ -76,12 +86,15 @@ public static partial class PrintNodes
         int brace = BuildText.Blank(text).IndexOf('{', Entry().Match(BuildText.Blank(text)).Index);
         return text[..(brace + 1)] + $" {ClearPass}();" + text[(brace + 1)..] + $$"""
 
-            #line 1 "print (generated)"
+            #line 1 "debug (generated)"
             [Reported] [Size({{Head + Most * Stride}})] List<uint> {{Ring}};
+            [Reported] [Size({{calls.Count * Stride}})] List<uint> {{Checks}};
             [Pass(1, over: 1)]
             void {{ClearPass}}(uint i)
             {
                 {{Ring}}[0] = 0u;
+                for (uint k = 0; k < {{calls.Count}}u; k++)
+                    {{Checks}}[k * {{Stride}}u] = 0u;
             }
 
             """;
@@ -91,9 +104,9 @@ public static partial class PrintNodes
     /// The frame's prints read from the ring's reported bytes, each as its site and its words with the values filled
     /// in; <paramref name="total"/> is how many the frame asked for, past <see cref="Most"/> too.
     /// </summary>
-    public static List<(PrintSite Site, string Text)> Read(ReadOnlySpan<byte> ring, IReadOnlyList<PrintSite> sites, out int total)
+    public static List<(DebugSite Site, string Text)> Read(ReadOnlySpan<byte> ring, IReadOnlyList<DebugSite> sites, out int total)
     {
-        var lines = new List<(PrintSite, string)>();
+        var lines = new List<(DebugSite, string)>();
         ReadOnlySpan<uint> words = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(ring);
         total = words.Length > 0 ? (int)Math.Min(words[0], int.MaxValue) : 0;
         int kept = Math.Min(total, Most);
@@ -102,13 +115,34 @@ public static partial class PrintNodes
             int at = Head + k * Stride;
             if (at + Stride > words.Length || words[at] >= sites.Count)
                 break;
-            PrintSite site = sites[(int)words[at]];
-            var values = new List<string>(MostValues);
-            for (int v = 0; v < site.Values; v++)
-                values.Add(Value((words[at + 1] >> (v * 8)) & 0xFF, words.Slice(at + 2 + v * 4, 4)));
-            lines.Add((site, Fill(site.Format, values)));
+            DebugSite site = sites[(int)words[at]];
+            lines.Add((site, Fill(site.Format, Values(site, words.Slice(at, Stride)))));
         }
         return lines;
+    }
+
+    /// <summary>The checks that failed in the frame the checks' reported bytes come from, in site order.</summary>
+    public static List<FailedCheck> ReadChecks(ReadOnlySpan<byte> checks, IReadOnlyList<DebugSite> sites)
+    {
+        var failed = new List<FailedCheck>();
+        ReadOnlySpan<uint> words = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(checks);
+        for (int k = 0; k < sites.Count; k++)
+        {
+            int at = k * Stride;
+            if (!sites[k].Check || at + Stride > words.Length || words[at] == 0)
+                continue;
+            failed.Add(new FailedCheck(sites[k], (int)Math.Min(words[at], int.MaxValue), Fill(sites[k].Format, Values(sites[k], words.Slice(at, Stride)))));
+        }
+        return failed;
+    }
+
+    /// <summary>A record's values as text: its descriptions in word 1, four words a value from word 2.</summary>
+    private static List<string> Values(DebugSite site, ReadOnlySpan<uint> record)
+    {
+        var values = new List<string>(MostValues);
+        for (int v = 0; v < site.Values; v++)
+            values.Add(Value((record[1] >> (v * 8)) & 0xFF, record.Slice(2 + v * 4, 4)));
+        return values;
     }
 
     /// <summary><paramref name="format"/> with each <c>{}</c> taking the next value; values left over follow, spaced.</summary>
@@ -150,15 +184,17 @@ public static partial class PrintNodes
         return parts > 1 ? text.Append(')').ToString() : text.ToString();
     }
 
-    private static string Printing(int site, Call call)
+    private static string Lowered(int site, Call call)
     {
-        var text = new StringBuilder($"debugPrint({Ring}, {site}u");
+        var text = new StringBuilder(call.Condition is { } condition
+            ? $"debugCheck({Checks}, {site * Stride}u, {condition}"
+            : $"debugPrint({Ring}, {site}u");
         foreach (string value in call.Values)
             text.Append(", debugArg(").Append(value).Append(')');
         return text.Append(')').ToString();
     }
 
-    private sealed record Call(int Start, int End, string Format, List<string> Values);
+    private sealed record Call(int Start, int End, string? Condition, string Format, List<string> Values);
 
     /// <summary>Each <c>print(</c> call: where it starts and ends, its format literal and its values' text.</summary>
     private static List<Call> Calls(string source, string code)
@@ -171,13 +207,17 @@ public static partial class PrintNodes
             if (close < 0)
                 continue;
             List<string> parts = Split(source, code, open + 1, close);
-            if (parts.Count == 0 || Literal().Match(parts[0].Trim()) is not { Success: true } literal)
-                throw new InvalidOperationException("print: the first thing a print takes is its words in quotes, \"like {} this\", then up to four values.");
-            string format = literal.Groups[1].Value;
-            List<string> values = parts[1..];
+            bool check = match.Groups["verb"].Value == "check";
+            string? condition = check && parts.Count > 0 ? parts[0] : null;
+            int words = check ? 1 : 0;
+            if (parts.Count <= words || Literal().Match(parts[words].Trim()) is not { Success: true } literal)
+                throw new InvalidOperationException(check
+                    ? "check: a check takes what must hold, then its words in quotes, \"like {} this\", then up to four values."
+                    : "print: the first thing a print takes is its words in quotes, \"like {} this\", then up to four values.");
+            List<string> values = parts[(words + 1)..];
             if (values.Count > MostValues)
-                throw new InvalidOperationException($"print: at most {MostValues} values a call, this one gives {values.Count}.");
-            calls.Add(new Call(match.Index, close + 1, format, values));
+                throw new InvalidOperationException($"{match.Groups["verb"].Value}: at most {MostValues} values a call, this one gives {values.Count}.");
+            calls.Add(new Call(match.Index, close + 1, condition, literal.Groups[1].Value, values));
         }
         return calls;
     }
@@ -247,7 +287,7 @@ public static partial class PrintNodes
     }
 
     /// <summary>The file label and line a call stands on, from the last <c>#line</c> mark before it.</summary>
-    private static PrintSite Place(string source, Call call)
+    private static DebugSite Place(string source, Call call)
     {
         string label = "";
         int line = 1, from = 0;
@@ -260,7 +300,7 @@ public static partial class PrintNodes
         for (int i = from; i < call.Start; i++)
             if (source[i] == '\n')
                 line++;
-        return new PrintSite(label, line, call.Format, call.Values.Count);
+        return new DebugSite(label, line, call.Format, call.Values.Count, call.Condition is not null);
     }
 
     private static int Newlines(string text) => text.Count(c => c == '\n');
@@ -270,7 +310,7 @@ public static partial class PrintNodes
     [GeneratedRegex(@"^\s*import\s+debug\s*;", RegexOptions.Multiline)]
     private static partial Regex DebugImport();
 
-    [GeneratedRegex(@"(?<![\w.])print\s*\(")]
+    [GeneratedRegex(@"(?<![\w.])(?<verb>print|check)\s*\(")]
     private static partial Regex Printed();
 
     [GeneratedRegex("""^"((?:[^"\\]|\\.)*)"$""")]

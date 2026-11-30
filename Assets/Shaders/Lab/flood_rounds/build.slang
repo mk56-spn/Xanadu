@@ -83,6 +83,7 @@ void spread(uint i)
             continue;
         uint slot;
         InterlockedAdd(book.ring[at ^ 1], 1, slot);
+        check(slot < CELLS, "ring {} overflows at slot {}", at ^ 1, slot);  // a problem on this line in the IDE while it fails
         rings[(at ^ 1) * CELLS + slot] = n.y * W + n.x;
     }
 }

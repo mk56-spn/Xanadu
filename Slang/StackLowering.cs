@@ -9,7 +9,7 @@ internal static class StackLowering
         lists = [];
         if (overlay)
             return PresentDraws.Lower(source);
-        source = TextLiterals.Lower(name, HostLiterals.Lower(name, PrintNodes.Lower(source), out lists));
+        source = TextLiterals.Lower(name, HostLiterals.Lower(name, DebugNodes.Lower(source), out lists));
         return WatchNodes.Lower(ProbeNodes.Lower(PresentDraws.Lower(BuildMeshEach.Lower(name, BuildEach.Lower(name, BuildSystems.Lower(name, source))))));
     }
 }

@@ -12,8 +12,25 @@ internal sealed class Tab(string label, string? path, TextBuffer buffer, TextHis
     /// <summary>The stack file it is, by name; null for a single text or a library module.</summary>
     public string? File;
 
-    /// <summary>The last compile's problems and colour conversions on this text's own lines.</summary>
-    public List<SlangProblem> Problems = [];
+    /// <summary>
+    /// Every problem on this text's own lines: the GPU checks failing now (<see cref="Firing"/>), first as they are
+    /// errors of the running code, then the last compile's (<see cref="Compiled"/>). One list, made again when either changes, so the editor can tell it changed by reference.
+    /// </summary>
+    public List<SlangProblem> Problems { get; private set; } = [];
+
+    public List<SlangProblem> Compiled
+    {
+        get;
+        set => Problems = [.. Firing, .. field = value];
+    } = [];
+
+    public List<SlangProblem> Firing
+    {
+        get;
+        set => Problems = [.. field = value, .. Compiled];
+    } = [];
+
+    /// <summary>The colour conversions the last compile found on this text's own lines.</summary>
     public List<(ColourConversion Place, string Text)> Conversions = [];
     public readonly string? Path = path;
     public readonly TextBuffer Buffer = buffer;
