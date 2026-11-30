@@ -18,7 +18,8 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// An arrow for every way data goes: pass to the version it makes, version to the pass that reads it.
 /// Remade on every compile that changes it; pans and zooms, and fits itself to its box when remade. Under it a stack
 /// (<see cref="GraphUnderlay"/>) sends dots along the wires; a pass that breaks the item's pass, or runs a lot of
-/// threads, carries a flag.
+/// threads, carries a flag. A click on a box picks its pass or resource (<see cref="TakePick"/>); the plan's pick lights
+/// every box of its name (<see cref="Light"/>), each version of a resource.
 /// </summary>
 internal sealed class StackGraphView
 {
@@ -46,12 +47,40 @@ internal sealed class StackGraphView
     private string _shown = "", _shape = "";
     private bool _fit;
 
+    /// <summary>The pass or resource each box stands for, by its id.</summary>
+    private readonly Dictionary<int, string> _names = [];
+    private int? _clicked;
+    private (string? Name, string Shown) _lit;
+
     public UiNode Node => _node;
 
     public StackGraphView(UiNode parent)
     {
         _node = parent.Board(_board).Grow().Tag<ReadOnly>().Hidden();
+        _node.Entity.AddSignalHandler<BoardPicked>(signal => _clicked = signal.Event.Box);
         _underlay = new GraphUnderlay(_board);
+    }
+
+    /// <summary>Whether a box was clicked since last asked, and the name of what it stands for (null: empty board).</summary>
+    public bool TakePick(out string? name)
+    {
+        name = _clicked is { } box ? _names.GetValueOrDefault(box) : null;
+        bool clicked = _clicked is not null;
+        _clicked = null;
+        return clicked;
+    }
+
+    /// <summary>Selects every box standing for <paramref name="name"/> (none for null); kept across remakes.</summary>
+    public void Light(string? name)
+    {
+        if (_lit == (name, _shown) || _node.Entity.IsNull)
+            return;
+        _lit = (name, _shown);
+        BoardState state = _node.Entity.GetComponent<UiBoard>().State;
+        state.Selected.Clear();
+        foreach ((int box, string named) in _names)
+            if (named == name)
+                state.Selected.Add(box);
     }
 
     /// <summary>The compile and the tuned values the shown graph was worked out from.</summary>
@@ -83,6 +112,7 @@ internal sealed class StackGraphView
         _board.Boxes.Clear();
         _board.Links.Clear();
         _board.NextId = 1;
+        _names.Clear();
         _underlay.Rebuilt();
 
         (int[] passColumn, (int Resource, int Column)[] versions, List<Wire> wires) = Versions(graph);
@@ -108,12 +138,14 @@ internal sealed class StackGraphView
                     GraphPass pass = graph.Passes[index];
                     BoardBox box = _board.Add(rect, Title(pass), Category(pass), Kind(pass), Value(pass));
                     passes[index] = box.Id;
+                    _names[box.Id] = pass.Name;
                     (box.Flag, box.FlagTone) = Flag(pass);
                 }
                 else
                 {
                     GraphResource resource = graph.Resources[versions[index].Resource];
                     boxes[index] = _board.Add(rect, resource.Name, Category(resource), Kind(resource), Value(resource)).Id;
+                    _names[boxes[index]] = resource.Name;
                 }
             }
         }

@@ -9,17 +9,22 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// <summary>
 /// The INSPECTOR: what the selected pass or resource of the plan is. A resource shows its kind, size and life, the
 /// passes that write it and the ones that read it; a pass shows what it is and runs, and what it writes and reads.
-/// Every pass or resource named is a row that selects it. Hidden while nothing is selected.
+/// Every pass or resource named is a row that selects it. Hidden while nothing is selected; no taller than
+/// <see cref="MostHeight"/>, scrolling past it, so a long list never pushes the panels under it away.
 /// </summary>
 internal sealed class PlanInspector
 {
-    private readonly UiNode _column;
+    private const float MostHeight = 320;
+
+    private readonly UiNode _view, _column;
     private int _shown = -1;
 
     public PlanInspector(UiNode slot)
     {
-        _column = slot.Column().Pad(UiMetrics.Space.Sm).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Stretch).Backing();
-        _column.Hidden();
+        _view = slot.Column().MaxHeight(MostHeight).Clip().Cross(StackCrossAlignment.Stretch).Main(StackMainAlignment.Start)
+            .With(new ScrollOffset()).Backing();
+        _column = _view.Column().Pad(UiMetrics.Space.Sm).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Stretch);
+        _view.Hidden();
     }
 
     public void Show(StackPlan plan)
@@ -29,9 +34,11 @@ internal sealed class PlanInspector
         _shown = plan.Version;
         UiLayout.DeleteChildren(_column.Entity);
         Entity picked = plan.Picked;
-        _column.Hidden(picked.IsNull);
+        _view.Hidden(picked.IsNull);
         if (picked.IsNull)
             return;
+
+        _view.Entity.GetComponent<ScrollOffset>().Value = 0;
 
         PlanRows.Heading(_column, "INSPECTOR");
         _column.Text(picked.GetComponent<Name>().Value, UiType.Label).AccentText();

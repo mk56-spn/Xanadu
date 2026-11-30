@@ -144,6 +144,35 @@ internal sealed partial class ShaderCodeEditor
         return true;
     }
 
+    /// <summary>Opens the stack's file declaring <paramref name="name"/> on its declaration, with the keys; false when none does.</summary>
+    public bool ShowDeclaration(string name)
+    {
+        if (StackTexts.Declared(_files, name) is not (Tab tab, int line, int column))
+            return false;
+        OpenFile(tab);
+        Main.Buffer.Place(line, column);
+        Focus();
+        return true;
+    }
+
+    private (TextBuffer Buffer, int Version, int Line) _caretRead;
+    private string? _caretName;
+
+    /// <summary>The name of the top declaration the caret is in, in the stack's file with the keys; null outside one.</summary>
+    public string? CaretDeclaration
+    {
+        get
+        {
+            TextBuffer buffer = Focused.Shown.Buffer;
+            if (_caretRead != (buffer, buffer.Version, buffer.Line))
+            {
+                _caretRead = (buffer, buffer.Version, buffer.Line);
+                _caretName = _files.Exists(file => file.Buffer == buffer) ? SlangOutline.At(SlangOutline.Find(buffer.Text), buffer.Line)?.Name : null;
+            }
+            return _caretName;
+        }
+    }
+
     /// <summary>The stack's files other than <paramref name="shown"/>, as they are now.</summary>
     public IEnumerable<string> OtherFiles(TextBuffer shown) => _files.Where(file => file.Buffer != shown).Select(file => file.Buffer.Text);
 

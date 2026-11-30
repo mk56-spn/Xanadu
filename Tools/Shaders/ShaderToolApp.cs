@@ -121,7 +121,7 @@ internal sealed class ShaderToolApp : HostApp
         _code.Update(delta, time, Inputs);
         if (PlanPanels.TakeStartOpen())
             _ui.ShowLeft(ToolCommand.Resources);
-        _plan.Show(_code.Plan);
+        _plan.Show(_code);
         ShowChanges();
         _explorer.Show(_shelf.Places, _shelf[_picked].Path, _code.FileLooks, _code.OpenFileName,
             _shelf.Unsaved.Keys.Select(file => file.Path).ToHashSet());

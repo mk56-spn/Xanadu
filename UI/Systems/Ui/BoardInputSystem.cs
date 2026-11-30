@@ -21,8 +21,9 @@ namespace Xanadu.Ui.Systems.Ui;
 /// Delete removes what is selected, 1 to 9 colour the selection, Ctrl+Z and Ctrl+Y
 /// (or Ctrl+Shift+Z) undo and redo. Dragging empty board, or with the middle or
 /// right button anywhere, pans; the wheel zooms about the pointer. Keys go to the
-/// board the last press landed on. A <see cref="ReadOnly"/> board only pans and
-/// zooms: a press anywhere on it pans, nothing is selected.
+/// board the last press landed on. A <see cref="ReadOnly"/> board only pans, zooms and
+/// picks: a drag anywhere on it pans, a click selects the box under it (or nothing) and
+/// says so with <see cref="BoardPicked"/>.
 /// </summary>
 public sealed partial class BoardInputSystem(IPointerInputSource pointer, IKeyboardState keyboard, IWheelSource? wheel = null)
     : QuerySystem<UiBoard>
@@ -169,10 +170,10 @@ public sealed partial class BoardInputSystem(IPointerInputSource pointer, IKeybo
         state.LastClickAt = input.Position;
 
         BoardBox? under = board.At(point);
-        // Read-only: nothing on it can be moved, so nothing is selected; a press anywhere pans.
+        // Read-only: nothing on it can be moved; a press anywhere pans, or picks if let go where it was.
         if (entity.Tags.Has<ReadOnly>())
         {
-            Begin(state, BoardGestureKind.Pan, input.Position);
+            Begin(state, BoardGestureKind.Pick, input.Position);
             return;
         }
 
@@ -267,10 +268,12 @@ public sealed partial class BoardInputSystem(IPointerInputSource pointer, IKeybo
 
     private static int LastCategory(Board board) => board.Boxes.Count > 0 ? board.Boxes[^1].Category : 0;
 
+    /// <summary>Selects one box alone; 0 selects nothing.</summary>
     private static void Select(BoardState state, int id)
     {
         state.Selected.Clear();
-        state.Selected.Add(id);
+        if (id != 0)
+            state.Selected.Add(id);
         state.SelectedLink = null;
     }
 
@@ -284,7 +287,7 @@ public sealed partial class BoardInputSystem(IPointerInputSource pointer, IKeybo
         Vector2 moved = (screen - state.PressScreen) / state.Zoom;
         switch (state.Gesture)
         {
-            case BoardGestureKind.Pan:
+            case BoardGestureKind.Pan or BoardGestureKind.Pick:
                 state.Pan = state.PanAtPress - moved;
                 break;
 
@@ -323,6 +326,11 @@ public sealed partial class BoardInputSystem(IPointerInputSource pointer, IKeybo
             _ => false,
         };
 
+        if (kind == BoardGestureKind.Pick && !state.Dragged)
+        {
+            Select(state, board.At(state.ToBoard(screen))?.Id ?? 0);
+            entity.EmitSignal(new BoardPicked(state.Selected.FirstOrDefault()));
+        }
         if (changed)
             Commit(entity, ref ui);
         else if (state.Editing == 0)

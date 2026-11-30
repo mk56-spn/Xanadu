@@ -38,7 +38,8 @@ public sealed class BoardInputSystemTests : EcsSystemTest
         _entity = Store.CreateEntity(
             new Rectangle(new Rect2(0, 0, 800, 600)),
             new Position(Vector2.Zero),
-            new UiBoard(_board));
+            new UiBoard(_board),
+            new Laid(new Rect2(0, 0, 800, 600), Vector2.Zero));
         _entity.OnBoardChanged(_ => _changes++);
         _changes = 0;
     }
@@ -83,7 +84,7 @@ public sealed class BoardInputSystemTests : EcsSystemTest
     }
 
     [Test]
-    public void AReadOnlyBoardPansButSelectsAndEditsNothing()
+    public void AReadOnlyBoardPansButMovesAndEditsNothing()
     {
         _entity.AddTag<ReadOnly>();
         BoardBox box = _board.Add(new Rect2(100, 100, 100, 60), "trace");
@@ -92,12 +93,30 @@ public sealed class BoardInputSystemTests : EcsSystemTest
         Drag(new Vector2(150, 130), new Vector2(300, 300));
         Click(new Vector2(500, 400));
         Click(new Vector2(500, 400));
-        Click(new Vector2(150, 130));
         Tap(Key.Delete);
 
         Assert.That(box.Rect.Position, Is.EqualTo(new Vector2(100, 100)));
+        Assert.That(_entity.GetComponent<UiBoard>().State.Pan, Is.Not.EqualTo(Vector2.Zero));
         Assert.That(_board.Boxes, Has.Count.EqualTo(1));
+        Assert.That(_changes, Is.Zero);
+    }
+
+    [Test]
+    public void AClickOnAReadOnlyBoardPicksTheBoxUnderIt()
+    {
+        _entity.AddTag<ReadOnly>();
+        BoardBox box = _board.Add(new Rect2(100, 100, 100, 60), "trace");
+        var picked = new List<int>();
+        _entity.AddSignalHandler<BoardPicked>(signal => picked.Add(signal.Event.Box));
+        Frame();
+
+        Click(new Vector2(150, 130));
+        Assert.That(_entity.GetComponent<UiBoard>().State.Selected, Is.EquivalentTo(new[] { box.Id }));
+        Click(new Vector2(500, 400));
         Assert.That(_entity.GetComponent<UiBoard>().State.Selected, Is.Empty);
+        Drag(new Vector2(150, 130), new Vector2(300, 300));
+
+        Assert.That(picked, Is.EqualTo(new[] { box.Id, 0 }));
         Assert.That(_changes, Is.Zero);
     }
 

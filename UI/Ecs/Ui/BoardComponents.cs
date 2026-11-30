@@ -30,7 +30,13 @@ public enum BoardGestureKind
     Move,
     Resize,
     Link,
+
+    /// <summary>A press on a read-only board: let go where it was, it selects the box under it; dragged, it pans.</summary>
+    Pick,
 }
+
+/// <summary>A click on a read-only board, emitted on the board's entity: the box it selected, or 0 off every box.</summary>
+public readonly record struct BoardPicked(int Box);
 
 /// <summary>A board's view, selection, gesture and history, kept by its systems.</summary>
 public sealed class BoardState

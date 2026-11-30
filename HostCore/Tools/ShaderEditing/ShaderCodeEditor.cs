@@ -140,6 +140,9 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     /// <summary>The last good compile's passes and resources as entities, and which one is selected.</summary>
     public StackPlan Plan { get; }
 
+    /// <summary>The GRAPH board: the plan as boxes, sharing its selection.</summary>
+    public StackGraphView Board => _graph;
+
     /// <summary>Ctrl+S on the shader's own text: the owner saves the stack. Without a handler the key does nothing.</summary>
     public void SaveShader() => SaveRequested?.Invoke();
 

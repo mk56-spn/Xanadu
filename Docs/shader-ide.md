@@ -426,10 +426,17 @@ compute stack's column starts with PROBLEMS.
   `PlanRows` (`PlanCommand.Pick` + `Subject`), owned by `PlanPanels` (picks heard in the press, applied in the tick).
   `--resources[=name]` opens the panel and picks a thing.
 
-**Stage B, left:** selection shared with the code (caret into a pass selects it; picking puts the caret on its
-declaration: passes need a source place from the plan) and with the GRAPH board; the INSPECTOR has no height cap yet
-(a long list pushes the problems down); stack kind tags (`DrawsImages`, `ComputeOnly`, `Hosted` from
-`BuildBuffer.Host`) on a stack entity, waiting on stacks becoming entities (stage A, left).
+**Stage B, shared selection** (seen 11-30, `--open=Lab/flood_rounds --resources=spread --graph`, and `--resources
+--caret=53:4`): `SlangOutline` (Slang/) lists a file's top declarations with their line spans; go to definition
+(`StackTexts`) uses it too. Picking a plan row or a GRAPH box puts the caret on its declaration
+(`ShaderCodeEditor.ShowDeclaration`); the caret moving into a pass or resource's declaration picks it
+(`CaretDeclaration`, read by `PlanPanels`); the board lights every box of the pick (a resource's versions too). The
+board learned to pick: a click on a read-only board selects the box under it and emits `BoardPicked` (a drag still
+pans). The INSPECTOR stops at 320 px and scrolls.
+
+**Stage B, left:** stack kind tags (`DrawsImages`, `ComputeOnly`, `Hosted` from `BuildBuffer.Host`) on a stack
+entity, waiting on stacks becoming entities (stage A, left). Library passes (sort, bvh) have no declaration in the
+stack's files, so picking one leaves the caret where it is; opening the library module there is the obvious next bit.
 
 **SPIR-V view** (seen 11-30, `--open=Lab/flood_rounds --spirv`): the header's SPIR-V button opens a read-only tab
 (`Tab.Generated`) with every stage of the last good compile disassembled (`Slang/SpirvText.cs`: SPIRV-Tools through

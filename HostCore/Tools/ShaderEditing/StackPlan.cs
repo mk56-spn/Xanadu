@@ -107,6 +107,9 @@ internal sealed class StackPlan(EntityStore entities) : IDisposable
         Version = ++_versions;
     }
 
+    /// <summary>The pass or resource of that name; a null entity when the plan has none.</summary>
+    public Entity Named(string name) => Root.ChildEntities.FirstOrDefault(child => child.GetComponent<Name>().Value == name);
+
     /// <summary>The graph's resource an entity stands for, by name; null when it isn't one.</summary>
     public GraphResource? ResourceOf(Entity thing) =>
         thing.Tags.HasAny(Kinds) ? Shown?.Resources.FirstOrDefault(resource => resource.Name == thing.GetComponent<Name>().Value) : null;

@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.RegularExpressions;
 using Xanadu.Slang;
 using Xanadu.Ui.Editing;
 
@@ -55,7 +54,7 @@ internal static class StackTexts
             to++;
         foreach (Tab tab in files.Where(file => file.Buffer != buffer))
         {
-            if (to > from && Declaration(tab.Buffer.Lines, line[from..to]) is { } at)
+            if (to > from && Declaration(tab.Buffer.Text, line[from..to]) is { } at)
                 return (tab, at.Line, at.Column);
         }
 
@@ -69,19 +68,19 @@ internal static class StackTexts
     public static IReadOnlyList<string> With(IReadOnlyList<string> lines, Func<IEnumerable<string>>? others) =>
         others is null ? lines : [.. lines, .. others().SelectMany(text => text.ReplaceLineEndings("\n").Split('\n'))];
 
-    /// <summary>
-    /// Where a text declares <paramref name="name"/> at its top: a type, a function, a list or a constant (an unindented
-    /// line naming it after its type). Line and column from 0; null when it doesn't.
-    /// </summary>
-    public static (int Line, int Column)? Declaration(IReadOnlyList<string> lines, string name)
+    /// <summary>Where the stack's texts first declare <paramref name="name"/> at their top; null when none does.</summary>
+    public static (Tab Tab, int Line, int Column)? Declared(List<Tab> files, string name)
     {
-        var declared = new Regex($@"^(?:\[[^\n]*?\]\s*)?(?:[A-Za-z_][\w<>,]*\s+)+(?<name>{Regex.Escape(name)})\b");
-        for (int i = 0; i < lines.Count; i++)
+        foreach (Tab tab in files)
         {
-            if (declared.Match(lines[i]) is { Success: true } found && !lines[i].StartsWith("return", StringComparison.Ordinal))
-                return (i, found.Groups["name"].Index);
+            if (Declaration(tab.Buffer.Text, name) is { } at)
+                return (tab, at.Line, at.Column);
         }
 
         return null;
     }
+
+    /// <summary>Where a text declares <paramref name="name"/> at its top (<see cref="SlangOutline"/>); line and column from 0, null when it doesn't.</summary>
+    private static (int Line, int Column)? Declaration(string text, string name) =>
+        SlangOutline.Find(text).Find(entry => entry.Name == name) is { Name: not null } found ? (found.Line, found.Column) : null;
 }
