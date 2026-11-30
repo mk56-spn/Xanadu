@@ -38,8 +38,8 @@ internal sealed partial class ShaderCodeEditor
         return FillPreview ?? _expand?.Follow(slot) ?? slot;
     }
 
-    /// <summary>The stack's name, as its files' labels carry it; null while editing one text.</summary>
-    private string? _stack;
+    /// <summary>The stack's name, as its files' labels carry it.</summary>
+    private string _stack;
 
     /// <summary>The shader's texts by name: the one text, or each of the stack's files.</summary>
     private readonly List<Tab> _files = [];
@@ -66,16 +66,11 @@ internal sealed partial class ShaderCodeEditor
         ?? files.FirstOrDefault(file => ShaderStack.RolesOf(file.Text).Contains(StackRole.Shade))
         ?? files[0];
 
-    /// <summary>A text for each file; the open one uses the editor's own buffer.</summary>
-    private void MakeFiles(IReadOnlyList<StackFile> files, StackFile open, TextBuffer buffer, TextHistory history)
+    /// <summary>A text for each file, in name order.</summary>
+    private void MakeFiles(IReadOnlyList<StackFile> files)
     {
         foreach (StackFile file in files.OrderBy(file => file.Name, StringComparer.Ordinal))
-        {
-            Tab tab = ReferenceEquals(file, open) ? NewFile(file, buffer, history) : NewFile(file);
-            _files.Add(tab);
-            if (ReferenceEquals(file, open))
-                _tabs.Add(tab);
-        }
+            _files.Add(NewFile(file));
     }
 
     /// <summary>
@@ -87,64 +82,37 @@ internal sealed partial class ShaderCodeEditor
     {
         if (files.Count == 0)
             files = [ShaderStack.NewStack()];
-        Leave();
         _stack = stack;
-        _tabs.RemoveRange(1, _tabs.Count - 1);
-        _open = 0;
         _files.Clear();
-        StackFile first = FirstOpen(files);
-        foreach (StackFile file in files.OrderBy(file => file.Name, StringComparer.Ordinal))
-        {
-            Tab tab = NewFile(file);
-            _files.Add(tab);
-            if (ReferenceEquals(file, first))
-                _tabs[0] = tab;
-        }
-
-        Load(Main);
+        MakeFiles(files);
+        _groups.Reset(_files.Find(file => file.File == FirstOpen(files).Name) ?? _files[0]);
         _global = [];
         _loading = true;
         Changed();
         ListProblems();
     }
 
-    private Tab NewFile(StackFile file)
+    private static Tab NewFile(StackFile file)
     {
         var buffer = new TextBuffer();
         buffer.Load(file.Text);
-        return NewFile(file, buffer, new TextHistory(buffer));
+        return new Tab(file.Name, null, buffer, new TextHistory(buffer), "") { File = file.Name };
     }
 
-    private Tab NewFile(StackFile file, TextBuffer buffer, TextHistory history) =>
-        _stack is null
-            ? new Tab(_view.Label, null, buffer, history, "")
-            : new Tab(file.Name, null, buffer, history, "") { File = file.Name };
-
     /// <summary>The label Slang's errors carry for a text's own lines.</summary>
-    private string LabelOf(Tab tab) => _stack is null ? _view.Label : ShaderStack.Label(_stack, tab.File!);
+    private string LabelOf(Tab tab) => ShaderStack.Label(_stack, tab.File!);
 
     /// <summary>The texts as one, as the compile reads them, and where each one is in it.</summary>
     private (string Text, List<Placed> Places) Joined() => StackTexts.Join(_stack, _files, Files, LabelOf);
 
     private static (Tab Tab, int Line)? Unjoin(List<Placed> places, int line) => StackTexts.Unjoin(places, line);
 
-    /// <summary>Puts a text in the first tab and shows it.</summary>
+    /// <summary>Puts a text in the first tab of the view with the keys, or shows the view that has it already.</summary>
     private void OpenFile(Tab tab)
     {
-        if (_open == 0)
-        {
-            if (Main == tab)
-                return;
-            Leave();
-            _tabs[0] = tab;
-            Load(tab);
-        }
-        else
-        {
-            _tabs[0] = tab;
-            Show(0);
-        }
-
+        if (_groups.Showing(tab) is { } showing)
+            _groups.Focused = showing;
+        Focused.OpenFile(tab);
         ListProblems();
     }
 
@@ -166,33 +134,34 @@ internal sealed partial class ShaderCodeEditor
     /// <summary>The stack's files beside the code; none for one text.</summary>
     private readonly FileColumn? _fileColumn;
 
-    /// <summary>Opens the other file declaring the name at the caret, on its declaration; false when none does.</summary>
-    private bool GoToStackFile(TextBuffer buffer)
+    /// <summary>Opens the other file declaring the name at <paramref name="group"/>'s caret, on its declaration; false when none does.</summary>
+    public bool GoToStackFile(EditorGroup group, TextBuffer buffer)
     {
         if (StackTexts.Elsewhere(_files, buffer) is not (Tab tab, int line, int column))
             return false;
+        _groups.Focused = group;
         OpenFile(tab);
         Main.Buffer.Place(line, column);
         return true;
     }
 
-    /// <summary>The stack's files other than the one in the editor, as they are now.</summary>
-    private IEnumerable<string> OtherFiles() => _files.Where(file => file.Buffer != _editor.GetComponent<TextEditor>().Buffer).Select(file => file.Buffer.Text);
+    /// <summary>The stack's files other than <paramref name="shown"/>, as they are now.</summary>
+    public IEnumerable<string> OtherFiles(TextBuffer shown) => _files.Where(file => file.Buffer != shown).Select(file => file.Buffer.Text);
 
     private HashSet<StackRole> Roles() => [.. _files.SelectMany(file => ShaderStack.RolesOf(file.Buffer.Text))];
 
     /// <summary>Puts up the kinds of file to add, over the code; the code lets go of the keys meanwhile.</summary>
     private void ShowPresets()
     {
-        _presets ??= new FilePresets(_editor.Store);
-        _presets.Show(UiLayout.Box(_code.Entity), Roles());
-        _editor.RemoveTag<TextEditorFocused>();
+        _presets ??= new FilePresets(_entities);
+        _presets.Show(UiLayout.Box(Focused.Code.Entity), Roles());
+        Focused.Editor.RemoveTag<TextEditorFocused>();
     }
 
     /// <summary>The preset list's answer, every frame it is up: a kind picked adds its file; Escape or CANCEL lets it go.</summary>
     private void FollowPresets(MoonWorks.Input.Inputs? inputs)
     {
-        if (FilePresets.StartOpen && UiLayout.Box(_code.Entity).Size.X > 0)
+        if (FilePresets.StartOpen && UiLayout.Box(Focused.Code.Entity).Size.X > 0)
         {
             FilePresets.StartOpen = false;
             ShowPresets();
@@ -218,7 +187,7 @@ internal sealed partial class ShaderCodeEditor
         Changed();
         OpenFile(tab);
         _fileStrip?.Rename(name);
-        _editor.RemoveTag<TextEditorFocused>();
+        Focused.Editor.RemoveTag<TextEditorFocused>();
     }
 
     /// <summary>Asks, then takes a file out of the stack, opening another.</summary>
@@ -226,15 +195,15 @@ internal sealed partial class ShaderCodeEditor
     {
         if (_files.Find(file => file.File == name) is not { } gone || _files.Count <= 1)
             return;
-        _strip.Question = new EditorQuestion($"Remove {name}?", "Its code goes from the stack; saving deletes the file.", "REMOVE", () =>
+        Focused.Ask(new EditorQuestion($"Remove {name}?", "Its code goes from the stack; saving deletes the file.", "REMOVE", () =>
         {
-            if (Main == gone)
-                OpenFile(_files.First(file => file != gone));
+            foreach (EditorGroup group in _groups.All.Where(group => group.Main == gone))
+                group.OpenFile(_files.First(file => file != gone));
             _files.Remove(gone);
             Changed();
             ListProblems();
             Focus();
-        });
+        }));
     }
 
     /// <summary>Gives a file the name typed for it (<c>.slang</c> added), when it is a free, plain one.</summary>
@@ -315,9 +284,9 @@ internal sealed partial class ShaderCodeEditor
     }
 
     /// <summary>The first fix of a problem on the caret's line of the open file; false when it has none.</summary>
-    private bool FixAtCaret()
+    public bool FixAtCaret()
     {
-        for (int i = 0; _open == 0 && i < _shownProblems.Count; i++)
+        for (int i = 0; Focused.OnMain && i < _shownProblems.Count; i++)
         {
             SlangProblem problem = _shownProblems[i];
             if (_listed[i] == Main && problem.Line == Main.Buffer.Line + 1 && Fixes.For(problem, Main.Buffer) is [var first, ..])
@@ -381,7 +350,7 @@ internal sealed partial class ShaderCodeEditor
                 return true;
             case FilePress.Rename:
                 _fileStrip.Rename(name);
-                _editor.RemoveTag<TextEditorFocused>();
+                Focused.Editor.RemoveTag<TextEditorFocused>();
                 return true;
             case FilePress.Remove:
                 RemoveFile(name);

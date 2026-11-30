@@ -19,7 +19,6 @@ internal sealed partial class ShaderCodeEditor
         (string joined, List<Placed> places) = Joined();
         string? stack = _stack;
         List<StackFile> files = Files;
-        Compiling?.Invoke(joined);
 
         if (!_everCompiled)
             (_status, _statusColour) = ("compiling…", UiRole.TextMuted);

@@ -26,13 +26,17 @@ internal sealed record EditorQuestion(string Title, string Message, string Yes, 
 /// </summary>
 internal sealed class EditorTabs : IDisposable
 {
-    private enum TabCommand { Show, Close, Yes, No }
+    private enum TabCommand { Show, Close, Yes, No, Split, CloseGroup }
+
+    /// <summary>What <see cref="TakeTab"/> says for SPLIT, and for the group's CLOSE.</summary>
+    public const int SplitTab = -1, CloseGroup = -2;
+
 
     public const float Height = 28;
     private const float Cross = 20;
 
     private readonly UiNode _layer;
-    private readonly bool _alone;
+    private readonly bool _alone, _closes;
     private readonly UiNode _strip;
     private readonly UiNode _scrim;
     private readonly UiNode _dialog;
@@ -47,10 +51,11 @@ internal sealed class EditorTabs : IDisposable
     private EditorQuestion? _question;
 
     /// <param name="column">The code's column: the strip is its first row.</param>
-    /// <param name="alone">Whether the strip shows while it holds only the shader's own tab.</param>
-    public EditorTabs(EntityStore entities, UiNode column, bool alone)
+    /// <param name="alone">Whether the strip shows while it holds only the shader's own tab; it then ends with SPLIT.</param>
+    /// <param name="closes">Whether it ends with CLOSE, taking its group away.</param>
+    public EditorTabs(EntityStore entities, UiNode column, bool alone, bool closes = false)
     {
-        _alone = alone;
+        (_alone, _closes) = (alone, closes);
         _layer = UiNode.Layer(entities, default, UiLayers.ShaderEditorValues, null, UiStage.Full).Theme(UiThemes.Tools);
         _strip = column.Row().Height(Height).Gap(1).Cross(StackCrossAlignment.Stretch).Fill(column.Roles.Inset);
 
@@ -67,6 +72,8 @@ internal sealed class EditorTabs : IDisposable
                 return;
             if (command is TabCommand.Yes or TabCommand.No)
                 _answered = command == TabCommand.Yes;
+            else if (command is TabCommand.Split or TabCommand.CloseGroup)
+                _tabPressed = (command == TabCommand.Split ? SplitTab : CloseGroup, false);
             else
                 _tabPressed = (press.Arg, command == TabCommand.Close);
         });
@@ -103,9 +110,12 @@ internal sealed class EditorTabs : IDisposable
         }
     }
 
+    /// <summary>Whether SPLIT is offered: there is room for another view.</summary>
+    public bool Splits { get; set; } = true;
+
     public void Draw(IReadOnlyList<TabLook> tabs, int open)
     {
-        string shown = open + "|" + string.Join("|", tabs.Select(tab => $"{tab.Label}:{tab.Dirty}:{tab.ReadOnly}:{tab.Closes}"));
+        string shown = $"{open}|{Splits}|" + string.Join("|", tabs.Select(tab => $"{tab.Label}:{tab.Dirty}:{tab.ReadOnly}:{tab.Closes}"));
         if (shown == _shown)
             return;
         _shown = shown;
@@ -123,8 +133,13 @@ internal sealed class EditorTabs : IDisposable
                 _strip.Button("×", UiType.Small).Quiet().Size(Cross, Height).Tooltip("Close this tab").With(Command(TabCommand.Close, i));
         }
 
-        if (open >= 0 && open < tabs.Count && tabs[open].ReadOnly)
-            _strip.Text("read-only library · type to unlock", UiType.Small, align: TextAlign.Right).DimText().Grow().Fit();
+        bool readOnly = open >= 0 && open < tabs.Count && tabs[open].ReadOnly;
+        _strip.Text(readOnly ? "read-only library · type to unlock" : "", UiType.Small, align: TextAlign.Right).DimText().Grow().Fit();
+        if (_alone && Splits)
+            _strip.Button("SPLIT", UiType.Small).Quiet().Height(Height).Tooltip("Another view of the code beside this one (Ctrl+\\)")
+                .With(Command(TabCommand.Split));
+        if (_closes)
+            _strip.Button("CLOSE", UiType.Small).Quiet().Height(Height).Tooltip("Close this view").With(Command(TabCommand.CloseGroup));
     }
 
     /// <summary>The tab pressed since the last call, and whether on its cross; null for none.</summary>

@@ -1,0 +1,327 @@
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Friflo.Engine.ECS;
+using Xanadu.Rendering;
+using Xanadu.Slang;
+using Xanadu.Ui.Ecs.Ui;
+using Xanadu.Ui.Editing;
+using Xanadu.Ui.Systems;
+using Xanadu.Ui.Systems.Canvas;
+
+namespace Xanadu.Host.Tools.ShaderEditing;
+
+/// <summary>
+/// One view of the code in a session (<see cref="ShaderCodeEditor"/>): a UI text editor, the strip of its open
+/// texts over it, and its completion list, hover box, right-click menu and question box. Its first tab is always a
+/// text of the shader (the one text, or one of the stack's files); the tabs after it are library modules gone to
+/// (F12, Ctrl+click), read-only until the first try at an edit is answered yes. A session has one group, or two side
+/// by side; the texts are the session's, so a file open in both is one text.
+/// </summary>
+internal sealed class EditorGroup : IDisposable
+{
+    private readonly ShaderCodeEditor _session;
+    private readonly UiNode _column, _code;
+    private readonly Entity _editor;
+    private readonly SlangEditorHost _host;
+    private readonly EditorTabs _strip;
+    private readonly CompletionPopup _popup;
+    private readonly HoverPopup _hover;
+
+    /// <summary>The open texts: the shader's own first, then library modules.</summary>
+    private readonly List<Tab> _tabs = [];
+    private int _open;
+    private LibraryPlace? _goTo;
+
+    /// <param name="row">The row of groups it is a column of.</param>
+    /// <param name="parent">The canvas item its code and boxes draw under.</param>
+    /// <param name="alone">Whether its tab strip shows with only the shader's own tab (and offers SPLIT and CLOSE).</param>
+    public EditorGroup(ShaderCodeEditor session, EntityStore entities, UiNode row, Handle parent, Tab first, SlangHints hints,
+        SlangColours colours, bool alone, bool closes)
+    {
+        _session = session;
+        _column = row.Column().Grow().Cross(StackCrossAlignment.Stretch);
+        _strip = new EditorTabs(entities, _column, alone, closes);
+        _code = _column.Column().Grow().With(new PointerAt());
+        _editor = TextEditors.Create(_code, parent, first.Buffer.Text);
+        ref TextEditor editor = ref _editor.GetComponent<TextEditor>();
+        editor.Buffer = first.Buffer;
+        editor.History = first.History;
+        _tabs.Add(first);
+
+        // Made after the code, so the boxes draw over it; the list over a hover box.
+        Rect2 code = UiLayout.Box(_code.Entity);
+        IRectCanvas canvas = HostPlatform.NewCanvas();
+        _hover = new HoverPopup(canvas, Child(parent), code) { Elsewhere = Others };
+        _popup = new CompletionPopup(canvas, Child(parent), code) { Elsewhere = Others };
+        _host = new SlangEditorHost(hints, colours, _popup) {
+            Save = Save, GoElsewhere = GoElsewhere, Elsewhere = Others,
+            EntryColours = ShaderStack.Roles.SelectMany(role => ShaderStack.Entries(role).Select(name => (name, role)))
+                .ToDictionary(entry => entry.name, entry => FileStrip.Colour(entry.role)),
+        };
+        CodeMenu.Attach(_editor, _host, Focus, session.FixAtCaret);
+    }
+
+    private static Handle Child(Handle parent)
+    {
+        Handle item = CanvasServer.Current.CreateItem();
+        CanvasServer.Current.SetParent(item, parent);
+        return item;
+    }
+
+    /// <summary>The stack's files other than the one shown here, for completion and hovers across files.</summary>
+    private IEnumerable<string> Others() => _session.OtherFiles(_editor.GetComponent<TextEditor>().Buffer);
+
+    /// <summary>Whether its strip offers SPLIT.</summary>
+    public bool Splits { set => _strip.Splits = value; }
+
+    /// <summary>Asks something over the code before it happens.</summary>
+    public void Ask(EditorQuestion question) => _strip.Question = question;
+
+    /// <summary>The shader's text in the first tab.</summary>
+    public Tab Main => _tabs[0];
+
+    /// <summary>Whether the first tab is the one shown (not a library module).</summary>
+    public bool OnMain => _open == 0;
+
+    /// <summary>The text shown now.</summary>
+    public Tab Shown => _tabs[_open];
+
+    public UiNode Column => _column;
+    public UiNode Code => _code;
+    public Entity Editor => _editor;
+    public SlangEditorHost Host => _host;
+    public TextEditorFrame Did => _editor.GetComponent<TextEditor>().Frame;
+    public bool Focused => _editor.Tags.Has<TextEditorFocused>();
+
+    /// <summary>Whether any of its tabs has edits not written to their module.</summary>
+    public IEnumerable<Tab> Tabs => _tabs;
+
+    /// <summary>Gives the code the keys.</summary>
+    public void Focus() => _editor.AddTag<TextEditorFocused>();
+
+    /// <summary>The name at the caret isn't declared in the open text: another of the stack's files, else the library's, opened next frame.</summary>
+    private bool GoElsewhere(TextBuffer buffer)
+    {
+        if (_session.GoToStackFile(this, buffer))
+            return true;
+        LibraryPlace? found = _session.Library.Find(buffer);
+        _goTo = found ?? _goTo;
+        return found is not null;
+    }
+
+    /// <summary>Puts a text of the shader in the first tab and shows it.</summary>
+    public void OpenFile(Tab tab)
+    {
+        if (_open == 0)
+        {
+            if (Main == tab)
+                return;
+            Leave();
+            _tabs[0] = tab;
+            Load(tab);
+        }
+        else
+        {
+            _tabs[0] = tab;
+            Show(0);
+        }
+    }
+
+    /// <summary>The session took its texts back for others (the docs' next step): only the first tab stays, on <paramref name="tab"/>.</summary>
+    public void Reset(Tab tab)
+    {
+        Leave();
+        _tabs.Clear();
+        _tabs.Add(tab);
+        _open = 0;
+        Load(tab);
+    }
+
+    /// <summary>Opens a library module in its tab (made the first time), the caret on the place, its line a third of the way down.</summary>
+    private void Open(LibraryPlace place)
+    {
+        int index = _tabs.FindIndex(tab => tab.Path == place.Path);
+        if (index < 0)
+        {
+            string? text = SlangShaders.LibraryModules().Find(m => m.Path == place.Path).Text;
+            if (text is null)
+                return;
+            var buffer = new TextBuffer();
+            buffer.Load(text);
+            string label = Path.GetRelativePath(SlangShaders.LibraryPath ?? "", place.Path).Replace('\\', '/');
+            _tabs.Add(new Tab(label, place.Path, buffer, new TextHistory(buffer), text));
+            index = _tabs.Count - 1;
+        }
+
+        Show(index);
+        ref TextEditor editor = ref _editor.GetComponent<TextEditor>();
+        editor.Buffer.Place(place.Line, place.Column);
+        editor.Layout.Scroll = Math.Max(0, place.Line - editor.Layout.VisibleRows / 3);
+    }
+
+    /// <summary>Puts a tab's text in the editor, keeping where the last one was scrolled to.</summary>
+    private void Show(int index)
+    {
+        if (index == _open)
+            return;
+        Leave();
+        _open = index;
+        Load(_tabs[index]);
+    }
+
+    /// <summary>Keeps where the open tab was scrolled to, as the editor leaves it.</summary>
+    private void Leave()
+    {
+        ref TextEditor editor = ref _editor.GetComponent<TextEditor>();
+        _popup.Dismiss(editor.Buffer);
+        _tabs[_open].Scroll = editor.Layout.Scroll;
+    }
+
+    /// <summary>Puts a text in the editor.</summary>
+    private void Load(Tab tab)
+    {
+        ref TextEditor editor = ref _editor.GetComponent<TextEditor>();
+        editor.Buffer = tab.Buffer;
+        editor.History = tab.History;
+        editor.Layout.Scroll = tab.Scroll;
+        editor.ReadOnly = tab.ReadOnly;
+        editor.Dragging = false;
+        _host.ReadOnly = tab.ReadOnly;
+        _host.Forget();
+    }
+
+    /// <summary>Closes a library tab, asking first when it has unsaved changes.</summary>
+    private void Close(int index)
+    {
+        if (index <= 0 || index >= _tabs.Count)
+            return;
+        void Drop()
+        {
+            if (_open == index)
+                Show(index - 1);
+            else if (_open > index)
+                _open--;
+            _tabs.RemoveAt(index);
+        }
+
+        if (_tabs[index].Dirty)
+            _strip.Question = new EditorQuestion($"Close {_tabs[index].Label}?", "Its unsaved changes will be lost.", "DISCARD", Drop);
+        else
+            Drop();
+    }
+
+    /// <summary>Ctrl+S: a library tab writes its module and the shader compiles again; the shader's own goes to the session's owner.</summary>
+    private void Save()
+    {
+        Tab tab = _tabs[_open];
+        if (tab.Path is null)
+            _session.SaveShader();
+        else if (tab.Dirty)
+            _session.SaveModule(tab);
+    }
+
+    /// <summary>An edit was tried on a read-only library tab: ask whether to allow it.</summary>
+    private void AskToEdit()
+    {
+        Tab tab = _tabs[_open];
+        _strip.Question = new EditorQuestion(
+            $"Edit {tab.Label}?", "It is the shared library: every shader that imports it changes.", "EDIT ANYWAY", () =>
+            {
+                tab.ReadOnly = false;
+                if (_tabs[_open] == tab)
+                {
+                    _editor.GetComponent<TextEditor>().ReadOnly = false;
+                    _host.ReadOnly = false;
+                }
+
+                Focus();
+            });
+    }
+
+    /// <summary>Hides the code (the graph board stands in its place) or shows it again.</summary>
+    public void Hide(bool hidden)
+    {
+        _column.Hidden(hidden);
+        CanvasServer.Current.SetVisible(_editor.GetComponent<TextEditor>().Item, !hidden);
+    }
+
+    /// <summary>The boxes follow the code's laid box.</summary>
+    public void Follow()
+    {
+        Rect2 code = UiLayout.Box(_code.Entity);
+        _hover.Bounds = code;
+        _popup.Bounds = code;
+        _strip.Code = code;
+    }
+
+    /// <summary>
+    /// After the UI's systems: answers its question (true while one is open), opens what was gone to, and takes its tab
+    /// presses. <paramref name="split"/> and <paramref name="close"/> say whether SPLIT or CLOSE was pressed.
+    /// </summary>
+    public bool Answer(MoonWorks.Input.Inputs? inputs, out bool split, out bool close)
+    {
+        (split, close) = (false, false);
+        bool asking = _strip.Answer(inputs, Focus);
+        if (!asking && Did.Refused && _tabs[_open].ReadOnly)
+            AskToEdit();
+        if (_goTo is { } place)
+        {
+            _goTo = null;
+            Open(place);
+        }
+
+        if (asking || _strip.TakeTab() is not { } tab)
+            return asking;
+        if (tab.Tab == EditorTabs.SplitTab)
+            split = true;
+        else if (tab.Tab == EditorTabs.CloseGroup)
+            close = true;
+        else if (tab.Close)
+            Close(tab.Tab);
+        else
+            Show(tab.Tab);
+        Focus();
+        return false;
+    }
+
+    /// <summary>Completion and the hover box follow the text and the pointer; <paramref name="quietFor"/> is how long typing has rested.</summary>
+    public void FollowPopups(EditorLibrary library, float delta)
+    {
+        TextEditor editor = _editor.GetComponent<TextEditor>();
+        TextBuffer buffer = editor.Buffer;
+        TextEditorFrame did = editor.Frame;
+        _host.Problems = OnMain ? Main.Problems : [];
+        _host.ColourConversions = OnMain ? Main.Conversions : [];
+        if (did.SteppedHistory)
+        {
+            _popup.Dismiss(buffer);
+            _host.StopRename();
+        }
+
+        if (_host.IsRenaming && _popup.Open)
+            _popup.Dismiss(buffer);
+        else if (!_host.IsRenaming && library.Ready is { } offered)
+            _popup.Follow(buffer, offered, edited: did.Edited && !did.SteppedHistory);
+
+        // The pointer as the UI sees it, in the code's space (and past its box: the place carries on in a straight line).
+        PointerAt at = _code.Entity.GetComponent<PointerAt>();
+        Vector2 mouse = at.In(UiLayout.Box(_code.Entity));
+        if (library.Ready is { } known)
+            _hover.Follow(buffer, known, _host.FadedAt, !_popup.Open && !at.Held && !did.Edited ? editor.Layout.Under(buffer, mouse) : null, mouse, delta);
+    }
+
+    public void Draw()
+    {
+        _hover.Draw();
+        _popup.Draw(_editor.GetComponent<TextEditor>().Layout.CaretRect);
+        _strip.Draw([.. _tabs.Select(tab => new TabLook(tab.Label, tab.Dirty, tab.ReadOnly, tab.Path is not null))], _open);
+    }
+
+    public void Dispose()
+    {
+        TextEditors.Delete(_editor);
+        _strip.Dispose();
+        UiLayout.DeleteSubtree(_column.Entity);
+    }
+}

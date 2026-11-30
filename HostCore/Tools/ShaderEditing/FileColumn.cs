@@ -106,13 +106,16 @@ internal sealed class FileColumn : IDisposable
         _fold.Text(folded ? "»" : "«");
     }
 
-    /// <summary>The code's slot laid out: a stack's files in a column, then the code and the graph board that stands in for it.</summary>
-    public static (UiNode Code, StackGraphView Graph, FileColumn? Files) Beside(UiNode slot, bool files)
+    /// <summary>
+    /// The code's slot laid out: a stack's files in a column, then a row for the views of the code side by side, and the
+    /// graph board that stands in for them.
+    /// </summary>
+    public static (UiNode Views, StackGraphView Graph, FileColumn? Files) Beside(UiNode slot, bool files)
     {
         if (!files)
-            return (slot.Column().Grow(), new StackGraphView(slot), null);
+            return (slot.Row().Grow(), new StackGraphView(slot), null);
         UiNode row = slot.Row().Grow().Cross(StackCrossAlignment.Stretch);
         var column = new FileColumn(row);
-        return (row.Column().Grow(), new StackGraphView(row), column);
+        return (row.Row().Grow(), new StackGraphView(row), column);
     }
 }

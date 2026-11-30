@@ -10,6 +10,7 @@ using Xanadu.Tools.Shaders;
 // dotnet run --project Tools/Shaders -- --expand           -> starts with the preview expanded (its corner button brings the editor back)
 // dotnet run --project Tools/Shaders -- --picker           -> starts with the SHADERS grid open, on the open stack's tab
 // dotnet run --project Tools/Shaders -- --docs[=<page>]    -> starts with the built-in docs down, on that page (` toggles them)
+// dotnet run --project Tools/Shaders -- --split            -> starts with two views of the code side by side
 // dotnet run --project Tools/Shaders -- --add-file         -> starts with "+ FILE"'s list of kinds of file up (a stack only)
 // dotnet run --project Tools/Shaders -- --shot=<png>        -> saves frame 60 and quits (--shot-frame=<n> to pick)
 // dotnet run --project Tools/Shaders -- --resolution=WxH    -> window size (default 1600x900)
@@ -53,6 +54,8 @@ foreach (string arg in args)
         ShaderDocs.StartPage = 0;
     else if (arg.StartsWith("--docs=", StringComparison.Ordinal))
         ShaderDocs.StartPage = int.Parse(arg["--docs=".Length..]);
+    else if (arg == "--split")
+        EditorGroups.StartSplit = true;
     else if (arg == "--add-file")
         Xanadu.Host.Tools.ShaderEditing.FilePresets.StartOpen = true;
     else if (arg == "--fill")

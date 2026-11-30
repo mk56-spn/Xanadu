@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Friflo.Engine.ECS;
@@ -15,30 +14,17 @@ using Xanadu.Ui.Systems.Ui;
 namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
-/// Slang code being edited with its preview: the text (a UI text editor), its
-/// problems (Slang's and <see cref="SlangLint"/>'s, marking their lines),
-/// completion, hovers, inlay hints, and a compile off the frame whenever typing
-/// pauses, shown by an <see cref="IEditorPreview"/>. It lives in its owner's
-/// laid-out slots (<see cref="ShaderEditorSlots"/>): its UI parts are nodes in
-/// them, moving with the layout in the same frame, and what it draws itself
-/// follows their boxes each <see cref="Update"/>.
-/// Shared by the shader tool and the lab's editor tabs.
+/// A shader stack's files being edited with their preview: the texts, their problems (Slang's and
+/// <see cref="SlangLint"/>'s, marking their lines), and a compile off the frame whenever typing pauses, shown by an
+/// <see cref="IEditorPreview"/>. The code is seen through one view (<see cref="EditorGroup"/>: the text editor, its
+/// tabs, completion and hovers) or two side by side (SPLIT, Ctrl+\); the last one with the keys is the one the
+/// files, the problems and the clips open texts in. It lives in its owner's laid-out slots
+/// (<see cref="ShaderEditorSlots"/>): its UI parts are nodes in them, moving with the layout in the same frame, and
+/// what it draws itself follows their boxes each <see cref="Update"/>. Shared by the shader tool and the docs.
 /// <para>
 /// The code's shapes have handles to drag on the preview, from the library's tags (<see cref="PreviewHandles"/>).
-/// </para>
-/// <para>
-/// Going to a library name's declaration (F12, Ctrl+click) opens its module in
-/// a tab of its own over the code. A library tab is read-only until the first
-/// try at an edit is answered yes; Ctrl+S there writes the module and compiles
-/// the shader again. The shader's own tab is always first: its text is what
-/// compiles, owns the problems and the clips.
-/// </para>
-/// <para>
-/// It edits one text (the lab's slots) or a shader stack's files (the shader tool):
-/// then the file strip (<see cref="FileStrip"/>) over the code picks the file in the
-/// first tab, adds, renames and removes them, and the editor composes them
-/// (<see cref="ShaderStack.Compose"/>) for each compile, every problem landing on its
-/// own file.
+/// The file strip (<see cref="FileStrip"/>) over the code picks a file, adds, renames and removes them, and the
+/// editor composes them (<see cref="ShaderStack.Compose"/>) for each compile, every problem landing on its own file.
 /// </para>
 /// </summary>
 internal sealed partial class ShaderCodeEditor : IDisposable
@@ -46,16 +32,16 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     /// <summary>How long typing has to pause before a compile starts.</summary>
     private const float Settle = 0.3f;
 
+    private readonly EntityStore _entities;
     private readonly EditorChrome _chrome;
     private readonly EditorTuning _tuning;
     private readonly IEditorPreview _view;
     private readonly ClipTimeline _timeline;
-
     private readonly ShaderEditorSlots _slots;
 
-    /// <summary>The nodes it made in its slots: the code, and under the preview the clips, the problems, the values' room, the key guide.</summary>
+    /// <summary>The nodes it made in its slots: the views' row, and under the preview the clips, the problems, the values' room, the key guide.</summary>
     private readonly StackGraphView _graph;
-    private readonly UiNode _code, _rest, _problemsNode, _tuningNode, _guideNode;
+    private readonly UiNode _rest, _problemsNode, _tuningNode, _guideNode;
     private readonly TimelineColumn _column;
     private int _guideLines = -1;
     private readonly PlayStandIns _standIns = new();
@@ -63,21 +49,15 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     private int _clipsVersion = -1;
     private Rect2 _preview;
 
-    /// <summary>The UI text editor the code lives in; the input and drawing are its systems'.</summary>
-    private readonly Entity _editor;
-    private readonly SlangEditorHost _host;
-    private EditorLibrary _library = null!;
+    /// <summary>The views of the code, side by side; the focused one last had the keys.</summary>
+    private readonly EditorGroups _groups;
+    private EditorGroup Focused => _groups.Focused;
 
-    /// <summary>The open texts: the shader's own (the open file) first, then library modules.</summary>
-    private readonly List<Tab> _tabs = [];
-    private int _open;
-    private readonly EditorTabs _strip;
-    private LibraryPlace? _goTo;
+    /// <summary>The library's names, read off the frame; made again when a module is saved.</summary>
+    public EditorLibrary Library { get; private set; } = null!;
 
-    /// <summary>The shader's text in the first tab: the one text, or the stack's file open.</summary>
-    private Tab Main => _tabs[0];
-    private readonly CompletionPopup _popup;
-    private readonly HoverPopup _hover;
+    /// <summary>The shader's text shown in the view with the keys.</summary>
+    private Tab Main => Focused.Main;
 
     /// <summary>Every problem as the list under the preview shows it, and the text each is on (null: none of them).</summary>
     private List<SlangProblem> _shownProblems = [];
@@ -102,40 +82,24 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     private sealed record Compiled(
         int Version, string Source, List<Placed> Places, PreviewBuild? Build, string? Error, long Ms, double SlangMs, List<SlangProblem> Lint);
 
-    /// <summary>Edits one text: its problems carry the preview's label.</summary>
-    /// <param name="preview">Makes the preview, drawing under the item it is given.</param>
-    public ShaderCodeEditor(EntityStore entities, Handle parent, ShaderEditorSlots slots, string text, Func<Handle, IEditorPreview> preview)
-        : this(entities, parent, slots, [new StackFile("shade.slang", text)], null, preview)
-    {
-    }
-
     /// <summary>Edits a shader stack's files; <paramref name="stack"/> names it, as <see cref="ShaderStack.Compose"/> labels them.</summary>
+    /// <param name="preview">Makes the preview, drawing under the item it is given.</param>
     public ShaderCodeEditor(EntityStore entities, Handle parent, ShaderEditorSlots slots, string stack, IReadOnlyList<StackFile> files,
         Func<Handle, IEditorPreview> preview)
-        : this(entities, parent, slots, files, stack, preview)
     {
-    }
-
-    private ShaderCodeEditor(EntityStore entities, Handle parent, ShaderEditorSlots slots, IReadOnlyList<StackFile> files, string? stack,
-        Func<Handle, IEditorPreview> preview)
-    {
-        _stack = stack;
+        (_entities, _stack, _slots) = (entities, stack, slots);
         if (files.Count == 0)
             files = [ShaderStack.NewStack()];
-        StackFile first = FirstOpen(files);
-        _slots = slots;
-        _preview = UiLayout.Box(slots.Preview.Entity);
+        _preview = UiLayout.Box(slots.Preview.With(new PointerAt()).Entity);
         _pointer = _preview.GetCenter();
         // The text as opened is usually in the shader cache; the first edit isn't, and shouldn't wait for Slang to start.
         SlangShaders.Prepare();
 
-        // The code's column: the files (a stack's), the tab strip, then the code taking the rest.
+        // The code's column: the files, then the views of the code side by side taking the rest.
         slots.Code.Cross(StackCrossAlignment.Stretch);
-        if (stack is not null && slots.Files)
+        if (slots.Files)
             _fileStrip = new FileStrip(slots.Code);
-        _strip = new EditorTabs(entities, slots.Code, alone: slots.Files);
-        (_code, _graph, _fileColumn) = FileColumn.Beside(slots.Code, stack is not null && slots.Files && slots.Column);
-        _code.With(new PointerAt());
+        (UiNode groupsRow, _graph, _fileColumn) = FileColumn.Beside(slots.Code, slots.Files && slots.Column);
         // Under the preview: the clips, then the rest on the column's own background.
         slots.Side.Gap(UnderGap).Cross(StackCrossAlignment.Stretch);
         _column = new TimelineColumn(slots.Side);
@@ -144,8 +108,13 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         _tuningNode = _rest.Column().Grow().Pad(TuningPad).Cross(StackCrossAlignment.Stretch);
         _guideNode = _rest.Column();
 
-        // Made first, so everything after draws over the code.
-        _editor = TextEditors.Create(_code, parent, first.Text);
+        // Every library folder: the API's (xanadu/) and the game's (rhythm/).
+        string library = SlangShaders.LibraryPath ?? "";
+        SlangHints hints = SlangHints.FromLibrary(library);
+        // The first view is made first, so everything after draws over the code.
+        MakeFiles(files);
+        _groups = new EditorGroups(this, entities, groupsRow.Cross(StackCrossAlignment.Stretch), parent, hints, SlangColours.FromLibrary(library), slots.Files);
+        _groups.Start(_files.Find(file => file.File == FirstOpen(files).Name) ?? _files[0]);
         _view = preview(Expandable(Child(parent), entities));
         _view.Place(_preview);
         _timeline = _column.Make(entities, parent, _view.TakesClock);
@@ -161,158 +130,31 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         _chrome = new EditorChrome(entities, slots.Bar, slots.Divider, _problemsNode, _guideNode);
         _chrome.Help = [.. _view.Help, .. _chrome.Help];
         _tuning = new EditorTuning(_tuningNode, _view.Provided.Select(value => value.Name).Append(SlangShaders.ClockOverride).Append(ProbeNodes.Window));
-        // Every library folder: the API's (xanadu/) and the game's (rhythm/).
-        string library = SlangShaders.LibraryPath ?? "";
-        SlangHints hints = SlangHints.FromLibrary(library);
         _typeNames = [.. SlangSyntax.BuiltInTypes, .. hints.Types, .. hints.Aliases, .. _view.Types];
         _shapeCosts = hints.Costs;
         _drag = new DragPreview(_view, _tuning, () => _handles!.Lift(Main.Buffer.Text), ComposedWith);
-        _handles = new PreviewHandles(entities, (name, index) => _library.Completions.ParameterNames(name, index), _tuning, _drag);
-        _handles.Tags = (_library = new EditorLibrary(_view)).Tags;
-        // Made last, so the boxes draw over the code and everything round it; the list over a hover box, the tabs' question over all.
-        Rect2 code = UiLayout.Box(_code.Entity);
-        IRectCanvas canvas = HostPlatform.NewCanvas();
-        _hover = new HoverPopup(canvas, Child(parent), code);
-        _popup = new CompletionPopup(canvas, Child(parent), code);
-        _host = new SlangEditorHost(hints, SlangColours.FromLibrary(library), _popup) {
-            Save = Save, GoElsewhere = GoElsewhere, Elsewhere = OtherFiles,
-            EntryColours = ShaderStack.Roles.SelectMany(role => ShaderStack.Entries(role).Select(name => (name, role)))
-                .ToDictionary(entry => entry.name, entry => FileStrip.Colour(entry.role)),
-        };
-        CodeMenu.Attach(_editor, _host, Focus, FixAtCaret);
-        ref TextEditor editor = ref _editor.GetComponent<TextEditor>();
-        MakeFiles(files, first, editor.Buffer, editor.History);
-        _popup.Elsewhere = _hover.Elsewhere = OtherFiles;
+        _handles = new PreviewHandles(entities, (name, index) => Library.Completions.ParameterNames(name, index), _tuning, _drag);
+        _handles.Tags = (Library = new EditorLibrary(_view)).Tags;
     }
 
-    /// <summary>The name at the caret isn't declared in the open text: another file's, else the library's, opened next frame.</summary>
-    private bool GoElsewhere(TextBuffer buffer)
+    /// <summary>Ctrl+S on the shader's own text: the owner saves the stack. Without a handler the key does nothing.</summary>
+    public void SaveShader() => SaveRequested?.Invoke();
+
+    /// <summary>Ctrl+S on a library tab: writes its module, and the shader compiles again.</summary>
+    public void SaveModule(Tab tab)
     {
-        if (GoToStackFile(buffer))
-            return true;
-        LibraryPlace? found = _library.Find(buffer);
-        _goTo = found ?? _goTo;
-        return found is not null;
-    }
-
-    /// <summary>Opens a library module in its tab (made the first time), the caret on the place, its line a third of the way down.</summary>
-    private void Open(LibraryPlace place)
-    {
-        int index = _tabs.FindIndex(tab => tab.Path == place.Path);
-        if (index < 0)
-        {
-            string? text = SlangShaders.LibraryModules().Find(m => m.Path == place.Path).Text;
-            if (text is null)
-                return;
-            var buffer = new TextBuffer();
-            buffer.Load(text);
-            string label = Path.GetRelativePath(SlangShaders.LibraryPath ?? "", place.Path).Replace('\\', '/');
-            _tabs.Add(new Tab(label, place.Path, buffer, new TextHistory(buffer), text));
-            index = _tabs.Count - 1;
-        }
-
-        Show(index);
-        ref TextEditor editor = ref _editor.GetComponent<TextEditor>();
-        editor.Buffer.Place(place.Line, place.Column);
-        editor.Layout.Scroll = Math.Max(0, place.Line - editor.Layout.VisibleRows / 3);
-    }
-
-    /// <summary>Puts a tab's text in the editor, keeping where the last one was scrolled to.</summary>
-    private void Show(int index)
-    {
-        if (index == _open)
-            return;
-        Leave();
-        _open = index;
-        Load(_tabs[index]);
-    }
-
-    /// <summary>Keeps where the open tab was scrolled to, as the editor leaves it.</summary>
-    private void Leave()
-    {
-        ref TextEditor editor = ref _editor.GetComponent<TextEditor>();
-        _popup.Dismiss(editor.Buffer);
-        _tabs[_open].Scroll = editor.Layout.Scroll;
-    }
-
-    /// <summary>Puts a text in the editor.</summary>
-    private void Load(Tab tab)
-    {
-        ref TextEditor editor = ref _editor.GetComponent<TextEditor>();
-        editor.Buffer = tab.Buffer;
-        editor.History = tab.History;
-        editor.Layout.Scroll = tab.Scroll;
-        editor.ReadOnly = tab.ReadOnly;
-        editor.Dragging = false;
-        _host.ReadOnly = tab.ReadOnly;
-        _host.Forget();
-    }
-
-    /// <summary>Closes a library tab, asking first when it has unsaved changes.</summary>
-    private void Close(int index)
-    {
-        if (index <= 0 || index >= _tabs.Count)
-            return;
-        void Drop()
-        {
-            if (_open == index)
-                Show(index - 1);
-            else if (_open > index)
-                _open--;
-            _tabs.RemoveAt(index);
-        }
-
-        if (_tabs[index].Dirty)
-            _strip.Question = new EditorQuestion($"Close {_tabs[index].Label}?", "Its unsaved changes will be lost.", "DISCARD", Drop);
-        else
-            Drop();
-    }
-
-    /// <summary>Ctrl+S: a library tab writes its module and the shader compiles again; the shader's own goes to the owner.</summary>
-    private void Save()
-    {
-        Tab tab = _tabs[_open];
-        if (tab.Path is null)
-        {
-            SaveRequested?.Invoke();
-            return;
-        }
-
-        if (!tab.Dirty)
-            return;
-        if (!SlangShaders.WriteLibraryModule(tab.Path, tab.Buffer.Text, out string? error))
+        if (!SlangShaders.WriteLibraryModule(tab.Path!, tab.Buffer.Text, out string? error))
         {
             (_status, _statusColour) = ($"{tab.Label} not saved: {error}", UiRole.Bad);
             return;
         }
 
         tab.Saved();
-        _handles.Tags = (_library = new EditorLibrary(_view)).Tags;
+        _handles.Tags = (Library = new EditorLibrary(_view)).Tags;
         // The shader imports what was just written: compile it again.
         _compiledVersion = -1;
         _sinceEdit = Settle;
     }
-
-    /// <summary>An edit was tried on a read-only library tab: ask whether to allow it.</summary>
-    private void AskToEdit()
-    {
-        Tab tab = _tabs[_open];
-        _strip.Question = new EditorQuestion(
-            $"Edit {tab.Label}?", "It is the shared library: every shader that imports it changes.", "EDIT ANYWAY", () =>
-            {
-                tab.ReadOnly = false;
-                if (_tabs[_open] == tab)
-                {
-                    _editor.GetComponent<TextEditor>().ReadOnly = false;
-                    _host.ReadOnly = false;
-                }
-
-                Focus();
-            });
-    }
-
-    /// <summary>The one text as it is now, whichever tab is open (a stack's first file; see <see cref="Files"/>).</summary>
-    public string Text => _files[0].Buffer.Text;
 
     /// <summary>A stack's files as they are now, by name.</summary>
     public List<StackFile> Files => [.. _files.Select(file => new StackFile(file.File ?? "shade.slang", file.Buffer.Text))];
@@ -342,9 +184,8 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         set
         {
             _showsGraph = value;
-            _code.Hidden(value);
+            _groups.Hide(value);
             _graph.Node.Hidden(!value);
-            CanvasServer.Current.SetVisible(_editor.GetComponent<TextEditor>().Item, !value);
         }
     }
 
@@ -356,14 +197,8 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     /// <summary>Where the editor says what it couldn't do (a name refused); nothing is said without one.</summary>
     public ToastSystem? Toasts { get; set; }
 
-    /// <summary>Called with the text just before each compile; the lab saves its working copy there.</summary>
-    public Action<string>? Compiling { get; init; }
-
-    /// <summary>Lit while the owner drags the divider or the pointer is over it.</summary>
-    public bool DividerLit { set => _chrome.DividerLit = value; }
-
     /// <summary>Puts the code back in its box and focused, after a press elsewhere took its focus.</summary>
-    public void Focus() => _editor.AddTag<TextEditorFocused>();
+    public void Focus() => Focused.Focus();
 
     private static Handle Child(Handle parent)
     {
@@ -383,10 +218,8 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     /// </summary>
     private void Follow()
     {
-        Rect2 code = UiLayout.Box(_code.Entity), preview = PreviewArea();
-        _hover.Bounds = code;
-        _popup.Bounds = code;
-        _strip.Code = code;
+        Rect2 preview = PreviewArea();
+        _groups.Follow();
         if (preview != _preview && preview.Size.X > 0 && _preview.Size.X > 0)
         {
             // The pointer keeps its place on the preview as a fraction of it.
@@ -425,42 +258,15 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         if (_showsGraph && _compiledStack is { } stack)
             _graph.Show(stack, _tuning.Version, name => stack.ScheduleValue(name, _tuning.Value(name)));
         _graph.Update();
-        TextEditorFrame did = _editor.GetComponent<TextEditor>().Frame;
-        bool asking = _strip.Answer(inputs, Focus);
-        if (!asking && did.Refused && _tabs[_open].ReadOnly)
-            AskToEdit();
-        if (_goTo is { } place)
-        {
-            _goTo = null;
-            Open(place);
-        }
-
+        bool asking = _groups.Answer(inputs, _files);
         laps.Lap("editor: layout, graph");
-        _handles.Follow(_preview, _open == 0 ? Main.Buffer : null, Main.History, Focus);
+        _handles.Follow(_preview, Focused.OnMain ? Main.Buffer : null, Main.History, Focus);
         laps.Lap("editor: shape handles");
         if (!asking)
             Point();
 
-        TextEditor editor = _editor.GetComponent<TextEditor>();
-        TextBuffer buffer = editor.Buffer;
-        bool onMain = _open == 0;
-        _host.Problems = onMain ? Main.Problems : [];
-        _host.ColourConversions = onMain ? Main.Conversions : [];
-
-        if (did.SteppedHistory && _popup.Open)
-            _popup.Dismiss(buffer);
-        if (did.SteppedHistory)
-            _host.StopRename();
-        if (_host.IsRenaming && _popup.Open)
-            _popup.Dismiss(buffer);
-        else if (!_host.IsRenaming && _library.Ready is { } offered)
-            _popup.Follow(buffer, offered, edited: did.Edited && !did.SteppedHistory);
-        _sinceEdit = did.Edited && onMain ? 0 : _sinceEdit + delta;
-        // The pointer as the UI sees it, in the code's space (and past its box: the place carries on in a straight line).
-        PointerAt at = _code.Entity.GetComponent<PointerAt>();
-        Vector2 mouse = at.In(UiLayout.Box(_code.Entity));
-        if (_library.Ready is { } known)
-            _hover.Follow(buffer, known, _host.FadedAt, !_popup.Open && !at.Held && !did.Edited ? editor.Layout.Under(buffer, mouse) : null, mouse, delta);
+        _groups.FollowPopups(Library, delta);
+        _sinceEdit = _groups.Edited ? 0 : _sinceEdit + delta;
         laps.Lap("editor: pointer, popups, hover");
 
         int version = Version;
@@ -477,7 +283,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
 
         laps.Lap("editor: compile, clips");
         // While the code doesn't have the keys (a press on the preview took them), the play keys are the shader's.
-        if (inputs is not null && !_editor.Tags.Has<TextEditorFocused>())
+        if (inputs is not null && !_groups.AnyFocused)
             _standIns.PressKeys(inputs);
         _timeline.Advance(delta, _view.TakesClock ? null : time);
         (float seconds, float beats) = _timeline.Clock;
@@ -485,12 +291,15 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         _view.UseProbeWindow(_column.ProbeWindow);
 
         // The pointer counts only over the preview; elsewhere the shader keeps where it last was (the middle at first).
+        PointerAt at = _slots.Preview.Entity.TryGetComponent(out PointerAt found) ? found : default;
+        Vector2 mouse = at.In(UiLayout.Box(_slots.Preview.Entity));
         if (_preview.HasPoint(mouse))
             _pointer = mouse;
         _standIns.Update(delta, _pointer, _preview, _timeline.Progress, seconds, beats, _tuning);
         UpdateView();
         laps.Lap("editor: clock, stand-ins, view");
 
+        TextBuffer buffer = Focused.Shown.Buffer;
         _chrome.Show(new EditorState(
             buffer.Line, buffer.Column, _status, _statusColour,
             PreviewStale: _shownProblems.Exists(problem => !problem.Warning) || !_everCompiled,
@@ -499,29 +308,18 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         laps.Lap("editor: draw chrome (bar, problems, guide)");
         _column.Draw();
         laps.Lap("editor: draw clips");
-        _hover.Draw();
-        _popup.Draw(editor.Layout.CaretRect);
-        laps.Lap("editor: draw hover, completion");
-        _strip.Draw(_tabs.Select(tab => new TabLook(tab.Label, tab.Dirty, tab.ReadOnly, tab.Path is not null)).ToList(), _open);
-        laps.Lap("editor: tabs");
+        _groups.Draw();
+        laps.Lap("editor: draw hover, completion, tabs");
         DrawFiles(inputs);
         laps.Lap("editor: files");
     }
 
-    /// <summary>The tabs (a press opens one, its cross closes it), the files, and a press on a problem jumping the shader's text to it; nothing while a handle is held.</summary>
+    /// <summary>The files, and a press on a problem jumping the shader's text to it; nothing while a handle is held.</summary>
     private void Point()
     {
         if (_handles.Dragging || PressFiles())
             return;
-        if (_strip.TakeTab() is { } tab)
-        {
-            if (tab.Close)
-                Close(tab.Tab);
-            else
-                Show(tab.Tab);
-            Focus();
-        }
-        else if (_chrome.TakeJump() is { } problem && _shownProblems.IndexOf(problem) is >= 0 and int index && _listed[index] is { } on)
+        if (_chrome.TakeJump() is { } problem && _shownProblems.IndexOf(problem) is >= 0 and int index && _listed[index] is { } on)
         {
             OpenFile(on);
             Main.Buffer.Place(problem.Line - 1, problem.Column - 1);
@@ -531,13 +329,11 @@ internal sealed partial class ShaderCodeEditor : IDisposable
 
     public void Dispose()
     {
-        TextEditors.Delete(_editor);
+        _groups.Dispose();
         _tuning.Dispose();
-        _strip.Dispose();
         DisposeFiles();
         _column.Dispose();
         _view.Dispose();
-        UiLayout.DeleteSubtree(_code.Entity);
         _graph.Delete(); _expand?.Delete(); _handles.Delete(); _chrome.Delete();
         UiLayout.DeleteSubtree(_rest.Entity);
     }
