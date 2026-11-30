@@ -73,11 +73,10 @@ Same bones as the animator so the hands know it (EditorShellMetrics: 44 header, 
   TRIANGLES, UV), RUN (step, reset, run N frames, fixture, capture), settings.
 - **Tool strip** (activity bar): EXPLORER, SEARCH, OUTLINE, GRAPH, RESOURCES, PERF, TESTS. Each opens its panel in
   the left side panel; the active one is bright blue.
-- **Left panel:** the strip's pick. EXPLORER replaces the SHADERS grid as the everyday way to move between stacks (a
-  tree of `Assets/Shaders`, the open stack's files, its resources, the library modules it imports); the thumbnail
-  grid stays as a FILE → BROWSE overlay.
-- **Centre:** editor tabs, splittable in two side by side. GRAPH can open as a tab here (beside the code, not
-  instead of it) or in the footer.
+- **Left panel:** the strip's pick; EXPLORER by default (below). The thumbnail grid stays as a FILE → BROWSE
+  overlay.
+- **Centre:** editor groups (below). GRAPH can open as a tab in any group (beside the code, not instead of it) or in
+  the footer.
 - **Right panel:** the PREVIEW on top when it applies, the INSPECTOR under it (or the whole height when there is no
   preview).
 - **Footer dock:** tabbed bottom panels: PROBLEMS, OUTPUT (compile log, GPU prints, reports), DATA (watched
@@ -97,18 +96,70 @@ From the last compile's plan:
 A pin on the preview header keeps it shown regardless. A stack that gains a draw while typing grows the square on
 the next good compile; one that loses it keeps the square, greyed, until the next pick (no flicker while typing).
 
-### Fixed or draggable
+### The explorer
 
-The animator's rule is fixed regions, never resized at runtime. The shader tool has a
-divider today because watching an effect at different sizes matters. Proposal: shell regions fixed; panels collapse
-(strip toggles); the code/preview split keeps its divider, the one drag left. **Decision D2.**
+Today's FILES column (`FileColumn`) is one stack's files. The explorer is the whole workspace in one tree, the side
+menu every IDE has:
+
+```
+EXPLORER                    ⊕ ▤ ⌕
+▾ Shaders
+  ▾ Engine
+    ▸ canvas            ⚠2
+    ▾ timeline          ●       ← the open stack
+        marks.slang
+        pick.slang      •       ← unsaved
+        fixture.slang
+  ▸ Game
+  ▸ Lab
+  ▾ Learn
+    ▸ fire
+  ▸ Misc
+▾ Library
+  ▸ xanadu
+  ▸ ui
+  ▸ rhythm
+▸ Docs shaders
+```
+
+- **Three kinds of row:** folders, stacks (a folder holding `.slang` files, `ShaderStack.IsStack`; expands to its
+  files and their own folders, as today) and files. A stack's icon says what it is (draws, images, compute,
+  hosted) from its last plan.
+- **Roots:** `Assets/Shaders` (every stack, any depth), the library (its modules, read-only until asked as today),
+  `Assets/DocShaders` (hidden unless asked).
+- **Actions:** new folder, new stack (from a template list: shade, compute, pool, mesh, hosted with fixture),
+  new file, rename (F2, in place), delete (asked), duplicate, drag to move a file between folders of its stack or a
+  stack between folders, reveal the open stack. Right-click menu and header buttons for each. Moving or renaming a
+  stack lists where it's named by path (materials, `CommonShaders`, other stacks' node calls) before doing it.
+- **Marks:** unsaved dot per file, rolled up to its stack and folders; problem count per stack; the open stack lit;
+  a stack's still on hover (from `ShaderStills`).
+- **Filter** box at the top: types narrow the tree to matching names, folders opening as needed.
+- **Open state is kept:** which folders are open, the scroll, per user.
+- The disk side moves into Storage (`Storage/Shaders/ShaderStackFolders` grows into the store that lists, reads,
+  writes, moves and deletes stacks); `Tools/Shaders/ShaderFiles` goes. The explorer never touches a path itself.
+
+### Splits and drags
+
+Like any IDE:
+
+- **Editor groups:** the centre splits side by side (and top/bottom), up to three groups. Drag a tab to a group's
+  edge to split, onto another group to move it; Ctrl+\ splits the current tab. Each group has its own tabs and
+  caret; the same document in two groups shares one text.
+- **Every boundary drags:** the left panel, the right panel, the footer, the preview/inspector line, between groups.
+  Each has a minimum and snaps shut past it (the panel collapses; its strip button brings it back). Double-click a
+  divider for its default.
+- **Sizes are kept** per user with the open tabs and groups (the workspace file, stage A).
+- The preview stays 16:9 inside whatever its panel is given.
+- The animator and level editor get the same drags for free once they move onto the shell spec, if wanted.
 
 ## The model (ECS)
 
 Components are data shapes named for the data; what they're about comes from tags and links.
 
-- **Workspace** — one entity, tag `ShaderWorkspace`. Children (entity tree): the open stacks.
-- **Stack** — `FilePath` (folder), tag per kind from the plan (`DrawsFrame`, `DrawsImages`, `ComputeOnly`,
+- **Workspace** — one entity, tag `ShaderWorkspace`. Children (entity tree): the explorer's roots.
+- **Folder** — `FilePath`, tag `Folder`, `Open` tag when unfolded. Children: folders and stacks. The explorer's tree
+  is this entity tree drawn by the UI tree control; nothing else holds the hierarchy.
+- **Stack** — `FilePath` (folder), `Open` tag on the one being edited, tag per kind from the plan (`DrawsFrame`, `DrawsImages`, `ComputeOnly`,
   `LibraryModule`, `Hosted` when it has `[Host]` lists), `Dirty` tag. Children: its documents and its resources.
 - **Document** — a file's text: `FilePath`, the text buffer and history (today's `Tab` record), `ReadOnly` tag,
   `Dirty` tag, `Scroll`. A library module is a document whose stack is the library.
@@ -134,9 +185,13 @@ the GPU side (materials, the runner). They hang off the entities, they don't own
 (already signals, `SlangEditorSignals`) → compile settle → plan refresh (resources, passes) → reports in → views
 (data, perf, clips) → chrome. `ToolFrame` and the pointer pragma go: every press is a UI control's.
 
-**Where it lives (D5):** the systems and components in `HostCore/Tools/ShaderEditing` (the docs overlay embeds the
-editor, so it can't sit in the tool's exe), layouts in `Tools/Shaders`. The docs embed becomes "a workspace with one
-stack, the shell switched off", not a second code path.
+**Where it lives (D5, agreed with "it will ship with the game"):** everything the IDE is (components, systems,
+layouts) lives in one library folder the game can reference, `HostCore/Tools/ShaderEditing` today (moved to its own
+`Ide/` folder under HostCore if it outgrows it). `Tools/Shaders` shrinks to a thin exe: make a window, put a workspace
+in it. The docs overlay embeds a workspace with one stack and the shell switched off, not a second code path. One day
+the game opens the same workspace in-game; nothing here is verified for that yet, but nothing assumes the tool exe
+either: no `Tools/` reference from the IDE, disk only through Storage, input only through UI.
+Reusable pieces (D4) go in `UI/`; only what knows shaders stays in the IDE.
 
 ## Feature areas
 
@@ -183,7 +238,8 @@ stack, the shell switched off", not a second code path.
   copies around that node) and the table marks what changed.
 - **GPU print:** `print(fmt, values…)` in any pass or shade (a library function in a new `debug` library, so names
   don't fight,) writes into a reported ring with its source place; OUTPUT shows the lines,
-  each a link back to its call. Off the editor (game, levels) it compiles to nothing. A thread filter
+  each a link back to its call. In the game the calls compile to nothing unless the game's debug switch is on
+  (a terminal command), so the same stacks report in-game the day the IDE ships there. A thread filter
   (`print.only(i == 17)`, or "the thread under the pointer" for pixels) keeps it readable.
 - **GPU checks:** `check(cond, "what went wrong")` reports the first failing thread per call site per frame (its
   `i` / pixel and the values given): out-of-range indices, NaNs, counts past a size. Shown as problems on their line
@@ -254,14 +310,14 @@ A week of work, in order; each ends built, shot and committed. Sizes are guesses
 
 | # | Stage | What lands | Size |
 |---|---|---|---|
-| A | **Model and shell** | Workspace/stack/document/panel entities and signals; the shell as a container spec (D1); today's features moved into it (code, files, tabs, preview, values, clips, problems, graph as a tab); `ToolFrame`, the pointer pragma and `Clicked` gone; `ShaderCodeEditor`, `SlangEditorHost`, `ClipTimeline` split below 400 and out of `LineCap.txt`; docs embed on the same path | 2 |
-| B | **Plan-driven layout** | Resource and pass entities from the plan; stack kind tags; the square shown when applicable; EXPLORER, RESOURCES and INSPECTOR panels; selection shared by code, board, explorer | 1 |
+| A | **Model and shell** | Workspace/folder/stack/document/panel entities and signals; the shell as a container spec (D1) with draggable boundaries; the explorer over every stack, folders and library; stack disk access moved into Storage; today's features moved into it (code, files, tabs, preview, values, clips, problems, graph as a tab); `ToolFrame`, the pointer pragma and `Clicked` gone; `ShaderCodeEditor`, `SlangEditorHost`, `ClipTimeline` split below 400 and out of `LineCap.txt`; docs embed on the same path | 2 |
+| B | **Plan-driven layout** | Resource and pass entities from the plan; stack kind tags; the square shown when applicable; RESOURCES and INSPECTOR panels; selection shared by code, board, explorer | 1 |
 | C | **Run control** | Pause, step, reset, run N, seed; one clock for run and clips | 1 |
 | D | **Watch and DATA** | Watch lowering; table, plot and image-viewer stacks; inline values | 1.5 |
 | E | **Perf in place** | Gutter and board timings, PERF lanes, pipeline stats on hover, pinned compare | 1 |
 | F | **Debugging** | `debug` library: `print`, `check`; run to pass; before/after snapshots | 1.5 |
 | G | **Inputs** | `[Fixture]` schedules; fixtures for `Engine/timeline` and `Engine/canvas`; capture key + `.xgc` store + open as fixture | 1.5 |
-| H | **Editor proper** | Find/replace, find in stack, go to symbol/file, palette, outline, split, peek, lowered view, local history, breadcrumbs | 2 |
+| H | **Editor proper** | Find/replace, find in stack, go to symbol/file, palette, outline, editor groups (split side by side, tab drags), peek, lowered view, local history, breadcrumbs | 2 |
 | I | **GPU tests** | `[Test]`, `expect`, TESTS panel, the `Slang/Tests` runner; first tests for sort, bvh, store, canvas layout | 1 |
 | J | **Taste pass and docs** | Look and feel pass; `Docs/shaders.md` §16 rewritten for the IDE; a docs chapter "debugging compute" with a walkthrough | 1 |
 
@@ -283,22 +339,20 @@ and F are the payoff. G unlocks the engine stacks. H and I make it an editor you
   `Engine/canvas` with the same tree.
 - **H, I:** shot of each panel; `dotnet test Slang/Tests` runs the shader tests.
 
-## Decisions for you
+## Decisions
 
-- **D1. The shell as a container.** `EditorShell` is rects computed by hand (`EditorShell.Compute`). Make it a spec
-  in `Xanadu.Ui.Tree` (header, strip, side panels, centre, footer dock as containers) for the IDE, and move the
-  animator and level editor onto it later? Recommended yes.
-- **D2. Fixed regions** with collapsible panels, the code/preview divider the only drag? Or let the footer and side
-  panels drag too?
-- **D3. Fixtures in Slang** (`[Fixture]` schedules filling host lists on the GPU) plus binary captures from the exe.
-  Recommended over hand-written data files.
-- **D4. UI library additions** (permission per agents.md): editor shell spec, footer dock (tabbed bottom panel),
-  split pane, find bar on the text editor, fuzzy list (palette, go to symbol/file), virtual-row table stack, image
-  viewer stack, plot stack, gutter marks and inlays from the owner, breadcrumb row.
-- **D5. Where it lives:** systems in `HostCore/Tools/ShaderEditing`, layouts in `Tools/Shaders`, the docs embed a
-  one-stack workspace. Fine?
-- **D6. The `debug` library name** for `print` / `check` / `expect`, and whether `check` stays in the game's builds
-  (off by default, a terminal switch) or is IDE-only.
+- **D1. Yes:** the shell is a container spec in `Xanadu.Ui.Tree`; the animator and level editor can move onto it
+  later.
+- **D2.** Every boundary drags, editor groups split side by side (see "Splits and drags").
+- **D3. Open:** fixtures in Slang plus captures from the exe ("Inputs" above), waiting on the user.
+- **D4. Anything needed,** reusable in `UI/` unless it only makes sense for the IDE. Reusable: shell spec, footer dock,
+  split pane and draggable dividers, editor groups with tab drags, explorer tree with drag to move and in-place
+  rename, filter box, find bar on the text editor, fuzzy list (palette, go to), gutter marks and inlays from the
+  owner, breadcrumb row, virtual-row table, image viewer, plot. IDE only: resources, perf lanes, the debug outputs,
+  run controls.
+- **D5.** The IDE is a library the game can host; the tool exe is a thin window (see "Where it lives").
+- **D6.** The `debug` library is shaped for the game: compiled out unless the game's debug switch is on. Not verified
+  in-game yet; just never made hard.
 
 ## Out of scope for this week
 
