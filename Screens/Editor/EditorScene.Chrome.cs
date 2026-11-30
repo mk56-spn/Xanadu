@@ -2,6 +2,7 @@ using Friflo.Engine.ECS;
 using Xanadu.Core.Theme;
 using Xanadu.Model.Ecs.Components;
 using Xanadu.Model.Editor;
+using Xanadu.Screens.Settings;
 using Xanadu.Screens.Shared;
 using Xanadu.Ui.Ecs.Ui;
 
@@ -64,6 +65,7 @@ public static class EditorSceneChrome
         HeaderMenu(lists, header.Menu,
             ("SAVE", EditorButtonKind.Save),
             ("LEVEL INFO", EditorButtonKind.ToggleMetadata),
+            ("LOOK…", LookCommand.Toggle),
             ("EXIT", SceneActionId.Exit));
 
     }
@@ -156,6 +158,8 @@ public static class EditorSceneChrome
                 AddEditorAction(dropdown.Options[i], kind);
             else if (entries[i].Action is SceneActionId action)
                 dropdown.Options[i].AddComponent(UiCommand.Of(action));
+            else if (entries[i].Action is LookCommand look)
+                dropdown.Options[i].AddComponent(UiCommand.Of(look));
         }
     }
 

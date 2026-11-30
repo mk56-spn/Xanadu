@@ -18,7 +18,7 @@ internal static class UiNodePaint
 
     /// <summary>The theme row in force at <paramref name="entity"/>: its own scope's, else <paramref name="inherited"/>.</summary>
     public static uint ThemeOf(Entity entity, uint inherited) =>
-        entity.TryGetComponent(out UiThemeScope scope) && scope.Roles is not null ? (uint)UiThemes.IndexOf(scope.Roles) : inherited;
+        entity.TryGetComponent(out UiThemeScope scope) ? (uint)scope.Row : inherited;
 
     /// <summary>The paint for <paramref name="entity"/> now, after <paramref name="was"/>.</summary>
     public static ResidentPaint Next(Entity entity, ResidentPaint was, uint theme)

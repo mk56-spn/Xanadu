@@ -125,6 +125,8 @@ public sealed class XanaduSystemRoot : SystemRoot, IDisposable
         Add(new Xanadu.Screens.SongSelect.SongSelectDragSystem(pointerInput, Scenes));
         Add(new Xanadu.Screens.SongSelect.SongSelectScrollSystem());
         Add(new BenchSystem(entities, new MiniaudioTrackAudio(), Keyboard));
+        // The tools' LOOK window, which the editor's MENU opens.
+        Add(new Xanadu.Screens.Settings.LookSystem(entities));
         Add(new Xanadu.Logic.Audio.SongPreviewSystem(entities, _previewAudio));
         _audioSystems = new AudioSystemGroup(
             _trackAudio,

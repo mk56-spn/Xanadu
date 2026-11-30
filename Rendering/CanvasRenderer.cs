@@ -61,8 +61,9 @@ internal sealed class CanvasRenderer : IDisposable
     private readonly KeptMeshes _keptMeshes;
     private readonly ResidentTrees _residents;
 
-    /// <summary>The themes' paints, which every recorded role resolves against in the canvas stack's expand.</summary>
-    private static readonly Vector4[] Paints = UiPaint.Table();
+    /// <summary>The themes' paints, which every recorded role resolves against in the canvas stack's expand; made again on a restyle.</summary>
+    private static Vector4[] _paints = UiPaint.Table();
+    private static int _paintsVersion = UiThemes.Version;
     private readonly GridCutter _grids;
     private readonly CanvasCollect _collect;
     private readonly StepBuilder _builder;
@@ -303,8 +304,14 @@ internal sealed class CanvasRenderer : IDisposable
     /// <summary>The theme table, as the canvas stack's <c>paints</c> (unchanged data sends nothing).</summary>
     private static void SendPaints(CanvasMaterial canvasStack)
     {
-        canvasStack.Lists.Size("paints", Paints.Length);
-        canvasStack.Lists.Set<Vector4>("paints", Paints);
+        if (_paintsVersion != UiThemes.Version)
+        {
+            _paintsVersion = UiThemes.Version;
+            _paints = UiPaint.Table();
+        }
+
+        canvasStack.Lists.Size("paints", _paints.Length);
+        canvasStack.Lists.Set<Vector4>("paints", _paints);
         canvasStack.Set("paintStride", UiPaint.Stride);
     }
 }

@@ -632,7 +632,14 @@ clip rows was the dead timeline above.
   one place the user can change, not constants in the code (`SlangEditorHost.Channels` / `LoopIndexes` /
   `ErrorLine` / `WarningLine`, `ClipTimeline.LaneColours`, `StackFileLooks` categories, …).
 - **An IDE settings menu** listing each "thing" with its colour, editable there (the settings button in the
-  shell's header; values kept per user through Storage).
+  shell's header; values kept per user through Storage). **Built 11-30 as the tools' shared LOOK window**
+  (`Screens/Settings/LookSystem.cs`): LOOK in the IDE header, FILE → LOOK… in the animator, MENU → LOOK… in the
+  editor. An interface preset and a code preset (`UiThemePresets`: Xanadu, Melon Dark after JetBrains' Rider Melon
+  Dark, Frost) plus any colour set by hand (`UiThemeSlots`), worn by the tools' theme row (`UiThemes.Restyle`, the
+  GPU paint table sent again) and kept in `user://look.xlk` (`LookBinary`, `Storage/Settings/LookSettings`).
+  `XANADU_LOOK=<interface>|<code>` wears presets for one run, `XANADU_LOOK_OPEN=<row>` opens the window (shots).
+  Still constants, so they don't follow it: the explorer's file-role tints (`StackFileLooks`), lanes and channels
+  above, and the level editor's `SceneUi` / `Palette` chrome.
 - **Hovering a stack in the explorer tree shows its cached image** (the grid's still / thumbnail) when it is an
   image (drawing) shader.
 

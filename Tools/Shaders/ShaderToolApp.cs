@@ -9,6 +9,7 @@ using Xanadu.Host;
 using Xanadu.Host.Tools;
 using Xanadu.Host.Tools.ShaderEditing;
 using Xanadu.Rendering;
+using Xanadu.Screens.Settings;
 using Xanadu.Slang;
 using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Ecs.Ui.Tree;
@@ -78,7 +79,7 @@ internal sealed class ShaderToolApp : HostApp
         _showGraph = graph;
         _toasts = new ToastSystem(Entities, new Vector2(Width, Height), HostPlatform.Visuals);
         _docs = new ShaderDocs(Entities);
-        _systems = new SystemRoot(Entities, "Shaders") { _toasts, _docs.System, new Xanadu.Ui.Systems.Groups.TimelineSystemGroup(Pointer, Pointer) };
+        _systems = new SystemRoot(Entities, "Shaders") { _toasts, _docs.System, new Xanadu.Ui.Systems.Groups.TimelineSystemGroup(Pointer, Pointer), new LookSystem(Entities) };
         UseSystems(_systems);
         _stills = new ShaderStills(Renderer, Canvas, Width, Height);
         _grid = new ShaderGrid(UiNode.Layer(Entities, default, UiLayers.ShaderPicker, null, UiStage.Full).Theme(UiThemes.Tools));

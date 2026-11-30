@@ -93,7 +93,7 @@ internal sealed class AnimatorTool : HostApp
 
         var screen = new Vector2(Width, Height);
         var toasts = new ToastSystem(Entities, screen, HostPlatform.Visuals);
-        _systems = new SystemRoot(Entities, "Animator");
+        _systems = new SystemRoot(Entities, "Animator") { new Xanadu.Screens.Settings.LookSystem(Entities) };
         _pointer = new AnimatorScriptedPointer(Pointer);
         _systems.Add(new AnimatorSystemGroup(
             canvas,

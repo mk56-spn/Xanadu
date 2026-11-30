@@ -138,8 +138,8 @@ public static class UiPaint
     /// </summary>
     public static Vector4[] Table()
     {
-        var rows = new Vector4[UiThemes.All.Length * Stride * Columns];
-        for (int t = 0; t < UiThemes.All.Length; t++)
+        var rows = new Vector4[UiThemes.All.Count * Stride * Columns];
+        for (int t = 0; t < UiThemes.All.Count; t++)
         {
             UiThemeRoles theme = UiThemes.All[t];
             int at = t * Stride * Columns;
@@ -159,7 +159,8 @@ public static class UiPaint
     /// <summary>What a slot shows on a greyed-out node, unless it is lit (lit paints darken instead): a field goes grey.</summary>
     private static Color Greyed(UiThemeRoles t, Slot slot) => slot == Slot.Field ? t.Greyed : Rest(t, slot);
 
-    private static Color Rest(UiThemeRoles t, Slot slot) => slot switch
+    /// <summary>What <paramref name="slot"/> shows under <paramref name="t"/> at rest.</summary>
+    internal static Color Rest(UiThemeRoles t, Slot slot) => slot switch
     {
         Slot.PrimaryFill => t.Primary.Fill,
         Slot.PrimaryOn => t.Primary.On,

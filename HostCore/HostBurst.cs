@@ -1,5 +1,4 @@
 using MoonWorks.Graphics;
-using Xanadu.Core.Theme;
 using Xanadu.Rendering;
 using MwColor = MoonWorks.Graphics.Color;
 
@@ -22,7 +21,7 @@ internal static class HostBurst
     public static void Run(GraphicsDevice device, CanvasRenderer renderer, Texture target, float seconds, Func<bool> next)
     {
         long started = System.Diagnostics.Stopwatch.GetTimestamp();
-        Core.Maths.Color background = Palette.Background;
+        Core.Maths.Color background = Xanadu.Ui.Ecs.Ui.UiThemes.Default.Backdrop;
         var clear = new MwColor(background.R, background.G, background.B, 1f);
         while (System.Diagnostics.Stopwatch.GetElapsedTime(started) < Budget && next())
         {

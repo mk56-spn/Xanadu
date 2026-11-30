@@ -9,7 +9,7 @@ namespace Xanadu.Ui.Ecs.Ui;
 public readonly partial struct UiNode
 {
     /// <summary>Gives this node and everything built under it <paramref name="roles"/>.</summary>
-    public UiNode Theme(UiThemeRoles roles) => IsNull ? this : With(new UiThemeScope(roles));
+    public UiNode Theme(UiThemeRoles roles) => IsNull ? this : With(new UiThemeScope(UiThemes.IndexOf(roles)));
 
     /// <summary>The theme in force here: this node's, else its nearest themed ancestor's.</summary>
     public UiThemeRoles Roles => IsNull ? UiThemes.Default : UiThemes.Of(_entity);

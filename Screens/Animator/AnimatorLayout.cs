@@ -113,8 +113,8 @@ public static partial class AnimatorLayout
         BuildTabBodies(menu, shell, ref refs);
         BuildViewBar(menu, shell, ref refs);
         BuildTryoutBar(menu, shell, ref refs);
-        BuildFileMenu(menu, refs.FileButton);
-        BuildConfigMenu(menu, refs.ConfigButton);
+        AnimatorActionMenus.File(menu, refs.FileButton);
+        AnimatorActionMenus.Clip(menu, refs.ConfigButton);
         BuildClipLengthPanel(menu, ref refs);
         BuildBoneMenu(menu, ref refs);
         BuildKeyMenu(menu, ref refs);

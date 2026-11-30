@@ -2,6 +2,7 @@ using Friflo.Engine.ECS;
 using Xanadu.Core;
 using Xanadu.Core.Theme;
 using Xanadu.Host.Tools.ShaderEditing;
+using Xanadu.Screens.Settings;
 using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Ecs.Ui.Tree;
 
@@ -70,6 +71,8 @@ internal sealed class ShaderToolLayout
                     "Lines where uv is 0 (solid) and 1 (dashed): red for u, green for v, after the vertex stage (not for pools yet)")),
                 new Custom(p => Revert = Tool(p, "REVERT", ToolCommand.Revert, "Put the code back as the file has it")),
                 new Custom(p => Save = Tool(p, "SAVE", ToolCommand.Save, "Write the code to the file (Ctrl+S)").Primary()),
+                new Custom(p => p.Button("LOOK", UiType.Small).Secondary().With(UiCommand.Of(LookCommand.Toggle))
+                    .Tooltip("The tools' look: interface and code themes, and any colour set by hand")),
             },
             Strip = new Column(gap: EditorShellMetrics.StripDockPad)
             {

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Friflo.Engine.ECS;
 using Xanadu.Core.Theme;
 
@@ -175,16 +176,42 @@ public static class UiThemes
         Surface = Tools.Backing,
     };
 
-    public static UiThemeRoles Default => Tools;
+    /// <summary>The theme of row 0, as it looks now (<see cref="Restyle"/> may have changed it).</summary>
+    public static UiThemeRoles Default => Live[0];
 
-    /// <summary>Every theme, in the GPU table's order (<see cref="UiPaint.Table"/>); the first is the default.</summary>
-    public static readonly UiThemeRoles[] All = [Tools, Menu, Hud];
+    /// <summary>The built-in themes, one per row of the GPU table (<see cref="UiPaint.Table"/>); a row is named by its built-in.</summary>
+    private static readonly UiThemeRoles[] Rows = [Tools, Menu, Hud];
 
-    /// <summary><paramref name="roles"/>' row in the GPU table.</summary>
+    /// <summary>What each row shows now: its built-in until restyled.</summary>
+    private static readonly UiThemeRoles[] Live = [.. Rows];
+
+    /// <summary>Every row as it looks now, in the GPU table's order; the first is the default.</summary>
+    public static IReadOnlyList<UiThemeRoles> All => Live;
+
+    /// <summary>Counts restyles, so whoever keeps the table knows to send it again.</summary>
+    public static int Version { get; private set; }
+
+    /// <summary>
+    /// Shows <paramref name="row"/>'s row (named by its built-in) as <paramref name="look"/> from now on: every node
+    /// under that theme restyles on the GPU, nothing is rebuilt. Colours a control took as plain values when built
+    /// keep them.
+    /// </summary>
+    public static void Restyle(UiThemeRoles row, UiThemeRoles look)
+    {
+        int index = IndexOf(row);
+        if (Live[index] == look)
+            return;
+        Live[index] = look;
+        Version++;
+    }
+
+    /// <summary><paramref name="roles"/>' row in the GPU table: a built-in, or a row's look now.</summary>
     public static int IndexOf(UiThemeRoles roles)
     {
-        int index = Array.IndexOf(All, roles);
-        return index >= 0 ? index : throw new ArgumentException($"theme {roles.Name} isn't in UiThemes.All", nameof(roles));
+        for (int i = 0; i < Rows.Length; i++)
+            if (ReferenceEquals(Rows[i], roles) || ReferenceEquals(Live[i], roles))
+                return i;
+        throw new ArgumentException($"theme {roles.Name} isn't a row of UiThemes", nameof(roles));
     }
 
     /// <summary>The theme in force at <paramref name="entity"/>: its own, else its nearest themed ancestor's.</summary>
@@ -192,16 +219,16 @@ public static class UiThemes
     {
         for (Entity node = entity; !node.IsNull; node = node.Parent)
         {
-            if (node.TryGetComponent(out UiThemeScope scope) && scope.Roles is not null)
-                return scope.Roles;
+            if (node.TryGetComponent(out UiThemeScope scope))
+                return Live[scope.Row];
         }
 
         return Default;
     }
 }
 
-/// <summary>Gives a node and everything under it a theme; see <see cref="UiThemes"/>.</summary>
-public struct UiThemeScope(UiThemeRoles roles) : IComponent
+/// <summary>Gives a node and everything under it a theme's row; see <see cref="UiThemes"/>.</summary>
+public struct UiThemeScope(int row) : IComponent
 {
-    public UiThemeRoles Roles = roles;
+    public int Row = row;
 }

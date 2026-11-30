@@ -10,31 +10,6 @@ namespace Xanadu.Screens.Animator;
 /// <summary>The animator's floating menus and the sizes their systems place them by.</summary>
 public static partial class AnimatorLayout
 {
-    /// <summary>The file menu floats above the panels, so it lives on the menu layer.</summary>
-    private static void BuildFileMenu(UiBuilder menu, Entity fileButton) =>
-        BuildActionMenu(menu, fileButton,
-        [
-            ("SAVE", new Save()),
-            ("LOAD", new Load()),
-            ("NEW", new NewSkeleton()),
-            ("FILE INFO…", new OpenInfo()),
-            ("CLOSE EDITOR", new CloseEditor()),
-        ]);
-
-    /// <summary>
-    /// The CONFIG menu holds the clip edits that are not part of playing or
-    /// previewing (its length and deleting it), the file's info, and closing
-    /// the animator.
-    /// </summary>
-    private static void BuildConfigMenu(UiBuilder menu, Entity configButton) =>
-        BuildActionMenu(menu, configButton,
-        [
-            ("NEW CLIP…", new OpenNewClip(Copy: false)),
-            ("LENGTH…", new OpenClipLength()),
-            ("CLEAR KEYS", new ClearClipKeys()),
-            ("DELETE CLIP", new DeleteClip()),
-        ]);
-
     /// <summary>
     /// The clip length panel starts hidden; <see cref="AnimatorClipConfigSystem"/>
     /// places it under the CONFIG button and closes it on any click outside.
@@ -157,29 +132,6 @@ public static partial class AnimatorLayout
         field = TextInput(menu, new Vector2(fieldWidth, NewClipRowHeight));
         menu.End();
     }
-
-    /// <summary>
-    /// A header button that drops a list of <see cref="Intent"/> options.
-    /// The list comes from <see cref="UiBuilder.DropdownList"/>, which keeps it
-    /// out of the layout pass; without that the container layout collapses it.
-    /// </summary>
-    private static void BuildActionMenu(
-        UiBuilder menu,
-        Entity button,
-        (string Label, IIntent Kind)[] entries)
-    {
-        var labels = new string[entries.Length];
-        for (int i = 0; i < entries.Length; i++)
-            labels[i] = entries[i].Label;
-
-        UiDropdownControl dropdown = menu.DropdownList(button, labels);
-        for (int i = 0; i < entries.Length; i++)
-        {
-            dropdown.Options[i].AddComponent(new Intent(entries[i].Kind));
-            AnimatorTooltips.Attach(dropdown.Options[i], entries[i].Kind);
-        }
-    }
-
     /// <summary>Size of the transform inspector, which the chain inspector shares the spot of.</summary>
     private const float InspectorWidth = 236f;
     /// <summary>

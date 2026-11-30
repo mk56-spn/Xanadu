@@ -113,6 +113,9 @@ public static class UiLayers
     public const int Pause = 980;
     public const int SongMenu = 980;
 
+    /// <summary>The tools' LOOK window (themes and colours): over every tool's own panels and dialogs, under toasts.</summary>
+    public const int Look = 988;
+
     public const int Toast = 990;
 
     /// <summary>The built-in docs, dropped down over any screen and its toasts.</summary>

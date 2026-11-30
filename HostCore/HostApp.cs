@@ -7,7 +7,6 @@ using MoonWorks;
 using MoonWorks.Graphics;
 using SDL3;
 using Xanadu.Core.Storage;
-using Xanadu.Core.Theme;
 using Xanadu.Host.Input;
 using Xanadu.Rendering;
 using Xanadu.Rendering.Text;
@@ -418,7 +417,7 @@ internal abstract class HostApp : Game
         }
         _phases.Lap(HostFramePhases.Phase.Offscreen, ref _drawLap);
 
-        Color background = Palette.Background;
+        Color background = UiThemes.Default.Backdrop;
         using (commands.Scope("canvas"))
             Renderer.Render(commands, Target, new MwColor(background.R, background.G, background.B, 1f), Seconds, _phases);
         _phases.Lap(HostFramePhases.Phase.Canvas, ref _drawLap);
