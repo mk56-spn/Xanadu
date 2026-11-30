@@ -76,26 +76,33 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
     /// <summary>Drops what was worked out for the text, after another text was put in the editor.</summary>
     public void Forget()
     {
-        _rename = null;
+        _rename.Stop();
         _analysis.Forget();
         _brackets.Forget();
     }
 
-    /// <summary>A rename under way: the name as it was, as it is now, and its places (the caret's one first).</summary>
-    private sealed class Renaming(string original, List<(int Line, int Column)> places)
-    {
-        public readonly string Original = original;
-        public string Name = original;
-        public readonly List<(int Line, int Column)> Places = places;
-    }
-
-    private Renaming? _rename;
+    /// <summary>F2's rename in place, while one is under way.</summary>
+    private readonly InPlaceRename _rename = new();
 
     /// <summary>Whether a rename is under way: completion stays shut meanwhile.</summary>
-    public bool IsRenaming => _rename is not null;
+    public bool IsRenaming => _rename.Active;
 
     /// <summary>Ends a rename where it stands (undo moved the text under it).</summary>
-    public void StopRename() => _rename = null;
+    public void StopRename() => _rename.Stop();
+
+    /// <summary>Starts renaming the name at (or just before) the caret, if the code declares it; true when it did.</summary>
+    public bool StartRename(TextBuffer buffer)
+    {
+        if (ReadOnly || !_rename.Start(buffer))
+            return false;
+        popup.Dismiss(buffer);
+        return true;
+    }
+
+    private readonly BraceIndent _indent = new();
+
+    /// <summary>A step per brace open at the line's start, one fewer when it starts with the closing one.</summary>
+    public int? IndentFor(TextBuffer buffer, int line) => _indent.For(buffer, line, Tokens);
 
     /// <summary>What Slang and the lint found, by 1-based line; the first on a line is the one shown.</summary>
     public IReadOnlyList<SlangProblem> Problems
@@ -127,7 +134,7 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
     private int _version;
 
     /// <summary>Problems or conversions swapped for a new list, a rename begun, typed or ended, the library's names read.</summary>
-    public int Version => HashCode.Combine(_version, hints.Version, _rename, _rename?.Name, ReadOnly, _analysis.Landed);
+    public int Version => HashCode.Combine(_version, hints.Version, _rename.Active, _rename.Name, ReadOnly, _analysis.Landed);
 
     /// <summary>The inlay in front of a float3 taken as a colour, read as the cast it stands for.</summary>
     private const string ConversionLabel = "(colour)";
@@ -156,7 +163,7 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
 
     public void Prepare(TextBuffer buffer, List<TextCell> boxed)
     {
-        FollowRename(buffer, boxed);
+        _rename.Follow(buffer, boxed);
         _analysis.Follow(buffer, Elsewhere);
         _brackets.Prepare(buffer, HashCode.Combine(hints.Version, _analysis.Landed), line => Tokens(buffer, line), boxed);
     }
@@ -259,11 +266,11 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
         if (key == Key.F2)
             return StartRename(buffer);
 
-        if (_rename is not null && key is Key.Escape or Key.Enter or Key.KpEnter)
+        if (_rename.Active && key is Key.Escape or Key.Enter or Key.KpEnter)
         {
             if (key == Key.Escape)
-                Rename(buffer, _rename.Original);
-            _rename = null;
+                _rename.PutBack(buffer);
+            _rename.Stop();
             return true;
         }
 
@@ -318,65 +325,6 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
         return false;
     }
 
-    /// <summary>Each line's depth by the braces open at its start, -1 inside an open ( or [ (a continuation, deeper by choice).</summary>
-    private int[] _depths = [];
-    private int _depthsVersion = -1;
-
-    /// <summary>A step per brace open at the line's start, one fewer when it starts with the closing one.</summary>
-    public int? IndentFor(TextBuffer buffer, int line)
-    {
-        if (_depthsVersion != buffer.Version)
-        {
-            _depthsVersion = buffer.Version;
-            _depths = Depths(buffer.Lines);
-        }
-
-        if (line >= _depths.Length || _depths[line] < 0)
-            return null;
-        string text = buffer.Lines[line].TrimStart();
-        int depth = _depths[line] - (text.StartsWith('}') ? 1 : 0);
-        // The one statement under a brace-less if, else, for or while sits a step in.
-        if (!text.StartsWith('{') && !text.StartsWith('}') && line > 0 && UnbracedBody(buffer.Lines[line - 1]))
-            depth++;
-        return Math.Max(0, depth) * TextBuffer.Indent;
-    }
-
-    private static bool UnbracedBody(string previous)
-    {
-        string code = previous.Trim();
-        int comment = code.IndexOf("//", StringComparison.Ordinal);
-        if (comment >= 0)
-            code = code[..comment].TrimEnd();
-        if (code.EndsWith('{') || code.EndsWith(';') || code.EndsWith('}'))
-            return false;
-        return code is "else" || code.StartsWith("if ", StringComparison.Ordinal) || code.StartsWith("if(", StringComparison.Ordinal)
-               || code.StartsWith("else ", StringComparison.Ordinal) || code.StartsWith("for ", StringComparison.Ordinal)
-               || code.StartsWith("for(", StringComparison.Ordinal) || code.StartsWith("while", StringComparison.Ordinal);
-    }
-
-    private int[] Depths(IReadOnlyList<string> lines)
-    {
-        int[] depths = new int[lines.Count];
-        List<Bracket> brackets = SlangBrackets.Find(lines, Tokens);
-        int next = 0, braces = 0, groups = 0;
-        for (int line = 0; line < lines.Count; line++)
-        {
-            depths[line] = groups > 0 ? -1 : braces;
-            for (; next < brackets.Count && brackets[next].Line == line; next++)
-            {
-                switch (lines[line][brackets[next].Column])
-                {
-                    case '{': braces++; break;
-                    case '}': braces = Math.Max(0, braces - 1); break;
-                    case '(' or '[': groups++; break;
-                    case ')' or ']': groups = Math.Max(0, groups - 1); break;
-                }
-            }
-        }
-
-        return depths;
-    }
-
     public bool TakeTyped(TextBuffer buffer, string text)
     {
         string line = buffer.Lines[buffer.Line];
@@ -422,113 +370,9 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
             found = SlangRename.Declaration(buffer.Lines, buffer.Line, buffer.Column - 1);
         if (found is not { } at)
             return GoElsewhere?.Invoke(buffer) == true;
-        _rename = null;
+        _rename.Stop();
         popup.Dismiss(buffer);
         buffer.Place(at.Line, at.Column);
         return true;
-    }
-
-    /// <summary>Starts renaming the name at (or just before) the caret, if the code declares it; true when it did.</summary>
-    public bool StartRename(TextBuffer buffer)
-    {
-        _rename = null;
-        var found = ReadOnly ? null : SlangRename.Find(buffer.Lines, buffer.Line, buffer.Column)
-            ?? (buffer.Column > 0 ? SlangRename.Find(buffer.Lines, buffer.Line, buffer.Column - 1) : null);
-        if (found is not { } rename)
-            return false;
-        // The place the caret is in goes first: it is the one typed into.
-        int mine = rename.Places.FindIndex(p => p.Line == buffer.Line && p.Column <= buffer.Column && buffer.Column <= p.Column + rename.Name.Length);
-        if (mine < 0)
-            return false;
-        var places = new List<(int Line, int Column)>(rename.Places);
-        (places[0], places[mine]) = (places[mine], places[0]);
-        _rename = new Renaming(rename.Name, places);
-        popup.Dismiss(buffer);
-        return true;
-    }
-
-    /// <summary>
-    /// Once a frame: what was typed into the caret's place goes to all the others, and they are
-    /// boxed; the rename ends when the caret leaves the name.
-    /// </summary>
-    private void FollowRename(TextBuffer buffer, List<TextCell> boxed)
-    {
-        if (_rename is not { } rename)
-            return;
-        (int line, int column) = rename.Places[0];
-        string text = line < buffer.Lines.Count ? buffer.Lines[line] : "";
-        int end = column;
-        while (end < text.Length && (char.IsLetterOrDigit(text[end]) || text[end] == '_'))
-            end++;
-        if (buffer.Line != line || buffer.Column < column || buffer.Column > end || column > text.Length)
-        {
-            _rename = null;
-            return;
-        }
-
-        string typed = text[column..end];
-        if (typed != rename.Name)
-        {
-            // Every other place must still hold the name; when one doesn't (an undo), the rename is over.
-            for (int i = 1; i < rename.Places.Count; i++)
-            {
-                (int l, int c) = rename.Places[i];
-                string other = l < buffer.Lines.Count ? buffer.Lines[l] : "";
-                int shift = l == line && c > column ? typed.Length - rename.Name.Length : 0;
-                if (c + shift + rename.Name.Length > other.Length || string.CompareOrdinal(other, c + shift, rename.Name, 0, rename.Name.Length) != 0)
-                {
-                    _rename = null;
-                    return;
-                }
-            }
-
-            // The caret's place already holds it; places after it on its line moved with the typing.
-            int moved = typed.Length - rename.Name.Length;
-            for (int i = 1; i < rename.Places.Count; i++)
-            {
-                if (rename.Places[i].Line == line && rename.Places[i].Column > column)
-                    rename.Places[i] = (line, rename.Places[i].Column + moved);
-            }
-
-            string before = rename.Name;
-            rename.Name = typed;
-            Rewrite(buffer, rename, before, skipFirst: true);
-        }
-
-        foreach ((int l, int c) in rename.Places)
-        {
-            for (int i = 0; i < rename.Name.Length; i++)
-                boxed.Add(new TextCell(l, c + i));
-        }
-    }
-
-    /// <summary>Gives every place the name, the caret's one included.</summary>
-    private void Rename(TextBuffer buffer, string name)
-    {
-        if (_rename is not { } rename || rename.Name == name)
-            return;
-        string before = rename.Name;
-        rename.Name = name;
-        Rewrite(buffer, rename, before, skipFirst: false);
-    }
-
-    /// <summary>Writes the rename's name over each place that holds <paramref name="before"/>, left to right, keeping later places on a line in step.</summary>
-    private static void Rewrite(TextBuffer buffer, Renaming rename, string before, bool skipFirst)
-    {
-        int moved = rename.Name.Length - before.Length;
-        var order = Enumerable.Range(0, rename.Places.Count).OrderBy(i => rename.Places[i].Line).ThenBy(i => rename.Places[i].Column).ToList();
-        foreach (int i in order)
-        {
-            if (skipFirst && i == 0)
-                continue;
-            (int line, int column) = rename.Places[i];
-            buffer.Edit(line, column, column + before.Length, rename.Name);
-            // Everything after it on its line, the caret's place too, shifts by the change.
-            for (int j = 0; j < rename.Places.Count; j++)
-            {
-                if (j != i && rename.Places[j].Line == line && rename.Places[j].Column > column)
-                    rename.Places[j] = (line, rename.Places[j].Column + moved);
-            }
-        }
     }
 }

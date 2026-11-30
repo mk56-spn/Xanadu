@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
 using Friflo.Engine.ECS;
-using Xanadu.Core.Rendering.Rhythm;
 using Xanadu.Core.Theme;
 using Xanadu.Core.Timeline;
 using Xanadu.Slang;
@@ -45,10 +44,6 @@ internal sealed class ClipTimeline : IDisposable
     /// <summary>The height it wants for the clips it has: every one shown, up to <see cref="MaxRows"/>.</summary>
     public float Height => RulerHeight + Rows * RowHeight + 6;
 
-    /// <summary>The longest common loop worked out before the window falls back to the longest loop alone.</summary>
-    private const double MostWindow = 16;
-
-
     private static readonly Color[] LaneColours =
     [
         Palette.Gold, Palette.Pink, Palette.Cyan, Palette.Lime, Palette.Violet, Palette.Rose,
@@ -62,22 +57,7 @@ internal sealed class ClipTimeline : IDisposable
     private List<SlangClip> _clips = [];
     private Rect2 _area;
     private int _first;
-    private bool _playing = true;
-    private double _seconds;
-
-    /// <summary>How long the timeline is before it plays round again, in seconds; 0 when there is nothing on it.</summary>
-    private double _window;
-
-    /// <summary>How much of it shows at once: one turn of the longest loop, following the playhead.</summary>
-    private double _view;
-
-    /// <summary>Where on the timeline each play key was last pressed (<see cref="ShaderKeys"/>), for the clips that play from it.</summary>
-    private readonly double?[] _pressedAt = new double?[ShaderKeys.Count];
-    private readonly float[] _since = [.. new float[ShaderKeys.Count].Select(_ => ShaderKeys.Never)];
-
-    /// <summary>The same for each play event (<see cref="ShaderPlay"/>), for the clips that play from one.</summary>
-    private readonly double?[] _happenedAt = new double?[ShaderPlay.EventCount];
-    private readonly float[] _eventSince = [.. new float[ShaderPlay.EventCount].Select(_ => ShaderKeys.Never)];
+    private readonly ClipClock _clock = new();
 
     /// <summary>The default key for each of <see cref="SlangClips.PlayKeys"/>, for the rows.</summary>
     private static readonly string[] KeyLabels = ["S", "D", "K", "L", "F", "Space", "J", "a direction key", "an action key"];
@@ -97,12 +77,12 @@ internal sealed class ClipTimeline : IDisposable
         (_canvas, _item) = (canvas, item);
         _entity = entities.CreateEntity(new TimelineView(1f), new TimelineFrame());
         _entity.AddSignalHandler<TimelineFrameDue>(_ => Write(ref _entity.GetComponent<TimelineFrame>()));
-        _entity.AddSignalHandler<TimelineSeek>(signal => _seconds = Wrap(signal.Event.Ms / 1000));
-        _entity.AddSignalHandler<TimelineTogglePlay>(_ => _playing = !_playing);
+        _entity.AddSignalHandler<TimelineSeek>(signal => _clock.Seek(signal.Event.Ms / 1000));
+        _entity.AddSignalHandler<TimelineTogglePlay>(_ => _clock.Playing = !_clock.Playing);
         _entity.AddSignalHandler<TimelineGestureStarted>(signal =>
         {
             if (signal.Event.Kind == TimelineGestureKind.Scrub)
-                _playing = false;
+                _clock.Playing = false;
         });
         _entity.AddSignalHandler<TimelineGestureEnded>(_ => Released?.Invoke());
         _entity.AddSignalHandler<TimelineRowsScrolled>(signal =>
@@ -112,7 +92,7 @@ internal sealed class ClipTimeline : IDisposable
         _entity.AddSignalHandler<TimelineItemPressed>(signal =>
         {
             if (signal.Event.Item.Ref == _play)
-                _playing = !_playing;
+                _clock.Playing = !_clock.Playing;
         });
     }
 
@@ -126,128 +106,26 @@ internal sealed class ClipTimeline : IDisposable
     public event Action? Released;
 
     /// <summary>The clock the shader reads: seconds and beats.</summary>
-    public (float Seconds, float Beats) Clock => ((float)_seconds, (float)(_seconds * LabBpm / 60));
+    public (float Seconds, float Beats) Clock => _clock.Clock;
 
     /// <summary>How far round the timeline the clock is, 0..1; 0 when it doesn't go round.</summary>
-    public double Progress => _window > 0 ? _seconds / _window : 0;
+    public double Progress => _clock.Progress;
 
     public Rect2 Area { get => _area; set => _area = value; }
 
     /// <summary>The turn the ruler shows now, in seconds: where it starts and how long it is (0 long with nothing on it).</summary>
-    public (double Start, double Length) Shown => (_view > 0 ? Math.Floor(_seconds / _view) * _view : 0, _view);
+    public (double Start, double Length) Shown => _clock.Shown;
 
     /// <summary>The clips from the code as it is now; the window is worked out again from them.</summary>
     public void Use(List<SlangClip> clips)
     {
         _clips = clips;
         _first = Math.Clamp(_first, 0, Math.Max(0, clips.Count - Rows));
-        (_window, _view) = Window(clips);
-        if (_window > 0)
-            _seconds = Wrap(_seconds);
+        _clock.Use(clips);
     }
 
     /// <summary>Moves the clock on while playing; a preview that keeps its own time hands it in instead.</summary>
-    public void Advance(float delta, float? ownTime = null)
-    {
-        double before = _seconds;
-        if (ownTime is { } own)
-            _seconds = _window > 0 ? Wrap(own) : own;
-        else if (_playing)
-            _seconds = _window > 0 ? Wrap(_seconds + delta) : _seconds + delta;
-
-        // Going round starts a fresh turn: last turn's presses are not this one's.
-        bool wrapped = _seconds < before && (_playing || ownTime is not null);
-        for (int key = 0; key < ShaderKeys.Count; key++)
-        {
-            float since = ShaderKeys.Since(key);
-            if (since < _since[key])
-                _pressedAt[key] = _seconds - since;
-            else if (wrapped)
-                _pressedAt[key] = null;
-            _since[key] = since;
-        }
-
-        for (int happened = 0; happened < ShaderPlay.EventCount; happened++)
-        {
-            float since = ShaderPlay.Since((ShaderEvent)happened);
-            if (since < _eventSince[happened])
-                _happenedAt[happened] = _seconds - since;
-            else if (wrapped)
-                _happenedAt[happened] = null;
-            _eventSince[happened] = since;
-        }
-    }
-
-    /// <summary>Where on the timeline a key clip's key was last pressed; for "any", the latest of its keys.</summary>
-    private double? PressedAt(int key)
-    {
-        if (key >= SlangClips.FirstEvent)
-        {
-            double? last = null;
-            foreach (int part in SlangClips.EventParts(key - SlangClips.FirstEvent))
-            {
-                if (part < ShaderPlay.EventCount && _happenedAt[part] is { } at && (last is null || at > last))
-                    last = at;
-            }
-
-            return last;
-        }
-
-        if (key < ShaderKeys.Count)
-            return _pressedAt[key];
-        (int from, int to) = key == 7 ? (0, ShaderKeys.FirstAction) : (ShaderKeys.FirstAction, ShaderKeys.Count);
-        double? latest = null;
-        for (int k = from; k < to; k++)
-        {
-            if (_pressedAt[k] is { } at && (latest is null || at > latest))
-                latest = at;
-        }
-
-        return latest;
-    }
-
-    private double Wrap(double seconds) => _window > 0 ? seconds - _window * Math.Floor(seconds / _window) : seconds;
-
-    /// <summary>Seconds one unit of a clip's clock is.</summary>
-
-    /// <summary>
-    /// How long to play before going round: the loops' common length when it is
-    /// short enough (else the longest loop), and long enough for every clip on a
-    /// clock that doesn't loop to finish with a little after. And how much shows
-    /// at once: the longest loop, or that finish when it is longer.
-    /// </summary>
-    private static (double Wrap, double View) Window(List<SlangClip> clips)
-    {
-        long common = 0;
-        double longest = 0, once = 0;
-        foreach (SlangClip clip in clips)
-        {
-            // A clip on a key's press plays whenever the key goes down, not on the song's time.
-            if (clip.OnKey)
-                continue;
-            if (clip.Loop > 0 && double.IsFinite(clip.Loop))
-            {
-                double period = clip.Loop * ClipBands.Unit(clip);
-                longest = Math.Max(longest, period);
-                long ms = Math.Max(1, (long)Math.Round(period * 1000));
-                common = common == 0 ? ms : Lcm(common, ms);
-            }
-            else
-                once = Math.Max(once, (clip.End + clip.StaggerStep * ClipBands.StaggerCopies) * ClipBands.Unit(clip) + 0.5);
-        }
-
-        double loops = common == 0 ? 0 : common / 1000.0 <= MostWindow ? common / 1000.0 : longest;
-        return (Math.Max(loops, once), Math.Max(longest, once));
-    }
-
-    private static long Lcm(long a, long b)
-    {
-        long x = a, y = b;
-        while (y != 0)
-            (x, y) = (y, x % y);
-        long lcm = a / x * b;
-        return lcm > MostWindow * 1000 * 4 ? long.MaxValue / 4 : lcm;
-    }
+    public void Advance(float delta, float? ownTime = null) => _clock.Advance(delta, ownTime);
 
     private Rect2 Ruler => new(_area.Position.X + LabelWidth, _area.Position.Y, _area.Size.X - LabelWidth - BarWidth - 4, RulerHeight);
 
@@ -259,7 +137,7 @@ internal sealed class ClipTimeline : IDisposable
         get
         {
             double start = Shown.Start;
-            return new TimelineAxis(Ruler, start * 1000, (start + Math.Max(_view, 0.001)) * 1000);
+            return new TimelineAxis(Ruler, start * 1000, (start + Math.Max(_clock.View, 0.001)) * 1000);
         }
     }
 
@@ -273,12 +151,12 @@ internal sealed class ClipTimeline : IDisposable
 
     // The shared timeline
 
-    private double NowMs => _seconds * 1000;
+    private double NowMs => _clock.Seconds * 1000;
 
     private void Write(ref TimelineFrame frame)
     {
         frame.NowMs = NowMs;
-        frame.DurationMs = _window * 1000;
+        frame.DurationMs = _clock.Window * 1000;
         frame.StepMs = 100;
         frame.StepOriginMs = 0;
         frame.Blocked = false;
@@ -306,8 +184,8 @@ internal sealed class ClipTimeline : IDisposable
         {
             Panel = _area,
             Axis = axis,
-            ScrubBand = Scrubs && _window > 0 ? Ruler : default,
-            DurationMs = _window * 1000,
+            ScrubBand = Scrubs && _clock.Window > 0 ? Ruler : default,
+            DurationMs = _clock.Window * 1000,
             SnapScrub = false,
             Lanes = Lanes(),
         };
@@ -329,7 +207,7 @@ internal sealed class ClipTimeline : IDisposable
     private void Scrub(double ms)
     {
         TimelineAxis axis = Axis;
-        _seconds = Wrap(Math.Clamp(ms, axis.StartMs, axis.EndMs - 1) / 1000);
+        _clock.Seek(Math.Clamp(ms, axis.StartMs, axis.EndMs - 1) / 1000);
     }
 
     private void LabelPressed(int lane)
@@ -360,8 +238,8 @@ internal sealed class ClipTimeline : IDisposable
         if (Scrubs)
         {
             Rect2 button = PlayButton;
-            painter.Rect(button, _playing ? UiRole.Primary : UiRole.Chosen);
-            canvas.DrawTextStyled(item, button, _playing ? "pause" : "play", UiRole.TextBright, 12);
+            painter.Rect(button, _clock.Playing ? UiRole.Primary : UiRole.Chosen);
+            canvas.DrawTextStyled(item, button, _clock.Playing ? "pause" : "play", UiRole.TextBright, 12);
         }
         else
         {
@@ -398,7 +276,7 @@ internal sealed class ClipTimeline : IDisposable
             }
 
             // A key clip: from the key's last press here, or a note of which key it waits for.
-            if (PressedAt(clip.Pressed) is { } pressed && axis.Shows(pressed * 1000, 1e9))
+            if (_clock.PressedAt(clip.Pressed) is { } pressed && axis.Shows(pressed * 1000, 1e9))
             {
                 painter.Line(pressed * 1000, row.Position.Y, row.End.Y, UiRole.TextBright, 2, clamped: true);
                 ClipBands.Draw(painter, axis, row, clip, colour, pressed * 1000);
