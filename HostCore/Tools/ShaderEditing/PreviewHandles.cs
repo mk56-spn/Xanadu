@@ -14,9 +14,10 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// scale square) with its outline; every shape the CPU can place is somewhere to press, which puts
 /// the caret on it and drags it. A drag writes into the code (a literal, or a step or argument
 /// it adds) or into a tuned value, whole pixels, the drag one undo step. The handles are UI grips
-/// on a layer of their own over the preview, on a frame that follows the preview's box.
+/// on a layer of their own over the preview, on a frame that follows the preview's box, shown through the preview's
+/// pan and zoom (<see cref="PanZoom"/>) as the shader is.
 /// The code is read again only when the text, the preview's size, a tuned value or the library
-/// changes, and the grips placed again only then or when the selected shape changes.
+/// changes, and the grips placed again only then, when the selected shape changes or the view moves.
 /// </summary>
 internal sealed class PreviewHandles
 {
@@ -30,6 +31,7 @@ internal sealed class PreviewHandles
     private readonly List<(ChainHandles Shape, ChainHandle? Handle)> _slots = [];
 
     private Rect2 _framed;
+    private PanZoom _view = new();
     private TextBuffer? _buffer;
     private TextHistory? _history;
     private SlangHandleDrag? _drag;
@@ -81,10 +83,13 @@ internal sealed class PreviewHandles
 
     /// <summary>
     /// Each frame: the shapes in <paramref name="buffer"/> (the shader's own text; null hides them)
-    /// and their grips on <paramref name="preview"/>. <paramref name="done"/> runs when a drag ends.
+    /// and their grips on <paramref name="preview"/>, seen through <paramref name="view"/>. <paramref name="done"/> runs when a drag ends.
     /// </summary>
-    public void Follow(Rect2 preview, TextBuffer? buffer, TextHistory history, Action done)
+    public void Follow(Rect2 preview, PanZoom view, TextBuffer? buffer, TextHistory history, Action done)
     {
+        if (view.Pan != _view.Pan || view.Zoom != _view.Zoom)
+            (_view, _placed) = (view, false);
+
         if (preview != _framed && preview.Size.X > 0)
         {
             _framed = preview;
@@ -177,8 +182,8 @@ internal sealed class PreviewHandles
             if (!shown)
                 continue;
             (ChainHandles shape, ChainHandle? handle) = _slots[i];
-            grip.At(handle?.At ?? shape.Origin);
-            grip.Entity.GetComponent<UiGrip>().Reach = handle is null ? Body(shape) : DotReach;
+            grip.At(_view.Shown(handle?.At ?? shape.Origin));
+            grip.Entity.GetComponent<UiGrip>().Reach = handle is null ? Body(shape) * _view.Zoom : DotReach;
             Look(grip.Entity, handle?.Kind);
         }
 
@@ -186,11 +191,11 @@ internal sealed class PreviewHandles
         UiLayout.SetHidden(_arm.Entity, selected is null);
         if (selected is null)
             return;
-        _outline.Reshape(Outline(selected));
+        _outline.Reshape([.. Outline(selected).Select(_view.Shown)]);
         Vector2 top = selected.Placement.Apply(new Vector2(0, -selected.Extent.Y));
         int turn = selected.Handles.FindIndex(handle => handle.Kind == HandleKind.Turn);
         Vector2 end = turn < 0 ? top : selected.Handles[turn].At;
-        _arm.Reshape([top, end]);
+        _arm.Reshape([_view.Shown(top), _view.Shown(end)]);
     }
 
     /// <summary>How near a press has to be to a shape's centre to take its body: its size, as placed.</summary>
@@ -249,7 +254,7 @@ internal sealed class PreviewHandles
 
         if (handle is not { } taken)
             return;
-        _drag = SlangHandleDrag.Take(shape, taken, pointer - _framed.GetCenter(), _parameterNames);
+        _drag = SlangHandleDrag.Take(shape, taken, Seen(pointer), _parameterNames);
         _history?.Hold();
         _preview.Grab();
     }
@@ -261,7 +266,7 @@ internal sealed class PreviewHandles
             return;
         List<ShapeChain> chains = SlangShapeChains.Find(buffer.Text, Tags, _tuning.Values);
         int at = chains.FindIndex(found => found.Start == drag.ChainStart);
-        float[] value = drag.Pull(pointer - _framed.GetCenter(), Canvas);
+        float[] value = drag.Pull(Seen(pointer), Canvas);
         if (at < 0 || drag.Edit(chains[at], value, _parameterNames) is not { } edit)
             return;
         if (edit.Uniform is { } uniform)
@@ -276,6 +281,9 @@ internal sealed class PreviewHandles
         if (endLine == line && buffer.Lines[line][from..to] != edit.Text)
             buffer.Edit(line, from, to, edit.Text);
     }
+
+    /// <summary>The pointer as the shader has it: from the preview's middle, the view's pan and zoom undone.</summary>
+    private Vector2 Seen(Vector2 pointer) => _view.Seen(pointer - _framed.GetCenter());
 
     private void LetGo()
     {

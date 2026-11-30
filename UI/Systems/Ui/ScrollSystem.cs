@@ -7,7 +7,8 @@ namespace Xanadu.Ui.Systems.Ui;
 
 /// <summary>
 /// The one reader of the wheel over UI: scrolls the ECS viewport, pooled list
-/// (<see cref="UiList"/>) or text editor under the pointer, the one on the
+/// (<see cref="UiList"/>) or text editor under the pointer, or zooms the view
+/// (<see cref="PanZoom"/>) under it about the pointer; the one on the
 /// topmost layer and, on that layer, the innermost: an editor in a scrolling
 /// page scrolls itself, not the page. It takes the wheel only when there is one, leaving the notches for
 /// the host's own wheel behaviour otherwise. A viewport's offset is held to its
@@ -24,16 +25,24 @@ public sealed partial class ScrollSystem(
 
     private ArchetypeQuery<TextEditor> Editors => _editors ??= Query.Store.Query<TextEditor>();
 
+    private ArchetypeQuery<PanZoom, Laid>? _views;
+
+    private ArchetypeQuery<PanZoom, Laid> Views => _views ??= Query.Store.Query<PanZoom, Laid>();
+
     protected override void OnUpdate()
     {
         if (pointerSource is not null && wheel is { Notches: not 0 })
         {
-            var topmost = new Topmost(Query.Store, pointerSource.Read().Position);
+            Vector2 pointer = pointerSource.Read().Position;
+            var topmost = new Topmost(Query.Store, pointer);
             topmost = Query.EachEntity(topmost);
             topmost = Lists.EachEntity(topmost);
             topmost = Editors.EachEntity(topmost);
+            topmost = Views.EachEntity(topmost);
             Entity target = topmost.Target;
-            if (!target.IsNull && target.HasComponent<UiList>())
+            if (!target.IsNull && target.HasComponent<PanZoom>())
+                target.GetComponent<PanZoom>().ZoomAbout(pointer - target.GetComponent<Laid>().Box.GetCenter(), wheel.TakeWheel());
+            else if (!target.IsNull && target.HasComponent<UiList>())
                 Scroll(target, wheel.TakeWheel());
             else if (!target.IsNull && target.HasComponent<TextEditor>())
                 Scroll(target.GetComponent<TextEditor>(), wheel.TakeWheel());
@@ -70,13 +79,16 @@ public sealed partial class ScrollSystem(
     }
 
     /// <summary>What takes the wheel under the pointer.</summary>
-    private struct Topmost(EntityStore store, Vector2 pointer) : IEachEntity<ScrollOffset, Laid>, IEachEntity<UiList, Laid>, IEachEntity<TextEditor>
+    private struct Topmost(EntityStore store, Vector2 pointer)
+        : IEachEntity<ScrollOffset, Laid>, IEachEntity<UiList, Laid>, IEachEntity<TextEditor>, IEachEntity<PanZoom, Laid>
     {
         public Entity Target;
 
         public void Execute(ref ScrollOffset view, ref Laid laid, int id) => ConsiderNode(store.GetEntityById(id));
 
         public void Execute(ref UiList list, ref Laid laid, int id) => ConsiderNode(store.GetEntityById(id));
+
+        public void Execute(ref PanZoom view, ref Laid laid, int id) => ConsiderNode(store.GetEntityById(id));
 
         /// <summary>
         /// An editor is under the pointer when its text is and so is every viewport it scrolls in (none of it is cut

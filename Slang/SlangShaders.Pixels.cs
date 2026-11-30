@@ -1,4 +1,5 @@
 using System.Linq;
+using System.Text.RegularExpressions;
 
 namespace Xanadu.Slang;
 
@@ -149,6 +150,19 @@ public static partial class SlangShaders
     /// </summary>
     private static string Clocks(string time, string beat, string dt) =>
         $"time = {time}; beat = {beat}; dt = {dt};";
+
+    /// <summary>
+    /// A <c>float2</c> uniform a tool may declare in a body to drive its clock: when
+    /// it is there the wrapper sets <c>time</c> from its x and <c>beat</c> from its y,
+    /// so a timeline can scrub what the shader sees. The lab's shader editor does.
+    /// </summary>
+    public const string ClockOverride = "xanaduClock";
+
+    /// <summary>Whether a body declares <see cref="ClockOverride"/>.</summary>
+    public static bool DrivesClock(string source) => ClockDeclared().IsMatch(StripComments(source));
+
+    [GeneratedRegex(@"\buniform\s+float2\s+xanaduClock\b")]
+    private static partial Regex ClockDeclared();
 
     /// <summary>The shader tool's timeline, when it drives the clock, over the frame's: set after the input is built.</summary>
     internal static string TimelineClock(string source, bool shading) => !DrivesClock(source)

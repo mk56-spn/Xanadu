@@ -333,6 +333,7 @@ internal sealed partial class ShaderCodeEditor
         SquareShown = shown;
         _slots.Preview.Hidden(!shown);
         _expand?.Hide(!shown);
+        _camera.Hide(!shown);
         CanvasServer.Current.SetVisible(_previewItem, shown);
     }
 

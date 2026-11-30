@@ -275,10 +275,11 @@ public Canvas canvasOf(ItemVaryings v)
     float2 perX = ddx(v.uv), perY = ddy(v.uv);
     float det = perX.x * perY.y - perY.x * perX.y;
     if (abs(det) < 1e-12)
-        return noCanvas(v.position.xy);
+        return noCanvas(unviewed(v.position.xy));
+    // Per target pixel, so through the camera's zoom: the quad as drawn has sides that much shorter.
     float2 xAxis = float2(perY.y, -perX.y) / det;
     float2 yAxis = float2(-perY.x, perX.x) / det;
-    return canvasFrom(xAxis, yAxis, v.position.xy - xAxis * v.uv.x - yAxis * v.uv.y, v.uv);
+    return canvasFrom(xAxis / camera.z, yAxis / camera.z, unviewed(v.position.xy - xAxis * v.uv.x - yAxis * v.uv.y), v.uv);
 }
 
 /// The quad at rest under a pixel: on the quad before `deform`, the rest position is
@@ -298,7 +299,7 @@ public Canvas restCanvasOf(ItemVaryings v, Canvas bent)
     float2 yAxis = (restY * uvX.x - restX * uvY.x) / det;
     float2 corner = v.rest - xAxis * v.uv.x - yAxis * v.uv.y;
     Canvas c = canvasFrom(xAxis, yAxis, corner, v.uv);
-    c.centred = (c.uvAt(v.position.xy) - 0.5) * c.size;
+    c.centred = (c.uvAt(unviewed(v.position.xy)) - 0.5) * c.size;
     return c;
 }
 
@@ -328,6 +329,21 @@ public static uint copy = 0;
 /// Which of its copy's mesh workgroups a mesh draw with `task:` is on: 0 up to what the task gave
 /// that copy, less than 256. 0 everywhere else.
 public static uint launch = 0;
+
+/// The shader IDE's preview camera on what lands on the frame: a point drawn at p shows at
+/// p * camera.z + camera.xy, and input() hands the shade the pixel back where it was drawn,
+/// so no stack sees it (images it reads by pixel show magnified). (0, 0, 1) everywhere else;
+/// the wrappers set it for draws onto the frame when the IDE asks (Slang/PreviewCamera.cs).
+/// @hidden
+public static float3 camera = float3(0.0, 0.0, 1.0);
+
+/// Where a point drawn at `p` shows, through the camera.
+/// @hidden
+public float2 viewed(float2 p) => p * camera.z + camera.xy;
+
+/// Where what shows at `p` was drawn: the camera undone.
+/// @hidden
+public float2 unviewed(float2 p) => (p - camera.xy) / camera.z;
 
 /// The item's box a mesh draw draws in, in pixels: set in its task and mesh stages, so a task can
 /// lay copies out over it (a Cell of each: grid). 0 everywhere else.
@@ -467,7 +483,7 @@ public float4 overlayUvLines(ItemInput i)
 public ItemVaryings varyings(ItemVertex v)
 {
     ItemVaryings o;
-    float2 ndc = v.position / frame.screen * 2.0 - 1.0;
+    float2 ndc = viewed(v.position) / frame.screen * 2.0 - 1.0;
     o.position = float4(ndc.x, -ndc.y, 0.0, 1.0);
     o.uv = v.uv;
     o.colour = v.colour;
@@ -485,7 +501,7 @@ public ItemInput input(ItemVaryings v)
     i.vertexColour = v.colour;
     i.colour = sampleItem(v.uv) * v.colour;
     i.local = v.local;
-    i.pixel = v.position.xy;
+    i.pixel = unviewed(v.position.xy);
     i.depth = 0.0;
     i.world = float3(0.0);
     i.normal = float3(0.0);

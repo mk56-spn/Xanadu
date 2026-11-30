@@ -23,11 +23,12 @@ internal static class MeshDrawWrap
     /// starting on the item's middle with its quad as <c>rest</c>; corners leave as a [Draw]'s vertex stage hands them on.
     /// With <c>counts:</c> the workgroup makes only as many as that function gives (copy set, the same for every thread).
     /// Triangles join once every corner is placed, so each can be dropped by where its corners went (<see cref="Culling"/>).
+    /// A draw that <paramref name="exits"/> onto the frame takes the IDE's camera when asked (<see cref="PreviewCamera"/>).
     /// With <c>task:</c> a task workgroup weighs <see cref="TaskThreads"/> copies, each launching as many mesh workgroups
     /// as that function gives (0 drops it), and a mesh workgroup draws the copy that launched it (<c>launch</c> its number).
     /// </summary>
     public static string Wrap(string name, string source, string make, (int Corners, int Triangles, string? Counts, string? Task) mesh,
-        bool orderDepth, bool oneSided)
+        bool orderDepth, bool oneSided, bool exits)
     {
         (int corners, int triangles, string? counts, string? task) = mesh;
         string counted = counts is null ? $"uint2({corners}, {triangles})" : $"min(effect0::{counts}(), uint2({corners}, {triangles}))";
@@ -65,6 +66,7 @@ internal static class MeshDrawWrap
                 OutputPrimitives<XanaduMeshTriangle, {{triangles}}> faces)
             {
                 vertexClock();
+                {{PreviewCamera.Set(source, exits)}}
                 boxSize = float2(length(xanaduDrawQuad.xAxis), length(xanaduDrawQuad.yAxis));
                 {{picked}}
                 {{clock}}
@@ -89,7 +91,7 @@ internal static class MeshDrawWrap
                         o.instance = copy;
                         XanaduDrawVaryings drawn = { o, d.world, d.normal, k };
                         corners[k] = drawn;
-                        xanaduSpots[k] = d.position;
+                        xanaduSpots[k] = viewed(d.position);
                     }
                     if (k < xanaduCounts.y)
                         xanaduJoined[k] = min(made.triangle, uint3(xanaduCounts.x - 1));

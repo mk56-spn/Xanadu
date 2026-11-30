@@ -1,4 +1,5 @@
 using System.IO;
+using System.Linq;
 using Xanadu.Host;
 using Xanadu.Host.Tools.ShaderEditing;
 using Xanadu.Tools.Shaders;
@@ -24,6 +25,7 @@ using Xanadu.Tools.Shaders;
 // dotnet run --project Tools/Shaders -- --run-to=<pass>[:N] -> once paused, the frame stopped after that pass, then N nodes on
 // dotnet run --project Tools/Shaders -- --spirv            -> opens the stack's SPIR-V tab after its first good compile
 // dotnet run --project Tools/Shaders -- --caret=<line>:<col> -> the caret starts there (from 0), showing that shape's handles
+// dotnet run --project Tools/Shaders -- --zoom=Z[,x,y]     -> the preview starts zoomed Z times about its middle, panned x, y stage pixels
 string? shot = null, open = null;
 bool graph = false;
 int frame = 60;
@@ -48,6 +50,11 @@ foreach (string arg in args)
     {
         string[] place = arg["--caret=".Length..].Split(':');
         Xanadu.Host.Tools.ShaderEditing.PreviewHandles.StartCaret = (int.Parse(place[0]), int.Parse(place[1]));
+    }
+    else if (arg.StartsWith("--zoom=", StringComparison.Ordinal))
+    {
+        float[] view = [.. arg["--zoom=".Length..].Split(',').Select(n => float.Parse(n, System.Globalization.CultureInfo.InvariantCulture))];
+        PreviewView.Start = new Xanadu.Ui.Ecs.Ui.PanZoom { Zoom = view[0], Pan = view.Length > 2 ? new(view[1], view[2]) : default };
     }
     else if (arg == "--graph")
         graph = true;

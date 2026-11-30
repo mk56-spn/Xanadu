@@ -47,6 +47,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     private int _guideLines = -1;
     private readonly PlayStandIns _standIns = new();
     private readonly PreviewHandles _handles;
+    private readonly PreviewView _camera;
     private int _clipsVersion = -1;
     private Rect2 _preview;
 
@@ -134,6 +135,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         _drag = new DragPreview(_view, _tuning, () => _handles!.Lift(Main.Buffer.Text), ComposedWith);
         _handles = new PreviewHandles(entities, (name, index) => Library.Completions.ParameterNames(name, index), _tuning, _drag);
         _handles.Tags = (Library = new EditorLibrary(_view)).Tags;
+        _camera = new PreviewView(entities);
         Plan = new StackPlan(entities);
     }
 
@@ -275,7 +277,9 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         _graph.Update();
         bool asking = _groups.Answer(inputs, _files);
         laps.Lap("editor: layout, graph");
-        _handles.Follow(_preview, Focused.OnMain && SquareShown ? Main.Buffer : null, Main.History, Focus);
+        _camera.Follow(_preview);
+        _view.UseCamera(_camera.Camera(_preview));
+        _handles.Follow(_preview, _camera.View, Focused.OnMain && SquareShown ? Main.Buffer : null, Main.History, Focus);
         laps.Lap("editor: shape handles");
         if (!asking)
             Point();
@@ -353,7 +357,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         _column.Dispose();
         Plan.Dispose();
         _view.Dispose();
-        _graph.Delete(); _expand?.Delete(); _handles.Delete(); _chrome.Delete();
+        _graph.Delete(); _expand?.Delete(); _handles.Delete(); _camera.Delete(); _chrome.Delete();
         UiLayout.DeleteSubtree(_rest.Entity);
     }
 }

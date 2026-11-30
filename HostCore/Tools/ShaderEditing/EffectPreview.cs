@@ -165,6 +165,8 @@ internal sealed class EffectPreview : IEditorPreview
         // stack can't have a graph) shows unprobed.
         // The IDE's compile turns print on (DebugNodes): its calls report to OUTPUT here and compile away elsewhere.
         // A hosted stack runs from a fixture in place of its host (FixtureNodes): the one picked, else its first; "" none.
+        // Seen through the preview's camera (PreviewCamera): pan and zoom on what lands on the frame.
+        source = PreviewCamera.Ask(source);
         string[] fixtures = [.. FixtureNodes.Of(source).Select(fixture => fixture.Name)];
         string? fixture = _fixture == "" ? null : fixtures.Contains(_fixture) ? _fixture : fixtures.FirstOrDefault();
         if (fixture is not null)
@@ -337,19 +339,32 @@ internal sealed class EffectPreview : IEditorPreview
 
     public void UseProbeWindow(Vector4 window) => _probeWindow = window;
 
+    /// <summary>The camera, set on the material and the overlays each frame.</summary>
+    private Vector4 _camera = new(0, 0, 1, 0);
+
+    public void UseCamera(Vector4 camera)
+    {
+        if (camera != _camera)
+            _run.Viewed();
+        _camera = camera;
+    }
+
     public void Update(Vector2 pointer, EditorTuning tuning)
     {
         if (_material is not null)
         {
             tuning.Apply(_material);
             _material.Set(ProbeNodes.Window, _probeWindow);
+            _material.Set(PreviewCamera.Uniform, _camera);
         }
 
         // The overlays' deform reads the same values, so they land where the effect does.
-        if (_triangles.Material is not null)
-            tuning.Apply(_triangles.Material);
-        if (_uv.Material is not null)
-            tuning.Apply(_uv.Material);
+        foreach (Overlay overlay in (ReadOnlySpan<Overlay>)[_triangles, _uv])
+            if (overlay.Material is not null)
+            {
+                tuning.Apply(overlay.Material);
+                overlay.Material.Set(PreviewCamera.Uniform, _camera);
+            }
     }
 
     public void Dispose()

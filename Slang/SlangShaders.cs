@@ -401,17 +401,6 @@ public static partial class SlangShaders
         }
     }
 
-    /// <summary>
-    /// A <c>float2</c> uniform a tool may declare in a body to drive its clock: when
-    /// it is there the wrapper sets <c>time</c> from its x and <c>beat</c> from its y,
-    /// so a timeline can scrub what the shader sees. The lab's shader editor does.
-    /// </summary>
-    public const string ClockOverride = "xanaduClock";
-
-    /// <summary>Whether a body declares <see cref="ClockOverride"/>.</summary>
-    public static bool DrivesClock(string source) =>
-        MyRegex().IsMatch(StripComments(source));
-
     /// <summary>The generated module around one effect body; a chain would add one namespace per effect.</summary>
     /// <param name="shadeWith">A library function of the input drawn instead of the body's shade; see <see cref="CompileEffectBody"/>.</param>
     public static string Wrap(string name, string source, string? shadeWith = null)
@@ -437,6 +426,7 @@ public static partial class SlangShaders
             [shader("fragment")]
             float4 xanaduFragment(ItemVaryings v, bool front : SV_IsFrontFace) : SV_Target
             {
+                {{PreviewCamera.Set(source)}}
                 copy = v.instance;
                 frontFacing = !front;   // the grid winds clockwise on a y-down target, which the default front face calls back
                 ItemInput i = input(v);
@@ -483,6 +473,7 @@ public static partial class SlangShaders
             ItemVaryings xanaduVertex(XanaduCorner c, uint instance : SV_InstanceID)
             {
                 vertexClock();
+                {{PreviewCamera.Set(source)}}
                 copy = instance;
                 {{clock}}
                 ItemVertex v = { c.position, c.uv, c.colour, c.local, canvasFrom(c.restX, c.restY, c.restCorner, c.uv), c.index, 0.0, float3(0.0), float3(0.0) };
@@ -641,7 +632,4 @@ public static partial class SlangShaders
 
     internal static CompiledShader Reflect(byte[] spirv, JsonElement root, int samplerSpace, int uniformSpace) =>
         SlangReflection.Read(spirv, root, samplerSpace, uniformSpace);
-
-    [GeneratedRegex(@"\buniform\s+float2\s+xanaduClock\b")]
-    private static partial Regex MyRegex();
 }

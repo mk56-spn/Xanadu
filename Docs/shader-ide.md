@@ -601,6 +601,27 @@ preview runs its frame again where the square now is (`PreviewRun.Redraw`; `--ex
 TRIANGLES / UV only rest for stacks with passes of their own: the IDE's generated `xanadu…` graph no longer counts
 (`EffectPreview.Graphs`), and `--triangles` starts the overlay on.
 
+**Preview pan and zoom** (11-30, seen on `Lab/particles` at 0.4, 0.6 and 3× panned, `Lab/test_card` at 3×, the user's ask: particles and vertex effects want zooming and panning; the user
+picked a camera that re-renders, on every preview, fragment-only stacks too):
+
+- **Camera, not magnifier:** `stage.slang`'s `camera` static, `(0, 0, 1)` unless set: `varyings()` places a corner at
+  `p * zoom + offset` (`viewed`), `input()` hands the shade its pixel and canvases back where they were drawn
+  (`unviewed`), so no stack's code sees it. Zoomed in, things stay sharp; zoomed out, whatever went past the item's box
+  (sparks, a deform's overshoot) shows around it, the backdrop under. Images a stack renders at its box's size and
+  shows by pixel (`present`, a field draw) show magnified, as a camera over them would.
+- **Lowering (`Slang/PreviewCamera.cs`):** the IDE asks (`PreviewCamera.Ask`, the `xanaduCamera` uniform, identity by
+  default); then each wrapper of what lands on the frame sets `camera` first: a plain item's vertex and fragment, a
+  graph draw's both stages when every call of it is onto `frame` (`BuildDraw.Frame`), a mesh draw's mesh stage (its
+  culling tests the viewed corners). Draws into images keep their pixels. A stack without a `deform` gets an identity one
+  when asked, since the host's standard vertex stage knows nothing of the camera. Unasked, every wrapper is as it was.
+- **UI:** `PanZoom` (UI library atom: pan, zoom, `ZoomAbout`, `Shown`/`Seen`) on a frame following the shown square
+  (`PreviewView`, slot or expanded). The wheel over it zooms about the pointer, through `ScrollSystem` (still the one
+  wheel reader); a middle or right drag pans (`PanZoomSystem`). Moved, a 1:1 button in the bottom-left corner puts it
+  back. The shape handles draw and take the pointer through the same view. Paused, a view change runs the frame again
+  once it settles (`PreviewRun.Viewed`). `--zoom=Z[,x,y]` starts zoomed (for shots).
+- **Not covered yet:** the backdrop, `--beside` / `--under` companions and `--post` stay unzoomed; level copies
+  (`SlangCopies`) never take it (not an IDE path); `[View]` mirrors are of the unzoomed backdrop.
+
 **Noticed, not from this work:** `Lab/fountain` draws no particles in the tool (frame 200 of a `--shot` run, before
 these changes too); its plan looks whole on GRAPH (begin, bear, retire, the draw). `Learn/tour_clips` showing no
 clip rows was the dead timeline above.

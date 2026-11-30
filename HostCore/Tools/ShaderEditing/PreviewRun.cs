@@ -310,6 +310,13 @@ internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle su
             _settling = 2;
     }
 
+    /// <summary>The view on the square moved (panned or zoomed): paused, its frame runs again once the view settles.</summary>
+    public void Viewed()
+    {
+        if (Paused)
+            _settling = 2;
+    }
+
     /// <summary>The still: the part of the target drawn last, stretched over the square until it draws again.</summary>
     private void ShowStill()
     {

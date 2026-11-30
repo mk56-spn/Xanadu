@@ -76,11 +76,13 @@ public static partial class SlangShaders
         string arguments = ShadeSignature.Arguments("float4 shade(" + shadeAt.Groups[1].Value + ")", out string problem)
                            ?? throw new InvalidOperationException($"{Where(name, source, shadeAt.Index)}: error: {problem.Replace("shade", shade)}");
         string body = Unbound(build, source);
+        // Only what lands on the frame goes through the IDE's camera; draws into images keep their pixels.
+        bool exits = DrawTargets(build.Schedule, p).All(target => target == BuildDraw.Frame);
 
         // The vertex stage: the graph's buffers it reads go after the globals in set 0 (the depth sampler is 0).
         CompiledShader Vertex(string placed, string[]? more = null) => CompileWrapped(pass.Mesh is { } mesh
-                ? MeshDrawWrap.Wrap(name, placed, pass.Name, mesh, pass.OrderDepth, pass.OneSided)
-                : WrapDrawVertex(name, placed, pass.Name, across, down, pass.OrderDepth),
+                ? MeshDrawWrap.Wrap(name, placed, pass.Name, mesh, pass.OrderDepth, pass.OneSided, exits)
+                : WrapDrawVertex(name, placed, pass.Name, across, down, pass.OrderDepth, exits),
             pass.Mesh is null ? "xanaduDrawVertex" : MeshDrawWrap.Entry, pass.Mesh is null ? "vertex" : "mesh", 0, 1,
             [.. GlobalDefines(1, 0), $"XANADU_FRAME_BINDING={VertexFrameSlot}", "XANADU_FRAME_SET=1", "XANADU_DEPTH_BINDING=0", "XANADU_DEPTH_SET=0", .. more ?? []],
             task: pass.Mesh?.Task is null ? null : MeshDrawWrap.TaskEntry);
@@ -99,7 +101,7 @@ public static partial class SlangShaders
         // the samplers, read-only storage textures as SDL_GPU binds them in a fragment stage; the globals after them, then
         // the graph's buffers it reads.
         int globalsAt = StorageBinding(source);
-        CompiledShader Fragment(string placed, int globals, string[]? more = null) => CompileWrapped(WrapDrawFragment(name, placed, shade, arguments, outputs, pass.DepthField, pass.Blend, pass.Opaque, pass.OrderDepth, pass.Mesh is not null),
+        CompiledShader Fragment(string placed, int globals, string[]? more = null) => CompileWrapped(WrapDrawFragment(name, placed, shade, arguments, outputs, pass.DepthField, pass.Blend, pass.Opaque, pass.OrderDepth, pass.Mesh is not null, exits),
             "xanaduDrawFragment", "fragment", 2, 3, [.. GlobalDefines(globals, 2), .. more ?? []]);
         CompiledShader fragment = Fragment(body, globalsAt);
         int[] reads = [.. Enumerable.Range(0, build.Images.Count).Where(k => SpirvScan.Binds(fragment.Spirv, 1, StackBuild.UnplacedImage + k))];
@@ -162,7 +164,7 @@ public static partial class SlangShaders
         layout.In(layout.Slots[k].Target).Count() == 1 ? "" : "." + DrawLayout.Swizzle(layout.Slots[k].Channel, output.Texel.Channels);
 
     /// <summary>The grid's corners, from the vertex index, each moved by the draw's deform and put in the graph's depth.</summary>
-    private static string WrapDrawVertex(string name, string source, string deform, int across, int down, bool orderDepth)
+    private static string WrapDrawVertex(string name, string source, string deform, int across, int down, bool orderDepth, bool exits)
     {
         // The deform's depth as the canvas squashes it (pixels into the screen), or as it is (its place in the order).
         string z = orderDepth ? "d.depth" : "(0.5 + 0.5 * d.depth / (abs(d.depth) + 1024.0))";
@@ -187,6 +189,7 @@ public static partial class SlangShaders
             XanaduDrawVaryings xanaduDrawVertex(uint index : SV_VertexID, uint instance : SV_InstanceID)
             {
                 vertexClock();
+                {{PreviewCamera.Set(source, exits)}}
                 // Copies come as instances or, drawn flat, one after another in the vertex index.
                 copy = xanaduDrawQuad.firstCopy + instance + index / {{across * down * 6}};
                 index %= {{across * down * 6}};
@@ -217,7 +220,7 @@ public static partial class SlangShaders
     /// <paramref name="depth"/> field puts its own back into the slice as the vertex stage puts a corner's.
     /// </summary>
     private static string WrapDrawFragment(string name, string source, string shade, string arguments, DrawOutput[] outputs, string? depth,
-        BlendMode? blend, bool opaque, bool orderDepth, bool mesh)
+        BlendMode? blend, bool opaque, bool orderDepth, bool mesh, bool exits)
     {
         // Pixels into the screen from z (out of the slice, then z = 0.5 + 0.5 d / (|d| + 1024) undone), or z in the slice as it is.
         string unsquash = orderDepth ? "i.depth = r * 0.5 + 0.5;" : "i.depth = r * 1024.0 / max(1.0 - abs(r), 1e-6);";
@@ -267,6 +270,7 @@ public static partial class SlangShaders
             [shader("fragment")]
             XanaduDrawn xanaduDrawFragment(XanaduDrawVaryings drawn, bool front : SV_IsFrontFace{{(mesh ? ", uint primitive : SV_PrimitiveID" : "")}})
             {
+                {{PreviewCamera.Set(source, exits)}}
                 ItemVaryings v = drawn.item;
                 copy = v.instance;
                 // A mesh draw's corners are shared, so its triangle comes per triangle (the mesh stage writes it).
@@ -274,12 +278,12 @@ public static partial class SlangShaders
                 frontFacing = !front;   // the grid winds clockwise on a y-down target, which the default front face calls back
                 v.position.xy += xanaduDrawBox.shift;
                 // The texel under the pixel in the item's images, as a pixel pass has it.
-                group.pixel = uint2(max(v.position.xy - xanaduDrawBox.origin, 0.0));
+                group.pixel = uint2(max(unviewed(v.position.xy) - xanaduDrawBox.origin, 0.0));
                 ItemInput i = input(v);
                 float r = (v.position.z - xanaduDrawBox.slice.x) / max(xanaduDrawBox.slice.y, 1e-9) * 2.0 - 1.0;
                 {{unsquash}}
                 Canvas quad = canvasFrom(xanaduDrawBox.xAxis, xanaduDrawBox.yAxis, xanaduDrawBox.corner, float2(0.0));
-                i.rest = canvasFrom(quad.xAxis, quad.yAxis, quad.corner, quad.uvAt(v.position.xy));
+                i.rest = canvasFrom(quad.xAxis, quad.yAxis, quad.corner, quad.uvAt(i.pixel));
                 i.world = drawn.world;
                 i.normal = drawn.normal;
                 shading = i;

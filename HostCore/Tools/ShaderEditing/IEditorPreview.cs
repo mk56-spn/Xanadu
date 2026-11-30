@@ -81,6 +81,12 @@ internal interface IEditorPreview : IDisposable
     /// <summary>Sets the buffer and image names whose watch copy passes are compiled into the stack.</summary>
     void UseWatches(string[] buffers, string? image) { }
 
+    /// <summary>
+    /// Every frame: the preview's camera (<c>Slang.PreviewCamera</c>) as (offset x, offset y, zoom, 0), a point drawn
+    /// at p showing at p * zoom + offset. A preview that takes it declares it in what it compiles.
+    /// </summary>
+    void UseCamera(Vector4 camera) { }
+
     /// <summary>Picks the fixture the next compile runs from: "" for none, else that one, or the stack's first when it has no such one.</summary>
     void UseFixture(string? name) { }
 }
