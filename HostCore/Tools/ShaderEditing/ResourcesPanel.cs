@@ -3,6 +3,7 @@ using Xanadu.Core;
 using Xanadu.Core.Theme;
 using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Ecs.Ui.Tree;
+using Xanadu.Slang;
 
 namespace Xanadu.Host.Tools.ShaderEditing;
 
@@ -39,13 +40,13 @@ internal sealed class ResourcesPanel
         }
 
         foreach (Entity resource in plan.Resources)
-            if (!StackPlan.IsGenerated(resource.GetComponent<Name>().Value) && plan.ResourceOf(resource) is { } shape)
+            if (!StackGraph.Generated(resource.GetComponent<Name>().Value) && plan.ResourceOf(resource) is { } shape)
                 PlanRows.ResourceRow(_rows, resource, $"{resource.GetComponent<Name>().Value}   {PlanRows.Words(shape)}", "Show it in the inspector: who writes it and who reads it");
         PlanRows.Heading(_rows, "PASSES");
         foreach (Entity pass in plan.Passes)
         {
             string name = pass.GetComponent<Name>().Value;
-            if (StackPlan.IsGenerated(name))
+            if (StackGraph.Generated(name))
                 continue;
             int runs = plan.Runs(pass);
             string label = runs > 1 ? $"{name}   ×{runs}" : name;

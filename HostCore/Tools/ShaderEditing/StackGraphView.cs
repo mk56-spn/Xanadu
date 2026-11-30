@@ -8,9 +8,9 @@ using Xanadu.Ui.Editing;
 namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
-/// A stack's render graph (<see cref="StackGraph"/>) on a read-only board, laid out top to bottom as data flows, so
-/// every arrow points down. Each write makes a new version of what it writes, a box of its own in the layer below the
-/// writer; a pass reads the latest version and sits a layer below it. What is read before anything writes it (a host
+/// A stack's render graph as its author wrote it (<see cref="StackGraph.Authored"/>: no probes, prints or watches) on a
+/// read-only board, laid out top to bottom as data flows, so every arrow points down. Each write makes a new version of
+/// what it writes, a box of its own in the layer below the writer; a pass reads the latest version and sits a layer below it. What is read before anything writes it (a host
 /// buffer, last frame's) starts at the top, the targets every draw lands on wait at the bottom, and each layer is
 /// ordered by its neighbours so wires cross little.
 /// Each box is headed by its name and what it is, in its kind's colour (compute, pixels, draws, the item's quad;
@@ -97,7 +97,7 @@ internal sealed class StackGraphView
         if (_from == (stack, tuning))
             return;
         _from = (stack, tuning);
-        Show(StackGraph.Of(stack, uniform));
+        Show(StackGraph.Of(stack, uniform).Authored());
     }
 
     /// <summary>Shows a compile's graph; a graph like the one shown changes nothing, so the view keeps its pan and zoom.</summary>

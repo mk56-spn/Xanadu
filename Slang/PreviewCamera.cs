@@ -22,7 +22,13 @@ public static partial class PreviewCamera
     /// knows nothing of it).
     /// </summary>
     public static string Ask(string source) => source + $"\n[Default(0, 0, 1, 0)] uniform float4 {Uniform};\n"
-        + (SlangShaders.Deforms(source) ? "" : "ItemVertex deform(ItemVertex v) { return v; }\n");
+        + (SlangShaders.Deforms(source) ? "" : AddedLine + "\n");
+
+    /// <summary>The deform <see cref="Ask"/> gives a body without one; the graph leaves it off.</summary>
+    private const string AddedLine = "ItemVertex deform(ItemVertex v) { return v; } // xanaduCamera: the IDE's, not the stack's";
+
+    /// <summary>Whether the body's deform is the one <see cref="Ask"/> added.</summary>
+    public static bool AddedDeform(string source) => source.Contains(AddedLine, StringComparison.Ordinal);
 
     /// <summary>The statement that puts the camera on a wrapper's draw, first thing in its entry; "" unasked or into images.</summary>
     internal static string Set(string source, bool exits = true) => exits && Asked().IsMatch(source)

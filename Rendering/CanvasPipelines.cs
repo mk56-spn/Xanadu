@@ -237,7 +237,7 @@ internal sealed class CanvasPipelines : IDisposable
     {
         string root = GamePaths.Full("Assets/Shaders");
         string library = Path.Combine(root, "Library");
-        string[] stacks = [.. ShaderStack.Under(root, skip: library).Where(folder => !SlangShaders.IsLabOnly(folder + "/"))];
+        string[] stacks = [.. ShaderStack.Under(root, skip: library).Where(folder => !LabStacks.Holds(folder + "/"))];
         for (int i = 0; i < stacks.Length; i++)
         {
             string path = "Assets/Shaders/" + Path.GetRelativePath(root, stacks[i]).Replace('\\', '/');

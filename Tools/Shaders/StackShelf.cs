@@ -54,7 +54,7 @@ internal sealed class StackShelf(ShaderGrid grid, ShaderStills stills)
     {
         var file = new ShaderFile(path, Short(path));
         _files.Add(file);
-        grid.Add(file, SlangShaders.IsLabOnly(path) ? stills.Make(_files.Count - 1, path) : null);
+        grid.Add(file, LabStacks.Holds(path) ? stills.Make(_files.Count - 1, path) : null);
         return _files.Count - 1;
     }
 
@@ -95,7 +95,7 @@ internal sealed class StackShelf(ShaderGrid grid, ShaderStills stills)
             _files[index] = new ShaderFile(path, Short(path));
             if (Unsaved.Remove(old, out List<StackFile>? kept))
                 Unsaved[_files[index]!] = kept;
-            grid.Retarget(index, _files[index]!, SlangShaders.IsLabOnly(path));
+            grid.Retarget(index, _files[index]!, LabStacks.Holds(path));
         }
 
         Read();

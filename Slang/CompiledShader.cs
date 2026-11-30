@@ -76,6 +76,9 @@ public sealed class CompiledShader(byte[] spirv, string[] samplers, uint uniform
     /// <summary>Whether a deform is <c>[Translucent]</c>: its triangles test the depth and never write it. Set on <see cref="Vertex"/>.</summary>
     public bool Translucent { get; init; }
 
+    /// <summary>A vertex stage the IDE added for its camera (<see cref="PreviewCamera"/>), not the body's own deform: off the graph.</summary>
+    public bool Added { get; init; }
+
     /// <summary>Bytes in the values block, padded to 16; 0 when the effect has none.</summary>
     public int ParamsSize { get; } = paramsSize;
 

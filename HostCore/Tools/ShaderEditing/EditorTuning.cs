@@ -71,7 +71,7 @@ internal sealed class EditorTuning : IDisposable
         _declared.Clear();
         foreach (ShaderParam param in declared)
         {
-            if (_filledByLab.Contains(param.Name) || StackPlan.IsGenerated(param.Name))
+            if (_filledByLab.Contains(param.Name) || StackGraph.Generated(param.Name))
                 continue;
             MaterialParam described = MaterialParams.Describe(param);
             _declared.Add(described);

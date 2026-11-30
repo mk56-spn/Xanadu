@@ -200,7 +200,8 @@ public sealed class StackGraph
     /// <summary>The item's quad: its deform places the corners (without one the host's standard quad does), its shade colours them.</summary>
     private void Shade(CompiledShader fragment, int frame, int depth, int screen, Action<int, IEnumerable<int>, GraphAccess> binds)
     {
-        if (fragment.Vertex is { } vertex)
+        // A deform the IDE added for its camera isn't the stack's.
+        if (fragment.Vertex is { Added: false } vertex)
         {
             int deform = Pass("deform", StackRole.Deform, false, place: NodePlace.Exit, kind: NodeKind.Shade);
             binds(deform, vertex.StackBuffers, GraphAccess.Read);
@@ -216,6 +217,38 @@ public sealed class StackGraph
             Edge(shade, screen, GraphAccess.Read);
         Edge(shade, frame, GraphAccess.Write);
     }
+
+    /// <summary>
+    /// The graph as its author wrote it: without what the IDE generates around it (probes, prints, watches, its
+    /// <c>xanadu…</c> passes and resources), and without their edges.
+    /// </summary>
+    public StackGraph Authored()
+    {
+        var authored = new StackGraph { ScheduleProblem = ScheduleProblem };
+        int[] passes = Kept(_passes, pass => pass.Name, authored._passes);
+        int[] resources = Kept(_resources, resource => resource.Name, authored._resources);
+        foreach (GraphEdge edge in _edges)
+            if (passes[edge.Pass] >= 0 && resources[edge.Resource] >= 0)
+                authored._edges.Add(edge with { Pass = passes[edge.Pass], Resource = resources[edge.Resource] });
+        return authored;
+    }
+
+    /// <summary>Copies the ones not generated into <paramref name="into"/>; each one's new place, or -1 when left out.</summary>
+    private static int[] Kept<T>(List<T> all, Func<T, string> name, List<T> into)
+    {
+        int[] places = new int[all.Count];
+        for (int k = 0; k < all.Count; k++)
+        {
+            places[k] = Generated(name(all[k])) ? -1 : into.Count;
+            if (places[k] >= 0)
+                into.Add(all[k]);
+        }
+
+        return places;
+    }
+
+    /// <summary>Whether a name is the IDE's: every generated pass and resource starts with <c>xanadu</c>.</summary>
+    public static bool Generated(string name) => name.StartsWith("xanadu", StringComparison.Ordinal);
 
     /// <summary>Whether anything the stack runs lands on the frame (a draw onto it, or the item's own quad): a picture to show.</summary>
     public bool DrawsFrame => _edges.Exists(edge => _resources[edge.Resource].Kind == GraphResourceKind.Frame && edge.Access.HasFlag(GraphAccess.Write));

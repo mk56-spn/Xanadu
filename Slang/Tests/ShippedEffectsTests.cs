@@ -30,10 +30,10 @@ public sealed class ShippedEffectsTests
     [Test]
     public void OnlyTheLabFolderIsLabOnly()
     {
-        Assert.That(SlangShaders.IsLabOnly("Assets/Shaders/Lab/raymarch_tiled"), Is.True);
-        Assert.That(SlangShaders.IsLabOnly("/home/x/game/Assets/Shaders/Lab/a"), Is.True);
-        Assert.That(SlangShaders.IsLabOnly(@"C:\game\Assets\Shaders\Lab\a.slang"), Is.True);
-        Assert.That(SlangShaders.IsLabOnly("Assets/Shaders/Misc/Lab"), Is.False);
-        Assert.That(SlangShaders.IsLabOnly("Assets/Shaders/Game/note_background"), Is.False);
+        Assert.That(LabStacks.Holds("Assets/Shaders/Lab/raymarch_tiled"), Is.True);
+        Assert.That(LabStacks.Holds("/home/x/game/Assets/Shaders/Lab/a"), Is.True);
+        Assert.That(LabStacks.Holds(@"C:\game\Assets\Shaders\Lab\a.slang"), Is.True);
+        Assert.That(LabStacks.Holds("Assets/Shaders/Misc/Lab"), Is.False);
+        Assert.That(LabStacks.Holds("Assets/Shaders/Game/note_background"), Is.False);
     }
 }

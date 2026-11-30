@@ -331,6 +331,7 @@ public static partial class SlangShaders
             Reached = reached,
             ReadsDepth = SpirvScan.Binds(compiled.Spirv, 0, 0),
             Grid = DeformGrid.Of(source),
+            Added = PreviewCamera.AddedDeform(source),
             Translucent = Regex.IsMatch(StripComments(source), @"\[\s*Translucent\s*\]"),
             StackBuffers = buffers,
         };
@@ -339,21 +340,6 @@ public static partial class SlangShaders
     /// <summary>Whether an effect body declares <c>ItemVertex deform(…)</c>, and so its own vertex stage.</summary>
     public static bool Deforms(string source) =>
         Regex.IsMatch(StripComments(source), @"\bItemVertex\s+deform\s*\(");
-
-    /// <summary>
-    /// Experiments: the game's start-up compile skips the folder, and the shader tool gives their
-    /// cards a still instead of a live thumbnail.
-    /// </summary>
-    public const string LabFolder = "Assets/Shaders/Lab/";
-
-    /// <summary>Whether an effect's path (in the game folder, either slash) is in <see cref="LabFolder"/>.</summary>
-    public static bool IsLabOnly(string path) => InFolder(path, LabFolder);
-
-    private static bool InFolder(string path, string folder)
-    {
-        string slashed = path.Replace('\\', '/');
-        return slashed.Contains("/" + folder, StringComparison.Ordinal) || slashed.StartsWith(folder, StringComparison.Ordinal);
-    }
 
     private static string StripComments(string source) =>
         Regex.Replace(

@@ -88,12 +88,9 @@ internal sealed class StackPlan(EntityStore entities) : IDisposable
     public IEnumerable<Entity> WatchedResources =>
         Root.ChildEntities.Where(child => child.Tags.Has<Watched>());
 
-    /// <summary>Whether a plan entity is a generated probe/watch resource or pass hidden from the RESOURCES list.</summary>
-    public static bool IsGenerated(string name) => name.StartsWith("xanadu", StringComparison.Ordinal);
-
     /// <summary>Whether <paramref name="thing"/> can be watched (a user buffer or image).</summary>
     public static bool IsWatchable(Entity thing) =>
-        !thing.IsNull && (thing.Tags.Has<BufferResource>() || thing.Tags.Has<ImageResource>()) && !IsGenerated(thing.GetComponent<Name>().Value);
+        !thing.IsNull && (thing.Tags.Has<BufferResource>() || thing.Tags.Has<ImageResource>()) && !StackGraph.Generated(thing.GetComponent<Name>().Value);
 
     /// <summary>Toggles watching <paramref name="thing"/>; watching an image unwatches any previously watched image.</summary>
     public bool ToggleWatch(Entity thing) => Watch(thing, !thing.Tags.Has<Watched>());
