@@ -13,7 +13,7 @@ namespace Xanadu.Ui.Systems.Canvas;
 /// </summary>
 public readonly record struct MaterialParam(
     string Name, int Channels, bool IsInt, Vector4 Default, bool IsBool = false, bool IsUnsigned = false, int Rows = 1,
-    bool Fit = false, IReadOnlyList<string>? Options = null)
+    bool Fit = false, IReadOnlyList<string>? Options = null, bool Colour = false)
 {
     public bool IsMatrix => Rows > 1;
 }

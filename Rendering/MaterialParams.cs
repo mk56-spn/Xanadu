@@ -9,5 +9,5 @@ internal static class MaterialParams
     /// <summary>What a value field needs of <paramref name="param"/>: its name, shape, default, options.</summary>
     public static MaterialParam Describe(ShaderParam param) => new(
         param.Name, param.IsMatrix ? param.Columns : Math.Clamp(param.Size / 4, 1, 4), param.IsInt, param.Default,
-        param.IsBool, param.IsUnsigned, param.Rows, param.Fit, param.Options);
+        param.IsBool, param.IsUnsigned, param.Rows, param.Fit, param.Options, param.Colour && !param.IsMatrix);
 }

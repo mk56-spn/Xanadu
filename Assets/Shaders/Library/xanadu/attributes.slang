@@ -1,5 +1,5 @@
 // xanadu.attributes: the marks written on a stack's uniforms and functions ([Default], [Fit],
-// [Options], [Global], [Grid], [Translucent], [CoversBox]). The compiler reads what they say;
+// [Options], [Colour], [Global], [Grid], [Translucent], [CoversBox]). The compiler reads what they say;
 // these declarations let Slang accept them and the editor hint them. xanadu.stage re-exports it.
 module attributes;
 
@@ -31,6 +31,15 @@ public struct FitAttribute
 public struct OptionsAttribute
 {
     string names;
+};
+
+/// Shows a float3 or float4 value as a colour, with the colour picker, in every editor. A `uniform colour` is one
+/// without saying so.
+///
+///     [Colour] [Default(1, 0.5, 0)] uniform float3 rim;
+[__AttributeUsage(_AttributeTargets.Var)]
+public struct ColourAttribute
+{
 };
 
 /// Marks a read-only global every shader can read (Docs/shader-pipeline.md §0):

@@ -251,6 +251,13 @@ public static class UiValueFields
     /// <summary>Up to the first four values, missing ones zero.</summary>
     public static Vector4 AsVector(float[] values) => new(At(values, 0), At(values, 1), At(values, 2), At(values, 3));
 
+    /// <summary>A colour value's channels as a colour: a float3's alpha is 1.</summary>
+    public static Color AsColour(float[] values) => new(At(values, 0), At(values, 1), At(values, 2), values.Length > 3 ? values[3] : 1f);
+
+    /// <summary>A picked colour as <paramref name="channels"/> channels: 3 drops its alpha.</summary>
+    public static float[] FromColour(Color colour, int channels) =>
+        channels > 3 ? [colour.R, colour.G, colour.B, colour.A] : [colour.R, colour.G, colour.B];
+
     /// <summary>A matrix's values in a <see cref="Matrix4x4"/> read <c>m[row, column]</c>, the rest the identity's.</summary>
     public static Matrix4x4 AsMatrix(float[] values, UiValueShape shape)
     {

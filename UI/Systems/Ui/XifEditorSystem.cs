@@ -513,9 +513,9 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
 
         foreach (XifSettingField setting in editor.SettingFields)
         {
-            if (setting.Options is not null)
+            if (setting.Options is not null || setting.Colour)
             {
-                SyncChoice(ref editor, item, setting);
+                XifSettingSync.Sync(ref editor, item, setting);
                 continue;
             }
             if (setting.Field.IsNull || !setting.Field.HasComponent<UiValueField>())
@@ -597,34 +597,10 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
                 editor.SettingFields.Add(new XifSettingField(param.Name, node.Entity, [choice.Selected]) { Options = param.Options });
                 continue;
             }
-            editor.SettingFields.Add(new XifSettingField(param.Name, node.Entity, UiValueFields.Get(node.Entity)));
+            editor.SettingFields.Add(param.Colour
+                ? new XifSettingField(param.Name, node.Entity, UiValueFields.Defaults(param, UiValueShape.Of(param))) { Colour = true }
+                : new XifSettingField(param.Name, node.Entity, UiValueFields.Get(node.Entity)));
         }
-    }
-
-    /// <summary>
-    /// A setting with named choices: a pick in its list sets the value (one
-    /// undo step); a value changed elsewhere (undo) moves the list to it.
-    /// </summary>
-    private static void SyncChoice(ref XifEditor editor, Xif item, XifSettingField setting)
-    {
-        if (setting.Field.IsNull || !setting.Field.HasComponent<Dropdown>())
-            return;
-
-        ref Dropdown dropdown = ref setting.Field.GetComponent<Dropdown>();
-        IReadOnlyList<string> options = setting.Options!;
-        string name = setting.Name;
-        if (dropdown.Selected != (int)setting.Shown[0])
-        {
-            float[] values = [dropdown.Selected];
-            XifEditorAsk.Edit(editor, () => XifEditing.SetParam(item, name, values));
-            editor.Status = $"{Label(name)}: {options[dropdown.Selected].ToUpperInvariant()}";
-        }
-        else if (item.Get<XifShader>()?.Params.TryGetValue(name, out float[]? stored) == true && stored.Length > 0)
-        {
-            dropdown.Selected = Math.Clamp((int)MathF.Round(stored[0]), 0, options.Count - 1);
-        }
-
-        setting.Shown[0] = dropdown.Selected;
     }
 
     private static string Label(string name) => UiValueFields.SettingLabel(name);

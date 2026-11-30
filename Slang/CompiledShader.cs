@@ -16,6 +16,9 @@ public sealed record ShaderParam(string Name, int Offset, int Size, bool IsInt, 
     /// <summary>Tagged <c>[Options("a|b|c")]</c>: the names of a whole-number value's choices, 0 first; null when untagged.</summary>
     public string[]? Options { get; init; }
 
+    /// <summary>Tagged <c>[Colour]</c>, or declared <c>uniform colour</c>: edited with the colour picker.</summary>
+    public bool Colour { get; init; }
+
     /// <summary>A <c>floatRxC</c>: rows of <see cref="Columns"/>, 16 bytes apart.</summary>
     public bool IsMatrix => Rows > 1;
 }

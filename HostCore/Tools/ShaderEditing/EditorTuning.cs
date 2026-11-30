@@ -13,7 +13,8 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// <summary>
 /// The values column: every value the shader declares, except the ones the lab
 /// fills itself, as the shared setting fields the XIF editor shows too (a value
-/// field of the value's shape, a pick for <c>[Options]</c>), then a field for
+/// field of the value's shape, a pick for <c>[Options]</c>, the colour picker for a
+/// <c>[Colour]</c> or <c>uniform colour</c>), then a field for
 /// each play stand-in the code reads. Values are kept by name across
 /// recompiles and put on the preview's materials each frame
 /// (<see cref="Apply"/>). The fields are ECS UI on a layer of their own over
@@ -39,6 +40,9 @@ internal sealed class EditorTuning : IDisposable
     /// <summary>Each value's field (or a pick's button) as built.</summary>
     private readonly Dictionary<string, Entity> _fields = [];
 
+    /// <summary>The colour fields, by value name: polled each frame, as colour fields are.</summary>
+    private readonly Dictionary<string, Entity> _colours = [];
+
     private Rect2 _area;
     private string _shown = "";
 
@@ -63,6 +67,20 @@ internal sealed class EditorTuning : IDisposable
         _area = box;
         if (wider)
             Rebuild();
+        foreach ((string name, Entity field) in _colours)
+            FollowColour(name, field);
+    }
+
+    /// <summary>A colour field: the picker dragged or a colour typed tunes its value; otherwise it shows the value.</summary>
+    private void FollowColour(string name, Entity field)
+    {
+        int channels = _tuned[name].Length;
+        if (UiColorField.TakeLive(field, out Color live))
+            Tune(name, UiValueFields.FromColour(live, channels));
+        if (UiColorField.TakeCommit(field, out Color picked))
+            Tune(name, UiValueFields.FromColour(picked, channels));
+        else if (!UiColorField.IsEditing(field))
+            UiColorField.Show(field, UiValueFields.AsColour(_tuned[name]));
     }
 
     /// <summary>Takes a fresh compile's values: new ones start at their defaults, kept ones keep their tuning.</summary>
@@ -167,6 +185,7 @@ internal sealed class EditorTuning : IDisposable
 
         UiLayout.DeleteChildren(_column.Entity);
         _fields.Clear();
+        _colours.Clear();
         float width = MathF.Max(0, _area.Size.X);
         _column.Text("VALUES", UiType.Caption).DimText();
         if (_declared.Count == 0)
@@ -187,6 +206,12 @@ internal sealed class EditorTuning : IDisposable
         string name = param.Name;
         Entity field = _column.SettingField(param, (float[])_tuned[name].Clone(), width, range).Entity;
         _fields[name] = field;
+        if (param.Colour)
+        {
+            _colours[name] = field;
+            return;
+        }
+
         if (field.HasComponent<Dropdown>())
         {
             field.OnPicked(value => Tune(name, [value]));
@@ -203,5 +228,5 @@ internal sealed class EditorTuning : IDisposable
     }
 
     private static string Signature(MaterialParam param) =>
-        $"{param.Name}:{param.Channels}:{param.Rows}:{param.IsInt}:{param.IsBool}:{string.Join("/", param.Options ?? [])}";
+        $"{param.Name}:{param.Channels}:{param.Rows}:{param.IsInt}:{param.IsBool}:{param.Colour}:{string.Join("/", param.Options ?? [])}";
 }

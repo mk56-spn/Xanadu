@@ -231,6 +231,9 @@ public sealed class XifSettingField(string name, Entity field, float[] shown)
 
     /// <summary>The names of a setting's choices (<c>[Options]</c>), shown as a list to pick from; null for a value field.</summary>
     public IReadOnlyList<string>? Options;
+
+    /// <summary>A <c>[Colour]</c> setting, shown with the colour picker; <see cref="Shown"/> holds its defaults.</summary>
+    public bool Colour;
 }
 
 /// <summary>The entities of an editor panel that its system writes to or reads.</summary>

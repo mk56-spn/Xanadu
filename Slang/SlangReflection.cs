@@ -116,12 +116,13 @@ internal static class SlangReflection
             : "";
 
         Vector4 fallback = default;
-        bool fit = false;
+        bool fit = false, colour = false;
         string[]? options = null;
         if (field.TryGetProperty("userAttribs", out JsonElement attributes))
             foreach (JsonElement attribute in attributes.EnumerateArray())
             {
                 fit |= attribute.GetProperty("name").GetString() == "Fit";
+                colour |= attribute.GetProperty("name").GetString() == "Colour";
                 if (attribute.GetProperty("name").GetString() == "Options")
                     options = OptionNames(attribute.GetProperty("arguments"));
                 if (attribute.GetProperty("name").GetString() == "Default")
@@ -148,7 +149,7 @@ internal static class SlangReflection
 
         return new ShaderParam(field.GetProperty("name").GetString() ?? "", offset, size,
             scalar is "int32" or "uint32" or "bool", fallback, scalar == "bool",
-            rows, columns, scalar == "uint32") { Fit = fit, Options = options };
+            rows, columns, scalar == "uint32") { Fit = fit, Options = options, Colour = colour && size >= 12 && scalar == "float32" };
     }
 
     /// <summary>The names an <c>[Options]</c> attribute gives, split by |; null when it gives none.</summary>

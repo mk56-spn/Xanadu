@@ -107,7 +107,9 @@ public readonly partial struct UiNode
     /// <summary>
     /// A shader setting as every editor shows it: its name (FLARE BOX for
     /// <c>flare_box</c>), then a pick among its <c>[Options]</c> names
-    /// (<see cref="Choice"/>, whose button this returns) or a value field of its
+    /// (<see cref="Choice"/>, whose button this returns), a colour field with the picker for a <c>[Colour]</c>
+    /// (<see cref="ColorField"/>, whose field this returns; its owner takes edits with <see cref="UiColorField.TakeCommit"/>)
+    /// or a value field of its
     /// shape (<see cref="ValueField"/>, which this returns) starting on
     /// <paramref name="stored"/>, else the declared default, which a right-click resets to.
     /// </summary>
@@ -123,6 +125,14 @@ public readonly partial struct UiNode
             UiNode column = Column().Gap(SlotGap).Cross(StackCrossAlignment.Start).Width(width);
             column.Text(label, UiTheme.SmallFontSize, UiRole.Accent).Size(width, 18);
             return column.Choice(options, selected, width).Tooltip(param.Name);
+        }
+
+        if (param.Colour)
+        {
+            UiNode colour = Column().Gap(SlotGap).Cross(StackCrossAlignment.Start).Width(width)
+                .ColorField(label, width, $"{param.Name}: drag in the picker, or type #rrggbb or #rrggbbaa");
+            UiColorField.Show(colour.Entity, UiValueFields.AsColour(initial));
+            return colour;
         }
 
         UiNode node = ValueField(label, shape, initial, width, range, param.Name);
