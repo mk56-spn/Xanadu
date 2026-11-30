@@ -51,7 +51,7 @@ internal sealed class ShaderToolLayout
                 new Custom(p => RunClock = p.Text("frame 000000 · 0000.00 s · 00.00 ms", UiType.Small, align: TextAlign.Right).DimText()),
                 new Custom(p => FixtureButton = Tool(p, "FIXTURE xxxxxxxxxxxx", ToolCommand.Fixture,
                     "The fixture the stack runs from in place of its host (its fixture.slang): the next one, then none").Hidden()),
-                new Custom(p => PauseButton = Tool(p, "PAUSE", ToolCommand.Pause,
+                new Custom(p => PauseButton = p.RunToggle(running: true).Secondary().With(UiCommand.Of(ToolCommand.Pause)).Tooltip(
                     "Stop the stack: nothing of it runs, its lists and images hold, and the preview keeps its last frame. Again to run on")),
                 new Custom(p => CutWords = p.Text("after xxxxxxxxxx (00/000)", UiType.Small, align: TextAlign.Right).AccentText().Hidden()),
                 new Custom(p => NodeBack = Tool(p, "◀ NODE", ToolCommand.NodeBack,

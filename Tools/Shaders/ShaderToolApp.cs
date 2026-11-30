@@ -128,7 +128,7 @@ internal sealed class ShaderToolApp : HostApp
             _ui.ShowLeft(ToolCommand.Resources);
         _plan.Show(_code, _footer.Perf);
         _footer.Update(_code, _ui, time);
-        RunStrip.Show(_code, _ui, _footer.Perf);
+        RunStrip.Show(_code, _ui, Seconds, _footer.Perf);
         _ui.ShowView(_code.ShowsGraph ? ShaderViewMode.Graph : _code.ShowsSpirv ? ShaderViewMode.Spirv : ShaderViewMode.Code);
         ShowChanges();
         _explorer.Show(_shelf.Places, _shelf[_picked].Path, _code.FileLooks, _code.OpenFileName,

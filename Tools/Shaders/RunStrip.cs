@@ -4,7 +4,7 @@ using Xanadu.Ui.Ecs.Ui;
 namespace Xanadu.Tools.Shaders;
 
 /// <summary>
-/// The header's run control (Docs/shader-ide.md, "Run control"): PAUSE (lit while paused), STEP, RUN 10 s and RESET
+/// The header's run control (Docs/shader-ide.md, "Run control"): the run toggle (bars while running, a play triangle while paused), STEP, RUN 10 s and RESET
 /// acting on the open stack's <see cref="PreviewRun"/>, and the clock it runs on, as frames and seconds since its last reset.
 /// With the frame stopped after a node (run to pass), ◀ NODE and NODE ▶ move the stop and the clock says where it is.
 /// FIXTURE, on a stack with fixtures, names the one it runs from and moves to the next.
@@ -54,7 +54,7 @@ internal static class RunStrip
     }
 
     /// <summary>Each frame: the clock's words (with GPU total ms) and the pause button's light.</summary>
-    public static void Show(ShaderCodeEditor code, ShaderToolLayout ui, PerfTracker? perf = null)
+    public static void Show(ShaderCodeEditor code, ShaderToolLayout ui, float clock, PerfTracker? perf = null)
     {
         PreviewRun? run = code.Run;
         if (run is not null && PauseAt is { } at && run.Ran >= at)
@@ -99,7 +99,7 @@ internal static class RunStrip
         ui.RunClock.SetText(run is null ? "" : $"frame {run.Ran} · {run.Clock.Time:0.00} s{gpu}");
         ui.CutWords.SetText(stopped);
         ui.CutWords.Hidden(stopped.Length == 0);
-        ui.PauseButton.Chosen(run?.Paused == true);
+        ui.PauseButton.Running(run?.Paused != true, clock);
         StackFixtures fixtures = code.Fixtures;
         ui.FixtureButton.Hidden(fixtures.Names.Length == 0);
         ui.FixtureButton.SetText(fixtures.Running is { } fixture ? $"FIXTURE {fixture}" : "NO FIXTURE");

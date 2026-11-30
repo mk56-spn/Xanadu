@@ -581,6 +581,11 @@ spread (5/643), the square empty since the shade is past the stop):
   and its rows need the level tables the renderer builds (`ResidentLevels`, `LevelParents`), so a fixture alone
   doesn't run it in the preview; captures (D3, ask first) are the other way in.
 
+**Run toggle** (11-30, the user's ask: "it should feel like a shader editor"): PAUSE is a square button whose face is a
+stack, `Assets/Shaders/Ui/run_toggle`: a triangle SDF while paused, two bar SDFs while running, their distances
+blended over 0.24 s (eased, giving a little halfway) from the moment the state changed on the shaders' clock. UI
+library control `UiNode.RunToggle` / `.Running(on, seconds)`; neutral ink (the theme's text) for now.
+
 **Noticed, not from this work:** `Lab/fountain` draws no particles in the tool (frame 200 of a `--shot` run, before
 these changes too); its plan looks whole on GRAPH (begin, bear, retire, the draw). `Learn/tour_clips` showing no
 clip rows was the dead timeline above.
