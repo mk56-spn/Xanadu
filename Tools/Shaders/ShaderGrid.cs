@@ -185,6 +185,9 @@ internal sealed class ShaderGrid
             thumb.With(new UiMaterial(new CanvasMaterial(file.Path)));
     }
 
+    /// <summary>Card <paramref name="index"/>'s thumbnail: the still's image or the live material, for a picture of the stack elsewhere.</summary>
+    public Entity Thumb(int index) => _thumbs[index];
+
     /// <summary>Takes card <paramref name="index"/> out of the grid: its stack is gone. Its place stays, so the rest keep theirs.</summary>
     public void Remove(int index) => UiLayout.SetHidden(_whole[index], true);
 

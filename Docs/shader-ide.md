@@ -641,7 +641,11 @@ clip rows was the dead timeline above.
   Still constants, so they don't follow it: the explorer's file-role tints (`StackFileLooks`), lanes and channels
   above, and the level editor's `SceneUi` / `Palette` chrome.
 - **Hovering a stack in the explorer tree shows its cached image** (the grid's still / thumbnail) when it is an
-  image (drawing) shader.
+  image (drawing) shader. **Built 11-30:** a stack row's tooltip is its path under a picture of the grid's thumbnail (the still's
+  texture for a Lab stack, the live material otherwise): `UiTooltipPicture` (UI library, a link to the entity whose
+  look the tooltip shows, `UiImage` or `UiMaterial`, 256 px wide at its proportions), `StackShelf.Looks` by path.
+  Compute-only stacks show whatever their thumbnail shows. For hover shots, `XANADU_POINTER=x,y` holds the host's
+  pointer at a design pixel.
 
 ## Out of scope for this week
 

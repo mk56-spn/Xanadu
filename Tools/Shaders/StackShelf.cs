@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using Friflo.Engine.ECS;
 using Xanadu.Rendering;
 using Xanadu.Slang;
 using Xanadu.Ui.Ecs.Ui;
@@ -23,6 +24,9 @@ internal sealed class StackShelf(ShaderGrid grid, ShaderStills stills)
 
     /// <summary>Edited files not yet saved, by stack; a stack without an entry is as on disk. Moves and deletes carry them along.</summary>
     public Dictionary<ShaderFile, List<StackFile>> Unsaved { get; } = [];
+
+    /// <summary>Each stack's thumbnail in the grid, by path: the explorer shows it when a stack's row is hovered.</summary>
+    public Dictionary<string, Entity> Looks { get; } = new(StringComparer.Ordinal);
 
     /// <summary>Every folder and stack as last read from the disk.</summary>
     public IReadOnlyList<ShaderPlace> Places => _places;
@@ -55,6 +59,7 @@ internal sealed class StackShelf(ShaderGrid grid, ShaderStills stills)
         var file = new ShaderFile(path, Short(path));
         _files.Add(file);
         grid.Add(file, LabStacks.Holds(path) ? stills.Make(_files.Count - 1, path) : null);
+        Looks[path] = grid.Thumb(_files.Count - 1);
         return _files.Count - 1;
     }
 
@@ -93,6 +98,8 @@ internal sealed class StackShelf(ShaderGrid grid, ShaderStills stills)
             ShaderFile old = this[index];
             string path = to + old.Path[from.Length..];
             _files[index] = new ShaderFile(path, Short(path));
+            Looks.Remove(old.Path);
+            Looks[path] = grid.Thumb(index);
             if (Unsaved.Remove(old, out List<StackFile>? kept))
                 Unsaved[_files[index]!] = kept;
             grid.Retarget(index, _files[index]!, LabStacks.Holds(path));
@@ -111,6 +118,7 @@ internal sealed class StackShelf(ShaderGrid grid, ShaderStills stills)
         foreach (int index in under)
         {
             Unsaved.Remove(this[index]);
+            Looks.Remove(this[index].Path);
             _files[index] = null;
             grid.Remove(index);
         }

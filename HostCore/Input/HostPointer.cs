@@ -5,11 +5,20 @@ namespace Xanadu.Host.Input;
 
 /// <summary>
 /// The mouse in the game's 1920×1080 design space, with the same latching as
-/// Godot's pointer so a click between two frames is not lost.
+/// Godot's pointer so a click between two frames is not lost. <c>XANADU_POINTER=x,y</c> holds it at a design pixel
+/// for the run (hover shots: a tooltip, a lit row), the buttons still the mouse's.
 /// </summary>
 internal sealed class HostPointer(Mouse mouse, IKeyboardState keyboard) : IBlockingPointerInputSource, IWheelSource
 {
     private readonly PointerLatch _latch = new();
+
+    private static readonly Vector2? Pinned = ParsePinned(Environment.GetEnvironmentVariable("XANADU_POINTER"));
+
+    private static Vector2? ParsePinned(string? text) =>
+        text?.Split(',') is [var x, var y] && float.TryParse(x, System.Globalization.CultureInfo.InvariantCulture, out float px)
+            && float.TryParse(y, System.Globalization.CultureInfo.InvariantCulture, out float py) ? new Vector2(px, py) : null;
+
+    private Vector2 Place => Pinned ?? new Vector2(mouse.X * Scale.X, mouse.Y * Scale.Y);
 
     /// <summary>Window pixels to design pixels; the host sets it when the window size is known.</summary>
     public Vector2 Scale { get; set; } = Vector2.One;
@@ -27,7 +36,7 @@ internal sealed class HostPointer(Mouse mouse, IKeyboardState keyboard) : IBlock
     public bool Blocked => _latch.Blocked;
 
     /// <summary>Where the pointer is in design pixels, without touching the press latch.</summary>
-    public Vector2 Position => new(mouse.X * Scale.X, mouse.Y * Scale.Y);
+    public Vector2 Position => Place;
 
     public void SetBlocked(bool blocked) => _latch.Blocked = blocked;
 
@@ -61,7 +70,7 @@ internal sealed class HostPointer(Mouse mouse, IKeyboardState keyboard) : IBlock
     public bool LeftDown => mouse.LeftButton.IsDown;
 
     public PointerInput Read() => _latch.Sample(
-        new Vector2(mouse.X * Scale.X, mouse.Y * Scale.Y),
+        Place,
         mouse.LeftButton.IsDown,
         mouse.RightButton.IsDown,
         mouse.MiddleButton.IsDown,

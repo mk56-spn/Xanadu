@@ -8,7 +8,7 @@ namespace Xanadu.Ui.Systems.Ui;
 
 /// <summary>
 /// Shows the <see cref="UiTooltip"/> of the topmost hovered control after a
-/// short delay. The panel follows the pointer, flips above it near the bottom,
+/// short delay, with a picture over the text for a <see cref="UiTooltipPicture"/>. The panel follows the pointer, flips above it near the bottom,
 /// and stays inside the screen. Disabled controls never get a hover tag.
 /// </summary>
 public sealed class UiTooltipSystem : QuerySystem<UiTooltip>
@@ -77,12 +77,13 @@ public sealed class UiTooltipSystem : QuerySystem<UiTooltip>
             return;
         }
 
-        Show(hovered.GetComponent<UiTooltip>().Text, input.Position);
+        Entity look = hovered.TryGetComponent(out UiTooltipPicture picture) ? picture.Look : default;
+        Show(hovered.GetComponent<UiTooltip>().Text, look, input.Position);
     }
 
-    private void Show(string text, Vector2 pointer)
+    private void Show(string text, Entity look, Vector2 pointer)
     {
-        Vector2 size = UiTooltipPanel.Size(text, Height);
+        Vector2 size = UiTooltipPanel.Size(text, Height, look);
         Vector2 topLeft = pointer + new Vector2(OffsetX, OffsetY);
 
         if (_screen != Vector2.Zero)
@@ -96,7 +97,7 @@ public sealed class UiTooltipSystem : QuerySystem<UiTooltip>
             topLeft.Y = Math.Clamp(topLeft.Y, 6f, Math.Max(6f, _screen.Y - size.Y - 6f));
         }
 
-        UiTooltipPanel.SetContent(_tooltip, text, size);
+        UiTooltipPanel.SetContent(_tooltip, text, size, look);
         UiLayout.SetHidden(_tooltip, false);
         UiLayout.Move(_tooltip, topLeft + size / 2f);
     }

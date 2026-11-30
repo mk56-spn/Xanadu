@@ -21,7 +21,8 @@ internal enum ExplorerCommand { NewStack, NewFolder, NewFile }
 /// removes it. It changes nothing itself: each wish is a signal on <see cref="Entity"/> (<see cref="OpenStack"/>,
 /// <see cref="OpenStackFile"/>, <see cref="MakeStack"/>, <see cref="MakeFolder"/>, <see cref="RenamePlace"/>,
 /// <see cref="DeletePlace"/>, <see cref="MakeStackFile"/>, <see cref="RenameStackFile"/>, <see cref="RemoveStackFile"/>) for its
-/// owner, who changes the disk and shows it again. Unsaved stacks carry a dot, up through their folders.
+/// owner, who changes the disk and shows it again. Unsaved stacks carry a dot, up through their folders. Hovering a stack
+/// shows its path over a picture of it (its look given to <see cref="Show"/>: the grid's thumbnail).
 /// </summary>
 internal sealed class WorkspaceExplorer : IDisposable
 {
@@ -114,9 +115,10 @@ internal sealed class WorkspaceExplorer : IDisposable
 
     /// <summary>
     /// The tree of these places, the open stack opened out to its files and the open file picked; built again only when
-    /// what it shows changes. <paramref name="unsaved"/> holds the stacks with edits not yet saved.
+    /// what it shows changes. <paramref name="unsaved"/> holds the stacks with edits not yet saved, <paramref name="looks"/> the stacks' pictures by path.
     /// </summary>
-    public void Show(IReadOnlyList<ShaderPlace> places, string open, IReadOnlyList<FileLook> files, string? openFile, IReadOnlySet<string> unsaved)
+    public void Show(IReadOnlyList<ShaderPlace> places, string open, IReadOnlyList<FileLook> files, string? openFile, IReadOnlySet<string> unsaved,
+        IReadOnlyDictionary<string, Entity> looks)
     {
         FollowRename();
         string filter = _filter.Entity.GetComponent<TextField>().Value.Trim();
@@ -143,6 +145,7 @@ internal sealed class WorkspaceExplorer : IDisposable
         _builder.SetTreeItems(_tree, items);
         Unfold(items, open, filter.Length > 0);
         GiveMenus();
+        GivePictures(looks);
         UiTreeControl.Select(_tree, openFile is null ? open : open + InStack + openFile, raiseChanged: false);
         _open = open;
     }
@@ -216,6 +219,26 @@ internal sealed class WorkspaceExplorer : IDisposable
             string name = ShaderStacks.NameOf(id);
             label.AddComponent(new MenuItems([.. FolderMenu, new MenuItem("DELETE", Confirm: true, $"DELETE {name} AND EVERYTHING IN IT?")]));
             label.OnMenuPicked(item => MenuPicked(id, item));
+        }
+    }
+
+    /// <summary>Every stack row's label tips its path over its picture; other rows have none.</summary>
+    private void GivePictures(IReadOnlyDictionary<string, Entity> looks)
+    {
+        foreach (Entity node in UiTreeControl.Nodes(_tree))
+        {
+            string id = node.GetComponent<UiTreeNode>().Id;
+            Entity label = UiTreeControl.Label(node);
+            if (_places.TryGetValue(id, out bool stack) && stack && looks.TryGetValue(id, out Entity look))
+            {
+                label.AddComponent(new UiTooltip(id));
+                label.AddComponent(new UiTooltipPicture(look));
+            }
+            else if (label.HasComponent<UiTooltipPicture>())
+            {
+                label.RemoveComponent<UiTooltipPicture>();
+                label.RemoveComponent<UiTooltip>();
+            }
         }
     }
 

@@ -137,7 +137,7 @@ internal sealed class ShaderToolApp : HostApp
         _ui.ShowView(_code.ShowsGraph ? ShaderViewMode.Graph : _code.ShowsSpirv ? ShaderViewMode.Spirv : ShaderViewMode.Code);
         ShowChanges();
         _explorer.Show(_shelf.Places, _shelf[_picked].Path, _code.FileLooks, _code.OpenFileName,
-            _shelf.Unsaved.Keys.Select(file => file.Path).ToHashSet());
+            _shelf.Unsaved.Keys.Select(file => file.Path).ToHashSet(), _shelf.Looks);
     }
 
     /// <summary>The preview keeps 16:9 in whatever width its panel was dragged to.</summary>
