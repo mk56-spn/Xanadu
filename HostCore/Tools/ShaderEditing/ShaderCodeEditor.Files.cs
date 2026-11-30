@@ -24,6 +24,7 @@ internal sealed partial class ShaderCodeEditor
     /// </summary>
     private Handle Expandable(Handle item, Friflo.Engine.ECS.EntityStore entities)
     {
+        _previewItem = item;
         if (FillPreview is not null)
             Xanadu.Ui.Systems.Canvas.CanvasServer.Current.SetZIndex(item, 4096);
         else
@@ -83,6 +84,7 @@ internal sealed partial class ShaderCodeEditor
         if (files.Count == 0)
             files = [ShaderStack.NewStack()];
         _stack = stack;
+        _shapeDecided = false;
         _files.Clear();
         MakeFiles(files);
         _groups.Reset(_files.Find(file => file.File == FirstOpen(files).Name) ?? _files[0]);

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Xanadu.Slang;
 using Xanadu.Ui.Ecs.Ui;
+using Xanadu.Ui.Systems.Canvas;
 
 namespace Xanadu.Host.Tools.ShaderEditing;
 
@@ -98,6 +99,7 @@ internal sealed partial class ShaderCodeEditor
                 said = _view.Show(compiled.Build!);
                 _drag.Replaced();
                 _compiledStack = compiled.Build!.Stack;
+                FollowShape();
             }
             catch (Exception exception)
             {
@@ -126,6 +128,38 @@ internal sealed partial class ShaderCodeEditor
         if (SlangShaders.ModuleProblem is { } unbuilt)
             split += $" · library not precompiled: {unbuilt}";
         (_status, _statusColour) = ($"compiled in {ms} ms{split}{warned}{said}", warnings == 0 ? UiRole.Good : UiRole.Warn);
+    }
+
+    /// <summary>The preview's item: the backdrop, and the effect's under it.</summary>
+    private Handle _previewItem;
+
+    /// <summary>
+    /// The square shows while the stack draws onto the frame. The first compile of what was opened decides; after that
+    /// a stack that starts drawing grows it, and one that stops keeps it (greyed by the stale note) until it is opened
+    /// again, so typing doesn't make the layout jump.
+    /// </summary>
+    public bool SquareShown { get; private set; } = true;
+
+    private bool _shapeDecided;
+
+    /// <summary>The last good compile's graph, as the renderer runs it with the values at their defaults; null before one.</summary>
+    public StackGraph? Shape { get; private set; }
+
+    private void FollowShape()
+    {
+        Shape = _compiledStack is { } stack ? StackGraph.Of(stack) : null;
+        bool draws = Shape is null || Shape.DrawsFrame;
+        if (!_shapeDecided || (draws && !SquareShown))
+            ShowSquare(draws);
+        _shapeDecided = true;
+    }
+
+    private void ShowSquare(bool shown)
+    {
+        SquareShown = shown;
+        _slots.Preview.Hidden(!shown);
+        _expand?.Hide(!shown);
+        CanvasServer.Current.SetVisible(_previewItem, shown);
     }
 
     /// <summary>Slang's problems and the editor's warnings together, by line; Slang's first on a shared line.</summary>

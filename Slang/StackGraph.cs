@@ -213,6 +213,9 @@ public sealed class StackGraph
         Edge(shade, frame, GraphAccess.Write);
     }
 
+    /// <summary>Whether anything the stack runs lands on the frame (a draw onto it, or the item's own quad): a picture to show.</summary>
+    public bool DrawsFrame => _edges.Exists(edge => _resources[edge.Resource].Kind == GraphResourceKind.Frame && edge.Access.HasFlag(GraphAccess.Write));
+
     /// <summary>The passes that write a resource, then those that read it, in run order.</summary>
     public (IEnumerable<int> Writers, IEnumerable<int> Readers) Users(int resource) =>
         (_edges.Where(e => e.Resource == resource && e.Access.HasFlag(GraphAccess.Write)).Select(e => e.Pass).Distinct(),

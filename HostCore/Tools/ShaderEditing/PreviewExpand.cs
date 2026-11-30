@@ -62,6 +62,14 @@ internal sealed class PreviewExpand
         return Expanded ? UiStage.Full.Bounds : null;
     }
 
+    /// <summary>Hides the button with the preview (a stack that draws nothing), collapsing it first if it was expanded.</summary>
+    public void Hide(bool hidden)
+    {
+        if (hidden && Expanded)
+            Flip();
+        _layer.Hidden(hidden);
+    }
+
     public void Delete() => UiLayout.DeleteSubtree(_layer.Entity);
 
     private void Flip()
