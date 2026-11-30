@@ -1,0 +1,307 @@
+# The shader IDE
+
+Plan, 2026-11-30. The shader tool becomes a small IDE for render-graph stacks: compute first-class, the picture one
+panel among several, shown when the stack has one. Nothing here is built yet.
+
+## Why
+
+The tool was shaped around one kind of stack: a `shade` on a 16:9 quad. Everything is arranged around that picture:
+
+- **The preview always takes the right column**, and the clips, values and key guide hang under it
+  (`ShaderToolApp.Build`, `ShaderCodeEditor` ctor). A compute-only stack (`Engine/canvas`, `Engine/timeline`,
+  `Lab/flood_rounds`, `Lab/chess`, the sort and BVH schedules) gets a square that shows nothing useful, and no
+  room for what it does have: lists, counters, timings.
+- **What compute makes can't be seen.** A list's contents, a `Stored` value, a `Gathered` count or an image the graph
+  keeps are only visible if the author writes a draw for them, or adds `[Reported]` and reads a log. `GraphReports`,
+  the probe ring (`RecordProbes`) and `xanadu.cycles` laps exist, but nothing in the tool shows them as data.
+- **No inputs for hosted stacks.** A `[Host]` list is empty in the tool, so `Engine/canvas` and `Engine/timeline`
+  can't run there at all: they're edited blind and tested in the exe that hosts them.
+- **No run control.** The clock is the clip timeline's. No pause of the graph, no single frame, no reset of kept
+  state (`Stored`, `[History]`, `Lives`), no "run to this pass".
+- **Perf lives elsewhere.** Per-pass GPU times, cycles and pipeline stats print to a log (`XANADU_GPU_TIMES=1`,
+  `XANADU_GPU_STATS=1`, Docs/host.md §5.10); the code never sees them.
+- **The code side is a text box, not an editor.** No find, no find-in-stack, no go-to-symbol, no outline, no split,
+  no view of what `[Each]`, `[System]`, blocks and `present` lowered into.
+- **GRAPH replaces the code** (`ShowsGraph` hides the text editor) instead of sitting beside it.
+- **The shell breaks house rules.** The app reads the pointer outside UI (`#pragma warning disable RS0030`,
+  `ToolFrame`), finds presses by diffing a `Pressed` tag into a `HashSet` (`Clicked`), and the editor is C# objects
+  wired by events and delegates (`SaveRequested`, `Jump`, `Compiling`, `Func<Handle, IEditorPreview>`), not entities
+  and signals. `ShaderCodeEditor` (559), `SlangEditorHost` (534) and `ClipTimeline` (432) are held over the line cap
+  in `LineCap.txt`.
+
+The rework fixes all of it in one move: an animator-style shell, every part an ECS entity, the graph's resources as
+first-class things you can open, watch, feed and time.
+
+## Principles
+
+1. **The plan is the source of truth.** What the IDE shows (passes, resources, what reads and writes what) comes from
+   `GraphPlan` / `StackGraph.Of`, the same plan the renderer runs (render-graph.md rule 1). No second parser.
+2. **Editor-only features are graph features.** Watching a list, stepping to a pass, GPU print, fixtures: each is a
+   lowering or a runner option, shown on the board like probes are. No side path around the graph
+  , no CPU cheat.
+3. **Custom-drawn views are stacks.** The data table, the image viewer, plots and the perf lanes are stacks under
+   `Assets/Shaders/Editor/` fed by the IDE, as `probe_lanes` and `graph_board` already are
+  .
+4. **ECS all the way.** The workspace, documents, panels, resources and the selection are entities; intents are
+   signals; "which one" is a link. The IDE is the first tool built that way from the start, not converted after.
+5. **Containers only.** The shell is a spec tree; no `EditorShell.Compute` rects, no hand-placed boxes.
+6. **The square shows when applicable.** It is a panel like the others, present when the stack draws something.
+
+## The shell
+
+Same bones as the animator so the hands know it (EditorShellMetrics: 44 header, 64 strip, 276 side panel):
+
+```
+┌ header ─────────────────────────────────────────────────────────────────────────────┐
+│ [Lab/particles •] ↶ ↷   ▶ ❚❚ ⏭ ⟲  frame 1832 · 0.41 ms     FILE  VIEW  RUN  ⚙        │
+├──┬──────────────┬──────────────────────────────────────────┬────────────────────────┤
+│▣ │ EXPLORER     │ build.slang │ shade.slang │ xanadu/store  │  PREVIEW (16:9)        │
+│⌕ │ ▾ particles  │──────────────────────────────────────────│  shown when it draws   │
+│≡ │   build      │  [Pass(over: pool.n)]          0.031 ms  │                        │
+│◇ │   shade      │  void blow(uint i) {          ◂ gutter   │────────────────────────│
+│▦ │ ▾ resources  │      …                          timings  │  INSPECTOR             │
+│⏱ │   pool  1832 │                                          │  what the selection is │
+│✓ │   field r32f │                                          │  (pass, list, value)   │
+│  │ ▸ library    │                                          │                        │
+├──┴──────────────┴──────────────────────────────────────────┴────────────────────────┤
+│ PROBLEMS · OUTPUT · DATA · CLIPS · PERF · TESTS                          footer dock │
+└─────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+- **Header:** the stack's name box (unsaved dot), undo/redo, the run controls (below), a live frame counter and the
+  stack's GPU total, then FILE (new, open, save, save all, revert, rename, delete), VIEW (panels, overlays:
+  TRIANGLES, UV), RUN (step, reset, run N frames, fixture, capture), settings.
+- **Tool strip** (activity bar): EXPLORER, SEARCH, OUTLINE, GRAPH, RESOURCES, PERF, TESTS. Each opens its panel in
+  the left side panel; the active one is bright blue.
+- **Left panel:** the strip's pick. EXPLORER replaces the SHADERS grid as the everyday way to move between stacks (a
+  tree of `Assets/Shaders`, the open stack's files, its resources, the library modules it imports); the thumbnail
+  grid stays as a FILE → BROWSE overlay.
+- **Centre:** editor tabs, splittable in two side by side. GRAPH can open as a tab here (beside the code, not
+  instead of it) or in the footer.
+- **Right panel:** the PREVIEW on top when it applies, the INSPECTOR under it (or the whole height when there is no
+  preview).
+- **Footer dock:** tabbed bottom panels: PROBLEMS, OUTPUT (compile log, GPU prints, reports), DATA (watched
+  resources), CLIPS (today's clip timeline), PERF, TESTS.
+
+### When the square shows
+
+From the last compile's plan:
+
+| Stack | Right panel | Opens on |
+|---|---|---|
+| Draws onto `frame` (any exit, `present`, shade-only) | PREVIEW + INSPECTOR | code + preview, as today |
+| Draws only into its own images | INSPECTOR; the images open in DATA | the first image in the image viewer |
+| Compute only (no draw) | INSPECTOR full height | DATA on its first written list |
+| Library module | INSPECTOR (who imports it) | code; the importing stack it was opened from keeps previewing |
+
+A pin on the preview header keeps it shown regardless. A stack that gains a draw while typing grows the square on
+the next good compile; one that loses it keeps the square, greyed, until the next pick (no flicker while typing).
+
+### Fixed or draggable
+
+The animator's rule is fixed regions, never resized at runtime. The shader tool has a
+divider today because watching an effect at different sizes matters. Proposal: shell regions fixed; panels collapse
+(strip toggles); the code/preview split keeps its divider, the one drag left. **Decision D2.**
+
+## The model (ECS)
+
+Components are data shapes named for the data; what they're about comes from tags and links.
+
+- **Workspace** — one entity, tag `ShaderWorkspace`. Children (entity tree): the open stacks.
+- **Stack** — `FilePath` (folder), tag per kind from the plan (`DrawsFrame`, `DrawsImages`, `ComputeOnly`,
+  `LibraryModule`, `Hosted` when it has `[Host]` lists), `Dirty` tag. Children: its documents and its resources.
+- **Document** — a file's text: `FilePath`, the text buffer and history (today's `Tab` record), `ReadOnly` tag,
+  `Dirty` tag, `Scroll`. A library module is a document whose stack is the library.
+- **Resource** — one per planned list, stored value, block part and image, made from the plan after each good
+  compile and kept by name across compiles (so a watch survives typing): `Name`, `ResourceShape` (format / element
+  type and size), `Life` (kept, cached, history, shared), links to the passes that read and write it.
+- **Pass** — one per plan node: `NodeKind`, threads/groups, the source place (`SourcePlace`: document link, line,
+  column), its last GPU time (`GpuMs`, `Cycles`).
+- **Selection** — one `Selected` link on the workspace pointing at a pass, resource, document place or uniform.
+  Code, graph, explorer, DATA and INSPECTOR all follow it: caret into a `[Pass]` selects that pass; clicking a box
+  on the board puts the caret on its declaration; clicking a list in RESOURCES shows it in DATA.
+- **Panels** — a `Panel` per region with a `Hidden` driven through `UiLayout.SetHidden`; the strip's buttons are
+  `Toggle`s.
+
+Intents are signals on the workspace or the subject: `OpenStack`, `OpenDocument(place)`, `Save`, `SaveAll`,
+`Revert`, `Run`, `Pause`, `Step(frames)`, `StepToPass(pass)`, `ResetState`, `Watch(resource)`, `Unwatch`,
+`UseFixture(fixture)`, `Capture`, `RunTests`. Handled by the system that owns the subject (`AddSignalHandler`).
+
+What stays objects: the compile worker (a `Task` off the frame), Slang analysis (`SlangHints`, completions, lint) and
+the GPU side (materials, the runner). They hang off the entities, they don't own the flow.
+
+`ShaderCodeEditor`'s pieces become systems in the order the frame needs them: follow layout → text editor events
+(already signals, `SlangEditorSignals`) → compile settle → plan refresh (resources, passes) → reports in → views
+(data, perf, clips) → chrome. `ToolFrame` and the pointer pragma go: every press is a UI control's.
+
+**Where it lives (D5):** the systems and components in `HostCore/Tools/ShaderEditing` (the docs overlay embeds the
+editor, so it can't sit in the tool's exe), layouts in `Tools/Shaders`. The docs embed becomes "a workspace with one
+stack, the shell switched off", not a second code path.
+
+## Feature areas
+
+### 1. Run control
+
+- ▶ / ❚❚ / ⏭ (one frame) / ⟲ (reset) in the header; `Space` with the code unfocused, `F5`, `F6`, `F10`.
+- **Paused** means the graph doesn't run: the last frame's images stay up and the material keeps its kept state.
+  Today the runner runs every frame; pausing is a runner option per material (`CanvasMaterial.Paused`, the exit draws
+  still present the last images).
+- **Reset** drops a material's kept state (`Stored`, histories, `Lives`, caches) as a new compile does, without
+  compiling.
+- **Run N frames** (RUN → 60 / 600 / custom) runs them as fast as the GPU goes with the clock stepped by the fixed
+  delta, then pauses: for "what is the pool like after 10 s".
+- The clip timeline's clock and the run clock become one: the header shows the frame, CLIPS scrubs it for stacks
+  that read clips. Scrubbing a stack with kept state can't go backwards honestly; scrubbing back resets and re-runs
+  to the time (cheap for small stacks; refused with a note past a cost).
+- Seeded randomness: a workspace seed uniform the library's random reads by default, so a reset replays the same.
+
+### 2. Resources: see what the GPU made
+
+- **RESOURCES** panel: every list, stored value, block part and image of the plan with its shape and life, its
+  live size or count (`Gathered`, `Lives` living, `Commands` used) and who writes it.
+- **Watch** any of them (eye toggle, or `Watch` from the code's right-click on a name). Watching is a lowering, like
+  probes: the editor's compile adds a `[Reported]` copy pass for each watched name at the end of `graph()`, sized to a
+  window the DATA view asks for (rows `a..b`), so the stack's own code is untouched and the board shows the copy.
+  Nothing is added for unwatched names. Reports arrive ~2 frames late (GraphReports); paused, they settle.
+- **DATA** views, each a stack under `Assets/Shaders/Editor/` fed the reported bytes:
+  - **table** for a list of structs: one column per field from Slang reflection, scrolled on the GPU (virtual rows),
+    vectors split, `uint` as hex on request, changed cells lit for a frame; row index follows the selection.
+  - **plot** for numbers: a `List<float>` as a line or histogram, `float2`/`float3` as points (with a box fit),
+    a `Stored<T>` over time as a lane (the record ring is already there).
+  - **image viewer** for images: channel isolate (R/G/B/A), range remap (auto min/max, read on the GPU), `uint` ids
+    as false colour, depth as a ramp, zoom to texels with the value under the pointer in the inspector, history
+    images side by side (this frame | last).
+- **Inline values:** a declaration's live count or value as an inlay in the code (`Lives<Spark> sparks;  1832 alive`),
+  for watched names.
+
+### 3. Compute debugging
+
+- **Run to pass:** on the board or the code's gutter, ⏭ on a pass runs the frame's plan up to and including it
+  (a prefix of the lowered schedule; the runner takes a node limit), then pauses with every resource as it stood
+  there. Step forward a node at a time; the board marks where the frame stopped.
+- **Snapshots between nodes:** with a pass picked, DATA shows a watched resource before and after it (two report
+  copies around that node) and the table marks what changed.
+- **GPU print:** `print(fmt, values…)` in any pass or shade (a library function in a new `debug` library, so names
+  don't fight,) writes into a reported ring with its source place; OUTPUT shows the lines,
+  each a link back to its call. Off the editor (game, levels) it compiles to nothing. A thread filter
+  (`print.only(i == 17)`, or "the thread under the pointer" for pixels) keeps it readable.
+- **GPU checks:** `check(cond, "what went wrong")` reports the first failing thread per call site per frame (its
+  `i` / pixel and the values given): out-of-range indices, NaNs, counts past a size. Shown as problems on their line
+  while they fire. This is where the "no bounds checks yet" of gets a home: a checked build
+  the IDE turns on.
+- **Thread inspector (later):** pick a thread (`i`, or a pixel on the preview) and see that thread's prints and
+  checks only.
+
+### 4. Inputs: fixtures and captures
+
+A hosted stack needs inputs. Two ways in:
+
+- **Fixtures written in Slang.** A file `fixture.slang` in the stack (or several, `fixture_*.slang`) holds
+  `[Fixture] void name()` schedules of `[Pass]`es that fill the `[Host]` lists, compiled only in the IDE. Picking
+  a fixture (RUN → fixture) runs it once into the material's host lists, then the stack runs as in the exe. No C#,
+  no data files to maintain: `Engine/timeline` gets a fixture laying out 40 marks; `Engine/canvas` a fixture building
+  a small tree. **Decision D3.**
+- **Captures from a running exe.** A key in any host exe (in the F-band of `DebugKeys`) writes every hosted list of
+  every live material, with its values and textures named, into `user://captures/<stack>-<n>.xgc` (a versioned binary
+  format,, owned by a Storage store). The IDE opens a capture as a fixture: the canvas stack
+  exactly as the docs page fed it. That turns "it's wrong in the game" into a file you can open and step through.
+
+### 5. Perf in place
+
+- Every node is already a named GPU scope; the IDE reads `GpuTimes` for its own materials and puts each pass's ms
+  and cycles **in the gutter** beside its declaration, and on its board box (heat-coloured). A total in the header.
+- **PERF** dock: per-pass lanes over the last 256 frames (a stack, as probe lanes are), fragment / compute
+  invocations, and the driver's pipeline stats per pass on hover (registers, local and shared memory, binary size).
+- `xanadu.cycles` laps show as gutter marks on the line of each `Lap`, no log reading.
+- Compare: pin a run's timings, edit, see the delta per pass (green / red). That's the loop the 11-29 perf push did
+  by hand.
+
+### 6. The editor proper
+
+All of these are UI library features first; **permission needed, D4.**
+
+- **Find / replace** in the open document (Ctrl+F, Ctrl+H), case and whole-word, regex later.
+- **Find in stack / library** (Ctrl+Shift+F) into a results list in the SEARCH panel.
+- **Go to symbol** (Ctrl+T) over the stack's passes, draws, lists, blocks, structs, functions and uniforms; **go to
+  file** (Ctrl+P); one fuzzy **command palette** (Ctrl+Shift+P) over every command, which is also where the menus'
+  items come from.
+- **OUTLINE** panel: the stack's top-level declarations grouped by what they are (graph, passes, draws, resources,
+  types, values), each coloured as the file strip colours roles today.
+- **Split editor:** two documents side by side (`build.slang` | `shade.slang`), or a library module beside the code
+  using it.
+- **Peek** (Alt+F12): a library declaration in a box under the line instead of a new tab.
+- **Lowered view:** a read-only tab showing the stack as compiled after every lowering (`[System]`, `[Each]`,
+  blocks, `present`, probes, the IDE's own watches), lines mapped back to the source, so "what did `[Each]` turn into"
+  has an answer.
+- **Local history:** each good compile is kept (in memory, per stack); a dropdown on the status bar steps back to any
+  of them, and a diff gutter marks lines changed since the file on disk.
+- **Breadcrumbs** over the code: file › function / pass the caret is in.
+
+### 7. Tests on the GPU
+
+- `[Test] void name()` schedules in a `tests.slang` of a stack or a library module: run a fixture, run passes,
+  `expect(...)` (the `debug` library's check, failing the test instead of reporting). A test is graph code like the
+  rest, lowered into its own plan.
+- **TESTS** panel: every test of the open stack and of the library modules it imports, run on demand (and on save,
+  optionally), failures linked to the `expect` line with the values.
+- `dotnet test Slang/Tests` gains one test that runs every `[Test]` it finds headless, so `xanadu.sort`,
+  `xanadu.bvh`, `Pool`, `Lives` and the canvas layout get regression tests in their own language. Logic checks only,
+  never pixels.
+
+## Stages
+
+A week of work, in order; each ends built, shot and committed. Sizes are guesses in sessions.
+
+| # | Stage | What lands | Size |
+|---|---|---|---|
+| A | **Model and shell** | Workspace/stack/document/panel entities and signals; the shell as a container spec (D1); today's features moved into it (code, files, tabs, preview, values, clips, problems, graph as a tab); `ToolFrame`, the pointer pragma and `Clicked` gone; `ShaderCodeEditor`, `SlangEditorHost`, `ClipTimeline` split below 400 and out of `LineCap.txt`; docs embed on the same path | 2 |
+| B | **Plan-driven layout** | Resource and pass entities from the plan; stack kind tags; the square shown when applicable; EXPLORER, RESOURCES and INSPECTOR panels; selection shared by code, board, explorer | 1 |
+| C | **Run control** | Pause, step, reset, run N, seed; one clock for run and clips | 1 |
+| D | **Watch and DATA** | Watch lowering; table, plot and image-viewer stacks; inline values | 1.5 |
+| E | **Perf in place** | Gutter and board timings, PERF lanes, pipeline stats on hover, pinned compare | 1 |
+| F | **Debugging** | `debug` library: `print`, `check`; run to pass; before/after snapshots | 1.5 |
+| G | **Inputs** | `[Fixture]` schedules; fixtures for `Engine/timeline` and `Engine/canvas`; capture key + `.xgc` store + open as fixture | 1.5 |
+| H | **Editor proper** | Find/replace, find in stack, go to symbol/file, palette, outline, split, peek, lowered view, local history, breadcrumbs | 2 |
+| I | **GPU tests** | `[Test]`, `expect`, TESTS panel, the `Slang/Tests` runner; first tests for sort, bvh, store, canvas layout | 1 |
+| J | **Taste pass and docs** | Look and feel pass; `Docs/shaders.md` §16 rewritten for the IDE; a docs chapter "debugging compute" with a walkthrough | 1 |
+
+A–C are the spine: after them the IDE is usable for compute already (pick a stack, see its resources, step it). D, E
+and F are the payoff. G unlocks the engine stacks. H and I make it an editor you'd choose.
+
+### Done when (per stage, by eye)
+
+- **A:** `./run.sh shaders --open=Lab/particles --shot=…` looks like the mockup, everything the old tool did works,
+  `LineCap.txt` lost three entries, no RS0030 pragma in `Tools/Shaders`.
+- **B:** `--open=Lab/flood_rounds` shows no square and DATA open; `--open=Learn/fire` shows the square.
+- **C:** a paused `Lab/fountain` holds still; ⏭ moves it one frame; ⟲ empties it.
+- **D:** watching `Lab/particles`'s pool shows its rows changing; an image of `Lab/dual_kawase` opens in the viewer.
+- **E:** `Engine/canvas` (with its fixture, so after G, or a drawing lab before) shows per-pass ms in the gutter
+  matching `XANADU_GPU_TIMES=1`'s tree.
+- **F:** a `print` in `Lab/flood_rounds` lists its rounds in OUTPUT; a deliberate out-of-range write is a problem
+  on its line.
+- **G:** `Engine/timeline` runs in the IDE from its fixture; a capture from the docs page opens and runs
+  `Engine/canvas` with the same tree.
+- **H, I:** shot of each panel; `dotnet test Slang/Tests` runs the shader tests.
+
+## Decisions for you
+
+- **D1. The shell as a container.** `EditorShell` is rects computed by hand (`EditorShell.Compute`). Make it a spec
+  in `Xanadu.Ui.Tree` (header, strip, side panels, centre, footer dock as containers) for the IDE, and move the
+  animator and level editor onto it later? Recommended yes.
+- **D2. Fixed regions** with collapsible panels, the code/preview divider the only drag? Or let the footer and side
+  panels drag too?
+- **D3. Fixtures in Slang** (`[Fixture]` schedules filling host lists on the GPU) plus binary captures from the exe.
+  Recommended over hand-written data files.
+- **D4. UI library additions** (permission per agents.md): editor shell spec, footer dock (tabbed bottom panel),
+  split pane, find bar on the text editor, fuzzy list (palette, go to symbol/file), virtual-row table stack, image
+  viewer stack, plot stack, gutter marks and inlays from the owner, breadcrumb row.
+- **D5. Where it lives:** systems in `HostCore/Tools/ShaderEditing`, layouts in `Tools/Shaders`, the docs embed a
+  one-stack workspace. Fine?
+- **D6. The `debug` library name** for `print` / `check` / `expect`, and whether `check` stays in the game's builds
+  (off by default, a terminal switch) or is IDE-only.
+
+## Out of scope for this week
+
+- Attaching to a running game and editing its stacks live (captures cover the "it's wrong in the game" case first).
+- A node editor for graphs: the graph stays code; the board stays a view.
+- Multi-user anything, language server for outside editors.
