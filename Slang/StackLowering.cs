@@ -7,6 +7,7 @@ internal static class StackLowering
     public static string Lower(string name, string source, bool overlay, out HostList[] lists)
     {
         lists = [];
+        source = FixtureNodes.Lower(source);
         if (overlay)
             return PresentDraws.Lower(source);
         source = TextLiterals.Lower(name, HostLiterals.Lower(name, DebugNodes.Lower(source), out lists));

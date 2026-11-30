@@ -5,9 +5,10 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
 /// What a compile hands back: whatever the preview needs to show it, the values it can tune, and the
-/// compiled stack its render graph is read from (null when the preview has none).
+/// compiled stack its render graph is read from (null when the preview has none); the stack's fixtures and the one it
+/// runs from (<see cref="FixtureNodes"/>).
 /// </summary>
-internal sealed record PreviewBuild(object Result, ShaderParam[] Params, CompiledShader? Stack = null);
+internal sealed record PreviewBuild(object Result, ShaderParam[] Params, CompiledShader? Stack = null, string[]? Fixtures = null, string? Fixture = null);
 
 /// <summary>
 /// What the shader editor turns its code into and draws on the right. The editor
@@ -79,4 +80,7 @@ internal interface IEditorPreview : IDisposable
 
     /// <summary>Sets the buffer and image names whose watch copy passes are compiled into the stack.</summary>
     void UseWatches(string[] buffers, string? image) { }
+
+    /// <summary>Picks the fixture the next compile runs from: "" for none, else that one, or the stack's first when it has no such one.</summary>
+    void UseFixture(string? name) { }
 }

@@ -154,12 +154,21 @@ internal sealed class EffectPreview : IEditorPreview
 
     public void UseWatches(string[] buffers, string? image) => (_watchBuffers, _watchImage) = (buffers, image);
 
+    private string? _fixture;
+
+    public void UseFixture(string? name) => _fixture = name;
+
     public PreviewBuild Compile(string source)
     {
         // Probed: its clips report themselves and its draws' motion is measured for the timeline (ProbeNodes), the
         // window set each frame. Watched resources get copy passes (WatchNodes). Code the probe can't run (a [Grid]
         // stack can't have a graph) shows unprobed.
         // The IDE's compile turns print on (DebugNodes): its calls report to OUTPUT here and compile away elsewhere.
+        // A hosted stack runs from a fixture in place of its host (FixtureNodes): the one picked, else its first; "" none.
+        string[] fixtures = [.. FixtureNodes.Of(source).Select(fixture => fixture.Name)];
+        string? fixture = _fixture == "" ? null : fixtures.Contains(_fixture) ? _fixture : fixtures.FirstOrDefault();
+        if (fixture is not null)
+            source = FixtureNodes.Ask(source, fixture);
         string watched = DebugNodes.Ask(_watchBuffers.Length > 0 || _watchImage is not null ? WatchNodes.Ask(source, _watchBuffers, _watchImage) : source);
         CompiledShader compiled;
         try
@@ -174,7 +183,7 @@ internal sealed class EffectPreview : IEditorPreview
             source = watched;
         }
 
-        PreviewBuild build = new(source, compiled.Params, compiled);
+        PreviewBuild build = new(source, compiled.Params, compiled, fixtures, fixture);
         // Off the frame, so the overlays' first draw finds them in Slang's cache. Graphs have none (yet).
         if (Graphs(source))
             return build;

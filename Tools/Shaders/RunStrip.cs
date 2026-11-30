@@ -7,6 +7,7 @@ namespace Xanadu.Tools.Shaders;
 /// The header's run control (Docs/shader-ide.md, "Run control"): PAUSE (lit while paused), STEP, RUN 10 s and RESET
 /// acting on the open stack's <see cref="PreviewRun"/>, and the clock it runs on, as frames and seconds since its last reset.
 /// With the frame stopped after a node (run to pass), ◀ NODE and NODE ▶ move the stop and the clock says where it is.
+/// FIXTURE, on a stack with fixtures, names the one it runs from and moves to the next.
 /// </summary>
 internal static class RunStrip
 {
@@ -99,6 +100,10 @@ internal static class RunStrip
         ui.CutWords.SetText(stopped);
         ui.CutWords.Hidden(stopped.Length == 0);
         ui.PauseButton.Chosen(run?.Paused == true);
+        StackFixtures fixtures = code.Fixtures;
+        ui.FixtureButton.Hidden(fixtures.Names.Length == 0);
+        ui.FixtureButton.SetText(fixtures.Running is { } fixture ? $"FIXTURE {fixture}" : "NO FIXTURE");
+        ui.FixtureButton.Chosen(fixtures.Running is not null);
         ui.NodeBack.Hidden(run?.Cut is null);
         ui.NodeOn.Hidden(run?.Cut is null);
     }

@@ -151,6 +151,8 @@ internal static partial class SlangAttributes
             "Declares a graphics draw step in a graph, pairing a vertex/deform function with its fragment shader (shade:), optional blending, instancing (copies:), and mesh subdivision (grid:)."),
         ["MeshDraw"] = ("verts, tris, shade: fn, ...",
             "Declares a mesh-shader draw step in a graph. Supports per-item/grid sugar (each:, count:), task shaders (task:), blending (blend:), and instancing (copies:)."),
+        ["Fixture"] = ("list: n, ...",
+            "Marks a schedule in a stack's fixture.slang that stands in for the host in the shader IDE: its uniform assignments become defaults, its passes fill the [Host] lists (sized list: n), and it runs only when picked. The game never compiles fixture files."),
         ["Schedule"] = ("",
             "Marks a reusable CPU-side schedule helper function that dispatches [Pass]es and can be called from graph()."),
         ["Opaque"] = ("",

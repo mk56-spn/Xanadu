@@ -31,7 +31,7 @@ internal sealed class ShaderToolLayout
 
     public Shell Shell { get; }
     public ModeSwitch ViewSwitch { get; }
-    public UiNode Title, Note, Save, Revert, RunClock, CutWords, PauseButton, NodeBack, NodeOn, TrianglesButton, UvButton, ExplorerButton, ResourcesButton, DataButton, PerfButton, OutputButton;
+    public UiNode Title, Note, Save, Revert, RunClock, CutWords, PauseButton, NodeBack, NodeOn, FixtureButton, TrianglesButton, UvButton, ExplorerButton, ResourcesButton, DataButton, PerfButton, OutputButton;
     public UiNode ExplorerSlot, ResourcesSlot, CodeSlot, BarSlot, SideSlot, DividerSlot, Preview, InspectorSlot, FooterSlot, PerfSlot, OutputSlot;
     private ShaderViewMode _viewMode;
 
@@ -49,6 +49,8 @@ internal sealed class ShaderToolLayout
                 // Sized for its longest words: a text box is measured from what it holds when made.
                 new Custom(p => Note = p.Text("unsaved changes", UiType.Small, align: TextAlign.Right).DimText()),
                 new Custom(p => RunClock = p.Text("frame 000000 · 0000.00 s · 00.00 ms", UiType.Small, align: TextAlign.Right).DimText()),
+                new Custom(p => FixtureButton = Tool(p, "FIXTURE xxxxxxxxxxxx", ToolCommand.Fixture,
+                    "The fixture the stack runs from in place of its host (its fixture.slang): the next one, then none").Hidden()),
                 new Custom(p => PauseButton = Tool(p, "PAUSE", ToolCommand.Pause,
                     "Stop the stack: nothing of it runs, its lists and images hold, and the preview keeps its last frame. Again to run on")),
                 new Custom(p => CutWords = p.Text("after xxxxxxxxxx (00/000)", UiType.Small, align: TextAlign.Right).AccentText().Hidden()),

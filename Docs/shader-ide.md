@@ -560,6 +560,27 @@ spread (5/643), the square empty since the shade is past the stop):
 - **Left in F:** the thread filter for pixels (`print.only`), the game's debug switch (D6: never made hard, not
   wired), snapshots of images, a gutter ⏭ on the code (the inspector's RUN TO is the way in for now).
 
+**Stage G, fixtures** (seen 11-30 on `Engine/timeline`: every mark kind drawn from `fixture.slang`; with
+`--watch=picked` the pick passes name key 5 under the fixture's pointer, 0.74 px off):
+
+- **`[Fixture(list: n, …)] void name() { … }`** in a stack's `fixture.slang` / `fixture_*.slang`
+  (`Slang/FixtureNodes.cs`, first in `StackLowering`). The body is a schedule: uniform assignments
+  (`markCount = 40;`, `axis = float4(0, 4000, 20, 780);`) and calls of the file's own `[Pass]`es. Asked for (the IDE
+  appends `uniform float4 xanaduFixture_<name>;`), every `[Host]` list turns `[Cached]`, sized by the fixture (its own
+  `[Size]`, or 1, when the fixture doesn't say); a list the host only sizes (`List<T> placed;`) takes the fixture's
+  size; the assignments become the uniforms' `[Default]`s (so VALUES shows them and can still change them); the calls go
+  at the start of `graph()`, where the cache rule runs them only when stale. Naming a list the host neither fills nor
+  sizes is a problem. Unasked, fixture files are blanked whole, so the game never compiles them. Lines stay put. Tested
+  in `Slang/Tests/FixtureNodeTests.cs`.
+- **IDE:** a stack with fixtures runs from its first by itself; FIXTURE in the header names the one running and moves to
+  the next, then none (`StackFixtures`, `IEditorPreview.UseFixture`). `--fixture=name|none`.
+- **`Engine/timeline/fixture.slang`** (`forty`): grid lines, keys of each shape (some outlined), four bands with speed
+  curves (one running back), step bands, bars (one outlined, one edge grip), gradients, two polygons, a playhead, and
+  the keys as pickables.
+- **Left in G:** `Engine/canvas`. Its draws take their copy ranges from the renderer's jobs and place in screen pixels,
+  and its rows need the level tables the renderer builds (`ResidentLevels`, `LevelParents`), so a fixture alone
+  doesn't run it in the preview; captures (D3, ask first) are the other way in.
+
 **Noticed, not from this work:** `Lab/fountain` draws no particles in the tool (frame 200 of a `--shot` run, before
 these changes too); its plan looks whole on GRAPH (begin, bear, retire, the draw). `Learn/tour_clips` showing no
 clip rows was the dead timeline above.

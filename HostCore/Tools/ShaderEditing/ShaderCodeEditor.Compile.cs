@@ -48,7 +48,10 @@ internal sealed partial class ShaderCodeEditor
         });
     }
 
-    private int _watchedVersion;
+    private int _watchedVersion, _fixtureVersion;
+
+    /// <summary>The fixtures the stack runs from (<see cref="StackFixtures"/>).</summary>
+    public StackFixtures Fixtures { get; } = new();
 
     /// <summary>The last good compile's shader (with its reflected <see cref="CompiledShader.BufferLayouts"/>).</summary>
     public CompiledShader? CompiledStack => _compiledStack;
@@ -99,6 +102,12 @@ internal sealed partial class ShaderCodeEditor
             _view.UseWatches(Plan.WatchedBuffers, Plan.WatchedImage);
             (_compiledVersion, _sinceEdit) = (-1, Settle);
         }
+        if (Fixtures.Version != _fixtureVersion)
+        {
+            _fixtureVersion = Fixtures.Version;
+            _view.UseFixture(Fixtures.Asked);
+            (_compiledVersion, _sinceEdit) = (-1, Settle);
+        }
         if (_drag.TakeReleased())
             (_compiledVersion, _sinceEdit) = (-1, Settle);
         if (_drag.Holds)
@@ -144,6 +153,7 @@ internal sealed partial class ShaderCodeEditor
                 _drag.Replaced();
                 _compiledStack = compiled.Build!.Stack;
                 DebugSites = DebugNodes.Sites(compiled.Source);
+                Fixtures.Compiled(compiled.Build!.Fixtures ?? [], compiled.Build!.Fixture);
                 FollowShape();
             }
             catch (Exception exception)
