@@ -31,8 +31,8 @@ internal sealed class ShaderToolLayout
 
     public Shell Shell { get; }
     public ModeSwitch ViewSwitch { get; }
-    public UiNode Title, Note, Save, Revert, RunClock, PauseButton, TrianglesButton, UvButton, ExplorerButton, ResourcesButton, DataButton, PerfButton;
-    public UiNode ExplorerSlot, ResourcesSlot, CodeSlot, BarSlot, SideSlot, DividerSlot, Preview, InspectorSlot, FooterSlot, PerfSlot;
+    public UiNode Title, Note, Save, Revert, RunClock, PauseButton, TrianglesButton, UvButton, ExplorerButton, ResourcesButton, DataButton, PerfButton, OutputButton;
+    public UiNode ExplorerSlot, ResourcesSlot, CodeSlot, BarSlot, SideSlot, DividerSlot, Preview, InspectorSlot, FooterSlot, PerfSlot, OutputSlot;
     private ShaderViewMode _viewMode;
 
     public ShaderToolLayout(EntityStore entities, bool graph)
@@ -73,6 +73,8 @@ internal sealed class ShaderToolLayout
                     "The DATA dock: live tables, plots and image viewer for watched GPU resources")),
                 new Custom(p => PerfButton = Strip(p, "PF", ToolCommand.Perf,
                     "The PERF dock: per-pass GPU timings, 256-frame lanes, invocations, pipeline stats and pinned compare")),
+                new Custom(p => OutputButton = Strip(p, "OU", ToolCommand.Output,
+                    "The OUTPUT dock: the last frame's print(…) lines from the stack's passes and shade, each opening its line")),
                 new Custom(p => Strip(p, "BR", ToolCommand.Browse, "Browse every stack as a grid of live thumbnails")),
             },
             Left = new Column(grow: 1, stretch: true, cross: StackCrossAlignment.Stretch)
@@ -96,6 +98,7 @@ internal sealed class ShaderToolLayout
             {
                 new Custom(p => FooterSlot = p.Column().Grow().Cross(StackCrossAlignment.Stretch)),
                 new Custom(p => PerfSlot = p.Column().Grow().Cross(StackCrossAlignment.Stretch).Hidden()),
+                new Custom(p => OutputSlot = p.Column().Grow().Cross(StackCrossAlignment.Stretch).Hidden()),
             },
         });
         ShowFooter(null);
@@ -110,20 +113,28 @@ internal sealed class ShaderToolLayout
         ViewSwitch.Select((int)mode);
     }
 
-    public bool DataOpen => !UiLayout.IsHidden(Shell.FooterRegion) && !UiLayout.IsHidden(FooterSlot);
-    public bool PerfOpen => !UiLayout.IsHidden(Shell.FooterRegion) && !UiLayout.IsHidden(PerfSlot);
+    /// <summary>Whether the footer shows <paramref name="panel"/> (DATA, PERF or OUTPUT).</summary>
+    public bool Open(ToolCommand panel) => !UiLayout.IsHidden(Shell.FooterRegion) && !UiLayout.IsHidden(FooterPanel(panel).Slot);
 
-    /// <summary>Opens <paramref name="panel"/> (DATA or PERF) in the footer, or folds it away when null or pressed again.</summary>
+    private (UiNode Slot, UiNode Button) FooterPanel(ToolCommand panel) => panel switch
+    {
+        ToolCommand.Perf => (PerfSlot, PerfButton),
+        ToolCommand.Output => (OutputSlot, OutputButton),
+        _ => (FooterSlot, DataButton),
+    };
+
+    /// <summary>Opens <paramref name="panel"/> (DATA, PERF or OUTPUT) in the footer, or folds it away when null or pressed again.</summary>
     public void ShowFooter(ToolCommand? panel, bool toggle = false)
     {
-        bool perf = panel == ToolCommand.Perf;
-        bool open = panel is not null && !(toggle && (perf ? PerfOpen : DataOpen));
+        bool open = panel is { } shown && !(toggle && Open(shown));
         Shell.FooterRegion.Hidden(!open);
         Shell.FooterSplit.Hidden(!open);
-        FooterSlot.Hidden(!open || perf);
-        PerfSlot.Hidden(!open || !perf);
-        DataButton.Chosen(open && !perf);
-        PerfButton.Chosen(open && perf);
+        foreach (ToolCommand each in (ToolCommand[])[ToolCommand.Data, ToolCommand.Perf, ToolCommand.Output])
+        {
+            (UiNode slot, UiNode button) = FooterPanel(each);
+            slot.Hidden(!open || each != panel);
+            button.Chosen(open && each == panel);
+        }
     }
 
     /// <summary>

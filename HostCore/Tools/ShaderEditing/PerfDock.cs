@@ -20,9 +20,6 @@ internal sealed class PerfDock : IDisposable
 {
     private const float ListWidth = 430;
 
-    /// <summary>From <c>--perf</c>: opens the PERF footer dock on start.</summary>
-    public static bool StartOpen { get; set; }
-
     /// <summary>From <c>--perf-pin</c>: pins timings once enough samples have arrived (for shots).</summary>
     public static bool StartPin { get; set; }
 
@@ -33,13 +30,6 @@ internal sealed class PerfDock : IDisposable
             Environment.SetEnvironmentVariable("XANADU_GPU_STATS", "ide");
         if (Environment.GetEnvironmentVariable("XANADU_GPU_COUNTS") is null)
             Environment.SetEnvironmentVariable("XANADU_GPU_COUNTS", "1");
-    }
-
-    public static bool TakeStartOpen()
-    {
-        bool open = StartOpen;
-        StartOpen = false;
-        return open;
     }
 
     private readonly UiNode _root, _summary, _pinButton, _lanesSlot;

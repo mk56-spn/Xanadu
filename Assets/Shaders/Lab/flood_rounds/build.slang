@@ -3,6 +3,7 @@
 // on the GPU), then `decide` sizes the next round from the ring it found, or runs nothing once the
 // ring is empty. graph() allows ROUNDS rounds a frame; the rounds past the end cost an empty run.
 import xanadu;
+import debug;
 
 static const uint W = 192;
 static const uint H = 108;
@@ -95,6 +96,8 @@ void decide(uint i)
     if (book.ring[at] == 0)
         return;                                  // already done: next holds no command
     book.ring[at] = 0;
+    if (book.round % 40 == 0)
+        print("round {} found {} cells", book.round, found);  // OUTPUT in the shader IDE; nothing anywhere else
     book.round += 1;
     book.ran = book.round;
     next.set(0, 0, uint3((found + 63) / 64, 1, 1));

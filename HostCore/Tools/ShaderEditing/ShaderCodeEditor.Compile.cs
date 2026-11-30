@@ -53,6 +53,20 @@ internal sealed partial class ShaderCodeEditor
     /// <summary>The last good compile's shader (with its reflected <see cref="CompiledShader.BufferLayouts"/>).</summary>
     public CompiledShader? CompiledStack => _compiledStack;
 
+    /// <summary>The last good compile's <c>print</c> calls, numbered as its ring reports them (<see cref="PrintNodes"/>).</summary>
+    public IReadOnlyList<PrintSite> PrintSites { get; private set; } = [];
+
+    /// <summary>Opens the stack's file Slang labels <paramref name="label"/> on <paramref name="line"/> (from 1), with the keys.</summary>
+    public void ShowPlace(string label, int line)
+    {
+        if (_files.Find(file => file.File is not null && LabelOf(file) == label) is not { } tab)
+            return;
+        RecordJump();
+        OpenFile(tab);
+        Main.Buffer.Place(line - 1, 0);
+        Focus();
+    }
+
     /// <summary>The preview's live material, for reading <c>[Reported]</c> buffers and setting watch uniforms.</summary>
     public CanvasMaterial? Material => _view.Material;
 
@@ -113,6 +127,7 @@ internal sealed partial class ShaderCodeEditor
                 said = _view.Show(compiled.Build!);
                 _drag.Replaced();
                 _compiledStack = compiled.Build!.Stack;
+                PrintSites = PrintNodes.Sites(compiled.Source);
                 FollowShape();
             }
             catch (Exception exception)

@@ -64,7 +64,9 @@ foreach (string arg in args)
     else if (arg.StartsWith("--watch=", StringComparison.Ordinal))
         Xanadu.Host.Tools.ShaderEditing.PlanPanels.StartWatch = arg["--watch=".Length..];
     else if (arg == "--perf")
-        Xanadu.Host.Tools.ShaderEditing.PerfDock.StartOpen = true;
+        Xanadu.Tools.Shaders.FooterDocks.StartOpen = Xanadu.Tools.Shaders.ToolCommand.Perf;
+    else if (arg == "--output")
+        Xanadu.Tools.Shaders.FooterDocks.StartOpen = Xanadu.Tools.Shaders.ToolCommand.Output;
     else if (arg == "--perf-pin")
         Xanadu.Host.Tools.ShaderEditing.PerfDock.StartPin = true;
     else if (arg.StartsWith("--pause=", StringComparison.Ordinal))

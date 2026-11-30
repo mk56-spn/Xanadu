@@ -159,7 +159,8 @@ internal sealed class EffectPreview : IEditorPreview
         // Probed: its clips report themselves and its draws' motion is measured for the timeline (ProbeNodes), the
         // window set each frame. Watched resources get copy passes (WatchNodes). Code the probe can't run (a [Grid]
         // stack can't have a graph) shows unprobed.
-        string watched = _watchBuffers.Length > 0 || _watchImage is not null ? WatchNodes.Ask(source, _watchBuffers, _watchImage) : source;
+        // The IDE's compile turns print on (PrintNodes): its calls report to OUTPUT here and compile away elsewhere.
+        string watched = PrintNodes.Ask(_watchBuffers.Length > 0 || _watchImage is not null ? WatchNodes.Ask(source, _watchBuffers, _watchImage) : source);
         CompiledShader compiled;
         try
         {

@@ -1,0 +1,287 @@
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace Xanadu.Slang;
+
+/// <summary>A <c>print</c> call of a stack: the file label and line it stands on, its format, how many values it gives.</summary>
+public sealed record PrintSite(string Label, int Line, string Format, int Values);
+
+/// <summary>
+/// <c>print("…", values…)</c> from the <c>debug</c> library (Docs/shader-ide.md "Compute debugging"). A shader has no
+/// strings, so the format never reaches the GPU: each call becomes <c>debugPrint(ring, site, debugArg(v)…)</c> writing
+/// its site number and its values' bits into a <c>[Reported]</c> ring, and the IDE reads the formats back from
+/// <see cref="Sites"/>, which numbers the calls in the same order. A pass at the start of <c>graph()</c> empties the
+/// ring each frame. Only the IDE asks for it (<see cref="Ask"/>); anywhere else, or without a graph, a call is
+/// <c>debugSkip()</c>, its values not even evaluated. Lines stay put.
+/// </summary>
+public static partial class PrintNodes
+{
+    /// <summary>The ring the prints go to: <see cref="Head"/> words (the first counts the frame's prints), then records.</summary>
+    public const string Ring = "xanaduPrints";
+
+    /// <summary>The uniform the IDE appends to turn prints on.</summary>
+    public const string On = "xanaduDebugOn";
+
+    /// <summary>Must match <c>debug.slang</c>'s DEBUG_HEAD, DEBUG_STRIDE and DEBUG_PRINTS.</summary>
+    public const int Head = 4, Stride = 18, Most = 256, MostValues = 4;
+
+    private const string ClearPass = "xanaduPrintsClear";
+
+    /// <summary><paramref name="source"/> with prints turned on (the IDE's compile).</summary>
+    public static string Ask(string source) => source + $"\nuniform float4 {On};\n";
+
+    /// <summary>Every print call of <paramref name="source"/>, in the order <see cref="Lower"/> numbers them.</summary>
+    public static List<PrintSite> Sites(string source)
+    {
+        var sites = new List<PrintSite>();
+        if (!Imports(source))
+            return sites;
+        foreach (Call call in Calls(source, BuildText.Blank(source)))
+            sites.Add(Place(source, call));
+        return sites;
+    }
+
+    /// <summary>Rewrites every print call of <paramref name="source"/>: into the ring when asked and the stack has a graph, else away.</summary>
+    public static string Lower(string source)
+    {
+        if (!Imports(source))
+            return source;
+        string code = BuildText.Blank(source);
+        List<Call> calls = Calls(source, code);
+        if (calls.Count == 0)
+            return source;
+
+        Match entry = Entry().Match(code);
+        int open = entry.Success ? code.IndexOf('{', entry.Index + entry.Length) : -1;
+        bool on = open >= 0 && Asked().IsMatch(code);
+
+        var lowered = new StringBuilder();
+        int at = 0, site = 0;
+        foreach (Call call in calls)
+        {
+            lowered.Append(source, at, call.Start - at);
+            string original = source[call.Start..call.End];
+            string replacement = on ? Printing(site++, call) : "debugSkip()";
+            lowered.Append(replacement).Append('\n', Math.Max(0, Newlines(original) - Newlines(replacement)));
+            at = call.End;
+        }
+        lowered.Append(source, at, source.Length - at);
+        if (!on)
+            return lowered.ToString();
+
+        // The clear goes in after graph()'s brace, on its line, so no line moves.
+        string text = lowered.ToString();
+        int brace = BuildText.Blank(text).IndexOf('{', Entry().Match(BuildText.Blank(text)).Index);
+        return text[..(brace + 1)] + $" {ClearPass}();" + text[(brace + 1)..] + $$"""
+
+            #line 1 "print (generated)"
+            [Reported] [Size({{Head + Most * Stride}})] List<uint> {{Ring}};
+            [Pass(1, over: 1)]
+            void {{ClearPass}}(uint i)
+            {
+                {{Ring}}[0] = 0u;
+            }
+
+            """;
+    }
+
+    /// <summary>
+    /// The frame's prints read from the ring's reported bytes, each as its site and its words with the values filled
+    /// in; <paramref name="total"/> is how many the frame asked for, past <see cref="Most"/> too.
+    /// </summary>
+    public static List<(PrintSite Site, string Text)> Read(ReadOnlySpan<byte> ring, IReadOnlyList<PrintSite> sites, out int total)
+    {
+        var lines = new List<(PrintSite, string)>();
+        ReadOnlySpan<uint> words = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(ring);
+        total = words.Length > 0 ? (int)Math.Min(words[0], int.MaxValue) : 0;
+        int kept = Math.Min(total, Most);
+        for (int k = 0; k < kept; k++)
+        {
+            int at = Head + k * Stride;
+            if (at + Stride > words.Length || words[at] >= sites.Count)
+                break;
+            PrintSite site = sites[(int)words[at]];
+            var values = new List<string>(MostValues);
+            for (int v = 0; v < site.Values; v++)
+                values.Add(Value((words[at + 1] >> (v * 8)) & 0xFF, words.Slice(at + 2 + v * 4, 4)));
+            lines.Add((site, Fill(site.Format, values)));
+        }
+        return lines;
+    }
+
+    /// <summary><paramref name="format"/> with each <c>{}</c> taking the next value; values left over follow, spaced.</summary>
+    public static string Fill(string format, List<string> values)
+    {
+        var text = new StringBuilder();
+        int next = 0;
+        for (int i = 0; i < format.Length; i++)
+        {
+            if (format[i] == '{' && i + 1 < format.Length && format[i + 1] == '}')
+            {
+                text.Append(next < values.Count ? values[next++] : "{}");
+                i++;
+            }
+            else
+                text.Append(format[i]);
+        }
+        for (; next < values.Count; next++)
+            text.Append(' ').Append(values[next]);
+        return text.ToString();
+    }
+
+    private static string Value(uint desc, ReadOnlySpan<uint> bits)
+    {
+        int kind = (int)(desc & 3), parts = (int)((desc >> 2) & 3) + 1;
+        var text = new StringBuilder(parts > 1 ? "(" : "");
+        for (int c = 0; c < parts; c++)
+        {
+            if (c > 0)
+                text.Append(", ");
+            text.Append(kind switch
+            {
+                0 => BitConverter.UInt32BitsToSingle(bits[c]).ToString("0.####", System.Globalization.CultureInfo.InvariantCulture),
+                1 => ((int)bits[c]).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                2 => bits[c].ToString(System.Globalization.CultureInfo.InvariantCulture),
+                _ => bits[c] != 0 ? "true" : "false",
+            });
+        }
+        return parts > 1 ? text.Append(')').ToString() : text.ToString();
+    }
+
+    private static string Printing(int site, Call call)
+    {
+        var text = new StringBuilder($"debugPrint({Ring}, {site}u");
+        foreach (string value in call.Values)
+            text.Append(", debugArg(").Append(value).Append(')');
+        return text.Append(')').ToString();
+    }
+
+    private sealed record Call(int Start, int End, string Format, List<string> Values);
+
+    /// <summary>Each <c>print(</c> call: where it starts and ends, its format literal and its values' text.</summary>
+    private static List<Call> Calls(string source, string code)
+    {
+        var calls = new List<Call>();
+        foreach (Match match in Printed().Matches(Unquoted(code)))
+        {
+            int open = match.Index + match.Length - 1;
+            int close = Closing(code, open);
+            if (close < 0)
+                continue;
+            List<string> parts = Split(source, code, open + 1, close);
+            if (parts.Count == 0 || Literal().Match(parts[0].Trim()) is not { Success: true } literal)
+                throw new InvalidOperationException("print: the first thing a print takes is its words in quotes, \"like {} this\", then up to four values.");
+            string format = literal.Groups[1].Value;
+            List<string> values = parts[1..];
+            if (values.Count > MostValues)
+                throw new InvalidOperationException($"print: at most {MostValues} values a call, this one gives {values.Count}.");
+            calls.Add(new Call(match.Index, close + 1, format, values));
+        }
+        return calls;
+    }
+
+    /// <summary><paramref name="code"/> with what its strings hold blanked, quotes kept, so no word inside one is found.</summary>
+    private static string Unquoted(string code)
+    {
+        var text = new StringBuilder(code);
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (text[i] != '"')
+                continue;
+            for (i++; i < text.Length && text[i] != '"' && text[i] != '\n'; i++)
+                text[i] = ' ';
+        }
+        return text.ToString();
+    }
+
+    /// <summary>The bracket closing the parenthesis at <paramref name="open"/>, outside strings, or -1.</summary>
+    private static int Closing(string code, int open)
+    {
+        int depth = 0;
+        for (int i = open; i < code.Length; i++)
+        {
+            char c = code[i];
+            if (c == '"')
+            {
+                for (i++; i < code.Length && code[i] != '"'; i++)
+                    if (code[i] == '\\')
+                        i++;
+            }
+            else if (c is '(' or '[')
+                depth++;
+            else if (c is ')' or ']' && --depth == 0)
+                return i;
+        }
+        return -1;
+    }
+
+    /// <summary>The comma-separated arguments between <paramref name="from"/> and <paramref name="to"/>, at depth 0 and outside strings.</summary>
+    private static List<string> Split(string source, string code, int from, int to)
+    {
+        var parts = new List<string>();
+        int depth = 0, start = from;
+        bool inString = false;
+        for (int i = from; i < to; i++)
+        {
+            char c = code[i];
+            if (inString)
+            {
+                if (c == '\\') i++;
+                else if (c == '"') inString = false;
+                continue;
+            }
+            if (c == '"') inString = true;
+            else if (c is '(' or '[' or '{') depth++;
+            else if (c is ')' or ']' or '}') depth--;
+            else if (c == ',' && depth == 0)
+            {
+                parts.Add(source[start..i]);
+                start = i + 1;
+            }
+        }
+        if (source[start..to].Trim().Length > 0 || parts.Count > 0)
+            parts.Add(source[start..to]);
+        return parts;
+    }
+
+    /// <summary>The file label and line a call stands on, from the last <c>#line</c> mark before it.</summary>
+    private static PrintSite Place(string source, Call call)
+    {
+        string label = "";
+        int line = 1, from = 0;
+        foreach (Match mark in LineMark().Matches(source))
+        {
+            if (mark.Index > call.Start)
+                break;
+            (label, line, from) = (mark.Groups["label"].Value, int.Parse(mark.Groups["line"].Value), mark.Index + mark.Length + 1);
+        }
+        for (int i = from; i < call.Start; i++)
+            if (source[i] == '\n')
+                line++;
+        return new PrintSite(label, line, call.Format, call.Values.Count);
+    }
+
+    private static int Newlines(string text) => text.Count(c => c == '\n');
+
+    private static bool Imports(string source) => DebugImport().IsMatch(source);
+
+    [GeneratedRegex(@"^\s*import\s+debug\s*;", RegexOptions.Multiline)]
+    private static partial Regex DebugImport();
+
+    [GeneratedRegex(@"(?<![\w.])print\s*\(")]
+    private static partial Regex Printed();
+
+    [GeneratedRegex("""^"((?:[^"\\]|\\.)*)"$""")]
+    private static partial Regex Literal();
+
+    [GeneratedRegex(@"\buniform\s+float4\s+xanaduDebugOn\s*;")]
+    private static partial Regex Asked();
+
+    [GeneratedRegex(@"\bvoid\s+(?:graph|build)\s*\(\s*\)")]
+    private static partial Regex Entry();
+
+    [GeneratedRegex("""^#line\s+(?<line>\d+)\s+"(?<label>[^"]*)"[^\n]*$""", RegexOptions.Multiline)]
+    private static partial Regex LineMark();
+}
