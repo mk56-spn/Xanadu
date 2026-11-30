@@ -18,9 +18,6 @@ using Xanadu.Ui.Systems.Ui;
 
 namespace Xanadu.Tools.Shaders;
 
-// Reads the pointer outside UI (BannedSymbols.txt): the code editor still takes its frame's pointer from its owner.
-#pragma warning disable RS0030
-
 /// <summary>What the tool's own buttons ask.</summary>
 internal enum ToolCommand { Explorer, Browse, Graph, Triangles, Uv, Revert, Save }
 
@@ -118,11 +115,8 @@ internal sealed class ShaderToolApp : HostApp
         UiLayout.SetDisabled(_ui.TrianglesButton, graph);
         UiLayout.SetDisabled(_ui.UvButton, graph);
 
-        // Under the grid the code gets no press and no wheel: those are the grid's.
-        bool free = !_grid.Open;
-        var frame = new ToolFrame(delta, time, Pointer.Position, free && Pointer.LeftDown, Inputs, free ? Pointer.TakeWheel() : 0);
         laps.Lap("shader tool: stills, grid, bar");
-        _code.Update(frame, pointerFree: free);
+        _code.Update(delta, time, Inputs);
         ShowChanges();
         _explorer.Show(_shelf.Places, _shelf[_picked].Path, _code.FileLooks, _code.OpenFileName,
             _shelf.Unsaved.Keys.Select(file => file.Path).ToHashSet());

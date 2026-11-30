@@ -51,7 +51,7 @@ internal sealed class EditorChrome
     private readonly UiNode _status, _place, _badgeLayer, _badgeFrame, _badge, _badgeNote, _dividerLine, _problemList, _none, _guide;
     private readonly List<(UiNode Row, SlangProblem Problem)> _problemRows = [];
 
-    private enum ProblemCommand { Fix }
+    private enum ProblemCommand { Fix, Jump }
 
     /// <summary>Each fix button's problem and the fix's title, by the button's argument.</summary>
     private readonly List<(SlangProblem Problem, string Title)> _fixButtons = [];
@@ -86,9 +86,13 @@ internal sealed class EditorChrome
         _problemList = problems.Column().Cross(StackCrossAlignment.Stretch);
         _none = problems.Text("none", UiType.Small, UiRole.TextMuted).Height(Row);
         _guide = guide.Pad(Inset).Cross(StackCrossAlignment.Stretch);
-        _fixPresses = UiCommandEvents.OnPressed<ProblemCommand>(entities, (_, press, _) =>
+        _fixPresses = UiCommandEvents.OnPressed<ProblemCommand>(entities, (command, press, _) =>
         {
-            if (press.Arg < _fixButtons.Count)
+            if (press.Owner != _problemList.Entity)
+                return;
+            if (command == ProblemCommand.Jump && press.Arg < _problemRows.Count)
+                _jumped = _problemRows[press.Arg].Problem;
+            else if (command == ProblemCommand.Fix && press.Arg < _fixButtons.Count)
                 FixPicked?.Invoke(_fixButtons[press.Arg].Problem, _fixButtons[press.Arg].Title);
         });
     }
@@ -186,6 +190,8 @@ internal sealed class EditorChrome
             left -= shown;
 
             UiNode row = _problemList.Row().Cross(StackCrossAlignment.Start);
+            if (problem.Line > 0)
+                row.Input().With(UiCommand.Of(ProblemCommand.Jump, _problemRows.Count, owner: _problemList.Entity));
             row.Text(problem.Line > 0 ? $"{problem.Line,4}" : "", UiType.Caption, UiRole.TextMuted).Mono().Size(LineWidth, Row);
             UiNode lines = row.Column().Grow().Cross(StackCrossAlignment.Stretch);
             Color ink = problem.Warning ? UiRole.Warn : UiRole.Bad;
@@ -210,7 +216,7 @@ internal sealed class EditorChrome
         var buttons = new List<Button>();
         foreach (SlangFix fix in fixes)
         {
-            var button = new Button($"FIX · {fix.Title}", UiType.Caption, cmd: Cmd(ProblemCommand.Fix, _fixButtons.Count));
+            var button = new Button($"FIX · {fix.Title}", UiType.Caption, cmd: UiCommand.Of(ProblemCommand.Fix, _fixButtons.Count, owner: _problemList.Entity));
             buttons.Add(button);
             row.Add(button);
             _fixButtons.Add((problem, fix.Title));
@@ -221,17 +227,15 @@ internal sealed class EditorChrome
             button.Node.Height(Row);
     }
 
-    /// <summary>The problem whose row is under a point, if it has a place in the code.</summary>
-    public SlangProblem? ProblemAt(Vector2 point)
+    /// <summary>The problem whose row was pressed since the last call (one with a place in the code); null for none.</summary>
+    public SlangProblem? TakeJump()
     {
-        foreach ((UiNode row, SlangProblem problem) in _problemRows)
-        {
-            if (PointerIn.IsOver(row.Entity, point) && problem.Line > 0)
-                return problem;
-        }
-
-        return null;
+        SlangProblem? jumped = _jumped;
+        _jumped = null;
+        return jumped;
     }
+
+    private SlangProblem? _jumped;
 
     public void Delete()
     {

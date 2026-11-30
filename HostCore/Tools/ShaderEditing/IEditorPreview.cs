@@ -41,7 +41,7 @@ internal interface IEditorPreview : IDisposable
     void Place(Rect2 area);
 
     /// <summary>Every frame: the pointer (on the preview, or where it last was) and the sliders' values.</summary>
-    void Update(in ToolFrame frame, Vector2 pointer, EditorTuning tuning);
+    void Update(Vector2 pointer, EditorTuning tuning);
 
     /// <summary>
     /// Whether the shader reads the clock the editor's clip timeline hands it

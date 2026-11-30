@@ -41,7 +41,6 @@ internal sealed class EditorTuning : IDisposable
 
     private Rect2 _area;
     private string _shown = "";
-    private bool _holding;
 
     /// <param name="parent">Where the fields go: a node in the side column's flow, which they fill, scrolling when they don't fit.</param>
     public EditorTuning(UiNode parent, IEnumerable<string> filledByLab)
@@ -140,16 +139,6 @@ internal sealed class EditorTuning : IDisposable
             else
                 material.Set(param.Name, UiValueFields.AsVector(values));
         }
-    }
-
-    /// <summary>True while a press that began over the column is held, so nothing under it takes the pointer.</summary>
-    public bool Point(Vector2 pointer, bool held, bool pressed)
-    {
-        if (!held)
-            return _holding = false;
-        if (pressed)
-            _holding = _area.HasPoint(pointer);
-        return _holding;
     }
 
     public void Dispose() => UiLayout.DeleteSubtree(_scroll.Entity);

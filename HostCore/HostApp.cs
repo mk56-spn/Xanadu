@@ -167,7 +167,7 @@ internal abstract class HostApp : Game
         ApplyVSync(true);
         HostPlatform.ApplyWindowMode = SetWindowMode;
         HostPlatform.TextEntry = TextInput = new HostTextInput(Entities, MainWindow);
-        _slotted = new Tools.ShaderEditing.SlottedShaderEditors(Entities, Renderer, Pointer);
+        _slotted = new Tools.ShaderEditing.SlottedShaderEditors(Entities, Renderer);
         HostPlatform.MeasureMono = (text, size) => Text.Width(text, Xanadu.Rendering.Text.FontKind.Mono, size);
         _probe = HostFrameProbe.Enabled ? new HostFrameProbe() : null;
 

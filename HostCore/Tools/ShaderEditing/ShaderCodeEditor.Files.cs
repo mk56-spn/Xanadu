@@ -190,7 +190,7 @@ internal sealed partial class ShaderCodeEditor
     }
 
     /// <summary>The preset list's answer, every frame it is up: a kind picked adds its file; Escape or CANCEL lets it go.</summary>
-    private void FollowPresets(in ToolFrame frame)
+    private void FollowPresets(MoonWorks.Input.Inputs? inputs)
     {
         if (FilePresets.StartOpen && UiLayout.Box(_code.Entity).Size.X > 0)
         {
@@ -200,7 +200,7 @@ internal sealed partial class ShaderCodeEditor
 
         if (_presets is not { Open: true } presets)
             return;
-        if (frame.Inputs?.Keyboard.IsPressed(MoonWorks.Input.KeyCode.Escape) == true)
+        if (inputs?.Keyboard.IsPressed(MoonWorks.Input.KeyCode.Escape) == true)
             presets.Cancel();
         if (presets.Take(out bool cancelled) is { } preset)
             AddFile(preset);
@@ -265,9 +265,9 @@ internal sealed partial class ShaderCodeEditor
     private string? _running;
 
     /// <summary>The preview's frame, then its running problem into the list when it changed.</summary>
-    private void UpdateView(in ToolFrame frame)
+    private void UpdateView()
     {
-        _view.Update(frame, _pointer, _tuning);
+        _view.Update(_pointer, _tuning);
         if (_view.Problem == _running)
             return;
         _running = _view.Problem;
@@ -328,11 +328,11 @@ internal sealed partial class ShaderCodeEditor
     }
 
     /// <summary>The file strip, following the files and their problems; a name typed there is taken once its field lets go.</summary>
-    private void DrawFiles(in ToolFrame frame)
+    private void DrawFiles(MoonWorks.Input.Inputs? inputs)
     {
         if (_fileStrip is null)
             return;
-        FollowPresets(frame);
+        FollowPresets(inputs);
         if (_fileStrip.Renaming is { } renaming && _fileStrip.Renamed() is { } typed)
         {
             RenameFile(renaming, typed);

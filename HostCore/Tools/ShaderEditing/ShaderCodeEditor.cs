@@ -92,7 +92,6 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     private readonly Dictionary<string, float> _shapeCosts;
     private int _compiledVersion = -1;
     private float _sinceEdit;
-    private bool _wasHeld;
     private bool _everCompiled;
     private Vector2 _pointer;
     private string _status = "compiling…";
@@ -136,6 +135,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
             _fileStrip = new FileStrip(slots.Code);
         _strip = new EditorTabs(entities, slots.Code, alone: slots.Files);
         (_code, _graph, _fileColumn) = FileColumn.Beside(slots.Code, stack is not null && slots.Files && slots.Column);
+        _code.With(new PointerAt());
         // Under the preview: the clips, then the rest on the column's own background.
         slots.Side.Gap(UnderGap).Cross(StackCrossAlignment.Stretch);
         _column = new TimelineColumn(slots.Side);
@@ -417,19 +417,16 @@ internal sealed partial class ShaderCodeEditor : IDisposable
 
     public void Render(MoonWorks.Graphics.CommandBuffer commands) => _view.Render(commands);
 
-    /// <summary>After the UI's text editor systems: follows what they did, compiles, and draws the shader's parts.</summary>
-    /// <param name="pointerFree">False while the owner has the pointer (dragging its divider): no slider or problem takes it.</param>
-    public void Update(in ToolFrame frame, bool pointerFree = true)
+    /// <summary>After the UI's systems: follows what they did, compiles, and draws the shader's parts. The keys are for the stand-ins and the questions.</summary>
+    public void Update(float delta, float time, MoonWorks.Input.Inputs? inputs)
     {
         var laps = TickLaps.Start();
         Follow();
         if (_showsGraph && _compiledStack is { } stack)
             _graph.Show(stack, _tuning.Version, name => stack.ScheduleValue(name, _tuning.Value(name)));
         _graph.Update();
-        bool pressed = frame.Held && !_wasHeld;
-        _wasHeld = frame.Held;
         TextEditorFrame did = _editor.GetComponent<TextEditor>().Frame;
-        bool asking = _strip.Answer(frame, pressed && pointerFree, Focus);
+        bool asking = _strip.Answer(inputs, Focus);
         if (!asking && did.Refused && _tabs[_open].ReadOnly)
             AskToEdit();
         if (_goTo is { } place)
@@ -441,8 +438,8 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         laps.Lap("editor: layout, graph");
         _handles.Follow(_preview, _open == 0 ? Main.Buffer : null, Main.History, Focus);
         laps.Lap("editor: shape handles");
-        if (pointerFree && !asking)
-            Point(frame, pressed);
+        if (!asking)
+            Point();
 
         TextEditor editor = _editor.GetComponent<TextEditor>();
         TextBuffer buffer = editor.Buffer;
@@ -458,10 +455,12 @@ internal sealed partial class ShaderCodeEditor : IDisposable
             _popup.Dismiss(buffer);
         else if (!_host.IsRenaming && _library.Ready is { } offered)
             _popup.Follow(buffer, offered, edited: did.Edited && !did.SteppedHistory);
-        _sinceEdit = did.Edited && onMain ? 0 : _sinceEdit + frame.Delta;
-        bool quiet = !_popup.Open && !frame.Held && !did.Edited;
+        _sinceEdit = did.Edited && onMain ? 0 : _sinceEdit + delta;
+        // The pointer as the UI sees it, in the code's space (and past its box: the place carries on in a straight line).
+        PointerAt at = _code.Entity.GetComponent<PointerAt>();
+        Vector2 mouse = at.In(UiLayout.Box(_code.Entity));
         if (_library.Ready is { } known)
-            _hover.Follow(buffer, known, _host.FadedAt, quiet ? editor.Layout.Under(buffer, frame.Mouse) : null, frame.Mouse, frame.Delta);
+            _hover.Follow(buffer, known, _host.FadedAt, !_popup.Open && !at.Held && !did.Edited ? editor.Layout.Under(buffer, mouse) : null, mouse, delta);
         laps.Lap("editor: pointer, popups, hover");
 
         int version = Version;
@@ -478,18 +477,18 @@ internal sealed partial class ShaderCodeEditor : IDisposable
 
         laps.Lap("editor: compile, clips");
         // While the code doesn't have the keys (a press on the preview took them), the play keys are the shader's.
-        if (frame.Inputs is { } inputs && !_editor.Tags.Has<TextEditorFocused>())
+        if (inputs is not null && !_editor.Tags.Has<TextEditorFocused>())
             _standIns.PressKeys(inputs);
-        _timeline.Advance(frame.Delta, _view.TakesClock ? null : frame.Time);
+        _timeline.Advance(delta, _view.TakesClock ? null : time);
         (float seconds, float beats) = _timeline.Clock;
         _view.UseClock(seconds, beats);
         _view.UseProbeWindow(_column.ProbeWindow);
 
         // The pointer counts only over the preview; elsewhere the shader keeps where it last was (the middle at first).
-        if (_preview.HasPoint(frame.Mouse))
-            _pointer = frame.Mouse;
-        _standIns.Update(frame.Delta, _pointer, _preview, _timeline.Progress, seconds, beats, _tuning);
-        UpdateView(frame);
+        if (_preview.HasPoint(mouse))
+            _pointer = mouse;
+        _standIns.Update(delta, _pointer, _preview, _timeline.Progress, seconds, beats, _tuning);
+        UpdateView();
         laps.Lap("editor: clock, stand-ins, view");
 
         _chrome.Show(new EditorState(
@@ -503,24 +502,18 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         _hover.Draw();
         _popup.Draw(editor.Layout.CaretRect);
         laps.Lap("editor: draw hover, completion");
-        _strip.Draw(_tabs.Select(tab => new TabLook(tab.Label, tab.Dirty, tab.ReadOnly, tab.Path is not null)).ToList(), _open, frame.Mouse);
+        _strip.Draw(_tabs.Select(tab => new TabLook(tab.Label, tab.Dirty, tab.ReadOnly, tab.Path is not null)).ToList(), _open);
         laps.Lap("editor: tabs");
-        DrawFiles(frame);
+        DrawFiles(inputs);
         laps.Lap("editor: files");
     }
 
-    /// <summary>The sliders, the tabs (a press opens one, its cross closes it), and a click on a problem jumping the shader's text to it; nothing while a handle is held.</summary>
-    private void Point(in ToolFrame frame, bool pressed)
+    /// <summary>The tabs (a press opens one, its cross closes it), the files, and a press on a problem jumping the shader's text to it; nothing while a handle is held.</summary>
+    private void Point()
     {
-        // A held slider or point takes the pointer from everything else.
-        if (_tuning.Point(frame.Mouse, frame.Held, pressed))
+        if (_handles.Dragging || PressFiles())
             return;
-        if (_handles.Dragging)
-            return;
-
-        if (PressFiles())
-            return;
-        if (pressed && _strip.TabAt(frame.Mouse) is { } tab)
+        if (_strip.TakeTab() is { } tab)
         {
             if (tab.Close)
                 Close(tab.Tab);
@@ -528,8 +521,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
                 Show(tab.Tab);
             Focus();
         }
-        else if (pressed && _chrome.ProblemAt(frame.Mouse) is { } problem && _shownProblems.IndexOf(problem) is >= 0 and int index
-                 && _listed[index] is { } on)
+        else if (_chrome.TakeJump() is { } problem && _shownProblems.IndexOf(problem) is >= 0 and int index && _listed[index] is { } on)
         {
             OpenFile(on);
             Main.Buffer.Place(problem.Line - 1, problem.Column - 1);

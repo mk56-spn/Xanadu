@@ -22,6 +22,7 @@ public sealed class UiInteractionSystemGroup : SystemGroup
         keyboard ??= HostPlatform.Keyboard;
 
         Add(new InputSystem(pointer));
+        Add(new PointerAtSystem(pointer));
         Add(new UiContextMenuSystem(entities, pointer, keyboard, visuals, screen));
         if (focus)
             Add(new UiFocusSystem(entities, pointer, keyboard, visuals, screen));

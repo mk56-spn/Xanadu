@@ -2,7 +2,6 @@ using System.Collections.Generic;
 using Friflo.Engine.ECS;
 using Xanadu.Core.Storage;
 using Xanadu.Core.Theme;
-using Xanadu.Host.Input;
 using Xanadu.Rendering;
 using Xanadu.Slang;
 using Xanadu.Ui.Ecs;
@@ -10,9 +9,6 @@ using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Systems.Canvas;
 
 namespace Xanadu.Host.Tools.ShaderEditing;
-
-// Reads the pointer outside UI (BannedSymbols.txt): as the tool shell and the shader tool do, it hands the editor its frame.
-#pragma warning disable RS0030
 
 /// <summary>
 /// The shader tool's editor (<see cref="ShaderCodeEditor"/> with an <see cref="EffectPreview"/>) in every UI node
@@ -42,14 +38,12 @@ internal sealed class SlottedShaderEditors : IDisposable
 
     private readonly EntityStore _entities;
     private readonly CanvasRenderer _renderer;
-    private readonly HostPointer _pointer;
     private readonly List<Slot> _slots = [];
 
-    public SlottedShaderEditors(EntityStore entities, CanvasRenderer renderer, HostPointer pointer)
+    public SlottedShaderEditors(EntityStore entities, CanvasRenderer renderer)
     {
         _entities = entities;
         _renderer = renderer;
-        _pointer = pointer;
         entities.OnTagsChanged += Heard;
     }
 
@@ -91,7 +85,6 @@ internal sealed class SlottedShaderEditors : IDisposable
     /// <summary>After the UI's systems and layout: builds what is wanted and runs every shown editor.</summary>
     public void Update(float delta, float time, MoonWorks.Input.Inputs inputs)
     {
-        var frame = new ToolFrame(delta, time, _pointer.Position, _pointer.LeftDown, inputs);
         foreach (Slot slot in _slots)
         {
             if (!slot.Node.Enabled)
@@ -100,7 +93,7 @@ internal sealed class SlottedShaderEditors : IDisposable
             CanvasServer.Current.SetTransform(slot.Item, new Transform2D(0, -UiTransform.WorldPosition(slot.Node)));
             if (slot.Editor is null && slot.Wanted is { } path && UiLayout.Settled(slot.Parts.Code.Entity) && UiLayout.Settled(slot.Parts.Side.Entity))
                 slot.Editor = Open(slot, path);
-            slot.Editor?.Update(frame);
+            slot.Editor?.Update(delta, time, inputs);
         }
     }
 

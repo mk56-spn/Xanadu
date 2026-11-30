@@ -288,7 +288,7 @@ internal sealed class EffectPreview : IEditorPreview
 
     public void UseProbeWindow(Vector4 window) => _probeWindow = window;
 
-    public void Update(in ToolFrame frame, Vector2 pointer, EditorTuning tuning)
+    public void Update(Vector2 pointer, EditorTuning tuning)
     {
         if (_material is not null)
         {

@@ -26,6 +26,8 @@ internal sealed record EditorQuestion(string Title, string Message, string Yes, 
 /// </summary>
 internal sealed class EditorTabs : IDisposable
 {
+    private enum TabCommand { Show, Close, Yes, No }
+
     public const float Height = 28;
     private const float Cross = 20;
 
@@ -34,8 +36,12 @@ internal sealed class EditorTabs : IDisposable
     private readonly UiNode _strip;
     private readonly UiNode _scrim;
     private readonly UiNode _dialog;
-    private readonly Entity _title, _message, _yes, _no;
-    private readonly List<(Entity Tab, Entity Cross)> _tabs = [];
+    private readonly Entity _title, _message, _yes;
+    private readonly IDisposable _presses;
+
+    /// <summary>The last tab pressed and whether on its cross, and the last answer pressed, until taken.</summary>
+    private (int Tab, bool Close)? _tabPressed;
+    private bool? _answered;
     private string _shown = "";
     private Rect2 _code;
     private EditorQuestion? _question;
@@ -53,9 +59,21 @@ internal sealed class EditorTabs : IDisposable
         _title = _dialog.Text("", UiType.Label).Entity;
         _message = _dialog.Text("", UiType.Small).DimText().Entity;
         UiNode answers = _dialog.Row().Gap(UiMetrics.Space.Sm);
-        _yes = answers.Button("YES", UiType.Small).Primary().Entity;
-        _no = answers.Button("CANCEL", UiType.Small).Secondary().Entity;
+        _yes = answers.Button("YES", UiType.Small).Primary().With(Command(TabCommand.Yes)).Entity;
+        answers.Button("CANCEL", UiType.Small).Secondary().With(Command(TabCommand.No));
+        _presses = UiCommandEvents.OnPressed<TabCommand>(entities, (command, press, _) =>
+        {
+            if (press.Owner != _strip.Entity)
+                return;
+            if (command is TabCommand.Yes or TabCommand.No)
+                _answered = command == TabCommand.Yes;
+            else
+                _tabPressed = (press.Arg, command == TabCommand.Close);
+        });
     }
+
+
+    private UiCommand Command(TabCommand command, int tab = 0) => UiCommand.Of(command, tab, owner: _strip.Entity);
 
     /// <summary>The code's box: the question dims it and sits in its middle.</summary>
     public Rect2 Code
@@ -85,7 +103,7 @@ internal sealed class EditorTabs : IDisposable
         }
     }
 
-    public void Draw(IReadOnlyList<TabLook> tabs, int open, Vector2 pointer)
+    public void Draw(IReadOnlyList<TabLook> tabs, int open)
     {
         string shown = open + "|" + string.Join("|", tabs.Select(tab => $"{tab.Label}:{tab.Dirty}:{tab.ReadOnly}:{tab.Closes}"));
         if (shown == _shown)
@@ -94,51 +112,40 @@ internal sealed class EditorTabs : IDisposable
         UiLayout.SetHidden(_strip.Entity, !_alone && tabs.Count == 1);
 
         UiLayout.DeleteChildren(_strip.Entity);
-        _tabs.Clear();
         for (int i = 0; i < tabs.Count; i++)
         {
             TabLook tab = tabs[i];
-            UiNode button = _strip.Button(tab.Dirty ? tab.Label + " •" : tab.Label, UiType.Small).Mono().Height(Height).Chosen(i == open);
+            UiNode button = _strip.Button(tab.Dirty ? tab.Label + " •" : tab.Label, UiType.Small).Mono().Height(Height).Chosen(i == open)
+                .With(Command(TabCommand.Show, i));
             if (i != open)
                 button.Quiet();
-            Entity cross = tab.Closes
-                ? _strip.Button("×", UiType.Small).Quiet().Size(Cross, Height).Tooltip("Close this tab").Entity
-                : default;
-            _tabs.Add((button.Entity, cross));
+            if (tab.Closes)
+                _strip.Button("×", UiType.Small).Quiet().Size(Cross, Height).Tooltip("Close this tab").With(Command(TabCommand.Close, i));
         }
 
         if (open >= 0 && open < tabs.Count && tabs[open].ReadOnly)
             _strip.Text("read-only library · type to unlock", UiType.Small, align: TextAlign.Right).DimText().Grow().Fit();
     }
 
-    /// <summary>The tab under a point, and whether it is on its cross; null off the tabs.</summary>
-    public (int Tab, bool Close)? TabAt(Vector2 point)
+    /// <summary>The tab pressed since the last call, and whether on its cross; null for none.</summary>
+    public (int Tab, bool Close)? TakeTab()
     {
-        for (int i = 0; i < _tabs.Count; i++)
-        {
-            if (PointerIn.IsOver(_tabs[i].Cross, point))
-                return (i, true);
-            if (PointerIn.IsOver(_tabs[i].Tab, point))
-                return (i, false);
-        }
-
-        return null;
+        (int Tab, bool Close)? pressed = _tabPressed;
+        _tabPressed = null;
+        return pressed;
     }
 
-    /// <summary>A press while asking: true on yes, false on cancel, null elsewhere.</summary>
-    private bool? AnswerAt(Vector2 point) =>
-        PointerIn.IsOver(_yes, point) ? true : PointerIn.IsOver(_no, point) ? false : null;
-
     /// <summary>
-    /// Answers the open question from a press or Enter / Esc: yes runs it, no gives the code its
+    /// Answers the open question from YES or CANCEL, or Enter / Esc: yes runs it, no gives the code its
     /// focus back (<paramref name="focus"/>). True while one is open (the pointer is its).
     /// </summary>
-    public bool Answer(in ToolFrame frame, bool pressed, Action focus)
+    public bool Answer(MoonWorks.Input.Inputs? inputs, Action focus)
     {
+        bool? answer = _answered;
+        _answered = null;
         if (Question is not { } question)
             return false;
-        bool? answer = pressed ? AnswerAt(frame.Mouse) : null;
-        if (frame.Inputs is { } inputs)
+        if (inputs is not null)
         {
             if (inputs.Keyboard.IsPressed(MoonWorks.Input.KeyCode.Return) || inputs.Keyboard.IsPressed(MoonWorks.Input.KeyCode.KeypadEnter))
                 answer = true;
@@ -160,6 +167,7 @@ internal sealed class EditorTabs : IDisposable
 
     public void Dispose()
     {
+        _presses.Dispose();
         UiLayout.DeleteSubtree(_strip.Entity);
         UiLayout.DeleteSubtree(_layer.Entity);
     }
