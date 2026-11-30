@@ -282,7 +282,7 @@ All of these are UI library features first; **permission needed, D4.**
   file** (Ctrl+P); one fuzzy **command palette** (Ctrl+Shift+P) over every command, which is also where the menus'
   items come from.
 - **OUTLINE** panel: the stack's top-level declarations grouped by what they are (graph, passes, draws, resources,
-  types, values), each coloured as the file strip colours roles today.
+  types, values), each coloured as the explorer colours roles today (`StackFileLooks`).
 - **Split editor:** two documents side by side (`build.slang` | `shade.slang`), or a library module beside the code
   using it.
 - **Peek** (Alt+F12): a library declaration in a box under the line instead of a new tab.
@@ -416,6 +416,11 @@ the `glslang_disassembleSPIRVWithResult` export of the glslang library Slang alr
 naming its pass and stage, re-indented to steps of four; it follows each good compile while open. Still coloured as
 Slang; a SPIR-V colouring and links from `OpName`s / `OpLine`s back to the source are the obvious next bits.
 
+**Tabs are open documents** (11-30, Rider's way): the strip of every stack file over the code is gone; each view's
+tab bar holds only what is open there (stack files, library modules, SPIR-V), any tab closable while another stays.
+The explorer opens files and has + FILE, and a file row's menu renames or removes it (`MakeStackFile`,
+`RenameStackFile`, `RemoveStackFile`). The shell's tool strip is thinner, its buttons in a box of their own.
+
 **Noticed, not from this work:** at frame 200 of a `--shot` run, `Learn/tour_clips` shows no clip rows and
 `Lab/fountain` no particles, in the tool before these changes too.
 
@@ -423,7 +428,7 @@ Slang; a SPIR-V colouring and links from `OpName`s / `OpLine`s back to the sourc
 
 - **Un-hardcode the colours.** The IDE's own colours (syntax, chrome, explorer tints, file roles, lanes) come from
   one place the user can change, not constants in the code (`SlangEditorHost.Channels` / `LoopIndexes` /
-  `ErrorLine` / `WarningLine`, `ClipTimeline.LaneColours`, `FileStrip` categories, …).
+  `ErrorLine` / `WarningLine`, `ClipTimeline.LaneColours`, `StackFileLooks` categories, …).
 - **An IDE settings menu** listing each "thing" with its colour, editable there (the settings button in the
   shell's header; values kept per user through Storage).
 - **Hovering a stack in the explorer tree shows its cached image** (the grid's still / thumbnail) when it is an

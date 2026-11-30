@@ -11,15 +11,16 @@ using Xanadu.Ui.Systems;
 namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>The commands the explorer's own buttons carry.</summary>
-internal enum ExplorerCommand { NewStack, NewFolder }
+internal enum ExplorerCommand { NewStack, NewFolder, NewFile }
 
 /// <summary>
 /// The IDE's side menu: every folder and stack of the shader folders as one tree, the open stack opened out to its
 /// files (and their folders). A filter over it narrows the tree to the names holding what is typed. Pressing a stack
-/// opens it, a file of the open stack shows it in the code. A row's right-click menu makes a stack or a folder in it,
-/// renames it in place or deletes it (asked first). It changes nothing itself: each wish is a signal on
-/// <see cref="Entity"/> (<see cref="OpenStack"/>, <see cref="OpenStackFile"/>, <see cref="MakeStack"/>,
-/// <see cref="MakeFolder"/>, <see cref="RenamePlace"/>, <see cref="DeletePlace"/>) for its
+/// opens it, a file of the open stack shows it in the code. A folder or stack row's right-click menu makes a stack or a
+/// folder in it, renames it in place or deletes it (asked first); a file row's adds a file to the stack, renames it or
+/// removes it. It changes nothing itself: each wish is a signal on <see cref="Entity"/> (<see cref="OpenStack"/>,
+/// <see cref="OpenStackFile"/>, <see cref="MakeStack"/>, <see cref="MakeFolder"/>, <see cref="RenamePlace"/>,
+/// <see cref="DeletePlace"/>, <see cref="MakeStackFile"/>, <see cref="RenameStackFile"/>, <see cref="RemoveStackFile"/>) for its
 /// owner, who changes the disk and shows it again. Unsaved stacks carry a dot, up through their folders.
 /// </summary>
 internal sealed class WorkspaceExplorer : IDisposable
@@ -33,6 +34,9 @@ internal sealed class WorkspaceExplorer : IDisposable
 
     private static readonly MenuItem[] FolderMenu = [new("NEW STACK"), new("NEW FOLDER"), new("RENAME")];
     private const int NewStackItem = 0, NewFolderItem = 1, RenameItem = 2, DeleteItem = 3;
+
+    private static readonly MenuItem[] FileMenu = [new("NEW FILE"), new("RENAME")];
+    private const int NewFileItem = 0, RenameFileItem = 1, RemoveFileItem = 2;
 
     private readonly UiNode _column, _rename, _filter;
     private readonly UiBuilder _builder;
@@ -50,9 +54,10 @@ internal sealed class WorkspaceExplorer : IDisposable
     {
         _column = region.Column().Grow().Pad(UiMetrics.Space.Xs).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Stretch);
         UiNode head = _column.Row().Height(RowHeight).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Center);
-        head.Text("EXPLORER", UiType.Small).DimText().Grow();
+        // No title: the strip's lit EX says which panel this is, and the three buttons need the width.
         Button(head, "+ STACK", ExplorerCommand.NewStack, "A new stack in the folder picked (or the top), from the template, opened");
         Button(head, "+ FOLDER", ExplorerCommand.NewFolder, "A new folder in the folder picked (or the top)");
+        Button(head, "+ FILE", ExplorerCommand.NewFile, "A new file in the open stack, of a kind picked from a list");
         _filter = _column.Add(new Field("", UiType.Small, height: UiMetrics.Control.Xs, tip: "Shows only the names holding what is typed")).Node;
         _rename = _column.Add(new Field("", UiType.Small, height: UiMetrics.Control.Xs) { Hidden = true }).Node;
         UiNode rows = default;
@@ -76,6 +81,7 @@ internal sealed class WorkspaceExplorer : IDisposable
         {
             case ExplorerCommand.NewStack: _column.Entity.EmitSignal(new MakeStack(Folder(_selected))); break;
             case ExplorerCommand.NewFolder: _column.Entity.EmitSignal(new MakeFolder(Folder(_selected))); break;
+            case ExplorerCommand.NewFile: _column.Entity.EmitSignal(new MakeStackFile()); break;
         }
     }
 
@@ -166,7 +172,7 @@ internal sealed class WorkspaceExplorer : IDisposable
             }
 
             string problems = file.Errors > 0 ? $" · {file.Errors}✕" : file.Warnings > 0 ? $" · {file.Warnings}!" : "";
-            items.Add(new UiTreeItem(stack + InStack + file.Name, above, parts[^1] + problems, Tint: FileStrip.Colour(file.Role)));
+            items.Add(new UiTreeItem(stack + InStack + file.Name, above, parts[^1] + problems, Tint: StackFileLooks.Colour(file.Role)));
         }
     }
 
@@ -183,15 +189,24 @@ internal sealed class WorkspaceExplorer : IDisposable
         }
     }
 
-    /// <summary>Every folder and stack row's label gets its right-click menu, once.</summary>
+    /// <summary>Every row's label gets its right-click menu, once: a file's, or a folder or stack's.</summary>
     private void GiveMenus()
     {
         foreach (Entity node in UiTreeControl.Nodes(_tree))
         {
             string id = node.GetComponent<UiTreeNode>().Id;
             Entity label = UiTreeControl.Label(node);
-            if (id.Contains(InStack) || !_menus.Add(label.Id))
+            if (!_menus.Add(label.Id))
                 continue;
+            if (FileOf(id) is { } file)
+            {
+                if (file.EndsWith('/'))
+                    continue;
+                label.AddComponent(new MenuItems([.. FileMenu, new MenuItem("REMOVE", Confirm: true, $"REMOVE {file} FROM THE STACK?")]));
+                label.OnMenuPicked(item => FileMenuPicked(id, file, item));
+                continue;
+            }
+
             string name = ShaderStacks.NameOf(id);
             label.AddComponent(new MenuItems([.. FolderMenu, new MenuItem("DELETE", Confirm: true, $"DELETE {name} AND EVERYTHING IN IT?")]));
             label.OnMenuPicked(item => MenuPicked(id, item));
@@ -210,11 +225,28 @@ internal sealed class WorkspaceExplorer : IDisposable
         }
     }
 
-    /// <summary>Puts the place's name in the field over the tree, with the keys; letting go of them renames it.</summary>
+    /// <summary>The open stack's file a row stands for (a name ending in / for one of its folders); null for a folder or stack.</summary>
+    private static string? FileOf(string id) =>
+        id.IndexOf(InStack, StringComparison.Ordinal) is >= 0 and int at ? id[(at + InStack.Length)..] : null;
+
+    private void FileMenuPicked(string id, string file, int item)
+    {
+        switch (item)
+        {
+            case NewFileItem: _column.Entity.EmitSignal(new MakeStackFile()); break;
+            case RenameFileItem: BeginRename(id); break;
+            case RemoveFileItem: _column.Entity.EmitSignal(new RemoveStackFile(file)); break;
+        }
+    }
+
+    /// <summary>A row's name as the rename field starts on it: a file's whole name in its stack, else the place's last part.</summary>
+    private static string NameOf(string id) => FileOf(id) ?? ShaderStacks.NameOf(id);
+
+    /// <summary>Puts the row's name in the field over the tree, with the keys; letting go of them renames it.</summary>
     private void BeginRename(string id)
     {
         _renaming = id;
-        _rename.Entity.GetComponent<TextField>().Value = ShaderStacks.NameOf(id);
+        _rename.Entity.GetComponent<TextField>().Value = NameOf(id);
         _rename.Hidden(false).Entity.AddTag<TextFieldFocused>();
         _rename.Entity.AddTag<Dirty>();
     }
@@ -227,7 +259,11 @@ internal sealed class WorkspaceExplorer : IDisposable
         _renaming = null;
         _rename.Hidden();
         string typed = _rename.Entity.GetComponent<TextField>().Value.Trim();
-        if (typed.Length > 0 && typed != ShaderStacks.NameOf(id))
+        if (typed.Length == 0 || typed == NameOf(id))
+            return;
+        if (FileOf(id) is { } file)
+            _column.Entity.EmitSignal(new RenameStackFile(file, typed));
+        else
             _column.Entity.EmitSignal(new RenamePlace(id, typed));
     }
 

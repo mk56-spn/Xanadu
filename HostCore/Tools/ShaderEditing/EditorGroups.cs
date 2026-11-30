@@ -88,8 +88,8 @@ internal sealed class EditorGroups(ShaderCodeEditor session, EntityStore entitie
         Focused.Reset(tab);
     }
 
-    /// <summary>The other view showing <paramref name="tab"/> in its first tab, if one does.</summary>
-    public EditorGroup? Showing(Tab tab) => _groups.Find(group => group != Focused && group.Main == tab);
+    /// <summary>The other view showing <paramref name="tab"/> now, if one does.</summary>
+    public EditorGroup? Showing(Tab tab) => _groups.Find(group => group != Focused && group.Shown == tab);
 
     /// <summary>Every frame first: the boxes follow the layout and the view with the keys is the focused one.</summary>
     public void Follow()

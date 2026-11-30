@@ -14,6 +14,12 @@ public static class EditorShellMetrics
     public const float ToolButton = 52f;
     public const float ToolGap = 6f;
 
+    /// <summary>
+    /// The shell spec's (<see cref="Tree.Shell"/>) thinner strip: its width, its buttons (narrow, a little taller than
+    /// wide) and the box they sit in, inset from the strip's edge and padded round them.
+    /// </summary>
+    public const float StripWidth = 44f, StripButtonWidth = 30f, StripButtonHeight = 36f, StripDockPad = 3f;
+
     /// <summary>Height of the tab strip above the properties, under the tree.</summary>
     public const float TabHeight = 28f;
 

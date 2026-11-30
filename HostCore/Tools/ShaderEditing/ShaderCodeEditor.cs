@@ -23,7 +23,8 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// what it draws itself follows their boxes each <see cref="Update"/>. Shared by the shader tool and the docs.
 /// <para>
 /// The code's shapes have handles to drag on the preview, from the library's tags (<see cref="PreviewHandles"/>).
-/// The file strip (<see cref="FileStrip"/>) over the code picks a file, adds, renames and removes them, and the
+/// Each view's tabs are the texts open in it (Rider's way): the owner opens, adds, renames and removes the stack's files
+/// (<see cref="ShowFile"/>, <see cref="AskNewFile"/>, <see cref="RenameStackFile"/>, <see cref="AskRemoveFile"/>), and the
 /// editor composes them (<see cref="ShaderStack.Compose"/>) for each compile, every problem landing on its own file.
 /// </para>
 /// </summary>
@@ -97,8 +98,6 @@ internal sealed partial class ShaderCodeEditor : IDisposable
 
         // The code's column: the files, then the views of the code side by side taking the rest.
         slots.Code.Cross(StackCrossAlignment.Stretch);
-        if (slots.Files)
-            _fileStrip = new FileStrip(slots.Code);
         (UiNode groupsRow, _graph, _fileColumn) = FileColumn.Beside(slots.Code, slots.Files && slots.Column);
         // Under the preview: the clips, then the rest on the column's own background.
         slots.Side.Gap(UnderGap).Cross(StackCrossAlignment.Stretch);

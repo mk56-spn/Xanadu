@@ -45,9 +45,6 @@ internal sealed partial class ShaderCodeEditor
     /// <summary>The shader's texts by name: the one text, or each of the stack's files.</summary>
     private readonly List<Tab> _files = [];
 
-    /// <summary>A stack's files over the code; none for one text.</summary>
-    private readonly FileStrip? _fileStrip;
-
     /// <summary>The kinds of file "+ FILE" offers, made the first time it is pressed.</summary>
     private FilePresets? _presets;
 
@@ -188,19 +185,21 @@ internal sealed partial class ShaderCodeEditor
         _files.Sort((a, b) => string.CompareOrdinal(a.File, b.File));
         Changed();
         OpenFile(tab);
-        _fileStrip?.Rename(name);
-        Focused.Editor.RemoveTag<TextEditorFocused>();
+        Focus();
     }
 
-    /// <summary>Asks, then takes a file out of the stack, opening another.</summary>
-    private void RemoveFile(string name)
+    /// <summary>Puts up the kinds of file to add to the stack, over the code; one picked is added and opened.</summary>
+    public void AskNewFile() => ShowPresets();
+
+    /// <summary>Asks, then takes a file out of the stack, closing its tabs.</summary>
+    public void AskRemoveFile(string name)
     {
         if (_files.Find(file => file.File == name) is not { } gone || _files.Count <= 1)
             return;
         Focused.Ask(new EditorQuestion($"Remove {name}?", "Its code goes from the stack; saving deletes the file.", "REMOVE", () =>
         {
-            foreach (EditorGroup group in _groups.All.Where(group => group.Main == gone))
-                group.OpenFile(_files.First(file => file != gone));
+            foreach (EditorGroup group in _groups.All)
+                group.Drop(gone, _files.First(file => file != gone));
             _files.Remove(gone);
             Changed();
             ListProblems();
@@ -209,7 +208,7 @@ internal sealed partial class ShaderCodeEditor
     }
 
     /// <summary>Gives a file the name typed for it (<c>.slang</c> added), when it is a free, plain one.</summary>
-    private void RenameFile(string old, string typed)
+    public void RenameStackFile(string old, string typed)
     {
         string name = typed.EndsWith(ShaderStack.Extension, StringComparison.OrdinalIgnoreCase) ? typed : typed + ShaderStack.Extension;
         if (name == old || _files.Find(file => file.File == old) is not { } tab)
@@ -298,18 +297,10 @@ internal sealed partial class ShaderCodeEditor
         return false;
     }
 
-    /// <summary>The file strip, following the files and their problems; a name typed there is taken once its field lets go.</summary>
+    /// <summary>The kinds of file to add, while up, and the files' looks for the explorer, following the files and their problems.</summary>
     private void DrawFiles(MoonWorks.Input.Inputs? inputs)
     {
-        if (_fileStrip is null)
-            return;
         FollowPresets(inputs);
-        if (_fileStrip.Renaming is { } renaming && _fileStrip.Renamed() is { } typed)
-        {
-            RenameFile(renaming, typed);
-            Focus();
-        }
-
         if (_looksVersion != Version)
         {
             _looksVersion = Version;
@@ -317,18 +308,17 @@ internal sealed partial class ShaderCodeEditor
                 file.Problems.Count(problem => !problem.Warning), file.Problems.Count(problem => problem.Warning)))];
         }
 
-        _fileStrip.Draw(_looks, Main.File!);
-        _fileColumn?.Draw(_looks, Main.File!);
+        if (Main.File is { } open)
+            _fileColumn?.Draw(_looks, open);
     }
 
     private void DisposeFiles()
     {
-        _fileStrip?.Dispose();
         _fileColumn?.Dispose();
         _presets?.Dispose();
     }
 
-    /// <summary>A press on the file strip's buttons: open, add, rename or remove a file. True when there was one.</summary>
+    /// <summary>A press on the files beside the code, or the kinds-of-file list up: true when either took it.</summary>
     private bool PressFiles()
     {
         if (_presets is { Open: true })
@@ -340,26 +330,6 @@ internal sealed partial class ShaderCodeEditor
             return true;
         }
 
-        if (_fileStrip?.TakePress() is not (FilePress press, string name))
-            return false;
-        switch (press)
-        {
-            case FilePress.Open:
-                OpenFile(_files.Find(file => file.File == name)!);
-                break;
-            case FilePress.Add:
-                ShowPresets();
-                return true;
-            case FilePress.Rename:
-                _fileStrip.Rename(name);
-                Focused.Editor.RemoveTag<TextEditorFocused>();
-                return true;
-            case FilePress.Remove:
-                RemoveFile(name);
-                break;
-        }
-
-        Focus();
-        return true;
+        return false;
     }
 }

@@ -90,7 +90,7 @@ internal sealed class FileColumn : IDisposable
             }
 
             string problems = file.Errors > 0 ? $" · {file.Errors}✕" : file.Warnings > 0 ? $" · {file.Warnings}!" : "";
-            items.Add(new UiTreeItem(file.Name, above, parts[^1] + problems, Tint: FileStrip.Colour(file.Role)));
+            items.Add(new UiTreeItem(file.Name, above, parts[^1] + problems, Tint: StackFileLooks.Colour(file.Role)));
         }
 
         _builder.SetTreeItems(_tree, items);

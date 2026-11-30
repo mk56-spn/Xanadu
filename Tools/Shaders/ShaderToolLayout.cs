@@ -41,7 +41,7 @@ internal sealed class ShaderToolLayout
                 new Custom(p => Revert = Tool(p, "REVERT", ToolCommand.Revert, "Put the code back as the file has it")),
                 new Custom(p => Save = Tool(p, "SAVE", ToolCommand.Save, "Write the code to the file (Ctrl+S)").Primary()),
             },
-            Strip = new Column(gap: EditorShellMetrics.ToolGap)
+            Strip = new Column(gap: EditorShellMetrics.StripDockPad)
             {
                 new Custom(p => ExplorerButton = Strip(p, "EX", ToolCommand.Explorer, "The explorer: every folder and stack").Chosen(true)),
                 new Custom(p => ResourcesButton = Strip(p, "RS", ToolCommand.Resources,
@@ -89,7 +89,7 @@ internal sealed class ShaderToolLayout
         parent.Button(label, UiType.Small).Secondary().Tooltip(tip).With(UiCommand.Of(command));
 
     private static UiNode Strip(UiNode parent, string label, ToolCommand command, string tip) =>
-        parent.Button(label, UiType.Small).Size(EditorShellMetrics.ToolButton, EditorShellMetrics.ToolButton).Secondary().Tooltip(tip)
+        parent.Button(label, UiType.Small).Size(EditorShellMetrics.StripButtonWidth, EditorShellMetrics.StripButtonHeight).Quiet().Tooltip(tip)
             .With(UiCommand.Of(command));
 
     /// <summary>The preview's height for a panel <paramref name="width"/> wide, less its padding: 16:9.</summary>

@@ -9,7 +9,7 @@ namespace Xanadu.Ui.Ecs.Ui.Tree;
 /// it (<see cref="Header"/>, <see cref="Strip"/>, …), stretched to fill it, and a region with none is left out. The
 /// left and right panels and the footer sit behind splits (<see cref="UiSplit"/>): dragged, they fold away under half
 /// their least, and a double press puts the size they were built with back. Read a region's stack from its
-/// <c>…Region</c> node once built, a split's from its <c>…Split</c> node.
+/// <c>…Region</c> node once built, a split's from its <c>…Split</c> node. The strip's buttons sit in a box on it.
 /// </summary>
 public sealed class Shell(float left = EditorShellMetrics.RightPanelWidth, float right = EditorShellMetrics.RightPanelWidth, float footer = 0)
     : UiSpec(grow: 1, stretch: true)
@@ -46,8 +46,11 @@ public sealed class Shell(float left = EditorShellMetrics.RightPanelWidth, float
 
         UiNode body = shell.Row().Grow().Cross(StackCrossAlignment.Stretch);
         if (Strip is not null)
-            StripRegion = Region(body.Column().Width(EditorShellMetrics.ToolStripWidth).Pad(EditorShellMetrics.ToolGap)
-                .Gap(EditorShellMetrics.ToolGap).Cross(StackCrossAlignment.Center).Backing(), Strip);
+        {
+            // The buttons sit together in a box of their own, not loose on the backing.
+            StripRegion = body.Column().Width(EditorShellMetrics.StripWidth).Pad(EditorShellMetrics.StripDockPad * 2).Backing();
+            Region(StripRegion.Column().Pad(EditorShellMetrics.StripDockPad).Gap(EditorShellMetrics.StripDockPad).Solid(), Strip);
+        }
         if (Left is not null)
         {
             LeftRegion = Region(body.Column().Width(left).Backing(), Left);

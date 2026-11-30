@@ -20,3 +20,12 @@ internal readonly record struct MovePlace(string Path, string Into);
 
 /// <summary>Delete the folder or stack at this path, and everything in it (asked first).</summary>
 internal readonly record struct DeletePlace(string Path);
+
+/// <summary>Add a file to the open stack (the kinds of file to pick from come up over the code).</summary>
+internal readonly record struct MakeStackFile;
+
+/// <summary>Give the open stack's file <see cref="Name"/> the name <see cref="To"/>.</summary>
+internal readonly record struct RenameStackFile(string Name, string To);
+
+/// <summary>Take this file out of the open stack (asked first; saving deletes it).</summary>
+internal readonly record struct RemoveStackFile(string Name);

@@ -24,7 +24,7 @@ Shaders don't constrain the design: one is moved onto the graph wherever the gra
 
 A stack is the `.slang` files in its folder, named freely (`StackFile`), composed into one body
 (`ShaderStack.Compose`). What a file does is the entries it declares (`StackRole`: `Graph`, `Deform`, `Shade`), each at
-most once per stack; declarations may sit in any file. The shader tool lists the files (`FileStrip`) and shows the graph
+most once per stack; declarations may sit in any file. The shader tool lists the files (in its explorer) and shows the graph
 on its GRAPH board.
 
 - **With `void graph()`** (also accepted as `build()`): the stack is described by its graph alone. It draws only what

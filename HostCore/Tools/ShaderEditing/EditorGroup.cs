@@ -28,9 +28,12 @@ internal sealed class EditorGroup : IDisposable
     private readonly CompletionPopup _popup;
     private readonly HoverPopup _hover;
 
-    /// <summary>The open texts: the shader's own first, then library modules.</summary>
+    /// <summary>The open texts, in the order they were opened beside each other: the shader's files, library modules, generated texts.</summary>
     private readonly List<Tab> _tabs = [];
     private int _open;
+
+    /// <summary>The shader's text shown last here.</summary>
+    private Tab _main;
     private LibraryPlace? _goTo;
 
     /// <param name="row">The row of groups it is a column of.</param>
@@ -48,6 +51,7 @@ internal sealed class EditorGroup : IDisposable
         editor.Buffer = first.Buffer;
         editor.History = first.History;
         _tabs.Add(first);
+        _main = first;
 
         // Made after the code, so the boxes draw over it; the list over a hover box.
         Rect2 code = UiLayout.Box(_code.Entity);
@@ -57,7 +61,7 @@ internal sealed class EditorGroup : IDisposable
         _host = new SlangEditorHost(hints, colours, _popup) {
             Save = Save, GoElsewhere = GoElsewhere, Elsewhere = Others,
             EntryColours = ShaderStack.Roles.SelectMany(role => ShaderStack.Entries(role).Select(name => (name, role)))
-                .ToDictionary(entry => entry.name, entry => FileStrip.Colour(entry.role)),
+                .ToDictionary(entry => entry.name, entry => StackFileLooks.Colour(entry.role)),
         };
         CodeMenu.Attach(_editor, _host, Focus, session.FixAtCaret);
     }
@@ -78,11 +82,13 @@ internal sealed class EditorGroup : IDisposable
     /// <summary>Asks something over the code before it happens.</summary>
     public void Ask(EditorQuestion question) => _strip.Question = question;
 
-    /// <summary>The shader's text in the first tab.</summary>
-    public Tab Main => _tabs[0];
+    /// <summary>The shader's text shown last here (the one text, or one of the stack's files).</summary>
+    public Tab Main => _main;
 
-    /// <summary>Whether the first tab is the one shown (not a library module).</summary>
-    public bool OnMain => _open == 0;
+    /// <summary>Whether a text of the shader is the one shown (not a library module or a generated text).</summary>
+    public bool OnMain => IsShaders(Shown);
+
+    private static bool IsShaders(Tab tab) => tab.Path is null && !tab.Generated;
 
     /// <summary>The text shown now.</summary>
     public Tab Shown => _tabs[_open];
@@ -110,31 +116,39 @@ internal sealed class EditorGroup : IDisposable
         return found is not null;
     }
 
-    /// <summary>Puts a text of the shader in the first tab and shows it.</summary>
+    /// <summary>Shows a text of the shader: its tab if open here, else a new one beside the shown tab.</summary>
     public void OpenFile(Tab tab)
     {
-        if (_open == 0)
+        int index = _tabs.IndexOf(tab);
+        if (index < 0)
         {
-            if (Main == tab)
-                return;
-            Leave();
-            _tabs[0] = tab;
-            Load(tab);
+            index = _open + 1;
+            _tabs.Insert(index, tab);
         }
-        else
-        {
-            _tabs[0] = tab;
-            Show(0);
-        }
+
+        Show(index);
     }
 
-    /// <summary>The session took its texts back for others (the docs' next step): only the first tab stays, on <paramref name="tab"/>.</summary>
+    /// <summary>A file left the stack: its tab closes here, <paramref name="instead"/> opening when it was the only tab.</summary>
+    public void Drop(Tab gone, Tab instead)
+    {
+        if (_tabs.IndexOf(gone) is not (>= 0 and int index))
+            return;
+        if (_tabs.Count == 1)
+            OpenFile(instead);
+        Remove(_tabs.IndexOf(gone));
+        if (_main == gone)
+            _main = _tabs.FirstOrDefault(IsShaders) ?? instead;
+    }
+
+    /// <summary>The session took its texts back for others (the docs' next step): one tab stays, on <paramref name="tab"/>.</summary>
     public void Reset(Tab tab)
     {
         Leave();
         _tabs.Clear();
         _tabs.Add(tab);
         _open = 0;
+        _main = tab;
         Load(tab);
     }
 
@@ -193,6 +207,8 @@ internal sealed class EditorGroup : IDisposable
     /// <summary>Puts a tab's text in the editor, keeping where the last one was scrolled to.</summary>
     private void Show(int index)
     {
+        if (IsShaders(_tabs[index]))
+            _main = _tabs[index];
         if (index == _open)
             return;
         Leave();
@@ -221,24 +237,44 @@ internal sealed class EditorGroup : IDisposable
         _host.Forget();
     }
 
-    /// <summary>Closes a library tab, asking first when it has unsaved changes.</summary>
+    /// <summary>
+    /// Closes a tab while another stays, asking first when a library module has unsaved changes. A stack file's edits stay
+    /// with the session: closing its tab only stops showing it.
+    /// </summary>
     private void Close(int index)
     {
-        if (index <= 0 || index >= _tabs.Count)
+        if (_tabs.Count <= 1 || index < 0 || index >= _tabs.Count)
             return;
-        void Drop()
+        Tab tab = _tabs[index];
+        if (tab.Dirty)
+            _strip.Question = new EditorQuestion($"Close {tab.Label}?", "Its unsaved changes will be lost.", "DISCARD", () => Remove(_tabs.IndexOf(tab)));
+        else
+            Remove(index);
+    }
+
+    /// <summary>Takes a tab away; when it was shown, the one before it (or after, for the first) shows.</summary>
+    private void Remove(int index)
+    {
+        if (index < 0 || _tabs.Count <= 1)
+            return;
+        if (_open == index)
         {
-            if (_open == index)
-                Show(index - 1);
-            else if (_open > index)
-                _open--;
+            Leave();
             _tabs.RemoveAt(index);
+            _open = Math.Max(0, index - 1);
+            if (IsShaders(_tabs[_open]))
+                _main = _tabs[_open];
+            Load(_tabs[_open]);
+        }
+        else
+        {
+            _tabs.RemoveAt(index);
+            if (_open > index)
+                _open--;
         }
 
-        if (_tabs[index].Dirty)
-            _strip.Question = new EditorQuestion($"Close {_tabs[index].Label}?", "Its unsaved changes will be lost.", "DISCARD", Drop);
-        else
-            Drop();
+        if (!_tabs.Contains(_main) && _tabs.FirstOrDefault(IsShaders) is { } other)
+            _main = other;
     }
 
     /// <summary>Ctrl+S: a library tab writes its module and the shader compiles again; the shader's own goes to the session's owner.</summary>
@@ -347,7 +383,7 @@ internal sealed class EditorGroup : IDisposable
     {
         _hover.Draw();
         _popup.Draw(_editor.GetComponent<TextEditor>().Layout.CaretRect);
-        _strip.Draw([.. _tabs.Select(tab => new TabLook(tab.Label, tab.Dirty, tab.ReadOnly, tab.Path is not null || tab.Generated, tab.Generated))], _open);
+        _strip.Draw([.. _tabs.Select(tab => new TabLook(tab.Label, tab.Dirty, tab.ReadOnly, _tabs.Count > 1, tab.Generated))], _open);
     }
 
     public void Dispose()

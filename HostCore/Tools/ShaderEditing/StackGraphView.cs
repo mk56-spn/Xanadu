@@ -313,7 +313,7 @@ internal sealed class StackGraphView
         NodeKind.Pixels => PixelsCategory,
         NodeKind.Draw => DrawCategory,
         // The item's quad is two passes, its deform and its shade, coloured as their files are.
-        NodeKind.Shade => FileStrip.Category(pass.Role),
+        NodeKind.Shade => StackFileLooks.Category(pass.Role),
         _ => ComputeCategory,
     };
 

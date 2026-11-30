@@ -297,6 +297,9 @@ internal sealed class ShaderToolApp : HostApp
         explorer.AddSignalHandler<RenamePlace>(signal => _asked.Add(signal.Event));
         explorer.AddSignalHandler<MovePlace>(signal => _asked.Add(signal.Event));
         explorer.AddSignalHandler<DeletePlace>(signal => _asked.Add(signal.Event));
+        explorer.AddSignalHandler<MakeStackFile>(signal => _asked.Add(signal.Event));
+        explorer.AddSignalHandler<RenameStackFile>(signal => _asked.Add(signal.Event));
+        explorer.AddSignalHandler<RemoveStackFile>(signal => _asked.Add(signal.Event));
     }
 
     private void GridPressed(GridCommand command, int card) => _asked.Add((command, card));
@@ -328,6 +331,9 @@ internal sealed class ShaderToolApp : HostApp
                 case RenamePlace rename: Move(rename.Path, $"{ShaderStacks.FolderOf(rename.Path)}/{rename.Name}"); break;
                 case MovePlace move: Move(move.Path, $"{move.Into}/{ShaderStacks.NameOf(move.Path)}"); break;
                 case DeletePlace delete: Delete(delete.Path); break;
+                case MakeStackFile: _code?.AskNewFile(); break;
+                case RenameStackFile file: _code?.RenameStackFile(file.Name, file.To); break;
+                case RemoveStackFile file: _code?.AskRemoveFile(file.Name); break;
                 case (GridCommand.Pick, int card): _wanted = card; CloseGrid(); break;
                 case (GridCommand.New, int): Made(_shelf.Make(ShaderStacks.Store.Root)); CloseGrid(); break;
                 case (GridCommand.Close, int): CloseGrid(); break;
