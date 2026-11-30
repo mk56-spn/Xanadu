@@ -19,6 +19,7 @@ using Xanadu.Tools.Shaders;
 // dotnet run --project Tools/Shaders -- --text=<line>       -> the open stack draws that line (a quad per glyph) instead of its quad
 // dotnet run --project Tools/Shaders -- --post=<name>       -> a stack on the renderer's post list, drawn over the whole window last
 // dotnet run --project Tools/Shaders -- --resources[=<name>] -> the RESOURCES panel open, that pass or resource inspected
+// dotnet run --project Tools/Shaders -- --spirv            -> opens the stack's SPIR-V tab after its first good compile
 // dotnet run --project Tools/Shaders -- --caret=<line>:<col> -> the caret starts there (from 0), showing that shape's handles
 string? shot = null, open = null;
 bool graph = false;
@@ -60,6 +61,8 @@ foreach (string arg in args)
         Xanadu.Host.Tools.ShaderEditing.PlanPanels.StartOpen = true;
         Xanadu.Host.Tools.ShaderEditing.PlanPanels.StartPick = arg.Contains('=') ? arg[(arg.IndexOf('=') + 1)..] : null;
     }
+    else if (arg == "--spirv")
+        ShaderCodeEditor.StartSpirv = true;
     else if (arg == "--split")
         EditorGroups.StartSplit = true;
     else if (arg == "--add-file")

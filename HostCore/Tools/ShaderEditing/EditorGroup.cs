@@ -160,6 +160,36 @@ internal sealed class EditorGroup : IDisposable
         editor.Layout.Scroll = Math.Max(0, place.Line - editor.Layout.VisibleRows / 3);
     }
 
+    /// <summary>
+    /// Shows a text the IDE made (<see cref="Tab.Generated"/>) in its tab named <paramref name="label"/>, made the first
+    /// time; <paramref name="open"/> false only puts the new text in a tab already there, keeping its scroll.
+    /// </summary>
+    public void ShowGenerated(string label, string text, bool open)
+    {
+        int index = _tabs.FindIndex(tab => tab.Generated && tab.Label == label);
+        if (index < 0)
+        {
+            if (!open)
+                return;
+            var buffer = new TextBuffer();
+            buffer.Load(text);
+            _tabs.Add(new Tab(label, null, buffer, new TextHistory(buffer), text) { Generated = true, ReadOnly = true });
+            index = _tabs.Count - 1;
+        }
+        else if (_tabs[index].Buffer.Text != text)
+        {
+            int line = _tabs[index].Buffer.Line;
+            _tabs[index].Buffer.Load(text);
+            _tabs[index].Buffer.Place(Math.Min(line, _tabs[index].Buffer.Lines.Count - 1), 0);
+        }
+
+        if (open)
+            Show(index);
+    }
+
+    /// <summary>Whether a generated tab named <paramref name="label"/> is open here.</summary>
+    public bool HasGenerated(string label) => _tabs.Exists(tab => tab.Generated && tab.Label == label);
+
     /// <summary>Puts a tab's text in the editor, keeping where the last one was scrolled to.</summary>
     private void Show(int index)
     {
@@ -215,6 +245,8 @@ internal sealed class EditorGroup : IDisposable
     private void Save()
     {
         Tab tab = _tabs[_open];
+        if (tab.Generated)
+            return;
         if (tab.Path is null)
             _session.SaveShader();
         else if (tab.Dirty)
@@ -263,7 +295,7 @@ internal sealed class EditorGroup : IDisposable
     {
         (split, close) = (false, false);
         bool asking = _strip.Answer(inputs, Focus);
-        if (!asking && Did.Refused && _tabs[_open].ReadOnly)
+        if (!asking && Did.Refused && _tabs[_open].ReadOnly && !_tabs[_open].Generated)
             AskToEdit();
         if (_goTo is { } place)
         {
@@ -315,7 +347,7 @@ internal sealed class EditorGroup : IDisposable
     {
         _hover.Draw();
         _popup.Draw(_editor.GetComponent<TextEditor>().Layout.CaretRect);
-        _strip.Draw([.. _tabs.Select(tab => new TabLook(tab.Label, tab.Dirty, tab.ReadOnly, tab.Path is not null))], _open);
+        _strip.Draw([.. _tabs.Select(tab => new TabLook(tab.Label, tab.Dirty, tab.ReadOnly, tab.Path is not null || tab.Generated, tab.Generated))], _open);
     }
 
     public void Dispose()

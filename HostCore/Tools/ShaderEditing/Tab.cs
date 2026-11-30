@@ -22,6 +22,9 @@ internal sealed class Tab(string label, string? path, TextBuffer buffer, TextHis
     public int Scroll;
     public bool ReadOnly = path is not null;
 
+    /// <summary>Text the IDE made (the stack's SPIR-V): always read-only, never saved, closed like a module's.</summary>
+    public bool Generated;
+
     /// <summary>Whether a module's text differs from its file, worked out again only when it changes.</summary>
     public bool Dirty
     {

@@ -150,10 +150,46 @@ internal sealed partial class ShaderCodeEditor
         Shape = _compiledStack is { } stack ? StackGraph.Of(stack) : null;
         if (Shape is not null)
             Plan.Follow(Shape);
+        RefreshSpirv();
+        if (StartSpirv)
+        {
+            StartSpirv = false;
+            ShowSpirv();
+        }
         bool draws = Shape is null || Shape.DrawsFrame;
         if (!_shapeDecided || (draws && !SquareShown))
             ShowSquare(draws);
         _shapeDecided = true;
+    }
+
+    /// <summary>The tab the stack's SPIR-V shows in.</summary>
+    private const string SpirvLabel = "SPIR-V";
+
+    /// <summary>From <c>--spirv</c>: the SPIR-V tab opens after the first good compile.</summary>
+    public static bool StartSpirv { get; set; }
+
+    /// <summary>
+    /// Opens the last good compile's SPIR-V, every stage disassembled (<see cref="SpirvText.Stack"/>), in a read-only tab
+    /// of the view with the keys; it follows each good compile after while it is open.
+    /// </summary>
+    public void ShowSpirv()
+    {
+        if (_compiledStack is not { } stack)
+        {
+            (_status, _statusColour) = ("nothing has compiled yet: no SPIR-V to show", UiRole.Warn);
+            return;
+        }
+
+        Focused.ShowGenerated(SpirvLabel, SpirvText.Stack(stack), open: true);
+    }
+
+    private void RefreshSpirv()
+    {
+        if (_compiledStack is not { } stack || !_groups.All.Any(group => group.HasGenerated(SpirvLabel)))
+            return;
+        string text = SpirvText.Stack(stack);
+        foreach (EditorGroup group in _groups.All)
+            group.ShowGenerated(SpirvLabel, text, open: false);
     }
 
     private void ShowSquare(bool shown)

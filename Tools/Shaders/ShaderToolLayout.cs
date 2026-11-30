@@ -32,6 +32,8 @@ internal sealed class ShaderToolLayout
                 new Custom(p => Note = p.Text("unsaved changes", UiType.Small, align: TextAlign.Right).DimText()),
                 new Custom(p => GraphButton = Tool(p, "GRAPH", ToolCommand.Graph,
                     "Show the stack's render graph where the code is: its passes in order, the data they share, and who reads and writes what")),
+                new Custom(p => Tool(p, "SPIR-V", ToolCommand.Spirv,
+                    "Open what the stack compiled into: every stage's SPIR-V, disassembled, in a read-only tab that follows each good compile")),
                 new Custom(p => TrianglesButton = Tool(p, "TRIANGLES", ToolCommand.Triangles,
                     "Outline every triangle of the preview's mesh, where the vertex stage put it (not for pools yet)")),
                 new Custom(p => UvButton = Tool(p, "UV", ToolCommand.Uv,

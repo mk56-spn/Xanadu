@@ -9,7 +9,7 @@ using Rect2 = Xanadu.Core.Maths.Rect2;
 namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>One tab as the strip shows it.</summary>
-internal readonly record struct TabLook(string Label, bool Dirty, bool ReadOnly, bool Closes);
+internal readonly record struct TabLook(string Label, bool Dirty, bool ReadOnly, bool Closes, bool Generated = false);
 
 /// <summary>A question over the code that has to be answered before going on.</summary>
 internal sealed record EditorQuestion(string Title, string Message, string Yes, Action OnYes);
@@ -115,7 +115,7 @@ internal sealed class EditorTabs : IDisposable
 
     public void Draw(IReadOnlyList<TabLook> tabs, int open)
     {
-        string shown = $"{open}|{Splits}|" + string.Join("|", tabs.Select(tab => $"{tab.Label}:{tab.Dirty}:{tab.ReadOnly}:{tab.Closes}"));
+        string shown = $"{open}|{Splits}|" + string.Join("|", tabs.Select(tab => $"{tab.Label}:{tab.Dirty}:{tab.ReadOnly}:{tab.Closes}:{tab.Generated}"));
         if (shown == _shown)
             return;
         _shown = shown;
@@ -133,8 +133,10 @@ internal sealed class EditorTabs : IDisposable
                 _strip.Button("×", UiType.Small).Quiet().Size(Cross, Height).Tooltip("Close this tab").With(Command(TabCommand.Close, i));
         }
 
-        bool readOnly = open >= 0 && open < tabs.Count && tabs[open].ReadOnly;
-        _strip.Text(readOnly ? "read-only library · type to unlock" : "", UiType.Small, align: TextAlign.Right).DimText().Grow().Fit();
+        TabLook? on = open >= 0 && open < tabs.Count ? tabs[open] : null;
+        string note = on is { Generated: true } ? "read-only · from the last good compile"
+            : on is { ReadOnly: true } ? "read-only library · type to unlock" : "";
+        _strip.Text(note, UiType.Small, align: TextAlign.Right).DimText().Grow().Fit();
         if (_alone && Splits)
             _strip.Button("SPLIT", UiType.Small).Quiet().Height(Height).Tooltip("Another view of the code beside this one (Ctrl+\\)")
                 .With(Command(TabCommand.Split));

@@ -410,6 +410,12 @@ declaration: passes need a source place from the plan) and with the GRAPH board;
 (a long list pushes the problems down); stack kind tags (`DrawsImages`, `ComputeOnly`, `Hosted` from
 `BuildBuffer.Host`) on a stack entity, waiting on stacks becoming entities (stage A, left).
 
+**SPIR-V view** (seen 11-30, `--open=Lab/flood_rounds --spirv`): the header's SPIR-V button opens a read-only tab
+(`Tab.Generated`) with every stage of the last good compile disassembled (`Slang/SpirvText.cs`: SPIRV-Tools through
+the `glslang_disassembleSPIRVWithResult` export of the glslang library Slang already ships), each under a banner
+naming its pass and stage, re-indented to steps of four; it follows each good compile while open. Still coloured as
+Slang; a SPIR-V colouring and links from `OpName`s / `OpLine`s back to the source are the obvious next bits.
+
 **Noticed, not from this work:** at frame 200 of a `--shot` run, `Learn/tour_clips` shows no clip rows and
 `Lab/fountain` no particles, in the tool before these changes too.
 

@@ -57,19 +57,22 @@ internal static class SlangNative
             return IntPtr.Zero;
         string file = OperatingSystem.IsWindows() ? "slang-compiler.dll"
             : OperatingSystem.IsMacOS() ? "libslang-compiler.dylib" : "libslang-compiler.so";
-        string os = OperatingSystem.IsWindows() ? "win" : OperatingSystem.IsMacOS() ? "osx" : "linux";
-        string arch = RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant();
-        foreach (string candidate in new[]
-                 {
-                     Path.Combine(AppContext.BaseDirectory, "runtimes", $"{os}-{arch}", "native", file),
-                     Path.Combine(AppContext.BaseDirectory, file),
-                 })
+        foreach (string folder in Folders())
         {
-            if (NativeLibrary.TryLoad(candidate, out IntPtr handle))
+            if (NativeLibrary.TryLoad(Path.Combine(folder, file), out IntPtr handle))
                 return handle;
         }
 
         return IntPtr.Zero;
+    }
+
+    /// <summary>Where Slangc.NET's package puts Slang's native libraries, most likely first.</summary>
+    public static IEnumerable<string> Folders()
+    {
+        string os = OperatingSystem.IsWindows() ? "win" : OperatingSystem.IsMacOS() ? "osx" : "linux";
+        string arch = RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant();
+        yield return Path.Combine(AppContext.BaseDirectory, "runtimes", $"{os}-{arch}", "native");
+        yield return AppContext.BaseDirectory;
     }
 
     /// <summary>Makes the session now if it isn't there, so the first compile doesn't wait for it.</summary>

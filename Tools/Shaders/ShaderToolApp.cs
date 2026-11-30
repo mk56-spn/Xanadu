@@ -19,7 +19,7 @@ using Xanadu.Ui.Systems.Ui;
 namespace Xanadu.Tools.Shaders;
 
 /// <summary>What the tool's own buttons ask.</summary>
-internal enum ToolCommand { Explorer, Resources, Browse, Graph, Triangles, Uv, Revert, Save }
+internal enum ToolCommand { Explorer, Resources, Browse, Graph, Spirv, Triangles, Uv, Revert, Save }
 
 /// <summary>
 /// The shader IDE: the editor's shell (<see cref="Shell"/>) with the explorer of every folder and stack on the left
@@ -151,6 +151,9 @@ internal sealed class ShaderToolApp : HostApp
                 return;
             case ToolCommand.Graph:
                 _code.ShowsGraph = Flip(ref _showGraph, _ui.GraphButton);
+                break;
+            case ToolCommand.Spirv:
+                _code.ShowSpirv();
                 break;
             case ToolCommand.Triangles:
                 Flip(ref _showTriangles, _ui.TrianglesButton);
