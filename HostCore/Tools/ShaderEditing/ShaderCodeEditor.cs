@@ -129,7 +129,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         _timeline.Released += Focus;
         _chrome = new EditorChrome(entities, slots.Bar, slots.Divider, _problemsNode, _guideNode);
         _chrome.Help = [.. _view.Help, .. _chrome.Help];
-        _tuning = new EditorTuning(_tuningNode, _view.Provided.Select(value => value.Name).Append(SlangShaders.ClockOverride).Append(ProbeNodes.Window));
+        _tuning = new EditorTuning(_tuningNode, _view.Provided.Select(value => value.Name).Append(SlangShaders.ClockOverride).Append(ProbeNodes.Window).Append(ShapeSites.Canvas));
         _typeNames = [.. SlangSyntax.BuiltInTypes, .. hints.Types, .. hints.Aliases, .. _view.Types];
         _shapeCosts = hints.Costs;
         _drag = new DragPreview(_view, _tuning, () => _handles!.Lift(Main.Buffer.Text), ComposedWith);
@@ -175,6 +175,16 @@ internal sealed partial class ShaderCodeEditor : IDisposable
 
     /// <summary>A stack's files as they are now, by name.</summary>
     public List<StackFile> Files => [.. _files.Select(file => new StackFile(file.File ?? "shade.slang", file.Buffer.Text))];
+
+    /// <summary><see cref="Files"/> with the open file's shapes marked for the GPU to report (<see cref="ShapeSites"/>).</summary>
+    private List<StackFile> SitedFiles() =>
+        [.. _files.Select(file => new StackFile(file.File ?? "shade.slang", file == Main ? _handles.Sited(file.Buffer.Text) : file.Buffer.Text))];
+
+    /// <summary>The source a compile would read with <paramref name="text"/> in place of the open file's.</summary>
+    private string ComposedWith(string text) =>
+        _stack is null
+            ? text
+            : ShaderStack.Compose(_stack, [.. _files.Select(file => new StackFile(file.File!, file == Main ? text : file.Buffer.Text))]);
 
     /// <summary>Changes with every edit of the shader's text, and every file added, renamed or removed.</summary>
     public int Version
@@ -279,7 +289,8 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         laps.Lap("editor: layout, graph");
         _camera.Follow(_preview);
         _view.UseCamera(_camera.Camera(_preview));
-        _handles.Follow(_preview, _camera.View, Focused.OnMain && SquareShown ? Main.Buffer : null, Main.History, Focus);
+        _handles.Follow(_preview, _camera.View, Focused.OnMain && SquareShown ? Main.Buffer : null, Main.History, Focus, _view.Material?.Reports);
+        _view.UseProbe(ShapeSites.Canvas, new Vector4(_preview.Size, 0, 0));
         laps.Lap("editor: shape handles");
         if (!asking)
             Point();
@@ -310,7 +321,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         _timeline.Advance(delta, _view.TakesClock ? null : _view.Run?.Clock.Time ?? time);
         (float seconds, float beats) = _timeline.Clock;
         _view.UseClock(seconds, beats);
-        _view.UseProbeWindow(_column.ProbeWindow);
+        _view.UseProbe(ProbeNodes.Window, _column.ProbeWindow);
 
         // The pointer counts only over the preview; elsewhere the shader keeps where it last was (the middle at first).
         PointerAt at = _slots.Preview.Entity.TryGetComponent(out PointerAt found) ? found : default;

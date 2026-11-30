@@ -11,12 +11,15 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// <summary>
 /// The code's shapes as handles over the preview (<see cref="SlangHandles"/>): the shape the
 /// caret is in shows its own (size, radius, corner, points, and a move square, a turn arm and a
-/// scale square) with its outline; every shape the CPU can place is somewhere to press, which puts
+/// scale square) with its outline; every shape placed is somewhere to press, which puts
 /// the caret on it and drags it. A drag writes into the code (a literal, or a step or argument
 /// it adds) or into a tuned value, whole pixels, the drag one undo step. The handles are UI grips
 /// on a layer of their own over the preview, on a frame that follows the preview's box, shown through the preview's
 /// pan and zoom (<see cref="PanZoom"/>) as the shader is.
-/// The code is read again only when the text, the preview's size, a tuned value or the library
+/// A shape is placed where the GPU drew it (<see cref="ShapeSites"/>: the compile marks each one, its first run's placement
+/// reported back; of a shape drawn in several places, the last), else where the CPU works it out; while a handle is held
+/// the CPU leads where it can, the reports being frames late.
+/// The code is read again only when the text, the preview's size, a tuned value, the reports or the library
 /// changes, and the grips placed again only then, when the selected shape changes or the view moves.
 /// </summary>
 internal sealed class PreviewHandles
@@ -44,6 +47,7 @@ internal sealed class PreviewHandles
     /// <summary>The shapes as last read, and what they were read from.</summary>
     private List<ChainHandles> _shapes = [];
     private (TextBuffer? Buffer, int Text, Vector2 Canvas, int Tuning, SlangHandleTags Tags)? _read;
+    private Dictionary<int, List<SitedShape>> _reported = [];
     private ChainHandles? _selected;
     private bool _placed;
 
@@ -85,8 +89,10 @@ internal sealed class PreviewHandles
     /// Each frame: the shapes in <paramref name="buffer"/> (the shader's own text; null hides them)
     /// and their grips on <paramref name="preview"/>, seen through <paramref name="view"/>. <paramref name="done"/> runs when a drag ends.
     /// </summary>
-    public void Follow(Rect2 preview, PanZoom view, TextBuffer? buffer, TextHistory history, Action done)
+    /// <paramref name="reports"/> are the shown material's, where the shape sites come back.
+    public void Follow(Rect2 preview, PanZoom view, TextBuffer? buffer, TextHistory history, Action done, IReadOnlyDictionary<string, byte[]>? reports)
     {
+        bool reread = Reported(reports);
         if (view.Pan != _view.Pan || view.Zoom != _view.Zoom)
             (_view, _placed) = (view, false);
 
@@ -104,7 +110,7 @@ internal sealed class PreviewHandles
         }
 
         var read = (buffer, buffer?.Version ?? -1, Canvas, _tuning.Version, Tags);
-        if (_read != read)
+        if (_read != read || reread)
         {
             _read = read;
             _shapes = Read(buffer);
@@ -130,18 +136,42 @@ internal sealed class PreviewHandles
         _switches.Show(selected?.Chain, buffer, history, done);
     }
 
-    /// <summary><paramref name="text"/> with its draggable numbers as uniforms.</summary>
-    public SlangDragLift Lift(string text) => SlangDragLift.Of(text, Tags, _parameterNames, _tuning.Values);
+    /// <summary><paramref name="text"/> with its draggable numbers as uniforms, its shapes marked as a compile marks them.</summary>
+    public SlangDragLift Lift(string text)
+    {
+        SlangDragLift lifted = SlangDragLift.Of(text, Tags, _parameterNames, _tuning.Values);
+        return lifted with { Text = Sited(lifted.Text) };
+    }
 
-    /// <summary>Every shape in the text the CPU can place, with its handles.</summary>
+    /// <summary><paramref name="text"/> with each shape marked to report where the GPU put it.</summary>
+    public string Sited(string text) => ShapeSites.Sited(text, Tags);
+
+    /// <summary>Takes the latest shape sites from <paramref name="reports"/>; true when they moved.</summary>
+    private bool Reported(IReadOnlyDictionary<string, byte[]>? reports)
+    {
+        Dictionary<int, List<SitedShape>> reported = reports?.TryGetValue(ShapeSites.List, out byte[]? bytes) == true && bytes is not null
+            ? ShapeSites.Read(bytes)
+            : [];
+        if (reported.Count == _reported.Count
+            && reported.All(site => _reported.TryGetValue(site.Key, out List<SitedShape>? had) && had.SequenceEqual(site.Value)))
+            return false;
+        _reported = reported;
+        return true;
+    }
+
+    /// <summary>Every shape in the text the GPU reported or the CPU can place, with its handles.</summary>
     private List<ChainHandles> Read(TextBuffer? buffer)
     {
         if (buffer is null)
             return [];
         var shapes = new List<ChainHandles>();
-        foreach (ShapeChain chain in SlangShapeChains.Find(buffer.Text, Tags, _tuning.Values))
+        List<ShapeChain> chains = SlangShapeChains.Find(buffer.Text, Tags, _tuning.Values);
+        for (int site = 0; site < chains.Count; site++)
         {
-            if (SlangHandles.Of(chain, Tags, _parameterNames, Canvas) is { } shape)
+            SitedShape? drawn = _reported.TryGetValue(site, out List<SitedShape>? instances) ? instances[^1] : null;
+            if (_drag is not null && drawn is { } held && ShapePlacement.FirstRun(chains[site], Canvas) is { } predicted)
+                drawn = held with { Run = predicted };
+            if (SlangHandles.Of(chains[site], Tags, _parameterNames, Canvas, drawn) is { } shape)
                 shapes.Add(shape);
         }
 

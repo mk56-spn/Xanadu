@@ -175,7 +175,7 @@ internal sealed class EffectPreview : IEditorPreview
         CompiledShader compiled;
         try
         {
-            string instrumented = watched + $"\nuniform float4 {ProbeNodes.Window};\n";
+            string instrumented = watched + $"\nuniform float4 {ProbeNodes.Window};\nuniform float4 {ShapeSites.Canvas};\n";
             compiled = SlangShaders.CompileEffectBody(Label, instrumented);
             source = instrumented;
         }
@@ -334,10 +334,10 @@ internal sealed class EffectPreview : IEditorPreview
     private static int TextSize(Rect2 area) =>
         (int)Math.Clamp(Math.Min(area.Size.Y / 3, area.Size.X * 1.6f / Math.Max(1, Text!.Length)), 12, 160);
 
-    /// <summary>The window the probes sample, set on the material each frame.</summary>
-    private Vector4 _probeWindow;
+    /// <summary>What the instrumenting reads (the probes' window, the shape sites' canvas), set on the material each frame.</summary>
+    private readonly Dictionary<string, Vector4> _probes = [];
 
-    public void UseProbeWindow(Vector4 window) => _probeWindow = window;
+    public void UseProbe(string uniform, Vector4 value) => _probes[uniform] = value;
 
     /// <summary>The camera, set on the material and the overlays each frame.</summary>
     private Vector4 _camera = new(0, 0, 1, 0);
@@ -354,7 +354,7 @@ internal sealed class EffectPreview : IEditorPreview
         if (_material is not null)
         {
             tuning.Apply(_material);
-            _material.Set(ProbeNodes.Window, _probeWindow);
+            foreach ((string uniform, Vector4 value) in _probes) _material.Set(uniform, value);
             _material.Set(PreviewCamera.Uniform, _camera);
         }
 

@@ -45,6 +45,9 @@ public static class ShapePlacement
     public static Similarity? AfterFirstRun(ShapeChain chain, Vector2 canvas) =>
         Outer(chain, canvas) is { } outer && Runs(chain.Steps, FirstRunEnd(chain), canvas) is { } runs ? outer.After(runs) : null;
 
+    /// <summary>The first run alone: what its steps do to the shape, in the space it is placed in; null when a value is unknown.</summary>
+    public static Similarity? FirstRun(ShapeChain chain, Vector2 canvas) => Runs(chain.Steps.GetRange(0, FirstRunEnd(chain)), 0, canvas);
+
     /// <summary>The steps straight after the constructor that place it, before any wraps it: the ones handles write.</summary>
     public static int FirstRunEnd(ShapeChain chain)
     {

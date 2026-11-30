@@ -828,6 +828,22 @@ when it reads none) and using that count for `StorageBuffers` on all graphics st
 `SlangShaders.Draws.cs`). Verified on `Lab/bvh_sparks`, `Lab/fountain`, `Lab/swarm` and `Lab/TextParticles`.
 `Learn/tour_clips` showing no clip rows was the dead timeline above.
 
+**Stage K, K1 slice 1 (11-30): the GPU says where a shape is.** The IDE's compile marks the open file's shape chains
+at the end of each first run of placement steps with `.xanaduShapeSite(n)` (`Slang/ShapeSites.cs`, n = place in
+`SlangShapeChains.Find`; the drag's lifted variant is marked the same way). With `uniform float4 xanaduShapeCanvas`
+(the preview's size, set each frame through `IEditorPreview.UseProbe`, which also carries the probe window now), a
+generated `[Pass]` runs the stack's `shade` at an 8×8 grid of pixels with `probingShapes` on (`xanadu.shape`); each
+marked shape drawn records its placement and the pixel's place on the canvas it was drawn on, into the `[Reported]`
+`xanaduShapeSites`. `ShapeSites.Read` gives each site its instances (a `xanadu.steps` panel or a loop iteration each);
+`PreviewHandles` places a chain by its last instance (a split's last panel) composed with the CPU's after-first-run
+steps, falls back to `ShapePlacement` where nothing reported, and lets the CPU predict the first run while a grip is held.
+What the marks break compiles unmarked (and a real problem is reworded at its real columns by that second compile).
+Fixed by it, by eye: `time`-driven placements (`moved(float2(sin(time) * 200, …))`, glow_badge's star),
+`anchored(anchor.bottom)`, and panel stacks (fire's base glow at `panel.canvas.size.y * 0.4`, in the last panel).
+**Left in K1:** GPU picking (a pick pass at the pointer, Alt+click cycling); the live instance nearest the pointer with
+the others as ghost outlines; `[Draw]` shades, `deform` and item copies (only the stack's own `shade` is run); shapes
+in other files of a stack; reporting tagged parameters (sizes still come from literals).
+
 ## Task list (added by the user, not yet planned into stages)
 
 - **Un-hardcode the colours.** The IDE's own colours (syntax, chrome, explorer tints, file roles, lanes) come from

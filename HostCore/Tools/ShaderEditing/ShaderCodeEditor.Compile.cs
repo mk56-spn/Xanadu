@@ -19,7 +19,7 @@ internal sealed partial class ShaderCodeEditor
         int version = Version;
         (string joined, List<Placed> places) = Joined();
         string? stack = _stack;
-        List<StackFile> files = Files;
+        List<StackFile> files = Files, sited = SitedFiles();
 
         if (!_everCompiled)
             (_status, _statusColour) = ("compiling…", UiRole.TextMuted);
@@ -38,7 +38,12 @@ internal sealed partial class ShaderCodeEditor
                 // Composing checks the stack's shape (each entry once, the files named plainly), worded as Slang's errors are.
                 if (stack is not null)
                     source = ShaderStack.Compose(stack, files);
-                var build = (PreviewBuild?)view.Compile(source);
+                // The open file's shapes marked, so the GPU reports where it put them; what the marks break (or a
+                // problem of the code's own, worded at its real columns) compiles unmarked.
+                string marked = stack is null ? sited[0].Text : ShaderStack.Compose(stack, sited);
+                PreviewBuild? build;
+                try { build = (PreviewBuild?)view.Compile(marked); }
+                catch (Exception) when (marked != source) { build = (PreviewBuild?)view.Compile(source); }
                 return new Compiled(version, source, places, build, null, clock.ElapsedMilliseconds, SlangShaders.SlangMilliseconds, lint.Result);
             }
             catch (Exception exception)
@@ -127,12 +132,6 @@ internal sealed partial class ShaderCodeEditor
 
     /// <summary>Set while a stack just opened is still compiling.</summary>
     private bool _loading = true;
-
-    /// <summary>The source a compile would read with <paramref name="text"/> in place of the open file's.</summary>
-    private string ComposedWith(string text) =>
-        _stack is null
-            ? text
-            : ShaderStack.Compose(_stack, [.. _files.Select(file => new StackFile(file.File!, file == Main ? text : file.Buffer.Text))]);
 
     private void Finish()
     {

@@ -55,10 +55,10 @@ internal interface IEditorPreview : IDisposable
     void UseClock(float seconds, float beats) { }
 
     /// <summary>
-    /// Every frame: the window the graph's probe nodes sample (<c>Slang.ProbeNodes</c>): from, span in seconds, beats a
-    /// second. A preview that probes declares the window in what it compiles and sets it on its material.
+    /// Every frame: a value the IDE's instrumenting reads (<c>Slang.ProbeNodes.Window</c>, <c>Slang.ShapeSites.Canvas</c>).
+    /// A preview that instruments declares it in what it compiles and sets it on its material.
     /// </summary>
-    void UseProbeWindow(Vector4 window) { }
+    void UseProbe(string uniform, Vector4 value) { }
 
     /// <summary>
     /// What stops the shown code running, found while it runs rather than when it compiled (a graph whose values make

@@ -399,7 +399,40 @@ public extension<P : IPlaced> P
 
     /// A copy moved by a point of the quad: anchor.topLeft, anchor.right, … or any fraction of its size from the centre.
     public P anchored(float2 place) { P r = this; r.anchor(place); return r; }
+
+    /// Itself, as shape number `site` of the code placed it: it reports its placement to a shape probe here
+    /// (Slang/ShapeSites.cs), so the shader IDE's handles sit where the GPU put it.
+    /// @hidden
+    public P xanaduShapeSite(uint site)
+    {
+        if (probingShapes && probedShapeCount < PROBED_SHAPES)
+        {
+            Placement at = placement;
+            probedShapes[probedShapeCount * 2] = float4(float(site), at.angle, at.scale, 0.0);
+            probedShapes[probedShapeCount * 2 + 1] = float4(at.offset, shading.canvas.centred);
+            probedShapeCount++;
+        }
+        return this;
+    }
 }
+
+// The shape probe's side (Slang/ShapeSites.cs). The IDE's compile marks the end of each shape's first run of
+// placement steps with `.xanaduShapeSite(n)`; a generated pass turns `probingShapes` on, runs the shade at a grid of
+// pixels, and copies what each saw out: two float4 a shape drawn, (site, angle, scale, 0) and (offset, where the
+// pixel is on the canvas it was drawn on), which tells a panel (xanadu.steps) from the whole.
+
+/// Whether a shape probe is running the stack's shade now.
+/// @hidden
+public static bool probingShapes = false;
+
+/// Shapes a probe's pixel has room for, each instance counted.
+/// @hidden
+public static const uint PROBED_SHAPES = 16;
+
+/// @hidden
+public static float4 probedShapes[PROBED_SHAPES * 2];
+/// @hidden
+public static uint probedShapeCount = 0;
 
 // ---- What every shape can do ------------------------------------------------
 

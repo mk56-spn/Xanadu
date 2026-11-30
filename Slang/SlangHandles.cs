@@ -29,10 +29,17 @@ public static class SlangHandles
     /// <summary>How far past the shape's top the turn dot sits, and past its corner the scale square, in pixels.</summary>
     private const float ArmReach = 28, ScaleReach = 20;
 
-    /// <summary>The handles of a chain the CPU can place; null otherwise.</summary>
-    public static ChainHandles? Of(ShapeChain chain, SlangHandleTags tags, Func<string, int, IReadOnlyList<string>> parameterNames, Vector2 canvas)
+    /// <summary>
+    /// The handles of a chain, placed as <paramref name="drawn"/> when the GPU reported it (<see cref="ShapeSites"/>; what
+    /// comes after its first run worked out by the CPU), else by the CPU alone; null when it can't be placed.
+    /// </summary>
+    public static ChainHandles? Of(ShapeChain chain, SlangHandleTags tags, Func<string, int, IReadOnlyList<string>> parameterNames, Vector2 canvas,
+        SitedShape? drawn = null)
     {
-        if (ShapePlacement.Of(chain, canvas) is not { } placement)
+        Similarity? placed = drawn is { } shape
+            ? ShapePlacement.AfterFirstRun(chain, canvas) is { } after ? shape.On(after) : null
+            : ShapePlacement.Of(chain, canvas);
+        if (placed is not { } placement)
             return null;
         IReadOnlyList<HandleTag> own = tags.Of(chain.Shape);
         (Vector2 extent, bool hasExtent) = Extent(chain, own, parameterNames);
