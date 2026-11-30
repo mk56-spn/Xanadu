@@ -56,6 +56,9 @@ public struct UiTreeNode : IComponent
 
     /// <summary>The badges its row was built with, so a change rebuilds the row.</summary>
     public UiTreeBadge[]? Badges;
+
+    /// <summary>Its item's tint: a plain colour fills the row (<see cref="UiTreeItem.Tint"/>).</summary>
+    public Color? Tint;
 }
 
 /// <summary>Marks the arrow button that expands or collapses a node.</summary>

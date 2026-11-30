@@ -115,6 +115,7 @@ public sealed partial class UiBuilder
     /// <summary>Builds the row, or rebuilds it when its arrow or indent no longer fits.</summary>
     private void SyncRow(Entity node, in TreeRow row, in UiTree state, bool moved)
     {
+        node.GetComponent<UiTreeNode>().Tint = row.Item.Tint;
         Entity current = UiTreeControl.Row(node);
         if (!current.IsNull &&
             !moved &&
@@ -189,17 +190,32 @@ public sealed partial class UiBuilder
         End();
     }
 
+    /// <summary>
+    /// A row's label text, bold: a plain-colour tint fills the row (<see cref="TintFill"/>) and its text is the tint
+    /// darkened, so coloured words never sit on grey; a theme role tints the words alone; no tint is the theme's text.
+    /// </summary>
     private static void TintLabel(Entity label, Color? tint)
     {
         if (label.IsNull || !label.HasComponent<TextStyle>())
             return;
-        Color colour = tint ?? UiRole.Text;
+        Color colour = tint is { } plain && !UiPaint.IsPaint(plain) ? plain.Darkened(TintTextDarkening) : tint ?? UiRole.Text;
         ref TextStyle style = ref label.GetComponent<TextStyle>();
-        if (style.Color == colour)
+        if (style.Color == colour && style.Bold)
             return;
         style.Color = colour;
+        style.Bold = true;
         label.AddTag<Dirty>();
     }
+
+    /// <summary>How much darker than its row's fill a tinted row's words are.</summary>
+    private const float TintTextDarkening = 0.72f;
+
+    /// <summary>How much a tinted row's fill lightens while it is selected.</summary>
+    private const float TintPickedLightening = 0.4f;
+
+    /// <summary>A row's fill: its plain-colour tint (lighter while selected), else the raised role, which the theme lights when picked.</summary>
+    public static Color TintFill(Color? tint, bool selected) =>
+        tint is { } plain && !UiPaint.IsPaint(plain) ? selected ? plain.Lightened(TintPickedLightening) : plain : UiRole.Raised;
 
     /// <summary>
     /// The row's indent with a line down from each level's arrow, so a branch can

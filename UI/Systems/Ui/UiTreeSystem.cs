@@ -77,7 +77,7 @@ public sealed class UiTreeSystem : QuerySystem<UiTree>
             }
 
             string id = node.GetComponent<UiTreeNode>().Id;
-            Highlight(UiTreeControl.Label(node), state.Selected == id || state.MultiSelected.Contains(id));
+            Highlight(UiTreeControl.Label(node), state.Selected == id || state.MultiSelected.Contains(id), node.GetComponent<UiTreeNode>().Tint);
         }
     }
 
@@ -94,13 +94,13 @@ public sealed class UiTreeSystem : QuerySystem<UiTree>
         arrow.AddTag<Dirty>();
     }
 
-    private static void Highlight(Entity label, bool selected)
+    private static void Highlight(Entity label, bool selected, Color? tint)
     {
         if (!label.Tags.Has<ButtonVisual>())
             return;
 
-        // A raised row shows the theme's selected colour while picked, on the GPU.
-        UiText.SetFill(label, UiRole.Raised);
+        // A raised row shows the theme's selected colour while picked, on the GPU; a tinted one lightens its own.
+        UiText.SetFill(label, UiBuilder.TintFill(tint, selected));
         if (selected != label.Tags.Has<Picked>())
         {
             if (selected)
