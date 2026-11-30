@@ -47,4 +47,29 @@ public sealed class SlangDeclaredTests
         Assert.That(Globals(declared, look, 0), Is.EqualTo(new[] { 19, 27 }));
         Assert.That(Globals(declared, look, 1), Is.Empty);
     }
+
+    [Test]
+    public void AFieldUsedBareInItsOwnMethodIsAMember()
+    {
+        string[] look =
+        [
+            "struct Ring",
+            "{",
+            "    float radius;",
+            "    float width;",
+            "    float local(float2 p) { return abs(length(p) - radius) - width; }",
+            "    __init(float width) { this.width = width; radius = 1; }",
+            "};",
+            "float radius(float2 p) { return length(p); }",
+        ];
+        SlangDeclared declared = SlangDeclared.Find(look);
+        List<int> Members(int line) =>
+            [.. declared.Mark(line, SlangSyntax.Tokens(look[line], None, None, code: declared)).Where(t => t.Kind == TokenKind.Member).Select(t => t.Start)];
+
+        Assert.That(Members(2), Is.EqualTo(new[] { 10 }));
+        Assert.That(Members(4), Is.EqualTo(new[] { look[4].IndexOf("radius"), look[4].IndexOf("width;") }));
+        // The parameter width is not the field; this.width is a member after a dot anyway; radius bare is the field.
+        Assert.That(Members(5), Is.EqualTo(new[] { look[5].IndexOf(".width") + 1, look[5].IndexOf("radius") }));
+        Assert.That(Members(7), Is.Empty);
+    }
 }

@@ -9,7 +9,8 @@ namespace Xanadu.Slang;
 /// (<c>static const uint CAP</c>, <c>uniform float zoom</c>, <c>Events&lt;Death&gt; deaths</c>).
 /// A global is marked only where it means the global (<see cref="SlangRename"/>'s places of it), so a field or
 /// local of the same name (<c>e.spread</c>, <c>float spread;</c> in a struct) stays what it is. A global of the
-/// stack's other files is marked where this file doesn't declare that name itself.
+/// stack's other files is marked where this file doesn't declare that name itself. A struct's fields are marked as
+/// members where they mean the field, in its own methods too (<c>radius</c> bare inside <c>float local(float2 p)</c>).
 /// Forgiving like <see cref="SlangSyntax"/>: what it can't read is simply left out.
 /// </summary>
 public sealed partial class SlangDeclared
@@ -23,6 +24,9 @@ public sealed partial class SlangDeclared
 
     /// <summary>Where (line, column) a name means one of the globals.</summary>
     private readonly HashSet<(int Line, int Column)> _globalPlaces = [];
+
+    /// <summary>Where (line, column) a name means a field of one of the code's structs.</summary>
+    private readonly HashSet<(int Line, int Column)> _memberPlaces = [];
 
     [GeneratedRegex(@"\b(?:struct|enum|interface)\s+([A-Za-z_]\w*)")]
     private static partial Regex NamedType();
@@ -56,8 +60,10 @@ public sealed partial class SlangDeclared
             found.Types.Add(match.Groups[1].Success ? match.Groups[1].Value : match.Groups[2].Value);
 
         // Each statement straight at the top: what runs from the last ';', '{' or '}' to a ';'.
+        // And each straight inside a struct's body: its fields.
         var declarations = new List<int>();
-        int depth = 0, start = 0;
+        var fields = new List<int>();
+        int depth = 0, start = 0, structAt = -1;
         for (int i = 0; i < source.Length; i++)
         {
             char c = source[i];
@@ -68,8 +74,14 @@ public sealed partial class SlangDeclared
                     found.Globals.Add(source.Substring(start + name, Word().Match(source, start + name).Length));
                     declarations.Add(start + name);
                 }
+                else if (c == ';' && depth == structAt + 1 && structAt >= 0 && Global(source[start..i]) is { } field)
+                    fields.Add(start + field);
 
+                if (c == '{' && structAt < 0 && NamedType().Match(source[start..i]) is { Success: true } type && type.Value.StartsWith("struct"))
+                    structAt = depth;
                 depth = c == '{' ? depth + 1 : c == '}' ? Math.Max(0, depth - 1) : depth;
+                if (c == '}' && depth == structAt)
+                    structAt = -1;
                 start = i + 1;
             }
         }
@@ -80,6 +92,13 @@ public sealed partial class SlangDeclared
             (int line, int column) = names.Place(at);
             foreach ((int Line, int Column) place in SlangRename.Find(names, line, column)?.Places ?? [])
                 found._globalPlaces.Add(place);
+        }
+
+        foreach (int at in fields)
+        {
+            (int line, int column) = names.Place(at);
+            foreach ((int Line, int Column) place in SlangRename.Find(names, line, column)?.Places ?? [(line, column)])
+                found._memberPlaces.Add(place);
         }
 
         if (elsewhere is not null)
@@ -115,13 +134,18 @@ public sealed partial class SlangDeclared
         }
     }
 
-    /// <summary>A line's tokens with each name that means a global marked <see cref="TokenKind.Global"/> (over a namespace of the same name: <c>Field field; field.spread</c>).</summary>
+    /// <summary>
+    /// A line's tokens with each name that means a global marked <see cref="TokenKind.Global"/> (over a namespace of the
+    /// same name: <c>Field field; field.spread</c>), and each bare name that means a struct's field <see cref="TokenKind.Member"/>.
+    /// </summary>
     public List<Token> Mark(int line, List<Token> tokens)
     {
         for (int i = 0; i < tokens.Count; i++)
         {
             if (tokens[i].Kind is TokenKind.Plain or TokenKind.Namespace && _globalPlaces.Contains((line, tokens[i].Start)))
                 tokens[i] = tokens[i] with { Kind = TokenKind.Global };
+            else if (tokens[i].Kind == TokenKind.Plain && _memberPlaces.Contains((line, tokens[i].Start)))
+                tokens[i] = tokens[i] with { Kind = TokenKind.Member };
         }
 
         return tokens;

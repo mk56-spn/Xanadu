@@ -9,7 +9,7 @@ namespace Xanadu.Slang;
 /// inside a function (a local or a parameter) is that function's; one declared
 /// at the top (a uniform, a function, a struct) is the whole file's, except in
 /// functions that declare their own. A field of the code's own struct is its
-/// declaration and every <c>.field</c>. Names the code doesn't declare (the
+/// declaration, every <c>.field</c> and every bare use in the struct's own methods that don't declare their own. Names the code doesn't declare (the
 /// library's, the host's, Slang's) can't be renamed. The same places give a
 /// name's declaration, for going to it.
 /// </summary>
@@ -68,15 +68,19 @@ public static class SlangRename
         List<int> declarations = text.Declarations(name);
         // The block each declaration belongs to: null for the top (a uniform, or a function's or struct's own name).
         SlangNames.Block? Owner(int d) => BlockOf(blocks, d) is { } b && (d > b.Open || Parens(code, b.Start, d) > 0) ? b : null;
-        bool member = SlangNames.MemberAt(code, start) || declarations.Exists(d => Owner(d) is { Struct: true } block && block.Start <= start && start < block.End);
+        // A field is declared straight in a struct, outside its methods; a method's own (a parameter, a local) shadows it there.
+        var fields = declarations.Where(d => Owner(d) is { Struct: true } b && Method(code, b, d) is null).ToList();
+        bool Field(int u) => BlockOf(blocks, u) is { Struct: true } b && fields.Exists(d => Owner(d) == b)
+                             && (Method(code, b, u) is not { } m || !declarations.Exists(d => d >= m.From && d < m.To));
+        bool member = SlangNames.MemberAt(code, start) || Field(start);
 
         List<int> found;
         if (member)
         {
-            // A field: declared in one of the code's structs, used after a dot.
-            if (!declarations.Exists(d => Owner(d) is { Struct: true }))
+            // A field: declared in one of the code's structs, used after a dot or bare in its own methods.
+            if (fields.Count == 0)
                 return null;
-            found = [.. uses.Where(u => u.Member || declarations.Contains(u.Index) && Owner(u.Index) is { Struct: true }).Select(u => u.Index)];
+            found = [.. uses.Where(u => u.Member || Field(u.Index)).Select(u => u.Index)];
         }
         else
         {
@@ -97,6 +101,28 @@ public static class SlangRename
         if (!found.Contains(start))
             return null;
         return (name, found, declarations);
+    }
+
+    /// <summary>The method of a struct's block round an offset, from where its signature starts to past its body; null between them.</summary>
+    private static (int From, int To)? Method(string code, SlangNames.Block block, int index)
+    {
+        int depth = 0, from = block.Open + 1;
+        for (int i = block.Open + 1; i < block.End; i++)
+        {
+            char c = code[i];
+            if (c == '{' && depth++ == 0 && index < from)
+                return null;
+            if (c == '}' && --depth == 0)
+            {
+                if (index >= from && index <= i)
+                    return (from, i + 1);
+                from = i + 1;
+            }
+            else if (c == ';' && depth == 0)
+                from = i + 1;
+        }
+
+        return null;
     }
 
     /// <summary>How many round brackets are open at an offset, counting from a block's start (its parameters).</summary>
