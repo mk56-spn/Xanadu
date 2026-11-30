@@ -122,7 +122,7 @@ internal sealed class WorkspaceExplorer : IDisposable
     {
         FollowRename();
         string filter = _filter.Entity.GetComponent<TextField>().Value.Trim();
-        string shown = $"{places.Count}|{string.Join(',', places.Select(place => place.Path))}|{open}|{openFile}|{string.Join(',', files)}|{string.Join(',', unsaved.Order())}|{filter}";
+        string shown = $"{places.Count}|{string.Join(',', places.Select(place => place.Path))}|{open}|{openFile}|{string.Join(',', files)}|{string.Join(',', unsaved.Order())}|{filter}|{UiThemes.Version}";
         if (shown == _shown)
             return;
         _shown = shown;

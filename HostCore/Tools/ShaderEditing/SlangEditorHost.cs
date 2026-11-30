@@ -35,20 +35,17 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
     /// <summary>Each letter of a colour swizzle (<c>.rgb</c>, <c>.a</c>, <c>.bgra</c>) in its own channel's colour.</summary>
     private static readonly Dictionary<char, Color> Channels = new()
     {
-        ['r'] = new("#ff7a7a"),
-        ['g'] = new("#7fe0a0"),
-        ['b'] = new("#7ab8ff"),
-        ['a'] = new("#c9cfe0"),
+        ['r'] = UiCodeRole.ChannelR,
+        ['g'] = UiCodeRole.ChannelG,
+        ['b'] = UiCodeRole.ChannelB,
+        ['a'] = UiCodeRole.ChannelA,
     };
 
     /// <summary>A loop's index, by how deep the loop is nested (cycling past the last), so nested ones read apart.</summary>
-    private static readonly Color[] LoopIndexes = [new("#ff8fb8"), new("#9fe870"), new("#7fd6e8")];
+    private static readonly Color[] LoopIndexes = [UiCodeRole.LoopIndex1, UiCodeRole.LoopIndex2, UiCodeRole.LoopIndex3];
 
     /// <summary>How much of its colour a name that does nothing keeps, the rest being the background.</summary>
     private const float FadedStrength = 0.4f;
-
-    private static readonly Color ErrorLine = new(0.94f, 0.27f, 0.27f, 0.12f);
-    private static readonly Color WarningLine = new(0.98f, 0.75f, 0.14f, 0.10f);
 
     /// <summary>Each opening bracket's closer, typed for it.</summary>
     private static readonly Dictionary<char, char> Pairs = new() { ['('] = ')', ['['] = ']', ['{'] = '}' };
@@ -248,7 +245,7 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
             if (problem.Line != line + 1)
                 continue;
             decor.Mark = new TextLineMark(
-                problem.Warning ? WarningLine : ErrorLine, problem.Warning ? UiRole.Warn : UiRole.Bad,
+                problem.Warning ? UiCodeRole.WarningLine : UiCodeRole.ErrorLine, problem.Warning ? UiRole.Warn : UiRole.Bad,
                 Math.Max(0, problem.Column - 1), problem.Message);
             break;
         }

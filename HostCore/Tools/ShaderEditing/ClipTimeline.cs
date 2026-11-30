@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
 using Friflo.Engine.ECS;
-using Xanadu.Core.Theme;
 using Xanadu.Core.Timeline;
 using Xanadu.Slang;
 using Xanadu.Ui.Ecs.Ui;
@@ -44,11 +43,6 @@ internal sealed class ClipTimeline : IDisposable
 
     /// <summary>The height it wants for the clips it has: every one shown, up to <see cref="MaxRows"/>.</summary>
     public float Height => RulerHeight + Rows * RowHeight + 6;
-
-    private static readonly Color[] LaneColours =
-    [
-        Palette.Gold, Palette.Pink, Palette.Cyan, Palette.Lime, Palette.Violet, Palette.Rose,
-    ];
 
     private static readonly Color Back = UiRole.Inset;
     private static readonly Color RulerBack = UiRole.Surface;
@@ -297,7 +291,7 @@ internal sealed class ClipTimeline : IDisposable
         for (int lane = lanes.First; lane < Math.Min(_clips.Count, lanes.First + Rows); lane++)
         {
             SlangClip clip = _clips[lane];
-            Color colour = LaneColours[lane % LaneColours.Length];
+            Color colour = UiPaint.Category(lane);
             Rect2 row = lanes.Row(lane);
             row = new Rect2(row.Position.X, row.Position.Y - lanes.ScrollY, row.Size.X, row.Size.Y);
             var label = new Rect2(_area.Position.X + 8, row.Position.Y, LabelWidth - 12, RowHeight);

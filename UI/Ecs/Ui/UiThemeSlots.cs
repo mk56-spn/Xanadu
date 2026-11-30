@@ -76,6 +76,15 @@ public static class UiThemeSlots
         new(Slot.CodeAttribute, UiThemeGroup.Code, "Attribute"),
         new(Slot.CodeLibraryAttribute, UiThemeGroup.Code, "Library attribute"),
         new(Slot.CodeComment, UiThemeGroup.Code, "Comment"),
+        new(Slot.CodeChannelR, UiThemeGroup.Code, "Swizzle r"),
+        new(Slot.CodeChannelG, UiThemeGroup.Code, "Swizzle g"),
+        new(Slot.CodeChannelB, UiThemeGroup.Code, "Swizzle b"),
+        new(Slot.CodeChannelA, UiThemeGroup.Code, "Swizzle a"),
+        new(Slot.CodeLoopIndex1, UiThemeGroup.Code, "Loop index"),
+        new(Slot.CodeLoopIndex2, UiThemeGroup.Code, "Loop index, nested"),
+        new(Slot.CodeLoopIndex3, UiThemeGroup.Code, "Loop index, nested twice"),
+        new(Slot.CodeErrorLine, UiThemeGroup.Code, "Error line"),
+        new(Slot.CodeWarningLine, UiThemeGroup.Code, "Warning line"),
 
         .. Categories(),
     ];
@@ -138,7 +147,7 @@ public static class UiThemeSlots
         Slot.EdgeSubtle => theme with { EdgeSubtle = colour },
         Slot.GridLine => theme with { GridLine = colour },
         Slot.Field => theme with { Field = colour },
-        >= Slot.CodeBackground and <= Slot.CodeMember => theme with { Code = WithCode(theme.Code, slot, colour) },
+        >= Slot.CodeBackground and <= Slot.CodeWarningLine => theme with { Code = WithCode(theme.Code, slot, colour) },
         >= Slot.Category0 and < Slot.CategoryTone0 => theme with { Categories = WithCategory(theme.Categories, slot - Slot.Category0, colour) },
         _ => throw new ArgumentException($"{slot} can't be set on its own", nameof(slot)),
     };
@@ -183,6 +192,15 @@ public static class UiThemeSlots
         Slot.CodeComment => code with { Comment = colour },
         Slot.CodeLibraryConstant => code with { LibraryConstant = colour },
         Slot.CodeGlobal => code with { Global = colour },
-        _ => code with { Member = colour },
+        Slot.CodeMember => code with { Member = colour },
+        Slot.CodeChannelR => code with { ChannelR = colour },
+        Slot.CodeChannelG => code with { ChannelG = colour },
+        Slot.CodeChannelB => code with { ChannelB = colour },
+        Slot.CodeChannelA => code with { ChannelA = colour },
+        Slot.CodeLoopIndex1 => code with { LoopIndex1 = colour },
+        Slot.CodeLoopIndex2 => code with { LoopIndex2 = colour },
+        Slot.CodeLoopIndex3 => code with { LoopIndex3 = colour },
+        Slot.CodeErrorLine => code with { ErrorLine = colour },
+        _ => code with { WarningLine = colour },
     };
 }

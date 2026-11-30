@@ -55,11 +55,26 @@ public sealed record UiCodeColours
     /// <summary>A field after a dot: tinted off the plain text, quieter than a call.</summary>
     public Color Member { get; init; } = new("#a6c4dc");
 
+    /// <summary>A colour swizzle's letters (<c>.rgb</c>, <c>.a</c>), each in its channel's colour.</summary>
+    public Color ChannelR { get; init; } = new("#ff7a7a");
+    public Color ChannelG { get; init; } = new("#7fe0a0");
+    public Color ChannelB { get; init; } = new("#7ab8ff");
+    public Color ChannelA { get; init; } = new("#c9cfe0");
+
+    /// <summary>A loop's index by how deep the loop is nested (cycling past the third), so nested ones read apart.</summary>
+    public Color LoopIndex1 { get; init; } = new("#ff8fb8");
+    public Color LoopIndex2 { get; init; } = new("#9fe870");
+    public Color LoopIndex3 { get; init; } = new("#7fd6e8");
+
+    /// <summary>A line holding a problem: an error's, a warning's.</summary>
+    public Color ErrorLine { get; init; } = new(0.94f, 0.27f, 0.27f, 0.12f);
+    public Color WarningLine { get; init; } = new(0.98f, 0.75f, 0.14f, 0.10f);
+
     /// <summary>The colours in the GPU table's order, from <see cref="UiPaint.Slot.CodeBackground"/>.</summary>
     internal Color[] InOrder() =>
     [
         Background, Gutter, Box, Inlay, InlayPill, CaretLine, Selection, SwatchRing, IndentGuide, StrayIndent, OpenChevron,
         Plain, Keyword, Type, Type2, Type3, Type4, LibraryType, OwnType, Namespace, Function, Number, String, Attribute,
-        LibraryAttribute, Comment, LibraryConstant, Global, Member,
+        LibraryAttribute, Comment, LibraryConstant, Global, Member, ChannelR, ChannelG, ChannelB, ChannelA, LoopIndex1, LoopIndex2, LoopIndex3, ErrorLine, WarningLine,
     ];
 }

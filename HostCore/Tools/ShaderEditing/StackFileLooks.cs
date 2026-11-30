@@ -1,4 +1,3 @@
-using Xanadu.Core.Theme;
 using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Slang;
 using Color = Xanadu.Core.Maths.Color;
@@ -21,6 +20,6 @@ internal static class StackFileLooks
         _ => 6,
     };
 
-    /// <summary>A role's colour.</summary>
-    public static Color Colour(StackRole? role) => UiThemes.Tools.Category(Category(role));
+    /// <summary>A role's colour in the tools' theme as it looks now (LOOK may have changed it; <see cref="UiThemes.Version"/> counts that).</summary>
+    public static Color Colour(StackRole? role) => UiThemes.Default.Category(Category(role));
 }

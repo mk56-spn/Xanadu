@@ -638,8 +638,11 @@ clip rows was the dead timeline above.
   Dark, Frost) plus any colour set by hand (`UiThemeSlots`), worn by the tools' theme row (`UiThemes.Restyle`, the
   GPU paint table sent again) and kept in `user://look.xlk` (`LookBinary`, `Storage/Settings/LookSettings`).
   `XANADU_LOOK=<interface>|<code>` wears presets for one run, `XANADU_LOOK_OPEN=<row>` opens the window (shots).
-  Still constants, so they don't follow it: the explorer's file-role tints (`StackFileLooks`), lanes and channels
-  above, and the level editor's `SceneUi` / `Palette` chrome.
+  Since 11-30 the IDE's last literals follow it too: swizzle channels, loop indexes and the error / warning line tints
+  are code slots (`UiCodeColours.ChannelR`…`WarningLine`, listed in LOOK), CLIPS lanes take the theme's categories
+  (`UiPaint.Category`), and the explorer's file tints read the live theme (`UiThemes.Default`, rebuilt on
+  `UiThemes.Version`). Still constants: the motion probe lanes (`ProbeLanes`, the panel is off) and the level editor's
+  `SceneUi` / `Palette` chrome.
 - **Hovering a stack in the explorer tree shows its cached image** (the grid's still / thumbnail) when it is an
   image (drawing) shader. **Built 11-30:** a stack row's tooltip is its path under a picture of the grid's thumbnail (the still's
   texture for a Lab stack, the live material otherwise): `UiTooltipPicture` (UI library, a link to the entity whose

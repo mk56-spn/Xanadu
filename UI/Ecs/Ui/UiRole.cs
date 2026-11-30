@@ -68,4 +68,13 @@ public static class UiCodeRole
     public static readonly Color LibraryConstant = UiPaint.Role(UiPaint.Slot.CodeLibraryConstant);
     public static readonly Color Global = UiPaint.Role(UiPaint.Slot.CodeGlobal);
     public static readonly Color Member = UiPaint.Role(UiPaint.Slot.CodeMember);
+    public static readonly Color ChannelR = UiPaint.Role(UiPaint.Slot.CodeChannelR);
+    public static readonly Color ChannelG = UiPaint.Role(UiPaint.Slot.CodeChannelG);
+    public static readonly Color ChannelB = UiPaint.Role(UiPaint.Slot.CodeChannelB);
+    public static readonly Color ChannelA = UiPaint.Role(UiPaint.Slot.CodeChannelA);
+    public static readonly Color LoopIndex1 = UiPaint.Role(UiPaint.Slot.CodeLoopIndex1);
+    public static readonly Color LoopIndex2 = UiPaint.Role(UiPaint.Slot.CodeLoopIndex2);
+    public static readonly Color LoopIndex3 = UiPaint.Role(UiPaint.Slot.CodeLoopIndex3);
+    public static readonly Color ErrorLine = UiPaint.Role(UiPaint.Slot.CodeErrorLine);
+    public static readonly Color WarningLine = UiPaint.Role(UiPaint.Slot.CodeWarningLine);
 }
