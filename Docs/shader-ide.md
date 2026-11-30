@@ -312,7 +312,7 @@ unified view is a scene those stacks live in, seen and edited together.
 
 - **The scene is a sandbox Xif** (decided 11-30): a small Xif saved with the stack, the way a fixture is, holding the
   items that use it and their neighbours. Not the real levels yet.
-- **The square becomes a viewport onto it**, drawn through `XifDrawer` (already on the graph); the quad stays the
+- **The square becomes a viewport onto it**, drawn the way the game draws Xifs (on the graph, `XifBatch`); the quad stays the
   default for a stack with no sandbox.
 - **Selection crosses over:** a node picked in the viewport opens its stack in the code and its modules' values in
   the INSPECTOR; the explorer gets the scene tree as a second root.
