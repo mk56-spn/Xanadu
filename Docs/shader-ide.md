@@ -320,10 +320,10 @@ unified view is a scene those stacks live in, seen and edited together.
   between stacks, from the plans the renderer already makes (`StackGraph` per material, `SharedUse`).
 - **Later, the other way round:** the Xif / level editor docks the same IDE panels (D5: the IDE is a library).
 
-**Open: which is senior, the Xif or the render graph.** The user leans Xif ("the senior here"), with the graph the
-more powerful one. A framing to judge it by, not decided: the Xif is senior as the *document* (what exists, where,
-what it carries: the thing saved and opened), the graph as the *engine* (how any of it reaches the GPU, which a Xif
-node only names a stack for). Seen that way the sandbox Xif is the root of a workspace and the IDE is a lens on it.
+**Settled 11-30: the Xif is the document, the graph is the engine.** In the user's words, the graph is "GPU programs
+you can attach to a Xif". The Xif holds what exists, where, and what it carries, and is what is saved and opened; a
+stack is a program a Xif node runs on the GPU, however much it does there. The sandbox Xif is the root of a
+workspace; the IDE is a lens on it.
 
 ## Stages
 
