@@ -388,11 +388,12 @@ and F are the payoff. G unlocks the engine stacks. H and I make it an editor you
 - Presses (explorer rows and menus, tabs, problem rows, SPLIT/CLOSE) are on the standard `UiCommand` path but were
   never clicked through by eye; the visual-test harness only drives game scenes.
 
-**Stage B, started** (8b9a8aad, built, **not yet seen**): `StackGraph.DrawsFrame`; `ShaderCodeEditor.Shape` and
+**Stage B, started** (8b9a8aad, seen 11-30): `StackGraph.DrawsFrame`; `ShaderCodeEditor.Shape` and
 `SquareShown` hide the square, expand button, stale note and handles for stacks that draw nothing (first compile
-decides, later ones only grow it back). First check: open a compute-only stack (a copy of
-`Lab/flood_rounds/build.slang` alone in a folder, `--open=<folder>`) and shoot it. Then the rest of B as planned
-(resources, inspector, selection; kind tags incl. `Hosted` from `BuildBuffer.Host`).
+decides, later ones only grow it back). Shot with a copy of `Lab/flood_rounds/build.slang` alone in a folder: no
+square; `Learn/fire` keeps it. The clip timeline now hides when the code plays no clips (`TimelineColumn.Use`), so a
+compute stack's column starts with PROBLEMS. Next: the rest of B (resources, inspector, selection; kind tags incl.
+`Hosted` from `BuildBuffer.Host`).
 
 **Noticed, not from this work:** at frame 200 of a `--shot` run, `Learn/tour_clips` shows no clip rows and
 `Lab/fountain` no particles, in the tool before these changes too.

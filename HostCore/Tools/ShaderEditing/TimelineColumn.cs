@@ -46,7 +46,8 @@ internal sealed class TimelineColumn(UiNode side) : IDisposable
 
     public void Place()
     {
-        Clips.Area = UiLayout.Box(_clipsNode.Entity);
+        // Hidden, the timeline draws nothing: an empty area.
+        Clips.Area = UiLayout.IsHidden(_clipsNode.Entity) ? default : UiLayout.Box(_clipsNode.Entity);
         _motion!.Area = UiLayout.Box(_motionNode.Entity);
     }
 
@@ -55,6 +56,8 @@ internal sealed class TimelineColumn(UiNode side) : IDisposable
     {
         _sites = ClipProbes.Sites(joined);
         _usedReport = [];
+        // Code that plays no clips gets no timeline: the column below takes its room.
+        _clipsNode.Hidden(_sites.Count == 0);
         if (ProbeNodes.Motion)
             _motion!.Use(ProbeNodes.Labels(joined), ColourProbes.Labels(joined), RecordProbes.Labels(joined));
     }
