@@ -327,7 +327,7 @@ internal abstract class HostApp : Game
         _probe?.BeginPhase();
         TextInput.Update(Inputs.Keyboard, delta);
         HostKeys.Poll(this, Inputs.Keyboard, TextInput.Claimed);
-        FollowWindowSize();
+        Pointer.Follow(MainWindow, new Vector2(Width, Height));
         Pointer.Poll();
         _shaderInput.Poll();
         float time = _clock.Seconds;
@@ -355,17 +355,6 @@ internal abstract class HostApp : Game
                 _autopsy.SampleSystems(systems);
             _autopsy.AddUpdate(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         }
-    }
-
-    /// <summary>
-    /// Keeps the pointer in design pixels when the window is resized or made
-    /// fullscreen: the frame is stretched to whatever size the window is now.
-    /// </summary>
-    private void FollowWindowSize()
-    {
-        if (!SDL.SDL_GetWindowSize(MainWindow.Handle, out int width, out int height) || width < 1 || height < 1)
-            return;
-        Pointer.Scale = new Vector2((float)Width / width, (float)Height / height);
     }
 
     protected override void Draw(double alpha)
@@ -466,7 +455,11 @@ internal abstract class HostApp : Game
         }
 
         Renderer.Submitted(GraphicsDevice.SubmitAndAcquireFence(commands));
+        HostBurst.Run(GraphicsDevice, Renderer, Target, Seconds, BurstFrame);
     }
+
+    /// <summary>After a frame is submitted: true asks for one more, drawn at once and never shown (<see cref="HostBurst"/>).</summary>
+    protected virtual bool BurstFrame() => false;
 
     /// <summary>F12, as in the Godot build: a PNG in <c>user://screenshots</c>.</summary>
     private void SaveScreenshot(CommandBuffer commands)

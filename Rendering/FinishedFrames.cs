@@ -16,6 +16,18 @@ internal sealed class FinishedFrames(GraphicsDevice device)
 
     public void Submitted(long frame, Fence fence) => _pending.Enqueue((frame, fence));
 
+    /// <summary>Waits for the oldest frames until at most <paramref name="most"/> are unfinished.</summary>
+    public void Wait(int most)
+    {
+        while (_pending.Count > most)
+        {
+            (long frame, Fence fence) = _pending.Dequeue();
+            device.WaitForFence(fence);
+            device.ReleaseFence(fence);
+            Newest = frame;
+        }
+    }
+
     /// <summary>Lets go of every fence that has signalled, and moves <see cref="Newest"/> up to the last of them.</summary>
     public void Poll()
     {

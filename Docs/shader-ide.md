@@ -450,8 +450,14 @@ stack's files, so picking one leaves the caret where it is; opening the library 
   passes, draws and shade (`GraphRunner.Time`, `DrawPass`). The run control drives it: real time while running (dt at
   most 0.1 s), 1/60 s a step, held while paused, 0 on RESET; the clip timeline follows it.
 - RESET puts the last build in again as a new material (the effect rebuilt from the Slang cache), as a compile does.
-- Not done: keys (every F-key is a debug key; Space is a play key while the code is unfocused), RUN N frames as fast
-  as the GPU goes, CLIPS scrubbing the run clock (backwards = reset and re-run), the workspace seed.
+- **RUN 10 s** (seen 11-30, `--pause=40 --then=run`: frame 641 · 12.01 s by host frame 120, then held): 600 frames of
+  the fixed step as fast as the GPU goes. The host draws **burst frames** after the presented one while the exe asks
+  (`HostApp.BurstFrame`, `HostBurst`): whole renderer frames into the frame target, never shown, at most 12 ms of wall
+  time a host frame and two frames in flight (`CanvasRenderer.HoldFramesInFlight`). `PreviewRun` owns its material's
+  clock now (`PreviewRun.Material`), so each burst frame steps it. A menu of counts (60 / 600 / custom) waits on a
+  dropdown control.
+- Not done: keys (every F-key is a debug key; Space is a play key while the code is unfocused), CLIPS scrubbing the
+  run clock (backwards = reset and re-run), the workspace seed.
 
 **SPIR-V view** (seen 11-30, `--open=Lab/flood_rounds --spirv`): the header's SPIR-V button opens a read-only tab
 (`Tab.Generated`) with every stage of the last good compile disassembled (`Slang/SpirvText.cs`: SPIRV-Tools through

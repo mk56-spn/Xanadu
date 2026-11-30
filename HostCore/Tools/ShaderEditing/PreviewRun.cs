@@ -18,7 +18,7 @@ internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle su
     private Handle _still, _shown;
     private Rect2 _area;
 
-    /// <summary>Paused frames still to run, and whether the offscreen root is being drawn.</summary>
+    /// <summary>Paused frames still to run, one a host frame, and whether the offscreen root is being drawn.</summary>
     private int _left;
     private bool _drawing;
 
@@ -33,11 +33,33 @@ internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle su
 
     public bool Paused { get; private set; }
 
+    /// <summary>Frames still to run as fast as the GPU goes (<see cref="RunFast"/>).</summary>
+    public int Fast { get; private set; }
+
+    /// <summary>The material the stack runs as: each frame's clock is set on it.</summary>
+    public CanvasMaterial? Material
+    {
+        get;
+        set
+        {
+            field = value;
+            value?.Clock = Clock;
+        }
+    }
+
     /// <summary>The frames the stack has run since the last reset.</summary>
     public long Ran { get; private set; }
 
     /// <summary>The stack's clock this frame: what its material runs on, and what the clip timeline shows.</summary>
-    public MaterialClock Clock { get; private set; }
+    public MaterialClock Clock
+    {
+        get;
+        private set
+        {
+            field = value;
+            Material?.Clock = value;
+        }
+    }
 
     /// <summary>
     /// Once a frame, after this frame's asks (pause, step, a new material) and before it draws: whether the stack runs
@@ -55,7 +77,7 @@ internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle su
             return;
         }
 
-        bool runs = _left > 0;
+        bool runs = _left > 0 || Fast > 0;
         if (runs != _drawing)
         {
             if (runs)
@@ -70,9 +92,37 @@ internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle su
             Clock = Clock with { Dt = 0 };
             return;
         }
-        _left--;
+        if (_left > 0)
+            _left--;
+        else
+            Fast--;
+        Stepped();
+    }
+
+    private void Stepped()
+    {
         Ran++;
         Clock = new MaterialClock(Clock.Time + FixedStep, FixedStep);
+    }
+
+    /// <summary>
+    /// Runs the stack <paramref name="frames"/> more frames of its fixed step as fast as the GPU goes, then holds:
+    /// one in the next host frame, the rest in the burst frames the host draws after it (<see cref="Burst"/>).
+    /// </summary>
+    public void RunFast(int frames)
+    {
+        Pause();
+        Fast += frames;
+    }
+
+    /// <summary>Between the host's burst frames: whether one more is wanted, stepping the clock for it.</summary>
+    public bool Burst()
+    {
+        if (!_drawing || Fast == 0)
+            return false;
+        Fast--;
+        Stepped();
+        return true;
     }
 
     /// <summary>Stops the stack: it runs this frame once more, offscreen, and the square holds that picture.</summary>
@@ -101,6 +151,7 @@ internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle su
         if (!Paused)
             return;
         Paused = false;
+        Fast = 0;
         if (_drawing)
             renderer.RemoveOffscreen(subtree);
         (_left, _drawing) = (0, false);
@@ -126,7 +177,7 @@ internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle su
     }
 
     /// <summary>Back to the start: the clock and the frame count at 0. The new material comes from <see cref="Made"/>.</summary>
-    public void Restart() => (Ran, Clock) = (0, default);
+    public void Restart() => (Ran, Clock, Fast) = (0, default, 0);
 
     private void Draw(int frames) => _left += frames;
 

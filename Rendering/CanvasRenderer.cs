@@ -135,6 +135,9 @@ internal sealed class CanvasRenderer : IDisposable
     /// <summary>The host submitted the frame just rendered: <paramref name="fence"/> says when the GPU has done it.</summary>
     public void Submitted(MoonWorks.Graphics.Fence fence) => _finished.Submitted(_frame.Number, fence);
 
+    /// <summary>Waits on the GPU until at most <paramref name="most"/> submitted frames are unfinished.</summary>
+    public void HoldFramesInFlight(int most) => _finished.Wait(most);
+
     /// <summary>Screen copies in the last frame.</summary>
     public int LastCopyCount => _draw.CopyCount;
 

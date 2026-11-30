@@ -4,15 +4,18 @@ using Xanadu.Ui.Ecs.Ui;
 namespace Xanadu.Tools.Shaders;
 
 /// <summary>
-/// The header's run control (Docs/shader-ide.md, "Run control"): PAUSE (lit while paused), STEP and RESET acting on the
-/// open stack's <see cref="PreviewRun"/>, and the clock it runs on, as frames and seconds since its last reset.
+/// The header's run control (Docs/shader-ide.md, "Run control"): PAUSE (lit while paused), STEP, RUN 10 s and RESET
+/// acting on the open stack's <see cref="PreviewRun"/>, and the clock it runs on, as frames and seconds since its last reset.
 /// </summary>
 internal static class RunStrip
 {
     /// <summary>From <c>--pause=N</c>: the stack pauses once it has run that many frames.</summary>
     public static long? PauseAt { get; set; }
 
-    /// <summary>From <c>--then=step:N</c> or <c>--then=reset</c>: pressed once, the frame after the pause.</summary>
+    /// <summary>The frames RUN runs fast: ten seconds of the fixed step.</summary>
+    private const int FastFrames = 600;
+
+    /// <summary>From <c>--then=step:N</c>, <c>--then=run</c> or <c>--then=reset</c>: pressed once, the frame after the pause.</summary>
     public static (ToolCommand Command, int Times)? Then { get; set; }
 
     public static void Press(ToolCommand command, ShaderCodeEditor code)
@@ -29,6 +32,9 @@ internal static class RunStrip
                 break;
             case ToolCommand.Step:
                 run.Step();
+                break;
+            case ToolCommand.RunFast:
+                run.RunFast(FastFrames);
                 break;
             case ToolCommand.Reset:
                 code.ResetRun();

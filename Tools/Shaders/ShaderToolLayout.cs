@@ -34,6 +34,8 @@ internal sealed class ShaderToolLayout
                 new Custom(p => PauseButton = Tool(p, "PAUSE", ToolCommand.Pause,
                     "Stop the stack: nothing of it runs, its lists and images hold, and the preview keeps its last frame. Again to run on")),
                 new Custom(p => Tool(p, "STEP", ToolCommand.Step, "Run the stack one frame (1/60 s of its clock), then hold; pauses it first if running")),
+                new Custom(p => Tool(p, "RUN 10 s", ToolCommand.RunFast,
+                    "Run the stack 600 frames (10 s of its clock) as fast as the GPU goes, then hold: what its lists look like after a while")),
                 new Custom(p => Tool(p, "RESET", ToolCommand.Reset,
                     "Start the stack again: its kept lists, histories and caches dropped and its clock at 0, as a new compile does, without compiling")),
                 new Custom(p => GraphButton = Tool(p, "GRAPH", ToolCommand.Graph,

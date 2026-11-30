@@ -223,7 +223,7 @@ internal sealed class EffectPreview : IEditorPreview
         _shownBuild = build;
         _run.Made();
         CanvasMaterial? previous = _material;
-        _material = CanvasMaterial.FromSource(Label, (string)build.Result);
+        _material = _run.Material = CanvasMaterial.FromSource(Label, (string)build.Result);
         _views = build.Stack?.Build?.Shape.Images.Where(image => image.View).Select(image => image.Name).ToArray() ?? [];
         Mirror();
         CanvasServer.Current.SetMaterial(_item, _material);
@@ -313,7 +313,6 @@ internal sealed class EffectPreview : IEditorPreview
     {
         if (_material is not null)
         {
-            _material.Clock = _run.Clock;
             tuning.Apply(_material);
             _material.Set(ProbeNodes.Window, _probeWindow);
         }

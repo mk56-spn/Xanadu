@@ -14,6 +14,16 @@ internal sealed class HostPointer(Mouse mouse, IKeyboardState keyboard) : IBlock
     /// <summary>Window pixels to design pixels; the host sets it when the window size is known.</summary>
     public Vector2 Scale { get; set; } = Vector2.One;
 
+    /// <summary>
+    /// Keeps the pointer in design pixels when the window is resized or made fullscreen: the frame is stretched to
+    /// whatever size <paramref name="window"/> is now.
+    /// </summary>
+    public void Follow(MoonWorks.Window window, Vector2 design)
+    {
+        if (SDL3.SDL.SDL_GetWindowSize(window.Handle, out int width, out int height) && width > 0 && height > 0)
+            Scale = design / new Vector2(width, height);
+    }
+
     public bool Blocked => _latch.Blocked;
 
     /// <summary>Where the pointer is in design pixels, without touching the press latch.</summary>

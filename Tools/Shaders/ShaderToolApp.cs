@@ -19,7 +19,7 @@ using Xanadu.Ui.Systems.Ui;
 namespace Xanadu.Tools.Shaders;
 
 /// <summary>What the tool's own buttons ask.</summary>
-internal enum ToolCommand { Explorer, Resources, Browse, Graph, Spirv, Triangles, Uv, Revert, Save, Pause, Step, Reset }
+internal enum ToolCommand { Explorer, Resources, Browse, Graph, Spirv, Triangles, Uv, Revert, Save, Pause, Step, RunFast, Reset }
 
 /// <summary>
 /// The shader IDE: the editor's shell (<see cref="Shell"/>) with the explorer of every folder and stack on the left
@@ -89,6 +89,7 @@ internal sealed class ShaderToolApp : HostApp
     }
 
     protected override void BeforeSystems(float delta) => _docs.ReadKeys(Inputs.Keyboard, TerminalOpen);
+    protected override bool BurstFrame() => _code?.Run?.Burst() == true;
 
     protected override void Tick(float delta, float time)
     {
@@ -168,11 +169,10 @@ internal sealed class ShaderToolApp : HostApp
             case ToolCommand.Revert:
                 Revert();
                 break;
-            case ToolCommand.Pause or ToolCommand.Step or ToolCommand.Reset:
+            case ToolCommand.Pause or ToolCommand.Step or ToolCommand.RunFast or ToolCommand.Reset:
                 RunStrip.Press(command, _code);
                 break;
         }
-
         _code?.Focus();
     }
 
