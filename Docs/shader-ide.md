@@ -840,8 +840,13 @@ steps, falls back to `ShapePlacement` where nothing reported, and lets the CPU p
 What the marks break compiles unmarked (and a real problem is reworded at its real columns by that second compile).
 Fixed by it, by eye: `time`-driven placements (`moved(float2(sin(time) * 200, …))`, glow_badge's star),
 `anchored(anchor.bottom)`, and panel stacks (fire's base glow at `panel.canvas.size.y * 0.4`, in the last panel).
-**Left in K1:** GPU picking (a pick pass at the pointer, Alt+click cycling); the live instance nearest the pointer with
-the others as ghost outlines; `[Draw]` shades, `deform` and item copies (only the stack's own `shade` is run); shapes
+**K1 slice 2 (11-30): instances.** A site drawn several times (panels, loops) has one live instance, its last until
+another is pressed: its handles show, the caret's shape's other instances draw as faint ghost outlines, and every
+instance's body is a grip, so pressing a ghost makes it the live one and drags it from there (`PreviewHandles`). Seen
+on `Learn/glow_badge` with the caret on the star: ghosts in panels 1–5, handles in 6. The live one is chosen by press,
+not by hover (no pointer reading outside UI).
+**Left in K1:** GPU picking (a pick pass at the pointer, Alt+click cycling); hover outlining what a press would take;
+`[Draw]` shades, `deform` and item copies (only the stack's own `shade` is run); shapes
 in other files of a stack; reporting tagged parameters (sizes still come from literals).
 
 ## Task list (added by the user, not yet planned into stages)

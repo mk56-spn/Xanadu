@@ -17,7 +17,9 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// on a layer of their own over the preview, on a frame that follows the preview's box, shown through the preview's
 /// pan and zoom (<see cref="PanZoom"/>) as the shader is.
 /// A shape is placed where the GPU drew it (<see cref="ShapeSites"/>: the compile marks each one, its first run's placement
-/// reported back; of a shape drawn in several places, the last), else where the CPU works it out; while a handle is held
+/// reported back), else where the CPU works it out. A shape drawn in several places (panels, loops) has one live instance,
+/// the last until another is pressed, whose handles show; the caret's shape's other instances draw as ghost outlines,
+/// and pressing one makes it the live one. While a handle is held
 /// the CPU leads where it can, the reports being frames late.
 /// The code is read again only when the text, the preview's size, a tuned value, the reports or the library
 /// changes, and the grips placed again only then, when the selected shape changes or the view moves.
@@ -25,13 +27,16 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 internal sealed class PreviewHandles
 {
     private const float DotReach = 10, LeastBody = 14;
-    private static readonly Color Guide = Palette.PrimarySoft with { A = 0.7f };
+    private static readonly Color Guide = Palette.PrimarySoft with { A = 0.7f }, Ghost = Palette.PrimarySoft with { A = 0.3f };
 
     private readonly UiNode _layer, _frame, _outline, _arm;
-    private readonly List<UiNode> _grips = [];
+    private readonly List<UiNode> _grips = [], _ghostOutlines = [];
 
-    /// <summary>What each shown grip is: its shape, and its handle, or null for the shape's body.</summary>
-    private readonly List<(ChainHandles Shape, ChainHandle? Handle)> _slots = [];
+    /// <summary>
+    /// What each shown grip is: its shape, and its handle, or null for the shape's body; its site, and for a ghost's body
+    /// the instance it is (else -1).
+    /// </summary>
+    private readonly List<(ChainHandles Shape, ChainHandle? Handle, int Site, int Instance)> _slots = [];
 
     private Rect2 _framed;
     private PanZoom _view = new();
@@ -44,8 +49,13 @@ internal sealed class PreviewHandles
     private readonly EditorTuning _tuning;
     private readonly DragPreview _preview;
 
-    /// <summary>The shapes as last read, and what they were read from.</summary>
+    /// <summary>The shapes as last read (each site's live instance), the other instances, and what they were read from.</summary>
     private List<ChainHandles> _shapes = [];
+    private List<(int Site, int Instance, ChainHandles Shape)> _ghosts = [];
+
+    /// <summary>Each site's live instance, when one was pressed; else its last.</summary>
+    private readonly Dictionary<int, int> _live = [];
+    private Dictionary<ChainHandles, int> _siteOf = [];
     private (TextBuffer? Buffer, int Text, Vector2 Canvas, int Tuning, SlangHandleTags Tags)? _read;
     private Dictionary<int, List<SitedShape>> _reported = [];
     private ChainHandles? _selected;
@@ -113,7 +123,7 @@ internal sealed class PreviewHandles
         if (_read != read || reread)
         {
             _read = read;
-            _shapes = Read(buffer);
+            Read(buffer);
             _placed = false;
         }
 
@@ -123,15 +133,22 @@ internal sealed class PreviewHandles
         _placed = true;
         _selected = selected;
         _slots.Clear();
+        // Ghosts first, so a live body over one is taken before it.
+        foreach ((int site, int instance, ChainHandles ghost) in _ghosts)
+        {
+            if (Movable(ghost))
+                _slots.Add((ghost, null, site, instance));
+        }
+
         foreach (ChainHandles shape in _shapes)
         {
-            if (shape.HasExtent && shape.Handles.Exists(handle => handle.Kind == HandleKind.Move))
-                _slots.Add((shape, null));
+            if (Movable(shape))
+                _slots.Add((shape, null, _siteOf[shape], -1));
         }
 
         // The caret's shape's own handles last: they are drawn over the bodies and, being smaller, taken first.
         foreach (ChainHandle handle in selected?.Handles ?? [])
-            _slots.Add((selected!, handle));
+            _slots.Add((selected!, handle, _siteOf[selected!], -1));
         Show(selected);
         _switches.Show(selected?.Chain, buffer, history, done);
     }
@@ -159,24 +176,33 @@ internal sealed class PreviewHandles
         return true;
     }
 
-    /// <summary>Every shape in the text the GPU reported or the CPU can place, with its handles.</summary>
-    private List<ChainHandles> Read(TextBuffer? buffer)
+    /// <summary>Every shape in the text the GPU reported or the CPU can place, with its handles: each site's live instance, and its others as ghosts.</summary>
+    private void Read(TextBuffer? buffer)
     {
+        (_shapes, _ghosts, _siteOf) = ([], [], []);
         if (buffer is null)
-            return [];
-        var shapes = new List<ChainHandles>();
+            return;
         List<ShapeChain> chains = SlangShapeChains.Find(buffer.Text, Tags, _tuning.Values);
         for (int site = 0; site < chains.Count; site++)
         {
-            SitedShape? drawn = _reported.TryGetValue(site, out List<SitedShape>? instances) ? instances[^1] : null;
+            List<SitedShape> instances = _reported.TryGetValue(site, out List<SitedShape>? found) ? found : [];
+            int live = _live.TryGetValue(site, out int pressed) && pressed < instances.Count ? pressed : instances.Count - 1;
+            SitedShape? drawn = live >= 0 ? instances[live] : null;
             if (_drag is not null && drawn is { } held && ShapePlacement.FirstRun(chains[site], Canvas) is { } predicted)
                 drawn = held with { Run = predicted };
-            if (SlangHandles.Of(chains[site], Tags, _parameterNames, Canvas, drawn) is { } shape)
-                shapes.Add(shape);
+            if (SlangHandles.Of(chains[site], Tags, _parameterNames, Canvas, drawn) is not { } shape)
+                continue;
+            _shapes.Add(shape);
+            _siteOf[shape] = site;
+            for (int other = 0; other < instances.Count; other++)
+            {
+                if (other != live && SlangHandles.Of(chains[site], Tags, _parameterNames, Canvas, instances[other]) is { } ghost)
+                    _ghosts.Add((site, other, ghost));
+            }
         }
-
-        return shapes;
     }
+
+    private static bool Movable(ChainHandles shape) => shape.HasExtent && shape.Handles.Exists(handle => handle.Kind == HandleKind.Move);
 
     /// <summary>The shape being dragged, else the innermost one the caret is in.</summary>
     private ChainHandles? Selected(TextBuffer? buffer)
@@ -211,7 +237,7 @@ internal sealed class PreviewHandles
             UiLayout.SetHidden(grip.Entity, !shown);
             if (!shown)
                 continue;
-            (ChainHandles shape, ChainHandle? handle) = _slots[i];
+            (ChainHandles shape, ChainHandle? handle, _, _) = _slots[i];
             grip.At(_view.Shown(handle?.At ?? shape.Origin));
             grip.Entity.GetComponent<UiGrip>().Reach = handle is null ? Body(shape) * _view.Zoom : DotReach;
             Look(grip.Entity, handle?.Kind);
@@ -219,6 +245,7 @@ internal sealed class PreviewHandles
 
         UiLayout.SetHidden(_outline.Entity, selected is null);
         UiLayout.SetHidden(_arm.Entity, selected is null);
+        ShowGhosts(selected);
         if (selected is null)
             return;
         _outline.Reshape([.. Outline(selected).Select(_view.Shown)]);
@@ -226,6 +253,21 @@ internal sealed class PreviewHandles
         int turn = selected.Handles.FindIndex(handle => handle.Kind == HandleKind.Turn);
         Vector2 end = turn < 0 ? top : selected.Handles[turn].At;
         _arm.Reshape([_view.Shown(top), _view.Shown(end)]);
+    }
+
+    /// <summary>The selected shape's other instances, as faint outlines.</summary>
+    private void ShowGhosts(ChainHandles? selected)
+    {
+        int site = selected is null ? -1 : _siteOf[selected];
+        List<ChainHandles> ghosts = [.. _ghosts.Where(ghost => ghost.Site == site).Select(ghost => ghost.Shape)];
+        while (_ghostOutlines.Count < ghosts.Count)
+            _ghostOutlines.Add(_frame.Shape([Vector2.Zero, Vector2.One], default, Ghost, 1f).IgnoreLayout());
+        for (int i = 0; i < _ghostOutlines.Count; i++)
+        {
+            UiLayout.SetHidden(_ghostOutlines[i].Entity, i >= ghosts.Count);
+            if (i < ghosts.Count)
+                _ghostOutlines[i].Reshape([.. Outline(ghosts[i]).Select(_view.Shown)]);
+        }
     }
 
     /// <summary>How near a press has to be to a shape's centre to take its body: its size, as placed.</summary>
@@ -273,7 +315,15 @@ internal sealed class PreviewHandles
     {
         if (slot >= _slots.Count || _buffer is null)
             return;
-        (ChainHandles shape, ChainHandle? handle) = _slots[slot];
+        (ChainHandles shape, ChainHandle? handle, int site, int instance) = _slots[slot];
+        if (instance >= 0)
+        {
+            // A ghost pressed becomes its site's live instance, and is dragged from where it is.
+            _live[site] = instance;
+            _placed = false;
+            Read(_buffer);
+        }
+
         if (handle is null)
         {
             (int line, int column) = TextPlaces.Place(_buffer.Lines, shape.Chain.Start);
