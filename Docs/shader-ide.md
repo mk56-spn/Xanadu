@@ -304,6 +304,27 @@ All of these are UI library features first; **permission needed, D4.**
   `xanadu.bvh`, `Pool`, `Lives` and the canvas layout get regression tests in their own language. Logic checks only,
   never pixels.
 
+### 8. The unified view (added 11-30, not yet staged)
+
+A stack alone on a quad is a material editor. A render graph aimed at total power is about many materials in one
+frame: `[Shared]` lists and images between stacks, the post list, images drawn by one and sampled by another. The
+unified view is a scene those stacks live in, seen and edited together.
+
+- **The scene is a sandbox Xif** (decided 11-30): a small Xif saved with the stack, the way a fixture is, holding the
+  items that use it and their neighbours. Not the real levels yet.
+- **The square becomes a viewport onto it**, drawn through `XifDrawer` (already on the graph); the quad stays the
+  default for a stack with no sandbox.
+- **Selection crosses over:** a node picked in the viewport opens its stack in the code and its modules' values in
+  the INSPECTOR; the explorer gets the scene tree as a second root.
+- **A frame view beside GRAPH:** every material in the scene in the renderer's order, `[Shared]` resources as edges
+  between stacks, from the plans the renderer already makes (`StackGraph` per material, `SharedUse`).
+- **Later, the other way round:** the Xif / level editor docks the same IDE panels (D5: the IDE is a library).
+
+**Open: which is senior, the Xif or the render graph.** The user leans Xif ("the senior here"), with the graph the
+more powerful one. A framing to judge it by, not decided: the Xif is senior as the *document* (what exists, where,
+what it carries: the thing saved and opened), the graph as the *engine* (how any of it reaches the GPU, which a Xif
+node only names a stack for). Seen that way the sandbox Xif is the root of a workspace and the IDE is a lens on it.
+
 ## Stages
 
 A week of work, in order; each ends built, shot and committed. Sizes are guesses in sessions.
