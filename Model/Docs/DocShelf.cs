@@ -31,6 +31,8 @@ public static class DocShelf
             RememberingFrames.Page,
             Mirroring.Page,
             Caching.Page,
+            Flares.Page,
+            Beams.Page,
         ]),
         Placeholder("SONGS", "Songs"),
         Placeholder("UI", "UI"),

@@ -38,6 +38,8 @@ __exported import xanadu.noise;
 __exported import xanadu.filter;
 __exported import xanadu.steps;
 __exported import xanadu.looks;
+__exported import xanadu.flare;
+__exported import xanadu.beams;
 __exported import xanadu.space;
 __exported import xanadu.surfaces;
 __exported import xanadu.bends;
