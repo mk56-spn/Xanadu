@@ -302,10 +302,10 @@ internal sealed class PerfTracker : IDisposable
         return f.Length > 0 && t.Length > 0 ? $"{f} · {t}" : f + t;
     }
 
-    /// <summary>Formats a pass's ms, optional cycles, and optional pinned delta.</summary>
+    /// <summary>A pass's ms, its GPU clock cycles in thousands (ms × MHz) when the clock is known, and its change since the pin.</summary>
     public static string FormatTiming(double ms, double mhz, double? deltaMs)
     {
-        string core = mhz > 0 ? $"{ms:0.000} ms · {ms * mhz:0.#}k" : $"{ms:0.000} ms";
+        string core = mhz > 0 ? $"{ms:0.000} ms · {ms * mhz:0.#}k cycles" : $"{ms:0.000} ms";
         if (deltaMs is not { } d)
             return core;
         string sign = d >= 0 ? "+" : "";
