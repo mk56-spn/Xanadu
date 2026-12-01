@@ -7,7 +7,7 @@ static const int HISTORY = 600;
 
 [Host] [Size(4800)] List<float> history; // lane * HISTORY + ringIndex (ms)
 [Host] [Size(8)] List<float4> colours;   // lane colour
-[Host] [Size(8)] List<float> peaks;      // per-lane max ms for scaling
+[Host] [Size(8)] List<float> marks;      // per-lane ms line, a round value; the lane's top is twice it
 [Default(0)] uniform float laneCount;
 [Default(0)] uniform float head;         // newest ring index (0..HISTORY-1)
 [Default(-1)] uniform float selected;    // selected lane index or -1
@@ -45,7 +45,8 @@ void draw(ItemInput i, Canvas canvas)
     if (ly * laneH < 1.0)
         col = float3(0.18, 0.20, 0.25);
 
-    float peak = max(peaks[lane], 0.01);
+    float mark = max(marks[lane], 0.0001);
+    float peak = mark * 2.0;
     float fx = uv.x * float(HISTORY - 1);
     int a0 = clamp(int(floor(fx)), 0, HISTORY - 2);
     float t = fx - float(a0);
@@ -63,6 +64,21 @@ void draw(ItemInput i, Canvas canvas)
     float3 accent = colours[lane].rgb;
     if (py > yAt && py < laneH * 0.94)
         col = lerp(col, accent, 0.20);
+    // The ms line, dashed, halfway up, with its value at its left end.
+    float markY = (0.92 - 0.5 * 0.78) * laneH;
+    float px = uv.x * size.x;
+    if (abs(py - markY) < 0.5 && frac(px / 8.0) < 0.5)
+        col = lerp(col, float3(0.55, 0.58, 0.66), 0.6);
+    float labelHeight = clamp(laneH * 0.18, 10.0, 14.0);
+    if (px < 90.0 && abs(py - (markY - labelHeight * 0.6)) < labelHeight)
+    {
+        uint decimals = uint(clamp(ceil(-log10(mark) - 1e-3), 0.0, 4.0));
+        Text value = Text().appended(mark, decimals).appended(text(" ms"));
+        float2 at = float2(px - 6.0 - float(value.count) * labelHeight * 0.28, py - (markY - labelHeight * 0.6));
+        float edge = Label(value, labelHeight).distance(at);
+        col = lerp(col, float3(0.62, 0.66, 0.74), saturate(0.5 - edge));
+    }
+
     col = lerp(col, accent, smoothstep(1.8, 0.4, dist));
 
     shown[group.pixel] = float4(col, 1);
