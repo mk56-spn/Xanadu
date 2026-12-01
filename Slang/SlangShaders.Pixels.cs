@@ -20,28 +20,33 @@ public static partial class SlangShaders
     /// buffers it touches, the rest where nothing looks. Returns which of each it binds, in order, and how it uses each buffer.
     /// </summary>
     private static (CompiledShader Shader, int[] Images, int[] Buffers, GraphAccess[] Access) PlacedPass(
-        string name, string source, StackBuild build, Func<string, string[], CompiledShader> compile)
+        string name, string source, StackBuild build, Func<string, string[], CompiledShader> compile, int[]? forcedImages = null)
     {
-        (CompiledShader shader, int[] images, int[] buffers, GraphAccess[] access, _) = PlacedPass(name, source, build, (placed, _, more) => compile(placed, more), -1);
+        (CompiledShader shader, int[] images, int[] buffers, GraphAccess[] access, _) = PlacedPass(name, source, build, (placed, _, more) => compile(placed, more), -1, forcedImages);
         return (shader, images, buffers, access);
     }
 
     /// <summary>
-    /// <see cref="PlacedPass(string, string, StackBuild, Func{string, string[], CompiledShader})"/>, and with
+    /// <see cref="PlacedPass(string, string, StackBuild, Func{string, string[], CompiledShader}, int[]?)"/>, and with
     /// <paramref name="samplers"/> at 0 or more, the float4 images its code reads through <c>sampled</c> given samplers in
     /// set 0 from that binding, in order; <paramref name="compile"/> is told how many, so the globals go after them, and
     /// the defines to add. A pass touching any list reaches every list through its pointer
     /// (its shader <see cref="CompiledShader.Reached"/>) and binds only its images.
     /// </summary>
     private static (CompiledShader Shader, int[] Images, int[] Buffers, GraphAccess[] Access, int[] Sampled) PlacedPass(
-        string name, string source, StackBuild build, Func<string, int, string[], CompiledShader> compile, int samplers)
+        string name, string source, StackBuild build, Func<string, int, string[], CompiledShader> compile, int samplers,
+        int[]? forcedImages = null, int[]? forcedSampled = null)
     {
         int images = build.Images.Count, buffers = build.Buffers.Count;
         Func<int, int>? unplacedSamplers = samplers < 0 ? null : k => StackBuild.UnplacedSampler + k;
         CompiledShader shader = compile(build.Rewrite(source, 1, k => images + k, k => k, sampled: unplacedSamplers), 0, []);
-        int[] usedImages = [.. Enumerable.Range(0, images).Where(k => SpirvScan.Binds(shader.Spirv, 1, k))];
+        int[] usedImages = forcedImages ?? [.. Enumerable.Range(0, images).Where(k => SpirvScan.Binds(shader.Spirv, 1, k))];
+        foreach (int k in usedImages)
+            if (build.Images[k].Depth)
+                throw new InvalidOperationException(
+                    $"{name}: {build.Images[k].Name} is a [Depth] image; draw into it and read it through sampled({build.Images[k].Name}, ...).");
         int[] used = [.. Enumerable.Range(0, buffers).Where(k => SpirvScan.Binds(shader.Spirv, 1, images + k))];
-        int[] sampled = samplers < 0 ? [] : [.. Enumerable.Range(0, images).Where(k => SpirvScan.Binds(shader.Spirv, 0, StackBuild.UnplacedSampler + k))];
+        int[] sampled = forcedSampled ?? (samplers < 0 ? [] : [.. Enumerable.Range(0, images).Where(k => SpirvScan.Binds(shader.Spirv, 0, StackBuild.UnplacedSampler + k))]);
         foreach (int k in sampled.Intersect(usedImages))
             throw new InvalidOperationException(
                 $"{name}: a pass reads {build.Images[k].Name} through sampled() and touches it as an image too; a texture is one or the other within a pass.");
@@ -58,7 +63,7 @@ public static partial class SlangShaders
             return (Reached(build, used, shader, reached), usedImages, used, seen, sampled);
         }
 
-        if (usedImages.Length != images || sampled.Length > 0)
+        if (forcedImages is not null || forcedSampled is not null || usedImages.Length != images || sampled.Length > 0)
             shader = compile(build.Rewrite(source, 1, k => Unplaced + k, placedImage, sampled: placedSampler), sampled.Length, []);
         return (shader, usedImages, used, [], sampled);
     }
@@ -81,7 +86,7 @@ public static partial class SlangShaders
     /// A pixel pass compiled: its compute stage, with the images and buffers it binds. It may read the canvas drawn so
     /// far (<c>sampleScreen</c>, <c>sampleDepth</c>); one that does runs mid-frame, in a break of the item's pass.
     /// </summary>
-    private static CompiledPass CompilePixels(string name, string source, StackBuild build, int p)
+    private static CompiledPass CompilePixels(string name, string source, StackBuild build, int p, int[]? forcedImages = null, int[]? forcedSampled = null)
     {
         BuildPass pass = build.Passes[p];
         (int width, int height) = pass.Pixels!.Value;
@@ -92,13 +97,14 @@ public static partial class SlangShaders
         (CompiledShader compute, int[] images, int[] used, GraphAccess[] access, int[] sampled) = PlacedPass(name, source, build, (placed, samplers, more) =>
             CompileWrapped(WrapPixels(name, placed, pass.Name, arguments, width, height), "xanaduPixels", "compute", 0, 2,
                 [.. GlobalDefines(PixelSamplers + samplers, 0), "XANADU_DEPTH_BINDING=0", "XANADU_DEPTH_SET=0", "XANADU_SCREEN_BINDING=1", "XANADU_SCREEN_SET=0",
-                    "XANADU_FRAME_BINDING=0", "XANADU_FRAME_SET=2", .. more]), PixelSamplers);
+                    "XANADU_FRAME_BINDING=0", "XANADU_FRAME_SET=2", .. more]), PixelSamplers, forcedImages, forcedSampled);
         CheckDeclared(name, compute, 0, PixelSamplers + sampled.Length);
         var shader = new CompiledShader(compute.Spirv, compute.Samplers, compute.UniformBuffers, compute.Params, compute.ParamsSize,
             storageBuffers: Globals.Count) { Reached = Reaches(used) };
         return new CompiledPass(Named(build, p), shader, used, pass.Threads, access)
         {
-            Images = images, ImageAccess = ImageAccess(compute, images), Sampled = sampled, Tile = (width, height), OverImage = pass.OverImage,
+            Images = images, ImageAccess = ImageAccess(compute, images), Sampled = sampled, Tile = (width, height),
+            OverImage = pass.OverImage, OverMip = pass.OverMip, OverLayer = pass.OverLayer,
             ReadsDepth = SpirvScan.Binds(compute.Spirv, 0, 0), ReadsScreen = SpirvScan.Binds(compute.Spirv, 0, 1),
         };
     }

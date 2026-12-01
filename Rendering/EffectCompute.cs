@@ -1,6 +1,5 @@
 using System.Linq;
 using MoonWorks.Graphics;
-using Xanadu.Rendering.Compute;
 using Xanadu.Slang;
 using Shader = MoonWorks.Graphics.Shader;
 
@@ -9,12 +8,31 @@ namespace Xanadu.Rendering;
 /// <summary>An effect's graph pipelines, made from its compile: its compute passes and its draws' stages.</summary>
 internal static class EffectCompute
 {
+    /// <summary>SDL_GPU's cap on read-write storage buffers, and on read-write storage textures, per compute pipeline.</summary>
+    public const uint MaxReadWrite = 8;
+
+    /// <summary>
+    /// Creates a compute pipeline that fails loudly when SDL_GPU's read-write binding limits are exceeded or creation fails.
+    /// </summary>
+    public static ComputePipeline CreatePipeline(GraphicsDevice device, ReadOnlySpan<byte> spirv, string name, in ComputePipelineCreateInfo info)
+    {
+        if (info.NumReadWriteStorageBuffers > MaxReadWrite)
+            throw new InvalidOperationException(
+                $"Compute pipeline '{name}' binds {info.NumReadWriteStorageBuffers} read-write storage buffers; SDL_GPU allows {MaxReadWrite}.");
+        if (info.NumReadWriteStorageTextures > MaxReadWrite)
+            throw new InvalidOperationException(
+                $"Compute pipeline '{name}' binds {info.NumReadWriteStorageTextures} read-write storage textures; SDL_GPU allows {MaxReadWrite}.");
+        DeviceLayer.Naming(name);
+        return ComputePipeline.Create(device, spirv, "main", info)
+            ?? throw new InvalidOperationException($"Compute pipeline '{name}' could not be created (see the SDL error logged above).");
+    }
+
     /// <summary>
     /// A graph's passes: the globals (and kept state) read-only, the images then the buffers each touches read-write; a
     /// pixel pass reads the canvas (two samplers) and the images it samples, and its threads are its tile.
     /// </summary>
     public static ComputePipeline?[] Passes(GraphicsDevice device, CompiledShader compiled) => compiled.Build is { } build
-        ? [.. build.Passes.Select((pass, p) => pass.Drawn is not null ? null : ComputePipelines.Create(device, pass.Shader.Spirv, $"build pass {pass.Name}", new ComputePipelineCreateInfo
+        ? [.. build.Passes.Select((pass, p) => pass.Drawn is not null ? null : CreatePipeline(device, pass.Shader.Spirv, $"build pass {pass.Name}", new ComputePipelineCreateInfo
         {
             Format = ShaderFormat.SPIRV,
             NumSamplers = pass.Tile is null ? 0u : (uint)(SlangShaders.PixelSamplers + pass.Sampled.Length),

@@ -361,7 +361,7 @@ public static partial class SlangShaders
     }
 
 
-    internal static CompiledShader CompileWrapped(
+    public static CompiledShader CompileWrapped(
         string code, string entry, string stage, int samplerSpace, int uniformSpace, string[]? defines = null, bool bindGlobals = true, string? task = null)
     {
         defines ??= []; // task: a mesh stage's task entry point (amplification), compiled into the same module first
@@ -376,7 +376,7 @@ public static partial class SlangShaders
         try
         {
             CompiledShader compiled = CompileFresh(file, entry, stage, samplerSpace, uniformSpace, bindGlobals, defines, out string reflection, task);
-            if (SpirvScan.Binds(compiled.Spirv, 0, StackBuild.NoSampler))
+            if (SpirvScan.Binds(compiled.Spirv, 0, StackBuild.NoSampler) || SpirvScan.Binds(compiled.Spirv, samplerSpace, StackBuild.NoSampler))
                 throw new InvalidOperationException($"error: {StackBuild.Unsampled}");
             SlangCache.Store(cached, compiled, reflection);
             return compiled;

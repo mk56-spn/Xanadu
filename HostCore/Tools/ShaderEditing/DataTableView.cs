@@ -105,7 +105,7 @@ internal sealed class DataTableView : IDisposable
         }
 
         string outName = WatchNodes.OutPrefix + name;
-        if (material is null || !material.Reports.TryGetValue(outName, out byte[]? bytes) || bytes.Length < layout.Stride)
+        if (material is null || !material.Reports.TryGetBytes(outName, out byte[] bytes) || bytes.Length < layout.Stride)
         {
             _rangeText.SetText(stored ? "stored · waiting for GPU…" : $"rows {_firstRow}..{_firstRow + VisibleRows - 1} of {total:N0} · waiting…");
             ClearRows();
@@ -115,7 +115,7 @@ internal sealed class DataTableView : IDisposable
 
         int rows = Math.Min(bytes.Length / layout.Stride, stored ? 1 : (int)Math.Max(0, total - _firstRow));
         // Stopped after a node: compared with the copy made just before it, not with last frame.
-        byte[]? before = material.Cut is not null && material.Reports.TryGetValue(WatchNodes.BeforePrefix + name, out byte[]? b)
+        byte[]? before = material.Cut is not null && material.Reports.TryGetBytes(WatchNodes.BeforePrefix + name, out byte[] b)
             && b.Length == bytes.Length ? b : null;
         _beforeButton.Hidden(before is null);
         _beforeButton.Chosen(_showBefore && before is not null);
@@ -167,7 +167,7 @@ internal sealed class DataTableView : IDisposable
     {
         if (material is null || compiled is null || !compiled.BufferLayouts.TryGetValue(name, out BufferLayout? layout))
             return null;
-        if (!material.Reports.TryGetValue(WatchNodes.OutPrefix + name, out byte[]? bytes) || bytes.Length < layout.Stride)
+        if (!material.Reports.TryGet(WatchNodes.OutPrefix + name, out ReadOnlySpan<byte> bytes) || bytes.Length < layout.Stride)
             return null;
         var sb = new StringBuilder();
         int shown = Math.Min(layout.Fields.Length, 4);
@@ -176,7 +176,7 @@ internal sealed class DataTableView : IDisposable
             if (k > 0) sb.Append("  ");
             BufferField f = layout.Fields[k];
             if (f.Name.Length > 0) sb.Append(f.Name).Append('=');
-            sb.Append(FormatField(bytes.AsSpan(0, layout.Stride), f, hex: false));
+            sb.Append(FormatField(bytes[..layout.Stride], f, hex: false));
         }
         return sb.ToString();
     }

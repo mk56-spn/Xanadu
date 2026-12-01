@@ -297,30 +297,6 @@ void graph() { …; field.spread(fade, amount); }   // its pass, run on this dec
 - Shipped: `Field` (`xanadu.field`), `Slots`, `Gathered<T>`, `Events<T>`, `Pool<T>` and `Commands` (`xanadu.store`), `Trails`
   (`xanadu.particles`), `Meshes` (`xanadu.mesh`). `Lab/particles` runs on Field, Pool, Events and Trails.
 
-### Blocks, the full language (agreed 2026-11-28, stages A–D)
-
-The plan that takes every block special case out of C#. The device layer made lists pointers, so binding is free and
-the bookkeeping list that packs bundle counts has no job left. Each stage is committed alone, with the Slang suite and
-a shot of the labs it touches.
-
-- **A: blocks hold blocks** (done 2026-11-28). A part may be a block, sized from the outer block's sizes: `Slots(n) places;`,
-  `[Copies] Gathered<uint>(n) alive;`. Laying out is recursive: nested lists are named by their path
-  (`sparks_places_given`), structs built inside out, `[Copies]` follows the path to its count, `[Cached]` asks every part
-  down. `Slots` (`[Size(n)] List<uint> given; Stored<SlotTally> tally`) and `Gathered<T>` (`[Size(n)] List<T> items;
-  [Copies] Stored<uint> tally`) become library blocks; `Pool<T>` is `things` + `Slots` + `Gathered<uint>`.
-  Deleted: `BundleKinds`, the bookkeeping list, `Slots`/`Gathered` in every regex and message, the bundle branch of
-  `BuildBlocks.Lay`, and a draw's count offset (`CopiesAt`): every count is the first uint of its own list.
-- **B: passes take several blocks** (done 2026-11-28). `[Pass(over: pool.n)] void blow<T : IMoving>(uint i, Pool<T> pool, Field wind)`.
-  Two call forms, both kept: `sparks.blow(wind)` (first block in front) and `particles.blow(sparks, wind)`. `over:` names
-  any block argument's sizes. The generated entry hands each block argument its laid lists.
-- **C: generic passes** (done 2026-11-28; `bvh_sparks` runs on `Lives<T>`, and `Lab/particles` keeps its own
-  births, as its emitters and bursts are its own: it moved its field slope onto `pool.blow` instead). T comes from the stack's declaration (`Pool<Spark> sparks;`); the generated entry calls
-  `blow<Spark>(…)` and Slang does the rest. `Pool<T>` ships `bear` / `retire`, so `fountain`, `particles` and
-  `bvh_sparks` lose their hand-written copies.
-- **D: schedules take blocks and passes** (done 2026-11-28; `culled_meshes` and `lod_meshes` run on `mesh.rebuild`). `[Schedule] void rebuild(Meshes pool, pass claim, pass make) {
-  pool.restart(); claim(); make(); pool.bounds(); }`, called `pool.rebuild(claim, make)`. A `pass` argument is one of the
-  stack's own passes, substituted by name before the schedule expands (no fixed hook names).
-
 ## Systems
 
 A stack whose lists are rows of components writes passes as ECS systems (`Slang/BuildSystems.cs`, lowered to plain
@@ -389,6 +365,32 @@ die and are born again by `T.born(inout Birth b)`, with a `Life` beside each).
   the item, z the layer, unlit). `mesh.lit(i, camera, base)` lights a pixel.
 - **Culling** is the task stage's: `pool.sees(n, placement, camera, halfView, oneSided)` per page. `halfView` is the
   author's, since nothing at material scope knows the item's box.
+
+## Patterns: motifs laid by a symmetry group
+
+`xanadu.tiling` builds patterns as real triangles, not as a fragment shader folding space (`Misc/patterns`).
+
+- **`[Cached] [Size(pages)] Motif motif;`** holds one copy's triangles, 42 a page. The stack's own pass, a thread a
+  piece, lays them: `motif.fill(path, piece)` (any simple outline, ear-clipped), `motif.stroke(path, width, piece,
+  closed)` (mitred), `motif.strip(from, to, width, cutFrom, cutTo, piece)` (a band cut along two lines, so a strand
+  meets its mirrored or turned copy without a seam), `motif.triangle`. A `Piece` is its part (what the shade colours
+  by), its layer (higher over lower) and its detail (each triangle cut detail², so warps bend it smoothly). Paths are
+  `IPath`: xanadu.lines' `Outline`, `paths.Polygon`, `Star`, `Rect`, `Arc`, `Along<C>` (any curve), `Joined<A, B>`.
+  `motif.rebuild(make)` empties it, runs the pass and works out a bounding ball a page and one for the whole motif.
+- **`Symmetry.of(group, order, ratio, angle)`**: the 17 wallpaper groups (International Tables general positions in
+  lattice fractions, so one table serves every lattice), the 7 friezes and the cyclic and dihedral rosettes.
+  `symmetry.P6M` and friends name them; `s.move(k)` (on a `Symmetry s`) is a move as an `Affine` (mirrors and glides included).
+  `roomiest()` finds the point of a cell farthest from its own copies, and how big a motif fits there.
+- **`[Size(65535)] Tiles tiles;`**: the copies of this frame. `tiles.lay(place)` empties it and runs the stack's
+  `[Pass(over: 64 * 64 * 12)]` pass calling `tiles.place(i, symmetry, motif, domain, arrangement)`: a thread a (cell,
+  move), every page whose ball reaches the domain gathered as an `Instance` (its affine, cell, move, page). An
+  `IArrangement` drops copies or changes their move (`tiling.Picked`: one move a cell, Truchet tiles).
+- **One mesh draw:** `[MeshDraw(126, 42, shade: look, counts: sizes, copies: tiles)]` with `motif.placed(m,
+  tiles[copy], warp, framing)`, a workgroup a copy, launched indirectly by the GPU's count. Each corner goes through its
+  copy's move, then a `Warp` (`warps.FLAT`, `POLAR`, `SPIRAL`, the complex exponential, or `WAVE`) and the `Framing`.
+  `warp.domain(framing, halfView)` is the part of the plane the view needs (a polar or spiral warp wraps x, so each
+  copy is kept once). The shade reads `tiling.part(i)`, `tiling.across(i)`, `tiling.mirrored(i)`, `tiling.edge(i)`
+  and `tiles[copy]`.
 
 ## The shared scene
 
@@ -588,16 +590,27 @@ timeline (`UI/Systems/Timeline/TimelineStack.cs`, on the timeline's entity as `T
 - **Input** (`TimelineInputSystem`): a press begins once the answer about where it went down is back; a dragged box
   takes its selection from the newest answer and settles on the answer about the released box.
 
+## Engine stacks on the graph
+
+Every GPU path runs through `GraphRunner` + `ImageDraws` + `ComputeNodes`:
+
+- **Canvas** (`Assets/Shaders/Engine/canvas/`, `Rendering/Passes/CanvasStack.cs`): resident UI layout, hit testing, expansion, opaque pre-pass and ordered draws.
+- **Timelines** (`Assets/Shaders/Engine/timeline/`, `UI/Systems/Timeline/TimelineStack.cs`): timeline marks and picking.
+- **Particles** (`Assets/Shaders/Engine/particles/`, `Rendering/CanvasParticles.cs`): per-field `[Host] [Size(8192)] List<Particle>`, `[Pass]` simulation + `Gathered<uint>` live compaction, and GPU-counted indirect `[Draw(..., copies: live)]` exits (`quad` and `mesh`). `ComputeArena`, `particles.slang`, `particle_mesh.slang`, `StepKind.Particles`, `StepKind.MeshParticles`, and `CanvasPipelines.ParticlePipeline` are deleted.
+- **Screen mips** (`Assets/Shaders/Engine/screen_mips/`, `Rendering/Passes/ScreenMipStack.cs`): six `[Pixels]` passes downsampling `screenTexture` through the 13-tap Jimenez filter into pooled images, blitted into `FrameTargets.Screen` mip levels 1..6. `ScreenMips.cs` and `screen_mips.slang` are deleted.
+- **Gridded deforms** (`Slang/DeformGrid.cs`): `[Grid(c, r)]` on a shade-only `deform` lowers to a 1-node `[Draw(c, r, shade: shade)]` exit on the graph. `GridCutter.cs`, `grid_cut.slang`, `Rendering/Compute/`, and `Step.Grid` are deleted.
+- **Copy draws** (`Slang/SlangCopies.cs`, `Rendering/Passes/CopyGraphSteps.cs`): shade-only stacks lower to a 1-draw `[Draw(..., copies: xanaduTotalCopies)]` graph reading `[Host]` lists (`xanaduCopies`, `xanaduCopyValues`, `xanaduCorners`). `CopyDraws.cs`, `CopiesPipelines.cs`, `CopySteps.cs`, `CopiedMeshes.cs`, and `StepKind.Copies` are deleted.
+- **Unified exits** (`Rendering/Passes/ImageDraws.cs`, `Rendering/CanvasEffect.cs`): `ImageDraws` is the single graphics path (handling both `[Draw]` and item-mesh exits via `CanvasEffect.ExitPipeline`). `ExitDraws.cs`, `canvas.slang`, `CanvasPipelines.Pipeline`, and `NodeKind.Shade` are deleted.
+- **Internal primitives kept as-is:** `Rendering/Shaders/dispatch_args.slang` (`GraphResources.PrepareDispatch`), `HostCore/HostSplash.cs` (startup clear), and `Rendering/Passes/ItemImages.cs` / `Rendering/Gpu/FrameTargets.cs`.
+
 ## Still open
 
-- Block passes run on one block (their first parameter), can't be generic, and library schedules can't call them.
-  Blocks can't hold blocks.
 - A `Stored<T>` can't be lent to a library pass as itself. `Lab/swarm`, `Lab/klein_swarm` (`made[0]`) and
   `Lab/raymarch_tiled` (`tiles[0]`) still use one-element lists.
 - Lists have no `[Clear]` or frame lifetime.
 - A mid-frame `[Shared]` writer isn't ordered against other materials' preludes; a shared image is never drawn into.
 - `[View]` draws single-sampled at the screen's size, no `[Scale]`.
-- Draws and `[Pass]`es filter by hand; `sampled` is float4 only and can't read a packed image.
+- `[Pass]`es filter images by hand; `sampled` can't read a packed image.
 - The cache stamp is the whole material's (narrowing it needs per-pass uniform use from reflection).
 - The game puts nothing on the post list; a post item is always the window's size.
 - A host-sized list never shrinks.

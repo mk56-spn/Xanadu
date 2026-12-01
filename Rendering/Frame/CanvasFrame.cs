@@ -22,26 +22,19 @@ internal enum StepKind
     /// <summary>A run of the canvas stack's placed primitives (<see cref="Passes.CanvasStack"/>): its <c>ordered</c> draw over <see cref="Step.Count"/> copies from <see cref="Step.Start"/>.</summary>
     Canvas,
     Effect,
-    Particles,
-
-    /// <summary>Copies of a kept mesh (<see cref="CopySteps"/>): <see cref="Step.Start"/> is the first in <see cref="CanvasFrame.Copies"/>, <see cref="Step.Count"/> how many.</summary>
-    Copies,
-
-    /// <summary>An item's triangles drawn once per particle of its field (<see cref="CanvasItem.ParticleMesh"/>), through their effect.</summary>
-    MeshParticles,
 }
 
 /// <summary>
 /// One draw, in order: a run of primitives (with up to <see cref="Passes.CanvasStack.Slots"/>
-/// textures, from <see cref="FirstTexture"/> in the texture list), an effect's
-/// vertices, or a particle field. A kept effect range's step carries the entity keeping it (<see cref="Kept"/>): the
+/// textures, from <see cref="FirstTexture"/> in the texture list) or an effect's
+/// vertices. A kept effect range's step carries the entity keeping it (<see cref="Kept"/>): the
 /// item's range from frame to frame, where its graph holds the images that outlive a frame.
 /// </summary>
 internal readonly record struct Step(
     StepKind Kind, uint Start, uint Count, int FirstTexture = 0,
     Rect Clip = default, CanvasMaterial? Material = null, IReadOnlyDictionary<string, Vector4>? Values = null, ulong Texture = 0,
-    ParticleField? Particles = null, Transform2D Transform = default, Color Color = default, float Depth = 0, float Span = 0,
-    KeptVertices? Mesh = null, bool Grid = false, Entity Kept = default);
+    Transform2D Transform = default, Color Color = default, float Depth = 0, float Span = 0,
+    KeptVertices? Mesh = null, Entity Kept = default);
 
 /// <summary>One root drawn into one target.</summary>
 internal sealed class Job(CanvasItem root, Texture target, MwColor clear)
@@ -91,10 +84,6 @@ internal sealed class CanvasFrame
     public readonly List<ulong> StepTextures = [];
 
     public readonly List<CanvasVertex> Vertices = [];
-
-    /// <summary>Every copy drawn this frame, placed on its target, and their values (each at its <see cref="GpuCopy.ValuesAt"/>).</summary>
-    public readonly List<GpuCopy> Copies = [];
-    public readonly List<byte> CopyValues = [];
 
     /// <summary>Counts frames built, for what is kept between them.</summary>
     public long Number;

@@ -8,14 +8,12 @@ using Position = Xanadu.Core.Position;
 
 namespace Xanadu.Ui.Systems.Ui;
 
-/// <summary>What the F4 panel's buttons ask for; row commands carry their pooled row's index.</summary>
+/// <summary>What the F4 panel's buttons ask for.</summary>
 public enum UiTreeCommand
 {
     Pick,
     Up,
     All,
-    Toggle,
-    Inspect,
 
     /// <summary>The full-screen catcher in pick mode: take what is under the cursor.</summary>
     PickHere,
@@ -24,11 +22,10 @@ public enum UiTreeCommand
 /// <summary>
 /// F4: the draw visualiser, after osu!framework's. It opens picking: whatever is
 /// under the cursor is outlined and named, and a click opens the tree on it. The
-/// tree lists the chosen root's whole subtree on a pooled list, so its rows are a
-/// fixed set refilled in place and never rebuilt under the pointer. Hovering a row
-/// outlines its entity; clicking a name inspects it (every component and its
-/// fields, live, below the tree), and clicking the inspected name again makes it
-/// the root. UP climbs to the root's parent, ALL lists every root.
+/// tree uses <see cref="UiTree"/> (<see cref="UiTreeControl"/>) under the chosen
+/// root. Hovering a row outlines its entity; clicking a name inspects it (every
+/// component and its fields, live, below the tree), and clicking the inspected
+/// name again makes it the root. UP climbs to the root's parent, ALL lists every root.
 /// </summary>
 /// <remarks>The query is what picking hit-tests: everything with a box.</remarks>
 public sealed partial class UiTreeOverlaySystem(
@@ -40,6 +37,7 @@ public sealed partial class UiTreeOverlaySystem(
     private readonly IPointerInputSource? _pointer = pointer;
     private readonly OverlayLatch _latch = new OverlayLatch(toggle);
     private readonly Queue<UiCommand> _commands = new();
+    private readonly ButtonPress _reclick = new();
     private System.IDisposable? _listening;
 
     /// <summary>The tree's root, or null for every root at once.</summary>
@@ -48,6 +46,7 @@ public sealed partial class UiTreeOverlaySystem(
     private Entity _inspected;
     private Entity _hovered;
     private bool _picking;
+    private bool _justInspected;
 
     /// <summary>Whether the panel is waiting for a click on the screen.</summary>
     public bool Picking => _picking;
@@ -72,6 +71,14 @@ public sealed partial class UiTreeOverlaySystem(
 
         while (_commands.TryDequeue(out UiCommand command))
             Run(command);
+
+        if (!_inspected.IsNull && !_tree.IsNull)
+        {
+            Entity node = UiTreeControl.FindNode(_tree.Entity, NodeId(_inspected));
+            if (!node.IsNull && _reclick.Started(UiTreeControl.Label(node)) && !_justInspected && _inspected != _root)
+                Reroot(_inspected);
+        }
+        _justInspected = false;
 
         Entity hover = _picking ? PickAt(Pointer()) : HoveredRow();
         Hover(hover);
@@ -100,20 +107,15 @@ public sealed partial class UiTreeOverlaySystem(
             case UiTreeCommand.All:
                 Reroot(default);
                 break;
-            case UiTreeCommand.Toggle:
-                Entity toggled = RowEntity(command.Arg);
-                if (!toggled.IsNull && HasListedChild(toggled) && !_expanded.Add(toggled.Id))
-                    _expanded.Remove(toggled.Id);
-                break;
-            case UiTreeCommand.Inspect:
-                Entity row = RowEntity(command.Arg);
-                if (row.IsNull)
-                    break;
-                if (row == _inspected && row != _root)
-                    Reroot(row);
-                else
-                    Inspect(row);
-                break;
+        }
+    }
+
+    private void SelectById(string id)
+    {
+        if (_byId.TryGetValue(id, out Entity entity))
+        {
+            _justInspected = true;
+            Inspect(entity);
         }
     }
 
@@ -124,26 +126,20 @@ public sealed partial class UiTreeOverlaySystem(
     {
         Entity parent = entity.Parent;
         Reroot(parent.IsNull ? entity : parent);
+        _expandIds.Clear();
         for (Entity up = entity.Parent; !up.IsNull; up = up.Parent)
-            _expanded.Add(up.Id);
+            _expandIds.Add(NodeId(up));
         Inspect(entity);
-        _revealInspected = true;
+        _selectInTree = true;
     }
 
     /// <summary>A new root: its whole subtree opens, as osu's visualiser expands all on a new target.</summary>
     private void Reroot(Entity root)
     {
         _root = root;
-        if (!root.IsNull)
-            ExpandAll(root);
+        _expandAllOnBuild = !root.IsNull;
         _toTop = true;
-    }
-
-    private void ExpandAll(Entity entity)
-    {
-        _expanded.Add(entity.Id);
-        foreach (Entity child in entity.ChildEntities)
-            ExpandAll(child);
+        _rowsDirty = true;
     }
 
     private void Inspect(Entity entity)
@@ -183,12 +179,18 @@ public sealed partial class UiTreeOverlaySystem(
         UiLayout.DeleteSubtree(_layer);
         _layer = default;
         _picking = false;
+        _justInspected = false;
         _root = default;
-        _expanded.Clear();
-        _listed.Clear();
-        _rowEntities.Clear();
-        _rowParts.Clear();
-        _rowLooks.Clear();
+        _tree = default;
+        _scroll = default;
+        _items.Clear();
+        _byId.Clear();
+        _expandIds.Clear();
+        _expandAllOnBuild = false;
+        _selectInTree = false;
+        _rowsDirty = true;
+        _refreshClock = 0;
+        _lastEntityCount = -1;
         _everyRoot = null;
         _propRows.Clear();
         _props.Clear();

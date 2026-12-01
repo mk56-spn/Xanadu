@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
 using Xanadu.Core;
@@ -15,9 +16,15 @@ public sealed class UiTreeSystem : QuerySystem<UiTree>
     private const string Collapsed = "▸";
 
     private readonly ButtonPress _presses = new();
+    private ArchetypeQuery<Rectangle>? _disclosures;
+    private ArchetypeQuery<Rectangle>? _labels;
+    private readonly List<Entity> _clicked = [];
 
     protected override void OnUpdate()
     {
+        if (Query.Count == 0)
+            return;
+
         HandleDisclosures();
         HandleLabels();
         Present();
@@ -25,11 +32,11 @@ public sealed class UiTreeSystem : QuerySystem<UiTree>
 
     private void HandleDisclosures()
     {
-        foreach (Entity arrow in Parts<UiTreeDisclosure>())
+        _disclosures ??= Query.Store.Query<Rectangle>().WithDisabled().AllTags(Tags.Get<UiTreeDisclosure>());
+        _clicked.Clear();
+        _disclosures.EachEntity(new CollectPressed(Query.Store, _presses, _clicked));
+        foreach (Entity arrow in _clicked)
         {
-            if (!PressedNow(arrow))
-                continue;
-
             Entity body = UiTreeControl.Body(UiTreeControl.NodeOfPart(arrow));
             UiLayout.SetHidden(body, !UiLayout.IsHidden(body));
         }
@@ -37,28 +44,22 @@ public sealed class UiTreeSystem : QuerySystem<UiTree>
 
     private void HandleLabels()
     {
-        foreach (Entity label in Parts<UiTreeLabel>())
+        _labels ??= Query.Store.Query<Rectangle>().WithDisabled().AllTags(Tags.Get<UiTreeLabel>());
+        _clicked.Clear();
+        _labels.EachEntity(new CollectPressed(Query.Store, _presses, _clicked));
+        foreach (Entity label in _clicked)
         {
-            if (!PressedNow(label))
-                continue;
-
             Entity node = UiTreeControl.NodeOfPart(label);
             UiTreeControl.Select(UiTreeControl.TreeOf(node), node.GetComponent<UiTreeNode>().Id);
         }
     }
 
-    private EntityList Parts<T>() where T : struct, ITag =>
-        Query.Store.Query().WithDisabled().AllTags(Tags.Get<T>()).ToEntityList();
-
-    /// <summary>True on the first frame an entity is pressed.</summary>
-    private bool PressedNow(Entity entity) => _presses.Started(entity);
-
     private void Present()
     {
-        foreach (Entity tree in Query.ToEntityList())
-        {
+        _clicked.Clear();
+        Query.EachEntity(new CollectTrees(Query.Store, _clicked));
+        foreach (Entity tree in _clicked)
             Present(tree, tree.GetComponent<UiTree>());
-        }
     }
 
     /// <summary>Walks the tree directly: this runs every frame for every row.</summary>
@@ -108,5 +109,20 @@ public sealed class UiTreeSystem : QuerySystem<UiTree>
             else
                 label.RemoveTag<Picked>();
         }
+    }
+
+    private readonly record struct CollectPressed(EntityStore Store, ButtonPress Presses, List<Entity> Into) : IEachEntity<Rectangle>
+    {
+        public void Execute(ref Rectangle rect, int id)
+        {
+            Entity entity = Store.GetEntityById(id);
+            if (Presses.Started(entity))
+                Into.Add(entity);
+        }
+    }
+
+    private readonly record struct CollectTrees(EntityStore Store, List<Entity> Into) : IEachEntity<UiTree>
+    {
+        public void Execute(ref UiTree state, int id) => Into.Add(Store.GetEntityById(id));
     }
 }

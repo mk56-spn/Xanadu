@@ -38,8 +38,8 @@ public sealed class UiDebugOverlayGroup : SystemGroup, IDisposable
         _overlay = new CanvasItemHandle(parentCanvas, zIndex, visible: false);
         toggle ??= new KeyOverlayToggleSource(DebugKeys.UiTree);
 
-        Add(new DebugElementOverlaySystem(canvas, _overlay.Handle, toggle));
         Add(new UiTreeOverlaySystem(toggle, pointer: pointer));
+        Add(new DebugElementOverlaySystem(canvas, _overlay.Handle, toggle));
     }
 
     public void Dispose() => _overlay.Dispose();

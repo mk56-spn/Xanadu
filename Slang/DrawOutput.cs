@@ -39,6 +39,8 @@ public sealed record DrawOutput(string? Field, string Type)
         if (!declared.Success)
             throw new BuildProblem(at, $"the draw is shaded by {shade}; declare float4 {shade}(ItemInput i), or a struct of outputs as its return type.");
         string type = declared.Groups[1].Value;
+        if (type == "void")
+            return [];
         if (type is "float4" or "colour")
             return [new DrawOutput(null, "float4")];
         if (Texel.Of(type, null) is not null)

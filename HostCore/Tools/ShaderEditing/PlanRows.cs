@@ -63,7 +63,7 @@ internal static class PlanRows
     public static string Words(GraphPass pass, int runs = 1)
     {
         string calls = runs > 1 ? $" · runs {runs} times a frame" : pass.Calls > 1 ? $" · {pass.Calls} calls" : "";
-        string threads = pass.Picked ? " · picked on the GPU" : pass.Threads > 0 ? $" · {pass.Threads:N0} threads" : "";
+        string threads = pass.Picked ? " · picked on the GPU" : pass.Indirect ? " · sized on the GPU" : pass.Threads > 0 ? $" · {pass.Threads:N0} threads" : "";
         string fills = pass.Fills ? " · fills cached images" : "";
         return $"{pass.Kind.ToString().ToLowerInvariant()} · {pass.Role.ToString().ToLowerInvariant()}{calls}{threads}{fills}";
     }

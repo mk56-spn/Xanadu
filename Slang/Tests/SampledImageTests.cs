@@ -74,7 +74,7 @@ public sealed class SampledImageTests
     }
 
     [Test]
-    public void AHandleOutsideAPixelPassIsRefused()
+    public void AHandleInADrawPassBindsASampler()
     {
         string drawn = Reader.Replace("void graph() { soft(); look(); present(shown); }", """
             [Draw(1, 1, shade: flatLook)]
@@ -84,11 +84,28 @@ public sealed class SampledImageTests
             void graph() { soft(); look(); flat(shown); present(shown); }
             """);
 
-        Assert.That(() => Compile(drawn), Throws.Exception.With.Message.Contains("only in a [Pixels] pass"));
+        CompiledPass flat = Pass(Compile(drawn), "flat");
+        Assert.That(flat.Drawn!.Sampled, Has.Length.EqualTo(1));
+        Assert.That(flat.Drawn.Reads, Is.Empty);
+        Assert.That(SpirvScan.Binds(flat.Drawn.Fragment.Spirv, 2, flat.Drawn.SamplerBase), Is.True);
     }
 
     [Test]
-    public void OutsideAPixelPassItFiltersByHand()
+    public void AHandleOutsidePixelsOrDrawIsRefused()
+    {
+        string compute = Reader.Replace("void graph() { soft(); look(); present(shown); }", """
+            [Size(4)] List<float4> outBuf;
+            [Pass(4, over: 4)]
+            void probe(uint i) { outBuf[i] = sampled(glow).at(float2(i, 0), float2(4)); }
+
+            void graph() { soft(); probe(); look(); present(shown); }
+            """);
+
+        Assert.That(() => Compile(compute), Throws.Exception.With.Message.Contains("only in a [Pixels] or [Draw] pass"));
+    }
+
+    [Test]
+    public void DrawReadsGraphImageThroughSampler()
     {
         string drawn = Reader.Replace("void graph() { soft(); look(); present(shown); }", """
             [Draw(1, 1, shade: flatLook)]
@@ -98,6 +115,71 @@ public sealed class SampledImageTests
             void graph() { soft(); look(); flat(shown); present(shown); }
             """);
 
-        Assert.That(Compile(drawn).Build!.Passes.Single(pass => pass.Drawn is not null && pass.Name == "flat").Drawn!.Reads, Is.Not.Empty);
+        CompiledPass flat = Pass(Compile(drawn), "flat");
+        Assert.That(flat.Drawn!.Sampled, Has.Length.EqualTo(1));
+        Assert.That(flat.Drawn.Reads, Is.Empty);
+        Assert.That(flat.Sampled, Has.Length.EqualTo(1));
+    }
+
+    [Test]
+    public void DrawReadingScreenAndDepthSetsFlagsAndGraphEdges()
+    {
+        CompiledShader compiled = Compile("""
+            import xanadu;
+
+            [Draw(1, 1, shade: glassShade, blend: mix)]
+            ItemVertex glass(ItemVertex v) => v;
+
+            float4 glassShade(ItemInput i)
+            {
+                float4 bg = sampleScreen(i.screenUv);
+                float d = sampleDepth(i.screenUv);
+                return float4(bg.rgb * d, 0.8);
+            }
+
+            void graph() { glass(frame); }
+            """);
+
+        CompiledPass glass = Pass(compiled, "glass");
+        Assert.That(glass.ReadsScreen, Is.True);
+        Assert.That(glass.ReadsDepth, Is.True);
+        Assert.That(glass.Drawn!.ReadsScreen, Is.True);
+        Assert.That(glass.Drawn.ReadsDepth, Is.True);
+
+        GraphPlan plan = GraphPlan.Of(compiled);
+        Assert.That(plan.ReadsScreen, Is.True);
+        Assert.That(plan.BreaksPass, Is.False); // exit draw onto frame doesn't need mid-frame break
+
+        StackGraph graph = StackGraph.Of(compiled);
+        int glassPass = graph.Passes.ToList().FindIndex(p => p.Name == "glass");
+        int screenRes = graph.Resources.ToList().FindIndex(r => r.Kind == GraphResourceKind.Screen);
+        Assert.That(screenRes, Is.GreaterThanOrEqualTo(0));
+        Assert.That(graph.Edges, Has.Some.EqualTo(new GraphEdge(glassPass, screenRes, GraphAccess.Read)));
+    }
+
+    [Test]
+    public void ImageDrawReadingScreenRunsMidFrame()
+    {
+        CompiledShader compiled = Compile("""
+            import xanadu;
+
+            Image<float4> refracted;
+
+            [Draw(1, 1, shade: refractShade)]
+            ItemVertex refract(ItemVertex v) => v;
+
+            float4 refractShade(ItemInput i) => sampleScreen(i.screenUv);
+
+            void graph()
+            {
+                refract(refracted);
+                present(refracted);
+            }
+            """);
+
+        GraphPlan plan = GraphPlan.Of(compiled);
+        Assert.That(plan.ReadsScreen, Is.True);
+        Assert.That(plan.BreaksPass, Is.True);
+        Assert.That(plan.Nodes.First(n => n.Kind == NodeKind.Draw && !n.Call.OntoFrame).Place, Is.EqualTo(NodePlace.MidFrame));
     }
 }

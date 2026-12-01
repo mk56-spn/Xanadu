@@ -11,11 +11,11 @@ namespace Xanadu.Rendering.Frame;
 /// <summary>
 /// Building: turns the frame's jobs into steps in draw order. Plain primitives become instances
 /// in runs that share up to <see cref="CanvasStack.Slots"/> textures; an effect range is
-/// kept (<see cref="KeptMeshes"/>), cut on the GPU (<see cref="GridCutter"/>) or cut here; a
+/// kept (<see cref="KeptMeshes"/>); a
 /// resident tree's segments join as their runs; each takes its depth from its place.
 /// </summary>
 internal sealed class StepBuilder(CanvasFrame frame, CanvasPipelines pipelines, PrimitivePool pool, PlacedPrimitives placed,
-    ResidentTrees residents, KeptMeshes keptMeshes, GridCutter grids, CopySteps copies)
+    ResidentTrees residents, KeptMeshes keptMeshes, CopyGraphSteps copies)
 {
     private const int Slots = CanvasStack.Slots;
     private const float DepthStep = PlacedPrimitives.DepthStep;
@@ -32,7 +32,6 @@ internal sealed class StepBuilder(CanvasFrame frame, CanvasPipelines pipelines, 
     private readonly PlacedPrimitives _placed = placed;
     private readonly ResidentTrees _residents = residents;
     private readonly KeptMeshes _keptMeshes = keptMeshes;
-    private readonly GridCutter _grids = grids;
     private readonly List<Job> _jobs = frame.Jobs;
     private readonly List<Step> _steps = frame.Steps;
     private readonly List<ulong> _stepTextures = frame.StepTextures;
@@ -45,11 +44,8 @@ internal sealed class StepBuilder(CanvasFrame frame, CanvasPipelines pipelines, 
             _steps.Clear();
             _stepTextures.Clear();
             _vertices.Clear();
-            _frame.Copies.Clear();
-            _frame.CopyValues.Clear();
             _pool.Clear();
             _placed.Clear();
-            _grids.Clear();
             _residents.Prepare(_pool);
             for (int j = 0; j < _jobs.Count; j++)
                 BuildJob(_jobs[j], j);
@@ -67,6 +63,7 @@ internal sealed class StepBuilder(CanvasFrame frame, CanvasPipelines pipelines, 
         job.FirstStep = _steps.Count;
         job.OpaqueStart = (uint)_placed.OpaqueReserved;
         int jobFirst = _placed.PlacedCount;
+        int jobFirstInstance = _placed.Instances.Count;
         uint sequence = 0;
         int runStart = -1, runTextures = 0;
 
@@ -170,16 +167,12 @@ internal sealed class StepBuilder(CanvasFrame frame, CanvasPipelines pipelines, 
                 if (item.Particles is { Live: true } field && total > 0)
                 {
                     CloseRun();
-                    for (int from = 0; from < total;)
+                    field.SyncMesh(item);
+                    if (field.MeshTris > 0)
                     {
-                        int run = item.Primitives[from].Run;
-                        int to = from + 1;
-                        while (to < total && item.Primitives[to].Run == run)
-                            to++;
-                        (CanvasMaterial? material, IReadOnlyDictionary<string, Vector4>? values) =
-                            item.Material is not null ? (item.Material, null) : run > 0 ? item.Runs[run - 1] : (null, null);
-                        sequence += AddEffect(item, entry, from, to, material, values, sequence, field);
-                        from = to;
+                        field.SetDraw(entry.Transform, entry.Color, field.MeshTris);
+                        _steps.Add(new Step(StepKind.Effect, 0, 0, Clip: entry.Clip, Material: field.Material,
+                            Texture: field.MeshTexture, Transform: entry.Transform, Color: entry.Color, Depth: 1f - ++sequence * DepthStep));
                     }
                 }
                 continue;
@@ -238,16 +231,28 @@ internal sealed class StepBuilder(CanvasFrame frame, CanvasPipelines pipelines, 
             if (item.Particles is { Live: true } particles)
             {
                 CloseRun();
-                _steps.Add(new Step(StepKind.Particles, 0, 0, Clip: entry.Clip, Texture: particles.Strip,
-                    Particles: particles, Transform: entry.Transform, Color: entry.Color, Depth: 1f - ++sequence * DepthStep));
+                particles.SetDraw(entry.Transform, entry.Color, meshTris: 0);
+                _steps.Add(new Step(StepKind.Effect, 0, 0, Clip: entry.Clip, Material: particles.Material,
+                    Texture: particles.Strip, Transform: entry.Transform, Color: entry.Color, Depth: 1f - ++sequence * DepthStep));
             }
         }
 
         CloseRun();
         job.StepCount = _steps.Count - job.FirstStep;
-        // A pre-pass slot for every placed primitive.
-        _placed.OpaqueReserved += _placed.PlacedCount - jobFirst;
-        job.OpaqueReserved = (uint)(_placed.PlacedCount - jobFirst);
+        // A pre-pass slot for every placed primitive, reversed so prepass draws front-to-back for early-Z rejection.
+        uint reserved = (uint)(_placed.PlacedCount - jobFirst);
+        _placed.OpaqueReserved += (int)reserved;
+        job.OpaqueReserved = reserved;
+        if (reserved > 0)
+        {
+            uint end = job.OpaqueStart + reserved - 1;
+            Span<GpuInstance> instances = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_placed.Instances);
+            for (int i = jobFirstInstance; i < instances.Length; i++)
+                instances[i].OpaqueBase = end - (instances[i].OpaqueBase - job.OpaqueStart);
+            foreach (Entry entry in job.Entries)
+                if (entry.Piece is { } piece)
+                    piece.OpaqueBase = end - (piece.OpaqueBase - job.OpaqueStart);
+        }
     }
 
     /// <summary>An item with a material: its primitives as canvas vertices for the effect's pipeline, one draw per texture.</summary>
@@ -260,66 +265,29 @@ internal sealed class StepBuilder(CanvasFrame frame, CanvasPipelines pipelines, 
         && (effect.Vertex is not null || effect.Compiled.Build is not null);
 
     /// <summary>The effect's steps at the draw-order depth after <paramref name="sequence"/>; returns the depth steps it takes.</summary>
-    /// <param name="particles">Draws the triangles once per particle of this field instead (a particle mesh); its deform is left out.</param>
     private uint AddEffect(CanvasItem item, in Entry entry, int from, int to, CanvasMaterial? material,
-        IReadOnlyDictionary<string, Vector4>? values, uint sequence, ParticleField? particles = null, int view = 0)
+        IReadOnlyDictionary<string, Vector4>? values, uint sequence, int view = 0)
     {
         float depth = 1f - (sequence + 1) * DepthStep;
         uint taken = (uint)(to - from);
         float span = 0;
-        StepKind kind = particles is null ? StepKind.Effect : StepKind.MeshParticles;
         // A deform's [Grid]: each rect it draws is cut into cells.
-        (int columns, int rows) = particles is null ? _pipelines.Effect(material).Compiled.Vertex?.Grid ?? (1, 1) : (1, 1);
-        if (particles is null && OwnsDepth(material))
+        (int columns, int rows) = _pipelines.Effect(material).Compiled.Vertex?.Grid ?? (1, 1);
+        if (OwnsDepth(material))
         {
             taken = Math.Max(taken, DeformSlice);
             span = (taken - 1) * DepthStep;
         }
 
-        // A [Grid]'s boxes are cut on the GPU, so a grid that changes every frame costs the CPU nothing.
-        if (particles is null && columns * rows > 1 &&
-            _grids.Add(item, entry, from, to, columns, rows, kind, material, values, depth, span))
-            return taken;
-
-        // Every other effect range is kept: most shaded items (thumbnails, panels, glass) look the same
+        // Every effect range is kept: most shaded items (thumbnails, panels, glass) look the same
         // frame after frame, and cutting them again each frame was the bulk of a frame's CPU in the shader tool.
-        if (particles is null)
+        Entity kept = _keptMeshes.Cut(item, entry.Transform, entry.Color, from, to, columns, rows, _frame.Number, view);
+        KeptVertices mesh = kept.GetComponent<KeptMesh>().Mesh;
+        foreach ((uint pieceStart, uint pieceCount, ulong pieceTexture) in mesh.Pieces)
         {
-            Entity kept = _keptMeshes.Cut(item, entry.Transform, entry.Color, from, to, columns, rows, _frame.Number, view);
-            KeptVertices mesh = kept.GetComponent<KeptMesh>().Mesh;
-            foreach ((uint pieceStart, uint pieceCount, ulong pieceTexture) in mesh.Pieces)
-            {
-                _steps.Add(new Step(kind, pieceStart, pieceCount,
-                    Clip: entry.Clip, Material: material, Values: values, Texture: pieceTexture, Depth: depth, Span: span,
-                    Transform: entry.Transform, Mesh: mesh, Kept: kept));
-            }
-
-            return taken;
-        }
-
-        int points = 0;
-        int start = _vertices.Count;
-        ulong texture = from < to ? item.Primitives[from].Texture : 0;
-        for (int i = from; i < to; i++)
-        {
-            Primitive p = item.Primitives[i];
-            if (p.Texture != texture && _vertices.Count > start)
-            {
-                _steps.Add(new Step(kind, (uint)start, (uint)(_vertices.Count - start),
-                    Clip: entry.Clip, Material: material, Values: values, Texture: texture, Depth: depth, Span: span,
-                    Particles: particles, Transform: entry.Transform));
-                start = _vertices.Count;
-            }
-
-            texture = p.Texture;
-            p.Tessellate(_vertices, entry.Transform, entry.Color, ref points, columns, rows);
-        }
-
-        if (_vertices.Count > start)
-        {
-            _steps.Add(new Step(kind, (uint)start, (uint)(_vertices.Count - start),
-                Clip: entry.Clip, Material: material, Values: values, Texture: texture, Depth: depth, Span: span,
-                Particles: particles, Transform: entry.Transform));
+            _steps.Add(new Step(StepKind.Effect, pieceStart, pieceCount,
+                Clip: entry.Clip, Material: material, Values: values, Texture: pieceTexture, Depth: depth, Span: span,
+                Transform: entry.Transform, Mesh: mesh, Kept: kept));
         }
 
         return taken;

@@ -176,11 +176,14 @@ public static class UiThemes
         Surface = Tools.Backing,
     };
 
+    /// <summary>The debug overlays (F1, F3, F4, F6, terminal): the tools' dark slate look, independent of tool restyling.</summary>
+    public static readonly UiThemeRoles Debug = Tools with { Name = "Debug" };
+
     /// <summary>The theme of row 0, as it looks now (<see cref="Restyle"/> may have changed it).</summary>
     public static UiThemeRoles Default => Live[0];
 
     /// <summary>The built-in themes, one per row of the GPU table (<see cref="UiPaint.Table"/>); a row is named by its built-in.</summary>
-    private static readonly UiThemeRoles[] Rows = [Tools, Menu, Hud];
+    private static readonly UiThemeRoles[] Rows = [Tools, Menu, Hud, Debug];
 
     /// <summary>What each row shows now: its built-in until restyled.</summary>
     private static readonly UiThemeRoles[] Live = [.. Rows];

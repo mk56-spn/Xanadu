@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -131,24 +132,37 @@ public static partial class ShapeSites
     }
 
     /// <summary>
-    /// What a press at the picked pixel takes from a report: the shape painted last among those it is inside, else the
-    /// one whose edge is nearest, if within <paramref name="reach"/>; null for none.
+    /// What a press at the picked pixel could take from a report, the one it takes first (<see cref="Picked"/>) then
+    /// those under it, as Alt+press cycles them: the shapes it is inside, painted last first, then those whose edge is
+    /// within <paramref name="reach"/>, nearest first. Each once, at the instance it was drawn.
     /// </summary>
-    public static (int Site, SitedShape Shape)? Picked(ReadOnlySpan<byte> report, float reach)
+    public static List<(int Site, SitedShape Shape)> Under(ReadOnlySpan<byte> report, float reach)
     {
         ReadOnlySpan<Vector4> all = MemoryMarshal.Cast<byte, Vector4>(report);
-        (int Site, SitedShape Shape, float Edge)? best = null;
         if (all.Length < Threads * Region)
-            return null;
-        foreach ((int site, SitedShape shape, float edge) in Drawn(all, Grid * Grid * Region))
+            return [];
+        List<(int Site, SitedShape Shape, float Edge)> drawn = Drawn(all, Grid * Grid * Region);
+        List<(int Site, SitedShape Shape)> under = [];
+        for (int k = drawn.Count - 1; k >= 0; k--)
         {
-            // Painted later is on top: an inside one replaces anything; an outside one only a farther outside one.
-            if (edge <= 0 || (edge < reach && (best is not { } had || (had.Edge > 0 && edge < had.Edge))))
-                best = (site, shape, edge);
+            if (drawn[k].Edge <= 0)
+                Add(under, drawn[k]);
         }
 
-        return best is { } picked ? (picked.Site, picked.Shape) : null;
+        foreach ((int Site, SitedShape Shape, float Edge) near in drawn.Where(one => one.Edge > 0 && one.Edge < reach).OrderBy(one => one.Edge))
+            Add(under, near);
+        return under;
+
+        static void Add(List<(int, SitedShape)> under, (int Site, SitedShape Shape, float) one)
+        {
+            if (!under.Contains((one.Site, one.Shape)))
+                under.Add((one.Site, one.Shape));
+        }
     }
+
+    /// <summary>What a press at the picked pixel takes (the first of <see cref="Under"/>); null for none.</summary>
+    public static (int Site, SitedShape Shape)? Picked(ReadOnlySpan<byte> report, float reach) =>
+        Under(report, reach) is [var first, ..] ? first : null;
 
     /// <summary>The shapes one thread reported, in the order it drew them, with their distances from its pixel.</summary>
     private static List<(int Site, SitedShape Shape, float Edge)> Drawn(ReadOnlySpan<Vector4> all, int at)

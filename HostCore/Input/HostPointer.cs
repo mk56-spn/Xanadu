@@ -1,3 +1,4 @@
+using System.Linq;
 using MoonWorks.Input;
 using Xanadu.Ui.Systems.Input;
 
@@ -6,7 +7,8 @@ namespace Xanadu.Host.Input;
 /// <summary>
 /// The mouse in the game's 1920×1080 design space, with the same latching as
 /// Godot's pointer so a click between two frames is not lost. <c>XANADU_POINTER=x,y</c> holds it at a design pixel
-/// for the run (hover shots: a tooltip, a lit row), the buttons still the mouse's.
+/// for the run (hover shots: a tooltip, a lit row), the buttons still the mouse's; <c>XANADU_PRESSES=40,60:alt</c> adds a
+/// one-frame left press on those frames, Alt held through the ones marked so (shots of a click).
 /// </summary>
 internal sealed class HostPointer(Mouse mouse, IKeyboardState keyboard) : IBlockingPointerInputSource, IWheelSource
 {
@@ -17,6 +19,17 @@ internal sealed class HostPointer(Mouse mouse, IKeyboardState keyboard) : IBlock
     private static Vector2? ParsePinned(string? text) =>
         text?.Split(',') is [var x, var y] && float.TryParse(x, System.Globalization.CultureInfo.InvariantCulture, out float px)
             && float.TryParse(y, System.Globalization.CultureInfo.InvariantCulture, out float py) ? new Vector2(px, py) : null;
+
+    private static readonly (int Frame, bool Alt)[] Presses = ParsePresses(Environment.GetEnvironmentVariable("XANADU_PRESSES"));
+
+    private static (int, bool)[] ParsePresses(string? text) =>
+        [.. (text ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Select(press => press.Split(':'))
+            .Where(press => int.TryParse(press[0], out _))
+            .Select(press => (int.Parse(press[0]), press.Length > 1 && press[1] == "alt"))];
+
+    private int _frame;
+    private bool _scriptedAlt;
 
     private Vector2 Place => Pinned ?? new Vector2(mouse.X * Scale.X, mouse.Y * Scale.Y);
 
@@ -51,6 +64,17 @@ internal sealed class HostPointer(Mouse mouse, IKeyboardState keyboard) : IBlock
     /// <summary>Latches this frame's presses and wheel; call once per update, before the systems.</summary>
     public void Poll()
     {
+        _frame++;
+        _scriptedAlt = false;
+        foreach ((int frame, bool alt) in Presses)
+        {
+            if (frame != _frame)
+                continue;
+            _scriptedAlt = alt;
+            _latch.LatchPrimary();
+        }
+
+
         if (mouse.LeftButton.IsPressed)
             _latch.LatchPrimary();
         if (mouse.RightButton.IsPressed)
@@ -75,5 +99,6 @@ internal sealed class HostPointer(Mouse mouse, IKeyboardState keyboard) : IBlock
         mouse.RightButton.IsDown,
         mouse.MiddleButton.IsDown,
         keyboard.IsPressed(Key.Shift),
-        keyboard.IsPressed(Key.Ctrl) || keyboard.IsPressed(Key.Meta));
+        keyboard.IsPressed(Key.Ctrl) || keyboard.IsPressed(Key.Meta),
+        keyboard.IsPressed(Key.Alt) || _scriptedAlt);
 }

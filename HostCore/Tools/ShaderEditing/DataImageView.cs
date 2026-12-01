@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Runtime.InteropServices;
 using Friflo.Engine.ECS;
 using Xanadu.Core.Theme;
 using Xanadu.Rendering;
@@ -91,18 +90,11 @@ internal sealed class DataImageView : IDisposable
         _material.Set("cursor", new Vector4(cursor.X, cursor.Y, 0, 0));
 
         string sizeWords = "waiting…";
-        if (_material.Reports.TryGetValue("stats", out byte[]? sb) && sb.Length >= 16)
-        {
-            Vector4 stats = MemoryMarshal.Read<Vector4>(sb);
-            if (stats.Z > 0 && stats.W > 0)
-                sizeWords = $"{(int)stats.Z}×{(int)stats.W}  [{stats.X:0.###}..{stats.Y:0.###}]";
-        }
+        if (_material.Reports.TryRead("stats", out Vector4 stats) && stats.Z > 0 && stats.W > 0)
+            sizeWords = $"{(int)stats.Z}×{(int)stats.W}  [{stats.X:0.###}..{stats.Y:0.###}]";
         string probeWords = "";
-        if (inside && _material.Reports.TryGetValue("probe", out byte[]? pb) && pb.Length >= 16)
-        {
-            Vector4 t = MemoryMarshal.Read<Vector4>(pb);
+        if (inside && _material.Reports.TryRead("probe", out Vector4 t))
             probeWords = $"   texel ({t.X.ToString("0.###", CultureInfo.InvariantCulture)}, {t.Y.ToString("0.###", CultureInfo.InvariantCulture)}, {t.Z.ToString("0.###", CultureInfo.InvariantCulture)}, {t.W.ToString("0.###", CultureInfo.InvariantCulture)})";
-        }
         _info.SetText($"{name}  {sizeWords}{probeWords}");
     }
 

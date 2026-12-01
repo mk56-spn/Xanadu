@@ -4,7 +4,9 @@ using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
 using Xanadu.Core.Theme;
 using Xanadu.Ui.Ecs.Ui;
+using Xanadu.Ui.Ecs.Ui.Tree;
 using Xanadu.Ui.Systems.Ui;
+using static Xanadu.Ui.Ecs.Ui.Tree.UiSpecs;
 
 namespace Xanadu.Ui.Systems.Debug;
 
@@ -45,6 +47,7 @@ public sealed partial class DebugPressedOverlaySystem
     private readonly HashSet<string> _known = [];
     private readonly List<UiTreeItem> _systemItems = [];
     private Entity _systemTree;
+    private UiNode _treeNode;
     private float _liveClock;
     private float _averageClock;
 
@@ -52,22 +55,18 @@ public sealed partial class DebugPressedOverlaySystem
     private void BuildSystemTree(UiNode panel)
     {
         float labelWidth = TreeWidth - UiTheme.TreeIndent - TotalCellWidth();
-        UiNode header = panel.Row().Main(StackMainAlignment.Start);
-        header.Text("System", FontSize, DebugPalette.Header).Size(labelWidth + UiTheme.TreeIndent, DebugTable.RowHeight);
+        var header = new Row(main: Main.Start)
+        {
+            new Label("System", FontSize, ink: Ink.Dim, width: labelWidth + UiTheme.TreeIndent, height: DebugTable.RowHeight),
+        };
         for (int i = 0; i < CellTitles.Length; i++)
-            header.Text(CellTitles[i], FontSize, DebugPalette.Header, TextAlign.Right).Size(CellWidths[i], DebugTable.RowHeight);
+            header.Add(new Label(CellTitles[i], FontSize, ink: Ink.Dim, align: Align.Right, width: CellWidths[i], height: DebugTable.RowHeight));
 
-        UiBuilder ui = UiBuilder.Begin(_store, _visuals).Use(panel.Entity);
-        ui.Container(
-            Vector2.Zero,
-            new Vector2(TreeWidth, 4),
-            StackDirection.Vertical,
-            color: new Color(0, 0, 0, 0),
-            cross: StackCrossAlignment.Start,
-            autoHeight: true,
-            main: StackMainAlignment.Start);
-        _systemTree = ui.Tree(TreeWidth, TreeRowHeight, cellWidths: CellWidths);
-        ui.End();
+        var tree = new Tree(TreeWidth, TreeRowHeight, cellWidths: CellWidths);
+        panel.Add(header);
+        panel.Add(new Column(width: TreeWidth, cross: Cross.Start) { tree });
+        _treeNode = tree.Node;
+        _systemTree = _treeNode.Entity;
 
         _known.Clear();
         _windows.Clear();
@@ -106,7 +105,7 @@ public sealed partial class DebugPressedOverlaySystem
             _systemItems.Clear();
             _byId.Clear();
             Collect(root, null, live, average);
-            UiBuilder.Begin(_store, _visuals).SetTreeItems(_systemTree, _systemItems);
+            _treeNode.SetTreeItems(_systemItems);
             CloseNewGroups();
             Colour();
         }
@@ -192,8 +191,8 @@ public sealed partial class DebugPressedOverlaySystem
 
             float average = _windows.TryGetValue(system, out SystemWindow? window) ? window.Average : float.NaN;
             Color color = average >= SlowMs
-                ? DebugPalette.Warning
-                : system is SystemGroup or AppStep ? DebugPalette.Header : DebugPalette.Text;
+                ? UiRole.Warn
+                : system is SystemGroup or AppStep ? UiRole.Accent : UiRole.Text;
             UiText.SetColor(UiTreeControl.Label(node), color);
             foreach (Entity cell in UiTreeControl.Cells(node))
                 UiText.SetColor(cell, color);

@@ -50,7 +50,7 @@ void resolve(uint i)
                 placing.tint = tint;
                 placing.clip = clip;
                 placing.range = uint4(item.pool.x, item.pool.y, piece.outBase + e.out, tree.more.y + e.slotBase);
-                placing.more = uint4(AllowOpaque | ResidentSlots, piece.opaqueBase + e.out, 0, piece.depthBase + e.out);
+                placing.more = uint4(AllowOpaque | ResidentSlots, piece.opaqueBase - e.out, 0, piece.depthBase + e.out);
                 placing.paint = pointed(rowPaints[row], row, e.tree);
                 placing.drawn = float4(drawnBoxes[row].min, drawnBoxes[row].max);
                 placing.box = float4(laidBoxes[row].min, laidBoxes[row].max);

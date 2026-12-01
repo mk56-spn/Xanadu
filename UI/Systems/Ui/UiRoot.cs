@@ -60,19 +60,6 @@ public sealed class UiRoot : SystemRoot, IDisposable
         Add(input);
 
         Add(_app);
-        Add(new InitializationSystemGroup());
-        _parentCanvas = parentCanvas;
-        _mount = new UiCanvasMount(entities);
-        CanvasServer.Current.Mount(parentCanvas, _mount);
-
-        var draw = new SystemGroup("UiDraw")
-        {
-            new PresentationSystemGroup(Canvas),
-            new TextEditorDrawSystem(Canvas),
-            new BoardDrawSystem(Canvas)
-        };
-        Add(draw);
-
         if (overlays)
         {
             _overlays = new DebugSystemGroup(
@@ -93,6 +80,19 @@ public sealed class UiRoot : SystemRoot, IDisposable
             Terminal = new TerminalSystem(entities, terminal, keyboard);
             Add(Terminal);
         }
+
+        Add(new InitializationSystemGroup());
+        _parentCanvas = parentCanvas;
+        _mount = new UiCanvasMount(entities);
+        CanvasServer.Current.Mount(parentCanvas, _mount);
+
+        var draw = new SystemGroup("UiDraw")
+        {
+            new PresentationSystemGroup(Canvas),
+            new TextEditorDrawSystem(Canvas),
+            new BoardDrawSystem(Canvas)
+        };
+        Add(draw);
     }
 
     /// <summary>The canvas the UI draws with, for app systems that draw alongside it.</summary>

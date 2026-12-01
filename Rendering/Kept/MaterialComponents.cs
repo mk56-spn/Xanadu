@@ -41,6 +41,12 @@ internal struct BuildBuffers(CanvasEffect effect, Buffer[] buffers) : IComponent
     public Buffer? DrawArgs;
 
     /// <summary>
+    /// Indirect args for the graph's compute passes sized on the GPU, 12 bytes a pass by its place: { groupsX, 1, 1 };
+    /// null when no compute pass is indirect.
+    /// </summary>
+    public Buffer? DispatchArgs;
+
+    /// <summary>
     /// Where its <c>[Reported]</c> buffers are copied each frame for the host to read (<c>GraphReports</c>): a ring of
     /// download buffers, each holding every reported buffer back to back; null when it reports nothing.
     /// </summary>

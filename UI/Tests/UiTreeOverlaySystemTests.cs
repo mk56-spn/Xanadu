@@ -23,6 +23,7 @@ public sealed class UiTreeOverlaySystemTests : EcsSystemTest
     {
         _toggle = new ScriptedToggle();
         _pointer = new ScriptedPointer();
+        Root.Add(new UiTreeSystem());
         Root.Add(new ScrollSystem(_pointer));
 
         // The panel deletes its rows on close, so like in the game it plays back separately from layout.
@@ -73,18 +74,20 @@ public sealed class UiTreeOverlaySystemTests : EcsSystemTest
     private Entity Command(UiTreeCommand id, int arg = 0) =>
         Store.Query<UiCommand>().Entities.First(e => e.GetComponent<UiCommand>().Is(id) && e.GetComponent<UiCommand>().Arg == arg);
 
+    private Entity Tree() => Store.Query<UiTree>().ToEntityList().First();
+
     /// <summary>The tree's row names on screen, top to bottom.</summary>
     private string[] Rows() =>
-        Store.Query<UiCommand>().Entities
-            .Where(e => e.GetComponent<UiCommand>().Is(UiTreeCommand.Inspect) && !UiLayout.IsHidden(e.Parent))
-            .OrderBy(e => e.GetComponent<UiCommand>().Arg)
-            .Select(e => e.GetComponent<Text>().Value)
+        UiTreeControl.Nodes(Tree())
+            .Where(n => !UiLayout.IsHidden(n))
+            .Select(n => UiTreeControl.Label(n).GetComponent<Text>().Value)
             .Where(text => text.Length > 0)
             .ToArray();
 
     private Entity NameRow(string startsWith) =>
-        Store.Query<UiCommand>().Entities.First(e =>
-            e.GetComponent<UiCommand>().Is(UiTreeCommand.Inspect) && e.GetComponent<Text>().Value.StartsWith(startsWith));
+        UiTreeControl.Nodes(Tree())
+            .Select(UiTreeControl.Label)
+            .First(l => l.GetComponent<Text>().Value.StartsWith(startsWith));
 
     private string[] Props() =>
         Store.Query<Text>().Entities.Select(e => e.GetComponent<Text>().Value).ToArray();

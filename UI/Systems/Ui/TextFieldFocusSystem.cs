@@ -8,35 +8,46 @@ namespace Xanadu.Ui.Systems.Ui;
 /// <summary>Keeps editor text-field focus in sync with pointer presses.</summary>
 public sealed class TextFieldFocusSystem : QuerySystem<Rectangle>
 {
+    private ArchetypeQuery<Rectangle>? _focused;
+
+    public TextFieldFocusSystem()
+    {
+        Filter.AllTags(Tags.Get<Pressed>());
+    }
+
     protected override void OnUpdate()
     {
-        Entity focused = default;
-        foreach (Entity entity in Query.Store.Entities.ToEntityList())
+        if (Query.Count == 0)
+            return;
+
+        Entity pressed = Query.EachEntity(new FindFirst(Query.Store)).Found;
+        if (pressed.IsNull)
+            return;
+
+        _focused ??= Query.Store.Query<Rectangle>().AllTags(Tags.Get<TextFieldFocused>());
+        Entity focused = _focused.Count > 0 ? _focused.EachEntity(new FindFirst(Query.Store)).Found : default;
+
+        CommandBuffer buffer = CommandBuffer;
+        if (pressed.HasComponent<TextField>())
         {
-            if (entity.Tags.Has<TextFieldFocused>())
-            {
-                focused = entity;
-                break;
-            }
+            if (!focused.IsNull && focused.Id != pressed.Id)
+                buffer.RemoveTag<TextFieldFocused>(focused.Id);
+            buffer.AddTag<TextFieldFocused>(pressed.Id);
+            return;
         }
 
-        foreach (Entity pressed in Query.ToEntityList())
+        if (!focused.IsNull)
+            buffer.RemoveTag<TextFieldFocused>(focused.Id);
+    }
+
+    private struct FindFirst(EntityStore store) : IEachEntity<Rectangle>
+    {
+        public Entity Found;
+
+        public void Execute(ref Rectangle rect, int id)
         {
-            if (!pressed.Tags.Has<Pressed>())
-                continue;
-
-            CommandBuffer buffer = CommandBuffer;
-            if (pressed.HasComponent<TextField>())
-            {
-                if (!focused.IsNull && focused.Id != pressed.Id)
-                    buffer.RemoveTag<TextFieldFocused>(focused.Id);
-                buffer.AddTag<TextFieldFocused>(pressed.Id);
-                return;
-            }
-
-            if (!focused.IsNull)
-                buffer.RemoveTag<TextFieldFocused>(focused.Id);
-            return;
+            if (Found.IsNull)
+                Found = store.GetEntityById(id);
         }
     }
 }

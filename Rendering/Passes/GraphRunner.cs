@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using MoonWorks.Graphics;
@@ -8,84 +9,87 @@ using Xanadu.Rendering.Kept;
 using Xanadu.Slang;
 using Xanadu.Ui.Systems.Canvas;
 using Entity = Friflo.Engine.ECS.Entity;
+using EntityStore = Friflo.Engine.ECS.EntityStore;
 using Buffer = MoonWorks.Graphics.Buffer;
 using Texture = MoonWorks.Graphics.Texture;
 
 namespace Xanadu.Rendering.Passes;
 
 /// <summary>
-/// The one runner for every stack's graph (Docs/render-graph.md). Each stack is lowered to a <see cref="GraphPlan"/>;
-/// its prelude runs before any job's render pass, in the plan's order: a material's nodes once a frame on its buffers,
-/// an item's nodes for each item showing it, on that item's own images (<see cref="ItemImages"/>). Steps run their
-/// preludes in tree order, but for <c>[Shared]</c> lists and images: writers first (<see cref="SharedOrder"/>); the
-/// views' steps run and draw before everyone else's (<see cref="MaterialViews"/>). A mid-frame node runs
-/// at its item's place between two halves of the pass; the exits draw inside the pass (<see cref="ExitDraws"/>). A
-/// plain stack's plan is fixed, one shade exit, so it costs nothing here; a schedule is lowered again each frame with
-/// its material's values.
+/// The one runner for every stack's graph (Docs/render-graph.md) and the boundary between the render graph and its C#
+/// management. Inputs enter via <see cref="Begin"/>, <see cref="Prelude"/>, <see cref="RunHosted"/>,
+/// <see cref="MidFrame"/>, <see cref="DrawExits{TShade}"/> and <see cref="DrawHosted"/>; outputs leave via
+/// <see cref="DrainReports"/>, <see cref="Problem"/> and <see cref="StepState"/>. Material GPU state
+/// (<see cref="MaterialStore"/>), plans (<see cref="GraphPlan"/>), per-step images (<see cref="ItemSet"/>) and draw
+/// bindings (<see cref="ImageDraws"/>) stay inside this boundary.
 /// </summary>
-internal sealed class GraphRunner(GraphicsDevice device, CanvasFrame frame, FrameTargets targets, CanvasPipelines pipelines,
-    MaterialStore materials, GlobalBindings globals, MaterialViews views) : IDisposable
+internal sealed class GraphRunner : IDisposable
 {
-    private readonly GraphResources _resources = new(device, materials);
-    private readonly ItemImages _images = new(device, targets, views);
-    private readonly ComputeNodes _compute = new(device, targets, globals);
-    private readonly ImageDraws _draws = new(device, targets, globals, materials);
+    private readonly GraphicsDevice _device;
+    private readonly FrameTargets _targets;
+    private readonly CanvasPipelines _pipelines;
+    private readonly MaterialStore _materials;
+    private readonly GraphResources _resources;
+    private readonly ItemImages _images;
+    private readonly ComputeNodes _compute;
+    private readonly ImageDraws _draws;
     private readonly SharedOrder _order = new();
     private readonly GraphCut _cut = new();
-
-    /// <summary>The draw nodes: into the item's images here, onto the frame from the pass (<see cref="ImageDraws.Exit"/>).</summary>
-    public ImageDraws Draws => _draws;
-
-    /// <summary>Each step's images this frame, by its place in the frame's steps; null until its first item node.</summary>
+    private GraphFrameIn _frame;
     private readonly List<ItemSet?> _sets = [];
-
-    /// <summary>
-    /// Each material's own images this frame (and the frame's shared ones), for the materials whose graph has some, and
-    /// whether their caches need filling; taken at their first use.
-    /// </summary>
     private readonly Dictionary<CanvasMaterial, (Texture?[] Images, bool Stale)> _materialSets = new(ReferenceEqualityComparer.Instance);
-
-    /// <summary>The materials whose <c>[Cached]</c> buffers need filling this frame.</summary>
     private readonly HashSet<CanvasMaterial> _staleBuffers = new(ReferenceEqualityComparer.Instance);
-
-    /// <summary>The materials whose graphs ran this frame and report something, for <see cref="Report"/>.</summary>
     private readonly List<CanvasMaterial> _reporting = [];
-
-    /// <summary>Every material that has copied reports, so they are read on frames its graph doesn't run.</summary>
     private readonly HashSet<CanvasMaterial> _reported = [];
-
-    /// <summary>Steps whose item has no box to work in (off screen, or its quad cut on the GPU).</summary>
     private readonly HashSet<int> _boxless = [];
 
-
-    /// <summary>The plan a material's stack runs this frame: its effect's fixed one, or its schedule lowered with its values.</summary>
-    public GraphPlan Plan(CanvasMaterial? material, CanvasEffect effect)
+    public GraphRunner(GraphicsDevice device, EntityStore cache, FrameTargets targets, CanvasPipelines pipelines,
+        GlobalBindings globals, MaterialViews views, Dictionary<ulong, Texture> textures, GpuArray<CanvasVertex> vertices)
     {
-        if (effect.Compiled.Build is null || material is null)
-            return effect.Plan;
-        Entity entity = materials.Find(material);
-        return !entity.IsNull && entity.TryGetComponent(out LoweredGraph lowered) ? lowered.Plan : effect.Plan;
+        _device = device;
+        _targets = targets;
+        _pipelines = pipelines;
+        _materials = new MaterialStore(cache);
+        _resources = new GraphResources(device, _materials);
+        _images = new ItemImages(device, targets, views);
+        _compute = new ComputeNodes(device, targets, globals, _resources);
+        _draws = new ImageDraws(device, targets, globals, _materials, textures, pipelines.PlainVertex, vertices);
     }
 
-    /// <summary>The nodes of <paramref name="plan"/> that run this frame: all of them, or those a cut leaves (<see cref="GraphCut"/>). Walk it before asking again.</summary>
-    public IReadOnlyList<GraphNode> Running(CanvasMaterial? material, CanvasEffect effect, GraphPlan plan) => _cut.Of(material, plan, effect.Compiled.Build);
+    /// <summary>Releases all GPU state kept for <paramref name="material"/> (its effect was dropped or recompiled away).</summary>
+    public void Forget(CanvasMaterial material) => _materials.Forget(material);
 
-    /// <summary>Why one of the effect's <c>[Shared]</c> images couldn't be shared last frame; null when every one was.</summary>
-    public string? SharedProblem(CanvasEffect effect) => _images.Disagreement(effect);
+    /// <summary>Whether any pass in <paramref name="effect"/>'s graph reads the canvas depth.</summary>
+    public bool ReadsDepth(CanvasEffect effect) =>
+        effect.Compiled.Build?.Passes.Any(pass => pass.ReadsDepth) == true;
 
-    /// <summary>Step <paramref name="s"/>'s images this frame; null when its graph made none.</summary>
-    public ItemSet? Images(int s) => s < _sets.Count ? _sets[s] : null;
+    /// <summary>Whether <paramref name="material"/>'s graph breaks the render pass or reads the screen copy this frame.</summary>
+    public GraphStepState StepState(CanvasMaterial? material, CanvasEffect effect)
+    {
+        GraphPlan plan = Plan(material, effect);
+        return new GraphStepState(plan.BreaksPass, plan.ReadsScreen);
+    }
+
+    /// <summary>
+    /// Why <paramref name="material"/>'s graph can't run with its values this frame (a loop that won't end), or can't
+    /// share one of its <c>[Shared]</c> images; null when it runs as written.
+    /// </summary>
+    public string? Problem(CanvasMaterial material) =>
+        _materials.Find(material) is { IsNull: false } entity && entity.TryGetComponent(out LoweredGraph lowered)
+            ? lowered.Plan.Problem ?? _images.Disagreement(lowered.Effect)
+            : null;
 
     /// <summary>Starts the frame: last frame's images go back, nothing is taken yet.</summary>
-    public void Begin()
+    public void Begin(in GraphFrameIn frame)
     {
+        _frame = frame;
         ListAddresses.Forget();
         _images.Begin(frame.Number);
         _sets.Clear();
         _materialSets.Clear();
         _staleBuffers.Clear();
         _reporting.Clear();
-        CollectionsMarshal.SetCount(_sets, frame.Steps.Count);
+        CollectionsMarshal.SetCount(_sets, frame.StepCount);
         _boxless.Clear();
     }
 
@@ -94,19 +98,16 @@ internal sealed class GraphRunner(GraphicsDevice device, CanvasFrame frame, Fram
     /// the first time a step shows it, an item's nodes for every step, writers of shared resources first. The views' steps
     /// run first and draw, then everyone else's, so any node may read a view.
     /// </summary>
-    public void Prelude(CommandBuffer commands, int from, int end)
+    public void Prelude(CommandBuffer commands, List<Step> steps, int from, int end)
     {
-        foreach (int s in _order.Of(frame.Steps, from, end, pipelines))
+        foreach (int s in _order.Of(steps, from, end, _pipelines))
         {
-            Step step = frame.Steps[s];
+            Step step = steps[s];
             if (step.Material is not { } material)
                 continue;
-            CanvasEffect effect = pipelines.Effect(material);
-            bool first = materials.FirstRun(material, frame.Number);
+            CanvasEffect effect = _pipelines.Effect(material);
+            bool first = _materials.FirstRun(material, _frame.Number);
             GraphPlan plan = first ? Lower(material, effect) : Plan(material, effect);
-            // Before the buffers: what the host fills them with (words, the item's design space) goes up with them.
-            if (first && effect.Compiled.Build is { Shape.Filled.Length: > 0 } asking && step.Mesh is { } mesh && step.Start < mesh.Vertices.Count)
-                HostFills.Fill(material, asking.Shape.Filled, mesh.Vertices[(int)step.Start].Rest);
             // A schedule's buffers exist from its first frame, whether or not its values call anything yet.
             BuildBuffers? kept = effect.Compiled.Build is null || !first ? null : _resources.For(commands, material, effect);
             if (kept is { } turning)
@@ -115,19 +116,18 @@ internal sealed class GraphRunner(GraphicsDevice device, CanvasFrame frame, Fram
                 _reporting.Add(material);
             if (kept is not null && effect.Compiled.Build!.Shape.CachesBuffers && _resources.Stale(material, Stamp(material)))
                 _staleBuffers.Add(material);
-            // A particle mesh borrows the effect's shade only: its graph runs for the material's own items.
             bool item = step.Kind == StepKind.Effect;
             using GpuScope stackScope = plan.Nodes.Count > 0 ? commands.Scope(GpuTimes.StackScope(material.Shader)) : default;
             foreach (GraphNode node in Running(material, effect, plan))
             {
                 // A draw counted on the GPU takes its count once a frame, wherever it draws, after the passes before it.
-                if (first && kept is { } counting && node.Kind == NodeKind.Draw && effect.Compiled.Build!.Passes[node.Call.Pass].Drawn!.CopiesBuffer >= 0)
+                if (first && kept is { } counting && node.Kind == NodeKind.Draw && !node.IsItemMesh && effect.Compiled.Build!.Passes[node.Call.Pass].Drawn!.CopiesBuffer >= 0)
                     GraphResources.Count(commands, counting, effect.Compiled.Build, node.Call.Pass);
                 if (node.Place == NodePlace.Prelude && (node.Scope == NodeScope.Material ? first : item))
                     Run(commands, node, effect, step, s, ref kept);
                 // An exit reading images (only shared ones, perhaps) or covering the box takes the item's set here, before the pass.
-                else if (item && node is { Place: NodePlace.Exit, Kind: NodeKind.Draw }
-                         && effect.Compiled.Build!.Passes[node.Call.Pass].Drawn is { } drawn && (drawn.Reads.Length > 0 || drawn.CoversBox))
+                else if (item && node is { Place: NodePlace.Exit, Kind: NodeKind.Draw } && !node.IsItemMesh
+                         && effect.Compiled.Build!.Passes[node.Call.Pass].Drawn is { } drawn && (drawn.Reads.Length > 0 || drawn.Sampled.Length > 0 || drawn.CoversBox))
                     Set(commands, effect, step, s);
             }
         }
@@ -135,22 +135,62 @@ internal sealed class GraphRunner(GraphicsDevice device, CanvasFrame frame, Fram
 
     /// <summary>
     /// A material the host runs itself, showing on no item (the canvas stack, <see cref="CanvasStack"/>): its host lists
-    /// sent, then its graph's compute nodes, now. Its buffers, or null when its stack has no graph.
+    /// sent, then its graph's compute nodes, now. False when its stack didn't compile as a graph.
     /// </summary>
-    public Buffer[]? RunHosted(CommandBuffer commands, CanvasMaterial material)
+    public bool RunHosted(CommandBuffer commands, CanvasMaterial material)
     {
-        CanvasEffect effect = pipelines.Effect(material);
-        if (effect.Compiled.Build is not { } build || !materials.FirstRun(material, frame.Number))
-            return materials.Built(material);
+        CanvasEffect effect = _pipelines.Effect(material);
+        if (effect.Compiled.Build is not { } build)
+            return false;
+        if (!_materials.FirstRun(material, _frame.Number))
+            return _materials.Built(material) is not null;
         GraphPlan plan = Lower(material, effect);
-        BuildBuffers? kept = _resources.For(commands, material, effect);
-        GraphResources.Turn(kept.Value, build);
-        if (kept is { Reports: not null })
+        BuildBuffers kept = _resources.For(commands, material, effect);
+        GraphResources.Turn(kept, build);
+        if (kept.Reports is not null)
             _reporting.Add(material);
         using (commands.Scope(GpuTimes.StackScope(material.Shader)))
-            _compute.Hosted(commands, effect, kept.Value, Running(material, effect, plan), material, Dt(material), Time(material));
-        return kept.Value.Buffers;
+        {
+            IReadOnlyList<GraphNode> nodes = Running(material, effect, plan);
+            _compute.Hosted(commands, effect, kept, nodes, material, Dt(material), Time(material));
+            foreach (GraphNode node in nodes)
+                if (node.Kind == NodeKind.Draw && !node.IsItemMesh && build.Passes[node.Call.Pass].Drawn!.CopiesBuffer >= 0)
+                    GraphResources.Count(commands, kept, build, node.Call.Pass);
+        }
+        return true;
     }
+
+    /// <summary>Runs a hosted pixel-only stack (e.g. <see cref="ScreenMipStack"/>) over the full frame and returns its images.</summary>
+    public ItemSet? RunHostedPixels(CommandBuffer commands, CanvasMaterial material)
+    {
+        CanvasEffect effect = _pipelines.Effect(material);
+        if (effect.Compiled.Build is null) return null;
+        GraphPlan plan = Lower(material, effect);
+        BuildBuffers kept = _resources.For(commands, material, effect);
+        (int X, int Y, int W, int H) box = (0, 0, (int)_targets.Width, (int)_targets.Height);
+        ItemSet set = _images.Take(commands, effect, default, 0, box, null, 0);
+        var rest = new RestFrame(Vector2.Zero, new Vector2(_targets.Width, 0), new Vector2(0, _targets.Height));
+        var step = new Step(StepKind.Effect, 0, 0, Material: material);
+        using (commands.Scope(GpuTimes.StackScope(material.Shader)))
+            foreach (GraphNode node in Running(material, effect, plan))
+                if (node.Kind == NodeKind.Pixels)
+                    _compute.Pixels(commands, effect, kept, set, rest, node.Call, step, Dt(material), Time(material));
+        return set;
+    }
+
+    /// <summary>Runs one named draw of a hosted material (<see cref="CanvasStack"/>) inside the job's render pass.</summary>
+    public bool DrawHosted(CommandBuffer commands, RenderPass pass, CanvasMaterial material, string drawName, uint first, uint count,
+        ReadOnlySpan<TextureSamplerBinding> own, SampleCount samples, float time, bool depthOnly = false)
+    {
+        CanvasEffect effect = _pipelines.Effect(material);
+        CompiledPass[] passes = effect.Compiled.Build!.Passes;
+        int drawPass = Array.FindIndex(passes, p => p.Name == drawName && p.Drawn is not null);
+        if (drawPass < 0) throw new InvalidOperationException($"{material.Shader} declares no draw {drawName}.");
+        return _draws.Hosted(commands, pass, effect, material, drawPass, first, count, own, samples, time, depthOnly);
+    }
+
+    /// <summary>Drains every material whose staged host writes were uploaded this frame so the C# host can clear them.</summary>
+    public void DrainUploaded(Action<CanvasMaterial> onUploaded) => _resources.DrainUploaded(onUploaded);
 
     /// <summary>The <c>[Reported]</c> buffers of every material whose graph ran this frame, copied for reading back (<see cref="GraphReports"/>): after the frame's last draw.</summary>
     public void Report(CommandBuffer commands)
@@ -158,28 +198,29 @@ internal sealed class GraphRunner(GraphicsDevice device, CanvasFrame frame, Fram
         foreach (CanvasMaterial material in _reporting)
         {
             _reported.Add(material);
-            ref BuildBuffers kept = ref materials.For(material).GetComponent<BuildBuffers>();
-            GraphReports.Run(device, commands, ref kept, kept.Effect.Compiled.Build!, material.Lists, frame.Number);
+            ref BuildBuffers kept = ref _materials.For(material).GetComponent<BuildBuffers>();
+            GraphReports.Run(_device, commands, ref kept, kept.Effect.Compiled.Build!, material.Lists, _frame.Number);
         }
     }
 
-    /// <summary>Before the frame: every reporting material's newest finished reports, read into it.</summary>
-    public void ReadReports(long finished)
+    /// <summary>Before the frame: drains every reporting material's newest finished reports out to <paramref name="onReport"/>.</summary>
+    public void DrainReports(long finished, GraphReportHandler onReport)
     {
         foreach (CanvasMaterial material in _reported)
         {
-            Entity entity = materials.For(material);
+            Entity entity = _materials.For(material);
             if (entity.IsNull || !entity.HasComponent<BuildBuffers>())
                 continue;
             ref BuildBuffers kept = ref entity.GetComponent<BuildBuffers>();
             if (kept.Effect.Compiled.Build is { } build)
-                GraphReports.Read(material, ref kept, build, finished);
+                GraphReports.Read(material, ref kept, build, finished, onReport);
         }
     }
 
     /// <summary>Step <paramref name="s"/>'s mid-frame nodes, run between two halves of its job's pass.</summary>
-    public void MidFrame(CommandBuffer commands, GraphPlan plan, CanvasEffect effect, Step step, int s)
+    public void MidFrame(CommandBuffer commands, Step step, int s, CanvasEffect effect)
     {
+        GraphPlan plan = Plan(step.Material, effect);
         BuildBuffers? kept = null;
         using GpuScope stackScope = step.Material is { } mat ? commands.Scope(GpuTimes.StackScope(mat.Shader)) : default;
         foreach (GraphNode node in Running(step.Material, effect, plan))
@@ -188,6 +229,53 @@ internal sealed class GraphRunner(GraphicsDevice device, CanvasFrame frame, Fram
                 Run(commands, node, effect, step, s, ref kept);
         }
     }
+
+    /// <summary>
+    /// Draws every exit node of step <paramref name="s"/>'s graph inside the active render pass; returns how many draws
+    /// were issued.
+    /// </summary>
+    public int DrawExits(CommandBuffer commands, RenderPass pass, Step step, int s, CanvasEffect effect,
+        SampleCount samples, in FrameUniforms clock, ref bool clocked)
+    {
+        int drawn = 0;
+        GraphPlan plan = Plan(step.Material, effect);
+        foreach (GraphNode node in Running(step.Material, effect, plan))
+        {
+            if (node is not { Kind: NodeKind.Draw, Place: NodePlace.Exit })
+                continue;
+            if (node.IsItemMesh)
+            {
+                using GpuScope nodeScope = commands.Scope("shade");
+                if (_draws.ExitMesh(commands, pass, step, effect, samples, clock, ref clocked))
+                    drawn++;
+            }
+            else
+            {
+                RestFrame rest = step.Mesh is { } mesh && step.Start < mesh.Vertices.Count
+                    ? mesh.Vertices[(int)step.Start].Rest
+                    : new RestFrame(Vector2.Zero, new Vector2(_targets.Width, 0), new Vector2(0, _targets.Height));
+                using GpuScope nodeScope = commands.Scope(effect.Compiled.Build!.Passes[node.Call.Pass].Name);
+                if (_draws.Exit(commands, pass, effect, Images(s), rest, node.Call, step, samples, clock.Time))
+                    drawn++;
+                clocked = false;
+            }
+        }
+
+        return drawn;
+    }
+
+    private GraphPlan Plan(CanvasMaterial? material, CanvasEffect effect)
+    {
+        if (effect.Compiled.Build is null || material is null)
+            return effect.Plan;
+        Entity entity = _materials.Find(material);
+        return !entity.IsNull && entity.TryGetComponent(out LoweredGraph lowered) ? lowered.Plan : effect.Plan;
+    }
+
+    private IReadOnlyList<GraphNode> Running(CanvasMaterial? material, CanvasEffect effect, GraphPlan plan) =>
+        _cut.Of(material, plan, effect.Compiled.Build);
+
+    private ItemSet? Images(int s) => s < _sets.Count ? _sets[s] : null;
 
     private void Run(CommandBuffer commands, GraphNode node, CanvasEffect effect, Step step, int s, ref BuildBuffers? kept)
     {
@@ -199,7 +287,7 @@ internal sealed class GraphRunner(GraphicsDevice device, CanvasFrame frame, Fram
             if (node.Fills && !_staleBuffers.Contains(material) && !(effect.HasMaterialSet && MaterialSetStale(commands, material, effect)))
                 return;
             if (node.Call.Picked)
-                _compute.Picked(commands, effect, kept.Value, node.Call, material, Dt(material), Time(material));
+                _compute.Picked(commands, effect, kept.Value, MaterialSet(commands, material, effect), node.Call, material, Dt(material), Time(material));
             else
                 _compute.Pass(commands, effect, kept.Value, MaterialSet(commands, material, effect), node.Call, material, Dt(material), Time(material));
             return;
@@ -211,10 +299,13 @@ internal sealed class GraphRunner(GraphicsDevice device, CanvasFrame frame, Fram
         switch (node.Kind)
         {
             case NodeKind.Pixels:
-                _compute.Pixels(commands, effect, kept.Value, set, rest, node.Call, step, Dt(material), Time(material));
+                if (node.Call.Picked)
+                    _compute.PickedPixels(commands, effect, kept.Value, set, rest, node.Call, step, Dt(material), Time(material));
+                else
+                    _compute.Pixels(commands, effect, kept.Value, set, rest, node.Call, step, Dt(material), Time(material));
                 break;
             case NodeKind.Draw:
-                _draws.Draw(commands, effect, kept.Value, set, rest, node.Call, step, Time(material));
+                _draws.Draw(commands, effect, kept.Value, set, _images, rest, node.Call, step, Time(material));
                 break;
         }
     }
@@ -228,7 +319,7 @@ internal sealed class GraphRunner(GraphicsDevice device, CanvasFrame frame, Fram
             return null;
         // No corner on the CPU (a [Grid] cut on the GPU, which the compile refuses in a graph) or no box on screen: nothing to work in.
         if (step.Mesh is not { } mesh || step.Start >= mesh.Vertices.Count
-            || ExitDraws.BoxOf(mesh.Vertices[(int)step.Start].Rest, step.Clip, targets.Width, targets.Height) is not { } box)
+            || GraphBounds.BoxOf(mesh.Vertices[(int)step.Start].Rest, step.Clip, _targets.Width, _targets.Height) is not { } box)
         {
             _boxless.Add(s);
             return null;
@@ -248,17 +339,16 @@ internal sealed class GraphRunner(GraphicsDevice device, CanvasFrame frame, Fram
     {
         if (!_materialSets.TryGetValue(material, out (Texture?[] Images, bool Stale) set))
         {
-            Texture?[] images = _images.Material(commands, material, effect, materials.For(material), Stamp(material), out bool stale);
+            Texture?[] images = _images.Material(commands, material, effect, _materials.For(material), Stamp(material), out bool stale);
             _materialSets[material] = set = (images, stale);
         }
 
         return set;
     }
 
-    /// <summary>The time a material's graph sees: its own clock's, or the frame's.</summary>
-    public float Time(CanvasMaterial? material) => material?.Clock?.Time ?? frame.Time;
+    private float Time(CanvasMaterial? material) => material?.Clock?.Time ?? _frame.Time;
 
-    private float Dt(CanvasMaterial material) => material.Clock?.Dt ?? frame.Dt;
+    private float Dt(CanvasMaterial material) => material.Clock?.Dt ?? _frame.Dt;
 
     /// <summary>What a cache is filled against: the material's values and host buffers, as their versions.</summary>
     private static long Stamp(CanvasMaterial material) => ((long)material.Version << 32) | (uint)material.Lists.Version;
@@ -268,7 +358,7 @@ internal sealed class GraphRunner(GraphicsDevice device, CanvasFrame frame, Fram
     {
         if (effect.Compiled.Build is null)
             return effect.Plan;
-        Entity entity = materials.For(material);
+        Entity entity = _materials.For(material);
         bool had = entity.TryGetComponent(out LoweredGraph lowered) && lowered.Effect == effect;
         if (had && !lowered.Plan.ReadsValues && lowered.Plan.Problem is null)
             return lowered.Plan;
@@ -283,6 +373,7 @@ internal sealed class GraphRunner(GraphicsDevice device, CanvasFrame frame, Fram
 
     public void Dispose()
     {
+        _materials.Dispose();
         _resources.Dispose();
         _images.Dispose();
     }

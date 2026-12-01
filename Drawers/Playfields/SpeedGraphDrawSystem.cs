@@ -24,8 +24,8 @@ public sealed class SpeedGraphDrawSystem(IRectCanvas canvas, Handle target) : Qu
     private const float LabelWidth = 52f;
     private const float TitleHeight = 22f;
 
-    private static readonly Color XColor = DebugPalette.Header;
-    private static readonly Color YColor = DebugPalette.Title;
+    private static readonly Color XColor = UiThemes.Debug.Category(2);
+    private static readonly Color YColor = UiThemes.Debug.Accent;
 
     private static readonly float[] FixedSpeeds =
     [
@@ -49,12 +49,12 @@ public sealed class SpeedGraphDrawSystem(IRectCanvas canvas, Handle target) : Qu
     private void Draw(List<SpeedSample> samples, Vector2 screen)
     {
         var panel = new Rect2(Margin, screen.Y - Margin - PanelHeight, PanelWidth, PanelHeight);
-        canvas.DrawRect(target, panel, DebugPalette.Panel);
-        canvas.DrawRectOutlines(target, [panel], DebugPalette.PanelBorder);
+        canvas.DrawRect(target, panel, UiThemes.Debug.Surface);
+        canvas.DrawRectOutlines(target, [panel], UiThemes.Debug.Edge);
 
         SpeedSample? last = samples.Count > 0 ? samples[^1] : null;
         Vector2 now = last?.Velocity ?? Vector2.Zero;
-        canvas.DrawTextLeft(target, new Rect2(panel.Position.X + Pad, panel.Position.Y + 4, 160, 20), "F6 SPEED", DebugPalette.Title);
+        canvas.DrawTextLeft(target, new Rect2(panel.Position.X + Pad, panel.Position.Y + 4, 160, 20), "F6 SPEED", UiThemes.Debug.Accent);
         canvas.DrawTextLeft(target, new Rect2(panel.Position.X + 170, panel.Position.Y + 4, 160, 20), "x " + Number(now.X), XColor);
         canvas.DrawTextLeft(target, new Rect2(panel.Position.X + 330, panel.Position.Y + 4, 200, 20), "y " + Number(now.Y) + " (down +)", YColor);
 
@@ -71,10 +71,10 @@ public sealed class SpeedGraphDrawSystem(IRectCanvas canvas, Handle target) : Qu
 
         float Y(float speed) => plot.Position.Y + plot.Size.Y * (0.5f - speed / (2f * range));
 
-        Guide(0f, DebugPalette.TextDim, "0");
+        Guide(0f, UiThemes.Debug.TextDim, "0");
         foreach (float speed in FixedSpeeds)
         {
-            Color dim = UiPaint.Faded(DebugPalette.TextDim, 0.35f);
+            Color dim = new(UiThemes.Debug.TextDim, UiThemes.Debug.TextDim.A * 0.35f);
             Guide(speed, dim, Number(speed));
             Guide(-speed, dim, Number(-speed));
         }
@@ -102,7 +102,7 @@ public sealed class SpeedGraphDrawSystem(IRectCanvas canvas, Handle target) : Qu
         {
             float y = Y(speed);
             canvas.DrawLine(target, new Vector2(plot.Position.X, y), new Vector2(plot.Position.X + plot.Size.X, y), color, 1);
-            canvas.DrawTextRight(target, new Rect2(panel.Position.X + Pad - 8, y - 10, LabelWidth, 20), label, DebugPalette.TextDim);
+            canvas.DrawTextRight(target, new Rect2(panel.Position.X + Pad - 8, y - 10, LabelWidth, 20), label, UiThemes.Debug.TextDim);
         }
     }
 

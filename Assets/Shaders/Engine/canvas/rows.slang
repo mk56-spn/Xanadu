@@ -158,41 +158,5 @@ struct World
     bool under(float2 p, Rectangle box) { return cut.keeps(p) && box.holds(place.undo(p)); }
 };
 
-List<Local> locals;
+List<uint> rowFlags;
 List<World> worlds;
-
-// ---- The rows systems run over ----------------------------------------------------------------------------------
-
-/// A row: its place in the shared lists, its tree, and where its tree's rows start.
-struct Row
-{
-    uint index;
-    uint first;
-    TreeMount tree;
-
-    /// The pointer, in the tree's space.
-    float2 pointer() { return tree.origin.zw; }
-};
-
-/// A row of a tree drawn this frame, and one of its own (not waste of an older range).
-[Rows(over: rowCount, levels: rowLevels, parent: parentOf, depth: depthOf)]
-bool rowAt(uint index, out Row row)
-{
-    row.index = index;
-    row.first = 0;
-    row.tree = trees[0];
-    uint t = owners[index];
-    if (t >= treeCount)
-        return false;
-    row.tree = trees[t];
-    row.first = row.tree.bases.x;
-    return row.tree.more.z != 0 && index >= row.first && index < row.first + row.tree.more.w;
-}
-
-uint parentOf(Row row)
-{
-    uint p = parents[row.index];
-    return p == NoParent ? NoSlot : row.first + p;
-}
-
-uint depthOf(Row row) { return depths[row.index]; }

@@ -1,26 +1,5 @@
-// Where every row is: `compose` makes each row's place in its parent from its components, then `place` puts it in its
-// tree, a level at a time from the top, as a transform system does on the CPU. Rendering/ForeignPlace.cs does the same
-// on the CPU for the rows the stack can't draw: the two must agree.
-
-/// Each row in its parent's space: slid, posed as its group, turned, then its tweens about its box's centre
-/// (UiTransform.Local). Its fade is its own opacity times its tweens'.
-[System]
-void compose(LaidPosition at, LaidBox box, Turn turn, GroupPose group, TweenPose tween, Opacity opacity, out Local local)
-{
-    local.place = slid(at).then(group.affine()).then(turned(turn)).then(tween.around(box.centre()));
-    local.fade = opacity * tween.fade();
-}
-
-/// Each row in its tree: its parent's place, then its own; faded by everything above it; cut to what its ancestors
-/// leave, and, when it clips, cutting its children to its box too.
-[System(downwards)]
-void place([Parent] World above, Local local, LaidBox box, Clips clipping, out World world)
-{
-    world.place = above.place.then(local.place);
-    world.fade = above.fade * local.fade;
-    world.cut = above.inner;
-    world.inner = clipping != 0 ? world.cut.meet(world.place.bounds(box)) : world.cut;
-}
+// 2D affine transforms used by layout.slang and resolve.slang. Rendering/ForeignPlace.cs does the same on the CPU for
+// the rows the stack can't draw: the two must agree.
 
 // ---- 2D places ---------------------------------------------------------------------------------------------------
 

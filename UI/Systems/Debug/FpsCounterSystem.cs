@@ -3,6 +3,7 @@ using Friflo.Engine.ECS.Systems;
 using Xanadu.Core;
 using Xanadu.Core.Theme;
 using Xanadu.Ui.Ecs.Ui;
+using Xanadu.Ui.Ecs.Ui.Tree;
 using Xanadu.Ui.Systems.Input;
 using Position = Xanadu.Core.Position;
 
@@ -56,23 +57,27 @@ public sealed class FpsCounterSystem(
 
     private void Open()
     {
-        UiNode layer = UiNode.Layer(store, default, UiLayers.FpsCounter, visuals, UiStage.Full).Tag<DebugUi>();
+        UiNode layer = UiNode.Layer(store, default, UiLayers.FpsCounter, visuals, UiStage.Full)
+            .Tag<DebugUi>()
+            .Theme(UiThemes.Debug);
         _layer = layer.Entity;
 
         Vector2 stage = UiStage.Full.Size;
         float margin = UiMetrics.Space.Lg;
-        UiNode box = layer.Column()
-            .Size(BoxSize)
-            .At(new Vector2(stage.X - margin - BoxSize.X / 2, margin + BoxSize.Y / 2))
-            .Fill(DebugPalette.Panel)
-            .Border(DebugPalette.PanelBorder)
-            .Main(StackMainAlignment.Center)
-            .Cross(StackCrossAlignment.Center);
-
-        _label = box.Text("", FontSize, DebugPalette.Text, TextAlign.Center)
-            .Size(BoxSize)
-            .Glow(DebugPalette.Glow(DebugPalette.Text), GlowRadius, GlowIntensity)
-            .Entity;
+        var label = new Label("", FontSize, align: TextAlign.Center, width: BoxSize.X, height: BoxSize.Y)
+        {
+            Style = n => n.Glow(DebugPalette.Glow(UiRole.Text), GlowRadius, GlowIntensity),
+        };
+        layer.Add(new Column(
+            size: BoxSize,
+            main: StackMainAlignment.Center,
+            cross: StackCrossAlignment.Center,
+            tone: Tone.Solid,
+            style: n => n.Border(UiRole.Edge).At(new Vector2(stage.X - margin - BoxSize.X / 2, margin + BoxSize.Y / 2)))
+        {
+            label,
+        });
+        _label = label.Node.Entity;
     }
 
     private void Close()

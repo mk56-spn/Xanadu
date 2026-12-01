@@ -16,10 +16,11 @@ public enum SlangRule
     GriddedGraph,
     MissingSemicolon,
     Undefined,
+    SplitToMeshes,
 }
 
-/// <summary>One replacement within a line (0-based): columns <see cref="From"/> to <see cref="To"/>, equal for an insert.</summary>
-public readonly record struct SlangEdit(int Line, int From, int To, string Text);
+/// <summary>One replacement (0-based): within a line when <see cref="EndLine"/> is -1, or across lines <see cref="Line"/>..<see cref="EndLine"/>.</summary>
+public readonly record struct SlangEdit(int Line, int From, int To, string Text, int EndLine = -1);
 
 /// <summary>A way to put a problem right: what it says, and the edits that do it.</summary>
 public sealed record SlangFix(string Title, IReadOnlyList<SlangEdit> Edits);
@@ -94,6 +95,8 @@ public static partial class SlangFixes
                 if (names.Contains(word) && !lines.Any(other => other.TrimStart().StartsWith($"import {library};", StringComparison.Ordinal)))
                     fixes.Insert(0, new SlangFix($"import {library}", [new SlangEdit(0, 0, 0, $"import {library};\n")]));
                 return fixes;
+            case SlangRule.SplitToMeshes when SlangMeshSplit.Split(lines) is { } split:
+                return [new SlangFix($"split into {split.MeshCount} meshes", [split.Edit])];
             default:
                 return [];
         }

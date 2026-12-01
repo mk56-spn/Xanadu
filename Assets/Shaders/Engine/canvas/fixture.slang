@@ -186,7 +186,7 @@ void layTree(uint i)
          itemClips: FixtureRows, items: FixtureRows, rowPaints: FixtureRows, ranks: FixtureRows, owners: FixtureRows,
          containers: FixtureRows, flexes: FixtureRows, anchors: FixtureRows, dropdownLists: FixtureRows, scrolls: FixtureRows,
          ignoresLayout: FixtureRows, levelParents: 3, levelStarts: 5,
-         asked: FixtureRows, locals: FixtureRows, worlds: FixtureRows, laidBoxes: FixtureRows, laidPositions: FixtureRows,
+         asked: FixtureRows, rowFlags: FixtureRows, worlds: FixtureRows, laidBoxes: FixtureRows, laidPositions: FixtureRows,
          pointerIns: FixtureRows, placed: FixturePrims, opaque: FixturePrims, chunks: FixtureRows)]
 void smallTree()
 {

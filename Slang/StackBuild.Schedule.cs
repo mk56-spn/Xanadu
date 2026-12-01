@@ -111,37 +111,52 @@ public sealed partial class StackBuild
         return new BuildPresent(first.Index, colour, depth);
     }
 
-    /// <summary>A draw's call: an image for each of its outputs (<see cref="DrawOutput"/>), in order; or <c>frame</c> for a colour shade.</summary>
-    private BuildDraw DrawCall(BuildTokens tokens, int pass, BuildToken first)
+    /// <summary>A draw's call: an image for each of its outputs (<see cref="DrawOutput"/>), in order (plus an optional <c>[Depth]</c> image); or <c>frame</c> for a colour shade.</summary>
+    private BuildDraw DrawCall(BuildTokens tokens, int pass, BuildToken first) =>
+        ReadDrawTargets(tokens, pass, first) is var (targets, depth) ? new BuildDraw(first.Index, pass, targets, depth) : default!;
+
+    private (int[] Targets, int Depth) ReadDrawTargets(BuildTokens tokens, int pass, BuildToken first)
     {
         tokens.Expect("(");
-        (_, _, string shade, DrawOutput[] outputs) = _passes[pass].Draw!.Value;
-        // Onto the frame: an exit, drawn in the job's pass where the item is placed.
+        (_, _, string? shade, DrawOutput[] outputs) = _passes[pass].Draw!.Value;
+        if (outputs.Length == 0)
+        {
+            if (tokens.Peek.Text == "frame")
+                throw new BuildProblem(tokens.Peek.Index, $"{_passes[pass].Name} is a depth-only draw; pass a [Depth] Image<float> instead of frame.");
+            if (tokens.Take("depth")) tokens.Expect(":");
+            int depthOnly = Image(tokens, $"{_passes[pass].Name}'s depth", ["d32f"], drawTarget: true);
+            tokens.Expect(")"); tokens.Expect(";");
+            return ([], depthOnly);
+        }
         if (tokens.Peek.Text == "frame")
         {
             if (outputs is not [{ Type: "float4" }])
                 throw new BuildProblem(tokens.Peek.Index, $"{shade} writes {outputs.Length} images; only one colour (float4, and maybe a depth) can be drawn onto the frame.");
-            tokens.Next();
-            tokens.Expect(")");
-            tokens.Expect(";");
-            return new BuildDraw(first.Index, pass, [BuildDraw.Frame]);
+            tokens.Next(); tokens.Expect(")"); tokens.Expect(";");
+            return ([BuildDraw.Frame], -1);
         }
-
         var targets = new int[outputs.Length];
         for (int k = 0; k < outputs.Length; k++)
         {
-            if (k > 0)
-                tokens.Expect(",");
-            targets[k] = Image(tokens, outputs[k].For(shade), outputs[k].Formats, box: true);
+            if (k > 0) tokens.Expect(",");
+            targets[k] = Image(tokens, outputs[k].For(shade!), outputs[k].Formats, drawTarget: true);
+            if (k > 0 && Images[targets[k]].Size != Images[targets[0]].Size)
+                throw new BuildProblem(first.Index, $"{_passes[pass].Name} draws into {Images[targets[0]].Name} and {Images[targets[k]].Name}, which have different sizes; all targets of one draw must share one size.");
         }
-
-        tokens.Expect(")");
-        tokens.Expect(";");
-        return new BuildDraw(first.Index, pass, targets);
+        int depth = -1;
+        if (tokens.Take(","))
+        {
+            if (tokens.Take("depth")) tokens.Expect(":");
+            depth = Image(tokens, $"{_passes[pass].Name}'s depth", ["d32f"], drawTarget: true);
+            if (Images[depth].Size != Images[targets[0]].Size)
+                throw new BuildProblem(first.Index, $"{_passes[pass].Name} draws into {Images[targets[0]].Name} and {Images[depth].Name}, which have different sizes; all targets of one draw must share one size.");
+        }
+        tokens.Expect(")"); tokens.Expect(";");
+        return (targets, depth);
     }
 
-    /// <summary>An image named for <paramref name="what"/>; a draw's (<paramref name="box"/>) must be the item's box's size, as its depth is.</summary>
-    private int Image(BuildTokens tokens, string what, string[] formats, bool box = false)
+    /// <summary>An image named for <paramref name="what"/>; a draw target (<paramref name="drawTarget"/>) can't be <c>[View]</c> or <c>[Shared]</c>.</summary>
+    private int Image(BuildTokens tokens, string what, string[] formats, bool drawTarget = false)
     {
         BuildToken given = tokens.Peek;
         string name = tokens.ExpectName();
@@ -149,19 +164,20 @@ public sealed partial class StackBuild
         if (image < 0)
             throw new BuildProblem(given.Index, $"{what}: {name} isn't an Image this graph declares.");
         if (!formats.Contains(Images[image].Format))
-            throw new BuildProblem(given.Index, $"{what} is an Image<{Texel.Named(formats[0])?.Type}>; {name} is {Describe(Images[image])}.");
-        if (box && Images[image].View)
+        {
+            string expected = formats is ["d32f"] ? "a [Depth] Image<float>" : $"an Image<{Texel.Named(formats[0])?.Type}>";
+            throw new BuildProblem(given.Index, $"{what} is {expected}; {name} is {Describe(Images[image])}.");
+        }
+        if (drawTarget && Images[image].View)
             throw new BuildProblem(given.Index, $"{what}: {name} is a [View], drawn by the host from the canvas; nothing in the graph writes it.");
-        if (box && Images[image].Shared)
+        if (drawTarget && Images[image].Shared)
             throw new BuildProblem(given.Index, $"{what}: a draw renders over the item's box, and {name} is [Shared], the screen's; write it from a [Pixels] pass at i.pixel.");
-        if (box && !Images[image].Size.Box)
-            throw new BuildProblem(given.Index, $"{what}: a draw renders over the item's box, so {name} must be the box's size, not scaled or fixed.");
         return image;
     }
 
     /// <summary>How an image's declaration reads: <c>an Image&lt;float&gt;</c>, <c>a [Compact] Image&lt;float&gt;</c>.</summary>
-    private static string Describe(BuildImage image) =>
-        Texel.All.FirstOrDefault(texel => texel.Format == image.Format && texel.Type == image.Type) is { Precision: { } precision }
+    private static string Describe(BuildImage image) => image.Depth ? "a [Depth] Image<float>"
+        : Texel.All.FirstOrDefault(texel => texel.Format == image.Format && texel.Type == image.Type) is { Precision: { } precision }
             ? $"a [{precision}] Image<{image.Type}>"
             : $"an Image<{image.Type}>";
 
@@ -311,10 +327,6 @@ public sealed partial class StackBuild
         ? Bundles.FirstOrDefault(bundle => bundle.Name == name)
         : scope.Blocks?.GetValueOrDefault(name);
 
-    /// <summary>
-    /// <c>next.run(warm, cool);</c>: the stack's own compute passes a <c>Commands</c> block's commands pick between. They take
-    /// no arguments, as they run on the values the set shares.
-    /// </summary>
     private BuildPicked Picked(BuildTokens tokens, BuildBundle block, BuildToken first)
     {
         tokens.Expect("(");
@@ -326,21 +338,39 @@ public sealed partial class StackBuild
             BuildToken given = tokens.Peek;
             string name = tokens.ExpectName();
             int pass = _passes.FindIndex(pass => pass.Library is null && pass.Name == name);
-            if (pass < 0 || _passes[pass].Draw is not null || _passes[pass].Pixels is not null)
-                throw new BuildProblem(given.Index, $"{block.Name}.run picks between the stack's own [Pass]es; {name} isn't one.");
+            if (pass < 0)
+                throw new BuildProblem(given.Index, $"{block.Name}.run picks between the stack's own [Pass], [Pixels], [Draw] or [MeshDraw] passes; {name} isn't one.");
             if (_passes[pass].Parameters.Length > 0)
                 throw new BuildProblem(given.Index, $"{name} takes arguments; the passes {block.Name}.run picks between share their values, so they take none.");
+            if (picked.Count > 0)
+                CheckPickedMatch(block.Name, _passes[picked[0]], _passes[pass], given.Index);
             if (picked.Contains(pass))
                 throw new BuildProblem(given.Index, $"{block.Name}.run names {name} twice.");
             picked.Add(pass);
         }
 
         tokens.Expect(")");
-        tokens.Expect(";");
         if (picked.Count is 0 or > BuildPicked.MostPasses)
             throw new BuildProblem(first.Index, $"{block.Name}.run picks between 1 and {BuildPicked.MostPasses} passes.");
+        int[]? targets = null;
+        int depth = -1;
+        if (_passes[picked[0]].Draw is not null)
+            (targets, depth) = ReadDrawTargets(tokens, picked[0], first);
+        else
+            tokens.Expect(";");
         _picked.Add([.. picked]);
-        return new BuildPicked(first.Index, Buffers.ToList().FindIndex(buffer => buffer.Bundle == block.Name), [.. picked]);
+        return new BuildPicked(first.Index, Buffers.ToList().FindIndex(buffer => buffer.Bundle == block.Name), [.. picked], targets, depth);
+    }
+
+    private static void CheckPickedMatch(string block, BuildPass first, BuildPass other, int at)
+    {
+        int KindOf(BuildPass p) => p.Mesh is not null ? 3 : p.Draw is not null ? 2 : p.Pixels is not null ? 1 : 0;
+        if (KindOf(first) != KindOf(other))
+            throw new BuildProblem(at, $"{block}.run can't mix [Pass], [Pixels], [Draw] and [MeshDraw] passes in one set.");
+        if (first.Pixels is not null && first.OverImage != other.OverImage)
+            throw new BuildProblem(at, $"{block}.run's [Pixels] passes must run over the same target (box or over: image).");
+        if (first.Draw is { Outputs: var a } && other.Draw is { Outputs: var b } && !a.Select(o => o.Type).SequenceEqual(b.Select(o => o.Type)))
+            throw new BuildProblem(at, $"{block}.run's draws must write the same output types.");
     }
 
     private readonly List<int[]> _picked = [];

@@ -1,0 +1,180 @@
+using System.Collections.Generic;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using Xanadu.Rendering.Frame;
+using Xanadu.Rendering.Gpu;
+using Xanadu.Slang;
+using Xanadu.Ui.Systems.Canvas;
+
+namespace Xanadu.Rendering.Passes;
+
+/// <summary>One copy as the lowered copy graph reads it: SlangCopies' <c>XanaduCopy</c>, 80 bytes.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct GpuCopy
+{
+    public Vector2 Origin, XAxis, YAxis;
+    public float Unit, UvShift;
+    public Vector4 Modulate, Flash;
+    public uint ValuesAt, Pad0, Pad1, Pad2;
+}
+
+/// <summary>One mesh corner as the lowered copy graph reads it: SlangCopies' <c>XanaduCopyCorner</c>, 80 bytes.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct GpuCopyCorner
+{
+    public float X, Y, U, V;
+    public float R, G, B, A;
+    public float LocalX, LocalY;
+    public float RestCornerX, RestCornerY, RestXX, RestXY, RestYX, RestYY;
+    public uint Index, Pad0, Pad1, Pad2;
+}
+
+/// <summary>
+/// Turns <see cref="CopyDraw"/>s into ordinary <see cref="StepKind.Effect"/> steps backed by a lowered 1-draw
+/// graph material (<see cref="SlangCopies.Lower"/>): mesh corners, copy transforms, and per-copy values are sent
+/// as <c>[Host]</c> lists and drawn through <see cref="GraphRunner"/> and <see cref="ImageDraws"/>.
+/// </summary>
+internal sealed class CopyGraphSteps(CanvasFrame frame, CanvasPipelines pipelines)
+{
+    private sealed class EntryState(CanvasMaterial material)
+    {
+        public readonly CanvasMaterial Material = material;
+        public int MeshVersion = -1;
+        public int TriCount;
+        public CanvasEffect? Effect;
+    }
+
+    private readonly Dictionary<(CanvasMaterial Source, CanvasMesh Mesh), EntryState> _entries = [];
+    private readonly Dictionary<CanvasEffect, string?> _lowered = new(ReferenceEqualityComparer.Instance);
+    private readonly List<GpuCopy> _copies = [];
+    private readonly List<byte> _values = [];
+    private readonly List<GpuCopyCorner> _corners = [];
+    private int _nextId;
+
+    /// <summary>Adds a graph effect step for <paramref name="draw"/>; returns the depth steps taken (0 if nothing draws).</summary>
+    public uint Add(CanvasItem item, in Entry entry, CopyDraw draw, uint sequence)
+    {
+        CanvasMaterial? source = item.Material ?? (draw.Run > 0 ? item.Runs[draw.Run - 1].Material : null);
+        if (source is null || draw.Copies.Length == 0)
+            return 0;
+        CanvasEffect effect = pipelines.Effect(source);
+        if (effect == pipelines.Plain)
+            return 0;
+
+        string? lowered = Lowered(effect, source.Shader);
+        if (lowered is null)
+            return 0;
+
+        (CanvasMaterial, CanvasMesh) key = (source, draw.Mesh);
+        if (!_entries.TryGetValue(key, out EntryState? state) || state.Effect != effect)
+        {
+            CanvasMaterial material = CanvasMaterial.FromSource($"{source.Shader} (copies)", lowered, source.Blend, custom: source.Custom);
+            foreach ((string texName, Handle texId) in source.Textures)
+                material.SetTexture(texName, texId);
+            state = new EntryState(material) { Effect = effect };
+            _entries[key] = state;
+        }
+
+        if (state.MeshVersion != draw.Mesh.Version)
+        {
+            state.MeshVersion = draw.Mesh.Version;
+            state.TriCount = SyncMesh(draw.Mesh, state.Material);
+        }
+        if (state.TriCount == 0)
+            return 0;
+
+        bool deforms = effect.Vertex is not null;
+        uint taken = deforms ? StepBuilder.DeformSlice : 1;
+        float depth = 1f - (sequence + 1) * PlacedPrimitives.DepthStep;
+        float span = deforms ? (taken - 1) * PlacedPrimitives.DepthStep : 0;
+
+        _copies.Clear();
+        _values.Clear();
+        int size = effect.Compiled.ParamsSize;
+        Transform2D placed = entry.Transform;
+        foreach (CanvasCopy copy in draw.Copies)
+        {
+            int atBytes = _values.Count;
+            if (size > 0)
+            {
+                CollectionsMarshal.SetCount(_values, atBytes + size);
+                ReadOnlySpan<Vector4> own = copy.Values >= 0 && copy.Values < draw.Values.Length ? draw.Values.AsSpan(copy.Values) : [];
+                ShaderParams.Pack(CollectionsMarshal.AsSpan(_values).Slice(atBytes, size), effect.Compiled, source, null, own);
+            }
+
+            Transform2D place = placed * copy.Place;
+            Color tint = copy.Modulate * entry.Color;
+            _copies.Add(new GpuCopy
+            {
+                Origin = place.Origin, XAxis = place.X, YAxis = place.Y,
+                Unit = copy.Unit, UvShift = copy.UvShift,
+                Modulate = new Vector4(tint.R, tint.G, tint.B, tint.A),
+                Flash = new Vector4(copy.Flash.R, copy.Flash.G, copy.Flash.B, copy.FlashAmount),
+                ValuesAt = (uint)(atBytes / 4),
+            });
+        }
+
+        HostLists lists = state.Material.Lists;
+        lists.Size("xanaduCopies", _copies.Count);
+        lists.Set<GpuCopy>("xanaduCopies", CollectionsMarshal.AsSpan(_copies));
+        int words = Math.Max(1, _values.Count / 4);
+        lists.Size("xanaduCopyValues", words);
+        if (_values.Count > 0)
+            lists.Set<uint>("xanaduCopyValues", MemoryMarshal.Cast<byte, uint>(CollectionsMarshal.AsSpan(_values)));
+
+        state.Material.Set("xanaduTriCount", state.TriCount);
+        state.Material.Set("xanaduTotalCopies", state.TriCount * _copies.Count);
+
+        frame.Steps.Add(new Step(StepKind.Effect, 0, 0, Clip: entry.Clip, Material: state.Material,
+            Depth: depth, Span: span, Transform: entry.Transform, Color: entry.Color));
+        return taken;
+    }
+
+    private string? Lowered(CanvasEffect effect, string name)
+    {
+        if (_lowered.TryGetValue(effect, out string? cached))
+            return cached;
+        string? result = SlangCopies.Refusal(effect.Compiled) is null ? SlangCopies.Lower(name, effect.Compiled) : null;
+        _lowered[effect] = result;
+        return result;
+    }
+
+    private int SyncMesh(CanvasMesh mesh, CanvasMaterial material)
+    {
+        _corners.Clear();
+        int count = Math.Min(mesh.Points.Length, Math.Min(mesh.Colors.Length, mesh.Uvs.Length)) / 3 * 3;
+        for (int i = 0; i < count; i += 3)
+        {
+            byte curve = mesh.Curves is { } curves && i / 3 < curves.Length ? curves[i / 3] : CanvasCurves.None;
+            if (curve != CanvasCurves.None && curve != CanvasCurves.Concave)
+                continue;
+
+            Vector2 a = mesh.Points[i], b = mesh.Points[i + 1], c = mesh.Points[i + 2];
+            Vector2 ua = mesh.Uvs[i], ub = mesh.Uvs[i + 1], uc = mesh.Uvs[i + 2];
+            RestFrame rest = RestFrame.Of(a, b, c, ua, ub, uc);
+            AddCorner(a, ua, mesh.Colors[i], rest, (uint)i);
+            AddCorner(b, ub, mesh.Colors[i + 1], rest, (uint)i + 1);
+            AddCorner(c, uc, mesh.Colors[i + 2], rest, (uint)i + 2);
+        }
+
+        if (_corners.Count > 0)
+        {
+            material.Lists.Size("xanaduCorners", _corners.Count);
+            material.Lists.Set<GpuCopyCorner>("xanaduCorners", CollectionsMarshal.AsSpan(_corners));
+        }
+
+        return _corners.Count / 3;
+    }
+
+    private void AddCorner(Vector2 p, Vector2 uv, Color c, in RestFrame rest, uint index) =>
+        _corners.Add(new GpuCopyCorner
+        {
+            X = p.X, Y = p.Y, U = uv.X, V = uv.Y,
+            R = c.R, G = c.G, B = c.B, A = c.A,
+            LocalX = p.X, LocalY = p.Y,
+            RestCornerX = rest.Corner.X, RestCornerY = rest.Corner.Y,
+            RestXX = rest.XAxis.X, RestXY = rest.XAxis.Y,
+            RestYX = rest.YAxis.X, RestYY = rest.YAxis.Y,
+            Index = index,
+        });
+}

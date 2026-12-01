@@ -12,11 +12,8 @@ public enum NodeKind
     /// <summary>A <c>[Pixels]</c> call: compute over the item's box.</summary>
     Pixels,
 
-    /// <summary>A <c>[Draw]</c> call into the graph's own images, or onto the frame (an exit).</summary>
+    /// <summary>A <c>[Draw]</c> call into the graph's own images, or onto the frame (an exit, including a shade-only stack's item mesh).</summary>
     Draw,
-
-    /// <summary>The item's own quad (its deform places the corners, its shade colours them) drawn onto the frame.</summary>
-    Shade,
 }
 
 /// <summary>
@@ -57,7 +54,7 @@ public enum NodeScope
 /// <param name="Shared">Whether it is the frame's (<c>[Shared]</c>), one for every graph declaring it, the screen's size.</param>
 /// <param name="View">Whether the host draws it (<c>[View]</c>) from the canvas subtree the material names, before the graph runs.</param>
 public readonly record struct PlannedImage(string Name, string Format, System.Numerics.Vector4 Clear, ImageLife Life, int Source, ImageSize Size, bool Material,
-    bool Shared, bool View = false);
+    bool Shared, bool View = false, bool Depth = false, ImageKind Kind = ImageKind.Texture2D, int DepthOrLayers = 1, int Mips = 1);
 
 /// <summary>One node of a lowered graph: what it does, where it runs, and for a schedule's node the call it came from.</summary>
 /// <param name="Fills">
@@ -68,6 +65,9 @@ public readonly record struct GraphNode(NodeKind Kind, NodePlace Place, StackBui
 {
     /// <summary>How often it runs, from what its kind binds.</summary>
     public NodeScope Scope => Kind == NodeKind.Compute ? NodeScope.Material : NodeScope.Item;
+
+    /// <summary>True when this exit draws the item's own vertex mesh (a shade-only stack).</summary>
+    public bool IsItemMesh => Kind == NodeKind.Draw && Call.Pass < 0;
 }
 
 /// <summary>
@@ -108,7 +108,7 @@ public sealed class GraphPlan
             for (int k = 0; k < build.Shape.Images.Count; k++)
             {
                 BuildImage image = build.Shape.Images[k];
-                yield return new PlannedImage(image.Name, image.Format, image.ClearTexel, image.Life, image.Source, image.Size, build.MaterialImages[k], image.Shared, image.View);
+                yield return new PlannedImage(image.Name, image.Format, image.ClearTexel, image.Life, image.Source, image.Size, build.MaterialImages[k], image.Shared, image.View, image.Depth, image.Kind, image.DepthOrLayers, image.Mips);
             }
     }
 
@@ -153,14 +153,22 @@ public sealed class GraphPlan
             {
                 // A pixel pass reading the canvas so far waits for it, mid-frame, and so does every item node after it.
                 CompiledPass pass = build.Passes[run.Pass];
-                ReadsScreen |= pass.ReadsScreen;
-                NodePlace item = BreaksPass || pass.ReadsDepth || pass.ReadsScreen ? NodePlace.MidFrame : NodePlace.Prelude;
-                bool fills = item == NodePlace.Prelude && Fills(build, pass, run);
+                bool readsDepth = pass.ReadsDepth, readsScreen = pass.ReadsScreen;
+                if (run.Picked)
+                    for (int k = 1; k < run.PickedCount; k++)
+                    {
+                        CompiledPass other = build.Passes[run.PickedPass(k)];
+                        readsDepth |= other.ReadsDepth;
+                        readsScreen |= other.ReadsScreen;
+                    }
+                ReadsScreen |= readsScreen;
+                NodePlace item = BreaksPass || readsDepth || readsScreen ? NodePlace.MidFrame : NodePlace.Prelude;
+                bool fills = !run.Picked && item == NodePlace.Prelude && Fills(build, pass, run);
                 if (pass.Drawn is not null)
                     Add(NodeKind.Draw, run.OntoFrame ? NodePlace.Exit : item, run, fills && !run.OntoFrame);
                 else if (pass.Tile is not null)
                     Add(NodeKind.Pixels, item, run, fills);
-                else if (run.Groups > 0)
+                else if (run.Groups > 0 || pass.Indirect)
                     Add(NodeKind.Compute, NodePlace.Prelude, run, fills);
             }
 
@@ -168,7 +176,7 @@ public sealed class GraphPlan
         }
 
         if (!alone)
-            Add(NodeKind.Shade, NodePlace.Exit);
+            Add(NodeKind.Draw, NodePlace.Exit, new StackBuild.Run(-1, 0, 0, default));
     }
 
     /// <summary>
@@ -194,9 +202,15 @@ public sealed class GraphPlan
                 || Array.Exists(drawn.Vertex.StackBuffers, buffer => !Steady(buffers[buffer]))
                 || Array.Exists(drawn.Fragment.StackBuffers, buffer => !Steady(buffers[buffer])))
                 return false;
-            for (int k = 0; run.Target(k) != StackBuild.Run.None; k++)
+            for (int k = 0; k < DrawOutput.Most && run.Target(k) != StackBuild.Run.None; k++)
             {
                 if (run.Target(k) == StackBuild.Run.Frame || images[(int)run.Target(k)].Life != ImageLife.Cached)
+                    return false;
+                touches = true;
+            }
+            if (run.DepthTarget != StackBuild.Run.None)
+            {
+                if (images[(int)run.DepthTarget].Life != ImageLife.Cached)
                     return false;
                 touches = true;
             }
@@ -204,6 +218,8 @@ public sealed class GraphPlan
             return touches;
         }
 
+        if (pass.OverBuffer >= 0 && !Steady(buffers[pass.OverBuffer]) || pass.GroupsBuffer >= 0 && !Steady(buffers[pass.GroupsBuffer]))
+            return false;
         for (int k = 0; k < pass.Buffers.Length; k++)
         {
             BuildBuffer buffer = buffers[pass.Buffers[k]];

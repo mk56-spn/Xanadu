@@ -82,3 +82,14 @@ public struct UiTreeOverlaySelected : ITag;
 
 /// <summary>Marks the entity under the cursor in F4's pick mode, or behind the hovered tree row.</summary>
 public struct UiTreeOverlayHovered : ITag;
+
+/// <summary>Repeating vertical rules drawn inside a box (used for tree indent guides as one entity per row).</summary>
+public struct VerticalRules(int count, float offset, float step, float width, float height, Color color) : IComponent
+{
+    public int Count = count;
+    public float Offset = offset;
+    public float Step = step;
+    public float Width = width;
+    public float Height = height;
+    public Color Color = color;
+}

@@ -43,9 +43,9 @@ internal static partial class BuildDeclarations
         + "[Clear(value)], and [Precise] or [Compact] before it if wanted; or [View] Image<float4> name; alone), "
         + "or a library block such as [Size(n)] Gathered<T> name; (with [Cached] before it if it may be)";
 
-    private static readonly string[] Words = ["Size", "Cached", "Host", "Kept", "History", "Scale", "Clear", "Precise", "Compact", "Shared", "View", "Reported"];
+    private static readonly string[] Words = ["Size", "Cached", "Host", "Kept", "History", "Scale", "Clear", "Precise", "Compact", "Shared", "View", "Reported", "Depth", "Mips", "Layers"];
 
-    [GeneratedRegex(@"(?<attributes>(?:\[\s*\w+\s*(?:\([^\]]*\))?\s*\]\s*)*)(?<coherent>globallycoherent\s+)?\b(?<kind>List|Image|Stored)\b\s*(?:<\s*(?<type>[\w:.]+)\s*>)?\s*(?<name>\w+)\s*;")]
+    [GeneratedRegex(@"(?<attributes>(?:\[\s*\w+\s*(?:\([^\]]*\))?\s*\]\s*)*)(?<coherent>globallycoherent\s+)?\b(?<kind>List|Image3D|ImageArray|Image|Stored)\b\s*(?:<\s*(?<type>[\w:.]+)\s*>)?\s*(?<name>\w+)\s*;")]
     private static partial Regex Declaration();
 
     [GeneratedRegex(@"\[\s*(?<word>\w+)\s*(?:\((?<arguments>[^\]]*)\))?\s*\]")]
@@ -61,7 +61,7 @@ internal static partial class BuildDeclarations
         foreach (Match match in BlockUse().Matches(code))
         {
             string type = match.Groups["type"].Value;
-            if (type is "List" or "Image" or "Stored")
+            if (type is "List" or "Image" or "Image3D" or "ImageArray" or "Stored")
                 continue;
             int depth = 0;
             foreach (char c in code.AsSpan(0, match.Index))
@@ -106,11 +106,12 @@ internal static partial class BuildDeclarations
                 || images.Any(image => image.Name == name) || bundles.Any(bundle => bundle.Name == name))
                 throw new BuildProblem(match.Index, $"{name} is declared twice.");
             Dictionary<string, DeclaredArgument?> said = Said(match, kind);
-            if (kind == "Image" && said.ContainsKey("History"))
+            bool isImage = kind is "Image" or "Image3D" or "ImageArray";
+            if (isImage && said.ContainsKey("History"))
                 histories.Add((match, said));
             else if (kind == "List" && said.ContainsKey("History"))
                 listHistories.Add((match, said));
-            else if (kind == "Image")
+            else if (isImage)
                 images.Add(ImageDeclarations.Read(match, said, constant));
             else
                 buffers.Add(ReadBuffer(match, said, kind, constant));
@@ -180,11 +181,14 @@ internal static partial class BuildDeclarations
     /// <summary>A declaration's attributes, by word, with their arguments; throws for one that doesn't belong on its kind.</summary>
     private static Dictionary<string, DeclaredArgument?> Said(Match match, string kind)
     {
+        bool isImage = kind is "Image" or "Image3D" or "ImageArray";
         string[] allowed = kind switch
         {
             "List" => ["Size", "Cached", "Host", "Shared", "History", "Reported"],
             "Stored" => ["Cached", "Host", "Shared", "Reported"],
-            _ => ["Kept", "Cached", "History", "Scale", "Size", "Clear", "Precise", "Compact", "Shared", "View"],
+            "Image3D" => ["Kept", "Cached", "History", "Size", "Clear", "Precise", "Compact", "Shared", "Mips"],
+            "ImageArray" => ["Kept", "Cached", "History", "Scale", "Size", "Clear", "Precise", "Compact", "Shared", "Depth", "Mips", "Layers"],
+            _ => ["Kept", "Cached", "History", "Scale", "Size", "Clear", "Precise", "Compact", "Shared", "View", "Depth", "Mips"],
         };
         Dictionary<string, DeclaredArgument?> said = [];
         Group attributes = match.Groups["attributes"];
@@ -192,7 +196,7 @@ internal static partial class BuildDeclarations
         {
             string word = attribute.Groups["word"].Value;
             if (!allowed.Contains(word))
-                throw new BuildProblem(attributes.Index + attribute.Index, $"[{word}] doesn't go on a{(kind == "Image" ? "n" : "")} {kind}: {Forms}.");
+                throw new BuildProblem(attributes.Index + attribute.Index, $"[{word}] doesn't go on a{(isImage ? "n" : "")} {kind}: {Forms}.");
             if (!said.TryAdd(word, attribute.Groups["arguments"].Success
                     ? new DeclaredArgument(attribute.Groups["arguments"].Value, attributes.Index + attribute.Groups["arguments"].Index)
                     : null))
@@ -202,12 +206,12 @@ internal static partial class BuildDeclarations
         if (match.Groups["coherent"].Success && kind != "List")
             throw new BuildProblem(match.Index, "only a List can be globallycoherent.");
         if (!match.Groups["type"].Success)
-            throw new BuildProblem(match.Index, $"say what a{(kind == "Image" ? "n" : "")} {kind} holds: {kind}<T> {match.Groups["name"].Value};.");
-        if (kind == "Image" && (said.ContainsKey("Kept") && said.ContainsKey("Cached") || said.ContainsKey("History") && (said.ContainsKey("Kept") || said.ContainsKey("Cached"))))
+            throw new BuildProblem(match.Index, $"say what a{(isImage ? "n" : "")} {kind} holds: {kind}<T> {match.Groups["name"].Value};.");
+        if (isImage && (said.ContainsKey("Kept") && said.ContainsKey("Cached") || said.ContainsKey("History") && (said.ContainsKey("Kept") || said.ContainsKey("Cached"))))
             throw new BuildProblem(match.Index, "an image is [Kept], [Cached] or a [History], one of them.");
         // The frame's: no material's values to cache by, no material's data to fill it from, no item to keep it for.
         if (said.ContainsKey("Shared") && (said.ContainsKey("Kept") || said.ContainsKey("Cached") || said.ContainsKey("History") || said.ContainsKey("Host")))
-            throw new BuildProblem(match.Index, kind != "Image"
+            throw new BuildProblem(match.Index, !isImage
                 ? $"a [Shared] {kind} is the frame's, kept from frame to frame like any list; it can't be [Cached], [Host] or a [History] too."
                 : "a [Shared] image is the frame's, cleared each frame; it can't be [Kept], [Cached] or a [History] too.");
         // The host's: what the canvas draws, as big as the screen, so nothing about it is the graph's to say.
@@ -216,6 +220,13 @@ internal static partial class BuildDeclarations
                 $"a [View] image is the canvas drawn again, rgba8 and the screen's size, so it takes nothing else: [View] Image<float4> {match.Groups["name"].Value};.");
         if (said.ContainsKey("Precise") && said.ContainsKey("Compact"))
             throw new BuildProblem(match.Index, "an image is [Precise] or [Compact], not both.");
+        if (said.ContainsKey("Depth"))
+        {
+            if (match.Groups["type"].Value != "float")
+                throw new BuildProblem(match.Index, $"[Depth] goes on Image<float> (hardware depth): [Depth] Image<float> {match.Groups["name"].Value};.");
+            if (said.ContainsKey("Precise") || said.ContainsKey("Compact") || said.ContainsKey("View") || said.ContainsKey("Shared"))
+                throw new BuildProblem(match.Index, "a [Depth] image is always 32-bit hardware depth (d32f), and can't be [Precise], [Compact], [View] or [Shared].");
+        }
         return said;
     }
 

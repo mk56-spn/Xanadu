@@ -88,9 +88,8 @@ internal sealed class TimelinePicks
     /// <summary>The answer the stack last sent back, made once per report.</summary>
     public TimelineAnswer? Read(CanvasMaterial material)
     {
-        if (!material.Reports.TryGetValue("picked", out byte[]? bytes) || bytes.Length < 64)
+        if (!material.Reports.TryGet<uint>("picked", out ReadOnlySpan<uint> p) || p.Length < 16)
             return _answer;
-        ReadOnlySpan<uint> p = MemoryMarshal.Cast<byte, uint>(bytes);
         uint stamp = p[8 + 2];
         if (_answer is not null && stamp == _answerStamp)
             return _answer;
@@ -98,9 +97,8 @@ internal sealed class TimelinePicks
         _answerStamp = stamp;
         List<TimelineItem> items = _sent[stamp % _sent.Length];
         var covered = new List<object>();
-        if (material.Reports.TryGetValue("covered", out byte[]? hit))
+        if (material.Reports.TryGet<uint>("covered", out ReadOnlySpan<uint> c))
         {
-            ReadOnlySpan<uint> c = MemoryMarshal.Cast<byte, uint>(hit);
             for (int k = 1; c.Length > 0 && k <= Math.Min((int)c[0], c.Length - 1); k++)
                 if (c[k] < items.Count && !covered.Contains(items[(int)c[k]].Ref))
                     covered.Add(items[(int)c[k]].Ref);

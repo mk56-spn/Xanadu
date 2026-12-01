@@ -64,7 +64,7 @@ internal sealed class OutputDock : IDisposable
         _next = time + Refresh;
 
         IReadOnlyList<DebugSite> sites = code.DebugSites;
-        List<FailedCheck> failed = code.Material?.Reports.TryGetValue(DebugNodes.Checks, out byte[]? checks) == true && checks is not null
+        List<FailedCheck> failed = code.Material?.Reports.TryGet(DebugNodes.Checks, out ReadOnlySpan<byte> checks) == true
             ? DebugNodes.ReadChecks(checks, sites)
             : [];
         string checksSaid = string.Join('\n', failed.Select(check => $"{check.Site.Line}:{check.Threads}:{check.Text}"));
@@ -80,7 +80,7 @@ internal sealed class OutputDock : IDisposable
         List<(DebugSite Site, string Text)> lines = [.. failed.Select(check => (check.Site, $"✕ {check.Text}  ({check.Threads} thread{(check.Threads == 1 ? "" : "s")})"))];
         if (sites.Count == 0)
             said = "No prints: import debug; then print(\"…{}\", value) or check(cond, \"…\") in a pass or shade.";
-        else if (code.Material?.Reports.TryGetValue(DebugNodes.Ring, out byte[]? bytes) != true || bytes is null)
+        else if (code.Material?.Reports.TryGet(DebugNodes.Ring, out ReadOnlySpan<byte> bytes) != true)
             said = code.CompiledStack?.Build is null
                 ? "print reports from a stack with a graph(); this one only shades."
                 : "waiting for the GPU…";

@@ -2,7 +2,7 @@ using NUnit.Framework;
 
 namespace Xanadu.Slang.Tests;
 
-/// <summary>Every shipped stack without a graph has a copied form (SlangCopies) that compiles: its values read per copy.</summary>
+/// <summary>Every shipped stack without a graph lowers to a 1-draw copy graph (<see cref="SlangCopies.Lower"/>) that compiles.</summary>
 [TestFixture]
 [Parallelizable(ParallelScope.All)]
 public sealed class SlangCopiesTests
@@ -17,15 +17,13 @@ public sealed class SlangCopiesTests
         if (SlangCopies.Refusal(effect) is { } why)
             Assert.Ignore(why);
 
-        CompiledCopies copies = SlangCopies.Compile(folder, effect);
+        string lowered = SlangCopies.Lower(folder, effect);
+        CompiledShader compiled = SlangShaders.CompileEffectBody($"{folder} (copies)", lowered);
 
-        Assert.That(copies.Vertex.Spirv.Length, Is.GreaterThan(20));
-        Assert.That(copies.Fragment.Spirv.Length, Is.GreaterThan(20));
-        Assert.That(copies.ValuesSize, Is.EqualTo(effect.ParamsSize));
-        // The values come per copy: no values block is left in either stage.
-        Assert.That(copies.Fragment.UniformBuffers, Is.LessThanOrEqualTo(1));
-        // Only real samplers count as samplers: the values buffer is a storage buffer, bound after the globals.
-        Assert.That(copies.Vertex.Samplers, Has.Length.LessThanOrEqualTo(1));
-        Assert.That(copies.Fragment.Samplers, Has.None.EqualTo("xanaduCopyValues"));
+        Assert.That(compiled.Build, Is.Not.Null);
+        Assert.That(compiled.Build!.Passes, Has.Length.EqualTo(1));
+        Assert.That(compiled.Build.Passes[0].Drawn, Is.Not.Null);
+        Assert.That(compiled.Build.Passes[0].Drawn!.Vertex.Spirv.Length, Is.GreaterThan(20));
+        Assert.That(compiled.Build.Passes[0].Drawn!.Fragment.Spirv.Length, Is.GreaterThan(20));
     }
 }

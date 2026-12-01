@@ -3,6 +3,8 @@ using System.Globalization;
 using Xanadu.Core.Diagnostics;
 using Xanadu.Core.Storage;
 using Xanadu.Ui.Ecs.Ui;
+using Xanadu.Ui.Ecs.Ui.Tree;
+using static Xanadu.Ui.Ecs.Ui.Tree.UiSpecs;
 
 namespace Xanadu.Ui.Systems.Debug;
 
@@ -23,7 +25,9 @@ public sealed partial class DebugPressedOverlaySystem
 
     private void BuildArchetypePanel(UiNode panel)
     {
-        _archetypeTitle = panel.Text("", FontSize, DebugPalette.Title).Entity;
+        var title = new Label("", FontSize, ink: Ink.Accent);
+        panel.Add(title);
+        _archetypeTitle = title.Node.Entity;
         _archetypeTable = new DebugTable(
             panel,
             new DebugColumn("#", TextAlign.Right),
@@ -34,8 +38,12 @@ public sealed partial class DebugPressedOverlaySystem
             new DebugColumn("KB", TextAlign.Right),
             new DebugColumn("components", TextAlign.Left, ComponentsWidth),
             new DebugColumn("tags", TextAlign.Left, TagsWidth));
-        _pageLine = panel.Text("", FontSize, DebugPalette.Header).Entity;
-        _detail = panel.Column().Cross(StackCrossAlignment.Start);
+        var pageLine = new Label("", FontSize, ink: Ink.Dim);
+        var detail = new Column(cross: Cross.Start);
+        panel.Add(pageLine);
+        panel.Add(detail);
+        _pageLine = pageLine.Node.Entity;
+        _detail = detail.Node;
     }
 
     private void RefreshArchetypes()
@@ -55,11 +63,11 @@ public sealed partial class DebugPressedOverlaySystem
         for (int i = 0; i < visible; i++)
         {
             ArchetypeRow row = rows[start + i];
-            _archetypeTable.SetRowFill(i, ReferenceEquals(row, selected) ? DebugPalette.Selection : Unselected);
+            _archetypeTable.SetRowFill(i, ReferenceEquals(row, selected) ? UiRole.Selected : Unselected);
             _archetypeTable.Set(i, 0, row.Order.ToString(CultureInfo.InvariantCulture));
             _archetypeTable.Set(i, 1, row.Count.ToString(CultureInfo.InvariantCulture));
             _archetypeTable.Set(i, 2, FormatDelta(row.Delta));
-            _archetypeTable.SetColor(i, 2, row.Growth >= 3 ? DebugPalette.Warning : DebugPalette.Text);
+            _archetypeTable.SetColor(i, 2, row.Growth >= 3 ? UiRole.Warn : UiRole.Text);
             _archetypeTable.Set(i, 3, row.Capacity.ToString(CultureInfo.InvariantCulture));
             _archetypeTable.Set(i, 4, $"{row.Used * 100:0}%");
             _archetypeTable.Set(i, 5, (row.ReservedBytes / 1024f).ToString("0.0", CultureInfo.InvariantCulture));
@@ -94,7 +102,7 @@ public sealed partial class DebugPressedOverlaySystem
             UiLayout.DeleteChildren(_detail);
             AddWrapped("COMPONENTS " + selected.Components);
             AddWrapped("TAGS " + selected.Tags);
-            _detail.Text("", FontSize, DebugPalette.Text);
+            _detail.Text("", FontSize, UiRole.Text);
         }
 
         _archetypes.FillEntitySample(_sampleIds, ArchetypeSampleSize);
@@ -106,7 +114,7 @@ public sealed partial class DebugPressedOverlaySystem
     private void AddWrapped(string text)
     {
         foreach (string line in UiTextFit.Wrap(text, FontSize, DetailWidth))
-            _detail.Text(line, FontSize, DebugPalette.Text);
+            _detail.Text(line, FontSize, UiRole.Text);
     }
 
     private void HandleArchetypeInput()

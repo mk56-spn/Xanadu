@@ -99,4 +99,20 @@ public sealed class ShapeSitesTests
         Assert.That(ShapeSites.Picked(MemoryMarshal.AsBytes(report.AsSpan()), 4)?.Site, Is.EqualTo(2));
         Assert.That(ShapeSites.Picked(MemoryMarshal.AsBytes(report.AsSpan()), 0.5f), Is.Null);
     }
+
+    [Test]
+    public void UnderListsTheInsideShapesTopFirstThenTheNearEdges()
+    {
+        int last = ShapeSites.Grid * ShapeSites.Grid * ShapeSites.Region;
+        var report = new Vector4[last + ShapeSites.Region];
+        report[last] = new(4, 0, 0, 0);
+        (report[last + 1], report[last + 2]) = (new(0, 0, 1, -20), new(0, 0, 0, 0));
+        (report[last + 3], report[last + 4]) = (new(1, 0, 1, 3), new(10, 0, 0, 0));
+        (report[last + 5], report[last + 6]) = (new(2, 0, 1, -1), new(30, 0, 0, 0));
+        (report[last + 7], report[last + 8]) = (new(3, 0, 1, 1), new(50, 0, 0, 0));
+
+        var under = ShapeSites.Under(MemoryMarshal.AsBytes(report.AsSpan()), 4);
+
+        Assert.That(under.Select(one => one.Site), Is.EqualTo(new[] { 2, 0, 3, 1 }));
+    }
 }

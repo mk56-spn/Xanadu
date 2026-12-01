@@ -15,10 +15,9 @@ internal sealed class FrameTargets : IDisposable
     public const SampleCount WantedSamples = SampleCount.Four;
 
     private readonly GraphicsDevice _device;
-    private readonly ScreenMips _mips;
     private Texture? _noLayers;
 
-    public readonly uint Width, Height;
+    public readonly uint Width, Height, ScreenLevels;
     public readonly TextureFormat Format, DepthFormat;
 
     /// <summary>The samples a pixel the main frame draws with; one when the GPU can't multisample the format.</summary>
@@ -63,10 +62,9 @@ internal sealed class FrameTargets : IDisposable
         uploader.UploadAndWait();
         uploader.Dispose();
 
-        uint levels = (uint)Math.Floor(Math.Log2(Math.Max(width, height))) + 1;
+        ScreenLevels = (uint)Math.Floor(Math.Log2(Math.Max(width, height))) + 1;
         Screen = Texture.Create2D(device, "screen copy", width, height, format,
-            TextureUsageFlags.Sampler | TextureUsageFlags.ColorTarget, levels);
-        _mips = new ScreenMips(device, format, width, height, levels);
+            TextureUsageFlags.Sampler | TextureUsageFlags.ColorTarget, ScreenLevels);
 
         Samples = Supported(device, format, WantedSamples);
         if (Samples != SampleCount.One)
@@ -130,15 +128,11 @@ internal sealed class FrameTargets : IDisposable
         StencilStoreOp = StoreOp.DontCare,
     });
 
-    /// <summary>
-    /// The target as it stands into <see cref="Screen"/>, with Gaussian-filtered
-    /// mips for blurred reads. Leaves fragment uniform slot 0 changed.
-    /// </summary>
+    /// <summary>Copies the target into level 0 of <see cref="Screen"/>.</summary>
     public void CopyScreen(CommandBuffer commands, Texture target)
     {
-        using GpuScope scope = commands.Scope("screen copy + mips");
+        using GpuScope scope = commands.Scope("screen copy");
         commands.Blit(target, Screen, Filter.Linear);
-        _mips.Build(commands, Screen, Width, Height);
     }
 
     /// <summary>The most samples a pixel, up to <paramref name="wanted"/>, the GPU can render <paramref name="format"/> with.</summary>
@@ -162,7 +156,6 @@ internal sealed class FrameTargets : IDisposable
         _msaaDepth?.Dispose();
         _depth.Dispose();
         DepthRead.Dispose();
-        _mips.Dispose();
         Sampler.Dispose();
     }
 }

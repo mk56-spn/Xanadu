@@ -30,12 +30,27 @@ public sealed class RectDrawSystem : QuerySystem<Laid, Drawable, VisualItem, Fil
         public void Execute(ref Laid rect, ref Drawable _, ref VisualItem visual, ref FillColor fillColor, int id)
         {
             Entity entity = Store.GetEntityById(id);
+            bool hasContainer = entity.TryGetComponent(out UiContainer container);
+            bool hasBorder = entity.TryGetComponent(out UiBorder border) &&
+                (border.Color.A > 0 || UiPaint.IsPaint(border.Color)) &&
+                border.Width > 0;
+            bool hasRules = entity.TryGetComponent(out VerticalRules rules) && rules.Count > 0;
+            bool hasFill = fillColor.Value.A != 0f || entity.Tags.Has<ButtonVisual>() || entity.HasComponent<UiMaterial>();
 
             if (rect.Box.Size.X <= 0 || rect.Box.Size.Y <= 0)
-                return;
+            {
+                // Auto-sizing containers start at 0 before the GPU lays them out; seed a 2px box so the GPU's
+                // followed() stretches their fill and border to the laid size on Frame 0 instead of waiting for readback.
+                if (!hasContainer || (!container.AutoWidth && !container.AutoHeight) || (!hasFill && !hasBorder))
+                    return;
+                rect.Box = new Rect2(
+                    rect.Box.Size.X <= 0 ? -1f : rect.Box.Position.X,
+                    rect.Box.Size.Y <= 0 ? -1f : rect.Box.Position.Y,
+                    rect.Box.Size.X <= 0 ? 2f : rect.Box.Size.X,
+                    rect.Box.Size.Y <= 0 ? 2f : rect.Box.Size.Y);
+            }
 
             Canvas.Clear(visual.Value);
-            bool hasContainer = entity.TryGetComponent(out UiContainer container);
             float skew = hasContainer ? container.Skew : 0;
             float chamfer = entity.TryGetComponent(out UiChamfer cut) ? cut.Size : 0;
             // A button's fill takes its hover, press and greyed-out looks on the GPU.
@@ -43,7 +58,7 @@ public sealed class RectDrawSystem : QuerySystem<Laid, Drawable, VisualItem, Fil
             // An invisible fill (most text and layout boxes) draws nothing: an empty quad
             // between two glyphs breaks the renderer's batching on the texture change.
             // A material may still paint over a clear fill, and a button's hover shows on one, so those keep it.
-            if (fillColor.Value.A == 0f && !entity.Tags.Has<ButtonVisual>() && !entity.HasComponent<UiMaterial>())
+            if (!hasFill)
             {
             }
             else if (skew != 0 || chamfer > 0)
@@ -58,9 +73,17 @@ public sealed class RectDrawSystem : QuerySystem<Laid, Drawable, VisualItem, Fil
                 Canvas.DrawRect(visual.Value, rect.Box, fill);
             }
 
-            if (entity.TryGetComponent(out UiBorder border) &&
-                (border.Color.A > 0 || UiPaint.IsPaint(border.Color)) &&
-                border.Width > 0)
+            if (hasRules)
+            {
+                float top = rect.Box.Position.Y + (rect.Box.Size.Y - rules.Height) * 0.5f;
+                for (int i = 0; i < rules.Count; i++)
+                {
+                    float x = rect.Box.Position.X + rules.Offset + i * rules.Step;
+                    Canvas.DrawRect(visual.Value, new Rect2(x, top, rules.Width, rules.Height), rules.Color);
+                }
+            }
+
+            if (hasBorder)
             {
                 Vector2[] outline = UiOutline.Points(rect.Box, skew, chamfer);
                 Canvas.DrawPolyline(

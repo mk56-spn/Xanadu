@@ -87,8 +87,8 @@ public static partial class SlangLint
         problems.AddRange(HiddenFunctions(code, typeNames));
         problems.AddRange(GridlessBends(code));
         problems.AddRange(GriddedGraph(code));
-        if (shapeCosts is { Count: > 0 })
-            problems.AddRange(ShapeCosts(code, shapeCosts));
+        if (shapeCosts is { Count: > 0 }) problems.AddRange(ShapeCosts(code, shapeCosts));
+        problems.AddRange(SlangMeshSplit.Check(source, shapeCosts));
         problems.Sort((a, b) => a.Line != b.Line ? a.Line.CompareTo(b.Line) : a.Column.CompareTo(b.Column));
         return problems;
     }

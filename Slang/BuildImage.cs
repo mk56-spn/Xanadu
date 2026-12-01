@@ -1,10 +1,19 @@
+using System.Numerics;
+
 namespace Xanadu.Slang;
 
+/// <summary>The texture dimensionality of a graph image.</summary>
+public enum ImageKind
+{
+    Texture2D,
+    Texture3D,
+    Texture2DArray,
+}
+
 /// <summary>
-/// An image a graph declares: <c>Image&lt;T&gt; name;</c>, with a <c>[Scale(s)]</c> or <c>[Size(w, h)]</c>
-/// (<see cref="ImageSize"/>) and a <c>[Clear(value)]</c> if wanted. Each item drawn gets its own for the frame (but for
-/// one a <c>[Pass]</c> touches, which is the material's): the runner takes it from a pool and clears it to its value
-/// (0 when none) before its first node. Passes read and write it at <c>group.pixel</c>; <c>present</c> shows it.
+/// An image a graph declares: <c>Image&lt;T&gt; name;</c>, <c>Image3D&lt;T&gt; name;</c>, or <c>ImageArray&lt;T&gt; name;</c>,
+/// with a <c>[Scale(s)]</c> or <c>[Size(w, h)]</c> (<see cref="ImageSize"/>), optional <c>[Mips]</c>/<c>[Mips(n)]</c>,
+/// <c>[Layers(n)]</c>, and <c>[Clear(value)]</c>.
 /// </summary>
 /// <param name="Format">Its texel format as Slang names it, worked out from what it holds (<see cref="BuildDeclarations"/>).</param>
 /// <param name="Clear">What every texel holds before the item's first node touches it.</param>
@@ -21,15 +30,31 @@ namespace Xanadu.Slang;
 /// Marked <c>[View]</c>: the host's, drawn before the graph runs from the canvas subtree its material names under this
 /// name. rgba8 and the screen's size like a shared one, read at <c>i.pixel</c>; nothing in the graph writes it.
 /// </param>
+/// <param name="Depth">
+/// Marked <c>[Depth]</c>: a 32-bit hardware depth texture (<c>d32f</c>), written as a <c>[Draw]</c> or <c>[MeshDraw]</c>'s
+/// depth target and read through <c>sampled()</c>.
+/// </param>
+/// <param name="Kind">Whether it is 2D, 3D volume, or 2D array.</param>
+/// <param name="DepthOrLayers">Volume depth for <see cref="ImageKind.Texture3D"/>, layer count for <see cref="ImageKind.Texture2DArray"/>, 1 for 2D.</param>
+/// <param name="Mips">Mip count: 1 for single-level, 0 for full chain (<c>[Mips]</c>), or explicit <c>n &gt;= 2</c> (<c>[Mips(n)]</c>).</param>
 public sealed record BuildImage(string Name, string Format, string Type, float Clear, int Start, int End,
     ImageLife Life = ImageLife.Frame, int Source = -1, ImageSize Size = default, float[]? Channels = null, bool Shared = false,
-    bool View = false)
+    bool View = false, bool Depth = false, ImageKind Kind = ImageKind.Texture2D, int DepthOrLayers = 1, int Mips = 1)
 {
     /// <summary>The frame's, not an item's: <c>[Shared]</c> or <c>[View]</c>, sized against the screen, read at <c>i.pixel</c>.</summary>
     public bool Screen => Shared || View;
 
     /// <summary>What a texel holds before the first node touches it, channel by channel.</summary>
-    public System.Numerics.Vector4 ClearTexel => Channels is { } c ? new(c[0], c[1], c[2], c[3]) : new(Clear);
+    public Vector4 ClearTexel => Channels is { } c ? new(c[0], c[1], c[2], c[3]) : new(Clear);
+
+    /// <summary>Actual mip level count for a texture of dimensions <paramref name="width"/> × <paramref name="height"/> (× <paramref name="depth"/>).</summary>
+    public static uint MipCount(int mips, uint width, uint height, uint depth = 1)
+    {
+        if (mips == 1)
+            return 1u;
+        uint full = (uint)(BitOperations.Log2(Math.Max(1u, Math.Max(Math.Max(width, height), depth))) + 1);
+        return mips <= 0 ? full : Math.Min((uint)mips, full);
+    }
 }
 
 /// <summary>

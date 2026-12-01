@@ -1,8 +1,11 @@
+using System.Collections.Generic;
 using System.Globalization;
 using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
 using Xanadu.Core.Theme;
 using Xanadu.Ui.Ecs.Ui;
+using Xanadu.Ui.Ecs.Ui.Tree;
+using static Xanadu.Ui.Ecs.Ui.Tree.UiSpecs;
 
 namespace Xanadu.Ui.Systems.Debug;
 
@@ -66,21 +69,28 @@ public sealed partial class DebugPressedOverlaySystem
     {
         foreach ((string title, (Stat Stat, string Label)[] tiles) in Sections)
         {
-            UiNode section = panel.Column().Gap(UiMetrics.Space.Xxs).Cross(StackCrossAlignment.Start);
-            section.Text(title, UiType.Caption, DebugPalette.Header)
-                .Size(TileWidth * tiles.Length, CaptionHeight);
-            UiNode row = section.Row().Gap(UiMetrics.Space.Sm).Main(StackMainAlignment.Start);
+            var row = new Row(gap: UiMetrics.Space.Sm, main: Main.Start);
+            var built = new List<(Stat Stat, Label Value)>(tiles.Length);
             foreach ((Stat stat, string label) in tiles)
             {
                 // At least the tile width, so numbers line up; wider when the label needs it.
                 float width = Math.Max(TileWidth, UiNode.Measure(label, UiType.Caption).X + UiMetrics.Space.Sm);
-                UiNode tile = row.Column().Cross(StackCrossAlignment.Start);
-                tile.Text(label, UiType.Caption, DebugPalette.TextDim)
-                    .Size(width, CaptionHeight);
-                _stats[(int)stat] = tile.Text("-", FontSize, DebugPalette.Text)
-                    .Size(width, DebugTable.RowHeight)
-                    .Entity;
+                var value = new Label("-", FontSize, width: width, height: DebugTable.RowHeight);
+                built.Add((stat, value));
+                row.Add(new Column(cross: Cross.Start)
+                {
+                    new Label(label, UiType.Caption, ink: Ink.Dim, width: width, height: CaptionHeight),
+                    value,
+                });
             }
+
+            panel.Add(new Column(gap: UiMetrics.Space.Xxs, cross: Cross.Start)
+            {
+                new Label(title, UiType.Caption, ink: Ink.Accent, width: TileWidth * tiles.Length, height: CaptionHeight),
+                row,
+            });
+            foreach ((Stat stat, Label value) in built)
+                _stats[(int)stat] = value.Node.Entity;
         }
 
         _summaryClock = LiveWindow;

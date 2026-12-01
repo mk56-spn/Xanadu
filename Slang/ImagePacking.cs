@@ -177,7 +177,12 @@ internal static class ImagePacking
             yield return step switch
             {
                 BuildDraw draw when draw.Exits => draw,
-                BuildDraw draw => draw with { Targets = Targets(draw, passes, placeOf) },
+                BuildDraw draw => draw with { Targets = Targets(draw, passes, placeOf), Depth = draw.Depth < 0 ? -1 : placeOf[draw.Depth] },
+                BuildPicked picked when picked.IsDraw && !picked.Exits => picked with
+                {
+                    Targets = [.. picked.Targets!.Select(t => placeOf[t])],
+                    Depth = picked.Depth < 0 ? -1 : placeOf[picked.Depth],
+                },
                 BuildPresent present => present with { Colour = placeOf[present.Colour], Depth = present.Depth < 0 ? -1 : placeOf[present.Depth] },
                 BuildBranch branch => branch with { Yes = [.. Renamed(branch.Yes, passes, placeOf)], No = [.. Renamed(branch.No, passes, placeOf)] },
                 BuildLoop loop => loop with { Body = [.. Renamed(loop.Body, passes, placeOf)] },

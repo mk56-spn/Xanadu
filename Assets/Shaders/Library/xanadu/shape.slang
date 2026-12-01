@@ -167,6 +167,9 @@ public struct Placement
         // Undoing the placement: back by the offset, back by the turn, back by the scale.
         return rotate(position - offset, -angle) / scale;
     }
+
+    /// A point in the shape's own space, placed: scaled, turned, then moved (toLocal undone).
+    public float2 fromLocal(float2 position) => rotate(position * scale, angle) + offset;
 }
 
 /// Anything centred, then placed: shapes, gradients, sprites. Each carries a

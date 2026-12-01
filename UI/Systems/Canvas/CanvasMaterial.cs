@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Runtime.InteropServices;
 using Xanadu.Core.Rendering;
 using Matrix4x4 = System.Numerics.Matrix4x4;
 
@@ -66,7 +65,6 @@ public sealed class CanvasMaterial(string shader, BlendMode blend = BlendMode.Mi
     private readonly Dictionary<string, Handle> _textures = [];
     private readonly Dictionary<string, Matrix4x4> _matrices = [];
     private readonly Dictionary<string, MaterialView> _views = [];
-    private readonly Dictionary<string, byte[]> _reports = [];
 
     /// <summary>
     /// The effect's path, such as <c>Assets/Shaders/Game/note_background</c>;
@@ -85,8 +83,8 @@ public sealed class CanvasMaterial(string shader, BlendMode blend = BlendMode.Mi
     /// <summary>A material for a level shader's code; <paramref name="name"/> names it in errors and caches.</summary>
     /// <param name="overlay">Draws one of the shader editor's overlays instead of the code's shade (see <see cref="Overlay"/>).</param>
     public static CanvasMaterial FromSource(
-        string name, string source, BlendMode blend = BlendMode.Mix, MaterialOverlay overlay = MaterialOverlay.None) =>
-        new(name, blend) { Source = source, Overlay = overlay };
+        string name, string source, BlendMode blend = BlendMode.Mix, MaterialOverlay overlay = MaterialOverlay.None, CustomBlend? custom = null) =>
+        new(name, blend) { Source = source, Overlay = overlay, Custom = custom };
 
     /// <summary>
     /// Draws a look of the shader editor's instead of the effect's own shade, through
@@ -173,23 +171,10 @@ public sealed class CanvasMaterial(string shader, BlendMode blend = BlendMode.Mi
     public HostLists Lists { get; } = new();
 
     /// <summary>
-    /// What the graph's <c>[Reported]</c> lists and stored values last held, by name, as bytes laid out as the shader's
-    /// <c>T</c>: read back by the host a few frames after the GPU wrote them, without waiting on it. Empty until the first
-    /// read lands.
+    /// The OUT side of this material: what the graph's <c>[Reported]</c> lists and stored values last held, read back
+    /// asynchronously by the host a few frames after the GPU wrote them.
     /// </summary>
-    public IReadOnlyDictionary<string, byte[]> Reports => _reports;
-
-    /// <summary>The host's side of <see cref="Reports"/>: what a <c>[Reported]</c> buffer held when read back.</summary>
-    public void Report(string name, ReadOnlySpan<byte> bytes)
-    {
-        if (!_reports.TryGetValue(name, out byte[]? held) || held.Length != bytes.Length)
-            _reports[name] = held = new byte[bytes.Length];
-        bytes.CopyTo(held);
-    }
-
-    /// <summary>The first uint a <c>[Reported]</c> buffer held (a count), or 0 before anything was read.</summary>
-    public uint ReportedCount(string name) =>
-        _reports.TryGetValue(name, out byte[]? held) && held.Length >= 4 ? MemoryMarshal.Read<uint>(held) : 0;
+    public MaterialReports Reports { get; } = new();
 
     /// <summary>
     /// The subtrees the graph's <c>[View]</c> images show, by the image's name. A view nothing names here is clear; an

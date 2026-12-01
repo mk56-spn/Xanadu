@@ -322,8 +322,7 @@ internal sealed class StackGraphView
     private static string Kind(GraphPass pass) => pass.Kind switch
     {
         NodeKind.Pixels => "pixels",
-        NodeKind.Draw => "draw",
-        NodeKind.Shade => "item quad",
+        NodeKind.Draw => pass.Role is StackRole.Deform or StackRole.Shade ? "item quad" : "draw",
         _ => "compute",
     };
 
@@ -333,8 +332,8 @@ internal sealed class StackGraphView
         List<string> parts = [];
         if (pass.Calls > 1)
             parts.Add($"×{pass.Calls}");
-        if (pass.Kind is not (NodeKind.Pixels or NodeKind.Draw or NodeKind.Shade))
-            parts.Add(pass.Fills ? "cached" : pass.Picked ? "picked and sized on the GPU" : Threads(pass.Threads));
+        if (pass.Picked || pass.Kind is not (NodeKind.Pixels or NodeKind.Draw))
+            parts.Add(pass.Picked ? "picked and sized on the GPU" : pass.Fills ? "cached" : pass.Indirect ? "sized on the GPU" : Threads(pass.Threads));
         if (pass.Place == NodePlace.MidFrame)
             parts.Add("breaks pass");
         return parts.Count == 0 ? "–" : string.Join(" · ", parts);
@@ -361,9 +360,7 @@ internal sealed class StackGraphView
     private static int Category(GraphPass pass) => pass.Kind switch
     {
         NodeKind.Pixels => PixelsCategory,
-        NodeKind.Draw => DrawCategory,
-        // The item's quad is two passes, its deform and its shade, coloured as their files are.
-        NodeKind.Shade => StackFileLooks.Category(pass.Role),
+        NodeKind.Draw => pass.Role is StackRole.Deform or StackRole.Shade ? StackFileLooks.Category(pass.Role) : DrawCategory,
         _ => ComputeCategory,
     };
 

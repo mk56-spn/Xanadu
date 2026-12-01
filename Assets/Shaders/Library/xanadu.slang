@@ -8,7 +8,8 @@
 // ease., eases., blend., gradient., pattern., sprite., noise., filter., pictures., tonemap., shaping., complex.,
 // steps. (Step), looks. and beats. (with the Lightning and Sunburst shapes), what all 3D shares:
 // Placement3, Camera, SurfacePoint and lights. (space), 3D surfaces (surfaces), deform's corner moves
-// (bends), mesh pools and mesh draws: Meshes, MeshPart and mesh. (mesh), 3D by marching: Ray, Ball, Span, Bounds, Frustum, Melt, Hit (march),
+// (bends), mesh pools and mesh draws: Meshes, MeshPart and mesh. (mesh), patterns built as meshes by a symmetry
+// group: Motif, Tiles, Symmetry, Warp, Framing, Affine, paths. and tiling. (tiling), 3D by marching: Ray, Ball, Span, Bounds, Frustum, Melt, Hit (march),
 // 3D scenes of solids recorded in a BUILD pass and shot in TRACE: Solid (Block, Orb, Plane, Pillar, Pill, Hoop, Cone),
 // Scene, scene.shot, scene.shoot and scene.shadows (scene), what 3D producers and the lighting share:
 // Material, Lighting, Surface, Visibility, Seen, makers and IShadows (light),
@@ -44,6 +45,7 @@ __exported import xanadu.space;
 __exported import xanadu.surfaces;
 __exported import xanadu.bends;
 __exported import xanadu.mesh;
+__exported import xanadu.tiling;
 __exported import xanadu.march;
 __exported import xanadu.light;
 __exported import xanadu.shadows;

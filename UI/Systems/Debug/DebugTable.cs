@@ -44,7 +44,7 @@ public sealed class DebugTable
         for (int i = 0; i < columns.Length; i++)
         {
             UiText.Set(header.ChildEntities[i], columns[i].Title);
-            UiText.SetColor(header.ChildEntities[i], DebugPalette.Header);
+            UiText.SetColor(header.ChildEntities[i], UiRole.TextDim);
         }
     }
 
@@ -93,7 +93,7 @@ public sealed class DebugTable
         UiNode row = _table.Row().Fill(Transparent).Main(StackMainAlignment.Start);
         for (int i = 0; i < _columns.Length; i++)
         {
-            row.Text("", FontSize, DebugPalette.Text, _columns[i].Align)
+            row.Text("", FontSize, UiRole.Text, _columns[i].Align)
                 .Size(_widths[i], RowHeight);
         }
         string[] sources = new string[_columns.Length];

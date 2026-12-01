@@ -4,6 +4,7 @@ using Friflo.Engine.ECS.Systems;
 using Xanadu.Core;
 using Xanadu.Core.Theme;
 using Xanadu.Ui.Ecs.Ui;
+using Xanadu.Ui.Ecs.Ui.Tree;
 using Xanadu.Ui.Systems;
 using Xanadu.Ui.Systems.Input;
 
@@ -62,7 +63,7 @@ public sealed class TerminalSystem : BaseSystem
             _scroll = 0;
             return "";
         }));
-        Print("Xanadu terminal. Type help for the commands; Esc or Ctrl+` closes.", DebugPalette.TextDim);
+        Print("Xanadu terminal. Type help for the commands; Esc or Ctrl+` closes.", UiRole.TextDim);
     }
 
     public override string Name => "Terminal";
@@ -182,10 +183,10 @@ public sealed class TerminalSystem : BaseSystem
         if (_history.Count > MaxHistory)
             _history.RemoveAt(0);
 
-        Print("> " + line, DebugPalette.Title);
+        Print("> " + line, UiRole.Accent);
         TerminalReply reply = _commands.Run(line);
         if (reply.Text.Length > 0)
-            Print(reply.Text, reply.Failed ? DebugPalette.Warning : DebugPalette.Text);
+            Print(reply.Text, reply.Failed ? UiRole.Warn : UiRole.Text);
     }
 
     /// <summary>Up goes back through what was run, Down forwards and out to an empty line.</summary>
@@ -222,7 +223,7 @@ public sealed class TerminalSystem : BaseSystem
         {
             if (shared.Length > _line.Length - cut)
                 _line = _line[..cut] + shared;
-            Print(string.Join("   ", options), DebugPalette.TextDim);
+            Print(string.Join("   ", options), UiRole.TextDim);
         }
     }
 
@@ -252,21 +253,33 @@ public sealed class TerminalSystem : BaseSystem
 
         Vector2 stage = UiStage.Full.Size;
         float height = Pad * 2 + LineHeight * (Lines + 1) + 8;
-        UiNode layer = UiNode.Layer(_store, default, UiLayers.Terminal, null, UiStage.Full).Tag<DebugUi>();
+        UiNode layer = UiNode.Layer(_store, default, UiLayers.Terminal, null, UiStage.Full)
+            .Tag<DebugUi>()
+            .Theme(UiThemes.Debug);
         _layer = layer.Entity;
-        UiNode panel = layer.Column()
-            .Size(stage.X, height)
-            .At(new Vector2(stage.X / 2, height / 2))
-            .Fill(DebugPalette.Panel)
-            .Border(DebugPalette.PanelBorder)
-            .Pad(Pad)
-            .Gap(0);
 
         float width = stage.X - Pad * 2;
+        var lineSpecs = new Label[Lines];
         for (int i = 0; i < Lines; i++)
-            _lines[i] = panel.Text("", FontSize, DebugPalette.Text).Mono().Size(width, LineHeight).Entity;
-        panel.Column().Size(width, 8);
-        _input = panel.Text("", FontSize, DebugPalette.Title).Mono().Size(width, LineHeight).Entity;
+            lineSpecs[i] = new Label("", FontSize, mono: true, width: width, height: LineHeight);
+        var inputSpec = new Label("", FontSize, ink: Ink.Accent, mono: true, width: width, height: LineHeight);
+
+        layer.Add(new Column(
+            gap: 0,
+            pad: Pad,
+            width: stage.X,
+            height: height,
+            tone: Tone.Solid,
+            style: n => n.Border(UiRole.Edge).At(new Vector2(stage.X / 2, height / 2)))
+        {
+            lineSpecs,
+            new Box(width: width, height: 8),
+            inputSpec,
+        });
+
+        for (int i = 0; i < Lines; i++)
+            _lines[i] = lineSpecs[i].Node.Entity;
+        _input = inputSpec.Node.Entity;
         _shownInput = "\0";
         _dirty = true;
         Show();
@@ -292,7 +305,7 @@ public sealed class TerminalSystem : BaseSystem
             for (int i = 0; i < Lines; i++)
             {
                 int at = first + i;
-                (string text, Color colour) = at < _log.Count - _scroll && at < _log.Count ? _log[at] : ("", DebugPalette.Text);
+                (string text, Color colour) = at < _log.Count - _scroll && at < _log.Count ? _log[at] : ("", UiRole.Text);
                 UiText.Set(_lines[i], text);
                 ref TextStyle style = ref _lines[i].GetComponent<TextStyle>();
                 if (style.Color != colour)

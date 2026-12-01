@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using MoonWorks.Graphics;
 using Xanadu.Core.Rendering;
 using Xanadu.Rendering.Frame;
@@ -7,20 +8,25 @@ using Xanadu.Rendering.Gpu;
 using Xanadu.Rendering.Kept;
 using Xanadu.Slang;
 using Xanadu.Ui.Systems.Canvas;
+using Buffer = MoonWorks.Graphics.Buffer;
+using MwColor = MoonWorks.Graphics.Color;
+using Shader = MoonWorks.Graphics.Shader;
 using Texture = MoonWorks.Graphics.Texture;
 
 namespace Xanadu.Rendering.Passes;
 
 /// <summary>
-/// A graph's <c>[Draw]</c> nodes: a grid over the item's quad. Into the item's images (one for each output of its shade),
-/// before the job's pass, against the item's own draw depth: the images are the item's box, so the viewport is the target
-/// moved by the box's corner, and the fragment gets the corner back to place its pixel on the target. Or onto the frame
-/// (an exit), inside the job's pass where the item is placed: blended as its material says, its depth in the item's slice
-/// of the canvas depth. Either way its shade reads the item's images at <c>group.pixel</c>, both stages read the graph's
-/// buffers, and the grid is drawn once per copy: as many as its call says, or as its count buffer holds (indirect).
+/// The one graphics draw path for every graph: <c>[Draw]</c> nodes into images or onto <c>frame</c>, hosted draws,
+/// and shade-only stacks' item-mesh exits (<see cref="ExitMesh"/>).
 /// </summary>
-internal sealed class ImageDraws(GraphicsDevice device, FrameTargets targets, GlobalBindings globals, MaterialStore materials)
+internal sealed class ImageDraws(GraphicsDevice device, FrameTargets targets, GlobalBindings globals, MaterialStore materials,
+    Dictionary<ulong, Texture> textures, Shader plainVertex, GpuArray<CanvasVertex> vertices)
 {
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ViewUniforms { public float Width, Height, Depth, Span; }
+
+    /// <summary>The unit last pushed with the frame in this pass: a run with another one pushes the frame again.</summary>
+    private float _pushedUnit = 1;
     /// <summary>Where a shade's own samplers start, after the item's texture, the screen and the depth.</summary>
     public const int OwnSamplers = 3;
 
@@ -31,7 +37,7 @@ internal sealed class ImageDraws(GraphicsDevice device, FrameTargets targets, Gl
     /// A draw's grid over the item's quad into the images the call names. Its depth carries on from the draw before only
     /// when that one wrote the same images; otherwise it starts afresh.
     /// </summary>
-    public void Draw(CommandBuffer commands, CanvasEffect effect, BuildBuffers kept, ItemSet set, RestFrame rest, StackBuild.Run call, Step step, float time)
+    public void Draw(CommandBuffer commands, CanvasEffect effect, BuildBuffers kept, ItemSet set, ItemImages images, RestFrame rest, StackBuild.Run call, Step step, float time)
     {
         CompiledDraw draw = effect.Compiled.Build!.Passes[call.Pass].Drawn!;
         int count = 0;
@@ -46,27 +52,133 @@ internal sealed class ImageDraws(GraphicsDevice device, FrameTargets targets, Gl
             into = (into << 8) | call.Target(count);
         }
 
-        GraphicsPipeline pipeline = effect.DrawPipeline(device, call.Pass, formats[..count], targets.DepthFormat);
+        uint depthSlot = call.DepthTarget;
+        int first = count > 0 ? (int)call.Target(0) : (int)depthSlot;
+        Texture firstTex = set.Images[first];
+        GraphImage firstImage = effect.Images[first];
+        bool explicitDepth = depthSlot != StackBuild.Run.None;
+        Texture depthTex = explicitDepth ? set.Images[(int)depthSlot] : set.Depth(firstTex.Width, firstTex.Height, images.Depth);
+        TextureFormat depthFormat = explicitDepth ? depthTex.Format : targets.DepthFormat;
+        GraphicsPipeline pipeline = effect.DrawPipeline(device, call.Pass, formats[..count], depthFormat);
         using GpuScope scope = commands.Scope(effect.Compiled.Build!.Passes[call.Pass].Name);
         var z = new DepthStencilTargetInfo
         {
-            Texture = set.Z!.Handle,
+            Texture = depthTex.Handle,
             ClearDepth = 1f,
-            LoadOp = set.DrawnInto == into ? LoadOp.Load : LoadOp.Clear,
+            LoadOp = explicitDepth || set.DrawnInto == into ? LoadOp.Load : LoadOp.Clear,
             StoreOp = StoreOp.Store,
             StencilLoadOp = LoadOp.DontCare,
             StencilStoreOp = StoreOp.DontCare,
-            Cycle = set.DrawnInto != into,
+            Cycle = !explicitDepth && set.DrawnInto != into,
         };
-        set.DrawnInto = into;
-        RenderPass pass = commands.BeginRenderPass(z, colours[..count]);
+        if (!explicitDepth)
+            set.DrawnInto = into;
+        RenderPass pass = count > 0 ? commands.BeginRenderPass(z, colours[..count]) : commands.BeginRenderPass(z);
         pass.BindGraphicsPipeline(pipeline);
-        // The vertex stage places the grid on the target; the target moved by the box's corner lands the box on the images.
-        pass.SetViewport(new Viewport(-set.Box.X, -set.Box.Y, targets.Width, targets.Height));
-        var corner = new Vector2(set.Box.X, set.Box.Y);
-        Bind(commands, pass, draw, kept, set, rest, step.Material, step.Values, time, corner, new Vector2(0, 1), copies: call.Copies);
-        Issue(pass, draw, kept, call);
+        if (firstImage.Size.Box)
+        {
+            // The vertex stage places the grid on the target; the target moved by the box's corner lands the box on the images.
+            pass.SetViewport(new Viewport(-set.Box.X, -set.Box.Y, targets.Width, targets.Height));
+            var corner = new Vector2(set.Box.X, set.Box.Y);
+            Bind(commands, pass, effect, draw, kept, set, rest, step.Material, step.Values, time, corner, new Vector2(0, 1), copies: call.Copies);
+        }
+        else
+        {
+            (uint extW, uint extH) = set.Extents[first];
+            RestFrame targetRest;
+            if (firstImage.Size.Fixed)
+                targetRest = new RestFrame(Vector2.Zero, new Vector2(extW, 0), new Vector2(0, extH));
+            else
+            {
+                var scale = new Vector2((float)extW / Math.Max(1, set.Box.Width), (float)extH / Math.Max(1, set.Box.Height));
+                var boxOrigin = new Vector2(set.Box.X, set.Box.Y);
+                targetRest = new RestFrame((rest.Corner - boxOrigin) * scale, rest.XAxis * scale, rest.YAxis * scale);
+            }
+            pass.SetViewport(new Viewport(0, 0, extW, extH));
+            Bind(commands, pass, effect, draw, kept, set, targetRest, step.Material, step.Values, time, Vector2.Zero, new Vector2(0, 1),
+                copies: call.Copies, targetSize: (extW, extH));
+        }
+        if (call.Picked)
+        {
+            Span<ulong> pipelines = stackalloc ulong[call.PickedCount];
+            for (int k = 0; k < pipelines.Length; k++)
+                pipelines[k] = DeviceLayer.Pipeline(effect.DrawPipeline(device, call.PickedPass(k), formats[..count], depthFormat));
+            IssuePicked(commands, pass, effect, draw, kept, call, pipelines);
+        }
+        else
+            Issue(pass, draw, kept, call);
         commands.EndRenderPass(pass);
+    }
+
+    /// <summary>Draws a shade-only stack's item mesh onto the frame inside the job's render pass.</summary>
+    public bool ExitMesh(CommandBuffer commands, RenderPass pass, Step step, CanvasEffect effect, SampleCount samples,
+        in FrameUniforms frame, ref bool clocked)
+    {
+        commands.PushVertexUniformData(new ViewUniforms { Width = targets.Width, Height = targets.Height, Depth = step.Depth, Span = step.Span });
+        FrameUniforms drawn = frame.For(step.Values);
+        if (!clocked || drawn.Unit != _pushedUnit)
+        {
+            commands.PushVertexUniformData(drawn, SlangShaders.VertexFrameSlot);
+            commands.PushFragmentUniformData(drawn);
+            _pushedUnit = drawn.Unit;
+            clocked = true;
+        }
+
+        GraphicsPipeline pipeline = effect.ExitPipeline(device, -1, step.Material, samples, targets.Format, targets.DepthFormat, plainVertex);
+        if (step.Material?.Custom is { UsesConstant: true } custom)
+            pass.SetBlendConstants(new MwColor(custom.Constant.R, custom.Constant.G, custom.Constant.B, custom.Constant.A));
+        pass.BindGraphicsPipeline(pipeline);
+        pass.BindVertexBuffers(step.Mesh?.Gpu.Buffer ?? vertices.Buffer!);
+        pass.SetScissor(step.Clip);
+        BindMeshSamplers(pass, step, effect.Compiled.Samplers);
+
+        if (effect.Compiled.StorageBuffers > 0)
+            pass.BindFragmentStorageBuffers(globals.Bound(effect.Compiled));
+        Buffer[]? built = effect.Compiled.Build is null ? null : materials.Built(step.Material);
+        ListAddresses.Fragment(commands, effect.Compiled, built);
+        if (effect.Compiled.Vertex is { } vx)
+            ListAddresses.Vertex(commands, vx, built);
+        if (effect.Compiled.ParamsSize > 0)
+            ShaderParams.Push(commands, effect.Compiled, step.Material, step.Values);
+
+        if (effect.Compiled.Vertex is { } vertex)
+        {
+            if (vertex.Samplers.Length > 0)
+                pass.BindVertexSamplers(new TextureSamplerBinding(targets.DepthRead, device.PointSampler));
+            if (vertex.StorageBuffers > 0)
+                pass.BindVertexStorageBuffers(globals.Bound(vertex));
+            if (vertex.ParamsSize > 0)
+                ShaderParams.Push(commands, vertex, step.Material, step.Values, stage: ParamsStage.Vertex);
+        }
+
+        if (effect.Compiled.Build is not null && built is null)
+            return false;
+        pass.DrawPrimitives(step.Count, 1, step.Start, 0);
+        return true;
+    }
+
+    private void BindMeshSamplers(RenderPass pass, Step step, string[] names)
+    {
+        Span<TextureSamplerBinding> samplers = stackalloc TextureSamplerBinding[8];
+        int count = Math.Clamp(names.Length, 1, samplers.Length);
+        samplers[0] = new TextureSamplerBinding(textures.GetValueOrDefault(step.Texture) ?? targets.White, targets.Sampler);
+        for (int i = 1; i < count; i++)
+        {
+            if (i == SlangShaders.FragmentDepth && names[i] == "depthTexture")
+            {
+                samplers[i] = new TextureSamplerBinding(targets.DepthRead, device.PointSampler);
+                continue;
+            }
+
+            Texture? texture = i == 1 && names[i] == "screenTexture"
+                ? targets.Screen
+                : names[i] is { } name && step.Material?.Textures.TryGetValue(name, out Handle id) == true
+                    ? textures.GetValueOrDefault(id.Id)
+                    : null;
+            samplers[i] = new TextureSamplerBinding(texture ?? targets.White, targets.Sampler);
+        }
+
+        pass.BindFragmentSamplers(samplers[..count]);
     }
 
     /// <summary>A draw onto the frame, inside the job's pass. False when the item has no images to read (no box).</summary>
@@ -74,15 +186,23 @@ internal sealed class ImageDraws(GraphicsDevice device, FrameTargets targets, Gl
         Step step, SampleCount samples, float time)
     {
         CompiledDraw draw = effect.Compiled.Build!.Passes[call.Pass].Drawn!;
-        if ((set is null && (draw.Reads.Length > 0 || draw.CoversBox)) || materials.Find(step.Material!) is not { IsNull: false } entity ||
+        if ((set is null && (draw.Reads.Length > 0 || draw.Sampled.Length > 0 || draw.CoversBox)) || materials.Find(step.Material!) is not { IsNull: false } entity ||
             !entity.TryGetComponent(out BuildBuffers kept))
             return false;
         pass.BindGraphicsPipeline(effect.ExitPipeline(device, call.Pass, step.Material, samples, targets.Format, targets.DepthFormat));
         pass.SetViewport(new Viewport(0, 0, targets.Width, targets.Height));
         pass.SetScissor(step.Clip);
-        Bind(commands, pass, draw, kept, set, rest, step.Material, step.Values, time, Vector2.Zero, new Vector2(step.Depth - step.Span, step.Span),
-            copies: call.Copies);
-        Issue(pass, draw, kept, call);
+        Bind(commands, pass, effect, draw, kept, set, rest, step.Material, step.Values, time, Vector2.Zero, new Vector2(step.Depth - step.Span, step.Span),
+            copies: call.Copies, itemTexture: step.Texture);
+        if (call.Picked)
+        {
+            Span<ulong> pipelines = stackalloc ulong[call.PickedCount];
+            for (int k = 0; k < pipelines.Length; k++)
+                pipelines[k] = DeviceLayer.Pipeline(effect.ExitPipeline(device, call.PickedPass(k), step.Material, samples, targets.Format, targets.DepthFormat));
+            IssuePicked(commands, pass, effect, draw, kept, call, pipelines);
+        }
+        else
+            Issue(pass, draw, kept, call);
         return true;
     }
 
@@ -104,11 +224,20 @@ internal sealed class ImageDraws(GraphicsDevice device, FrameTargets targets, Gl
         pass.SetViewport(new Viewport(0, 0, targets.Width, targets.Height));
         pass.SetScissor(targets.FullClip);
         var whole = new RestFrame(Vector2.Zero, new Vector2(targets.Width, 0), new Vector2(0, targets.Height));
-        Bind(commands, pass, draw, kept, null, whole, material, null, time, Vector2.Zero, new Vector2(0, 1), first, own, count);
+        Bind(commands, pass, effect, draw, kept, null, whole, material, null, time, Vector2.Zero, new Vector2(0, 1), first, own, count);
         // Small grids drawn flat, one copy after another in the vertex index, as GPUs pack them best; a task draw's workgroups
         // weigh 32 copies each.
         pass.DrawPrimitives(draw.Task ? CompiledDraw.TaskGroups(count) : draw.Vertices * count, 1, 0, 0);
         return true;
+    }
+
+    /// <summary>GPU-picked multi-draw: executes the Commands buffer via DGC over the gathered pipelines.</summary>
+    private static void IssuePicked(CommandBuffer commands, RenderPass pass, CanvasEffect effect, CompiledDraw draw, BuildBuffers kept,
+        StackBuild.Run call, ReadOnlySpan<ulong> pipelines)
+    {
+        ulong at = DeviceLayer.Address(kept.Buffers[call.Commands]);
+        uint most = (uint)((effect.Compiled.Build!.Shape.Buffers[call.Commands].Count - BuildPicked.Header) / BuildPicked.Stride);
+        DeviceLayer.GenerateDraw(commands, pass, pipelines, at + BuildPicked.Header * sizeof(uint), at, most, draw.Mesh);
     }
 
     /// <summary>The grid, once per copy: indirect when the GPU counted them, else as many as the call says.</summary>
@@ -124,13 +253,15 @@ internal sealed class ImageDraws(GraphicsDevice device, FrameTargets targets, Gl
     }
 
     /// <summary>Both stages' uniforms, samplers, read images and globals: the grid moved by <paramref name="shift"/>, its z in <paramref name="slice"/>.</summary>
-    private void Bind(CommandBuffer commands, RenderPass pass, CompiledDraw draw, BuildBuffers kept, ItemSet? set, RestFrame rest,
+    private void Bind(CommandBuffer commands, RenderPass pass, CanvasEffect effect, CompiledDraw draw, BuildBuffers kept, ItemSet? set, RestFrame rest,
         CanvasMaterial? material, IReadOnlyDictionary<string, Vector4>? values, float time, Vector2 shift, Vector2 slice, uint firstCopy = 0,
-        ReadOnlySpan<TextureSamplerBinding> own = default, uint copies = 0)
+        ReadOnlySpan<TextureSamplerBinding> own = default, uint copies = 0, (uint Width, uint Height)? targetSize = null, ulong itemTexture = 0)
     {
-        FrameUniforms frame = FrameUniforms.Now(targets.Width, targets.Height, time).For(values);
-        // A draw that covers the box is handed the box as its quad.
-        DrawQuad quad = draw.CoversBox && set is { Box: var box }
+        FrameUniforms frame = FrameUniforms.Now(targetSize?.Width ?? targets.Width, targetSize?.Height ?? targets.Height, time).For(values);
+        // A draw that covers the box is handed the box (or the fixed/scaled target's full extent) as its quad.
+        DrawQuad quad = draw.CoversBox && targetSize is { } ts
+            ? new DrawQuad { Corner = Vector2.Zero, XAxis = new Vector2(ts.Width, 0), YAxis = new Vector2(0, ts.Height), Slice = slice }
+            : draw.CoversBox && set is { Box: var box }
             ? new DrawQuad { Corner = new Vector2(box.X, box.Y), XAxis = new Vector2(box.Width, 0), YAxis = new Vector2(0, box.Height), Slice = slice }
             : new DrawQuad { Corner = rest.Corner, XAxis = rest.XAxis, YAxis = rest.YAxis, Slice = slice, FirstCopy = firstCopy, Copies = copies };
         commands.PushVertexUniformData(quad);
@@ -140,7 +271,7 @@ internal sealed class ImageDraws(GraphicsDevice device, FrameTargets targets, Gl
         commands.PushFragmentUniformData(frame);
         if (draw.Fragment.ParamsSize > 0)
             ShaderParams.Push(commands, draw.Fragment, material, values);
-        var origin = set is null ? Vector2.Zero : new Vector2(set.Box.X, set.Box.Y);
+        var origin = targetSize is not null || set is null ? Vector2.Zero : new Vector2(set.Box.X, set.Box.Y);
         commands.PushFragmentUniformData(new DrawBox
         {
             Shift = shift, Origin = origin, Slice = slice, Corner = quad.Corner, XAxis = quad.XAxis, YAxis = quad.YAxis,
@@ -149,10 +280,29 @@ internal sealed class ImageDraws(GraphicsDevice device, FrameTargets targets, Gl
             pass.BindVertexStorageBuffers(globals.Bound(draw.Vertex));
         ListAddresses.Vertex(commands, draw.Vertex, kept.Buffers);
         ListAddresses.Fragment(commands, draw.Fragment, kept.Buffers);
-        // Every sampler sees white but the shade's own a host hands it (the canvas's run textures), from 3 on.
-        Span<TextureSamplerBinding> samplers = stackalloc TextureSamplerBinding[Math.Max(draw.Vertex.Samplers.Length, draw.Fragment.Samplers.Length)];
+        // Sampler 0: item texture (white), 1: screen copy, 2: depth read, 3..: host's own samplers, material textures, or graph sampled() images.
+        string[] fragSamplers = draw.Fragment.Samplers;
+        Span<TextureSamplerBinding> samplers = stackalloc TextureSamplerBinding[Math.Max(draw.Vertex.Samplers.Length, fragSamplers.Length)];
         for (int k = 0; k < samplers.Length; k++)
-            samplers[k] = k >= OwnSamplers && k - OwnSamplers < own.Length ? own[k - OwnSamplers] : new TextureSamplerBinding(targets.White, targets.Sampler);
+        {
+            if (k == 0 && itemTexture != 0)
+                samplers[k] = new TextureSamplerBinding(textures.GetValueOrDefault(itemTexture) ?? targets.White, targets.Sampler);
+            else if (k == 1 && draw.ReadsScreen)
+                samplers[k] = new TextureSamplerBinding(targets.Screen, targets.Sampler);
+            else if (k == SlangShaders.FragmentDepth && draw.ReadsDepth)
+                samplers[k] = new TextureSamplerBinding(targets.DepthRead, device.PointSampler);
+            else if (k >= draw.SamplerBase && k - draw.SamplerBase < draw.Sampled.Length)
+            {
+                int img = draw.Sampled[k - draw.SamplerBase];
+                samplers[k] = new TextureSamplerBinding(set!.Images[img], effect.Images[img].Depth ? device.PointSampler : targets.Sampler);
+            }
+            else if (k >= OwnSamplers && k - OwnSamplers < own.Length)
+                samplers[k] = own[k - OwnSamplers];
+            else if (k < fragSamplers.Length && fragSamplers[k] is { } name && material?.Textures.TryGetValue(name, out Handle texId) == true)
+                samplers[k] = new TextureSamplerBinding(textures.GetValueOrDefault(texId.Id) ?? targets.White, targets.Sampler);
+            else
+                samplers[k] = new TextureSamplerBinding(targets.White, targets.Sampler);
+        }
         if (draw.Vertex.Samplers.Length > 0)
             pass.BindVertexSamplers(samplers[..draw.Vertex.Samplers.Length]);
         if (draw.Fragment.Samplers.Length > 0)

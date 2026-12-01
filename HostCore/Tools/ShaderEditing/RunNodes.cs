@@ -22,7 +22,7 @@ internal static class RunNodes
 
     private static string? Name(GraphNode node, CompiledBuild? build)
     {
-        if (node.Kind == NodeKind.Shade || build is null)
+        if (node.IsItemMesh || build is null)
             return "shade";
         if (node.Call.Picked)
             return string.Join(" | ", Enumerable.Range(0, node.Call.PickedCount).Select(p => build.Passes[node.Call.PickedPass(p)].Name));

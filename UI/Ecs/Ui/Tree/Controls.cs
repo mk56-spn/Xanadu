@@ -104,3 +104,16 @@ public sealed class ModeSwitch(
     protected override UiNode Create(UiNode parent) =>
         parent.ModeSwitch(options, out _buttons, selected, buttonWidth, height, type, rest);
 }
+
+/// <summary>A collapsible tree (<see cref="UiNode.Tree"/>); drive and read its <see cref="Node"/> with <see cref="UiTreeControl"/>.</summary>
+public sealed class Tree(
+    float width,
+    float rowHeight = UiTheme.TreeRowHeight,
+    float indent = UiTheme.TreeIndent,
+    float[]? cellWidths = null,
+    float grow = 0,
+    bool stretch = false)
+    : UiSpec(width: width, grow: grow, stretch: stretch)
+{
+    protected override UiNode Create(UiNode parent) => parent.Tree(width, rowHeight, indent, cellWidths);
+}

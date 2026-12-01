@@ -25,20 +25,31 @@ namespace Xanadu.Rendering;
 /// </remarks>
 internal sealed class CanvasPipelines : IDisposable
 {
+    private const string PlainVertexSource = """
+        import xanadu.stage;
+        struct View { float2 screen; float depth; float pad; };
+        [[vk::binding(0, 1)]] ConstantBuffer<View> view;
+        struct VertexIn { float2 position : TEXCOORD0; float2 uv : TEXCOORD1; float4 colour : TEXCOORD2; float2 local : TEXCOORD3; };
+        [shader("vertex")]
+        ItemVaryings item(VertexIn v)
+        {
+            ItemVaryings o;
+            float2 ndc = v.position / view.screen * 2.0 - 1.0;
+            o.position = float4(ndc.x, -ndc.y, view.depth, 1.0);
+            o.uv = v.uv; o.colour = v.colour; o.local = v.local; o.rest = v.position; o.instance = 0;
+            return o;
+        }
+        """;
+
     private readonly GraphicsDevice _device;
     private readonly TextureFormat _format;
     private readonly Shader _vertex;
-
-    /// <summary>The vertex stage that draws an item's triangles once per particle (particle_mesh.slang).</summary>
-    private readonly Shader _particleVertex;
-
-    /// <summary>Particle-mesh pipelines, by effect, blend and sample count.</summary>
-    private readonly Dictionary<(CanvasEffect, BlendMode, CustomBlend?, SampleCount), GraphicsPipeline> _particlePipelines = [];
     private readonly CanvasEffect _plain;
     private readonly Dictionary<string, CanvasEffect?> _effects = [];
     private readonly EffectLoader _loader = new();
-    /// <summary>By effect, blend and whether it draws only the triangles' edges (the triangles overlay).</summary>
-    private readonly Dictionary<(CanvasEffect, BlendMode, CustomBlend?, bool Lines, SampleCount Samples, bool Depth), GraphicsPipeline> _pipelines = [];
+
+    /// <summary>The pass-through vertex stage for non-deforming item-mesh exits.</summary>
+    public Shader PlainVertex => _vertex;
 
     /// <summary>The main frame's MSAA sample count, set by the renderer; warming makes pipelines for it as well as for single-sampled targets.</summary>
     public SampleCount MainSamples { get; set; } = SampleCount.One;
@@ -50,16 +61,10 @@ internal sealed class CanvasPipelines : IDisposable
     {
         _device = device;
         _format = format;
-        string canvas = Path.Combine(AppContext.BaseDirectory, "Shaders", "canvas.slang");
-        CompiledShader vertex = SlangShaders.CompileReflected(canvas, "item", "vertex", samplerSpace: 0, uniformSpace: 1);
+        CompiledShader vertex = SlangShaders.CompileWrapped(PlainVertexSource, "item", "vertex", samplerSpace: 0, uniformSpace: 1);
         _vertex = Shader.Create(device, vertex.Spirv, "main",
             new ShaderCreateInfo { Format = ShaderFormat.SPIRV, Stage = ShaderStage.Vertex, NumUniformBuffers = vertex.UniformBuffers });
-        _plain = Make(SlangShaders.CompileReflected(canvas, "shade", "fragment", samplerSpace: 2, uniformSpace: 3));
-
-        string mesh = Path.Combine(AppContext.BaseDirectory, "Shaders", "particle_mesh.slang");
-        CompiledShader particle = SlangShaders.CompileReflected(mesh, "meshParticle", "vertex", samplerSpace: 0, uniformSpace: 1);
-        _particleVertex = Shader.Create(device, particle.Spirv, "main",
-            new ShaderCreateInfo { Format = ShaderFormat.SPIRV, Stage = ShaderStage.Vertex, NumStorageBuffers = 2, NumUniformBuffers = 2 });
+        _plain = Make(SlangShaders.CompileEffectBody("plain", "float4 shade(ItemInput i) { return i.colour; }"));
     }
 
     /// <summary>The plain canvas fragment: vertex colour times the item's texture.</summary>
@@ -194,29 +199,7 @@ internal sealed class CanvasPipelines : IDisposable
     }
 
     /// <summary>Frees an effect and every pipeline made with it.</summary>
-    private void Drop(CanvasEffect? effect)
-    {
-        if (effect is null)
-            return;
-
-        foreach (((CanvasEffect Effect, BlendMode Blend, CustomBlend? Custom, bool Lines, SampleCount Samples, bool Depth) key, GraphicsPipeline pipeline) in _pipelines.ToArray())
-        {
-            if (key.Effect != effect)
-                continue;
-            pipeline.Dispose();
-            _pipelines.Remove(key);
-        }
-
-        foreach (((CanvasEffect Effect, BlendMode, CustomBlend?, SampleCount) key, GraphicsPipeline pipeline) in _particlePipelines.ToArray())
-        {
-            if (key.Effect != effect)
-                continue;
-            pipeline.Dispose();
-            _particlePipelines.Remove(key);
-        }
-
-        effect.Dispose();
-    }
+    private static void Drop(CanvasEffect? effect) => effect?.Dispose();
 
     /// <summary>Raised when a material is forgotten, so what the renderer keeps for it (its state) can go too.</summary>
     public event Action<CanvasMaterial>? Forgotten;
@@ -224,8 +207,11 @@ internal sealed class CanvasPipelines : IDisposable
     /// <summary>Compiles a material's effect and its pipeline now, so its first draw doesn't stall.</summary>
     public void Warm(CanvasMaterial material)
     {
-        Pipeline(Effect(material), material);
-        Pipeline(Effect(material), material, MainSamples);
+        CanvasEffect effect = Effect(material);
+        if (effect.Compiled.Build?.Alone == true)
+            return;
+        effect.ExitPipeline(_device, -1, material, SampleCount.One, _format, DepthFormat, _vertex);
+        effect.ExitPipeline(_device, -1, material, MainSamples, _format, DepthFormat, _vertex);
     }
 
     /// <summary>
@@ -241,90 +227,14 @@ internal sealed class CanvasPipelines : IDisposable
         for (int i = 0; i < stacks.Length; i++)
         {
             string path = "Assets/Shaders/" + Path.GetRelativePath(root, stacks[i]).Replace('\\', '/');
-            Pipeline(Effect(path), BlendMode.Mix, depth: true);
-            Pipeline(Effect(path), BlendMode.Mix, samples: MainSamples, depth: true);
+            CanvasEffect effect = Effect(path);
+            if (effect.Compiled.Build?.Alone != true)
+            {
+                effect.ExitPipeline(_device, -1, null, SampleCount.One, _format, DepthFormat, _vertex);
+                effect.ExitPipeline(_device, -1, null, MainSamples, _format, DepthFormat, _vertex);
+            }
             progress?.Invoke(i + 1, stacks.Length);
         }
-    }
-
-    /// <summary>The pipeline for an effect drawn with a material's blend: its custom one when it has it, else its mode.</summary>
-    /// <remarks>The triangles overlay draws line-filled: each triangle's edges, wherever its corners landed.</remarks>
-    public GraphicsPipeline Pipeline(CanvasEffect effect, CanvasMaterial? material, SampleCount samples = SampleCount.One, bool depth = false)
-    {
-        bool lines = material?.Overlay == MaterialOverlay.Triangles;
-        return material?.Custom is { } custom
-            ? Pipeline(effect, BlendMode.Mix, custom.PipelineKey, lines, samples, depth)
-            : Pipeline(effect, material?.Blend ?? BlendMode.Mix, lines: lines, samples: samples, depth: depth);
-    }
-
-    /// <summary>The pipeline for an effect and blend, drawing into a target with <paramref name="samples"/> samples a pixel.</summary>
-    /// <param name="depth">Whether the target pass carries the renderer's depth buffer; without it the effect never tests it.</param>
-    public GraphicsPipeline Pipeline(CanvasEffect effect, BlendMode blend, CustomBlend? custom = null, bool lines = false, SampleCount samples = SampleCount.One, bool depth = false)
-    {
-        if (_pipelines.TryGetValue((effect, blend, custom, lines, samples, depth), out GraphicsPipeline? pipeline))
-            return pipeline;
-
-        pipeline = GraphicsPipeline.Create(_device, new GraphicsPipelineCreateInfo
-        {
-            VertexShader = effect.Vertex ?? _vertex,
-            FragmentShader = effect.Shader,
-            VertexInputState = VertexInputState.CreateSingleBinding<CanvasVertex>(),
-            PrimitiveType = PrimitiveType.TriangleList,
-            RasterizerState = lines ? RasterizerState.CCW_Wireframe : RasterizerState.CCW_CullNone,
-            MultisampleState = new MultisampleState { SampleCount = samples },
-            // In the renderer's passes an effect tests depth, so an opaque rect in front hides it. A deforming
-            // effect also writes it, within its own slice, so its nearest triangle wins per pixel; ties (depth
-            // left at 0) still draw in order. A [Translucent] one only tests it.
-            DepthStencilState = depth
-                ? new DepthStencilState
-                {
-                    EnableDepthTest = true,
-                    EnableDepthWrite = effect.Vertex is not null && effect.Compiled.Vertex?.Translucent != true,
-                    CompareOp = effect.Vertex is not null ? CompareOp.LessOrEqual : CompareOp.Less,
-                }
-                : DepthStencilState.Disable,
-            TargetInfo = new GraphicsPipelineTargetInfo
-            {
-                ColorTargetDescriptions = [new ColorTargetDescription { Format = _format, BlendState = custom is { } state ? Blend(state) : Blend(blend) }],
-                HasDepthStencilTarget = depth,
-                DepthStencilFormat = depth ? DepthFormat : default,
-            },
-        });
-        _pipelines[(effect, blend, custom, lines, samples, depth)] = pipeline;
-        return pipeline;
-    }
-
-    /// <summary>
-    /// The pipeline that draws an item's triangles once per particle (instanced,
-    /// <see cref="CanvasItem.ParticleMesh"/>) through <paramref name="effect"/>'s
-    /// fragment. Its own deform is left out: the particle places the corners.
-    /// Depth is tested, never written, as the quad particles do.
-    /// </summary>
-    public GraphicsPipeline ParticlePipeline(CanvasEffect effect, CanvasMaterial? material, SampleCount samples)
-    {
-        BlendMode blend = material?.Blend ?? BlendMode.Mix;
-        CustomBlend? custom = material?.Custom?.PipelineKey;
-        if (_particlePipelines.TryGetValue((effect, blend, custom, samples), out GraphicsPipeline? pipeline))
-            return pipeline;
-
-        pipeline = GraphicsPipeline.Create(_device, new GraphicsPipelineCreateInfo
-        {
-            VertexShader = _particleVertex,
-            FragmentShader = effect.Shader,
-            VertexInputState = VertexInputState.CreateSingleBinding<CanvasVertex>(),
-            PrimitiveType = PrimitiveType.TriangleList,
-            RasterizerState = RasterizerState.CCW_CullNone,
-            MultisampleState = new MultisampleState { SampleCount = samples },
-            DepthStencilState = new DepthStencilState { EnableDepthTest = true, EnableDepthWrite = false, CompareOp = CompareOp.Less },
-            TargetInfo = new GraphicsPipelineTargetInfo
-            {
-                ColorTargetDescriptions = [new ColorTargetDescription { Format = _format, BlendState = custom is { } state ? Blend(state) : Blend(blend) }],
-                HasDepthStencilTarget = true,
-                DepthStencilFormat = DepthFormat,
-            },
-        });
-        _particlePipelines[(effect, blend, custom, samples)] = pipeline;
-        return pipeline;
     }
 
     /// <summary>The canvas blend modes, as fixed-function state.</summary>
@@ -365,11 +275,6 @@ internal sealed class CanvasPipelines : IDisposable
 
     public void Dispose()
     {
-        foreach (GraphicsPipeline pipeline in _pipelines.Values)
-            pipeline.Dispose();
-        foreach (GraphicsPipeline pipeline in _particlePipelines.Values)
-            pipeline.Dispose();
-        _particleVertex.Dispose();
         foreach (CanvasEffect? effect in _effects.Values)
             effect?.Dispose();
         _plain.Dispose();

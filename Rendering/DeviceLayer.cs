@@ -26,6 +26,8 @@ internal static unsafe class DeviceLayer
     private static delegate* unmanaged<int> _addresses;
     private static delegate* unmanaged<nint, ulong> _pipeline;
     private static delegate* unmanaged<int> _generated;
+    private static delegate* unmanaged<nint, ulong> _graphicsPipeline;
+    private static delegate* unmanaged<int> _generatedGraphics;
     private static delegate* unmanaged<byte*, void> _naming;
     private static delegate* unmanaged<byte*, int, int> _readStats;
     private static bool _print;
@@ -62,6 +64,8 @@ internal static unsafe class DeviceLayer
         _addresses = (delegate* unmanaged<int>)NativeLibrary.GetExport(handle, "xdv_addresses");
         _pipeline = (delegate* unmanaged<nint, ulong>)NativeLibrary.GetExport(handle, "xdv_pipeline");
         _generated = (delegate* unmanaged<int>)NativeLibrary.GetExport(handle, "xdv_generated");
+        _graphicsPipeline = (delegate* unmanaged<nint, ulong>)NativeLibrary.GetExport(handle, "xdv_graphics_pipeline");
+        _generatedGraphics = (delegate* unmanaged<int>)NativeLibrary.GetExport(handle, "xdv_generated_graphics");
         string? stats = Environment.GetEnvironmentVariable("XANADU_GPU_STATS");
         if (stats is "1" or "ide")
         {
@@ -171,6 +175,32 @@ internal static unsafe class DeviceLayer
         // SDL binds a pass's descriptors when it dispatches: an empty dispatch puts them in place for the set.
         compute.Dispatch(0, 0, 0);
         var label = new System.Text.StringBuilder($"generate {most} 0x{sequences:x} 0x{count:x}");
+        foreach (ulong pipeline in pipelines)
+            label.Append($" 0x{pipeline:x}");
+        Send(commands, label.ToString());
+    }
+
+    /// <summary>True once the device can run graphics/mesh draws the GPU picks and sizes (<see cref="GenerateDraw"/>).</summary>
+    public static bool GeneratedGraphics => Active && _generatedGraphics != null && _generatedGraphics() != 0;
+
+    /// <summary>The Vulkan pipeline under an SDL graphics pipeline, as <see cref="GenerateDraw"/> names it.</summary>
+    public static ulong Pipeline(GraphicsPipeline pipeline)
+    {
+        ulong found = GeneratedGraphics ? _graphicsPipeline(pipeline.Handle) : 0;
+        return found != 0 ? found
+            : throw new InvalidOperationException("The device layer has no Vulkan pipeline for this graphics pipeline: are generated graphics commands on?");
+    }
+
+    /// <summary>
+    /// Runs up to <paramref name="most"/> GPU-generated draw sequences inside an active <paramref name="pass"/>.
+    /// </summary>
+    public static void GenerateDraw(CommandBuffer commands, RenderPass pass, ReadOnlySpan<ulong> pipelines, ulong sequences, ulong count, uint most, bool mesh)
+    {
+        if (!GeneratedGraphics)
+            throw new InvalidOperationException("Generated graphics commands need the device layer with VK_EXT_device_generated_commands.");
+        // Flush SDL's bound descriptors before executing generated commands.
+        pass.DrawPrimitives(0, 0, 0, 0);
+        var label = new System.Text.StringBuilder($"generate_draw {(mesh ? 1 : 0)} {most} 0x{sequences:x} 0x{count:x}");
         foreach (ulong pipeline in pipelines)
             label.Append($" 0x{pipeline:x}");
         Send(commands, label.ToString());

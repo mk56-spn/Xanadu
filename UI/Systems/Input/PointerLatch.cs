@@ -51,14 +51,16 @@ public sealed class PointerLatch : IWheelSource
         bool secondary,
         bool middle,
         bool shift,
-        bool ctrl = false) =>
+        bool ctrl = false,
+        bool alt = false) =>
         new(
             position,
             !Blocked && (primary || _primary),
             shift,
             !Blocked && (secondary || _secondary),
             !Blocked && (middle || _middle),
-            ctrl);
+            ctrl,
+            alt);
 
     public void EndFrame()
     {

@@ -1,5 +1,4 @@
 using System.Numerics;
-using System.Runtime.InteropServices;
 using Xanadu.Core.Theme;
 using Xanadu.Slang;
 using Xanadu.Ui.Ecs.Ui;
@@ -91,16 +90,15 @@ internal sealed class ProbeLanes(IRectCanvas canvas, Handle labels, Handle curve
     private bool Probing => _lanes.Length + _colourLanes.Length + _recordLanes.Length > 0;
 
     /// <summary>What the clip probe last reported (<see cref="ClipProbes.Read"/>), as bytes; empty before the first report.</summary>
-    public ReadOnlySpan<byte> ClipReport => _material.Reports.TryGetValue(ClipProbes.List, out byte[]? bytes) ? bytes : [];
+    public ReadOnlySpan<byte> ClipReport => _material.Reports.TryGet(ClipProbes.List, out ReadOnlySpan<byte> bytes) ? bytes : [];
 
     /// <summary>The rows reported: a lane number, then its moving channels times 256.</summary>
     private ReadOnlySpan<uint> Rows
     {
         get
         {
-            if (!Probing || !_material.Reports.TryGetValue("rows", out byte[]? bytes))
+            if (!Probing || !_material.Reports.TryGet<uint>("rows", out ReadOnlySpan<uint> rows))
                 return [];
-            ReadOnlySpan<uint> rows = MemoryMarshal.Cast<byte, uint>(bytes);
             return rows.Length == 0 ? [] : rows.Slice(1, (int)Math.Min(rows[0], (uint)rows.Length - 1));
         }
     }

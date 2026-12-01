@@ -56,6 +56,9 @@ public sealed record GraphPass(string Name, StackRole Role, bool Compute, int Ca
 
     /// <summary>Passes the GPU picks between and sizes (<see cref="BuildPicked"/>): one box for the set, its threads unknown here.</summary>
     public bool Picked { get; init; }
+
+    /// <summary>Sized on the GPU (<c>over: count</c> or <c>groups: count</c> from a buffer): its threads unknown here.</summary>
+    public bool Indirect { get; init; }
 }
 
 /// <summary>A pass touching a resource, by their places in <see cref="StackGraph.Passes"/> and <see cref="StackGraph.Resources"/>.</summary>
@@ -126,16 +129,44 @@ public sealed class StackGraph
         {
             switch (node.Kind)
             {
-                case NodeKind.Compute when node.Call.Picked:
+                case NodeKind.Compute or NodeKind.Pixels or NodeKind.Draw when node.Call.Picked:
                 {
                     // One box for the set, named for every pass in it, reading the commands that pick and size them.
                     int[] set = [.. Enumerable.Range(0, node.Call.PickedCount).Select(node.Call.PickedPass)];
-                    int pass = graph.Pass(string.Join(" | ", set.Select(p => fragment.Build!.Passes[p].Name)), StackRole.Graph, true,
-                        place: node.Place, fills: node.Fills, kind: node.Kind);
+                    int pass = graph.Pass(string.Join(" | ", set.Select(p => fragment.Build!.Passes[p].Name)), StackRole.Graph,
+                        node.Kind != NodeKind.Draw, place: node.Place, fills: node.Fills, kind: node.Kind);
                     graph._passes[pass] = graph._passes[pass] with { Picked = true };
                     foreach (int p in set)
-                        Uses(pass, fragment.Build!.Passes[p].Buffers, fragment.Build!.Passes[p].Access);
+                    {
+                        CompiledPass compiled = fragment.Build!.Passes[p];
+                        Uses(pass, compiled.Buffers, compiled.Access);
+                        for (int at = 0; at < compiled.Images.Length; at++)
+                            if (compiled.ImageAccess[at] != 0)
+                                graph.Edge(pass, images[compiled.Images[at]], compiled.ImageAccess[at]);
+                        foreach (int image in compiled.Drawn?.Reads ?? [])
+                            graph.Edge(pass, images[image], GraphAccess.Read);
+                        foreach (int image in compiled.Sampled)
+                            graph.Edge(pass, images[image], GraphAccess.Read);
+                        if (compiled.ReadsScreen)
+                            graph.Edge(pass, screen, GraphAccess.Read);
+                        if (compiled.ReadsDepth)
+                            graph.Edge(pass, depth, GraphAccess.Read);
+                        if (compiled.Drawn is { } drawn)
+                            Binds(pass, drawn.Vertex.StackBuffers.Union(drawn.Fragment.StackBuffers), GraphAccess.Read);
+                    }
                     graph.Edge(pass, buffers[node.Call.Commands], GraphAccess.Read);
+                    if (node.Kind == NodeKind.Draw && node.Call.OntoFrame)
+                    {
+                        graph.Edge(pass, frame, GraphAccess.Write);
+                        graph.Edge(pass, depth, GraphAccess.ReadWrite);
+                    }
+                    else if (node.Kind == NodeKind.Draw)
+                    {
+                        for (int k = 0; k < DrawOutput.Most && node.Call.Target(k) != StackBuild.Run.None; k++)
+                            graph.Edge(pass, images[(int)node.Call.Target(k)], GraphAccess.Write);
+                        if (node.Call.DepthTarget != StackBuild.Run.None)
+                            graph.Edge(pass, images[(int)node.Call.DepthTarget], GraphAccess.ReadWrite);
+                    }
                     break;
                 }
 
@@ -143,10 +174,14 @@ public sealed class StackGraph
                 case NodeKind.Compute when fragment.Build!.Passes[node.Call.Pass].Before:
                     break;
 
+                case NodeKind.Draw when node.IsItemMesh:
+                    graph.Shade(fragment, frame, depth, screen, Binds);
+                    break;
+
                 case NodeKind.Compute or NodeKind.Pixels or NodeKind.Draw:
                 {
                     CompiledPass compiled = fragment.Build!.Passes[node.Call.Pass];
-                    long threads = node.Kind == NodeKind.Draw ? 0 : node.Call.Over > 0 ? node.Call.Over : (long)node.Call.Groups * compiled.Threads;
+                    long threads = node.Kind == NodeKind.Draw || compiled.Indirect ? 0 : node.Call.Over > 0 ? node.Call.Over : (long)node.Call.Groups * compiled.Threads;
                     if (called.TryGetValue(node.Call.Pass, out int seen))
                     {
                         GraphPass was = graph._passes[seen];
@@ -155,8 +190,14 @@ public sealed class StackGraph
                     else
                     {
                         int pass = graph.Pass(compiled.Name, StackRole.Graph, true, 1, threads, place: node.Place, fills: node.Fills, kind: node.Kind);
+                        if (compiled.Indirect)
+                            graph._passes[pass] = graph._passes[pass] with { Indirect = true };
                         called[node.Call.Pass] = seen = pass;
                         Uses(pass, compiled.Buffers, compiled.Access);
+                        if (compiled.OverBuffer >= 0 && !compiled.Buffers.Contains(compiled.OverBuffer))
+                            Binds(pass, [compiled.OverBuffer], GraphAccess.Read);
+                        if (compiled.GroupsBuffer >= 0 && !compiled.Buffers.Contains(compiled.GroupsBuffer))
+                            Binds(pass, [compiled.GroupsBuffer], GraphAccess.Read);
                         // A pass's images sit at bindings 0.. of set 1, in order: its code says which it reads and which it writes.
                         for (int at = 0; at < compiled.Images.Length; at++)
                             graph.Edge(pass, images[compiled.Images[at]], compiled.ImageAccess[at]);
@@ -182,15 +223,15 @@ public sealed class StackGraph
                         graph.Edge(seen, frame, GraphAccess.Write);
                         graph.Edge(seen, depth, GraphAccess.ReadWrite);
                     }
-                    else
-                        for (int k = 0; node.Kind == NodeKind.Draw && k < DrawOutput.Most && node.Call.Target(k) != StackBuild.Run.None; k++)
+                    else if (node.Kind == NodeKind.Draw)
+                    {
+                        for (int k = 0; k < DrawOutput.Most && node.Call.Target(k) != StackBuild.Run.None; k++)
                             graph.Edge(seen, images[(int)node.Call.Target(k)], GraphAccess.Write);
+                        if (node.Call.DepthTarget != StackBuild.Run.None)
+                            graph.Edge(seen, images[(int)node.Call.DepthTarget], GraphAccess.ReadWrite);
+                    }
                     break;
                 }
-
-                case NodeKind.Shade:
-                    graph.Shade(fragment, frame, depth, screen, Binds);
-                    break;
             }
         }
 
@@ -203,13 +244,13 @@ public sealed class StackGraph
         // A deform the IDE added for its camera isn't the stack's.
         if (fragment.Vertex is { Added: false } vertex)
         {
-            int deform = Pass("deform", StackRole.Deform, false, place: NodePlace.Exit, kind: NodeKind.Shade);
+            int deform = Pass("deform", StackRole.Deform, false, place: NodePlace.Exit, kind: NodeKind.Draw);
             binds(deform, vertex.StackBuffers, GraphAccess.Read);
             // The triangles test the depth and, unless translucent, write it.
             Edge(deform, depth, vertex.Translucent ? GraphAccess.Read : GraphAccess.ReadWrite);
         }
 
-        int shade = Pass("shade", StackRole.Shade, false, place: NodePlace.Exit, kind: NodeKind.Shade);
+        int shade = Pass("shade", StackRole.Shade, false, place: NodePlace.Exit, kind: NodeKind.Draw);
         binds(shade, fragment.StackBuffers, GraphAccess.Read);
         if (fragment.ReadsDepth)
             Edge(shade, depth, GraphAccess.Read);
@@ -271,12 +312,16 @@ public sealed class StackGraph
         return _resources.Count - 1;
     }
 
-    /// <summary>An image in a few words: its format, its size against the item's box, and how long it lasts.</summary>
+    /// <summary>An image in a few words: its format, its size against the item's box, mip/layer info, and how long it lasts.</summary>
     private static string Detail(PlannedImage image)
     {
-        string size = image.Size.Fixed ? $"{image.Size.Width}×{image.Size.Height}"
+        string size = image.Kind == ImageKind.Texture3D ? $"{image.Size.Width}×{image.Size.Height}×{image.DepthOrLayers}"
+            : image.Size.Fixed ? $"{image.Size.Width}×{image.Size.Height}"
             : image.Shared || image.View ? image.Size.Box ? "screen" : $"{image.Size.Scale:0.##}× screen"
             : image.Size.Box ? "box" : $"{image.Size.Scale:0.##}× box";
+        if (image.Kind == ImageKind.Texture2DArray)
+            size += $" × {image.DepthOrLayers} layers";
+        string mips = image.Mips == 1 ? "" : image.Mips == 0 ? " · mips" : $" · {image.Mips} mips";
         string life = image.Life switch
         {
             ImageLife.Kept => " · kept",
@@ -284,8 +329,17 @@ public sealed class StackGraph
             ImageLife.History => " · last frame",
             _ => image.View ? " · view" : image.Shared ? " · shared" : "",
         };
-        return $"{image.Format} · {size}{life}";
+        return $"{image.Format} · {size}{mips}{life}";
     }
 
-    private void Edge(int pass, int resource, GraphAccess access) => _edges.Add(new GraphEdge(pass, resource, access));
+    private void Edge(int pass, int resource, GraphAccess access)
+    {
+        for (int k = 0; k < _edges.Count; k++)
+            if (_edges[k].Pass == pass && _edges[k].Resource == resource)
+            {
+                _edges[k] = _edges[k] with { Access = _edges[k].Access | access };
+                return;
+            }
+        _edges.Add(new GraphEdge(pass, resource, access));
+    }
 }

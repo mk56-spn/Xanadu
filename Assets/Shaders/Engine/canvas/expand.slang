@@ -119,10 +119,10 @@ Drawn followed(Drawn p, uint kind, float4 drawn, float4 box)
 
 uint2 paintedPack(uint rg, uint ba, uint4 paint, float4 tint) { return packColour(painted(unpackColour(rg, ba), paint) * tint); }
 
-[Pass(groups: chunkBound)]
+[Pass(groups: chunkCount)]
 void expand(uint i)
 {
-    if (i / 64 >= chunkCount[0])
+    if (i / 64 >= chunkBound)
         return;
     uint2 work = chunks[i / 64];
     Placing at = instances[work.x];
@@ -187,7 +187,7 @@ void expand(uint i)
             outside = true;
         }
 
-        opaque[at.more.y + k] = cut;
+        opaque[at.more.y - k] = cut;
         if (outside)
             p.more.z = KindSkip;
         placed[out] = p;

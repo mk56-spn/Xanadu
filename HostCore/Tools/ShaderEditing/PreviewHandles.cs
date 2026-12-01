@@ -5,6 +5,7 @@ using Xanadu.Core.Theme;
 using Xanadu.Slang;
 using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Editing;
+using Xanadu.Ui.Systems.Canvas;
 
 namespace Xanadu.Host.Tools.ShaderEditing;
 
@@ -28,16 +29,17 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 internal sealed class PreviewHandles
 {
     private const float DotReach = 10, PickReach = 4;
-    private static readonly Color Guide = Palette.PrimarySoft with { A = 0.7f }, Ghost = Palette.PrimarySoft with { A = 0.3f };
+    private static readonly Color Guide = Palette.PrimarySoft with { A = 0.7f };
 
     private readonly UiNode _layer, _frame, _outline, _arm, _hover, _pick;
-    private readonly List<UiNode> _grips = [], _ghostOutlines = [];
+    private readonly GhostOutlines _ghostOutlines;
+    private readonly List<UiNode> _grips = [];
 
     /// <summary>The selected shape's handle each shown grip is.</summary>
     private readonly List<ChainHandle> _slots = [];
 
-    /// <summary>The shape instance the GPU last said is under the pointer: its site, and which of the site's instances.</summary>
-    private (int Site, int Instance)? _picked;
+    /// <summary>The shape instances the GPU last said are under the pointer, each its site and which of the site's instances.</summary>
+    private readonly ShapePicks _picks = new();
 
     private Rect2 _framed;
     private PanZoom _view = new();
@@ -72,10 +74,11 @@ internal sealed class PreviewHandles
         _frame = _layer.Column().IgnoreLayout();
         _outline = _frame.Shape([Vector2.Zero, Vector2.One], default, Guide, 1.5f).IgnoreLayout();
         _arm = _frame.Shape([Vector2.Zero, Vector2.One], default, Guide, 1.5f, closed: false).IgnoreLayout();
+        _ghostOutlines = new GhostOutlines(_frame);
         _hover = _frame.Shape([Vector2.Zero, Vector2.One], default, Palette.PrimarySoft, 1.5f).IgnoreLayout();
         // The whole preview is the pick's to press, shown only while there is something under the pointer to take.
         _pick = _frame.Grip(0);
-        _pick.Entity.AddSignalHandler<GripTaken>(signal => TakePicked(signal.Event.Pointer));
+        _pick.Entity.AddSignalHandler<GripTaken>(signal => TakePicked(signal.Event.Pointer, signal.Event.Alt));
         _pick.Entity.AddSignalHandler<GripPulled>(signal => Pull(signal.Event.Pointer));
         _pick.Entity.AddSignalHandler<GripLetGo>(_ => LetGo());
         _switches = new PreviewSwitches(_frame);
@@ -111,7 +114,7 @@ internal sealed class PreviewHandles
     /// </summary>
     /// <paramref name="reports"/> are the shown material's, where the shape sites come back; <paramref name="pointer"/>
     /// is where the pointer is over the preview (null when it isn't), which the GPU picks a shape at.
-    public void Follow(Rect2 preview, PanZoom view, TextBuffer? buffer, TextHistory history, Action done, IReadOnlyDictionary<string, byte[]>? reports, Vector2? pointer)
+    public void Follow(Rect2 preview, PanZoom view, TextBuffer? buffer, TextHistory history, Action done, MaterialReports? reports, Vector2? pointer)
     {
         bool reread = Reported(reports);
         if (view.Pan != _view.Pan || view.Zoom != _view.Zoom)
@@ -164,19 +167,22 @@ internal sealed class PreviewHandles
     /// <summary><paramref name="text"/> with each shape marked to report where the GPU put it.</summary>
     public string Sited(string text) => ShapeSites.Sited(text, Tags);
 
-    /// <summary>Takes what the GPU picked at the pointer from <paramref name="reports"/> (none without them), outlined while it isn't held.</summary>
-    private void Pick(IReadOnlyDictionary<string, byte[]>? reports, TextBuffer? buffer)
+    /// <summary>Takes what the GPU found under the pointer from <paramref name="reports"/> (none without them), the top one outlined while nothing is held.</summary>
+    private void Pick(MaterialReports? reports, TextBuffer? buffer)
     {
-        (int, int)? picked = null;
-        if (buffer is not null && _drag is null && reports?.TryGetValue(ShapeSites.List, out byte[]? bytes) == true && bytes is not null
-            && ShapeSites.Picked(bytes, PickReach / _view.Zoom) is var (site, shape)
-            && _reported.TryGetValue(site, out List<SitedShape>? instances) && instances.IndexOf(shape) is var instance and >= 0
-            && Instance(site, instance) is { } found && ShapeLooks.Movable(found))
-            picked = (site, instance);
-        if (picked == _picked)
-            return;
-        _picked = picked;
-        _placed = false;
+        List<(int, int)> under = [];
+        if (buffer is not null && _drag is null && reports?.TryGet(ShapeSites.List, out ReadOnlySpan<byte> bytes) == true)
+        {
+            foreach ((int site, SitedShape shape) in ShapeSites.Under(bytes, PickReach / _view.Zoom))
+            {
+                if (_reported.TryGetValue(site, out List<SitedShape>? instances) && instances.IndexOf(shape) is var instance and >= 0
+                    && Instance(site, instance) is { } found && ShapeLooks.Movable(found))
+                    under.Add((site, instance));
+            }
+        }
+
+        if (_picks.Set(under))
+            _placed = false;
     }
 
     /// <summary>The shape that is <paramref name="site"/>'s <paramref name="instance"/>: the live one, or a ghost.</summary>
@@ -192,9 +198,9 @@ internal sealed class PreviewHandles
     }
 
     /// <summary>Takes the latest shape sites from <paramref name="reports"/>; true when they moved.</summary>
-    private bool Reported(IReadOnlyDictionary<string, byte[]>? reports)
+    private bool Reported(MaterialReports? reports)
     {
-        Dictionary<int, List<SitedShape>> reported = reports?.TryGetValue(ShapeSites.List, out byte[]? bytes) == true && bytes is not null
+        Dictionary<int, List<SitedShape>> reported = reports?.TryGet(ShapeSites.List, out ReadOnlySpan<byte> bytes) == true
             ? ShapeSites.Read(bytes)
             : [];
         if (reported.Count == _reported.Count
@@ -214,7 +220,7 @@ internal sealed class PreviewHandles
         for (int site = 0; site < chains.Count; site++)
         {
             List<SitedShape> instances = _reported.TryGetValue(site, out List<SitedShape>? found) ? found : [];
-            int live = _live.TryGetValue(site, out int pressed) && pressed < instances.Count ? pressed : instances.Count - 1;
+            int live = Live(site);
             SitedShape? drawn = live >= 0 ? instances[live] : null;
             if (_drag is not null && drawn is { } held && ShapePlacement.FirstRun(chains[site], Canvas) is { } predicted)
                 drawn = held with { Run = predicted };
@@ -228,6 +234,13 @@ internal sealed class PreviewHandles
                     _ghosts.Add((site, other, ghost));
             }
         }
+    }
+
+    /// <summary>Which of <paramref name="site"/>'s instances is live: the one pressed, else its last.</summary>
+    private int Live(int site)
+    {
+        int count = _reported.TryGetValue(site, out List<SitedShape>? found) ? found.Count : 0;
+        return _live.TryGetValue(site, out int pressed) && pressed < count ? pressed : count - 1;
     }
 
     /// <summary>The shape being dragged, else the innermost one the caret is in.</summary>
@@ -283,21 +296,13 @@ internal sealed class PreviewHandles
     private void ShowGhosts(ChainHandles? selected)
     {
         int site = selected is null ? -1 : _siteOf[selected];
-        List<ChainHandles> ghosts = [.. _ghosts.Where(ghost => ghost.Site == site).Select(ghost => ghost.Shape)];
-        while (_ghostOutlines.Count < ghosts.Count)
-            _ghostOutlines.Add(_frame.Shape([Vector2.Zero, Vector2.One], default, Ghost, 1f).IgnoreLayout());
-        for (int i = 0; i < _ghostOutlines.Count; i++)
-        {
-            UiLayout.SetHidden(_ghostOutlines[i].Entity, i >= ghosts.Count);
-            if (i < ghosts.Count)
-                _ghostOutlines[i].Reshape([.. ShapeLooks.Outline(ghosts[i]).Select(_view.Shown)]);
-        }
+        _ghostOutlines.Show([.. _ghosts.Where(ghost => ghost.Site == site).Select(ghost => ghost.Shape)], _view);
     }
 
     /// <summary>The picked shape outlined, and the preview pressable while there is one (the handles, reaching less, are taken first).</summary>
     private void ShowPicked()
     {
-        ChainHandles? picked = _picked is var (site, instance) ? Instance(site, instance) : null;
+        ChainHandles? picked = _picks.Top is var (site, instance) ? Instance(site, instance) : null;
         UiLayout.SetHidden(_hover.Entity, picked is null);
         UiLayout.SetHidden(_pick.Entity, picked is null && _drag is null);
         if (picked is not null)
@@ -309,26 +314,29 @@ internal sealed class PreviewHandles
     private UiNode MakeGrip(int slot)
     {
         UiNode grip = _frame.Grip(DotReach);
-        grip.Entity.AddSignalHandler<GripTaken>(signal => Take(slot, signal.Event.Pointer));
+        grip.Entity.AddSignalHandler<GripTaken>(signal => Take(slot, signal.Event));
         grip.Entity.AddSignalHandler<GripPulled>(signal => Pull(signal.Event.Pointer));
         grip.Entity.AddSignalHandler<GripLetGo>(_ => LetGo());
         return grip;
     }
 
-    /// <summary>A press on one of the selected shape's handles starts its drag.</summary>
-    private void Take(int slot, Vector2 pointer)
+    /// <summary>A press on one of the selected shape's handles starts its drag; an Alt+press cycles to the shape under it.</summary>
+    private void Take(int slot, GripTaken taken)
     {
-        if (slot < _slots.Count && _selected is { } shape)
-            Drag(shape, _slots[slot], pointer);
+        if (taken.Alt)
+            TakePicked(taken.Pointer, alt: true);
+        else if (slot < _slots.Count && _selected is { } shape)
+            Drag(shape, _slots[slot], taken.Pointer);
     }
 
     /// <summary>
-    /// A press on the picked shape: it becomes its site's live instance, the caret goes onto it, and it is moved from
-    /// where it is.
+    /// A press on the picked shape (with <paramref name="alt"/>, the one under the selected shape): it becomes its
+    /// site's live instance, the caret goes onto it, and it is moved from where it is.
     /// </summary>
-    private void TakePicked(Vector2 pointer)
+    private void TakePicked(Vector2 pointer, bool alt)
     {
-        if (_picked is not var (site, instance) || _buffer is null)
+        (int, int)? selected = _selected is { } current && _siteOf[current] is var at ? (at, Live(at)) : null;
+        if ((alt ? _picks.After(selected) : _picks.Top) is not var (site, instance) || _buffer is null)
             return;
         _live[site] = instance;
         _placed = false;

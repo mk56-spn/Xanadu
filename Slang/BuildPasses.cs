@@ -82,13 +82,13 @@ internal static partial class BuildPasses
     [GeneratedRegex(@"\[\s*Pass\s*\(")]
     public static partial Regex PassMarker();
 
-    [GeneratedRegex(@"(?<attribute>\[\s*Pixels\s*(?:\(\s*(?:(?<w>\d+)\s*,\s*(?<h>\d+)\s*(?:,\s*(?=over))?)?(?:over\s*:\s*(?<over>\w+)\s*)?\))?\s*\])\s*void\s+(?<name>\w+)\s*\((?<params>[^)]*)\)")]
+    [GeneratedRegex(@"(?<attribute>\[\s*Pixels\s*(?:\(\s*(?:(?<w>\d+)\s*,\s*(?<h>\d+)\s*(?:,\s*(?=over))?)?(?:over\s*:\s*(?<over>\w+)\s*(?:,\s*mip\s*:\s*(?<mip>\d+)\s*)?(?:,\s*layer\s*:\s*(?<layer>\d+)\s*)?)?\))?\s*\])\s*void\s+(?<name>\w+)\s*\((?<params>[^)]*)\)")]
     private static partial Regex PixelsDeclaration();
 
-    [GeneratedRegex(@"(?<attribute>\[\s*Draw\s*\(\s*(?:(?<w>\d+)\s*,\s*(?<h>\d+)\s*,\s*)?shade\s*:\s*(?<shade>\w+)\s*(?:,\s*blend\s*:\s*(?<blend>\w+)\s*)?(?:,\s*copies\s*:\s*(?<copies>[^\]]+?)\s*)?\)\s*\])\s*ItemVertex\s+(?<name>\w+)\s*\(\s*ItemVertex\s+\w+\s*\)")]
+    [GeneratedRegex(@"(?<attribute>\[\s*Draw\s*(?:\(\s*(?:(?<w>\d+)\s*,\s*(?<h>\d+)\s*(?:,\s*)?)?(?:shade\s*:\s*(?<shade>\w+)\s*(?:,\s*)?)?(?:blend\s*:\s*(?<blend>\w+)\s*(?:,\s*)?)?(?:copies\s*:\s*(?<copies>[^\]]+?)\s*)?\))?\s*\])\s*ItemVertex\s+(?<name>\w+)\s*\(\s*ItemVertex\s+\w+\s*\)")]
     private static partial Regex DrawDeclaration();
 
-    [GeneratedRegex(@"(?<attribute>\[\s*MeshDraw\s*\(\s*(?:(?<w>\d+)\s*,\s*(?<h>\d+)\s*,\s*)?shade\s*:\s*(?<shade>\w+)\s*(?:,\s*blend\s*:\s*(?<blend>\w+)\s*)?(?:,\s*counts\s*:\s*(?<counts>\w+)\s*)?(?:,\s*task\s*:\s*(?<task>\w+)\s*)?(?:,\s*copies\s*:\s*(?<copies>[^\]]+?)\s*)?\)\s*\])\s*MeshPart\s+(?<name>\w+)\s*\(\s*MeshPart\s+\w+\s*\)")]
+    [GeneratedRegex(@"(?<attribute>\[\s*MeshDraw\s*(?:\(\s*(?:(?<w>\d+)\s*,\s*(?<h>\d+)\s*(?:,\s*)?)?(?:shade\s*:\s*(?<shade>\w+)\s*(?:,\s*)?)?(?:blend\s*:\s*(?<blend>\w+)\s*(?:,\s*)?)?(?:counts\s*:\s*(?<counts>\w+)\s*(?:,\s*)?)?(?:task\s*:\s*(?<task>\w+)\s*(?:,\s*)?)?(?:copies\s*:\s*(?<copies>[^\]]+?)\s*)?\))?\s*\])\s*MeshPart\s+(?<name>\w+)\s*\(\s*MeshPart\s+\w+\s*\)")]
     private static partial Regex MeshDrawDeclaration();
 
     /// <summary>The most corners, and the most triangles, a mesh draw's workgroup makes.</summary>
@@ -147,13 +147,17 @@ internal static partial class BuildPasses
                 throw new BuildProblem(match.Index, $"{name} is taken by the schedule; give the pass another name.");
             if (passes.Any(pass => pass.Name == name))
                 throw new BuildProblem(match.Index, $"the pass {name} is declared twice.");
-            (int threads, BuildExpression? over, BuildExpression? groups) = Shape(name, match.Groups["args"], constant);
+            (int threads, BuildExpression? over, BuildExpression? groups, string? overName, string? groupsName) = Shape(name, match.Groups["args"], constant);
             string[] generics = [.. match.Groups["generics"].Value.Split(',', System.StringSplitOptions.TrimEntries | System.StringSplitOptions.RemoveEmptyEntries)
                 .Select(generic => generic.Split(':')[0].Trim())];
             if (generics.Length > 0 && !library)
                 throw new BuildProblem(match.Index, $"only a library pass is generic: {name} takes the stack's own types.");
             BuildParameter[] parameters = Parameters(name, match.Groups["params"], library, generics);
-            passes.Add(new BuildPass(name, threads, over, groups, parameters, match.Index, match.Index + match.Groups["attribute"].Length));
+            passes.Add(new BuildPass(name, threads, over, groups, parameters, match.Index, match.Index + match.Groups["attribute"].Length)
+            {
+                OverName = overName,
+                GroupsName = groupsName,
+            });
         }
 
         if (!library)
@@ -189,6 +193,8 @@ internal static partial class BuildPasses
             {
                 Pixels = (width, height),
                 PixelsOver = match.Groups["over"] is { Success: true } over ? over.Value : null,
+                OverMip = match.Groups["mip"] is { Success: true } mip ? int.Parse(mip.Value) : 0,
+                OverLayer = match.Groups["layer"] is { Success: true } layer ? int.Parse(layer.Value) : 0,
                 Signature = match.Groups["params"].Value,
             });
         }
@@ -206,13 +212,13 @@ internal static partial class BuildPasses
     private static void ReadDraws(string code, List<BuildPass> passes)
     {
         var declared = DrawDeclaration().Matches(code);
-        foreach (Match marker in Regex.Matches(code, @"\[\s*Draw\s*\("))
+        foreach (Match marker in Regex.Matches(code, @"\[\s*Draw\s*[(\]]"))
             if (!declared.Any(match => match.Index == marker.Index))
-                throw new BuildProblem(marker.Index, "write a draw as [Draw(shade: name)] ItemVertex name(ItemVertex v) (one cell; [Draw(64, 64, shade: name)] cuts it 64 × 64), with float4 name(ItemInput i) for its shade, or a struct of outputs as its return type; blend: mode after the shade blends it (mix, add, sub, mul, premultiplied); copies: n last draws it n times.");
+                throw new BuildProblem(marker.Index, "write a draw as [Draw(shade: name)] ItemVertex name(ItemVertex v) (or [Draw] for depth-only; [Draw(64, 64, shade: name)] cuts it 64 × 64), with float4 name(ItemInput i) for its shade, void for depth-only, or a struct of outputs as its return type; blend: mode after the shade blends it (mix, add, sub, mul, premultiplied); copies: n last draws it n times.");
         var meshes = MeshDrawDeclaration().Matches(code);
-        foreach (Match marker in Regex.Matches(code, @"\[\s*MeshDraw\s*\("))
+        foreach (Match marker in Regex.Matches(code, @"\[\s*MeshDraw\s*[(\]]"))
             if (!meshes.Any(match => match.Index == marker.Index))
-                throw new BuildProblem(marker.Index, "write a mesh draw as [MeshDraw(shade: name)] MeshPart name(MeshPart m) (128 corners and triangles a workgroup; [MeshDraw(corners, triangles, shade: name)] for others); blend: as a [Draw]'s, then counts: fn (uint2 fn(): this workgroup's corners and triangles, at most the draw's) or counts: pool (a mesh pool's page), then task: fn (uint fn(): how many mesh workgroups copy launches, 0 to drop it), then copies: as a [Draw]'s.");
+                throw new BuildProblem(marker.Index, "write a mesh draw as [MeshDraw(shade: name)] MeshPart name(MeshPart m) (or [MeshDraw] for depth-only; 128 corners and triangles a workgroup; [MeshDraw(corners, triangles, shade: name)] for others); blend: as a [Draw]'s, then counts: fn (uint2 fn(): this workgroup's corners and triangles, at most the draw's) or counts: pool (a mesh pool's page), then task: fn (uint fn(): how many mesh workgroups copy launches, 0 to drop it), then copies: as a [Draw]'s.");
 
         foreach (Match match in declared.Concat(meshes))
         {
@@ -235,11 +241,16 @@ internal static partial class BuildPasses
                 throw new BuildProblem(match.Index, $"{name} is [Opaque] (writes the depth and overwrites) and blends; keep one.");
             if (!mesh && Marked(code, match.Index, "OneSided"))
                 throw new BuildProblem(match.Index, $"[OneSided] drops triangles facing away in a mesh draw; {name} is a [Draw].");
+            string? shade = match.Groups["shade"] is { Success: true } shadeGroup ? shadeGroup.Value : null;
+            string? depth = null;
+            DrawOutput[] outputs = shade is null ? [] : DrawOutput.Of(code, shade, match.Index, out depth);
+            if (outputs.Length == 0 && blends)
+                throw new BuildProblem(match.Index, $"{name} is a depth-only draw, so it has no colour to blend.");
             passes.Add(new BuildPass(name, 1, null, null, [], match.Index, match.Index + match.Groups["attribute"].Length)
             {
                 Mesh = mesh ? (across, down, match.Groups["counts"] is { Success: true } counts ? counts.Value : null,
                     match.Groups["task"] is { Success: true } task ? task.Value : null) : null,
-                Draw = (mesh ? 1 : across, mesh ? 1 : down, match.Groups["shade"].Value, DrawOutput.Of(code, match.Groups["shade"].Value, match.Index, out string? depth)),
+                Draw = (mesh ? 1 : across, mesh ? 1 : down, shade, outputs),
                 DepthField = depth,
                 CoversBox = Marked(code, match.Index, "CoversBox"),
                 Copies = copies.Success ? ParseAt(copies.Value, copies.Index) : null,
@@ -263,10 +274,11 @@ internal static partial class BuildPasses
     private static bool Marked(string code, int at, string marker) =>
         Regex.Match(code[..at], @"(?:\[\s*\w+\s*\]\s*)*$").Value is var run && Regex.IsMatch(run, $@"\[\s*{marker}\s*\]");
 
-    private static (int, BuildExpression?, BuildExpression?) Shape(string name, Group args, System.Func<string, BuildValue?> constant)
+    private static (int, BuildExpression?, BuildExpression?, string?, string?) Shape(string name, Group args, System.Func<string, BuildValue?> constant)
     {
         string[] parts = BuildText.SplitTop(args.Value);
         BuildExpression? over = null, groups = null;
+        string? overName = null, groupsName = null;
         int threads = 0;
         int at = args.Index;
         for (int k = 0; k < parts.Length; at += parts[k].Length + 1, k++)
@@ -284,18 +296,36 @@ internal static partial class BuildPasses
 
             if (!named.Success || named.Groups[1].Value is not ("over" or "groups"))
                 throw new BuildProblem(at, "after the threads (64 when left out), a pass says over: n (a thread each) or groups: g (whole groups).");
-            BuildExpression expression = ParseAt(named.Groups[2].Value, at);
+            string rhs = named.Groups[2].Value.Trim();
+            BuildExpression expression = ParseAt(rhs, at);
+            string? bare = Regex.IsMatch(rhs, @"^\w+$") ? rhs : null;
             if (named.Groups[1].Value == "over")
-                over = expression;
+                (over, overName) = (expression, bare);
             else
-                groups = expression;
+                (groups, groupsName) = (expression, bare);
         }
 
         if (threads == 0)
             threads = PassThreads;
         if ((over is null) == (groups is null))
             throw new BuildProblem(args.Index, "a pass says one of over: n (a thread each) or groups: g (whole groups).");
-        return (threads, over, groups);
+        return (threads, over, groups, overName, groupsName);
+    }
+
+    /// <summary>Resolves a bare <c>copies:</c>, <c>over:</c>, or <c>groups:</c> name against <c>[Copies]</c> blocks and <c>uint</c> lists; -1 when CPU-sized.</summary>
+    public static int CountBuffer(BuildPass pass, string? name, string what, List<BuildBundle> bundles, List<BuildBuffer> buffers)
+    {
+        if (name is null)
+            return -1;
+        if (bundles.Find(bundle => bundle.Name == name) is { } bundle)
+            return bundle.CountIn is { } countIn
+                ? buffers.FindIndex(buffer => buffer.Name == countIn)
+                : throw new BuildProblem(pass.Start, $"{pass.Name} {what} {name}, a {bundle.Type}, which has no count to size by.");
+        if (buffers.FindIndex(buffer => buffer.Name == name) is var count and >= 0)
+            return buffers[count].Type == "uint"
+                ? count
+                : throw new BuildProblem(pass.Start, $"{pass.Name} {what} {name}, so it holds uints: its first is the count.");
+        return -1;
     }
 
     private static BuildParameter[] Parameters(string name, Group parameters, bool library, string[] generics)

@@ -193,16 +193,13 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
     /// <summary>Hands each tree what the pointer was over when the GPU last tested it (read back a few frames late).</summary>
     private void Hits(CanvasMaterial canvasStack)
     {
-        bool reported = canvasStack.Reports.TryGetValue("hits", out byte[]? bytes);
+        bool reported = canvasStack.Reports.TryGet<HitRow>("hits", out ReadOnlySpan<HitRow> rows);
         if (reported)
-        {
-            ReadOnlySpan<HitRow> rows = MemoryMarshal.Cast<byte, HitRow>(bytes);
             rows[..Math.Min(rows.Length, _hitRows.Length)].CopyTo(_hitRows);
-        }
 
         _trees.Each(new TakeHits(_hitRows, reported, _frame));
-        if (reported && canvasStack.Reports.TryGetValue("laidBoxes", out byte[]? boxes) &&
-            canvasStack.Reports.TryGetValue("laidPositions", out byte[]? places) && canvasStack.Reports.TryGetValue("pointerIns", out byte[]? pointers))
+        if (reported && canvasStack.Reports.TryGetBytes("laidBoxes", out byte[] boxes) &&
+            canvasStack.Reports.TryGetBytes("laidPositions", out byte[] places) && canvasStack.Reports.TryGetBytes("pointerIns", out byte[] pointers))
             _trees.Each(new TakeLaid(_hitRows, boxes, places, pointers));
     }
 
@@ -241,7 +238,7 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
     /// <summary>The canvas stack's lists with a row per resident entity: what layout writes, and every tree's columns.</summary>
     private readonly LevelParents _levelParents = new();
 
-    private readonly HashSet<string> _rowLists = ["locals", "worlds", "asked", "laidBoxes", "laidPositions", "pointerIns"];
+    private readonly HashSet<string> _rowLists = ["rowFlags", "worlds", "asked", "laidBoxes", "laidPositions", "pointerIns"];
 
     /// <summary>A list's data set whole, and its length to match.</summary>
     private static void Set<T>(HostLists lists, string name, ReadOnlySpan<T> data) where T : unmanaged

@@ -84,6 +84,21 @@ public sealed record BuildPass(string Name, int Threads, BuildExpression? Over, 
     /// <summary>The uint buffer whose first element counts a draw's copies on the GPU (its place in the buffers), or -1.</summary>
     public int CopiesBuffer { get; init; } = -1;
 
+    /// <summary>A pass's <c>over:</c> or <c>groups:</c> when a bare name, which may be a buffer's or <c>[Copies]</c> block's.</summary>
+    public string? OverName { get; init; }
+
+    /// <inheritdoc cref="OverName"/>
+    public string? GroupsName { get; init; }
+
+    /// <summary>The uint buffer whose first element counts a pass's elements (<c>over:</c>) on the GPU, or -1.</summary>
+    public int OverBuffer { get; init; } = -1;
+
+    /// <summary>The uint buffer whose first element counts a pass's workgroups (<c>groups:</c>) on the GPU, or -1.</summary>
+    public int GroupsBuffer { get; init; } = -1;
+
+    /// <summary>Whether this pass is sized on the GPU and dispatched indirectly.</summary>
+    public bool Indirect => OverBuffer >= 0 || GroupsBuffer >= 0;
+
     /// <summary>The library module it comes from; null for the brick's own.</summary>
     public StackLibrary? Library { get; init; }
 
@@ -102,11 +117,17 @@ public sealed record BuildPass(string Name, int Threads, BuildExpression? Over, 
     /// <summary><see cref="PixelsOver"/>'s place in <see cref="StackBuild.Images"/>, or -1 for the item's box.</summary>
     public int OverImage { get; init; } = -1;
 
+    /// <summary>The mip level a pixel pass writes when <c>over:</c> names a mipmapped image (0 by default).</summary>
+    public int OverMip { get; init; }
+
+    /// <summary>The array layer a pixel pass writes when <c>over:</c> names an <c>ImageArray</c> (0 by default).</summary>
+    public int OverLayer { get; init; }
+
     /// <summary>
-    /// A draw (<c>[Draw]</c>): its grid's cells, the function that shades it, and the targets that writes, from its
-    /// return type; null for a compute pass.
+    /// A draw (<c>[Draw]</c>): its grid's cells, the function that shades it (null for a depth-only draw), and the targets
+    /// that writes, from its return type; null for a compute pass.
     /// </summary>
-    public (int Across, int Down, string Shade, DrawOutput[] Outputs)? Draw { get; init; }
+    public (int Across, int Down, string? Shade, DrawOutput[] Outputs)? Draw { get; init; }
 
     /// <summary>
     /// A mesh draw (<c>[MeshDraw(corners, triangles, …)]</c>): the most each workgroup makes, and the function giving a
@@ -121,51 +142,6 @@ public sealed record BuildPass(string Name, int Threads, BuildExpression? Over, 
     /// <summary>What build() calls it: <c>link</c>, or <c>bvh.link</c> for a library's.</summary>
     public string Called => Parameters.FirstOrDefault(parameter => !parameter.IsNumber)?.Block is not null ? $"{Blocks[0].Name}.{Name}"
         : Library is null ? Name : $"{Library.Name}.{Name}";
-}
-
-/// <summary>One step of a <c>build()</c> schedule.</summary>
-public abstract record BuildStep(int Index);
-
-/// <summary>A pass run: <c>hist(round);</c>.</summary>
-public sealed record BuildCall(int Index, int Pass, BuildExpression[] Arguments) : BuildStep(Index);
-
-/// <summary>
-/// A draw run into images by their places in <see cref="StackBuild.Images"/>, one for each output in order:
-/// <c>vase(colour);</c>, <c>vase(depth, normals, bases);</c>; or onto the frame, <c>vase(frame);</c> (<see cref="Frame"/>).
-/// </summary>
-public sealed record BuildDraw(int Index, int Pass, int[] Targets) : BuildStep(Index)
-{
-    /// <summary>The target that is the frame: the draw is an exit.</summary>
-    public const int Frame = -2;
-
-    public bool Exits => Targets is [Frame];
-}
-
-/// <summary><c>present(colour, depth);</c>: the images the item shows this frame, by their places in <see cref="StackBuild.Images"/> (depth -1 for none).</summary>
-public sealed record BuildPresent(int Index, int Colour, int Depth) : BuildStep(Index);
-
-/// <summary><c>for (uint v = start; test; update) body</c>; <paramref name="Op"/> is <c>++</c>, <c>--</c> or an assignment like <c>+=</c>.</summary>
-public sealed record BuildLoop(int Index, string Variable, BuildExpression Start, BuildExpression Test, string Op, BuildExpression? By,
-    BuildStep[] Body) : BuildStep(Index);
-
-/// <summary><c>if (test) yes else no</c>.</summary>
-public sealed record BuildBranch(int Index, BuildExpression Test, BuildStep[] Yes, BuildStep[] No) : BuildStep(Index);
-
-/// <summary><c>uint n = value;</c>: a name the steps after it read.</summary>
-public sealed record BuildLet(int Index, string Variable, BuildExpression Value) : BuildStep(Index);
-
-/// <summary>
-/// A library's schedule called: <c>bvh.sort(n, keys, ids, …)</c>. Its body runs with only its
-/// uint parameters (<paramref name="Parameters"/>, given <paramref name="Arguments"/>) and the
-/// library's constants in sight; the buffers the call lent are already bound in its steps.
-/// </summary>
-public sealed record BuildInline(int Index, StackLibrary Library, string Name, string[] Parameters, BuildExpression[] Arguments,
-    BuildStep[] Body) : BuildStep(Index);
-
-/// <summary>A problem in a BUILD brick at a place in the body (a character index), worded for the author.</summary>
-public sealed class BuildProblem(int index, string message) : Exception(message)
-{
-    public int Index { get; } = index;
 }
 
 /// <summary>
@@ -201,11 +177,11 @@ public sealed partial class StackBuild
 
     /// <summary>Why a stage can't run: it reads a <c>sampled(image)</c> handle where no sampler stands behind it.</summary>
     public const string Unsampled =
-        "sampled(image) hands out the image's sampler only in a [Pixels] pass, naming one of the graph's float4 images (sampled(glow)); "
+        "sampled(image) hands out the image's sampler only in a [Pixels] or [Draw] pass, naming one of the graph's float4 or [Depth] images (sampled(glow)); "
         + "pass what it returns to helpers. Elsewhere read with sampled(image, at, size).";
 
-    /// <summary>Whether image <paramref name="k"/> can be read through a sampler: a float4 of its own, not packed with others.</summary>
-    public bool Sampleable(int k) => Images[k].Type == "float4" && !Packs.Any(pack => pack.Texture == k);
+    /// <summary>Whether image <paramref name="k"/> can be read through a sampler: a float4 or <c>[Depth]</c> image of its own, not packed with others.</summary>
+    public bool Sampleable(int k) => (Images[k].Type == "float4" || Images[k].Depth) && !Packs.Any(pack => pack.Texture == k);
 
     /// <summary>The name of image <paramref name="k"/>'s sampler in a pixel pass's code.</summary>
     private string SamplerOf(int k) => $"xanaduSampled_{Images[k].Name}";
@@ -262,14 +238,12 @@ public sealed partial class StackBuild
         _passes = BuildPasses.Read(code, Constant, library: false);
         for (int p = 0; p < _passes.Count; p++)
         {
-            if (_passes[p].CopiesName is { } counted && bundles.Find(bundle => bundle.Name == counted) is { } bundle)
-                _passes[p] = bundle.CountIn is { } countIn
-                    ? _passes[p] with { Copies = null, CopiesBuffer = buffers.FindIndex(buffer => buffer.Name == countIn) }
-                    : throw new BuildProblem(_passes[p].Start, $"{_passes[p].Name}'s copies come from {counted}, a {bundle.Type}, which has no count to draw by.");
-            else if (_passes[p].CopiesName is { } named && buffers.FindIndex(buffer => buffer.Name == named) is var count and >= 0)
-                _passes[p] = buffers[count].Type == "uint"
-                    ? _passes[p] with { Copies = null, CopiesBuffer = count }
-                    : throw new BuildProblem(_passes[p].Start, $"{_passes[p].Name}'s copies come from {named}, so it holds uints: its first is the count.");
+            if (BuildPasses.CountBuffer(_passes[p], _passes[p].CopiesName, "takes copies from", bundles, buffers) is var copiesBuf and >= 0)
+                _passes[p] = _passes[p] with { Copies = null, CopiesBuffer = copiesBuf };
+            if (BuildPasses.CountBuffer(_passes[p], _passes[p].OverName, "runs over", bundles, buffers) is var overBuf and >= 0)
+                _passes[p] = _passes[p] with { Over = null, OverBuffer = overBuf };
+            if (BuildPasses.CountBuffer(_passes[p], _passes[p].GroupsName, "runs groups from", bundles, buffers) is var groupsBuf and >= 0)
+                _passes[p] = _passes[p] with { Groups = null, GroupsBuffer = groupsBuf };
             if (_passes[p].Mesh is { Counts: { } paged } mesh && bundles.Find(bundle => bundle.Name == paged) is { } pages)
                 _passes[p] = _passes[p] with { Mesh = mesh with { Counts = paged + ".counts" } };
             if (_passes[p] is { CopiesBuffer: >= 0, Mesh.Task: not null })
@@ -301,7 +275,7 @@ public sealed partial class StackBuild
         Match entry = BuildEntry().Match(code);
         if (!entry.Success)
         {
-            Match stray = Regex.Match(code, @"\[\s*(?:Pass\s*\(|Pixels\s*[(\]]|(?:Mesh)?Draw\s*\()");
+            Match stray = Regex.Match(code, @"\[\s*(?:Pass\s*\(|Pixels\s*[(\]]|(?:Mesh)?Draw\s*[(\]])");
             if (stray.Success || BuildDeclarations.Any(code))
                 throw new BuildProblem(stray.Success ? stray.Index : 0, "Lists, Counters, Images, [Pass], [Pixels] and [Draw] belong to a graph: declare a void graph() that runs them, in any of the stack's files.");
             return null;
@@ -340,7 +314,7 @@ public sealed partial class StackBuild
     /// </param>
     /// <param name="reach">The stage's uniform set, to declare every list as a pointer read from there (<see cref="ListReach"/>) instead of at a binding.</param>
     public string Rewrite(string source, int set, Func<int, int> binding, Func<int, int>? image = null, int? imageSet = null,
-        Func<int, int>? sampled = null, int? reach = null)
+        Func<int, int>? sampled = null, int? reach = null, int samplerSet = 0)
     {
         var spans = new List<(int Start, int End, string Text)>();
         string Declared(int k) => reach is { } uniforms
@@ -367,14 +341,27 @@ public sealed partial class StackBuild
                 continue;
             }
 
+            string rwType = declared.Kind switch
+            {
+                ImageKind.Texture3D => "RWTexture3D",
+                ImageKind.Texture2DArray => "RWTexture2DArray",
+                _ => "RWTexture2D",
+            };
+            string samplerType = declared.Kind switch
+            {
+                ImageKind.Texture3D => "Sampler3D",
+                ImageKind.Texture2DArray => "Sampler2DArray",
+                _ => "Sampler2D",
+            };
             string companion = sampled is not null && Sampleable(k)
-                ? $" [[vk::binding({sampled(k)}, 0)]] Sampler2D<float4> {SamplerOf(k)};"
+                ? $" [[vk::binding({sampled(k)}, {samplerSet})]] {samplerType}<float4> {SamplerOf(k)};"
                 : "";
             // The first image brings sampled(image)'s stand-in: a handle on no sampler, refused wherever it is reached.
             string standIn = k > 0 ? ""
-                : $" [[vk::binding({NoSampler}, 0)]] Sampler2D<float4> xanaduNoSampler; Sampled sampled(Image<float4> image) {{ return xanaduHandle(xanaduNoSampler); }}";
+                : $" [[vk::binding({NoSampler}, {samplerSet})]] Sampler2D<float4> xanaduNoSampler; Sampled sampled(Image<float4> image) {{ return xanaduHandle(xanaduNoSampler); }} Sampled sampled(Image<float> image) {{ return xanaduHandle(xanaduNoSampler); }}";
+            string imageFormat = declared.Depth ? "r32f" : declared.Format;
             spans.Add((declared.Start, declared.End,
-                $"{bound} [[vk::image_format(\"{declared.Format}\")]] RWTexture2D<{declared.Type}> {declared.Name};{companion}{standIn}"));
+                $"{bound} [[vk::image_format(\"{imageFormat}\")]] {rwType}<{declared.Type}> {declared.Name};{companion}{standIn}"));
         }
 
         foreach (BuildPass pass in _passes.Where(pass => pass.Library is null))

@@ -30,10 +30,10 @@ internal static class GraphReports
     }
 
     /// <summary>
-    /// Reads the newest slot of <paramref name="material"/>'s ring whose frame the GPU has finished (up to
-    /// <paramref name="finished"/>) and that wasn't read yet into its reports: the frame after the GPU wrote it, as a rule.
+    /// Drains the newest slot of <paramref name="material"/>'s ring whose frame the GPU has finished (up to
+    /// <paramref name="finished"/>) and that wasn't read yet through <paramref name="onReport"/>.
     /// </summary>
-    public static void Read(CanvasMaterial material, ref BuildBuffers kept, CompiledBuild build, long finished)
+    public static void Read(CanvasMaterial material, ref BuildBuffers kept, CompiledBuild build, long finished, GraphReportHandler onReport)
     {
         if (kept.Reports is not { } ring || kept.ReportedAt is not { } at || kept.ReportedBytes is not { } sizes)
             return;
@@ -53,9 +53,7 @@ internal static class GraphReports
             if (!build.Shape.Buffers[k].Reported)
                 continue;
             int length = (int)sizes[newest][k];
-            material.Report(build.Shape.Buffers[k].Name, bytes.Slice(offset, length));
-            if (build.Shape.Buffers[k].Name == GpuLaps.List)
-                GpuLaps.Read(material.Shader, bytes.Slice(offset, length), frame);
+            onReport(material, build.Shape.Buffers[k].Name, bytes.Slice(offset, length), frame);
             offset += length;
         }
 

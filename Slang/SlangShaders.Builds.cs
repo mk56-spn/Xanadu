@@ -27,11 +27,24 @@ public sealed record CompiledPass(string Name, CompiledShader Shader, int[] Buff
     /// <summary>The image a pixel pass runs over, a thread a texel; -1 for the item's box.</summary>
     public int OverImage { get; init; } = -1;
 
+    /// <summary>Mip level and array layer bound for <see cref="OverImage"/> when written by a pixel pass.</summary>
+    public int OverMip { get; init; }
+    public int OverLayer { get; init; }
+
     /// <summary>A pixel pass reads the canvas depth or the screen copy: the canvas drawn so far, so it runs mid-frame.</summary>
     public bool ReadsDepth { get; init; }
 
     /// <inheritdoc cref="ReadsDepth"/>
     public bool ReadsScreen { get; init; }
+
+    /// <summary>The uint buffer whose first element counts a pass's elements (<c>over:</c>) on the GPU, or -1.</summary>
+    public int OverBuffer { get; init; } = -1;
+
+    /// <summary>The uint buffer whose first element counts a pass's workgroups (<c>groups:</c>) on the GPU, or -1.</summary>
+    public int GroupsBuffer { get; init; } = -1;
+
+    /// <summary>Whether this pass is sized on the GPU and dispatched indirectly.</summary>
+    public bool Indirect => OverBuffer >= 0 || GroupsBuffer >= 0;
 
     /// <summary>A draw's stages; null for a compute pass.</summary>
     public CompiledDraw? Drawn { get; init; }
@@ -194,41 +207,13 @@ public static partial class SlangShaders
         for (int p = 0; p < passes.Length; p++)
         {
             BuildPass pass = build.Passes[p];
-            if (pass.Pixels is not null)
-            {
-                passes[p] = CompilePixels(name, source, build, p);
-                continue;
-            }
-
-            if (pass.Draw is not null)
-            {
-                passes[p] = CompileDraw(name, source, build, p);
-                continue;
-            }
-
-            (CompiledShader compute, int[] images, int[] used, GraphAccess[] access) = PlacedPass(name, source, build, (placed, more) =>
-                CompileWrapped(WrapPass(name, placed, build, pass), "xanaduPass", "compute", 0, 2,
-                    [.. GlobalDefines(0, 0), $"XANADU_DEPTH_BINDING={PassDepth}", "XANADU_DEPTH_SET=0", .. more]));
-            CheckDeclared(name, compute, 0, 0);
-            if (SpirvScan.Binds(compute.Spirv, 0, PassDepth))
-                throw new InvalidOperationException($"{Where(name, source, pass.Start)}: error: a [Pass] can't read the canvas (sampleDepth): it runs once for the material; a [Pixels] pass can.");
-            // A [Pass] runs once for the material, so the images it touches are the material's: they need a size of their own.
-            foreach (int image in images)
-                if (!build.Images[image].Size.Fixed && !build.Images[image].Screen)
-                    throw new InvalidOperationException(
-                        $"{Where(name, source, pass.Start)}: error: {pass.Name} runs once for the material, and {build.Images[image].Name} is sized by each item's box; give it a fixed size ([Size(w, h)]) to make it the material's, or touch it from a [Pixels] pass or a [Draw].");
-            passes[p] = new CompiledPass(Named(build, p),
-                new CompiledShader(compute.Spirv, compute.Samplers, compute.UniformBuffers, compute.Params, compute.ParamsSize,
-                    storageBuffers: Globals.Count) { Reached = Reaches(used) },
-                used, pass.Threads, access) { Images = images, ImageAccess = ImageAccess(compute, images) };
+            passes[p] = pass.Pixels is not null ? CompilePixels(name, source, build, p)
+                : pass.Draw is not null ? CompileDraw(name, source, build, p)
+                : CompilePass(name, source, build, p);
         }
 
-        // Passes the GPU picks between run on one binding: the set's values and lists, no images.
-        foreach (int[] set in build.PickedSets)
-            foreach (int p in set)
-                if (passes[p].Images.Length > 0 || passes[p].Shader.ParamsSize > 0 && set.Any(q => passes[q].Shader.ParamsSize is > 0 and var size && size != passes[p].Shader.ParamsSize))
-                    throw new InvalidOperationException($"{Where(name, source, build.Passes[p].Start)}: error: "
-                        + $"{passes[p].Name} is picked on the GPU with {string.Join(", ", set.Where(q => q != p).Select(q => passes[q].Name))}: they share one binding, so they touch no Image and read the same values.");
+        // Passes the GPU picks between share one binding layout: values, lists, storage images and samplers.
+        UnifyPicked(name, source, build, passes);
 
         // A view is the canvas the host drew; a write would be lost to the next frame's draw, or race the reads.
         for (int p = 0; p < passes.Length; p++)
@@ -274,9 +259,82 @@ public static partial class SlangShaders
         return material;
     }
 
-    /// <summary>What a pass's code does with the images it binds, at bindings 0.. of set 1; unknown counts as both.</summary>
+    /// <summary>One <c>[Pass]</c> compiled, optionally with a shared storage-image layout for a GPU-picked set.</summary>
+    private static CompiledPass CompilePass(string name, string source, StackBuild build, int p, int[]? forcedImages = null)
+    {
+        BuildPass pass = build.Passes[p];
+        (CompiledShader compute, int[] images, int[] used, GraphAccess[] access) = PlacedPass(name, source, build, (placed, more) =>
+            CompileWrapped(WrapPass(name, placed, build, pass), "xanaduPass", "compute", 0, 2,
+                [.. GlobalDefines(0, 0), $"XANADU_DEPTH_BINDING={PassDepth}", "XANADU_DEPTH_SET=0", .. more]), forcedImages);
+        CheckDeclared(name, compute, 0, 0);
+        if (SpirvScan.Binds(compute.Spirv, 0, PassDepth))
+            throw new InvalidOperationException($"{Where(name, source, pass.Start)}: error: a [Pass] can't read the canvas (sampleDepth): it runs once for the material; a [Pixels] pass can.");
+        foreach (int image in images)
+            if (!build.Images[image].Size.Fixed && !build.Images[image].Screen)
+                throw new InvalidOperationException(
+                    $"{Where(name, source, pass.Start)}: error: {pass.Name} runs once for the material, and {build.Images[image].Name} is sized by each item's box; give it a fixed size ([Size(w, h)]) to make it the material's, or touch it from a [Pixels] pass or a [Draw].");
+        return new CompiledPass(Named(build, p),
+            new CompiledShader(compute.Spirv, compute.Samplers, compute.UniformBuffers, compute.Params, compute.ParamsSize,
+                storageBuffers: Globals.Count) { Reached = Reaches(used) },
+            used, pass.Threads, access)
+        {
+            Images = images, ImageAccess = ImageAccess(compute, images),
+            OverBuffer = pass.OverBuffer, GroupsBuffer = pass.GroupsBuffer,
+        };
+    }
+
+    /// <summary>
+    /// Unifies the binding layout of every GPU-picked set: validates shared value uniform size, computes the union of
+    /// storage and sampled images across each connected group, and recompiles any pass whose layout differs.
+    /// </summary>
+    private static void UnifyPicked(string name, string source, StackBuild build, CompiledPass[] passes)
+    {
+        if (build.PickedSets.Count == 0)
+            return;
+        var groups = new List<HashSet<int>>();
+        foreach (int[] set in build.PickedSets)
+        {
+            var merged = new HashSet<int>(set);
+            for (int g = groups.Count - 1; g >= 0; g--)
+                if (groups[g].Overlaps(merged))
+                {
+                    merged.UnionWith(groups[g]);
+                    groups.RemoveAt(g);
+                }
+            groups.Add(merged);
+        }
+
+        foreach (HashSet<int> set in groups)
+        {
+            if (passes[set.First()].Drawn is not null)
+            {
+                UnifyPickedDraws(name, source, build, passes, set);
+                continue;
+            }
+            foreach (int p in set)
+                if (passes[p].Shader.ParamsSize > 0 && set.Any(q => passes[q].Shader.ParamsSize is > 0 and var size && size != passes[p].Shader.ParamsSize))
+                    throw new InvalidOperationException($"{Where(name, source, build.Passes[p].Start)}: error: "
+                        + $"{passes[p].Name} is picked on the GPU with {string.Join(", ", set.Where(q => q != p).Select(q => passes[q].Name))}: they share one binding, so they must read the same values.");
+
+            int[] sharedImages = [.. set.SelectMany(p => passes[p].Images).Distinct().Order()];
+            int[] sharedSampled = [.. set.SelectMany(p => passes[p].Sampled).Distinct().Order()];
+            if (sharedImages.Length > MaxStageBuffers)
+                throw new InvalidOperationException($"{name}: GPU-picked passes touch {sharedImages.Length} images in all; SDL_GPU binds {MaxStageBuffers} a pass.");
+            if (sharedImages.Intersect(sharedSampled).FirstOrDefault(-1) is var conflict and >= 0)
+                throw new InvalidOperationException($"{name}: GPU-picked passes touch {build.Images[conflict].Name} both as an image and through sampled(); a texture is one or the other within a pass.");
+
+            foreach (int p in set)
+                if (!passes[p].Images.SequenceEqual(sharedImages) || !passes[p].Sampled.SequenceEqual(sharedSampled))
+                    passes[p] = build.Passes[p].Pixels is not null
+                        ? CompilePixels(name, source, build, p, sharedImages, sharedSampled)
+                        : CompilePass(name, source, build, p, sharedImages);
+        }
+    }
+
+    /// <summary>What a pass's code does with the images it binds, at bindings 0.. of set 1; 0 when unbound, unknown counts as both.</summary>
     private static GraphAccess[] ImageAccess(CompiledShader pass, int[] images) =>
-        [.. images.Select((_, at) => SpirvScan.Access(pass.Spirv, 1, at, image: true) is var used and not 0 ? used : GraphAccess.ReadWrite)];
+        [.. images.Select((_, at) => !SpirvScan.Binds(pass.Spirv, 1, at) ? 0
+            : SpirvScan.Access(pass.Spirv, 1, at, image: true) is var used and not 0 ? used : GraphAccess.ReadWrite)];
 
     /// <summary>What the board and the timings call pass <paramref name="p"/>: a library pass lent other buffers a second time is <c>sort.hist 2</c>.</summary>
     private static string Named(StackBuild build, int p)
@@ -293,7 +351,8 @@ public static partial class SlangShaders
     private static string WrapPass(string name, string source, StackBuild build, BuildPass pass)
     {
         (string imports, string code, string label) = Split(name, source);
-        string guard = pass.Over is null ? "" : "if (id.x >= xanaduPassFrame.over) return;";
+        string guard = pass.OverBuffer >= 0 ? $"if (id.x >= effect0::{build.Buffers[pass.OverBuffer].Name}[0]) return;"
+            : pass.Over is null ? "" : "if (id.x >= xanaduPassFrame.over) return;";
         // A brick's pass takes its uints; a library's takes them and the brick buffers the call lent, in the order declared.
         int number = 0, lent = 0, block = 0;
         string arguments = string.Concat(pass.Parameters.Select(parameter => parameter switch

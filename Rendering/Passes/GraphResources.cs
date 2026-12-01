@@ -1,5 +1,7 @@
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using MoonWorks.Graphics;
 using Xanadu.Rendering.Gpu;
 using Xanadu.Rendering.Kept;
@@ -27,13 +29,23 @@ internal sealed class GraphResources(GraphicsDevice device, MaterialStore materi
     /// <summary>Bytes of one indirect draw's args: vertices, instances, first vertex, first instance.</summary>
     public const uint ArgsBytes = 16;
 
+    /// <summary>Bytes of one indirect compute dispatch's args: groupsX, groupsY, groupsZ.</summary>
+    public const uint DispatchArgsBytes = 12;
+
     /// <summary>Bytes of zeros a new buffer is cleared from, a piece at a time.</summary>
     private const uint ZeroPiece = 1 << 20;
 
     private TransferBuffer? _zeroPiece, _hostPiece;
+    private ComputePipeline? _dispatchPrep;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct DispatchPrepUniforms { public uint Threads, Slot, Pad0, Pad1; }
 
     /// <summary>This frame's uploads out of the host piece: into which buffer, from where, to where, how many bytes.</summary>
     private readonly List<(Buffer Buffer, uint From, uint Into, uint Bytes)> _sends = [];
+
+    /// <summary>Materials whose staged host writes were uploaded this frame, drained back to the host via <see cref="DrainUploaded"/>.</summary>
+    private readonly List<CanvasMaterial> _uploaded = [];
 
     /// <summary>The <c>[Shared]</c> lists, by name and type (<see cref="SharedUse.Key(BuildBuffer)"/>).</summary>
     private readonly Dictionary<string, Buffer> _shared = [];
@@ -52,6 +64,7 @@ internal sealed class GraphResources(GraphicsDevice device, MaterialStore materi
             kept = new BuildBuffers(effect, effect.Compiled.Build is { } build ? MakeBuffers(commands, build) : [])
             {
                 DrawArgs = effect.Compiled.Build is { } counted ? MakeDrawArgs(commands, counted) : null,
+                DispatchArgs = effect.Compiled.Build is { } indirect ? MakeDispatchArgs(commands, indirect) : null,
                 Reports = effect.Compiled.Build is { } reporting ? GraphReports.Make(reporting) : null,
                 SharedGeneration = _sharedGeneration,
             };
@@ -69,11 +82,21 @@ internal sealed class GraphResources(GraphicsDevice device, MaterialStore materi
         if (kept.HostVersion != material.Lists.Version && effect.Compiled.Build is { } built)
         {
             Upload(commands, material.Lists, built, ref kept);
+            if (material.Lists.Writes.Count > 0)
+                _uploaded.Add(material);
             kept.HostVersion = material.Lists.Version;
             entity.GetComponent<BuildBuffers>() = kept;
         }
 
         return kept;
+    }
+
+    /// <summary>Drains every material whose staged host writes were uploaded this frame so the C# host can clear them.</summary>
+    public void DrainUploaded(Action<CanvasMaterial> onUploaded)
+    {
+        foreach (CanvasMaterial material in _uploaded)
+            onUploaded(material);
+        _uploaded.Clear();
     }
 
     /// <summary>
@@ -125,6 +148,58 @@ internal sealed class GraphResources(GraphicsDevice device, MaterialStore materi
         uint bytes = (uint)args.Length * 4;
         Buffer made = Buffer.Create<byte>(device, "stack draw args", BufferUsageFlags.Indirect, bytes);
         using TransferBuffer upload = TransferBuffer.Create<uint>(device, "stack draw args", TransferBufferUsage.Upload, (uint)args.Length);
+        args.CopyTo(upload.Map<uint>(cycle: false));
+        upload.Unmap();
+        CopyPass copy = commands.BeginCopyPass();
+        copy.UploadToBuffer<byte>(upload, made, 0, 0, bytes, cycle: false);
+        commands.EndCopyPass(copy);
+        return made;
+    }
+
+    /// <summary>Prepares <see cref="BuildBuffers.DispatchArgs"/> for an indirect compute pass before it dispatches.</summary>
+    public void PrepareDispatch(CommandBuffer commands, BuildBuffers kept, CompiledPass pass, int slot)
+    {
+        if (pass.GroupsBuffer >= 0)
+        {
+            CopyPass copy = commands.BeginCopyPass();
+            copy.CopyBufferToBuffer(new BufferLocation { Buffer = kept.Buffers[pass.GroupsBuffer].Handle },
+                new BufferLocation { Buffer = kept.DispatchArgs!.Handle, Offset = (uint)slot * DispatchArgsBytes }, 4, cycle: false);
+            commands.EndCopyPass(copy);
+            return;
+        }
+
+        _dispatchPrep ??= EffectCompute.CreatePipeline(device,
+            SlangShaders.Compile(Path.Combine(AppContext.BaseDirectory, "Shaders", "dispatch_args.slang"), "main", "compute"),
+            "dispatch args prep", new ComputePipelineCreateInfo
+            {
+                Format = ShaderFormat.SPIRV,
+                NumReadonlyStorageBuffers = 1,
+                NumReadWriteStorageBuffers = 1,
+                NumUniformBuffers = 1,
+                ThreadCountX = 1, ThreadCountY = 1, ThreadCountZ = 1,
+            });
+        commands.PushComputeUniformData(new DispatchPrepUniforms { Threads = (uint)pass.Threads, Slot = (uint)slot });
+        ComputePass prep = commands.BeginComputePass([], [new StorageBufferReadWriteBinding(kept.DispatchArgs!, cycle: false)]);
+        prep.BindComputePipeline(_dispatchPrep);
+        prep.BindStorageBuffers(kept.Buffers[pass.OverBuffer]);
+        prep.Dispatch(1, 1, 1);
+        commands.EndComputePass(prep);
+    }
+
+    /// <summary>The args of the graph's GPU-sized compute passes, initialized to { 0, 1, 1 } each; null when none are indirect.</summary>
+    private Buffer? MakeDispatchArgs(CommandBuffer commands, CompiledBuild build)
+    {
+        if (!build.Passes.Any(pass => pass.Indirect))
+            return null;
+        uint[] args = new uint[build.Passes.Length * 3];
+        for (int p = 0; p < build.Passes.Length; p++)
+        {
+            args[p * 3 + 1] = 1;
+            args[p * 3 + 2] = 1;
+        }
+        uint bytes = (uint)args.Length * 4;
+        Buffer made = Buffer.Create<byte>(device, "stack dispatch args", BufferUsageFlags.Indirect | BufferUsageFlags.ComputeStorageWrite, bytes);
+        using TransferBuffer upload = TransferBuffer.Create<uint>(device, "stack dispatch args", TransferBufferUsage.Upload, (uint)args.Length);
         args.CopyTo(upload.Map<uint>(cycle: false));
         upload.Unmap();
         CopyPass copy = commands.BeginCopyPass();
@@ -205,7 +280,6 @@ internal sealed class GraphResources(GraphicsDevice device, MaterialStore materi
                 Send(buffers[k], written.Slice(write.From, write.Length), write.At, piece);
         }
 
-        lists.ClearWrites();
         _hostPiece.Unmap();
         if (_sends.Count == 0)
             return;
@@ -273,5 +347,6 @@ internal sealed class GraphResources(GraphicsDevice device, MaterialStore materi
         _shared.Clear();
         _zeroPiece?.Dispose();
         _hostPiece?.Dispose();
+        _dispatchPrep?.Dispose();
     }
 }

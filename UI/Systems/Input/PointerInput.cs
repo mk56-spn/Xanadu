@@ -8,4 +8,5 @@ public readonly record struct PointerInput(
     bool Shift = false,
     bool SecondaryPressed = false,
     bool Middle = false,
-    bool Ctrl = false);
+    bool Ctrl = false,
+    bool Alt = false);

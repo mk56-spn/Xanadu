@@ -14,7 +14,7 @@ namespace Xanadu.Rendering;
 /// <param name="Shared">The frame's (<c>[Shared]</c>): one for every graph declaring it, the screen's size.</param>
 /// <param name="View">The host's (<c>[View]</c>): the canvas subtree its material names, drawn before the graph runs.</param>
 internal readonly record struct GraphImage(string Name, TextureFormat Format, Vector4 Clear, ImageLife Life, int Source, ImageSize Size, bool Material,
-    bool Shared, bool View)
+    bool Shared, bool View, bool Depth = false, ImageKind Kind = ImageKind.Texture2D, int DepthOrLayers = 1, int Mips = 1)
 {
     /// <summary>Not an item's: shared or a view, the screen's size, taken with the material's set.</summary>
     public bool Screen => Shared || View;
@@ -43,7 +43,7 @@ internal sealed class CanvasEffect(
     /// <summary>The graph's images (<see cref="GraphPlan.Images"/>), as the GPU makes them.</summary>
     public GraphImage[] Images { get; } =
         [.. GraphPlan.Images(compiled).Select(image =>
-            new GraphImage(image.Name, FormatOf(image.Format), image.Clear, image.Life, image.Source, image.Size, image.Material, image.Shared, image.View))];
+            new GraphImage(image.Name, FormatOf(image.Format), image.Clear, image.Life, image.Source, image.Size, image.Material, image.Shared, image.View, image.Depth, image.Kind, image.DepthOrLayers, image.Mips))];
 
     /// <summary>Whether an item's image outlives the frame (<c>[Kept]</c>, <c>[History]</c>), so each item holds some of its own.</summary>
     public bool HoldsImages { get; } = GraphPlan.Images(compiled).Any(image => image.Life != ImageLife.Frame && !image.Material);
@@ -71,6 +71,7 @@ internal sealed class CanvasEffect(
         "rg8" => TextureFormat.R8G8Unorm,
         "r16f" => TextureFormat.R16Float,
         "r32f" => TextureFormat.R32Float,
+        "d32f" => TextureFormat.D32Float,
         "r32ui" => TextureFormat.R32Uint,
         "rg32ui" => TextureFormat.R32G32Uint,
         "rgba32ui" => TextureFormat.R32G32B32A32Uint,
@@ -119,21 +120,62 @@ internal sealed class CanvasEffect(
         return made;
     }
 
-    private readonly Dictionary<(int Pass, BlendMode Blend, CustomBlend? Custom, SampleCount Samples), GraphicsPipeline> _exitPipelines = [];
+    private readonly Dictionary<(int Pass, BlendMode Blend, CustomBlend? Custom, bool Lines, SampleCount Samples), GraphicsPipeline> _exitPipelines = [];
 
     /// <summary>
     /// Draw <paramref name="pass"/>'s pipeline onto the frame (an exit): blended as its <c>blend:</c> says, else as
-    /// <paramref name="material"/> says, depth
-    /// tested and written as a deforming effect's is, at the job's sample count. Made the first time, kept with the effect.
+    /// <paramref name="material"/> says, depth tested and written as a deforming effect's is, at the job's sample count.
+    /// When <paramref name="pass"/> is negative, builds the item-mesh exit pipeline (<c>CanvasVertex</c> input).
+    /// Made the first time, kept with the effect.
     /// </summary>
     public GraphicsPipeline ExitPipeline(GraphicsDevice device, int pass, CanvasMaterial? material, SampleCount samples, TextureFormat format,
-        TextureFormat z)
+        TextureFormat z, Shader? plainVertex = null)
     {
+        if (pass < 0)
+        {
+            BlendMode meshBlend = material?.Blend ?? BlendMode.Mix;
+            CustomBlend? meshCustom = material?.Custom?.PipelineKey;
+            bool lines = material?.Overlay == MaterialOverlay.Triangles;
+            if (_exitPipelines.TryGetValue((pass, meshBlend, meshCustom, lines, samples), out GraphicsPipeline? meshMade))
+                return meshMade;
+            DeviceLayer.Naming("item mesh exit");
+            meshMade = GraphicsPipeline.Create(device, new GraphicsPipelineCreateInfo
+            {
+                VertexShader = Vertex ?? plainVertex!,
+                FragmentShader = Shader,
+                VertexInputState = VertexInputState.CreateSingleBinding<CanvasVertex>(),
+                PrimitiveType = PrimitiveType.TriangleList,
+                RasterizerState = lines ? RasterizerState.CCW_Wireframe : RasterizerState.CCW_CullNone,
+                MultisampleState = new MultisampleState { SampleCount = samples },
+                DepthStencilState = new DepthStencilState
+                {
+                    EnableDepthTest = true,
+                    EnableDepthWrite = Vertex is not null && Compiled.Vertex?.Translucent != true,
+                    CompareOp = Vertex is not null ? CompareOp.LessOrEqual : CompareOp.Less,
+                },
+                TargetInfo = new GraphicsPipelineTargetInfo
+                {
+                    ColorTargetDescriptions =
+                    [
+                        new ColorTargetDescription
+                        {
+                            Format = format,
+                            BlendState = meshCustom is { } meshState ? CanvasPipelines.Blend(meshState) : CanvasPipelines.Blend(meshBlend),
+                        },
+                    ],
+                    HasDepthStencilTarget = true,
+                    DepthStencilFormat = z,
+                },
+            });
+            _exitPipelines[(pass, meshBlend, meshCustom, lines, samples)] = meshMade;
+            return meshMade;
+        }
+
         CompiledDraw drawn = Compiled.Build!.Passes[pass].Drawn!;
         BlendMode? own = drawn.Blend;
         BlendMode blend = own ?? material?.Blend ?? BlendMode.Mix;
         CustomBlend? custom = own is null ? material?.Custom?.PipelineKey : null;
-        if (_exitPipelines.TryGetValue((pass, blend, custom, samples), out GraphicsPipeline? made))
+        if (_exitPipelines.TryGetValue((pass, blend, custom, false, samples), out GraphicsPipeline? made))
             return made;
         (Shader vertexStage, Shader fragmentStage) = Draws[pass]!.Value;
         DeviceLayer.Naming($"draw {Compiled.Build!.Passes[pass].Name}");
@@ -161,7 +203,7 @@ internal sealed class CanvasEffect(
                 DepthStencilFormat = z,
             },
         });
-        _exitPipelines[(pass, blend, custom, samples)] = made;
+        _exitPipelines[(pass, blend, custom, false, samples)] = made;
         return made;
     }
 

@@ -21,8 +21,8 @@ public struct GripDot : ITag;
 /// <summary>A grip drawn as a small square.</summary>
 public struct GripSquare : ITag;
 
-/// <summary>A press took the grip, the pointer at <paramref name="Pointer"/> (stage pixels).</summary>
-public readonly record struct GripTaken(Vector2 Pointer);
+/// <summary>A press took the grip, the pointer at <paramref name="Pointer"/> (stage pixels), with the modifier keys held.</summary>
+public readonly record struct GripTaken(Vector2 Pointer, bool Shift = false, bool Ctrl = false, bool Alt = false);
 
 /// <summary>The held grip's pointer moved to <paramref name="Pointer"/>.</summary>
 public readonly record struct GripPulled(Vector2 Pointer);

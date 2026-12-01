@@ -237,6 +237,6 @@ public sealed class BlockTests
             float4 look(ItemInput i) { return float4(1); }
             void graph()
             """).Replace("small.spread(1, 0.5);", "small.spread(1, 0.5); shown(frame);");
-        Assert.That(() => Compile(wrong), Throws.Exception.With.Message.Contains("no count to draw by"));
+        Assert.That(() => Compile(wrong), Throws.Exception.With.Message.Contains("no count to size by"));
     }
 }

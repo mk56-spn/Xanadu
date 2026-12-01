@@ -48,9 +48,9 @@ internal static class HostWords
     public static void Typeset(CanvasMaterial material, HostList list)
     {
         var text = new StringBuilder();
-        if (material.Reports.TryGetValue(list.Names[0], out byte[]? bytes))
+        if (material.Reports.TryGet<uint>(list.Names[0], out ReadOnlySpan<uint> codes))
         {
-            foreach (uint code in MemoryMarshal.Cast<byte, uint>(bytes))
+            foreach (uint code in codes)
             {
                 if (code == 0 || !Rune.IsValid(code))
                     break;

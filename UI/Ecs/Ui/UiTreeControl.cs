@@ -24,8 +24,17 @@ public static class UiTreeControl
         return body.IsNull || !UiLayout.IsHidden(body);
     }
 
-    public static void SetExpanded(Entity tree, string id, bool expanded) =>
-        UiLayout.SetHidden(Body(FindNode(tree, id)), !expanded);
+    public static void SetExpanded(Entity tree, string id, bool expanded)
+    {
+        Entity node = FindNode(tree, id);
+        Entity body = Body(node);
+        UiLayout.SetHidden(body, !expanded);
+        if (body.IsNull)
+            return;
+        Entity arrow = Disclosure(node);
+        if (arrow.HasComponent<Text>())
+            UiText.Set(arrow, expanded ? "▾" : "▸");
+    }
 
     /// <summary>Every node of a tree, depth first, collapsed branches included.</summary>
     public static IEnumerable<Entity> Nodes(Entity tree)

@@ -30,6 +30,19 @@ internal sealed record ItemSet(Texture[] Images, (uint Width, uint Height)[] Ext
 
     /// <summary>No draw yet this frame.</summary>
     public const uint None = uint.MaxValue;
+
+    private Dictionary<(uint, uint), Texture>? _depths;
+
+    /// <summary>A depth texture matching <paramref name="width"/> × <paramref name="height"/>, cached on this set for the frame.</summary>
+    public Texture Depth(uint width, uint height, Func<uint, uint, Texture> take)
+    {
+        if (Z is not null && Z.Width == width && Z.Height == height)
+            return Z;
+        _depths ??= [];
+        if (!_depths.TryGetValue((width, height), out Texture? depth))
+            _depths[(width, height)] = depth = take(width, height);
+        return depth;
+    }
 }
 
 /// <summary>
@@ -60,8 +73,8 @@ internal sealed class ItemImages(GraphicsDevice device, FrameTargets targets, Ma
         public long Free;
     }
 
-    private readonly Dictionary<(TextureFormat, uint, uint), List<Pooled>> _free = [];
-    private readonly List<(TextureFormat, uint, uint, Pooled)> _taken = [];
+    private readonly Dictionary<(TextureFormat, ImageKind, uint, uint, uint, uint), List<Pooled>> _free = [];
+    private readonly List<(TextureFormat, ImageKind, uint, uint, uint, uint, Pooled)> _taken = [];
     private long _frame;
 
     /// <summary>This frame's <c>[Shared]</c> images, by name and format, with the declaration that took each first.</summary>
@@ -77,10 +90,10 @@ internal sealed class ItemImages(GraphicsDevice device, FrameTargets targets, Ma
     public void Begin(long frame)
     {
         _frame = frame;
-        foreach ((TextureFormat format, uint width, uint height, Pooled held) in _taken)
+        foreach ((TextureFormat format, ImageKind kind, uint width, uint height, uint depthOrLayers, uint mips, Pooled held) in _taken)
         {
             held.Free = frame;
-            Bucket((format, width, height)).Add(held);
+            Bucket((format, kind, width, height, depthOrLayers, mips)).Add(held);
         }
 
         _taken.Clear();
@@ -119,12 +132,13 @@ internal sealed class ItemImages(GraphicsDevice device, FrameTargets targets, Ma
             taken[k] = image.Material || image.Screen ? material![k]! : held?[k] ?? FromPool(commands, image, width, height);
         }
 
-        Texture? z = effect.DrawsImages
-            ? TakeTexture(targets.DepthFormat, width, height,
-                () => Texture.Create2D(device, "graph depth", width, height, targets.DepthFormat, TextureUsageFlags.DepthStencilTarget))
-            : null;
+        Texture? z = effect.DrawsImages ? Depth(width, height) : null;
         return new ItemSet(taken, extents, z, box, stale);
     }
+
+    /// <summary>A pooled depth texture matching <paramref name="width"/> × <paramref name="height"/> for a draw's targets.</summary>
+    public Texture Depth(uint width, uint height) => TakeTexture(targets.DepthFormat, ImageKind.Texture2D, width, height, 1, 1,
+        () => Texture.Create2D(device, "graph depth", width, height, targets.DepthFormat, TextureUsageFlags.DepthStencilTarget | TextureUsageFlags.Sampler));
 
     /// <summary>
     /// The material's own images this frame, by the graph's places (null for an item's): what its <c>[Pass]</c>es touch,
@@ -155,19 +169,21 @@ internal sealed class ItemImages(GraphicsDevice device, FrameTargets targets, Ma
     private Texture FrameShared(CommandBuffer commands, CanvasEffect effect, GraphImage image)
     {
         (uint w, uint h) = image.Size.For((int)targets.Width, (int)targets.Height);
+        uint mips = BuildImage.MipCount(image.Mips, w, h, image.Kind == ImageKind.Texture3D ? (uint)image.DepthOrLayers : 1u);
         if (!_frameShared.TryGetValue((image.Name, image.Format), out (GraphImage Declared, Texture Texture) shared))
         {
-            Texture made = TakeTexture(image.Format, w, h, () => Make(image, w, h));
-            Clear(commands, made, image.Clear, cycle: true);
+            Texture made = TakeTexture(image.Format, image.Kind, w, h, (uint)image.DepthOrLayers, mips, () => Make(image, w, h, mips));
+            Clear(commands, made, image, cycle: true);
             _frameShared[(image.Name, image.Format)] = (image, made);
             return made;
         }
 
-        if (shared.Declared.Size == image.Size && shared.Declared.Clear == image.Clear)
+        if (shared.Declared.Size == image.Size && shared.Declared.Clear == image.Clear && shared.Declared.Kind == image.Kind
+            && shared.Declared.DepthOrLayers == image.DepthOrLayers && shared.Declared.Mips == image.Mips)
             return shared.Texture;
         _disagreed[effect] = $"{image.Name} is [Shared], but another graph declares it with another size or clear, so this one gets its own.";
-        Texture own = TakeTexture(image.Format, w, h, () => Make(image, w, h));
-        Clear(commands, own, image.Clear, cycle: true);
+        Texture own = TakeTexture(image.Format, image.Kind, w, h, (uint)image.DepthOrLayers, mips, () => Make(image, w, h, mips));
+        Clear(commands, own, image, cycle: true);
         return own;
     }
 
@@ -175,8 +191,9 @@ internal sealed class ItemImages(GraphicsDevice device, FrameTargets targets, Ma
     private Texture FromPool(CommandBuffer commands, GraphImage image, uint width, uint height)
     {
         (uint w, uint h) = image.Size.For((int)width, (int)height);
-        Texture texture = TakeTexture(image.Format, w, h, () => Make(image, w, h));
-        Clear(commands, texture, image.Clear, cycle: true);
+        uint mips = BuildImage.MipCount(image.Mips, w, h, image.Kind == ImageKind.Texture3D ? (uint)image.DepthOrLayers : 1u);
+        Texture texture = TakeTexture(image.Format, image.Kind, w, h, (uint)image.DepthOrLayers, mips, () => Make(image, w, h, mips));
+        Clear(commands, texture, image, cycle: true);
         return texture;
     }
 
@@ -206,7 +223,7 @@ internal sealed class ItemImages(GraphicsDevice device, FrameTargets targets, Ma
                     continue;
                 int source = images[k].Source;
                 (had.Held[k], had.Held[source]) = (had.Held[source], had.Held[k]);
-                Clear(commands, had.Held[source]!, images[source].Clear, cycle: true);
+                Clear(commands, had.Held[source]!, images[source], cycle: true);
             }
 
             return had.Held;
@@ -222,8 +239,9 @@ internal sealed class ItemImages(GraphicsDevice device, FrameTargets targets, Ma
             if (image.Material != material || (image.Life == ImageLife.Frame && !hasHistory))
                 continue;
             (uint w, uint h) = image.Size.For((int)width, (int)height);
-            held[k] = Make(image, w, h);
-            Clear(commands, held[k]!, image.Clear, cycle: false);
+            uint mips = BuildImage.MipCount(image.Mips, w, h, image.Kind == ImageKind.Texture3D ? (uint)image.DepthOrLayers : 1u);
+            held[k] = Make(image, w, h, mips);
+            Clear(commands, held[k]!, image, cycle: false);
         }
 
         kept.AddRelation(new HeldImages(start, effect, width, height, held, stamp));
@@ -231,29 +249,67 @@ internal sealed class ItemImages(GraphicsDevice device, FrameTargets targets, Ma
         return held;
     }
 
-    private Texture Make(GraphImage image, uint width, uint height)
+    private Texture Make(GraphImage image, uint width, uint height, uint mips)
     {
-        TextureUsageFlags usage = TextureUsageFlags.ComputeStorageRead | TextureUsageFlags.ComputeStorageWrite | TextureUsageFlags.ColorTarget
-                                   | TextureUsageFlags.GraphicsStorageRead;
+        if (image.Depth)
+        {
+            TextureUsageFlags depthUsage = TextureUsageFlags.DepthStencilTarget | TextureUsageFlags.Sampler;
+            return image.Kind == ImageKind.Texture2DArray
+                ? Texture.Create2DArray(device, $"graph {image.Name}", width, height, (uint)image.DepthOrLayers, image.Format, depthUsage, mips)
+                : Texture.Create2D(device, $"graph {image.Name}", width, height, image.Format, depthUsage, mips);
+        }
+
+        TextureUsageFlags usage = TextureUsageFlags.ComputeStorageRead | TextureUsageFlags.ComputeStorageWrite | TextureUsageFlags.GraphicsStorageRead;
+        if (image.Kind != ImageKind.Texture3D)
+            usage |= TextureUsageFlags.ColorTarget;
         if (image.Format is not (TextureFormat.R32Uint or TextureFormat.R32G32Uint or TextureFormat.R32G32B32A32Uint
             or TextureFormat.R32Int or TextureFormat.R32G32Int or TextureFormat.R32G32B32A32Int))
             usage |= TextureUsageFlags.Sampler;
-        return Texture.Create2D(device, $"graph {image.Name}", width, height, image.Format, usage);
+        return image.Kind switch
+        {
+            ImageKind.Texture3D => Texture.Create3D(device, $"graph {image.Name}", width, height, (uint)image.DepthOrLayers, image.Format, usage, mips),
+            ImageKind.Texture2DArray => Texture.Create2DArray(device, $"graph {image.Name}", width, height, (uint)image.DepthOrLayers, image.Format, usage, mips),
+            _ => Texture.Create2D(device, $"graph {image.Name}", width, height, image.Format, usage, mips),
+        };
     }
 
-    /// <summary>Every texel set to <paramref name="value"/>. FColor, not Color: Color is bytes, and would clamp a far depth like 1e30 to 1.</summary>
-    private static void Clear(CommandBuffer commands, Texture texture, Vector4 value, bool cycle) =>
-        commands.EndRenderPass(commands.BeginRenderPass(new ColorTargetInfo(texture, LoadOp.Clear)
+    /// <summary>Every texel set to <paramref name="image"/>'s clear value. 3D textures are compute-only and skip render-pass clear.</summary>
+    private static void Clear(CommandBuffer commands, Texture texture, GraphImage image, bool cycle)
+    {
+        if (image.Kind == ImageKind.Texture3D)
+            return;
+        Vector4 value = image.Clear;
+        if (image.Depth)
         {
-            ClearColor = new FColor { R = value.X, G = value.Y, B = value.Z, A = value.W },
-            Cycle = cycle,
-        }));
+            commands.EndRenderPass(commands.BeginRenderPass(new DepthStencilTargetInfo
+            {
+                Texture = texture.Handle,
+                ClearDepth = value.X,
+                LoadOp = LoadOp.Clear,
+                StoreOp = StoreOp.Store,
+                StencilLoadOp = LoadOp.DontCare,
+                StencilStoreOp = StoreOp.DontCare,
+                Cycle = cycle,
+            }));
+            return;
+        }
+
+        uint layers = image.Kind == ImageKind.Texture2DArray ? (uint)image.DepthOrLayers : 1u;
+        for (uint layer = 0; layer < layers; layer++)
+            commands.EndRenderPass(commands.BeginRenderPass(new ColorTargetInfo(texture, LoadOp.Clear)
+            {
+                LayerOrDepthPlane = layer,
+                ClearColor = new FColor { R = value.X, G = value.Y, B = value.Z, A = value.W },
+                Cycle = cycle && layer == 0,
+            }));
+    }
 
     private static uint Rounded(int size) => (uint)((size + SizeStep - 1) / SizeStep * SizeStep);
 
-    private Texture TakeTexture(TextureFormat format, uint width, uint height, Func<Texture> make)
+    private Texture TakeTexture(TextureFormat format, ImageKind kind, uint width, uint height, uint depthOrLayers, uint mips, Func<Texture> make)
     {
-        List<Pooled> bucket = Bucket((format, width, height));
+        var key = (format, kind, width, height, depthOrLayers, mips);
+        List<Pooled> bucket = Bucket(key);
         Pooled held;
         if (bucket.Count > 0)
         {
@@ -263,11 +319,11 @@ internal sealed class ItemImages(GraphicsDevice device, FrameTargets targets, Ma
         else
             held = new Pooled(make());
 
-        _taken.Add((format, width, height, held));
+        _taken.Add((format, kind, width, height, depthOrLayers, mips, held));
         return held.Texture;
     }
 
-    private List<Pooled> Bucket((TextureFormat, uint, uint) key)
+    private List<Pooled> Bucket((TextureFormat, ImageKind, uint, uint, uint, uint) key)
     {
         if (!_free.TryGetValue(key, out List<Pooled>? bucket))
             _free[key] = bucket = [];

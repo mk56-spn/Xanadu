@@ -251,6 +251,27 @@ public readonly partial struct UiNode
     /// <summary>Whether this node's surface draws real assets (textures, shaders), not test stand-ins.</summary>
     public bool LoadsAssets => !IsNull && _surface!.Builder.Visuals.LoadsAssets;
 
+    /// <summary>Creates a collapsible tree (<see cref="UiBuilder.Tree"/>) inside this node.</summary>
+    public UiNode Tree(
+        float width,
+        float rowHeight = UiTheme.TreeRowHeight,
+        float indent = UiTheme.TreeIndent,
+        float[]? cellWidths = null)
+    {
+        UiBuilder builder = BeginChildren();
+        Entity tree = builder.Tree(width, rowHeight, indent, cellWidths);
+        EndChildren(builder);
+        return new UiNode(_surface!, tree);
+    }
+
+    /// <summary>Updates a <see cref="UiTree"/> node's items in place.</summary>
+    public UiNode SetTreeItems(System.Collections.Generic.IReadOnlyList<UiTreeItem> items)
+    {
+        if (!IsNull)
+            _surface!.Builder.SetTreeItems(_entity, items);
+        return this;
+    }
+
     internal UiBuilder BeginChildren()
     {
         if (IsNull)

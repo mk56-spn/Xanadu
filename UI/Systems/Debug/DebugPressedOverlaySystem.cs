@@ -6,6 +6,8 @@ using Xanadu.Core.Theme;
 using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Ecs.Ui.Tree;
 using Xanadu.Ui.Systems.Input;
+using static Xanadu.Core.Theme.UiMetrics;
+using static Xanadu.Ui.Ecs.Ui.Tree.UiSpecs;
 using Position = Xanadu.Core.Position;
 
 namespace Xanadu.Ui.Systems.Debug;
@@ -108,23 +110,40 @@ public sealed partial class DebugPressedOverlaySystem : QuerySystem<Rectangle, P
 
     private void Open()
     {
-        UiNode layer = UiNode.Layer(_store, default, UiLayers.DebugPressed, _visuals, UiStage.Full).Tag<DebugUi>();
+        UiNode layer = UiNode.Layer(_store, default, UiLayers.DebugPressed, _visuals, UiStage.Full)
+            .Tag<DebugUi>()
+            .Theme(UiThemes.Debug);
         _layer = layer.Entity;
 
-        // Pinned by its top left corner, so it grows right and down with its contents.
-        UiNode panels = layer.Row()
-            .At(TopLeft)
-            .AnchorTop()
-            .AnchorLeft()
-            .Gap(UiMetrics.Space.Md)
-            .Cross(StackCrossAlignment.Start);
+        var body = new Column(gap: Space.Sm, cross: Cross.Start);
+        var metrics = new Column(
+            gap: Space.Sm,
+            pad: Space.Sm,
+            cross: Cross.Start,
+            height: UiStage.Full.Height - TopLeft.Y * 2,
+            tone: Tone.Solid,
+            style: n => n.Border(UiRole.Edge))
+        {
+            new Label("F3 ECS DEBUG", UiType.Section, ink: Ink.Accent),
+            new Scroll(width: TreeWidth, grow: 1) { body },
+        };
+        var archetypes = new Column(
+            gap: Space.Sm,
+            pad: Space.Sm,
+            cross: Cross.Start,
+            tone: Tone.Solid,
+            style: n => n.Border(UiRole.Edge));
 
-        // As tall as the stage leaves it; under its title everything scrolls in one box, as the
-        // frame's parts and the systems run longer on some screens than fit.
-        UiNode metrics = Panel(panels).Height(UiStage.Full.Height - TopLeft.Y * 2);
-        metrics.Text("F3 ECS DEBUG", FontSize, DebugPalette.Title);
-        var body = new Column(gap: UiMetrics.Space.Sm, cross: StackCrossAlignment.Start);
-        metrics.Add(new Scroll(width: TreeWidth, grow: 1) { body });
+        // Pinned by its top left corner, so it grows right and down with its contents.
+        layer.Add(new Row(
+            gap: Space.Md,
+            cross: Cross.Start,
+            style: n => n.At(TopLeft).AnchorTop().AnchorLeft())
+        {
+            metrics,
+            archetypes,
+        });
+
         UiNode content = body.Node;
         BuildSummary(content);
         BuildPhases(content);
@@ -133,7 +152,7 @@ public sealed partial class DebugPressedOverlaySystem : QuerySystem<Rectangle, P
         if (_systems is not null)
             MonitorNested(_systems);
 
-        BuildArchetypePanel(Panel(panels));
+        BuildArchetypePanel(archetypes.Node);
     }
 
     /// <summary>
@@ -160,13 +179,6 @@ public sealed partial class DebugPressedOverlaySystem : QuerySystem<Rectangle, P
         UiLayout.DeleteSubtree(_closing);
         _closing = default;
     }
-
-    private static UiNode Panel(UiNode parent) => parent.Column()
-        .Fill(DebugPalette.Panel)
-        .Border(DebugPalette.PanelBorder)
-        .Pad(UiMetrics.Space.Sm)
-        .Gap(UiMetrics.Space.Sm)
-        .Cross(StackCrossAlignment.Start);
 
     private void RefreshMetrics(float delta)
     {

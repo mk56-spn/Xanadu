@@ -42,5 +42,5 @@ internal sealed class GraphCut
 
     /// <summary>The pass a node calls; null for the item's own quad and for a set the GPU picks between.</summary>
     private static CompiledPass? Pass(GraphNode node, CompiledBuild build) =>
-        node.Kind == NodeKind.Shade || node.Call.Picked ? null : build.Passes[node.Call.Pass];
+        node.IsItemMesh || node.Call.Picked ? null : build.Passes[node.Call.Pass];
 }

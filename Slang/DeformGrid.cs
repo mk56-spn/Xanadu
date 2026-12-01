@@ -23,6 +23,28 @@ public static class DeformGrid
         return (columns, rows);
     }
 
+    /// <summary>
+    /// Lowers a shade-only stack's <c>[Grid(c, r)]</c> deform into a 1-node <c>[Draw(c, r, shade: shade)]</c>
+    /// exit on the graph so the GPU generates the grid directly from <c>SV_VertexID</c>.
+    /// </summary>
+    public static string Lower(string source)
+    {
+        string blanked = Blanked(source);
+        Match grid = Regex.Match(blanked, @"\[\s*Grid\s*\(\s*(\d+)\s*,\s*(\d+)\s*\)\s*\]");
+        if (!grid.Success)
+            return source;
+        if (Regex.IsMatch(blanked, @"\bvoid\s+(?:graph|build)\s*\(") || !Regex.IsMatch(blanked, @"\bshade\s*\("))
+            return source;
+        Match deform = Regex.Match(blanked, @"\bItemVertex\s+deform\s*\(");
+        if (!deform.Success)
+            return source;
+        int columns = Math.Clamp(int.Parse(grid.Groups[1].Value), 1, Most);
+        int rows = Math.Clamp(int.Parse(grid.Groups[2].Value), 1, Most);
+        int nameStart = source.IndexOf("deform", deform.Index, StringComparison.Ordinal);
+        string replaced = $"{source[..grid.Index]}[Draw({columns}, {rows}, shade: shade)]{source[(grid.Index + grid.Length)..nameStart]}xanaduGridDraw{source[(nameStart + 6)..]}";
+        return replaced + "\nvoid graph() { xanaduGridDraw(frame); }\n";
+    }
+
     /// <summary>Throws, worded as Slang's errors are, when a gridded deform sits in a graph that works per item.</summary>
     public static void Check(string name, string source, StackBuild? build)
     {

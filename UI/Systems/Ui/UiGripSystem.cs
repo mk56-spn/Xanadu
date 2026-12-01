@@ -63,7 +63,7 @@ public sealed class UiGripSystem : QuerySystem<UiGrip>
             _held = near;
             _last = input.Position;
             near.AddTag<Pressed>();
-            near.EmitSignal(new GripTaken(input.Position));
+            near.EmitSignal(new GripTaken(input.Position, input.Shift, input.Ctrl, input.Alt));
         }
     }
 

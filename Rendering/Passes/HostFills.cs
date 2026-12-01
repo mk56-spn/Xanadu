@@ -1,16 +1,39 @@
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using Xanadu.Rendering.Frame;
 using Xanadu.Rendering.Text;
 using Xanadu.Slang;
 using Xanadu.Ui.Systems.Canvas;
 
 namespace Xanadu.Rendering.Passes;
 
-/// <summary>Fills the lists a stack asks the host for (<see cref="HostList"/>); data that didn't move isn't sent again.</summary>
+/// <summary>
+/// Fills the lists a stack asks the host for (<see cref="HostList"/>) before the render graph begins its frame, so the
+/// graph never mutates <see cref="CanvasMaterial.Lists"/> during execution and newly shaped <c>wordFields</c> upload
+/// the same frame. Data that didn't move isn't sent again.
+/// </summary>
 internal static class HostFills
 {
     /// <summary>The stack's <c>Screen</c> (ui.screen).</summary>
     [StructLayout(LayoutKind.Sequential)]
     private record struct Screen(Vector2 Origin, float Scale, float Unused, Vector2 Size, Vector2 Unused2);
+
+    private static readonly HashSet<CanvasMaterial> Prepared = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>Fills host-owned lists for every material appearing in <paramref name="steps"/>, once per material per frame.</summary>
+    public static void Prepare(List<Step> steps, CanvasPipelines pipelines)
+    {
+        Prepared.Clear();
+        for (int s = 0; s < steps.Count; s++)
+        {
+            Step step = steps[s];
+            if (step.Material is not { } material || !Prepared.Add(material))
+                continue;
+            CanvasEffect effect = pipelines.Effect(material);
+            if (effect.Compiled.Build is { Shape.Filled.Length: > 0 } asking && step.Mesh is { } mesh && step.Start < mesh.Vertices.Count)
+                Fill(material, asking.Shape.Filled, mesh.Vertices[(int)step.Start].Rest);
+        }
+    }
 
     /// <param name="item">The item's quad at rest on the target: where a screen sits.</param>
     public static void Fill(CanvasMaterial material, HostList[] filled, RestFrame item)

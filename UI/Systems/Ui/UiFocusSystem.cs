@@ -27,6 +27,8 @@ public sealed class UiFocusSystem : QuerySystem<Laid, Drawable>
     private readonly Vector2 _screen;
     private readonly UiFocusRing _ring;
     private readonly ArchetypeQuery _typing;
+    private readonly ArchetypeQuery<Laid, Drawable> _pressed;
+    private readonly List<FocusTarget> _focusables = [];
 
     private Entity _focused;
     private bool _keyboardFocus;
@@ -51,6 +53,7 @@ public sealed class UiFocusSystem : QuerySystem<Laid, Drawable>
 
         _ring = new UiFocusRing(entities, visuals);
         _typing = entities.Query().AllTags(Tags.Get<TextEditorFocused>());
+        _pressed = entities.Query<Laid, Drawable>().AllTags(Tags.Get<TakesInput, Pressed>());
     }
 
     protected override void OnUpdate()
@@ -61,31 +64,19 @@ public sealed class UiFocusSystem : QuerySystem<Laid, Drawable>
         if (!_focused.IsNull)
             _focused = _entities.GetEntityById(_focused.Id);
 
-        List<FocusTarget> focusables = Collect();
         if (!_focused.IsNull && !IsVisible(_focused))
             ClearFocus(buffer);
 
-        HandlePointer(input, focusables, buffer);
-        HandleKeys(input, focusables, buffer);
+        HandlePointer(input, buffer);
+        HandleKeys(input, buffer);
         UpdateRing(buffer);
     }
 
     private List<FocusTarget> Collect()
     {
-        var focusables = new List<FocusTarget>();
-        foreach (Entity entity in Query.ToEntityList())
-        {
-            if (!IsFocusable(entity) || !IsVisible(entity))
-                continue;
-
-            Rect2 bounds = UiLayout.Box(entity);
-            focusables.Add(new FocusTarget(
-                entity,
-                entity.GetComponent<Drawable>().ZIndex,
-                bounds.GetCenter()));
-        }
-
-        focusables.Sort(static (left, right) =>
+        _focusables.Clear();
+        Query.EachEntity(new CollectTargets(this, _entities, _focusables));
+        _focusables.Sort(static (left, right) =>
         {
             int layer = right.Layer.CompareTo(left.Layer);
             if (layer != 0)
@@ -96,7 +87,7 @@ public sealed class UiFocusSystem : QuerySystem<Laid, Drawable>
             int x = left.Center.X.CompareTo(right.Center.X);
             return x != 0 ? x : left.Entity.Id.CompareTo(right.Entity.Id);
         });
-        return focusables;
+        return _focusables;
     }
 
     private static bool IsFocusable(Entity entity)
@@ -142,7 +133,6 @@ public sealed class UiFocusSystem : QuerySystem<Laid, Drawable>
 
     private void HandlePointer(
         PointerInput input,
-        List<FocusTarget> focusables,
         CommandBuffer buffer)
     {
         if (!input.Pressed)
@@ -155,14 +145,15 @@ public sealed class UiFocusSystem : QuerySystem<Laid, Drawable>
         bool firstPressFrame = !_wasPressed;
         _wasPressed = true;
 
-        foreach (FocusTarget target in focusables)
+        if (_pressed.Count > 0)
         {
-            if (!target.Entity.Tags.Has<Pressed>())
-                continue;
-
-            SetFocus(target.Entity, buffer, keyboard: false);
-            _pressSeen = true;
-            return;
+            Entity hit = _pressed.EachEntity(new BestPressed(this, _entities)).Best;
+            if (!hit.IsNull)
+            {
+                SetFocus(hit, buffer, keyboard: false);
+                _pressSeen = true;
+                return;
+            }
         }
 
         // InputSystem writes its Pressed tag at the end of its update, so the
@@ -177,7 +168,6 @@ public sealed class UiFocusSystem : QuerySystem<Laid, Drawable>
 
     private void HandleKeys(
         PointerInput input,
-        List<FocusTarget> focusables,
         CommandBuffer buffer)
     {
         if (_keyboard is null)
@@ -192,7 +182,7 @@ public sealed class UiFocusSystem : QuerySystem<Laid, Drawable>
 
         bool tab = _keyboard.IsPressed(Key.Tab);
         if (tab && !_tabHeld)
-            MoveFocus(focusables, _keyboard.IsPressed(Key.Shift), buffer);
+            MoveFocus(Collect(), _keyboard.IsPressed(Key.Shift), buffer);
         _tabHeld = tab;
 
         bool activate = _keyboard.IsPressed(Key.Enter) ||
@@ -314,4 +304,50 @@ public sealed class UiFocusSystem : QuerySystem<Laid, Drawable>
         Entity Entity,
         int Layer,
         Vector2 Center);
+
+    private readonly record struct CollectTargets(UiFocusSystem System, EntityStore Store, List<FocusTarget> Into)
+        : IEachEntity<Laid, Drawable>
+    {
+        public void Execute(ref Laid laid, ref Drawable drawable, int id)
+        {
+            Entity entity = Store.GetEntityById(id);
+            if (!IsFocusable(entity) || !System.IsVisible(entity))
+                return;
+            Rect2 bounds = UiLayout.Box(entity);
+            Into.Add(new FocusTarget(entity, drawable.ZIndex, bounds.GetCenter()));
+        }
+    }
+
+    private struct BestPressed(UiFocusSystem system, EntityStore store) : IEachEntity<Laid, Drawable>
+    {
+        public Entity Best;
+        private int _bestLayer;
+        private Vector2 _bestCenter;
+
+        public void Execute(ref Laid laid, ref Drawable drawable, int id)
+        {
+            Entity entity = store.GetEntityById(id);
+            if (!IsFocusable(entity) || !system.IsVisible(entity))
+                return;
+
+            Vector2 center = UiLayout.Box(entity).GetCenter();
+            if (Best.IsNull || IsEarlier(drawable.ZIndex, center, id))
+            {
+                Best = entity;
+                _bestLayer = drawable.ZIndex;
+                _bestCenter = center;
+            }
+        }
+
+        private readonly bool IsEarlier(int layer, Vector2 center, int id)
+        {
+            if (layer != _bestLayer)
+                return layer > _bestLayer;
+            if (center.Y != _bestCenter.Y)
+                return center.Y < _bestCenter.Y;
+            if (center.X != _bestCenter.X)
+                return center.X < _bestCenter.X;
+            return id < Best.Id;
+        }
+    }
 }

@@ -7,9 +7,11 @@ namespace Xanadu.Slang;
 /// (Rendering/DeviceLayer.cs), so the passes share one binding layout, and the values and lists of the set.
 /// </summary>
 /// <param name="Commands">The block's list (its place in <see cref="StackBuild.Buffers"/>): how many run, three spare
-/// uints, then each command's <c>{ pass, x, y, z }</c>.</param>
-/// <param name="Passes">The stack's own <c>[Pass]</c>es it picks between, by their places, in the order named.</param>
-public sealed record BuildPicked(int Index, int Commands, int[] Passes) : BuildStep(Index)
+/// uints, then each 8-uint command (<c>{ pass, x, y, z, … }</c> or <c>{ pass, vertices, instances, firstVertex, firstInstance, … }</c>).</param>
+/// <param name="Passes">The stack's own passes it picks between, by their places, in the order named.</param>
+/// <param name="Targets">For picked <c>[Draw]</c>/<c>[MeshDraw]</c> runs, the colour targets (or <c>[BuildDraw.Frame]</c>); null for compute/pixels.</param>
+/// <param name="Depth">For picked draws, optional explicit <c>[Depth]</c> target (-1 for pooled depth).</param>
+public sealed record BuildPicked(int Index, int Commands, int[] Passes, int[]? Targets = null, int Depth = -1) : BuildStep(Index)
 {
     /// <summary>The block type whose <c>run</c> this is.</summary>
     public const string Block = "Commands";
@@ -20,6 +22,10 @@ public sealed record BuildPicked(int Index, int Commands, int[] Passes) : BuildS
     /// <summary>The uints before the first command: how many run, then three spare (so commands start 16 bytes in).</summary>
     public const int Header = 4;
 
-    /// <summary>The uints one command takes: which pass, then its x, y and z workgroups.</summary>
-    public const int Stride = 4;
+    /// <summary>The uints one command takes (32 bytes): pipeline index, then dispatch/mesh/draw indirect args.</summary>
+    public const int Stride = 8;
+
+    public bool IsDraw => Targets is not null;
+
+    public bool Exits => Targets is [BuildDraw.Frame];
 }

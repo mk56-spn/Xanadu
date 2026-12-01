@@ -411,6 +411,29 @@ public float4 filtered(Image<float4> image, float2 at, float2 size)
 /// Anywhere else it is `filtered`. The image is named directly: sampled(glow, at, size).
 public float4 sampled(Image<float4> image, float2 at, float2 size) => filtered(image, at, size);
 
+/// A mipmapped float4 image read at `at`, clamped inside `size`, at mip level `lod`.
+public float4 sampled(Image<float4> image, float2 at, float2 size, float lod) => filtered(image, at, size);
+
+/// A single-channel or [Depth] image read at `at`, clamped inside `size` (hardware-sampled in [Pixels] and [Draw] passes).
+public float4 sampled(Image<float> image, float2 at, float2 size) =>
+    float4(image[uint2(clamp(at, 0.0, max(size - 1.0, 0.0)))], 0.0, 0.0, 1.0);
+
+/// A 3D volume image read at normalized `uvw` and mip `lod` (hardware-sampled in [Pixels] and [Draw] passes).
+public float4 sampled(Image3D<float4> image, float3 uvw, float lod = 0.0)
+{
+    uint w = 0, h = 0, d = 0;
+    image.GetDimensions(w, h, d);
+    return image[uint3(clamp(uvw * float3(w, h, d), 0.0, max(float3(w, h, d) - 1.0, 0.0)))];
+}
+
+/// A 2D array image read at normalized `uv`, slice `layer`, and mip `lod` (hardware-sampled in [Pixels] and [Draw] passes).
+public float4 sampled(ImageArray<float4> image, float2 uv, float layer, float lod = 0.0)
+{
+    uint w = 0, h = 0, layers = 0;
+    image.GetDimensions(w, h, layers);
+    return image[uint3(uint2(clamp(uv * float2(w, h), 0.0, max(float2(w, h) - 1.0, 0.0))), uint(clamp(layer, 0.0, max(float(layers) - 1.0, 0.0))))];
+}
+
 /// A float4 image read through the GPU's filter: what sampled(image) hands out in a [Pixels] pass,
 /// to pass to helpers. Read it with at(texel, size), as sampled(image, at, size) reads.
 ///     float4 blurred(Sampled image, float2 at, float2 size) => image.at(at + 1, size) + image.at(at - 1, size);
@@ -421,12 +444,12 @@ public struct Sampled
     public Sampler2D<float4> texture;
 
     /// The image between its texels at `texel` (texels, the first's centre 0.5), clamped inside the `size` it covers.
-    public float4 at(float2 texel, float2 size)
+    public float4 at(float2 texel, float2 size, float lod = 0.0)
     {
         uint w = 0, h = 0;
         texture.GetDimensions(w, h);
         float2 p = clamp(texel, 0.5, max(size - 0.5, 0.5));
-        return texture.SampleLevel(p / float2(w, h), 0);
+        return texture.SampleLevel(p / float2(w, h), lod);
     }
 }
 
@@ -439,9 +462,17 @@ public Sampled xanaduHandle(Sampler2D<float4> texture)
     return handle;
 }
 
-/// What sampled(image, at, size) is in a [Pixels] pass: the image's sampler, read at `at` clamped inside `size`.
+/// What sampled(image, at, size) is in a [Pixels] or [Draw] pass: the image's sampler, read at `at` clamped inside `size`.
 /// @hidden
-public float4 xanaduSampled(Sampler2D<float4> image, float2 at, float2 size) => xanaduHandle(image).at(at, size);
+public float4 xanaduSampled(Sampler2D<float4> image, float2 at, float2 size, float lod = 0.0) => xanaduHandle(image).at(at, size, lod);
+
+/// What sampled(image3d, uvw, lod) is in a [Pixels] or [Draw] pass.
+/// @hidden
+public float4 xanaduSampled(Sampler3D<float4> image, float3 uvw, float lod = 0.0) => image.SampleLevel(uvw, lod);
+
+/// What sampled(imageArray, uv, layer, lod) is in a [Pixels] or [Draw] pass.
+/// @hidden
+public float4 xanaduSampled(Sampler2DArray<float4> image, float2 uv, float layer, float lod = 0.0) => image.SampleLevel(float3(uv, layer), lod);
 
 /// Sets the globals (time, beat) from the frame for a vertex stage, as input()
 /// does for a pixel.

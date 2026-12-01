@@ -20,7 +20,13 @@ internal sealed class ProblemFixes(IReadOnlyCollection<string> names)
         // From the end back, so earlier places stay where they are.
         foreach (SlangEdit edit in found.Edits.OrderByDescending(edit => edit.Line).ThenByDescending(edit => edit.From))
         {
-            if (edit.Text.EndsWith('\n'))
+            if (edit.EndLine >= 0 && edit.EndLine != edit.Line)
+            {
+                buffer.Place(edit.Line, edit.From);
+                buffer.Place(edit.EndLine, edit.To, extend: true);
+                buffer.Insert(edit.Text);
+            }
+            else if (edit.Text.EndsWith('\n'))
             {
                 buffer.Place(edit.Line, edit.From);
                 buffer.Insert(edit.Text);

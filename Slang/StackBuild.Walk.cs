@@ -36,13 +36,16 @@ public sealed partial class StackBuild
         /// <summary>For a <see cref="Picked"/> run, the commands list's place in the buffers.</summary>
         public int Commands => (int)Values[0];
 
+        /// <summary>Where a picked draw's targets start in <see cref="Values"/> (after Commands and up to 8 pass indices).</summary>
+        private const int PickedTargetBase = 1 + BuildPicked.MostPasses;
+
         /// <summary>For a <see cref="Picked"/> run, how many passes it picks between; <see cref="PickedPass"/> gives each.</summary>
         public int PickedCount
         {
             get
             {
                 int n = 0;
-                while (n + 1 < MaxArguments && Values[n + 1] != None)
+                while (n < BuildPicked.MostPasses && Values[n + 1] != None)
                     n++;
                 return n;
             }
@@ -52,7 +55,14 @@ public sealed partial class StackBuild
         public int PickedPass(int k) => (int)Values[k + 1];
 
         /// <summary>A draw's <paramref name="k"/>th target; <see cref="None"/> past its last.</summary>
-        public uint Target(int k) => k < MaxArguments ? Values[k] : None;
+        public uint Target(int k)
+        {
+            int slot = Picked ? PickedTargetBase + k : k;
+            return slot < MaxArguments ? Values[slot] : None;
+        }
+
+        /// <summary>A draw's explicit <c>[Depth]</c> hardware depth target, or <see cref="None"/> when using the pooled depth.</summary>
+        public uint DepthTarget => Values[(Picked ? PickedTargetBase : 0) + DrawOutput.Most];
 
         /// <summary>No image.</summary>
         public const uint None = uint.MaxValue;
@@ -61,7 +71,7 @@ public sealed partial class StackBuild
         public const uint Frame = uint.MaxValue - 1;
 
         /// <summary>Whether it is a draw onto the frame.</summary>
-        public bool OntoFrame => Values[0] == Frame;
+        public bool OntoFrame => Target(0) == Frame;
 
         /// <summary>A draw's copies, from its <c>copies:</c> (1 without one); a draw counted on the GPU ignores it.</summary>
         public uint Copies => Over;
@@ -123,23 +133,33 @@ public sealed partial class StackBuild
         }
     }
 
-    /// <summary>A run the GPU picks: the commands' list then the passes, every thread of a command's groups run.</summary>
+    /// <summary>A run the GPU picks: the commands' list then the passes (and draw targets for picked draws).</summary>
     private static Run Picked(BuildPicked picked)
     {
-        Span<uint> values = stackalloc uint[1 + picked.Passes.Length];
+        RunValues values = RunValues.Of([], Run.None);
         values[0] = (uint)picked.Commands;
         for (int k = 0; k < picked.Passes.Length; k++)
             values[k + 1] = (uint)picked.Passes[k];
-        return new Run(picked.Passes[0], 1, uint.MaxValue, RunValues.Of(values, Run.None), Picked: true);
+        if (picked.Targets is { } targets)
+        {
+            int targetBase = 1 + BuildPicked.MostPasses;
+            for (int k = 0; k < targets.Length; k++)
+                values[targetBase + k] = targets[k] == BuildDraw.Frame ? Run.Frame : (uint)targets[k];
+            if (picked.Depth >= 0)
+                values[targetBase + DrawOutput.Most] = (uint)picked.Depth;
+        }
+        return new Run(picked.Passes[0], 1, uint.MaxValue, values, Picked: true);
     }
 
-    /// <summary>A draw's colour targets in order, <see cref="Run.None"/> past its last.</summary>
+    /// <summary>A draw's colour targets in order, <see cref="Run.None"/> past its last, and optional depth target at <see cref="DrawOutput.Most"/>.</summary>
     private static RunValues Targets(BuildDraw draw)
     {
-        Span<uint> targets = stackalloc uint[draw.Targets.Length];
-        for (int k = 0; k < targets.Length; k++)
-            targets[k] = draw.Targets[k] == BuildDraw.Frame ? Run.Frame : (uint)draw.Targets[k];
-        return RunValues.Of(targets, Run.None);
+        RunValues values = RunValues.Of([], Run.None);
+        for (int k = 0; k < draw.Targets.Length; k++)
+            values[k] = draw.Targets[k] == BuildDraw.Frame ? Run.Frame : (uint)draw.Targets[k];
+        if (draw.Depth >= 0)
+            values[DrawOutput.Most] = (uint)draw.Depth;
+        return values;
     }
 
     private Run Dispatch(BuildCall call, Func<string, BuildValue?> lookup, Func<string, BuildValue?> stack, int count)
@@ -173,7 +193,7 @@ public sealed partial class StackBuild
             at = call.Index;
         }
 
-        if (pass.Pixels is not null)
+        if (pass.Pixels is not null || pass.Indirect)
             return new Run(call.Pass, 0, 0, RunValues.Of(args));
         uint over = 0, groups;
         if (pass.Over is { } elements)

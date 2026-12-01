@@ -56,7 +56,6 @@ internal sealed class CanvasRenderer : IDisposable
     private readonly PrimitivePool _pool;
     private readonly PlacedPrimitives _placed;
     private readonly GpuArray<CanvasVertex> _vertices;
-    private readonly MaterialStore _materials;
     private readonly GlobalBindings _globals;
     private readonly KeptMeshes _keptMeshes;
     private readonly ResidentTrees _residents;
@@ -64,16 +63,11 @@ internal sealed class CanvasRenderer : IDisposable
     /// <summary>The themes' paints, which every recorded role resolves against in the canvas stack's expand; made again on a restyle.</summary>
     private static Vector4[] _paints = UiPaint.Table();
     private static int _paintsVersion = UiThemes.Version;
-    private readonly GridCutter _grids;
     private readonly CanvasCollect _collect;
     private readonly StepBuilder _builder;
     private readonly MaterialViews _views;
     private readonly GraphRunner _graphs;
     private readonly FinishedFrames _finished;
-    private readonly ExitDraws _exits;
-    private readonly CopiesPipelines _copiesPipelines;
-    private readonly CopiedMeshes _copiedMeshes;
-    private readonly CopyDraws _copies;
     private readonly CanvasStack _canvas;
     private readonly DrawPass _draw;
 
@@ -84,31 +78,25 @@ internal sealed class CanvasRenderer : IDisposable
         _tree = tree;
         _targets = new FrameTargets(device, format, width, height);
         Pipelines = new CanvasPipelines(device, format) { DepthFormat = _targets.DepthFormat, MainSamples = _targets.Samples };
-        Particles = new CanvasParticles(device, tree, format) { DepthFormat = _targets.DepthFormat };
+        Particles = new CanvasParticles(tree);
         _pool = new PrimitivePool();
         _placed = new PlacedPrimitives();
         _vertices = new GpuArray<CanvasVertex>(device, "canvas vertices", BufferUsageFlags.Vertex);
 
-        _materials = new MaterialStore(_cache);
         _globals = new GlobalBindings(device, _cache);
         _keptMeshes = new KeptMeshes(device, _cache);
         _residents = new ResidentTrees(tree, _cache);
         tree.Unmounted += _residents.Drop;
-        Pipelines.Forgotten += _materials.Forget;
 
-        _grids = new GridCutter(device, _frame.Steps);
         _collect = new CanvasCollect(tree, _residents, _targets.FullClip);
-        _copiesPipelines = new CopiesPipelines(device, format, _targets.DepthFormat);
-        _copiedMeshes = new CopiedMeshes(device, _cache);
-        _builder = new StepBuilder(_frame, Pipelines, _pool, _placed, _residents, _keptMeshes, _grids,
-            new CopySteps(_frame, Pipelines, _copiesPipelines, _copiedMeshes));
+        _builder = new StepBuilder(_frame, Pipelines, _pool, _placed, _residents, _keptMeshes,
+            new CopyGraphSteps(_frame, Pipelines));
         _views = new MaterialViews(device, _targets, tree);
         _finished = new FinishedFrames(device);
-        _graphs = new GraphRunner(device, _frame, _targets, Pipelines, _materials, _globals, _views);
-        _exits = new ExitDraws(device, _targets, Pipelines, Textures, Particles, _materials, _globals, _grids, _vertices);
-        _copies = new CopyDraws(device, _frame, _targets, Pipelines, _copiesPipelines, _globals, _exits);
-        _canvas = new CanvasStack(_graphs, Pipelines);
-        _draw = new DrawPass(_frame, _targets, Pipelines, _canvas, _pool, Textures, Particles, _graphs, _exits, _copies);
+        _graphs = new GraphRunner(device, _cache, _targets, Pipelines, _globals, _views, Textures, _vertices);
+        Pipelines.Forgotten += _graphs.Forget;
+        _canvas = new CanvasStack(_graphs);
+        _draw = new DrawPass(_frame, _targets, Pipelines, _canvas, _pool, Textures, _graphs, new ScreenMipStack(_graphs, _targets));
     }
 
     /// <summary>Textures the game can draw by id, minted from the tree so they never clash with items.</summary>
@@ -120,10 +108,7 @@ internal sealed class CanvasRenderer : IDisposable
     /// Why the material's graph can't run with its values this frame (a loop that won't end), or can't share one of its
     /// <c>[Shared]</c> images; null when it runs as written.
     /// </summary>
-    public string? GraphProblem(CanvasMaterial material) =>
-        _materials.Find(material) is { IsNull: false } entity && entity.TryGetComponent(out LoweredGraph lowered)
-            ? lowered.Plan.Problem ?? _graphs.SharedProblem(lowered.Effect)
-            : null;
+    public string? GraphProblem(CanvasMaterial material) => _graphs.Problem(material);
 
     public CanvasParticles Particles { get; }
 
@@ -208,7 +193,12 @@ internal sealed class CanvasRenderer : IDisposable
     {
         long lap = HostFramePhases.Now;
         _finished.Poll();
-        _graphs.ReadReports(_finished.Newest);
+        _graphs.DrainReports(_finished.Newest, static (material, name, bytes, frame) =>
+        {
+            material.Reports.Write(name, bytes, frame);
+            if (name == GpuLaps.List)
+                GpuLaps.Read(material.Shader, bytes, frame);
+        });
         _residents.BeginFrame(_canvas.Material);
         _frame.Jobs.Clear();
         foreach ((CanvasItem root, Texture offscreen) in _offscreen)
@@ -231,16 +221,14 @@ internal sealed class CanvasRenderer : IDisposable
         {
             Upload(commands);
             _keptMeshes.Upload(commands, _frame.Number);
-            _copiedMeshes.Upload(commands, _frame.Number);
         }
 
         // The frame's clocks, for the canvas stack's passes as for every graph's.
         _frame.Dt = float.IsNaN(_lastTime) ? 0f : Math.Clamp(time - _lastTime, 0f, 0.1f);
         _frame.Time = time;
         _lastTime = time;
-        _graphs.Begin();
-        using (commands.Scope("cut grids"))
-            _grids.Cut(commands);
+        HostFills.Prepare(_frame.Steps, Pipelines);
+        _graphs.Begin(new GraphFrameIn(_frame.Number, _frame.Time, _frame.Dt, _frame.Steps.Count));
         using (commands.Scope("upload globals"))
             _globals.Upload(commands);
         using (commands.Scope("canvas stack"))
@@ -252,14 +240,15 @@ internal sealed class CanvasRenderer : IDisposable
         // The views draw first, their own preludes before them, so every other graph's nodes may read them.
         int viewSteps = views == 0 ? 0 : _frame.Jobs[views - 1].FirstStep + _frame.Jobs[views - 1].StepCount;
         using (commands.Scope("shader graphs"))
-            _graphs.Prelude(commands, 0, viewSteps);
+            _graphs.Prelude(commands, _frame.Steps, 0, viewSteps);
         using (commands.Scope("particles step"))
-            Particles.Step(commands, _frame.Dt);
+            Particles.Step(commands, _graphs, _frame.Dt);
         for (int j = 0; j < views; j++)
             using (commands.Scope("view target"))
                 _draw.Draw(commands, _frame.Jobs[j], time, msaa: false);
         using (commands.Scope("shader graphs"))
-            _graphs.Prelude(commands, viewSteps, _frame.Steps.Count);
+            _graphs.Prelude(commands, _frame.Steps, viewSteps, _frame.Steps.Count);
+        _graphs.DrainUploaded(static material => material.Lists.ClearWrites());
         phases?.Lap(HostFramePhases.Phase.ShaderStates, ref lap);
 
         for (int j = views; j < _frame.Jobs.Count; j++)
@@ -280,24 +269,18 @@ internal sealed class CanvasRenderer : IDisposable
     {
         CopyPass copy = commands.BeginCopyPass();
         _vertices.Upload(copy, CollectionsMarshal.AsSpan(_frame.Vertices));
-        _copies.Upload(copy);
         commands.EndCopyPass(copy);
     }
 
     public void Dispose()
     {
         _keptMeshes.Dispose();
-        _copiedMeshes.Dispose();
-        _copies.Dispose();
-        _copiesPipelines.Dispose();
         Pipelines.Dispose();
         Particles.Dispose();
         _targets.Dispose();
-        _materials.Dispose();
         _graphs.Dispose();
         _views.Dispose();
         _vertices.Dispose();
-        _grids.Dispose();
         _globals.Dispose();
     }
 

@@ -85,8 +85,8 @@ public static class ColourProbes
         string code = BuildText.Blank(source);
         foreach ((BuildPass draw, _, long copies) in ProbeNodes.Probed(build))
         {
-            (_, _, string shade, DrawOutput[] outputs) = draw.Draw!.Value;
-            if (outputs is not [{ Field: null }] || lanes.Exists(had => had.Function == shade) || next >= ProbeNodes.Lanes)
+            (_, _, string? shade, DrawOutput[] outputs) = draw.Draw!.Value;
+            if (shade is null || outputs is not [{ Field: null }] || lanes.Exists(had => had.Function == shade) || next >= ProbeNodes.Lanes)
                 continue;
             Match at = Regex.Match(code, $@"\b\w+\s+{Regex.Escape(shade)}\s*\(([^)]*)\)");
             if (!at.Success || ShadeSignature.Arguments("float4 shade(" + at.Groups[1].Value + ")", out _) is not { } arguments)

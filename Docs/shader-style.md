@@ -4,8 +4,8 @@ The house style for Xanadu shaders (level shader slots, the shader tool, the
 shader editor, shipped effects). Each rule has an id so the shader editor can
 show it as a warning later and a level can say which ones it ignores.
 
-**Status:** XS002 to XS009 are checked (XS010 is style, not checked yet): the shader editor shows them as warnings
-(`Slang/SlangLint.cs`, the shape-cost rules in `Slang/SlangLint.Cost.cs`). The rest are collected here as they come
+**Status:** XS002 to XS009 and XS011 are checked (XS010 is style, not checked yet): the shader editor shows them as warnings
+(`Slang/SlangLint.cs`, the shape-cost rules in `Slang/SlangLint.Cost.cs`, and mesh-split detection in `Slang/SlangMeshSplit.cs`). The rest are collected here as they come
 up, for the editor to check when that is wanted.
 
 Each rule says what it flags, why, how to fix it, and how hard it complains:
@@ -234,3 +234,16 @@ turned copy, so it chains. A pair carries both (`saturateBy` / `saturatedBy`, `s
 **Fix** Rename to the form that matches what it does. Generated hooks (`probeClip`, `probeKey`) are
 not names a reader calls and are left out. The shape joins (`or`, `and`, `minus`, `melted…`) read as
 operators and return a new shape.
+
+## XS011 · Localized light or SDF layers run on every pixel (warning) · checked
+
+**Flags** a `shade(...)` effect without a `graph()` that accumulates multiple localized `beams.*` / `flare.*` light
+layers (or a multi-beam preset like `beams.stageShow` / `beams.fan`), or paints multiple localized SDF shapes via
+`c.paint(...)`, whose combined per-pixel cost exceeds the split threshold.
+
+**Why** Every pixel of the quad evaluates every spotlight, laser, plasma arc, flare, and SDF shape even where each piece
+covers only a small fraction of the screen.
+
+**Fix** Apply the quick fix ("split into N meshes") to rewrite `shade(...)` into tight `[Draw(..., blend: ...)]`
+bounding meshes (oriented quads for segments, trapezoid wedges for cones, axis-aligned or rotated boxes for flares and
+SDF shapes) drawn directly onto `frame` or through an HDR `Image<float4>` + composite draw.

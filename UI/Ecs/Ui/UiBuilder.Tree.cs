@@ -163,7 +163,7 @@ public sealed partial class UiBuilder
             IndentGuides(row.Depth, state);
 
         Entity disclosure = row.HasChildren
-            ? Button("", new Vector2(DisclosureWidth, state.RowHeight), UiRole.Secondary, fontSize: DisclosureFontSize)
+            ? Button("▾", new Vector2(DisclosureWidth, state.RowHeight), UiRole.Secondary, fontSize: DisclosureFontSize)
             : RectEntity(Vector2.Zero, new Vector2(DisclosureWidth, state.RowHeight), new Color(0, 0, 0, 0));
         UiTreeBadge[] badges = row.Item.Badges ?? [];
         Entity label = Button(
@@ -231,17 +231,9 @@ public sealed partial class UiBuilder
     /// </summary>
     private void IndentGuides(int depth, in UiTree state)
     {
-        var clear = new Color(0, 0, 0, 0);
         float offset = Math.Min(MathF.Floor(DisclosureWidth / 2f), state.Indent - GuideWidth);
-        var line = new Vector2(GuideWidth, state.RowHeight + TreeSpacing);
-        RectEntity(Vector2.Zero, new Vector2(offset, state.RowHeight), clear);
-        for (int level = 0; level < depth; level++)
-        {
-            RectEntity(Vector2.Zero, line, UiRole.Edge);
-            float after = level < depth - 1 ? state.Indent - GuideWidth : state.Indent - offset - GuideWidth;
-            if (after > 0)
-                RectEntity(Vector2.Zero, new Vector2(after, state.RowHeight), clear);
-        }
+        Entity guide = RectEntity(Vector2.Zero, new Vector2(depth * state.Indent, state.RowHeight), new Color(0, 0, 0, 0));
+        guide.AddComponent(new VerticalRules(depth, offset, state.Indent, GuideWidth, state.RowHeight + TreeSpacing, UiRole.Edge));
     }
 
     private const float GuideWidth = 1f;

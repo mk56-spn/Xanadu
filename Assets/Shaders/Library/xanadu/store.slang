@@ -60,6 +60,8 @@ public typealias Stored<T> = List<T>;
 
 /// A picture the graph keeps, a T at each pixel: Image<float4> name;.
 public typealias Image<T : ITexelElement> = RWTexture2D<T>;
+public typealias Image3D<T : ITexelElement> = RWTexture3D<T>;
+public typealias ImageArray<T : ITexelElement> = RWTexture2DArray<T>;
 
 // Counting in a List<uint>: free functions, as a pointer takes no methods. A Stored<uint> counts by
 // InterlockedAdd(name, by, before), its plain name being its one number.
@@ -417,21 +419,34 @@ public struct Pool<T>
 public struct Commands
 {
     public uint n;
-    [Size(4 + n * 4)] List<uint> words;       // how many run, three spare, then each { pass, x, y, z }
+    [Size(4 + n * 8)] List<uint> words;       // how many run, three spare, then each 8-uint command (32 bytes)
 
     /// The most commands it holds.
     public property uint capacity => n;
 
-    /// Command k: pass (its place in run's list) over groups. Past the capacity it is dropped.
+    /// Command k: pass (its place in run's list) over compute or mesh workgroups. Past the capacity it is dropped.
     public void set(uint k, uint pass, uint3 groups)
     {
         if (k >= n)
             return;
-        uint at = 4 + k * 4;
+        uint at = 4 + k * 8;
         words[at] = pass;
         words[at + 1] = groups.x;
         words[at + 2] = groups.y;
         words[at + 3] = groups.z;
+    }
+
+    /// Command k: draw pass (its place in run's list) with vertex/instance counts. Past the capacity it is dropped.
+    public void draw(uint k, uint pass, uint vertices, uint instances = 1, uint firstVertex = 0, uint firstInstance = 0)
+    {
+        if (k >= n)
+            return;
+        uint at = 4 + k * 8;
+        words[at] = pass;
+        words[at + 1] = vertices;
+        words[at + 2] = instances;
+        words[at + 3] = firstVertex;
+        words[at + 4] = firstInstance;
     }
 
     /// How many of the commands run, from the first; at most the capacity.

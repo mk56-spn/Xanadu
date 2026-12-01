@@ -1,34 +1,8 @@
 # Shader DSL and library audit (2026-11-27)
 
-**Decided 2026-11-27:**
-- Done: `[Instance]` (with `ShaderSourceUniforms`; per-item values are copies), `xanadu.tween` (with `TweenPool`'s GPU
-  upload), `Lab/zz_knot_test`, and the stale `[Draws]` text (docs, `stage.slang`, the XS008/XS009 lint test).
-- Done: defaults. `[Pass(over: n)]` is 64 threads, `[Pixels]` / `[Pixels(over: x)]` 8 × 8 tiles, `[Draw(shade: f)]` one
-  cell, `[MeshDraw(shade: f)]` 128 corners and triangles; `counts: pool` reads a mesh pool page (17 `parts()` gone).
-- Done 2026-11-28: slice 4, `Meshes` ships `restart` and `bounds` as block passes (`pool.restart()`, `pool.bounds()`).
-- Done 2026-11-28: slice 5's `mesh` part. `space` (turns, `Placement3`, `Camera`, `SurfacePoint`, `lights.`), `surfaces`,
-  `bends` and `mesh` (pool, mesh draws, shapes). `lights` went to `space`, not `light`: `march` needs it and `light` imports `mesh`.
-- Done 2026-11-28: slice 5's `shape` part. `shape` (what a shape is and can do: placement, anchors, `sdf.`, joins and
-  changes, `Measured`), `prims` (`Circle` .. `Egg`) and `lines` (`Outline`, `Polyline`, `Arrow`, `Digits`); `scene` keeps solids and recording,
-  `shooting` shoots it, both in the `scene.` namespace (Slang merges a namespace across modules).
-- Done 2026-11-28: slice 6. `colours` (the named colours), `tonemap` in `filter`, `shadows` (the casters; `IShadows`
-  stays in `light`), `attributes` (re-exported by `stage`). Not done: `stage`'s compute side, which reads `ItemInput`,
-  `frame` and `Canvas`, so it can't be re-exported by `stage`, and nine code generators import `stage` alone.
-- Done 2026-11-28: slice 7, `Counter` is gone (`Stored<uint>`, which `copies:` and `[Copies]` take), and `swarm`,
-  `klein_swarm`, `raymarch_tiled` keep `Stored` values. `[Kept]` stays: it is written only where something lands,
-  while a `[History]` pair rewrites every pixel each frame and holds two images.
-- Done 2026-11-28: slice 8's `slot`: `inGrid(k, cells, apart)` in `space`. The tours' `remake` / `kept` / `live`
-  stay: stacks share no include, and tour code doesn't belong in the library.
-- Done 2026-11-28: slice 9. `particles.lived`, `rotation3`; labs call `lights.rim` / `lights.diffuse` (already there).
-- Done 2026-11-28: slice 10. A draw with `blend:` never writes depth; `[Translucent]` is `deform`'s alone.
-- Done 2026-11-28: slice 11. `MeshPart.at(uv)` is `place(uv)`, `bvh.IVisit.leaf` is `reach`; the tense rule is
-  `shader-style.md` XS010. Open: whether the shape joins (`and`, `minus`) keep operator names.
-- Waiting on the user: slice 12 (block language) and 13 (pruning vocabulary).
-- Keep: named colours (for beginners), `[Precise]` / `[Compact]` (a cheap format knob, nobody needs it yet).
-
-
 Read-only audit of the stack DSL (`Slang/`, `Rendering/`) and the Slang library
 (`Assets/Shaders/Library`). Nothing is shipped, so every row may be deleted, merged or renamed.
+Slices 1–12 are done; only the open items in §4 remain.
 
 How the numbers were made:
 
@@ -317,44 +291,12 @@ Passes that predate `Commands`: the 12 `[Pass(1, over: 1)]` one-thread passes (`
 
 ---
 
-## 4. `shader-gaps.md` staleness
+## 4. Still open
 
-| Row | Status | Move to Fixed as |
-|---|---|---|
-| "No 3D: distances, a camera ray, a field's normal, a march loop" (proposed `xanadu.space`) | **fixed**: `xanadu.march` (`Ray`, `Ball`, `Camera.ray`, `Hit`), `xanadu.mesh` (surfaces, `Camera`), `xanadu.scene` (solids, `shoot`), `xanadu.light`. No module is named `space`; the proposal text is dead | "3D from `march` / `mesh` / `scene` (2026-11-21 to 27)" |
-| "Particles from the grid: no cell can fly off on its own" (proposed unshared quads) | **fixed**: `pool.list(CornerList, …)` builds any triangle list, `[MeshDraw]` with `task:` amplifies (`Lab/grass_field` grows blades from patches, `Lab/task_shader`), `[Draw(1, 1, copies:)]` instances quads | "`CornerList`, `[MeshDraw]` + `task:`" |
-| "Mouse button state (`iMouse.z`)" | **still open**: `mouse` is a host uniform; no button state in `Library/` or `Slang/` | stays |
-
-Other things to record:
-
-- The file only holds gaps found by shadertoy ports (11-21). It has no row for the DSL itself since graphs,
-  blocks and device passes arrived. Add a **language** kind: this audit's 3.2.
-- Stale claims in other docs found while reading: `shader-style.md` XS008/XS009 and `stage.slang:138` talk about a
-  `[Draws]` buffer; `mesh.slang:1257` comments `[Draw(64, 1, shade: look, copies: pool)]` for what is now a
-  `[MeshDraw]`.
-
----
-
-## 5. Proposed slices
-
-Ordered by payoff over cost. Each is small and ends with a build plus one shot of a touched lab; run the Slang
-suite only when the compiler changes.
-
-| # | Slice | Changes | Files | Risk |
-|---|---|---|---|---|
-| 1 | **Pool draw boilerplate.** Optional `[MeshDraw]` sizes (default 128, 128) and a default `counts:` for a `copies:` pool | compiler defaults; delete 22 `parts()` lines | `Slang/BuildPasses.cs`, 15 stacks (`Lab/meshes`, `culled_meshes`, `flat_meshes`, `lod_meshes`, `scene_room`, the four `Learn/tour_mesh*`, `beat_tunnel`, `ocean`, `planet`, `fold_on_beat`) | low; `BlockTests` |
-| 2 | **Optional tile and thread counts.** `[Pixels]`, `[Pixels(over: img)]`; `[Pass(over: n)]` defaults to 64 threads; `[Draw(shade:, copies:)]` defaults to `(1, 1)` | parser defaults; the long forms still parse | `BuildPasses.cs`; 25 `[Pixels]`, 62 `over:` passes, 11 `[Draw(1, 1, …)]` | low |
-| 3 | **Prune dead.** Delete `tween.slang`, `Lab/zz_knot_test`, `new_shader`, `[Precise]`/`[Compact]` from the grammar, the `[Instance]` reader if no level uses it, the `[Draws]` text | | `Library/xanadu/tween.slang`, `Texels.cs`, `ShaderSourceUniforms.cs`, `Docs/shader-style.md`, `stage.slang` | low |
-| 4 | **Block passes in `Meshes`.** Add `[Pass] restart`, `bounds`; stacks call `pool.restart()`, `pool.bounds()` | library only (the language allows it) | `mesh.slang`, `culled_meshes`, `lod_meshes` | low |
-| 5 | **Split the three giants** with re-exports so no stack changes: `shape` (4 files), `mesh` (+ `space`, `bends`), `scene` (3) | move text; `xanadu.slang` re-exports | `Library/xanadu/{shape,mesh,scene}.slang`, `xanadu.slang`; module lists in `SlangModules.cs` and completion hints if they name files | medium: `march` imports `mesh` for `Camera`, doc line references |
-| 6 | **Split `light`, `colour`, `stage`**: `light.shadows`, `colour.names` + `tonemap`, `stage.compute` | same | `light.slang`, `colour.slang`, `stage.slang` | low |
-| 7 | **Persistence words.** Try `[History]` for `Lab/trails`; if it works delete `[Kept]`. `Counter` into `Stored<uint>`. Convert `swarm`, `klein_swarm`, `raymarch_tiled` one-element lists to `Stored` | | `BuildDeclarations.cs`, `ImageDeclarations.cs`, `Lab/trails`, `Lab/particles`, `Lab/copies`, 3 stacks | medium: `trails` must match by eye |
-| 8 | **Tour kit** for the four `Learn/tour_mesh*`: `remake`, `slot`, `kept`/`live` once; `layout.grid` | | `Learn/tour_mesh*`, `planet`, `ocean`, `meshes` | low |
-| 9 | **Library helpers** stacks hand-wrote: `particles.lived`, `lights.rim`, `Lighting.diffuse`, `space.rotation3`, `Camera` pitch | add; stacks call them | `particles`, `light`, `mesh`, `march`, 6 labs | low |
-| 10 | **Merge `[Translucent]`/`[Opaque]`** into a depth default from `blend:` | `BuildPasses.cs` (`Opaque`/`Translucent` checks) | `Engine/canvas/draws.slang`, `bvh_march/sparks` | low |
-| 11 | **Tense and naming**: `shiftHue`/`saturateBy`, shape joins; write the tense rule into `shader-style.md` | renames with `SlangRename` | `colour.slang`, `shape.slang`, tests | low |
-| 12 | **Language: block passes on many blocks, from schedules, generic; blocks holding blocks.** Unblocks `Pool<T>` passes, `bvh` and `sort` as blocks, then `Slots`/`Gathered` as library blocks (delete `BundleKinds`) | compiler | `BuildBlocks.cs`, `StackBuild.cs`, `StackLibrary.cs`, `BuildBundle.cs` | high; the biggest simplification, last because it needs design first |
-| 13 | **Prune unused vocabulary** once it is decided what the completion list is for: gradients, particle moves, `ShadowMap`, `dither` | delete | per 2.2 | low, a taste call: ask first |
+- **Prune unused vocabulary** (was slice 13): once it is decided what the completion list is for, prune unused gradients,
+  particle moves, `ShadowMap`, `dither` (per §2.2).
+- **Shape join operator names**: whether `and`, `minus` keep operator names.
+- **`stage`'s compute side**: still reads `ItemInput`, `frame` and `Canvas`, so it wasn't split out of `stage`.
 
 Not proposed: merging `[Draw]` and `[MeshDraw]` (different pipelines; `Draw(1, 1)` quads are cheap instancing), and
 removing `[Grid]` (presets and XS008/XS009 depend on it).

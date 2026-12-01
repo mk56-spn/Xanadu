@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using Xanadu.Ui.Systems.Canvas;
 
 namespace Xanadu.Labs.Experiments.Chess;
@@ -40,8 +39,8 @@ internal readonly struct ChessReport
 
     public static ChessReport Read(CanvasMaterial material)
     {
-        uint[] game = material.Reports.TryGetValue("game", out byte[]? g) ? MemoryMarshal.Cast<byte, uint>(g).ToArray() : [];
-        uint[] legal = material.Reports.TryGetValue("legal", out byte[]? l) ? MemoryMarshal.Cast<byte, uint>(l).ToArray() : [];
+        uint[] game = material.Reports.TryGet<uint>("game", out ReadOnlySpan<uint> g) ? g.ToArray() : [];
+        uint[] legal = material.Reports.TryGet<uint>("legal", out ReadOnlySpan<uint> l) ? l.ToArray() : [];
         return new ChessReport(game, legal);
     }
 

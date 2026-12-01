@@ -13,13 +13,11 @@ public sealed partial class UiTreeOverlaySystem
 {
     private const float PanelWidth = 560;
     private const float RowHeight = 22;
-    private const float ArrowWidth = 22;
     private const float SizeWidth = 90;
     private const float Indent = 14;
     private const float InspectorHeight = 300;
     private const float PropNameWidth = 150;
     private const float HintGap = 18;
-    private const int RowType = UiType.Small;
 
     private static readonly Flex Fill = new(Grow: 1, Cross: Cross.Stretch);
 
@@ -30,7 +28,8 @@ public sealed partial class UiTreeOverlaySystem
     private Button _all = null!;
     private Field _search = null!;
     private Label _path = null!;
-    private PooledList _list = null!;
+    private UiNode _scroll;
+    private UiNode _tree;
     private Label _foot = null!;
     private Label _inspectTitle = null!;
     private PooledList _propList = null!;
@@ -39,7 +38,7 @@ public sealed partial class UiTreeOverlaySystem
 
     private void Open(EntityStore store)
     {
-        UiNode ui = UiNode.Layer(store, default, UiLayers.DebugUiTree, _visuals, UiStage.Full);
+        UiNode ui = UiNode.Layer(store, default, UiLayers.DebugUiTree, _visuals, UiStage.Full).Theme(UiThemes.Debug);
         _layer = ui.Entity;
         _layer.AddTag<DebugUi>();
 
@@ -51,8 +50,15 @@ public sealed partial class UiTreeOverlaySystem
 
         Vector2 stage = UiStage.Full.Size;
         float height = stage.Y - Space.Lg * 2;
+        float treeWidth = PanelWidth - Space.Sm * 2;
+        var tree = new Tree(treeWidth, RowHeight, Indent, cellWidths: [SizeWidth], stretch: true);
+        var scroll = new Scroll(grow: 1, stretch: true)
+        {
+            new Column(cross: Cross.Stretch) { tree },
+        };
+
         ui.Add(new Column(gap: Space.Xs, pad: Space.Sm, cross: Cross.Stretch, tone: Tone.Solid,
-            style: n => n.Input().Box(new Rect2(stage.X - Space.Lg - PanelWidth, Space.Lg, PanelWidth, height)))
+            style: n => n.Border(UiRole.Edge).Input().Box(new Rect2(stage.X - Space.Lg - PanelWidth, Space.Lg, PanelWidth, height)))
         {
             new Row(gap: Space.Sm, cross: Cross.Center)
             {
@@ -80,23 +86,7 @@ public sealed partial class UiTreeOverlaySystem
                     tip: "type to list only the rows whose name has it, anywhere under the root")),
             },
             (_path = new Label("", UiType.Caption, ink: Ink.Dim, fit: true)),
-            (_list = new PooledList(RowHeight, 0, changed: FillRows, grow: 1)
-            {
-                Row = _ =>
-                {
-                    var indent = new Box(width: 1, stretch: true);
-                    var arrow = new Button("", RowType, tone: Tone.Quiet, cmd: Cmd(UiTreeCommand.Toggle, _rowParts.Count),
-                        width: ArrowWidth, stretch: true);
-                    var name = new Button("", RowType, tone: Tone.Quiet, cmd: Cmd(UiTreeCommand.Inspect, _rowParts.Count),
-                        grow: 1, stretch: true)
-                    {
-                        Style = n => n.Align(TextAlign.Left).Fit(),
-                    };
-                    var size = new Label("", UiType.Caption, ink: Ink.Dim, align: Align.Right, width: SizeWidth, stretch: true);
-                    _rowParts.Add(new RowParts(indent, arrow, name, size));
-                    return [indent, arrow, name, size];
-                },
-            }),
+            scroll,
             (_foot = new Label("", UiType.Caption, ink: Ink.Dim)),
             new Box(height: Border.Thin, tone: Tone.Quiet),
             (_inspectTitle = new Label("", UiType.Small, ink: Ink.Accent, fit: true)),
@@ -111,6 +101,10 @@ public sealed partial class UiTreeOverlaySystem
                 },
             }),
         });
+
+        _scroll = scroll.Node;
+        _tree = tree.Node;
+        _tree.Entity.OnSelected(SelectById);
 
         ui.Add(_hint = new Column(pad: Space.Xs, tone: Tone.Backing, free: true, hidden: true)
         {
@@ -153,7 +147,4 @@ public sealed partial class UiTreeOverlaySystem
         float y = at.Y + HintGap + size.Y > stage.Y ? at.Y - HintGap - size.Y : at.Y + HintGap;
         _hint.Node.At(new Vector2(x, y) + size / 2);
     }
-
-    /// <summary>A pooled tree row's parts, by pooled index.</summary>
-    private readonly record struct RowParts(Box Indent, Button Arrow, Button Name, Label Size);
 }
