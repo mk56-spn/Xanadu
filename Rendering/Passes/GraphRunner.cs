@@ -117,7 +117,7 @@ internal sealed class GraphRunner : IDisposable
             if (kept is not null && effect.Compiled.Build!.Shape.CachesBuffers && _resources.Stale(material, Stamp(material)))
                 _staleBuffers.Add(material);
             bool item = step.Kind == StepKind.Effect;
-            using GpuScope stackScope = plan.Nodes.Count > 0 ? commands.Scope(GpuTimes.StackScope(material.Shader)) : default;
+            using GpuScope stackScope = plan.Nodes.Count > 0 ? commands.Scope(GpuTimes.StackScope(material.Shader), whole: true) : default;
             foreach (GraphNode node in Running(material, effect, plan))
             {
                 // A draw counted on the GPU takes its count once a frame, wherever it draws, after the passes before it.
@@ -149,7 +149,7 @@ internal sealed class GraphRunner : IDisposable
         GraphResources.Turn(kept, build);
         if (kept.Reports is not null)
             _reporting.Add(material);
-        using (commands.Scope(GpuTimes.StackScope(material.Shader)))
+        using (commands.Scope(GpuTimes.StackScope(material.Shader), whole: true))
         {
             IReadOnlyList<GraphNode> nodes = Running(material, effect, plan);
             _compute.Hosted(commands, effect, kept, nodes, material, Dt(material), Time(material));
@@ -171,7 +171,7 @@ internal sealed class GraphRunner : IDisposable
         ItemSet set = _images.Take(commands, effect, default, 0, box, null, 0);
         var rest = new RestFrame(Vector2.Zero, new Vector2(_targets.Width, 0), new Vector2(0, _targets.Height));
         var step = new Step(StepKind.Effect, 0, 0, Material: material);
-        using (commands.Scope(GpuTimes.StackScope(material.Shader)))
+        using (commands.Scope(GpuTimes.StackScope(material.Shader), whole: true))
             foreach (GraphNode node in Running(material, effect, plan))
                 if (node.Kind == NodeKind.Pixels)
                     _compute.Pixels(commands, effect, kept, set, rest, node.Call, step, Dt(material), Time(material));
@@ -222,7 +222,7 @@ internal sealed class GraphRunner : IDisposable
     {
         GraphPlan plan = Plan(step.Material, effect);
         BuildBuffers? kept = null;
-        using GpuScope stackScope = step.Material is { } mat ? commands.Scope(GpuTimes.StackScope(mat.Shader)) : default;
+        using GpuScope stackScope = step.Material is { } mat ? commands.Scope(GpuTimes.StackScope(mat.Shader), whole: true) : default;
         foreach (GraphNode node in Running(step.Material, effect, plan))
         {
             if (node.Place == NodePlace.MidFrame)

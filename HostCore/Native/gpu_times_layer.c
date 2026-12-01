@@ -19,6 +19,9 @@
 // boundary, and each segment counts for every range open over it. The queries make the
 // GPU wait between ranges, so a counted buffer's times are marked and not to be read.
 //
+// xgt_count(0) stops the counting (the shader IDE's per-pass timing switch, so a stack
+// runs as it would in the game); xgt_count(1) lets it resume.
+//
 // Results are read without waiting, the next time any command buffer begins
 // (SDL only reuses one after its fence), and go into a ring the app drains with
 // xgt_read (HostCore/Rendering/GpuTimes.cs loads this same .so to call it).
@@ -131,6 +134,9 @@ static Device devices[MAX_DEVICES];
 static Slot *slots[MAX_SLOTS];
 static XgtRange ring[RING];
 static uint64_t ring_written, ring_read, serials;
+
+/// Whether invocations may be counted at all; the app turns it off with xgt_count.
+static volatile int count_allowed = 1;
 
 static Instance *find_instance(Key key)
 {
@@ -337,7 +343,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL BeginCommandBuffer(VkCommandBuffer buffer,
         slot->counting = 0;
         device->cmd_reset_query_pool(buffer, slot->pool, 0, MAX_RANGES * 2);
         // Frames, uploads and the rest each begin buffers, so the step is prime to any small cycle of them.
-        slot->counted = slot->counts && serials % (COUNT_EVERY - 1) == 0;
+        slot->counted = count_allowed && slot->counts && serials % (COUNT_EVERY - 1) == 0;
         if (slot->counted)
             device->cmd_reset_query_pool(buffer, slot->counts, 0, MAX_SEGMENTS);
         open_range(slot, "(command buffer)");
@@ -621,6 +627,12 @@ EXPORT int xgt_read(XgtRange *out, int max)
         out[n++] = ring[ring_read++ % RING];
     pthread_mutex_unlock(&lock);
     return n;
+}
+
+/// Lets invocation counting run (on) or stops it (off) from the next command buffer on.
+EXPORT void xgt_count(int on)
+{
+    count_allowed = on != 0;
 }
 
 /// Whether a device is being timed (the layer is in the chain and saw vkCreateDevice).

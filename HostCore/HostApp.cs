@@ -409,7 +409,7 @@ internal abstract class HostApp : Game
         Text.Atlas.Flush();
         _phases.Lap(HostFramePhases.Phase.AtlasFlush, ref _drawLap);
         // "frame" closes before any submit below; GpuTimes counts frames by it.
-        GpuScope frame = commands.Scope(GpuTimes.FrameName(_autopsy?.Number ?? _frameNumber++));
+        GpuScope frame = commands.Scope(GpuTimes.FrameName(_autopsy?.Number ?? _frameNumber++), whole: true);
         using (commands.Scope("offscreen"))
         {
             _slotted.Render(commands);

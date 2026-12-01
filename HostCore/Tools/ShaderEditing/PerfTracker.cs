@@ -18,6 +18,9 @@ internal sealed class PerfTracker : IDisposable
     /// <summary>Slots a second: the history spans <see cref="HistoryLength"/> of them whatever the frame rate.</summary>
     private const long SlotsPerSecond = 60;
 
+    /// <summary>The one row timed while <see cref="GpuTimes.PerPass"/> is off: the stack's scopes, end to end.</summary>
+    public const string WholeStack = "whole stack";
+
     /// <summary>Live measurements for one pass of the open stack.</summary>
     public sealed class PassPerf
     {
@@ -45,6 +48,7 @@ internal sealed class PerfTracker : IDisposable
     private int _frameHead;
     private long _slot = -1;
     private int _samples;
+    private bool _perPass = true;
 
     public bool Pinned { get; private set; }
     public double TotalMs { get; private set; }
@@ -66,16 +70,36 @@ internal sealed class PerfTracker : IDisposable
             _shortPath = GpuTimes.ShortPath(stackPath);
             _stackScope = GpuTimes.StackScope(stackPath);
             _effectScope = "effect " + _shortPath;
-            _passes.Clear();
-            _order.Clear();
-            _pinned.Clear();
-            Pinned = false;
-            _pinnedTotal = 0;
-            TotalMs = 0;
-            _frameHead = 0;
-            _slot = -1;
-            _samples = 0;
+            ResetLocked();
         }
+    }
+
+    /// <summary>Times every pass (the default) or only the whole stack, so it runs as it would in the game.</summary>
+    public void SetPerPass(bool on)
+    {
+        lock (_lock)
+        {
+            if (_perPass == on)
+                return;
+            _perPass = on;
+            GpuTimes.PerPass = on;
+            ResetLocked();
+        }
+    }
+
+    public bool PerPass => _perPass;
+
+    private void ResetLocked()
+    {
+        _passes.Clear();
+        _order.Clear();
+        _pinned.Clear();
+        Pinned = false;
+        _pinnedTotal = 0;
+        TotalMs = 0;
+        _frameHead = 0;
+        _slot = -1;
+        _samples = 0;
     }
 
     /// <summary>Drains newly compiled pipeline statistics from <see cref="DeviceLayer"/>.</summary>
@@ -116,10 +140,19 @@ internal sealed class PerfTracker : IDisposable
                     insideDepth = -1;
                 if (insideDepth < 0)
                 {
-                    if (r.Name == _stackScope || r.Name == _effectScope)
-                        insideDepth = r.Depth;
+                    if (r.Name != _stackScope && r.Name != _effectScope)
+                        continue;
+                    insideDepth = r.Depth;
+                    // Per pass off, only the stack's own scopes are timed: each outermost one adds to the whole.
+                    if (!_perPass)
+                    {
+                        var whole = _frameScratch.GetValueOrDefault(WholeStack);
+                        _frameScratch[WholeStack] = (whole.Ms + r.Ms, whole.Calls + 1, 0, 0);
+                    }
                     continue;
                 }
+                if (!_perPass)
+                    continue;
                 if (r.Depth == insideDepth + 1)
                 {
                     string name = r.Name;

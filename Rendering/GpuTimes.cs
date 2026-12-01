@@ -49,6 +49,7 @@ internal static unsafe class GpuTimes
 
     private static delegate* unmanaged<Range*, int, int> _read;
     private static delegate* unmanaged<int> _active;
+    private static delegate* unmanaged<int, void> _count;
     private static readonly Dictionary<string, Total> Totals = [];
     private static readonly List<string> Order = [];
     private static readonly string[] Names = new string[32];
@@ -90,6 +91,24 @@ internal static unsafe class GpuTimes
     /// <summary>True once the layer is loaded; debug groups are only recorded then.</summary>
     public static bool Enabled { get; private set; }
 
+    /// <summary>
+    /// Whether every scope is timed (the default) or only whole ones: the frame and each stack, opened with
+    /// <c>whole: true</c>. Off, a stack runs as it would in the game, with one pair of timestamps around it instead of a
+    /// pair per pass and no invocation counting, so its total is what it really costs. The shader IDE's PER PASS switch.
+    /// </summary>
+    public static bool PerPass
+    {
+        get => _perPass;
+        set
+        {
+            _perPass = value;
+            if (Enabled)
+                _count(value ? 1 : 0);
+        }
+    }
+
+    private static bool _perPass = true;
+
     /// <summary>The last report printed, for an overlay to show.</summary>
     public static string Report { get; private set; } = "";
 
@@ -116,6 +135,7 @@ internal static unsafe class GpuTimes
         nint handle = NativeLibrary.Load(library);
         _read = (delegate* unmanaged<Range*, int, int>)NativeLibrary.GetExport(handle, "xgt_read");
         _active = (delegate* unmanaged<int>)NativeLibrary.GetExport(handle, "xgt_active");
+        _count = (delegate* unmanaged<int, void>)NativeLibrary.GetExport(handle, "xgt_count");
         Enabled = true;
     }
 
@@ -276,9 +296,9 @@ internal readonly ref struct GpuScope
 {
     private readonly CommandBuffer? _commands;
 
-    public GpuScope(CommandBuffer commands, string name)
+    public GpuScope(CommandBuffer commands, string name, bool whole)
     {
-        if (!GpuTimes.Enabled)
+        if (!GpuTimes.Enabled || !(whole || GpuTimes.PerPass))
             return;
         _commands = commands;
         commands.PushDebugGroup(name);
@@ -289,6 +309,10 @@ internal readonly ref struct GpuScope
 
 internal static class GpuScopes
 {
-    /// <summary><c>using var _ = commands.Scope("bloom");</c> times everything recorded until the scope ends. Open and close it on the same side of a render pass's begin and end.</summary>
-    public static GpuScope Scope(this CommandBuffer commands, string name) => new(commands, name);
+    /// <summary>
+    /// <c>using var _ = commands.Scope("bloom");</c> times everything recorded until the scope ends. Open and close it on
+    /// the same side of a render pass's begin and end. A <paramref name="whole"/> scope (a frame, a stack) stays timed
+    /// when <see cref="GpuTimes.PerPass"/> is off.
+    /// </summary>
+    public static GpuScope Scope(this CommandBuffer commands, string name, bool whole = false) => new(commands, name, whole);
 }

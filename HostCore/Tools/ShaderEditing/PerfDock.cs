@@ -10,7 +10,7 @@ using Xanadu.Ui.Ecs.Ui.Tree;
 namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>Commands on the PERF footer dock.</summary>
-internal enum PerfDockCommand { TogglePin, PickPass }
+internal enum PerfDockCommand { TogglePin, TogglePerPass, PickPass }
 
 /// <summary>
 /// The footer PERF dock: per-pass GPU timings, 10 s GPU-rendered lanes (<see cref="PerfLanesView"/>),
@@ -23,6 +23,9 @@ internal sealed class PerfDock : IDisposable
     /// <summary>From <c>--perf-pin</c>: pins timings once enough samples have arrived (for shots).</summary>
     public static bool StartPin { get; set; }
 
+    /// <summary>From <c>--perf-whole</c>: starts with per-pass timing off, timing only the whole stack.</summary>
+    public static bool StartWhole { get; set; }
+
     /// <summary>Enables silent pipeline-stat capture and invocation counting in the Vulkan layers before device creation.</summary>
     public static void EnableNative()
     {
@@ -32,7 +35,7 @@ internal sealed class PerfDock : IDisposable
             Environment.SetEnvironmentVariable("XANADU_GPU_COUNTS", "1");
     }
 
-    private readonly UiNode _root, _summary, _pinButton, _lanesSlot;
+    private readonly UiNode _root, _summary, _perPassButton, _pinButton, _lanesSlot;
     private UiNode _list;
     private readonly UiNode _none;
     private readonly List<PassRow> _rows = [];
@@ -50,6 +53,9 @@ internal sealed class PerfDock : IDisposable
         UiNode header = _root.Row().Height(PlanRows.RowHeight).Gap(UiMetrics.Space.Sm).Cross(StackCrossAlignment.Center).Stretch();
         header.Text("PERF", UiType.Small).DimText();
         _summary = header.Text("waiting for GPU timings…", UiType.Small).DimText().Grow();
+        _perPassButton = header.Button("PER PASS", UiType.Small).Height(PlanRows.RowHeight).Secondary().Chosen(true)
+            .Tooltip("Time every pass (on) or only the whole stack (off): per-pass timestamps and invocation counts slow the GPU, so off shows what the stack costs in the game")
+            .With(UiCommand.Of(PerfDockCommand.TogglePerPass));
         _pinButton = header.Button("PIN", UiType.Small).Height(PlanRows.RowHeight).Secondary()
             .Tooltip("Pin current per-pass timings to compare edits (green = faster, red = slower)")
             .With(UiCommand.Of(PerfDockCommand.TogglePin));
@@ -79,6 +85,11 @@ internal sealed class PerfDock : IDisposable
             code.UpdatePerfNotes(perf);
             code.Board.ApplyPerf(perf);
         }
+        if (StartWhole)
+        {
+            StartWhole = false;
+            _pendingCommand ??= PerfDockCommand.TogglePerPass;
+        }
         if (StartPin && perf.Samples >= 15)
         {
             StartPin = false;
@@ -92,6 +103,12 @@ internal sealed class PerfDock : IDisposable
             {
                 if (perf.Pinned) perf.Unpin();
                 else perf.Pin();
+                _lastListSignature = "";
+            }
+            else if (cmd == PerfDockCommand.TogglePerPass)
+            {
+                perf.SetPerPass(!perf.PerPass);
+                _perPassButton.Chosen(perf.PerPass);
                 _lastListSignature = "";
             }
             else if (cmd == PerfDockCommand.PickPass && _pendingPass is { } passName)
@@ -109,10 +126,11 @@ internal sealed class PerfDock : IDisposable
 
         List<PerfTracker.PassPerf> passes = perf.Snapshot();
         string clockText = perf.MeanMHz > 0 ? $" · {perf.MeanMHz:0} MHz" : "";
+        string modeText = perf.PerPass ? "" : " · per-pass timing off";
         string pinText = perf.TotalDeltaMs is { } td ? $" · vs pinned: {(td >= 0 ? "+" : "")}{td:0.000} ms" : "";
         _summary.SetText(passes.Count == 0
             ? (GpuTimes.Enabled ? "waiting for stack frames…" : "GPU timing layer inactive")
-            : $"{perf.TotalMs:0.000} ms total{clockText}{pinText}");
+            : $"{perf.TotalMs:0.000} ms total{clockText}{modeText}{pinText}");
         _pinButton.SetText(perf.Pinned ? "UNPIN" : "PIN");
         _pinButton.Chosen(perf.Pinned);
 

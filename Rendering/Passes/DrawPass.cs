@@ -139,7 +139,7 @@ internal sealed class DrawPass(CanvasFrame frame, FrameTargets targets, CanvasPi
                 clocked = false;
             }
 
-            using GpuScope shaded = commands.Scope(Named("effect", step));
+            using GpuScope shaded = commands.Scope(Named("effect", step), whole: true);
             BatchCount += _graphs.DrawExits(commands, pass, step, s, effect, samples, clock, ref clocked);
         }
 

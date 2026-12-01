@@ -81,6 +81,8 @@ foreach (string arg in args)
         Xanadu.Tools.Shaders.FooterDocks.StartOpen = Xanadu.Tools.Shaders.ToolCommand.Output;
     else if (arg == "--perf-pin")
         Xanadu.Host.Tools.ShaderEditing.PerfDock.StartPin = true;
+    else if (arg == "--perf-whole")
+        Xanadu.Host.Tools.ShaderEditing.PerfDock.StartWhole = true;
     else if (arg.StartsWith("--pause=", StringComparison.Ordinal))
         Xanadu.Tools.Shaders.RunStrip.PauseAt = long.Parse(arg["--pause=".Length..]);
     else if (arg.StartsWith("--run-to=", StringComparison.Ordinal))
