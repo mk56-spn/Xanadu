@@ -13,7 +13,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 internal enum PerfDockCommand { TogglePin, PickPass }
 
 /// <summary>
-/// The footer PERF dock: per-pass GPU timings, 600-frame (10 s) GPU-rendered lanes (<see cref="PerfLanesView"/>),
+/// The footer PERF dock: per-pass GPU timings, 10 s GPU-rendered lanes (<see cref="PerfLanesView"/>),
 /// shader invocations, driver pipeline statistics on hover, and pinned before/after comparison.
 /// </summary>
 internal sealed class PerfDock : IDisposable

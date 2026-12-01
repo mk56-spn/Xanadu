@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using Xanadu.Rendering;
 using Xanadu.Ui.Ecs.Ui;
@@ -6,12 +7,16 @@ using Xanadu.Ui.Ecs.Ui;
 namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
-/// Per-pass GPU timings, 600-frame (10 s) history, shader invocations, driver pipeline statistics,
+/// Per-pass GPU timings, a 10 s history in 600 slots of a sixtieth of a second each (by the clock, not by frame: a slot
+/// keeps the slowest frame that landed in it, and one no frame reached repeats the slot before), shader invocations, driver pipeline statistics,
 /// <c>xanadu.cycles</c> lap rates, and pinned-baseline deltas for the open stack in the shader IDE.
 /// </summary>
 internal sealed class PerfTracker : IDisposable
 {
     public const int HistoryLength = 600;
+
+    /// <summary>Slots a second: the history spans <see cref="HistoryLength"/> of them whatever the frame rate.</summary>
+    private const long SlotsPerSecond = 60;
 
     /// <summary>Live measurements for one pass of the open stack.</summary>
     public sealed class PassPerf
@@ -38,6 +43,7 @@ internal sealed class PerfTracker : IDisposable
     private string _stackPath = "", _shortPath = "", _stackScope = "", _effectScope = "";
     private double _pinnedTotal;
     private int _frameHead;
+    private long _slot = -1;
     private int _samples;
 
     public bool Pinned { get; private set; }
@@ -67,6 +73,7 @@ internal sealed class PerfTracker : IDisposable
             _pinnedTotal = 0;
             TotalMs = 0;
             _frameHead = 0;
+            _slot = -1;
             _samples = 0;
         }
     }
@@ -129,7 +136,7 @@ internal sealed class PerfTracker : IDisposable
                 return;
 
             if (!counted)
-                _frameHead = (_frameHead + 1) % HistoryLength;
+                Advance();
 
             double total = 0;
             foreach ((string name, (double ms, int calls, ulong frags, ulong threads)) in _frameScratch)
@@ -150,7 +157,7 @@ internal sealed class PerfTracker : IDisposable
                 pass.Calls = calls;
                 pass.LastMs = ms;
                 pass.SmoothedMs = pass.Samples == 0 ? ms : pass.SmoothedMs * 0.85 + ms * 0.15;
-                pass.History[_frameHead] = (float)ms;
+                pass.History[_frameHead] = MathF.Max(pass.History[_frameHead], (float)ms);
                 pass.WriteHead = _frameHead;
                 pass.Samples++;
             }
@@ -162,6 +169,24 @@ internal sealed class PerfTracker : IDisposable
                 TotalMs = total;
                 _samples++;
             }
+        }
+    }
+
+    /// <summary>
+    /// Moves the head to the slot of now: each slot passed over repeats the one before it, and the new one starts empty
+    /// for this frame's timings.
+    /// </summary>
+    private void Advance()
+    {
+        long slot = Stopwatch.GetTimestamp() / (Stopwatch.Frequency / SlotsPerSecond);
+        int steps = _slot < 0 ? 1 : (int)Math.Min(slot - _slot, HistoryLength);
+        _slot = slot;
+        for (int step = 1; step <= steps; step++)
+        {
+            int previous = _frameHead;
+            _frameHead = (_frameHead + 1) % HistoryLength;
+            foreach (PassPerf pass in _passes.Values)
+                pass.History[_frameHead] = step < steps ? pass.History[previous] : 0;
         }
     }
 

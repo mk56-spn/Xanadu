@@ -1,5 +1,5 @@
 // The shader IDE's PERF lanes (HostCore/Tools/ShaderEditing/PerfLanesView.cs): draws up to 8
-// per-pass GPU timing lanes over the last HISTORY frames (10 s at 60 fps) as filled sparklines.
+// per-pass GPU timing lanes over the last HISTORY sixtieths of a second (10 s, whatever the frame rate) as filled sparklines.
 // HISTORY is PerfTracker.HistoryLength.
 import xanadu;
 

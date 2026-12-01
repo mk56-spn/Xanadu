@@ -7,7 +7,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
 /// GPU-rendered PERF lanes (<c>Assets/Shaders/Editor/perf_lanes</c>): uploads up to 8 passes'
-/// 600-frame (10 s) GPU timing histories to the lanes stack and draws them inside the PERF footer dock.
+/// 10 s GPU timing histories (600 slots, a sixtieth of a second each) to the lanes stack and draws them inside the PERF footer dock.
 /// </summary>
 internal sealed class PerfLanesView : IDisposable
 {
