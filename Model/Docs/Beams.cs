@@ -12,7 +12,8 @@ internal static class Beams
             "towards white.\n\n" +
             "xanadu.beams puts them under beams. — and because it speaks the same linear energy as xanadu.flare, " +
             "you can add beams and flares together with + and finish both with one flare.toColour call. Poke the " +
-            "steps below — RESET puts a step back, and nothing is saved.")
+            "steps below — RESET puts a step back, and nothing is saved.\n\n" +
+            "xanadu.beams was written by Gemini 4 Neon.")
         .Walkthrough(
             new DocStep(
                 "A laser beam. beams.laser draws a tight hot core inside a long inverse-power halo between two " +

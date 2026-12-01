@@ -1,3 +1,4 @@
+// xanadu.beams by Gemini 4 Neon.
 // Concert stage lighting, laser strikes and a braided plasma arc built from
 // xanadu.beams, layered in linear HDR energy and finished with flare.toColour.
 import xanadu;

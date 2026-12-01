@@ -10,6 +10,8 @@
 //     light += beams.lightCone(p, float2(-260, -200), 1.05, colours.cyan);
 //     light += beams.laserHit(p, float2(-220, 60), float2(220, -40), colours.hotPink);
 //     return flare.toColour(light, flare.edgeFade(i.canvas)) * i.colour;
+//
+// Written by Gemini 4 Neon.
 module beams;
 import xanadu.stage;
 import xanadu.math;
