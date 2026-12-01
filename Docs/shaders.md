@@ -1361,11 +1361,14 @@ particles.bounce(position, velocity, -world / 2, world / 2, bool4(true), 0.5, 0.
     leaves the shape without any. Handles assume the shape is measured from the
     preview's centre. What a shape gets comes from the library's
     `/// @handle parameter kind` tags (kinds: radius, size, half, corner, point,
-    angle, width, reach on a shape's constructor; move, turn, scale on `moved`,
-    `rotated`, `scaled`; width and reach on a step's own value, such as
-    `stroked`'s width or `hollowed`'s thickness, a dot out from the shape's
-    right edge), so a new shape gets handles from a tag line. An angle names the
-    way it is measured from: `/// @handle gap angle down` on `Arc`
+    angle, width, reach, ratio, offset, span, count on a shape's constructor;
+    move, turn, scale on `moved`, `rotated`, `scaled`; width and reach on a
+    step's own value, such as `stroked`'s width or `hollowed`'s thickness, a
+    dot out from the shape's right edge; ring and spacing on `repeated` and
+    `tiled`, a dot on a copy), so a new shape gets handles from a tag line. An
+    angle, ratio, offset or span names its way: `/// @handle gap angle down` on
+    `Arc`; a count its least: `/// @handle sides count 3`, shown as a stepper
+    on the preview's strip
     (`Slang/SlangHandleTags.cs`, `SlangShapeChains.cs`, `ShapePlacement.cs`,
     `SlangHandles.cs`, `SlangHandleDrag.cs`, `PreviewHandles.cs`; the grips are
     the UI's `UiGrip`)

@@ -57,7 +57,7 @@ public static class SlangHandles
             int index = IndexOf(chain.Shape, tag.Parameter, parameterNames);
             ChainArgument? argument = index >= 0 && index < chain.Arguments.Count ? chain.Arguments[index] : null;
             // Not written yet: only the next one, which an edit can add at the end.
-            bool missing = argument is null && index == chain.Arguments.Count;
+            bool missing = argument is null && index == chain.Arguments.Count && tag.Kind != HandleKind.Ratio;
             if (argument is null && !missing)
                 continue;
             if (!missing && !argument!.Writable)
@@ -87,11 +87,20 @@ public static class SlangHandles
                 case HandleKind.Width or HandleKind.Reach when hasExtent:
                     Add(0, new Vector2(extent.X + value[0] * Out(tag.Kind), 0));
                     break;
+                case HandleKind.Ratio when hasExtent:
+                    Add(0, tag.Toward * extent.X * value[0]);
+                    break;
+                case HandleKind.Offset:
+                    Add(0, tag.Toward * value[0]);
+                    break;
+                case HandleKind.Span:
+                    Add(0, tag.Toward * value[0] * 0.5f);
+                    break;
             }
         }
 
         if (hasExtent)
-            Steps(chain, tags, parameterNames, placement, extent, handles);
+            SlangStepHandles.Add(chain, tags, parameterNames, placement, extent, canvas, handles);
 
         Placed(chain, tags, HandleKind.Move, placement.Offset, Vector2.Zero, handles);
         Vector2 up = Similarity.Turn(new Vector2(0, -1), placement.Angle);
@@ -103,34 +112,14 @@ public static class SlangHandles
     }
 
     /// <summary>
-    /// The handles of the steps' own tagged parameters (stroked's width, grown's amount): a dot out from the edge on the
-    /// right, in the placed shape's units, as the step measures them. Only a written literal or tuned value gets one.
-    /// </summary>
-    private static void Steps(ShapeChain chain, SlangHandleTags tags, Func<string, int, IReadOnlyList<string>> parameterNames,
-        Similarity placement, Vector2 extent, List<ChainHandle> handles)
-    {
-        Vector2 edge = placement.Apply(new Vector2(extent.X, 0)), outward = Similarity.Turn(Vector2.UnitX, placement.Angle);
-        for (int step = 0; step < chain.Steps.Count; step++)
-        {
-            foreach (HandleTag tag in tags.Of(chain.Steps[step].Name))
-            {
-                if (tag.Kind is not (HandleKind.Width or HandleKind.Reach)
-                    || StepArgument(chain.Steps[step], tag.Parameter, parameterNames) is not { Writable: true, Value: [float value] })
-                    continue;
-                handles.Add(new ChainHandle(tag.Kind, tag.Parameter, 0, edge + outward * value * Out(tag.Kind), Vector2.Zero, step));
-            }
-        }
-    }
-
-    /// <summary>
     /// The argument a step's <paramref name="parameter"/> is written as: the first place the library's overloads have it at
-    /// that holds one number (stroked(3) and stroked(p, 3) both find the 3); null when none does.
+    /// that holds one number, or two with <paramref name="pair"/> (stroked(3) and stroked(p, 3) both find the 3); null when none does.
     /// </summary>
-    public static ChainArgument? StepArgument(ChainStep step, string parameter, Func<string, int, IReadOnlyList<string>> parameterNames)
+    public static ChainArgument? StepArgument(ChainStep step, string parameter, Func<string, int, IReadOnlyList<string>> parameterNames, bool pair)
     {
         for (int index = 0; index < step.Arguments.Count; index++)
         {
-            if (parameterNames(step.Name, index).Contains(parameter) && step.Arguments[index].Value is [_])
+            if (parameterNames(step.Name, index).Contains(parameter) && step.Arguments[index].Value is { Length: var length } && (length == 1 || (pair && length == 2)))
                 return step.Arguments[index];
         }
 
@@ -153,10 +142,10 @@ public static class SlangHandles
             handles.Add(new ChainHandle(kind, method, 0, at, local));
     }
 
-    /// <summary>Half the shape's size in its own space, from its radius, size or points; a small default when it has none.</summary>
+    /// <summary>Half the shape's size in its own space, from its radius, size, spans or points; a small default when it has none.</summary>
     private static (Vector2, bool) Extent(ShapeChain chain, IReadOnlyList<HandleTag> own, Func<string, int, IReadOnlyList<string>> parameterNames)
     {
-        Vector2 points = Vector2.Zero;
+        Vector2 points = Vector2.Zero, spans = Vector2.Zero;
         foreach (HandleTag tag in own)
         {
             int index = IndexOf(chain.Shape, tag.Parameter, parameterNames);
@@ -173,9 +162,14 @@ public static class SlangHandles
                 case HandleKind.Point when value.Length == 2:
                     points = Vector2.Max(points, Vector2.Abs(new Vector2(value[0], value[1])));
                     break;
+                case HandleKind.Span:
+                    spans = Vector2.Max(spans, Vector2.Abs(tag.Toward * value[0] * 0.5f));
+                    break;
             }
         }
 
+        if (spans != Vector2.Zero)
+            return (new Vector2(spans.X > 0 ? spans.X : spans.Y, spans.Y > 0 ? spans.Y : spans.X), true);
         return points != Vector2.Zero ? (points, false) : (new Vector2(24), false);
     }
 
@@ -200,7 +194,7 @@ public static class SlangHandles
     /// </summary>
     public static float[] Rounded(HandleKind kind, float[] value) => [.. value.Select(v => kind switch
     {
-        HandleKind.Turn or HandleKind.Scale or HandleKind.Angle => MathF.Round(v, 2),
+        HandleKind.Turn or HandleKind.Scale or HandleKind.Angle or HandleKind.Ratio => MathF.Round(v, 2),
         HandleKind.Width or HandleKind.Reach => MathF.Round(v * 2) / 2,
         _ => MathF.Round(v),
     })];
@@ -211,7 +205,7 @@ public static class SlangHandles
         value = Rounded(kind, value);
         string One(float v) => kind switch
         {
-            HandleKind.Turn or HandleKind.Scale or HandleKind.Angle => v.ToString("0.0#", CultureInfo.InvariantCulture),
+            HandleKind.Turn or HandleKind.Scale or HandleKind.Angle or HandleKind.Ratio => v.ToString("0.0#", CultureInfo.InvariantCulture),
             HandleKind.Width or HandleKind.Reach => v.ToString("0.#", CultureInfo.InvariantCulture),
             _ => ((int)v).ToString(CultureInfo.InvariantCulture),
         };

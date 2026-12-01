@@ -81,7 +81,7 @@ internal sealed class PreviewHandles
         _pick.Entity.AddSignalHandler<GripTaken>(signal => TakePicked(signal.Event.Pointer, signal.Event.Alt));
         _pick.Entity.AddSignalHandler<GripPulled>(signal => Pull(signal.Event.Pointer));
         _pick.Entity.AddSignalHandler<GripLetGo>(_ => LetGo());
-        _switches = new PreviewSwitches(_frame);
+        _switches = new PreviewSwitches(_frame, parameterNames);
     }
 
     public bool Dragging => _drag is not null;

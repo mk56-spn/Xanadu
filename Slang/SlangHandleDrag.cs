@@ -61,6 +61,16 @@ public sealed class SlangHandleDrag
             }
         }
 
+        if (Handle.Kind is HandleKind.Ring or HandleKind.Spacing)
+        {
+            // In the space of the step that makes the copies.
+            Similarity frame = SlangStepHandles.Frame(_shape.Placement, _shape.Chain, Handle.Step, canvas) ?? _shape.Placement;
+            Vector2 at = Vector2.Abs(Handle.Local + frame.Unlinear(delta));
+            if (Handle.Kind == HandleKind.Ring)
+                return [MathF.Max(Vector2.Dot(Handle.Local + frame.Unlinear(delta), Handle.Toward), 0)];
+            return _value.Length == 2 ? [MathF.Max(at.X, 1), MathF.Max(at.Y, 1)] : [MathF.Max((at.X + at.Y) * 0.5f, 1)];
+        }
+
         if (Handle.Step >= 0)
         {
             // A step's own value is in the placed shape's units: the pointer's way along the outward line, as it is.
@@ -78,6 +88,9 @@ public sealed class SlangHandleDrag
             HandleKind.Size or HandleKind.Half => Sized(local, Handle.Kind == HandleKind.Size ? 2 : 1),
             HandleKind.Corner => [Math.Clamp(extent.X - local.X, 0, MathF.Min(extent.X, extent.Y))],
             HandleKind.Point => [local.X, local.Y],
+            HandleKind.Ratio => [Math.Clamp(Vector2.Dot(local, Handle.Toward) / MathF.Max(extent.X, 1), 0, 1)],
+            HandleKind.Offset => [Vector2.Dot(local, Handle.Toward)],
+            HandleKind.Span => [MathF.Max(2 * Vector2.Dot(local, Handle.Toward), 0)],
             _ => _value,
         };
     }
@@ -109,7 +122,7 @@ public sealed class SlangHandleDrag
         }
 
         if (Handle.Step >= 0)
-            return Handle.Step < chain.Steps.Count && SlangHandles.StepArgument(chain.Steps[Handle.Step], Handle.Parameter, parameterNames) is { Writable: true } own
+            return Handle.Step < chain.Steps.Count && SlangStepHandles.Argument(chain.Steps[Handle.Step], new HandleTag(Handle.Parameter, Handle.Kind), parameterNames) is { Writable: true } own
                 ? Write(own, text, value)
                 : null;
 
@@ -134,7 +147,7 @@ public sealed class SlangHandleDrag
         }
 
         if (handle.Step >= 0)
-            return SlangHandles.StepArgument(chain.Steps[handle.Step], handle.Parameter, parameterNames)?.Value ?? [0];
+            return SlangStepHandles.Argument(chain.Steps[handle.Step], new HandleTag(handle.Parameter, handle.Kind), parameterNames)?.Value ?? [0];
 
         int index = SlangHandles.IndexOf(chain.Shape, handle.Parameter, parameterNames);
         return index >= 0 && index < chain.Arguments.Count && chain.Arguments[index].Value is { } own ? own : [0, 0];

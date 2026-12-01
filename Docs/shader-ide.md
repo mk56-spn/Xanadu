@@ -394,8 +394,17 @@ own value is a handle of its own (`ChainHandle.Step`, `Key` like `2.width`, foun
 `SlangHandles.StepArgument`), its dot out from the shape's right edge in placed units; the lift makes it a uniform too.
 New tags: `ChamferBox` chamfer (corner), `Moon`/`Pie`/`Egg` radius, `TaperedLine` a/b, `Squircle` size. The tag test is
 `SlangStepHandlesTests.EveryPrimsParametersAreTaggedOrListedAsWaiting` over `prims.slang`, with a waiting list
-that only shrinks (the count, ratio, offset and line-relative width kinds). Next in K2: `count` (− / + in the
-strip), `ratio`, `offset`, `blend` on joins, `ring` / `spacing` on `repeated` / `tiled`.
+that only shrinks.
+
+**Built (12-01, K2 slice 2):** `ratio` (`Star` sharpness: a dot up the arm, none while unwritten as its default isn't
+0), `offset` (`Moon`, `Vesica`), `span` (a whole length centred, a dot at its half: `Parallelogram`, `Spike`,
+`Trapezoid` height, `Heart`; spans size a shape that has no radius or size), `Cross` size + radius (reach). Steps:
+`ring` (`repeated`'s radius, a dot on the first copy) and `spacing` (`tiled`'s, a dot on the next copy over), placed in
+the space of the step that makes the copies (`SlangStepHandles.Frame`). `count` (`Polygon` sides, `Star` points, least
+3; `repeated` count) is a stepper in the preview's strip before the switches (`SlangShapeCounts`, `PreviewSwitches`).
+Still waiting: line-relative widths (`Line`, `Arch`, `TaperedLine`, `Saltire`), `CornerBox` corners, `Moon` bite,
+`Vesica` radius, `Trapezoid` bottom/top, `Parallelogram` skew, `Squircle` power, `Egg` tip; and `blend` on joins,
+`elongated`, `points`, `soft`.
 
 #### K3. Dragging what isn't a literal
 
@@ -600,8 +609,8 @@ explorer hover thumbnails, GPU shape sites & picking, Alt+press cycling through 
 - **Stage F:** pixel thread filter (`print.only`), game debug switch (D6), image snapshots, gutter ⏭ for RUN TO.
 - **Stage G:** captures (D3), canvas large-path fixture (>512 rows, grids).
 - **Preview pan/zoom:** backdrop, `--beside`/`--under` companions, `--post`, and `[View]` mirrors stay unzoomed.
-- **Stage K2:** slice 1 built (angle, width, reach, step values); kinds left: count, ratio, offset, blend, ring,
-  spacing, points, soft, and the shapes on the waiting list.
+- **Stage K2:** slices 1–2 built (angle, width, reach, ratio, offset, span, ring, spacing, count steppers); left:
+  blend on joins, elongated, points, soft, and the shapes on the waiting list.
 - **Stage K1:** picking a join's fillet; CPU-only shapes have no body grip; `[Draw]`
   shades, `deform`, item copies and other files in a stack; reporting tagged parameters.
 - **LOOK theme:** remaining hardcoded colours in `ProbeLanes` (panel off) and level editor `SceneUi`/`Palette` chrome.

@@ -33,6 +33,18 @@ public enum HandleKind
     Width,
     /// <summary>A <c>float</c> distance out from the edge (grown, hollowed, a halo): a dot that far out from the edge on the right.</summary>
     Reach,
+    /// <summary>A <c>float</c> 0 to 1 (a star's sharpness): a dot that far along an arm from the centre to the edge, the tag's way.</summary>
+    Ratio,
+    /// <summary>A <c>float</c> distance from the centre along the tag's way (a moon's bite, a vesica's circles): a dot there.</summary>
+    Offset,
+    /// <summary>A <c>float</c> whole length along the tag's way, centred (a parallelogram's width, a spike's height): a dot at its half.</summary>
+    Span,
+    /// <summary>A step's <c>float</c> radius its copies sit on (repeated's): a dot on the first copy's centre.</summary>
+    Ring,
+    /// <summary>A step's <c>float</c> or <c>float2</c> distance between copies (tiled's): a dot on the next copy over on the diagonal.</summary>
+    Spacing,
+    /// <summary>A whole number of things (a polygon's sides, repeated's copies): no dot; read by the steps that need it.</summary>
+    Count,
 }
 
 /// <summary>

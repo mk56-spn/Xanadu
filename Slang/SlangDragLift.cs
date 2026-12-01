@@ -34,7 +34,7 @@ public sealed record SlangDragLift(string Text, IReadOnlyList<LiftedValue> Value
 
             foreach (HandleTag tag in tags.Of(chain.Shape))
             {
-                if (tag.Kind is HandleKind.Move or HandleKind.Turn or HandleKind.Scale or HandleKind.Flag)
+                if (tag.Kind is HandleKind.Move or HandleKind.Turn or HandleKind.Scale or HandleKind.Flag or HandleKind.Count)
                     continue;
                 int at = SlangHandles.IndexOf(chain.Shape, tag.Parameter, parameterNames);
                 if (at >= 0 && at < chain.Arguments.Count && chain.Arguments[at] is { Literal: true, Value: { } own } argument)
@@ -47,8 +47,7 @@ public sealed record SlangDragLift(string Text, IReadOnlyList<LiftedValue> Value
             {
                 foreach (HandleTag tag in tags.Of(chain.Steps[step].Name))
                 {
-                    if (tag.Kind is HandleKind.Width or HandleKind.Reach
-                        && SlangHandles.StepArgument(chain.Steps[step], tag.Parameter, parameterNames) is { Literal: true, Value: { } own } argument)
+                    if (SlangStepHandles.Argument(chain.Steps[step], tag, parameterNames) is { Literal: true, Value: { } own } argument)
                         edits.Add((argument.Start, argument.End, Uniform($"{step}.{tag.Parameter}", own)));
                 }
             }

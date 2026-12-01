@@ -129,6 +129,8 @@ public struct ChamferBox : IShape
 
 /// A plus sign `size.x` across (end to end) with arms `size.y` thick, `radius` rounding it.
 /// @cost 3
+/// @handle size size
+/// @handle radius reach
 public struct Cross : IShape
 {
     public Placement placement = Placement();
@@ -203,6 +205,8 @@ public struct Triangle : IShape
 
 /// A slanted box `width` wide and `height` high, its top shifted right by `skew`.
 /// @cost 4
+/// @handle width span right
+/// @handle height span down
 public struct Parallelogram : IShape
 {
     public Placement placement = Placement();
@@ -254,6 +258,7 @@ public struct Star6 : IShape
 /// A crescent: a circle of `radius` with a bite of radius `bite` taken from `offset` to its right.
 /// @cost 4
 /// @handle radius radius
+/// @handle offset offset right
 public struct Moon : IShape
 {
     public Placement placement = Placement();
@@ -330,6 +335,7 @@ public struct Ellipse : IShape
 /// on a flat side.
 /// @cost 3
 /// @handle radius radius
+/// @handle sides count 3
 public struct Polygon : IShape
 {
     public Placement placement = Placement();
@@ -354,6 +360,8 @@ public struct Polygon : IShape
 /// `sharpness` 0 is the plain polygon, 1 the thinnest spikes (Quilez's star).
 /// @cost 3
 /// @handle radius radius
+/// @handle points count 3
+/// @handle sharpness ratio up
 public struct Star : IShape
 {
     public Placement placement = Placement();
@@ -400,6 +408,7 @@ public struct Rhombus : IShape
 
 /// A trapezoid `height` high, `bottom` wide along its bottom and `top` wide along its top.
 /// @cost 3
+/// @handle height span down
 public struct Trapezoid : IShape
 {
     public Placement placement = Placement();
@@ -425,6 +434,8 @@ public struct Trapezoid : IShape
 
 /// A triangle `width` across its base and `height` from the base to its tip, pointing up.
 /// @cost 3
+/// @handle width span right
+/// @handle height span down
 public struct Spike : IShape
 {
     public Placement placement = Placement();
@@ -473,6 +484,7 @@ public struct Pie : IShape
 
 /// A heart about `size` across and high, point down (Quilez's exact heart).
 /// @cost 3
+/// @handle size span down
 public struct Heart : IShape
 {
     public Placement placement = Placement();
@@ -500,6 +512,7 @@ public struct Heart : IShape
 /// A pointed oval standing upright: where two circles of `radius`, their centres `offset` either
 /// side of the middle, overlap (a vesica, an eye, a leaf). `offset` below `radius`.
 /// @cost 2
+/// @handle offset offset right
 public struct Vesica : IShape
 {
     public Placement placement = Placement();

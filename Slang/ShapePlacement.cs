@@ -18,6 +18,9 @@ public readonly record struct Similarity(Vector2 Offset, float Angle, float Scal
     /// <summary>A direction or distance on screen back into this one's own space.</summary>
     public Vector2 Unlinear(Vector2 vector) => Turn(vector, -Angle) / Scale;
 
+    /// <summary>The placement that undoes this one.</summary>
+    public Similarity Inverse => new(-Unlinear(Offset), -Angle, 1 / Scale);
+
     /// <summary>This one done after <paramref name="inner"/>.</summary>
     public Similarity After(Similarity inner) => new(Apply(inner.Offset), Angle + inner.Angle, Scale * inner.Scale);
 
@@ -47,6 +50,9 @@ public static class ShapePlacement
 
     /// <summary>The first run alone: what its steps do to the shape, in the space it is placed in; null when a value is unknown.</summary>
     public static Similarity? FirstRun(ShapeChain chain, Vector2 canvas) => Runs(chain.Steps.GetRange(0, FirstRunEnd(chain)), 0, canvas);
+
+    /// <summary>The steps before <paramref name="end"/> as one placement, each wrap starting a new one; null when a value is unknown.</summary>
+    public static Similarity? Through(ShapeChain chain, int end, Vector2 canvas) => Runs(chain.Steps.GetRange(0, end), 0, canvas);
 
     /// <summary>The steps straight after the constructor that place it, before any wraps it: the ones handles write.</summary>
     public static int FirstRunEnd(ShapeChain chain)

@@ -474,6 +474,8 @@ public extension<S : IShape> S
 
     /// `count` copies in a circle, each `radius` out from the centre.
     /// @cost 2
+    /// @handle count count
+    /// @handle radius ring
     public Repeated<S> repeated(float count, float radius) { Repeated<S> r; r.placement = Placement(); r.shape = this; r.count = count; r.radius = radius; return r; }
 
     /// Just a shell `thickness` wide round its edge.
@@ -513,6 +515,7 @@ public extension<S : IShape> S
 
     /// Copies over a grid, one every `spacing`, forever.
     /// @cost 1
+    /// @handle spacing spacing
     public Tiled<S> tiled(float2 spacing) { Tiled<S> r; r.placement = Placement(); r.shape = this; r.spacing = spacing; r.count = float2(0.0); return r; }
 
     /// Copies over a grid, one every `spacing`, forever.

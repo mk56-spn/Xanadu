@@ -13,22 +13,17 @@ public sealed class SlangStepHandlesTests
     private SlangHandleTags _tags = null!;
 
     /// <summary>
-    /// Constructor parameters no handle kind covers yet (K2's count, ratio, offset and line-relative width grips), by
+    /// Constructor parameters no handle kind covers yet (grips K2 has no kind for yet: line-relative widths, a corner per corner, a bite's radius, a power), by
     /// shape. The list only shrinks: a new shape tags its parameters.
     /// </summary>
     private static readonly Dictionary<string, string[]> Untagged = new()
     {
         ["Line"] = ["width"],
         ["CornerBox"] = ["corners"],
-        ["Cross"] = ["size", "radius"],
-        ["Parallelogram"] = ["width", "height", "skew"],
-        ["Moon"] = ["bite", "offset"],
-        ["Polygon"] = ["sides"],
-        ["Star"] = ["points", "sharpness"],
-        ["Trapezoid"] = ["bottom", "top", "height"],
-        ["Spike"] = ["width", "height"],
-        ["Heart"] = ["size"],
-        ["Vesica"] = ["radius", "offset"],
+        ["Parallelogram"] = ["skew"],
+        ["Moon"] = ["bite"],
+        ["Trapezoid"] = ["bottom", "top"],
+        ["Vesica"] = ["radius"],
         ["Saltire"] = ["size", "thickness"],
         ["TaperedLine"] = ["widthA", "widthB"],
         ["Arch"] = ["width"],
@@ -150,5 +145,72 @@ public sealed class SlangStepHandlesTests
         Assert.That(lift.Values.Single(value => value.Chain == 1 && value.Parameter == "0.width").Value, Is.EqualTo(new[] { 3f }));
         ShippedLibrary.UseForCompiling();
         Assert.DoesNotThrow(() => SlangShaders.CompileEffectBody("lifted", lift.Text));
+    }
+
+    [Test]
+    public void AStarsSharpnessIsADotUpItsArm()
+    {
+        ChainHandle sharp = Handles(Find("Star(5, 50, 0.6)")).Handles.Single(handle => handle.Kind == HandleKind.Ratio);
+        Assert.That(Vector2.Distance(sharp.At, new Vector2(0, -30)), Is.LessThan(1e-3f));
+        Assert.That(Drag("Star(5, 50, 0.6)", handle => handle.Kind == HandleKind.Ratio, new Vector2(0, -10)), Is.EqualTo("Star(5, 50, 0.8)"));
+        Assert.That(Handles(Find("Star(5, 50)")).Handles.Where(handle => handle.Kind == HandleKind.Ratio), Is.Empty,
+            "an unwritten ratio's default isn't 0, so it has no dot to start from");
+    }
+
+    [Test]
+    public void SpansSizeAShapeAndDragFromTheirHalf()
+    {
+        ChainHandles spike = Handles(Find("Spike(70, 80)"));
+        Assert.That(spike.HasExtent && spike.Extent == new Vector2(35, 40), Is.True);
+        Assert.That(spike.Handles.Where(handle => handle.Kind == HandleKind.Span).Select(handle => handle.At),
+            Is.EqualTo(new[] { new Vector2(35, 0), new Vector2(0, 40) }));
+        Assert.That(Drag("Spike(70, 80)", handle => handle is { Kind: HandleKind.Span, Parameter: "height" }, new Vector2(0, 5)), Is.EqualTo("Spike(70, 90)"));
+        Assert.That(Handles(Find("Heart(80)")).Extent, Is.EqualTo(new Vector2(40, 40)), "a span one way sizes both");
+    }
+
+    [Test]
+    public void AMoonsBiteOffsetIsADotOnItsCentre() =>
+        Assert.That(Drag("Moon(50, 40, 30)", handle => handle.Kind == HandleKind.Offset, new Vector2(-12, 4)), Is.EqualTo("Moon(50, 40, 18)"));
+
+    [Test]
+    public void ACrossIsSizedAndItsRadiusGrowsIt()
+    {
+        ChainHandle radius = Handles(Find("Cross(float2(100, 30), 4)")).Handles.Single(handle => handle.Kind == HandleKind.Reach);
+        Assert.That(radius.At, Is.EqualTo(new Vector2(54, 0)));
+    }
+
+    [Test]
+    public void RepeatedsRingSitsOnTheFirstCopyInItsOwnSpace()
+    {
+        const string Code = "Circle(10).moved(float2(5, 0)).repeated(4, 60).moved(float2(100, 0))";
+        ChainHandle ring = Handles(Find(Code)).Handles.Single(handle => handle.Kind == HandleKind.Ring);
+        Vector2 first = new Vector2(MathF.Cos(MathF.PI / 4), MathF.Sin(MathF.PI / 4)) * 60;
+        Assert.That(Vector2.Distance(ring.At, new Vector2(100, 0) + first), Is.LessThan(1e-3f), "the move before it is the circle's, inside the copies");
+        Assert.That(Drag(Code, handle => handle.Kind == HandleKind.Ring, Vector2.Normalize(first) * 20), Is.EqualTo(Code.Replace("60", "80")));
+    }
+
+    [Test]
+    public void TiledsSpacingIsTheNextCopyOver()
+    {
+        const string Code = "Box(float2(20), 3).tiled(32, float2(1, 1)).scaled(2)";
+        ChainHandle spacing = Handles(Find(Code)).Handles.Single(handle => handle.Kind == HandleKind.Spacing);
+        Assert.That(spacing.At, Is.EqualTo(new Vector2(64, 64)));
+        Assert.That(Drag(Code, handle => handle.Kind == HandleKind.Spacing, new Vector2(16, 16)), Is.EqualTo(Code.Replace("32", "40")));
+        Assert.That(Drag("Circle(5).tiled(float2(30, 20))", handle => handle.Kind == HandleKind.Spacing, new Vector2(10, -4)),
+            Is.EqualTo("Circle(5).tiled(float2(40, 16))"));
+    }
+
+    [Test]
+    public void CountsStepByOneAndStopAtTheirLeast()
+    {
+        const string Code = "Polygon(3, 45).repeated(8, 60)";
+        List<ShapeCount> counts = SlangShapeCounts.Of(Find(Code), _tags, _completions.ParameterNames);
+        Assert.That(counts.Select(count => (count.Label, count.Value)), Is.EqualTo(new[] { ("SIDES", 3), ("REPEATED COUNT", 8) }));
+        Assert.That(counts[0].By(-1), Is.Null, "a polygon has three sides at least");
+        HandleEdit more = counts[0].By(1)!.Value;
+        Assert.That(Code[..more.From] + more.Text + Code[more.To..], Is.EqualTo("Polygon(4, 45).repeated(8, 60)"));
+        HandleEdit fewer = counts[1].By(-1)!.Value;
+        Assert.That(Code[..fewer.From] + fewer.Text + Code[fewer.To..], Is.EqualTo("Polygon(3, 45).repeated(7, 60)"));
+        Assert.That(SlangShapeCounts.Of(Find("Star(n, 50)"), _tags, _completions.ParameterNames), Is.Empty);
     }
 }
