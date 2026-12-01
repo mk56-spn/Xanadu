@@ -258,8 +258,8 @@ public sealed class EditorNoteInputSystem : QuerySystem<Note>
             entrance.EndMs = time;
         }
 
-        // The orb starts with the body's top at the rift.
-        float startY = entrance.Position.Y - Orbs.Hang.Y;
+        // The orb starts with the body's feet at the rift.
+        float startY = entrance.Position.Y - Orbs.Stand.Y;
         entrance.Path = Orbs.WithKey(entrance.Path, time - entrance.TimeMs, point.Y - startY);
         entrance.EndMs = Math.Max(entrance.EndMs, time);
         return true;

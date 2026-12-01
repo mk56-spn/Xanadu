@@ -85,6 +85,13 @@ public sealed class AnimatorPreviewInputSystem(
             else
                 AnimatorPreviewDrag.End(session);
         }
+        else if (drag.Kind == AnimatorDragKind.BodyAngle)
+        {
+            if (input.Pressed)
+                AnimatorBodyGizmoDrag.Drag(session, input.Position, input.Alt, input.Ctrl);
+            else
+                AnimatorPreviewDrag.End(session);
+        }
         else if (drag.Kind is AnimatorDragKind.Bone or AnimatorDragKind.Attachment
                      or AnimatorDragKind.Swing or AnimatorDragKind.Ik or AnimatorDragKind.Rotate ||
                  AnimatorChainHandles.IsChainDrag(drag.Kind) || AnimatorTargetCommands.IsDrag(drag.Kind))

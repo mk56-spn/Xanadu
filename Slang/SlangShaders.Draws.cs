@@ -93,7 +93,8 @@ public static partial class SlangShaders
     }
 
     private static CompiledPass CompileDraw(string name, string source, StackBuild build, int p,
-        int[]? forcedReads = null, int[]? forcedSampled = null, bool forceVertexReach = false, bool forceFragmentReach = false)
+        int[]? forcedReads = null, int[]? forcedSampled = null, bool forceVertexReach = false, bool forceFragmentReach = false,
+        CompiledShader? precompiledVertex = null, CompiledShader? precompiledFragment = null)
     {
         BuildPass pass = build.Passes[p];
         (int across, int down, string? shade, DrawOutput[] outputs) = pass.Draw!.Value;
@@ -107,24 +108,23 @@ public static partial class SlangShaders
             arguments = ShadeSignature.Arguments("float4 shade(" + shadeAt.Groups[1].Value + ")", out string problem)
                         ?? throw new InvalidOperationException($"{Where(name, source, shadeAt.Index)}: error: {problem.Replace("shade", shade)}");
         }
-        string body = Unbound(build, source);
         // Only what lands on the frame goes through the IDE's camera; draws into images keep their pixels.
         int[] allTargets = [.. DrawTargets(build.Schedule, p)];
         bool exits = allTargets.Length > 0 && allTargets.All(target => target == BuildDraw.Frame);
 
-        // The vertex stage: the graph's buffers it reads go after the globals in set 0 (the depth sampler is 0).
+        // The vertex stage: the graph's buffers it reads are reached through pointers (set 1 uniform 3).
         CompiledShader Vertex(string placed, string[]? more = null) => CompileWrapped(pass.Mesh is { } mesh
                 ? MeshDrawWrap.Wrap(name, placed, pass.Name, mesh, pass.OrderDepth, pass.OneSided, exits)
                 : WrapDrawVertex(name, placed, pass.Name, across, down, pass.OrderDepth, exits),
             pass.Mesh is null ? "xanaduDrawVertex" : MeshDrawWrap.Entry, pass.Mesh is null ? "vertex" : "mesh", 0, 1,
-            [.. GlobalDefines(1, 0), $"XANADU_FRAME_BINDING={VertexFrameSlot}", "XANADU_FRAME_SET=1", "XANADU_DEPTH_BINDING=0", "XANADU_DEPTH_SET=0", .. more ?? []],
-            task: pass.Mesh?.Task is null ? null : MeshDrawWrap.TaskEntry);
-        CompiledShader vertex = Vertex(body);
-        CheckNoImages(name, pass.Name, build, vertex, 1);
-        int[] vertexBuffers = ReadBuffers(build, vertex);
+            more ?? [], task: pass.Mesh?.Task is null ? null : MeshDrawWrap.TaskEntry);
+        CompiledShader vertex = precompiledVertex ?? Vertex(build.Rewrite(source, 0, k => Unplaced + k, reach: 1));
+        vertex = SpirvBindings.VertexStage(vertex, Globals.Count, allowDepth: false);
+        CheckNoImages(name, pass.Name, build, vertex, 0);
+        (int[] vertexBuffers, _) = SpirvListAccess.Scan(vertex.Spirv, 1, build.Buffers.Count);
         bool vertexReached = forceVertexReach || Reaches(vertexBuffers);
         if (vertexReached)
-            vertex = Reached(build, vertexBuffers, vertex, Vertex(build.Rewrite(source, 0, k => Unplaced + k, reach: 1), [ListReach.Define]));
+            vertex = Reached(build, vertexBuffers, vertex, vertex);
         CheckStageBuffers(name, pass.Name, Globals.Count, build, vertexBuffers);
         int vertexGlobals = CheckDeclared(name, vertex, 0, 1);
         if (SpirvScan.BindsSet(vertex.Spirv, 2) || SpirvScan.BindsSet(vertex.Spirv, 3) || SpirvScan.Binds(vertex.Spirv, 0, 0))
@@ -141,12 +141,12 @@ public static partial class SlangShaders
         else
         {
             // The fragment stage: the images the shade reads (storage or sampled()), found with everything out of sight,
-            // then placed in set 2: sampled() images after own samplers, read-only storage textures after those, then globals.
+            // then placed in set 2 in SPIR-V: sampled() images after own samplers, read-only storage textures after those, then globals.
             samplerBase = StorageBinding(source);
-            CompiledShader Fragment(string placed, int globals, string[]? more = null) => CompileWrapped(WrapDrawFragment(name, placed, shade, arguments, outputs, pass.DepthField, pass.Blend, pass.Opaque, pass.OrderDepth, pass.Mesh is not null, exits),
-                "xanaduDrawFragment", "fragment", 2, 3, [.. GlobalDefines(globals, 2), .. more ?? []]);
-            string scanBody = build.Rewrite(source, 1, k => Unplaced + k, sampled: k => StackBuild.UnplacedSampler + k, samplerSet: 2);
-            fragment = Fragment(scanBody, samplerBase);
+            CompiledShader Fragment(string placed, string[]? more = null) => CompileWrapped(WrapDrawFragment(name, placed, shade, arguments, outputs, pass.DepthField, pass.Blend, pass.Opaque, pass.OrderDepth, pass.Mesh is not null, exits),
+                "xanaduDrawFragment", "fragment", 2, 3, more ?? []);
+            string scanBody = build.Rewrite(source, 1, k => Unplaced + k, sampled: k => StackBuild.UnplacedSampler + k, reach: 3, samplerSet: 2);
+            fragment = precompiledFragment ?? Fragment(scanBody);
             reads = forcedReads ?? [.. Enumerable.Range(0, build.Images.Count).Where(k => SpirvScan.Binds(fragment.Spirv, 1, StackBuild.UnplacedImage + k))];
             sampled = forcedSampled ?? [.. Enumerable.Range(0, build.Images.Count).Where(k => SpirvScan.Binds(fragment.Spirv, 2, StackBuild.UnplacedSampler + k))];
             foreach (int k in reads)
@@ -156,21 +156,12 @@ public static partial class SlangShaders
             foreach (int k in sampled.Intersect(reads))
                 throw new InvalidOperationException(
                     $"{Where(name, source, shadeAt.Index)}: error: {shade} reads {build.Images[k].Name} through sampled() and touches it as an image too; a texture is one or the other within a pass.");
-            fragmentBuffers = ReadBuffers(build, fragment);
+            (fragmentBuffers, _) = SpirvListAccess.Scan(fragment.Spirv, 3, build.Buffers.Count);
             fragmentReached = forceFragmentReach || Reaches(fragmentBuffers);
             int storageBase = samplerBase + sampled.Length;
-            if (forcedReads is not null || forcedSampled is not null || reads.Length > 0 || sampled.Length > 0 || fragmentReached)
+            fragment = SpirvBindings.DrawFragmentStage(fragment, build, Globals.Count, samplerBase, reads, sampled);
+            if (reads.Length > 0 || sampled.Length > 0)
             {
-                CompiledShader scanned = fragment;
-                fragment = Fragment(build.Rewrite(source, 2, k => Unplaced + k,
-                    k => Array.IndexOf(reads, k) is var at and >= 0 ? storageBase + at : StackBuild.UnplacedImage + k,
-                    imageSet: 2,
-                    sampled: k => Array.IndexOf(sampled, k) is var at and >= 0 ? samplerBase + at : StackBuild.UnplacedSampler + k,
-                    reach: fragmentReached ? 3 : null,
-                    samplerSet: 2),
-                    storageBase + reads.Length, fragmentReached ? [ListReach.Define] : null);
-                if (fragmentReached)
-                    fragment = Reached(build, fragmentBuffers, scanned, fragment);
                 if (SpirvImages.Writes(fragment.Spirv))
                     throw new InvalidOperationException($"{Where(name, source, shadeAt.Index)}: error: a draw's {shade} reads images but can't write them; return what it makes as an output.");
                 foreach (int target in allTargets)
@@ -178,6 +169,8 @@ public static partial class SlangShaders
                         throw new InvalidOperationException(
                             $"{Where(name, source, shadeAt.Index)}: error: {pass.Name} draws into {build.Images[target].Name}, so its {shade} can't read it too.");
             }
+            if (fragmentReached)
+                fragment = Reached(build, fragmentBuffers, fragment, fragment);
 
             CheckStageBuffers(name, shade, Globals.Count, build, fragmentBuffers);
             fragmentGlobals = CheckDeclared(name, fragment, 2, storageBase + reads.Length);
@@ -195,10 +188,6 @@ public static partial class SlangShaders
             Opaque = pass.Opaque, OrderDepth = pass.OrderDepth, Mesh = pass.Mesh is not null, Task = pass.Mesh?.Task is not null };
         return new CompiledPass(Named(build, p), drawn.Fragment, [], 1, []) { Drawn = drawn, Sampled = sampled, ReadsScreen = readsScreen, ReadsDepth = readsDepth };
     }
-
-    /// <summary>The graph's buffers a stage compiled from <see cref="Unbound"/> reads, by their place.</summary>
-    private static int[] ReadBuffers(StackBuild build, CompiledShader compiled) =>
-        [.. Enumerable.Range(0, build.Buffers.Count).Where(k => SpirvScan.Binds(compiled.Spirv, 1, Unplaced + k))];
 
     /// <summary>Every image a call of draw <paramref name="pass"/> draws into, wherever the schedule calls it.</summary>
     private static IEnumerable<int> DrawTargets(IEnumerable<BuildStep> steps, int pass)

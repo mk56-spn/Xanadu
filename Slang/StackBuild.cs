@@ -314,11 +314,12 @@ public sealed partial class StackBuild
     /// </param>
     /// <param name="reach">The stage's uniform set, to declare every list as a pointer read from there (<see cref="ListReach"/>) instead of at a binding.</param>
     public string Rewrite(string source, int set, Func<int, int> binding, Func<int, int>? image = null, int? imageSet = null,
-        Func<int, int>? sampled = null, int? reach = null, int samplerSet = 0)
+        Func<int, int>? sampled = null, int? reach = null, int samplerSet = 0, bool includeLayouts = false)
     {
         var spans = new List<(int Start, int End, string Text)>();
         string Declared(int k) => reach is { } uniforms
             ? (k == 0 ? ListReach.Block(Buffers.Count, uniforms) : "") + ListReach.Declared(Buffers[k].Type, Buffers[k].Name, k)
+              + (includeLayouts ? $" namespace xanaduLayout {{ [[vk::binding({binding(k)}, {set})]] RWStructuredBuffer<{Buffers[k].Type}, ScalarDataLayout> {Buffers[k].Name}; }}" : "")
             : $"[[vk::binding({binding(k)}, {set})]] RWStructuredBuffer<{Buffers[k].Type}, ScalarDataLayout> {Buffers[k].Name};";
         for (int k = 0; k < Buffers.Count; k++)
             if (Buffers[k].Bundle is null)

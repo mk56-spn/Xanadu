@@ -29,9 +29,11 @@ internal static class SlangNative
     [DllImport(Library)] private static extern void spDestroyCompileRequest(IntPtr request);
     [DllImport(Library)] private static extern int spProcessCommandLineArguments(IntPtr request, IntPtr[] args, int count);
     [DllImport(Library)] private static extern void spSetOutputContainerFormat(IntPtr request, int format);
+    [DllImport(Library)] private static extern void spSetTargetFlags(IntPtr request, int targetIndex, uint flags);
     [DllImport(Library)] private static extern int spCompile(IntPtr request);
     [DllImport(Library)] private static extern IntPtr spGetDiagnosticOutput(IntPtr request);
     [DllImport(Library)] private static extern IntPtr spGetCompileRequestCode(IntPtr request, out UIntPtr size);
+    [DllImport(Library)] private static extern IntPtr spGetEntryPointCode(IntPtr request, int entryPointIndex, out UIntPtr size);
     [DllImport(Library)] private static extern int spGetContainerCode(IntPtr request, out IntPtr blob);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint Release(IntPtr self);
@@ -117,6 +119,53 @@ internal static class SlangNative
                 if (bytes.Length > 0)
                     Marshal.Copy(code, bytes, 0, bytes.Length);
                 return bytes;
+            }
+            finally
+            {
+                foreach (IntPtr text in strings)
+                    Marshal.FreeCoTaskMem(text);
+                spDestroyCompileRequest(request);
+            }
+        }
+        finally
+        {
+            Give(session);
+        }
+    }
+
+    /// <summary>The target code for each <c>-entry</c> on a <c>slangc</c> command line, in order; throws with Slang's diagnostics when it refuses.</summary>
+    public static byte[][] CompileEntries(IReadOnlyList<string> args, int entryCount)
+    {
+        IntPtr session = Borrow();
+        try
+        {
+            IntPtr request = spCreateCompileRequest(session);
+            IntPtr[] strings = [.. args.Select(Marshal.StringToCoTaskMemUTF8)];
+            try
+            {
+                int result = spProcessCommandLineArguments(request, strings, strings.Length);
+                if (result >= 0)
+                {
+                    // Keep GENERATE_SPIRV_DIRECTLY (1 << 10) while clearing GENERATE_WHOLE_PROGRAM (1 << 8)
+                    // so spGetEntryPointCode returns standalone SPIR-V per entry point.
+                    spSetTargetFlags(request, 0, 1u << 10);
+                    result = spCompile(request);
+                }
+                if (result < 0)
+                    throw new Exception(Diagnostics(request) is { Length: > 0 } said ? said : "Slang refused it");
+
+                var outputs = new byte[entryCount][];
+                for (int i = 0; i < entryCount; i++)
+                {
+                    IntPtr code = spGetEntryPointCode(request, i, out UIntPtr size);
+                    int length = checked((int)size.ToUInt64());
+                    if (code == IntPtr.Zero || length == 0)
+                        throw new Exception(Diagnostics(request) is { Length: > 0 } said ? said : $"Slang gave no code for entry {i}");
+                    byte[] bytes = new byte[length];
+                    Marshal.Copy(code, bytes, 0, length);
+                    outputs[i] = bytes;
+                }
+                return outputs;
             }
             finally
             {

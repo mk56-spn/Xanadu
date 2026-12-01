@@ -15,6 +15,7 @@ public static class AnimatorFileCommands
         session.On<Save>((s, _) => Save(s));
         session.On<Load>((s, _) => Load(s));
         session.On<NewSkeleton>((s, _) => NewSkeleton(s));
+        session.On<NewFromTemplate>((s, e) => NewFromTemplate(s, e.Template));
         session.On<CloseEditor>((s, _) => CloseEditor(s));
     }
 
@@ -109,6 +110,20 @@ public static class AnimatorFileCommands
         AnimatorPreviewCommands.Reset(session);
         SetBaseline(session);
         AnimatorSession.SetStatus(session, "NEW SKELETON");
+    }
+
+    public static void NewFromTemplate(Entity session, RigTemplateKind template)
+    {
+        if (!ConfirmDiscard(session))
+            return;
+
+        AnimatorSessionSetup.Replace(session, AnimatorTemplates.Create(template));
+        ref AnimatorSelection selection = ref session.GetComponent<AnimatorSelection>();
+        selection.SelectOnlyBone(0);
+        session.SetTag<RestPose>(false);
+        AnimatorPreviewCommands.Fit(session);
+        SetBaseline(session);
+        AnimatorSession.SetStatus(session, $"NEW TEMPLATE: {template.ToString().ToUpperInvariant()}");
     }
 
     /// <summary>Asks the tool to quit, once unsaved changes are saved or confirmed lost.</summary>

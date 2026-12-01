@@ -122,13 +122,13 @@ public sealed class CurvePlayerSystem : QuerySystem<Player, Position, PlayfieldV
         Note orb = body.Ride;
         if (clock < orb.EndMs)
         {
-            body.Position = Orbs.At(orb, clock) + Orbs.Hang;
+            body.Position = Orbs.At(orb, clock) + Orbs.Stand;
             body.Velocity = Orbs.Velocity(orb, clock);
             return;
         }
 
         body.OnOrb = false;
-        body.Position = Orbs.At(orb, orb.EndMs) + Orbs.Hang;
+        body.Position = Orbs.At(orb, orb.EndMs) + Orbs.Stand;
         body.Velocity = Orbs.Velocity(orb, orb.EndMs);
         float after = (float)(clock - orb.EndMs) / 1000f;
         body.Velocity.Y += PlayRules.Gravity * after;

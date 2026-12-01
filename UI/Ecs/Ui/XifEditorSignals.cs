@@ -26,6 +26,9 @@ public struct XifEditorFrame() : IComponent
     /// <summary>The common shaders that may be stacked over the item's shader here (<see cref="XifShader.Layers"/>); none hides LAYERS. Fixed when the panel is built.</summary>
     public IReadOnlyList<XifShaderChoice> Layers = [];
 
+    /// <summary>1-click shader swatch presets offered in the editor; none hides SWATCH. Fixed when the panel is built.</summary>
+    public IReadOnlyList<XifShaderPreset> Presets = [];
+
     /// <summary>
     /// How solid the editor's extra backgrounds draw, 0 to 1: the dimming over
     /// the rest of the screen and the shape box fade with it. The editor's own

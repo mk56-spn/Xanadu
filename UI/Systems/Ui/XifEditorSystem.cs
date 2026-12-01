@@ -164,9 +164,10 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
     /// <summary>Applies one button; also how tests and hosts drive the editor without a pointer.</summary>
     public static void Run(ref XifEditor editor, Xif item, XifEditorActionKind kind, int arg = 0)
     {
-        int polygon = editor.Polygon;
-        int point = editor.Point;
+        int polygon = editor.Polygon, point = editor.Point;
         XifPolygon? selected = Selected(editor, item);
+        if (XifEditorCurves.TryRun(ref editor, item, selected, kind))
+            return;
         switch (kind)
         {
             case XifEditorActionKind.PickPolygon:
@@ -685,23 +686,22 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
             return;
         }
 
-        if (selected is { Kind: XifShapeKind.Free } && XifEditorHits.NearestEdge(selected, toScreen, input.Position) is { } edge)
+        if (selected is { Kind: XifShapeKind.Free or XifShapeKind.Curve } && XifEditorHits.NearestEdge(selected, toScreen, input.Position) is { } edge)
         {
             // Adding the point and dragging it on are one step.
             XifEditorAsk.BeginGesture(editor);
             int inserted = XifEditing.InsertPoint(selected, edge.After);
             if (inserted >= 0)
             {
-                XifEditing.MovePoint(selected, inserted, XifEditorHits.Snap(toItem * edge.Screen, input.Shift));
+                if (selected.Kind == XifShapeKind.Free)
+                    XifEditing.MovePoint(selected, inserted, XifEditorHits.Snap(toItem * edge.Screen, input.Shift));
                 editor.Point = inserted;
                 editor.Drag = XifEditorDrag.Point;
                 XifEditorAsk.Changed(editor);
                 editor.Status = "POINT ADDED · DRAG TO PLACE IT";
             }
             else
-            {
                 XifEditorAsk.EndGesture(editor);
-            }
             return;
         }
 
@@ -780,7 +780,7 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
         UiLayout.SetHidden(editor.Parts.Origin, !box.HasPoint(origin));
 
         // Where a click would add a point: on the picked shape's edge under the pointer.
-        bool ghost = !editor.Dragging && selected is { Kind: XifShapeKind.Free } && editor.HoverPoint < 0 && box.HasPoint(input.Position) &&
+        bool ghost = !editor.Dragging && selected is { Kind: XifShapeKind.Free or XifShapeKind.Curve } && editor.HoverPoint < 0 && box.HasPoint(input.Position) &&
                      XifEditorHits.NearestEdge(selected, toScreen, input.Position) is not null;
         if (ghost && XifEditorHits.NearestEdge(selected!, toScreen, input.Position) is { } edge)
             Place(editor.Parts.EdgeGhost, edge.Screen);

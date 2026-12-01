@@ -13,7 +13,7 @@
 476 Logic/Bench/BenchSystem.cs
 438 Model/Animation/RigClothSimulation.cs
 595 Model/Animation/RigPackage.cs
-504 Model/Animation/XifDrawer.cs
+491 Model/Animation/XifDrawer.cs
 446 Model/Animator/AnimatorTimelineModel.cs
 436 Screens/Animator/AnimatorLayout.cs
 447 Screens/Animator/AnimatorLayout.Menus.cs
@@ -26,7 +26,7 @@
 485 Slang/SlangCompletions.Library.cs
 443 Slang/SlangLint.Cost.cs
 502 Slang/SlangLint.cs
-621 Slang/SlangShaders.cs
+617 Slang/SlangShaders.cs
 993 Slang/Tests/SlangEditorLanguageTests.cs
 604 Tests/VisualTests/Harness/VisualTestMain.cs
 464 Tools/Animator/AnimatorTool.cs

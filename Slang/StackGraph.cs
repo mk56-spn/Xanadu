@@ -36,6 +36,9 @@ public sealed record GraphResource(GraphResourceKind Kind, string Name, long Byt
 {
     /// <summary>For an image: its format, size and how long it lasts (<c>rgba16f · box · kept</c>); for a buffer, <c>shared</c> when it is the frame's; empty otherwise.</summary>
     public string Detail { get; init; } = "";
+
+    /// <summary>The dependency group (<see cref="StackGraph.Groups"/>) that owns this resource, or -1 for the root stack.</summary>
+    public int Group { get; init; } = -1;
 }
 
 /// <summary>
@@ -59,6 +62,9 @@ public sealed record GraphPass(string Name, StackRole Role, bool Compute, int Ca
 
     /// <summary>Sized on the GPU (<c>over: count</c> or <c>groups: count</c> from a buffer): its threads unknown here.</summary>
     public bool Indirect { get; init; }
+
+    /// <summary>The dependency group (<see cref="StackGraph.Groups"/>) that owns this pass, or -1 for the root stack.</summary>
+    public int Group { get; init; } = -1;
 }
 
 /// <summary>A pass touching a resource, by their places in <see cref="StackGraph.Passes"/> and <see cref="StackGraph.Resources"/>.</summary>
@@ -77,12 +83,16 @@ public sealed class StackGraph
     private readonly List<GraphPass> _passes = [];
     private readonly List<GraphResource> _resources = [];
     private readonly List<GraphEdge> _edges = [];
+    private readonly List<GraphGroup> _groups = [];
 
     public IReadOnlyList<GraphPass> Passes => _passes;
 
     public IReadOnlyList<GraphResource> Resources => _resources;
 
     public IReadOnlyList<GraphEdge> Edges => _edges;
+
+    /// <summary>Dependency stack instances (<see cref="StackDependencies"/>) present in this graph.</summary>
+    public IReadOnlyList<GraphGroup> Groups => _groups;
 
     /// <summary>The blend the shade's colour lands on the frame through; it is set where the stack is placed.</summary>
     public const string BlendNote = "blend (where placed)";
@@ -99,6 +109,7 @@ public sealed class StackGraph
     {
         GraphPlan plan = GraphPlan.Of(fragment, uniform);
         var graph = new StackGraph { ScheduleProblem = plan.Problem };
+        graph._groups.AddRange(fragment.Groups);
         int frame = graph.Resource(GraphResourceKind.Frame, "frame", 0);
         int depth = graph.Resource(GraphResourceKind.Depth, "depth", 0);
         int[] buffers = fragment.Build is { } built
@@ -266,6 +277,7 @@ public sealed class StackGraph
     public StackGraph Authored()
     {
         var authored = new StackGraph { ScheduleProblem = ScheduleProblem };
+        authored._groups.AddRange(_groups);
         int[] passes = Kept(_passes, pass => pass.Name, authored._passes);
         int[] resources = Kept(_resources, resource => resource.Name, authored._resources);
         foreach (GraphEdge edge in _edges)
@@ -302,13 +314,13 @@ public sealed class StackGraph
     private int Pass(string name, StackRole role, bool compute, int calls = 1, long threads = 0, NodePlace place = NodePlace.Prelude,
         bool fills = false, NodeKind kind = NodeKind.Compute)
     {
-        _passes.Add(new GraphPass(name, role, compute, calls, threads) { Place = place, Fills = fills, Kind = kind });
+        _passes.Add(new GraphPass(name, role, compute, calls, threads) { Place = place, Fills = fills, Kind = kind, Group = StackDependencies.GroupOf(name, _groups) });
         return _passes.Count - 1;
     }
 
     private int Resource(GraphResourceKind kind, string name, long bytes, string detail = "")
     {
-        _resources.Add(new GraphResource(kind, name, bytes) { Detail = detail });
+        _resources.Add(new GraphResource(kind, name, bytes) { Detail = detail, Group = StackDependencies.GroupOf(name, _groups) });
         return _resources.Count - 1;
     }
 

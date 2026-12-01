@@ -23,6 +23,17 @@ public static partial class SlangCopies
         : effect.Vertex?.Grid is { } grid && grid.Columns * grid.Rows > 1 ? "its deform cuts a [Grid]"
         : null;
 
+    /// <summary>Why a stack's source has no copied form, without invoking Slang; null when it needs compiling to tell.</summary>
+    public static string? SourceRefusal(string name, string source)
+    {
+        string lowered = StackLowering.Lower(name, source, overlay: false, out _, out _);
+        if (StackBuild.Of(lowered) is not null)
+            return "a graph draws its own copies";
+        if (SlangShaders.Deforms(lowered) && DeformGrid.Of(lowered) is { } grid && grid.Columns * grid.Rows > 1)
+            return "its deform cuts a [Grid]";
+        return null;
+    }
+
     /// <summary>
     /// Lowers <paramref name="effect"/> (compiled as <paramref name="name"/>) into a graph stack source that draws
     /// its mesh copies via a single <c>[Draw]</c> exit.

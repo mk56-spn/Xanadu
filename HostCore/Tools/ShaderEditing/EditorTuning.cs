@@ -204,7 +204,7 @@ internal sealed class EditorTuning : IDisposable
     private void Add(MaterialParam param, float width, (float Min, float Max)? range)
     {
         string name = param.Name;
-        Entity field = _column.SettingField(param, (float[])_tuned[name].Clone(), width, range).Entity;
+        Entity field = _column.SettingField(param with { Name = StackDependencies.DisplayName(name) }, (float[])_tuned[name].Clone(), width, range).Entity;
         _fields[name] = field;
         if (param.Colour)
         {

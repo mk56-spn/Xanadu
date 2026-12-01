@@ -106,32 +106,11 @@ public struct Frame
 };
 
 [[vk::binding(0, 2)]] public Sampler2D itemTexture;
-// The screen copy is fragment sampler 1; a pixel pass reads it as compute sampler 1 (the host says).
-#ifndef XANADU_SCREEN_BINDING
-#define XANADU_SCREEN_BINDING 1
-#endif
-#ifndef XANADU_SCREEN_SET
-#define XANADU_SCREEN_SET 2
-#endif
-[[vk::binding(XANADU_SCREEN_BINDING, XANADU_SCREEN_SET)]] public Sampler2D screenTexture;
-// The depth is fragment sampler 2; a deforming effect's vertex stage reads it as
-// vertex sampler 0 (the host says, when it compiles one).
-#ifndef XANADU_DEPTH_BINDING
-#define XANADU_DEPTH_BINDING 2
-#endif
-#ifndef XANADU_DEPTH_SET
-#define XANADU_DEPTH_SET 2
-#endif
-[[vk::binding(XANADU_DEPTH_BINDING, XANADU_DEPTH_SET)]] public Sampler2D depthTexture;
-// The frame is fragment uniform buffer 0; a deforming effect's vertex stage
-// reads it as vertex uniform buffer 2 (the host says, when it compiles one).
-#ifndef XANADU_FRAME_BINDING
-#define XANADU_FRAME_BINDING 0
-#endif
-#ifndef XANADU_FRAME_SET
-#define XANADU_FRAME_SET 3
-#endif
-[[vk::binding(XANADU_FRAME_BINDING, XANADU_FRAME_SET)]] public ConstantBuffer<Frame> frame;
+// Canonical fragment bindings; vertex, [Pass] and [Pixels] stages remap these in SPIR-V (SpirvBindings)
+// so every stage shares one precompiled library.
+[[vk::binding(1, 2)]] public Sampler2D screenTexture;
+[[vk::binding(2, 2)]] public Sampler2D depthTexture;
+[[vk::binding(0, 3)]] public ConstantBuffer<Frame> frame;
 
 /// The quad being drawn, as it lands on the target, in target pixels (y down).
 /// Worked out from how uv changes from pixel to pixel, so it is exact for any

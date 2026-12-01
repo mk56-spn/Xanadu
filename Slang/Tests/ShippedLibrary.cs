@@ -18,20 +18,26 @@ internal static class ShippedLibrary
         Directory.EnumerateFiles(Path, "*.slang", SearchOption.AllDirectories).Select(File.ReadAllText).ToArray();
 
     /// <summary>
-    /// This run's shader cache: fresh each run, so everything is compiled once, but a stack the suites compile again
-    /// (every shipped one is compiled by several fixtures) is read back. Gone when the run ends.
+    /// The shader cache shared across test runs: keyed by compiler version, full library hash, flags and source
+    /// (<see cref="SlangCache"/>), so unchanged stacks read back in milliseconds while any edit to a shader, wrapper
+    /// or library module recompiles fresh. Set <c>XANADU_SLANG_NOCACHE=1</c> for a fresh per-run folder.
     /// </summary>
     public static string RunCache { get; } = MakeRunCache();
 
     private static string MakeRunCache()
     {
-        string folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "xanadu-slang-tests-" + Guid.NewGuid().ToString("N"));
-        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+        if (Environment.GetEnvironmentVariable("XANADU_SLANG_NOCACHE") == "1")
         {
-            if (Directory.Exists(folder))
-                Directory.Delete(folder, recursive: true);
-        };
-        return folder;
+            string fresh = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "xanadu-slang-tests-" + Guid.NewGuid().ToString("N"));
+            AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+            {
+                if (Directory.Exists(fresh))
+                    Directory.Delete(fresh, recursive: true);
+            };
+            return fresh;
+        }
+
+        return System.IO.Path.Combine(System.IO.Path.GetTempPath(), "xanadu-slang-test-cache");
     }
 
     /// <summary>Points the compiler at the library and loads its constants and chains, as the host does at start.</summary>

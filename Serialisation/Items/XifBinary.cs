@@ -50,6 +50,12 @@ public static partial class XifBinary
 
         /// <summary>A fitted shader module with the layers stacked over it after its ref.</summary>
         LayeredShader = 16,
+
+        /// <summary>Zero-weight-painting bone bridge (vertex pins, 4-corner torso, or 2-bone limb tube).</summary>
+        Bridge = 17,
+
+        /// <summary>Clips this node's geometry to its parent or named attachment's silhouette.</summary>
+        ClipMask = 18,
     }
 
     /// <summary>Every string a tree's entry carries, so it ends up in the shared table.</summary>
@@ -61,6 +67,7 @@ public static partial class XifBinary
         foreach (XifModule module in item.Modules)
         {
             IndexRig(module, strings);
+            RigDummiesBinary.Index(module, strings);
             if (module is not XifShader shader)
                 continue;
             strings.Add(shader.Shader.Path);
@@ -147,6 +154,14 @@ public static partial class XifBinary
                     writer.Write((byte)ModuleTag.Instancer);
                     WriteInstancer(writer, instancer);
                     break;
+                case Xanadu.Model.Animation.RigBridge bridge:
+                    writer.Write((byte)ModuleTag.Bridge);
+                    RigDummiesBinary.WriteBridge(writer, bridge, strings);
+                    break;
+                case XifClipMask mask:
+                    writer.Write((byte)ModuleTag.ClipMask);
+                    RigDummiesBinary.WriteClipMask(writer, mask, strings);
+                    break;
                 default:
                     if (!TryWriteRig(writer, module, strings))
                         throw new InvalidOperationException($"No binary form for xif module {module.GetType().Name}.");
@@ -176,6 +191,8 @@ public static partial class XifBinary
                 ModuleTag.FittedShader => ReadShader(reader, strings, fit: true),
                 ModuleTag.LayeredShader => ReadShader(reader, strings, fit: true, layers: true),
                 ModuleTag.Instancer => ReadInstancer(reader),
+                ModuleTag.Bridge => RigDummiesBinary.ReadBridge(reader, strings),
+                ModuleTag.ClipMask => RigDummiesBinary.ReadClipMask(reader, strings),
                 var tag => ReadRig(reader, tag, strings),
             });
         }

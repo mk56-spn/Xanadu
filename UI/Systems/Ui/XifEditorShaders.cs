@@ -37,6 +37,27 @@ public static class XifEditorShaders
             UiText.Set(add, XifEditorPanel.AddLayerText);
     }
 
+    /// <summary>Applies a 1-click shader swatch preset (<see cref="XifShaderPreset"/>) in one undo step.</summary>
+    public static void ApplyPreset(Entity panel, int pick)
+    {
+        if (panel.IsNull || !panel.HasComponent<XifEditor>())
+            return;
+
+        ref XifEditor editor = ref panel.GetComponent<XifEditor>();
+        XifEditorFrame frame = XifEditorAsk.Refresh(editor);
+        Xif? item = editor.Open ? frame.Item : null;
+        IReadOnlyList<XifShaderPreset> presets = frame.Presets;
+        if (item is null || pick < 0 || pick >= presets.Count)
+            return;
+        XifShaderPreset preset = presets[pick];
+        XifEditorAsk.Edit(editor, () => preset.Apply(item));
+        editor = ref panel.GetComponent<XifEditor>();
+        editor.Status = $"SWATCH {preset.Name} APPLIED";
+        Entity button = editor.Parts.PresetPick;
+        if (!button.IsNull && (!button.TryGetComponent(out Text shown) || shown.Value != XifEditorPanel.SwatchText))
+            UiText.Set(button, XifEditorPanel.SwatchText);
+    }
+
     /// <summary>The shader picker's pick: draws the item with that choice.</summary>
     public static void PickShader(Entity panel, int tab, int entry)
     {

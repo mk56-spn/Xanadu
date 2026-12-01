@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Friflo.Engine.ECS;
+using Xanadu.Core.Items;
 using Xanadu.Core.Theme;
 
 namespace Xanadu.Ui.Ecs.Ui;
@@ -50,8 +51,10 @@ public static class XifEditorPanel
     /// be drawn with one of <paramref name="shaders"/>, under any of <paramref name="layers"/>.
     /// </summary>
     public static Entity Build(UiNode layer, Rect2 area, Vector2 screen,
-        IReadOnlyList<XifShaderChoice> shaders, IReadOnlyList<XifShaderChoice> layers, UiNode lines = default)
+        IReadOnlyList<XifShaderChoice> shaders, IReadOnlyList<XifShaderChoice> layers, UiNode lines = default,
+        IReadOnlyList<XifShaderPreset>? presets = null)
     {
+        presets ??= [];
         Entity backdrop = layer.Rect(BackdropColor, size: screen).Input()
             .IgnoreLayout().Hidden();
 
@@ -101,16 +104,29 @@ public static class XifEditorPanel
         UiNode primitives = side.Row().Size(SideWidth, Row).Gap(4);
         Button(primitives, "+ QUAD", XifEditorActionKind.AddQuad, editor, half, "Add a quad: a rectangle sized by dragging its corners");
         Button(primitives, "+ CIRCLE", XifEditorActionKind.AddCircle, editor, half, "Add a circle: an ellipse sized by dragging its four sides");
+        UiNode presetsRow = side.Row().Size(SideWidth, Row).Gap(4);
+        float quarter = (SideWidth - 12) / 4;
+        Button(presetsRow, "PILL", XifEditorActionKind.AddPill, editor, quarter, "Add a rounded rect / pill curve (great for torsos, heads, limbs)");
+        Button(presetsRow, "CAP", XifEditorActionKind.AddCapsule, editor, quarter, "Add a tapered capsule curve (forearms, shins, blades)");
+        Button(presetsRow, "DROP", XifEditorActionKind.AddTeardrop, editor, quarter, "Add a teardrop / swoosh curve (hair, flames, capes)");
+        Button(presetsRow, "ARC", XifEditorActionKind.AddCrescent, editor, quarter, "Add a crescent / arc curve (visors, slashes, smears)");
         Button(side, "DELETE SHAPE", XifEditorActionKind.RemovePolygon, editor, SideWidth,
             "Delete the picked shape; the last one stays");
 
         Caption(side, "POINT");
         UiNode points = side.Row().Size(SideWidth, Row).Gap(4);
-        Button(points, "+ PT", XifEditorActionKind.InsertPoint, editor, 52, "Add a point after the picked one (or click an edge)");
-        Button(points, "- PT", XifEditorActionKind.RemovePoint, editor, 52, "Delete the picked point (or right-click it); a shape keeps three");
-        parts.PointLabel = points.Text("", UiType.Caption, UiRole.TextDim).Size(SideWidth - 112, Row);
+        Button(points, "+ PT", XifEditorActionKind.InsertPoint, editor, 48, "Add a point after the picked one (or click an edge)");
+        Button(points, "- PT", XifEditorActionKind.RemovePoint, editor, 48, "Delete the picked point (or right-click it); a shape keeps three");
+        parts.PointLabel = points.Text("", UiType.Caption, UiRole.TextDim).Size(SideWidth - 104, Row);
+        UiNode curveTools = side.Row().Size(SideWidth, Row).Gap(4);
+        Button(curveTools, "LINE/CURVE", XifEditorActionKind.ToggleSegmentCurve, editor, half, "Toggle the selected curve segment between straight and curved");
+        Button(curveTools, "SMOOTH", XifEditorActionKind.SmoothCorner, editor, half, "Align control handles around the selected vertex for a smooth corner");
 
         Caption(side, "SHADER");
+        parts.PresetPick = side.Dropdown(SwatchText, presets.Select(p => p.Name).ToList(), 0, new Vector2(SideWidth, Row))
+            .Button.Tooltip("Apply a 1-click shader swatch (layers + tuned defaults) in one undo step");
+        parts.PresetPick.OnPicked(pick => Systems.Ui.XifEditorShaders.ApplyPreset(editor, pick));
+        UiLayout.SetHidden(parts.PresetPick, presets.Count == 0);
         parts.Shader = side.TabbedPicker(XifShaderTabs.Of(shaders), SideWidth, rows: ShaderRows).Entity;
         UiTabbedPickers.ButtonOf(parts.Shader).AddComponent(new UiTooltip("Pick the shader the item draws with, by folder"));
         parts.Shader.OnPicked((tab, entry) => Systems.Ui.XifEditorShaders.PickShader(editor, tab, entry));
@@ -145,7 +161,7 @@ public static class XifEditorPanel
         parts.EdgeGhost = floating.Shape(Diamond(), Colors.White, Palette.Accent, 1.5f)
             .IgnoreLayout().Overlay().Hidden();
 
-        panel.With(new XifEditorFrame { Shaders = shaders, Layers = layers });
+        panel.With(new XifEditorFrame { Shaders = shaders, Layers = layers, Presets = presets });
         panel.With(new XifEditor
         {
             Home = area.GetCenter(),
@@ -165,6 +181,9 @@ public static class XifEditorPanel
 
     /// <summary>What the add-a-layer list's button always reads.</summary>
     public const string AddLayerText = "+ LAYER ▼";
+
+    /// <summary>What the 1-click swatch preset picker's button always reads.</summary>
+    public const string SwatchText = "SWATCH ▼";
 
     private static void Caption(UiNode column, string text) =>
         column.Text(text, UiType.Caption, UiRole.TextDim).Size(SideWidth, 16);

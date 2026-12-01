@@ -57,6 +57,9 @@ public enum AnimatorDragKind
 
     /// <summary>Retiming a clip event by its flag on the ruler.</summary>
     Event,
+
+    /// <summary>Drags the on-canvas 2.5D body-angle gizmo (Yaw/Lean/Twist/Squash).</summary>
+    BodyAngle,
 }
 
 /// <summary>Active pointer drag in the preview or timeline.</summary>

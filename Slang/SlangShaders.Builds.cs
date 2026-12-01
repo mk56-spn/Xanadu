@@ -139,17 +139,11 @@ public static partial class SlangShaders
     {
         if (build is null)
             return (compile(source, []), [], [], false);
-        int count = build.Buffers.Count;
-        CompiledShader shader = compile(build.Rewrite(source, set, k => first + k), []);
-        int[] used = [.. Enumerable.Range(0, count).Where(k => SpirvScan.Binds(shader.Spirv, set, first + k))];
+        CompiledShader shader = compile(build.Rewrite(source, set, k => Unplaced + k, reach: set + 1, includeLayouts: set == 2), []);
+        (int[] used, GraphAccess[] seen) = SpirvListAccess.Scan(shader.Spirv, set + 1, build.Buffers.Count);
         if (Reaches(used))
-        {
-            GraphAccess[] seen = [.. used.Select(k => SpirvScan.Access(shader.Spirv, set, first + k))];
-            return (Reached(build, used, shader, compile(build.Rewrite(source, set, k => Unplaced + k, reach: set + 1), [ListReach.Define])),
-                used, seen, true);
-        }
-
-        return (compile(build.Rewrite(source, set, k => Unplaced + k), []), [], [], false);
+            return (Reached(build, used, shader, shader), used, seen, true);
+        return (shader, [], [], false);
     }
 
     /// <summary>Whether a stage reading <paramref name="used"/> reaches its lists through pointers: whenever it reads any (the device layer is required).</summary>
@@ -171,12 +165,6 @@ public static partial class SlangShaders
         };
     }
 
-    /// <summary>
-    /// The body with every buffer placed where nothing looks: compiled once to see which a stage reads
-    /// before placing them (a draw's stages).
-    /// </summary>
-    private static string Unbound(StackBuild? build, string source) => build?.Rewrite(source, 1, k => Unplaced + k) ?? source;
-
     /// <summary>Throws when a graphics stage reads more storage buffers than SDL_GPU binds.</summary>
     private static void CheckStageBuffers(string name, string stage, int bound, StackBuild? build, int[] used)
     {
@@ -188,7 +176,8 @@ public static partial class SlangShaders
     }
 
     /// <summary>The BUILD brick compiled: each pass's compute stage, each buffer's size from the fragment's reflection.</summary>
-    private static CompiledBuild CompileBuild(string name, string source, StackBuild build, CompiledShader fragment)
+    private static CompiledBuild CompileBuild(string name, string source, StackBuild build, CompiledShader fragment,
+        Dictionary<int, CompiledShader>? precompiledDrawFragments = null)
     {
         var bytes = new long[build.Buffers.Count];
         for (int k = 0; k < bytes.Length; k++)
@@ -203,14 +192,7 @@ public static partial class SlangShaders
                     $"{Where(name, source, buffer.Start)}: error: {buffer.Name} takes {bytes[k]:N0} bytes; a buffer takes at most {MaxBufferBytes:N0}.");
         }
 
-        var passes = new CompiledPass[build.Passes.Count];
-        for (int p = 0; p < passes.Length; p++)
-        {
-            BuildPass pass = build.Passes[p];
-            passes[p] = pass.Pixels is not null ? CompilePixels(name, source, build, p)
-                : pass.Draw is not null ? CompileDraw(name, source, build, p)
-                : CompilePass(name, source, build, p);
-        }
+        CompiledPass[] passes = CompileAllPasses(name, source, build, precompiledDrawFragments);
 
         // Passes the GPU picks between share one binding layout: values, lists, storage images and samplers.
         UnifyPicked(name, source, build, passes);
@@ -264,11 +246,10 @@ public static partial class SlangShaders
     {
         BuildPass pass = build.Passes[p];
         (CompiledShader compute, int[] images, int[] used, GraphAccess[] access) = PlacedPass(name, source, build, (placed, more) =>
-            CompileWrapped(WrapPass(name, placed, build, pass), "xanaduPass", "compute", 0, 2,
-                [.. GlobalDefines(0, 0), $"XANADU_DEPTH_BINDING={PassDepth}", "XANADU_DEPTH_SET=0", .. more]), forcedImages);
-        CheckDeclared(name, compute, 0, 0);
-        if (SpirvScan.Binds(compute.Spirv, 0, PassDepth))
+            CompileWrapped(WrapPass(name, placed, build, pass), "xanaduPass", "compute", 0, 2, more), forcedImages);
+        if (SpirvScan.Binds(compute.Spirv, 2, 2))
             throw new InvalidOperationException($"{Where(name, source, pass.Start)}: error: a [Pass] can't read the canvas (sampleDepth): it runs once for the material; a [Pixels] pass can.");
+        CheckDeclared(name, compute, 0, 0);
         foreach (int image in images)
             if (!build.Images[image].Size.Fixed && !build.Images[image].Screen)
                 throw new InvalidOperationException(

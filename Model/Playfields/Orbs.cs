@@ -7,7 +7,7 @@ namespace Xanadu.Model.Playfields;
 /// The orb hold's shape (the ORBS lab, given note timing). An orb waits at its
 /// note's position until the head, then crosses at <see cref="Speed"/> while its
 /// height follows its path keys, smoothly through them, until its tail. Riding,
-/// the body hangs from it (<see cref="Hang"/>); leaving, it keeps the orb's
+/// the body stands on it (<see cref="Stand"/>); leaving, it keeps the orb's
 /// motion at that instant. Everything is a function of song time, so a ride
 /// never builds up error.
 /// </summary>
@@ -86,8 +86,8 @@ public static class Orbs
     /// <summary>An orb's radius, playfield units.</summary>
     public const float Radius = 22f;
 
-    /// <summary>The body hangs with its top at the orb.</summary>
-    public static Vector2 Hang => new(0f, PlayRules.BodyHeight / 2f);
+    /// <summary>From the orb to the body's centre: the body rides with its feet on the orb.</summary>
+    public static Vector2 Stand => new(0f, -PlayRules.BodyHeight / 2f);
 
     /// <summary>
     /// Whether a dash <paramref name="way"/> at <paramref name="nowMs"/> catches
@@ -162,10 +162,10 @@ public static class Orbs
     }
 
     /// <summary>
-    /// The orb an entrance comes out on: starting where the body's top is in
+    /// The orb an entrance comes out on: starting where the body's feet are in
     /// the rift at its time, with the entrance's tail and path.
     /// </summary>
-    public static Note OfEntrance(in Note entrance) => new(entrance.TimeMs, entrance.Position - Hang, kind: NoteKind.Orb)
+    public static Note OfEntrance(in Note entrance) => new(entrance.TimeMs, entrance.Position - Stand, kind: NoteKind.Orb)
     {
         EndMs = entrance.EndMs,
         Path = entrance.Path,

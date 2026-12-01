@@ -58,7 +58,7 @@ public sealed class PlayNoteHits(PlayNoteContext context, PlayNoteActions action
         body.RideKey = action;
         body.RunSide = 1f;
         double now = Math.Max(body.SongMs, orb.TimeMs);
-        body.Position = Orbs.At(orb, now) + Orbs.Hang;
+        body.Position = Orbs.At(orb, now) + Orbs.Stand;
         body.Velocity = Orbs.Velocity(orb, now);
         // The dash onto it is instant, drawn like any dash: streak, afterimages, shockwave.
         body.DashFrom = from;

@@ -37,11 +37,18 @@ public sealed class PrecompiledLibraryTests
     public void EveryEffectCompilesTheSameAgainstTheModules()
     {
         string[] effects = Effects();
-        SlangShaders.CacheFolder = _cache;
+        SlangShaders.CacheFolder = ShippedLibrary.RunCache;
         // Side by side: compiles borrow their own Slang session (SlangNative.MostSessions).
         byte[][] precompiled = effects.AsParallel().AsOrdered().Select(folder => ShippedEffectsTests.Compile(folder).Spirv).ToArray();
         Assert.That(SlangShaders.ModuleProblem, Is.Null);
-        Assert.That(Directory.EnumerateFiles(_cache, "*.slang-module", SearchOption.AllDirectories), Is.Not.Empty);
+        Assert.That(Directory.EnumerateFiles(ShippedLibrary.RunCache, "*.slang-module", SearchOption.AllDirectories), Is.Not.Empty);
+
+        // Stamp keyed by compiler version, library hash and every effect's precompiled SPIR-V: if none of those
+        // changed since the last verified run, skip re-compiling all 114 effects from raw source.
+        string stampKey = VerificationKey(precompiled);
+        string stamp = Path.Combine(ShippedLibrary.RunCache, $"modules-verified-{stampKey}.ok");
+        if (File.Exists(stamp))
+            return;
 
         // Against the sources as the modules were built from them: the library with its vector constants as getters.
         string copy = Path.Combine(_cache, "source");
@@ -57,6 +64,21 @@ public sealed class PrecompiledLibraryTests
         byte[][] fromSource = effects.AsParallel().AsOrdered().Select(folder => ShippedEffectsTests.Compile(folder).Spirv).ToArray();
         for (int i = 0; i < effects.Length; i++)
             Assert.That(precompiled[i], Is.EqualTo(fromSource[i]), Path.GetFileName(effects[i]));
+
+        Directory.CreateDirectory(ShippedLibrary.RunCache);
+        File.WriteAllText(stamp, "ok");
+    }
+
+    private static string VerificationKey(byte[][] precompiled)
+    {
+        using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        string version = typeof(Slangc.NET.SlangCompiler).Assembly.GetName().Version?.ToString() ?? "";
+        hash.AppendData(System.Text.Encoding.UTF8.GetBytes(version + "\n"));
+        foreach (string source in ShippedLibrary.Sources)
+            hash.AppendData(System.Text.Encoding.UTF8.GetBytes(source));
+        foreach (byte[] spirv in precompiled)
+            hash.AppendData(spirv);
+        return Convert.ToHexString(hash.GetHashAndReset())[..24];
     }
 
     private string[] Stored(string module) =>

@@ -120,6 +120,10 @@ internal sealed partial class ShaderCodeEditor
     /// <summary>Each of a stack's files as the file strip shows it, as of the last frame; empty for one text.</summary>
     public IReadOnlyList<FileLook> FileLooks => _looks;
 
+    /// <summary>Every <c>use</c> dependency declared across the open stack's files.</summary>
+    public IReadOnlyList<StackDependency> Dependencies =>
+        [.. _files.Where(file => file.File is not null).SelectMany(file => StackDependencies.Declared(file.Buffer.Text))];
+
     /// <summary>The stack's file in the first tab; null for one text.</summary>
     public string? OpenFileName => Main.File;
 

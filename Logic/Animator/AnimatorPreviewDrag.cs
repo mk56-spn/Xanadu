@@ -181,6 +181,13 @@ public static class AnimatorPreviewDrag
 
     private static void KeyDrag(Entity session, AnimatorDrag drag, AnimatorModes modes)
     {
+        if (drag.Kind == AnimatorDragKind.BodyAngle)
+        {
+            if (modes.AutoKey)
+                AnimatorBodyGizmoDrag.KeyAffected(session);
+            return;
+        }
+
         // An IK drag turned the parent and grandparent, so those are what get
         // keyed; selected keys on them take the change instead.
         RigPackage package = session.GetComponent<AnimatorDocument>().Package;

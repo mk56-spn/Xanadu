@@ -50,9 +50,9 @@ public sealed class AnimatorPreviewDrawSystem(
     private readonly AnimatorMotionPathOverlay _paths = new(canvas, target);
     private readonly AnimatorClothOverlay _cloth = new(canvas, target);
     private readonly AnimatorMeshOverlay _mesh = new(canvas, target);
+    private readonly AnimatorBodyAngleOverlay _bodyAngle = new(canvas, target);
     private int _version = -1;
     private int _effectsVersion = -1;
-
     protected override void OnUpdate()
     {
         foreach (Entity session in Query.ToEntityList())
@@ -171,8 +171,8 @@ public sealed class AnimatorPreviewDrawSystem(
         DrawTipHandles(document.Package, modes, selection, hover, world, placement);
         DrawPlants(session, placement);
         DrawTarget(session, document, world, placement);
+        _bodyAngle.Draw(session, document.Package, pose, world, placement);
         DrawSnapGuides(session.GetComponent<AnimatorSnapGuides>(), placement, area);
-
         Transform2D[] attachments = RigRig.WorldAttachments(document.Package, pose, world);
         // A part the XIF editor holds on its bone draws above the editor's dimming, not under it.
         int heldPart = AnimatorXifEditing.HeldOnBone(session);

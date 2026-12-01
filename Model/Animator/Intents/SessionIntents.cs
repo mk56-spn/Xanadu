@@ -25,6 +25,9 @@ public readonly record struct Load : IIntent<Load>;
 /// <summary>Starts an empty skeleton; with unsaved changes the first ask only warns.</summary>
 public readonly record struct NewSkeleton : IIntent<NewSkeleton>;
 
+/// <summary>Starts a new rig from one of the starter mannequin templates.</summary>
+public readonly record struct NewFromTemplate(Xanadu.Model.Animation.RigTemplateKind Template) : IIntent<NewFromTemplate>;
+
 /// <summary>Quits the animator; with unsaved changes the first ask only warns.</summary>
 public readonly record struct CloseEditor : IIntent<CloseEditor>;
 

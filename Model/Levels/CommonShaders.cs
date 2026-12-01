@@ -46,12 +46,30 @@ public static class CommonShaders
     /// </summary>
     public static readonly string[] Layers =
     [
+        CelShadeLayer,
+        DepthShadeLayer,
+        RimLightLayer,
+        OutlineLayer,
+        NoiseGrainLayer,
+        HalftoneLayer,
+        GlossBandLayer,
+        SmearFadeLayer,
+        HitFlashLayer,
         SwayLayer,
         GradientLayer,
         TintLayer,
         DissolveLayer,
     ];
 
+    public const string CelShadeLayer = "Assets/Shaders/Layers/cel_shade";
+    public const string DepthShadeLayer = "Assets/Shaders/Layers/depth_shade";
+    public const string RimLightLayer = "Assets/Shaders/Layers/rim_light";
+    public const string OutlineLayer = "Assets/Shaders/Layers/outline";
+    public const string NoiseGrainLayer = "Assets/Shaders/Layers/noise_grain";
+    public const string HalftoneLayer = "Assets/Shaders/Layers/halftone";
+    public const string GlossBandLayer = "Assets/Shaders/Layers/gloss_band";
+    public const string SmearFadeLayer = "Assets/Shaders/Layers/smear_fade";
+    public const string HitFlashLayer = "Assets/Shaders/Layers/hit_flash";
     public const string SwayLayer = "Assets/Shaders/Layers/sway";
     public const string GradientLayer = "Assets/Shaders/Layers/gradient";
     public const string TintLayer = "Assets/Shaders/Layers/tint";

@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading;
 
 namespace Xanadu.Slang;
 
@@ -58,13 +59,14 @@ public static partial class SlangModules
     /// <summary>The define holding the descriptor set the globals bind in.</summary>
     public const string GlobalSetDefine = "XANADU_GLOBAL_SET";
 
-    /// <summary>Each <c>[Global]</c> marker as the binding the compile's defines give it, on the same line.</summary>
-    public static string WithGlobalBindings(string source) =>
+    /// <summary>Each <c>[Global]</c> marker as its canonical binding in set 0 (<see cref="SpirvBindings.GlobalBase"/>), on the same line.</summary>
+    public static string WithGlobalBindings(string source, IReadOnlyDictionary<string, int> globals) =>
         GlobalDeclaration().Replace(source, match =>
-            $"[[vk::binding({GlobalBindingDefine(match.Groups[2].Value)}, {GlobalSetDefine})]]{match.Groups[1].Value}");
+            $"[[vk::binding({SpirvBindings.GlobalBase + globals[match.Groups[2].Value]}, 0)]]{match.Groups[1].Value}");
 
     /// <summary>A library module as it is compiled: vector constants as getters, globals bound, BUILD passes' markers and schedules blanked.</summary>
-    public static string Prepared(string source) => WithGlobalBindings(AsGetters(StackLibrary.Prepared(SlangArrows.Lowered(source))));
+    public static string Prepared(string source, IReadOnlyDictionary<string, int> globals) =>
+        WithGlobalBindings(AsGetters(StackLibrary.Prepared(SlangArrows.Lowered(source))), globals);
 
     /// <summary>
     /// Builds every module under <paramref name="library"/> into <paramref name="folder"/>, each
@@ -82,12 +84,21 @@ public static partial class SlangModules
         {
             if (Directory.Exists(staging))
                 Directory.Delete(staging, recursive: true);
+            string[] files = [.. Directory.EnumerateFiles(library, "*.slang", SearchOption.AllDirectories).Order(StringComparer.Ordinal)];
+            var globalIndices = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (string file in files)
+            {
+                string stripped = Regex.Replace(Regex.Replace(File.ReadAllText(file), @"/\*.*?\*/", " ", RegexOptions.Singleline), @"//[^\n]*", "");
+                foreach (Match match in GlobalDeclaration().Matches(stripped))
+                    globalIndices.TryAdd(match.Groups[2].Value, globalIndices.Count);
+            }
+
             var modules = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (string file in Directory.EnumerateFiles(library, "*.slang", SearchOption.AllDirectories))
+            foreach (string file in files)
             {
                 string relative = Path.GetRelativePath(library, file);
                 string name = Path.ChangeExtension(relative, null).Replace(Path.DirectorySeparatorChar, '.');
-                string text = Prepared(File.ReadAllText(file));
+                string text = Prepared(File.ReadAllText(file), globalIndices);
                 string copy = Path.Combine(staging, relative);
                 Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
                 File.WriteAllText(copy, text);
@@ -95,58 +106,67 @@ public static partial class SlangModules
             }
 
             string[] sorted = [.. defines.Order(StringComparer.Ordinal)];
-            string[] defined = [.. sorted.Select(define => define.Split('=')[0])];
             var keys = new Dictionary<string, string>(StringComparer.Ordinal);
-            // Without the globals' bindings (a plain compile) a module declaring globals can't build: it and everything
-            // importing it stay sources, which only a compile that uses them reads (and fails on).
-            bool bound = defined.Contains(GlobalSetDefine);
-            var unbuilt = new HashSet<string>(StringComparer.Ordinal);
-            foreach (string name in InOrder(modules))
+            foreach (List<string> wave in Waves(modules))
             {
-                if (!bound && (modules[name].Contains(GlobalSetDefine) || Imports(modules, name).Any(unbuilt.Contains)))
+                var toBuild = new List<(string Name, string Source, string Target, string? Stored)>();
+                foreach (string name in wave)
                 {
-                    unbuilt.Add(name);
+                    string source = Path.Combine(staging, name.Replace('.', Path.DirectorySeparatorChar) + ".slang");
+                    string target = Path.ChangeExtension(source, ".slang-module");
+                    // What the module means: its text and everything it imports, by their own keys.
+                    string text = modules[name];
+                    keys[name] = Hash($"{salt}\n{name}\n{string.Join('\n', Imports(modules, name).Select(import => keys.GetValueOrDefault(import, "")))}\n{text}");
+                    // Only the defines this module actually names affect its bytes: unrelated defines (another module's
+                    // global bindings, or list pointers for modules that don't import store) keep the same stored module.
+                    string[] relevant = [.. sorted.Where(define => text.Contains(define.Split('=')[0], StringComparison.Ordinal))];
+                    string built = relevant.Length > 0 ? Hash($"{keys[name]}\n{string.Join(';', relevant)}") : keys[name];
+                    keys[name] = built;
+                    string? stored = store is null ? null : Path.Combine(store, $"{name}-{built}.slang-module");
+                    if (stored is not null && File.Exists(stored))
+                    {
+                        File.Copy(stored, target, overwrite: true);
+                        continue;
+                    }
+
+                    toBuild.Add((name, source, target, stored));
+                }
+
+                if (toBuild.Count == 0)
                     continue;
-                }
-
-                string source = Path.Combine(staging, name.Replace('.', Path.DirectorySeparatorChar) + ".slang");
-                string target = Path.ChangeExtension(source, ".slang-module");
-                // What the module means: its text and everything it imports, by their own keys.
-                string text = modules[name];
-                keys[name] = Hash($"{salt}\n{name}\n{string.Join('\n', Imports(modules, name).Select(import => keys.GetValueOrDefault(import, "")))}\n{text}");
-                // The defines only reach a module that reads one itself (each module is preprocessed on its own), but what
-                // they decide is baked into every module importing it: the salted key is the one importers hash.
-                string built = defined.Any(text.Contains) ? Hash($"{keys[name]}\n{string.Join(';', sorted)}") : keys[name];
-                keys[name] = built;
-                string? stored = store is null ? null : Path.Combine(store, $"{name}-{built}.slang-module");
-                if (stored is not null && File.Exists(stored))
+                string? waveProblem = null;
+                System.Threading.Tasks.Parallel.ForEach(toBuild, item =>
                 {
-                    File.Copy(stored, target, overwrite: true);
-                    continue;
-                }
+                    if (Volatile.Read(ref waveProblem) is not null)
+                        return;
+                    var args = new List<string> { item.Source, "-I", staging };
+                    foreach (string define in defines)
+                    {
+                        args.Add("-D");
+                        args.Add(define);
+                    }
 
-                var args = new List<string> { source, "-I", staging };
-                foreach (string define in defines)
-                {
-                    args.Add("-D");
-                    args.Add(define);
-                }
+                    if (SlangNative.BuildModule(args, out string diagnostics) is not { } module)
+                    {
+                        Interlocked.CompareExchange(ref waveProblem, $"{item.Name}: {FirstError(diagnostics)}", null);
+                        return;
+                    }
 
-                if (SlangNative.BuildModule(args, out string diagnostics) is not { } module)
+                    File.WriteAllBytes(item.Target, module);
+                    if (item.Stored is not null)
+                    {
+                        // Written whole under another name first: two launches may build the same module at once.
+                        Directory.CreateDirectory(store!);
+                        string writing = item.Stored + "." + Guid.NewGuid().ToString("N");
+                        File.WriteAllBytes(writing, module);
+                        File.Move(writing, item.Stored, overwrite: true);
+                    }
+                });
+                if (waveProblem is not null)
                 {
                     // The prepared sources stay: a compile reads them (and reports the error) as it would the library's.
-                    problem = $"{name}: {FirstError(diagnostics)}";
+                    problem = waveProblem;
                     break;
-                }
-
-                File.WriteAllBytes(target, module);
-                if (stored is not null)
-                {
-                    // Written whole under another name first: two launches may build the same module at once.
-                    Directory.CreateDirectory(store!);
-                    string writing = stored + "." + Guid.NewGuid().ToString("N");
-                    File.WriteAllBytes(writing, module);
-                    File.Move(writing, stored, overwrite: true);
                 }
             }
 
@@ -181,28 +201,28 @@ public static partial class SlangModules
         Import().Matches(modules[name]).Select(import => import.Groups[1].Value)
             .Where(modules.ContainsKey).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
 
-    /// <summary>The modules with each after everything it imports from the library.</summary>
-    private static List<string> InOrder(Dictionary<string, string> modules)
+    /// <summary>The modules grouped into dependency waves: every module in a wave imports only modules from earlier waves.</summary>
+    private static List<List<string>> Waves(Dictionary<string, string> modules)
     {
-        var order = new List<string>();
-        var placed = new HashSet<string>(StringComparer.Ordinal);
+        var depth = new Dictionary<string, int>(StringComparer.Ordinal);
         var visiting = new HashSet<string>(StringComparer.Ordinal);
 
-        void Place(string name)
+        int Level(string name)
         {
-            if (placed.Contains(name) || !visiting.Add(name))
-                return;
+            if (depth.TryGetValue(name, out int known))
+                return known;
+            if (!visiting.Add(name))
+                return 0;
+            int level = 0;
             foreach (string import in Imports(modules, name))
-                Place(import);
-
+                level = Math.Max(level, Level(import) + 1);
             visiting.Remove(name);
-            placed.Add(name);
-            order.Add(name);
+            return depth[name] = level;
         }
 
         foreach (string name in modules.Keys.Order(StringComparer.Ordinal))
-            Place(name);
-        return order;
+            Level(name);
+        return [.. depth.GroupBy(pair => pair.Value).OrderBy(group => group.Key).Select(group => group.Select(pair => pair.Key).Order(StringComparer.Ordinal).ToList())];
     }
 
     private static string FirstError(string diagnostics)

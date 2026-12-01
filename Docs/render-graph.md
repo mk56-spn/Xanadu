@@ -36,6 +36,28 @@ Any stack under `Assets/Shaders/` but the library can be named by a node and is 
 (`CommonShaders.IsKnown`). `Lab/` is the experiments folder; the shader tool gives its cards a still
 (`SlangShaders.IsLabOnly`).
 
+### Stack dependencies
+
+Any stack under `Assets/Shaders/` can be imported by another stack as a non-static dependency (`Slang/StackDependencies.cs`),
+without copying its files or moving it into `Assets/Shaders/Library/`:
+
+```slang
+use singleton Lab/forward_deferred as deferred;
+use stack Lab/forward_deferred as mirrorView;
+```
+
+- **`singleton` (default):** one shared instance for the whole compiled graph. Diamond dependencies (`A → B, C` where both
+  use `singleton D`) wire into the same resources and passes.
+- **`stack`:** an isolated instance per declaration, with its own prefixed resources, images, passes and uniforms.
+- **Fixture & entrypoints:** when imported as a dependency, a stack's `fixture.slang` is excluded and its `graph()` /
+  `shade()` / `deform()` are not auto-run. The caller accesses its types, resources, passes and uniforms via `alias.member`,
+  and may invoke its full schedule explicitly with `alias.graph();`.
+- **Uniforms:** every `uniform` declared by an imported stack is surfaced automatically in the host's `Params` block
+  (namespaced as `alias.name` in the IDE) with its `[Default(...)]` preserved.
+- **Render graph (`StackGraph.Groups`):** execution stays completely flat in `GraphPlan`, while each `GraphPass` and
+  `GraphResource` records its owning `GraphGroup` (`StackPath`, `Alias`, `Singleton`, `Parent`). The IDE's GRAPH board
+  draws each active group as an enclosing frame around its passes and resources (`StackGraphGroups`).
+
 ## The canvas is a resource
 
 `graph()` names the canvas through three built-in resources:

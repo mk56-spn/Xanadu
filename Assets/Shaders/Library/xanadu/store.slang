@@ -46,14 +46,10 @@
 module store;
 import xanadu.math;
 
-/// A list of T the graph keeps on the GPU: [Size(n)] List<T> name;. With the device layer it is a
-/// pointer (the build pushes every list's address; a pass binds none of them), else a bound buffer.
-/// Either way its layout is scalar: a float3 takes 12 bytes, as on the host.
-#ifdef XANADU_LIST_POINTERS
+/// A list of T the graph keeps on the GPU: [Size(n)] List<T> name;, reached through its device
+/// address (the build pushes every list's address; a pass binds none of them). Its layout is scalar:
+/// a float3 takes 12 bytes, as on the host.
 public typealias List<T> = Ptr<T>;
-#else
-public typealias List<T> = RWStructuredBuffer<T, ScalarDataLayout>;
-#endif
 
 /// One T the graph keeps on the GPU, used by its plain name: Stored<T> name;.
 public typealias Stored<T> = List<T>;

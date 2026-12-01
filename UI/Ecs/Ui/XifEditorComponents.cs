@@ -117,6 +117,18 @@ public enum XifEditorActionKind
     /// <summary>Adds a curve: quadratic Bézier segments, every on-curve and control point dragged on its own.</summary>
     AddCurve,
 
+    /// <summary>Adds a 1-click GPU-curved preset primitive (pill, tapered capsule, teardrop, crescent).</summary>
+    AddPill,
+    AddCapsule,
+    AddTeardrop,
+    AddCrescent,
+
+    /// <summary>Toggles the selected curve segment between straight and curved.</summary>
+    ToggleSegmentCurve,
+
+    /// <summary>Aligns the control handles around the selected curve vertex for a smooth join.</summary>
+    SmoothCorner,
+
     /// <summary>Turns the shader's fitting to the shape on or off.</summary>
     ToggleFit,
 
@@ -277,6 +289,9 @@ public struct XifEditorParts
     public Entity FillBox;
 
     public Entity Shader;
+
+    /// <summary>1-click shader swatch preset picker; hidden when the host supplies no presets.</summary>
+    public Entity PresetPick;
 
     /// <summary>The SETTINGS caption and the column its value fields are rebuilt in, one per shader setting.</summary>
     public Entity SettingsCaption;

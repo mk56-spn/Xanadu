@@ -18,12 +18,14 @@ public static class ListReach
     /// <summary>The define that makes xanadu.store's List&lt;T&gt; a pointer.</summary>
     public const string Define = "XANADU_LIST_POINTERS=1";
 
-    /// <summary>The addresses' block and the function reading list k's: one line, for the first declaration to carry.</summary>
+    /// <summary>The addresses' block: one line, for the first declaration to carry.</summary>
     public static string Block(int lists, int set) =>
-        $"struct XanaduLists {{ uint4 at[{(lists + 1) / 2}]; }}; [[vk::binding({Slot}, {set})]] ConstantBuffer<XanaduLists> xanaduLists; "
-        + "uint64_t xanaduList(uint k) { uint4 v = xanaduLists.at[k / 2]; uint2 a = (k % 2) == 1 ? v.zw : v.xy; return uint64_t(a.x) | (uint64_t(a.y) << 32); } ";
+        $"struct XanaduLists {{ uint4 at[{(lists + 1) / 2}]; }}; [[vk::binding({Slot}, {set})]] ConstantBuffer<XanaduLists> xanaduLists; ";
 
     /// <summary>List <paramref name="k"/> declared as its pointer, by its name.</summary>
-    public static string Declared(string type, string name, int k) =>
-        $"property List<{type}> {name} {{ get {{ return List<{type}>(xanaduList({k})); }} }}";
+    public static string Declared(string type, string name, int k)
+    {
+        string pair = (k & 1) == 1 ? "zw" : "xy";
+        return $"property List<{type}> {name} {{ get {{ uint2 a = xanaduLists.at[{k / 2}].{pair}; return List<{type}>(uint64_t(a.x) | (uint64_t(a.y) << 32)); }} }}";
+    }
 }

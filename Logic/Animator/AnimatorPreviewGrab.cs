@@ -112,6 +112,9 @@ public static class AnimatorPreviewGrab
         if (AnimatorTipHandles.TryBegin(session, pointer, placement, pose, world))
             return;
 
+        if (!modes.Parts && AnimatorBodyGizmoDrag.TryBegin(session, pointer, placement, pose, world))
+            return;
+
         // Bone movement and part placement are separate modes, so a click only
         // ever considers one kind of target.
         if (!modes.Parts)

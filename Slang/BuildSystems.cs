@@ -275,11 +275,8 @@ public static partial class BuildSystems
         var code = new StringBuilder();
         code.Append($"    uint warmth = 0;\n    for (uint index = thread; index < {rows.Over}; index += {WalkThreads})\n    {{\n");
         code.Append($"        Row row;\n        if (!{rows.Function}(index, row)) continue;\n        warmth += {rows.Depth}(row) + {rows.Parent}(row);\n");
-        // Only the pointer compile can read a list's first word whatever its element is.
-        code.Append("#ifdef XANADU_LIST_POINTERS\n");
         foreach (string list in system.Params.Where(p => p.List is not null).Select(p => p.List!).Concat(system.With).Concat(system.Without).Distinct())
             code.Append($"        warmth += *(uint*)(uint64_t({list} + index));\n");
-        code.Append("#endif\n");
         // Never true: it only keeps the reads.
         code.Append("    }\n    if (warmth == 0xDEADBEEFu) DeviceMemoryBarrier();\n    AllMemoryBarrierWithGroupSync();\n");
         return code.ToString();

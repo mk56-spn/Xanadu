@@ -35,7 +35,7 @@ internal sealed class WorkspaceExplorer : IDisposable
     public const float Least = TreeLeast + UiMetrics.Space.Xs * 2;
 
     /// <summary>Between a stack's path and one of its files' names in a row's id.</summary>
-    private const string InStack = "//";
+    private const string InStack = "//", InDep = "::";
 
     private const string Unsaved = " •";
 
@@ -103,6 +103,13 @@ internal sealed class WorkspaceExplorer : IDisposable
     private void Picked(string id)
     {
         _selected = id;
+        if (id.IndexOf(InDep, StringComparison.Ordinal) is >= 0 and int depAt)
+        {
+            string target = id[(depAt + InDep.Length)..];
+            if (target.Length > 0 && target != _open)
+                _column.Entity.EmitSignal(new OpenStack(target));
+            return;
+        }
         if (id.IndexOf(InStack, StringComparison.Ordinal) is >= 0 and int at)
         {
             string name = id[(at + InStack.Length)..];
@@ -118,11 +125,12 @@ internal sealed class WorkspaceExplorer : IDisposable
     /// what it shows changes. <paramref name="unsaved"/> holds the stacks with edits not yet saved, <paramref name="looks"/> the stacks' pictures by path.
     /// </summary>
     public void Show(IReadOnlyList<ShaderPlace> places, string open, IReadOnlyList<FileLook> files, string? openFile, IReadOnlySet<string> unsaved,
-        IReadOnlyDictionary<string, Entity> looks)
+        IReadOnlyDictionary<string, Entity> looks, IReadOnlyList<StackDependency>? dependencies = null)
     {
         FollowRename();
         string filter = _filter.Entity.GetComponent<TextField>().Value.Trim();
-        string shown = $"{places.Count}|{string.Join(',', places.Select(place => place.Path))}|{open}|{openFile}|{string.Join(',', files)}|{string.Join(',', unsaved.Order())}|{filter}|{UiThemes.Version}";
+        string depsKey = dependencies is null or { Count: 0 } ? "" : string.Join(',', dependencies.Select(d => $"{d.Alias}:{d.Path}:{d.Singleton}"));
+        string shown = $"{places.Count}|{string.Join(',', places.Select(place => place.Path))}|{open}|{openFile}|{string.Join(',', files)}|{depsKey}|{string.Join(',', unsaved.Order())}|{filter}|{UiThemes.Version}";
         if (shown == _shown)
             return;
         _shown = shown;
@@ -141,7 +149,10 @@ internal sealed class WorkspaceExplorer : IDisposable
         }
 
         if (places.Any(place => place.Path == open))
+        {
             AddFiles(items, open, files);
+            AddDependencies(items, open, dependencies);
+        }
         _builder.SetTreeItems(_tree, items);
         Unfold(items, open, filter.Length > 0);
         GiveMenus();
@@ -185,12 +196,26 @@ internal sealed class WorkspaceExplorer : IDisposable
         }
     }
 
+    /// <summary>The open stack's <c>use</c> dependencies under a virtual <c>dependencies/</c> row.</summary>
+    private static void AddDependencies(List<UiTreeItem> items, string stack, IReadOnlyList<StackDependency>? dependencies)
+    {
+        if (dependencies is null || dependencies.Count == 0)
+            return;
+        string root = stack + InDep;
+        items.Add(new UiTreeItem(root, stack, "dependencies/", Tint: UiRole.TextMuted));
+        foreach (StackDependency dep in dependencies)
+        {
+            string kind = dep.Singleton ? "singleton" : "stack";
+            items.Add(new UiTreeItem(root + StackDependencies.FullPath(dep.Path), root, $"{dep.Alias} · {kind}", Tint: UiRole.Accent));
+        }
+    }
+
     /// <summary>New folders start folded, but those holding the open stack; a filter opens everything it kept.</summary>
     private void Unfold(List<UiTreeItem> items, string open, bool all)
     {
         foreach (UiTreeItem item in items)
         {
-            bool holdsOpen = open == item.Id || open.StartsWith(item.Id + "/", StringComparison.Ordinal) || item.Id.StartsWith(open + InStack, StringComparison.Ordinal);
+            bool holdsOpen = open == item.Id || open.StartsWith(item.Id + "/", StringComparison.Ordinal) || item.Id.StartsWith(open + InStack, StringComparison.Ordinal) || item.Id.StartsWith(open + InDep, StringComparison.Ordinal);
             if (all || holdsOpen)
                 UiTreeControl.SetExpanded(_tree, item.Id, true);
             else if (_known.Add(item.Id))
@@ -205,7 +230,7 @@ internal sealed class WorkspaceExplorer : IDisposable
         {
             string id = node.GetComponent<UiTreeNode>().Id;
             Entity label = UiTreeControl.Label(node);
-            if (!_menus.Add(label.Id))
+            if (!_menus.Add(label.Id) || id.Contains(InDep, StringComparison.Ordinal))
                 continue;
             if (FileOf(id) is { } file)
             {

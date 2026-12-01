@@ -13,7 +13,11 @@ public sealed class SlangCopiesTests
     [TestCaseSource(typeof(ShippedEffectsTests), nameof(ShippedEffectsTests.Stacks))]
     public void CopiedFormCompiles(string folder)
     {
-        CompiledShader effect = ShippedEffectsTests.Compile(folder);
+        string source = ShaderStack.Compose(folder, ShaderStack.Read(folder));
+        if (SlangCopies.SourceRefusal(folder, source) is { } early)
+            Assert.Ignore(early);
+
+        CompiledShader effect = SlangShaders.CompileEffectBody(folder, source);
         if (SlangCopies.Refusal(effect) is { } why)
             Assert.Ignore(why);
 

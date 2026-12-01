@@ -39,32 +39,22 @@ public static partial class SlangShaders
     {
         int images = build.Images.Count, buffers = build.Buffers.Count;
         Func<int, int>? unplacedSamplers = samplers < 0 ? null : k => StackBuild.UnplacedSampler + k;
-        CompiledShader shader = compile(build.Rewrite(source, 1, k => images + k, k => k, sampled: unplacedSamplers), 0, []);
+        CompiledShader shader = compile(build.Rewrite(source, 1, k => Unplaced + k, k => k, sampled: unplacedSamplers, reach: 2), 0, []);
         int[] usedImages = forcedImages ?? [.. Enumerable.Range(0, images).Where(k => SpirvScan.Binds(shader.Spirv, 1, k))];
         foreach (int k in usedImages)
             if (build.Images[k].Depth)
                 throw new InvalidOperationException(
                     $"{name}: {build.Images[k].Name} is a [Depth] image; draw into it and read it through sampled({build.Images[k].Name}, ...).");
-        int[] used = [.. Enumerable.Range(0, buffers).Where(k => SpirvScan.Binds(shader.Spirv, 1, images + k))];
+        (int[] used, GraphAccess[] seen) = SpirvListAccess.Scan(shader.Spirv, 2, buffers);
         int[] sampled = forcedSampled ?? (samplers < 0 ? [] : [.. Enumerable.Range(0, images).Where(k => SpirvScan.Binds(shader.Spirv, 0, StackBuild.UnplacedSampler + k))]);
         foreach (int k in sampled.Intersect(usedImages))
             throw new InvalidOperationException(
                 $"{name}: a pass reads {build.Images[k].Name} through sampled() and touches it as an image too; a texture is one or the other within a pass.");
-        Func<int, int> placedImage = k => Array.IndexOf(usedImages, k) is var at and >= 0 ? at : StackBuild.UnplacedImage + k;
-        Func<int, int>? placedSampler = unplacedSamplers is null ? null
-            : k => Array.IndexOf(sampled, k) is var at and >= 0 ? samplers + at : StackBuild.UnplacedSampler + k;
         if (usedImages.Length > MaxStageBuffers)
             throw new InvalidOperationException($"{name}: a pass touches {usedImages.Length} images; SDL_GPU binds {MaxStageBuffers} a pass.");
+        shader = SpirvBindings.ComputeStage(shader, build, Globals.Count, usedImages, sampled, samplers);
         if (Reaches(used))
-        {
-            GraphAccess[] seen = [.. used.Select(k => SpirvScan.Access(shader.Spirv, 1, images + k))];
-            CompiledShader reached = compile(build.Rewrite(source, 1, k => Unplaced + k, placedImage, sampled: placedSampler, reach: 2),
-                sampled.Length, [ListReach.Define]);
-            return (Reached(build, used, shader, reached), usedImages, used, seen, sampled);
-        }
-
-        if (forcedImages is not null || forcedSampled is not null || usedImages.Length != images || sampled.Length > 0)
-            shader = compile(build.Rewrite(source, 1, k => Unplaced + k, placedImage, sampled: placedSampler), sampled.Length, []);
+            return (Reached(build, used, shader, shader), usedImages, used, seen, sampled);
         return (shader, usedImages, used, [], sampled);
     }
 
@@ -94,10 +84,8 @@ public static partial class SlangShaders
                            ?? throw new InvalidOperationException($"{Where(name, source, pass.Start)}: error: {problem.Replace("shade", pass.Name)}");
         // The canvas so far is compute samplers 0 (its depth) and 1 (the screen copy), always declared; the globals after.
         // The images it reads through sampled() follow them, then the globals.
-        (CompiledShader compute, int[] images, int[] used, GraphAccess[] access, int[] sampled) = PlacedPass(name, source, build, (placed, samplers, more) =>
-            CompileWrapped(WrapPixels(name, placed, pass.Name, arguments, width, height), "xanaduPixels", "compute", 0, 2,
-                [.. GlobalDefines(PixelSamplers + samplers, 0), "XANADU_DEPTH_BINDING=0", "XANADU_DEPTH_SET=0", "XANADU_SCREEN_BINDING=1", "XANADU_SCREEN_SET=0",
-                    "XANADU_FRAME_BINDING=0", "XANADU_FRAME_SET=2", .. more]), PixelSamplers, forcedImages, forcedSampled);
+        (CompiledShader compute, int[] images, int[] used, GraphAccess[] access, int[] sampled) = PlacedPass(name, source, build, (placed, _, more) =>
+            CompileWrapped(WrapPixels(name, placed, pass.Name, arguments, width, height), "xanaduPixels", "compute", 0, 2, more), PixelSamplers, forcedImages, forcedSampled);
         CheckDeclared(name, compute, 0, PixelSamplers + sampled.Length);
         var shader = new CompiledShader(compute.Spirv, compute.Samplers, compute.UniformBuffers, compute.Params, compute.ParamsSize,
             storageBuffers: Globals.Count) { Reached = Reaches(used) };

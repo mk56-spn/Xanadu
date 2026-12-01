@@ -63,6 +63,9 @@ public sealed class CompiledShader(byte[] spirv, string[] samplers, uint uniform
     /// <summary>A stack's graph, compiled: its resources, its passes and draws, and their schedule; null without one. Set on the fragment.</summary>
     public CompiledBuild? Build { get; init; }
 
+    /// <summary>The non-static stack dependencies lowered into this shader (<see cref="StackDependencies"/>).</summary>
+    public GraphGroup[] Groups { get; init; } = [];
+
     /// <summary>
     /// An effect's own vertex stage, from its <c>deform</c>; null for the host's standard one.
     /// Its values block is the fragment's, as vertex uniform buffer 1; the frame is buffer 2,

@@ -133,6 +133,11 @@ EXPLORER                    ⊕ ▤ ⌕
   stack lists where it's named by path (materials, `CommonShaders`, other stacks' node calls) before doing it.
 - **Marks:** unsaved dot per file, rolled up to its stack and folders; problem count per stack; the open stack lit;
   a stack's still on hover (from `ShaderStills`).
+- **Dependencies:** when the open stack declares non-static stack dependencies (`use singleton Path/Stack as alias;` or
+  `use stack Path/Stack as alias;`, see `Docs/render-graph.md` "Stack dependencies"), a virtual `dependencies/` row
+  appears under it listing each dependency and its lifetime (`singleton` or `stack`). Clicking opens that stack directly.
+  All dependency uniforms surface automatically in the Values panel (formatted as `alias.name`), and the GRAPH board
+  encloses each active dependency's passes and resources in a labelled frame (`StackGraphGroups`).
 - **Filter** box at the top: types narrow the tree to matching names, folders opening as needed.
 - **Open state is kept:** which folders are open, the scroll, per user.
 - The disk side moves into Storage (`Storage/Shaders/ShaderStackFolders` grows into the store that lists, reads,

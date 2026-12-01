@@ -29,7 +29,7 @@ public sealed class AnimatorXif(EntityStore store)
     /// <summary>Builds the editor (see <see cref="XifEditorPanel.Build"/>) and has a new owner answer it for the animator in <paramref name="store"/>.</summary>
     public static Entity Build(UiNode layer, Rect2 area, Vector2 screen, UiNode lines, EntityStore store)
     {
-        Entity panel = XifEditorPanel.Build(layer, area, screen, Choices, LayerChoices, lines);
+        Entity panel = XifEditorPanel.Build(layer, area, screen, Choices, LayerChoices, lines, XifShaderPresets.All);
         var owner = new AnimatorXif(store);
         panel.AddSignalHandler<XifEditorFrameDue>(signal =>
         {

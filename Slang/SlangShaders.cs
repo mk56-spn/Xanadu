@@ -79,10 +79,8 @@ public static partial class SlangShaders
     /// </summary>
     public static string? CacheFolder { get; set; }
 
-    private static readonly Lock ModuleLock = new();
-
     /// <summary>Each precompiled library by its folder (named by library hash, compiler and defines); null where building it failed.</summary>
-    private static readonly Dictionary<string, string?> ModuleFolders = new(StringComparer.Ordinal);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<string?>> ModuleFolders = new(StringComparer.Ordinal);
 
     /// <summary>Why the library couldn't be precompiled last time it was tried; null once it was.</summary>
     public static string? ModuleProblem { get; private set; }
@@ -98,25 +96,21 @@ public static partial class SlangShaders
             return null;
         // Without a cache the prepared library still has to exist: its globals are bound there.
         string cache = CacheFolder ?? Path.Combine(ReflectionFolder, "cache");
-        lock (ModuleLock)
+        string version = typeof(Slangc.NET.SlangCompiler).Assembly.GetName().Version?.ToString() ?? "";
+        string key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
+            $"{version}\n{SlangCache.LibraryHash}\n{string.Join(';', defines.Order(StringComparer.Ordinal))}")))[..24];
+        string folder = Path.Combine(cache, "modules", key);
+        Lazy<string?> entry = ModuleFolders.GetOrAdd(folder, _ => new Lazy<string?>(() =>
         {
-            string version = typeof(Slangc.NET.SlangCompiler).Assembly.GetName().Version?.ToString() ?? "";
-            string key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
-                $"{version}\n{SlangCache.LibraryHash}\n{string.Join(';', defines.Order(StringComparer.Ordinal))}")))[..24];
-            string folder = Path.Combine(cache, "modules", key);
-            if (ModuleFolders.TryGetValue(folder, out string? known))
-                return known;
-
             long start = System.Diagnostics.Stopwatch.GetTimestamp();
             string? problem = null;
             string? built = Directory.Exists(folder) ? folder
                 : SlangModules.Build(library, folder, defines, out problem, Path.Combine(cache, "modules", "store"), version);
-            // Building is Slang's time too: the compile that waited for it is told so.
             _slangTicks += System.Diagnostics.Stopwatch.GetTimestamp() - start;
             ModuleProblem = problem;
-            ModuleFolders[folder] = built;
             return built;
-        }
+        }));
+        return entry.Value;
     }
 
     private static string[]? _globals;
@@ -256,14 +250,14 @@ public static partial class SlangShaders
 
     private static CompiledShader CompileAsWritten(string name, string source, string? shadeWith)
     {
-        StackBuild? build = BuildOf(name, source = StackLowering.Lower(name, source, shadeWith is not null, out HostList[] filled), filled);
+        StackBuild? build = BuildOf(name, source = StackLowering.Lower(name, source, shadeWith is not null, out HostList[] filled, out GraphGroup[] groups), filled);
         if (shadeWith is not null)
         {
             if (build is not null)
                 throw new InvalidOperationException($"{name}: the editor's overlays don't draw graphs yet.");
             // Only the body's deform and values matter: the fragment is the library's.
             int first = StorageBinding(source);
-            CompiledShader overlay = CompileWrapped(Wrap(name, source, shadeWith), "xanaduFragment", "fragment", 2, 3, GlobalDefines(first, 2));
+            CompiledShader overlay = SpirvBindings.FragmentGlobals(CompileWrapped(Wrap(name, source, shadeWith), "xanaduFragment", "fragment", 2, 3), Globals.Count, first);
             int overlayGlobals = CheckDeclared(name, overlay, 2, first);
             return new CompiledShader(overlay.Spirv, overlay.Samplers, overlay.UniformBuffers, overlay.Params, overlay.ParamsSize, storageBuffers: overlayGlobals)
             {
@@ -274,15 +268,17 @@ public static partial class SlangShaders
         // Storage buffers follow the samplers: every global, then the stack's buffers it reads.
         int globalsAt = StorageBinding(source);
         int own = Globals.Count;
-        (CompiledShader fragment, int[] buffers, bool reached) = Placed(build, source, 2, globalsAt + own, (placed, more) => CompileWrapped(
-            Wrap(name, placed), "xanaduFragment", "fragment", 2, 3, [.. GlobalDefines(globalsAt, 2), .. more]));
+        Dictionary<int, CompiledShader>? precompiledDrawFragments = null;
+        (CompiledShader fragment, int[] buffers, bool reached) = build is not null && build.Images.Count == 0 && build.Passes.Any(pass => pass.Draw is { Shade: not null })
+            ? CompileFragmentWithDraws(name, source, build, globalsAt, out precompiledDrawFragments)
+            : Placed(build, source, 2, globalsAt + own, (placed, more) => SpirvBindings.FragmentGlobals(
+                CompileWrapped(Wrap(name, placed), "xanaduFragment", "fragment", 2, 3, more), own, globalsAt));
         if (fragment.Samplers.Length != globalsAt)
             throw new InvalidOperationException(
                 $"{name}: expected {globalsAt} samplers before the globals but the shader has {fragment.Samplers.Length}; declare textures as [[vk::binding(n, 2)]] from 3 up, with no gaps.");
         int fragmentGlobals = CheckDeclared(name, fragment, 2, globalsAt);
         CheckStageBuffers(name, "shade", own, build, buffers);
         CheckNoImages(name, "shade", build, fragment, 2);
-
         return new CompiledShader(fragment.Spirv, fragment.Samplers, fragment.UniformBuffers, fragment.Params, fragment.ParamsSize, fragmentGlobals)
         {
             Reached = reached,
@@ -290,7 +286,8 @@ public static partial class SlangShaders
             Vertex = Deforms(source) ? CompileVertex(name, source, build) : null,
             StackBuffers = buffers,
             BufferLayouts = fragment.BufferLayouts,
-            Build = build is null ? null : CompileBuild(name, source, build, fragment),
+            Build = build is null ? null : CompileBuild(name, source, build, fragment, precompiledDrawFragments),
+            Groups = groups,
             CopiedSource = build is null ? source : null,
         };
     }
@@ -316,9 +313,8 @@ public static partial class SlangShaders
     {
         // Vertex set 0: the depth is sampler 0, so the globals' storage buffers start at 1, then the stack's buffers it reads.
         int own = Globals.Count;
-        (CompiledShader compiled, int[] buffers, bool reached) = Placed(build, source, 0, 1 + own, (placed, more) => CompileWrapped(
-            WrapVertex(name, placed), "xanaduVertex", "vertex", 0, 1,
-            [.. GlobalDefines(1, 0), $"XANADU_FRAME_BINDING={VertexFrameSlot}", "XANADU_FRAME_SET=1", "XANADU_DEPTH_BINDING=0", "XANADU_DEPTH_SET=0", .. more]));
+        (CompiledShader compiled, int[] buffers, bool reached) = Placed(build, source, 0, 1 + own, (placed, more) => SpirvBindings.VertexStage(
+            CompileWrapped(WrapVertex(name, placed), "xanaduVertex", "vertex", 0, 1, more), own, allowDepth: true));
         CheckStageBuffers(name, "deform", own, build, buffers);
         CheckNoImages(name, "deform", build, compiled, 0);
         if (SpirvScan.BindsSet(compiled.Spirv, 2) || SpirvScan.BindsSet(compiled.Spirv, 3))
