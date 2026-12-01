@@ -373,7 +373,7 @@ internal sealed class PreviewHandles
             return;
         }
 
-        _preview.Set(at, drag.Handle.Parameter, SlangHandles.Rounded(drag.Handle.Kind, value));
+        _preview.Set(at, drag.Handle.Key, SlangHandles.Rounded(drag.Handle.Kind, value));
         (int line, int from) = TextPlaces.Place(buffer.Lines, edit.From);
         (int endLine, int to) = TextPlaces.Place(buffer.Lines, edit.To);
         if (endLine == line && buffer.Lines[line][from..to] != edit.Text)

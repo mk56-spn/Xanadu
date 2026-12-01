@@ -104,6 +104,7 @@ public struct CornerBox : IShape
 /// A box `size` wide and high with its corners cut off at 45° by `chamfer`.
 /// @cost 3
 /// @handle size size
+/// @handle chamfer corner
 public struct ChamferBox : IShape
 {
     public Placement placement = Placement();
@@ -151,6 +152,8 @@ public struct Cross : IShape
 /// A ring `thickness` wide with a gap: `gap` is the gap's half angle in radians (0 for a full ring), facing down.
 /// @cost 4
 /// @handle radius radius
+/// @handle thickness width
+/// @handle gap angle down
 public struct Arc : IShape
 {
     public Placement placement = Placement();
@@ -250,6 +253,7 @@ public struct Star6 : IShape
 
 /// A crescent: a circle of `radius` with a bite of radius `bite` taken from `offset` to its right.
 /// @cost 4
+/// @handle radius radius
 public struct Moon : IShape
 {
     public Placement placement = Placement();
@@ -446,6 +450,8 @@ public struct Spike : IShape
 /// A slice of a disc `radius` round, opening upwards `angle` radians either side of straight up
 /// (PI is the whole disc).
 /// @cost 3
+/// @handle radius radius
+/// @handle angle angle up
 public struct Pie : IShape
 {
     public Placement placement = Placement();
@@ -531,6 +537,8 @@ public struct Saltire : IShape
 /// A line from `a` to `b` that thickens or thins along the way: `widthA` wide at `a`, `widthB` at
 /// `b`, round at both ends (Quilez's uneven capsule). A tadpole, a tapered stroke, a comet.
 /// @cost 3
+/// @handle a point
+/// @handle b point
 public struct TaperedLine : IShape
 {
     public Placement placement = Placement();
@@ -623,6 +631,7 @@ public struct Arch : IShape
 /// A squircle: between a box and an ellipse, `size` wide and high, `power` 2 an ellipse, 4 the
 /// soft square of app icons, higher ever squarer. Its distance is close, not exact.
 /// @cost 3
+/// @handle size size
 public struct Squircle : IShape
 {
     public Placement placement = Placement();
@@ -645,6 +654,7 @@ public struct Squircle : IShape
 /// An egg standing upright: a round bottom `radius` across and a pointed top, `tip` rounding its
 /// point (Quilez's egg). The bottom circle's middle is the shape's centre.
 /// @cost 3
+/// @handle radius radius
 public struct Egg : IShape
 {
     public Placement placement = Placement();

@@ -7,9 +7,16 @@ namespace Xanadu.Slang;
 /// <summary>
 /// One handle on the preview: what it changes (<see cref="Kind"/>, the constructor parameter or
 /// placement method <see cref="Parameter"/>, the <see cref="Axis"/> of a size: 0 x, 1 y, 2 both),
-/// where it is (<see cref="At"/>, from the preview's centre) and where that is in the shape's own space.
+/// where it is (<see cref="At"/>, from the preview's centre) and where that is in the shape's own space. A step's own
+/// parameter (stroked's width) names the <see cref="Step"/> it is in; the constructor's and the placement's have -1.
+/// An angle's handle keeps the way it is measured from (<see cref="HandleTag.Toward"/>).
 /// </summary>
-public readonly record struct ChainHandle(HandleKind Kind, string Parameter, int Axis, Vector2 At, Vector2 Local);
+public readonly record struct ChainHandle(HandleKind Kind, string Parameter, int Axis, Vector2 At, Vector2 Local, int Step = -1,
+    Vector2 Toward = default)
+{
+    /// <summary>The value it drags among its chain's: the parameter, with its step's place in front for a step's own.</summary>
+    public string Key => Step < 0 ? Parameter : $"{Step}.{Parameter}";
+}
 
 /// <summary>A chain's shape as the handles see it: its placement, half its size in its own space, and its handles.</summary>
 public sealed record ChainHandles(ShapeChain Chain, Similarity Placement, Vector2 Extent, bool HasExtent, List<ChainHandle> Handles)
@@ -56,7 +63,7 @@ public static class SlangHandles
             if (!missing && !argument!.Writable)
                 continue;
             float[] value = argument?.Value ?? [0f, 0f];
-            void Add(int axis, Vector2 local) => handles.Add(new ChainHandle(tag.Kind, tag.Parameter, axis, placement.Apply(local), local));
+            void Add(int axis, Vector2 local) => handles.Add(new ChainHandle(tag.Kind, tag.Parameter, axis, placement.Apply(local), local, Toward: tag.Toward));
             switch (tag.Kind)
             {
                 case HandleKind.Radius:
@@ -74,8 +81,17 @@ public static class SlangHandles
                 case HandleKind.Point when value.Length == 2:
                     Add(0, new Vector2(value[0], value[1]));
                     break;
+                case HandleKind.Angle when hasExtent:
+                    Add(0, Similarity.Turn(tag.Toward, Side(tag.Toward) * value[0]) * extent.X);
+                    break;
+                case HandleKind.Width or HandleKind.Reach when hasExtent:
+                    Add(0, new Vector2(extent.X + value[0] * Out(tag.Kind), 0));
+                    break;
             }
         }
+
+        if (hasExtent)
+            Steps(chain, tags, parameterNames, placement, extent, handles);
 
         Placed(chain, tags, HandleKind.Move, placement.Offset, Vector2.Zero, handles);
         Vector2 up = Similarity.Turn(new Vector2(0, -1), placement.Angle);
@@ -85,6 +101,47 @@ public static class SlangHandles
         Placed(chain, tags, HandleKind.Scale, corner + diagonal * ScaleReach, Vector2.Zero, handles);
         return new ChainHandles(chain, placement, extent, hasExtent, handles);
     }
+
+    /// <summary>
+    /// The handles of the steps' own tagged parameters (stroked's width, grown's amount): a dot out from the edge on the
+    /// right, in the placed shape's units, as the step measures them. Only a written literal or tuned value gets one.
+    /// </summary>
+    private static void Steps(ShapeChain chain, SlangHandleTags tags, Func<string, int, IReadOnlyList<string>> parameterNames,
+        Similarity placement, Vector2 extent, List<ChainHandle> handles)
+    {
+        Vector2 edge = placement.Apply(new Vector2(extent.X, 0)), outward = Similarity.Turn(Vector2.UnitX, placement.Angle);
+        for (int step = 0; step < chain.Steps.Count; step++)
+        {
+            foreach (HandleTag tag in tags.Of(chain.Steps[step].Name))
+            {
+                if (tag.Kind is not (HandleKind.Width or HandleKind.Reach)
+                    || StepArgument(chain.Steps[step], tag.Parameter, parameterNames) is not { Writable: true, Value: [float value] })
+                    continue;
+                handles.Add(new ChainHandle(tag.Kind, tag.Parameter, 0, edge + outward * value * Out(tag.Kind), Vector2.Zero, step));
+            }
+        }
+    }
+
+    /// <summary>
+    /// The argument a step's <paramref name="parameter"/> is written as: the first place the library's overloads have it at
+    /// that holds one number (stroked(3) and stroked(p, 3) both find the 3); null when none does.
+    /// </summary>
+    public static ChainArgument? StepArgument(ChainStep step, string parameter, Func<string, int, IReadOnlyList<string>> parameterNames)
+    {
+        for (int index = 0; index < step.Arguments.Count; index++)
+        {
+            if (parameterNames(step.Name, index).Contains(parameter) && step.Arguments[index].Value is [_])
+                return step.Arguments[index];
+        }
+
+        return null;
+    }
+
+    /// <summary>How far out from the edge a width or reach's dot sits for each unit of it: half a band centred on the edge.</summary>
+    public static float Out(HandleKind kind) => kind == HandleKind.Width ? 0.5f : 1f;
+
+    /// <summary>Which way an angle from <paramref name="toward"/> turns: clockwise from up or left, the other way from down or right, so the dot sits on the right.</summary>
+    public static float Side(Vector2 toward) => toward.Y > 0 || toward.X > 0 ? -1 : 1;
 
     /// <summary>A placement handle, writable when its first-run step is a literal or a tuned value, or isn't written yet.</summary>
     private static void Placed(ShapeChain chain, SlangHandleTags tags, HandleKind kind, Vector2 at, Vector2 local, List<ChainHandle> handles)
@@ -137,17 +194,27 @@ public static class SlangHandles
         return -1;
     }
 
-    /// <summary>A value as precise as the code writes it: whole pixels for places and sizes, two decimals for turns and scales.</summary>
-    public static float[] Rounded(HandleKind kind, float[] value) =>
-        [.. value.Select(v => kind is HandleKind.Turn or HandleKind.Scale ? MathF.Round(v, 2) : MathF.Round(v))];
+    /// <summary>
+    /// A value as precise as the code writes it: whole pixels for places and sizes, half pixels for widths and reaches
+    /// (a 1.5 stroke), two decimals for angles, turns and scales.
+    /// </summary>
+    public static float[] Rounded(HandleKind kind, float[] value) => [.. value.Select(v => kind switch
+    {
+        HandleKind.Turn or HandleKind.Scale or HandleKind.Angle => MathF.Round(v, 2),
+        HandleKind.Width or HandleKind.Reach => MathF.Round(v * 2) / 2,
+        _ => MathF.Round(v),
+    })];
 
     /// <summary>A value as the code writes it (<see cref="Rounded"/>).</summary>
     public static string Text(HandleKind kind, float[] value)
     {
         value = Rounded(kind, value);
-        string One(float v) => kind is HandleKind.Turn or HandleKind.Scale
-            ? v.ToString("0.0#", CultureInfo.InvariantCulture)
-            : ((int)v).ToString(CultureInfo.InvariantCulture);
+        string One(float v) => kind switch
+        {
+            HandleKind.Turn or HandleKind.Scale or HandleKind.Angle => v.ToString("0.0#", CultureInfo.InvariantCulture),
+            HandleKind.Width or HandleKind.Reach => v.ToString("0.#", CultureInfo.InvariantCulture),
+            _ => ((int)v).ToString(CultureInfo.InvariantCulture),
+        };
         return value.Length == 2 ? $"float2({One(value[0])}, {One(value[1])})" : One(value[0]);
     }
 }

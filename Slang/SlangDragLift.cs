@@ -4,7 +4,7 @@ using System.Text;
 
 namespace Xanadu.Slang;
 
-/// <summary>One number a drag can change, as a uniform: which chain (its place in <see cref="SlangShapeChains.Find"/>) and which of its parameters or placement steps it is, and its value in the text.</summary>
+/// <summary>One number a drag can change, as a uniform: which chain (its place in <see cref="SlangShapeChains.Find"/>) and which of its parameters, placement steps or steps' own parameters it is (<see cref="ChainHandle.Key"/>), and its value in the text.</summary>
 public sealed record LiftedValue(string Uniform, int Chain, string Parameter, float[] Value);
 
 /// <summary>
@@ -34,13 +34,23 @@ public sealed record SlangDragLift(string Text, IReadOnlyList<LiftedValue> Value
 
             foreach (HandleTag tag in tags.Of(chain.Shape))
             {
-                if (tag.Kind is not (HandleKind.Radius or HandleKind.Size or HandleKind.Half or HandleKind.Corner or HandleKind.Point))
+                if (tag.Kind is HandleKind.Move or HandleKind.Turn or HandleKind.Scale or HandleKind.Flag)
                     continue;
                 int at = SlangHandles.IndexOf(chain.Shape, tag.Parameter, parameterNames);
                 if (at >= 0 && at < chain.Arguments.Count && chain.Arguments[at] is { Literal: true, Value: { } own } argument)
                     edits.Add((argument.Start, argument.End, Uniform(tag.Parameter, own)));
-                else if (at == chain.Arguments.Count && tag.Kind == HandleKind.Corner)
+                else if (at == chain.Arguments.Count && tag.Kind is HandleKind.Corner or HandleKind.Angle)
                     edits.Add((chain.Close, chain.Close, (at > 0 ? ", " : "") + Uniform(tag.Parameter, [0])));
+            }
+
+            for (int step = 0; step < chain.Steps.Count; step++)
+            {
+                foreach (HandleTag tag in tags.Of(chain.Steps[step].Name))
+                {
+                    if (tag.Kind is HandleKind.Width or HandleKind.Reach
+                        && SlangHandles.StepArgument(chain.Steps[step], tag.Parameter, parameterNames) is { Literal: true, Value: { } own } argument)
+                        edits.Add((argument.Start, argument.End, Uniform($"{step}.{tag.Parameter}", own)));
+                }
             }
 
             var added = new StringBuilder();

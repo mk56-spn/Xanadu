@@ -61,10 +61,19 @@ public sealed class SlangHandleDrag
             }
         }
 
+        if (Handle.Step >= 0)
+        {
+            // A step's own value is in the placed shape's units: the pointer's way along the outward line, as it is.
+            Vector2 outward = Similarity.Turn(Vector2.UnitX, _shape.Placement.Angle);
+            return [MathF.Max(_value[0] + Vector2.Dot(delta, outward) / SlangHandles.Out(Handle.Kind), 0)];
+        }
+
         Vector2 local = Handle.Local + _shape.Placement.Unlinear(delta);
         Vector2 extent = _shape.Extent;
         return Handle.Kind switch
         {
+            HandleKind.Angle => [Opening(local)],
+            HandleKind.Width or HandleKind.Reach => [MathF.Max((local.Length() - extent.X) / SlangHandles.Out(Handle.Kind), 0)],
             HandleKind.Radius => [local.Length()],
             HandleKind.Size or HandleKind.Half => Sized(local, Handle.Kind == HandleKind.Size ? 2 : 1),
             HandleKind.Corner => [Math.Clamp(extent.X - local.X, 0, MathF.Min(extent.X, extent.Y))],
@@ -72,6 +81,10 @@ public sealed class SlangHandleDrag
             _ => _value,
         };
     }
+
+    /// <summary>The angle between <paramref name="local"/> and the way the dragged angle is measured from, 0 to π.</summary>
+    private float Opening(Vector2 local) =>
+        local.LengthSquared() < 1e-6f ? _value[0] : MathF.Acos(Math.Clamp(Vector2.Dot(Vector2.Normalize(local), Handle.Toward), -1, 1));
 
     /// <summary>A size from a dragged grip: only its axis changes, both for the corner.</summary>
     private float[] Sized(Vector2 local, float factor) => Handle.Axis switch
@@ -95,6 +108,11 @@ public sealed class SlangHandleDrag
             return step.Arguments is [{ Writable: true } argument] ? Write(argument, text, value) : null;
         }
 
+        if (Handle.Step >= 0)
+            return Handle.Step < chain.Steps.Count && SlangHandles.StepArgument(chain.Steps[Handle.Step], Handle.Parameter, parameterNames) is { Writable: true } own
+                ? Write(own, text, value)
+                : null;
+
         int index = SlangHandles.IndexOf(chain.Shape, Handle.Parameter, parameterNames);
         if (index >= 0 && index < chain.Arguments.Count)
             return chain.Arguments[index].Writable ? Write(chain.Arguments[index], text, value) : null;
@@ -114,6 +132,9 @@ public sealed class SlangHandleDrag
             float[] none = handle.Kind switch { HandleKind.Move => [0, 0], HandleKind.Turn => [0], _ => [1] };
             return ShapePlacement.FirstRunStep(chain, handle.Kind) is { Arguments: [{ Value: { } value }] } ? value : none;
         }
+
+        if (handle.Step >= 0)
+            return SlangHandles.StepArgument(chain.Steps[handle.Step], handle.Parameter, parameterNames)?.Value ?? [0];
 
         int index = SlangHandles.IndexOf(chain.Shape, handle.Parameter, parameterNames);
         return index >= 0 && index < chain.Arguments.Count && chain.Arguments[index].Value is { } own ? own : [0, 0];

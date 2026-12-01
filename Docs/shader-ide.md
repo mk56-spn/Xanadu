@@ -387,6 +387,16 @@ grip look drawn by the handle stack (K9):
 Every constructor in §4 and every row of §6 gets its tag lines; `Docs/shaders.md` §16 lists the kinds. A
 `SlangHandleTags` test fails for any public `IShape` or combinator with a tagged-able parameter and no tag.
 
+**Built (12-01, K2 slice 1):** kinds `angle` (a dot round the edge from the tag's direction word:
+`@handle gap angle down` on `Arc`, `angle up` on `Pie`), `width` (a band centred on the edge: `Arc` thickness,
+`stroked`) and `reach` (out from the edge: `hollowed`, `grown`, `feathered`, `haloed`, `shadowed`, `glowed`). A step's
+own value is a handle of its own (`ChainHandle.Step`, `Key` like `2.width`, found past a position argument by
+`SlangHandles.StepArgument`), its dot out from the shape's right edge in placed units; the lift makes it a uniform too.
+New tags: `ChamferBox` chamfer (corner), `Moon`/`Pie`/`Egg` radius, `TaperedLine` a/b, `Squircle` size. The tag test is
+`SlangStepHandlesTests.EveryPrimsParametersAreTaggedOrListedAsWaiting` over `prims.slang`, with a waiting list
+that only shrinks (the count, ratio, offset and line-relative width kinds). Next in K2: `count` (− / + in the
+strip), `ratio`, `offset`, `blend` on joins, `ring` / `spacing` on `repeated` / `tiled`.
+
 #### K3. Dragging what isn't a literal
 
 - **Solve for a literal.** For a worked-out value, the IDE finds the literals (and tuned uniforms) the value
@@ -590,6 +600,8 @@ explorer hover thumbnails, GPU shape sites & picking, Alt+press cycling through 
 - **Stage F:** pixel thread filter (`print.only`), game debug switch (D6), image snapshots, gutter ⏭ for RUN TO.
 - **Stage G:** captures (D3), canvas large-path fixture (>512 rows, grids).
 - **Preview pan/zoom:** backdrop, `--beside`/`--under` companions, `--post`, and `[View]` mirrors stay unzoomed.
+- **Stage K2:** slice 1 built (angle, width, reach, step values); kinds left: count, ratio, offset, blend, ring,
+  spacing, points, soft, and the shapes on the waiting list.
 - **Stage K1:** picking a join's fillet; CPU-only shapes have no body grip; `[Draw]`
   shades, `deform`, item copies and other files in a stack; reporting tagged parameters.
 - **LOOK theme:** remaining hardcoded colours in `ProbeLanes` (panel off) and level editor `SceneUi`/`Palette` chrome.

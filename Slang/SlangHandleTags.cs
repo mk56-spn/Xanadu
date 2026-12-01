@@ -24,13 +24,33 @@ public enum HandleKind
     Scale,
     /// <summary>A step's <c>bool</c> (mirrored's x): a switch on the preview's strip, not a handle (<see cref="SlangShapeSwitches"/>).</summary>
     Flag,
+    /// <summary>
+    /// A <c>float</c> half angle in radians either side of the tag's direction (a pie's opening, an arc's gap): a dot on the
+    /// shape's edge that far round, dragged round the centre.
+    /// </summary>
+    Angle,
+    /// <summary>A <c>float</c> band centred on the edge (a stroke, a ring's thickness): a dot half of it out from the edge on the right.</summary>
+    Width,
+    /// <summary>A <c>float</c> distance out from the edge (grown, hollowed, a halo): a dot that far out from the edge on the right.</summary>
+    Reach,
 }
 
 /// <summary>
 /// One <c>/// @handle parameter kind</c> tag: a constructor's or a method's parameter, and what its
-/// handle does. A flag also gives its default and its switch's label: <c>@handle x flag true MIRROR X</c>.
+/// handle does. A flag also gives its default and its switch's label: <c>@handle x flag true MIRROR X</c>;
+/// an angle the way it is measured from: <c>@handle gap angle down</c> (up when not given).
 /// </summary>
-public readonly record struct HandleTag(string Parameter, HandleKind Kind, bool On = false, string Label = "");
+public readonly record struct HandleTag(string Parameter, HandleKind Kind, bool On = false, string Label = "")
+{
+    /// <summary>The way an angle is measured from, in the shape's own space (y down), from the tag's last word.</summary>
+    public Vector2 Toward => Label switch
+    {
+        "down" => new Vector2(0, 1),
+        "left" => new Vector2(-1, 0),
+        "right" => new Vector2(1, 0),
+        _ => new Vector2(0, -1),
+    };
+}
 
 /// <summary>
 /// The library's handle tags. A shape struct tags its constructor's parameters

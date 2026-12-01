@@ -477,6 +477,7 @@ public extension<S : IShape> S
     public Repeated<S> repeated(float count, float radius) { Repeated<S> r; r.placement = Placement(); r.shape = this; r.count = count; r.radius = radius; return r; }
 
     /// Just a shell `thickness` wide round its edge.
+    /// @handle thickness reach
     public Hollow<S> hollowed(float thickness) { Hollow<S> r; r.placement = Placement(); r.shape = this; r.thickness = thickness; return r; }
 
     /// This shape and `other` together.
@@ -504,6 +505,7 @@ public extension<S : IShape> S
     public Exclusive<S, T> xor<T : IShape>(T other) { Exclusive<S, T> r; r.placement = Placement(); r.a = this; r.b = other; return r; }
 
     /// Its edge moved `amount` units out (in if negative): sharp corners come out rounded.
+    /// @handle amount reach
     public Grown<S> grown(float amount) { Grown<S> r; r.placement = Placement(); r.shape = this; r.amount = amount; return r; }
 
     /// Its edge moved `amount` units in: corners stay sharp, parts thinner than twice `amount` vanish.
@@ -635,6 +637,7 @@ public extension<M : IMeasurable> M
     public float filled(float soft = 1.0) => sdf.filled(measured().d, soft);
 
     /// 1 on a line `width` wide along the edge, 0 elsewhere.
+    /// @handle width width
     public float stroked(float width, float soft = 1.0) => sdf.stroked(measured().d, width, soft);
 
     /// 1 on a line `width` wide just inside the edge, 0 elsewhere: the shape keeps its size
@@ -642,12 +645,15 @@ public extension<M : IMeasurable> M
     public float outlined(float width, float soft = 1.0) => sdf.stroked(measured().d + width * 0.5, width, soft);
 
     /// 1 inside, fading to 0 `width` units outside the edge (filled fades across it instead).
+    /// @handle width reach
     public float feathered(float width) => sdf.feathered(measured().d, width);
 
     /// 1 at the edge fading to 0 `reach` units away on both sides, shaped by `falloff` (higher is tighter).
+    /// @handle reach reach
     public float haloed(float reach, float falloff = 1.0) => sdf.haloed(measured().d, reach, falloff);
 
     /// A shadow hugging the edge on both sides, 63% back to 1 `reach` units out; multiply a colour by it.
+    /// @handle reach reach
     public float shadowed(float reach) => sdf.shadowed(measured().d, reach);
 
     /// Contour lines `spacing` units apart: 1 on a line, 1 - `depth` between; multiply a colour by it.
@@ -657,6 +663,7 @@ public extension<M : IMeasurable> M
     public float antialiased() => sdf.antialiased(measured().d);
 
     /// A neon glow, 1 `width` units from the edge and brighter nearer; not held to 1 (for blend.add).
+    /// @handle width reach
     public float glowed(float width, float falloff = 1.0) => sdf.glowed(measured().d, width, falloff);
 
     /// The field drawn the way Inigo Quilez draws one, scaled from `reach`: for seeing a distance.
