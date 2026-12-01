@@ -289,8 +289,13 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         laps.Lap("editor: layout, graph");
         _camera.Follow(_preview);
         _view.UseCamera(_camera.Camera(_preview));
-        _handles.Follow(_preview, _camera.View, Focused.OnMain && SquareShown ? Main.Buffer : null, Main.History, Focus, _view.Material?.Reports);
-        _view.UseProbe(ShapeSites.Canvas, new Vector4(_preview.Size, 0, 0));
+        // The pointer counts only over the preview; elsewhere the shader keeps where it last was (the middle at first).
+        PointerAt at = _slots.Preview.Entity.TryGetComponent(out PointerAt found) ? found : default;
+        Vector2 mouse = at.In(UiLayout.Box(_slots.Preview.Entity));
+        bool over = at.Over && _preview.HasPoint(mouse);
+        _handles.Follow(_preview, _camera.View, Focused.OnMain && SquareShown ? Main.Buffer : null, Main.History, Focus, _view.Material?.Reports,
+            over ? mouse : null);
+        _view.UseProbe(ShapeSites.Canvas, _handles.Probe);
         laps.Lap("editor: shape handles");
         if (!asking)
             Point();
@@ -323,9 +328,6 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         _view.UseClock(seconds, beats);
         _view.UseProbe(ProbeNodes.Window, _column.ProbeWindow);
 
-        // The pointer counts only over the preview; elsewhere the shader keeps where it last was (the middle at first).
-        PointerAt at = _slots.Preview.Entity.TryGetComponent(out PointerAt found) ? found : default;
-        Vector2 mouse = at.In(UiLayout.Box(_slots.Preview.Entity));
         if (_preview.HasPoint(mouse))
             _pointer = mouse;
         _standIns.Update(delta, _pointer, _preview, _timeline.Progress, seconds, beats, _tuning);

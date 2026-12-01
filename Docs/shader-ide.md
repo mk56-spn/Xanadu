@@ -845,8 +845,16 @@ another is pressed: its handles show, the caret's shape's other instances draw a
 instance's body is a grip, so pressing a ghost makes it the live one and drags it from there (`PreviewHandles`). Seen
 on `Learn/glow_badge` with the caret on the star: ghosts in panels 1–5, handles in 6. The live one is chosen by press,
 not by hover (no pointer reading outside UI).
-**Left in K1:** GPU picking (a pick pass at the pointer, Alt+click cycling); hover outlining what a press would take;
-`[Draw]` shades, `deform` and item copies (only the stack's own `shade` is run); shapes
+**K1 slice 3 (12-01): GPU picking.** The probe pass runs one more thread at the pointer's pixel
+(`xanaduShapeCanvas.zw`, from the preview's `PointerAt` through the camera); the marker, now on `IShape` alone (chains only
+start from shapes), reports each shape's distance from its pixel too. `ShapeSites.Picked` takes the shape painted
+last among those the pointer is inside, else the nearest edge within 4 px. The picked instance is outlined (hover) and
+one grip spanning the preview, shown only while something is picked, takes the press: the instance becomes its site's
+live one, the caret goes onto it and it moves. The per-shape body grips (CPU-sized circles) are gone; the caret's
+shape's handles, reaching less, are still taken first. Seen on `Learn/glow_badge`: the hole's `Circle(16)` in panel 3,
+`Circle(38)` over the star in panel 2. A point in a `melted` fillet is in no leaf, so nothing picks there.
+**Left in K1:** Alt+click cycling through what's under the pointer; picking a join's fillet (the join itself);
+shapes only the CPU places (not reported) have no body to press, only the caret's handles; `[Draw]` shades, `deform` and item copies (only the stack's own `shade` is run); shapes
 in other files of a stack; reporting tagged parameters (sizes still come from literals).
 
 ## Task list (added by the user, not yet planned into stages)

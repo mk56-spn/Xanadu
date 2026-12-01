@@ -20,11 +20,13 @@ public readonly record struct SitedShape(Similarity Run, Vector2 Canvas)
 /// generated pass runs the stack's shade on a canvas of that size at <see cref="Grid"/>² pixels, a thread each, every
 /// marked shape drawn reporting its placement (<c>xanadu.shape</c>: <c>probingShapes</c>), and copies them into the
 /// thread's region of the <c>[Reported]</c> <see cref="List"/>. Several pixels find a shape drawn in several panels
-/// (<c>xanadu.steps</c>) or in a loop: each is an instance. Anywhere else the marker gives its shape back untouched.
+/// (<c>xanadu.steps</c>) or in a loop: each is an instance. One more thread runs at the pixel the uniform's z and w
+/// name (the pointer), where each shape also reports its distance: what a press there would pick
+/// (<see cref="Picked"/>). Anywhere else the marker gives its shape back untouched.
 /// </summary>
 public static partial class ShapeSites
 {
-    /// <summary>The uniform that asks for the pass: the canvas the shade is run on (width, height, unused, unused).</summary>
+    /// <summary>The uniform that asks for the pass: the canvas the shade is run on (width, height), and the pixel picked from (x, y from the top left).</summary>
     public const string Canvas = "xanaduShapeCanvas";
 
     /// <summary>What the pass reports: a region a thread, each a count, then two float4 a shape drawn (see <c>xanadu.shape</c>).</summary>
@@ -33,8 +35,10 @@ public static partial class ShapeSites
     /// <summary>Shapes a thread has room for (<c>shape.slang</c>'s PROBED_SHAPES), and the float4s of its region.</summary>
     public const int Most = 16, Region = 1 + Most * 2;
 
-    /// <summary>Pixels a side the shade is run at.</summary>
+    /// <summary>Pixels a side the shade is run at; the pick's pixel runs after them.</summary>
     public const int Grid = 8;
+
+    private const int Threads = Grid * Grid + 1;
 
     private const string Marker = "xanaduShapeSite", Pass = "xanaduShapeSites_run", Label = "shape sites (generated)";
 
@@ -72,12 +76,12 @@ public static partial class ShapeSites
 
             #line 1 "{{Label}}"
             import xanadu.shape;
-            [Reported] [Size({{Grid * Grid * Region}})] List<float4> {{List}};
-            [Pass({{Grid * Grid}}, over: {{Grid * Grid}})]
+            [Reported] [Size({{Threads * Region}})] List<float4> {{List}};
+            [Pass({{Threads}}, over: {{Threads}})]
             void {{Pass}}(uint t)
             {
                 float2 size = max({{Canvas}}.xy, float2(1.0));
-                float2 pixel = (float2(t % {{Grid}}, t / {{Grid}}) + 0.5) / {{Grid}}.0 * size;
+                float2 pixel = t == {{Grid * Grid}} ? {{Canvas}}.zw : (float2(t % {{Grid}}, t / {{Grid}}) + 0.5) / {{Grid}}.0 * size;
                 probingShapes = true;
                 probedShapeCount = 0;
                 ItemInput i = tracedInput(pixel, float2(0.0), float2(size.x, 0.0), float2(0.0, size.y));
@@ -112,21 +116,53 @@ public static partial class ShapeSites
     {
         ReadOnlySpan<Vector4> all = MemoryMarshal.Cast<byte, Vector4>(report);
         var sites = new Dictionary<int, List<SitedShape>>();
-        for (int at = 0; at + Region <= all.Length; at += Region)
+        for (int at = 0; at + Region <= Math.Min(all.Length, Grid * Grid * Region); at += Region)
         {
-            for (int k = 0; k < Math.Min((int)all[at].X, Most); k++)
+            foreach ((int site, SitedShape shape, _) in Drawn(all, at))
             {
-                Vector4 kind = all[at + 1 + k * 2], offset = all[at + 2 + k * 2];
-                var shape = new SitedShape(new Similarity(new Vector2(offset.X, offset.Y), kind.Y, kind.Z),
-                    new Vector2(MathF.Round(offset.Z * 4) / 4, MathF.Round(offset.W * 4) / 4));
-                if (!sites.TryGetValue((int)kind.X, out List<SitedShape>? instances))
-                    sites[(int)kind.X] = instances = [];
+                if (!sites.TryGetValue(site, out List<SitedShape>? instances))
+                    sites[site] = instances = [];
                 if (!instances.Contains(shape))
                     instances.Add(shape);
             }
         }
 
         return sites;
+    }
+
+    /// <summary>
+    /// What a press at the picked pixel takes from a report: the shape painted last among those it is inside, else the
+    /// one whose edge is nearest, if within <paramref name="reach"/>; null for none.
+    /// </summary>
+    public static (int Site, SitedShape Shape)? Picked(ReadOnlySpan<byte> report, float reach)
+    {
+        ReadOnlySpan<Vector4> all = MemoryMarshal.Cast<byte, Vector4>(report);
+        (int Site, SitedShape Shape, float Edge)? best = null;
+        if (all.Length < Threads * Region)
+            return null;
+        foreach ((int site, SitedShape shape, float edge) in Drawn(all, Grid * Grid * Region))
+        {
+            // Painted later is on top: an inside one replaces anything; an outside one only a farther outside one.
+            if (edge <= 0 || (edge < reach && (best is not { } had || (had.Edge > 0 && edge < had.Edge))))
+                best = (site, shape, edge);
+        }
+
+        return best is { } picked ? (picked.Site, picked.Shape) : null;
+    }
+
+    /// <summary>The shapes one thread reported, in the order it drew them, with their distances from its pixel.</summary>
+    private static List<(int Site, SitedShape Shape, float Edge)> Drawn(ReadOnlySpan<Vector4> all, int at)
+    {
+        var found = new List<(int, SitedShape, float)>();
+        for (int k = 0; k < Math.Min((int)all[at].X, Most); k++)
+        {
+            Vector4 kind = all[at + 1 + k * 2], offset = all[at + 2 + k * 2];
+            var shape = new SitedShape(new Similarity(new Vector2(offset.X, offset.Y), kind.Y, kind.Z),
+                new Vector2(MathF.Round(offset.Z * 4) / 4, MathF.Round(offset.W * 4) / 4));
+            found.Add(((int)kind.X, shape, kind.W));
+        }
+
+        return found;
     }
 
     [GeneratedRegex(@"\buniform\s+float4\s+xanaduShapeCanvas\s*;")]

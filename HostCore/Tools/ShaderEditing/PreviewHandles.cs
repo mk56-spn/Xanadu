@@ -11,7 +11,8 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// <summary>
 /// The code's shapes as handles over the preview (<see cref="SlangHandles"/>): the shape the
 /// caret is in shows its own (size, radius, corner, points, and a move square, a turn arm and a
-/// scale square) with its outline; every shape placed is somewhere to press, which puts
+/// scale square) with its outline; the shape the GPU says is under the pointer (<see cref="ShapeSites.Picked"/>:
+/// painted last among those the pointer is inside, else the nearest edge) is outlined, and a press takes it, puts
 /// the caret on it and drags it. A drag writes into the code (a literal, or a step or argument
 /// it adds) or into a tuned value, whole pixels, the drag one undo step. The handles are UI grips
 /// on a layer of their own over the preview, on a frame that follows the preview's box, shown through the preview's
@@ -26,17 +27,17 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// </summary>
 internal sealed class PreviewHandles
 {
-    private const float DotReach = 10, LeastBody = 14;
+    private const float DotReach = 10, PickReach = 4;
     private static readonly Color Guide = Palette.PrimarySoft with { A = 0.7f }, Ghost = Palette.PrimarySoft with { A = 0.3f };
 
-    private readonly UiNode _layer, _frame, _outline, _arm;
+    private readonly UiNode _layer, _frame, _outline, _arm, _hover, _pick;
     private readonly List<UiNode> _grips = [], _ghostOutlines = [];
 
-    /// <summary>
-    /// What each shown grip is: its shape, and its handle, or null for the shape's body; its site, and for a ghost's body
-    /// the instance it is (else -1).
-    /// </summary>
-    private readonly List<(ChainHandles Shape, ChainHandle? Handle, int Site, int Instance)> _slots = [];
+    /// <summary>The selected shape's handle each shown grip is.</summary>
+    private readonly List<ChainHandle> _slots = [];
+
+    /// <summary>The shape instance the GPU last said is under the pointer: its site, and which of the site's instances.</summary>
+    private (int Site, int Instance)? _picked;
 
     private Rect2 _framed;
     private PanZoom _view = new();
@@ -71,6 +72,12 @@ internal sealed class PreviewHandles
         _frame = _layer.Column().IgnoreLayout();
         _outline = _frame.Shape([Vector2.Zero, Vector2.One], default, Guide, 1.5f).IgnoreLayout();
         _arm = _frame.Shape([Vector2.Zero, Vector2.One], default, Guide, 1.5f, closed: false).IgnoreLayout();
+        _hover = _frame.Shape([Vector2.Zero, Vector2.One], default, Palette.PrimarySoft, 1.5f).IgnoreLayout();
+        // The whole preview is the pick's to press, shown only while there is something under the pointer to take.
+        _pick = _frame.Grip(0);
+        _pick.Entity.AddSignalHandler<GripTaken>(signal => TakePicked(signal.Event.Pointer));
+        _pick.Entity.AddSignalHandler<GripPulled>(signal => Pull(signal.Event.Pointer));
+        _pick.Entity.AddSignalHandler<GripLetGo>(_ => LetGo());
         _switches = new PreviewSwitches(_frame);
     }
 
@@ -95,12 +102,16 @@ internal sealed class PreviewHandles
 
     private Vector2 Canvas => _framed.Size;
 
+    /// <summary>What the shape probe is asked (<see cref="ShapeSites.Canvas"/>): the preview's size and the pointer's pixel on it.</summary>
+    public Vector4 Probe { get; private set; }
+
     /// <summary>
     /// Each frame: the shapes in <paramref name="buffer"/> (the shader's own text; null hides them)
     /// and their grips on <paramref name="preview"/>, seen through <paramref name="view"/>. <paramref name="done"/> runs when a drag ends.
     /// </summary>
-    /// <paramref name="reports"/> are the shown material's, where the shape sites come back.
-    public void Follow(Rect2 preview, PanZoom view, TextBuffer? buffer, TextHistory history, Action done, IReadOnlyDictionary<string, byte[]>? reports)
+    /// <paramref name="reports"/> are the shown material's, where the shape sites come back; <paramref name="pointer"/>
+    /// is where the pointer is over the preview (null when it isn't), which the GPU picks a shape at.
+    public void Follow(Rect2 preview, PanZoom view, TextBuffer? buffer, TextHistory history, Action done, IReadOnlyDictionary<string, byte[]>? reports, Vector2? pointer)
     {
         bool reread = Reported(reports);
         if (view.Pan != _view.Pan || view.Zoom != _view.Zoom)
@@ -127,29 +138,19 @@ internal sealed class PreviewHandles
             _placed = false;
         }
 
+        Vector2 picked = pointer is { } over ? Seen(over) + Canvas * 0.5f : new Vector2(-1e6f);
+        Probe = new Vector4(Canvas.X, Canvas.Y, picked.X, picked.Y);
+        Pick(pointer is null ? null : reports, buffer);
+
         ChainHandles? selected = Selected(buffer);
         if (_placed && ReferenceEquals(selected, _selected))
             return;
         _placed = true;
         _selected = selected;
         _slots.Clear();
-        // Ghosts first, so a live body over one is taken before it.
-        foreach ((int site, int instance, ChainHandles ghost) in _ghosts)
-        {
-            if (Movable(ghost))
-                _slots.Add((ghost, null, site, instance));
-        }
-
-        foreach (ChainHandles shape in _shapes)
-        {
-            if (Movable(shape))
-                _slots.Add((shape, null, _siteOf[shape], -1));
-        }
-
-        // The caret's shape's own handles last: they are drawn over the bodies and, being smaller, taken first.
-        foreach (ChainHandle handle in selected?.Handles ?? [])
-            _slots.Add((selected!, handle, _siteOf[selected!], -1));
+        _slots.AddRange(selected?.Handles ?? []);
         Show(selected);
+        ShowPicked();
         _switches.Show(selected?.Chain, buffer, history, done);
     }
 
@@ -162,6 +163,33 @@ internal sealed class PreviewHandles
 
     /// <summary><paramref name="text"/> with each shape marked to report where the GPU put it.</summary>
     public string Sited(string text) => ShapeSites.Sited(text, Tags);
+
+    /// <summary>Takes what the GPU picked at the pointer from <paramref name="reports"/> (none without them), outlined while it isn't held.</summary>
+    private void Pick(IReadOnlyDictionary<string, byte[]>? reports, TextBuffer? buffer)
+    {
+        (int, int)? picked = null;
+        if (buffer is not null && _drag is null && reports?.TryGetValue(ShapeSites.List, out byte[]? bytes) == true && bytes is not null
+            && ShapeSites.Picked(bytes, PickReach / _view.Zoom) is var (site, shape)
+            && _reported.TryGetValue(site, out List<SitedShape>? instances) && instances.IndexOf(shape) is var instance and >= 0
+            && Instance(site, instance) is { } found && ShapeLooks.Movable(found))
+            picked = (site, instance);
+        if (picked == _picked)
+            return;
+        _picked = picked;
+        _placed = false;
+    }
+
+    /// <summary>The shape that is <paramref name="site"/>'s <paramref name="instance"/>: the live one, or a ghost.</summary>
+    private ChainHandles? Instance(int site, int instance)
+    {
+        foreach ((int ghostSite, int ghostInstance, ChainHandles ghost) in _ghosts)
+        {
+            if (ghostSite == site && ghostInstance == instance)
+                return ghost;
+        }
+
+        return _shapes.Find(shape => _siteOf[shape] == site);
+    }
 
     /// <summary>Takes the latest shape sites from <paramref name="reports"/>; true when they moved.</summary>
     private bool Reported(IReadOnlyDictionary<string, byte[]>? reports)
@@ -202,8 +230,6 @@ internal sealed class PreviewHandles
         }
     }
 
-    private static bool Movable(ChainHandles shape) => shape.HasExtent && shape.Handles.Exists(handle => handle.Kind == HandleKind.Move);
-
     /// <summary>The shape being dragged, else the innermost one the caret is in.</summary>
     private ChainHandles? Selected(TextBuffer? buffer)
     {
@@ -237,10 +263,8 @@ internal sealed class PreviewHandles
             UiLayout.SetHidden(grip.Entity, !shown);
             if (!shown)
                 continue;
-            (ChainHandles shape, ChainHandle? handle, _, _) = _slots[i];
-            grip.At(_view.Shown(handle?.At ?? shape.Origin));
-            grip.Entity.GetComponent<UiGrip>().Reach = handle is null ? Body(shape) * _view.Zoom : DotReach;
-            Look(grip.Entity, handle?.Kind);
+            grip.At(_view.Shown(_slots[i].At));
+            ShapeLooks.Look(grip.Entity, _slots[i].Kind);
         }
 
         UiLayout.SetHidden(_outline.Entity, selected is null);
@@ -248,7 +272,7 @@ internal sealed class PreviewHandles
         ShowGhosts(selected);
         if (selected is null)
             return;
-        _outline.Reshape([.. Outline(selected).Select(_view.Shown)]);
+        _outline.Reshape([.. ShapeLooks.Outline(selected).Select(_view.Shown)]);
         Vector2 top = selected.Placement.Apply(new Vector2(0, -selected.Extent.Y));
         int turn = selected.Handles.FindIndex(handle => handle.Kind == HandleKind.Turn);
         Vector2 end = turn < 0 ? top : selected.Handles[turn].At;
@@ -266,39 +290,20 @@ internal sealed class PreviewHandles
         {
             UiLayout.SetHidden(_ghostOutlines[i].Entity, i >= ghosts.Count);
             if (i < ghosts.Count)
-                _ghostOutlines[i].Reshape([.. Outline(ghosts[i]).Select(_view.Shown)]);
+                _ghostOutlines[i].Reshape([.. ShapeLooks.Outline(ghosts[i]).Select(_view.Shown)]);
         }
     }
 
-    /// <summary>How near a press has to be to a shape's centre to take its body: its size, as placed.</summary>
-    private static float Body(ChainHandles shape) =>
-        MathF.Max(MathF.Max(shape.Extent.X, shape.Extent.Y) * shape.Placement.Scale, LeastBody);
-
-    /// <summary>The placement handles are squares, the shape's own dots; a body has no look.</summary>
-    private static void Look(Entity grip, HandleKind? kind)
+    /// <summary>The picked shape outlined, and the preview pressable while there is one (the handles, reaching less, are taken first).</summary>
+    private void ShowPicked()
     {
-        bool square = kind is HandleKind.Move or HandleKind.Scale, dot = kind is not null && !square;
-        if (grip.Tags.Has<GripSquare>() != square)
-        {
-            if (square) grip.AddTag<GripSquare>(); else grip.RemoveTag<GripSquare>();
-        }
-
-        if (grip.Tags.Has<GripDot>() != dot)
-        {
-            if (dot) grip.AddTag<GripDot>(); else grip.RemoveTag<GripDot>();
-        }
-    }
-
-    /// <summary>The shape's edge as placed: a ring for one sized by a radius, else its box.</summary>
-    private static Vector2[] Outline(ChainHandles shape)
-    {
-        Vector2 e = shape.Extent;
-        bool round = shape.Handles.Exists(handle => handle.Kind == HandleKind.Radius);
-        const int Segments = 48;
-        Vector2[] local = round
-            ? [.. Enumerable.Range(0, Segments).Select(i => e.X * new Vector2(MathF.Cos(i * MathF.Tau / Segments), MathF.Sin(i * MathF.Tau / Segments)))]
-            : [new(-e.X, -e.Y), new(e.X, -e.Y), new(e.X, e.Y), new(-e.X, e.Y)];
-        return [.. local.Select(shape.Placement.Apply)];
+        ChainHandles? picked = _picked is var (site, instance) ? Instance(site, instance) : null;
+        UiLayout.SetHidden(_hover.Entity, picked is null);
+        UiLayout.SetHidden(_pick.Entity, picked is null && _drag is null);
+        if (picked is not null)
+            _hover.Reshape([.. ShapeLooks.Outline(picked).Select(_view.Shown)]);
+        _pick.At(Vector2.Zero);
+        _pick.Entity.GetComponent<UiGrip>().Reach = _framed.Size.Length() * 0.5f;
     }
 
     private UiNode MakeGrip(int slot)
@@ -310,30 +315,35 @@ internal sealed class PreviewHandles
         return grip;
     }
 
-    /// <summary>A press on a grip: a handle starts its drag; a shape's body puts the caret on it and moves it.</summary>
+    /// <summary>A press on one of the selected shape's handles starts its drag.</summary>
     private void Take(int slot, Vector2 pointer)
     {
-        if (slot >= _slots.Count || _buffer is null)
-            return;
-        (ChainHandles shape, ChainHandle? handle, int site, int instance) = _slots[slot];
-        if (instance >= 0)
-        {
-            // A ghost pressed becomes its site's live instance, and is dragged from where it is.
-            _live[site] = instance;
-            _placed = false;
-            Read(_buffer);
-        }
+        if (slot < _slots.Count && _selected is { } shape)
+            Drag(shape, _slots[slot], pointer);
+    }
 
-        if (handle is null)
-        {
-            (int line, int column) = TextPlaces.Place(_buffer.Lines, shape.Chain.Start);
-            _buffer.Place(line, column);
-            int move = shape.Handles.FindIndex(own => own.Kind == HandleKind.Move);
-            handle = move < 0 ? null : shape.Handles[move];
-        }
-
-        if (handle is not { } taken)
+    /// <summary>
+    /// A press on the picked shape: it becomes its site's live instance, the caret goes onto it, and it is moved from
+    /// where it is.
+    /// </summary>
+    private void TakePicked(Vector2 pointer)
+    {
+        if (_picked is not var (site, instance) || _buffer is null)
             return;
+        _live[site] = instance;
+        _placed = false;
+        Read(_buffer);
+        if (_shapes.Find(shape => _siteOf[shape] == site) is not { } shape)
+            return;
+        (int line, int column) = TextPlaces.Place(_buffer.Lines, shape.Chain.Start);
+        _buffer.Place(line, column);
+        int move = shape.Handles.FindIndex(own => own.Kind == HandleKind.Move);
+        if (move >= 0)
+            Drag(shape, shape.Handles[move], pointer);
+    }
+
+    private void Drag(ChainHandles shape, ChainHandle taken, Vector2 pointer)
+    {
         _drag = SlangHandleDrag.Take(shape, taken, Seen(pointer), _parameterNames);
         _history?.Hold();
         _preview.Grab();
