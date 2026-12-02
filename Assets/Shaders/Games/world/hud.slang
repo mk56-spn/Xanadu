@@ -134,6 +134,7 @@ void graph()
     aoBlurY();
     shadeLand();
     compose();
+    smoke(hdr, depth: gDepth);
     glowDown();
     glowBlurX();
     glowBlurY();

@@ -103,8 +103,16 @@ void buildHouses(uint i)
             }
         }
 
-        // The roof's shadow, over the walls.
-        put(base, n, standing(h.at, h.extent + 14, top, top + rise * 0.65, Timber, Casts), i);
+        // The roof's shadow, over the walls: two steps of a gable kept just under the slopes and inside the gable
+        // walls, so the roof never sits in its own shadow.
+        bool alongX = ridgeAlongX(h);
+        float th = h.style == Cottage ? 18 : 7;
+        for (uint step = 0; step < 2; step++)
+        {
+            float share = step == 0 ? 0.62 : 0.3;
+            float2 reach = alongX ? float2(h.extent.x - 2, h.extent.y * share) : float2(h.extent.x * share, h.extent.y - 2);
+            put(base, n, standing(h.at, reach, top - 2, top + rise * (1 - share) - th - 3, Timber, Casts), i);
+        }
 
         // The room.
         float2 inner = (abs(inwardOf(h.door).x) > 0.5 ? h.extent : h.extent.yx) - WallThick - 3;

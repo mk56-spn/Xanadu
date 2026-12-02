@@ -71,7 +71,12 @@ bool indoors(float3 p)
     {
         House h = houses[k];
         float f = floorAlt(h);
-        if (all(abs(p.xz - h.at) < h.extent - WallThick + 1) && alt > f - 2 && alt < f + wallHeight(h) + ridgeRise(h))
+        if (any(abs(p.xz - h.at) >= h.extent - WallThick + 1) || alt < f - 2)
+            continue;
+        // Under the roof's slopes, not on them.
+        bool alongX = ridgeAlongX(h);
+        float across = abs(alongX ? p.z - h.at.y : p.x - h.at.x) / (alongX ? h.extent.y : h.extent.x);
+        if (alt < f + wallHeight(h) + ridgeRise(h) * (1 - across) - roofThickness(h) - 3)
             return true;
     }
     return false;
