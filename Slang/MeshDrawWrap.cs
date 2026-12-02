@@ -56,7 +56,9 @@ internal static class MeshDrawWrap
             struct XanaduMeshTriangle { uint id : SV_PrimitiveID; bool culled : SV_CullPrimitive; };
             groupshared float2 xanaduSpots[{{corners}}];
             groupshared uint3 xanaduJoined[{{triangles}}];
+            groupshared bool xanaduBehind[{{corners}}];
             {{Culling(oneSided)}}
+            {{Perspective}}
             {{(task is null ? "" : Task(task, clock))}}
             [shader("mesh")]
             [numthreads({{threads}}, 1, 1)]
@@ -81,17 +83,22 @@ internal static class MeshDrawWrap
                     m.corner = { middle, float2(0.5), float4(1.0), 0.5 * float2(length(q.xAxis), length(q.yAxis)),
                         canvasFrom(q.xAxis, q.yAxis, q.corner, float2(0.5)), k, 0.0, float3(0.0), float3(0.0) };
                     m.triangle = uint3(0);
+                    m.eyeSpace = float3(0.0);
+                    m.perspective = false;
                     MeshPart made = effect0::{{make}}(m);
                     if (k < xanaduCounts.x)
                     {
                         ItemVertex d = made.corner;
                         ItemVaryings o = varyings(d);
                         o.position.z = q.slice.x + q.slice.y * {{z}};
+                        if (made.perspective)
+                            o.position = xanaduSeen(made.eyeSpace, middle, q.slice);
                         o.rest = d.position;
                         o.instance = copy;
                         XanaduDrawVaryings drawn = { o, d.world, d.normal, k };
                         corners[k] = drawn;
-                        xanaduSpots[k] = viewed(d.position);
+                        xanaduSpots[k] = made.perspective ? viewed(middle + made.eyeSpace.xy / max(made.eyeSpace.z, {{Near}})) : viewed(d.position);
+                        xanaduBehind[k] = made.perspective && made.eyeSpace.z < {{Near}};
                     }
                     if (k < xanaduCounts.y)
                         xanaduJoined[k] = min(made.triangle, uint3(xanaduCounts.x - 1));
@@ -103,12 +110,32 @@ internal static class MeshDrawWrap
                 {
                     uint3 t = xanaduJoined[k];
                     triangles[k] = t;
-                    XanaduMeshTriangle face = { k, xanaduCulled(xanaduSpots[t.x], xanaduSpots[t.y], xanaduSpots[t.z]) };
+                    bool cut = xanaduBehind[t.x] || xanaduBehind[t.y] || xanaduBehind[t.z];
+                    bool gone = xanaduBehind[t.x] && xanaduBehind[t.y] && xanaduBehind[t.z];
+                    XanaduMeshTriangle face = { k, gone || (!cut && xanaduCulled(xanaduSpots[t.x], xanaduSpots[t.y], xanaduSpots[t.z])) };
                     faces[k] = face;
                 }
             }
             """;
     }
+
+    /// <summary>Where a first-person view starts and ends: a corner nearer than <see cref="Near"/> is cut away by the GPU.</summary>
+    private const string Near = "4.0", Far = "32768.0";
+
+    /// <summary>
+    /// A corner seen in perspective (<c>MeshPart.perspective</c>): its clip position with w its distance ahead, so the GPU
+    /// clips at the near plane and blends varyings in perspective. The view's scale (<c>camera.z</c>) is linear and its
+    /// offset affine, so both multiply through by w; depth runs near to far inside the draw's slice.
+    /// </summary>
+    private const string Perspective = $$"""
+        float4 xanaduSeen(float3 e, float2 middle, float2 slice)
+        {
+            float2 at = viewed(middle) * e.z + e.xy * camera.z;
+            float2 ndc = at / frame.screen * 2.0 - e.z;
+            float depth = slice.x * e.z + slice.y * {{Far}} * (e.z - {{Near}}) / ({{Far}} - {{Near}});
+            return float4(ndc.x, -ndc.y, depth, e.z);
+        }
+        """;
 
     /// <summary>
     /// The task entry point: thread t weighs copy <c>firstCopy + workgroup × 32 + t</c> (while under the draw's copies),

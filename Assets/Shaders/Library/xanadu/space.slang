@@ -146,6 +146,59 @@ public struct Camera
     }
 }
 
+/// A camera standing somewhere and looking about, as a player's eyes do: first person. Where Camera swings round the
+/// origin, an eye turns on the spot. Mesh draws take it through `m.seen(world, normal, eye)`, which hands the GPU the
+/// division by distance, so walls that run past the eye are cut at the near plane rather than folded over it.
+public struct Eye
+{
+    public float3 position;
+    /// Turned right, and down, in radians.
+    public float yaw;
+    public float pitch;
+    /// The lens, in pixels: half the box's height over the tangent of half the field of view.
+    public float focal;
+
+    public __init(float3 position, float yaw, float pitch, float focal)
+    {
+        this.position = position;
+        this.yaw = yaw;
+        this.pitch = pitch;
+        this.focal = focal;
+    }
+
+    /// The lens for a box `height` pixels tall showing `fov` radians from top to bottom.
+    public static float lens(float height, float fov) => height * 0.5 / tan(fov * 0.5);
+
+    /// A world point in the eye's own space: x right, y down, z ahead.
+    public float3 viewed(float3 p) => rotate3(rotate3(p - position, float3(0.0, -yaw, 0.0)), float3(pitch, 0.0, 0.0));
+
+    /// Where a world point lands, in pixels from the box's middle (squashed onto the eye when behind it).
+    public float2 projected(float3 p)
+    {
+        float3 v = viewed(p);
+        return v.xy * focal / max(v.z, 1.0);
+    }
+
+    /// Which way it looks, and that flattened onto the ground with its right: what walking moves along.
+    public property float3 ahead => rotate3(rotate3(float3(0.0, 0.0, 1.0), float3(-pitch, 0.0, 0.0)), float3(0.0, yaw, 0.0));
+    public property float3 forward => float3(sin(yaw), 0.0, cos(yaw));
+    public property float3 right => float3(cos(yaw), 0.0, -sin(yaw));
+
+    /// The box on the screen, from the middle in pixels (min, max), a ball of `radius` round `centre` can light, or
+    /// none (min past max) when it is wholly behind the eye: a light's quad.
+    public float4 covers(float3 centre, float radius, float2 halfBox)
+    {
+        float3 v = viewed(centre);
+        if (v.z < -radius)
+            return float4(1.0, 1.0, -1.0, -1.0);
+        if (v.z - radius < 8.0)
+            return float4(-halfBox, halfBox);
+        float2 middle = v.xy * focal / v.z;
+        float reach = radius * focal / sqrt(max(v.z * v.z - radius * radius, 1.0));
+        return clamp(float4(middle - reach, middle + reach), float4(-halfBox, -halfBox), float4(halfBox, halfBox));
+    }
+}
+
 /// A point on a surface: where it is and which way it faces (towards the outside: the side whose
 /// uv reads left to right, top to bottom when you look at it).
 public struct SurfacePoint

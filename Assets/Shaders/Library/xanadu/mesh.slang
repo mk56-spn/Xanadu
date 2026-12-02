@@ -519,6 +519,19 @@ public extension<S : IMeshShape> S
 /// What a mesh draw's function does with a shape: this thread's corner and triangle of it.
 public extension MeshPart
 {
+    /// The corner at world point `world`, facing `normal`, seen through first-person `eye`: the GPU divides by its
+    /// distance, so it is cut at the near plane and its world point, normal and uv blend in perspective to the shade.
+    [mutating] public void seen(float3 world, float3 normal, Eye eye)
+    {
+        float3 v = eye.viewed(world);
+        corner.world = world;
+        corner.normal = normal;
+        corner.position = corner.rest.position + v.xy * eye.focal / max(v.z, 1.0);
+        corner.depth = v.z;
+        eyeSpace = float3(v.xy * eye.focal, v.z);
+        perspective = true;
+    }
+
     public MeshPart shaped<S : IMeshShape>(S s)
     {
         MeshPart m = this;

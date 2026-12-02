@@ -165,6 +165,11 @@ public struct MeshPart
     public ItemVertex corner;
     /// The triangle it joins, as three of the group's corners.
     public uint3 triangle;
+    /// Set by a first-person view (`m.seen(world, normal, eye)`): the corner in the eye's own space, x and y pixels at
+    /// the lens (x right, y down), z how far ahead. The GPU then divides by z itself: triangles are cut at the near
+    /// plane instead of folding behind the eye, and what they carry blends in perspective.
+    public float3 eyeSpace;
+    public bool perspective;
 
     /// Puts the corner on the item's quad at `uv` (0..1 across and down), uv and all.
     [mutating] public void place(float2 uv)

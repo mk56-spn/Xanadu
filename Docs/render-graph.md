@@ -242,7 +242,10 @@ The format follows what the image holds (`Slang/Texels.cs` is the one table):
 goes through the device layer's mesh shaders (`Docs/host.md` §6). Default 128 corners and triangles a workgroup (a
 pool page), up to 256. `counts:` gives a workgroup's own corners and triangles (`counts: pool` reads a pool page's).
 `task: fn` (`uint fn()`) adds a task stage: copies are weighed 32 to a task workgroup and each launches that many mesh
-workgroups, told apart by `launch` (0 drops the copy). `[OneSided]` drops triangles facing away. Labs:
+workgroups, told apart by `launch` (0 drops the copy). `[OneSided]` drops triangles facing away. A corner placed
+with `m.seen(world, normal, eye)` (an `Eye`: a first-person camera, `xanadu.space`) goes to the GPU in clip space
+with w its distance ahead: triangles are cut at the near plane rather than folding behind the eye, and world point,
+normal and uv blend in perspective (`Games/arena`, a deferred shooter). Labs:
 `Lab/mesh_shader`, `Lab/task_shader`, `Lab/culled_meshes`, `Lab/lod_meshes`, `Lab/grass_field`.
 
 ### `present`
