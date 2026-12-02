@@ -49,8 +49,8 @@ float3 middleOf(Player p) => p.at - float3(0, Height * 0.5, 0);
 float roll(inout Player p) => random(float3(float(p.rolls++), time, 7.31));
 
 /// Where to start, for looking round: -1 the town square; a place's number to stand back from it looking at it;
-/// 11 below the great falls; 12 and on the bridges.
-[Default(12)] uniform int viewFrom;
+/// 11 below the great falls; 12 and on the bridges; 30 the top of the watchtower.
+[Default(30)] uniform int viewFrom;
 
 /// Where you stand to look up at the great falls.
 float2 fallsLookout() => float2(FallX + 520, riverZ(FallX + 520) + 260);
@@ -123,10 +123,18 @@ void respawn(inout Player p)
     }
     p.health = 100;
     p.at = float3(at.x, min(groundY(at), -surfaceAt(at)) - 2, at.y);
+    if (viewFrom == 30)
+    {
+        // On the watchtower's roof, looking out over the valley to the town.
+        Place tower = sites[Tower];
+        at = tower.at + normalize(town.at - tower.at) * 40;
+        look = town.at;
+        p.at = float3(at.x, -(tower.alt + 562), at.y);
+    }
     p.velocity = float3(0);
     float2 to = look - at;
     p.yaw = atan2(to.x, to.y);
-    p.pitch = -0.05;
+    p.pitch = viewFrom == 30 ? 0.12 : -0.05;
 }
 
 /// The body's box with its feet at `at`.

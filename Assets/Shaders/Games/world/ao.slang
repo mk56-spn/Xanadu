@@ -145,7 +145,7 @@ void shadeLand(ItemInput i, Canvas canvas)
     {
         float3 q = p + way * t;
         float above = -q.y - bakedAt(q.xz);
-        open = min(open, saturate(above / (t * 0.04) + 0.5));
+        open = min(open, saturate(above / (t * 0.07) + 0.5));
         if (open <= 0)
             break;
         t *= 1.28;

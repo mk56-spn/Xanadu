@@ -161,6 +161,20 @@ float heightTexel(int2 t) => height[mapIndex(t)];
 /// The baked altitude at `xz`, read between texels.
 float bakedAt(float2 xz)
 {
+    // Past the map's edge the ranges carry on: the border's height, climbing into wild ridges the further out.
+    float beyond = length(max(abs(xz) - (WorldHalf - 24), float2(0)));
+    if (beyond > 0)
+    {
+        float2 edge = clamp(xz, -(WorldHalf - 24), WorldHalf - 24);
+        float rim = bakedInside(edge);
+        float wild = pow(noise.ridged(xz / 3400 + 17.3, 4), 1.6) * 2600 + noise.fbm(xz / 1500, 3) * 500;
+        return lerp(rim, max(rim, 900) + wild, smoothstep(0, 1800, beyond)) + beyond * 0.12;
+    }
+    return bakedInside(xz);
+}
+
+float bakedInside(float2 xz)
+{
     float2 p = texelOf(xz) - 0.5;
     int2 a = int2(floor(p));
     float2 f = p - float2(a);
