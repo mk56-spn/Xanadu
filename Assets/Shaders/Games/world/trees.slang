@@ -133,7 +133,7 @@ void plantTrees(uint i)
     for (uint k = 0; k < Sites; k++)
     {
         Place s = sites[k];
-        if (distance(xz, s.at) < (k == Town ? 1050 : s.radius + 90) || distance(xz, standpoint(k)) < 220 || distance(xz, fallsLookout()) < 260)
+        if (distance(xz, s.at) < (k == Town ? 1050 : s.radius + 90) )
         {
             trees[i] = t;
             return;
@@ -146,6 +146,11 @@ void plantTrees(uint i)
             return;
         }
 
+    if (nearLookout(xz, 240))
+    {
+        trees[i] = t;
+        return;
+    }
     float roll = random(float2(i, 11.3));
     float size = random(float2(i, 19.1));
     if (poplar)

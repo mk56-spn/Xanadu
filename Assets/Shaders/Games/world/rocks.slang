@@ -17,8 +17,10 @@ void plantRocks(uint i)
     if (max(max(m.r, m.g), max(m.b, m.a)) > 0.04)
         return;
     for (uint k = 0; k < Sites; k++)
-        if (distance(xz, sites[k].at) < (k == Town ? 1050 : sites[k].radius + 60) || distance(xz, standpoint(k)) < 120)
+        if (distance(xz, sites[k].at) < (k == Town ? 1050 : sites[k].radius + 60))
             return;
+    if (nearLookout(xz, 120))
+        return;
     float alt = altitudeAt(xz);
     float flat = -groundNormal(xz, 10).y;
     float bank = fromRiver(xz);

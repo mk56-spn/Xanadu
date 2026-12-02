@@ -49,11 +49,32 @@ float3 middleOf(Player p) => p.at - float3(0, Height * 0.5, 0);
 float roll(inout Player p) => random(float3(float(p.rolls++), time, 7.31));
 
 /// Where to start, for looking round: -1 the town square; a place's number to stand back from it looking at it;
-/// 11 below the great falls.
-[Default(-1)] uniform int viewFrom;
+/// 11 below the great falls; 12 and on the bridges.
+[Default(12)] uniform int viewFrom;
 
 /// Where you stand to look up at the great falls.
 float2 fallsLookout() => float2(FallX + 520, riverZ(FallX + 520) + 260);
+
+/// Where you stand to look at bridge `b`: down on the bank a little way downstream.
+float2 bridgeLookout(Bridge b)
+{
+    float x = b.at.x + 420;
+    return float2(x, riverZ(x) + riverHalf(x) + 90);
+}
+
+/// Whether `xz` is within `r` of anywhere the menu or `viewFrom` stands you, so nothing grows in your face there.
+bool nearLookout(float2 xz, float r)
+{
+    if (distance(xz, fallsLookout()) < r)
+        return true;
+    for (uint k = 0; k < Sites; k++)
+        if (distance(xz, standpoint(k)) < r)
+            return true;
+    for (uint k = 0; k < plan.bridges; k++)
+        if (distance(xz, bridgeLookout(bridges[k])) < r)
+            return true;
+    return false;
+}
 
 /// Where you stand to look at place `k`: back from it toward the town, clear of its trees.
 float2 standpoint(uint k)
@@ -87,6 +108,13 @@ void respawn(inout Player p)
     {
         at = standpoint(uint(viewFrom));
         look = sites[viewFrom].at;
+    }
+    else if (viewFrom > int(Sites) && uint(viewFrom - int(Sites)) <= plan.bridges)
+    {
+        // A bridge, from down on the bank a little way downstream.
+        Bridge b = bridges[uint(viewFrom - int(Sites)) - 1];
+        at = bridgeLookout(b);
+        look = b.at;
     }
     else if (viewFrom == int(Sites))
     {
