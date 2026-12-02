@@ -496,6 +496,10 @@ family), not a bigger block.
 - `BuildingSolid` (`BoxSolid` + `Masonry`, 112/60 chamfered/octagonal loft), spawning every visible solid from `solids[]` on `planted` (`solidsMade`). Bumped `MostClusters` to `32768`.
 - Verified with `VisTests` (2/2) and live GPU Town render (timber-framed houses, windows, stone well, market stalls, distant castle — pixel-identical).
 
-Next kinds, simplest first: creatures and
-shots, trees, grass, terrain. Water and smoke blend, so they stay forward draws; the shadow volumes are
+**Slices 7 & 8, creatures, projectiles, and trees (2026-12-02):**
+- `Creature` (`CreatureBody` + `CreatureMat`, 16 meshlets per mob — retires `copy / CreatureParts` arithmetic) and `Projectile` (`ShotBolt` + `ShotGlow`).
+- `PlantedTree` (`TreeMesh` + `TreeFoliage`, dynamic-LOD meshlets for crown core, trunk, branches, twigs, and alpha-masked leaf cards via `covers()`, with finite-difference bark furrow normals and zero `colour` smuggling). Bumped `MostClusters` to `65536`.
+- Verified with `VisTests` (2/2) and live GPU Bridge view (`viewFrom` 12: birches, oaks, bark, branches, leaf cards, bridge masonry & arches, hilltop cottages & fences).
+
+Next kinds, simplest first: grass, terrain. Water and smoke blend, so they stay forward draws; the shadow volumes are
 stencil-only and stay.

@@ -228,7 +228,8 @@ Segment creatureSegment(uint mobIdx, uint part)
 
 // ---- Tapered biomechanical BlobPipe segment mesh (26 corners, 48 triangles: 4 rings x 6 sides + 2 tips) -------------
 
-MeshPart emitSegment(MeshPart m, Segment s)
+/// Corner `k` (0..25) of a tapered biomechanical BlobPipe segment.
+MeshVertex segmentCorner(Segment s, uint k)
 {
     float3 axis = s.b - s.a;
     float len = max(length(axis), 1e-3);
@@ -236,7 +237,6 @@ MeshPart emitSegment(MeshPart m, Segment s)
     float3 t1, t2;
     basisFrom(dir, t1, t2);
 
-    uint k = min(m.thread, 25u);
     float3 p, n;
     if (k == 0u)
     {
@@ -262,16 +262,21 @@ MeshPart emitSegment(MeshPart m, Segment s)
         p = lerp(s.a, s.b, u) + radDir * r;
         n = normalize(radDir + dir * ((s.r0 - s.r1) / max(len, 1.0)));
     }
-    m.seen(p, n, eyeOn(boxSize));
+    MeshVertex v = {};
+    v.position = p;
+    v.normal = n;
+    return v;
+}
 
-    // 48 triangles: 0..5 start cap, 6..41 three ring strips (12 tris each), 42..47 end cap.
-    uint t = min(m.thread, 47u);
+/// Triangle `t` (0..47) of a tapered biomechanical BlobPipe segment.
+uint3 segmentTriangle(uint t)
+{
     if (t < 6u)
     {
         uint next = (t + 1u) % 6u;
-        m.triangle = uint3(0u, 1u + next, 1u + t);
+        return uint3(0u, 1u + next, 1u + t);
     }
-    else if (t < 42u)
+    if (t < 42u)
     {
         uint st = t - 6u;
         uint strip = st / 12u;
@@ -279,111 +284,207 @@ MeshPart emitSegment(MeshPart m, Segment s)
         uint next = (q + 1u) % 6u;
         uint r0 = 1u + strip * 6u;
         uint r1 = r0 + 6u;
-        m.triangle = (st & 1u) == 0u ? uint3(r0 + q, r0 + next, r1 + q) : uint3(r0 + next, r1 + next, r1 + q);
+        return (st & 1u) == 0u ? uint3(r0 + q, r0 + next, r1 + q) : uint3(r0 + next, r1 + next, r1 + q);
     }
-    else
+    uint e = t - 42u;
+    uint next = (e + 1u) % 6u;
+    return uint3(25u, 19u + e, 19u + next);
+}
+
+Stored<uint> creaturesMade;                         // the world (`planted`) the mob and shot entities were made for
+
+/// A roaming creature: its slot in `mobs[]`, expanding to `CreatureParts` meshlets.
+[Component]
+struct Creature
+{
+    uint slot;
+};
+
+/// The material creatures are: chitin, steel, veined armour and glowing cores.
+[Tag] struct CreatureMat {};
+
+[System(Init, over: Mobs)]
+void makeCreatures(uint k)
+{
+    if (planted == 0 || creaturesMade == planted)
+        return;
+    Entity e = world.spawn();
+    world.set(e, Creature(k));
+    world.tag<CreatureBody>(e);
+    world.material<CreatureMat>(e);
+}
+
+[System(Init)]
+void unmakeCreatures(Entity e, Creature c)
+{
+    if (planted != 0 && creaturesMade != planted)
+        world.despawn(e);
+}
+
+/// A creature's shape: `CreatureParts` articulated segments (26 corners, 48 triangles each).
+[Tag]
+struct CreatureBody : IGeometry
+{
+    static uint meshlets(Entity e) { return CreatureParts; }
+    static uint2 counts(Entity e, uint m) { return uint2(26, 48); }
+
+    static MeshVertex corner(Entity e, uint m, uint k)
     {
-        uint e = t - 42u;
-        uint next = (e + 1u) % 6u;
-        m.triangle = uint3(25u, 19u + e, 19u + next);
+        return segmentCorner(creatureSegment(world.get<Creature>(e).slot, m), k);
     }
-    return m;
-}
 
-uint2 creatureCounts()
-{
-    uint mobIdx = copy / CreatureParts;
-    return mobs[mobIdx].alive != 0u ? uint2(26, 48) : uint2(0);
-}
+    static uint3 triangle(Entity e, uint m, uint t) { return segmentTriangle(t); }
 
-[MeshDraw(26, 48, shade: creatureLook, counts: creatureCounts, copies: MostCreatureParts)]
-MeshPart creatures(MeshPart m)
-{
-    Segment s = creatureSegment(copy / CreatureParts, copy % CreatureParts);
-    return emitSegment(m, s);
-}
+    static bool covers(Entity e, uint m, float2 uv) { return true; }
 
-GBuffer creatureLook(ItemInput i)
+    static bool shows(Entity e)
+    {
+        Mob m = mobs[world.get<Creature>(e).slot];
+        return m.alive != 0u && inView(m.at, 120, 7000);
+    }
+};
+
+[MeshDraw(shade: creatureSeen, counts: creatureCounts, copies: mobParts)]
+MeshPart creatureDrawn(MeshPart m) => mobParts.drawn(m, clusters, eyeOn(boxSize));
+uint2 creatureCounts() => mobParts.counts(clusters);
+IdTexels creatureSeen(ItemInput i) => mobParts.seen(i, clusters);
+
+/// Creatures: the G-buffer at the pixels showing them.
+[Pixels]
+void creatureMat(ItemInput i, Canvas canvas)
 {
-    Segment s = creatureSegment(copy / CreatureParts, copy % CreatureParts);
-    float3 n = normalize(i.normal);
+    TilePixel t = tiles.pixel<CreatureMat>(canvas);
+    if (!t.inside)
+        return;
+    VisPoint p = seen().at(t.pixel, eyeOn(canvas.size), t.centred).on<CreatureMat>(clusters);
+    if (!p.found)
+        return;
+    Segment s = creatureSegment(world.get<Creature>(p.entity).slot, p.meshlet);
+    float3 n = normalize(p.normal);
     // Procedural chitin / brushed armor noise & normal perturbation.
-    float3 q = i.world / 6.0;
+    float3 q = p.position / 6.0;
     float f = noise.fbm(q, 3);
     float3 bump = float3(noise.perlin(q + 3.1), noise.perlin(q + 17.7), noise.perlin(q + 31.3)) - 0.5;
     n = normalize(n + bump * (s.mat == PartChitin ? 0.55 : s.mat == PartMetal ? 0.25 : 0.15));
 
-    GBuffer g;
-    g.world = float4(i.world, 1);
+    gWorld[t.pixel] = float4(p.position, 1);
     if (s.mat == PartCore)
     {
-        g.albedo = float4(s.tint, 120);
-        g.normal = float4(n, 2.8);
+        gAlbedo[t.pixel] = float4(s.tint, 120);
+        gNormal[t.pixel] = float4(n, 2.8);
     }
     else if (s.mat == PartMetal)
     {
         float3 steel = float3(0.20, 0.21, 0.24) * (0.75 + 0.5 * f);
-        g.albedo = float4(steel, 180);
-        g.normal = float4(n, 0.0);
+        gAlbedo[t.pixel] = float4(steel, 180);
+        gNormal[t.pixel] = float4(n, 0.0);
     }
     else if (s.mat == PartStriped)
     {
-        float vein = 1.0 - smoothstep(0.0, 0.08, abs(noise.perlin(i.world / 9.0) - 0.5));
+        float vein = 1.0 - smoothstep(0.0, 0.08, abs(noise.perlin(p.position / 9.0) - 0.5));
         float3 armour = float3(0.055, 0.05, 0.06) * (0.7 + 0.5 * f);
-        g.albedo = float4(lerp(armour, s.tint, vein), lerp(110, 60, vein));
-        g.normal = float4(n, vein * 2.4);
+        gAlbedo[t.pixel] = float4(lerp(armour, s.tint, vein), lerp(110, 60, vein));
+        gNormal[t.pixel] = float4(n, vein * 2.4);
     }
     else
     {
         // Dark ribbed biomechanical chitin carapace with subtle specular rim.
         float3 chitin = float3(0.065, 0.058, 0.072) * (0.65 + 0.65 * f);
-        g.albedo = float4(chitin, 95);
-        g.normal = float4(n, 0.0);
+        gAlbedo[t.pixel] = float4(chitin, 95);
+        gNormal[t.pixel] = float4(n, 0.0);
     }
-    return g;
 }
 
 // ---- Velocity-aligned energy projectiles (plasma lances, crimson darts, spiked violet orbs) -------------------------
 
-uint2 shotCounts() => shots[copy].life > 0.0 ? uint2(26, 48) : uint2(0);
-
-[MeshDraw(26, 48, shade: shotLook, counts: shotCounts, copies: Shots)]
-MeshPart projectiles(MeshPart m)
+/// A flying shot: its slot in `shots[]`.
+[Component]
+struct Projectile
 {
-    Shot s = shots[copy];
-    float3 dir = normalize(s.velocity + float3(0, 0, 1e-4));
-    Segment bolt;
-    if (s.from == Yours)
-    {
-        // Sleek elongated golden-white plasma lance streaking along velocity.
-        bolt = seg(s.at - dir * 24.0, s.at + dir * 14.0, 0.6, 2.6, 1.5, PartCore, float3(1.0, 0.88, 0.45));
-    }
-    else if (s.from == Orb)
-    {
-        // Menacing spiked violet plasma crystal.
-        bolt = seg(s.at - dir * 16.0, s.at + dir * 14.0, 2.0, 7.5, 1.65, PartCore, float3(0.75, 0.32, 1.0));
-    }
-    else
-    {
-        // Crimson plasma needle/dart.
-        bolt = seg(s.at - dir * 22.0, s.at + dir * 12.0, 0.8, 3.8, 1.35, PartCore, float3(1.0, 0.18, 0.26));
-    }
-    return emitSegment(m, bolt);
+    uint slot;
+};
+
+/// The material energy projectiles are: hot plasma core and tail.
+[Tag] struct ShotGlow {};
+
+[System(Init, over: Shots)]
+void makeShots(uint k)
+{
+    if (planted == 0 || creaturesMade == planted)
+        return;
+    Entity e = world.spawn();
+    world.set(e, Projectile(k));
+    world.tag<ShotBolt>(e);
+    world.material<ShotGlow>(e);
 }
 
-GBuffer shotLook(ItemInput i)
+[System(Init)]
+void unmakeShots(Entity e, Projectile b)
 {
-    Shot s = shots[copy];
-    float3 n = normalize(i.normal);
+    if (planted != 0 && creaturesMade != planted)
+        world.despawn(e);
+}
+
+[System(Init, 1, over: 1)]
+void madeCreatures(uint i) => creaturesMade = planted;
+
+Segment shotSegment(Shot s)
+{
+    float3 dir = normalize(s.velocity + float3(0, 0, 1e-4));
+    if (s.from == Yours)
+        return seg(s.at - dir * 24.0, s.at + dir * 14.0, 0.6, 2.6, 1.5, PartCore, float3(1.0, 0.88, 0.45));
+    if (s.from == Orb)
+        return seg(s.at - dir * 16.0, s.at + dir * 14.0, 2.0, 7.5, 1.65, PartCore, float3(0.75, 0.32, 1.0));
+    return seg(s.at - dir * 22.0, s.at + dir * 12.0, 0.8, 3.8, 1.35, PartCore, float3(1.0, 0.18, 0.26));
+}
+
+/// A projectile's shape: one velocity-aligned plasma bolt (26 corners, 48 triangles).
+[Tag]
+struct ShotBolt : IGeometry
+{
+    static uint meshlets(Entity e) { return 1; }
+    static uint2 counts(Entity e, uint m) { return uint2(26, 48); }
+
+    static MeshVertex corner(Entity e, uint m, uint k)
+    {
+        return segmentCorner(shotSegment(shots[world.get<Projectile>(e).slot]), k);
+    }
+
+    static uint3 triangle(Entity e, uint m, uint t) { return segmentTriangle(t); }
+
+    static bool covers(Entity e, uint m, float2 uv) { return true; }
+
+    static bool shows(Entity e)
+    {
+        Shot s = shots[world.get<Projectile>(e).slot];
+        return s.life > 0.0 && inView(s.at, 40, 7000);
+    }
+};
+
+[MeshDraw(shade: shotSeen, counts: shotCounts, copies: shotBolts)]
+MeshPart shotDrawn(MeshPart m) => shotBolts.drawn(m, clusters, eyeOn(boxSize));
+uint2 shotCounts() => shotBolts.counts(clusters);
+IdTexels shotSeen(ItemInput i) => shotBolts.seen(i, clusters);
+
+/// Energy projectiles: the G-buffer at the pixels showing them.
+[Pixels]
+void shotGlow(ItemInput i, Canvas canvas)
+{
+    TilePixel t = tiles.pixel<ShotGlow>(canvas);
+    if (!t.inside)
+        return;
+    VisPoint p = seen().at(t.pixel, eyeOn(canvas.size), t.centred).on<ShotGlow>(clusters);
+    if (!p.found)
+        return;
+    Shot s = shots[world.get<Projectile>(p.entity).slot];
+    float3 n = normalize(p.normal);
     float3 dir = normalize(s.velocity + float3(0, 0, 1e-4));
     // Hot white-gold core near the nose, richer coloured plasma along the tail.
-    float along = saturate(dot(i.world - s.at, dir) / 24.0 + 0.5);
+    float along = saturate(dot(p.position - s.at, dir) / 24.0 + 0.5);
     float3 col = s.from == Yours ? lerp(float3(1.0, 0.55, 0.12), float3(1.0, 0.96, 0.78), along)
         : s.from == Orb ? lerp(float3(0.45, 0.12, 0.95), float3(0.95, 0.75, 1.0), along)
         : lerp(float3(0.95, 0.08, 0.15), float3(1.0, 0.75, 0.55), along);
-    GBuffer g;
-    g.albedo = float4(col, 160);
-    g.normal = float4(n, 3.2 + along * 2.0);
-    g.world = float4(i.world, 1);
-    return g;
+    gAlbedo[t.pixel] = float4(col, 160);
+    gNormal[t.pixel] = float4(n, 3.2 + along * 2.0);
+    gWorld[t.pixel] = float4(p.position, 1);
 }
