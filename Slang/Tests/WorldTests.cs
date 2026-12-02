@@ -1,0 +1,106 @@
+using System.IO;
+using System.Linq;
+using NUnit.Framework;
+
+namespace Xanadu.Slang.Tests;
+
+/// <summary>The GPU world (xanadu.world, <see cref="BuildWorld"/>): components and tags as shared columns, systems as passes, groups as the schedule's head.</summary>
+[TestFixture]
+public sealed class WorldTests
+{
+    [OneTimeSetUp]
+    public void UseTheLibrary() => ShippedLibrary.UseForCompiling();
+
+    private const string Head = """
+        import xanadu;
+        [Component] struct Spot { float2 at; };
+        [Component] struct Speed { float2 by; };
+        [Tag] struct Hot {};
+
+        """;
+
+    private static string Lowered(string body) => BuildWorld.Lower(Head + body);
+
+    private static string Schedule(string lowered)
+    {
+        int open = lowered.IndexOf("void graph()", System.StringComparison.Ordinal);
+        return lowered[open..lowered.IndexOf('\n', open)];
+    }
+
+    [Test]
+    public void FountainCompilesOnTheWorld()
+    {
+        string folder = Path.Combine(Path.GetDirectoryName(ShippedLibrary.Path)!, "Lab/fountain");
+        CompiledShader compiled = SlangShaders.CompileEffectBody("fountain", ShaderStack.Compose(folder, ShaderStack.Read(folder)));
+        StackBuild build = compiled.Build!.Shape;
+
+        Assert.That(build.Buffers.Single(b => b.Name == BuildWorld.Column("Particle")).Shared, Is.True);
+        Assert.That(build.Buffers.Single(b => b.Name == "world_generations").Shared, Is.True);
+        Assert.That(build.Buffers.Single(b => b.Name == BuildWorld.Stamps("Fountain")).Shared, Is.True);
+        Assert.That(build.Buffers.Single(b => b.Name == "shown_items").Shared, Is.False, "the draw's list is the stack's own");
+    }
+
+    [Test]
+    public void SystemsRunInGroupsThenFlush()
+    {
+        string lowered = Lowered("""
+            [System(Input)] void steer(inout Speed s) { }
+            void graph() { }
+            [System] void move(Speed s, inout Spot p) { }
+            """);
+
+        Assert.That(Schedule(lowered), Does.Contain("steer(); world.flush(); world.flushed(); move(); world.flush(); world.flushed();"));
+        Assert.That(lowered, Does.Contain("void moveSystem(Speed s, inout Spot p)"));
+        Assert.That(lowered, Does.Contain($"if ({BuildWorld.Stamps("Spot")}[index] != entity.generation) return;"));
+    }
+
+    [Test]
+    public void AWriterRunsBeforeItsReaders()
+    {
+        string lowered = Lowered("""
+            [System] void move(Speed s, inout Spot p) { }
+            [System] void steer(out Speed s) { }
+            void graph() { }
+            """);
+
+        Assert.That(Schedule(lowered), Does.Contain("steer(); move();"));
+    }
+
+    [Test]
+    public void TwoUnorderedWritersAreAProblem()
+    {
+        var problem = Assert.Throws<BuildProblem>(() => Lowered("""
+            [System] void a(out Spot p) { }
+            [System] void b(out Spot p) { }
+            void graph() { }
+            """));
+
+        Assert.That(problem!.Message, Does.Contain("Spot"));
+    }
+
+    [Test]
+    public void TagsFilterAndThreadSystemsStayPasses()
+    {
+        string lowered = Lowered("""
+            [System(Sim, 1, over: 1)] void plan(uint i) { }
+            [System] [With(Hot)] [Without(Speed)] void glow(Entity e, Spot p) { }
+            void graph() { }
+            """);
+
+        Assert.That(lowered, Does.Contain("[Pass(1, over: 1)]"));
+        Assert.That(lowered, Does.Contain($"if ({BuildWorld.Stamps("Hot")}[index] != entity.generation) return;"));
+        Assert.That(lowered, Does.Contain($"if ({BuildWorld.Stamps("Speed")}[index] == entity.generation) return;"));
+        Assert.That(Schedule(lowered), Does.Contain("plan(); glow();"));
+    }
+
+    [Test]
+    public void ASystemNamesComponents()
+    {
+        var problem = Assert.Throws<BuildProblem>(() => Lowered("""
+            [System] void a(inout float2 p) { }
+            void graph() { }
+            """));
+
+        Assert.That(problem!.Message, Does.Contain("no component"));
+    }
+}

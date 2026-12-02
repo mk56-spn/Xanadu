@@ -128,8 +128,8 @@ internal static partial class BuildDeclarations
                 throw new BuildProblem(match.Index, block.Generic is null
                     ? $"{name} holds what a {block.Name} always does: {block.Name} {name};."
                     : $"say what {name} holds: {block.Name}<T> {name};.");
-            (long[] sizes, bool cached) = BlockSizes(match, block, constant);
-            bundles.Add(BuildBlocks.Lay(block, name, holds, sizes, cached, match.Index, match.Index + match.Length, buffers));
+            (long[] sizes, bool cached, bool shared) = BlockSizes(match, block, constant);
+            bundles.Add(BuildBlocks.Lay(block, name, holds, sizes, cached, match.Index, match.Index + match.Length, buffers, shared: shared));
         }
 
         // After every image, so a history may come before its source.
@@ -235,24 +235,27 @@ internal static partial class BuildDeclarations
 
     /// <summary>
     /// A block declaration's sizes, <c>[Size(640, 360)]</c>, one whole number for each the block is sized by, and whether it is
-    /// <c>[Cached]</c>.
+    /// <c>[Cached]</c> or <c>[Shared]</c>.
     /// </summary>
-    private static (long[] Sizes, bool Cached) BlockSizes(Match match, BlockType block, System.Func<string, BuildValue?> constant)
+    private static (long[] Sizes, bool Cached, bool Shared) BlockSizes(Match match, BlockType block, System.Func<string, BuildValue?> constant)
     {
-        string name = match.Groups["name"].Value, form = (block.Cacheable ? "([Cached]) " : "") + (block.Sizes.Length == 0
+        string name = match.Groups["name"].Value, form = (block.Cacheable ? "([Cached] or [Shared]) " : "") + (block.Sizes.Length == 0
             ? $"{block.Name} {name};"
             : $"[Size({string.Join(", ", block.Sizes)})] {block.Name} {name};");
         Group attributes = match.Groups["attributes"];
         Match[] all = [.. Attribute().Matches(attributes.Value).Cast<Match>()];
         bool cached = all.Any(attribute => attribute.Groups["word"].Value == "Cached");
-        if (cached && !block.Cacheable)
-            throw new BuildProblem(match.Index, $"a {block.Name} changes every frame (it keeps a history), so it is never [Cached].");
-        Match[] said = [.. all.Where(attribute => attribute.Groups["word"].Value != "Cached")];
+        bool shared = all.Any(attribute => attribute.Groups["word"].Value == "Shared");
+        if ((cached || shared) && !block.Cacheable)
+            throw new BuildProblem(match.Index, $"a {block.Name} changes every frame (it keeps a history), so it is never [{(cached ? "Cached" : "Shared")}].");
+        if (cached && shared)
+            throw new BuildProblem(match.Index, $"a [Shared] {block.Name} is the frame's, kept like any list; it can't be [Cached] too.");
+        Match[] said = [.. all.Where(attribute => attribute.Groups["word"].Value is not ("Cached" or "Shared"))];
         if (said.Any(attribute => attribute.Groups["word"].Value != "Size") || said.Length > 1 || said.Length != (block.Sizes.Length > 0 ? 1 : 0)
             || all.Length - said.Length > 1)
             throw new BuildProblem(match.Index, $"a {block.Name} is declared as {form}");
         if (block.Sizes.Length == 0)
-            return ([], cached);
+            return ([], cached, shared);
         Group arguments = said[0].Groups["arguments"];
         int at = attributes.Index + arguments.Index;
         string[] given = BuildText.SplitTop(arguments.Value);
@@ -267,7 +270,7 @@ internal static partial class BuildDeclarations
             sizes[k] = value.Long;
         }
 
-        return (sizes, cached);
+        return (sizes, cached, shared);
     }
 
     private static BuildBuffer ReadBuffer(Match match, Dictionary<string, DeclaredArgument?> said, string kind, System.Func<string, BuildValue?> constant)

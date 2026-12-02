@@ -231,8 +231,9 @@ internal static partial class BuildBlocks
     /// </summary>
     /// <param name="cached">Declared <c>[Cached]</c>: its lists are filled once and kept until the values they're built from move.</param>
     /// <param name="declared">The stack's declaration the lists belong to: <paramref name="name"/> for the outermost block.</param>
+    /// <param name="shared">Declared <c>[Shared]</c>: every list is the frame's, the same for every graph declaring it.</param>
     public static BuildBundle Lay(BlockType block, string name, string? holds, long[] sizes, bool cached, int start, int end,
-        List<BuildBuffer> buffers, string? declared = null)
+        List<BuildBuffer> buffers, string? declared = null, bool shared = false)
     {
         declared ??= name;
         string? counted = null;
@@ -268,7 +269,7 @@ internal static partial class BuildBlocks
                 if ((within is null) != (inner.Generic is null) || part.Sizes.Length != inner.Sizes.Length)
                     throw new BuildProblem(start, $"{block.Name}'s {part.Name} is declared as {inner.Name}{(inner.Generic is null ? "" : "<T>")}({string.Join(", ", inner.Sizes)}) {part.Name};.");
                 long[] innerSizes = [.. part.Sizes.Select((size, k) => Count(size, $"{part.Name}'s {inner.Sizes[k]}"))];
-                BuildBundle laid = Lay(inner, own, within, innerSizes, cached, start, end, buffers, declared);
+                BuildBundle laid = Lay(inner, own, within, innerSizes, cached, start, end, buffers, declared, shared);
                 built[part.Name] = $"{laid.Type}({laid.Made})";
                 if (part.Copies)
                     counted = laid.CountIn
@@ -279,7 +280,7 @@ internal static partial class BuildBlocks
             long count = part.Size is { } size ? Count(size, part.Name) : 1;
             if (part.Copies)
                 counted = own;
-            buffers.Add(new BuildBuffer(own, Held(part.Type)!, count, false, start, end, Cached: cached, Bundle: declared, Stored: part.Kind == "Stored"));
+            buffers.Add(new BuildBuffer(own, Held(part.Type)!, count, false, start, end, Cached: cached, Bundle: declared, Shared: shared, Stored: part.Kind == "Stored"));
         }
 
         string made = string.Join(", ", block.Fields.Select(field =>

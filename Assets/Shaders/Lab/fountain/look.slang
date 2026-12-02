@@ -1,4 +1,4 @@
-// Each live particle a copy of a quad round it, stretched along
+// Each shown particle a copy of a quad round it, stretched along
 // its velocity and reaching past it for the glow. The look is the lab's GLOW: a capsule round
 // the particle's spine (a circle when still), a soft core and a halo past it, faded by the
 // colour's alpha.
@@ -22,10 +22,10 @@ float2 extent()
     return float2(length(item.velocity) * stretch * 0.5, max(lerp(size.x, size.y, lived()) * 0.5, 0.5));
 }
 
-[Draw(shade: particleLook, copies: fountain)]
+[Draw(shade: particleLook, copies: shown)]
 ItemVertex particle(ItemVertex v)
 {
-    item = fountain[fountain.living(copy)];
+    item = world.get<Particle>(shown[copy]);
     float2 e = extent();
     float speed = length(item.velocity);
     float2 along = speed > 1e-3 ? item.velocity / speed : float2(1, 0);
@@ -41,7 +41,7 @@ ItemVertex particle(ItemVertex v)
 
 float4 particleLook(ItemInput i)
 {
-    item = fountain[fountain.living(copy)];
+    item = world.get<Particle>(shown[copy]);
     float2 e = extent();
     float r = e.y;
     float2 q = float2(i.local.x - clamp(i.local.x, -e.x, e.x), i.local.y);

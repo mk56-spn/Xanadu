@@ -285,7 +285,7 @@ public static partial class BuildSystems
     private static string BodyName(string name) => name + "System";
 
     /// <summary>Spaces as long as <paramref name="text"/>, its line breaks kept: every place after it stays put.</summary>
-    private static string Blank(string text) => Regex.Replace(text, @"[^\n]", " ");
+    internal static string Blank(string text) => Regex.Replace(text, @"[^\n]", " ");
 
     private static Dictionary<string, string> Arguments(string args)
     {

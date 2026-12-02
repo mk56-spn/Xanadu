@@ -15,11 +15,13 @@
 // Material, Lighting, Surface, Visibility, Seen, makers and IShadows (light),
 // a particle system's shapes, moves and looks under particles. (particles), Field (field: a grid that fades and spreads, a block), and for BUILD bricks, GPU sorts and
 // prefix sums under sort. (sort) and a BVH rebuilt every frame, with its walk, under bvh. (bvh).
+// the one GPU world: Entity, World, [Component], [Tag] and the groups systems run in (world),
 // Nothing here knows the game: its play state and chart are `import rhythm;`.
 module xanadu;
 
 __exported import xanadu.stage;
 __exported import xanadu.store;
+__exported import xanadu.world;
 __exported import xanadu.math;
 __exported import xanadu.colour;
 __exported import xanadu.colours;
