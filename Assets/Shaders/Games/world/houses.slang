@@ -135,6 +135,27 @@ void buildHouses(uint i)
             put(base, n, shaped(furnished(h, float2(14, inner.y - 16), float2(12, 12), 0, 32, Planks, Whole | Indoors), ShapeOctagon, 0), i);
             put(base, n, furnished(h, float2(inner.x * 0.95 - 82, -inner.y + 45), float2(12, 18), 0, 15, Door, Whole | Indoors), i);
         }
+
+        // Out by the door, on the yard: a barrel or two, a stack of crates, a bench against the wall; over a town
+        // house's door its sign on a bracket.
+        float out = (abs(inwardOf(h.door).x) > 0.5 ? h.extent.x : h.extent.y) + 16;
+        float side = random(float2(i, 71)) < 0.5 ? -1 : 1;
+        float ground = h.alt - 4 - f;
+        put(base, n, shaped(furnished(h, float2(-out, side * 58), float2(11, 11), ground, ground + 32, Planks, Whole), ShapeOctagon, 0), i);
+        if (random(float2(i, 72)) < 0.6)
+            put(base, n, shaped(furnished(h, float2(-out - 4, side * 82), float2(10, 10), ground, ground + 28, Planks, Whole), ShapeOctagon, 0), i);
+        put(base, n, furnished(h, float2(-out + 2, -side * 62), float2(13, 13), ground, ground + 26, Timber, Whole), i);
+        if (random(float2(i, 73)) < 0.5)
+            put(base, n, furnished(h, float2(-out + 2, -side * 62), float2(9, 9), ground + 26, ground + 42, Planks, Whole), i);
+        if (!barn)
+        {
+            put(base, n, furnished(h, float2(-out + 4, -side * 112), float2(7, 30), ground, ground + 17, Timber, Whole), i);
+        }
+        if (h.style == Timbered)
+        {
+            put(base, n, furnished(h, float2(-out - 4, side * 30), float2(24, 2), 150, 154, Timber, Drawn | Casts), i);
+            put(base, n, furnished(h, float2(-out - 8, side * 30), float2(15, 1.5), 118, 146, Shutter, Drawn | Casts), i);
+        }
     }
     for (uint k = n; k < HouseSlots; k++)
         solids[base + k] = noSolid();
