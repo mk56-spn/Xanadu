@@ -9,7 +9,7 @@ static const float GrassPatch = 40;
 static const float GrassReach = 800;            // GrassSide * GrassPatch / 2
 
 /// Mesh workgroups of blades a patch right by you grows (fewer further off).
-[Default(6)] uniform int grassDensity;
+[Default(8)] uniform int grassDensity;
 
 float2 grassMiddle(uint p)
 {
@@ -56,12 +56,12 @@ MeshPart blades(MeshPart m)
     float4 mk = marksAt(root);
     bool wheat = mk.a > 0.05;
     float tall = random(seed + 13.1);
-    float rise = wheat ? 32 + 10 * tall : 5 + 12 * tall + step(0.94, tall) * 10;
+    float rise = wheat ? 30 + 8 * tall : 4 + 9 * tall + step(0.94, tall) * 8;
     if (bare(root, mk))
         rise = 0;
     float facing = random(seed + 29.7) * TAU;
     float up = float(c / 2) / 3.0;
-    float width = wheat ? 1.4 : 2.2;
+    float width = wheat ? 1.1 : 1.5;
     float side = c == 6 ? 0.0 : (c % 2 == 0 ? -1.0 : 1.0) * width * (1.0 - up * 0.8);
     float gust = sin(time * 1.6 + root.x * 0.008 + root.y * 0.011) * 0.5 + 0.5;
     float lean = (0.25 + 0.75 * gust) * up * up * (wheat ? 0.35 : 0.5);
@@ -73,7 +73,7 @@ MeshPart blades(MeshPart m)
     float3 n = normalize(float3(-across.z, -0.4, across.x));
     m.seen(p, n, eyeOn(boxSize));
     float3 tint = wheat ? lerp(float3(0.5, 0.4, 0.18), float3(0.7, 0.57, 0.28), random(seed + 41.3))
-        : meadowTint(root) * (0.75 + 0.45 * random(seed + 41.3));
+        : lerp(meadowTint(root), float3(0.42, 0.38, 0.2), 0.2 + 0.25 * random(seed + 7.7)) * (0.7 + 0.4 * random(seed + 41.3));
     m.corner.colour = float4(tint * lerp(0.5, 1.15, up), 1);
     uint t = min(m.thread, BladesEach * BladeFaces - 1), blade = t / BladeFaces, j = t % BladeFaces, first = blade * BladeCorners;
     m.triangle = first + (j % 2 == 0 ? uint3(j, j + 1, j + 2) : uint3(j, j + 2, j + 1));

@@ -7,7 +7,7 @@
 static const uint TreeSide = 256;
 static const float TreeCell = 64;
 static const uint MostTrees = 65536;               // TreeSide squared
-static const uint OakTree = 0, PoplarTree = 1, PineTree = 2, BirchTree = 3;
+static const uint OakTree = 0, PoplarTree = 1, PineTree = 2, BirchTree = 3, BushTree = 4;
 static const uint MostClusters = 18;
 
 struct Tree
@@ -29,13 +29,13 @@ uint treeIndex(int2 c) => uint(c.y) * TreeSide + uint(c.x);
 /// The crown's middle (in the world, y down) and its reach across (x) and up (y).
 float3 crownMiddle(Tree t)
 {
-    float f = t.kind == PineTree ? 0.58 : t.kind == PoplarTree ? 0.56 : t.kind == BirchTree ? 0.64 : 0.62;
+    float f = t.kind == BushTree ? 0.5 : t.kind == PineTree ? 0.58 : t.kind == PoplarTree ? 0.56 : t.kind == BirchTree ? 0.64 : 0.62;
     return float3(t.at.x, -(t.alt + t.tall * f), t.at.y);
 }
 
 float2 crownRadii(Tree t)
 {
-    float f = t.kind == PineTree ? 0.42 : t.kind == PoplarTree ? 0.44 : t.kind == BirchTree ? 0.36 : 0.38;
+    float f = t.kind == BushTree ? 0.5 : t.kind == PineTree ? 0.42 : t.kind == PoplarTree ? 0.44 : t.kind == BirchTree ? 0.36 : 0.38;
     return float2(t.crown, t.tall * f);
 }
 
@@ -144,8 +144,27 @@ void plantTrees(uint i)
         float woods = smoothstep(0.5, 0.66, noise.fbm(xz / 2600 + rolled(3, 1) * 40, 4));
         float fringe = 1 - smoothstep(90, 340, bank);
         float chance = 0.025 + woods * 0.78 + fringe * 0.35;
+        // Hedgerows along the fields' edges, and scrub dotted over the meadows and the woods' margins.
+        bool hedge = false;
+        for (uint k = 0; k < p.fields; k++)
+        {
+            float d = outside(xz, fields[k].lo, fields[k].hi);
+            hedge = hedge || (d > 10 && d < 44);
+        }
+        float scrub = hedge ? 0.85 : 0.05 + smoothstep(0.38, 0.5, noise.fbm(xz / 2600 + rolled(3, 1) * 40, 4)) * 0.25 + fringe * 0.15;
         if (r.z > chance)
         {
+            if (random(float2(i, 23.3)) > scrub || alt > 2000)
+            {
+                trees[i] = t;
+                return;
+            }
+            t.kind = BushTree;
+            t.tall = 44 + size * 40;
+            t.crown = 30 + size * 22 + (hedge ? 10 : 0);
+            t.trunk = 3;
+            t.at = xz;
+            t.alt = altitudeAt(xz) - 8;
             trees[i] = t;
             return;
         }
@@ -190,7 +209,7 @@ bool treeOverlaps(float3 lo, float3 hi)
             Tree t = trees[treeIndex(int2(x, z))];
             if (t.tall <= 0)
                 continue;
-            float w = t.trunk * 0.9;
+            float w = t.kind == BushTree ? t.crown * 0.5 : t.trunk * 0.9;
             float3 tlo = float3(t.at.x - w, -trunkTop(t), t.at.y - w), thi = float3(t.at.x + w, -t.alt, t.at.y + w);
             if (all(lo < thi) && all(hi > tlo))
                 return true;
@@ -230,7 +249,8 @@ float treeShade(float3 p, float3 way)
 // ---- Drawing ---------------------------------------------------------------------------------------------------------
 
 /// How many leaf clusters tree `copy` sprouts this frame (none far off: there its crown alone does).
-uint treeClusters(Tree t, float far) => far < 700 ? MostClusters : far < 1400 ? 10u : far < 2300 ? 5u : 0u;
+uint treeClusters(Tree t, float far) => t.kind == BushTree ? (far < 500 ? 8u : far < 1000 ? 4u : 0u)
+    : far < 700 ? MostClusters : far < 1400 ? 10u : far < 2300 ? 5u : 0u;
 
 uint treeShows()
 {
@@ -239,7 +259,7 @@ uint treeShows()
         return 0;
     float3 mid = crownMiddle(t);
     float2 radii = crownRadii(t);
-    if (!inView(mid, max(radii.x, radii.y) + 20, 11000))
+    if (!inView(mid, max(radii.x, radii.y) + 20, t.kind == BushTree ? 5000 : 11000))
         return 0;
     float far = distance(mid, eyeOn(float2(1)).position);
     return 1 + treeClusters(t, far);
@@ -249,7 +269,7 @@ uint treeShows()
 float3 swayed(Tree t, float3 p)
 {
     float up = saturate((-p.y - t.alt) / t.tall);
-    float give = t.kind == PoplarTree ? 7 : 3.5;
+    float give = t.kind == PoplarTree ? 7 : t.kind == BushTree ? 1 : 3.5;
     float gust = sin(time * 0.9 + float(t.seed) * 0.37) + 0.4 * sin(time * 2.3 + float(t.seed));
     return p + float3(gust, 0, gust * 0.6) * give * up * up;
 }
@@ -257,7 +277,8 @@ float3 swayed(Tree t, float3 p)
 float3 leafTint(Tree t)
 {
     float3 r = random3(float2(t.seed, 77));
-    float3 c = t.kind == PineTree ? lerp(float3(0.045, 0.085, 0.055), float3(0.075, 0.13, 0.075), r.x)
+    float3 c = t.kind == BushTree ? lerp(float3(0.1, 0.14, 0.05), float3(0.2, 0.22, 0.08), r.x)
+        : t.kind == PineTree ? lerp(float3(0.045, 0.085, 0.055), float3(0.075, 0.13, 0.075), r.x)
         : t.kind == PoplarTree ? lerp(float3(0.12, 0.17, 0.06), float3(0.19, 0.24, 0.08), r.x)
         : t.kind == BirchTree ? lerp(float3(0.24, 0.29, 0.09), float3(0.33, 0.34, 0.12), r.x)
         : lerp(float3(0.13, 0.18, 0.06), float3(0.23, 0.26, 0.09), r.x);

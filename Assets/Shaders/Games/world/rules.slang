@@ -50,14 +50,28 @@ float roll(inout Player p) => random(float3(float(p.rolls++), time, 7.31));
 
 /// Where to start, for looking round: -1 the town square; a place's number to stand back from it looking at it;
 /// 11 below the great falls.
-[Default(1)] uniform int viewFrom;
+[Default(9)] uniform int viewFrom;
 
 /// Where you stand to look at place `k`: back from it toward the town, clear of its trees.
 float2 standpoint(uint k)
 {
     Place s = sites[k];
     float2 back = normalize(sites[Town].at - s.at + float2(0.1, 0.3));
-    return s.at + back * (s.radius + 260);
+    float2 best = s.at + back * (s.radius + 260);
+    float bestScore = 1e9;
+    // Of eight ways round it, the one standing most level with it on open, even ground.
+    for (uint d = 0; d < 8; d++)
+    {
+        float2 way = rotate(back, float(d) * TAU / 8);
+        float2 at = s.at + way * (s.radius + 260);
+        float score = abs(altitudeAt(at) - s.alt) + roughness(at, 60) * 2 + float(d) * 6 + (fromRiver(at) < 80 ? 1e4 : 0);
+        if (score < bestScore)
+        {
+            bestScore = score;
+            best = at;
+        }
+    }
+    return best;
 }
 
 /// Where you start: the town square facing the castle, or wherever `viewFrom` says.
