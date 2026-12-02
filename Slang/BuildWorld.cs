@@ -15,9 +15,9 @@ namespace Xanadu.Slang;
 /// <item><c>[Component] struct T { … };</c>: a column <c>world_T</c> and its stamps <c>world_T_stamps</c>, and
 /// <c>T : IComponent</c>, so <c>world.get&lt;T&gt;(e)</c> and friends reach them.</item>
 /// <item><c>[Tag] struct T {};</c>: stamps <c>world_T_stamps</c> and <c>T : ITag</c>.</item>
-/// <item><c>[System(Group)] [With(T)] [Without(T)] void name(Entity e, in|out|inout T t, …)</c>: a pass over the world's
-/// live list (as the last group's end left it, sized on the GPU), running the body on each entity holding every component
-/// it names and the tags it asks for.</item>
+/// <item><c>[System(Group)] [With(T)] [Without(T)] void name(Entity e, in|out|inout T t, …)</c>: a pass over its query (the
+/// entities holding every component it names and the tags it asks for, as the last group's end listed them, sized on the
+/// GPU), running the body on each (<see cref="WorldSystem"/>).</item>
 /// <item><c>[System(Group, threads, over: n)] void name(uint i)</c>: a plain pass in the group, for what runs over no
 /// entity (births, a frame's plan).</item>
 /// <item>The groups are the library's (<c>[Group]</c> in xanadu.world), then the stack's own, in order. Within one, the
@@ -56,20 +56,6 @@ public static partial class BuildWorld
     [GeneratedRegex(@"\bvoid\s+(?:graph|build)\s*\(\s*\)\s*\{")]
     private static partial Regex GraphEntry();
 
-    private enum Mode { In, Out, InOut, Entity }
-
-    private sealed record Param(Mode Mode, string Type, string Name);
-
-    /// <summary>A system as read: its group, what it reads and writes, and (for one over entities) its query.</summary>
-    private sealed record Declared(string Name, int Index, string Group, string? PassArgs, Param[] Params, string[] With, string[] Without)
-    {
-        public bool OverEntities => PassArgs is null;
-
-        public IEnumerable<string> Writes => Params.Where(p => p.Mode is Mode.Out or Mode.InOut).Select(p => p.Type);
-
-        public IEnumerable<string> Reads => Params.Where(p => p.Mode is Mode.In or Mode.InOut).Select(p => p.Type);
-    }
-
     /// <summary>
     /// <paramref name="source"/> with its world lowered: unchanged when it declares no component, tag or system, or keeps
     /// its own <c>[Rows]</c>. A problem throws a <see cref="BuildProblem"/> at its place.
@@ -99,16 +85,16 @@ public static partial class BuildWorld
                 groups.Add(group.Groups["name"].Value);
 
         var lowered = new StringBuilder(source);
-        var read = new List<Declared>();
+        var read = new List<WorldSystem>();
         // Back to front, so each place stays where the parse found it.
         foreach (Match match in Enumerable.Reverse(systems))
         {
-            Declared system = Read(match, components, tags, groups);
+            WorldSystem system = Read(match, components, tags, groups);
             read.Insert(0, system);
             Group attrs = match.Groups["attrs"], name = match.Groups["name"];
             if (system.OverEntities)
             {
-                lowered.Remove(name.Index, name.Length).Insert(name.Index, BodyName(system.Name));
+                lowered.Remove(name.Index, name.Length).Insert(name.Index, system.BodyName);
                 lowered.Remove(attrs.Index, attrs.Length).Insert(attrs.Index, BuildSystems.Blank(attrs.Value));
             }
             else
@@ -122,9 +108,10 @@ public static partial class BuildWorld
             lowered.Remove(attribute.Index, end).Insert(attribute.Index, new string(' ', end));
         }
 
-        string refresh = BuildQueries.Declares(code) ? BuildQueries.Refresh : "";
-        string text = WithSchedule(lowered.ToString(), BuildText.Blank(lowered.ToString()), read, groups, refresh, out ran);
-        var generated = new StringBuilder(BuildQueries.Lower(text, components, tags, owner, out string queries));
+        bool queried = BuildQueries.Declares(code) || read.Any(system => system.OverEntities);
+        string text = WithSchedule(lowered.ToString(), BuildText.Blank(lowered.ToString()), read, groups, queried, out ran);
+        var generated = new StringBuilder(BuildQueries.Lower(text, components, tags, owner, read.Where(system => system.OverEntities),
+            ran.Length > 0, out string queries, out Dictionary<string, string> lists));
         generated.Append($"\n#line 1 \"{Label}\"\n");
         generated.Append($"[Shared] [Size({Size})] World world;\n");
         foreach (string component in components)
@@ -141,9 +128,10 @@ public static partial class BuildWorld
             generated.Append($"extension {tag} : ITag\n{{\n    static List<uint> stamps() {{ return {Stamps(tag, owner)}; }}\n}}\n");
         }
 
-        foreach (Declared system in read.Where(system => system.OverEntities))
-            generated.Append(Pass(system, owner));
-        return generated.Append(queries).ToString();
+        generated.Append(queries);
+        foreach (WorldSystem system in read.Where(system => system.OverEntities))
+            generated.Append(system.Pass(lists[system.Name], owner));
+        return generated.ToString();
     }
 
     /// <summary>
@@ -172,8 +160,6 @@ public static partial class BuildWorld
     private static string Owner(string owner) =>
         owner.Length == 0 || owner.EndsWith('_') ? owner : Regex.Replace(owner, @"\W+", "_").Trim('_') + "_";
 
-    private static string BodyName(string name) => name + "System";
-
     /// <summary><paramref name="text"/> in the room <paramref name="was"/> took, lines kept.</summary>
     private static string Padded(string text, string was) => text + new string('\n', was.Count(c => c == '\n'));
 
@@ -185,7 +171,7 @@ public static partial class BuildWorld
         return [.. Marked().Matches(world.Code).Where(m => m.Groups["kind"].Value == "Group").Select(m => m.Groups["name"].Value)];
     }
 
-    private static Declared Read(Match match, string[] components, string[] tags, List<string> groups)
+    private static WorldSystem Read(Match match, string[] components, string[] tags, List<string> groups)
     {
         string name = match.Groups["name"].Value;
         string group = DefaultGroup;
@@ -218,7 +204,7 @@ public static partial class BuildWorld
             }
         }
 
-        var parameters = new List<Param>();
+        var parameters = new List<WorldParam>();
         foreach (string written in match.Groups["params"].Value.Split(',', System.StringSplitOptions.RemoveEmptyEntries))
         {
             Match parameter = Parameter().Match(written);
@@ -227,75 +213,36 @@ public static partial class BuildWorld
             string type = parameter.Groups["type"].Value;
             if (passArgs is not null)
             {
-                parameters.Add(new Param(Mode.In, type, parameter.Groups["name"].Value));
+                parameters.Add(new WorldParam(WorldMode.In, type, parameter.Groups["name"].Value));
                 continue;
             }
 
-            Mode mode = type == "Entity" ? Mode.Entity : parameter.Groups["mode"].Value switch { "out" => Mode.Out, "inout" => Mode.InOut, _ => Mode.In };
-            if (mode != Mode.Entity && !components.Contains(type))
+            WorldMode mode = type == "Entity" ? WorldMode.Entity
+                : parameter.Groups["mode"].Value switch { "out" => WorldMode.Out, "inout" => WorldMode.InOut, _ => WorldMode.In };
+            if (mode != WorldMode.Entity && !components.Contains(type))
                 throw new BuildProblem(match.Index, $"{name} takes a {type}, which is no component: mark it [Component] struct {type} {{ … }};.");
-            parameters.Add(new Param(mode, type, parameter.Groups["name"].Value));
+            parameters.Add(new WorldParam(mode, type, parameter.Groups["name"].Value));
         }
 
         if (passArgs is not null)
-            return new Declared(name, match.Index, group, passArgs, [], [], []);
-        if (!parameters.Any(p => p.Mode != Mode.Entity) && with.Count == 0)
+            return new WorldSystem(name, match.Index, group, passArgs, [], [], []);
+        if (!parameters.Any(p => p.Mode != WorldMode.Entity) && with.Count == 0)
             throw new BuildProblem(match.Index, $"{name} names no component or tag, so it would run on every entity: take one, or [With(T)].");
-        return new Declared(name, match.Index, group, null, [.. parameters], [.. with], [.. without]);
+        return new WorldSystem(name, match.Index, group, null, [.. parameters], [.. with], [.. without]);
     }
 
     private static string Marked(string type, string[] components, string[] tags, string system, int at) =>
         components.Contains(type) || tags.Contains(type) ? type
             : throw new BuildProblem(at, $"{system} filters on {type}, which is no component or tag: mark it [Tag] struct {type} {{}};.");
 
-    /// <summary>A system's pass: every live place of the world, the body run on each entity its query takes.</summary>
-    private static string Pass(Declared system, string owner)
-    {
-        var code = new StringBuilder();
-        code.Append($"[Pass(over: world)]\nvoid {system.Name}(uint k)\n{{\n    uint index = world.living(k);\n    Entity entity = world.at(index);\n");
-        code.Append("    if ((entity.generation & 1u) == 0) return;\n");
-        foreach (string type in system.Params.Where(p => p.Mode != Mode.Entity).Select(p => p.Type).Concat(system.With).Distinct())
-            code.Append($"    if ({Stamps(type, owner)}[index] != entity.generation) return;\n");
-        foreach (string type in system.Without)
-            code.Append($"    if ({Stamps(type, owner)}[index] == entity.generation) return;\n");
-
-        var arguments = new List<string>();
-        foreach (Param p in system.Params)
-        {
-            switch (p.Mode)
-            {
-                case Mode.Entity:
-                    arguments.Add("entity");
-                    break;
-                case Mode.In:
-                    arguments.Add($"{Column(p.Type, owner)}[index]");
-                    break;
-                case Mode.Out:
-                    code.Append($"    {p.Type} {p.Name};\n");
-                    arguments.Add(p.Name);
-                    break;
-                default:
-                    code.Append($"    {p.Type} {p.Name} = {Column(p.Type, owner)}[index];\n");
-                    arguments.Add(p.Name);
-                    break;
-            }
-        }
-
-        code.Append($"    {BodyName(system.Name)}({string.Join(", ", arguments)});\n");
-        foreach (Param p in system.Params.Where(p => p.Mode is Mode.Out or Mode.InOut))
-            code.Append($"    {Column(p.Type, owner)}[index] = {p.Name};\n");
-        code.Append("}\n\n");
-        return code.ToString();
-    }
-
     /// <summary>
     /// <paramref name="text"/> with every group's systems, in order, and the world's flush after each, called first thing in
     /// <c>graph()</c>, on its opening line so every line after stays put.
     /// </summary>
-    private static string WithSchedule(string text, string code, List<Declared> systems, List<string> groups, string refresh, out GraphGroup[] ran)
+    private static string WithSchedule(string text, string code, List<WorldSystem> systems, List<string> groups, bool queried, out GraphGroup[] ran)
     {
         ran = [];
-        if (systems.Count == 0 && refresh.Length == 0)
+        if (systems.Count == 0 && !queried)
             return text;
         Match entry = GraphEntry().Match(code);
         if (!entry.Success)
@@ -307,7 +254,7 @@ public static partial class BuildWorld
         var made = new List<GraphGroup>();
         foreach (string group in groups)
         {
-            List<Declared> members = [.. systems.Where(system => system.Group == group)];
+            List<WorldSystem> members = [.. systems.Where(system => system.Group == group)];
             Match call = Regex.Match(body, $@"(?<![\w.]){group}\s*\(\s*\)\s*;");
             if (members.Count == 0)
             {
@@ -316,11 +263,11 @@ public static partial class BuildWorld
                 continue;
             }
 
-            List<Declared> ordered = Ordered(members, group);
+            List<WorldSystem> ordered = Ordered(members, group);
             var calls = new StringBuilder();
-            foreach (Declared system in ordered)
+            foreach (WorldSystem system in ordered)
                 calls.Append($"{system.Name}(); ");
-            calls.Append("world.flush(); world.flushed(); world.gathered(); ").Append(refresh);
+            calls.Append(BuildQueries.GroupEnd(queried));
             if (call.Success)
                 placed.Add((open + call.Index, open + call.Index + call.Length, calls.ToString()));
             else
@@ -330,7 +277,7 @@ public static partial class BuildWorld
 
         ran = [.. made];
         if (made.Count == 0)
-            head.Append(refresh);
+            head.Append(BuildQueries.Refresh);
         foreach ((int start, int end, string calls) in placed.OrderByDescending(place => place.Start))
             text = text[..start] + calls + text[end..];
         int at = entry.Index + entry.Length;
@@ -341,7 +288,7 @@ public static partial class BuildWorld
     /// A group's systems as declared, except that a writer of a component runs before its readers. A loop, or two writers
     /// of one component with nothing ordering them, is a <see cref="BuildProblem"/>.
     /// </summary>
-    private static List<Declared> Ordered(List<Declared> members, string group)
+    private static List<WorldSystem> Ordered(List<WorldSystem> members, string group)
     {
         int n = members.Count;
         var after = new List<int>[n];

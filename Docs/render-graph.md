@@ -329,17 +329,23 @@ void step(Entity e, inout Particle p) { …; if (p.age > p.life) world.despawn(e
   IComponent` (or `ITag`) so the library's generic calls reach them.
 - **Systems** run in **groups**, in order: the library's `Init`, `Input`, `Sim`, `Geometry`, `Material`, `Screen`,
   `Overlay` (`[Group]` structs in xanadu.world), then the stack's own `[Group] struct Name {};`. A system names its
-  group, `Sim` when it doesn't. They run first thing in `graph()`, each group ending in the world's flush
-  (`world.flush`, `world.flushed`, `world.gathered`): spawns go live, despawns die and the live places are listed again. Within a group a writer of a component runs
-  before its readers; two writers with nothing ordering them, or a loop, is an error.
-- A system over entities is a pass over the world's live list as the last group's end left it (`over: world`, sized on
-  the GPU), turning away those its query doesn't take. A system
-  over threads (`over:` or `groups:` after its group) is a plain pass placed in the group.
-- **Queries** (`Slang/BuildQueries.cs`): `[With(T)] [Without(T)] Query<A, B> name;` becomes a `Gathered<Entity>` list,
-  cleared and filled after each group's flush by two generated passes (`queriesCleared`, `queriesGathered` over the
-  world). A draw runs over it with `copies: name`. A stack with queries and no systems fills them first thing in `graph()`.
+  group, `Sim` when it doesn't. They run first thing in `graph()`, each group ending in the world's flush: spawns go
+  live, despawns die, and the live places and every query are listed again. Within a group a writer of a component
+  runs before its readers; two writers with nothing ordering them, or a loop, is an error.
+- **Queries** (`Slang/BuildQueries.cs`): `[With(T)] [Without(T)] Query<A, B> name;` becomes a `Gathered<Entity>` list of
+  the entities holding what it asks for. A draw runs over it with `copies: name`.
+- A system over entities is a pass over its own query (`over:` its list, sized on the GPU): the entities holding every
+  component it takes and the tags it asks for, as the last group's end listed them. Systems asking the same share one
+  list, and one asking what a declared query asks (at the world's size) runs over that. So a tag given or a component
+  taken mid-group counts from the next group, as spawns and despawns do. A system over threads (`over:` or `groups:`
+  after its group) is a plain pass placed in the group.
+- **A group's end** is three passes whatever it holds: `world.flush` (over every place: spawns go live, despawns die),
+  `queriesCleared` (one thread: the flush settled, every query emptied) and `queriesGathered` (over every place: the
+  live ones listed for the world and added to each query that takes them). A stack with no entity systems or queries
+  ends groups with the library's `world.flush`, `world.flushed`, `world.gathered`; one with queries and no groups fills
+  them first thing in `graph()`, from the world's live list.
 - A stack with `[Rows]` (the canvas) keeps its own systems (below) this phase.
-- **Not yet:** a system running over its own query's list (it runs over every live entity, turning away the rest), cross-stack groups (each stack runs
+- **Not yet:** cross-stack groups (each stack runs
   its own groups in its prelude; shared columns order stacks writers first), freeing a closed stack's entities.
 
 ## Systems over rows

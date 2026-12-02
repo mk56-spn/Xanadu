@@ -59,9 +59,11 @@ public sealed class WorldTests
             [System] void move(Speed s, inout Spot p) { }
             """);
 
-        Assert.That(Schedule(lowered), Does.Contain("steer(); world.flush(); world.flushed(); world.gathered(); move(); world.flush(); world.flushed(); world.gathered();"));
+        string end = BuildQueries.GroupEnd(true);
+        Assert.That(Schedule(lowered), Does.Contain($"steer(); {end}move(); {end}"));
         Assert.That(lowered, Does.Contain("void moveSystem(Speed s, inout Spot p)"));
-        Assert.That(lowered, Does.Contain($"if ({BuildWorld.Stamps("Spot")}[index] != entity.generation) return;"));
+        Assert.That(lowered, Does.Contain("[Pass(over: moveQuery)]\nvoid move(uint k)"));
+        Assert.That(lowered, Does.Contain($"if ({BuildWorld.Stamps("Speed")}[index] == entity.generation && {BuildWorld.Stamps("Spot")}[index] == entity.generation) moveQuery.add(entity);"));
     }
 
     [Test]
@@ -98,8 +100,7 @@ public sealed class WorldTests
             """);
 
         Assert.That(lowered, Does.Contain("[Pass(1, over: 1)]"));
-        Assert.That(lowered, Does.Contain($"if ({BuildWorld.Stamps("Hot")}[index] != entity.generation) return;"));
-        Assert.That(lowered, Does.Contain($"if ({BuildWorld.Stamps("Speed")}[index] == entity.generation) return;"));
+        Assert.That(lowered, Does.Contain($"if ({BuildWorld.Stamps("Spot")}[index] == entity.generation && {BuildWorld.Stamps("Hot")}[index] == entity.generation && {BuildWorld.Stamps("Speed")}[index] != entity.generation) glowQuery.add(entity);"));
         Assert.That(Schedule(lowered), Does.Contain("plan(); glow();"));
     }
 
@@ -114,7 +115,7 @@ public sealed class WorldTests
             void graph() { build(); Late(); }
             """);
 
-        Assert.That(Schedule(lowered), Does.Contain("move(); world.flush(); world.flushed(); world.gathered();  build(); glow(); world.flush();"));
+        Assert.That(Schedule(lowered), Does.Contain($"move(); {BuildQueries.GroupEnd(true)} build(); glow(); world.flush();"));
     }
 
     [Test]
@@ -138,8 +139,37 @@ public sealed class WorldTests
             """);
 
         Assert.That(lowered, Does.Contain("Gathered<Entity> warm;"));
-        Assert.That(Schedule(lowered), Does.Contain("world.gathered(); " + BuildQueries.Refresh));
+        Assert.That(Schedule(lowered), Does.Contain("move(); " + BuildQueries.GroupEnd(true)));
         Assert.That(lowered, Does.Contain($"if ({BuildWorld.Stamps("Spot")}[index] == entity.generation && {BuildWorld.Stamps("Hot")}[index] == entity.generation && {BuildWorld.Stamps("Speed")}[index] != entity.generation) warm.add(entity);"));
+    }
+
+    [Test]
+    public void SystemsAskingTheSameShareAList()
+    {
+        string lowered = Lowered("""
+            Query<Spot> spots;
+            [System] void move(inout Spot p) { }
+            [System(Geometry)] void glow(Entity e, Spot p) { }
+            [System(Geometry)] [With(Hot)] void heat(Spot p) { }
+            void graph() { }
+            """);
+
+        Assert.That(lowered, Does.Contain("[Pass(over: spots)]\nvoid move(uint k)"));
+        Assert.That(lowered, Does.Contain("[Pass(over: spots)]\nvoid glow(uint k)"));
+        Assert.That(lowered, Does.Contain("[Pass(over: heatQuery)]\nvoid heat(uint k)"));
+        Assert.That(lowered, Does.Not.Contain("moveQuery"));
+    }
+
+    [Test]
+    public void ThreadSystemsAloneFlushThroughTheLibrary()
+    {
+        string lowered = Lowered("""
+            [System(Sim, 1, over: 1)] void plan(uint i) { }
+            void graph() { }
+            """);
+
+        Assert.That(Schedule(lowered), Does.Contain("plan(); " + BuildQueries.GroupEnd(false)));
+        Assert.That(lowered, Does.Not.Contain("queriesGathered"));
     }
 
     [Test]
