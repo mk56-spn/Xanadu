@@ -32,16 +32,17 @@ struct Spark
     float lived() { return saturate(age / life); }
 };
 
-// How many are born this frame (about COUNT alive at once), and the living, for the draw.
+// How many are born this frame (about COUNT alive at once).
 Stored<Births> births;
-[Size(COUNT)] Gathered<Entity> living;
 
-// One thread, first thing each frame: this frame's births, and nobody listed yet.
+// Every live entity with a Spark, listed again at the end of Sim: what the draw runs over.
+[Size(COUNT)] Query<Spark> living;
+
+// One thread, first thing each frame: this frame's births.
 [System(Sim, 1, over: 1)]
 void plan(uint i)
 {
     births.step(COUNT / LIFE, COUNT);
-    living.clear();
 }
 
 // Each birth a new spark, live from the end of Sim. e.random(n) is new every life, so no two
@@ -60,7 +61,7 @@ void bear(uint i)
     world.set(e, s);
 }
 
-// Every spark, every frame: a frame older, gone at the end of its life, else moved and listed.
+// Every spark, every frame: a frame older, gone at the end of its life, else moved.
 [System(Sim)]
 void move(Entity e, inout Spark s)
 {
@@ -76,7 +77,6 @@ void move(Entity e, inout Spark s)
     s.velocity = particles.swirled(s.position, s.velocity, WHIRL, SPIN, REACH, PULL);
     s.position += s.velocity * dt;
     particles.bounce(s.position, s.velocity, -WALL, WALL, bool4(true), BOUNCE, 0.1);
-    living.add(e);
 }
 
 [Draw(shade: look, blend: add, copies: living)]

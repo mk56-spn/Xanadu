@@ -13,7 +13,7 @@
 // 3. Finding yourself. Your own leaf is in the tree; the leaf carries your entity's place, so it
 //    is skipped.
 //
-// A frame: Sim bears sparks at a steady rate, ages them and lists the living; graph() builds the
+// A frame: Sim bears sparks at a steady rate, ages them, and its end lists the living (a query); graph() builds the
 // tree round that list; then Collide, a group of this stack's own, moves them through it.
 import xanadu;
 
@@ -42,7 +42,7 @@ struct Spark
 [Group] struct Collide {};
 
 Stored<Births> births;
-[Size(COUNT)] Gathered<Entity> sparks;          // the living, listed this frame: the tree's leaves and the draw's copies
+[Size(COUNT)] Query<Spark> sparks;              // the living, listed at Sim's end: the tree's leaves and the draw's copies
 
 [Size(COUNT)] List<uint> keys;                  // Morton codes, sorted in place
 [Size(COUNT)] List<uint> ids;                   // the place at each sorted spot
@@ -56,13 +56,9 @@ Stored<Births> births;
 /// Where the codes are measured inside: the walls, a little over.
 Bounds room() { return Bounds(float3(-WALL - 8, -1), float3(WALL + 8, 1)); }
 
-/// One thread, first: this frame's births (a spark lives 12 s on average, so COUNT stay alive), and nobody listed yet.
+/// One thread, first: this frame's births (a spark lives 12 s on average, so COUNT stay alive).
 [System(Sim, 1, over: 1)]
-void plan(uint i)
-{
-    births.step(COUNT / 12.0, COUNT);
-    sparks.clear();
-}
+void plan(uint i) => births.step(COUNT / 12.0, COUNT);
 
 /// Each birth a spark at the emitter; e.random(n) is new every life.
 [System(Sim, over: COUNT)]
@@ -80,15 +76,13 @@ void bear(uint i)
     world.set(e, s);
 }
 
-/// Every spark a frame older: gone at the end of its life, else listed.
+/// Every spark a frame older: gone at the end of its life.
 [System(Sim)]
 void age(Entity e, inout Spark s)
 {
     s.age += dt;
     if (s.age >= s.life)
         world.despawn(e);
-    else
-        sparks.add(e);
 }
 
 /// The spot's spark, or nothing past the list.

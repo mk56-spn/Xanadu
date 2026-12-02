@@ -24,6 +24,7 @@ namespace Xanadu.Slang;
 /// systems run as declared, except that one writing a component runs before one reading it; two writing one component
 /// with nothing ordering them is an error. Each group that runs anything ends with the world's flush. The groups run first
 /// thing in <c>graph()</c>, but one it calls by name (<c>Collide();</c>) runs there instead, after what comes before it.</item>
+/// <item><c>Query&lt;T&gt; name;</c>: a list of the entities holding T, filled at each group's end (<see cref="BuildQueries"/>).</item>
 /// </list>
 /// </remarks>
 public static partial class BuildWorld
@@ -121,8 +122,9 @@ public static partial class BuildWorld
             lowered.Remove(attribute.Index, end).Insert(attribute.Index, new string(' ', end));
         }
 
-        string text = WithSchedule(lowered.ToString(), BuildText.Blank(lowered.ToString()), read, groups, out ran);
-        var generated = new StringBuilder(text);
+        string refresh = BuildQueries.Declares(code) ? BuildQueries.Refresh : "";
+        string text = WithSchedule(lowered.ToString(), BuildText.Blank(lowered.ToString()), read, groups, refresh, out ran);
+        var generated = new StringBuilder(BuildQueries.Lower(text, components, tags, owner, out string queries));
         generated.Append($"\n#line 1 \"{Label}\"\n");
         generated.Append($"[Shared] [Size({Size})] World world;\n");
         foreach (string component in components)
@@ -141,7 +143,7 @@ public static partial class BuildWorld
 
         foreach (Declared system in read.Where(system => system.OverEntities))
             generated.Append(Pass(system, owner));
-        return generated.ToString();
+        return generated.Append(queries).ToString();
     }
 
     /// <summary>
@@ -290,14 +292,14 @@ public static partial class BuildWorld
     /// <paramref name="text"/> with every group's systems, in order, and the world's flush after each, called first thing in
     /// <c>graph()</c>, on its opening line so every line after stays put.
     /// </summary>
-    private static string WithSchedule(string text, string code, List<Declared> systems, List<string> groups, out GraphGroup[] ran)
+    private static string WithSchedule(string text, string code, List<Declared> systems, List<string> groups, string refresh, out GraphGroup[] ran)
     {
         ran = [];
-        if (systems.Count == 0)
+        if (systems.Count == 0 && refresh.Length == 0)
             return text;
         Match entry = GraphEntry().Match(code);
         if (!entry.Success)
-            throw new BuildProblem(systems[0].Index, "systems run from the stack's graph: declare a void graph(), even an empty one.");
+            throw new BuildProblem(systems.FirstOrDefault()?.Index ?? 0, "systems and queries run from the stack's graph: declare a void graph(), even an empty one.");
         int open = entry.Index + entry.Length - 1, close = BuildText.Matching(code, open);
         string body = code[open..(close + 1)];
         var head = new StringBuilder(" ");
@@ -318,7 +320,7 @@ public static partial class BuildWorld
             var calls = new StringBuilder();
             foreach (Declared system in ordered)
                 calls.Append($"{system.Name}(); ");
-            calls.Append("world.flush(); world.flushed(); world.gathered(); ");
+            calls.Append("world.flush(); world.flushed(); world.gathered(); ").Append(refresh);
             if (call.Success)
                 placed.Add((open + call.Index, open + call.Index + call.Length, calls.ToString()));
             else
@@ -327,6 +329,8 @@ public static partial class BuildWorld
         }
 
         ran = [.. made];
+        if (made.Count == 0)
+            head.Append(refresh);
         foreach ((int start, int end, string calls) in placed.OrderByDescending(place => place.Start))
             text = text[..start] + calls + text[end..];
         int at = entry.Index + entry.Length;

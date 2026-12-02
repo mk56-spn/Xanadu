@@ -335,8 +335,11 @@ void step(Entity e, inout Particle p) { …; if (p.age > p.life) world.despawn(e
 - A system over entities is a pass over the world's live list as the last group's end left it (`over: world`, sized on
   the GPU), turning away those its query doesn't take. A system
   over threads (`over:` or `groups:` after its group) is a plain pass placed in the group.
+- **Queries** (`Slang/BuildQueries.cs`): `[With(T)] [Without(T)] Query<A, B> name;` becomes a `Gathered<Entity>` list,
+  cleared and filled after each group's flush by two generated passes (`queriesCleared`, `queriesGathered` over the
+  world). A draw runs over it with `copies: name`. A stack with queries and no systems fills them first thing in `graph()`.
 - A stack with `[Rows]` (the canvas) keeps its own systems (below) this phase.
-- **Not yet:** a list per query (a system runs over every live entity, not just those holding its components), cross-stack groups (each stack runs
+- **Not yet:** a system running over its own query's list (it runs over every live entity, turning away the rest), cross-stack groups (each stack runs
   its own groups in its prelude; shared columns order stacks writers first), freeing a closed stack's entities.
 
 ## Systems over rows

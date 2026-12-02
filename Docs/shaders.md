@@ -1933,8 +1933,9 @@ next frame (a `Death` component on an entity of its own) and a field.
   (`[Group] struct Late {};`). `[System(Input)]` picks one; `Sim` if you don't say. In a group, a system writing a
   component runs before one reading it, and two writing the same one with nothing ordering them is an error telling
   you to move one to a later group.
-- **Draw lists:** a system can list what to draw, `[Size(8000)] Gathered<Entity> shown;` with `shown.add(e)`, and a
-  draw `copies: shown` reads `world.get<Particle>(shown[copy])`.
+- **Queries:** `[With(Fountain)] [Size(8000)] Query<Particle> shown;` lists every live entity holding a `Particle` and
+  the `Fountain` tag (`[Without(T)]` turns some away), filled again at the end of each group. A draw `copies: shown`
+  makes a copy for each and reads `world.get<Particle>(shown[copy])`. `[Size(n)]` is optional (the world's 65536).
 - Names: `world` is taken (it is the world). A component's column is your stack's, so two stacks' `Particle`s are
   two different things.
 

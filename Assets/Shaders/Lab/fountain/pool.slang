@@ -1,6 +1,6 @@
 // The particle lab's FOUNTAIN on the GPU world (xanadu.world): every particle is an entity with a
 // Particle and the Fountain tag. A frame plans its births, spawns RATE a second, and steps each
-// live one, which despawns when it dies and lists itself for the draw. Modules, in the lab's
+// live one, which despawns when it dies; the draw's list is a query. Modules, in the lab's
 // order: gravity, drag, a pusher (the lab's pointer; drag its dot), then the walls.
 import xanadu;
 
@@ -59,16 +59,12 @@ static const float RATE = 2500;
 /// This frame's births, the fraction carried.
 Stored<Births> births;
 
-/// The live ones this frame, for the draw.
-[Size(MOST)] Gathered<Entity> shown;
+/// The live ones, listed at Sim's end: the draw's copies.
+[With(Fountain)] [Size(MOST)] Query<Particle> shown;
 
-/// One thread, first: this frame's births, and nothing shown yet.
+/// One thread, first: this frame's births.
 [System(Sim, 1, over: 1)]
-void plan(uint i)
-{
-    births.step(RATE, MOST);
-    shown.clear();
-}
+void plan(uint i) => births.step(RATE, MOST);
 
 /// This frame's births: live once Sim ends, stepped from the next frame on.
 [System(Sim, over: MOST)]
@@ -83,16 +79,12 @@ void bear(uint i)
     world.tag<Fountain>(e);
 }
 
-/// Every live particle a frame on: dying despawns it, living shows it.
+/// Every live particle a frame on: dying despawns it.
 [System(Sim)] [With(Fountain)]
 void step(Entity e, inout Particle p)
 {
     if (!moved(p))
-    {
         world.despawn(e);
-        return;
-    }
-    shown.add(e);
 }
 
 /// One frame of a live particle; false once it dies.

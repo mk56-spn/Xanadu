@@ -29,7 +29,8 @@ internal static class FirstParticles
                 "Life and death. Now each spark is an entity of the world, a thing the graphics card keeps for as " +
                 "long as it lives, and [Component] says what one carries. Each frame plan works out how many are " +
                 "born, bear makes them with world.spawn(), and move ages every spark and lets it go with " +
-                "world.despawn(e) when its time is up. The living ones list themselves for the draw. lived(), 0 at " +
+                "world.despawn(e) when its time is up. Query<Spark> living lists every spark alive, fresh at the end of " +
+                "Sim, and the draw makes a copy for each. lived(), 0 at " +
                 "birth and 1 at death, drives the size and colour. Move EMITTER or change LIFE.",
                 Folder + "3_life"),
             new DocStep(

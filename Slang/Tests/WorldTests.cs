@@ -127,4 +127,55 @@ public sealed class WorldTests
 
         Assert.That(problem!.Message, Does.Contain("no component"));
     }
+
+    [Test]
+    public void AQueryIsFilledAfterEachFlush()
+    {
+        string lowered = Lowered("""
+            [With(Hot)] [Without(Speed)] Query<Spot> warm;
+            [System] void move(inout Spot p) { }
+            void graph() { }
+            """);
+
+        Assert.That(lowered, Does.Contain("Gathered<Entity> warm;"));
+        Assert.That(Schedule(lowered), Does.Contain("world.gathered(); " + BuildQueries.Refresh));
+        Assert.That(lowered, Does.Contain($"if ({BuildWorld.Stamps("Spot")}[index] == entity.generation && {BuildWorld.Stamps("Hot")}[index] == entity.generation && {BuildWorld.Stamps("Speed")}[index] != entity.generation) warm.add(entity);"));
+    }
+
+    [Test]
+    public void AQueryWithoutSystemsIsFilledFirstThing()
+    {
+        string lowered = Lowered("""
+            Query<Spot> spots;
+            void graph() { }
+            """);
+
+        Assert.That(Schedule(lowered), Does.Contain("{ " + BuildQueries.Refresh));
+    }
+
+    [Test]
+    public void AQueryNamesComponents()
+    {
+        var problem = Assert.Throws<BuildProblem>(() => Lowered("""
+            Query<float2> spots;
+            void graph() { }
+            """));
+
+        Assert.That(problem!.Message, Does.Contain("no component"));
+    }
+
+    [Test]
+    public void ASystemIsUsedThoughNothingNamesIt()
+    {
+        string[] lines = """
+            [Component] struct Spot { float2 at; };
+            [System(Sim)] [With(Spot)]
+            void drift(inout Spot s) { s.at += 1; }
+            void stray() { }
+            """.Split('\n');
+        var faded = SlangUnused.Find(lines).ToDictionary(f => lines[f.Line].Substring(f.Column, f.Length), f => f.Reason);
+
+        Assert.That(faded.ContainsKey("drift"), Is.False);
+        Assert.That(faded["stray"], Is.EqualTo(SlangUnused.NeverUsed));
+    }
 }

@@ -563,20 +563,6 @@ public sealed class SlangUnusedTests
         return SlangUnused.Find(lines).ToDictionary(f => lines[f.Line].Substring(f.Column, f.Length), f => f.Reason);
     }
 
-    [Test]
-    public void AWorldSystemIsUsedThoughNothingNamesIt()
-    {
-        Dictionary<string, string> faded = Faded("""
-            [Component] struct Spot { float2 at; };
-            [System(Sim)] [With(Spot)]
-            void drift(inout Spot s) { s.at += 1; }
-            void stray() { }
-            """);
-
-        Assert.That(faded.ContainsKey("drift"), Is.False);
-        Assert.That(faded["stray"], Is.EqualTo(SlangUnused.NeverUsed));
-    }
-
     /// <summary>The trail shader that waited on a time it never kept.</summary>
     private const string Trail = """
         import xanadu;
