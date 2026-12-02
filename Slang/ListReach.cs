@@ -12,15 +12,21 @@ public static class ListReach
     /// <summary>The uniform slot the addresses take, in every stage's uniform set: the four a stage has, the last.</summary>
     public const int Slot = 3;
 
-    /// <summary>The most lists a stack keeps: the addresses' block is 512 bytes.</summary>
-    public const int MaxLists = 64;
+    /// <summary>
+    /// The most lists a stack keeps (a build problem past it): the addresses' block is 2 KB at most, and a stack pushes only
+    /// the part it declares (<see cref="BlockBytes"/>).
+    /// </summary>
+    public const int MaxLists = 256;
+
+    /// <summary>The bytes of the addresses' block for <paramref name="lists"/> lists: a uint4 (two addresses) a line.</summary>
+    public static int BlockBytes(int lists) => System.Math.Max(1, (lists + 1) / 2) * 16;
 
     /// <summary>The define that makes xanadu.store's List&lt;T&gt; a pointer.</summary>
     public const string Define = "XANADU_LIST_POINTERS=1";
 
     /// <summary>The addresses' block: one line, for the first declaration to carry.</summary>
     public static string Block(int lists, int set) =>
-        $"struct XanaduLists {{ uint4 at[{(lists + 1) / 2}]; }}; [[vk::binding({Slot}, {set})]] ConstantBuffer<XanaduLists> xanaduLists; ";
+        $"struct XanaduLists {{ uint4 at[{BlockBytes(lists) / 16}]; }}; [[vk::binding({Slot}, {set})]] ConstantBuffer<XanaduLists> xanaduLists; ";
 
     /// <summary>List <paramref name="k"/> declared as its pointer, by its name.</summary>
     public static string Declared(string type, string name, int k)

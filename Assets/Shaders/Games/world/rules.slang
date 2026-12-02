@@ -106,7 +106,7 @@ float2 standpoint(uint k)
     return best;
 }
 
-/// Where you start: the town square facing the castle, or wherever `viewFrom` says.
+/// Where you start: the town square facing the castle, or wherever `viewFrom` says (32: a field's haystacks).
 void respawn(inout Player p)
 {
     Place town = sites[Town];
@@ -147,10 +147,29 @@ void respawn(inout Player p)
         look = h.at + float2(0, -20);
         p.at = float3(at.x, groundY(at) - 2, at.y);
     }
+    if (viewFrom == 32)
+    {
+        // Up over a field, looking down on its haystacks: a stubble field's if there is one, the crop is tall.
+        uint best = Stacks;
+        for (uint k = 0; k < Stacks; k++)
+        {
+            float size;
+            stackAt(k, size);
+            if (size > 0 && (best == Stacks || fields[k / StacksEach].crop == Stubble && fields[best / StacksEach].crop != Stubble))
+                best = k;
+        }
+        if (best < Stacks)
+        {
+            float size;
+            look = stackAt(best, size).xy;
+            at = look + float2(150, 110);
+            p.at = float3(at.x, groundY(at) - 140, at.y);
+        }
+    }
     p.velocity = float3(0);
     float2 to = look - at;
     p.yaw = atan2(to.x, to.y);
-    p.pitch = viewFrom == 30 ? 0.12 : viewFrom == 31 ? 0.1 : -0.05;
+    p.pitch = viewFrom == 30 ? 0.12 : viewFrom == 31 ? 0.1 : viewFrom == 32 ? 0.45 : -0.05;
 }
 
 /// The body's box with its feet at `at`.

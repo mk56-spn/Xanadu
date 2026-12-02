@@ -464,6 +464,18 @@ Found on the way:
 - `xanadu.vis` grew first-person forms: `Drawn.drawn(m, all, eye)`, `Visibility.at(pixel, eye, centred)`, `Eye.ray` /
   `Eye.along`; `IGeometry.shows(e)` for culling; `VisPoint.facet` (the flat normal, for faceted looks that used `ddx`).
 
-Next kinds, simplest first: haystacks, arches, sails, flags, birds, the spire, fences, roofs, masonry, creatures and
+**Slice 2, haystacks:** `Haystack` (component) + `Dome` (geometry kind) + `Straw` (material), made by Init systems
+from `stackAt` like rocks (`stacksMade`); collision still reads `stackAt`. The planted stamp is the world's now,
+`planted` in world.slang (set by `plantRocks`, the last planting pass), each kind keeping its own made stamp. Rocks and
+haystacks share their 26-corner shell (`shellTriangle`). `viewFrom` 32 stands over a field's haystacks. Same look as
+before.
+
+Found on the way: a stack's lists past the 64th (`ListReach.MaxLists`) were silently given no address, so the next
+query list in world (`unmakeStacks`'s) lost the device. The cap is 256 now, a stack pushes only the part of the
+addresses' block it declares, and going over is a build problem naming the list. World's columns, stamps and queries
+all count, so this will come back as more kinds land; past 256 the answer is fewer lists (one column per component
+family), not a bigger block.
+
+Next kinds, simplest first: arches, sails, flags, birds, the spire, fences, roofs, masonry, creatures and
 shots, lamp bulbs, trees, grass, terrain. Water and smoke blend, so they stay forward draws; the shadow volumes are
 stencil-only and stay.

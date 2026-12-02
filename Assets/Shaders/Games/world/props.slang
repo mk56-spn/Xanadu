@@ -167,67 +167,110 @@ float4 stackAt(uint k, out float size)
     return float4(xz.x, xz.y, altitudeAt(xz) - 4, 0);
 }
 
-uint stackShows()
+Stored<uint> stacksMade;                           // the world (`planted`) the entities were made for
+
+/// A haystack in a field: where its foot is, how big it is, and which it is (what its straws roll from).
+[Component]
+struct Haystack
 {
+    float3 foot;
     float size;
-    float4 s = stackAt(copy, size);
-    return size > 0 && inView(float3(s.x, -s.z - 30, s.y), 60, 6000) ? 1 : 0;
+    uint k;
+};
+
+/// The material hay is: straw in stalks, damp and dark at the foot.
+[Tag] struct Straw {};
+
+/// Every haystack the fields hold an entity, once the land is planted, and again when another world is.
+[System(Init, over: Stacks)]
+void makeStacks(uint k)
+{
+    if (planted == 0 || stacksMade == planted)
+        return;
+    float size;
+    float4 s = stackAt(k, size);
+    if (size <= 0)
+        return;
+    Entity e = world.spawn();
+    world.set(e, Haystack(float3(s.x, -s.z, s.y), size, k));
+    world.tag<Dome>(e);
+    world.material<Straw>(e);
 }
 
-[MeshDraw(26, 48, shade: stackLook, task: stackShows, copies: Stacks)]
-MeshPart haystacks(MeshPart m)
+[System(Init)]
+void unmakeStacks(Entity e, Haystack h)
 {
-    float size;
-    float4 s = stackAt(copy, size);
-    uint q = min(m.thread, 25u);
-    float radius = 34 * size, tall = 66 * size;
-    float3 foot = float3(s.x, -s.z, s.y);
-    float3 p, n;
-    if (q == 0 || q == 25)
+    if (planted != 0 && stacksMade != planted)
+        world.despawn(e);
+}
+
+[System(Init, 1, over: 1)]
+void madeStacks(uint i) => stacksMade = planted;
+
+/// A haystack's shape: a rounded dome of three rings, wide at the shoulder.
+[Tag]
+struct Dome : IGeometry
+{
+    static uint meshlets(Entity e) { return 1; }
+    static uint2 counts(Entity e, uint m) { return uint2(26, 48); }
+
+    static MeshVertex corner(Entity e, uint m, uint q)
     {
-        p = foot - float3(0, q == 0 ? tall : 0, 0);
-        n = float3(0, q == 0 ? -1 : 1, 0);
-    }
-    else
-    {
+        Haystack h = world.get<Haystack>(e);
+        float radius = 34 * h.size, tall = 66 * h.size;
+        MeshVertex v = {};
+        if (q == 0 || q == 25)
+        {
+            v.position = h.foot - float3(0, q == 0 ? tall : 0, 0);
+            v.normal = float3(0, q == 0 ? -1 : 1, 0);
+            return v;
+        }
         uint ring = (q - 1) / 8;
         float a = float((q - 1) % 8) * (TAU / 8) + float(ring) * 0.4;
         float up = float3(0.72, 0.4, 0.0)[ring];
-        float across = radius * float3(0.62, 0.96, 1.0)[ring] * (0.9 + 0.2 * random(float2(copy, q)));
+        float across = radius * float3(0.62, 0.96, 1.0)[ring] * (0.9 + 0.2 * random(float2(h.k, q)));
         float3 d = float3(cos(a) * across, -up * tall, sin(a) * across);
-        p = foot + d;
-        n = normalize(float3(d.x / radius, -0.6 - up, d.z / radius));
+        v.position = h.foot + d;
+        v.normal = normalize(float3(d.x / radius, -0.6 - up, d.z / radius));
+        return v;
     }
-    m.seen(p, n, eyeOn(boxSize));
-    uint t = min(m.thread, 47u), j = t % 8, j1 = (j + 1) % 8;
-    if (t < 8)
-        m.triangle = uint3(0, 1 + j1, 1 + j);
-    else if (t < 40)
-    {
-        uint ring = (t - 8) / 16, h = (t - 8) % 16, jj = h / 2, jn = (jj + 1) % 8;
-        uint a = 1 + ring * 8 + jj, b = 1 + ring * 8 + jn;
-        m.triangle = (h & 1) == 0 ? uint3(a, b, a + 8) : uint3(b, b + 8, a + 8);
-    }
-    else
-        m.triangle = uint3(25, 17 + j, 17 + j1);
-    return m;
-}
 
-GBuffer stackLook(ItemInput i)
+    static uint3 triangle(Entity e, uint m, uint t) { return shellTriangle(t); }
+
+    static bool covers(Entity e, uint m, float2 uv) { return true; }
+
+    static bool shows(Entity e)
+    {
+        Haystack h = world.get<Haystack>(e);
+        return inView(h.foot - float3(0, 30, 0), 60, 6000);
+    }
+};
+
+[MeshDraw(shade: stackSeen, counts: stackCounts, copies: stacks)]
+MeshPart stackDrawn(MeshPart m) => stacks.drawn(m, clusters, eyeOn(boxSize));
+uint2 stackCounts() => stacks.counts(clusters);
+IdTexels stackSeen(ItemInput i) => stacks.seen(i, clusters);
+
+/// Hay: the G-buffer at the pixels showing it.
+[Pixels]
+void straw(ItemInput i, Canvas canvas)
 {
-    float3 w = i.world;
-    float3 n = normalize(i.normal);
+    TilePixel t = tiles.pixel<Straw>(canvas);
+    if (!t.inside)
+        return;
+    VisPoint p = seen().at(t.pixel, eyeOn(canvas.size), t.centred).on<Straw>(clusters);
+    if (!p.found)
+        return;
+    float3 w = p.position;
+    float3 n = normalize(p.normal);
     float stalks = noise.perlin(float2((w.x - w.z) / 1.2, w.y / 6)) * 0.6 + noise.perlin(float2((w.x + w.z) / 4, w.y / 2)) * 0.4;
     float3 c = lerp(float3(0.36, 0.29, 0.14), float3(0.6, 0.5, 0.26), stalks);
     float foot = 1 - smoothstep(0, 18, -w.y - altitudeAt(w.xz));
     c = lerp(c, float3(0.22, 0.19, 0.12), foot * 0.7);
-    float3 t = normalize(cross(n, float3(0, 1, 0)) + 1e-4);
-    n = normalize(n + t * (stalks - 0.5) * 0.8);
-    GBuffer g;
-    g.albedo = float4(c, 6);
-    g.normal = float4(n, 0);
-    g.world = float4(w, 1);
-    return g;
+    float3 across = normalize(cross(n, float3(0, 1, 0)) + 1e-4);
+    gAlbedo[t.pixel] = float4(c, 6);
+    gNormal[t.pixel] = float4(normalize(n + across * (stalks - 0.5) * 0.8), 0);
+    gWorld[t.pixel] = float4(w, 1);
 }
 
 // ---- Bumping into fences and haystacks ---------------------------------------------------------------------------------

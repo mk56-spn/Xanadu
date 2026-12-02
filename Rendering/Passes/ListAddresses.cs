@@ -22,6 +22,9 @@ internal unsafe struct ListAddresses
     /// <summary>At the start of a frame: SDL may have moved a buffer since the last one, so ask again.</summary>
     public static void Forget() => _asked = -1;
 
+    /// <summary>The bytes of the block a stage declares for the lists last asked for: what is pushed, not all 2 KB.</summary>
+    private static int Bytes => ListReach.BlockBytes(_asked);
+
     private static ListAddresses Of(Buffer[]? buffers)
     {
         int count = Math.Min(buffers?.Length ?? 0, ListReach.MaxLists);
@@ -42,20 +45,29 @@ internal unsafe struct ListAddresses
     public static void Compute(CommandBuffer commands, CompiledShader stage, Buffer[]? buffers)
     {
         if (stage.Reached)
-            commands.PushComputeUniformData(Of(buffers), ListReach.Slot);
+        {
+            ListAddresses at = Of(buffers);
+            commands.PushComputeUniformData(&at, (uint)Bytes, ListReach.Slot);
+        }
     }
 
     /// <summary>Pushes the lists' addresses for a vertex stage that reaches them.</summary>
     public static void Vertex(CommandBuffer commands, CompiledShader stage, Buffer[]? buffers)
     {
         if (stage.Reached)
-            commands.PushVertexUniformData(Of(buffers), ListReach.Slot);
+        {
+            ListAddresses at = Of(buffers);
+            commands.PushVertexUniformData(&at, (uint)Bytes, ListReach.Slot);
+        }
     }
 
     /// <summary>Pushes the lists' addresses for a fragment stage that reaches them.</summary>
     public static void Fragment(CommandBuffer commands, CompiledShader stage, Buffer[]? buffers)
     {
         if (stage.Reached)
-            commands.PushFragmentUniformData(Of(buffers), ListReach.Slot);
+        {
+            ListAddresses at = Of(buffers);
+            commands.PushFragmentUniformData(&at, (uint)Bytes, ListReach.Slot);
+        }
     }
 }

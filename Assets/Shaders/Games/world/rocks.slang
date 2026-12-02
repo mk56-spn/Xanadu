@@ -3,8 +3,7 @@
 // big ones solid to walk into.
 
 [Cached] [Size(MostTrees)] List<float4> rocks;      // x, z, the ground under it, size (0: none)
-[Cached] Stored<uint> rocksPlanted;                // the world (its seed + 1) they were planted for
-Stored<uint> rocksMade;                            // the world the entities were made for
+Stored<uint> rocksMade;                            // the world (`planted`) the entities were made for
 
 /// A boulder on the ground: where its foot is, how big it is, and the cell it lies in (what its looks roll from).
 [Component]
@@ -23,7 +22,7 @@ void plantRocks(uint i)
 {
     rocks[i] = float4(0);
     if (i == 0)
-        rocksPlanted = uint(max(worldSeed, 0)) + 1;
+        planted = uint(max(worldSeed, 0)) + 1;
     if (trees[i].tall > 0)
         return;
     int2 c = int2(i % TreeSide, i / TreeSide);
@@ -53,7 +52,7 @@ void plantRocks(uint i)
 [System(Init, over: MostTrees)]
 void makeRocks(uint i)
 {
-    if (rocksPlanted == 0 || rocksMade == rocksPlanted)
+    if (planted == 0 || rocksMade == planted)
         return;
     float4 k = rocks[i];
     if (k.w <= 0)
@@ -67,12 +66,12 @@ void makeRocks(uint i)
 [System(Init)]
 void unmakeRocks(Entity e, Boulder b)
 {
-    if (rocksPlanted != 0 && rocksMade != rocksPlanted)
+    if (planted != 0 && rocksMade != planted)
         world.despawn(e);
 }
 
 [System(Init, 1, over: 1)]
-void madeRocks(uint i) => rocksMade = rocksPlanted;
+void madeRocks(uint i) => rocksMade = planted;
 
 /// A boulder's shape: a lumpy shell of flat facets, squat, half sunk.
 [Tag]
@@ -102,19 +101,7 @@ struct Lump : IGeometry
         return v;
     }
 
-    static uint3 triangle(Entity e, uint m, uint t)
-    {
-        uint j = t % 8, j1 = (j + 1) % 8;
-        if (t < 8)
-            return uint3(0, 1 + j1, 1 + j);
-        if (t < 40)
-        {
-            uint ring = (t - 8) / 16, h = (t - 8) % 16, jj = h / 2, jn = (jj + 1) % 8;
-            uint a = 1 + ring * 8 + jj, b = 1 + ring * 8 + jn;
-            return (h & 1) == 0 ? uint3(a, b, a + 8) : uint3(b, b + 8, a + 8);
-        }
-        return uint3(25, 17 + j, 17 + j1);
-    }
+    static uint3 triangle(Entity e, uint m, uint t) { return shellTriangle(t); }
 
     static bool covers(Entity e, uint m, float2 uv) { return true; }
 
@@ -129,6 +116,21 @@ struct Lump : IGeometry
 MeshPart boulderDrawn(MeshPart m) => boulders.drawn(m, clusters, eyeOn(boxSize));
 uint2 boulderCounts() => boulders.counts(clusters);
 IdTexels boulderSeen(ItemInput i) => boulders.seen(i, clusters);
+
+/// Triangle t of a shell of 26 corners: the bottom (0), three rings of 8 (1..24) and the top (25); 48 triangles.
+uint3 shellTriangle(uint t)
+{
+    uint j = t % 8, j1 = (j + 1) % 8;
+    if (t < 8)
+        return uint3(0, 1 + j1, 1 + j);
+    if (t < 40)
+    {
+        uint ring = (t - 8) / 16, h = (t - 8) % 16, jj = h / 2, jn = (jj + 1) % 8;
+        uint a = 1 + ring * 8 + jj, b = 1 + ring * 8 + jn;
+        return (h & 1) == 0 ? uint3(a, b, a + 8) : uint3(b, b + 8, a + 8);
+    }
+    return uint3(25, 17 + j, 17 + j1);
+}
 
 /// Rock: the G-buffer at the pixels showing it.
 [Pixels]

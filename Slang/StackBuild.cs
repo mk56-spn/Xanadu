@@ -237,6 +237,9 @@ public sealed partial class StackBuild
         _constants = new BuildConstants(code);
         _schedule = schedule;
         (List<BuildBuffer> buffers, List<BuildImage> images, List<BuildBundle> bundles) = BuildDeclarations.Read(code, Constant);
+        if (buffers.Count > ListReach.MaxLists)
+            throw new BuildProblem(buffers[ListReach.MaxLists].Start,
+                $"{buffers[ListReach.MaxLists].Name} is list {ListReach.MaxLists + 1}: a stack keeps at most {ListReach.MaxLists} (ListReach.MaxLists), counting the world's columns, stamps and queries.");
         Buffers = buffers;
         Bundles = bundles;
         CachesBuffers = buffers.Exists(buffer => buffer.Cached);

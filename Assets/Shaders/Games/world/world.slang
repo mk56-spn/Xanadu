@@ -19,6 +19,11 @@ static const float TexelSide = 8;                  // WorldHalf * 2 / MapTexels
 /// A number 0..1 for thing `thing`, roll `salt` of this world.
 float rolled(uint thing, uint salt) => random(uint3(uint(max(worldSeed, 0)) + 1u, thing, salt));
 
+/// The world (its seed + 1) the land is planted for, once the last planting pass (plantRocks) has run; 0 before.
+/// Each kind of entity made from the plan keeps its own stamp of the world it was made for, and makes itself again
+/// when this moves on.
+[Cached] Stored<uint> planted;
+
 // ---- The river ------------------------------------------------------------------------------------------------------
 //
 // It runs along x from the tarn at RiverStart to the world's east edge, meandering in z. Its surface steps down at the
