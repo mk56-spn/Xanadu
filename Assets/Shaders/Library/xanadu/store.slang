@@ -195,56 +195,6 @@ public struct Slots
     }
 };
 
-/// How many events a frame wrote and how many last frame's holds: an Events' own count.
-public struct EventTally
-{
-    public uint written;    // this frame's, counted as they're written (may pass the room)
-    public uint heard;      // last frame's that were kept
-};
-
-/// Things that happen in one frame, read the next: [Size(n)] Events<T> name;. Many threads add
-/// this frame's; every thread can read last frame's. Turn it once a frame, from one thread,
-/// before anything adds (in the pass that plans the frame): this frame's become last frame's.
-///
-///     deaths.turn();                         // one thread, first
-///     deaths.add(d);                         // many threads; false when the frame's room is full
-///     for (uint k = 0; k < deaths.heard; k++) Death d = deaths[k];   // last frame's
-[Block(n)]
-public struct Events<T>
-{
-    public uint n;
-    [Size(n)] List<T> items;                  // this frame's
-    [History(items)] List<T> last;            // last frame's
-    Stored<EventTally> tally;
-
-    /// The most a frame keeps.
-    public property uint capacity => n;
-
-    /// How many of last frame's there are to read.
-    public property uint heard => tally.heard;
-
-    /// Adds e to this frame's; false when the frame's room is full.
-    public bool add(T e)
-    {
-        uint slot;
-        InterlockedAdd(tally.written, 1, slot);
-        if (slot >= n)
-            return false;
-        items[slot] = e;
-        return true;
-    }
-
-    /// Last frame's i-th.
-    public __subscript(uint i) -> T { get => last[i]; }
-
-    /// From one thread, before anything adds: this frame's become last frame's to read.
-    public void turn()
-    {
-        tally.heard = min(tally.written, n);
-        tally.written = 0;
-    }
-};
-
 /// Passes the GPU picks and sizes: [Size(n)] Commands name; holds up to n commands, each one of the
 /// passes graph() names in name.run(…) (0 the first) and the workgroups it runs, every thread of
 /// them (an over: turns none away). A pass before the run writes them, from one thread:

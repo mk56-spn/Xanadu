@@ -90,16 +90,14 @@ public sealed class BlockTests
 
         struct Hit { float2 at; uint by; uint pad; };
 
-        [Size(128)] Events<Hit> hits;
+        [Size(128)] Gathered<Hit> hits;
 
         [Pass(1, over: 1)]
-        void plan(uint i) { hits.turn(); }
+        void plan(uint i) { hits.clear(); }
 
         [Pass(64, over: 128)]
         void hit(uint i)
         {
-            if (i < hits.heard && hits[i].by == 0)
-                return;
             Hit h = { float2(i, 0), i, 0 };
             hits.add(h);
         }
@@ -114,15 +112,14 @@ public sealed class BlockTests
         List<BuildBuffer> buffers = [.. build.Buffers];
 
         Assert.That(buffers.Single(buffer => buffer.Name == "hits_items").Type, Is.EqualTo("Hit"));
-        Assert.That(buffers.Single(buffer => buffer.Name == "hits_last").Source, Is.EqualTo(buffers.FindIndex(buffer => buffer.Name == "hits_items")));
         Assert.That(buffers.Single(buffer => buffer.Name == "hits_tally").Stored, Is.True);
-        Assert.That(build.Bundles.Single().Type, Is.EqualTo("Events<Hit>"));
+        Assert.That(build.Bundles.Single().Type, Is.EqualTo("Gathered<Hit>"));
     }
 
     [Test]
     public void AGenericBlockSaysWhatItHolds()
     {
-        Assert.That(() => Compile(Generic.Replace("Events<Hit> hits;", "Events hits;")), Throws.Exception.With.Message.Contains("say what hits holds"));
+        Assert.That(() => Compile(Generic.Replace("Gathered<Hit> hits;", "Gathered hits;")), Throws.Exception.With.Message.Contains("say what hits holds"));
     }
 
     private const string Placed = """

@@ -289,15 +289,15 @@ void graph() { …; field.spread(fade, amount); }   // its pass, run on this dec
   float fade, float amount)`. It is called on its first block, `field.spread(fade, amount)` (found in whichever module
   ships it), or by its module, `field.spread(wind, fade, amount)`: one pass for each set of blocks lent. `over:` reads
   any block argument's sizes as `w.n`, the first one's bare too (`n`). The board calls it `wind.spread`.
-- A generic pass takes its type from the declarations it is lent (`Events<Death> deaths;`); the generated entry hands
+- A generic pass takes its type from the declarations it is lent (`Gathered<Hit> hits;`); the generated entry hands
   them over and Slang infers `T`. Only library passes are generic.
-- Generic over one type: `Events<Death>`.
+- Generic over one type: `Gathered<Hit>`.
 - `[Shared]` on a declaration makes every list of the block the frame's, as a `[Shared]` list is: the world's store is
   one (see The world).
 - `[Cached]` on a declaration caches every list of the block, all the way down; a block holding a history anywhere
   changes every frame and refuses it.
 - `[Copies]` on one part is what `copies: name` draws by; on an inner block, that block's own `[Copies]` part.
-- Shipped: `Field` (`xanadu.field`), `Slots`, `Gathered<T>`, `Events<T>` and `Commands` (`xanadu.store`), `World`
+- Shipped: `Field` (`xanadu.field`), `Slots`, `Gathered<T>` and `Commands` (`xanadu.store`), `World`
   (`xanadu.world`), `Meshes` (`xanadu.mesh`).
 - Blocks own storage and passes behind a receiver, which is what the world replaces for things that live and die
   (`Docs/gpu-ecs-plan.md` §7.1): `Slots` and `Gathered` stay as the world's own parts and a stack's draw lists.
