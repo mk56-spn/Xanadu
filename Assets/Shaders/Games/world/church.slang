@@ -122,64 +122,119 @@ void buildChurch(House h, uint i, uint base, inout uint n)
     put(base, n, standing(float2(c.x, t.z), e + 4, f + SpireFoot - 22, f + SpireFoot, Stone, Whole), i);
 }
 
-uint spireShows()
+Stored<uint> spireMade;                             // the world (`planted`) the entity was made for
+
+/// The church's spire: which house it crowns.
+[Component]
+struct ChurchSpire
 {
+    uint house;
+};
+
+/// The material the spire is: fish-scale slate courses and a gilt ball and cross.
+[Tag] struct SlateSpire {};
+
+[System(Init, 1, over: 1)]
+void makeSpire(uint i)
+{
+    if (planted == 0 || spireMade == planted)
+        return;
     if (plan.church >= plan.houses)
-        return 0;
-    House h = houses[plan.church];
-    float3 t = towerFoot(h);
-    return inView(float3(t.x, -(t.y + (SpireFoot + SpireTip) * 0.5), t.z), 260, 16000) ? 1 : 0;
+        return;
+    Entity e = world.spawn();
+    world.set(e, ChurchSpire(plan.church));
+    world.tag<Spire>(e);
+    world.material<SlateSpire>(e);
 }
 
-/// The spire: four steep slate faces from the tower's band to a point, a gilt ball and a cross on the tip.
-[MeshDraw(16, 10, shade: spireLook, task: spireShows, copies: 1)]
-MeshPart spire(MeshPart m)
+[System(Init)]
+void unmakeSpire(Entity e, ChurchSpire s)
 {
-    House h = houses[plan.church];
-    float3 t = towerFoot(h);
-    float3 foot = float3(t.x, -(t.y + SpireFoot), t.z), tip = float3(t.x, -(t.y + SpireTip), t.z);
-    uint k = min(m.thread, 15u);
-    float3 p;
-    float part = 0;
-    if (k < 4)
-        p = foot + float3((k & 1) != 0 ? 1 : -1, 0, (k & 2) != 0 ? 1 : -1) * (TowerHalf + 6);
-    else if (k == 4)
-        p = tip;
-    else if (k < 8)
-    {
-        // The ball: a little diamond round the tip.
-        uint q = k - 5;
-        p = tip + (q == 0 ? float3(-7, 6, 0) : q == 1 ? float3(7, 6, 0) : float3(0, -6, 0));
-        part = 1;
-    }
-    else
-    {
-        // The cross: an upright and an arm, each a thin bar facing both ways.
-        uint q = k - 8, bar = q / 4, c = q % 4;
-        float3 a = bar == 0 ? tip + float3(0, -4, 0) : tip + float3(-9, -22, 0);
-        float3 b = bar == 0 ? tip + float3(0, -36, 0) : tip + float3(9, -22, 0);
-        float3 w = bar == 0 ? float3(1.6, 0, 0) : float3(0, 1.6, 0);
-        p = ((c & 1) != 0 ? b : a) + ((c & 2) != 0 ? w : -w);
-        part = 1;
-    }
-    m.seen(p, float3(0, -1, 0), eyeOn(boxSize));
-    m.corner.colour = float4(part, 0, 0, 1);
-    uint tri = min(m.thread, 9u);
-    uint o = 8 + 4 * ((tri - 6) / 2);
-    m.triangle = tri < 4 ? uint3(uint[4](0, 1, 3, 2)[tri], uint[4](1, 3, 2, 0)[tri], 4)
-        : tri < 6 ? uint3(5, 6, 7)
-        : (tri & 1) == 0 ? uint3(o, o + 1, o + 2) : uint3(o + 1, o + 3, o + 2);
-    return m;
+    if (planted != 0 && spireMade != planted)
+        world.despawn(e);
 }
 
-GBuffer spireLook(ItemInput i)
+[System(Init, 1, over: 1)]
+void madeSpire(uint i) => spireMade = planted;
+
+/// The spire's shape: meshlet 0 is the four steep slate faces, meshlet 1 the gilt ball and cross on the tip.
+[Tag]
+struct Spire : IGeometry
 {
-    House h = houses[plan.church];
-    float3 w = i.world;
-    float3 n = facetNormal(w);
+    static uint meshlets(Entity e) { return 2; }
+    static uint2 counts(Entity e, uint m) { return m == 0 ? uint2(5, 4) : uint2(11, 6); }
+
+    static MeshVertex corner(Entity e, uint m, uint k)
+    {
+        House h = houses[world.get<ChurchSpire>(e).house];
+        float3 t = towerFoot(h);
+        float3 foot = float3(t.x, -(t.y + SpireFoot), t.z), tip = float3(t.x, -(t.y + SpireTip), t.z);
+        MeshVertex v = {};
+        if (m == 0)
+        {
+            v.position = k < 4
+                ? foot + float3((k & 1) != 0 ? 1 : -1, 0, (k & 2) != 0 ? 1 : -1) * (TowerHalf + 6)
+                : tip;
+        }
+        else if (k < 3)
+        {
+            // The ball: a little diamond round the tip.
+            v.position = tip + (k == 0 ? float3(-7, 6, 0) : k == 1 ? float3(7, 6, 0) : float3(0, -6, 0));
+        }
+        else
+        {
+            // The cross: an upright and an arm, each a thin bar facing both ways.
+            uint q = k - 3, bar = q / 4, c = q % 4;
+            float3 a = bar == 0 ? tip + float3(0, -4, 0) : tip + float3(-9, -22, 0);
+            float3 b = bar == 0 ? tip + float3(0, -36, 0) : tip + float3(9, -22, 0);
+            float3 w = bar == 0 ? float3(1.6, 0, 0) : float3(0, 1.6, 0);
+            v.position = ((c & 1) != 0 ? b : a) + ((c & 2) != 0 ? w : -w);
+        }
+        v.normal = float3(0, -1, 0);
+        return v;
+    }
+
+    static uint3 triangle(Entity e, uint m, uint tri)
+    {
+        if (m == 0)
+            return uint3(uint[4](0, 1, 3, 2)[tri], uint[4](1, 3, 2, 0)[tri], 4);
+        if (tri < 2)
+            return uint3(0, 1, 2);
+        uint o = 3 + 4 * ((tri - 2) / 2);
+        return (tri & 1) == 0 ? uint3(o, o + 1, o + 2) : uint3(o + 1, o + 3, o + 2);
+    }
+
+    static bool covers(Entity e, uint m, float2 uv) { return true; }
+
+    static bool shows(Entity e)
+    {
+        House h = houses[world.get<ChurchSpire>(e).house];
+        float3 t = towerFoot(h);
+        return inView(float3(t.x, -(t.y + (SpireFoot + SpireTip) * 0.5), t.z), 260, 16000);
+    }
+};
+
+[MeshDraw(shade: spireSeen, counts: spireCounts, copies: spires)]
+MeshPart spireDrawn(MeshPart m) => spires.drawn(m, clusters, eyeOn(boxSize));
+uint2 spireCounts() => spires.counts(clusters);
+IdTexels spireSeen(ItemInput i) => spires.seen(i, clusters);
+
+/// Church spire slate and gilt: the G-buffer at the pixels showing it.
+[Pixels]
+void slateSpire(ItemInput i, Canvas canvas)
+{
+    TilePixel t = tiles.pixel<SlateSpire>(canvas);
+    if (!t.inside)
+        return;
+    VisPoint p = seen().at(t.pixel, eyeOn(canvas.size), t.centred).on<SlateSpire>(clusters);
+    if (!p.found)
+        return;
+    House h = houses[world.get<ChurchSpire>(p.entity).house];
+    float3 w = p.position;
+    float3 n = p.facet;
     float3 c;
     float shine;
-    if (i.colour.r > 0.5)
+    if (p.meshlet == 1)
     {
         c = float3(0.62, 0.47, 0.18);
         shine = 300;
@@ -187,9 +242,9 @@ GBuffer spireLook(ItemInput i)
     else
     {
         // Slate in fish-scale courses down from the tip, streaked lighter where the rain runs.
-        float3 t = towerFoot(h);
-        float down = t.y + SpireTip + w.y;
-        float across = dot(w.xz - t.xz, abs(n.x) > abs(n.z) ? float2(0, 1) : float2(1, 0));
+        float3 tf = towerFoot(h);
+        float down = tf.y + SpireTip + w.y;
+        float across = dot(w.xz - tf.xz, abs(n.x) > abs(n.z) ? float2(0, 1) : float2(1, 0));
         float2 scale = float2(across / 9 + floor(down / 8) * 0.5, down / 8);
         float2 f = frac(scale);
         float edge = smoothstep(0.75, 1.0, length(float2(f.x - 0.5, f.y) * float2(1.4, 1)));
@@ -198,11 +253,9 @@ GBuffer spireLook(ItemInput i)
         c = lerp(c, float3(0.3, 0.31, 0.3), smoothstep(0.55, 0.85, noise.fbm(float2(across / 30, down / 160), 3)) * 0.35);
         shine = 28;
     }
-    GBuffer g;
-    g.albedo = float4(c, shine);
-    g.normal = float4(n, 0);
-    g.world = float4(w, 1);
-    return g;
+    gAlbedo[t.pixel] = float4(c, shine);
+    gNormal[t.pixel] = float4(n, 0);
+    gWorld[t.pixel] = float4(w, 1);
 }
 
 /// The churchyard beside the nave, on the side away from the square: its middle and half size.

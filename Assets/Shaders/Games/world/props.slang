@@ -28,14 +28,17 @@ bool inGate(House h, uint side, float u, float span) => side == h.door && abs(u 
 
 // ---- Fences ------------------------------------------------------------------------------------------------------------
 
-uint fenceShows()
+Stored<uint> fencesMade;                            // the world (`planted`) the entities were made for
+
+/// One third-of-a-side picket fence run round a cottage or hut.
+[Component]
+struct FenceRun
 {
-    uint k = copy / FenceRuns;
-    if (k >= plan.houses || !fenced(houses[k]))
-        return 0;
-    House h = houses[k];
-    return inView(float3(h.at.x, -h.alt, h.at.y), length(h.extent) + FenceOut + 40, 5000) ? 1 : 0;
-}
+    uint chunk;
+};
+
+/// The material yard fences are: painted or weathered timber planks, mossy at the foot.
+[Tag] struct TimberFence {};
 
 /// Corner `c` (0..7) of a box from `a` to `b` along the ground, `lo..hi` above it, `depth` either side of the line.
 float3 railCorner(float2 a, float2 b, float2 outward, float lo, float hi, float depth, uint c)
@@ -55,71 +58,113 @@ uint3 boxTri(uint first, uint t)
     return first + Faces[t];
 }
 
-[MeshDraw(112, 160, shade: fenceLook, task: fenceShows, copies: FenceChunks)]
-MeshPart fences(MeshPart m)
+[System(Init, over: FenceChunks)]
+void makeFences(uint chunk)
 {
-    House h = houses[copy / FenceRuns];
-    uint run = copy % FenceRuns, side = run / 3, third = run % 3;
-    float2 start, way, outward;
-    float span;
-    fenceSide(h, side, start, way, span, outward);
-    float u0 = span * float(third) / 3, u1 = span * float(third + 1) / 3;
-    uint k = min(m.thread, 111u);
-    float3 p;
-    if (k < 80)
-    {
-        // Eight pickets, each a pointed plank: a pentagon front and back.
-        uint j = k / 10, c = k % 10;
-        float u = lerp(u0, u1, (float(j) + 0.5) / 8);
-        float2 at = start + way * u;
-        float give = (random(float2(copy, j)) - 0.5) * 3;
-        float2 face = float2[5](float2(-2.6, -4), float2(2.6, -4), float2(2.6, FenceTall + give), float2(0, FenceTall + 5 + give), float2(-2.6, FenceTall + give))[c % 5];
-        float2 xz = at + way * face.x + outward * (c < 5 ? 1.1 : -1.1);
-        if (inGate(h, side, u, span))
-            face.y = -6;                            // no picket in the gate
-        p = float3(xz.x, -(altitudeAt(at) + face.y), xz.y);
-        m.corner.colour = float4(random(float2(copy, j)), 0, 0, 0);
-    }
-    else
-    {
-        // Two rails, low and high, behind the pickets; split round the gate.
-        uint r = (k - 80) / 8, c = (k - 80) % 8;
-        float g0 = span * 0.5 - GateHalf, g1 = span * 0.5 + GateHalf;
-        bool gated = side == h.door && u0 < g1 && u1 > g0;
-        bool second = (r & 1) != 0;
-        float a = u0, b = u1;
-        if (gated)
-        {
-            a = second ? max(g1, u0) : u0;
-            b = second ? u1 : min(g0, u1);
-        }
-        else if (second)
-            b = a;
-        float lo = r < 2 ? 12 : 30;
-        p = railCorner(start + way * a, start + way * max(b, a), outward, lo, lo + 3.5, -1.1 - 1.6 * ((c & 4) != 0 ? 0 : 1), c);
-        m.corner.colour = float4(0.5, 1, 0, 0);
-    }
-    m.seen(p, float3(outward.x, 0, outward.y), eyeOn(boxSize));
-
-    uint t = min(m.thread, 159u);
-    if (t < 112)
-    {
-        uint j = t / 14, f = t % 14, b = j * 10;
-        static const uint3 Picket[14] = {
-            uint3(0, 1, 2), uint3(0, 2, 4), uint3(4, 2, 3),
-            uint3(5, 7, 6), uint3(5, 9, 7), uint3(9, 8, 7),
-            uint3(0, 5, 6), uint3(0, 6, 1), uint3(1, 6, 7), uint3(1, 7, 2),
-            uint3(2, 7, 8), uint3(2, 8, 3), uint3(3, 8, 9), uint3(3, 9, 4)
-        };
-        m.triangle = b + Picket[f];
-    }
-    else
-    {
-        uint s = t - 112;
-        m.triangle = boxTri(80 + (s / 12) * 8, s % 12);
-    }
-    return m;
+    if (planted == 0 || fencesMade == planted)
+        return;
+    uint k = chunk / FenceRuns;
+    if (k >= plan.houses || !fenced(houses[k]))
+        return;
+    Entity e = world.spawn();
+    world.set(e, FenceRun(chunk));
+    world.tag<PicketFence>(e);
+    world.material<TimberFence>(e);
 }
+
+[System(Init)]
+void unmakeFences(Entity e, FenceRun f)
+{
+    if (planted != 0 && fencesMade != planted)
+        world.despawn(e);
+}
+
+[System(Init, 1, over: 1)]
+void madeFences(uint i) => fencesMade = planted;
+
+/// A picket fence run's shape: meshlet 0 is the eight pickets (80 corners, 112 tris), meshlet 1 the rails (32, 48).
+[Tag]
+struct PicketFence : IGeometry
+{
+    static uint meshlets(Entity e) { return 2; }
+    static uint2 counts(Entity e, uint m) { return m == 0 ? uint2(80, 112) : uint2(32, 48); }
+
+    static MeshVertex corner(Entity e, uint m, uint k)
+    {
+        uint chunk = world.get<FenceRun>(e).chunk;
+        House h = houses[chunk / FenceRuns];
+        uint run = chunk % FenceRuns, side = run / 3, third = run % 3;
+        float2 start, way, outward;
+        float span;
+        fenceSide(h, side, start, way, span, outward);
+        float u0 = span * float(third) / 3, u1 = span * float(third + 1) / 3;
+        MeshVertex v = {};
+        if (m == 0)
+        {
+            // Eight pickets, each a pointed plank: a pentagon front and back.
+            uint j = k / 10, c = k % 10;
+            float u = lerp(u0, u1, (float(j) + 0.5) / 8);
+            float2 at = start + way * u;
+            float give = (random(float2(chunk, j)) - 0.5) * 3;
+            float2 face = float2[5](float2(-2.6, -4), float2(2.6, -4), float2(2.6, FenceTall + give), float2(0, FenceTall + 5 + give), float2(-2.6, FenceTall + give))[c % 5];
+            float2 xz = at + way * face.x + outward * (c < 5 ? 1.1 : -1.1);
+            if (inGate(h, side, u, span))
+                face.y = -6;                            // no picket in the gate
+            v.position = float3(xz.x, -(altitudeAt(at) + face.y), xz.y);
+            v.u = random(float2(chunk, j));
+        }
+        else
+        {
+            // Two rails, low and high, behind the pickets; split round the gate.
+            uint r = k / 8, c = k % 8;
+            float g0 = span * 0.5 - GateHalf, g1 = span * 0.5 + GateHalf;
+            bool gated = side == h.door && u0 < g1 && u1 > g0;
+            bool second = (r & 1) != 0;
+            float a = u0, b = u1;
+            if (gated)
+            {
+                a = second ? max(g1, u0) : u0;
+                b = second ? u1 : min(g0, u1);
+            }
+            else if (second)
+                b = a;
+            float lo = r < 2 ? 12 : 30;
+            v.position = railCorner(start + way * a, start + way * max(b, a), outward, lo, lo + 3.5, -1.1 - 1.6 * ((c & 4) != 0 ? 0 : 1), c);
+            v.u = 0.5;
+        }
+        v.normal = float3(outward.x, 0, outward.y);
+        return v;
+    }
+
+    static uint3 triangle(Entity e, uint m, uint t)
+    {
+        if (m == 0)
+        {
+            uint j = t / 14, f = t % 14, b = j * 10;
+            static const uint3 Picket[14] = {
+                uint3(0, 1, 2), uint3(0, 2, 4), uint3(4, 2, 3),
+                uint3(5, 7, 6), uint3(5, 9, 7), uint3(9, 8, 7),
+                uint3(0, 5, 6), uint3(0, 6, 1), uint3(1, 6, 7), uint3(1, 7, 2),
+                uint3(2, 7, 8), uint3(2, 8, 3), uint3(3, 8, 9), uint3(3, 9, 4)
+            };
+            return b + Picket[f];
+        }
+        return boxTri((t / 12) * 8, t % 12);
+    }
+
+    static bool covers(Entity e, uint m, float2 uv) { return true; }
+
+    static bool shows(Entity e)
+    {
+        House h = houses[world.get<FenceRun>(e).chunk / FenceRuns];
+        return inView(float3(h.at.x, -h.alt, h.at.y), length(h.extent) + FenceOut + 40, 5000);
+    }
+};
+
+[MeshDraw(shade: fenceSeen, counts: fenceCounts, copies: yardFences)]
+MeshPart fenceDrawn(MeshPart m) => yardFences.drawn(m, clusters, eyeOn(boxSize));
+uint2 fenceCounts() => yardFences.counts(clusters);
+IdTexels fenceSeen(ItemInput i) => yardFences.seen(i, clusters);
 
 /// A flat normal from the screen-space slopes of the world point, turned toward the eye.
 float3 facetNormal(float3 w)
@@ -128,23 +173,28 @@ float3 facetNormal(float3 w)
     return dot(n, eyeOn(float2(1)).position - w) < 0 ? -n : n;
 }
 
-GBuffer fenceLook(ItemInput i)
+/// Yard fences: the G-buffer at the pixels showing them.
+[Pixels]
+void timberFence(ItemInput i, Canvas canvas)
 {
-    House h = houses[copy / FenceRuns];
-    float3 w = i.world;
-    float3 n = facetNormal(w);
+    TilePixel t = tiles.pixel<TimberFence>(canvas);
+    if (!t.inside)
+        return;
+    VisPoint p = seen().at(t.pixel, eyeOn(canvas.size), t.centred).on<TimberFence>(clusters);
+    if (!p.found)
+        return;
+    House h = houses[world.get<FenceRun>(p.entity).chunk / FenceRuns];
+    float3 w = p.position;
     bool painted = random(float2(h.seed, 61)) < 0.4;
     float grain = noise.perlin(float2((w.x + w.z) / 1.5, w.y / 14));
-    float3 c = painted ? float3(0.68, 0.66, 0.6) : lerp(float3(0.27, 0.23, 0.18), float3(0.42, 0.38, 0.32), i.colour.r);
+    float3 c = painted ? float3(0.68, 0.66, 0.6) : lerp(float3(0.27, 0.23, 0.18), float3(0.42, 0.38, 0.32), p.uv.x);
     c *= 0.8 + 0.3 * grain;
     // Weathered and green at the foot.
     float foot = 1 - smoothstep(0, 14, -w.y - altitudeAt(w.xz));
     c = lerp(c, float3(0.16, 0.18, 0.09), foot * 0.6);
-    GBuffer g;
-    g.albedo = float4(c, 7);
-    g.normal = float4(n, 0);
-    g.world = float4(w, 1);
-    return g;
+    gAlbedo[t.pixel] = float4(c, 7);
+    gNormal[t.pixel] = float4(p.facet, 0);
+    gWorld[t.pixel] = float4(w, 1);
 }
 
 // ---- Haystacks ---------------------------------------------------------------------------------------------------------

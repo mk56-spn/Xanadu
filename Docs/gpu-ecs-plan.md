@@ -483,6 +483,11 @@ family), not a bigger block.
 - Sails and flags use 2 meshlets per entity (`meshlets => 2`): meshlet 0 solid (spar / pole), meshlet 1 alpha-masked via `covers()` (open lattice + half-furled canvas / swallowtail notch), eliminating `m.corner.colour.a` part smuggling.
 - Verified with `VisTests` and live GPU views (windmill `viewFrom` 6, bridge `viewFrom` 12).
 
-Next kinds, simplest first: birds, the spire, fences, roofs, masonry, creatures and
+**Slice 4, birds, church spire, and fences (2026-12-02):**
+- `Flock` (`BirdFlock` + `Feather`), `ChurchSpire` (`Spire` + `SlateSpire`, 2 meshlets: slate faces + gilt ball/cross), and `FenceRun` (`PicketFence` + `TimberFence`, 2 meshlets: 80/112 pickets + 32/48 rails so both fit `vis.MOST = 128`).
+- Verified with `VisTests` and live GPU views (`viewFrom` 1 Upper Village: picket fences and wheeling birds; `viewFrom` 31 church).
+- `Materials` is now at `vis.MATERIALS = 8`; next slice will widen `MATERIALS` / `BuildPicked.MostPasses` (or group materials) before adding roofs, masonry, creatures/shots, lamp bulbs, trees, grass, and terrain.
+
+Next kinds, simplest first: roofs, masonry, creatures and
 shots, lamp bulbs, trees, grass, terrain. Water and smoke blend, so they stay forward draws; the shadow volumes are
 stencil-only and stay.
