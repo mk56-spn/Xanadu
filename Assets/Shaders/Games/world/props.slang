@@ -315,6 +315,17 @@ bool propsOverlap(float3 lo, float3 hi)
 // ---- The windmill's sails ----------------------------------------------------------------------------------------------
 
 static const float SailReach = 270;
+Stored<uint> sailsMade;                             // the world (`planted`) the entities were made for
+
+/// One of the windmill's four arms (0..3).
+[Component]
+struct WindmillSail
+{
+    uint arm;
+};
+
+/// The material windmill sails are: timber spar, lattice bars and half-furled canvas.
+[Tag] struct SailCloth {};
 
 float3 hubOf()
 {
@@ -322,64 +333,117 @@ float3 hubOf()
     return float3(s.at.x, -(s.alt + 342), s.at.y - 100);
 }
 
-uint sailShows() => inView(hubOf(), SailReach, 9000) ? 1 : 0;
-
-[MeshDraw(12, 14, shade: sailLook, task: sailShows, copies: 4)]
-MeshPart sails(MeshPart m)
+[System(Init, over: 4)]
+void makeSails(uint k)
 {
-    float turn = time * 0.55 + float(copy) * TAU / 4;
-    float2 arm = float2(cos(turn), sin(turn)), beside = float2(-arm.y, arm.x);
-    float3 hub = hubOf();
-    uint k = min(m.thread, 11u);
-    float r, w, z;
-    float part;
-    if (k < 8)
-    {
-        // The spar.
-        r = (k & 1) != 0 ? SailReach : -6;
-        w = (k & 2) != 0 ? 4 : -4;
-        z = (k & 4) != 0 ? 4 : -4;
-        part = 0;
-    }
-    else
-    {
-        // The lattice frame, set a little behind the spar, trailing it.
-        uint c = k - 8;
-        r = (c & 1) != 0 ? SailReach - 8 : 46;
-        w = (c & 2) != 0 ? -56 : -2;
-        z = 3;
-        part = 1;
-    }
-    float2 plane = arm * r + beside * w;
-    float3 p = hub + float3(plane.x, -plane.y, z);
-    m.seen(p, float3(0, 0, -1), eyeOn(boxSize));
-    m.corner.colour = float4(r / SailReach, -w / 56, 0, part);
-    uint t = min(m.thread, 13u);
-    m.triangle = t < 12 ? boxTri(0, t) : (t == 12 ? uint3(8, 9, 11) : uint3(8, 11, 10));
-    return m;
+    if (planted == 0 || sailsMade == planted)
+        return;
+    Entity e = world.spawn();
+    world.set(e, WindmillSail(k));
+    world.tag<SailWing>(e);
+    world.material<SailCloth>(e);
 }
 
-GBuffer sailLook(ItemInput i)
+[System(Init)]
+void unmakeSails(Entity e, WindmillSail s)
 {
-    float3 w = i.world;
-    float3 n = facetNormal(w);
-    float3 c;
-    if (i.colour.a > 0.5)
+    if (planted != 0 && sailsMade != planted)
+        world.despawn(e);
+}
+
+[System(Init, 1, over: 1)]
+void madeSails(uint i) => sailsMade = planted;
+
+/// Whether point `uv` (r/SailReach, -w/56) on a sail's lattice frame is a bar or canvas.
+bool sailHit(float2 uv, out bool bar)
+{
+    float2 grid = float2(uv.x * SailReach / 22, uv.y * 4);
+    float2 f = abs(frac(grid) - 0.5);
+    bar = f.x > 0.42 || f.y > 0.4 || uv.y > 0.95;
+    bool canvas = uv.y < 0.62 && uv.x > 0.25;
+    return bar || canvas;
+}
+
+/// A windmill sail's shape: meshlet 0 is the timber spar, meshlet 1 the cut-out lattice and canvas.
+[Tag]
+struct SailWing : IGeometry
+{
+    static uint meshlets(Entity e) { return 2; }
+    static uint2 counts(Entity e, uint m) { return m == 0 ? uint2(8, 12) : uint2(4, 2); }
+
+    static MeshVertex corner(Entity e, uint m, uint k)
     {
-        // Bars every so far along and across; canvas over the inner half, the rest open lattice.
-        float2 uv = float2(i.colour.r * SailReach / 22, i.colour.g * 4);
-        float2 f = abs(frac(uv) - 0.5);
-        bool bar = f.x > 0.42 || f.y > 0.4 || i.colour.g > 0.95;
-        bool canvas = i.colour.g < 0.62 && i.colour.r > 0.25;
-        if (!bar && !canvas)
-            discard;
-        c = bar ? float3(0.26, 0.2, 0.14) : float3(0.62, 0.58, 0.5) * (0.85 + 0.2 * noise.perlin(uv * 3));
+        uint idx = world.get<WindmillSail>(e).arm;
+        float turn = time * 0.55 + float(idx) * TAU / 4;
+        float2 arm = float2(cos(turn), sin(turn)), beside = float2(-arm.y, arm.x);
+        float3 hub = hubOf();
+        float r, w, z;
+        if (m == 0)
+        {
+            // The spar.
+            r = (k & 1) != 0 ? SailReach : -6;
+            w = (k & 2) != 0 ? 4 : -4;
+            z = (k & 4) != 0 ? 4 : -4;
+        }
+        else
+        {
+            // The lattice frame, set a little behind the spar, trailing it.
+            r = (k & 1) != 0 ? SailReach - 8 : 46;
+            w = (k & 2) != 0 ? -56 : -2;
+            z = 3;
+        }
+        float2 plane = arm * r + beside * w;
+        MeshVertex v = {};
+        v.position = hub + float3(plane.x, -plane.y, z);
+        v.normal = float3(0, 0, -1);
+        v.u = r / SailReach;
+        v.v = -w / 56;
+        return v;
+    }
+
+    static uint3 triangle(Entity e, uint m, uint t)
+    {
+        return m == 0 ? boxTri(0, t) : (t == 0 ? uint3(0, 1, 3) : uint3(0, 3, 2));
+    }
+
+    static bool covers(Entity e, uint m, float2 uv)
+    {
+        if (m == 0)
+            return true;
+        bool bar;
+        return sailHit(uv, bar);
+    }
+
+    static bool shows(Entity e) => inView(hubOf(), SailReach, 9000);
+};
+
+[MeshDraw(shade: sailSeen, counts: sailCounts, copies: windmillSails)]
+MeshPart sailDrawn(MeshPart m) => windmillSails.drawn(m, clusters, eyeOn(boxSize));
+uint2 sailCounts() => windmillSails.counts(clusters);
+IdTexels sailSeen(ItemInput i) => windmillSails.seen(i, clusters);
+
+/// Windmill sail: the G-buffer at the pixels showing it.
+[Pixels]
+void sailCloth(ItemInput i, Canvas canvas)
+{
+    TilePixel t = tiles.pixel<SailCloth>(canvas);
+    if (!t.inside)
+        return;
+    VisPoint p = seen().at(t.pixel, eyeOn(canvas.size), t.centred).on<SailCloth>(clusters);
+    if (!p.found)
+        return;
+    float3 w = p.position;
+    float3 c;
+    if (p.meshlet == 1)
+    {
+        bool bar;
+        sailHit(p.uv, bar);
+        float2 grid = float2(p.uv.x * SailReach / 22, p.uv.y * 4);
+        c = bar ? float3(0.26, 0.2, 0.14) : float3(0.62, 0.58, 0.5) * (0.85 + 0.2 * noise.perlin(grid * 3));
     }
     else
         c = float3(0.24, 0.18, 0.12) * (0.8 + 0.3 * noise.perlin(w.xy / 3));
-    GBuffer g;
-    g.albedo = float4(c, 6);
-    g.normal = float4(n, 0);
-    g.world = float4(w, 1);
-    return g;
+    gAlbedo[t.pixel] = float4(c, 6);
+    gNormal[t.pixel] = float4(p.facet, 0);
+    gWorld[t.pixel] = float4(w, 1);
 }

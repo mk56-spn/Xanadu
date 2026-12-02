@@ -476,6 +476,13 @@ addresses' block it declares, and going over is a build problem naming the list.
 all count, so this will come back as more kinds land; past 256 the answer is fewer lists (one column per component
 family), not a bigger block.
 
-Next kinds, simplest first: arches, sails, flags, birds, the spire, fences, roofs, masonry, creatures and
+**Archetype world store (2026-12-02):** replaced per-component/per-tag world lists with a fixed set of 16 shared lists (archetypes, double-buffered word heap, homes, rows, command buffer). Systems dispatch over world rows via `over: world`; column starts and payload slots are 4-word (16-byte) aligned for `SpirvAlignment`; `commands` capacity is `n * 4`.
+
+**Slice 3, arches, windmill sails, and flags (2026-12-02):**
+- `Arch` (`BridgeArch` + `BridgeStone`), `WindmillSail` (`SailWing` + `SailCloth`), and `Flag` (`Banner` + `FlagCloth`), each spawned by `Init` systems on `planted` (`archesMade`, `sailsMade`, `flagsMade`).
+- Sails and flags use 2 meshlets per entity (`meshlets => 2`): meshlet 0 solid (spar / pole), meshlet 1 alpha-masked via `covers()` (open lattice + half-furled canvas / swallowtail notch), eliminating `m.corner.colour.a` part smuggling.
+- Verified with `VisTests` and live GPU views (windmill `viewFrom` 6, bridge `viewFrom` 12).
+
+Next kinds, simplest first: birds, the spire, fences, roofs, masonry, creatures and
 shots, lamp bulbs, trees, grass, terrain. Water and smoke blend, so they stay forward draws; the shadow volumes are
 stencil-only and stay.
