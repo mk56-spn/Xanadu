@@ -330,12 +330,13 @@ void step(Entity e, inout Particle p) { …; if (p.age > p.life) world.despawn(e
 - **Systems** run in **groups**, in order: the library's `Init`, `Input`, `Sim`, `Geometry`, `Material`, `Screen`,
   `Overlay` (`[Group]` structs in xanadu.world), then the stack's own `[Group] struct Name {};`. A system names its
   group, `Sim` when it doesn't. They run first thing in `graph()`, each group ending in the world's flush
-  (`world.flush`, `world.flushed`): spawns go live and despawns die there. Within a group a writer of a component runs
+  (`world.flush`, `world.flushed`, `world.gathered`): spawns go live, despawns die and the live places are listed again. Within a group a writer of a component runs
   before its readers; two writers with nothing ordering them, or a loop, is an error.
-- A system over entities is a pass over every place, turning away the dead and those its query doesn't take. A system
+- A system over entities is a pass over the world's live list as the last group's end left it (`over: world`, sized on
+  the GPU), turning away those its query doesn't take. A system
   over threads (`over:` or `groups:` after its group) is a plain pass placed in the group.
 - A stack with `[Rows]` (the canvas) keeps its own systems (below) this phase.
-- **Not yet:** compacted queries (every entity system runs over all 65536 places), cross-stack groups (each stack runs
+- **Not yet:** a list per query (a system runs over every live entity, not just those holding its components), cross-stack groups (each stack runs
   its own groups in its prelude; shared columns order stacks writers first), freeing a closed stack's entities.
 
 ## Systems over rows

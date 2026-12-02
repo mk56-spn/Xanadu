@@ -59,7 +59,7 @@ public sealed class WorldTests
             [System] void move(Speed s, inout Spot p) { }
             """);
 
-        Assert.That(Schedule(lowered), Does.Contain("steer(); world.flush(); world.flushed(); move(); world.flush(); world.flushed();"));
+        Assert.That(Schedule(lowered), Does.Contain("steer(); world.flush(); world.flushed(); world.gathered(); move(); world.flush(); world.flushed(); world.gathered();"));
         Assert.That(lowered, Does.Contain("void moveSystem(Speed s, inout Spot p)"));
         Assert.That(lowered, Does.Contain($"if ({BuildWorld.Stamps("Spot")}[index] != entity.generation) return;"));
     }

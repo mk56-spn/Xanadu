@@ -15,8 +15,9 @@ namespace Xanadu.Slang;
 /// <item><c>[Component] struct T { … };</c>: a column <c>world_T</c> and its stamps <c>world_T_stamps</c>, and
 /// <c>T : IComponent</c>, so <c>world.get&lt;T&gt;(e)</c> and friends reach them.</item>
 /// <item><c>[Tag] struct T {};</c>: stamps <c>world_T_stamps</c> and <c>T : ITag</c>.</item>
-/// <item><c>[System(Group)] [With(T)] [Without(T)] void name(Entity e, in|out|inout T t, …)</c>: a pass over every place
-/// of the world, running the body on each live entity holding every component it names and the tags it asks for.</item>
+/// <item><c>[System(Group)] [With(T)] [Without(T)] void name(Entity e, in|out|inout T t, …)</c>: a pass over the world's
+/// live list (as the last group's end left it, sized on the GPU), running the body on each entity holding every component
+/// it names and the tags it asks for.</item>
 /// <item><c>[System(Group, threads, over: n)] void name(uint i)</c>: a plain pass in the group, for what runs over no
 /// entity (births, a frame's plan).</item>
 /// <item>The groups are the library's (<c>[Group]</c> in xanadu.world), then the stack's own, in order. Within one, the
@@ -244,11 +245,11 @@ public static partial class BuildWorld
         components.Contains(type) || tags.Contains(type) ? type
             : throw new BuildProblem(at, $"{system} filters on {type}, which is no component or tag: mark it [Tag] struct {type} {{}};.");
 
-    /// <summary>A system's pass: every place of the world, the body run on each live entity its query takes.</summary>
+    /// <summary>A system's pass: every live place of the world, the body run on each entity its query takes.</summary>
     private static string Pass(Declared system, string owner)
     {
         var code = new StringBuilder();
-        code.Append($"[Pass(over: {Size})]\nvoid {system.Name}(uint index)\n{{\n    Entity entity = world.at(index);\n");
+        code.Append($"[Pass(over: world)]\nvoid {system.Name}(uint k)\n{{\n    uint index = world.living(k);\n    Entity entity = world.at(index);\n");
         code.Append("    if ((entity.generation & 1u) == 0) return;\n");
         foreach (string type in system.Params.Where(p => p.Mode != Mode.Entity).Select(p => p.Type).Concat(system.With).Distinct())
             code.Append($"    if ({Stamps(type, owner)}[index] != entity.generation) return;\n");
@@ -306,7 +307,7 @@ public static partial class BuildWorld
             List<Declared> ordered = Ordered(members, group);
             foreach (Declared system in ordered)
                 calls.Append($"{system.Name}(); ");
-            calls.Append("world.flush(); world.flushed(); ");
+            calls.Append("world.flush(); world.flushed(); world.gathered(); ");
             made.Add(new GraphGroup(group, [.. ordered.Select(system => system.Name)]));
         }
 

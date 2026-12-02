@@ -105,12 +105,19 @@ public struct World
     [Size(n)] List<Entity> born;              // spawned this group, live at its end
     [Size(n)] List<Entity> died;              // despawned this group, gone at its end
     Stored<WorldTally> tally;
+    [Copies] Gathered<uint>(n) live;          // the live places, gathered at each group's end: what systems run over
 
     /// The places the world holds.
     public property uint capacity => n;
 
     /// Whatever lives or last lived at place i.
     public Entity at(uint i) => Entity(i, generations[i]);
+
+    /// How many lived at the last group's end.
+    public property uint count => live.count;
+
+    /// The k-th live place at the last group's end, k < count.
+    public uint living(uint k) => live[k];
 
     /// Whether e lives: born, at the end of a group, and not dead since.
     public bool alive(Entity e) => e.index < n && (e.generation & 1u) != 0 && generations[e.index] == e.generation;
@@ -196,11 +203,19 @@ public struct World
         }
     }
 
-    /// After settle, from one thread: nothing waits any more.
+    /// After settle, from one thread: nothing waits any more, and the live list starts again.
     public void settled()
     {
         tally.born = 0;
         tally.died = 0;
+        live.clear();
+    }
+
+    /// After settled, for place i: listed if it lives.
+    public void gather(uint i)
+    {
+        if ((generations[i] & 1u) != 0)
+            live.add(i);
     }
 };
 
@@ -213,4 +228,8 @@ public namespace world
     /// After flush: nothing waits.
     [Pass(1, over: 1)]
     public void flushed(uint i, World w) => w.settled();
+
+    /// After flushed: the live places listed, for the next group's systems.
+    [Pass(over: w.n)]
+    public void gathered(uint i, World w) => w.gather(i);
 }
