@@ -89,7 +89,7 @@ Lamp markLamp(uint k)
     if (k == 4)
     {
         Place s = sites[Tower];
-        return lamp(float3(s.at.x + 30, -(s.alt + 630), s.at.y + 30), 900, float3(1.0, 0.55, 0.2) * (0.5 + 3.5 * night) * flicker(9.3), 16);
+        return lamp(float3(s.at.x + 30, -(s.alt + 630), s.at.y + 30), 900, float3(1.0, 0.55, 0.2) * (0.3 + 1.8 * night) * flicker(9.3), 16);
     }
     if (k < 9)
     {
