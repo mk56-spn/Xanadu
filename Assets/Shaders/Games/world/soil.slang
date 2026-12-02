@@ -50,12 +50,14 @@ GBuffer groundLook(ItemInput i)
     float4 m = marksAt(xz);
     float flat = saturate(-n.y);
     float steep = 1 - smoothstep(0.42, 0.62, flat);
+    // Fine detail fades out with distance, where it would only shimmer.
+    float fine = 1 - smoothstep(1200, 3600, distance(w, eyeOn(float2(1)).position));
     float bankUp = (1 - smoothstep(0.6, 0.84, flat)) * (1 - steep);
 
     // Grass and wildflower specks.
     float3 c = meadowTint(xz) * (0.85 + 0.3 * noise.perlin(xz / 7));
     Site bloom = pattern.cells(xz, 4, 0.9, 3);
-    float specks = step(0.975, random(bloom.id)) * smoothstep(0.6, 1.4, bloom.edge);
+    float specks = fine * step(0.975, random(bloom.id)) * smoothstep(0.6, 1.4, bloom.edge);
     c = lerp(c, colours.oklch(0.82, 0.12, random(bloom.id + 4)).rgb * 0.7, specks * 0.6 * (1 - m.a));
     float shine = 6;
     float bump = 0.35;
@@ -95,8 +97,8 @@ GBuffer groundLook(ItemInput i)
     // Rock read across the face it is on, so cliffs show their strata instead of stretched noise.
     float2 face = abs(n.x) > abs(n.z) ? float2(xz.y, alt) : float2(xz.x, alt);
     float2 rockUv = flat > 0.75 ? xz : face;
-    float strata = noise.fbm(float2(rockUv.x / 90, alt / 14 + noise.perlin(rockUv / 50) * 1.5), 3);
-    float3 rock = lerp(float3(0.17, 0.165, 0.15), float3(0.34, 0.32, 0.28), strata) * (0.75 + 0.4 * noise.fbm(rockUv / 26, 3));
+    float strata = lerp(0.5, noise.fbm(float2(rockUv.x / 90, alt / 14 + noise.perlin(rockUv / 50) * 1.5), 3), 0.35 + 0.65 * fine);
+    float3 rock = lerp(float3(0.17, 0.165, 0.15), float3(0.34, 0.32, 0.28), strata) * (0.75 + 0.4 * lerp(0.5, noise.fbm(rockUv / 26, 3), fine));
     // Banks too steep for the turf to close over: earth showing through the grass in tufts.
     float3 earth = lerp(float3(0.24, 0.19, 0.13), float3(0.33, 0.27, 0.18), lumps(rockUv, 14, 43));
     c = lerp(c, earth, bankUp * smoothstep(0.35, 0.65, noise.fbm(rockUv / 18, 3) + bankUp * 0.3) * (1 - m.g));

@@ -110,6 +110,7 @@ void graph()
     masonry(gAlbedo, gNormal, gWorld, depth: gDepth);
     roofs(gAlbedo, gNormal, gWorld, depth: gDepth);
     treeParts(gAlbedo, gNormal, gWorld, depth: gDepth);
+    blades(gAlbedo, gNormal, gWorld, depth: gDepth);
     creatures(gAlbedo, gNormal, gWorld, depth: gDepth);
     projectiles(gAlbedo, gNormal, gWorld, depth: gDepth);
     bulbs(gAlbedo, gNormal, gWorld, depth: gDepth);

@@ -351,11 +351,13 @@ MeshPart treeParts(MeshPart m)
     float3 dir = normalize(outward * 0.5 + (s0 * cos(fa) + u0 * sin(fa)) * 0.9);
     if (t.kind == PineTree)
         dir = normalize(dir + float3(0, 0.55, 0));
+    else if (t.kind == PoplarTree)
+        dir = normalize(dir + float3(0, -0.8, 0));
     float3 side = normalize(cross(outward, dir) + 1e-4);
     float3 up = normalize(cross(dir, side));
     if (dot(up, outward) < 0)
         up = -up;
-    float scale = (t.kind == PoplarTree ? 0.62 : t.kind == PineTree ? 0.5 : 0.44) * radii.x * (0.8 + 0.4 * fr.z) * (count < MostClusters ? 1.25 : 1);
+    float scale = (t.kind == PoplarTree ? 0.42 : t.kind == PineTree ? 0.5 : 0.44) * radii.x * (0.8 + 0.4 * fr.z) * (count < MostClusters ? 1.25 : 1);
     float len = scale, wid = scale * (t.kind == PineTree ? 0.4 : 0.6);
     float flutter = sin(time * 2.6 + float(copy) + float(cl) * 0.7 + float(frond)) * 1.5;
     float3 p, n;
