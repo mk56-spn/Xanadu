@@ -150,5 +150,7 @@ void shadeLand(ItemInput i, Canvas canvas)
             break;
         t *= 1.28;
     }
+    if (distance(p, eyeOn(float2(1)).position) < 3500)
+        open *= treeShade(p, way);
     landShadow[group.pixel] = open;
 }

@@ -49,12 +49,14 @@ GBuffer groundLook(ItemInput i)
     float3 n = normalize(i.normal);
     float4 m = marksAt(xz);
     float flat = saturate(-n.y);
-    float steep = 1 - smoothstep(0.55, 0.78, flat);
+    float steep = 1 - smoothstep(0.42, 0.62, flat);
+    float bankUp = (1 - smoothstep(0.6, 0.84, flat)) * (1 - steep);
 
     // Grass and wildflower specks.
     float3 c = meadowTint(xz) * (0.85 + 0.3 * noise.perlin(xz / 7));
-    float specks = step(0.985, random(floor(xz / 3)));
-    c = lerp(c, colours.oklch(0.82, 0.12, random(floor(xz / 3) + 4)).rgb * 0.7, specks * 0.6 * (1 - m.a));
+    Site bloom = pattern.cells(xz, 4, 0.9, 3);
+    float specks = step(0.975, random(bloom.id)) * smoothstep(0.6, 1.4, bloom.edge);
+    c = lerp(c, colours.oklch(0.82, 0.12, random(bloom.id + 4)).rgb * 0.7, specks * 0.6 * (1 - m.a));
     float shine = 6;
     float bump = 0.35;
 
@@ -73,7 +75,8 @@ GBuffer groundLook(ItemInput i)
     // Trodden yards, then the roads: dirt with two ruts and stones in it.
     float3 dirt = lerp(float3(0.30, 0.24, 0.17), float3(0.40, 0.33, 0.23), lumps(xz, 24, 41)) * (0.9 + 0.2 * noise.perlin(xz / 3));
     c = lerp(c, lerp(c, dirt, 0.8), smoothstep(0.1, 0.9, m.b));
-    float pebble = step(0.93, random(floor(xz / 2.5)));
+    Site grit = pattern.cells(xz, 2.2, 0.9, 5);
+    float pebble = step(0.86, random(grit.id)) * smoothstep(0.3, 1.0, grit.edge);
     c = lerp(c, lerp(dirt * (1 - 0.35 * lumps(xz, 6, 42)), float3(0.45, 0.42, 0.37), pebble * 0.5), smoothstep(0.05, 0.6, m.r));
     if (m.g > 0.05)
     {
@@ -93,7 +96,10 @@ GBuffer groundLook(ItemInput i)
     float2 face = abs(n.x) > abs(n.z) ? float2(xz.y, alt) : float2(xz.x, alt);
     float2 rockUv = flat > 0.75 ? xz : face;
     float strata = noise.fbm(float2(rockUv.x / 90, alt / 14 + noise.perlin(rockUv / 50) * 1.5), 3);
-    float3 rock = lerp(float3(0.25, 0.24, 0.22), float3(0.46, 0.44, 0.40), strata) * (0.75 + 0.45 * noise.fbm(rockUv / 26, 3));
+    float3 rock = lerp(float3(0.17, 0.165, 0.15), float3(0.34, 0.32, 0.28), strata) * (0.75 + 0.4 * noise.fbm(rockUv / 26, 3));
+    // Banks too steep for the turf to close over: earth showing through the grass in tufts.
+    float3 earth = lerp(float3(0.24, 0.19, 0.13), float3(0.33, 0.27, 0.18), lumps(rockUv, 14, 43));
+    c = lerp(c, earth, bankUp * smoothstep(0.35, 0.65, noise.fbm(rockUv / 18, 3) + bankUp * 0.3) * (1 - m.g));
     float rocky = saturate(steep + smoothstep(2300, 2700, alt) * 0.7);
     c = lerp(c, rock, rocky);
     float snow = smoothstep(2500, 2850, alt + noise.fbm(xz / 400, 3) * 300) * smoothstep(0.55, 0.8, flat);
@@ -103,7 +109,7 @@ GBuffer groundLook(ItemInput i)
     // Fine relief for the light: lumps of turf, cobble crowns, rock grain.
     float2 e = float2(1.5, 0);
     float h0 = noise.perlin(rockUv / 9), hx = noise.perlin((rockUv + e.xy) / 9), hz = noise.perlin((rockUv + e.yx) / 9);
-    n = normalize(n + float3(hx - h0, 0, hz - h0) * (bump * 1.1 + rocky * 2.2));
+    n = normalize(n + float3(hx - h0, 0, hz - h0) * (bump * 0.8 + rocky * 1.2));
 
     GBuffer g;
     g.albedo = float4(c, shine);

@@ -1,0 +1,429 @@
+// The trees: at most one in each 64-unit cell of the world, so any point finds the trees round it by its cell alone
+// (to bump into a trunk, or to ask what shades it from the sun). Rows of poplars along the cart tracks, oak and birch
+// woods in the folds of the hills, a fringe along the river and pines taking over as the land climbs, none above the
+// tree line, on the steep, on a road, a field, a yard or anything built. Each tree draws as a trunk and a lumpy crown,
+// and close by the crown sprouts clusters of leaf fronds over it, more the nearer you are.
+
+static const uint TreeSide = 256;
+static const float TreeCell = 64;
+static const uint MostTrees = 65536;               // TreeSide squared
+static const uint OakTree = 0, PoplarTree = 1, PineTree = 2, BirchTree = 3;
+static const uint MostClusters = 18;
+
+struct Tree
+{
+    float2 at;
+    float alt;              // the ground at its foot
+    float tall;             // 0: no tree in this cell
+    float crown;            // the crown's widest reach
+    uint kind;
+    uint seed;
+    float trunk;            // the trunk's radius
+};
+
+[Cached] [Size(MostTrees)] List<Tree> trees;
+
+int2 treeCellOf(float2 xz) => clamp(int2(floor((xz + WorldHalf) / TreeCell)), int2(0), int2(TreeSide - 1));
+uint treeIndex(int2 c) => uint(c.y) * TreeSide + uint(c.x);
+
+/// The crown's middle (in the world, y down) and its reach across (x) and up (y).
+float3 crownMiddle(Tree t)
+{
+    float f = t.kind == PineTree ? 0.58 : t.kind == PoplarTree ? 0.56 : t.kind == BirchTree ? 0.64 : 0.62;
+    return float3(t.at.x, -(t.alt + t.tall * f), t.at.y);
+}
+
+float2 crownRadii(Tree t)
+{
+    float f = t.kind == PineTree ? 0.42 : t.kind == PoplarTree ? 0.44 : t.kind == BirchTree ? 0.36 : 0.38;
+    return float2(t.crown, t.tall * f);
+}
+
+/// How far the crown reaches across at `v` (-1 its bottom, 1 its top), as a share of its widest.
+float crownProfile(uint kind, float v)
+{
+    float u = saturate(1 - v * v);
+    if (kind == PineTree)
+        return saturate((1 - v) * 0.5) * smoothstep(-1.05, -0.75, v);
+    if (kind == PoplarTree)
+        return pow(u, 0.6) * (1 - 0.35 * saturate(v));
+    return sqrt(u);
+}
+
+/// Where trunks stop and crowns take over.
+float trunkTop(Tree t) => -crownMiddle(t).y - crownRadii(t).y * (t.kind == PineTree ? 0.9 : 0.4);
+
+// ---- Planting ----------------------------------------------------------------------------------------------------------
+
+Tree noTree()
+{
+    Tree t = {};
+    return t;
+}
+
+[Pass(256, over: MostTrees)]
+void plantTrees(uint i)
+{
+    int2 c = int2(i % TreeSide, i / TreeSide);
+    float2 corner = float2(c) * TreeCell - WorldHalf;
+    float3 r = random3(float2(i, 3.7));
+    float2 xz = corner + (0.15 + 0.7 * r.xy) * TreeCell;
+    Tree t = noTree();
+    t.seed = i;
+    Plan p = plan;
+
+    // Poplars line half the cart tracks, one each side every cell or so; no tree stands on any road.
+    bool poplar = false;
+    for (uint k = 0; k < p.roads; k++)
+    {
+        Road rd = roads[k];
+        if (rd.kind == Span)
+            continue;
+        float f = along(xz, rd.a, rd.b);
+        float2 near = lerp(rd.a, rd.b, f);
+        float d = distance(xz, near);
+        if (d > rd.width * 0.5 + 60)
+            continue;
+        if (rd.kind == Track && random(float2(k, 5.1)) < 0.6 && f > 0.04 && f < 0.96)
+        {
+            float2 way = normalize(rd.b - rd.a);
+            float2 side = float2(-way.y, way.x) * (dot(xz - near, float2(-way.y, way.x)) < 0 ? -1 : 1);
+            float2 spot = near + side * (rd.width * 0.5 + 30);
+            if (all(treeCellOf(spot) == c))
+            {
+                xz = spot;
+                poplar = true;
+                break;
+            }
+        }
+        trees[i] = t;
+        return;
+    }
+
+    float4 m = marksAt(xz);
+    if (max(max(m.r, m.g), max(m.b, m.a)) > 0.04)
+    {
+        trees[i] = t;
+        return;
+    }
+    float alt = altitudeAt(xz);
+    float flat = -groundNormal(xz, 10).y;
+    float bank = fromRiver(xz);
+    if (flat < 0.8 || bank < 70 || alt > 2350)
+    {
+        trees[i] = t;
+        return;
+    }
+    for (uint k = 0; k < Sites; k++)
+    {
+        Place s = sites[k];
+        if (distance(xz, s.at) < (k == Town ? 1050 : s.radius + 90))
+        {
+            trees[i] = t;
+            return;
+        }
+    }
+    for (uint k = 0; k < p.houses; k++)
+        if (all(abs(xz - houses[k].at) < houses[k].extent + 70))
+        {
+            trees[i] = t;
+            return;
+        }
+
+    float roll = random(float2(i, 11.3));
+    float size = random(float2(i, 19.1));
+    if (poplar)
+    {
+        t.kind = PoplarTree;
+        t.tall = 250 + size * 110;
+        t.crown = 34 + size * 12;
+        t.trunk = 7;
+    }
+    else
+    {
+        float woods = smoothstep(0.5, 0.66, noise.fbm(xz / 2600 + rolled(3, 1) * 40, 4));
+        float fringe = 1 - smoothstep(90, 340, bank);
+        float chance = 0.025 + woods * 0.78 + fringe * 0.35;
+        if (r.z > chance)
+        {
+            trees[i] = t;
+            return;
+        }
+        float pines = smoothstep(1050, 1650, alt + (noise.perlin(xz / 700) - 0.5) * 500);
+        if (roll < pines)
+        {
+            t.kind = PineTree;
+            t.tall = 230 + size * 170;
+            t.crown = t.tall * (0.26 + 0.06 * r.x);
+            t.trunk = 7 + size * 3;
+        }
+        else if (roll < pines + 0.2 * (1 - pines))
+        {
+            t.kind = BirchTree;
+            t.tall = 190 + size * 70;
+            t.crown = 48 + size * 20;
+            t.trunk = 5;
+        }
+        else
+        {
+            t.kind = OakTree;
+            t.tall = 170 + size * 100;
+            t.crown = 72 + size * 50 + woods * 10;
+            t.trunk = 9 + size * 4;
+        }
+    }
+    t.at = xz;
+    t.alt = min(min(altitudeAt(xz + float2(t.trunk, 0)), altitudeAt(xz - float2(t.trunk, 0))),
+        min(altitudeAt(xz + float2(0, t.trunk)), altitudeAt(xz - float2(0, t.trunk)))) - 2;
+    trees[i] = t;
+}
+
+// ---- Bumping into them, and their shade ------------------------------------------------------------------------------
+
+/// Whether the box lo..hi touches any trunk.
+bool treeOverlaps(float3 lo, float3 hi)
+{
+    int2 a = treeCellOf(lo.xz - 16), b = treeCellOf(hi.xz + 16);
+    for (int z = a.y; z <= b.y; z++)
+        for (int x = a.x; x <= b.x; x++)
+        {
+            Tree t = trees[treeIndex(int2(x, z))];
+            if (t.tall <= 0)
+                continue;
+            float w = t.trunk * 0.9;
+            float3 tlo = float3(t.at.x - w, -trunkTop(t), t.at.y - w), thi = float3(t.at.x + w, -t.alt, t.at.y + w);
+            if (all(lo < thi) && all(hi > tlo))
+                return true;
+        }
+    return false;
+}
+
+/// How much light the crowns let through to `p` from along `way`: the leaves thin it, never quite black it.
+float treeShade(float3 p, float3 way)
+{
+    float open = 1;
+    for (uint k = 0; k < 14; k++)
+    {
+        float3 q = p + way * (14 + float(k) * 34);
+        if (-q.y - bakedAt(q.xz) > 430)
+            break;
+        int2 base = treeCellOf(q.xz - TreeCell);
+        for (uint n = 0; n < 9; n++)
+        {
+            Tree t = trees[treeIndex(min(base + int2(n % 3, n / 3), int2(TreeSide - 1)))];
+            if (t.tall <= 0)
+                continue;
+            float3 mid = crownMiddle(t);
+            float2 radii = crownRadii(t);
+            float v = (mid.y - q.y) / radii.y;
+            if (abs(v) >= 1)
+                continue;
+            float across = distance(q.xz, mid.xz) / max(radii.x * crownProfile(t.kind, v), 1);
+            open *= 1 - 0.42 * smoothstep(1.0, 0.55, across);
+        }
+        if (open < 0.05)
+            break;
+    }
+    return open;
+}
+
+// ---- Drawing ---------------------------------------------------------------------------------------------------------
+
+/// How many leaf clusters tree `copy` sprouts this frame (none far off: there its crown alone does).
+uint treeClusters(Tree t, float far) => far < 700 ? MostClusters : far < 1400 ? 10u : far < 2300 ? 5u : 0u;
+
+uint treeShows()
+{
+    Tree t = trees[copy];
+    if (t.tall <= 0)
+        return 0;
+    float3 mid = crownMiddle(t);
+    float2 radii = crownRadii(t);
+    if (!inView(mid, max(radii.x, radii.y) + 20, 11000))
+        return 0;
+    float far = distance(mid, eyeOn(float2(1)).position);
+    return 1 + treeClusters(t, far);
+}
+
+/// A gentle sway in the wind, more the higher up the tree.
+float3 swayed(Tree t, float3 p)
+{
+    float up = saturate((-p.y - t.alt) / t.tall);
+    float give = t.kind == PoplarTree ? 7 : 3.5;
+    float gust = sin(time * 0.9 + float(t.seed) * 0.37) + 0.4 * sin(time * 2.3 + float(t.seed));
+    return p + float3(gust, 0, gust * 0.6) * give * up * up;
+}
+
+float3 leafTint(Tree t)
+{
+    float3 r = random3(float2(t.seed, 77));
+    float3 c = t.kind == PineTree ? lerp(float3(0.045, 0.085, 0.055), float3(0.075, 0.13, 0.075), r.x)
+        : t.kind == PoplarTree ? lerp(float3(0.12, 0.17, 0.06), float3(0.19, 0.24, 0.08), r.x)
+        : t.kind == BirchTree ? lerp(float3(0.24, 0.29, 0.09), float3(0.33, 0.34, 0.12), r.x)
+        : lerp(float3(0.13, 0.18, 0.06), float3(0.23, 0.26, 0.09), r.x);
+    // Now and then one already turning.
+    if (t.kind != PineTree && r.y > 0.9)
+        c = lerp(c, float3(0.42, 0.3, 0.09), 0.5 + 0.4 * r.z);
+    return c;
+}
+
+[MeshDraw(64, 64, shade: treeLook, task: treeShows, copies: MostTrees)]
+MeshPart treeParts(MeshPart m)
+{
+    Tree t = trees[copy];
+    float3 mid = crownMiddle(t);
+    float2 radii = crownRadii(t);
+    float3 tint = leafTint(t);
+    if (launch == 0)
+    {
+        bool cored = treeClusters(t, distance(mid, eyeOn(float2(1)).position)) > 0;
+        uint k = min(m.thread, 41u);
+        float3 p, n;
+        float part = 0;
+        if (k < 16)
+        {
+            // The trunk: eight sides, flared at the foot, up into the crown.
+            float a = float(k % 8) * (TAU / 8);
+            bool top = k >= 8;
+            float rad = t.trunk * (top ? 0.5 : 1.3);
+            float alt = top ? trunkTop(t) + (t.kind == PineTree ? radii.y * 0.9 : radii.y * 0.6) : t.alt - 8;
+            n = float3(cos(a), 0, sin(a));
+            p = float3(t.at.x, -alt, t.at.y) + n * rad;
+            if (top)
+                p = swayed(t, p);
+        }
+        else
+        {
+            // The crown: a lumpy shell, its own leaves' colour, darker as the core under the fronds close by.
+            uint q = k - 16;
+            float v = q == 0 ? 1 : q == 25 ? -1 : float3(0.6, 0, -0.6)[(q - 1) / 8];
+            float a = float((q - 1) % 8) * (TAU / 8) + float((q - 1) / 8) * 0.39 + float(t.seed % 7);
+            float lump = q == 0 || q == 25 ? 1 : 0.84 + 0.3 * random(float2(t.seed, q));
+            float across = crownProfile(t.kind, v) * radii.x * lump * (cored ? 0.82 : 1);
+            float3 d = float3(cos(a) * across, -v * radii.y * (cored ? 0.88 : 1), sin(a) * across);
+            p = swayed(t, mid + d);
+            n = normalize(float3(d.x / radii.x, d.y / radii.y, d.z / radii.x) + float3(0, t.kind == PineTree ? -0.3 : 0, 0));
+            part = 1;
+        }
+        m.seen(p, n, eyeOn(boxSize));
+        float3 c = part > 0.5 ? tint * (cored ? 0.55 : 0.9) : float3(0);
+        m.corner.colour = float4(c, part);
+
+        uint tr = min(m.thread, 63u);
+        if (tr < 16)
+        {
+            uint j = tr / 2, a = j, b = (j + 1) % 8;
+            m.triangle = (tr & 1) == 0 ? uint3(a, b, a + 8) : uint3(b, b + 8, a + 8);
+        }
+        else
+        {
+            uint s = tr - 16, j = s % 8;
+            uint j1 = (j + 1) % 8;
+            if (s < 8)
+                m.triangle = uint3(16, 17 + j1, 17 + j);
+            else if (s < 40)
+            {
+                uint ring = (s - 8) / 16, h = (s - 8) % 16, jj = h / 2, jn = (jj + 1) % 8;
+                uint a = 17 + ring * 8 + jj, b = 17 + ring * 8 + jn;
+                m.triangle = (h & 1) == 0 ? uint3(a, b, a + 8) : uint3(b, b + 8, a + 8);
+            }
+            else
+                m.triangle = uint3(41, 33 + j, 33 + j1);
+        }
+        return m;
+    }
+
+    // A cluster of eight leaf fronds, sprouting outward from a point spread evenly over the crown.
+    uint count = treeClusters(t, distance(mid, eyeOn(float2(1)).position));
+    uint cl = launch - 1;
+    float v = 1 - 2 * (float(cl) + 0.5) / float(max(count, 1u));
+    float a = float(cl) * 2.39996 + float(t.seed % 13);
+    float3 home = float3(cos(a) * crownProfile(t.kind, v) * radii.x * 0.9, -v * radii.y * 0.9, sin(a) * crownProfile(t.kind, v) * radii.x * 0.9);
+    float3 outward = normalize(float3(home.x / radii.x, home.y / radii.y, home.z / radii.x) + float3(0, t.kind == PineTree ? 0.5 : -0.15, 0));
+    float3 centre = swayed(t, mid + home);
+    float3 s0 = normalize(cross(outward, abs(outward.y) > 0.9 ? float3(1, 0, 0) : float3(0, 1, 0)));
+    float3 u0 = cross(outward, s0);
+
+    uint k = min(m.thread, 55u);
+    uint frond = k / 7u, c = k % 7u;
+    float3 fr = random3(float2(copy * 32u + cl, frond + 7u));
+    float fa = float(frond) * (TAU / 8) + fr.x * 0.5;
+    float3 dir = normalize(outward * 0.5 + (s0 * cos(fa) + u0 * sin(fa)) * 0.9);
+    if (t.kind == PineTree)
+        dir = normalize(dir + float3(0, 0.55, 0));
+    float3 side = normalize(cross(outward, dir) + 1e-4);
+    float3 up = normalize(cross(dir, side));
+    if (dot(up, outward) < 0)
+        up = -up;
+    float scale = (t.kind == PoplarTree ? 0.62 : t.kind == PineTree ? 0.5 : 0.44) * radii.x * (0.8 + 0.4 * fr.z) * (count < MostClusters ? 1.25 : 1);
+    float len = scale, wid = scale * (t.kind == PineTree ? 0.4 : 0.6);
+    float flutter = sin(time * 2.6 + float(copy) + float(cl) * 0.7 + float(frond)) * 1.5;
+    float3 p, n;
+    frondCorner(c, centre, dir, side, up, len, wid, scale * 0.2, scale * (t.kind == PineTree ? 0.3 : 0.15) + flutter * (c == 6u ? 1 : 0.3), p, n);
+    // Lit as part of the crown's round mass rather than as so many flat cards.
+    float3 round = normalize(p - mid);
+    n = normalize(lerp(n, round, 0.65));
+    m.seen(p, n, eyeOn(boxSize));
+    float tip = c == 0u ? 0.6 : (c == 3u ? 0.9 : (c == 6u ? 1.25 : 1.0));
+    m.corner.colour = float4(tint * tip * (0.85 + 0.3 * fr.y), 2);
+    uint tr = min(m.thread, 47u);
+    m.triangle = frondTri((tr / 6u) * 7u, tr % 6u);
+    return m;
+}
+
+float3 barkTint(Tree t, float3 w)
+{
+    float grain = noise.perlin(float2((w.x + w.z) / 3, w.y / 26));
+    if (t.kind == BirchTree)
+    {
+        float mark = step(0.72, noise.perlin(float2((w.x - w.z) / 5, w.y / 4)));
+        return lerp(float3(0.72, 0.7, 0.64), float3(0.08, 0.07, 0.06), mark) * (0.9 + 0.1 * grain);
+    }
+    float3 c = t.kind == PineTree ? float3(0.22, 0.13, 0.08) : float3(0.18, 0.15, 0.12);
+    return c * (0.7 + 0.5 * grain);
+}
+
+GBuffer treeLook(ItemInput i)
+{
+    Tree t = trees[copy];
+    float3 n = normalize(i.normal);
+    float3 w = i.world;
+    GBuffer g;
+    g.world = float4(w, 1);
+    if (i.colour.a < 0.5)
+    {
+        g.albedo = float4(barkTint(t, w), 6);
+        g.normal = float4(n, 0);
+        return g;
+    }
+    float3 jitter = float3(noise.perlin(w / 7), noise.perlin(w / 7 + 13.7), noise.perlin(w / 7 + 29.1)) - 0.5;
+    n = normalize(n + jitter * 0.5);
+    g.albedo = float4(i.colour.rgb * (0.8 + 0.35 * noise.perlin(w / 11)), 9);
+    g.normal = float4(n, 0);
+    return g;
+}
+
+// ---- An arched leaf frond: 7 corners, 6 triangles (from the arena's flora) -----------------------------------------
+
+void frondCorner(uint c, float3 origin, float3 dir, float3 side, float3 up, float len, float wid, float camber, float droop,
+    out float3 p, out float3 n)
+{
+    float3 baseN = normalize(up - dir * 0.18);
+    if (c == 0u)      { p = origin; n = baseN; }
+    else if (c == 1u) { p = origin + dir * (len * 0.30) - side * (wid * 0.78) + up * (camber * 0.45); n = normalize(baseN - side * 0.45); }
+    else if (c == 2u) { p = origin + dir * (len * 0.30) + side * (wid * 0.78) + up * (camber * 0.45); n = normalize(baseN + side * 0.45); }
+    else if (c == 3u) { p = origin + dir * (len * 0.52) + up * camber; n = baseN; }
+    else if (c == 4u) { p = origin + dir * (len * 0.74) - side * (wid * 0.58) + up * (camber * 0.35 - droop * 0.25); n = normalize(baseN - side * 0.4 + dir * 0.25); }
+    else if (c == 5u) { p = origin + dir * (len * 0.74) + side * (wid * 0.58) + up * (camber * 0.35 - droop * 0.25); n = normalize(baseN + side * 0.4 + dir * 0.25); }
+    else              { p = origin + dir * len - up * droop; n = normalize(baseN + dir * 0.5); }
+}
+
+uint3 frondTri(uint base, uint j)
+{
+    static const uint3 Tris[6] = {
+        uint3(0, 1, 3), uint3(0, 3, 2),
+        uint3(1, 4, 3), uint3(3, 5, 2),
+        uint3(4, 6, 3), uint3(3, 6, 5)
+    };
+    return base + Tris[j];
+}

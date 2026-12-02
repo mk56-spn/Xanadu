@@ -92,6 +92,7 @@ void graph()
     bakeLand();
     planWorld();
     bakeGround();
+    plantTrees();
     buildHouses();
     buildLandmarks();
     buildBridges();
@@ -108,6 +109,7 @@ void graph()
     terrain(gAlbedo, gNormal, gWorld, depth: gDepth);
     masonry(gAlbedo, gNormal, gWorld, depth: gDepth);
     roofs(gAlbedo, gNormal, gWorld, depth: gDepth);
+    treeParts(gAlbedo, gNormal, gWorld, depth: gDepth);
     creatures(gAlbedo, gNormal, gWorld, depth: gDepth);
     projectiles(gAlbedo, gNormal, gWorld, depth: gDepth);
     bulbs(gAlbedo, gNormal, gWorld, depth: gDepth);

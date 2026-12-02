@@ -83,6 +83,8 @@ void fillGrid(uint i)
 /// Calls the box test over every colliding box near lo..hi. Written out per query, since Slang has no closures.
 bool overlaps(float3 lo, float3 hi)
 {
+    if (treeOverlaps(lo, hi))
+        return true;
     int2 a = cellOf(lo.xz), b = cellOf(hi.xz);
     for (int z = a.y; z <= b.y; z++)
         for (int x = a.x; x <= b.x; x++)
@@ -159,6 +161,18 @@ float3 pushedOut(float3 c, float radius)
                 if (q < radius * radius)
                     c = q > 1e-4 ? near + d * (radius / sqrt(q)) : float3(c.x, s.lo.y - radius, c.z);
             }
+        }
+    int2 ta = treeCellOf(c.xz - radius - 16), tb = treeCellOf(c.xz + radius + 16);
+    for (int z = ta.y; z <= tb.y; z++)
+        for (int x = ta.x; x <= tb.x; x++)
+        {
+            Tree t = trees[treeIndex(int2(x, z))];
+            if (t.tall <= 0 || -c.y > trunkTop(t) + radius)
+                continue;
+            float2 d = c.xz - t.at;
+            float reach = t.trunk + radius;
+            if (dot(d, d) < reach * reach)
+                c.xz = t.at + (dot(d, d) > 1e-4 ? normalize(d) : float2(1, 0)) * reach;
         }
     c.y = min(c.y, groundY(c.xz) - radius);
     return c;

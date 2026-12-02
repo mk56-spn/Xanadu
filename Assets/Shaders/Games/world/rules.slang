@@ -50,7 +50,7 @@ float roll(inout Player p) => random(float3(float(p.rolls++), time, 7.31));
 
 /// Where to start, for looking round: -1 the town square; a place's number to stand back from it looking at it;
 /// 11 below the great falls.
-[Default(-1)] uniform int viewFrom;
+[Default(9)] uniform int viewFrom;
 
 /// Where you start: the town square facing the castle, or wherever `viewFrom` says.
 void respawn(inout Player p)
