@@ -53,7 +53,7 @@ void buildChurch(House h, uint i, uint base, inout uint n)
     float ground = h.alt - 4 - f, deep = h.alt - 150 - f;
     // Plinth and floor of stone flags.
     put(base, n, standing(h.at, h.extent + 6, h.alt - 140, f, Ashlar, Whole), i);
-    put(base, n, standing(h.at, h.extent - T, f - 1, f + 1.5, Stone, Collides | Drawn | Indoors), i);
+    put(base, n, standing(h.at, h.extent - T, f - 1, f + 1.5, Stone, Collides | Visible | Indoors), i);
 
     // The door's end: both leaves open inward, a step up to them.
     float gap = 34, head = 168;
@@ -61,10 +61,10 @@ void buildChurch(House h, uint i, uint base, inout uint n)
     {
         float side = s == 0 ? -1 : 1;
         put(base, n, furnished(h, float2(-L + T * 0.5, side * (gap + W) * 0.5), float2(T * 0.5, (W - gap) * 0.5), 0, top, Ashlar, Whole), i);
-        put(base, n, furnished(h, float2(-L + T + 30, side * (gap - 3)), float2(30, 2.5), 0, head - 2, Door, Collides | Drawn | Casts | Indoors), i);
+        put(base, n, furnished(h, float2(-L + T + 30, side * (gap - 3)), float2(30, 2.5), 0, head - 2, Door, Collides | Visible | Casts | Indoors), i);
     }
     put(base, n, furnished(h, float2(-L + T * 0.5, 0), float2(T * 0.5, gap), head, top, Ashlar, Whole), i);
-    put(base, n, furnished(h, float2(-L - 4, 0), float2(5, gap + 12), head, head + 14, Stone, Drawn | Casts), i);
+    put(base, n, furnished(h, float2(-L - 4, 0), float2(5, gap + 12), head, head + 14, Stone, Visible | Casts), i);
     put(base, n, furnished(h, float2(-L - 18, 0), float2(18, gap + 16), ground - 30, -4, Stone, Whole), i);
     // The far end, against the tower.
     put(base, n, furnished(h, float2(L - T * 0.5, 0), float2(T * 0.5, W), 0, top, Ashlar, Whole), i);
@@ -88,7 +88,7 @@ void buildChurch(House h, uint i, uint base, inout uint n)
         }
         put(base, n, furnished(h, float2(0, v), float2(L, T * 0.5), 0, sill, Ashlar, Whole), i);
         put(base, n, furnished(h, float2(0, v), float2(L, T * 0.5), lintel, top, Ashlar, Whole), i);
-        put(base, n, furnished(h, float2(0, v), float2(L - T, 1.5), sill, lintel, Stained, Collides | Drawn), i);
+        put(base, n, furnished(h, float2(0, v), float2(L - T, 1.5), sill, lintel, Stained, Collides | Visible), i);
     }
 
     // The roof's shadow, as a house's.
@@ -107,7 +107,7 @@ void buildChurch(House h, uint i, uint base, inout uint n)
     }
     put(base, n, furnished(h, float2(L - T - 40, 0), float2(40, W - T - 4), 0, 10, Stone, Whole | Indoors), i);
     put(base, n, furnished(h, float2(L - T - 30, 0), float2(16, 40), 10, 48, Ashlar, Whole | Indoors), i);
-    put(base, n, furnished(h, float2(L - T - 30, 0), float2(18, 42), 48, 52, Cloth, Collides | Drawn | Indoors), i);
+    put(base, n, furnished(h, float2(L - T - 30, 0), float2(18, 42), 48, 52, Cloth, Collides | Visible | Indoors), i);
 
     // The tower: solid to the belfry, four corner piers round the open belfry and the bell hung in it, a band on top.
     float3 t = towerFoot(h);
@@ -118,7 +118,7 @@ void buildChurch(House h, uint i, uint base, inout uint n)
         float2 corner = float2((k & 1) != 0 ? 1 : -1, (k & 2) != 0 ? 1 : -1) * (TowerHalf - 11);
         put(base, n, standing(float2(c.x, t.z) + corner, float2(11), f + BelfryAt, f + SpireFoot - 22, Ashlar, Whole), i);
     }
-    put(base, n, shaped(standing(float2(c.x, t.z), float2(17), f + BelfryAt + 26, f + BelfryAt + 62, Iron, Drawn | Casts), ShapeFlare, 3), i);
+    put(base, n, shaped(standing(float2(c.x, t.z), float2(17), f + BelfryAt + 26, f + BelfryAt + 62, Iron, Visible | Casts), ShapeFlare, 3), i);
     put(base, n, standing(float2(c.x, t.z), e + 4, f + SpireFoot - 22, f + SpireFoot, Stone, Whole), i);
 }
 
@@ -270,7 +270,7 @@ void buildChurchyard(inout Builder b)
             {
                 // A stone cross.
                 block(b, at, float2(3.5, 3), g - 10, g + 52, Stone);
-                block(b, at + float2(0, 0), float2(13, 3), g + 32, g + 40, Stone, Drawn | Casts);
+                block(b, at + float2(0, 0), float2(13, 3), g + 32, g + 40, Stone, Visible | Casts);
             }
             else if (roll < 0.2)
                 // A table tomb.

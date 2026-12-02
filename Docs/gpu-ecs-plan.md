@@ -440,3 +440,30 @@ Left:
    closed stack's entities".
 2. A material pass still reads `canvas.size` for the box; a box over 1920 × 1080 needs a bigger `TileLists`.
 3. Then Phase 3: world onto it.
+
+### 7.15 Phase 3 progress: world onto the visibility buffer (2026-12-02)
+
+The port goes one geometry kind at a time, each slice checked by eye against the same view before and after.
+
+**How a ported kind sits in world while the rest are not ported yet:** the kinds on vis are entities, drawn after every
+other G-buffer draw into `visDepth` / `visIds`, sharing `gDepth`, so an id lands only where its kind is nearest. Their
+materials are GPU-picked `[Pixels]` over their own tiles and write the G-buffer at those pixels, so lighting, AO and
+shadows read them as before. When every kind is on vis, the materials light directly and the G-buffer goes.
+
+**Slice 1, rocks:** `Boulder` (component) + `Lump` (geometry kind) + `Rocky` (material). `plantRocks` still bakes the
+cached list (collision reads it); an Init system makes an entity per planted rock and despawns the old ones when another
+world is planted (`rocksPlanted` / `rocksMade`). `Lump.shows` is the old task-stage cull; listing runs in `graph()`
+after `play()` so it culls with this frame's eye. Rocks look the same as before (falls lookout, `viewFrom` 11).
+
+Found on the way:
+
+- `BuildWorld` blanked `[Tag]` / `[Component]` marks at offsets from before it renamed entity systems: a tag declared
+  after an entity system came out garbled. Fixed (marks first).
+- Library names lose to a stack's: world's `Drawn` flag hid `vis.Drawn<G>`, and `world` was a local name in four files.
+  Renamed in world (`Visible`, `place`).
+- `xanadu.vis` grew first-person forms: `Drawn.drawn(m, all, eye)`, `Visibility.at(pixel, eye, centred)`, `Eye.ray` /
+  `Eye.along`; `IGeometry.shows(e)` for culling; `VisPoint.facet` (the flat normal, for faceted looks that used `ddx`).
+
+Next kinds, simplest first: haystacks, arches, sails, flags, birds, the spire, fences, roofs, masonry, creatures and
+shots, lamp bulbs, trees, grass, terrain. Water and smoke blend, so they stay forward draws; the shadow volumes are
+stencil-only and stay.

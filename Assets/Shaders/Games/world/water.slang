@@ -58,8 +58,8 @@ float3 ripples(float2 xz, float2 flow, float speed)
     float hx = noise.perlin(a + e.xy) + noise.perlin(b + e.xy) * 0.45;
     float hz = noise.perlin(a + e.yx) + noise.perlin(b + e.yx) * 0.45;
     float2 g = float2(hx - h, hz - h) * 2.2;
-    float2 world = flow * g.x + across * g.y;
-    return normalize(float3(world.x, -1, world.y));
+    float2 place = flow * g.x + across * g.y;
+    return normalize(float3(place.x, -1, place.y));
 }
 
 GBuffer waterLook(ItemInput i)

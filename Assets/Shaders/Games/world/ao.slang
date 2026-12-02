@@ -26,15 +26,15 @@ void computeAo(ItemInput i, Canvas canvas)
         return;
     uint2 fullSize = uint2(canvas.size);
     uint2 at = min(group.pixel * 2u, fullSize - 1u);
-    float4 world = gWorld[at];
+    float4 place = gWorld[at];
     float strength = effectiveAo();
-    if (world.w <= 0.5 || strength <= 0.0)
+    if (place.w <= 0.5 || strength <= 0.0)
     {
         aoRaw[group.pixel] = 1.0;
         return;
     }
 
-    float3 p = world.xyz;
+    float3 p = place.xyz;
     float3 n = normalize(gNormal[at].xyz);
     Eye eye = eyeOn(canvas.size);
     float viewZ = max(eye.viewed(p).z, 8.0);
@@ -131,14 +131,14 @@ void shadeLand(ItemInput i, Canvas canvas)
     if (any(group.pixel >= halfSize))
         return;
     uint2 at = min(group.pixel * 2u, uint2(canvas.size) - 1u);
-    float4 world = gWorld[at];
+    float4 place = gWorld[at];
     float3 way = sky.lightWay.xyz;
-    if (world.w < 0.5 || -way.y < 0.005)
+    if (place.w < 0.5 || -way.y < 0.005)
     {
         landShadow[group.pixel] = 1;
         return;
     }
-    float3 p = world.xyz;
+    float3 p = place.xyz;
     float open = 1;
     float t = 30;
     for (uint k = 0; k < 28 && t < 9000; k++)

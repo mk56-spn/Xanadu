@@ -21,4 +21,14 @@ public sealed class VisTests
         Assert.That(passes, Does.Contain("slabDrawn").And.Contain("leafDrawn").And.Contain("stone").And.Contain("paint"));
         Assert.That(passes, Does.Contain("slabs.listed").And.Contain("leaves.listed").And.Contain("classified").And.Contain("tiles.queued"));
     }
+
+    [Test]
+    public void TheWorldDrawsItsRocksThroughIt()
+    {
+        string folder = Path.Combine(Path.GetDirectoryName(ShippedLibrary.Path)!, "Games/world");
+        CompiledShader compiled = SlangShaders.CompileEffectBody("Games/world", ShaderStack.Compose(folder, ShaderStack.Read(folder)));
+
+        string[] passes = [.. compiled.Build!.Passes.Select(p => p.Name)];
+        Assert.That(passes, Does.Contain("boulderDrawn").And.Contain("rocky").And.Contain("boulders.listed"));
+    }
 }

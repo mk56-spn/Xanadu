@@ -108,6 +108,9 @@ void graph()
     gatherCasters();
     pickShadowLights();
     buildBall();
+    clusters.cleared();
+    boulders.emptied();
+    boulders.listed(world, clusters);
     terrain(gAlbedo, gNormal, gWorld, depth: gDepth);
     masonry(gAlbedo, gNormal, gWorld, depth: gDepth);
     roofs(gAlbedo, gNormal, gWorld, depth: gDepth);
@@ -115,7 +118,6 @@ void graph()
     blades(gAlbedo, gNormal, gWorld, depth: gDepth);
     fences(gAlbedo, gNormal, gWorld, depth: gDepth);
     haystacks(gAlbedo, gNormal, gWorld, depth: gDepth);
-    boulders(gAlbedo, gNormal, gWorld, depth: gDepth);
     sails(gAlbedo, gNormal, gWorld, depth: gDepth);
     birds(gAlbedo, gNormal, gWorld, depth: gDepth);
     flags(gAlbedo, gNormal, gWorld, depth: gDepth);
@@ -125,6 +127,11 @@ void graph()
     projectiles(gAlbedo, gNormal, gWorld, depth: gDepth);
     bulbs(gAlbedo, gNormal, gWorld, depth: gDepth);
     river(gAlbedo, gNormal, gWorld, depth: gDepth);
+    boulderDrawn(visDepth, visIds, depth: gDepth);
+    tiles.unclassified();
+    classified();
+    tiles.queued(work);
+    work.run(rocky);
     sunVolume(gDepth);
     markSunShadow(sunShadow, depth: gDepth);
     lightTiles();

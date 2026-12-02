@@ -66,6 +66,7 @@ struct Slab : IGeometry
     }
 
     static bool covers(Entity e, uint m, float2 uv) { return true; }
+    static bool shows(Entity e) { return true; }
 };
 
 /// A leaf card: four corners swaying round its stem, the leaf cut out of it where it is drawn.
@@ -99,6 +100,8 @@ struct Leaf : IGeometry
         float width = sin(uv.y * PI) * 0.9;
         return abs(p.x) < width && !(uv.y < 0.12 && abs(p.x) < 0.08);
     }
+
+    static bool shows(Entity e) { return true; }
 };
 
 export struct Geometries : IGeometries = vis.Kinds<Slab, Leaf>;

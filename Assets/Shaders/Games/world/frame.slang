@@ -20,9 +20,9 @@ float3 lookingThrough(float2 pixel, float2 size, Eye eye)
 }
 
 /// The haze between the eye and a point `far` away along `way`: thicker low down, warm toward a low sun.
-float3 hazed(float3 rgb, float3 way, float far, float3 world, Sky s)
+float3 hazed(float3 rgb, float3 way, float far, float3 place, Sky s)
 {
-    float alt = -world.y;
+    float alt = -place.y;
     float thick = s.fog.w * (1 + 2.5 * exp(-max(alt - 200, 0) / 700));
     float amount = 1 - exp(-far * thick);
     float3 haze = s.fog.rgb + s.horizon.rgb * s.ambient.w * pow(saturate(dot(way, s.sunWay.xyz)), 4) * 0.7;
@@ -90,7 +90,7 @@ void compose(ItemInput i, Canvas canvas)
         return;
     float4 albedo = gAlbedo[at];
     float4 normal = gNormal[at];
-    float4 world = gWorld[at];
+    float4 place = gWorld[at];
     Sky s = sky;
     Eye eye = eyeOn(float2(1080));
     float3 way = lookingThrough(float2(at), canvas.size, eye);
@@ -104,7 +104,7 @@ void compose(ItemInput i, Canvas canvas)
         hdr[at] = float4(debug, 1);
         return;
     }
-    if (world.w < 0.5)
+    if (place.w < 0.5)
     {
         hdr[at] = float4(misted(skyToward(way, s), eye.position, way, 1e6, s), 1);
         return;
@@ -117,9 +117,9 @@ void compose(ItemInput i, Canvas canvas)
     float up = saturate(-n.y * 0.5 + 0.5);
 
     float3 light = s.lightWay.xyz;
-    float sunlit = saturate(dot(n, light)) * sunVis * cloudShade(world.xyz, s);
+    float sunlit = saturate(dot(n, light)) * sunVis * cloudShade(place.xyz, s);
     // Indoors the sky only gets in through the door and windows.
-    float sheltered = indoors(world.xyz) ? 0.22 : 1.0;
+    float sheltered = indoors(place.xyz) ? 0.22 : 1.0;
     float3 rgb = surfaceColour * s.ambient.rgb * lerp(0.55, 1.25, up) * aoVal * sheltered;
     rgb += surfaceColour * s.light.rgb * sunlit;
     rgb += s.light.rgb * lights.specular(n, light, toEye, shininess) * sunlit * (water ? 2.5 : 0.25);
@@ -133,8 +133,8 @@ void compose(ItemInput i, Canvas canvas)
         rgb = lerp(rgb, skyToward(normalize(mirrored), s), fresnel * 0.9);
     }
     rgb += albedo.rgb * normal.w;
-    float far = distance(world.xyz, eye.position);
-    hdr[at] = float4(misted(hazed(rgb, way, far, world.xyz, s), eye.position, way, far, s), 1);
+    float far = distance(place.xyz, eye.position);
+    hdr[at] = float4(misted(hazed(rgb, way, far, place.xyz, s), eye.position, way, far, s), 1);
 }
 
 // ---- Bloom: the bright parts, a quarter and an eighth the size, blurred and added back --------------------------------

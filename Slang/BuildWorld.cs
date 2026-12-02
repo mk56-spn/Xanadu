@@ -92,8 +92,16 @@ public static partial class BuildWorld
         List<string> groups = [.. arranged.Select(group => group.Name)];
 
         var lowered = new StringBuilder(source);
+        // The marks first: blanking keeps every length, so the systems' places below still hold.
+        foreach (Match match in marked)
+        {
+            Group attribute = match.Groups[0];
+            int end = attribute.Value.IndexOf(']') + 1;
+            lowered.Remove(attribute.Index, end).Insert(attribute.Index, new string(' ', end));
+        }
+
         var read = new List<WorldSystem>();
-        // Back to front, so each place stays where the parse found it.
+        // Back to front, so each place stays where the parse found it (a system's new name changes the length).
         foreach (Match match in Enumerable.Reverse(systems))
         {
             WorldSystem system = Read(match, code, components, tags, groups);
@@ -112,13 +120,6 @@ public static partial class BuildWorld
             }
             else
                 lowered.Remove(attrs.Index, attrs.Length).Insert(attrs.Index, Padded($"[Pass({system.PassArgs})]", attrs.Value));
-        }
-
-        foreach (Match match in Enumerable.Reverse(marked))
-        {
-            Group attribute = match.Groups[0];
-            int end = attribute.Value.IndexOf(']') + 1;
-            lowered.Remove(attribute.Index, end).Insert(attribute.Index, new string(' ', end));
         }
 
         bool queried = BuildQueries.Declares(code) || read.Any(system => system.OverEntities);

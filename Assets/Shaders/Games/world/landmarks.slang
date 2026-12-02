@@ -94,8 +94,8 @@ void hollowTower(inout Builder b, float2 middle, float outer, float thick, float
     block(b, middle + float2(-(inner + door) * 0.5, -outer + thick * 0.5), float2((inner - door) * 0.5, thick * 0.5), from - 80, top, look);
     block(b, middle + float2((inner + door) * 0.5, -outer + thick * 0.5), float2((inner - door) * 0.5, thick * 0.5), from - 80, top, look);
     block(b, middle + float2(0, -outer + thick * 0.5), float2(door, thick * 0.5), from + 92, top, look);
-    block(b, middle + float2(0, -outer + thick * 0.5), float2(door + 8, thick * 0.5 + 3), from + 92, from + 100, Timber, Drawn | Casts);
-    block(b, middle, float2(inner), from - 2, from + 1, Stone, Collides | Drawn | Indoors);
+    block(b, middle + float2(0, -outer + thick * 0.5), float2(door + 8, thick * 0.5 + 3), from + 92, from + 100, Timber, Visible | Casts);
+    block(b, middle, float2(inner), from - 2, from + 1, Stone, Collides | Visible | Indoors);
     uint arrive = spiralStairs(b, middle, inner, from, top - 4, look);
     // The roof floor, open over the corner the stair comes up at.
     float2 hole = float2[4](float2(-1, -1), float2(1, -1), float2(1, 1), float2(-1, 1))[arrive];
@@ -171,8 +171,8 @@ void buildMill(inout Builder b)
     lay(b, shaped(standing(s.at, float2(96), a - 60, a + 300, Plaster, Whole), ShapeTaper, 0));
     lay(b, shaped(standing(s.at, float2(74), a + 300, a + 312, Timber, Whole), ShapeFlare, 0));
     lay(b, shaped(standing(s.at, float2(66), a + 312, a + 380, Planks, Whole), ShapeTaper, 0));
-    block(b, s.at + float2(0, -90), float2(24, 8), a, a + 86, Door, Drawn | Casts);
-    block(b, s.at + float2(0, -82), float2(6, 6), a + 335, a + 350, Timber, Drawn | Casts);
+    block(b, s.at + float2(0, -90), float2(24, 8), a, a + 86, Door, Visible | Casts);
+    block(b, s.at + float2(0, -82), float2(6, 6), a + 335, a + 350, Timber, Visible | Casts);
 }
 
 void buildStones(inout Builder b)
@@ -241,7 +241,7 @@ void buildTownSquare(inout Builder b)
     float a = s.alt;
     // The well.
     lay(b, shaped(standing(c, float2(36), a - 30, a + 30, Stone, Whole), ShapeOctagon, 0));
-    lay(b, shaped(standing(c, float2(26), a + 28, a + 31, Iron, Drawn), ShapeOctagon, 0));
+    lay(b, shaped(standing(c, float2(26), a + 28, a + 31, Iron, Visible), ShapeOctagon, 0));
     block(b, c + float2(-30, 0), float2(3), a + 30, a + 118, Timber);
     block(b, c + float2(30, 0), float2(3), a + 30, a + 118, Timber);
     lay(b, shaped(standing(c, float2(46, 30), a + 112, a + 132, Planks, Whole), ShapeTaper, 0));
@@ -254,8 +254,8 @@ void buildTownSquare(inout Builder b)
         block(b, at, e, a - 2, a + 34, Planks);
         for (uint p = 0; p < 4; p++)
             block(b, at + float2((p & 1) != 0 ? e.x - 3 : -e.x + 3, (p & 2) != 0 ? e.y - 3 : -e.y + 3), float2(2), a + 34, a + 100, Timber);
-        lay(b, shaped(standing(at, e + 8, a + 100, a + 108, Cloth, Drawn | Casts | Collides), ShapeTaper, 0));
-        block(b, at + float2(-20, 0), float2(10, 8), a + 34, a + 46, Hay, Drawn);
+        lay(b, shaped(standing(at, e + 8, a + 100, a + 108, Cloth, Visible | Casts | Collides), ShapeTaper, 0));
+        block(b, at + float2(-20, 0), float2(10, 8), a + 34, a + 46, Hay, Visible);
     }
 }
 
@@ -290,8 +290,8 @@ void buildBridges(uint i)
         block(b, c, float2(42, run), d - 16, d, Stone);
         block(b, c + float2(-38, 0), float2(5, run), d, d + 30, Ashlar);
         block(b, c + float2(38, 0), float2(5, run), d, d + 30, Ashlar);
-        block(b, c + float2(-38, 0), float2(7, run + 2), d + 30, d + 35, Stone, Drawn | Casts);
-        block(b, c + float2(38, 0), float2(7, run + 2), d + 30, d + 35, Stone, Drawn | Casts);
+        block(b, c + float2(-38, 0), float2(7, run + 2), d + 30, d + 35, Stone, Visible | Casts);
+        block(b, c + float2(38, 0), float2(7, run + 2), d + 30, d + 35, Stone, Visible | Casts);
         float pier = riverHalf(c.x) * 0.45;
         for (uint k = 0; k < 2; k++)
         {

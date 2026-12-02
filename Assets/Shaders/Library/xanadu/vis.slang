@@ -11,6 +11,7 @@
 //         static MeshVertex corner(Entity e, uint m, uint k) { … world.get<Spot>(e) … }
 //         static uint3 triangle(Entity e, uint m, uint t) { … }
 //         static bool covers(Entity e, uint m, float2 uv) { return true; }   // a cut-out says where it isn't
+//         static bool shows(Entity e) { return true; }                       // false out of view: not listed
 //     };
 //     [Tag] struct Stone {};                         // a material: any tag
 //     export struct Geometries : IGeometries = vis.Kinds<Slab, Leaf>;   // every kind this stack draws
@@ -87,6 +88,9 @@ public interface IGeometry : ITag
 
     /// Whether the surface is there at uv: false cuts it out (a leaf card); true for a solid kind.
     static bool covers(Entity e, uint m, float2 uv);
+
+    /// Whether e is drawn this frame at all: false when it is out of view (listing leaves it out).
+    static bool shows(Entity e);
 };
 
 /// Every geometry kind a stack draws, told apart by number: what `Geometries` is.
@@ -199,6 +203,23 @@ public struct Drawn<G : IGeometry>
         return m;
     }
 
+    /// The mesh draw, seen through first-person `eye`.
+    public MeshPart drawn(MeshPart m, Clusters all, Eye eye)
+    {
+        Cluster c = all.at(clusters[copy]);
+        uint2 n = G.counts(c.entity, c.meshlet);
+        if (m.thread < n.x)
+        {
+            MeshVertex v = G.corner(c.entity, c.meshlet, m.thread);
+            m.seen(v.position, v.normal, eye);
+            m.corner.uv = v.uv;
+        }
+
+        if (m.thread < n.y)
+            m.triangle = G.triangle(c.entity, c.meshlet, m.thread);
+        return m;
+    }
+
     /// The mesh draw's shade: depth and id for Visibility's two images, nothing where the kind cuts itself out.
     public IdTexels seen(ItemInput i, Clusters all)
     {
@@ -220,6 +241,8 @@ public struct VisPoint
     public uint triangle;
     public float3 position;
     public float3 normal;
+    /// The triangle's own normal, turned to face the ray: a faceted look.
+    public float3 facet;
     public float2 uv;
 
     public __init(float3 position)
@@ -230,6 +253,7 @@ public struct VisPoint
         triangle = 0;
         this.position = position;
         normal = float3(0.0);
+        facet = float3(0.0);
         uv = float2(0.0);
     }
 };
@@ -322,6 +346,9 @@ public extension Seen
         p.position = a.position * u + b.position * w.x + d.position * w.y;
         p.normal = normalize(a.normal * u + b.normal * w.x + d.normal * w.y);
         p.uv = a.uv * u + b.uv * w.x + d.uv * w.y;
+        p.facet = normalize(cross(b.position - a.position, d.position - a.position));
+        if (dot(p.facet, ray.direction) > 0.0)
+            p.facet = -p.facet;
         return p;
     }
 }
@@ -417,7 +444,7 @@ public namespace vis
     public void listed<G : IGeometry>(uint i, Drawn<G> d, World w, Clusters s)
     {
         Entity e = w.at(i);
-        if ((e.generation & 1u) == 0 || G.stamps()[i] != e.generation)
+        if ((e.generation & 1u) == 0 || G.stamps()[i] != e.generation || !G.shows(e))
             return;
         uint kind = Geometries.kindOf(e);
         uint meshlets = G.meshlets(e);

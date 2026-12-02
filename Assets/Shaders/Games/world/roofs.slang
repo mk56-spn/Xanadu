@@ -115,7 +115,7 @@ GBuffer roofLook(ItemInput i)
     {
         // The gable: the house's own wall.
         Solid wall = solid(float3(h.at.x - h.extent.x, -(floorAlt(h) + wallHeight(h) + ridgeRise(h)), h.at.y - h.extent.y),
-            float3(h.at.x + h.extent.x, -floorAlt(h), h.at.y + h.extent.y), wallLook(h), Drawn);
+            float3(h.at.x + h.extent.x, -floorAlt(h), h.at.y + h.extent.y), wallLook(h), Visible);
         wall.seed = h.seed;
         Look l = lookOf(wall, w, n);
         GBuffer g;

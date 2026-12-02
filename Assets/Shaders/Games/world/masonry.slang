@@ -15,7 +15,7 @@ bool inView(float3 middle, float radius, float farthest)
 uint solidShows()
 {
     Solid s = solids[copy];
-    if (s.look == Gone || (s.flags & Drawn) == 0)
+    if (s.look == Gone || (s.flags & Visible) == 0)
         return 0;
     float3 size = s.hi - s.lo;
     float radius = length(size) * 0.5;

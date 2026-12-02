@@ -67,7 +67,7 @@ void buildHouses(uint i)
 
         // The plinth reaches well under the plot, the floor sits on it.
         put(base, n, standing(h.at, h.extent + 6, h.alt - 140, f, h.style == Timbered ? Ashlar : Stone, Whole), i);
-        put(base, n, standing(h.at, h.extent - WallThick, f - 1, f + 1.5, Planks, Collides | Drawn | Indoors), i);
+        put(base, n, standing(h.at, h.extent - WallThick, f - 1, f + 1.5, Planks, Collides | Visible | Indoors), i);
 
         // The chimney goes in a gable wall, never the door's.
         uint chimney = ridgeAlongX(h) ? (h.door == 1 ? 0u : 1u) : (h.door == 3 ? 2u : 3u);
@@ -81,8 +81,8 @@ void buildHouses(uint i)
             {
                 put(base, n, wallBox(h, side, a0, a1, f, top, 0, WallThick, look, Whole), i);
                 put(base, n, wallBox(h, side, mid - 22, mid + 22, f, top + rise + 46, -14, WallThick + 26, Brick, Whole), i);
-                put(base, n, wallBox(h, side, mid - 30, mid + 30, f, f + 42, WallThick + 26, WallThick + 34, Hearth, Collides | Drawn | Indoors), i);
-                put(base, n, wallBox(h, side, mid - 36, mid + 36, f + 42, f + 48, WallThick + 20, WallThick + 40, Timber, Drawn | Indoors), i);
+                put(base, n, wallBox(h, side, mid - 30, mid + 30, f, f + 42, WallThick + 26, WallThick + 34, Hearth, Collides | Visible | Indoors), i);
+                put(base, n, wallBox(h, side, mid - 36, mid + 36, f + 42, f + 48, WallThick + 20, WallThick + 40, Timber, Visible | Indoors), i);
                 continue;
             }
             float width = door ? (barn ? 110 : 48) : (h.style == Timbered ? 44 : 34);
@@ -92,21 +92,21 @@ void buildHouses(uint i)
             put(base, n, wallBox(h, side, a0, o0, f, top, 0, WallThick, look, Whole), i);
             put(base, n, wallBox(h, side, o1, a1, f, top, 0, WallThick, look, Whole), i);
             put(base, n, wallBox(h, side, o0, o1, head, top, 0, WallThick, look, Whole), i);
-            put(base, n, wallBox(h, side, o0 - 7, o1 + 7, head, head + 8, -2.5, WallThick + 1.5, Timber, Drawn | Casts), i);
+            put(base, n, wallBox(h, side, o0 - 7, o1 + 7, head, head + 8, -2.5, WallThick + 1.5, Timber, Visible | Casts), i);
             if (door)
             {
                 // The door stands open into the room, a step up to it outside.
-                put(base, n, wallBox(h, side, o0, o0 + 4, f, head - 1, WallThick, WallThick + width - 4, Door, Collides | Drawn | Casts), i);
+                put(base, n, wallBox(h, side, o0, o0 + 4, f, head - 1, WallThick, WallThick + width - 4, Door, Collides | Visible | Casts), i);
                 put(base, n, wallBox(h, side, o0 - 8, o1 + 8, h.alt - 30, h.alt + 5, -6 - 22, -6, Stone, Whole), i);
                 continue;
             }
             put(base, n, wallBox(h, side, o0, o1, f, sill, 0, WallThick, look, Whole), i);
-            put(base, n, wallBox(h, side, o0 - 4, o1 + 4, sill - 4, sill, -4, WallThick, Stone, Drawn | Casts), i);
-            put(base, n, wallBox(h, side, o0, o1, sill, head, WallThick * 0.4, WallThick * 0.6, Glass, Collides | Drawn), i);
+            put(base, n, wallBox(h, side, o0 - 4, o1 + 4, sill - 4, sill, -4, WallThick, Stone, Visible | Casts), i);
+            put(base, n, wallBox(h, side, o0, o1, sill, head, WallThick * 0.4, WallThick * 0.6, Glass, Collides | Visible), i);
             if (!barn)
             {
-                put(base, n, wallBox(h, side, o0 - 18, o0 - 1.5, sill - 3, head + 3, -3.5, -0.6, Shutter, Drawn), i);
-                put(base, n, wallBox(h, side, o1 + 1.5, o1 + 18, sill - 3, head + 3, -3.5, -0.6, Shutter, Drawn), i);
+                put(base, n, wallBox(h, side, o0 - 18, o0 - 1.5, sill - 3, head + 3, -3.5, -0.6, Shutter, Visible), i);
+                put(base, n, wallBox(h, side, o1 + 1.5, o1 + 18, sill - 3, head + 3, -3.5, -0.6, Shutter, Visible), i);
             }
         }
 
@@ -134,11 +134,11 @@ void buildHouses(uint i)
         else
         {
             put(base, n, furnished(h, float2(inner.x * 0.95 - 26, -inner.y + 45), float2(26, 45), 0, 16, Timber, Whole | Indoors), i);
-            put(base, n, furnished(h, float2(inner.x * 0.95 - 26, -inner.y + 50), float2(24, 38), 16, 22, Cloth, Collides | Drawn | Indoors), i);
+            put(base, n, furnished(h, float2(inner.x * 0.95 - 26, -inner.y + 50), float2(24, 38), 16, 22, Cloth, Collides | Visible | Indoors), i);
             put(base, n, furnished(h, float2(inner.x * 0.2, inner.y * 0.25), float2(20, 30), 26, 30, Planks, Whole | Indoors), i);
-            put(base, n, furnished(h, float2(inner.x * 0.2, inner.y * 0.25), float2(16, 24), 0, 26, Timber, Drawn | Indoors), i);
+            put(base, n, furnished(h, float2(inner.x * 0.2, inner.y * 0.25), float2(16, 24), 0, 26, Timber, Visible | Indoors), i);
             put(base, n, furnished(h, float2(inner.x * 0.2 - 30, inner.y * 0.25), float2(6, 26), 0, 16, Timber, Whole | Indoors), i);
-            put(base, n, furnished(h, float2(inner.x - 4, inner.y * 0.4), float2(5, 28), 62, 65, Planks, Drawn | Indoors), i);
+            put(base, n, furnished(h, float2(inner.x - 4, inner.y * 0.4), float2(5, 28), 62, 65, Planks, Visible | Indoors), i);
             put(base, n, shaped(furnished(h, float2(14, inner.y - 16), float2(12, 12), 0, 32, Planks, Whole | Indoors), ShapeOctagon, 0), i);
             put(base, n, furnished(h, float2(inner.x * 0.95 - 82, -inner.y + 45), float2(12, 18), 0, 15, Door, Whole | Indoors), i);
         }
@@ -160,8 +160,8 @@ void buildHouses(uint i)
         }
         if (h.style == Timbered)
         {
-            put(base, n, furnished(h, float2(-out - 4, side * 30), float2(24, 2), 150, 154, Timber, Drawn | Casts), i);
-            put(base, n, furnished(h, float2(-out - 8, side * 30), float2(15, 1.5), 118, 146, Shutter, Drawn | Casts), i);
+            put(base, n, furnished(h, float2(-out - 4, side * 30), float2(24, 2), 150, 154, Timber, Visible | Casts), i);
+            put(base, n, furnished(h, float2(-out - 8, side * 30), float2(15, 1.5), 118, 146, Shutter, Visible | Casts), i);
         }
     }
     for (uint k = n; k < HouseSlots; k++)

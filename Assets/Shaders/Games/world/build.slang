@@ -11,7 +11,7 @@ static const uint PostAt = 3968;
 static const uint MostPosts = 64;                  // two boxes each
 
 // What a box does.
-static const uint Collides = 1, Drawn = 2, Casts = 4, Indoors = 8;
+static const uint Collides = 1, Visible = 2, Casts = 4, Indoors = 8;
 static const uint Whole = 7;                        // Collides | Drawn | Casts
 
 // The loft a box is drawn as.

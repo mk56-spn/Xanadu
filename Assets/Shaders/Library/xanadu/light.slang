@@ -300,6 +300,19 @@ public struct Visibility
         return s;
     }
 
+    /// The pixel read back, seen through first-person `eye` (draws placed with `m.seen(…, eye)`), `centred` its place
+    /// from the box's middle.
+    public Seen at(uint2 pixel, Eye eye, float2 centred)
+    {
+        Seen s;
+        s.depth = depth[pixel];
+        s.id = ids[pixel];
+        s.found = s.depth < EMPTY * 0.5 && s.id != makers.NONE;
+        s.ray = eye.ray(centred);
+        s.position = s.ray.at(eye.along(centred, s.found ? s.depth : 0.0));
+        return s;
+    }
+
     /// For a pass over an image `every` times smaller: the full-size pixel its texel reads (the
     /// texel's top-left one), and that pixel's place on the box from the texel's.
     public static uint2 under(uint2 texel, uint every) => texel * every;

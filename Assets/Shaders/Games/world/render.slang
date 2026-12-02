@@ -1,5 +1,9 @@
 // The G-buffer every surface draws into once (albedo, normal, world point), lit afterwards a tile at a time by the
 // lamps near it (lights.slang) and by the sun or moon and the sky in `compose` (frame.slang).
+//
+// Moving onto the visibility buffer (xanadu.vis, Docs/gpu-ecs-plan.md §7.15): the kinds already on it are entities,
+// drawn after every other surface into `visDepth` and `visIds` (sharing gDepth, so an id lands only where its kind is
+// nearest), and their materials write the G-buffer at their own tiles' pixels.
 
 /// 0 = lit, 1 = albedo, 2 = normals, 3 = light alone, 4 = lamps per tile, 5 = AO, 6 = sun shadow.
 [Default(0)] uniform int gbuffer;
@@ -17,3 +21,21 @@ Image<float4> gAlbedo;
 Image<float4> gNormal;
 [Precise] Image<float4> gWorld;
 [DepthStencil] Image<float> gDepth;
+
+export struct Geometries : IGeometries = vis.Kinds<Lump>;
+export struct Materials : IMaterials = vis.Tags<Rocky>;
+
+static const uint MostClusters = 16384;
+[Size(MostClusters)] Clusters clusters;
+[Size(MostClusters)] Drawn<Lump> boulders;
+[Size(32400)] TileLists tiles;                     // each material's 8 x 8 tiles of a 1920 x 1080 box
+[Size(1)] Commands work;                           // a material pass a command
+
+[Clear(1e30)] Image<float> visDepth;
+Image<uint> visIds;
+
+Visibility seen() => Visibility(visDepth, visIds);
+
+/// Which tiles each material shows in.
+[Pixels]
+void classified(ItemInput i, Canvas canvas) { tiles.classify(seen(), clusters); }

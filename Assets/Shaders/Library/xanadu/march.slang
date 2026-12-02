@@ -260,6 +260,22 @@ public struct Footprint
     public float2 at(float2 uv) => lerp(low, high, uv);
 };
 
+public extension Eye
+{
+    /// The ray from the eye through a point on screen, in pixels from the box's middle.
+    public Ray ray(float2 pixel)
+    {
+        float3 d = normalize(float3(pixel, focal));
+        d = rotate3(d, float3(-pitch, 0.0, 0.0));
+        d = rotate3(d, float3(0.0, yaw, 0.0));
+        return Ray(position, d);
+    }
+
+    /// How far along the ray through `pixel` a point `ahead` units in front of the eye (a mesh draw's depth through
+    /// `m.seen(…, eye)`) is.
+    public float along(float2 pixel, float ahead) => ahead * length(float3(pixel, focal)) / focal;
+}
+
 public extension Camera
 {
     /// The ray from the eye through a point on screen, in pixels from the quad's centre.

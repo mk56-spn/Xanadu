@@ -3,11 +3,27 @@
 // big ones solid to walk into.
 
 [Cached] [Size(MostTrees)] List<float4> rocks;      // x, z, the ground under it, size (0: none)
+[Cached] Stored<uint> rocksPlanted;                // the world (its seed + 1) they were planted for
+Stored<uint> rocksMade;                            // the world the entities were made for
+
+/// A boulder on the ground: where its foot is, how big it is, and the cell it lies in (what its looks roll from).
+[Component]
+struct Boulder
+{
+    float3 foot;
+    float size;
+    uint cell;
+};
+
+/// The material rocks are: grey stone, lichen on top, dark and wet by the water.
+[Tag] struct Rocky {};
 
 [Pass(256, over: MostTrees)]
 void plantRocks(uint i)
 {
     rocks[i] = float4(0);
+    if (i == 0)
+        rocksPlanted = uint(max(worldSeed, 0)) + 1;
     if (trees[i].tall > 0)
         return;
     int2 c = int2(i % TreeSide, i / TreeSide);
@@ -33,62 +49,109 @@ void plantRocks(uint i)
     rocks[i] = float4(xz, alt, size);
 }
 
-uint rockShows()
+/// Every planted rock an entity, once the land is planted, and again when another world is: the old ones go first.
+[System(Init, over: MostTrees)]
+void makeRocks(uint i)
 {
-    float4 k = rocks[copy];
+    if (rocksPlanted == 0 || rocksMade == rocksPlanted)
+        return;
+    float4 k = rocks[i];
     if (k.w <= 0)
-        return 0;
-    return inView(float3(k.x, -k.z, k.y), k.w * 1.5, 1200 + k.w * 60) ? 1 : 0;
+        return;
+    Entity e = world.spawn();
+    world.set(e, Boulder(float3(k.x, -(k.z - k.w * 0.35), k.y), k.w, i));
+    world.tag<Lump>(e);
+    world.material<Rocky>(e);
 }
 
-[MeshDraw(26, 48, shade: rockLook, task: rockShows, copies: MostTrees)]
-MeshPart boulders(MeshPart m)
+[System(Init)]
+void unmakeRocks(Entity e, Boulder b)
 {
-    float4 k = rocks[copy];
-    uint q = min(m.thread, 25u);
-    float3 foot = float3(k.x, -(k.z - k.w * 0.35), k.y);
-    float3 flatten = float3(1.15, 0.7, 1.0) * k.w;
-    float3 p;
-    if (q == 0 || q == 25)
-        p = foot + float3(0, q == 0 ? -flatten.y : flatten.y, 0) * (0.85 + 0.3 * random(float2(copy, q)));
-    else
-    {
-        uint ring = (q - 1) / 8;
-        float a = float((q - 1) % 8) * (TAU / 8) + float(ring) * 0.4 + random(float2(copy, 1)) * TAU;
-        float v = float3(0.6, 0.0, -0.6)[ring];
-        float across = sqrt(1 - v * v) * (0.7 + 0.5 * random(float2(copy, q)));
-        p = foot + float3(cos(a) * across * flatten.x, -v * flatten.y, sin(a) * across * flatten.z);
-    }
-    m.seen(p, normalize(p - foot), eyeOn(boxSize));
-    uint t = min(m.thread, 47u), j = t % 8, j1 = (j + 1) % 8;
-    if (t < 8)
-        m.triangle = uint3(0, 1 + j1, 1 + j);
-    else if (t < 40)
-    {
-        uint ring = (t - 8) / 16, h = (t - 8) % 16, jj = h / 2, jn = (jj + 1) % 8;
-        uint a = 1 + ring * 8 + jj, b = 1 + ring * 8 + jn;
-        m.triangle = (h & 1) == 0 ? uint3(a, b, a + 8) : uint3(b, b + 8, a + 8);
-    }
-    else
-        m.triangle = uint3(25, 17 + j, 17 + j1);
-    return m;
+    if (rocksPlanted != 0 && rocksMade != rocksPlanted)
+        world.despawn(e);
 }
 
-GBuffer rockLook(ItemInput i)
+[System(Init, 1, over: 1)]
+void madeRocks(uint i) => rocksMade = rocksPlanted;
+
+/// A boulder's shape: a lumpy shell of flat facets, squat, half sunk.
+[Tag]
+struct Lump : IGeometry
 {
-    float3 w = i.world;
-    float3 n = facetNormal(w);
-    float4 k = rocks[copy];
+    static uint meshlets(Entity e) { return 1; }
+    static uint2 counts(Entity e, uint m) { return uint2(26, 48); }
+
+    static MeshVertex corner(Entity e, uint m, uint q)
+    {
+        Boulder b = world.get<Boulder>(e);
+        float3 flatten = float3(1.15, 0.7, 1.0) * b.size;
+        float3 p;
+        if (q == 0 || q == 25)
+            p = b.foot + float3(0, q == 0 ? -flatten.y : flatten.y, 0) * (0.85 + 0.3 * random(float2(b.cell, q)));
+        else
+        {
+            uint ring = (q - 1) / 8;
+            float a = float((q - 1) % 8) * (TAU / 8) + float(ring) * 0.4 + random(float2(b.cell, 1)) * TAU;
+            float v = float3(0.6, 0.0, -0.6)[ring];
+            float across = sqrt(1 - v * v) * (0.7 + 0.5 * random(float2(b.cell, q)));
+            p = b.foot + float3(cos(a) * across * flatten.x, -v * flatten.y, sin(a) * across * flatten.z);
+        }
+        MeshVertex v = {};
+        v.position = p;
+        v.normal = normalize(p - b.foot);
+        return v;
+    }
+
+    static uint3 triangle(Entity e, uint m, uint t)
+    {
+        uint j = t % 8, j1 = (j + 1) % 8;
+        if (t < 8)
+            return uint3(0, 1 + j1, 1 + j);
+        if (t < 40)
+        {
+            uint ring = (t - 8) / 16, h = (t - 8) % 16, jj = h / 2, jn = (jj + 1) % 8;
+            uint a = 1 + ring * 8 + jj, b = 1 + ring * 8 + jn;
+            return (h & 1) == 0 ? uint3(a, b, a + 8) : uint3(b, b + 8, a + 8);
+        }
+        return uint3(25, 17 + j, 17 + j1);
+    }
+
+    static bool covers(Entity e, uint m, float2 uv) { return true; }
+
+    static bool shows(Entity e)
+    {
+        Boulder b = world.get<Boulder>(e);
+        return inView(b.foot, b.size * 1.5, 1200 + b.size * 60);
+    }
+};
+
+[MeshDraw(shade: boulderSeen, counts: boulderCounts, copies: boulders)]
+MeshPart boulderDrawn(MeshPart m) => boulders.drawn(m, clusters, eyeOn(boxSize));
+uint2 boulderCounts() => boulders.counts(clusters);
+IdTexels boulderSeen(ItemInput i) => boulders.seen(i, clusters);
+
+/// Rock: the G-buffer at the pixels showing it.
+[Pixels]
+void rocky(ItemInput i, Canvas canvas)
+{
+    TilePixel t = tiles.pixel<Rocky>(canvas);
+    if (!t.inside)
+        return;
+    Seen s = seen().at(t.pixel, eyeOn(canvas.size), t.centred);
+    VisPoint p = s.on<Rocky>(clusters);
+    if (!p.found)
+        return;
+    Boulder b = world.get<Boulder>(p.entity);
+    float3 w = p.position;
+    float3 n = p.facet;
     float grain = noise.fbm(w / 9, 3);
-    float3 c = lerp(float3(0.2, 0.19, 0.17), float3(0.38, 0.36, 0.32), random(float2(copy, 7))) * (0.75 + 0.45 * grain);
+    float3 c = lerp(float3(0.2, 0.19, 0.17), float3(0.38, 0.36, 0.32), random(float2(b.cell, 7))) * (0.75 + 0.45 * grain);
     // Lichen and moss on the tops, wet and dark down by the water.
     c = lerp(c, float3(0.2, 0.24, 0.1), smoothstep(0.55, 0.85, -n.y) * smoothstep(0.45, 0.7, noise.perlin(w.xz / 6)) * 0.7);
     c *= 1 - 0.35 * (1 - smoothstep(-10, 40, fromRiver(w.xz)));
-    GBuffer g;
-    g.albedo = float4(c, 14);
-    g.normal = float4(normalize(n + (float3(noise.perlin(w / 4), 0, noise.perlin(w / 4 + 9)) - 0.5) * 0.3), 0);
-    g.world = float4(w, 1);
-    return g;
+    gAlbedo[t.pixel] = float4(c, 14);
+    gNormal[t.pixel] = float4(normalize(n + (float3(noise.perlin(w / 4), 0, noise.perlin(w / 4 + 9)) - 0.5) * 0.3), 0);
+    gWorld[t.pixel] = float4(w, 1);
 }
 
 /// Whether the box lo..hi touches a boulder big enough to stop you.

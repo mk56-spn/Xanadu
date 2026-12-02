@@ -67,7 +67,7 @@ GBuffer archLook(ItemInput i)
     Bridge br = bridges[copy / 3];
     float3 w = i.world;
     float3 n = normalize(i.normal);
-    Solid stone = solid(float3(br.at.x - 40, -br.deck, br.at.y - br.halfSpan), float3(br.at.x + 40, -waterAt(br.at.x), br.at.y + br.halfSpan), Ashlar, Drawn);
+    Solid stone = solid(float3(br.at.x - 40, -br.deck, br.at.y - br.halfSpan), float3(br.at.x + 40, -waterAt(br.at.x), br.at.y + br.halfSpan), Ashlar, Visible);
     Look l = lookOf(stone, w, n);
     // Damp and green low down, where the river splashes.
     float damp = 1 - smoothstep(0, 60, -w.y - waterAt(br.at.x));

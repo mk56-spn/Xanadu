@@ -65,8 +65,8 @@ float unsorted(uint u) => asfloat((u & 0x80000000u) != 0 ? u & 0x7FFFFFFFu : ~u)
 void lightTiles(ItemInput i, Canvas canvas)
 {
     bool inside = all(float2(group.pixel) < canvas.size);
-    float4 world = inside ? gWorld[group.pixel] : float4(0);
-    bool drawn = world.w > 0.5;
+    float4 place = inside ? gWorld[group.pixel] : float4(0);
+    bool drawn = place.w > 0.5;
 
     if (group.index < 3)
     {
@@ -79,8 +79,8 @@ void lightTiles(ItemInput i, Canvas canvas)
     if (drawn)
         for (uint a = 0; a < 3; a++)
         {
-            InterlockedMin(seenLow[a], sortable(world[a]));
-            InterlockedMax(seenHigh[a], sortable(world[a]));
+            InterlockedMin(seenLow[a], sortable(place[a]));
+            InterlockedMax(seenHigh[a], sortable(place[a]));
         }
     GroupMemoryBarrierWithGroupSync();
 
@@ -121,14 +121,14 @@ void lightTiles(ItemInput i, Canvas canvas)
 
     float4 albedo = gAlbedo[group.pixel];
     float3 n = normalize(gNormal[group.pixel].xyz);
-    float3 toEye = normalize(eyeOn(float2(1)).position - world.xyz);
+    float3 toEye = normalize(eyeOn(float2(1)).position - place.xyz);
     float3 surfaceColour = gbuffer == 3 ? float3(0.5) : albedo.rgb;
     float shininess = max(albedo.a, 1);
     float3 sum = float3(0);
     for (uint k = 0; k < listed; k++)
     {
         float4 l = listedAt[k];
-        float3 toLamp = l.xyz - world.xyz;
+        float3 toLamp = l.xyz - place.xyz;
         float near = dot(toLamp, toLamp);
         float reach = 1 - near / (l.w * l.w);
         if (reach <= 0)
@@ -228,17 +228,17 @@ float4 shadePointLightLook(ItemInput i, uint slot)
         return float4(0);
     Lamp l = lamps[lightId];
     uint2 at = group.pixel;
-    float4 world = gWorld[at];
-    if (l.radius <= 0.0 || world.w <= 0.5)
+    float4 place = gWorld[at];
+    if (l.radius <= 0.0 || place.w <= 0.5)
         return float4(0);
-    float3 toLamp = l.at - world.xyz;
+    float3 toLamp = l.at - place.xyz;
     float near = dot(toLamp, toLamp);
     float reach = 1.0 - near / (l.radius * l.radius);
     if (reach <= 0.0)
         return float4(0);
     float4 albedo = gAlbedo[at];
     float3 n = normalize(gNormal[at].xyz);
-    float3 toEye = normalize(eyeOn(float2(1)).position - world.xyz);
+    float3 toEye = normalize(eyeOn(float2(1)).position - place.xyz);
     float3 surfaceColour = gbuffer == 3 ? float3(0.5) : albedo.rgb;
     float3 toward = toLamp * rsqrt(max(near, 1.0));
     float diffuse = saturate(dot(n, toward));
