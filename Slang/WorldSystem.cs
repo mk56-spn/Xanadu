@@ -32,30 +32,36 @@ internal sealed record WorldSystem(string Name, int Index, string Group, string?
     public string BodyName => Name + "System";
 
     /// <summary>
-    /// The system's pass: one thread for each entity on <paramref name="list"/> (its query, as the last group's end filled
-    /// it), the body run on its components and what it writes put back.
+    /// The system's pass: one thread for each of the world's rows, the body run on those whose archetype it takes, on
+    /// their components in their columns, and what it writes put back in place.
     /// </summary>
-    public string Pass(string list, string owner)
+    public string Pass()
     {
         var code = new StringBuilder();
-        code.Append($"[Pass(over: {list})]\nvoid {Name}(uint k)\n{{\n    Entity entity = {list}[k];\n    uint index = entity.index;\n");
+        code.Append($"[Pass(over: world)]\nvoid {Name}(uint k)\n{{\n    uint2 row = world.row(k);\n");
+        code.Append($"    if (!({BuildQueries.Matches("row.y", Holds, Without)})) return;\n");
+        code.Append("    Entity entity = world.at(row.x);\n    uint local = world.local(row.y, k);\n");
         var arguments = new List<string>();
         foreach (WorldParam p in Params)
         {
+            if (p.Mode == WorldMode.Entity)
+            {
+                arguments.Add("entity");
+                continue;
+            }
+
+            code.Append($"    Ptr<{p.Type}> {p.Name}Column = world.column<{p.Type}>(row.y, {p.Type}.id());\n");
             switch (p.Mode)
             {
-                case WorldMode.Entity:
-                    arguments.Add("entity");
-                    break;
                 case WorldMode.In:
-                    arguments.Add($"{BuildWorld.Column(p.Type, owner)}[index]");
+                    arguments.Add($"{p.Name}Column[local]");
                     break;
                 case WorldMode.Out:
                     code.Append($"    {p.Type} {p.Name};\n");
                     arguments.Add(p.Name);
                     break;
                 default:
-                    code.Append($"    {p.Type} {p.Name} = {BuildWorld.Column(p.Type, owner)}[index];\n");
+                    code.Append($"    {p.Type} {p.Name} = {p.Name}Column[local];\n");
                     arguments.Add(p.Name);
                     break;
             }
@@ -63,7 +69,7 @@ internal sealed record WorldSystem(string Name, int Index, string Group, string?
 
         code.Append($"    {BodyName}({string.Join(", ", arguments)});\n");
         foreach (WorldParam p in Params.Where(p => p.Mode is WorldMode.Out or WorldMode.InOut))
-            code.Append($"    {BuildWorld.Column(p.Type, owner)}[index] = {p.Name};\n");
+            code.Append($"    {p.Name}Column[local] = {p.Name};\n");
         return code.Append("}\n\n").ToString();
     }
 }

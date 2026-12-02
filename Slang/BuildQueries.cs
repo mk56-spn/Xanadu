@@ -9,12 +9,11 @@ namespace Xanadu.Slang;
 /// A stack's queries over the world (xanadu.world): <c>[With(T)] [Without(T)] Query&lt;A, B&gt; name;</c> is a list of the
 /// live entities holding every component it names and the tags it asks for, filled again at each group's end, once the
 /// world's flush has run. A draw runs over it as over any list, <c>copies: name</c>, and reads each copy's entity,
-/// <c>world.get&lt;A&gt;(name[copy])</c>. Each system over entities runs over a query too, one of its own or one it
-/// shares with a system or declared query asking the same.
+/// <c>world.get&lt;A&gt;(name[copy])</c>. Systems need none: they run over the world's rows.
 /// </summary>
 /// <remarks>
 /// A group's end is the world's flush (shared: the host runs it once for every stack), then each stack's own
-/// <c>queriesCleared</c> and <c>queriesGathered</c> over the world's live list. A stack with queries and no groups fills
+/// <c>queriesCleared</c> and <c>queriesGathered</c> over the world's rows. A stack with queries and no groups fills
 /// them first thing in <c>graph()</c>.
 /// </remarks>
 public static partial class BuildQueries
@@ -23,7 +22,10 @@ public static partial class BuildQueries
     public const string Refresh = "queriesCleared(); queriesGathered(); ";
 
     /// <summary>The world's flush, the same in every stack: the host runs it once a group for all of them.</summary>
-    public const string Flush = "world.flush(); world.flushed(); world.gathered(); ";
+    public const string Flush = "world.flush(); world.counted(); world.laid(); world.carried(); world.flushed(); ";
+
+    /// <summary>The flush's passes, in order: how the host finds a group's end in a stack's nodes.</summary>
+    public static readonly string[] FlushPasses = ["world.flush", "world.counted", "world.laid", "world.carried", "world.flushed"];
 
     /// <summary>A group's end: the world's flush, then this stack's queries listed again.</summary>
     public static string GroupEnd(bool queried) => queried ? Flush + Refresh : Flush;
@@ -34,25 +36,21 @@ public static partial class BuildQueries
     [GeneratedRegex(@"\[\s*(?<kind>With|Without|Size)\s*\((?<args>[^)]*)\)\s*\]")]
     private static partial Regex Attribute();
 
-    private sealed record Query(string Name, string Size, string[] Holds, string[] Lacks)
-    {
-        public string Key => $"{string.Join(",", Holds.Order())}!{string.Join(",", Lacks.Order())}";
-    }
+    private sealed record Query(string Name, string Size, string[] Holds, string[] Lacks);
 
     /// <summary>Whether <paramref name="code"/> (comments blanked) declares a query.</summary>
     public static bool Declares(string code) => Declaration().IsMatch(code);
 
     /// <summary>
     /// <paramref name="text"/> with each query a <c>Gathered&lt;Entity&gt;</c> list in its place, and in
-    /// <paramref name="made"/> the lists of <paramref name="systems"/> and the two passes that fill them all, over the
-    /// world's live list. Each system's list is in <paramref name="lists"/>, by name.
+    /// <paramref name="made"/> the two passes that fill them all, over the world's rows.
     /// </summary>
-    internal static string Lower(string text, string[] components, string[] tags, string owner, IEnumerable<WorldSystem> systems,
-        out string made, out Dictionary<string, string> lists)
+    internal static string Lower(string text, string[] components, string[] tags, out string made)
     {
         made = "";
-        lists = [];
         List<Match> declared = [.. Declaration().Matches(BuildText.Blank(text)).Cast<Match>()];
+        if (declared.Count == 0)
+            return text;
         var queries = new List<Query>();
         var lowered = new StringBuilder(text);
         foreach (Match match in Enumerable.Reverse(declared))
@@ -62,38 +60,20 @@ public static partial class BuildQueries
             lowered.Remove(match.Index, match.Length).Insert(match.Index, $"[Size({query.Size})] Gathered<Entity> {query.Name};");
         }
 
-        var own = new StringBuilder();
-        string whole = BuildWorld.Size.ToString();
-        foreach (WorldSystem system in systems)
-        {
-            var asks = new Query(system.Name + "Query", whole, system.Holds, system.Without);
-            if (queries.Find(query => query.Key == asks.Key && query.Size == whole) is { } same)
-                asks = same;
-            else
-            {
-                queries.Add(asks);
-                own.Append($"[Size({whole})] Gathered<Entity> {asks.Name};\n");
-            }
-
-            lists[system.Name] = asks.Name;
-        }
-
-        if (queries.Count == 0)
-            return text;
         var cleared = new StringBuilder("[Pass(1, over: 1)]\nvoid queriesCleared(uint i)\n{\n");
         foreach (Query query in queries)
             cleared.Append($"    {query.Name}.clear();\n");
-        var gathered = new StringBuilder("[Pass(over: world)]\nvoid queriesGathered(uint k)\n{\n    uint index = world.living(k);\n    Entity entity = world.at(index);\n");
+        var gathered = new StringBuilder("[Pass(over: world)]\nvoid queriesGathered(uint k)\n{\n    uint2 row = world.row(k);\n    Entity entity = world.at(row.x);\n");
         foreach (Query query in queries)
-        {
-            IEnumerable<string> tests = query.Holds.Select(type => $"{BuildWorld.Stamps(type, owner)}[index] == entity.generation")
-                .Concat(query.Lacks.Select(type => $"{BuildWorld.Stamps(type, owner)}[index] != entity.generation"));
-            gathered.Append($"    if ({string.Join(" && ", tests)}) {query.Name}.add(entity);\n");
-        }
-
-        made = $"{own}{cleared}}}\n\n{gathered}}}\n\n";
+            gathered.Append($"    if ({Matches("row.y", query.Holds, query.Lacks)}) {query.Name}.add(entity);\n");
+        made = $"{cleared}}}\n\n{gathered}}}\n\n";
         return lowered.ToString();
     }
+
+    /// <summary>The test that archetype <paramref name="archetype"/> holds every kind of <paramref name="holds"/> and none of <paramref name="lacks"/>.</summary>
+    internal static string Matches(string archetype, IEnumerable<string> holds, IEnumerable<string> lacks) =>
+        string.Join(" && ", holds.Select(kind => $"world.holds({archetype}, {kind}.id())")
+            .Concat(lacks.Select(kind => $"!world.holds({archetype}, {kind}.id())")));
 
     private static Query Read(Match match, string[] components, string[] tags)
     {

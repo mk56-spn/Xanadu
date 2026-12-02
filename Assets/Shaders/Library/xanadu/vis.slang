@@ -109,11 +109,6 @@ public static const uint NONE = 0xFFFFFFFFu;
 
 uint picked(uint kind, bool holds, uint i) => kind == NONE && holds ? i : kind;
 
-void unstamped(List<uint> stamps, Entity e)
-{
-    if (stamps[e.index] == e.generation)
-        stamps[e.index] = 0;
-}
 
 /// The stack's kinds, as it exports them.
 public extern struct Geometries : IGeometries;
@@ -331,7 +326,7 @@ public extension Seen
             return p;
         uint packed = makers.index(id);
         Cluster c = clusters.at(packed >> 7);
-        if (M.stamps()[c.entity.index] != c.entity.generation)
+        if (!WorldReach.get().tagged<M>(c.entity))
             return p;
         p.found = true;
         p.entity = c.entity;
@@ -362,7 +357,7 @@ public namespace vis
         {
             uint kind = NONE;
             uint i = 0;
-            expand (kind = picked(kind, (each G).stamps()[e.index] == e.generation, i++));
+            expand (kind = picked(kind, WorldReach.get().tagged<each G>(e), i++));
             return kind;
         }
 
@@ -392,7 +387,7 @@ public namespace vis
         {
             uint slot = NONE;
             uint i = 0;
-            expand (slot = picked(slot, (each M).stamps()[e.index] == e.generation, i++));
+            expand (slot = picked(slot, WorldReach.get().tagged<each M>(e), i++));
             return slot;
         }
 
@@ -400,7 +395,7 @@ public namespace vis
         {
             uint slot = NONE;
             uint i = 0;
-            expand (slot = picked(slot, T.stamps() == (each M).stamps(), i++));
+            expand (slot = picked(slot, T.id() == (each M).id(), i++));
             return slot;
         }
 
@@ -408,8 +403,9 @@ public namespace vis
         {
             if (e.isNone)
                 return;
-            expand (unstamped((each M).stamps(), e));
-            T.stamps()[e.index] = e.generation;
+            World w = WorldReach.get();
+            expand (w.untag<each M>(e));
+            w.tag<T>(e);
         }
     };
 
@@ -439,12 +435,16 @@ public namespace vis
     [Pass(1, over: 1)]
     public void emptied<G : IGeometry>(uint i, Drawn<G> d) => d.clusters.clear();
 
-    /// Each live entity of kind G, its meshlets into the frame's clusters and onto the kind's list.
-    [Pass(over: w.n)]
-    public void listed<G : IGeometry>(uint i, Drawn<G> d, World w, Clusters s)
+    /// Each entity of kind G, its meshlets into the frame's clusters and onto the kind's list: a thread a
+    /// row of the world, the rows of archetypes without G left at once.
+    [Pass(over: w)]
+    public void listed<G : IGeometry>(uint k, Drawn<G> d, World w, Clusters s)
     {
-        Entity e = w.at(i);
-        if ((e.generation & 1u) == 0 || G.stamps()[i] != e.generation || !G.shows(e))
+        uint2 row = w.row(k);
+        if (!w.holds(row.y, G.id()))
+            return;
+        Entity e = w.at(row.x);
+        if (!G.shows(e))
             return;
         uint kind = Geometries.kindOf(e);
         uint meshlets = G.meshlets(e);

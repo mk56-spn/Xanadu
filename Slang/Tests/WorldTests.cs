@@ -4,7 +4,7 @@ using NUnit.Framework;
 
 namespace Xanadu.Slang.Tests;
 
-/// <summary>The GPU world (xanadu.world, <see cref="BuildWorld"/>): components and tags as shared columns, systems as passes, groups as the schedule's head.</summary>
+/// <summary>The GPU world (xanadu.world, <see cref="BuildWorld"/>): an archetype store of a few shared lists, components and tags as numbered kinds, systems as passes over its rows, groups as the schedule's head.</summary>
 [TestFixture]
 public sealed class WorldTests
 {
@@ -34,20 +34,29 @@ public sealed class WorldTests
         CompiledShader compiled = SlangShaders.CompileEffectBody("fountain", ShaderStack.Compose(folder, ShaderStack.Read(folder)));
         StackBuild build = compiled.Build!.Shape;
 
-        Assert.That(build.Buffers.Single(b => b.Name == BuildWorld.Column("Particle", "fountain")).Shared, Is.True);
         Assert.That(build.Buffers.Single(b => b.Name == "world_generations").Shared, Is.True);
-        Assert.That(build.Buffers.Single(b => b.Name == BuildWorld.Stamps("Fountain", "fountain")).Shared, Is.True);
+        Assert.That(build.Buffers.Single(b => b.Name == "world_heapA").Shared, Is.True);
         Assert.That(build.Buffers.Single(b => b.Name == "shown_items").Shared, Is.False, "the draw's list is the stack's own");
     }
 
     [Test]
-    public void ParticlesCompileOnTheWorld()
+    public void TheWorldIsTheSameListsWhateverItsKinds()
     {
         string folder = Path.Combine(Path.GetDirectoryName(ShippedLibrary.Path)!, "Lab/particles");
         StackBuild build = SlangShaders.CompileEffectBody("particles", ShaderStack.Compose(folder, ShaderStack.Read(folder))).Build!.Shape;
+        string fountain = Path.Combine(Path.GetDirectoryName(ShippedLibrary.Path)!, "Lab/fountain");
+        StackBuild other = SlangShaders.CompileEffectBody("fountain", ShaderStack.Compose(fountain, ShaderStack.Read(fountain))).Build!.Shape;
 
-        Assert.That(build.Buffers.Where(b => b.Shared).Select(b => b.Name),
-            Does.Contain(BuildWorld.Column("Particle", "particles")).And.Contain(BuildWorld.Column("Trail", "particles")).And.Contain(BuildWorld.Column("Death", "particles")));
+        Assert.That(build.Buffers.Where(b => b.Shared).Select(b => b.Name), Is.EquivalentTo(other.Buffers.Where(b => b.Shared).Select(b => b.Name)));
+        Assert.That(build.Buffers.Count(b => b.Name.StartsWith("world_")), Is.LessThan(20));
+    }
+
+    [Test]
+    public void KindsAreNumberedByStackAndName()
+    {
+        Assert.That(BuildWorld.Id("Particle", "Lab/fountain"), Is.EqualTo(BuildWorld.Id("Particle", "Lab/fountain")));
+        Assert.That(BuildWorld.Id("Particle", "Lab/fountain"), Is.Not.EqualTo(BuildWorld.Id("Particle", "Lab/particles")));
+        Assert.That(BuildWorld.Lower(Head + "void graph() { }"), Does.Contain($"extension Spot : IComponent {{ static uint id() {{ return {BuildWorld.Id("Spot")}u; }} }}"));
     }
 
     [Test]
@@ -70,11 +79,12 @@ public sealed class WorldTests
             [System] void move(Speed s, inout Spot p) { }
             """);
 
-        string end = BuildQueries.GroupEnd(true);
+        string end = BuildQueries.GroupEnd(false);
         Assert.That(Schedule(lowered), Does.Contain($"steer(); {end}move(); {end}"));
         Assert.That(lowered, Does.Contain("void moveSystem(Speed s, inout Spot p)"));
-        Assert.That(lowered, Does.Contain("[Pass(over: moveQuery)]\nvoid move(uint k)"));
-        Assert.That(lowered, Does.Contain($"if ({BuildWorld.Stamps("Speed")}[index] == entity.generation && {BuildWorld.Stamps("Spot")}[index] == entity.generation) moveQuery.add(entity);"));
+        Assert.That(lowered, Does.Contain("[Pass(over: world)]\nvoid move(uint k)"));
+        Assert.That(lowered, Does.Contain("if (!(world.holds(row.y, Speed.id()) && world.holds(row.y, Spot.id()))) return;"));
+        Assert.That(lowered, Does.Contain("pColumn[local] = p;"));
     }
 
     [Test]
@@ -111,7 +121,7 @@ public sealed class WorldTests
             """);
 
         Assert.That(lowered, Does.Contain("[Pass(1, over: 1)]"));
-        Assert.That(lowered, Does.Contain($"if ({BuildWorld.Stamps("Spot")}[index] == entity.generation && {BuildWorld.Stamps("Hot")}[index] == entity.generation && {BuildWorld.Stamps("Speed")}[index] != entity.generation) glowQuery.add(entity);"));
+        Assert.That(lowered, Does.Contain("if (!(world.holds(row.y, Spot.id()) && world.holds(row.y, Hot.id()) && !world.holds(row.y, Speed.id()))) return;"));
         Assert.That(Schedule(lowered), Does.Contain("plan(); glow();"));
     }
 
@@ -129,7 +139,7 @@ public sealed class WorldTests
             void graph() { }
             """;
         string lowered = BuildWorld.Lower("Lab/test", source, out GraphGroup[] groups);
-        string end = BuildQueries.GroupEnd(true);
+        string end = BuildQueries.GroupEnd(false);
 
         Assert.That(Schedule(lowered), Does.Contain($"steer(); {end}think(); {end}move(); {end}glow(); {end}"));
         Assert.That(groups.Select(g => (g.Name, g.Own, g.Gap)), Is.EqualTo(new[] { ("Early", true, 1), ("Plan", true, 1), ("Sim", false, 2), ("Late", true, 6) }));
@@ -162,7 +172,7 @@ public sealed class WorldTests
             void graph() { }
             """);
 
-        Assert.That(Schedule(lowered), Does.Contain($"{{ build(); move(); {BuildQueries.GroupEnd(true)}"));
+        Assert.That(Schedule(lowered), Does.Contain($"{{ build(); move(); {BuildQueries.GroupEnd(false)}"));
         Assert.That(lowered, Does.Not.Contain("void grow"));
     }
 
@@ -188,24 +198,20 @@ public sealed class WorldTests
 
         Assert.That(lowered, Does.Contain("Gathered<Entity> warm;"));
         Assert.That(Schedule(lowered), Does.Contain("move(); " + BuildQueries.GroupEnd(true)));
-        Assert.That(lowered, Does.Contain($"if ({BuildWorld.Stamps("Spot")}[index] == entity.generation && {BuildWorld.Stamps("Hot")}[index] == entity.generation && {BuildWorld.Stamps("Speed")}[index] != entity.generation) warm.add(entity);"));
+        Assert.That(lowered, Does.Contain("if (world.holds(row.y, Spot.id()) && world.holds(row.y, Hot.id()) && !world.holds(row.y, Speed.id())) warm.add(entity);"));
     }
 
     [Test]
-    public void SystemsAskingTheSameShareAList()
+    public void SystemsNeedNoListsOfTheirOwn()
     {
         string lowered = Lowered("""
-            Query<Spot> spots;
             [System] void move(inout Spot p) { }
-            [System(Geometry)] void glow(Entity e, Spot p) { }
             [System(Geometry)] [With(Hot)] void heat(Spot p) { }
             void graph() { }
             """);
 
-        Assert.That(lowered, Does.Contain("[Pass(over: spots)]\nvoid move(uint k)"));
-        Assert.That(lowered, Does.Contain("[Pass(over: spots)]\nvoid glow(uint k)"));
-        Assert.That(lowered, Does.Contain("[Pass(over: heatQuery)]\nvoid heat(uint k)"));
-        Assert.That(lowered, Does.Not.Contain("moveQuery"));
+        Assert.That(lowered, Does.Not.Contain("Gathered<Entity>"));
+        Assert.That(lowered, Does.Not.Contain("queriesGathered"));
     }
 
     [Test]

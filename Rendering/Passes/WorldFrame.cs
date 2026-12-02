@@ -31,7 +31,7 @@ internal sealed class PreludeRun
 /// </summary>
 internal sealed class WorldFrame
 {
-    private const string Flush = "world.flush", Flushed = "world.flushed", Gathered = "world.gathered";
+    private static readonly string[] FlushPasses = BuildQueries.FlushPasses;
     private const string Cleared = "queriesCleared", Refilled = "queriesGathered";
 
     /// <summary>One stack's part of a group: its systems' nodes, from Start to the world's flush at Flush.</summary>
@@ -70,7 +70,7 @@ internal sealed class WorldFrame
             for (int m = k; m < end; m++)
                 for (int n = _segments[m].Start; n < _segments[m].Flush; n++)
                     _order.Add((_segments[m].Run, n));
-            for (int n = _segments[k].Flush; n < _segments[k].Flush + 3; n++)
+            for (int n = _segments[k].Flush; n < _segments[k].Flush + FlushPasses.Length; n++)
                 _order.Add((_segments[k].Run, n));
             foreach ((PreludeRun run, int node) in _refills)
             {
@@ -95,16 +95,16 @@ internal sealed class WorldFrame
         for (int g = 0; g < groups.Length; g++)
         {
             int start = n;
-            while (n < run.Nodes.Count && Name(run, build, n) != Flush)
+            while (n < run.Nodes.Count && Name(run, build, n) != FlushPasses[0])
                 n++;
-            if (n + 2 >= run.Nodes.Count || Name(run, build, n + 1) != Flushed || Name(run, build, n + 2) != Gathered)
+            if (!Flushes(run, build, n))
             {
                 _segments.RemoveRange(had, _segments.Count - had);
                 return;
             }
 
             _segments.Add(new Segment(run, index, g, groups[g].Gap, groups[g].Own, start, n));
-            n += 3;
+            n += FlushPasses.Length;
             if (n + 1 < run.Nodes.Count && Name(run, build, n) == Cleared && Name(run, build, n + 1) == Refilled)
             {
                 refill = n;
@@ -115,6 +115,17 @@ internal sealed class WorldFrame
         run.From = n;
         if (refill >= 0)
             _refills.Add((run, refill));
+    }
+
+    /// <summary>Whether the run's nodes from <paramref name="n"/> are the world's flush, every pass of it in order.</summary>
+    private static bool Flushes(PreludeRun run, CompiledBuild build, int n)
+    {
+        if (n + FlushPasses.Length > run.Nodes.Count)
+            return false;
+        for (int k = 0; k < FlushPasses.Length; k++)
+            if (Name(run, build, n + k) != FlushPasses[k])
+                return false;
+        return true;
     }
 
     private static string? Name(PreludeRun run, CompiledBuild build, int n) =>

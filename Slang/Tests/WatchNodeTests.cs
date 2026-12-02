@@ -86,14 +86,12 @@ public sealed class WatchNodeTests
     public void WatchingParticlesWorldAndBookCompiles()
     {
         string folder = Path.Combine(Path.GetDirectoryName(ShippedLibrary.Path)!, "Lab/particles");
-        string source = WatchNodes.Ask(ShaderStack.Compose(folder, ShaderStack.Read(folder)), ["world_particles_Particle", "book"], null);
+        string source = WatchNodes.Ask(ShaderStack.Compose(folder, ShaderStack.Read(folder)), ["world_rows", "book"], null);
         CompiledShader compiled = SlangShaders.CompileEffectBody("particles", source);
         StackBuild build = compiled.Build!.Shape;
 
-        Assert.That(build.Buffers.Single(b => b.Name == WatchNodes.OutPrefix + "world_particles_Particle").Reported, Is.True);
+        Assert.That(build.Buffers.Single(b => b.Name == WatchNodes.OutPrefix + "world_rows").Reported, Is.True);
         Assert.That(build.Buffers.Single(b => b.Name == WatchNodes.OutPrefix + "book").Reported, Is.True);
-        Assert.That(compiled.BufferLayouts.TryGetValue("world_particles_Particle", out BufferLayout? layout), Is.True);
-        Assert.That(layout!.Fields.Select(f => f.Name), Does.Contain("position").And.Contain("velocity").And.Contain("emitter"));
     }
 
     [Test]

@@ -147,8 +147,9 @@ public sealed class BlockTests
         List<BuildBuffer> buffers = [.. build.Buffers];
 
         Assert.That(buffers.Select(buffer => buffer.Name), Is.EqualTo(new[]
-            { "w_generations", "w_places_given", "w_places_tally", "w_born", "w_died", "w_tally", "w_live_items", "w_live_tally", "spare_given", "spare_tally" }));
-        Assert.That(buffers.Single(buffer => buffer.Name == "w_born").Type, Is.EqualTo("Entity"));
+            { "w_generations", "w_places_given", "w_places_tally", "w_homes", "w_rows", "w_archetypes", "w_hashes", "w_fills", "w_heapA", "w_heapB",
+              "w_heads", "w_moving", "w_commands", "w_payload", "w_tally", "w_live", "spare_given", "spare_tally" }));
+        Assert.That(buffers.Single(buffer => buffer.Name == "w_commands").Type, Is.EqualTo("WorldCommand"));
         Assert.That(buffers.Single(buffer => buffer.Name == "w_places_given"), Has.Property("Type").EqualTo("uint").And.Property("Count").EqualTo(256));
         Assert.That(buffers.Single(buffer => buffer.Name == "spare_given").Count, Is.EqualTo(32));
         Assert.That(buffers.Where(buffer => buffer.Name.StartsWith("w_", System.StringComparison.Ordinal)).All(buffer => buffer.Bundle == "w"), Is.True);

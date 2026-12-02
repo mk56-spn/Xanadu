@@ -6,18 +6,18 @@ using System.Text.RegularExpressions;
 namespace Xanadu.Slang;
 
 /// <summary>
-/// The one GPU world (Docs/gpu-ecs-plan.md, xanadu.world): a stack's <c>[Component]</c> and <c>[Tag]</c> structs become
-/// <c>[Shared]</c> columns of the world, its <c>[System]</c>s passes over the world's entities, and its groups the head of
-/// <c>graph()</c>. A stack with <c>[Rows]</c> keeps its own systems (<see cref="BuildSystems"/>) and is left alone.
+/// The one GPU world (Docs/gpu-ecs-plan.md, xanadu.world), an archetype store: a stack's <c>[Component]</c> and
+/// <c>[Tag]</c> structs become kinds of the world (a number each), its <c>[System]</c>s passes over the world's rows, and
+/// its groups the head of <c>graph()</c>. The world is the same few <c>[Shared]</c> lists whatever the kinds. A stack with <c>[Rows]</c> keeps its own systems (<see cref="BuildSystems"/>) and is left alone.
 /// </summary>
 /// <remarks>
 /// <list type="bullet">
-/// <item><c>[Component] struct T { … };</c>: a column <c>world_T</c> and its stamps <c>world_T_stamps</c>, and
-/// <c>T : IComponent</c>, so <c>world.get&lt;T&gt;(e)</c> and friends reach them.</item>
-/// <item><c>[Tag] struct T {};</c>: stamps <c>world_T_stamps</c> and <c>T : ITag</c>.</item>
-/// <item><c>[System(Group)] [With(T)] [Without(T)] void name(Entity e, in|out|inout T t, …)</c>: a pass over its query (the
-/// entities holding every component it names and the tags it asks for, as the last group's end listed them, sized on the
-/// GPU), running the body on each (<see cref="WorldSystem"/>).</item>
+/// <item><c>[Component] struct T { … };</c>: <c>T : IComponent</c> with its number (<see cref="Id"/>), so
+/// <c>world.get&lt;T&gt;(e)</c> and friends find its column in an entity's archetype.</item>
+/// <item><c>[Tag] struct T {};</c>: <c>T : ITag</c> with its number.</item>
+/// <item><c>[System(Group)] [With(T)] [Without(T)] void name(Entity e, in|out|inout T t, …)</c>: a pass over the world's
+/// rows (sized on the GPU), running the body on each whose archetype holds every component it names and the tags it asks
+/// for, and none it turns away (<see cref="WorldSystem"/>).</item>
 /// <item><c>[System(Group, threads, over: n)] void name(uint i)</c>: a plain pass in the group, for what runs over no
 /// entity (births, a frame's plan).</item>
 /// <item>The groups are the library's (<c>[Group]</c> in xanadu.world), then the stack's own, in order. Within one, the
@@ -122,29 +122,20 @@ public static partial class BuildWorld
                 lowered.Remove(attrs.Index, attrs.Length).Insert(attrs.Index, Padded($"[Pass({system.PassArgs})]", attrs.Value));
         }
 
-        bool queried = BuildQueries.Declares(code) || read.Any(system => system.OverEntities);
+        bool queried = BuildQueries.Declares(code);
         string text = WithSchedule(lowered.ToString(), BuildText.Blank(lowered.ToString()), read, arranged, queried, out ran);
-        var generated = new StringBuilder(BuildQueries.Lower(text, components, tags, owner, read.Where(system => system.OverEntities),
-            out string queries, out Dictionary<string, string> lists));
+        var generated = new StringBuilder(BuildQueries.Lower(text, components, tags, out string queries));
         generated.Append($"\n#line 1 \"{Label}\"\n");
         generated.Append($"[Shared] [Size({Size})] World world;\n");
+        generated.Append("World worldReached() { return world.itself(); }\nexport struct WorldReach : IWorldReach { static World get() { return worldReached(); } }\n");
         foreach (string component in components)
-        {
-            generated.Append($"[Shared] [Size({Size})] List<{component}> {Column(component, owner)};\n");
-            generated.Append($"[Shared] [Size({Size})] List<uint> {Stamps(component, owner)};\n");
-            generated.Append($"extension {component} : IComponent\n{{\n    static List<{component}> column() {{ return {Column(component, owner)}; }}\n");
-            generated.Append($"    static List<uint> stamps() {{ return {Stamps(component, owner)}; }}\n}}\n");
-        }
-
+            generated.Append($"extension {component} : IComponent {{ static uint id() {{ return {Id(component, owner)}u; }} }}\n");
         foreach (string tag in tags)
-        {
-            generated.Append($"[Shared] [Size({Size})] List<uint> {Stamps(tag, owner)};\n");
-            generated.Append($"extension {tag} : ITag\n{{\n    static List<uint> stamps() {{ return {Stamps(tag, owner)}; }}\n}}\n");
-        }
+            generated.Append($"extension {tag} : ITag {{ static uint id() {{ return {Id(tag, owner)}u; }} }}\n");
 
         generated.Append(queries);
         foreach (WorldSystem system in read.Where(system => system.OverEntities))
-            generated.Append(system.Pass(lists[system.Name], owner));
+            generated.Append(system.Pass());
         return generated.ToString();
     }
 
@@ -164,11 +155,17 @@ public static partial class BuildWorld
         }
     }
 
-    /// <summary>The column holding <paramref name="component"/> of stack <paramref name="owner"/>.</summary>
-    public static string Column(string component, string owner = "") => $"world_{Owner(owner)}{component}";
-
-    /// <summary>The stamps of <paramref name="component"/> or tag: the generation each place's holds it for.</summary>
-    public static string Stamps(string marked, string owner = "") => $"world_{Owner(owner)}{marked}_stamps";
+    /// <summary>
+    /// The number of <paramref name="kind"/> (a component or tag) of stack <paramref name="owner"/>: a hash of both, so two
+    /// stacks' <c>Particle</c>s are two kinds and every stack names one kind the same, never 0.
+    /// </summary>
+    public static uint Id(string kind, string owner = "")
+    {
+        uint hash = 2166136261u;
+        foreach (char c in Owner(owner) + kind)
+            hash = (hash ^ c) * 16777619u;
+        return hash == 0 ? 1u : hash;
+    }
 
     /// <summary>A stack's name as it starts its columns' names: <c>Lab/fountain</c> is <c>Lab_fountain_</c>.</summary>
     private static string Owner(string owner) =>

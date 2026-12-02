@@ -333,7 +333,7 @@ public sealed partial class StackBuild
             && pass.Blocks.SequenceEqual(lending.Blocks));
         if (at >= 0)
             return at;
-        _passes.Add(declared with { Library = library, Bound = lending.Buffers, Blocks = lending.Blocks, Start = site, End = site });
+        _passes.Add(BuildArguments.OverLent(declared with { Library = library, Bound = lending.Buffers, Blocks = lending.Blocks, Start = site, End = site }, lending, Buffers));
         return _passes.Count - 1;
     }
 

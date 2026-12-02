@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Xanadu.Slang;
 
@@ -69,5 +70,19 @@ internal static class BuildArguments
         if (numbers.Count + buffers.Count + blocks.Count + passes.Count != parameters.Length)
             throw new BuildProblem(index, BuildCallChecks.Takes(called, parameters));
         return new BuildLending([.. numbers], [.. buffers], [.. blocks], [.. passes]);
+    }
+
+    /// <summary>
+    /// <paramref name="pass"/> as lent: when it runs over a block it takes (<c>over: w</c>), a thread for each that
+    /// block's <c>[Copies]</c> part counts, sized on the GPU.
+    /// </summary>
+    public static BuildPass OverLent(BuildPass pass, BuildLending lending, IReadOnlyList<BuildBuffer> buffers)
+    {
+        string[] blocks = [.. pass.Parameters.Where(parameter => parameter.Block is not null).Select(parameter => parameter.Name)];
+        if (pass.OverName is not { } over || System.Array.IndexOf(blocks, over) is not (>= 0 and var k))
+            return pass;
+        return lending.Blocks[k].CountIn is { } count
+            ? pass with { Over = null, OverBuffer = buffers.ToList().FindIndex(buffer => buffer.Name == count) }
+            : throw new BuildProblem(pass.Start, $"{pass.Name} runs over {over}, a {lending.Blocks[k].Type}, which has no count to size by.");
     }
 }
