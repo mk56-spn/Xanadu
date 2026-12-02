@@ -26,7 +26,7 @@
 485 Slang/SlangCompletions.Library.cs
 443 Slang/SlangLint.Cost.cs
 502 Slang/SlangLint.cs
-617 Slang/SlangShaders.cs
+612 Slang/SlangShaders.cs
 993 Slang/Tests/SlangEditorLanguageTests.cs
 604 Tests/VisualTests/Harness/VisualTestMain.cs
 436 Tools/Animator/AnimatorTool.cs

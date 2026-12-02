@@ -52,7 +52,7 @@ public sealed record BlockType(string Name, StackLibrary Library, string[] Sizes
 /// <summary>Reads blocks out of a library module, prepares them for Slang, and lays one out where a stack declares it.</summary>
 internal static partial class BuildBlocks
 {
-    [GeneratedRegex(@"\[\s*Block\s*(?:\((?<sizes>[^\]]*)\))?\s*\]\s*(?:public\s+)?struct\s+(?<name>\w+)\s*(?:<\s*(?<generic>\w+)\s*>)?\s*\{")]
+    [GeneratedRegex(@"\[\s*Block\s*(?:\((?<sizes>[^\]]*)\))?\s*\]\s*(?:public\s+)?struct\s+(?<name>\w+)\s*(?:<\s*(?<generic>\w+)\s*(?::\s*[\w.]+\s*)?>)?\s*\{")]
     public static partial Regex BlockDeclaration();
 
     [GeneratedRegex(@"^(?<attributes>(?:\[\s*\w+\s*(?:\([^\]]*\))?\s*\]\s*)*)(?:public\s+)?(?<kind>List|Stored|uint|[A-Z]\w*)\b\s*(?:<\s*(?<type>[\w:.]+)\s*>)?\s*(?<call>\((?<sizes>[^()]*)\))?\s*(?<names>\w+(?:\s*,\s*\w+)*)\s*$", RegexOptions.Singleline)]

@@ -403,3 +403,28 @@ The draft wipes `Games/world` and `Games/arena` and proves the model on a new RT
    groups in `xanadu.world`, a stack's own placed with `[Group(after: X)]` / `[Group(before: X)]`. The host merges
    every open stack's groups and runs each library group once for all of them, with one flush. `graph()` no longer
    calls groups; work that has to sit between groups is a schedule system (`[System(Collide)] void grow() { … }`).
+
+### 7.14 Phase 2 progress (2026-12-02)
+
+Slice 1 is built: `xanadu.vis` (library) and `Lab/vis` (2 geometry kinds × 2 materials, the leaf masked).
+
+- **Geometry kinds are tags with pure functions** (`IGeometry`: `meshlets`, `counts`, `corner`, `triangle`, `covers`).
+  The raster and the materials call the same functions; nothing rides from raster to material but the id.
+- **Which kinds a stack draws is a link-time type.** The library declares `extern struct Geometries : IGeometries`;
+  the stack exports `struct Geometries : IGeometries = vis.Kinds<Slab, Leaf>;` (a variadic generic that dispatches by
+  kind number). The compiler's only part is lifting `export` lines out of the stack's namespace; it never names a vis
+  type (§7.2).
+- **Clusters:** `Clusters` (every kind's `(entity, meshlet, kind)` for the frame) and `Drawn<G>` (the ones kind G draws,
+  its mesh draw's copies). The id is `makers.cluster(index, triangle)`: `CLUSTER << 30 | index << 7 | triangle`.
+- **Raster:** one mesh draw per kind, placed in perspective through the orbit camera (`m.seen(world, normal, camera)`,
+  new beside the Eye form, so depth tests per pixel), its shade discarding where `covers` says no.
+- **Materials are `[Pixels]` passes** over the whole image: `VisPoint p = seen().at(…).on<Stone>(clusters);` rebuilds
+  the triangle through `Geometries` and meets the pixel's ray with it (`crossing`, shared with `Seen.onMesh`).
+
+Not yet, in the order they'd come:
+
+1. **Tile classify.** Needs an indirect `[Pixels]` (or draw) over a tile list, which the graph lacks; today every
+   material pass walks every pixel and returns early.
+2. **Exactly one material tag**, checked. Nothing stops an entity carrying both or neither.
+3. **Listing in the Geometry group** instead of `graph()` (`listed` is a library pass today, generic over the kind).
+4. **Init after a hot reload** spawns the lab's entities again (the world outlives the stack).

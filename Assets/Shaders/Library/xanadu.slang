@@ -15,7 +15,8 @@
 // Material, Lighting, Surface, Visibility, Seen, makers and IShadows (light),
 // a particle system's shapes, moves and looks under particles. (particles), Field (field: a grid that fades and spreads, a block), and for BUILD bricks, GPU sorts and
 // prefix sums under sort. (sort) and a BVH rebuilt every frame, with its walk, under bvh. (bvh).
-// the one GPU world: Entity, World, [Component], [Tag] and the groups systems run in (world),
+// the one GPU world: Entity, World, [Component], [Tag] and the groups systems run in (world), and its entities drawn
+// through one visibility buffer: IGeometry, Kinds, Clusters, Drawn, VisPoint (vis),
 // Nothing here knows the game: its play state and chart are `import rhythm;`.
 module xanadu;
 
@@ -58,3 +59,4 @@ __exported import xanadu.field;
 __exported import xanadu.sort;
 __exported import xanadu.bvh;
 __exported import xanadu.probe;
+__exported import xanadu.vis;

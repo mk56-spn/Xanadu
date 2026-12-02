@@ -167,7 +167,7 @@ static const uint POOL_PAGE = mesh.PAGE;
 
 public namespace makers
 {
-    public static const uint NONE = 0, SDF = 1, MESH = 2;
+    public static const uint NONE = 0, SDF = 1, MESH = 2, CLUSTER = 3;
 
     /// A recorded scene's object (scene.Object, counted from 0).
     public uint sdf(uint object) => (SDF << 30) | object;
@@ -175,7 +175,10 @@ public namespace makers
     /// A mesh pool's triangle: its page (a pool draw's `copy`) and its number there (`drawnTriangle`).
     public uint mesh(uint page, uint triangle) => (MESH << 30) | (page * POOL_PAGE + triangle);
 
-    /// Which maker an id is: NONE, SDF or MESH.
+    /// A world entity's triangle (xanadu.vis): its cluster in the frame's Clusters and its number there.
+    public uint cluster(uint index, uint triangle) => (CLUSTER << 30) | (index << 7) | triangle;
+
+    /// Which maker an id is: NONE, SDF, MESH or CLUSTER.
     public uint kind(uint id) => id >> 30;
 
     /// Which of the maker's things it is.
@@ -210,6 +213,20 @@ public struct MeshPoint
     public float2 uv;
 };
 
+/// Where `ray` crosses the triangle a, b, c: the weights of b and c (a's is what's left), clamped onto it.
+public float2 crossing(Ray ray, float3 a, float3 b, float3 c)
+{
+    // Möller-Trumbore: where the ray crosses the triangle's plane, in its two edges.
+    float3 e1 = b - a, e2 = c - a;
+    float3 q = cross(ray.direction, e2);
+    float det = dot(e1, q);
+    float3 from = ray.origin - a;
+    float inv = abs(det) > 1e-12 ? 1.0 / det : 0.0;
+    float u = saturate(dot(from, q) * inv);
+    float v = saturate(dot(ray.direction, cross(from, e1)) * inv);
+    return float2(u, v);
+}
+
 public extension Seen
 {
     /// The pool triangle this pixel shows (a makers.mesh id), placed by `placed` as its draw
@@ -222,16 +239,8 @@ public extension Seen
         MeshVertex a = pool.corners[base + (packed & 0xFFu)];
         MeshVertex b = pool.corners[base + ((packed >> 8) & 0xFFu)];
         MeshVertex c = pool.corners[base + ((packed >> 16) & 0xFFu)];
-        float3 pa = placed.toWorld(a.position), pb = placed.toWorld(b.position), pc = placed.toWorld(c.position);
-        // Möller-Trumbore: where the ray crosses the triangle's plane, in its two edges.
-        float3 e1 = pb - pa, e2 = pc - pa;
-        float3 q = cross(ray.direction, e2);
-        float det = dot(e1, q);
-        float3 from = ray.origin - pa;
-        float inv = abs(det) > 1e-12 ? 1.0 / det : 0.0;
-        float u = saturate(dot(from, q) * inv);
-        float v = saturate(dot(ray.direction, cross(from, e1)) * inv);
-        float w = max(1.0 - u - v, 0.0);
+        float2 uv = crossing(ray, placed.toWorld(a.position), placed.toWorld(b.position), placed.toWorld(c.position));
+        float u = uv.x, v = uv.y, w = max(1.0 - u - v, 0.0);
         MeshPoint m;
         m.normal = normalize(rotate3(a.normal * w + b.normal * u + c.normal * v, placed.angles));
         m.uv = a.uv * w + b.uv * u + c.uv * v;

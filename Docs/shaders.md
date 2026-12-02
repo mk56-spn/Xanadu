@@ -1944,6 +1944,47 @@ next frame (a `Death` component on an entity of its own) and a field.
 - Names: `world` is taken (it is the world). A component's column is your stack's, so two stacks' `Particle`s are
   two different things.
 
+### Drawing the world's entities: the visibility buffer
+
+An entity is drawn by two tags: a **geometry kind** (how it is shaped) and a **material** (what it is made of).
+`xanadu.vis` keeps them apart. A kind's mesh draw writes only depth and an id into `Visibility`; each material is a
+`[Pixels]` pass that finds its own pixels and rebuilds the triangle there from the kind's corners. `Lab/vis` is the
+whole thing in one stack.
+
+```slang
+[Tag] struct Slab : IGeometry                         // pure functions of the entity, called by raster and materials
+{
+    static uint meshlets(Entity e) { return 1; }
+    static uint2 counts(Entity e, uint m) { return uint2(24, 12); }
+    static MeshVertex corner(Entity e, uint m, uint k) { … }   // in the world
+    static uint3 triangle(Entity e, uint m, uint t) { … }
+    static bool covers(Entity e, uint m, float2 uv) { return true; }   // a leaf card says where it isn't
+};
+export struct Geometries : IGeometries = vis.Kinds<Slab, Leaf>;   // every kind this stack draws
+
+[Size(4096)] Clusters clusters;
+[Size(4096)] Drawn<Slab> slabs;
+
+[MeshDraw(shade: slabSeen, counts: slabCounts, copies: slabs)]
+MeshPart slabDrawn(MeshPart m) => slabs.drawn(m, clusters, eye(m.corner.rest.size));
+uint2 slabCounts() => slabs.counts(clusters);
+IdTexels slabSeen(ItemInput i) => slabs.seen(i, clusters);
+
+[Pixels]
+void stone(ItemInput i, Canvas canvas)
+{
+    Seen s = seen().at(group.pixel, camera, canvas);
+    VisPoint p = s.on<Stone>(clusters);                // not found: another material's pixel, or none
+    if (!p.found) return;
+    shown[group.pixel] = … p.position, p.normal, p.uv, world.get<Hue>(p.entity) …;
+}
+
+void graph() { clusters.cleared(); slabs.emptied(); slabs.listed(world, clusters); slabDrawn(depth, ids); stone(); }
+```
+
+Because the corners are asked for twice, `corner` must give the same answer both times: read the entity, `time`
+and the world, never anything the raster alone knows.
+
 ### Systems over rows (the canvas)
 
 A stack whose lists are rows of components and declares `[Rows]` (the canvas: `Assets/Shaders/Engine/canvas/rows.slang`)

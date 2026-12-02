@@ -532,6 +532,19 @@ public extension MeshPart
         perspective = true;
     }
 
+    /// The corner at world point `world`, facing `normal`, seen in perspective through orbiting `camera`: as the Eye
+    /// one, cut at the near plane, its depth the camera's screen depth (what Visibility and Seen measure).
+    [mutating] public void seen(float3 world, float3 normal, Camera camera)
+    {
+        float3 v = camera.viewed(world);
+        corner.world = world;
+        corner.normal = normal;
+        corner.position = corner.rest.position + v.xy * camera.focal / max(v.z, 1.0);
+        corner.depth = camera.screenDepth(world);
+        eyeSpace = float3(v.xy * camera.focal, v.z);
+        perspective = true;
+    }
+
     public MeshPart shaped<S : IMeshShape>(S s)
     {
         MeshPart m = this;

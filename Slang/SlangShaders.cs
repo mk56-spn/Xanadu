@@ -56,12 +56,13 @@ public static partial class SlangShaders
             File.WriteAllText(full, text);
             // The cache key holds the library's hash: it has to be taken again.
             SlangCache.Forget();
-            lock (ConversionsLock)
+            lock (LibraryLock)
             {
                 LibraryImports.Forget();
                 _globals = null;
-                KnownConversions.Clear();
             }
+
+            KnownConversions.Forget();
             error = null;
             return true;
         }
@@ -124,7 +125,7 @@ public static partial class SlangShaders
     {
         get
         {
-            lock (ConversionsLock)
+            lock (LibraryLock)
             {
                 if (_globals is not null)
                     return _globals;
@@ -202,7 +203,7 @@ public static partial class SlangShaders
             try
             {
                 CompiledShader shader = CompileAsWritten(name, compiled, shadeWith);
-                RememberConversions(source, conversions);
+                KnownConversions.Remember(source, conversions);
                 return shader;
             }
             catch (Exception exception) when (pass < MaxConversionPasses)
@@ -212,7 +213,7 @@ public static partial class SlangShaders
                 List<ColourConversion> found = [.. SlangColourConversions.Find(exception.Message, marks, source, compiled, origin, string.Join("\n", LibraryImports.Of(source))).Where(conversion => !conversions.Contains(conversion))];
                 if (found.Count == 0)
                 {
-                    RememberConversions(source, conversions);
+                    KnownConversions.Remember(source, conversions);
                     throw;
                 }
 
@@ -224,29 +225,13 @@ public static partial class SlangShaders
     /// <summary>Compiles tried again for float3s found standing as colours: Slang reports most in one go.</summary>
     private const int MaxConversionPasses = 4;
 
-    private static readonly Lock ConversionsLock = new();
-    private static readonly Dictionary<string, ColourConversion[]> KnownConversions = new(StringComparer.Ordinal);
+    private static readonly Lock LibraryLock = new();
 
     /// <summary>
     /// The float3s the last compile of exactly this body took as colours (<see cref="SlangColourConversions"/>),
     /// for the editor's hints; empty when it hasn't been compiled.
     /// </summary>
-    public static IReadOnlyList<ColourConversion> ColourConversionsOf(string source)
-    {
-        lock (ConversionsLock)
-            return KnownConversions.TryGetValue(source, out ColourConversion[]? known) ? known : [];
-    }
-
-    private static void RememberConversions(string source, List<ColourConversion> conversions)
-    {
-        lock (ConversionsLock)
-        {
-            // Kept so the next compile of the same body skips the failing pass; the editor makes many.
-            if (KnownConversions.Count > 64)
-                KnownConversions.Clear();
-            KnownConversions[source] = [.. conversions];
-        }
-    }
+    public static IReadOnlyList<ColourConversion> ColourConversionsOf(string source) => KnownConversions.Of(source);
 
     private static CompiledShader CompileAsWritten(string name, string source, string? shadeWith)
     {
@@ -476,12 +461,20 @@ public static partial class SlangShaders
     public static (string Imports, string Code, string Label) Split(string name, string source)
     {
         var imports = new System.Text.StringBuilder();
+        var exports = new System.Text.StringBuilder();
         var body = new System.Text.StringBuilder();
         foreach (string line in source.ReplaceLineEndings("\n").Split('\n'))
         {
             if (line.TrimStart().StartsWith("import ", StringComparison.Ordinal))
             {
                 imports.AppendLine(line);
+                body.AppendLine();
+            }
+            // An export gives a library's extern name (xanadu.vis's Geometries) a type of the stack's: it links by its
+            // global name, so it goes outside the stack's namespace, naming the stack's types from there.
+            else if (line.TrimStart().StartsWith("export ", StringComparison.Ordinal))
+            {
+                exports.AppendLine(line);
                 body.AppendLine();
             }
             else
@@ -491,6 +484,8 @@ public static partial class SlangShaders
         string label = name.Replace("\"", "'");
         // Slang's attributes take only literals: a library name in a [Default] becomes its numbers.
         string code = ShaderChains.Library.Rewrite(ShaderConstants.Library.ExpandDefaults(body.ToString()));
+        if (exports.Length > 0)
+            imports.Append("using effect0;\n").Append(exports);
         return (imports.ToString(), code, label);
     }
 
