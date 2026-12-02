@@ -75,6 +75,19 @@ internal sealed class ImageDraws(GraphicsDevice device, FrameTargets targets, Gl
         };
         if (!explicitDepth)
             set.DrawnInto = into;
+        if (DeviceLayer.Bindless && (draw.Vertex.UsesBindlessSampled || draw.Fragment.UsesBindlessSampled))
+        {
+            for (int i = 0; i < set.Images.Length; i++)
+            {
+                if (i == (int)depthSlot)
+                    continue;
+                bool isTarget = false;
+                for (int t = 0; t < count; t++)
+                    if (call.Target(t) == (uint)i) { isTarget = true; break; }
+                if (!isTarget)
+                    DeviceLayer.BindlessReady(commands, set.Images[i], storage: false);
+            }
+        }
         RenderPass pass = count > 0 ? commands.BeginRenderPass(z, colours[..count]) : commands.BeginRenderPass(z);
         pass.BindGraphicsPipeline(pipeline);
         if (draw.Stencil != StencilMode.None)
@@ -291,8 +304,8 @@ internal sealed class ImageDraws(GraphicsDevice device, FrameTargets targets, Gl
         commands.PushFragmentUniformData(drawBox, SlangShaders.DrawBoxSlot);
         if (draw.Vertex.StorageBuffers > 0)
             pass.BindVertexStorageBuffers(globals.Bound(draw.Vertex));
-        ListAddresses.Vertex(commands, draw.Vertex, kept.Buffers);
-        ListAddresses.Fragment(commands, draw.Fragment, kept.Buffers);
+        ListAddresses.Vertex(commands, draw.Vertex, kept.Buffers, set?.Images);
+        ListAddresses.Fragment(commands, draw.Fragment, kept.Buffers, set?.Images);
         // Sampler 0: item texture (white), 1: screen copy, 2: depth read, 3..: host's own samplers, material textures, or graph sampled() images.
         string[] fragSamplers = draw.Fragment.Samplers;
         Span<TextureSamplerBinding> samplers = stackalloc TextureSamplerBinding[Math.Max(draw.Vertex.Samplers.Length, fragSamplers.Length)];

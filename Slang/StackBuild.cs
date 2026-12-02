@@ -327,7 +327,7 @@ public sealed partial class StackBuild
     {
         var spans = new List<(int Start, int End, string Text)>();
         string Declared(int k) => reach is { } uniforms
-            ? (k == 0 ? ListReach.Block(Buffers.Count, uniforms) : "") + ListReach.Declared(Buffers[k].Type, Buffers[k].Name, k)
+            ? (k == 0 ? ListReach.Block(Buffers.Count + Images.Count, uniforms) : "") + ListReach.Declared(Buffers[k].Type, Buffers[k].Name, k)
               + (includeLayouts ? $" namespace xanaduLayout {{ [[vk::binding({binding(k)}, {set})]] RWStructuredBuffer<{Buffers[k].Type}, ScalarDataLayout> {Buffers[k].Name}; }}" : "")
             : $"[[vk::binding({binding(k)}, {set})]] RWStructuredBuffer<{Buffers[k].Type}, ScalarDataLayout> {Buffers[k].Name};";
         for (int k = 0; k < Buffers.Count; k++)
@@ -351,27 +351,18 @@ public sealed partial class StackBuild
                 continue;
             }
 
-            string rwType = declared.Kind switch
-            {
-                ImageKind.Texture3D => "RWTexture3D",
-                ImageKind.Texture2DArray => "RWTexture2DArray",
-                _ => "RWTexture2D",
-            };
-            string samplerType = declared.Kind switch
-            {
-                ImageKind.Texture3D => "Sampler3D",
-                ImageKind.Texture2DArray => "Sampler2DArray",
-                _ => "Sampler2D",
-            };
+            string rwType = declared.Kind == ImageKind.Texture3D ? "RWTexture3D" : declared.Kind == ImageKind.Texture2DArray ? "RWTexture2DArray" : "RWTexture2D";
+            string samplerType = declared.Kind == ImageKind.Texture3D ? "Sampler3D" : declared.Kind == ImageKind.Texture2DArray ? "Sampler2DArray" : "Sampler2D";
             string companion = sampled is not null && Sampleable(k)
                 ? $" [[vk::binding({sampled(k)}, {samplerSet})]] {samplerType}<float4> {SamplerOf(k)};"
                 : "";
             // The first image brings sampled(image)'s stand-in: a handle on no sampler, refused wherever it is reached.
             string standIn = k > 0 ? ""
                 : $" [[vk::binding({NoSampler}, {samplerSet})]] Sampler2D<float4> xanaduNoSampler; Sampled sampled(Image<float4> image) {{ return xanaduHandle(xanaduNoSampler); }} Sampled sampled(Image<float2> image) {{ return xanaduHandle(xanaduNoSampler); }} Sampled sampled(Image<float> image) {{ return xanaduHandle(xanaduNoSampler); }}";
+            string reachBlock = k == 0 && Buffers.Count == 0 && reach is { } reachSet ? ListReach.Block(Images.Count, reachSet) : "";
             string imageFormat = declared.Depth ? "r32f" : declared.Format;
             spans.Add((declared.Start, declared.End,
-                $"{bound} [[vk::image_format(\"{imageFormat}\")]] {rwType}<{declared.Type}> {declared.Name};{companion}{standIn}"));
+                $"{reachBlock}{bound} [[vk::image_format(\"{imageFormat}\")]] {rwType}<{declared.Type}> {declared.Name};{companion}{standIn}"));
         }
 
         foreach (BuildPass pass in _passes.Where(pass => pass.Library is null))
@@ -394,6 +385,8 @@ public sealed partial class StackBuild
                     spans.Add((call.Index, call.Index + call.Length, call.Groups["end"].Value == ","
                         ? $"xanaduSampled({SamplerOf(k)},"
                         : $"xanaduHandle({SamplerOf(k)})"));
+        if (reach is not null)
+            ListReach.AddImageHandles(blank, Images, Buffers.Count, spans);
         return BuildText.Replaced(source, spans);
     }
 }

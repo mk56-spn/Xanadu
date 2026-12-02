@@ -1,3 +1,6 @@
+using System.Collections.Generic;
+using System.Text.RegularExpressions;
+
 namespace Xanadu.Slang;
 
 /// <summary>
@@ -33,5 +36,29 @@ public static class ListReach
     {
         string pair = (k & 1) == 1 ? "zw" : "xy";
         return $"property List<{type}> {name} {{ get {{ uint2 a = xanaduLists.at[{k / 2}].{pair}; return List<{type}>(uint64_t(a.x) | (uint64_t(a.y) << 32)); }} }}";
+    }
+
+    /// <summary>Graph image bindless <c>TextureHandle</c> at slot <paramref name="slot"/> (after the stack's buffers): x = sampled, y = storage.</summary>
+    public static string ImageHandle(int slot, bool storage)
+    {
+        string pair = (slot & 1) == 1 ? "zw" : "xy";
+        string lane = storage ? "y" : "x";
+        return $"xanaduBindlessHandle(xanaduLists.at[{slot / 2}].{pair}.{lane})";
+    }
+
+    /// <summary>Rewrites <c>bindlessSampled(img)</c> and <c>bindlessStorage(img)</c> calls to reads from <c>xanaduLists</c>.</summary>
+    public static void AddImageHandles(string blank, IReadOnlyList<BuildImage> images, int bufferCount, List<(int Start, int End, string Text)> spans)
+    {
+        if (images.Count == 0)
+            return;
+        foreach (Match call in Regex.Matches(blank, @"\b(?<fn>bindlessSampled|bindlessStorage)\s*\(\s*(?<name>[A-Za-z_]\w*)\s*\)"))
+        {
+            string name = call.Groups["name"].Value;
+            int k = -1;
+            for (int i = 0; i < images.Count; i++)
+                if (images[i].Name == name) { k = i; break; }
+            if (k >= 0 && !spans.Exists(span => call.Index < span.End && span.Start < call.Index + call.Length))
+                spans.Add((call.Index, call.Index + call.Length, ImageHandle(bufferCount + k, call.Groups["fn"].Value == "bindlessStorage")));
+        }
     }
 }

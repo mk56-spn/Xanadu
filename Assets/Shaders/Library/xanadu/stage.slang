@@ -617,6 +617,14 @@ public struct TextureHandle
     public property bool valid => index != 0;
 };
 
+/// @hidden
+public TextureHandle xanaduBindlessHandle(uint index)
+{
+    TextureHandle h;
+    h.index = index;
+    return h;
+}
+
 /// Samples a 2D texture from the global bindless table at `uv` with explicit `lod` (works in compute, task, mesh, vertex, and fragment stages).
 public float4 sampleBindlessLevel(TextureHandle tex, float2 uv, float lod = 0.0, uint sampler = SamplerLinearClamp)
 {

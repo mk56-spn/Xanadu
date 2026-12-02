@@ -12,6 +12,9 @@ internal enum ParamsStage { Fragment, Vertex, Compute }
 /// <summary>An effect's values packed into uniform buffer 1: its defaults, then the material's, then the item's own.</summary>
 internal static class ShaderParams
 {
+    /// <summary>Resolves an <c>[Asset("path")]</c> uniform to its global bindless sampled-image slot (set by <see cref="HostTextures"/>).</summary>
+    public static Func<string, uint>? ResolveAsset { get; set; }
+
     public static unsafe void Push(CommandBuffer commands, CompiledShader compiled, CanvasMaterial? material,
         IReadOnlyDictionary<string, Vector4>? instance, ParamsStage stage = ParamsStage.Fragment)
     {
@@ -47,6 +50,12 @@ internal static class ShaderParams
         for (int k = 0; k < compiled.Params.Length; k++)
         {
             ShaderParam param = compiled.Params[k];
+            if (param.Asset is { } assetPath)
+            {
+                uint slot = ResolveAsset?.Invoke(assetPath) ?? 0;
+                BitConverter.TryWriteBytes(bytes.Slice(param.Offset, 4), slot);
+                continue;
+            }
             if (param.IsMatrix)
             {
                 PackMatrix(bytes, param, material);

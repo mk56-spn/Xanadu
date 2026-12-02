@@ -255,6 +255,7 @@ typedef struct
     VkFormat format;
     VkImageUsageFlags usage;
     uint32_t mip_levels;
+    VkImageLayout layout;
     uint32_t sampled_slot;
     uint32_t storage_slot;
     VkImageView sampled_view;
@@ -597,6 +598,7 @@ static VKAPI_ATTR void VKAPI_CALL CmdCopyBufferToImage(VkCommandBuffer b, VkBuff
 
 static void generate(VkCommandBuffer b, const char *args);
 static void generate_draw(VkCommandBuffer b, const char *args);
+static void bindless_ready(VkCommandBuffer b, const char *args);
 
 static VKAPI_ATTR void VKAPI_CALL CmdInsertDebugUtilsLabel(VkCommandBuffer b, const VkDebugUtilsLabelEXT *label)
 {
@@ -618,6 +620,8 @@ static VKAPI_ATTR void VKAPI_CALL CmdInsertDebugUtilsLabel(VkCommandBuffer b, co
         generate(b, name + 9);
     else if (!strncmp(name, "generate_draw ", 14))
         generate_draw(b, name + 14);
+    else if (!strncmp(name, "bindless_ready ", 15))
+        bindless_ready(b, name + 15);
 }
 
 // ---- mesh shaders: SDL's vertex stage, made a mesh stage ------------------------
@@ -955,6 +959,17 @@ static VKAPI_ATTR void VKAPI_CALL CmdPipelineBarrier(VkCommandBuffer b, VkPipeli
     VkDependencyFlags flags, uint32_t memories, const VkMemoryBarrier *memory, uint32_t buffers, const VkBufferMemoryBarrier *buffer,
     uint32_t images, const VkImageMemoryBarrier *image)
 {
+    if (device.bindless && images > 0 && image)
+    {
+        pthread_mutex_lock(&lock);
+        for (uint32_t i = 0; i < images; i++)
+        {
+            ImageEntry *e = find_image((uint64_t)image[i].image, 0);
+            if (e)
+                e->layout = image[i].newLayout;
+        }
+        pthread_mutex_unlock(&lock);
+    }
     device.cmd_barrier(b, with_mesh(from), with_mesh(to), flags, memories, memory, buffers, buffer, images, image);
 }
 
@@ -1808,37 +1823,21 @@ EXPORT uint64_t xdv_graphics_pipeline(void *sdl)
 /// Whether the global bindless descriptor set (set 4) is active.
 EXPORT int xdv_bindless(void) { return device.bindless; }
 
+/// SDL 3.2's texture: SDL_GPUTexture is a VulkanTextureContainer { TextureCommonHeader header (40 bytes); VulkanTexture *activeTexture; ... }
+/// and VulkanTexture is { VulkanTextureContainer *container; Uint32 containerIndex; ...; VkImage image (offset 24); ... }.
+typedef struct { uint8_t header[40]; void *activeTexture; } SdlTextureContainer;
+typedef struct { void *container; uint32_t containerIndex; uint32_t pad; void *usedRegion; VkImage image; } SdlTexture;
+
 /// Finds the tracked ImageEntry for an SDL_GPUTexture (SDL 3.2's VulkanTextureContainer -> activeTexture -> VkImage).
 /// Called with `lock` held.
 static ImageEntry *find_sdl_image_locked(void *sdl)
 {
     if (!sdl || !device.bindless)
         return NULL;
-    // Check if the VkImage handle sits directly in the first fields, else follow activeTexture (field 0).
-    for (int k = 0; k < 8; k++)
-    {
-        uint64_t field = ((uint64_t *)sdl)[k];
-        if (field > GONE)
-        {
-            ImageEntry *e = find_image(field, 0);
-            if (e)
-                return e;
-        }
-    }
-    void *active = *(void **)sdl;
-    if (!active || ((uintptr_t)active & 7) != 0)
+    SdlTexture *active = (SdlTexture *)((SdlTextureContainer *)sdl)->activeTexture;
+    if (!active || active->container != sdl)
         return NULL;
-    for (int k = 0; k < 16; k++)
-    {
-        uint64_t field = ((uint64_t *)active)[k];
-        if (field > GONE)
-        {
-            ImageEntry *e = find_image(field, 0);
-            if (e)
-                return e;
-        }
-    }
-    return NULL;
+    return active->image ? find_image((uint64_t)active->image, 0) : NULL;
 }
 
 static uint32_t register_bindless(void *sdl, int storage)
@@ -1923,3 +1922,50 @@ EXPORT uint32_t xdv_bindless_sampled(void *sdl) { return register_bindless(sdl, 
 
 /// Registers an SDL_GPUTexture in the global bindless storage-image table (set 4, binding 2). Returns 1..4095, or 0.
 EXPORT uint32_t xdv_bindless_storage(void *sdl) { return register_bindless(sdl, 1); }
+
+/// Transitions an SDL_GPUTexture to SHADER_READ_ONLY_OPTIMAL (storage=0) or GENERAL (storage=1) if not already there.
+static void bindless_ready(VkCommandBuffer b, const char *args)
+{
+    if (!device.bindless)
+        return;
+    unsigned long long ptr = 0;
+    int storage = 0;
+    if (sscanf(args, "%llx %d", &ptr, &storage) != 2 || !ptr)
+        return;
+    VkImageLayout target = storage ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    VkImage img = VK_NULL_HANDLE;
+    VkImageLayout old_layout = VK_IMAGE_LAYOUT_UNDEFINED;
+    VkImageAspectFlags aspect = VK_IMAGE_ASPECT_COLOR_BIT;
+    uint32_t mips = 1;
+    pthread_mutex_lock(&lock);
+    ImageEntry *e = find_sdl_image_locked((void *)(uintptr_t)ptr);
+    if (e && e->layout != target)
+    {
+        img = (VkImage)e->image;
+        old_layout = e->layout;
+        aspect = storage ? VK_IMAGE_ASPECT_COLOR_BIT : aspect_for(e->format);
+        mips = e->mip_levels;
+        e->layout = target;
+    }
+    pthread_mutex_unlock(&lock);
+    if (!img)
+        return;
+    VkImageMemoryBarrier imb = {
+        .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+        .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT,
+        .dstAccessMask = storage ? (VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT) : VK_ACCESS_SHADER_READ_BIT,
+        .oldLayout = old_layout,
+        .newLayout = target,
+        .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .image = img,
+        .subresourceRange = {
+            .aspectMask = aspect,
+            .baseMipLevel = 0,
+            .levelCount = mips,
+            .baseArrayLayer = 0,
+            .layerCount = 1,
+        },
+    };
+    device.cmd_barrier(b, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, NULL, 0, NULL, 1, &imb);
+}

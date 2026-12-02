@@ -129,7 +129,7 @@ public static partial class SlangShaders
         vertex = SpirvBindings.VertexStage(vertex, Globals.Count, allowDepth: false);
         CheckNoImages(name, pass.Name, build, vertex, 0);
         (int[] vertexBuffers, _) = SpirvListAccess.Scan(vertex.Spirv, 1, build.Buffers.Count);
-        bool vertexReached = forceVertexReach || Reaches(vertexBuffers);
+        bool vertexReached = forceVertexReach || Reaches(vertexBuffers, vertex.Spirv, 1);
         if (vertexReached)
             vertex = Reached(build, vertexBuffers, vertex, vertex);
         CheckStageBuffers(name, pass.Name, Globals.Count, build, vertexBuffers);
@@ -164,7 +164,7 @@ public static partial class SlangShaders
                 throw new InvalidOperationException(
                     $"{Where(name, source, shadeAt.Index)}: error: {shade} reads {build.Images[k].Name} through sampled() and touches it as an image too; a texture is one or the other within a pass.");
             (fragmentBuffers, _) = SpirvListAccess.Scan(fragment.Spirv, 3, build.Buffers.Count);
-            fragmentReached = forceFragmentReach || Reaches(fragmentBuffers);
+            fragmentReached = forceFragmentReach || Reaches(fragmentBuffers, fragment.Spirv, 3);
             int storageBase = samplerBase + sampled.Length;
             fragment = SpirvBindings.DrawFragmentStage(fragment, build, Globals.Count, samplerBase, reads, sampled);
             if (reads.Length > 0 || sampled.Length > 0)

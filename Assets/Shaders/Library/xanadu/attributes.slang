@@ -101,3 +101,12 @@ public struct TargetAttribute
     int width;
     int height = 0;
 };
+
+/// Loads an image file into the global bindless texture table (set 4) and fills this `TextureHandle` uniform with its slot.
+///
+///     [Asset("Assets/Textures/icon.png")] uniform TextureHandle icon;
+[__AttributeUsage(_AttributeTargets.Var)]
+public struct AssetAttribute
+{
+    string path;
+};

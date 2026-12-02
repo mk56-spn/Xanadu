@@ -118,14 +118,18 @@ internal static class SlangReflection
         Vector4 fallback = default;
         bool fit = false, colour = false;
         string[]? options = null;
+        string? asset = null;
         if (field.TryGetProperty("userAttribs", out JsonElement attributes))
             foreach (JsonElement attribute in attributes.EnumerateArray())
             {
-                fit |= attribute.GetProperty("name").GetString() == "Fit";
-                colour |= attribute.GetProperty("name").GetString() == "Colour";
-                if (attribute.GetProperty("name").GetString() == "Options")
+                string? attrName = attribute.GetProperty("name").GetString();
+                fit |= attrName == "Fit";
+                colour |= attrName == "Colour";
+                if (attrName == "Options")
                     options = OptionNames(attribute.GetProperty("arguments"));
-                if (attribute.GetProperty("name").GetString() == "Default")
+                if (attrName == "Asset")
+                    asset = FirstString(attribute.GetProperty("arguments"));
+                if (attrName == "Default")
                 {
                     float[] values = [.. attribute.GetProperty("arguments").EnumerateArray()
                         .Select(a => a.ValueKind switch
@@ -147,9 +151,29 @@ internal static class SlangReflection
             _ => Math.Clamp(size / 4, 1, 4),
         };
 
+        bool isAsset = !string.IsNullOrWhiteSpace(asset);
         return new ShaderParam(field.GetProperty("name").GetString() ?? "", offset, size,
-            scalar is "int32" or "uint32" or "bool", fallback, scalar == "bool",
-            rows, columns, scalar == "uint32") { Fit = fit, Options = options, Colour = colour && size >= 12 && scalar == "float32" };
+            isAsset || scalar is "int32" or "uint32" or "bool", fallback, scalar == "bool",
+            rows, columns, isAsset || scalar == "uint32")
+        {
+            Fit = fit,
+            Options = options,
+            Colour = colour && size >= 12 && scalar == "float32",
+            Asset = isAsset ? asset : null,
+        };
+    }
+
+    private static string? FirstString(JsonElement arguments)
+    {
+        foreach (JsonElement argument in arguments.EnumerateArray())
+        {
+            string? text = argument.ValueKind == JsonValueKind.String ? argument.GetString()
+                : argument.ValueKind == JsonValueKind.Object && argument.TryGetProperty("string", out JsonElement s) ? s.GetString()
+                : null;
+            if (!string.IsNullOrWhiteSpace(text))
+                return text.Trim();
+        }
+        return null;
     }
 
     /// <summary>The names an <c>[Options]</c> attribute gives, split by |; null when it gives none.</summary>

@@ -154,7 +154,8 @@ public static partial class SlangShaders
                 throw new InvalidOperationException($"{Where(name, source, pass.Start)}: error: a [Pass] can't read the canvas (sampleDepth): it runs once for the material; a [Pixels] pass can.");
 
             shader = SpirvBindings.ComputeStage(shader, build, Globals.Count, usedImages, [], -1);
-            if (Reaches(used))
+            bool reached = Reaches(used, shader.Spirv, 2);
+            if (reached)
                 shader = Reached(build, used, shader, shader);
 
             CheckDeclared(name, shader, 0, 0);
@@ -165,7 +166,7 @@ public static partial class SlangShaders
 
             output[p] = new CompiledPass(Named(build, p),
                 new CompiledShader(shader.Spirv, shader.Samplers, shader.UniformBuffers, shader.Params, shader.ParamsSize,
-                    storageBuffers: Globals.Count) { Reached = Reaches(used) },
+                    storageBuffers: Globals.Count) { Reached = reached },
                 used, pass.Threads, seen)
             {
                 Images = usedImages, ImageAccess = ImageAccess(shader, usedImages),
@@ -248,12 +249,13 @@ public static partial class SlangShaders
                 throw new InvalidOperationException($"{name}: a pass touches {usedImages.Length} images; SDL_GPU binds {MaxStageBuffers} a pass.");
 
             shader = SpirvBindings.ComputeStage(shader, build, Globals.Count, usedImages, sampled, PixelSamplers);
-            if (Reaches(used))
+            bool reached = Reaches(used, shader.Spirv, 2);
+            if (reached)
                 shader = Reached(build, used, shader, shader);
 
             CheckDeclared(name, shader, 0, PixelSamplers + sampled.Length);
             var wrapped = new CompiledShader(shader.Spirv, shader.Samplers, shader.UniformBuffers, shader.Params, shader.ParamsSize,
-                storageBuffers: Globals.Count) { Reached = Reaches(used) };
+                storageBuffers: Globals.Count) { Reached = reached };
             output[p] = new CompiledPass(Named(build, p), wrapped, used, pass.Threads, seen)
             {
                 Images = usedImages, ImageAccess = ImageAccess(shader, usedImages), Sampled = sampled, Tile = (width, height),

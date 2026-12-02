@@ -16,9 +16,35 @@ namespace Xanadu.Rendering;
 /// uploads pixels into GPU textures the renderer draws by id, with mipmaps
 /// made on the GPU, and loads image files through IRO.
 /// </summary>
-internal sealed class HostTextures(GraphicsDevice device, CanvasTree tree, CanvasRenderer renderer) : ITextureServer
+internal sealed class HostTextures : ITextureServer
 {
+    private readonly GraphicsDevice _device;
+    private readonly CanvasTree _tree;
+    private readonly CanvasRenderer _renderer;
     private readonly Dictionary<string, Handle> _loaded = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, uint> _bindless = new(StringComparer.Ordinal);
+
+    public HostTextures(GraphicsDevice device, CanvasTree tree, CanvasRenderer renderer)
+    {
+        _device = device;
+        _tree = tree;
+        _renderer = renderer;
+        Gpu.ShaderParams.ResolveAsset = LoadBindless;
+    }
+
+    /// <summary>Loads <paramref name="path"/> if needed and returns its global bindless sampled-image slot (1..4095), or 0.</summary>
+    public uint LoadBindless(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !DeviceLayer.Bindless)
+            return 0;
+        if (_bindless.TryGetValue(path, out uint slot))
+            return slot;
+        Handle rid = Load(path);
+        if (rid.Id != 0 && _renderer.Textures.TryGetValue(rid.Id, out Texture? gpu))
+            slot = DeviceLayer.BindlessSampled(gpu);
+        _bindless[path] = slot;
+        return slot;
+    }
 
     /// <summary>The SVG reader's first use loads it and the system's fonts (well over 100 ms), so that happens off the frame at start-up.</summary>
     private readonly Task _warm = Task.Run(() => SvgRaster.Render("<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'><path d='M0 0h4v4z'/></svg>", 1f));
@@ -28,8 +54,8 @@ internal sealed class HostTextures(GraphicsDevice device, CanvasTree tree, Canva
         if (width <= 0 || height <= 0 || pixels.Length < width * height * 4)
             return default;
 
-        Handle rid = tree.MintHandle();
-        renderer.Textures[rid.Id] = Upload(width, height, pixels.AsSpan(0, width * height * 4), TextureFormat.R8G8B8A8Unorm, 4, mipmaps);
+        Handle rid = _tree.MintHandle();
+        _renderer.Textures[rid.Id] = Upload(width, height, pixels.AsSpan(0, width * height * 4), TextureFormat.R8G8B8A8Unorm, 4, mipmaps);
         return rid;
     }
 
@@ -38,8 +64,8 @@ internal sealed class HostTextures(GraphicsDevice device, CanvasTree tree, Canva
         if (width <= 0 || height <= 0 || values.Length < width * height * 4)
             return default;
 
-        Handle rid = tree.MintHandle();
-        renderer.Textures[rid.Id] = Upload(
+        Handle rid = _tree.MintHandle();
+        _renderer.Textures[rid.Id] = Upload(
             width, height, System.Runtime.InteropServices.MemoryMarshal.AsBytes(values.AsSpan(0, width * height * 4)),
             TextureFormat.R32G32B32A32Float, 16, mipmaps: false);
         return rid;
@@ -87,7 +113,7 @@ internal sealed class HostTextures(GraphicsDevice device, CanvasTree tree, Canva
 
     public void Free(Handle texture)
     {
-        if (renderer.Textures.Remove(texture.Id, out Texture? gpu))
+        if (_renderer.Textures.Remove(texture.Id, out Texture? gpu))
             gpu.Dispose();
     }
 
@@ -98,20 +124,21 @@ internal sealed class HostTextures(GraphicsDevice device, CanvasTree tree, Canva
         TextureUsageFlags usage = format == TextureFormat.R8G8B8A8Unorm
             ? TextureUsageFlags.Sampler | TextureUsageFlags.ColorTarget
             : TextureUsageFlags.Sampler;
-        Texture texture = Texture.Create2D(device, "image", (uint)width, (uint)height, format, usage, levels);
+        Texture texture = Texture.Create2D(_device, "image", (uint)width, (uint)height, format, usage, levels);
 
-        using var transfer = TransferBuffer.Create<byte>(device, TransferBufferUsage.Upload, (uint)(width * height * texelBytes));
+        using var transfer = TransferBuffer.Create<byte>(_device, TransferBufferUsage.Upload, (uint)(width * height * texelBytes));
         pixels.CopyTo(transfer.Map<byte>(false));
         transfer.Unmap();
-        CommandBuffer commands = device.AcquireCommandBuffer();
+        CommandBuffer commands = _device.AcquireCommandBuffer();
         CopyPass copy = commands.BeginCopyPass();
         copy.UploadToTexture(new TextureTransferInfo(transfer), new TextureRegion(texture) { W = (uint)width, H = (uint)height }, false);
         commands.EndCopyPass(copy);
         if (levels > 1)
             SDL.SDL_GenerateMipmapsForGPUTexture(commands.Handle, texture.Handle);
+        DeviceLayer.BindlessReady(commands, texture, storage: false);
         // No wait: what draws with it is submitted after, and SDL_GPU runs submissions in order. Waiting here held the
         // frame until the GPU had finished everything queued ahead (150 ms for the first icon).
-        device.Submit(commands);
+        _device.Submit(commands);
         return texture;
     }
 }

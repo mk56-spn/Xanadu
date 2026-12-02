@@ -141,13 +141,14 @@ public static partial class SlangShaders
             return (compile(source, []), [], [], false);
         CompiledShader shader = compile(build.Rewrite(source, set, k => Unplaced + k, reach: set + 1, includeLayouts: set == 2), []);
         (int[] used, GraphAccess[] seen) = SpirvListAccess.Scan(shader.Spirv, set + 1, build.Buffers.Count);
-        if (Reaches(used))
+        if (Reaches(used, shader.Spirv, set + 1))
             return (Reached(build, used, shader, shader), used, seen, true);
         return (shader, [], [], false);
     }
 
-    /// <summary>Whether a stage reading <paramref name="used"/> reaches its lists through pointers: whenever it reads any (the device layer is required).</summary>
-    private static bool Reaches(int[] used) => used.Length > 0;
+    /// <summary>Whether a stage reaches its lists or bindless graph images through uniform slot <see cref="ListReach.Slot"/>.</summary>
+    private static bool Reaches(int[] used, byte[]? spirv = null, int uniformSet = -1) =>
+        used.Length > 0 || (spirv is not null && uniformSet >= 0 && SpirvScan.Binds(spirv, uniformSet, ListReach.Slot));
 
     /// <summary>
     /// A stage compiled with its lists as pointers (<paramref name="reached"/>): its loads and stores told their alignment, made coherent when any
@@ -256,7 +257,7 @@ public static partial class SlangShaders
                     $"{Where(name, source, pass.Start)}: error: {pass.Name} runs once for the material, and {build.Images[image].Name} is sized by each item's box; give it a fixed size ([Size(w, h)]) to make it the material's, or touch it from a [Pixels] pass or a [Draw].");
         return new CompiledPass(Named(build, p),
             new CompiledShader(compute.Spirv, compute.Samplers, compute.UniformBuffers, compute.Params, compute.ParamsSize,
-                storageBuffers: Globals.Count) { Reached = Reaches(used) },
+                storageBuffers: Globals.Count) { Reached = Reaches(used, compute.Spirv, 2) },
             used, pass.Threads, access)
         {
             Images = images, ImageAccess = ImageAccess(compute, images),

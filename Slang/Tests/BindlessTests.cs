@@ -61,4 +61,64 @@ public sealed class BindlessTests
         Assert.That(SpirvScan.Binds(pass.Shader.Spirv, 4, 2), Is.True);
         Assert.That(pass.Images, Is.Empty);
     }
+
+    [Test]
+    public void AssetAttributeReflectsTextureHandlePath()
+    {
+        const string body = """
+            [Asset("Assets/Textures/test.png")] uniform TextureHandle icon;
+            float4 shade(ItemInput i)
+            {
+                return sampleBindless(icon, i.uv, SamplerLinearClamp);
+            }
+            """;
+
+        CompiledShader compiled = SlangShaders.CompileEffectBody("bindless-asset", body);
+
+        Assert.That(compiled.Params.Length, Is.EqualTo(1));
+        Assert.That(compiled.Params[0].Name, Is.EqualTo("icon"));
+        Assert.That(compiled.Params[0].Asset, Is.EqualTo("Assets/Textures/test.png"));
+        Assert.That(compiled.Params[0].IsUnsigned, Is.True);
+        Assert.That(compiled.UsesBindlessSampled, Is.True);
+    }
+
+    [Test]
+    public void GraphImagesReachableWithoutPerPassBinding()
+    {
+        const string body = """
+            Image<float4> src;
+            Image<float4> dst;
+
+            [Pixels]
+            void fill(ItemInput i)
+            {
+                src[group.pixel] = float4(i.uv, 0.5, 1.0);
+            }
+
+            [Pixels]
+            void copyBindless(ItemInput i)
+            {
+                float4 c = sampleBindlessLevel(bindlessSampled(src), i.uv, 0.0, SamplerLinearClamp);
+                storeBindless(bindlessStorage(dst), group.pixel, c);
+            }
+
+            void graph()
+            {
+                fill();
+                copyBindless();
+            }
+
+            float4 shade(ItemInput i) { return i.colour; }
+            """;
+
+        CompiledShader compiled = SlangShaders.CompileEffectBody("bindless-graph-images", body);
+        CompiledPass copy = compiled.Build!.Passes[1];
+
+        Assert.That(copy.Name, Is.EqualTo("copyBindless"));
+        Assert.That(copy.Shader.Reached, Is.True);
+        Assert.That(copy.Shader.UsesBindlessSampled, Is.True);
+        Assert.That(copy.Shader.UsesBindlessStorage, Is.True);
+        Assert.That(copy.Images, Is.Empty);
+        Assert.That(copy.Sampled, Is.Empty);
+    }
 }

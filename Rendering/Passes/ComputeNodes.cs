@@ -237,8 +237,20 @@ internal sealed class ComputeNodes(GraphicsDevice device, FrameTargets targets, 
                 ? new StorageTextureReadWriteBinding { Texture = tex.Handle, MipLevel = (uint)mip, Layer = (uint)layer }
                 : new StorageTextureReadWriteBinding(tex);
         }
-        // Lists are reached through pointers, never bound: their addresses go in as a uniform.
-        ListAddresses.Compute(commands, shader, buffers);
+        // Lists and bindless graph images are reached through uniform slot 3, never bound per pass.
+        ListAddresses.Compute(commands, shader, buffers, images);
+        if (DeviceLayer.Bindless && (shader.UsesBindlessSampled || shader.UsesBindlessStorage))
+        {
+            for (int i = 0; i < images.Length; i++)
+            {
+                if (images[i] is not { } tex || Array.IndexOf(imagePlaces, i) >= 0)
+                    continue;
+                if (shader.UsesBindlessStorage)
+                    DeviceLayer.BindlessReady(commands, tex, storage: true);
+                else if (shader.UsesBindlessSampled)
+                    DeviceLayer.BindlessReady(commands, tex, storage: false);
+            }
+        }
         ComputePass compute = commands.BeginComputePass(writtenImages, []);
         Bind(compute, pipeline, shader);
         return compute;

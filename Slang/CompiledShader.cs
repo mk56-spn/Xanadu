@@ -19,6 +19,9 @@ public sealed record ShaderParam(string Name, int Offset, int Size, bool IsInt, 
     /// <summary>Tagged <c>[Colour]</c>, or declared <c>uniform colour</c>: edited with the colour picker.</summary>
     public bool Colour { get; init; }
 
+    /// <summary>Tagged <c>[Asset("path")]</c>: loaded into the global bindless texture table and filled with its slot index.</summary>
+    public string? Asset { get; init; }
+
     /// <summary>A <c>floatRxC</c>: rows of <see cref="Columns"/>, 16 bytes apart.</summary>
     public bool IsMatrix => Rows > 1;
 }
@@ -94,6 +97,12 @@ public sealed class CompiledShader(byte[] spirv, string[] samplers, uint uniform
     /// SPIR-V keeps only what the entry point reaches.
     /// </summary>
     public bool ReadsScreen { get; } = SpirvScan.Binds(spirv, set: 2, binding: 1);
+
+    /// <summary>Whether the compiled SPIR-V reads from the global bindless sampled-image array (set 4, binding 0).</summary>
+    public bool UsesBindlessSampled { get; } = SpirvScan.Binds(spirv, set: 4, binding: 0);
+
+    /// <summary>Whether the compiled SPIR-V accesses the global bindless storage-image array (set 4, binding 2).</summary>
+    public bool UsesBindlessStorage { get; } = SpirvScan.Binds(spirv, set: 4, binding: 2);
 
     /// <summary>
     /// A uniform as a BUILD schedule reads it: <paramref name="set"/> when the material sets it,

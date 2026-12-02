@@ -200,6 +200,13 @@ internal static unsafe class DeviceLayer
     public static uint BindlessStorage(Texture texture) =>
         Bindless && texture.Handle != 0 ? _bindlessStorage(texture.Handle) : 0;
 
+    /// <summary>Transitions <paramref name="texture"/> to the Vulkan layout required for bindless sampled (false) or storage (true) access if needed.</summary>
+    public static void BindlessReady(CommandBuffer commands, Texture texture, bool storage = false)
+    {
+        if (Bindless && texture.Handle != 0)
+            Send(commands, $"bindless_ready {(ulong)texture.Handle:x} {(storage ? 1 : 0)}");
+    }
+
     /// <summary>The Vulkan pipeline under an SDL graphics pipeline, as <see cref="GenerateDraw"/> names it.</summary>
     public static ulong Pipeline(GraphicsPipeline pipeline)
     {

@@ -508,3 +508,15 @@ family), not a bigger block.
 - **Every opaque surface in `Games/world` (16 geometry kinds × 16 materials) is now on the GPU archetype ECS + `xanadu.vis` visibility buffer.** Water (`river`) and `smoke` stay forward draws; shadow volumes stay stencil-only.
 - Verified with `VisTests` (2/2) and live GPU Town render (cobbles, hillside, grass, houses, roofs, well, stalls, bulbs, castle).
 - Compile note: with 16 material passes each expanding `Geometries.corner`/`triangle` over all 16 kinds (256 inlined instantiations in one monolithic module), compile + pipeline creation takes ~40s + driver time. Next tracks: **Phase 3 cleanup** (dropping the intermediate G-buffer / `Water = 900` or separate compilation §7.9 / `Geometries` dispatch optimization).
+
+### 7.16 Phase 4 progress — Vulkan Descriptor-Indexing Bindless Graph Images & Asset Textures (2026-12-03)
+
+- **Global bindless descriptor set (set 4)** in [HostCore/Native/device_layer.c](/var/home/dhs/xanadu/HostCore/Native/device_layer.c) + [Rendering/DeviceLayer.cs](/var/home/dhs/xanadu/Rendering/DeviceLayer.cs):
+  - Set 4 (`UPDATE_AFTER_BIND | PARTIALLY_BOUND`): binding 0 = `SAMPLED_IMAGE[4096]`, binding 1 = 6 static samplers (`LinearClamp`, `LinearRepeat`, `PointClamp`, `PointRepeat`, `AnisoClamp`, `AnisoRepeat`), binding 2 = `STORAGE_IMAGE[4096]`.
+  - `CreatePipelineLayout` pads every compute and graphics pipeline layout to 5 sets (`empty_set_layout` for gaps, `bindless_set_layout` at set 4); `CmdBindPipeline` binds set 4 automatically on every pipeline bind.
+  - `CreateImage` / `DestroyImage` + `CmdPipelineBarrier` track every `VkImage`, its current layout, and auto-reclaim views/slots on destroy; `xdv_bindless_sampled`, `xdv_bindless_storage`, and `xdv:bindless_ready` resolve SDL 3.2 `VulkanTextureContainer` (offset 40 → `activeTexture` → offset 24 `VkImage`) safely.
+- **Slang DSL & compiler** ([stage.slang](/var/home/dhs/xanadu/Assets/Shaders/Library/xanadu/stage.slang), [attributes.slang](/var/home/dhs/xanadu/Assets/Shaders/Library/xanadu/attributes.slang), [ListReach.cs](/var/home/dhs/xanadu/Slang/ListReach.cs), [SlangReflection.cs](/var/home/dhs/xanadu/Slang/SlangReflection.cs)):
+  - `TextureHandle`, `SamplerLinearClamp`..`SamplerAnisoRepeat`, `sampleBindless`, `sampleBindlessLevel`, `loadBindless`, `storeBindless` (all using `NonUniformResourceIndex`).
+  - `[Asset("path")] uniform TextureHandle` auto-loaded via `HostTextures.LoadBindless` → `ShaderParams`.
+  - `bindlessSampled(img)` and `bindlessStorage(img)` for graph `Image<T>`s packed into uniform slot 3 (`ListReach` / `ListAddresses`) right after buffer addresses, with automatic layout transitions in `ComputeNodes` / `ImageDraws` and zero per-pass SDL_GPU image/sampler bindings.
+- **Verified**: `BindlessTests` (4/4) and live Vulkan GPU render of [Lab/bindless](/var/home/dhs/xanadu/Assets/Shaders/Lab/bindless/bindless.slang) composing 2 procedural graph images + 2 `[Asset]` SVG textures dynamically in one zero-binding compute pass.

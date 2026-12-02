@@ -53,7 +53,7 @@ public static partial class SlangShaders
         if (usedImages.Length > MaxStageBuffers)
             throw new InvalidOperationException($"{name}: a pass touches {usedImages.Length} images; SDL_GPU binds {MaxStageBuffers} a pass.");
         shader = SpirvBindings.ComputeStage(shader, build, Globals.Count, usedImages, sampled, samplers);
-        if (Reaches(used))
+        if (Reaches(used, shader.Spirv, 2))
             return (Reached(build, used, shader, shader), usedImages, used, seen, sampled);
         return (shader, usedImages, used, [], sampled);
     }
@@ -88,7 +88,7 @@ public static partial class SlangShaders
             CompileWrapped(WrapPixels(name, placed, pass.Name, arguments, width, height), "xanaduPixels", "compute", 0, 2, more), PixelSamplers, forcedImages, forcedSampled);
         CheckDeclared(name, compute, 0, PixelSamplers + sampled.Length);
         var shader = new CompiledShader(compute.Spirv, compute.Samplers, compute.UniformBuffers, compute.Params, compute.ParamsSize,
-            storageBuffers: Globals.Count) { Reached = Reaches(used) };
+            storageBuffers: Globals.Count) { Reached = Reaches(used, compute.Spirv, 2) };
         return new CompiledPass(Named(build, p), shader, used, pass.Threads, access)
         {
             Images = images, ImageAccess = ImageAccess(compute, images), Sampled = sampled, Tile = (width, height),
