@@ -1,15 +1,15 @@
 // The trees: at most one in each 64-unit cell of the world, so any point finds the trees round it by its cell alone
 // (to bump into a trunk, or to ask what shades it from the sun). Rows of poplars along the cart tracks, oak and birch
 // woods in the folds of the hills, a fringe along the river and pines taking over as the land climbs, none above the
-// tree line, on the steep, on a road, a field, a yard or anything built. Each tree draws as a trunk and a lumpy crown,
-// and close by the crown sprouts clusters of leaf fronds over it, more the nearer you are.
+// tree line, on the steep, on a road, a field, a yard or anything built. Each tree draws as a trunk, a dark core and
+// cards of cut-out leaves spread through the crown: many small ones close by, fewer and bigger far off, so the outline
+// is always ragged leaves and never a smooth lump.
 
 static const uint TreeSide = 256;
 static const float TreeCell = 64;
 static const uint MostTrees = 65536;               // TreeSide squared
 static const uint OakTree = 0, PoplarTree = 1, PineTree = 2, BirchTree = 3, BushTree = 4;
-static const uint MostClusters = 18;
-static const uint GiantClusters = 48;
+static const uint CardsPerLaunch = 16;
 static const uint Limbs = 6;                       // the great oak's boughs
 
 struct Tree
@@ -88,7 +88,7 @@ void plantTrees(uint i)
         return;
     }
 
-    // Poplars line half the cart tracks, one each side every cell or so; no tree stands on any road.
+    // Poplars line cardHalf the cart tracks, one each side every cell or so; no tree stands on any road.
     bool poplar = false;
     for (uint k = 0; k < p.roads; k++)
     {
@@ -274,9 +274,15 @@ float treeShade(float3 p, float3 way)
 
 // ---- Drawing ---------------------------------------------------------------------------------------------------------
 
-/// How many leaf clusters tree `copy` sprouts this frame (none far off: there its crown alone does).
-uint treeClusters(Tree t, float far) => t.tall > 500 ? (far < 3000 ? GiantClusters : 16u) : t.kind == BushTree ? (far < 500 ? 8u : far < 1000 ? 4u : 0u)
-    : far < 700 ? MostClusters : far < 1400 ? 10u : far < 2300 ? 5u : 0u;
+/// How many launches of sixteen leaf cards tree `copy` draws this frame: at least one however far, more close by.
+uint treeClusters(Tree t, float far) => t.tall > 500 ? (far < 3000 ? 40u : 12u) : t.kind == BushTree ? (far < 500 ? 4u : far < 1200 ? 2u : 1u)
+    : far < 700 ? 12u : far < 1400 ? 6u : far < 2600 ? 3u : 2u;
+
+/// How big one leaf is on the cards, growing with distance so far trees don't fizz.
+/// How much fuller the leaves grow with distance (0 close, 1 far), so far crowns read solid instead of see-through.
+float leafFullness(float far) => saturate((far - 500) / 2500);
+
+float leafSize(Tree t, float far) => max(t.kind == PineTree ? 9.0 : 11.0, far * 0.011) * (t.tall > 500 ? 1.4 : 1.0);
 
 uint treeShows()
 {
@@ -323,7 +329,7 @@ MeshPart treeParts(MeshPart m)
     float3 tint = leafTint(t);
     if (launch == 0)
     {
-        bool cored = treeClusters(t, distance(mid, eyeOn(float2(1)).position)) > 0;
+        float full = leafFullness(distance(mid, eyeOn(float2(1)).position));
         uint k = min(m.thread, 41u);
         float3 p, n;
         float part = 0;
@@ -346,14 +352,14 @@ MeshPart treeParts(MeshPart m)
             float v = q == 0 ? 1 : q == 25 ? -1 : float3(0.6, 0, -0.6)[(q - 1) / 8];
             float a = float((q - 1) % 8) * (TAU / 8) + float((q - 1) / 8) * 0.39 + float(t.seed % 7);
             float lump = q == 0 || q == 25 ? 1 : 0.84 + 0.3 * random(float2(t.seed, q));
-            float across = crownProfile(t.kind, v) * radii.x * lump * (cored ? 0.82 : 1);
-            float3 d = float3(cos(a) * across, -v * radii.y * (cored ? 0.88 : 1), sin(a) * across);
+            float across = crownProfile(t.kind, v) * radii.x * lump * lerp(0.7, 0.86, full);
+            float3 d = float3(cos(a) * across, -v * radii.y * lerp(0.78, 0.9, full), sin(a) * across);
             p = swayed(t, mid + d);
             n = normalize(float3(d.x / radii.x, d.y / radii.y, d.z / radii.x) + float3(0, t.kind == PineTree ? -0.3 : 0, 0));
             part = 1;
         }
         m.seen(p, n, eyeOn(boxSize));
-        float3 c = part > 0.5 ? tint * (cored ? 0.55 : 0.9) : float3(0);
+        float3 c = part > 0.5 ? tint * lerp(0.4, 0.7, full) : float3(0);
         m.corner.colour = float4(c, part);
 
         uint tr = min(m.thread, 63u);
@@ -390,42 +396,38 @@ MeshPart treeParts(MeshPart m)
         float3 to = swayed(t, mid + float3(cos(a) * radii.x * 0.72, radii.y * (0.15 - 0.2 * float(limb % 2)), sin(a) * radii.x * 0.72));
         return tube(m, from, to, t.trunk * 0.55, t.trunk * 0.18);
     }
-    // A cluster of eight leaf fronds, sprouting outward from a point spread evenly over the crown.
-    uint cl = launch - 1;
-    float v = 1 - 2 * (float(cl) + 0.5) / float(max(count, 1u));
-    float a = float(cl) * 2.39996 + float(t.seed % 13);
-    float3 home = float3(cos(a) * crownProfile(t.kind, v) * radii.x * 0.9, -v * radii.y * 0.9, sin(a) * crownProfile(t.kind, v) * radii.x * 0.9);
-    float3 outward = normalize(float3(home.x / radii.x, home.y / radii.y, home.z / radii.x) + float3(0, t.kind == PineTree ? 0.5 : -0.15, 0));
+    // Sixteen leaf cards, spread through the crown's volume (fibonacci round it, some deep, most near the skin), each
+    // turned mostly outward; the shade cuts the leaves out of it.
+    float far = distance(mid, eyeOn(float2(1)).position);
+    uint cards = count * CardsPerLaunch;
+    uint j = min(m.thread, 63u) / 4u, c = min(m.thread, 63u) % 4u;
+    uint card = (launch - 1) * CardsPerLaunch + j;
+    float3 fr = random3(float2(copy * 64u + card, 31));
+    float v = 1 - 2 * (float(card) + 0.5) / float(cards);
+    float a = float(card) * 2.39996 + float(t.seed % 13);
+    float deep = lerp(0.62, 1.0, sqrt(fr.x));
+    float across = crownProfile(t.kind, v) * radii.x * deep;
+    float3 home = float3(cos(a) * across, -v * radii.y * deep, sin(a) * across);
+    float3 outward = normalize(float3(home.x / radii.x, home.y / radii.y, home.z / radii.x) + float3(0, t.kind == PineTree ? 0.3 : -0.1, 0));
+    float3 face = normalize(outward + (random3(float2(card, copy)) - 0.5) * 1.4);
+    float3 s0 = normalize(cross(face, abs(face.y) > 0.9 ? float3(1, 0, 0) : float3(0, 1, 0)));
+    float3 u0 = cross(face, s0);
+    float spin = fr.y * TAU;
+    float3 side = s0 * cos(spin) + u0 * sin(spin), up = cross(face, side);
+    // Big enough that the cards overlap two or three deep over the crown's skin.
+    float reach = sqrt(radii.x * max(radii.y, radii.x * 0.6));
+    float cardHalf = clamp(reach * sqrt(30 / float(cards)), reach * 0.16, reach * 0.75) * (0.8 + 0.4 * fr.z);
+    float2 corner = float2(c == 1u || c == 2u ? 1 : -1, c >= 2u ? 1 : -1);
     float3 centre = swayed(t, mid + home);
-    float3 s0 = normalize(cross(outward, abs(outward.y) > 0.9 ? float3(1, 0, 0) : float3(0, 1, 0)));
-    float3 u0 = cross(outward, s0);
-
-    uint k = min(m.thread, 55u);
-    uint frond = k / 7u, c = k % 7u;
-    float3 fr = random3(float2(copy * 32u + cl, frond + 7u));
-    float fa = float(frond) * (TAU / 8) + fr.x * 0.5;
-    float3 dir = normalize(outward * 0.5 + (s0 * cos(fa) + u0 * sin(fa)) * 0.9);
-    if (t.kind == PineTree)
-        dir = normalize(dir + float3(0, 0.55, 0));
-    else if (t.kind == PoplarTree)
-        dir = normalize(dir + float3(0, -0.8, 0));
-    float3 side = normalize(cross(outward, dir) + 1e-4);
-    float3 up = normalize(cross(dir, side));
-    if (dot(up, outward) < 0)
-        up = -up;
-    float scale = (t.kind == PoplarTree ? 0.42 : t.kind == PineTree ? 0.5 : 0.44) * radii.x * (0.8 + 0.4 * fr.z) * min(sqrt(float(MostClusters) / float(count)), 1.4);
-    float len = scale, wid = scale * (t.kind == PineTree ? 0.4 : 0.6);
-    float flutter = sin(time * 2.6 + float(copy) + float(cl) * 0.7 + float(frond)) * 1.5;
-    float3 p, n;
-    frondCorner(c, centre, dir, side, up, len, wid, scale * 0.2, scale * (t.kind == PineTree ? 0.3 : 0.15) + flutter * (c == 6u ? 1 : 0.3), p, n);
+    float flutter = sin(time * 2.6 + float(copy) + float(card) * 0.7) * cardHalf * 0.04;
+    float3 p = centre + side * corner.x * cardHalf + up * corner.y * cardHalf + face * flutter * corner.y;
     // Lit as part of the crown's round mass rather than as so many flat cards.
-    float3 round = normalize(p - mid);
-    n = normalize(lerp(n, round, 0.65));
+    float3 n = normalize(lerp(face, normalize(p - mid), 0.6));
     m.seen(p, n, eyeOn(boxSize));
-    float tip = c == 0u ? 0.6 : (c == 3u ? 0.9 : (c == 6u ? 1.25 : 1.0));
-    m.corner.colour = float4(tint * tip * (0.85 + 0.3 * fr.y), 2);
-    uint tr = min(m.thread, 47u);
-    m.triangle = frondTri((tr / 6u) * 7u, tr % 6u);
+    float grid = max(2 * cardHalf / leafSize(t, far), 1.5);
+    m.corner.colour = float4((corner * 0.5 + 0.5) * grid, grid, 2 + min(leafFullness(far), 0.99));
+    uint tr = min(m.thread, 31u), q = (tr / 2u) * 4u;
+    m.triangle = (tr & 1u) == 0 ? uint3(q, q + 1, q + 2) : uint3(q, q + 2, q + 3);
     return m;
 }
 
@@ -473,34 +475,55 @@ GBuffer treeLook(ItemInput i)
         g.normal = float4(n, 0);
         return g;
     }
-    float3 jitter = float3(noise.perlin(w / 7), noise.perlin(w / 7 + 13.7), noise.perlin(w / 7 + 29.1)) - 0.5;
-    n = normalize(n + jitter * 0.5);
-    g.albedo = float4(i.colour.rgb * (0.8 + 0.35 * noise.perlin(w / 11)), 9);
-    g.normal = float4(n, 0);
+    if (i.colour.a < 1.5)
+    {
+        // The dark core showing between the cards.
+        float3 jitter = float3(noise.perlin(w / 7), noise.perlin(w / 7 + 13.7), noise.perlin(w / 7 + 29.1)) - 0.5;
+        g.albedo = float4(i.colour.rgb * (0.8 + 0.35 * noise.perlin(w / 11)), 9);
+        g.normal = float4(normalize(n + jitter * 0.5), 0);
+        return g;
+    }
+    float4 leaf = leafAt(t, i.colour.xy, i.colour.z, i.colour.a - 2);
+    if (leaf.w < 0)
+        discard;
+    float3 tilt = (random3(leaf.xy + float(t.seed)) - 0.5) * 0.9;
+    float3 tint = leafTint(t) * (0.72 + 0.5 * leaf.z) * (0.85 + 0.25 * noise.perlin(w / 13));
+    // Lighter toward the tip, a faint midrib.
+    tint *= 1 + 0.18 * leaf.w;
+    g.albedo = float4(tint, 9);
+    g.normal = float4(normalize(n + tilt), 0);
     return g;
 }
 
-// ---- An arched leaf frond: 7 corners, 6 triangles (from the arena's flora) -----------------------------------------
-
-void frondCorner(uint c, float3 origin, float3 dir, float3 side, float3 up, float len, float wid, float camber, float droop,
-    out float3 p, out float3 n)
+/// The leaf under `uv` on a card `grid` leaves across: its cell (xy), a shade roll (z) and how far along it (w, 0 at
+/// the stalk to 1 at the tip), or w < 0 for none. Each cell holds one leaf at a slant, kept more often toward the card's
+/// middle so every card is a ragged round cluster; the four nearest cells are asked so leaves overlap their borders.
+float4 leafAt(Tree t, float2 uv, float grid, float full)
 {
-    float3 baseN = normalize(up - dir * 0.18);
-    if (c == 0u)      { p = origin; n = baseN; }
-    else if (c == 1u) { p = origin + dir * (len * 0.30) - side * (wid * 0.78) + up * (camber * 0.45); n = normalize(baseN - side * 0.45); }
-    else if (c == 2u) { p = origin + dir * (len * 0.30) + side * (wid * 0.78) + up * (camber * 0.45); n = normalize(baseN + side * 0.45); }
-    else if (c == 3u) { p = origin + dir * (len * 0.52) + up * camber; n = baseN; }
-    else if (c == 4u) { p = origin + dir * (len * 0.74) - side * (wid * 0.58) + up * (camber * 0.35 - droop * 0.25); n = normalize(baseN - side * 0.4 + dir * 0.25); }
-    else if (c == 5u) { p = origin + dir * (len * 0.74) + side * (wid * 0.58) + up * (camber * 0.35 - droop * 0.25); n = normalize(baseN + side * 0.4 + dir * 0.25); }
-    else              { p = origin + dir * len - up * droop; n = normalize(baseN + dir * 0.5); }
-}
-
-uint3 frondTri(uint base, uint j)
-{
-    static const uint3 Tris[6] = {
-        uint3(0, 1, 3), uint3(0, 3, 2),
-        uint3(1, 4, 3), uint3(3, 5, 2),
-        uint3(4, 6, 3), uint3(3, 6, 5)
-    };
-    return base + Tris[j];
+    bool needles = t.kind == PineTree;
+    float2 base = floor(uv - 0.5);
+    float4 best = float4(0, 0, 0, -1);
+    float bestEdge = 1;
+    for (uint k = 0; k < 4; k++)
+    {
+        float2 cell = base + float2(k & 1u, k >> 1u);
+        float3 r = random3(cell + float2(t.seed % 97, 3));
+        float2 centre = cell + 0.5 + (r.xy - 0.5) * 0.6;
+        float2 fromMiddle = centre / grid * 2 - 1;
+        if (r.z > 1.15 + full * 0.5 - dot(fromMiddle, fromMiddle) * 0.9)
+            continue;
+        float ang = r.x * TAU * 3;
+        float2 l = rotate(uv - centre, ang);
+        float len = (needles ? 0.85 : 0.62) * (1 + 0.3 * full), wid = (needles ? 0.07 : 0.27) * (1 + 1.2 * full);
+        float along = l.x / len;
+        float edge = abs(l.y) / max(wid * (1 - along * along), 1e-3);
+        if (abs(along) < 1 && edge < bestEdge)
+        {
+            bestEdge = edge;
+            best = float4(cell, r.y, along * 0.5 + 0.5);
+        }
+    }
+    if (best.w >= 0 && bestEdge < 0.12 && !needles)
+        best.z -= 0.25;
+    return best;
 }
