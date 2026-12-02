@@ -1411,7 +1411,7 @@ particles.bounce(position, velocity, -world / 2, world / 2, bool4(true), 0.5, 0.
       brackets when it takes arguments. Inside one's brackets (`[Pass(|`), the
       keys it takes and hasn't been given (`over: `, `groups: `), then the
       stack's resources (`Slang/SlangAttributeTable.cs`)
-    - **resources:** every list, image, `Stored`, `Lives`, `Gathered` and block
+    - **resources:** every list, image, `Stored`, `Gathered` and block
       the stack declares, in any of its files, is a word, and comes first where
       a parameter takes one (`Slang/SlangResources.cs`)
     - **values of the wanted type:** where a value's type is known, the code's
@@ -1977,30 +1977,21 @@ Most passes run once for each thing of a list, so they are written for the thing
 (`Slang/BuildEach.cs`, lowered to plain passes and draws before anything else reads them):
 
 ```slang
-struct Spark
-{
-    float2 position, velocity;
-    static Spark born(inout Birth b) { Spark s; s.position = 0; s.velocity = float2(b.random(1) - 0.5, -1) * 200; b.lasts = 3; return s; }
-};
+struct Dot { float2 position, velocity; };
 
-[Size(3000)] Lives<Spark> sparks;
+[Size(3000)] List<Dot> dots;
 
-[Each] void move(inout Spark s) { s.velocity.y += 260 * dt; s.position += s.velocity * dt; }
+[Each] void move(inout Dot d) { d.velocity.y += 260 * dt; d.position += d.velocity * dt; }
 
-[Draw(each: sparks, shade: look)]
-ItemVertex speck(Spark s, Life life, ItemVertex v) { … life.lived … }
+[Draw(each: dots, shade: look)]
+ItemVertex speck(Dot d, ItemVertex v) { … }
 ```
 
-- **`[Each]`** runs over the `[Size(n)] List<T>` or `Lives<T>` holding its parameter's type (`[Each(name)]` when two
-  do). `in` (the default) reads the thing, `inout` reads and keeps it, `out` only writes it. A `uint` parameter is its
-  place; a `Life` one its age, length and births.
+- **`[Each]`** runs over the `[Size(n)] List<T>` holding its parameter's type (`[Each(name)]` when two do). `in` (the
+  default) reads the thing, `inout` reads and keeps it, `out` only writes it. A `uint` parameter is its place.
 - **`[Draw(each: list, …)]`** draws a copy for every thing, the body handed it with the `ItemVertex`; `copies:` is
   worked out, so it takes none.
-- **`Lives<T>`** (xanadu.store) is `n` places that live, die and are born again for ever. `T` says how one is born:
-  `static T born(inout Birth b)`, with `b.random(salt)` new every life and `b.lasts` its length (1 s unless set). The
-  first lives wait a random share of their length so they don't start together. Passes and draws over it see only the
-  living (a draw folds the rest away); `life.lived` runs 0 to 1. The ageing runs inside the first `[Each]` over it that
-  `graph()` calls once at its top level, or else in a generated `name_lives` pass called first.
+- Things that are born and die (sparks, particles) are entities of the world, not a list: see "The world" above.
 - **Mesh draws** take `each:` too, and hand back a shape instead of placing corners: `[MeshDraw(each: grid(8, 6),
   count: starsIn, shade: look)] mesh.Star<6> star(Cell c, uint nth) { return mesh.Star<6>(c.shorter * 0.3).moved(c.middle); }`.
   The shape's type gives the draw's corners and triangles (`mesh.Star<N>`, `mesh.Polygon<N>`, `mesh.Ring<N>`,

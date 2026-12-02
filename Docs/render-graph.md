@@ -366,19 +366,16 @@ void place([Parent] World above, Local local, LaidBox box, Clips clipping, out W
 
 `[Each] void move(inout Spark s)` and `[Draw(each: sparks, …)] ItemVertex speck(Spark s, ItemVertex v)` are passes and
 draws written for one thing of a list (`Slang/BuildEach.cs`, run after `BuildSystems`, before `present`; reference in
-`Docs/shaders.md` §21 "Each"). The list is a `[Size(n)] List<T>` or a `[Size(n)] Lives<T>` (xanadu.store: things that
-die and are born again by `T.born(inout Birth b)`, with a `Life` beside each).
+`Docs/shaders.md` §21 "Each"). The list is a `[Size(n)] List<T>`; things that are born and die are the world's
+entities instead (The world).
 
 - A pass becomes `[Pass(over: n)]` reading the thing, calling the body and writing back an `inout` / `out`; a draw
   becomes `copies: n` handing the body `list[copy]`. Nothing is added at run time.
-- A `Lives` runs its living only. Its ageing joins the first `[Each]` over it that `graph()` calls once at its top level,
-  so no dispatch is added; called in a loop or a branch, or with no `[Each]`, it gets a `name_lives` pass called first.
 - **Mesh draws** (`Slang/BuildMeshEach.cs`, after `BuildEach`): `[MeshDraw(each: grid(8, 6), count: starsIn, shade:
   look)] mesh.Star<6> star(Cell c, uint nth)` becomes `[MeshDraw(13, 12, …, task: star_count, copies: 8 * 6)]
   MeshPart star(MeshPart m)`. A shape (`IMeshShape` in xanadu.mesh: `mesh.Star<N>`, `Polygon<N>`, `Ring<N>`, `Quad`,
   or the stack's own) gives the sizes from its `CORNERS` and `TRIANGLES`, and `m.shaped(s)` takes the thread's corner
-  and triangle. `each: grid(w, h)` hands a `Cell` (laid over `boxSize`, set in both stages); `each: list` the thing and
-  its `Life`, a `Lives`'s dead dropped in a generated task. `count: f` is the task stage; `uint nth` is `launch`.
+  and triangle. `each: grid(w, h)` hands a `Cell` (laid over `boxSize`, set in both stages); `each: list` the thing. `count: f` is the task stage; `uint nth` is `launch`.
 - Next: `where:` filters (a gather, then an indirect draw) and `Cells<T>` / `Around<T>` grid neighbours.
 
 ## Probes and reports
