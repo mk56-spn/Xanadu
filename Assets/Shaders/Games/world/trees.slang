@@ -1,16 +1,15 @@
 // The trees: at most one in each 64-unit cell of the world, so any point finds the trees round it by its cell alone
 // (to bump into a trunk, or to ask what shades it from the sun). Rows of poplars along the cart tracks, oak and birch
 // woods in the folds of the hills, a fringe along the river and pines taking over as the land climbs, none above the
-// tree line, on the steep, on a road, a field, a yard or anything built. Each tree draws as a trunk, a dark core and
-// cards of cut-out leaves spread through the crown: many small ones close by, fewer and bigger far off, so the outline
-// is always ragged leaves and never a smooth lump.
+// tree line, on the steep, on a road, a field, a yard or anything built. Each tree draws one of the grown forms in
+// treeforms.slang (trunk, branches, twigs) with cards of cut-out leaves on its twigs: many small ones close by, fewer
+// and bigger far off, so the outline is always ragged leaves and never a smooth lump.
 
 static const uint TreeSide = 256;
 static const float TreeCell = 64;
 static const uint MostTrees = 65536;               // TreeSide squared
 static const uint OakTree = 0, PoplarTree = 1, PineTree = 2, BirchTree = 3, BushTree = 4;
 static const uint CardsPerLaunch = 16;
-static const uint Limbs = 6;                       // the great oak's boughs
 
 struct Tree
 {
@@ -273,16 +272,25 @@ float treeShade(float3 p, float3 way)
 }
 
 // ---- Drawing ---------------------------------------------------------------------------------------------------------
+// A tree draws its form (treeforms.slang) turned by its seed and stretched to fill its crown: a dark core so far
+// crowns stay full, the trunk, its branches, its twigs four to a launch, then cards of cut-out leaves on the twigs'
+// leaf clusters. Further off the twigs and then the branches drop out, and fewer, bigger cards cover the same clusters.
 
 /// How many launches of sixteen leaf cards tree `copy` draws this frame: at least one however far, more close by.
-uint treeClusters(Tree t, float far) => t.tall > 500 ? (far < 3000 ? 40u : 12u) : t.kind == BushTree ? (far < 500 ? 4u : far < 1200 ? 2u : 1u)
-    : far < 700 ? 12u : far < 1400 ? 6u : far < 2600 ? 3u : 2u;
+uint treeClusters(Tree t, float far) => t.tall > 500 ? (far < 3000 ? 16u : 8u) : t.kind == BushTree ? (far < 500 ? 4u : far < 1200 ? 2u : 1u)
+    : far < 700 ? 10u : far < 1400 ? 6u : far < 2600 ? 3u : 2u;
 
-/// How big one leaf is on the cards, growing with distance so far trees don't fizz.
 /// How much fuller the leaves grow with distance (0 close, 1 far), so far crowns read solid instead of see-through.
 float leafFullness(float far) => saturate((far - 500) / 2500);
 
+/// How big one leaf is on the cards, growing with distance so far trees don't fizz.
 float leafSize(Tree t, float far) => max(t.kind == PineTree ? 9.0 : 11.0, far * 0.011) * (t.tall > 500 ? 1.4 : 1.0);
+
+uint formOf(Tree t) => t.tall > 500 ? GiantForm : t.kind * FormVariants + t.seed % FormVariants;
+
+/// How many of its form's branches and launches of twigs a tree draws from `far` away.
+uint shownBranches(Tree t, float far) => far < 2400 || t.tall > 500 ? forms[formOf(t)].branches : 0u;
+uint shownTwigLaunches(Tree t, float far) => far < 1000 || (t.tall > 500 && far < 3000) ? (forms[formOf(t)].twigs + 3) / 4 : 0u;
 
 uint treeShows()
 {
@@ -294,7 +302,16 @@ uint treeShows()
     if (!inView(mid, max(radii.x, radii.y) + 20, t.kind == BushTree ? 5000 : 11000))
         return 0;
     float far = distance(mid, eyeOn(float2(1)).position);
-    return 1 + treeClusters(t, far) + (t.tall > 500 ? Limbs : 0u);
+    return 2 + shownBranches(t, far) + shownTwigLaunches(t, far) + treeClusters(t, far);
+}
+
+/// A point in form space onto tree `t` in the world: turned by its seed, stretched to its height and crown.
+float3 placed(Tree t, float3 f)
+{
+    TreeForm form = forms[formOf(t)];
+    float a = float(t.seed % 360) * 0.01745;
+    float2 xz = rotate(f.xz, a) * (t.crown / form.reach);
+    return float3(t.at.x + xz.x, -(t.alt + f.y * (t.tall / form.height)), t.at.y + xz.y);
 }
 
 /// A gentle sway in the wind, more the higher up the tree.
@@ -320,6 +337,50 @@ float3 leafTint(Tree t)
     return c;
 }
 
+/// Corner `k` of a stem drawn as `rings` rings of `sides` + 1 corners (the seam doubled so the bark wraps), its rings
+/// on the curve's points `pick` apart. Bark coordinates ride on the colour: round the stem and along it, in world units.
+void stemCorner(inout MeshPart m, Tree t, Stem s, uint k, uint rings, uint sides, uint pick, bool trunk)
+{
+    uint ring = min(k / (sides + 1), rings - 1), side = k % (sides + 1);
+    uint at = ring * pick, before = at == 0 ? 0 : at - pick, after = min(at + pick, 4u);
+    float3 p = placed(t, stemPoint(s, at).xyz);
+    float3 way = unitOr(placed(t, stemPoint(s, after).xyz) - placed(t, stemPoint(s, before).xyz), float3(0, -1, 0));
+    float3 ref = across(unitOr(placed(t, s.p4.xyz) - placed(t, s.p0.xyz), way));
+    float3 sd = unitOr(ref - way * dot(ref, way), across(way)), ot = cross(way, sd);
+    float r = max(stemPoint(s, at).w * t.trunk, 0.4);
+    float ang = float(side) / float(sides) * TAU;
+    if (trunk && ring == 0)
+    {
+        // Buttressed roots splayed at the foot, sunk well in so a slope never shows under it.
+        r *= 1.7 + 0.8 * random(float2(t.seed, side % sides + 40));
+        p.y += 16;
+    }
+    else if (trunk && ring == 1)
+        r *= 1.15;
+    else
+        r *= 0.9 + 0.2 * random(float2(t.seed * 8 + side % sides, ring));
+    float3 n = sd * cos(ang) + ot * sin(ang);
+    float along = 0;
+    for (uint j = 0; j < at; j++)
+        along += distance(stemPoint(s, j).xyz, stemPoint(s, j + 1).xyz);
+    float3 at3 = swayed(t, p + n * r);
+    if (any(isnan(at3)) || any(isinf(at3)))
+        at3 = float3(t.at.x, -t.alt, t.at.y);
+    m.seen(at3, n, eyeOn(boxSize));
+    m.corner.colour = float4(float(side) / float(sides) * TAU * r, along * t.tall / forms[formOf(t)].height, 0, 0);
+}
+
+/// `v` made a unit long, or `or` when it has no length to speak of.
+float3 unitOr(float3 v, float3 or) => dot(v, v) > 1e-8 ? normalize(v) : or;
+
+/// Triangle `j` of a stem's tube, its corners from `first`.
+uint3 stemTriangle(uint j, uint first, uint sides)
+{
+    uint seg = j / (sides * 2), h = j % (sides * 2), q = h / 2;
+    uint a = first + seg * (sides + 1) + q, b = a + 1;
+    return (h & 1) == 0 ? uint3(a, b, a + sides + 1) : uint3(b, b + sides + 1, a + sides + 1);
+}
+
 [MeshDraw(64, 64, shade: treeLook, task: treeShows, copies: MostTrees)]
 MeshPart treeParts(MeshPart m)
 {
@@ -327,98 +388,87 @@ MeshPart treeParts(MeshPart m)
     float3 mid = crownMiddle(t);
     float2 radii = crownRadii(t);
     float3 tint = leafTint(t);
+    float far = distance(mid, eyeOn(float2(1)).position);
+    uint form = formOf(t), stems = form * FormStems;
+    uint branches = shownBranches(t, far), twigLaunches = shownTwigLaunches(t, far);
+    TreeForm shape = forms[form];
+
     if (launch == 0)
     {
-        float full = leafFullness(distance(mid, eyeOn(float2(1)).position));
-        uint k = min(m.thread, 41u);
-        float3 p, n;
-        float part = 0;
-        if (k < 16)
+        // The crown's core: a lumpy shell in its leaves' colour, shadowed, showing between the leaf cards.
+        float full = leafFullness(far);
+        uint q = min(m.thread, 25u);
+        float v = q == 0 ? 1 : q == 25 ? -1 : float3(0.6, 0, -0.6)[(q - 1) / 8];
+        float a = float((q - 1) % 8) * (TAU / 8) + float((q - 1) / 8) * 0.39 + float(t.seed % 7);
+        float lump = q == 0 || q == 25 ? 1 : 0.84 + 0.3 * random(float2(t.seed, q));
+        float span = lerp(0.5, 0.82, full);
+        float across = crownProfile(t.kind, v) * radii.x * lump * span;
+        float3 d = float3(cos(a) * across, -v * radii.y * span, sin(a) * across);
+        float3 n = normalize(float3(d.x / radii.x, d.y / radii.y, d.z / radii.x) + float3(0, t.kind == PineTree ? -0.3 : 0, 0));
+        m.seen(swayed(t, mid + d), n, eyeOn(boxSize));
+        m.corner.colour = float4(tint * lerp(0.35, 0.7, full), 1);
+        uint s = min(m.thread, 47u), j = s % 8, j1 = (j + 1) % 8;
+        if (s < 8)
+            m.triangle = uint3(0, 1 + j1, 1 + j);
+        else if (s < 40)
         {
-            // The trunk: eight sides, flared at the foot, up into the crown.
-            float a = float(k % 8) * (TAU / 8);
-            bool top = k >= 8;
-            float rad = t.trunk * (top ? 0.5 : 1.3);
-            float alt = top ? trunkTop(t) + (t.kind == PineTree ? radii.y * 0.9 : radii.y * 0.6) : t.alt - 8;
-            n = float3(cos(a), 0, sin(a));
-            p = float3(t.at.x, -alt, t.at.y) + n * rad;
-            if (top)
-                p = swayed(t, p);
+            uint ring = (s - 8) / 16, h = (s - 8) % 16, jj = h / 2, jn = (jj + 1) % 8;
+            uint a0 = 1 + ring * 8 + jj, b0 = 1 + ring * 8 + jn;
+            m.triangle = (h & 1) == 0 ? uint3(a0, b0, a0 + 8) : uint3(b0, b0 + 8, a0 + 8);
         }
         else
-        {
-            // The crown: a lumpy shell, its own leaves' colour, darker as the core under the fronds close by.
-            uint q = k - 16;
-            float v = q == 0 ? 1 : q == 25 ? -1 : float3(0.6, 0, -0.6)[(q - 1) / 8];
-            float a = float((q - 1) % 8) * (TAU / 8) + float((q - 1) / 8) * 0.39 + float(t.seed % 7);
-            float lump = q == 0 || q == 25 ? 1 : 0.84 + 0.3 * random(float2(t.seed, q));
-            float across = crownProfile(t.kind, v) * radii.x * lump * lerp(0.7, 0.86, full);
-            float3 d = float3(cos(a) * across, -v * radii.y * lerp(0.78, 0.9, full), sin(a) * across);
-            p = swayed(t, mid + d);
-            n = normalize(float3(d.x / radii.x, d.y / radii.y, d.z / radii.x) + float3(0, t.kind == PineTree ? -0.3 : 0, 0));
-            part = 1;
-        }
-        m.seen(p, n, eyeOn(boxSize));
-        float3 c = part > 0.5 ? tint * lerp(0.4, 0.7, full) : float3(0);
-        m.corner.colour = float4(c, part);
-
-        uint tr = min(m.thread, 63u);
-        if (tr < 16)
-        {
-            uint j = tr / 2, a = j, b = (j + 1) % 8;
-            m.triangle = (tr & 1) == 0 ? uint3(a, b, a + 8) : uint3(b, b + 8, a + 8);
-        }
-        else
-        {
-            uint s = tr - 16, j = s % 8;
-            uint j1 = (j + 1) % 8;
-            if (s < 8)
-                m.triangle = uint3(16, 17 + j1, 17 + j);
-            else if (s < 40)
-            {
-                uint ring = (s - 8) / 16, h = (s - 8) % 16, jj = h / 2, jn = (jj + 1) % 8;
-                uint a = 17 + ring * 8 + jj, b = 17 + ring * 8 + jn;
-                m.triangle = (h & 1) == 0 ? uint3(a, b, a + 8) : uint3(b, b + 8, a + 8);
-            }
-            else
-                m.triangle = uint3(41, 33 + j, 33 + j1);
-        }
+            m.triangle = uint3(25, 17 + j, 17 + j1);
+        return m;
+    }
+    if (launch == 1)
+    {
+        // The trunk: five rings of eight round its curve.
+        stemCorner(m, t, formStems[stems], min(m.thread, 44u), 5, 8, 1, true);
+        m.triangle = stemTriangle(min(m.thread, 63u), 0, 8);
+        return m;
+    }
+    if (launch < 2 + branches)
+    {
+        // A branch: five rings of six.
+        stemCorner(m, t, formStems[stems + 1 + (launch - 2)], min(m.thread, 34u), 5, 6, 1, false);
+        m.triangle = stemTriangle(min(m.thread, 47u), 0, 6);
+        if (m.thread >= 48)
+            m.triangle = uint3(0);
+        return m;
+    }
+    if (launch < 2 + branches + twigLaunches)
+    {
+        // Four twigs: three rings of four each, on the curve's ends and middle.
+        uint first = (launch - 2 - branches) * 4, which = min(m.thread / 15, 3u);
+        uint twig = min(first + which, max(shape.twigs, 1u) - 1);
+        stemCorner(m, t, formStems[stems + 1 + MostBranches + twig], min(m.thread, 59u) % 15, 3, 4, 2, false);
+        uint tri = min(m.thread, 63u);
+        m.triangle = stemTriangle(tri % 16, (tri / 16) * 15, 4);
+        if (first + tri / 16 >= shape.twigs)
+            m.triangle = uint3(0);
         return m;
     }
 
-    uint count = treeClusters(t, distance(mid, eyeOn(float2(1)).position));
-    if (launch > count)
-    {
-        // One of the great oak's boughs: a tapering tube from high on the trunk out and up into the crown.
-        uint limb = launch - count - 1;
-        float a = float(limb) * TAU / float(Limbs) + 0.4;
-        float3 from = float3(t.at.x, -(t.alt + t.tall * (0.2 + 0.05 * float(limb % 3))), t.at.y);
-        float3 to = swayed(t, mid + float3(cos(a) * radii.x * 0.72, radii.y * (0.15 - 0.2 * float(limb % 2)), sin(a) * radii.x * 0.72));
-        return tube(m, from, to, t.trunk * 0.55, t.trunk * 0.18);
-    }
-    // Sixteen leaf cards, spread through the crown's volume (fibonacci round it, some deep, most near the skin), each
-    // turned mostly outward; the shade cuts the leaves out of it.
-    float far = distance(mid, eyeOn(float2(1)).position);
+    // Sixteen leaf cards on the twigs' leaf clusters, the clusters shared out between however many cards there are,
+    // each card turned mostly outward from the crown; the shade cuts the leaves out of it.
+    uint count = treeClusters(t, far);
     uint cards = count * CardsPerLaunch;
     uint j = min(m.thread, 63u) / 4u, c = min(m.thread, 63u) % 4u;
-    uint card = (launch - 1) * CardsPerLaunch + j;
+    uint card = (launch - 2 - branches - twigLaunches) * CardsPerLaunch + j;
     float3 fr = random3(float2(copy * 64u + card, 31));
-    float v = 1 - 2 * (float(card) + 0.5) / float(cards);
-    float a = float(card) * 2.39996 + float(t.seed % 13);
-    float deep = lerp(0.62, 1.0, sqrt(fr.x));
-    float across = crownProfile(t.kind, v) * radii.x * deep;
-    float3 home = float3(cos(a) * across, -v * radii.y * deep, sin(a) * across);
-    float3 outward = normalize(float3(home.x / radii.x, home.y / radii.y, home.z / radii.x) + float3(0, t.kind == PineTree ? 0.3 : -0.1, 0));
+    uint spots = max(shape.leaves, 1u);
+    uint spot = min(uint((float(card) + fr.x * 0.99) * float(spots) / float(cards)), spots - 1);
+    float4 leaf = formLeaves[form * FormLeaves + spot];
+    float stretch = 0.5 * (t.crown / shape.reach + t.tall / shape.height);
+    float3 centre = swayed(t, placed(t, leaf.xyz)) + (fr - 0.5) * leaf.w * stretch * 0.3;
+    float3 outward = normalize(centre - mid + float3(0, t.kind == PineTree ? 0 : -radii.y * 0.2, 0));
     float3 face = normalize(outward + (random3(float2(card, copy)) - 0.5) * 1.4);
-    float3 s0 = normalize(cross(face, abs(face.y) > 0.9 ? float3(1, 0, 0) : float3(0, 1, 0)));
-    float3 u0 = cross(face, s0);
+    float3 s0 = across(face), u0 = cross(face, s0);
     float spin = fr.y * TAU;
     float3 side = s0 * cos(spin) + u0 * sin(spin), up = cross(face, side);
-    // Big enough that the cards overlap two or three deep over the crown's skin.
-    float reach = sqrt(radii.x * max(radii.y, radii.x * 0.6));
-    float cardHalf = clamp(reach * sqrt(30 / float(cards)), reach * 0.16, reach * 0.75) * (0.8 + 0.4 * fr.z);
+    float cardHalf = leaf.w * stretch * 0.7 * sqrt(max(float(spots) / float(cards), 1.0)) * (0.8 + 0.4 * fr.z);
+    cardHalf = clamp(cardHalf, 6, max(radii.x * 0.8, 8));
     float2 corner = float2(c == 1u || c == 2u ? 1 : -1, c >= 2u ? 1 : -1);
-    float3 centre = swayed(t, mid + home);
     float flutter = sin(time * 2.6 + float(copy) + float(card) * 0.7) * cardHalf * 0.04;
     float3 p = centre + side * corner.x * cardHalf + up * corner.y * cardHalf + face * flutter * corner.y;
     // Lit as part of the crown's round mass rather than as so many flat cards.
@@ -431,35 +481,30 @@ MeshPart treeParts(MeshPart m)
     return m;
 }
 
-/// An eight-sided tube from `a` (radius `ra`) to `b` (radius `rb`), as bark.
-MeshPart tube(MeshPart m, float3 a, float3 b, float ra, float rb)
+/// The bark's relief at (`u` round the stem, `v` along it), both in world units: 0 deep in a furrow, 1 on a plate.
+float barkRelief(Tree t, float u, float v)
 {
-    float3 along = normalize(b - a);
-    float3 side = normalize(cross(along, abs(along.y) > 0.9 ? float3(1, 0, 0) : float3(0, 1, 0)));
-    float3 other = cross(along, side);
-    uint k = min(m.thread, 15u);
-    float ang = float(k % 8) * (TAU / 8);
-    float3 n = side * cos(ang) + other * sin(ang);
-    bool far = k >= 8;
-    m.seen((far ? b : a) + n * (far ? rb : ra), n, eyeOn(boxSize));
-    m.corner.colour = float4(0);
-    uint tr = min(m.thread, 15u), j = tr / 2, j1 = (j + 1) % 8;
-    m.triangle = (tr & 1) == 0 ? uint3(j, j1, j + 8) : uint3(j1, j1 + 8, j + 8);
-    if (m.thread >= 16)
-        m.triangle = uint3(0);
-    return m;
+    if (t.kind == BirchTree)
+        return 0.75 + 0.25 * noise.perlin(float2(u / 6, v / 2) / sqrt(max(t.trunk, 3) / 7));
+    // Pines in short scaly plates, oaks in long furrowed ridges.
+    float grain = sqrt(max(t.trunk, 3) / 7);
+    float2 q = (t.kind == PineTree ? float2(u / 2.6, v / 5) : float2(u / 2.2, v / 16)) / grain;
+    float ridge = 1 - abs(noise.perlin(q) * 2 - 1);
+    return saturate(pow(ridge, 0.6) * (0.75 + 0.5 * noise.perlin(q * 3.1 + 7)));
 }
 
-float3 barkTint(Tree t, float3 w)
+float3 barkTint(Tree t, float3 w, float2 uv, float relief, float up)
 {
-    float grain = noise.perlin(float2((w.x + w.z) / 3, w.y / 26));
+    float3 plate = t.kind == PineTree ? float3(0.27, 0.15, 0.09) : float3(0.22, 0.18, 0.14);
     if (t.kind == BirchTree)
     {
-        float mark = step(0.72, noise.perlin(float2((w.x - w.z) / 5, w.y / 4)));
-        return lerp(float3(0.72, 0.7, 0.64), float3(0.08, 0.07, 0.06), mark) * (0.9 + 0.1 * grain);
+        float mark = step(0.7, noise.perlin(float2(uv.x / 5, uv.y / 3.5)));
+        plate = lerp(float3(0.74, 0.72, 0.66), float3(0.08, 0.07, 0.06), mark);
     }
-    float3 c = t.kind == PineTree ? float3(0.22, 0.13, 0.08) : float3(0.18, 0.15, 0.12);
-    return c * (0.7 + 0.5 * grain);
+    float3 c = plate * lerp(t.kind == BirchTree ? 0.85 : 0.35, 1.05, relief);
+    // Moss creeping up the foot.
+    float moss = saturate(1 - up / max(t.tall * 0.25, 1)) * smoothstep(0.45, 0.75, noise.perlin(w.xz / 9 + w.y / 20));
+    return lerp(c, float3(0.13, 0.17, 0.06) * (0.8 + 0.4 * relief), moss * (t.kind == BirchTree ? 0.4 : 0.75));
 }
 
 GBuffer treeLook(ItemInput i)
@@ -471,8 +516,13 @@ GBuffer treeLook(ItemInput i)
     g.world = float4(w, 1);
     if (i.colour.a < 0.5)
     {
-        g.albedo = float4(barkTint(t, w), 6);
-        g.normal = float4(n, 0);
+        // Bark: the relief's slope across the screen tips the normal, so the furrows catch the light.
+        float2 uv = i.colour.xy;
+        float relief = barkRelief(t, uv.x, uv.y);
+        float3 bump = ddx(relief) * normalize(ddx(w) + 1e-5) / max(length(ddx(w)), 1e-3)
+            + ddy(relief) * normalize(ddy(w) + 1e-5) / max(length(ddy(w)), 1e-3);
+        g.albedo = float4(barkTint(t, w, uv, relief, -w.y - t.alt), 6);
+        g.normal = float4(normalize(n - bump * 1.4), 0);
         return g;
     }
     if (i.colour.a < 1.5)
@@ -488,7 +538,7 @@ GBuffer treeLook(ItemInput i)
         discard;
     float3 tilt = (random3(leaf.xy + float(t.seed)) - 0.5) * 0.9;
     float3 tint = leafTint(t) * (0.72 + 0.5 * leaf.z) * (0.85 + 0.25 * noise.perlin(w / 13));
-    // Lighter toward the tip, a faint midrib.
+    // Lighter toward the tip.
     tint *= 1 + 0.18 * leaf.w;
     g.albedo = float4(tint, 9);
     g.normal = float4(normalize(n + tilt), 0);

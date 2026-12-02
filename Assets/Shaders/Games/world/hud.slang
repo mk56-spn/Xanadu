@@ -93,6 +93,7 @@ void graph()
     planWorld();
     bakeGround();
     plantTrees();
+    growForms();
     plantRocks();
     buildHouses();
     buildLandmarks();
