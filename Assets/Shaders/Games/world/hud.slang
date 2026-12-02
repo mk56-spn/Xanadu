@@ -129,8 +129,9 @@ void graph()
     houseRoofs.listed(world, clusters);
     lampBulbs.emptied();
     lampBulbs.listed(world, clusters);
+    builtSolids.emptied();
+    builtSolids.listed(world, clusters);
     terrain(gAlbedo, gNormal, gWorld, depth: gDepth);
-    masonry(gAlbedo, gNormal, gWorld, depth: gDepth);
     treeParts(gAlbedo, gNormal, gWorld, depth: gDepth);
     blades(gAlbedo, gNormal, gWorld, depth: gDepth);
     creatures(gAlbedo, gNormal, gWorld, depth: gDepth);
@@ -146,10 +147,11 @@ void graph()
     fenceDrawn(visDepth, visIds, depth: gDepth);
     roofDrawn(visDepth, visIds, depth: gDepth);
     bulbDrawn(visDepth, visIds, depth: gDepth);
+    solidDrawn(visDepth, visIds, depth: gDepth);
     tiles.unclassified();
     classified();
     tiles.queued(work);
-    work.run(rocky, straw, bridgeStone, sailCloth, flagCloth, feather, slateSpire, timberFence, roofTile, lampGlow);
+    work.run(rocky, straw, bridgeStone, sailCloth, flagCloth, feather, slateSpire, timberFence, roofTile, lampGlow, masonryLook);
     sunVolume(gDepth);
     markSunShadow(sunShadow, depth: gDepth);
     lightTiles();

@@ -12,15 +12,41 @@ bool inView(float3 middle, float radius, float farthest)
     return !(v.z < -radius || abs(v.x) > v.z * 1.3 + radius * 1.6 || abs(v.y) > v.z * 0.8 + radius * 1.6);
 }
 
-uint solidShows()
+Stored<uint> solidsMade;                            // the world (`planted`) the entities were made for
+
+/// A built solid (wall, house, castle, bridge, stall, post, headstone): its index in `solids[]`.
+[Component]
+struct BuildingSolid
 {
-    Solid s = solids[copy];
+    uint solid;
+};
+
+/// The material built solids are: plaster, timber, ashlar, brick, stone, door, glass, iron, cloth…
+[Tag] struct Masonry {};
+
+[System(Init, over: MostSolids)]
+void makeSolids(uint k)
+{
+    if (planted == 0 || solidsMade == planted)
+        return;
+    Solid s = solids[k];
     if (s.look == Gone || (s.flags & Visible) == 0)
-        return 0;
-    float3 size = s.hi - s.lo;
-    float radius = length(size) * 0.5;
-    return inView((s.lo + s.hi) * 0.5, radius, 1800 + radius * 40) ? 1 : 0;
+        return;
+    Entity e = world.spawn();
+    world.set(e, BuildingSolid(k));
+    world.tag<BoxSolid>(e);
+    world.material<Masonry>(e);
 }
+
+[System(Init)]
+void unmakeSolids(Entity e, BuildingSolid s)
+{
+    if (planted != 0 && solidsMade != planted)
+        world.despawn(e);
+}
+
+[System(Init, 1, over: 1)]
+void madeSolids(uint i) => solidsMade = planted;
 
 /// XZ corner `side` (0..7) of a chamfered rectangle with half-extents `h` and corner chamfer `b`.
 float2 loftXz(uint side, float2 h, float b)
@@ -58,10 +84,9 @@ float3 loftPoint(float3 lo, float3 hi, uint shape, float bevel, float yBevel, ui
     return float3(mid.x + xz.x, y, mid.z + xz.y);
 }
 
-/// Emits a 4-ring chamfered/octagonal loft (112 corners, 60 triangles) into MeshPart `m`.
-MeshPart emitLoft(MeshPart m, float3 lo, float3 hi, uint shape, float bevel, float yBevel, bool smoothRadial)
+/// Corner `k` (0..111) of a 4-ring chamfered/octagonal loft.
+MeshVertex loftCorner(float3 lo, float3 hi, uint shape, float bevel, float yBevel, bool smoothRadial, uint k)
 {
-    uint k = min(m.thread, 111u);
     float3 p, n;
     if (k < 96u)
     {
@@ -97,44 +122,76 @@ MeshPart emitLoft(MeshPart m, float3 lo, float3 hi, uint shape, float bevel, flo
         p = loftPoint(lo, hi, shape, bevel, yBevel, 3u, k - 104u);
         n = float3(0, 1, 0);
     }
-    m.seen(p, n, eyeOn(boxSize));
+    MeshVertex v = {};
+    v.position = p;
+    v.normal = n;
+    return v;
+}
 
-    uint t = min(m.thread, 59u);
+/// Triangle `t` (0..59) of a 4-ring chamfered/octagonal loft.
+uint3 loftTriangle(uint t)
+{
     if (t < 48u)
     {
         uint q = t / 2u, first = q * 4u;
-        m.triangle = (t & 1u) == 0u ? uint3(first, first + 2u, first + 1u) : uint3(first + 1u, first + 2u, first + 3u);
+        return (t & 1u) == 0u ? uint3(first, first + 2u, first + 1u) : uint3(first + 1u, first + 2u, first + 3u);
     }
-    else if (t < 54u)
+    if (t < 54u)
     {
         uint j = t - 48u;
-        m.triangle = uint3(96u, 96u + j + 1u, 96u + j + 2u);
+        return uint3(96u, 96u + j + 1u, 96u + j + 2u);
     }
-    else
+    uint j = t - 54u;
+    return uint3(104u, 104u + j + 2u, 104u + j + 1u);
+}
+
+/// A built solid's shape: a 4-ring chamfered or octagonal loft (112 corners, 60 triangles).
+[Tag]
+struct BoxSolid : IGeometry
+{
+    static uint meshlets(Entity e) { return 1; }
+    static uint2 counts(Entity e, uint m) { return uint2(112, 60); }
+
+    static MeshVertex corner(Entity e, uint m, uint k)
     {
-        uint j = t - 54u;
-        m.triangle = uint3(104u, 104u + j + 2u, 104u + j + 1u);
+        Solid s = solids[world.get<BuildingSolid>(e).solid];
+        float3 size = s.hi - s.lo;
+        float bevel = s.shape == ShapeOctagon ? 0 : min(s.bevel, min(size.x, size.z) * 0.3);
+        return loftCorner(s.lo, s.hi, s.shape, bevel, min(s.bevel, size.y * 0.3), s.shape == ShapeOctagon, k);
     }
-    return m;
-}
 
-[MeshDraw(112, 60, shade: solidLook, task: solidShows, copies: MostSolids)]
-MeshPart masonry(MeshPart m)
-{
-    Solid s = solids[copy];
-    float3 size = s.hi - s.lo;
-    float bevel = s.shape == ShapeOctagon ? 0 : min(s.bevel, min(size.x, size.z) * 0.3);
-    return emitLoft(m, s.lo, s.hi, s.shape, bevel, min(s.bevel, size.y * 0.3), s.shape == ShapeOctagon);
-}
+    static uint3 triangle(Entity e, uint m, uint t) { return loftTriangle(t); }
 
-GBuffer solidLook(ItemInput i)
+    static bool covers(Entity e, uint m, float2 uv) { return true; }
+
+    static bool shows(Entity e)
+    {
+        Solid s = solids[world.get<BuildingSolid>(e).solid];
+        float3 size = s.hi - s.lo;
+        float radius = length(size) * 0.5;
+        return inView((s.lo + s.hi) * 0.5, radius, 1800 + radius * 40);
+    }
+};
+
+[MeshDraw(shade: solidSeen, counts: solidCounts, copies: builtSolids)]
+MeshPart solidDrawn(MeshPart m) => builtSolids.drawn(m, clusters, eyeOn(boxSize));
+uint2 solidCounts() => builtSolids.counts(clusters);
+IdTexels solidSeen(ItemInput i) => builtSolids.seen(i, clusters);
+
+/// Built masonry and timber solids: the G-buffer at the pixels showing them.
+[Pixels]
+void masonryLook(ItemInput i, Canvas canvas)
 {
-    Solid s = solids[copy];
-    float3 n = normalize(i.normal);
-    Look l = lookOf(s, i.world, n);
-    GBuffer g;
-    g.albedo = float4(l.albedo, l.shine);
-    g.normal = float4(bentNormal(s, i.world, n), l.glow);
-    g.world = float4(i.world, 1);
-    return g;
+    TilePixel t = tiles.pixel<Masonry>(canvas);
+    if (!t.inside)
+        return;
+    VisPoint p = seen().at(t.pixel, eyeOn(canvas.size), t.centred).on<Masonry>(clusters);
+    if (!p.found)
+        return;
+    Solid s = solids[world.get<BuildingSolid>(p.entity).solid];
+    float3 n = normalize(p.normal);
+    Look l = lookOf(s, p.position, n);
+    gAlbedo[t.pixel] = float4(l.albedo, l.shine);
+    gNormal[t.pixel] = float4(bentNormal(s, p.position, n), l.glow);
+    gWorld[t.pixel] = float4(p.position, 1);
 }

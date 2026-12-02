@@ -492,6 +492,10 @@ family), not a bigger block.
 - `Roof` (`GableRoof` + `RoofTile`, part resolved from `p.triangle` with finite-difference relief normals, no `ddx`/`colour.r` smuggling) and `LampBulb` (`BulbSphere` + `LampGlow`, reading the 4 stored meshlet pages from `pool`, proving §7.4's stored-meshlet `corner()` path).
 - Verified with `VisTests` + `PickedPassTests` (11/11) and live GPU views (Town + Upper Village).
 
-Next kinds, simplest first: masonry, creatures and
+**Slice 6, masonry (`solids[]`) (2026-12-02):**
+- `BuildingSolid` (`BoxSolid` + `Masonry`, 112/60 chamfered/octagonal loft), spawning every visible solid from `solids[]` on `planted` (`solidsMade`). Bumped `MostClusters` to `32768`.
+- Verified with `VisTests` (2/2) and live GPU Town render (timber-framed houses, windows, stone well, market stalls, distant castle — pixel-identical).
+
+Next kinds, simplest first: creatures and
 shots, trees, grass, terrain. Water and smoke blend, so they stay forward draws; the shadow volumes are
 stencil-only and stay.
