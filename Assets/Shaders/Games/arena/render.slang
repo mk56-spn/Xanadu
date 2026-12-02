@@ -1,7 +1,7 @@
 // A small deferred renderer for the arena. The hall's boxes and every lamp's bulb are drawn once into a G-buffer
-// (albedo, normal, world point); then each lamp draws one additive quad over just the pixels its light can reach,
-// reading the G-buffer there. A pixel pays for the lamps near it, never for all of them: with a thousand lamps up
-// that is the whole difference. Open it with: ./run.sh shaders --open=Games/arena
+// (albedo, normal, world point); then each 16 x 16 tile lists the lamps that can reach what it shows, and each pixel
+// reads the G-buffer once and adds up just those. A pixel pays for the lamps near it, never for all of them: with a
+// thousand lamps up that is the whole difference. Open it with: ./run.sh shaders --open=Games/arena
 import xanadu;
 import ui.input;
 import ui.screen;
@@ -201,41 +201,101 @@ GBuffer ballLook(ItemInput i)
     return g;
 }
 
-// ---- The lights: a quad a lamp, over the pixels it reaches -----------------------------------------------------------
+// ---- The lights: a tile of 16 x 16 pixels at a time ------------------------------------------------------------------
+//
+// A tile first finds the box round the world points its pixels show, straight from the G-buffer, then keeps the lamps
+// whose reach touches that box: one behind a wall can't reach what the tile sees, so it never makes the list. Then
+// each pixel reads the G-buffer once and adds up just the tile's lamps.
 
-[Draw(shade: lampLight, blend: add, copies: Lamps)]
-ItemVertex lighting(ItemVertex v)
-{
-    Lamp l = lamps[copy];
-    float2 half = v.rest.size * 0.5;
-    float4 box = l.radius > 0 ? eyeOn(v.rest.size).covers(l.at, l.radius, half) : float4(1, 1, -1, -1);
-    if (box.x >= box.z || box.y >= box.w)
-        box = float4(0);
-    v.position = v.rest.position + lerp(box.xy, box.zw, v.uv);
-    return v;
-}
+static const uint Tile = 16;
+static const uint MostListed = 512;
 
-float4 lampLight(ItemInput i)
+groupshared uint seenLow[3];
+groupshared uint seenHigh[3];
+groupshared uint listedCount;
+groupshared float4 listedAt[MostListed];        // xyz, w = reach
+groupshared float3 listedColour[MostListed];
+
+/// A float as a uint that sorts the same way, so atomics can take the smallest and largest.
+uint sortable(float f) { uint u = asuint(f); return (u & 0x80000000u) != 0 ? ~u : u | 0x80000000u; }
+float unsorted(uint u) => asfloat((u & 0x80000000u) != 0 ? u & 0x7FFFFFFFu : ~u);
+
+[Pixels(16, 16)]
+void lightTiles(ItemInput i, Canvas canvas)
 {
-    float4 world = gWorld[group.pixel];
-    Lamp l = lamps[copy];
-    float3 toLamp = l.at - world.xyz;
-    float near = dot(toLamp, toLamp);
-    if (world.w < 0.5 || near >= l.radius * l.radius)
-        return float4(0);
+    bool inside = all(float2(group.pixel) < canvas.size);
+    float4 world = inside ? gWorld[group.pixel] : float4(0);
+    bool drawn = world.w > 0.5;
+
+    if (group.index < 3)
+    {
+        seenLow[group.index] = 0xFFFFFFFFu;
+        seenHigh[group.index] = 0u;
+    }
+    if (group.index == 0)
+        listedCount = 0;
+    GroupMemoryBarrierWithGroupSync();
+    if (drawn)
+        for (uint a = 0; a < 3; a++)
+        {
+            InterlockedMin(seenLow[a], sortable(world[a]));
+            InterlockedMax(seenHigh[a], sortable(world[a]));
+        }
+    GroupMemoryBarrierWithGroupSync();
+
+    // Nothing drawn in the tile leaves low above high, and no lamp touches it.
+    float3 low = float3(unsorted(seenLow[0]), unsorted(seenLow[1]), unsorted(seenLow[2]));
+    float3 high = float3(unsorted(seenHigh[0]), unsorted(seenHigh[1]), unsorted(seenHigh[2]));
+    if (seenHigh[0] != 0u)
+        for (uint k = group.index; k < Lamps; k += Tile * Tile)
+        {
+            Lamp l = lamps[k];
+            float3 gap = l.at - clamp(l.at, low, high);
+            if (l.radius <= 0 || dot(gap, gap) >= l.radius * l.radius)
+                continue;
+            uint at;
+            InterlockedAdd(listedCount, 1u, at);
+            if (at < MostListed)
+            {
+                listedAt[at] = float4(l.at, l.radius);
+                listedColour[at] = l.colour;
+            }
+        }
+    GroupMemoryBarrierWithGroupSync();
+    if (!inside)
+        return;
+    uint listed = min(listedCount, MostListed);
     if (gbuffer == 4)
-        return float4(0.02, 0.02, 0.02, 1);
+    {
+        lit[group.pixel] = float4(float(listed) * 0.02, 0, 0, 1);
+        return;
+    }
+    if (!drawn)
+    {
+        lit[group.pixel] = float4(0);
+        return;
+    }
 
     float4 albedo = gAlbedo[group.pixel];
     float3 n = normalize(gNormal[group.pixel].xyz);
-    float3 toward = toLamp * rsqrt(max(near, 1));
     float3 toEye = normalize(player.at - float3(0, EyeHeight, 0) - world.xyz);
-    float reach = 1 - near / (l.radius * l.radius);
-    float fall = reach * reach;
-    float diffuse = saturate(dot(n, toward));
-    float shine = lights.specular(n, toward, toEye, max(albedo.a, 1)) * diffuse * 0.5;
     float3 surfaceColour = gbuffer == 3 ? float3(0.5) : albedo.rgb;
-    return float4((surfaceColour * diffuse + shine) * l.colour * fall, 1);
+    float shininess = max(albedo.a, 1);
+    float3 sum = float3(0);
+    for (uint k = 0; k < listed; k++)
+    {
+        float4 l = listedAt[k];
+        float3 toLamp = l.xyz - world.xyz;
+        float near = dot(toLamp, toLamp);
+        float reach = 1 - near / (l.w * l.w);
+        if (reach <= 0)
+            continue;
+        float3 toward = toLamp * rsqrt(max(near, 1));
+        float diffuse = saturate(dot(n, toward));
+        float shine = lights.specular(n, toward, toEye, shininess) * diffuse * 0.5;
+        sum += (surfaceColour * diffuse + shine) * listedColour[k] * (reach * reach);
+    }
+    lit[group.pixel] = float4(sum, 1);
 }
 
 // ---- The frame: ambient, glow, tone, and the HUD ---------------------------------------------------------------------
@@ -332,7 +392,7 @@ void graph()
     buildBall();
     hall(gAlbedo, gNormal, gWorld);
     bulbs(gAlbedo, gNormal, gWorld);
-    lighting(lit);
+    lightTiles();
     final(frame);
     hud(frame);
 }
