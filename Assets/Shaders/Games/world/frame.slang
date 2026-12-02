@@ -1,0 +1,156 @@
+// The frame: the sky's light over the G-buffer into HDR (the sun or moon, the sky's fill, the lamps, the haze), bloom,
+// the tone, and the HUD.
+
+Image<float4> hdr;
+[Scale(0.25)] Image<float4> bloomNear;
+[Scale(0.25)] Image<float4> bloomNearAcross;
+[Scale(0.125)] Image<float4> bloomFar;
+[Scale(0.125)] Image<float4> bloomFarAcross;
+Image<float4> shown;
+
+/// How strongly bright light blooms.
+[Default(1)] uniform float bloom;
+
+/// The way pixel `pixel` of a box `size` looks, in the world.
+float3 lookingThrough(float2 pixel, float2 size, Eye eye)
+{
+    float2 uv = (pixel + 0.5) / size;
+    float3 v = float3((uv.x - 0.5) * size.x / size.y, uv.y - 0.5, 0.5 / tan(0.6));
+    return normalize(rotate3(rotate3(v, float3(-eye.pitch, 0, 0)), float3(0, eye.yaw, 0)));
+}
+
+/// The haze between the eye and a point `far` away along `way`: thicker low down, warm toward a low sun.
+float3 hazed(float3 rgb, float3 way, float far, float3 world, Sky s)
+{
+    float alt = -world.y;
+    float thick = s.fog.w * (1 + 2.5 * exp(-max(alt - 200, 0) / 700));
+    float amount = 1 - exp(-far * thick);
+    float3 haze = s.fog.rgb + s.horizon.rgb * s.ambient.w * pow(saturate(dot(way, s.sunWay.xyz)), 4) * 0.7;
+    return lerp(rgb, haze, amount);
+}
+
+[Pixels]
+void compose(ItemInput i, Canvas canvas)
+{
+    uint2 at = group.pixel;
+    if (any(float2(at) >= canvas.size))
+        return;
+    float4 albedo = gAlbedo[at];
+    float4 normal = gNormal[at];
+    float4 world = gWorld[at];
+    Sky s = sky;
+    Eye eye = eyeOn(float2(1080));
+    float3 way = lookingThrough(float2(at), canvas.size, eye);
+    if (gbuffer == 1 || gbuffer == 2)
+    {
+        hdr[at] = float4(gbuffer == 1 ? albedo.rgb : normal.xyz * 0.5 + 0.5, 1);
+        return;
+    }
+    if (world.w < 0.5)
+    {
+        hdr[at] = float4(skyToward(way, s), 1);
+        return;
+    }
+    float3 n = normalize(normal.xyz);
+    float3 surfaceColour = gbuffer == 3 ? float3(0.5) : albedo.rgb;
+    float3 toEye = -way;
+    bool water = albedo.a >= Water;
+    float shininess = water ? 400 : max(albedo.a, 1);
+    float up = saturate(-n.y * 0.5 + 0.5);
+
+    float3 light = s.lightWay.xyz;
+    float lit = saturate(dot(n, light));
+    float3 rgb = surfaceColour * s.ambient.rgb * lerp(0.55, 1.25, up);
+    rgb += surfaceColour * s.light.rgb * lit;
+    rgb += s.light.rgb * lights.specular(n, light, toEye, shininess) * lit * (water ? 2.5 : 0.25);
+    if (water)
+    {
+        // The sky in the water, more of it the flatter you look.
+        float fresnel = 0.03 + 0.97 * pow(1 - saturate(dot(n, toEye)), 5);
+        float3 mirrored = reflect(way, n);
+        mirrored.y = min(mirrored.y, -0.02);
+        rgb = lerp(rgb, skyToward(normalize(mirrored), s), fresnel * 0.9);
+    }
+    rgb += albedo.rgb * normal.w;
+    float far = distance(world.xyz, eye.position);
+    hdr[at] = float4(hazed(rgb, way, far, world.xyz, s), 1);
+}
+
+// ---- Bloom: the bright parts, a quarter and an eighth the size, blurred and added back --------------------------------
+
+float3 overThreshold(float3 c)
+{
+    float bright = max(c.r, max(c.g, c.b));
+    float knee = saturate((bright - 0.8) / 0.7);
+    return c * knee * knee;
+}
+
+static const float Weights[5] = { 0.227, 0.195, 0.122, 0.054, 0.016 };
+
+float4 blurred(Image<float4> image, float2 at, float2 size, float2 step)
+{
+    float4 sum = filtered(image, at, size) * Weights[0];
+    for (int k = 1; k < 5; k++)
+        sum += (filtered(image, at + step * k, size) + filtered(image, at - step * k, size)) * Weights[k];
+    return sum;
+}
+
+[Pixels(over: bloomNear)]
+void glowDown(ItemInput i, Canvas canvas)
+{
+    float2 at = (float2(group.pixel) + 0.5) * 4;
+    float3 c = float3(0);
+    for (int k = 0; k < 4; k++)
+        c += overThreshold(filtered(hdr, at + float2((k & 1) != 0 ? 1 : -1, (k & 2) != 0 ? 1 : -1), canvas.size).rgb);
+    bloomNear[group.pixel] = float4(c * 0.25, 1);
+}
+
+[Pixels(over: bloomNearAcross)]
+void glowBlurX(ItemInput i, Canvas canvas) =>
+    bloomNearAcross[group.pixel] = blurred(bloomNear, float2(group.pixel) + 0.5, ceil(canvas.size / 4), float2(1.3, 0));
+
+[Pixels(over: bloomNear)]
+void glowBlurY(ItemInput i, Canvas canvas) =>
+    bloomNear[group.pixel] = blurred(bloomNearAcross, float2(group.pixel) + 0.5, ceil(canvas.size / 4), float2(0, 1.3));
+
+[Pixels(over: bloomFar)]
+void wideDown(ItemInput i, Canvas canvas) => bloomFar[group.pixel] = filtered(bloomNear, (float2(group.pixel) + 0.5) * 2, ceil(canvas.size / 4));
+
+[Pixels(over: bloomFarAcross)]
+void wideBlurX(ItemInput i, Canvas canvas) =>
+    bloomFarAcross[group.pixel] = blurred(bloomFar, float2(group.pixel) + 0.5, ceil(canvas.size / 8), float2(1.6, 0));
+
+[Pixels(over: bloomFar)]
+void wideBlurY(ItemInput i, Canvas canvas) =>
+    bloomFar[group.pixel] = blurred(bloomFarAcross, float2(group.pixel) + 0.5, ceil(canvas.size / 8), float2(0, 1.6));
+
+// ---- Finishing: bloom, exposure for the hour, a filmic tone, a muted grade, vignette ------------------------------------
+
+[Pixels]
+void finish(ItemInput i, Canvas canvas)
+{
+    uint2 at = group.pixel;
+    if (any(float2(at) >= canvas.size))
+        return;
+    float2 uv = (float2(at) + 0.5) / canvas.size;
+    float3 rgb = hdr[at].rgb;
+    bool debug = gbuffer == 1 || gbuffer == 2 || gbuffer >= 4;
+    if (!debug)
+    {
+        float4 near = filtered(bloomNear, (float2(at) + 0.5) * 0.25, ceil(canvas.size * 0.25));
+        float4 far = filtered(bloomFar, (float2(at) + 0.5) * 0.125, ceil(canvas.size * 0.125));
+        rgb += (near.rgb * 0.35 + far.rgb * 0.4) * bloom;
+        // The eye opens up at night.
+        rgb *= 1 + sky.lightWay.w * 2.2;
+        rgb = (rgb * (2.51 * rgb + 0.03)) / (rgb * (2.43 * rgb + 0.59) + 0.14);
+        // A muted, slightly cool-shadowed grade.
+        float grey = dot(rgb, float3(0.299, 0.587, 0.114));
+        rgb = lerp(float3(grey), rgb, 0.86);
+        rgb = rgb * float3(1.0, 0.99, 0.96) + float3(0.0, 0.004, 0.012) * (1 - grey);
+    }
+    float2 c = uv - 0.5;
+    rgb *= 1 - 0.55 * dot(c, c);
+    float edge = saturate(length(c) * 2.2);
+    rgb = lerp(rgb, float3(0.6, 0.02, 0.02), player.hurt * 0.35 * edge);
+    shown[at] = float4(saturate(rgb), 1);
+}
