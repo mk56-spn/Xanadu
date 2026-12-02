@@ -1,10 +1,9 @@
-// The rules, one thread a frame: you walk, jump and shoot; drones hunt you and shoot back. Every shot, drone and blast
+// The rules, one thread a frame: you walk, jump and shoot; the mobs hunt you and shoot back. Every shot, mob and blast
 // carries a light, which is the point: the more that is flying, the more the deferred lighting has to do.
 //
 // Click the view to take the mouse (Escape lets go): the mouse looks, WASD walk, Space jumps, left button fires.
-// With the mouse free, right-drag or the arrows look.
+// With the mouse free, right-drag or the arrows look. N rolls a new map, B turns to the next biome.
 
-static const uint Drones = 8;
 static const uint Shots = 48;
 static const uint Flashes = 16;
 static const float Height = 56;
@@ -29,18 +28,11 @@ struct Player
     uint nextShot;
     uint nextFlash;
     uint rolls;
-};
-
-struct Drone
-{
-    float3 at;
-    float hp;
-    float3 velocity;
-    float reload;
-    float respawn;
-    uint alive;
-    float hue;
-    float pad;
+    uint maps;              // how many new maps N has rolled
+    uint biomeTurns;        // how many times B turned the biome
+    uint playing;           // the map and biome (map * 8 + biome) the mobs were placed for
+    float burning;          // 1 while lava burns you, fading
+    uint engaged;           // 1 once you've taken the mouse: until then the mobs only circle
 };
 
 struct Shot
@@ -48,8 +40,10 @@ struct Shot
     float3 at;
     float life;             // seconds left; 0 is spent
     float3 velocity;
-    uint mine;
+    uint from;              // Yours, Bolt (a drone's) or Orb (a turret's)
 };
+
+static const uint Bolt = 0, Yours = 1, Orb = 2;
 
 struct Flash
 {
@@ -60,7 +54,6 @@ struct Flash
 };
 
 Stored<Player> player;
-[Size(Drones)] List<Drone> drones;
 [Size(Shots)] List<Shot> shots;
 [Size(Flashes)] List<Flash> flashes;
 [Reported] Stored<PointerHold> hold;
@@ -84,26 +77,11 @@ void blast(inout Player p, float3 at, float3 colour, float size)
     flashes[k] = f;
 }
 
-void fire(inout Player p, float3 at, float3 velocity, uint mine)
+void fire(inout Player p, float3 at, float3 velocity, uint from)
 {
     uint k = p.nextShot++ % Shots;
-    Shot s = { at, 2.5, velocity, mine };
+    Shot s = { at, from == Orb ? 3.5 : 2.5, velocity, from };
     shots[k] = s;
-}
-
-void respawnDrone(inout Player p, uint k)
-{
-    Drone d;
-    float a = roll(p) * TAU;
-    d.at = float3(cos(a) * 560, -220 - roll(p) * 120, sin(a) * 560);
-    d.velocity = float3(0);
-    d.hp = 3;
-    d.reload = 1.5 + roll(p) * 2;
-    d.respawn = 0;
-    d.alive = 1;
-    d.hue = 0.95 + roll(p) * 0.12;
-    d.pad = 0;
-    drones[k] = d;
 }
 
 /// Moves the feet by `step` along one axis, stepping up onto ledges no taller than a stair.
@@ -180,7 +158,7 @@ void shoot(inout Player p)
     p.cooldown = 0.14;
     Eye eye = eyeOn(float2(1));
     float3 from = eye.position + eye.right * 10 + float3(0, 8, 0) + eye.ahead * 16;
-    fire(p, from, eye.ahead * 1300 + p.velocity * 0.3, 1);
+    fire(p, from, eye.ahead * 1300 + p.velocity * 0.3, Yours);
 }
 
 void fly(inout Player p)
@@ -194,73 +172,55 @@ void fly(inout Player p)
         s.at += s.velocity * dt;
         if (solid(s.at) || s.life <= 0)
         {
-            blast(p, s.at, s.mine != 0 ? float3(1, 0.7, 0.3) : float3(1, 0.2, 0.3), 1);
+            blast(p, s.at, s.from == Yours ? float3(1, 0.7, 0.3) : s.from == Orb ? float3(0.7, 0.3, 1) : float3(1, 0.2, 0.3), 1);
             s.life = 0;
         }
-        else if (s.mine != 0)
+        else if (s.from == Yours)
         {
-            for (uint d = 0; d < Drones; d++)
-            {
-                Drone drone = drones[d];
-                if (drone.alive == 0 || distance(drone.at, s.at) > 30)
-                    continue;
+            if (hitMob(p, s.at))
                 s.life = 0;
-                drone.hp -= 1;
-                blast(p, s.at, float3(1, 0.8, 0.4), 0.7);
-                if (drone.hp <= 0)
-                {
-                    drone.alive = 0;
-                    drone.respawn = 2.5;
-                    p.frags += 1;
-                    blast(p, drone.at, float3(1, 0.45, 0.15), 2.2);
-                }
-                drones[d] = drone;
-                break;
-            }
         }
-        else if (distance(middleOf(p), s.at) < 30)
+        else if (distance(middleOf(p), s.at) < (s.from == Orb ? 36 : 30))
         {
             s.life = 0;
-            p.health -= 9;
-            p.hurt = 1;
+            hurtPlayer(p, s.from == Orb ? 12 : 9, s.velocity * 0.15);
             blast(p, s.at, float3(1, 0.15, 0.2), 0.8);
         }
         shots[k] = s;
     }
 }
 
-void hunt(inout Player p)
+/// Rides whatever moving box the feet are on, and climbs out of one that rose into them.
+void ride(inout Player p)
 {
-    float3 eye = p.at - float3(0, EyeHeight, 0);
-    for (uint k = 0; k < Drones; k++)
+    float3 lo = p.at - float3(Half - 1, 1, Half - 1), hi = p.at + float3(Half - 1, 1, Half - 1);
+    uint b = under(lo, hi);
+    if (p.grounded != 0 && b < MostBoxes)
+        p.at += boxes[b].moved;
+    float3 bodyLo = p.at - float3(Half, Height, Half), bodyHi = p.at + float3(Half, -0.5, Half);
+    if (overlaps(bodyLo, bodyHi))
     {
-        Drone d = drones[k];
-        if (d.alive == 0)
-        {
-            d.respawn -= dt;
-            drones[k] = d;
-            if (d.respawn <= 0)
-                respawnDrone(p, k);
-            continue;
-        }
-        float phase = time * 0.6 + k * 1.7;
-        float3 goal = eye + float3(sin(phase) * 260, -110 + sin(phase * 1.3) * 60, cos(phase * 0.8) * 260);
-        d.velocity += normalize(goal - d.at + 1e-3) * 420 * dt;
-        float speed = length(d.velocity);
-        if (speed > 240)
-            d.velocity *= 240 / speed;
-        d.at = pushedOut(d.at + d.velocity * dt, 26);
-        d.at = clamp(d.at, float3(-Inside + 30, Ceiling + 30, -Inside + 30), float3(Inside - 30, -30, Inside - 30));
-
-        d.reload -= dt;
-        if (d.reload <= 0 && distance(d.at, eye) < 1300)
-        {
-            d.reload = 1.6 + roll(p) * 1.8;
-            float3 aim = eye - float3(0, -8, 0) + p.velocity * 0.25 - d.at;
-            fire(p, d.at + normalize(aim) * 30, normalize(aim) * 560, 0);
-        }
-        drones[k] = d;
+        float top = landing(bodyLo, bodyHi);
+        if (p.at.y - top < 48)
+            p.at.y = top;
     }
+    // Magma under the feet burns.
+    b = under(lo, hi);
+    if (p.grounded != 0 && b < MostBoxes && boxes[b].look == Magma)
+    {
+        p.health -= 40 * dt;
+        p.burning = 1;
+        p.hurt = max(p.hurt, 0.4);
+    }
+}
+
+void respawn(inout Player p)
+{
+    p.health = 100;
+    p.at = Spawn;
+    p.velocity = float3(0);
+    p.yaw = PI;
+    p.pitch = 0;
 }
 
 [Pass(1, groups: 1)]
@@ -270,16 +230,33 @@ void play(uint i)
     if (p.started == 0)
     {
         p.started = 1;
-        p.at = Spawn;
-        p.yaw = PI;
-        p.health = 100;
         p.cursor = cursor.at;
-        for (uint k = 0; k < Drones; k++)
-            respawnDrone(p, k);
+        p.playing = 0xFFFFFFFFu;
     }
     float step = min(dt, 0.05);
     dt = step;
 
+    // A new map or biome (layout already built it this frame): start over on it.
+    uint playing = mapSeed() * 8 + biomeNow();
+    if (p.playing != playing)
+    {
+        p.playing = playing;
+        respawn(p);
+        for (uint k = 0; k < Mobs; k++)
+            respawnMob(p, k);
+        for (uint k = 0; k < Shots; k++)
+            shots[k].life = 0;
+    }
+    // Picked up next frame, once layout has laid the new one out.
+    if (cursor.captured)
+        p.engaged = 1;
+    armed = p.engaged != 0;
+    if (keyboard.pressed(KeyCode.N))
+        p.maps += 1;
+    if (keyboard.pressed(KeyCode.B))
+        p.biomeTurns += 1;
+
+    ride(p);
     walk(p);
     shoot(p);
     fly(p);
@@ -288,16 +265,13 @@ void play(uint i)
     for (uint k = 0; k < Flashes; k++)
         flashes[k].age = min(flashes[k].age + dt * 1.6, 1);
     p.hurt = max(p.hurt - dt * 2, 0);
+    p.burning = max(p.burning - dt * 3, 0);
 
     if (p.health <= 0 || p.at.y > 400)
     {
         p.deaths += 1;
         p.frags = 0;
-        p.health = 100;
-        p.at = Spawn;
-        p.velocity = float3(0);
-        p.yaw = PI;
-        p.pitch = 0;
+        respawn(p);
     }
     player = p;
 }
