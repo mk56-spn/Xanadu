@@ -125,48 +125,36 @@ public sealed class BlockTests
         Assert.That(() => Compile(Generic.Replace("Events<Hit> hits;", "Events hits;")), Throws.Exception.With.Message.Contains("say what hits holds"));
     }
 
-    private const string Pooled = """
+    private const string Placed = """
         import xanadu;
 
-        struct Spark { float2 at; float age; uint pad; };
-
-        [Size(256)] Pool<Spark> sparks;
+        [Size(256)] World w;
         [Size(32)] Slots spare;
-
-        [Pass(1, over: 1)]
-        void plan(uint i) { sparks.turn(); }
 
         [Pass(64, over: 256)]
         void step(uint i)
         {
-            Spark s = sparks[i];
-            s.age += dt;
-            if (s.age > 1)
-                sparks.give(i);
-            else
-                sparks.live(i);
-            sparks.put(i, s);
+            Entity e = w.spawn();
             uint slot;
-            if (sparks.take(slot))
-                sparks.put(slot, s);
+            if (spare.take(slot))
+                w.despawn(e);
         }
 
-        void graph() { plan(); step(); }
+        void graph() { step(); }
         """;
 
     [Test]
     public void ABlockInABlockLaysItsListsByTheirPath()
     {
-        StackBuild build = Compile(Pooled).Build!.Shape;
+        StackBuild build = Compile(Placed).Build!.Shape;
         List<BuildBuffer> buffers = [.. build.Buffers];
 
         Assert.That(buffers.Select(buffer => buffer.Name), Is.EqualTo(new[]
-            { "sparks_items", "sparks_places_given", "sparks_places_tally", "sparks_alive_items", "sparks_alive_tally", "sparks_held", "sparks_tally",
-              "spare_given", "spare_tally" }));
-        Assert.That(buffers.Single(buffer => buffer.Name == "sparks_items").Type, Is.EqualTo("Spark"));
-        Assert.That(buffers.Single(buffer => buffer.Name == "sparks_alive_items"), Has.Property("Type").EqualTo("uint").And.Property("Count").EqualTo(256));
+            { "w_generations", "w_places_given", "w_places_tally", "w_born", "w_died", "w_tally", "spare_given", "spare_tally" }));
+        Assert.That(buffers.Single(buffer => buffer.Name == "w_born").Type, Is.EqualTo("Entity"));
+        Assert.That(buffers.Single(buffer => buffer.Name == "w_places_given"), Has.Property("Type").EqualTo("uint").And.Property("Count").EqualTo(256));
         Assert.That(buffers.Single(buffer => buffer.Name == "spare_given").Count, Is.EqualTo(32));
-        Assert.That(buffers.Where(buffer => buffer.Name.StartsWith("sparks", System.StringComparison.Ordinal)).All(buffer => buffer.Bundle == "sparks"), Is.True);
+        Assert.That(buffers.Where(buffer => buffer.Name.StartsWith("w_", System.StringComparison.Ordinal)).All(buffer => buffer.Bundle == "w"), Is.True);
     }
 
     private const string Meshed = """
@@ -203,22 +191,6 @@ public sealed class BlockTests
         BuildPass shown = build.Passes.Single(pass => pass.Name == "shown");
 
         Assert.That(build.Buffers[shown.CopiesBuffer].Name, Is.EqualTo("pool_book"));
-    }
-
-    [Test]
-    public void ABlockCountedByAnInnerBlockDrawsByItsCount()
-    {
-        string drawn = Pooled.Replace("void graph() { plan(); step(); }", """
-            [Draw(1, 1, shade: look, copies: sparks)]
-            ItemVertex shown(ItemVertex v) { return v; }
-            float4 look(ItemInput i) { return float4(1); }
-            void graph() { plan(); step(); shown(frame); }
-            """);
-        StackBuild build = Compile(drawn).Build!.Shape;
-        BuildPass shown = build.Passes.Single(pass => pass.Name == "shown");
-
-        // The pool's [Copies] part is its live list, whose own [Copies] part is its tally.
-        Assert.That(build.Buffers[shown.CopiesBuffer].Name, Is.EqualTo("sparks_alive_tally"));
     }
 
     [Test]

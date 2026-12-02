@@ -14,41 +14,18 @@ public sealed class BlockPassTests
     private static StackBuild Build(string source) =>
         SlangShaders.CompileEffectBody("blocks", ShaderStack.Compose("blocks", [new StackFile("graph.slang", source)])).Build!.Shape;
 
-    private const string Pooled = """
+    private const string Flushed = """
         import xanadu;
 
-        struct Spark : IPooled, IMoving
-        {
-            float2 position;
-            float2 velocity;
-            float age;
-            float pad;
-
-            static Spark born(inout Birth b)
-            {
-                Spark s = {};
-                s.velocity = float2(b.random(1), b.random(2)) * 100;
-                return s;
-            }
-
-            [mutating] bool lived()
-            {
-                age += dt;
-                position += velocity * dt;
-                return age < 1;
-            }
-        };
-
-        [Size(48)] Pool<Spark> sparks;
+        [Size(48)] World w;
         [Size(16, 16)] Field wind;
 
         void graph()
         {
-            sparks.begin(30);
-            sparks.bear();
-            sparks.retire();
-            sparks.blow(wind, 640, 360, 2);
-            particles.blow(sparks, wind, 640, 360, 3);
+            w.flush();
+            w.flushed();
+            wind.spread(1, 0.5);
+            field.spread(wind, 1, 0.5);
         }
         """;
 
@@ -63,35 +40,35 @@ public sealed class BlockPassTests
     [Test]
     public void APassOnABlockIsCalledOnItOrWithIt()
     {
-        (StackBuild build, List<StackBuild.Run> runs) = Walked(Pooled);
+        (StackBuild build, List<StackBuild.Run> runs) = Walked(Flushed);
 
         Assert.That(runs.Select(run => build.Passes[run.Pass].Called),
-            Is.EqualTo(new[] { "sparks.begin", "sparks.bear", "sparks.retire", "sparks.blow", "sparks.blow" }));
+            Is.EqualTo(new[] { "w.flush", "w.flushed", "wind.spread", "wind.spread" }));
         // Both forms lend the same blocks, so they are one pass run twice.
-        Assert.That(runs[3].Pass, Is.EqualTo(runs[4].Pass));
-        Assert.That(build.Passes[runs[3].Pass].Blocks.Select(block => block.Name), Is.EqualTo(new[] { "sparks", "wind" }));
+        Assert.That(runs[2].Pass, Is.EqualTo(runs[3].Pass));
+        Assert.That(build.Passes[runs[2].Pass].Blocks.Select(block => block.Name), Is.EqualTo(new[] { "wind" }));
     }
 
     [Test]
     public void OverReadsTheBlockArgumentsSizes()
     {
-        (_, List<StackBuild.Run> runs) = Walked(Pooled);
+        (_, List<StackBuild.Run> runs) = Walked(Flushed);
 
-        Assert.That(runs.Select(run => run.Over), Is.EqualTo(new uint[] { 1, 48, 48, 48, 48 }));
+        Assert.That(runs.Select(run => run.Over), Is.EqualTo(new uint[] { 48, 1, 256, 256 }));
     }
 
     [Test]
     public void ABlockOfTheWrongKindIsRefused()
     {
-        string wrong = Pooled.Replace("particles.blow(sparks, wind,", "particles.blow(wind, sparks,");
-        Assert.That(() => Build(wrong), Throws.Exception.With.Message.Contains("takes a Pool for pool; wind is a Field"));
+        string wrong = Flushed.Replace("field.spread(wind,", "world.flush(wind,");
+        Assert.That(() => Build(wrong), Throws.Exception.With.Message.Contains("takes a World for w; wind is a Field"));
     }
 
     [Test]
     public void ABlockWithoutThePassSaysWhatItHas()
     {
-        string wrong = Pooled.Replace("sparks.retire();", "wind.retire();");
-        Assert.That(() => Build(wrong), Throws.Exception.With.Message.Contains("wind is a Field, which has no pass retire: field gives it spread"));
+        string wrong = Flushed.Replace("w.flushed();", "wind.flushed();");
+        Assert.That(() => Build(wrong), Throws.Exception.With.Message.Contains("wind is a Field, which has no pass flushed: field gives it spread"));
     }
 
     private const string Rebuilt = """

@@ -63,7 +63,7 @@ public sealed class CompiledShader(byte[] spirv, string[] samplers, uint uniform
     /// <summary>A stack's graph, compiled: its resources, its passes and draws, and their schedule; null without one. Set on the fragment.</summary>
     public CompiledBuild? Build { get; init; }
 
-    /// <summary>The non-static stack dependencies lowered into this shader (<see cref="StackDependencies"/>).</summary>
+    /// <summary>The world groups its systems run in (<see cref="BuildWorld"/>), in order.</summary>
     public GraphGroup[] Groups { get; init; } = [];
 
     /// <summary>

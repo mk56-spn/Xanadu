@@ -138,7 +138,7 @@ internal sealed class StackGraphView
                 if (isPass)
                 {
                     GraphPass pass = graph.Passes[index];
-                    BoardBox box = _board.Add(rect, Title(pass, graph.Groups), Category(pass), Kind(pass), Value(pass));
+                    BoardBox box = _board.Add(rect, Title(pass), Category(pass), Kind(pass), Value(pass));
                     passes[index] = box.Id;
                     _names[box.Id] = pass.Name;
                     _passBaseValues[box.Id] = box.Value;
@@ -147,7 +147,7 @@ internal sealed class StackGraphView
                 else
                 {
                     GraphResource resource = graph.Resources[versions[index].Resource];
-                    boxes[index] = _board.Add(rect, StackDependencies.ShortName(resource.Name, graph.Groups), Category(resource), Kind(resource), Value(resource)).Id;
+                    boxes[index] = _board.Add(rect, resource.Name, Category(resource), Kind(resource), Value(resource)).Id;
                     _names[boxes[index]] = resource.Name;
                 }
             }
@@ -158,7 +158,7 @@ internal sealed class StackGraphView
                 _board.Link(passes[wire.Pass], boxes[wire.Version]);
             else
                 _board.Link(boxes[wire.Version], passes[wire.Pass]);
-        StackGraphGroups.AddFrames(_board, graph, passes, boxes, versions);
+        StackGraphGroups.AddFrames(_board, graph, passes);
 
         if (graph.ScheduleProblem is { } problem)
             _board.Add(new Rect2(-Width * 1.5f, -Step * 1.5f, Width * 3, Height * 1.5f),
@@ -318,8 +318,8 @@ internal sealed class StackGraphView
     }
 
     /// <summary>A pass's name as the code has it; the generated present draw is just "present".</summary>
-    private static string Title(GraphPass pass, IReadOnlyList<GraphGroup> groups) =>
-        pass.Name.StartsWith("present_", StringComparison.Ordinal) ? "present" : StackDependencies.ShortName(pass.Name, groups);
+    private static string Title(GraphPass pass) =>
+        pass.Name.StartsWith("present_", StringComparison.Ordinal) ? "present" : pass.Name;
 
     private static string Kind(GraphPass pass) => pass.Kind switch
     {

@@ -71,10 +71,11 @@ public static partial class BuildWorld
     /// <paramref name="source"/> with its world lowered: unchanged when it declares no component, tag or system, or keeps
     /// its own <c>[Rows]</c>. A problem throws a <see cref="BuildProblem"/> at its place.
     /// </summary>
-    public static string Lower(string source) => Lowered(source, "");
+    public static string Lower(string source) => Lowered(source, "", out _);
 
-    private static string Lowered(string source, string owner)
+    private static string Lowered(string source, string owner, out GraphGroup[] ran)
     {
+        ran = [];
         owner = Owner(owner);
         string code = BuildText.Blank(source);
         if (RowsMarker().IsMatch(code))
@@ -118,7 +119,7 @@ public static partial class BuildWorld
             lowered.Remove(attribute.Index, end).Insert(attribute.Index, new string(' ', end));
         }
 
-        string text = WithSchedule(lowered.ToString(), BuildText.Blank(lowered.ToString()), read, groups);
+        string text = WithSchedule(lowered.ToString(), BuildText.Blank(lowered.ToString()), read, groups, out ran);
         var generated = new StringBuilder(text);
         generated.Append($"\n#line 1 \"{Label}\"\n");
         generated.Append($"[Shared] [Size({Size})] World world;\n");
@@ -145,11 +146,11 @@ public static partial class BuildWorld
     /// <see cref="Lower(string)"/> for stack <paramref name="name"/>, its problems worded as Slang's errors are, at their file
     /// and line. A component or tag is its stack's, so two stacks' <c>Particle</c>s are two columns.
     /// </summary>
-    public static string Lower(string name, string source)
+    public static string Lower(string name, string source, out GraphGroup[] groups)
     {
         try
         {
-            return Lowered(source, name);
+            return Lowered(source, name, out groups);
         }
         catch (BuildProblem problem)
         {
@@ -287,23 +288,29 @@ public static partial class BuildWorld
     /// <paramref name="text"/> with every group's systems, in order, and the world's flush after each, called first thing in
     /// <c>graph()</c>, on its opening line so every line after stays put.
     /// </summary>
-    private static string WithSchedule(string text, string code, List<Declared> systems, List<string> groups)
+    private static string WithSchedule(string text, string code, List<Declared> systems, List<string> groups, out GraphGroup[] ran)
     {
+        ran = [];
         if (systems.Count == 0)
             return text;
         Match entry = GraphEntry().Match(code);
         if (!entry.Success)
             throw new BuildProblem(systems[0].Index, "systems run from the stack's graph: declare a void graph(), even an empty one.");
         var calls = new StringBuilder(" ");
+        var made = new List<GraphGroup>();
         foreach (string group in groups)
         {
             List<Declared> members = [.. systems.Where(system => system.Group == group)];
             if (members.Count == 0)
                 continue;
-            foreach (Declared system in Ordered(members, group))
+            List<Declared> ordered = Ordered(members, group);
+            foreach (Declared system in ordered)
                 calls.Append($"{system.Name}(); ");
             calls.Append("world.flush(); world.flushed(); ");
+            made.Add(new GraphGroup(group, [.. ordered.Select(system => system.Name)]));
         }
+
+        ran = [.. made];
 
         int at = entry.Index + entry.Length;
         return text[..at] + calls + text[at..];

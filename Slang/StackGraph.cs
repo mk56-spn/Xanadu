@@ -37,7 +37,7 @@ public sealed record GraphResource(GraphResourceKind Kind, string Name, long Byt
     /// <summary>For an image: its format, size and how long it lasts (<c>rgba16f · box · kept</c>); for a buffer, <c>shared</c> when it is the frame's; empty otherwise.</summary>
     public string Detail { get; init; } = "";
 
-    /// <summary>The dependency group (<see cref="StackGraph.Groups"/>) that owns this resource, or -1 for the root stack.</summary>
+    /// <summary>The world group (<see cref="StackGraph.Groups"/>) it belongs to, or -1 for none.</summary>
     public int Group { get; init; } = -1;
 }
 
@@ -63,7 +63,7 @@ public sealed record GraphPass(string Name, StackRole Role, bool Compute, int Ca
     /// <summary>Sized on the GPU (<c>over: count</c> or <c>groups: count</c> from a buffer): its threads unknown here.</summary>
     public bool Indirect { get; init; }
 
-    /// <summary>The dependency group (<see cref="StackGraph.Groups"/>) that owns this pass, or -1 for the root stack.</summary>
+    /// <summary>The world group (<see cref="StackGraph.Groups"/>) whose system it is, or -1 for none.</summary>
     public int Group { get; init; } = -1;
 }
 
@@ -91,7 +91,7 @@ public sealed class StackGraph
 
     public IReadOnlyList<GraphEdge> Edges => _edges;
 
-    /// <summary>Dependency stack instances (<see cref="StackDependencies"/>) present in this graph.</summary>
+    /// <summary>The world's groups whose systems this graph runs (<see cref="BuildWorld"/>), in order.</summary>
     public IReadOnlyList<GraphGroup> Groups => _groups;
 
     /// <summary>The blend the shade's colour lands on the frame through; it is set where the stack is placed.</summary>
@@ -314,13 +314,13 @@ public sealed class StackGraph
     private int Pass(string name, StackRole role, bool compute, int calls = 1, long threads = 0, NodePlace place = NodePlace.Prelude,
         bool fills = false, NodeKind kind = NodeKind.Compute)
     {
-        _passes.Add(new GraphPass(name, role, compute, calls, threads) { Place = place, Fills = fills, Kind = kind, Group = StackDependencies.GroupOf(name, _groups) });
+        _passes.Add(new GraphPass(name, role, compute, calls, threads) { Place = place, Fills = fills, Kind = kind, Group = GraphGroup.Of(name, _groups) });
         return _passes.Count - 1;
     }
 
     private int Resource(GraphResourceKind kind, string name, long bytes, string detail = "")
     {
-        _resources.Add(new GraphResource(kind, name, bytes) { Detail = detail, Group = StackDependencies.GroupOf(name, _groups) });
+        _resources.Add(new GraphResource(kind, name, bytes) { Detail = detail });
         return _resources.Count - 1;
     }
 
