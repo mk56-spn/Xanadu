@@ -50,7 +50,7 @@ float roll(inout Player p) => random(float3(float(p.rolls++), time, 7.31));
 
 /// Where to start, for looking round: -1 the town square; a place's number to stand back from it looking at it;
 /// 11 below the great falls.
-[Default(9)] uniform int viewFrom;
+[Default(4)] uniform int viewFrom;
 
 /// Where you stand to look at place `k`: back from it toward the town, clear of its trees.
 float2 standpoint(uint k)

@@ -4,7 +4,7 @@
 // its gradient, the sun's disc and halo, moving clouds lit from the sun's side, and at night the moon and the stars.
 
 /// The hour the world starts at (0..24).
-[Default(15)] uniform float startHour;
+[Default(18.2)] uniform float startHour;
 /// Seconds a whole day takes. T fast-forwards.
 [Default(720)] uniform float dayLength;
 /// How much of the sky the clouds cover (0..1).

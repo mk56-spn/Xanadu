@@ -184,7 +184,7 @@ void hunt(inout Player p)
     {
         Mob m = mobs[k];
         // By day they keep away; at night they come back, and any left far behind come round again.
-        bool night = lampsLit() > 0.5;
+        bool night = lampsLit() > 0.5 && p.engaged != 0u;
         if (m.alive != 0 && (!night || distance(m.at.xz, p.at.xz) > 2600))
         {
             m.alive = 0;

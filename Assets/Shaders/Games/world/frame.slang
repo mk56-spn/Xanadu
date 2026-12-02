@@ -33,6 +33,12 @@ float3 hazed(float3 rgb, float3 way, float far, float3 world, Sky s)
 bool indoors(float3 p)
 {
     float alt = -p.y;
+    // Only the settlements have houses: most of the world is ruled out by four distances.
+    bool near = false;
+    for (uint k = Town; k <= Hamlet; k++)
+        near = near || distance(p.xz, sites[k].at) < 1300;
+    if (!near)
+        return false;
     for (uint k = 0; k < plan.houses; k++)
     {
         House h = houses[k];

@@ -140,7 +140,7 @@ Lamp mobLamp(Mob m)
     if (m.alive == 0)
         return off();
     float glow = m.kind == Bomber ? 0.6 + 2.2 * sin(time * 9) * sin(time * 9) : 1.4;
-    return lamp(m.at, m.kind == Turret ? 300 : 240, colours.oklch(0.72, 0.22, frac(m.hue)).rgb * glow, 0);
+    return lamp(m.at, m.kind == Turret ? 240 : 190, colours.oklch(0.7, 0.12, frac(m.hue)).rgb * glow * 0.55, 0);
 }
 
 [Pass(over: Lamps)]
