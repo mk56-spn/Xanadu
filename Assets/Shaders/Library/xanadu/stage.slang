@@ -591,3 +591,62 @@ public float sampleDepth(float2 uv)
 {
     return depthTexture.SampleLevel(uv, 0.0).r;
 }
+
+// ---- Global bindless textures & storage images (descriptor set 4, Vulkan descriptor indexing) ----
+
+/// @hidden
+[[vk::binding(0, 4)]] public Texture2D xanaduBindless2D[];
+/// @hidden
+[[vk::binding(1, 4)]] public SamplerState xanaduBindlessSamplers[8];
+/// @hidden
+[[vk::binding(2, 4)]] public RWTexture2D<float4> xanaduBindlessStorage[];
+
+/// Static sampler indices in the global bindless sampler table (set 4, binding 1).
+public static const uint SamplerLinearClamp = 0;
+public static const uint SamplerLinearRepeat = 1;
+public static const uint SamplerPointClamp = 2;
+public static const uint SamplerPointRepeat = 3;
+public static const uint SamplerAnisoClamp = 4;
+public static const uint SamplerAnisoRepeat = 5;
+
+/// Plain 32-bit handle into the global bindless texture table (0 = none/invalid).
+/// Storable in any ECS component, uniform, or material struct.
+public struct TextureHandle
+{
+    public uint index;
+    public property bool valid => index != 0;
+};
+
+/// Samples a 2D texture from the global bindless table at `uv` with explicit `lod` (works in compute, task, mesh, vertex, and fragment stages).
+public float4 sampleBindlessLevel(TextureHandle tex, float2 uv, float lod = 0.0, uint sampler = SamplerLinearClamp)
+{
+    if (tex.index == 0)
+        return float4(0.0);
+    return xanaduBindless2D[NonUniformResourceIndex(tex.index)].SampleLevel(
+        xanaduBindlessSamplers[NonUniformResourceIndex(sampler)], uv, lod);
+}
+
+/// Samples a 2D texture from the global bindless table at `uv` using hardware derivatives (fragment stages; falls back to lod 0 in compute via sampleBindlessLevel).
+public float4 sampleBindless(TextureHandle tex, float2 uv, uint sampler = SamplerLinearClamp)
+{
+    if (tex.index == 0)
+        return float4(0.0);
+    return xanaduBindless2D[NonUniformResourceIndex(tex.index)].Sample(
+        xanaduBindlessSamplers[NonUniformResourceIndex(sampler)], uv);
+}
+
+/// Reads a texel from a 2D storage image in the global bindless storage table (set 4, binding 2).
+public float4 loadBindless(TextureHandle tex, uint2 pixel)
+{
+    if (tex.index == 0)
+        return float4(0.0);
+    return xanaduBindlessStorage[NonUniformResourceIndex(tex.index)][pixel];
+}
+
+/// Writes a texel to a 2D storage image in the global bindless storage table (set 4, binding 2).
+public void storeBindless(TextureHandle tex, uint2 pixel, float4 value)
+{
+    if (tex.index == 0)
+        return;
+    xanaduBindlessStorage[NonUniformResourceIndex(tex.index)][pixel] = value;
+}

@@ -132,6 +132,25 @@ static struct
     PFN_vkDestroyIndirectCommandsLayoutEXT destroy_commands_layout;
     PFN_vkGetGeneratedCommandsMemoryRequirementsEXT generated_requirements;
     PFN_vkCmdExecuteGeneratedCommandsEXT cmd_execute_generated;
+    int bindless;    // global descriptor-indexing set 4 is on
+    VkDescriptorSetLayout empty_set_layout;
+    VkDescriptorSetLayout bindless_set_layout;
+    VkDescriptorPool bindless_pool;
+    VkDescriptorSet bindless_set;
+    VkSampler bindless_samplers[6];
+    PFN_vkCreatePipelineLayout create_pipeline_layout;
+    PFN_vkDestroyDescriptorSetLayout destroy_set_layout;
+    PFN_vkCreateDescriptorPool create_descriptor_pool;
+    PFN_vkDestroyDescriptorPool destroy_descriptor_pool;
+    PFN_vkAllocateDescriptorSets allocate_descriptor_sets;
+    PFN_vkUpdateDescriptorSets update_descriptor_sets;
+    PFN_vkCmdBindDescriptorSets cmd_bind_descriptor_sets;
+    PFN_vkCreateSampler create_sampler;
+    PFN_vkDestroySampler destroy_sampler;
+    PFN_vkCreateImage create_image;
+    PFN_vkDestroyImage destroy_image;
+    PFN_vkCreateImageView create_image_view;
+    PFN_vkDestroyImageView destroy_image_view;
 } device;
 
 static char report[REPORT];
@@ -221,6 +240,299 @@ static VKAPI_ATTR VkResult VKAPI_CALL AllocateMemory(VkDevice d, const VkMemoryA
     VkMemoryAllocateInfo copy = *info;
     copy.pNext = &flags;
     return device.allocate_memory(d, &copy, allocator, out);
+}
+
+// ---- bindless: global descriptor set 4 (sampled images, static samplers, storage images) ----
+
+#define BINDLESS_SET 4
+#define BINDLESS_MAX 4096
+#define BINDLESS_SAMPLERS 6
+#define IMAGES 4096
+
+typedef struct
+{
+    uint64_t image;
+    VkFormat format;
+    VkImageUsageFlags usage;
+    uint32_t mip_levels;
+    uint32_t sampled_slot;
+    uint32_t storage_slot;
+    VkImageView sampled_view;
+    VkImageView storage_view;
+} ImageEntry;
+
+static ImageEntry images_table[IMAGES];
+static uint8_t sampled_used[BINDLESS_MAX];
+static uint8_t storage_used[BINDLESS_MAX];
+static uint32_t sampled_cursor = 1;
+static uint32_t storage_cursor = 1;
+
+static ImageEntry *find_image(uint64_t image, int insert)
+{
+    uint32_t at = (uint32_t)((image * 0x9E3779B97F4A7C15ull) >> 52) & (IMAGES - 1);
+    ImageEntry *gone = NULL;
+    for (int i = 0; i < IMAGES; i++, at = (at + 1) & (IMAGES - 1))
+    {
+        if (images_table[at].image == image)
+            return &images_table[at];
+        if (images_table[at].image == GONE && !gone)
+            gone = &images_table[at];
+        if (images_table[at].image == 0)
+        {
+            if (!insert)
+                return NULL;
+            ImageEntry *slot = gone ? gone : &images_table[at];
+            memset(slot, 0, sizeof(*slot));
+            slot->image = image;
+            return slot;
+        }
+    }
+    if (insert && gone)
+    {
+        memset(gone, 0, sizeof(*gone));
+        gone->image = image;
+        return gone;
+    }
+    return NULL;
+}
+
+static uint32_t alloc_bindless_slot(uint8_t *used, uint32_t *cursor)
+{
+    for (uint32_t i = 0; i < BINDLESS_MAX - 1; i++)
+    {
+        uint32_t idx = *cursor;
+        *cursor = (idx + 1 < BINDLESS_MAX) ? idx + 1 : 1;
+        if (!used[idx])
+        {
+            used[idx] = 1;
+            return idx;
+        }
+    }
+    return 0;
+}
+
+static VkImageAspectFlags aspect_for(VkFormat f)
+{
+    switch (f)
+    {
+    case VK_FORMAT_D16_UNORM:
+    case VK_FORMAT_X8_D24_UNORM_PACK32:
+    case VK_FORMAT_D32_SFLOAT:
+    case VK_FORMAT_D16_UNORM_S8_UINT:
+    case VK_FORMAT_D24_UNORM_S8_UINT:
+    case VK_FORMAT_D32_SFLOAT_S8_UINT:
+        return VK_IMAGE_ASPECT_DEPTH_BIT;
+    default:
+        return VK_IMAGE_ASPECT_COLOR_BIT;
+    }
+}
+
+static int bindless_init(VkDevice d, int anisotropy)
+{
+    if (!device.create_set_layout || !device.destroy_set_layout || !device.create_descriptor_pool
+        || !device.destroy_descriptor_pool || !device.allocate_descriptor_sets || !device.update_descriptor_sets
+        || !device.cmd_bind_descriptor_sets || !device.create_pipeline_layout || !device.create_sampler
+        || !device.destroy_sampler || !device.create_image_view || !device.destroy_image_view)
+        return 0;
+
+    VkDescriptorSetLayoutCreateInfo empty_info = {
+        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+    };
+    if (device.create_set_layout(d, &empty_info, NULL, &device.empty_set_layout) != VK_SUCCESS)
+        return 0;
+
+    VkDescriptorSetLayoutBinding bindings[3] = {
+        {
+            .binding = 0,
+            .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+            .descriptorCount = BINDLESS_MAX,
+            .stageFlags = VK_SHADER_STAGE_ALL,
+        },
+        {
+            .binding = 1,
+            .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER,
+            .descriptorCount = 8,
+            .stageFlags = VK_SHADER_STAGE_ALL,
+        },
+        {
+            .binding = 2,
+            .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+            .descriptorCount = BINDLESS_MAX,
+            .stageFlags = VK_SHADER_STAGE_ALL,
+        },
+    };
+    VkDescriptorBindingFlags binding_flags[3] = {
+        VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT,
+        VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT,
+        VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT,
+    };
+    VkDescriptorSetLayoutBindingFlagsCreateInfo flags_info = {
+        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO,
+        .bindingCount = 3,
+        .pBindingFlags = binding_flags,
+    };
+    VkDescriptorSetLayoutCreateInfo layout_info = {
+        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+        .pNext = &flags_info,
+        .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT,
+        .bindingCount = 3,
+        .pBindings = bindings,
+    };
+    if (device.create_set_layout(d, &layout_info, NULL, &device.bindless_set_layout) != VK_SUCCESS)
+        return 0;
+
+    VkDescriptorPoolSize sizes[3] = {
+        { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, BINDLESS_MAX },
+        { VK_DESCRIPTOR_TYPE_SAMPLER, 8 },
+        { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, BINDLESS_MAX },
+    };
+    VkDescriptorPoolCreateInfo pool_info = {
+        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
+        .flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT,
+        .maxSets = 1,
+        .poolSizeCount = 3,
+        .pPoolSizes = sizes,
+    };
+    if (device.create_descriptor_pool(d, &pool_info, NULL, &device.bindless_pool) != VK_SUCCESS)
+        return 0;
+
+    VkDescriptorSetAllocateInfo alloc_info = {
+        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+        .descriptorPool = device.bindless_pool,
+        .descriptorSetCount = 1,
+        .pSetLayouts = &device.bindless_set_layout,
+    };
+    if (device.allocate_descriptor_sets(d, &alloc_info, &device.bindless_set) != VK_SUCCESS)
+        return 0;
+
+    // 6 static samplers at binding 1: 0=LinearClamp, 1=LinearRepeat, 2=PointClamp, 3=PointRepeat, 4=AnisoClamp, 5=AnisoRepeat.
+    struct { VkFilter filter; VkSamplerMipmapMode mip; VkSamplerAddressMode addr; int aniso; } specs[BINDLESS_SAMPLERS] = {
+        { VK_FILTER_LINEAR,  VK_SAMPLER_MIPMAP_MODE_LINEAR,  VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, 0 },
+        { VK_FILTER_LINEAR,  VK_SAMPLER_MIPMAP_MODE_LINEAR,  VK_SAMPLER_ADDRESS_MODE_REPEAT,        0 },
+        { VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, 0 },
+        { VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_REPEAT,        0 },
+        { VK_FILTER_LINEAR,  VK_SAMPLER_MIPMAP_MODE_LINEAR,  VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, 1 },
+        { VK_FILTER_LINEAR,  VK_SAMPLER_MIPMAP_MODE_LINEAR,  VK_SAMPLER_ADDRESS_MODE_REPEAT,        1 },
+    };
+    VkDescriptorImageInfo sampler_infos[BINDLESS_SAMPLERS];
+    for (int i = 0; i < BINDLESS_SAMPLERS; i++)
+    {
+        VkSamplerCreateInfo si = {
+            .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
+            .magFilter = specs[i].filter,
+            .minFilter = specs[i].filter,
+            .mipmapMode = specs[i].mip,
+            .addressModeU = specs[i].addr,
+            .addressModeV = specs[i].addr,
+            .addressModeW = specs[i].addr,
+            .anisotropyEnable = (specs[i].aniso && anisotropy) ? VK_TRUE : VK_FALSE,
+            .maxAnisotropy = (specs[i].aniso && anisotropy) ? 8.0f : 1.0f,
+            .maxLod = VK_LOD_CLAMP_NONE,
+        };
+        if (device.create_sampler(d, &si, NULL, &device.bindless_samplers[i]) != VK_SUCCESS)
+            return 0;
+        sampler_infos[i] = (VkDescriptorImageInfo){ .sampler = device.bindless_samplers[i] };
+    }
+    VkWriteDescriptorSet write = {
+        .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+        .dstSet = device.bindless_set,
+        .dstBinding = 1,
+        .dstArrayElement = 0,
+        .descriptorCount = BINDLESS_SAMPLERS,
+        .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER,
+        .pImageInfo = sampler_infos,
+    };
+    device.update_descriptor_sets(d, 1, &write, 0, NULL);
+    return 1;
+}
+
+static void bindless_shutdown(VkDevice d)
+{
+    for (int i = 0; i < IMAGES; i++)
+    {
+        if (images_table[i].image > GONE)
+        {
+            if (images_table[i].sampled_view)
+                device.destroy_image_view(d, images_table[i].sampled_view, NULL);
+            if (images_table[i].storage_view)
+                device.destroy_image_view(d, images_table[i].storage_view, NULL);
+        }
+    }
+    for (int i = 0; i < BINDLESS_SAMPLERS; i++)
+        if (device.bindless_samplers[i])
+            device.destroy_sampler(d, device.bindless_samplers[i], NULL);
+    if (device.bindless_pool)
+        device.destroy_descriptor_pool(d, device.bindless_pool, NULL);
+    if (device.bindless_set_layout)
+        device.destroy_set_layout(d, device.bindless_set_layout, NULL);
+    if (device.empty_set_layout)
+        device.destroy_set_layout(d, device.empty_set_layout, NULL);
+    memset(images_table, 0, sizeof(images_table));
+    memset(sampled_used, 0, sizeof(sampled_used));
+    memset(storage_used, 0, sizeof(storage_used));
+    sampled_cursor = 1;
+    storage_cursor = 1;
+}
+
+static VKAPI_ATTR VkResult VKAPI_CALL CreatePipelineLayout(VkDevice d, const VkPipelineLayoutCreateInfo *info,
+    const VkAllocationCallbacks *allocator, VkPipelineLayout *out)
+{
+    if (!device.bindless || !device.bindless_set_layout || !device.empty_set_layout || info->setLayoutCount > BINDLESS_SET)
+        return device.create_pipeline_layout(d, info, allocator, out);
+    VkDescriptorSetLayout layouts[BINDLESS_SET + 1];
+    for (uint32_t i = 0; i < info->setLayoutCount; i++)
+        layouts[i] = info->pSetLayouts[i];
+    for (uint32_t i = info->setLayoutCount; i < BINDLESS_SET; i++)
+        layouts[i] = device.empty_set_layout;
+    layouts[BINDLESS_SET] = device.bindless_set_layout;
+    VkPipelineLayoutCreateInfo copy = *info;
+    copy.setLayoutCount = BINDLESS_SET + 1;
+    copy.pSetLayouts = layouts;
+    return device.create_pipeline_layout(d, &copy, allocator, out);
+}
+
+static VKAPI_ATTR VkResult VKAPI_CALL CreateImage(VkDevice d, const VkImageCreateInfo *info,
+    const VkAllocationCallbacks *allocator, VkImage *out)
+{
+    VkResult result = device.create_image(d, info, allocator, out);
+    if (result == VK_SUCCESS && device.bindless && info->imageType == VK_IMAGE_TYPE_2D
+        && (info->usage & (VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT)))
+    {
+        pthread_mutex_lock(&lock);
+        ImageEntry *e = find_image((uint64_t)*out, 1);
+        if (e)
+        {
+            e->format = info->format;
+            e->usage = info->usage;
+            e->mip_levels = info->mipLevels ? info->mipLevels : 1;
+        }
+        pthread_mutex_unlock(&lock);
+    }
+    return result;
+}
+
+static VKAPI_ATTR void VKAPI_CALL DestroyImage(VkDevice d, VkImage image, const VkAllocationCallbacks *allocator)
+{
+    VkImageView sampled_view = VK_NULL_HANDLE, storage_view = VK_NULL_HANDLE;
+    pthread_mutex_lock(&lock);
+    ImageEntry *e = image ? find_image((uint64_t)image, 0) : NULL;
+    if (e)
+    {
+        if (e->sampled_slot)
+            sampled_used[e->sampled_slot] = 0;
+        if (e->storage_slot)
+            storage_used[e->storage_slot] = 0;
+        sampled_view = e->sampled_view;
+        storage_view = e->storage_view;
+        memset(e, 0, sizeof(*e));
+        e->image = GONE;
+    }
+    pthread_mutex_unlock(&lock);
+    if (sampled_view)
+        device.destroy_image_view(d, sampled_view, NULL);
+    if (storage_view)
+        device.destroy_image_view(d, storage_view, NULL);
+    device.destroy_image(d, image, allocator);
 }
 
 // ---- sync: what SDL can't order -------------------------------------------------
@@ -542,7 +854,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreateGraphicsPipelines(VkDevice d, VkPipe
         {
             if (meshed[i])
                 put(mesh_pipelines, (uint64_t)out[i], 1);
-            if (device.generated_graphics)
+            if (device.generated_graphics || device.bindless)
                 put(graphics_pipelines, (uint64_t)out[i], (uint64_t)infos[i].layout);
         }
     free(copies);
@@ -596,6 +908,14 @@ static VKAPI_ATTR void VKAPI_CALL CmdBindPipeline(VkCommandBuffer b, VkPipelineB
     if (device.generated && point == VK_PIPELINE_BIND_POINT_COMPUTE)
         put(bound_compute, (uint64_t)b, (uint64_t)pipeline);
     device.cmd_bind_pipeline(b, point, pipeline);
+    if (device.bindless && device.bindless_set)
+    {
+        VkPipelineLayout layout = (VkPipelineLayout)value_of(
+            point == VK_PIPELINE_BIND_POINT_COMPUTE ? compute_pipelines : graphics_pipelines,
+            (uint64_t)pipeline);
+        if (layout)
+            device.cmd_bind_descriptor_sets(b, point, layout, BINDLESS_SET, 1, &device.bindless_set, 0, NULL);
+    }
 }
 
 static int mesh_bound(VkCommandBuffer b)
@@ -666,8 +986,16 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreateComputePipelines(VkDevice d, VkPipel
     // Every compute pipeline can go in an execution set: generated commands bind only those made indirect-bindable.
     VkPipelineCreateFlags2 ours = (device.generated ? VK_PIPELINE_CREATE_2_INDIRECT_BINDABLE_BIT_EXT : 0)
         | (executables ? VK_PIPELINE_CREATE_2_CAPTURE_STATISTICS_BIT_KHR : 0);
-    if (!ours || count == 0)
+    if (count == 0)
         return device.create_compute_pipelines(d, cache, count, infos, allocator, out);
+    if (!ours)
+    {
+        VkResult result = device.create_compute_pipelines(d, cache, count, infos, allocator, out);
+        if (result == VK_SUCCESS && device.bindless)
+            for (uint32_t i = 0; i < count; i++)
+                put(compute_pipelines, (uint64_t)out[i], (uint64_t)infos[i].layout);
+        return result;
+    }
     VkComputePipelineCreateInfo *copies = malloc(count * sizeof(*copies));
     VkPipelineCreateFlags2CreateInfo *flags = malloc(count * sizeof(*flags));
     for (uint32_t i = 0; i < count; i++)
@@ -686,7 +1014,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreateComputePipelines(VkDevice d, VkPipel
     if (result == VK_SUCCESS)
         for (uint32_t i = 0; i < count; i++)
         {
-            if (device.generated)
+            if (device.generated || device.bindless)
                 put(compute_pipelines, (uint64_t)out[i], (uint64_t)infos[i].layout);
             print_statistics(d, out[i]);
         }
@@ -1194,6 +1522,19 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreateDevice(VkPhysicalDevice physical, co
         LOAD(destroy_commands_layout, "vkDestroyIndirectCommandsLayoutEXT");
         LOAD(generated_requirements, "vkGetGeneratedCommandsMemoryRequirementsEXT");
         LOAD(cmd_execute_generated, "vkCmdExecuteGeneratedCommandsEXT");
+        LOAD(create_pipeline_layout, "vkCreatePipelineLayout");
+        LOAD(destroy_set_layout, "vkDestroyDescriptorSetLayout");
+        LOAD(create_descriptor_pool, "vkCreateDescriptorPool");
+        LOAD(destroy_descriptor_pool, "vkDestroyDescriptorPool");
+        LOAD(allocate_descriptor_sets, "vkAllocateDescriptorSets");
+        LOAD(update_descriptor_sets, "vkUpdateDescriptorSets");
+        LOAD(cmd_bind_descriptor_sets, "vkCmdBindDescriptorSets");
+        LOAD(create_sampler, "vkCreateSampler");
+        LOAD(destroy_sampler, "vkDestroySampler");
+        LOAD(create_image, "vkCreateImage");
+        LOAD(destroy_image, "vkDestroyImage");
+        LOAD(create_image_view, "vkCreateImageView");
+        LOAD(destroy_image_view, "vkDestroyImageView");
         executables = NULL;
         if (statistics_wanted())
         {
@@ -1202,6 +1543,16 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreateDevice(VkPhysicalDevice physical, co
         }
 #undef LOAD
         device.physical = physical;
+        int can_bindless = properties.limits.maxBoundDescriptorSets > BINDLESS_SET
+            && ask->v12.descriptorIndexing == VK_TRUE
+            && ask->v12.descriptorBindingPartiallyBound == VK_TRUE
+            && ask->v12.descriptorBindingSampledImageUpdateAfterBind == VK_TRUE
+            && ask->v12.descriptorBindingStorageImageUpdateAfterBind == VK_TRUE
+            && ask->v12.runtimeDescriptorArray == VK_TRUE
+            && ask->v12.shaderSampledImageArrayNonUniformIndexing == VK_TRUE
+            && ask->v12.shaderStorageImageArrayNonUniformIndexing == VK_TRUE;
+        if (can_bindless)
+            device.bindless = bindless_init(d, ask->core.features.samplerAnisotropy == VK_TRUE);
         for (int i = 0; i < EXTRAS; i++)
             if (!strcmp(extras[i].name, VK_EXT_MESH_SHADER_EXTENSION_NAME) && have[i] && ask->extra[i])
                 device.mesh = ((VkPhysicalDeviceMeshShaderFeaturesEXT *)ask->extra[i])->meshShader == VK_TRUE
@@ -1222,6 +1573,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreateDevice(VkPhysicalDevice physical, co
         snprintf(line, sizeof(line), "api %u.%u, %s", VK_API_VERSION_MAJOR(api), VK_API_VERSION_MINOR(api), properties.deviceName);
         say("%s\n", line);
         say("%s\n", device.addresses ? "buffer addresses on" : "buffer addresses OFF");
+        say("%s\n", device.bindless ? "bindless on" : "bindless OFF");
         say("%s\n", ask->core.features.shaderInt64 ? "int64 on" : "int64 OFF");
         say("%s\n", ask->v12.shaderBufferInt64Atomics ? "int64 buffer atomics on" : "int64 buffer atomics OFF");
         for (int i = 0; i < EXTRAS; i++)
@@ -1244,6 +1596,8 @@ static VKAPI_ATTR void VKAPI_CALL DestroyDevice(VkDevice d, const VkAllocationCa
     {
         for (int i = 0; i < SETS; i++)
             release(&generated[i]);
+        if (device.bindless)
+            bindless_shutdown(d);
         memset(&device, 0, sizeof(device));
         memset(compute_pipelines, 0, sizeof(compute_pipelines));
         memset(bound_compute, 0, sizeof(bound_compute));
@@ -1332,6 +1686,9 @@ static PFN_vkVoidFunction device_hook(const char *name)
     HOOK(CreateComputePipelines);
     HOOK(DestroyPipeline);
     HOOK(CreateDescriptorSetLayout);
+    HOOK(CreatePipelineLayout);
+    HOOK(CreateImage);
+    HOOK(DestroyImage);
     HOOK(CmdBindPipeline);
     HOOK(CmdDraw);
     HOOK(CmdDrawIndirect);
@@ -1447,3 +1804,122 @@ EXPORT uint64_t xdv_graphics_pipeline(void *sdl)
     }
     return 0;
 }
+
+/// Whether the global bindless descriptor set (set 4) is active.
+EXPORT int xdv_bindless(void) { return device.bindless; }
+
+/// Finds the tracked ImageEntry for an SDL_GPUTexture (SDL 3.2's VulkanTextureContainer -> activeTexture -> VkImage).
+/// Called with `lock` held.
+static ImageEntry *find_sdl_image_locked(void *sdl)
+{
+    if (!sdl || !device.bindless)
+        return NULL;
+    // Check if the VkImage handle sits directly in the first fields, else follow activeTexture (field 0).
+    for (int k = 0; k < 8; k++)
+    {
+        uint64_t field = ((uint64_t *)sdl)[k];
+        if (field > GONE)
+        {
+            ImageEntry *e = find_image(field, 0);
+            if (e)
+                return e;
+        }
+    }
+    void *active = *(void **)sdl;
+    if (!active || ((uintptr_t)active & 7) != 0)
+        return NULL;
+    for (int k = 0; k < 16; k++)
+    {
+        uint64_t field = ((uint64_t *)active)[k];
+        if (field > GONE)
+        {
+            ImageEntry *e = find_image(field, 0);
+            if (e)
+                return e;
+        }
+    }
+    return NULL;
+}
+
+static uint32_t register_bindless(void *sdl, int storage)
+{
+    if (!sdl || !device.bindless)
+        return 0;
+    pthread_mutex_lock(&lock);
+    ImageEntry *e = find_sdl_image_locked(sdl);
+    if (!e)
+    {
+        pthread_mutex_unlock(&lock);
+        return 0;
+    }
+    uint32_t existing = storage ? e->storage_slot : e->sampled_slot;
+    if (existing)
+    {
+        pthread_mutex_unlock(&lock);
+        return existing;
+    }
+    VkImageUsageFlags need = storage ? VK_IMAGE_USAGE_STORAGE_BIT : VK_IMAGE_USAGE_SAMPLED_BIT;
+    if (!(e->usage & need))
+    {
+        pthread_mutex_unlock(&lock);
+        return 0;
+    }
+    uint32_t slot = alloc_bindless_slot(storage ? storage_used : sampled_used, storage ? &storage_cursor : &sampled_cursor);
+    if (!slot)
+    {
+        pthread_mutex_unlock(&lock);
+        return 0;
+    }
+    VkImageViewCreateInfo view_info = {
+        .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+        .image = (VkImage)e->image,
+        .viewType = VK_IMAGE_VIEW_TYPE_2D,
+        .format = e->format,
+        .subresourceRange = {
+            .aspectMask = storage ? VK_IMAGE_ASPECT_COLOR_BIT : aspect_for(e->format),
+            .baseMipLevel = 0,
+            .levelCount = storage ? 1 : e->mip_levels,
+            .baseArrayLayer = 0,
+            .layerCount = 1,
+        },
+    };
+    VkImageView view = VK_NULL_HANDLE;
+    if (device.create_image_view(device.device, &view_info, NULL, &view) != VK_SUCCESS)
+    {
+        (storage ? storage_used : sampled_used)[slot] = 0;
+        pthread_mutex_unlock(&lock);
+        return 0;
+    }
+    VkDescriptorImageInfo img_info = {
+        .imageView = view,
+        .imageLayout = storage ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+    };
+    VkWriteDescriptorSet write = {
+        .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+        .dstSet = device.bindless_set,
+        .dstBinding = storage ? 2 : 0,
+        .dstArrayElement = slot,
+        .descriptorCount = 1,
+        .descriptorType = storage ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+        .pImageInfo = &img_info,
+    };
+    device.update_descriptor_sets(device.device, 1, &write, 0, NULL);
+    if (storage)
+    {
+        e->storage_view = view;
+        e->storage_slot = slot;
+    }
+    else
+    {
+        e->sampled_view = view;
+        e->sampled_slot = slot;
+    }
+    pthread_mutex_unlock(&lock);
+    return slot;
+}
+
+/// Registers an SDL_GPUTexture in the global bindless sampled-image table (set 4, binding 0). Returns 1..4095, or 0.
+EXPORT uint32_t xdv_bindless_sampled(void *sdl) { return register_bindless(sdl, 0); }
+
+/// Registers an SDL_GPUTexture in the global bindless storage-image table (set 4, binding 2). Returns 1..4095, or 0.
+EXPORT uint32_t xdv_bindless_storage(void *sdl) { return register_bindless(sdl, 1); }

@@ -28,6 +28,9 @@ internal static unsafe class DeviceLayer
     private static delegate* unmanaged<int> _generated;
     private static delegate* unmanaged<nint, ulong> _graphicsPipeline;
     private static delegate* unmanaged<int> _generatedGraphics;
+    private static delegate* unmanaged<int> _bindless;
+    private static delegate* unmanaged<nint, uint> _bindlessSampled;
+    private static delegate* unmanaged<nint, uint> _bindlessStorage;
     private static delegate* unmanaged<byte*, void> _naming;
     private static delegate* unmanaged<byte*, int, int> _readStats;
     private static bool _print;
@@ -66,6 +69,9 @@ internal static unsafe class DeviceLayer
         _generated = (delegate* unmanaged<int>)NativeLibrary.GetExport(handle, "xdv_generated");
         _graphicsPipeline = (delegate* unmanaged<nint, ulong>)NativeLibrary.GetExport(handle, "xdv_graphics_pipeline");
         _generatedGraphics = (delegate* unmanaged<int>)NativeLibrary.GetExport(handle, "xdv_generated_graphics");
+        _bindless = (delegate* unmanaged<int>)NativeLibrary.GetExport(handle, "xdv_bindless");
+        _bindlessSampled = (delegate* unmanaged<nint, uint>)NativeLibrary.GetExport(handle, "xdv_bindless_sampled");
+        _bindlessStorage = (delegate* unmanaged<nint, uint>)NativeLibrary.GetExport(handle, "xdv_bindless_storage");
         string? stats = Environment.GetEnvironmentVariable("XANADU_GPU_STATS");
         if (stats is "1" or "ide")
         {
@@ -182,6 +188,17 @@ internal static unsafe class DeviceLayer
 
     /// <summary>True once the device can run graphics/mesh draws the GPU picks and sizes (<see cref="GenerateDraw"/>).</summary>
     public static bool GeneratedGraphics => Active && _generatedGraphics != null && _generatedGraphics() != 0;
+
+    /// <summary>True once the global bindless descriptor set (set 4) is active.</summary>
+    public static bool Bindless => Active && _bindless != null && _bindless() != 0;
+
+    /// <summary>Registers <paramref name="texture"/> in the global bindless sampled-image table (set 4, binding 0). Returns 1..4095, or 0.</summary>
+    public static uint BindlessSampled(Texture texture) =>
+        Bindless && texture.Handle != 0 ? _bindlessSampled(texture.Handle) : 0;
+
+    /// <summary>Registers <paramref name="texture"/> in the global bindless storage-image table (set 4, binding 2). Returns 1..4095, or 0.</summary>
+    public static uint BindlessStorage(Texture texture) =>
+        Bindless && texture.Handle != 0 ? _bindlessStorage(texture.Handle) : 0;
 
     /// <summary>The Vulkan pipeline under an SDL graphics pipeline, as <see cref="GenerateDraw"/> names it.</summary>
     public static ulong Pipeline(GraphicsPipeline pipeline)
