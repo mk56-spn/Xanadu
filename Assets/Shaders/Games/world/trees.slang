@@ -146,7 +146,7 @@ void plantTrees(uint i)
             return;
         }
 
-    if (nearLookout(xz, 240))
+    if (nearLookout(xz, 340))
     {
         trees[i] = t;
         return;
