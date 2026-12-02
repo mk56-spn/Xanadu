@@ -63,9 +63,9 @@ Look lookOf(Solid s, float3 p, float3 n)
             float3 c = lime * (1 - grime);
             float relief = 0.25 + grain * 0.2;
             // Patches where the plaster fell off and the stones show.
-            float bare = smoothstep(0.66, 0.7, noise.fbm(uv / 40 + s.seed * 3, 4));
+            float bare = smoothstep(0.72, 0.75, noise.fbm(uv / 55 + s.seed * 3, 4));
             float2 f = coursed(uv, float2(26, 13), 3, id);
-            c = lerp(c, lerp(float3(0.36, 0.32, 0.27), float3(0.12, 0.1, 0.09), grout(f, 0.12)) * (0.8 + 0.4 * random(id)), bare);
+            c = lerp(c, lerp(float3(0.5, 0.46, 0.4), float3(0.3, 0.27, 0.23), grout(f, 0.12)) * (0.85 + 0.3 * random(id)), bare);
             relief = lerp(relief, 0.6 - grout(f, 0.12) * 0.5, bare);
             if (s.look == Framed && abs(n.y) < 0.5)
             {
