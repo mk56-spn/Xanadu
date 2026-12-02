@@ -20,73 +20,8 @@ import xanadu.shape;
 import xanadu.noise;
 import xanadu.field;
 
-/// A thing a Pool<T> runs by itself (particles.begin, bear and retire): how one is born, and one
-/// frame of its life.
-public interface IPooled
-{
-    /// A new one, for birth b: b.random(salt) is new every birth.
-    static This born(inout Birth b);
-
-    /// One frame of its life; false once it dies.
-    [mutating] bool lived();
-};
-
-/// A thing that moves: what passes over a pool of them (particles.blow) read and nudge.
-public interface IMoving
-{
-    property float2 position { get; }
-    property float2 velocity { get; set; }
-};
-
 public namespace particles
 {
-    // ---- passes over a pool --------------------------------------------------------
-
-    /// One thread, first: no live ones listed yet, and rate a second more births owed.
-    [Pass(1, over: 1)]
-    public void begin<T>(uint i, Pool<T> pool, float rate) => pool.begin(rate * dt);
-
-    /// This frame's births, each in a free place: T.born says what each is.
-    [Pass(over: pool.n)]
-    public void bear<T : IPooled>(uint i, Pool<T> pool)
-    {
-        uint slot, number;
-        if (i >= pool.due || !pool.bear(slot, number))
-            return;
-        Birth b = Birth(slot, number);
-        pool.put(slot, T.born(b));
-    }
-
-    /// Every held thing a frame on: dying frees its place, living lists it as live.
-    [Pass(over: pool.n)]
-    public void retire<T : IPooled>(uint i, Pool<T> pool)
-    {
-        if (!pool.holds(i))
-            return;
-        T t = pool[i];
-        if (!t.lived())
-        {
-            pool.retire(i);
-            return;
-        }
-        pool.put(i, t);
-        pool.live(i);
-    }
-
-    /// Every live thing pushed down wind's slope (up it when strength is negative); the field
-    /// spans a world `across` by `down`, centred.
-    [Pass(over: pool.n)]
-    public void blow<T : IMoving>(uint i, Pool<T> pool, Field wind, float across, float down, float strength)
-    {
-        float2 world = float2(across, down);
-        if (i >= pool.count)
-            return;
-        uint at = pool.living(i);
-        T t = pool[at];
-        t.velocity += wind.slope(t.position / world + 0.5, 6 / world) * strength * dt;
-        pool.put(at, t);
-    }
-
     /// How far through its life a thing `age` seconds old of `life` is: 0 born, 1 at its end.
     public float lived(float age, float life) => saturate(age / max(life, 1e-4));
 
@@ -304,54 +239,54 @@ public namespace particles
     }
 }
 
-/// A Trails' clock: the newest place in every ring, and whether this frame records into it.
+/// The clock every trail of a system shares: the newest place in each ring, and whether this frame
+/// records into it. Keep one (in a Stored) and turn it once a frame, from one thread.
 public struct TrailClock
 {
     public uint head;
     public uint sampled;
     public uint frame;
     public uint pad;
+
+    /// Whether this frame records, every `every` frames while time moves, into rings `length` long.
+    [mutating]
+    public void turn(bool moving, uint every, uint length)
+    {
+        frame += moving ? 1 : 0;
+        bool sample = moving && frame % max(every, 1u) == 0;
+        if (sample)
+            head = (head + 1) % length;
+        sampled = sample ? 1 : 0;
+    }
 };
 
-/// A ring of past positions for each of `count` things, `length` long, sampled every few frames:
-/// [Size(CAP, 12)] Trails trails;. Turn it once a frame from one thread; start a ring where a
-/// thing is born, record into it each frame, and read it back from the newest.
+/// One thing's ring of N past positions, sampled on its system's TrailClock: a component's field.
 ///
-///     trails.turn(dt > 0, 2);                // one thread, first: a sample every 2 frames
-///     trails.start(slot, p.position);        // a new thing's ring is where it starts
-///     trails.record(i, p.position);          // every frame: kept only on a sampled one
-///     float2 then = trails.back(i, k);       // k samples back from the newest
-[Block(count, length)]
-public struct Trails
+///     [Component] struct Trail { TrailRing<12> ring; };
+///     world.set(e, Trail(TrailRing<12>.at(p.position)));   // born: its trail grows out of where it starts
+///     t.ring.record(clock, p.position);                     // every frame: kept only on a sampled one
+///     float2 then = t.ring.back(clock, k);                  // k samples back from the newest
+public struct TrailRing<let N : uint>
 {
-    public uint count, length;
-    [Size(count * length)] List<float2> ring;
-    Stored<TrailClock> clock;
+    public float2 points[N];
 
-    /// From one thread, once a frame: whether this frame records, every `every` frames while time moves.
-    public void turn(bool moving, uint every)
+    /// A ring wholly at `p`.
+    public static TrailRing<N> at(float2 p)
     {
-        clock.frame += moving ? 1 : 0;
-        bool sample = moving && clock.frame % max(every, 1u) == 0;
-        if (sample)
-            clock.head = (clock.head + 1) % length;
-        clock.sampled = sample ? 1 : 0;
+        TrailRing<N> ring;
+        for (uint t = 0; t < N; t++)
+            ring.points[t] = p;
+        return ring;
     }
 
-    /// Thing i's whole ring at `at`, so its trail grows out of where it starts.
-    public void start(uint i, float2 at)
-    {
-        for (uint t = 0; t < length; t++)
-            ring[i * length + t] = at;
-    }
-
-    /// Thing i is at `at` this frame: kept when the frame samples.
-    public void record(uint i, float2 at)
+    /// It is at `p` this frame: kept when the frame samples.
+    [mutating]
+    public void record(TrailClock clock, float2 p)
     {
         if (clock.sampled != 0)
-            ring[i * length + clock.head] = at;
+            points[clock.head % N] = p;
     }
 
-    /// Thing i's position k samples back from the newest (0 the newest, up to length).
-    public float2 back(uint i, uint k) => ring[i * length + (clock.head + length - min(k, length)) % length];
+    /// Its position k samples back from the newest (0 the newest, up to N).
+    public float2 back(TrailClock clock, uint k) => points[(clock.head + N - min(k, N)) % N];
 };

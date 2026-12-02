@@ -71,8 +71,11 @@ public static partial class BuildWorld
     /// <paramref name="source"/> with its world lowered: unchanged when it declares no component, tag or system, or keeps
     /// its own <c>[Rows]</c>. A problem throws a <see cref="BuildProblem"/> at its place.
     /// </summary>
-    public static string Lower(string source)
+    public static string Lower(string source) => Lowered(source, "");
+
+    private static string Lowered(string source, string owner)
     {
+        owner = Owner(owner);
         string code = BuildText.Blank(source);
         if (RowsMarker().IsMatch(code))
             return source;
@@ -121,29 +124,32 @@ public static partial class BuildWorld
         generated.Append($"[Shared] [Size({Size})] World world;\n");
         foreach (string component in components)
         {
-            generated.Append($"[Shared] [Size({Size})] List<{component}> {Column(component)};\n");
-            generated.Append($"[Shared] [Size({Size})] List<uint> {Stamps(component)};\n");
-            generated.Append($"extension {component} : IComponent\n{{\n    static List<{component}> column() {{ return {Column(component)}; }}\n");
-            generated.Append($"    static List<uint> stamps() {{ return {Stamps(component)}; }}\n}}\n");
+            generated.Append($"[Shared] [Size({Size})] List<{component}> {Column(component, owner)};\n");
+            generated.Append($"[Shared] [Size({Size})] List<uint> {Stamps(component, owner)};\n");
+            generated.Append($"extension {component} : IComponent\n{{\n    static List<{component}> column() {{ return {Column(component, owner)}; }}\n");
+            generated.Append($"    static List<uint> stamps() {{ return {Stamps(component, owner)}; }}\n}}\n");
         }
 
         foreach (string tag in tags)
         {
-            generated.Append($"[Shared] [Size({Size})] List<uint> {Stamps(tag)};\n");
-            generated.Append($"extension {tag} : ITag\n{{\n    static List<uint> stamps() {{ return {Stamps(tag)}; }}\n}}\n");
+            generated.Append($"[Shared] [Size({Size})] List<uint> {Stamps(tag, owner)};\n");
+            generated.Append($"extension {tag} : ITag\n{{\n    static List<uint> stamps() {{ return {Stamps(tag, owner)}; }}\n}}\n");
         }
 
         foreach (Declared system in read.Where(system => system.OverEntities))
-            generated.Append(Pass(system));
+            generated.Append(Pass(system, owner));
         return generated.ToString();
     }
 
-    /// <summary><see cref="Lower(string)"/>, its problems worded as Slang's errors are, at their file and line in <paramref name="name"/>.</summary>
+    /// <summary>
+    /// <see cref="Lower(string)"/> for stack <paramref name="name"/>, its problems worded as Slang's errors are, at their file
+    /// and line. A component or tag is its stack's, so two stacks' <c>Particle</c>s are two columns.
+    /// </summary>
     public static string Lower(string name, string source)
     {
         try
         {
-            return Lower(source);
+            return Lowered(source, name);
         }
         catch (BuildProblem problem)
         {
@@ -151,11 +157,15 @@ public static partial class BuildWorld
         }
     }
 
-    /// <summary>The column holding <paramref name="component"/>.</summary>
-    public static string Column(string component) => $"world_{component}";
+    /// <summary>The column holding <paramref name="component"/> of stack <paramref name="owner"/>.</summary>
+    public static string Column(string component, string owner = "") => $"world_{Owner(owner)}{component}";
 
     /// <summary>The stamps of <paramref name="component"/> or tag: the generation each place's holds it for.</summary>
-    public static string Stamps(string marked) => $"world_{marked}_stamps";
+    public static string Stamps(string marked, string owner = "") => $"world_{Owner(owner)}{marked}_stamps";
+
+    /// <summary>A stack's name as it starts its columns' names: <c>Lab/fountain</c> is <c>Lab_fountain_</c>.</summary>
+    private static string Owner(string owner) =>
+        owner.Length == 0 || owner.EndsWith('_') ? owner : Regex.Replace(owner, @"\W+", "_").Trim('_') + "_";
 
     private static string BodyName(string name) => name + "System";
 
@@ -234,15 +244,15 @@ public static partial class BuildWorld
             : throw new BuildProblem(at, $"{system} filters on {type}, which is no component or tag: mark it [Tag] struct {type} {{}};.");
 
     /// <summary>A system's pass: every place of the world, the body run on each live entity its query takes.</summary>
-    private static string Pass(Declared system)
+    private static string Pass(Declared system, string owner)
     {
         var code = new StringBuilder();
         code.Append($"[Pass(over: {Size})]\nvoid {system.Name}(uint index)\n{{\n    Entity entity = world.at(index);\n");
         code.Append("    if ((entity.generation & 1u) == 0) return;\n");
         foreach (string type in system.Params.Where(p => p.Mode != Mode.Entity).Select(p => p.Type).Concat(system.With).Distinct())
-            code.Append($"    if ({Stamps(type)}[index] != entity.generation) return;\n");
+            code.Append($"    if ({Stamps(type, owner)}[index] != entity.generation) return;\n");
         foreach (string type in system.Without)
-            code.Append($"    if ({Stamps(type)}[index] == entity.generation) return;\n");
+            code.Append($"    if ({Stamps(type, owner)}[index] == entity.generation) return;\n");
 
         var arguments = new List<string>();
         foreach (Param p in system.Params)
@@ -253,14 +263,14 @@ public static partial class BuildWorld
                     arguments.Add("entity");
                     break;
                 case Mode.In:
-                    arguments.Add($"{Column(p.Type)}[index]");
+                    arguments.Add($"{Column(p.Type, owner)}[index]");
                     break;
                 case Mode.Out:
                     code.Append($"    {p.Type} {p.Name};\n");
                     arguments.Add(p.Name);
                     break;
                 default:
-                    code.Append($"    {p.Type} {p.Name} = {Column(p.Type)}[index];\n");
+                    code.Append($"    {p.Type} {p.Name} = {Column(p.Type, owner)}[index];\n");
                     arguments.Add(p.Name);
                     break;
             }
@@ -268,7 +278,7 @@ public static partial class BuildWorld
 
         code.Append($"    {BodyName(system.Name)}({string.Join(", ", arguments)});\n");
         foreach (Param p in system.Params.Where(p => p.Mode is Mode.Out or Mode.InOut))
-            code.Append($"    {Column(p.Type)}[index] = {p.Name};\n");
+            code.Append($"    {Column(p.Type, owner)}[index] = {p.Name};\n");
         code.Append("}\n\n");
         return code.ToString();
     }

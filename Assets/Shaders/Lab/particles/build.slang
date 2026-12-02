@@ -1,22 +1,23 @@
-// The particle lab (Labs' PARTICLES), whole, as a stack: a pool whose state carries over from
-// frame to frame, free slots handed out and taken back, emitters bearing at a rate and in
-// bursts, deaths that burst another emitter (rockets into shells into crackle), a ring of past
-// positions per particle for real trails, and a field every particle can write into and read
-// from, fading and spreading each frame. The moves come from xanadu.particles; which ones run
-// on which emitter is `move` below, and the emitters are `emitterOf`: edit those to make it yours.
+// The particle lab (Labs' PARTICLES), whole, as a stack on the GPU world (xanadu.world): every
+// particle an entity with a Particle and a Trail, emitters bearing at a rate and in bursts, deaths
+// that burst another emitter (rockets into shells into crackle) as Death entities that live one
+// frame, a ring of past positions per particle for real trails, and a field every particle can
+// write into and read from, fading and spreading each frame. The moves come from
+// xanadu.particles; which ones run on which emitter is `move` below, and the emitters are
+// `emitterOf`: edit those to make it yours.
 //
-// A frame: plan → burst → emit → simulate → pool.blow (down the field) → finish → field.spread.
+// A frame, all in Sim: plan → burst → emit → simulate (down the field too) → finish; the world's
+// flush; then field.spread.
 // `particle` (look.slang) draws the field under it all, then every trail segment, then every
 // live particle, as copies of a quad, as many as `drawn` says (counted on the GPU). Each
 // emitter's `glow` picks normal or additive, or between: the draw is premultiplied, so one
 // draw holds both.
 import xanadu;
 
-static const uint CAP = 262144;             // particles the pool holds
+static const uint CAP = 65536;              // particles shown at most: the world's size
 static const uint EMITTERS = 4;
 static const uint TRAIL = 12;               // past positions each one keeps
 static const uint TRAIL_EVERY = 2;          // frames between them: longer trails from the same samples
-static const uint EVENTS = 16384;           // deaths a frame that can burst
 static const uint MOST_SPAWNS = 65536;      // births a frame
 static const uint FIELD_W = 640;           // the field's cells across and down
 static const uint FIELD_H = 360;
@@ -40,7 +41,8 @@ static const float2 WORLD = float2(WORLD_W, WORLD_H);   // px, centred, y down
 [Default(0.3, 0.9, 0.6, 1)] uniform colour tint;
 [Default(0.02, 0.02, 0.035, 1)] uniform colour background;
 
-struct Particle : IMoving
+[Component]
+struct Particle
 {
     float2 position;        // px from the middle, y down
     float2 velocity;        // px/s
@@ -48,13 +50,20 @@ struct Particle : IMoving
     float life;             // s it lives
     float scale;            // its size's share
     float hue;              // turns its colour is nudged by
-    uint alive;
     uint emitter;
     uint seed;
-    uint pad;
 };
 
-/// A death that bursts: where, how fast, which emitter it bursts and how many of it.
+/// Its past positions, on the book's trail clock.
+[Component]
+struct Trail
+{
+    TrailRing<TRAIL> ring;
+};
+
+/// A death that bursts, an entity of its own for the frame after: where, how fast, which emitter it
+/// bursts and how many of it.
+[Component]
 struct Death
 {
     float2 position;
@@ -75,13 +84,12 @@ struct Book
     uint count[EMITTERS];   // and how many
     float owed[EMITTERS];   // births carried to the next frame, a fraction of one
     uint queued[EMITTERS];  // a burst's births still to come
+    TrailClock trails;      // every trail's newest sample
 };
 
-[Size(CAP)] Pool<Particle> pool;            // the particles, their free places and the live ones
-[Size(CAP, TRAIL)] Trails trails;           // each slot's past positions
 Stored<Book> book;
-[Size(CAP)] Gathered<uint> trailed;          // the live ones with a trail
-[Size(EVENTS)] Events<Death> deaths;         // this frame's, and last frame's, which burst now
+[Size(CAP)] Gathered<Entity> living;        // the live ones, for the draw
+[Size(CAP)] Gathered<Entity> trailed;       // the live ones with a trail
 [Size(FIELD_W, FIELD_H)] Field field;       // particles read last frame's and deposit into this one
 Stored<uint> drawn;         // the copies `particle` draws
 
@@ -195,11 +203,11 @@ float2 uvOf(float2 position) { return position / WORLD + 0.5; }
 
 float rnd(uint seed, uint salt) { return random(uint3(seed, salt, 0x2545f491u)); }
 
-/// Takes a free slot and starts a particle of emitter `k` at `origin`; false when the pool is full.
+/// Spawns a particle of emitter `k` at `origin`; false when the world is full.
 bool spawn(uint k, float2 origin, float2 parentVelocity, uint seed)
 {
-    uint slot;
-    if (!pool.take(slot))
+    Entity made = world.spawn();
+    if (made.isNone)
         return false;
     Emitter e = emitterOf(k);
     float2 local = rotate(particles.onShape(e.shape, e.size, rnd(seed, 11), rnd(seed, 12)), e.turn);
@@ -213,20 +221,18 @@ bool spawn(uint k, float2 origin, float2 parentVelocity, uint seed)
     p.life = lerp(e.life.x, e.life.y, rnd(seed, 15));
     p.scale = 1 + (rnd(seed, 16) * 2 - 1) * e.jitter;
     p.hue = (rnd(seed, 17) - 0.5) * e.hueJitter;
-    p.alive = 1;
     p.emitter = k;
     p.seed = seed;
-    p.pad = 0;
-    pool.put(slot, p);
-    trails.start(slot, p.position);
+    world.set(made, p);
+    world.set(made, Trail(TrailRing<TRAIL>.at(p.position)));
     return true;
 }
 
 // ---- the frame ---------------------------------------------------------------------
 
-/// One thread: last frame's deaths become this frame's bursts, and each emitter's births this
-/// frame (its rate's share, the fraction carried, and its burst).
-[Pass(1, over: 1)]
+/// One thread: each emitter's births this frame (its rate's share, the fraction carried, and its
+/// burst), and nothing listed for the draw yet.
+[System(Sim, 1, over: 1)]
 void plan(uint i)
 {
     if (book.started == 0)
@@ -236,12 +242,11 @@ void plan(uint i)
             book.queued[k] = emitterOf(k).burst;
     }
 
-    deaths.turn();
-    pool.turn();
+    living.clear();
     trailed.clear();
     bool moving = dt > 0;
     book.frame += moving ? 1 : 0;
-    trails.turn(moving, TRAIL_EVERY);
+    book.trails.turn(moving, TRAIL_EVERY, TRAIL);
 
     uint total = 0;
     for (uint k = 0; k < EMITTERS; k++)
@@ -249,7 +254,7 @@ void plan(uint i)
         float owed = book.owed[k] + emitterOf(k).rate * dt;
         uint room = MOST_SPAWNS - total;
         uint fromRate = uint(min(owed, float(room)));
-        // A rate the pool can't take never piles up into one huge frame later.
+        // A rate the world can't take never piles up into one huge frame later.
         book.owed[k] = min(owed - fromRate, float(MOST_SPAWNS));
         uint fromBurst = moving ? min(book.queued[k], room - fromRate) : 0;
         book.queued[k] -= fromBurst;
@@ -260,20 +265,18 @@ void plan(uint i)
     book.total = total;
 }
 
-/// Every death of last frame that bursts: its children, where it died.
-[Pass(over: EVENTS)]
-void burst(uint i)
+/// Every death of last frame: its children, where it died; then it is gone.
+[System(Sim)]
+void burst(Entity e, Death d)
 {
-    if (i >= deaths.heard)
-        return;
-    Death d = deaths[i];
+    world.despawn(e);
     for (uint k = 0; k < min(d.children, 4096u); k++)
         if (!spawn(d.emitter, d.position, d.velocity, randomBits(uint3(d.seed, k, book.frame))))
             return;
 }
 
 /// The emitters' own births: thread i belongs to the emitter whose run it falls in.
-[Pass(over: MOST_SPAWNS)]
+[System(Sim, over: MOST_SPAWNS)]
 void emit(uint i)
 {
     if (i >= book.total)
@@ -288,26 +291,22 @@ void emit(uint i)
     }
 }
 
-/// Every live particle a frame on: its moves, then its step and age. Dying frees its slot
-/// and, of old age, leaves a death to burst; living, it joins the lists the draw reads.
-[Pass(over: CAP)]
-void simulate(uint i)
+/// Every live particle a frame on: its moves, down the field's slope, then its step and age.
+/// Dying despawns it and, of old age, leaves a death to burst next frame; living, it joins the
+/// lists the draw reads.
+[System(Sim)]
+void simulate(Entity entity, inout Particle p, inout Trail t)
 {
-    Particle p = pool[i];
-    if (p.alive == 0)
-        return;
-
     Emitter e = emitterOf(p.emitter);
     bool killed = false;
     move(p.emitter, p.position, p.velocity, killed);
+    p.velocity += field.slope(uvOf(p.position), 6 / WORLD) * slope * dt;
     p.position += p.velocity * dt;
     p.age += dt;
 
     if (killed || p.age >= p.life || any(isnan(p.position)))
     {
-        p.alive = 0;
-        pool.put(i, p);
-        pool.give(i);
+        world.despawn(entity);
         if (e.child >= 0 && !killed)
         {
             Death d;
@@ -317,37 +316,30 @@ void simulate(uint i)
             d.children = e.children;
             d.seed = p.seed * 747796405u + 1u;
             d.pad = 0;
-            deaths.add(d);
+            Entity death = world.spawn();
+            world.set(death, d);
         }
         return;
     }
 
-    trails.record(i, p.position);
-    pool.put(i, p);
-
+    t.ring.record(book.trails, p.position);
     if (e.deposit > 0)
         field.deposit(uvOf(p.position), e.deposit * dt);
 
-    pool.live(i);
+    living.add(entity);
     if (e.trail >= 2)
-        trailed.add(i);
+        trailed.add(entity);
 }
 
 /// The copies to draw: the field, every trail segment, every live particle.
-[Pass(1, over: 1)]
+[System(Sim, 1, over: 1)]
 void finish(uint i)
 {
-    drawn = 1 + trailed.count * (TRAIL - 1) + pool.count;
+    drawn = 1 + trailed.count * (TRAIL - 1) + living.count;
 }
 
 void graph()
 {
-    plan();
-    burst();
-    emit();
-    simulate();
-    pool.blow(field, WORLD_W, WORLD_H, slope);     // every live one down the field's slope
-    finish();
     field.spread(fade, spread);
     particle(frame);
 }

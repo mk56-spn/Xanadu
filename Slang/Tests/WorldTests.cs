@@ -34,10 +34,20 @@ public sealed class WorldTests
         CompiledShader compiled = SlangShaders.CompileEffectBody("fountain", ShaderStack.Compose(folder, ShaderStack.Read(folder)));
         StackBuild build = compiled.Build!.Shape;
 
-        Assert.That(build.Buffers.Single(b => b.Name == BuildWorld.Column("Particle")).Shared, Is.True);
+        Assert.That(build.Buffers.Single(b => b.Name == BuildWorld.Column("Particle", "fountain")).Shared, Is.True);
         Assert.That(build.Buffers.Single(b => b.Name == "world_generations").Shared, Is.True);
-        Assert.That(build.Buffers.Single(b => b.Name == BuildWorld.Stamps("Fountain")).Shared, Is.True);
+        Assert.That(build.Buffers.Single(b => b.Name == BuildWorld.Stamps("Fountain", "fountain")).Shared, Is.True);
         Assert.That(build.Buffers.Single(b => b.Name == "shown_items").Shared, Is.False, "the draw's list is the stack's own");
+    }
+
+    [Test]
+    public void ParticlesCompileOnTheWorld()
+    {
+        string folder = Path.Combine(Path.GetDirectoryName(ShippedLibrary.Path)!, "Lab/particles");
+        StackBuild build = SlangShaders.CompileEffectBody("particles", ShaderStack.Compose(folder, ShaderStack.Read(folder))).Build!.Shape;
+
+        Assert.That(build.Buffers.Where(b => b.Shared).Select(b => b.Name),
+            Does.Contain(BuildWorld.Column("Particle", "particles")).And.Contain(BuildWorld.Column("Trail", "particles")).And.Contain(BuildWorld.Column("Death", "particles")));
     }
 
     [Test]

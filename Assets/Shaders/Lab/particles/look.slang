@@ -7,29 +7,29 @@ import xanadu;
 
 static const uint FIELD = 0, SEGMENT = 1, PARTICLE = 2;
 
-/// What copy `c` draws: the field, segment `segment` of slot `slot`'s trail, or slot `slot`.
+/// What copy `c` draws: the field, segment `segment` of entity `entity`'s trail, or entity `entity`.
 struct Drawn
 {
     uint kind;
-    uint slot;
+    Entity entity;
     uint segment;
 };
 
 Drawn drawnOf(uint c)
 {
-    Drawn d = { FIELD, 0, 0 };
+    Drawn d = { FIELD, Entity.none(), 0 };
     if (c == 0)
         return d;
     uint segments = trailed.count * (TRAIL - 1);
     if (c - 1 < segments)
     {
         d.kind = SEGMENT;
-        d.slot = trailed[(c - 1) / (TRAIL - 1)];
+        d.entity = trailed[(c - 1) / (TRAIL - 1)];
         d.segment = (c - 1) % (TRAIL - 1);
         return d;
     }
     d.kind = PARTICLE;
-    d.slot = pool.living(c - 1 - segments);
+    d.entity = living[c - 1 - segments];
     return d;
 }
 
@@ -50,11 +50,11 @@ float sizeOf(Emitter e, Particle p) { return lerp(e.grows.x, e.grows.y, lived(p)
 
 /// Trail segment k, from history sample k to k + 1, thinning and fading towards the tail:
 /// its ends, half width and fade. False when there's none (too few samples, or a wrap's jump).
-bool segmentOf(uint slot, Particle p, Emitter e, uint k, out float2 from, out float2 to, out float width, out float fade)
+bool segmentOf(Trail t, Particle p, Emitter e, uint k, out float2 from, out float2 to, out float width, out float fade)
 {
     uint samples = min(e.trail, TRAIL);
-    from = k == 0 ? p.position : trails.back(slot, k);
-    to = trails.back(slot, k + 1);
+    from = k == 0 ? p.position : t.ring.back(book.trails, k);
+    to = t.ring.back(book.trails, k + 1);
     fade = 1 - (float(k) + 0.5) / float(samples);
     width = max(sizeOf(e, p) * e.trailWidth * fade * 0.5, 0.35);
     float2 span = to - from;
@@ -73,14 +73,14 @@ ItemVertex particle(ItemVertex v)
         return v;
     }
 
-    Particle p = pool[d.slot];
+    Particle p = world.get<Particle>(d.entity);
     Emitter e = emitterOf(p.emitter);
     float2 corner = v.uv * 2 - 1;
     if (d.kind == SEGMENT)
     {
         float2 from, to;
         float width, fade;
-        if (!segmentOf(d.slot, p, e, d.segment, from, to, width, fade))
+        if (!segmentOf(world.get<Trail>(d.entity), p, e, d.segment, from, to, width, fade))
         {
             // Every corner on one point: nothing drawn.
             v.position = v.rest.position;
@@ -123,7 +123,7 @@ float4 particleLook(ItemInput i)
         return float4(background.rgb + tint.rgb * shown * tint.a, 1);
     }
 
-    Emitter e = emitterOf(pool[d.slot].emitter);
+    Emitter e = emitterOf(world.get<Particle>(d.entity).emitter);
     float a = d.kind == SEGMENT
         ? sdf.filled(abs(i.local.y) - i.uv.y, 1.2)
         : particles.cover(e.look, i.local, i.uv.x, i.uv.y);
