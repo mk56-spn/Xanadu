@@ -41,12 +41,20 @@ float3 cobbles(float2 xz, out float joint)
     return lerp(tone, float3(0.17, 0.16, 0.14), joint * 0.8);
 }
 
-GBuffer groundLook(ItemInput i)
+/// Terrain ground: the G-buffer at the pixels showing it.
+[Pixels]
+void soilMat(ItemInput i, Canvas canvas)
 {
-    float3 w = i.world;
+    TilePixel tp = tiles.pixel<SoilMat>(canvas);
+    if (!tp.inside)
+        return;
+    VisPoint p = seen().at(tp.pixel, eyeOn(canvas.size), tp.centred).on<SoilMat>(clusters);
+    if (!p.found)
+        return;
+    float3 w = p.position;
     float2 xz = w.xz;
     float alt = -w.y;
-    float3 n = normalize(i.normal);
+    float3 n = normalize(p.normal);
     float4 m = marksAt(xz);
     float flat = saturate(-n.y);
     float steep = 1 - smoothstep(0.42, 0.62, flat);
@@ -126,9 +134,7 @@ GBuffer groundLook(ItemInput i)
     float h0 = noise.perlin(rockUv / 9), hx = noise.perlin((rockUv + e.xy) / 9), hz = noise.perlin((rockUv + e.yx) / 9);
     n = normalize(n + float3(hx - h0, 0, hz - h0) * (bump * 0.8 + rocky * 1.2));
 
-    GBuffer g;
-    g.albedo = float4(c, shine);
-    g.normal = float4(n, 0);
-    g.world = float4(w, 1);
-    return g;
+    gAlbedo[tp.pixel] = float4(c, shine);
+    gNormal[tp.pixel] = float4(n, 0);
+    gWorld[tp.pixel] = float4(w, 1);
 }

@@ -137,9 +137,12 @@ void graph()
     shotBolts.listed(world, clusters);
     forestTrees.emptied();
     forestTrees.listed(world, clusters);
-    terrain(gAlbedo, gNormal, gWorld, depth: gDepth);
-    blades(gAlbedo, gNormal, gWorld, depth: gDepth);
-    river(gAlbedo, gNormal, gWorld, depth: gDepth);
+    grassClumps.emptied();
+    grassClumps.listed(world, clusters);
+    terrainPatches.emptied();
+    terrainPatches.listed(world, clusters);
+    terrainDrawn(visDepth, visIds, depth: gDepth);
+    grassDrawn(visDepth, visIds, depth: gDepth);
     boulderDrawn(visDepth, visIds, depth: gDepth);
     stackDrawn(visDepth, visIds, depth: gDepth);
     archDrawn(visDepth, visIds, depth: gDepth);
@@ -157,7 +160,8 @@ void graph()
     tiles.unclassified();
     classified();
     tiles.queued(work);
-    work.run(rocky, straw, bridgeStone, sailCloth, flagCloth, feather, slateSpire, timberFence, roofTile, lampGlow, masonryLook, creatureMat, shotGlow, treeFoliage);
+    work.run(rocky, straw, bridgeStone, sailCloth, flagCloth, feather, slateSpire, timberFence, roofTile, lampGlow, masonryLook, creatureMat, shotGlow, treeFoliage, grassMat, soilMat);
+    river(gAlbedo, gNormal, gWorld, depth: gDepth);
     sunVolume(gDepth);
     markSunShadow(sunShadow, depth: gDepth);
     lightTiles();

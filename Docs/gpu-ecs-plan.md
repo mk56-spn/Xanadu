@@ -501,5 +501,10 @@ family), not a bigger block.
 - `PlantedTree` (`TreeMesh` + `TreeFoliage`, dynamic-LOD meshlets for crown core, trunk, branches, twigs, and alpha-masked leaf cards via `covers()`, with finite-difference bark furrow normals and zero `colour` smuggling). Bumped `MostClusters` to `65536`.
 - Verified with `VisTests` (2/2) and live GPU Bridge view (`viewFrom` 12: birches, oaks, bark, branches, leaf cards, bridge masonry & arches, hilltop cottages & fences).
 
-Next kinds, simplest first: grass, terrain. Water and smoke blend, so they stay forward draws; the shadow volumes are
-stencil-only and stay.
+**Slices 9 & 10, grass and terrain — all 16 opaque kinds on `xanadu.vis` (2026-12-03):**
+- `GrassPatchSlot` (`GrassClump` + `GrassMat`, 1,600 sliding patches, 1..16 meshlets each by distance, zero `colour` smuggling).
+- `TerrainPatch` (`TerrainMesh` + `SoilMat`, 1,792 clipmap patches, 2 meshlets: 8×8 grid 81/128 + four skirts 72/64).
+- `river(...)` now runs right after `work.run(...)`, depth-testing against the vis-rendered riverbed.
+- **Every opaque surface in `Games/world` (16 geometry kinds × 16 materials) is now on the GPU archetype ECS + `xanadu.vis` visibility buffer.** Water (`river`) and `smoke` stay forward draws; shadow volumes stay stencil-only.
+- Verified with `VisTests` (2/2) and live GPU Town render (cobbles, hillside, grass, houses, roofs, well, stalls, bulbs, castle).
+- Compile note: with 16 material passes each expanding `Geometries.corner`/`triangle` over all 16 kinds (256 inlined instantiations in one monolithic module), compile + pipeline creation takes ~40s + driver time. Next tracks: **Phase 3 cleanup** (dropping the intermediate G-buffer / `Water = 900` or separate compilation §7.9 / `Geometries` dispatch optimization).

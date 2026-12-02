@@ -22,8 +22,8 @@ Image<float4> gNormal;
 [Precise] Image<float4> gWorld;
 [DepthStencil] Image<float> gDepth;
 
-export struct Geometries : IGeometries = vis.Kinds<Lump, Dome, BridgeArch, SailWing, Banner, BirdFlock, Spire, PicketFence, GableRoof, BulbSphere, BoxSolid, CreatureBody, ShotBolt, TreeMesh>;
-export struct Materials : IMaterials = vis.Tags<Rocky, Straw, BridgeStone, SailCloth, FlagCloth, Feather, SlateSpire, TimberFence, RoofTile, LampGlow, Masonry, CreatureMat, ShotGlow, TreeFoliage>;
+export struct Geometries : IGeometries = vis.Kinds<Lump, Dome, BridgeArch, SailWing, Banner, BirdFlock, Spire, PicketFence, GableRoof, BulbSphere, BoxSolid, CreatureBody, ShotBolt, TreeMesh, GrassClump, TerrainMesh>;
+export struct Materials : IMaterials = vis.Tags<Rocky, Straw, BridgeStone, SailCloth, FlagCloth, Feather, SlateSpire, TimberFence, RoofTile, LampGlow, Masonry, CreatureMat, ShotGlow, TreeFoliage, GrassMat, SoilMat>;
 
 static const uint MostClusters = 65536;
 [Size(MostClusters)] Clusters clusters;
@@ -41,8 +41,10 @@ static const uint MostClusters = 65536;
 [Size(MostCreatureParts)] Drawn<CreatureBody> mobParts;
 [Size(Shots)] Drawn<ShotBolt> shotBolts;
 [Size(MostClusters)] Drawn<TreeMesh> forestTrees;
+[Size(GrassPatches * 16)] Drawn<GrassClump> grassClumps;
+[Size(TerrainPatches * 2)] Drawn<TerrainMesh> terrainPatches;
 [Size(32400)] TileLists tiles;                     // each material's 8 x 8 tiles of a 1920 x 1080 box
-[Size(14)] Commands work;                          // a material pass a command
+[Size(16)] Commands work;                          // a material pass a command
 
 [Clear(1e30)] Image<float> visDepth;
 Image<uint> visIds;
