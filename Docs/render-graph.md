@@ -36,28 +36,6 @@ Any stack under `Assets/Shaders/` but the library can be named by a node and is 
 (`CommonShaders.IsKnown`). `Lab/` is the experiments folder; the shader tool gives its cards a still
 (`SlangShaders.IsLabOnly`).
 
-### Stack dependencies
-
-Any stack under `Assets/Shaders/` can be imported by another stack as a non-static dependency (`Slang/StackDependencies.cs`),
-without copying its files or moving it into `Assets/Shaders/Library/`:
-
-```slang
-use singleton Lab/forward_deferred as deferred;
-use stack Lab/forward_deferred as mirrorView;
-```
-
-- **`singleton` (default):** one shared instance for the whole compiled graph. Diamond dependencies (`A → B, C` where both
-  use `singleton D`) wire into the same resources and passes.
-- **`stack`:** an isolated instance per declaration, with its own prefixed resources, images, passes and uniforms.
-- **Fixture & entrypoints:** when imported as a dependency, a stack's `fixture.slang` is excluded and its `graph()` /
-  `shade()` / `deform()` are not auto-run. The caller accesses its types, resources, passes and uniforms via `alias.member`,
-  and may invoke its full schedule explicitly with `alias.graph();`.
-- **Uniforms:** every `uniform` declared by an imported stack is surfaced automatically in the host's `Params` block
-  (namespaced as `alias.name` in the IDE) with its `[Default(...)]` preserved.
-- **Render graph (`StackGraph.Groups`):** execution stays completely flat in `GraphPlan`, while each `GraphPass` and
-  `GraphResource` records its owning `GraphGroup` (`StackPath`, `Alias`, `Singleton`, `Parent`). The IDE's GRAPH board
-  draws each active group as an enclosing frame around its passes and resources (`StackGraphGroups`).
-
 ## The canvas is a resource
 
 `graph()` names the canvas through three built-in resources:
@@ -307,24 +285,63 @@ void graph() { …; field.spread(fade, amount); }   // its pass, run on this dec
 - A declaration lays the parts out as lists named by their path (`sparks_items`, `sparks_places_given`) with a property
   by its name that builds the struct, inner blocks first. A block
   reaches the stack through a read-only property, so blocks write with methods, not subscript setters.
-- A library pass takes blocks among its parameters, from any module: `[Pass(over: pool.n)] void blow<T : IMoving>(uint i,
-  Pool<T> pool, Field wind, …)`. It is called on its first block, `sparks.blow(wind, …)` (found in whichever module
-  ships it), or by its module, `particles.blow(sparks, wind, …)`: one pass for each set of blocks lent. `over:` reads
-  any block argument's sizes as `pool.n`, the first one's bare too (`n`). The board calls it `sparks.blow`.
-- A generic pass takes its type from the declarations it is lent (`Pool<Spark> sparks;`); the generated entry hands
+- A library pass takes blocks among its parameters, from any module: `[Pass(over: w * h)] void spread(uint i, Field f,
+  float fade, float amount)`. It is called on its first block, `field.spread(fade, amount)` (found in whichever module
+  ships it), or by its module, `field.spread(wind, fade, amount)`: one pass for each set of blocks lent. `over:` reads
+  any block argument's sizes as `w.n`, the first one's bare too (`n`). The board calls it `wind.spread`.
+- A generic pass takes its type from the declarations it is lent (`Events<Death> deaths;`); the generated entry hands
   them over and Slang infers `T`. Only library passes are generic.
-- A `Pool<T>` of an `IPooled` T runs itself: `fountain.begin(rate); fountain.bear(); fountain.retire();`
-  (`xanadu.particles`; `T.born(inout Birth b)` makes one, `[mutating] bool lived()` steps one, `Lab/fountain`).
 - Generic over one type: `Events<Death>`.
+- `[Shared]` on a declaration makes every list of the block the frame's, as a `[Shared]` list is: the world's store is
+  one (see The world).
 - `[Cached]` on a declaration caches every list of the block, all the way down; a block holding a history anywhere
   changes every frame and refuses it.
 - `[Copies]` on one part is what `copies: name` draws by; on an inner block, that block's own `[Copies]` part.
-- Shipped: `Field` (`xanadu.field`), `Slots`, `Gathered<T>`, `Events<T>`, `Pool<T>` and `Commands` (`xanadu.store`), `Trails`
-  (`xanadu.particles`), `Meshes` (`xanadu.mesh`). `Lab/particles` runs on Field, Pool, Events and Trails.
+- Shipped: `Field` (`xanadu.field`), `Slots`, `Gathered<T>`, `Events<T>` and `Commands` (`xanadu.store`), `World`
+  (`xanadu.world`), `Meshes` (`xanadu.mesh`).
+- Blocks own storage and passes behind a receiver, which is what the world replaces for things that live and die
+  (`Docs/gpu-ecs-plan.md` §7.1): `Slots` and `Gathered` stay as the world's own parts and a stack's draw lists.
 
-## Systems
+## The world
 
-A stack whose lists are rows of components writes passes as ECS systems (`Slang/BuildSystems.cs`, lowered to plain
+One GPU world holds every entity of the running program, whichever stack made it (`xanadu.world`,
+`Slang/BuildWorld.cs`; plan and progress in `Docs/gpu-ecs-plan.md`). Entities live on the GPU and never come back to the
+CPU. A stack adds components, tags and systems to it, never a store of its own:
+
+```slang
+[Component] struct Particle { float2 position; float2 velocity; float age; float life; };
+[Tag] struct Fountain {};
+
+[System(Sim, over: MOST)]                 // a system over threads: births
+void bear(uint i) { Entity e = world.spawn(); world.set(e, Particle(…)); world.tag<Fountain>(e); }
+
+[System(Sim)] [With(Fountain)]            // a system over entities: each live one holding all it names
+void step(Entity e, inout Particle p) { …; if (p.age > p.life) world.despawn(e); }
+```
+
+- **The store** is a `[Shared] [Size(65536)] World world;` the build declares in every stack that uses it: each place's
+  generation (odd while it lives), its free places (`Slots`), and the spawns and despawns waiting for the group's end.
+  Shared lists live across frames and materials, so every stack sees the same world.
+- **Entities** are a place and a generation (`Entity`); a handle to a dead one reads as dead after its place is born
+  again. `world.alive(e)`, `has<T>`, `get<T>`, `set`, `remove<T>`, `tagged<T>`, `tag<T>`, `untag<T>`.
+- **Components and tags** are `[Shared]` columns named by their stack (`world_Lab_fountain_Particle`) with a stamp
+  column beside each: the generation it was set for, so a death drops every component at once. The build makes `T :
+  IComponent` (or `ITag`) so the library's generic calls reach them.
+- **Systems** run in **groups**, in order: the library's `Init`, `Input`, `Sim`, `Geometry`, `Material`, `Screen`,
+  `Overlay` (`[Group]` structs in xanadu.world), then the stack's own `[Group] struct Name {};`. A system names its
+  group, `Sim` when it doesn't. They run first thing in `graph()`, each group ending in the world's flush
+  (`world.flush`, `world.flushed`): spawns go live and despawns die there. Within a group a writer of a component runs
+  before its readers; two writers with nothing ordering them, or a loop, is an error.
+- A system over entities is a pass over every place, turning away the dead and those its query doesn't take. A system
+  over threads (`over:` or `groups:` after its group) is a plain pass placed in the group.
+- A stack with `[Rows]` (the canvas) keeps its own systems (below) this phase.
+- **Not yet:** compacted queries (every entity system runs over all 65536 places), cross-stack groups (each stack runs
+  its own groups in its prelude; shared columns order stacks writers first), freeing a closed stack's entities.
+
+## Systems over rows
+
+A stack with `[Rows]` (the canvas) runs systems over its own rows, not the world's entities: its lists are rows of
+components, and it writes passes as ECS systems (`Slang/BuildSystems.cs`, lowered to plain
 passes before anything else reads them; reference in `Docs/shaders.md` §21 "Systems"):
 
 ```slang
@@ -448,7 +465,8 @@ a shade reading `sampleScreen` costs one screen copy. The shader tool's `--post=
 
 The shader tool's GRAPH view (`HostCore/Tools/ShaderEditing/StackGraphView.cs`) draws `StackGraph.Of`, the same plan the
 renderer runs: laid out top to bottom as data flows, boxes coloured by kind with a key, resources with their size and
-life (`r32f · box`, `0.5× box`, kept / cached / last frame / shared / one value), arrows from the scanned access. Its
+life (`r32f · box`, `0.5× box`, kept / cached / last frame / shared / one value), arrows from the scanned access, and a
+frame round each world group's systems (`StackGraphGroups`). Its
 wires are themselves a stack drawn under the board (`Lab/graph_board`, fed by `GraphUnderlay`).
 
 ## Limits

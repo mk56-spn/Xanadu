@@ -1884,10 +1884,64 @@ void build()
   `[Schedule] void name(…)` takes the same kinds of parameters and calls only
   passes. `Slang/StackLibrary.cs` reads them.
 
-### Systems: passes written as ECS systems
+### The world: entities, components and systems
 
-A stack whose lists are rows of components (the canvas: `Assets/Shaders/Engine/canvas/rows.slang`) writes its passes as
-systems, the way a CPU system reads (`Slang/BuildSystems.cs`, lowered to plain passes before anything else reads it):
+Things that are born, live and die (particles, units, birds, sparks) are **entities** of the one GPU world
+(`xanadu.world`; `Docs/render-graph.md` "The world"). Every stack shares it. Your stack says what data an entity can
+hold, and what runs on it each frame:
+
+```slang
+[Component] struct Particle { float2 position; float2 velocity; float age; float life; };
+[Tag] struct Fountain {};
+
+Stored<uint> due;                          // the stack's own values stay as they were
+
+[System(Sim, 1, over: 1)]                  // a system over threads: runs like a [Pass]
+void plan(uint i) { due = uint(RATE * dt); }
+
+[System(Sim, over: 8000)]
+void bear(uint i)
+{
+    if (i >= due) return;
+    Entity e = world.spawn();              // live at the end of Sim
+    world.set(e, Particle(emitter, …));
+    world.tag<Fountain>(e);
+}
+
+[System(Sim)] [With(Fountain)]             // a system over entities: every live one with a Particle and the tag
+void step(Entity e, inout Particle p)
+{
+    p.position += p.velocity * dt;
+    if ((p.age += dt) > p.life) world.despawn(e);
+}
+
+void graph() { particle(frame); }          // the systems run before anything graph() calls
+```
+
+Lab/fountain is that, whole; Lab/particles adds trails (a component holding a `TrailRing<N>`), deaths that burst
+next frame (a `Death` component on an entity of its own) and a field.
+
+- **Entities** are handles: `Entity` is a place and a generation, so a handle kept after its entity died reads as dead.
+  `e.random(salt)` is a number new every life. `Entity.none()` / `e.isNone` is nothing.
+- **Reading and writing any entity:** `world.alive(e)`, `world.has<Particle>(e)`, `world.get<Particle>(e)`,
+  `world.set(e, p)`, `world.remove<Particle>(e)`, `world.tag<Fountain>(e)`, `world.untag<…>`, `world.tagged<…>`.
+  Setting takes effect at once; spawning and despawning wait for the end of the group.
+- **A system over entities** takes `Entity e` if it wants the handle, then components: `in` (the default) reads,
+  `out` writes, `inout` both. It runs on every live entity holding all of them; `[With(T)]` / `[Without(T)]` add tags or
+  components it must or mustn't have.
+- **Groups** run in order: `Init`, `Input`, `Sim`, `Geometry`, `Material`, `Screen`, `Overlay`, then any of your own
+  (`[Group] struct Late {};`). `[System(Input)]` picks one; `Sim` if you don't say. In a group, a system writing a
+  component runs before one reading it, and two writing the same one with nothing ordering them is an error telling
+  you to move one to a later group.
+- **Draw lists:** a system can list what to draw, `[Size(8000)] Gathered<Entity> shown;` with `shown.add(e)`, and a
+  draw `copies: shown` reads `world.get<Particle>(shown[copy])`.
+- Names: `world` is taken (it is the world). A component's column is your stack's, so two stacks' `Particle`s are
+  two different things.
+
+### Systems over rows (the canvas)
+
+A stack whose lists are rows of components and declares `[Rows]` (the canvas: `Assets/Shaders/Engine/canvas/rows.slang`)
+writes its passes as systems over those rows instead of the world, the way a CPU system reads (`Slang/BuildSystems.cs`, lowered to plain passes before anything else reads it):
 
 ```slang
 /// Each row in its tree: its parent's place, then its own.
