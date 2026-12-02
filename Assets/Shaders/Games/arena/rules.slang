@@ -9,7 +9,7 @@ static const uint Flashes = 16;
 static const float Height = 56;
 static const float EyeHeight = 48;
 static const float Half = 16;
-static const float3 Spawn = float3(0, 0, 620);
+static const float3 Spawn = float3(0, 0, 1080);
 
 struct Player
 {
@@ -101,14 +101,12 @@ float3 slide(float3 at, float3 step, bool grounded, out bool blocked)
     return at;
 }
 
-void walk(inout Player p)
+void walk(inout Player p, bool menuActive)
 {
-    // Looking: the held mouse, else right-drag, and the arrows.
-    if (view[0].grabbed(Rect(float2(0), view[0].size)))
+    // Looking: the held mouse, else right-drag, and the arrows (paused while the Arena Menu is open).
+    if (!menuActive && !view[0].over(menuRect(16u)) && view[0].grabbed(Rect(float2(0), view[0].size)))
         hold.take();
-    if (keyboard.pressed(KeyCode.Escape))
-        hold.release();
-    float2 moved = cursor.captured ? cursor.moved : cursor.held(buttons.right) && !cursor.pressed(buttons.right) ? cursor.at - p.cursor : float2(0);
+    float2 moved = cursor.captured ? cursor.moved : (!menuActive && cursor.held(buttons.right) && !cursor.pressed(buttons.right)) ? cursor.at - p.cursor : float2(0);
     p.yaw += moved.x * 0.0025;
     p.pitch += moved.y * 0.0025;
     p.cursor = cursor.at;
@@ -204,11 +202,11 @@ void ride(inout Player p)
         if (p.at.y - top < 48)
             p.at.y = top;
     }
-    // Magma under the feet burns.
+    // Magma burns hard; toxic sewer sludge corrodes if you wade in it.
     b = under(lo, hi);
-    if (p.grounded != 0 && b < MostBoxes && boxes[b].look == Magma)
+    if (p.grounded != 0 && b < MostBoxes && (boxes[b].look == Magma || boxes[b].look == Sludge))
     {
-        p.health -= 40 * dt;
+        p.health -= (boxes[b].look == Magma ? 40 : 18) * dt;
         p.burning = 1;
         p.hurt = max(p.hurt, 0.4);
     }
@@ -251,14 +249,19 @@ void play(uint i)
     if (cursor.captured)
         p.engaged = 1;
     armed = p.engaged != 0;
-    if (keyboard.pressed(KeyCode.N))
-        p.maps += 1;
-    if (keyboard.pressed(KeyCode.B))
-        p.biomeTurns += 1;
+    bool menuActive = handleMenu(p);
+    if (!menuActive)
+    {
+        if (keyboard.pressed(KeyCode.N))
+            p.maps += 1;
+        if (keyboard.pressed(KeyCode.B))
+            p.biomeTurns += 1;
+    }
 
     ride(p);
-    walk(p);
-    shoot(p);
+    walk(p, menuActive);
+    if (!menuActive)
+        shoot(p);
     fly(p);
     hunt(p);
 

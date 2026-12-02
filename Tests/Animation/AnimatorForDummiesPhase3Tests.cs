@@ -22,7 +22,7 @@ public sealed class AnimatorForDummiesPhase3Tests
     private static (EntityStore Store, Entity Session) CreateHumanoidSession()
     {
         var store = new EntityStore();
-        RigPackage package = AnimatorTemplates.Create(RigTemplateKind.Humanoid);
+        RigPackage package = AnimatorDefaultPackage.Create();
         Entity session = AnimatorSessionSetup.Create(store, package, "test.xif");
         return (store, session);
     }
@@ -48,7 +48,7 @@ public sealed class AnimatorForDummiesPhase3Tests
     [Test]
     public void PoseStrip_InsertHoldReorderAndDeleteCompileDirectlyToRigClip()
     {
-        RigPackage package = AnimatorTemplates.Create(RigTemplateKind.Humanoid);
+        RigPackage package = AnimatorDefaultPackage.Create();
         RigClip clip = package.Clips[0];
         clip.Channels.Clear();
         clip.Duration = 0.5f;
@@ -98,7 +98,7 @@ public sealed class AnimatorForDummiesPhase3Tests
     [Test]
     public void TargetFirstIk_IdentifiesIntermediateElbowsAndKnees()
     {
-        RigPackage package = AnimatorTemplates.Create(RigTemplateKind.Humanoid);
+        RigPackage package = AnimatorDefaultPackage.Create();
         int armL = RigRig.FindBone(package, RigCanonicalBones.ArmL);
         int legL = RigRig.FindBone(package, RigCanonicalBones.LegL);
         int handL = RigRig.FindBone(package, RigCanonicalBones.HandL);

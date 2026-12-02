@@ -74,6 +74,9 @@ public readonly record struct TextEditorFrame(bool Edited, bool CaretMoved, bool
 /// <summary>A place in the text.</summary>
 public readonly record struct TextCell(int Line, int Column);
 
+/// <summary>A stretch of one line filled behind its text: <see cref="Length"/> columns from <see cref="Column"/>.</summary>
+public readonly record struct TextSpan(int Line, int Column, int Length, Color Fill);
+
 /// <summary>Columns [<see cref="Start"/>, <see cref="End"/>) of a line drawn in a colour; text no run covers is plain.</summary>
 public readonly record struct TextRun(int Start, int End, Color Colour);
 

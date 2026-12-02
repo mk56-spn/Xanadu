@@ -188,7 +188,7 @@ internal static partial class BuildDeclarations
             "Stored" => ["Cached", "Host", "Shared", "Reported"],
             "Image3D" => ["Kept", "Cached", "History", "Size", "Clear", "Precise", "Compact", "Shared", "Mips"],
             "ImageArray" => ["Kept", "Cached", "History", "Scale", "Size", "Clear", "Precise", "Compact", "Shared", "Depth", "Mips", "Layers"],
-            _ => ["Kept", "Cached", "History", "Scale", "Size", "Clear", "Precise", "Compact", "Shared", "View", "Depth", "Mips"],
+            _ => ["Kept", "Cached", "History", "Scale", "Size", "Clear", "Precise", "Compact", "Shared", "View", "Depth", "DepthStencil", "Mips"],
         };
         Dictionary<string, DeclaredArgument?> said = [];
         Group attributes = match.Groups["attributes"];
@@ -220,12 +220,15 @@ internal static partial class BuildDeclarations
                 $"a [View] image is the canvas drawn again, rgba8 and the screen's size, so it takes nothing else: [View] Image<float4> {match.Groups["name"].Value};.");
         if (said.ContainsKey("Precise") && said.ContainsKey("Compact"))
             throw new BuildProblem(match.Index, "an image is [Precise] or [Compact], not both.");
-        if (said.ContainsKey("Depth"))
+        if (said.ContainsKey("Depth") || said.ContainsKey("DepthStencil"))
         {
+            if (said.ContainsKey("Depth") && said.ContainsKey("DepthStencil"))
+                throw new BuildProblem(match.Index, "an image is [Depth] or [DepthStencil], not both.");
+            string tag = said.ContainsKey("DepthStencil") ? "DepthStencil" : "Depth";
             if (match.Groups["type"].Value != "float")
-                throw new BuildProblem(match.Index, $"[Depth] goes on Image<float> (hardware depth): [Depth] Image<float> {match.Groups["name"].Value};.");
+                throw new BuildProblem(match.Index, $"[{tag}] goes on Image<float>: [{tag}] Image<float> {match.Groups["name"].Value};.");
             if (said.ContainsKey("Precise") || said.ContainsKey("Compact") || said.ContainsKey("View") || said.ContainsKey("Shared"))
-                throw new BuildProblem(match.Index, "a [Depth] image is always 32-bit hardware depth (d32f), and can't be [Precise], [Compact], [View] or [Shared].");
+                throw new BuildProblem(match.Index, $"a [{tag}] image can't be [Precise], [Compact], [View] or [Shared].");
         }
         return said;
     }

@@ -48,17 +48,30 @@ public static class ShapePlacement
     public static Similarity? AfterFirstRun(ShapeChain chain, Vector2 canvas) =>
         Outer(chain, canvas) is { } outer && Runs(chain.Steps, FirstRunEnd(chain), canvas) is { } runs ? outer.After(runs) : null;
 
+    /// <summary>What is done after the inline first run (including statement-level placement steps like <c>c.move(…)</c>).</summary>
+    public static Similarity? AfterInlineFirstRun(ShapeChain chain, Vector2 canvas) =>
+        Outer(chain, canvas) is { } outer && Runs(chain.Steps, InlineFirstRunEnd(chain), canvas) is { } runs ? outer.After(runs) : null;
+
     /// <summary>The first run alone: what its steps do to the shape, in the space it is placed in; null when a value is unknown.</summary>
     public static Similarity? FirstRun(ShapeChain chain, Vector2 canvas) => Runs(chain.Steps.GetRange(0, FirstRunEnd(chain)), 0, canvas);
 
     /// <summary>The steps before <paramref name="end"/> as one placement, each wrap starting a new one; null when a value is unknown.</summary>
     public static Similarity? Through(ShapeChain chain, int end, Vector2 canvas) => Runs(chain.Steps.GetRange(0, end), 0, canvas);
 
-    /// <summary>The steps straight after the constructor that place it, before any wraps it: the ones handles write.</summary>
+    /// <summary>The steps straight after the constructor that place it (inline and statement-level), before any wraps it: the ones handles write.</summary>
     public static int FirstRunEnd(ShapeChain chain)
     {
         int end = 0;
         while (end < chain.Steps.Count && IsPlacement(chain.Steps[end]))
+            end++;
+        return end;
+    }
+
+    /// <summary>The inline placement steps straight after the constructor, before any wrap or later statement: where <c>ShapeSites</c> marks the site.</summary>
+    public static int InlineFirstRunEnd(ShapeChain chain)
+    {
+        int end = 0;
+        while (end < chain.Steps.Count && !chain.Steps[end].Statement && IsPlacement(chain.Steps[end]))
             end++;
         return end;
     }
@@ -76,7 +89,7 @@ public static class ShapePlacement
         return null;
     }
 
-    private static bool IsPlacement(ChainStep step) => step.Kind is not null || step.Name == "anchored";
+    private static bool IsPlacement(ChainStep step) => step.Kind is not null || step.Name is "anchored" or "anchor";
 
     /// <summary>Where the chain sits: inside its parent's shape, or after the parent's steps past the one it was given to.</summary>
     private static Similarity? Outer(ShapeChain chain, Vector2 canvas)

@@ -67,7 +67,7 @@ float2 churchLookout()
 {
     House h = houses[plan.church];
     float out = h.at.y > sites[Town].at.y ? 1 : -1;
-    return h.at + float2((h.door == 0 ? -1 : 1) * (h.extent.x + 150), out * (h.extent.y + 300));
+    return h.at + float2((h.door == 0 ? -1 : 1) * (h.extent.x - 60), out * (h.extent.y + 255));
 }
 
 /// Whether `xz` is within `r` of anywhere the menu or `viewFrom` stands you, so nothing grows in your face there.
@@ -150,7 +150,7 @@ void respawn(inout Player p)
     p.velocity = float3(0);
     float2 to = look - at;
     p.yaw = atan2(to.x, to.y);
-    p.pitch = viewFrom == 30 ? 0.12 : viewFrom == 31 ? -0.2 : -0.05;
+    p.pitch = viewFrom == 30 ? 0.12 : viewFrom == 31 ? 0.1 : -0.05;
 }
 
 /// The body's box with its feet at `at`.

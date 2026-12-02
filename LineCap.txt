@@ -6,7 +6,7 @@
 570 Core/Maths/Transform2D.cs
 1951 Core/Maths/VectorExtensions.cs
 570 Drawers/Animator/AnimatorPreviewDrawSystem.cs
-492 HostCore/HostApp.cs
+491 HostCore/HostApp.cs
 413 Logic/Animator/AnimatorTimeline.cs
 546 Logic/Animator/Commands/AnimatorEditing.cs
 435 Logic/Animator/Commands/AnimatorKeyCommands.cs
@@ -22,14 +22,14 @@
 437 Screens/SongSelect/SongSelectScene.List.cs
 591 Serialisation/Items/XifBinary.Rig.cs
 522 Slang/SlangColourConversions.cs
-447 Slang/SlangCompletions.Code.cs
+407 Slang/SlangCompletions.Code.cs
 485 Slang/SlangCompletions.Library.cs
 443 Slang/SlangLint.Cost.cs
 502 Slang/SlangLint.cs
 617 Slang/SlangShaders.cs
 993 Slang/Tests/SlangEditorLanguageTests.cs
 604 Tests/VisualTests/Harness/VisualTestMain.cs
-438 Tools/Animator/AnimatorTool.cs
+436 Tools/Animator/AnimatorTool.cs
 496 Tools/DevTools/Atlas/CodeMap.cs
 795 Tools/DevTools/Autopsy/AutopsyStage.cs
 415 Tools/Labs/Experiments/BlendLab.cs

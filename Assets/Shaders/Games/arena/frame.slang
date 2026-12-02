@@ -19,9 +19,9 @@ Air airOf(uint bi)
     a.horizon = float3(0);
     a.fog = float3(0);
     a.density = 0;
-    a.ambient = float3(0.025);
-    a.sunWay = normalize(float3(-0.6, -0.4, 0.7));
-    a.sun = float3(0);
+    a.ambient = float3(0.022);
+    a.sunWay = normalize(float3(-0.45, -0.78, 0.42));
+    a.sun = float3(0.45, 0.50, 0.68);
     switch (bi)
     {
         case Snow:
@@ -29,35 +29,55 @@ Air airOf(uint bi)
             a.zenith = float3(0.01, 0.015, 0.04);
             a.horizon = float3(0.1, 0.13, 0.2);
             a.fog = float3(0.09, 0.11, 0.16);
-            a.density = 0.0011;
-            a.ambient = float3(0.05, 0.06, 0.09);
-            a.sunWay = normalize(float3(0.4, -0.7, -0.5));
-            a.sun = float3(0.22, 0.28, 0.42);
+            a.density = 0.0010;
+            a.ambient = float3(0.04, 0.05, 0.075);
+            a.sunWay = normalize(float3(0.42, -0.68, -0.55));
+            a.sun = float3(0.44, 0.54, 0.78);
             break;
         case Desert:
-            // Sundown: a low red sun and a long haze.
+            // Sundown: a strong angled sun casting long crisp stencil shadows over the battlements.
             a.zenith = float3(0.06, 0.08, 0.22);
             a.horizon = float3(0.95, 0.45, 0.2);
-            a.fog = float3(0.55, 0.32, 0.18);
-            a.density = 0.0008;
-            a.ambient = float3(0.06, 0.045, 0.04);
-            a.sunWay = normalize(float3(-0.85, -0.22, 0.45));
-            a.sun = float3(1.1, 0.55, 0.25);
+            a.fog = float3(0.50, 0.29, 0.16);
+            a.density = 0.00065;
+            a.ambient = float3(0.045, 0.032, 0.028);
+            a.sunWay = normalize(float3(-0.72, -0.52, 0.42));
+            a.sun = float3(1.55, 0.76, 0.34);
             break;
         case Lava:
-            a.fog = float3(0.22, 0.04, 0.015);
-            a.density = 0.0014;
-            a.ambient = float3(0.04, 0.012, 0.008);
+            a.fog = float3(0.20, 0.035, 0.014);
+            a.density = 0.0012;
+            a.ambient = float3(0.03, 0.010, 0.007);
+            a.sunWay = normalize(float3(-0.52, -0.72, 0.45));
+            a.sun = float3(0.62, 0.22, 0.08);
             break;
         case Meadow:
             // A golden evening.
             a.zenith = float3(0.12, 0.25, 0.55);
             a.horizon = float3(0.85, 0.68, 0.45);
-            a.fog = float3(0.5, 0.52, 0.5);
-            a.density = 0.0006;
-            a.ambient = float3(0.07, 0.08, 0.07);
-            a.sunWay = normalize(float3(0.6, -0.42, -0.65));
-            a.sun = float3(1.0, 0.8, 0.55);
+            a.fog = float3(0.46, 0.48, 0.46);
+            a.density = 0.00055;
+            a.ambient = float3(0.055, 0.065, 0.055);
+            a.sunWay = normalize(float3(0.55, -0.58, -0.58));
+            a.sun = float3(1.35, 1.05, 0.70);
+            break;
+        case City:
+            // Grimy polluted industrial overcast city: dirty amber-grey smog, heavy sodium-vapour haze, ZERO neon.
+            a.zenith = float3(0.055, 0.055, 0.05);
+            a.horizon = float3(0.28, 0.22, 0.14);
+            a.fog = float3(0.18, 0.15, 0.11);
+            a.density = 0.00072;
+            a.ambient = float3(0.045, 0.042, 0.036);
+            a.sunWay = normalize(float3(-0.62, -0.58, 0.52));
+            a.sun = float3(0.95, 0.72, 0.44);
+            break;
+        case Sewer:
+            // Dank underground brick & concrete sewer: sickly olive-green toxic mist, harsh overhead grate light.
+            a.fog = float3(0.055, 0.085, 0.042);
+            a.density = 0.00105;
+            a.ambient = float3(0.022, 0.034, 0.018);
+            a.sunWay = normalize(float3(-0.42, -0.82, 0.38));
+            a.sun = float3(0.45, 0.62, 0.28);
             break;
     }
     return a;
@@ -109,9 +129,14 @@ void compose(ItemInput i, Canvas canvas)
     float4 normal = gNormal[at];
     float4 world = gWorld[at];
     float3 light = lit[at].rgb;
-    if (gbuffer == 1 || gbuffer == 2 || gbuffer == 4)
+    float aoVal = sampled(ao, (float2(at) + 0.5) * 0.5, ceil(canvas.size * 0.5)).r;
+    float sunVis = effectiveShadows() ? sunShadow[at] : 1.0;
+    if (gbuffer == 1 || gbuffer == 2 || gbuffer == 4 || gbuffer == 5 || gbuffer == 6)
     {
-        float3 debug = gbuffer == 1 ? albedo.rgb : gbuffer == 2 ? normal.xyz * 0.5 + 0.5
+        float3 debug = gbuffer == 1 ? albedo.rgb
+            : gbuffer == 2 ? normal.xyz * 0.5 + 0.5
+            : gbuffer == 5 ? float3(aoVal)
+            : gbuffer == 6 ? float3(sunVis)
             : colours.oklch(0.25 + light.r * 2.5, 0.15, 0.7 - light.r * 4).rgb;
         hdr[at] = float4(debug, 1);
         return;
@@ -120,28 +145,47 @@ void compose(ItemInput i, Canvas canvas)
     uint bi = biomeNow();
     Air a = airOf(bi);
     Eye eye = eyeOn(float2(1080));
-    float3 rgb = light;
+    float3 rgb = light * lerp(0.45, 1.0, aoVal);
     if (world.w > 0.5)
     {
         float3 n = normal.xyz;
         float up = saturate(-n.y * 0.5 + 0.5);
         float3 surfaceColour = gbuffer == 3 ? float3(0.5) : albedo.rgb;
-        rgb += surfaceColour * a.ambient * lerp(0.6, 1.4, up) * (gbuffer == 3 ? 0 : 1);
-        rgb += surfaceColour * a.sun * saturate(dot(n, a.sunWay));
+        rgb += surfaceColour * a.ambient * lerp(0.6, 1.4, up) * aoVal * (gbuffer == 3 ? 0 : 1);
+        rgb += surfaceColour * a.sun * saturate(dot(n, a.sunWay)) * sunVis;
         if (bi == Lava)
         {
             // The lake lights everything over it from below: strongest close to it and on what faces down at it.
             float above = max(LavaLevel - world.y, 0);
-            float reach = 1 / (1 + above * above / (150 * 150));
+            float reach = 1 / (1 + above * above / (180 * 180));
             float facing = 0.3 + 0.7 * saturate(n.y);
-            float3 under = float3(1.0, 0.32, 0.06) * 1.3 * lavaWarmth(world.xz) * (1 + 0.3 * beats.pulse(1, 0.45) * beatLights);
-            rgb += surfaceColour * under * reach * facing;
+            float3 under = float3(1.0, 0.32, 0.06) * 1.3 * lavaWarmth(world.xz) * (1 + 0.3 * beats.pulse(1, 0.45) * effectiveBeatLights());
+            rgb += surfaceColour * under * reach * facing * lerp(0.35, 1.0, aoVal);
+        }
+        if (bi == Sewer)
+        {
+            // Sickly green-yellow bounce off the toxic sewage canal below.
+            float above = max(LavaLevel - world.y, 0);
+            float reach = 1 / (1 + above * above / (160 * 160));
+            float facing = 0.35 + 0.65 * saturate(n.y);
+            float3 under = float3(0.28, 0.55, 0.12) * 0.85 * lavaWarmth(world.xz);
+            rgb += surfaceColour * under * reach * facing * lerp(0.35, 1.0, aoVal);
         }
         rgb += albedo.rgb * normal.w;
         float far = distance(world.xyz, eye.position);
-        // Smoke hangs thickest just over the lava.
-        float density = a.density * (bi == Lava ? 1 + 2.5 * exp(world.y / 90) : 1);
-        rgb = lerp(rgb, a.fog, 1 - exp(-far * density));
+        // Smoke & fumes hang thickest over lava, sewer sludge, and grimy city street grates!
+        float density = a.density * (bi == Lava ? 1 + 2.2 * exp(world.y / 95) : bi == Sewer ? 1 + 1.8 * exp(world.y / 110) : bi == City ? 1 + 1.2 * exp(world.y / 120) : 1);
+        float fogAmt = 1 - exp(-far * density);
+        float3 fogCol = a.fog;
+        if (bi == City || bi == Sewer)
+        {
+            // Drifting rising industrial steam / exhaust fumes & toxic sewer vapour plumes.
+            float3 fq = world.xyz / float3(220, 140, 220) + float3(time * 0.04, time * 0.16, -time * 0.03);
+            float fume = noise.fbm(fq, 3) * exp(world.y / 210.0) * saturate(far / 320.0);
+            float3 fumeCol = bi == Sewer ? float3(0.14, 0.24, 0.07) : float3(0.30, 0.25, 0.19);
+            rgb = lerp(rgb, fumeCol, saturate(fume * 0.65));
+        }
+        rgb = lerp(rgb, fogCol, fogAmt);
     }
     else
         rgb = skyToward(lookingThrough(float2(at), canvas.size, eye), a, bi);
@@ -209,7 +253,7 @@ void finish(ItemInput i, Canvas canvas)
     uint bi = biomeNow();
     float2 from = float2(at) + 0.5;
     // Hot air shimmers: rising ripples, stronger the further you look through it.
-    float haze = bi == Lava ? 3.5 : bi == Desert ? 1.5 : 0;
+    float haze = bi == Lava ? 3.5 : bi == Desert ? 1.5 : bi == Sewer ? 1.8 : bi == City ? 0.9 : 0;
     if (haze > 0 && gbuffer == 0)
     {
         float4 world = gWorld[at];
@@ -221,11 +265,11 @@ void finish(ItemInput i, Canvas canvas)
     float3 rgb = filtered(hdr, from, canvas.size).rgb;
     if (gbuffer == 0)
     {
-        float4 near = filtered(bloomNear, from / 4, ceil(canvas.size / 4));
-        float4 far = filtered(bloomFar, from / 8, ceil(canvas.size / 8));
+        float4 near = filtered(bloomNear, from * 0.25, ceil(canvas.size * 0.25));
+        float4 far = filtered(bloomFar, from * 0.125, ceil(canvas.size * 0.125));
         rgb += (near.rgb * 0.4 + far.rgb * 0.45) * bloom;
     }
-    if (gbuffer != 1 && gbuffer != 2 && gbuffer != 4)
+    if (gbuffer != 1 && gbuffer != 2 && gbuffer != 4 && gbuffer != 5 && gbuffer != 6)
         rgb = (rgb * (2.51 * rgb + 0.03)) / (rgb * (2.43 * rgb + 0.59) + 0.14);
     float2 c = uv - 0.5;
     rgb *= 1 - 0.5 * dot(c, c);
@@ -256,7 +300,7 @@ ItemVertex hud(ItemVertex v)
 }
 
 Text biomeName(uint bi) => bi == Snow ? text("SNOW") : bi == Desert ? text("DESERT") : bi == Lava ? text("LAVA")
-    : bi == Meadow ? text("MEADOW") : text("HALL");
+    : bi == Meadow ? text("MEADOW") : bi == City ? text("CITY") : bi == Sewer ? text("SEWER") : text("HALL");
 
 float4 hudLook(ItemInput i)
 {
@@ -278,7 +322,7 @@ float4 hudLook(ItemInput i)
         c.paint(Circle(26).stroked(p, 2, 1), colours.white.withAlpha(0.4));
         return c;
     }
-    if (copy == Hint && cursor.captured)
+    if (copy == Hint && (cursor.captured || isMenuOpen()))
         return c;
     float2 size = hudSize(copy);
     let pill = Box(size, 12).measured(p);
@@ -306,16 +350,37 @@ float4 hudLook(ItemInput i)
 
 void graph()
 {
+    solveWorld();
     layout();
+    buildWalls();
+    finishWalls();
     play();
     lightUp();
+    buildCasters();
+    pickShadowLights();
     buildBall();
-    hall(gAlbedo, gNormal, gWorld);
-    blades(gAlbedo, gNormal, gWorld);
-    crowns(gAlbedo, gNormal, gWorld);
-    bulbs(gAlbedo, gNormal, gWorld);
-    lake(gAlbedo, gNormal, gWorld);
+    hall(gAlbedo, gNormal, gWorld, depth: gDepth);
+    walls(gAlbedo, gNormal, gWorld, depth: gDepth);
+    creatures(gAlbedo, gNormal, gWorld, depth: gDepth);
+    projectiles(gAlbedo, gNormal, gWorld, depth: gDepth);
+    blades(gAlbedo, gNormal, gWorld, depth: gDepth);
+    treeBranches(gAlbedo, gNormal, gWorld, depth: gDepth);
+    canopy(gAlbedo, gNormal, gWorld, depth: gDepth);
+    hedgeLeaves(gAlbedo, gNormal, gWorld, depth: gDepth);
+    bulbs(gAlbedo, gNormal, gWorld, depth: gDepth);
+    lake(gAlbedo, gNormal, gWorld, depth: gDepth);
+    sunVolume(gDepth);
+    markSunShadow(sunShadow, depth: gDepth);
     lightTiles();
+    for (int s = 0; s < 10; s++)
+    {
+        setShadowSlot(s);
+        pointVolume(gDepth);
+        shadeShadowLight(lit, depth: gDepth);
+    }
+    computeAo();
+    aoBlurX();
+    aoBlurY();
     compose();
     glowDown();
     glowBlurX();
@@ -326,4 +391,5 @@ void graph()
     finish();
     present(shown);
     hud(frame);
+    menuDraw(frame);
 }

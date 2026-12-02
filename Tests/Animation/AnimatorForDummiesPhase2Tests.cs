@@ -12,44 +12,46 @@ namespace Xanadu.Tests.Animation;
 [TestFixture]
 public sealed class AnimatorForDummiesPhase2Tests
 {
-    [TestCase(RigTemplateKind.Humanoid)]
-    [TestCase(RigTemplateKind.Chibi)]
-    [TestCase(RigTemplateKind.Floating)]
-    [TestCase(RigTemplateKind.WeaponProp)]
-    public void StarterTemplatesBuildValidRigsAndMeshes(RigTemplateKind kind)
+    [Test]
+    public void StarterCharacterBuildsValidRigAndMeshes()
     {
-        RigPackage package = AnimatorTemplates.Create(kind);
+        RigPackage package = AnimatorDefaultPackage.Create();
 
         Assert.That(package.Skeleton.Bones.Count, Is.GreaterThanOrEqualTo(3));
         Assert.That(package.Attachments.Count, Is.GreaterThanOrEqualTo(3));
         Assert.That(package.Clips.Count, Is.GreaterThanOrEqualTo(1));
+        Assert.That(RigCanonicalBones.SupportsBodyAngle(package), Is.True);
 
-        RigPose pose = RigSampler.Sample(package, package.Clips[0], 0f);
-        Transform2D[] bones = RigRig.WorldBones(package, pose);
-        Transform2D[] attachments = RigRig.WorldAttachments(package, pose, bones);
-
-        if (kind != RigTemplateKind.WeaponProp)
-            Assert.That(RigCanonicalBones.SupportsBodyAngle(package), Is.True);
-
-        int renderedCount = 0;
         for (int i = 0; i < package.Attachments.Count; i++)
         {
             RigAttachment part = package.Attachments[i];
-            XifGeometry? geo = part.Node.Get<RigBridge>() is { } bridge
-                ? bridge.Evaluate(package, bones, attachments[i], part.Art(0))
-                : part.Art(0);
-            Assert.That(geo, Is.Not.Null, $"Attachment '{part.Id}' should evaluate geometry");
-            ArtMesh mesh = ArtMesh.Of(geo);
-            Assert.That(mesh.Triangles.Length, Is.GreaterThanOrEqualTo(3), $"Attachment '{part.Id}' should produce triangles");
-            renderedCount++;
+            for (int art = 0; art < part.ArtCount; art++)
+            {
+                ArtMesh mesh = ArtMesh.Of(part.Art(art));
+                Assert.That(mesh.Triangles.Length, Is.GreaterThanOrEqualTo(3), $"Attachment '{part.Id}' art {art} should produce triangles");
+            }
         }
-        Assert.That(renderedCount, Is.EqualTo(package.Attachments.Count));
+    }
+
+    /// <summary>The starter character with a bridged torso and a bridged upper arm added, for the bridge tests.</summary>
+    private static RigPackage Bridged()
+    {
+        RigPackage package = AnimatorDefaultPackage.Create();
+        var torso = new RigAttachment { BoneId = RigCanonicalBones.Torso };
+        torso.Id = "torso_bridge";
+        torso.Node.Modules.Add(RigBridge.Torso(new Color("#475569"), topMargin: 10f, bottomMargin: 8f, waistPinch: 0.16f));
+        package.Add(torso);
+        var arm = new RigAttachment { BoneId = RigCanonicalBones.ShoulderL };
+        arm.Id = "arm_bridge";
+        arm.Node.Modules.Add(RigBridge.LimbTube(RigCanonicalBones.ShoulderL, RigCanonicalBones.ArmL, new Color("#64748b"), 14f, 12f, 11f));
+        package.Add(arm);
+        return package;
     }
 
     [Test]
     public void BodyAngleYawShiftsDepthForeshortensAndFlipsDrawOrder()
     {
-        RigPackage package = AnimatorTemplates.CreateHumanoid();
+        RigPackage package = AnimatorDefaultPackage.Create();
         RigPose pose = RigSampler.Sample(package, package.Clips[0], 0f);
 
         int shoulderL = RigRig.FindBone(package, RigCanonicalBones.ShoulderL);
@@ -89,23 +91,23 @@ public sealed class AnimatorForDummiesPhase2Tests
     [Test]
     public void RigBridgeEvaluatesTorsoQuadLimbTubeAndVertexPins()
     {
-        RigPackage package = AnimatorTemplates.CreateHumanoid();
+        RigPackage package = Bridged();
         RigPose pose = RigSampler.Sample(package, package.Clips[0], 0f);
         RigBodyAngle.Apply(package, pose, new RigBodyPose(Yaw: 0.5f, Twist: 0.4f));
         Transform2D[] bones = RigRig.WorldBones(package, pose);
         Transform2D[] attachments = RigRig.WorldAttachments(package, pose, bones);
 
         // TorsoQuad bridge produces a GPU-curved mesh spanning shoulders and hips.
-        RigAttachment torso = package.Attachments.Find(a => a.Id == "torso")!;
+        RigAttachment torso = package.Attachments.Find(a => a.Id == "torso_bridge")!;
         RigBridge torsoBridge = torso.Node.Get<RigBridge>()!;
-        XifGeometry? torsoGeo = torsoBridge.Evaluate(package, bones, attachments[0], null);
+        XifGeometry? torsoGeo = torsoBridge.Evaluate(package, bones, attachments[package.Attachments.IndexOf(torso)], null);
         Assert.That(torsoGeo, Is.Not.Null);
         Assert.That(torsoGeo!.Polygons[0].Kind, Is.EqualTo(XifShapeKind.Curve));
         ArtMesh torsoMesh = ArtMesh.Of(torsoGeo);
         Assert.That(torsoMesh.Curves.Length, Is.GreaterThan(0));
 
         // LimbTube bridge produces a GPU-curved tapered capsule.
-        RigAttachment arm = package.Attachments.Find(a => a.Id == "upper_arm_l")!;
+        RigAttachment arm = package.Attachments.Find(a => a.Id == "arm_bridge")!;
         RigBridge armBridge = arm.Node.Get<RigBridge>()!;
         XifGeometry? armGeo = armBridge.Evaluate(package, bones, Transform2D.Identity, null);
         Assert.That(armGeo, Is.Not.Null);
@@ -170,25 +172,25 @@ public sealed class AnimatorForDummiesPhase2Tests
     [Test]
     public void BinaryRoundTripPreservesRigBridgeAndClipMask()
     {
-        RigPackage original = AnimatorTemplates.CreateHumanoid();
+        RigPackage original = Bridged();
         // Also attach a vertex-pinned bridge on an extra part to exercise all 3 RigBridgeKind modes.
         var pinned = new RigAttachment { BoneId = RigCanonicalBones.Torso };
-        pinned.Id = "emblem";
+        pinned.Id = "pinned_part";
         pinned.Node.Modules.Add(new RigBridge
         {
             Kind = RigBridgeKind.Pins,
             Pins = [new RigVertexPin(0, 0, RigCanonicalBones.ShoulderL, new Vector2(2f, 3f), 0.75f)],
         });
-        pinned.Node.Modules.Add(new XifClipMask { Enabled = true, MaskAttachmentId = "torso" });
+        pinned.Node.Modules.Add(new XifClipMask { Enabled = true, MaskAttachmentId = "torso_bridge" });
         original.Add(pinned);
 
         byte[] bytes = XifFile.Write(original.Root);
         var loaded = new RigPackage(XifFile.Read(bytes));
 
         Assert.That(RigPackageCopy.AreEqual(original, loaded), Is.True);
-        RigAttachment? loadedEmblem = loaded.Attachments.Find(a => a.Id == "emblem");
+        RigAttachment? loadedEmblem = loaded.Attachments.Find(a => a.Id == "pinned_part");
         Assert.That(loadedEmblem, Is.Not.Null);
         Assert.That(loadedEmblem!.Node.Get<RigBridge>()!.Pins[0].BoneId, Is.EqualTo(RigCanonicalBones.ShoulderL));
-        Assert.That(loadedEmblem.Node.Get<XifClipMask>()!.MaskAttachmentId, Is.EqualTo("torso"));
+        Assert.That(loadedEmblem.Node.Get<XifClipMask>()!.MaskAttachmentId, Is.EqualTo("torso_bridge"));
     }
 }

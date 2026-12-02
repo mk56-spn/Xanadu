@@ -88,3 +88,16 @@ public struct TranslucentAttribute
 public struct CoversBoxAttribute
 {
 };
+
+/// Put on `shade` or `graph`: declares the stack's target pixel size (`width` × `height`, or one
+/// number for a square). The Shader IDE previews the stack at that exact resolution and aspect
+/// ratio (fitted inside the preview box), and offscreen hosts adopt the declared size.
+///
+///     [Target(64)] float4 shade(ItemInput i) { ... }
+///     [Target(256, 64)] float4 shade(ItemInput i) { ... }
+[__AttributeUsage(_AttributeTargets.Function)]
+public struct TargetAttribute
+{
+    int width;
+    int height = 0;
+};

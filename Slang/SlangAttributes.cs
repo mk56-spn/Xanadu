@@ -83,7 +83,7 @@ internal static partial class SlangAttributes
     }
 
     /// <summary>True when the <c>[</c> at <paramref name="bracket"/> starts an attribute rather than an array subscript.</summary>
-    private static bool IsAttributeBracket(string line, int bracket)
+    internal static bool IsAttributeBracket(string line, int bracket)
     {
         int i = bracket - 1;
         while (i >= 0 && line[i] == ' ')
@@ -108,7 +108,7 @@ internal static partial class SlangAttributes
         return false;
     }
 
-    private static readonly Dictionary<string, (string Detail, string Doc)> BuiltIns = new(StringComparer.Ordinal)
+    internal static readonly Dictionary<string, (string Detail, string Doc)> BuiltIns = new(StringComparer.Ordinal)
     {
         // Xanadu graph & resource attributes
         ["Size"] = ("n | w, h",

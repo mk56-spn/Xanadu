@@ -11,7 +11,7 @@ internal static class SlangEditorSignals
     {
         code.GetComponent<TextEditor>().LineComment = "//";
         code.AddSignalHandler<TextVersionDue>(signal => signal.Entity.GetComponent<TextEditor>().OwnerVersion = host.Version);
-        code.AddSignalHandler<TextPrepare>(signal => host.Prepare(signal.Event.Buffer, signal.Event.Boxed));
+        code.AddSignalHandler<TextPrepare>(signal => host.Prepare(signal.Event.Buffer, signal.Event.Boxed, signal.Event.Lit));
         code.AddSignalHandler<TextDecorate>(signal => host.Decorate(signal.Event.Buffer, signal.Event.Line, signal.Event.Decor));
         code.AddSignalHandler<TextIndentAsked>(signal => signal.Entity.AnswerIndent(host.IndentFor(signal.Event.Buffer, signal.Event.Line)));
         code.AddSignalHandler<TextKey>(signal =>

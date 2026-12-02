@@ -23,7 +23,7 @@ public static class AnimatorTooltips
         Save => "Save the rig (Ctrl+S)",
         Load => "Load a rig (Ctrl+O)",
         NewSkeleton => "Start an empty skeleton (Ctrl+N)",
-        NewFromTemplate t => $"Start a new {t.Template} starter mannequin with canonical bones and bridged shapes",
+        NewStarter => "Start again on the starter character: a turnaround-ready rig with canonical bones",
         Undo => "Undo the last edit (Ctrl+Z)",
         TogglePathWindow => "Motion paths for the whole clip, or one second around the playhead (Shift+N)",
         OpenInfo => "The file's path and what it holds (Ctrl+I)",

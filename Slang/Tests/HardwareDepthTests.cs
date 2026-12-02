@@ -193,4 +193,55 @@ public sealed class HardwareDepthTests
             """));
         Assert.That(problem!.Message, Does.Contain("Image<float>"));
     }
+
+    [Test]
+    public void DepthStencilAndStencilDrawsCompile()
+    {
+        CompiledShader compiled = Compile("""
+            import xanadu;
+
+            [DepthStencil] Image<float> gDepth;
+            Image<float4> albedo;
+            [Clear(1.0)] Image<float> shadow;
+            Image<float4> shown;
+
+            float4 gShade(ItemInput i) => float4(1);
+            float mark(ItemInput i) => 0.0;
+
+            [Draw(shade: gShade)]
+            ItemVertex gPass(ItemVertex v) => v;
+
+            [StencilClear] [StencilVolume] [Draw]
+            ItemVertex volume(ItemVertex v) => v;
+
+            [StencilNotEqual] [Draw(shade: mark)]
+            ItemVertex mask(ItemVertex v) => v;
+
+            [Pixels]
+            void compose(ItemInput i) => shown[group.pixel] = float4(shadow[group.pixel], 0, 0, 1);
+
+            void graph()
+            {
+                gPass(albedo, depth: gDepth);
+                volume(gDepth);
+                mask(shadow, depth: gDepth);
+                compose();
+                present(shown);
+            }
+            """);
+
+        CompiledBuild build = compiled.Build!;
+        BuildImage ds = build.Shape.Images.Single(img => img.Name == "gDepth");
+        Assert.That(ds.Depth, Is.True);
+        Assert.That(ds.Stencil, Is.True);
+        Assert.That(ds.Format, Is.EqualTo("d24s8"));
+
+        CompiledDraw vol = build.Passes.Single(p => p.Name == "volume").Drawn!;
+        Assert.That(vol.Stencil, Is.EqualTo(StencilMode.Volume));
+        Assert.That(vol.StencilClear, Is.True);
+
+        CompiledDraw m = build.Passes.Single(p => p.Name == "mask").Drawn!;
+        Assert.That(m.Stencil, Is.EqualTo(StencilMode.NotEqual));
+        Assert.That(m.StencilClear, Is.False);
+    }
 }

@@ -361,51 +361,11 @@ public sealed partial class SlangCompletions
         return true;
     }
 
-    /// <summary>A vector type's name: its element type and width (<c>float2</c> → float, 2).</summary>
-    [GeneratedRegex(@"^(float|int|uint|half|double|bool)([234])$")]
-    private static partial Regex VectorName();
+    private readonly Dictionary<string, SlangSwizzles?> _vectors = new(StringComparer.Ordinal);
 
-    private readonly Dictionary<string, (List<Completion> Members, Dictionary<string, string> Types)?> _vectors = new(StringComparer.Ordinal);
-
-    /// <summary>
-    /// What a vector has (an alias like colour resolved): each component (x y z w, and r g b a from three on),
-    /// and the swizzles most code uses (xy, xyz, rgb). Null for anything that isn't a vector.
-    /// </summary>
-    private (List<Completion> Members, Dictionary<string, string> Types)? Vector(string scope)
-    {
-        if (_vectors.TryGetValue(scope, out var known))
-            return known;
-        Match match = VectorName().Match(_aliases.GetValueOrDefault(scope, scope));
-        if (!match.Success)
-            return _vectors[scope] = null;
-
-        string element = match.Groups[1].Value;
-        int width = match.Groups[2].Value[0] - '0';
-        var members = new List<Completion>();
-        var types = new Dictionary<string, string>(StringComparer.Ordinal);
-        void Add(string name, string doc)
-        {
-            string type = name.Length == 1 ? element : element + name.Length;
-            members.Add(new Completion(name, CompletionKind.Field, type, Doc: doc));
-            types[name] = type;
-        }
-
-        string[] axes = ["x", "y", "z", "w"], channels = ["r", "g", "b", "a"];
-        for (int i = 0; i < width; i++)
-            Add(axes[i], $"Component {i + 1} of {width}.");
-        if (width >= 3)
-        {
-            for (int i = 0; i < width; i++)
-                Add(channels[i], $"Component {i + 1} of {width}, as a colour channel.");
-            Add("xy", "The first two components.");
-            Add("rgb", "The colour without its alpha.");
-        }
-
-        if (width == 4)
-            Add("xyz", "The first three components.");
-        members.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
-        return _vectors[scope] = (members, types);
-    }
+    /// <summary>What a vector has, an alias like colour resolved (<see cref="SlangSwizzles"/>); null for anything that isn't a vector.</summary>
+    private SlangSwizzles? Vector(string scope) =>
+        _vectors.TryGetValue(scope, out SlangSwizzles? known) ? known : _vectors[scope] = SlangSwizzles.Of(_aliases.GetValueOrDefault(scope, scope));
 
     /// <summary>A type a declaration can start with: Slang's, the library's, or one of the code's structs.</summary>
     private bool IsTypeName(string name) => _typeNames.Contains(name) || _code.Scopes.ContainsKey(name);

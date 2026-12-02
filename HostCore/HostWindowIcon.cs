@@ -24,17 +24,26 @@ internal static class HostWindowIcon
             return;
         try
         {
-            SDL.SDL_Surface* surface = SDL.SDL_CreateSurfaceFrom((int)width, (int)height,
-                SDL.SDL_PixelFormat.SDL_PIXELFORMAT_RGBA32, (IntPtr)pixels, (int)width * 4);
-            if (surface == null)
-                return;
-            if (!SDL.SDL_SetWindowIcon(window, (IntPtr)surface))
-                Console.WriteLine($"Window icon not set: {SDL.SDL_GetError()}");
-            SDL.SDL_DestroySurface((IntPtr)surface);
+            ApplyPixels(window, (IntPtr)pixels, (int)width, (int)height);
         }
         finally
         {
             ImageUtils.FreePixelData(pixels);
         }
+    }
+
+    /// <summary>Updates the window's icon from an RGBA32 pixel buffer.</summary>
+    public static unsafe void ApplyPixels(IntPtr window, IntPtr pixels, int width, int height)
+    {
+        if (window == IntPtr.Zero || pixels == IntPtr.Zero || width <= 0 || height <= 0)
+            return;
+
+        SDL.SDL_Surface* surface = SDL.SDL_CreateSurfaceFrom(width, height,
+            SDL.SDL_PixelFormat.SDL_PIXELFORMAT_RGBA32, pixels, width * 4);
+        if (surface == null)
+            return;
+        if (!SDL.SDL_SetWindowIcon(window, (IntPtr)surface))
+            Console.WriteLine($"Window icon not set: {SDL.SDL_GetError()}");
+        SDL.SDL_DestroySurface((IntPtr)surface);
     }
 }

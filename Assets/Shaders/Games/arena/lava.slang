@@ -73,16 +73,17 @@ float lavaWarmth(float2 xz) => 0.55 + 0.45 * noise.fbm(xz / 420 + time * 0.03, 2
 
 float3 lavaPatchCorner(uint p) => float3((float2(p % PatchesAcross, p / PatchesAcross) - PatchesAcross * 0.5) * PatchSide, 0).xzy;
 
-/// One workgroup a patch in view, in the lava biome only.
+/// One workgroup a patch in view, in the Lava or Sewer biome.
 uint lavaShows()
 {
-    if (biomeNow() != Lava)
+    uint bi = biomeNow();
+    if (bi != Lava && bi != Sewer)
         return 0;
     float3 middle = lavaPatchCorner(copy) + float3(PatchSide * 0.5, 0, PatchSide * 0.5);
     Eye eye = eyeOn(float2(1920, 1080));
     float3 v = eye.viewed(middle);
     float reach = PatchSide;
-    return v.z < -reach || abs(v.x) > v.z * 1.3 + reach * 1.5 || abs(v.y) > v.z * 0.8 + reach * 1.5 ? 0 : 1;
+    return v.z < -reach || abs(v.x) > v.z * 1.35 + reach * 1.6 || abs(v.y) > v.z * 0.85 + reach * 1.6 ? 0 : 1;
 }
 
 [MeshDraw(81, 128, shade: lavaLook, task: lavaShows, copies: Patches)]
@@ -101,18 +102,30 @@ MeshPart lake(MeshPart m)
 GBuffer lavaLook(ItemInput i)
 {
     Melt melt = meltAt(i.world.xz, true);
-    // The fine relief as a normal: the surface lifted by the plates' height, its slope from the pixel's neighbours.
     float3 lifted = float3(i.world.x, LavaLevel - melt.height, i.world.z);
     float3 n = normalize(cross(ddy(lifted), ddx(lifted)));
     if (n.y > 0)
         n = -n;
+    GBuffer g;
+    g.world = float4(i.world, 1);
+    if (biomeNow() == Sewer)
+    {
+        // Murky oily green-brown sewage canal with bubbling chemical foam and sickly bioluminescent scum.
+        float scum = smoothstep(0.32, 0.72, melt.heat);
+        float foam = smoothstep(0.68, 0.88, noise.fbm(i.world.xz / 34.0 + float2(time * 0.14, time * 0.08), 3));
+        float3 murk = float3(0.032, 0.055, 0.025) * (0.7 + 0.5 * noise.value(i.world.xz / 9));
+        float3 toxic = lerp(float3(0.08, 0.19, 0.045), float3(0.34, 0.52, 0.12), scum);
+        float3 c = lerp(murk, toxic, scum * 0.85);
+        c = lerp(c, float3(0.38, 0.44, 0.24), foam * 0.55);
+        g.albedo = float4(c, lerp(180, 28, foam));
+        g.normal = float4(n, scum * 0.55 + foam * 0.15);
+        return g;
+    }
     float hot = smoothstep(0.04, 0.3, melt.heat);
     float3 crust = float3(0.045, 0.035, 0.035) * (0.7 + 0.6 * noise.value(i.world.xz / 5));
-    float surge = 1 + 0.4 * beats.pulse(1, 0.45) * beatLights;
-    GBuffer g;
+    float surge = 1 + 0.4 * beats.pulse(1, 0.45) * effectiveBeatLights();
     g.albedo = float4(lerp(crust, blackbody(melt.heat), hot), lerp(60, 4, hot));
     g.normal = float4(n, hot * (0.3 + 3.6 * melt.heat * melt.heat) * surge);
-    g.world = float4(i.world, 1);
     return g;
 }
 

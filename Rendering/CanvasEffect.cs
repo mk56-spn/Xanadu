@@ -14,7 +14,7 @@ namespace Xanadu.Rendering;
 /// <param name="Shared">The frame's (<c>[Shared]</c>): one for every graph declaring it, the screen's size.</param>
 /// <param name="View">The host's (<c>[View]</c>): the canvas subtree its material names, drawn before the graph runs.</param>
 internal readonly record struct GraphImage(string Name, TextureFormat Format, Vector4 Clear, ImageLife Life, int Source, ImageSize Size, bool Material,
-    bool Shared, bool View, bool Depth = false, ImageKind Kind = ImageKind.Texture2D, int DepthOrLayers = 1, int Mips = 1)
+    bool Shared, bool View, bool Depth = false, ImageKind Kind = ImageKind.Texture2D, int DepthOrLayers = 1, int Mips = 1, bool Stencil = false)
 {
     /// <summary>Not an item's: shared or a view, the screen's size, taken with the material's set.</summary>
     public bool Screen => Shared || View;
@@ -43,7 +43,7 @@ internal sealed class CanvasEffect(
     /// <summary>The graph's images (<see cref="GraphPlan.Images"/>), as the GPU makes them.</summary>
     public GraphImage[] Images { get; } =
         [.. GraphPlan.Images(compiled).Select(image =>
-            new GraphImage(image.Name, FormatOf(image.Format), image.Clear, image.Life, image.Source, image.Size, image.Material, image.Shared, image.View, image.Depth, image.Kind, image.DepthOrLayers, image.Mips))];
+            new GraphImage(image.Name, FormatOf(image.Format), image.Clear, image.Life, image.Source, image.Size, image.Material, image.Shared, image.View, image.Depth, image.Kind, image.DepthOrLayers, image.Mips, image.Stencil))];
 
     /// <summary>Whether an item's image outlives the frame (<c>[Kept]</c>, <c>[History]</c>), so each item holds some of its own.</summary>
     public bool HoldsImages { get; } = GraphPlan.Images(compiled).Any(image => image.Life != ImageLife.Frame && !image.Material);
@@ -72,6 +72,7 @@ internal sealed class CanvasEffect(
         "r16f" => TextureFormat.R16Float,
         "r32f" => TextureFormat.R32Float,
         "d32f" => TextureFormat.D32Float,
+        "d24s8" => TextureFormat.D24UnormS8Uint,
         "r32ui" => TextureFormat.R32Uint,
         "rg32ui" => TextureFormat.R32G32Uint,
         "rgba32ui" => TextureFormat.R32G32B32A32Uint,
@@ -93,7 +94,8 @@ internal sealed class CanvasEffect(
         var key = (pass, Format(targets, 0), Format(targets, 1), Format(targets, 2), Format(targets, 3), z);
         if (_drawPipelines.TryGetValue(key, out GraphicsPipeline? made))
             return made;
-        BlendMode? blend = Compiled.Build!.Passes[pass].Drawn!.Blend;
+        CompiledDraw drawn = Compiled.Build!.Passes[pass].Drawn!;
+        BlendMode? blend = drawn.Blend;
         ColorTargetBlendState state = blend is { } mode ? CanvasPipelines.Blend(mode) : ColorTargetBlendState.NoBlend;
         var descriptions = new ColorTargetDescription[targets.Length];
         for (int k = 0; k < descriptions.Length; k++)
@@ -108,7 +110,7 @@ internal sealed class CanvasEffect(
             PrimitiveType = PrimitiveType.TriangleList,
             RasterizerState = RasterizerState.CCW_CullNone,
             MultisampleState = MultisampleState.None,
-            DepthStencilState = new DepthStencilState { EnableDepthTest = true, EnableDepthWrite = !Compiled.Build!.Passes[pass].Drawn!.Translucent, CompareOp = CompareOp.LessOrEqual },
+            DepthStencilState = DrawDepthStencil(drawn),
             TargetInfo = new GraphicsPipelineTargetInfo
             {
                 ColorTargetDescriptions = descriptions,
@@ -119,6 +121,33 @@ internal sealed class CanvasEffect(
         _drawPipelines[key] = made;
         return made;
     }
+
+    private static DepthStencilState DrawDepthStencil(CompiledDraw drawn) => drawn.Stencil switch
+    {
+        StencilMode.Volume => new DepthStencilState
+        {
+            EnableDepthTest = true,
+            EnableDepthWrite = false,
+            CompareOp = CompareOp.Less,
+            EnableStencilTest = true,
+            CompareMask = 0xFF,
+            WriteMask = 0xFF,
+            BackStencilState = new StencilOpState { CompareOp = CompareOp.Always, FailOp = StencilOp.Keep, PassOp = StencilOp.Keep, DepthFailOp = StencilOp.IncrementAndWrap },
+            FrontStencilState = new StencilOpState { CompareOp = CompareOp.Always, FailOp = StencilOp.Keep, PassOp = StencilOp.Keep, DepthFailOp = StencilOp.DecrementAndWrap },
+        },
+        StencilMode.Equal or StencilMode.NotEqual => new DepthStencilState
+        {
+            EnableDepthTest = false,
+            EnableDepthWrite = false,
+            CompareOp = CompareOp.Always,
+            EnableStencilTest = true,
+            CompareMask = 0xFF,
+            WriteMask = 0x00,
+            BackStencilState = new StencilOpState { CompareOp = drawn.Stencil == StencilMode.Equal ? CompareOp.Equal : CompareOp.NotEqual, FailOp = StencilOp.Keep, PassOp = StencilOp.Keep, DepthFailOp = StencilOp.Keep },
+            FrontStencilState = new StencilOpState { CompareOp = drawn.Stencil == StencilMode.Equal ? CompareOp.Equal : CompareOp.NotEqual, FailOp = StencilOp.Keep, PassOp = StencilOp.Keep, DepthFailOp = StencilOp.Keep },
+        },
+        _ => new DepthStencilState { EnableDepthTest = true, EnableDepthWrite = !drawn.Translucent, CompareOp = CompareOp.LessOrEqual },
+    };
 
     private readonly Dictionary<(int Pass, BlendMode Blend, CustomBlend? Custom, bool Lines, SampleCount Samples), GraphicsPipeline> _exitPipelines = [];
 

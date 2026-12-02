@@ -186,13 +186,69 @@ public sealed partial class SlangCompletions
             Offer(new Completion(name, CompletionKind.Function, detail, Doc: doc));
         foreach (string keyword in Keywords)
             Offer(new Completion(keyword, CompletionKind.Keyword, "keyword"));
+        foreach (Completion resource in SlangResources.Of(code))
+            Offer(resource);
     }
 
-    /// <summary>After a dot: the scope's members, its interfaces' and, for a vector, its components.</summary>
+    /// <summary>
+    /// After a dot: the scope's members, its interfaces' and, for a vector, its components and the swizzle typed.
+    /// A family's members come in a chain's order (<see cref="SlangMemberSteps"/>); the library's own hooks (xanadu…) never show.
+    /// </summary>
     private void OfferMembers(Caret caret, List<Offer> offers)
     {
-        foreach (Completion member in Members(caret.Scope!))
-            offers.Add(new Offer(member, Tier.Plain, Matching(member.Name, caret.Typed, 1)));
+        bool family = Faces(caret.Scope!).Count > 0;
+        foreach (Completion member in Members(caret.Scope!).Where(member => !member.Name.StartsWith("xanadu", StringComparison.Ordinal)))
+            offers.Add(new Offer(member, Tier.Plain, Matching(member.Name, caret.Typed, 1), family ? SlangMemberSteps.Of(member, caret.Scope!) : 0));
+        foreach (Completion swizzle in Vector(caret.Scope!)?.Typed(caret.Typed) ?? [])
+            offers.Add(new Offer(swizzle, Tier.Plain, Fit.Prefix));
+    }
+
+    /// <summary>Naming an attribute: every one, those that go where the caret's is for (a function, a resource, a loop) first.</summary>
+    private void OfferAttributes(Caret caret, List<Offer> offers)
+    {
+        foreach ((Completion attribute, AttributePlace place) in _attributes.All())
+        {
+            bool fits = caret.Place != AttributePlace.Any && place == caret.Place;
+            offers.Add(new Offer(attribute, fits ? Tier.Expected : Tier.Plain, Matching(attribute.Name, caret.Typed, 1)));
+        }
+    }
+
+    /// <summary>Inside an attribute's brackets: the keys it takes not given yet, then the stack's resources; the code's words after.</summary>
+    private void OfferAttributeArguments(Caret caret, IReadOnlyList<string> code, List<Offer> offers)
+    {
+        foreach (Completion key in _attributes.KeysLeft(caret.Attribute!, caret.Before[..caret.Start]))
+            offers.Add(new Offer(key, Tier.Expected, Matching(key.Name, caret.Typed, 1)));
+        foreach (Completion resource in SlangResources.Of(code))
+            offers.Add(new Offer(resource, Tier.Expected, Matching(resource.Name, caret.Typed, 1), 1));
+        OfferWords(caret, code, offers);
+    }
+
+    /// <summary>
+    /// A value of a known type (an argument, an assignment): the code's and host's values of it (a float2, a shape for an IShape, a
+    /// list for a List&lt;T&gt;), not the one being declared; first where no rule makes the type, else after what makes it.
+    /// </summary>
+    private void OfferTypedValues(Caret caret, IReadOnlyList<string> code, List<Offer> offers)
+    {
+        if (!caret.Value || caret.Types.Count == 0)
+            return;
+        string? declaring = Regex.Match(caret.Before, @"\b([A-Za-z_]\w*)\s*=(?!=)[^=]*$") is { Success: true } self ? self.Groups[1].Value : null;
+        foreach (Completion value in CodeNames(code).Concat(_provided).Concat(SlangResources.Of(code)))
+        {
+            if (value.Kind == CompletionKind.Variable && value.Name != declaring && caret.Types.Any(type => Accepts(type, value.Detail)))
+                offers.Add(caret.Wants.Count > 0 ? new Offer(value, Tier.Fits, Matching(value.Name, caret.Typed, 1), 1) : new Offer(value, Tier.Expected, Matching(value.Name, caret.Typed, 1), -1));
+        }
+    }
+
+    /// <summary>Whether a value of type <paramref name="detail"/> (a variable's, "float · provided" for the host's) goes where <paramref name="wanted"/> is.</summary>
+    private bool Accepts(string wanted, string detail)
+    {
+        string type = detail.Split(' ')[0];
+        if (type == "let")
+            return false;
+        if (SlangResources.Takes(wanted))
+            return type.StartsWith(wanted[..(wanted.IndexOf('<') + 1)], StringComparison.Ordinal);
+        string want = _aliases.GetValueOrDefault(wanted, wanted), have = _aliases.GetValueOrDefault(type, type);
+        return want == have || Faces(type).Contains(wanted);
     }
 
     /// <summary>

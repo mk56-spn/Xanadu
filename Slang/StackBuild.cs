@@ -78,6 +78,12 @@ public sealed record BuildPass(string Name, int Threads, BuildExpression? Over, 
     /// <summary>A draw marked <c>[CoversBox]</c>: its grid covers the item's box on the target instead of its quad.</summary>
     public bool CoversBox { get; init; }
 
+    /// <summary>Hardware stencil test/write mode (<c>[StencilVolume]</c>, <c>[StencilEqual]</c>, <c>[StencilNotEqual]</c>).</summary>
+    public StencilMode Stencil { get; init; }
+
+    /// <summary>Marked <c>[StencilClear]</c>: clears the depth-stencil target's stencil plane to 0 before drawing.</summary>
+    public bool StencilClear { get; init; }
+
     /// <summary>A draw's shade field marked <c>: SV_Depth</c>, written as the pixel's depth; null when it writes the grid's.</summary>
     public string? DepthField { get; init; }
 

@@ -89,10 +89,15 @@ public sealed partial class SlangCompletions
         var offers = new List<Offer>();
         if (caret.Where == Where.Member)
             OfferMembers(caret, offers);
+        else if (caret.Where == Where.Attribute)
+            OfferAttributes(caret, offers);
+        else if (caret.Attribute is not null)
+            OfferAttributeArguments(caret, code, offers);
         else if (OfferSnippets(caret, code, offers, out int lineStart))
             start = lineStart;
         else
         {
+            OfferTypedValues(caret, code, offers);
             OfferExpected(caret, offers);
             OfferFamilies(caret, offers);
             OfferWords(caret, code, offers);
@@ -131,8 +136,8 @@ public sealed partial class SlangCompletions
         None,
     }
 
-    /// <summary>One candidate a rule offers, with how strongly.</summary>
-    private readonly record struct Offer(Completion Completion, Tier Tier, Fit Fit);
+    /// <summary>One candidate a rule offers, with how strongly; <see cref="Order"/> places it among the same tier and fit (lower first).</summary>
+    private readonly record struct Offer(Completion Completion, Tier Tier, Fit Fit, int Order = 0);
 
     /// <summary>
     /// The one ordering: by tier, then fit, then the code's and the host's names before the
@@ -155,6 +160,7 @@ public sealed partial class SlangCompletions
             .Where(o => o.Fit != Fit.None)
             .OrderBy(o => o.Tier)
             .ThenBy(o => o.Fit)
+            .ThenBy(o => o.Order)
             .ThenBy(o => o.Completion.Kind == CompletionKind.Variable ? 0 : 1)
             .ThenBy(o => o.Completion.Name, StringComparer.OrdinalIgnoreCase);
         foreach (Offer offer in ordered)

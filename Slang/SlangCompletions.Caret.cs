@@ -24,6 +24,9 @@ public sealed partial class SlangCompletions
 
         /// <summary>Typing a word, or where a value starts with nothing typed yet.</summary>
         Word,
+
+        /// <summary>Just after an attribute's <c>[</c>: its name, for what <see cref="Caret.Place"/> says it is on.</summary>
+        Attribute,
     }
 
     private sealed class Caret
@@ -57,6 +60,15 @@ public sealed partial class SlangCompletions
         /// <c>@fits</c> names (float). Empty when unknown.
         /// </summary>
         public IReadOnlyList<string> Wants { get; init; } = [];
+
+        /// <summary>Every type the value could take, as declared, whether a rule can make it or not (float2, List&lt;T&gt;).</summary>
+        public IReadOnlyList<string> Types { get; init; } = [];
+
+        /// <summary>The attribute whose brackets the caret is in (<c>[Pass(over: |</c> → Pass); null outside one.</summary>
+        public string? Attribute { get; init; }
+
+        /// <summary>Naming an attribute: what it is put on.</summary>
+        public AttributePlace Place { get; init; }
     }
 
     private static readonly Caret NowhereCaret = new() { Where = Where.Nowhere };
@@ -85,6 +97,16 @@ public sealed partial class SlangCompletions
         if (beforeCaret.Contains("//", StringComparison.Ordinal))
             return NowhereCaret;
 
+        if (SlangAttributeTable.Typing(beforeCaret, out string named))
+        {
+            int at = beforeCaret.Length - named.Length;
+            return new Caret
+            {
+                Where = Where.Attribute, Start = at, Typed = named, Before = beforeCaret, Line = caretLine,
+                Place = SlangAttributeTable.PlaceAt(code, caretLine, beforeCaret.LastIndexOf('[', at - 1)),
+            };
+        }
+
         if (AfterDot().IsMatch(beforeCaret))
         {
             string collapsed = Collapsed(beforeCaret);
@@ -110,15 +132,16 @@ public sealed partial class SlangCompletions
         bool newName = word.Success && before.Success
                                     && (IsTypeName(before.Groups[1].Value)
                                         || before.Groups[1].Value is "let" or "var" or "struct" or "namespace" or "module" or "import");
-        bool value = ValueAt(beforeCaret, code, caretLine, start, out List<string> wants);
+        bool value = ValueAt(beforeCaret, code, caretLine, start, out List<string> types);
         return new Caret
         {
             Where = Where.Word, Start = start, Typed = typed, Before = beforeCaret, Line = caretLine,
-            NewName = newName, Value = value, Wants = wants,
+            NewName = newName, Value = value, Wants = [.. types.Where(Makeable).Distinct()], Types = [.. types.Distinct()],
+            Attribute = SlangAttributeTable.Inside(beforeCaret[..start]),
         };
     }
 
-    /// <summary>Whether a value starts at the caret, and the types it wants (see <see cref="Caret.Wants"/>).</summary>
+    /// <summary>Whether a value starts at the caret, and every type it could take (see <see cref="Caret.Types"/>).</summary>
     private bool ValueAt(string beforeCaret, IReadOnlyList<string> code, int caretLine, int start, out List<string> wants)
     {
         wants = [];
@@ -137,7 +160,7 @@ public sealed partial class SlangCompletions
             '(' or ',' => ArgumentTypes(beforeCaret[..start], code, caretLine),
             _ => [],
         };
-        wants = [.. types.Where(Makeable).Distinct()];
+        wants = [.. types];
         return true;
     }
 

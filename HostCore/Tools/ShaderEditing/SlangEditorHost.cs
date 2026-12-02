@@ -68,7 +68,7 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
     public bool ReadOnly { get; set; }
 
     /// <summary>Drops what was worked out for the text, after another text was put in the editor.</summary>
-    public void Forget() { _rename.Stop(); usages?.Dismiss(); _analysis.Forget(); _brackets.Forget(); }
+    public void Forget() { _rename.Stop(); usages?.Dismiss(); _analysis.Forget(); _brackets.Forget(); _usages.Forget(); }
 
     /// <summary>F2's rename in place, while one is under way.</summary>
     private readonly InPlaceRename _rename = new();
@@ -139,7 +139,7 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
 
     private readonly EditorAnalysis _analysis = new();
     private readonly EditorBrackets _brackets = new();
-
+    private readonly CaretUsages _usages = new();
 
     /// <summary>Why the name at a place is faded, or null when it isn't.</summary>
     public string? FadedAt(int line, int column)
@@ -156,9 +156,10 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
     private List<Token> Tokens(string line) => SlangSyntax.Tokens(line, hints.Types, hints.Namespaces, hints.Aliases, hints.Attributes, _analysis.Declared, hints);
     private List<Token> Tokens(TextBuffer buffer, int line) => _analysis.Declared.Mark(line, Tokens(buffer.Lines[line]));
 
-    public void Prepare(TextBuffer buffer, List<TextCell> boxed)
+    public void Prepare(TextBuffer buffer, List<TextCell> boxed, List<TextSpan> lit)
     {
         _rename.Follow(buffer, boxed);
+        if (!_rename.Active) _usages.Prepare(buffer, lit);
         _analysis.Follow(buffer, Elsewhere);
         _brackets.Prepare(buffer, HashCode.Combine(hints.Version, _analysis.Landed), line => Tokens(buffer, line), boxed);
     }

@@ -493,14 +493,17 @@ public extension<S : IShape> S
 
     /// This shape and `other` melted together over `blend` units.
     /// @cost 1
+    /// @handle blend blend
     public SmoothUnion<S, T> melted<T : IShape>(T other, float blend) { SmoothUnion<S, T> r; r.placement = Placement(); r.a = this; r.b = other; r.blend = blend; return r; }
 
     /// Only where this shape and `other` overlap, the edge rounded over `blend` units.
     /// @cost 1
+    /// @handle blend blend
     public SmoothIntersection<S, T> meltedAnd<T : IShape>(T other, float blend) { SmoothIntersection<S, T> r; r.placement = Placement(); r.a = this; r.b = other; r.blend = blend; return r; }
 
     /// This shape with `other` cut out of it, the cut rounded over `blend` units.
     /// @cost 1
+    /// @handle blend blend
     public SmoothDifference<S, T> meltedMinus<T : IShape>(T other, float blend) { SmoothDifference<S, T> r; r.placement = Placement(); r.a = this; r.b = other; r.blend = blend; return r; }
 
     /// Only where one of this shape and `other` is, not both (exclusive or).
@@ -511,6 +514,7 @@ public extension<S : IShape> S
     public Grown<S> grown(float amount) { Grown<S> r; r.placement = Placement(); r.shape = this; r.amount = amount; return r; }
 
     /// Its edge moved `amount` units in: corners stay sharp, parts thinner than twice `amount` vanish.
+    /// @handle amount reach in
     public Grown<S> shrunk(float amount) => grown(-amount);
 
     /// Copies over a grid, one every `spacing`, forever.
@@ -530,6 +534,7 @@ public extension<S : IShape> S
     public Mirrored<S> mirrored(bool x = true, bool y = false) { Mirrored<S> r; r.placement = Placement(); r.shape = this; r.x = x; r.y = y; return r; }
 
     /// Pulled apart from its middle by `amount` on each axis, the gap filled straight.
+    /// @handle amount size
     public Elongated<S> elongated(float2 amount) { Elongated<S> r; r.placement = Placement(); r.shape = this; r.amount = amount; return r; }
 
     /// Twisted round its centre, `turns` radians more for every unit out.
@@ -637,14 +642,18 @@ public extension<M : IMeasurable> M
     public float distance() => measured().d;
 
     /// 1 inside, 0 outside, the edge smoothed over `soft` units.
+    /// @handle soft soft
     public float filled(float soft = 1.0) => sdf.filled(measured().d, soft);
 
     /// 1 on a line `width` wide along the edge, 0 elsewhere.
     /// @handle width width
+    /// @handle soft soft
     public float stroked(float width, float soft = 1.0) => sdf.stroked(measured().d, width, soft);
 
     /// 1 on a line `width` wide just inside the edge, 0 elsewhere: the shape keeps its size
     /// (stroked is centred on the edge instead, half outside).
+    /// @handle width width
+    /// @handle soft soft
     public float outlined(float width, float soft = 1.0) => sdf.stroked(measured().d + width * 0.5, width, soft);
 
     /// 1 inside, fading to 0 `width` units outside the edge (filled fades across it instead).

@@ -9,7 +9,7 @@ import ui.rect;
 
 static const uint Each = 4;           // pool pages for one 16 x 16 ball
 
-/// 0 = lit, 1 = albedo, 2 = normals, 3 = light alone, 4 = how many lamps touch each pixel.
+/// 0 = lit, 1 = albedo, 2 = normals, 3 = light alone, 4 = lamps per tile, 5 = AO, 6 = sun stencil shadow.
 [Default(0)] uniform int gbuffer;
 
 struct GBuffer
@@ -31,36 +31,57 @@ Image<float4> lit;
 [Pass(128, over: Each * 128)]
 void buildBall(uint i) => pool.grid(Sphere(1), pool.page(i, Each), uint2(16));
 
-/// Every box but the gone ones and the lava's floor, which the lake draws over (lava.slang).
-uint2 boxCounts() => boxes[copy].look != Gone && boxes[copy].look != Magma ? uint2(24, 12) : uint2(0);
+/// Every box but the gone ones, the lava's floor (lake), and the 4 flat perimeter walls (sculpted by `walls`).
+uint2 boxCounts()
+{
+    if (copy >= FirstWall && copy < SpawnPads)
+        return uint2(0);
+    uint look = boxes[copy].look;
+    if (look == Gone || look == Magma || look == Sludge)
+        return uint2(0);
+    return copy < SpawnPads ? uint2(24, 12) : uint2(112, 60);
+}
 
-/// A box a workgroup: six faces of four corners, two triangles each.
-[MeshDraw(24, 12, shade: boxLook, counts: boxCounts, copies: MostBoxes)]
+/// Floor/roof as a crisp slab; every interior piece (dais, spawn pads, columns, blocks, cover, ledges, lifts) as a
+/// sculpted 4-ring chamfered or octagonal loft.
+[MeshDraw(112, 60, shade: boxLook, counts: boxCounts, copies: MostBoxes)]
 MeshPart hall(MeshPart m)
 {
-    uint face = min(m.thread, 23) / 4, corner = m.thread % 4;
-    uint axis = face / 2;
-    bool far = (face & 1) != 0;
-    float3 lo = boxes[copy].lo, hi = boxes[copy].hi;
-    float3 n = float3(0);
-    n[axis] = far ? 1 : -1;
-    float3 p;
-    p[axis] = far ? hi[axis] : lo[axis];
-    p[(axis + 1) % 3] = (corner & 1) != 0 ? hi[(axis + 1) % 3] : lo[(axis + 1) % 3];
-    p[(axis + 2) % 3] = (corner & 2) != 0 ? hi[(axis + 2) % 3] : lo[(axis + 2) % 3];
-    m.seen(p, n, eyeOn(boxSize));
-    uint t = min(m.thread, 11), first = (t / 2) * 4;
-    m.triangle = (t & 1) == 0 ? uint3(first, first + 1, first + 2) : uint3(first + 1, first + 3, first + 2);
-    return m;
+    Slab box = boxes[copy];
+    if (copy < SpawnPads)
+    {
+        uint face = min(m.thread, 23u) / 4u, corner = m.thread % 4u;
+        uint axis = face / 2u;
+        bool far = (face & 1u) != 0u;
+        float3 lo = box.lo, hi = box.hi;
+        float3 n = float3(0);
+        n[axis] = far ? 1 : -1;
+        float3 p;
+        p[axis] = far ? hi[axis] : lo[axis];
+        p[(axis + 1u) % 3u] = (corner & 1u) != 0u ? hi[(axis + 1u) % 3u] : lo[(axis + 1u) % 3u];
+        p[(axis + 2u) % 3u] = (corner & 2u) != 0u ? hi[(axis + 2u) % 3u] : lo[(axis + 2u) % 3u];
+        m.seen(p, n, eyeOn(boxSize));
+        uint t = min(m.thread, 11u), first = (t / 2u) * 4u;
+        m.triangle = (t & 1u) == 0u ? uint3(first, first + 1u, first + 2u) : uint3(first + 1u, first + 3u, first + 2u);
+        return m;
+    }
+    float3 size = box.hi - box.lo;
+    bool tallColumn = size.y > max(size.x, size.z) * 1.45 && (box.look == Pillar || box.look == Bark || box.look == Ice || box.look == Obsidian || box.look == Sandstone);
+    uint shape = tallColumn ? ShapeOctagon : (box.look == Lift ? ShapeCorbel : ShapeBox);
+    float bevel = tallColumn ? min(size.x, size.z) * 0.29 : (box.look == Dais ? 14.0 : 5.5);
+    float yBevel = box.look == Bark ? 2.0 : (size.y <= 20.0 ? 3.5 : 5.0);
+    bool smoothRadial = box.look == Bark || (tallColumn && box.look == Pillar);
+    return emitLoft(m, box.lo, box.hi, shape, bevel, yBevel, smoothRadial);
 }
 
 GBuffer boxLook(ItemInput i)
 {
     GBuffer g;
     Slab box = boxes[copy];
-    float3 n = normalize(i.normal);
-    g.albedo = surface(box.look, i.world, n);
-    g.normal = float4(n, glowOf(box.look, i.world, n, box.lo, box.hi));
+    float3 baseN = normalize(i.normal);
+    float3 n = surfaceNormal(box.look, i.world, baseN);
+    g.albedo = surface(box.look, i.world, baseN);
+    g.normal = float4(n, glowOf(box.look, i.world, baseN, box.lo, box.hi));
     g.world = float4(i.world, 1);
     return g;
 }
@@ -171,6 +192,8 @@ void lightTiles(ItemInput i, Canvas canvas)
     if (seenHigh[0] != 0u)
         for (uint k = group.index; k < Lamps; k += Tile * Tile)
         {
+            if (isShadowLight(k))
+                continue;
             Lamp l = lamps[k];
             float3 gap = l.at - clamp(l.at, low, high);
             if (l.radius <= 0 || dot(gap, gap) >= l.radius * l.radius)

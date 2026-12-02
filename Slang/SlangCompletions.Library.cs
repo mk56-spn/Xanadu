@@ -260,7 +260,7 @@ public sealed partial class SlangCompletions
             string name = match.Groups[1].Value;
             _typeNames.Add(name);
             if (top[match.Index] && name.EndsWith("Attribute", StringComparison.Ordinal) && name.Length > 9)
-                _attributes[name[..^9]] = SlangAttributes.FromStruct(name[..^9], source[match.Index..Close(source, match.Index + match.Length - 1)], doc(match.Index));
+                _attributes.Add(name[..^9], source, match.Index, Close(source, match.Index + match.Length - 1), doc(match.Index));
             if (!top[match.Index] || name.EndsWith("Attribute", StringComparison.Ordinal) || match.Groups[2].Value == "<") continue;
             MatchCollection inits = Regex.Matches(source[match.Index..Close(source, match.Index + match.Length - 1)], @"public\s+__init\s*\(([^)]*)\)");
             foreach (Match each in inits)

@@ -22,6 +22,7 @@ public struct Circle : IShape
 /// @cost 2
 /// @handle a point
 /// @handle b point
+/// @handle width width a b
 public struct Line : IShape
 {
     public Placement placement = Placement();
@@ -83,6 +84,7 @@ public extension Box
 /// A box `size` wide and high with its own radius per corner: (bottom right, top right, bottom left, top left), y down.
 /// @cost 3
 /// @handle size size
+/// @handle corners corner
 public struct CornerBox : IShape
 {
     public Placement placement = Placement();
@@ -207,6 +209,7 @@ public struct Triangle : IShape
 /// @cost 4
 /// @handle width span right
 /// @handle height span down
+/// @handle skew offset right top
 public struct Parallelogram : IShape
 {
     public Placement placement = Placement();
@@ -258,6 +261,7 @@ public struct Star6 : IShape
 /// A crescent: a circle of `radius` with a bite of radius `bite` taken from `offset` to its right.
 /// @cost 4
 /// @handle radius radius
+/// @handle bite radius offset
 /// @handle offset offset right
 public struct Moon : IShape
 {
@@ -408,6 +412,8 @@ public struct Rhombus : IShape
 
 /// A trapezoid `height` high, `bottom` wide along its bottom and `top` wide along its top.
 /// @cost 3
+/// @handle bottom span right bottom
+/// @handle top span right top
 /// @handle height span down
 public struct Trapezoid : IShape
 {
@@ -512,6 +518,7 @@ public struct Heart : IShape
 /// A pointed oval standing upright: where two circles of `radius`, their centres `offset` either
 /// side of the middle, overlap (a vesica, an eye, a leaf). `offset` below `radius`.
 /// @cost 2
+/// @handle radius radius offset
 /// @handle offset offset right
 public struct Vesica : IShape
 {
@@ -532,6 +539,8 @@ public struct Vesica : IShape
 
 /// An X `size` wide and high, its arms `thickness` thick with round ends.
 /// @cost 2
+/// @handle size span right
+/// @handle thickness width
 public struct Saltire : IShape
 {
     public Placement placement = Placement();
@@ -552,6 +561,8 @@ public struct Saltire : IShape
 /// @cost 3
 /// @handle a point
 /// @handle b point
+/// @handle widthA width a
+/// @handle widthB width b
 public struct TaperedLine : IShape
 {
     public Placement placement = Placement();
@@ -588,6 +599,7 @@ public struct TaperedLine : IShape
 /// @handle a point
 /// @handle control point
 /// @handle b point
+/// @handle width width a control b
 public struct Arch : IShape
 {
     public Placement placement = Placement();
@@ -645,6 +657,7 @@ public struct Arch : IShape
 /// soft square of app icons, higher ever squarer. Its distance is close, not exact.
 /// @cost 3
 /// @handle size size
+/// @handle power ratio up 1 12
 public struct Squircle : IShape
 {
     public Placement placement = Placement();
@@ -668,6 +681,7 @@ public struct Squircle : IShape
 /// point (Quilez's egg). The bottom circle's middle is the shape's centre.
 /// @cost 3
 /// @handle radius radius
+/// @handle tip corner
 public struct Egg : IShape
 {
     public Placement placement = Placement();

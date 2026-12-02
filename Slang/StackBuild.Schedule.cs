@@ -124,7 +124,7 @@ public sealed partial class StackBuild
             if (tokens.Peek.Text == "frame")
                 throw new BuildProblem(tokens.Peek.Index, $"{_passes[pass].Name} is a depth-only draw; pass a [Depth] Image<float> instead of frame.");
             if (tokens.Take("depth")) tokens.Expect(":");
-            int depthOnly = Image(tokens, $"{_passes[pass].Name}'s depth", ["d32f"], drawTarget: true);
+            int depthOnly = Image(tokens, $"{_passes[pass].Name}'s depth", ["d32f", "d24s8"], drawTarget: true);
             tokens.Expect(")"); tokens.Expect(";");
             return ([], depthOnly);
         }
@@ -147,7 +147,7 @@ public sealed partial class StackBuild
         if (tokens.Take(","))
         {
             if (tokens.Take("depth")) tokens.Expect(":");
-            depth = Image(tokens, $"{_passes[pass].Name}'s depth", ["d32f"], drawTarget: true);
+            depth = Image(tokens, $"{_passes[pass].Name}'s depth", ["d32f", "d24s8"], drawTarget: true);
             if (Images[depth].Size != Images[targets[0]].Size)
                 throw new BuildProblem(first.Index, $"{_passes[pass].Name} draws into {Images[targets[0]].Name} and {Images[depth].Name}, which have different sizes; all targets of one draw must share one size.");
         }
@@ -165,7 +165,7 @@ public sealed partial class StackBuild
             throw new BuildProblem(given.Index, $"{what}: {name} isn't an Image this graph declares.");
         if (!formats.Contains(Images[image].Format))
         {
-            string expected = formats is ["d32f"] ? "a [Depth] Image<float>" : $"an Image<{Texel.Named(formats[0])?.Type}>";
+            string expected = formats is ["d32f", ..] ? "a [Depth] or [DepthStencil] Image<float>" : $"an Image<{Texel.Named(formats[0])?.Type}>";
             throw new BuildProblem(given.Index, $"{what} is {expected}; {name} is {Describe(Images[image])}.");
         }
         if (drawTarget && Images[image].View)

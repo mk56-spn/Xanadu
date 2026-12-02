@@ -21,6 +21,7 @@ public sealed record SlangDragLift(string Text, IReadOnlyList<LiftedValue> Value
     {
         var lifted = new List<LiftedValue>();
         var edits = new List<(int From, int To, string Text)>();
+        var liftedSpans = new Dictionary<(int Start, int End), string>();
         List<ShapeChain> chains = SlangShapeChains.Find(text, tags, values);
         for (int index = 0; index < chains.Count; index++)
         {
@@ -32,23 +33,53 @@ public sealed record SlangDragLift(string Text, IReadOnlyList<LiftedValue> Value
                 return name;
             }
 
+            void LiftArgument(ChainArgument argument, string key)
+            {
+                if (argument is { Literal: true, Value: { } own })
+                {
+                    if (!liftedSpans.ContainsKey((argument.Start, argument.End)))
+                    {
+                        string name = Uniform(key, own);
+                        liftedSpans[(argument.Start, argument.End)] = name;
+                        edits.Add((argument.Start, argument.End, name));
+                    }
+                    else
+                        lifted.Add(new LiftedValue(liftedSpans[(argument.Start, argument.End)], index, key, own));
+                }
+                else if (argument.Target is { Uniform: null } target)
+                {
+                    if (!liftedSpans.TryGetValue((target.Start, target.End), out string? name))
+                    {
+                        name = Uniform(key, target.Value);
+                        liftedSpans[(target.Start, target.End)] = name;
+                        edits.Add((target.Start, target.End, name));
+                    }
+                    else
+                        lifted.Add(new LiftedValue(name, index, key, target.Value));
+                }
+            }
+
             foreach (HandleTag tag in tags.Of(chain.Shape))
             {
                 if (tag.Kind is HandleKind.Move or HandleKind.Turn or HandleKind.Scale or HandleKind.Flag or HandleKind.Count)
                     continue;
                 int at = SlangHandles.IndexOf(chain.Shape, tag.Parameter, parameterNames);
-                if (at >= 0 && at < chain.Arguments.Count && chain.Arguments[at] is { Literal: true, Value: { } own } argument)
-                    edits.Add((argument.Start, argument.End, Uniform(tag.Parameter, own)));
-                else if (at == chain.Arguments.Count && tag.Kind is HandleKind.Corner or HandleKind.Angle)
+                if (at >= 0 && at < chain.Arguments.Count)
+                    LiftArgument(chain.Arguments[at], tag.Parameter);
+                else if (chain.Close >= 0 && at == chain.Arguments.Count && tag.Kind is HandleKind.Corner or HandleKind.Angle or HandleKind.Width)
                     edits.Add((chain.Close, chain.Close, (at > 0 ? ", " : "") + Uniform(tag.Parameter, [0])));
             }
 
             for (int step = 0; step < chain.Steps.Count; step++)
             {
+                HashSet<int> seen = [];
                 foreach (HandleTag tag in tags.Of(chain.Steps[step].Name))
                 {
-                    if (SlangStepHandles.Argument(chain.Steps[step], tag, parameterNames) is { Literal: true, Value: { } own } argument)
-                        edits.Add((argument.Start, argument.End, Uniform($"{step}.{tag.Parameter}", own)));
+                    if (SlangStepHandles.Argument(chain.Steps[step], tag, parameterNames, seen) is { } argument)
+                    {
+                        seen.Add(argument.Start);
+                        LiftArgument(argument, $"{step}.{tag.Parameter}");
+                    }
                 }
             }
 
@@ -58,9 +89,12 @@ public sealed record SlangDragLift(string Text, IReadOnlyList<LiftedValue> Value
                 if (tags.MethodFor(kind) is not { } method)
                     continue;
                 if (ShapePlacement.FirstRunStep(chain, kind) is not { } step)
-                    added.Append($".{method}({Uniform(method, none)})");
-                else if (step.Arguments is [{ Literal: true, Value: { } own } argument])
-                    edits.Add((argument.Start, argument.End, Uniform(method, own)));
+                {
+                    if (chain.Close >= 0)
+                        added.Append($".{method}({Uniform(method, none)})");
+                }
+                else if (step.Arguments is [var argument])
+                    LiftArgument(argument, method);
             }
 
             if (added.Length > 0)
@@ -70,8 +104,14 @@ public sealed record SlangDragLift(string Text, IReadOnlyList<LiftedValue> Value
         var result = new StringBuilder(text);
         foreach ((int from, int to, string with) in edits.OrderByDescending(edit => edit.From))
             result.Remove(from, to - from).Insert(from, with);
+        HashSet<string> declared = [];
         foreach (LiftedValue value in lifted)
-            result.Append($"\nuniform {(value.Value.Length == 2 ? "float2" : "float")} {value.Uniform};");
+        {
+            if (!declared.Add(value.Uniform))
+                continue;
+            string type = value.Value.Length switch { 2 => "float2", 4 => "float4", _ => "float" };
+            result.Append($"\nuniform {type} {value.Uniform};");
+        }
         return new SlangDragLift(result.ToString(), lifted);
     }
 }

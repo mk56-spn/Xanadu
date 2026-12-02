@@ -19,7 +19,7 @@ void plantRocks(uint i)
     for (uint k = 0; k < Sites; k++)
         if (distance(xz, sites[k].at) < (k == Town ? 1050 : sites[k].radius + 60))
             return;
-    if (nearLookout(xz, 120))
+    if (nearLookout(xz, 120) || inChurchyard(xz, 40))
         return;
     float alt = altitudeAt(xz);
     float flat = -groundNormal(xz, 10).y;

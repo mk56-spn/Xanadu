@@ -2,17 +2,8 @@ using System.Collections.Generic;
 
 namespace Xanadu.Model.Animation;
 
-/// <summary>Starter rig archetypes for 1-click mannequin creation.</summary>
-public enum RigTemplateKind
-{
-    Humanoid,
-    Chibi,
-    Floating,
-    WeaponProp,
-}
-
 /// <summary>
-/// Canonical bone IDs shared by starter templates, the 2.5D body-angle driver
+/// Canonical bone IDs shared by the starter character, the 2.5D body-angle driver
 /// (<see cref="RigBodyAngle"/>), and pose/mirror helpers.
 /// </summary>
 public static class RigCanonicalBones

@@ -23,6 +23,7 @@ public struct Outline : IShape
     public __init() => count = 0;
 
     /// Adds a corner after the last; past 32 they're dropped.
+    /// @handle corner point
     [mutating] public void add(float2 corner)
     {
         if (count < 32)
@@ -33,6 +34,7 @@ public struct Outline : IShape
     }
 
     /// A copy with a corner added after the last.
+    /// @handle corner point
     public Outline added(float2 corner) { Outline r = this; r.add(corner); return r; }
 
     public float local(float2 p)
@@ -75,6 +77,7 @@ public struct Polyline : IShape
     public Polyline tracedTo(float progress) { Polyline r = this; r.until = saturate(progress); return r; }
 
     /// Adds a point after the last; past 32 they're dropped.
+    /// @handle point point
     [mutating] public void add(float2 point)
     {
         if (count < 32)
@@ -85,6 +88,7 @@ public struct Polyline : IShape
     }
 
     /// A copy with a point added after the last.
+    /// @handle point point
     public Polyline added(float2 point) { Polyline r = this; r.add(point); return r; }
 
     public float local(float2 p)
@@ -117,6 +121,9 @@ public struct Polyline : IShape
 /// An arrow pointing right, `span` from tail to tip: a shaft `width` thick and a head `head`
 /// long and twice `width` + `head` across at its back. Rotate it to point elsewhere.
 /// @cost 4
+/// @handle span span right
+/// @handle width span down
+/// @handle head offset right
 public struct Arrow : IShape
 {
     public Placement placement = Placement();

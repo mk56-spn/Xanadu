@@ -85,6 +85,8 @@ public static class UiThemeSlots
         new(Slot.CodeLoopIndex3, UiThemeGroup.Code, "Loop index, nested twice"),
         new(Slot.CodeErrorLine, UiThemeGroup.Code, "Error line"),
         new(Slot.CodeWarningLine, UiThemeGroup.Code, "Warning line"),
+        new(Slot.CodeUsage, UiThemeGroup.Code, "Usage at caret"),
+        new(Slot.CodeWriteUsage, UiThemeGroup.Code, "Usage at caret, written"),
 
         .. Categories(),
     ];
@@ -147,7 +149,7 @@ public static class UiThemeSlots
         Slot.EdgeSubtle => theme with { EdgeSubtle = colour },
         Slot.GridLine => theme with { GridLine = colour },
         Slot.Field => theme with { Field = colour },
-        >= Slot.CodeBackground and <= Slot.CodeWarningLine => theme with { Code = WithCode(theme.Code, slot, colour) },
+        >= Slot.CodeBackground and <= Slot.CodeWriteUsage => theme with { Code = WithCode(theme.Code, slot, colour) },
         >= Slot.Category0 and < Slot.CategoryTone0 => theme with { Categories = WithCategory(theme.Categories, slot - Slot.Category0, colour) },
         _ => throw new ArgumentException($"{slot} can't be set on its own", nameof(slot)),
     };
@@ -201,6 +203,8 @@ public static class UiThemeSlots
         Slot.CodeLoopIndex2 => code with { LoopIndex2 = colour },
         Slot.CodeLoopIndex3 => code with { LoopIndex3 = colour },
         Slot.CodeErrorLine => code with { ErrorLine = colour },
-        _ => code with { WarningLine = colour },
+        Slot.CodeWarningLine => code with { WarningLine = colour },
+        Slot.CodeUsage => code with { Usage = colour },
+        _ => code with { WriteUsage = colour },
     };
 }

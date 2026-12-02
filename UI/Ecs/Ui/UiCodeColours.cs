@@ -70,11 +70,16 @@ public sealed record UiCodeColours
     public Color ErrorLine { get; init; } = new(0.94f, 0.27f, 0.27f, 0.12f);
     public Color WarningLine { get; init; } = new(0.98f, 0.75f, 0.14f, 0.10f);
 
+    /// <summary>Behind every place of the name at the caret: where it is read, and where it is declared or given a value.</summary>
+    public Color Usage { get; init; } = new(0.45f, 0.60f, 1f, 0.20f);
+    public Color WriteUsage { get; init; } = new(1f, 0.55f, 0.40f, 0.22f);
+
     /// <summary>The colours in the GPU table's order, from <see cref="UiPaint.Slot.CodeBackground"/>.</summary>
     internal Color[] InOrder() =>
     [
         Background, Gutter, Box, Inlay, InlayPill, CaretLine, Selection, SwatchRing, IndentGuide, StrayIndent, OpenChevron,
         Plain, Keyword, Type, Type2, Type3, Type4, LibraryType, OwnType, Namespace, Function, Number, String, Attribute,
         LibraryAttribute, Comment, LibraryConstant, Global, Member, ChannelR, ChannelG, ChannelB, ChannelA, LoopIndex1, LoopIndex2, LoopIndex3, ErrorLine, WarningLine,
+        Usage, WriteUsage,
     ];
 }

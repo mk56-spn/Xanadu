@@ -90,7 +90,7 @@ internal sealed class DrawPass(CanvasFrame frame, FrameTargets targets, CanvasPi
             if (_canvas.Prepass(commands, pass, samples, job.OpaqueStart, job.OpaqueReserved, time))
                 BatchCount++;
 
-        var frame = FrameUniforms.Now(_targets.Width, _targets.Height, time);
+        var frame = FrameUniforms.Now(job.Target.Width, job.Target.Height, time);
         bool copied = false, clocked = false, ownClock = false;
         for (int s = job.FirstStep; s < job.FirstStep + job.StepCount; s++)
         {

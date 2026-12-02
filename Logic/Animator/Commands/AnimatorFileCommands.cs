@@ -15,7 +15,7 @@ public static class AnimatorFileCommands
         session.On<Save>((s, _) => Save(s));
         session.On<Load>((s, _) => Load(s));
         session.On<NewSkeleton>((s, _) => NewSkeleton(s));
-        session.On<NewFromTemplate>((s, e) => NewFromTemplate(s, e.Template));
+        session.On<NewStarter>((s, _) => NewStarter(s));
         session.On<CloseEditor>((s, _) => CloseEditor(s));
     }
 
@@ -112,18 +112,19 @@ public static class AnimatorFileCommands
         AnimatorSession.SetStatus(session, "NEW SKELETON");
     }
 
-    public static void NewFromTemplate(Entity session, RigTemplateKind template)
+    /// <summary>Starts again on the starter character (<see cref="AnimatorDefaultPackage"/>).</summary>
+    public static void NewStarter(Entity session)
     {
         if (!ConfirmDiscard(session))
             return;
 
-        AnimatorSessionSetup.Replace(session, AnimatorTemplates.Create(template));
+        AnimatorSessionSetup.Replace(session, AnimatorDefaultPackage.Create());
         ref AnimatorSelection selection = ref session.GetComponent<AnimatorSelection>();
         selection.SelectOnlyBone(0);
         session.SetTag<RestPose>(false);
         AnimatorPreviewCommands.Fit(session);
         SetBaseline(session);
-        AnimatorSession.SetStatus(session, $"NEW TEMPLATE: {template.ToString().ToUpperInvariant()}");
+        AnimatorSession.SetStatus(session, "NEW STARTER CHARACTER");
     }
 
     /// <summary>Asks the tool to quit, once unsaved changes are saved or confirmed lost.</summary>
@@ -172,7 +173,7 @@ public static class AnimatorFileCommands
         file.DiscardArmed = false;
     }
 
-    /// <summary>The saved file's package, or the placeholder rig when there is none.</summary>
+    /// <summary>The saved file's package, or the starter character when there is none.</summary>
     public static RigPackage LoadOrDefault(string path) =>
         AnimatorFiles.Load(path) ?? AnimatorDefaultPackage.Create();
 }

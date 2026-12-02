@@ -74,7 +74,6 @@ internal sealed class AnimatorLaunch
     public bool Preview { get; private set; }
     public bool Framed { get; private set; }
     public bool Silhouette { get; private set; }
-    public string? Template { get; private set; }
 
     public static AnimatorLaunch Read(string[] args)
     {
@@ -174,9 +173,6 @@ internal sealed class AnimatorLaunch
             case "--perf-drag":
                 bool ik = value.EndsWith(",ik", StringComparison.Ordinal);
                 Perf = new PerfDrag(ik ? value[..^3] : value, ik);
-                break;
-            case "--template":
-                Template = value;
                 break;
         }
     }

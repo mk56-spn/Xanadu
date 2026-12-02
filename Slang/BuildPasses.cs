@@ -259,6 +259,10 @@ internal static partial class BuildPasses
                 Opaque = Marked(code, match.Index, "Opaque"),
                 OrderDepth = Marked(code, match.Index, "OrderDepth"),
                 OneSided = Marked(code, match.Index, "OneSided"),
+                Stencil = Marked(code, match.Index, "StencilVolume") ? StencilMode.Volume
+                    : Marked(code, match.Index, "StencilEqual") ? StencilMode.Equal
+                    : Marked(code, match.Index, "StencilNotEqual") ? StencilMode.NotEqual : StencilMode.None,
+                StencilClear = Marked(code, match.Index, "StencilClear"),
                 Blend = match.Groups["blend"] is { Success: true } blend ? BlendOf(blend) : null,
             });
         }

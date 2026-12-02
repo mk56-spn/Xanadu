@@ -407,9 +407,15 @@ that only shrinks.
 `ring` (`repeated`'s radius, a dot on the first copy) and `spacing` (`tiled`'s, a dot on the next copy over), placed in
 the space of the step that makes the copies (`SlangStepHandles.Frame`). `count` (`Polygon` sides, `Star` points, least
 3; `repeated` count) is a stepper in the preview's strip before the switches (`SlangShapeCounts`, `PreviewSwitches`).
-Still waiting: line-relative widths (`Line`, `Arch`, `TaperedLine`, `Saltire`), `CornerBox` corners, `Moon` bite,
-`Vesica` radius, `Trapezoid` bottom/top, `Parallelogram` skew, `Squircle` power, `Egg` tip; and `blend` on joins,
-`elongated`, `points`, `soft`.
+
+**Built (12-02, K2 slice 3 — K2 complete):** every remaining `prims.slang` shape parameter is tagged and the waiting
+list in `SlangStepHandlesTests` is empty: line-relative `width` (`Line`, `TaperedLine` `widthA`/`widthB`, `Arch`),
+4-corner `float4` `CornerBox` corners (parsed in `SlangShapeChains` and lifted as `uniform float4`), edge-anchored
+`span`/`offset` (`Trapezoid` `bottom`/`top`, `Parallelogram` `skew`), offset-centred `radius` (`Moon` `bite`, `Vesica`
+`radius`), `Saltire` `size` + `thickness`, ranged `ratio` (`Squircle` `power` 1..12), and `Egg` `tip` (`corner`).
+Steps: `blend` (`melted`, `meltedAnd`, `meltedMinus`), `elongated` (`size` in its step's space), `shrunk` (inward
+`reach`), `outlined` (`width`), `soft` (`filled`, `stroked`, `outlined`, out from the bottom edge), and `Outline` /
+`Polyline` `.added(...)` `point` handles (plus `Arrow`).
 
 #### K3. Dragging what isn't a literal
 
@@ -614,8 +620,13 @@ explorer hover thumbnails, GPU shape sites & picking, Alt+press cycling through 
 - **Stage F:** pixel thread filter (`print.only`), game debug switch (D6), image snapshots, gutter ⏭ for RUN TO.
 - **Stage G:** captures (D3), canvas large-path fixture (>512 rows, grids).
 - **Preview pan/zoom:** backdrop, `--beside`/`--under` companions, `--post`, and `[View]` mirrors stay unzoomed.
-- **Stage K2:** slices 1–2 built (angle, width, reach, ratio, offset, span, ring, spacing, count steppers); left:
-  blend on joins, elongated, points, soft, and the shapes on the waiting list.
+- **Stage K2:** complete (slices 1–3 built; every `prims.slang` shape parameter tagged, plus `blend`, `elongated`,
+  `shrunk`, `outlined`, `soft`, and `Outline`/`Polyline` `.added(...)` points).
+- **Stage K3:** slice 1 built (solve-for-literal in worked-out scalar/`float2` expressions via finite-difference
+  Newton-Raphson in `SlangExpressionEval` / `SlangExpressionTarget`, local `let`/`float`/`float2` bindings, shared
+  target lifting in `SlangDragLift`, and shapes followed across statements `c.move`/`rotate`/`scale`/`anchor`/`add`
+  and `c = c.moved(...)` with safe inline siting in `ShapeSites`). Left in K3: shapes passed into user functions,
+  loops (instance vs. `i` coefficient drag), time/clips (base vs. clip-key drag + motion path), and hover hint UI.
 - **Stage K1:** picking a join's fillet; CPU-only shapes have no body grip; `[Draw]`
   shades, `deform`, item copies and other files in a stack; reporting tagged parameters.
 - **LOOK theme:** remaining hardcoded colours in `ProbeLanes` (panel off) and level editor `SceneUi`/`Palette` chrome.

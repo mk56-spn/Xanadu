@@ -111,9 +111,7 @@ internal sealed class AnimatorTool : HostApp
         _systems.Add(toasts);
         UseSystems(_systems);
 
-        RigPackage initial = launch.Template is { } tpl && Enum.TryParse(tpl, ignoreCase: true, out RigTemplateKind tplKind)
-            ? AnimatorTemplates.Create(tplKind)
-            : AnimatorFileCommands.LoadOrDefault(DefaultPath);
+        RigPackage initial = AnimatorFileCommands.LoadOrDefault(DefaultPath);
         _session = AnimatorSessionSetup.Create(Entities, initial, DefaultPath);
         _session.AddComponent(AnimatorLayout.Build(Entities, screen));
         _session.AddSignalHandler<CloseAsked>(_ => _closing = true);

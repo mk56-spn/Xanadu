@@ -204,3 +204,78 @@ GBuffer spireLook(ItemInput i)
     g.world = float4(w, 1);
     return g;
 }
+
+/// The churchyard beside the nave, on the side away from the square: its middle and half size.
+float4 churchyard()
+{
+    House h = houses[plan.church];
+    float out = h.at.y > sites[Town].at.y ? 1 : -1;
+    return float4(h.at + float2(0, out * (h.extent.y + 150)), h.extent.x + 40, 128);
+}
+
+bool inChurchyard(float2 xz, float margin)
+{
+    if (plan.church >= plan.houses)
+        return false;
+    float4 y = churchyard();
+    return all(abs(xz - y.xy) < y.zw + margin);
+}
+
+/// A run of low rubble wall from `a` to `b`, in lengths that each follow the ground under them.
+void yardWall(inout Builder b, float2 from, float2 to)
+{
+    float span = distance(from, to);
+    uint pieces = max(uint(span / 64), 1u);
+    float2 way = (to - from) / span;
+    for (uint k = 0; k < pieces; k++)
+    {
+        float2 p0 = from + way * span * float(k) / float(pieces), p1 = from + way * span * float(k + 1) / float(pieces);
+        float2 m = (p0 + p1) * 0.5;
+        float low = min(min(altitudeAt(p0), altitudeAt(p1)), altitudeAt(m));
+        float2 e = abs(way.x) > 0.5 ? float2(span / float(pieces) * 0.5 + 6, 8) : float2(8, span / float(pieces) * 0.5 + 6);
+        lay(b, shaped(standing(m, e, low - 30, altitudeAt(m) + 40, Moss, Whole), ShapeBox, 3));
+    }
+}
+
+/// The churchyard: a low wall on three sides with a gap for the path at the square's end, rows of headstones, a few
+/// stone crosses and table tombs.
+void buildChurchyard(inout Builder b)
+{
+    if (plan.church >= plan.houses)
+        return;
+    House h = houses[plan.church];
+    float4 y = churchyard();
+    float2 c = y.xy, e = y.zw;
+    float out = c.y > h.at.y ? 1 : -1, toSquare = h.door == 0 ? -1 : 1;
+    float far = c.y + out * e.y, near = c.y - out * e.y;
+    yardWall(b, float2(c.x - e.x, far), float2(c.x + e.x, far));
+    yardWall(b, float2(c.x - toSquare * e.x, near), float2(c.x - toSquare * e.x, far));
+    // The square's end, the gap for the path in the middle.
+    float gx = c.x + toSquare * e.x;
+    yardWall(b, float2(gx, near), float2(gx, c.y - out * 30));
+    yardWall(b, float2(gx, c.y + out * 34), float2(gx, far));
+    for (uint k = 0; k < 2; k++)
+        block(b, float2(gx, c.y + out * (k == 0 ? -40 : 44)), float2(11), altitudeAt(float2(gx, c.y)) - 20, altitudeAt(float2(gx, c.y)) + 62, Ashlar);
+
+    // The graves, in rows along the nave, each stone its own height and a little out of line.
+    for (uint r = 0; r < 4; r++)
+        for (uint k = 0; k < 7; k++)
+        {
+            float2 jig = (random2(float2(r * 7 + k, 81)) - 0.5) * float2(18, 14);
+            float2 at = c + float2((float(k) - 3) * (e.x - 50) / 3, (float(r) - 1.5) * 52 * out) + jig;
+            if (abs(at.y - c.y) < 40 && abs(at.x - gx) < e.x * 0.5)
+                continue;
+            float g = altitudeAt(at), roll = random(float2(r * 7 + k, 82));
+            if (roll < 0.12)
+            {
+                // A stone cross.
+                block(b, at, float2(3.5, 3), g - 10, g + 52, Stone);
+                block(b, at + float2(0, 0), float2(13, 3), g + 32, g + 40, Stone, Drawn | Casts);
+            }
+            else if (roll < 0.2)
+                // A table tomb.
+                lay(b, shaped(standing(at + float2(0, out * 8), float2(26, 15), g - 10, g + 22, Ashlar, Whole), ShapeFlare, 2));
+            else
+                lay(b, shaped(standing(at, float2(9 + roll * 5, 2.5), g - 10, g + 22 + roll * 22, roll < 0.6 ? Stone : Moss, Whole), ShapeTaper, 1.5));
+        }
+}

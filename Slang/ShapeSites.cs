@@ -51,7 +51,9 @@ public static partial class ShapeSites
         for (int n = 0; n < chains.Count; n++)
         {
             ShapeChain chain = chains[n];
-            int run = ShapePlacement.FirstRunEnd(chain);
+            if (chain.Close < 0)
+                continue;
+            int run = ShapePlacement.InlineFirstRunEnd(chain);
             ends.Add((run == 0 ? chain.Close + 1 : chain.Steps[run - 1].Close + 1, n));
         }
 

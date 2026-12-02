@@ -3,10 +3,11 @@
 // inside walls to a roof you can look out from); the watchtower on its peak, climbed the same way, a beacon on top;
 // the windmill; the ring of standing stones; the broken chapel; the town's well and market stalls; the stone bridges.
 
-static const uint CastleSlots = 320, TowerSlots = 120, MillSlots = 24, StoneSlots = 40, RuinSlots = 64, TownSlots = 64;
+static const uint CastleSlots = 320, TowerSlots = 120, MillSlots = 24, StoneSlots = 40, RuinSlots = 64, TownSlots = 64,
+    YardSlots = 80;
 
-uint landmarkBase(uint k) => LandmarkAt + uint[6](0, 320, 440, 464, 504, 568)[k];
-uint landmarkSlots(uint k) => uint[6](CastleSlots, TowerSlots, MillSlots, StoneSlots, RuinSlots, TownSlots)[k];
+uint landmarkBase(uint k) => LandmarkAt + uint[7](0, 320, 440, 464, 504, 568, 632)[k];
+uint landmarkSlots(uint k) => uint[7](CastleSlots, TowerSlots, MillSlots, StoneSlots, RuinSlots, TownSlots, YardSlots)[k];
 
 struct Builder
 {
@@ -258,7 +259,7 @@ void buildTownSquare(inout Builder b)
     }
 }
 
-[Pass(8, over: 6)]
+[Pass(8, over: 7)]
 void buildLandmarks(uint i)
 {
     Builder b = builderFor(landmarkBase(i), landmarkSlots(i));
@@ -269,7 +270,8 @@ void buildLandmarks(uint i)
         case 2: buildMill(b); break;
         case 3: buildStones(b); break;
         case 4: buildRuin(b); break;
-        default: buildTownSquare(b); break;
+        case 5: buildTownSquare(b); break;
+        default: buildChurchyard(b); break;
     }
     layRest(b);
 }

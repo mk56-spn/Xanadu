@@ -16,9 +16,10 @@ internal static class ImageDeclarations
             "ImageArray" => ImageKind.Texture2DArray,
             _ => ImageKind.Texture2D,
         };
-        bool depth = said.ContainsKey("Depth");
+        bool depthStencil = said.ContainsKey("DepthStencil");
+        bool depth = said.ContainsKey("Depth") || depthStencil;
         string? precision = said.ContainsKey("Precise") ? "Precise" : said.ContainsKey("Compact") || said.ContainsKey("View") ? "Compact" : null;
-        string format = depth ? "d32f" : Texel.Of(type, precision)?.Format ?? throw new BuildProblem(match.Index, Texel.Of(type, null) is null
+        string format = depthStencil ? "d24s8" : depth ? "d32f" : Texel.Of(type, precision)?.Format ?? throw new BuildProblem(match.Index, Texel.Of(type, null) is null
             ? $"an image holds {string.Join(", ", Texel.Types)}; not {type}."
             : $"an Image<{type}> can't be [{precision}]: that's for {string.Join(", ", Texel.All.Where(texel => texel.Precision == precision).Select(texel => texel.Type))}.");
         float clear = said.TryGetValue("Clear", out DeclaredArgument? value) && value is not null
@@ -29,7 +30,7 @@ internal static class ImageDeclarations
         int mips = MipsOf(said, name, constant);
         return new BuildImage(name, format, type, clear, match.Index, match.Index + match.Length, life,
             Size: size, Shared: said.ContainsKey("Shared"), View: said.ContainsKey("View"), Depth: depth,
-            Kind: kind, DepthOrLayers: depthOrLayers, Mips: mips);
+            Kind: kind, DepthOrLayers: depthOrLayers, Mips: mips, Stencil: depthStencil);
     }
 
     public static BuildImage ReadHistory(Match match, Dictionary<string, DeclaredArgument?> said, List<BuildImage> images, int sources)
@@ -51,7 +52,7 @@ internal static class ImageDeclarations
         if (type != of.Type)
             throw new BuildProblem(match.Index, $"{from} holds {of.Type}, so its history does too: [History({from})] Image<{of.Type}> {name};.");
         return new BuildImage(name, of.Format, of.Type, of.Clear, match.Index, match.Index + match.Length, ImageLife.History, source, of.Size,
-            Depth: of.Depth, Kind: of.Kind, DepthOrLayers: of.DepthOrLayers, Mips: of.Mips);
+            Depth: of.Depth, Kind: of.Kind, DepthOrLayers: of.DepthOrLayers, Mips: of.Mips, Stencil: of.Stencil);
     }
 
     /// <summary>An image's mip count: 1 without <c>[Mips]</c>, 0 for full chain (<c>[Mips]</c>), or explicit <c>[Mips(n)]</c>.</summary>

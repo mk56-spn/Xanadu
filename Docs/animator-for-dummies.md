@@ -96,13 +96,15 @@ Size hints: **`S`** = small focused PR, **`M`** = medium multi-file slice, **`L`
 ### Pillar A — Low-Tier Starter Rigs & Body-Angle Dials
 *Make posing and 2.5D body angling effortless without knowing rigging.*
 
-- [x] **A1. Starter Mannequin Templates** (`M`)
-  - Add 1-click "New From Template" presets in `Logic/Animator/AnimatorDefaultPackage.cs` (and the New/File menu):
-    - **Humanoid (9-bone):** `hips`, `torso`, `head`, `armL/R` (2-segment + IK), `legL/R` (2-segment + IK), optional `weapon`.
-    - **Chibi / Stylized (7-bone):** oversized head, stubby IK limbs, simple torso bridge.
-    - **Floating / Cloaked (6-bone):** `core`, `head`, `armL/R`, plus pre-attached `RigChain` cloak/tail.
-    - **Weapon / Prop Only:** root + grip + tip (for standalone animated props/attacks).
-  - Canonical bone naming convention (`RigCanonicalBones`) so pose presets and body-angle drivers work across all templates.
+- [x] **A1. Starter Character** (`M`)
+  - One finished, stylised starter character instead of grey mannequins: `AnimatorDefaultPackage` (art in
+    `Logic/Animator/Starter/`), opened when there is no rig file yet and by FILE → NEW: STARTER.
+  - Canonical bone names (`RigCanonicalBones`) so the body-angle dials, framed mode and pose tools work on it.
+  - Built as a 2.5D turntable (`StarterTurntable`): every part is authored front-on with where it sits round
+    the body's axis (fixed, a column, or a shell on a ring), clusters of parts share one ink outline, and per
+    turn angle the clusters are depth-sorted into layers. The result is baked into ordinary keys (x, scale x,
+    visible, art, layer), so the `turn` clip is a full turnaround with no runtime support; `idle` is a
+    three-quarter stance.
 - [x] **A2. Body-Angle Driver (`Yaw`, `Pitch/Lean`, `Twist`, `Squash`)** (`M`)
   - New high-level rig/pose helper (`Model/Animation/RigBodyAngle.cs`) operating on canonical torso/shoulder/hip bones:
     - **`Yaw` (`-1..+1` or `-90°..+90°`):** shifts `shoulderL/R` and `hipL/R` horizontally along an ellipse (`cos(yaw)`), assigns opposite `Depth` values (`±sin(yaw) * shoulderRadius`) so `RigRig.Foreshorten` automatically shortens receding limbs, and flips front/back draw-order layers cleanly.
@@ -286,7 +288,7 @@ Each phase delivers a standalone, usable upgrade you can test immediately in the
    - `D4` (1-click shader swatches)
    - `C1` + `C2` + `C3` + `C5` (Mixed straight/curve edges, smooth/sharp toggle, quick primitives, shaded box preview)
 2. **Phase 2 — Low-Tier Rig + 2.5D Body Angling (The Core Magic)**
-   - `A1` (Starter mannequin templates with canonical bone IDs)
+   - `A1` (Starter character with canonical bone IDs)
    - `A2` + `A3` + `A5` (`RigBodyAngle` yaw/lean/twist/squash + on-canvas gizmo + auto draw-order flip)
    - `B1` (`RigBridge`: 4-corner torso bridge + 2-bone tapered limb tube)
    - `B3` (`XifClipMask`: color-inside-the-lines child shapes for visors/belts/stripes)

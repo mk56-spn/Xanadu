@@ -61,20 +61,24 @@ internal sealed class ImageDraws(GraphicsDevice device, FrameTargets targets, Gl
         TextureFormat depthFormat = explicitDepth ? depthTex.Format : targets.DepthFormat;
         GraphicsPipeline pipeline = effect.DrawPipeline(device, call.Pass, formats[..count], depthFormat);
         using GpuScope scope = commands.Scope(effect.Compiled.Build!.Passes[call.Pass].Name);
+        bool hasStencil = explicitDepth && effect.Images[(int)depthSlot].Stencil;
         var z = new DepthStencilTargetInfo
         {
             Texture = depthTex.Handle,
             ClearDepth = 1f,
+            ClearStencil = 0,
             LoadOp = explicitDepth || set.DrawnInto == into ? LoadOp.Load : LoadOp.Clear,
             StoreOp = StoreOp.Store,
-            StencilLoadOp = LoadOp.DontCare,
-            StencilStoreOp = StoreOp.DontCare,
+            StencilLoadOp = hasStencil ? (draw.StencilClear ? LoadOp.Clear : LoadOp.Load) : LoadOp.DontCare,
+            StencilStoreOp = hasStencil ? StoreOp.Store : StoreOp.DontCare,
             Cycle = !explicitDepth && set.DrawnInto != into,
         };
         if (!explicitDepth)
             set.DrawnInto = into;
         RenderPass pass = count > 0 ? commands.BeginRenderPass(z, colours[..count]) : commands.BeginRenderPass(z);
         pass.BindGraphicsPipeline(pipeline);
+        if (draw.Stencil != StencilMode.None)
+            pass.SetStencilReference(0);
         if (firstImage.Size.Box)
         {
             // The vertex stage places the grid on the target; the target moved by the box's corner lands the box on the images.
@@ -114,7 +118,7 @@ internal sealed class ImageDraws(GraphicsDevice device, FrameTargets targets, Gl
     public bool ExitMesh(CommandBuffer commands, RenderPass pass, Step step, CanvasEffect effect, SampleCount samples,
         in FrameUniforms frame, ref bool clocked)
     {
-        commands.PushVertexUniformData(new ViewUniforms { Width = targets.Width, Height = targets.Height, Depth = step.Depth, Span = step.Span });
+        commands.PushVertexUniformData(new ViewUniforms { Width = frame.Width, Height = frame.Height, Depth = step.Depth, Span = step.Span });
         FrameUniforms drawn = frame.For(step.Values);
         if (!clocked || drawn.Unit != _pushedUnit)
         {

@@ -12,8 +12,8 @@ namespace Xanadu.Ui.Ecs.Ui;
 /// <summary>Write <see cref="TextEditor.OwnerVersion"/> now; emitted before every draw.</summary>
 public readonly record struct TextVersionDue;
 
-/// <summary>Before drawing, when anything drawn changed: work done for the whole text, and cells to box (a matching bracket pair).</summary>
-public readonly record struct TextPrepare(TextBuffer Buffer, List<TextCell> Boxed);
+/// <summary>Before drawing, when anything drawn changed: work done for the whole text, cells to box (a matching bracket pair) and spans to fill behind the text (every place of the name at the caret).</summary>
+public readonly record struct TextPrepare(TextBuffer Buffer, List<TextCell> Boxed, List<TextSpan> Lit);
 
 /// <summary>Fill one line's colours, inlays and mark. Emitted for lines as they are drawn or hit, so keep the handler cheap.</summary>
 public readonly record struct TextDecorate(TextBuffer Buffer, int Line, TextLineDecor Decor);

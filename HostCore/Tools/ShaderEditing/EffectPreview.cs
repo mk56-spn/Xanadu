@@ -9,20 +9,11 @@ using Xanadu.Ui.Systems.Canvas;
 namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
-/// A shipped shader stack on a 16:9 quad, compiled from the bricks being edited
-/// (composed by the editor), not the folder, through the same wrapper as level
-/// shaders (its <c>shade</c> takes <c>Canvas</c> and/or <c>ItemInput</c>; a
-/// <c>deform</c> bends the quad, drawn as a grid so it has corners to move). A
-/// stack with a pool draws the quad once per item, a plain rect each, placed by
-/// its deform brick; the overlays are off for it. Textures it declares
-/// past the item's own draw white until the tool can feed them. Behind it the
-/// backdrop effect (<see cref="Backdrop"/>) fills the same quad, so
-/// an effect that reads the screen shows what it does to something. Over it,
-/// on request, the triangles and where uv is 0 and 1 (<see cref="ShowOverlays"/>),
-/// both drawn through the effect's own vertex stage. With <see cref="Beside"/>, a second stack is drawn after it
-/// over the same quad, as it is on disk: two materials in one frame, for graphs that share resources. A stack's
-/// <see cref="Text"/> draws a line of glyphs in place of the quad. <see cref="Post"/> adds a stack to the renderer's post list. A stack's <c>[View]</c> images show the backdrop's subtree mirrored top to bottom (<see cref="Mirror"/>).
-/// The backdrop's subtree is what <see cref="Run"/> pauses: lifted offscreen, its last frame held in the square.
+/// A shader stack previewed on a quad (16:9 by default, or fitted at its declared <c>[Size(w, h)]</c> via
+/// <see cref="PreviewSizedTarget"/>), compiled from the bricks being edited through the same wrapper as level shaders.
+/// Behind it sits <see cref="Backdrop"/>; over it sit optional triangles/UV overlays, <see cref="Beside"/>/<see cref="Under"/>
+/// companions, <see cref="Text"/>, <see cref="Post"/>, and mirrored <c>[View]</c> reflections.
+/// <see cref="Run"/> pauses/steps the backdrop's subtree offscreen.
 /// </summary>
 internal sealed class EffectPreview : IEditorPreview
 {
@@ -33,6 +24,7 @@ internal sealed class EffectPreview : IEditorPreview
     private readonly CanvasPipelines _pipelines;
     private readonly Handle _backdrop;
     private readonly PreviewRun _run;
+    private readonly PreviewSizedTarget _sized;
     private readonly Handle _item;
     private readonly string _label;
     private CanvasMaterial? _material;
@@ -96,7 +88,7 @@ internal sealed class EffectPreview : IEditorPreview
             _under = Companion(under, "--under", item);
         _item = CanvasServer.Current.CreateItem();
         CanvasServer.Current.SetParent(_item, item);
-        // Nothing to show until a compile hands over a material: the bare quad would be a white box.
+        _sized = new PreviewSizedTarget(renderer, item, _item);
         CanvasServer.Current.SetVisible(_item, false);
         // Made after the effect's item, so they draw over it: triangles, then the uv lines on top.
         _triangles = new Overlay(MaterialOverlay.Triangles, CanvasServer.Current.CreateItem());
@@ -256,7 +248,8 @@ internal sealed class EffectPreview : IEditorPreview
         _source = (string)build.Result;
         (int, int)? grid = DeformGrid.Of(_source);
         bool graph = Graphs(build);
-        if (grid != _grid || graph != _graph)
+        bool resized = _sized.SetSize(PreviewSize.Of(_source));
+        if (grid != _grid || graph != _graph || resized)
         {
             (_grid, _graph) = (grid, graph);
             Place(_area);
@@ -315,15 +308,18 @@ internal sealed class EffectPreview : IEditorPreview
                 CanvasServer.Current.AddRect(shown.Item, area, Colors.White);
             }
 
+        _sized.Place(area);
+        Rect2 itemArea = _sized.ItemRect(area);
         foreach (Handle item in (ReadOnlySpan<Handle>)[_item, _triangles.Item, _uv.Item])
         {
+            Rect2 targetArea = item == _item ? itemArea : area;
             CanvasServer.Current.Clear(item);
             if (Text is { } line)
-                _text.DrawTextStyled(item, area, line, Colors.White, TextSize(area));
-            else if (_grid is not null || _graph)
-                CanvasServer.Current.AddRect(item, area, Colors.White);
+                _text.DrawTextStyled(item, targetArea, line, Colors.White, TextSize(targetArea));
+            else if (_grid is not null || _graph || _sized.Active)
+                CanvasServer.Current.AddRect(item, targetArea, Colors.White);
             else
-                PreviewMesh.Add(item, area, Colors.White);
+                PreviewMesh.Add(item, targetArea, Colors.White);
         }
     }
 
@@ -347,7 +343,12 @@ internal sealed class EffectPreview : IEditorPreview
         if (camera != _camera)
             _run.Viewed();
         _camera = camera;
+        _sized.UseCamera(camera);
     }
+
+    /// <summary>The camera the stack draws through: none into its own [Target], whose image the camera moves instead.</summary>
+    public (int Width, int Height)? Target => _sized.Size;
+    private Vector4 DrawnCamera => _sized.Active ? PreviewSizedTarget.Identity : _camera;
 
     public void Update(Vector2 pointer, EditorTuning tuning)
     {
@@ -355,7 +356,7 @@ internal sealed class EffectPreview : IEditorPreview
         {
             tuning.Apply(_material);
             foreach ((string uniform, Vector4 value) in _probes) _material.Set(uniform, value);
-            _material.Set(PreviewCamera.Uniform, _camera);
+            _material.Set(PreviewCamera.Uniform, DrawnCamera);
         }
 
         // The overlays' deform reads the same values, so they land where the effect does.
@@ -363,7 +364,7 @@ internal sealed class EffectPreview : IEditorPreview
             if (overlay.Material is not null)
             {
                 tuning.Apply(overlay.Material);
-                overlay.Material.Set(PreviewCamera.Uniform, _camera);
+                overlay.Material.Set(PreviewCamera.Uniform, DrawnCamera);
             }
     }
 
@@ -371,6 +372,7 @@ internal sealed class EffectPreview : IEditorPreview
     {
         _run.Play();
         _run.Dispose();
+        _sized.Dispose();
         CanvasServer.Current.Free(_backdrop);
         if (_material is not null)
             _pipelines.Forget(_material);

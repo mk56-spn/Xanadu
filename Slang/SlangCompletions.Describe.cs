@@ -6,8 +6,8 @@ namespace Xanadu.Slang;
 
 public sealed partial class SlangCompletions
 {
-    /// <summary>Library attributes (<c>[Default]</c>, <c>[Global]</c>, …) read from <c>*Attribute</c> structs, for hovering.</summary>
-    private readonly Dictionary<string, Completion> _attributes = new(StringComparer.Ordinal);
+    /// <summary>Library attributes (<c>[Default]</c>, <c>[Global]</c>, …) read from <c>*Attribute</c> structs, for hovering and completing, with the built-in ones.</summary>
+    private readonly SlangAttributeTable _attributes = new();
 
     /// <summary>
     /// What the name at a column is, for hovering: every declaration of it (overloads each), or null
@@ -17,7 +17,7 @@ public sealed partial class SlangCompletions
     /// </summary>
     public List<Completion>? Describe(string line, int column, IReadOnlyList<string> code, out int start)
     {
-        if (SlangAttributes.Describe(line, column, _attributes, out start) is { } attribute)
+        if (SlangAttributes.Describe(line, column, _attributes.Library, out start) is { } attribute)
             return [attribute];
 
         static bool Word(char c) => char.IsLetterOrDigit(c) || c == '_';

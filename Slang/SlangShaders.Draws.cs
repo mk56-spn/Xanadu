@@ -53,6 +53,12 @@ public sealed record CompiledDraw(CompiledShader Vertex, CompiledShader Fragment
     /// <summary>A mesh draw with <c>task:</c>: its draws launch task workgroups, one for every 32 copies.</summary>
     public bool Task { get; init; }
 
+    /// <summary>Hardware stencil test/write mode for this draw.</summary>
+    public StencilMode Stencil { get; init; }
+
+    /// <summary>Whether to clear the stencil plane to 0 at the start of this draw pass.</summary>
+    public bool StencilClear { get; init; }
+
     /// <summary>The vertices it draws: two triangles a cell; for a mesh draw, its workgroups a copy (one).</summary>
     public uint Vertices => Mesh ? 1 : (uint)(Across * Down * 6);
 
@@ -185,7 +191,8 @@ public static partial class SlangShaders
                 fragmentGlobals) { StackBuffers = fragmentBuffers, Reached = fragmentReached },
             across, down) { Reads = reads, Sampled = sampled, SamplerBase = samplerBase, ReadsScreen = readsScreen, ReadsDepth = readsDepth,
             CopiesBuffer = pass.CopiesBuffer, Translucent = pass.Translucent, Blend = pass.Blend, CoversBox = pass.CoversBox,
-            Opaque = pass.Opaque, OrderDepth = pass.OrderDepth, Mesh = pass.Mesh is not null, Task = pass.Mesh?.Task is not null };
+            Opaque = pass.Opaque, OrderDepth = pass.OrderDepth, Mesh = pass.Mesh is not null, Task = pass.Mesh?.Task is not null,
+            Stencil = pass.Stencil, StencilClear = pass.StencilClear };
         return new CompiledPass(Named(build, p), drawn.Fragment, [], 1, []) { Drawn = drawn, Sampled = sampled, ReadsScreen = readsScreen, ReadsDepth = readsDepth };
     }
 

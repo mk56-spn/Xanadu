@@ -44,6 +44,28 @@ public sealed class SlangFixesTests
         Assert.That(Fixed(code, problem), Is.EqualTo(code.Replace(was, now)));
     }
 
+    [TestCase("    Circle ring = Circle(100).hollowed(10);\n    c.paint(ring, colours.red);\n    c.paint(dot.and(ring), colours.green);\n    return c;",
+        "Circle ring = Circle(100).hollowed(10);", "let ring = Circle(100).hollowed(10).measured();")]
+    [TestCase("    let ring = Circle(100);\n    float a = ring.filled();\n    float b = ring.stroked(2);\n    return c * a * b;",
+        "let ring = Circle(100);", "let ring = Circle(100).measured();")]
+    public void AShapeWorkedOutTwiceIsMeasuredWhereItsMade(string body, string was, string now)
+    {
+        string code = $"float4 shade(Canvas canvas)\n{{\n    colour c = colours.transparent;\n    Circle dot = Circle(30);\n{body}\n}}";
+        SlangProblem problem = Check(code).First(found => found.Rule == SlangRule.MeasureOnce);
+        Assert.That(Fixed(code, problem), Is.EqualTo(code.Replace(was, now)));
+    }
+
+    [Test]
+    public void AShapeAlsoDrawnElsewhereKeepsItsWarningWithoutAFix()
+    {
+        string code = "float4 shade(Canvas canvas)\n{\n    let ring = Circle(100);\n    float a = ring.filled();\n    float b = ring.filled();\n    float s = ring.moved(float2(4, 4)).filled();\n    return float4(a, b, s, 1);\n}";
+        SlangProblem problem = Check(code).First(found => found.Rule == SlangRule.MeasureOnce);
+        Assert.That(SlangFixes.For(problem, code.Split('\n'), Names), Is.Empty);
+    }
+
+    private static List<SlangProblem> Check(string code) =>
+        SlangLint.Check(code, Names, SlangHints.FromLibrary(System.IO.Path.Combine(ShippedLibrary.Path, "xanadu")).Costs);
+
     [Test]
     public void ALineThatChangedSinceOffersNothing() =>
         Assert.That(SlangFixes.For(new SlangProblem(1, 1, "", true, SlangRule.WholeDivision), ["float a = 0.5;"], Names), Is.Empty);

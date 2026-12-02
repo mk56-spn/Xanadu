@@ -277,6 +277,20 @@ internal sealed partial class ShaderCodeEditor : IDisposable
 
     public void Render(MoonWorks.Graphics.CommandBuffer commands) => _view.Render(commands);
 
+    /// <summary>The view the handles are shown through: the camera's, and a [Target]'s pixels scaled up to where they show in the square.</summary>
+    private PanZoom HandleView()
+    {
+        PanZoom view = _camera.View;
+        _handles.Target = null;
+        if (_view.Target is var (width, height))
+        {
+            _handles.Target = new Vector2(width, height);
+            view.Zoom *= PreviewSize.Fit(_preview, width, height).Size.X / width;
+        }
+
+        return view;
+    }
+
     /// <summary>After the UI's systems: follows what they did, compiles, and draws the shader's parts. The keys are for the stand-ins and the questions.</summary>
     public void Update(float delta, float time, MoonWorks.Input.Inputs? inputs)
     {
@@ -293,7 +307,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         PointerAt at = _slots.Preview.Entity.TryGetComponent(out PointerAt found) ? found : default;
         Vector2 mouse = at.In(UiLayout.Box(_slots.Preview.Entity));
         bool over = at.Over && _preview.HasPoint(mouse);
-        _handles.Follow(_preview, _camera.View, Focused.OnMain && SquareShown ? Main.Buffer : null, Main.History, Focus, _view.Material?.Reports,
+        _handles.Follow(_preview, HandleView(), Focused.OnMain && SquareShown ? Main.Buffer : null, Main.History, Focus, _view.Material?.Reports,
             over ? mouse : null);
         _view.UseProbe(ShapeSites.Canvas, _handles.Probe);
         laps.Lap("editor: shape handles");

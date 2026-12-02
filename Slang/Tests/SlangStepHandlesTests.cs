@@ -13,23 +13,10 @@ public sealed class SlangStepHandlesTests
     private SlangHandleTags _tags = null!;
 
     /// <summary>
-    /// Constructor parameters no handle kind covers yet (grips K2 has no kind for yet: line-relative widths, a corner per corner, a bite's radius, a power), by
-    /// shape. The list only shrinks: a new shape tags its parameters.
+    /// Every constructor parameter of every <c>IShape</c> in <c>prims.slang</c> is tagged now; this stays empty so any new
+    /// shape must tag its parameters too.
     /// </summary>
-    private static readonly Dictionary<string, string[]> Untagged = new()
-    {
-        ["Line"] = ["width"],
-        ["CornerBox"] = ["corners"],
-        ["Parallelogram"] = ["skew"],
-        ["Moon"] = ["bite"],
-        ["Trapezoid"] = ["bottom", "top"],
-        ["Vesica"] = ["radius"],
-        ["Saltire"] = ["size", "thickness"],
-        ["TaperedLine"] = ["widthA", "widthB"],
-        ["Arch"] = ["width"],
-        ["Squircle"] = ["power"],
-        ["Egg"] = ["tip"],
-    };
+    private static readonly Dictionary<string, string[]> Untagged = [];
 
     [OneTimeSetUp]
     public void Build()
@@ -212,5 +199,131 @@ public sealed class SlangStepHandlesTests
         HandleEdit fewer = counts[1].By(-1)!.Value;
         Assert.That(Code[..fewer.From] + fewer.Text + Code[fewer.To..], Is.EqualTo("Polygon(3, 45).repeated(7, 60)"));
         Assert.That(SlangShapeCounts.Of(Find("Star(n, 50)"), _tags, _completions.ParameterNames), Is.Empty);
+    }
+
+    [Test]
+    public void LineTaperedLineAndArchWidthsSitPerpendicularToTheLine()
+    {
+        // Horizontal line from (-40, 0) to (40, 0): perp is (0, 1) (down).
+        ChainHandle lineWidth = Handles(Find("Line(float2(-40, 0), float2(40, 0), 8)")).Handles.Single(h => h.Kind == HandleKind.Width);
+        Assert.That(Vector2.Distance(lineWidth.At, new Vector2(0, 4)), Is.LessThan(1e-3f));
+        Assert.That(Drag("Line(float2(-40, 0), float2(40, 0), 8)", h => h.Kind == HandleKind.Width, new Vector2(0, 3)),
+            Is.EqualTo("Line(float2(-40, 0), float2(40, 0), 14)"));
+        // Omitted width on Line starts at 0 and appends on drag.
+        Assert.That(Drag("Line(float2(-40, 0), float2(40, 0))", h => h.Kind == HandleKind.Width, new Vector2(0, 5)),
+            Is.EqualTo("Line(float2(-40, 0), float2(40, 0), 10)"));
+
+        // TaperedLine has widthA at a and widthB at b.
+        const string Tapered = "TaperedLine(float2(-40, 0), float2(40, 0), 10, 4)";
+        ChainHandle widthA = Handles(Find(Tapered)).Handles.Single(h => h.Parameter == "widthA");
+        ChainHandle widthB = Handles(Find(Tapered)).Handles.Single(h => h.Parameter == "widthB");
+        Assert.That(Vector2.Distance(widthA.At, new Vector2(-40, 5)), Is.LessThan(1e-3f));
+        Assert.That(Vector2.Distance(widthB.At, new Vector2(40, 2)), Is.LessThan(1e-3f));
+        Assert.That(Drag(Tapered, h => h.Parameter == "widthA", new Vector2(0, 2)),
+            Is.EqualTo("TaperedLine(float2(-40, 0), float2(40, 0), 14, 4)"));
+
+        // Arch midpoint at t=0.5: 0.25*(-40,0) + 0.5*(0,-40) + 0.25*(40,0) = (0, -20), perp = (0, 1).
+        const string ArchCode = "Arch(float2(-40, 0), float2(0, -40), float2(40, 0), 6)";
+        ChainHandle archWidth = Handles(Find(ArchCode)).Handles.Single(h => h.Kind == HandleKind.Width);
+        Assert.That(Vector2.Distance(archWidth.At, new Vector2(0, -17)), Is.LessThan(1e-3f));
+        Assert.That(Drag(ArchCode, h => h.Kind == HandleKind.Width, new Vector2(0, 2)),
+            Is.EqualTo("Arch(float2(-40, 0), float2(0, -40), float2(40, 0), 10)"));
+    }
+
+    [Test]
+    public void CornerBoxHasFourCornerHandlesAndLiftsAsFloat4()
+    {
+        const string Code = "CornerBox(float2(100, 80), float4(4, 8, 12, 16))";
+        List<ChainHandle> corners = [.. Handles(Find(Code)).Handles.Where(h => h.Kind == HandleKind.Corner)];
+        Assert.That(corners.Count, Is.EqualTo(4));
+        Assert.That(corners[0].At, Is.EqualTo(new Vector2(46, 40)));
+        Assert.That(corners[1].At, Is.EqualTo(new Vector2(42, -40)));
+        Assert.That(corners[2].At, Is.EqualTo(new Vector2(-38, 40)));
+        Assert.That(corners[3].At, Is.EqualTo(new Vector2(-34, -40)));
+        Assert.That(Drag(Code, h => h is { Kind: HandleKind.Corner, Axis: 1 }, new Vector2(-6, 0)),
+            Is.EqualTo("CornerBox(float2(100, 80), float4(4, 14, 12, 16))"));
+        Assert.That(Drag(Code, h => h is { Kind: HandleKind.Corner, Axis: 3 }, new Vector2(4, 0)),
+            Is.EqualTo("CornerBox(float2(100, 80), float4(4, 8, 12, 20))"));
+
+        const string Shader = """
+            import xanadu;
+            float4 shade(Canvas canvas)
+            {
+                colour c = colours.navy;
+                c.paint(CornerBox(float2(100, 80), float4(4, 8, 12, 16)), colours.gold);
+                return c;
+            }
+            """;
+        SlangDragLift lift = SlangDragLift.Of(Shader, _tags, _completions.ParameterNames, _ => null);
+        Assert.That(lift.Text, Does.Contain("uniform float4 "));
+        ShippedLibrary.UseForCompiling();
+        Assert.DoesNotThrow(() => SlangShaders.CompileEffectBody("cornerbox-lifted", lift.Text));
+    }
+
+    [Test]
+    public void TrapezoidParallelogramMoonVesicaSaltireSquircleAndEggDrag()
+    {
+        // Trapezoid bottom/top sit on the bottom and top edges.
+        ChainHandles trap = Handles(Find("Trapezoid(100, 60, 80)"));
+        Assert.That(trap.Handles.Single(h => h.Parameter == "bottom").At, Is.EqualTo(new Vector2(50, 40)));
+        Assert.That(trap.Handles.Single(h => h.Parameter == "top").At, Is.EqualTo(new Vector2(30, -40)));
+        Assert.That(Drag("Trapezoid(100, 60, 80)", h => h.Parameter == "top", new Vector2(10, 0)), Is.EqualTo("Trapezoid(100, 80, 80)"));
+
+        // Parallelogram skew sits on the top edge.
+        ChainHandle skew = Handles(Find("Parallelogram(100, 60, 15)")).Handles.Single(h => h.Parameter == "skew");
+        Assert.That(skew.At, Is.EqualTo(new Vector2(15, -30)));
+        Assert.That(Drag("Parallelogram(100, 60, 15)", h => h.Parameter == "skew", new Vector2(5, 0)), Is.EqualTo("Parallelogram(100, 60, 20)"));
+
+        // Moon bite and Vesica radius are centred on offset.
+        ChainHandle bite = Handles(Find("Moon(50, 40, 30)")).Handles.Single(h => h.Parameter == "bite");
+        Assert.That(bite.At, Is.EqualTo(new Vector2(30, -40)));
+        Assert.That(Drag("Moon(50, 40, 30)", h => h.Parameter == "bite", new Vector2(0, -10)), Is.EqualTo("Moon(50, 50, 30)"));
+        Assert.That(Drag("Vesica(50, 30)", h => h.Parameter == "radius", new Vector2(0, -10)), Is.EqualTo("Vesica(60, 30)"));
+
+        // Saltire size + thickness.
+        Assert.That(Drag("Saltire(80, 10)", h => h.Parameter == "thickness", new Vector2(3, 0)), Is.EqualTo("Saltire(80, 16)"));
+
+        // Squircle power uses ranged ratio (1..12).
+        Assert.That(Drag("Squircle(float2(100, 110), 4)", h => h.Parameter == "power", new Vector2(0, -10)), Is.EqualTo("Squircle(float2(100, 110), 6.0)"));
+
+        // Egg tip uses corner rounding.
+        Assert.That(Drag("Egg(50, 10)", h => h.Parameter == "tip", new Vector2(-5, 0)), Is.EqualTo("Egg(50, 15)"));
+    }
+
+    [Test]
+    public void JoinBlendElongatedShrunkSoftAndOutlinePointsDrag()
+    {
+        // Blend on melted.
+        const string Melted = "Circle(40).melted(Circle(30).moved(float2(50, 0)), 12)";
+        ChainHandle blend = Handles(Find(Melted)).Handles.Single(h => h.Kind == HandleKind.Blend);
+        Assert.That(blend.At, Is.EqualTo(new Vector2(52, 0)));
+        Assert.That(Drag(Melted, h => h.Kind == HandleKind.Blend, new Vector2(8, 0)),
+            Is.EqualTo("Circle(40).melted(Circle(30).moved(float2(50, 0)), 20)"));
+
+        // Elongated in its step's space.
+        const string Elongated = "Circle(20).elongated(float2(40, 20))";
+        ChainHandle stretch = Handles(Find(Elongated)).Handles.Single(h => h is { Step: >= 0, Kind: HandleKind.Size });
+        Assert.That(stretch.At, Is.EqualTo(new Vector2(40, 30)));
+        Assert.That(Drag(Elongated, h => h is { Step: >= 0, Kind: HandleKind.Size }, new Vector2(10, 5)),
+            Is.EqualTo("Circle(20).elongated(float2(60, 30))"));
+
+        // Shrunk drags inward from the right edge.
+        Assert.That(Drag("Circle(40).shrunk(6)", h => h.Kind == HandleKind.Reach, new Vector2(-4, 0)),
+            Is.EqualTo("Circle(40).shrunk(10)"));
+
+        // Soft on stroked past a position argument doesn't collide with width.
+        const string Stroked = "Circle(40).stroked(p, 3, 2)";
+        ChainHandles stroked = Handles(Find(Stroked));
+        Assert.That(stroked.Handles.Single(h => h.Kind == HandleKind.Width).At, Is.EqualTo(new Vector2(41.5f, 0)));
+        Assert.That(stroked.Handles.Single(h => h.Kind == HandleKind.Soft).At, Is.EqualTo(new Vector2(0, 41)));
+        Assert.That(Drag(Stroked, h => h.Kind == HandleKind.Soft, new Vector2(0, 1)),
+            Is.EqualTo("Circle(40).stroked(p, 3, 4)"));
+
+        // Outline added points drag in local space.
+        const string Outline = "Outline().added(float2(-40, 40)).added(float2(40, 40)).added(float2(0, -50))";
+        List<ChainHandle> points = [.. Handles(Find(Outline)).Handles.Where(h => h.Kind == HandleKind.Point)];
+        Assert.That(points.Count, Is.EqualTo(3));
+        Assert.That(Drag(Outline, h => h is { Kind: HandleKind.Point, Step: 2 }, new Vector2(10, -5)),
+            Is.EqualTo("Outline().added(float2(-40, 40)).added(float2(40, 40)).added(float2(10, -55))"));
     }
 }

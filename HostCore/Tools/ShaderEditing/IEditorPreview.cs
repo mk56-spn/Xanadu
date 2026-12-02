@@ -87,6 +87,9 @@ internal interface IEditorPreview : IDisposable
     /// </summary>
     void UseCamera(Vector4 camera) { }
 
+    /// <summary>The stack's own <c>[Target(w, h)]</c> it draws at, fitted into the square; null when it draws on the square itself.</summary>
+    (int Width, int Height)? Target => null;
+
     /// <summary>Picks the fixture the next compile runs from: "" for none, else that one, or the stack's first when it has no such one.</summary>
     void UseFixture(string? name) { }
 }

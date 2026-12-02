@@ -103,7 +103,10 @@ internal sealed class PreviewHandles
     private SlangHandleTags _tags = SlangHandleTags.FromSources([]);
     private readonly PreviewSwitches _switches;
 
-    private Vector2 Canvas => _framed.Size;
+    /// <summary>The canvas the shapes are drawn on: the stack's own [Target] when it has one, else the square.</summary>
+    public Vector2? Target { private get; set; }
+
+    private Vector2 Canvas => Target ?? _framed.Size;
 
     /// <summary>What the shape probe is asked (<see cref="ShapeSites.Canvas"/>): the preview's size and the pointer's pixel on it.</summary>
     public Vector4 Probe { get; private set; }
@@ -373,7 +376,7 @@ internal sealed class PreviewHandles
             return;
         }
 
-        _preview.Set(at, drag.Handle.Key, SlangHandles.Rounded(drag.Handle.Kind, value));
+        _preview.Set(at, drag.Handle.Key, SlangHandles.Rounded(drag.Handle.Kind, edit.Value));
         (int line, int from) = TextPlaces.Place(buffer.Lines, edit.From);
         (int endLine, int to) = TextPlaces.Place(buffer.Lines, edit.To);
         if (endLine == line && buffer.Lines[line][from..to] != edit.Text)

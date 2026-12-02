@@ -45,7 +45,7 @@ public static class AnimatorPreviewCommands
         // With something selected, F frames that (and the bones it hangs off
         // into); with nothing, the whole rig.
         Rect2? selected = SelectionBounds(document.Package, session.GetComponent<AnimatorSelection>(), bones, attachments);
-        Rect2 bounds = (selected ?? Bounds(bones, attachments)).Grow(FitMargin);
+        Rect2 bounds = (selected ?? Bounds(document.Package, bones, attachments)).Grow(FitMargin);
         ref AnimatorPreviewView view = ref session.GetComponent<AnimatorPreviewView>();
         view.Fit(bounds, area);
         AnimatorSession.SetStatus(session, selected is null ? $"FIT VIEW  x{view.Zoom:0.0}" : $"FIT SELECTION  x{view.Zoom:0.0}");
@@ -100,8 +100,12 @@ public static class AnimatorPreviewCommands
         return new Rect2(centre - size / 2, size);
     }
 
-    /// <summary>Skeleton-space bounds of the joints and attachment origins.</summary>
-    private static Rect2 Bounds(Transform2D[] bones, Transform2D[] attachments)
+    /// <summary>
+    /// Skeleton-space bounds of the joints and the parts' art, so art reaching
+    /// past its bones (hair, a coat's tails) stays in frame. Parts clipped to the
+    /// part above them are left out: they never show past it.
+    /// </summary>
+    private static Rect2 Bounds(RigPackage package, Transform2D[] bones, Transform2D[] attachments)
     {
         bool any = false;
         float left = float.MaxValue;
@@ -111,8 +115,20 @@ public static class AnimatorPreviewCommands
 
         foreach (Transform2D bone in bones)
             Include(bone.Origin);
-        foreach (Transform2D attachment in attachments)
-            Include(attachment.Origin);
+        for (int i = 0; i < attachments.Length && i < package.Attachments.Count; i++)
+        {
+            Include(attachments[i].Origin);
+            RigAttachment part = package.Attachments[i];
+            if (part.Node.Get<Xanadu.Core.Items.XifClipMask>() is { Enabled: true } || part.Node.Get<RigBridge>() is not null)
+                continue;
+            Rect2 art = ArtMesh.BoundsOf(part.Art(0));
+            if (art.Size == Vector2.Zero)
+                continue;
+            Include(attachments[i] * art.Position);
+            Include(attachments[i] * (art.Position + new Vector2(art.Size.X, 0f)));
+            Include(attachments[i] * (art.Position + new Vector2(0f, art.Size.Y)));
+            Include(attachments[i] * art.End);
+        }
 
         return any
             ? new Rect2(new Vector2(left, top), new Vector2(right - left, bottom - top))

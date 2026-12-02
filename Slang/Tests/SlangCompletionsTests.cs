@@ -124,9 +124,9 @@ public sealed class SlangCompletionsTests
         Assert.That(Names("float4 shade()\n{\n    float3 v;\n    v."), Is.SupersetOf(new[] { "x", "y", "z", "r", "g", "b", "xy", "rgb" }));
         // A colour has the library's own members and its channels too.
         Assert.That(Names("float4 shade()\n{\n    colour c;\n    c."), Is.SupersetOf(new[] { "rgb", "a", "paint" }));
-        Assert.That(Names("float4 shade()\n{\n    float4 v;\n    v.xy."), Is.EquivalentTo(new[] { "x", "y", "angleTo" }));
+        Assert.That(Names("float4 shade()\n{\n    float4 v;\n    v.xy."), Is.EquivalentTo(new[] { "x", "y", "xy", "yx", "angleTo" }));
         // mouse is provided as a float2.
-        Assert.That(Names("float4 shade()\n{\n    float a = mouse."), Is.EquivalentTo(new[] { "x", "y", "angleTo" }));
+        Assert.That(Names("float4 shade()\n{\n    float a = mouse."), Is.EquivalentTo(new[] { "x", "y", "xy", "yx", "angleTo" }));
     }
 
     [Test]
@@ -336,7 +336,7 @@ public sealed class SlangCompletionsTests
         Assert.That(colour, Does.Contain("Linear"));
         Assert.That(colour, Does.Not.Contain("Circle"));
         // A complete word with longer ones after it keeps the list: x, then xy.
-        Assert.That(Names("float4 shade()\n{\n    float3 v;\n    v.x"), Is.EqualTo(new[] { "x", "xy" }));
+        Assert.That(Names("float4 shade()\n{\n    float3 v;\n    v.x"), Is.EqualTo(new[] { "x", "xy", "xyz", "xz", "yx" }));
     }
 
     [Test]

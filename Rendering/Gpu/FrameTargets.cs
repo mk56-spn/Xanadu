@@ -33,6 +33,7 @@ internal sealed class FrameTargets : IDisposable
 
     private readonly Texture? _msaaDepth;
     private readonly Texture _depth;
+    private readonly System.Collections.Generic.Dictionary<(uint, uint), Texture> _sizedDepth = [];
 
     /// <summary>
     /// The depth effects read (xanadu.stage's <c>sampleDepth</c>): single-sampled, so it can be
@@ -87,16 +88,34 @@ internal sealed class FrameTargets : IDisposable
         _noLayers ??= Texture.Create2DArray(_device, "no glyph layers", 1, 1, 1, TextureFormat.R8G8B8A8Unorm, TextureUsageFlags.Sampler);
 
     /// <summary>Makes a target the size of the frame, for an offscreen root.</summary>
-    public Texture CreateTarget(string name) =>
-        Texture.Create2D(_device, name, Width, Height, TextureFormat.R8G8B8A8Unorm,
+    public Texture CreateTarget(string name) => CreateTarget(name, Width, Height);
+
+    /// <summary>Makes an offscreen RGBA8 target of an explicit pixel size.</summary>
+    public Texture CreateTarget(string name, uint width, uint height) =>
+        Texture.Create2D(_device, name, Math.Max(1u, width), Math.Max(1u, height), TextureFormat.R8G8B8A8Unorm,
             TextureUsageFlags.Sampler | TextureUsageFlags.ColorTarget);
+
+    /// <summary>A depth texture matching <paramref name="target"/>'s dimensions (reuses the main depth buffer when frame-sized).</summary>
+    private Texture DepthFor(Texture target)
+    {
+        if (target.Width == Width && target.Height == Height)
+            return _depth;
+        (uint, uint) key = (target.Width, target.Height);
+        if (!_sizedDepth.TryGetValue(key, out Texture? depth))
+        {
+            depth = Texture.Create2D(_device, $"offscreen depth {target.Width}x{target.Height}",
+                target.Width, target.Height, DepthFormat, TextureUsageFlags.DepthStencilTarget);
+            _sizedDepth[key] = depth;
+        }
+        return depth;
+    }
 
     /// <summary>A pass on <paramref name="target"/> and the depth buffer; with <paramref name="msaa"/>, on the multisampled frame, resolved into the target when it ends.</summary>
     public RenderPass BeginPass(CommandBuffer commands, Texture target, MwColor clear, bool msaa, bool load)
     {
         var depth = new DepthStencilTargetInfo
         {
-            Texture = msaa ? _msaaDepth!.Handle : _depth.Handle,
+            Texture = msaa ? _msaaDepth!.Handle : DepthFor(target).Handle,
             ClearDepth = 1f,
             LoadOp = load ? LoadOp.Load : LoadOp.Clear,
             StoreOp = StoreOp.Store,
@@ -155,6 +174,9 @@ internal sealed class FrameTargets : IDisposable
         Msaa?.Dispose();
         _msaaDepth?.Dispose();
         _depth.Dispose();
+        foreach (Texture depth in _sizedDepth.Values)
+            depth.Dispose();
+        _sizedDepth.Clear();
         DepthRead.Dispose();
         Sampler.Dispose();
     }

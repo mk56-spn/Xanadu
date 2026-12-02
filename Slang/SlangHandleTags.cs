@@ -45,22 +45,51 @@ public enum HandleKind
     Spacing,
     /// <summary>A whole number of things (a polygon's sides, repeated's copies): no dot; read by the steps that need it.</summary>
     Count,
+    /// <summary>A join's <c>float</c> blend radius (<c>melted</c>, <c>meltedAnd</c>, <c>meltedMinus</c>): a dot out from the edge.</summary>
+    Blend,
+    /// <summary>A draw step's <c>float</c> edge softness (<c>filled</c>, <c>stroked</c>, <c>outlined</c>): a dot out from the bottom edge.</summary>
+    Soft,
 }
 
 /// <summary>
 /// One <c>/// @handle parameter kind</c> tag: a constructor's or a method's parameter, and what its
 /// handle does. A flag also gives its default and its switch's label: <c>@handle x flag true MIRROR X</c>;
-/// an angle the way it is measured from: <c>@handle gap angle down</c> (up when not given).
+/// an angle, span, offset or ratio names its way (and optionally an edge or range): <c>@handle gap angle down</c>,
+/// <c>@handle top span right top</c>, <c>@handle power ratio up 1 12</c>; a relative radius or line width names
+/// the parameter(s) it sits on: <c>@handle bite radius offset</c>, <c>@handle width width a b</c>.
 /// </summary>
 public readonly record struct HandleTag(string Parameter, HandleKind Kind, bool On = false, string Label = "")
 {
-    /// <summary>The way an angle is measured from, in the shape's own space (y down), from the tag's last word.</summary>
-    public Vector2 Toward => Label switch
+    /// <summary>The words of <see cref="Label"/> separated by spaces.</summary>
+    public string[] Words => string.IsNullOrWhiteSpace(Label) ? [] : Label.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+    /// <summary>The way an angle, ratio, offset or span is measured from, in the shape's own space (y down), from the tag's first word.</summary>
+    public Vector2 Toward => Direction(Words.Length > 0 ? Words[0] : "", new Vector2(0, -1));
+
+    /// <summary>An optional edge of the shape's box (<c>top</c>, <c>bottom</c>, <c>left</c>, <c>right</c>) from the tag's second word.</summary>
+    public Vector2 Edge => Words.Length > 1 ? Direction(Words[1], Vector2.Zero) : Vector2.Zero;
+
+    /// <summary>A ratio's min and max from its second and third words (default 0 to 1).</summary>
+    public Vector2 Range => Words.Length >= 3
+        && float.TryParse(Words[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float min)
+        && float.TryParse(Words[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float max)
+        && max > min
+            ? new Vector2(min, max)
+            : new Vector2(0, 1);
+
+    /// <summary>The parameter a relative radius is centred on (<c>@handle bite radius offset</c>), or null.</summary>
+    public string? Reference => Kind == HandleKind.Radius && Words.Length > 0 ? Words[0] : null;
+
+    /// <summary>The point parameters a line-relative width sits on (<c>@handle width width a b</c>); empty for a shape-edge width.</summary>
+    public string[] Points => Kind == HandleKind.Width ? Words : [];
+
+    private static Vector2 Direction(string word, Vector2 fallback) => word switch
     {
-        "down" => new Vector2(0, 1),
+        "up" or "top" => new Vector2(0, -1),
+        "down" or "bottom" => new Vector2(0, 1),
         "left" => new Vector2(-1, 0),
         "right" => new Vector2(1, 0),
-        _ => new Vector2(0, -1),
+        _ => fallback,
     };
 }
 
@@ -82,7 +111,7 @@ public sealed partial class SlangHandleTags
     [GeneratedRegex(@"^\s*public\s+struct\s+(\w+)\s*:\s*([^{]*)")]
     private static partial Regex Struct();
 
-    [GeneratedRegex(@"^\s*public\s+(?:static\s+)?[\w<>:, ]+?\s+(\w+)\s*(?:<[^>()]*>)?\s*\(")]
+    [GeneratedRegex(@"^\s*(?:\[[^\]]+\]\s*)*public\s+(?:static\s+)?[\w<>:, ]+?\s+(\w+)\s*(?:<[^>()]*>)?\s*\(")]
     private static partial Regex Method();
 
     [GeneratedRegex(@"\bIShape\b")]
@@ -139,8 +168,8 @@ public sealed partial class SlangHandleTags
             }
 
             string trimmed = line.TrimStart();
-            // Doc lines and attributes sit between a tag and what it is on.
-            if (trimmed.StartsWith("///", StringComparison.Ordinal) || trimmed.StartsWith('['))
+            // Doc lines and standalone attributes sit between a tag and what it is on.
+            if (trimmed.StartsWith("///", StringComparison.Ordinal) || (trimmed.StartsWith('[') && !trimmed.Contains("public ", StringComparison.Ordinal)))
                 continue;
 
             Match declared = Struct().Match(line);

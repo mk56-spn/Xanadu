@@ -77,4 +77,6 @@ public static class UiCodeRole
     public static readonly Color LoopIndex3 = UiPaint.Role(UiPaint.Slot.CodeLoopIndex3);
     public static readonly Color ErrorLine = UiPaint.Role(UiPaint.Slot.CodeErrorLine);
     public static readonly Color WarningLine = UiPaint.Role(UiPaint.Slot.CodeWarningLine);
+    public static readonly Color Usage = UiPaint.Role(UiPaint.Slot.CodeUsage);
+    public static readonly Color WriteUsage = UiPaint.Role(UiPaint.Slot.CodeWriteUsage);
 }

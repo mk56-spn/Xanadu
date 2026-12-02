@@ -40,6 +40,7 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
     private static readonly Color OpenChevron = UiCodeRole.OpenChevron;
 
     private readonly List<TextCell> _boxed = [];
+    private readonly List<TextSpan> _lit = [];
 
     protected override void OnUpdate() => Query.EachEntity(new DrawEditors(this, Query.Store));
 
@@ -72,7 +73,8 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
         layout.Pills.Clear();
         layout.CaretRect = null;
         _boxed.Clear();
-        layout.Editor.EmitSignal(new TextPrepare(buffer, _boxed));
+        _lit.Clear();
+        layout.Editor.EmitSignal(new TextPrepare(buffer, _boxed, _lit));
 
         float charWidth = layout.CharWidth;
         float bottom = layout.Area.End.Y - Inset;
@@ -106,6 +108,14 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
             canvas.DrawTextMono(
                 item, new Rect2(layout.Area.Position.X, y, Gutter - TextPadding, LineHeight), (index + 1).ToString(),
                 index == buffer.Line ? Plain : GutterText, FontSize, TextAlign.Right);
+            foreach (TextSpan span in _lit)
+            {
+                if (span.Line != index)
+                    continue;
+                float from = layout.TextLeft + VisualColumn(decor.Inlays, span.Column) * charWidth;
+                canvas.DrawRect(item, new Rect2(from, y + 1, span.Length * charWidth, LineHeight - 2), span.Fill);
+            }
+
             foreach (TextCell cell in _boxed)
             {
                 if (cell.Line == index)

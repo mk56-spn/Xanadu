@@ -139,6 +139,11 @@ void plantTrees(uint i)
             return;
         }
     }
+    if (inChurchyard(xz, 60))
+    {
+        trees[i] = t;
+        return;
+    }
     for (uint k = 0; k < p.houses; k++)
         if (all(abs(xz - houses[k].at) < houses[k].extent + 70))
         {

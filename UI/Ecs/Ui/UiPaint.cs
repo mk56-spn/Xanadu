@@ -25,12 +25,13 @@ public static class UiPaint
         PrimaryFill, PrimaryOn, SecondaryFill, SecondaryOn, QuietFill, QuietOn, DangerFill, DangerOn,
         ChosenFill, ChosenOn, Surface, Backing, Edge, Text, TextDim, Accent, Inset, Good, Warn, Bad, Raised, Selected, Focus, Backdrop, Greyed, TextBright, TextMuted, EdgeSubtle, GridLine, Field,
 
-        /// <summary>The code editor's colours, CodeBackground to CodeWarningLine in <see cref="UiCodeColours.InOrder"/>'s order.</summary>
+        /// <summary>The code editor's colours, CodeBackground to CodeWriteUsage in <see cref="UiCodeColours.InOrder"/>'s order.</summary>
         CodeBackground, CodeGutter, CodeBox, CodeInlay, CodeInlayPill, CodeCaretLine, CodeSelection, CodeSwatchRing,
         CodeIndentGuide, CodeStrayIndent, CodeOpenChevron, CodePlain, CodeKeyword, CodeType, CodeType2, CodeType3, CodeType4,
         CodeLibraryType, CodeOwnType, CodeNamespace, CodeFunction, CodeNumber, CodeString, CodeAttribute,
         CodeLibraryAttribute, CodeComment, CodeLibraryConstant, CodeGlobal, CodeMember,
         CodeChannelR, CodeChannelG, CodeChannelB, CodeChannelA, CodeLoopIndex1, CodeLoopIndex2, CodeLoopIndex3, CodeErrorLine, CodeWarningLine,
+        CodeUsage, CodeWriteUsage,
 
         /// <summary>The debug views' colours (<see cref="DebugPalette"/>), the same under every theme.</summary>
         DebugPanel, DebugPanelBorder, DebugTitle, DebugHeader, DebugText, DebugTextDim, DebugSelection, DebugWarning, DebugFpsGreen, DebugFpsYellow, DebugFpsOrange, DebugFpsRed, DebugControl, DebugControlText, DebugButtonFill, DebugButtonBorder, DebugContainerFill, DebugContainerBorder, DebugSelectedFill, DebugSelectedBorder, DebugHoveredFill, DebugHoveredBorder, DebugPin, DebugPinOutline, DebugPlayerHitbox, DebugBlockHitbox, DebugSpikeHitbox, DebugNoteReach, DebugHitboxFill,
@@ -193,7 +194,7 @@ public static class UiPaint
         Slot.EdgeSubtle => t.EdgeSubtle,
         Slot.GridLine => t.GridLine,
         Slot.Field => t.Field,
-        >= Slot.CodeBackground and <= Slot.CodeWarningLine => t.Code.InOrder()[slot - Slot.CodeBackground],
+        >= Slot.CodeBackground and <= Slot.CodeWriteUsage => t.Code.InOrder()[slot - Slot.CodeBackground],
         >= Slot.DebugPanel and <= Slot.DebugHitboxFill => DebugColours.InOrder[slot - Slot.DebugPanel],
         >= Slot.CategoryTone0 => t.CategoryTone(slot - Slot.CategoryTone0).Fill,
         _ => t.Category(slot - Slot.Category0),

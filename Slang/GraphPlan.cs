@@ -54,7 +54,7 @@ public enum NodeScope
 /// <param name="Shared">Whether it is the frame's (<c>[Shared]</c>), one for every graph declaring it, the screen's size.</param>
 /// <param name="View">Whether the host draws it (<c>[View]</c>) from the canvas subtree the material names, before the graph runs.</param>
 public readonly record struct PlannedImage(string Name, string Format, System.Numerics.Vector4 Clear, ImageLife Life, int Source, ImageSize Size, bool Material,
-    bool Shared, bool View = false, bool Depth = false, ImageKind Kind = ImageKind.Texture2D, int DepthOrLayers = 1, int Mips = 1);
+    bool Shared, bool View = false, bool Depth = false, ImageKind Kind = ImageKind.Texture2D, int DepthOrLayers = 1, int Mips = 1, bool Stencil = false);
 
 /// <summary>One node of a lowered graph: what it does, where it runs, and for a schedule's node the call it came from.</summary>
 /// <param name="Fills">
@@ -108,7 +108,7 @@ public sealed class GraphPlan
             for (int k = 0; k < build.Shape.Images.Count; k++)
             {
                 BuildImage image = build.Shape.Images[k];
-                yield return new PlannedImage(image.Name, image.Format, image.ClearTexel, image.Life, image.Source, image.Size, build.MaterialImages[k], image.Shared, image.View, image.Depth, image.Kind, image.DepthOrLayers, image.Mips);
+                yield return new PlannedImage(image.Name, image.Format, image.ClearTexel, image.Life, image.Source, image.Size, build.MaterialImages[k], image.Shared, image.View, image.Depth, image.Kind, image.DepthOrLayers, image.Mips, image.Stencil);
             }
     }
 

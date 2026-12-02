@@ -8,7 +8,7 @@ namespace Xanadu.Logic.Animator;
 public static class AnimatorPaths
 {
     /// <summary>The package the animator opens.</summary>
-    public const string DefaultPackage = "Tools/Animator/Animations/Characters/contact.xif";
+    public const string DefaultPackage = "Tools/Animator/Animations/Characters/starter.xif";
 
     /// <summary>Folder swept for art.</summary>
     public const string Assets = "Tools/Animator/Assets";

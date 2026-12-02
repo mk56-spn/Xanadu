@@ -3,8 +3,11 @@ using System.Text.RegularExpressions;
 
 namespace Xanadu.Slang;
 
-/// <summary>One complaint from Slang: where (1-based; line 0 when it isn't in the author's code) and what.</summary>
-public readonly record struct SlangProblem(int Line, int Column, string Message, bool Warning, SlangRule Rule = SlangRule.None);
+/// <summary>
+/// One complaint from Slang: where (1-based; line 0 when it isn't in the author's code) and what; <see cref="Subject"/> names
+/// what it is about when its fix needs the name (the shape XS005 sees worked out twice).
+/// </summary>
+public readonly record struct SlangProblem(int Line, int Column, string Message, bool Warning, SlangRule Rule = SlangRule.None, string? Subject = null);
 
 /// <summary>
 /// Reads Slang's diagnostics for code compiled under a <c>#line 1 "label"</c>

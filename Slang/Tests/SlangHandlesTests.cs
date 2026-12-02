@@ -105,11 +105,12 @@ public sealed class SlangHandlesTests
     {
         ShapeChain chain = Find("Circle(size * 2).moved(at)", name => name switch { "size" => [10f], "at" => [5f, 6f], _ => null })[0];
         Assert.That(chain.Arguments[0].Value, Is.EqualTo(new[] { 20f }));
-        Assert.That(chain.Arguments[0].Writable, Is.False);
+        Assert.That(chain.Arguments[0].Writable, Is.True);
+        Assert.That(chain.Arguments[0].Target?.Uniform, Is.EqualTo("size"));
         Assert.That(chain.Steps[0].Arguments[0].Uniform, Is.EqualTo("at"));
         ChainHandles handles = Handles(chain);
         Assert.That(handles.Origin, Is.EqualTo(new Vector2(5, 6)));
-        Assert.That(handles.Handles.Select(handle => handle.Kind), Does.Not.Contain(HandleKind.Radius));
+        Assert.That(handles.Handles.Select(handle => handle.Kind), Does.Contain(HandleKind.Radius));
     }
 
     [Test]

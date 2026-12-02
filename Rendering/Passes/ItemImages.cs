@@ -253,10 +253,13 @@ internal sealed class ItemImages(GraphicsDevice device, FrameTargets targets, Ma
     {
         if (image.Depth)
         {
-            TextureUsageFlags depthUsage = TextureUsageFlags.DepthStencilTarget | TextureUsageFlags.Sampler;
+            TextureFormat depthFormat = image.Stencil ? device.SupportedDepthStencilFormat : image.Format;
+            TextureUsageFlags depthUsage = image.Stencil
+                ? TextureUsageFlags.DepthStencilTarget
+                : TextureUsageFlags.DepthStencilTarget | TextureUsageFlags.Sampler;
             return image.Kind == ImageKind.Texture2DArray
-                ? Texture.Create2DArray(device, $"graph {image.Name}", width, height, (uint)image.DepthOrLayers, image.Format, depthUsage, mips)
-                : Texture.Create2D(device, $"graph {image.Name}", width, height, image.Format, depthUsage, mips);
+                ? Texture.Create2DArray(device, $"graph {image.Name}", width, height, (uint)image.DepthOrLayers, depthFormat, depthUsage, mips)
+                : Texture.Create2D(device, $"graph {image.Name}", width, height, depthFormat, depthUsage, mips);
         }
 
         TextureUsageFlags usage = TextureUsageFlags.ComputeStorageRead | TextureUsageFlags.ComputeStorageWrite | TextureUsageFlags.GraphicsStorageRead;
@@ -285,10 +288,11 @@ internal sealed class ItemImages(GraphicsDevice device, FrameTargets targets, Ma
             {
                 Texture = texture.Handle,
                 ClearDepth = value.X,
+                ClearStencil = 0,
                 LoadOp = LoadOp.Clear,
                 StoreOp = StoreOp.Store,
-                StencilLoadOp = LoadOp.DontCare,
-                StencilStoreOp = StoreOp.DontCare,
+                StencilLoadOp = image.Stencil ? LoadOp.Clear : LoadOp.DontCare,
+                StencilStoreOp = image.Stencil ? StoreOp.Store : StoreOp.DontCare,
                 Cycle = cycle,
             }));
             return;
