@@ -1,7 +1,7 @@
 // The visibility buffer (xanadu.vis) on the GPU world: two geometry kinds by two materials, every
 // pair on screen. A Slab is a box and a Leaf a card swaying in the wind, cut to a leaf's shape
 // where it is drawn (its `covers`); Stone and Paint are the materials, any tag. The kinds' mesh
-// draws write only depth and ids; each material is a pass over the pixels showing it, rebuilding
+// draws write only depth and ids; each material is a pass over the tiles showing it, rebuilding
 // the triangle there from the kind's own corners. Nothing rides from raster to material but the id.
 import xanadu;
 
@@ -102,10 +102,13 @@ struct Leaf : IGeometry
 };
 
 export struct Geometries : IGeometries = vis.Kinds<Slab, Leaf>;
+export struct Materials : IMaterials = vis.Tags<Stone, Paint>;
 
 [Size(MOST)] Clusters clusters;
 [Size(MOST)] Drawn<Slab> slabs;
 [Size(MOST)] Drawn<Leaf> leaves;
+[Size(32400)] TileLists tiles;            // 8 x 8 tiles of a 1920 x 1080 box, each material's
+[Size(2)] Commands work;                   // a material pass a command, over its tiles
 
 [Clear(1e30)] Image<float> depth;
 Image<uint> ids;
@@ -133,7 +136,7 @@ void make(uint i)
         s.size = float3(900, 20, 900);
         world.set(e, s);
         world.tag<Slab>(e);
-        world.tag<Stone>(e);
+        world.material<Stone>(e);
         return;
     }
 
@@ -148,7 +151,7 @@ void make(uint i)
         world.set(e, Spin(0.3 + e.random(2)));
         world.set(e, Hue(float4(colours.oklch(0.7, 0.15, e.random(4)).rgb, 1)));
         world.tag<Slab>(e);
-        if (i % 2 == 0) world.tag<Stone>(e); else world.tag<Paint>(e);
+        if (i % 2 == 0) world.material<Stone>(e); else world.material<Paint>(e);
         return;
     }
 
@@ -159,7 +162,7 @@ void make(uint i)
     world.set(e, s);
     world.set(e, Hue(float4(colours.oklch(0.62, 0.17, 0.36 + e.random(8) * 0.08).rgb, 1)));
     world.tag<Leaf>(e);
-    if (i % 5 == 0) world.tag<Stone>(e); else world.tag<Paint>(e);
+    if (i % 5 == 0) world.material<Stone>(e); else world.material<Paint>(e);
 }
 
 [System(Init, 1, over: 1)]
@@ -182,44 +185,62 @@ IdTexels leafSeen(ItemInput i) => leaves.seen(i, clusters);
 [Pixels]
 void sky(ItemInput i, Canvas canvas) { shown[group.pixel] = float4(lerp(float3(0.05, 0.07, 0.12), float3(0.16, 0.15, 0.2), i.uv.y), 1); }
 
+/// Which tiles each material shows in.
+[Pixels]
+void classified(ItemInput i, Canvas canvas) { tiles.classify(seen(), clusters); }
+
 /// Stone: grey, checkered by its uv, whichever kind it is on.
 [Pixels]
 void stone(ItemInput i, Canvas canvas)
 {
+    TilePixel t = tiles.pixel<Stone>(canvas);
+    if (!t.inside)
+        return;
     Camera camera = eye(canvas.size);
-    Seen s = seen().at(group.pixel, camera, canvas);
+    Seen s = seen().at(t.pixel, camera, t.centred);
     VisPoint p = s.on<Stone>(clusters);
     if (!p.found)
         return;
     float check = Checker(0.25).filled(p.uv - 0.5, 0.01);
     colour c = colour(lerp(float3(0.42, 0.42, 0.45), float3(0.6, 0.59, 0.56), check), 1);
-    shown[group.pixel] = Lighting().deferred(s, Surface(p.normal, c), camera, Unshadowed());
+    shown[t.pixel] = Lighting().deferred(s, Surface(p.normal, c), camera, Unshadowed());
 }
 
 /// Paint: the entity's own Hue, glossy.
 [Pixels]
 void paint(ItemInput i, Canvas canvas)
 {
+    TilePixel t = tiles.pixel<Paint>(canvas);
+    if (!t.inside)
+        return;
     Camera camera = eye(canvas.size);
-    Seen s = seen().at(group.pixel, camera, canvas);
+    Seen s = seen().at(t.pixel, camera, t.centred);
     VisPoint p = s.on<Paint>(clusters);
     if (!p.found)
         return;
     Hue h = world.get<Hue>(p.entity);
-    shown[group.pixel] = Lighting().deferred(s, Surface(p.normal, Material(colour(h.rgba.rgb, 1), 60)), camera, Unshadowed());
+    shown[t.pixel] = Lighting().deferred(s, Surface(p.normal, Material(colour(h.rgba.rgb, 1), 60)), camera, Unshadowed());
 }
 
-void graph()
+/// Each frame, once the world has moved: every kind's entities into the frame's clusters.
+[System(Geometry)]
+void listing()
 {
     clusters.cleared();
     slabs.emptied();
     leaves.emptied();
     slabs.listed(world, clusters);
     leaves.listed(world, clusters);
+}
+
+void graph()
+{
     slabDrawn(depth, ids);
     leafDrawn(depth, ids);
     sky();
-    stone();
-    paint();
+    tiles.unclassified();
+    classified();
+    tiles.queued(work);
+    work.run(stone, paint);
     present(shown);
 }

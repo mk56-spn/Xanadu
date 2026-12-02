@@ -421,10 +421,22 @@ Slice 1 is built: `xanadu.vis` (library) and `Lab/vis` (2 geometry kinds × 2 ma
 - **Materials are `[Pixels]` passes** over the whole image: `VisPoint p = seen().at(…).on<Stone>(clusters);` rebuilds
   the triangle through `Geometries` and meets the pixel's ray with it (`crossing`, shared with `Seen.onMesh`).
 
-Not yet, in the order they'd come:
+Slice 2, same day:
 
-1. **Tile classify.** Needs an indirect `[Pixels]` (or draw) over a tile list, which the graph lacks; today every
-   material pass walks every pixel and returns early.
-2. **Exactly one material tag**, checked. Nothing stops an entity carrying both or neither.
-3. **Listing in the Geometry group** instead of `graph()` (`listed` is a library pass today, generic over the kind).
-4. **Init after a hot reload** spawns the lab's entities again (the world outlives the stack).
+- **Tile classify, with no graph change.** `TileLists` (block) holds each material's 8 × 8 tiles. A `[Pixels]` pass calls
+  `tiles.classify(seen(), clusters)`: a tile's threads OR their entity's material slot in groupshared, then append the
+  tile once per material. `tiles.queued(work)` writes one `Commands` entry a material, sized to its tile count, and
+  `work.run(stone, paint)` runs the material passes as GPU-picked `[Pixels]`: a workgroup per tile, the pixel from
+  `tiles.pixel<Stone>(canvas)`.
+- **Materials are a link-time list too:** `export struct Materials : IMaterials = vis.Tags<Stone, Paint>;`. A
+  material finds its own slot by comparing tag stamp columns (`List` is a pointer), so nothing is numbered by hand.
+- **Exactly one material, by construction:** `world.material<Stone>(e)` takes the stack's other materials off as it
+  gives Stone. `world.tag` still adds beside them; an entity with none is drawn but shown by no material.
+- **Listing runs in the Geometry group:** a schedule system, `[System(Geometry)] void listing() { … }`.
+
+Left:
+
+1. **Init after a hot reload** spawns the lab's entities again (the world outlives the stack): Phase 1's "free a
+   closed stack's entities".
+2. A material pass still reads `canvas.size` for the box; a box over 1920 × 1080 needs a bigger `TileLists`.
+3. Then Phase 3: world onto it.

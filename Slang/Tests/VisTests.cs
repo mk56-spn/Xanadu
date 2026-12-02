@@ -19,6 +19,6 @@ public sealed class VisTests
 
         string[] passes = [.. compiled.Build!.Passes.Select(p => p.Name)];
         Assert.That(passes, Does.Contain("slabDrawn").And.Contain("leafDrawn").And.Contain("stone").And.Contain("paint"));
-        Assert.That(passes, Does.Contain("slabs.listed").And.Contain("leaves.listed"));
+        Assert.That(passes, Does.Contain("slabs.listed").And.Contain("leaves.listed").And.Contain("classified").And.Contain("tiles.queued"));
     }
 }

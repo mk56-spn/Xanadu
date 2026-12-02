@@ -14,9 +14,15 @@
 //     };
 //     [Tag] struct Stone {};                         // a material: any tag
 //     export struct Geometries : IGeometries = vis.Kinds<Slab, Leaf>;   // every kind this stack draws
+//     export struct Materials : IMaterials = vis.Tags<Stone, Paint>;    // every material, in run order
 //
 //     [Size(4096)] Clusters clusters;                // the frame's clusters: (entity, meshlet)
 //     [Size(4096)] Drawn<Slab> slabs;               // the ones a kind draws
+//     [Size(32400)] TileLists tiles;                 // each material's 8 x 8 tiles
+//     [Size(2)] Commands work;                       // a material pass a command
+//
+//     [System(Geometry)]
+//     void listing() { clusters.cleared(); slabs.emptied(); slabs.listed(world, clusters); }
 //
 //     [MeshDraw(shade: slabSeen, counts: slabCounts, copies: slabs)]
 //     MeshPart slabDrawn(MeshPart m) => slabs.drawn(m, clusters, eye(m.corner.rest.size));
@@ -24,22 +30,27 @@
 //     IdTexels slabSeen(ItemInput i) => slabs.seen(i, clusters);
 //
 //     [Pixels]
-//     void stone(ItemInput i, Canvas canvas)         // a material: the pixels showing a Stone
+//     void classified(ItemInput i, Canvas canvas) { tiles.classify(seen(), clusters); }
+//
+//     [Pixels]
+//     void stone(ItemInput i, Canvas canvas)         // a material: run over its tiles
 //     {
-//         Seen s = seen().at(group.pixel, camera, canvas);
+//         TilePixel t = tiles.pixel<Stone>(canvas);
+//         if (!t.inside) return;
+//         Seen s = seen().at(t.pixel, camera, t.centred);
 //         VisPoint p = s.on<Stone>(clusters);
 //         if (!p.found) return;
-//         shown[group.pixel] = …p.normal, p.uv, world.get<…>(p.entity)…;
+//         shown[t.pixel] = …p.normal, p.uv, world.get<…>(p.entity)…;
 //     }
 //
 //     void graph()
 //     {
-//         clusters.cleared(); slabs.emptied();
-//         slabs.listed(world, clusters);             // the kind's entities into clusters
 //         slabDrawn(depth, ids);
-//         stone();
+//         tiles.unclassified(); classified(); tiles.queued(work);
+//         work.run(stone, paint);
 //     }
 //
+// An entity takes its material through world.material<Stone>(e), which takes the others off: exactly one.
 // An id is the cluster and its triangle (makers.cluster), so a material gets the entity, its
 // meshlet and the triangle back, and asks the entity's kind for the triangle's corners again:
 // nothing rides from the raster to the material but those numbers.
@@ -94,8 +105,43 @@ public static const uint NONE = 0xFFFFFFFFu;
 
 uint picked(uint kind, bool holds, uint i) => kind == NONE && holds ? i : kind;
 
+void unstamped(List<uint> stamps, Entity e)
+{
+    if (stamps[e.index] == e.generation)
+        stamps[e.index] = 0;
+}
+
 /// The stack's kinds, as it exports them.
 public extern struct Geometries : IGeometries;
+
+/// The most materials a stack has: the passes one Commands run picks between.
+public static const uint MATERIALS = 8;
+
+/// Every material a stack has, told apart by number (its slot): what `Materials` is.
+public interface IMaterials
+{
+    /// How many there are, at most MATERIALS.
+    static uint count();
+
+    /// e's material: the slot of the first it carries, or NONE.
+    static uint slotOf(Entity e);
+
+    /// Material M's slot, or NONE when it is not in the list.
+    static uint slot<M : ITag>();
+
+    /// Gives e material M and takes every other off: world.material<M>(e).
+    static void only<M : ITag>(Entity e);
+};
+
+/// The stack's materials, as it exports them.
+public extern struct Materials : IMaterials;
+
+public extension World
+{
+    /// Gives e material M, taking off whichever of the stack's other materials it had: an entity shows exactly one.
+    /// (world.tag<M> would add M beside them; a drawn entity with none shows nothing.)
+    public void material<M : ITag>(Entity e) => Materials.only<M>(e);
+}
 
 /// One meshlet of one entity, drawn this frame: a mesh workgroup, and what an id names.
 public struct Cluster
@@ -188,6 +234,68 @@ public struct VisPoint
     }
 };
 
+/// A pixel a material pass run over its tiles looks after (TileLists.pixel): where, from the box's middle too, and whether
+/// it is on the box at all (an edge tile runs past it).
+public struct TilePixel
+{
+    public uint2 pixel;
+    public float2 centred;
+    public bool inside;
+};
+
+/// The frame's 8 × 8 tiles each material shows in: [Size(n)] TileLists tiles;, n the most tiles a material can have (a box's
+/// tiles: 32400 at 1920 × 1080). A [Pixels] pass classifies (`tiles.classify(seen(), clusters)`), `tiles.queued(work)`
+/// writes a command a material, and `work.run(stone, paint, …)` runs each material over its own tiles, in Materials'
+/// order.
+[Block(n)]
+public struct TileLists
+{
+    public uint n;
+    [Size(8)] List<uint> counts;              // a material's tiles (may pass n; only n are kept)
+    [Size(8 * n)] List<uint> list;            // material s's tiles from s × n, each x | y << 16
+
+    /// Material s's tiles this frame.
+    public uint count(uint s) => min(counts[s], n);
+
+    /// In a [Pixels] pass over the box (8 × 8 tiles): this tile onto the list of every material a pixel in it shows.
+    public void classify(Visibility v, Clusters all)
+    {
+        if (group.index == 0)
+            shownHere = 0;
+        GroupMemoryBarrierWithGroupSync();
+        uint id = v.ids[group.pixel];
+        if (v.depth[group.pixel] < Visibility.EMPTY * 0.5 && (id >> 30) == makers.CLUSTER)
+        {
+            uint slot = Materials.slotOf(all.at(makers.index(id) >> 7).entity);
+            if (slot < MATERIALS)
+                InterlockedOr(shownHere, 1u << slot);
+        }
+        GroupMemoryBarrierWithGroupSync();
+        uint s = group.index;
+        if (s < MATERIALS && (shownHere >> s & 1u) != 0)
+        {
+            uint at;
+            InterlockedAdd(counts[s], 1, at);
+            if (at < n)
+                list[s * n + at] = group.place.x | group.place.y << 16;
+        }
+    }
+
+    /// In a material M's pass, run by `work.run(…)` over its tiles: the pixel under this thread.
+    public TilePixel pixel<M : ITag>(Canvas canvas)
+    {
+        uint packed = list[Materials.slot<M>() * n + group.place.x];
+        TilePixel t;
+        t.pixel = uint2(packed & 0xFFFFu, packed >> 16) * 8 + group.thread;
+        t.centred = float2(t.pixel) + 0.5 - canvas.size * 0.5;
+        t.inside = all(float2(t.pixel) < canvas.size);
+        return t;
+    }
+};
+
+/// One tile's materials, as its threads find them.
+groupshared uint shownHere;
+
 public extension Seen
 {
     /// Where on an entity tagged M this pixel is, the triangle rebuilt from its kind's corners and met by the pixel's
@@ -247,6 +355,54 @@ public namespace vis
             return tri;
         }
     };
+
+    /// The materials a stack has, in order: `export struct Materials : IMaterials = vis.Tags<Stone, Paint>;`.
+    public struct Tags<each M : ITag> : IMaterials
+    {
+        public static uint count() { return countof(M); }
+
+        public static uint slotOf(Entity e)
+        {
+            uint slot = NONE;
+            uint i = 0;
+            expand (slot = picked(slot, (each M).stamps()[e.index] == e.generation, i++));
+            return slot;
+        }
+
+        public static uint slot<T : ITag>()
+        {
+            uint slot = NONE;
+            uint i = 0;
+            expand (slot = picked(slot, T.stamps() == (each M).stamps(), i++));
+            return slot;
+        }
+
+        public static void only<T : ITag>(Entity e)
+        {
+            if (e.isNone)
+                return;
+            expand (unstamped((each M).stamps(), e));
+            T.stamps()[e.index] = e.generation;
+        }
+    };
+
+    /// Each frame, before classifying: every material's tiles gone.
+    [Pass(1, over: 1)]
+    public void unclassified(uint i, TileLists t)
+    {
+        for (uint s = 0; s < MATERIALS; s++)
+            t.counts[s] = 0;
+    }
+
+    /// After classifying: a command a material, its pass (its slot in `run`'s list) over its tiles.
+    [Pass(1, over: 1)]
+    public void queued(uint i, TileLists t, Commands work)
+    {
+        uint n = Materials.count();
+        for (uint s = 0; s < n; s++)
+            work.set(s, s, uint3(t.count(s), 1, 1));
+        work.use(n);
+    }
 
     /// Each frame, before listing: every cluster gone.
     [Pass(1, over: 1)]

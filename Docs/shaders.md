@@ -1970,17 +1970,37 @@ MeshPart slabDrawn(MeshPart m) => slabs.drawn(m, clusters, eye(m.corner.rest.siz
 uint2 slabCounts() => slabs.counts(clusters);
 IdTexels slabSeen(ItemInput i) => slabs.seen(i, clusters);
 
+export struct Materials : IMaterials = vis.Tags<Stone, Paint>;   // every material, in run order
+[Size(32400)] TileLists tiles;                        // each material's 8 x 8 tiles (32400 cover 1920 x 1080)
+[Size(2)] Commands work;
+
+[System(Geometry)]                                    // each frame, once the world has moved
+void listing() { clusters.cleared(); slabs.emptied(); slabs.listed(world, clusters); }
+
 [Pixels]
-void stone(ItemInput i, Canvas canvas)
+void classified(ItemInput i, Canvas canvas) { tiles.classify(seen(), clusters); }
+
+[Pixels]
+void stone(ItemInput i, Canvas canvas)                // run over Stone's tiles only
 {
-    Seen s = seen().at(group.pixel, camera, canvas);
-    VisPoint p = s.on<Stone>(clusters);                // not found: another material's pixel, or none
+    TilePixel t = tiles.pixel<Stone>(canvas);
+    if (!t.inside) return;
+    Seen s = seen().at(t.pixel, camera, t.centred);
+    VisPoint p = s.on<Stone>(clusters);                // not found: another material's pixel in the tile, or none
     if (!p.found) return;
-    shown[group.pixel] = … p.position, p.normal, p.uv, world.get<Hue>(p.entity) …;
+    shown[t.pixel] = … p.position, p.normal, p.uv, world.get<Hue>(p.entity) …;
 }
 
-void graph() { clusters.cleared(); slabs.emptied(); slabs.listed(world, clusters); slabDrawn(depth, ids); stone(); }
+void graph()
+{
+    slabDrawn(depth, ids);
+    tiles.unclassified(); classified(); tiles.queued(work);
+    work.run(stone, paint);                           // the GPU sizes each to its tiles
+}
 ```
+
+Give an entity its material with `world.material<Stone>(e)`: it takes the stack's other materials off, so the entity
+shows exactly one. `world.tag<Stone>` would add Stone beside them.
 
 Because the corners are asked for twice, `corner` must give the same answer both times: read the entity, `time`
 and the world, never anything the raster alone knows.
