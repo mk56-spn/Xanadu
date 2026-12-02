@@ -112,7 +112,7 @@ internal static partial class SlangAttributes
     {
         // Xanadu graph & resource attributes
         ["Size"] = ("n | w, h",
-            "Sets a resource's capacity: [Size(n)] gives a List<T>, Lives<T>, or library block n elements (kept across frames); [Size(w, h)] gives an Image<T> a fixed size of w × h texels (1 to 8192 each way)."),
+            "Sets a resource's capacity: [Size(n)] gives a List<T> or library block n elements (kept across frames); [Size(w, h)] gives an Image<T> a fixed size of w × h texels (1 to 8192 each way)."),
         ["Scale"] = ("s",
             "Sizes an Image<T> as a multiple s (0 < s ≤ 4) of the item's box, rounded up — e.g. [Scale(0.5)] for a half-resolution pass."),
         ["Clear"] = ("value",
@@ -146,7 +146,7 @@ internal static partial class SlangAttributes
         ["Pixels"] = ("w = 8, h = 8, over: image",
             "Declares a pixel compute pass running in w × h tiles over the item's box (or over a declared image's texels with over: image)."),
         ["Each"] = ("list",
-            "Shorthand for a [Pass] or [Draw] that runs once per element of a [Size(n)] List<T> or Lives<T> (automatically skipping dead Lives). The list name may be omitted if only one list holds the parameter's type."),
+            "Shorthand for a [Pass] or [Draw] that runs once per element of a [Size(n)] List<T>. The list name may be omitted if only one list holds the parameter's type."),
         ["Draw"] = ("shade: fn, blend: ..., copies: ..., grid: ...",
             "Declares a graphics draw step in a graph, pairing a vertex/deform function with its fragment shader (shade:), optional blending, instancing (copies:), and mesh subdivision (grid:)."),
         ["MeshDraw"] = ("verts, tris, shade: fn, ...",

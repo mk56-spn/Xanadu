@@ -5,37 +5,67 @@ static const float LIFE = 2.0;                  // seconds
 
 static const float2 EMITTER = float2(0, 100);  // where they are born
 
+// A spark is an entity of the world, which every stack shares: this is what one carries.
+[Component]
 struct Spark
 {
     float2 position;    // pixels from the middle, y down
     float2 velocity;    // pixels a second
+    float age;          // seconds since its birth
+    float life;         // seconds it lives
 
-    // A new spark, and how long it lasts. b.random(n) is new every life, so no two
-    // lives are alike.
-    static Spark born(inout Birth b)
-    {
-        Spark s;
-        s.position = EMITTER;
-        s.velocity = float2(b.random(1) * 140 - 70, -180 - 80 * b.random(2));
-        b.lasts = LIFE * (0.6 + 0.4 * b.random(3));
-        return s;
-    }
+    // 0 at birth, 1 at death.
+    float lived() { return saturate(age / life); }
 };
 
-// COUNT places that live, die and are born again for ever.
-[Size(COUNT)] Lives<Spark> sparks;
+// How many are born this frame (about COUNT alive at once), and the living, for the draw.
+Stored<Births> births;
+[Size(COUNT)] Gathered<Entity> living;
 
-[Each]
-void move(inout Spark s)
+// One thread, first thing each frame: this frame's births, and nobody listed yet.
+[System(Sim, 1, over: 1)]
+void plan(uint i)
 {
-    s.velocity.y += 220 * dt;
-    s.position += s.velocity * dt;
+    births.step(COUNT / LIFE, COUNT);
+    living.clear();
 }
 
-[Draw(each: sparks, shade: look)]
-ItemVertex speck(Spark s, Life life, ItemVertex v)
+// Each birth a new spark, live from the end of Sim. e.random(n) is new every life, so no two
+// lives are alike.
+[System(Sim, over: COUNT)]
+void bear(uint i)
 {
-    float lived = life.lived;               // 0 at birth, 1 at death
+    if (i >= births.due)
+        return;
+    Entity e = world.spawn();
+    Spark s;
+    s.position = EMITTER;
+    s.velocity = float2(e.random(1) * 140 - 70, -180 - 80 * e.random(2));
+    s.life = LIFE * (0.6 + 0.4 * e.random(3));
+    s.age = 0;
+    world.set(e, s);
+}
+
+// Every spark, every frame: a frame older, gone at the end of its life, else moved and listed.
+[System(Sim)]
+void move(Entity e, inout Spark s)
+{
+    s.age += dt;
+    if (s.age >= s.life)
+    {
+        world.despawn(e);
+        return;
+    }
+    s.velocity.y += 220 * dt;
+    s.position += s.velocity * dt;
+    living.add(e);
+}
+
+[Draw(shade: look, copies: living)]
+ItemVertex speck(ItemVertex v)
+{
+    Spark s = world.get<Spark>(living[copy]);
+    float lived = s.lived();               // 0 at birth, 1 at death
     float2 offset = (v.uv - 0.5) * 8;
     v.position = v.rest.position + s.position + offset * (1 - lived);
     v.local = offset;
@@ -47,6 +77,5 @@ float4 look(ItemInput i) { return float4(i.colour.rgb, i.colour.a * Circle(4).fi
 
 void graph()
 {
-    move();
     speck(frame);
 }

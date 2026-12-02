@@ -17,7 +17,7 @@ namespace Xanadu.Slang;
 /// <c>CORNERS</c> and <c>TRIANGLES</c>, and each thread takes its corner and triangle (<c>MeshPart.shaped</c>). One
 /// handing back <c>MeshPart</c> takes <c>MeshPart m</c> and places corners itself.</item>
 /// <item><c>each: grid(w, h)</c> draws a copy for every cell (<c>Cell c</c>); <c>each: list</c> one for every thing of a
-/// <c>[Size(n)] List</c> or <c>Lives</c> (the thing, and a <c>Life</c>), the dead dropped before the mesh stage.</item>
+/// <c>[Size(n)] List</c> (the thing).</item>
 /// <item><c>count: f</c> asks <c>uint f(…)</c>, taking the same parameters, how many of a copy to draw (0 drops it):
 /// a task stage. <c>uint nth</c> says which of them this is; any other <c>uint</c> is the copy's number.</item>
 /// </list>
@@ -42,7 +42,7 @@ public static partial class BuildMeshEach
     [GeneratedRegex(@"^(?:(?<space>\w+)\.)?(?<shape>\w+)(?:\s*<\s*(?<n>[^<>]+?)\s*>)?$")]
     private static partial Regex ShapeType();
 
-    private enum Mode { Part, Cell, Life, Nth, Place, Thing }
+    private enum Mode { Part, Cell, Nth, Place, Thing }
 
     private sealed record Param(Mode Mode, string Type, string Name);
 
@@ -126,28 +126,22 @@ public static partial class BuildMeshEach
             throw new BuildProblem(at, $"{name}'s count: is its task stage: it takes no task: as well.");
 
         Param[] parameters = Read(name, match.Groups["params"].Value, at, part: type == "MeshPart");
-        BuildEach.Things? thing = null;
         Over? over = null;
         if (each is not null)
         {
             Match grid = Grid().Match(each);
             Param? held = parameters.FirstOrDefault(p => p.Mode == Mode.Thing);
             over = grid.Success ? new Over(grid.Groups["w"].Value.Trim(), grid.Groups["h"].Value.Trim(), null)
-                : new Over(null, null, thing = BuildEach.OverOf(name, held?.Type ?? "", each, lists, at));
+                : new Over(null, null, BuildEach.OverOf(name, held?.Type ?? "", each, lists, at));
         }
 
         Check(name, parameters, over, at);
         var code = new StringBuilder();
         string? task = named.Find(n => n.Key == "task").Value;
-        if (count is not null || thing is { Lives: true })
+        if (count is not null)
         {
             task = $"{name}_count";
             code.Append($"uint {task}()\n{{\n");
-            if (thing is { Lives: true })
-                code.Append($"    if (!{thing.Name}_lives[copy].alive) return 0;\n");
-            if (count is null)
-                code.Append("    return 1;\n}\n\n");
-            else
             {
                 Match asked = Regex.Match(source, $@"\buint\s+{count}\s*\((?<params>[^)]*)\)");
                 if (!asked.Success)
@@ -189,13 +183,12 @@ public static partial class BuildMeshEach
         {
             Match parameter = Parameter().Match(one);
             if (!parameter.Success)
-                throw new BuildProblem(at, $"{name}'s parameter '{one.Trim()}' isn't what a mesh draw hands on: Cell, a list's thing, Life, uint nth, uint or MeshPart.");
+                throw new BuildProblem(at, $"{name}'s parameter '{one.Trim()}' isn't what a mesh draw hands on: Cell, a list's thing, uint nth, uint or MeshPart.");
             string type = parameter.Groups["type"].Value, called = parameter.Groups["name"].Value;
             parameters.Add(new Param(type switch
             {
                 "MeshPart" when part => Mode.Part,
                 "Cell" => Mode.Cell,
-                "Life" => Mode.Life,
                 "uint" => called == "nth" ? Mode.Nth : Mode.Place,
                 _ => Mode.Thing,
             }, type, called));
@@ -206,15 +199,13 @@ public static partial class BuildMeshEach
         return [.. parameters];
     }
 
-    /// <summary>Each parameter has what it reads: a Cell a grid, a thing or Life a list.</summary>
+    /// <summary>Each parameter has what it reads: a Cell a grid, a thing a list.</summary>
     private static void Check(string name, Param[] parameters, Over? over, int at)
     {
         if (parameters.Any(p => p.Mode == Mode.Cell) && over is not { List: null })
             throw new BuildProblem(at, $"{name} takes a Cell: lay a grid over the box with each: grid(across, down).");
         if (parameters.FirstOrDefault(p => p.Mode == Mode.Thing) is { } thing && over?.List?.Type != thing.Type)
             throw new BuildProblem(at, $"{name} takes a {thing.Type}: draw it once for each of a list holding them, each: list.");
-        if (parameters.Any(p => p.Mode == Mode.Life) && over?.List is not { Lives: true })
-            throw new BuildProblem(at, $"{name} reads a Life, which only a Lives keeps: each: one.");
     }
 
     private static string Arguments(Param[] parameters, Over? over, string? part) =>
@@ -222,7 +213,6 @@ public static partial class BuildMeshEach
         {
             Mode.Part => part!,
             Mode.Cell => $"Cell(copy, uint2({over!.Width}, {over.Height}), boxSize)",
-            Mode.Life => $"{over!.List!.Name}_lives[copy]",
             Mode.Nth => "launch",
             Mode.Place => "copy",
             _ => $"{over!.List!.Items}[copy]",

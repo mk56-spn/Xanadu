@@ -104,6 +104,20 @@ public sealed class WorldTests
     }
 
     [Test]
+    public void AGroupGraphCallsRunsThere()
+    {
+        string lowered = Lowered("""
+            [Group] struct Late {};
+            [System] void move(Speed s, inout Spot p) { }
+            [System(Late)] void glow(Spot p) { }
+            [Pass(over: 4)] void build(uint i) { }
+            void graph() { build(); Late(); }
+            """);
+
+        Assert.That(Schedule(lowered), Does.Contain("move(); world.flush(); world.flushed(); world.gathered();  build(); glow(); world.flush();"));
+    }
+
+    [Test]
     public void ASystemNamesComponents()
     {
         var problem = Assert.Throws<BuildProblem>(() => Lowered("""

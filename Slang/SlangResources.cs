@@ -12,9 +12,9 @@ namespace Xanadu.Slang;
 internal static partial class SlangResources
 {
     /// <summary>The generic types a resource is made with.</summary>
-    public static readonly string[] Kinds = ["List", "Image", "Stored", "Lives", "Gathered"];
+    public static readonly string[] Kinds = ["List", "Image", "Stored", "Gathered"];
 
-    [GeneratedRegex(@"\b((?:List|Image|Stored|Lives|Gathered)\s*<[^<>;]*>)\s+([A-Za-z_]\w*)\s*[;=]")]
+    [GeneratedRegex(@"\b((?:List|Image|Stored|Gathered)\s*<[^<>;]*>)\s+([A-Za-z_]\w*)\s*[;=]")]
     private static partial Regex Generic();
 
     [GeneratedRegex(@"\[\s*Size\s*\([^\]]*\)\s*\]\s*([A-Z]\w*)\s+([A-Za-z_]\w*)\s*;")]

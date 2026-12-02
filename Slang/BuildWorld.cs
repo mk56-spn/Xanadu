@@ -22,7 +22,8 @@ namespace Xanadu.Slang;
 /// entity (births, a frame's plan).</item>
 /// <item>The groups are the library's (<c>[Group]</c> in xanadu.world), then the stack's own, in order. Within one, the
 /// systems run as declared, except that one writing a component runs before one reading it; two writing one component
-/// with nothing ordering them is an error. Each group that runs anything ends with the world's flush.</item>
+/// with nothing ordering them is an error. Each group that runs anything ends with the world's flush. The groups run first
+/// thing in <c>graph()</c>, but one it calls by name (<c>Collide();</c>) runs there instead, after what comes before it.</item>
 /// </list>
 /// </remarks>
 public static partial class BuildWorld
@@ -297,24 +298,39 @@ public static partial class BuildWorld
         Match entry = GraphEntry().Match(code);
         if (!entry.Success)
             throw new BuildProblem(systems[0].Index, "systems run from the stack's graph: declare a void graph(), even an empty one.");
-        var calls = new StringBuilder(" ");
+        int open = entry.Index + entry.Length - 1, close = BuildText.Matching(code, open);
+        string body = code[open..(close + 1)];
+        var head = new StringBuilder(" ");
+        var placed = new List<(int Start, int End, string Calls)>();
         var made = new List<GraphGroup>();
         foreach (string group in groups)
         {
             List<Declared> members = [.. systems.Where(system => system.Group == group)];
+            Match call = Regex.Match(body, $@"(?<![\w.]){group}\s*\(\s*\)\s*;");
             if (members.Count == 0)
+            {
+                if (call.Success)
+                    throw new BuildProblem(open + call.Index, $"graph() runs {group} here, but no system runs in it.");
                 continue;
+            }
+
             List<Declared> ordered = Ordered(members, group);
+            var calls = new StringBuilder();
             foreach (Declared system in ordered)
                 calls.Append($"{system.Name}(); ");
             calls.Append("world.flush(); world.flushed(); world.gathered(); ");
+            if (call.Success)
+                placed.Add((open + call.Index, open + call.Index + call.Length, calls.ToString()));
+            else
+                head.Append(calls);
             made.Add(new GraphGroup(group, [.. ordered.Select(system => system.Name)]));
         }
 
         ran = [.. made];
-
+        foreach ((int start, int end, string calls) in placed.OrderByDescending(place => place.Start))
+            text = text[..start] + calls + text[end..];
         int at = entry.Index + entry.Length;
-        return text[..at] + calls + text[at..];
+        return text[..at] + head + text[at..];
     }
 
     /// <summary>

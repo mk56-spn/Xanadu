@@ -5,8 +5,7 @@ using NUnit.Framework;
 namespace Xanadu.Slang.Tests;
 
 /// <summary>
-/// <c>[Each]</c> and <c>[Draw(each:)]</c> lower to a pass and a draw over a list's things, and a <c>Lives</c> ages its
-/// places inside the first pass over it the graph calls once (or a pass of its own); the doc shaders built on them compile.
+/// <c>[Each]</c> and <c>[Draw(each:)]</c> lower to a pass and a draw over a list's things; the doc shaders compile.
 /// </summary>
 [TestFixture]
 [Parallelizable(ParallelScope.All)]
@@ -16,12 +15,8 @@ public sealed class EachTests
     public void UseTheLibrary() => ShippedLibrary.UseForCompiling();
 
     private const string Sparks = """
-        struct Spark
-        {
-            float2 position;
-            static Spark born(inout Birth b) { Spark s; s.position = 0; b.lasts = 2; return s; }
-        };
-        [Size(300)] Lives<Spark> sparks;
+        struct Spark { float2 position; };
+        [Size(300)] List<Spark> sparks;
 
         """;
 
@@ -44,46 +39,16 @@ public sealed class EachTests
     }
 
     [Test]
-    public void TheFirstPassOverALivesAgesIt()
-    {
-        string lowered = BuildEach.Lower(Sparks + """
-            [Each] void move(inout Spark s) { }
-            [Each] void spin(inout Spark s, Life life) { }
-            void graph() { move(); spin(); }
-            """);
-
-        string move = lowered[lowered.IndexOf("void move(uint index)", System.StringComparison.Ordinal)..];
-        string spin = lowered[lowered.IndexOf("void spin(uint index)", System.StringComparison.Ordinal)..];
-        Assert.That(move[..move.IndexOf("\n}", System.StringComparison.Ordinal)], Does.Contain("Spark.born(birth)"));
-        Assert.That(spin[..spin.IndexOf("\n}", System.StringComparison.Ordinal)], Does.Not.Contain("Spark.born"));
-        Assert.That(spin, Does.Contain("if (!life.alive) return;"));
-        Assert.That(lowered, Does.Not.Contain("sparks_lives()"));
-    }
-
-    [Test]
-    public void ALivesCalledInALoopAgesInAPassOfItsOwn()
-    {
-        string lowered = BuildEach.Lower(Sparks + """
-            [Each] void move(inout Spark s) { }
-            void graph() { for (uint k = 0; k < 3; k++) move(); }
-            """);
-
-        Assert.That(lowered, Does.Contain("void graph() { sparks_lives();"));
-        Assert.That(lowered, Does.Contain("void sparks_lives(uint index)"));
-    }
-
-    [Test]
     public void AnEachDrawIsACopyForEveryThing()
     {
         string lowered = BuildEach.Lower(Sparks + """
             [Draw(each: sparks, shade: look, blend: add)]
-            ItemVertex speck(Spark s, Life life, ItemVertex v) { return v; }
+            ItemVertex speck(Spark s, ItemVertex v) { return v; }
             void graph() { speck(frame); }
             """);
 
         Assert.That(lowered, Does.Contain("[Draw(shade: look, blend: add, copies: 300)]\nItemVertex speck(ItemVertex v)"));
-        Assert.That(lowered, Does.Contain("return speckEach(sparks_items[copy], life, v);"));
-        Assert.That(lowered, Does.Contain("void graph() { sparks_lives();"));
+        Assert.That(lowered, Does.Contain("return speckEach(sparks[copy], v);"));
     }
 
     [Test]
@@ -107,14 +72,6 @@ public sealed class EachTests
             """))!;
 
         Assert.That(problem.Message, Does.Contain("[Each(a)]"));
-    }
-
-    [Test]
-    public void ALivesThingSaysHowItIsBorn()
-    {
-        var problem = Assert.Throws<BuildProblem>(() => BuildEach.Lower("struct Spark { float2 at; };\n[Size(4)] Lives<Spark> sparks;\n"))!;
-
-        Assert.That(problem.Message, Does.Contain("static Spark born(inout Birth b)"));
     }
 
     /// <summary>Every doc shader's folder.</summary>

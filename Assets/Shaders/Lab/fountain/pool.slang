@@ -56,13 +56,8 @@ struct Fountain {};
 static const uint MOST = 8000;
 static const float RATE = 2500;
 
-/// The births owed (a fraction carries) and due this frame.
-struct Owed
-{
-    float owed;
-    uint due;
-};
-Stored<Owed> births;
+/// This frame's births, the fraction carried.
+Stored<Births> births;
 
 /// The live ones this frame, for the draw.
 [Size(MOST)] Gathered<Entity> shown;
@@ -71,9 +66,7 @@ Stored<Owed> births;
 [System(Sim, 1, over: 1)]
 void plan(uint i)
 {
-    float owed = births.owed + RATE * dt;
-    births.due = uint(owed);
-    births.owed = min(owed - births.due, float(MOST));
+    births.step(RATE, MOST);
     shown.clear();
 }
 

@@ -26,10 +26,11 @@ internal static class FirstParticles
                 "for every dot. graph() says the order: move, then draw.",
                 Folder + "2_memory"),
             new DocStep(
-                "Life and death. Lives<Spark> is a list whose places live, die and are born again for ever. " +
-                "Spark.born says how a new one starts and b.lasts how long it lives; the list does the ageing, so " +
-                "move and the draw only ever see the living ones. life.lived, 0 at birth and 1 at death, drives the " +
-                "size and colour. Move EMITTER or change LIFE.",
+                "Life and death. Now each spark is an entity of the world, a thing the graphics card keeps for as " +
+                "long as it lives, and [Component] says what one carries. Each frame plan works out how many are " +
+                "born, bear makes them with world.spawn(), and move ages every spark and lets it go with " +
+                "world.despawn(e) when its time is up. The living ones list themselves for the draw. lived(), 0 at " +
+                "birth and 1 at death, drives the size and colour. Move EMITTER or change LIFE.",
                 Folder + "3_life"),
             new DocStep(
                 "Forces. xanadu.particles has the moves ready made: forced pushes (gravity), dragged slows, " +
@@ -46,8 +47,7 @@ internal static class FirstParticles
                 "stream. With 20000 of them, coloured by speed, each one fainter, the flow itself shows.",
                 Folder + "6_pointer"))
         .Text(
-            "That is a particle system: remember, move, draw. Here a place is born again the moment it dies. " +
-            "Lab/particles goes further: a pool that hands out free slots and draws only the live ones, " +
+            "That is a particle system: remember, move, draw. Lab/particles goes further on the same world: " +
             "emitters with bursts, rockets that burst into more when they die, trails behind each particle and " +
             "a field they write into and steer by. The reference is Docs/shaders.md.");
 }

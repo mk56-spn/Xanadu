@@ -42,18 +42,17 @@ public sealed class MeshEachTests
     }
 
     [Test]
-    public void ALivesDropsItsDeadBeforeTheMeshStage()
+    public void AListsThingsAreDrawnEach()
     {
         string lowered = BuildMeshEach.Lower("""
             struct Spark { float2 at; };
-            [Size(64)] Lives<Spark> sparks;
+            [Size(64)] List<Spark> sparks;
             [MeshDraw(each: sparks, shade: look)]
-            mesh.Quad speck(Spark s, Life life) { return mesh.Quad(float2(4)).moved(s.at); }
+            mesh.Quad speck(Spark s) { return mesh.Quad(float2(4)).moved(s.at); }
             """);
 
-        Assert.That(lowered, Does.Contain("if (!sparks_lives[copy].alive) return 0;"));
-        Assert.That(lowered, Does.Contain("[MeshDraw(4, 2, shade: look, task: speck_count, copies: 64)]"));
-        Assert.That(lowered, Does.Contain("speckEach(sparks_items[copy], sparks_lives[copy])"));
+        Assert.That(lowered, Does.Contain("[MeshDraw(4, 2, shade: look, copies: 64)]"));
+        Assert.That(lowered, Does.Contain("speckEach(sparks[copy])"));
     }
 
     [Test]

@@ -31,6 +31,7 @@
 module world;
 import xanadu.math;
 import xanadu.store;
+import xanadu.stage;
 
 /// A group of systems the world runs in turn: [Group] struct Name {};, run after those declared before it.
 [__AttributeUsage(_AttributeTargets.Struct)]
@@ -85,6 +86,27 @@ public interface IComponent
 public interface ITag
 {
     static List<uint> stamps();
+};
+
+/// Births at a steady rate, the fraction carried from frame to frame: keep one in a Stored, step it
+/// once a frame from one thread, and spawn `due` that frame.
+///
+///     Stored<Births> births;
+///     births.step(2500, MOST);              // one thread: this frame's share of 2500 a second
+///     if (i < births.due) world.spawn() …   // a thread a birth
+public struct Births
+{
+    public float owed;
+    public uint due;
+
+    /// This frame's births at `perSecond`, at most `most`; what can't be born now never piles up.
+    [mutating]
+    public void step(float perSecond, uint most)
+    {
+        float now = owed + perSecond * dt;
+        due = min(uint(now), most);
+        owed = min(now - due, float(most));
+    }
 };
 
 /// How many spawns and despawns wait for the group's end.
