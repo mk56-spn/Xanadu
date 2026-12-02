@@ -18,8 +18,7 @@ public static partial class AnimatorLayout
     public const int PreviewZ = 4;
     public const int TimelineZ = 5;
 
-    // The frame comes from the shared editor shell, so the header and footer
-    // sit where they do in every tool; the panels run flush to the screen edge.
+    // The frame comes from the shared editor shell, flush to the screen edge.
     private const float Margin = 0f;
     private const float TopHeight = EditorShellMetrics.HeaderHeight;
     private const float BottomHeight = EditorFooterHeight.Animator;
@@ -98,8 +97,10 @@ public static partial class AnimatorLayout
         BuildPropertiesPanel(ui, shell, ref refs);
         BuildViewport(ui, shell, ref refs);
         BuildRightPanel(ui, shell, ref refs);
+        BuildFramedPanel(ui, shell, ref refs);
         ui.End();
         BuildTimeline(ui, screen, ref refs);
+        BuildPoseStrip(ui, screen, ref refs);
         BuildPreviewBar(ui, screen, ref refs);
         ui.End();
 
@@ -151,8 +152,8 @@ public static partial class AnimatorLayout
         Entity undo = IconAction(ui, "UN", "undo", new Undo(), history);
         Entity redo = IconAction(ui, "RE", "redo", new Redo(), history);
 
-        // The three workspaces exclude each other, so they are one shared three-way switch: rig, animate, preview.
-        AnimatorWorkspace[] modes = [AnimatorWorkspace.Rig, AnimatorWorkspace.Animate, AnimatorWorkspace.Preview];
+        // The four workspaces exclude each other: rig, framed, animate, preview.
+        AnimatorWorkspace[] modes = [AnimatorWorkspace.Rig, AnimatorWorkspace.Framed, AnimatorWorkspace.Animate, AnimatorWorkspace.Preview];
         ModeSwitchOption[] options = [.. System.Array.ConvertAll(modes, w => new ModeSwitchOption(w.ToString().ToUpperInvariant(), AnimatorWorkspaceSystem.Lit(w)))];
         UiNode.Wrap(ui.Current, ui.Visuals).ModeSwitch(options, out Entity[] workspaces, selected: (int)AnimatorWorkspace.Animate,
             buttonWidth: WorkspaceButtonWidth, height: HeaderControl, type: UiTheme.SmallFontSize, rest: UiRole.Primary);
@@ -231,6 +232,7 @@ public static partial class AnimatorLayout
         Entity after = ViewBarSeparator(bar);
         refs.Ui.HiddenInPreview = [.. refs.Ui.HiddenInPreview ?? [], snap, between, after];
         ViewToggle(bar, "ONION", AnimatorMode.Onion);
+        ViewToggle(bar, "SILH", AnimatorMode.Silhouette);
         ViewToggle(bar, "KITES", AnimatorMode.Kites, on: true);
         ViewToggle(bar, "HANDLES", AnimatorMode.Handles, on: true);
         refs.Ui.HiddenInPreview = [.. refs.Ui.HiddenInPreview, ViewToggle(bar, "PATHS", AnimatorMode.MotionPaths)];
@@ -244,7 +246,6 @@ public static partial class AnimatorLayout
         }
     }
 
-    /// <summary>A view bar toggle for a display mode, lit while it is on.</summary>
     private static Entity ViewToggle(UiNode bar, string label, AnimatorMode mode, bool on = false)
     {
         Entity button = bar.Button(label, UiTheme.SmallFontSize).Size(new Vector2(ViewBarToggleWidth, ViewBarControl)).Entity;
@@ -255,15 +256,14 @@ public static partial class AnimatorLayout
     }
 
     private const string AlignLabel = "ALIGN";
-    private const float WorkspaceButtonWidth = 84f;
+    private const float WorkspaceButtonWidth = 74f;
     private const float ViewBarControl = 28f;
-    private const float ViewBarToggleWidth = 64f;
+    private const float ViewBarToggleWidth = 60f;
     private const float ViewBarActionWidth = 40f;
     private const float ViewBarTop = 6f;
 
-    /// <summary>Eight toggles, two framing buttons, four separators, the gaps between them and the padding.</summary>
     public static readonly Vector2 ViewBarSize = new(
-        8 * ViewBarToggleWidth + 2 * ViewBarActionWidth + 4 * 1f + 13 * 6f + 2 * 4f, 36f);
+        9 * ViewBarToggleWidth + 2 * ViewBarActionWidth + 4 * 1f + 14 * 6f + 2 * 4f, 36f);
 
     /// <summary>Centred over the preview, just under the header.</summary>
     public static Vector2 ViewBarCenter(EditorShellRects shell) => new(

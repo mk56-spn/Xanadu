@@ -25,5 +25,6 @@ public sealed class AnimatorDrawSystemGroup : SystemGroup
         Add(new AnimatorPreviewDrawSystem(canvas, previewCanvas, attachments, heldCanvas));
         Add(new AnimatorTimelineHeaderSystem());
         Add(new AnimatorTimelineDrawSystem(canvas, timelineCanvas));
+        Add(new AnimatorPoseStripDrawSystem(canvas, timelineCanvas));
     }
 }

@@ -181,9 +181,10 @@ public static class AnimatorPreviewDrag
 
     private static void KeyDrag(Entity session, AnimatorDrag drag, AnimatorModes modes)
     {
+        bool autoKey = modes.AutoKey || modes.Framed;
         if (drag.Kind == AnimatorDragKind.BodyAngle)
         {
-            if (modes.AutoKey)
+            if (autoKey)
                 AnimatorBodyGizmoDrag.KeyAffected(session);
             return;
         }
@@ -196,15 +197,24 @@ public static class AnimatorPreviewDrag
         {
             int edited = 0;
             AnimatorHistoryCommands.Edit(session, () => edited = AnimatorKeyEditCommands.Apply(session));
-            if (edited == 0 && modes.AutoKey)
+            if (edited == 0 && autoKey)
                 AnimatorEditing.KeyBones(session, grandparent, parent);
             return;
         }
 
-        AnimatorEditing.KeyEdit(session);
+        if (autoKey && !modes.AutoKey)
+        {
+            int bone = session.GetComponent<AnimatorSelection>().Bone;
+            if (bone >= 0)
+                AnimatorEditing.KeyBones(session, bone);
+        }
+        else
+        {
+            AnimatorEditing.KeyEdit(session);
+        }
 
         // IK was turned off partway through: the chain it bent before then still needs its keys.
-        if (drag.UsedIk && modes.AutoKey &&
+        if (drag.UsedIk && autoKey &&
             AnimatorPreviewChain.TryGet(package, drag.Grabbed, out int bentParent, out int bentGrandparent))
             AnimatorEditing.KeyBones(session, bentGrandparent, bentParent);
     }

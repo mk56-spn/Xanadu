@@ -116,7 +116,7 @@ Size hints: **`S`** = small focused PR, **`M`** = medium multi-file slice, **`L`
     - Vertical drag = `Lean` / `Pitch`.
     - Alt-drag = `Twist` (shoulders vs hips).
     - Visual indicator arc showing which way the chest is facing + front/back limb badge.
-- [ ] **A4. Target-First IK & 1-Click Bend Flip** (`S`)
+- [x] **A4. Target-First IK & 1-Click Bend Flip** (`S`)
   - In Framed Mode, default `IkDrag` ON and hide intermediate joint handles unless hovered.
   - Single click (or `F` key) on an elbow/knee flips the FABRIK pole/bend direction (`RigJointLocks`) so limbs never snap awkwardly.
   - One-click **Foot Plant / Floor Lock** pin so crouching or leaning doesn't slide feet through the ground (hook into existing `AnimatorPlantSystem.cs`).
@@ -219,22 +219,22 @@ Size hints: **`S`** = small focused PR, **`M`** = medium multi-file slice, **`L`
 ### Pillar E — Framed Mode UI ("Hide the Scary 80%")
 *A clean, focused workspace inside the existing Animator tool.*
 
-- [ ] **E1. Framed Mode Workspace Toggle** (`M`)
+- [x] **E1. Framed Mode Workspace Toggle** (`M`)
   - Add a **Framed / Easy** toggle (or 4th workspace tab alongside `Rig` / `Animate` / `Preview`) in `Model/Animator/AnimatorWorkspace.cs` and `Screens/Animator/AnimatorFileHeaderSystem.cs`.
   - Remembers last workspace per session; switching to Advanced Mode shows the exact same rig with all tracks/panels exposed.
-- [ ] **E2. Visual Pose Strip (Replaces Full Timeline in Framed Mode)** (`L`)
+- [x] **E2. Visual Pose Strip (Replaces Full Timeline in Framed Mode)** (`L`)
   - Horizontal bottom strip of discrete **Pose Cards** (`1`, `2`, `3`…):
     - Each card shows a **live mini-thumbnail** (or crisp silhouette snapshot) of that pose + its **hold count** (`1f`, `2f`, `4f`, editable by scroll/click).
     - Buttons right on the strip: `+ New Pose` (duplicates current), `Duplicate`, `Delete`, `Mirror Pose (L↔R)`, `Play / Loop`, `FPS` (`8 / 12 / 24 fps` stepped feel).
     - Drag cards to reorder; drag card edge to adjust hold duration.
     - Compiles directly to stepped (or snappy-eased) keys on the active `RigClip` — no separate clip format!
-- [ ] **E3. Simplified Right Panel (Context-Only)** (`M`)
+- [x] **E3. Simplified Right Panel (Context-Only)** (`M`)
   - Only 3 collapsible sections visible in Framed Mode:
     1. **POSE:** Body `Yaw`, `Lean`, `Twist`, `Squash`, `Pose Presets` dropdown, `Flip L↔R`.
     2. **SHAPE:** Selected part's shapes, quick primitives, `Edit Bezier/Poly`, `Bridge Mode` (`Pinned` / `Torso Bridge` / `Limb Tube`), `Clip to Parent`.
     3. **LOOK (SHADER):** Shader Swatch grid, Base Shader + Layer stack picker, `[Fit]` toggle, and the top-level shader sliders.
   - Hides: raw bone transform matrices, skin weight brushes, heat weights, cloth grid settings, easing curve graphs, event tables, and transition graphs (all still one click away in Advanced Mode).
-- [ ] **E4. Silhouette Check & Framing Guides** (`S`)
+- [x] **E4. Silhouette Check & Framing Guides** (`S`)
   - **Silhouette Toggle (`B` key or toolbar button):** renders the entire character as solid flat black on a light backdrop (the fastest way for a non-artist to verify a pose reads clearly).
   - **Onion Skin Controls (Simplified):** 1-click toggle showing previous pose in faint blue and next pose in faint red (reusing existing `OnionSkin` tag).
   - **Floor Line & Center-of-Gravity Plumb Line:** faint vertical line from `hips` to floor so leaning/running poses don't look like they're falling over.

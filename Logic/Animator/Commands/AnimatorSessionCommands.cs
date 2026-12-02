@@ -52,6 +52,8 @@ public static class AnimatorSessionCommands
                 AnimatorMode.Handles => "HANDLES",
                 AnimatorMode.Align => "ALIGN TO JOINTS",
                 AnimatorMode.FullKeys => "FULL KEY VIEW",
+                AnimatorMode.MotionPaths => "MOTION PATHS",
+                AnimatorMode.Silhouette => "SILHOUETTE CHECK",
                 _ => "ONION",
             };
             AnimatorSession.SetStatus(session, $"{name} {(value ? "ON" : "OFF")}");

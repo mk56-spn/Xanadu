@@ -52,6 +52,9 @@ public sealed class AnimatorTimelineDrawSystem(IRectCanvas canvas, Handle target
         {
             TimelineStack? stack = session.TryGetComponent(out TimelineLayer layer) ? layer.Stack : null;
             stack?.Show(false);
+            Entity timeline = session.GetComponent<AnimatorUi>().Timeline;
+            if (timeline.IsNull || !timeline.Enabled)
+                continue;
             // EDIT RIG: the rest pose has no keys, so a note takes the rows' place
             // (AnimatorTimelineHeaderSystem hides the bar's controls).
             if (AnimatorModes.Of(session).Rest)

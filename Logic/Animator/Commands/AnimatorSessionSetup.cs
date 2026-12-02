@@ -55,6 +55,7 @@ public static class AnimatorSessionSetup
         session.AddComponent(AnimatorWeightPaint.Default);
         session.AddComponent(new UiMarqueeBox());
         session.AddComponent(new AnimatorPlants { Held = [] });
+        session.AddComponent(AnimatorFramedState.Default);
         session.GetComponent<AnimatorSessionState>().History.History = AnimatorHistoryCommands.CreateHistory(session);
         AnimatorCommands.Listen(session);
         return session;

@@ -33,8 +33,9 @@ public static class AnimatorTooltips
         SetWorkspace w => w.Workspace switch
         {
             AnimatorWorkspace.Rig => "Build the rig: bones, parts and the rest pose every clip starts from. Changes here move every clip",
+            AnimatorWorkspace.Framed => "Framed Mode: pose-to-pose cards, 2.5D body dials, target-first IK, and shader swatches",
             AnimatorWorkspace.Preview => "Hide the editing panels and watch the clip (Tab)",
-            _ => "Animate the clip: pose and key it",
+            _ => "Animate the clip: full timeline and curve editing",
         },
         ExitPreviewMode => "Back to editing (Esc)",
         Redo => "Redo the last undone edit (Ctrl+Y)",
@@ -191,8 +192,23 @@ public static class AnimatorTooltips
                 "Keyframe rows: SUMMARY shows what has keys; FULL shows everything the selection can key (its fields, pins and ellipses, and its parts), unkeyed fields dimmed",
             AnimatorMode.MotionPaths =>
                 "Show where joints travel: the selected bones, the extremities in preview; red marks sharp turns (N, Shift+N for around the playhead only)",
+            AnimatorMode.Silhouette => "Silhouette Check: render the character flat black on a light backdrop (Shift+B)",
             _ => "Toggle this editing mode",
         },
+        FlipBend => "Flip the elbow or knee FABRIK bend direction in one click (Shift+F)",
+        PlantFeet => "Plant or release canonical feet on the floor so leaning keeps them locked",
+        AddPoseCard => "Add a new pose card after the current one",
+        DuplicatePoseCard => "Duplicate the current pose card",
+        DeletePoseCard => "Delete the current pose card and close the gap",
+        CyclePoseFps => "Cycle the Pose Strip frame rate (8 / 12 / 24 fps)",
+        ResetBodyPose => "Reset body Yaw, Lean, Twist, and Squash to neutral",
+        StepPartSelection => "Switch the selected part for SHAPE and LOOK editing",
+        FramedAddPrimitive p => $"Add a GPU-curved {p.Preset} primitive to the selected part",
+        FramedSetBridge b => b.Kind is null ? "Remove bridge module from the selected part" : $"Set {b.Kind} bridge on the selected part",
+        FramedToggleClipMask => "Clip this part's shapes to its parent bone's silhouette",
+        FramedApplySwatch s => $"Apply the {s.SwatchName} shader swatch to the selected part",
+        FramedToggleShaderFit => "Toggle [Fit] bounds on the selected part's shader",
+        FramedClearShader => "Remove shader from the selected part",
         _ => null,
     };
 

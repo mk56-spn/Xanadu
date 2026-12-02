@@ -111,7 +111,10 @@ internal sealed class AnimatorTool : HostApp
         _systems.Add(toasts);
         UseSystems(_systems);
 
-        _session = AnimatorSessionSetup.Create(Entities, AnimatorFileCommands.LoadOrDefault(DefaultPath), DefaultPath);
+        RigPackage initial = launch.Template is { } tpl && Enum.TryParse(tpl, ignoreCase: true, out RigTemplateKind tplKind)
+            ? AnimatorTemplates.Create(tplKind)
+            : AnimatorFileCommands.LoadOrDefault(DefaultPath);
+        _session = AnimatorSessionSetup.Create(Entities, initial, DefaultPath);
         _session.AddComponent(AnimatorLayout.Build(Entities, screen));
         _session.AddSignalHandler<CloseAsked>(_ => _closing = true);
     }
@@ -178,7 +181,6 @@ internal sealed class AnimatorTool : HostApp
 
     protected override void Tick(float delta, float time)
     {
-
         if (_closing)
         {
             Quit();
@@ -217,61 +219,33 @@ internal sealed class AnimatorTool : HostApp
     /// <summary>The command-line set-up, once the layout exists; rig names are looked up here.</summary>
     private void ApplyLaunch()
     {
-        if (_launch.EditRig) // first, so --streak, --sparks and --dress may change the rig
-            _session.EmitSignal(new ToggleMode(AnimatorMode.Rest));
-        if (_launch.Flow is { } flow)
-            StartFlow(flow);
-        if (_launch.Clip is { } clip)
-            OpenClipAt(clip);
-        if (_launch.Easing)
-            _session.EmitSignal(new ToggleEasingWindow());
-        if (_launch.Attacks)
-            _session.EmitSignal(new CycleAttacks());
-        if (_launch.Streak is { } streak)
-            AddOnBone(streak, new AddEffect(), 0.05f);
-        if (_launch.Sparks is { } sparks)
-            AddOnBone(sparks, new AddParticles(), 0.2f);
-        if (_launch.Dress is { } dress)
-        {
-            SelectBone(dress);
-            _session.EmitSignal(new AddCloth());
-        }
-        // After --dress, so "--edit-xif=dress" finds the cloth it adds.
-        if (_launch.EditXif is { } xif)
-            EditXifOn(xif);
-        if (_launch.Part is { } part)
-            _session.EmitSignal(new SelectPart(part));
+        if (_launch.EditRig) _session.EmitSignal(new ToggleMode(AnimatorMode.Rest));
+        if (_launch.Flow is { } flow) StartFlow(flow);
+        if (_launch.Clip is { } clip) OpenClipAt(clip);
+        if (_launch.Easing) _session.EmitSignal(new ToggleEasingWindow());
+        if (_launch.Attacks) _session.EmitSignal(new CycleAttacks());
+        if (_launch.Streak is { } streak) AddOnBone(streak, new AddEffect(), 0.05f);
+        if (_launch.Sparks is { } sparks) AddOnBone(sparks, new AddParticles(), 0.2f);
+        if (_launch.Dress is { } dress) { SelectBone(dress); _session.EmitSignal(new AddCloth()); }
+        if (_launch.EditXif is { } xif) EditXifOn(xif);
+        if (_launch.Part is { } part) _session.EmitSignal(new SelectPart(part));
         if (_launch.Paint is { } paint)
         {
             _session.EmitSignal(new PaintWeights());
             int bone = Bone(paint);
-            if (bone >= 0)
-                AnimatorWeightCommands.PickBone(_session, bone);
+            if (bone >= 0) AnimatorWeightCommands.PickBone(_session, bone);
         }
-        if (_launch.Cloth is { } cloth)
-            _session.EmitSignal(new SelectCloth(cloth));
-        if (_launch.Paths is { } paths)
-            ShowPaths(paths);
-        if (_launch.AddCurve is { } curvePart)
-            AddCurveTo(curvePart);
-        if (_launch.Shortcuts)
-            _session.EmitSignal(new ToggleShortcuts());
-        if (_launch.Layers)
-            Entities.Query<UiTabs>().ToEntityList()[0].GetComponent<UiTabs>().Selected = AnimatorLayout.LayersTab;
-        if (_launch.FullKeys)
-            _session.SetTag<FullKeys>(true);
-        foreach (string bone in _launch.Plant)
-        {
-            SelectBone(bone);
-            _session.EmitSignal(new PlantBone());
-        }
-        foreach (string bone in _launch.Orbit)
-        {
-            SelectBone(bone);
-            _session.EmitSignal(new AddOrbit());
-        }
-        if (_launch.Preview)
-            _session.EmitSignal(new TogglePreviewMode());
+        if (_launch.Cloth is { } cloth) _session.EmitSignal(new SelectCloth(cloth));
+        if (_launch.Paths is { } paths) ShowPaths(paths);
+        if (_launch.AddCurve is { } curvePart) AddCurveTo(curvePart);
+        if (_launch.Shortcuts) _session.EmitSignal(new ToggleShortcuts());
+        if (_launch.Layers) Entities.Query<UiTabs>().ToEntityList()[0].GetComponent<UiTabs>().Selected = AnimatorLayout.LayersTab;
+        if (_launch.FullKeys) _session.SetTag<FullKeys>(true);
+        foreach (string bone in _launch.Plant) { SelectBone(bone); _session.EmitSignal(new PlantBone()); }
+        foreach (string bone in _launch.Orbit) { SelectBone(bone); _session.EmitSignal(new AddOrbit()); }
+        if (_launch.Framed) _session.EmitSignal(new SetWorkspace(AnimatorWorkspace.Framed));
+        if (_launch.Silhouette) _session.EmitSignal(new ToggleMode(AnimatorMode.Silhouette));
+        if (_launch.Preview) _session.EmitSignal(new TogglePreviewMode());
     }
 
     /// <summary>A bone's index in the loaded rig, by the name it was given on the command line; -1 if there is none.</summary>

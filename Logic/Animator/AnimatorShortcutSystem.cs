@@ -58,6 +58,11 @@ public sealed class AnimatorShortcutSystem(IKeyPressSource keys)
         {
             if (command is { } timeline)
                 TimelineShortcuts.Run(session, timeline);
+            else if (chord is { Key: Key.B, Ctrl: false, Shift: false } && !AnimatorModes.Of(session).Rest)
+                session.EmitSignal(new Xanadu.Model.Animator.Intents.ToggleMode(AnimatorMode.Silhouette));
+            else if (chord is { Key: Key.F, Ctrl: false, Shift: false } && AnimatorModes.Of(session).Framed &&
+                     session.GetComponent<AnimatorSelection>().Bone >= 0)
+                session.EmitSignal(new Xanadu.Model.Animator.Intents.FlipBend());
             else if (binding is { } bound)
                 bound.Intent.EmitOn(session);
         }

@@ -18,6 +18,7 @@ public sealed class AnimatorInputSystemGroup : SystemGroup
         Add(new AnimatorBoneMenuSystem(pointer));
         Add(new AnimatorKeyMenuSystem(pointer));
         Add(new TimelineSystemGroup(pointer, wheel));
+        Add(new AnimatorPoseStripInputSystem(pointer, wheel));
         Add(new AnimatorPreviewInputSystem(pointer, wheel));
         Add(new AnimatorShortcutSystem(keys));
     }

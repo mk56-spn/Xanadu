@@ -27,6 +27,18 @@ public enum AnimatorSliderValue
 
     /// <summary>The selected transition's fade, in seconds.</summary>
     TransitionFade,
+
+    /// <summary>2.5D body-angle Yaw (-1..+1), turning shoulders and hips.</summary>
+    BodyYaw,
+
+    /// <summary>2.5D body-angle Lean (-1..+1), pitching the spine forward/back.</summary>
+    BodyLean,
+
+    /// <summary>2.5D body-angle Twist (-1..+1), counter-rotating shoulders vs hips.</summary>
+    BodyTwist,
+
+    /// <summary>2.5D body-angle Squash/Stretch (-1..+1), volume-preserving torso scale.</summary>
+    BodySquash,
 }
 
 

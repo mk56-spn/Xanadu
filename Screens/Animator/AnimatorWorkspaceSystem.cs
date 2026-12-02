@@ -67,7 +67,7 @@ public sealed class AnimatorWorkspaceSystem : QuerySystem<AnimatorUi>
         }
     }
 
-    private static readonly Color?[] WorkspaceLit = [Palette.Warning, UiRole.Chosen, Palette.Violet];
+    private static readonly Color?[] WorkspaceLit = [Palette.Warning, Palette.Lime, UiRole.Chosen, Palette.Violet];
 
     internal static Color Lit(AnimatorWorkspace workspace) => WorkspaceLit[(int)workspace]!.Value;
 }

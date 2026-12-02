@@ -12,23 +12,36 @@ namespace Xanadu.Drawers.Animator;
 public sealed class AnimatorArt(Handle canvas, Handle held = default)
 {
     private readonly XifDrawer _drawer = new();
+    private readonly XifDrawer _ghost = new();
     private readonly RigParticleStreams _particles = new(canvas, held);
 
     /// <summary>After the package or its art changed: art is edited in place, so nothing kept from before holds.</summary>
     public void Reload(RigPackage package)
     {
         _drawer.Forget();
+        _ghost.Forget();
         _held.Forget();
         _particles.Reload(package);
     }
 
     public void Draw(IRectCanvas into, RigPackage package, RigPose pose, Transform2D[] bones, Transform2D[] attachments,
-        RigChainSimulation chains, RigClothSimulation cloths, Transform2D placement, int skip = -1)
+        RigChainSimulation chains, RigClothSimulation cloths, Transform2D placement, int skip = -1, bool silhouette = false)
     {
         into.Clear(canvas);
-        _drawer.DrawRig(into, canvas, package, pose, bones, attachments, chains, cloths, placement, placement.X.Length(), XifTint.Plain,
-            new XifDrawer.PartFilter(Skip: skip));
-        _particles.Apply(pose, attachments, placement, skip);
+        XifTint tint = silhouette ? XifTint.Solid(Colors.Black) : XifTint.Plain;
+        _drawer.DrawRig(into, canvas, package, pose, bones, attachments, chains, cloths, placement, placement.X.Length(), tint,
+            new XifDrawer.PartFilter(Skip: skip, FlatSilhouette: silhouette));
+        if (!silhouette)
+            _particles.Apply(pose, attachments, placement, skip);
+    }
+
+    /// <summary>Draws a flat-coloured silhouette ghost of a pose onto <paramref name="target"/> (for Framed onion skin).</summary>
+    public void DrawSilhouetteGhost(IRectCanvas into, Handle target, RigPackage package, RigPose pose, Transform2D placement, Color color)
+    {
+        Transform2D[] bones = RigRig.WorldBones(package, pose);
+        Transform2D[] attachments = RigRig.WorldAttachments(package, pose, bones);
+        _ghost.DrawRig(into, target, package, pose, bones, attachments, null, null, placement, placement.X.Length(),
+            XifTint.Solid(color), new XifDrawer.PartFilter(FlatSilhouette: true));
     }
 
     private readonly XifDrawer _held = new();

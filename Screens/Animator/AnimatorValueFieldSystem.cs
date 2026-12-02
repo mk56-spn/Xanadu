@@ -233,6 +233,11 @@ public static class AnimatorValueFields
                                                !AnimatorModes.Of(session).Rest:
                 AnimatorEditing.KeyEdit(session);
                 break;
+            case AnimatorFieldKind.Slider when (AnimatorSliderValue)binding.A is
+                AnimatorSliderValue.BodyYaw or AnimatorSliderValue.BodyLean or
+                AnimatorSliderValue.BodyTwist or AnimatorSliderValue.BodySquash:
+                AnimatorFramedCommands.CommitBodyAngle(session);
+                break;
             case AnimatorFieldKind.Position:
                 AnimatorTransformCommands.FinishDrag(session, "POSITION SET");
                 break;
@@ -288,6 +293,10 @@ public static class AnimatorValueFields
             case AnimatorSliderValue.TransitionFade:
                 AnimatorFlowCommands.SetFade(session, value);
                 break;
+            case AnimatorSliderValue.BodyYaw or AnimatorSliderValue.BodyLean
+                or AnimatorSliderValue.BodyTwist or AnimatorSliderValue.BodySquash:
+                AnimatorFramedCommands.SetBodyAngle(session, kind, value);
+                break;
         }
     }
 
@@ -333,6 +342,19 @@ public static class AnimatorValueFields
                 if (AnimatorFlowCommands.Rule(session) is not { } rule)
                     return false;
                 value = rule.Fade;
+                return true;
+            case AnimatorSliderValue.BodyYaw or AnimatorSliderValue.BodyLean
+                or AnimatorSliderValue.BodyTwist or AnimatorSliderValue.BodySquash:
+                if (AnimatorModes.Of(session).Rest)
+                    return false;
+                RigBodyPose body = RigBodyAngle.Extract(package, document.Runtime.Pose);
+                value = kind switch
+                {
+                    AnimatorSliderValue.BodyYaw => body.Yaw,
+                    AnimatorSliderValue.BodyLean => body.Lean,
+                    AnimatorSliderValue.BodyTwist => body.Twist,
+                    _ => body.Squash,
+                };
                 return true;
         }
 

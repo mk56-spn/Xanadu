@@ -32,6 +32,9 @@ public enum AnimatorMode
 
     /// <summary>The keyframe sheet shows everything the selection can key, not just what it has keyed.</summary>
     FullKeys,
+
+    /// <summary>Renders the whole character as a solid flat black silhouette on a light backdrop.</summary>
+    Silhouette,
 }
 
 // The session's editing modes are tags on the session entity: each one on
@@ -40,6 +43,12 @@ public enum AnimatorMode
 
 /// <summary>Editing the rig itself: the rest pose every clip starts from.</summary>
 public struct RestPose : ITag;
+
+/// <summary>Simplified Framed / Easy Mode workspace: Pose Strip + simplified right panel + target-first IK.</summary>
+public struct FramedMode : ITag;
+
+/// <summary>Renders the character as a flat black silhouette on a light backdrop to verify pose readability.</summary>
+public struct SilhouetteView : ITag;
 
 /// <summary>Every pose edit is keyed at the playhead.</summary>
 public struct AutoKey : ITag;
@@ -89,6 +98,7 @@ public static class AnimatorModeTags
         AnimatorMode.MotionPaths => Tags.Get<ShowMotionPaths>(),
         AnimatorMode.Align => Tags.Get<AlignJoints>(),
         AnimatorMode.FullKeys => Tags.Get<FullKeys>(),
+        AnimatorMode.Silhouette => Tags.Get<SilhouetteView>(),
         _ => Tags.Get<RestPose>(),
     };
 
@@ -117,6 +127,7 @@ public static class AnimatorModeTags
 public readonly struct AnimatorModes
 {
     public readonly bool Rest;
+    public readonly bool Framed;
     public readonly bool AutoKey;
     public readonly bool Onion;
     public readonly bool Parts;
@@ -128,10 +139,12 @@ public readonly struct AnimatorModes
     public readonly bool MotionPaths;
     public readonly bool PathWindow;
     public readonly bool FullKeys;
+    public readonly bool Silhouette;
 
     private AnimatorModes(in Tags tags)
     {
         Rest = tags.Has<RestPose>();
+        Framed = tags.Has<FramedMode>();
         AutoKey = tags.Has<Xanadu.Model.Animator.AutoKey>();
         Onion = tags.Has<OnionSkin>();
         Parts = tags.Has<PlaceParts>();
@@ -143,6 +156,7 @@ public readonly struct AnimatorModes
         MotionPaths = tags.Has<ShowMotionPaths>();
         PathWindow = tags.Has<Xanadu.Model.Animator.PathWindow>();
         FullKeys = tags.Has<Xanadu.Model.Animator.FullKeys>();
+        Silhouette = tags.Has<SilhouetteView>();
     }
 
     public static AnimatorModes Of(Entity session) => new(session.Tags);
@@ -151,11 +165,10 @@ public readonly struct AnimatorModes
     /// Whether a mode does anything in the workspace the animator is in: pin
     /// children only in the rest pose; onion skins and motion paths, which are
     /// about time, only while animating. In <paramref name="preview"/> only those
-    /// two are left: nothing is dragged or keyed, and kites and handles are off.
-    /// A toggle that does not apply is hidden.
+    /// two and silhouette are left. A toggle that does not apply is hidden.
     /// </summary>
     public bool Applies(AnimatorMode mode, bool preview) => preview
-        ? mode is AnimatorMode.Onion or AnimatorMode.MotionPaths
+        ? mode is AnimatorMode.Onion or AnimatorMode.MotionPaths or AnimatorMode.Silhouette
         : mode switch
         {
             AnimatorMode.Pin => Rest,

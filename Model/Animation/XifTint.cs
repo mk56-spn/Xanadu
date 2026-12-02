@@ -12,6 +12,10 @@ public readonly record struct XifTint(Color Modulate, Color Flash, float FlashAm
 
     public static XifTint Faded(float alpha) => new(new Color(1f, 1f, 1f, alpha), Colors.White, 0f);
 
+    /// <summary>Solid flat colour preserving alpha (for silhouettes and pose thumbnails).</summary>
+    public static XifTint Solid(Color colour) =>
+        new(new Color(1f, 1f, 1f, colour.A), new Color(colour.R, colour.G, colour.B, 1f), 1f);
+
     public Color Apply(Color colour)
     {
         Color tinted = colour * Modulate;

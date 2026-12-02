@@ -45,6 +45,7 @@ public static class AnimatorCommands
         AnimatorTransformCommands.Listen(session);
         AnimatorKeyClipboardCommands.Listen(session);
         AnimatorOverrideCommands.Listen(session);
+        AnimatorFramedCommands.Listen(session);
         ListenPanels(session);
     }
 

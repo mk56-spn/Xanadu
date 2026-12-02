@@ -145,6 +145,13 @@ public static class AnimatorPreviewGrab
 
             if (bone >= 0)
             {
+                if (modes.Framed && modes.Ik && !modes.Rest &&
+                    AnimatorPoseStripLayout.IsIntermediateIkJoint(package, bone))
+                {
+                    selection.SelectOnlyBone(bone);
+                    AnimatorFramedCommands.FlipBend(session, bone);
+                    return;
+                }
                 AnimatorHistoryCommands.BeginGesture(session);
                 StartJoint(session, pointer, bone, modes, pose, world);
             }

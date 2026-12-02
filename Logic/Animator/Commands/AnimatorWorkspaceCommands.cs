@@ -17,6 +17,7 @@ public static class AnimatorWorkspaceCommands
     public static AnimatorWorkspace Current(Entity session) =>
         AnimatorPreviewMode.IsOn(session) ? AnimatorWorkspace.Preview
         : AnimatorModes.Of(session).Rest ? AnimatorWorkspace.Rig
+        : session.Tags.Has<FramedMode>() ? AnimatorWorkspace.Framed
         : AnimatorWorkspace.Animate;
 
     public static void Set(Entity session, AnimatorWorkspace workspace)
@@ -32,6 +33,26 @@ public static class AnimatorWorkspaceCommands
         {
             session.SetTag<RestPose>(rest);
             AnimatorSessionCommands.AnnounceMode(session, AnimatorMode.Rest, rest);
+        }
+
+        bool framed = workspace == AnimatorWorkspace.Framed;
+        if (session.Tags.Has<FramedMode>() != framed)
+        {
+            if (framed)
+            {
+                if (session.HasComponent<AnimatorFramedState>())
+                    session.GetComponent<AnimatorFramedState>().SavedIk = session.Tags.Has<IkDrag>();
+                session.SetTag<FramedMode>(true);
+                session.SetTag<IkDrag>(true);
+                AnimatorSession.SetStatus(session, "FRAMED MODE · POSE-TO-POSE + TARGET-FIRST IK");
+            }
+            else
+            {
+                bool savedIk = session.HasComponent<AnimatorFramedState>() &&
+                               session.GetComponent<AnimatorFramedState>().SavedIk;
+                session.SetTag<FramedMode>(false);
+                session.SetTag<IkDrag>(savedIk);
+            }
         }
 
         if (workspace == AnimatorWorkspace.Preview)

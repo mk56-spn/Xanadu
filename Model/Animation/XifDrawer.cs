@@ -100,7 +100,7 @@ public sealed partial class XifDrawer
     /// Which parts a rig draw takes: all (the default), all but <see cref="Skip"/>,
     /// or <see cref="Only"/> one, with no chains or cloth.
     /// </summary>
-    public readonly record struct PartFilter(int Only = -1, int Skip = -1)
+    public readonly record struct PartFilter(int Only = -1, int Skip = -1, bool FlatSilhouette = false)
     {
         public PartFilter() : this(-1) { }
     }
@@ -133,14 +133,14 @@ public sealed partial class XifDrawer
         if (parts.Only >= 0)
         {
             // One part alone, as an editor holding it draws it over everything else.
-            Flush(canvas, target);
+            Flush(canvas, target, parts.FlatSilhouette);
             return;
         }
         if (chains is not null)
             CollectChains(package, pose, bones, chains, placement, unit, tint, time);
         if (cloths is not null)
             CollectCloths(package, pose, bones, cloths, placement, unit, tint, time);
-        Flush(canvas, target);
+        Flush(canvas, target, parts.FlatSilhouette);
     }
 
     private void CollectParts(RigPackage package, RigPose pose, Transform2D[] bones, Transform2D[] attachments,
@@ -323,7 +323,7 @@ public sealed partial class XifDrawer
     }
 
     /// <summary>Draws the batches back to front: by layer, then order, then the order they were made in.</summary>
-    private void Flush(IRectCanvas canvas, Handle target)
+    private void Flush(IRectCanvas canvas, Handle target, bool flatSilhouette = false)
     {
         for (int i = 0; i < _batches.Count; i++)
             _batches[i] = _batches[i] with { Made = i };
@@ -339,7 +339,7 @@ public sealed partial class XifDrawer
         {
             if (batch.Count < 3)
                 continue;
-            bool shaded = batch.Shader.Length > 0;
+            bool shaded = !flatSilhouette && batch.Shader.Length > 0;
             if (shaded)
                 SelectShader(canvas, batch);
             ReadOnlySpan<byte> curves = CurveTags(batch);

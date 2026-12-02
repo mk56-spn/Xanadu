@@ -20,6 +20,7 @@ public sealed class AnimatorPanelSystemGroup : SystemGroup
         Add(new AnimatorLayerPanelSystem(visuals));
         Add(new AnimatorFlowSystem(visuals));
         Add(new AnimatorPreviewModeSystem());
+        Add(new AnimatorFramedModeSystem());
         Add(new AnimatorWorkspaceSystem());
         Add(new AnimatorEasingWindowSystem());
         Add(new EasePickerSystem());

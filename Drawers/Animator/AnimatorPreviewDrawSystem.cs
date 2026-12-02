@@ -90,16 +90,19 @@ public sealed class AnimatorPreviewDrawSystem(
         RigPose pose = AnimatorGeometry.PreviewPose(document, modes);
         Transform2D[] world = RigRig.WorldBones(document.Package, pose);
 
-        if (modes.Onion && !modes.Rest)
+        if (modes.Framed || modes.Silhouette)
+            AnimatorFramedOverlay.DrawFloorAndPlumb(canvas, target, document.Package, world, placement, area, modes.Silhouette);
+
+        if (modes.Onion && !modes.Rest && AnimatorSession.CurrentClip(document) is { } onionClip)
         {
-            RigClip? clip = AnimatorSession.CurrentClip(document);
-            if (clip is not null)
+            if (modes.Framed)
+                AnimatorFramedOverlay.DrawFramedOnion(canvas, target, visuals, document.Package, onionClip,
+                    document.Runtime.CurrentTime, session.GetComponent<AnimatorFramedState>().Fps, placement);
+            else
             {
                 float time = document.Runtime.CurrentTime;
-                DrawGhost(document.Package, clip, time - OnionOffset,
-                    new Color(Palette.Info, 0.25f), placement, modes.Kites, modes.Handles);
-                DrawGhost(document.Package, clip, time + OnionOffset,
-                    new Color(Palette.Rose, 0.25f), placement, modes.Kites, modes.Handles);
+                DrawGhost(document.Package, onionClip, time - OnionOffset, new Color(Palette.Info, 0.25f), placement, modes.Kites, modes.Handles);
+                DrawGhost(document.Package, onionClip, time + OnionOffset, new Color(Palette.Rose, 0.25f), placement, modes.Kites, modes.Handles);
             }
         }
 
@@ -111,21 +114,14 @@ public sealed class AnimatorPreviewDrawSystem(
         _cloth.Draw(session, document.Package, world, placement);
         DrawChainHandles(document.Package, selection, world, placement);
 
-        // Bone shapes first so joints and labels stay readable on top of them.
-        for (int i = 0; modes.Kites && i < world.Length; i++)
+        for (int i = 0; modes.Kites && !modes.Silhouette && i < world.Length; i++)
         {
             int parent = document.Package.Skeleton.Bones[i].Parent;
             if (parent < 0 || parent >= world.Length)
                 continue;
-
-            // Links that a selected bone swings are highlighted.
             bool swung = selection.IsBoneSelected(parent);
-            DrawBone(
-                placement * world[parent].Origin,
-                placement * world[i].Origin,
-                swung ? SwungFill : BoneFill,
-                swung ? SwungOutline : BoneOutline,
-                2f);
+            DrawBone(placement * world[parent].Origin, placement * world[i].Origin,
+                swung ? SwungFill : BoneFill, swung ? SwungOutline : BoneOutline, 2f);
         }
 
         if (modes.Handles && !modes.Rest)
@@ -141,6 +137,8 @@ public sealed class AnimatorPreviewDrawSystem(
         var labels = new System.Collections.Generic.List<Rect2>();
         for (int i = 0; modes.Handles && i < world.Length; i++)
         {
+            if (AnimatorFramedOverlay.ShouldHideHandle(document.Package, i, modes, selection, hover))
+                continue;
             RigBone bone = document.Package.Skeleton.Bones[i];
             Vector2 point = placement * world[i].Origin;
             bool primary = i == selection.Bone;
@@ -168,16 +166,18 @@ public sealed class AnimatorPreviewDrawSystem(
                 12);
         }
 
-        DrawTipHandles(document.Package, modes, selection, hover, world, placement);
-        DrawPlants(session, placement);
-        DrawTarget(session, document, world, placement);
-        _bodyAngle.Draw(session, document.Package, pose, world, placement);
+        if (!modes.Silhouette)
+        {
+            DrawTipHandles(document.Package, modes, selection, hover, world, placement);
+            DrawPlants(session, placement);
+            DrawTarget(session, document, world, placement);
+            _bodyAngle.Draw(session, document.Package, pose, world, placement);
+        }
         DrawSnapGuides(session.GetComponent<AnimatorSnapGuides>(), placement, area);
         Transform2D[] attachments = RigRig.WorldAttachments(document.Package, pose, world);
-        // A part the XIF editor holds on its bone draws above the editor's dimming, not under it.
         int heldPart = AnimatorXifEditing.HeldOnBone(session);
         visuals.Draw(canvas, document.Package, pose, world, attachments,
-            session.GetComponent<AnimatorChains>().Simulation, session.GetComponent<AnimatorCloths>().Simulation, placement, heldPart);
+            session.GetComponent<AnimatorChains>().Simulation, session.GetComponent<AnimatorCloths>().Simulation, placement, heldPart, modes.Silhouette);
         if (held.IsValid && AnimatorXifEditing.Boxed(session) is { } boxed)
             visuals.DrawBoxed(canvas, held, boxed.Item, boxed.Shown);
         else if (held.IsValid)

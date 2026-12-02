@@ -250,4 +250,7 @@ public struct AnimatorUi : IComponent
 
     /// <summary>Floating hover explanation, moved by the tooltip system.</summary>
     public Entity Tooltip;
+
+    /// <summary>UI handles for the Framed Mode Pose Strip and simplified right panel.</summary>
+    public AnimatorFramedUi Framed;
 }

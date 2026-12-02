@@ -131,6 +131,14 @@ public static class AnimatorPoseCommands
             if (id.EndsWith(right, System.StringComparison.Ordinal))
                 return id[..^right.Length] + left;
         }
+        // Canonical camelCase bone names (armL/armR, shoulderL/shoulderR, footL/footR, etc.).
+        if (id.Length >= 2 && char.IsLower(id[^2]))
+        {
+            if (id[^1] == 'L')
+                return id[..^1] + 'R';
+            if (id[^1] == 'R')
+                return id[..^1] + 'L';
+        }
         return id;
     }
 
@@ -145,7 +153,8 @@ public static class AnimatorPoseCommands
 
     private static void Finish(Entity session, string status)
     {
-        if (AnimatorModes.Of(session).AutoKey)
+        AnimatorModes modes = AnimatorModes.Of(session);
+        if (modes.AutoKey || modes.Framed)
         {
             KeyPose(session);
             status += " AND KEYED";
