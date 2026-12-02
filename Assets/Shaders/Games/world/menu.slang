@@ -47,7 +47,7 @@ void travel(inout Player p, uint k)
     float2 at, look;
     if (k >= Sites)
     {
-        at = float2(FallX + 520, riverZ(FallX + 520) + 260);
+        at = fallsLookout();
         look = float2(FallX, riverZ(FallX));
     }
     else

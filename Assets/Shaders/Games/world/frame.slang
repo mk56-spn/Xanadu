@@ -29,6 +29,34 @@ float3 hazed(float3 rgb, float3 way, float far, float3 world, Sky s)
     return lerp(rgb, haze, amount);
 }
 
+/// The spray thrown up where each fall lands: a soft ball of mist round its plunge pool, thickest in the middle,
+/// stirred by the wind, worked out along the view ray (`way` from `from`, as far as `far`) without drawing anything.
+float3 misted(float3 rgb, float3 from, float3 way, float far, Sky s)
+{
+    float3 lightCol = s.ambient.rgb * 1.6 + s.light.rgb * 0.5 * (0.6 + 0.4 * pow(saturate(dot(way, s.sunWay.xyz)), 3));
+    for (uint k = 0; k < Falls; k++)
+    {
+        float x = FallAt[k] + 70;
+        float radius = 110 + FallDrop[k] * 0.7;
+        float3 centre = float3(x, -(waterAt(x) + radius * 0.35), riverZ(x));
+        float3 to = centre - from;
+        float along = dot(to, way);
+        float3 closest = from + way * clamp(along, 0, far);
+        float off = distance(closest, centre);
+        if (off >= radius)
+            continue;
+        float chord = sqrt(radius * radius - off * off);
+        float t0 = max(along - chord, 0), t1 = min(along + chord, far);
+        if (t1 <= t0)
+            continue;
+        float core = 1 - off * off / (radius * radius);
+        float stir = 0.6 + 0.6 * noise.fbm(float3(closest.xz / 70 - float2(time * 0.4, 0), closest.y / 60 + time * 0.3), 3);
+        float amount = 1 - exp(-(t1 - t0) * core * core * stir * 0.0028);
+        rgb = lerp(rgb, lightCol, saturate(amount) * 0.7);
+    }
+    return rgb;
+}
+
 /// Whether `p` is inside one of the houses, under its roof.
 bool indoors(float3 p)
 {
@@ -73,7 +101,7 @@ void compose(ItemInput i, Canvas canvas)
     }
     if (world.w < 0.5)
     {
-        hdr[at] = float4(skyToward(way, s), 1);
+        hdr[at] = float4(misted(skyToward(way, s), eye.position, way, 1e6, s), 1);
         return;
     }
     float3 n = normalize(normal.xyz);
@@ -101,7 +129,7 @@ void compose(ItemInput i, Canvas canvas)
     }
     rgb += albedo.rgb * normal.w;
     float far = distance(world.xyz, eye.position);
-    hdr[at] = float4(hazed(rgb, way, far, world.xyz, s), 1);
+    hdr[at] = float4(misted(hazed(rgb, way, far, world.xyz, s), eye.position, way, far, s), 1);
 }
 
 // ---- Bloom: the bright parts, a quarter and an eighth the size, blurred and added back --------------------------------

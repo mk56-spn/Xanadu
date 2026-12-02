@@ -117,7 +117,7 @@ void plantTrees(uint i)
     for (uint k = 0; k < Sites; k++)
     {
         Place s = sites[k];
-        if (distance(xz, s.at) < (k == Town ? 1050 : s.radius + 90) || distance(xz, standpoint(k)) < 220)
+        if (distance(xz, s.at) < (k == Town ? 1050 : s.radius + 90) || distance(xz, standpoint(k)) < 220 || distance(xz, fallsLookout()) < 260)
         {
             trees[i] = t;
             return;
