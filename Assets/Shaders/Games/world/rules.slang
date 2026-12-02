@@ -50,7 +50,15 @@ float roll(inout Player p) => random(float3(float(p.rolls++), time, 7.31));
 
 /// Where to start, for looking round: -1 the town square; a place's number to stand back from it looking at it;
 /// 11 below the great falls.
-[Default(9)] uniform int viewFrom;
+[Default(1)] uniform int viewFrom;
+
+/// Where you stand to look at place `k`: back from it toward the town, clear of its trees.
+float2 standpoint(uint k)
+{
+    Place s = sites[k];
+    float2 back = normalize(sites[Town].at - s.at + float2(0.1, 0.3));
+    return s.at + back * (s.radius + 260);
+}
 
 /// Where you start: the town square facing the castle, or wherever `viewFrom` says.
 void respawn(inout Player p)
@@ -60,10 +68,8 @@ void respawn(inout Player p)
     float2 look = sites[Castle].at;
     if (viewFrom >= 0 && viewFrom < int(Sites))
     {
-        Place s = sites[viewFrom];
-        float2 back = normalize(town.at - s.at + float2(0.1, 0.3));
-        at = s.at + back * (s.radius + 260);
-        look = s.at;
+        at = standpoint(uint(viewFrom));
+        look = sites[viewFrom].at;
     }
     else if (viewFrom == int(Sites))
     {

@@ -56,7 +56,7 @@ MeshPart blades(MeshPart m)
     float4 mk = marksAt(root);
     bool wheat = mk.a > 0.05;
     float tall = random(seed + 13.1);
-    float rise = wheat ? 42 + 14 * tall : 8 + 18 * tall + step(0.94, tall) * 16;
+    float rise = wheat ? 32 + 10 * tall : 5 + 12 * tall + step(0.94, tall) * 10;
     if (bare(root, mk))
         rise = 0;
     float facing = random(seed + 29.7) * TAU;

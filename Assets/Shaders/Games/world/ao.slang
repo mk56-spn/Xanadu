@@ -140,7 +140,7 @@ void shadeLand(ItemInput i, Canvas canvas)
     }
     float3 p = world.xyz;
     float open = 1;
-    float t = 24 + ign(float2(group.pixel)) * 20;
+    float t = 30;
     for (uint k = 0; k < 28 && t < 9000; k++)
     {
         float3 q = p + way * t;

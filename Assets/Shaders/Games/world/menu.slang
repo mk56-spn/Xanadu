@@ -52,10 +52,8 @@ void travel(inout Player p, uint k)
     }
     else
     {
-        Place s = sites[k];
-        float2 back = normalize(sites[Town].at - s.at + float2(0.1, 0.3));
-        at = k == Town ? s.at + float2(-120, -160) : s.at + back * (s.radius + 260);
-        look = k == Town ? sites[Castle].at : s.at;
+        at = k == Town ? sites[Town].at + float2(-120, -160) : standpoint(k);
+        look = k == Town ? sites[Castle].at : sites[k].at;
     }
     p.at = float3(at.x, min(groundY(at), -surfaceAt(at)) - 2, at.y);
     p.velocity = float3(0);

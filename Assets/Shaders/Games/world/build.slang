@@ -83,7 +83,7 @@ void fillGrid(uint i)
 /// Calls the box test over every colliding box near lo..hi. Written out per query, since Slang has no closures.
 bool overlaps(float3 lo, float3 hi)
 {
-    if (treeOverlaps(lo, hi))
+    if (treeOverlaps(lo, hi) || propsOverlap(lo, hi))
         return true;
     int2 a = cellOf(lo.xz), b = cellOf(hi.xz);
     for (int z = a.y; z <= b.y; z++)

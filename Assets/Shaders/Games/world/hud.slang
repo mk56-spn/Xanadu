@@ -111,6 +111,9 @@ void graph()
     roofs(gAlbedo, gNormal, gWorld, depth: gDepth);
     treeParts(gAlbedo, gNormal, gWorld, depth: gDepth);
     blades(gAlbedo, gNormal, gWorld, depth: gDepth);
+    fences(gAlbedo, gNormal, gWorld, depth: gDepth);
+    haystacks(gAlbedo, gNormal, gWorld, depth: gDepth);
+    sails(gAlbedo, gNormal, gWorld, depth: gDepth);
     creatures(gAlbedo, gNormal, gWorld, depth: gDepth);
     projectiles(gAlbedo, gNormal, gWorld, depth: gDepth);
     bulbs(gAlbedo, gNormal, gWorld, depth: gDepth);

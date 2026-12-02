@@ -1,0 +1,342 @@
+// The small things that make a place lived in: a picket fence round every cottage's yard with a gap for the gate
+// in front of its door, haystacks standing in the wheat and stubble fields, and the windmill's four sails turning
+// slowly in the wind, lattice frames with their canvas half furled.
+
+static const float FenceOut = 45;                   // how far the fence stands out from the walls
+static const float FenceTall = 40;
+static const float GateHalf = 24;
+static const uint FenceRuns = 12;                   // a house: four sides, three runs a side
+static const uint FenceChunks = 768;                // MostHouses * FenceRuns
+static const uint StacksEach = 5;
+static const uint Stacks = 160;                     // MostFields * StacksEach
+
+bool fenced(House h) => h.style == Cottage || h.style == Hut;
+
+/// Side `side`'s fence line: where it starts, the way it runs and how long it is, and which way is out.
+void fenceSide(House h, uint side, out float2 start, out float2 way, out float span, out float2 outward)
+{
+    float2 e = h.extent + FenceOut;
+    outward = -inwardOf(side);
+    bool alongZ = side < 2;
+    way = alongZ ? float2(0, 1) : float2(1, 0);
+    span = alongZ ? e.y * 2 : e.x * 2;
+    start = h.at + outward * (alongZ ? e.x : e.y) - way * span * 0.5;
+}
+
+/// Whether a point `u` along side `side` falls in the gate.
+bool inGate(House h, uint side, float u, float span) => side == h.door && abs(u - span * 0.5) < GateHalf;
+
+// ---- Fences ------------------------------------------------------------------------------------------------------------
+
+uint fenceShows()
+{
+    uint k = copy / FenceRuns;
+    if (k >= plan.houses || !fenced(houses[k]))
+        return 0;
+    House h = houses[k];
+    return inView(float3(h.at.x, -h.alt, h.at.y), length(h.extent) + FenceOut + 40, 5000) ? 1 : 0;
+}
+
+/// Corner `c` (0..7) of a box from `a` to `b` along the ground, `lo..hi` above it, `depth` either side of the line.
+float3 railCorner(float2 a, float2 b, float2 outward, float lo, float hi, float depth, uint c)
+{
+    float2 xz = ((c & 1) != 0 ? b : a) + outward * ((c & 4) != 0 ? depth : -depth);
+    float alt = altitudeAt(xz) + ((c & 2) != 0 ? hi : lo);
+    return float3(xz.x, -alt, xz.y);
+}
+
+uint3 boxTri(uint first, uint t)
+{
+    static const uint3 Faces[12] = {
+        uint3(0, 1, 3), uint3(0, 3, 2), uint3(4, 6, 7), uint3(4, 7, 5),
+        uint3(0, 2, 6), uint3(0, 6, 4), uint3(1, 5, 7), uint3(1, 7, 3),
+        uint3(2, 3, 7), uint3(2, 7, 6), uint3(0, 4, 5), uint3(0, 5, 1)
+    };
+    return first + Faces[t];
+}
+
+[MeshDraw(112, 160, shade: fenceLook, task: fenceShows, copies: FenceChunks)]
+MeshPart fences(MeshPart m)
+{
+    House h = houses[copy / FenceRuns];
+    uint run = copy % FenceRuns, side = run / 3, third = run % 3;
+    float2 start, way, outward;
+    float span;
+    fenceSide(h, side, start, way, span, outward);
+    float u0 = span * float(third) / 3, u1 = span * float(third + 1) / 3;
+    uint k = min(m.thread, 111u);
+    float3 p;
+    if (k < 80)
+    {
+        // Eight pickets, each a pointed plank: a pentagon front and back.
+        uint j = k / 10, c = k % 10;
+        float u = lerp(u0, u1, (float(j) + 0.5) / 8);
+        float2 at = start + way * u;
+        float give = (random(float2(copy, j)) - 0.5) * 3;
+        float2 face = float2[5](float2(-2.6, -4), float2(2.6, -4), float2(2.6, FenceTall + give), float2(0, FenceTall + 5 + give), float2(-2.6, FenceTall + give))[c % 5];
+        float2 xz = at + way * face.x + outward * (c < 5 ? 1.1 : -1.1);
+        if (inGate(h, side, u, span))
+            face.y = -6;                            // no picket in the gate
+        p = float3(xz.x, -(altitudeAt(at) + face.y), xz.y);
+        m.corner.colour = float4(random(float2(copy, j)), 0, 0, 0);
+    }
+    else
+    {
+        // Two rails, low and high, behind the pickets; split round the gate.
+        uint r = (k - 80) / 8, c = (k - 80) % 8;
+        float g0 = span * 0.5 - GateHalf, g1 = span * 0.5 + GateHalf;
+        bool gated = side == h.door && u0 < g1 && u1 > g0;
+        bool second = (r & 1) != 0;
+        float a = u0, b = u1;
+        if (gated)
+        {
+            a = second ? max(g1, u0) : u0;
+            b = second ? u1 : min(g0, u1);
+        }
+        else if (second)
+            b = a;
+        float lo = r < 2 ? 12 : 30;
+        p = railCorner(start + way * a, start + way * max(b, a), outward, lo, lo + 3.5, -1.1 - 1.6 * ((c & 4) != 0 ? 0 : 1), c);
+        m.corner.colour = float4(0.5, 1, 0, 0);
+    }
+    m.seen(p, float3(outward.x, 0, outward.y), eyeOn(boxSize));
+
+    uint t = min(m.thread, 159u);
+    if (t < 112)
+    {
+        uint j = t / 14, f = t % 14, b = j * 10;
+        static const uint3 Picket[14] = {
+            uint3(0, 1, 2), uint3(0, 2, 4), uint3(4, 2, 3),
+            uint3(5, 7, 6), uint3(5, 9, 7), uint3(9, 8, 7),
+            uint3(0, 5, 6), uint3(0, 6, 1), uint3(1, 6, 7), uint3(1, 7, 2),
+            uint3(2, 7, 8), uint3(2, 8, 3), uint3(3, 8, 9), uint3(3, 9, 4)
+        };
+        m.triangle = b + Picket[f];
+    }
+    else
+    {
+        uint s = t - 112;
+        m.triangle = boxTri(80 + (s / 12) * 8, s % 12);
+    }
+    return m;
+}
+
+/// A flat normal from the screen-space slopes of the world point, turned toward the eye.
+float3 facetNormal(float3 w)
+{
+    float3 n = normalize(cross(ddy(w), ddx(w)));
+    return dot(n, eyeOn(float2(1)).position - w) < 0 ? -n : n;
+}
+
+GBuffer fenceLook(ItemInput i)
+{
+    House h = houses[copy / FenceRuns];
+    float3 w = i.world;
+    float3 n = facetNormal(w);
+    bool painted = random(float2(h.seed, 61)) < 0.4;
+    float grain = noise.perlin(float2((w.x + w.z) / 1.5, w.y / 14));
+    float3 c = painted ? float3(0.68, 0.66, 0.6) : lerp(float3(0.27, 0.23, 0.18), float3(0.42, 0.38, 0.32), i.colour.r);
+    c *= 0.8 + 0.3 * grain;
+    // Weathered and green at the foot.
+    float foot = 1 - smoothstep(0, 14, -w.y - altitudeAt(w.xz));
+    c = lerp(c, float3(0.16, 0.18, 0.09), foot * 0.6);
+    GBuffer g;
+    g.albedo = float4(c, 7);
+    g.normal = float4(n, 0);
+    g.world = float4(w, 1);
+    return g;
+}
+
+// ---- Haystacks ---------------------------------------------------------------------------------------------------------
+
+/// Haystack `k`: its foot (x, z, ground) and size (0: none).
+float4 stackAt(uint k, out float size)
+{
+    size = 0;
+    uint f = k / StacksEach;
+    if (f >= plan.fields)
+        return float4(0);
+    Field fd = fields[f];
+    if (fd.crop != Wheat && fd.crop != Stubble)
+        return float4(0);
+    float3 r = random3(float2(f, k % StacksEach + 40));
+    if (r.z < (fd.crop == Stubble ? 0.1 : 0.55))
+        return float4(0);
+    float2 xz = lerp(fd.lo + 60, fd.hi - 60, r.xy);
+    size = 0.8 + 0.4 * random(float2(k, 9));
+    return float4(xz.x, xz.y, altitudeAt(xz) - 4, 0);
+}
+
+uint stackShows()
+{
+    float size;
+    float4 s = stackAt(copy, size);
+    return size > 0 && inView(float3(s.x, -s.z - 30, s.y), 60, 6000) ? 1 : 0;
+}
+
+[MeshDraw(26, 48, shade: stackLook, task: stackShows, copies: Stacks)]
+MeshPart haystacks(MeshPart m)
+{
+    float size;
+    float4 s = stackAt(copy, size);
+    uint q = min(m.thread, 25u);
+    float radius = 34 * size, tall = 66 * size;
+    float3 foot = float3(s.x, -s.z, s.y);
+    float3 p, n;
+    if (q == 0 || q == 25)
+    {
+        p = foot - float3(0, q == 0 ? tall : 0, 0);
+        n = float3(0, q == 0 ? -1 : 1, 0);
+    }
+    else
+    {
+        uint ring = (q - 1) / 8;
+        float a = float((q - 1) % 8) * (TAU / 8) + float(ring) * 0.4;
+        float up = float3(0.72, 0.4, 0.0)[ring];
+        float across = radius * float3(0.62, 0.96, 1.0)[ring] * (0.9 + 0.2 * random(float2(copy, q)));
+        float3 d = float3(cos(a) * across, -up * tall, sin(a) * across);
+        p = foot + d;
+        n = normalize(float3(d.x / radius, -0.6 - up, d.z / radius));
+    }
+    m.seen(p, n, eyeOn(boxSize));
+    uint t = min(m.thread, 47u), j = t % 8, j1 = (j + 1) % 8;
+    if (t < 8)
+        m.triangle = uint3(0, 1 + j1, 1 + j);
+    else if (t < 40)
+    {
+        uint ring = (t - 8) / 16, h = (t - 8) % 16, jj = h / 2, jn = (jj + 1) % 8;
+        uint a = 1 + ring * 8 + jj, b = 1 + ring * 8 + jn;
+        m.triangle = (h & 1) == 0 ? uint3(a, b, a + 8) : uint3(b, b + 8, a + 8);
+    }
+    else
+        m.triangle = uint3(25, 17 + j, 17 + j1);
+    return m;
+}
+
+GBuffer stackLook(ItemInput i)
+{
+    float3 w = i.world;
+    float3 n = normalize(i.normal);
+    float stalks = noise.perlin(float2((w.x - w.z) / 1.2, w.y / 6)) * 0.6 + noise.perlin(float2((w.x + w.z) / 4, w.y / 2)) * 0.4;
+    float3 c = lerp(float3(0.36, 0.29, 0.14), float3(0.6, 0.5, 0.26), stalks);
+    float foot = 1 - smoothstep(0, 18, -w.y - altitudeAt(w.xz));
+    c = lerp(c, float3(0.22, 0.19, 0.12), foot * 0.7);
+    float3 t = normalize(cross(n, float3(0, 1, 0)) + 1e-4);
+    n = normalize(n + t * (stalks - 0.5) * 0.8);
+    GBuffer g;
+    g.albedo = float4(c, 6);
+    g.normal = float4(n, 0);
+    g.world = float4(w, 1);
+    return g;
+}
+
+// ---- Bumping into fences and haystacks ---------------------------------------------------------------------------------
+
+bool propsOverlap(float3 lo, float3 hi)
+{
+    float2 mid = (lo.xz + hi.xz) * 0.5;
+    float2 reach = (hi.xz - lo.xz) * 0.5;
+    float foot = -hi.y;
+    for (uint k = 0; k < plan.houses; k++)
+    {
+        House h = houses[k];
+        if (!fenced(h) || any(abs(mid - h.at) > h.extent + FenceOut + reach + 4))
+            continue;
+        if (foot > h.alt + 120)
+            continue;
+        for (uint side = 0; side < 4; side++)
+        {
+            float2 start, way, outward;
+            float span;
+            fenceSide(h, side, start, way, span, outward);
+            float u = dot(mid - start, way), across = abs(dot(mid - start, outward));
+            float along = abs(dot(reach, way)), deep = abs(dot(reach, outward));
+            if (across > deep + 2 || u < -along || u > span + along)
+                continue;
+            if (side == h.door && abs(u - span * 0.5) < GateHalf - along)
+                continue;
+            if (foot < altitudeAt(clamp(mid, start, start + way * span) + 0) + FenceTall)
+                return true;
+        }
+    }
+    for (uint k = 0; k < Stacks; k++)
+    {
+        float size;
+        float4 s = stackAt(k, size);
+        if (size > 0 && distance(mid, s.xy) < 30 * size + max(reach.x, reach.y) && foot < s.z + 60 * size)
+            return true;
+    }
+    return false;
+}
+
+// ---- The windmill's sails ----------------------------------------------------------------------------------------------
+
+static const float SailReach = 270;
+
+float3 hubOf()
+{
+    Place s = sites[Windmill];
+    return float3(s.at.x, -(s.alt + 342), s.at.y - 100);
+}
+
+uint sailShows() => inView(hubOf(), SailReach, 9000) ? 1 : 0;
+
+[MeshDraw(12, 14, shade: sailLook, task: sailShows, copies: 4)]
+MeshPart sails(MeshPart m)
+{
+    float turn = time * 0.55 + float(copy) * TAU / 4;
+    float2 arm = float2(cos(turn), sin(turn)), beside = float2(-arm.y, arm.x);
+    float3 hub = hubOf();
+    uint k = min(m.thread, 11u);
+    float r, w, z;
+    float part;
+    if (k < 8)
+    {
+        // The spar.
+        r = (k & 1) != 0 ? SailReach : -6;
+        w = (k & 2) != 0 ? 4 : -4;
+        z = (k & 4) != 0 ? 4 : -4;
+        part = 0;
+    }
+    else
+    {
+        // The lattice frame, set a little behind the spar, trailing it.
+        uint c = k - 8;
+        r = (c & 1) != 0 ? SailReach - 8 : 46;
+        w = (c & 2) != 0 ? -56 : -2;
+        z = 3;
+        part = 1;
+    }
+    float2 plane = arm * r + beside * w;
+    float3 p = hub + float3(plane.x, -plane.y, z);
+    m.seen(p, float3(0, 0, -1), eyeOn(boxSize));
+    m.corner.colour = float4(r / SailReach, -w / 56, 0, part);
+    uint t = min(m.thread, 13u);
+    m.triangle = t < 12 ? boxTri(0, t) : (t == 12 ? uint3(8, 9, 11) : uint3(8, 11, 10));
+    return m;
+}
+
+GBuffer sailLook(ItemInput i)
+{
+    float3 w = i.world;
+    float3 n = facetNormal(w);
+    float3 c;
+    if (i.colour.a > 0.5)
+    {
+        // Bars every so far along and across; canvas over the inner half, the rest open lattice.
+        float2 uv = float2(i.colour.r * SailReach / 22, i.colour.g * 4);
+        float2 f = abs(frac(uv) - 0.5);
+        bool bar = f.x > 0.42 || f.y > 0.4 || i.colour.g > 0.95;
+        bool canvas = i.colour.g < 0.62 && i.colour.r > 0.25;
+        if (!bar && !canvas)
+            discard;
+        c = bar ? float3(0.26, 0.2, 0.14) : float3(0.62, 0.58, 0.5) * (0.85 + 0.2 * noise.perlin(uv * 3));
+    }
+    else
+        c = float3(0.24, 0.18, 0.12) * (0.8 + 0.3 * noise.perlin(w.xy / 3));
+    GBuffer g;
+    g.albedo = float4(c, 6);
+    g.normal = float4(n, 0);
+    g.world = float4(w, 1);
+    return g;
+}
