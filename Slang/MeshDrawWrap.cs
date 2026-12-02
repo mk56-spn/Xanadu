@@ -28,10 +28,15 @@ internal static class MeshDrawWrap
     /// as that function gives (0 drops it), and a mesh workgroup draws the copy that launched it (<c>launch</c> its number).
     /// </summary>
     public static string Wrap(string name, string source, string make, (int Corners, int Triangles, string? Counts, string? Task) mesh,
-        bool orderDepth, bool oneSided, bool exits)
+        bool orderDepth, bool oneSided, bool exits, BuildParameter[]? parameters = null)
     {
         (int corners, int triangles, string? counts, string? task) = mesh;
-        string counted = counts is null ? $"uint2({corners}, {triangles})" : $"min(effect0::{counts}(), uint2({corners}, {triangles}))";
+        BuildParameter[] drawParams = parameters ?? [];
+        string bareArgs = DrawWrap.ScalarArgs(drawParams, "xanaduDrawQuad", leadingComma: false);
+        string makeArgs = DrawWrap.ScalarArgs(drawParams, "xanaduDrawQuad");
+        string stripped = BuildText.Blank(source);
+        string countsCall = counts is null ? "" : DrawWrap.TakesArgs(stripped, counts) ? $"{counts}({bareArgs})" : $"{counts}()";
+        string counted = counts is null ? $"uint2({corners}, {triangles})" : $"min(effect0::{countsCall}, uint2({corners}, {triangles}))";
         string z = orderDepth ? "d.depth" : "(0.5 + 0.5 * d.depth / (abs(d.depth) + 1024.0))";
         int most = Math.Max(corners, triangles), threads = Math.Min(most, 128);
         string clock = SlangShaders.TimelineClock(source, shading: false);
@@ -41,6 +46,7 @@ internal static class MeshDrawWrap
             // A workgroup a copy: as instances, or one after another drawn flat.
             ? "copy = xanaduDrawQuad.firstCopy + group.y + group.x;"
             : "copy = xanaduLoaded.picked[group.x] >> 8;\n    launch = xanaduLoaded.picked[group.x] & 0xFFu;";
+        string taskCall = task is null ? "" : DrawWrap.TakesArgs(stripped, task) ? $"{task}({bareArgs})" : $"{task}()";
         return $$"""
             import xanadu.stage;
             {{imports}}
@@ -50,7 +56,7 @@ internal static class MeshDrawWrap
             #line 1 "{{label}} (wrapper)"
             }
             #line 1 "{{label}} (wrapper)"
-            struct XanaduDrawQuad { float2 corner; float2 xAxis; float2 yAxis; float2 slice; uint firstCopy; uint copies; };
+            {{DrawWrap.DrawQuadStruct}}
             [[vk::binding(0, 1)]] ConstantBuffer<XanaduDrawQuad> xanaduDrawQuad;
             struct XanaduDrawVaryings { ItemVaryings item; float3 world : TEXCOORD4; float3 normal : TEXCOORD5; nointerpolation uint triangle : TEXCOORD6; };
             struct XanaduMeshTriangle { uint id : SV_PrimitiveID; bool culled : SV_CullPrimitive; };
@@ -59,7 +65,7 @@ internal static class MeshDrawWrap
             groupshared bool xanaduBehind[{{corners}}];
             {{Culling(oneSided)}}
             {{Perspective}}
-            {{(task is null ? "" : Task(task, clock))}}
+            {{(task is null ? "" : Task(taskCall, clock))}}
             [shader("mesh")]
             [numthreads({{threads}}, 1, 1)]
             [outputtopology("triangle")]
@@ -85,7 +91,7 @@ internal static class MeshDrawWrap
                     m.triangle = uint3(0);
                     m.eyeSpace = float3(0.0);
                     m.perspective = false;
-                    MeshPart made = effect0::{{make}}(m);
+                    MeshPart made = effect0::{{make}}(m{{makeArgs}});
                     if (k < xanaduCounts.x)
                     {
                         ItemVertex d = made.corner;
@@ -158,7 +164,7 @@ internal static class MeshDrawWrap
             if (thread == 0)
                 xanaduTaken = 0;
             GroupMemoryBarrierWithGroupSync();
-            uint n = at < xanaduDrawQuad.copies ? min(effect0::{{task}}(), {{MostLaunches}}u) : 0u;
+            uint n = at < xanaduDrawQuad.copies ? min(effect0::{{task}}, {{MostLaunches}}u) : 0u;
             uint first = 0;
             if (n > 0)
                 InterlockedAdd(xanaduTaken, n, first);
@@ -175,8 +181,104 @@ internal static class MeshDrawWrap
     /// eighths), and with <c>[OneSided]</c> one facing away (wound anticlockwise on the y-down target, as the
     /// shade's <c>frontFacing</c> reads it).
     /// </summary>
-    private static string Culling(bool oneSided) => $$"""
-        bool xanaduCulled(float2 a, float2 b, float2 c)
+    public static string BatchHeader(string name, string source)
+    {
+        (string imports, string code, string label) = SlangShaders.Split(name, source);
+        return $$"""
+            import xanadu.stage;
+            {{imports}}
+            namespace effect0 {
+            #line 1 "{{label}}"
+            {{code}}
+            #line 1 "{{label}} (wrapper)"
+            }
+            #line 1 "{{label}} (wrapper)"
+            {{DrawWrap.DrawQuadStruct}}
+            [[vk::binding(0, 1)]] ConstantBuffer<XanaduDrawQuad> xanaduDrawQuad;
+            struct XanaduDrawVaryings { ItemVaryings item; float3 world : TEXCOORD4; float3 normal : TEXCOORD5; nointerpolation uint triangle : TEXCOORD6; };
+            struct XanaduMeshTriangle { uint id : SV_PrimitiveID; bool culled : SV_CullPrimitive; };
+            {{Culling(false, "xanaduCulled0")}}
+            {{Culling(true, "xanaduCulled1")}}
+            {{Perspective}}
+            """;
+    }
+
+    public static string MeshEntry(string entry, int id, string source, string stripped, string make, (int Corners, int Triangles, string? Counts, string? Task) mesh,
+        bool orderDepth, bool oneSided, bool exits, string clock, BuildParameter[]? parameters = null)
+    {
+        (int corners, int triangles, string? counts, _) = mesh;
+        BuildParameter[] drawParams = parameters ?? [];
+        string bareArgs = DrawWrap.ScalarArgs(drawParams, "xanaduDrawQuad", leadingComma: false);
+        string makeArgs = DrawWrap.ScalarArgs(drawParams, "xanaduDrawQuad");
+        string countsCall = counts is null ? "" : DrawWrap.TakesArgs(stripped, counts) ? $"{counts}({bareArgs})" : $"{counts}()";
+        string counted = counts is null ? $"uint2({corners}, {triangles})" : $"min(effect0::{countsCall}, uint2({corners}, {triangles}))";
+        string z = orderDepth ? "d.depth" : "(0.5 + 0.5 * d.depth / (abs(d.depth) + 1024.0))";
+        int most = Math.Max(corners, triangles), threads = Math.Min(most, 128);
+        string culledFn = oneSided ? "xanaduCulled1" : "xanaduCulled0";
+        return $$"""
+            groupshared float2 xanaduSpots_{{id}}[{{corners}}];
+            groupshared uint3 xanaduJoined_{{id}}[{{triangles}}];
+            groupshared bool xanaduBehind_{{id}}[{{corners}}];
+            [shader("mesh")]
+            [numthreads({{threads}}, 1, 1)]
+            [outputtopology("triangle")]
+            void {{entry}}(uint thread : SV_GroupThreadID, uint3 group : SV_GroupID,
+                OutputVertices<XanaduDrawVaryings, {{corners}}> corners, OutputIndices<uint3, {{triangles}}> triangles,
+                OutputPrimitives<XanaduMeshTriangle, {{triangles}}> faces)
+            {
+                vertexClock();
+                {{PreviewCamera.Set(source, exits)}}
+                boxSize = float2(length(xanaduDrawQuad.xAxis), length(xanaduDrawQuad.yAxis));
+                copy = xanaduDrawQuad.firstCopy + group.y + group.x;
+                {{clock}}
+                uint2 xanaduCounts = {{counted}};
+                SetMeshOutputCounts(xanaduCounts.x, xanaduCounts.y);
+                XanaduDrawQuad q = xanaduDrawQuad;
+                float2 middle = q.corner + 0.5 * (q.xAxis + q.yAxis);
+                for (uint k = thread; k < {{most}}; k += {{threads}})
+                {
+                    MeshPart m;
+                    m.thread = k;
+                    m.corner = { middle, float2(0.5), float4(1.0), 0.5 * float2(length(q.xAxis), length(q.yAxis)),
+                        canvasFrom(q.xAxis, q.yAxis, q.corner, float2(0.5)), k, 0.0, float3(0.0), float3(0.0) };
+                    m.triangle = uint3(0);
+                    m.eyeSpace = float3(0.0);
+                    m.perspective = false;
+                    MeshPart made = effect0::{{make}}(m{{makeArgs}});
+                    if (k < xanaduCounts.x)
+                    {
+                        ItemVertex d = made.corner;
+                        ItemVaryings o = varyings(d);
+                        o.position.z = q.slice.x + q.slice.y * {{z}};
+                        if (made.perspective)
+                            o.position = xanaduSeen(made.eyeSpace, middle, q.slice);
+                        o.rest = d.position;
+                        o.instance = copy;
+                        XanaduDrawVaryings drawn = { o, d.world, d.normal, k };
+                        corners[k] = drawn;
+                        xanaduSpots_{{id}}[k] = made.perspective ? viewed(middle + made.eyeSpace.xy / max(made.eyeSpace.z, {{Near}})) : viewed(d.position);
+                        xanaduBehind_{{id}}[k] = made.perspective && made.eyeSpace.z < {{Near}};
+                    }
+                    if (k < xanaduCounts.y)
+                        xanaduJoined_{{id}}[k] = min(made.triangle, uint3(xanaduCounts.x - 1));
+                }
+
+                GroupMemoryBarrierWithGroupSync();
+                for (uint k = thread; k < xanaduCounts.y; k += {{threads}})
+                {
+                    uint3 t = xanaduJoined_{{id}}[k];
+                    triangles[k] = t;
+                    bool cut = xanaduBehind_{{id}}[t.x] || xanaduBehind_{{id}}[t.y] || xanaduBehind_{{id}}[t.z];
+                    bool gone = xanaduBehind_{{id}}[t.x] && xanaduBehind_{{id}}[t.y] && xanaduBehind_{{id}}[t.z];
+                    XanaduMeshTriangle face = { k, gone || (!cut && {{culledFn}}(xanaduSpots_{{id}}[t.x], xanaduSpots_{{id}}[t.y], xanaduSpots_{{id}}[t.z])) };
+                    faces[k] = face;
+                }
+            }
+            """;
+    }
+
+    private static string Culling(bool oneSided, string fnName = "xanaduCulled") => $$"""
+        bool {{fnName}}(float2 a, float2 b, float2 c)
         {
             float area = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
             if (area == 0.0{{(oneSided ? " || area < 0.0" : "")}})

@@ -402,6 +402,10 @@ public float4 sampled(Image<float4> image, float2 at, float2 size, float lod) =>
 public float4 sampled(Image<float> image, float2 at, float2 size) =>
     float4(image[uint2(clamp(at, 0.0, max(size - 1.0, 0.0)))], 0.0, 0.0, 1.0);
 
+/// A two-channel image read at `at`, clamped inside `size` (hardware-sampled in [Pixels] and [Draw] passes).
+public float4 sampled(Image<float2> image, float2 at, float2 size) =>
+    float4(image[uint2(clamp(at, 0.0, max(size - 1.0, 0.0)))], 0.0, 1.0);
+
 /// A 3D volume image read at normalized `uvw` and mip `lod` (hardware-sampled in [Pixels] and [Draw] passes).
 public float4 sampled(Image3D<float4> image, float3 uvw, float lod = 0.0)
 {

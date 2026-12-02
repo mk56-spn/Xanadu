@@ -28,9 +28,31 @@ internal sealed partial class BuildConstants(string code)
 {
     private readonly Dictionary<string, BuildValue?> _known = [];
     private readonly HashSet<string> _working = [];
+    private Dictionary<string, string>? _raw;
 
-    [GeneratedRegex(@"\bstatic\s+const\s+(?:uint|int|float|bool|half)\s+(?<name>\w+)\s*=\s*(?<value>[^;]+);")]
+    [GeneratedRegex(@"\bstatic\s+const\s+(?:uint|int|float|bool|half)\s+(?<decls>[^;]+);")]
     private static partial Regex ConstantDeclaration();
+
+    private Dictionary<string, string> Raw()
+    {
+        if (_raw is not null)
+            return _raw;
+        _raw = [];
+        foreach (Match match in ConstantDeclaration().Matches(code))
+        {
+            foreach (string item in BuildText.SplitTop(match.Groups["decls"].Value))
+            {
+                int eq = item.IndexOf('=');
+                if (eq <= 0)
+                    continue;
+                string key = item[..eq].Trim();
+                if (key.Length > 0 && !_raw.ContainsKey(key))
+                    _raw[key] = item[(eq + 1)..].Trim();
+            }
+        }
+
+        return _raw;
+    }
 
     /// <summary>The constant by that name, worked out; null when there is none or it can't be.</summary>
     public BuildValue? Of(string name)
@@ -40,19 +62,15 @@ internal sealed partial class BuildConstants(string code)
         if (!_working.Add(name))
             return null;
         BuildValue? value = null;
-        foreach (Match match in ConstantDeclaration().Matches(code))
+        if (Raw().TryGetValue(name, out string? expression))
         {
-            if (match.Groups["name"].Value != name)
-                continue;
             try
             {
-                value = BuildExpression.Parse(match.Groups["value"].Value).Evaluate(Of);
+                value = BuildExpression.Parse(expression).Evaluate(Of);
             }
             catch (System.FormatException)
             {
             }
-
-            break;
         }
 
         _working.Remove(name);
@@ -85,10 +103,10 @@ internal static partial class BuildPasses
     [GeneratedRegex(@"(?<attribute>\[\s*Pixels\s*(?:\(\s*(?:(?<w>\d+)\s*,\s*(?<h>\d+)\s*(?:,\s*(?=over))?)?(?:over\s*:\s*(?<over>\w+)\s*(?:,\s*mip\s*:\s*(?<mip>\d+)\s*)?(?:,\s*layer\s*:\s*(?<layer>\d+)\s*)?)?\))?\s*\])\s*void\s+(?<name>\w+)\s*\((?<params>[^)]*)\)")]
     private static partial Regex PixelsDeclaration();
 
-    [GeneratedRegex(@"(?<attribute>\[\s*Draw\s*(?:\(\s*(?:(?<w>\d+)\s*,\s*(?<h>\d+)\s*(?:,\s*)?)?(?:shade\s*:\s*(?<shade>\w+)\s*(?:,\s*)?)?(?:blend\s*:\s*(?<blend>\w+)\s*(?:,\s*)?)?(?:copies\s*:\s*(?<copies>[^\]]+?)\s*)?\))?\s*\])\s*ItemVertex\s+(?<name>\w+)\s*\(\s*ItemVertex\s+\w+\s*\)")]
+    [GeneratedRegex(@"(?<attribute>\[\s*Draw\s*(?:\(\s*(?:(?<w>\d+)\s*,\s*(?<h>\d+)\s*(?:,\s*)?)?(?:shade\s*:\s*(?<shade>\w+)\s*(?:,\s*)?)?(?:blend\s*:\s*(?<blend>\w+)\s*(?:,\s*)?)?(?:copies\s*:\s*(?<copies>[^\]]+?)\s*)?\))?\s*\])\s*ItemVertex\s+(?<name>\w+)\s*\(\s*ItemVertex\s+\w+\s*(?:,\s*(?<params>[^)]*))?\)")]
     private static partial Regex DrawDeclaration();
 
-    [GeneratedRegex(@"(?<attribute>\[\s*MeshDraw\s*(?:\(\s*(?:(?<w>\d+)\s*,\s*(?<h>\d+)\s*(?:,\s*)?)?(?:shade\s*:\s*(?<shade>\w+)\s*(?:,\s*)?)?(?:blend\s*:\s*(?<blend>\w+)\s*(?:,\s*)?)?(?:counts\s*:\s*(?<counts>\w+)\s*(?:,\s*)?)?(?:task\s*:\s*(?<task>\w+)\s*(?:,\s*)?)?(?:copies\s*:\s*(?<copies>[^\]]+?)\s*)?\))?\s*\])\s*MeshPart\s+(?<name>\w+)\s*\(\s*MeshPart\s+\w+\s*\)")]
+    [GeneratedRegex(@"(?<attribute>\[\s*MeshDraw\s*(?:\(\s*(?:(?<w>\d+)\s*,\s*(?<h>\d+)\s*(?:,\s*)?)?(?:shade\s*:\s*(?<shade>\w+)\s*(?:,\s*)?)?(?:blend\s*:\s*(?<blend>\w+)\s*(?:,\s*)?)?(?:counts\s*:\s*(?<counts>\w+)\s*(?:,\s*)?)?(?:task\s*:\s*(?<task>\w+)\s*(?:,\s*)?)?(?:copies\s*:\s*(?<copies>[^\]]+?)\s*)?\))?\s*\])\s*MeshPart\s+(?<name>\w+)\s*\(\s*MeshPart\s+\w+\s*(?:,\s*(?<params>[^)]*))?\)")]
     private static partial Regex MeshDrawDeclaration();
 
     /// <summary>The most corners, and the most triangles, a mesh draw's workgroup makes.</summary>
@@ -246,7 +264,8 @@ internal static partial class BuildPasses
             DrawOutput[] outputs = shade is null ? [] : DrawOutput.Of(code, shade, match.Index, out depth);
             if (outputs.Length == 0 && blends)
                 throw new BuildProblem(match.Index, $"{name} is a depth-only draw, so it has no colour to blend.");
-            passes.Add(new BuildPass(name, 1, null, null, [], match.Index, match.Index + match.Groups["attribute"].Length)
+            BuildParameter[] drawParams = DrawParameters(name, match.Groups["params"]);
+            passes.Add(new BuildPass(name, 1, null, null, drawParams, match.Index, match.Index + match.Groups["attribute"].Length)
             {
                 Mesh = mesh ? (across, down, match.Groups["counts"] is { Success: true } counts ? counts.Value : null,
                     match.Groups["task"] is { Success: true } task ? task.Value : null) : null,
@@ -359,6 +378,23 @@ internal static partial class BuildPasses
 
         if (read.Count(parameter => parameter.IsNumber) > StackBuild.MaxArguments)
             throw new BuildProblem(parameters.Index, $"a pass takes at most {StackBuild.MaxArguments} numbers after i.");
+        return [.. read];
+    }
+
+    private static BuildParameter[] DrawParameters(string name, Group parameters)
+    {
+        if (!parameters.Success || string.IsNullOrWhiteSpace(parameters.Value))
+            return [];
+        var read = new List<BuildParameter>();
+        foreach (string part in parameters.Value.Split(',', System.StringSplitOptions.TrimEntries | System.StringSplitOptions.RemoveEmptyEntries))
+        {
+            Match number = Regex.Match(Regex.Replace(part, @"\s+", " "), @"^(?<scalar>uint|int|float) (?<name>\w+)$");
+            if (!number.Success)
+                throw new BuildProblem(parameters.Index, $"a draw takes up to {StackBuild.Run.MaxDrawArguments} numbers (uint, int, float) after its vertex/mesh: {name}(..., uint slot).");
+            read.Add(new BuildParameter(number.Groups["name"].Value, null, number.Groups["scalar"].Value));
+        }
+        if (read.Count > StackBuild.Run.MaxDrawArguments)
+            throw new BuildProblem(parameters.Index, $"a draw takes at most {StackBuild.Run.MaxDrawArguments} numbers.");
         return [.. read];
     }
 }

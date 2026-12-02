@@ -11,7 +11,7 @@ static const uint MobAt = BeaconAt + Beacons;
 static const uint ShotAt = MobAt + Mobs;
 static const uint FlashAt = ShotAt + Shots;
 static const uint WispAt = FlashAt + Flashes;
-static const uint Lamps = 1109;       // WispAt + MostWisps, as a number the CPU sizes by
+static const uint Lamps = WispAt + MostWisps;
 
 /// The weather: snowflakes, dust, embers or fireflies (the hall's wandering lamps), up to 960.
 [Default(400)] uniform int wisps;

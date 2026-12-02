@@ -98,6 +98,12 @@ public sealed class GraphPlan
     /// <summary>Why the schedule can't run with these values (a loop that won't end); null when it can.</summary>
     public string? Problem { get; private set; }
 
+    /// <summary>Intra-frame aliasing plan for this graph's transient item images.</summary>
+    public ImageAliasing Aliasing { get; private set; } = ImageAliasing.Empty;
+
+    /// <summary>Material inputs read by <c>[Cached]</c>-filling nodes, for narrowed cache invalidation.</summary>
+    public CacheDeps Cache { get; private set; } = CacheDeps.Empty;
+
     /// <summary>
     /// The graph's images, by the places its nodes name: the schedule's <c>Image</c>s. Each item showing the graph gets
     /// its own, but for the material's.
@@ -128,6 +134,8 @@ public sealed class GraphPlan
         ReadsScreen = false;
         ReadsValues = false;
         Problem = null;
+        Aliasing = ImageAliasing.Empty;
+        Cache = CacheDeps.Empty;
 
         bool alone = false;
         if (fragment.Build is { } build)
@@ -177,6 +185,11 @@ public sealed class GraphPlan
 
         if (!alone)
             Add(NodeKind.Draw, NodePlace.Exit, new StackBuild.Run(-1, 0, 0, default));
+        if (fragment.Build is { } loweredBuild)
+        {
+            Aliasing = ImageAliasing.Compute(loweredBuild, _nodes);
+            Cache = CacheDeps.Compute(loweredBuild, _nodes);
+        }
     }
 
     /// <summary>

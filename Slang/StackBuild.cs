@@ -186,8 +186,8 @@ public sealed partial class StackBuild
         "sampled(image) hands out the image's sampler only in a [Pixels] or [Draw] pass, naming one of the graph's float4 or [Depth] images (sampled(glow)); "
         + "pass what it returns to helpers. Elsewhere read with sampled(image, at, size).";
 
-    /// <summary>Whether image <paramref name="k"/> can be read through a sampler: a float4 or <c>[Depth]</c> image of its own, not packed with others.</summary>
-    public bool Sampleable(int k) => (Images[k].Type == "float4" || Images[k].Depth) && !Packs.Any(pack => pack.Texture == k);
+    /// <summary>Whether image <paramref name="k"/> can be read through a sampler: a float/float2/float4 or <c>[Depth]</c>/<c>[DepthStencil]</c> image of its own, not packed with others.</summary>
+    public bool Sampleable(int k) => (Images[k].Type is "float4" or "float2" or "float" || Images[k].Depth) && !Packs.Any(pack => pack.Texture == k);
 
     /// <summary>The name of image <paramref name="k"/>'s sampler in a pixel pass's code.</summary>
     private string SamplerOf(int k) => $"xanaduSampled_{Images[k].Name}";
@@ -365,7 +365,7 @@ public sealed partial class StackBuild
                 : "";
             // The first image brings sampled(image)'s stand-in: a handle on no sampler, refused wherever it is reached.
             string standIn = k > 0 ? ""
-                : $" [[vk::binding({NoSampler}, {samplerSet})]] Sampler2D<float4> xanaduNoSampler; Sampled sampled(Image<float4> image) {{ return xanaduHandle(xanaduNoSampler); }} Sampled sampled(Image<float> image) {{ return xanaduHandle(xanaduNoSampler); }}";
+                : $" [[vk::binding({NoSampler}, {samplerSet})]] Sampler2D<float4> xanaduNoSampler; Sampled sampled(Image<float4> image) {{ return xanaduHandle(xanaduNoSampler); }} Sampled sampled(Image<float2> image) {{ return xanaduHandle(xanaduNoSampler); }} Sampled sampled(Image<float> image) {{ return xanaduHandle(xanaduNoSampler); }}";
             string imageFormat = declared.Depth ? "r32f" : declared.Format;
             spans.Add((declared.Start, declared.End,
                 $"{bound} [[vk::image_format(\"{imageFormat}\")]] {rwType}<{declared.Type}> {declared.Name};{companion}{standIn}"));
@@ -380,6 +380,10 @@ public sealed partial class StackBuild
             foreach (Match use in Regex.Matches(blank, $@"(?<![\w.:]){stored.Name}\b(?!\s*::)"))
                 if (!spans.Exists(span => use.Index < span.End && span.Start < use.Index + use.Length))
                     spans.Add((use.Index, use.Index + use.Length, $"{stored.Name}[0]"));
+        foreach (BuildImage declared in Images)
+            foreach (Match use in Regex.Matches(blank, $@"(?<![\w.:]){declared.Name}\.size\b"))
+                if (!spans.Exists(span => use.Index < span.End && span.Start < use.Index + use.Length))
+                    spans.Add((use.Index, use.Index + use.Length, declared.SizeExpression()));
         if (sampled is not null)
             foreach (Match call in SampledCall().Matches(source))
                 if (Images.ToList().FindIndex(declared => declared.Name == call.Groups["name"].Value) is var k and >= 0 && Sampleable(k)

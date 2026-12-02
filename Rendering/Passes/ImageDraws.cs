@@ -84,7 +84,7 @@ internal sealed class ImageDraws(GraphicsDevice device, FrameTargets targets, Gl
             // The vertex stage places the grid on the target; the target moved by the box's corner lands the box on the images.
             pass.SetViewport(new Viewport(-set.Box.X, -set.Box.Y, targets.Width, targets.Height));
             var corner = new Vector2(set.Box.X, set.Box.Y);
-            Bind(commands, pass, effect, draw, kept, set, rest, step.Material, step.Values, time, corner, new Vector2(0, 1), copies: call.Copies);
+            Bind(commands, pass, effect, draw, kept, set, rest, step.Material, step.Values, time, corner, new Vector2(0, 1), copies: call.Copies, call: call);
         }
         else
         {
@@ -100,7 +100,7 @@ internal sealed class ImageDraws(GraphicsDevice device, FrameTargets targets, Gl
             }
             pass.SetViewport(new Viewport(0, 0, extW, extH));
             Bind(commands, pass, effect, draw, kept, set, targetRest, step.Material, step.Values, time, Vector2.Zero, new Vector2(0, 1),
-                copies: call.Copies, targetSize: (extW, extH));
+                copies: call.Copies, targetSize: (extW, extH), call: call);
         }
         if (call.Picked)
         {
@@ -197,7 +197,7 @@ internal sealed class ImageDraws(GraphicsDevice device, FrameTargets targets, Gl
         pass.SetViewport(new Viewport(0, 0, targets.Width, targets.Height));
         pass.SetScissor(step.Clip);
         Bind(commands, pass, effect, draw, kept, set, rest, step.Material, step.Values, time, Vector2.Zero, new Vector2(step.Depth - step.Span, step.Span),
-            copies: call.Copies, itemTexture: step.Texture);
+            copies: call.Copies, itemTexture: step.Texture, call: call);
         if (call.Picked)
         {
             Span<ulong> pipelines = stackalloc ulong[call.PickedCount];
@@ -259,7 +259,8 @@ internal sealed class ImageDraws(GraphicsDevice device, FrameTargets targets, Gl
     /// <summary>Both stages' uniforms, samplers, read images and globals: the grid moved by <paramref name="shift"/>, its z in <paramref name="slice"/>.</summary>
     private void Bind(CommandBuffer commands, RenderPass pass, CanvasEffect effect, CompiledDraw draw, BuildBuffers kept, ItemSet? set, RestFrame rest,
         CanvasMaterial? material, IReadOnlyDictionary<string, Vector4>? values, float time, Vector2 shift, Vector2 slice, uint firstCopy = 0,
-        ReadOnlySpan<TextureSamplerBinding> own = default, uint copies = 0, (uint Width, uint Height)? targetSize = null, ulong itemTexture = 0)
+        ReadOnlySpan<TextureSamplerBinding> own = default, uint copies = 0, (uint Width, uint Height)? targetSize = null, ulong itemTexture = 0,
+        StackBuild.Run? call = null)
     {
         FrameUniforms frame = FrameUniforms.Now(targetSize?.Width ?? targets.Width, targetSize?.Height ?? targets.Height, time).For(values);
         // A draw that covers the box is handed the box (or the fixed/scaled target's full extent) as its quad.
@@ -268,6 +269,18 @@ internal sealed class ImageDraws(GraphicsDevice device, FrameTargets targets, Gl
             : draw.CoversBox && set is { Box: var box }
             ? new DrawQuad { Corner = new Vector2(box.X, box.Y), XAxis = new Vector2(box.Width, 0), YAxis = new Vector2(0, box.Height), Slice = slice }
             : new DrawQuad { Corner = rest.Corner, XAxis = rest.XAxis, YAxis = rest.YAxis, Slice = slice, FirstCopy = firstCopy, Copies = copies };
+        var origin = targetSize is not null || set is null ? Vector2.Zero : new Vector2(set.Box.X, set.Box.Y);
+        var drawBox = new DrawBox
+        {
+            Shift = shift, Origin = origin, Slice = slice, Corner = quad.Corner, XAxis = quad.XAxis, YAxis = quad.YAxis,
+        };
+        if (call is { Picked: false } c)
+        {
+            quad.Arg0 = drawBox.Arg0 = c.DrawArg(0); quad.Arg1 = drawBox.Arg1 = c.DrawArg(1);
+            quad.Arg2 = drawBox.Arg2 = c.DrawArg(2); quad.Arg3 = drawBox.Arg3 = c.DrawArg(3);
+            quad.Arg4 = drawBox.Arg4 = c.DrawArg(4); quad.Arg5 = drawBox.Arg5 = c.DrawArg(5);
+            quad.Arg6 = drawBox.Arg6 = c.DrawArg(6); quad.Arg7 = drawBox.Arg7 = c.DrawArg(7);
+        }
         commands.PushVertexUniformData(quad);
         commands.PushVertexUniformData(frame, SlangShaders.VertexFrameSlot);
         if (draw.Vertex.ParamsSize > 0)
@@ -275,11 +288,7 @@ internal sealed class ImageDraws(GraphicsDevice device, FrameTargets targets, Gl
         commands.PushFragmentUniformData(frame);
         if (draw.Fragment.ParamsSize > 0)
             ShaderParams.Push(commands, draw.Fragment, material, values);
-        var origin = targetSize is not null || set is null ? Vector2.Zero : new Vector2(set.Box.X, set.Box.Y);
-        commands.PushFragmentUniformData(new DrawBox
-        {
-            Shift = shift, Origin = origin, Slice = slice, Corner = quad.Corner, XAxis = quad.XAxis, YAxis = quad.YAxis,
-        }, SlangShaders.DrawBoxSlot);
+        commands.PushFragmentUniformData(drawBox, SlangShaders.DrawBoxSlot);
         if (draw.Vertex.StorageBuffers > 0)
             pass.BindVertexStorageBuffers(globals.Bound(draw.Vertex));
         ListAddresses.Vertex(commands, draw.Vertex, kept.Buffers);

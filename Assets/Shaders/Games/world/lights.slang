@@ -10,7 +10,6 @@ static const uint ShadowLights = 4;
 Image<float4> lit;
 
 [Size(ShadowLights)] List<uint> shadowLightIds;
-Stored<uint> currentShadowSlot;
 
 [Pass(128, over: Each * 128)]
 void buildBall(uint i) => pool.grid(Sphere(1), pool.page(i, Each), uint2(16));
@@ -186,9 +185,6 @@ void pickShadowLights(uint i)
         shadowLightIds[s] = bestId[s];
 }
 
-[Pass(1, groups: 1)]
-void setShadowSlot(uint i, uint slot) => currentShadowSlot = slot;
-
 /// Whether lamp `k` is drawn through its shadow volumes (so `lightTiles` leaves it out).
 bool isShadowLight(uint k)
 {
@@ -200,11 +196,11 @@ bool isShadowLight(uint k)
     return false;
 }
 
-uint2 pointVolumeCounts()
+uint2 pointVolumeCounts(uint slot)
 {
     if (!effectiveShadows() || copy >= min(casterCount, MostCasters))
         return uint2(0);
-    uint lightId = shadowLightIds[currentShadowSlot];
+    uint lightId = shadowLightIds[slot];
     if (lightId >= Lamps)
         return uint2(0);
     Lamp l = lamps[lightId];
@@ -216,18 +212,18 @@ uint2 pointVolumeCounts()
 }
 
 [StencilClear] [StencilVolume] [MeshDraw(16, 36, counts: pointVolumeCounts, copies: MostCasters)]
-MeshPart pointVolume(MeshPart m)
+MeshPart pointVolume(MeshPart m, uint slot)
 {
     Solid c = solids[casterIds[copy]];
-    Lamp l = lamps[shadowLightIds[currentShadowSlot]];
+    Lamp l = lamps[shadowLightIds[slot]];
     return emitBoxVolume(m, c.lo, c.hi, l.at, false, float3(0));
 }
 
-float4 shadePointLightLook(ItemInput i)
+float4 shadePointLightLook(ItemInput i, uint slot)
 {
     if (!effectiveShadows() || gbuffer == 4)
         return float4(0);
-    uint lightId = shadowLightIds[currentShadowSlot];
+    uint lightId = shadowLightIds[slot];
     if (lightId >= Lamps)
         return float4(0);
     Lamp l = lamps[lightId];
@@ -251,4 +247,4 @@ float4 shadePointLightLook(ItemInput i)
 }
 
 [StencilEqual] [CoversBox] [Draw(shade: shadePointLightLook, blend: add)]
-ItemVertex shadeShadowLight(ItemVertex v) => v;
+ItemVertex shadeShadowLight(ItemVertex v, uint slot) => v;

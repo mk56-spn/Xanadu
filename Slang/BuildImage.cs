@@ -67,6 +67,17 @@ public sealed record BuildImage(string Name, string Format, string Type, float C
         uint full = (uint)(BitOperations.Log2(Math.Max(1u, Math.Max(Math.Max(width, height), depth))) + 1);
         return mips <= 0 ? full : Math.Min((uint)mips, full);
     }
+
+    /// <summary>Slang expression giving this image's logical dimensions (<c>img.size</c>).</summary>
+    public string SizeExpression()
+    {
+        if (Kind == ImageKind.Texture3D)
+            return $"float3({Size.Width}, {Size.Height}, {DepthOrLayers})";
+        if (Size.Fixed)
+            return $"float2({Size.Width}, {Size.Height})";
+        string basis = Screen ? "frame.screen" : "boxSize";
+        return Size.Box ? basis : $"max(ceil({basis} * {Size.Scale.ToString(System.Globalization.CultureInfo.InvariantCulture)}), float2(1.0))";
+    }
 }
 
 /// <summary>

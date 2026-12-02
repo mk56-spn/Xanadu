@@ -12,7 +12,7 @@ static const uint ShotAt = 220;                     // MobAt + Mobs
 static const uint FlashAt = 268;                    // ShotAt + Shots
 static const uint WispAt = 284;                     // FlashAt + Flashes
 static const uint MostWisps = 384;
-static const uint Lamps = 668;                      // WispAt + MostWisps, as a number the CPU sizes by
+static const uint Lamps = WispAt + MostWisps;
 
 /// How many fireflies and motes (up to 384).
 [Default(300)] uniform int wisps;

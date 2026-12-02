@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Xanadu.Core.Rendering;
 
 namespace Xanadu.Slang;
@@ -6,9 +8,64 @@ namespace Xanadu.Slang;
 /// <summary>Entry-point wrapper bodies for batched graph draws (vertex and fragment stages).</summary>
 internal static class DrawWrap
 {
-    public static string VertexEntry(string entry, string placed, string deform, int across, int down, bool orderDepth, bool exits, string timeline)
+    public const string DrawQuadStruct = "struct XanaduDrawQuad { float2 corner; float2 xAxis; float2 yAxis; float2 slice; uint firstCopy; uint copies; uint pad0; uint pad1; uint4 args[2]; };";
+    public const string DrawBoxStruct = "struct XanaduDrawBox { float2 shift; float2 origin; float2 slice; float2 corner; float2 xAxis; float2 yAxis; float2 pad; float2 pad2; uint4 args[2]; };";
+
+    public static string ScalarArgs(BuildParameter[] parameters, string block, bool leadingComma = true)
+    {
+        if (parameters.Length == 0)
+            return "";
+        string joined = string.Join(", ", parameters.Select((parameter, k) => parameter.Scalar switch
+        {
+            "float" => $"asfloat({block}.args[{k / 4}][{k % 4}])",
+            "int" => $"int({block}.args[{k / 4}][{k % 4}])",
+            _ => $"{block}.args[{k / 4}][{k % 4}]",
+        }));
+        return leadingComma ? ", " + joined : joined;
+    }
+
+    public static bool TakesArgs(string code, string fn) =>
+        Regex.Match(code, $@"\b\w+\s+{Regex.Escape(fn)}\s*\(([^)]*)\)") is { Success: true } m && !string.IsNullOrWhiteSpace(m.Groups[1].Value);
+
+    public static string ShadeArgs(string paramText, BuildParameter[] parameters, out string problem)
+    {
+        problem = "";
+        string[] parts = string.IsNullOrWhiteSpace(paramText) ? [] : paramText.Split(',', System.StringSplitOptions.TrimEntries | System.StringSplitOptions.RemoveEmptyEntries);
+        var baseParts = new List<string>();
+        int scalarIndex = 0;
+        var scalarArgs = new List<string>();
+        foreach (string part in parts)
+        {
+            Match m = Regex.Match(part, @"^\s*(?:in\s+)?(\w+)\s+\w+\s*$");
+            if (m.Success && m.Groups[1].Value is "ItemInput" or "Canvas")
+                baseParts.Add(part);
+            else if (m.Success && m.Groups[1].Value is "uint" or "int" or "float" && scalarIndex < parameters.Length)
+            {
+                string scalar = m.Groups[1].Value;
+                scalarArgs.Add(scalar switch
+                {
+                    "float" => $"asfloat(xanaduDrawBox.args[{scalarIndex / 4}][{scalarIndex % 4}])",
+                    "int" => $"int(xanaduDrawBox.args[{scalarIndex / 4}][{scalarIndex % 4}])",
+                    _ => $"xanaduDrawBox.args[{scalarIndex / 4}][{scalarIndex % 4}]",
+                });
+                scalarIndex++;
+            }
+            else
+            {
+                problem = $"shade can take Canvas, ItemInput and the draw's scalar arguments, not \"{part}\".";
+                return "";
+            }
+        }
+        string? baseArgs = ShadeSignature.Arguments("float4 shade(" + string.Join(", ", baseParts) + ")", out problem);
+        if (baseArgs is null)
+            return "";
+        return string.Join(", ", new[] { baseArgs }.Concat(scalarArgs).Where(s => s.Length > 0));
+    }
+
+    public static string VertexEntry(string entry, string placed, string deform, int across, int down, bool orderDepth, bool exits, string timeline, BuildParameter[]? parameters = null)
     {
         string z = orderDepth ? "d.depth" : "(0.5 + 0.5 * d.depth / (abs(d.depth) + 1024.0))";
+        string drawArgs = ScalarArgs(parameters ?? [], "xanaduDrawQuad");
         return $$"""
             [shader("vertex")]
             XanaduDrawVaryings {{entry}}(uint index : SV_VertexID, uint instance : SV_InstanceID)
@@ -24,8 +81,9 @@ internal static class DrawWrap
                 XanaduDrawQuad q = xanaduDrawQuad;
                 float2 position = q.corner + uv.x * q.xAxis + uv.y * q.yAxis;
                 float2 size = float2(length(q.xAxis), length(q.yAxis));
+                boxSize = size;
                 ItemVertex v = { position, uv, float4(1.0), uv * size, canvasFrom(q.xAxis, q.yAxis, q.corner, uv), index, 0.0, float3(0.0), float3(0.0) };
-                ItemVertex d = effect0::{{deform}}(v);
+                ItemVertex d = effect0::{{deform}}(v{{drawArgs}});
                 ItemVaryings o = varyings(d);
                 o.position.z = q.slice.x + q.slice.y * {{z}};
                 o.rest = position;
@@ -82,6 +140,7 @@ internal static class DrawWrap
                 frontFacing = !front;
                 v.position.xy += xanaduDrawBox.shift;
                 group.pixel = uint2(max(unviewed(v.position.xy) - xanaduDrawBox.origin, 0.0));
+                boxSize = float2(length(xanaduDrawBox.xAxis), length(xanaduDrawBox.yAxis));
                 ItemInput i = input(v);
                 float r = (v.position.z - xanaduDrawBox.slice.x) / max(xanaduDrawBox.slice.y, 1e-9) * 2.0 - 1.0;
                 {{unsquash}}

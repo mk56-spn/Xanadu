@@ -117,7 +117,7 @@ internal sealed class GraphRunner : IDisposable
             using GpuScope worldScope = commands.Scope("world groups", whole: true);
             foreach ((PreludeRun run, int n) in grouped)
                 if (run.Nodes[n].Place == NodePlace.Prelude)
-                    Run(commands, run.Nodes[n], run.Effect, run.Step, run.S, ref run.Kept);
+                    Run(commands, run.Nodes[n], run.Effect, run.Step, run.S, ref run.Kept, run.Plan, n);
         }
 
         for (int r = 0; r < count; r++)
@@ -132,11 +132,11 @@ internal sealed class GraphRunner : IDisposable
                 if (run.First && run.Kept is { } counting && node.Kind == NodeKind.Draw && !node.IsItemMesh && build!.Passes[node.Call.Pass].Drawn!.CopiesBuffer >= 0)
                     GraphResources.Count(commands, counting, build, node.Call.Pass);
                 if (node.Place == NodePlace.Prelude && (node.Scope == NodeScope.Material ? run.First : run.Item))
-                    Run(commands, node, run.Effect, run.Step, run.S, ref run.Kept);
+                    Run(commands, node, run.Effect, run.Step, run.S, ref run.Kept, run.Plan, n);
                 // An exit reading images (only shared ones, perhaps) or covering the box takes the item's set here, before the pass.
                 else if (run.Item && node is { Place: NodePlace.Exit, Kind: NodeKind.Draw } && !node.IsItemMesh
                          && build!.Passes[node.Call.Pass].Drawn is { } drawn && (drawn.Reads.Length > 0 || drawn.Sampled.Length > 0 || drawn.CoversBox))
-                    Set(commands, run.Effect, run.Step, run.S);
+                    Set(commands, run.Effect, run.Step, run.S, run.Plan);
             }
         }
     }
@@ -153,7 +153,7 @@ internal sealed class GraphRunner : IDisposable
             GraphResources.Turn(turning, effect.Compiled.Build!);
         if (kept is { Reports: not null })
             _reporting.Add(material);
-        if (kept is not null && effect.Compiled.Build!.Shape.CachesBuffers && _resources.Stale(material, Stamp(material)))
+        if (kept is not null && effect.Compiled.Build!.Shape.CachesBuffers && _resources.Stale(material, Stamp(material, plan)))
             _staleBuffers.Add(material);
         run.S = s;
         run.Step = step;
@@ -257,11 +257,10 @@ internal sealed class GraphRunner : IDisposable
         GraphPlan plan = MaterialPlans.Of(_materials, step.Material, effect);
         BuildBuffers? kept = null;
         using GpuScope stackScope = step.Material is { } mat ? commands.Scope(GpuTimes.StackScope(mat.Shader), whole: true) : default;
-        foreach (GraphNode node in Running(step.Material, effect, plan))
-        {
-            if (node.Place == NodePlace.MidFrame)
-                Run(commands, node, effect, step, s, ref kept);
-        }
+        IReadOnlyList<GraphNode> nodes = Running(step.Material, effect, plan);
+        for (int n = 0; n < nodes.Count; n++)
+            if (nodes[n].Place == NodePlace.MidFrame)
+                Run(commands, nodes[n], effect, step, s, ref kept, plan, n);
     }
 
     /// <summary>
@@ -303,24 +302,28 @@ internal sealed class GraphRunner : IDisposable
 
     private ItemSet? Images(int s) => s < _sets.Count ? _sets[s] : null;
 
-    private void Run(CommandBuffer commands, GraphNode node, CanvasEffect effect, Step step, int s, ref BuildBuffers? kept)
+    private void Run(CommandBuffer commands, GraphNode node, CanvasEffect effect, Step step, int s, ref BuildBuffers? kept, GraphPlan plan, int nodeIndex)
     {
         CanvasMaterial material = step.Material!;
         kept ??= _resources.For(commands, material, effect);
         if (node.Kind == NodeKind.Compute)
         {
             // A cache a [Pass] fills is the material's: filled when its values move.
-            if (node.Fills && !_staleBuffers.Contains(material) && !(effect.HasMaterialSet && MaterialSetStale(commands, material, effect)))
+            if (node.Fills && !_staleBuffers.Contains(material) && !(effect.HasMaterialSet && MaterialSetStale(commands, material, effect, plan)))
                 return;
             if (node.Call.Picked)
-                _compute.Picked(commands, effect, kept.Value, MaterialSet(commands, material, effect), node.Call, material, Dt(material), Time(material));
+                _compute.Picked(commands, effect, kept.Value, MaterialSet(commands, material, effect, plan), node.Call, material, Dt(material), Time(material));
             else
-                _compute.Pass(commands, effect, kept.Value, MaterialSet(commands, material, effect), node.Call, material, Dt(material), Time(material));
+                _compute.Pass(commands, effect, kept.Value, MaterialSet(commands, material, effect, plan), node.Call, material, Dt(material), Time(material));
             return;
         }
 
-        if (Set(commands, effect, step, s) is not { } set || (node.Fills && !set.Stale))
+        if (Set(commands, effect, step, s, plan) is not { } set || (node.Fills && !set.Stale))
             return;
+        ImageAliasing aliasing = plan.Aliasing;
+        for (int k = 0; k < aliasing.FirstUse.Length; k++)
+            if (aliasing.ClearOnFirstUse[k] && aliasing.FirstUse[k] == nodeIndex)
+                ItemImages.ClearAliased(commands, set.Images[k], effect.Images[k]);
         RestFrame rest = step.Mesh!.Vertices[(int)step.Start].Rest;
         switch (node.Kind)
         {
@@ -337,13 +340,12 @@ internal sealed class GraphRunner : IDisposable
     }
 
     /// <summary>Step <paramref name="s"/>'s images, taken at its first item node; null when its item has no box to work in.</summary>
-    private ItemSet? Set(CommandBuffer commands, CanvasEffect effect, Step step, int s)
+    private ItemSet? Set(CommandBuffer commands, CanvasEffect effect, Step step, int s, GraphPlan plan)
     {
         if (_sets[s] is { } set)
             return set;
         if (_boxless.Contains(s))
             return null;
-        // No corner on the CPU (a [Grid] cut on the GPU, which the compile refuses in a graph) or no box on screen: nothing to work in.
         if (step.Mesh is not { } mesh || step.Start >= mesh.Vertices.Count
             || GraphBounds.BoxOf(mesh.Vertices[(int)step.Start].Rest, step.Clip, _targets.Width, _targets.Height) is not { } box)
         {
@@ -351,21 +353,19 @@ internal sealed class GraphRunner : IDisposable
             return null;
         }
 
-        return _sets[s] = _images.Take(commands, effect, step.Kept, step.Start, box, MaterialSet(commands, step.Material!, effect), Stamp(step.Material!));
+        return _sets[s] = _images.Take(commands, effect, step.Kept, step.Start, box, MaterialSet(commands, step.Material!, effect, plan), Stamp(step.Material!, plan), plan.Aliasing);
     }
 
-    /// <summary>The material's own images and the frame's shared ones (<see cref="ItemImages.Material"/>); null when its graph has none.</summary>
-    private Texture?[]? MaterialSet(CommandBuffer commands, CanvasMaterial material, CanvasEffect effect) =>
-        effect.HasMaterialSet ? Taken(commands, material, effect).Images : null;
+    private Texture?[]? MaterialSet(CommandBuffer commands, CanvasMaterial material, CanvasEffect effect, GraphPlan plan) =>
+        effect.HasMaterialSet ? Taken(commands, material, effect, plan).Images : null;
 
-    /// <summary>Whether the material's own cached images need filling this frame.</summary>
-    private bool MaterialSetStale(CommandBuffer commands, CanvasMaterial material, CanvasEffect effect) => Taken(commands, material, effect).Stale;
+    private bool MaterialSetStale(CommandBuffer commands, CanvasMaterial material, CanvasEffect effect, GraphPlan plan) => Taken(commands, material, effect, plan).Stale;
 
-    private (Texture?[] Images, bool Stale) Taken(CommandBuffer commands, CanvasMaterial material, CanvasEffect effect)
+    private (Texture?[] Images, bool Stale) Taken(CommandBuffer commands, CanvasMaterial material, CanvasEffect effect, GraphPlan plan)
     {
         if (!_materialSets.TryGetValue(material, out (Texture?[] Images, bool Stale) set))
         {
-            Texture?[] images = _images.Material(commands, material, effect, _materials.For(material), Stamp(material), out bool stale);
+            Texture?[] images = _images.Material(commands, material, effect, _materials.For(material), Stamp(material, plan), out bool stale);
             _materialSets[material] = set = (images, stale);
         }
 
@@ -376,8 +376,19 @@ internal sealed class GraphRunner : IDisposable
 
     private float Dt(CanvasMaterial material) => material.Clock?.Dt ?? _frame.Dt;
 
-    /// <summary>What a cache is filled against: the material's values and host buffers, as their versions.</summary>
-    private static long Stamp(CanvasMaterial material) => ((long)material.Version << 32) | (uint)material.Lists.Version;
+    private static long Stamp(CanvasMaterial material, GraphPlan plan)
+    {
+        ulong h = 14695981039346656037ul;
+        static ulong Mix(ulong hash, ulong v) => (hash ^ v) * 1099511628211ul;
+        if (plan.ReadsValues) h = Mix(h, (uint)material.Version);
+        foreach (string name in plan.Cache.Params)
+            h = material.Values.TryGetValue(name, out Vector4 v)
+                ? Mix(Mix(Mix(Mix(h, BitConverter.SingleToUInt32Bits(v.X)), BitConverter.SingleToUInt32Bits(v.Y)), BitConverter.SingleToUInt32Bits(v.Z)), BitConverter.SingleToUInt32Bits(v.W))
+                : material.Matrices.TryGetValue(name, out Matrix4x4 m) ? Mix(h, (uint)m.GetHashCode()) : Mix(h, 0x9E3779B97F4A7C15ul);
+        foreach (string tex in plan.Cache.Textures)
+            h = Mix(h, material.Textures.TryGetValue(tex, out Handle id) ? id.Id : 0ul);
+        return unchecked((long)(plan.Cache.ReadsHostLists ? Mix(h, (uint)material.Lists.Version) : h));
+    }
 
     public void Dispose()
     {

@@ -128,11 +128,10 @@ void graph()
     sunVolume(gDepth);
     markSunShadow(sunShadow, depth: gDepth);
     lightTiles();
-    for (int s = 0; s < 4; s++)
+    for (int s = 0; s < ShadowLights; s++)
     {
-        setShadowSlot(s);
-        pointVolume(gDepth);
-        shadeShadowLight(lit, depth: gDepth);
+        pointVolume(gDepth, s);
+        shadeShadowLight(lit, depth: gDepth, s);
     }
     computeAo();
     aoBlurX();

@@ -201,4 +201,128 @@ public sealed class StackBuildTests
 
         Assert.That(error.Message, Does.StartWith("s/build.slang(4): error:").And.Contain("give this variable another name"));
     }
+
+    [Test]
+    public void CommaSeparatedStaticConstsEvaluateInSizesAndPasses()
+    {
+        const string graph = """
+            import xanadu;
+            static const uint Torches = 32, PieceLamps = 16, Beacons = 25;
+            static const uint Total = Torches + PieceLamps + Beacons;
+            [Size(Total)] List<float> lamps;
+            [Pass(64, over: Total)] void light(uint i) { lamps[i] = float(i); }
+            void graph() { light(); }
+            """;
+        CompiledBuild build = SlangShaders.CompileEffectBody("s", Body(graph, "import xanadu;\nfloat4 shade(ItemInput i) => float4(lamps[0]);\n")).Build!;
+
+        Assert.That(build.Shape.Buffers[0].Count, Is.EqualTo(73));
+        Assert.That(build.Shape.Constant("Total")?.Long, Is.EqualTo(73));
+    }
+
+    [Test]
+    public void DrawAndMeshDrawAcceptScalarArguments()
+    {
+        const string graph = """
+            import xanadu;
+            [DepthStencil] Image<float> gDepth;
+            Image<float4> lit;
+
+            uint2 volCounts(uint slot) => uint2(3, 1);
+
+            [StencilVolume]
+            [MeshDraw(3, 1, counts: volCounts, copies: 2)]
+            MeshPart volume(MeshPart m, uint slot)
+            {
+                m.corner.position = float2(float(slot), 0);
+                m.triangle = uint3(0, 1, 2);
+                return m;
+            }
+
+            [StencilEqual]
+            [Draw(shade: shadeSlot, blend: add)]
+            ItemVertex light(ItemVertex v, uint slot, float gain) => v;
+
+            float4 shadeSlot(ItemInput i, uint slot, float gain) => float4(float(slot) * gain, 0, 0, 1);
+
+            void graph()
+            {
+                for (uint s = 0; s < 3; s++)
+                {
+                    volume(gDepth, s);
+                    light(lit, depth: gDepth, s, 0.5);
+                }
+                present(lit);
+            }
+            """;
+        CompiledBuild build = SlangShaders.CompileEffectBody("s", ShaderStack.Compose("s", [new StackFile("graph.slang", graph)])).Build!;
+        var runs = new List<StackBuild.Run>();
+        build.Shape.Walk(_ => null, runs);
+
+        Assert.That(runs, Has.Count.EqualTo(7));
+        Assert.That(runs[0].DrawArg(0), Is.EqualTo(0u));
+        Assert.That(runs[1].DrawArg(0), Is.EqualTo(0u));
+        Assert.That(BitConverter.UInt32BitsToSingle(runs[1].DrawArg(1)), Is.EqualTo(0.5f));
+        Assert.That(runs[4].DrawArg(0), Is.EqualTo(2u));
+        Assert.That(runs[5].DrawArg(0), Is.EqualTo(2u));
+    }
+
+    [Test]
+    public void DisjointTransientFrameImagesAliasOneTexture()
+    {
+        const string graph = """
+            import xanadu;
+            Image<float4> a;
+            Image<float4> b;
+            Image<float4> c;
+
+            [Pixels] void makeA(ItemInput i) { a[group.pixel] = float4(1, 0, 0, 1); }
+            [Pixels] void makeB(ItemInput i) { b[group.pixel] = a[group.pixel] * 0.5; }
+            [Pixels] void makeC(ItemInput i) { c[group.pixel] = b[group.pixel] * 2.0; }
+
+            void graph()
+            {
+                makeA();
+                makeB();
+                makeC();
+                present(c);
+            }
+            """;
+        CompiledShader compiled = SlangShaders.CompileEffectBody("s", ShaderStack.Compose("s", [new StackFile("graph.slang", graph)]));
+        GraphPlan plan = GraphPlan.Of(compiled);
+
+        // a lives [0..1], b lives [1..2], c lives [2..3]: c is strictly after a, so c aliases a!
+        Assert.That(plan.Aliasing.Saved, Is.EqualTo(1));
+        Assert.That(plan.Aliasing.AliasOf[0], Is.EqualTo(0));
+        Assert.That(plan.Aliasing.AliasOf[1], Is.EqualTo(1));
+        Assert.That(plan.Aliasing.AliasOf[2], Is.EqualTo(0));
+        Assert.That(plan.Aliasing.ClearOnFirstUse[2], Is.False); // makeC is write-only [Pixels] with clear 0
+    }
+
+    [Test]
+    public void CacheDepsTracksOnlyUniformsReadByCachedPasses()
+    {
+        const string graph = """
+            import xanadu;
+            uniform float worldSeed;
+            uniform float bloom;
+
+            [Cached] [Size(64)] List<float> baked;
+            Image<float4> shown;
+
+            [Pass(64, over: 64)] void bake(uint i) { baked[i] = worldSeed + float(i); }
+            [Pixels] void show(ItemInput i) { shown[group.pixel] = float4(baked[0] * bloom, 0, 0, 1); }
+
+            void graph()
+            {
+                bake();
+                show();
+                present(shown);
+            }
+            """;
+        CompiledShader compiled = SlangShaders.CompileEffectBody("s", ShaderStack.Compose("s", [new StackFile("graph.slang", graph)]));
+        GraphPlan plan = GraphPlan.Of(compiled);
+
+        Assert.That(plan.Cache.Params, Is.EqualTo((string[])["worldSeed"]));
+        Assert.That(plan.Cache.ReadsHostLists, Is.False);
+    }
 }

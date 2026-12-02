@@ -35,7 +35,7 @@ public static partial class SlangShaders
             #line 1 "{{label}} (wrapper)"
             }
             #line 1 "{{label}} (wrapper)"
-            struct XanaduDrawBox { float2 shift; float2 origin; float2 slice; float2 corner; float2 xAxis; float2 yAxis; float2 pad; };
+            {{DrawWrap.DrawBoxStruct}}
             [[vk::binding({{DrawBoxSlot}}, 3)]] ConstantBuffer<XanaduDrawBox> xanaduDrawBox;
             struct XanaduDrawVaryings { ItemVaryings item; float3 world : TEXCOORD4; float3 normal : TEXCOORD5; nointerpolation uint triangle : TEXCOORD6; };
             """;
@@ -53,8 +53,9 @@ public static partial class SlangShaders
             Match shadeAt = Regex.Match(stripped, $@"\b\w+\s+{Regex.Escape(shade)}\s*\(([^)]*)\)");
             if (!shadeAt.Success)
                 throw new InvalidOperationException($"{Where(name, source, pass.Start)}: error: {pass.Name} is shaded by {shade}, so declare float4 {shade}(ItemInput i).");
-            string arguments = ShadeSignature.Arguments("float4 shade(" + shadeAt.Groups[1].Value + ")", out string problem)
-                               ?? throw new InvalidOperationException($"{Where(name, source, shadeAt.Index)}: error: {problem.Replace("shade", shade)}");
+            string arguments = DrawWrap.ShadeArgs(shadeAt.Groups[1].Value, pass.Parameters, out string problem);
+            if (problem.Length > 0)
+                throw new InvalidOperationException($"{Where(name, source, shadeAt.Index)}: error: {problem.Replace("shade", shade)}");
             int[] allTargets = [.. DrawTargets(build.Schedule, p)];
             bool exits = allTargets.Length > 0 && allTargets.All(target => target == BuildDraw.Frame);
             int idx = drawPasses.Count;
@@ -91,23 +92,18 @@ public static partial class SlangShaders
                 computeIndices.Add(p);
         }
 
-        if (computeIndices.Count == 1)
-            passes[computeIndices[0]] = CompilePass(name, source, build, computeIndices[0]);
-        else if (computeIndices.Count > 1)
-            CompileComputeBatch(name, source, build, computeIndices, passes);
-
-        if (pixelIndices.Count == 1)
-            passes[pixelIndices[0]] = CompilePixels(name, source, build, pixelIndices[0]);
-        else if (pixelIndices.Count > 1)
-            CompilePixelsBatch(name, source, build, pixelIndices, passes);
-
-        if (drawIndices.Count == 1)
-            passes[drawIndices[0]] = CompileDraw(name, source, build, drawIndices[0],
-                precompiledFragment: precompiledDrawFragments?.GetValueOrDefault(drawIndices[0]));
-        else if (drawIndices.Count > 1)
-            CompileDrawsBatch(name, source, build, drawIndices, passes, precompiledDrawFragments);
-
+        RunParallel([
+            () => { if (computeIndices.Count == 1) passes[computeIndices[0]] = CompilePass(name, source, build, computeIndices[0]); else if (computeIndices.Count > 1) CompileComputeBatch(name, source, build, computeIndices, passes); },
+            () => { if (pixelIndices.Count == 1) passes[pixelIndices[0]] = CompilePixels(name, source, build, pixelIndices[0]); else if (pixelIndices.Count > 1) CompilePixelsBatch(name, source, build, pixelIndices, passes); },
+            () => { if (drawIndices.Count == 1) passes[drawIndices[0]] = CompileDraw(name, source, build, drawIndices[0], precompiledFragment: precompiledDrawFragments?.GetValueOrDefault(drawIndices[0])); else if (drawIndices.Count > 1) CompileDrawsBatch(name, source, build, drawIndices, passes, precompiledDrawFragments); },
+        ]);
         return passes;
+    }
+
+    private static void RunParallel(Action[] actions)
+    {
+        try { System.Threading.Tasks.Parallel.Invoke(actions); }
+        catch (AggregateException ae) { System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(ae.Flatten().InnerExceptions[0]); }
     }
 
     private static void CompileComputeBatch(string name, string source, StackBuild build, List<int> indices, CompiledPass[] output)
@@ -220,6 +216,7 @@ public static partial class SlangShaders
                     group.low = float2(xanaduTraceQuad.origin) + float2(tile.xy * uint2({{width}}, {{height}})) * stretch;
                     group.high = group.low + float2({{width}}, {{height}}) * stretch;
                     group.pixel = id.xy;
+                    boxSize = float2(xanaduTraceQuad.size);
                     ItemInput i = tracedInput(float2(xanaduTraceQuad.origin) + (float2(id.xy) + 0.5) * stretch,
                         xanaduTraceQuad.corner, xanaduTraceQuad.xAxis, xanaduTraceQuad.yAxis);
                     {{timeline}}
@@ -271,6 +268,7 @@ public static partial class SlangShaders
     {
         string stripped = StripComments(source);
         var plainVertexIdx = new List<int>();
+        var meshOnlyIdx = new List<int>();
         var shadedFragIdx = new List<int>();
         var shadeInfo = new Dictionary<int, (string Shade, string Args, bool Exits)>();
 
@@ -286,86 +284,108 @@ public static partial class SlangShaders
                 Match shadeAt = Regex.Match(stripped, $@"\b\w+\s+{Regex.Escape(shade)}\s*\(([^)]*)\)");
                 if (!shadeAt.Success)
                     throw new InvalidOperationException($"{Where(name, source, pass.Start)}: error: {pass.Name} is shaded by {shade}, so declare float4 {shade}(ItemInput i).");
-                arguments = ShadeSignature.Arguments("float4 shade(" + shadeAt.Groups[1].Value + ")", out string problem)
-                            ?? throw new InvalidOperationException($"{Where(name, source, shadeAt.Index)}: error: {problem.Replace("shade", shade)}");
+                arguments = DrawWrap.ShadeArgs(shadeAt.Groups[1].Value, pass.Parameters, out string problem);
+                if (problem.Length > 0)
+                    throw new InvalidOperationException($"{Where(name, source, shadeAt.Index)}: error: {problem.Replace("shade", shade)}");
                 shadedFragIdx.Add(p);
             }
             shadeInfo[p] = (shade ?? "", arguments, exits);
-            if (pass.Mesh is null)
-                plainVertexIdx.Add(p);
+            if (pass.Mesh is null) plainVertexIdx.Add(p);
+            else if (pass.Mesh.Value.Task is null) meshOnlyIdx.Add(p);
         }
 
-        var vertices = new Dictionary<int, CompiledShader>();
-        if (plainVertexIdx.Count > 1)
-        {
-            string placedV = build.Rewrite(source, 0, k => Unplaced + k, reach: 1);
-            (string imports, string code, string label) = Split(name, placedV);
-            string sharedV = $$"""
-                import xanadu.stage;
-                {{imports}}
-                namespace effect0 {
-                #line 1 "{{label}}"
-                {{code}}
-                #line 1 "{{label}} (wrapper)"
-                }
-                #line 1 "{{label}} (wrapper)"
-                struct XanaduDrawQuad { float2 corner; float2 xAxis; float2 yAxis; float2 slice; uint firstCopy; uint pad0; };
-                [[vk::binding(0, 1)]] ConstantBuffer<XanaduDrawQuad> xanaduDrawQuad;
-                struct XanaduDrawVaryings { ItemVaryings item; float3 world : TEXCOORD4; float3 normal : TEXCOORD5; nointerpolation uint triangle : TEXCOORD6; };
-                """;
-            string timeline = TimelineClock(placedV, shading: false);
-            var entriesV = new (string Entry, string Stage, string Suffix)[plainVertexIdx.Count];
-            for (int i = 0; i < plainVertexIdx.Count; i++)
+        var vertices = new System.Collections.Concurrent.ConcurrentDictionary<int, CompiledShader>();
+        var fragments = precompiledDrawFragments is null
+            ? new System.Collections.Concurrent.ConcurrentDictionary<int, CompiledShader>()
+            : new System.Collections.Concurrent.ConcurrentDictionary<int, CompiledShader>(precompiledDrawFragments);
+
+        RunParallel([
+            () =>
             {
-                int p = plainVertexIdx[i];
-                BuildPass pass = build.Passes[p];
-                (int across, int down, _, _) = pass.Draw!.Value;
-                entriesV[i] = ($"xanaduDrawVertex_{i}", "vertex", DrawWrap.VertexEntry($"xanaduDrawVertex_{i}", placedV, pass.Name, across, down, pass.OrderDepth, shadeInfo[p].Exits, timeline));
-            }
-
-            CompiledShader[] compiledV = CompileWrappedBatch(sharedV, entriesV, 0, 1, []);
-            for (int i = 0; i < plainVertexIdx.Count; i++)
-                vertices[plainVertexIdx[i]] = compiledV[i];
-        }
-
-        int samplerBase = StorageBinding(source);
-        var fragments = precompiledDrawFragments ?? [];
-        if (precompiledDrawFragments is null && shadedFragIdx.Count > 1)
-        {
-            string scanBody = build.Rewrite(source, 1, k => Unplaced + k, sampled: k => StackBuild.UnplacedSampler + k, reach: 3, samplerSet: 2);
-            (string imports, string code, string label) = Split(name, scanBody);
-            string sharedF = $$"""
-                import xanadu.stage;
-                {{imports}}
-                namespace effect0 {
-                #line 1 "{{label}}"
-                {{code}}
-                #line 1 "{{label}} (wrapper)"
+                if (plainVertexIdx.Count <= 1) return;
+                string placedV = build.Rewrite(source, 0, k => Unplaced + k, reach: 1);
+                (string imports, string code, string label) = Split(name, placedV);
+                string sharedV = $$"""
+                    import xanadu.stage;
+                    {{imports}}
+                    namespace effect0 {
+                    #line 1 "{{label}}"
+                    {{code}}
+                    #line 1 "{{label}} (wrapper)"
+                    }
+                    #line 1 "{{label}} (wrapper)"
+                    {{DrawWrap.DrawQuadStruct}}
+                    [[vk::binding(0, 1)]] ConstantBuffer<XanaduDrawQuad> xanaduDrawQuad;
+                    struct XanaduDrawVaryings { ItemVaryings item; float3 world : TEXCOORD4; float3 normal : TEXCOORD5; nointerpolation uint triangle : TEXCOORD6; };
+                    """;
+                string timeline = TimelineClock(placedV, shading: false);
+                var entriesV = new (string Entry, string Stage, string Suffix)[plainVertexIdx.Count];
+                for (int i = 0; i < plainVertexIdx.Count; i++)
+                {
+                    int p = plainVertexIdx[i];
+                    BuildPass pass = build.Passes[p];
+                    (int across, int down, _, _) = pass.Draw!.Value;
+                    entriesV[i] = ($"xanaduDrawVertex_{i}", "vertex", DrawWrap.VertexEntry($"xanaduDrawVertex_{i}", placedV, pass.Name, across, down, pass.OrderDepth, shadeInfo[p].Exits, timeline, pass.Parameters));
                 }
-                #line 1 "{{label}} (wrapper)"
-                struct XanaduDrawBox { float2 shift; float2 origin; float2 slice; float2 corner; float2 xAxis; float2 yAxis; float2 pad; };
-                [[vk::binding({{DrawBoxSlot}}, 3)]] ConstantBuffer<XanaduDrawBox> xanaduDrawBox;
-                struct XanaduDrawVaryings { ItemVaryings item; float3 world : TEXCOORD4; float3 normal : TEXCOORD5; nointerpolation uint triangle : TEXCOORD6; };
-                """;
-            string timeline = TimelineClock(scanBody, shading: true);
-            var entriesF = new (string Entry, string Stage, string Suffix)[shadedFragIdx.Count];
-            for (int i = 0; i < shadedFragIdx.Count; i++)
+                CompiledShader[] compiledV = CompileWrappedBatch(sharedV, entriesV, 0, 1, []);
+                for (int i = 0; i < plainVertexIdx.Count; i++) vertices[plainVertexIdx[i]] = compiledV[i];
+            },
+            () =>
             {
-                int p = shadedFragIdx[i];
-                BuildPass pass = build.Passes[p];
-                (_, _, _, DrawOutput[] outputs) = pass.Draw!.Value;
-                var info = shadeInfo[p];
-                entriesF[i] = ($"xanaduDrawFragment_{i}", "fragment", DrawWrap.FragmentEntry($"xanaduDrawFragment_{i}", $"XanaduDrawn_{i}", scanBody, info.Shade, info.Args, outputs, pass.DepthField, pass.Blend, pass.Opaque, pass.OrderDepth, pass.Mesh is not null, info.Exits, timeline));
-            }
+                if (meshOnlyIdx.Count <= 1) return;
+                string placedM = build.Rewrite(source, 0, k => Unplaced + k, reach: 1);
+                string sharedM = MeshDrawWrap.BatchHeader(name, placedM);
+                string strippedM = BuildText.Blank(placedM), timeline = TimelineClock(placedM, shading: false);
+                var entriesM = new (string Entry, string Stage, string Suffix)[meshOnlyIdx.Count];
+                for (int i = 0; i < meshOnlyIdx.Count; i++)
+                {
+                    int p = meshOnlyIdx[i];
+                    BuildPass pass = build.Passes[p];
+                    entriesM[i] = ($"xanaduMeshDraw_{i}", "mesh", MeshDrawWrap.MeshEntry($"xanaduMeshDraw_{i}", i, placedM, strippedM, pass.Name, pass.Mesh!.Value, pass.OrderDepth, pass.OneSided, shadeInfo[p].Exits, timeline, pass.Parameters));
+                }
+                CompiledShader[] compiledM = CompileWrappedBatch(sharedM, entriesM, 0, 1, []);
+                for (int i = 0; i < meshOnlyIdx.Count; i++) vertices[meshOnlyIdx[i]] = compiledM[i];
+            },
+            () =>
+            {
+                if (precompiledDrawFragments is not null || shadedFragIdx.Count <= 1) return;
+                string scanBody = build.Rewrite(source, 1, k => Unplaced + k, sampled: k => StackBuild.UnplacedSampler + k, reach: 3, samplerSet: 2);
+                (string imports, string code, string label) = Split(name, scanBody);
+                string sharedF = $$"""
+                    import xanadu.stage;
+                    {{imports}}
+                    namespace effect0 {
+                    #line 1 "{{label}}"
+                    {{code}}
+                    #line 1 "{{label}} (wrapper)"
+                    }
+                    #line 1 "{{label}} (wrapper)"
+                    {{DrawWrap.DrawBoxStruct}}
+                    [[vk::binding({{DrawBoxSlot}}, 3)]] ConstantBuffer<XanaduDrawBox> xanaduDrawBox;
+                    struct XanaduDrawVaryings { ItemVaryings item; float3 world : TEXCOORD4; float3 normal : TEXCOORD5; nointerpolation uint triangle : TEXCOORD6; };
+                    """;
+                string timeline = TimelineClock(scanBody, shading: true);
+                var entriesF = new (string Entry, string Stage, string Suffix)[shadedFragIdx.Count];
+                for (int i = 0; i < shadedFragIdx.Count; i++)
+                {
+                    int p = shadedFragIdx[i];
+                    BuildPass pass = build.Passes[p];
+                    (_, _, _, DrawOutput[] outputs) = pass.Draw!.Value;
+                    var info = shadeInfo[p];
+                    entriesF[i] = ($"xanaduDrawFragment_{i}", "fragment", DrawWrap.FragmentEntry($"xanaduDrawFragment_{i}", $"XanaduDrawn_{i}", scanBody, info.Shade, info.Args, outputs, pass.DepthField, pass.Blend, pass.Opaque, pass.OrderDepth, pass.Mesh is not null, info.Exits, timeline));
+                }
+                CompiledShader[] compiledF = CompileWrappedBatch(sharedF, entriesF, 2, 3, []);
+                for (int i = 0; i < shadedFragIdx.Count; i++) fragments[shadedFragIdx[i]] = compiledF[i];
+            },
+        ]);
 
-            CompiledShader[] compiledF = CompileWrappedBatch(sharedF, entriesF, 2, 3, []);
-            for (int i = 0; i < shadedFragIdx.Count; i++)
-                fragments[shadedFragIdx[i]] = compiledF[i];
+        try
+        {
+            System.Threading.Tasks.Parallel.ForEach(indices, p =>
+                output[p] = CompileDraw(name, source, build, p,
+                    precompiledVertex: vertices.GetValueOrDefault(p),
+                    precompiledFragment: fragments.GetValueOrDefault(p)));
         }
-
-        foreach (int p in indices)
-            output[p] = CompileDraw(name, source, build, p,
-                precompiledVertex: vertices.GetValueOrDefault(p),
-                precompiledFragment: fragments.GetValueOrDefault(p));
+        catch (AggregateException ae) { System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(ae.Flatten().InnerExceptions[0]); }
     }
 }

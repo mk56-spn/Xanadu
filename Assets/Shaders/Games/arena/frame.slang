@@ -129,7 +129,7 @@ void compose(ItemInput i, Canvas canvas)
     float4 normal = gNormal[at];
     float4 world = gWorld[at];
     float3 light = lit[at].rgb;
-    float aoVal = sampled(ao, (float2(at) + 0.5) * 0.5, ceil(canvas.size * 0.5)).r;
+    float aoVal = sampled(ao, (float2(at) + 0.5) * 0.5, ao.size).r;
     float sunVis = effectiveShadows() ? sunShadow[at] : 1.0;
     if (gbuffer == 1 || gbuffer == 2 || gbuffer == 4 || gbuffer == 5 || gbuffer == 6)
     {
@@ -224,22 +224,22 @@ void glowDown(ItemInput i, Canvas canvas)
 
 [Pixels(over: bloomNearAcross)]
 void glowBlurX(ItemInput i, Canvas canvas) =>
-    bloomNearAcross[group.pixel] = blurred(bloomNear, float2(group.pixel) + 0.5, ceil(canvas.size / 4), float2(1.3, 0));
+    bloomNearAcross[group.pixel] = blurred(bloomNear, float2(group.pixel) + 0.5, bloomNear.size, float2(1.3, 0));
 
 [Pixels(over: bloomNear)]
 void glowBlurY(ItemInput i, Canvas canvas) =>
-    bloomNear[group.pixel] = blurred(bloomNearAcross, float2(group.pixel) + 0.5, ceil(canvas.size / 4), float2(0, 1.3));
+    bloomNear[group.pixel] = blurred(bloomNearAcross, float2(group.pixel) + 0.5, bloomNearAcross.size, float2(0, 1.3));
 
 [Pixels(over: bloomFar)]
-void wideDown(ItemInput i, Canvas canvas) => bloomFar[group.pixel] = filtered(bloomNear, (float2(group.pixel) + 0.5) * 2, ceil(canvas.size / 4));
+void wideDown(ItemInput i, Canvas canvas) => bloomFar[group.pixel] = filtered(bloomNear, (float2(group.pixel) + 0.5) * 2, bloomNear.size);
 
 [Pixels(over: bloomFarAcross)]
 void wideBlurX(ItemInput i, Canvas canvas) =>
-    bloomFarAcross[group.pixel] = blurred(bloomFar, float2(group.pixel) + 0.5, ceil(canvas.size / 8), float2(1.6, 0));
+    bloomFarAcross[group.pixel] = blurred(bloomFar, float2(group.pixel) + 0.5, bloomFar.size, float2(1.6, 0));
 
 [Pixels(over: bloomFar)]
 void wideBlurY(ItemInput i, Canvas canvas) =>
-    bloomFar[group.pixel] = blurred(bloomFarAcross, float2(group.pixel) + 0.5, ceil(canvas.size / 8), float2(0, 1.6));
+    bloomFar[group.pixel] = blurred(bloomFarAcross, float2(group.pixel) + 0.5, bloomFarAcross.size, float2(0, 1.6));
 
 // ---- Finishing: heat haze, bloom, tone, vignette ---------------------------------------------------------------------
 
@@ -265,8 +265,8 @@ void finish(ItemInput i, Canvas canvas)
     float3 rgb = filtered(hdr, from, canvas.size).rgb;
     if (gbuffer == 0)
     {
-        float4 near = filtered(bloomNear, from * 0.25, ceil(canvas.size * 0.25));
-        float4 far = filtered(bloomFar, from * 0.125, ceil(canvas.size * 0.125));
+        float4 near = filtered(bloomNear, from * 0.25, bloomNear.size);
+        float4 far = filtered(bloomFar, from * 0.125, bloomFar.size);
         rgb += (near.rgb * 0.4 + far.rgb * 0.45) * bloom;
     }
     if (gbuffer != 1 && gbuffer != 2 && gbuffer != 4 && gbuffer != 5 && gbuffer != 6)
@@ -372,11 +372,10 @@ void graph()
     sunVolume(gDepth);
     markSunShadow(sunShadow, depth: gDepth);
     lightTiles();
-    for (int s = 0; s < 10; s++)
+    for (int s = 0; s < ShadowLights; s++)
     {
-        setShadowSlot(s);
-        pointVolume(gDepth);
-        shadeShadowLight(lit, depth: gDepth);
+        pointVolume(gDepth, s);
+        shadeShadowLight(lit, depth: gDepth, s);
     }
     computeAo();
     aoBlurX();

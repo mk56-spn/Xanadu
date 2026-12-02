@@ -5,7 +5,7 @@
 
 static const uint Rings = 7;
 static const uint RingPatches = 256;
-static const uint TerrainPatches = 1792;           // Rings * RingPatches, as a number the CPU sizes by
+static const uint TerrainPatches = Rings * RingPatches;
 
 float patchSide(uint ring) => 32 * float(1u << ring);
 

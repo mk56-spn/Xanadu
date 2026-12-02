@@ -139,7 +139,7 @@ float landAt(float2 xz)
 // ---- The baked maps -------------------------------------------------------------------------------------------------
 
 // Lists, not images: every stage reaches a list, the mesh stages too.
-static const uint MapCount = 4194304;              // MapTexels squared, as a number the CPU sizes by
+static const uint MapCount = MapTexels * MapTexels;
 [Cached] [Size(MapCount)] List<float> baseHeight;
 [Cached] [Size(MapCount)] List<float> height;
 /// Four bytes: road, cobbles, trodden yard, field (0 none, else the field's crop + 1, over 8).

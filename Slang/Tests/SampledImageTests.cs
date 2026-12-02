@@ -182,4 +182,41 @@ public sealed class SampledImageTests
         Assert.That(plan.BreaksPass, Is.True);
         Assert.That(plan.Nodes.First(n => n.Kind == NodeKind.Draw && !n.Call.OntoFrame).Place, Is.EqualTo(NodePlace.MidFrame));
     }
+
+    [Test]
+    public void ImageSizeAndFloatOrFloat2AndDepthStencilSamplingCompile()
+    {
+        CompiledShader compiled = Compile("""
+            import xanadu;
+
+            [Scale(0.5)] Image<float> ao;
+            [Scale(0.25)] Image<float2> vel;
+            [DepthStencil] Image<float> gDepth;
+            Image<float4> shown;
+
+            [Draw(1, 1, shade: solidShade)]
+            ItemVertex solid(ItemVertex v) => v;
+            float4 solidShade(ItemInput i) => float4(1);
+
+            [Pixels]
+            void compose(ItemInput i)
+            {
+                float a = sampled(ao, (float2(group.pixel) + 0.5) * 0.5, ao.size).r;
+                float2 v = sampled(vel, (float2(group.pixel) + 0.5) * 0.25, vel.size).rg;
+                float d = sampled(gDepth, float2(group.pixel) + 0.5, gDepth.size).r;
+                shown[group.pixel] = float4(a, v.x, d, 1);
+            }
+
+            void graph()
+            {
+                solid(shown, depth: gDepth);
+                compose();
+                present(shown);
+            }
+            """);
+
+        CompiledPass compose = Pass(compiled, "compose");
+        Assert.That(compose.Sampled, Has.Length.EqualTo(3));
+        Assert.That(compose.Images, Has.Length.EqualTo(1));
+    }
 }

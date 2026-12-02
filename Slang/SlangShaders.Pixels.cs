@@ -130,6 +130,7 @@ public static partial class SlangShaders
                 group.low = float2(xanaduTraceQuad.origin) + float2(tile.xy * uint2({{width}}, {{height}})) * stretch;
                 group.high = group.low + float2({{width}}, {{height}}) * stretch;
                 group.pixel = id.xy;
+                boxSize = float2(xanaduTraceQuad.size);
                 ItemInput i = tracedInput(float2(xanaduTraceQuad.origin) + (float2(id.xy) + 0.5) * stretch,
                     xanaduTraceQuad.corner, xanaduTraceQuad.xAxis, xanaduTraceQuad.yAxis);
                 {{TimelineClock(source, shading: true)}}

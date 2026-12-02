@@ -46,6 +46,11 @@ internal struct DrawQuad
 
     /// <summary>How many copies the draw weighs, for a mesh draw's task stage (it launches a workgroup a 32).</summary>
     public uint Copies;
+
+    public uint Pad0, Pad1;
+
+    /// <summary>Up to 8 scalar draw arguments, matching <c>uint4 args[2]</c> in <c>XanaduDrawQuad</c>.</summary>
+    public uint Arg0, Arg1, Arg2, Arg3, Arg4, Arg5, Arg6, Arg7;
 }
 
 /// <summary>
@@ -55,5 +60,8 @@ internal struct DrawQuad
 [StructLayout(LayoutKind.Sequential)]
 internal struct DrawBox
 {
-    public Vector2 Shift, Origin, Slice, Corner, XAxis, YAxis, Pad;
+    public Vector2 Shift, Origin, Slice, Corner, XAxis, YAxis, Pad, Pad2;
+
+    /// <summary>Up to 8 scalar draw arguments, matching <c>uint4 args[2]</c> in <c>XanaduDrawBox</c>.</summary>
+    public uint Arg0, Arg1, Arg2, Arg3, Arg4, Arg5, Arg6, Arg7;
 }

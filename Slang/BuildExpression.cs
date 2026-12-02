@@ -187,7 +187,10 @@ internal sealed class BuildTokens
 
     public bool AtEnd => _at >= _tokens.Count;
 
-    public BuildToken Peek => AtEnd ? new BuildToken("end", _tokens.Count > 0 ? _tokens[^1].Index : 0, false, false) : _tokens[_at];
+    public BuildToken Peek => PeekAt(0);
+
+    public BuildToken PeekAt(int offset) =>
+        _at + offset >= _tokens.Count ? new BuildToken("end", _tokens.Count > 0 ? _tokens[^1].Index : 0, false, false) : _tokens[_at + offset];
 
     public BuildToken Next() => AtEnd ? throw new FormatException("the code ends too soon") : _tokens[_at++];
 

@@ -38,8 +38,12 @@ internal static class SlangCache
         if (cached is null)
             return;
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(cached)!);
-        File.WriteAllBytes(cached + ".spv", compiled.Spirv);
-        File.WriteAllText(cached + ".json", reflection);
+        string tag = Guid.NewGuid().ToString("N");
+        string spvTmp = $"{cached}.{tag}.spv.tmp", jsonTmp = $"{cached}.{tag}.json.tmp";
+        File.WriteAllBytes(spvTmp, compiled.Spirv);
+        File.WriteAllText(jsonTmp, reflection);
+        File.Move(spvTmp, cached + ".spv", overwrite: true);
+        File.Move(jsonTmp, cached + ".json", overwrite: true);
     }
 
     public static string Key(string source, string flags)

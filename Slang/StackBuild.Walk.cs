@@ -64,6 +64,15 @@ public sealed partial class StackBuild
         /// <summary>A draw's explicit <c>[Depth]</c> hardware depth target, or <see cref="None"/> when using the pooled depth.</summary>
         public uint DepthTarget => Values[(Picked ? PickedTargetBase : 0) + DrawOutput.Most];
 
+        /// <summary>Where a draw's scalar arguments start in <see cref="Values"/> (after up to 4 colour targets and optional depth).</summary>
+        public const int DrawArgBase = DrawOutput.Most + 1;
+
+        /// <summary>The most scalar arguments a draw call carries.</summary>
+        public const int MaxDrawArguments = 8;
+
+        /// <summary>A draw's <paramref name="k"/>th scalar argument (uint bits).</summary>
+        public uint DrawArg(int k) => Values[DrawArgBase + k];
+
         /// <summary>No image.</summary>
         public const uint None = uint.MaxValue;
 
@@ -119,7 +128,7 @@ public sealed partial class StackBuild
                     // Over is the copies drawn; a draw counted on the GPU reads them there.
                     BuildPass drawn = Passes[draw.Pass];
                     uint copies = drawn.Copies is { } n ? (uint)Math.Max(0, BuildPasses.Evaluate(n, drawn.Start, lookup).Long) : 1;
-                    runs.Add(new Run(draw.Pass, 0, copies, Targets(draw)));
+                    runs.Add(new Run(draw.Pass, 0, copies, Targets(draw, drawn, lookup)));
                     break;
                 case BuildPicked picked:
                     if (runs.Count >= MaxCalls)
@@ -151,14 +160,22 @@ public sealed partial class StackBuild
         return new Run(picked.Passes[0], 1, uint.MaxValue, values, Picked: true);
     }
 
-    /// <summary>A draw's colour targets in order, <see cref="Run.None"/> past its last, and optional depth target at <see cref="DrawOutput.Most"/>.</summary>
-    private static RunValues Targets(BuildDraw draw)
+    /// <summary>A draw's colour targets in order, <see cref="Run.None"/> past its last, optional depth target at <see cref="DrawOutput.Most"/>, and scalar args after.</summary>
+    private static RunValues Targets(BuildDraw draw, BuildPass drawn, Func<string, BuildValue?> lookup)
     {
         RunValues values = RunValues.Of([], Run.None);
         for (int k = 0; k < draw.Targets.Length; k++)
             values[k] = draw.Targets[k] == BuildDraw.Frame ? Run.Frame : (uint)draw.Targets[k];
         if (draw.Depth >= 0)
             values[DrawOutput.Most] = (uint)draw.Depth;
+        BuildExpression[] args = draw.Args;
+        for (int k = 0; k < args.Length; k++)
+        {
+            BuildValue value = BuildPasses.Evaluate(args[k], draw.Index, lookup);
+            values[Run.DrawArgBase + k] = k < drawn.Floats.Length && drawn.Floats[k]
+                ? BitConverter.SingleToUInt32Bits((float)value.Number)
+                : (uint)value.Long;
+        }
         return values;
     }
 

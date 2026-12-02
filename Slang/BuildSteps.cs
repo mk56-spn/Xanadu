@@ -11,12 +11,14 @@ public sealed record BuildCall(int Index, int Pass, BuildExpression[] Arguments)
 /// <c>vase(colour);</c>, <c>vase(depth, normals, bases);</c>; or onto the frame, <c>vase(frame);</c> (<see cref="Frame"/>).
 /// <paramref name="Depth"/> is an optional <c>[Depth]</c> hardware depth image target (-1 for the pooled depth).
 /// </summary>
-public sealed record BuildDraw(int Index, int Pass, int[] Targets, int Depth = -1) : BuildStep(Index)
+public sealed record BuildDraw(int Index, int Pass, int[] Targets, int Depth = -1, BuildExpression[]? Arguments = null) : BuildStep(Index)
 {
     /// <summary>The target that is the frame: the draw is an exit.</summary>
     public const int Frame = -2;
 
     public bool Exits => Targets is [Frame];
+
+    public BuildExpression[] Args => Arguments ?? [];
 }
 
 /// <summary><c>present(colour, depth);</c>: the images the item shows this frame, by their places in <see cref="StackBuild.Images"/> (depth -1 for none).</summary>

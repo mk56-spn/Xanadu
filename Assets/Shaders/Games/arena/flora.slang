@@ -2,10 +2,10 @@
 // stacked serrated pine-bough tiers (Snow) — zero playdough spheres — and ruffled leafy hedges sprouting sprig cards.
 
 static const uint PatchesAcross = 24;
-static const uint Patches = 576;                // PatchesAcross squared, as a number the CPU sizes by
+static const uint Patches = PatchesAcross * PatchesAcross;
 static const float PatchSide = 108;             // 24 x 108 = 2592, covering the entire 2560 x 2560 arena
 static const uint BladesEach = 16, BladeCorners = 7, BladeFaces = 5;
-static const uint Trunks = 148;                 // MostBoxes - FirstPiece, as a number the CPU sizes by
+static const uint Trunks = MostBoxes - FirstPiece;
 static const uint TreeBranches = 5;
 static const uint CanopyClusters = 16;
 static const uint FrondsPerCluster = 8;         // 8 arched leaf paddles x 7 corners = 56 corners, 48 tris

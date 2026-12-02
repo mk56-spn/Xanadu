@@ -6,7 +6,61 @@ namespace Xanadu.Slang;
 /// <summary>Just enough SPIR-V reading to see which resources survived compilation.</summary>
 public static class SpirvScan
 {
-    private const int OpDecorate = 71, DecorationBinding = 33, DecorationDescriptorSet = 34;
+    private const int OpDecorate = 71, OpMemberDecorate = 72, OpTypePointer = 32, OpConstant = 43, OpVariable = 59,
+        DecorationBinding = 33, DecorationDescriptorSet = 34, DecorationOffset = 35;
+
+    /// <summary>
+    /// Byte offsets of members of the uniform buffer at (<paramref name="set"/>, <paramref name="binding"/>) that are
+    /// actually accessed in <paramref name="code"/>; null if the whole buffer is loaded or indexed dynamically.
+    /// </summary>
+    public static HashSet<int>? UsedParamOffsets(byte[] code, int set, int binding)
+    {
+        if (code.Length < 20)
+            return [];
+        ReadOnlySpan<uint> words = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(code);
+        var sets = new Dictionary<uint, uint>();
+        var bindings = new Dictionary<uint, uint>();
+        var ptrTypes = new Dictionary<uint, uint>();
+        var varTypes = new Dictionary<uint, uint>();
+        var consts = new Dictionary<uint, uint>();
+        var memberOffsets = new Dictionary<(uint, uint), int>();
+
+        for (int i = 5; i < words.Length;)
+        {
+            int count = (int)(words[i] >> 16), opcode = (int)(words[i] & 0xFFFF);
+            if (count == 0) break;
+            if (opcode == OpDecorate && count >= 4 && words[i + 2] == DecorationDescriptorSet) sets[words[i + 1]] = words[i + 3];
+            else if (opcode == OpDecorate && count >= 4 && words[i + 2] == DecorationBinding) bindings[words[i + 1]] = words[i + 3];
+            else if (opcode == OpMemberDecorate && count >= 5 && words[i + 3] == DecorationOffset) memberOffsets[(words[i + 1], words[i + 2])] = (int)words[i + 4];
+            else if (opcode == OpTypePointer && count >= 4) ptrTypes[words[i + 1]] = words[i + 3];
+            else if (opcode == OpVariable && count >= 4) varTypes[words[i + 2]] = words[i + 1];
+            else if (opcode == OpConstant && count >= 4) consts[words[i + 2]] = words[i + 3];
+            i += count;
+        }
+
+        uint target = 0;
+        foreach ((uint id, uint b) in bindings)
+            if (b == binding && sets.TryGetValue(id, out uint s) && s == set) { target = id; break; }
+        if (target == 0 || !varTypes.TryGetValue(target, out uint pType) || !ptrTypes.TryGetValue(pType, out uint structType))
+            return [];
+
+        var offsets = new HashSet<int>();
+        for (int i = 5; i < words.Length;)
+        {
+            int count = (int)(words[i] >> 16), opcode = (int)(words[i] & 0xFFFF);
+            if (count == 0) break;
+            if (opcode is OpAccessChain or OpInBoundsAccessChain && count >= 5 && words[i + 3] == target)
+            {
+                if (!consts.TryGetValue(words[i + 4], out uint member) || !memberOffsets.TryGetValue((structType, member), out int off))
+                    return null;
+                offsets.Add(off);
+            }
+            else if (opcode == OpLoad && count >= 4 && words[i + 3] == target)
+                return null;
+            i += count;
+        }
+        return offsets;
+    }
 
     /// <summary>Whether any variable is decorated with this descriptor set, at any binding.</summary>
     public static bool BindsSet(byte[] code, int set) => Bound(code).Any(place => place.Set == set);

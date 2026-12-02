@@ -111,8 +111,9 @@ public static partial class SlangShaders
         {
             if (!shadeAt.Success)
                 throw new InvalidOperationException($"{Where(name, source, pass.Start)}: error: {pass.Name} is shaded by {shade}, so declare float4 {shade}(ItemInput i).");
-            arguments = ShadeSignature.Arguments("float4 shade(" + shadeAt.Groups[1].Value + ")", out string problem)
-                        ?? throw new InvalidOperationException($"{Where(name, source, shadeAt.Index)}: error: {problem.Replace("shade", shade)}");
+            arguments = DrawWrap.ShadeArgs(shadeAt.Groups[1].Value, pass.Parameters, out string problem);
+            if (problem.Length > 0)
+                throw new InvalidOperationException($"{Where(name, source, shadeAt.Index)}: error: {problem.Replace("shade", shade)}");
         }
         // Only what lands on the frame goes through the IDE's camera; draws into images keep their pixels.
         int[] allTargets = [.. DrawTargets(build.Schedule, p)];
@@ -120,8 +121,8 @@ public static partial class SlangShaders
 
         // The vertex stage: the graph's buffers it reads are reached through pointers (set 1 uniform 3).
         CompiledShader Vertex(string placed, string[]? more = null) => CompileWrapped(pass.Mesh is { } mesh
-                ? MeshDrawWrap.Wrap(name, placed, pass.Name, mesh, pass.OrderDepth, pass.OneSided, exits)
-                : WrapDrawVertex(name, placed, pass.Name, across, down, pass.OrderDepth, exits),
+                ? MeshDrawWrap.Wrap(name, placed, pass.Name, mesh, pass.OrderDepth, pass.OneSided, exits, pass.Parameters)
+                : WrapDrawVertex(name, placed, pass.Name, across, down, pass.OrderDepth, exits, pass.Parameters),
             pass.Mesh is null ? "xanaduDrawVertex" : MeshDrawWrap.Entry, pass.Mesh is null ? "vertex" : "mesh", 0, 1,
             more ?? [], task: pass.Mesh?.Task is null ? null : MeshDrawWrap.TaskEntry);
         CompiledShader vertex = precompiledVertex ?? Vertex(build.Rewrite(source, 0, k => Unplaced + k, reach: 1));
@@ -219,10 +220,11 @@ public static partial class SlangShaders
         layout.In(layout.Slots[k].Target).Count() == 1 ? "" : "." + DrawLayout.Swizzle(layout.Slots[k].Channel, output.Texel.Channels);
 
     /// <summary>The grid's corners, from the vertex index, each moved by the draw's deform and put in the graph's depth.</summary>
-    private static string WrapDrawVertex(string name, string source, string deform, int across, int down, bool orderDepth, bool exits)
+    private static string WrapDrawVertex(string name, string source, string deform, int across, int down, bool orderDepth, bool exits, BuildParameter[]? parameters = null)
     {
         // The deform's depth as the canvas squashes it (pixels into the screen), or as it is (its place in the order).
         string z = orderDepth ? "d.depth" : "(0.5 + 0.5 * d.depth / (abs(d.depth) + 1024.0))";
+        string drawArgs = DrawWrap.ScalarArgs(parameters ?? [], "xanaduDrawQuad");
         (string imports, string code, string label) = Split(name, source);
         return $$"""
             import xanadu.stage;
@@ -236,7 +238,7 @@ public static partial class SlangShaders
             // The item's quad on the target: its corner and sides; the slice of depth it lands in, 0..1 for
             // the item's own draw depth, the item's slice of the canvas depth for a draw onto the frame; and the first
             // copy drawn, a call drawing a range of its copies.
-            struct XanaduDrawQuad { float2 corner; float2 xAxis; float2 yAxis; float2 slice; uint firstCopy; uint pad0; };
+            {{DrawWrap.DrawQuadStruct}}
             [[vk::binding(0, 1)]] ConstantBuffer<XanaduDrawQuad> xanaduDrawQuad;
             // What a draw hands its shade beyond an item's: the 3D point and facing its deform set.
             struct XanaduDrawVaryings { ItemVaryings item; float3 world : TEXCOORD4; float3 normal : TEXCOORD5; nointerpolation uint triangle : TEXCOORD6; };
@@ -255,8 +257,9 @@ public static partial class SlangShaders
                 XanaduDrawQuad q = xanaduDrawQuad;
                 float2 position = q.corner + uv.x * q.xAxis + uv.y * q.yAxis;
                 float2 size = float2(length(q.xAxis), length(q.yAxis));
+                boxSize = size;
                 ItemVertex v = { position, uv, float4(1.0), uv * size, canvasFrom(q.xAxis, q.yAxis, q.corner, uv), index, 0.0, float3(0.0), float3(0.0) };
-                ItemVertex d = effect0::{{deform}}(v);
+                ItemVertex d = effect0::{{deform}}(v{{drawArgs}});
                 ItemVaryings o = varyings(d);
                 // The deform's depth in 0..1, nearer smaller (tested less-or-equal), then into the slice.
                 o.position.z = q.slice.x + q.slice.y * {{z}};
@@ -324,7 +327,7 @@ public static partial class SlangShaders
             // and `shift` (the box's corner) puts it back on the target; a draw onto the frame isn't shifted.
             // `origin` is the box's corner, for the texel in the item's images; `corner` and the axes the item's
             // quad at rest, so `i.rest` is the item's whatever uv the triangles carry (a mesh's own).
-            struct XanaduDrawBox { float2 shift; float2 origin; float2 slice; float2 corner; float2 xAxis; float2 yAxis; float2 pad; };
+            {{DrawWrap.DrawBoxStruct}}
             [[vk::binding({{DrawBoxSlot}}, 3)]] ConstantBuffer<XanaduDrawBox> xanaduDrawBox;
             {{returnStruct}}
             struct XanaduDrawVaryings { ItemVaryings item; float3 world : TEXCOORD4; float3 normal : TEXCOORD5; nointerpolation uint triangle : TEXCOORD6; };
@@ -340,6 +343,7 @@ public static partial class SlangShaders
                 v.position.xy += xanaduDrawBox.shift;
                 // The texel under the pixel in the item's images, as a pixel pass has it.
                 group.pixel = uint2(max(unviewed(v.position.xy) - xanaduDrawBox.origin, 0.0));
+                boxSize = float2(length(xanaduDrawBox.xAxis), length(xanaduDrawBox.yAxis));
                 ItemInput i = input(v);
                 float r = (v.position.z - xanaduDrawBox.slice.x) / max(xanaduDrawBox.slice.y, 1e-9) * 2.0 - 1.0;
                 {{unsquash}}

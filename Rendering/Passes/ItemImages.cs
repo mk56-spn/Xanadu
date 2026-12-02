@@ -115,7 +115,7 @@ internal sealed class ItemImages(GraphicsDevice device, FrameTargets targets, Ma
     /// <paramref name="material"/>; and a depth when it draws.
     /// </summary>
     public ItemSet Take(CommandBuffer commands, CanvasEffect effect, Entity kept, uint start, (int X, int Y, int Width, int Height) box,
-        Texture?[]? material, long stamp)
+        Texture?[]? material, long stamp, ImageAliasing? aliasing = null)
     {
         uint width = Rounded(box.Width), height = Rounded(box.Height);
         GraphImage[] images = effect.Images;
@@ -125,16 +125,26 @@ internal sealed class ItemImages(GraphicsDevice device, FrameTargets targets, Ma
             : null;
         var taken = new Texture[images.Length];
         var extents = new (uint, uint)[images.Length];
+        bool hasAliases = aliasing is not null && aliasing.AliasOf.Length == images.Length;
         for (int k = 0; k < taken.Length; k++)
         {
             GraphImage image = images[k];
             extents[k] = image.Screen ? (material![k]!.Width, material[k]!.Height) : image.Size.For(box.Width, box.Height);
+            if (hasAliases && aliasing!.AliasOf[k] != k)
+                continue;
             taken[k] = image.Material || image.Screen ? material![k]! : held?[k] ?? FromPool(commands, image, width, height);
         }
+        if (hasAliases)
+            for (int k = 0; k < taken.Length; k++)
+                if (aliasing!.AliasOf[k] != k)
+                    taken[k] = taken[aliasing.AliasOf[k]];
 
         Texture? z = effect.DrawsImages ? Depth(width, height) : null;
         return new ItemSet(taken, extents, z, box, stale);
     }
+
+    /// <summary>Clears an aliased frame texture to <paramref name="image"/>'s clear value right before its first use.</summary>
+    public static void ClearAliased(CommandBuffer commands, Texture texture, GraphImage image) => Clear(commands, texture, image, cycle: false);
 
     /// <summary>A pooled depth texture matching <paramref name="width"/> × <paramref name="height"/> for a draw's targets.</summary>
     public Texture Depth(uint width, uint height) => TakeTexture(targets.DepthFormat, ImageKind.Texture2D, width, height, 1, 1,
@@ -254,9 +264,7 @@ internal sealed class ItemImages(GraphicsDevice device, FrameTargets targets, Ma
         if (image.Depth)
         {
             TextureFormat depthFormat = image.Stencil ? device.SupportedDepthStencilFormat : image.Format;
-            TextureUsageFlags depthUsage = image.Stencil
-                ? TextureUsageFlags.DepthStencilTarget
-                : TextureUsageFlags.DepthStencilTarget | TextureUsageFlags.Sampler;
+            TextureUsageFlags depthUsage = TextureUsageFlags.DepthStencilTarget | TextureUsageFlags.Sampler;
             return image.Kind == ImageKind.Texture2DArray
                 ? Texture.Create2DArray(device, $"graph {image.Name}", width, height, (uint)image.DepthOrLayers, depthFormat, depthUsage, mips)
                 : Texture.Create2D(device, $"graph {image.Name}", width, height, depthFormat, depthUsage, mips);

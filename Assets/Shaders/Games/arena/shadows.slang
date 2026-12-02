@@ -22,7 +22,6 @@ struct Caster
 
 [Size(MostCasters)] List<Caster> casters;
 [Size(ShadowLights)] List<uint> shadowLightIds;
-Stored<uint> currentShadowSlot;
 
 [DepthStencil] Image<float> gDepth;
 [Clear(1.0)] Image<float> sunShadow;
@@ -124,9 +123,6 @@ void pickShadowLights(uint i)
     for (uint s = 0; s < ShadowLights; s++)
         shadowLightIds[s] = bestId[s];
 }
-
-[Pass(1, groups: 1)]
-void setShadowSlot(uint i, uint slot) => currentShadowSlot = slot;
 
 /// Whether lamp `k` is handled by the stencil-shadowed point light passes (so `lightTiles` skips it).
 bool isShadowLight(uint k)
@@ -250,11 +246,11 @@ ItemVertex markSunShadow(ItemVertex v) => v;
 
 // ---- Point light stencil shadow volume & stencil-masked additive shading --------------------------------------------
 
-uint2 pointVolumeCounts()
+uint2 pointVolumeCounts(uint slot)
 {
     if (!effectiveShadows())
         return uint2(0);
-    uint lightId = shadowLightIds[currentShadowSlot];
+    uint lightId = shadowLightIds[slot];
     if (lightId >= Lamps)
         return uint2(0);
     Lamp l = lamps[lightId];
@@ -275,18 +271,18 @@ uint2 pointVolumeCounts()
 }
 
 [StencilClear] [StencilVolume] [MeshDraw(16, 36, counts: pointVolumeCounts, copies: MostCasters)]
-MeshPart pointVolume(MeshPart m)
+MeshPart pointVolume(MeshPart m, uint slot)
 {
     Caster c = casters[copy];
-    Lamp l = lamps[shadowLightIds[currentShadowSlot]];
+    Lamp l = lamps[shadowLightIds[slot]];
     return emitBoxVolume(m, c.lo, c.hi, l.at, false, float3(0));
 }
 
-float4 shadePointLightLook(ItemInput i)
+float4 shadePointLightLook(ItemInput i, uint slot)
 {
     if (!effectiveShadows() || gbuffer == 4)
         return float4(0);
-    uint lightId = shadowLightIds[currentShadowSlot];
+    uint lightId = shadowLightIds[slot];
     if (lightId >= Lamps)
         return float4(0);
     Lamp l = lamps[lightId];
@@ -314,4 +310,4 @@ float4 shadePointLightLook(ItemInput i)
 }
 
 [StencilEqual] [CoversBox] [Draw(shade: shadePointLightLook, blend: add)]
-ItemVertex shadeShadowLight(ItemVertex v) => v;
+ItemVertex shadeShadowLight(ItemVertex v, uint slot) => v;

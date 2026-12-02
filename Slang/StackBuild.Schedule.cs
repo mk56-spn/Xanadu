@@ -111,48 +111,63 @@ public sealed partial class StackBuild
         return new BuildPresent(first.Index, colour, depth);
     }
 
-    /// <summary>A draw's call: an image for each of its outputs (<see cref="DrawOutput"/>), in order (plus an optional <c>[Depth]</c> image); or <c>frame</c> for a colour shade.</summary>
+    /// <summary>A draw's call: an image for each of its outputs (<see cref="DrawOutput"/>), in order (plus an optional <c>[Depth]</c> image and scalar arguments); or <c>frame</c> for a colour shade.</summary>
     private BuildDraw DrawCall(BuildTokens tokens, int pass, BuildToken first) =>
-        ReadDrawTargets(tokens, pass, first) is var (targets, depth) ? new BuildDraw(first.Index, pass, targets, depth) : default!;
+        ReadDrawTargets(tokens, pass, first, allowArgs: true) is var (targets, depth, args) ? new BuildDraw(first.Index, pass, targets, depth, args) : default!;
 
-    private (int[] Targets, int Depth) ReadDrawTargets(BuildTokens tokens, int pass, BuildToken first)
+    private (int[] Targets, int Depth, BuildExpression[] Args) ReadDrawTargets(BuildTokens tokens, int pass, BuildToken first, bool allowArgs = false)
     {
         tokens.Expect("(");
         (_, _, string? shade, DrawOutput[] outputs) = _passes[pass].Draw!.Value;
+        int[] targets;
+        int depth = -1;
         if (outputs.Length == 0)
         {
             if (tokens.Peek.Text == "frame")
                 throw new BuildProblem(tokens.Peek.Index, $"{_passes[pass].Name} is a depth-only draw; pass a [Depth] Image<float> instead of frame.");
             if (tokens.Take("depth")) tokens.Expect(":");
-            int depthOnly = Image(tokens, $"{_passes[pass].Name}'s depth", ["d32f", "d24s8"], drawTarget: true);
-            tokens.Expect(")"); tokens.Expect(";");
-            return ([], depthOnly);
+            targets = [];
+            depth = Image(tokens, $"{_passes[pass].Name}'s depth", ["d32f", "d24s8"], drawTarget: true);
         }
-        if (tokens.Peek.Text == "frame")
+        else if (tokens.Peek.Text == "frame")
         {
             if (outputs is not [{ Type: "float4" }])
                 throw new BuildProblem(tokens.Peek.Index, $"{shade} writes {outputs.Length} images; only one colour (float4, and maybe a depth) can be drawn onto the frame.");
-            tokens.Next(); tokens.Expect(")"); tokens.Expect(";");
-            return ([BuildDraw.Frame], -1);
+            tokens.Next();
+            targets = [BuildDraw.Frame];
         }
-        var targets = new int[outputs.Length];
-        for (int k = 0; k < outputs.Length; k++)
+        else
         {
-            if (k > 0) tokens.Expect(",");
-            targets[k] = Image(tokens, outputs[k].For(shade!), outputs[k].Formats, drawTarget: true);
-            if (k > 0 && Images[targets[k]].Size != Images[targets[0]].Size)
-                throw new BuildProblem(first.Index, $"{_passes[pass].Name} draws into {Images[targets[0]].Name} and {Images[targets[k]].Name}, which have different sizes; all targets of one draw must share one size.");
+            targets = new int[outputs.Length];
+            for (int k = 0; k < outputs.Length; k++)
+            {
+                if (k > 0) tokens.Expect(",");
+                targets[k] = Image(tokens, outputs[k].For(shade!), outputs[k].Formats, drawTarget: true);
+                if (k > 0 && Images[targets[k]].Size != Images[targets[0]].Size)
+                    throw new BuildProblem(first.Index, $"{_passes[pass].Name} draws into {Images[targets[0]].Name} and {Images[targets[k]].Name}, which have different sizes; all targets of one draw must share one size.");
+            }
+            if (tokens.Is(","))
+            {
+                bool namedDepth = tokens.PeekAt(1).Text == "depth" && tokens.PeekAt(2).Text == ":";
+                bool depthImg = !namedDepth && Images.Any(im => im.Name == tokens.PeekAt(1).Text && im.Format is "d32f" or "d24s8");
+                if (namedDepth || depthImg)
+                {
+                    tokens.Next();
+                    if (namedDepth) { tokens.Next(); tokens.Expect(":"); }
+                    depth = Image(tokens, $"{_passes[pass].Name}'s depth", ["d32f", "d24s8"], drawTarget: true);
+                    if (Images[depth].Size != Images[targets[0]].Size)
+                        throw new BuildProblem(first.Index, $"{_passes[pass].Name} draws into {Images[targets[0]].Name} and {Images[depth].Name}, which have different sizes; all targets of one draw must share one size.");
+                }
+            }
         }
-        int depth = -1;
-        if (tokens.Take(","))
-        {
-            if (tokens.Take("depth")) tokens.Expect(":");
-            depth = Image(tokens, $"{_passes[pass].Name}'s depth", ["d32f", "d24s8"], drawTarget: true);
-            if (Images[depth].Size != Images[targets[0]].Size)
-                throw new BuildProblem(first.Index, $"{_passes[pass].Name} draws into {Images[targets[0]].Name} and {Images[depth].Name}, which have different sizes; all targets of one draw must share one size.");
-        }
+        var args = new List<BuildExpression>();
+        while (allowArgs && tokens.Take(","))
+            args.Add(tokens.Expression());
         tokens.Expect(")"); tokens.Expect(";");
-        return (targets, depth);
+        int expected = allowArgs ? _passes[pass].Parameters.Length : 0;
+        if (args.Count != expected)
+            throw new BuildProblem(first.Index, $"{_passes[pass].Name} takes {expected} argument{(expected == 1 ? "" : "s")}, not {args.Count}.");
+        return (targets, depth, [.. args]);
     }
 
     /// <summary>An image named for <paramref name="what"/>; a draw target (<paramref name="drawTarget"/>) can't be <c>[View]</c> or <c>[Shared]</c>.</summary>
@@ -355,7 +370,7 @@ public sealed partial class StackBuild
         int[]? targets = null;
         int depth = -1;
         if (_passes[picked[0]].Draw is not null)
-            (targets, depth) = ReadDrawTargets(tokens, picked[0], first);
+            (targets, depth, _) = ReadDrawTargets(tokens, picked[0], first);
         else
             tokens.Expect(";");
         _picked.Add([.. picked]);
@@ -374,11 +389,7 @@ public sealed partial class StackBuild
     }
 
     private readonly List<int[]> _picked = [];
-
-    /// <summary>Every set of passes a <c>Commands</c> block picks between (<see cref="BuildPicked"/>): each set's passes share one binding layout.</summary>
     public IReadOnlyList<int[]> PickedSets => _picked;
-
-    /// <summary>The names a call in <paramref name="scope"/> can lend.</summary>
     private CallSight Sight(Scope scope) => new(Buffers,
         name => scope.Lent is { } lent ? lent.GetValueOrDefault(name, -1) : Buffers.ToList().FindIndex(declared => declared.Name == name),
         name => BlockNamed(scope, name),
