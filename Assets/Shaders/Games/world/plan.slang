@@ -318,7 +318,7 @@ void lightRoads(inout Plan p)
     Place town = sites[Town];
     for (uint k = 0; k < 4; k++)
         addPost(p, town.at + float2((k & 1) != 0 ? 360 : -360, (k & 2) != 0 ? 360 : -360));
-    uint lit[4] = { Town, VillageA, VillageB, Hamlet };
+    uint settled[4] = { Town, VillageA, VillageB, Hamlet };
     for (uint r = 0; r < p.roads; r++)
     {
         Road road = roads[r];
@@ -332,7 +332,7 @@ void lightRoads(inout Plan p)
             float2 at = road.a + way * (t / span);
             bool near = false;
             for (uint k = 0; k < 4; k++)
-                near = near || distance(at, sites[lit[k]].at) < (lit[k] == Town ? 1300 : 950);
+                near = near || distance(at, sites[settled[k]].at) < (settled[k] == Town ? 1300 : 950);
             float side = (uint(t / 320) & 1) != 0 ? 1 : -1;
             float2 post = at + across * side * (road.width * 0.5 + 14);
             if (near && fromRiver(post) > 60 && distance(post, town.at) > 420)

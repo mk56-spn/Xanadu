@@ -97,11 +97,34 @@ void graph()
     buildBridges();
     buildPosts();
     fillGrid();
+    findWater();
     play();
     weather();
+    lightUp();
+    clearCasters();
+    gatherCasters();
+    pickShadowLights();
+    buildBall();
     terrain(gAlbedo, gNormal, gWorld, depth: gDepth);
     masonry(gAlbedo, gNormal, gWorld, depth: gDepth);
     roofs(gAlbedo, gNormal, gWorld, depth: gDepth);
+    creatures(gAlbedo, gNormal, gWorld, depth: gDepth);
+    projectiles(gAlbedo, gNormal, gWorld, depth: gDepth);
+    bulbs(gAlbedo, gNormal, gWorld, depth: gDepth);
+    river(gAlbedo, gNormal, gWorld, depth: gDepth);
+    sunVolume(gDepth);
+    markSunShadow(sunShadow, depth: gDepth);
+    lightTiles();
+    for (int s = 0; s < 4; s++)
+    {
+        setShadowSlot(s);
+        pointVolume(gDepth);
+        shadeShadowLight(lit, depth: gDepth);
+    }
+    computeAo();
+    aoBlurX();
+    aoBlurY();
+    shadeLand();
     compose();
     glowDown();
     glowBlurX();
@@ -112,4 +135,5 @@ void graph()
     finish();
     present(shown);
     hud(frame);
+    menuDraw(frame);
 }

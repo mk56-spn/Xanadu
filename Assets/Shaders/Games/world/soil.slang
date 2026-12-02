@@ -35,10 +35,10 @@ float3 cropTint(uint crop, float2 xz, float across, out float furrow)
 /// Cobbles: rounded stones in dark joints, a little sunk where cart wheels run.
 float3 cobbles(float2 xz, out float joint)
 {
-    Site stone = pattern.cells(xz, 11, 0.8, 0);
-    joint = 1 - smoothstep(0.6, 2.2, stone.edge);
-    float3 tone = lerp(float3(0.30, 0.29, 0.27), float3(0.42, 0.39, 0.34), random(stone.id));
-    return lerp(tone, float3(0.12, 0.11, 0.10), joint);
+    Site stone = pattern.cells(xz, 7.5, 0.75, 0);
+    joint = 1 - smoothstep(0.3, 1.3, stone.edge);
+    float3 tone = lerp(float3(0.31, 0.30, 0.28), float3(0.40, 0.37, 0.33), random(stone.id)) * (0.9 + 0.2 * noise.perlin(xz / 2));
+    return lerp(tone, float3(0.17, 0.16, 0.14), joint * 0.8);
 }
 
 GBuffer groundLook(ItemInput i)
@@ -49,7 +49,7 @@ GBuffer groundLook(ItemInput i)
     float3 n = normalize(i.normal);
     float4 m = marksAt(xz);
     float flat = saturate(-n.y);
-    float steep = 1 - smoothstep(0.6, 0.86, flat);
+    float steep = 1 - smoothstep(0.55, 0.78, flat);
 
     // Grass and wildflower specks.
     float3 c = meadowTint(xz) * (0.85 + 0.3 * noise.perlin(xz / 7));
@@ -87,10 +87,13 @@ GBuffer groundLook(ItemInput i)
     // Mud and gravel where the river licks the bank; rock on the steep; snow up high.
     float bankSide = fromRiver(xz);
     float wet = 1 - smoothstep(-10, 60, bankSide);
-    c = lerp(c, lerp(float3(0.22, 0.20, 0.16), float3(0.40, 0.38, 0.33), step(0.6, random(floor(xz / 4)))) * (1 - wet * 0.3), smoothstep(110, 30, bankSide));
+    c = lerp(c, lerp(float3(0.22, 0.20, 0.16), float3(0.40, 0.38, 0.33), smoothstep(0.45, 0.75, noise.perlin(xz / 5) * 0.5 + 0.5)) * (1 - wet * 0.3), smoothstep(110, 30, bankSide));
     shine = lerp(shine, 60, wet);
-    float strata = noise.fbm(float2(xz.x + xz.y, alt * 3) / 60, 3);
-    float3 rock = lerp(float3(0.27, 0.26, 0.24), float3(0.45, 0.43, 0.40), strata) * (0.8 + 0.4 * lumps(xz, 30, 43));
+    // Rock read across the face it is on, so cliffs show their strata instead of stretched noise.
+    float2 face = abs(n.x) > abs(n.z) ? float2(xz.y, alt) : float2(xz.x, alt);
+    float2 rockUv = flat > 0.75 ? xz : face;
+    float strata = noise.fbm(float2(rockUv.x / 90, alt / 14 + noise.perlin(rockUv / 50) * 1.5), 3);
+    float3 rock = lerp(float3(0.25, 0.24, 0.22), float3(0.46, 0.44, 0.40), strata) * (0.75 + 0.45 * noise.fbm(rockUv / 26, 3));
     float rocky = saturate(steep + smoothstep(2300, 2700, alt) * 0.7);
     c = lerp(c, rock, rocky);
     float snow = smoothstep(2500, 2850, alt + noise.fbm(xz / 400, 3) * 300) * smoothstep(0.55, 0.8, flat);
@@ -98,9 +101,9 @@ GBuffer groundLook(ItemInput i)
     shine = lerp(shine, 40, snow);
 
     // Fine relief for the light: lumps of turf, cobble crowns, rock grain.
-    float2 e = float2(0.9, 0);
-    float h0 = noise.perlin(xz / 5), hx = noise.perlin((xz + e.xy) / 5), hz = noise.perlin((xz + e.yx) / 5);
-    n = normalize(n + float3(hx - h0, 0, hz - h0) * (bump * 4 + rocky * 3));
+    float2 e = float2(1.5, 0);
+    float h0 = noise.perlin(rockUv / 9), hx = noise.perlin((rockUv + e.xy) / 9), hz = noise.perlin((rockUv + e.yx) / 9);
+    n = normalize(n + float3(hx - h0, 0, hz - h0) * (bump * 1.1 + rocky * 2.2));
 
     GBuffer g;
     g.albedo = float4(c, shine);

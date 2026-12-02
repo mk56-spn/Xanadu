@@ -48,15 +48,32 @@ float3 middleOf(Player p) => p.at - float3(0, Height * 0.5, 0);
 
 float roll(inout Player p) => random(float3(float(p.rolls++), time, 7.31));
 
-/// Where you start: the town square, facing the castle.
+/// Where to start, for looking round: -1 the town square; a place's number to stand back from it looking at it;
+/// 11 below the great falls.
+[Default(-1)] uniform int viewFrom;
+
+/// Where you start: the town square facing the castle, or wherever `viewFrom` says.
 void respawn(inout Player p)
 {
     Place town = sites[Town];
     float2 at = town.at + float2(-120, -160);
+    float2 look = sites[Castle].at;
+    if (viewFrom >= 0 && viewFrom < int(Sites))
+    {
+        Place s = sites[viewFrom];
+        float2 back = normalize(town.at - s.at + float2(0.1, 0.3));
+        at = s.at + back * (s.radius + 260);
+        look = s.at;
+    }
+    else if (viewFrom == int(Sites))
+    {
+        at = float2(FallX + 520, riverZ(FallX + 520) + 260);
+        look = float2(FallX, riverZ(FallX));
+    }
     p.health = 100;
-    p.at = float3(at.x, groundY(at) - 2, at.y);
+    p.at = float3(at.x, min(groundY(at), -surfaceAt(at)) - 2, at.y);
     p.velocity = float3(0);
-    float2 to = sites[Castle].at - at;
+    float2 to = look - at;
     p.yaw = atan2(to.x, to.y);
     p.pitch = -0.05;
 }

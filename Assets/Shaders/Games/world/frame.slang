@@ -29,6 +29,20 @@ float3 hazed(float3 rgb, float3 way, float far, float3 world, Sky s)
     return lerp(rgb, haze, amount);
 }
 
+/// Whether `p` is inside one of the houses, under its roof.
+bool indoors(float3 p)
+{
+    float alt = -p.y;
+    for (uint k = 0; k < plan.houses; k++)
+    {
+        House h = houses[k];
+        float f = floorAlt(h);
+        if (all(abs(p.xz - h.at) < h.extent - WallThick + 1) && alt > f - 2 && alt < f + wallHeight(h) + ridgeRise(h))
+            return true;
+    }
+    return false;
+}
+
 [Pixels]
 void compose(ItemInput i, Canvas canvas)
 {
@@ -41,9 +55,14 @@ void compose(ItemInput i, Canvas canvas)
     Sky s = sky;
     Eye eye = eyeOn(float2(1080));
     float3 way = lookingThrough(float2(at), canvas.size, eye);
-    if (gbuffer == 1 || gbuffer == 2)
+    float3 lamp = lit[at].rgb;
+    float aoVal = sampled(ao, (float2(at) + 0.5) * 0.5, ceil(canvas.size * 0.5)).r;
+    float sunVis = (effectiveShadows() ? sunShadow[at] : 1.0) * sampled(landShadow, (float2(at) + 0.5) * 0.5, ceil(canvas.size * 0.5)).r;
+    if (gbuffer == 1 || gbuffer == 2 || gbuffer >= 4)
     {
-        hdr[at] = float4(gbuffer == 1 ? albedo.rgb : normal.xyz * 0.5 + 0.5, 1);
+        float3 debug = gbuffer == 1 ? albedo.rgb : gbuffer == 2 ? normal.xyz * 0.5 + 0.5
+            : gbuffer == 5 ? float3(aoVal) : gbuffer == 6 ? float3(sunVis) : lamp;
+        hdr[at] = float4(debug, 1);
         return;
     }
     if (world.w < 0.5)
@@ -59,10 +78,13 @@ void compose(ItemInput i, Canvas canvas)
     float up = saturate(-n.y * 0.5 + 0.5);
 
     float3 light = s.lightWay.xyz;
-    float lit = saturate(dot(n, light));
-    float3 rgb = surfaceColour * s.ambient.rgb * lerp(0.55, 1.25, up);
-    rgb += surfaceColour * s.light.rgb * lit;
-    rgb += s.light.rgb * lights.specular(n, light, toEye, shininess) * lit * (water ? 2.5 : 0.25);
+    float sunlit = saturate(dot(n, light)) * sunVis;
+    // Indoors the sky only gets in through the door and windows.
+    float sheltered = indoors(world.xyz) ? 0.22 : 1.0;
+    float3 rgb = surfaceColour * s.ambient.rgb * lerp(0.55, 1.25, up) * aoVal * sheltered;
+    rgb += surfaceColour * s.light.rgb * sunlit;
+    rgb += s.light.rgb * lights.specular(n, light, toEye, shininess) * sunlit * (water ? 2.5 : 0.25);
+    rgb += lamp * lerp(1.0, aoVal, 0.5);
     if (water)
     {
         // The sky in the water, more of it the flatter you look.

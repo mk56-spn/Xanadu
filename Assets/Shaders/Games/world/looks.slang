@@ -185,9 +185,9 @@ Look lookOf(Solid s, float3 p, float3 n)
             return looked(float3(0.06, 0.06, 0.065) * (0.8 + 0.4 * grain), 120, grain * 0.3);
         case Lantern:
         {
-            float lit = 0.25 + 3.2 * lampsLit();
+            float bright = 0.25 + 3.2 * lampsLit();
             float cage = step(0.8, frac(uv.x / 5)) + step(0.8, frac(uv.y / 6));
-            return looked(lerp(float3(1.0, 0.72, 0.36), float3(0.05), saturate(cage)), 60, 0.2, lit * (1 - saturate(cage)));
+            return looked(lerp(float3(1.0, 0.72, 0.36), float3(0.05), saturate(cage)), 60, 0.2, bright * (1 - saturate(cage)));
         }
         case Hearth:
         {

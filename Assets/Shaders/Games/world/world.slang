@@ -109,7 +109,7 @@ float landAt(float2 xz)
     float hills = pow(noise.fbm(q / 2100 + 3.1, 5), 1.6) * 1100;
     float edge = smoothstep(4800, 7900, max(abs(xz.x), abs(xz.y)));
     float range = smoothstep(0.45, 0.72, noise.fbm(q / 5200 + 9.7, 3)) * 0.8 + edge;
-    float peaks = pow(noise.ridged(q / 2600, 6), 2.2) * 3400 * saturate(range);
+    float peaks = pow(noise.ridged(q / 3600, 4), 1.7) * 2900 * saturate(range);
     // The west rises into the massif that holds the tarn.
     float massif = smoothstep(-1200, -6600, xz.x) * (1250 + 500 * noise.fbm(q / 1600 + 4.2, 3));
     float alt = 260 + broad + hills + peaks + massif;
