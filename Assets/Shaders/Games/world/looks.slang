@@ -165,6 +165,18 @@ Look lookOf(Solid s, float3 p, float3 n)
             float warm = (1 - mullion) * on * (2.2 + 0.3 * sin(time * 7 + s.seed * 40));
             return looked(c, lerp(300, 10, mullion), mullion, warm);
         }
+        case Stained:
+        {
+            // Leaded glass: small diamonds of deep reds, blues and golds in lead cames, lit from inside at night.
+            float2 q = float2(uv.x + uv.y, uv.x - uv.y) / 9;
+            float2 cell = floor(q), at = frac(q);
+            float lead = 1 - smoothstep(0.06, 0.14, min(min(at.x, 1 - at.x), min(at.y, 1 - at.y)));
+            float pick = random(cell + floor(uv.x / 40) * 3.1);
+            float3 tint = pick < 0.35 ? float3(0.45, 0.06, 0.05) : pick < 0.7 ? float3(0.06, 0.12, 0.42) : pick < 0.88 ? float3(0.5, 0.36, 0.06) : float3(0.12, 0.3, 0.12);
+            float3 c = lerp(tint * 0.5, float3(0.04, 0.04, 0.045), lead);
+            float glow = (1 - lead) * (0.3 + 1.15 * lampsLit());
+            return looked(c, lerp(200, 10, lead), lead, glow);
+        }
         case Brick:
         {
             float2 f = coursed(uv, float2(20, 8), 11, id);

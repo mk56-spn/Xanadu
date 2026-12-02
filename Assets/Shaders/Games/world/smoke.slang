@@ -9,7 +9,7 @@ static const float2 Wind = float2(0.8, 0.6);
 float4 chimneyTop(House h)
 {
     uint chimney = ridgeAlongX(h) ? (h.door == 1 ? 0u : 1u) : (h.door == 3 ? 2u : 3u);
-    if (h.style == Barn || chimney == h.door)
+    if (h.style == Barn || h.style == Church || chimney == h.door)
         return float4(0);
     float2 inward = inwardOf(chimney);
     float2 wall = h.at - inward * (abs(inward.x) > 0.5 ? h.extent.x : h.extent.y);

@@ -5,12 +5,12 @@
 
 static const float WallThick = 10;
 
-float wallHeight(House h) => h.style == Timbered ? float(h.storeys) * 118 + 12 : h.style == Barn ? 190 : h.style == Hut ? 112 : 128;
+float wallHeight(House h) => h.style == Church ? ChurchWalls : h.style == Timbered ? float(h.storeys) * 118 + 12 : h.style == Barn ? 190 : h.style == Hut ? 112 : 128;
 float floorAlt(House h) => h.alt + 10;
 /// Whether the ridge runs along x.
 bool ridgeAlongX(House h) => h.extent.x >= h.extent.y;
-float ridgeRise(House h) => (ridgeAlongX(h) ? h.extent.y : h.extent.x) * (h.style == Timbered ? 1.35 : h.style == Hut ? 0.8 : 1.05);
-uint wallLook(House h) => h.style == Timbered ? Framed : h.style == Barn ? Planks : h.style == Hut ? Stone : Plaster;
+float ridgeRise(House h) => (ridgeAlongX(h) ? h.extent.y : h.extent.x) * (h.style == Timbered ? 1.35 : h.style == Hut ? 0.8 : h.style == Church ? 1.25 : 1.05);
+uint wallLook(House h) => h.style == Church ? Ashlar : h.style == Timbered ? Framed : h.style == Barn ? Planks : h.style == Hut ? Stone : Plaster;
 
 /// Into the house from wall `side`, on the ground.
 float2 inwardOf(uint side) => float2[4](float2(1, 0), float2(-1, 0), float2(0, 1), float2(0, -1))[side];
@@ -53,6 +53,13 @@ void buildHouses(uint i)
     if (i < plan.houses)
     {
         House h = houses[i];
+        if (h.style == Church)
+        {
+            buildChurch(h, i, base, n);
+            for (uint k = n; k < HouseSlots; k++)
+                solids[base + k] = noSolid();
+            return;
+        }
         float f = floorAlt(h), top = f + wallHeight(h), rise = ridgeRise(h);
         uint look = wallLook(h);
         bool barn = h.style == Barn;

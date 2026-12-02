@@ -119,6 +119,7 @@ void graph()
     birds(gAlbedo, gNormal, gWorld, depth: gDepth);
     flags(gAlbedo, gNormal, gWorld, depth: gDepth);
     arches(gAlbedo, gNormal, gWorld, depth: gDepth);
+    spire(gAlbedo, gNormal, gWorld, depth: gDepth);
     creatures(gAlbedo, gNormal, gWorld, depth: gDepth);
     projectiles(gAlbedo, gNormal, gWorld, depth: gDepth);
     bulbs(gAlbedo, gNormal, gWorld, depth: gDepth);

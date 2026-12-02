@@ -151,7 +151,7 @@ GBuffer roofLook(ItemInput i)
         float2 f = frac(tile);
         float lap = smoothstep(0.65, 1.0, f.y) * 0.5 + (1 - smoothstep(0.0, 0.08, min(f.x, 1 - f.x))) * 0.4;
         float pick = random(floor(tile) + h.seed * 13);
-        float3 clay = h.style == Hut ? lerp(float3(0.13, 0.14, 0.15), float3(0.24, 0.25, 0.27), pick)
+        float3 clay = h.style == Hut || h.style == Church ? lerp(float3(0.13, 0.14, 0.15), float3(0.24, 0.25, 0.27), pick)
             : lerp(float3(0.36, 0.15, 0.09), float3(0.55, 0.27, 0.15), pick);
         float lichen = smoothstep(0.6, 0.85, noise.fbm(float2(a, down) / 40 + h.seed, 4));
         c = lerp(clay * (1 - lap * 0.6), float3(0.38, 0.38, 0.3), lichen * 0.5);
@@ -160,6 +160,8 @@ GBuffer roofLook(ItemInput i)
     }
     float3 t = normalize(cross(abs(n.y) < 0.9 ? float3(0, 1, 0) : float3(1, 0, 0), n));
     n = normalize(n + t * (ddx(relief) + ddy(relief)) * 0.6 + n * 0);
+    if (h.style == Church && part == 0)
+        c *= 0.72;
     GBuffer g;
     g.albedo = float4(c, shine);
     g.normal = float4(n, 0);

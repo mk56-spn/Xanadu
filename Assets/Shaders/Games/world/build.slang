@@ -19,7 +19,7 @@ static const uint ShapeBox = 0, ShapeOctagon = 1, ShapeTaper = 2, ShapeFlare = 3
 
 // What a box is made of.
 static const uint Stone = 0, Plaster = 1, Framed = 2, Planks = 3, Timber = 4, Glass = 5, Door = 6, Shutter = 7,
-    Brick = 8, Cloth = 9, Iron = 10, Lantern = 11, Hearth = 12, Rock = 13, Hay = 14, Ashlar = 15, Moss = 16;
+    Brick = 8, Cloth = 9, Iron = 10, Lantern = 11, Hearth = 12, Rock = 13, Hay = 14, Ashlar = 15, Moss = 16, Stained = 17;
 static const uint Gone = 255;
 
 struct Solid

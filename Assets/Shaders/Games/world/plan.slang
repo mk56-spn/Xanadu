@@ -12,7 +12,7 @@ static const uint MostBridges = 8;
 static const uint MostFields = 32;
 
 // What a house is built like.
-static const uint Cottage = 0, Timbered = 1, Barn = 2, Hut = 3;
+static const uint Cottage = 0, Timbered = 1, Barn = 2, Hut = 3, Church = 4;
 // What a road is.
 static const uint Track = 0, Street = 1, Span = 2;
 // What grows on a field.
@@ -71,7 +71,8 @@ struct Plan
     uint bridges;
     uint fields;
     uint posts;
-    uint3 pad;
+    uint church;            // which house is the church
+    uint2 pad;
 };
 
 [Cached] [Size(Sites)] List<Place> sites;
@@ -344,7 +345,7 @@ void lightRoads(inout Plan p)
 [Pass(1, groups: 1)]
 void planWorld(uint i)
 {
-    Plan p = { 0, 0, 0, 0, 0, uint3(0) };
+    Plan p = { 0, 0, 0, 0, 0, MostHouses, uint2(0) };
     float jA = (rolled(5, 1) - 0.5) * 900, jB = (rolled(5, 2) - 0.5) * 900, jH = (rolled(5, 3) - 0.5) * 900;
     site(Town, townAt(), 950);
     site(Castle, castleAt(), 430);
@@ -359,6 +360,7 @@ void planWorld(uint i)
     site(Lodge, Tarn + float2(260, TarnRadius + 300), 260);
 
     buildTown(p);
+    planChurch(p);
     buildVillage(p, VillageA, 9, Cottage);
     buildVillage(p, VillageB, 8, Cottage);
     buildVillage(p, Hamlet, 4, Cottage);

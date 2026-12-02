@@ -57,7 +57,7 @@ Lamp houseLamp(uint k)
     }
     // The hearth's fire, low in the chimney wall.
     uint chimney = ridgeAlongX(o) ? (o.door == 1 ? 0u : 1u) : (o.door == 3 ? 2u : 3u);
-    if (o.style == Barn || chimney == o.door)
+    if (o.style == Barn || o.style == Church || chimney == o.door)
         return off();
     float2 inward = inwardOf(chimney);
     float2 wall = o.at - inward * (abs(inward.x) > 0.5 ? o.extent.x : o.extent.y);

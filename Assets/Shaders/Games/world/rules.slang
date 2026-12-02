@@ -49,7 +49,7 @@ float3 middleOf(Player p) => p.at - float3(0, Height * 0.5, 0);
 float roll(inout Player p) => random(float3(float(p.rolls++), time, 7.31));
 
 /// Where to start, for looking round: -1 the town square; a place's number to stand back from it looking at it;
-/// 11 below the great falls; 12 and on the bridges; 30 the top of the watchtower.
+/// 11 below the great falls; 12 and on the bridges; 30 the top of the watchtower; 31 before the church.
 [Default(-1)] uniform int viewFrom;
 
 /// Where you stand to look up at the great falls.
@@ -62,10 +62,18 @@ float2 bridgeLookout(Bridge b)
     return float2(x, riverZ(x) + riverHalf(x) + 90);
 }
 
+/// Where you stand to look at the church: out past its front corner, the spire over the nave.
+float2 churchLookout()
+{
+    House h = houses[plan.church];
+    float out = h.at.y > sites[Town].at.y ? 1 : -1;
+    return h.at + float2((h.door == 0 ? -1 : 1) * (h.extent.x + 150), out * (h.extent.y + 300));
+}
+
 /// Whether `xz` is within `r` of anywhere the menu or `viewFrom` stands you, so nothing grows in your face there.
 bool nearLookout(float2 xz, float r)
 {
-    if (distance(xz, fallsLookout()) < r)
+    if (distance(xz, fallsLookout()) < r || (plan.church < plan.houses && distance(xz, churchLookout()) < r))
         return true;
     for (uint k = 0; k < Sites; k++)
         if (distance(xz, standpoint(k)) < r)
@@ -131,10 +139,18 @@ void respawn(inout Player p)
         look = town.at;
         p.at = float3(at.x, -(tower.alt + 562), at.y);
     }
+    if (viewFrom == 31 && plan.church < plan.houses)
+    {
+        // Out in front of the church, its door and the spire behind.
+        House h = houses[plan.church];
+        at = churchLookout();
+        look = h.at + float2(0, -20);
+        p.at = float3(at.x, groundY(at) - 2, at.y);
+    }
     p.velocity = float3(0);
     float2 to = look - at;
     p.yaw = atan2(to.x, to.y);
-    p.pitch = viewFrom == 30 ? 0.12 : -0.05;
+    p.pitch = viewFrom == 30 ? 0.12 : viewFrom == 31 ? -0.2 : -0.05;
 }
 
 /// The body's box with its feet at `at`.
