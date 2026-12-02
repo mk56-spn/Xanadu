@@ -75,8 +75,8 @@ internal abstract class HostApp : Game
     /// <summary>The host's UI; null with <see cref="HostUi.None"/>.</summary>
     private readonly UiRoot? _ui;
 
-    /// <summary>The shader editors UI asks for by tagging a node (the docs'); see <see cref="Tools.ShaderEditing.SlottedShaderEditors"/>.</summary>
     private readonly Tools.ShaderEditing.SlottedShaderEditors _slotted;
+    private readonly HostAnimatedIcon? _animatedIcon;
 
     /// <summary>
     /// The text terminal's commands (Ctrl+`). The host adds its own (vsync,
@@ -144,7 +144,7 @@ internal abstract class HostApp : Game
         {
             Scale = new Vector2((float)Width / window.Width, (float)Height / window.Height),
         };
-        _shaderInput = new ShaderInput(Pointer, Pointer, Keyboard);
+        _shaderInput = new ShaderInput(Pointer, Pointer, Keyboard, Pointer);
         _shaderInput.Declare();
         HostPlatform.Use(Canvas, () => new HostRectCanvas(Text), Keyboard, new CanvasServerItemFactory(loadsAssets: true), Fps);
         HostPlatform.Particles = Renderer.Particles;
@@ -167,6 +167,7 @@ internal abstract class HostApp : Game
         HostPlatform.ApplyWindowMode = SetWindowMode;
         HostPlatform.TextEntry = TextInput = new HostTextInput(Entities, MainWindow);
         _slotted = new Tools.ShaderEditing.SlottedShaderEditors(Entities, Renderer);
+        _animatedIcon = ShowsWindow ? new HostAnimatedIcon(GraphicsDevice, MainWindow.Handle, Canvas, Renderer) : null;
         HostPlatform.MeasureMono = (text, size) => Text.Width(text, Xanadu.Rendering.Text.FontKind.Mono, size);
         _probe = HostFrameProbe.Enabled ? new HostFrameProbe() : null;
 
@@ -327,7 +328,7 @@ internal abstract class HostApp : Game
         TextInput.Update(Inputs.Keyboard, delta);
         HostKeys.Poll(this, Inputs.Keyboard, TextInput.Claimed);
         Pointer.Follow(MainWindow, new Vector2(Width, Height));
-        Pointer.Poll();
+        Pointer.Poll(MainWindow);
         _shaderInput.Poll();
         float time = _clock.Seconds;
         Xanadu.Core.Tweens.ClipClocks.SetSeconds(time);
@@ -418,20 +419,17 @@ internal abstract class HostApp : Game
         _phases.Lap(HostFramePhases.Phase.Offscreen, ref _drawLap);
 
         Color background = UiThemes.Default.Backdrop;
+        _animatedIcon?.BeforeRender(Seconds, _frames);
         using (commands.Scope("canvas"))
             Renderer.Render(commands, Target, new MwColor(background.R, background.G, background.B, 1f), Seconds, _phases);
+        _animatedIcon?.AfterRender(commands, _frames);
         _phases.Lap(HostFramePhases.Phase.Canvas, ref _drawLap);
         if (swapchain is not null)
             using (commands.Scope("blit to window"))
                 commands.Blit(Target, swapchain, Filter.Linear);
         frame.Dispose();
-
         _frames++;
-        if (_splash is not null)
-        {
-            _splash.Dispose();
-            _splash = null;
-        }
+        if (_splash is not null) { _splash.Dispose(); _splash = null; }
         if (_screenshotRequested)
         {
             _screenshotRequested = false;
@@ -482,6 +480,7 @@ internal abstract class HostApp : Game
         SaveAutopsy();
         _sampler?.Stop();
         Shutdown();
+        _animatedIcon?.Dispose();
         _slotted.Dispose();
         _splash?.Dispose();
         _ui?.Dispose();

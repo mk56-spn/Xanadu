@@ -1,5 +1,6 @@
 using System.Numerics;
 using Xanadu.Rendering.Frame;
+using Xanadu.Slang;
 using Xanadu.Ui.Systems.Canvas;
 using Rect = MoonWorks.Graphics.Rect;
 
@@ -12,7 +13,7 @@ internal readonly record struct GraphFrameIn(long Number, float Time, float Dt, 
 internal readonly record struct GraphStepState(bool BreaksPass, bool ReadsScreen);
 
 /// <summary>One finished <c>[Reported]</c> buffer drained out of the render graph to the C# host.</summary>
-internal delegate void GraphReportHandler(CanvasMaterial material, string name, ReadOnlySpan<byte> bytes, long frame);
+internal delegate void GraphReportHandler(CanvasMaterial material, BuildBuffer buffer, ReadOnlySpan<byte> bytes, long frame);
 
 /// <summary>Geometry helper kept inside the graph boundary.</summary>
 internal static class GraphBounds

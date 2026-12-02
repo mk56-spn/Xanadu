@@ -1362,13 +1362,17 @@ particles.bounce(position, velocity, -world / 2, world / 2, bool4(true), 0.5, 0.
     preview's centre. What a shape gets comes from the library's
     `/// @handle parameter kind` tags (kinds: radius, size, half, corner, point,
     angle, width, reach, ratio, offset, span, count on a shape's constructor;
-    move, turn, scale on `moved`, `rotated`, `scaled`; width and reach on a
-    step's own value, such as `stroked`'s width or `hollowed`'s thickness, a
-    dot out from the shape's right edge; ring and spacing on `repeated` and
-    `tiled`, a dot on a copy), so a new shape gets handles from a tag line. An
-    angle, ratio, offset or span names its way: `/// @handle gap angle down` on
-    `Arc`; a count its least: `/// @handle sides count 3`, shown as a stepper
-    on the preview's strip
+    move, turn, scale on `moved`, `rotated`, `scaled`; width, reach, blend and
+    soft on a step's own value, such as `stroked`'s width, `hollowed`'s
+    thickness, `melted`'s blend or `filled`'s soft; ring, spacing and size on
+    `repeated`, `tiled` and `elongated`; point on `Outline`/`Polyline`'s
+    `added`), so a new shape gets handles from a tag line. An angle, ratio,
+    offset or span names its way (and optionally an edge or min/max range):
+    `/// @handle gap angle down` on `Arc`, `/// @handle top span right top` on
+    `Trapezoid`, `/// @handle power ratio up 1 12` on `Squircle`; a relative
+    radius or line width names its reference parameter(s) (`@handle bite radius
+    offset`, `@handle width width a b`); a count its least: `/// @handle sides
+    count 3`, shown as a stepper on the preview's strip
     (`Slang/SlangHandleTags.cs`, `SlangShapeChains.cs`, `ShapePlacement.cs`,
     `SlangHandles.cs`, `SlangHandleDrag.cs`, `PreviewHandles.cs`; the grips are
     the UI's `UiGrip`)
@@ -1384,12 +1388,37 @@ particles.bounce(position, velocity, -world / 2, world / 2, bool4(true), 0.5, 0.
     division, a local with no value, `anchor(mouse)`, a name hiding a function,
     a `[Grid]` missing or in the way, a missing `;`, a misspelt name and a
     missing `import xanadu;`. A new one is a `SlangRule` on the problem and its
-    edits in `Slang/SlangFixes.cs` (`ProblemFixes.cs` puts them in)
+    edits in `Slang/SlangFixes.cs` (`ProblemFixes.cs` puts them in). XS005's
+    fix measures the shape where it is made (`Slang/SlangMeasureFix.cs`), offered
+    only when every later use works on a Measured
+  - resting the caret on a name lights every place of it behind the text, as
+    Rider does: reads in one colour, where it is declared or given a value in
+    another (the places Alt+F7 lists; `CaretUsages.cs`)
   - completion follows a few rules, so a new wish is a new rule (or a tag in
     the library), never a special case (`Slang/SlangCompletions*.cs`; each rule
-    is a row in `SlangCompletionsTests.Rules`):
+    is a row in `SlangCompletionsTests.Rules` or `SlangCompletionPlacesTests.Rules`):
     - **after a dot:** the scope's members, its interfaces' and a vector's
-      components
+      components and swizzles, sized to it and typed by length (`.rgb` is a
+      float3); the list shows the common ones, and from two letters typed any
+      other it takes (`.zx`, `.zxy`; `Slang/SlangSwizzles.cs`). A family's
+      members come in a chain's order: what changes it (moved, hollowed), then
+      what joins another to it (and, minus), then the rest (measured, fields),
+      then what draws it (filled, stroked) (`SlangMemberSteps.cs`); the
+      library's `xanadu…` hooks never show
+    - **attributes:** after `[`, every attribute: the library's and Xanadu's and
+      Slang's own, those for what follows first (a function: `Pass`, `Draw`; a
+      resource or uniform: `Size`, `Default`; a loop: `unroll`), written in with
+      brackets when it takes arguments. Inside one's brackets (`[Pass(|`), the
+      keys it takes and hasn't been given (`over: `, `groups: `), then the
+      stack's resources (`Slang/SlangAttributeTable.cs`)
+    - **resources:** every list, image, `Stored`, `Lives`, `Gathered` and block
+      the stack declares, in any of its files, is a word, and comes first where
+      a parameter takes one (`Slang/SlangResources.cs`)
+    - **values of the wanted type:** where a value's type is known, the code's
+      and the host's values of it: first where no rule makes the type
+      (`c.moved(` → the float2s in scope, `mouse`), after the makers where one
+      does (a float gets the shapes first). Slang has no named arguments, so
+      none are offered for calls
     - **while typing a word:** the code's names, what the host provides, the
       library's top-level names, Slang's types, intrinsics and keywords
     - **families:** every interface is a family of the structs that implement
@@ -1620,11 +1649,17 @@ Part of `import ui;` (see "The UI library"), read by any pass, deform or shade. 
 | `cursor.held(b)`, `cursor.pressed(b)`, `cursor.released(b)` | `buttons.left`, `right`, `middle`: down now, or this frame's edges |
 | `cursor.over(rect)`, `cursor.pressedOn(rect)` | over a `Rect` now; the last press went down in it |
 | `cursor.wheel` | this frame's notches, positive up |
+| `cursor.moved`, `cursor.captured` | how far the mouse moved this frame (as far as it goes), and whether a stack holds it |
 | `keyboard.held(KeyCode.A)`, `keyboard.pressed(…)` | letters, digits, arrows, Space, Enter, Escape, Tab, editing keys |
 | `keyboard.shift`, `ctrl`, `alt` | |
 
 A list keeps its values from frame to frame, so a pass that answers these is a control: a click is `released` while
 `over` and `pressedOn`; a drag starts with `pressed` and `pressedOn` and ends when the button is no longer `held`.
+
+**Holding the mouse** (mouse capture, for looking around): declare `[Reported] Stored<PointerHold> hold;` and call
+`hold.take()` and `hold.release()` in a pass. While held the pointer hides and stays put, and `cursor.moved` keeps
+giving the mouse's motion. The host finds the hold by its type, reads it a frame or two late, lets go on Escape until
+the next `take()`, and lets go when the stack stops running (`Games/arena`: click the view to play).
 
 ### Words in the UI's fonts: `ui.glyphs`
 

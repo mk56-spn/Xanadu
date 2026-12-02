@@ -53,7 +53,7 @@ internal static class GraphReports
             if (!build.Shape.Buffers[k].Reported)
                 continue;
             int length = (int)sizes[newest][k];
-            onReport(material, build.Shape.Buffers[k].Name, bytes.Slice(offset, length), frame);
+            onReport(material, build.Shape.Buffers[k], bytes.Slice(offset, length), frame);
             offset += length;
         }
 

@@ -12,6 +12,17 @@
 //     }
 //
 // `held` is down now, `pressed` and `released` are this frame's edges: a click shorter than a frame shows both.
+//
+// A game that looks around with the mouse takes it (mouse capture): the pointer hides and stays put, and
+// `cursor.moved` says how far the mouse went each frame, as far as it goes. Declare a hold and take it or let go in a pass:
+//
+//     [Reported] Stored<PointerHold> hold;
+//
+//         if (cursor.pressed(buttons.left)) hold.take();
+//         if (keyboard.pressed(KeyCode.Escape)) hold.release();
+//         yaw += cursor.moved.x * 0.003;
+//
+// The host lets go by itself on Escape, until the game takes it again, and when the stack stops running.
 module input;
 import xanadu.stage;
 import ui.rect;
@@ -27,6 +38,9 @@ public struct InputFrame
     public uint modifiers;
     public uint2 keysHeld;
     public uint2 keysPressed;
+    public float2 moved;        // the mouse's motion this frame, held or not
+    public uint captured;
+    public uint unused;
 };
 
 /// @hidden
@@ -47,6 +61,11 @@ public struct Cursor
     /// Wheel notches this frame; positive is up.
     public property float wheel { get { return inputFrame[0].wheel.x; } }
 
+    /// How far the mouse moved this frame, in target pixels: the way to look around while it is held (see PointerHold).
+    public property float2 moved { get { return inputFrame[0].moved; } }
+    /// Whether a stack holds the mouse: hidden, kept still, only `moved` changing.
+    public property bool captured { get { return inputFrame[0].captured != 0; } }
+
     public bool held(uint button) => (inputFrame[0].buttons & button) != 0;
     public bool pressed(uint button) => (inputFrame[0].buttons & (button << 8)) != 0;
     public bool released(uint button) => (inputFrame[0].buttons & (button << 16)) != 0;
@@ -57,6 +76,24 @@ public struct Cursor
 }
 
 public static const Cursor cursor = Cursor();
+
+/// A stack's ask to hold the mouse: `[Reported] Stored<PointerHold> hold;`, then `hold.take()` and `hold.release()` in a
+/// pass. The host reads it a frame or two late and takes or lets go of the mouse.
+public struct PointerHold
+{
+    public uint held;
+    /// Counts the takes: after the host lets go on Escape, it holds again only for a new take.
+    public uint takes;
+
+    [mutating] public void take()
+    {
+        if (held == 0 || !cursor.captured)
+            takes += 1;
+        held = 1;
+    }
+
+    [mutating] public void release() => held = 0;
+}
 
 /// A key on the keyboard: the letters, the digits and the named ones.
 public enum KeyCode : uint

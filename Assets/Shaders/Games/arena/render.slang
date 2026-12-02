@@ -4,6 +4,8 @@
 // that is the whole difference. Open it with: ./run.sh shaders --open=Games/arena
 import xanadu;
 import ui.input;
+import ui.screen;
+import ui.rect;
 
 static const uint Torches = 32, PillarLamps = 16, CeilingLamps = 25;
 static const uint MostWisps = 960;
@@ -269,15 +271,17 @@ float4 finalLook(ItemInput i)
     return float4(saturate(rgb), 1);
 }
 
-static const uint Crosshair = 0, Stats = 1, Badge = 2;
+static const uint Crosshair = 0, Stats = 1, Badge = 2, Hint = 3;
 
-[Draw(shade: hudLook, blend: mix, copies: 3)]
+float2 hudSize(uint part) => part == Crosshair ? float2(40) : part == Stats ? float2(460, 64) : part == Hint ? float2(420, 52) : float2(520, 52);
+
+[Draw(shade: hudLook, blend: mix, copies: 4)]
 ItemVertex hud(ItemVertex v)
 {
     float s = v.rest.size.y / 1080;
-    float2 size = copy == Crosshair ? float2(40) : copy == Stats ? float2(460, 64) : float2(520, 52);
-    float2 anchor = copy == Crosshair ? float2(0) : copy == Stats ? float2(-0.5, 0.5) : float2(-0.5, -0.5);
-    float2 from = copy == Crosshair ? float2(0) : copy == Stats ? float2(28 + 230, -28 - 32) : float2(28 + 260, 28 + 26);
+    float2 size = hudSize(copy);
+    float2 anchor = copy == Crosshair || copy == Hint ? float2(0) : copy == Stats ? float2(-0.5, 0.5) : float2(-0.5, -0.5);
+    float2 from = copy == Crosshair ? float2(0) : copy == Hint ? float2(0, 90) : copy == Stats ? float2(28 + 230, -28 - 32) : float2(28 + 260, 28 + 26);
     float2 middle = v.rest.position + anchor * v.rest.size + from * s;
     v.local = (v.uv - 0.5) * size;
     v.position = middle + v.local * s;
@@ -296,7 +300,9 @@ float4 hudLook(ItemInput i)
         c.paint(cross * (1 - gap), colour(1, 1, 1, 0.85));
         return c;
     }
-    float2 size = copy == Stats ? float2(460, 64) : float2(520, 52);
+    if (copy == Hint && cursor.captured)
+        return c;
+    float2 size = hudSize(copy);
     let pill = Box(size, 12).measured(p);
     c.paint(pill.filled(1.2), colour(0.04, 0.05, 0.08, 0.72));
     if (copy == Stats)
@@ -306,6 +312,11 @@ float4 hudLook(ItemInput i)
         c.paint(Label(health, 24).moved(float2(-140, 0)).filled(p), pl.health < 30 ? colours.coral : colours.white);
         c.paint(Label(text("FRAGS ").appended(pl.frags), 24).moved(float2(10, 0)).filled(p), colours.white);
         c.paint(Label(text("DEATHS ").appended(pl.deaths), 24).moved(float2(150, 0)).filled(p), colours.white.withAlpha(0.6));
+        return c;
+    }
+    if (copy == Hint)
+    {
+        c.paint(Label(text("CLICK TO PLAY"), 24).filled(p), colours.white.withAlpha(0.5 + 0.4 * sin(time * 4)));
         return c;
     }
     Text count = text("").appended(Torches + PillarLamps + CeilingLamps + uint(clamp(wisps, 0, int(MostWisps))));

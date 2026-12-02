@@ -9,7 +9,7 @@ namespace Xanadu.Ui.Systems.Input;
 /// The mouse and keyboard as every shader reads them (<c>ui.input</c>, the global <c>inputFrame</c>). Updates
 /// gather edges and wheel notches; the renderer takes them once a frame, so none is lost when updates outrun frames.
 /// </summary>
-public sealed class ShaderInput(IPointerInputSource pointer, IWheelSource wheel, IKeyboardState keyboard)
+public sealed class ShaderInput(IPointerInputSource pointer, IWheelSource wheel, IKeyboardState keyboard, IPointerHold? hold = null)
 {
     public const string Global = "inputFrame";
 
@@ -51,6 +51,10 @@ public sealed class ShaderInput(IPointerInputSource pointer, IWheelSource wheel,
         _frame.KeysPressed |= down & ~_frame.KeysHeld;
         _frame.KeysHeld = down;
         _frame.Modifiers = (input.Shift ? 1u : 0) | (input.Ctrl ? 2u : 0) | (keyboard.IsPressed(Key.Alt) ? 4u : 0);
+        if (hold is null)
+            return;
+        _frame.Moved += hold.TakeMotion();
+        _frame.Captured = hold.Captured ? 1u : 0;
     }
 
     private static IEnumerable<Key> Run(char first, int count) => Enumerable.Range(first, count).Select(c => (Key)c);
@@ -65,6 +69,7 @@ public sealed class ShaderInput(IPointerInputSource pointer, IWheelSource wheel,
         _pressed = _released = 0;
         _notches = 0;
         _frame.KeysPressed = 0;
+        _frame.Moved = Vector2.Zero;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -77,5 +82,8 @@ public sealed class ShaderInput(IPointerInputSource pointer, IWheelSource wheel,
         public uint Modifiers;
         public ulong KeysHeld;
         public ulong KeysPressed;
+        public Vector2 Moved;
+        public uint Captured;
+        public uint Unused;
     }
 }

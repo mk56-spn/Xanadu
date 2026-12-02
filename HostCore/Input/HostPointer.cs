@@ -10,8 +10,10 @@ namespace Xanadu.Host.Input;
 /// for the run (hover shots: a tooltip, a lit row), the buttons still the mouse's; <c>XANADU_PRESSES=40,60:alt</c> adds a
 /// one-frame left press on those frames, Alt held through the ones marked so (shots of a click).
 /// </summary>
-internal sealed class HostPointer(Mouse mouse, IKeyboardState keyboard) : IBlockingPointerInputSource, IWheelSource
+internal sealed class HostPointer(Mouse mouse, IKeyboardState keyboard) : IBlockingPointerInputSource, IWheelSource, IPointerHold
 {
+    private Vector2 _motion;
+    private uint? _letGoAt;
     private readonly PointerLatch _latch = new();
 
     private static readonly Vector2? Pinned = ParsePinned(Environment.GetEnvironmentVariable("XANADU_POINTER"));
@@ -61,9 +63,11 @@ internal sealed class HostPointer(Mouse mouse, IKeyboardState keyboard) : IBlock
 
     public int TakeWheel() => _latch.TakeWheel();
 
-    /// <summary>Latches this frame's presses and wheel; call once per update, before the systems.</summary>
-    public void Poll()
+    /// <summary>Latches this frame's presses, wheel and motion, and takes or lets go of the mouse in <paramref name="window"/>
+    /// (<see cref="Hold"/>); call once per update, before the systems.</summary>
+    public void Poll(MoonWorks.Window window)
     {
+        Hold(window);
         _frame++;
         _scriptedAlt = false;
         foreach ((int frame, bool alt) in Presses)
@@ -75,6 +79,7 @@ internal sealed class HostPointer(Mouse mouse, IKeyboardState keyboard) : IBlock
         }
 
 
+        _motion += new Vector2(mouse.DeltaX * Scale.X, mouse.DeltaY * Scale.Y);
         if (mouse.LeftButton.IsPressed)
             _latch.LatchPrimary();
         if (mouse.RightButton.IsPressed)
@@ -89,6 +94,31 @@ internal sealed class HostPointer(Mouse mouse, IKeyboardState keyboard) : IBlock
     }
 
     public void EndFrame() => _latch.EndFrame();
+
+    public bool Captured { get; private set; }
+
+    public Vector2 TakeMotion()
+    {
+        Vector2 motion = _motion;
+        _motion = Vector2.Zero;
+        return motion;
+    }
+
+    /// <summary>
+    /// Takes the mouse while a stack holds it (<see cref="PointerHolds"/>), lets go when none does. Escape lets go too,
+    /// and the mouse stays free until the stack takes it again.
+    /// </summary>
+    private void Hold(MoonWorks.Window window)
+    {
+        (bool held, uint takes) = PointerHolds.Wanted();
+        if (Captured && keyboard.IsPressed(Key.Escape))
+            _letGoAt = takes;
+        bool want = held && _letGoAt != takes;
+        if (want == Captured)
+            return;
+        mouse.SetRelativeMode(window, want);
+        Captured = want;
+    }
 
     /// <summary>Whether the left button is down right now, without touching the press latch.</summary>
     public bool LeftDown => mouse.LeftButton.IsDown;

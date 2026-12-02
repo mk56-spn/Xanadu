@@ -1,7 +1,8 @@
 // The rules, one thread a frame: you walk, jump and shoot; drones hunt you and shoot back. Every shot, drone and blast
 // carries a light, which is the point: the more that is flying, the more the deferred lighting has to do.
 //
-// WASD walk, Space jumps, right-drag or the arrows look, left button fires.
+// Click the view to take the mouse (Escape lets go): the mouse looks, WASD walk, Space jumps, left button fires.
+// With the mouse free, right-drag or the arrows look.
 
 static const uint Drones = 8;
 static const uint Shots = 48;
@@ -62,6 +63,8 @@ Stored<Player> player;
 [Size(Drones)] List<Drone> drones;
 [Size(Shots)] List<Shot> shots;
 [Size(Flashes)] List<Flash> flashes;
+[Reported] Stored<PointerHold> hold;
+[Screen(1920, 1080)] List<Screen> view;
 
 /// The player's eye on a box `box` pixels in size.
 Eye eyeOn(float2 box)
@@ -122,13 +125,14 @@ float3 slide(float3 at, float3 step, bool grounded, out bool blocked)
 
 void walk(inout Player p)
 {
-    // Looking: right-drag or the arrows.
-    float2 moved = cursor.at - p.cursor;
-    if (cursor.held(buttons.right) && !cursor.pressed(buttons.right))
-    {
-        p.yaw += moved.x * 0.004;
-        p.pitch += moved.y * 0.004;
-    }
+    // Looking: the held mouse, else right-drag, and the arrows.
+    if (view[0].grabbed(Rect(float2(0), view[0].size)))
+        hold.take();
+    if (keyboard.pressed(KeyCode.Escape))
+        hold.release();
+    float2 moved = cursor.captured ? cursor.moved : cursor.held(buttons.right) && !cursor.pressed(buttons.right) ? cursor.at - p.cursor : float2(0);
+    p.yaw += moved.x * 0.0025;
+    p.pitch += moved.y * 0.0025;
     p.cursor = cursor.at;
     p.yaw += ((keyboard.held(KeyCode.Right) ? 1 : 0) - (keyboard.held(KeyCode.Left) ? 1 : 0)) * 2.4 * dt;
     p.pitch += ((keyboard.held(KeyCode.Down) ? 1 : 0) - (keyboard.held(KeyCode.Up) ? 1 : 0)) * 1.6 * dt;
@@ -170,7 +174,8 @@ void walk(inout Player p)
 void shoot(inout Player p)
 {
     p.cooldown -= dt;
-    if (!cursor.held(buttons.left) || p.cooldown > 0)
+    // The click that takes the mouse doesn't fire.
+    if (!cursor.captured || !cursor.held(buttons.left) || p.cooldown > 0)
         return;
     p.cooldown = 0.14;
     Eye eye = eyeOn(float2(1));

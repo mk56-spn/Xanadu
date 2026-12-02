@@ -8,6 +8,7 @@ using Xanadu.Rendering.Passes;
 using Xanadu.Rendering.Text;
 using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Systems.Canvas;
+using Xanadu.Ui.Systems.Input;
 using EntityStore = Friflo.Engine.ECS.EntityStore;
 using MwColor = MoonWorks.Graphics.Color;
 
@@ -138,6 +139,9 @@ internal sealed class CanvasRenderer : IDisposable
     /// <summary>Makes a target the size of the frame, for an offscreen root.</summary>
     public Texture CreateTarget(string name) => _targets.CreateTarget(name);
 
+    /// <summary>Makes an offscreen target of an explicit pixel size.</summary>
+    public Texture CreateTarget(string name, uint width, uint height) => _targets.CreateTarget(name, width, height);
+
     /// <summary>Draws <paramref name="root"/> (an item with no parent) into <paramref name="target"/> each frame, before the tree.</summary>
     public void AddOffscreen(CanvasItem root, Texture target) => _offscreen.Add((root, target));
 
@@ -193,11 +197,13 @@ internal sealed class CanvasRenderer : IDisposable
     {
         long lap = HostFramePhases.Now;
         _finished.Poll();
-        _graphs.DrainReports(_finished.Newest, static (material, name, bytes, frame) =>
+        _graphs.DrainReports(_finished.Newest, static (material, buffer, bytes, frame) =>
         {
-            material.Reports.Write(name, bytes, frame);
-            if (name == GpuLaps.List)
+            material.Reports.Write(buffer.Name, bytes, frame);
+            if (buffer.Name == GpuLaps.List)
                 GpuLaps.Read(material.Shader, bytes, frame);
+            if (buffer.Type == PointerHolds.Type)
+                PointerHolds.Report(bytes);
         });
         _residents.BeginFrame(_canvas.Material);
         _frame.Jobs.Clear();
