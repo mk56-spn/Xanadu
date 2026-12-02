@@ -117,7 +117,7 @@ void compose(ItemInput i, Canvas canvas)
     float up = saturate(-n.y * 0.5 + 0.5);
 
     float3 light = s.lightWay.xyz;
-    float sunlit = saturate(dot(n, light)) * sunVis;
+    float sunlit = saturate(dot(n, light)) * sunVis * cloudShade(world.xyz, s);
     // Indoors the sky only gets in through the door and windows.
     float sheltered = indoors(world.xyz) ? 0.22 : 1.0;
     float3 rgb = surfaceColour * s.ambient.rgb * lerp(0.55, 1.25, up) * aoVal * sheltered;

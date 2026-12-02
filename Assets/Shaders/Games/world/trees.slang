@@ -9,6 +9,8 @@ static const float TreeCell = 64;
 static const uint MostTrees = 65536;               // TreeSide squared
 static const uint OakTree = 0, PoplarTree = 1, PineTree = 2, BirchTree = 3, BushTree = 4;
 static const uint MostClusters = 18;
+static const uint GiantClusters = 48;
+static const uint Limbs = 6;                       // the great oak's boughs
 
 struct Tree
 {
@@ -29,13 +31,13 @@ uint treeIndex(int2 c) => uint(c.y) * TreeSide + uint(c.x);
 /// The crown's middle (in the world, y down) and its reach across (x) and up (y).
 float3 crownMiddle(Tree t)
 {
-    float f = t.kind == BushTree ? 0.5 : t.kind == PineTree ? 0.58 : t.kind == PoplarTree ? 0.56 : t.kind == BirchTree ? 0.64 : 0.62;
+    float f = t.tall > 500 ? 0.7 : t.kind == BushTree ? 0.5 : t.kind == PineTree ? 0.58 : t.kind == PoplarTree ? 0.56 : t.kind == BirchTree ? 0.64 : 0.62;
     return float3(t.at.x, -(t.alt + t.tall * f), t.at.y);
 }
 
 float2 crownRadii(Tree t)
 {
-    float f = t.kind == BushTree ? 0.5 : t.kind == PineTree ? 0.42 : t.kind == PoplarTree ? 0.44 : t.kind == BirchTree ? 0.36 : 0.38;
+    float f = t.tall > 500 ? 0.27 : t.kind == BushTree ? 0.5 : t.kind == PineTree ? 0.42 : t.kind == PoplarTree ? 0.44 : t.kind == BirchTree ? 0.36 : 0.38;
     return float2(t.crown, t.tall * f);
 }
 
@@ -71,6 +73,20 @@ void plantTrees(uint i)
     Tree t = noTree();
     t.seed = i;
     Plan p = plan;
+
+    // The great oak, alone on its rise: four times any other.
+    Place oak = sites[Oak];
+    if (all(treeCellOf(oak.at) == c))
+    {
+        t.kind = OakTree;
+        t.at = oak.at;
+        t.tall = 640;
+        t.crown = 330;
+        t.trunk = 30;
+        t.alt = oak.alt - 6;
+        trees[i] = t;
+        return;
+    }
 
     // Poplars line half the cart tracks, one each side every cell or so; no tree stands on any road.
     bool poplar = false;
@@ -249,7 +265,7 @@ float treeShade(float3 p, float3 way)
 // ---- Drawing ---------------------------------------------------------------------------------------------------------
 
 /// How many leaf clusters tree `copy` sprouts this frame (none far off: there its crown alone does).
-uint treeClusters(Tree t, float far) => t.kind == BushTree ? (far < 500 ? 8u : far < 1000 ? 4u : 0u)
+uint treeClusters(Tree t, float far) => t.tall > 500 ? (far < 3000 ? GiantClusters : 16u) : t.kind == BushTree ? (far < 500 ? 8u : far < 1000 ? 4u : 0u)
     : far < 700 ? MostClusters : far < 1400 ? 10u : far < 2300 ? 5u : 0u;
 
 uint treeShows()
@@ -262,7 +278,7 @@ uint treeShows()
     if (!inView(mid, max(radii.x, radii.y) + 20, t.kind == BushTree ? 5000 : 11000))
         return 0;
     float far = distance(mid, eyeOn(float2(1)).position);
-    return 1 + treeClusters(t, far);
+    return 1 + treeClusters(t, far) + (t.tall > 500 ? Limbs : 0u);
 }
 
 /// A gentle sway in the wind, more the higher up the tree.
@@ -354,8 +370,17 @@ MeshPart treeParts(MeshPart m)
         return m;
     }
 
-    // A cluster of eight leaf fronds, sprouting outward from a point spread evenly over the crown.
     uint count = treeClusters(t, distance(mid, eyeOn(float2(1)).position));
+    if (launch > count)
+    {
+        // One of the great oak's boughs: a tapering tube from high on the trunk out and up into the crown.
+        uint limb = launch - count - 1;
+        float a = float(limb) * TAU / float(Limbs) + 0.4;
+        float3 from = float3(t.at.x, -(t.alt + t.tall * (0.2 + 0.05 * float(limb % 3))), t.at.y);
+        float3 to = swayed(t, mid + float3(cos(a) * radii.x * 0.72, radii.y * (0.15 - 0.2 * float(limb % 2)), sin(a) * radii.x * 0.72));
+        return tube(m, from, to, t.trunk * 0.55, t.trunk * 0.18);
+    }
+    // A cluster of eight leaf fronds, sprouting outward from a point spread evenly over the crown.
     uint cl = launch - 1;
     float v = 1 - 2 * (float(cl) + 0.5) / float(max(count, 1u));
     float a = float(cl) * 2.39996 + float(t.seed % 13);
@@ -378,7 +403,7 @@ MeshPart treeParts(MeshPart m)
     float3 up = normalize(cross(dir, side));
     if (dot(up, outward) < 0)
         up = -up;
-    float scale = (t.kind == PoplarTree ? 0.42 : t.kind == PineTree ? 0.5 : 0.44) * radii.x * (0.8 + 0.4 * fr.z) * (count < MostClusters ? 1.25 : 1);
+    float scale = (t.kind == PoplarTree ? 0.42 : t.kind == PineTree ? 0.5 : 0.44) * radii.x * (0.8 + 0.4 * fr.z) * min(sqrt(float(MostClusters) / float(count)), 1.4);
     float len = scale, wid = scale * (t.kind == PineTree ? 0.4 : 0.6);
     float flutter = sin(time * 2.6 + float(copy) + float(cl) * 0.7 + float(frond)) * 1.5;
     float3 p, n;
@@ -391,6 +416,25 @@ MeshPart treeParts(MeshPart m)
     m.corner.colour = float4(tint * tip * (0.85 + 0.3 * fr.y), 2);
     uint tr = min(m.thread, 47u);
     m.triangle = frondTri((tr / 6u) * 7u, tr % 6u);
+    return m;
+}
+
+/// An eight-sided tube from `a` (radius `ra`) to `b` (radius `rb`), as bark.
+MeshPart tube(MeshPart m, float3 a, float3 b, float ra, float rb)
+{
+    float3 along = normalize(b - a);
+    float3 side = normalize(cross(along, abs(along.y) > 0.9 ? float3(1, 0, 0) : float3(0, 1, 0)));
+    float3 other = cross(along, side);
+    uint k = min(m.thread, 15u);
+    float ang = float(k % 8) * (TAU / 8);
+    float3 n = side * cos(ang) + other * sin(ang);
+    bool far = k >= 8;
+    m.seen((far ? b : a) + n * (far ? rb : ra), n, eyeOn(boxSize));
+    m.corner.colour = float4(0);
+    uint tr = min(m.thread, 15u), j = tr / 2, j1 = (j + 1) % 8;
+    m.triangle = (tr & 1) == 0 ? uint3(j, j1, j + 8) : uint3(j1, j1 + 8, j + 8);
+    if (m.thread >= 16)
+        m.triangle = uint3(0);
     return m;
 }
 

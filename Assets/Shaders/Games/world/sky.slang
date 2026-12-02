@@ -4,7 +4,7 @@
 // its gradient, the sun's disc and halo, moving clouds lit from the sun's side, and at night the moon and the stars.
 
 /// The hour the world starts at (0..24).
-[Default(10.5)] uniform float startHour;
+[Default(13)] uniform float startHour;
 /// Seconds a whole day takes. T fast-forwards.
 [Default(720)] uniform float dayLength;
 /// How much of the sky the clouds cover (0..1).
@@ -63,16 +63,37 @@ void weather(uint i)
     sky = s;
 }
 
+/// How much cloud covers the deck 5200 above the eye at `at` (world x, z): drifting with the wind. `body` is how thick.
+float cloudCover(float2 at, uint detail, out float body)
+{
+    at += float2(time * 22, time * 9);
+    body = noise.fbm(at / 3600, detail, 0.52);
+    float wisp = noise.fbm(at / 900 + 3.3, 3);
+    return smoothstep(0.66 - clouds * 0.36, 0.86 - clouds * 0.3, body * 0.85 + wisp * 0.22);
+}
+
+/// How much of the sun (or moon) the clouds let down to `p`: their shadows sweeping over the land.
+float cloudShade(float3 p, Sky s)
+{
+    float3 way = s.lightWay.xyz;
+    if (way.y > -0.04)
+        return 1;
+    float deck = -eyeOn(float2(1)).position.y + 5200;
+    float2 at = p.xz + way.xz * ((deck + p.y) / -way.y);
+    float body;
+    float cover = cloudCover(at, 4, body);
+    return 1 - cover * (0.55 + 0.25 * smoothstep(0.5, 0.95, body));
+}
+
 /// Clouds that way: how much (0..1) and their colour, lit from the sun's side, from under at sundown.
 float4 cloudsToward(float3 way, Sky s)
 {
     if (way.y > -0.015)
         return float4(0);
     float reach = 5200 / -way.y;
-    float2 at = way.xz * reach + float2(time * 22, time * 9);
-    float body = noise.fbm(at / 3600, 5, 0.52);
-    float wisp = noise.fbm(at / 900 + 3.3, 3);
-    float cover = smoothstep(0.66 - clouds * 0.36, 0.86 - clouds * 0.3, body * 0.85 + wisp * 0.22);
+    float2 at = eyeOn(float2(1)).position.xz + way.xz * reach;
+    float body;
+    float cover = cloudCover(at, 5, body);
     float fade = smoothstep(0.015, 0.16, -way.y);
     float thick = smoothstep(0.5, 0.95, body);
     float3 sunSide = s.light.rgb * (0.55 + 0.45 * pow(saturate(dot(way, s.sunWay.xyz) * 0.5 + 0.5), 3));
