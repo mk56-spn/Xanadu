@@ -17,7 +17,7 @@ public sealed record BuildPicked(int Index, int Commands, int[] Passes, int[]? T
     public const string Block = "Commands";
 
     /// <summary>The most passes one set picks between (the device layer's execution set).</summary>
-    public const int MostPasses = 8;
+    public const int MostPasses = 32;
 
     /// <summary>The uints before the first command: how many run, then three spare (so commands start 16 bytes in).</summary>
     public const int Header = 4;

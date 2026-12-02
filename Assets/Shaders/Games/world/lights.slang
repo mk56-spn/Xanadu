@@ -11,41 +11,93 @@ Image<float4> lit;
 
 [Size(ShadowLights)] List<uint> shadowLightIds;
 
+Stored<uint> bulbsMade;                             // the world (`planted`) the entities were made for
+
+/// A lamp's glowing bulb: which lamp slot in `lamps[]` it shows.
+[Component]
+struct LampBulb
+{
+    uint lamp;
+};
+
+/// The material lamp bulbs are: glowing lantern glass/flame.
+[Tag] struct LampGlow {};
+
 [Pass(128, over: Each * 128)]
 void buildBall(uint i) => pool.grid(Sphere(1), pool.page(i, Each), uint2(16));
 
-uint ballShows()
+[System(Init, over: Lamps)]
+void makeBulbs(uint k)
 {
-    Lamp l = lamps[copy / Each];
-    return l.bulb > 0 && inView(l.at, l.bulb * 2, 4000) ? 1 : 0;
+    if (planted == 0 || bulbsMade == planted)
+        return;
+    Entity e = world.spawn();
+    world.set(e, LampBulb(k));
+    world.tag<BulbSphere>(e);
+    world.material<LampGlow>(e);
 }
 
-uint2 ballCounts() => pool.counts(int(copy % Each));
-
-[MeshDraw(shade: ballLook, counts: ballCounts, copies: Lamps * Each)]
-MeshPart bulbs(MeshPart m)
+[System(Init)]
+void unmakeBulbs(Entity e, LampBulb b)
 {
-    Lamp l = lamps[copy / Each];
-    if (l.bulb <= 0)
+    if (planted != 0 && bulbsMade != planted)
+        world.despawn(e);
+}
+
+[System(Init, 1, over: 1)]
+void madeBulbs(uint i) => bulbsMade = planted;
+
+/// A lamp bulb's shape: the stored 4-meshlet sphere from `pool`, scaled by the lamp's bulb and stretch.
+[Tag]
+struct BulbSphere : IGeometry
+{
+    static uint meshlets(Entity e) { return Each; }
+    static uint2 counts(Entity e, uint m) { return pool.counts(int(m)); }
+
+    static MeshVertex corner(Entity e, uint m, uint k)
     {
-        m.triangle = uint3(0);
-        m.seen(float3(0, 1e6, 0), float3(0, -1, 0), eyeOn(boxSize));
-        return m;
+        Lamp l = lamps[world.get<LampBulb>(e).lamp];
+        MeshVertex c = pool.corners[m * mesh.PAGE + k];
+        MeshVertex v = {};
+        v.position = l.at + c.position * l.bulb * l.stretch;
+        v.normal = normalize(c.normal / l.stretch);
+        return v;
     }
-    MeshVertex c = {};
-    m = pool.part(m, c, int(copy % Each));
-    m.seen(l.at + c.position * l.bulb * l.stretch, normalize(c.normal / l.stretch), eyeOn(boxSize));
-    return m;
-}
 
-GBuffer ballLook(ItemInput i)
+    static uint3 triangle(Entity e, uint m, uint t)
+    {
+        uint packed = pool.triangles[m * mesh.PAGE + t];
+        return uint3(packed & 0xFFu, (packed >> 8) & 0xFFu, (packed >> 16) & 0xFFu);
+    }
+
+    static bool covers(Entity e, uint m, float2 uv) { return true; }
+
+    static bool shows(Entity e)
+    {
+        Lamp l = lamps[world.get<LampBulb>(e).lamp];
+        return l.bulb > 0 && inView(l.at, l.bulb * 2, 4000);
+    }
+};
+
+[MeshDraw(shade: bulbSeen, counts: bulbCounts, copies: lampBulbs)]
+MeshPart bulbDrawn(MeshPart m) => lampBulbs.drawn(m, clusters, eyeOn(boxSize));
+uint2 bulbCounts() => lampBulbs.counts(clusters);
+IdTexels bulbSeen(ItemInput i) => lampBulbs.seen(i, clusters);
+
+/// Lamp bulbs: the G-buffer at the pixels showing them.
+[Pixels]
+void lampGlow(ItemInput i, Canvas canvas)
 {
-    Lamp l = lamps[copy / Each];
-    GBuffer g;
-    g.world = float4(i.world, 1);
-    g.albedo = float4(l.colour, 8);
-    g.normal = float4(normalize(i.normal), 1.6);
-    return g;
+    TilePixel t = tiles.pixel<LampGlow>(canvas);
+    if (!t.inside)
+        return;
+    VisPoint p = seen().at(t.pixel, eyeOn(canvas.size), t.centred).on<LampGlow>(clusters);
+    if (!p.found)
+        return;
+    Lamp l = lamps[world.get<LampBulb>(p.entity).lamp];
+    gWorld[t.pixel] = float4(p.position, 1);
+    gAlbedo[t.pixel] = float4(l.colour, 8);
+    gNormal[t.pixel] = float4(normalize(p.normal), 1.6);
 }
 
 static const uint Tile = 16;

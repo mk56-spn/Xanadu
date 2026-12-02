@@ -31,28 +31,19 @@ public sealed partial class StackBuild
     /// Passes the GPU picks (<see cref="BuildPicked"/>): <see cref="Pass"/> is the first of them, and the values are the
     /// commands list's place then every pass's, <see cref="None"/> after; every thread of the groups a command gives runs.
     /// </param>
-    public readonly record struct Run(int Pass, uint Groups, uint Over, RunValues Values, bool Picked = false)
+    public readonly record struct Run(int Pass, uint Groups, uint Over, RunValues Values, bool Picked = false, int[]? PickedPasses = null)
     {
         /// <summary>For a <see cref="Picked"/> run, the commands list's place in the buffers.</summary>
         public int Commands => (int)Values[0];
 
-        /// <summary>Where a picked draw's targets start in <see cref="Values"/> (after Commands and up to 8 pass indices).</summary>
-        private const int PickedTargetBase = 1 + BuildPicked.MostPasses;
+        /// <summary>Where a picked draw's targets start in <see cref="Values"/> (right after Commands).</summary>
+        private const int PickedTargetBase = 1;
 
         /// <summary>For a <see cref="Picked"/> run, how many passes it picks between; <see cref="PickedPass"/> gives each.</summary>
-        public int PickedCount
-        {
-            get
-            {
-                int n = 0;
-                while (n < BuildPicked.MostPasses && Values[n + 1] != None)
-                    n++;
-                return n;
-            }
-        }
+        public int PickedCount => PickedPasses?.Length ?? 0;
 
         /// <summary>For a <see cref="Picked"/> run, the place of the <paramref name="k"/>th pass it picks between.</summary>
-        public int PickedPass(int k) => (int)Values[k + 1];
+        public int PickedPass(int k) => PickedPasses![k];
 
         /// <summary>A draw's <paramref name="k"/>th target; <see cref="None"/> past its last.</summary>
         public uint Target(int k)
@@ -147,17 +138,15 @@ public sealed partial class StackBuild
     {
         RunValues values = RunValues.Of([], Run.None);
         values[0] = (uint)picked.Commands;
-        for (int k = 0; k < picked.Passes.Length; k++)
-            values[k + 1] = (uint)picked.Passes[k];
         if (picked.Targets is { } targets)
         {
-            int targetBase = 1 + BuildPicked.MostPasses;
+            const int targetBase = 1;
             for (int k = 0; k < targets.Length; k++)
                 values[targetBase + k] = targets[k] == BuildDraw.Frame ? Run.Frame : (uint)targets[k];
             if (picked.Depth >= 0)
                 values[targetBase + DrawOutput.Most] = (uint)picked.Depth;
         }
-        return new Run(picked.Passes[0], 1, uint.MaxValue, values, Picked: true);
+        return new Run(picked.Passes[0], 1, uint.MaxValue, values, Picked: true, PickedPasses: picked.Passes);
     }
 
     /// <summary>A draw's colour targets in order, <see cref="Run.None"/> past its last, optional depth target at <see cref="DrawOutput.Most"/>, and scalar args after.</summary>

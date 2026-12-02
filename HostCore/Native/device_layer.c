@@ -640,7 +640,7 @@ static VKAPI_ATTR void VKAPI_CALL CmdPipelineBarrier(VkCommandBuffer b, VkPipeli
 
 // ---- device-generated commands: compute passes picked and sized by the GPU -------
 
-#define SET_MOST 8   // pipelines one execution set holds
+#define SET_MOST 32  // pipelines one execution set holds
 #define SETS 64      // execution sets kept, one per list of pipelines
 #define STRIDE 32    // a sequence: 8 uints (pipeline + dispatch/mesh/draw indirect args)
 

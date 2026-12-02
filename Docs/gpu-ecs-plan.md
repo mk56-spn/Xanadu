@@ -486,8 +486,12 @@ family), not a bigger block.
 **Slice 4, birds, church spire, and fences (2026-12-02):**
 - `Flock` (`BirdFlock` + `Feather`), `ChurchSpire` (`Spire` + `SlateSpire`, 2 meshlets: slate faces + gilt ball/cross), and `FenceRun` (`PicketFence` + `TimberFence`, 2 meshlets: 80/112 pickets + 32/48 rails so both fit `vis.MOST = 128`).
 - Verified with `VisTests` and live GPU views (`viewFrom` 1 Upper Village: picket fences and wheeling birds; `viewFrom` 31 church).
-- `Materials` is now at `vis.MATERIALS = 8`; next slice will widen `MATERIALS` / `BuildPicked.MostPasses` (or group materials) before adding roofs, masonry, creatures/shots, lamp bulbs, trees, grass, and terrain.
+**Slice 5, 32-material cap + roofs and lamp bulbs (2026-12-02):**
+- Raised `SET_MOST` (`device_layer.c`), `BuildPicked.MostPasses` (`BuildPicked.cs`), and `vis.MATERIALS` (`vis.slang`) from 8 → 32, storing `PickedPasses` on `StackBuild.Run` so `PassUniforms` stays 16 uints.
+- Fixed `vis.Tags.only<T>` to only untag materials a live entity actually holds (1 command for newborns instead of `MATERIALS + 1`), preventing `world.commands` overflow during `Init`.
+- `Roof` (`GableRoof` + `RoofTile`, part resolved from `p.triangle` with finite-difference relief normals, no `ddx`/`colour.r` smuggling) and `LampBulb` (`BulbSphere` + `LampGlow`, reading the 4 stored meshlet pages from `pool`, proving §7.4's stored-meshlet `corner()` path).
+- Verified with `VisTests` + `PickedPassTests` (11/11) and live GPU views (Town + Upper Village).
 
-Next kinds, simplest first: roofs, masonry, creatures and
-shots, lamp bulbs, trees, grass, terrain. Water and smoke blend, so they stay forward draws; the shadow volumes are
+Next kinds, simplest first: masonry, creatures and
+shots, trees, grass, terrain. Water and smoke blend, so they stay forward draws; the shadow volumes are
 stencil-only and stay.

@@ -22,8 +22,8 @@ Image<float4> gNormal;
 [Precise] Image<float4> gWorld;
 [DepthStencil] Image<float> gDepth;
 
-export struct Geometries : IGeometries = vis.Kinds<Lump, Dome, BridgeArch, SailWing, Banner, BirdFlock, Spire, PicketFence>;
-export struct Materials : IMaterials = vis.Tags<Rocky, Straw, BridgeStone, SailCloth, FlagCloth, Feather, SlateSpire, TimberFence>;
+export struct Geometries : IGeometries = vis.Kinds<Lump, Dome, BridgeArch, SailWing, Banner, BirdFlock, Spire, PicketFence, GableRoof, BulbSphere>;
+export struct Materials : IMaterials = vis.Tags<Rocky, Straw, BridgeStone, SailCloth, FlagCloth, Feather, SlateSpire, TimberFence, RoofTile, LampGlow>;
 
 static const uint MostClusters = 16384;
 [Size(MostClusters)] Clusters clusters;
@@ -35,8 +35,10 @@ static const uint MostClusters = 16384;
 [Size(Flocks)] Drawn<BirdFlock> flocks;
 [Size(2)] Drawn<Spire> spires;
 [Size(FenceChunks * 2)] Drawn<PicketFence> yardFences;
+[Size(MostHouses)] Drawn<GableRoof> houseRoofs;
+[Size(Lamps * Each)] Drawn<BulbSphere> lampBulbs;
 [Size(32400)] TileLists tiles;                     // each material's 8 x 8 tiles of a 1920 x 1080 box
-[Size(8)] Commands work;                           // a material pass a command
+[Size(10)] Commands work;                          // a material pass a command
 
 [Clear(1e30)] Image<float> visDepth;
 Image<uint> visIds;

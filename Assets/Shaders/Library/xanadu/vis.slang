@@ -114,7 +114,7 @@ uint picked(uint kind, bool holds, uint i) => kind == NONE && holds ? i : kind;
 public extern struct Geometries : IGeometries;
 
 /// The most materials a stack has: the passes one Commands run picks between.
-public static const uint MATERIALS = 8;
+public static const uint MATERIALS = 32;
 
 /// Every material a stack has, told apart by number (its slot): what `Materials` is.
 public interface IMaterials
@@ -270,8 +270,8 @@ public struct TilePixel
 public struct TileLists
 {
     public uint n;
-    [Size(8)] List<uint> counts;              // a material's tiles (may pass n; only n are kept)
-    [Size(8 * n)] List<uint> list;            // material s's tiles from s × n, each x | y << 16
+    [Size(32)] List<uint> counts;             // a material's tiles (may pass n; only n are kept)
+    [Size(32 * n)] List<uint> list;           // material s's tiles from s × n, each x | y << 16
 
     /// Material s's tiles this frame.
     public uint count(uint s) => min(counts[s], n);
@@ -399,12 +399,19 @@ public namespace vis
             return slot;
         }
 
+        static void dropOther<M : ITag, T : ITag>(World w, Entity e)
+        {
+            if (M.id() != T.id() && w.tagged<M>(e))
+                w.untag<M>(e);
+        }
+
         public static void only<T : ITag>(Entity e)
         {
             if (e.isNone)
                 return;
             World w = WorldReach.get();
-            expand (w.untag<each M>(e));
+            if (w.alive(e))
+                expand (dropOther<each M, T>(w, e));
             w.tag<T>(e);
         }
     };
