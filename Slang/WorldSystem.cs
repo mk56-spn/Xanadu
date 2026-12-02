@@ -14,9 +14,12 @@ internal sealed record WorldParam(WorldMode Mode, string Type, string Name);
 /// A <c>[System]</c> as <see cref="BuildWorld"/> read it: its group, what it reads and writes, and (for one over entities)
 /// its query, the components it takes and the tags it asks for or turns away.
 /// </summary>
-internal sealed record WorldSystem(string Name, int Index, string Group, string? PassArgs, WorldParam[] Params, string[] With, string[] Without)
+/// <param name="Body">A schedule system's calls (<c>[System(Group)] void name() { … }</c>), on one line, run where the
+/// group runs it; null for a system over entities or threads.</param>
+internal sealed record WorldSystem(string Name, int Index, string Group, string? PassArgs, WorldParam[] Params, string[] With, string[] Without,
+    string? Body = null)
 {
-    public bool OverEntities => PassArgs is null;
+    public bool OverEntities => PassArgs is null && Body is null;
 
     public IEnumerable<string> Writes => Params.Where(p => p.Mode is WorldMode.Out or WorldMode.InOut).Select(p => p.Type);
 

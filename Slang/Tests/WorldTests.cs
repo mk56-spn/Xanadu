@@ -51,6 +51,17 @@ public sealed class WorldTests
     }
 
     [Test]
+    public void SparksBuildTheirTreeInCollide()
+    {
+        string folder = Path.Combine(Path.GetDirectoryName(ShippedLibrary.Path)!, "Lab/bvh_sparks");
+        CompiledShader compiled = SlangShaders.CompileEffectBody("Lab/bvh_sparks", ShaderStack.Compose(folder, ShaderStack.Read(folder)));
+
+        Assert.That(compiled.Groups.Select(g => g.Name), Is.EqualTo(new[] { "Sim", "Collide" }));
+        Assert.That(compiled.Groups[1].Passes, Does.Contain("code").And.Contain("move"));
+        Assert.That(compiled.Build!.Passes.Select(p => p.Name), Does.Contain("world.flush"));
+    }
+
+    [Test]
     public void SystemsRunInGroupsThenFlush()
     {
         string lowered = Lowered("""
@@ -105,17 +116,54 @@ public sealed class WorldTests
     }
 
     [Test]
-    public void AGroupGraphCallsRunsThere()
+    public void AGroupGoesWhereItSays()
     {
-        string lowered = Lowered("""
+        string source = Head + """
+            [Group(after: Input)] struct Early {};
             [Group] struct Late {};
+            [Group(before: Sim)] struct Plan {};
             [System] void move(Speed s, inout Spot p) { }
             [System(Late)] void glow(Spot p) { }
+            [System(Plan)] void think(Spot p) { }
+            [System(Early)] void steer(inout Speed s) { }
+            void graph() { }
+            """;
+        string lowered = BuildWorld.Lower("Lab/test", source, out GraphGroup[] groups);
+        string end = BuildQueries.GroupEnd(true);
+
+        Assert.That(Schedule(lowered), Does.Contain($"steer(); {end}think(); {end}move(); {end}glow(); {end}"));
+        Assert.That(groups.Select(g => (g.Name, g.Own, g.Gap)), Is.EqualTo(new[] { ("Early", true, 1), ("Plan", true, 1), ("Sim", false, 2), ("Late", true, 6) }));
+    }
+
+    [Test]
+    public void GraphRunsNoGroup()
+    {
+        var problem = Assert.Throws<BuildProblem>(() => Lowered("""
+            [Group] struct Late {};
+            [System(Late)] void glow(Spot p) { }
+            void graph() { Late(); }
+            """));
+
+        Assert.That(problem!.Message, Does.Contain("[Group(after: Sim)]"));
+    }
+
+    [Test]
+    public void AScheduleSystemRunsItsCallsInItsGroup()
+    {
+        string lowered = Lowered("""
+            [Group(after: Sim)] struct Collide {};
             [Pass(over: 4)] void build(uint i) { }
-            void graph() { build(); Late(); }
+            [System(Collide)]
+            void grow()
+            {
+                build();
+            }
+            [System(Collide)] void move(inout Spot p) { }
+            void graph() { }
             """);
 
-        Assert.That(Schedule(lowered), Does.Contain($"move(); {BuildQueries.GroupEnd(true)} build(); glow(); world.flush();"));
+        Assert.That(Schedule(lowered), Does.Contain($"{{ build(); move(); {BuildQueries.GroupEnd(true)}"));
+        Assert.That(lowered, Does.Not.Contain("void grow"));
     }
 
     [Test]

@@ -399,3 +399,7 @@ The draft wipes `Games/world` and `Games/arena` and proves the model on a new RT
 2. **The canvas keeps its `[Rows]` systems this phase.** It is a live second path, listed in §7.1's table to retire; a
    stack with `[Rows]` lowers through `BuildSystems`, any other stack's `[System]`s run over the world.
 3. **Lab/fountain is the first port**, then Lab/particles, then `Pool` / `IPooled` / `Lives` go.
+4. **The host owns the frame's group order** (user, 2026-12-02). The order is still written in Slang: the library's
+   groups in `xanadu.world`, a stack's own placed with `[Group(after: X)]` / `[Group(before: X)]`. The host merges
+   every open stack's groups and runs each library group once for all of them, with one flush. `graph()` no longer
+   calls groups; work that has to sit between groups is a schedule system (`[System(Collide)] void grow() { … }`).

@@ -26,14 +26,16 @@
 // never sees an entity come or go under it. Setting a component or tag takes effect at once; two
 // threads setting the same one of the same entity leave either's.
 //
-// The groups a frame runs, in order. A system says which with [System(Sim)]; one that doesn't runs
-// in Sim. A stack may declare its own with [Group] struct Name {}; after the library's.
+// The groups a frame runs, in order, for every open stack at once: each stack's Sim systems run
+// together, then the world flushes once. A system says which with [System(Sim)]; one that doesn't
+// runs in Sim. A stack's own group says where it goes, [Group(after: Sim)] struct Collide {}; or
+// [Group(before: Geometry)], and goes after them all when it says neither.
 module world;
 import xanadu.math;
 import xanadu.store;
 import xanadu.stage;
 
-/// A group of systems the world runs in turn: [Group] struct Name {};, run after those declared before it.
+/// A group of systems the world runs in turn: [Group(after: Sim)] struct Name {};, [Group(before: X)], or [Group] for last.
 [__AttributeUsage(_AttributeTargets.Struct)]
 public struct GroupAttribute {};
 

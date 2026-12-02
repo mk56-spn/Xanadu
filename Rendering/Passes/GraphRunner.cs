@@ -35,6 +35,8 @@ internal sealed class GraphRunner : IDisposable
     private readonly ImageDraws _draws;
     private readonly SharedOrder _order = new();
     private readonly GraphCut _cut = new();
+    private readonly WorldFrame _world = new();
+    private readonly List<PreludeRun> _runs = [];
     private GraphFrameIn _frame;
     private readonly List<ItemSet?> _sets = [];
     private readonly Dictionary<CanvasMaterial, (Texture?[] Images, bool Stale)> _materialSets = new(ReferenceEqualityComparer.Instance);
@@ -66,7 +68,7 @@ internal sealed class GraphRunner : IDisposable
     /// <summary>Whether <paramref name="material"/>'s graph breaks the render pass or reads the screen copy this frame.</summary>
     public GraphStepState StepState(CanvasMaterial? material, CanvasEffect effect)
     {
-        GraphPlan plan = Plan(material, effect);
+        GraphPlan plan = MaterialPlans.Of(_materials, material, effect);
         return new GraphStepState(plan.BreaksPass, plan.ReadsScreen);
     }
 
@@ -95,42 +97,74 @@ internal sealed class GraphRunner : IDisposable
 
     /// <summary>
     /// The preludes of steps <paramref name="from"/> to <paramref name="end"/>, before their jobs draw: a material's nodes
-    /// the first time a step shows it, an item's nodes for every step, writers of shared resources first. The views' steps
-    /// run first and draw, then everyone else's, so any node may read a view.
+    /// the first time a step shows it, an item's nodes for every step, writers of shared resources first. Every stack's
+    /// world groups run before anything else, together (<see cref="WorldFrame"/>). The views' steps run first and draw,
+    /// then everyone else's, so any node may read a view.
     /// </summary>
     public void Prelude(CommandBuffer commands, List<Step> steps, int from, int end)
     {
+        int count = 0;
         foreach (int s in _order.Of(steps, from, end, _pipelines))
-        {
-            Step step = steps[s];
-            if (step.Material is not { } material)
-                continue;
-            CanvasEffect effect = _pipelines.Effect(material);
-            bool first = _materials.FirstRun(material, _frame.Number);
-            GraphPlan plan = first ? Lower(material, effect) : Plan(material, effect);
-            // A schedule's buffers exist from its first frame, whether or not its values call anything yet.
-            BuildBuffers? kept = effect.Compiled.Build is null || !first ? null : _resources.For(commands, material, effect);
-            if (kept is { } turning)
-                GraphResources.Turn(turning, effect.Compiled.Build!);
-            if (kept is { Reports: not null })
-                _reporting.Add(material);
-            if (kept is not null && effect.Compiled.Build!.Shape.CachesBuffers && _resources.Stale(material, Stamp(material)))
-                _staleBuffers.Add(material);
-            bool item = step.Kind == StepKind.Effect;
-            using GpuScope stackScope = plan.Nodes.Count > 0 ? commands.Scope(GpuTimes.StackScope(material.Shader), whole: true) : default;
-            foreach (GraphNode node in Running(material, effect, plan))
+            if (steps[s].Material is { } material)
             {
+                if (count == _runs.Count)
+                    _runs.Add(new PreludeRun());
+                Prepare(commands, steps[s], s, material, _runs[count++]);
+            }
+        IReadOnlyList<(PreludeRun Run, int Node)> grouped = _world.Order(_runs, count);
+        if (grouped.Count > 0)
+        {
+            using GpuScope worldScope = commands.Scope("world groups", whole: true);
+            foreach ((PreludeRun run, int n) in grouped)
+                if (run.Nodes[n].Place == NodePlace.Prelude)
+                    Run(commands, run.Nodes[n], run.Effect, run.Step, run.S, ref run.Kept);
+        }
+
+        for (int r = 0; r < count; r++)
+        {
+            PreludeRun run = _runs[r];
+            CompiledBuild? build = run.Effect.Compiled.Build;
+            using GpuScope stackScope = run.Plan.Nodes.Count > 0 ? commands.Scope(GpuTimes.StackScope(run.Material.Shader), whole: true) : default;
+            for (int n = run.From; n < run.Nodes.Count; n++)
+            {
+                GraphNode node = run.Nodes[n];
                 // A draw counted on the GPU takes its count once a frame, wherever it draws, after the passes before it.
-                if (first && kept is { } counting && node.Kind == NodeKind.Draw && !node.IsItemMesh && effect.Compiled.Build!.Passes[node.Call.Pass].Drawn!.CopiesBuffer >= 0)
-                    GraphResources.Count(commands, counting, effect.Compiled.Build, node.Call.Pass);
-                if (node.Place == NodePlace.Prelude && (node.Scope == NodeScope.Material ? first : item))
-                    Run(commands, node, effect, step, s, ref kept);
+                if (run.First && run.Kept is { } counting && node.Kind == NodeKind.Draw && !node.IsItemMesh && build!.Passes[node.Call.Pass].Drawn!.CopiesBuffer >= 0)
+                    GraphResources.Count(commands, counting, build, node.Call.Pass);
+                if (node.Place == NodePlace.Prelude && (node.Scope == NodeScope.Material ? run.First : run.Item))
+                    Run(commands, node, run.Effect, run.Step, run.S, ref run.Kept);
                 // An exit reading images (only shared ones, perhaps) or covering the box takes the item's set here, before the pass.
-                else if (item && node is { Place: NodePlace.Exit, Kind: NodeKind.Draw } && !node.IsItemMesh
-                         && effect.Compiled.Build!.Passes[node.Call.Pass].Drawn is { } drawn && (drawn.Reads.Length > 0 || drawn.Sampled.Length > 0 || drawn.CoversBox))
-                    Set(commands, effect, step, s);
+                else if (run.Item && node is { Place: NodePlace.Exit, Kind: NodeKind.Draw } && !node.IsItemMesh
+                         && build!.Passes[node.Call.Pass].Drawn is { } drawn && (drawn.Reads.Length > 0 || drawn.Sampled.Length > 0 || drawn.CoversBox))
+                    Set(commands, run.Effect, run.Step, run.S);
             }
         }
+    }
+
+    /// <summary>What step <paramref name="s"/>'s prelude needs before its first node runs, its buffers turned and its caches judged.</summary>
+    private void Prepare(CommandBuffer commands, Step step, int s, CanvasMaterial material, PreludeRun run)
+    {
+        CanvasEffect effect = _pipelines.Effect(material);
+        bool first = _materials.FirstRun(material, _frame.Number);
+        GraphPlan plan = first ? MaterialPlans.Lower(_materials, material, effect) : MaterialPlans.Of(_materials, material, effect);
+        // A schedule's buffers exist from its first frame, whether or not its values call anything yet.
+        BuildBuffers? kept = effect.Compiled.Build is null || !first ? null : _resources.For(commands, material, effect);
+        if (kept is { } turning)
+            GraphResources.Turn(turning, effect.Compiled.Build!);
+        if (kept is { Reports: not null })
+            _reporting.Add(material);
+        if (kept is not null && effect.Compiled.Build!.Shape.CachesBuffers && _resources.Stale(material, Stamp(material)))
+            _staleBuffers.Add(material);
+        run.S = s;
+        run.Step = step;
+        run.Material = material;
+        run.Effect = effect;
+        run.First = first;
+        run.Plan = plan;
+        run.Kept = kept;
+        run.Item = step.Kind == StepKind.Effect;
+        run.Nodes = Running(material, effect, plan);
+        run.From = 0;
     }
 
     /// <summary>
@@ -144,7 +178,7 @@ internal sealed class GraphRunner : IDisposable
             return false;
         if (!_materials.FirstRun(material, _frame.Number))
             return _materials.Built(material) is not null;
-        GraphPlan plan = Lower(material, effect);
+        GraphPlan plan = MaterialPlans.Lower(_materials, material, effect);
         BuildBuffers kept = _resources.For(commands, material, effect);
         GraphResources.Turn(kept, build);
         if (kept.Reports is not null)
@@ -165,7 +199,7 @@ internal sealed class GraphRunner : IDisposable
     {
         CanvasEffect effect = _pipelines.Effect(material);
         if (effect.Compiled.Build is null) return null;
-        GraphPlan plan = Lower(material, effect);
+        GraphPlan plan = MaterialPlans.Lower(_materials, material, effect);
         BuildBuffers kept = _resources.For(commands, material, effect);
         (int X, int Y, int W, int H) box = (0, 0, (int)_targets.Width, (int)_targets.Height);
         ItemSet set = _images.Take(commands, effect, default, 0, box, null, 0);
@@ -220,7 +254,7 @@ internal sealed class GraphRunner : IDisposable
     /// <summary>Step <paramref name="s"/>'s mid-frame nodes, run between two halves of its job's pass.</summary>
     public void MidFrame(CommandBuffer commands, Step step, int s, CanvasEffect effect)
     {
-        GraphPlan plan = Plan(step.Material, effect);
+        GraphPlan plan = MaterialPlans.Of(_materials, step.Material, effect);
         BuildBuffers? kept = null;
         using GpuScope stackScope = step.Material is { } mat ? commands.Scope(GpuTimes.StackScope(mat.Shader), whole: true) : default;
         foreach (GraphNode node in Running(step.Material, effect, plan))
@@ -238,7 +272,7 @@ internal sealed class GraphRunner : IDisposable
         SampleCount samples, in FrameUniforms clock, ref bool clocked)
     {
         int drawn = 0;
-        GraphPlan plan = Plan(step.Material, effect);
+        GraphPlan plan = MaterialPlans.Of(_materials, step.Material, effect);
         foreach (GraphNode node in Running(step.Material, effect, plan))
         {
             if (node is not { Kind: NodeKind.Draw, Place: NodePlace.Exit })
@@ -262,14 +296,6 @@ internal sealed class GraphRunner : IDisposable
         }
 
         return drawn;
-    }
-
-    private GraphPlan Plan(CanvasMaterial? material, CanvasEffect effect)
-    {
-        if (effect.Compiled.Build is null || material is null)
-            return effect.Plan;
-        Entity entity = _materials.Find(material);
-        return !entity.IsNull && entity.TryGetComponent(out LoweredGraph lowered) ? lowered.Plan : effect.Plan;
     }
 
     private IReadOnlyList<GraphNode> Running(CanvasMaterial? material, CanvasEffect effect, GraphPlan plan) =>
@@ -352,24 +378,6 @@ internal sealed class GraphRunner : IDisposable
 
     /// <summary>What a cache is filled against: the material's values and host buffers, as their versions.</summary>
     private static long Stamp(CanvasMaterial material) => ((long)material.Version << 32) | (uint)material.Lists.Version;
-
-    /// <summary>The material's plan for this frame: a schedule lowered with its values, kept on its entity.</summary>
-    private GraphPlan Lower(CanvasMaterial material, CanvasEffect effect)
-    {
-        if (effect.Compiled.Build is null)
-            return effect.Plan;
-        Entity entity = _materials.For(material);
-        bool had = entity.TryGetComponent(out LoweredGraph lowered) && lowered.Effect == effect;
-        if (had && !lowered.Plan.ReadsValues && lowered.Plan.Problem is null)
-            return lowered.Plan;
-        if (!had)
-            entity.AddComponent(lowered = new LoweredGraph(effect, new GraphPlan()));
-        CompiledShader compiled = effect.Compiled;
-        // Values that make the schedule impossible (a loop that won't end) leave it empty, its Problem saying why
-        // (CanvasRenderer.GraphProblem): nothing of it runs.
-        lowered.Plan.Lower(compiled, name => compiled.ScheduleValue(name, material.Values.TryGetValue(name, out Vector4 set) ? set : null));
-        return lowered.Plan;
-    }
 
     public void Dispose()
     {

@@ -13,8 +13,8 @@
 // 3. Finding yourself. Your own leaf is in the tree; the leaf carries your entity's place, so it
 //    is skipped.
 //
-// A frame: Sim bears sparks at a steady rate, ages them, and its end lists the living (a query); graph() builds the
-// tree round that list; then Collide, a group of this stack's own, moves them through it.
+// A frame: Sim bears sparks at a steady rate, ages them, and its end lists the living (a query); then
+// Collide, a group of this stack's own after Sim, builds the tree round that list and moves them through it.
 import xanadu;
 
 static const uint COUNT = 2048;
@@ -38,8 +38,8 @@ struct Spark
     float lived() { return saturate(age / life); }
 };
 
-/// The moves through the tree: after it is built, so a group of its own that graph() runs.
-[Group] struct Collide {};
+/// The moves through the tree, in a group of their own after Sim: the tree is built first thing in it.
+[Group(after: Sim)] struct Collide {};
 
 Stored<Births> births;
 [Size(COUNT)] Query<Spark> sparks;              // the living, listed at Sim's end: the tree's leaves and the draw's copies
@@ -144,6 +144,16 @@ struct Pushes : bvh.IVisit
     }
 };
 
+/// The tree round the sparks Sim's end listed, before anything moves through it.
+[System(Collide)]
+void grow()
+{
+    code();
+    sort.radix(COUNT, keys, ids, keysB, idsB, counts);
+    leaves();
+    bvh.tree(COUNT, keys, nodes, parents, arrivals);
+}
+
 [System(Collide)]
 void move(Entity e, inout Spark s)
 {
@@ -180,10 +190,5 @@ float4 look(ItemInput i) { return float4(i.colour.rgb, i.colour.a * Circle(RADIU
 
 void graph()
 {
-    code();
-    sort.radix(COUNT, keys, ids, keysB, idsB, counts);
-    leaves();
-    bvh.tree(COUNT, keys, nodes, parents, arrivals);
-    Collide();
     speck(frame);
 }

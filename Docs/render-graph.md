@@ -328,10 +328,19 @@ void step(Entity e, inout Particle p) { …; if (p.age > p.life) world.despawn(e
   column beside each: the generation it was set for, so a death drops every component at once. The build makes `T :
   IComponent` (or `ITag`) so the library's generic calls reach them.
 - **Systems** run in **groups**, in order: the library's `Init`, `Input`, `Sim`, `Geometry`, `Material`, `Screen`,
-  `Overlay` (`[Group]` structs in xanadu.world), then the stack's own `[Group] struct Name {};`. A system names its
-  group, `Sim` when it doesn't. They run first thing in `graph()`, each group ending in the world's flush: spawns go
-  live, despawns die, and the live places and every query are listed again. Within a group a writer of a component
-  runs before its readers; two writers with nothing ordering them, or a loop, is an error.
+  `Overlay` (`[Group]` structs in xanadu.world). A stack's own group says where it goes, `[Group(after: Sim)]` (at
+  the end of Sim's gap) or `[Group(before: Geometry)]`, or goes last saying neither (`Slang/WorldGroups.cs`). A system
+  names its group, `Sim` when it doesn't. Each group ends in the world's flush: spawns go live, despawns die, and the
+  live places and every query are listed again. Within a group a writer of a component runs before its readers; two
+  writers with nothing ordering them, or a loop, is an error. `graph()` never calls a group.
+- **Groups are the frame's, not a stack's.** The build puts a stack's groups at the head of its `graph()`, each ending
+  in `world.flush`, `world.flushed`, `world.gathered` and its query refill; `GraphGroup` carries each one's gap (the
+  library group it follows). The host (`Rendering/Passes/WorldFrame.cs`) runs every stack's groups before any
+  stack's own nodes: each library group once, with every stack's systems for it in prelude order, then one flush, then
+  every stack's query refill; a stack's own group in its gap. A stack whose nodes don't start as the build put them
+  runs alone, in its own order.
+- **A schedule system**, `[System(Collide)] void grow() { code(); sort.radix(…); }`, is calls run in its group, in
+  its place among the group's systems (bvh_sparks builds its tree this way).
 - **Queries** (`Slang/BuildQueries.cs`): `[With(T)] [Without(T)] Query<A, B> name;` becomes a `Gathered<Entity>` list of
   the entities holding what it asks for. A draw runs over it with `copies: name`.
 - A system over entities is a pass over its own query (`over:` its list, sized on the GPU): the entities holding every
@@ -339,14 +348,13 @@ void step(Entity e, inout Particle p) { …; if (p.age > p.life) world.despawn(e
   list, and one asking what a declared query asks (at the world's size) runs over that. So a tag given or a component
   taken mid-group counts from the next group, as spawns and despawns do. A system over threads (`over:` or `groups:`
   after its group) is a plain pass placed in the group.
-- **A group's end** is three passes whatever it holds: `world.flush` (over every place: spawns go live, despawns die),
-  `queriesCleared` (one thread: the flush settled, every query emptied) and `queriesGathered` (over every place: the
-  live ones listed for the world and added to each query that takes them). A stack with no entity systems or queries
-  ends groups with the library's `world.flush`, `world.flushed`, `world.gathered`; one with queries and no groups fills
-  them first thing in `graph()`, from the world's live list.
+- **A group's end** is the world's flush, run once for every stack: `world.flush` (over every place: spawns go live,
+  despawns die), `world.flushed` (one thread) and `world.gathered` (over every place: the live ones listed). Then each
+  stack with queries lists them again from the live list, `queriesCleared` and `queriesGathered`. A stack with queries
+  and no groups fills them first thing in `graph()`.
 - A stack with `[Rows]` (the canvas) keeps its own systems (below) this phase.
-- **Not yet:** cross-stack groups (each stack runs
-  its own groups in its prelude; shared columns order stacks writers first), freeing a closed stack's entities.
+- **Not yet:** freeing a closed stack's entities; a group anchored on another stack's group; groups merged across
+  the views' preludes and everyone else's (the host runs those apart); refilling only the queries a group could change.
 
 ## Systems over rows
 

@@ -38,7 +38,7 @@ public static partial class BuildWorld
     /// <summary>The group a system that names none runs in.</summary>
     private const string DefaultGroup = "Sim";
 
-    [GeneratedRegex(@"\[\s*(?<kind>Component|Tag|Group)\s*\]\s*(?:public\s+)?struct\s+(?<name>\w+)")]
+    [GeneratedRegex(@"\[\s*(?<kind>Component|Tag|Group)\s*(?:\((?<args>[^)]*)\)\s*)?\]\s*(?:public\s+)?struct\s+(?<name>\w+)")]
     private static partial Regex Marked();
 
     [GeneratedRegex(@"(?<attrs>(?:\[\s*(?:System|With|Without)\b[^\]]*\]\s*)+)void\s+(?<name>\w+)\s*\((?<params>[^)]*)\)")]
@@ -79,20 +79,33 @@ public static partial class BuildWorld
 
         string[] components = [.. marked.Where(m => m.Groups["kind"].Value == "Component").Select(m => m.Groups["name"].Value)];
         string[] tags = [.. marked.Where(m => m.Groups["kind"].Value == "Tag").Select(m => m.Groups["name"].Value)];
-        List<string> groups = LibraryGroups();
+        List<string> library = LibraryGroups();
+        List<WorldGroups.Declared> declared = [];
         foreach (Match group in marked.Where(m => m.Groups["kind"].Value == "Group"))
-            if (!groups.Contains(group.Groups["name"].Value))
-                groups.Add(group.Groups["name"].Value);
+        {
+            string name = group.Groups["name"].Value;
+            (string? anchor, bool before) = WorldGroups.Anchor(group.Groups["args"].Value, name, group.Index);
+            declared.Add(new WorldGroups.Declared(name, group.Index, anchor, before));
+        }
+
+        List<(string Name, bool Own, int Gap)> arranged = WorldGroups.Arrange(library, declared);
+        List<string> groups = [.. arranged.Select(group => group.Name)];
 
         var lowered = new StringBuilder(source);
         var read = new List<WorldSystem>();
         // Back to front, so each place stays where the parse found it.
         foreach (Match match in Enumerable.Reverse(systems))
         {
-            WorldSystem system = Read(match, components, tags, groups);
+            WorldSystem system = Read(match, code, components, tags, groups);
             read.Insert(0, system);
             Group attrs = match.Groups["attrs"], name = match.Groups["name"];
-            if (system.OverEntities)
+            if (system.Body is not null)
+            {
+                // A schedule system's calls run in its group: the function itself goes, its lines kept.
+                int end = BuildText.Matching(code, code.IndexOf('{', match.Index + match.Length)) + 1;
+                lowered.Remove(match.Index, end - match.Index).Insert(match.Index, Padded("", source[match.Index..end]));
+            }
+            else if (system.OverEntities)
             {
                 lowered.Remove(name.Index, name.Length).Insert(name.Index, system.BodyName);
                 lowered.Remove(attrs.Index, attrs.Length).Insert(attrs.Index, BuildSystems.Blank(attrs.Value));
@@ -109,9 +122,9 @@ public static partial class BuildWorld
         }
 
         bool queried = BuildQueries.Declares(code) || read.Any(system => system.OverEntities);
-        string text = WithSchedule(lowered.ToString(), BuildText.Blank(lowered.ToString()), read, groups, queried, out ran);
+        string text = WithSchedule(lowered.ToString(), BuildText.Blank(lowered.ToString()), read, arranged, queried, out ran);
         var generated = new StringBuilder(BuildQueries.Lower(text, components, tags, owner, read.Where(system => system.OverEntities),
-            ran.Length > 0, out string queries, out Dictionary<string, string> lists));
+            out string queries, out Dictionary<string, string> lists));
         generated.Append($"\n#line 1 \"{Label}\"\n");
         generated.Append($"[Shared] [Size({Size})] World world;\n");
         foreach (string component in components)
@@ -171,7 +184,7 @@ public static partial class BuildWorld
         return [.. Marked().Matches(world.Code).Where(m => m.Groups["kind"].Value == "Group").Select(m => m.Groups["name"].Value)];
     }
 
-    private static WorldSystem Read(Match match, string[] components, string[] tags, List<string> groups)
+    private static WorldSystem Read(Match match, string code, string[] components, string[] tags, List<string> groups)
     {
         string name = match.Groups["name"].Value;
         string group = DefaultGroup;
@@ -226,9 +239,20 @@ public static partial class BuildWorld
 
         if (passArgs is not null)
             return new WorldSystem(name, match.Index, group, passArgs, [], [], []);
+        if (parameters.Count == 0 && with.Count == 0 && without.Count == 0)
+            return new WorldSystem(name, match.Index, group, null, [], [], [], Schedule(code, match, name));
         if (!parameters.Any(p => p.Mode != WorldMode.Entity) && with.Count == 0)
             throw new BuildProblem(match.Index, $"{name} names no component or tag, so it would run on every entity: take one, or [With(T)].");
         return new WorldSystem(name, match.Index, group, null, [.. parameters], [.. with], [.. without]);
+    }
+
+    /// <summary>A schedule system's body, its calls on one line.</summary>
+    private static string Schedule(string code, Match match, string name)
+    {
+        int open = code.IndexOf('{', match.Index + match.Length);
+        if (open < 0 || code[(match.Index + match.Length)..open].Trim().Length > 0)
+            throw new BuildProblem(match.Index, $"{name} takes nothing, so it is a schedule: write its calls in braces, {{ build(); sort.radix(…); }}.");
+        return Regex.Replace(code[(open + 1)..BuildText.Matching(code, open)], @"\s+", " ").Trim();
     }
 
     private static string Marked(string type, string[] components, string[] tags, string system, int at) =>
@@ -237,9 +261,11 @@ public static partial class BuildWorld
 
     /// <summary>
     /// <paramref name="text"/> with every group's systems, in order, and the world's flush after each, called first thing in
-    /// <c>graph()</c>, on its opening line so every line after stays put.
+    /// <c>graph()</c>, on its opening line so every line after stays put. The host runs each group's part for every stack
+    /// at once, the library's groups shared.
     /// </summary>
-    private static string WithSchedule(string text, string code, List<WorldSystem> systems, List<string> groups, bool queried, out GraphGroup[] ran)
+    private static string WithSchedule(string text, string code, List<WorldSystem> systems, List<(string Name, bool Own, int Gap)> groups,
+        bool queried, out GraphGroup[] ran)
     {
         ran = [];
         if (systems.Count == 0 && !queried)
@@ -250,96 +276,27 @@ public static partial class BuildWorld
         int open = entry.Index + entry.Length - 1, close = BuildText.Matching(code, open);
         string body = code[open..(close + 1)];
         var head = new StringBuilder(" ");
-        var placed = new List<(int Start, int End, string Calls)>();
         var made = new List<GraphGroup>();
-        foreach (string group in groups)
+        foreach ((string group, bool own, int gap) in groups)
         {
+            if (Regex.Match(body, $@"(?<![\w.]){group}\s*\(\s*\)\s*;") is { Success: true } call)
+                throw new BuildProblem(open + call.Index, $"groups run where the frame puts them, not from graph(): say where on the group, [Group(after: Sim)] struct {group} {{}};.");
             List<WorldSystem> members = [.. systems.Where(system => system.Group == group)];
-            Match call = Regex.Match(body, $@"(?<![\w.]){group}\s*\(\s*\)\s*;");
             if (members.Count == 0)
-            {
-                if (call.Success)
-                    throw new BuildProblem(open + call.Index, $"graph() runs {group} here, but no system runs in it.");
                 continue;
-            }
-
-            List<WorldSystem> ordered = Ordered(members, group);
-            var calls = new StringBuilder();
+            List<WorldSystem> ordered = WorldGroups.Ordered(members, group);
             foreach (WorldSystem system in ordered)
-                calls.Append($"{system.Name}(); ");
-            calls.Append(BuildQueries.GroupEnd(queried));
-            if (call.Success)
-                placed.Add((open + call.Index, open + call.Index + call.Length, calls.ToString()));
-            else
-                head.Append(calls);
-            made.Add(new GraphGroup(group, [.. ordered.Select(system => system.Name)]));
+                head.Append(system.Body is { } calls ? calls + " " : $"{system.Name}(); ");
+            head.Append(BuildQueries.GroupEnd(queried));
+            string[] passes = [.. ordered.SelectMany(system => system.Body is { } calls
+                ? Regex.Matches(calls, @"(?<name>[\w.]+)\s*\(").Select(m => m.Groups["name"].Value) : [system.Name])];
+            made.Add(new GraphGroup(group, passes, own, gap));
         }
 
         ran = [.. made];
         if (made.Count == 0)
             head.Append(BuildQueries.Refresh);
-        foreach ((int start, int end, string calls) in placed.OrderByDescending(place => place.Start))
-            text = text[..start] + calls + text[end..];
         int at = entry.Index + entry.Length;
         return text[..at] + head + text[at..];
-    }
-
-    /// <summary>
-    /// A group's systems as declared, except that a writer of a component runs before its readers. A loop, or two writers
-    /// of one component with nothing ordering them, is a <see cref="BuildProblem"/>.
-    /// </summary>
-    private static List<WorldSystem> Ordered(List<WorldSystem> members, string group)
-    {
-        int n = members.Count;
-        var after = new List<int>[n];
-        var waits = new int[n];
-        for (int k = 0; k < n; k++)
-            after[k] = [];
-        for (int w = 0; w < n; w++)
-            for (int r = 0; r < n; r++)
-                if (w != r && members[w].Writes.Intersect(members[r].Reads).Any())
-                {
-                    after[w].Add(r);
-                    waits[r]++;
-                }
-
-        var order = new List<int>();
-        var ready = new SortedSet<int>(Enumerable.Range(0, n).Where(k => waits[k] == 0));
-        while (ready.Count > 0)
-        {
-            int next = ready.Min;
-            ready.Remove(next);
-            order.Add(next);
-            foreach (int r in after[next])
-                if (--waits[r] == 0)
-                    ready.Add(r);
-        }
-
-        if (order.Count < n)
-        {
-            string[] looped = [.. Enumerable.Range(0, n).Where(k => !order.Contains(k)).Select(k => members[k].Name)];
-            throw new BuildProblem(members[Enumerable.Range(0, n).First(k => !order.Contains(k))].Index,
-                $"{string.Join(" and ", looped)} read what each other write in {group}: put one in a later group.");
-        }
-
-        bool Reaches(int from, int to)
-        {
-            var seen = new HashSet<int>();
-            var stack = new Stack<int>([from]);
-            while (stack.Count > 0)
-                foreach (int next in after[stack.Pop()])
-                    if (next == to)
-                        return true;
-                    else if (seen.Add(next))
-                        stack.Push(next);
-            return false;
-        }
-
-        for (int a = 0; a < n; a++)
-            for (int b = a + 1; b < n; b++)
-                if (members[a].Writes.Intersect(members[b].Writes).FirstOrDefault() is { } clash && !Reaches(a, b) && !Reaches(b, a))
-                    throw new BuildProblem(members[b].Index,
-                        $"{members[a].Name} and {members[b].Name} both write {clash} in {group}, with nothing ordering them: put one in a later group.");
-        return [.. order.Select(k => members[k])];
     }
 }

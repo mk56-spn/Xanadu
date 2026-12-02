@@ -13,18 +13,20 @@ namespace Xanadu.Slang;
 /// shares with a system or declared query asking the same.
 /// </summary>
 /// <remarks>
-/// In a stack with groups the queries are filled in the pass that lists the world's live places after the flush
-/// (<c>queriesCleared</c> settles the flush and clears them, <c>queriesGathered</c> lists each place), so a group's end is
-/// three passes whatever it holds. A stack with queries and no groups fills them first thing in <c>graph()</c>, from the
-/// world's live list.
+/// A group's end is the world's flush (shared: the host runs it once for every stack), then each stack's own
+/// <c>queriesCleared</c> and <c>queriesGathered</c> over the world's live list. A stack with queries and no groups fills
+/// them first thing in <c>graph()</c>.
 /// </remarks>
 public static partial class BuildQueries
 {
     /// <summary>What fills the stack's queries again.</summary>
     public const string Refresh = "queriesCleared(); queriesGathered(); ";
 
-    /// <summary>A group's end: the world's flush, and the live places and the queries listed again.</summary>
-    public static string GroupEnd(bool queried) => queried ? "world.flush(); " + Refresh : "world.flush(); world.flushed(); world.gathered(); ";
+    /// <summary>The world's flush, the same in every stack: the host runs it once a group for all of them.</summary>
+    public const string Flush = "world.flush(); world.flushed(); world.gathered(); ";
+
+    /// <summary>A group's end: the world's flush, then this stack's queries listed again.</summary>
+    public static string GroupEnd(bool queried) => queried ? Flush + Refresh : Flush;
 
     [GeneratedRegex(@"(?<attrs>(?:\[\s*(?:With|Without|Size)\s*\([^)]*\)\s*\]\s*)*)\bQuery\s*<(?<types>[^>]*)>\s+(?<name>\w+)\s*;")]
     private static partial Regex Declaration();
@@ -42,12 +44,11 @@ public static partial class BuildQueries
 
     /// <summary>
     /// <paramref name="text"/> with each query a <c>Gathered&lt;Entity&gt;</c> list in its place, and in
-    /// <paramref name="made"/> the lists of <paramref name="systems"/> and the two passes that fill them all. Each system's
-    /// list is in <paramref name="lists"/>, by name. <paramref name="grouped"/>: the stack runs groups, so the passes
-    /// settle the world's flush and list its places too.
+    /// <paramref name="made"/> the lists of <paramref name="systems"/> and the two passes that fill them all, over the
+    /// world's live list. Each system's list is in <paramref name="lists"/>, by name.
     /// </summary>
     internal static string Lower(string text, string[] components, string[] tags, string owner, IEnumerable<WorldSystem> systems,
-        bool grouped, out string made, out Dictionary<string, string> lists)
+        out string made, out Dictionary<string, string> lists)
     {
         made = "";
         lists = [];
@@ -80,13 +81,9 @@ public static partial class BuildQueries
         if (queries.Count == 0)
             return text;
         var cleared = new StringBuilder("[Pass(1, over: 1)]\nvoid queriesCleared(uint i)\n{\n");
-        if (grouped)
-            cleared.Append("    world.settled();\n");
         foreach (Query query in queries)
             cleared.Append($"    {query.Name}.clear();\n");
-        var gathered = new StringBuilder(grouped
-            ? $"[Pass(over: {whole})]\nvoid queriesGathered(uint index)\n{{\n    world.gather(index);\n    Entity entity = world.at(index);\n    if ((entity.generation & 1u) == 0) return;\n"
-            : "[Pass(over: world)]\nvoid queriesGathered(uint k)\n{\n    uint index = world.living(k);\n    Entity entity = world.at(index);\n");
+        var gathered = new StringBuilder("[Pass(over: world)]\nvoid queriesGathered(uint k)\n{\n    uint index = world.living(k);\n    Entity entity = world.at(index);\n");
         foreach (Query query in queries)
         {
             IEnumerable<string> tests = query.Holds.Select(type => $"{BuildWorld.Stamps(type, owner)}[index] == entity.generation")

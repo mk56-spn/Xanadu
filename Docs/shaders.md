@@ -1928,11 +1928,16 @@ next frame (a `Death` component on an entity of its own) and a field.
   Setting takes effect at once; spawning and despawning wait for the end of the group.
 - **A system over entities** takes `Entity e` if it wants the handle, then components: `in` (the default) reads,
   `out` writes, `inout` both. It runs on every live entity holding all of them; `[With(T)]` / `[Without(T)]` add tags or
-  components it must or mustn't have.
-- **Groups** run in order: `Init`, `Input`, `Sim`, `Geometry`, `Material`, `Screen`, `Overlay`, then any of your own
-  (`[Group] struct Late {};`). `[System(Input)]` picks one; `Sim` if you don't say. In a group, a system writing a
-  component runs before one reading it, and two writing the same one with nothing ordering them is an error telling
-  you to move one to a later group.
+  components it must or mustn't have. Under the hood it runs over its own list of those entities, made at the last
+  group's end, so a tag you give mid-group counts from the next group on.
+- **A schedule system** takes nothing and holds calls, the way `graph()` does: `[System(Collide)] void grow() { code();
+  sort.radix(…); leaves(); }` runs those passes in its group, in its place among the group's systems.
+- **Groups** run in order: `Init`, `Input`, `Sim`, `Geometry`, `Material`, `Screen`, `Overlay`. `[System(Input)]` picks
+  one; `Sim` if you don't say. Your own go where you say: `[Group(after: Sim)] struct Collide {};`, or
+  `[Group(before: Geometry)]`, or at the very end when you say neither. They're the frame's groups, not your stack's:
+  every open stack's `Sim` systems run together, then the world flushes once for all of them. `graph()` never calls a
+  group; it runs after all of them. In a group, a system writing a component runs before one reading it, and two
+  writing the same one with nothing ordering them is an error telling you to move one to a later group.
 - **Queries:** `[With(Fountain)] [Size(8000)] Query<Particle> shown;` lists every live entity holding a `Particle` and
   the `Fountain` tag (`[Without(T)]` turns some away), filled again at the end of each group. A draw `copies: shown`
   makes a copy for each and reads `world.get<Particle>(shown[copy])`. `[Size(n)]` is optional (the world's 65536).
