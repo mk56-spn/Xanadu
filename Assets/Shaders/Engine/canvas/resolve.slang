@@ -28,7 +28,7 @@ void resolve(uint i)
             {
                 uint row = tree.bases.x + e.slot;
                 TreePiece piece = pieces[tree.more.x + e.piece];
-                World world = worlds[row];
+                World world = worlds[row].world();
                 Item item = items[row];
 
                 Affine mount = Affine(tree.basis, tree.origin.xy);

@@ -22,7 +22,8 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// </summary>
 internal sealed class EditorTuning : IDisposable
 {
-    private readonly UiNode _scroll, _column;
+    private readonly UiNode _column;
+    private readonly float _pad;
     private readonly HashSet<string> _filledByLab;
 
     /// <summary>The shader's own values in declaration order.</summary>
@@ -46,14 +47,14 @@ internal sealed class EditorTuning : IDisposable
     private Rect2 _area;
     private string _shown = "";
 
-    /// <param name="parent">Where the fields go: a node in the side column's flow, which they fill, scrolling when they don't fit.</param>
-    public EditorTuning(UiNode parent, IEnumerable<string> filledByLab)
+    /// <param name="scroll">Where the fields go: a scroll view in the side column's flow, which they fill.</param>
+    /// <param name="pad">Room around the fields, inside the scroll view (a padded box around it would be one more level for
+    /// the GPU layout to wait on).</param>
+    public EditorTuning(UiNode scroll, float pad, IEnumerable<string> filledByLab)
     {
         _filledByLab = [.. filledByLab];
-        var fields = new Column(gap: UiMetrics.Space.Sm, cross: StackCrossAlignment.Start);
-        var scroll = new Scroll(grow: 1) { fields };
-        parent.Add(scroll);
-        (_scroll, _column) = (scroll.Node, fields.Node);
+        _pad = pad;
+        _column = scroll.Add(new Column(gap: UiMetrics.Space.Sm, pad: pad, cross: StackCrossAlignment.Start)).Node;
     }
 
     /// <summary>Where the fields are, as laid out.</summary>
@@ -62,7 +63,7 @@ internal sealed class EditorTuning : IDisposable
     /// <summary>Takes the column's laid-out box; the fields are made again when it changes width.</summary>
     public void Follow()
     {
-        Rect2 box = UiLayout.Box(_column.Entity);
+        Rect2 box = UiLayout.Box(_column.Entity).Grow(-_pad);
         bool wider = !Mathf.IsEqualApprox(box.Size.X, _area.Size.X);
         _area = box;
         if (wider)
@@ -159,7 +160,7 @@ internal sealed class EditorTuning : IDisposable
         }
     }
 
-    public void Dispose() => UiLayout.DeleteSubtree(_scroll.Entity);
+    public void Dispose() => UiLayout.DeleteSubtree(_column.Entity);
 
     /// <summary>Starts a value on its default the first time it is seen, or when its shape changed.</summary>
     private void Remember(MaterialParam param)

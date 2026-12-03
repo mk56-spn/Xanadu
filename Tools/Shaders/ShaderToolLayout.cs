@@ -42,9 +42,9 @@ internal sealed class ShaderToolLayout
         _viewMode = graph ? ShaderViewMode.Graph : ShaderViewMode.Code;
         ViewSwitch = new ModeSwitch(ViewOptions, selected: (int)_viewMode);
         UiNode ui = UiNode.Layer(entities, default, UiLayers.Base, null, UiStage.Full).Theme(UiThemes.Tools);
-        UiNode page = ui.Page().Cross(StackCrossAlignment.Stretch);
-        page.Add(Shell = new Shell(right: PreviewWidth, footer: FooterHeight, leftLeast: WorkspaceExplorer.Least)
+        ui.Add(Shell = new Shell(right: PreviewWidth, footer: FooterHeight, leftLeast: WorkspaceExplorer.Least)
         {
+            Page = true,
             Header = new Row(grow: 1, gap: UiMetrics.Space.Sm, cross: StackCrossAlignment.Center)
             {
                 new Custom(p => Crumbs = p.Row().Cross(StackCrossAlignment.Center)),

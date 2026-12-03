@@ -46,9 +46,10 @@ public struct UiTree : IComponent
 }
 
 /// <summary>
-/// A node of a tree. The hierarchy is the entity tree: a node's first child is
-/// its row and, when it has children, its second is the body holding their nodes.
-/// A collapsed node's body is hidden.
+/// A node of a tree, and the row it draws (its arrow slot, label, badges and cells are its children). Every node is a
+/// child of the tree itself, depth first, so the tree is two levels deep however deep its items go (each level of
+/// stacks is a step the GPU layout waits on); which node is under which is <see cref="UiTreeParent"/>, and a folded
+/// node (<see cref="UiTreeFolded"/>) hides the rows under it.
 /// </summary>
 public struct UiTreeNode : IComponent
 {
@@ -60,6 +61,17 @@ public struct UiTreeNode : IComponent
     /// <summary>Its item's tint: a plain colour fills the row (<see cref="UiTreeItem.Tint"/>).</summary>
     public Color? Tint;
 }
+
+/// <summary>The node a tree node sits under; a root has none. Its children are its incoming links.</summary>
+public struct UiTreeParent(Entity node) : ILinkComponent
+{
+    public Entity Node = node;
+
+    public readonly Entity GetIndexedValue() => Node;
+}
+
+/// <summary>A tree node whose children are hidden.</summary>
+public struct UiTreeFolded : ITag;
 
 /// <summary>Marks the arrow button that expands or collapses a node.</summary>
 public struct UiTreeDisclosure : ITag;

@@ -185,7 +185,7 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
         canvasStack.Set("resolveCount", cpuInstances + (int)_stores.Entries);
         canvasStack.Set("rowCount", (int)_stores.Rows);
         canvasStack.Set("rowLevels", (int)send.Levels);
-        _levelParents.Send(canvasStack, lists, _trees, _frame, send.Levels);
+        _levelParents.Send(canvasStack, lists, _trees, _frame, send.Levels, _stores.Rows);
         canvasStack.Set("hitFrame", (int)(uint)_frame);
         canvasStack.Set("treeCount", _mounts.Count);
     }

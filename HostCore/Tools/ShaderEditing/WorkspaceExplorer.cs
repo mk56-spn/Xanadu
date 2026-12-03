@@ -59,7 +59,8 @@ internal sealed class WorkspaceExplorer : IDisposable
 
     public WorkspaceExplorer(UiNode region)
     {
-        _column = region.Column().Grow().Pad(UiMetrics.Space.Xs).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Stretch);
+        // The region is the explorer's own stack, not a box around one: every stack is a level the GPU layout waits on.
+        _column = region.Grow().Pad(UiMetrics.Space.Xs).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Stretch);
         UiNode head = _column.Row().Height(RowHeight).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Center);
         // No title: the strip's lit EX says which panel this is, and the three buttons need the width.
         Button(head, "+ STACK", ExplorerCommand.NewStack, "A new stack in the folder picked (or the top), from the template, opened");
@@ -67,8 +68,7 @@ internal sealed class WorkspaceExplorer : IDisposable
         Button(head, "+ FILE", ExplorerCommand.NewFile, "A new file in the open stack, of a kind picked from a list");
         _filter = _column.Add(new Field("", UiType.Small, height: UiMetrics.Control.Xs, tip: "Shows only the names holding what is typed")).Node;
         _rename = _column.Add(new Field("", UiType.Small, height: UiMetrics.Control.Xs) { Hidden = true }).Node;
-        UiNode rows = default;
-        _column.Add(new Scroll(grow: 1, stretch: true) { new Custom(p => rows = p.Column()) });
+        UiNode rows = _column.Add(new Scroll(grow: 1, stretch: true)).Node;
         _builder = new UiBuilder(region.Entity.Store, HostPlatform.Visuals).Use(rows.Entity);
         _tree = _builder.Tree(TreeLeast, RowHeight, Indent);
         _tree.OnSelected(Picked);

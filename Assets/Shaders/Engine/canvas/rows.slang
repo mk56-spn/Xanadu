@@ -158,5 +158,34 @@ struct World
     bool under(float2 p, Rectangle box) { return cut.keeps(p) && box.holds(place.undo(p)); }
 };
 
+/// A World as `worlds` keeps it: four float4s, so it goes through memory a float4 at a time (as a World, its cuts'
+/// states break the alignment and it moves a float at a time).
+struct LaidWorld
+{
+    float4 basis;
+    float4 originFade;  // origin xy, fade, the cut's state | the inner cut's state << 2 (uint bits)
+    float4 cut;
+    float4 inner;
+
+    __init(World w)
+    {
+        basis = w.place.basis;
+        originFade = float4(w.place.origin, w.fade, asfloat(w.cut.state | (w.inner.state << 2)));
+        cut = w.cut.rect;
+        inner = w.inner.rect;
+    }
+
+    World world()
+    {
+        uint states = asuint(originFade.w);
+        World w;
+        w.place = Affine(basis, originFade.xy);
+        w.fade = originFade.z;
+        w.cut = Cut(cut, states & 3);
+        w.inner = Cut(inner, states >> 2);
+        return w;
+    }
+};
+
 List<uint> rowFlags;
-List<World> worlds;
+List<LaidWorld> worlds;

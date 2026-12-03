@@ -6,10 +6,13 @@ using Xanadu.Ui.Systems.Canvas;
 namespace Xanadu.Rendering.Kept;
 
 /// <summary>
-/// Every drawn tree's rows with children, level by level, as the canvas stack's <c>levelParents</c> (each a
-/// <c>uint4(row, first, orderStart, childCount)</c> so layout reads a parent's row and child range in one load)
+/// Every drawn tree's rows with children, level by level, as the canvas stack's <c>levelParents</c> (each its row,
+/// first row, orderStart and child count, then its container packed as layout.slang's packContainer, so layout reads
+/// a parent's child range and how it stacks them in one load)
 /// then one level more holding the rows under no other, with <c>levelStarts</c> (where each level's begin, then the
-/// end): what layout walks (layout.slang). Also reports the counts that pick the shared-memory fast path.
+/// end): what layout walks (layout.slang). For every place in <c>childOrder</c>, <c>childEntries</c> names the entry
+/// its child hangs under (entry + 1, and its level above bit 16; 0 for a place no parent uses), so the fast path's
+/// children find their parents without searching. Also reports the counts that pick the shared-memory fast path.
 /// </summary>
 internal sealed class LevelParents
 {
@@ -17,23 +20,27 @@ internal sealed class LevelParents
     private struct ParentEntry
     {
         public uint Row, First, OrderStart, Count;
+        public float Padding, Spacing, Skew;
+        public uint Bits;
     }
 
     private readonly List<ParentEntry> _parents = [];
     private readonly List<uint> _starts = [];
+    private readonly List<uint> _childEntries = [];
 
-    public void Send(CanvasMaterial canvasStack, HostLists lists, ArchetypeQuery<ResidentGpu> trees, long frame, uint levels)
+    public void Send(CanvasMaterial canvasStack, HostLists lists, ArchetypeQuery<ResidentGpu> trees, long frame, uint levels, uint rows)
     {
         _parents.Clear();
         _starts.Clear();
-        uint maxChildren = 0, maxLevelParents = 0, fitLevelsMask = 0;
+        CollectionsMarshal.SetCount(_childEntries, (int)Math.Max(rows, 1));
+        CollectionsMarshal.AsSpan(_childEntries).Clear();
+        uint maxLevelParents = 0, fitLevelsMask = 0;
         bool hasGrids = false;
         for (int level = 0; level < levels; level++)
         {
             int levelStart = _parents.Count;
             _starts.Add((uint)levelStart);
-            Gather gather = trees.Each(new Gather(level, levelStart, frame, _parents));
-            maxChildren = Math.Max(maxChildren, gather.MaxChildren);
+            Gather gather = trees.Each(new Gather(level, levelStart, frame, _parents, _childEntries));
             maxLevelParents = Math.Max(maxLevelParents, (uint)(_parents.Count - levelStart));
             hasGrids |= gather.HasGrids;
             if (gather.HasFits && level < 32)
@@ -49,8 +56,8 @@ internal sealed class LevelParents
             _parents.Add(default);
         Set(lists, "levelParents", CollectionsMarshal.AsSpan(_parents));
         Set(lists, "levelStarts", CollectionsMarshal.AsSpan(_starts));
+        Set(lists, "childEntries", CollectionsMarshal.AsSpan(_childEntries));
         canvasStack.Set("parentCount", count);
-        canvasStack.Set("maxChildren", (int)maxChildren);
         canvasStack.Set("maxLevelParents", (int)maxLevelParents);
         canvasStack.Set("hasGrids", hasGrids ? 1 : 0);
         canvasStack.Set("fitLevelsMask", (int)fitLevelsMask);
@@ -74,9 +81,8 @@ internal sealed class LevelParents
         }
     }
 
-    private struct Gather(int level, int levelStart, long frame, List<ParentEntry> into) : IEach<ResidentGpu>
+    private struct Gather(int level, int levelStart, long frame, List<ParentEntry> into, List<uint> childEntries) : IEach<ResidentGpu>
     {
-        public uint MaxChildren;
         public bool HasGrids;
         public bool HasFits;
 
@@ -89,20 +95,28 @@ internal sealed class LevelParents
             foreach (int slot in gpu.Tree.Shape.ParentsAt(level))
             {
                 uint count = rows.ChildCounts[slot];
-                if (count > MaxChildren)
-                    MaxChildren = count;
-                uint flags = rows.Get<ResidentContainer>(ResidentColumns.Containers, slot, default).Flags;
+                ResidentContainer container = rows.Get<ResidentContainer>(ResidentColumns.Containers, slot, default);
+                uint flags = container.Flags;
                 if (!HasGrids && (flags & ResidentContainer.Grid) != 0)
                     HasGrids = true;
                 if (!HasFits && (flags & ResidentContainer.IsContainer) != 0 && (flags & (ResidentContainer.AutoWidth | ResidentContainer.AutoHeight)) != 0)
                     HasFits = true;
                 uint localIdx = (uint)(into.Count - levelStart);
+                uint orderStart = first + rows.ChildStarts[slot];
+                uint mark = (uint)(into.Count + 1) | ((uint)level << 16);
+                Span<uint> places = CollectionsMarshal.AsSpan(childEntries);
+                for (uint j = 0; j < count && orderStart + j < places.Length; j++)
+                    places[(int)(orderStart + j)] = mark;
                 into.Add(new ParentEntry
                 {
                     Row = first + (uint)slot,
                     First = first,
-                    OrderStart = first + rows.ChildStarts[slot],
+                    OrderStart = orderStart,
                     Count = count | ((localIdx + 1) << 20),
+                    Padding = container.Padding,
+                    Spacing = container.Spacing,
+                    Skew = container.Skew,
+                    Bits = (flags & 0xFF) | ((container.Main & 3) << 8) | ((container.Cross & 3) << 10),
                 });
             }
         }

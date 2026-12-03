@@ -37,8 +37,8 @@ public sealed class UiTreeSystem : QuerySystem<UiTree>
         _disclosures.EachEntity(new CollectPressed(Query.Store, _presses, _clicked));
         foreach (Entity arrow in _clicked)
         {
-            Entity body = UiTreeControl.Body(UiTreeControl.NodeOfPart(arrow));
-            UiLayout.SetHidden(body, !UiLayout.IsHidden(body));
+            Entity node = UiTreeControl.NodeOfPart(arrow);
+            UiTreeControl.SetExpanded(node, !UiTreeControl.IsExpanded(node));
         }
     }
 
@@ -62,20 +62,17 @@ public sealed class UiTreeSystem : QuerySystem<UiTree>
             Present(tree, tree.GetComponent<UiTree>());
     }
 
-    /// <summary>Walks the tree directly: this runs every frame for every row.</summary>
-    private static void Present(Entity holder, in UiTree state)
+    /// <summary>Walks the tree's rows directly: this runs every frame for every row.</summary>
+    private static void Present(Entity tree, in UiTree state)
     {
-        foreach (Entity node in holder.ChildEntities)
+        foreach (Entity node in tree.ChildEntities)
         {
             if (!node.HasComponent<UiTreeNode>())
                 continue;
 
-            Entity body = UiTreeControl.Body(node);
-            if (!body.IsNull)
-            {
-                SetArrow(UiTreeControl.Disclosure(node), UiLayout.IsHidden(body) ? Collapsed : Expanded);
-                Present(body, state);
-            }
+            Entity arrow = UiTreeControl.Disclosure(node);
+            if (arrow.Tags.Has<UiTreeDisclosure>())
+                SetArrow(arrow, node.Tags.Has<UiTreeFolded>() ? Collapsed : Expanded);
 
             string id = node.GetComponent<UiTreeNode>().Id;
             Highlight(UiTreeControl.Label(node), state.Selected == id || state.MultiSelected.Contains(id), node.GetComponent<UiTreeNode>().Tint);

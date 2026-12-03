@@ -68,9 +68,11 @@ public readonly partial struct UiNode
             ? MathF.Max(24, width - steppers)
             : MathF.Min(SlotWidth, (width - SlotGap * (shape.Columns - 1) - letters * shape.Columns) / shape.Columns);
 
+        // One slot alone needs no row around it: every stack is a level the GPU layout waits on.
+        bool single = shape.Count == 1 && !lone;
         for (int row = 0; row < shape.Rows; row++)
         {
-            UiNode line = field.Row().Gap(SlotGap).Main(StackMainAlignment.Start);
+            UiNode line = single ? field : field.Row().Gap(SlotGap).Main(StackMainAlignment.Start);
             if (lone)
                 state.Less = line.StepButton("-", "One less").Entity;
 

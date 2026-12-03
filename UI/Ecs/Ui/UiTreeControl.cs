@@ -18,22 +18,39 @@ public static class UiTreeControl
             selected.Add(id);
     }
 
-    public static bool IsExpanded(Entity tree, string id)
-    {
-        Entity body = Body(FindNode(tree, id));
-        return body.IsNull || !UiLayout.IsHidden(body);
-    }
+    public static bool IsExpanded(Entity tree, string id) => IsExpanded(FindNode(tree, id));
 
-    public static void SetExpanded(Entity tree, string id, bool expanded)
+    /// <summary>A node with children shown; a leaf always is.</summary>
+    public static bool IsExpanded(Entity node) => node.IsNull || !HasChildren(node) || !node.Tags.Has<UiTreeFolded>();
+
+    public static void SetExpanded(Entity tree, string id, bool expanded) => SetExpanded(FindNode(tree, id), expanded);
+
+    /// <summary>Folds or unfolds a node: the rows under it hide or show (each still folded where it was).</summary>
+    public static void SetExpanded(Entity node, bool expanded)
     {
-        Entity node = FindNode(tree, id);
-        Entity body = Body(node);
-        UiLayout.SetHidden(body, !expanded);
-        if (body.IsNull)
+        if (node.IsNull || !HasChildren(node) || expanded != node.Tags.Has<UiTreeFolded>())
             return;
+        if (expanded)
+            node.RemoveTag<UiTreeFolded>();
+        else
+            node.AddTag<UiTreeFolded>();
         Entity arrow = Disclosure(node);
         if (arrow.HasComponent<Text>())
             UiText.Set(arrow, expanded ? "▾" : "▸");
+        ShowRows(TreeOf(node));
+    }
+
+    /// <summary>Shows each row whose every node above is unfolded, and hides the rest.</summary>
+    internal static void ShowRows(Entity tree)
+    {
+        var open = new Dictionary<int, bool>();
+        foreach (Entity node in Nodes(tree))
+        {
+            Entity above = ParentNode(node);
+            bool shown = above.IsNull || (open.GetValueOrDefault(above.Id) && !above.Tags.Has<UiTreeFolded>());
+            open[node.Id] = shown;
+            UiLayout.SetHidden(node, !shown);
+        }
     }
 
     /// <summary>Every node of a tree, depth first, collapsed branches included.</summary>
@@ -41,18 +58,13 @@ public static class UiTreeControl
     {
         foreach (Entity child in tree.ChildEntities)
         {
-            if (!child.HasComponent<UiTreeNode>())
-                continue;
-
-            yield return child;
-            Entity body = Body(child);
-            if (body.IsNull)
-                continue;
-
-            foreach (Entity descendant in Nodes(body))
-                yield return descendant;
+            if (child.HasComponent<UiTreeNode>())
+                yield return child;
         }
     }
+
+    /// <summary>Whether any node sits under this one.</summary>
+    public static bool HasChildren(Entity node) => node.GetIncomingLinks<UiTreeParent>().Count > 0;
 
     /// <summary>The node with this id, or a null entity when there is none.</summary>
     public static Entity FindNode(Entity tree, string id)
@@ -65,13 +77,8 @@ public static class UiTreeControl
         return default;
     }
 
-    /// <summary>The row a node draws: its arrow slot and label.</summary>
-    public static Entity Row(Entity node) =>
-        !node.IsNull && node.ChildCount > 0 ? node.ChildEntities[0] : default;
-
-    /// <summary>The stack holding a node's children, or a null entity for a leaf.</summary>
-    public static Entity Body(Entity node) =>
-        !node.IsNull && node.ChildCount > 1 ? node.ChildEntities[1] : default;
+    /// <summary>The row a node draws (its arrow slot and label): the node itself.</summary>
+    public static Entity Row(Entity node) => node;
 
     /// <summary>A node's arrow button, or the empty slot that keeps a leaf's label aligned.</summary>
     public static Entity Disclosure(Entity node)
@@ -107,14 +114,11 @@ public static class UiTreeControl
     }
 
     /// <summary>The node a row's arrow or label belongs to.</summary>
-    public static Entity NodeOfPart(Entity part) => part.Parent.Parent;
+    public static Entity NodeOfPart(Entity part) => part.Parent;
 
     /// <summary>The node above this one, or a null entity for a root.</summary>
-    public static Entity ParentNode(Entity node)
-    {
-        Entity above = node.Parent.Parent;
-        return !above.IsNull && above.HasComponent<UiTreeNode>() ? above : default;
-    }
+    public static Entity ParentNode(Entity node) =>
+        !node.IsNull && node.TryGetComponent(out UiTreeParent above) ? above.Node : default;
 
     /// <summary>The tree a node belongs to.</summary>
     public static Entity TreeOf(Entity node)
@@ -167,6 +171,6 @@ public static class UiTreeControl
             return;
 
         for (Entity above = ParentNode(node); !above.IsNull; above = ParentNode(above))
-            UiLayout.SetHidden(Body(above), false);
+            SetExpanded(above, true);
     }
 }

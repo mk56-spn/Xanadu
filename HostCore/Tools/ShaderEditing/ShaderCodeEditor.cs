@@ -6,6 +6,7 @@ using Xanadu.Core.Rendering.Rhythm;
 using Xanadu.Rendering;
 using Xanadu.Slang;
 using Xanadu.Ui.Ecs.Ui;
+using Xanadu.Ui.Ecs.Ui.Tree;
 using Xanadu.Ui.Editing;
 using Xanadu.Ui.Systems;
 using Xanadu.Ui.Systems.Canvas;
@@ -105,7 +106,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         _column = new TimelineColumn(slots.Side);
         _rest = slots.Side.Column().Grow().Cross(StackCrossAlignment.Stretch).Fill(EditorChrome.ColumnColour);
         _problemsNode = _rest.Column().Height(EditorChrome.ProblemsHeight);
-        _tuningNode = _rest.Column().Grow().Pad(TuningPad).Cross(StackCrossAlignment.Stretch);
+        _tuningNode = _rest.Add(new Scroll(grow: 1, stretch: true)).Node;
         _guideNode = _rest.Column();
 
         // Every library folder: the API's (xanadu/) and the game's (rhythm/).
@@ -129,7 +130,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         _timeline.Released += Focus;
         _chrome = new EditorChrome(entities, slots.Bar, slots.Divider, _problemsNode, _guideNode);
         _chrome.Help = [.. _view.Help, .. _chrome.Help];
-        _tuning = new EditorTuning(_tuningNode, _view.Provided.Select(value => value.Name).Append(SlangShaders.ClockOverride).Append(ProbeNodes.Window).Append(ShapeSites.Canvas));
+        _tuning = new EditorTuning(_tuningNode, TuningPad, _view.Provided.Select(value => value.Name).Append(SlangShaders.ClockOverride).Append(ProbeNodes.Window).Append(ShapeSites.Canvas));
         _typeNames = [.. SlangSyntax.BuiltInTypes, .. hints.Types, .. hints.Aliases, .. _view.Types];
         _shapeCosts = hints.Costs;
         _drag = new DragPreview(_view, _tuning, () => _handles!.Lift(Main.Buffer.Text), ComposedWith);

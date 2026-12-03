@@ -504,8 +504,8 @@ The device layer is required: the host stops at start-up without it or without b
 
 All plain UI drawing is one engine stack, `Assets/Shaders/Engine/canvas/`, owned and run by the renderer
 (`Rendering/Passes/CanvasStack.cs`) through `GraphRunner.RunHosted`, and shown on the board like any stack. Its graph
-(`graph.slang`): `askNaturally`, `layOut` (layout), `compose`, `place`, `resolve`,
-`clearHits`, `findHits`, `nameHits`, `pointAt`, `clearChunks`, `chunk`, `expand`, then the exits `prepass(frame)` and `ordered(frame)`.
+(`graph.slang`): `layOutFast`, or `prepLarge`, `layOutLarge` and `hitLarge` (layout, place, pointer and hits; see
+"Layout on the GPU"), then `resolve`, `expand` and the exits `prepass(frame)` and `ordered(frame)`.
 
 - **Host lists** (`lists.slang`, `rows.slang`, `layout.slang`): the primitive `pool` (every recording's primitives in
   its own space, ranges sent when they change), `instances` (the CPU's placements), `slots`, the trees' `entries`,
@@ -540,20 +540,36 @@ work is ECS systems over component columns, one list per component, rather than 
 
 ### Layout on the GPU
 
-`layout.slang` is the only layout. `askNaturally` runs a thread a row: its natural size, or the box it was drawn at.
-`layOut` is one workgroup that loops the tree's levels itself: deepest first, auto-sized containers fit their children;
-then the rows under no other; then top down, a container sizes its children (grow with caps, stretch, min and max) and
-places them in a stack or grid, others keep their asked size at their position or anchor, and a viewport hangs its
-content by its scroll offset. `keptEdges` keeps `AnchorTop`/`AnchorLeft`. The host keeps every parent's children as one
-range (`childStarts`, `childCounts`, `childOrder`) and the rows with children per level, with the rows under no other
-as one level past the last (`levelParents`, `levelStarts`); one thread takes a row with children, so a list of thousands
-is walked by its one thread.
+`layout.slang` holds what both paths share (reading a row, fitting, placing in a stack or grid, settling a world).
+The host keeps every parent's children as one range (`childOrder`), the parents per level with their container packed
+beside them (`levelParents`, `levelStarts`), and for each child the parent entry and level it hangs under
+(`childEntries`; `Rendering/Kept/LevelParents.cs`). `graph.slang` picks the path:
 
-**What decides a walk's cost** (measured with xanadu.cycles on the docs page, 2026-11-29). A level waits on the one
-before it, so each load's wait adds straight onto the pass: about 475 cycles for one that misses the cache, 135 for one
-that doesn't. So `layOut` first has all its threads read every row's inputs at once (`warm`; 0.085 -> 0.056 ms), and the
-generated walks do the same for their columns (`place` 0.024 -> 0.021 ms). Work needing no tree order is a pass of its
-own (`compose`).
+- **Fast** (`layout_fast.slang`; up to 512 rows, 256 parents, 30 levels, 44 parents a level, no grids): one workgroup,
+  everything in groupshared memory, **a thread a child**. Load every row at once; fit bottom up, a warp a parent; then
+  each child measures what its parent's size can't change (its room along the stack and its grow), and a segmented
+  wave scan over each parent's children gives the room and grow before it and each parent's sums. Placing is then one
+  step a child, top down a level per barrier: `before = start + room before + each * grow before`. A parent whose shares
+  aren't linear in its size (a grow cap, or lists beside growing children) is walked by a warp instead (`walkParent`).
+  Each child keeps its laid box, place and world in registers and writes them, its `pointerIns` and its hit at the end.
+- **Large** (more, or grids): `prepLarge` (all SMs) reads rows and packs flags, `layOutLarge` walks the levels a thread
+  a parent, `hitLarge` (all SMs) tests the pointer.
+
+**What decides a walk's cost** (xanadu.cycles laps and `XANADU_GPU_TIMES`, 2026-12). A level waits on the one before
+it, so the chain of waits is the pass, not the width:
+
+- A load that misses the cache costs about 475 cycles and one that doesn't about 135, so every input is read at once
+  up front (`readRow`), and each child issues its own reads before the fit so they land while it runs.
+- **A barrier waits for the thread's outstanding writes** to global memory (about 1k cycles a barrier when they are
+  there), so nothing is written out between the load and the end.
+- **Loads behind a branch serialise** through buffer pointers: the driver won't hoist them, so read unconditionally and
+  select.
+- **Wave reductions are dear** (`WaveActiveSum`/`Max`, about 700 cycles a fit level); a shuffle scan
+  (`WaveReadLaneAt`) is cheaper.
+- At 512 threads a thread has 128 registers; past that it spills (`XANADU_GPU_STATS=1`).
+
+The fast path took song select's layout from about 140k cycles a frame to 30k, the editor from 45k to 37k and the
+showcase from 57k to 43k. The fit is most of what's left.
 
 - **Asked and laid are two things.** `Rectangle` and `Position` are what the UI asks for, layout's inputs, never
   overwritten. `Laid` (box and place in its parent) is where layout put it. `compose`, `place`, `resolve` and the hit

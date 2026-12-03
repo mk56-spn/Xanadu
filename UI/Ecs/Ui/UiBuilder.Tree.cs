@@ -41,39 +41,34 @@ public sealed partial class UiBuilder
 
         UiTree state = tree.GetComponent<UiTree>();
         var path = new List<Entity>();
-        var filled = new Dictionary<Entity, int>();
         var kept = new HashSet<string>(StringComparer.Ordinal);
+        int index = 0;
         foreach (TreeRow row in UiTreeOrder.DepthFirst(items))
         {
             kept.Add(row.Item.Id);
             path.RemoveRange(row.Depth, path.Count - row.Depth);
-
-            Entity holder = row.Depth == 0 ? tree : Body(path[^1], state);
-            filled.TryGetValue(holder, out int index);
-            filled[holder] = index + 1;
+            Entity above = row.Depth == 0 ? default : path[^1];
 
             existing.TryGetValue(row.Item.Id, out Entity node);
-            bool moved = !node.IsNull && node.Parent != holder;
+            bool moved = !node.IsNull && UiTreeControl.ParentNode(node) != above;
             if (node.IsNull)
-                node = TreeNodeEntity(holder, row.Item.Id, state);
-            UiLayout.MoveChild(holder, node, index);
+                node = TreeNodeEntity(tree, row, state);
+            UiLayout.MoveChild(tree, node, index++);
+            if (above.IsNull)
+                node.RemoveComponent<UiTreeParent>();
+            else
+                node.AddComponent(new UiTreeParent(above));
 
             SyncRow(node, row, state, moved);
             path.Add(node);
         }
 
-        // Survivors have moved out from under anything that is going away.
         foreach ((string id, Entity node) in existing)
         {
             if (!kept.Contains(id))
                 UiLayout.DeleteSubtree(node);
         }
-        foreach (Entity node in UiTreeControl.Nodes(tree))
-        {
-            Entity body = UiTreeControl.Body(node);
-            if (!body.IsNull && body.ChildCount == 0)
-                UiLayout.DeleteSubtree(body);
-        }
+        UiTreeControl.ShowRows(tree);
 
         if (!kept.Contains(tree.GetComponent<UiTree>().Selected))
             tree.GetComponent<UiTree>().Selected = "";
@@ -96,32 +91,30 @@ public sealed partial class UiBuilder
         return stack;
     }
 
-    private Entity TreeNodeEntity(Entity holder, string id, in UiTree state)
+    /// <summary>A node: the row it draws, stretched across the tree, its parts filled in by <see cref="SyncRow"/>.</summary>
+    private Entity TreeNodeEntity(Entity tree, in TreeRow row, in UiTree state)
     {
-        UiBuilder builder = new UiBuilder(_entities, _visuals).Use(holder);
-        Entity node = builder.TreeStack(state.Width);
-        node.AddComponent(new UiTreeNode { Id = id });
+        UiBuilder builder = new UiBuilder(_entities, _visuals).Use(tree);
+        builder.Container(
+            Vector2.Zero,
+            new Vector2(state.Width, state.RowHeight),
+            color: new Color(0, 0, 0, 0),
+            main: StackMainAlignment.Start);
+        Entity node = builder._current;
+        builder.End();
+        node.AddComponent(new UiFlex(new Vector2(state.Width, state.RowHeight)) { Stretch = true });
+        node.AddComponent(new UiTreeNode { Id = row.Item.Id });
+        // A row under another comes in as a body does when its branch opens.
+        if (row.Depth > 0)
+            UiMotions.Default(node, UiDefaultMotions.Body);
         return node;
-    }
-
-    /// <summary>The node's body, created the first time it has children to hold.</summary>
-    private Entity Body(Entity node, in UiTree state)
-    {
-        Entity body = UiTreeControl.Body(node);
-        if (!body.IsNull)
-            return body;
-
-        body = new UiBuilder(_entities, _visuals).Use(node).TreeStack(state.Width);
-        UiMotions.Default(body, UiDefaultMotions.Body);
-        return body;
     }
 
     /// <summary>Builds the row, or rebuilds it when its arrow or indent no longer fits.</summary>
     private void SyncRow(Entity node, in TreeRow row, in UiTree state, bool moved)
     {
         node.GetComponent<UiTreeNode>().Tint = row.Item.Tint;
-        Entity current = UiTreeControl.Row(node);
-        if (!current.IsNull &&
+        if (node.ChildCount > 0 &&
             !moved &&
             !UiTreeControl.Disclosure(node).Tags.Has<UiTreeDisclosure>() == !row.HasChildren &&
             SameBadges(node.GetComponent<UiTreeNode>().Badges, row.Item.Badges))
@@ -134,16 +127,15 @@ public sealed partial class UiBuilder
             return;
         }
 
-        if (!current.IsNull)
-            UiLayout.DeleteSubtree(current);
+        while (node.ChildCount > 0)
+            UiLayout.DeleteSubtree(node.ChildEntities[node.ChildCount - 1]);
 
-        UiBuilder builder = new UiBuilder(_entities, _visuals).Use(node);
-        builder.TreeRowEntity(row, state);
+        new UiBuilder(_entities, _visuals).Use(node).TreeRowParts(row, state);
         node.GetComponent<UiTreeNode>().Badges = row.Item.Badges;
-        UiLayout.MoveChild(node, node.ChildEntities[node.ChildCount - 1], 0);
     }
 
-    private void TreeRowEntity(in TreeRow row, in UiTree state)
+    /// <summary>A node's row, into the node: its indent guides, arrow slot, label, badges and cells.</summary>
+    private void TreeRowParts(in TreeRow row, in UiTree state)
     {
         float indent = row.Depth * state.Indent;
         float cells = 0;
@@ -152,12 +144,6 @@ public sealed partial class UiBuilder
             foreach (float width in widths)
                 cells += width;
         }
-
-        Container(
-            Vector2.Zero,
-            new Vector2(state.Width, state.RowHeight),
-            color: new Color(0, 0, 0, 0),
-            main: StackMainAlignment.Start);
 
         if (row.Depth > 0)
             IndentGuides(row.Depth, state);
@@ -194,7 +180,6 @@ public sealed partial class UiBuilder
         }
         if (row.HasChildren)
             disclosure.AddTag<UiTreeDisclosure>();
-        End();
     }
 
     /// <summary>

@@ -164,14 +164,19 @@ void layTree(uint i)
     pieces[0] = piece;
 
     // Level 0: the panel with its four; level 1: the header with its three; level 2: none; then the top rows.
-    levelParents[0] = uint4(0, 0, 0, 4 | (1 << 20));
-    levelParents[1] = uint4(1, 0, 4, 3 | (1 << 20));
-    levelParents[2] = uint4(0, 0, 0, 0);
+    levelParents[0].range = uint4(0, 0, 0, 4 | (1 << 20));
+    levelParents[0].container = packContainer(stacked(0, AlignStart, AlignCenter, 16, 12));
+    levelParents[1].range = uint4(1, 0, 4, 3 | (1 << 20));
+    levelParents[1].container = packContainer(stacked(Horizontal, AlignCenter, AlignCenter, 8, 10));
+    levelParents[2].range = uint4(0, 0, 0, 0);
+    levelParents[2].container = float4(0);
     levelStarts[0] = 0;
     levelStarts[1] = 1;
     levelStarts[2] = 2;
     levelStarts[3] = 2;
     levelStarts[4] = 3;
+    for (uint k = 0; k < FixtureRows; k++)
+        childEntries[k] = k < 4 ? 1 : k < 7 ? 2 | (1 << 16) : 0;
 
     slots[0] = 0;
     runSlots[0] = 0;
@@ -185,7 +190,7 @@ void layTree(uint i)
          depths: FixtureRows, childStarts: FixtureRows, childCounts: FixtureRows, childOrder: FixtureRows, hidden: FixtureRows,
          itemClips: FixtureRows, items: FixtureRows, rowPaints: FixtureRows, ranks: FixtureRows, owners: FixtureRows,
          containers: FixtureRows, flexes: FixtureRows, anchors: FixtureRows, dropdownLists: FixtureRows, scrolls: FixtureRows,
-         ignoresLayout: FixtureRows, levelParents: 3, levelStarts: 5,
+         ignoresLayout: FixtureRows, levelParents: 3, levelStarts: 5, childEntries: FixtureRows,
          asked: FixtureRows, rowFlags: FixtureRows, worlds: FixtureRows, laidBoxes: FixtureRows, laidPositions: FixtureRows,
          pointerIns: FixtureRows, placed: FixturePrims, opaque: FixturePrims, chunks: FixtureRows)]
 void smallTree()
@@ -193,7 +198,6 @@ void smallTree()
     rowCount = 8;
     rowLevels = 3;
     parentCount = 3;
-    maxChildren = 4;
     maxLevelParents = 1;
     treeCount = 1;
     resolveCount = 8;
