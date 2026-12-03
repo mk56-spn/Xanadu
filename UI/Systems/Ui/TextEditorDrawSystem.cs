@@ -38,6 +38,8 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
     private static readonly Color IndentGuide = UiCodeRole.IndentGuide;
     private static readonly Color StrayIndent = UiCodeRole.StrayIndent;
     private static readonly Color OpenChevron = UiCodeRole.OpenChevron;
+    private static readonly Color MatchFill = UiCodeRole.Match;
+    private static readonly Color CurrentMatch = UiCodeRole.CurrentMatch;
 
     private readonly List<TextCell> _boxed = [];
     private readonly List<TextSpan> _lit = [];
@@ -61,8 +63,10 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
 
         // The picture stays on the canvas until cleared: redraw only when something it shows moved.
         layout.Editor.EmitSignal(new TextVersionDue());
+        TextSearch? search = editor.Search;
+        search?.Update(buffer);
         var drawn = new TextEditorDrawn(buffer, buffer.Version, buffer.Line, buffer.Column, buffer.Anchor, layout.Scroll, layout.Area,
-            focused, caretOn, editor.OwnerVersion, item, folds.Version);
+            focused, caretOn, editor.OwnerVersion, item, folds.Version, search?.Version ?? -1);
         if (layout.Drawn == drawn)
             return;
 
@@ -76,6 +80,7 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
         _lit.Clear();
         layout.Editor.EmitSignal(new TextPrepare(buffer, _boxed, _lit));
 
+        int selectedMatch = search?.Selected(buffer) ?? -1;
         float charWidth = layout.CharWidth;
         float bottom = layout.Area.End.Y - Inset;
         float y = layout.Area.Position.Y + Inset;
@@ -115,6 +120,9 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
                 float from = layout.TextLeft + VisualColumn(decor.Inlays, span.Column) * charWidth;
                 canvas.DrawRect(item, new Rect2(from, y + 1, span.Length * charWidth, LineHeight - 2), span.Fill);
             }
+
+            if (search is not null)
+                DrawMatches(item, layout, search, index, selectedMatch, decor.Inlays, y);
 
             foreach (TextCell cell in _boxed)
             {
@@ -182,6 +190,18 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
         canvas.DrawRect(item, pill, InlayPill);
         DrawAt(item, layout, label, end + 1, y, InlayText);
         layout.Pills.Add((pill, index));
+    }
+
+    /// <summary>A find's matches on one line, behind the text; the selected one brighter.</summary>
+    private void DrawMatches(Handle item, TextEditorLayout layout, TextSearch search, int index, int selected, List<TextInlay> inlays, float y)
+    {
+        IReadOnlyList<TextMatch> matches = search.Matches;
+        for (int i = search.FirstOn(index); i < matches.Count && matches[i].Line == index; i++)
+        {
+            float from = layout.TextLeft + VisualColumn(inlays, matches[i].Column) * layout.CharWidth;
+            float to = layout.TextLeft + VisualColumn(inlays, matches[i].Column + matches[i].Length) * layout.CharWidth;
+            canvas.DrawRect(item, new Rect2(from, y + 1, to - from, LineHeight - 2), i == selected ? CurrentMatch : MatchFill);
+        }
     }
 
     /// <summary>

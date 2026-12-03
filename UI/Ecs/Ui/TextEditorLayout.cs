@@ -248,4 +248,4 @@ public sealed class TextEditorLayout(Rect2 area)
 /// <summary>Everything an editor's drawing depends on: when none of it moved, last frame's picture stands.</summary>
 internal readonly record struct TextEditorDrawn(
     TextBuffer Buffer, int Version, int Line, int Column, (int Line, int Column)? Anchor, int Scroll, Rect2 Area, bool Focused, bool CaretOn,
-    int OwnerVersion, Handle Item, int Folds);
+    int OwnerVersion, Handle Item, int Folds, int Search);

@@ -44,6 +44,9 @@ public struct TextEditor : IComponent
     /// </summary>
     public bool ReadOnly;
 
+    /// <summary>A find whose matches are drawn behind the text, the selected one brighter; null draws none.</summary>
+    public TextSearch? Search;
+
     /// <summary>The canvas item it draws into, clipped to its area.</summary>
     public Handle Item;
 

@@ -28,6 +28,7 @@ internal sealed class EditorGroup : IDisposable
     private readonly CompletionPopup _popup;
     private readonly HoverPopup _hover;
     private readonly UsagesPopup _usages;
+    private readonly FindBar _find;
 
     /// <summary>The open texts, in the order they were opened beside each other: the shader's files, library modules, generated texts.</summary>
     private readonly List<Tab> _tabs = [];
@@ -46,8 +47,10 @@ internal sealed class EditorGroup : IDisposable
         _session = session;
         _column = row.Column().Grow().Cross(StackCrossAlignment.Stretch);
         _strip = new EditorTabs(entities, _column, alone, closes);
+        UiNode find = _column.Column().Cross(StackCrossAlignment.Stretch);
         _code = _column.Column().Grow().With(new PointerAt());
         _editor = TextEditors.Create(_code, parent, first.Buffer.Text);
+        _find = new FindBar(find, _editor);
         ref TextEditor editor = ref _editor.GetComponent<TextEditor>();
         editor.Buffer = first.Buffer;
         editor.History = first.History;
@@ -336,6 +339,7 @@ internal sealed class EditorGroup : IDisposable
     public bool Answer(MoonWorks.Input.Inputs? inputs, out bool split, out bool close)
     {
         (split, close) = (false, false);
+        _find.Update(inputs);
         bool asking = _strip.Answer(inputs, Focus);
         if (!asking && Did.Refused && _tabs[_open].ReadOnly && !_tabs[_open].Generated)
             AskToEdit();
@@ -390,6 +394,7 @@ internal sealed class EditorGroup : IDisposable
     {
         TextEditors.Delete(_editor);
         _strip.Dispose();
+        _find.Dispose();
         UiLayout.DeleteSubtree(_column.Entity);
     }
 }
