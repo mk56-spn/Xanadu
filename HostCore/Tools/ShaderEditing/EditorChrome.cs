@@ -194,7 +194,7 @@ internal sealed class EditorChrome
                 row.Input().With(UiCommand.Of(ProblemCommand.Jump, _problemRows.Count, owner: _problemList.Entity));
             row.Text(problem.Line > 0 ? $"{problem.Line,4}" : "", UiType.Caption, UiRole.TextMuted).Mono().Size(LineWidth, Row);
             UiNode lines = row.Column().Grow().Cross(StackCrossAlignment.Stretch);
-            Color ink = problem.Warning ? UiRole.Warn : UiRole.Bad;
+            Color ink = problem.Severity == SlangSeverity.Warning ? UiRole.Warn : UiRole.Bad;
             for (int r = 0; r < shown; r++)
                 lines.Text(rows[r], UiType.Caption, ink).Mono().Fit().Height(Row);
             _problemRows.Add((row, problem));

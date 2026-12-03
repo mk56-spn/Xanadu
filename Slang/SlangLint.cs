@@ -78,7 +78,7 @@ public static partial class SlangLint
                 problems.Add(new SlangProblem(
                     line, column,
                     $"XS003 · {name} is used before it has a value; give it one here ({match.Groups[1].Value} {name} = …)",
-                    Warning: true, Rule: SlangRule.Unset));
+                    SlangSeverity.Warning, Rule: SlangRule.Unset));
             }
         }
 
@@ -89,6 +89,7 @@ public static partial class SlangLint
         problems.AddRange(GriddedGraph(code));
         if (shapeCosts is { Count: > 0 }) problems.AddRange(ShapeCosts(code, shapeCosts));
         problems.AddRange(SlangMeshSplit.Check(source, shapeCosts));
+        problems.AddRange(SlangEarlyReturn.Check(source));
         problems.Sort((a, b) => a.Line != b.Line ? a.Line.CompareTo(b.Line) : a.Column.CompareTo(b.Column));
         return problems;
     }
@@ -177,7 +178,7 @@ public static partial class SlangLint
                 int callLine = Place(code, from + call.Index).Line;
                 yield return new SlangProblem(line, column,
                     $"XS007 · {name} here hides the {name}() function, so the call on line {callLine} can't reach it; give this another name",
-                    Warning: true, Rule: SlangRule.HiddenFunction);
+                    SlangSeverity.Warning, Rule: SlangRule.HiddenFunction);
                 break;
             }
         }
@@ -240,7 +241,7 @@ public static partial class SlangLint
             yield return new SlangProblem(
                 line, column,
                 $"XS002 · {left} / {right} divides whole numbers, so the fraction is dropped; write {fix}",
-                Warning: true, Rule: SlangRule.WholeDivision);
+                SlangSeverity.Warning, Rule: SlangRule.WholeDivision);
         }
     }
 
@@ -323,7 +324,7 @@ public static partial class SlangLint
         yield return new SlangProblem(
             line, column,
             "XS008 · this deform bends, but a level item has only four corners; put [Grid(96, 54)] on it (columns, rows) so it has corners inside",
-            Warning: true, Rule: SlangRule.GridlessBend);
+            SlangSeverity.Warning, Rule: SlangRule.GridlessBend);
     }
 
     [GeneratedRegex(@"\bvoid\s+(?:graph|build)\s*\(\s*\)")]
@@ -340,7 +341,7 @@ public static partial class SlangLint
         yield return new SlangProblem(
             line, column,
             "XS009 · this stack has a graph, whose nodes need the item's quad uncut; take the [Grid] off and bend in a [Draw]'s own grid",
-            Warning: true, Rule: SlangRule.GriddedGraph);
+            SlangSeverity.Warning, Rule: SlangRule.GriddedGraph);
     }
 
     /// <summary>XS004: each <c>anchor(…)</c> or <c>anchored(…)</c> whose argument uses <c>mouse</c>.</summary>
@@ -366,11 +367,10 @@ public static partial class SlangLint
             yield return new SlangProblem(
                 line, column,
                 $"XS004 · anchor takes a fraction of the quad, but mouse is in pixels; use {method}(mouse)",
-                Warning: true, Rule: SlangRule.MouseAnchor);
+                SlangSeverity.Warning, Rule: SlangRule.MouseAnchor);
         }
     }
 
-    /// <summary>Each declared name, with its place in the source.</summary>
     /// <summary>
     /// Whether the name between <paramref name="start"/> and <paramref name="end"/> is a whole argument
     /// of a call to a function the code declares, at a parameter declared <c>out</c>.

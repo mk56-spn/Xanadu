@@ -68,5 +68,5 @@ public sealed class SlangFixesTests
 
     [Test]
     public void ALineThatChangedSinceOffersNothing() =>
-        Assert.That(SlangFixes.For(new SlangProblem(1, 1, "", true, SlangRule.WholeDivision), ["float a = 0.5;"], Names), Is.Empty);
+        Assert.That(SlangFixes.For(new SlangProblem(1, 1, "", SlangSeverity.Warning, SlangRule.WholeDivision), ["float a = 0.5;"], Names), Is.Empty);
 }

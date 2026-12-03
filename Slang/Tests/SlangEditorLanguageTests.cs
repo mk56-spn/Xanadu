@@ -38,7 +38,7 @@ public sealed class SlangProblemsTests
 
         Assert.That(problem.Line, Is.EqualTo(4));
         Assert.That(problem.Column, Is.EqualTo(20));
-        Assert.That(problem.Warning, Is.False);
+        Assert.That(problem.Severity, Is.EqualTo(SlangSeverity.Error));
         Assert.That(problem.Message, Does.Contain("radius"));
     }
 
@@ -54,7 +54,7 @@ public sealed class SlangProblemsTests
     [Test]
     public void AWarningStaysAWarning()
     {
-        Assert.That(SlangProblems.Parse("mine(2): warning 15205: unused", "mine").Single().Warning, Is.True);
+        Assert.That(SlangProblems.Parse("mine(2): warning 15205: unused", "mine").Single().Severity, Is.EqualTo(SlangSeverity.Warning));
     }
 
     [Test]
@@ -121,7 +121,7 @@ public sealed class SlangLintTests
         SlangProblem problem = problems.Single();
         Assert.That(problem.Message, Does.StartWith("XS003"));
         Assert.That(problem.Line, Is.EqualTo(3));
-        Assert.That(problem.Warning, Is.True);
+        Assert.That(problem.Severity, Is.EqualTo(SlangSeverity.Warning));
     }
 
     [Test]

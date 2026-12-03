@@ -216,7 +216,7 @@ public static partial class SlangLint
                 (int line, int column) = Place(code, done.At);
                 yield return new SlangProblem(line, column,
                     $"XS005 · {name} is worked out again here; measure it once (let m = {name}.measured()) and draw that",
-                    Warning: true, Rule: SlangRule.MeasureOnce, Subject: name);
+                    SlangSeverity.Warning, Rule: SlangRule.MeasureOnce, Subject: name);
             }
         }
 
@@ -246,7 +246,7 @@ public static partial class SlangLint
             string loopsNote = guessed ? $", a loop without a fixed count taken as {UnknownPasses} passes" : "";
             yield return new SlangProblem(line, column,
                 $"XS006 · about {total:0} circles of shape work a pixel, over the {ShapeBudget:0} budget{loopsNote}; measure shapes drawn more than once, or draw fewer",
-                Warning: true);
+                SlangSeverity.Warning);
         }
     }
 

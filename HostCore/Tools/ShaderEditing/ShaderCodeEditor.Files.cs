@@ -304,18 +304,20 @@ internal sealed partial class ShaderCodeEditor
 
     /// <summary>
     /// The list under the preview: the global problems, then the open text's, then the other files', each of those
-    /// named by its file.
+    /// named by its file. Suggestions stay off it: they show only when hovered in the code.
     /// </summary>
     private void ListProblems()
     {
         var shown = new List<SlangProblem>(_global);
         if (_running is { } running)
-            shown.Add(new SlangProblem(0, 0, running, Warning: false));
+            shown.Add(new SlangProblem(0, 0, running, SlangSeverity.Error));
         var listed = new List<Tab?>(shown.Select(_ => (Tab?)null));
         foreach (Tab tab in _files.OrderBy(file => file != Main))
         {
             foreach (SlangProblem problem in tab.Problems)
             {
+                if (problem.Severity == SlangSeverity.Suggestion)
+                    continue;
                 shown.Add(tab == Main || tab.File is null ? problem : problem with { Message = $"{tab.File} · {problem.Message}" });
                 listed.Add(tab);
             }
@@ -342,13 +344,12 @@ internal sealed partial class ShaderCodeEditor
         Focus();
     }
 
-    /// <summary>The first fix of a problem on the caret's line of the open file; false when it has none.</summary>
+    /// <summary>The first fix of a problem (a suggestion too) on the caret's line of the open file; false when it has none.</summary>
     public bool FixAtCaret()
     {
-        for (int i = 0; Focused.OnMain && i < _shownProblems.Count; i++)
+        foreach (SlangProblem problem in Focused.OnMain ? Main.Problems : [])
         {
-            SlangProblem problem = _shownProblems[i];
-            if (_listed[i] == Main && problem.Line == Main.Buffer.Line + 1 && Fixes.For(problem, Main.Buffer) is [var first, ..])
+            if (problem.Line == Main.Buffer.Line + 1 && Fixes.For(problem, Main.Buffer) is [var first, ..])
                 return Fixes.Apply(problem, first.Title, Main.Buffer, Main.History);
         }
 
@@ -363,7 +364,7 @@ internal sealed partial class ShaderCodeEditor
         {
             _looksVersion = Version;
             _looks = [.. _files.Select(file => new FileLook(file.File!, ShaderStack.RolesOf(file.Buffer.Text).Select(role => (StackRole?)role).FirstOrDefault(),
-                file.Problems.Count(problem => !problem.Warning), file.Problems.Count(problem => problem.Warning)))];
+                file.Problems.Count(problem => problem.Severity == SlangSeverity.Error), file.Problems.Count(problem => problem.Severity == SlangSeverity.Warning)))];
         }
 
         if (Main.File is { } open)

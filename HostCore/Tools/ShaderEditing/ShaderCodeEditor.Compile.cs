@@ -74,7 +74,7 @@ internal sealed partial class ShaderCodeEditor
         {
             string label = LabelOf(tab);
             tab.Firing = [.. failed.Where(check => check.Site.Label == label)
-                .Select(check => new SlangProblem(check.Site.Line, 1, $"check failed in {check.Threads} thread{(check.Threads == 1 ? "" : "s")}: {check.Text}", Warning: false))];
+                .Select(check => new SlangProblem(check.Site.Line, 1, $"check failed in {check.Threads} thread{(check.Threads == 1 ? "" : "s")}: {check.Text}", SlangSeverity.Error))];
         }
         _looksVersion = -1;
         ListProblems();
@@ -165,7 +165,7 @@ internal sealed partial class ShaderCodeEditor
         ListProblems();
         if (error is not null)
         {
-            int count = _shownProblems.Count(problem => !problem.Warning);
+            int count = _shownProblems.Count(problem => problem.Severity == SlangSeverity.Error);
             (_status, _statusColour) = ($"{count} problem{(count == 1 ? "" : "s")}", UiRole.Bad);
             return;
         }

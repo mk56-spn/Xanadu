@@ -3,11 +3,19 @@ using System.Text.RegularExpressions;
 
 namespace Xanadu.Slang;
 
+/// <summary>How much a problem matters: an error stops the build, a warning is likely a mistake, a suggestion only reads better.</summary>
+public enum SlangSeverity
+{
+    Error,
+    Warning,
+    Suggestion,
+}
+
 /// <summary>
 /// One complaint from Slang: where (1-based; line 0 when it isn't in the author's code) and what; <see cref="Subject"/> names
 /// what it is about when its fix needs the name (the shape XS005 sees worked out twice).
 /// </summary>
-public readonly record struct SlangProblem(int Line, int Column, string Message, bool Warning, SlangRule Rule = SlangRule.None, string? Subject = null);
+public readonly record struct SlangProblem(int Line, int Column, string Message, SlangSeverity Severity, SlangRule Rule = SlangRule.None, string? Subject = null);
 
 /// <summary>
 /// Reads Slang's diagnostics for code compiled under a <c>#line 1 "label"</c>
@@ -48,7 +56,7 @@ public static partial class SlangProblems
                 bool ours = oneLine.Groups[1].Value.Trim() == label;
                 problems.Add(new SlangProblem(
                     ours ? int.Parse(oneLine.Groups[2].Value) : 0, 1,
-                    oneLine.Groups[4].Value.Trim(), oneLine.Groups[3].Value == "warning"));
+                    oneLine.Groups[4].Value.Trim(), oneLine.Groups[3].Value == "warning" ? SlangSeverity.Warning : SlangSeverity.Error));
                 continue;
             }
 
@@ -73,7 +81,7 @@ public static partial class SlangProblems
                     message = caret.Groups[1].Value.Trim();
             }
 
-            problems.Add(new SlangProblem(line, column, Explained(message), header.Groups[1].Value == "warning", RuleOf(message)));
+            problems.Add(new SlangProblem(line, column, Explained(message), header.Groups[1].Value == "warning" ? SlangSeverity.Warning : SlangSeverity.Error, RuleOf(message)));
         }
 
         if (code is not null)
@@ -86,7 +94,7 @@ public static partial class SlangProblems
         var seen = new HashSet<(int, string)>();
         problems.RemoveAll(problem => !seen.Add((problem.Line, problem.Message)));
         if (problems.Count == 0 && output.Trim().Length > 0)
-            problems.Add(new SlangProblem(0, 1, output.Trim().Split('\n')[0], false));
+            problems.Add(new SlangProblem(0, 1, output.Trim().Split('\n')[0], SlangSeverity.Error));
         return problems;
     }
 

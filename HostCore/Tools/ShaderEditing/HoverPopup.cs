@@ -8,7 +8,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
 /// What a name is, in a box under it, once the pointer has rested on it a
-/// moment: why it is faded if it is, its signature (each overload's) and
+/// moment: a suggestion on it, or why it is faded if it is, its signature (each overload's) and
 /// what its <c>///</c> comment says. Goes the moment the pointer leaves the name, a key edits or a button is
 /// down, and never shows while the completion list is open.
 /// </summary>
@@ -34,7 +34,7 @@ internal sealed class HoverPopup(IRectCanvas canvas, Handle item, Rect2 bounds)
     private (int Line, int Start)? _over;
     private float _rested;
     private List<Completion>? _shown;
-    private string? _shownReason;
+    private (string Text, Color Colour)? _shownReason;
     private Vector2 _anchor;
 
     /// <summary>The last answer and what it was asked of: finding one reads all the code, so it isn't asked every frame.</summary>
@@ -50,13 +50,13 @@ internal sealed class HoverPopup(IRectCanvas canvas, Handle item, Rect2 bounds)
     /// Follows the pointer: <paramref name="under"/> is the code under it (null when it is
     /// off the code, or when the box mustn't show: typing, a press, the completion list).
     /// </summary>
-    /// <param name="faded">Why the name at a place is faded, or null.</param>
+    /// <param name="note">What to say of a place before its signature (a suggestion on it, why it is faded), in its colour; or null.</param>
     public void Follow(
-        TextBuffer buffer, SlangCompletions completions, Func<int, int, string?> faded,
+        TextBuffer buffer, SlangCompletions completions, Func<TextBuffer, int, int, (string Text, Color Colour)?> note,
         (int Line, int Column, float Bottom)? under, Vector2 pointer, float delta)
     {
         List<Completion>? found = null;
-        string? reason = null;
+        (string Text, Color Colour)? reason = null;
         (int, int)? over = null;
         if (under is { } at)
         {
@@ -69,7 +69,7 @@ internal sealed class HoverPopup(IRectCanvas canvas, Handle item, Rect2 bounds)
 
             found = _found;
             int start = _start;
-            reason = faded(at.Line, at.Column);
+            reason = note(buffer, at.Line, at.Column);
             if (found is null && reason is not null)
             {
                 start = at.Column;
@@ -122,10 +122,10 @@ internal sealed class HoverPopup(IRectCanvas canvas, Handle item, Rect2 bounds)
             }
         }
 
-        if (_shownReason is { } why)
+        if (_shownReason is ({ } why, var ink))
         {
             foreach (string piece in UiTextFit.WrapColumns(char.ToUpperInvariant(why[0]) + why[1..] + ".", fits))
-                rows.Add((piece, UiRole.Warn));
+                rows.Add((piece, ink));
             if (_shown.Count > 0)
                 rows.Add(("", UiRole.Text));
         }

@@ -141,13 +141,16 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
     private readonly EditorBrackets _brackets = new();
     private readonly CaretUsages _usages = new();
 
-    /// <summary>Why the name at a place is faded, or null when it isn't.</summary>
-    public string? FadedAt(int line, int column)
+    /// <summary>What the hover box says of a place: the suggestion on its word, or why the name is faded; null for neither.</summary>
+    public (string Text, Color Colour)? NoteAt(TextBuffer buffer, int line, int column)
     {
+        if (ProblemMarks.SuggestionAt(Problems, buffer, line, column) is { } suggestion)
+            return (suggestion, UiRole.Good);
+
         foreach (Faded faded in _analysis.Faded)
         {
             if (faded.Line == line && faded.Column <= column && column < faded.Column + faded.Length)
-                return faded.Reason;
+                return (faded.Reason, UiRole.Warn);
         }
 
         return null;
@@ -241,15 +244,7 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
         // Swatches go in front of a name, hints in front of an argument: at one column the swatch sits nearer the text.
         decor.Inlays.Sort((a, b) => a.Column != b.Column ? a.Column.CompareTo(b.Column) : (a.Swatch is null ? 0 : 1).CompareTo(b.Swatch is null ? 0 : 1));
 
-        foreach (SlangProblem problem in Problems)
-        {
-            if (problem.Line != line + 1)
-                continue;
-            decor.Mark = new TextLineMark(
-                problem.Warning ? UiCodeRole.WarningLine : UiCodeRole.ErrorLine, problem.Warning ? UiRole.Warn : UiRole.Bad,
-                Math.Max(0, problem.Column - 1), problem.Message);
-            break;
-        }
+        decor.Mark = ProblemMarks.For(Problems, line);
     }
 
     public bool TakeKey(TextBuffer buffer, Key key, bool shift, bool ctrl, bool alt = false)

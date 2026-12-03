@@ -352,7 +352,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         TextBuffer buffer = Focused.Shown.Buffer;
         _chrome.Show(new EditorState(
             buffer.Line, buffer.Column, _status, _statusColour,
-            PreviewStale: SquareShown && (_shownProblems.Exists(problem => !problem.Warning) || !_everCompiled),
+            PreviewStale: SquareShown && (_shownProblems.Exists(problem => problem.Severity == SlangSeverity.Error) || !_everCompiled),
             PreviewNote: _everCompiled ? "showing the last version that compiled" : "nothing has compiled yet",
             _shownProblems, _offered));
         laps.Lap("editor: draw chrome (bar, problems, guide)");

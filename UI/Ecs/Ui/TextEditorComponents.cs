@@ -92,10 +92,10 @@ public readonly record struct TextInlay(int Column, string Label, Color? Swatch 
 }
 
 /// <summary>
-/// A line marked for attention: tinted, the word from <see cref="Underline"/>
-/// underlined (-1 for none), and a note on a row of its own under it.
+/// A line marked for attention: tinted (a clear tint leaves the line as it is), the word from
+/// <see cref="Underline"/> underlined (-1 for none), solid or <see cref="Dotted"/>, and a note on a row of its own under it.
 /// </summary>
-public readonly record struct TextLineMark(Color Tint, Color Colour, int Underline = -1, string? Note = null);
+public readonly record struct TextLineMark(Color Tint, Color Colour, int Underline = -1, string? Note = null, bool Dotted = false);
 
 /// <summary>What an owner adds to one line as it is drawn. Reused from line to line.</summary>
 public sealed class TextLineDecor

@@ -68,7 +68,7 @@ public static partial class SlangMeshSplit
             yield return new SlangProblem(
                 split.ShadeLine, split.ShadeColumn,
                 $"XS011 · {split.Layers.Count} localized light {noun} (~{split.TotalCost:0} work/px) run on every pixel; split into {split.MeshCount} meshes to lower cost?",
-                Warning: true, Rule: SlangRule.SplitToMeshes);
+                SlangSeverity.Warning, Rule: SlangRule.SplitToMeshes);
             yield break;
         }
 
@@ -77,7 +77,7 @@ public static partial class SlangMeshSplit
             yield return new SlangProblem(
                 paint.ShadeLine, paint.ShadeColumn,
                 $"XS011 · {paint.Layers.Count} localized SDF layers (~{paint.TotalCost:0} work/px) run on every pixel; split into {paint.MeshCount} meshes to lower cost?",
-                Warning: true, Rule: SlangRule.SplitToMeshes);
+                SlangSeverity.Warning, Rule: SlangRule.SplitToMeshes);
         }
     }
 

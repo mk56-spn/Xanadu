@@ -82,7 +82,7 @@ internal sealed class NavigationHistory
         {
             if (tabs[i] is not { } tab || problems[i].Line <= 0)
                 continue;
-            var entry = (tab, problems[i].Line - 1, Math.Max(0, problems[i].Column - 1), problems[i].Warning);
+            var entry = (tab, problems[i].Line - 1, Math.Max(0, problems[i].Column - 1), problems[i].Severity == SlangSeverity.Warning);
             if (tab == current)
                 inFile.Add(entry);
             else

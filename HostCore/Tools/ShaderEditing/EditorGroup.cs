@@ -376,7 +376,7 @@ internal sealed class EditorGroup : IDisposable
         PointerAt at = _code.Entity.GetComponent<PointerAt>();
         Vector2 mouse = at.In(UiLayout.Box(_code.Entity));
         if (library.Ready is { } known)
-            _hover.Follow(buffer, known, _host.FadedAt, !_popup.Open && !_usages.Open && !at.Held && !did.Edited ? editor.Layout.Under(buffer, mouse) : null, mouse, delta);
+            _hover.Follow(buffer, known, _host.NoteAt, !_popup.Open && !_usages.Open && !at.Held && !did.Edited ? editor.Layout.Under(buffer, mouse) : null, mouse, delta);
     }
 
     public void Draw()

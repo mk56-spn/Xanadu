@@ -25,6 +25,9 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
 {
     private const int InlaySize = 11;
 
+    /// <summary>From one dot of a dotted underline to the next.</summary>
+    private const float DotStep = 4;
+
     // The code theme's colours, resolved on the GPU (UiCodeColours).
     private static readonly Color Background = UiCodeRole.Background;
     private static readonly Color GutterText = UiCodeRole.Gutter;
@@ -85,7 +88,7 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
             TextLineDecor decor = layout.Decorate(buffer, index);
             var row = new Rect2(layout.Area.Position.X, y, layout.Area.Size.X, LineHeight);
 
-            if (decor.Mark is { } tinted)
+            if (decor.Mark is { Tint.A: > 0 } tinted)
                 canvas.DrawRect(item, row, tinted.Tint);
             else if (index == buffer.Line && focused)
                 canvas.DrawRect(item, row, CaretLine);
@@ -304,7 +307,7 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
         canvas.DrawTextMono(item, new Rect2(x, y, text.Length * layout.CharWidth + TextPadding * 2 + 8, LineHeight), text, colour, FontSize, TextAlign.Left);
     }
 
-    /// <summary>The word at a mark's column underlined.</summary>
+    /// <summary>The word at a mark's column underlined, solid or in dots.</summary>
     private void Underline(Handle item, TextEditorLayout layout, string line, List<TextInlay> inlays, TextLineMark mark, float y)
     {
         int start = Math.Clamp(mark.Underline, 0, line.Length);
@@ -313,7 +316,15 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
             end++;
         end = Math.Max(end, start + 1);
         float x0 = layout.TextLeft + VisualColumn(inlays, start) * layout.CharWidth;
-        canvas.DrawRect(item, new Rect2(x0, y + LineHeight - 3, (end - start) * layout.CharWidth, 2), mark.Colour);
+        float width = (end - start) * layout.CharWidth;
+        if (!mark.Dotted)
+        {
+            canvas.DrawRect(item, new Rect2(x0, y + LineHeight - 3, width, 2), mark.Colour);
+            return;
+        }
+
+        for (float x = x0; x < x0 + width; x += DotStep)
+            canvas.DrawRect(item, new Rect2(x, y + LineHeight - 3, Math.Min(2, x0 + width - x), 2), mark.Colour);
     }
 
     private readonly struct DrawEditors(TextEditorDrawSystem System, EntityStore Store) : IEachEntity<TextEditor>
