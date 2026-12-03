@@ -1,6 +1,7 @@
 using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
 using NUnit.Framework;
+using Xanadu.Tests.Support;
 using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Systems.Input;
 using Xanadu.Ui.Systems.Ui;
@@ -60,6 +61,25 @@ public sealed class ScrollSystemTests
 
         Assert.That(page.GetComponent<ScrollOffset>().Value, Is.EqualTo(pageScrolls));
         Assert.That(editor.GetComponent<TextEditor>().Layout.Scroll, Is.EqualTo(pageScrolls == 0 ? 3 : 0));
+    }
+
+    [Test]
+    public void AnOpenDropdownListOverAPageSwallowsTheWheel()
+    {
+        var store = new EntityStore();
+        Entity page = store.CreateEntity(new ScrollOffset(), new Laid(),
+            new PointerIn { Shows = true, Fraction = new Vector2(0.5f, 0.5f) });
+        Entity list = store.CreateEntity(Tags.Get<Xanadu.Core.TakesInput, DropdownListPanel>());
+        page.AddChild(list);
+        var pointer = new Pointer { Notches = -1 };
+        GpuAnswer.Over(store, pointer.Position, list);
+        var root = new SystemRoot(store);
+        root.Add(new ScrollSystem(pointer, pointer));
+
+        root.Update(new UpdateTick(1f / 60f, 0));
+
+        Assert.That(pointer.Notches, Is.Zero);
+        Assert.That(page.GetComponent<ScrollOffset>().Value, Is.Zero);
     }
 
     private sealed class Pointer : IPointerInputSource, IWheelSource

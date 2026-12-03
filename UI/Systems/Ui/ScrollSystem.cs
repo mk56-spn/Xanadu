@@ -12,8 +12,8 @@ namespace Xanadu.Ui.Systems.Ui;
 /// (<see cref="PanZoom"/>) under it about the pointer; the one on the
 /// topmost layer and, on that layer, the innermost: an editor in a scrolling
 /// page scrolls itself, not the page. It takes the wheel only when there is one, leaving the notches for
-/// the host's own wheel behaviour otherwise. A viewport's offset is held to its
-/// content (layout hangs the content by it, on the GPU); lists are fitted to
+/// the host's own wheel behaviour otherwise; an open dropdown list under the
+/// pointer swallows it. A viewport's offset is held to its content (layout hangs the content by it, on the GPU); lists are fitted to
 /// their viewports each frame, so a resize shows more or fewer rows.
 /// </summary>
 public sealed partial class ScrollSystem(
@@ -32,7 +32,9 @@ public sealed partial class ScrollSystem(
 
     protected override void OnUpdate()
     {
-        if (pointerSource is not null && wheel is { Notches: not 0 })
+        if (pointerSource is not null && wheel is { Notches: not 0 } && IsOverOpenList(Query.Store))
+            wheel.TakeWheel();
+        else if (pointerSource is not null && wheel is { Notches: not 0 })
         {
             Vector2 pointer = pointerSource.Read().Position;
             var topmost = new Topmost(Query.Store, pointer);
@@ -57,6 +59,14 @@ public sealed partial class ScrollSystem(
         Query.EachEntity(new HoldOffsets(Query.Store));
         SettleLists();
     }
+
+    /// <summary>
+    /// An open dropdown list floats over whatever it was opened in, so the wheel over it stops there instead of
+    /// scrolling the page beneath (and the list with it).
+    /// </summary>
+    private static bool IsOverOpenList(EntityStore store) =>
+        UiInputHit.Target(store) is { IsNull: false } over &&
+        (over.Tags.Has<DropdownListPanel>() || over.HasComponent<DropdownOption>());
 
     private static void Scroll(in TextEditor editor, int notches) =>
         editor.Layout.Scroll = editor.Layout.Folds(editor.Buffer).Step(editor.Layout.Scroll, -notches * EditorLinesPerNotch, editor.Buffer.Lines.Count);
