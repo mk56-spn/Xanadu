@@ -139,6 +139,9 @@ public static class UiLayers
     public const int ShaderTuner = 1003;
     public const int FpsCounter = 1004;
 
+    /// <summary>The bar along the bottom while shaders build behind the scenes, over everything but the terminal.</summary>
+    public const int BackgroundWork = 1004;
+
     /// <summary>The text terminal (Ctrl+`), over everything, the debug views included.</summary>
     public const int Terminal = 1005;
 }

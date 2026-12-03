@@ -87,7 +87,24 @@ internal static class SlangNative
         lock (Idle)
             if (Idle.TryPop(out IntPtr idle))
                 return idle;
+        using var _ = Xanadu.Core.Diagnostics.LaunchTrace.Span("slang: new session");
         return spCreateSession(IntPtr.Zero);
+    }
+
+    /// <summary>What a compile is, for the launch breakdown: its file's stem, stages and entries.</summary>
+    private static string Describe(string what, IReadOnlyList<string> args)
+    {
+        var entries = new List<string>();
+        string stage = "";
+        for (int i = 0; i + 1 < args.Count; i++)
+        {
+            if (args[i] == "-entry")
+                entries.Add(args[i + 1]);
+            else if (args[i] == "-stage")
+                stage = args[i + 1];
+        }
+        string shown = entries.Count <= 3 ? string.Join(" ", entries) : $"{entries[0]} … ×{entries.Count}";
+        return $"slang {what}: {stage} {shown} ({Path.GetFileName(args.Count > 0 ? args[0] : "")})";
     }
 
     private static void Give(IntPtr session)
@@ -107,6 +124,7 @@ internal static class SlangNative
             IntPtr[] strings = [.. args.Select(Marshal.StringToCoTaskMemUTF8)];
             try
             {
+                using var _ = Xanadu.Core.Diagnostics.LaunchTrace.Span(Describe("compile", args));
                 int result = spProcessCommandLineArguments(request, strings, strings.Length);
                 if (result >= 0)
                     result = spCompile(request);
@@ -149,6 +167,7 @@ internal static class SlangNative
                     // Keep GENERATE_SPIRV_DIRECTLY (1 << 10) while clearing GENERATE_WHOLE_PROGRAM (1 << 8)
                     // so spGetEntryPointCode returns standalone SPIR-V per entry point.
                     spSetTargetFlags(request, 0, 1u << 10);
+                    using var _ = Xanadu.Core.Diagnostics.LaunchTrace.Span(Describe("batch", args));
                     result = spCompile(request);
                 }
                 if (result < 0)
@@ -194,6 +213,7 @@ internal static class SlangNative
                 if (result >= 0)
                 {
                     spSetOutputContainerFormat(request, ModuleContainer);
+                    using var _ = Xanadu.Core.Diagnostics.LaunchTrace.Span($"slang module: {Path.GetFileName(args[0])}");
                     result = spCompile(request);
                 }
 

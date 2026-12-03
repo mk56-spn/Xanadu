@@ -21,6 +21,8 @@
 #                                    AUTOPSY on METHODS once it closes
 #   ./run.sh devtools deps            -> opens on DEPS, every built DLL by level from what it really loads
 #   ./run.sh devtools deps --dump[=name] -> builds the solution, then prints the same as text (no window)
+#   ./run.sh devtools launch game|editor|labs|animator|shaders [args] -> runs it until loading settles, then prints
+#                                        where every ms went from typing the command to a usable window
 #   ./run.sh devtools arch            -> opens on ARCH, the architecture as it should be, drawn by hand on a board (Docs/architecture.xab)
 set -euo pipefail
 
@@ -48,6 +50,8 @@ if [[ -n "${XANADU_RUN_WINDOW:-}" ]]; then
 fi
 
 run() {
+    # When dotnet run was started: the launch breakdown counts the build check and process start from here.
+    export XANADU_LAUNCHED_AT="$(date +%s%N)"
     local target="$1"
     shift
     case "$target" in
@@ -59,6 +63,14 @@ run() {
         showcase) dotnet run -c "$configuration" --project "$root/UI/Showcase" -- "$@" ;;
         visual-tests) dotnet run -c "$configuration" --project "$root/Tests/VisualTests" -- "$@" ;;
         devtools)
+            if [[ $# -gt 1 && "$1" == launch && " game editor labs animator shaders showcase visual-tests " == *" $2 "* ]]; then
+                local launched="$2"
+                shift 2
+                # Runs the exe until its loading settles, then it quits itself and the breakdown prints.
+                XANADU_LAUNCH_EXIT=1 run "$launched" "$@" || true
+                dotnet run -c "$configuration" --project "$root/Tools/DevTools" -- launch --dump
+                return
+            fi
             if [[ $# -gt 1 && "$1" == autopsy && " game editor labs animator shaders " == *" $2 "* ]]; then
                 local profiled="$2"
                 shift 2

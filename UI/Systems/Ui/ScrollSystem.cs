@@ -1,5 +1,6 @@
 using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
+using Xanadu.Core;
 using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Systems.Input;
 
@@ -48,6 +49,9 @@ public sealed partial class ScrollSystem(
                 Scroll(target.GetComponent<TextEditor>(), wheel.TakeWheel());
             else if (!target.IsNull)
                 target.GetComponent<ScrollOffset>().Value -= wheel.TakeWheel() * 48f;
+            else if (UiInputHit.Target(Query.Store) is { IsNull: false } blocker &&
+                     (blocker.Tags.Has<DebugUi>() || UiInputHit.LayerZ(blocker) > UiLayers.Base))
+                wheel.TakeWheel();
         }
 
         Query.EachEntity(new HoldOffsets(Query.Store));
@@ -122,6 +126,9 @@ public sealed partial class ScrollSystem(
 
         private void Consider(Entity entity)
         {
+            if (UiInputHit.IsOccluded(store, entity))
+                return;
+
             if (Target.IsNull)
             {
                 Target = entity;

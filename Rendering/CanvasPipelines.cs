@@ -46,7 +46,16 @@ internal sealed class CanvasPipelines : IDisposable
     private readonly Shader _vertex;
     private readonly CanvasEffect _plain;
     private readonly Dictionary<string, CanvasEffect?> _effects = [];
-    private readonly EffectLoader _loader = new();
+    private readonly ShaderQueue _queue = new(Math.Clamp(Environment.ProcessorCount / 4, 2, 4));
+
+    /// <summary>What is building behind the scenes, for the bar along the bottom.</summary>
+    public Xanadu.Ui.Systems.Ui.IBackgroundWork Work => _queue;
+
+    /// <summary>
+    /// Draws wait for their effect instead of drawing plain until it is built: shot runs, whose frame N must show the
+    /// real thing.
+    /// </summary>
+    public bool WaitForShaders { get; set; }
 
     /// <summary>The pass-through vertex stage for non-deforming item-mesh exits.</summary>
     public Shader PlainVertex => _vertex;
@@ -78,8 +87,9 @@ internal sealed class CanvasPipelines : IDisposable
 
         // Keyed by the code, not the name: two slots may share a name, and an edit makes a new effect.
         string key = SourceKey(material, source);
-        if (!_effects.TryGetValue(key, out CanvasEffect? effect))
-            _effects[key] = effect = Build(material.Shader, EffectLoader.Code(material.Shader, source, ShadeWith(material.Overlay)));
+        string? shadeWith = ShadeWith(material.Overlay);
+        if (!_effects.TryGetValue(key, out CanvasEffect? effect) && !Built(key, material.Shader, material.Shader + "@code" + OverlayKey(material.Overlay), () => EffectLoader.Code(material.Shader, source, shadeWith), out effect))
+            return _plain;
 
         return effect ?? _plain;
     }
@@ -96,10 +106,11 @@ internal sealed class CanvasPipelines : IDisposable
         string key = source is null ? OverlayKey(material.Overlay) + path : SourceKey(material, source);
         if (_effects.ContainsKey(key))
             return true;
-        if (!_loader.TryTake(key, () => source is null ? EffectLoader.Shipped(path, shadeWith) : EffectLoader.Code(path, source, shadeWith),
-                out CompiledShader? compiled))
+        string cached = path + (source is null ? "@shipped" : "@code") + OverlayKey(material.Overlay);
+        _queue.Enqueue(key, path, () => Build(path, source is null ? EffectLoader.Shipped(path, shadeWith) : EffectLoader.Code(path, source, shadeWith), cached));
+        if (!_queue.TryTake(key, out CanvasEffect? effect, wanted: false))
             return false;
-        _effects[key] = Build(path, compiled);
+        _effects[key] = effect;
         return true;
     }
 
@@ -124,18 +135,39 @@ internal sealed class CanvasPipelines : IDisposable
             return _plain;
 
         string key = OverlayKey(overlay) + path;
-        if (!_effects.TryGetValue(key, out CanvasEffect? effect))
-            _effects[key] = effect = Build(path, EffectLoader.Shipped(path, ShadeWith(overlay)));
+        string? shadeWith = ShadeWith(overlay);
+        if (!_effects.TryGetValue(key, out CanvasEffect? effect) && !Built(key, path, path + "@shipped" + OverlayKey(overlay), () => EffectLoader.Shipped(path, shadeWith), out effect))
+            return _plain;
 
         return effect ?? _plain;
     }
 
-    private CanvasEffect? Build(string name, CompiledShader? compiled)
+    /// <summary>The engine's own stacks (the canvas, particles, screen mips): the frame can't draw without them, so it waits.</summary>
+    private static bool Essential(string path) => path.StartsWith("Assets/Shaders/Engine/", StringComparison.Ordinal);
+
+    /// <summary>
+    /// Takes an effect off the queue once it is built (asking for it at the front if it wasn't asked for, or moving it
+    /// there if it was); false while it is still building, and the caller draws plain. Shot runs wait for it.
+    /// </summary>
+    /// <param name="cached">The effect's name in the pipeline cache on disk: the same across edits, so a new version
+    /// replaces the last.</param>
+    private bool Built(string key, string label, string cached, Func<CompiledShader?> compile, out CanvasEffect? effect)
+    {
+        _queue.Enqueue(key, label, () => Build(label, compile(), cached), front: true);
+        if (WaitForShaders || Essential(label))
+            effect = _queue.Wait(key);
+        else if (!_queue.TryTake(key, out effect))
+            return false;
+        _effects[key] = effect;
+        return true;
+    }
+
+    private CanvasEffect? Build(string name, CompiledShader? compiled, string? cached = null)
     {
         try
         {
             DeviceLayer.Naming($"effect {name}");
-            return compiled is null ? null : Make(compiled);
+            return compiled is null ? null : Make(compiled, cached);
         }
         catch (Exception exception)
         {
@@ -144,8 +176,9 @@ internal sealed class CanvasPipelines : IDisposable
         }
     }
 
-    private CanvasEffect Make(CompiledShader compiled)
+    private CanvasEffect Make(CompiledShader compiled, string? cached = null)
     {
+        string? folder = cached is null ? null : PipelineDiskCache.Folder(cached, compiled);
         Shader shader = Shader.Create(_device, compiled.Spirv, "main", new ShaderCreateInfo
         {
             Format = ShaderFormat.SPIRV,
@@ -164,7 +197,10 @@ internal sealed class CanvasPipelines : IDisposable
                 NumUniformBuffers = stage.UniformBuffers,
             })
             : null;
-        return new CanvasEffect(shader, compiled, vertex, EffectCompute.Passes(_device, compiled), EffectCompute.Draws(_device, compiled));
+        return new CanvasEffect(shader, compiled, vertex, EffectCompute.Passes(_device, compiled, folder), EffectCompute.Draws(_device, compiled))
+        {
+            CacheFolder = folder,
+        };
     }
 
     /// <summary>
@@ -177,7 +213,7 @@ internal sealed class CanvasPipelines : IDisposable
         Forgotten?.Invoke(material);
         if (material.Source is not { } source)
             return;
-        _loader.Forget(SourceKey(material, source));
+        _queue.Forget(SourceKey(material, source));
         if (!_effects.Remove(SourceKey(material, source), out CanvasEffect? effect))
             return;
 
@@ -192,7 +228,7 @@ internal sealed class CanvasPipelines : IDisposable
     {
         foreach (MaterialOverlay overlay in Enum.GetValues<MaterialOverlay>())
         {
-            _loader.Forget(OverlayKey(overlay) + path);
+            _queue.Forget(OverlayKey(overlay) + path);
             if (_effects.Remove(OverlayKey(overlay) + path, out CanvasEffect? effect))
                 Drop(effect);
         }
@@ -215,25 +251,32 @@ internal sealed class CanvasPipelines : IDisposable
     }
 
     /// <summary>
-    /// Compiles every shipped effect (each shader stack, a folder of bricks, under <c>Assets/Shaders</c>
-    /// outside the library and the lab folder) with mix; called once at start, so screens and the
-    /// playfield never compile one mid-song.
+    /// Queues every shipped effect (each shader stack, a folder of bricks, under <c>Assets/Shaders</c> outside the
+    /// library and the lab folder) to build behind the scenes, with its exit pipelines; returns at once. A draw that
+    /// gets to one first moves it to the front.
     /// </summary>
-    public void WarmShipped(Action<int, int>? progress = null)
+    public void WarmShipped()
     {
         string root = GamePaths.Full("Assets/Shaders");
         string library = Path.Combine(root, "Library");
-        string[] stacks = [.. ShaderStack.Under(root, skip: library).Where(folder => !LabStacks.Holds(folder + "/"))];
-        for (int i = 0; i < stacks.Length; i++)
+        // The engine's own first: the frame waits on those.
+        foreach (string path in ShaderStack.Under(root, skip: library).Where(folder => !LabStacks.Holds(folder + "/"))
+                     .Select(folder => "Assets/Shaders/" + Path.GetRelativePath(root, folder).Replace('\\', '/'))
+                     .OrderBy(path => !Essential(path)))
         {
-            string path = "Assets/Shaders/" + Path.GetRelativePath(root, stacks[i]).Replace('\\', '/');
-            CanvasEffect effect = Effect(path);
-            if (effect.Compiled.Build?.Alone != true)
+            if (_effects.ContainsKey(path))
+                continue;
+            _queue.Enqueue(path, path, () =>
             {
-                effect.ExitPipeline(_device, -1, null, SampleCount.One, _format, DepthFormat, _vertex);
-                effect.ExitPipeline(_device, -1, null, MainSamples, _format, DepthFormat, _vertex);
-            }
-            progress?.Invoke(i + 1, stacks.Length);
+                using var _ = Xanadu.Core.Diagnostics.LaunchTrace.Span($"warm {path}");
+                CanvasEffect? effect = Build(path, EffectLoader.Shipped(path, null), path + "@shipped");
+                if (effect is not null && effect.Compiled.Build?.Alone != true)
+                {
+                    effect.ExitPipeline(_device, -1, null, SampleCount.One, _format, DepthFormat, _vertex);
+                    effect.ExitPipeline(_device, -1, null, MainSamples, _format, DepthFormat, _vertex);
+                }
+                return effect;
+            });
         }
     }
 
@@ -275,6 +318,7 @@ internal sealed class CanvasPipelines : IDisposable
 
     public void Dispose()
     {
+        _queue.Dispose();
         foreach (CanvasEffect? effect in _effects.Values)
             effect?.Dispose();
         _plain.Dispose();

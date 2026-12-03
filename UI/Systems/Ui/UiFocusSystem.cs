@@ -264,7 +264,11 @@ public sealed class UiFocusSystem : QuerySystem<Laid, Drawable>
 
         buffer.AddTag<Focused>(entity.Id);
         if (entity.HasComponent<TextField>())
+        {
             buffer.AddTag<TextFieldFocused>(entity.Id);
+            foreach (Entity editor in _typing.ToEntityList())
+                buffer.RemoveTag<TextEditorFocused>(editor.Id);
+        }
     }
 
     private void ClearFocus(CommandBuffer buffer)

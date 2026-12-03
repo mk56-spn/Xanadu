@@ -18,7 +18,7 @@ internal sealed class EditorLibrary
     /// <param name="view">The preview, whose prelude and provided values the completions offer too.</param>
     public EditorLibrary(IEditorPreview view)
     {
-        List<(string Path, string Text)> modules = SlangShaders.LibraryModules();
+        IReadOnlyList<(string Path, string Text)> modules = SlangShaders.LibraryModules();
         string root = Path.TrimEndingDirectorySeparator(SlangShaders.LibraryPath ?? "");
         // Completions read the modules in the library's folders (xanadu/, rhythm/), as imported; the umbrella modules only re-export them.
         string[] sources = [.. modules.Where(m => Path.GetDirectoryName(m.Path) != root).Select(m => m.Text)];

@@ -16,51 +16,8 @@ internal static class SpirvListAccess
         OpPtrAccessChain = 67, OpDecorate = 71, OpVectorShuffle = 79, OpCompositeConstruct = 80,
         OpCompositeExtract = 81, OpCompositeInsert = 82, OpCopyObject = 83, OpUConvert = 113, OpConvertUToPtr = 120,
         OpBitcast = 124, OpIAdd = 128, OpISub = 130, OpSelect = 169, OpShiftLeftLogical = 196,
-        OpBitwiseOr = 197, OpAtomicLoad = 227, OpAtomicStore = 228, OpPhi = 245;
-    private const int DecorationBinding = 33, DecorationDescriptorSet = 34;
-
-    /// <summary>Pointer list indices held by an SSA value itself (<see cref="Self"/>) or nested inside its struct fields.</summary>
-    private sealed class PtrTree
-    {
-        public HashSet<int>? Self;
-        public Dictionary<uint, PtrTree>? Fields;
-
-        public bool AddSelf(int k) => (Self ??= []).Add(k);
-
-        public PtrTree Field(uint index)
-        {
-            Fields ??= [];
-            if (!Fields.TryGetValue(index, out PtrTree? child))
-                Fields[index] = child = new PtrTree();
-            return child;
-        }
-
-        public bool MergeFrom(PtrTree other)
-        {
-            bool grew = false;
-            if (other.Self is not null)
-            {
-                Self ??= [];
-                foreach (int k in other.Self)
-                    grew |= Self.Add(k);
-            }
-            if (other.Fields is not null)
-                foreach ((uint f, PtrTree child) in other.Fields)
-                    grew |= Field(f).MergeFrom(child);
-            return grew;
-        }
-
-        public PtrTree? Follow(ReadOnlySpan<uint> indices)
-        {
-            PtrTree? current = this;
-            foreach (uint idx in indices)
-            {
-                if (current.Fields is null || !current.Fields.TryGetValue(idx, out current))
-                    return null;
-            }
-            return current;
-        }
-    }
+        OpBitwiseOr = 197, OpAtomicLoad = 227, OpAtomicStore = 228, OpPhi = 245, OpReturnValue = 254;
+    private const int DecorationBinding = 33, DecorationDescriptorSet = 34, StorageFunction = 7;
 
     /// <summary>
     /// Every list index in <c>0..bufferCount-1</c> the shader loads from <c>xanaduLists</c> (in <paramref name="uniformSet"/>),
@@ -70,6 +27,7 @@ internal static class SpirvListAccess
     {
         if (bufferCount == 0 || code.Length < 20)
             return ([], []);
+        using var _ = Xanadu.Core.Diagnostics.LaunchTrace.Span("c#: SPIR-V list access scan");
 
         ReadOnlySpan<uint> words = MemoryMarshal.Cast<byte, uint>(code);
         var sets = new Dictionary<uint, uint>();
@@ -81,6 +39,10 @@ internal static class SpirvListAccess
         var pointee = new Dictionary<uint, uint>();
         var varType = new Dictionary<uint, uint>();
         var parameters = new Dictionary<uint, List<uint>>();
+        // Function-local variables (and access chains into them): Slang at -O0 keeps values there, so a store into one
+        // is no list write and a load from one no list read; what it holds rides through it instead.
+        var locals = new HashSet<uint>();
+        var localTypes = new HashSet<uint>();
         uint function = 0;
 
         for (int i = 5; i < words.Length;)
@@ -107,9 +69,13 @@ internal static class SpirvListAccess
                     break;
                 case OpTypePointer when count >= 4:
                     pointee[words[i + 1]] = words[i + 3];
+                    if (words[i + 2] == StorageFunction)
+                        localTypes.Add(words[i + 1]);
                     break;
                 case OpVariable when count >= 4:
                     varType[words[i + 2]] = words[i + 1];
+                    if (words[i + 3] == StorageFunction)
+                        locals.Add(words[i + 2]);
                     break;
                 case OpConstant when count == 4:
                     constants[words[i + 2]] = words[i + 3];
@@ -119,6 +85,8 @@ internal static class SpirvListAccess
                     break;
                 case OpFunctionParameter:
                     parameters[function].Add(words[i + 2]);
+                    if (localTypes.Contains(words[i + 1]))
+                        locals.Add(words[i + 2]);
                     break;
             }
             i += count;
@@ -215,6 +183,7 @@ internal static class SpirvListAccess
             return true;
         }
 
+        uint current = 0;
         for (bool grew = true; grew;)
         {
             grew = false;
@@ -229,9 +198,24 @@ internal static class SpirvListAccess
                     case OpAccessChain or OpInBoundsAccessChain when count >= 5:
                     {
                         uint res = words[i + 2], baseId = words[i + 3];
+                        if (locals.Contains(baseId))
+                        {
+                            grew |= locals.Add(res);
+                            // A field of a local is that local's field node itself, so a store through it reaches the whole.
+                            PtrTree field = TreeOf(baseId);
+                            for (int k = i + 4; k < i + count && constants.TryGetValue(words[k], out uint f); k++)
+                                field = field.Field(f);
+                            if (!ptrTrees.TryGetValue(res, out PtrTree? had) || !ReferenceEquals(had, field))
+                            {
+                                if (had is not null)
+                                    field.MergeFrom(had);
+                                ptrTrees[res] = field;
+                                grew = true;
+                            }
+                        }
                         if (uniformPtr.TryGetValue(baseId, out var u))
                             grew |= Step(uniformPtr, res, u.Type, u.Slot, words.Slice(i + 4, count - 4), ids: true);
-                        else
+                        else if (!locals.Contains(baseId))
                         {
                             // A local struct variable holding List<T> fields: stepping into field f yields that field's subtree.
                             if (ptrTrees.TryGetValue(baseId, out PtrTree? baseTree) && baseTree.Fields is not null
@@ -257,6 +241,8 @@ internal static class SpirvListAccess
                         }
                         else if (addrLists.ContainsKey(ptr))
                             grew |= CopyAddr(ptr, res);
+                        else if (locals.Contains(ptr))
+                            grew |= CopyTree(ptr, res);
                         else
                         {
                             // Loading a local struct variable copies its pointer-field tree; loading a list pointer reads it.
@@ -274,7 +260,14 @@ internal static class SpirvListAccess
                     case OpStore when count >= 3:
                     {
                         uint ptr = words[i + 1], val = words[i + 2];
-                        Mark(ptr, GraphAccess.Write);
+                        if (locals.Contains(ptr))
+                        {
+                            if (uniformVal.TryGetValue(val, out var held) && uniformPtr.TryAdd(ptr, held))
+                                grew = true;
+                            grew |= CopyAddr(val, ptr);
+                        }
+                        else
+                            Mark(ptr, GraphAccess.Write);
                         // Storing a pointer-bearing struct (e.g. Meshes/Pool) into a local Function variable propagates its tree.
                         if (ptrTrees.TryGetValue(val, out PtrTree? valTree))
                             grew |= TreeOf(ptr).MergeFrom(valTree);
@@ -360,7 +353,17 @@ internal static class SpirvListAccess
                             grew |= CopyTree(words[k], words[i + 2]);
                         }
                         break;
+                    case OpFunction:
+                        current = words[i + 2];
+                        break;
+                    case OpReturnValue when count >= 2:
+                        // What a function returns is held under its own id, for its calls to pick up (-O0 keeps getters).
+                        grew |= CopyAddr(words[i + 1], current);
+                        grew |= CopyTree(words[i + 1], current);
+                        break;
                     case OpFunctionCall when parameters.TryGetValue(words[i + 3], out List<uint>? called):
+                        grew |= CopyAddr(words[i + 3], words[i + 2]);
+                        grew |= CopyTree(words[i + 3], words[i + 2]);
                         for (int k = 0; k < called.Count && i + 4 + k < i + count; k++)
                         {
                             grew |= CopyAddr(words[i + 4 + k], called[k]);

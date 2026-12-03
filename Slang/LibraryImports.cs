@@ -13,6 +13,27 @@ namespace Xanadu.Slang;
 public static partial class LibraryImports
 {
     private static readonly Dictionary<string, string?> Texts = new(StringComparer.Ordinal);
+    private static (string? Library, List<(string Path, string Text)> Modules)? _all;
+
+    /// <summary>
+    /// Every library module's full path and text, in path order, read once until the library is written
+    /// (<see cref="Forget"/>); none when the library isn't there.
+    /// </summary>
+    public static IReadOnlyList<(string Path, string Text)> All()
+    {
+        string? library = SlangShaders.LibraryPath;
+        lock (Texts)
+        {
+            if (_all is { } known && known.Library == library)
+                return known.Modules;
+            List<(string Path, string Text)> modules = library is not null && Directory.Exists(library)
+                ? [.. Directory.EnumerateFiles(library, "*.slang", SearchOption.AllDirectories).Order(StringComparer.Ordinal)
+                    .Select(file => (file, File.ReadAllText(file)))]
+                : [];
+            _all = (library, modules);
+            return modules;
+        }
+    }
 
     [GeneratedRegex(@"^\s*import\s+([\w.]+)\s*;", RegexOptions.Multiline)]
     private static partial Regex Imported();
@@ -55,7 +76,10 @@ public static partial class LibraryImports
     public static void Forget()
     {
         lock (Texts)
+        {
             Texts.Clear();
+            _all = null;
+        }
     }
 
     private static string? Text(string module)

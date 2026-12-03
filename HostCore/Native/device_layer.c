@@ -122,6 +122,9 @@ static struct
     int generated_graphics; // device-generated commands are on, for graphics draws
     VkPhysicalDevice physical;
     PFN_vkCreateComputePipelines create_compute_pipelines;
+    PFN_vkCreatePipelineCache create_pipeline_cache;
+    PFN_vkGetPipelineCacheData get_pipeline_cache_data;
+    PFN_vkDestroyPipelineCache destroy_pipeline_cache;
     PFN_vkFreeMemory free_memory;
     PFN_vkGetBufferMemoryRequirements buffer_requirements;
     PFN_vkBindBufferMemory bind_buffer_memory;
@@ -764,7 +767,7 @@ static VKAPI_ATTR void VKAPI_CALL DestroyShaderModule(VkDevice d, VkShaderModule
     device.destroy_shader_module(d, module, allocator);
 }
 
-static VKAPI_ATTR VkResult VKAPI_CALL CreateGraphicsPipelines(VkDevice d, VkPipelineCache cache, uint32_t count,
+static VkResult MakeGraphicsPipelines(VkDevice d, VkPipelineCache cache, uint32_t count,
     const VkGraphicsPipelineCreateInfo *infos, const VkAllocationCallbacks *allocator, VkPipeline *out)
 {
     VkGraphicsPipelineCreateInfo *copies = NULL;
@@ -995,7 +998,7 @@ typedef struct
 
 static Generated generated[SETS];
 
-static VKAPI_ATTR VkResult VKAPI_CALL CreateComputePipelines(VkDevice d, VkPipelineCache cache, uint32_t count,
+static VkResult MakeComputePipelines(VkDevice d, VkPipelineCache cache, uint32_t count,
     const VkComputePipelineCreateInfo *infos, const VkAllocationCallbacks *allocator, VkPipeline *out)
 {
     // Every compute pipeline can go in an execution set: generated commands bind only those made indirect-bindable.
@@ -1434,6 +1437,114 @@ static int generated_stages(VkPhysicalDevice physical, VkShaderStageFlags stages
         && generated.maxIndirectPipelineCount >= SET_MOST;
 }
 
+
+// ---- Pipeline cache on disk: the app names a file for the next pipeline this thread makes (xdv_cache_file); the
+// layer builds it through a VkPipelineCache loaded from that file and writes the cache back. The app owns the folders
+// (one per stack version) and deletes an old version's when a new one is made, so nothing stale piles up.
+static __thread char cache_file[1024];
+
+EXPORT void xdv_cache_file(const char *path)
+{
+    snprintf(cache_file, sizeof cache_file, "%s", path ? path : "");
+}
+
+static VkPipelineCache open_cache(VkDevice d, const char *path)
+{
+    void *data = NULL;
+    size_t size = 0;
+    FILE *file = fopen(path, "rb");
+    if (file)
+    {
+        if (fseek(file, 0, SEEK_END) == 0)
+        {
+            long length = ftell(file);
+            if (length > 0 && fseek(file, 0, SEEK_SET) == 0 && (data = malloc((size_t)length)))
+                size = fread(data, 1, (size_t)length, file);
+        }
+        fclose(file);
+    }
+    VkPipelineCacheCreateInfo info = { .sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO, .initialDataSize = size, .pInitialData = data };
+    VkPipelineCache cache = VK_NULL_HANDLE;
+    if (device.create_pipeline_cache(d, &info, NULL, &cache) != VK_SUCCESS)
+    {
+        // Data from another driver or version: start empty.
+        info.initialDataSize = 0;
+        info.pInitialData = NULL;
+        if (device.create_pipeline_cache(d, &info, NULL, &cache) != VK_SUCCESS)
+            cache = VK_NULL_HANDLE;
+    }
+    free(data);
+    return cache;
+}
+
+static void save_cache(VkDevice d, VkPipelineCache cache, const char *path)
+{
+    size_t size = 0;
+    if (device.get_pipeline_cache_data(d, cache, &size, NULL) != VK_SUCCESS || size == 0)
+        return;
+    void *data = malloc(size);
+    if (data && device.get_pipeline_cache_data(d, cache, &size, data) == VK_SUCCESS)
+    {
+        char partial[1040];
+        snprintf(partial, sizeof partial, "%s.part", path);
+        FILE *file = fopen(partial, "wb");
+        if (file)
+        {
+            int ok = fwrite(data, 1, size, file) == size;
+            fclose(file);
+            if (ok)
+                rename(partial, path);
+            else
+                remove(partial);
+        }
+    }
+    free(data);
+}
+
+/// The file named for this thread's next pipeline, taken (so it names one pipeline only); NULL when none was.
+static int take_cache_file(char *out, size_t size)
+{
+    if (!cache_file[0] || !device.create_pipeline_cache)
+        return 0;
+    snprintf(out, size, "%s", cache_file);
+    cache_file[0] = 0;
+    return 1;
+}
+
+static VKAPI_ATTR VkResult VKAPI_CALL CreateGraphicsPipelines(VkDevice d, VkPipelineCache cache, uint32_t count,
+    const VkGraphicsPipelineCreateInfo *infos, const VkAllocationCallbacks *allocator, VkPipeline *out)
+{
+    char path[1024];
+    if (cache != VK_NULL_HANDLE || count != 1 || !take_cache_file(path, sizeof path))
+        return MakeGraphicsPipelines(d, cache, count, infos, allocator, out);
+    VkPipelineCache ours = open_cache(d, path);
+    VkResult result = MakeGraphicsPipelines(d, ours, count, infos, allocator, out);
+    if (ours)
+    {
+        if (result == VK_SUCCESS)
+            save_cache(d, ours, path);
+        device.destroy_pipeline_cache(d, ours, NULL);
+    }
+    return result;
+}
+
+static VKAPI_ATTR VkResult VKAPI_CALL CreateComputePipelines(VkDevice d, VkPipelineCache cache, uint32_t count,
+    const VkComputePipelineCreateInfo *infos, const VkAllocationCallbacks *allocator, VkPipeline *out)
+{
+    char path[1024];
+    if (cache != VK_NULL_HANDLE || count != 1 || !take_cache_file(path, sizeof path))
+        return MakeComputePipelines(d, cache, count, infos, allocator, out);
+    VkPipelineCache ours = open_cache(d, path);
+    VkResult result = MakeComputePipelines(d, ours, count, infos, allocator, out);
+    if (ours)
+    {
+        if (result == VK_SUCCESS)
+            save_cache(d, ours, path);
+        device.destroy_pipeline_cache(d, ours, NULL);
+    }
+    return result;
+}
+
 static VKAPI_ATTR VkResult VKAPI_CALL CreateDevice(VkPhysicalDevice physical, const VkDeviceCreateInfo *info,
     const VkAllocationCallbacks *allocator, VkDevice *out)
 {
@@ -1527,6 +1638,9 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreateDevice(VkPhysicalDevice physical, co
         LOAD(cmd_draw_mesh, "vkCmdDrawMeshTasksEXT");
         LOAD(cmd_draw_mesh_indirect, "vkCmdDrawMeshTasksIndirectEXT");
         LOAD(create_compute_pipelines, "vkCreateComputePipelines");
+        LOAD(create_pipeline_cache, "vkCreatePipelineCache");
+        LOAD(get_pipeline_cache_data, "vkGetPipelineCacheData");
+        LOAD(destroy_pipeline_cache, "vkDestroyPipelineCache");
         LOAD(free_memory, "vkFreeMemory");
         LOAD(buffer_requirements, "vkGetBufferMemoryRequirements");
         LOAD(bind_buffer_memory, "vkBindBufferMemory");

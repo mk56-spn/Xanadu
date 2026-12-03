@@ -122,7 +122,7 @@ public sealed partial class DebugPressedOverlaySystem : QuerySystem<Rectangle, P
             cross: Cross.Start,
             height: UiStage.Full.Height - TopLeft.Y * 2,
             tone: Tone.Solid,
-            style: n => n.Border(UiRole.Edge))
+            style: n => n.Border(UiRole.Edge).Input())
         {
             new Label("F3 ECS DEBUG", UiType.Section, ink: Ink.Accent),
             new Scroll(width: TreeWidth, grow: 1) { body },
@@ -132,7 +132,7 @@ public sealed partial class DebugPressedOverlaySystem : QuerySystem<Rectangle, P
             pad: Space.Sm,
             cross: Cross.Start,
             tone: Tone.Solid,
-            style: n => n.Border(UiRole.Edge));
+            style: n => n.Border(UiRole.Edge).Input());
 
         // Pinned by its top left corner, so it grows right and down with its contents.
         layer.Add(new Row(

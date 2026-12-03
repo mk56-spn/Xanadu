@@ -50,13 +50,6 @@ public readonly partial struct UiNode
             Max = max,
         };
 
-        if (shape.Colour)
-        {
-            state.Picker = field.Column().Width(width).Cross(StackCrossAlignment.Start)
-                .ColorPicker(new Color(values[0], values[1], values[2], values[3]), readout: false)
-                .Entity;
-        }
-
         bool lone = shape.Count == 1 && shape.Scalar is UiScalar.Int or UiScalar.UInt;
         // A switch's toggle carries its own letter.
         bool lettered = !shape.IsMatrix && shape.Count > 1 && shape.Scalar != UiScalar.Bool;
@@ -67,6 +60,14 @@ public readonly partial struct UiNode
         float slotWidth = shape.Count == 1
             ? MathF.Max(24, width - steppers)
             : MathF.Min(SlotWidth, (width - SlotGap * (shape.Columns - 1) - letters * shape.Columns) / shape.Columns);
+
+        if (shape.Colour)
+        {
+            float rowWidth = shape.Columns * (letters + slotWidth) + SlotGap * (shape.Columns - 1);
+            state.Picker = field.Column().Width(width).Cross(StackCrossAlignment.Start)
+                .ColorPicker(new Color(values[0], values[1], values[2], values[3]), readout: false, width: rowWidth)
+                .Entity;
+        }
 
         // One slot alone needs no row around it: every stack is a level the GPU layout waits on.
         bool single = shape.Count == 1 && !lone;

@@ -129,6 +129,7 @@ internal sealed class HostFramePhases : IFramePhaseSource
     public void EndFrame()
     {
         long now = Stopwatch.GetTimestamp();
+        Xanadu.Core.Diagnostics.LaunchTrace.Frame(_lastFrameEnd == 0 ? now : _lastFrameEnd, now);
         double wall = Stopwatch.GetElapsedTime(_lastFrameEnd, now).TotalMilliseconds;
         _lastFrameEnd = now;
         _totals[(int)Phase.Outside] += System.Math.Max(0, wall - _frameOurs);

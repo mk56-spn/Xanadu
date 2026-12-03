@@ -111,7 +111,7 @@ public static partial class ClipProbes
         {
             (int across, int down, _, _) = draw.Draw!.Value;
             calls.Append($"        if (t >= {2 + first} && t < {2 + first + copies})\n        {{\n            copy = t - {2 + first};\n"
-                         + (draw.Mesh is null ? $"            {draw.Name}(probeCorner(0, {across}, {down}));\n" : $"            {draw.Name}(probePart(0));\n")
+                         + (draw.Mesh is null ? $"            {draw.Name}(probeCorner(0, {across}, {down}){ProbeNodes.Numbers(draw)});\n" : $"            {draw.Name}(probePart(0){ProbeNodes.Numbers(draw)});\n")
                          + "        }\n");
         }
 

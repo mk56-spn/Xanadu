@@ -62,7 +62,7 @@ internal sealed class PreviewHandles
     private (TextBuffer? Buffer, int Text, Vector2 Canvas, int Tuning, SlangHandleTags Tags)? _read;
     private Dictionary<int, List<SitedShape>> _reported = [];
     private ChainHandles? _selected;
-    private bool _placed;
+    private bool _placed, _edited;
 
     /// <param name="parameterNames">The library's parameter names by call and argument.</param>
     /// <param name="tuning">The tuned values a shape may read, and that a drag may set.</param>
@@ -355,7 +355,7 @@ internal sealed class PreviewHandles
 
     private void Drag(ChainHandles shape, ChainHandle taken, Vector2 pointer)
     {
-        _drag = SlangHandleDrag.Take(shape, taken, Seen(pointer), _parameterNames);
+        (_drag, _edited) = (SlangHandleDrag.Take(shape, taken, Seen(pointer), _parameterNames), false);
         _history?.Hold();
         _preview.Grab();
     }
@@ -370,6 +370,7 @@ internal sealed class PreviewHandles
         float[] value = drag.Pull(Seen(pointer), Canvas);
         if (at < 0 || drag.Edit(chains[at], value, _parameterNames) is not { } edit)
             return;
+        _edited = true;
         if (edit.Uniform is { } uniform)
         {
             _tuning.Set(uniform, edit.Value);
@@ -393,6 +394,7 @@ internal sealed class PreviewHandles
         _drag = null;
         _preview.LetGo();
         _history?.LetGo();
-        _done();
+        if (_edited)
+            _done();
     }
 }

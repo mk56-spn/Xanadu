@@ -44,8 +44,9 @@ public sealed class PanZoomSystem(IPointerInputSource pointer) : QuerySystem<Pan
 
         public void Execute(ref PanZoom view, ref PointerIn pointing, int id)
         {
-            if (pointing.Over(pointer))
-                Found = store.GetEntityById(id);
+            Entity entity = store.GetEntityById(id);
+            if (pointing.Over(pointer) && !UiInputHit.IsOccluded(store, entity))
+                Found = entity;
         }
     }
 }

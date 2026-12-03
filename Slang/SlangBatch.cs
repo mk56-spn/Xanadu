@@ -50,7 +50,7 @@ internal static class SlangBatch
         File.WriteAllText(file, combined.ToString());
         try
         {
-            List<string> args = [file, "-target", "spirv"];
+            List<string> args = [file, "-target", "spirv", SlangCache.Optimisation];
             foreach (int i in uncached)
             {
                 args.Add("-entry");
@@ -93,8 +93,7 @@ internal static class SlangBatch
                 addSlangTicks(System.Diagnostics.Stopwatch.GetTimestamp() - start);
             }
 
-            string reflectionJson = File.ReadAllText(json);
-            using var reflection = JsonDocument.Parse(reflectionJson);
+            using var reflection = JsonDocument.Parse(File.ReadAllBytes(json));
             for (int u = 0; u < uncached.Count; u++)
             {
                 int i = uncached[u];
@@ -102,7 +101,7 @@ internal static class SlangBatch
                 if (SpirvScan.Binds(spirv, 0, StackBuild.NoSampler) || SpirvScan.Binds(spirv, samplerSpace, StackBuild.NoSampler))
                     throw new InvalidOperationException($"error: {StackBuild.Unsampled}");
                 CompiledShader compiled = SlangShaders.Reflect(spirv, reflection.RootElement, samplerSpace, uniformSpace);
-                SlangCache.Store(cachedPaths[i], compiled, reflectionJson);
+                SlangCache.Store(cachedPaths[i], compiled, reflection.RootElement);
                 results[i] = compiled;
             }
 

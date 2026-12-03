@@ -141,8 +141,8 @@ public sealed class Custom(
 /// node carries <see cref="UiColorPicker"/>. Leave out the alpha bar or the
 /// swatch and hex readout where the colour shows elsewhere.
 /// </summary>
-public sealed class ColorPicker(Color initial, bool alpha = true, bool readout = true, string? tip = null)
+public sealed class ColorPicker(Color initial, bool alpha = true, bool readout = true, float? width = null, string? tip = null)
     : UiSpec(tip: tip)
 {
-    protected override UiNode Create(UiNode parent) => parent.ColorPicker(initial, alpha, readout);
+    protected override UiNode Create(UiNode parent) => parent.ColorPicker(initial, alpha, readout, width);
 }

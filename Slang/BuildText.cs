@@ -9,7 +9,7 @@ internal static class BuildText
     /// <summary>The source with comments turned to spaces, every other character (and newline) where it was. A comment marker inside a string isn't one.</summary>
     public static string Blank(string source)
     {
-        var text = new StringBuilder(source);
+        char[] text = source.ToCharArray();
         for (int i = 0; i + 1 < text.Length; i++)
         {
             if (text[i] == '"')
@@ -35,7 +35,7 @@ internal static class BuildText
             }
         }
 
-        return text.ToString();
+        return new string(text);
     }
 
     /// <summary>The brace closing the one at <paramref name="open"/>, or -1.</summary>
@@ -95,5 +95,36 @@ internal static class BuildText
 
         text.Append(source, at, source.Length - at);
         return text.ToString();
+    }
+
+    /// <summary>Whether the attributes just before <paramref name="at"/> include <c>[marker]</c>, in any order.</summary>
+    /// <remarks>Walks back from the draw over its bare <c>[Word]</c>s: no copy of, or regex over, everything before it.</remarks>
+    public static bool Marked(string code, int at, string marker)
+    {
+        int end = at;
+        while (true)
+        {
+            while (end > 0 && char.IsWhiteSpace(code[end - 1]))
+                end--;
+            if (end == 0 || code[end - 1] != ']')
+                return false;
+            int open = code.LastIndexOf('[', end - 1);
+            if (open < 0)
+                return false;
+            System.ReadOnlySpan<char> word = code.AsSpan(open + 1, end - 1 - open - 1).Trim();
+            if (word.Length == 0 || !IsWord(word))
+                return false;
+            if (word.SequenceEqual(marker))
+                return true;
+            end = open;
+        }
+    }
+
+    private static bool IsWord(System.ReadOnlySpan<char> text)
+    {
+        foreach (char c in text)
+            if (!char.IsLetterOrDigit(c) && c != '_')
+                return false;
+        return true;
     }
 }

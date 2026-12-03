@@ -59,13 +59,20 @@ public sealed class TextEditorInputSystem(IPointerInputSource pointer, IKeyboard
             bool breaksRun = false, stepped = false, refused = false;
 
             bool focused = entity.Tags.Has<TextEditorFocused>();
+            bool occluded = UiInputHit.IsOccluded(Query.Store, entity);
             // Focus changes are tags, so they wait for the command buffer: a tag moves the component.
-            // A press on something over the editor (a menu's entry) isn't the editor's; one beside it still unfocuses it.
-            bool over = pressed && editor.Layout.Area.HasPoint(pressInput.Position) && InputSystem.PressedElsewhere(entity);
-            if (Point(ref editor, pressInput, pressed && !over, secondary, ref breaksRun) is { } focus && focus != focused)
+            // A press on something over the editor (a menu, debug panel or expanded preview) isn't the editor's and unfocuses it.
+            bool blocked = pressed && (occluded || InputSystem.PressedElsewhere(entity));
+            if (blocked)
+                editor.Dragging = false;
+            bool? focus = blocked ? false : Point(ref editor, pressInput, pressed, secondary && !occluded, ref breaksRun);
+            if (focus is { } want && want != focused)
             {
-                if (focus)
+                if (want)
+                {
                     CommandBuffer.AddTag<TextEditorFocused>(entity.Id);
+                    UnfocusTextFields();
+                }
                 else
                     CommandBuffer.RemoveTag<TextEditorFocused>(entity.Id);
             }
@@ -96,6 +103,12 @@ public sealed class TextEditorInputSystem(IPointerInputSource pointer, IKeyboard
             HostPlatform.TextEntry.Claimed = _claimed = true;
         else if (_claimed)
             HostPlatform.TextEntry.Claimed = _claimed = false;
+    }
+
+    private void UnfocusTextFields()
+    {
+        foreach (Entity field in Query.Store.Query().AllTags(Tags.Get<TextFieldFocused>()).ToEntityList())
+            CommandBuffer.RemoveTag<TextFieldFocused>(field.Id);
     }
 
     /// <summary>The pointer's part; returns whether a press focused (true) or unfocused (false) the editor.</summary>

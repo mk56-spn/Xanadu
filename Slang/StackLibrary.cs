@@ -147,12 +147,13 @@ public sealed partial class StackLibrary
     /// </summary>
     public static StackLibrary? Named(string name)
     {
-        if (SlangShaders.LibraryPath is not { } library || !Directory.Exists(library))
+        if (SlangShaders.LibraryPath is not { } library)
             return null;
-        foreach (string file in Directory.EnumerateFiles(library, name + ".slang", SearchOption.AllDirectories).Order(System.StringComparer.Ordinal))
+        foreach ((string file, string text) in LibraryImports.All())
         {
+            if (Path.GetFileNameWithoutExtension(file) != name)
+                continue;
             string module = Path.ChangeExtension(Path.GetRelativePath(library, file), null).Replace(Path.DirectorySeparatorChar, '.');
-            string text = File.ReadAllText(file);
             lock (CacheLock)
             {
                 if (!Read.TryGetValue(file, out var known) || known.Text != text)
@@ -173,11 +174,8 @@ public sealed partial class StackLibrary
     {
         var found = new List<(StackLibrary, BuildPass?, LibrarySchedule?)>();
         static bool First(BuildParameter[] parameters, string block) => parameters.FirstOrDefault(parameter => parameter.Block is not null)?.Block == block;
-        if (SlangShaders.LibraryPath is not { } library || !Directory.Exists(library))
-            return found;
-        foreach (string file in Directory.EnumerateFiles(library, "*.slang", SearchOption.AllDirectories).Order(System.StringComparer.Ordinal))
+        foreach ((string file, string text) in LibraryImports.All())
         {
-            string text = File.ReadAllText(file);
             if (!text.Contains(name, System.StringComparison.Ordinal) || !text.Contains(block, System.StringComparison.Ordinal))
                 continue;
             if (Named(Path.GetFileNameWithoutExtension(file)) is not { } module)
@@ -194,11 +192,8 @@ public sealed partial class StackLibrary
     /// <summary>The block a stack declares by <paramref name="type"/>, from whichever library module ships it; null when none does.</summary>
     public static BlockType? Block(string type)
     {
-        if (SlangShaders.LibraryPath is not { } library || !Directory.Exists(library))
-            return null;
-        foreach (string file in Directory.EnumerateFiles(library, "*.slang", SearchOption.AllDirectories).Order(System.StringComparer.Ordinal))
+        foreach ((string file, string text) in LibraryImports.All())
         {
-            string text = File.ReadAllText(file);
             if (!text.Contains(type, System.StringComparison.Ordinal) || !text.Contains("Block", System.StringComparison.Ordinal))
                 continue;
             if (Named(Path.GetFileNameWithoutExtension(file))?.Blocks.FirstOrDefault(block => block.Name == type) is { } found)

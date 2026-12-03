@@ -75,6 +75,9 @@ public sealed class UiRoot : SystemRoot, IDisposable
             Add(_overlays);
         }
 
+        if (HostPlatform.BackgroundWork is { } work)
+            Add(new BackgroundWorkBarSystem(entities, work));
+
         if (terminal is not null)
         {
             Terminal = new TerminalSystem(entities, terminal, keyboard);

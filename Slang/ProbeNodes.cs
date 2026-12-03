@@ -145,6 +145,9 @@ public static partial class ProbeNodes
         }
     }
 
+    /// <summary>The numbers a draw takes after its vertex or part (<c>uint slot</c>), as zeros for a probe's call.</summary>
+    internal static string Numbers(BuildPass draw) => string.Concat(draw.Parameters.Select(parameter => $", {parameter.Scalar}(0)"));
+
     /// <summary>
     /// The probe pass of one draw: a thread a (copy, sample); each finds a triangle of its copy at the window's start,
     /// then measures where its corners went at its own sample's time.
@@ -155,8 +158,8 @@ public static partial class ProbeNodes
         string corner = $"probeCorner(3 * t + CORNER, {across}, {down})";
         // A mesh draw: triangle t's corners, as the draw's own threads join and place them.
         string Shown(int k) => draw.Mesh is null
-            ? $"{draw.Name}({corner.Replace("CORNER", k.ToString(CultureInfo.InvariantCulture))}).position"
-            : $"{draw.Name}(probePart({draw.Name}(probePart(t)).triangle[{k}])).corner.position";
+            ? $"{draw.Name}({corner.Replace("CORNER", k.ToString(CultureInfo.InvariantCulture))}{Numbers(draw)}).position"
+            : $"{draw.Name}(probePart({draw.Name}(probePart(t){Numbers(draw)}).triangle[{k}]){Numbers(draw)}).corner.position";
         return $$"""
             [Pass(64, over: {{copies}} * {{Samples}})]
             void {{name}}(uint i)

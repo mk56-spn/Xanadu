@@ -30,6 +30,9 @@ public static class HostPlatform
 
     public static IFpsSource Fps { get; private set; } = new NoFps();
 
+    /// <summary>What the host builds behind the scenes, for the bar along the bottom; null where nothing does (tests).</summary>
+    public static Xanadu.Ui.Systems.Ui.IBackgroundWork? BackgroundWork { get; set; }
+
     /// <summary>Video memory use for the F3 overlay; null where nothing can read it (tests).</summary>
     public static IGpuMemorySource? GpuMemory { get; set; }
 

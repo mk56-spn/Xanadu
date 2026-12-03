@@ -1,5 +1,7 @@
 using System.Linq;
+using Friflo.Engine.ECS;
 using MoonWorks.Input;
+using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Systems.Input;
 
 namespace Xanadu.Host.Input;
@@ -55,19 +57,22 @@ internal sealed class HostPointer(Mouse mouse, IKeyboardState keyboard) : IBlock
 
     public void SetBlocked(bool blocked) => _latch.Blocked = blocked;
 
-    public int Notches => _latch.Notches;
+    public int Notches => Captured ? 0 : _latch.Notches;
 
     public bool Control => _latch.Control;
 
     public bool Shift => _latch.Shift;
 
-    public int TakeWheel() => _latch.TakeWheel();
+    public int TakeWheel() => Captured ? 0 : _latch.TakeWheel();
+
+    /// <summary>The raw pointer and wheel for <see cref="ShaderInput"/>, which still reads buttons and wheel while the mouse is captured.</summary>
+    public ShaderSource ForShaders => field ??= new ShaderSource(this);
 
     /// <summary>Latches this frame's presses, wheel and motion, and takes or lets go of the mouse in <paramref name="window"/>
     /// (<see cref="Hold"/>); call once per update, before the systems.</summary>
-    public void Poll(MoonWorks.Window window)
+    public void Poll(MoonWorks.Window window, EntityStore? entities = null)
     {
-        Hold(window);
+        Hold(window, entities);
         _frame++;
         _scriptedAlt = false;
         foreach ((int frame, bool alt) in Presses)
@@ -108,7 +113,7 @@ internal sealed class HostPointer(Mouse mouse, IKeyboardState keyboard) : IBlock
     /// Takes the mouse while a stack holds it (<see cref="PointerHolds"/>), lets go when none does. Escape lets go too,
     /// and the mouse stays free until the stack takes it again.
     /// </summary>
-    private void Hold(MoonWorks.Window window)
+    private void Hold(MoonWorks.Window window, EntityStore? entities)
     {
         (bool held, uint takes) = PointerHolds.Wanted();
         if (Captured && keyboard.IsPressed(Key.Escape))
@@ -118,12 +123,24 @@ internal sealed class HostPointer(Mouse mouse, IKeyboardState keyboard) : IBlock
             return;
         mouse.SetRelativeMode(window, want);
         Captured = want;
+        if (!want || entities is null)
+            return;
+        foreach (Entity entity in entities.Query().AnyTags(Tags.Get<TextEditorFocused, TextFieldFocused>()).ToEntityList())
+        {
+            entity.RemoveTag<TextEditorFocused>();
+            entity.RemoveTag<TextFieldFocused>();
+        }
     }
 
     /// <summary>Whether the left button is down right now, without touching the press latch.</summary>
     public bool LeftDown => mouse.LeftButton.IsDown;
 
-    public PointerInput Read() => _latch.Sample(
+    public PointerInput Read() => Captured
+        ? new PointerInput(Place, false, keyboard.IsPressed(Key.Shift), false, false,
+            keyboard.IsPressed(Key.Ctrl) || keyboard.IsPressed(Key.Meta), keyboard.IsPressed(Key.Alt) || _scriptedAlt)
+        : ReadRaw();
+
+    private PointerInput ReadRaw() => _latch.Sample(
         Place,
         mouse.LeftButton.IsDown,
         mouse.RightButton.IsDown,
@@ -131,4 +148,13 @@ internal sealed class HostPointer(Mouse mouse, IKeyboardState keyboard) : IBlock
         keyboard.IsPressed(Key.Shift),
         keyboard.IsPressed(Key.Ctrl) || keyboard.IsPressed(Key.Meta),
         keyboard.IsPressed(Key.Alt) || _scriptedAlt);
+
+    internal sealed class ShaderSource(HostPointer owner) : IPointerInputSource, IWheelSource
+    {
+        public PointerInput Read() => owner.ReadRaw();
+        public int Notches => owner._latch.Notches;
+        public bool Control => owner._latch.Control;
+        public bool Shift => owner._latch.Shift;
+        public int TakeWheel() => owner._latch.TakeWheel();
+    }
 }

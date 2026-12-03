@@ -106,7 +106,13 @@ internal abstract class HostApp : Game
     protected float Seconds => _clock.Seconds;
 
     /// <summary>Runs before any instance's base constructor makes the graphics device, which is when the layers must be in place.</summary>
-    static HostApp() => HostBeforeDevice.Install();
+    static HostApp()
+    {
+        Xanadu.Core.Diagnostics.LaunchTrace.Mark("host static init (Main has run)");
+        Xanadu.Core.Diagnostics.LaunchTrace.Step("native layers (GPU timing, device layer)");
+        HostBeforeDevice.Install();
+        Xanadu.Core.Diagnostics.LaunchTrace.Step("SDL + window + graphics device (MoonWorks Game)");
+    }
 
     protected HostApp(string title, HostWindowOptions window, HostUi ui = HostUi.Standard) : base(
         new AppInfo("Xanadu", title),
@@ -115,22 +121,28 @@ internal abstract class HostApp : Game
         ShaderFormat.SPIRV,
         debugMode: Environment.GetEnvironmentVariable("XANADU_GPU_DEBUG") == "1")
     {
+        Xanadu.Core.Diagnostics.LaunchTrace.Step("frame target");
         _window = window;
         DeviceLayer.Announce();
         Target = Texture.Create2D(GraphicsDevice, "frame", Width, Height, TargetFormat,
             TextureUsageFlags.ColorTarget | TextureUsageFlags.Sampler);
+        Xanadu.Core.Diagnostics.LaunchTrace.Step("roots, icon, splash");
         HostRoots.Use();
+        PipelineDiskCache.Root = GamePaths.Full("user://pipeline_cache");
         HostWindowIcon.Apply(MainWindow.Handle);
         // The window is up from here: everything below loads behind the splash.
         _splash = new HostSplash(GraphicsDevice, MainWindow);
         _splash.Show(0f, force: true);
+        Xanadu.Core.Diagnostics.LaunchTrace.Step("shader library constants + chains");
         SlangShaders.LibraryPath = GamePaths.Full("Assets/Shaders/Library");
         ShaderConstants.Use(SlangShaders.LoadConstants());
         ShaderChains.Use(SlangShaders.LoadChains());
         SlangShaders.CacheFolder = GamePaths.Full("user://shader_cache_slang");
         _splash.Show(0.1f);
+        Xanadu.Core.Diagnostics.LaunchTrace.Step("canvas renderer");
         Renderer = new CanvasRenderer(GraphicsDevice, Canvas, TargetFormat, Width, Height);
         _splash.Show(0.3f);
+        Xanadu.Core.Diagnostics.LaunchTrace.Step("fonts + glyph atlas");
         Text = new HostText(GraphicsDevice, texture =>
         {
             ulong id = Canvas.MintHandle().Id;
@@ -139,12 +151,13 @@ internal abstract class HostApp : Game
         });
         Renderer.Glyphs = Text.Atlas;
 
+        Xanadu.Core.Diagnostics.LaunchTrace.Step("input, platform, textures, icons");
         Keyboard = new HostKeyboard(Inputs.Keyboard);
         Pointer = new HostPointer(Inputs.Mouse, Keyboard)
         {
             Scale = new Vector2((float)Width / window.Width, (float)Height / window.Height),
         };
-        _shaderInput = new ShaderInput(Pointer, Pointer, Keyboard, Pointer);
+        _shaderInput = new ShaderInput(Pointer.ForShaders, Pointer.ForShaders, Keyboard, Pointer);
         _shaderInput.Declare();
         HostPlatform.Use(Canvas, () => new HostRectCanvas(Text), Keyboard, new CanvasServerItemFactory(loadsAssets: true), Fps);
         HostPlatform.Particles = Renderer.Particles;
@@ -160,7 +173,11 @@ internal abstract class HostApp : Game
             return rid;
         };
         // The slow step on a cold shader cache: one shader at a time, the bar moving with each.
-        Renderer.Pipelines.WarmShipped((done, total) => _splash.Show(0.35f + 0.5f * done / total));
+        Xanadu.Core.Diagnostics.LaunchTrace.Step("queue shipped shaders (they build behind the scenes)");
+        Renderer.Pipelines.WaitForShaders = window.ShotPath is not null;
+        Renderer.Pipelines.WarmShipped();
+        HostPlatform.BackgroundWork = Renderer.Pipelines.Work;
+        Xanadu.Core.Diagnostics.LaunchTrace.Step("materials, vsync, text input, editors, icon");
         HostMaterials.Use(Renderer);
         HostPlatform.ApplyVSync = ApplyVSync;
         ApplyVSync(true);
@@ -171,6 +188,7 @@ internal abstract class HostApp : Game
         HostPlatform.MeasureMono = (text, size) => Text.Width(text, Xanadu.Rendering.Text.FontKind.Mono, size);
         _probe = HostFrameProbe.Enabled ? new HostFrameProbe() : null;
 
+        Xanadu.Core.Diagnostics.LaunchTrace.Step("UI root");
         if (ui != HostUi.None)
         {
             _ui = new UiRoot(
@@ -185,6 +203,7 @@ internal abstract class HostApp : Game
             HostTerminal.AddCommands(this);
         }
 
+        Xanadu.Core.Diagnostics.LaunchTrace.Step("autopsy recorder + CPU sampler");
         _startupLines = Environment.GetEnvironmentVariable("XANADU_TERMINAL");
         _splash.Show(0.9f, force: true);
 
@@ -199,7 +218,21 @@ internal abstract class HostApp : Game
             _autopsy.HasTrace = _sampler is not null;
             AppDomain.CurrentDomain.UnhandledException += (_, _) => SaveAutopsy();
         }
+
+        // The launch's own breakdown (DevTools LAUNCH): saved once loading settles, or at exit if it never does.
+        _launchApp = AutopsyName(title);
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => { if (Xanadu.Core.Diagnostics.LaunchTrace.Active) Autopsy.LaunchStore.Save(_launchApp); };
+        Console.CancelKeyPress += (_, _) => { if (Xanadu.Core.Diagnostics.LaunchTrace.Active) Autopsy.LaunchStore.Save(_launchApp); };
+        Xanadu.Core.Diagnostics.LaunchTrace.Settled += () =>
+        {
+            Autopsy.LaunchStore.Save(_launchApp);
+            if (Environment.GetEnvironmentVariable("XANADU_LAUNCH_EXIT") == "1")
+                Quit();
+        };
+        Xanadu.Core.Diagnostics.LaunchTrace.Step($"exe constructor ({title})");
     }
+
+    private readonly string _launchApp;
 
     /// <summary>The systems the frame autopsy times, one by one: the UI's, with the exe's root under its step.</summary>
     protected virtual SystemRoot? Systems => _ui;
@@ -319,6 +352,7 @@ internal abstract class HostApp : Game
         // drops the catch-up updates (one per tick), so the fixed step would undercount.
         float delta = _clock.Step();
 
+        Xanadu.Core.Diagnostics.LaunchTrace.Ready();
         if (_drawnSinceUpdate)
             _autopsy?.BeginFrame();
         _drawnSinceUpdate = false;
@@ -328,7 +362,7 @@ internal abstract class HostApp : Game
         TextInput.Update(Inputs.Keyboard, delta);
         HostKeys.Poll(this, Inputs.Keyboard, TextInput.Claimed);
         Pointer.Follow(MainWindow, new Vector2(Width, Height));
-        Pointer.Poll(MainWindow);
+        Pointer.Poll(MainWindow, Entities);
         _shaderInput.Poll();
         float time = _clock.Seconds;
         Xanadu.Core.Tweens.ClipClocks.SetSeconds(time);
@@ -478,6 +512,8 @@ internal abstract class HostApp : Game
     protected override void Destroy()
     {
         SaveAutopsy();
+        if (Xanadu.Core.Diagnostics.LaunchTrace.Active)
+            Autopsy.LaunchStore.Save(_launchApp);
         _sampler?.Stop();
         Shutdown();
         _animatedIcon?.Dispose();

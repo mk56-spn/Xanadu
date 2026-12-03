@@ -30,11 +30,7 @@ public static partial class SlangShaders
             : new ShaderChains();
 
     /// <summary>Every library module's full path and text, in path order; none when the library isn't there.</summary>
-    public static List<(string Path, string Text)> LibraryModules() =>
-        LibraryPath is { } library && Directory.Exists(library)
-            ? Directory.EnumerateFiles(library, "*.slang", SearchOption.AllDirectories).Order(StringComparer.Ordinal)
-                .Select(file => (file, File.ReadAllText(file))).ToList()
-            : [];
+    public static IReadOnlyList<(string Path, string Text)> LibraryModules() => LibraryImports.All();
 
     /// <summary>
     /// Writes one library module (a path from <see cref="LibraryModules"/>), so the next compile
@@ -195,6 +191,8 @@ public static partial class SlangShaders
     /// </param>
     public static CompiledShader CompileEffectBody(string name, string source, string? shadeWith = null)
     {
+        using var _ = Xanadu.Core.Diagnostics.LaunchTrace.Span($"compile {name}");
+        using var owned = SlangCache.Owned(name);
         List<ColourConversion> conversions = [.. ColourConversionsOf(source)];
         string label = Split(name, "").Label;
         for (int pass = 0; ; pass++)
@@ -356,7 +354,7 @@ public static partial class SlangShaders
         File.WriteAllText(file, code);
         try
         {
-            CompiledShader compiled = CompileFresh(file, entry, stage, samplerSpace, uniformSpace, bindGlobals, defines, out string reflection, task);
+            CompiledShader compiled = CompileFresh(file, entry, stage, samplerSpace, uniformSpace, bindGlobals, defines, out JsonElement reflection, task);
             if (SpirvScan.Binds(compiled.Spirv, 0, StackBuild.NoSampler) || SpirvScan.Binds(compiled.Spirv, samplerSpace, StackBuild.NoSampler))
                 throw new InvalidOperationException($"error: {StackBuild.Unsampled}");
             SlangCache.Store(cached, compiled, reflection);
@@ -498,15 +496,15 @@ public static partial class SlangShaders
     public static byte[] Compile(string path, string entry, string stage)
     {
         string source = File.ReadAllText(path);
-        if (CacheFolder is not { } folder || source.Contains("#include", StringComparison.Ordinal))
+        if (CacheFolder is null || source.Contains("#include", StringComparison.Ordinal))
             return RunSlang([.. Arguments(path, entry, stage, [])]);
 
-        string cached = Path.Combine(folder, SlangCache.Key(source, $"plain|{entry}|{stage}") + ".spv");
-        if (File.Exists(cached))
-            return File.ReadAllBytes(cached);
+        using var _ = SlangCache.Owned(path);
+        string? cached = SlangCache.PlainPath(source, $"{entry}|{stage}");
+        if (SlangCache.LoadPlain(cached) is { } known)
+            return known;
         byte[] spirv = RunSlang([.. Arguments(path, entry, stage, [])]);
-        Directory.CreateDirectory(folder);
-        File.WriteAllBytes(cached, spirv);
+        SlangCache.StorePlain(cached, spirv);
         return spirv;
     }
 
@@ -548,17 +546,18 @@ public static partial class SlangShaders
         string path, string entry, string stage, int samplerSpace, int uniformSpace, bool bindGlobals = false, string[]? defines = null)
     {
         defines ??= [];
+        using var _ = SlangCache.Owned(path);
         string? cached = SlangCache.Path(File.ReadAllText(path), entry, stage, samplerSpace, uniformSpace, bindGlobals, defines);
         if (SlangCache.Load(cached, samplerSpace, uniformSpace) is { } known)
             return known;
 
-        CompiledShader compiled = CompileFresh(path, entry, stage, samplerSpace, uniformSpace, bindGlobals, defines, out string reflection);
+        CompiledShader compiled = CompileFresh(path, entry, stage, samplerSpace, uniformSpace, bindGlobals, defines, out JsonElement reflection);
         SlangCache.Store(cached, compiled, reflection);
         return compiled;
     }
 
     private static CompiledShader CompileFresh(
-        string path, string entry, string stage, int samplerSpace, int uniformSpace, bool bindGlobals, string[] defines, out string reflectionJson,
+        string path, string entry, string stage, int samplerSpace, int uniformSpace, bool bindGlobals, string[] defines, out JsonElement reflectionJson,
         string? task = null)
     {
         string json = Path.Combine(Directory.CreateDirectory(ReflectionFolder).FullName, Guid.NewGuid().ToString("N") + ".json");
@@ -579,9 +578,9 @@ public static partial class SlangShaders
         try
         {
             byte[] spirv = task is null ? RunSlang([.. args]) : SpirvPayload.One(RunSlang([.. args])); // one payload: SpirvPayload
-            reflectionJson = File.ReadAllText(json);
-            using var reflection = JsonDocument.Parse(reflectionJson);
-            return Reflect(spirv, reflection.RootElement, samplerSpace, uniformSpace);
+            using var reflection = JsonDocument.Parse(File.ReadAllBytes(json));
+            reflectionJson = reflection.RootElement.Clone();
+            return Reflect(spirv, reflectionJson, samplerSpace, uniformSpace);
         }
         finally
         {
@@ -591,7 +590,7 @@ public static partial class SlangShaders
 
     private static List<string> Arguments(string path, string entry, string stage, string[] defines, string? task = null)
     {
-        List<string> args = [path, "-target", "spirv", .. task is null ? [] : new[] { "-entry", task, "-stage", "amplification" }, "-entry", entry, "-stage", stage];
+        List<string> args = [path, "-target", "spirv", SlangCache.Optimisation, .. task is null ? [] : new[] { "-entry", task, "-stage", "amplification" }, "-entry", entry, "-stage", stage];
         // The precompiled library first: Slang takes the modules there over the sources.
         if (ModuleFolder(defines) is { } modules)
         {

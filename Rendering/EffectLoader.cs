@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using System.IO;
-using System.Threading.Tasks;
 using Xanadu.Core.Rendering;
 using Xanadu.Core.Storage;
 using Xanadu.Slang;
@@ -9,33 +8,11 @@ using Xanadu.Ui.Systems.Canvas;
 namespace Xanadu.Rendering;
 
 /// <summary>
-/// The Slang half of a canvas effect (the pipelines make the GPU half): compiled now, or off the frame for what can
-/// wait, one at a time in the order asked. A shader that doesn't compile logs why and comes back null.
+/// The Slang half of a canvas effect (the pipelines make the GPU half), run by the <see cref="ShaderQueue"/>'s workers.
+/// A shader that doesn't compile logs why and comes back null.
 /// </summary>
-internal sealed class EffectLoader
+internal static class EffectLoader
 {
-    private readonly Dictionary<string, Task<CompiledShader?>> _waiting = [];
-    private Task _last = Task.CompletedTask;
-
-    /// <summary>What <paramref name="compile"/> made off the frame for <paramref name="key"/>; false while it is at it.</summary>
-    public bool TryTake(string key, Func<CompiledShader?> compile, out CompiledShader? compiled)
-    {
-        if (!_waiting.TryGetValue(key, out Task<CompiledShader?>? task))
-        {
-            _waiting[key] = task = _last.ContinueWith(_ => compile(), TaskScheduler.Default);
-            _last = task;
-        }
-
-        compiled = task.IsCompleted ? task.Result : null;
-        if (!task.IsCompleted)
-            return false;
-        _waiting.Remove(key);
-        return true;
-    }
-
-    /// <summary>Drops what was asked for, so it is compiled afresh.</summary>
-    public void Forget(string key) => _waiting.Remove(key);
-
     /// <summary>A level shader's own code.</summary>
     public static CompiledShader? Code(string name, string source, string? shadeWith)
     {

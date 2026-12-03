@@ -85,4 +85,35 @@ public sealed class UiColorFieldPickerTests
         Assert.That(_picker.GetComponent<UiColorPicker>().Color.IsEqualApprox(new Color("#00ff00")), Is.True);
     }
 
+    [Test]
+    public void ColorFieldPickerWidensToMatchTheFieldWidth()
+    {
+        UiColorPicker picker = _picker.GetComponent<UiColorPicker>();
+        float squareWidth = picker.Square.GetComponent<Rectangle>().Bounds.Size.X;
+        float alphaWidth = picker.Alpha.GetComponent<Rectangle>().Bounds.Size.X;
+        float hueWidth = picker.HueBar.GetComponent<Rectangle>().Bounds.Size.X;
+
+        Assert.That(squareWidth, Is.EqualTo(alphaWidth));
+        Assert.That(squareWidth + ColorPickerLayout.Gap + hueWidth, Is.EqualTo(252f).Within(0.01f));
+    }
+
+    [Test]
+    public void ValueFieldColorPickerWidensToMatchTheRgbaRow()
+    {
+        UiNode layer = UiNode.Layer(_store, default, 0, new FakeVisualRidFactory());
+        UiNode valueField = layer.ValueField("TINT", UiValueShape.Parse("colour")!.Value, [1f, 0.5f, 0.25f, 1f], width: 320f);
+        UiValueField state = valueField.Entity.GetComponent<UiValueField>();
+        UiColorPicker picker = state.Picker.GetComponent<UiColorPicker>();
+
+        float squareWidth = picker.Square.GetComponent<Rectangle>().Bounds.Size.X;
+        float alphaWidth = picker.Alpha.GetComponent<Rectangle>().Bounds.Size.X;
+        float hueWidth = picker.HueBar.GetComponent<Rectangle>().Bounds.Size.X;
+        float slotWidth = state.Slots[0].GetComponent<Rectangle>().Bounds.Size.X;
+        // 4 columns of (12 letter + 4 gap + slotWidth) + 3 gaps of 4 between columns.
+        float rgbaRowWidth = 4 * (12f + 4f + slotWidth) + 3 * 4f;
+
+        Assert.That(squareWidth, Is.EqualTo(alphaWidth));
+        Assert.That(squareWidth + ColorPickerLayout.Gap + hueWidth, Is.EqualTo(rgbaRowWidth).Within(0.01f));
+    }
+
 }

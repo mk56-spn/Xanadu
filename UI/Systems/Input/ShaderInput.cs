@@ -45,9 +45,12 @@ public sealed class ShaderInput(IPointerInputSource pointer, IWheelSource wheel,
             _frame.PressedAt = input.Position;
 
         ulong down = 0;
-        for (int k = 0; k < Keys.Length; k++)
-            if (keyboard.IsPressed(Keys[k]))
-                down |= 1UL << k;
+        if (!HostPlatform.TextEntry.Claimed)
+        {
+            for (int k = 0; k < Keys.Length; k++)
+                if (keyboard.IsPressed(Keys[k]))
+                    down |= 1UL << k;
+        }
         _frame.KeysPressed |= down & ~_frame.KeysHeld;
         _frame.KeysHeld = down;
         _frame.Modifiers = (input.Shift ? 1u : 0) | (input.Ctrl ? 2u : 0) | (keyboard.IsPressed(Key.Alt) ? 4u : 0);

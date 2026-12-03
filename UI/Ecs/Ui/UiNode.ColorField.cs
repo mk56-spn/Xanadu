@@ -43,12 +43,12 @@ public readonly partial struct UiNode
     }
 
     /// <summary>
-    /// A picker at the left of a slot as wide as the field. The row below already
-    /// shows the colour and its hex, so the picker has no readout of its own.
+    /// A picker filling the field's width. The row below already shows the colour
+    /// and its hex, so the picker has no readout of its own.
     /// </summary>
     private Entity FieldPicker(float width) =>
         Column().Width(width).Cross(StackCrossAlignment.Start)
-            .ColorPicker(Colors.White, readout: false)
+            .ColorPicker(Colors.White, readout: false, width: width)
             .Entity;
 
     /// <summary>
@@ -56,13 +56,17 @@ public readonly partial struct UiNode
     /// alpha bar under it, the hue bar beside them, then the swatch and hex
     /// readout. Returns the stack, which carries <see cref="UiColorPicker"/>.
     /// </summary>
-    public UiNode ColorPicker(Color initial, bool alpha = true, bool readout = true)
+    /// <param name="width">Total width for the SV area, gap and hue bar; null keeps the square at <see cref="ColorPickerLayout.Side"/>.</param>
+    public UiNode ColorPicker(Color initial, bool alpha = true, bool readout = true, float? width = null)
     {
         bool real = BeginChildren().Visuals.LoadsAssets;
+        float squareWidth = width is { } total
+            ? MathF.Max(ColorPickerLayout.Side, total - ColorPickerLayout.Gap - ColorPickerLayout.HueWidth)
+            : ColorPickerLayout.Side;
         UiNode picker = Row().Gap(ColorPickerLayout.Gap).Cross(StackCrossAlignment.Start);
         UiNode left = picker.Column().Gap(ColorPickerLayout.Gap);
 
-        UiNode square = left.Rect(Colors.White, size: ColorPickerLayout.Size);
+        UiNode square = left.Rect(Colors.White, size: new Vector2(squareWidth, ColorPickerLayout.Side));
         if (real)
             square.With(new UiMaterial(ColorPickerMaterials.Square()));
         UiNode hueBar = picker.Rect(Colors.White, size: new Vector2(ColorPickerLayout.HueWidth, ColorPickerLayout.Side));
@@ -84,7 +88,7 @@ public readonly partial struct UiNode
             UiBuilder builder = left.BeginChildren();
             Entity bar = builder.LinearGradientEntity(
                 Vector2.Zero,
-                new Vector2(ColorPickerLayout.Side, ColorPickerLayout.AlphaHeight),
+                new Vector2(squareWidth, ColorPickerLayout.AlphaHeight),
                 new LinearGradient(new Color(initial, 0), new Color(initial)));
             state.Alpha = bar;
             state.AlphaCursor = left.Leaf(bar).Cursor(

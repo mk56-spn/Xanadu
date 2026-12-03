@@ -93,7 +93,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         (_entities, _stack, _slots) = (entities, stack, slots);
         if (files.Count == 0)
             files = [ShaderStack.NewStack()];
-        _preview = UiLayout.Box(slots.Preview.With(new PointerAt()).Entity);
+        _preview = UiLayout.Box(slots.Preview.With(new PointerAt()).Input().Entity);
         _pointer = _preview.GetCenter();
         // The text as opened is usually in the shader cache; the first edit isn't, and shouldn't wait for Slang to start.
         SlangShaders.Prepare();
@@ -308,8 +308,8 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         PointerAt at = _slots.Preview.Entity.TryGetComponent(out PointerAt found) ? found : default;
         Vector2 mouse = at.In(UiLayout.Box(_slots.Preview.Entity));
         bool over = at.Over && _preview.HasPoint(mouse);
-        _handles.Follow(_preview, HandleView(), Focused.OnMain && SquareShown ? Main.Buffer : null, Main.History, Focus, _view.Material?.Reports,
-            over ? mouse : null);
+        _handles.Follow(_preview, HandleView(), Focused.OnMain && SquareShown ? Main.Buffer : null, Main.History,
+            () => { if (_expand?.Expanded != true) Focus(); }, _view.Material?.Reports, over ? mouse : null);
         _view.UseProbe(ShapeSites.Canvas, _handles.Probe);
         laps.Lap("editor: shape handles");
         if (!asking)

@@ -106,6 +106,7 @@ public static partial class SlangShaders
     {
         try
         {
+            using var _ = Xanadu.Core.Diagnostics.LaunchTrace.Span("c#: read BUILD brick (StackBuild.Of)");
             StackBuild? build = StackBuild.Of(source);
             if (build is not null && filled is not null)
                 build.Filled = filled;
@@ -180,6 +181,7 @@ public static partial class SlangShaders
     private static CompiledBuild CompileBuild(string name, string source, StackBuild build, CompiledShader fragment,
         Dictionary<int, CompiledShader>? precompiledDrawFragments = null)
     {
+        using var _ = Xanadu.Core.Diagnostics.LaunchTrace.Span("c#: compile build (passes, draws)");
         var bytes = new long[build.Buffers.Count];
         for (int k = 0; k < bytes.Length; k++)
         {

@@ -33,6 +33,8 @@ public sealed class TextFieldFocusSystem : QuerySystem<Rectangle>
             if (!focused.IsNull && focused.Id != pressed.Id)
                 buffer.RemoveTag<TextFieldFocused>(focused.Id);
             buffer.AddTag<TextFieldFocused>(pressed.Id);
+            foreach (Entity editor in Query.Store.Query().AllTags(Tags.Get<TextEditorFocused>()).ToEntityList())
+                buffer.RemoveTag<TextEditorFocused>(editor.Id);
             return;
         }
 

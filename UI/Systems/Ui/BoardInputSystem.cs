@@ -106,7 +106,7 @@ public sealed partial class BoardInputSystem(IPointerInputSource pointer, IKeybo
     {
         BoardState state = ui.State;
         Board board = ui.Board;
-        bool inside = state.Area.HasPoint(input.Position);
+        bool inside = !UiInputHit.IsOccluded(Query.Store, entity) && state.Area.HasPoint(input.Position);
         // Something drawn over the board takes the press first.
         bool mine = inside && (!entity.Tags.Has<TakesInput>() || entity.Tags.Has<Pressed>());
 

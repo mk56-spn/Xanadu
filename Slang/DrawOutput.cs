@@ -35,10 +35,9 @@ public sealed record DrawOutput(string? Field, string Type)
     internal static DrawOutput[] Of(string code, string shade, int at, out string? depth)
     {
         depth = null;
-        Match declared = Regex.Match(code, $@"\b(\w+)\s+{Regex.Escape(shade)}\s*\(");
-        if (!declared.Success)
+        if (Declared(code, shade) is not { } declared)
             throw new BuildProblem(at, $"the draw is shaded by {shade}; declare float4 {shade}(ItemInput i), or a struct of outputs as its return type.");
-        string type = declared.Groups[1].Value;
+        string type = declared.Type;
         if (type == "void")
             return [];
         if (type is "float4" or "colour")
@@ -48,7 +47,7 @@ public sealed record DrawOutput(string? Field, string Type)
 
         string body = StructBody(code, type)
                       ?? LibraryImports.Of(code).Select(module => StructBody(BuildText.Blank(module), type)).FirstOrDefault(found => found is not null)
-                      ?? throw new BuildProblem(declared.Index, $"{shade} returns {type}, which is neither a float4, float, float2, uint nor a struct the stack or the library declares.");
+                      ?? throw new BuildProblem(declared.At, $"{shade} returns {type}, which is neither a float4, float, float2, uint nor a struct the stack or the library declares.");
         var outputs = new List<DrawOutput>();
         foreach (string part in TopLevel(body).Split(';'))
         {
@@ -58,22 +57,51 @@ public sealed record DrawOutput(string? Field, string Type)
             if (field.Groups["depth"].Success)
             {
                 if (field.Groups[1].Value != "float" || depth is not null)
-                    throw new BuildProblem(declared.Index, $"a draw writes one depth, a float marked : SV_Depth; {type} has {field.Groups[2].Value}.");
+                    throw new BuildProblem(declared.At, $"a draw writes one depth, a float marked : SV_Depth; {type} has {field.Groups[2].Value}.");
                 depth = field.Groups[2].Value;
                 continue;
             }
 
             string held = field.Groups[1].Value == "colour" ? "float4" : field.Groups[1].Value;
             if (Texel.Of(held, null) is null)
-                throw new BuildProblem(declared.Index,
+                throw new BuildProblem(declared.At,
                     $"a draw writes each field of {type} to an image, so each holds what an image can ({string.Join(", ", Texel.Types)} or colour); {field.Groups[2].Value} is {field.Groups[1].Value}.");
             outputs.Add(new DrawOutput(field.Groups[2].Value, held));
         }
 
         if (outputs.Count is 0 or > StackBuild.MaxArguments)
-            throw new BuildProblem(declared.Index, $"a draw writes 1 to {StackBuild.MaxArguments} images; {type} has {outputs.Count} fields.");
+            throw new BuildProblem(declared.At, $"a draw writes 1 to {StackBuild.MaxArguments} images; {type} has {outputs.Count} fields.");
         return [.. outputs];
     }
+
+    /// <summary>
+    /// The first <c>type name(</c> in <paramref name="code"/>: the function's return type and where that starts; null when
+    /// there is none. Found by the name, not a regex over every word: a stack's body runs to many thousands of lines.
+    /// </summary>
+    private static (string Type, int At)? Declared(string code, string name)
+    {
+        for (int at = code.IndexOf(name, StringComparison.Ordinal); at >= 0; at = code.IndexOf(name, at + 1, StringComparison.Ordinal))
+        {
+            int after = at + name.Length;
+            while (after < code.Length && char.IsWhiteSpace(code[after]))
+                after++;
+            if (after >= code.Length || code[after] != '(' || at + name.Length < code.Length && Word(code[at + name.Length]))
+                continue;
+            int end = at;
+            while (end > 0 && char.IsWhiteSpace(code[end - 1]))
+                end--;
+            if (end == at || end == 0 || !Word(code[end - 1]))
+                continue;
+            int start = end;
+            while (start > 0 && Word(code[start - 1]))
+                start--;
+            return (code[start..end], start);
+        }
+
+        return null;
+    }
+
+    private static bool Word(char c) => char.IsAsciiLetterOrDigit(c) || c == '_';
 
     /// <summary>The text inside <c>struct name { … }</c>, or null when <paramref name="code"/> doesn't declare it.</summary>
     private static string? StructBody(string code, string name)

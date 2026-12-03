@@ -169,13 +169,23 @@ internal static partial class BuildDeclarations
         foreach (Match match in Named().Matches(code))
         {
             string name = match.Groups["name"].Value;
-            if (!owned.TryGetValue(name, out var declared) || match.Index >= declared.Start && match.Index < declared.End
+            if (!owned.TryGetValue(name, out var declared) || match.Index >= declared.Start && match.Index < declared.End || Directive(code, match.Index)
                 || NotTypes.Contains(match.Groups["type"].Value) || structs.Exists(body => match.Index > body.Open && match.Index < body.Close))
                 continue;
             bool function = code.AsSpan(match.Index + match.Length).TrimStart().StartsWith("(");
             throw new BuildProblem(match.Groups["name"].Index,
                 $"{name} is already something the graph keeps; give this {(function ? "function" : "variable")} another name.");
         }
+    }
+
+    /// <summary>
+    /// Whether <paramref name="at"/> sits on a preprocessor line: <c>#line 1 "shape sites (generated)"</c> names a file,
+    /// not a function <c>sites</c>.
+    /// </summary>
+    private static bool Directive(string code, int at)
+    {
+        int start = code.LastIndexOf('\n', Math.Max(0, at - 1)) + 1;
+        return code.AsSpan(start, at - start).TrimStart().StartsWith("#");
     }
 
     /// <summary>A declaration's attributes, by word, with their arguments; throws for one that doesn't belong on its kind.</summary>

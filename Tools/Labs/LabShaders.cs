@@ -14,20 +14,5 @@ internal static class LabShaders
     /// and the entry: modules with many entries would stall a tab for seconds
     /// each time it opens if every entry compiled fresh.
     /// </summary>
-    public static byte[] Cached(string module, string entry, string stage)
-    {
-        string source = File.ReadAllText(module);
-        if (SlangShaders.CacheFolder is not { } folder)
-            return SlangShaders.Compile(module, entry, stage);
-        string name = Path.GetFileNameWithoutExtension(module);
-        byte[] hash = System.Security.Cryptography.SHA256.HashData(
-            System.Text.Encoding.UTF8.GetBytes($"{name}|{entry}|{stage}\n{source}"));
-        string path = Path.Combine(folder, name + "-" + Convert.ToHexString(hash)[..32] + ".spv");
-        if (File.Exists(path))
-            return File.ReadAllBytes(path);
-        byte[] spirv = SlangShaders.Compile(module, entry, stage);
-        Directory.CreateDirectory(folder);
-        File.WriteAllBytes(path, spirv);
-        return spirv;
-    }
+    public static byte[] Cached(string module, string entry, string stage) => SlangShaders.Compile(module, entry, stage);
 }

@@ -47,7 +47,7 @@ public sealed class UiColorPickerSystem(IPointerInputSource pointer) : QuerySyst
             ref UiColorPicker picker = ref entity.GetComponent<UiColorPicker>();
 
             // A part scrolled out of its panel isn't over the pointer (PointerIn), so it takes no press meant for what is there now.
-            if (pressStarted && _dragged.IsNull)
+            if (pressStarted && _dragged.IsNull && !UiInputHit.IsOccluded(Query.Store, entity))
                 Grab(entity, picker, input.Position);
 
             picker.Dragging = _dragged == entity;

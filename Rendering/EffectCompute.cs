@@ -23,6 +23,7 @@ internal static class EffectCompute
             throw new InvalidOperationException(
                 $"Compute pipeline '{name}' binds {info.NumReadWriteStorageTextures} read-write storage textures; SDL_GPU allows {MaxReadWrite}.");
         DeviceLayer.Naming(name);
+        using var _ = Xanadu.Core.Diagnostics.LaunchTrace.Span($"driver: compute pipeline {name}");
         return ComputePipeline.Create(device, spirv, "main", info)
             ?? throw new InvalidOperationException($"Compute pipeline '{name}' could not be created (see the SDL error logged above).");
     }
@@ -31,17 +32,34 @@ internal static class EffectCompute
     /// A graph's passes: the globals (and kept state) read-only, the images then the buffers each touches read-write; a
     /// pixel pass reads the canvas (two samplers) and the images it samples, and its threads are its tile.
     /// </summary>
-    public static ComputePipeline?[] Passes(GraphicsDevice device, CompiledShader compiled) => compiled.Build is { } build
-        ? [.. build.Passes.Select((pass, p) => pass.Drawn is not null ? null : CreatePipeline(device, pass.Shader.Spirv, $"build pass {pass.Name}", new ComputePipelineCreateInfo
+    /// <param name="cache">The effect's folder in the pipeline cache on disk; null keeps nothing.</param>
+    public static ComputePipeline?[] Passes(GraphicsDevice device, CompiledShader compiled, string? cache = null)
+    {
+        if (compiled.Build is not { } build)
+            return [];
+        // The driver builds each pipeline on its own: side by side, since a stack like world has dozens at seconds each.
+        var made = new ComputePipeline?[build.Passes.Count()];
+        System.Threading.Tasks.Parallel.For(0, made.Length, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = PipelineThreads }, p =>
         {
-            Format = ShaderFormat.SPIRV,
-            NumSamplers = pass.Tile is null ? 0u : (uint)(SlangShaders.PixelSamplers + pass.Sampled.Length),
-            NumReadonlyStorageBuffers = (uint)pass.Shader.StorageBuffers,
-            NumReadWriteStorageTextures = (uint)pass.Images.Length,
-            NumUniformBuffers = Uniforms(build, p),
-            ThreadCountX = (uint)(pass.Tile?.Width ?? pass.Threads), ThreadCountY = (uint)(pass.Tile?.Height ?? 1), ThreadCountZ = 1,
-        }))]
-        : [];
+            CompiledPass pass = build.Passes[p];
+            if (pass.Drawn is not null)
+                return;
+            DeviceLayer.CacheNext(cache is null ? null : System.IO.Path.Combine(cache, PipelineDiskCache.FileName($"pass-{p}-{pass.Name}")));
+            made[p] = CreatePipeline(device, pass.Shader.Spirv, $"build pass {pass.Name}", new ComputePipelineCreateInfo
+            {
+                Format = ShaderFormat.SPIRV,
+                NumSamplers = pass.Tile is null ? 0u : (uint)(SlangShaders.PixelSamplers + pass.Sampled.Length),
+                NumReadonlyStorageBuffers = (uint)pass.Shader.StorageBuffers,
+                NumReadWriteStorageTextures = (uint)pass.Images.Length,
+                NumUniformBuffers = Uniforms(build, p),
+                ThreadCountX = (uint)(pass.Tile?.Width ?? pass.Threads), ThreadCountY = (uint)(pass.Tile?.Height ?? 1), ThreadCountZ = 1,
+            });
+        });
+        return made;
+    }
+
+    /// <summary>Pipelines one stack builds at once.</summary>
+    private static readonly int PipelineThreads = Math.Max(2, Environment.ProcessorCount / 2);
 
     /// <summary>
     /// The uniform buffers pass <paramref name="p"/> is made with: its own, or for passes the GPU picks between, the most of
@@ -62,7 +80,10 @@ internal static class EffectCompute
         ? [.. build.Passes.Select(pass => pass.Drawn is { } drawn ? ((Shader, Shader)?)(Stage(device, drawn.Vertex, ShaderStage.Vertex), Stage(device, drawn.Fragment, ShaderStage.Fragment, drawn.Reads.Length)) : null)]
         : [];
 
-    private static Shader Stage(GraphicsDevice device, CompiledShader stage, ShaderStage kind, int images = 0) => Shader.Create(device, stage.Spirv, "main", new ShaderCreateInfo
+    private static Shader Stage(GraphicsDevice device, CompiledShader stage, ShaderStage kind, int images = 0)
+    {
+        using var _ = Xanadu.Core.Diagnostics.LaunchTrace.Span($"driver: {kind} shader module");
+        return Shader.Create(device, stage.Spirv, "main", new ShaderCreateInfo
     {
         Format = ShaderFormat.SPIRV,
         Stage = kind,
@@ -71,4 +92,5 @@ internal static class EffectCompute
         NumStorageBuffers = (uint)stage.StorageBuffers,
         NumUniformBuffers = stage.UniformBuffers,
     });
+    }
 }

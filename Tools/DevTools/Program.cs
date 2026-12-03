@@ -5,6 +5,7 @@ using Xanadu.Tools.DevTools.Atlas;
 using Xanadu.Tools.DevTools.Autopsy;
 using Xanadu.Tools.DevTools.Clock;
 using Xanadu.Tools.DevTools.Deps;
+using Xanadu.Tools.DevTools.Launch;
 
 // dotnet run --project Tools/DevTools [atlas|autopsy|arch|clock|deps] [flags]   -> opens on that tab (atlas by default)
 //
@@ -22,6 +23,8 @@ using Xanadu.Tools.DevTools.Deps;
 //                               (with a name: what it uses, through others, and what uses it)
 // deps --focus=Ui            -> opens on DEPS with that DLL picked
 // clock --dump[=seconds]    -> measures the song clock muted (5 s by default) and prints it, no window
+// launch --dump[=app]        -> prints the latest (or that app's) launch breakdown: process start to settled, no window
+//         --all              -> every span, not only those of 1 ms or more
 // --shot=<png>               -> saves frame 60 and quits (--shot-frame=<n> to pick)
 string? shot = null, focus = null, compare = null;
 int frame = 60, tab = DevToolsApp.AtlasTab;
@@ -30,6 +33,14 @@ bool reverse = false, similar = false;
 var view = AutopsyView.Frame;
 string root = FindRoot();
 int first = 0;
+if (args.Length > 0 && args[0] == "launch")
+{
+    HostRoots.Use();
+    string? dump = Array.Find(args, a => a.StartsWith("--dump=", StringComparison.Ordinal))?["--dump=".Length..];
+    LaunchDump.Print(dump, Array.IndexOf(args, "--all") >= 0);
+    return;
+}
+
 if (args.Length > 0 && args[0] is "atlas" or "autopsy" or "arch" or "clock" or "deps")
 {
     tab = args[0] switch

@@ -26,7 +26,8 @@ public sealed class TimelineWheelSystem(IPointerInputSource pointer, IWheelSourc
             TimelineFrame frame = entity.GetComponent<TimelineFrame>();
             Rect2 panel = frame.Panel;
             Rect2 ruler = frame.Ruler;
-            if (frame.Blocked || !frame.Shown ||
+            Entity surface = frame.Scene is { Surface.IsNull: false } scene ? scene.Surface : entity;
+            if (frame.Blocked || !frame.Shown || UiInputHit.IsOccluded(Query.Store, surface) ||
                 !panel.HasPoint(position) || !(wheel.Control || ruler.HasPoint(position)))
             {
                 continue;

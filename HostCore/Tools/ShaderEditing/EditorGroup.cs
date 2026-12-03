@@ -175,7 +175,7 @@ internal sealed class EditorGroup : IDisposable
         int index = _tabs.FindIndex(tab => tab.Path == place.Path);
         if (index < 0)
         {
-            string? text = SlangShaders.LibraryModules().Find(m => m.Path == place.Path).Text;
+            string? text = SlangShaders.LibraryModules().FirstOrDefault(m => m.Path == place.Path).Text;
             if (text is null)
                 return;
             var buffer = new TextBuffer();

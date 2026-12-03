@@ -15,6 +15,7 @@ namespace Xanadu.Ui.Systems.Ui;
 public sealed class UiGripSystem : QuerySystem<UiGrip>
 {
     private readonly IPointerInputSource _pointer;
+    private DeliveredPress _press;
     private Entity _held, _hovered;
     private Vector2 _last;
     private bool _wasPressed;
@@ -29,7 +30,12 @@ public sealed class UiGripSystem : QuerySystem<UiGrip>
     protected override void OnUpdate()
     {
         PointerInput input = _pointer.Read();
-        bool pressed = input.Pressed && !_wasPressed;
+        bool hasPointer = !UiPointerEntity.Find(Query.Store).IsNull;
+        Vector2 downAt = input.Position;
+        bool pressed = hasPointer
+            ? _press.Took(Query.Store, out downAt)
+            : input.Pressed && !_wasPressed;
+        Vector2 pressAt = hasPointer ? downAt : input.Position;
         _wasPressed = input.Pressed;
 
         if (!_held.IsNull)
@@ -53,22 +59,33 @@ public sealed class UiGripSystem : QuerySystem<UiGrip>
             return;
         }
 
-        Entity near = input.Pressed && !pressed ? default : Query.EachEntity(new Nearest(Query.Store, input.Position)).Found;
+        Vector2 queryAt = pressed ? pressAt : input.Position;
+        Entity near = input.Pressed && !pressed ? default : Query.EachEntity(new Nearest(Query.Store, queryAt)).Found;
         // A press on a control over the grips (a button on the same canvas) is the control's.
-        if (pressed && ControlPressed())
+        if (pressed && !near.IsNull && ControlPressedAbove(near))
             near = default;
         Hover(near);
         if (pressed && !near.IsNull)
         {
             _held = near;
-            _last = input.Position;
+            _last = pressAt;
             near.AddTag<Pressed>();
-            near.EmitSignal(new GripTaken(input.Position, input.Shift, input.Ctrl, input.Alt));
+            near.EmitSignal(new GripTaken(pressAt, input.Shift, input.Ctrl, input.Alt));
         }
     }
 
-    /// <summary>Whether the input system gave this frame's press to a control (it runs first in the group).</summary>
-    private bool ControlPressed() => Query.Store.Query().AllTags(Tags.Get<Pressed, TakesInput>()).Count > 0;
+    /// <summary>Whether the input system gave this frame's press to a control at or above <paramref name="grip"/>'s layer.</summary>
+    private bool ControlPressedAbove(Entity grip)
+    {
+        int gripZ = UiInputHit.LayerZ(grip);
+        foreach (Entity entity in Query.Store.Query().AllTags(Tags.Get<Pressed, TakesInput>()).WithDisabled().ToEntityList())
+        {
+            if (UiInputHit.LayerZ(entity) >= gripZ)
+                return true;
+        }
+
+        return false;
+    }
 
     private void Hover(Entity near)
     {
@@ -90,7 +107,7 @@ public sealed class UiGripSystem : QuerySystem<UiGrip>
         public void Execute(ref UiGrip grip, int id)
         {
             Entity entity = store.GetEntityById(id);
-            if (!entity.Enabled || grip.Reach >= _reach)
+            if (!entity.Enabled || grip.Reach >= _reach || UiInputHit.IsOccluded(store, entity))
                 return;
             if (Vector2.DistanceSquared(UiLayout.Box(entity).GetCenter(), pointer) > grip.Reach * grip.Reach)
                 return;

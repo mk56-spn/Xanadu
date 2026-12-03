@@ -40,6 +40,9 @@ internal sealed class MethodProfile
     /// <summary>Each thread's sample count, busiest first: which threads ran managed code at all.</summary>
     public List<(long Thread, int Samples)> Threads { get; } = [];
 
+    /// <summary>Pass as the thread to keep every thread's samples.</summary>
+    public const long AllThreads = -1;
+
     public static MethodProfile Read(AutopsyCapture capture, long mainThread)
     {
         string trace = AutopsyStore.TracePath(capture) ?? throw new FileNotFoundException("No CPU trace for this launch.");
@@ -111,12 +114,15 @@ internal sealed class MethodProfile
         if (perThread.TryGetValue(chosen, out List<Sample>? samples))
         {
             samples.Sort((a, b) => a.Time.CompareTo(b.Time));
-            profile._samples.AddRange(samples);
             if (samples.Count > 1)
-            {
                 profile.SampleMs = (samples[^1].Ms - samples[0].Ms) / (samples.Count - 1);
-            }
+            if (mainThread != AllThreads)
+                profile._samples.AddRange(samples);
         }
+        // Every thread's samples: work that runs off the frame thread (shader builders, loaders).
+        if (mainThread == AllThreads)
+            foreach (List<Sample> list in perThread.Values)
+                profile._samples.AddRange(list);
         return profile;
     }
 

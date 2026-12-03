@@ -253,11 +253,11 @@ internal static partial class BuildPasses
                 throw new BuildProblem(match.Index, $"a draw's grid has 1 to {MostCells} cells a side, not {across} × {down}.");
             Group copies = match.Groups["copies"];
             bool blends = match.Groups["blend"].Success;
-            if (Marked(code, match.Index, "Translucent"))
+            if (BuildText.Marked(code, match.Index, "Translucent"))
                 throw new BuildProblem(match.Index, $"a draw never writes the depth when it blends: give {name} blend: (mix, add, …) instead of [Translucent], which is deform's.");
-            if (Marked(code, match.Index, "Opaque") && blends)
+            if (BuildText.Marked(code, match.Index, "Opaque") && blends)
                 throw new BuildProblem(match.Index, $"{name} is [Opaque] (writes the depth and overwrites) and blends; keep one.");
-            if (!mesh && Marked(code, match.Index, "OneSided"))
+            if (!mesh && BuildText.Marked(code, match.Index, "OneSided"))
                 throw new BuildProblem(match.Index, $"[OneSided] drops triangles facing away in a mesh draw; {name} is a [Draw].");
             string? shade = match.Groups["shade"] is { Success: true } shadeGroup ? shadeGroup.Value : null;
             string? depth = null;
@@ -271,17 +271,17 @@ internal static partial class BuildPasses
                     match.Groups["task"] is { Success: true } task ? task.Value : null) : null,
                 Draw = (mesh ? 1 : across, mesh ? 1 : down, shade, outputs),
                 DepthField = depth,
-                CoversBox = Marked(code, match.Index, "CoversBox"),
+                CoversBox = BuildText.Marked(code, match.Index, "CoversBox"),
                 Copies = copies.Success ? ParseAt(copies.Value, copies.Index) : null,
                 CopiesName = copies.Success && Regex.IsMatch(copies.Value, @"^\w+$") ? copies.Value : null,
                 Translucent = blends,
-                Opaque = Marked(code, match.Index, "Opaque"),
-                OrderDepth = Marked(code, match.Index, "OrderDepth"),
-                OneSided = Marked(code, match.Index, "OneSided"),
-                Stencil = Marked(code, match.Index, "StencilVolume") ? StencilMode.Volume
-                    : Marked(code, match.Index, "StencilEqual") ? StencilMode.Equal
-                    : Marked(code, match.Index, "StencilNotEqual") ? StencilMode.NotEqual : StencilMode.None,
-                StencilClear = Marked(code, match.Index, "StencilClear"),
+                Opaque = BuildText.Marked(code, match.Index, "Opaque"),
+                OrderDepth = BuildText.Marked(code, match.Index, "OrderDepth"),
+                OneSided = BuildText.Marked(code, match.Index, "OneSided"),
+                Stencil = BuildText.Marked(code, match.Index, "StencilVolume") ? StencilMode.Volume
+                    : BuildText.Marked(code, match.Index, "StencilEqual") ? StencilMode.Equal
+                    : BuildText.Marked(code, match.Index, "StencilNotEqual") ? StencilMode.NotEqual : StencilMode.None,
+                StencilClear = BuildText.Marked(code, match.Index, "StencilClear"),
                 Blend = match.Groups["blend"] is { Success: true } blend ? BlendOf(blend) : null,
             });
         }
@@ -292,10 +292,6 @@ internal static partial class BuildPasses
         System.Enum.TryParse(blend.Value, ignoreCase: true, out BlendMode mode) && System.Enum.IsDefined(mode)
             ? mode
             : throw new BuildProblem(blend.Index, $"blend: is one of mix, add, sub, mul or premultiplied, not {blend.Value}.");
-
-    /// <summary>Whether the attributes just before <paramref name="at"/> include <c>[marker]</c>, in any order.</summary>
-    private static bool Marked(string code, int at, string marker) =>
-        Regex.Match(code[..at], @"(?:\[\s*\w+\s*\]\s*)*$").Value is var run && Regex.IsMatch(run, $@"\[\s*{marker}\s*\]");
 
     private static (int, BuildExpression?, BuildExpression?, string?, string?) Shape(string name, Group args, System.Func<string, BuildValue?> constant)
     {

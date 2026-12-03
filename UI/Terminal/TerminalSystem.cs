@@ -270,7 +270,7 @@ public sealed class TerminalSystem : BaseSystem
             width: stage.X,
             height: height,
             tone: Tone.Solid,
-            style: n => n.Border(UiRole.Edge).At(new Vector2(stage.X / 2, height / 2)))
+            style: n => n.Border(UiRole.Edge).Input().At(new Vector2(stage.X / 2, height / 2)))
         {
             lineSpecs,
             new Box(width: width, height: 8),

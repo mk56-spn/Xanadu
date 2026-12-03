@@ -17,7 +17,8 @@ internal sealed class PreviewExpand
 {
     private const string Icon = "Assets/Icons/fit.svg";
 
-    private readonly UiNode _layer, _frame, _button;
+    private readonly EntityStore _entities;
+    private readonly UiNode _blockLayer, _catcher, _layer, _frame, _button;
     private readonly Handle _item;
     private Rect2 _framed;
     private bool _held, _escapeHeld;
@@ -33,7 +34,11 @@ internal sealed class PreviewExpand
     /// <param name="item">The preview's canvas item: lifted over the editor while expanded.</param>
     public PreviewExpand(EntityStore entities, Handle item)
     {
+        _entities = entities;
         _item = item;
+        // A full-stage catcher at the expanded preview's layer stops clicks, hovers and scrolls from reaching the editor behind it.
+        _blockLayer = UiNode.Layer(entities, default, UiLayers.ShaderPreviewFull, null, UiStage.Full);
+        _catcher = _blockLayer.Rect(new Color(0, 0, 0, 0)).Cover().Input().Hidden();
         _layer = UiNode.Layer(entities, default, UiLayers.ShaderPreviewControls, null, UiStage.Full).Theme(UiThemes.Tools);
         _frame = _layer.Column().IgnoreLayout();
         _button = _frame.IconButton("[ ]", Icon, UiMetrics.Control.Sm).Secondary().Anchor(UiEdge.TopRight, UiMetrics.Space.Sm)
@@ -72,11 +77,18 @@ internal sealed class PreviewExpand
         _layer.Hidden(hidden);
     }
 
-    public void Delete() => UiLayout.DeleteSubtree(_layer.Entity);
+    public void Delete()
+    {
+        UiLayout.DeleteSubtree(_blockLayer.Entity);
+        UiLayout.DeleteSubtree(_layer.Entity);
+    }
 
     private void Flip()
     {
         Expanded = !Expanded;
+        UiLayout.SetHidden(_catcher, !Expanded);
+        if (Expanded)
+            ReleaseTextFocus();
         // Bright while on, muted at rest.
         if (Expanded)
             _button.Primary();
@@ -84,5 +96,15 @@ internal sealed class PreviewExpand
             _button.Secondary();
         _button.Entity.AddTag<Dirty>();
         CanvasServer.Current.SetZIndex(_item, Expanded ? UiLayers.ShaderPreviewFull : 0);
+    }
+
+    /// <summary>Takes keyboard focus off any code editor or text field behind the expanded shader.</summary>
+    private void ReleaseTextFocus()
+    {
+        foreach (Entity entity in _entities.Query().AnyTags(Tags.Get<TextEditorFocused, TextFieldFocused>()).ToEntityList())
+        {
+            entity.RemoveTag<TextEditorFocused>();
+            entity.RemoveTag<TextFieldFocused>();
+        }
     }
 }

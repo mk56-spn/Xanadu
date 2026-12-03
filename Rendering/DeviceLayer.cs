@@ -32,6 +32,7 @@ internal static unsafe class DeviceLayer
     private static delegate* unmanaged<nint, uint> _bindlessSampled;
     private static delegate* unmanaged<nint, uint> _bindlessStorage;
     private static delegate* unmanaged<byte*, void> _naming;
+    private static delegate* unmanaged<byte*, void> _cacheFile;
     private static delegate* unmanaged<byte*, int, int> _readStats;
     private static bool _print;
 
@@ -72,12 +73,28 @@ internal static unsafe class DeviceLayer
         _bindless = (delegate* unmanaged<int>)NativeLibrary.GetExport(handle, "xdv_bindless");
         _bindlessSampled = (delegate* unmanaged<nint, uint>)NativeLibrary.GetExport(handle, "xdv_bindless_sampled");
         _bindlessStorage = (delegate* unmanaged<nint, uint>)NativeLibrary.GetExport(handle, "xdv_bindless_storage");
+        _cacheFile = (delegate* unmanaged<byte*, void>)NativeLibrary.GetExport(handle, "xdv_cache_file");
         string? stats = Environment.GetEnvironmentVariable("XANADU_GPU_STATS");
         if (stats is "1" or "ide")
         {
             _naming = (delegate* unmanaged<byte*, void>)NativeLibrary.GetExport(handle, "xdv_naming");
             _readStats = (delegate* unmanaged<byte*, int, int>)NativeLibrary.GetExport(handle, "xdv_read_stats");
         }
+    }
+
+    /// <summary>True when the layer can keep pipelines on disk for us (<see cref="CacheNext"/>).</summary>
+    public static bool CachesPipelines => _cacheFile != null;
+
+    /// <summary>
+    /// Names the file the pipeline this thread creates next is cached in: the layer builds it through a pipeline cache
+    /// loaded from there and writes it back. Null names none.
+    /// </summary>
+    public static void CacheNext(string? path)
+    {
+        if (_cacheFile == null)
+            return;
+        fixed (byte* bytes = System.Text.Encoding.UTF8.GetBytes((path ?? "") + "\0"))
+            _cacheFile(bytes);
     }
 
     /// <summary>One compiled pipeline stage's driver statistics (registers, local/shared memory, binary size).</summary>

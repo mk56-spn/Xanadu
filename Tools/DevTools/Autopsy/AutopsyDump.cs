@@ -134,7 +134,7 @@ internal static class AutopsyDump
             Tree(autopsy, children, frame, child, depth + 1);
     }
 
-    /// <summary>The methods the frame thread ran beneath every method whose name contains <paramref name="under"/>.</summary>
+    /// <summary>The methods every thread ran beneath every method whose name contains <paramref name="under"/>.</summary>
     private static void Methods(AutopsyCapture capture, FrameAutopsy autopsy, string under)
     {
         if (!capture.HasTrace)
@@ -142,7 +142,7 @@ internal static class AutopsyDump
             Console.WriteLine("This launch has no CPU trace (run it with XANADU_PROFILE=1).");
             return;
         }
-        MethodProfile profile = MethodProfile.Read(capture, autopsy.MainThread);
+        MethodProfile profile = MethodProfile.Read(capture, MethodProfile.AllThreads);
         Console.WriteLine($"GC: {profile.Collections[0]} gen0, {profile.Collections[1]} gen1, {profile.Collections[2]} gen2 over {autopsy.Seconds:0.0} s; " +
                           $"threads held {profile.GcPauseMs:0.0} ms in all, longest {profile.LongestGcPauseMs:0.00} ms");
         for (int id = 0; id < profile.Methods.Count; id++)
@@ -154,7 +154,7 @@ internal static class AutopsyDump
                 continue;
             double all = profile.Count().Count;
             Console.WriteLine();
-            Console.WriteLine($"UNDER {profile.Methods[id]}: {count:N0} samples, {count * profile.SampleMs:0.0} ms, {count / all * 100:0.0}% of the thread");
+            Console.WriteLine($"UNDER {profile.Methods[id]}: {count:N0} samples, {count * profile.SampleMs:0.0} ms, {count / all * 100:0.0}% of every thread");
             Console.WriteLine($"  {"self",-80}{"ms",9}{"%",7}");
             foreach (int m in Enumerable.Range(0, self.Length).Where(m => self[m] > 0).OrderByDescending(m => self[m]).Take(25))
                 Console.WriteLine($"  {Cut(profile.Methods[m], 80),-80}{self[m] * profile.SampleMs,9:0.0}{self[m] * 100.0 / count,7:0.0}");

@@ -82,6 +82,12 @@ internal sealed class CanvasEffect(
         _ => throw new ArgumentException($"no texture format for {format}"),
     };
 
+    /// <summary>This effect's folder in the pipeline cache on disk (<see cref="PipelineDiskCache"/>); null keeps nothing.</summary>
+    internal string? CacheFolder { get; init; }
+
+    /// <summary>Where one of this effect's pipelines is cached; null without a folder.</summary>
+    internal string? CacheFile(string pipeline) => CacheFolder is { } folder ? System.IO.Path.Combine(folder, PipelineDiskCache.FileName(pipeline)) : null;
+
     private readonly Dictionary<(int Pass, TextureFormat A, TextureFormat B, TextureFormat C, TextureFormat D, TextureFormat Z), GraphicsPipeline> _drawPipelines = [];
 
     /// <summary>
@@ -102,6 +108,8 @@ internal sealed class CanvasEffect(
             descriptions[k] = new ColorTargetDescription { Format = targets[k], BlendState = state };
         (Shader vertexStage, Shader fragmentStage) = Draws[pass]!.Value;
         DeviceLayer.Naming($"draw {Compiled.Build!.Passes[pass].Name}");
+        DeviceLayer.CacheNext(CacheFile("draw-" + key));
+        using var _launch = Xanadu.Core.Diagnostics.LaunchTrace.Span("driver: graphics pipeline " + $"draw {Compiled.Build!.Passes[pass].Name}");
         made = GraphicsPipeline.Create(device, new GraphicsPipelineCreateInfo
         {
             VertexShader = vertexStage,
@@ -168,6 +176,8 @@ internal sealed class CanvasEffect(
             if (_exitPipelines.TryGetValue((pass, meshBlend, meshCustom, lines, samples), out GraphicsPipeline? meshMade))
                 return meshMade;
             DeviceLayer.Naming("item mesh exit");
+            DeviceLayer.CacheNext(CacheFile("exit-mesh-" + (pass, meshBlend, meshCustom, lines, samples)));
+            using var _launchMesh = Xanadu.Core.Diagnostics.LaunchTrace.Span("driver: graphics pipeline " + "item mesh exit");
             meshMade = GraphicsPipeline.Create(device, new GraphicsPipelineCreateInfo
             {
                 VertexShader = Vertex ?? plainVertex!,
@@ -208,6 +218,8 @@ internal sealed class CanvasEffect(
             return made;
         (Shader vertexStage, Shader fragmentStage) = Draws[pass]!.Value;
         DeviceLayer.Naming($"draw {Compiled.Build!.Passes[pass].Name}");
+        DeviceLayer.CacheNext(CacheFile("exit-" + (pass, blend, custom, false, samples)));
+        using var _launch = Xanadu.Core.Diagnostics.LaunchTrace.Span("driver: graphics pipeline " + $"draw {Compiled.Build!.Passes[pass].Name}");
         made = GraphicsPipeline.Create(device, new GraphicsPipelineCreateInfo
         {
             VertexShader = vertexStage,
@@ -247,6 +259,8 @@ internal sealed class CanvasEffect(
             throw new InvalidOperationException($"{Compiled.Build.Passes[pass].Name} isn't [Opaque], so it can't be drawn depth only.");
         (Shader vertexStage, Shader fragmentStage) = Draws[pass]!.Value;
         DeviceLayer.Naming($"draw {Compiled.Build!.Passes[pass].Name}");
+        DeviceLayer.CacheNext(CacheFile("depth-" + pass));
+        using var _launch = Xanadu.Core.Diagnostics.LaunchTrace.Span("driver: graphics pipeline " + $"draw {Compiled.Build!.Passes[pass].Name}");
         made = GraphicsPipeline.Create(device, new GraphicsPipelineCreateInfo
         {
             VertexShader = vertexStage,

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using NUnit.Framework;
@@ -99,6 +100,8 @@ public sealed class PrecompiledLibraryTests
         SlangShaders.CacheFolder = _cache;
         const string body = "import xanadu;\nfloat4 shade(Canvas canvas) { return colours.gold * Circle(40).filled(); }";
         byte[] before = SlangShaders.CompileEffectBody("test", body).Spirv;
+        string[] modules = ["xanadu.paint", "xanadu", "xanadu.stage", "xanadu.math", "xanadu.shape", "xanadu.gradient", "xanadu.anim"];
+        Dictionary<string, string[]> first = modules.ToDictionary(module => module, Stored);
 
         string paint = Path.Combine(library, "xanadu", "paint.slang");
         Assert.That(SlangShaders.WriteLibraryModule(paint, File.ReadAllText(paint) + "\n// edited\n", out string? error), Is.True, error);
@@ -106,11 +109,15 @@ public sealed class PrecompiledLibraryTests
 
         Assert.That(SlangShaders.ModuleProblem, Is.Null);
         Assert.That(after, Is.EqualTo(before));
-        // paint, and the umbrella module that imports it; nothing paint imports.
-        Assert.That(Stored("xanadu.paint"), Has.Length.EqualTo(2));
-        Assert.That(Stored("xanadu"), Has.Length.EqualTo(2));
-        foreach (string module in new[] { "xanadu.stage", "xanadu.math", "xanadu.shape", "xanadu.gradient", "xanadu.anim" })
+        // paint, and the umbrella module that imports it, are built again; nothing paint imports is. The old builds go.
+        foreach (string module in modules)
+        {
             Assert.That(Stored(module), Has.Length.EqualTo(1), module);
+            if (module is "xanadu.paint" or "xanadu")
+                Assert.That(Stored(module), Is.Not.EqualTo(first[module]), module);
+            else
+                Assert.That(Stored(module), Is.EqualTo(first[module]), module);
+        }
     }
 
     [Test]
@@ -122,7 +129,7 @@ public sealed class PrecompiledLibraryTests
         File.WriteAllText(module, "[shader(\"fragment\")] float4 tint(float2 uv : TEXCOORD0) : SV_Target { return float4(uv, 0, 1); }");
 
         byte[] compiled = SlangShaders.Compile(module, "tint", "fragment");
-        string[] kept = Directory.GetFiles(_cache, "*.spv");
+        string[] kept = Directory.GetFiles(_cache, "*.spv", SearchOption.AllDirectories);
         Assert.That(kept, Has.Length.EqualTo(1));
 
         // Read back, not compiled again: what the cache holds is what comes out.

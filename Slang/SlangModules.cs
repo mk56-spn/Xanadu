@@ -78,6 +78,7 @@ public static partial class SlangModules
     /// <param name="salt">What else a stored module depends on: the compiler's version.</param>
     public static string? Build(string library, string folder, string[] defines, out string? problem, string? store = null, string salt = "")
     {
+        using var _ = Xanadu.Core.Diagnostics.LaunchTrace.Span("precompile shader library modules");
         problem = null;
         string staging = folder + ".building";
         try
@@ -107,6 +108,7 @@ public static partial class SlangModules
 
             string[] sorted = [.. defines.Order(StringComparer.Ordinal)];
             var keys = new Dictionary<string, string>(StringComparer.Ordinal);
+            var kept = new List<string>();
             foreach (List<string> wave in Waves(modules))
             {
                 var toBuild = new List<(string Name, string Source, string Target, string? Stored)>();
@@ -123,6 +125,8 @@ public static partial class SlangModules
                     string built = relevant.Length > 0 ? Hash($"{keys[name]}\n{string.Join(';', relevant)}") : keys[name];
                     keys[name] = built;
                     string? stored = store is null ? null : Path.Combine(store, $"{name}-{built}.slang-module");
+                    if (stored is not null)
+                        kept.Add(Path.GetFileName(stored));
                     if (stored is not null && File.Exists(stored))
                     {
                         File.Copy(stored, target, overwrite: true);
@@ -172,7 +176,10 @@ public static partial class SlangModules
 
             if (Directory.Exists(folder))
                 Directory.Delete(folder, recursive: true);
+            File.WriteAllText(Path.Combine(staging, DefinesFile), string.Join(';', sorted));
+            File.WriteAllLines(Path.Combine(staging, StoredFile), kept);
             Directory.Move(staging, folder);
+            Tidy(folder, string.Join(';', sorted), store);
             return folder;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or DllNotFoundException or EntryPointNotFoundException)
@@ -190,6 +197,42 @@ public static partial class SlangModules
             catch (IOException)
             {
             }
+        }
+    }
+
+    private const string DefinesFile = ".defines", StoredFile = ".stored";
+
+    /// <summary>
+    /// Once a library is built for a set of defines, the older builds for the same set (the library before an edit) are
+    /// deleted, then every stored module no build left uses.
+    /// </summary>
+    private static void Tidy(string folder, string defines, string? store)
+    {
+        try
+        {
+            var used = new HashSet<string>(StringComparer.Ordinal);
+            foreach (string other in Directory.EnumerateDirectories(Path.GetDirectoryName(folder)!))
+            {
+                if (store is not null && Path.GetFullPath(other) == Path.GetFullPath(store) || other.EndsWith(".building", StringComparison.Ordinal))
+                    continue;
+                string definesFile = Path.Combine(other, DefinesFile);
+                bool older = other != folder && (!File.Exists(definesFile) || File.ReadAllText(definesFile) == defines);
+                if (older)
+                {
+                    Directory.Delete(other, recursive: true);
+                    continue;
+                }
+                if (File.Exists(Path.Combine(other, StoredFile)))
+                    used.UnionWith(File.ReadAllLines(Path.Combine(other, StoredFile)));
+            }
+            if (store is not null && Directory.Exists(store))
+                foreach (string stored in Directory.EnumerateFiles(store))
+                    if (!used.Contains(Path.GetFileName(stored)))
+                        File.Delete(stored);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // Another launch tidying, or still reading one: what is left goes next time.
         }
     }
 
