@@ -453,10 +453,10 @@ internal abstract class HostApp : Game
         _phases.Lap(HostFramePhases.Phase.Offscreen, ref _drawLap);
 
         Color background = UiThemes.Default.Backdrop;
-        _animatedIcon?.BeforeRender(Seconds, _frames);
+        _animatedIcon?.BeforeRender(Seconds);
         using (commands.Scope("canvas"))
             Renderer.Render(commands, Target, new MwColor(background.R, background.G, background.B, 1f), Seconds, _phases);
-        _animatedIcon?.AfterRender(commands, _frames);
+        _animatedIcon?.AfterRender(commands);
         _phases.Lap(HostFramePhases.Phase.Canvas, ref _drawLap);
         if (swapchain is not null)
             using (commands.Scope("blit to window"))

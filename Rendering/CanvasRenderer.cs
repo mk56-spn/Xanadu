@@ -125,6 +125,16 @@ internal sealed class CanvasRenderer : IDisposable
     /// <summary>Waits on the GPU until at most <paramref name="most"/> submitted frames are unfinished.</summary>
     public void HoldFramesInFlight(int most) => _finished.Wait(most);
 
+    /// <summary>The frame <see cref="Render"/> last drew: the one whose fence the host hands to <see cref="Submitted"/>.</summary>
+    public long FrameNumber => _frame.Number;
+
+    /// <summary>The newest frame the GPU has finished, so anything it copied out can be read; 0 before any.</summary>
+    public long NewestFinished()
+    {
+        _finished.Poll();
+        return _finished.Newest;
+    }
+
     /// <summary>Screen copies in the last frame.</summary>
     public int LastCopyCount => _draw.CopyCount;
 
