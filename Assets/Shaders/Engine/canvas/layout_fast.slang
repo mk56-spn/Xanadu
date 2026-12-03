@@ -4,7 +4,7 @@
 //   load      a thread a row: every input at once (readRow); the parents, child order, levels and tree pointers.
 //   fetch     a thread a child (a place in childOrder, its parent named by childEntries): issues the reads its own
 //             placing needs (position, flex, anchor, list, its parent's scroll), which land while the fit runs.
-//   fit       deepest level first, a warp a parent that fits its content, any number of children.
+//   fit       every row that fits its content, by tree contraction (fit.slang): a few rounds however deep the tree.
 //   measure   a thread a child: what its parent's stack gives it that its parent's size can't change (its room along
 //             the stack, its grow), and a segmented scan of those over each parent's children: the room and grow
 //             before each child, and every parent's sums.
@@ -31,7 +31,7 @@ static const uint FastWaves = FastWalkers / 32;
 /// sLevelParents[].y: the parent is walked by a warp (walkParent), not placed by its children.
 static const uint Walked = 1u << 31;
 
-// Groupshared: 30,148 bytes, inside the 32 KB every card we run on gives a workgroup.
+// Groupshared: 31,176 bytes (with fit.slang's), inside the 32 KB every card we run on gives a workgroup.
 groupshared float2 sAsked[FastRows];                    // 4,096 (asked; once settled, its world's origin)
 groupshared float4 sBox[FastRows];                      // 8,192 (given box; once settled, its laid box)
 groupshared uint sFlags[FastRows];                      // 2,048 (Flag*, see layout.slang)
@@ -42,7 +42,7 @@ groupshared float4 sParentContainer[FastParents];       // 4,096
 groupshared float2 sParentSums[FastParents];            // 2,048 (room + spacing, grow, over its children)
 groupshared uint sParentCounts[FastParents];            // 1,024 (children taking room | listed << 10 | capped << 20)
 groupshared float4 sTree[MostTrees];                    // 1,024 (pointer xy, first row)
-groupshared float4 sLevelWorld[2 * FastLevelWidth * 3]; // 4,224 (the parents' worlds, ping-ponged by level)
+groupshared uint4 sLevelWorld[2 * FastLevelWidth * 3];  // 4,224 (the parents' worlds, ping-ponged by level; the fit's)
 groupshared float2 sScanTail[FastWaves];                //   128
 groupshared uint sScanBegun[FastWaves];                 //    64
 groupshared uint sWalkedLevels;                         //     4
@@ -67,17 +67,17 @@ Container unpackSContainer(float4 packed)
 void storeSLevelWorld(uint layer, uint localIdx, World w)
 {
     uint b = (layer * FastLevelWidth + localIdx) * 3;
-    sLevelWorld[b + 0] = w.place.basis;
-    sLevelWorld[b + 1] = float4(w.place.origin, w.fade, asfloat(w.inner.state));
-    sLevelWorld[b + 2] = w.inner.rect;
+    sLevelWorld[b + 0] = asuint(w.place.basis);
+    sLevelWorld[b + 1] = uint4(asuint(w.place.origin), asuint(w.fade), w.inner.state);
+    sLevelWorld[b + 2] = asuint(w.inner.rect);
 }
 
 World loadSLevelWorld(uint layer, uint localIdx)
 {
     uint b = (layer * FastLevelWidth + localIdx) * 3;
-    float4 w0 = sLevelWorld[b + 0];
-    float4 w1 = sLevelWorld[b + 1];
-    float4 w2 = sLevelWorld[b + 2];
+    float4 w0 = asfloat(sLevelWorld[b + 0]);
+    float4 w1 = asfloat(sLevelWorld[b + 1]);
+    float4 w2 = asfloat(sLevelWorld[b + 2]);
     World w;
     w.place.basis = w0;
     w.place.origin = w1.xy;
@@ -392,9 +392,14 @@ void layOutFast(uint thread)
     {
         chunkCount[0] = 0;
         sWalkedLevels = 0;
+        sFitLeft = 0;
     }
     if (thread < FastParents)
+    {
         sParentCounts[thread] = 0;
+        sFitState[thread] = 0;
+        sLevelWorld[thread] = uint4(0, 0, 0, 0);
+    }
     uint mark = thread < rowCount ? childEntries[thread] : 0;
 
     if (thread < rowCount)
@@ -479,67 +484,100 @@ void layOutFast(uint thread)
     float2 topPosition = isTop ? positions[topRow] : float2(0, 0);
     Pose topPose = isTop ? readPose(topRow, sFlags[topRow]) : (Pose)0;
 
-    // ---- Fit: deepest level first, a warp a parent that fits its content, skipping levels with none.
-    for (uint level = rowLevels; level-- > 0;)
+    // ---- Fit (fit.slang): this thread works its child's row if it fits its content; a child taking room in a
+    // parent that fits adds itself in once its size is known.
+    uint fitAt = (cf >> 16) & 0x3F;
+    bool node = child && fitAt != 0 && (cf & FlagFits) != 0;
+    uint own = node ? sLevelStarts[myLevel + 1] + fitAt - 1 : 0;
+    bool feeds = child && (pf & FlagFits) != 0 && (cf & FlagIgnores) == 0;
+    if (fitLevelsMask != 0)
     {
-        if ((fitLevelsMask & (1u << level)) == 0)
-            continue;
-        uint endAt = sLevelStarts[level + 1];
-        for (uint at = sLevelStarts[level] + warp; at < endAt; at += warps)
-        {
-            uint2 p = sLevelParents[at];
-            uint row = p.x & 0xFFFF;
-            uint rf = sFlags[row];
-            if ((rf & FlagFits) == 0)
-                continue;
-
-            Container container = unpackSContainer(sParentContainer[at]);
-            uint first = p.x >> 16;
-            uint orderStart = p.y & 0xFFFF;
-            uint childCount = (p.y >> 16) & 0x3FF;
-            bool fitAlong = container.isHorizontal() ? container.fitsWidth() : container.fitsHeight();
-            bool fitAcross = container.isHorizontal() ? container.fitsHeight() : container.fitsWidth();
-
-            float along = 0.0, across = 0.0;
-            uint count = 0;
-            for (uint base = 0; base < childCount; base += waveSize)
-            {
-                uint k = base + lane;
-                bool active = k < childCount;
-                uint kid = active ? first + readSChildOrder(orderStart + k) : 0;
-                uint kf = active ? sFlags[kid] : 0;
-                bool takes = active && (kf & FlagIgnores) == 0;
-                float2 room = takes ? sAsked[kid] : float2(0, 0);
-                if (takes && (kf & FlagHasDropdown) != 0)
-                    room = roomFor(dropdownLists[kid], room, container);
-                if (childCount == 1)
-                {
-                    along = container.along(room);
-                    across = container.across(room);
-                    count = takes ? 1 : 0;
-                    continue;
-                }
-                if (fitAlong)
-                {
-                    along += WaveActiveSum(takes ? container.along(room) : 0.0);
-                    count += WaveActiveCountBits(takes);
-                }
-                if (fitAcross)
-                    across = max(across, WaveActiveMax(takes ? container.across(room) : 0.0));
-            }
-            if (lane != 0)
-                continue;
-            if (count > 1)
-                along += container.spacing * (count - 1);
-
-            float2 size = fitted(container, sAsked[row], container.size(along, across));
-            if ((rf & FlagFlexClamped) != 0)
-                size = flexes[row].clamp(size);
-            else if ((rf & FlagHasFlex) != 0)
-                size = max(size, float2(0, 0));
-            sAsked[row] = size;
-        }
+        uint waited = 1 + ((own + 1) << FitOnShift);
+        if (feeds && node)
+            InterlockedAdd(sFitState[entry], waited);
+        else if (feeds)
+            fitPush(entry, sAsked[cRow], list, 0);
         GroupMemoryBarrierWithGroupSync();
+
+        for (uint step = 0; step <= FastLevels; step++)
+        {
+            // Settle with every child known; with one left, wait on it.
+            uint state = node ? sFitState[own] : FitDone;
+            bool settled = false;
+            float2 fit = float2(0, 0);
+            if ((state & FitDone) == 0)
+            {
+                uint waiting = state & FitWaiting;
+                if (waiting == 0)
+                {
+                    fit = fitSettle(own, cRow, cf);
+                    sAsked[cRow] = fit;
+                    state |= FitDone;
+                    sFitState[own] = state;
+                    settled = true;
+                }
+                else
+                {
+                    if (waiting == 1 && (state & FitHasFn) == 0)
+                    {
+                        uint on = ((state >> FitOnShift) & FitOnMask) - 1;
+                        float3 fx, fy;
+                        fitWaitOn(own, cRow, cf, sLevelParents[on].x & 0xFFFF, fx, fy);
+                        storeFitFn(own, fx, fy);
+                        state = 1 | FitHasFn | (on << FitOnShift);
+                        sFitState[own] = state;
+                    }
+                    InterlockedAdd(sFitLeft, 1);
+                }
+            }
+            GroupMemoryBarrierWithGroupSync();
+            if (sFitLeft == 0)
+                break;
+
+            // Jump: the row waited on is known (apply), or waits on one itself (compose).
+            bool jumped = false;
+            float3 jx = float3(0, 0, 0), jy = float3(0, 0, 0);
+            uint jumpOn = 0;
+            if ((state & (FitDone | FitHasFn)) == FitHasFn)
+            {
+                uint on = (state >> FitOnShift) & FitOnMask;
+                uint onState = sFitState[on];
+                float3 fx, fy;
+                loadFitFn(own, fx, fy);
+                if ((onState & FitDone) != 0)
+                {
+                    float2 known = sAsked[sLevelParents[on].x & 0xFFFF];
+                    fit = float2(fitApply(fx, known.x), fitApply(fy, known.y));
+                    settled = true;
+                    state |= FitDone;
+                }
+                else if ((onState & FitHasFn) != 0)
+                {
+                    float3 ix, iy;
+                    loadFitFn(on, ix, iy);
+                    jx = fitCompose(fx, ix);
+                    jy = fitCompose(fy, iy);
+                    jumpOn = (onState >> FitOnShift) & FitOnMask;
+                    jumped = true;
+                }
+            }
+            GroupMemoryBarrierWithGroupSync();
+            if (thread == 0)
+                sFitLeft = 0;
+            if (jumped)
+            {
+                storeFitFn(own, jx, jy);
+                sFitState[own] = (state & ~(FitOnMask << FitOnShift)) | (jumpOn << FitOnShift);
+            }
+            if (settled)
+            {
+                sAsked[cRow] = fit;
+                sFitState[own] = state;
+                if (feeds && (sFitState[entry] & FitHasFn) == 0)
+                    fitPush(entry, fit, list, waited);
+            }
+            GroupMemoryBarrierWithGroupSync();
+        }
     }
 
     // ---- Measure: what this child's parent's stack gives it before the parent's size is known.
