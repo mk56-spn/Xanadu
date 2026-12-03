@@ -1,8 +1,8 @@
 // Layout, world placement and hit-testing (Docs/render-graph.md "Layout on the GPU"): what both paths share, and the
 // general path. graph.slang picks one each frame:
 //
-//   layOutFast   (layout_fast.slang) rowCount <= 512, parentCount <= 256, rowLevels < 31, maxLevelParents <= 44, no
-//                grids: one workgroup lays out, places and hit-tests every tree in groupshared memory.
+//   layOutFast   (layout_fast.slang) rowCount <= 512, parentCount <= 255, rowLevels < 31, no grids: one workgroup
+//                lays out, places and hit-tests every tree in groupshared memory.
 //   prepLarge, layOutLarge, hitLarge (below): anything bigger, or with grids.
 //
 // Writes `laidBoxes`, `laidPositions` (rows.slang), `worlds`, `hits` and `pointerIns`.
@@ -94,7 +94,7 @@ List<Asked> asked;
 /// A row with children, as layout walks it: where its children are, and its container packed (packContainer).
 struct LevelParent
 {
-    uint4 range;        // row, first row of its tree, orderStart, childCount | (index in its level + 1) << 20
+    uint4 range;        // row, first row of its tree, orderStart, childCount (0 for a top row)
     float4 container;   // padding, spacing, skew, flags | main << 8 | cross << 10 (as uint bits)
 };
 
@@ -167,7 +167,7 @@ float crossOffset(Container stack, Rectangle box, float childAcross)
 // ---- What a row's own inputs say, packed (both paths) ------------------------------------------------------------
 
 /// A row's flags: what its own inputs say, packed so a walk tests a bit instead of reading the list. The fast path
-/// keeps its index in its level's parents plus one in [16..21]; [24..31] is its tree.
+/// keeps its levelParents entry plus one in [16..23]; [24..31] is its tree.
 static const uint FlagIgnores       = 1 << 0;
 static const uint FlagHasDropdown   = 1 << 1;
 static const uint FlagHasFlex       = 1 << 2;
@@ -251,7 +251,7 @@ RowIn readRow(uint r)
 }
 
 // ===================================================================================================================
-// General fused path: trees > 512 rows, > 256 parents, > 44 parents/level, or grids.
+// General fused path: trees > 512 rows, > 255 parents, > 30 levels, or grids.
 //   prepLarge   [Pass(over: rowCount)] across all SMs: computes asked[r] and packed rowFlags[r].
 //   layOutLarge [Pass(512, groups: 1)] 16 warps: flag-gated bottom-up fit + fused top-down arrange/compose/place
 //               (skips turns/opacities/poses/tweens/clips/flexes/anchors/scrolls/dropdowns unless flagged).

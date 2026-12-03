@@ -6,7 +6,7 @@
 // child waits on one of its own, the parent composes the two and waits on that one instead, so a chain of single
 // waits halves each round where the levels took one each. Lab/layout_sizing measures it against the other ways.
 //
-// Nothing else uses sLevelWorld or sParentSums while the fit runs, so they hold the sums and then the functions.
+// Nothing else uses sKept while the fit runs, so each entry's first two hold its sums and then its function.
 
 static const float FitScale = 1024;
 static const float Unbounded = 1e30;
@@ -23,15 +23,15 @@ groupshared uint sFitLeft;                   //     4
 
 void storeFitFn(uint e, float3 x, float3 y)
 {
-    sLevelWorld[e] = asuint(float4(x, y.x));
-    sParentSums[e] = y.yz;
+    sKept[e * 3] = asuint(float4(x, y.x));
+    sKept[e * 3 + 1].xy = asuint(y.yz);
 }
 
 void loadFitFn(uint e, out float3 x, out float3 y)
 {
-    float4 a = asfloat(sLevelWorld[e]);
+    float4 a = asfloat(sKept[e * 3]);
     x = a.xyz;
-    y = float3(a.w, sParentSums[e]);
+    y = float3(a.w, asfloat(sKept[e * 3 + 1].xy));
 }
 
 float fitApply(float3 f, float v) { return max(f.x, min(f.y, v + f.z)); }
@@ -49,36 +49,37 @@ void fitPush(uint parent, float2 size, float2 list, uint waited)
 {
     Container stack = unpackSContainer(sParentContainer[parent]);
     float2 room = roomFor(list, size, stack);
-    InterlockedAdd(sLevelWorld[parent].x, asuint(int(round(stack.along(room) * FitScale))));
-    InterlockedMax(sLevelWorld[parent].y, uint(round(max(stack.across(room), 0) * FitScale)));
-    InterlockedAdd(sLevelWorld[parent].z, 1);
+    InterlockedAdd(sKept[parent * 3].x, asuint(int(round(stack.along(room) * FitScale))));
+    InterlockedMax(sKept[parent * 3].y, uint(round(max(stack.across(room), 0) * FitScale)));
+    InterlockedAdd(sKept[parent * 3].z, 1);
     if (waited != 0)
         InterlockedAdd(sFitState[parent], 0u - waited);
 }
 
-float2 heldByFlex(float2 size, uint row, uint rf)
+/// `flex` is the row's own, read ahead (anything when it has none).
+float2 heldByFlex(float2 size, uint rf, Flex flex)
 {
     if ((rf & FlagFlexClamped) != 0)
-        return flexes[row].clamp(size);
+        return flex.clamp(size);
     if ((rf & FlagHasFlex) != 0)
         return max(size, float2(0, 0));
     return size;
 }
 
 /// A fitting row's size once every child has added itself in.
-float2 fitSettle(uint e, uint row, uint rf)
+float2 fitSettle(uint e, uint row, uint rf, Flex flex)
 {
     Container c = unpackSContainer(sParentContainer[e]);
-    uint4 sums = sLevelWorld[e];
+    uint4 sums = sKept[e * 3];
     float along = asint(sums.x) / FitScale + (sums.z > 1 ? c.spacing * (sums.z - 1) : 0);
-    return heldByFlex(fitted(c, sAsked[row], c.size(along, sums.y / FitScale)), row, rf);
+    return heldByFlex(fitted(c, sAsked[row], c.size(along, sums.y / FitScale)), rf, flex);
 }
 
 /// A fitting row's size as a function of its one child left (row `kid`), from the rest's sums: (low, high, shift) a side.
-void fitWaitOn(uint e, uint row, uint rf, uint kid, out float3 fx, out float3 fy)
+void fitWaitOn(uint e, uint row, uint rf, Flex flex, uint kid, out float3 fx, out float3 fy)
 {
     Container c = unpackSContainer(sParentContainer[e]);
-    uint4 sums = sLevelWorld[e];
+    uint4 sums = sKept[e * 3];
     float pad2 = c.padding * 2;
     float others = asint(sums.x) / FitScale + c.spacing * sums.z;
     float most = sums.y / FitScale;
@@ -110,7 +111,6 @@ void fitWaitOn(uint e, uint row, uint rf, uint kid, out float3 fx, out float3 fy
     float2 high = float2(Unbounded, Unbounded);
     if ((rf & FlagFlexClamped) != 0)
     {
-        Flex flex = flexes[row];
         high = select(flex.max > 0, flex.max, high);
         low = max(flex.min, min(high, low));
     }

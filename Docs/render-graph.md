@@ -540,36 +540,56 @@ work is ECS systems over component columns, one list per component, rather than 
 
 ### Layout on the GPU
 
-`layout.slang` holds what both paths share (reading a row, fitting, placing in a stack or grid, settling a world).
-The host keeps every parent's children as one range (`childOrder`), the parents per level with their container packed
+`layout.slang` holds what both paths share (reading a row, fitting, placing in a stack or grid, settling a world). The
+host keeps every parent's children as one range (`childOrder`), the parents per level with their container packed
 beside them (`levelParents`, `levelStarts`), and for each child the parent entry and level it hangs under
-(`childEntries`; `Rendering/Kept/LevelParents.cs`). `graph.slang` picks the path:
+(`childEntries`; `Rendering/Kept/LevelParents.cs`). Everything worked out from those happens on the GPU. `graph.slang`
+picks the path:
 
-- **Fast** (`layout_fast.slang`; up to 512 rows, 256 parents, 30 levels, 44 parents a level, no grids): one workgroup,
-  everything in groupshared memory, **a thread a child**. Load every row at once; fit bottom up, a warp a parent; then
-  each child measures what its parent's size can't change (its room along the stack and its grow), and a segmented
-  wave scan over each parent's children gives the room and grow before it and each parent's sums. Placing is then one
-  step a child, top down a level per barrier: `before = start + room before + each * grow before`. A parent whose shares
-  aren't linear in its size (a grow cap, or lists beside growing children) is walked by a warp instead (`walkParent`).
-  Each child keeps its laid box, place and world in registers and writes them, its `pointerIns` and its hit at the end.
+- **Fast** (`layout_fast.slang`; up to 512 rows, 255 parents, 30 levels, no grids): one workgroup, everything in
+  groupshared memory, **a thread a child**. Load every row at once (`readRow`), then each parent tags its row's flags
+  with its entry so a child finds its own without searching; fit by tree contraction (`fit.slang`: a few rounds however deep the
+  tree); then each child measures what its parent's size can't change (its room along the stack and its grow), and a
+  segmented wave scan over each parent's children gives the room and grow before it and each parent's sums. Placing is
+  then one step a child, top down a level per barrier: `before = start + room before + each * grow before`. A parent
+  whose shares aren't linear in its size (a grow cap, or lists beside growing children) is walked by a warp instead
+  (`walkParent`); a frame without one takes a level loop with no walk in it. Each child keeps its laid box, place and world in registers and writes them, its `pointerIns` and its
+  hit at the end.
 - **Large** (more, or grids): `prepLarge` (all SMs) reads rows and packs flags, `layOutLarge` walks the levels a thread
   a parent, `hitLarge` (all SMs) tests the pointer.
 
-**What decides a walk's cost** (xanadu.cycles laps and `XANADU_GPU_TIMES`, 2026-12). A level waits on the one before
-it, so the chain of waits is the pass, not the width:
+**What decides a walk's cost** (xanadu.cycles laps, `XANADU_GPU_TIMES` and `XANADU_GPU_STATS`, RTX 4060 laptop,
+2026-12). A level waits on the one before it, so the chain of waits is the pass, not the width:
 
-- A load that misses the cache costs about 475 cycles and one that doesn't about 135, so every input is read at once
-  up front (`readRow`), and each child issues its own reads before the fit so they land while it runs.
+- **A dispatch costs about 7.5k cycles** before it does anything, and one more dispatch after the layout (even an
+  indirect one sized to nothing) cost the canvas about 20k, so the fast path decides everything inside its one pass.
+- **Each barrier-separated phase costs 500 to 650 cycles** of dependent groupshared reads and maths. Taking barriers
+  out saved nothing; making the chain shorter does.
+- **The load is bytes and latency.** A list's first read costs about 760 cycles (its address from the constant buffer,
+  then the data), later ones 100 to 280; a load that misses the cache about 475. So every input is read at once up
+  front, and each child issues its own reads before the fit so they land while it runs.
 - **A barrier waits for the thread's outstanding writes** to global memory (about 1k cycles a barrier when they are
   there), so nothing is written out between the load and the end.
 - **Loads behind a branch serialise** through buffer pointers: the driver won't hoist them, so read unconditionally and
   select.
 - **Wave reductions are dear** (`WaveActiveSum`/`Max`, about 700 cycles a fit level); a shuffle scan
   (`WaveReadLaneAt`) is cheaper.
-- At 512 threads a thread has 128 registers; past that it spills (`XANADU_GPU_STATS=1`).
+- **The driver holds the fast path to 64 registers** and spills past them, into the groupshared memory left over and
+  then local memory (`XANADU_GPU_STATS=1` shows both). The walk's code is what tips it over: without it the pass
+  doesn't spill and runs 15 to 20% faster. Moving each child's place or pose into groupshared didn't stop the spill;
+  a level loop without the walk for the frames that need none won back about 1k.
 
-The fast path took song select's layout from about 140k cycles a frame to 30k, the editor from 45k to 37k and the
-showcase from 57k to 43k. The fit is most of what's left.
+Layout in k cycles a frame (mean pass time, `XANADU_GPU_TIMES=1`):
+
+| Scene | Before (2026-12-02) | Now |
+|---|---|---|
+| Song select | 25.2 | 21.0 |
+| Shader tool | 42.2 | 35.2 |
+| Editor | 32.8 | 27.5 |
+| Showcase | 36.6 | 31.3 |
+
+Earlier still, the first fast path had taken song select from about 140k to 30k. Most of what's left is base cost: the
+dispatch, and a chain of phases each waiting on the last.
 
 - **Asked and laid are two things.** `Rectangle` and `Position` are what the UI asks for, layout's inputs, never
   overwritten. `Laid` (box and place in its parent) is where layout put it. `compose`, `place`, `resolve` and the hit

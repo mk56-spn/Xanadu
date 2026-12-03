@@ -119,9 +119,9 @@ List<uint2> chunks;
 [Default(0)] uniform uint rowCount;
 /// The most levels any drawn tree has: the rounds a system running down the trees takes.
 [Default(0)] uniform uint rowLevels;
-/// Total entries in levelParents (all parents plus top rows), widest level, and grids.
+/// Total entries in levelParents (all parents plus top rows).
 [Default(0)] uniform uint parentCount;
-[Default(0)] uniform uint maxLevelParents;
+/// 1 when a tree has a grid: the large path.
 [Default(0)] uniform uint hasGrids;
 /// Bitmask of levels (0..30) containing at least one auto-sizing container.
 [Default(0)] uniform uint fitLevelsMask;

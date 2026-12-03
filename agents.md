@@ -131,6 +131,14 @@ for a relationship to another entity.
 
 Working examples of the slice this project uses: `Docs/ecs/README.md`.
 
+### The GPU is the sandbox
+
+User-made content runs only on the GPU, which is its sandbox, so CPU code stays
+generic: it moves data, sizes lists and dispatches passes. It never works out
+what a GPU pass can, such as a row's layout inputs or which version of a pass a
+frame needs. Make a GPU pass faster on the GPU, never by moving its work to the
+CPU.
+
 ## Files
 
 - **Serialisation** holds the game's file formats: bytes in, bytes out, no paths

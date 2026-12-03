@@ -164,9 +164,9 @@ void layTree(uint i)
     pieces[0] = piece;
 
     // Level 0: the panel with its four; level 1: the header with its three; level 2: none; then the top rows.
-    levelParents[0].range = uint4(0, 0, 0, 4 | (1 << 20));
+    levelParents[0].range = uint4(0, 0, 0, 4);
     levelParents[0].container = packContainer(stacked(0, AlignStart, AlignCenter, 16, 12));
-    levelParents[1].range = uint4(1, 0, 4, 3 | (1 << 20));
+    levelParents[1].range = uint4(1, 0, 4, 3);
     levelParents[1].container = packContainer(stacked(Horizontal, AlignCenter, AlignCenter, 8, 10));
     levelParents[2].range = uint4(0, 0, 0, 0);
     levelParents[2].container = float4(0);
@@ -198,7 +198,6 @@ void smallTree()
     rowCount = 8;
     rowLevels = 3;
     parentCount = 3;
-    maxLevelParents = 1;
     treeCount = 1;
     resolveCount = 8;
     chunkBound = 8;

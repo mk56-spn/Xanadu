@@ -34,14 +34,12 @@ internal sealed class LevelParents
         _starts.Clear();
         CollectionsMarshal.SetCount(_childEntries, (int)Math.Max(rows, 1));
         CollectionsMarshal.AsSpan(_childEntries).Clear();
-        uint maxLevelParents = 0, fitLevelsMask = 0;
+        uint fitLevelsMask = 0;
         bool hasGrids = false;
         for (int level = 0; level < levels; level++)
         {
-            int levelStart = _parents.Count;
-            _starts.Add((uint)levelStart);
-            Gather gather = trees.Each(new Gather(level, levelStart, frame, _parents, _childEntries));
-            maxLevelParents = Math.Max(maxLevelParents, (uint)(_parents.Count - levelStart));
+            _starts.Add((uint)_parents.Count);
+            Gather gather = trees.Each(new Gather(level, frame, _parents, _childEntries));
             hasGrids |= gather.HasGrids;
             if (gather.HasFits && level < 32)
                 fitLevelsMask |= 1u << level;
@@ -58,7 +56,6 @@ internal sealed class LevelParents
         Set(lists, "levelStarts", CollectionsMarshal.AsSpan(_starts));
         Set(lists, "childEntries", CollectionsMarshal.AsSpan(_childEntries));
         canvasStack.Set("parentCount", count);
-        canvasStack.Set("maxLevelParents", (int)maxLevelParents);
         canvasStack.Set("hasGrids", hasGrids ? 1 : 0);
         canvasStack.Set("fitLevelsMask", (int)fitLevelsMask);
     }
@@ -81,7 +78,7 @@ internal sealed class LevelParents
         }
     }
 
-    private struct Gather(int level, int levelStart, long frame, List<ParentEntry> into, List<uint> childEntries) : IEach<ResidentGpu>
+    private struct Gather(int level, long frame, List<ParentEntry> into, List<uint> childEntries) : IEach<ResidentGpu>
     {
         public bool HasGrids;
         public bool HasFits;
@@ -101,7 +98,6 @@ internal sealed class LevelParents
                     HasGrids = true;
                 if (!HasFits && (flags & ResidentContainer.IsContainer) != 0 && (flags & (ResidentContainer.AutoWidth | ResidentContainer.AutoHeight)) != 0)
                     HasFits = true;
-                uint localIdx = (uint)(into.Count - levelStart);
                 uint orderStart = first + rows.ChildStarts[slot];
                 uint mark = (uint)(into.Count + 1) | ((uint)level << 16);
                 Span<uint> places = CollectionsMarshal.AsSpan(childEntries);
@@ -112,7 +108,7 @@ internal sealed class LevelParents
                     Row = first + (uint)slot,
                     First = first,
                     OrderStart = orderStart,
-                    Count = count | ((localIdx + 1) << 20),
+                    Count = count,
                     Padding = container.Padding,
                     Spacing = container.Spacing,
                     Skew = container.Skew,
