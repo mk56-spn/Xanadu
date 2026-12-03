@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.RegularExpressions;
@@ -65,6 +66,10 @@ public sealed partial class SlangLibraryDeclarations
             _names[name] = places = [];
         places.Add((scope, place));
     }
+
+    /// <summary>Every public name the library declares, and where (a module under its own name too).</summary>
+    public IEnumerable<(string Name, LibraryPlace Place)> All =>
+        _names.SelectMany(pair => pair.Value.Select(place => (pair.Key, place.Place)));
 
     /// <summary>
     /// Where the name at a column of a line is declared, or null when the library doesn't declare it.

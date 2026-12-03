@@ -28,6 +28,7 @@ using Xanadu.Tools.Shaders;
 // dotnet run --project Tools/Shaders -- --zoom=Z[,x,y]     -> the preview starts zoomed Z times about its middle, panned x, y stage pixels
 // dotnet run --project Tools/Shaders -- --find=<text>[ --replace=<text>] -> starts with the find bar open on that text
 // dotnet run --project Tools/Shaders -- --find=<text> --carets -> starts with every match of that text selected, a caret at each
+// dotnet run --project Tools/Shaders -- --search=<kind>[:<query>] -> starts with a search up: files, names, text, line, actions, everything
 string? shot = null, open = null;
 bool graph = false;
 int frame = 60;
@@ -113,6 +114,11 @@ foreach (string arg in args)
         Xanadu.Host.Tools.ShaderEditing.FindBar.StartQuery = arg["--find=".Length..];
     else if (arg.StartsWith("--replace=", StringComparison.Ordinal))
         Xanadu.Host.Tools.ShaderEditing.FindBar.StartReplace = arg["--replace=".Length..];
+    else if (arg.StartsWith("--search=", StringComparison.Ordinal))
+    {
+        string[] search = arg["--search=".Length..].Split(':', 2);
+        Xanadu.Tools.Shaders.ShaderSearch.Start = (search[0], search.Length > 1 ? search[1] : "");
+    }
     else if (arg == "--carets")
         Xanadu.Host.Tools.ShaderEditing.FindBar.StartCarets = true;
     else if (arg == "--usages")

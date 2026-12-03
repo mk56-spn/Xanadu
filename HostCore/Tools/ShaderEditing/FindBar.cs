@@ -163,9 +163,9 @@ internal sealed class FindBar : IDisposable
         bool ctrl = keys.IsDown(KeyCode.LeftControl) || keys.IsDown(KeyCode.RightControl);
         bool shift = keys.IsDown(KeyCode.LeftShift) || keys.IsDown(KeyCode.RightShift);
         bool alt = keys.IsDown(KeyCode.LeftAlt) || keys.IsDown(KeyCode.RightAlt);
-        if (ctrl && !alt && keys.IsPressed(KeyCode.F))
+        if (ctrl && !alt && !shift && keys.IsPressed(KeyCode.F))
             Show(replace: false);
-        else if (ctrl && !alt && keys.IsPressed(KeyCode.R))
+        else if (ctrl && !alt && !shift && keys.IsPressed(KeyCode.R))
             Show(replace: true);
         if (!Open)
             return;

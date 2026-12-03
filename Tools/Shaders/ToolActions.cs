@@ -1,0 +1,41 @@
+using System.Collections.Generic;
+using Xanadu.Host.Tools.ShaderEditing;
+
+namespace Xanadu.Tools.Shaders;
+
+/// <summary>The tool's buttons as the action palette lists them (Ctrl+Shift+A): what each does, by name.</summary>
+internal static class ToolActions
+{
+    private static readonly (ToolCommand Command, string Name, string Keys)[] Named =
+    [
+        (ToolCommand.Save, "Save stack", "Ctrl+S"),
+        (ToolCommand.Revert, "Revert stack to saved", ""),
+        (ToolCommand.Browse, "Browse all shaders", ""),
+        (ToolCommand.Code, "Show code", ""),
+        (ToolCommand.Graph, "Show render graph", ""),
+        (ToolCommand.Spirv, "Show SPIR-V", ""),
+        (ToolCommand.Triangles, "Toggle triangles overlay", ""),
+        (ToolCommand.Uv, "Toggle UV overlay", ""),
+        (ToolCommand.Pause, "Pause or play", ""),
+        (ToolCommand.Step, "Step one frame", ""),
+        (ToolCommand.RunFast, "Run 10 seconds", ""),
+        (ToolCommand.Reset, "Reset the run", ""),
+        (ToolCommand.NodeBack, "Run to the node before", ""),
+        (ToolCommand.NodeOn, "Run to the node after", ""),
+        (ToolCommand.Fixture, "Next fixture", ""),
+        (ToolCommand.Explorer, "Show explorer", ""),
+        (ToolCommand.Resources, "Show resources", ""),
+        (ToolCommand.Data, "Toggle data dock", ""),
+        (ToolCommand.Perf, "Toggle perf dock", ""),
+        (ToolCommand.Output, "Toggle output dock", ""),
+    ];
+
+    /// <summary>Every button's action, done by <paramref name="press"/> as if the button were pressed.</summary>
+    public static IReadOnlyList<PickItem> All(Action<ToolCommand> press)
+    {
+        var items = new List<PickItem>(Named.Length);
+        foreach ((ToolCommand command, string name, string keys) in Named)
+            items.Add(new PickItem(name, keys, "action", () => press(command)));
+        return items;
+    }
+}

@@ -116,7 +116,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         MakeFiles(files);
         _groups = new EditorGroups(this, entities, groupsRow.Cross(StackCrossAlignment.Stretch), parent, hints, SlangColours.FromLibrary(library), slots.Files);
         _groups.Start(_files.Find(file => file.File == FirstOpen(files).Name) ?? _files[0]);
-        _view = preview(Expandable(Child(parent), entities));
+        _view = preview(Expandable(CanvasChildren.Child(parent), entities));
         _view.Place(_preview);
         _timeline = _column.Make(entities, parent, _view.TakesClock);
         _timeline.Jump += (line, column) =>
@@ -188,16 +188,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
             : ShaderStack.Compose(_stack, [.. _files.Select(file => new StackFile(file.File!, file == Main ? text : file.Buffer.Text))]);
 
     /// <summary>Changes with every edit of the shader's text, and every file added, renamed or removed.</summary>
-    public int Version
-    {
-        get
-        {
-            int version = _structure;
-            foreach (Tab file in _files)
-                version = unchecked(version * 31 + file.Buffer.Version);
-            return version;
-        }
-    }
+    public int Version => _files.Aggregate(_structure, (version, file) => unchecked(version * 31 + file.Buffer.Version));
 
     /// <summary>Ctrl+S in the code. Without a handler the key does nothing.</summary>
     public event Action? SaveRequested;
@@ -228,12 +219,24 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     /// <summary>Puts the code back in its box and focused, after a press elsewhere took its focus.</summary>
     public void Focus() => Focused.Focus();
 
-    private static Handle Child(Handle parent)
+    /// <summary>Opens the find bar (with the replace row) over the view with the keys.</summary>
+    public void Find(bool replace) => Focused.Find.Show(replace);
+
+    /// <summary>Goes to a place (from 0) in the stack's file <paramref name="file"/> (null: the text shown), or in a library module, with the keys.</summary>
+    public void GoTo(string? file, int line, int column, LibraryPlace? module = null)
     {
-        Handle item = CanvasServer.Current.CreateItem();
-        CanvasServer.Current.SetParent(item, parent);
-        return item;
+        RecordJump();
+        if (module is { } place)
+            Focused.Open(place);
+        else if (file is not null && _files.Find(tab => tab.File == file) is { } tab)
+            OpenFile(tab);
+        if (module is null)
+            Focused.Place(line, column);
+        Focus();
     }
+
+    /// <summary>The text shown in the view with the keys.</summary>
+    public TextBuffer ShownBuffer => Focused.Shown.Buffer;
 
     /// <summary>Space between the clips and the column under them, and round the values.</summary>
     private const float UnderGap = 8, TuningPad = 12;

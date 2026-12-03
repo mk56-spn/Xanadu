@@ -31,8 +31,8 @@ internal sealed class TimelineColumn(UiNode side) : IDisposable
     /// <summary>Makes the timeline and the lanes, their items under <paramref name="parent"/>.</summary>
     public ClipTimeline Make(EntityStore entities, Handle parent, bool scrubs)
     {
-        Clips = new ClipTimeline(entities, HostPlatform.NewCanvas(), Child(parent)) { Scrubs = scrubs };
-        _motion = new ProbeLanes(HostPlatform.NewCanvas(), Child(parent), Child(parent));
+        Clips = new ClipTimeline(entities, HostPlatform.NewCanvas(), CanvasChildren.Child(parent)) { Scrubs = scrubs };
+        _motion = new ProbeLanes(HostPlatform.NewCanvas(), CanvasChildren.Child(parent), CanvasChildren.Child(parent));
         return Clips;
     }
 
@@ -80,13 +80,6 @@ internal sealed class TimelineColumn(UiNode side) : IDisposable
         _motion!.Draw(Window, Clips.Clock.Seconds);
         if (Math.Abs(UiLayout.Box(_motionNode.Entity).Size.Y - _motion.Height) > 0.5f)
             _motionNode.Height(_motion.Height);
-    }
-
-    private static Handle Child(Handle parent)
-    {
-        Handle item = CanvasServer.Current.CreateItem();
-        CanvasServer.Current.SetParent(item, parent);
-        return item;
     }
 
     public void Dispose()
