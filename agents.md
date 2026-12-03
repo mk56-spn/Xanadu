@@ -241,6 +241,18 @@ plain `dotnet run`; there is no engine to install. After a fresh clone, run
 - **Tests:** `dotnet test Tests/Xanadu.Tests.csproj`, `dotnet test UI/Tests` and
   `dotnet test Slang/Tests`.
   `Docs/host.md` §7 lists the failures that are already known.
+  Tests matter, but they are slow and break the flow: run them between chunks of
+  work, not after every edit, and comb over the failures as one batch.
+
+### Stop, don't spiral
+
+- If something looks off once the code builds and the tests pass, show me the
+  shots and say what you suspect. Two attempts at chasing a visual difference on
+  your own, then stop and report.
+- Random or simulated scenes (particles, fountains, sims) never match frame for
+  frame. A shot differing from an older shot is not evidence of a bug.
+- No temporary debug probes patched into assets in a loop: if one probe doesn't
+  settle it, report what it showed.
 - **Perf:** `./run.sh devtools autopsy game|editor|labs|animator` records a launch and
   opens the frame autopsy (`Docs/host.md` §5.10).
 
@@ -277,6 +289,13 @@ git-ignored ones.
 
 - If screenshot perms are broken, ask me about them. **Don't guess.**
 - When in doubt, ask me.
+
+## Memory
+
+Auto-memory is for handoffs only: where an unfinished task stopped, what is
+next, and anything the next session needs to resume it. Delete the note once
+the task is picked up again. Rules go in this file, plans and progress go in
+`Docs/`. Never save preferences, decisions or feedback as memory.
 
 ## See also
 
