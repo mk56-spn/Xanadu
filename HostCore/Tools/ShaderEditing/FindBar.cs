@@ -11,12 +11,12 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// <summary>
 /// Find and replace over one view's text, in a bar over the code (Rider's): Ctrl+F opens it on the selection, Ctrl+R
 /// with the replace row. Typing finds as it goes, from where the caret was; Enter or F3 steps to the next match,
-/// Shift+Enter or Shift+F3 back; Alt+C, Alt+W and Alt+X switch case, whole words and regular expressions; Esc closes
+/// Shift+Enter or Shift+F3 back; Alt+Enter selects every match, a caret at each; Alt+C, Alt+W and Alt+X switch case, whole words and regular expressions; Esc closes
 /// it and gives the code the keys. Every match is lit in the code (<see cref="TextEditor.Search"/>).
 /// </summary>
 internal sealed class FindBar : IDisposable
 {
-    private enum FindCommand { Case, Word, Regex, Previous, Next, Close, Replace, ReplaceAll }
+    private enum FindCommand { Case, Word, Regex, Previous, Next, Close, Replace, ReplaceAll, SelectAll }
 
     private readonly Entity _editor;
     private readonly TextSearch _search = new();
@@ -47,6 +47,7 @@ internal sealed class FindBar : IDisposable
                 (wordButton = Toggle("W", FindCommand.Word, "Whole words (Alt+W)")),
                 (regexButton = Toggle(".*", FindCommand.Regex, "Regular expression (Alt+X)")),
                 (count = new Label("", UiType.Small, ink: Ink.Dim, align: TextAlign.Center, fit: true, width: 96)),
+                Toggle("SELECT ALL", FindCommand.SelectAll, "Select every match, a caret at each (Alt+Enter)"),
                 Toggle("PREV", FindCommand.Previous, "Previous match (Shift+Enter, Shift+F3)"),
                 Toggle("NEXT", FindCommand.Next, "Next match (Enter, F3)"),
                 Toggle("×", FindCommand.Close, "Close (Esc)"),
@@ -73,6 +74,9 @@ internal sealed class FindBar : IDisposable
     /// <summary>Opens the first view's bar on this text (<c>--find</c>), for verification shots; <see cref="StartReplace"/> fills the replace row.</summary>
     public static string? StartQuery { get; set; }
     public static string? StartReplace { get; set; }
+
+    /// <summary>With <see cref="StartQuery"/>: every match selected at once (<c>--carets</c>).</summary>
+    public static bool StartCarets { get; set; }
 
     public bool Open => !UiLayout.IsHidden(_bar.Entity);
 
@@ -116,6 +120,8 @@ internal sealed class FindBar : IDisposable
             Show(replace: StartReplace is not null);
             Query = start;
             _with.Entity.GetComponent<TextField>().Value = StartReplace ?? "";
+            if (StartCarets)
+                SelectAll();
         }
 
         bool ours = codeKeys || queryKeys || withKeys || _queryFocused || _withFocused;
@@ -181,7 +187,9 @@ internal sealed class FindBar : IDisposable
 
         // A field lets go of the keys on Enter; the bar takes them back and steps, Rider's way.
         bool enter = keys.IsPressed(KeyCode.Return) || keys.IsPressed(KeyCode.KeypadEnter);
-        if (enter && !codeKeys && _queryFocused)
+        if (enter && alt && !codeKeys)
+            SelectAll();
+        else if (enter && !codeKeys && _queryFocused)
         {
             Do(shift ? FindCommand.Previous : FindCommand.Next);
             FocusField(_query);
@@ -205,6 +213,7 @@ internal sealed class FindBar : IDisposable
             case FindCommand.Close: Close(); break;
             case FindCommand.Replace: Replace(all: false); break;
             case FindCommand.ReplaceAll: Replace(all: true); break;
+            case FindCommand.SelectAll: SelectAll(); break;
         }
     }
 
@@ -219,6 +228,21 @@ internal sealed class FindBar : IDisposable
         _editor.GetComponent<TextEditor>().Layout.Reveal(buffer, buffer.Line);
         _origin = buffer.Selection.Start;
         _shownQuery = Query;
+    }
+
+    /// <summary>Every match selected, a caret at each, and the bar closed so typing goes to them all.</summary>
+    private void SelectAll()
+    {
+        ref TextEditor editor = ref _editor.GetComponent<TextEditor>();
+        TextBuffer buffer = editor.Buffer;
+        _search.Query = Query;
+        if (_search.Update(buffer) is not { Count: > 0 } matches)
+            return;
+        editor.Carets.Clear();
+        _search.Select(buffer, 0);
+        for (int i = 1; i < matches.Count; i++)
+            editor.Carets.Toggle(buffer, matches[i].Line, matches[i].Column + matches[i].Length, matches[i].Start);
+        Close();
     }
 
     /// <summary>Replaces the selected match (or every one) as one undo step.</summary>

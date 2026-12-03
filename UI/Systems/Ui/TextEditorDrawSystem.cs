@@ -66,7 +66,7 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
         TextSearch? search = editor.Search;
         search?.Update(buffer);
         var drawn = new TextEditorDrawn(buffer, buffer.Version, buffer.Line, buffer.Column, buffer.Anchor, layout.Scroll, layout.Area,
-            focused, caretOn, editor.OwnerVersion, item, folds.Version, search?.Version ?? -1);
+            focused, caretOn, editor.OwnerVersion, item, folds.Version, search?.Version ?? -1, editor.Carets.Version);
         if (layout.Drawn == drawn)
             return;
 
@@ -96,7 +96,13 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
                 canvas.DrawRect(item, row, CaretLine);
 
             if (buffer.HasSelection)
-                DrawSelection(item, layout, buffer, index, decor.Inlays, y);
+                DrawSelection(item, layout, buffer, buffer.Selection, index, decor.Inlays, y);
+            IReadOnlyList<TextCaret> extra = editor.Carets.Any(buffer) ? editor.Carets.Extra : [];
+            foreach (TextCaret caret in extra)
+            {
+                if (caret.HasSelection)
+                    DrawSelection(item, layout, buffer, caret.Selection, index, decor.Inlays, y);
+            }
 
             int guides = GuideLevel(buffer, index);
             for (int step = 0; step < guides; step++)
@@ -142,6 +148,12 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
             }
             if (folds.CanFold(index))
                 DrawFold(item, layout, buffer, folds, index, VisualColumn(decor.Inlays, line.Length), y);
+            foreach (TextCaret caret in extra)
+            {
+                if (caret.Line == index && caretOn)
+                    canvas.DrawRect(item, new Rect2(layout.TextLeft + VisualColumn(decor.Inlays, caret.Column) * charWidth - 1, y + 2, 2, LineHeight - 4), UiRole.Accent);
+            }
+
             if (index == buffer.Line)
             {
                 float x = layout.TextLeft + VisualColumn(decor.Inlays, buffer.Column) * charWidth;
@@ -233,9 +245,10 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
     }
 
     /// <summary>The selected part of one line; a line the selection runs past shows one more column for its line break.</summary>
-    private void DrawSelection(Handle item, TextEditorLayout layout, TextBuffer buffer, int index, List<TextInlay> inlays, float y)
+    private void DrawSelection(Handle item, TextEditorLayout layout, TextBuffer buffer,
+        ((int Line, int Column) Start, (int Line, int Column) End) selection, int index, List<TextInlay> inlays, float y)
     {
-        var (start, end) = buffer.Selection;
+        var (start, end) = selection;
         if (index < start.Line || index > end.Line)
             return;
 
