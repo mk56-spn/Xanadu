@@ -14,8 +14,7 @@
 // centre at the pixel being shaded (shading.canvas.centred), the caller moves
 // it from there, and an explicit point is only an extra overload for what the
 // library can't know (a warped position, a tile's local). New drawing code
-// becomes an IShape, as Grid and Checker in xanadu.pattern did. Docs/shaders.md
-// has the rule.
+// becomes an IShape, as Grid and Checker in xanadu.pattern did.
 //
 // Every shape carries its placement: rotate, move, scale and anchor change it
 // in place; rotated, moved, scaled and anchored give a changed copy. All of

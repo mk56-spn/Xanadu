@@ -113,8 +113,7 @@ public static partial class SlangShaders
     private static string[]? _globals;
 
     /// <summary>
-    /// Every global the library declares (<c>[Global] public StructuredBuffer&lt;T&gt; name;</c>,
-    /// Docs/shader-pipeline.md §0), in binding order: modules by path, then as declared. Every
+    /// Every global the library declares (<c>[Global] public StructuredBuffer&lt;T&gt; name;</c>), in binding order: modules by path, then as declared. Every
     /// effect stage binds them all, in this order, at <see cref="GlobalDefines"/>' places.
     /// </summary>
     public static IReadOnlyList<string> Globals

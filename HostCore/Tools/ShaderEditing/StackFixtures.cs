@@ -3,7 +3,7 @@ using Xanadu.Slang;
 namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
-/// The fixtures a hosted stack runs from in the IDE (<see cref="FixtureNodes"/>, Docs/shader-ide.md "Inputs"): those
+/// The fixtures a hosted stack runs from in the IDE (<see cref="FixtureNodes"/>): those
 /// the last good compile found, the one it ran from, and the one asked for next, which the editor's compile picks up
 /// when <see cref="Version"/> moves.
 /// </summary>

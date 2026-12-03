@@ -5,7 +5,7 @@ using Xanadu.Ui.Systems.Canvas;
 namespace Xanadu.Rendering.Passes;
 
 /// <summary>
-/// Run to pass (Docs/shader-ide.md "Compute debugging"): the nodes of a material's plan that run this frame. Without a
+/// Run to pass: the nodes of a material's plan that run this frame. Without a
 /// <see cref="CanvasMaterial.Cut"/> the plan runs whole, but for the watch's before copies, which only mean something
 /// around a cut. Cut at node k, the stack's own nodes run up to and including k and none after; the generated ones (the
 /// debug ring's clear, the watch copies) all run, so what the cut frame left is reported; and the before copies run just

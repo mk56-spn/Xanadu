@@ -42,7 +42,7 @@ public struct ColourAttribute
 {
 };
 
-/// Marks a read-only global every shader can read (Docs/shader-pipeline.md §0):
+/// Marks a read-only global every shader can read:
 ///
 ///     [Global] public StructuredBuffer<PlayFrame> playFrame;
 ///

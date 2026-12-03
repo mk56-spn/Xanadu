@@ -4,7 +4,7 @@ using Xanadu.Slang;
 namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
-/// The nodes of a stack's plan as run to pass names them (Docs/shader-ide.md "Compute debugging"), by their place in
+/// The nodes of a stack's plan as run to pass names them, by their place in
 /// the plan the renderer runs: each pass's name as the board and the RESOURCES panel give it, the item's quad as
 /// <c>shade</c>, and null for a node the IDE's lowering generated (the debug ring's clear, a watch copy), which a cut
 /// runs anyway and so is never a place to stop.

@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 namespace Xanadu.Slang;
 
 /// <summary>
-/// Watch lowering for the shader IDE (Docs/shader-ide.md "Watch and DATA"): watching a resource adds a generated copy
+/// Watch lowering for the shader IDE: watching a resource adds a generated copy
 /// pass at the end of <c>graph()</c>, leaving the stack's own code untouched and showing the copy on the GRAPH board.
 /// <list type="bullet">
 /// <item>A <c>uniform float4 xanaduWatchBuf_&lt;name&gt;;</c> watches a <c>List&lt;T&gt;</c> (windowed to
@@ -27,8 +27,7 @@ public static partial class WatchNodes
     public const string CopyPrefix = "xanaduWatchCopy_";
 
     /// <summary>
-    /// A watched list's second copy, made just before the node a run stops at (Docs/shader-ide.md "Snapshots between
-    /// nodes"): the runner leaves it out of whole frames, so it is only ever "before" a cut.
+    /// A watched list's second copy, made just before the node a run stops at: the runner leaves it out of whole frames, so it is only ever "before" a cut.
     /// </summary>
     public const string BeforePrefix = "xanaduWatchBefore_";
     public const string BeforeCopyPrefix = "xanaduWatchBeforeCopy_";

@@ -1,6 +1,6 @@
 # Learn
 
-Shaders for learning the xanadu library (`Docs/shaders.md`), built only from
+Shaders for learning the xanadu library, built only from
 library calls. Open any of them in the shader tool (`./run.sh shaders`, then
 `Learn/…` in the list). Each is a level shader slot, so it also pastes into a
 level.

@@ -14,7 +14,7 @@ public readonly record struct SitedShape(Similarity Run, Vector2 Canvas)
 }
 
 /// <summary>
-/// Where the GPU put each shape of the code (Docs/shader-ide.md K1), so the IDE's handles sit on what was drawn
+/// Where the GPU put each shape of the code, so the IDE's handles sit on what was drawn
 /// rather than on what the CPU can work out from literals. The IDE's compile marks each shape chain
 /// (<see cref="SlangShapeChains"/>) at the end of its first run of placement steps with <c>.xanaduShapeSite(n)</c>,
 /// n its place in <see cref="SlangShapeChains.Find"/> (<see cref="Sited"/>); with <see cref="Canvas"/> declared, a

@@ -4,8 +4,7 @@ using System.Text.RegularExpressions;
 namespace Xanadu.Slang;
 
 /// <summary>
-/// What makes a system read like ordinary code where it touches rows other than its own (Docs/shaders.md §21
-/// "Systems"): <c>foreach (Row child in children)</c> walks a row's children, and <c>row.Get&lt;T&gt;()</c>,
+/// What makes a system read like ordinary code where it touches rows other than its own: <c>foreach (Row child in children)</c> walks a row's children, and <c>row.Get&lt;T&gt;()</c>,
 /// <c>row.Set&lt;T&gt;(value)</c> and <c>row.Has&lt;T&gt;()</c> read, write and test any row's component <c>T</c>, its
 /// one list being its column. Each becomes the plain loop or list access on the same line, so lines stay put.
 /// </summary>

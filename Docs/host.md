@@ -44,7 +44,7 @@ Agreed with the user. Don't revisit them without asking.
 | State (later) | 2D defaults | depth test and write once 2D depth exists |
 
 Built today: the fragment slot with one effect, a body's own `deform` as its
-vertex stage (Docs/shaders.md §15: it compiles beside the fragment as vertex
+vertex stage (it compiles beside the fragment as vertex
 set 0/1, its values are vertex uniform buffer 1 laid out as the fragment's, the
 frame is vertex buffer 2, the depth vertex sampler 0 and the globals vertex
 storage buffers 1 on; no other textures), and the hardware blend modes. No library modifiers yet.
@@ -59,7 +59,7 @@ The rest is under "Later" (§6).
   `uvAt(pixel)`; worked out from uv derivatives, exact for any 0..1 quad), `input(v)`,
   `sampleItem`, `sampleScreen(uv, lod)`, `sampleDepth(uv)`, `[Default(...)]`
   and `[Global]`. Nothing in it (or anywhere in `xanadu`) knows
-  the game: the game's data comes in as globals (Docs/shader-pipeline.md §0).
+  the game: the game's data comes in as globals.
 - **Bindings:** the host owns sampler 0 (the item's texture), sampler 1 (the
   screen copy), sampler 2 (the depth) and uniform buffer 0 (the frame: size,
   time, beat). An effect's own textures start at sampler 3 (by name, from
@@ -414,9 +414,6 @@ host fills; tests leave the headless defaults.
   Slang has no named arguments; the shader editor shows parameter names as
   inlay hints instead.
 
-  **`Docs/shaders.md` is the full guide to the library**: every call, the
-  coordinates, painting, pitfalls.
-
 - **Named defaults:** `[Default(colours.gold)]` or `[Default(PI, 2)]` work.
   Slang attributes take only literals, so `ShaderConstants` (Core, loaded by
   the host from the library's `public static const`s) swaps names for their
@@ -720,7 +717,7 @@ both go in the chain through `VulkanLayerChain`, since .NET doesn't see what lib
   descriptor set layouts open vertex bindings to mesh and task; barriers naming the vertex stage name mesh and task
   too; `vkCmdDraw` / `vkCmdDrawIndirect` with such a pipeline bound become `vkCmdDrawMeshTasksEXT(vertices, instances,
   1)` / its indirect form (args read as they are, so a mesh draw's first vertex is 1). Stacks use it through
-  `[MeshDraw]` (Docs/shaders.md, `Lab/mesh_shader`).
+  `[MeshDraw]` (`Lab/mesh_shader`).
 - Commands as debug labels: `vkCmdInsertDebugUtilsLabelEXT` with a name starting `xdv:` goes to the layer, never the
   driver (`DeviceLayer.Barrier`, `DeviceLayer.AutoSync`). SDL forwards labels without debug mode.
 - Generated compute commands (`VK_EXT_device_generated_commands`): compute pipelines are made with

@@ -4,7 +4,7 @@ using Xanadu.Ui.Ecs.Ui;
 namespace Xanadu.Tools.Shaders;
 
 /// <summary>
-/// The header's run control (Docs/shader-ide.md, "Run control"): the run toggle (bars while running, a play triangle while paused), STEP, RUN 10 s and RESET
+/// The header's run control: the run toggle (bars while running, a play triangle while paused), STEP, RUN 10 s and RESET
 /// acting on the open stack's <see cref="PreviewRun"/>, and the clock it runs on, as frames and seconds since its last reset.
 /// With the frame stopped after a node (run to pass), ◀ NODE and NODE ▶ move the stop and the clock says where it is.
 /// FIXTURE, on a stack with fixtures, names the one it runs from and moves to the next.

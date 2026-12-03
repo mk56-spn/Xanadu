@@ -5,7 +5,7 @@ using Xanadu.Ui.Systems.Canvas;
 namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
-/// Run control for a preview (Docs/shader-ide.md, "Run control"): whether its stack's graph runs. Running, its subtree
+/// Run control for a preview: whether its stack's graph runs. Running, its subtree
 /// draws in the tree as any item does. Paused, the subtree is lifted out of the tree onto an offscreen root drawn into
 /// a target only on the frames asked for (the one it was paused on, then each <see cref="Step"/>), and the square shows
 /// that target: nothing of the stack runs in between, so its kept lists, histories and images hold still, and the

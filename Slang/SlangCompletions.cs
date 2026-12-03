@@ -45,8 +45,7 @@ public readonly record struct Completion(string Name, CompletionKind Kind, strin
 
 /// <summary>
 /// Completion for the shader editor, built from the shader library's own source
-/// and a light scan of the code being edited. Three layers (the rules are in
-/// Docs/shaders.md, "Completion"):
+/// and a light scan of the code being edited. Three layers:
 /// <list type="number">
 /// <item><b>Model</b> (<c>.Library</c>, <c>.Code</c>): what the library and the code declare,
 /// which structs implement which interface, what each call's parameters are.</item>

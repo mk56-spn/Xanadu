@@ -6,7 +6,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// <summary>
 /// The shape instances under the pointer a press could take, top first (<c>ShapeSites.Under</c>): a press takes the
 /// top one, an Alt+press the one under whatever is selected, round to the top again, so overlapping shapes can each be
-/// reached (Docs/shader-ide.md K1).
+/// reached.
 /// </summary>
 internal sealed class ShapePicks
 {

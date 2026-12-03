@@ -44,7 +44,7 @@ internal struct Reads(Entity target) : ILinkRelation
 }
 
 /// <summary>
-/// The open stack's plan as entities (Docs/shader-ide.md, "The model"): one per pass (<see cref="PlanPass"/>) and per
+/// The open stack's plan as entities: one per pass (<see cref="PlanPass"/>) and per
 /// resource (a kind tag), children of <see cref="Root"/>, each with its <see cref="Name"/>, the passes linked to what
 /// they read and write. Made again from each good compile's <see cref="StackGraph"/>, keeping an entity whose name
 /// is still planned, so a selection survives typing. The graph's numbers (sizes, threads, formats) stay on the graph

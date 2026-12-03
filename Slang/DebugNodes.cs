@@ -15,8 +15,7 @@ public sealed record DebugSite(string Label, int Line, string Format, int Values
 public sealed record FailedCheck(DebugSite Site, int Threads, string Text);
 
 /// <summary>
-/// <c>print("…", values…)</c> and <c>check(cond, "…", values…)</c> from the <c>debug</c> library (Docs/shader-ide.md
-/// "Compute debugging"). A shader has no strings, so the format never reaches the GPU: a print becomes
+/// <c>print("…", values…)</c> and <c>check(cond, "…", values…)</c> from the <c>debug</c> library. A shader has no strings, so the format never reaches the GPU: a print becomes
 /// <c>debugPrint(ring, site, debugArg(v)…)</c> writing its site number and its values' bits into a <c>[Reported]</c>
 /// ring, a check <c>debugCheck(checks, slot, cond, …)</c> counting the threads that fail it in its site's own slot, the
 /// first of them leaving its values. The IDE reads the formats back from <see cref="Sites"/>, which numbers the calls

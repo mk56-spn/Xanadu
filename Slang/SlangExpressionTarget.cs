@@ -14,7 +14,7 @@ public sealed record ExpressionTarget(int Start, int End, float[] Value, string?
 
 /// <summary>
 /// Picks the literal or tuned uniform a drag should edit inside a worked-out argument expression
-/// and solves for its value numerically with finite-difference Newton-Raphson (Docs/shader-ide.md K3).
+/// and solves for its value numerically with finite-difference Newton-Raphson.
 /// </summary>
 internal static partial class SlangExpressionTarget
 {

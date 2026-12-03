@@ -4,8 +4,7 @@ using System.Runtime.InteropServices;
 namespace Xanadu.Core.Rendering;
 
 /// <summary>
-/// One global every shader can read, declared by whoever owns its data
-/// (Docs/shader-pipeline.md §0). The shader side is a library module's
+/// One global every shader can read, declared by whoever owns its data. The shader side is a library module's
 /// <c>[Global] public StructuredBuffer&lt;T&gt; name;</c>; this is its C# side:
 /// the bytes the renderer uploads and binds under that name. One writer.
 /// </summary>

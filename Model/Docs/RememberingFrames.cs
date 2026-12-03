@@ -46,5 +46,5 @@ internal static class RememberingFrames
             "And that's the lot: draw now, read last time, decide how the old picture changes on the way through. " +
             "Ripples, fire, smoke and reaction patterns are all that same loop with a different rule in the middle. " +
             "When what you want to remember is a handful of numbers rather than a picture, such as one light easing " +
-            "after the pointer, Docs/shaders.md section 14 has a smaller tool for it.");
+            "after the pointer, an update brick (update.slang, a State and an update) keeps it from frame to frame.");
 }

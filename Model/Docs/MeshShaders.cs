@@ -50,5 +50,5 @@ internal static class MeshShaders
             "and 128 triangles unless the draw gives sizes, up to 256 of each; counts: gives it its own numbers " +
             "each frame, which is how the mesh pool draws a page a workgroup (counts: pool). A task stage can cull " +
             "what the camera cannot see (Lab/culled_meshes) or pick a level of detail (Lab/lod_meshes). Mesh " +
-            "shaders need the device layer: SDL_GPU has none. The reference is Docs/shaders.md.");
+            "shaders need the device layer: SDL_GPU has none.");
 }

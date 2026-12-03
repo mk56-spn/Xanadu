@@ -284,7 +284,7 @@ public sealed class SlangCompletionsTests
         Assert.That(box, Does.Contain("Also every IShape's:"));
     }
 
-    // ---- The rules (Docs/shaders.md, "Completion"): one row per behaviour asked for --------------
+    // ---- The rules: one row per behaviour asked for --------------
 
     private const string Body = "float4 shade(Canvas canvas)\n{\n    ";
 

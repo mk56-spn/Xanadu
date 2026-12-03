@@ -6,7 +6,7 @@ using Xanadu.Ui.Ecs.Ui;
 
 namespace Xanadu.Host.Tools.ShaderEditing;
 
-/// <summary>A shape's other instances over the preview (Docs/shader-ide.md K1): faint outlines, one node each, kept and reused.</summary>
+/// <summary>A shape's other instances over the preview: faint outlines, one node each, kept and reused.</summary>
 internal sealed class GhostOutlines(UiNode frame)
 {
     private static readonly Color Ghost = Palette.PrimarySoft with { A = 0.3f };

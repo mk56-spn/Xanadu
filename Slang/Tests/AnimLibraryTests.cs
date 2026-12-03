@@ -3,7 +3,7 @@ using NUnit.Framework;
 namespace Xanadu.Slang.Tests;
 
 /// <summary>
-/// xanadu.anim compiles as it is written in Docs/shaders.md: clocks, clips and
+/// xanadu.anim compiles as it is written: clocks, clips and
 /// their builders, beats, staggering and keys. Real Slang, real library; no GPU.
 /// </summary>
 [TestFixture]

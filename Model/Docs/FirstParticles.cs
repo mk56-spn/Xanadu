@@ -50,5 +50,5 @@ internal static class FirstParticles
         .Text(
             "That is a particle system: remember, move, draw. Lab/particles goes further on the same world: " +
             "emitters with bursts, rockets that burst into more when they die, trails behind each particle and " +
-            "a field they write into and steer by. The reference is Docs/shaders.md.");
+            "a field they write into and steer by.");
 }

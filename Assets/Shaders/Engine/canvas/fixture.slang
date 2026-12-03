@@ -1,4 +1,4 @@
-// The canvas without its renderer (Docs/shader-ide.md "Inputs: fixtures and captures"): one small resident tree, as
+// The canvas without its renderer: one small resident tree, as
 // Rendering/ResidentRows.cs, ResidentLevels.cs and Kept/LevelParents.cs would send it. A panel (a column, clipping)
 // holds a header row of three buttons, a bar, a disc and a shorter bar; each row draws its own primitives, in its own
 // space round its box's centre. The pointer sits on the middle button. Only the shader IDE compiles this file.

@@ -1,7 +1,7 @@
 # Render graph: one path for every shader
 
 Every shader stack runs through the graph: the renderer runs graphs and nothing else. This is how it works now. For
-the language from a shader author's side see `Docs/shaders.md`; for the host, the device layer and the resident UI's
+the host, the device layer and the resident UI's
 CPU side see `Docs/host.md` (§5.3, §6).
 
 ## Rules
@@ -360,7 +360,7 @@ void step(Entity e, inout Particle p) { …; if (p.age > p.life) world.despawn(e
 
 A stack with `[Rows]` (the canvas) runs systems over its own rows, not the world's entities: its lists are rows of
 components, and it writes passes as ECS systems (`Slang/BuildSystems.cs`, lowered to plain
-passes before anything else reads them; reference in `Docs/shaders.md` §21 "Systems"):
+passes before anything else reads them):
 
 ```slang
 [System(downwards)]
@@ -382,8 +382,8 @@ void place([Parent] World above, Local local, LaidBox box, Clips clipping, out W
 ## Each
 
 `[Each] void move(inout Spark s)` and `[Draw(each: sparks, …)] ItemVertex speck(Spark s, ItemVertex v)` are passes and
-draws written for one thing of a list (`Slang/BuildEach.cs`, run after `BuildSystems`, before `present`; reference in
-`Docs/shaders.md` §21 "Each"). The list is a `[Size(n)] List<T>`; things that are born and die are the world's
+draws written for one thing of a list (`Slang/BuildEach.cs`, run after `BuildSystems`, before `present`).
+The list is a `[Size(n)] List<T>`; things that are born and die are the world's
 entities instead (The world).
 
 - A pass becomes `[Pass(over: n)]` reading the thing, calling the body and writing back an `inout` / `out`; a draw

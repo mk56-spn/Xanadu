@@ -47,8 +47,8 @@ public static partial class SlangModules
             $"public property {match.Groups[1].Value} {match.Groups[2].Value} {{ get {{ return {match.Groups[3].Value}; }} }}");
 
     /// <summary>
-    /// A global's declaration: <c>[Global] public StructuredBuffer&lt;T&gt; name;</c>
-    /// (Docs/shader-pipeline.md §0). Its binding is the API's to give.
+    /// A global's declaration: <c>[Global] public StructuredBuffer&lt;T&gt; name;</c>.
+    /// Its binding is the API's to give.
     /// </summary>
     [GeneratedRegex(@"\[Global\](\s*public\s+StructuredBuffer\s*<[^>]+>\s+(\w+)\s*;)")]
     public static partial Regex GlobalDeclaration();

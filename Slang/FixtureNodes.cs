@@ -9,7 +9,7 @@ namespace Xanadu.Slang;
 public sealed record StackFixture(string Name, IReadOnlyList<(string List, string Size)> Sizes);
 
 /// <summary>
-/// Fixtures (Docs/shader-ide.md "Inputs: fixtures and captures"): a hosted stack's inputs written in Slang, so the IDE
+/// Fixtures: a hosted stack's inputs written in Slang, so the IDE
 /// runs it with no host. A <c>fixture.slang</c> (or <c>fixture_*.slang</c>) in the stack holds
 /// <c>[Fixture(list: n, …)] void name() { … }</c> schedules: uniform assignments (<c>markCount = 40;</c>) and calls of
 /// the file's own <c>[Pass]</c>es that fill the <c>[Host]</c> lists, and what the host would say about the draws

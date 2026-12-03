@@ -1,4 +1,4 @@
-// The timeline without its host (Docs/shader-ide.md "Inputs: fixtures and captures"): forty marks of every kind laid
+// The timeline without its host: forty marks of every kind laid
 // out over four seconds, the bands' speed curves, two polygons, and the keys as pickables, so the IDE runs the stack as
 // a tool's timeline would feed it. Only the shader IDE compiles this file.
 

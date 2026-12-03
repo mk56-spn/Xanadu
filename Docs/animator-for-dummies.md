@@ -193,7 +193,7 @@ Size hints: **`S`** = small focused PR, **`M`** = medium multi-file slice, **`L`
     - `xif_bone_angle` (`float`): world rotation of the owning bone in radians, so gradients/strokes can stay world-aligned or bone-aligned.
     - `xif_speed` (`vec2`): world velocity of the bone/part (pixels/sec), so shaders can drive glow, stretch, or smear trails on fast swings.
     - `xif_time` (`float`): clip playback time (for animated textures that stay deterministic in replays/scrubbing).
-  - Document these in `Docs/shaders.md` and `Docs/xif-modules.md` and filter `xif_*` in `XifShaderParams`.
+  - Document these in `Docs/xif-modules.md` and filter `xif_*` in `XifShaderParams`.
 - [x] **D3. Starter "Texturing & Styling" Shader Layer Library** (`M`)
   - Create small, composable, `[Fit]`-aware Slang layers under `Assets/Shaders/Layers/` (registered in `CommonShaders.Layers`):
     - **`cel_shade`:** 2- or 3-band directional cel shading that reads `xif_facing` + light angle.
@@ -309,6 +309,6 @@ Each phase delivers a standalone, usable upgrade you can test immediately in the
 - **Never fork the runtime format.** Everything authored in Framed Mode must live inside `RigPackage` / `Xif` and draw through `XifDrawer` → `GraphRunner`.
 - **Keep Advanced / UGC Mode untouched.** Framed Mode is an alternative workspace and a set of additive `Xif` modules, not a replacement for skin meshes, cloth, or curves.
 - **Follow existing ECS & shader conventions:**
-  - Data-centric ECS patterns (`Docs/data-centric-ecs.md`), UI patterns (`Docs/ui-best-practices.md`), and code style (`Docs/code-style.md`).
+  - Data-centric ECS patterns (`Docs/data-centric-ecs.md`), UI patterns (`Docs/ui-best-practices.md`).
   - Shader uniforms supplied by the drawer use the `xif_` prefix and are excluded from manual `XifShaderParams` editing.
   - Keep `ArtMesh` GPU-curved (`XifShapeKind.Curve` → `DrawCurveTriangles`) — never tessellate Bezier curves into dense CPU polylines when the GPU curve path works.
