@@ -17,6 +17,7 @@ internal static class ToolActions
         (ToolCommand.Triangles, "Toggle triangles overlay", ""),
         (ToolCommand.Uv, "Toggle UV overlay", ""),
         (ToolCommand.Inspect, "Toggle pixel inspector", ""),
+        (ToolCommand.Docs, "Open shader docs", "`"),
         (ToolCommand.Pause, "Pause or play", ""),
         (ToolCommand.Step, "Step one frame", ""),
         (ToolCommand.RunFast, "Run 10 seconds", ""),

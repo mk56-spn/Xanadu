@@ -73,6 +73,7 @@ internal sealed class ShaderToolLayout
                     "Press a pixel of the preview to see every value the open file works out there, at the end of its line (stacks with a graph)")),
                 new Custom(p => Revert = Tool(p, "REVERT", ToolCommand.Revert, "Put the code back as the file has it")),
                 new Custom(p => Save = Tool(p, "SAVE", ToolCommand.Save, "Write the code to the file (Ctrl+S)").Primary()),
+                new Custom(p => Tool(p, "DOCS", ToolCommand.Docs, "The shader docs: the language, the library and the IDE, over everything (` toggles them)")),
                 new Custom(p => p.Button("LOOK", UiType.Small).Secondary().With(UiCommand.Of(LookCommand.Toggle))
                     .Tooltip("The tools' look: interface and code themes, and any colour set by hand")),
             },
