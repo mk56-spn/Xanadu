@@ -114,12 +114,6 @@ internal sealed partial class ShaderCodeEditor
         ListProblems();
     }
 
-    /// <summary>Each of a stack's files as the file strip shows it, as of the last frame; empty for one text.</summary>
-    public IReadOnlyList<FileLook> FileLooks => _looks;
-
-    /// <summary>The stack's file in the first tab; null for one text.</summary>
-    public string? OpenFileName => Main.File;
-
     /// <summary>Shows the stack's file of that name in the first tab, with the keys; nothing for a name it hasn't got.</summary>
     public void ShowFile(string name)
     {
@@ -363,6 +357,7 @@ internal sealed partial class ShaderCodeEditor
                 file.Problems.Count(problem => problem.Severity == SlangSeverity.Error), file.Problems.Count(problem => problem.Severity == SlangSeverity.Warning)))];
         }
 
+        _session.GetComponent<StackFilesShown>() = new StackFilesShown { Looks = _looks, Open = Main.File };
         if (Main.File is { } open)
             _fileColumn?.Draw(_looks, open);
     }

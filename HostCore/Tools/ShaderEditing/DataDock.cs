@@ -6,6 +6,7 @@ using Xanadu.Core.Theme;
 using Xanadu.Rendering;
 using Xanadu.Slang;
 using Xanadu.Ui.Ecs.Ui;
+using Xanadu.Ui.Systems.Canvas;
 
 namespace Xanadu.Host.Tools.ShaderEditing;
 
@@ -57,11 +58,13 @@ internal sealed class DataDock : IDisposable
         _tabsVersion = -1;
     }
 
-    /// <summary>Updates the dock's tabs, live views and inline code inlays for <paramref name="code"/>.</summary>
-    public void Update(ShaderCodeEditor code, bool open)
+    /// <summary>Updates the dock's tabs, live views and the code's inline values for <paramref name="session"/>.</summary>
+    public void Update(Entity session, bool open)
     {
-        StackPlan plan = code.Plan;
-        UpdateInlays(code, plan);
+        StackPlan plan = session.GetComponent<SessionPlan>().Plan;
+        CanvasMaterial? material = session.GetComponent<ShaderPreview>().View.Material;
+        CompiledShader? compiled = session.GetComponent<LastBuild>().Stack;
+        UpdateInlays(session, plan, material, compiled);
         if (!open)
         {
             _plot.Show(false);
@@ -124,17 +127,17 @@ internal sealed class DataDock : IDisposable
             Rect2 bodyBox = UiLayout.Box(_body.Entity);
             Rect2 plotArea = new(bodyBox.Position.X, bodyBox.Position.Y + PlanRows.RowHeight + UiMetrics.Space.Xs,
                 bodyBox.Size.X, Math.Max(0, bodyBox.Size.Y - PlanRows.RowHeight - UiMetrics.Space.Xs));
-            _table.Update(_active!, code.Material, code.CompiledStack, _plot, plotArea);
+            _table.Update(_active!, material, compiled, _plot, plotArea);
         }
     }
 
-    private static void UpdateInlays(ShaderCodeEditor code, StackPlan plan)
+    private static void UpdateInlays(Entity session, StackPlan plan, CanvasMaterial? material, CompiledShader? compiled)
     {
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (string name in plan.WatchedBuffers)
-            if (DataTableView.Summarize(name, code.Material, code.CompiledStack) is { } summary)
+            if (DataTableView.Summarize(name, material, compiled) is { } summary)
                 values[name] = summary;
-        code.UpdateWatchInlays(values);
+        session.EmitSignal(new WatchedValues(values));
     }
 
     private void RebuildTabs(List<Entity> watched, string active)

@@ -76,14 +76,15 @@ internal sealed class PerfDock : IDisposable
         });
     }
 
-    public void Update(ShaderCodeEditor code, PerfTracker perf, bool open, float time)
+    public void Update(Entity session, PerfTracker perf, bool open, float time)
     {
+        StackPlan plan = session.GetComponent<SessionPlan>().Plan;
         perf.PollStats();
         if (time >= _nextOverlayRefresh)
         {
             _nextOverlayRefresh = time + 0.25f;
-            code.UpdatePerfNotes(perf);
-            code.Board.ApplyPerf(perf);
+            session.EmitSignal(new PerfNotes(perf));
+            session.GetComponent<GraphBoard>().Value.ApplyPerf(perf);
         }
         if (StartWhole)
         {
@@ -113,9 +114,9 @@ internal sealed class PerfDock : IDisposable
             }
             else if (cmd == PerfDockCommand.PickPass && _pendingPass is { } passName)
             {
-                Entity found = code.Plan.Named(passName);
+                Entity found = plan.Named(passName);
                 if (!found.IsNull)
-                    code.Plan.Pick(found);
+                    plan.Pick(found);
                 _pendingPass = null;
             }
         }
@@ -134,7 +135,7 @@ internal sealed class PerfDock : IDisposable
         _pinButton.SetText(perf.Pinned ? "UNPIN" : "PIN");
         _pinButton.Chosen(perf.Pinned);
 
-        string? pickedName = code.Plan.Picked is { IsNull: false } picked ? picked.GetComponent<Name>().Value : null;
+        string? pickedName = plan.Picked is { IsNull: false } picked ? picked.GetComponent<Name>().Value : null;
         int selectedIndex = pickedName is null ? -1 : passes.FindIndex(p => p.Name == pickedName);
 
         Rect2 lanesArea = UiLayout.Box(_lanesSlot.Entity);

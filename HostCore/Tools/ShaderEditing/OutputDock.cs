@@ -4,6 +4,7 @@ using Friflo.Engine.ECS;
 using Xanadu.Core.Theme;
 using Xanadu.Slang;
 using Xanadu.Ui.Ecs.Ui;
+using Xanadu.Ui.Systems.Canvas;
 using Xanadu.Ui.Ecs.Ui.Tree;
 
 namespace Xanadu.Host.Tools.ShaderEditing;
@@ -51,27 +52,29 @@ internal sealed class OutputDock : IDisposable
         _presses = UiCommandEvents.OnPressed<OutputDockCommand>(entities, (_, press, _) => _picked = press.Arg);
     }
 
-    public void Update(ShaderCodeEditor code, bool open, float time)
+    public void Update(Entity session, bool open, float time)
     {
         if (_picked is { } picked)
         {
             _picked = null;
             if (picked >= 0 && picked < _shown.Count)
-                code.ShowPlace(_shown[picked].Site.Label, _shown[picked].Site.Line);
+                session.EmitSignal(new GoToPlace(_shown[picked].Site.Label, _shown[picked].Site.Line));
         }
         if (time < _next)
             return;
         _next = time + Refresh;
 
-        IReadOnlyList<DebugSite> sites = code.DebugSites;
-        List<FailedCheck> failed = code.Material?.Reports.TryGet(DebugNodes.Checks, out ReadOnlySpan<byte> checks) == true
+        LastBuild build = session.GetComponent<LastBuild>();
+        IReadOnlyList<DebugSite> sites = build.Sites;
+        CanvasMaterial? material = session.GetComponent<ShaderPreview>().View.Material;
+        List<FailedCheck> failed = material?.Reports.TryGet(DebugNodes.Checks, out ReadOnlySpan<byte> checks) == true
             ? DebugNodes.ReadChecks(checks, sites)
             : [];
         string checksSaid = string.Join('\n', failed.Select(check => $"{check.Site.Line}:{check.Threads}:{check.Text}"));
         if (checksSaid != _checks)
         {
             _checks = checksSaid;
-            code.ShowChecks(failed);
+            session.EmitSignal(new ChecksFailing(failed));
         }
         if (!open)
             return;
@@ -80,8 +83,8 @@ internal sealed class OutputDock : IDisposable
         List<(DebugSite Site, string Text)> lines = [.. failed.Select(check => (check.Site, $"✕ {check.Text}  ({check.Threads} thread{(check.Threads == 1 ? "" : "s")})"))];
         if (sites.Count == 0)
             said = "No prints: import debug; then print(\"…{}\", value) or check(cond, \"…\") in a pass or shade.";
-        else if (code.Material?.Reports.TryGet(DebugNodes.Ring, out ReadOnlySpan<byte> bytes) != true)
-            said = code.CompiledStack?.Build is null
+        else if (material?.Reports.TryGet(DebugNodes.Ring, out ReadOnlySpan<byte> bytes) != true)
+            said = build.Stack?.Build is null
                 ? "print reports from a stack with a graph(); this one only shades."
                 : "waiting for the GPU…";
         else

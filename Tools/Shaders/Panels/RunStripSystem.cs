@@ -1,3 +1,5 @@
+using Friflo.Engine.ECS;
+using Friflo.Engine.ECS.Systems;
 using Xanadu.Host.Tools.ShaderEditing;
 using Xanadu.Ui.Ecs.Ui;
 
@@ -7,9 +9,9 @@ namespace Xanadu.Tools.Shaders;
 /// The header's run control: the run toggle (bars while running, a play triangle while paused), STEP, RUN 10 s and RESET
 /// acting on the open stack's <see cref="PreviewRun"/>, and the clock it runs on, as frames and seconds since its last reset.
 /// With the frame stopped after a node (run to pass), ◀ NODE and NODE ▶ move the stop and the clock says where it is.
-/// FIXTURE, on a stack with fixtures, names the one it runs from and moves to the next.
+/// FIXTURE, on a stack with fixtures, names the one it runs from and moves to the next. All of it reads the tool's session.
 /// </summary>
-internal static class RunStrip
+internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, FooterSystem footer) : BaseSystem
 {
     /// <summary>From <c>--pause=N</c>: the stack pauses once it has run that many frames.</summary>
     public static long? PauseAt { get; set; }
@@ -26,9 +28,10 @@ internal static class RunStrip
     /// <summary>From <c>--run-to=pass[:N]</c>: once paused, the frame is stopped after that pass, then moved N nodes on.</summary>
     public static (string Pass, int On)? RunToAt { get; set; }
 
-    public static void Press(ToolCommand command, ShaderCodeEditor code)
+    public static void Press(ToolCommand command, Entity session)
     {
-        if (code.Run is not { } run)
+        IEditorPreview view = session.GetComponent<ShaderPreview>().View;
+        if (view.Run is not { } run)
             return;
         switch (command)
         {
@@ -45,18 +48,24 @@ internal static class RunStrip
                 run.RunFast(FastFrames);
                 break;
             case ToolCommand.Reset:
-                code.ResetRun();
+                view.Reset();
                 break;
             case ToolCommand.NodeBack or ToolCommand.NodeOn when run.Cut is { } at:
-                run.RunTo(RunNodes.Step(code.RunNodes(), at, command == ToolCommand.NodeOn ? 1 : -1));
+                run.RunTo(RunNodes.Step(ShaderSessions.RunNodes(session), at, command == ToolCommand.NodeOn ? 1 : -1));
                 break;
         }
     }
 
-    /// <summary>Each frame: the clock's words (with GPU total ms) and the pause button's light.</summary>
-    public static void Show(ShaderCodeEditor code, ShaderToolLayout ui, float clock, PerfTracker? perf = null)
+    protected override void OnUpdateGroup()
     {
-        PreviewRun? run = code.Run;
+        if (Session.Shown(store) is { IsNull: false } session)
+            Show(session, Tick.time, footer.Timings);
+    }
+
+    /// <summary>Each frame: the clock's words (with GPU total ms) and the pause button's light.</summary>
+    private void Show(Entity session, float clock, PerfTracker perf)
+    {
+        PreviewRun? run = session.GetComponent<ShaderPreview>().View.Run;
         if (run is not null && PauseAt is { } at && run.Ran >= at)
         {
             PauseAt = null;
@@ -65,7 +74,7 @@ internal static class RunStrip
         else if (run is { Paused: true } && PauseAt is null && Then is var (command, times))
         {
             Then = null;
-            Press(command, code);
+            Press(command, session);
             for (int more = 1; more < times; more++)
                 run.Step();
         }
@@ -76,7 +85,7 @@ internal static class RunStrip
             run.Seek(seconds);
         }
         else if (run is { Paused: true, Fast: 0 } && PauseAt is null && Then is null && SeekTo is null && RunToAt is var (pass, on)
-                 && code.RunNodes() is { Length: > 0 } nodes && RunNodes.Next(nodes, pass, null) is var first and >= 0)
+                 && ShaderSessions.RunNodes(session) is { Length: > 0 } nodes && RunNodes.Next(nodes, pass, null) is var first and >= 0)
         {
             RunToAt = null;
             int stop = first;
@@ -91,7 +100,7 @@ internal static class RunStrip
         string stopped = "";
         if (run?.Cut is { } cut)
         {
-            string?[] nodes = code.RunNodes();
+            string?[] nodes = ShaderSessions.RunNodes(session);
             (int place, int count) = RunNodes.Count(nodes, cut);
             stopped = $"after {(cut < nodes.Length ? nodes[cut] : "?")} ({place}/{count})";
         }
@@ -100,7 +109,7 @@ internal static class RunStrip
         ui.CutWords.SetText(stopped);
         ui.CutWords.Hidden(stopped.Length == 0);
         ui.PauseButton.Running(run?.Paused != true, clock);
-        StackFixtures fixtures = code.Fixtures;
+        StackFixtures fixtures = session.GetComponent<Fixtures>().Value;
         ui.FixtureButton.Hidden(fixtures.Names.Length == 0);
         ui.FixtureButton.SetText(fixtures.Running is { } fixture ? $"FIXTURE {fixture}" : "NO FIXTURE");
         ui.FixtureButton.Chosen(fixtures.Running is not null);

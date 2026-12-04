@@ -128,23 +128,21 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         _handles = new PreviewHandles(entities, (name, index) => Library.Completions.ParameterNames(name, index), _tuning, _drag);
         _handles.Tags = (Library = new EditorLibrary(_view)).Tags;
         _camera = new PreviewView(entities);
-        Plan = new StackPlan(entities);
+        _plan = new StackPlan(entities);
+        // What the panels read is on the session; what they ask of the texts comes as its signals.
+        session.AddComponent(new ShaderPreview(_view));
+        session.AddComponent(new SessionPlan(_plan));
+        session.AddComponent(new Fixtures(_fixtures));
+        session.AddComponent(new GraphBoard(_graph));
+        session.AddComponent(new TunedValues(_tuning));
+        session.AddComponent(new LastBuild());
+        session.AddComponent(new CaretOn());
+        session.AddComponent(new StackFilesShown());
+        Listen(true);
     }
 
     /// <summary>The last good compile's passes and resources as entities, and which one is selected.</summary>
-    public StackPlan Plan { get; }
-
-    /// <summary>Whether the stack runs (pause, step); null for a preview without run control.</summary>
-    public PreviewRun? Run => _view.Run;
-
-    /// <summary>Drops the stack's kept state and starts its clock again, without compiling.</summary>
-    public void ResetRun() => _view.Reset();
-
-    /// <summary>The GRAPH board: the plan as boxes, sharing its selection.</summary>
-    public StackGraphView Board => _graph;
-
-    /// <summary>The plan's nodes with the tuned values, as run to pass names them (<see cref="RunNodes"/>); none before a good compile.</summary>
-    public string?[] RunNodes() => _compiledStack is { } stack ? ShaderEditing.RunNodes.Of(stack, name => stack.ScheduleValue(name, _tuning.Value(name))) : [];
+    private readonly StackPlan _plan;
 
     /// <summary>Ctrl+S on the shader's own text: the owner saves the stack. Without a handler the key does nothing.</summary>
     public void SaveShader() => SaveRequested?.Invoke();
@@ -204,7 +202,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     private bool _showsGraph;
 
     /// <summary>The last stack that compiled: its graph is read again each frame, with the values as they are tuned now.</summary>
-    private CompiledShader? _compiledStack;
+    private CompiledShader? _compiledStack => _session.GetComponent<LastBuild>().Stack;
 
     /// <summary>Where the editor says what it couldn't do (a name refused); nothing is said without one.</summary>
     public ToastSystem? Toasts { get; set; }
@@ -270,6 +268,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         _groups.FollowPopups(Library, delta);
         laps.Lap("editor: pointer, popups, hover");
         _groups.Draw();
+        _session.GetComponent<CaretOn>().Declaration = CaretDeclaration;
         laps.Lap("editor: draw hover, completion, tabs");
         DrawFiles(inputs);
         laps.Lap("editor: files");
@@ -294,7 +293,8 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         _tuning.Dispose();
         DisposeFiles();
         _column.Dispose();
-        Plan.Dispose();
+        Listen(false);
+        _plan.Dispose();
         _view.Dispose();
         _graph.Delete(); _expand?.Delete(); _handles.Delete(); _camera.Delete(); _chrome.Delete();
         UiLayout.DeleteSubtree(_rest.Entity);

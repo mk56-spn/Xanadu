@@ -62,11 +62,11 @@ internal sealed class ToolbarSystem : BaseSystem, IDisposable
             case ToolCommand.Uv: Flip<UvShown>(session, _ui.UvButton); break;
             case ToolCommand.Docs: _docs.System.Toggle(); break;
             case ToolCommand.Inspect: _ui.InspectButton.Chosen(code.Inspector.Flip()); break;
-            case ToolCommand.Fixture: code.Fixtures.Next(); break;
+            case ToolCommand.Fixture: session.GetComponent<Fixtures>().Value.Next(); break;
             case ToolCommand.Save: session.EmitSignal(new SaveStack()); break;
             case ToolCommand.Revert: session.EmitSignal(new RevertStack()); return;
             case ToolCommand.Pause or ToolCommand.Step or ToolCommand.RunFast or ToolCommand.Reset or ToolCommand.NodeBack or ToolCommand.NodeOn:
-                RunStrip.Press(command, code);
+                RunStripSystem.Press(command, session);
                 break;
         }
         code.Focus();

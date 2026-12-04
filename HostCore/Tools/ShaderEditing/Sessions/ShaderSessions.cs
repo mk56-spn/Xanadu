@@ -22,6 +22,15 @@ internal static class ShaderSessions
             session.RemoveComponent<Xanadu.Core.Subject>();
     }
 
+    /// <summary>The last good build's nodes with the tuned values, as run to pass names them (<see cref="RunNodes"/>); none before one.</summary>
+    public static string?[] RunNodes(Entity session)
+    {
+        if (session.GetComponent<LastBuild>().Stack is not { } stack)
+            return [];
+        EditorTuning tuning = session.GetComponent<TunedValues>().Value;
+        return ShaderEditing.RunNodes.Of(stack, name => stack.ScheduleValue(name, tuning.Value(name)));
+    }
+
     /// <summary>Closes every session, hidden ones too: the host is shutting down.</summary>
     public static void CloseAll(EntityStore store)
     {

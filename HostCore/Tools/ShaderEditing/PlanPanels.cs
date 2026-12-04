@@ -59,10 +59,12 @@ internal sealed class PlanPanels : IDisposable
         });
     }
 
-    /// <summary>Selects what was pressed or what the caret went into, then shows <paramref name="code"/>'s plan in both views.</summary>
-    public void Show(ShaderCodeEditor code, PerfTracker? perf = null)
+    /// <summary>Selects what was pressed or what the caret went into, then shows <paramref name="session"/>'s plan in both views.</summary>
+    public void Show(Entity session, PerfTracker? perf = null)
     {
-        StackPlan plan = code.Plan;
+        StackPlan plan = session.GetComponent<SessionPlan>().Plan;
+        PreviewRun? previewRun = session.GetComponent<ShaderPreview>().View.Run;
+        StackGraphView board = session.GetComponent<GraphBoard>().Value;
         if (StartWatch is { } watchName && plan.Shown is not null)
         {
             StartWatch = null;
@@ -84,20 +86,20 @@ internal sealed class PlanPanels : IDisposable
         if (_runAsked is { } runTarget)
         {
             _runAsked = null;
-            string?[] nodes = code.RunNodes();
-            if (code.Run is { } run && runTarget.Parent == plan.Root
+            string?[] nodes = ShaderSessions.RunNodes(session);
+            if (previewRun is { } run && runTarget.Parent == plan.Root
                 && RunNodes.Next(nodes, runTarget.GetComponent<Name>().Value, run.Cut) is var node and >= 0)
                 run.RunTo(node);
         }
         // Where a cut stopped is what is selected: the board lights it and the inspector says it.
-        if (code.Run?.Cut is var cut && cut != _cutShown)
+        if (previewRun?.Cut is var cut && cut != _cutShown)
         {
             _cutShown = cut;
-            string?[] nodes = code.RunNodes();
+            string?[] nodes = ShaderSessions.RunNodes(session);
             if (cut is { } at && at < nodes.Length && nodes[at] is { } stopped && plan.Named(stopped) is { IsNull: false } thing)
                 plan.Pick(thing);
         }
-        if (code.Board.TakePick(out string? boxed))
+        if (board.TakePick(out string? boxed))
             _asked = boxed is null ? default : plan.Named(boxed);
         if (_asked is { } asked)
         {
@@ -107,10 +109,10 @@ internal sealed class PlanPanels : IDisposable
             else if (asked.Parent == plan.Root)
             {
                 plan.Pick(asked);
-                code.ShowDeclaration(asked.GetComponent<Name>().Value);
+                session.EmitSignal(new GoToDeclaration(asked.GetComponent<Name>().Value));
             }
         }
-        else if (plan.Shown is not null && code.CaretDeclaration is var at && at != _caret)
+        else if (plan.Shown is not null && session.GetComponent<CaretOn>().Declaration is var at && at != _caret)
         {
             _caret = at;
             if (at is not null && plan.Named(at) is { IsNull: false } thing && !thing.Tags.Has<Selected>())
@@ -118,7 +120,7 @@ internal sealed class PlanPanels : IDisposable
         }
         _resources.Show(plan);
         _inspector.Show(plan, perf);
-        code.Board.Light(plan.Picked is { IsNull: false } picked ? picked.GetComponent<Name>().Value : null);
+        board.Light(plan.Picked is { IsNull: false } picked ? picked.GetComponent<Name>().Value : null);
     }
 
     public void Dispose() => _presses.Dispose();

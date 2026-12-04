@@ -62,7 +62,16 @@ off-frame task, results; asked at once with the `CompileNow` tag) and `ChromeSys
 is on the session (`CompileState`, `CompileStatus`, `PreviewPlace`, `ClipsRead`, `GuideLines`); `ShaderSessions`
 renders and closes them. The parts (view, handles, chrome, tuning…) are still objects built and owned by
 `ShaderCodeEditor`, which the systems reach through internal accessors; they become components with phase 3 (the
-panels) and the editor shrinks to the texts and their views in phase 4. Still in the tool's `Tick`: the panels.
+panels) and the editor shrinks to the texts and their views in phase 4.
+
+**Progress (2026-12-04): phase 3 done.** The panels are the tool's systems (`Tools/Shaders/Panels`): `PlanSystem`,
+`FooterSystem` (DATA, PERF, OUTPUT), `RunStripSystem` and `ExplorerSystem`, each finding the tool's session with
+`Session.Shown` and reading only its components: `ShaderPreview`, `LastBuild`, `SessionPlan`, `Fixtures`,
+`GraphBoard`, `TunedValues`, `CaretOn`, `StackFilesShown` (`Sessions/BuildComponents.cs`). What they ask of the
+texts is a signal on the session (`GoToDeclaration`, `GoToPlace`, `ChecksFailing`, `WatchedValues`, `PerfNotes`),
+handled by its editor while it is the session's editor. Still in the tool's `Tick` and reading the editor: the
+search palette and the view mode (GRAPH / SPIR-V / code), which are about the texts and go with phase 4; the
+toolbar's text actions (show code, SPIR-V, focus) likewise.
 
 Each phase ends with the tool working (shots of `./run.sh shaders` and of a docs page with an editor) and the
 old path deleted in the same phase.

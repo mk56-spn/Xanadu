@@ -9,6 +9,10 @@ internal static class Session
     /// <summary>The tool's session.</summary>
     public static Entity Of(EntityStore store) => store.Query<SessionEditor>().AllTags(Tags.Get<ToolSession>()).EachEntity(new First(store)).Found;
 
+    /// <summary>The tool's session while its panels show: its editor built (so its parts are on it), the docs not over it; else null.</summary>
+    public static Entity Shown(EntityStore store) =>
+        Of(store) is { IsNull: false } session && session.GetComponent<SessionEditor>().Code is not null && !session.Tags.Has<Covered>() ? session : default;
+
     /// <summary>The session's editor; null between one being closed and the next built.</summary>
     public static ShaderCodeEditor? Code(EntityStore store) => Of(store) is { IsNull: false } session ? session.GetComponent<SessionEditor>().Code : null;
 

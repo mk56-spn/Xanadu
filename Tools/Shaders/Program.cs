@@ -80,24 +80,24 @@ foreach (string arg in args)
     else if (arg.StartsWith("--watch=", StringComparison.Ordinal))
         Xanadu.Host.Tools.ShaderEditing.PlanPanels.StartWatch = arg["--watch=".Length..];
     else if (arg == "--perf")
-        Xanadu.Tools.Shaders.FooterDocks.StartOpen = Xanadu.Tools.Shaders.ToolCommand.Perf;
+        Xanadu.Tools.Shaders.FooterSystem.StartOpen = Xanadu.Tools.Shaders.ToolCommand.Perf;
     else if (arg == "--output")
-        Xanadu.Tools.Shaders.FooterDocks.StartOpen = Xanadu.Tools.Shaders.ToolCommand.Output;
+        Xanadu.Tools.Shaders.FooterSystem.StartOpen = Xanadu.Tools.Shaders.ToolCommand.Output;
     else if (arg == "--perf-pin")
         Xanadu.Host.Tools.ShaderEditing.PerfDock.StartPin = true;
     else if (arg == "--perf-whole")
         Xanadu.Host.Tools.ShaderEditing.PerfDock.StartWhole = true;
     else if (arg.StartsWith("--pause=", StringComparison.Ordinal))
-        Xanadu.Tools.Shaders.RunStrip.PauseAt = long.Parse(arg["--pause=".Length..]);
+        Xanadu.Tools.Shaders.RunStripSystem.PauseAt = long.Parse(arg["--pause=".Length..]);
     else if (arg.StartsWith("--run-to=", StringComparison.Ordinal))
     {
         string[] to = arg["--run-to=".Length..].Split(':');
-        Xanadu.Tools.Shaders.RunStrip.RunToAt = (to[0], to.Length > 1 ? int.Parse(to[1]) : 0);
+        Xanadu.Tools.Shaders.RunStripSystem.RunToAt = (to[0], to.Length > 1 ? int.Parse(to[1]) : 0);
     }
     else if (arg.StartsWith("--seek=", StringComparison.Ordinal))
-        Xanadu.Tools.Shaders.RunStrip.SeekTo = double.Parse(arg["--seek=".Length..], System.Globalization.CultureInfo.InvariantCulture);
+        Xanadu.Tools.Shaders.RunStripSystem.SeekTo = double.Parse(arg["--seek=".Length..], System.Globalization.CultureInfo.InvariantCulture);
     else if (arg.StartsWith("--then=", StringComparison.Ordinal))
-        Xanadu.Tools.Shaders.RunStrip.Then = arg switch
+        Xanadu.Tools.Shaders.RunStripSystem.Then = arg switch
         {
             "--then=reset" => (Xanadu.Tools.Shaders.ToolCommand.Reset, 1),
             "--then=run" => (Xanadu.Tools.Shaders.ToolCommand.RunFast, 1),

@@ -46,7 +46,7 @@ internal sealed class CompileSystem : QuerySystem<SessionEditor, CompileState>
         // From here on the session's tags and components change only at the end, so the state is read once.
         state = ref session.GetComponent<CompileState>();
         bool asked = session.Tags.Has<CompileNow>();
-        bool now = asked | Feed(ref state, code) | code.Drag.TakeReleased();
+        bool now = asked | Feed(ref state, session, code.View) | code.Drag.TakeReleased();
         bool started = false;
         int version = code.Version;
         if (code.Drag.Holds)
@@ -76,19 +76,21 @@ internal sealed class CompileSystem : QuerySystem<SessionEditor, CompileState>
     }
 
     /// <summary>Gives the preview the plan's watches and the fixture picked when they changed; true when it has to compile again for them.</summary>
-    private static bool Feed(ref CompileState state, ShaderCodeEditor code)
+    private static bool Feed(ref CompileState state, Entity session, IEditorPreview view)
     {
         bool again = false;
-        if (code.Plan.WatchVersion != state.WatchedVersion)
+        StackPlan plan = session.GetComponent<SessionPlan>().Plan;
+        StackFixtures fixtures = session.GetComponent<Fixtures>().Value;
+        if (plan.WatchVersion != state.WatchedVersion)
         {
-            state.WatchedVersion = code.Plan.WatchVersion;
-            code.View.UseWatches(code.Plan.WatchedBuffers, code.Plan.WatchedImage);
+            state.WatchedVersion = plan.WatchVersion;
+            view.UseWatches(plan.WatchedBuffers, plan.WatchedImage);
             again = true;
         }
-        if (code.Fixtures.Version != state.FixtureVersion)
+        if (fixtures.Version != state.FixtureVersion)
         {
-            state.FixtureVersion = code.Fixtures.Version;
-            code.View.UseFixture(code.Fixtures.Asked);
+            state.FixtureVersion = fixtures.Version;
+            view.UseFixture(fixtures.Asked);
             again = true;
         }
 

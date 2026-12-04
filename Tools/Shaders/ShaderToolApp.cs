@@ -48,9 +48,9 @@ internal sealed class ShaderToolApp : HostApp
 
     private readonly ShaderGrid _grid;
     private readonly ShaderToolLayout _ui;
-    private readonly WorkspaceExplorer _explorer;
-    private readonly PlanPanels _plan;
-    private readonly FooterDocks _footer;
+    private readonly ExplorerSystem _explorer;
+    private readonly PlanSystem _plan;
+    private readonly FooterSystem _footer;
     private readonly ShaderDocs _docs;
     private readonly ShelfSystem _shelf;
     private readonly ToolbarSystem _toolbar;
@@ -66,19 +66,19 @@ internal sealed class ShaderToolApp : HostApp
         _docs = new ShaderDocs(Entities);
         _grid = new ShaderGrid(UiNode.Layer(Entities, default, UiLayers.ShaderPicker, null, UiStage.Full).Theme(UiThemes.Tools));
         _ui = new ShaderToolLayout(Entities, graph);
-        _explorer = new WorkspaceExplorer(_ui.ExplorerSlot);
-        _plan = new PlanPanels(Entities, _ui.ResourcesSlot, _ui.InspectorSlot);
-        _footer = new FooterDocks(Entities, Renderer, Canvas.RootHandle, SessionSystem.StageZ + 1, _ui);
-        _plan.Watched = name => { _ui.ShowFooter(ToolCommand.Data); _footer.Data.Focus(name); };
+        _explorer = new ExplorerSystem(Entities, _ui);
+        _footer = new FooterSystem(Entities, Renderer, Canvas.RootHandle, SessionSystem.StageZ + 1, _ui);
+        _plan = new PlanSystem(Entities, _ui, _footer);
 
         var stills = new StillSystem(Renderer, Canvas, Width, Height);
-        var session = new SessionSystem(Entities, _ui, Renderer, Canvas.RootHandle, toasts, _footer.Perf, _grid, _explorer.Entity, graph, StartTriangles);
+        var session = new SessionSystem(Entities, _ui, Renderer, Canvas.RootHandle, toasts, _footer.Timings, _grid, _explorer.Entity, graph, StartTriangles);
         _shelf = new ShelfSystem(Entities, _grid, stills, _ui, _explorer.Entity, open);
         _toolbar = new ToolbarSystem(Entities, _ui, _grid, _docs);
         UseSystems(new SystemRoot(Entities, "Shaders")
         {
             toasts, _docs.System, new Xanadu.Ui.Systems.Groups.TimelineSystemGroup(Pointer, Pointer), new LookSystem(Entities),
             stills, _toolbar, _shelf, new ChangesSystem(Entities, _ui, _grid, stills, Renderer), session,
+            _plan, _footer, new RunStripSystem(Entities, _ui, _footer), _explorer,
         });
 
         Entity places = Shelf.Places(Entities);
@@ -96,9 +96,9 @@ internal sealed class ShaderToolApp : HostApp
         Session.Of(Entities).SetTag<Covered>(_docs.Blocks);
     }
 
-    protected override bool BurstFrame() => Session.Code(Entities)?.Run?.Burst() == true;
+    protected override bool BurstFrame() => Session.Shown(Entities) is { IsNull: false } session && session.GetComponent<ShaderPreview>().View.Run?.Burst() == true;
 
-    /// <summary>After the host ran the sessions: the panels follow the editor (Docs/shader-ide-ecs.md, phase 3 makes these systems).</summary>
+    /// <summary>After the host ran the sessions: the preview's 16:9, the grid's keys, and what reads the texts (the search, the view mode; Docs/shader-ide-ecs.md phase 4).</summary>
     protected override void Tick(float delta, float time)
     {
         var laps = TickLaps.Start();
@@ -123,22 +123,7 @@ internal sealed class ShaderToolApp : HostApp
 
         laps.Lap("shader tool: bar");
         _search.Update(code, Inputs, delta);
-        if (PlanPanels.TakeStartOpen())
-            _ui.ShowLeft(ToolCommand.Resources);
-        _plan.Show(code, _footer.Perf);
-        _footer.Update(code, _ui, time);
-        RunStrip.Show(code, _ui, Seconds, _footer.Perf);
         _ui.ShowView(code.ShowsGraph ? ShaderViewMode.Graph : code.ShowsSpirv ? ShaderViewMode.Spirv : ShaderViewMode.Code);
-        ShowExplorer(session, code);
-    }
-
-    /// <summary>The explorer's tree: every place, the open stack opened out, the stacks with edits and their pictures.</summary>
-    private void ShowExplorer(Entity session, ShaderCodeEditor code)
-    {
-        List<Entity> stacks = Shelf.All(Entities);
-        _explorer.Show(Shelf.Places(Entities).GetComponent<ShaderPlaces>().Value, Shelf.PathOf(Session.Stack(session)), code.FileLooks, code.OpenFileName,
-            stacks.Where(stack => stack.HasComponent<UnsavedFiles>()).Select(Shelf.PathOf).ToHashSet(),
-            stacks.ToDictionary(Shelf.PathOf, ShaderGrid.ThumbOf));
     }
 
     /// <summary>The preview keeps 16:9 in whatever width its panel was dragged to.</summary>

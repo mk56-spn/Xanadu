@@ -1,3 +1,4 @@
+using Friflo.Engine.ECS;
 using System.Collections.Generic;
 using System.Linq;
 using Xanadu.Slang;
@@ -59,27 +60,52 @@ internal sealed partial class ShaderCodeEditor
     {
         string said = _view.Show(build);
         _drag.Replaced();
-        _compiledStack = build.Stack;
-        DebugSites = DebugNodes.Sites(build.Result as string ?? source);
-        Fixtures.Compiled(build.Fixtures ?? [], build.Fixture);
+        _fixtures.Compiled(build.Fixtures ?? [], build.Fixture);
+        _session.GetComponent<LastBuild>() = new LastBuild
+        {
+            Stack = build.Stack, Shape = build.Stack is { } stack ? StackGraph.Of(stack) : null, Sites = DebugNodes.Sites(build.Result as string ?? source),
+        };
         FollowShape();
         return said;
     }
 
-    /// <summary>The fixtures the stack runs from (<see cref="StackFixtures"/>).</summary>
-    public StackFixtures Fixtures { get; } = new();
-
-    /// <summary>The last good compile's shader (with its reflected <see cref="CompiledShader.BufferLayouts"/>).</summary>
-    public CompiledShader? CompiledStack => _compiledStack;
+    /// <summary>The fixtures the stack runs from (<see cref="StackFixtures"/>), on the session as <see cref="Fixtures"/>.</summary>
+    private readonly StackFixtures _fixtures = new();
 
     /// <summary>The last good compile's <c>print</c> calls, numbered as its ring reports them (<see cref="DebugNodes"/>).</summary>
-    public IReadOnlyList<DebugSite> DebugSites { get; private set; } = [];
+    private IReadOnlyList<DebugSite> DebugSites => _session.GetComponent<LastBuild>().Sites;
+
+    private Action<Signal<GoToDeclaration>>? _onDeclaration;
+    private Action<Signal<GoToPlace>>? _onPlace;
+    private Action<Signal<ChecksFailing>>? _onChecks;
+    private Action<Signal<WatchedValues>>? _onWatched;
+    private Action<Signal<PerfNotes>>? _onPerf;
+
+    /// <summary>Hears the panels' asks on the session while this editor is its editor; the next one hears them after it.</summary>
+    private void Listen(bool on)
+    {
+        if (on)
+        {
+            _session.AddSignalHandler(_onDeclaration = signal => ShowDeclaration(signal.Event.Name));
+            _session.AddSignalHandler(_onPlace = signal => ShowPlace(signal.Event.Label, signal.Event.Line));
+            _session.AddSignalHandler(_onChecks = signal => ShowChecks(signal.Event.Failed));
+            _session.AddSignalHandler(_onWatched = signal => UpdateWatchInlays(signal.Event.Values));
+            _session.AddSignalHandler(_onPerf = signal => UpdatePerfNotes(signal.Event.Perf));
+            return;
+        }
+
+        _session.RemoveSignalHandler(_onDeclaration!);
+        _session.RemoveSignalHandler(_onPlace!);
+        _session.RemoveSignalHandler(_onChecks!);
+        _session.RemoveSignalHandler(_onWatched!);
+        _session.RemoveSignalHandler(_onPerf!);
+    }
 
     /// <summary>
     /// Shows the GPU checks failing now as problems on their lines (<see cref="Tab.Firing"/>), beside the compile's;
     /// an empty list clears them.
     /// </summary>
-    public void ShowChecks(IReadOnlyList<FailedCheck> failed)
+    private void ShowChecks(IReadOnlyList<FailedCheck> failed)
     {
         foreach (Tab tab in _files.Where(file => file.File is not null))
         {
@@ -92,7 +118,7 @@ internal sealed partial class ShaderCodeEditor
     }
 
     /// <summary>Opens the stack's file Slang labels <paramref name="label"/> on <paramref name="line"/> (from 1), with the keys.</summary>
-    public void ShowPlace(string label, int line)
+    private void ShowPlace(string label, int line)
     {
         if (_files.Find(file => file.File is not null && LabelOf(file) == label) is not { } tab)
             return;
@@ -101,9 +127,6 @@ internal sealed partial class ShaderCodeEditor
         Main.Buffer.Place(line - 1, 0);
         Focus();
     }
-
-    /// <summary>The preview's live material, for reading <c>[Reported]</c> buffers and setting watch uniforms.</summary>
-    public CanvasMaterial? Material => _view.Material;
 
     /// <summary>The preview's item: the backdrop, and the effect's under it.</summary>
     private Handle _previewItem;
@@ -117,21 +140,18 @@ internal sealed partial class ShaderCodeEditor
 
     private bool _shapeDecided;
 
-    /// <summary>The last good compile's graph, as the renderer runs it with the values at their defaults; null before one.</summary>
-    public StackGraph? Shape { get; private set; }
-
     private void FollowShape()
     {
-        Shape = _compiledStack is { } stack ? StackGraph.Of(stack) : null;
-        if (Shape is not null)
-            Plan.Follow(Shape);
+        StackGraph? shape = _session.GetComponent<LastBuild>().Shape;
+        if (shape is not null)
+            _plan.Follow(shape);
         RefreshSpirv();
         if (StartSpirv)
         {
             StartSpirv = false;
             ShowSpirv();
         }
-        bool draws = Shape is null || Shape.DrawsFrame;
+        bool draws = shape is null || shape.DrawsFrame;
         if (!_shapeDecided || (draws && !SquareShown))
             ShowSquare(draws);
         _shapeDecided = true;
@@ -171,7 +191,7 @@ internal sealed partial class ShaderCodeEditor
     }
 
     /// <summary>Updates inline watched-value inlays on every open editor group whose shown document declares a watched buffer.</summary>
-    public void UpdateWatchInlays(IReadOnlyDictionary<string, string> values)
+    private void UpdateWatchInlays(IReadOnlyDictionary<string, string> values)
     {
         foreach (EditorGroup group in _groups.All)
         {
@@ -199,7 +219,7 @@ internal sealed partial class ShaderCodeEditor
     }
 
     /// <summary>Updates right-aligned GPU timing and <c>xanadu.cycles</c> lap notes on every open editor group.</summary>
-    public void UpdatePerfNotes(PerfTracker perf)
+    private void UpdatePerfNotes(PerfTracker perf)
     {
         double[] laps = perf.LapRates();
         foreach (EditorGroup group in _groups.All)
