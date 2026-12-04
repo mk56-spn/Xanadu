@@ -75,7 +75,8 @@ internal sealed class EffectPreview : IEditorPreview
     }
 
     /// <param name="host">Where the preview hangs: its backdrop is a child, the effect a child of that, so it draws over.</param>
-    public EffectPreview(CanvasRenderer renderer, Handle host, string label)
+    /// <param name="drawsPost">Whether it puts the <see cref="Post"/> stack on the renderer: not for a second preview of the same stack.</param>
+    public EffectPreview(CanvasRenderer renderer, Handle host, string label, bool drawsPost = true)
     {
         _renderer = renderer;
         _pipelines = renderer.Pipelines;
@@ -85,7 +86,7 @@ internal sealed class EffectPreview : IEditorPreview
         _label = label;
         // Made before the stack's item, so it draws under it.
         if (Under is { } under)
-            _under = Companion(under, "--under", item);
+            _under = PreviewCompanions.Companion(under, "--under", item);
         _item = CanvasServer.Current.CreateItem();
         CanvasServer.Current.SetParent(_item, item);
         _sized = new PreviewSizedTarget(renderer, item, _item);
@@ -99,33 +100,13 @@ internal sealed class EffectPreview : IEditorPreview
         CanvasServer.Current.SetVisible(_uv.Item, false);
         CanvasServer.Current.SetMaterial(_backdrop, new CanvasMaterial(Backdrop));
         if (Beside is { } beside)
-            _beside = Companion(beside, "--beside", item);
+            _beside = PreviewCompanions.Companion(beside, "--beside", item);
 
-        if (Post is { } post)
+        if (drawsPost && Post is { } post)
         {
-            _post = FromFolder(post, "--post");
+            _post = PreviewCompanions.FromFolder(post, "--post");
             _renderer.AddPost(_post);
         }
-    }
-
-    /// <summary>Another stack from its folder, drawn under <paramref name="parent"/> as it is on disk, after what is there.</summary>
-    private static (Handle Item, CanvasMaterial Material) Companion(string stack, string flag, Handle parent)
-    {
-        Handle made = CanvasServer.Current.CreateItem();
-        CanvasServer.Current.SetParent(made, parent);
-        CanvasMaterial material = FromFolder(stack, flag);
-        CanvasServer.Current.SetMaterial(made, material);
-        return (made, material);
-    }
-
-    /// <summary>A stack as its folder has it, by its path or its name under <c>Assets/Shaders</c>.</summary>
-    private static CanvasMaterial FromFolder(string stack, string flag)
-    {
-        string path = stack.StartsWith("Assets/", StringComparison.Ordinal) ? stack : "Assets/Shaders/" + stack;
-        string folder = GamePaths.Full(path);
-        if (!ShaderStack.IsStack(folder))
-            throw new ArgumentException($"{flag}: no stack {stack} under Assets/Shaders");
-        return CanvasMaterial.FromSource(path, ShaderStack.Compose(path, ShaderStack.Read(folder)));
     }
 
     public string Label => _label;
@@ -348,13 +329,22 @@ internal sealed class EffectPreview : IEditorPreview
 
     /// <summary>The camera the stack draws through: none into its own [Target], whose image the camera moves instead.</summary>
     public (int Width, int Height)? Target => _sized.Size;
+
+    /// <summary>The stack's own <c>[Target]</c> texture, which it draws into each frame; null when it draws on the square.</summary>
+    public MoonWorks.Graphics.Texture? TargetTexture => _sized.Texture;
     private Vector4 DrawnCamera => _sized.Active ? PreviewSizedTarget.Identity : _camera;
 
-    public void Update(Vector2 pointer, EditorTuning tuning)
+    public void Update(Vector2 pointer, EditorTuning tuning) => Update(pointer, tuning, movedOnly: false);
+
+    /// <param name="movedOnly">Only the values moved off their defaults (<see cref="EditorTuning.ApplyMoved"/>): another build of the stack keeps its own defaults.</param>
+    public void Update(Vector2 pointer, EditorTuning tuning, bool movedOnly)
     {
         if (_material is not null)
         {
-            tuning.Apply(_material);
+            if (movedOnly)
+                tuning.ApplyMoved(_material);
+            else
+                tuning.Apply(_material);
             foreach ((string uniform, Vector4 value) in _probes) _material.Set(uniform, value);
             _material.Set(PreviewCamera.Uniform, DrawnCamera);
         }

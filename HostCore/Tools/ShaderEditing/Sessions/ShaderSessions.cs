@@ -10,9 +10,29 @@ internal static class ShaderSessions
     public static void Render(EntityStore store, MoonWorks.Graphics.CommandBuffer commands) =>
         store.Query<SessionEditor>().AllTags(Tags.Get<ShaderSession>()).WithoutAnyTags(Tags.Get<Covered>()).Each(new RenderEach(commands));
 
+    /// <summary>
+    /// In the draw, after the canvas: every preview PNG whose picture was picked copies it out. True when one did, so the
+    /// host waits for the frame and hands it to <see cref="Collect"/>.
+    /// </summary>
+    public static bool Read(EntityStore store, MoonWorks.Graphics.CommandBuffer commands) =>
+        store.Query<ShotTaken>().Each(new RecordEach(commands)).Any;
+
+    /// <summary>The frame <see cref="Read"/> copied from is finished: the PNGs take their pixels.</summary>
+    public static void Collect(EntityStore store, bool read)
+    {
+        if (read)
+            store.Query<ShotTaken>().Each(new CollectEach());
+    }
+
     /// <summary>Drops the session's editor and what it drew; its stack link goes too, so its owner builds a fresh one.</summary>
     public static void Close(Entity session)
     {
+        if (session.TryGetComponent(out ShotTaken shot))
+        {
+            shot.Shot.Dispose();
+            session.RemoveComponent<ShotTaken>();
+        }
+        CompareSystem.Drop(session);
         ref SessionEditor editor = ref session.GetComponent<SessionEditor>();
         editor.Code?.Dispose();
         if (!editor.Item.Equals(default(Handle)))
@@ -42,5 +62,23 @@ internal static class ShaderSessions
     private readonly struct RenderEach(MoonWorks.Graphics.CommandBuffer commands) : IEach<SessionEditor>
     {
         public void Execute(ref SessionEditor editor) => editor.Code?.Render(commands);
+    }
+
+    private struct RecordEach(MoonWorks.Graphics.CommandBuffer commands) : IEach<ShotTaken>
+    {
+        public bool Any;
+
+        public void Execute(ref ShotTaken taken)
+        {
+            if (!taken.Shot.Waiting)
+                return;
+            taken.Shot.Record(commands);
+            Any = true;
+        }
+    }
+
+    private readonly struct CollectEach : IEach<ShotTaken>
+    {
+        public void Execute(ref ShotTaken taken) => taken.Shot.Collect();
     }
 }

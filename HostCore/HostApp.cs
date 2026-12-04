@@ -457,6 +457,7 @@ internal abstract class HostApp : Game
         using (commands.Scope("canvas"))
             Renderer.Render(commands, Target, new MwColor(background.R, background.G, background.B, 1f), Seconds, _phases);
         _animatedIcon?.AfterRender(commands);
+        bool reads = Tools.ShaderEditing.ShaderSessions.Read(Entities, commands); // a preview's PNG, collected once the GPU is done
         _phases.Lap(HostFramePhases.Phase.Canvas, ref _drawLap);
         if (swapchain is not null)
             using (commands.Scope("blit to window"))
@@ -464,49 +465,44 @@ internal abstract class HostApp : Game
         frame.Dispose();
         _frames++;
         if (_splash is not null) { _splash.Dispose(); _splash = null; }
-        if (_screenshotRequested)
-        {
-            _screenshotRequested = false;
-            SaveScreenshot(commands);
-            return;
-        }
-
         bool last = true;
-        string? shot = _requestedShot ?? _window.ShotDue(_frames, out last);
-        if (shot is { } path)
+        string? due = _screenshotRequested ? null : _requestedShot ?? _window.ShotDue(_frames, out last);
+        if (_screenshotRequested || due is not null)
         {
-            GpuTimes.Poll(now: true);
-            Console.WriteLine($"Canvas: {Canvas.Count} items, {Renderer.LastBatchCount} draw calls, " +
-                $"{Renderer.LastOffscreenCount} offscreen passes, {Renderer.LastCopyCount} screen copies, " +
-                $"{Renderer.LastPrimitiveCount} primitives placed, {Renderer.LastUploadCount} sent");
-            Screenshot.Save(GraphicsDevice, commands, Target, Width, Height, path);
-            if (_requestedShot is not null || last)
-                Quit();
+            // Either shot submits the frame and waits for it, so what the tools read back is there too.
+            SaveShot(commands, due, last);
+            Tools.ShaderEditing.ShaderSessions.Collect(Entities, reads);
             return;
         }
 
-        Renderer.Submitted(GraphicsDevice.SubmitAndAcquireFence(commands));
+        Fence submitted = GraphicsDevice.SubmitAndAcquireFence(commands);
+        if (reads)
+            GraphicsDevice.WaitForFence(submitted);
+        Tools.ShaderEditing.ShaderSessions.Collect(Entities, reads);
+        Renderer.Submitted(submitted);
         HostBurst.Run(GraphicsDevice, Renderer, Target, Seconds, BurstFrame);
     }
 
     /// <summary>After a frame is submitted: true asks for one more, drawn at once and never shown (<see cref="HostBurst"/>).</summary>
     protected virtual bool BurstFrame() => false;
 
-    /// <summary>F12, as in the Godot build: a PNG in <c>user://screenshots</c>.</summary>
-    private void SaveScreenshot(CommandBuffer commands)
+    /// <summary>The <c>--shot</c> due at <paramref name="path"/> (quitting after the last), or with none, F12's.</summary>
+    private void SaveShot(CommandBuffer commands, string? path, bool last)
     {
-        try
+        _screenshotRequested = false;
+        if (path is null)
         {
-            string folder = GamePaths.Full("user://screenshots");
-            Directory.CreateDirectory(folder);
-            string file = ScreenshotName();
-            Screenshot.Save(GraphicsDevice, commands, Target, Width, Height, Path.Combine(folder, file));
-            Notify($"Screenshot saved: {file}");
+            Notify(Screenshot.SaveNamed(GraphicsDevice, commands, Target, ScreenshotName()));
+            return;
         }
-        catch (Exception exception)
-        {
-            Notify($"Screenshot failed: {exception.Message}");
-        }
+
+        GpuTimes.Poll(now: true);
+        Console.WriteLine($"Canvas: {Canvas.Count} items, {Renderer.LastBatchCount} draw calls, " +
+            $"{Renderer.LastOffscreenCount} offscreen passes, {Renderer.LastCopyCount} screen copies, " +
+            $"{Renderer.LastPrimitiveCount} primitives placed, {Renderer.LastUploadCount} sent");
+        Screenshot.Save(GraphicsDevice, commands, Target, Width, Height, path);
+        if (_requestedShot is not null || last)
+            Quit();
     }
 
     protected override void Destroy()

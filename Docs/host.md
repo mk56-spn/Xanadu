@@ -564,6 +564,25 @@ host fills; tests leave the headless defaults.
     Under the problems, a slider per declared value and channel
     (`EditorTuning`), except the ones the preview fills; ranges are guessed as the
     F2 tuner does (`Core/Rendering/UniformRanges`), tuning survives recompiles.
+    **PNG** (Shift+F12; Ctrl+Shift+F12 3840 wide, height from the square's
+    aspect) saves the preview alone, no handles or notes, into
+    `user://shader-shots/<stack>-<time>.png`; the status bar says where
+    (`PreviewShot`, `ShotSystem`). A stack with its own `[Target]` is read at
+    that size; a paused one as the square holds it; a running one draws its
+    frame once more that frame into a target of the shot's own, scaled up for
+    the large one, at the same clock time (`PreviewRun.Capture`). The host
+    copies it out after the canvas, waits for that frame only, and writes the
+    PNG off the frame. Plain F12 is still the whole window. `--preview-shot[-large]=<png>[@N]`
+    saves one on the tool's frame N for a check. **COMPARE** (Ctrl+Alt+D;
+    Ctrl+Alt+Shift+D swaps the sides) runs the stack as last saved over the
+    edited one (`PreviewCompare`, `CompareSystem`): saved left of a draggable
+    divider (a `UiSplit` on a frame over the square), edited right, on the same
+    clock, pointer, camera and moved values (the saved build keeps its own
+    defaults). The saved files compile off the frame as `DragPreview`'s variant
+    does, again only when a save changes them; off, the second build and its
+    target go. With no edits it says so instead of two equal halves.
+    `--compare[=swap]` starts it on; `--edit=<from>=><to>` opens the first stack
+    with that text replaced, unsaved, so a shot has a difference to show.
     Inlay hints show library parameter names (`Box(size: …, radius: …)`)
     without them being in the text; they come from the library's `public`
     signatures, matched by name and argument count (no hint when ambiguous).

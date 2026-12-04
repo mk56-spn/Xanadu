@@ -29,6 +29,9 @@ internal sealed class PreviewSizedTarget(CanvasRenderer renderer, Handle backdro
 
     public bool Active => _size is not null;
 
+    /// <summary>The texture drawn into at the declared size; null when inactive.</summary>
+    public Texture? Texture => _target;
+
     /// <summary>The declared size drawn at; null when inactive.</summary>
     public (int Width, int Height)? Size => _size;
 

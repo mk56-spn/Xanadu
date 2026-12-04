@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
 using Xanadu.Core;
@@ -31,6 +32,9 @@ internal sealed class SessionSystem : BaseSystem
     private readonly ToastSystem _toasts;
     private readonly PerfTracker _perf;
     private readonly ShaderGrid _grid;
+
+    /// <summary>A text replaced in the first stack's files as it opens (<c>--edit=from=>to</c>), so a shot has edits to show.</summary>
+    public static (string From, string To)? StartEdit { get; set; }
 
     /// <summary>The explorer's wishes about the open stack's files, heard while the UI ran.</summary>
     private readonly List<Action<ShaderCodeEditor>> _asked = [];
@@ -77,6 +81,11 @@ internal sealed class SessionSystem : BaseSystem
         List<StackFile> saved = ShaderStacks.Store.Read(path);
         stack.AddComponent(new SavedFiles(saved));
         List<StackFile> files = stack.TryGetComponent(out UnsavedFiles unsaved) ? unsaved.Value : saved;
+        if (StartEdit is var (from, to))
+        {
+            StartEdit = null;
+            files = [.. files.Select(file => file with { Text = file.Text.Replace(from, to) })];
+        }
         _perf.SetStack(path);
 
         Handle item = CanvasServer.Current.CreateItem();

@@ -33,7 +33,7 @@ internal sealed class ShaderToolLayout
 
     public Shell Shell { get; }
     public ModeSwitch ViewSwitch { get; }
-    public UiNode Crumbs, Note, Save, Revert, RunClock, CutWords, PauseButton, NodeBack, NodeOn, FixtureButton, TrianglesButton, UvButton, InspectButton, ExplorerButton, ResourcesButton, DataButton, PerfButton, OutputButton;
+    public UiNode Crumbs, Note, Save, Revert, RunClock, CutWords, PauseButton, NodeBack, NodeOn, FixtureButton, TrianglesButton, UvButton, InspectButton, CompareButton, ExplorerButton, ResourcesButton, DataButton, PerfButton, OutputButton;
     public UiNode ExplorerSlot, ResourcesSlot, CodeSlot, BarSlot, SideSlot, DividerSlot, Preview, InspectorSlot, FooterSlot, PerfSlot, OutputSlot;
     private ShaderViewMode _viewMode;
 
@@ -71,6 +71,10 @@ internal sealed class ShaderToolLayout
                     "Lines where uv is 0 (solid) and 1 (dashed): red for u, green for v, after the vertex stage (not for pools yet)")),
                 new Custom(p => InspectButton = Tool(p, "INSPECT", ToolCommand.Inspect,
                     "Press a pixel of the preview to see every value the open file works out there, at the end of its line (stacks with a graph)")),
+                new Custom(p => CompareButton = Tool(p, "COMPARE", ToolCommand.Compare,
+                    "Run the stack as last saved beside the edited one, on the same clock and pointer: saved left of the line, edited right; drag the line (Ctrl+Alt+D; with Shift, swap the sides)")),
+                new Custom(p => Tool(p, "PNG", ToolCommand.Shot,
+                    "Save the preview's frame as a PNG in user://shader-shots, at the size it is drawn (Shift+F12; Ctrl+Shift+F12 for 3840 wide)")),
                 new Custom(p => Revert = Tool(p, "REVERT", ToolCommand.Revert, "Put the code back as the file has it")),
                 new Custom(p => Save = Tool(p, "SAVE", ToolCommand.Save, "Write the code to the file (Ctrl+S)").Primary()),
                 new Custom(p => Tool(p, "DOCS", ToolCommand.Docs, "The shader docs: the language, the library and the IDE, over everything (` toggles them)")),

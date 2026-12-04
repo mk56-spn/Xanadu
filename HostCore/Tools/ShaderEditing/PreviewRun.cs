@@ -93,6 +93,7 @@ internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle su
     /// </summary>
     public void Tick(float delta)
     {
+        EndCapture();
         if (!_made)
             return;
         if (!Paused)
@@ -237,19 +238,75 @@ internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle su
         if (Paused)
             return;
         Paused = true;
-        if (_target is null)
-        {
-            _target = renderer.CreateTarget("paused preview");
-            _shown = renderer.Shown(_target);
-            _still = CanvasServer.Current.CreateItem();
-            CanvasServer.Current.SetParent(_still, host);
-            _drawn = _area;
-            ShowStill();
-        }
+        if (_capturing)
+            renderer.RemoveOffscreen(subtree);
+        MakeStill();
 
         CanvasServer.Current.SetParent(subtree, default);
         CanvasServer.Current.SetVisible(_still, true);
         Draw(1);
+    }
+
+    /// <summary>The target and the still, made the first time either is needed.</summary>
+    private void MakeStill()
+    {
+        if (_target is not null)
+            return;
+        _target = renderer.CreateTarget("paused preview");
+        _shown = renderer.Shown(_target);
+        _still = CanvasServer.Current.CreateItem();
+        CanvasServer.Current.SetParent(_still, host);
+        _drawn = _area;
+        ShowStill();
+    }
+
+    /// <summary>Whether the subtree draws into a capture's target this frame.</summary>
+    private bool _capturing;
+
+    /// <summary>
+    /// The paused frame as the square shows it: the frame-sized target and the part of it the square covered when it
+    /// last drew; null while running, or while paused frames are still being run.
+    /// </summary>
+    public (Texture Target, Rect2 Region)? Held => Paused && !_drawing && _left + Fast == 0 && _target is { } target ? (target, _drawn) : null;
+
+    /// <summary>
+    /// Draws the stack once more this frame into <paramref name="into"/>, placed by <paramref name="place"/>, for a
+    /// readback: lifted out of the tree while running (it runs its frame there and nowhere else), the still showing
+    /// <paramref name="uv"/> of <paramref name="shown"/> over the square meanwhile. Paused, it runs one more frame on
+    /// the held clock. The next <see cref="Tick"/> puts it all back. False when it can't this frame: paused frames
+    /// are being run, or a capture is under way.
+    /// </summary>
+    public bool Capture(Texture into, Handle shown, Rect2 uv, Transform2D place)
+    {
+        if (_capturing || _drawing || !_made)
+            return false;
+        MakeStill();
+        CanvasServer.Current.SetParent(subtree, default);
+        CanvasServer.Current.SetTransform(subtree, place);
+        renderer.AddOffscreen(subtree, into);
+        CanvasServer.Current.Clear(_still);
+        CanvasServer.Current.AddTextureRegion(_still, _area, uv, Colors.White, shown);
+        CanvasServer.Current.SetVisible(_still, true);
+        _capturing = true;
+        return true;
+    }
+
+    /// <summary>The frame after a capture: the subtree back where it runs, the still back on the paused frame.</summary>
+    private void EndCapture()
+    {
+        if (!_capturing)
+            return;
+        _capturing = false;
+        renderer.RemoveOffscreen(subtree);
+        CanvasServer.Current.SetTransform(subtree, Transform2D.Identity);
+        if (Paused)
+        {
+            ShowStill();
+            return;
+        }
+
+        CanvasServer.Current.SetParent(subtree, host);
+        CanvasServer.Current.SetVisible(_still, false);
     }
 
     /// <summary>Lets the stack run again, back in the tree.</summary>
@@ -328,6 +385,7 @@ internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle su
     /// <summary>Lets go of the target and the still; <see cref="Play"/> first, so the subtree is back in the tree.</summary>
     public void Dispose()
     {
+        EndCapture();
         if (_target is null)
             return;
         CanvasServer.Current.Free(_still);

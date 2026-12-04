@@ -3,6 +3,7 @@ using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
 using Xanadu.Core;
 using Xanadu.Host.Tools.ShaderEditing;
+using MoonWorks.Input;
 using Xanadu.Ui.Ecs.Ui;
 
 namespace Xanadu.Tools.Shaders;
@@ -10,7 +11,8 @@ namespace Xanadu.Tools.Shaders;
 /// <summary>
 /// The tool's buttons (<see cref="ToolCommand"/>), and the action palette doing the same by name (<see cref="Press"/>):
 /// heard while the UI runs, done in the update on the session. What they switch (the graph, the overlays) is a tag on
-/// the session, so it carries over to the next stack; saving and reverting are the session's signals.
+/// the session, so it carries over to the next stack; saving and reverting are the session's signals. A preview PNG is
+/// asked on the session (<see cref="ShotAsked"/>). The keys for the PNGs and the compare are read here too.
 /// </summary>
 internal sealed class ToolbarSystem : BaseSystem, IDisposable
 {
@@ -20,11 +22,24 @@ internal sealed class ToolbarSystem : BaseSystem, IDisposable
     private readonly ShaderDocs _docs;
     private readonly IDisposable _presses;
     private readonly List<ToolCommand> _pressed = [];
+    private readonly MoonWorks.Input.Keyboard _keys;
+    private readonly Func<bool> _terminal;
+    private int _frames;
 
-    public ToolbarSystem(EntityStore store, ShaderToolLayout ui, ShaderGrid grid, ShaderDocs docs)
+    /// <summary>Whether the compare starts on, and swapped (<c>--compare[=swap]</c>).</summary>
+    public static (bool On, bool Swapped) StartCompare { get; set; }
+
+    /// <summary>A preview PNG asked on that frame of the tool's (<c>--preview-shot</c>): large or not, and where it goes.</summary>
+    public static (int Frame, bool Large, string Path)? ShotAt { get; set; }
+
+    public ToolbarSystem(EntityStore store, ShaderToolLayout ui, ShaderGrid grid, ShaderDocs docs, MoonWorks.Input.Keyboard keys, Func<bool> terminal)
     {
-        (_store, _ui, _grid, _docs) = (store, ui, grid, docs);
+        (_store, _ui, _grid, _docs, _keys, _terminal) = (store, ui, grid, docs, keys, terminal);
         _presses = UiCommandEvents.OnPressed<ToolCommand>(store, (command, _, _) => Press(command));
+        Entity session = Session.Of(store);
+        session.SetTag<CompareShown>(StartCompare.On);
+        session.SetTag<CompareSwapped>(StartCompare.Swapped);
+        ui.CompareButton.Chosen(StartCompare.On);
     }
 
     public void Dispose() => _presses.Dispose();
@@ -34,6 +49,13 @@ internal sealed class ToolbarSystem : BaseSystem, IDisposable
 
     protected override void OnUpdateGroup()
     {
+        ReadKeys();
+        if (ShotAt is var (frame, large, path) && Session.Code(_store) is not null && ++_frames >= frame)
+        {
+            ShotAt = null;
+            Session.Of(_store).AddComponent(new ShotAsked(large, path));
+        }
+
         ToolCommand[] pressed = [.. _pressed];
         _pressed.Clear();
         foreach (ToolCommand command in pressed)
@@ -62,6 +84,12 @@ internal sealed class ToolbarSystem : BaseSystem, IDisposable
             case ToolCommand.Uv: Flip<UvShown>(session, _ui.UvButton); break;
             case ToolCommand.Docs: _docs.System.Toggle(); break;
             case ToolCommand.Inspect: _ui.InspectButton.Chosen(code.Inspector.Flip()); break;
+            case ToolCommand.Shot or ToolCommand.ShotLarge: session.AddComponent(new ShotAsked(command == ToolCommand.ShotLarge)); break;
+            case ToolCommand.Compare: ShowCompare(session, !session.Tags.Has<CompareShown>()); break;
+            case ToolCommand.Swap:
+                session.SetTag<CompareSwapped>(!session.Tags.Has<CompareSwapped>());
+                ShowCompare(session, true);
+                break;
             case ToolCommand.Fixture: session.GetComponent<Fixtures>().Value.Next(); break;
             case ToolCommand.Save: session.EmitSignal(new SaveStack()); break;
             case ToolCommand.Revert: session.EmitSignal(new RevertStack()); return;
@@ -70,6 +98,30 @@ internal sealed class ToolbarSystem : BaseSystem, IDisposable
                 break;
         }
         code.Focus();
+    }
+
+    /// <summary>
+    /// The keys for what has no key of the code's: Shift+F12 a PNG of the preview (with Ctrl, 3840 wide), Ctrl+Alt+D the
+    /// compare (with Shift, its sides swapped). Heard while the code has the keys too, not while the terminal does.
+    /// </summary>
+    private void ReadKeys()
+    {
+        if (_terminal())
+            return;
+        bool ctrl = _keys.IsDown(KeyCode.LeftControl) || _keys.IsDown(KeyCode.RightControl);
+        bool shift = _keys.IsDown(KeyCode.LeftShift) || _keys.IsDown(KeyCode.RightShift);
+        bool alt = _keys.IsDown(KeyCode.LeftAlt) || _keys.IsDown(KeyCode.RightAlt);
+        if (shift && !alt && _keys.IsPressed(KeyCode.F12))
+            Press(ctrl ? ToolCommand.ShotLarge : ToolCommand.Shot);
+        else if (ctrl && alt && _keys.IsPressed(KeyCode.D))
+            Press(shift ? ToolCommand.Swap : ToolCommand.Compare);
+    }
+
+    /// <summary>Turns the compare with the saved stack on or off: its button bright while on.</summary>
+    private void ShowCompare(Entity session, bool on)
+    {
+        session.SetTag<CompareShown>(on);
+        _ui.CompareButton.Chosen(on);
     }
 
     /// <summary>Flips an overlay: bright blue while it shows (the buttons at rest are muted).</summary>

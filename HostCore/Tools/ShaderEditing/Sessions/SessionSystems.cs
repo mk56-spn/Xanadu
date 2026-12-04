@@ -18,6 +18,8 @@ internal sealed class SessionSystems : SystemRoot
         Add(new SessionRunSystem(inputs));
         Add(new ViewDrawSystem());
         Add(new PreviewSystem(inputs));
+        Add(new CompareSystem(renderer));
+        Add(new ShotSystem(renderer));
         Add(new CompileSystem());
         Add(new ChromeSystem());
     }

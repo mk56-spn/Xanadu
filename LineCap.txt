@@ -6,7 +6,7 @@
 570 Core/Maths/Transform2D.cs
 1951 Core/Maths/VectorExtensions.cs
 559 Drawers/Animator/AnimatorPreviewDrawSystem.cs
-527 HostCore/HostApp.cs
+523 HostCore/HostApp.cs
 413 Logic/Animator/AnimatorTimeline.cs
 546 Logic/Animator/Commands/AnimatorEditing.cs
 435 Logic/Animator/Commands/AnimatorKeyCommands.cs
