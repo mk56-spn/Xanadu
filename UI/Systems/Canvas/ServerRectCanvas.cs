@@ -177,12 +177,12 @@ public class ServerRectCanvas : IRectCanvas
         Server.AddGraphRange(canvas, firstCopy, copies);
     }
 
-    public void DrawPlaced(Handle canvas, uint firstCorner, uint triangles, PlacedValue[]? fromGpu = null)
+    public void DrawPlaced(Handle canvas, in PlacedDraw draw)
     {
-        if (triangles == 0)
+        if (draw.Triangles == 0)
             return;
         Route(canvas);
-        Server.AddPlaced(canvas, firstCorner, triangles, fromGpu);
+        Server.AddPlaced(canvas, draw);
     }
 
     public void DrawRectOutlines(Handle canvas, ReadOnlySpan<Rect2> rects, Color color)

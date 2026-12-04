@@ -10,19 +10,23 @@ namespace Xanadu.Slang;
 /// placement, tint, unit and shader values in <c>[Host]</c> lists (<c>xanaduCopies</c>, <c>xanaduCopyValues</c>,
 /// <c>xanaduCorners</c>). A copy may take its corners instead from <c>xanaduPlacedCorners</c>, a shared list another
 /// graph placed on the GPU this frame (<c>IRectCanvas.DrawPlaced</c>), and some of its values from words that graph
-/// wrote to <c>xanaduPlacedWords</c> (<c>xanaduCopyPatches</c>: a value's word, then where it was written). Runs through <c>GraphRunner</c> and
+/// wrote to <c>xanaduPlacedWords</c> (<c>xanaduCopyPatches</c>: a value's word, then where it was written), clipped to
+/// triangles it wrote to <c>xanaduPlacedMasks</c> in the item's space. Runs through <c>GraphRunner</c> and
 /// <c>ImageDraws</c> with no dedicated pipeline.
 /// </summary>
 public static partial class SlangCopies
 {
-    /// <summary>Bytes in one <c>XanaduCopy</c>: origin, x and y axes, unit, uv shift, modulate, flash, values offset.</summary>
-    public const int CopyBytes = 80;
+    /// <summary>Bytes in one <c>XanaduCopy</c>: origin, x and y axes, unit, uv shift, modulate, flash, values offset, placed corners, patches and mask.</summary>
+    public const int CopyBytes = 96;
 
     /// <summary>Corners <c>xanaduPlacedCorners</c> holds: what all graphs may place for common shaders in one frame.</summary>
     public const int PlacedCorners = 98304;
 
     /// <summary>Words <c>xanaduPlacedWords</c> holds: the values all graphs may place for common shaders in one frame.</summary>
     public const int PlacedWords = 16384;
+
+    /// <summary>Corners <c>xanaduPlacedMasks</c> holds: the triangles all graphs may clip placed draws to in one frame.</summary>
+    public const int PlacedMaskCorners = 32768;
 
     /// <summary>Why a stack has no copied form; null when it has one.</summary>
     public static string? Refusal(CompiledShader effect) =>
@@ -86,6 +90,18 @@ public static partial class SlangCopies
                 uint placedAt;
                 uint placed;
                 uint patches;
+                uint maskAt;
+                uint masks;
+                uint pad0, pad1;
+            };
+
+            /// A corner of a triangle a placed copy is clipped to, in the item's space; `curve` is its triangle's curve
+            /// tag (CanvasCurves): 0 plain, 1 kept between chord and curve, 2 between curve and control.
+            struct XanaduMaskCorner
+            {
+                float2 point;
+                uint curve;
+                uint pad;
             };
 
             struct XanaduCopyCorner
@@ -107,6 +123,7 @@ public static partial class SlangCopies
             [Shared] [Size({{PlacedCorners}})] List<XanaduCopyCorner> xanaduPlacedCorners;
             [Shared] [Size({{PlacedWords}})] List<uint> xanaduPlacedWords;
             [Host] List<uint2> xanaduCopyPatches;
+            [Shared] [Size({{PlacedMaskCorners}})] List<XanaduMaskCorner> xanaduPlacedMasks;
             uniform float xanaduTriCount;
             uniform float xanaduTotalCopies;
 
@@ -126,6 +143,30 @@ public static partial class SlangCopies
 
             float2 xanaduCopyPlace(XanaduCopy k, float2 p) { return k.origin + k.xAxis * p.x + k.yAxis * p.y; }
             float2 xanaduCopyTurn(XanaduCopy k, float2 d) { return k.xAxis * d.x + k.yAxis * d.y; }
+
+            /// Whether `p`, in the item's space, is inside the triangles a placed copy is clipped to, trimmed to their curves.
+            bool xanaduInsideMask(XanaduCopy inst, float2 p)
+            {
+                for (uint t = 0; t < inst.masks; t++)
+                {
+                    uint at = inst.maskAt + t * 3;
+                    XanaduMaskCorner a = xanaduPlacedMasks[at], b = xanaduPlacedMasks[at + 1], c = xanaduPlacedMasks[at + 2];
+                    float2 e1 = b.point - a.point, e2 = c.point - a.point, d = p - a.point;
+                    float det = e1.x * e2.y - e1.y * e2.x;
+                    if (abs(det) < 1e-12)
+                        continue;
+                    float wb = (d.x * e2.y - d.y * e2.x) / det, wc = (e1.x * d.y - e1.y * d.x) / det;
+                    if (wb < 0.0 || wc < 0.0 || wb + wc > 1.0)
+                        continue;
+                    if (a.curve == 0)
+                        return true;
+                    float2 uv = float2(0.5 * wb + wc, wc);
+                    float f = uv.x * uv.x - uv.y;
+                    if (a.curve == 2 ? f >= 0.0 : f <= 0.0)
+                        return true;
+                }
+                return false;
+            }
 
             {{drawAttrs}}
             ItemVertex xanaduCopyDraw(ItemVertex v)
@@ -165,6 +206,8 @@ public static partial class SlangCopies
                 unit = max(inst.unit, 1e-4);
                 i.unit = unit;
                 shading.unit = unit;
+                if (inst.masks > 0 && !xanaduInsideMask(inst, i.local))
+                    discard;
                 float4 c = xanaduUserShade({{shadeArgs}});
                 {{keepOut}}
                 return c;

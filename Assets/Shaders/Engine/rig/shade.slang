@@ -26,6 +26,22 @@ struct XanaduCopyCorner
 /// (`xif_bone_angle`). Shared with every common shader's copy graph, as SlangCopies.PlacedWords.
 [Shared] [Size(16384)] List<uint> xanaduPlacedWords;
 
+/// SlangCopies' corner of a triangle a placed copy is clipped to, in the item's space.
+struct XanaduMaskCorner
+{
+    float2 point;
+    uint curve;
+    uint pad;
+};
+
+/// Every clipped shaded span's mask, in the item's space: SlangCopies.PlacedMaskCorners.
+[Shared] [Size(32768)] List<XanaduMaskCorner> xanaduPlacedMasks;
+
+/// The clipped shaded spans again, `copyStart` counting their mask's triangles among them.
+[Host] List<RigSpan> maskedSpans;
+[Default(0)] uniform int maskedSpanCount;
+[Default(0)] uniform int maskedTriangles;
+
 [Host] List<RigSpan> shadedSpans;
 [Default(0)] uniform int shadedSpanCount;
 [Default(0)] uniform int shadedTriangles;
@@ -43,6 +59,38 @@ RigSpan shadedSpanOf(uint t)
             hi = mid;
     }
     return shadedSpans[lo];
+}
+
+/// The clipped span mask triangle `t` falls in: the last whose start is at or before it.
+RigSpan maskedSpanOf(uint t)
+{
+    uint lo = 0, hi = uint(maskedSpanCount);
+    while (hi - lo > 1)
+    {
+        uint mid = (lo + hi) / 2;
+        if (maskedSpans[mid].copyStart <= t)
+            lo = mid;
+        else
+            hi = mid;
+    }
+    return maskedSpans[lo];
+}
+
+/// One mask triangle a thread: the part a shaded span is clipped to, placed onto the item for its copy graph to clip to.
+[Pass(64, over: maskedTriangles)]
+void placeMasks(uint t)
+{
+    RigSpan s = maskedSpanOf(t);
+    uint triangle = t - s.copyStart;
+    RigInstance inst = instances[s.instance];
+    for (uint k = 0; k < 3; k++)
+    {
+        uint at = s.maskCorner + triangle * 3 + k;
+        RigCorner c = s.maskBridged != 0 ? bridgeCorners[at] : corners[at];
+        float2 rig = s.maskBridged != 0 ? c.point : partWorld[inst.firstPart + s.maskPart].apply(c.point);
+        XanaduMaskCorner placed = { inst.placeAt + inst.placeX * rig.x + inst.placeY * rig.y, c.curve, 0 };
+        xanaduPlacedMasks[s.maskAt + triangle * 3 + k] = placed;
+    }
 }
 
 /// A corner's texture spot: where its art point sits in the art's box (x kept short of the next copy), shifted across.

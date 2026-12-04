@@ -8,7 +8,7 @@ using Xanadu.Ui.Systems.Canvas;
 
 namespace Xanadu.Rendering.Passes;
 
-/// <summary>One copy as the lowered copy graph reads it: SlangCopies' <c>XanaduCopy</c>, 80 bytes.</summary>
+/// <summary>One copy as the lowered copy graph reads it: SlangCopies' <c>XanaduCopy</c>, 96 bytes.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct GpuCopy
 {
@@ -16,6 +16,7 @@ internal struct GpuCopy
     public float Unit, UvShift;
     public Vector4 Modulate, Flash;
     public uint ValuesAt, PlacedAt, Placed, Patches;
+    public uint MaskAt, Masks, Pad0, Pad1;
 }
 
 /// <summary>One of a placed copy's values taken from the GPU: the value's word, then the word of <c>xanaduPlacedWords</c> it takes.</summary>
@@ -64,8 +65,8 @@ internal sealed class CopyGraphSteps(CanvasFrame frame, CanvasPipelines pipeline
     public uint Add(CanvasItem item, in Entry entry, CopyDraw draw, uint sequence)
     {
         CanvasMaterial? source = item.Material ?? (draw.Run > 0 ? item.Runs[draw.Run - 1].Material : null);
-        if (draw.Placed)
-            return source is null ? 0 : Placed(item, entry, draw, source, sequence);
+        if (draw.Placed is { } fromGraph)
+            return source is null ? 0 : Placed(item, entry, draw.Run, fromGraph, source, sequence);
         if (draw.Mesh is null)
             return source is null ? 0 : Range(entry, draw, source, sequence);
         if (source is null || draw.Copies.Length == 0)
@@ -161,7 +162,7 @@ internal sealed class CopyGraphSteps(CanvasFrame frame, CanvasPipelines pipeline
     /// Triangles another graph placed (<see cref="CanvasTree.AddPlaced"/>), through the run's common shader's copy
     /// graph: one copy, placed by the item, reading its corners from <c>xanaduPlacedCorners</c> and its values from the run.
     /// </summary>
-    private uint Placed(CanvasItem item, in Entry entry, CopyDraw draw, CanvasMaterial source, uint sequence)
+    private uint Placed(CanvasItem item, in Entry entry, int run, PlacedDraw draw, CanvasMaterial source, uint sequence)
     {
         CanvasEffect effect = pipelines.Effect(source);
         if (effect == pipelines.Plain || Lowered(effect, source.Shader) is not { } lowered)
@@ -182,7 +183,7 @@ internal sealed class CopyGraphSteps(CanvasFrame frame, CanvasPipelines pipeline
             _placed[(source, nth)] = state = new EntryState(material) { Effect = effect };
         }
 
-        IReadOnlyDictionary<string, Vector4>? values = draw.Run > 0 ? item.Runs[draw.Run - 1].Values : null;
+        IReadOnlyDictionary<string, Vector4>? values = run > 0 ? item.Runs[run - 1].Values : null;
         int size = Math.Max(4, effect.Compiled.ParamsSize);
         var bytes = new byte[size];
         ShaderParams.Pack(bytes, effect.Compiled, source, values, []);
@@ -203,7 +204,8 @@ internal sealed class CopyGraphSteps(CanvasFrame frame, CanvasPipelines pipeline
         {
             Origin = place.Origin, XAxis = place.X, YAxis = place.Y, Unit = unit,
             Modulate = new Vector4(entry.Color.R, entry.Color.G, entry.Color.B, entry.Color.A),
-            PlacedAt = draw.First, Placed = 1, Patches = (uint)_patches.Count,
+            PlacedAt = draw.FirstCorner, Placed = 1, Patches = (uint)_patches.Count,
+            MaskAt = draw.FirstMask, Masks = draw.MaskTriangles,
         };
         HostLists lists = state.Material.Lists;
         lists.Size("xanaduCopyPatches", Math.Max(1, _patches.Count));
@@ -212,8 +214,8 @@ internal sealed class CopyGraphSteps(CanvasFrame frame, CanvasPipelines pipeline
         lists.Set<GpuCopy>("xanaduCopies", new ReadOnlySpan<GpuCopy>(ref copy));
         lists.Size("xanaduCopyValues", bytes.Length / 4);
         lists.Set<uint>("xanaduCopyValues", MemoryMarshal.Cast<byte, uint>(bytes));
-        state.Material.Set("xanaduTriCount", draw.Count);
-        state.Material.Set("xanaduTotalCopies", draw.Count);
+        state.Material.Set("xanaduTriCount", draw.Triangles);
+        state.Material.Set("xanaduTotalCopies", draw.Triangles);
 
         bool deforms = effect.Vertex is not null;
         uint taken = deforms ? StepBuilder.DeformSlice : 1;

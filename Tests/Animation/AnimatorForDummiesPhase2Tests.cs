@@ -130,45 +130,6 @@ public sealed class AnimatorForDummiesPhase2Tests
     }
 
     [Test]
-    public void ClipMaskingClipsOverhangingTrianglesAndPreservesInside()
-    {
-        // Parent square: [0, 100] x [0, 100].
-        var parentGeo = new XifGeometry();
-        parentGeo.Polygons.Add(new XifPolygon
-        {
-            Points = [new Vector2(0, 0), new Vector2(100, 0), new Vector2(100, 100), new Vector2(0, 100)],
-        });
-        var maskTris = new List<Vector2>();
-        XifClipMasking.ExtractSilhouette(parentGeo, Transform2D.Identity, maskTris);
-        Assert.That(maskTris.Count, Is.EqualTo(6));
-
-        // Child triangle overhanging past X = 100 (from X = 50 to X = 150).
-        Vector2[] srcPts = [new Vector2(50, 20), new Vector2(150, 20), new Vector2(50, 80)];
-        Color[] srcCols = [Colors.White, Colors.White, Colors.White];
-        Vector2[] srcUvs = [new Vector2(0, 0), new Vector2(1, 0), new Vector2(0, 1)];
-
-        var outPts = new List<Vector2>();
-        var outCols = new List<Color>();
-        var outUvs = new List<Vector2>();
-        XifClipMasking.ClipTriangles(maskTris, srcPts, srcCols, srcUvs, outPts, outCols, outUvs);
-
-        Assert.That(outPts.Count, Is.GreaterThanOrEqualTo(3));
-        foreach (Vector2 p in outPts)
-        {
-            Assert.That(p.X, Is.InRange(-1e-3f, 100f + 1e-3f), "Clipped vertex must stay inside parent X bounds");
-            Assert.That(p.Y, Is.InRange(-1e-3f, 100f + 1e-3f), "Clipped vertex must stay inside parent Y bounds");
-        }
-
-        // Completely outside triangle produces 0 vertices.
-        Vector2[] outsidePts = [new Vector2(200, 20), new Vector2(250, 20), new Vector2(200, 80)];
-        outPts.Clear();
-        outCols.Clear();
-        outUvs.Clear();
-        XifClipMasking.ClipTriangles(maskTris, outsidePts, srcCols, srcUvs, outPts, outCols, outUvs);
-        Assert.That(outPts.Count, Is.EqualTo(0));
-    }
-
-    [Test]
     public void BinaryRoundTripPreservesRigBridgeAndClipMask()
     {
         RigPackage original = Bridged();

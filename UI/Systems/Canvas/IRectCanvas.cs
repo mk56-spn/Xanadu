@@ -116,13 +116,10 @@ public interface IRectCanvas
     void DrawGraph(Handle canvas, uint firstCopy, uint copies) { }
 
     /// <summary>
-    /// Draws <paramref name="triangles"/> triangles through the selected common shader (<see cref="SelectCommonShader"/>)
-    /// whose corners another graph placed on the GPU this frame: corners <paramref name="firstCorner"/> on of the shared
-    /// list <c>xanaduPlacedCorners</c>, in the item's own space. The values named in <paramref name="fromGpu"/> are
-    /// taken from words that graph wrote to the shared list <c>xanaduPlacedWords</c>, over the run's own. Canvases
-    /// with no graphs ignore it.
+    /// Draws triangles through the selected common shader (<see cref="SelectCommonShader"/>) whose corners another
+    /// graph placed on the GPU this frame (<see cref="PlacedDraw"/>). Canvases with no graphs ignore it.
     /// </summary>
-    void DrawPlaced(Handle canvas, uint firstCorner, uint triangles, PlacedValue[]? fromGpu = null) { }
+    void DrawPlaced(Handle canvas, in PlacedDraw draw) { }
 
     /// <summary>Fills a rectangle with a smooth ramp between two colours, along its width or its height.</summary>
     void DrawGradientRect(Handle canvas, Rect2 bounds, Color start, Color end, bool horizontal) { }
@@ -334,6 +331,16 @@ public interface IRectCanvas
     {
     }
 }
+
+/// <summary>
+/// Triangles another graph placed on the GPU this frame: <paramref name="Triangles"/> of them, their corners from
+/// <paramref name="FirstCorner"/> on of the shared list <c>xanaduPlacedCorners</c>, in the item's own space. The values
+/// named in <paramref name="FromGpu"/> are taken from words that graph wrote to <c>xanaduPlacedWords</c>, over the
+/// run's own; with <paramref name="MaskTriangles"/>, they show only inside that many triangles it wrote from
+/// <paramref name="FirstMask"/> on of <c>xanaduPlacedMasks</c>, in the item's space.
+/// </summary>
+public readonly record struct PlacedDraw(uint FirstCorner, uint Triangles, PlacedValue[]? FromGpu = null, uint FirstMask = 0,
+    uint MaskTriangles = 0);
 
 /// <summary>A shader value a placed draw takes from the GPU: <paramref name="Channels"/> words of <c>xanaduPlacedWords</c> from <paramref name="Word"/> on.</summary>
 public readonly record struct PlacedValue(string Name, uint Word, int Channels);

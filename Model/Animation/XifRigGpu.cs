@@ -28,7 +28,7 @@ internal sealed class XifRigGpu
     private readonly List<GpuRigJoint> _partPoses = [];
     private readonly List<GpuRigInstance> _instances = [];
     private readonly List<GpuRigSpan> _spans = [];
-    private readonly List<GpuRigSpan> _shaded = [];
+    private readonly List<GpuRigSpan> _shaded = [], _masked = [];
     private readonly List<GpuRigPlace> _restBones = [];
     private readonly List<GpuRigPlace> _restParts = [];
     private readonly XifRigCorners _corners = new();
@@ -41,8 +41,8 @@ internal sealed class XifRigGpu
     private int _copies;
 
     /// <summary>Shaded triangles this drawer placed this frame, and corners every drawer placed (they share the list).</summary>
-    private int _shadedTriangles;
-    private static int _placedCorners, _placedWords;
+    private int _shadedTriangles, _maskedTriangles;
+    private static int _placedCorners, _placedWords, _placedMasks;
     private static long _placedFrame = -1;
 
     /// <summary>The material the rig stack runs as, this drawer's own.</summary>
@@ -77,7 +77,8 @@ internal sealed class XifRigGpu
             _instances.Clear();
             _spans.Clear();
             _shaded.Clear();
-            _shadedTriangles = 0;
+            _masked.Clear();
+            (_shadedTriangles, _maskedTriangles) = (0, 0);
             _restBones.Clear();
             _restParts.Clear();
             _chains.Clear();
@@ -244,7 +245,7 @@ internal sealed class XifRigGpu
     /// </summary>
     private RigGpuPart Clipped(RigPackage package, int index, RigAttachment part, RigGpuPart drawn)
     {
-        int mask = part.Node.Get<XifClipMask>() is { Enabled: true } clip ? XifDrawerBridge.ResolveMaskTarget(package, index, clip) : -1;
+        int mask = part.Node.Get<XifClipMask>() is { Enabled: true } clip ? RigMaskTargets.ResolveMaskTarget(package, index, clip) : -1;
         if (mask < 0)
             return drawn;
         if (_shownBridges.TryGetValue(mask, out (int First, int Triangles) bridged))
@@ -259,23 +260,31 @@ internal sealed class XifRigGpu
 
     /// <summary>
     /// Places <paramref name="part"/>'s triangles for a common shader's copy graph to draw (shade.slang), its texture
-    /// spots across <paramref name="box"/>: where they start in <c>xanaduPlacedCorners</c>, and where the values its
-    /// shader takes from the rig start in <c>xanaduPlacedWords</c> (<see cref="PlacedValues"/>); null when the
-    /// frame's room is spent. The rig draws on <paramref name="target"/> at least once a frame, for its passes to run.
+    /// spots across <paramref name="box"/>, and clipped to its mask part: how its shader draws them
+    /// (<see cref="PlacedDraw"/>), or null when the frame's room is spent. The rig draws on <paramref name="target"/>
+    /// at least once a frame, for its passes to run.
     /// </summary>
-    public (uint Corners, uint Words)? Placed(IRectCanvas canvas, Handle target, RigGpuPart part, Rect2 box, float uvShift)
+    public PlacedDraw? Placed(IRectCanvas canvas, Handle target, RigGpuPart part, Rect2 box, float uvShift)
     {
         if (CanvasServer.Current.Frame != _placedFrame)
-            (_placedFrame, _placedCorners, _placedWords) = (CanvasServer.Current.Frame, 0, 0);
-        if (_placedCorners + part.Triangles * 3 > SlangCopies.PlacedCorners || _placedWords + 1 > SlangCopies.PlacedWords)
+            (_placedFrame, _placedCorners, _placedWords, _placedMasks) = (CanvasServer.Current.Frame, 0, 0, 0);
+        if (_placedCorners + part.Triangles * 3 > SlangCopies.PlacedCorners || _placedWords + 1 > SlangCopies.PlacedWords ||
+            _placedMasks + part.MaskTriangles * 3 > SlangCopies.PlacedMaskCorners)
             return null;
-        (uint at, uint words) = ((uint)_placedCorners, (uint)_placedWords);
+        (uint at, uint words, uint mask) = ((uint)_placedCorners, (uint)_placedWords, (uint)_placedMasks);
         _placedCorners += part.Triangles * 3;
         _placedWords += 1;
-        _shaded.Add(SpanOf(part, _shadedTriangles) with
+        _placedMasks += part.MaskTriangles * 3;
+        GpuRigSpan span = SpanOf(part, _shadedTriangles) with
         {
-            UvAt = box.Position, UvSize = box.Size, UvShift = uvShift, PlacedAt = at, WordsAt = words,
-        });
+            UvAt = box.Position, UvSize = box.Size, UvShift = uvShift, PlacedAt = at, WordsAt = words, MaskAt = mask,
+        };
+        _shaded.Add(span);
+        if (part.MaskTriangles > 0)
+        {
+            _masked.Add(span with { CopyStart = (uint)_maskedTriangles });
+            _maskedTriangles += part.MaskTriangles;
+        }
         _shadedTriangles += part.Triangles;
         if (_copies == 0)
         {
@@ -284,11 +293,9 @@ internal sealed class XifRigGpu
         }
         else
             Send();
-        return (at, words);
+        return new PlacedDraw(at, (uint)part.Triangles, [new PlacedValue(XifRigContext.BoneAngleName, words, 1)], mask,
+            (uint)part.MaskTriangles);
     }
-
-    /// <summary>The values a shaded part's shader takes from the rig, its words from <paramref name="words"/> on.</summary>
-    public static PlacedValue[] PlacedValues(uint words) => [new PlacedValue(XifRigContext.BoneAngleName, words, 1)];
 
     /// <summary>Draws <paramref name="parts"/> in order onto <paramref name="target"/>, one range of the rig's copies.</summary>
     public void Draw(IRectCanvas canvas, Handle target, ReadOnlySpan<RigGpuPart> parts)
@@ -329,6 +336,7 @@ internal sealed class XifRigGpu
         XifRigCorners.Send(lists, "instances", _instances);
         XifRigCorners.Send(lists, "spans", _spans);
         XifRigCorners.Send(lists, "shadedSpans", _shaded);
+        XifRigCorners.Send(lists, "maskedSpans", _masked);
         XifRigCorners.Send(lists, "restBones", _restBones);
         XifRigCorners.Send(lists, "restParts", _restParts);
         lists.Size("boneWorld", Math.Max(1, _joints.Count));
@@ -341,6 +349,8 @@ internal sealed class XifRigGpu
         Material.Set("spanCount", _spans.Count);
         Material.Set("shadedSpanCount", _shaded.Count);
         Material.Set("shadedTriangles", _shadedTriangles);
+        Material.Set("maskedSpanCount", _masked.Count);
+        Material.Set("maskedTriangles", _maskedTriangles);
     }
 
 }

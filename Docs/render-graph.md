@@ -717,8 +717,8 @@ Every GPU path runs through `GraphRunner` + `ImageDraws` + `ComputeNodes`:
   skin points at rest with their weights (worked out on the CPU from the rest pose, kept while it holds), and
   `skin.slang` bends each corner into the pose as `RigSkinDeform` does (dual-quaternion turns, squash by depth). The
   drawer hands its parts over in layer order as spans and draws them as ranges (`IRectCanvas.DrawGraph`), so they
-  interleave with what it still draws on the CPU (shaded parts that are clipped; when one clips to a part bridged
-  here, the CPU bridges that part again for its silhouette). A shaded part (its node
+  interleave with whatever else the item draws. Every part of a rig is drawn here; the CPU only samples the clip and
+  works out where bent parts were drawn when an editor asks. A shaded part (its node
   names a common shader) is posed here as well: `shade.slang`'s `placeShaded` (a thread a triangle) writes its
   triangles, onto the item with their texture spots and rest frames, into `xanaduPlacedCorners`, and its shader's copy
   graph draws them (`IRectCanvas.DrawPlaced`), a bridged one's texture spots across the box its bridge made this
@@ -748,7 +748,10 @@ Every GPU path runs through `GraphRunner` + `ImageDraws` + `ComputeNodes`:
   graph, handed out by the placer), through that shader's copy graph as one copy placed by the item, with the run's
   values. A placed draw may name values that come from the GPU (`PlacedValue`: a name and a word of the shared
   `xanaduPlacedWords` the placer wrote): the copy graph loads the run's values, then sets those words over them
-  (`xanaduCopyPatches`, through a generated `xanaduSetWord`). The placer writes both lists, so `SharedOrder` runs its passes first. Curve triangles go as copies go: the
+  (`xanaduCopyPatches`, through a generated `xanaduSetWord`). It may also be clipped to triangles the placer wrote
+  to `xanaduPlacedMasks` in the item's space, curves included, tested per pixel as `rigLook` clips (the rig's
+  `placeMasks` writes a clipped shaded part's mask there). The placer writes these lists, so `SharedOrder` runs its
+  passes first. Curve triangles go as copies go: the
   bulging ones dropped, the cut-in ones drawn whole.
 - **Gridded deforms** (`Slang/DeformGrid.cs`): `[Grid(c, r)]` on a shade-only `deform` lowers to a 1-node `[Draw(c, r, shade: shade)]` exit on the graph. `GridCutter.cs`, `grid_cut.slang`, `Rendering/Compute/`, and `Step.Grid` are deleted.
 - **Copy draws** (`Slang/SlangCopies.cs`, `Rendering/Passes/CopyGraphSteps.cs`): shade-only stacks lower to a 1-draw `[Draw(..., copies: xanaduTotalCopies)]` graph reading `[Host]` lists (`xanaduCopies`, `xanaduCopyValues`, `xanaduCorners`). `CopyDraws.cs`, `CopiesPipelines.cs`, `CopySteps.cs`, `CopiedMeshes.cs`, and `StepKind.Copies` are deleted.

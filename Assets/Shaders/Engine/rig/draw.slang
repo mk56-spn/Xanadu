@@ -52,6 +52,9 @@ struct RigSpan
     uint wordsAt;
     /// The bone whose angle a shaded chain or cloth hands its shader; -1 for none. A part's is its own.
     int bone;
+    /// Where a clipped shaded span's mask triangles go in `xanaduPlacedMasks`.
+    uint maskAt;
+    uint pad0, pad1, pad2;
 };
 
 static const uint LOOK_ART = 0, LOOK_LINE = 1, LOOK_DOT = 2;
@@ -186,5 +189,6 @@ void graph()
     flutter();
     bridge();
     placeShaded();
+    placeMasks();
     rigDraw(frame);
 }

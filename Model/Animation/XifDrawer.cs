@@ -108,7 +108,7 @@ public sealed partial class XifDrawer
     /// <paramref name="chains"/>' points and every cloth through
     /// <paramref name="cloths"/>', back to front by layer. <paramref name="placement"/>
     /// maps rig space to the target. The rig stack poses the parts on the GPU; <paramref name="bones"/> and
-    /// <paramref name="attachments"/> (rig space, worked out here when not given) are for what is still drawn here.
+    /// <paramref name="attachments"/> (rig space, worked out here when not given) are for where bent parts were drawn, when an editor asks.
     /// </summary>
     public void DrawRig(
         IRectCanvas canvas,
@@ -129,7 +129,7 @@ public sealed partial class XifDrawer
         _drawnMeshes.Clear();
         _gpu.Begin(package, pose, placement, tint);
         var world = new RigWorld(package, pose, bones, attachments);
-        CollectParts(package, pose, world, placement, unit, tint, parts, time);
+        CollectParts(package, pose, world, placement, unit, parts, time);
         if (parts.Only >= 0)
         {
             // One part alone, as an editor holding it draws it over everything else.
@@ -143,13 +143,12 @@ public sealed partial class XifDrawer
         _runs.Flush(canvas, target, _gpu, parts.FlatSilhouette);
     }
 
-    private void CollectParts(RigPackage package, RigPose pose, RigWorld world, Transform2D placement, float unit, XifTint tint,
+    private void CollectParts(RigPackage package, RigPose pose, RigWorld world, Transform2D placement, float unit,
         PartFilter filter, float time)
     {
         Transform2D[]? restBones = null;
         Transform2D[]? restAttachments = null;
-        HashSet<int>? maskTargets = XifDrawerBridge.FindMaskTargets(package);
-        Dictionary<int, XifDrawerBridge.MaskShape>? masks = maskTargets is not null ? [] : null;
+        HashSet<int>? maskTargets = RigMaskTargets.FindMaskTargets(package);
         for (int i = 0; i < package.Attachments.Count; i++)
         {
             if (i == filter.Skip || (filter.Only >= 0 && i != filter.Only))
@@ -168,81 +167,43 @@ public sealed partial class XifDrawer
             int at = i;
             XifGeometry geometry = part.Art(art);
             ArtMesh mesh = MeshOf(geometry);
-            Transform2D toScreen = default;
             int layer = DrawOrder.ClampLayer(state.LayerOf(part));
-            int start = _runs.Count;
+            Color own = part.SelfModulate * new Color(1f, 1f, 1f, alpha);
             XifRun GpuRun(RigGpuPart drawn) => GpuRunOf(part.Node, layer, AnimatorDrawOrder.Attachment(at), drawn, unit, mesh.Bounds, 0f,
                 () => XifRigContext.OfAttachment(package, pose, null, null, at, time: time));
-            if (OnGpu(part) && part.Node.Get<RigBridge>() is { } bridge &&
-                _gpu.Bridge(package, i, part, bridge, geometry, part.SelfModulate * new Color(1f, 1f, 1f, alpha)) is { } bridged)
+            // A bridged part's shape is built from the bones; one that can't be bridged draws its own art.
+            if (part.Node.Get<RigBridge>() is { } bridge && _gpu.Bridge(package, i, part, bridge, geometry, own) is { } bridged)
             {
-                if (masks is not null && maskTargets!.Contains(i))
-                {
-                    masks[i] = new XifDrawerBridge.MaskShape(() =>
-                        (XifDrawerBridge.TryEvaluateBridge(package, part, geometry, world.Bones, world.Attachments[at], out XifGeometry shape, out _)
-                            ? shape : null, placement));
-                }
                 _runs.Add(GpuRun(bridged));
                 continue;
             }
-            if (OnGpu(part))
-            {
-                if (mesh.Triangles.Length == 0)
-                    continue;
-                if (masks is not null && maskTargets!.Contains(i))
-                    masks[i] = new XifDrawerBridge.MaskShape(() => (geometry, placement * world.Attachments[at]));
-            }
-            else if (!XifDrawerBridge.TryResolvePart(package, i, part, geometry, world.Bones, world.Attachments[i], placement, MeshOf,
-                    maskTargets, masks, out geometry, out mesh, out toScreen))
+            if (mesh.Triangles.Length == 0)
                 continue;
-
-            var partTint = tint with { Modulate = tint.Modulate * part.SelfModulate * new Color(1f, 1f, 1f, alpha) };
             if (maskTargets?.Contains(i) == true)
                 _gpu.Shows(i, mesh);
-            Color own = part.SelfModulate * new Color(1f, 1f, 1f, alpha);
-            if (part.Mesh is null && OnGpu(part) && _gpu.Part(package, i, part, mesh, own) is { } onGpu)
+            if (part.Mesh is null)
             {
-                _runs.Add(GpuRun(onGpu));
+                if (_gpu.Part(package, i, part, mesh, own) is { } onGpu)
+                    _runs.Add(GpuRun(onGpu));
                 continue;
             }
-            if (part.Mesh is { } skin)
+            if (restBones is null || restAttachments is null)
             {
-                if (restBones is null || restAttachments is null)
-                {
-                    RigPose rest = RigClothLayout.RestPose(package);
-                    restBones = RigRig.WorldBones(package, rest);
-                    restAttachments = RigRig.WorldAttachments(package, rest, restBones);
-                    _gpu.Rest(restBones, restAttachments);
-                }
-                if (Weighed(package, part, skin, geometry, mesh, restBones, restAttachments[i]) is { } weighed)
-                {
-                    (Transform2D[] restB, Transform2D restA) = (restBones, restAttachments[i]);
-                    var later = new Lazy<(Vector2[], int[])>(() =>
-                        (Bent(weighed, package, pose, world.Bones, world.Attachments[at], restB, restA, placement), weighed.Triangles));
-                    _drawnMeshes[i] = later;
-                    if (OnGpu(part) && _gpu.Skin(i, weighed.Influences, weighed.Weights!, weighed.RestPoints, weighed.Local, weighed.Triangles,
-                            weighed.Colors, own) is { } bentOnGpu)
-                    {
-                        _runs.Add(GpuRun(bentOnGpu));
-                        continue;
-                    }
-                    (Vector2[] drawn, _) = later.Value;
-                    foreach (int index in weighed.Triangles)
-                        _runs.Push(drawn[index], partTint.Apply(weighed.Colors[index]), UvOf(weighed.Local[index], mesh.Bounds, 0));
-                }
+                RigPose rest = RigClothLayout.RestPose(package);
+                restBones = RigRig.WorldBones(package, rest);
+                restAttachments = RigRig.WorldAttachments(package, rest, restBones);
+                _gpu.Rest(restBones, restAttachments);
             }
-            else if (!XifDrawerBridge.TryPushClipped(package, i, part, geometry, mesh.Bounds, toScreen, partTint, masks, _runs.Points, _runs.Colors, _runs.Uvs, _runs.Tags))
+            if (Weighed(package, part, part.Mesh, geometry, mesh, restBones, restAttachments[i]) is not { } weighed)
+                continue;
+            (Transform2D[] restB, Transform2D restA) = (restBones, restAttachments[i]);
+            // Where it was bent, worked out here only when an editor asks.
+            _drawnMeshes[i] = new Lazy<(Vector2[], int[])>(() =>
+                (Bent(weighed, package, pose, world.Bones, world.Attachments[at], restB, restA, placement), weighed.Triangles));
+            if (_gpu.Skin(i, weighed.Influences, weighed.Weights!, weighed.RestPoints, weighed.Local, weighed.Triangles, weighed.Colors, own)
+                is { } bent)
             {
-                for (int k = 0; k < mesh.Triangles.Length; k++)
-                {
-                    int index = mesh.Triangles[k];
-                    _runs.Push(toScreen * mesh.Points[index], partTint.Apply(mesh.Colors[index]), UvOf(mesh.Points[index], mesh.Bounds, 0), mesh.CurveAt(k));
-                }
-            }
-            if (_runs.Count > start)
-            {
-                XifRigContext context = XifRigContext.OfAttachment(package, pose, world.Bones, world.Attachments, i, time: time);
-                _runs.Add(_runs.Of(part.Node, layer, AnimatorDrawOrder.Attachment(i), start, 0u, unit, mesh.Bounds, context));
+                _runs.Add(GpuRun(bent));
             }
         }
     }
@@ -332,12 +293,6 @@ public sealed partial class XifDrawer
             byGrid[(columns, rows)] = cut = RigClothArt.Of(MeshOf(geometry), columns, rows);
         return cut;
     }
-
-    /// <summary>
-    /// Whether the rig stack draws a part: its art on its bone, bent by its skin or bridged, clipped or not. A shaded
-    /// part is placed there too, for its shader to draw, unless it is clipped, which is still drawn here.
-    /// </summary>
-    private static bool OnGpu(RigAttachment part) => ShaderOf(part.Node).Length == 0 || part.Node.Get<XifClipMask>() is not { Enabled: true };
 
     /// <summary>
     /// The common shader a node draws with, when it names one the game knows, with its
