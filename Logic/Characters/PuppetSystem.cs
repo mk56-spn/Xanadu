@@ -35,7 +35,7 @@ public sealed class PuppetSystem : QuerySystem<CurveBody, PlayfieldMode>
 
             CurveBody body = entity.GetComponent<CurveBody>();
             Playfield playfield = entity.GetComponent<Playfield>();
-            _runtime ??= new AnimatorRuntime(package);
+            _runtime ??= new AnimatorRuntime(package) { StatesOnly = true };
 
             double now = body.SongMs;
             float delta = double.IsNaN(_lastMs) || now < _lastMs ? 0f : (float)((now - _lastMs) / 1000d);

@@ -66,11 +66,7 @@ public sealed partial class AnimatorRuntime
         _current = clip;
         _currentTime = time;
         _currentStarted = true;
-        _next = null;
-        _frozen = null;
-        _nextTime = 0f;
-        _fadeDuration = 0f;
-        _fadeElapsed = 0f;
+        ClearFade();
         ApplyGap(target);
         Pose = target;
     }

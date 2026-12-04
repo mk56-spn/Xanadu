@@ -95,32 +95,27 @@ public struct RigTransform
 /// <summary>Samples and blends rig pose channels.</summary>
 public static class RigSampler
 {
-    public static RigPose Sample(
-        RigPackage package,
-        RigClip clip,
-        float time,
-        bool additive = false) =>
-        Sample(package, clip, time, additive, null);
+    /// <summary>
+    /// A clip's pose at a time, over the rig at rest (or over no offsets, <paramref name="additive"/>). With
+    /// <paramref name="statesOnly"/> only the part states are sampled, the transforms left at rest, for the GPU to sample.
+    /// </summary>
+    public static RigPose Sample(RigPackage package, RigClip clip, float time, bool additive = false, bool statesOnly = false) =>
+        SampleInto(package, clip, time, additive, null, statesOnly);
 
     /// <summary>
     /// Samples a clip over another pose: what the clip keys replaces it, and
     /// everything the clip leaves alone keeps the pose's value. An attack
     /// layered this way moves only the bones it was posed with.
     /// </summary>
-    public static RigPose SampleOver(RigPackage package, RigClip clip, float time, RigPose under) =>
-        Sample(package, clip, time, false, under);
+    public static RigPose SampleOver(RigPackage package, RigClip clip, float time, RigPose under, bool statesOnly = false) =>
+        SampleInto(package, clip, time, false, under, statesOnly);
 
-    private static RigPose Sample(
-        RigPackage package,
-        RigClip clip,
-        float time,
-        bool additive,
-        RigPose? under)
+    private static RigPose SampleInto(RigPackage package, RigClip clip, float time, bool additive, RigPose? under, bool statesOnly)
     {
         if (under is not null)
         {
             RigPose over = under.Clone();
-            Apply(package, clip, time, over);
+            Apply(package, clip, time, over, statesOnly);
             return over;
         }
 
@@ -142,12 +137,12 @@ public static class RigSampler
                 : RigTransform.From(package.Attachments[i].Transform);
         }
 
-        Apply(package, clip, time, pose);
+        Apply(package, clip, time, pose, statesOnly);
         return pose;
     }
 
     /// <summary>Writes every channel of the clip at the time into the pose.</summary>
-    private static void Apply(RigPackage package, RigClip clip, float time, RigPose pose)
+    private static void Apply(RigPackage package, RigClip clip, float time, RigPose pose, bool statesOnly)
     {
         time = clip.Wrap(time);
 
@@ -161,6 +156,9 @@ public static class RigSampler
 
         foreach (KeyChannel channel in clip.Channels)
         {
+            if (statesOnly && (channel.Target != RigChannelTarget.Attachment ||
+                               !(IsHeld(channel.Property) || channel.Property == RigChannelProperty.Opacity)))
+                continue;
             float value = channel.Sample(time);
             if (channel.Target == RigChannelTarget.Bone &&
                 boneIndices.TryGetValue(channel.TargetId, out int bone))

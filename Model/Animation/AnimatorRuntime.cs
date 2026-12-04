@@ -21,6 +21,9 @@ public sealed partial class AnimatorRuntime
     /// place of a clip so the new fade starts from what was shown, not a pop.
     /// </summary>
     private RigPose? _frozen;
+
+    /// <summary>The steps that drew <see cref="_frozen"/>, at their times then: the GPU poses it again from them.</summary>
+    private RigPlayStep[] _frozenSteps = [];
     private readonly List<AdditiveLayer> _additives = [];
     private readonly List<RigFiredEvent> _fired = [];
 
@@ -54,7 +57,13 @@ public sealed partial class AnimatorRuntime
     }
 
     /// <summary>What the rig is drawn as: <see cref="Pose"/>, and the clips and blends the GPU poses it by.</summary>
-    public RigPlay Playing => _play ??= RigPlay.Of(_pose);
+    public RigPlay Playing => _play ??= StatesOnly && _current is not null ? new RigPlay(_pose, [CurrentStep]) : RigPlay.Of(_pose);
+
+    /// <summary>
+    /// The CPU samples only what decides what draws (art, layer, visibility, opacity), leaving <see cref="Pose"/>'s
+    /// transforms at rest: the rig stack samples them from <see cref="Playing"/>. The game's; not with <see cref="Inertial"/>.
+    /// </summary>
+    public bool StatesOnly { get; init; }
 
     private RigPose _pose;
     private RigPlay? _play;
@@ -95,9 +104,8 @@ public sealed partial class AnimatorRuntime
             _current = clip;
             _currentTime = 0f;
             _currentStarted = true;
-            _next = null;
-            _frozen = null;
-            Pose = RigSampler.Sample(Package, clip, 0f);
+            ClearFade();
+            Pose = RigSampler.Sample(Package, clip, 0f, statesOnly: StatesOnly);
             return true;
         }
 
@@ -140,10 +148,7 @@ public sealed partial class AnimatorRuntime
         return Play(clipId, fade, curve);
     }
 
-    public void SetPaused(bool paused)
-    {
-        Paused = paused;
-    }
+    public void SetPaused(bool paused) => Paused = paused;
 
     public void Restart()
     {
@@ -158,12 +163,8 @@ public sealed partial class AnimatorRuntime
 
         _currentTime = 0f;
         _currentStarted = true;
-        _next = null;
-        _frozen = null;
-        _nextTime = 0f;
-        _fadeDuration = 0f;
-        _fadeElapsed = 0f;
-        Pose = RigSampler.Sample(Package, _current, 0f);
+        ClearFade();
+        Pose = RigSampler.Sample(Package, _current, 0f, statesOnly: StatesOnly);
     }
 
     public void Seek(float time)
@@ -174,12 +175,8 @@ public sealed partial class AnimatorRuntime
         _currentTime = Math.Clamp(time, 0f, _current.Duration);
         _currentStarted = false;
         ForgetShown();
-        _next = null;
-        _frozen = null;
-        _nextTime = 0f;
-        _fadeDuration = 0f;
-        _fadeElapsed = 0f;
-        Pose = RigSampler.Sample(Package, _current, _currentTime);
+        ClearFade();
+        Pose = RigSampler.Sample(Package, _current, _currentTime, statesOnly: StatesOnly);
     }
 
     /// <summary>
@@ -275,14 +272,13 @@ public sealed partial class AnimatorRuntime
 
         RigPose currentPose = _next is not null && _frozen is not null
             ? _frozen
-            : RigSampler.Sample(Package, _current, _currentTime);
+            : RigSampler.Sample(Package, _current, _currentTime, statesOnly: StatesOnly);
         RigPose basePose = currentPose;
-        var steps = new List<RigPlayStep>(2 + _additives.Count)
-        {
-            _next is not null && _frozen is not null
-                ? RigPlayStep.Given(_frozen)
-                : new(RigPlayFrom.Rest, RigPlayMix.Replace, _current, _currentTime, 1f),
-        };
+        var steps = new List<RigPlayStep>(2 + _additives.Count);
+        if (_next is not null && _frozen is not null)
+            steps.AddRange(_frozenSteps);
+        else
+            steps.Add(CurrentStep);
         if (Inertial)
         {
             StepGap(delta);
@@ -292,10 +288,7 @@ public sealed partial class AnimatorRuntime
 
         if (_next is not null)
         {
-            RigPose nextPose = RigSampler.Sample(
-                Package,
-                _next,
-                _nextTime);
+            RigPose nextPose = RigSampler.Sample(Package, _next, _nextTime, statesOnly: StatesOnly);
             basePose = RigBlend.Crossfade(currentPose, nextPose, FadeWeight);
             steps.Add(new(RigPlayFrom.Rest, RigPlayMix.Blend, _next, _nextTime, FadeWeight,
                 Choices: RigPlayChoices.Crossfade(currentPose, nextPose)));
@@ -305,18 +298,14 @@ public sealed partial class AnimatorRuntime
         {
             if (layer.Blend == RigLayerBlend.Override)
             {
-                RigPose over = RigSampler.SampleOver(Package, layer.Clip, layer.Time, basePose);
+                RigPose over = RigSampler.SampleOver(Package, layer.Clip, layer.Time, basePose, StatesOnly);
                 steps.Add(new(RigPlayFrom.Pose, RigPlayMix.Blend, layer.Clip, layer.Time, layer.Weight,
                     Choices: RigPlayChoices.Crossfade(basePose, over)));
                 basePose = RigBlend.Crossfade(basePose, over, layer.Weight);
                 continue;
             }
 
-            RigPose additivePose = RigSampler.Sample(
-                Package,
-                layer.Clip,
-                layer.Time,
-                additive: true);
+            RigPose additivePose = RigSampler.Sample(Package, layer.Clip, layer.Time, additive: true, statesOnly: StatesOnly);
             steps.Add(new(RigPlayFrom.None, RigPlayMix.Add, layer.Clip, layer.Time, layer.Weight,
                 Choices: RigPlayChoices.Add(Package, basePose, additivePose, layer.Weight)));
             basePose = RigBlend.Add(basePose, additivePose, layer.Weight);
@@ -358,6 +347,7 @@ public sealed partial class AnimatorRuntime
             // Cut short: what is on screen fades out, and the clip that was
             // fading in carries on underneath it as the one being left.
             _frozen = Pose.Clone();
+            _frozenSteps = Playing.Steps;
             _current = _next;
             _currentTime = _nextTime;
             _currentStarted = _nextStarted;
@@ -385,11 +375,21 @@ public sealed partial class AnimatorRuntime
         _current = _next;
         _currentTime = _nextTime;
         _currentStarted = _nextStarted;
+        ClearFade();
+    }
+
+    /// <summary>Drops any fade: the clip playing is all there is.</summary>
+    private void ClearFade()
+    {
         _next = null;
         _frozen = null;
+        _nextTime = 0f;
         _fadeDuration = 0f;
         _fadeElapsed = 0f;
     }
+
+    /// <summary>The clip playing, sampled over the rig at rest.</summary>
+    private RigPlayStep CurrentStep => new(RigPlayFrom.Rest, RigPlayMix.Replace, _current, _currentTime, 1f);
 
     public readonly record struct AdditiveLayer(
         RigClip Clip,

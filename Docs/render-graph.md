@@ -715,8 +715,9 @@ Every GPU path runs through `GraphRunner` + `ImageDraws` + `ComputeNodes`:
   with a clip sampled over it, then replacing, crossfading into or added onto the pose (`AnimatorRuntime` builds the
   game's from its clips, fade and layers; the animator's is the pose it edits, given whole). Clips' transform
   channels and keys stay on the GPU while the clip lives; what decides what draws (art, layer, visibility, opacity)
-  is still sampled on the CPU (for now `AnimatorRuntime` still samples whole poses too, which its editors read), and
-  from those part states the host says per part where a blend takes one side
+  is still sampled on the CPU (the game's `AnimatorRuntime` is `StatesOnly`: it samples nothing else, and a fade cut
+  short freezes the steps that were showing; the animator's samples whole poses, which its editors read), and from
+  those part states the host says per part where a blend takes one side
   (`RigPlayChoices`). `pose` (a thread an instance) then walks the skeleton into rig space, foreshortened by depth, and carries every part onto its bone.
   `rigDraw` draws each part's triangles, kept once in the art's own space, as copies; a part clipped to another
   (`XifClipMask`) keeps the pixels inside that part's triangles, curves included. A bent part (`RigMesh`) keeps its
