@@ -46,6 +46,8 @@ internal sealed class ShaderSearch(QuickPick pick, SearchPlaces places)
     /// <summary>Every stack's and library module's lines, read when a text search opens: (stack or null, file, lines).</summary>
     private List<(string? Stack, string File, string[] Lines)> _texts = [];
 
+    private readonly RecentPlaces _recent = new();
+
     public bool Open => pick.Open;
 
     /// <summary>Opens a search by name (<c>--search=files</c>), for verification shots: files, names, text, line, actions or everything.</summary>
@@ -75,6 +77,8 @@ internal sealed class ShaderSearch(QuickPick pick, SearchPlaces places)
             pick.Refresh();
         }
 
+        Tab shown = code.ShownTab;
+        _recent.Follow(places.Opened(), shown.File ?? shown.Label, shown.Buffer.Line, shown.Buffer.Column);
         MoonWorks.Input.Keyboard keys = inputs.Keyboard;
         bool ctrl = keys.IsDown(KeyCode.LeftControl) || keys.IsDown(KeyCode.RightControl);
         bool shift = keys.IsDown(KeyCode.LeftShift) || keys.IsDown(KeyCode.RightShift);
@@ -88,9 +92,13 @@ internal sealed class ShaderSearch(QuickPick pick, SearchPlaces places)
             else if (ctrl && shift && !alt && keys.IsPressed(KeyCode.A))
                 Show("actions");
             else if (ctrl && shift && !alt && keys.IsPressed(KeyCode.F))
-                Show("text", code.ShownBuffer is { HasSelection: true } shown && shown.Selection.Start.Line == shown.Selection.End.Line ? shown.SelectedText : "");
+                Show("text", shown.Buffer is { HasSelection: true } picked && picked.Selection.Start.Line == picked.Selection.End.Line ? picked.SelectedText : "");
             else if (ctrl && !shift && !alt && keys.IsPressed(KeyCode.G))
                 Show("line");
+            else if (ctrl && !shift && !alt && keys.IsPressed(KeyCode.F12))
+                Show("structure");
+            else if (ctrl && !alt && keys.IsPressed(KeyCode.E))
+                Show(shift ? "locations" : "recent");
             else if (ShiftTwice(keys, shift, delta))
                 Show("everything");
         }
@@ -120,6 +128,9 @@ internal sealed class ShaderSearch(QuickPick pick, SearchPlaces places)
             case "names": pick.Show("GO TO NAME", "Ctrl+Alt+Shift+N · declared in the stack or the library", q => Rank(Names(library: true), q), query); break;
             case "text": _texts = Texts(); pick.Show("FIND IN FILES", "Ctrl+Shift+F · every stack and the library", Found, query); break;
             case "line": pick.Show("GO TO LINE", "Ctrl+G · line, or line:column", Line, query); break;
+            case "structure": pick.Show("FILE STRUCTURE", $"Ctrl+F12 · {Code.ShownTab.File ?? Code.ShownTab.Label}", q => Rank(Structure(), q), query); break;
+            case "recent": pick.Show("RECENT FILES", "Ctrl+E · most recent first", q => Rank(Recent(), q), query); break;
+            case "locations": pick.Show("RECENT LOCATIONS", "Ctrl+Shift+E · where the caret jumped from", q => Rank(Locations(), q), query); break;
             case "actions": pick.Show("ACTIONS", "Ctrl+Shift+A", q => Rank(Actions(), q), query); break;
             default: pick.Show("SEARCH EVERYWHERE", "Shift Shift · stacks, files, names, actions", q => Rank([.. Files(), .. Names(library: q.Length > 1), .. Actions()], q), query); break;
         }
@@ -187,8 +198,58 @@ internal sealed class ShaderSearch(QuickPick pick, SearchPlaces places)
         new("Go to name", "Ctrl+Alt+Shift+N", "action", () => Show("names")),
         new("Find in files", "Ctrl+Shift+F", "action", () => Show("text")),
         new("Go to line", "Ctrl+G", "action", () => Show("line")),
+        new("File structure", "Ctrl+F12", "action", () => Show("structure")),
+        new("Recent files", "Ctrl+E", "action", () => Show("recent")),
+        new("Recent locations", "Ctrl+Shift+E", "action", () => Show("locations")),
         new("Search everywhere", "Shift Shift", "action", () => Show("everything")),
     ];
+
+    /// <summary>The shown file's declarations, top to bottom, each with its first line.</summary>
+    private List<PickItem> Structure()
+    {
+        Tab tab = Code.ShownTab;
+        string? file = tab.File;
+        return [.. SlangOutline.Find(tab.Buffer.Text).Select(entry => new PickItem(
+            entry.Name, tab.Buffer.Lines[entry.Line].Trim(), $"{entry.Line + 1}", () => Code.GoTo(file, entry.Line, entry.Column)))];
+    }
+
+    /// <summary>The files shown before the one shown now, most recent first: the open stack's, then other stacks'.</summary>
+    private List<PickItem> Recent() =>
+    [
+        .. _recent.Files.Skip(1).Select(recent => recent.Stack == places.Opened()
+            ? new PickItem(recent.File, "open stack", "file", () => GoTo(recent.Stack, recent.File, -1, 0))
+            : new PickItem(recent.File, recent.Stack is null ? "" : Relative(recent.Stack), "stack", () => GoTo(recent.Stack, recent.File, -1, 0))),
+    ];
+
+    /// <summary>The places the caret jumped away from, each with its line as it reads now.</summary>
+    private List<PickItem> Locations() =>
+    [
+        .. _recent.Spots.Select(spot => new PickItem(LineOf(spot) ?? "", $"{(spot.Stack == places.Opened() || spot.Stack is null ? "" : Relative(spot.Stack) + "/")}{spot.File}:{spot.Line + 1}",
+            "place", () => GoTo(spot.Stack, spot.File, spot.Line, spot.Column))),
+    ];
+
+    /// <summary>Goes to a line of a file (its last caret for a line below 0), opening its stack first when another is open.</summary>
+    private void GoTo(string? stack, string file, int line, int column)
+    {
+        if (stack is not null && stack != places.Opened())
+        {
+            Jump(stack, file, Math.Max(line, 0), column);
+            return;
+        }
+
+        Tab? tab = Code.FileTabs.FirstOrDefault(tab => (tab.File ?? tab.Label) == file);
+        if (tab is not null)
+            Code.GoTo(tab.File, line < 0 ? tab.Buffer.Line : line, line < 0 ? tab.Buffer.Column : column);
+    }
+
+    /// <summary>A recent place's line as it reads now, trimmed.</summary>
+    private string? LineOf(RecentPlaces.Spot spot)
+    {
+        string[]? lines = spot.Stack == places.Opened()
+            ? Code.FileTabs.FirstOrDefault(tab => (tab.File ?? tab.Label) == spot.File)?.Buffer.Lines.ToArray()
+            : spot.Stack is null ? null : places.Files(spot.Stack).FirstOrDefault(file => file.Name == spot.File)?.Text.Split('\n');
+        return lines is not null && spot.Line < lines.Length ? lines[spot.Line].Trim() : null;
+    }
 
     /// <summary>Line (from 1), or line:column, in the text shown.</summary>
     private IReadOnlyList<PickItem> Line(string query)
@@ -197,7 +258,7 @@ internal sealed class ShaderSearch(QuickPick pick, SearchPlaces places)
         if (!int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out int line) || line < 1)
             return [];
         int column = parts.Length > 1 && int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out int c) ? Math.Max(1, c) : 1;
-        int lines = Code.ShownBuffer.Lines.Count;
+        int lines = Code.ShownTab.Buffer.Lines.Count;
         line = Math.Min(line, lines);
         return [new PickItem($"Go to line {line}, column {column}", $"of {lines}", "line", () => Code.GoTo(null, line - 1, column - 1))];
     }

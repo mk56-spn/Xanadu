@@ -8,7 +8,7 @@ using Xanadu.Ui.Systems.Input;
 namespace Xanadu.Host;
 
 /// <summary>
-/// The host's own keys, read each frame before the systems, in every app: F12 saves a screenshot, F11 puts the window
+/// The host's own keys, read each frame before the systems, in every app: F12 saves a screenshot (not with Ctrl), F11 puts the window
 /// in borderless fullscreen over the display or back in a window.
 /// </summary>
 internal static class HostKeys
@@ -16,7 +16,8 @@ internal static class HostKeys
     /// <param name="textClaimed">True while a text/code editor has the keyboard.</param>
     public static void Poll(HostApp host, Keyboard keyboard, bool textClaimed)
     {
-        if (Pressed(keyboard, DebugKeys.Screenshot) && !textClaimed)
+        // Ctrl+F12 is the code's (its file structure), not a shot.
+        if (Pressed(keyboard, DebugKeys.Screenshot) && !textClaimed && !keyboard.IsDown(KeyCode.LeftControl) && !keyboard.IsDown(KeyCode.RightControl))
             host.RequestScreenshot();
         if (Pressed(keyboard, DebugKeys.Fullscreen))
             host.SetWindowMode(Fullscreen(host) ? WindowMode.Windowed : WindowMode.Borderless);

@@ -240,7 +240,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     }
 
     /// <summary>The text shown in the view with the keys.</summary>
-    public TextBuffer ShownBuffer => Focused.Shown.Buffer;
+    public Tab ShownTab => Focused.Shown;
 
     /// <summary>Space between the clips and the column under them, and round the values.</summary>
     private const float UnderGap = 8, TuningPad = 12;
