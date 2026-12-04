@@ -15,7 +15,7 @@ internal static class ShippedLibrary
 
     /// <summary>Every module's source.</summary>
     public static string[] Sources { get; } =
-        Directory.EnumerateFiles(Path, "*.slang", SearchOption.AllDirectories).Select(File.ReadAllText).ToArray();
+        Directory.EnumerateFiles(Path, "*.slang", SearchOption.AllDirectories).Order(StringComparer.Ordinal).Select(File.ReadAllText).ToArray();
 
     /// <summary>
     /// The shader cache shared across test runs: keyed by compiler version, full library hash, flags and source

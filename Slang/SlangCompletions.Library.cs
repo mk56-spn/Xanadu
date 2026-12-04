@@ -135,7 +135,7 @@ public sealed partial class SlangCompletions
                 if (TagValue(original, match.Index, "fits") is { } fits)
                     _fits[name] = fits.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             }
-            if (kind is "struct" or "interface" && match.Groups[3].Success)
+            if (kind is "struct" or "interface" && match.Groups[3].Success && (!_interfaces.ContainsKey(name) || source.AsSpan(0, match.Index).Count('{') == source.AsSpan(0, match.Index).Count('}')))
                 _interfaces[name] = [.. match.Groups[3].Value.Split(',').Select(s => s.Trim()).Where(s => s.Length > 0)];
         }
 
