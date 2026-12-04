@@ -185,6 +185,8 @@ internal sealed class CanvasItem(ulong id)
 /// One draw of many copies in an item, before primitive <paramref name="At"/>, in run <paramref name="Run"/> (its
 /// material): of a mesh, with the copies and their values as they were added (<see cref="CanvasCopy"/>), or, with no
 /// mesh, copies <paramref name="First"/> on, <paramref name="Count"/> of them, of the run's own graph
-/// (<see cref="CanvasTree.AddGraphRange"/>).
+/// (<see cref="CanvasTree.AddGraphRange"/>); or, <paramref name="Placed"/>, <paramref name="Count"/> triangles whose
+/// corners a graph placed from corner <paramref name="First"/> of <c>xanaduPlacedCorners</c> (<see cref="CanvasTree.AddPlaced"/>).
 /// </summary>
-internal sealed record CopyDraw(int At, int Run, CanvasMesh? Mesh, CanvasCopy[] Copies, Vector4[] Values, uint First = 0, uint Count = 0);
+internal sealed record CopyDraw(int At, int Run, CanvasMesh? Mesh, CanvasCopy[] Copies, Vector4[] Values, uint First = 0, uint Count = 0,
+    bool Placed = false);

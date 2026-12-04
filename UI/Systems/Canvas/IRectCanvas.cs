@@ -115,6 +115,13 @@ public interface IRectCanvas
     /// </summary>
     void DrawGraph(Handle canvas, uint firstCopy, uint copies) { }
 
+    /// <summary>
+    /// Draws <paramref name="triangles"/> triangles through the selected common shader (<see cref="SelectCommonShader"/>)
+    /// whose corners another graph placed on the GPU this frame: corners <paramref name="firstCorner"/> on of the shared
+    /// list <c>xanaduPlacedCorners</c>, in the item's own space. Canvases with no graphs ignore it.
+    /// </summary>
+    void DrawPlaced(Handle canvas, uint firstCorner, uint triangles) { }
+
     /// <summary>Fills a rectangle with a smooth ramp between two colours, along its width or its height.</summary>
     void DrawGradientRect(Handle canvas, Rect2 bounds, Color start, Color end, bool horizontal) { }
 

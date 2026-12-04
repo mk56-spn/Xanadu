@@ -10,7 +10,8 @@ import xanadu;
 struct RigCorner
 {
     float2 point;
-    float2 pad;
+    /// Where the corner sits in its part's art, for a shaded part's texture spot (shade.slang); its `point` but for a bent part.
+    float2 art;
     float4 colour;
     uint curve;
     uint skin;
@@ -25,7 +26,9 @@ static const uint NO_SKIN = 0xFFFFFFFF;
 /// `maskCorner` on, placed as part `maskPart`; none when it isn't clipped. A chain's art is placed on segment
 /// `segment` of chain run `chain` (chain.slang) instead of on a part; NO_CHAIN for a part. A chain's guide (the
 /// animator's line through it, `look` LOOK_LINE or LOOK_DOT) is a unit square laid along segment `segment`, or a
-/// unit circle on point `segment`, `size` pixels across.
+/// unit circle on point `segment`, `size` pixels across. A shaded span (shade.slang) also says where its art's box
+/// sits (`uvAt`, `uvSize`, shifted across by `uvShift`) for its texture spots, and where its corners go in
+/// `xanaduPlacedCorners` (`placedAt`).
 struct RigSpan
 {
     uint copyStart;
@@ -42,6 +45,11 @@ struct RigSpan
     uint segment;
     uint look;
     float size;
+    float2 uvAt;
+    float2 uvSize;
+    float uvShift;
+    uint placedAt;
+    uint pad1, pad2;
 };
 
 static const uint LOOK_ART = 0, LOOK_LINE = 1, LOOK_DOT = 2;
@@ -74,28 +82,46 @@ RigSpan spanOf(uint c)
     return spans[lo];
 }
 
+/// Corner `at` of triangle `triangle` of a span: of the kept art, or of the triangles its bridge made this frame.
+RigCorner cornerOf(RigSpan s, uint triangle, uint at)
+{
+    uint i = s.firstCorner + triangle * 3 + at;
+    return s.look == LOOK_BRIDGE ? bridgeCorners[i] : corners[i];
+}
+
+/// Where a corner of a span lands in rig space: on its part (carried or bent), its bridge, its chain or its cloth.
+float2 rigPointOf(RigSpan s, RigInstance inst, RigCorner c)
+{
+    float pixel = 1.0 / max(length(inst.placeX), 1e-6);
+    return s.look == LOOK_BRIDGE ? c.point
+        : s.chain == NO_CHAIN ? (c.skin != NO_SKIN ? bent(inst, s.part, c.skin) : partWorld[inst.firstPart + s.part].apply(c.point))
+        : s.look == LOOK_ART ? onChain(chainRuns[s.chain], s.segment, c.point)
+        : s.look <= LOOK_DOT ? guide(chainRuns[s.chain], s, c.point, s.size * pixel)
+        : s.look == LOOK_CLOTH ? onCloth(clothRuns[s.chain], c.skin, c.point)
+        : clothGuide(clothRuns[s.chain], s.look, s.segment, c.point, s.size * pixel);
+}
+
+/// A corner's colour, tinted by its part and its rig: modulated, then mixed towards the flash.
+float4 tintOf(RigSpan s, RigInstance inst, RigCorner c)
+{
+    float4 tinted = c.colour * s.modulate * inst.modulate;
+    tinted.rgb = lerp(tinted.rgb, inst.flash.rgb, saturate(inst.flash.a));
+    return tinted;
+}
+
 [OrderDepth] [Draw(shade: rigLook, blend: mix, copies: copyCount)]
 ItemVertex rigDraw(ItemVertex v)
 {
     RigSpan s = spanOf(copy);
     uint k = v.index % 6;
     uint at = k < 3 ? k : 0;
-    uint cornerAt = s.firstCorner + (copy - s.copyStart) * 3 + at;
-    RigCorner c = s.look == LOOK_BRIDGE ? bridgeCorners[cornerAt] : corners[cornerAt];
+    RigCorner c = cornerOf(s, copy - s.copyStart, at);
     RigInstance inst = instances[s.instance];
-    float pixel = 1.0 / max(length(inst.placeX), 1e-6);
-    float2 rig = s.look == LOOK_BRIDGE ? c.point
-        : s.chain == NO_CHAIN ? (c.skin != NO_SKIN ? bent(inst, s.part, c.skin) : partWorld[inst.firstPart + s.part].apply(c.point))
-        : s.look == LOOK_ART ? onChain(chainRuns[s.chain], s.segment, c.point)
-        : s.look <= LOOK_DOT ? guide(chainRuns[s.chain], s, c.point, s.size * pixel)
-        : s.look == LOOK_CLOTH ? onCloth(clothRuns[s.chain], c.skin, c.point)
-        : clothGuide(clothRuns[s.chain], s.look, s.segment, c.point, s.size * pixel);
+    float2 rig = rigPointOf(s, inst, c);
     float2 item = inst.placeAt + inst.placeX * rig.x + inst.placeY * rig.y;
     // The item's own place on the target comes in as the run's quad.
     v.position = v.rest.corner + v.rest.xAxis * item.x + v.rest.yAxis * item.y;
-    float4 tinted = c.colour * s.modulate * inst.modulate;
-    tinted.rgb = lerp(tinted.rgb, inst.flash.rgb, saturate(inst.flash.a));
-    v.colour = tinted;
+    v.colour = tintOf(s, inst, c);
     // A curve triangle's canonical coordinates: start (0, 0), control (½, 0), end (1, 1), the curve where u² = v; a
     // plain one sits wholly inside. uv.x says which side a curve keeps: +1 the chord's, -1 the control's.
     v.local = c.curve == 0 ? float2(0.0, 1.0) : at == 0 ? float2(0.0) : at == 1 ? float2(0.5, 0.0) : float2(1.0);
@@ -157,5 +183,6 @@ void graph()
     swing();
     flutter();
     bridge();
+    placeShaded();
     rigDraw(frame);
 }

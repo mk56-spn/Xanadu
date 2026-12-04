@@ -43,7 +43,7 @@ internal sealed class XifRigCorners
             int index = mesh.Triangles[k];
             _corners.Add(new GpuRigCorner
             {
-                Point = mesh.Points[index], Colour = Of(mesh.Colors[index]), Curve = mesh.CurveAt(k), Skin = GpuRigCorner.NoSkin,
+                Point = mesh.Points[index], Art = mesh.Points[index], Colour = Of(mesh.Colors[index]), Curve = mesh.CurveAt(k), Skin = GpuRigCorner.NoSkin,
             });
         }
         _meshes.Add(mesh, kept);
@@ -53,9 +53,10 @@ internal sealed class XifRigCorners
 
     /// <summary>
     /// A bent mesh's triangles: <paramref name="triangles"/> over skin points resting at <paramref name="restPoints"/>,
-    /// each following <paramref name="bones"/> (the part's own bone first) by its <paramref name="weights"/>.
+    /// each following <paramref name="bones"/> (the part's own bone first) by its <paramref name="weights"/>, and
+    /// sitting at <paramref name="local"/> in the part's art.
     /// </summary>
-    public RigKept Skin(IReadOnlyList<int> bones, float[][] weights, Vector2[] restPoints, int[] triangles, Color[] colours)
+    public RigKept Skin(IReadOnlyList<int> bones, float[][] weights, Vector2[] restPoints, Vector2[] local, int[] triangles, Color[] colours)
     {
         if (_skins.TryGetValue(weights, out RigKept? kept))
             return kept;
@@ -72,7 +73,7 @@ internal sealed class XifRigCorners
         }
         kept = new RigKept(_corners.Count, triangles.Length / 3);
         for (int k = 0; k < kept.Triangles * 3; k++)
-            _corners.Add(new GpuRigCorner { Colour = Of(colours[triangles[k]]), Skin = (uint)(firstPoint + triangles[k]) });
+            _corners.Add(new GpuRigCorner { Art = local[triangles[k]], Colour = Of(colours[triangles[k]]), Skin = (uint)(firstPoint + triangles[k]) });
         _skins.Add(weights, kept);
         _changed = true;
         return kept;

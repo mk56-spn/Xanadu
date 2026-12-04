@@ -8,12 +8,17 @@ namespace Xanadu.Slang;
 /// Lowers a shade-only stack into a 1-draw graph stack that draws many copies of a mesh in one
 /// <c>[Draw(..., copies: xanaduTotalCopies)]</c> exit (Docs/render-graph.md): each copy has its own
 /// placement, tint, unit and shader values in <c>[Host]</c> lists (<c>xanaduCopies</c>, <c>xanaduCopyValues</c>,
-/// <c>xanaduCorners</c>). Runs through <c>GraphRunner</c> and <c>ImageDraws</c> with no dedicated pipeline.
+/// <c>xanaduCorners</c>). A copy may take its corners instead from <c>xanaduPlacedCorners</c>, a shared list another
+/// graph placed on the GPU this frame (<c>IRectCanvas.DrawPlaced</c>). Runs through <c>GraphRunner</c> and
+/// <c>ImageDraws</c> with no dedicated pipeline.
 /// </summary>
 public static partial class SlangCopies
 {
     /// <summary>Bytes in one <c>XanaduCopy</c>: origin, x and y axes, unit, uv shift, modulate, flash, values offset.</summary>
     public const int CopyBytes = 80;
+
+    /// <summary>Corners <c>xanaduPlacedCorners</c> holds: what all graphs may place for common shaders in one frame.</summary>
+    public const int PlacedCorners = 98304;
 
     /// <summary>Why a stack has no copied form; null when it has one.</summary>
     public static string? Refusal(CompiledShader effect) =>
@@ -73,7 +78,9 @@ public static partial class SlangCopies
                 float4 modulate;
                 float4 flash;
                 uint valuesAt;
-                uint pad0, pad1, pad2;
+                uint placedAt;
+                uint placed;
+                uint pad2;
             };
 
             struct XanaduCopyCorner
@@ -92,6 +99,7 @@ public static partial class SlangCopies
             [Host] List<XanaduCopy> xanaduCopies;
             [Host] List<uint> xanaduCopyValues;
             [Host] List<XanaduCopyCorner> xanaduCorners;
+            [Shared] [Size({{PlacedCorners}})] List<XanaduCopyCorner> xanaduPlacedCorners;
             uniform float xanaduTriCount;
             uniform float xanaduTotalCopies;
 
@@ -108,8 +116,8 @@ public static partial class SlangCopies
                 uint tri = copy % tris;
                 uint k = v.index % 6;
                 uint at = k < 3 ? k : 0;
-                XanaduCopyCorner c = xanaduCorners[tri * 3 + at];
                 XanaduCopy inst = xanaduCopies[copyIdx];
+                XanaduCopyCorner c = inst.placed != 0 ? xanaduPlacedCorners[inst.placedAt + tri * 3 + at] : xanaduCorners[tri * 3 + at];
                 xanaduLoadCopy(inst.valuesAt);
                 unit = max(inst.unit, 1e-4);
                 float2 p = xanaduCopyPlace(inst, c.position);

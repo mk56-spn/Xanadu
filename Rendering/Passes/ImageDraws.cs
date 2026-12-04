@@ -131,6 +131,9 @@ internal sealed class ImageDraws(GraphicsDevice device, FrameTargets targets, Gl
     public bool ExitMesh(CommandBuffer commands, RenderPass pass, Step step, CanvasEffect effect, SampleCount samples,
         in FrameUniforms frame, ref bool clocked)
     {
+        // No vertices this frame at all (every item drawn by graphs): nothing of the item's mesh to draw.
+        if ((step.Mesh?.Gpu.Buffer ?? vertices.Buffer) is not { } buffer)
+            return false;
         commands.PushVertexUniformData(new ViewUniforms { Width = frame.Width, Height = frame.Height, Depth = step.Depth, Span = step.Span });
         FrameUniforms drawn = frame.For(step.Values);
         if (!clocked || drawn.Unit != _pushedUnit)
@@ -145,7 +148,7 @@ internal sealed class ImageDraws(GraphicsDevice device, FrameTargets targets, Gl
         if (step.Material?.Custom is { UsesConstant: true } custom)
             pass.SetBlendConstants(new MwColor(custom.Constant.R, custom.Constant.G, custom.Constant.B, custom.Constant.A));
         pass.BindGraphicsPipeline(pipeline);
-        pass.BindVertexBuffers(step.Mesh?.Gpu.Buffer ?? vertices.Buffer!);
+        pass.BindVertexBuffers(buffer);
         pass.SetScissor(step.Clip);
         BindMeshSamplers(pass, step, effect.Compiled.Samplers);
 

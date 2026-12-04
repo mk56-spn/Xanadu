@@ -52,6 +52,7 @@ internal sealed class XifRuns
         {
             Params = shader.Length > 0 ? node.Get<XifShader>() : null,
             HalfSize = bounds.Size / 2,
+            Box = bounds,
             Context = context,
         };
     }
@@ -76,7 +77,21 @@ internal sealed class XifRuns
         {
             if (run.Gpu is { } part)
             {
-                _gpuRun.Add(part);
+                if (flatSilhouette || run.Shader.Length == 0)
+                {
+                    _gpuRun.Add(part);
+                    continue;
+                }
+                // A shaded part: placed by the rig stack, drawn by its shader's copy graph.
+                DrawGpuRun(canvas, target, gpu);
+                if (gpu.Placed(canvas, target, part, run.Box) is not { } placed)
+                {
+                    _gpuRun.Add(part);
+                    continue;
+                }
+                XifShaderValues.Select(canvas, run.Shader, run.Params, run.HalfSize, run.Unit, run.Seed, run.Context);
+                canvas.DrawPlaced(target, placed, (uint)part.Triangles);
+                canvas.SelectCommonShader("");
                 continue;
             }
             DrawGpuRun(canvas, target, gpu);
@@ -137,6 +152,9 @@ internal readonly record struct XifRun(int Layer, int Order, int Start, int Coun
 
     /// <summary>Half the shape's size in item units, for a shader fitted to it; zero where there is no one shape.</summary>
     public Vector2 HalfSize { get; init; }
+
+    /// <summary>The shape's box in its own space, which its texture spots run across.</summary>
+    public Rect2 Box { get; init; }
 
     /// <summary>Rig-aware uniform values for this run.</summary>
     public XifRigContext Context { get; init; }

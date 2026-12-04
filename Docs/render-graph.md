@@ -717,7 +717,10 @@ Every GPU path runs through `GraphRunner` + `ImageDraws` + `ComputeNodes`:
   skin points at rest with their weights (worked out on the CPU from the rest pose, kept while it holds), and
   `skin.slang` bends each corner into the pose as `RigSkinDeform` does (dual-quaternion turns, squash by depth). The
   drawer hands its parts over in layer order as spans and draws them as ranges (`IRectCanvas.DrawGraph`), so they
-  interleave with what it still draws on the CPU: shaded parts. A bridged part (`RigBridge`: torso quad, limb tube,
+  interleave with what it still draws on the CPU (shaded parts that are bridged or clipped). A shaded part (its node
+  names a common shader) is posed here as well: `shade.slang`'s `placeShaded` (a thread a triangle) writes its
+  triangles, onto the item with their texture spots and rest frames, into `xanaduPlacedCorners`, and its shader's copy
+  graph draws them (`IRectCanvas.DrawPlaced`); its shader values still come from CPU world bones. A bridged part (`RigBridge`: torso quad, limb tube,
   pinned shape) is built each frame by `bridge.slang` (a thread a part, host side `XifRigBridges`): its cage laid out
   from the bones and triangulated as `ArtMesh` does (hull by ear clipping, a curve triangle per bent segment) into
   room the host hands out, the slots it doesn't need left empty. A part may clip to a bridged one (`maskBridged`: the
@@ -735,6 +738,11 @@ Every GPU path runs through `GraphRunner` + `ImageDraws` + `ComputeNodes`:
 - **Graph ranges** (`IRectCanvas.DrawGraph`, `CopyDraw` with no mesh): a run of a graph material draws copies `first`
   to `first + count` of its exits at that point of the item's draws, placed by the item (the draw's quad is the item's
   transform). The material's passes still run once a frame.
+- **Placed corners** (`IRectCanvas.DrawPlaced`, `CopyDraw.Placed`): a run of a common shader draws triangles another
+  graph placed this frame in the `[Shared]` `xanaduPlacedCorners` (`SlangCopies.PlacedCorners` corners for every
+  graph, handed out by the placer), through that shader's copy graph as one copy placed by the item, with the run's
+  values. The placer writes the list, so `SharedOrder` runs its passes first. Curve triangles go as copies go: the
+  bulging ones dropped, the cut-in ones drawn whole.
 - **Gridded deforms** (`Slang/DeformGrid.cs`): `[Grid(c, r)]` on a shade-only `deform` lowers to a 1-node `[Draw(c, r, shade: shade)]` exit on the graph. `GridCutter.cs`, `grid_cut.slang`, `Rendering/Compute/`, and `Step.Grid` are deleted.
 - **Copy draws** (`Slang/SlangCopies.cs`, `Rendering/Passes/CopyGraphSteps.cs`): shade-only stacks lower to a 1-draw `[Draw(..., copies: xanaduTotalCopies)]` graph reading `[Host]` lists (`xanaduCopies`, `xanaduCopyValues`, `xanaduCorners`). `CopyDraws.cs`, `CopiesPipelines.cs`, `CopySteps.cs`, `CopiedMeshes.cs`, and `StepKind.Copies` are deleted.
 - **Unified exits** (`Rendering/Passes/ImageDraws.cs`, `Rendering/CanvasEffect.cs`): `ImageDraws` is the single graphics path (handling both `[Draw]` and item-mesh exits via `CanvasEffect.ExitPipeline`). `ExitDraws.cs`, `canvas.slang`, `CanvasPipelines.Pipeline`, and `NodeKind.Shade` are deleted.

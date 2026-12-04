@@ -132,6 +132,9 @@ public interface ICanvasServer
     /// <summary>Adds a draw of copies <paramref name="first"/> on, <paramref name="count"/> of them, of the current run's graph (<see cref="IRectCanvas.DrawGraph"/>).</summary>
     void AddGraphRange(Handle item, uint first, uint count) { }
 
+    /// <summary>Adds a draw of triangles whose corners a graph placed on the GPU, through the current run's material (<see cref="IRectCanvas.DrawPlaced"/>).</summary>
+    void AddPlaced(Handle item, uint firstCorner, uint triangles) { }
+
     /// <summary>The frame the server is gathering draws for: it goes up once a frame drawn; a server that draws nothing stays at 0.</summary>
     long Frame => 0;
 }

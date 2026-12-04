@@ -193,9 +193,13 @@ public sealed partial class XifDrawer
             if (maskTargets?.Contains(i) == true)
                 _gpu.Shows(i, mesh);
             Color own = part.SelfModulate * new Color(1f, 1f, 1f, alpha);
+            XifRun GpuRun(RigGpuPart drawn) => ShaderOf(part.Node).Length == 0
+                ? new XifRun(layer, AnimatorDrawOrder.Attachment(at), start, 0, "", 0u, unit) { Gpu = drawn }
+                : _runs.Of(part.Node, layer, AnimatorDrawOrder.Attachment(at), start, 0u, unit, mesh.Bounds,
+                    XifRigContext.OfAttachment(package, pose, world.Bones, world.Attachments, at, time: time)) with { Gpu = drawn };
             if (part.Mesh is null && OnGpu(part) && _gpu.Part(package, i, part, mesh, own) is { } onGpu)
             {
-                _runs.Add(new XifRun(layer, AnimatorDrawOrder.Attachment(i), start, 0, "", 0u, unit) { Gpu = onGpu });
+                _runs.Add(GpuRun(onGpu));
                 continue;
             }
             if (part.Mesh is { } skin)
@@ -213,9 +217,10 @@ public sealed partial class XifDrawer
                     var later = new Lazy<(Vector2[], int[])>(() =>
                         (Bent(weighed, package, pose, world.Bones, world.Attachments[at], restB, restA, placement), weighed.Triangles));
                     _drawnMeshes[i] = later;
-                    if (OnGpu(part) && _gpu.Skin(i, weighed.Influences, weighed.Weights!, weighed.RestPoints, weighed.Triangles, weighed.Colors, own) is { } bentOnGpu)
+                    if (OnGpu(part) && _gpu.Skin(i, weighed.Influences, weighed.Weights!, weighed.RestPoints, weighed.Local, weighed.Triangles,
+                            weighed.Colors, own) is { } bentOnGpu)
                     {
-                        _runs.Add(new XifRun(layer, AnimatorDrawOrder.Attachment(i), start, 0, "", 0u, unit) { Gpu = bentOnGpu });
+                        _runs.Add(GpuRun(bentOnGpu));
                         continue;
                     }
                     (Vector2[] drawn, _) = later.Value;
@@ -312,10 +317,11 @@ public sealed partial class XifDrawer
     }
 
     /// <summary>
-    /// Whether the rig stack draws a part: its art on its bone, bent by its skin or bridged, clipped or not. Shaded
-    /// parts are still drawn here.
+    /// Whether the rig stack draws a part: its art on its bone, bent by its skin or bridged, clipped or not. A shaded
+    /// part is placed there too, for its shader to draw, unless it is bridged or clipped, which are still drawn here.
     /// </summary>
-    private static bool OnGpu(RigAttachment part) => ShaderOf(part.Node).Length == 0;
+    private static bool OnGpu(RigAttachment part) => ShaderOf(part.Node).Length == 0 ||
+        (part.Node.Get<RigBridge>() is null && part.Node.Get<XifClipMask>() is not { Enabled: true });
 
     /// <summary>
     /// The common shader a node draws with, when it names one the game knows, with its

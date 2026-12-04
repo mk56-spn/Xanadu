@@ -352,6 +352,15 @@ internal sealed class CanvasTree : ICanvasServer
         item.Touch();
     }
 
+    public void AddPlaced(Handle rid, uint firstCorner, uint triangles)
+    {
+        if (Find(rid) is not { } item || triangles == 0 || item.CurrentRun == 0)
+            return;
+
+        (item.Copies ??= []).Add(new CopyDraw(item.Primitives.Count, item.CurrentRun, null, [], [], firstCorner, triangles, Placed: true));
+        item.Touch();
+    }
+
     /// <inheritdoc/>
     public long Frame { get; set; }
 

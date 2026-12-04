@@ -1,4 +1,5 @@
 using Xanadu.Core.Items;
+using Xanadu.Slang;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -27,6 +28,7 @@ internal sealed class XifRigGpu
     private readonly List<GpuRigJoint> _partPoses = [];
     private readonly List<GpuRigInstance> _instances = [];
     private readonly List<GpuRigSpan> _spans = [];
+    private readonly List<GpuRigSpan> _shaded = [];
     private readonly List<GpuRigPlace> _restBones = [];
     private readonly List<GpuRigPlace> _restParts = [];
     private readonly XifRigCorners _corners = new();
@@ -37,6 +39,11 @@ internal sealed class XifRigGpu
 
     /// <summary>The rig's copies (triangles) handed out this frame: the next range starts here.</summary>
     private int _copies;
+
+    /// <summary>Shaded triangles this drawer placed this frame, and corners every drawer placed (they share the list).</summary>
+    private int _shadedTriangles;
+    private static int _placedCorners;
+    private static long _placedFrame = -1;
 
     /// <summary>The material the rig stack runs as, this drawer's own.</summary>
     public CanvasMaterial Material { get; } =
@@ -69,6 +76,8 @@ internal sealed class XifRigGpu
             _partPoses.Clear();
             _instances.Clear();
             _spans.Clear();
+            _shaded.Clear();
+            _shadedTriangles = 0;
             _restBones.Clear();
             _restParts.Clear();
             _chains.Clear();
@@ -118,12 +127,12 @@ internal sealed class XifRigGpu
     /// points resting at <paramref name="restPoints"/> (rig space), coloured <paramref name="colours"/>, each following
     /// <paramref name="bones"/> (the part's own bone first) by its <paramref name="weights"/>. Kept while the weights live.
     /// </summary>
-    public RigGpuPart? Skin(int part, IReadOnlyList<int> bones, float[][] weights, Vector2[] restPoints, int[] triangles,
-        Color[] colours, Color modulate)
+    public RigGpuPart? Skin(int part, IReadOnlyList<int> bones, float[][] weights, Vector2[] restPoints, Vector2[] local,
+        int[] triangles, Color[] colours, Color modulate)
     {
         if (triangles.Length < 3)
             return null;
-        RigKept kept = _corners.Skin(bones, weights, restPoints, triangles, colours);
+        RigKept kept = _corners.Skin(bones, weights, restPoints, local, triangles, colours);
         return new RigGpuPart(_instance, part, kept.First, kept.Triangles, modulate, -1, 0, 0);
     }
 
@@ -246,6 +255,31 @@ internal sealed class XifRigGpu
         return drawn;
     }
 
+    /// <summary>
+    /// Places <paramref name="part"/>'s triangles for a common shader's copy graph to draw (shade.slang), its texture
+    /// spots across <paramref name="box"/>: where they start in <c>xanaduPlacedCorners</c>, or null when the frame's
+    /// room is spent. The rig draws on <paramref name="target"/> at least once a frame, for its passes to run.
+    /// </summary>
+    public uint? Placed(IRectCanvas canvas, Handle target, RigGpuPart part, Rect2 box)
+    {
+        if (CanvasServer.Current.Frame != _placedFrame)
+            (_placedFrame, _placedCorners) = (CanvasServer.Current.Frame, 0);
+        if (_placedCorners + part.Triangles * 3 > SlangCopies.PlacedCorners)
+            return null;
+        uint at = (uint)_placedCorners;
+        _placedCorners += part.Triangles * 3;
+        _shaded.Add(SpanOf(part, _shadedTriangles) with { UvAt = box.Position, UvSize = box.Size, PlacedAt = at });
+        _shadedTriangles += part.Triangles;
+        if (_copies == 0)
+        {
+            RigKept dot = _corners.Of(XifRigChains.Dot);
+            Draw(canvas, target, [new RigGpuPart(_instance, 0, dot.First, 1, new Color(0f, 0f, 0f, 0f), -1, 0, 0)]);
+        }
+        else
+            Send();
+        return at;
+    }
+
     /// <summary>Draws <paramref name="parts"/> in order onto <paramref name="target"/>, one range of the rig's copies.</summary>
     public void Draw(IRectCanvas canvas, Handle target, ReadOnlySpan<RigGpuPart> parts)
     {
@@ -254,15 +288,7 @@ internal sealed class XifRigGpu
         int first = _copies, at = first;
         foreach (RigGpuPart part in parts)
         {
-            _spans.Add(new GpuRigSpan
-            {
-                CopyStart = (uint)at, FirstCorner = (uint)part.FirstCorner, Part = (uint)part.Part,
-                Instance = (uint)part.Instance, Modulate = XifRigCorners.Of(part.Modulate),
-                MaskCorner = (uint)part.MaskCorner, MaskTriangles = (uint)part.MaskTriangles, MaskPart = (uint)Math.Max(part.MaskPart, 0),
-                MaskBridged = part.MaskBridged ? 1u : 0u,
-                Chain = part.Chain < 0 ? GpuRigSpan.NoChain : (uint)part.Chain, Segment = (uint)part.Segment,
-                Look = part.Look, Size = part.Size,
-            });
+            _spans.Add(SpanOf(part, at));
             at += part.Triangles;
         }
         _copies = at;
@@ -273,6 +299,16 @@ internal sealed class XifRigGpu
         canvas.SelectMaterial(null);
     }
 
+    private static GpuRigSpan SpanOf(RigGpuPart part, int start) => new()
+    {
+        CopyStart = (uint)start, FirstCorner = (uint)part.FirstCorner, Part = (uint)part.Part,
+        Instance = (uint)part.Instance, Modulate = XifRigCorners.Of(part.Modulate),
+        MaskCorner = (uint)part.MaskCorner, MaskTriangles = (uint)part.MaskTriangles, MaskPart = (uint)Math.Max(part.MaskPart, 0),
+        MaskBridged = part.MaskBridged ? 1u : 0u,
+        Chain = part.Chain < 0 ? GpuRigSpan.NoChain : (uint)part.Chain, Segment = (uint)part.Segment,
+        Look = part.Look, Size = part.Size,
+    };
+
     private void Send()
     {
         HostLists lists = Material.Lists;
@@ -282,6 +318,7 @@ internal sealed class XifRigGpu
         XifRigCorners.Send(lists, "partPoses", _partPoses);
         XifRigCorners.Send(lists, "instances", _instances);
         XifRigCorners.Send(lists, "spans", _spans);
+        XifRigCorners.Send(lists, "shadedSpans", _shaded);
         XifRigCorners.Send(lists, "restBones", _restBones);
         XifRigCorners.Send(lists, "restParts", _restParts);
         lists.Size("boneWorld", Math.Max(1, _joints.Count));
@@ -292,6 +329,8 @@ internal sealed class XifRigGpu
         _bridges.Send(Material);
         Material.Set("instanceCount", _instances.Count);
         Material.Set("spanCount", _spans.Count);
+        Material.Set("shadedSpanCount", _shaded.Count);
+        Material.Set("shadedTriangles", _shadedTriangles);
     }
 
 }
@@ -303,63 +342,3 @@ internal sealed class XifRigGpu
 internal readonly record struct RigGpuPart(int Instance, int Part, int FirstCorner, int Triangles, Color Modulate,
     int MaskPart, int MaskCorner, int MaskTriangles, int Chain = -1, int Segment = 0, uint Look = 0, float Size = 0f,
     bool MaskBridged = false);
-
-[StructLayout(LayoutKind.Sequential)]
-internal readonly record struct GpuRigBone(int Parent, int Child);
-
-[StructLayout(LayoutKind.Sequential)]
-internal readonly record struct GpuRigPart(int Bone, int Parent);
-
-/// <summary><c>RigJoint</c>: a <see cref="RigTransform"/> as six floats.</summary>
-[StructLayout(LayoutKind.Sequential)]
-internal readonly record struct GpuRigJoint(float X, float Y, float Rotation, float ScaleX, float ScaleY, float Depth)
-{
-    public static GpuRigJoint Of(RigTransform t) =>
-        new(t.Translation.X, t.Translation.Y, t.Rotation, t.Scale.X, t.Scale.Y, t.Depth);
-}
-
-[StructLayout(LayoutKind.Sequential)]
-internal struct GpuRigInstance
-{
-    public uint FirstJoint, FirstPart, BoneCount, PartCount;
-    public Vector2 PlaceX, PlaceY, PlaceAt, Pad;
-    public Vector4 Modulate, Flash;
-}
-
-[StructLayout(LayoutKind.Sequential)]
-internal struct GpuRigSpan
-{
-    public uint CopyStart, FirstCorner, Part, Instance;
-    public Vector4 Modulate;
-    public const uint NoChain = uint.MaxValue, LookLine = 1, LookDot = 2, LookCloth = 3, LookClothAcross = 4, LookClothDown = 5,
-        LookClothDot = 6, LookBridge = 7;
-
-    public uint MaskCorner, MaskTriangles, MaskPart, MaskBridged;
-    public uint Chain, Segment, Look;
-    public float Size;
-}
-
-[StructLayout(LayoutKind.Sequential)]
-internal struct GpuRigCorner
-{
-    public const uint NoSkin = uint.MaxValue;
-
-    public Vector2 Point, Pad;
-    public Vector4 Colour;
-    public uint Curve, Skin, Pad1, Pad2;
-}
-
-/// <summary><c>RigPlace</c>: a <see cref="Transform2D"/>'s columns.</summary>
-[StructLayout(LayoutKind.Sequential)]
-internal readonly record struct GpuRigPlace(Vector2 X, Vector2 Y, Vector2 At)
-{
-    public static GpuRigPlace Identity => new(Vector2.UnitX, Vector2.UnitY, Vector2.Zero);
-
-    public static GpuRigPlace Of(Transform2D t) => new(t.X, t.Y, t.Origin);
-}
-
-[StructLayout(LayoutKind.Sequential)]
-internal readonly record struct GpuRigSkinPoint(Vector2 Rest, uint First, uint Count);
-
-[StructLayout(LayoutKind.Sequential)]
-internal readonly record struct GpuRigInfluence(uint Bone, uint Attachment, float Weight, float Pad);

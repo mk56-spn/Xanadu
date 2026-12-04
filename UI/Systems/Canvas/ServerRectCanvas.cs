@@ -177,6 +177,14 @@ public class ServerRectCanvas : IRectCanvas
         Server.AddGraphRange(canvas, firstCopy, copies);
     }
 
+    public void DrawPlaced(Handle canvas, uint firstCorner, uint triangles)
+    {
+        if (triangles == 0)
+            return;
+        Route(canvas);
+        Server.AddPlaced(canvas, firstCorner, triangles);
+    }
+
     public void DrawRectOutlines(Handle canvas, ReadOnlySpan<Rect2> rects, Color color)
     {
         Route(canvas);

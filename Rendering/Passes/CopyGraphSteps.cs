@@ -15,7 +15,7 @@ internal struct GpuCopy
     public Vector2 Origin, XAxis, YAxis;
     public float Unit, UvShift;
     public Vector4 Modulate, Flash;
-    public uint ValuesAt, Pad0, Pad1, Pad2;
+    public uint ValuesAt, PlacedAt, Placed, Pad2;
 }
 
 /// <summary>One mesh corner as the lowered copy graph reads it: SlangCopies' <c>XanaduCopyCorner</c>, 80 bytes.</summary>
@@ -46,6 +46,10 @@ internal sealed class CopyGraphSteps(CanvasFrame frame, CanvasPipelines pipeline
 
     private readonly Dictionary<(CanvasMaterial Source, CanvasMesh Mesh), EntryState> _entries = [];
     private readonly Dictionary<CanvasEffect, string?> _lowered = new(ReferenceEqualityComparer.Instance);
+    /// <summary>A copy graph per placed draw of a shader in a frame: the first, second… draw of it each take their own.</summary>
+    private readonly Dictionary<(CanvasMaterial, int), EntryState> _placed = [];
+    private readonly Dictionary<CanvasMaterial, int> _placedThisFrame = [];
+    private long _placedFrame = -1;
     private readonly List<GpuCopy> _copies = [];
     private readonly List<byte> _values = [];
     private readonly List<GpuCopyCorner> _corners = [];
@@ -55,6 +59,8 @@ internal sealed class CopyGraphSteps(CanvasFrame frame, CanvasPipelines pipeline
     public uint Add(CanvasItem item, in Entry entry, CopyDraw draw, uint sequence)
     {
         CanvasMaterial? source = item.Material ?? (draw.Run > 0 ? item.Runs[draw.Run - 1].Material : null);
+        if (draw.Placed)
+            return source is null ? 0 : Placed(item, entry, draw, source, sequence);
         if (draw.Mesh is null)
             return source is null ? 0 : Range(entry, draw, source, sequence);
         if (source is null || draw.Copies.Length == 0)
@@ -143,6 +149,59 @@ internal sealed class CopyGraphSteps(CanvasFrame frame, CanvasPipelines pipeline
             Span: (StepBuilder.DeformSlice - 1) * PlacedPrimitives.DepthStep, Transform: entry.Transform, Color: entry.Color,
             FirstCopy: draw.First, Copies: draw.Count));
         return StepBuilder.DeformSlice;
+    }
+
+    /// <summary>
+    /// Triangles another graph placed (<see cref="CanvasTree.AddPlaced"/>), through the run's common shader's copy
+    /// graph: one copy, placed by the item, reading its corners from <c>xanaduPlacedCorners</c> and its values from the run.
+    /// </summary>
+    private uint Placed(CanvasItem item, in Entry entry, CopyDraw draw, CanvasMaterial source, uint sequence)
+    {
+        CanvasEffect effect = pipelines.Effect(source);
+        if (effect == pipelines.Plain || Lowered(effect, source.Shader) is not { } lowered)
+            return 0;
+        if (frame.Number != _placedFrame)
+        {
+            _placedFrame = frame.Number;
+            _placedThisFrame.Clear();
+        }
+        int nth = _placedThisFrame.GetValueOrDefault(source);
+        _placedThisFrame[source] = nth + 1;
+        if (!_placed.TryGetValue((source, nth), out EntryState? state) || state.Effect != effect)
+        {
+            CanvasMaterial material = CanvasMaterial.FromSource($"{source.Shader} (placed)", lowered, source.Blend, custom: source.Custom);
+            foreach ((string texName, Handle texId) in source.Textures)
+                material.SetTexture(texName, texId);
+            material.Lists.Size("xanaduCorners", 1);
+            _placed[(source, nth)] = state = new EntryState(material) { Effect = effect };
+        }
+
+        IReadOnlyDictionary<string, Vector4>? values = draw.Run > 0 ? item.Runs[draw.Run - 1].Values : null;
+        int size = Math.Max(4, effect.Compiled.ParamsSize);
+        var bytes = new byte[size];
+        ShaderParams.Pack(bytes, effect.Compiled, source, values, []);
+        float unit = values is not null && values.TryGetValue(CanvasMaterial.Unit, out Vector4 u) ? u.X : 1f;
+        Transform2D place = entry.Transform;
+        var copy = new GpuCopy
+        {
+            Origin = place.Origin, XAxis = place.X, YAxis = place.Y, Unit = unit,
+            Modulate = new Vector4(entry.Color.R, entry.Color.G, entry.Color.B, entry.Color.A),
+            PlacedAt = draw.First, Placed = 1,
+        };
+        HostLists lists = state.Material.Lists;
+        lists.Size("xanaduCopies", 1);
+        lists.Set<GpuCopy>("xanaduCopies", new ReadOnlySpan<GpuCopy>(ref copy));
+        lists.Size("xanaduCopyValues", bytes.Length / 4);
+        lists.Set<uint>("xanaduCopyValues", MemoryMarshal.Cast<byte, uint>(bytes));
+        state.Material.Set("xanaduTriCount", draw.Count);
+        state.Material.Set("xanaduTotalCopies", draw.Count);
+
+        bool deforms = effect.Vertex is not null;
+        uint taken = deforms ? StepBuilder.DeformSlice : 1;
+        float depth = 1f - (sequence + 1) * PlacedPrimitives.DepthStep;
+        frame.Steps.Add(new Step(StepKind.Effect, 0, 0, Clip: entry.Clip, Material: state.Material,
+            Depth: depth, Span: deforms ? (taken - 1) * PlacedPrimitives.DepthStep : 0, Transform: entry.Transform, Color: entry.Color));
+        return taken;
     }
 
     private string? Lowered(CanvasEffect effect, string name)
