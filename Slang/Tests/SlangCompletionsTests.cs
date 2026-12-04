@@ -34,19 +34,8 @@ public sealed class SlangCompletionsTests
         ShaderConstants constants = ShaderConstants.FromSources(ShippedLibrary.Sources);
         _completions = SlangCompletions.FromSources(
             ShippedLibrary.Sources.Append(Prelude), constants, [("time", "float", "Seconds."), ("mouse", "float2", null)]);
-        _completions.Templates = Templates;
+        _completions.Templates = TestTemplates.All;
     }
-
-    /// <summary>Live templates as Assets/Shaders/templates.txt ships some (the file itself is read in Xanadu.Tests).</summary>
-    private static readonly CodeTemplate[] Templates =
-    [
-        new("shade", TemplateScope.Entry, "float4 shade(Canvas canvas)", "float4 shade(Canvas canvas)\n{\n    $END$\n}", "The pixel colour."),
-        new("deform", TemplateScope.Entry, "ItemVertex deform(ItemVertex v)", "ItemVertex deform(ItemVertex v)\n{\n    $END$\n    return v;\n}"),
-        new("if", TemplateScope.Body, "if (condition)", "if ($condition$)\n{\n    $END$\n}"),
-        new("for", TemplateScope.Body, "for (int i = 0; i < n; i++)", "for (int $i$ = 0; $i$ < $count=n$; $i$++)\n{\n    $END$\n}"),
-        new("uniform", TemplateScope.Top, "[Default(1)] uniform float name;", "[Default(1)] uniform float $name$;"),
-        new("uniform", TemplateScope.Top, "[Default(colours.white)] uniform colour name;", "[Default(colours.white)] uniform colour $name$;"),
-    ];
 
     /// <summary>What's offered with the caret at the end of the last line of <paramref name="code"/>.</summary>
     private List<Completion>? At(string code)
