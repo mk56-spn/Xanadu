@@ -284,8 +284,8 @@ internal sealed class GraphRunner : IDisposable
             }
             else
             {
-                RestFrame rest = step.Mesh is { } mesh && step.Start < mesh.Vertices.Count
-                    ? mesh.Vertices[(int)step.Start].Rest
+                RestFrame rest = step.Mesh is { } mesh && step.Start < mesh.Vertices.Count ? mesh.Vertices[(int)step.Start].Rest
+                    : step.Copies > 0 ? new RestFrame(step.Transform.Origin, step.Transform.X, step.Transform.Y)
                     : new RestFrame(Vector2.Zero, new Vector2(_targets.Width, 0), new Vector2(0, _targets.Height));
                 using GpuScope nodeScope = commands.Scope(effect.Compiled.Build!.Passes[node.Call.Pass].Name);
                 if (_draws.Exit(commands, pass, effect, Images(s), rest, node.Call, step, samples, clock.Time))

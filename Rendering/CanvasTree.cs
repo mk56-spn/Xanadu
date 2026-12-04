@@ -343,6 +343,18 @@ internal sealed class CanvasTree : ICanvasServer
         item.Touch();
     }
 
+    public void AddGraphRange(Handle rid, uint first, uint count)
+    {
+        if (Find(rid) is not { } item || count == 0 || item.CurrentRun == 0)
+            return;
+
+        (item.Copies ??= []).Add(new CopyDraw(item.Primitives.Count, item.CurrentRun, null, [], [], first, count));
+        item.Touch();
+    }
+
+    /// <inheritdoc/>
+    public long Frame { get; set; }
+
         public void Mount(Handle rid, ICanvasMount mount)
     {
         if (Find(rid) is not { } item)

@@ -1,0 +1,126 @@
+// The rig's parts drawn onto the frame: every triangle of every part shown is one copy, its corners in the part's
+// own space (`corners`, kept while the art lives), placed by the part's place from `pose`. The host lists the parts
+// it draws in order as spans; a run of the canvas draws a range of copies, so the rig's parts interleave by layer
+// with whatever else the drawer draws between them.
+import xanadu;
+
+/// A triangle corner of a part's art, in the art's space. `curve` is the triangle's curve tag (CanvasCurves):
+/// 0 plain, 1 filled between chord and curve, 2 between curve and control.
+struct RigCorner
+{
+    float2 point;
+    float2 pad;
+    float4 colour;
+    uint curve;
+    uint pad0, pad1, pad2;
+};
+
+/// Some of one part's triangles drawn in one place: the copies from `copyStart` on are its triangles from
+/// `firstCorner` on, of part `part` in instance `instance`, tinted by `modulate` (its own modulate and fade). A part
+/// clipped to another (XifClipMask) shows only inside that part's shape: `maskTriangles` of its triangles from
+/// `maskCorner` on, placed as part `maskPart`; none when it isn't clipped.
+struct RigSpan
+{
+    uint copyStart;
+    uint firstCorner;
+    uint part;
+    uint instance;
+    float4 modulate;
+    uint maskCorner;
+    uint maskTriangles;
+    uint maskPart;
+    uint pad;
+};
+
+[Host] List<RigCorner> corners;
+[Host] List<RigSpan> spans;
+
+[Default(0)] uniform int spanCount;
+[Default(0)] uniform int copyCount;
+
+/// The span copy `c` falls in: the last whose start is at or before it.
+RigSpan spanOf(uint c)
+{
+    uint lo = 0, hi = uint(spanCount);
+    while (hi - lo > 1)
+    {
+        uint mid = (lo + hi) / 2;
+        if (spans[mid].copyStart <= c)
+            lo = mid;
+        else
+            hi = mid;
+    }
+    return spans[lo];
+}
+
+[OrderDepth] [Draw(shade: rigLook, blend: mix, copies: copyCount)]
+ItemVertex rigDraw(ItemVertex v)
+{
+    RigSpan s = spanOf(copy);
+    uint k = v.index % 6;
+    uint at = k < 3 ? k : 0;
+    RigCorner c = corners[s.firstCorner + (copy - s.copyStart) * 3 + at];
+    RigInstance inst = instances[s.instance];
+    float2 rig = partWorld[inst.firstPart + s.part].apply(c.point);
+    float2 item = inst.placeAt + inst.placeX * rig.x + inst.placeY * rig.y;
+    // The item's own place on the target comes in as the run's quad.
+    v.position = v.rest.corner + v.rest.xAxis * item.x + v.rest.yAxis * item.y;
+    float4 tinted = c.colour * s.modulate * inst.modulate;
+    tinted.rgb = lerp(tinted.rgb, inst.flash.rgb, saturate(inst.flash.a));
+    v.colour = tinted;
+    // A curve triangle's canonical coordinates: start (0, 0), control (½, 0), end (1, 1), the curve where u² = v; a
+    // plain one sits wholly inside. uv.x says which side a curve keeps: +1 the chord's, -1 the control's.
+    v.local = c.curve == 0 ? float2(0.0, 1.0) : at == 0 ? float2(0.0) : at == 1 ? float2(0.5, 0.0) : float2(1.0);
+    v.uv = float2(c.curve == 2 ? -1.0 : 1.0, 0.0);
+    v.depth = 0.0;
+    // Clipped, where this corner falls in the mask's art: the shade tests each pixel there.
+    if (s.maskTriangles > 0)
+        v.world = float3(partWorld[inst.firstPart + s.maskPart].undo(rig), 0.0);
+    return v;
+}
+
+/// Whether `p`, in a mask part's art space, is inside its shape: any of its triangles, trimmed to its curves.
+bool insideMask(RigSpan s, float2 p)
+{
+    for (uint t = 0; t < s.maskTriangles; t++)
+    {
+        RigCorner a = corners[s.maskCorner + t * 3], b = corners[s.maskCorner + t * 3 + 1], c = corners[s.maskCorner + t * 3 + 2];
+        float2 e1 = b.point - a.point, e2 = c.point - a.point, d = p - a.point;
+        float det = e1.x * e2.y - e1.y * e2.x;
+        if (abs(det) < 1e-12)
+            continue;
+        float wb = (d.x * e2.y - d.y * e2.x) / det, wc = (e1.x * d.y - e1.y * d.x) / det;
+        if (wb < 0.0 || wc < 0.0 || wb + wc > 1.0)
+            continue;
+        if (a.curve == 0)
+            return true;
+        // The canonical coordinates there: start (0, 0), control (½, 0), end (1, 1).
+        float2 uv = float2(0.5 * wb + wc, wc);
+        float f = uv.x * uv.x - uv.y;
+        if (a.curve == 2 ? f >= 0.0 : f <= 0.0)
+            return true;
+    }
+    return false;
+}
+
+float4 rigLook(ItemInput i)
+{
+    // The curve's distance in pixels, from u² − v over its screen gradient (as the canvas stack trims); taken before
+    // any branch so the derivatives are defined everywhere.
+    float2 dx = ddx(i.local), dy = ddy(i.local);
+    float curve = i.local.x * i.local.x - i.local.y;
+    float2 slope = float2(2.0 * i.local.x * dx.x - dx.y, 2.0 * i.local.x * dy.x - dy.y);
+    float across = curve / max(length(slope), 1e-6);
+    float cover = saturate(0.5 - across * i.uv.x);
+
+    RigSpan s = spanOf(copy);
+    if (s.maskTriangles > 0 && !insideMask(s, i.world.xy))
+        return float4(0.0);
+    return float4(i.vertexColour.rgb, i.vertexColour.a * cover);
+}
+
+void graph()
+{
+    pose();
+    rigDraw(frame);
+}

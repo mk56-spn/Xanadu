@@ -225,7 +225,7 @@ internal sealed class CanvasRenderer : IDisposable
         int views = _views.Collect(_frame, _collect, phases);
         phases?.Lap(HostFramePhases.Phase.Collect, ref lap);
 
-        _frame.Number++;
+        _tree.Frame = ++_frame.Number;
         _builder.Build();
         int residentInstances = _residents.Instances;
         _pool.Send(_canvas.Material.Lists);

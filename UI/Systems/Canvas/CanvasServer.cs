@@ -128,6 +128,12 @@ public interface ICanvasServer
     /// item's draws, through the current run's material (<see cref="IRectCanvas.DrawCopies"/>).
     /// </summary>
     void AddCopies(Handle item, CanvasMesh mesh, ReadOnlySpan<CanvasCopy> copies, ReadOnlySpan<Vector4> values) { }
+
+    /// <summary>Adds a draw of copies <paramref name="first"/> on, <paramref name="count"/> of them, of the current run's graph (<see cref="IRectCanvas.DrawGraph"/>).</summary>
+    void AddGraphRange(Handle item, uint first, uint count) { }
+
+    /// <summary>The frame the server is gathering draws for: it goes up once a frame drawn; a server that draws nothing stays at 0.</summary>
+    long Frame => 0;
 }
 
 /// <summary>Something that lists, each frame, the items it wants drawn where it is mounted.</summary>

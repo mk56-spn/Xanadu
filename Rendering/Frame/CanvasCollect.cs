@@ -126,7 +126,7 @@ internal sealed class CanvasCollect(CanvasTree tree, ResidentTrees residents, Re
         if (modulate.A <= 0f || clip.W <= 0 || clip.H <= 0)
             return;
 
-        if ((item.Primitives.Count > 0 || item.Particles is { Live: true }) && (job.Viewer is null || item.Material != job.Viewer))
+        if ((item.Primitives.Count > 0 || item.Copies is { Count: > 0 } || item.Particles is { Live: true }) && (job.Viewer is null || item.Material != job.Viewer))
             job.Entries.Add(new Entry(z, _sequence++, item, transform, modulate * item.SelfModulate, clip));
 
         item.SortChildren();

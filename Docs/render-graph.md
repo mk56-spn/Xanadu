@@ -709,6 +709,16 @@ Every GPU path runs through `GraphRunner` + `ImageDraws` + `ComputeNodes`:
 - **Timelines** (`Assets/Shaders/Engine/timeline/`, `UI/Systems/Timeline/TimelineStack.cs`): timeline marks and picking.
 - **Particles** (`Assets/Shaders/Engine/particles/`, `Rendering/CanvasParticles.cs`): per-field `[Host] [Size(8192)] List<Particle>`, `[Pass]` simulation + `Gathered<uint>` live compaction, and GPU-counted indirect `[Draw(..., copies: live)]` exits (`quad` and `mesh`). `ComputeArena`, `particles.slang`, `particle_mesh.slang`, `StepKind.Particles`, `StepKind.MeshParticles`, and `CanvasPipelines.ParticlePipeline` are deleted.
 - **Screen mips** (`Assets/Shaders/Engine/screen_mips/`, `Rendering/Passes/ScreenMipStack.cs`): six `[Pixels]` passes downsampling `screenTexture` through the 13-tap Jimenez filter into pooled images, blitted into `FrameTargets.Screen` mip levels 1..6. `ScreenMips.cs` and `screen_mips.slang` are deleted.
+- **Rigs** (`Assets/Shaders/Engine/rig/`, `Model/Animation/XifRigGpu.cs`): a material per `XifDrawer`, every rig it draws in
+  a frame an instance. The host sends each instance's local joint and part poses as the clip sampled them; `pose` (a
+  thread an instance) walks the skeleton into rig space, foreshortened by depth, and carries every part onto its bone.
+  `rigDraw` draws each part's triangles, kept once in the art's own space, as copies; a part clipped to another
+  (`XifClipMask`) keeps the pixels inside that part's triangles, curves included. The drawer hands its parts over in
+  layer order as spans and draws them as ranges (`IRectCanvas.DrawGraph`), so they interleave with what it still draws
+  on the CPU: bent (`RigMesh`), bridged and shaded parts, chains and cloth.
+- **Graph ranges** (`IRectCanvas.DrawGraph`, `CopyDraw` with no mesh): a run of a graph material draws copies `first`
+  to `first + count` of its exits at that point of the item's draws, placed by the item (the draw's quad is the item's
+  transform). The material's passes still run once a frame.
 - **Gridded deforms** (`Slang/DeformGrid.cs`): `[Grid(c, r)]` on a shade-only `deform` lowers to a 1-node `[Draw(c, r, shade: shade)]` exit on the graph. `GridCutter.cs`, `grid_cut.slang`, `Rendering/Compute/`, and `Step.Grid` are deleted.
 - **Copy draws** (`Slang/SlangCopies.cs`, `Rendering/Passes/CopyGraphSteps.cs`): shade-only stacks lower to a 1-draw `[Draw(..., copies: xanaduTotalCopies)]` graph reading `[Host]` lists (`xanaduCopies`, `xanaduCopyValues`, `xanaduCorners`). `CopyDraws.cs`, `CopiesPipelines.cs`, `CopySteps.cs`, `CopiedMeshes.cs`, and `StepKind.Copies` are deleted.
 - **Unified exits** (`Rendering/Passes/ImageDraws.cs`, `Rendering/CanvasEffect.cs`): `ImageDraws` is the single graphics path (handling both `[Draw]` and item-mesh exits via `CanvasEffect.ExitPipeline`). `ExitDraws.cs`, `canvas.slang`, `CanvasPipelines.Pipeline`, and `NodeKind.Shade` are deleted.

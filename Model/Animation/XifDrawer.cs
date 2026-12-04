@@ -45,6 +45,8 @@ public sealed partial class XifDrawer
     private readonly List<byte> _tags = [];
     private readonly List<byte> _batchTags = [];
     private readonly List<XifInstance> _copies = [];
+    private readonly XifRigGpu _gpu = new();
+    private readonly List<RigGpuPart> _gpuRun = [];
 
     /// <summary>Drops every triangulation and bent mesh kept, after geometry was edited in place.</summary>
     public void Forget()
@@ -55,6 +57,7 @@ public sealed partial class XifDrawer
         _cuts = [];
         _bent = [];
         _drawnMeshes.Clear();
+        _gpu.Forget();
     }
 
     /// <summary>A geometry's triangles, kept while the geometry lives.</summary>
@@ -129,6 +132,7 @@ public sealed partial class XifDrawer
     {
         Begin();
         _drawnMeshes.Clear();
+        _gpu.Begin(package, pose, placement, tint);
         CollectParts(package, pose, bones, attachments, placement, unit, tint, parts, time);
         if (parts.Only >= 0)
         {
@@ -149,7 +153,7 @@ public sealed partial class XifDrawer
         Transform2D[]? restBones = null;
         Transform2D[]? restAttachments = null;
         HashSet<int>? maskTargets = XifDrawerBridge.FindMaskTargets(package);
-        Dictionary<int, List<Vector2>>? masks = maskTargets is not null ? [] : null;
+        Dictionary<int, XifDrawerBridge.MaskShape>? masks = maskTargets is not null ? [] : null;
         for (int i = 0; i < package.Attachments.Count && i < attachments.Length; i++)
         {
             if (i == filter.Skip || (filter.Only >= 0 && i != filter.Only))
@@ -172,6 +176,13 @@ public sealed partial class XifDrawer
             var partTint = tint with { Modulate = tint.Modulate * part.SelfModulate * new Color(1f, 1f, 1f, alpha) };
             int layer = DrawOrder.ClampLayer(state.LayerOf(part));
             int start = _points.Count;
+            if (maskTargets?.Contains(i) == true)
+                _gpu.Shows(i, mesh);
+            if (OnGpu(part) && _gpu.Part(package, i, part, mesh, part.SelfModulate * new Color(1f, 1f, 1f, alpha)) is { } onGpu)
+            {
+                _batches.Add(new Batch(layer, AnimatorDrawOrder.Attachment(i), start, 0, "", 0u, unit) { Gpu = onGpu });
+                continue;
+            }
             if (part.Mesh is { } skin)
             {
                 if (restBones is null || restAttachments is null)
@@ -337,11 +348,18 @@ public sealed partial class XifDrawer
         Span<Vector2> uvs = CollectionsMarshal.AsSpan(_uvs);
         foreach (Batch batch in _batches)
         {
+            // The rig's own parts go together, a range of its graph's copies between the drawer's other runs.
+            if (batch.Gpu is { } part)
+            {
+                _gpuRun.Add(part);
+                continue;
+            }
+            DrawGpuRun(canvas, target);
             if (batch.Count < 3)
                 continue;
             bool shaded = !flatSilhouette && batch.Shader.Length > 0;
             if (shaded)
-                SelectShader(canvas, batch);
+                XifShaderValues.Select(canvas, batch.Shader, batch.Params, batch.HalfSize, batch.Unit, batch.Seed, batch.Context);
             ReadOnlySpan<byte> curves = CurveTags(batch);
             if (!curves.IsEmpty)
             {
@@ -361,39 +379,14 @@ public sealed partial class XifDrawer
             if (shaded)
                 canvas.SelectCommonShader("");
         }
+        DrawGpuRun(canvas, target);
         _batches.Clear();
     }
 
-    private void SelectShader(IRectCanvas canvas, in Batch batch)
+    private void DrawGpuRun(IRectCanvas canvas, Handle target)
     {
-        canvas.SelectCommonShader(batch.Shader);
-        canvas.NewRun();
-        if (batch.Params is { } shader)
-        {
-            foreach (KeyValuePair<string, float[]> param in shader.Params)
-            {
-                float[] v = param.Value;
-                if (v.Length == 0)
-                    continue;
-                var value = new Vector4(v[0], v.Length > 1 ? v[1] : 0f, v.Length > 2 ? v[2] : 0f, v.Length > 3 ? v[3] : 0f);
-                canvas.SetShaderValue(param.Key, value, Math.Min(v.Length, 4));
-            }
-        }
-        // Fitted, the [Fit] settings take x and y from the shape, keeping the rest.
-        if (batch.Params is { Fit: true } fitted && batch.HalfSize != Vector2.Zero)
-        {
-            foreach ((string name, Vector4 fallback, int channels) in FittedOf(batch.Shader))
-            {
-                // z and w are the item's, or else the shader's own.
-                float[] kept = fitted.Params.TryGetValue(name, out float[]? set) ? set : [];
-                var value = new Vector4(batch.HalfSize.X, batch.HalfSize.Y,
-                    kept.Length > 2 ? kept[2] : fallback.Z, kept.Length > 3 ? kept[3] : fallback.W);
-                canvas.SetShaderValue(name, value, channels);
-            }
-        }
-        canvas.SetShaderValue(CanvasMaterial.Unit, new Vector4(batch.Unit, 0f, 0f, 0f), 1);
-        canvas.SetShaderValue("xif_seed", new Vector4(batch.Seed, 0f, 0f, 0f), 1);
-        XifRigContext.Apply(canvas, batch.Context);
+        _gpu.Draw(canvas, target, CollectionsMarshal.AsSpan(_gpuRun));
+        _gpuRun.Clear();
     }
 
     /// <summary>The vertices pushed since <paramref name="start"/> as one batch, drawn with the node's shader.</summary>
@@ -408,24 +401,12 @@ public sealed partial class XifDrawer
         };
     }
 
-    private readonly Dictionary<string, (string Name, Vector4 Default, int Channels)[]> _fitted = [];
-
-    /// <summary>The settings a shader tags <c>[Fit]</c>, with their defaults, as the host's compiler reports them; kept per shader.</summary>
-    private (string Name, Vector4 Default, int Channels)[] FittedOf(string shader)
-    {
-        if (_fitted.TryGetValue(shader, out (string, Vector4, int)[]? known))
-            return known;
-        var found = new List<(string, Vector4, int)>();
-        if (Xanadu.Ui.Systems.HostPlatform.DescribeMaterial?.Invoke(new CanvasMaterial(shader)) is { } settings)
-        {
-            foreach (MaterialParam param in settings)
-            {
-                if (param.Fit)
-                    found.Add((param.Name, param.Default, param.Channels));
-            }
-        }
-        return _fitted[shader] = [.. found];
-    }
+    /// <summary>
+    /// Whether the rig stack draws a part: its art as authored on its bone, clipped or not. Bent, bridged and shaded
+    /// parts are still drawn here.
+    /// </summary>
+    private static bool OnGpu(RigAttachment part) =>
+        part.Mesh is null && part.Node.Get<RigBridge>() is null && ShaderOf(part.Node).Length == 0;
 
     /// <summary>
     /// The common shader a node draws with, when it names one the game knows, with its
@@ -479,6 +460,9 @@ public sealed partial class XifDrawer
     private readonly record struct Batch(int Layer, int Order, int Start, int Count, string Shader, uint Seed, float Unit)
     {
         public int Made { get; init; }
+
+        /// <summary>A part the rig stack poses and draws on the GPU; its vertices are none of the drawer's.</summary>
+        public RigGpuPart? Gpu { get; init; }
 
         public XifShader? Params { get; init; }
 

@@ -55,6 +55,8 @@ internal sealed class CopyGraphSteps(CanvasFrame frame, CanvasPipelines pipeline
     public uint Add(CanvasItem item, in Entry entry, CopyDraw draw, uint sequence)
     {
         CanvasMaterial? source = item.Material ?? (draw.Run > 0 ? item.Runs[draw.Run - 1].Material : null);
+        if (draw.Mesh is null)
+            return source is null ? 0 : Range(entry, draw, source, sequence);
         if (source is null || draw.Copies.Length == 0)
             return 0;
         CanvasEffect effect = pipelines.Effect(source);
@@ -128,6 +130,19 @@ internal sealed class CopyGraphSteps(CanvasFrame frame, CanvasPipelines pipeline
         frame.Steps.Add(new Step(StepKind.Effect, 0, 0, Clip: entry.Clip, Material: state.Material,
             Depth: depth, Span: span, Transform: entry.Transform, Color: entry.Color));
         return taken;
+    }
+
+    /// <summary>A range of the run's own graph's copies (<see cref="CanvasTree.AddGraphRange"/>), as one step at its own depth slice.</summary>
+    private uint Range(in Entry entry, CopyDraw draw, CanvasMaterial material, uint sequence)
+    {
+        if (pipelines.Effect(material).Compiled.Build is null)
+            return 0;
+        IReadOnlyDictionary<string, Vector4>? values = draw.Run > 0 ? entry.Item.Runs[draw.Run - 1].Values : null;
+        float depth = 1f - (sequence + 1) * PlacedPrimitives.DepthStep;
+        frame.Steps.Add(new Step(StepKind.Effect, 0, 0, Clip: entry.Clip, Material: material, Values: values, Depth: depth,
+            Span: (StepBuilder.DeformSlice - 1) * PlacedPrimitives.DepthStep, Transform: entry.Transform, Color: entry.Color,
+            FirstCopy: draw.First, Copies: draw.Count));
+        return StepBuilder.DeformSlice;
     }
 
     private string? Lowered(CanvasEffect effect, string name)

@@ -169,6 +169,14 @@ public class ServerRectCanvas : IRectCanvas
         Server.AddCopies(canvas, mesh, copies, values);
     }
 
+    public void DrawGraph(Handle canvas, uint firstCopy, uint copies)
+    {
+        if (copies == 0)
+            return;
+        Route(canvas);
+        Server.AddGraphRange(canvas, firstCopy, copies);
+    }
+
     public void DrawRectOutlines(Handle canvas, ReadOnlySpan<Rect2> rects, Color color)
     {
         Route(canvas);

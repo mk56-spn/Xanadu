@@ -210,7 +210,7 @@ internal sealed class ImageDraws(GraphicsDevice device, FrameTargets targets, Gl
         pass.SetViewport(new Viewport(0, 0, targets.Width, targets.Height));
         pass.SetScissor(step.Clip);
         Bind(commands, pass, effect, draw, kept, set, rest, step.Material, step.Values, time, Vector2.Zero, new Vector2(step.Depth - step.Span, step.Span),
-            copies: call.Copies, itemTexture: step.Texture, call: call);
+            step.FirstCopy, copies: step.Copies > 0 ? step.Copies : call.Copies, itemTexture: step.Texture, call: call);
         if (call.Picked)
         {
             Span<ulong> pipelines = stackalloc ulong[call.PickedCount];
@@ -218,6 +218,8 @@ internal sealed class ImageDraws(GraphicsDevice device, FrameTargets targets, Gl
                 pipelines[k] = DeviceLayer.Pipeline(effect.ExitPipeline(device, call.PickedPass(k), step.Material, samples, targets.Format, targets.DepthFormat));
             IssuePicked(commands, pass, effect, draw, kept, call, pipelines);
         }
+        else if (step.Copies > 0)
+            pass.DrawPrimitives(draw.Vertices, step.Copies, 0, 0);
         else
             Issue(pass, draw, kept, call);
         return true;

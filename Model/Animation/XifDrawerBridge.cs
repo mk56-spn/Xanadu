@@ -13,6 +13,22 @@ internal static class XifDrawerBridge
 {
     private const float AcrossTop = 0.999f;
 
+    /// <summary>
+    /// A part others clip to, as it was drawn: its silhouette is worked out on the CPU only when a part drawn here
+    /// clips to it (the rig stack clips on the GPU, from the part's own triangles).
+    /// </summary>
+    public sealed class MaskShape(XifGeometry geometry, Transform2D toScreen)
+    {
+        private List<Vector2>? _silhouette;
+
+        public List<Vector2> Silhouette()
+        {
+            if (_silhouette is null)
+                XifClipMasking.ExtractSilhouette(geometry, toScreen, _silhouette = []);
+            return _silhouette;
+        }
+    }
+
     /// <summary>Returns the attachment indices that at least one enabled <see cref="XifClipMask"/> references, or null if none.</summary>
     public static HashSet<int>? FindMaskTargets(RigPackage package)
     {
@@ -59,7 +75,7 @@ internal static class XifDrawerBridge
         Transform2D placement,
         Func<XifGeometry, ArtMesh> meshOf,
         HashSet<int>? maskTargets,
-        Dictionary<int, List<Vector2>>? masks,
+        Dictionary<int, MaskShape>? masks,
         out XifGeometry geometry,
         out ArtMesh mesh,
         out Transform2D toScreen)
@@ -80,11 +96,7 @@ internal static class XifDrawerBridge
         }
 
         if (maskTargets is not null && maskTargets.Contains(index) && masks is not null)
-        {
-            var silhouette = new List<Vector2>();
-            XifClipMasking.ExtractSilhouette(geometry, toScreen, silhouette);
-            masks[index] = silhouette;
-        }
+            masks[index] = new MaskShape(geometry, toScreen);
         return true;
     }
 
@@ -97,7 +109,7 @@ internal static class XifDrawerBridge
         Rect2 uvBounds,
         Transform2D toScreen,
         XifTint tint,
-        Dictionary<int, List<Vector2>>? masks,
+        Dictionary<int, MaskShape>? masks,
         List<Vector2> points,
         List<Color> colors,
         List<Vector2> uvs,
@@ -106,8 +118,9 @@ internal static class XifDrawerBridge
         if (masks is null || part.Node.Get<XifClipMask>() is not { Enabled: true } clipMask)
             return false;
         int maskIdx = ResolveMaskTarget(package, index, clipMask);
-        if (maskIdx < 0 || !masks.TryGetValue(maskIdx, out List<Vector2>? maskTris))
+        if (maskIdx < 0 || !masks.TryGetValue(maskIdx, out MaskShape? shape))
             return false;
+        List<Vector2> maskTris = shape.Silhouette();
         PushClipped(geometry, uvBounds, toScreen, tint, maskTris, points, colors, uvs, tags);
         return true;
     }

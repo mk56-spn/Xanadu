@@ -107,6 +107,14 @@ public interface IRectCanvas
     /// </summary>
     void DrawCopies(Handle canvas, CanvasMesh mesh, ReadOnlySpan<CanvasCopy> copies, ReadOnlySpan<Vector4> values) { }
 
+    /// <summary>
+    /// Draws copies <paramref name="firstCopy"/> to <paramref name="firstCopy"/> + <paramref name="copies"/> of the
+    /// selected material's graph (<see cref="SelectMaterial"/>) at this point of the item's draws: its exits run over
+    /// that range alone, placed by the item, so one graph's copies can sit between other draws. Canvases with no
+    /// graphs ignore it.
+    /// </summary>
+    void DrawGraph(Handle canvas, uint firstCopy, uint copies) { }
+
     /// <summary>Fills a rectangle with a smooth ramp between two colours, along its width or its height.</summary>
     void DrawGradientRect(Handle canvas, Rect2 bounds, Color start, Color end, bool horizontal) { }
 

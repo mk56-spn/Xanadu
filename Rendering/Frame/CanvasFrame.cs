@@ -28,13 +28,14 @@ internal enum StepKind
 /// One draw, in order: a run of primitives (with up to <see cref="Passes.CanvasStack.Slots"/>
 /// textures, from <see cref="FirstTexture"/> in the texture list) or an effect's
 /// vertices. A kept effect range's step carries the entity keeping it (<see cref="Kept"/>): the
-/// item's range from frame to frame, where its graph holds the images that outlive a frame.
+/// item's range from frame to frame, where its graph holds the images that outlive a frame. A step with
+/// <see cref="Copies"/> draws only that range of its graph's copies, from <see cref="FirstCopy"/>, placed by <see cref="Transform"/>.
 /// </summary>
 internal readonly record struct Step(
     StepKind Kind, uint Start, uint Count, int FirstTexture = 0,
     Rect Clip = default, CanvasMaterial? Material = null, IReadOnlyDictionary<string, Vector4>? Values = null, ulong Texture = 0,
     Transform2D Transform = default, Color Color = default, float Depth = 0, float Span = 0,
-    KeptVertices? Mesh = null, Entity Kept = default);
+    KeptVertices? Mesh = null, Entity Kept = default, uint FirstCopy = 0, uint Copies = 0);
 
 /// <summary>One root drawn into one target.</summary>
 internal sealed class Job(CanvasItem root, Texture target, MwColor clear)
