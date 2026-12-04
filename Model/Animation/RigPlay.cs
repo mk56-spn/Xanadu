@@ -9,6 +9,10 @@ public sealed record RigPlay(RigPose Pose, RigPlayStep[] Steps)
 {
     /// <summary>A pose as it is, such as the animator's, edited by hand.</summary>
     public static RigPlay Of(RigPose pose) => new(pose, [RigPlayStep.Given(pose)]);
+
+    /// <summary>A clip at a time: the CPU samples only its part states, the GPU its transforms.</summary>
+    public static RigPlay Of(RigPackage package, RigClip clip, float time) =>
+        new(RigSampler.Sample(package, clip, time, statesOnly: true), [new(RigPlayFrom.Rest, RigPlayMix.Replace, clip, time, 1f)]);
 }
 
 /// <summary>Where a step's pose comes in from, before its clip is written over it.</summary>

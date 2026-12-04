@@ -46,14 +46,10 @@ public sealed class AnimatorArt(Handle canvas, Handle held = default)
     public void DrawClothGuide(IRectCanvas into, Handle target, RigClothSimulation cloths, int cloth, Color colour, float line,
         Func<int, (Color Colour, float Size)> dot) => _drawer.DrawClothGuide(into, target, cloths, cloth, colour, line, dot);
 
-    /// <summary>Draws a flat-coloured silhouette ghost of a pose onto <paramref name="target"/> (for Framed onion skin).</summary>
-    public void DrawSilhouetteGhost(IRectCanvas into, Handle target, RigPackage package, RigPose pose, Transform2D placement, Color color)
-    {
-        Transform2D[] bones = RigRig.WorldBones(package, pose);
-        Transform2D[] attachments = RigRig.WorldAttachments(package, pose, bones);
-        _ghost.DrawRig(into, target, package, RigPlay.Of(pose), bones, attachments, null, null, placement, placement.X.Length(),
+    /// <summary>Draws a flat-coloured silhouette ghost of <paramref name="play"/> onto <paramref name="target"/> (for Framed onion skin).</summary>
+    public void DrawSilhouetteGhost(IRectCanvas into, Handle target, RigPackage package, RigPlay play, Transform2D placement, Color color) =>
+        _ghost.DrawRig(into, target, package, play, null, null, null, null, placement, placement.X.Length(),
             XifTint.Solid(color), new XifDrawer.PartFilter(FlatSilhouette: true));
-    }
 
     private readonly XifDrawer _held = new();
 

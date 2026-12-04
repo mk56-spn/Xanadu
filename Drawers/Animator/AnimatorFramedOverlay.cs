@@ -110,13 +110,11 @@ internal static class AnimatorFramedOverlay
         int active = AnimatorPoseStrip.ActiveCardIndex(cards, currentTime);
         if (active > 0)
         {
-            RigPose prev = RigSampler.Sample(package, clip, cards[active - 1].Time);
-            visuals.DrawSilhouetteGhost(canvas, target, package, prev, placement, OnionPrev);
+            visuals.DrawSilhouetteGhost(canvas, target, package, RigPlay.Of(package, clip, cards[active - 1].Time), placement, OnionPrev);
         }
         if (active + 1 < cards.Count)
         {
-            RigPose next = RigSampler.Sample(package, clip, cards[active + 1].Time);
-            visuals.DrawSilhouetteGhost(canvas, target, package, next, placement, OnionNext);
+            visuals.DrawSilhouetteGhost(canvas, target, package, RigPlay.Of(package, clip, cards[active + 1].Time), placement, OnionNext);
         }
     }
 
