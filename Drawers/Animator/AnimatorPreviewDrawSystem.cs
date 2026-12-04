@@ -116,7 +116,7 @@ public sealed class AnimatorPreviewDrawSystem(
         // Under the bones, so the rig stays readable over its own trails.
         _paths.Draw(document, modes, selection, AnimatorPreviewMode.IsOn(session), placement);
         DrawChains(session, document.Package, selection);
-        _cloth.Draw(session, document.Package, world, placement);
+        _cloth.Draw(session, visuals, document.Package, world, placement);
         DrawChainHandles(document.Package, selection, world, placement);
 
         for (int i = 0; modes.Kites && !modes.Silhouette && i < world.Length; i++)

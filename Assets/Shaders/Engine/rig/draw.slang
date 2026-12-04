@@ -44,6 +44,9 @@ struct RigSpan
 };
 
 static const uint LOOK_ART = 0, LOOK_LINE = 1, LOOK_DOT = 2;
+/// A cloth's art (a corner's `skin` its cell, its `point` its place in it), and its guide's lines and dots; `chain`
+/// is then the cloth run and `segment` the point.
+static const uint LOOK_CLOTH = 3, LOOK_CLOTH_ACROSS = 4, LOOK_CLOTH_DOWN = 5, LOOK_CLOTH_DOT = 6;
 
 static const uint NO_CHAIN = 0xFFFFFFFF;
 
@@ -76,9 +79,12 @@ ItemVertex rigDraw(ItemVertex v)
     uint at = k < 3 ? k : 0;
     RigCorner c = corners[s.firstCorner + (copy - s.copyStart) * 3 + at];
     RigInstance inst = instances[s.instance];
-    float2 rig = s.chain != NO_CHAIN ? s.look == LOOK_ART ? onChain(chainRuns[s.chain], s.segment, c.point)
-            : guide(chainRuns[s.chain], s, c.point, s.size / max(length(inst.placeX), 1e-6))
-        : c.skin != NO_SKIN ? bent(inst, s.part, c.skin) : partWorld[inst.firstPart + s.part].apply(c.point);
+    float pixel = 1.0 / max(length(inst.placeX), 1e-6);
+    float2 rig = s.chain == NO_CHAIN ? (c.skin != NO_SKIN ? bent(inst, s.part, c.skin) : partWorld[inst.firstPart + s.part].apply(c.point))
+        : s.look == LOOK_ART ? onChain(chainRuns[s.chain], s.segment, c.point)
+        : s.look <= LOOK_DOT ? guide(chainRuns[s.chain], s, c.point, s.size * pixel)
+        : s.look == LOOK_CLOTH ? onCloth(clothRuns[s.chain], c.skin, c.point)
+        : clothGuide(clothRuns[s.chain], s.look, s.segment, c.point, s.size * pixel);
     float2 item = inst.placeAt + inst.placeX * rig.x + inst.placeY * rig.y;
     // The item's own place on the target comes in as the run's quad.
     v.position = v.rest.corner + v.rest.xAxis * item.x + v.rest.yAxis * item.y;
@@ -140,5 +146,6 @@ void graph()
 {
     pose();
     swing();
+    flutter();
     rigDraw(frame);
 }

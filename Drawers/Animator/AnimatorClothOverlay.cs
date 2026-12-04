@@ -24,7 +24,7 @@ public sealed class AnimatorClothOverlay(IRectCanvas canvas, Handle target)
     private static readonly Color Tethered = Palette.Cyan;
     private static readonly Color Reach = new(Palette.Cyan, 0.35f);
 
-    public void Draw(Entity session, RigPackage package, Transform2D[] world, Transform2D placement)
+    public void Draw(Entity session, AnimatorArt visuals, RigPackage package, Transform2D[] world, Transform2D placement)
     {
         int index = AnimatorSelected.Cloth(session);
         if (index < 0 || AnimatorPreviewMode.IsOn(session))
@@ -32,41 +32,20 @@ public sealed class AnimatorClothOverlay(IRectCanvas canvas, Handle target)
 
         RigCloth cloth = package.Cloths[index];
         AnimatorCloths cloths = session.GetComponent<AnimatorCloths>();
-        IReadOnlyList<Vector2> points = cloths.Simulation.Points(index);
-        if (points.Count != cloth.Count)
-            return;
-
         bool pinning = cloths.Picking == AnimatorClothPick.Pins;
         bool colliding = cloths.Picking == AnimatorClothPick.Colliders;
-        for (int row = 0; row < cloth.Rows; row++)
+        // The grid and its points as the art swung them this frame: pinned, tethered, free.
+        visuals.DrawClothGuide(canvas, target, cloths.Simulation, index, Grid, 1f, point =>
         {
-            for (int column = 0; column < cloth.Columns; column++)
-            {
-                Vector2 at = placement * points[cloth.Index(column, row)];
-                if (column + 1 < cloth.Columns)
-                    canvas.DrawLine(target, at, placement * points[cloth.Index(column + 1, row)], Grid, 1f);
-                if (row + 1 < cloth.Rows)
-                    canvas.DrawLine(target, at, placement * points[cloth.Index(column, row + 1)], Grid, 1f);
-            }
-        }
-
-        for (int row = 0; row < cloth.Rows; row++)
-        {
-            for (int column = 0; column < cloth.Columns; column++)
-            {
-                Vector2 at = placement * points[cloth.Index(column, row)];
-                if (cloth.IsPinned(column, row))
-                    canvas.DrawCircle(target, at, pinning ? 4.5f : 3.5f, Pinned);
-                else if (cloth.IsTethered(column, row))
-                    canvas.DrawCircle(target, at, pinning ? 4.5f : 3.5f, Tethered);
-                else
-                    canvas.DrawCircle(target, at, pinning ? 3f : 1.5f, pinning ? Picking : Free);
-            }
-        }
+            (int column, int row) = (point % cloth.Columns, point / cloth.Columns);
+            return cloth.IsPinned(column, row) ? (Pinned, pinning ? 9f : 7f)
+                : cloth.IsTethered(column, row) ? (Tethered, pinning ? 9f : 7f)
+                : pinning ? (Picking, 6f) : (Free, 3f);
+        });
 
         float scale = placement.X.Length();
         if (pinning)
-            DrawTethers(package, cloth, world, placement, points, scale);
+            DrawTethers(package, cloth, world, placement, cloths.Simulation.Points(index), scale);
         foreach (RigClothCollider collider in cloth.Colliders)
         {
             if (RigClothLayout.Capsule(package, collider, world) is not { } capsule)

@@ -717,12 +717,17 @@ Every GPU path runs through `GraphRunner` + `ImageDraws` + `ComputeNodes`:
   skin points at rest with their weights (worked out on the CPU from the rest pose, kept while it holds), and
   `skin.slang` bends each corner into the pose as `RigSkinDeform` does (dual-quaternion turns, squash by depth). The
   drawer hands its parts over in layer order as spans and draws them as ranges (`IRectCanvas.DrawGraph`), so they
-  interleave with what it still draws on the CPU: bridged and shaded parts, and cloth.
+  interleave with what it still draws on the CPU: bridged and shaded parts.
   Chains swing here too (`chain.slang`, host side `XifRigChains`): each simulation's chain points live in
   `chainState` from frame to frame, a chain run each frame carries its settings, the fixed steps its clock spent
   (`RigChainSimulation` is only that clock and the chains' shapes) and whether to settle from rest; `swing` (a thread a
   chain) anchors, steps and blends it, and lays a sheet's rows. Pieces and sheets place their art from those points, and
   the animator's guide lines through a chain are spans of the same draw. A chain's node shader is not run yet.
+  Cloth is the same shape (`cloth.slang`, host side `XifRigCloths`): `RigClothShape` builds a cloth's rest points,
+  links and triangles once per shape; pins, tethers and leg capsules come each frame; `flutter` (a thread a cloth, the
+  CPU solver's order kept: links, unfold, contain, edge capsules with side memory in `clothSides`, tethers) steps it.
+  `clothState` is `[Reported]`, so the simulation keeps the drawn points a few frames late for picking; the animator's
+  grid overlay is spans of the draw. Next for speed: spread a cloth's points over a group's threads.
 - **Graph ranges** (`IRectCanvas.DrawGraph`, `CopyDraw` with no mesh): a run of a graph material draws copies `first`
   to `first + count` of its exits at that point of the item's draws, placed by the item (the draw's quad is the item's
   transform). The material's passes still run once a frame.

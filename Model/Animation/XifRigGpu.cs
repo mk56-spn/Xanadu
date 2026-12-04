@@ -27,15 +27,11 @@ internal sealed class XifRigGpu
     private readonly List<GpuRigJoint> _partPoses = [];
     private readonly List<GpuRigInstance> _instances = [];
     private readonly List<GpuRigSpan> _spans = [];
-    private readonly List<GpuRigCorner> _corners = [];
     private readonly List<GpuRigPlace> _restBones = [];
     private readonly List<GpuRigPlace> _restParts = [];
-    private readonly List<GpuRigSkinPoint> _skinPoints = [];
-    private readonly List<GpuRigInfluence> _influences = [];
+    private readonly XifRigCorners _corners = new();
     private readonly XifRigChains _chains = new();
-    private ConditionalWeakTable<ArtMesh, Kept> _kept = [];
-    private ConditionalWeakTable<float[][], Kept> _skins = [];
-    private bool _cornersChanged;
+    private readonly XifRigCloths _cloths = new();
     private long _frame = -1;
 
     /// <summary>The rig's copies (triangles) handed out this frame: the next range starts here.</summary>
@@ -46,15 +42,7 @@ internal sealed class XifRigGpu
         new(StackPath, instance: $"rig#{System.Threading.Interlocked.Increment(ref _nextId)}");
 
     /// <summary>Drops every part's triangles kept, after art was edited in place.</summary>
-    public void Forget()
-    {
-        _kept = [];
-        _skins = [];
-        _corners.Clear();
-        _skinPoints.Clear();
-        _influences.Clear();
-        _cornersChanged = true;
-    }
+    public void Forget() => _corners.Forget();
 
     /// <summary>The rig instance being drawn: the one <see cref="Begin"/> added last.</summary>
     private int _instance;
@@ -79,6 +67,7 @@ internal sealed class XifRigGpu
             _restBones.Clear();
             _restParts.Clear();
             _chains.Clear();
+            _cloths.Clear();
             _copies = 0;
         }
 
@@ -103,7 +92,7 @@ internal sealed class XifRigGpu
             FirstJoint = (uint)firstJoint, FirstPart = (uint)firstPart,
             BoneCount = (uint)skeleton.Count, PartCount = (uint)package.Attachments.Count,
             PlaceX = placement.X, PlaceY = placement.Y, PlaceAt = placement.Origin,
-            Modulate = Of(tint.Modulate), Flash = new Vector4(tint.Flash.R, tint.Flash.G, tint.Flash.B, tint.FlashAmount),
+            Modulate = XifRigCorners.Of(tint.Modulate), Flash = new Vector4(tint.Flash.R, tint.Flash.G, tint.Flash.B, tint.FlashAmount),
         });
         _instance = _instances.Count - 1;
     }
@@ -128,31 +117,7 @@ internal sealed class XifRigGpu
     {
         if (triangles.Length < 3)
             return null;
-        if (!_skins.TryGetValue(weights, out Kept? kept))
-        {
-            int firstPoint = _skinPoints.Count;
-            for (int p = 0; p < restPoints.Length; p++)
-            {
-                int first = _influences.Count;
-                for (int b = 0; b < bones.Count && b < weights[p].Length; b++)
-                {
-                    if (weights[p][b] > 0f)
-                        _influences.Add(new GpuRigInfluence((uint)bones[b], b == 0 ? 1u : 0u, weights[p][b], 0f));
-                }
-                _skinPoints.Add(new GpuRigSkinPoint(restPoints[p], (uint)first, (uint)(_influences.Count - first)));
-            }
-            kept = new Kept(_corners.Count, triangles.Length / 3);
-            for (int k = 0; k < kept.Triangles * 3; k++)
-            {
-                Color c = colours[triangles[k]];
-                _corners.Add(new GpuRigCorner
-                {
-                    Colour = new Vector4(c.R, c.G, c.B, c.A), Skin = (uint)(firstPoint + triangles[k]),
-                });
-            }
-            _skins.Add(weights, kept);
-            _cornersChanged = true;
-        }
+        RigKept kept = _corners.Skin(bones, weights, restPoints, triangles, colours);
         return new RigGpuPart(_instance, part, kept.First, kept.Triangles, modulate, -1, 0, 0);
     }
 
@@ -166,9 +131,45 @@ internal sealed class XifRigGpu
     {
         if (art.Triangles.Length < 3)
             return null;
-        Kept kept = KeptOf(art);
+        RigKept kept = _corners.Of(art);
         int run = _chains.Run(package, simulation, chain, _instance, artAt, artSize);
         return new RigGpuPart(_instance, 0, kept.First, kept.Triangles, Colors.White, -1, 0, 0, run, segment);
+    }
+
+    /// <summary>Cloth <paramref name="cloth"/> of the rig being drawn, simulated by <paramref name="simulation"/>, drawn as <paramref name="cut"/>.</summary>
+    public RigGpuPart? Cloth(RigPackage package, RigClothSimulation simulation, int cloth, RigClothArt.Cut cut)
+    {
+        int run = _cloths.Run(package, simulation, cloth, _instance, Material.Reports);
+        if (cut.Triangles.Length < 3)
+            return null;
+        RigKept kept = _corners.Cut(cut);
+        return new RigGpuPart(_instance, 0, kept.First, kept.Triangles, Colors.White, -1, 0, 0, run, 0, GpuRigSpan.LookCloth);
+    }
+
+    /// <summary>
+    /// Draws cloth <paramref name="cloth"/>'s grid onto <paramref name="target"/> as it was drawn this frame: lines
+    /// <paramref name="line"/> pixels wide between neighbours, and a dot on each point, coloured and sized by <paramref name="dot"/>.
+    /// </summary>
+    public void ClothGuide(IRectCanvas canvas, Handle target, RigClothSimulation simulation, int cloth, Color colour, float line,
+        Func<int, (Color Colour, float Size)> dot)
+    {
+        if (_cloths.Drawn(simulation, cloth) is not var (run, instance, columns, rows))
+            return;
+        RigKept piece = _corners.Of(XifRigChains.Line), round = _corners.Of(XifRigChains.Dot);
+        var guide = new List<RigGpuPart>(columns * rows * 3);
+        for (int p = 0; p < columns * rows; p++)
+        {
+            if (p % columns + 1 < columns)
+                guide.Add(new RigGpuPart(instance, 0, piece.First, piece.Triangles, colour, -1, 0, 0, run, p, GpuRigSpan.LookClothAcross, line));
+            if (p / columns + 1 < rows)
+                guide.Add(new RigGpuPart(instance, 0, piece.First, piece.Triangles, colour, -1, 0, 0, run, p, GpuRigSpan.LookClothDown, line));
+        }
+        for (int p = 0; p < columns * rows; p++)
+        {
+            (Color c, float size) = dot(p);
+            guide.Add(new RigGpuPart(instance, 0, round.First, round.Triangles, c, -1, 0, 0, run, p, GpuRigSpan.LookClothDot, size));
+        }
+        Draw(canvas, target, CollectionsMarshal.AsSpan(guide));
     }
 
     /// <summary>Chain <paramref name="chain"/> swung this frame with nothing of it drawn.</summary>
@@ -183,7 +184,7 @@ internal sealed class XifRigGpu
     {
         if (_chains.Drawn(simulation, chain) is not var (run, instance, points))
             return;
-        Kept piece = KeptOf(XifRigChains.Line), round = KeptOf(XifRigChains.Dot);
+        RigKept piece = _corners.Of(XifRigChains.Line), round = _corners.Of(XifRigChains.Dot);
         var guide = new List<RigGpuPart>(2 * points);
         for (int s = 0; s + 1 < points; s++)
             guide.Add(new RigGpuPart(instance, 0, piece.First, piece.Triangles, colour, -1, 0, 0, run, s, GpuRigSpan.LookLine, line));
@@ -215,31 +216,9 @@ internal sealed class XifRigGpu
     {
         if (mesh.Triangles.Length < 3)
             return null;
-        Kept kept = KeptOf(mesh);
-        Kept? clip = mask is not null && maskPart >= 0 && mask.Triangles.Length >= 3 ? KeptOf(mask) : null;
+        RigKept kept = _corners.Of(mesh);
+        RigKept? clip = mask is not null && maskPart >= 0 && mask.Triangles.Length >= 3 ? _corners.Of(mask) : null;
         return new RigGpuPart(instance, part, kept.First, kept.Triangles, modulate, maskPart, clip?.First ?? 0, clip?.Triangles ?? 0);
-    }
-
-    /// <summary>Where a mesh's triangles sit in the corners kept on the GPU, added the first time it is asked for.</summary>
-    private Kept KeptOf(ArtMesh mesh)
-    {
-        if (!_kept.TryGetValue(mesh, out Kept? kept))
-        {
-            kept = new Kept(_corners.Count, mesh.Triangles.Length / 3);
-            for (int k = 0; k < kept.Triangles * 3; k++)
-            {
-                int index = mesh.Triangles[k];
-                Color c = mesh.Colors[index];
-                _corners.Add(new GpuRigCorner
-                {
-                    Point = mesh.Points[index], Colour = new Vector4(c.R, c.G, c.B, c.A), Curve = mesh.CurveAt(k),
-                    Skin = GpuRigCorner.NoSkin,
-                });
-            }
-            _kept.Add(mesh, kept);
-            _cornersChanged = true;
-        }
-        return kept;
     }
 
     /// <summary>Draws <paramref name="parts"/> in order onto <paramref name="target"/>, one range of the rig's copies.</summary>
@@ -253,7 +232,7 @@ internal sealed class XifRigGpu
             _spans.Add(new GpuRigSpan
             {
                 CopyStart = (uint)at, FirstCorner = (uint)part.FirstCorner, Part = (uint)part.Part,
-                Instance = (uint)part.Instance, Modulate = Of(part.Modulate),
+                Instance = (uint)part.Instance, Modulate = XifRigCorners.Of(part.Modulate),
                 MaskCorner = (uint)part.MaskCorner, MaskTriangles = (uint)part.MaskTriangles, MaskPart = (uint)Math.Max(part.MaskPart, 0),
                 Chain = part.Chain < 0 ? GpuRigSpan.NoChain : (uint)part.Chain, Segment = (uint)part.Segment,
                 Look = part.Look, Size = part.Size,
@@ -271,38 +250,23 @@ internal sealed class XifRigGpu
     private void Send()
     {
         HostLists lists = Material.Lists;
-        Send(lists, "bones", _bones);
-        Send(lists, "parts", _parts);
-        Send(lists, "joints", _joints);
-        Send(lists, "partPoses", _partPoses);
-        Send(lists, "instances", _instances);
-        Send(lists, "spans", _spans);
-        Send(lists, "restBones", _restBones);
-        Send(lists, "restParts", _restParts);
+        XifRigCorners.Send(lists, "bones", _bones);
+        XifRigCorners.Send(lists, "parts", _parts);
+        XifRigCorners.Send(lists, "joints", _joints);
+        XifRigCorners.Send(lists, "partPoses", _partPoses);
+        XifRigCorners.Send(lists, "instances", _instances);
+        XifRigCorners.Send(lists, "spans", _spans);
+        XifRigCorners.Send(lists, "restBones", _restBones);
+        XifRigCorners.Send(lists, "restParts", _restParts);
         lists.Size("boneWorld", Math.Max(1, _joints.Count));
         lists.Size("partWorld", Math.Max(1, _partPoses.Count));
-        if (_cornersChanged)
-        {
-            Send(lists, "corners", _corners);
-            Send(lists, "skinPoints", _skinPoints);
-            Send(lists, "influences", _influences);
-            _cornersChanged = false;
-        }
+        _corners.Send(lists);
         _chains.Send(Material);
+        _cloths.Send(Material);
         Material.Set("instanceCount", _instances.Count);
         Material.Set("spanCount", _spans.Count);
     }
 
-    private static void Send<T>(HostLists lists, string name, List<T> items) where T : unmanaged
-    {
-        lists.Size(name, Math.Max(1, items.Count));
-        lists.Set<T>(name, CollectionsMarshal.AsSpan(items));
-    }
-
-    private static Vector4 Of(Color c) => new(c.R, c.G, c.B, c.A);
-
-    /// <summary>Where a mesh's triangles sit in <see cref="_corners"/>.</summary>
-    private sealed record Kept(int First, int Triangles);
 }
 
 /// <summary>
@@ -339,7 +303,8 @@ internal struct GpuRigSpan
 {
     public uint CopyStart, FirstCorner, Part, Instance;
     public Vector4 Modulate;
-    public const uint NoChain = uint.MaxValue, LookLine = 1, LookDot = 2;
+    public const uint NoChain = uint.MaxValue, LookLine = 1, LookDot = 2, LookCloth = 3, LookClothAcross = 4, LookClothDown = 5,
+        LookClothDot = 6;
 
     public uint MaskCorner, MaskTriangles, MaskPart, Pad;
     public uint Chain, Segment, Look;

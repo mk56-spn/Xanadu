@@ -139,7 +139,7 @@ public sealed partial class XifDrawer
         if (chains is not null)
             CollectChains(package, chains, unit);
         if (cloths is not null)
-            CollectCloths(package, pose, world, cloths, placement, unit, tint, time);
+            CollectCloths(package, cloths, unit);
         _runs.Flush(canvas, target, _gpu, parts.FlatSilhouette);
     }
 
@@ -270,32 +270,28 @@ public sealed partial class XifDrawer
         }
     }
 
-    private void CollectCloths(RigPackage package, RigPose pose, RigWorld world, RigClothSimulation simulation,
-        Transform2D placement, float unit, XifTint tint, float time)
+    private void CollectCloths(RigPackage package, RigClothSimulation simulation, float unit)
     {
         for (int c = 0; c < package.Cloths.Count; c++)
         {
             RigCloth cloth = package.Cloths[c];
-            if (cloth.Node.Get<XifGeometry>() is not { } geometry)
+            if (cloth.Columns < 2 || cloth.Rows < 2)
                 continue;
-            IReadOnlyList<Vector2> points = simulation.Points(c);
-            if (points.Count != cloth.Count || cloth.Columns < 2 || cloth.Rows < 2)
-                continue;
-
-            RigClothArt.Cut cut = CutOf(geometry, cloth.Columns, cloth.Rows);
-            if (cut.Triangles.Length == 0)
-                continue;
-            int start = _runs.Count;
-            foreach (int index in cut.Triangles)
-            {
-                Vector2 uv = cut.Uvs[index];
-                _runs.Push(placement * RigClothArt.On(points, cloth.Columns, cut.Cells[index], cut.InCell[index]),
-                    tint.Apply(cut.Colors[index]), new Vector2(Math.Clamp(uv.X, 0f, AcrossTop), uv.Y));
-            }
-            XifRigContext context = XifRigContext.OfBone(package, pose, world.Bones, "", time);
-            _runs.Add(_runs.Of(cloth.Node, DrawOrder.ClampLayer(cloth.ZOrder), AnimatorDrawOrder.Cloth(c), start, 0u, unit, cut.Bounds, context));
+            // A cloth with no art still hangs, for its grid to show.
+            RigClothArt.Cut cut = cloth.Node.Get<XifGeometry>() is { } geometry ? CutOf(geometry, cloth.Columns, cloth.Rows) : NoCut;
+            if (_gpu.Cloth(package, simulation, c, cut) is { } drawn)
+                _runs.Add(new XifRun(DrawOrder.ClampLayer(cloth.ZOrder), AnimatorDrawOrder.Cloth(c), _runs.Count, 0, "", 0u, unit) { Gpu = drawn });
         }
     }
+
+    private static readonly RigClothArt.Cut NoCut = new([], [], [], [], [], default);
+
+    /// <summary>
+    /// Draws cloth <paramref name="cloth"/>'s grid onto <paramref name="target"/>, where this drawer's last
+    /// <see cref="DrawRig"/> this frame left it: lines <paramref name="line"/> pixels wide, and a dot on each point.
+    /// </summary>
+    public void DrawClothGuide(IRectCanvas canvas, Handle target, RigClothSimulation simulation, int cloth, Color colour, float line,
+        Func<int, (Color Colour, float Size)> dot) => _gpu.ClothGuide(canvas, target, simulation, cloth, colour, line, dot);
 
     private ConditionalWeakTable<XifGeometry, Dictionary<(int, int), RigClothArt.Cut>> _cuts = [];
 

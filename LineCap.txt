@@ -11,7 +11,6 @@
 546 Logic/Animator/Commands/AnimatorEditing.cs
 435 Logic/Animator/Commands/AnimatorKeyCommands.cs
 476 Logic/Bench/BenchSystem.cs
-438 Model/Animation/RigClothSimulation.cs
 595 Model/Animation/RigPackage.cs
 446 Model/Animator/AnimatorTimelineModel.cs
 436 Screens/Animator/AnimatorLayout.cs

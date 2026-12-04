@@ -42,6 +42,10 @@ public sealed class AnimatorArt(Handle canvas, Handle held = default)
     public void DrawChainGuide(IRectCanvas into, Handle target, RigChainSimulation chains, int chain, Color colour, float line, float dot) =>
         _drawer.DrawChainGuide(into, target, chains, chain, colour, line, dot);
 
+    /// <summary>Draws cloth <paramref name="cloth"/>'s grid onto <paramref name="target"/>, as the last <see cref="Draw"/> left it.</summary>
+    public void DrawClothGuide(IRectCanvas into, Handle target, RigClothSimulation cloths, int cloth, Color colour, float line,
+        Func<int, (Color Colour, float Size)> dot) => _drawer.DrawClothGuide(into, target, cloths, cloth, colour, line, dot);
+
     /// <summary>Draws a flat-coloured silhouette ghost of a pose onto <paramref name="target"/> (for Framed onion skin).</summary>
     public void DrawSilhouetteGhost(IRectCanvas into, Handle target, RigPackage package, RigPose pose, Transform2D placement, Color color)
     {
