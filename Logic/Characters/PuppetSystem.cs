@@ -1,70 +1,30 @@
 using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
-using Xanadu.Core.Diagnostics;
+using Xanadu.Logic.Animator;
 using Xanadu.Model.Animation;
 using Xanadu.Model.Ecs.Components;
 using Xanadu.Model.Playfields;
-using Xanadu.Storage.Animation;
 
 namespace Xanadu.Logic.Characters;
 
 /// <summary>
-/// Poses the stand-in bone puppet (<see cref="PackagePath"/>) from what the
-/// body is doing: running on the floor, standing when stopped (at a wall), in the air, just dashed (an orb grab
-/// is a dash), or hanging from an orb. Clips run on the body's song clock, so
-/// they hold still with the song.
+/// Poses the player's puppet, the animator's character (<see cref="AnimatorDefaultPackage"/>,
+/// or the animator's saved file of her), from what the body is doing: running on
+/// the floor, standing when stopped (at a wall), in the air, just dashed (an orb
+/// grab is a dash), or hanging from an orb. Clips run on the body's song clock,
+/// so they hold still with the song.
 /// </summary>
 public sealed class PuppetSystem : QuerySystem<CurveBody, PlayfieldMode>
 {
-    public const string PackagePath = "Assets/Characters/standin.xif";
-
     /// <summary>How long the dash pose holds after a dash, ms.</summary>
     private const double DashPoseMs = 180;
 
-    private RigPackage? _package;
-    private bool _loaded;
-    private AnimatorRuntime? _runtime;
-    private double _lastMs = double.NaN;
+    /// <summary>How tall the puppet stands against the body box: its head's tip at the box's top.</summary>
+    private const float FitHeight = PlayRules.BodyHeight;
 
-    protected override void OnUpdate()
-    {
-        foreach (Entity entity in Query.Entities)
-        {
-            if (entity.GetComponent<PlayfieldMode>().Kind != PlayfieldKind.Play || Package() is not { } package)
-                continue;
+    private readonly Rig _rig = new();
 
-            CurveBody body = entity.GetComponent<CurveBody>();
-            Playfield playfield = entity.GetComponent<Playfield>();
-            _runtime ??= new AnimatorRuntime(package) { StatesOnly = true };
-
-            double now = body.SongMs;
-            float delta = double.IsNaN(_lastMs) || now < _lastMs ? 0f : (float)((now - _lastMs) / 1000d);
-            _lastMs = now;
-
-            string clip = ClipFor(body, playfield);
-            _runtime.Play(clip, clip == "dash" ? 0.04f : 0.12f);
-            _runtime.Update(delta);
-
-            // Turns only on real sideways speed; standing still keeps the last facing.
-            bool left = entity.Tags.Has<FacingLeft>();
-            if (body.Velocity.X < -1f && !left)
-                CommandBuffer.AddTag<FacingLeft>(entity.Id);
-            else if (body.Velocity.X > 1f && left)
-                CommandBuffer.RemoveTag<FacingLeft>(entity.Id);
-
-            var puppet = new Puppet
-            {
-                Package = package,
-                Play = _runtime.Playing,
-                Clip = clip,
-            };
-            // Added once, after the loop; from then on written in place.
-            if (entity.HasComponent<Puppet>())
-                entity.GetComponent<Puppet>() = puppet;
-            else
-                CommandBuffer.AddComponent(entity.Id, puppet);
-        }
-    }
+    protected override void OnUpdate() => Query.EachEntity(new Pose(_rig, CommandBuffer, Query.Store));
 
     private static string ClipFor(in CurveBody body, in Playfield playfield)
     {
@@ -80,22 +40,66 @@ public sealed class PuppetSystem : QuerySystem<CurveBody, PlayfieldMode>
         return MathF.Abs(body.Velocity.X) < 1f ? "stand" : "run";
     }
 
-    private RigPackage? Package()
+    /// <summary>The puppet's package, loaded on first use, its fit to the body box, and the runtime playing it.</summary>
+    private sealed class Rig
     {
-        if (_loaded)
-            return _package;
-        _loaded = true;
-        try
+        private RigPackage? _package;
+        public AnimatorRuntime? Runtime;
+        public double LastMs = double.NaN;
+        public float Fit = 1f;
+
+        public RigPackage Package => _package ??= Load();
+
+        private RigPackage Load()
         {
-            _package = RigFiles.Load(PackagePath);
-            if (_package is null)
-                GameLog.Error($"Puppet rig missing: {PackagePath}");
-        }
-        catch (Exception exception) when (exception is RigFormatException or System.IO.IOException)
-        {
-            GameLog.Error($"Puppet rig unreadable: {exception.Message}");
+            RigPackage package = AnimatorFiles.Load(AnimatorPaths.DefaultPackage) ?? AnimatorDefaultPackage.Create();
+            Fit = FitHeight / Height(package);
+            return package;
         }
 
-        return _package;
+        /// <summary>How far the rest pose reaches above its root: the highest bone joint or tip.</summary>
+        private static float Height(RigPackage package)
+        {
+            Transform2D[] world = RigRig.RestWorld(package);
+            float top = 0f;
+            for (int i = 0; i < world.Length; i++)
+                top = MathF.Min(top, MathF.Min(world[i].Origin.Y, (world[i] * package.Skeleton.Bones[i].Tip).Y));
+            return MathF.Max(-top, 1f);
+        }
+    }
+
+    private readonly record struct Pose(Rig Rig, CommandBuffer Buffer, EntityStore Store) : IEachEntity<CurveBody, PlayfieldMode>
+    {
+        public void Execute(ref CurveBody body, ref PlayfieldMode mode, int id)
+        {
+            if (mode.Kind != PlayfieldKind.Play)
+                return;
+
+            Entity entity = Store.GetEntityById(id);
+            RigPackage package = Rig.Package;
+            AnimatorRuntime runtime = Rig.Runtime ??= new AnimatorRuntime(package) { StatesOnly = true };
+
+            double now = body.SongMs;
+            float delta = double.IsNaN(Rig.LastMs) || now < Rig.LastMs ? 0f : (float)((now - Rig.LastMs) / 1000d);
+            Rig.LastMs = now;
+
+            string clip = ClipFor(body, entity.GetComponent<Playfield>());
+            runtime.Play(clip, clip == "dash" ? 0.04f : 0.12f);
+            runtime.Update(delta);
+
+            // Turns only on real sideways speed; standing still keeps the last facing.
+            bool left = entity.Tags.Has<FacingLeft>();
+            if (body.Velocity.X < -1f && !left)
+                Buffer.AddTag<FacingLeft>(id);
+            else if (body.Velocity.X > 1f && left)
+                Buffer.RemoveTag<FacingLeft>(id);
+
+            var puppet = new Puppet { Package = package, Play = runtime.Playing, Clip = clip, Scale = Rig.Fit };
+            // Added once, through the buffer; from then on written in place.
+            if (entity.HasComponent<Puppet>())
+                entity.GetComponent<Puppet>() = puppet;
+            else
+                Buffer.AddComponent(id, puppet);
+        }
     }
 }

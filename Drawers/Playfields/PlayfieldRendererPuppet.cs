@@ -23,8 +23,9 @@ public static partial class PlayfieldRenderer
 
         // Rig space has its root at the feet: the body's bottom edge.
         float side = facingLeft ? -1f : 1f;
-        var placement = new Transform2D(side * scale, 0f, 0f, scale, center.X, center.Y + PlayRules.BodyHeight / 2f * scale);
+        float size = scale * puppet.Scale;
+        var placement = new Transform2D(side * size, 0f, 0f, size, center.X, center.Y + PlayRules.BodyHeight / 2f * scale);
         var tint = new XifTint(new Color(1f, 1f, 1f, alpha), Colors.White, flash * 0.8f);
-        XifDrawer.Shared.DrawRig(canvas, rid, package, play, null, null, null, null, placement, scale, tint);
+        XifDrawer.Shared.DrawRig(canvas, rid, package, play, null, null, null, null, placement, size, tint);
     }
 }

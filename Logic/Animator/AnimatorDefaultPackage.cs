@@ -10,7 +10,8 @@ namespace Xanadu.Logic.Animator;
 /// line, built as a 2.5D turntable so she turns all the way round. Her bones
 /// use the canonical names (<see cref="RigCanonicalBones"/>), so the body-angle
 /// dials, framed mode and pose tools all work on her. Clips: <c>turn</c>, a
-/// full turnaround, and <c>idle</c>, a three-quarter stance breathing.
+/// full turnaround, <c>idle</c>, a three-quarter stance breathing, and the
+/// game's moves (<see cref="StarterMoves"/>): she is the player's puppet.
 /// </summary>
 public static class AnimatorDefaultPackage
 {
@@ -52,6 +53,7 @@ public static class AnimatorDefaultPackage
             new(RigCanonicalBones.FootR, RigChannelProperty.Rotation, (_, _) => 0.07f),
         ]);
         package.Clips.Add(turntable.Bake("idle", 2.4f, 12, loop: true, _ => IdleTurn, idle));
+        StarterMoves.Add(turntable, package, turning);
         return package;
     }
 
