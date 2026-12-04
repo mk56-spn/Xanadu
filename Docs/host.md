@@ -621,6 +621,25 @@ host fills; tests leave the headless defaults.
     whole-number division, XS003 a local read before it has a value and XS004
     mouse given to anchor); warnings tint amber and never stale
     the preview.
+    **Live templates** live in `Assets/Shaders/templates.txt` (read by
+    `Serialisation/Shaders/CodeTemplateText`, loaded by Storage's
+    `CodeTemplateFile`, offered through `Slang/CodeTemplates`): `@template
+    name entry|body|top`, optional `header:`/`doc:` lines, `---`, the body.
+    `$name$` is a field (same name = linked), `$name=text$` gives its text,
+    `$END$` the final caret, `$$` a dollar. Tab after a template's name, or
+    picking it in completion, writes it in indented as the line, its first
+    field selected (`UI/Editing/TextTemplate`, `LiveTemplate`); Tab /
+    Shift+Tab move between fields, Enter / Esc finish; one undo step. The
+    action "Edit live templates" (Shift Shift or Ctrl+Shift+A) opens the file
+    in the IDE, and Ctrl+S there writes it and reloads the templates.
+    **Local history**: each Ctrl+S that changes a stack's file keeps a
+    timestamped copy under `user://shader-history/<stack>/<file>/`
+    (`Storage/Shaders/ShaderHistoryFolder`, the newest 50 per file).
+    Alt+Shift+H (or the "Local history" action) lists the shown file's copies
+    newest first with how many lines differ; picking one opens it read-only in
+    the other view, its changed lines marked on both sides (`UI/Editing/LineDiff`,
+    a plain LCS), and RESTORE puts it into the file's buffer as one undoable
+    edit (nothing is written until the next save).
     Built in layers. **Text editor** (UI, ECS): a `TextEditor` component
     (`UI/Ecs/Ui/TextEditorComponents.cs`) holding a `TextBuffer` and its
     `TextHistory` (`UI/Editing/`); `TextEditorInputSystem` edits the focused

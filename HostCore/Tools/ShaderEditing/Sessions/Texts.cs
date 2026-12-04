@@ -54,6 +54,21 @@ internal static class Texts
         return made;
     }
 
+    /// <summary>The live templates file, editable, made the first time; null when no templates file is installed.</summary>
+    public static Entity Templates(Entity session)
+    {
+        if (CodeTemplates.Store is not { } store)
+            return default;
+        string label = ShaderStacks.NameOf(store.Path);
+        if (Find<TemplateText>(session, label) is { IsNull: false } held)
+            return held;
+        string text = store.Text();
+        Entity made = Make(session, label, text);
+        made.AddComponent(new SavedText(text));
+        made.AddTag<TemplateText>();
+        return made;
+    }
+
     public static TextBuffer Buffer(Entity text) => text.GetComponent<TextDoc>().Buffer;
     public static TextHistory History(Entity text) => text.GetComponent<TextDoc>().History;
     public static string Label(Entity text) => text.GetComponent<Name>().Value;

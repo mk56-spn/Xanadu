@@ -49,8 +49,10 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
 
     /// <summary>Each opening bracket's closer, typed for it.</summary>
     private static readonly Dictionary<char, char> Pairs = new() { ['('] = ')', ['['] = ']', ['{'] = '}' };
-
     private static readonly HashSet<char> Closers = [')', ']', '}'];
+
+    /// <summary>The completion list, and the template it writes in being filled.</summary>
+    public CompletionPopup Completion => popup;
 
     /// <summary>IDE-level callbacks (save, cross-file go-to, problem/tab/history navigation).</summary>
     public SlangIdeActions Ide { get; init; }
@@ -68,7 +70,7 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
     public bool ReadOnly { get; set; }
 
     /// <summary>Drops what was worked out for the text, after another text was put in the editor.</summary>
-    public void Forget() { _rename.Stop(); usages?.Dismiss(); _analysis.Forget(); _brackets.Forget(); _usages.Forget(); }
+    public void Forget() { _rename.Stop(); popup.Template.Stop(); usages?.Dismiss(); _analysis.Forget(); _brackets.Forget(); _usages.Forget(); }
 
     /// <summary>F2's rename in place, while one is under way.</summary>
     private readonly InPlaceRename _rename = new();

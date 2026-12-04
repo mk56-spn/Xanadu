@@ -30,6 +30,8 @@ using Xanadu.Tools.Shaders;
 // dotnet run --project Tools/Shaders -- --find=<text> --carets -> starts with every match of that text selected, a caret at each
 // dotnet run --project Tools/Shaders -- --search=<kind>[:<query>] -> starts with a search up: files, names, text, line, actions, everything
 // dotnet run --project Tools/Shaders -- --code-zoom=N      -> the code starts N steps up the type scale (negative: down), as Ctrl+Alt+= does
+// dotnet run --project Tools/Shaders -- --template=<name>   -> types that template's name on a new line after the caret's and expands it (Tab), its first field selected
+// dotnet run --project Tools/Shaders -- --history=N         -> shows the open file's Nth newest copy from local history beside it, the changes marked
 // dotnet run --project Tools/Shaders -- --inspect=x,y       -> starts with the pixel inspector on, at that pixel of the canvas
 // dotnet run --project Tools/Shaders -- --compare[=swap]    -> starts comparing with the saved stack (saved left; swap: right)
 // dotnet run --project Tools/Shaders -- --edit=<from>=><to> -> opens the first stack with that text replaced in its files (unsaved edits)
@@ -133,13 +135,17 @@ foreach (string arg in args)
         Xanadu.Ui.Ecs.Ui.TextEditors.FirstSize = Xanadu.Ui.Ecs.Ui.TextEditorView.Zoom(Xanadu.Ui.Ecs.Ui.TextEditorView.DefaultSize, int.Parse(arg["--code-zoom=".Length..]));
     else if (arg.StartsWith("--compare", StringComparison.Ordinal))
         Xanadu.Tools.Shaders.ToolbarSystem.StartCompare = (true, arg == "--compare=swap");
-    else if (arg.StartsWith("--edit=", StringComparison.Ordinal) && arg["--edit=".Length..].Split("=>", 2) is [var from, var to])
-        Xanadu.Tools.Shaders.SessionSystem.StartEdit = (from, to);
+    else if (arg.StartsWith("--edit=", StringComparison.Ordinal) && arg["--edit=".Length..].Split("=>", 2) is [var editFrom, var editTo])
+        Xanadu.Tools.Shaders.SessionSystem.StartEdit = (editFrom, editTo);
     else if (arg.StartsWith("--preview-shot", StringComparison.Ordinal))
     {
         string[] at = arg[(arg.IndexOf('=') + 1)..].Split('@');
         Xanadu.Tools.Shaders.ToolbarSystem.ShotAt = (at.Length > 1 ? int.Parse(at[1]) : 40, arg.StartsWith("--preview-shot-large", StringComparison.Ordinal), Path.GetFullPath(at[0]));
     }
+    else if (arg.StartsWith("--template=", StringComparison.Ordinal))
+        Xanadu.Host.Tools.ShaderEditing.CompletionPopup.StartTemplate = arg["--template=".Length..];
+    else if (arg.StartsWith("--history=", StringComparison.Ordinal))
+        Xanadu.Tools.Shaders.ShaderSearch.StartHistory = int.Parse(arg["--history=".Length..]);
     else if (arg == "--carets")
         Xanadu.Host.Tools.ShaderEditing.FindBar.StartCarets = true;
     else if (arg.StartsWith("--assist=", StringComparison.Ordinal))

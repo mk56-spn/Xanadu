@@ -34,7 +34,19 @@ public sealed class SlangCompletionsTests
         ShaderConstants constants = ShaderConstants.FromSources(ShippedLibrary.Sources);
         _completions = SlangCompletions.FromSources(
             ShippedLibrary.Sources.Append(Prelude), constants, [("time", "float", "Seconds."), ("mouse", "float2", null)]);
+        _completions.Templates = Templates;
     }
+
+    /// <summary>Live templates as Assets/Shaders/templates.txt ships some (the file itself is read in Xanadu.Tests).</summary>
+    private static readonly CodeTemplate[] Templates =
+    [
+        new("shade", TemplateScope.Entry, "float4 shade(Canvas canvas)", "float4 shade(Canvas canvas)\n{\n    $END$\n}", "The pixel colour."),
+        new("deform", TemplateScope.Entry, "ItemVertex deform(ItemVertex v)", "ItemVertex deform(ItemVertex v)\n{\n    $END$\n    return v;\n}"),
+        new("if", TemplateScope.Body, "if (condition)", "if ($condition$)\n{\n    $END$\n}"),
+        new("for", TemplateScope.Body, "for (int i = 0; i < n; i++)", "for (int $i$ = 0; $i$ < $count=n$; $i$++)\n{\n    $END$\n}"),
+        new("uniform", TemplateScope.Top, "[Default(1)] uniform float name;", "[Default(1)] uniform float $name$;"),
+        new("uniform", TemplateScope.Top, "[Default(colours.white)] uniform colour name;", "[Default(colours.white)] uniform colour $name$;"),
+    ];
 
     /// <summary>What's offered with the caret at the end of the last line of <paramref name="code"/>.</summary>
     private List<Completion>? At(string code)
@@ -184,7 +196,7 @@ public sealed class SlangCompletionsTests
         List<Completion>? offered = At("float4 shade()\n{\n    let s = ");
 
         Assert.That(offered?.Select(c => c.Name), Does.Contain("Circle"));
-        Assert.That(offered!.First(c => c.Name == "Circle").Text, Is.EqualTo("Circle($)"));
+        Assert.That(offered!.First(c => c.Name == "Circle").Text, Is.EqualTo("Circle($END$)"));
     }
 
     [Test]
@@ -235,7 +247,7 @@ public sealed class SlangCompletionsTests
             found?.Find(c => c is { Name: "for", Kind: CompletionKind.Snippet });
 
         Completion? typed = For(At("void update(inout State s, float dt)\n{\n    for"));
-        Assert.That(typed?.Text, Is.EqualTo("for (int i = 0; i < $; i++)\n    {\n        \n    }"));
+        Assert.That(typed?.Text, Is.EqualTo("for (int $i$ = 0; $i$ < $count=n$; $i$++)\n{\n    $END$\n}"));
         Assert.That(For(At("float4 shade(Canvas canvas)\n{\n    fo")), Is.Not.Null);
         // At the top level a for is no statement.
         Assert.That(At("import xanadu;\nfor")?.Exists(c => c is { Name: "for", Kind: CompletionKind.Snippet }) ?? false, Is.False);
@@ -245,7 +257,7 @@ public sealed class SlangCompletionsTests
     public void IfIsOfferedWholeInsideABody()
     {
         Completion? found = At("float4 shade(Canvas canvas)\n{\n    if")?.Find(c => c is { Name: "if", Kind: CompletionKind.Snippet });
-        Assert.That(found?.Text, Is.EqualTo("if ($)\n    {\n        \n    }"));
+        Assert.That(found?.Text, Is.EqualTo("if ($condition$)\n{\n    $END$\n}"));
     }
 
     [Test]
@@ -253,8 +265,8 @@ public sealed class SlangCompletionsTests
     {
         List<string?> texts = (At("import xanadu;\nuni") ?? [])
             .Where(c => c.Kind == CompletionKind.Snippet).Select(c => c.Text).ToList();
-        Assert.That(texts, Does.Contain("[Default(1)] uniform float $;"));
-        Assert.That(texts, Does.Contain("[Default(colours.white)] uniform colour $;"));
+        Assert.That(texts, Does.Contain("[Default(1)] uniform float $name$;"));
+        Assert.That(texts, Does.Contain("[Default(colours.white)] uniform colour $name$;"));
 
         Assert.That(At("import xanadu;\nu")!.Exists(c => c.Name == "uniform" && c.Kind == CompletionKind.Snippet), Is.True);
         Assert.That(At("float4 shade(Canvas canvas)\n{\n    uniform")?.Exists(c => c.Kind == CompletionKind.Snippet) ?? false, Is.False);
@@ -352,7 +364,7 @@ public sealed class SlangCompletionsTests
     [Test]
     public void FamilyMembersAreWrittenInAsCalls()
     {
-        Assert.That(At(Body + "let g = grad")!.First().Text, Is.EqualTo("Conical($)"));
+        Assert.That(At(Body + "let g = grad")!.First().Text, Is.EqualTo("Conical($END$)"));
     }
 
     // ---- Hover says what a thing returns -----------------------------------------------------------

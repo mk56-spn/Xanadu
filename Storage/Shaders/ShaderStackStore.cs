@@ -44,7 +44,18 @@ public sealed class ShaderStackStore : IShaderStackStore
 
     public List<StackFile> Read(string stack) => ShaderStack.Read(GamePaths.Full(stack));
 
-    public string? Write(string stack, IReadOnlyList<StackFile> files) => Try(() => ShaderStack.Write(GamePaths.Full(stack), files));
+    public string? Write(string stack, IReadOnlyList<StackFile> files) => Try(() =>
+    {
+        ShaderStack.Write(GamePaths.Full(stack), files);
+        _history.Keep(stack, files);
+    });
+
+    /// <summary>Local history: what each save wrote, in the player's folder.</summary>
+    private readonly ShaderHistoryFolder _history = new(GamePaths.Full("user://shader-history"));
+
+    public IReadOnlyList<FileVersion> Versions(string stack, string file) => _history.Versions(stack, file);
+
+    public string? ReadVersion(FileVersion version) => _history.Read(version);
 
     public string? MakeFolder(string parent, string name)
     {

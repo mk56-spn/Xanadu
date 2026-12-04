@@ -21,39 +21,14 @@ public sealed partial class SlangCompletions
     [GeneratedRegex(@"^(\s*)(?:(\w+)\s+)?([A-Za-z_]\w*)$")]
     private static partial Regex EntryStart();
 
-    /// <summary>
-    /// The functions the host calls, offered whole at the top level until the code has them: the
-    /// return type each is declared with, its name, and the text written in ($ is where the caret goes).
-    /// </summary>
-    private static readonly (string Returns, string Name, string Header, string Text, string Doc)[] Entries =
-    [
-        ("float4", "shade", "float4 shade(Canvas canvas)",
-            "float4 shade(Canvas canvas)\n{\n    $\n}",
-            "The effect's pixel colour: runs once per pixel of the quad. canvas is the quad (canvas.centred, canvas.size, …); add ItemInput i for uv, the item's colour and the rest."),
-        ("void", "graph", "void graph()",
-            "void graph()\n{\n    $\n}",
-            "The stack's render graph: calls its [Pass], [Pixels] and [Draw] functions in order each frame; present(image) and name(frame) put things on the frame. It runs on the CPU, and may loop and branch on constants and values."),
-        ("ItemVertex", "deform", "ItemVertex deform(ItemVertex v)",
-            "ItemVertex deform(ItemVertex v)\n{\n    $\n    return v;\n}",
-            "The effect's own vertex stage: runs once per corner before it lands. Move v.position (target pixels) to move the shape; uv, colour and local go on to shade as left. Sees time, beat, the play state and the values; can't read textures."),
-    ];
-
     /// <summary>A line inside a body so far: its indent, then the one word being typed.</summary>
     [GeneratedRegex(@"^(\s*)([A-Za-z_]\w*)$")]
     private static partial Regex StatementStart();
 
-    /// <summary>
-    /// Statements offered whole: the keyword, its header, the text written in ($ is the caret,
-    /// and every line after the first gets the indent of the line typed on), and whether it goes
-    /// at the top level (a uniform) or inside a body (an if, a for).
-    /// </summary>
-    private static readonly (string Name, string Header, string Text, bool TopLevel)[] Statements =
-    [
-        ("if", "if (condition)", "if ($)\n{\n    \n}", false),
-        ("for", "for (int i = 0; i < n; i++)", "for (int i = 0; i < $; i++)\n{\n    \n}", false),
-        ("uniform", "[Default(1)] uniform float name;", "[Default(1)] uniform float $;", true),
-        ("uniform", "[Default(colours.white)] uniform colour name;", "[Default(colours.white)] uniform colour $;", true),
-    ];
+    /// <summary>The live templates offered: the file's (<see cref="CodeTemplates"/>) unless given.</summary>
+    public IReadOnlyList<CodeTemplate>? Templates { private get; set; }
+
+    private IReadOnlyList<CodeTemplate> Offered => Templates ?? CodeTemplates.All;
 
     /// <summary>
     /// shade and update, and the statements, for a line being started. True when they are all
@@ -109,7 +84,7 @@ public sealed partial class SlangCompletions
                     Fit fit = Matching(named.Name, caret.Typed, int.MaxValue);
                     if (text.StartsWith(caret.Typed, StringComparison.OrdinalIgnoreCase))
                         fit = Fit.Prefix;
-                    offers.Add(new Offer(named with { Text = text + (named.Kind == CompletionKind.Function ? "($)" : "") }, Tier.Expected, fit));
+                    offers.Add(new Offer(named with { Text = text + (named.Kind == CompletionKind.Function ? Completion.CallText : "") }, Tier.Expected, fit));
                 }
             }
             else if (_interfaceNames.Contains(type))
@@ -148,7 +123,7 @@ public sealed partial class SlangCompletions
 
     /// <summary>
     /// The structs that implement an interface (its interfaces' too: every IShape is an IPlaced),
-    /// the library's and the code's, each written in as <c>Name($)</c>. Generic ones are left out:
+    /// the library's and the code's, each written in as <c>Name($END$)</c>. Generic ones are left out:
     /// methods make them (repeated, mirrored, unioned), nobody writes them.
     /// </summary>
     private List<Completion> Family(string face)
@@ -165,7 +140,7 @@ public sealed partial class SlangCompletions
     private readonly Dictionary<string, List<Completion>> _families = new(StringComparer.Ordinal);
 
     /// <summary>A type written in as a call to make one, the caret between the brackets.</summary>
-    private static Completion Called(Completion type) => type with { Text = type.Name + "($)" };
+    private static Completion Called(Completion type) => type with { Text = type.Name + Completion.CallText };
 
     /// <summary>The words that could complete what is typed: the code's, the host's, the library's, Slang's.</summary>
     private void OfferWords(Caret caret, IReadOnlyList<string> code, List<Offer> offers)
@@ -326,12 +301,13 @@ public sealed partial class SlangCompletions
         string? type = match.Groups[2].Success ? match.Groups[2].Value : null;
         string typed = match.Groups[3].Value;
         var found = new List<Completion>();
-        foreach ((string returns, string name, string header, string text, string doc) in Entries)
+        foreach (CodeTemplate template in Offered)
         {
-            if ((type is not null && type != returns) || !name.StartsWith(typed, StringComparison.Ordinal) || name == typed
-                || Declares(code, caretLine, name + @"\s*\("))
+            string name = template.Name;
+            if (template.Scope != TemplateScope.Entry || (type is not null && !template.Body.StartsWith(type + " ", StringComparison.Ordinal))
+                || !name.StartsWith(typed, StringComparison.Ordinal) || name == typed || Declares(code, caretLine, name + @"\s*\("))
                 continue;
-            found.Add(new Completion(name, CompletionKind.Snippet, header, Doc: doc, Text: text));
+            found.Add(new Completion(name, CompletionKind.Snippet, template.Header, Doc: template.Doc, Text: template.Body));
         }
 
         if (found.Count == 0)
@@ -346,7 +322,7 @@ public sealed partial class SlangCompletions
     /// keyword is typed in full: body ones inside a function, top-level ones outside.
     /// <paramref name="start"/> is where the keyword begins.
     /// </summary>
-    private static List<Completion>? StatementSnippets(string beforeCaret, IReadOnlyList<string> code, int caretLine, out int start)
+    private List<Completion>? StatementSnippets(string beforeCaret, IReadOnlyList<string> code, int caretLine, out int start)
     {
         start = 0;
         Match match = StatementStart().Match(beforeCaret);
@@ -357,10 +333,10 @@ public sealed partial class SlangCompletions
         string indent = match.Groups[1].Value;
         string typed = match.Groups[2].Value;
         var found = new List<Completion>();
-        foreach ((string name, string header, string text, bool top) in Statements)
+        foreach (CodeTemplate template in Offered)
         {
-            if (top == topLevel && name.StartsWith(typed, StringComparison.Ordinal))
-                found.Add(new Completion(name, CompletionKind.Snippet, header, Text: text.Replace("\n", "\n" + indent)));
+            if (template.Scope != TemplateScope.Entry && (template.Scope == TemplateScope.Top) == topLevel && template.Name.StartsWith(typed, StringComparison.Ordinal))
+                found.Add(new Completion(template.Name, CompletionKind.Snippet, template.Header, Doc: template.Doc, Text: template.Body));
         }
 
         if (found.Count == 0)

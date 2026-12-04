@@ -157,6 +157,12 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     /// <summary>Ctrl+S on a library tab: writes its module, and the shader compiles again.</summary>
     public void SaveModule(Entity tab)
     {
+        if (tab.Tags.Has<TemplateText>())
+        {
+            SaveTemplates(tab);
+            return;
+        }
+
         if (!SlangShaders.WriteLibraryModule(tab.GetComponent<FilePath>().Value, Texts.Buffer(tab).Text, out string? error))
         {
             _session.AddComponent(new CompileStatus($"{Texts.Label(tab)} not saved: {error}", UiRole.Bad));
@@ -167,6 +173,22 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         ReadLibrary();
         // The shader imports what was just written: compile it again.
         _session.AddTag<CompileNow>();
+    }
+
+    /// <summary>Ctrl+S on the templates file: writes it, and completion offers what it now holds (what it couldn't read said on the bar).</summary>
+    private void SaveTemplates(Entity tab)
+    {
+        if (CodeTemplates.Store?.Write(Texts.Buffer(tab).Text) is { } error)
+        {
+            _session.AddComponent(new CompileStatus($"{Texts.Label(tab)} not saved: {error}", UiRole.Bad));
+            return;
+        }
+
+        Texts.Saved(tab);
+        IReadOnlyList<string> problems = CodeTemplates.Reload();
+        _session.AddComponent(problems.Count == 0
+            ? new CompileStatus($"{Texts.Label(tab)} saved: {CodeTemplates.All.Count} templates", UiRole.Good)
+            : new CompileStatus($"{Texts.Label(tab)}: {problems[0]}", UiRole.Warn));
     }
 
     /// <summary>The session it edits for: its texts are owned by it.</summary>

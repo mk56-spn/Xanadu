@@ -5,6 +5,9 @@ namespace Xanadu.Slang;
 /// <summary>A place in the shader folders: a folder of stacks, or a stack. <see cref="Path"/> is as materials name it (<c>Assets/Shaders/Lab/particles</c>).</summary>
 public readonly record struct ShaderPlace(string Path, bool Stack);
 
+/// <summary>A copy of a stack's file that local history kept when it was saved: <see cref="Id"/> names it to the store.</summary>
+public readonly record struct FileVersion(string Stack, string File, DateTime Saved, string Id);
+
 /// <summary>
 /// The shader folders as the IDE works on them: every folder and stack, a stack's files, and making, moving and
 /// deleting them. Storage provides it (<c>GameFiles.Install</c>); nothing else touches those files for the IDE. Paths
@@ -23,8 +26,17 @@ public interface IShaderStackStore
     /// <summary>The stack's files, those in its folders too, by name.</summary>
     List<StackFile> Read(string stack);
 
-    /// <summary>Writes the stack's files (its folder made if needed), deleting the ones it no longer has.</summary>
+    /// <summary>
+    /// Writes the stack's files (its folder made if needed), deleting the ones it no longer has. Local history keeps a
+    /// copy of each file written that differs from its last copy (in the player's folder, the newest few kept).
+    /// </summary>
     string? Write(string stack, IReadOnlyList<StackFile> files);
+
+    /// <summary>The copies local history kept of a stack's file, newest first.</summary>
+    IReadOnlyList<FileVersion> Versions(string stack, string file);
+
+    /// <summary>A kept copy's text; null when it is gone.</summary>
+    string? ReadVersion(FileVersion version);
 
     /// <summary>A new folder <paramref name="name"/> in <paramref name="parent"/>.</summary>
     string? MakeFolder(string parent, string name);

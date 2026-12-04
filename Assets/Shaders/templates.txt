@@ -1,0 +1,67 @@
+# Live templates for the shader IDE. Type a template's name at the start of a line and press Tab (or pick it
+# from the completion list) to write it in. Edit this file in the IDE (Shift Shift, "Edit live templates");
+# saving it with Ctrl+S puts the changes to use at once.
+#
+#   @template name scope       scope: entry (a function the host calls, offered until the code has it),
+#                                     body (a statement inside a function) or top (a top-level declaration)
+#   header: text               how the completion list shows it (the body's first line without one)
+#   doc: text                  what hovering it says; one paragraph per doc: line
+#   ---                        the body starts on the next line and runs to the next @template
+#
+# In the body, $name$ is a field: Tab and Shift+Tab move between fields, and fields with the same name are edited
+# together. $name=text$ starts a field with that text instead of its name. $END$ is where the caret ends up
+# (Enter or Esc jump there), and $$ is a plain dollar.
+
+@template shade entry
+header: float4 shade(Canvas canvas)
+doc: The effect's pixel colour: runs once per pixel of the quad. canvas is the quad (canvas.centred, canvas.size, …); add ItemInput i for uv, the item's colour and the rest.
+---
+float4 shade(Canvas canvas)
+{
+    $END$
+}
+
+@template graph entry
+header: void graph()
+doc: The stack's render graph: calls its [Pass], [Pixels] and [Draw] functions in order each frame; present(image) and name(frame) put things on the frame. It runs on the CPU, and may loop and branch on constants and values.
+---
+void graph()
+{
+    $END$
+}
+
+@template deform entry
+header: ItemVertex deform(ItemVertex v)
+doc: The effect's own vertex stage: runs once per corner before it lands. Move v.position (target pixels) to move the shape; uv, colour and local go on to shade as left. Sees time, beat, the play state and the values; can't read textures.
+---
+ItemVertex deform(ItemVertex v)
+{
+    $END$
+    return v;
+}
+
+@template if body
+header: if (condition)
+---
+if ($condition$)
+{
+    $END$
+}
+
+@template for body
+header: for (int i = 0; i < n; i++)
+---
+for (int $i$ = 0; $i$ < $count=n$; $i$++)
+{
+    $END$
+}
+
+@template uniform top
+header: [Default(1)] uniform float name;
+---
+[Default(1)] uniform float $name$;
+
+@template uniform top
+header: [Default(colours.white)] uniform colour name;
+---
+[Default(colours.white)] uniform colour $name$;

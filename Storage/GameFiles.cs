@@ -18,5 +18,6 @@ public static class GameFiles
         ParticleLibrary.Use(new ParticleLibraryFile());
         CommonShaders.Use(new ShaderStackFolders());
         ShaderStacks.Use(new ShaderStackStore());
+        CodeTemplates.Use(new CodeTemplateFile());
     }
 }
