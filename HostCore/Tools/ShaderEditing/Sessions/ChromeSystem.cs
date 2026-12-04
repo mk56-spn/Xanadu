@@ -34,7 +34,7 @@ internal sealed class ChromeSystem : QuerySystem<SessionEditor, PreviewPlace, Co
         code.Tuning.Follow();
         FitGuide(session, code, chrome);
 
-        TextBuffer buffer = code.ShownTab.Buffer;
+        TextBuffer buffer = Texts.Buffer(code.ShownTab);
         CompileStatus status = session.GetComponent<CompileStatus>();
         bool ever = session.GetComponent<CompileState>().EverCompiled;
         chrome.Show(new EditorState(

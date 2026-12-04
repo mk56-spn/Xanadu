@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Friflo.Engine.ECS;
+using Xanadu.Core;
 using Xanadu.Core.Rendering.Rhythm;
 using Xanadu.Rendering;
 using Xanadu.Slang;
@@ -56,11 +57,11 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     public EditorLibrary Library { get; private set; } = null!;
 
     /// <summary>The shader's text shown in the view with the keys.</summary>
-    private Tab Main => Focused.Main;
+    private Entity Main => Focused.Main;
 
     /// <summary>Every problem as the list under the preview shows it, and the text each is on (null: none of them).</summary>
     private List<SlangProblem> _shownProblems = [];
-    private List<Tab?> _listed = [];
+    private List<Entity> _listed = [];
 
     /// <summary>The last compile's problems that aren't on any of the shader's lines.</summary>
     private List<SlangProblem> _global = [];
@@ -103,18 +104,18 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         string library = SlangShaders.LibraryPath ?? "";
         SlangHints hints = SlangHints.FromLibrary(library);
         // The first view is made first, so everything after draws over the code.
-        MakeFiles(files);
+        List<Entity> made = MakeFiles(files);
         _groups = new EditorGroups(this, entities, groupsRow.Cross(StackCrossAlignment.Stretch), parent, hints, SlangColours.FromLibrary(library), slots.Files);
-        _groups.Start(_files.Find(file => file.File == FirstOpen(files).Name) ?? _files[0]);
+        _groups.Start(FirstFile(files, made));
         _view = preview(Expandable(CanvasChildren.Child(parent), entities));
         _view.Place(box);
         _timeline = _column.Make(entities, parent, _view.TakesClock);
         _timeline.Jump += (line, column) =>
         {
-            if (Unjoin(_session.GetComponent<ClipsRead>().Places, line + 1) is not ({ } tab, int own))
+            if (Unjoin(_session.GetComponent<ClipsRead>().Places, line + 1) is not ({ IsNull: false } tab, int own))
                 return;
             OpenFile(tab);
-            Main.Buffer.Place(own - 1, column);
+            Texts.Buffer(Main).Place(own - 1, column);
             Focus();
         };
         _timeline.Released += Focus;
@@ -124,7 +125,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         Inspector = new PixelInspector(entities);
         _typeNames = [.. SlangSyntax.BuiltInTypes, .. hints.Types, .. hints.Aliases, .. _view.Types];
         _shapeCosts = hints.Costs;
-        _drag = new DragPreview(_view, _tuning, () => _handles!.Lift(Main.Buffer.Text), ComposedWith);
+        _drag = new DragPreview(_view, _tuning, () => _handles!.Lift(Texts.Buffer(Main).Text), ComposedWith);
         _handles = new PreviewHandles(entities, (name, index) => Library.Completions.ParameterNames(name, index), _tuning, _drag);
         _handles.Tags = (Library = new EditorLibrary(_view)).Tags;
         _camera = new PreviewView(entities);
@@ -148,38 +149,50 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     public void SaveShader() => SaveRequested?.Invoke();
 
     /// <summary>Ctrl+S on a library tab: writes its module, and the shader compiles again.</summary>
-    public void SaveModule(Tab tab)
+    public void SaveModule(Entity tab)
     {
-        if (!SlangShaders.WriteLibraryModule(tab.Path!, tab.Buffer.Text, out string? error))
+        if (!SlangShaders.WriteLibraryModule(tab.GetComponent<FilePath>().Value, Texts.Buffer(tab).Text, out string? error))
         {
-            _session.AddComponent(new CompileStatus($"{tab.Label} not saved: {error}", UiRole.Bad));
+            _session.AddComponent(new CompileStatus($"{Texts.Label(tab)} not saved: {error}", UiRole.Bad));
             return;
         }
 
-        tab.Saved();
+        Texts.Saved(tab);
         _handles.Tags = (Library = new EditorLibrary(_view)).Tags;
         // The shader imports what was just written: compile it again.
         _session.AddTag<CompileNow>();
+    }
+
+    /// <summary>The session it edits for: its texts are owned by it.</summary>
+    internal Entity Session => _session;
+
+    /// <summary>A view let go of a text: a module or generated text no view shows any more goes, its edits with it.</summary>
+    internal void Release(Entity text)
+    {
+        if (text.IsNull || Texts.IsStack(text) || _groups.All.Any(group => group.Tabs.Contains(text)))
+            return;
+        _history.Drop(text);
+        text.DeleteEntity();
     }
 
     /// <summary>The pixel inspector: the open file's values at a pixel picked on the preview.</summary>
     public PixelInspector Inspector { get; }
 
     /// <summary>A stack's files as they are now, by name.</summary>
-    public List<StackFile> Files => [.. _files.Select(file => new StackFile(file.File ?? "shade.slang", file.Buffer.Text))];
+    public List<StackFile> Files => [.. _files.Select(file => new StackFile(Texts.Label(file), Texts.Buffer(file).Text))];
 
     /// <summary><see cref="Files"/> with the open file's shapes marked for the GPU to report (<see cref="ShapeSites"/>).</summary>
     private List<StackFile> SitedFiles() =>
-        [.. _files.Select(file => new StackFile(file.File ?? "shade.slang", file == Main ? Inspector.Instrument(_handles.Sited(file.Buffer.Text)) : file.Buffer.Text))];
+        [.. _files.Select(file => new StackFile(Texts.Label(file), file == Main ? Inspector.Instrument(_handles.Sited(Texts.Buffer(file).Text)) : Texts.Buffer(file).Text))];
 
     /// <summary>The source a compile would read with <paramref name="text"/> in place of the open file's.</summary>
     private string ComposedWith(string text) =>
         _stack is null
             ? text
-            : ShaderStack.Compose(_stack, [.. _files.Select(file => new StackFile(file.File!, file == Main ? text : file.Buffer.Text))]);
+            : ShaderStack.Compose(_stack, [.. _files.Select(file => new StackFile(Texts.Label(file), file == Main ? text : Texts.Buffer(file).Text))]);
 
     /// <summary>Changes with every edit of the shader's text, and every file added, renamed or removed.</summary>
-    public int Version => _files.Aggregate(_structure, (version, file) => unchecked(version * 31 + file.Buffer.Version));
+    public int Version => _files.Aggregate(_structure, (version, file) => unchecked(version * 31 + Texts.Buffer(file).Version));
 
     /// <summary>Ctrl+S in the code. Without a handler the key does nothing.</summary>
     public event Action? SaveRequested;
@@ -219,7 +232,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         RecordJump();
         if (module is { } place)
             Focused.Open(place);
-        else if (file is not null && _files.Find(tab => tab.File == file) is { } tab)
+        else if (file is not null && FileNamed(file) is { IsNull: false } tab)
             OpenFile(tab);
         if (module is null)
             Focused.Place(line, column);
@@ -227,7 +240,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     }
 
     /// <summary>The text shown in the view with the keys.</summary>
-    public Tab ShownTab => Focused.Shown;
+    public Entity ShownTab => Focused.Shown;
 
     /// <summary>Space between the clips and the column under them, and round the values.</summary>
     private const float UnderGap = 8;
@@ -279,10 +292,10 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     {
         if (_handles.Dragging || PressFiles())
             return;
-        if (_chrome.TakeJump() is { } problem && _shownProblems.IndexOf(problem) is >= 0 and int index && _listed[index] is { } on)
+        if (_chrome.TakeJump() is { } problem && _shownProblems.IndexOf(problem) is >= 0 and int index && _listed[index] is { IsNull: false } on)
         {
             OpenFile(on);
-            Main.Buffer.Place(problem.Line - 1, problem.Column - 1);
+            Texts.Buffer(Main).Place(problem.Line - 1, problem.Column - 1);
             Focus();
         }
     }
@@ -297,6 +310,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         _plan.Dispose();
         _view.Dispose();
         _graph.Delete(); _expand?.Delete(); _handles.Delete(); _camera.Delete(); _chrome.Delete();
+        Texts.DeleteAll(_session);
         UiLayout.DeleteSubtree(_rest.Entity);
     }
 }

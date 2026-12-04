@@ -1,0 +1,52 @@
+using System.Collections.Generic;
+using Friflo.Engine.ECS;
+using Xanadu.Slang;
+using Xanadu.Ui.Editing;
+
+namespace Xanadu.Host.Tools.ShaderEditing;
+
+// A session's texts (Docs/shader-ide-ecs.md): one entity each, its Owner the session, its Name the label its tab
+// shows, read-only while it carries the UI's ReadOnly tag. Which kind of text it is, is its tag.
+
+/// <summary>One of the stack's own files, by its <see cref="Xanadu.Core.Name"/>.</summary>
+internal struct StackText : ITag;
+
+/// <summary>A library module gone to: its <see cref="Xanadu.Core.FilePath"/> is the module's, its <see cref="SavedText"/> what the file holds.</summary>
+internal struct LibraryText : ITag;
+
+/// <summary>Text the IDE made (the stack's SPIR-V): always read-only, never saved, closed like a module's.</summary>
+internal struct GeneratedText : ITag;
+
+/// <summary>The text itself and its undo history.</summary>
+internal struct TextDoc(TextBuffer buffer) : IComponent
+{
+    public TextBuffer Buffer = buffer;
+    public TextHistory History = new(buffer);
+}
+
+/// <summary>A module's text as its file holds it; whether the buffer differs is worked out again only when it changes.</summary>
+internal struct SavedText(string text) : IComponent
+{
+    public string Text = text;
+    public int ReadVersion = -1;
+    public bool Differs;
+}
+
+/// <summary>The first row shown, kept while another text is in the view.</summary>
+internal struct FirstRow : IComponent
+{
+    public int Value;
+}
+
+/// <summary>
+/// Every problem on a text's own lines: the GPU checks failing now (<see cref="Firing"/>), first as they are errors of
+/// the running code, then the last compile's (<see cref="Compiled"/>), with its colour conversions. <see cref="All"/>
+/// is made again when either changes, so a reader can tell it changed by reference.
+/// </summary>
+internal struct TextProblems() : IComponent
+{
+    public List<SlangProblem> All = [];
+    public List<SlangProblem> Compiled = [];
+    public List<SlangProblem> Firing = [];
+    public List<(ColourConversion Place, string Text)> Conversions = [];
+}

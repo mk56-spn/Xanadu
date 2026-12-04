@@ -1,3 +1,4 @@
+using Friflo.Engine.ECS;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -9,7 +10,7 @@ using Xanadu.Ui.Systems.Canvas;
 namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>One entry in the Show Usages popup.</summary>
-internal readonly record struct UsageEntry(Tab Tab, int Line, int Column, string Preview, bool IsDeclaration);
+internal readonly record struct UsageEntry(Entity Text, int Line, int Column, string Preview, bool IsDeclaration);
 
 /// <summary>
 /// Rider-style Show Usages popup under the caret: lists every usage (and declaration) of a symbol
@@ -48,9 +49,9 @@ internal sealed class UsagesPopup(IRectCanvas canvas, Handle item, Rect2 bounds)
     public bool Open { get; private set; }
 
     /// <summary>Finds usages of the symbol at <paramref name="buffer"/>'s caret across <paramref name="files"/> (plus <paramref name="shown"/> if it's a library tab) and opens the popup.</summary>
-    public bool OpenAt(IReadOnlyList<Tab> files, Tab shown, TextBuffer buffer)
+    public bool OpenAt(IReadOnlyList<Entity> files, Entity shown, TextBuffer buffer)
     {
-        var search = new List<Tab>();
+        var search = new List<Entity>();
         int current = -1;
         for (int i = 0; i < files.Count; i++)
         {
@@ -64,14 +65,14 @@ internal sealed class UsagesPopup(IRectCanvas canvas, Handle item, Rect2 bounds)
             search.Insert(0, shown);
         }
 
-        IReadOnlyList<IReadOnlyList<string>> texts = [.. search.Select(t => t.Buffer.Lines)];
+        IReadOnlyList<IReadOnlyList<string>> texts = [.. search.Select(t => Texts.Buffer(t).Lines)];
         if (SlangUsages.Find(texts, current, buffer.Line, buffer.Column) is not { } found)
             return false;
 
         List<UsageEntry> entries = [.. found.Places.Select(u =>
         {
-            Tab tab = search[u.File];
-            return new UsageEntry(tab, u.Line, u.Column, tab.Buffer.Lines[u.Line].Trim(), u.IsDeclaration);
+            Entity text = search[u.File];
+            return new UsageEntry(text, u.Line, u.Column, Texts.Buffer(text).Lines[u.Line].Trim(), u.IsDeclaration);
         })];
         Show(found.Name, entries, buffer);
         return Open;
@@ -88,9 +89,9 @@ internal sealed class UsagesPopup(IRectCanvas canvas, Handle item, Rect2 bounds)
 
         _name = name;
         _items = items;
-        _multiFile = items.Select(e => e.Tab).Distinct().Count() > 1;
+        _multiFile = items.Select(e => e.Text).Distinct().Count() > 1;
         // Prefer the first usage that isn't where the caret already sits, so Ctrl+Alt+F7 + Enter jumps right away.
-        int other = items.FindIndex(e => e.Tab.Buffer != origin || e.Line != origin.Line);
+        int other = items.FindIndex(e => Texts.Buffer(e.Text) != origin || e.Line != origin.Line);
         _selected = other >= 0 ? other : 0;
         _first = 0;
         _origin = (origin, origin.Version, origin.Line, origin.Column);
@@ -190,7 +191,7 @@ internal sealed class UsagesPopup(IRectCanvas canvas, Handle item, Rect2 bounds)
                 entry.IsDeclaration ? HeaderText : UiRole.TextMuted, 11, TextAlign.Left);
 
             string location = _multiFile
-                ? string.Create(CultureInfo.InvariantCulture, $"{Clip(entry.Tab.Label, 15)}:{entry.Line + 1}")
+                ? string.Create(CultureInfo.InvariantCulture, $"{Clip(Texts.Label(entry.Text), 15)}:{entry.Line + 1}")
                 : string.Create(CultureInfo.InvariantCulture, $"{entry.Line + 1}:{entry.Column + 1}");
             _canvas.DrawTextMono(_item, new Rect2(x + 22, top, locWidth, Row), location, UiRole.TextMuted, 12, TextAlign.Left);
             _canvas.DrawTextMono(_item, new Rect2(previewLeft, top, previewWidth, Row), Clip(entry.Preview, maxChars), UiRole.Text, TextSize, TextAlign.Left);

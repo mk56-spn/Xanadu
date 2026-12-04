@@ -49,7 +49,7 @@ internal sealed partial class ShaderCodeEditor
 
     /// <summary>The handles follow the open file's shapes, when it shows and the square is up; a press on one gives the code the keys back.</summary>
     internal void FollowHandles(Rect2 preview, Vector2? pointer) =>
-        _handles.Follow(preview, HandleView(preview), Focused.OnMain && SquareShown && !Inspector.On ? Main.Buffer : null, Main.History,
+        _handles.Follow(preview, HandleView(preview), Focused.OnMain && SquareShown && !Inspector.On ? Texts.Buffer(Main) : null, Texts.History(Main),
             () => { if (_expand?.Expanded != true) Focus(); }, _view.Material?.Reports, pointer);
 
     /// <summary>The inspector's values for the picked pixel, beside the open file's lines.</summary>
@@ -102,16 +102,16 @@ internal sealed partial class ShaderCodeEditor
     }
 
     /// <summary>
-    /// Shows the GPU checks failing now as problems on their lines (<see cref="Tab.Firing"/>), beside the compile's;
+    /// Shows the GPU checks failing now as problems on their lines (<see cref="TextProblems.Firing"/>), beside the compile's;
     /// an empty list clears them.
     /// </summary>
     private void ShowChecks(IReadOnlyList<FailedCheck> failed)
     {
-        foreach (Tab tab in _files.Where(file => file.File is not null))
+        foreach (Entity tab in _files)
         {
             string label = LabelOf(tab);
-            tab.Firing = [.. failed.Where(check => check.Site.Label == label)
-                .Select(check => new SlangProblem(check.Site.Line, 1, $"check failed in {check.Threads} thread{(check.Threads == 1 ? "" : "s")}: {check.Text}", SlangSeverity.Error))];
+            Texts.SetFiring(tab, [.. failed.Where(check => check.Site.Label == label)
+                .Select(check => new SlangProblem(check.Site.Line, 1, $"check failed in {check.Threads} thread{(check.Threads == 1 ? "" : "s")}: {check.Text}", SlangSeverity.Error))]);
         }
         _looksVersion = -1;
         ListProblems();
@@ -120,11 +120,11 @@ internal sealed partial class ShaderCodeEditor
     /// <summary>Opens the stack's file Slang labels <paramref name="label"/> on <paramref name="line"/> (from 1), with the keys.</summary>
     private void ShowPlace(string label, int line)
     {
-        if (_files.Find(file => file.File is not null && LabelOf(file) == label) is not { } tab)
+        if (_files.Find(file => LabelOf(file) == label) is not { IsNull: false } tab)
             return;
         RecordJump();
         OpenFile(tab);
-        Main.Buffer.Place(line - 1, 0);
+        Texts.Buffer(Main).Place(line - 1, 0);
         Focus();
     }
 
@@ -164,13 +164,13 @@ internal sealed partial class ShaderCodeEditor
     public static bool StartSpirv { get; set; }
 
     /// <summary>Whether the focused view is currently showing the generated SPIR-V tab.</summary>
-    public bool ShowsSpirv => !ShowsGraph && Focused.Shown.Generated && Focused.Shown.Label == SpirvLabel;
+    public bool ShowsSpirv => !ShowsGraph && Texts.IsGenerated(Focused.Shown) && Texts.Label(Focused.Shown) == SpirvLabel;
 
     /// <summary>Returns to the normal code editor view, leaving the render graph or SPIR-V tab.</summary>
     public void ShowCode()
     {
         ShowsGraph = false;
-        if (Focused.Shown.Generated)
+        if (Texts.IsGenerated(Focused.Shown))
             Focused.ShowMain();
     }
 
@@ -198,7 +198,7 @@ internal sealed partial class ShaderCodeEditor
             var lines = new Dictionary<int, string>();
             if (values.Count > 0 && group.OnMain)
             {
-                foreach (OutlineEntry decl in SlangOutline.Find(group.Shown.Buffer.Text))
+                foreach (OutlineEntry decl in SlangOutline.Find(Texts.Buffer(group.Shown).Text))
                 {
                     if (values.TryGetValue(decl.Name, out string? direct))
                         lines[decl.Line] = direct;
@@ -227,7 +227,7 @@ internal sealed partial class ShaderCodeEditor
             var notes = new Dictionary<int, (string Text, Color Colour)>();
             if (group.OnMain)
             {
-                string text = group.Shown.Buffer.Text;
+                string text = Texts.Buffer(group.Shown).Text;
                 foreach (OutlineEntry decl in SlangOutline.Find(text))
                 {
                     if (perf.Find(decl.Name) is not { } pass)
@@ -241,7 +241,7 @@ internal sealed partial class ShaderCodeEditor
 
                 if (laps.Length > 0)
                 {
-                    var lines = group.Shown.Buffer.Lines;
+                    var lines = Texts.Buffer(group.Shown).Lines;
                     for (int i = 0; i < lines.Count; i++)
                     {
                         int at = lines[i].IndexOf("add(laps,", StringComparison.Ordinal);
@@ -294,16 +294,16 @@ internal sealed partial class ShaderCodeEditor
     /// <summary>The last compile's colour conversions, each on the text it is in, at its own line.</summary>
     internal void SpreadConversions(List<Placed> places, string source, IReadOnlyList<ColourConversion> conversions)
     {
-        foreach (Tab file in _files)
-            file.Conversions = [];
+        foreach (Entity file in _files)
+            file.GetComponent<TextProblems>().Conversions = [];
         string[] lines = source.Split('\n');
         foreach (ColourConversion conversion in conversions)
         {
-            if (conversion.Line >= lines.Length || Unjoin(places, conversion.Line + 1) is not ({ } tab, int own))
+            if (conversion.Line >= lines.Length || Unjoin(places, conversion.Line + 1) is not ({ IsNull: false } tab, int own))
                 continue;
             string line = lines[conversion.Line];
             string covered = line[Math.Min(conversion.Column, line.Length)..Math.Min(line.Length, conversion.Column + conversion.Length)];
-            tab.Conversions.Add((conversion with { Line = own - 1 }, covered));
+            tab.GetComponent<TextProblems>().Conversions.Add((conversion with { Line = own - 1 }, covered));
         }
     }
 
@@ -313,25 +313,26 @@ internal sealed partial class ShaderCodeEditor
     /// </summary>
     internal void SpreadProblems(List<Placed> places, string source, string? error, List<SlangProblem> lint)
     {
-        foreach (Tab file in _files)
-            file.Compiled = [];
+        List<Entity> files = _files;
+        foreach (Entity file in files)
+            Texts.SetCompiled(file, []);
         _looksVersion = -1;
         string[] lines = source.Split('\n');
         // Slang's wording of each problem a text took, before a missing ; is moved and reworded.
         var placed = new List<string>();
         foreach (Placed place in places)
         {
-            if (!_files.Contains(place.Tab))
+            if (!files.Contains(place.Text))
                 continue;
             string[] own = lines[Math.Min(place.Start, lines.Length)..Math.Min(lines.Length, place.Start + place.Count)];
-            List<SlangProblem> slang = error is null ? [] : [.. SlangProblems.Parse(error, LabelOf(place.Tab), own).Where(problem => problem.Line > 0)];
+            List<SlangProblem> slang = error is null ? [] : [.. SlangProblems.Parse(error, LabelOf(place.Text), own).Where(problem => problem.Line > 0)];
             IEnumerable<SlangProblem> warnings = lint
                 .Select(warning => (Place: Unjoin(places, warning.Line), Warning: warning))
-                .Where(found => found.Place?.Tab == place.Tab)
+                .Where(found => found.Place?.Text == place.Text)
                 .Select(found => found.Warning with { Line = found.Place!.Value.Line });
-            place.Tab.Compiled = WithLint(slang, warnings);
+            Texts.SetCompiled(place.Text, WithLint(slang, warnings));
             if (error is not null)
-                placed.AddRange(SlangProblems.Parse(error, LabelOf(place.Tab)).Where(problem => problem.Line > 0).Select(problem => problem.Message));
+                placed.AddRange(SlangProblems.Parse(error, LabelOf(place.Text)).Where(problem => problem.Line > 0).Select(problem => problem.Message));
         }
 
         // Parsed under no label, every problem is at line 0: the ones no text took are the global ones.

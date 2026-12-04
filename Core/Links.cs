@@ -25,3 +25,14 @@ public struct Switches(Tags tags) : IComponent
     /// <summary>The value the switch and its subject last agreed on, so a change on either side is told apart.</summary>
     public bool Synced;
 }
+
+/// <summary>
+/// The entity a part belongs to when it is not its tree parent (a session's texts, a widget's options);
+/// <c>owner.GetIncomingLinks&lt;Owner&gt;()</c> lists its parts.
+/// </summary>
+public struct Owner(Entity target) : ILinkComponent
+{
+    public Entity Target = target;
+
+    public readonly Entity GetIndexedValue() => Target;
+}

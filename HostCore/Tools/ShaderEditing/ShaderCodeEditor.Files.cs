@@ -1,5 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
+using Friflo.Engine.ECS;
+using Xanadu.Core;
 using Xanadu.Slang;
 using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Editing;
@@ -42,9 +44,19 @@ internal sealed partial class ShaderCodeEditor
     /// <summary>The stack's name, as its files' labels carry it.</summary>
     private string _stack;
 
-    /// <summary>The shader's texts by name: the one text, or each of the stack's files.</summary>
-    private readonly List<Tab> _files = [];
-    public IReadOnlyList<Tab> FileTabs => _files;
+    /// <summary>The stack's files, in name order (<see cref="StackText"/> on the session).</summary>
+    private List<Entity> _files => Texts.StackFiles(_session);
+    public List<Entity> FileTabs => _files;
+
+    /// <summary>The stack's file of that name; null for none.</summary>
+    private Entity FileNamed(string name) => Texts.Find<StackText>(_session, name);
+
+    /// <summary>Of the texts just <paramref name="made"/>, the file a stack opens on (<see cref="FirstOpen"/>).</summary>
+    private static Entity FirstFile(IReadOnlyList<StackFile> files, List<Entity> made)
+    {
+        string name = FirstOpen(files).Name;
+        return made.Find(text => Texts.Label(text) == name) is { IsNull: false } first ? first : made[0];
+    }
 
     /// <summary>The kinds of file "+ FILE" offers, made the first time it is pressed.</summary>
     private FilePresets? _presets;
@@ -62,12 +74,9 @@ internal sealed partial class ShaderCodeEditor
         ?? files.FirstOrDefault(file => ShaderStack.RolesOf(file.Text).Contains(StackRole.Shade))
         ?? files[0];
 
-    /// <summary>A text for each file, in name order.</summary>
-    private void MakeFiles(IReadOnlyList<StackFile> files)
-    {
-        foreach (StackFile file in files.OrderBy(file => file.Name, StringComparer.Ordinal))
-            _files.Add(NewFile(file));
-    }
+    /// <summary>A text for each file; the texts made, in name order.</summary>
+    private List<Entity> MakeFiles(IReadOnlyList<StackFile> files) =>
+        [.. files.OrderBy(file => file.Name, StringComparer.Ordinal).Select(file => Texts.StackFile(_session, file))];
 
     /// <summary>
     /// Puts another stack's files in place of these (the docs' next step, or the same one fresh from disk): library
@@ -80,33 +89,28 @@ internal sealed partial class ShaderCodeEditor
             files = [ShaderStack.NewStack()];
         _stack = stack;
         _shapeDecided = false;
-        _files.Clear();
         _history.Clear();
-        MakeFiles(files);
-        _groups.Reset(_files.Find(file => file.File == FirstOpen(files).Name) ?? _files[0]);
+        // The new texts are made before the old go, so the views move onto them first.
+        List<Entity> old = [.. Texts.All(_session)];
+        _groups.Reset(FirstFile(files, MakeFiles(files)));
+        foreach (Entity text in old)
+            text.DeleteEntity();
         _global = [];
         _session.GetComponent<CompileState>().Loading = true;
         Changed();
         ListProblems();
     }
 
-    private static Tab NewFile(StackFile file)
-    {
-        var buffer = new TextBuffer();
-        buffer.Load(file.Text);
-        return new Tab(file.Name, null, buffer, new TextHistory(buffer), "") { File = file.Name };
-    }
-
     /// <summary>The label Slang's errors carry for a text's own lines.</summary>
-    private string LabelOf(Tab tab) => ShaderStack.Label(_stack, tab.File!);
+    private string LabelOf(Entity text) => ShaderStack.Label(_stack, Texts.Label(text));
 
     /// <summary>The texts as one, as the compile reads them, and where each one is in it.</summary>
     internal (string Text, List<Placed> Places) Joined() => StackTexts.Join(_stack, _files, Files, LabelOf);
 
-    private static (Tab Tab, int Line)? Unjoin(List<Placed> places, int line) => StackTexts.Unjoin(places, line);
+    private static (Entity Text, int Line)? Unjoin(List<Placed> places, int line) => StackTexts.Unjoin(places, line);
 
     /// <summary>Puts a text in the first tab of the view with the keys, or shows the view that has it already.</summary>
-    private void OpenFile(Tab tab)
+    private void OpenFile(Entity tab)
     {
         if (_groups.Showing(tab) is { } showing)
             _groups.Focused = showing;
@@ -117,7 +121,7 @@ internal sealed partial class ShaderCodeEditor
     /// <summary>Shows the stack's file of that name in the first tab, with the keys; nothing for a name it hasn't got.</summary>
     public void ShowFile(string name)
     {
-        if (_files.Find(file => file.File == name) is not { } tab)
+        if (FileNamed(name) is not { IsNull: false } tab)
             return;
         OpenFile(tab);
         Focus();
@@ -128,48 +132,50 @@ internal sealed partial class ShaderCodeEditor
     private readonly NavigationHistory _history = new();
 
     /// <summary>Records the focused caret spot before a jump, for Ctrl+Alt+Left/Right.</summary>
-    public void RecordJump() => _history.Push(Focused.Shown, Focused.Shown.Buffer.Line, Focused.Shown.Buffer.Column);
+    public void RecordJump() => _history.Push(Focused.Shown, Texts.Buffer(Focused.Shown).Line, Texts.Buffer(Focused.Shown).Column);
 
     /// <summary>Ctrl+Alt+Left/Right: steps back or forward through recorded caret locations.</summary>
     public bool Navigate(int delta)
     {
-        if (_history.Step(delta, Focused.Shown, Focused.Shown.Buffer.Line, Focused.Shown.Buffer.Column) is not { } spot)
+        TextBuffer shown = Texts.Buffer(Focused.Shown);
+        if (_history.Step(delta, Focused.Shown, shown.Line, shown.Column) is not { } spot)
             return false;
-        OpenFile(spot.Tab);
-        Focused.Shown.Buffer.Place(spot.Line, spot.Column);
+        OpenFile(spot.Text);
+        Texts.Buffer(Focused.Shown).Place(spot.Line, spot.Column);
         return true;
     }
 
     /// <summary>F2 / Shift+F2: jumps to the next or previous problem in the open file (or stack).</summary>
     public bool NextProblem(bool backward)
     {
-        if (NavigationHistory.NextProblem(_shownProblems, _listed, Focused.Shown, Focused.Shown.Buffer.Line, Focused.Shown.Buffer.Column, backward) is not { } hit)
+        TextBuffer shown = Texts.Buffer(Focused.Shown);
+        if (NavigationHistory.NextProblem(_shownProblems, _listed, Focused.Shown, shown.Line, shown.Column, backward) is not { } hit)
             return false;
         RecordJump();
-        OpenFile(hit.Tab);
-        Focused.Shown.Buffer.Place(hit.Line, hit.Column);
+        OpenFile(hit.Text);
+        Texts.Buffer(Focused.Shown).Place(hit.Line, hit.Column);
         return true;
     }
 
     /// <summary>Opens the other file declaring the name at <paramref name="group"/>'s caret, on its declaration; false when none does.</summary>
     public bool GoToStackFile(EditorGroup group, TextBuffer buffer)
     {
-        if (StackTexts.Elsewhere(_files, buffer) is not (Tab tab, int line, int column))
+        if (StackTexts.Elsewhere(_files, buffer) is not (Entity tab, int line, int column))
             return false;
         _groups.Focused = group;
         RecordJump();
         OpenFile(tab);
-        Main.Buffer.Place(line, column);
+        Texts.Buffer(Main).Place(line, column);
         return true;
     }
 
     /// <summary>Opens the stack's file declaring <paramref name="name"/> on its declaration, with the keys; false when none does.</summary>
     public bool ShowDeclaration(string name)
     {
-        if (StackTexts.Declared(_files, name) is not (Tab tab, int line, int column))
+        if (StackTexts.Declared(_files, name) is not (Entity tab, int line, int column))
             return false;
         OpenFile(tab);
-        Main.Buffer.Place(line, column);
+        Texts.Buffer(Main).Place(line, column);
         Focus();
         return true;
     }
@@ -182,20 +188,20 @@ internal sealed partial class ShaderCodeEditor
     {
         get
         {
-            TextBuffer buffer = Focused.Shown.Buffer;
+            TextBuffer buffer = Texts.Buffer(Focused.Shown);
             if (_caretRead != (buffer, buffer.Version, buffer.Line))
             {
                 _caretRead = (buffer, buffer.Version, buffer.Line);
-                _caretName = _files.Exists(file => file.Buffer == buffer) ? SlangOutline.At(SlangOutline.Find(buffer.Text), buffer.Line)?.Name : null;
+                _caretName = _files.Exists(file => Texts.Buffer(file) == buffer) ? SlangOutline.At(SlangOutline.Find(buffer.Text), buffer.Line)?.Name : null;
             }
             return _caretName;
         }
     }
 
     /// <summary>The stack's files other than <paramref name="shown"/>, as they are now.</summary>
-    public IEnumerable<string> OtherFiles(TextBuffer shown) => _files.Where(file => file.Buffer != shown).Select(file => file.Buffer.Text);
+    public IEnumerable<string> OtherFiles(TextBuffer shown) => _files.Select(Texts.Buffer).Where(buffer => buffer != shown).Select(buffer => buffer.Text);
 
-    private HashSet<StackRole> Roles() => [.. _files.SelectMany(file => ShaderStack.RolesOf(file.Buffer.Text))];
+    private HashSet<StackRole> Roles() => [.. _files.SelectMany(file => ShaderStack.RolesOf(Texts.Buffer(file).Text))];
 
     /// <summary>Puts up the kinds of file to add, over the code; the code lets go of the keys meanwhile.</summary>
     private void ShowPresets()
@@ -227,10 +233,8 @@ internal sealed partial class ShaderCodeEditor
     /// <summary>Adds a file of <paramref name="preset"/>'s kind, opens it and puts its name up for typing.</summary>
     private void AddFile(StackPreset preset)
     {
-        string name = ShaderStack.FreeName(_files.Select(file => file.File!), preset.Stem);
-        Tab tab = NewFile(new StackFile(name, preset.Text(name, Roles().Contains(StackRole.Graph))));
-        _files.Add(tab);
-        _files.Sort((a, b) => string.CompareOrdinal(a.File, b.File));
+        string name = ShaderStack.FreeName(_files.Select(Texts.Label), preset.Stem);
+        Entity tab = Texts.StackFile(_session, new StackFile(name, preset.Text(name, Roles().Contains(StackRole.Graph))));
         Changed();
         OpenFile(tab);
         Focus();
@@ -242,14 +246,14 @@ internal sealed partial class ShaderCodeEditor
     /// <summary>Asks, then takes a file out of the stack, closing its tabs.</summary>
     public void AskRemoveFile(string name)
     {
-        if (_files.Find(file => file.File == name) is not { } gone || _files.Count <= 1)
+        if (FileNamed(name) is not { IsNull: false } gone || _files.Count <= 1)
             return;
         Focused.Ask(new EditorQuestion($"Remove {name}?", "Its code goes from the stack; saving deletes the file.", "REMOVE", () =>
         {
             foreach (EditorGroup group in _groups.All)
                 group.Drop(gone, _files.First(file => file != gone));
             _history.Drop(gone);
-            _files.Remove(gone);
+            gone.DeleteEntity();
             Changed();
             ListProblems();
             Focus();
@@ -260,16 +264,15 @@ internal sealed partial class ShaderCodeEditor
     public void RenameStackFile(string old, string typed)
     {
         string name = typed.EndsWith(ShaderStack.Extension, StringComparison.OrdinalIgnoreCase) ? typed : typed + ShaderStack.Extension;
-        if (name == old || _files.Find(file => file.File == old) is not { } tab)
+        if (name == old || FileNamed(old) is not { IsNull: false } tab)
             return;
-        if (!ShaderStack.IsFileName(name) || _files.Exists(file => string.Equals(file.File, name, StringComparison.OrdinalIgnoreCase)))
+        if (!ShaderStack.IsFileName(name) || _files.Exists(file => string.Equals(Texts.Label(file), name, StringComparison.OrdinalIgnoreCase)))
         {
             Toasts?.ShowStatus($"{name} can't be a file of this stack: letters, digits, _ and - (and / for folders), a name the stack hasn't got");
             return;
         }
 
-        tab.File = tab.Label = name;
-        _files.Sort((a, b) => string.CompareOrdinal(a.File, b.File));
+        tab.GetComponent<Name>() = new Name(name);
         Changed();
     }
 
@@ -301,20 +304,20 @@ internal sealed partial class ShaderCodeEditor
         var shown = new List<SlangProblem>(_global);
         if (_running is { } running)
             shown.Add(new SlangProblem(0, 0, running, SlangSeverity.Error));
-        var listed = new List<Tab?>(shown.Select(_ => (Tab?)null));
-        foreach (Tab tab in _files.OrderBy(file => file != Main))
+        var listed = new List<Entity>(shown.Select(_ => default(Entity)));
+        foreach (Entity tab in _files.OrderBy(file => file != Main))
         {
-            foreach (SlangProblem problem in tab.Problems)
+            foreach (SlangProblem problem in Texts.Problems(tab))
             {
                 if (problem.Severity == SlangSeverity.Suggestion)
                     continue;
-                shown.Add(tab == Main || tab.File is null ? problem : problem with { Message = $"{tab.File} · {problem.Message}" });
+                shown.Add(tab == Main ? problem : problem with { Message = $"{Texts.Label(tab)} · {problem.Message}" });
                 listed.Add(tab);
             }
         }
 
         (_shownProblems, _listed) = (shown, listed);
-        _offered = [.. shown.Select((problem, i) => listed[i] is { } tab ? Fixes.For(problem, tab.Buffer) : [])];
+        _offered = [.. shown.Select((problem, i) => listed[i] is { IsNull: false } tab ? Fixes.For(problem, Texts.Buffer(tab)) : [])];
         _chrome.FixPicked = Fix;
     }
 
@@ -327,20 +330,21 @@ internal sealed partial class ShaderCodeEditor
     private void Fix(SlangProblem problem, string title)
     {
         int index = _shownProblems.IndexOf(problem);
-        if (index < 0 || _listed[index] is not { } on)
+        if (index < 0 || _listed[index] is not { IsNull: false } on)
             return;
         OpenFile(on);
-        Fixes.Apply(problem, title, Main.Buffer, Main.History);
+        Fixes.Apply(problem, title, Texts.Buffer(Main), Texts.History(Main));
         Focus();
     }
 
     /// <summary>The first fix of a problem (a suggestion too) on the caret's line of the open file; false when it has none.</summary>
     public bool FixAtCaret()
     {
-        foreach (SlangProblem problem in Focused.OnMain ? Main.Problems : [])
+        TextBuffer buffer = Texts.Buffer(Main);
+        foreach (SlangProblem problem in Focused.OnMain ? Texts.Problems(Main) : [])
         {
-            if (problem.Line == Main.Buffer.Line + 1 && Fixes.For(problem, Main.Buffer) is [var first, ..])
-                return Fixes.Apply(problem, first.Title, Main.Buffer, Main.History);
+            if (problem.Line == buffer.Line + 1 && Fixes.For(problem, buffer) is [var first, ..])
+                return Fixes.Apply(problem, first.Title, buffer, Texts.History(Main));
         }
 
         return false;
@@ -353,13 +357,13 @@ internal sealed partial class ShaderCodeEditor
         if (_looksVersion != Version)
         {
             _looksVersion = Version;
-            _looks = [.. _files.Select(file => new FileLook(file.File!, ShaderStack.RolesOf(file.Buffer.Text).Select(role => (StackRole?)role).FirstOrDefault(),
-                file.Problems.Count(problem => problem.Severity == SlangSeverity.Error), file.Problems.Count(problem => problem.Severity == SlangSeverity.Warning)))];
+            _looks = [.. _files.Select(file => new FileLook(Texts.Label(file), ShaderStack.RolesOf(Texts.Buffer(file).Text).Select(role => (StackRole?)role).FirstOrDefault(),
+                Texts.Problems(file).Count(problem => problem.Severity == SlangSeverity.Error), Texts.Problems(file).Count(problem => problem.Severity == SlangSeverity.Warning)))];
         }
 
-        _session.GetComponent<StackFilesShown>() = new StackFilesShown { Looks = _looks, Open = Main.File };
-        if (Main.File is { } open)
-            _fileColumn?.Draw(_looks, open);
+        string open = Texts.Label(Main);
+        _session.GetComponent<StackFilesShown>() = new StackFilesShown { Looks = _looks, Open = open };
+        _fileColumn?.Draw(_looks, open);
     }
 
     private void DisposeFiles()
@@ -373,7 +377,7 @@ internal sealed partial class ShaderCodeEditor
     {
         if (_presets is { Open: true })
             return true; // the list has the pointer
-        if (_fileColumn?.TakePicked() is { } picked && _files.Find(file => file.File == picked) is { } chosen)
+        if (_fileColumn?.TakePicked() is { } picked && FileNamed(picked) is { IsNull: false } chosen)
         {
             OpenFile(chosen);
             Focus();

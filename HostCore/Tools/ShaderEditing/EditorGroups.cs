@@ -39,9 +39,9 @@ internal sealed class EditorGroups(ShaderCodeEditor session, EntityStore entitie
     public bool Edited => _groups.Exists(group => group.Did.Edited && group.OnMain);
 
     /// <summary>The first view, on <paramref name="tab"/>; made once, before anything else draws.</summary>
-    public void Start(Tab tab) => Focused = Add(tab);
+    public void Start(Entity tab) => Focused = Add(tab);
 
-    private EditorGroup Add(Tab tab)
+    private EditorGroup Add(Entity tab)
     {
         if (_groups.Count > 0)
         {
@@ -57,7 +57,7 @@ internal sealed class EditorGroups(ShaderCodeEditor session, EntityStore entitie
     }
 
     /// <summary>A second view beside the first, on the next of <paramref name="files"/> (the same one when there is one).</summary>
-    private void Split(IReadOnlyList<Tab> files)
+    private void Split(IReadOnlyList<Entity> files)
     {
         if (_groups.Count >= Most)
             return;
@@ -80,7 +80,7 @@ internal sealed class EditorGroups(ShaderCodeEditor session, EntityStore entitie
     }
 
     /// <summary>Back to the first view alone, on <paramref name="tab"/> (the docs' next step).</summary>
-    public void Reset(Tab tab)
+    public void Reset(Entity tab)
     {
         while (_groups.Count > 1)
             Close(_groups[^1]);
@@ -89,7 +89,7 @@ internal sealed class EditorGroups(ShaderCodeEditor session, EntityStore entitie
     }
 
     /// <summary>The other view showing <paramref name="tab"/> now, if one does.</summary>
-    public EditorGroup? Showing(Tab tab) => _groups.Find(group => group != Focused && group.Shown == tab);
+    public EditorGroup? Showing(Entity tab) => _groups.Find(group => group != Focused && group.Shown == tab);
 
     /// <summary>Every frame first: the boxes follow the layout and the view with the keys is the focused one.</summary>
     public void Follow()
@@ -101,7 +101,7 @@ internal sealed class EditorGroups(ShaderCodeEditor session, EntityStore entitie
     }
 
     /// <summary>Each view's question and tab presses, SPLIT, CLOSE and Ctrl+\; true while a question is open.</summary>
-    public bool Answer(MoonWorks.Input.Inputs? inputs, IReadOnlyList<Tab> files)
+    public bool Answer(MoonWorks.Input.Inputs? inputs, IReadOnlyList<Entity> files)
     {
         bool asking = false;
         foreach (EditorGroup group in _groups.ToList())
