@@ -169,11 +169,22 @@ public sealed partial class XifDrawer
             XifGeometry geometry = part.Art(art);
             ArtMesh mesh = MeshOf(geometry);
             Transform2D toScreen = default;
+            int layer = DrawOrder.ClampLayer(state.LayerOf(part));
+            int start = _runs.Count;
+            XifRun GpuRun(RigGpuPart drawn) => ShaderOf(part.Node).Length == 0
+                ? new XifRun(layer, AnimatorDrawOrder.Attachment(at), start, 0, "", 0u, unit) { Gpu = drawn }
+                : _runs.Of(part.Node, layer, AnimatorDrawOrder.Attachment(at), start, 0u, unit, mesh.Bounds,
+                    XifRigContext.OfAttachment(package, pose, world.Bones, world.Attachments, at, time: time)) with { Gpu = drawn };
             if (OnGpu(part) && part.Node.Get<RigBridge>() is { } bridge &&
                 _gpu.Bridge(package, i, part, bridge, geometry, part.SelfModulate * new Color(1f, 1f, 1f, alpha)) is { } bridged)
             {
-                _runs.Add(new XifRun(DrawOrder.ClampLayer(state.LayerOf(part)), AnimatorDrawOrder.Attachment(i), _runs.Count, 0, "", 0u, unit)
-                    { Gpu = bridged });
+                if (masks is not null && maskTargets!.Contains(i))
+                {
+                    masks[i] = new XifDrawerBridge.MaskShape(() =>
+                        (XifDrawerBridge.TryEvaluateBridge(package, part, geometry, world.Bones, world.Attachments[at], out XifGeometry shape, out _)
+                            ? shape : null, placement));
+                }
+                _runs.Add(GpuRun(bridged));
                 continue;
             }
             if (OnGpu(part))
@@ -181,22 +192,16 @@ public sealed partial class XifDrawer
                 if (mesh.Triangles.Length == 0)
                     continue;
                 if (masks is not null && maskTargets!.Contains(i))
-                    masks[i] = new XifDrawerBridge.MaskShape(geometry, () => placement * world.Attachments[at]);
+                    masks[i] = new XifDrawerBridge.MaskShape(() => (geometry, placement * world.Attachments[at]));
             }
             else if (!XifDrawerBridge.TryResolvePart(package, i, part, geometry, world.Bones, world.Attachments[i], placement, MeshOf,
                     maskTargets, masks, out geometry, out mesh, out toScreen))
                 continue;
 
             var partTint = tint with { Modulate = tint.Modulate * part.SelfModulate * new Color(1f, 1f, 1f, alpha) };
-            int layer = DrawOrder.ClampLayer(state.LayerOf(part));
-            int start = _runs.Count;
             if (maskTargets?.Contains(i) == true)
                 _gpu.Shows(i, mesh);
             Color own = part.SelfModulate * new Color(1f, 1f, 1f, alpha);
-            XifRun GpuRun(RigGpuPart drawn) => ShaderOf(part.Node).Length == 0
-                ? new XifRun(layer, AnimatorDrawOrder.Attachment(at), start, 0, "", 0u, unit) { Gpu = drawn }
-                : _runs.Of(part.Node, layer, AnimatorDrawOrder.Attachment(at), start, 0u, unit, mesh.Bounds,
-                    XifRigContext.OfAttachment(package, pose, world.Bones, world.Attachments, at, time: time)) with { Gpu = drawn };
             if (part.Mesh is null && OnGpu(part) && _gpu.Part(package, i, part, mesh, own) is { } onGpu)
             {
                 _runs.Add(GpuRun(onGpu));
@@ -318,10 +323,9 @@ public sealed partial class XifDrawer
 
     /// <summary>
     /// Whether the rig stack draws a part: its art on its bone, bent by its skin or bridged, clipped or not. A shaded
-    /// part is placed there too, for its shader to draw, unless it is bridged or clipped, which are still drawn here.
+    /// part is placed there too, for its shader to draw, unless it is clipped, which is still drawn here.
     /// </summary>
-    private static bool OnGpu(RigAttachment part) => ShaderOf(part.Node).Length == 0 ||
-        (part.Node.Get<RigBridge>() is null && part.Node.Get<XifClipMask>() is not { Enabled: true });
+    private static bool OnGpu(RigAttachment part) => ShaderOf(part.Node).Length == 0 || part.Node.Get<XifClipMask>() is not { Enabled: true };
 
     /// <summary>
     /// The common shader a node draws with, when it names one the game knows, with its

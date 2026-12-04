@@ -717,10 +717,12 @@ Every GPU path runs through `GraphRunner` + `ImageDraws` + `ComputeNodes`:
   skin points at rest with their weights (worked out on the CPU from the rest pose, kept while it holds), and
   `skin.slang` bends each corner into the pose as `RigSkinDeform` does (dual-quaternion turns, squash by depth). The
   drawer hands its parts over in layer order as spans and draws them as ranges (`IRectCanvas.DrawGraph`), so they
-  interleave with what it still draws on the CPU (shaded parts that are bridged or clipped). A shaded part (its node
+  interleave with what it still draws on the CPU (shaded parts that are clipped; when one clips to a part bridged
+  here, the CPU bridges that part again for its silhouette). A shaded part (its node
   names a common shader) is posed here as well: `shade.slang`'s `placeShaded` (a thread a triangle) writes its
   triangles, onto the item with their texture spots and rest frames, into `xanaduPlacedCorners`, and its shader's copy
-  graph draws them (`IRectCanvas.DrawPlaced`); its shader values still come from CPU world bones. A bridged part (`RigBridge`: torso quad, limb tube,
+  graph draws them (`IRectCanvas.DrawPlaced`), a bridged one's texture spots across the box its bridge made this
+  frame (`bridgeBoxes`); its shader values still come from CPU world bones. A bridged part (`RigBridge`: torso quad, limb tube,
   pinned shape) is built each frame by `bridge.slang` (a thread a part, host side `XifRigBridges`): its cage laid out
   from the bones and triangulated as `ArtMesh` does (hull by ear clipping, a curve triangle per bent segment) into
   room the host hands out, the slots it doesn't need left empty. A part may clip to a bridged one (`maskBridged`: the

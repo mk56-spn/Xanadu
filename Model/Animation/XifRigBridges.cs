@@ -36,9 +36,9 @@ internal sealed class XifRigBridges
     /// <summary>
     /// Part <paramref name="part"/> of <paramref name="instance"/> bridged by <paramref name="bridge"/>, its own art
     /// <paramref name="source"/>: where its triangles will sit in <c>bridgeCorners</c> and how many; null when it
-    /// can't be bridged (a bone missing, no art to pin), so the part draws as it is.
+    /// can't be bridged (a bone missing, no art to pin), so the part draws as it is; and its run's index.
     /// </summary>
-    public (int First, int Triangles)? Run(RigPackage package, int instance, int part, RigBridge bridge, XifGeometry source)
+    public (int First, int Triangles, int Run)? Run(RigPackage package, int instance, int part, RigBridge bridge, XifGeometry source)
     {
         var run = new GpuBridgeRun { Instance = (uint)instance, Part = (uint)part, FirstPolygon = (uint)_polygons.Count, Bone0 = -1, Bone1 = -1, Bone2 = -1, Bone3 = -1 };
         int first = _corners;
@@ -80,7 +80,7 @@ internal sealed class XifRigBridges
             return null;
         }
         _runs.Add(run);
-        return (first, (_corners - first) / 3);
+        return (first, (_corners - first) / 3, _runs.Count - 1);
     }
 
     /// <summary>A pinned shape's polygons: each point of the art, held by the pins on it, each point's pins together.</summary>
@@ -148,6 +148,7 @@ internal sealed class XifRigBridges
         lists.Size("bridgeHull", Math.Max(1, _cage));
         lists.Size("bridgeLeft", Math.Max(1, _cage));
         lists.Size("bridgeCorners", Math.Max(1, _corners));
+        lists.Size("bridgeBoxes", Math.Max(1, _runs.Count));
         material.Set("bridgeCount", _runs.Count);
     }
 }

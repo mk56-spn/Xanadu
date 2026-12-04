@@ -56,6 +56,8 @@ List<float2> bridgeHull;
 List<uint> bridgeLeft;
 /// The triangles made, three corners each, in rig space.
 List<RigCorner> bridgeCorners;
+/// Each bridged part's box this frame, its cage's bounds (corner, size): what a shaded one's texture spots run across.
+List<float4> bridgeBoxes;
 
 [Default(0)] uniform int bridgeCount;
 
@@ -163,7 +165,7 @@ void writeTriangle(BridgePolygon p, uint slot, float2 a, float2 b, float2 c, uin
     float2 at[3] = { a, b, c };
     for (uint k = 0; k < 3; k++)
     {
-        RigCorner corner = { at[k], float2(0.0), p.fill, curve, NO_SKIN, 0, 0 };
+        RigCorner corner = { at[k], at[k], p.fill, curve, NO_SKIN, 0, 0 };
         bridgeCorners[p.firstOut + slot * 3 + k] = corner;
     }
 }
@@ -265,6 +267,7 @@ void triangulate(BridgePolygon p)
 void bridge(uint b)
 {
     BridgeRun r = bridgeRuns[b];
+    float2 low = float2(1e30), high = float2(-1e30);
     for (uint k = 0; k < r.polygons; k++)
     {
         BridgePolygon p = bridgePolygons[r.firstPolygon + k];
@@ -274,6 +277,12 @@ void bridge(uint b)
             tubeCage(r, p);
         else
             pinnedCage(r, p);
+        for (uint i = 0; i < p.count; i++)
+        {
+            low = min(low, bridgeCage[p.firstCage + i]);
+            high = max(high, bridgeCage[p.firstCage + i]);
+        }
         triangulate(p);
     }
+    bridgeBoxes[b] = high.x >= low.x ? float4(low, high - low) : float4(0.0);
 }

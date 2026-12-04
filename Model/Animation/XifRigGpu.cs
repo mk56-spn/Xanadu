@@ -230,10 +230,11 @@ internal sealed class XifRigGpu
     /// </summary>
     public RigGpuPart? Bridge(RigPackage package, int index, RigAttachment part, RigBridge bridge, XifGeometry source, Color modulate)
     {
-        if (_bridges.Run(package, _instance, index, bridge, source) is not var (first, triangles))
+        if (_bridges.Run(package, _instance, index, bridge, source) is not var (first, triangles, run))
             return null;
         _shownBridges[index] = (first, triangles);
-        return Clipped(package, index, part, new RigGpuPart(_instance, index, first, triangles, modulate, -1, 0, 0, Look: GpuRigSpan.LookBridge));
+        return Clipped(package, index, part, new RigGpuPart(_instance, index, first, triangles, modulate, -1, 0, 0, Segment: run,
+            Look: GpuRigSpan.LookBridge));
     }
 
     /// <summary>

@@ -42,9 +42,11 @@ RigSpan shadedSpanOf(uint t)
 }
 
 /// A corner's texture spot: where its art point sits in the art's box (x kept short of the next copy), shifted across.
+/// A bridged part's box is the one its bridge made this frame (`segment` is its bridge run).
 float2 shadedUv(RigSpan s, RigCorner c)
 {
-    float2 uv = (c.art - s.uvAt) / max(s.uvSize, float2(1e-3));
+    float4 box = s.look == LOOK_BRIDGE ? bridgeBoxes[s.segment] : float4(s.uvAt, s.uvSize);
+    float2 uv = (c.art - box.xy) / max(box.zw, float2(1e-3));
     return float2(clamp(uv.x, 0.0, 0.999) + s.uvShift, uv.y);
 }
 
