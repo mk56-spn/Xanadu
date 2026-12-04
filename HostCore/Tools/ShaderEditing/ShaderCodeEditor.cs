@@ -130,7 +130,8 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         _timeline.Released += Focus;
         _chrome = new EditorChrome(entities, slots.Bar, slots.Divider, _problemsNode, _guideNode);
         _chrome.Help = [.. _view.Help, .. _chrome.Help];
-        _tuning = new EditorTuning(_tuningNode, TuningPad, _view.Provided.Select(value => value.Name).Append(SlangShaders.ClockOverride).Append(ProbeNodes.Window).Append(ShapeSites.Canvas));
+        _tuning = new EditorTuning(_tuningNode, TuningPad, _view.Provided.Select(value => value.Name).Append(SlangShaders.ClockOverride).Append(ProbeNodes.Window).Append(ShapeSites.Canvas).Append(PixelInspect.Uniform));
+        Inspector = new PixelInspector(entities);
         _typeNames = [.. SlangSyntax.BuiltInTypes, .. hints.Types, .. hints.Aliases, .. _view.Types];
         _shapeCosts = hints.Costs;
         _drag = new DragPreview(_view, _tuning, () => _handles!.Lift(Main.Buffer.Text), ComposedWith);
@@ -174,12 +175,15 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         _sinceEdit = Settle;
     }
 
+    /// <summary>The pixel inspector: the open file's values at a pixel picked on the preview.</summary>
+    public PixelInspector Inspector { get; }
+
     /// <summary>A stack's files as they are now, by name.</summary>
     public List<StackFile> Files => [.. _files.Select(file => new StackFile(file.File ?? "shade.slang", file.Buffer.Text))];
 
     /// <summary><see cref="Files"/> with the open file's shapes marked for the GPU to report (<see cref="ShapeSites"/>).</summary>
     private List<StackFile> SitedFiles() =>
-        [.. _files.Select(file => new StackFile(file.File ?? "shade.slang", file == Main ? _handles.Sited(file.Buffer.Text) : file.Buffer.Text))];
+        [.. _files.Select(file => new StackFile(file.File ?? "shade.slang", file == Main ? Inspector.Instrument(_handles.Sited(file.Buffer.Text)) : file.Buffer.Text))];
 
     /// <summary>The source a compile would read with <paramref name="text"/> in place of the open file's.</summary>
     private string ComposedWith(string text) =>
@@ -311,9 +315,11 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         PointerAt at = _slots.Preview.Entity.TryGetComponent(out PointerAt found) ? found : default;
         Vector2 mouse = at.In(UiLayout.Box(_slots.Preview.Entity));
         bool over = at.Over && _preview.HasPoint(mouse);
-        _handles.Follow(_preview, HandleView(), Focused.OnMain && SquareShown ? Main.Buffer : null, Main.History,
+        _handles.Follow(_preview, HandleView(), Focused.OnMain && SquareShown && !Inspector.On ? Main.Buffer : null, Main.History,
             () => { if (_expand?.Expanded != true) Focus(); }, _view.Material?.Reports, over ? mouse : null);
         _view.UseProbe(ShapeSites.Canvas, _handles.Probe);
+        _compiledVersion = Inspector.Follow(_view, _preview, HandleView(), _handles.Probe, at.Held && over) ? -1 : _compiledVersion;
+        Inspector.Show(_groups.All, _view.Material?.Reports, DebugSites, _stack is null ? "" : LabelOf(Main));
         laps.Lap("editor: shape handles");
         if (!asking)
             Point();

@@ -16,6 +16,7 @@ internal static class ToolActions
         (ToolCommand.Spirv, "Show SPIR-V", ""),
         (ToolCommand.Triangles, "Toggle triangles overlay", ""),
         (ToolCommand.Uv, "Toggle UV overlay", ""),
+        (ToolCommand.Inspect, "Toggle pixel inspector", ""),
         (ToolCommand.Pause, "Pause or play", ""),
         (ToolCommand.Step, "Step one frame", ""),
         (ToolCommand.RunFast, "Run 10 seconds", ""),

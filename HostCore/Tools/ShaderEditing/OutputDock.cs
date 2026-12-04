@@ -86,7 +86,7 @@ internal sealed class OutputDock : IDisposable
                 : "waiting for the GPU…";
         else
         {
-            List<(DebugSite Site, string Text)> printed = DebugNodes.Read(bytes, sites, out int total);
+            List<(DebugSite Site, string Text)> printed = [.. DebugNodes.Read(bytes, sites, out int total).Where(print => !print.Site.Format.StartsWith(PixelInspect.Mark, StringComparison.Ordinal))];
             said = total > printed.Count
                 ? $"{total} prints last frame, the first {printed.Count} shown"
                 : $"{total} print{(total == 1 ? "" : "s")} last frame";

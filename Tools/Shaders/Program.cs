@@ -29,6 +29,7 @@ using Xanadu.Tools.Shaders;
 // dotnet run --project Tools/Shaders -- --find=<text>[ --replace=<text>] -> starts with the find bar open on that text
 // dotnet run --project Tools/Shaders -- --find=<text> --carets -> starts with every match of that text selected, a caret at each
 // dotnet run --project Tools/Shaders -- --search=<kind>[:<query>] -> starts with a search up: files, names, text, line, actions, everything
+// dotnet run --project Tools/Shaders -- --inspect=x,y       -> starts with the pixel inspector on, at that pixel of the canvas
 string? shot = null, open = null;
 bool graph = false;
 int frame = 60;
@@ -118,6 +119,11 @@ foreach (string arg in args)
     {
         string[] search = arg["--search=".Length..].Split(':', 2);
         Xanadu.Tools.Shaders.ShaderSearch.Start = (search[0], search.Length > 1 ? search[1] : "");
+    }
+    else if (arg.StartsWith("--inspect=", StringComparison.Ordinal))
+    {
+        float[] at = [.. arg["--inspect=".Length..].Split(',').Select(n => float.Parse(n, System.Globalization.CultureInfo.InvariantCulture))];
+        Xanadu.Host.Tools.ShaderEditing.PixelInspector.Start = new System.Numerics.Vector2(at[0], at[1]);
     }
     else if (arg == "--carets")
         Xanadu.Host.Tools.ShaderEditing.FindBar.StartCarets = true;
