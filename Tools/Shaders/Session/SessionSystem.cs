@@ -1,0 +1,103 @@
+using System.Collections.Generic;
+using Friflo.Engine.ECS;
+using Friflo.Engine.ECS.Systems;
+using Xanadu.Core;
+using Xanadu.Host.Tools.ShaderEditing;
+using Xanadu.Rendering;
+using Xanadu.Slang;
+using Xanadu.Ui.Ecs.Ui;
+using Xanadu.Ui.Systems;
+using Xanadu.Ui.Systems.Canvas;
+using Xanadu.Ui.Systems.Ui;
+using Handle = Xanadu.Core.Maths.Handle;
+
+namespace Xanadu.Tools.Shaders;
+
+/// <summary>
+/// Keeps the session's editor on the open stack: when <see cref="Selected"/> moves, or the editor was closed
+/// (<see cref="Session.Close"/>: revert, a move), it builds a fresh one on the stack's files, its edits if it has
+/// some, else the folder's. It also does the explorer's wishes about the open stack's own files. It waits for the
+/// tool's slots to be laid out, and rests while the docs cover the tool.
+/// </summary>
+internal sealed class SessionSystem : BaseSystem
+{
+    /// <summary>The editor draws above the ECS layer it sits on.</summary>
+    public const int StageZ = UiLayers.Base + 1;
+
+    private readonly EntityStore _store;
+    private readonly ShaderToolLayout _ui;
+    private readonly CanvasRenderer _renderer;
+    private readonly Handle _canvasRoot;
+    private readonly ToastSystem _toasts;
+    private readonly PerfTracker _perf;
+    private readonly ShaderGrid _grid;
+
+    /// <summary>The explorer's wishes about the open stack's files, heard while the UI ran.</summary>
+    private readonly List<Action<ShaderCodeEditor>> _asked = [];
+
+    public SessionSystem(EntityStore store, ShaderToolLayout ui, CanvasRenderer renderer, Handle canvasRoot, ToastSystem toasts, PerfTracker perf,
+        ShaderGrid grid, Entity explorer, bool graph, bool triangles)
+    {
+        (_store, _ui, _renderer, _canvasRoot, _toasts, _perf, _grid) = (store, ui, renderer, canvasRoot, toasts, perf, grid);
+        Entity session = store.CreateEntity(new SessionEditor(), new ComparedVersion(-1), Tags.Get<ShaderSession, ToolSession>());
+        session.SetTag<GraphShown>(graph);
+        session.SetTag<TrianglesShown>(triangles);
+        ui.TrianglesButton.Chosen(triangles);
+
+        explorer.AddSignalHandler<OpenStackFile>(signal => _asked.Add(code => code.ShowFile(signal.Event.Name)));
+        explorer.AddSignalHandler<MakeStackFile>(_ => _asked.Add(code => code.AskNewFile()));
+        explorer.AddSignalHandler<RenameStackFile>(signal => _asked.Add(code => code.RenameStackFile(signal.Event.Name, signal.Event.To)));
+        explorer.AddSignalHandler<RemoveStackFile>(signal => _asked.Add(code => code.AskRemoveFile(signal.Event.Name)));
+    }
+
+    protected override void OnUpdateGroup()
+    {
+        Entity session = Session.Of(_store);
+        if (session.Tags.Has<Covered>() || !UiLayout.Settled(_ui.CodeSlot) || !UiLayout.Settled(_ui.SideSlot))
+            return;
+
+        Entity open = Shelf.Open(_store);
+        if (open.IsNull)
+            return;
+        if (session.GetComponent<SessionEditor>().Code is null || Session.Stack(session) != open)
+            Build(session, open);
+
+        ShaderCodeEditor code = session.GetComponent<SessionEditor>().Code!;
+        Action<ShaderCodeEditor>[] asked = [.. _asked];
+        _asked.Clear();
+        foreach (Action<ShaderCodeEditor> wish in asked)
+            wish(code);
+    }
+
+    /// <summary>A fresh editor on <paramref name="stack"/>, drawing under its own canvas item.</summary>
+    private void Build(Entity session, Entity stack)
+    {
+        Session.Close(session);
+        string path = Shelf.PathOf(stack);
+        List<StackFile> saved = ShaderStacks.Store.Read(path);
+        stack.AddComponent(new SavedFiles(saved));
+        List<StackFile> files = stack.TryGetComponent(out UnsavedFiles unsaved) ? unsaved.Value : saved;
+        _perf.SetStack(path);
+
+        Handle item = CanvasServer.Current.CreateItem();
+        CanvasServer.Current.SetParent(item, _canvasRoot);
+        CanvasServer.Current.SetZIndex(item, StageZ);
+        var slots = new ShaderEditorSlots(_ui.CodeSlot, _ui.BarSlot, _ui.Preview, _ui.SideSlot, _ui.DividerSlot, Column: false);
+        EffectPreview? effect = null;
+        var code = new ShaderCodeEditor(session, item, slots, path, files, under =>
+        {
+            effect = new EffectPreview(_renderer, under, path);
+            effect.ShowOverlays(session.Tags.Has<TrianglesShown>(), session.Tags.Has<UvShown>());
+            return effect;
+        });
+        code.SaveRequested += () => session.EmitSignal(new SaveStack());
+        code.Toasts = _toasts;
+        code.ShowsGraph = session.Tags.Has<GraphShown>();
+
+        session.GetComponent<SessionEditor>() = new SessionEditor { Code = code, Effect = effect, Item = item };
+        session.GetComponent<ComparedVersion>().Value = -1;
+        session.AddComponent(new Subject(stack));
+        _ui.ShowStack(Shelf.ShortName(stack));
+        _grid.Mark();
+    }
+}

@@ -33,7 +33,7 @@ internal sealed partial class ShaderCodeEditor
     }
 
     /// <summary>Where the preview draws this frame: its slot, or the whole stage while expanded (or for a full-size shot).</summary>
-    private Rect2 PreviewArea()
+    internal Rect2 PreviewArea()
     {
         Rect2 slot = UiLayout.Box(_slots.Preview.Entity);
         return FillPreview ?? _expand?.Follow(slot) ?? slot;
@@ -55,9 +55,6 @@ internal sealed partial class ShaderCodeEditor
     /// <summary>Each file's look on the strip, worked out again only when the texts change.</summary>
     private List<FileLook> _looks = [];
     private int _looksVersion = -1;
-
-    /// <summary>Where each text was in the whole the clips were read from.</summary>
-    private List<Placed> _clipPlaces = [];
 
     /// <summary>The file a stack opens on: the one with its graph, else its shade, else the first.</summary>
     private static StackFile FirstOpen(IReadOnlyList<StackFile> files) =>
@@ -88,7 +85,7 @@ internal sealed partial class ShaderCodeEditor
         MakeFiles(files);
         _groups.Reset(_files.Find(file => file.File == FirstOpen(files).Name) ?? _files[0]);
         _global = [];
-        _loading = true;
+        _session.GetComponent<CompileState>().Loading = true;
         Changed();
         ListProblems();
     }
@@ -104,7 +101,7 @@ internal sealed partial class ShaderCodeEditor
     private string LabelOf(Tab tab) => ShaderStack.Label(_stack, tab.File!);
 
     /// <summary>The texts as one, as the compile reads them, and where each one is in it.</summary>
-    private (string Text, List<Placed> Places) Joined() => StackTexts.Join(_stack, _files, Files, LabelOf);
+    internal (string Text, List<Placed> Places) Joined() => StackTexts.Join(_stack, _files, Files, LabelOf);
 
     private static (Tab Tab, int Line)? Unjoin(List<Placed> places, int line) => StackTexts.Unjoin(places, line);
 
@@ -286,19 +283,18 @@ internal sealed partial class ShaderCodeEditor
     private void Changed()
     {
         _structure++;
-        _sinceEdit = Settle;
+        _session.AddTag<CompileNow>();
     }
 
     /// <summary>What stops the preview running what it shows (<see cref="IEditorPreview.Problem"/>), as last listed.</summary>
     private string? _running;
 
-    /// <summary>The preview's frame, then its running problem into the list when it changed.</summary>
-    private void UpdateView()
+    /// <summary>The preview's running problem into the list, when it changed.</summary>
+    internal void ShowRunning(string? problem)
     {
-        _view.Update(_pointer, _tuning);
-        if (_view.Problem == _running)
+        if (problem == _running)
             return;
-        _running = _view.Problem;
+        _running = problem;
         ListProblems();
     }
 
@@ -306,7 +302,7 @@ internal sealed partial class ShaderCodeEditor
     /// The list under the preview: the global problems, then the open text's, then the other files', each of those
     /// named by its file. Suggestions stay off it: they show only when hovered in the code.
     /// </summary>
-    private void ListProblems()
+    internal void ListProblems()
     {
         var shown = new List<SlangProblem>(_global);
         if (_running is { } running)

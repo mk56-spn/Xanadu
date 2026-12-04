@@ -75,7 +75,7 @@ internal abstract class HostApp : Game
     /// <summary>The host's UI; null with <see cref="HostUi.None"/>.</summary>
     private readonly UiRoot? _ui;
 
-    private readonly Tools.ShaderEditing.SlottedShaderEditors _slotted;
+    private readonly SystemRoot _sessions; // every open shader editor, the tool's and the docs': stepped after the UI's frame
     private readonly HostAnimatedIcon? _animatedIcon;
 
     /// <summary>
@@ -183,7 +183,7 @@ internal abstract class HostApp : Game
         ApplyVSync(true);
         HostPlatform.ApplyWindowMode = SetWindowMode;
         HostPlatform.TextEntry = TextInput = new HostTextInput(Entities, MainWindow);
-        _slotted = new Tools.ShaderEditing.SlottedShaderEditors(Entities, Renderer);
+        _sessions = new Tools.ShaderEditing.SessionSystems(Entities, Renderer, Inputs);
         _animatedIcon = ShowsWindow ? new HostAnimatedIcon(GraphicsDevice, MainWindow.Handle, Canvas, Renderer) : null;
         HostPlatform.MeasureMono = (text, size) => Text.Width(text, Xanadu.Rendering.Text.FontKind.Mono, size);
         _probe = HostFrameProbe.Enabled ? new HostFrameProbe() : null;
@@ -376,7 +376,7 @@ internal abstract class HostApp : Game
             terminal.Show(true);
         }
         _ui?.Update(new UpdateTick(delta, time));
-        _slotted.Update(delta, time, Inputs);
+        _sessions.Update(new UpdateTick(delta, time));
         _phases.Lap(HostFramePhases.Phase.UiAndSystems, ref lap);
         Tick(delta, time);
         Pointer.EndFrame();
@@ -447,7 +447,7 @@ internal abstract class HostApp : Game
         GpuScope frame = commands.Scope(GpuTimes.FrameName(_autopsy?.Number ?? _frameNumber++), whole: true);
         using (commands.Scope("offscreen"))
         {
-            _slotted.Render(commands);
+            Tools.ShaderEditing.ShaderSessions.Render(Entities, commands);
             RenderOffscreen(commands);
         }
         _phases.Lap(HostFramePhases.Phase.Offscreen, ref _drawLap);
@@ -517,7 +517,7 @@ internal abstract class HostApp : Game
         _sampler?.Stop();
         Shutdown();
         _animatedIcon?.Dispose();
-        _slotted.Dispose();
+        Tools.ShaderEditing.ShaderSessions.CloseAll(Entities);
         _splash?.Dispose();
         _ui?.Dispose();
         Text.Dispose();

@@ -1,0 +1,185 @@
+using System.Collections.Generic;
+using Friflo.Engine.ECS;
+using Friflo.Engine.ECS.Systems;
+using Xanadu.Core;
+using Xanadu.Host.Tools.ShaderEditing;
+using Xanadu.Slang;
+using Xanadu.Ui.Ecs.Ui;
+
+namespace Xanadu.Tools.Shaders;
+
+/// <summary>
+/// The stacks the tool knows (<see cref="ShelvedStack"/> entities), kept in step with the disk
+/// (<see cref="IShaderStackStore"/>) and the grid: made, renamed, moved and deleted here, the disk first, and the
+/// one to edit picked by moving <see cref="Selected"/>. It hears the explorer's and the search's wishes
+/// (<see cref="OpenStack"/>, <see cref="MakeStack"/>, …) and the grid's presses while the UI runs, and does them in
+/// its own update; nothing while the docs cover the tool. A refusal from the disk is said on the bar.
+/// </summary>
+internal sealed class ShelfSystem : BaseSystem, IDisposable
+{
+    private static IShaderStackStore Store => ShaderStacks.Store;
+
+    private readonly EntityStore _store;
+    private readonly ShaderGrid _grid;
+    private readonly StillSystem _stills;
+    private readonly ShaderToolLayout _ui;
+    private readonly IDisposable _presses;
+
+    /// <summary>What was asked while the UI ran, done in the update.</summary>
+    private readonly List<Action> _asked = [];
+
+    /// <summary>Lists every stack under the root, and <paramref name="open"/> too when it is a stack elsewhere (a doc shader); that one, or the first, is open.</summary>
+    public ShelfSystem(EntityStore store, ShaderGrid grid, StillSystem stills, ShaderToolLayout ui, Entity explorer, string? open)
+    {
+        (_store, _grid, _stills, _ui) = (store, grid, stills, ui);
+        Entity places = store.CreateEntity(new ShaderPlaces(Store.Places()));
+        foreach (ShaderPlace place in places.GetComponent<ShaderPlaces>().Value)
+        {
+            if (place.Stack)
+                Add(place.Path);
+        }
+        if (open is not null && !open.StartsWith(Store.Root + "/", StringComparison.Ordinal) && Store.IsStack(open))
+            Add(open);
+
+        List<Entity> stacks = Shelf.All(store);
+        Entity first = stacks.Find(stack => Shelf.PathOf(stack) == open || Shelf.ShortName(stack) == open);
+        (first.IsNull ? stacks[0] : first).AddTag<Selected>();
+
+        foreach (Entity heard in (Entity[])[explorer, places])
+        {
+            heard.AddSignalHandler<OpenStack>(signal => _asked.Add(() => Open(Shelf.Stack(_store, signal.Event.Path))));
+            heard.AddSignalHandler<MakeStack>(signal => _asked.Add(() => Make(signal.Event.Folder)));
+            heard.AddSignalHandler<MakeFolder>(signal => _asked.Add(() => MakeFolder(signal.Event.Folder)));
+            heard.AddSignalHandler<RenamePlace>(signal => _asked.Add(() =>
+                Move(signal.Event.Path, $"{ShaderStacks.FolderOf(signal.Event.Path)}/{signal.Event.Name}")));
+            heard.AddSignalHandler<MovePlace>(signal => _asked.Add(() =>
+                Move(signal.Event.Path, $"{signal.Event.Into}/{ShaderStacks.NameOf(signal.Event.Path)}")));
+            heard.AddSignalHandler<DeletePlace>(signal => _asked.Add(() => Delete(signal.Event.Path)));
+        }
+        _presses = UiCommandEvents.OnPressed<GridCommand>(store, (command, _, pressed) => _asked.Add(() => GridPressed(command, pressed)));
+    }
+
+    public void Dispose() => _presses.Dispose();
+
+    protected override void OnUpdateGroup()
+    {
+        if (Session.Of(_store).Tags.Has<Covered>())
+            return;
+
+        if (_grid.TakeMenuPick() is { } pick)
+        {
+            if (pick.Item == ShaderGrid.Rename)
+                _grid.BeginRename(pick.Stack);
+            else
+                Delete(Shelf.PathOf(pick.Stack));
+        }
+        if (_grid.Renamed() is { } renamed)
+            Move(Shelf.PathOf(renamed.Stack), $"{ShaderStacks.FolderOf(Shelf.PathOf(renamed.Stack))}/{renamed.Typed}");
+
+        Action[] asked = [.. _asked];
+        _asked.Clear();
+        foreach (Action wish in asked)
+            wish();
+    }
+
+    private void GridPressed(GridCommand command, Entity pressed)
+    {
+        switch (command)
+        {
+            case GridCommand.Pick: Open(ShaderGrid.StackOf(pressed)); break;
+            case GridCommand.New: Make(Store.Root); break;
+        }
+        CloseGrid();
+    }
+
+    /// <summary>Hides the grid, the keys back with the code.</summary>
+    public void CloseGrid()
+    {
+        _grid.Show(false);
+        Session.Code(_store)?.Focus();
+    }
+
+    /// <summary>Makes <paramref name="stack"/> the one edited; the session follows.</summary>
+    private void Open(Entity stack)
+    {
+        if (stack.IsNull || stack.Tags.Has<Selected>())
+            return;
+        Shelf.Open(_store).RemoveTag<Selected>();
+        stack.AddTag<Selected>();
+    }
+
+    private Entity Add(string path)
+    {
+        Entity stack = _store.CreateEntity(new Name(path), Tags.Get<ShelvedStack>());
+        _grid.Add(stack, LabStacks.Holds(path) ? _stills.Make(stack) : null);
+        return stack;
+    }
+
+    /// <summary>The disk read again: what the explorer and the search list.</summary>
+    private void Reread() => Shelf.Places(_store).GetComponent<ShaderPlaces>().Value = Store.Places();
+
+    /// <summary>A new stack from the template in <paramref name="folder"/>, opened.</summary>
+    private void Make(string folder)
+    {
+        string path = Store.FreePath(folder, "new_shader");
+        if (Said(Store.Write(path, [ShaderStack.NewStack()])))
+            return;
+        Reread();
+        Open(Add(path));
+    }
+
+    private void MakeFolder(string folder)
+    {
+        string path = Store.FreePath(folder, "new_folder");
+        Said(Store.MakeFolder(folder, ShaderStacks.NameOf(path)));
+        Reread();
+    }
+
+    /// <summary>Moves a stack or a folder; every stack under it keeps its entity, its edits and its card. The open one opens again at its new path.</summary>
+    private void Move(string from, string to)
+    {
+        if (from == to)
+            return;
+        List<Entity> under = Shelf.Under(_store, from);
+        if (Said(Store.Move(from, to)))
+            return;
+        foreach (Entity stack in under)
+        {
+            // Set, not changed in place: the path is indexed.
+            stack.AddComponent(new Name(to + Shelf.PathOf(stack)[from.Length..]));
+            ShaderGrid.Retarget(stack);
+        }
+        Reread();
+        Entity session = Session.Of(_store);
+        if (under.Contains(Session.Stack(session)))
+            Session.Close(session);
+    }
+
+    /// <summary>Deletes a stack or a folder and every stack in it; when the open one goes, the first left opens.</summary>
+    private void Delete(string path)
+    {
+        List<Entity> under = Shelf.Under(_store, path);
+        if (Said(Store.Delete(path)))
+            return;
+        bool open = under.Exists(stack => stack.Tags.Has<Selected>());
+        Entity session = Session.Of(_store);
+        if (under.Contains(Session.Stack(session)))
+            Session.Close(session);
+        foreach (Entity stack in under)
+        {
+            ShaderGrid.Remove(stack);
+            stack.DeleteEntity();
+        }
+        Reread();
+        if (open && Shelf.All(_store) is [var first, ..])
+            first.AddTag<Selected>();
+    }
+
+    /// <summary>Says the disk's refusal on the bar; true when there was one.</summary>
+    private bool Said(string? error)
+    {
+        if (error is not null)
+            _ui.ShowRefusal("not done: " + error);
+        return error is not null;
+    }
+}

@@ -1,0 +1,37 @@
+using Friflo.Engine.ECS;
+using Xanadu.Ui.Systems.Canvas;
+
+namespace Xanadu.Host.Tools.ShaderEditing;
+
+/// <summary>What the host does to every session outside its systems: render their previews, close their editors.</summary>
+internal static class ShaderSessions
+{
+    /// <summary>The previews' own GPU passes, before the canvas draws: every session shown and not covered.</summary>
+    public static void Render(EntityStore store, MoonWorks.Graphics.CommandBuffer commands) =>
+        store.Query<SessionEditor>().AllTags(Tags.Get<ShaderSession>()).WithoutAnyTags(Tags.Get<Covered>()).Each(new RenderEach(commands));
+
+    /// <summary>Drops the session's editor and what it drew; its stack link goes too, so its owner builds a fresh one.</summary>
+    public static void Close(Entity session)
+    {
+        ref SessionEditor editor = ref session.GetComponent<SessionEditor>();
+        editor.Code?.Dispose();
+        if (!editor.Item.Equals(default(Handle)))
+            CanvasServer.Current.Free(editor.Item);
+        editor = default;
+        if (session.HasComponent<Xanadu.Core.Subject>())
+            session.RemoveComponent<Xanadu.Core.Subject>();
+    }
+
+    /// <summary>Closes every session, hidden ones too: the host is shutting down.</summary>
+    public static void CloseAll(EntityStore store)
+    {
+        // Closing deletes UI, a structural change: the sessions (a handful) are listed first.
+        foreach (Entity session in store.Query<SessionEditor>().AllTags(Tags.Get<ShaderSession>()).WithDisabled().ToEntityList())
+            Close(session);
+    }
+
+    private readonly struct RenderEach(MoonWorks.Graphics.CommandBuffer commands) : IEach<SessionEditor>
+    {
+        public void Execute(ref SessionEditor editor) => editor.Code?.Render(commands);
+    }
+}

@@ -10,18 +10,17 @@ using Handle = Xanadu.Core.Maths.Handle;
 
 namespace Xanadu.Tools.Shaders;
 
-/// <summary>What a press in the grid asks: open card <c>Arg</c>, a new stack, or back to the code.</summary>
+/// <summary>What a press in the grid asks: open the pressed card's stack, a new stack, or back to the code.</summary>
 internal enum GridCommand { Pick, New, Close }
 
 /// <summary>
 /// The shader tool's picker: every stack as a card (a live thumbnail over its name)
 /// in a scrolling grid, a tab per folder (Game, Lab, Learn…; <see cref="UiTabs"/>), on a
 /// scrim over the whole editor, hidden until the bar's SHADERS button opens it on the
-/// open stack's tab. A right-click on a card offers RENAME (a field in place of its name;
-/// <see cref="Renamed"/> hands back what was typed) and DELETE, which asks first; the app reads
-/// the picks from <see cref="TakeMenuPick"/> and does the disk's part. A press on a card, on CLOSE or on the scrim around the
-/// panel hides it again; the app reads the presses from <see cref="Cards"/>,
-/// <see cref="Thumbs"/>, <see cref="NewButton"/> and <see cref="Scrim"/>.
+/// open stack's tab. Each card is a <see cref="StackCard"/> whose <see cref="Subject"/> is its stack
+/// (<see cref="StackOf"/> finds it from any part of the card). A right-click on a card offers RENAME (a field in
+/// place of its name; <see cref="Renamed"/> hands back what was typed) and DELETE, which asks first; the shelf reads
+/// the picks from <see cref="TakeMenuPick"/> and does the disk's part.
 /// </summary>
 internal sealed class ShaderGrid
 {
@@ -32,30 +31,19 @@ internal sealed class ShaderGrid
     private readonly UiNode _scrim;
     private readonly UiNode _strip;
     private readonly UiNode _pages;
-    private readonly List<Entity> _cards = [];
-    private readonly List<Entity> _thumbs = [];
-
-    /// <summary>Each stack's whole card, by file index: what the right-click menu sits on.</summary>
-    private readonly List<Entity> _whole = [];
-
-    /// <summary>A card's menu for <paramref name="file"/>: its entries' places are <see cref="Rename"/> and <see cref="Delete"/>.</summary>
-    private static MenuItems CardMenu(ShaderFile file) => new([new MenuItem("RENAME"), new MenuItem("DELETE", Confirm: true, $"DELETE {file.Name}?")]);
+    /// <summary>A card's menu for its stack: its entries' places are <see cref="Rename"/> and <see cref="Delete"/>.</summary>
+    private static MenuItems CardMenu(string name) => new([new MenuItem("RENAME"), new MenuItem("DELETE", Confirm: true, $"DELETE {name}?")]);
 
     public const int Rename = 0, Delete = 1;
 
-    /// <summary>The last menu pick not yet taken: the card's file index and the entry.</summary>
-    private (int File, int Item)? _menuPick;
+    /// <summary>The last menu pick not yet taken: the card's stack and the entry.</summary>
+    private (Entity Stack, int Item)? _menuPick;
 
     /// <summary>The card being renamed and its field, while the field is up.</summary>
-    private (int File, Entity Field)? _renaming;
+    private (Entity Card, Entity Field)? _renaming;
 
     /// <summary>Each folder's tab button and grid, in the order first met.</summary>
     private readonly List<(string Folder, Entity Button, UiNode Grid)> _tabs = [];
-
-    /// <summary>Each card's tab, by file index.</summary>
-    private readonly List<int> _tabOf = [];
-
-    private int _picked = -1;
 
     public ShaderGrid(UiNode layer)
     {
@@ -91,12 +79,42 @@ internal sealed class ShaderGrid
     {
         Open = open;
         UiLayout.SetHidden(_scrim, !open);
-        if (open && _picked >= 0 && _picked < _tabOf.Count)
-            _strip.Entity.GetComponent<UiTabs>().Selected = _tabOf[_picked];
+        Entity card = CardOf(Shelf.Open(_scrim.Entity.Store));
+        if (open && !card.IsNull && _tabs.FindIndex(tab => tab.Grid.Entity == card.Parent) is >= 0 and int tab)
+            _strip.Entity.GetComponent<UiTabs>().Selected = tab;
     }
 
-    /// <summary>The folder a stack's card goes under: the first part of its name.</summary>
-    private static string FolderOf(ShaderFile file) => file.Name.IndexOf('/') is var slash and > 0 ? file.Name[..slash] : "Other";
+    /// <summary>The folder a stack's card goes under: the first part of its short name.</summary>
+    private static string FolderOf(string name) => name.IndexOf('/') is var slash and > 0 ? name[..slash] : "Other";
+
+    /// <summary>The stack whose card <paramref name="part"/> is part of; null for none.</summary>
+    public static Entity StackOf(Entity part)
+    {
+        for (Entity at = part; !at.IsNull; at = at.Parent)
+        {
+            if (at.Tags.Has<StackCard>())
+                return at.GetComponent<Subject>().Target;
+        }
+        return default;
+    }
+
+    /// <summary>The stack's card; null for none.</summary>
+    private static Entity CardOf(Entity stack)
+    {
+        if (stack.IsNull)
+            return default;
+        foreach (EntityLink<Subject> link in stack.GetIncomingLinks<Subject>())
+        {
+            if (link.Entity.Tags.Has<StackCard>())
+                return link.Entity;
+        }
+        return default;
+    }
+
+    /// <summary>A card's parts, from the tree: the box clipping the thumbnail, then the name.</summary>
+    private static Entity Thumb(Entity card) => card.ChildEntities[0].ChildEntities[0];
+
+    private static Entity NameOf(Entity card) => card.ChildEntities[1];
 
     /// <summary>The tab for <paramref name="folder"/>, made with its grid the first time.</summary>
     private int TabFor(string folder)
@@ -118,52 +136,52 @@ internal sealed class ShaderGrid
     /// (<paramref name="still"/>) for one too heavy to draw live; a box the thumbnail's size
     /// clips it, as an effect that moves its own vertices (a deform) would draw past it.
     /// </summary>
-    public void Add(ShaderFile file, Handle? still)
+    public void Add(Entity stack, Handle? still)
     {
-        int tab = TabFor(FolderOf(file));
-        _tabOf.Add(tab);
-        UiNode card = _tabs[tab].Grid.Column().Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Stretch).Width(ThumbWidth);
+        string path = Shelf.PathOf(stack), name = Shelf.ShortName(path);
+        UiNode card = _tabs[TabFor(FolderOf(name))].Grid.Column().Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Stretch).Width(ThumbWidth)
+            .Tag<StackCard>().With(new Subject(stack)).With(CardMenu(name));
         UiNode frame = card.Column().Size(ThumbWidth, ThumbHeight).Clip();
         var size = new Vector2(ThumbWidth, ThumbHeight);
-        _thumbs.Add((still is { } texture
+        (still is { } texture
                 ? frame.Image(texture, size)
-                : frame.Rect(Colors.White, size: size).With(new UiMaterial(new CanvasMaterial(file.Path))))
+                : frame.Rect(Colors.White, size: size).With(new UiMaterial(new CanvasMaterial(path))))
             .Input()
-            .Tooltip(file.Path)
-            .With(UiCommand.Of(GridCommand.Pick, _cards.Count)));
-        _cards.Add(card.Button(file.Name, UiType.Small).Quiet().With(UiCommand.Of(GridCommand.Pick, _cards.Count)));
-        int index = _whole.Count;
-        _whole.Add(card.With(CardMenu(file)).Entity.OnMenuPicked(item => _menuPick = (index, item)));
+            .Tooltip(path)
+            .With(UiCommand.Of(GridCommand.Pick));
+        card.Button(name, UiType.Small).Quiet().With(UiCommand.Of(GridCommand.Pick));
+        card.Entity.OnMenuPicked(item => _menuPick = (StackOf(card), item));
     }
 
-    /// <summary>The last right-click pick on a card, once: its file index and the entry (<see cref="Rename"/>, <see cref="Delete"/>).</summary>
-    public (int File, int Item)? TakeMenuPick()
+    /// <summary>The last right-click pick on a card, once: its stack and the entry (<see cref="Rename"/>, <see cref="Delete"/>).</summary>
+    public (Entity Stack, int Item)? TakeMenuPick()
     {
-        (int File, int Item)? pick = _menuPick;
+        (Entity Stack, int Item)? pick = _menuPick;
         _menuPick = null;
         return pick;
     }
 
-    /// <summary>Puts a field holding the stack's name (its last part) in place of card <paramref name="index"/>'s name, with the keys.</summary>
-    public void BeginRename(int index, ShaderFile file)
+    /// <summary>Puts a field holding the stack's name (its last part) in place of its card's name, with the keys.</summary>
+    public void BeginRename(Entity stack)
     {
         EndRename();
-        UiNode card = UiNode.Wrap(_whole[index]);
-        UiLayout.SetHidden(_cards[index], true);
-        Entity field = card.Add(new Field(file.Name[(file.Name.LastIndexOf('/') + 1)..], UiType.Small, width: ThumbWidth,
+        Entity card = CardOf(stack);
+        string name = Shelf.ShortName(stack);
+        UiLayout.SetHidden(NameOf(card), true);
+        Entity field = UiNode.Wrap(card).Add(new Field(name[(name.LastIndexOf('/') + 1)..], UiType.Small, width: ThumbWidth,
             height: UiMetrics.Control.Sm)).Node.Entity;
         field.AddTag<TextFieldFocused>();
-        _renaming = (index, field);
+        _renaming = (card, field);
     }
 
     /// <summary>The name typed for the card being renamed, once its field lets go of the keys; null until then.</summary>
-    public (int File, string Typed)? Renamed()
+    public (Entity Stack, string Typed)? Renamed()
     {
         if (_renaming is not { } renaming || renaming.Field.Tags.Has<TextFieldFocused>())
             return null;
         string typed = renaming.Field.GetComponent<TextField>().Value.Trim();
         EndRename();
-        return (renaming.File, typed);
+        return (StackOf(renaming.Card), typed);
     }
 
     private void EndRename()
@@ -171,40 +189,47 @@ internal sealed class ShaderGrid
         if (_renaming is not { } renaming)
             return;
         UiLayout.DeleteSubtree(renaming.Field);
-        UiLayout.SetHidden(_cards[renaming.File], false);
+        UiLayout.SetHidden(NameOf(renaming.Card), false);
         _renaming = null;
     }
 
-    /// <summary>Card <paramref name="index"/> shows <paramref name="file"/> now: its name, and its thumbnail drawing the stack's new path.</summary>
-    public void Retarget(int index, ShaderFile file, bool still)
+    /// <summary>The stack's card shows its path as it is now: its name, and its thumbnail drawing the new path.</summary>
+    public static void Retarget(Entity stack)
     {
-        UiText.Set(_cards[index], file.Name);
-        _whole[index].AddComponent(CardMenu(file));
-        UiNode thumb = UiNode.Wrap(_thumbs[index]).Tooltip(file.Path);
-        if (!still)
-            thumb.With(new UiMaterial(new CanvasMaterial(file.Path)));
+        Entity card = CardOf(stack);
+        string path = Shelf.PathOf(stack), name = Shelf.ShortName(path);
+        UiText.Set(NameOf(card), name);
+        card.AddComponent(CardMenu(name));
+        UiNode thumb = UiNode.Wrap(Thumb(card)).Tooltip(path);
+        if (!stack.HasComponent<Still>())
+            thumb.With(new UiMaterial(new CanvasMaterial(path)));
     }
 
-    /// <summary>Card <paramref name="index"/>'s thumbnail: the still's image or the live material, for a picture of the stack elsewhere.</summary>
-    public Entity Thumb(int index) => _thumbs[index];
+    /// <summary>The stack's thumbnail: the still's image or the live material, for a picture of the stack elsewhere.</summary>
+    public static Entity ThumbOf(Entity stack) => Thumb(CardOf(stack));
 
-    /// <summary>Takes card <paramref name="index"/> out of the grid: its stack is gone. Its place stays, so the rest keep theirs.</summary>
-    public void Remove(int index) => UiLayout.SetHidden(_whole[index], true);
-
-    /// <summary>Bright blue only for the one open; the rest at rest.</summary>
-    public void Mark(int picked)
+    /// <summary>Takes the stack's card out of the grid: the stack is going. Its place stays, so the rest keep theirs.</summary>
+    public static void Remove(Entity stack)
     {
-        _picked = picked;
-        for (int i = 0; i < _cards.Count; i++)
+        Entity card = CardOf(stack);
+        UiLayout.SetHidden(card, true);
+        card.RemoveComponent<Subject>();
+        card.RemoveTag<StackCard>();
+    }
+
+    /// <summary>Each card as its stack is: bright blue for the one open, the rest at rest, a dot on the name when it has edits not yet saved.</summary>
+    public void Mark()
+    {
+        foreach (Entity stack in Shelf.All(_scrim.Entity.Store))
         {
-            UiNode card = UiNode.Wrap(_cards[i]);
-            if (i == picked)
-                card.Primary();
+            Entity name = NameOf(CardOf(stack));
+            UiNode button = UiNode.Wrap(name);
+            if (stack.Tags.Has<Selected>())
+                button.Primary();
             else
-                card.Quiet();
-            _cards[i].AddTag<Dirty>();
+                button.Quiet();
+            UiText.Set(name, stack.HasComponent<UnsavedFiles>() ? Shelf.ShortName(stack) + " •" : Shelf.ShortName(stack));
+            name.AddTag<Dirty>();
         }
     }
-
-    public void Name(int index, string name) => UiText.Set(_cards[index], name);
 }

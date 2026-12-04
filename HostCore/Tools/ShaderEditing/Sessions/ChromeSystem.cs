@@ -1,0 +1,72 @@
+using Friflo.Engine.ECS;
+using Friflo.Engine.ECS.Systems;
+using Xanadu.Rendering;
+using Xanadu.Slang;
+using Xanadu.Ui.Ecs.Ui;
+using Xanadu.Ui.Editing;
+
+namespace Xanadu.Host.Tools.ShaderEditing;
+
+/// <summary>
+/// Every session's chrome, last: the status bar (the caret and <see cref="CompileStatus"/>), the problems under the
+/// preview, the stale note over it, the values, and the key guide, which gives way a line at a time from its end so
+/// the values keep room.
+/// </summary>
+internal sealed class ChromeSystem : QuerySystem<SessionEditor, PreviewPlace, CompileStatus, CompileState, GuideLines>
+{
+    public ChromeSystem() => Filter.AllTags(Tags.Get<ShaderSession>()).WithoutAnyTags(Tags.Get<Covered>());
+
+    protected override void OnUpdate()
+    {
+        // Showing the problems makes and deletes their rows, structural changes: the sessions (a handful) are listed first.
+        foreach (Entity session in Query.ToEntityList())
+        {
+            if (session.GetComponent<SessionEditor>().Code is { } code)
+                Show(session, code);
+        }
+    }
+
+    private static void Show(Entity session, ShaderCodeEditor code)
+    {
+        var laps = TickLaps.Start();
+        EditorChrome chrome = code.Chrome;
+        chrome.Place(session.GetComponent<PreviewPlace>().Box);
+        code.Tuning.Follow();
+        FitGuide(session, code, chrome);
+
+        TextBuffer buffer = code.ShownTab.Buffer;
+        CompileStatus status = session.GetComponent<CompileStatus>();
+        bool ever = session.GetComponent<CompileState>().EverCompiled;
+        chrome.Show(new EditorState(
+            buffer.Line, buffer.Column, status.Text, status.Colour,
+            PreviewStale: code.SquareShown && (Exists(code, SlangSeverity.Error) || !ever),
+            PreviewNote: ever ? "showing the last version that compiled" : "nothing has compiled yet",
+            code.ShownProblems, code.Offered));
+        laps.Lap("chrome: bar, problems, guide");
+    }
+
+    /// <summary>The key guide's lines that fit under the values, its node sized to them when that changed.</summary>
+    private static void FitGuide(Entity session, ShaderCodeEditor code, EditorChrome chrome)
+    {
+        float room = UiLayout.Box(code.Rest.Entity).Size.Y - EditorChrome.ProblemsHeight - ShaderCodeEditor.TuningPad * 2
+                     - EditorChrome.MinTuningRows * EditorChrome.RowHeight;
+        int lines = chrome.HelpFitting(room);
+        ref GuideLines shown = ref session.GetComponent<GuideLines>();
+        if (lines == shown.Value)
+            return;
+        shown.Value = lines;
+        code.Guide.Height(EditorChrome.HelpHeight(lines));
+        chrome.ShowHelp(lines);
+    }
+
+    private static bool Exists(ShaderCodeEditor code, SlangSeverity severity)
+    {
+        foreach (SlangProblem problem in code.ShownProblems)
+        {
+            if (problem.Severity == severity)
+                return true;
+        }
+
+        return false;
+    }
+}

@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading.Tasks;
 using Friflo.Engine.ECS;
 using Xanadu.Core.Rendering.Rhythm;
 using Xanadu.Rendering;
@@ -31,10 +30,10 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// </summary>
 internal sealed partial class ShaderCodeEditor : IDisposable
 {
-    /// <summary>How long typing has to pause before a compile starts.</summary>
-    private const float Settle = 0.3f;
-
     private readonly EntityStore _entities;
+
+    /// <summary>The session it edits for: its compile state and the bar's words are there (<see cref="CompileSystem"/>).</summary>
+    private readonly Entity _session;
     private readonly EditorChrome _chrome;
     private readonly EditorTuning _tuning;
     private readonly IEditorPreview _view;
@@ -45,12 +44,9 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     private readonly StackGraphView _graph;
     private readonly UiNode _rest, _problemsNode, _tuningNode, _guideNode;
     private readonly TimelineColumn _column;
-    private int _guideLines = -1;
     private readonly PlayStandIns _standIns = new();
     private readonly PreviewHandles _handles;
     private readonly PreviewView _camera;
-    private int _clipsVersion = -1;
-    private Rect2 _preview;
 
     /// <summary>The views of the code, side by side; the focused one last had the keys.</summary>
     private readonly EditorGroups _groups;
@@ -73,28 +69,22 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     private readonly HashSet<string> _typeNames;
     /// <summary>Each shape's cost a pixel, from the library's @cost tags, for the cost warnings.</summary>
     private readonly Dictionary<string, float> _shapeCosts;
-    private int _compiledVersion = -1;
-    private float _sinceEdit;
-    private bool _everCompiled;
-    private Vector2 _pointer;
-    private string _status = "compiling…";
-    private Color _statusColour = UiRole.TextMuted;
-    private Task<Compiled>? _compiling;
 
-    /// <summary>What a compile off the frame hands back.</summary>
-    private sealed record Compiled(
-        int Version, string Source, List<Placed> Places, PreviewBuild? Build, string? Error, long Ms, double SlangMs, List<SlangProblem> Lint);
-
-    /// <summary>Edits a shader stack's files; <paramref name="stack"/> names it, as <see cref="ShaderStack.Compose"/> labels them.</summary>
+    /// <summary>Edits a shader stack's files for <paramref name="session"/>; <paramref name="stack"/> names it, as <see cref="ShaderStack.Compose"/> labels them.</summary>
     /// <param name="preview">Makes the preview, drawing under the item it is given.</param>
-    public ShaderCodeEditor(EntityStore entities, Handle parent, ShaderEditorSlots slots, string stack, IReadOnlyList<StackFile> files,
+    public ShaderCodeEditor(Entity session, Handle parent, ShaderEditorSlots slots, string stack, IReadOnlyList<StackFile> files,
         Func<Handle, IEditorPreview> preview)
     {
-        (_entities, _stack, _slots) = (entities, stack, slots);
+        EntityStore entities = session.Store;
+        (_entities, _session, _stack, _slots) = (entities, session, stack, slots);
+        session.AddComponent(CompileState.Fresh);
+        session.AddComponent(new CompileStatus("compiling…", UiRole.TextMuted));
         if (files.Count == 0)
             files = [ShaderStack.NewStack()];
-        _preview = UiLayout.Box(slots.Preview.With(new PointerAt()).Input().Entity);
-        _pointer = _preview.GetCenter();
+        Rect2 box = UiLayout.Box(slots.Preview.With(new PointerAt()).Input().Entity);
+        session.AddComponent(new PreviewPlace(box));
+        session.AddComponent(new ClipsRead());
+        session.AddComponent(new GuideLines());
         // The text as opened is usually in the shader cache; the first edit isn't, and shouldn't wait for Slang to start.
         SlangShaders.Prepare();
 
@@ -117,11 +107,11 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         _groups = new EditorGroups(this, entities, groupsRow.Cross(StackCrossAlignment.Stretch), parent, hints, SlangColours.FromLibrary(library), slots.Files);
         _groups.Start(_files.Find(file => file.File == FirstOpen(files).Name) ?? _files[0]);
         _view = preview(Expandable(CanvasChildren.Child(parent), entities));
-        _view.Place(_preview);
+        _view.Place(box);
         _timeline = _column.Make(entities, parent, _view.TakesClock);
         _timeline.Jump += (line, column) =>
         {
-            if (Unjoin(_clipPlaces, line + 1) is not ({ } tab, int own))
+            if (Unjoin(_session.GetComponent<ClipsRead>().Places, line + 1) is not ({ } tab, int own))
                 return;
             OpenFile(tab);
             Main.Buffer.Place(own - 1, column);
@@ -164,15 +154,14 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     {
         if (!SlangShaders.WriteLibraryModule(tab.Path!, tab.Buffer.Text, out string? error))
         {
-            (_status, _statusColour) = ($"{tab.Label} not saved: {error}", UiRole.Bad);
+            _session.AddComponent(new CompileStatus($"{tab.Label} not saved: {error}", UiRole.Bad));
             return;
         }
 
         tab.Saved();
         _handles.Tags = (Library = new EditorLibrary(_view)).Tags;
         // The shader imports what was just written: compile it again.
-        _compiledVersion = -1;
-        _sinceEdit = Settle;
+        _session.AddTag<CompileNow>();
     }
 
     /// <summary>The pixel inspector: the open file's values at a pixel picked on the preview.</summary>
@@ -243,130 +232,43 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     public Tab ShownTab => Focused.Shown;
 
     /// <summary>Space between the clips and the column under them, and round the values.</summary>
-    private const float UnderGap = 8, TuningPad = 12;
-
-    /// <summary>
-    /// What it draws itself follows its nodes' boxes as this frame laid them out: the
-    /// preview quad (so the shader sees its new size), the chrome, the clips, the popups'
-    /// bounds and the question over the code. The key guide gives way, a line at a time
-    /// from its end, so the values keep room.
-    /// </summary>
-    private void Follow()
-    {
-        Rect2 preview = PreviewArea();
-        _groups.Follow();
-        if (preview != _preview && preview.Size.X > 0 && _preview.Size.X > 0)
-        {
-            // The pointer keeps its place on the preview as a fraction of it.
-            Vector2 at = (_pointer - _preview.Position) / _preview.Size;
-            _pointer = preview.Position + at * preview.Size;
-        }
-
-        if (preview != _preview)
-        {
-            _preview = preview;
-            _view.Place(preview);
-        }
-
-        _column.Place();
-        _chrome.Place(preview);
-        _tuning.Follow();
-
-        float room = UiLayout.Box(_rest.Entity).Size.Y - EditorChrome.ProblemsHeight - TuningPad * 2
-                     - EditorChrome.MinTuningRows * EditorChrome.RowHeight;
-        int lines = _chrome.HelpFitting(room);
-        if (lines != _guideLines)
-        {
-            _guideLines = lines;
-            _guideNode.Height(EditorChrome.HelpHeight(lines));
-            _chrome.ShowHelp(lines);
-        }
-    }
+    private const float UnderGap = 8;
+    internal const float TuningPad = 12;
 
     public void Render(MoonWorks.Graphics.CommandBuffer commands) => _view.Render(commands);
 
-    /// <summary>The view the handles are shown through: the camera's, and a [Target]'s pixels scaled up to where they show in the square.</summary>
-    private PanZoom HandleView()
+    /// <summary>The view the handles are shown through: the camera's, and a [Target]'s pixels scaled up to where they show in <paramref name="preview"/>.</summary>
+    internal PanZoom HandleView(Rect2 preview)
     {
         PanZoom view = _camera.View;
         _handles.Target = null;
         if (_view.Target is var (width, height))
         {
             _handles.Target = new Vector2(width, height);
-            view.Zoom *= PreviewSize.Fit(_preview, width, height).Size.X / width;
+            view.Zoom *= PreviewSize.Fit(preview, width, height).Size.X / width;
         }
 
         return view;
     }
 
-    /// <summary>After the UI's systems: follows what they did, compiles, and draws the shader's parts. The keys are for the stand-ins and the questions.</summary>
-    public void Update(float delta, float time, MoonWorks.Input.Inputs? inputs)
+    /// <summary>
+    /// After the UI's systems: the code's views follow what they did, answer a question asked over the code, and draw;
+    /// the preview, the compile and the chrome are the session's own systems (<see cref="SessionSystems"/>).
+    /// </summary>
+    public void Update(float delta, MoonWorks.Input.Inputs? inputs)
     {
         var laps = TickLaps.Start();
-        Follow();
+        _groups.Follow();
         if (_showsGraph && _compiledStack is { } stack)
             _graph.Show(stack, _tuning.Version, name => stack.ScheduleValue(name, _tuning.Value(name)));
         _graph.Update();
         bool asking = _groups.Answer(inputs, _files);
         laps.Lap("editor: layout, graph");
-        _camera.Follow(_preview);
-        _view.UseCamera(_camera.Camera(_preview));
-        // The pointer counts only over the preview; elsewhere the shader keeps where it last was (the middle at first).
-        PointerAt at = _slots.Preview.Entity.TryGetComponent(out PointerAt found) ? found : default;
-        Vector2 mouse = at.In(UiLayout.Box(_slots.Preview.Entity));
-        bool over = at.Over && _preview.HasPoint(mouse);
-        _handles.Follow(_preview, HandleView(), Focused.OnMain && SquareShown && !Inspector.On ? Main.Buffer : null, Main.History,
-            () => { if (_expand?.Expanded != true) Focus(); }, _view.Material?.Reports, over ? mouse : null);
-        _view.UseProbe(ShapeSites.Canvas, _handles.Probe);
-        _compiledVersion = Inspector.Follow(_view, _preview, HandleView(), _handles.Probe, at.Held && over) ? -1 : _compiledVersion;
-        Inspector.Show(_groups.All, _view.Material?.Reports, DebugSites, _stack is null ? "" : LabelOf(Main));
-        laps.Lap("editor: shape handles");
         if (!asking)
             Point();
 
         _groups.FollowPopups(Library, delta);
-        _sinceEdit = _groups.Edited ? 0 : _sinceEdit + delta;
         laps.Lap("editor: pointer, popups, hover");
-
-        int version = Version;
-        CompileOrHold(version);
-
-        // The clips follow the shader's text as it is typed, not the last compile.
-        if (_clipsVersion != version)
-        {
-            _clipsVersion = version;
-            (string joined, _clipPlaces) = Joined();
-            _column.Use(joined);
-            _tuning.UseStandIns(PlayStandIns.Needed(joined));
-        }
-
-        laps.Lap("editor: compile, clips");
-        // While the code doesn't have the keys (a press on the preview took them), the play keys are the shader's.
-        if (inputs is not null && !_groups.AnyFocused)
-            _standIns.PressKeys(inputs);
-        // A preview with run control runs the stack on its own clock, which the clips show; others keep the host's time.
-        _timeline.Run = _view.Run;
-        _view.Run?.Tick(delta);
-        _timeline.Advance(delta, _view.TakesClock ? null : _view.Run?.Clock.Time ?? time);
-        (float seconds, float beats) = _timeline.Clock;
-        _view.UseClock(seconds, beats);
-        _view.UseProbe(ProbeNodes.Window, _column.ProbeWindow);
-
-        if (_preview.HasPoint(mouse))
-            _pointer = mouse;
-        _standIns.Update(delta, _pointer, _preview, _timeline.Progress, seconds, beats, _tuning);
-        UpdateView();
-        laps.Lap("editor: clock, stand-ins, view");
-
-        TextBuffer buffer = Focused.Shown.Buffer;
-        _chrome.Show(new EditorState(
-            buffer.Line, buffer.Column, _status, _statusColour,
-            PreviewStale: SquareShown && (_shownProblems.Exists(problem => problem.Severity == SlangSeverity.Error) || !_everCompiled),
-            PreviewNote: _everCompiled ? "showing the last version that compiled" : "nothing has compiled yet",
-            _shownProblems, _offered));
-        laps.Lap("editor: draw chrome (bar, problems, guide)");
-        _column.Draw();
-        laps.Lap("editor: draw clips");
         _groups.Draw();
         laps.Lap("editor: draw hover, completion, tabs");
         DrawFiles(inputs);

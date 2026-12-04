@@ -1,0 +1,163 @@
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Threading.Tasks;
+using Friflo.Engine.ECS;
+using Friflo.Engine.ECS.Systems;
+using Xanadu.Slang;
+using Xanadu.Ui.Ecs.Ui;
+
+namespace Xanadu.Host.Tools.ShaderEditing;
+
+/// <summary>
+/// Every session's compile, off the frame so typing never waits on Slang: once typing pauses (<see cref="Settle"/>),
+/// or at once when asked (<see cref="CompileNow"/>), the editor's texts go to a task with their warnings read beside
+/// it; when it finishes, the build goes to the preview, its problems onto their texts, and the bar says how it went
+/// (<see cref="CompileStatus"/>). While a handle on the preview is held, the drag runs its own compile and only its
+/// values change (<see cref="DragPreview"/>).
+/// </summary>
+internal sealed class CompileSystem : QuerySystem<SessionEditor, CompileState>
+{
+    /// <summary>How long typing has to pause before a compile starts.</summary>
+    private const float Settle = 0.3f;
+
+    public CompileSystem() => Filter.AllTags(Tags.Get<ShaderSession>()).WithoutAnyTags(Tags.Get<Covered>());
+
+    protected override void OnUpdate()
+    {
+        // A finished compile makes the plan's entities and the preview's parts, structural changes: the sessions (a handful) are listed first.
+        foreach (Entity session in Query.ToEntityList())
+        {
+            if (session.GetComponent<SessionEditor>().Code is { } code)
+                Step(session, code);
+        }
+    }
+
+    private void Step(Entity session, ShaderCodeEditor code)
+    {
+        ref CompileState state = ref session.GetComponent<CompileState>();
+        state.SinceEdit = code.Edited ? 0 : state.SinceEdit + Tick.deltaTime;
+        if (state.Running is { IsCompleted: true } done)
+        {
+            state.Running = null;
+            Finish(session, code, done.Result);
+        }
+
+        // From here on the session's tags and components change only at the end, so the state is read once.
+        state = ref session.GetComponent<CompileState>();
+        bool asked = session.Tags.Has<CompileNow>();
+        bool now = asked | Feed(ref state, code) | code.Drag.TakeReleased();
+        bool started = false;
+        int version = code.Version;
+        if (code.Drag.Holds)
+            code.Drag.Show();
+        else if (state.Running is null && (now || state.CompiledVersion != version))
+        {
+            if (now || state.SinceEdit >= Settle)
+            {
+                state.Running = Run(code.CompileInputs());
+                started = true;
+            }
+        }
+        else if (state.Running is null && state.EverCompiled)
+            code.Drag.Warm(version);
+
+        // A spinner over the preview until the text now loaded has had its first compile, good or bad.
+        state.Loading &= state.CompiledVersion != version;
+        code.PreviewSlot.Busy(state.Loading);
+        bool first = !state.EverCompiled;
+
+        if (started && first)
+            session.AddComponent(new CompileStatus("compiling…", UiRole.TextMuted));
+        if (started && asked)
+            session.RemoveTag<CompileNow>();
+        else if (!started && now && !asked)
+            session.AddTag<CompileNow>();
+    }
+
+    /// <summary>Gives the preview the plan's watches and the fixture picked when they changed; true when it has to compile again for them.</summary>
+    private static bool Feed(ref CompileState state, ShaderCodeEditor code)
+    {
+        bool again = false;
+        if (code.Plan.WatchVersion != state.WatchedVersion)
+        {
+            state.WatchedVersion = code.Plan.WatchVersion;
+            code.View.UseWatches(code.Plan.WatchedBuffers, code.Plan.WatchedImage);
+            again = true;
+        }
+        if (code.Fixtures.Version != state.FixtureVersion)
+        {
+            state.FixtureVersion = code.Fixtures.Version;
+            code.View.UseFixture(code.Fixtures.Asked);
+            again = true;
+        }
+
+        return again;
+    }
+
+    /// <summary>Compiles off the frame; a stack is composed there too, and the warnings are read beside it.</summary>
+    private static Task<CompileResult> Run(CompileInputs inputs)
+    {
+        // The type names and costs are never changed after start, so the lint can read them off the frame.
+        Task<List<SlangProblem>> lint = Task.Run(() => SlangLint.Check(inputs.Joined, inputs.TypeNames, inputs.ShapeCosts));
+        return Task.Run(() =>
+        {
+            var clock = Stopwatch.StartNew();
+            SlangShaders.ResetSlangTime();
+            string source = inputs.Joined;
+            try
+            {
+                // Composing checks the stack's shape (each entry once, the files named plainly), worded as Slang's errors are.
+                if (inputs.Stack is { } stack)
+                    source = ShaderStack.Compose(stack, inputs.Files);
+                // The open file's shapes marked, so the GPU reports where it put them; what the marks break (or a
+                // problem of the code's own, worded at its real columns) compiles unmarked.
+                string marked = inputs.Stack is null ? inputs.Sited[0].Text : ShaderStack.Compose(inputs.Stack, inputs.Sited);
+                PreviewBuild? build;
+                try { build = (PreviewBuild?)inputs.View.Compile(marked); }
+                catch (Exception) when (marked != source) { build = (PreviewBuild?)inputs.View.Compile(source); }
+                return new CompileResult(inputs.Version, source, inputs.Places, build, null, clock.ElapsedMilliseconds, SlangShaders.SlangMilliseconds, lint.Result);
+            }
+            catch (Exception exception)
+            {
+                return new CompileResult(inputs.Version, source, inputs.Places, null, exception.Message, clock.ElapsedMilliseconds, SlangShaders.SlangMilliseconds, lint.Result);
+            }
+        });
+    }
+
+    /// <summary>A finished compile: its build to the preview, its problems onto their texts, and the bar says how it went.</summary>
+    private static void Finish(Entity session, ShaderCodeEditor code, CompileResult compiled)
+    {
+        session.GetComponent<CompileState>().CompiledVersion = compiled.Version;
+        string? error = compiled.Error;
+        code.SpreadConversions(compiled.Places, compiled.Source, SlangShaders.ColourConversionsOf(compiled.Source));
+        string said = "";
+        if (error is null)
+        {
+            try { said = code.Show(compiled.Build!, compiled.Source); }
+            catch (Exception exception) { error = $"{code.View.Label}(1): error: the GPU refused it: {exception.Message}"; }
+        }
+
+        code.SpreadProblems(compiled.Places, compiled.Source, error, compiled.Lint);
+        code.ListProblems();
+        if (error is not null)
+        {
+            int count = code.ShownProblems.Count(problem => problem.Severity == SlangSeverity.Error);
+            session.AddComponent(new CompileStatus($"{count} problem{(count == 1 ? "" : "s")}", UiRole.Bad));
+            return;
+        }
+
+        code.Tuning.Use(compiled.Build!.Params);
+        session.GetComponent<CompileState>().EverCompiled = true;
+        int warnings = code.ShownProblems.Count;
+        string warned = warnings == 0 ? "" : $" · {warnings} warning{(warnings == 1 ? "" : "s")}";
+        long ms = compiled.Ms;
+        double slangMs = compiled.SlangMs;
+        // Slang's own share apart from ours (wrapping, rewrites, reflection); none at all when the cache had it.
+        string split = slangMs > 0 ? $" (ours {Math.Max(0, ms - (long)slangMs)} · slang {(long)slangMs})" : " (cached)";
+        // The library from source is the slow path: say why it couldn't be precompiled.
+        if (SlangShaders.ModuleProblem is { } unbuilt)
+            split += $" · library not precompiled: {unbuilt}";
+        session.AddComponent(new CompileStatus($"compiled in {ms} ms{split}{warned}{said}", warnings == 0 ? UiRole.Good : UiRole.Warn));
+    }
+}

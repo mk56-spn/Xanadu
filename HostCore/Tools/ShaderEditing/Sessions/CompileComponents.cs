@@ -1,0 +1,53 @@
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using Friflo.Engine.ECS;
+using Xanadu.Slang;
+
+namespace Xanadu.Host.Tools.ShaderEditing;
+
+/// <summary>
+/// Compile the session's files at the next chance, without waiting for typing to pause: they were opened afresh, a
+/// file was added or renamed, a library module saved, a value watched or a pixel inspected. <see cref="CompileSystem"/>
+/// takes it off when the compile starts.
+/// </summary>
+internal struct CompileNow : ITag;
+
+/// <summary>The session's compile: how long typing has paused, the one running off the frame, and what was last shown.</summary>
+internal struct CompileState : IComponent
+{
+    /// <summary>The files' version the last finished compile read; -1 before one.</summary>
+    public int CompiledVersion;
+
+    /// <summary>Seconds since the code was last typed in.</summary>
+    public float SinceEdit;
+
+    /// <summary>The compile off the frame; null while none runs.</summary>
+    public Task<CompileResult>? Running;
+
+    /// <summary>Something compiled since the files were opened: the preview shows the last that did.</summary>
+    public bool EverCompiled;
+
+    /// <summary>The files just opened haven't had their first compile: a spinner over the preview.</summary>
+    public bool Loading;
+
+    /// <summary>The plan's watches and the fixtures, as the preview was last given them.</summary>
+    public int WatchedVersion, FixtureVersion;
+
+    public static CompileState Fresh => new() { CompiledVersion = -1, Loading = true };
+}
+
+/// <summary>What the bar says about the session's last compile (or what it couldn't do), in its colour.</summary>
+internal struct CompileStatus(string text, Color colour) : IComponent
+{
+    public string Text = text;
+    public Color Colour = colour;
+}
+
+/// <summary>What the session's editor hands a compile: its texts as one, where each is in it, and what reads them.</summary>
+internal sealed record CompileInputs(
+    int Version, string Joined, List<Placed> Places, string? Stack, List<StackFile> Files, List<StackFile> Sited,
+    IEditorPreview View, HashSet<string> TypeNames, Dictionary<string, float> ShapeCosts);
+
+/// <summary>What a compile off the frame hands back.</summary>
+internal sealed record CompileResult(
+    int Version, string Source, List<Placed> Places, PreviewBuild? Build, string? Error, long Ms, double SlangMs, List<SlangProblem> Lint);

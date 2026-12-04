@@ -1,0 +1,32 @@
+using Friflo.Engine.ECS;
+using Xanadu.Host.Tools.ShaderEditing;
+
+namespace Xanadu.Tools.Shaders;
+
+/// <summary>
+/// On the tool's <see cref="ShaderSession"/>: the code and preview of one stack, its <see cref="Xanadu.Core.Subject"/>.
+/// It outlives the stacks it shows: opening another builds a fresh editor on the same entity, and its tags (what the
+/// preview overlays, whether the graph shows) carry over.
+/// </summary>
+internal struct ToolSession : ITag;
+
+/// <summary>The editor's version when its files were last compared with the folder's; -1 to compare again.</summary>
+internal struct ComparedVersion(int value) : IComponent
+{
+    public int Value = value;
+}
+
+/// <summary>The session shows the stack's render graph in place of its code.</summary>
+internal struct GraphShown : ITag;
+
+/// <summary>The preview draws the triangles' edges.</summary>
+internal struct TrianglesShown : ITag;
+
+/// <summary>The preview marks where uv is 0 and 1.</summary>
+internal struct UvShown : ITag;
+
+/// <summary>Write the session's stack to its folder.</summary>
+internal readonly record struct SaveStack;
+
+/// <summary>Put the session's stack back as its folder holds it: a fresh editor on the folder's files.</summary>
+internal readonly record struct RevertStack;
