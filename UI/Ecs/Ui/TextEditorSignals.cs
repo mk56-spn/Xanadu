@@ -24,6 +24,9 @@ public readonly record struct TextKey(TextBuffer Buffer, Key Key, bool Shift, bo
 /// <summary>Characters typed, before they are inserted; asks whether the owner put them in itself.</summary>
 public readonly record struct TextTyped(TextBuffer Buffer, string Text);
 
+/// <summary>The frame's keys and typing changed the text; what the owner changes now joins the same undo step (a template's linked fields).</summary>
+public readonly record struct TextEdited(TextBuffer Buffer);
+
 /// <summary>A press inside the editor's area before it places the caret (a popup over the text); asks.</summary>
 public readonly record struct TextPressed(TextBuffer Buffer, Vector2 Point);
 

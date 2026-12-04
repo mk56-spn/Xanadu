@@ -7,6 +7,7 @@ using System.Linq;
 using Xanadu.Host.Tools.ShaderEditing;
 using Xanadu.Slang;
 using Xanadu.Ui.Editing;
+using Xanadu.Ui.Ecs.Ui;
 using KeyCode = MoonWorks.Input.KeyCode;
 
 namespace Xanadu.Tools.Shaders;
@@ -53,8 +54,11 @@ internal sealed class ShaderSearch(EntityStore store, QuickPick pick, SearchPlac
 
     public bool Open => pick.Open;
 
-    /// <summary>Opens a search by name (<c>--search=files</c>), for verification shots: files, names, text, line, actions or everything.</summary>
+    /// <summary>Opens a search by name (<c>--search=files</c>), for verification shots: files, names, text, line, actions, history or everything.</summary>
     public static (string Kind, string Query)? Start { get; set; }
+
+    /// <summary>Shows that copy (0 the newest) of the open file from local history at start (<c>--history=N</c>), for verification shots.</summary>
+    public static int? StartHistory { get; set; }
 
     /// <summary>The keys that open a search, then the popup itself.</summary>
     protected override void OnUpdateGroup()
@@ -73,6 +77,14 @@ internal sealed class ShaderSearch(EntityStore store, QuickPick pick, SearchPlac
         {
             Start = null;
             Show(kind, query);
+        }
+
+        if (StartHistory is { } kept && places.Opened() is not null && UiLayout.Box(CodeViews.Row(_session)).Size.X > 0)
+        {
+            StartHistory = null;
+            List<PickItem> versions = History();
+            if (kept < versions.Count)
+                versions[kept].Pick();
         }
 
         if (_libraryLate && Library.Ready is not null)
@@ -104,6 +116,8 @@ internal sealed class ShaderSearch(EntityStore store, QuickPick pick, SearchPlac
                 Show("structure");
             else if (ctrl && alt && !shift && keys.IsPressed(KeyCode.T) && !Texts.IsReadOnly(shownText))
                 Show("surround");
+            else if (alt && shift && !ctrl && keys.IsPressed(KeyCode.H))
+                Show("history");
             else if (ctrl && !alt && keys.IsPressed(KeyCode.E))
                 Show(shift ? "locations" : "recent");
             else if (ShiftTwice(keys, shift, delta))
@@ -139,6 +153,10 @@ internal sealed class ShaderSearch(EntityStore store, QuickPick pick, SearchPlac
             case "recent": pick.Show("RECENT FILES", "Ctrl+E · most recent first", q => Rank(Recent(), q), query); break;
             case "locations": pick.Show("RECENT LOCATIONS", "Ctrl+Shift+E · where the caret jumped from", q => Rank(Locations(), q), query); break;
             case "surround": pick.Show("SURROUND WITH", "Ctrl+Alt+T · round the selection, or the line or word at the caret", q => Rank(Surrounds(), q), query); break;
+            case "history":
+                List<PickItem> versions = History();
+                pick.Show("LOCAL HISTORY", $"Alt+Shift+H · {Texts.Label(HistoryFile)} as each save left it, newest first", q => Rank(versions, q), query);
+                break;
             case "actions": pick.Show("ACTIONS", "Ctrl+Shift+A", q => Rank(Actions(), q), query); break;
             default: pick.Show("SEARCH EVERYWHERE", "Shift Shift · stacks, files, names, actions", q => Rank([.. Files(), .. Names(library: q.Length > 1), .. Actions()], q), query); break;
         }
@@ -217,7 +235,41 @@ internal sealed class ShaderSearch(EntityStore store, QuickPick pick, SearchPlac
         new("Surround with", "Ctrl+Alt+T", "action", () => Show("surround")),
         new("Recent locations", "Ctrl+Shift+E", "action", () => Show("locations")),
         new("Search everywhere", "Shift Shift", "action", () => Show("everything")),
+        new("Local history", "Alt+Shift+H", "action", () => Show("history")),
+        new("Edit live templates", "", "action", EditTemplates),
     ];
+
+    /// <summary>Opens the live templates file in the view with the keys; Ctrl+S there puts its changes to use.</summary>
+    private void EditTemplates()
+    {
+        if (Texts.Templates(_session) is not { IsNull: false } templates)
+            return;
+        EditorGroup view = CodeViews.Selected(_session);
+        view.OpenFile(templates);
+        view.Focus();
+    }
+
+    /// <summary>The stack file local history is for: the one shown, else the one shown last.</summary>
+    private Entity HistoryFile => Texts.IsStack(Shown) ? Shown : CodeViews.Selected(_session).Main;
+
+    /// <summary>The copies saves kept of <see cref="HistoryFile"/>, newest first, each with how far it is from the file now.</summary>
+    private List<PickItem> History()
+    {
+        Entity file = HistoryFile;
+        if (places.Opened() is not { } stack || _session.GetComponent<SessionEditor>().Code is not { } code)
+            return [];
+        TextBuffer now = Texts.Buffer(file);
+        var items = new List<PickItem>();
+        foreach (FileVersion version in ShaderStacks.Store.Versions(stack, Texts.Label(file)))
+        {
+            string? old = ShaderStacks.Store.ReadVersion(version);
+            LineDiff diff = LineDiff.Of(old?.Split('\n') ?? [], now.Lines);
+            string detail = old is null ? "gone" : diff.Added + diff.Removed == 0 ? "same as now" : $"−{diff.Removed} +{diff.Added} lines";
+            items.Add(new PickItem(LocalHistory.When(version), detail, "version", () => LocalHistory.Show(code, file, version)));
+        }
+
+        return items.Count > 0 ? items : [new PickItem("No saves kept yet", "each Ctrl+S keeps a copy", "", () => { })];
+    }
 
     /// <summary>Every way to surround the shown file's selection, done as one step of its history.</summary>
     private List<PickItem> Surrounds() =>

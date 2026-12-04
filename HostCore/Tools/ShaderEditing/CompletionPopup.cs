@@ -56,6 +56,23 @@ internal sealed class CompletionPopup(IRectCanvas canvas, Handle item, Rect2 bou
     {
         bool force = _forced;
         _forced = false;
+        _completions = completions;
+        if (StartTemplate is { } named)
+        {
+            StartTemplate = null;
+            string line = buffer.Lines[buffer.Line];
+            buffer.Place(buffer.Line, line.Length);
+            buffer.Insert("\n" + line[..TextIndent.Of(line)] + named);
+            TakeTemplateKey(buffer, Key.Tab, shift: false, ctrl: false, alt: false);
+        }
+
+        // A template's field is selected to be typed over: the list waits for the typing.
+        if (Template.Active && buffer.HasSelection)
+        {
+            Open = false;
+            return;
+        }
+
         string before = buffer.Lines[buffer.Line][..buffer.Column];
         List<Completion>? found = completions.At(before, StackTexts.With(buffer.Lines, Elsewhere), out int start, buffer.Line);
         if (found is null || _dismissed == (buffer.Line, start))
@@ -96,14 +113,8 @@ internal sealed class CompletionPopup(IRectCanvas canvas, Handle item, Rect2 bou
         Completion choice = _items[_selected];
         if (choice.Text is { } text)
         {
-            // A snippet: written in whole, the caret where it marks.
-            int line = buffer.Line, column = Start;
-            buffer.Replace(Start, buffer.Column, "");
-            int caret = text.IndexOf(Completion.Caret);
-            string before = caret >= 0 ? text[..caret] : text;
-            buffer.Insert(text.Replace(Completion.Caret.ToString(), ""));
-            string[] lines = before.Split('\n');
-            buffer.Place(line + lines.Length - 1, (lines.Length == 1 ? column : 0) + lines[^1].Length);
+            // A template (a snippet, a call): written in whole, its fields filled in turn.
+            Expand(buffer, Start, text);
             Open = false;
             return;
         }
@@ -116,6 +127,67 @@ internal sealed class CompletionPopup(IRectCanvas canvas, Handle item, Rect2 bou
         };
         buffer.Replace(Start, buffer.Column, choice.Name + after);
         Open = false;
+    }
+
+    /// <summary>A template's name typed on a new line after the caret's and expanded once completion is ready (<c>--template=for</c>), for verification shots.</summary>
+    public static string? StartTemplate { get; set; }
+
+    /// <summary>The template being filled in, once a snippet is written in.</summary>
+    public LiveTemplate Template { get; } = new();
+
+    /// <summary>The completions last followed with, for expanding a template's name on Tab while the list is shut.</summary>
+    private SlangCompletions? _completions;
+
+    /// <summary>Replaces the line from <paramref name="start"/> to the caret with a template body, indented like the line.</summary>
+    private void Expand(TextBuffer buffer, int start, string body)
+    {
+        string line = buffer.Lines[buffer.Line];
+        string indent = line[..TextIndent.Of(line)];
+        buffer.Replace(start, buffer.Column, "");
+        Template.Insert(buffer, TextTemplate.Expand(body, indent));
+    }
+
+    /// <summary>
+    /// The template keys while the list is shut: Tab writes in the template named just before the caret, and while one
+    /// is being filled in Tab and Shift+Tab move between its fields and Enter or Esc finish it. True when taken.
+    /// </summary>
+    public bool TakeTemplateKey(TextBuffer buffer, Key key, bool shift, bool ctrl, bool alt)
+    {
+        if (Open || ctrl || alt)
+            return false;
+        if (Template.Active)
+        {
+            if (key == Key.Tab)
+                Template.Move(buffer, shift ? -1 : 1);
+            else if (key is Key.Enter or Key.KpEnter or Key.Escape && !shift)
+                Template.Finish(buffer);
+            else
+                return false;
+            return true;
+        }
+
+        if (key != Key.Tab || shift || buffer.HasSelection || _completions is null)
+            return false;
+        string before = buffer.Lines[buffer.Line][..buffer.Column];
+        List<Completion>? found = _completions.At(before, StackTexts.With(buffer.Lines, Elsewhere), out int start, buffer.Line);
+        if (found?.Find(c => c.Kind == CompletionKind.Snippet && c.Name == before[start..].Trim()) is not { Text: { } body })
+            return false;
+        Expand(buffer, start, body);
+        Open = false;
+        return true;
+    }
+
+    /// <summary>Before drawing: the template follows the caret, its current field boxed and the others lit.</summary>
+    public void MarkTemplate(TextBuffer buffer, List<TextCell> boxed, List<TextSpan> lit)
+    {
+        Template.Follow(buffer);
+        foreach ((int line, int column, int length, bool current) in Template.Fields)
+        {
+            if (!current)
+                lit.Add(new TextSpan(line, column, length, UiCodeRole.Usage));
+            for (int i = 0; current && i < length; i++)
+                boxed.Add(new TextCell(line, column + i));
+        }
     }
 
     /// <summary>Takes the entry under a click; true if the click was on the list.</summary>

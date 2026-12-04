@@ -10,15 +10,30 @@ internal static class SlangEditorSignals
     public static void Listen(Entity code, SlangEditorHost host, Func<bool> fix)
     {
         code.GetComponent<TextEditor>().LineComment = "//";
-        code.AddSignalHandler<TextVersionDue>(signal => signal.Entity.GetComponent<TextEditor>().OwnerVersion = host.Version);
-        code.AddSignalHandler<TextPrepare>(signal => host.Prepare(signal.Event.Buffer, signal.Event.Boxed, signal.Event.Lit));
-        code.AddSignalHandler<TextDecorate>(signal => host.Decorate(signal.Event.Buffer, signal.Event.Line, signal.Event.Decor));
+        var history = new HistoryMarks(code.Store);
+        code.AddSignalHandler<TextVersionDue>(signal =>
+        {
+            ref TextEditor editor = ref signal.Entity.GetComponent<TextEditor>();
+            editor.OwnerVersion = HashCode.Combine(host.Version, history.Version(editor.Buffer));
+        });
+        code.AddSignalHandler<TextPrepare>(signal =>
+        {
+            host.Prepare(signal.Event.Buffer, signal.Event.Boxed, signal.Event.Lit);
+            host.Completion.MarkTemplate(signal.Event.Buffer, signal.Event.Boxed, signal.Event.Lit);
+        });
+        code.AddSignalHandler<TextEdited>(signal => host.Completion.Template.Follow(signal.Event.Buffer));
+        code.AddSignalHandler<TextDecorate>(signal =>
+        {
+            host.Decorate(signal.Event.Buffer, signal.Event.Line, signal.Event.Decor);
+            history.Decorate(signal.Event.Buffer, signal.Event.Line, signal.Event.Decor);
+        });
         code.AddSignalHandler<TextIndentAsked>(signal => signal.Entity.AnswerIndent(host.IndentFor(signal.Event.Buffer, signal.Event.Line)));
         code.AddSignalHandler<TextKey>(signal =>
         {
             TextKey key = signal.Event;
             bool fixing = key.Alt && !key.Ctrl && !key.Shift && key.Key is Key.Enter or Key.KpEnter;
-            if (fixing && fix() || host.TakeKey(key.Buffer, key.Key, key.Shift, key.Ctrl, key.Alt))
+            if (fixing && fix() || host.TakeKey(key.Buffer, key.Key, key.Shift, key.Ctrl, key.Alt)
+                || !host.ReadOnly && host.Completion.TakeTemplateKey(key.Buffer, key.Key, key.Shift, key.Ctrl, key.Alt))
                 signal.Entity.Take();
         });
         code.AddSignalHandler<TextTyped>(signal =>

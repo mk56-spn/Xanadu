@@ -29,6 +29,8 @@ using Xanadu.Tools.Shaders;
 // dotnet run --project Tools/Shaders -- --find=<text>[ --replace=<text>] -> starts with the find bar open on that text
 // dotnet run --project Tools/Shaders -- --find=<text> --carets -> starts with every match of that text selected, a caret at each
 // dotnet run --project Tools/Shaders -- --search=<kind>[:<query>] -> starts with a search up: files, names, text, line, actions, everything
+// dotnet run --project Tools/Shaders -- --template=<name>   -> types that template's name on a new line after the caret's and expands it (Tab), its first field selected
+// dotnet run --project Tools/Shaders -- --history=N         -> shows the open file's Nth newest copy from local history beside it, the changes marked
 // dotnet run --project Tools/Shaders -- --inspect=x,y       -> starts with the pixel inspector on, at that pixel of the canvas
 string? shot = null, open = null;
 bool graph = false;
@@ -125,6 +127,10 @@ foreach (string arg in args)
         float[] at = [.. arg["--inspect=".Length..].Split(',').Select(n => float.Parse(n, System.Globalization.CultureInfo.InvariantCulture))];
         Xanadu.Host.Tools.ShaderEditing.PixelInspector.Start = new System.Numerics.Vector2(at[0], at[1]);
     }
+    else if (arg.StartsWith("--template=", StringComparison.Ordinal))
+        Xanadu.Host.Tools.ShaderEditing.CompletionPopup.StartTemplate = arg["--template=".Length..];
+    else if (arg.StartsWith("--history=", StringComparison.Ordinal))
+        Xanadu.Tools.Shaders.ShaderSearch.StartHistory = int.Parse(arg["--history=".Length..]);
     else if (arg == "--carets")
         Xanadu.Host.Tools.ShaderEditing.FindBar.StartCarets = true;
     else if (arg == "--usages")

@@ -50,3 +50,21 @@ internal struct TextProblems() : IComponent
     public List<SlangProblem> Firing = [];
     public List<(ColourConversion Place, string Text)> Conversions = [];
 }
+
+/// <summary>The live templates file (<see cref="CodeTemplates"/>): its <see cref="SavedText"/> is the file's, and Ctrl+S writes it.</summary>
+internal struct TemplateText : ITag;
+
+/// <summary>An older copy of a text (local history) shown beside it: the text it is compared with.</summary>
+internal struct ComparedWith(Entity target) : ILinkComponent
+{
+    public Entity Target = target;
+
+    public readonly Entity GetIndexedValue() => Target;
+}
+
+/// <summary>The lines that differ between a text (old) and the one it is <see cref="ComparedWith"/> (new), as that one's buffer was at <see cref="Version"/>.</summary>
+internal struct LineChanges(LineDiff diff, int version) : IComponent
+{
+    public LineDiff Diff = diff;
+    public int Version = version;
+}

@@ -75,7 +75,7 @@ public sealed class SlangCompletionPlacesTests
         List<Completion> offered = At("[|\nvoid blow(uint i) { }");
         int pass = offered.FindIndex(c => c.Name == "Pass"), size = offered.FindIndex(c => c.Name == "Size");
         Assert.That(pass, Is.GreaterThanOrEqualTo(0).And.LessThan(size));
-        Assert.That(offered.Find(c => c.Name == "Pass").Text, Is.EqualTo("Pass($)"));
+        Assert.That(offered.Find(c => c.Name == "Pass").Text, Is.EqualTo("Pass($END$)"));
 
         List<Completion> resource = At("[|\nList<uint> pool;");
         Assert.That(resource.FindIndex(c => c.Name == "Size"), Is.LessThan(resource.FindIndex(c => c.Name == "Pass")));

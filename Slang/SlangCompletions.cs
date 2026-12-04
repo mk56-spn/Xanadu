@@ -15,7 +15,7 @@ public enum CompletionKind
     Namespace,
     Variable,
     Attribute,
-    /// <summary>A whole function the host calls (shade, update), written out with its body.</summary>
+    /// <summary>A live template (<see cref="CodeTemplate"/>): a whole function or statement, written out with its fields.</summary>
     Snippet,
 }
 
@@ -25,8 +25,11 @@ public enum CompletionKind
 /// </summary>
 public readonly record struct Completion(string Name, CompletionKind Kind, string Detail, Vector4? Swatch = null, string? Doc = null, string? Text = null)
 {
-    /// <summary>Where a snippet's <see cref="Text"/> puts the caret.</summary>
-    public const char Caret = '$';
+    /// <summary>
+    /// What a call's <see cref="Text"/> adds to its name: the brackets, the caret between. <see cref="Text"/> is a
+    /// template body (<c>$field$</c>, <c>$END$</c> for the caret; see <c>TextTemplate</c>).
+    /// </summary>
+    public const string CallText = "($END$)";
 
     /// <summary>How hovering names it: a call with its signature, a value with its type first.</summary>
     public string Header => Kind switch

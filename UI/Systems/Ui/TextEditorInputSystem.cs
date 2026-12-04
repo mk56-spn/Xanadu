@@ -81,6 +81,9 @@ public sealed class TextEditorInputSystem(IPointerInputSource pointer, IKeyboard
             {
                 anyFocused = true;
                 Keys(ref editor, delta, ref breaksRun, ref stepped, ref refused);
+                // The owner follows the frame's edits up before they become a step, so what it adds joins it.
+                if (!stepped && buffer.Version != version)
+                    entity.EmitSignal(new TextEdited(buffer));
             }
 
             if (!stepped)

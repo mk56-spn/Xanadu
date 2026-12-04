@@ -95,7 +95,8 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
             TextLineDecor decor = layout.Decorate(buffer, index);
             var row = new Rect2(layout.Area.Position.X, y, layout.Area.Size.X, LineHeight);
 
-            if (decor.Mark is { Tint.A: > 0 } tinted)
+            // A tint is a plain colour (alpha above 0) or a theme role (alpha below 0, UiPaint); 0 is none.
+            if (decor.Mark is { Tint.A: not 0f } tinted)
                 canvas.DrawRect(item, row, tinted.Tint);
             else if (index == buffer.Line && focused)
                 canvas.DrawRect(item, row, CaretLine);

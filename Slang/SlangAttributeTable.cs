@@ -113,7 +113,7 @@ internal sealed partial class SlangAttributeTable
     }
 
     private static Completion Written(Completion attribute) =>
-        attribute with { Text = attribute.Detail.Length > 0 ? attribute.Name + "($)" : attribute.Name };
+        attribute with { Text = attribute.Detail.Length > 0 ? attribute.Name + Completion.CallText : attribute.Name };
 
     /// <summary>The keys an attribute takes by name (<c>[Pass(over: …)]</c> → over, groups), from its signature.</summary>
     private static IEnumerable<string> Keys(string attribute) =>
