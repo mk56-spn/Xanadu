@@ -12,12 +12,12 @@ namespace Xanadu.Ui.Systems.Ui;
 /// when held), Shift to select, Ctrl+A/C/X/V (whole-line copy/cut with no selection), Ctrl+Z/Ctrl+Shift+Z for
 /// undo/redo, Ctrl+Y delete line, Ctrl+D duplicate, Alt+Shift+Up/Down move lines, Shift+Enter / Ctrl+Alt+Enter
 /// new line below/above, Ctrl+W / Ctrl+Shift+W extend/shrink selection, Ctrl+Shift+J join lines, Ctrl+Shift+U
-/// toggle case, Ctrl+Alt+L reformat, Ctrl+/ and Ctrl+Shift+/ comments, Ctrl+-/= and Ctrl+Shift+-/= folding,
+/// toggle case, Ctrl+Alt+L reformat, Ctrl+/ and Ctrl+Shift+/ comments, Ctrl+-/= and Ctrl+Shift+-/= folding, Ctrl+Alt+-/= and Ctrl+0 zoom,
 /// Ctrl+[/] block bounds, Ctrl+Home/End file bounds, Enter keeping the indent, Tab to the next indent step;
 /// Esc, F2/Shift+F2, Ctrl+F4, Shift+F6, Ctrl+B, Ctrl+Shift+M, Ctrl+Space, Alt+Enter, Alt/Ctrl+Alt+Left/Right and
 /// Ctrl+S go to the owner. The pointer works on every editor: a press focuses the one it lands in (and unfocuses
 /// the rest), a click places the caret (with Ctrl, the owner may then go somewhere), a double click selects a word,
-/// a drag selects, and the wheel scrolls. The owner hears keys, typing and presses first.
+/// a drag selects, a press or drag on the overview ruler scrolls there, and the wheel scrolls (Shift sideways, Ctrl zooms). The owner hears keys, typing and presses first.
 /// </summary>
 public sealed class TextEditorInputSystem(IPointerInputSource pointer, IKeyboardState keyboard) : QuerySystem<TextEditor>
 {
@@ -117,7 +117,7 @@ public sealed class TextEditorInputSystem(IPointerInputSource pointer, IKeyboard
         TextBuffer buffer = editor.Buffer;
         TextEditorLayout layout = editor.Layout;
         if (!input.Pressed)
-            (editor.Dragging, editor.Box) = (false, null);
+            (editor.Dragging, editor.Box, editor.Scrubbing) = (false, null, false);
 
         // A right press puts the caret where it lands (a selection it lands in stays), so a menu on the editor acts there.
         if (secondary && layout.Area.HasPoint(input.Position) && layout.Hit(buffer, input.Position) is { } spot)
@@ -135,6 +135,14 @@ public sealed class TextEditorInputSystem(IPointerInputSource pointer, IKeyboard
 
             if (layout.Editor.Asks(new TextPressed(buffer, input.Position)))
             {
+                breaksRun = true;
+                return true;
+            }
+
+            if (TextEditorView.Ruler(layout.Area).HasPoint(input.Position))
+            {
+                layout.ScrollToRuler(buffer, input.Position.Y);
+                editor.Scrubbing = true;
                 breaksRun = true;
                 return true;
             }
@@ -193,6 +201,8 @@ public sealed class TextEditorInputSystem(IPointerInputSource pointer, IKeyboard
 
             return true;
         }
+        else if (editor.Scrubbing)
+            layout.ScrollToRuler(buffer, input.Position.Y);
         else if (editor.Dragging && layout.Hit(buffer, input.Position, dragging: true) is { } to)
         {
             // An Alt+drag makes a box; after a double or triple click the drag grows by whole words or lines.

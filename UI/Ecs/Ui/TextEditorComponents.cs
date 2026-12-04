@@ -65,6 +65,9 @@ public struct TextEditor : IComponent
     /// <summary>A press began in the text and is still held: moving drags the selection.</summary>
     public bool Dragging;
 
+    /// <summary>A press began on the overview ruler and is still held: moving scrolls the text to the line under it.</summary>
+    public bool Scrubbing;
+
     /// <summary>An Alt+drag's corners (line, column past the line's end too): a caret and selection on every line between.</summary>
     public ((int Line, int Column) From, (int Line, int Column) To)? Box;
 
@@ -132,6 +135,9 @@ public sealed class TextLineDecor
 /// <summary>Making and focusing text editors.</summary>
 public static class TextEditors
 {
+    /// <summary>The code size new editors start at and Ctrl+0 gives back: the library's default unless a tool starts them zoomed.</summary>
+    public static int FirstSize { get; set; } = TextEditorView.DefaultSize;
+
     /// <summary>A text editor over <paramref name="area"/>, drawing into a new canvas item under <paramref name="parent"/>, focused.</summary>
     public static Entity Create(EntityStore store, Handle parent, Rect2 area, string text)
     {
@@ -142,7 +148,7 @@ public static class TextEditors
 
         var buffer = new TextBuffer();
         buffer.Load(text);
-        Entity entity = store.CreateEntity(new TextEditor
+        Entity entity = store.CreateEntity(new TextSize(FirstSize), new TextEditor
         {
             Buffer = buffer,
             History = new TextHistory(buffer),
@@ -172,6 +178,7 @@ public static class TextEditors
 
         var buffer = new TextBuffer();
         buffer.Load(text);
+        node.Entity.AddComponent(new TextSize(FirstSize));
         node.Entity.AddComponent(new TextEditor
         {
             Buffer = buffer,
@@ -186,9 +193,14 @@ public static class TextEditors
         return node.Entity;
     }
 
-    /// <summary>An editor on a laid-out node takes the node's box as its area (and its item's clip); a free one keeps its own.</summary>
+    /// <summary>
+    /// An editor takes its <see cref="TextSize"/> as its code's size; one on a laid-out node takes the node's box as
+    /// its area (and its item's clip), a free one keeps its own.
+    /// </summary>
     public static void Follow(Entity entity, ref TextEditor editor)
     {
+        if (entity.TryGetComponent(out TextSize size))
+            editor.Layout.FontSize = size.Value;
         if (!entity.HasComponent<Laid>())
             return;
 
@@ -200,6 +212,20 @@ public static class TextEditors
         CanvasServer.Current.SetCustomRect(editor.Item, true, area);
     }
 
+    /// <summary>
+    /// Zooms an editor's code <paramref name="steps"/> sizes up (down when negative) the type scale
+    /// (<see cref="TextEditorView.Sizes"/>), or back to <see cref="FirstSize"/> when <paramref name="reset"/>, keeping the caret in view.
+    /// </summary>
+    public static void Zoom(Entity entity, int steps, bool reset = false)
+    {
+        ref TextEditor editor = ref entity.GetComponent<TextEditor>();
+        ref TextSize size = ref entity.GetComponent<TextSize>();
+        size.Value = reset ? FirstSize : TextEditorView.Zoom(size.Value, steps);
+        editor.Layout.FontSize = size.Value;
+        editor.Layout.Reveal(editor.Buffer, editor.Buffer.Line);
+        editor.Layout.RevealColumn(editor.Buffer, editor.Buffer.Line, editor.Buffer.Column);
+    }
+
     /// <summary>Removes a text editor and its canvas item; one made on a node leaves the node to its owner.</summary>
     public static void Delete(Entity entity)
     {
@@ -209,6 +235,7 @@ public static class TextEditors
         if (entity.HasComponent<Rectangle>())
         {
             entity.RemoveComponent<TextEditor>();
+            entity.RemoveComponent<TextSize>();
             entity.RemoveTag<TextEditorFocused>();
             return;
         }

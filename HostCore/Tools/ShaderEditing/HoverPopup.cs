@@ -53,7 +53,7 @@ internal sealed class HoverPopup(IRectCanvas canvas, Handle item, Rect2 bounds)
     /// <param name="note">What to say of a place before its signature (a suggestion on it, why it is faded), in its colour; or null.</param>
     public void Follow(
         TextBuffer buffer, SlangCompletions completions, Func<TextBuffer, int, int, (string Text, Color Colour)?> note,
-        (int Line, int Column, float Bottom)? under, Vector2 pointer, float delta)
+        (int Line, int Column, float Top, float Bottom)? under, Vector2 pointer, float delta)
     {
         List<Completion>? found = null;
         (string Text, Color Colour)? reason = null;
@@ -99,7 +99,7 @@ internal sealed class HoverPopup(IRectCanvas canvas, Handle item, Rect2 bounds)
             _shown = found ?? [];
             _shownReason = reason;
             _anchor = new Vector2(pointer.X, still.Bottom);
-            _lineHeight = TextEditorLayout.LineHeight;
+            _lineHeight = still.Bottom - still.Top;
         }
     }
 

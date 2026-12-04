@@ -82,6 +82,26 @@ public sealed class TextEditorInputSystemTests : EcsSystemTest
     }
 
     [Test]
+    public void APressOnTheOverviewRulerScrollsThereAndADragFollows()
+    {
+        Entity editor = TextEditors.Create(Store, default, Area, string.Join('\n', new string[200]));
+        Frame();
+        TextEditorLayout layout = editor.GetComponent<TextEditor>().Layout;
+        Rect2 strip = TextEditorView.Ruler(Area);
+        var middle = new Vector2(strip.Position.X + strip.Size.X / 2, strip.Position.Y + strip.Size.Y / 2);
+        _pointer.Current = new PointerInput(middle, true);
+        GpuAnswer.Over(Store, middle);
+        Frame();
+
+        Assert.That(layout.Scroll, Is.EqualTo(100 - layout.VisibleRows / 2));
+        Assert.That(editor.GetComponent<TextEditor>().Buffer.Line, Is.Zero, "the caret stays where it was");
+
+        _pointer.Current = new PointerInput(new Vector2(middle.X, strip.Position.Y), true);
+        Frame();
+        Assert.That(layout.Scroll, Is.Zero);
+    }
+
+    [Test]
     public void CtrlZUndoesARunOfTyping()
     {
         Entity editor = TextEditors.Create(Store, default, Area, "");

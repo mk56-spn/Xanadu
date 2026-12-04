@@ -23,9 +23,13 @@ internal static class TextEditorShortcuts
         .. Repeating, Key.Home, Key.End, Key.Escape, Key.F2, Key.F4, Key.F6, Key.F7, Key.Space,
         Key.A, Key.B, Key.C, Key.D, Key.J, Key.L, Key.M, Key.S, Key.U, Key.V, Key.W, Key.X, Key.Y, Key.Z,
         Key.Slash, Key.KpDivide, Key.Minus, Key.Equal, Key.KpSubtract, Key.KpAdd, Key.Bracketleft, Key.Bracketright,
+        Key.Key0, Key.Kp0,
     ];
 
-    /// <summary>Folding (Ctrl+-/=, Ctrl+Shift+-/=), block start/end (Ctrl+[/]), extend/shrink selection (Ctrl+W / Ctrl+Shift+W), Home/End.</summary>
+    /// <summary>
+    /// Folding (Ctrl+-/=, Ctrl+Shift+-/=), zoom (Ctrl+Alt+-/=, Ctrl+0 back), block start/end (Ctrl+[/]),
+    /// extend/shrink selection (Ctrl+W / Ctrl+Shift+W), Home/End.
+    /// </summary>
     public static void HandleNavigation(in TextEditor editor, HeldKeys keys, TextSelectionStack selections, bool ctrl, bool shift, bool alt)
     {
         TextBuffer buffer = editor.Buffer;
@@ -33,6 +37,12 @@ internal static class TextEditorShortcuts
         // Ctrl+- / Ctrl+= folds/opens the block round the caret; Ctrl+Shift+- / = folds/opens all blocks.
         bool minus = keys.Pressed.Contains(Key.Minus) || keys.Pressed.Contains(Key.KpSubtract);
         bool plus = keys.Pressed.Contains(Key.Equal) || keys.Pressed.Contains(Key.KpAdd);
+
+        // Ctrl+Alt+- / Ctrl+Alt+= zooms the code a step out or in; Ctrl+0 gives its first size back.
+        if (ctrl && alt && !shift && minus != plus)
+            TextEditors.Zoom(editor.Layout.Editor, plus ? 1 : -1);
+        if (ctrl && !alt && !shift && (keys.Pressed.Contains(Key.Key0) || keys.Pressed.Contains(Key.Kp0)))
+            TextEditors.Zoom(editor.Layout.Editor, 0, reset: true);
         if (ctrl && !alt && (minus || plus))
         {
             TextFolds folds = editor.Layout.Folds(buffer);

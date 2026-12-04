@@ -597,8 +597,15 @@ host fills; tests leave the headless defaults.
     Ctrl+A/C/X/V; Ctrl+Z and Ctrl+Y / Ctrl+Shift+Z undo and redo on the
     shared `UndoHistory`: a run of plain typing is one step until the caret
     moves or typing pauses for a second; Enter, paste, cut, anything the owner
-    does or typing over a selection is a step of its own. No horizontal scroll
-    yet. **Shader** (`HostCore/Tools/ShaderEditing/`): `SlangEditorHost` is the owner
+    does or typing over a selection is a step of its own. Long lines scroll
+    sideways under a gutter that stays put (the caret is kept in view;
+    Shift+wheel scrolls; MoonWorks reports no horizontal wheel yet). The code
+    zooms along the type scale (`TextEditorView.Sizes`, a `TextSize` component on
+    the editor): Ctrl+wheel, Ctrl+Alt+= / Ctrl+Alt+-, Ctrl+0 back (Ctrl+-/= and
+    Ctrl+Shift+-/= are folding). An overview ruler down the right edge
+    (`TextEditorRuler`) is the scroll track: the visible rows' window, a mark per
+    line the owner marks (its problem colour), find matches and the caret's
+    line; a press or drag on it scrolls there. **Shader** (`HostCore/Tools/ShaderEditing/`): `SlangEditorHost` is the owner
     (tokens, bracket colours, hints, problems, the completion list's keys,
     Enter after `{` and `}` indenting); `EditorChrome`, `EditorTuning`, the
     popups and the previews (`IEditorPreview`) sit beside it. The language

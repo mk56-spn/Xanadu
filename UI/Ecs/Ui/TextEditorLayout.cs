@@ -12,12 +12,12 @@ namespace Xanadu.Ui.Ecs.Ui;
 /// blocks folded away in each text it has shown (<see cref="TextFolds"/>).
 /// Turns points into places in the text and back.
 /// </summary>
-public sealed class TextEditorLayout(Rect2 area)
+public sealed class TextEditorLayout
 {
-    public const int FontSize = 14;
-    public const float LineHeight = 20;
-    public const float Gutter = 44;
     public const float Inset = 10;
+
+    /// <summary>A line's height and the gutter's width per pixel of the font: 20 and 44 at the default 14.</summary>
+    private const float LineSpacing = 20f / TextEditorView.DefaultSize, GutterSpacing = 44f / TextEditorView.DefaultSize;
 
     /// <summary>The canvas's text sits this far right of its box's left edge.</summary>
     public const float TextPadding = 4;
@@ -27,13 +27,45 @@ public sealed class TextEditorLayout(Rect2 area)
     /// <summary>Each text's folds, kept with the text: an editor showing several in turn (tabs) keeps each one's.</summary>
     private readonly ConditionalWeakTable<TextBuffer, TextFolds> _folds = [];
 
-    public Rect2 Area { get; set; } = area;
+    public TextEditorLayout(Rect2 area, int fontSize = TextEditorView.DefaultSize)
+    {
+        Area = area;
+        FontSize = fontSize;
+    }
+
+    public Rect2 Area { get; set; }
+
+    /// <summary>The code's size (its zoom); the line height, gutter and character width follow it.</summary>
+    public int FontSize
+    {
+        get => _fontSize;
+        set
+        {
+            if (value == _fontSize)
+                return;
+            _fontSize = value;
+            CharWidth = UiTextMetrics.MonoCharWidth(value);
+            LineHeight = MathF.Round(value * LineSpacing);
+            Gutter = MathF.Round(value * GutterSpacing);
+        }
+    }
+
+    private int _fontSize;
+
+    /// <summary>One line's height at <see cref="FontSize"/>.</summary>
+    public float LineHeight { get; private set; }
+
+    /// <summary>The line numbers' column, left of the text.</summary>
+    public float Gutter { get; private set; }
 
     /// <summary>One character's width in the monospaced face.</summary>
-    public float CharWidth { get; } = UiTextMetrics.MonoCharWidth(FontSize);
+    public float CharWidth { get; private set; }
 
     /// <summary>The first line shown.</summary>
     public int Scroll { get; set; }
+
+    /// <summary>The first column shown: the text is scrolled this many columns left under the gutter.</summary>
+    public int FirstColumn { get; set; }
 
     /// <summary>Where the caret was drawn last frame (blinking or not); null when its line is scrolled away.</summary>
     public Rect2? CaretRect { get; internal set; }
@@ -47,7 +79,17 @@ public sealed class TextEditorLayout(Rect2 area)
     /// <summary>Rows that fit: a line takes one, a note one more.</summary>
     public int VisibleRows => (int)((Area.Size.Y - Inset * 2) / LineHeight);
 
-    public float TextLeft => Area.Position.X + Gutter + Inset;
+    /// <summary>Where the text's first column is drawn: left of <see cref="TextEdge"/> when scrolled sideways.</summary>
+    public float TextLeft => TextEdge - FirstColumn * CharWidth;
+
+    /// <summary>The left edge of the text's room, right of the gutter; text scrolled past it is hidden.</summary>
+    public float TextEdge => Area.Position.X + Gutter + Inset;
+
+    /// <summary>The right edge of the text's room, left of the overview ruler.</summary>
+    public float TextRight => Area.End.X - TextEditorView.RulerWidth;
+
+    /// <summary>Whole columns that fit between the gutter and the ruler.</summary>
+    public int VisibleColumns => Math.Max(1, (int)((TextRight - TextEdge - Inset) / CharWidth));
 
     /// <summary>The rows drawn last frame, top to bottom: their top, their line, and for a note row the marked column.</summary>
     internal List<(float Top, int Line, int? NoteColumn)> Rows { get; } = [];
@@ -92,7 +134,7 @@ public sealed class TextEditorLayout(Rect2 area)
                 return line;
         }
 
-        if (point.X >= TextLeft)
+        if (point.X >= TextEdge)
             return null;
         TextFolds folds = Folds(buffer);
         foreach ((float top, int line, int? note) in Rows)
@@ -140,10 +182,10 @@ public sealed class TextEditorLayout(Rect2 area)
         return (row.Line, Column(buffer, row.Line, point.X));
     }
 
-    /// <summary>The character under a point and the bottom of its row; null off the text, past a line's end, on an inlay or a note.</summary>
-    public (int Line, int Column, float Bottom)? Under(TextBuffer buffer, Vector2 point)
+    /// <summary>The character under a point and the top and bottom of its row; null off the text, past a line's end, on an inlay or a note.</summary>
+    public (int Line, int Column, float Top, float Bottom)? Under(TextBuffer buffer, Vector2 point)
     {
-        if (!Area.HasPoint(point) || point.X < TextLeft)
+        if (!Area.HasPoint(point) || point.X < TextEdge || point.X >= TextRight)
             return null;
         foreach ((float top, int index, int? note) in Rows)
         {
@@ -164,7 +206,7 @@ public sealed class TextEditorLayout(Rect2 area)
             }
 
             int column = visual - shift;
-            return column < line.Length ? (index, column, top + LineHeight) : null;
+            return column < line.Length ? (index, column, top, top + LineHeight) : null;
         }
 
         return null;
@@ -183,6 +225,16 @@ public sealed class TextEditorLayout(Rect2 area)
 
         while (Scroll < line && RowsFrom(buffer, folds, Scroll, line) > VisibleRows)
             Scroll = folds.Next(Scroll);
+    }
+
+    /// <summary>Scrolls so the line under a height on the overview ruler sits in the middle of the rows shown.</summary>
+    public void ScrollToRuler(TextBuffer buffer, float y)
+    {
+        TextFolds folds = Folds(buffer);
+        int line = TextEditorView.RulerLine(TextEditorView.Ruler(Area), y, buffer.Lines.Count);
+        if (folds.Hiding(line) is var header and >= 0)
+            line = header;
+        Scroll = folds.Step(line, -VisibleRows / 2, buffer.Lines.Count);
     }
 
     /// <summary>Where a text column is drawn: inlays at or before it push it right, so the caret sits after one.</summary>
@@ -207,9 +259,28 @@ public sealed class TextEditorLayout(Rect2 area)
         return _scratch;
     }
 
+    /// <summary>Scrolls sideways just enough to keep a column of a line, as drawn after its inlays, in view.</summary>
+    public void RevealColumn(TextBuffer buffer, int line, int column)
+    {
+        if (line >= 0 && line < buffer.Lines.Count)
+            FirstColumn = TextEditorView.KeepInView(FirstColumn, VisualColumn(Decorate(buffer, line).Inlays, column), VisibleColumns);
+    }
+
+    /// <summary>Scrolls sideways by <paramref name="columns"/>, no further than the longest line needs.</summary>
+    public void ScrollColumns(TextBuffer buffer, int columns)
+    {
+        int longest = 0;
+        foreach (string line in buffer.Lines)
+            longest = Math.Max(longest, line.Length);
+        FirstColumn = Math.Clamp(FirstColumn + columns, 0, Math.Max(FirstColumn, TextEditorView.MostFirstColumn(longest, VisibleColumns)));
+    }
+
+    /// <summary>The visual column at <paramref name="x"/>; the gutter counts as the first column shown.</summary>
+    private int VisualAt(float x) => Math.Max(0, (int)MathF.Round((MathF.Max(x, TextEdge) - TextLeft) / CharWidth));
+
     private int Column(TextBuffer buffer, int line, float x)
     {
-        int visual = Math.Max(0, (int)MathF.Round((x - TextLeft) / CharWidth));
+        int visual = VisualAt(x);
         return LogicalColumn(Decorate(buffer, line).Inlays, visual, buffer.Lines[line].Length);
     }
 
@@ -229,7 +300,7 @@ public sealed class TextEditorLayout(Rect2 area)
 
     /// <summary>The column at <paramref name="x"/> on a line, counted on past its end as if spaces followed: a box selection's edge.</summary>
     public int ColumnPastEnd(TextBuffer buffer, int line, float x) =>
-        LogicalColumn(Decorate(buffer, line).Inlays, Math.Max(0, (int)MathF.Round((x - TextLeft) / CharWidth)), int.MaxValue);
+        LogicalColumn(Decorate(buffer, line).Inlays, VisualAt(x), int.MaxValue);
 
     /// <summary>The text column drawn at a visual column; a click on an inlay lands just after it.</summary>
     private static int LogicalColumn(List<TextInlay> inlays, int visual, int length)
@@ -251,5 +322,5 @@ public sealed class TextEditorLayout(Rect2 area)
 
 /// <summary>Everything an editor's drawing depends on: when none of it moved, last frame's picture stands.</summary>
 internal readonly record struct TextEditorDrawn(
-    TextBuffer Buffer, int Version, int Line, int Column, (int Line, int Column)? Anchor, int Scroll, Rect2 Area, bool Focused, bool CaretOn,
-    int OwnerVersion, Handle Item, int Folds, int Search, int Carets);
+    TextBuffer Buffer, int Version, int Line, int Column, (int Line, int Column)? Anchor, int Scroll, int FirstColumn, int FontSize, Rect2 Area,
+    bool Focused, bool CaretOn, int OwnerVersion, Handle Item, int Folds, int Search, int Carets);

@@ -8,7 +8,7 @@ namespace Xanadu.Ui.Systems.Ui;
 
 /// <summary>
 /// The one reader of the wheel over UI: scrolls the ECS viewport, pooled list
-/// (<see cref="UiList"/>) or text editor under the pointer, or zooms the view
+/// (<see cref="UiList"/>) or text editor under the pointer (with Shift sideways, with Ctrl zooming its code), or zooms the view
 /// (<see cref="PanZoom"/>) under it about the pointer; the one on the
 /// topmost layer and, on that layer, the innermost: an editor in a scrolling
 /// page scrolls itself, not the page. It takes the wheel only when there is one, leaving the notches for
@@ -21,6 +21,7 @@ public sealed partial class ScrollSystem(
     IWheelSource? wheel = null) : QuerySystem<ScrollOffset, Laid>
 {
     private const int EditorLinesPerNotch = 3;
+    private const int EditorColumnsPerNotch = 8;
 
     private ArchetypeQuery<TextEditor>? _editors;
 
@@ -47,6 +48,10 @@ public sealed partial class ScrollSystem(
                 target.GetComponent<PanZoom>().ZoomAbout(pointer - target.GetComponent<Laid>().Box.GetCenter(), wheel.TakeWheel());
             else if (!target.IsNull && target.HasComponent<UiList>())
                 Scroll(target, wheel.TakeWheel());
+            else if (!target.IsNull && target.HasComponent<TextEditor>() && wheel.Control)
+                TextEditors.Zoom(target, Math.Sign(wheel.TakeWheel()));
+            else if (!target.IsNull && target.HasComponent<TextEditor>() && wheel.Shift)
+                ScrollSideways(target.GetComponent<TextEditor>(), wheel.TakeWheel());
             else if (!target.IsNull && target.HasComponent<TextEditor>())
                 Scroll(target.GetComponent<TextEditor>(), wheel.TakeWheel());
             else if (!target.IsNull)
@@ -70,6 +75,10 @@ public sealed partial class ScrollSystem(
 
     private static void Scroll(in TextEditor editor, int notches) =>
         editor.Layout.Scroll = editor.Layout.Folds(editor.Buffer).Step(editor.Layout.Scroll, -notches * EditorLinesPerNotch, editor.Buffer.Lines.Count);
+
+    /// <summary>Shift+wheel: up scrolls left, down right, as the wheel's lines run up and down.</summary>
+    private static void ScrollSideways(in TextEditor editor, int notches) =>
+        editor.Layout.ScrollColumns(editor.Buffer, -notches * EditorColumnsPerNotch);
 
     /// <summary>The z index of the layer a viewport draws on, so the topmost one takes the wheel.</summary>
     private static int LayerZ(Entity entity)

@@ -167,7 +167,7 @@ public sealed class TextCaretsTests : EcsSystemTest
     {
         (Entity entity, TextBuffer buffer) = Editor("float a;\nint b;\nfloat cc;");
         TextEditorLayout layout = entity.GetComponent<TextEditor>().Layout;
-        Vector2 At(int line, int column) => new(layout.TextLeft + column * layout.CharWidth, layout.Area.Position.Y + TextEditorLayout.Inset + line * TextEditorLayout.LineHeight + 10);
+        Vector2 At(int line, int column) => new(layout.TextLeft + column * layout.CharWidth, layout.Area.Position.Y + TextEditorLayout.Inset + line * layout.LineHeight + 10);
         Point(At(0, 6), true);
         Assert.That((buffer.Line, buffer.Column), Is.EqualTo((0, 6)), "the press lands");
         Point(At(2, 7), true);

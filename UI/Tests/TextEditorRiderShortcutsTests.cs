@@ -236,6 +236,26 @@ public sealed class TextEditorRiderShortcutsTests : EcsSystemTest
     }
 
     [Test]
+    public void CtrlAltPlusAndMinusZoomTheCodeAndCtrlZeroResetsIt()
+    {
+        Entity editor = TextEditors.Create(Store, default, Area, "void a() {\n    x();\n}");
+        TextBuffer buffer = editor.GetComponent<TextEditor>().Buffer;
+        Frame();
+
+        Chord(Key.Ctrl, Key.Alt, Key.Equal);
+        Chord(Key.Ctrl, Key.Alt, Key.Equal);
+        Assert.That(editor.GetComponent<TextSize>().Value, Is.EqualTo(TextEditorView.Zoom(TextEditorView.DefaultSize, 2)));
+        Assert.That(editor.GetComponent<TextEditor>().Layout.Folds(buffer).Folded, Is.Empty, "zooming doesn't fold");
+
+        Chord(Key.Ctrl, Key.Alt, Key.Minus);
+        Assert.That(editor.GetComponent<TextSize>().Value, Is.EqualTo(TextEditorView.Zoom(TextEditorView.DefaultSize, 1)));
+
+        Chord(Key.Ctrl, Key.Key0);
+        Assert.That(editor.GetComponent<TextSize>().Value, Is.EqualTo(TextEditorView.DefaultSize));
+        Assert.That(editor.GetComponent<TextEditor>().Layout.FontSize, Is.EqualTo(TextEditorView.DefaultSize));
+    }
+
+    [Test]
     public void RiderOwnerShortcutsAreForwardedAndRespectReadOnly()
     {
         Entity editor = TextEditors.Create(Store, default, Area, "float x = 1;");

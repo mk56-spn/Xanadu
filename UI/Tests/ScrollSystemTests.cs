@@ -44,6 +44,39 @@ public sealed class ScrollSystemTests
         Assert.That(editor.GetComponent<TextEditor>().Layout.Scroll, Is.EqualTo(3));
     }
 
+    [Test]
+    public void ShiftAndTheWheelScrollAnEditorSideways()
+    {
+        var store = new EntityStore();
+        Entity editor = TextEditors.Create(store, default, new Rect2(400, 200, 300, 200), new string('x', 200) + "\nb");
+        var pointer = new Pointer { Notches = -2, Shift = true };
+        var root = new SystemRoot(store);
+        root.Add(new ScrollSystem(pointer, pointer));
+
+        root.Update(new UpdateTick(1f / 60f, 0));
+        TextEditorLayout layout = editor.GetComponent<TextEditor>().Layout;
+        Assert.That((layout.Scroll, layout.FirstColumn), Is.EqualTo((0, 16)));
+
+        pointer.Notches = 5;
+        root.Update(new UpdateTick(1f / 60f, 0));
+        Assert.That(layout.FirstColumn, Is.Zero, "never scrolls left of the first column");
+    }
+
+    [Test]
+    public void ControlAndTheWheelZoomAnEditorsCode()
+    {
+        var store = new EntityStore();
+        Entity editor = TextEditors.Create(store, default, new Rect2(400, 200, 300, 200), "a\nb");
+        var pointer = new Pointer { Notches = 1, Control = true };
+        var root = new SystemRoot(store);
+        root.Add(new ScrollSystem(pointer, pointer));
+
+        root.Update(new UpdateTick(1f / 60f, 0));
+
+        Assert.That(editor.GetComponent<TextSize>().Value, Is.EqualTo(TextEditorView.Zoom(TextEditorView.DefaultSize, 1)));
+        Assert.That(editor.GetComponent<TextEditor>().Layout.FontSize, Is.EqualTo(editor.GetComponent<TextSize>().Value));
+    }
+
     [TestCase(40, 0, TestName = "ALongEditorInAPageTakesTheWheelItself")]
     [TestCase(3, 48, TestName = "AnEditorWhoseTextFitsLeavesTheWheelToItsPage")]
     public void AnEditorInsideAScrollingPage(int lines, int pageScrolls)
@@ -88,9 +121,9 @@ public sealed class ScrollSystemTests
 
         public int Notches { get; set; }
 
-        public bool Control => false;
+        public bool Control { get; set; }
 
-        public bool Shift => false;
+        public bool Shift { get; set; }
 
         public PointerInput Read() => new(Position, false);
 
