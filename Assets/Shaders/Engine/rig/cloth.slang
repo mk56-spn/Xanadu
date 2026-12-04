@@ -1,6 +1,7 @@
 // Cloth (RigCloth): a grid of points hanging from bones, simulated here. Each cloth's points live in `clothState`
-// from frame to frame; every frame `flutter` (a thread a cloth, solved in order as the CPU did) takes the fixed steps
-// the host's clock spent and draws the cloth between its last two steps. Pinned points ride their bones; free points
+// from frame to frame; every frame `flutter` (a workgroup a cloth) takes the fixed steps the host's clock spent and
+// draws the cloth between its last two steps. Its threads share the points out; links and triangles come in colours
+// that share no point (RigClothShape), so a colour is solved all at once, a barrier between colours. Pinned points ride their bones; free points
 // fall and are held to their neighbours by links (down at full length, across and diagonally only against bunching,
 // every second point against folding by the stiffness); triangles may not fold through; the two side edges meet the
 // leg capsules (remembering which side of each leg they were on) and every row's edges enclose the legs it crosses;
@@ -16,10 +17,13 @@ struct ClothRun
     uint firstRest, firstLink, links, firstTriangle;
     uint triangles, firstPin, pins, firstTether;
     uint tethers, firstCapsule, capsules, firstSide;
-    uint steps, settle, clearSides, pad0;
+    uint steps, settle, clearSides, firstColour;
     float2 gravity;
     float damping, bend;
-    float blend, step, pad1, pad2;
+    float blend, step;
+    /// How many colours its links and triangles come in: `clothColours` from `firstColour` holds where each link
+    /// colour starts and one past the last, then the same for the triangles.
+    uint linkColours, triangleColours;
 };
 
 /// A point at rest (rig space) and whether it is pinned.
@@ -79,6 +83,7 @@ struct ClothPoint
 [Host] List<ClothHold> clothPins;
 [Host] List<ClothHold> clothTethers;
 [Host] List<ClothCapsule> clothCapsules;
+[Host] List<uint> clothColours;
 [Reported] List<ClothPoint> clothState;
 /// Per edge point and capsule: -1 or 1 for the side of the leg it was last clear on, 0 if never.
 List<int> clothSides;
@@ -86,6 +91,8 @@ List<int> clothSides;
 [Default(0)] uniform int clothCount;
 
 static const uint CLOTH_ITERATIONS = 16;
+/// The threads one cloth's workgroup shares its points out over.
+static const uint CLOTH_THREADS = 64;
 static const uint CLOTH_SETTLE_STEPS = 180;
 /// How far a link across may stretch before it pulls back, and the share of a leg's speed along it a touching point
 /// loses per pass (RigClothSimulation).
@@ -183,10 +190,10 @@ bool crossing(float2 from, float2 axis, float2 capFrom, float2 capTo, float radi
     return least <= most;
 }
 
-/// Every row's two edge points enclose each leg the row's line crosses: on the simulated points, or on the drawn ones.
-void contain(ClothRun r, bool simulated)
+/// Row `row`'s two edge points enclose each leg the row's line crosses: on the simulated points, or on the drawn ones.
+void contain(ClothRun r, uint row, bool simulated)
 {
-    for (uint e = 0; e < edgeCount(r); e += 2)
+    uint e = row * 2;
     {
         uint left = edgeAt(r, e), right = edgeAt(r, e + 1);
         ClothPoint pl = clothState[r.firstPoint + left], pr = clothState[r.firstPoint + right];
@@ -194,7 +201,7 @@ void contain(ClothRun r, bool simulated)
         float2 across = (simulated ? pr.now : pr.drawn) - from;
         float width = length(across);
         if (width <= 1e-4)
-            continue;
+            return;
         float2 axis = across / width;
         float least = 3.0e38, most = -3.0e38;
         for (uint k = 0; k < r.capsules; k++)
@@ -208,7 +215,7 @@ void contain(ClothRun r, bool simulated)
             most = max(most, hi);
         }
         if (least == 3.0e38)
-            continue;
+            return;
         if (least < 0.0 && !pinnedAt(r, left))
         {
             if (simulated)
@@ -314,23 +321,22 @@ void relax(ClothRun r, ClothLink link)
     }
 }
 
-/// Each triangle keeps its winding and at least its least area, its corners pushed apart the way that grows it fastest.
-void unfold(ClothRun r)
+/// Triangle `t` keeps its winding and at least its least area, its corners pushed apart the way that grows it fastest.
+void unfold(ClothRun r, uint t)
 {
-    for (uint t = 0; t < r.triangles; t++)
     {
         ClothTriangle tri = clothTriangles[r.firstTriangle + t];
         float2 a = nowAt(r, tri.a), b = nowAt(r, tri.b), c = nowAt(r, tri.c);
         float shortfall = tri.least - 0.5 * cross2(b - a, c - a);
         if (shortfall <= 0.0)
-            continue;
+            return;
         float2 ab = b - a, ac = c - a;
         float2 growB = float2(ac.y, -ac.x) * 0.5, growC = float2(-ab.y, ab.x) * 0.5;
         float2 growA = -(growB + growC);
         float wa = pinnedAt(r, tri.a) ? 0.0 : 1.0, wb = pinnedAt(r, tri.b) ? 0.0 : 1.0, wc = pinnedAt(r, tri.c) ? 0.0 : 1.0;
         float sum = wa * dot(growA, growA) + wb * dot(growB, growB) + wc * dot(growC, growC);
         if (sum <= 1e-8)
-            continue;
+            return;
         float s = shortfall / sum;
         setNow(r, tri.a, a + growA * (wa * s));
         setNow(r, tri.b, b + growB * (wb * s));
@@ -338,10 +344,9 @@ void unfold(ClothRun r)
     }
 }
 
-/// A tethered point that strayed past its reach goes back to its edge, keeping the speed that runs along it.
-void tether(ClothRun r)
+/// Tethered point `t` that strayed past its reach goes back to its edge, keeping the speed that runs along it.
+void tether(ClothRun r, uint t)
 {
-    for (uint t = 0; t < r.tethers; t++)
     {
         ClothHold hold = clothTethers[r.firstTether + t];
         float2 anchor = clothBone(r, hold.bone, hold.offset);
@@ -349,7 +354,7 @@ void tether(ClothRun r)
         float2 offset = p.now - anchor;
         float distance = length(offset);
         if (distance <= hold.radius)
-            continue;
+            return;
         float2 outward = distance > 1e-4 ? offset / distance : float2(0.0, 1.0);
         float2 velocity = p.now - p.previous;
         float away = dot(velocity, outward);
@@ -361,11 +366,16 @@ void tether(ClothRun r)
     }
 }
 
-void stepCloth(ClothRun r)
+void sync() { AllMemoryBarrierWithGroupSync(); }
+
+/// One fixed step, shared out over the cloth's threads (`me` one of them): every point moved on, the pinned ones to
+/// their bones; then each pass relaxes the links and unfolds the triangles a colour at a time, has each row's edges
+/// enclose and meet the legs, and pulls the tethered points back.
+void stepCloth(ClothRun r, uint me)
 {
     float dt2 = r.step * r.step;
     uint count = r.columns * r.rows;
-    for (uint i = 0; i < count; i++)
+    for (uint i = me; i < count; i += CLOTH_THREADS)
     {
         if (pinnedAt(r, i))
             continue;
@@ -375,7 +385,7 @@ void stepCloth(ClothRun r)
         p.now += velocity + r.gravity * dt2;
         clothState[r.firstPoint + i] = p;
     }
-    for (uint k = 0; k < r.pins; k++)
+    for (uint k = me; k < r.pins; k += CLOTH_THREADS)
     {
         ClothHold pin = clothPins[r.firstPin + k];
         ClothPoint p = clothState[r.firstPoint + pin.point];
@@ -383,71 +393,96 @@ void stepCloth(ClothRun r)
         p.now = clothBone(r, pin.bone, pin.offset);
         clothState[r.firstPoint + pin.point] = p;
     }
+    sync();
+    uint triangleColoursAt = r.firstColour + r.linkColours + 1;
     for (uint it = 0; it < CLOTH_ITERATIONS; it++)
     {
-        for (uint l = 0; l < r.links; l++)
-            relax(r, clothLinks[r.firstLink + l]);
-        unfold(r);
-        contain(r, true);
-        for (uint c = 0; c < r.capsules; c++)
+        for (uint c = 0; c < r.linkColours; c++)
         {
-            float2 cf, ct;
-            float radius;
-            capsuleOf(r, c, cf, ct, radius);
-            for (uint e = 0; e < edgeCount(r); e++)
+            uint end = clothColours[r.firstColour + c + 1];
+            for (uint l = clothColours[r.firstColour + c] + me; l < end; l += CLOTH_THREADS)
+                relax(r, clothLinks[r.firstLink + l]);
+            sync();
+        }
+        for (uint c = 0; c < r.triangleColours; c++)
+        {
+            uint end = clothColours[triangleColoursAt + c + 1];
+            for (uint t = clothColours[triangleColoursAt + c] + me; t < end; t += CLOTH_THREADS)
+                unfold(r, t);
+            sync();
+        }
+        for (uint row = me; row < r.rows; row += CLOTH_THREADS)
+        {
+            contain(r, row, true);
+            for (uint c = 0; c < r.capsules; c++)
             {
-                uint i = edgeAt(r, e);
-                if (!pinnedAt(r, i))
-                    collideEdge(r, cf, ct, radius, e * r.capsules + c, i, oppositeOf(r, e));
+                float2 cf, ct;
+                float radius;
+                capsuleOf(r, c, cf, ct, radius);
+                for (uint e = row * 2; e < row * 2 + 2; e++)
+                {
+                    uint i = edgeAt(r, e);
+                    if (!pinnedAt(r, i))
+                        collideEdge(r, cf, ct, radius, e * r.capsules + c, i, oppositeOf(r, e));
+                }
             }
         }
-        tether(r);
+        sync();
+        for (uint t = me; t < r.tethers; t += CLOTH_THREADS)
+            tether(r, t);
+        sync();
     }
 }
 
-/// One cloth a thread: settled from rest when new, stepped, then drawn between its last two steps.
-[Pass(64, over: clothCount)]
-void flutter(uint c)
+/// One cloth a workgroup: settled from rest when new, stepped, then drawn between its last two steps.
+[Pass(CLOTH_THREADS, groups: clothCount)]
+void flutter(uint thread)
 {
-    ClothRun r = clothRuns[c];
+    ClothRun r = clothRuns[dispatch.group];
+    uint me = dispatch.thread;
     uint count = r.columns * r.rows;
     if (r.clearSides != 0 || r.settle != 0)
     {
-        for (uint k = 0; k < edgeCount(r) * r.capsules; k++)
+        for (uint k = me; k < edgeCount(r) * r.capsules; k += CLOTH_THREADS)
             clothSides[r.firstSide + k] = 0;
     }
     if (r.settle != 0)
     {
-        for (uint i = 0; i < count; i++)
+        for (uint i = me; i < count; i += CLOTH_THREADS)
         {
             float2 at = clothRests[r.firstRest + i].at;
             ClothPoint p = { at, at, at, at };
             clothState[r.firstPoint + i] = p;
         }
+        sync();
         for (uint s = 0; s < CLOTH_SETTLE_STEPS; s++)
-            stepCloth(r);
-        for (uint i = 0; i < count; i++)
+            stepCloth(r, me);
+        for (uint i = me; i < count; i += CLOTH_THREADS)
             clothState[r.firstPoint + i].before = clothState[r.firstPoint + i].now;
     }
+    sync();
     for (uint s = 0; s < r.steps; s++)
     {
-        for (uint i = 0; i < count; i++)
+        for (uint i = me; i < count; i += CLOTH_THREADS)
             clothState[r.firstPoint + i].before = clothState[r.firstPoint + i].now;
-        stepCloth(r);
+        stepCloth(r, me);
     }
 
     // Between the last two steps; pinned points exactly where their bones are now, and the legs kept inside.
-    for (uint i = 0; i < count; i++)
+    for (uint i = me; i < count; i += CLOTH_THREADS)
     {
         ClothPoint p = clothState[r.firstPoint + i];
         clothState[r.firstPoint + i].drawn = lerp(p.before, p.now, r.blend);
     }
-    for (uint k = 0; k < r.pins; k++)
+    sync();
+    for (uint k = me; k < r.pins; k += CLOTH_THREADS)
     {
         ClothHold pin = clothPins[r.firstPin + k];
         clothState[r.firstPoint + pin.point].drawn = clothBone(r, pin.bone, pin.offset);
     }
-    contain(r, false);
+    sync();
+    for (uint row = me; row < r.rows; row += CLOTH_THREADS)
+        contain(r, row, false);
 }
 
 /// Where a corner of a cloth's art lands: its cell's four drawn corners, mixed by its place in the cell.

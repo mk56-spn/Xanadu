@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Xanadu.Model.Animation;
 
@@ -29,6 +30,15 @@ public sealed class RigClothShape
     public required Hold[] Pins { get; init; }
     public required Hold[] Tethers { get; init; }
 
+    /// <summary>
+    /// Where each colour of links starts, and one past the last: no two links of a colour share a point, so the GPU
+    /// relaxes a colour's links all at once.
+    /// </summary>
+    public required int[] LinkColours { get; init; }
+
+    /// <summary>The same for the triangles that may not fold.</summary>
+    public required int[] TriangleColours { get; init; }
+
     public static RigClothShape Of(RigPackage package, RigCloth cloth)
     {
         Transform2D[] rest = RigRig.WorldBones(package, RigClothLayout.RestPose(package));
@@ -58,18 +68,24 @@ public sealed class RigClothShape
                 tethers.Add(new Hold(point, bone, rest[bone].AffineInverse() * points[point], t));
         }
 
-        int[] triangles = RigClothLayout.Triangles(cloth.Columns, cloth.Rows);
-        var least = new float[triangles.Length / 3];
-        for (int t = 0; t < least.Length; t++)
+        int[] grid = RigClothLayout.Triangles(cloth.Columns, cloth.Rows);
+        (int[] triangleOrder, int[] triangleColours) = Coloured(grid.Length / 3, t => [grid[t * 3], grid[t * 3 + 1], grid[t * 3 + 2]], points.Length);
+        var triangles = new int[grid.Length];
+        var least = new float[triangleOrder.Length];
+        for (int k = 0; k < triangleOrder.Length; k++)
         {
-            Vector2 a = points[triangles[t * 3]], b = points[triangles[t * 3 + 1]], c = points[triangles[t * 3 + 2]];
-            least[t] = 0.5f * (b - a).Cross(c - a) * KeptArea;
+            int t = triangleOrder[k];
+            (triangles[k * 3], triangles[k * 3 + 1], triangles[k * 3 + 2]) = (grid[t * 3], grid[t * 3 + 1], grid[t * 3 + 2]);
+            Vector2 a = points[grid[t * 3]], b = points[grid[t * 3 + 1]], c = points[grid[t * 3 + 2]];
+            least[k] = 0.5f * (b - a).Cross(c - a) * KeptArea;
         }
+        Link[] links = LinksOf(cloth, points);
+        (int[] linkOrder, int[] linkColours) = Coloured(links.Length, l => [links[l].A, links[l].B], points.Length);
 
         return new RigClothShape
         {
-            Rest = points, Pinned = pinned, Links = LinksOf(cloth, points), Triangles = triangles, LeastArea = least,
-            Pins = [.. pins], Tethers = [.. tethers],
+            Rest = points, Pinned = pinned, Links = [.. linkOrder.Select(l => links[l])], Triangles = triangles, LeastArea = least,
+            Pins = [.. pins], Tethers = [.. tethers], LinkColours = linkColours, TriangleColours = triangleColours,
         };
     }
 
@@ -100,6 +116,39 @@ public sealed class RigClothShape
         foreach (RigBone bone in package.Skeleton.Bones)
             hash.Add(bone.Rest);
         return hash.ToHashCode();
+    }
+
+    /// <summary>
+    /// Colours <paramref name="count"/> constraints, each touching the points <paramref name="pointsOf"/> names, so no
+    /// two of a colour share a point (each takes the first colour free at all its points, in order): the order to
+    /// keep them in, colour by colour, and where each colour starts, then one past the last.
+    /// </summary>
+    private static (int[] Order, int[] Starts) Coloured(int count, Func<int, int[]> pointsOf, int points)
+    {
+        var colour = new int[count];
+        var used = new List<ulong>(points);
+        for (int p = 0; p < points; p++)
+            used.Add(0);
+        int colours = 0;
+        for (int k = 0; k < count; k++)
+        {
+            int[] touched = pointsOf(k);
+            ulong taken = 0;
+            foreach (int p in touched)
+                taken |= used[p];
+            int c = System.Numerics.BitOperations.TrailingZeroCount(~taken);
+            colour[k] = c;
+            colours = Math.Max(colours, c + 1);
+            foreach (int p in touched)
+                used[p] |= 1UL << c;
+        }
+        int[] order = [.. Enumerable.Range(0, count).OrderBy(k => colour[k])];
+        var starts = new int[colours + 1];
+        foreach (int c in colour)
+            starts[c + 1]++;
+        for (int c = 0; c < colours; c++)
+            starts[c + 1] += starts[c];
+        return (order, starts);
     }
 
     private static bool On(RigCloth cloth, int column, int row) =>

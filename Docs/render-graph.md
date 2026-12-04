@@ -736,10 +736,12 @@ Every GPU path runs through `GraphRunner` + `ImageDraws` + `ComputeNodes`:
   shaded part is (a piece's texture spots shifted across by its segment, a cloth's across its art's box), its
   anchor bone's angle from the GPU (the span's `bone`).
   Cloth is the same shape (`cloth.slang`, host side `XifRigCloths`): `RigClothShape` builds a cloth's rest points,
-  links and triangles once per shape; pins, tethers and leg capsules come each frame; `flutter` (a thread a cloth, the
-  CPU solver's order kept: links, unfold, contain, edge capsules with side memory in `clothSides`, tethers) steps it.
+  links and triangles once per shape, coloured so no two of a colour share a point; pins, tethers and leg capsules
+  come each frame; `flutter` (a workgroup a cloth, its points shared out over the threads) steps it: links and
+  triangles a colour at a time, then each row's edges against the legs with side memory in `clothSides`, then
+  tethers, a barrier between.
   `clothState` is `[Reported]`, so the simulation keeps the drawn points a few frames late for picking; the animator's
-  grid overlay is spans of the draw. Next for speed: spread a cloth's points over a group's threads.
+  grid overlay is spans of the draw.
 - **Graph ranges** (`IRectCanvas.DrawGraph`, `CopyDraw` with no mesh): a run of a graph material draws copies `first`
   to `first + count` of its exits at that point of the item's draws, placed by the item (the draw's quad is the item's
   transform). The material's passes still run once a frame.

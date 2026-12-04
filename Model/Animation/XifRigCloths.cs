@@ -19,6 +19,7 @@ internal sealed class XifRigCloths
     private readonly List<GpuClothRest> _rests = [];
     private readonly List<GpuClothLink> _links = [];
     private readonly List<GpuClothTriangle> _triangles = [];
+    private readonly List<uint> _colours = [];
     private readonly ConditionalWeakTable<RigClothSimulation, Held> _held = [];
     private bool _shapesChanged = true;
 
@@ -95,6 +96,8 @@ internal sealed class XifRigCloths
             Steps = (uint)held.Steps, Settle = settle ? 1u : 0u, ClearSides = clearSides ? 1u : 0u,
             Gravity = new Vector2(c.Lean, c.Gravity), Damping = Math.Clamp(c.Damping, 0f, 1f), Bend = Math.Clamp(c.Stiffness, 0f, 1f),
             Blend = simulation.Blend, Step = RigClothSimulation.FixedStep,
+            FirstColour = (uint)kept.FirstColour, LinkColours = (uint)kept.Rest.LinkColours.Length - 1,
+            TriangleColours = (uint)kept.Rest.TriangleColours.Length - 1,
         });
         held.Runs[cloth] = _runs.Count - 1;
         return _runs.Count - 1;
@@ -127,6 +130,11 @@ internal sealed class XifRigCloths
             _triangles.Add(new GpuClothTriangle((uint)shape.Triangles[t * 3], (uint)shape.Triangles[t * 3 + 1],
                 (uint)shape.Triangles[t * 3 + 2], shape.LeastArea[t]));
         }
+        kept.FirstColour = _colours.Count;
+        foreach (int start in shape.LinkColours)
+            _colours.Add((uint)start);
+        foreach (int start in shape.TriangleColours)
+            _colours.Add((uint)start);
         kept.Capsules = -1;
         _shapesChanged = true;
     }
@@ -151,6 +159,7 @@ internal sealed class XifRigCloths
             XifRigCorners.Send(lists, "clothRests", _rests);
             XifRigCorners.Send(lists, "clothLinks", _links);
             XifRigCorners.Send(lists, "clothTriangles", _triangles);
+            XifRigCorners.Send(lists, "clothColours", _colours);
             _shapesChanged = false;
         }
         lists.Size("clothState", Math.Max(1, _points));
@@ -180,7 +189,7 @@ internal sealed class XifRigCloths
     {
         public long Shape = long.MinValue;
         public RigClothShape? Rest;
-        public int Count, FirstPoint, FirstRest, FirstLink, FirstTriangle, FirstSide, Capsules = -1;
+        public int Count, FirstPoint, FirstRest, FirstLink, FirstTriangle, FirstColour, FirstSide, Capsules = -1;
     }
 }
 
@@ -191,10 +200,11 @@ internal struct GpuClothRun
     public uint FirstRest, FirstLink, Links, FirstTriangle;
     public uint Triangles, FirstPin, Pins, FirstTether;
     public uint Tethers, FirstCapsule, Capsules, FirstSide;
-    public uint Steps, Settle, ClearSides, Pad0;
+    public uint Steps, Settle, ClearSides, FirstColour;
     public Vector2 Gravity;
     public float Damping, Bend;
-    public float Blend, Step, Pad1, Pad2;
+    public float Blend, Step;
+    public uint LinkColours, TriangleColours;
 }
 
 [StructLayout(LayoutKind.Sequential)]
