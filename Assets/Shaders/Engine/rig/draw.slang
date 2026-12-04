@@ -5,15 +5,19 @@
 import xanadu;
 
 /// A triangle corner of a part's art, in the art's space. `curve` is the triangle's curve tag (CanvasCurves):
-/// 0 plain, 1 filled between chord and curve, 2 between curve and control.
+/// 0 plain, 1 filled between chord and curve, 2 between curve and control. A bent part's corner is skin point
+/// `skin` instead (skin.slang); NO_SKIN for a part carried whole.
 struct RigCorner
 {
     float2 point;
     float2 pad;
     float4 colour;
     uint curve;
-    uint pad0, pad1, pad2;
+    uint skin;
+    uint pad1, pad2;
 };
+
+static const uint NO_SKIN = 0xFFFFFFFF;
 
 /// Some of one part's triangles drawn in one place: the copies from `copyStart` on are its triangles from
 /// `firstCorner` on, of part `part` in instance `instance`, tinted by `modulate` (its own modulate and fade). A part
@@ -61,7 +65,7 @@ ItemVertex rigDraw(ItemVertex v)
     uint at = k < 3 ? k : 0;
     RigCorner c = corners[s.firstCorner + (copy - s.copyStart) * 3 + at];
     RigInstance inst = instances[s.instance];
-    float2 rig = partWorld[inst.firstPart + s.part].apply(c.point);
+    float2 rig = c.skin != NO_SKIN ? bent(inst, s.part, c.skin) : partWorld[inst.firstPart + s.part].apply(c.point);
     float2 item = inst.placeAt + inst.placeX * rig.x + inst.placeY * rig.y;
     // The item's own place on the target comes in as the run's quad.
     v.position = v.rest.corner + v.rest.xAxis * item.x + v.rest.yAxis * item.y;

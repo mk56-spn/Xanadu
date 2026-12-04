@@ -13,7 +13,6 @@
 476 Logic/Bench/BenchSystem.cs
 438 Model/Animation/RigClothSimulation.cs
 595 Model/Animation/RigPackage.cs
-475 Model/Animation/XifDrawer.cs
 446 Model/Animator/AnimatorTimelineModel.cs
 436 Screens/Animator/AnimatorLayout.cs
 447 Screens/Animator/AnimatorLayout.Menus.cs

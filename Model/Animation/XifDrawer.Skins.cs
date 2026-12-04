@@ -10,8 +10,11 @@ public sealed partial class XifDrawer
 {
     private ConditionalWeakTable<XifGeometry, MeshCache> _bent = [];
 
-    /// <summary>Where each skinned part was last drawn, by part index, for an editor to outline.</summary>
-    private readonly Dictionary<int, (Vector2[] Points, int[] Triangles)> _drawnMeshes = [];
+    /// <summary>
+    /// Where each skinned part was last drawn, by part index, for an editor to outline: worked out on the CPU only
+    /// when asked, since the rig stack bends what it draws on the GPU.
+    /// </summary>
+    private readonly Dictionary<int, Lazy<(Vector2[] Points, int[] Triangles)>> _drawnMeshes = [];
 
     /// <summary>
     /// The target-space points and triangles a skinned part was last drawn
@@ -19,7 +22,8 @@ public sealed partial class XifDrawer
     /// </summary>
     public bool TryMesh(int attachment, out Vector2[] points, out int[] triangles)
     {
-        if (_drawnMeshes.TryGetValue(attachment, out (Vector2[] Points, int[] Triangles) drawn) && drawn.Points.Length > 0)
+        if (_drawnMeshes.TryGetValue(attachment, out Lazy<(Vector2[] Points, int[] Triangles)>? later) &&
+            later.Value is { Points.Length: > 0 } drawn)
         {
             points = drawn.Points;
             triangles = drawn.Triangles;
@@ -30,10 +34,12 @@ public sealed partial class XifDrawer
         return false;
     }
 
-    /// <summary>The part's art bent by its bones, in target space; null when no bone reaches it.</summary>
-    private MeshCache? Bend(RigPackage package, RigPose pose, RigAttachment part, RigMesh mesh, XifGeometry geometry,
-        ArtMesh art, Transform2D[] bones, Transform2D placed, Transform2D[] restBones, Transform2D restAttachment,
-        Transform2D placement)
+    /// <summary>
+    /// The part's mesh and its weights, worked out from the rest pose and kept while it holds; null when no bone
+    /// reaches it. Bending it into the pose is <see cref="Bent"/>'s, or the rig stack's on the GPU.
+    /// </summary>
+    private MeshCache? Weighed(RigPackage package, RigAttachment part, RigMesh mesh, XifGeometry geometry,
+        ArtMesh art, Transform2D[] restBones, Transform2D restAttachment)
     {
         List<int> influences = RigSkinWeights.Influences(package, part);
         if (influences.Count == 0)
@@ -92,17 +98,23 @@ public sealed partial class XifDrawer
                 cache.Key = key;
             }
         }
+        cache.Influences = influences;
+        return cache;
+    }
 
+    /// <summary>A weighed mesh's points bent into the pose by its bones, in target space.</summary>
+    private static Vector2[] Bent(MeshCache cache, RigPackage package, RigPose pose, Transform2D[] bones, Transform2D placed,
+        Transform2D[] restBones, Transform2D restAttachment, Transform2D placement)
+    {
         var squash = new Transform2D[bones.Length];
         for (int i = 0; i < squash.Length; i++)
             squash[i] = RigRig.Foreshorten(package, pose, i);
 
-        Vector2[] bent = RigSkinDeform.Deform(influences, cache.Weights!, cache.RestPoints, restBones, bones,
+        Vector2[] bent = RigSkinDeform.Deform(cache.Influences, cache.Weights!, cache.RestPoints, restBones, bones,
             restAttachment, placed, squash);
         for (int i = 0; i < bent.Length; i++)
             bent[i] = placement * bent[i];
-        cache.Drawn = bent;
-        return cache;
+        return bent;
     }
 
     /// <summary>Each point's colour: the fill of the polygon it sits in.</summary>
@@ -118,7 +130,8 @@ public sealed partial class XifDrawer
     private sealed record MeshCache(int Detail, Vector2[] Local, Color[] Colors, int[] Triangles, int Columns, int Rows,
         bool[]? Covered)
     {
-        public Vector2[] Drawn { get; set; } = [];
+        /// <summary>The bones its points follow, the part's own first, as its weights count them.</summary>
+        public List<int> Influences { get; set; } = [];
 
         public Vector2[] RestPoints { get; set; } = [];
 

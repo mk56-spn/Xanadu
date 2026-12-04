@@ -36,17 +36,11 @@ public sealed partial class XifDrawer
 
     private ConditionalWeakTable<XifGeometry, ArtMesh> _meshes = [];
 
-    private readonly List<Batch> _batches = [];
-    private readonly List<Vector2> _points = [];
-    private readonly List<Color> _colors = [];
-    private readonly List<Vector2> _uvs = [];
 
-    /// <summary>Per point, the curve tag of its triangle (<see cref="ArtMesh.Curves"/>); 0 for plain.</summary>
-    private readonly List<byte> _tags = [];
-    private readonly List<byte> _batchTags = [];
+    /// <summary>The runs of triangles this draw makes, sorted and drawn at its end.</summary>
+    private readonly XifRuns _runs = new();
     private readonly List<XifInstance> _copies = [];
     private readonly XifRigGpu _gpu = new();
-    private readonly List<RigGpuPart> _gpuRun = [];
 
     /// <summary>Drops every triangulation and bent mesh kept, after geometry was edited in place.</summary>
     public void Forget()
@@ -84,19 +78,19 @@ public sealed partial class XifDrawer
         else
             _copies.Add(new XifInstance(0, Vector2.Zero, 1f, 0f));
 
-        Begin();
-        int start = _points.Count;
+        _runs.Clear();
+        int start = _runs.Count;
         foreach (XifInstance copy in _copies)
         {
             for (int k = 0; k < mesh.Triangles.Length; k++)
             {
                 int index = mesh.Triangles[k];
                 Vector2 point = mesh.Points[index];
-                Push(placement * copy.Place(point), tint.Apply(mesh.Colors[index]), UvOf(point, mesh.Bounds, copy.Index), mesh.CurveAt(k));
+                _runs.Push(placement * copy.Place(point), tint.Apply(mesh.Colors[index]), UvOf(point, mesh.Bounds, copy.Index), mesh.CurveAt(k));
             }
         }
-        _batches.Add(BatchOf(node, 0, 0, start, instancer?.Seed ?? 0u, unit, mesh.Bounds));
-        Flush(canvas, target);
+        _runs.Add(_runs.Of(node, 0, 0, start, instancer?.Seed ?? 0u, unit, mesh.Bounds));
+        _runs.Flush(canvas, target, _gpu);
     }
 
     /// <summary>
@@ -130,21 +124,21 @@ public sealed partial class XifDrawer
         PartFilter parts = default,
         float time = 0f)
     {
-        Begin();
+        _runs.Clear();
         _drawnMeshes.Clear();
         _gpu.Begin(package, pose, placement, tint);
         CollectParts(package, pose, bones, attachments, placement, unit, tint, parts, time);
         if (parts.Only >= 0)
         {
             // One part alone, as an editor holding it draws it over everything else.
-            Flush(canvas, target, parts.FlatSilhouette);
+            _runs.Flush(canvas, target, _gpu, parts.FlatSilhouette);
             return;
         }
         if (chains is not null)
             CollectChains(package, pose, bones, chains, placement, unit, tint, time);
         if (cloths is not null)
             CollectCloths(package, pose, bones, cloths, placement, unit, tint, time);
-        Flush(canvas, target, parts.FlatSilhouette);
+        _runs.Flush(canvas, target, _gpu, parts.FlatSilhouette);
     }
 
     private void CollectParts(RigPackage package, RigPose pose, Transform2D[] bones, Transform2D[] attachments,
@@ -175,12 +169,13 @@ public sealed partial class XifDrawer
 
             var partTint = tint with { Modulate = tint.Modulate * part.SelfModulate * new Color(1f, 1f, 1f, alpha) };
             int layer = DrawOrder.ClampLayer(state.LayerOf(part));
-            int start = _points.Count;
+            int start = _runs.Count;
             if (maskTargets?.Contains(i) == true)
                 _gpu.Shows(i, mesh);
-            if (OnGpu(part) && _gpu.Part(package, i, part, mesh, part.SelfModulate * new Color(1f, 1f, 1f, alpha)) is { } onGpu)
+            Color own = part.SelfModulate * new Color(1f, 1f, 1f, alpha);
+            if (part.Mesh is null && OnGpu(part) && _gpu.Part(package, i, part, mesh, own) is { } onGpu)
             {
-                _batches.Add(new Batch(layer, AnimatorDrawOrder.Attachment(i), start, 0, "", 0u, unit) { Gpu = onGpu });
+                _runs.Add(new XifRun(layer, AnimatorDrawOrder.Attachment(i), start, 0, "", 0u, unit) { Gpu = onGpu });
                 continue;
             }
             if (part.Mesh is { } skin)
@@ -190,26 +185,35 @@ public sealed partial class XifDrawer
                     RigPose rest = RigClothLayout.RestPose(package);
                     restBones = RigRig.WorldBones(package, rest);
                     restAttachments = RigRig.WorldAttachments(package, rest, restBones);
+                    _gpu.Rest(restBones, restAttachments);
                 }
-                if (Bend(package, pose, part, skin, geometry, mesh, bones, attachments[i], restBones, restAttachments[i], placement) is { } bent)
+                if (Weighed(package, part, skin, geometry, mesh, restBones, restAttachments[i]) is { } weighed)
                 {
-                    _drawnMeshes[i] = (bent.Drawn, bent.Triangles);
-                    foreach (int index in bent.Triangles)
-                        Push(bent.Drawn[index], partTint.Apply(bent.Colors[index]), UvOf(bent.Local[index], mesh.Bounds, 0));
+                    (Transform2D[] restB, Transform2D restA, Transform2D placed) = (restBones, restAttachments[i], attachments[i]);
+                    var later = new Lazy<(Vector2[], int[])>(() => (Bent(weighed, package, pose, bones, placed, restB, restA, placement), weighed.Triangles));
+                    _drawnMeshes[i] = later;
+                    if (OnGpu(part) && _gpu.Skin(i, weighed.Influences, weighed.Weights!, weighed.RestPoints, weighed.Triangles, weighed.Colors, own) is { } bentOnGpu)
+                    {
+                        _runs.Add(new XifRun(layer, AnimatorDrawOrder.Attachment(i), start, 0, "", 0u, unit) { Gpu = bentOnGpu });
+                        continue;
+                    }
+                    (Vector2[] drawn, _) = later.Value;
+                    foreach (int index in weighed.Triangles)
+                        _runs.Push(drawn[index], partTint.Apply(weighed.Colors[index]), UvOf(weighed.Local[index], mesh.Bounds, 0));
                 }
             }
-            else if (!XifDrawerBridge.TryPushClipped(package, i, part, geometry, mesh.Bounds, toScreen, partTint, masks, _points, _colors, _uvs, _tags))
+            else if (!XifDrawerBridge.TryPushClipped(package, i, part, geometry, mesh.Bounds, toScreen, partTint, masks, _runs.Points, _runs.Colors, _runs.Uvs, _runs.Tags))
             {
                 for (int k = 0; k < mesh.Triangles.Length; k++)
                 {
                     int index = mesh.Triangles[k];
-                    Push(toScreen * mesh.Points[index], partTint.Apply(mesh.Colors[index]), UvOf(mesh.Points[index], mesh.Bounds, 0), mesh.CurveAt(k));
+                    _runs.Push(toScreen * mesh.Points[index], partTint.Apply(mesh.Colors[index]), UvOf(mesh.Points[index], mesh.Bounds, 0), mesh.CurveAt(k));
                 }
             }
-            if (_points.Count > start)
+            if (_runs.Count > start)
             {
                 XifRigContext context = XifRigContext.OfAttachment(package, pose, bones, attachments, i, time: time);
-                _batches.Add(BatchOf(part.Node, layer, AnimatorDrawOrder.Attachment(i), start, 0u, unit, mesh.Bounds, context));
+                _runs.Add(_runs.Of(part.Node, layer, AnimatorDrawOrder.Attachment(i), start, 0u, unit, mesh.Bounds, context));
             }
         }
     }
@@ -231,7 +235,7 @@ public sealed partial class XifDrawer
             if (segments == 0)
                 continue;
             int layer = DrawOrder.ClampLayer(RigChainArt.LayerOf(package, chain));
-            int start = _points.Count;
+            int start = _runs.Count;
 
             if (chain.Sheet)
             {
@@ -243,10 +247,10 @@ public sealed partial class XifDrawer
                 foreach (int index in dense.Triangles)
                 {
                     Vector2 uv = (dense.Points[index] - dense.Bounds.Position) / size;
-                    Push(placement * RigChainArt.OnSheet(strip, uvs, uv), tint.Apply(dense.Colors[index]), uv);
+                    _runs.Push(placement * RigChainArt.OnSheet(strip, uvs, uv), tint.Apply(dense.Colors[index]), uv);
                 }
                 XifRigContext context = XifRigContext.OfBone(package, pose, bones, chain.BoneId, time);
-                _batches.Add(BatchOf(chain.Node, layer, AnimatorDrawOrder.Chain(c, 0), start, 0u, unit, context: context));
+                _runs.Add(_runs.Of(chain.Node, layer, AnimatorDrawOrder.Chain(c, 0), start, 0u, unit, context: context));
                 continue;
             }
 
@@ -254,11 +258,11 @@ public sealed partial class XifDrawer
             ArtMesh centred = CentredOf(geometry);
             for (int s = 0; s < segments; s++)
             {
-                int piece = _points.Count;
+                int piece = _runs.Count;
                 Transform2D at = placement * RigChainArt.Segment(points[s], points[s + 1], s, segments, chain.Width, centred.Bounds.Size);
                 foreach (int index in centred.Triangles)
-                    Push(at * centred.Points[index], tint.Apply(centred.Colors[index]), UvOf(centred.Points[index], centred.Bounds, s));
-                _batches.Add(BatchOf(chain.Node, layer, AnimatorDrawOrder.Chain(c, s), piece, 0u, unit, context: pieceContext));
+                    _runs.Push(at * centred.Points[index], tint.Apply(centred.Colors[index]), UvOf(centred.Points[index], centred.Bounds, s));
+                _runs.Add(_runs.Of(chain.Node, layer, AnimatorDrawOrder.Chain(c, s), piece, 0u, unit, context: pieceContext));
             }
         }
     }
@@ -278,15 +282,15 @@ public sealed partial class XifDrawer
             RigClothArt.Cut cut = CutOf(geometry, cloth.Columns, cloth.Rows);
             if (cut.Triangles.Length == 0)
                 continue;
-            int start = _points.Count;
+            int start = _runs.Count;
             foreach (int index in cut.Triangles)
             {
                 Vector2 uv = cut.Uvs[index];
-                Push(placement * RigClothArt.On(points, cloth.Columns, cut.Cells[index], cut.InCell[index]),
+                _runs.Push(placement * RigClothArt.On(points, cloth.Columns, cut.Cells[index], cut.InCell[index]),
                     tint.Apply(cut.Colors[index]), new Vector2(Math.Clamp(uv.X, 0f, AcrossTop), uv.Y));
             }
             XifRigContext context = XifRigContext.OfBone(package, pose, bones, "", time);
-            _batches.Add(BatchOf(cloth.Node, DrawOrder.ClampLayer(cloth.ZOrder), AnimatorDrawOrder.Cloth(c), start, 0u, unit, cut.Bounds, context));
+            _runs.Add(_runs.Of(cloth.Node, DrawOrder.ClampLayer(cloth.ZOrder), AnimatorDrawOrder.Cloth(c), start, 0u, unit, cut.Bounds, context));
         }
     }
 
@@ -301,112 +305,12 @@ public sealed partial class XifDrawer
         return cut;
     }
 
-    // --- emitting -------------------------------------------------------------
-
-    private void Begin()
-    {
-        _batches.Clear();
-        _points.Clear();
-        _colors.Clear();
-        _uvs.Clear();
-        _tags.Clear();
-    }
-
-    private void Push(Vector2 point, Color colour, Vector2 uv, byte curve = 0)
-    {
-        _points.Add(point);
-        _colors.Add(colour);
-        _uvs.Add(uv);
-        _tags.Add(curve);
-    }
-
-    /// <summary>The batch's curve tags, one per triangle, or null when it has no curves.</summary>
-    private ReadOnlySpan<byte> CurveTags(Batch batch)
-    {
-        _batchTags.Clear();
-        bool any = false;
-        for (int i = batch.Start; i + 2 < batch.Start + batch.Count && i < _tags.Count; i += 3)
-        {
-            _batchTags.Add(_tags[i]);
-            any |= _tags[i] != 0;
-        }
-        return any ? CollectionsMarshal.AsSpan(_batchTags) : default;
-    }
-
-    /// <summary>Draws the batches back to front: by layer, then order, then the order they were made in.</summary>
-    private void Flush(IRectCanvas canvas, Handle target, bool flatSilhouette = false)
-    {
-        for (int i = 0; i < _batches.Count; i++)
-            _batches[i] = _batches[i] with { Made = i };
-        _batches.Sort(static (a, b) =>
-            a.Layer != b.Layer ? a.Layer.CompareTo(b.Layer) :
-            a.Order != b.Order ? a.Order.CompareTo(b.Order) :
-            a.Made.CompareTo(b.Made));
-
-        Span<Vector2> points = CollectionsMarshal.AsSpan(_points);
-        Span<Color> colors = CollectionsMarshal.AsSpan(_colors);
-        Span<Vector2> uvs = CollectionsMarshal.AsSpan(_uvs);
-        foreach (Batch batch in _batches)
-        {
-            // The rig's own parts go together, a range of its graph's copies between the drawer's other runs.
-            if (batch.Gpu is { } part)
-            {
-                _gpuRun.Add(part);
-                continue;
-            }
-            DrawGpuRun(canvas, target);
-            if (batch.Count < 3)
-                continue;
-            bool shaded = !flatSilhouette && batch.Shader.Length > 0;
-            if (shaded)
-                XifShaderValues.Select(canvas, batch.Shader, batch.Params, batch.HalfSize, batch.Unit, batch.Seed, batch.Context);
-            ReadOnlySpan<byte> curves = CurveTags(batch);
-            if (!curves.IsEmpty)
-            {
-                canvas.DrawCurveTriangles(target,
-                    points.Slice(batch.Start, batch.Count),
-                    colors.Slice(batch.Start, batch.Count),
-                    uvs.Slice(batch.Start, batch.Count),
-                    curves);
-            }
-            else
-            {
-                canvas.DrawTriangles(target,
-                    points.Slice(batch.Start, batch.Count),
-                    colors.Slice(batch.Start, batch.Count),
-                    uvs.Slice(batch.Start, batch.Count));
-            }
-            if (shaded)
-                canvas.SelectCommonShader("");
-        }
-        DrawGpuRun(canvas, target);
-        _batches.Clear();
-    }
-
-    private void DrawGpuRun(IRectCanvas canvas, Handle target)
-    {
-        _gpu.Draw(canvas, target, CollectionsMarshal.AsSpan(_gpuRun));
-        _gpuRun.Clear();
-    }
-
-    /// <summary>The vertices pushed since <paramref name="start"/> as one batch, drawn with the node's shader.</summary>
-    private Batch BatchOf(Xif node, int layer, int order, int start, uint seed, float unit, Rect2 bounds = default, XifRigContext context = default)
-    {
-        string shader = ShaderOf(node);
-        return new Batch(layer, order, start, _points.Count - start, shader, seed, unit)
-        {
-            Params = shader.Length > 0 ? node.Get<XifShader>() : null,
-            HalfSize = bounds.Size / 2,
-            Context = context,
-        };
-    }
-
     /// <summary>
-    /// Whether the rig stack draws a part: its art as authored on its bone, clipped or not. Bent, bridged and shaded
+    /// Whether the rig stack draws a part: its art on its bone or bent by its skin, clipped or not. Bridged and shaded
     /// parts are still drawn here.
     /// </summary>
     private static bool OnGpu(RigAttachment part) =>
-        part.Mesh is null && part.Node.Get<RigBridge>() is null && ShaderOf(part.Node).Length == 0;
+        part.Node.Get<RigBridge>() is null && ShaderOf(part.Node).Length == 0;
 
     /// <summary>
     /// The common shader a node draws with, when it names one the game knows, with its
@@ -451,25 +355,5 @@ public sealed partial class XifDrawer
         if (!bySegments.TryGetValue(segments, out ArtMesh? mesh))
             bySegments[segments] = mesh = ArtMesh.Dense(geometry, RigChainArt.SheetSteps * segments * 2);
         return mesh;
-    }
-
-    /// <summary>
-    /// One run of triangles: where it sits in the draw (layer, order, and the
-    /// order it was made in), its vertices, and the shader and values it takes.
-    /// </summary>
-    private readonly record struct Batch(int Layer, int Order, int Start, int Count, string Shader, uint Seed, float Unit)
-    {
-        public int Made { get; init; }
-
-        /// <summary>A part the rig stack poses and draws on the GPU; its vertices are none of the drawer's.</summary>
-        public RigGpuPart? Gpu { get; init; }
-
-        public XifShader? Params { get; init; }
-
-        /// <summary>Half the shape's size in item units, for a shader fitted to it; zero where there is no one shape.</summary>
-        public Vector2 HalfSize { get; init; }
-
-        /// <summary>Rig-aware uniform values for this batch.</summary>
-        public XifRigContext Context { get; init; }
     }
 }

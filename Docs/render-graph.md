@@ -713,9 +713,11 @@ Every GPU path runs through `GraphRunner` + `ImageDraws` + `ComputeNodes`:
   a frame an instance. The host sends each instance's local joint and part poses as the clip sampled them; `pose` (a
   thread an instance) walks the skeleton into rig space, foreshortened by depth, and carries every part onto its bone.
   `rigDraw` draws each part's triangles, kept once in the art's own space, as copies; a part clipped to another
-  (`XifClipMask`) keeps the pixels inside that part's triangles, curves included. The drawer hands its parts over in
-  layer order as spans and draws them as ranges (`IRectCanvas.DrawGraph`), so they interleave with what it still draws
-  on the CPU: bent (`RigMesh`), bridged and shaded parts, chains and cloth.
+  (`XifClipMask`) keeps the pixels inside that part's triangles, curves included. A bent part (`RigMesh`) keeps its
+  skin points at rest with their weights (worked out on the CPU from the rest pose, kept while it holds), and
+  `skin.slang` bends each corner into the pose as `RigSkinDeform` does (dual-quaternion turns, squash by depth). The
+  drawer hands its parts over in layer order as spans and draws them as ranges (`IRectCanvas.DrawGraph`), so they
+  interleave with what it still draws on the CPU: bridged and shaded parts, chains and cloth.
 - **Graph ranges** (`IRectCanvas.DrawGraph`, `CopyDraw` with no mesh): a run of a graph material draws copies `first`
   to `first + count` of its exits at that point of the item's draws, placed by the item (the draw's quad is the item's
   transform). The material's passes still run once a frame.
