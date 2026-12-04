@@ -197,6 +197,27 @@ internal static class TextEditorCarets
     /// A click with Alt: adds or takes away a caret there, or with Shift too puts one on every line from the caret to the
     /// click; true when it did. A plain click goes back to one caret.
     /// </summary>
+    /// <summary>Alt+drag: a caret on every line from <paramref name="from"/> to <paramref name="to"/>, each selecting between their columns (cut short by a short line).</summary>
+    public static void Box(ref TextEditor editor, (int Line, int Column) from, (int Line, int Column) to)
+    {
+        TextBuffer buffer = editor.Buffer;
+        editor.Carets.Clear();
+        int step = to.Line >= from.Line ? 1 : -1;
+        for (int line = from.Line; ; line += step)
+        {
+            int length = buffer.Lines[line].Length, anchor = Math.Min(from.Column, length), caret = Math.Min(to.Column, length);
+            if (line == from.Line)
+            {
+                buffer.Place(line, anchor);
+                buffer.Place(line, caret, extend: true);
+            }
+            else
+                editor.Carets.Toggle(buffer, line, caret, anchor == caret ? null : (line, anchor));
+            if (line == to.Line)
+                break;
+        }
+    }
+
     public static bool Click(ref TextEditor editor, (int Line, int Column) hit, bool alt, bool shift)
     {
         TextBuffer buffer = editor.Buffer;

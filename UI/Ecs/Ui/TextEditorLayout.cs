@@ -227,6 +227,10 @@ public sealed class TextEditorLayout(Rect2 area)
         return rows;
     }
 
+    /// <summary>The column at <paramref name="x"/> on a line, counted on past its end as if spaces followed: a box selection's edge.</summary>
+    public int ColumnPastEnd(TextBuffer buffer, int line, float x) =>
+        LogicalColumn(Decorate(buffer, line).Inlays, Math.Max(0, (int)MathF.Round((x - TextLeft) / CharWidth)), int.MaxValue);
+
     /// <summary>The text column drawn at a visual column; a click on an inlay lands just after it.</summary>
     private static int LogicalColumn(List<TextInlay> inlays, int visual, int length)
     {

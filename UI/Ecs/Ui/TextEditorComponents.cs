@@ -65,6 +65,9 @@ public struct TextEditor : IComponent
     /// <summary>A press began in the text and is still held: moving drags the selection.</summary>
     public bool Dragging;
 
+    /// <summary>An Alt+drag's corners (line, column past the line's end too): a caret and selection on every line between.</summary>
+    public ((int Line, int Column) From, (int Line, int Column) To)? Box;
+
     /// <summary>When and where the last click landed, and how many quick clicks led to it (1 place, 2 word, 3 line).</summary>
     public float LastClick;
     public (int Line, int Column) LastClickAt;

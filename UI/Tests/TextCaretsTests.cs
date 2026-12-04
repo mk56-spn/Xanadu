@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Collections.Generic;
 using Friflo.Engine.ECS;
 using NUnit.Framework;
@@ -159,6 +160,29 @@ public sealed class TextCaretsTests : EcsSystemTest
         Chord(Key.Ctrl, Key.Y);
         Assert.That(editor.GetComponent<TextEditor>().Carets.Extra, Is.Empty);
         Assert.That(buffer.Lines, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void AnAltDragPutsACaretOnEveryLineCutShortByShortLines()
+    {
+        (Entity entity, TextBuffer buffer) = Editor("float a;\nint b;\nfloat cc;");
+        TextEditorLayout layout = entity.GetComponent<TextEditor>().Layout;
+        Vector2 At(int line, int column) => new(layout.TextLeft + column * layout.CharWidth, layout.Area.Position.Y + TextEditorLayout.Inset + line * TextEditorLayout.LineHeight + 10);
+        Point(At(0, 6), true);
+        Assert.That((buffer.Line, buffer.Column), Is.EqualTo((0, 6)), "the press lands");
+        Point(At(2, 7), true);
+        Point(At(2, 7), false);
+        Assert.That(buffer.SelectedText, Is.EqualTo("c"), "the primary caret is on the last line");
+        Assert.That(entity.GetComponent<TextEditor>().Carets.Extra, Has.Count.EqualTo(2));
+        Type("x");
+        Assert.That(buffer.Text, Is.EqualTo("float x;\nint b;x\nfloat xc;"), "a short line gets a caret at its end");
+    }
+
+    private void Point(Vector2 at, bool pressed)
+    {
+        _pointer.Current = new PointerInput(at, pressed, Alt: pressed);
+        GpuAnswer.Over(Store, at);
+        Frame();
     }
 
     private sealed class ScriptedPointer : IPointerInputSource

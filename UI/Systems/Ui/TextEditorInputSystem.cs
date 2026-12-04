@@ -117,7 +117,7 @@ public sealed class TextEditorInputSystem(IPointerInputSource pointer, IKeyboard
         TextBuffer buffer = editor.Buffer;
         TextEditorLayout layout = editor.Layout;
         if (!input.Pressed)
-            editor.Dragging = false;
+            (editor.Dragging, editor.Box) = (false, null);
 
         // A right press puts the caret where it lands (a selection it lands in stays), so a menu on the editor acts there.
         if (secondary && layout.Area.HasPoint(input.Position) && layout.Hit(buffer, input.Position) is { } spot)
@@ -160,6 +160,8 @@ public sealed class TextEditorInputSystem(IPointerInputSource pointer, IKeyboard
                 bool shift = input.Shift || _keyboard.IsPressed(Key.Shift), alt = input.Alt || _keyboard.IsPressed(Key.Alt);
                 if (editor.Clicks == 1 && TextEditorCarets.Click(ref editor, hit, alt, shift))
                 {
+                    // Alt held on: the drag is a box.
+                    (editor.Dragging, editor.Box) = (alt && !shift, alt && !shift ? (hit, hit) : null);
                     editor.LastClick = -1;
                     breaksRun = true;
                     return true;
@@ -193,8 +195,15 @@ public sealed class TextEditorInputSystem(IPointerInputSource pointer, IKeyboard
         }
         else if (editor.Dragging && layout.Hit(buffer, input.Position, dragging: true) is { } to)
         {
-            // After a double or triple click the drag grows by whole words or lines.
-            if (editor.Clicks > 1)
+            // An Alt+drag makes a box; after a double or triple click the drag grows by whole words or lines.
+            if (editor.Box is var (from, was) && (to.Line, layout.ColumnPastEnd(buffer, to.Line, input.Position.X)) is var corner && corner != was)
+            {
+                editor.Box = (from, corner);
+                TextEditorCarets.Box(ref editor, from, corner);
+            }
+            else if (editor.Box is not null)
+                return null;
+            else if (editor.Clicks > 1)
                 buffer.SelectUnits(editor.LastClickAt, to, lines: editor.Clicks == 3);
             else if (to != (buffer.Line, buffer.Column))
                 buffer.Place(to.Line, to.Column, extend: true);
