@@ -7,7 +7,7 @@ using Xanadu.Model.Animator;
 namespace Xanadu.Logic.Animator;
 
 /// <summary>
-/// Swings each session's Verlet chains and cloths. They hang from the bones as
+/// Swings each session's chains and cloths. They hang from the bones as
 /// the preview shows them, so dragging a bone, scrubbing or playing a clip all
 /// set them swinging.
 /// </summary>
@@ -39,7 +39,7 @@ public sealed class AnimatorChainSimulationSystem : QuerySystem<AnimatorDocument
             Transform2D[] world = RigRig.WorldBones(document.Package, pose);
             // Slowed with the bones, so hair and cloth keep up with them in slow motion.
             float step = delta * AnimatorFlowCommands.Speed(session);
-            chains.Simulation.Update(document.Package, world, step);
+            chains.Simulation.Update(document.Package, step);
             cloths.Simulation.Update(document.Package, world, step);
         }
     }

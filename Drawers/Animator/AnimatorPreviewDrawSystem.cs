@@ -89,6 +89,11 @@ public sealed class AnimatorPreviewDrawSystem(
 
         RigPose pose = AnimatorGeometry.PreviewPose(document, modes);
         Transform2D[] world = RigRig.WorldBones(document.Package, pose);
+        // The art first: the chain guides below are drawn where it swung the chains this frame.
+        Transform2D[] attachments = RigRig.WorldAttachments(document.Package, pose, world);
+        int heldPart = AnimatorXifEditing.HeldOnBone(session);
+        visuals.Draw(canvas, document.Package, pose, world, attachments,
+            session.GetComponent<AnimatorChains>().Simulation, session.GetComponent<AnimatorCloths>().Simulation, placement, heldPart, modes.Silhouette);
 
         if (modes.Framed || modes.Silhouette)
             AnimatorFramedOverlay.DrawFloorAndPlumb(canvas, target, document.Package, world, placement, area, modes.Silhouette);
@@ -110,7 +115,7 @@ public sealed class AnimatorPreviewDrawSystem(
 
         // Under the bones, so the rig stays readable over its own trails.
         _paths.Draw(document, modes, selection, AnimatorPreviewMode.IsOn(session), placement);
-        DrawChains(session, document.Package, selection, placement);
+        DrawChains(session, document.Package, selection);
         _cloth.Draw(session, document.Package, world, placement);
         DrawChainHandles(document.Package, selection, world, placement);
 
@@ -174,10 +179,6 @@ public sealed class AnimatorPreviewDrawSystem(
             _bodyAngle.Draw(session, document.Package, pose, world, placement);
         }
         DrawSnapGuides(session.GetComponent<AnimatorSnapGuides>(), placement, area);
-        Transform2D[] attachments = RigRig.WorldAttachments(document.Package, pose, world);
-        int heldPart = AnimatorXifEditing.HeldOnBone(session);
-        visuals.Draw(canvas, document.Package, pose, world, attachments,
-            session.GetComponent<AnimatorChains>().Simulation, session.GetComponent<AnimatorCloths>().Simulation, placement, heldPart, modes.Silhouette);
         if (held.IsValid && AnimatorXifEditing.Boxed(session) is { } boxed)
             visuals.DrawBoxed(canvas, held, boxed.Item, boxed.Shown);
         else if (held.IsValid)
@@ -359,29 +360,17 @@ public sealed class AnimatorPreviewDrawSystem(
     private void DrawChains(
         Entity session,
         RigPackage package,
-        AnimatorSelection selection,
-        Transform2D placement)
+        AnimatorSelection selection)
     {
         RigChainSimulation simulation = session.GetComponent<AnimatorChains>().Simulation;
-        Span<Vector2> line = stackalloc Vector2[RigChain.MaxSegments + 1];
         for (int i = 0; i < package.Chains.Count; i++)
         {
-            System.Collections.Generic.IReadOnlyList<Vector2> points = simulation.Points(i);
-            if (points.Count < 2 || points.Count > line.Length)
-                continue;
-
             // Chains with art are the art; only the selected one also shows its line.
             bool selected = i == selection.Chain;
             if (package.Chains[i].HasArt && !selected)
                 continue;
-
-            Color color = selected ? Colors.White : ChainColor;
-            for (int p = 0; p < points.Count; p++)
-                line[p] = placement * points[p];
-
-            canvas.DrawPolyline(target, line[..points.Count], color, selected ? 3f : 2f);
-            for (int p = 1; p < points.Count; p++)
-                canvas.DrawCircle(target, line[p], selected ? 4f : 3f, color);
+            visuals.DrawChainGuide(canvas, target, simulation, i, selected ? Colors.White : ChainColor, selected ? 3f : 2f,
+                selected ? 8f : 6f);
         }
     }
 

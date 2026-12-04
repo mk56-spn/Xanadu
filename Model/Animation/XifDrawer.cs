@@ -137,7 +137,7 @@ public sealed partial class XifDrawer
             return;
         }
         if (chains is not null)
-            CollectChains(package, pose, world, chains, placement, unit, tint, time);
+            CollectChains(package, chains, unit);
         if (cloths is not null)
             CollectCloths(package, pose, world, cloths, placement, unit, tint, time);
         _runs.Flush(canvas, target, _gpu, parts.FlatSilhouette);
@@ -232,51 +232,40 @@ public sealed partial class XifDrawer
         }
     }
 
-    private void CollectChains(RigPackage package, RigPose pose, RigWorld world, RigChainSimulation simulation,
-        Transform2D placement, float unit, XifTint tint, float time)
+    /// <summary>
+    /// Draws chain <paramref name="chain"/> of <paramref name="simulation"/> as a guide onto <paramref name="target"/>,
+    /// where this drawer's last <see cref="DrawRig"/> this frame swung it: a line <paramref name="line"/> pixels wide
+    /// and a dot <paramref name="dot"/> across on each point past the first.
+    /// </summary>
+    public void DrawChainGuide(IRectCanvas canvas, Handle target, RigChainSimulation simulation, int chain, Color colour,
+        float line, float dot) => _gpu.Guide(canvas, target, simulation, chain, colour, line, dot);
+
+    private void CollectChains(RigPackage package, RigChainSimulation simulation, float unit)
     {
         for (int c = 0; c < package.Chains.Count; c++)
         {
             RigChain chain = package.Chains[c];
-            if (chain.Node.Get<XifGeometry>() is not { } geometry)
+            if (chain.Node.Get<XifGeometry>() is not { } geometry || MeshOf(geometry).Triangles.Length == 0)
+            {
+                // Swung all the same, for its guide.
+                _gpu.Swing(package, simulation, c);
                 continue;
-            ArtMesh art = MeshOf(geometry);
-            if (art.Triangles.Length == 0)
-                continue;
-
-            IReadOnlyList<Vector2> points = simulation.Points(c);
-            int segments = Math.Max(0, points.Count - 1);
-            if (segments == 0)
-                continue;
+            }
             int layer = DrawOrder.ClampLayer(RigChainArt.LayerOf(package, chain));
-            int start = _runs.Count;
-
+            int segments = Math.Max(1, chain.Segments);
             if (chain.Sheet)
             {
-                (Vector2[] strip, Vector2[] uvs, int[] triangles) = RigChainArt.Sheet(points, chain.Width);
-                if (triangles.Length == 0)
-                    continue;
-                ArtMesh dense = DenseOf(geometry, Math.Max(1, chain.Segments));
-                Vector2 size = dense.Bounds.Size.Max(Vector2.One);
-                foreach (int index in dense.Triangles)
-                {
-                    Vector2 uv = (dense.Points[index] - dense.Bounds.Position) / size;
-                    _runs.Push(placement * RigChainArt.OnSheet(strip, uvs, uv), tint.Apply(dense.Colors[index]), uv);
-                }
-                XifRigContext context = XifRigContext.OfBone(package, pose, world.Bones, chain.BoneId, time);
-                _runs.Add(_runs.Of(chain.Node, layer, AnimatorDrawOrder.Chain(c, 0), start, 0u, unit, context: context));
+                ArtMesh dense = DenseOf(geometry, segments);
+                if (_gpu.Chain(package, simulation, c, 0, dense, dense.Bounds.Position, dense.Bounds.Size) is { } sheet)
+                    _runs.Add(new XifRun(layer, AnimatorDrawOrder.Chain(c, 0), _runs.Count, 0, "", 0u, unit) { Gpu = sheet });
                 continue;
             }
 
-            XifRigContext pieceContext = XifRigContext.OfBone(package, pose, world.Bones, chain.BoneId, time);
             ArtMesh centred = CentredOf(geometry);
             for (int s = 0; s < segments; s++)
             {
-                int piece = _runs.Count;
-                Transform2D at = placement * RigChainArt.Segment(points[s], points[s + 1], s, segments, chain.Width, centred.Bounds.Size);
-                foreach (int index in centred.Triangles)
-                    _runs.Push(at * centred.Points[index], tint.Apply(centred.Colors[index]), UvOf(centred.Points[index], centred.Bounds, s));
-                _runs.Add(_runs.Of(chain.Node, layer, AnimatorDrawOrder.Chain(c, s), piece, 0u, unit, context: pieceContext));
+                if (_gpu.Chain(package, simulation, c, s, centred, Vector2.Zero, centred.Bounds.Size) is { } piece)
+                    _runs.Add(new XifRun(layer, AnimatorDrawOrder.Chain(c, s), _runs.Count, 0, "", 0u, unit) { Gpu = piece });
             }
         }
     }

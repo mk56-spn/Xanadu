@@ -35,6 +35,13 @@ public sealed class AnimatorArt(Handle canvas, Handle held = default)
             _particles.Apply(pose, attachments, placement, skip);
     }
 
+    /// <summary>
+    /// Draws chain <paramref name="chain"/>'s guide onto <paramref name="target"/>, as the last <see cref="Draw"/>
+    /// swung it: a line <paramref name="line"/> pixels wide and a dot <paramref name="dot"/> across on each point past the root.
+    /// </summary>
+    public void DrawChainGuide(IRectCanvas into, Handle target, RigChainSimulation chains, int chain, Color colour, float line, float dot) =>
+        _drawer.DrawChainGuide(into, target, chains, chain, colour, line, dot);
+
     /// <summary>Draws a flat-coloured silhouette ghost of a pose onto <paramref name="target"/> (for Framed onion skin).</summary>
     public void DrawSilhouetteGhost(IRectCanvas into, Handle target, RigPackage package, RigPose pose, Transform2D placement, Color color)
     {

@@ -32,6 +32,7 @@ internal sealed class XifRigGpu
     private readonly List<GpuRigPlace> _restParts = [];
     private readonly List<GpuRigSkinPoint> _skinPoints = [];
     private readonly List<GpuRigInfluence> _influences = [];
+    private readonly XifRigChains _chains = new();
     private ConditionalWeakTable<ArtMesh, Kept> _kept = [];
     private ConditionalWeakTable<float[][], Kept> _skins = [];
     private bool _cornersChanged;
@@ -77,6 +78,7 @@ internal sealed class XifRigGpu
             _spans.Clear();
             _restBones.Clear();
             _restParts.Clear();
+            _chains.Clear();
             _copies = 0;
         }
 
@@ -154,6 +156,42 @@ internal sealed class XifRigGpu
         return new RigGpuPart(_instance, part, kept.First, kept.Triangles, modulate, -1, 0, 0);
     }
 
+    /// <summary>
+    /// Segment <paramref name="segment"/> of chain <paramref name="chain"/> in the rig being drawn, swung by
+    /// <paramref name="simulation"/>: <paramref name="art"/> stretched onto the segment, or bent along the whole chain
+    /// for a sheet (<paramref name="artAt"/> + <paramref name="artSize"/> spanning it root to tip).
+    /// </summary>
+    public RigGpuPart? Chain(RigPackage package, RigChainSimulation simulation, int chain, int segment, ArtMesh art,
+        Vector2 artAt, Vector2 artSize)
+    {
+        if (art.Triangles.Length < 3)
+            return null;
+        Kept kept = KeptOf(art);
+        int run = _chains.Run(package, simulation, chain, _instance, artAt, artSize);
+        return new RigGpuPart(_instance, 0, kept.First, kept.Triangles, Colors.White, -1, 0, 0, run, segment);
+    }
+
+    /// <summary>Chain <paramref name="chain"/> swung this frame with nothing of it drawn.</summary>
+    public void Swing(RigPackage package, RigChainSimulation simulation, int chain) =>
+        _chains.Run(package, simulation, chain, _instance, Vector2.Zero, Vector2.One);
+
+    /// <summary>
+    /// Draws chain <paramref name="chain"/>'s guide onto <paramref name="target"/> as it was drawn this frame: a line
+    /// <paramref name="line"/> pixels wide through its points and a dot <paramref name="dot"/> across on each but the first.
+    /// </summary>
+    public void Guide(IRectCanvas canvas, Handle target, RigChainSimulation simulation, int chain, Color colour, float line, float dot)
+    {
+        if (_chains.Drawn(simulation, chain) is not var (run, instance, points))
+            return;
+        Kept piece = KeptOf(XifRigChains.Line), round = KeptOf(XifRigChains.Dot);
+        var guide = new List<RigGpuPart>(2 * points);
+        for (int s = 0; s + 1 < points; s++)
+            guide.Add(new RigGpuPart(instance, 0, piece.First, piece.Triangles, colour, -1, 0, 0, run, s, GpuRigSpan.LookLine, line));
+        for (int p = 1; p < points; p++)
+            guide.Add(new RigGpuPart(instance, 0, round.First, round.Triangles, colour, -1, 0, 0, run, p, GpuRigSpan.LookDot, dot));
+        Draw(canvas, target, CollectionsMarshal.AsSpan(guide));
+    }
+
     /// <summary>Part <paramref name="part"/>, which others clip to, is drawn in this rig as <paramref name="mesh"/>.</summary>
     public void Shows(int part, ArtMesh mesh) => _shown[part] = mesh;
 
@@ -217,6 +255,8 @@ internal sealed class XifRigGpu
                 CopyStart = (uint)at, FirstCorner = (uint)part.FirstCorner, Part = (uint)part.Part,
                 Instance = (uint)part.Instance, Modulate = Of(part.Modulate),
                 MaskCorner = (uint)part.MaskCorner, MaskTriangles = (uint)part.MaskTriangles, MaskPart = (uint)Math.Max(part.MaskPart, 0),
+                Chain = part.Chain < 0 ? GpuRigSpan.NoChain : (uint)part.Chain, Segment = (uint)part.Segment,
+                Look = part.Look, Size = part.Size,
             });
             at += part.Triangles;
         }
@@ -248,6 +288,7 @@ internal sealed class XifRigGpu
             Send(lists, "influences", _influences);
             _cornersChanged = false;
         }
+        _chains.Send(Material);
         Material.Set("instanceCount", _instances.Count);
         Material.Set("spanCount", _spans.Count);
     }
@@ -264,9 +305,12 @@ internal sealed class XifRigGpu
     private sealed record Kept(int First, int Triangles);
 }
 
-/// <summary>One part a rig draws on the GPU: which, from which kept triangles, tinted how, and clipped to which part's triangles.</summary>
+/// <summary>
+/// One part a rig draws on the GPU: which, from which kept triangles, tinted how, and clipped to which part's
+/// triangles; or a chain's art, on segment <see cref="Segment"/> of chain run <see cref="Chain"/>.
+/// </summary>
 internal readonly record struct RigGpuPart(int Instance, int Part, int FirstCorner, int Triangles, Color Modulate,
-    int MaskPart, int MaskCorner, int MaskTriangles);
+    int MaskPart, int MaskCorner, int MaskTriangles, int Chain = -1, int Segment = 0, uint Look = 0, float Size = 0f);
 
 [StructLayout(LayoutKind.Sequential)]
 internal readonly record struct GpuRigBone(int Parent, int Child);
@@ -295,7 +339,11 @@ internal struct GpuRigSpan
 {
     public uint CopyStart, FirstCorner, Part, Instance;
     public Vector4 Modulate;
+    public const uint NoChain = uint.MaxValue, LookLine = 1, LookDot = 2;
+
     public uint MaskCorner, MaskTriangles, MaskPart, Pad;
+    public uint Chain, Segment, Look;
+    public float Size;
 }
 
 [StructLayout(LayoutKind.Sequential)]

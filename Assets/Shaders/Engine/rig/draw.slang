@@ -22,7 +22,10 @@ static const uint NO_SKIN = 0xFFFFFFFF;
 /// Some of one part's triangles drawn in one place: the copies from `copyStart` on are its triangles from
 /// `firstCorner` on, of part `part` in instance `instance`, tinted by `modulate` (its own modulate and fade). A part
 /// clipped to another (XifClipMask) shows only inside that part's shape: `maskTriangles` of its triangles from
-/// `maskCorner` on, placed as part `maskPart`; none when it isn't clipped.
+/// `maskCorner` on, placed as part `maskPart`; none when it isn't clipped. A chain's art is placed on segment
+/// `segment` of chain run `chain` (chain.slang) instead of on a part; NO_CHAIN for a part. A chain's guide (the
+/// animator's line through it, `look` LOOK_LINE or LOOK_DOT) is a unit square laid along segment `segment`, or a
+/// unit circle on point `segment`, `size` pixels across.
 struct RigSpan
 {
     uint copyStart;
@@ -34,7 +37,15 @@ struct RigSpan
     uint maskTriangles;
     uint maskPart;
     uint pad;
+    uint chain;
+    uint segment;
+    uint look;
+    float size;
 };
+
+static const uint LOOK_ART = 0, LOOK_LINE = 1, LOOK_DOT = 2;
+
+static const uint NO_CHAIN = 0xFFFFFFFF;
 
 [Host] List<RigCorner> corners;
 [Host] List<RigSpan> spans;
@@ -65,7 +76,9 @@ ItemVertex rigDraw(ItemVertex v)
     uint at = k < 3 ? k : 0;
     RigCorner c = corners[s.firstCorner + (copy - s.copyStart) * 3 + at];
     RigInstance inst = instances[s.instance];
-    float2 rig = c.skin != NO_SKIN ? bent(inst, s.part, c.skin) : partWorld[inst.firstPart + s.part].apply(c.point);
+    float2 rig = s.chain != NO_CHAIN ? s.look == LOOK_ART ? onChain(chainRuns[s.chain], s.segment, c.point)
+            : guide(chainRuns[s.chain], s, c.point, s.size / max(length(inst.placeX), 1e-6))
+        : c.skin != NO_SKIN ? bent(inst, s.part, c.skin) : partWorld[inst.firstPart + s.part].apply(c.point);
     float2 item = inst.placeAt + inst.placeX * rig.x + inst.placeY * rig.y;
     // The item's own place on the target comes in as the run's quad.
     v.position = v.rest.corner + v.rest.xAxis * item.x + v.rest.yAxis * item.y;
@@ -126,5 +139,6 @@ float4 rigLook(ItemInput i)
 void graph()
 {
     pose();
+    swing();
     rigDraw(frame);
 }
