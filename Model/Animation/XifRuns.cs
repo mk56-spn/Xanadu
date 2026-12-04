@@ -84,13 +84,13 @@ internal sealed class XifRuns
                 }
                 // A shaded part: placed by the rig stack, drawn by its shader's copy graph.
                 DrawGpuRun(canvas, target, gpu);
-                if (gpu.Placed(canvas, target, part, run.Box) is not { } placed)
+                if (gpu.Placed(canvas, target, part, run.Box) is not var (placed, words))
                 {
                     _gpuRun.Add(part);
                     continue;
                 }
                 XifShaderValues.Select(canvas, run.Shader, run.Params, run.HalfSize, run.Unit, run.Seed, run.Context);
-                canvas.DrawPlaced(target, placed, (uint)part.Triangles);
+                canvas.DrawPlaced(target, placed, (uint)part.Triangles, XifRigGpu.PlacedValues(words));
                 canvas.SelectCommonShader("");
                 continue;
             }

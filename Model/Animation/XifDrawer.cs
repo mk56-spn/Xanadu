@@ -174,7 +174,7 @@ public sealed partial class XifDrawer
             XifRun GpuRun(RigGpuPart drawn) => ShaderOf(part.Node).Length == 0
                 ? new XifRun(layer, AnimatorDrawOrder.Attachment(at), start, 0, "", 0u, unit) { Gpu = drawn }
                 : _runs.Of(part.Node, layer, AnimatorDrawOrder.Attachment(at), start, 0u, unit, mesh.Bounds,
-                    XifRigContext.OfAttachment(package, pose, world.Bones, world.Attachments, at, time: time)) with { Gpu = drawn };
+                    XifRigContext.OfAttachment(package, pose, null, null, at, time: time)) with { Gpu = drawn };
             if (OnGpu(part) && part.Node.Get<RigBridge>() is { } bridge &&
                 _gpu.Bridge(package, i, part, bridge, geometry, part.SelfModulate * new Color(1f, 1f, 1f, alpha)) is { } bridged)
             {

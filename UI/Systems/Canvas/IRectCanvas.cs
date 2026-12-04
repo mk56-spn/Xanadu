@@ -118,9 +118,11 @@ public interface IRectCanvas
     /// <summary>
     /// Draws <paramref name="triangles"/> triangles through the selected common shader (<see cref="SelectCommonShader"/>)
     /// whose corners another graph placed on the GPU this frame: corners <paramref name="firstCorner"/> on of the shared
-    /// list <c>xanaduPlacedCorners</c>, in the item's own space. Canvases with no graphs ignore it.
+    /// list <c>xanaduPlacedCorners</c>, in the item's own space. The values named in <paramref name="fromGpu"/> are
+    /// taken from words that graph wrote to the shared list <c>xanaduPlacedWords</c>, over the run's own. Canvases
+    /// with no graphs ignore it.
     /// </summary>
-    void DrawPlaced(Handle canvas, uint firstCorner, uint triangles) { }
+    void DrawPlaced(Handle canvas, uint firstCorner, uint triangles, PlacedValue[]? fromGpu = null) { }
 
     /// <summary>Fills a rectangle with a smooth ramp between two colours, along its width or its height.</summary>
     void DrawGradientRect(Handle canvas, Rect2 bounds, Color start, Color end, bool horizontal) { }
@@ -332,3 +334,6 @@ public interface IRectCanvas
     {
     }
 }
+
+/// <summary>A shader value a placed draw takes from the GPU: <paramref name="Channels"/> words of <c>xanaduPlacedWords</c> from <paramref name="Word"/> on.</summary>
+public readonly record struct PlacedValue(string Name, uint Word, int Channels);

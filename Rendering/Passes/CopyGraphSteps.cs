@@ -15,8 +15,12 @@ internal struct GpuCopy
     public Vector2 Origin, XAxis, YAxis;
     public float Unit, UvShift;
     public Vector4 Modulate, Flash;
-    public uint ValuesAt, PlacedAt, Placed, Pad2;
+    public uint ValuesAt, PlacedAt, Placed, Patches;
 }
+
+/// <summary>One of a placed copy's values taken from the GPU: the value's word, then the word of <c>xanaduPlacedWords</c> it takes.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal readonly record struct GpuCopyPatch(uint Word, uint From);
 
 /// <summary>One mesh corner as the lowered copy graph reads it: SlangCopies' <c>XanaduCopyCorner</c>, 80 bytes.</summary>
 [StructLayout(LayoutKind.Sequential)]
@@ -53,6 +57,7 @@ internal sealed class CopyGraphSteps(CanvasFrame frame, CanvasPipelines pipeline
     private readonly List<GpuCopy> _copies = [];
     private readonly List<byte> _values = [];
     private readonly List<GpuCopyCorner> _corners = [];
+    private readonly List<GpuCopyPatch> _patches = [];
     private int _nextId;
 
     /// <summary>Adds a graph effect step for <paramref name="draw"/>; returns the depth steps taken (0 if nothing draws).</summary>
@@ -79,6 +84,7 @@ internal sealed class CopyGraphSteps(CanvasFrame frame, CanvasPipelines pipeline
             CanvasMaterial material = CanvasMaterial.FromSource($"{source.Shader} (copies)", lowered, source.Blend, custom: source.Custom);
             foreach ((string texName, Handle texId) in source.Textures)
                 material.SetTexture(texName, texId);
+            material.Lists.Size("xanaduCopyPatches", 1);
             state = new EntryState(material) { Effect = effect };
             _entries[key] = state;
         }
@@ -182,13 +188,26 @@ internal sealed class CopyGraphSteps(CanvasFrame frame, CanvasPipelines pipeline
         ShaderParams.Pack(bytes, effect.Compiled, source, values, []);
         float unit = values is not null && values.TryGetValue(CanvasMaterial.Unit, out Vector4 u) ? u.X : 1f;
         Transform2D place = entry.Transform;
+        _patches.Clear();
+        foreach (PlacedValue fromGpu in draw.FromGpu ?? [])
+        {
+            foreach (ShaderParam param in effect.Compiled.Params)
+            {
+                if (param.Name != fromGpu.Name || param.IsMatrix || param.IsBool)
+                    continue;
+                for (int k = 0; k < Math.Min(fromGpu.Channels, Math.Clamp(param.Size / 4, 1, 4)); k++)
+                    _patches.Add(new GpuCopyPatch((uint)(param.Offset / 4 + k), fromGpu.Word + (uint)k));
+            }
+        }
         var copy = new GpuCopy
         {
             Origin = place.Origin, XAxis = place.X, YAxis = place.Y, Unit = unit,
             Modulate = new Vector4(entry.Color.R, entry.Color.G, entry.Color.B, entry.Color.A),
-            PlacedAt = draw.First, Placed = 1,
+            PlacedAt = draw.First, Placed = 1, Patches = (uint)_patches.Count,
         };
         HostLists lists = state.Material.Lists;
+        lists.Size("xanaduCopyPatches", Math.Max(1, _patches.Count));
+        lists.Set<GpuCopyPatch>("xanaduCopyPatches", CollectionsMarshal.AsSpan(_patches));
         lists.Size("xanaduCopies", 1);
         lists.Set<GpuCopy>("xanaduCopies", new ReadOnlySpan<GpuCopy>(ref copy));
         lists.Size("xanaduCopyValues", bytes.Length / 4);

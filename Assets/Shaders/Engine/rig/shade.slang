@@ -22,6 +22,10 @@ struct XanaduCopyCorner
 /// What every common shader's copy graph may read this frame: SlangCopies.PlacedCorners.
 [Shared] [Size(98304)] List<XanaduCopyCorner> xanaduPlacedCorners;
 
+/// The values a shaded part's shader takes from the rig, a span's from `wordsAt` on: its bone's angle in rig space
+/// (`xif_bone_angle`). Shared with every common shader's copy graph, as SlangCopies.PlacedWords.
+[Shared] [Size(16384)] List<uint> xanaduPlacedWords;
+
 [Host] List<RigSpan> shadedSpans;
 [Default(0)] uniform int shadedSpanCount;
 [Default(0)] uniform int shadedTriangles;
@@ -75,6 +79,12 @@ void placeShaded(uint t)
     RigSpan s = shadedSpanOf(t);
     uint triangle = t - s.copyStart;
     RigInstance inst = instances[s.instance];
+    if (triangle == 0)
+    {
+        RigPart part = parts[inst.firstPart + s.part];
+        RigPlace place = part.bone >= 0 ? boneWorld[inst.firstJoint + uint(part.bone)] : partWorld[inst.firstPart + s.part];
+        xanaduPlacedWords[s.wordsAt] = asuint(atan2(place.x.y, place.x.x));
+    }
     float2 p[3];
     float2 uv[3];
     float4 colour[3];

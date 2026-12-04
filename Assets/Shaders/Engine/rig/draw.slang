@@ -27,8 +27,8 @@ static const uint NO_SKIN = 0xFFFFFFFF;
 /// `segment` of chain run `chain` (chain.slang) instead of on a part; NO_CHAIN for a part. A chain's guide (the
 /// animator's line through it, `look` LOOK_LINE or LOOK_DOT) is a unit square laid along segment `segment`, or a
 /// unit circle on point `segment`, `size` pixels across. A shaded span (shade.slang) also says where its art's box
-/// sits (`uvAt`, `uvSize`, shifted across by `uvShift`) for its texture spots, and where its corners go in
-/// `xanaduPlacedCorners` (`placedAt`).
+/// sits (`uvAt`, `uvSize`, shifted across by `uvShift`) for its texture spots, where its corners go in
+/// `xanaduPlacedCorners` (`placedAt`) and where its shader's values from the rig go in `xanaduPlacedWords` (`wordsAt`).
 struct RigSpan
 {
     uint copyStart;
@@ -49,7 +49,8 @@ struct RigSpan
     float2 uvSize;
     float uvShift;
     uint placedAt;
-    uint pad1, pad2;
+    uint wordsAt;
+    uint pad;
 };
 
 static const uint LOOK_ART = 0, LOOK_LINE = 1, LOOK_DOT = 2;

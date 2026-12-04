@@ -42,7 +42,7 @@ internal sealed class XifRigGpu
 
     /// <summary>Shaded triangles this drawer placed this frame, and corners every drawer placed (they share the list).</summary>
     private int _shadedTriangles;
-    private static int _placedCorners;
+    private static int _placedCorners, _placedWords;
     private static long _placedFrame = -1;
 
     /// <summary>The material the rig stack runs as, this drawer's own.</summary>
@@ -258,18 +258,20 @@ internal sealed class XifRigGpu
 
     /// <summary>
     /// Places <paramref name="part"/>'s triangles for a common shader's copy graph to draw (shade.slang), its texture
-    /// spots across <paramref name="box"/>: where they start in <c>xanaduPlacedCorners</c>, or null when the frame's
-    /// room is spent. The rig draws on <paramref name="target"/> at least once a frame, for its passes to run.
+    /// spots across <paramref name="box"/>: where they start in <c>xanaduPlacedCorners</c>, and where the values its
+    /// shader takes from the rig start in <c>xanaduPlacedWords</c> (<see cref="PlacedValues"/>); null when the
+    /// frame's room is spent. The rig draws on <paramref name="target"/> at least once a frame, for its passes to run.
     /// </summary>
-    public uint? Placed(IRectCanvas canvas, Handle target, RigGpuPart part, Rect2 box)
+    public (uint Corners, uint Words)? Placed(IRectCanvas canvas, Handle target, RigGpuPart part, Rect2 box)
     {
         if (CanvasServer.Current.Frame != _placedFrame)
-            (_placedFrame, _placedCorners) = (CanvasServer.Current.Frame, 0);
-        if (_placedCorners + part.Triangles * 3 > SlangCopies.PlacedCorners)
+            (_placedFrame, _placedCorners, _placedWords) = (CanvasServer.Current.Frame, 0, 0);
+        if (_placedCorners + part.Triangles * 3 > SlangCopies.PlacedCorners || _placedWords + 1 > SlangCopies.PlacedWords)
             return null;
-        uint at = (uint)_placedCorners;
+        (uint at, uint words) = ((uint)_placedCorners, (uint)_placedWords);
         _placedCorners += part.Triangles * 3;
-        _shaded.Add(SpanOf(part, _shadedTriangles) with { UvAt = box.Position, UvSize = box.Size, PlacedAt = at });
+        _placedWords += 1;
+        _shaded.Add(SpanOf(part, _shadedTriangles) with { UvAt = box.Position, UvSize = box.Size, PlacedAt = at, WordsAt = words });
         _shadedTriangles += part.Triangles;
         if (_copies == 0)
         {
@@ -278,8 +280,11 @@ internal sealed class XifRigGpu
         }
         else
             Send();
-        return at;
+        return (at, words);
     }
+
+    /// <summary>The values a shaded part's shader takes from the rig, its words from <paramref name="words"/> on.</summary>
+    public static PlacedValue[] PlacedValues(uint words) => [new PlacedValue(XifRigContext.BoneAngleName, words, 1)];
 
     /// <summary>Draws <paramref name="parts"/> in order onto <paramref name="target"/>, one range of the rig's copies.</summary>
     public void Draw(IRectCanvas canvas, Handle target, ReadOnlySpan<RigGpuPart> parts)

@@ -23,12 +23,15 @@ public readonly record struct XifRigContext(
     public const string SpeedName = "xif_speed";
     public const string TimeName = "xif_time";
 
-    /// <summary>Computes the rig shader context for attachment <paramref name="index"/>.</summary>
+    /// <summary>
+    /// Computes the rig shader context for attachment <paramref name="index"/>. With no world <paramref name="bones"/>
+    /// (a part the rig stack poses, which hands its shader the bone's angle itself) the angle is left at 0.
+    /// </summary>
     public static XifRigContext OfAttachment(
         RigPackage package,
         RigPose pose,
-        Transform2D[] bones,
-        Transform2D[] attachments,
+        Transform2D[]? bones,
+        Transform2D[]? attachments,
         int index,
         Vector2 speed = default,
         float time = 0f)
@@ -39,38 +42,26 @@ public readonly record struct XifRigContext(
         float rawDepth = bone >= 0 && bone < pose.Bones.Length ? pose.Bones[bone].Depth : 0f;
         float depth = Math.Clamp(rawDepth / DepthReference, -1f, 1f);
 
-        Transform2D world = bone >= 0 && bone < bones.Length
-            ? bones[bone]
-            : index < attachments.Length ? attachments[index] : Transform2D.Identity;
-        float angle = MathF.Atan2(world.X.Y, world.X.X);
+        float angle = 0f;
+        if (bones is not null && attachments is not null)
+        {
+            Transform2D world = bone >= 0 && bone < bones.Length
+                ? bones[bone]
+                : index < attachments.Length ? attachments[index] : Transform2D.Identity;
+            angle = MathF.Atan2(world.X.Y, world.X.X);
+        }
 
-        float facing = FacingOf(package, pose, bones);
+        float facing = FacingOf(package, pose);
         return new XifRigContext(depth, facing, angle, speed, time);
-    }
-
-    /// <summary>Computes the rig shader context for a chain or cloth anchored to <paramref name="boneId"/>.</summary>
-    public static XifRigContext OfBone(
-        RigPackage package,
-        RigPose pose,
-        Transform2D[] bones,
-        string boneId,
-        float time = 0f)
-    {
-        int bone = RigRig.FindBone(package, boneId);
-        float rawDepth = bone >= 0 && bone < pose.Bones.Length ? pose.Bones[bone].Depth : 0f;
-        float depth = Math.Clamp(rawDepth / DepthReference, -1f, 1f);
-        float angle = bone >= 0 && bone < bones.Length
-            ? MathF.Atan2(bones[bone].X.Y, bones[bone].X.X)
-            : 0f;
-        return new XifRigContext(depth, FacingOf(package, pose, bones), angle, Vector2.Zero, time);
     }
 
     /// <summary>
     /// Derives a normalized facing value in <c>-1..+1</c> from the rig's pose:
     /// if canonical shoulders (<c>shoulderL</c>/<c>shoulderR</c>) or arms (<c>armL</c>/<c>armR</c>)
-    /// have depth separation, uses their depth delta; otherwise uses the root bone's horizontal flip.
+    /// have depth separation, uses their depth delta; otherwise uses the root bone's horizontal flip (its pose is
+    /// its place in rig space).
     /// </summary>
-    public static float FacingOf(RigPackage package, RigPose pose, Transform2D[] bones)
+    public static float FacingOf(RigPackage package, RigPose pose)
     {
         int left = FindFirst(package, "shoulderL", "armL");
         int right = FindFirst(package, "shoulderR", "armR");
@@ -81,7 +72,7 @@ public readonly record struct XifRigContext(
                 return Math.Clamp(delta / DepthReference, -1f, 1f);
         }
 
-        if (bones.Length > 0 && bones[0].X.X < 0f)
+        if (pose.Bones.Length > 0 && pose.Bones[0].ToTransform().X.X < 0f)
             return -1f;
         return 0f;
     }

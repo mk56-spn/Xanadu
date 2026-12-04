@@ -9,7 +9,8 @@ namespace Xanadu.Slang;
 /// <c>[Draw(..., copies: xanaduTotalCopies)]</c> exit (Docs/render-graph.md): each copy has its own
 /// placement, tint, unit and shader values in <c>[Host]</c> lists (<c>xanaduCopies</c>, <c>xanaduCopyValues</c>,
 /// <c>xanaduCorners</c>). A copy may take its corners instead from <c>xanaduPlacedCorners</c>, a shared list another
-/// graph placed on the GPU this frame (<c>IRectCanvas.DrawPlaced</c>). Runs through <c>GraphRunner</c> and
+/// graph placed on the GPU this frame (<c>IRectCanvas.DrawPlaced</c>), and some of its values from words that graph
+/// wrote to <c>xanaduPlacedWords</c> (<c>xanaduCopyPatches</c>: a value's word, then where it was written). Runs through <c>GraphRunner</c> and
 /// <c>ImageDraws</c> with no dedicated pipeline.
 /// </summary>
 public static partial class SlangCopies
@@ -19,6 +20,9 @@ public static partial class SlangCopies
 
     /// <summary>Corners <c>xanaduPlacedCorners</c> holds: what all graphs may place for common shaders in one frame.</summary>
     public const int PlacedCorners = 98304;
+
+    /// <summary>Words <c>xanaduPlacedWords</c> holds: the values all graphs may place for common shaders in one frame.</summary>
+    public const int PlacedWords = 16384;
 
     /// <summary>Why a stack has no copied form; null when it has one.</summary>
     public static string? Refusal(CompiledShader effect) =>
@@ -58,6 +62,7 @@ public static partial class SlangCopies
             code = RenameFunction(code, "deform", "xanaduUserDeform");
 
         string loads = Loads(effect.Params);
+        string patches = Patches(effect.Params);
         string placed = deforms ? "xanaduUserDeform(v)" : "v";
         string drawAttrs = deforms
             ? "[Draw(shade: xanaduCopyShade, copies: xanaduTotalCopies)]"
@@ -80,7 +85,7 @@ public static partial class SlangCopies
                 uint valuesAt;
                 uint placedAt;
                 uint placed;
-                uint pad2;
+                uint patches;
             };
 
             struct XanaduCopyCorner
@@ -100,10 +105,24 @@ public static partial class SlangCopies
             [Host] List<uint> xanaduCopyValues;
             [Host] List<XanaduCopyCorner> xanaduCorners;
             [Shared] [Size({{PlacedCorners}})] List<XanaduCopyCorner> xanaduPlacedCorners;
+            [Shared] [Size({{PlacedWords}})] List<uint> xanaduPlacedWords;
+            [Host] List<uint2> xanaduCopyPatches;
             uniform float xanaduTriCount;
             uniform float xanaduTotalCopies;
 
             void xanaduLoadCopy(uint at) { {{loads}} }
+
+            void xanaduSetWord(uint word, uint bits) { switch (word) { {{patches}} default: break; } }
+
+            /// A placed copy's values taken from the GPU, over the run's own.
+            void xanaduPatchCopy(XanaduCopy inst)
+            {
+                for (uint p = 0; p < inst.patches; p++)
+                {
+                    uint2 patch = xanaduCopyPatches[p];
+                    xanaduSetWord(patch.x, xanaduPlacedWords[patch.y]);
+                }
+            }
 
             float2 xanaduCopyPlace(XanaduCopy k, float2 p) { return k.origin + k.xAxis * p.x + k.yAxis * p.y; }
             float2 xanaduCopyTurn(XanaduCopy k, float2 d) { return k.xAxis * d.x + k.yAxis * d.y; }
@@ -119,6 +138,7 @@ public static partial class SlangCopies
                 XanaduCopy inst = xanaduCopies[copyIdx];
                 XanaduCopyCorner c = inst.placed != 0 ? xanaduPlacedCorners[inst.placedAt + tri * 3 + at] : xanaduCorners[tri * 3 + at];
                 xanaduLoadCopy(inst.valuesAt);
+                xanaduPatchCopy(inst);
                 unit = max(inst.unit, 1e-4);
                 float2 p = xanaduCopyPlace(inst, c.position);
                 float4 tinted = c.colour * inst.modulate;
@@ -141,6 +161,7 @@ public static partial class SlangCopies
                 uint copyIdx = copy / tris;
                 XanaduCopy inst = xanaduCopies[copyIdx];
                 xanaduLoadCopy(inst.valuesAt);
+                xanaduPatchCopy(inst);
                 unit = max(inst.unit, 1e-4);
                 i.unit = unit;
                 shading.unit = unit;
@@ -179,6 +200,29 @@ public static partial class SlangCopies
         foreach (ShaderParam value in values)
             loads.Append($"{value.Name} = {Load(value)}; ");
         return loads.ToString();
+    }
+
+    /// <summary>
+    /// Each scalar or vector value's words as cases of <c>xanaduSetWord</c>, which sets one word of a value from its
+    /// bits; matrices and bools are left to the run.
+    /// </summary>
+    private static string Patches(ShaderParam[] values)
+    {
+        var cases = new StringBuilder();
+        string[] lanes = ["x", "y", "z", "w"];
+        foreach (ShaderParam value in values)
+        {
+            if (value.IsMatrix || value.IsBool)
+                continue;
+            int count = Math.Clamp(value.Size / 4, 1, 4);
+            string cast = value.IsUnsigned ? "bits" : value.IsInt ? "asint(bits)" : "asfloat(bits)";
+            for (int k = 0; k < count; k++)
+            {
+                string target = count == 1 ? value.Name : $"{value.Name}.{lanes[k]}";
+                cases.Append($"case {value.Offset / 4 + k}: {target} = {cast}; break; ");
+            }
+        }
+        return cases.ToString();
     }
 
     private static string Load(ShaderParam value)
