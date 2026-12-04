@@ -732,7 +732,9 @@ Every GPU path runs through `GraphRunner` + `ImageDraws` + `ComputeNodes`:
   `chainState` from frame to frame, a chain run each frame carries its settings, the fixed steps its clock spent
   (`RigChainSimulation` is only that clock and the chains' shapes) and whether to settle from rest; `swing` (a thread a
   chain) anchors, steps and blends it, and lays a sheet's rows. Pieces and sheets place their art from those points, and
-  the animator's guide lines through a chain are spans of the same draw. A chain's node shader is not run yet.
+  the animator's guide lines through a chain are spans of the same draw. A shaded chain or cloth is placed as a
+  shaded part is (a piece's texture spots shifted across by its segment, a cloth's across its art's box), its
+  anchor bone's angle from the GPU (the span's `bone`).
   Cloth is the same shape (`cloth.slang`, host side `XifRigCloths`): `RigClothShape` builds a cloth's rest points,
   links and triangles once per shape; pins, tethers and leg capsules come each frame; `flutter` (a thread a cloth, the
   CPU solver's order kept: links, unfold, contain, edge capsules with side memory in `clothSides`, tethers) steps it.

@@ -79,14 +79,18 @@ internal sealed class XifRigCorners
         return kept;
     }
 
-    /// <summary>A cloth's art cut into its grid: each corner its cell (in <c>skin</c>) and its place in it (in <c>point</c>).</summary>
+    /// <summary>
+    /// A cloth's art cut into its grid: each corner its cell (in <c>skin</c>), its place in it (in <c>point</c>) and
+    /// where it sat in the art (in <c>art</c>).
+    /// </summary>
     public RigKept Cut(RigClothArt.Cut cut)
     {
         if (_cuts.TryGetValue(cut, out RigKept? kept))
             return kept;
         kept = new RigKept(_corners.Count, cut.Triangles.Length / 3);
+        Vector2 size = Vector2.Max(cut.Bounds.Size, new Vector2(1e-3f));
         foreach (int index in cut.Triangles)
-            _corners.Add(new GpuRigCorner { Point = cut.InCell[index], Colour = Of(cut.Colors[index]), Skin = (uint)cut.Cells[index] });
+            _corners.Add(new GpuRigCorner { Point = cut.InCell[index], Art = cut.Bounds.Position + cut.Uvs[index] * size, Colour = Of(cut.Colors[index]), Skin = (uint)cut.Cells[index] });
         _cuts.Add(cut, kept);
         _changed = true;
         return kept;

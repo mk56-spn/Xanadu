@@ -50,7 +50,8 @@ struct RigSpan
     float uvShift;
     uint placedAt;
     uint wordsAt;
-    uint pad;
+    /// The bone whose angle a shaded chain or cloth hands its shader; -1 for none. A part's is its own.
+    int bone;
 };
 
 static const uint LOOK_ART = 0, LOOK_LINE = 1, LOOK_DOT = 2;

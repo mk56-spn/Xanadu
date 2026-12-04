@@ -55,6 +55,14 @@ public readonly record struct XifRigContext(
         return new XifRigContext(depth, facing, angle, speed, time);
     }
 
+    /// <summary>The rig shader context for a chain or cloth hanging from <paramref name="boneId"/>; the rig stack hands it the bone's angle.</summary>
+    public static XifRigContext OfBone(RigPackage package, RigPose pose, string boneId, float time = 0f)
+    {
+        int bone = RigRig.FindBone(package, boneId);
+        float rawDepth = bone >= 0 && bone < pose.Bones.Length ? pose.Bones[bone].Depth : 0f;
+        return new XifRigContext(Math.Clamp(rawDepth / DepthReference, -1f, 1f), FacingOf(package, pose), 0f, Vector2.Zero, time);
+    }
+
     /// <summary>
     /// Derives a normalized facing value in <c>-1..+1</c> from the rig's pose:
     /// if canonical shoulders (<c>shoulderL</c>/<c>shoulderR</c>) or arms (<c>armL</c>/<c>armR</c>)

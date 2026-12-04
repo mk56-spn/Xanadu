@@ -82,8 +82,11 @@ void placeShaded(uint t)
     if (triangle == 0)
     {
         RigPart part = parts[inst.firstPart + s.part];
-        RigPlace place = part.bone >= 0 ? boneWorld[inst.firstJoint + uint(part.bone)] : partWorld[inst.firstPart + s.part];
-        xanaduPlacedWords[s.wordsAt] = asuint(atan2(place.x.y, place.x.x));
+        bool onPart = s.chain == NO_CHAIN;
+        RigPlace place = !onPart ? boneWorld[inst.firstJoint + uint(max(s.bone, 0))]
+            : part.bone >= 0 ? boneWorld[inst.firstJoint + uint(part.bone)] : partWorld[inst.firstPart + s.part];
+        float angle = onPart || s.bone >= 0 ? atan2(place.x.y, place.x.x) : 0.0;
+        xanaduPlacedWords[s.wordsAt] = asuint(angle);
     }
     float2 p[3];
     float2 uv[3];

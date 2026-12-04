@@ -84,7 +84,7 @@ internal sealed class XifRuns
                 }
                 // A shaded part: placed by the rig stack, drawn by its shader's copy graph.
                 DrawGpuRun(canvas, target, gpu);
-                if (gpu.Placed(canvas, target, part, run.Box) is not var (placed, words))
+                if (gpu.Placed(canvas, target, part, run.Box, run.UvShift) is not var (placed, words))
                 {
                     _gpuRun.Add(part);
                     continue;
@@ -155,6 +155,9 @@ internal readonly record struct XifRun(int Layer, int Order, int Start, int Coun
 
     /// <summary>The shape's box in its own space, which its texture spots run across.</summary>
     public Rect2 Box { get; init; }
+
+    /// <summary>How far across its texture spots move: a chain piece's segment, as a copy's index.</summary>
+    public float UvShift { get; init; }
 
     /// <summary>Rig-aware uniform values for this run.</summary>
     public XifRigContext Context { get; init; }

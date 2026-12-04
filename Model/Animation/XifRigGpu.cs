@@ -148,7 +148,8 @@ internal sealed class XifRigGpu
             return null;
         RigKept kept = _corners.Of(art);
         int run = _chains.Run(package, simulation, chain, _instance, artAt, artSize);
-        return new RigGpuPart(_instance, 0, kept.First, kept.Triangles, Colors.White, -1, 0, 0, run, segment);
+        return new RigGpuPart(_instance, 0, kept.First, kept.Triangles, Colors.White, -1, 0, 0, run, segment,
+            Bone: RigRig.FindBone(package, package.Chains[chain].BoneId));
     }
 
     /// <summary>Cloth <paramref name="cloth"/> of the rig being drawn, simulated by <paramref name="simulation"/>, drawn as <paramref name="cut"/>.</summary>
@@ -262,7 +263,7 @@ internal sealed class XifRigGpu
     /// shader takes from the rig start in <c>xanaduPlacedWords</c> (<see cref="PlacedValues"/>); null when the
     /// frame's room is spent. The rig draws on <paramref name="target"/> at least once a frame, for its passes to run.
     /// </summary>
-    public (uint Corners, uint Words)? Placed(IRectCanvas canvas, Handle target, RigGpuPart part, Rect2 box)
+    public (uint Corners, uint Words)? Placed(IRectCanvas canvas, Handle target, RigGpuPart part, Rect2 box, float uvShift)
     {
         if (CanvasServer.Current.Frame != _placedFrame)
             (_placedFrame, _placedCorners, _placedWords) = (CanvasServer.Current.Frame, 0, 0);
@@ -271,7 +272,10 @@ internal sealed class XifRigGpu
         (uint at, uint words) = ((uint)_placedCorners, (uint)_placedWords);
         _placedCorners += part.Triangles * 3;
         _placedWords += 1;
-        _shaded.Add(SpanOf(part, _shadedTriangles) with { UvAt = box.Position, UvSize = box.Size, PlacedAt = at, WordsAt = words });
+        _shaded.Add(SpanOf(part, _shadedTriangles) with
+        {
+            UvAt = box.Position, UvSize = box.Size, UvShift = uvShift, PlacedAt = at, WordsAt = words,
+        });
         _shadedTriangles += part.Triangles;
         if (_copies == 0)
         {
@@ -312,7 +316,7 @@ internal sealed class XifRigGpu
         MaskCorner = (uint)part.MaskCorner, MaskTriangles = (uint)part.MaskTriangles, MaskPart = (uint)Math.Max(part.MaskPart, 0),
         MaskBridged = part.MaskBridged ? 1u : 0u,
         Chain = part.Chain < 0 ? GpuRigSpan.NoChain : (uint)part.Chain, Segment = (uint)part.Segment,
-        Look = part.Look, Size = part.Size,
+        Look = part.Look, Size = part.Size, Bone = part.Bone,
     };
 
     private void Send()
@@ -347,4 +351,4 @@ internal sealed class XifRigGpu
 /// </summary>
 internal readonly record struct RigGpuPart(int Instance, int Part, int FirstCorner, int Triangles, Color Modulate,
     int MaskPart, int MaskCorner, int MaskTriangles, int Chain = -1, int Segment = 0, uint Look = 0, float Size = 0f,
-    bool MaskBridged = false);
+    bool MaskBridged = false, int Bone = -1);

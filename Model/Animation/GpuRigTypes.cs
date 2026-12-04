@@ -39,7 +39,8 @@ internal struct GpuRigSpan
     public float Size;
     public Vector2 UvAt, UvSize;
     public float UvShift;
-    public uint PlacedAt, WordsAt, Pad;
+    public uint PlacedAt, WordsAt;
+    public int Bone;
 }
 
 [StructLayout(LayoutKind.Sequential)]
