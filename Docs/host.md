@@ -579,6 +579,24 @@ host fills; tests leave the headless defaults.
     namespaces, which take their dot). It stays shut where a new name is being
     given (`float4 |`, `let |`) and once the word is already a whole name, so
     Enter there is still a new line.
+    Signature help (`SlangSignatures`, `SignaturePopup`): a `(` typed, or
+    Ctrl+P, opens a box over the call with every overload of what it calls (the
+    code's own functions, the library's `public` ones, intrinsics), the
+    parameter at the caret lit (commas at the call's depth) in those that still
+    fit the arguments; Esc or the caret leaving the call closes it, and it draws
+    under the completion list, which keeps the keys. Alt+Enter lists the fixes
+    of the caret line's problems, then the refactors that apply
+    (`SlangRefactors`, `SlangExtractFunction`), each one undo step: extract
+    variable (Ctrl+Alt+V, a selected expression into `let value = …;` before
+    its statement, then renamed in place), inline variable (Ctrl+Alt+N, a local
+    given its value once: each use takes the value, bracketed where needed) and
+    extract function (Ctrl+Alt+M, whole statements into a function above, the
+    locals they read as parameters, at most one they set returned; otherwise it
+    says why not). Call hierarchy (Ctrl+Alt+H, `SlangCallHierarchy`,
+    `CallHierarchyList`): the callers of the function at the caret across the
+    stack's files and the library, Right/Left opening and closing each one's
+    own callers, Enter or a click going there (recorded for Ctrl+Alt+Left). All
+    of them are in the right-click menu and the action palette too.
     Besides Slang's own problems it shows its own warnings
     (`SlangLint`, the checked rules in `Docs/shader-style.md`: so far XS002
     whole-number division, XS003 a local read before it has a value and XS004

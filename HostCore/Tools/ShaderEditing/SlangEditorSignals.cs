@@ -7,7 +7,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// <summary>Has a <see cref="SlangEditorHost"/> answer a text editor's signals, so the plain editor becomes the Slang one.</summary>
 internal static class SlangEditorSignals
 {
-    public static void Listen(Entity code, SlangEditorHost host, Func<bool> fix)
+    public static void Listen(Entity code, SlangEditorHost host, CodeAssists assists)
     {
         code.GetComponent<TextEditor>().LineComment = "//";
         code.AddSignalHandler<TextVersionDue>(signal => signal.Entity.GetComponent<TextEditor>().OwnerVersion = host.Version);
@@ -17,8 +17,7 @@ internal static class SlangEditorSignals
         code.AddSignalHandler<TextKey>(signal =>
         {
             TextKey key = signal.Event;
-            bool fixing = key.Alt && !key.Ctrl && !key.Shift && key.Key is Key.Enter or Key.KpEnter;
-            if (fixing && fix() || host.TakeKey(key.Buffer, key.Key, key.Shift, key.Ctrl, key.Alt))
+            if (assists.TakeKey(key.Buffer, key.Key, key.Shift, key.Ctrl, key.Alt) || host.TakeKey(key.Buffer, key.Key, key.Shift, key.Ctrl, key.Alt))
                 signal.Entity.Take();
         });
         code.AddSignalHandler<TextTyped>(signal =>
@@ -28,7 +27,7 @@ internal static class SlangEditorSignals
         });
         code.AddSignalHandler<TextPressed>(signal =>
         {
-            if (host.TakePress(signal.Event.Buffer, signal.Event.Point))
+            if (assists.TakePress(signal.Event.Buffer, signal.Event.Point) || host.TakePress(signal.Event.Buffer, signal.Event.Point))
                 signal.Entity.Take();
         });
         code.AddSignalHandler<TextCtrlClicked>(signal =>

@@ -6,8 +6,10 @@ using Xanadu.Ui.Editing;
 namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
-/// The code's right-click menu: RENAME (Shift+F6), GO TO DECLARATION (Ctrl+B), SHOW USAGES (Ctrl+Alt+F7)
-/// on the name the right press put the caret on, and QUICK FIX (Alt+Enter) for the problem on its line.
+/// The code's right-click menu: RENAME (Shift+F6), GO TO DECLARATION (Ctrl+B), SHOW USAGES (Ctrl+Alt+F7) and CALL
+/// HIERARCHY (Ctrl+Alt+H) on the name the right press put the caret on; the refactors (Ctrl+Alt+V, Ctrl+Alt+N,
+/// Ctrl+Alt+M) on the selection a right press inside keeps, or the caret; and FIXES AND REFACTORS (Alt+Enter), the list
+/// of both for the caret's line.
 /// </summary>
 internal static class CodeMenu
 {
@@ -16,20 +18,33 @@ internal static class CodeMenu
         new("RENAME   Shift+F6"),
         new("GO TO DECLARATION   Ctrl+B"),
         new("SHOW USAGES   Ctrl+Alt+F7"),
-        new("QUICK FIX   Alt+Enter"),
+        new("CALL HIERARCHY   Ctrl+Alt+H"),
+        new("EXTRACT VARIABLE   Ctrl+Alt+V"),
+        new("INLINE VARIABLE   Ctrl+Alt+N"),
+        new("EXTRACT FUNCTION   Ctrl+Alt+M"),
+        new("FIXES AND REFACTORS   Alt+Enter"),
     ];
 
-    /// <summary>Has <paramref name="host"/> hear the editor on <paramref name="code"/> and gives it its menu; <paramref name="focus"/> gives it the keys back after a pick.</summary>
-    /// <param name="fix">Puts in the first fix on the caret's line; false when there is none.</param>
-    public static void Attach(Entity code, SlangEditorHost host, Action focus, Func<bool> fix)
+    /// <summary>Has <paramref name="host"/> and <paramref name="assists"/> hear the editor on <paramref name="code"/> and gives it its menu; <paramref name="focus"/> gives it the keys back after a pick.</summary>
+    public static void Attach(Entity code, SlangEditorHost host, CodeAssists assists, Action focus)
     {
-        SlangEditorSignals.Listen(code, host, fix);
+        SlangEditorSignals.Listen(code, host, assists);
         // The menu opens on a right press over a node that takes input.
         code.AddTag<TakesInput>();
         UiNode.Wrap(code).Menu(Items).Entity.OnMenuPicked(item =>
         {
             TextBuffer buffer = code.GetComponent<TextEditor>().Buffer;
-            _ = item switch { 0 => host.StartRename(buffer), 1 => host.GoToDeclaration(buffer), 2 => host.ShowUsages(buffer), _ => fix() };
+            _ = item switch
+            {
+                0 => host.StartRename(buffer),
+                1 => host.GoToDeclaration(buffer),
+                2 => host.ShowUsages(buffer),
+                3 => assists.ShowCallers(buffer),
+                4 => assists.ExtractVariable(buffer),
+                5 => assists.InlineVariable(buffer),
+                6 => assists.ExtractFunction(buffer),
+                _ => assists.OpenActions(buffer),
+            };
             focus();
         });
     }

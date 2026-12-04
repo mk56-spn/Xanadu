@@ -21,7 +21,7 @@ internal sealed class CompletionPopup(IRectCanvas canvas, Handle item, Rect2 bou
 
     internal static readonly Color Back = UiRole.Raised;
     internal static readonly Color Border = new("#2c3a66");
-    private static readonly Color Chosen = new("#24335f");
+    internal static readonly Color Chosen = new("#24335f");
 
     private readonly IRectCanvas _canvas = canvas;
     private readonly Handle _item = item;
