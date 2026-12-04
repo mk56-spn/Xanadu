@@ -1,6 +1,7 @@
 using System.IO;
 using System.IO.Compression;
 using MoonWorks.Graphics;
+using Xanadu.Core.Storage;
 
 namespace Xanadu.Host;
 
@@ -24,7 +25,24 @@ internal static class Screenshot
         Console.WriteLine($"Saved {path}");
     }
 
-    private static byte[] Png(byte[] rgba, int width, int height)
+    /// <summary>F12, as in the Godot build: a PNG named <paramref name="file"/> in <c>user://screenshots</c>; what to tell the user.</summary>
+    public static string SaveNamed(GraphicsDevice device, CommandBuffer commands, Texture texture, string file)
+    {
+        try
+        {
+            string folder = GamePaths.Full("user://screenshots");
+            Directory.CreateDirectory(folder);
+            Save(device, commands, texture, texture.Width, texture.Height, Path.Combine(folder, file));
+            return $"Screenshot saved: {file}";
+        }
+        catch (Exception exception)
+        {
+            return $"Screenshot failed: {exception.Message}";
+        }
+    }
+
+    /// <summary>RGBA pixels, rows top first, as a PNG file's bytes.</summary>
+    public static byte[] Png(byte[] rgba, int width, int height)
     {
         var raw = new MemoryStream();
         using (var z = new ZLibStream(raw, CompressionLevel.Fastest, leaveOpen: true))

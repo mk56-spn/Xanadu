@@ -20,7 +20,7 @@ using Xanadu.Ui.Systems.Ui;
 namespace Xanadu.Tools.Shaders;
 
 /// <summary>What the tool's own buttons ask.</summary>
-internal enum ToolCommand { Explorer, Resources, Data, Perf, Output, Browse, Code, Graph, Spirv, Triangles, Uv, Revert, Save, Pause, Step, RunFast, Reset, NodeBack, NodeOn, Fixture, Inspect, Docs }
+internal enum ToolCommand { Explorer, Resources, Data, Perf, Output, Browse, Code, Graph, Spirv, Triangles, Uv, Revert, Save, Pause, Step, RunFast, Reset, NodeBack, NodeOn, Fixture, Inspect, Docs, Shot, ShotLarge, Compare, Swap }
 
 /// <summary>
 /// The shader IDE: the editor's shell (<see cref="Shell"/>) with the explorer of every folder and stack on the left
@@ -72,7 +72,7 @@ internal sealed class ShaderToolApp : HostApp
         var stills = new StillSystem(Renderer, Canvas, Width, Height);
         var session = new SessionSystem(Entities, _ui, Renderer, Canvas.RootHandle, toasts, _footer.Timings, _grid, _explorer.Entity, graph, StartTriangles);
         _shelf = new ShelfSystem(Entities, _grid, stills, _ui, _explorer.Entity, open);
-        _toolbar = new ToolbarSystem(Entities, _ui, _grid, _docs);
+        _toolbar = new ToolbarSystem(Entities, _ui, _grid, _docs, Inputs.Keyboard, () => TerminalOpen);
         Entity places = Shelf.Places(Entities);
         var search = new ShaderSearch(Entities, new QuickPick(Entities), new SearchPlaces(
             () => places.GetComponent<ShaderPlaces>().Value,

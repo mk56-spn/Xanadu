@@ -53,6 +53,10 @@ internal sealed class ChangesSystem : BaseSystem
         if (save)
             Save(session, stack);
         Compare(session, stack);
+        // What a compare runs beside the edits: the files as last saved, a new list each time they are.
+        List<StackFile> saved = stack.GetComponent<SavedFiles>().Value;
+        if (!session.TryGetComponent(out SavedStack had) || !ReferenceEquals(had.Files, saved))
+            session.AddComponent(new SavedStack(saved));
     }
 
     private void Save(Entity session, Entity stack)

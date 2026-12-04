@@ -31,6 +31,9 @@ using Xanadu.Tools.Shaders;
 // dotnet run --project Tools/Shaders -- --search=<kind>[:<query>] -> starts with a search up: files, names, text, line, actions, everything
 // dotnet run --project Tools/Shaders -- --code-zoom=N      -> the code starts N steps up the type scale (negative: down), as Ctrl+Alt+= does
 // dotnet run --project Tools/Shaders -- --inspect=x,y       -> starts with the pixel inspector on, at that pixel of the canvas
+// dotnet run --project Tools/Shaders -- --compare[=swap]    -> starts comparing with the saved stack (saved left; swap: right)
+// dotnet run --project Tools/Shaders -- --edit=<from>=><to> -> opens the first stack with that text replaced in its files (unsaved edits)
+// dotnet run --project Tools/Shaders -- --preview-shot[-large]=<png>[@N] -> on the tool's frame N (default 40) saves the preview alone there
 string? shot = null, open = null;
 bool graph = false;
 int frame = 60;
@@ -128,6 +131,15 @@ foreach (string arg in args)
     }
     else if (arg.StartsWith("--code-zoom=", StringComparison.Ordinal))
         Xanadu.Ui.Ecs.Ui.TextEditors.FirstSize = Xanadu.Ui.Ecs.Ui.TextEditorView.Zoom(Xanadu.Ui.Ecs.Ui.TextEditorView.DefaultSize, int.Parse(arg["--code-zoom=".Length..]));
+    else if (arg.StartsWith("--compare", StringComparison.Ordinal))
+        Xanadu.Tools.Shaders.ToolbarSystem.StartCompare = (true, arg == "--compare=swap");
+    else if (arg.StartsWith("--edit=", StringComparison.Ordinal) && arg["--edit=".Length..].Split("=>", 2) is [var from, var to])
+        Xanadu.Tools.Shaders.SessionSystem.StartEdit = (from, to);
+    else if (arg.StartsWith("--preview-shot", StringComparison.Ordinal))
+    {
+        string[] at = arg[(arg.IndexOf('=') + 1)..].Split('@');
+        Xanadu.Tools.Shaders.ToolbarSystem.ShotAt = (at.Length > 1 ? int.Parse(at[1]) : 40, arg.StartsWith("--preview-shot-large", StringComparison.Ordinal), Path.GetFullPath(at[0]));
+    }
     else if (arg == "--carets")
         Xanadu.Host.Tools.ShaderEditing.FindBar.StartCarets = true;
     else if (arg.StartsWith("--assist=", StringComparison.Ordinal))

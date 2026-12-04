@@ -133,6 +133,7 @@ internal sealed partial class ShaderCodeEditor
 
     /// <summary>The preview's item: the backdrop, and the effect's under it.</summary>
     private Handle _previewItem;
+    internal Handle PreviewItem => _previewItem;
 
     /// <summary>
     /// The square shows while the stack draws onto the frame. The first compile of what was opened decides; after that

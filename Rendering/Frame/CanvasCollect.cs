@@ -41,7 +41,9 @@ internal sealed class CanvasCollect(CanvasTree tree, ResidentTrees residents, Re
         _walkPhases = phases;
         _walkStamp = lap;
         _walkPart = HostFramePhases.Phase.CollectCanvas;
-        Visit(job, root, place ?? Transform2D.Identity, Colors.White, 0, _fullClip);
+        // An offscreen target is clipped to its own size, which may be larger than the frame (a preview's large PNG).
+        Rect clip = target.Width == _fullClip.W && target.Height == _fullClip.H ? _fullClip : new Rect { W = (int)target.Width, H = (int)target.Height };
+        Visit(job, root, place ?? Transform2D.Identity, Colors.White, 0, clip);
         Switch(HostFramePhases.Phase.CollectCanvas);
         _walkPhases = null;
         phases?.Lap(HostFramePhases.Phase.CollectWalk, ref lap);

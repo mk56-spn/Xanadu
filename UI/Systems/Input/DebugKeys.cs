@@ -31,7 +31,7 @@ public static class DebugKeys
     /// <summary>F11: the window between borderless fullscreen and a window (the app's band's top slot, in every app).</summary>
     public const Key Fullscreen = Key.F11;
 
-    /// <summary>F12: save a screenshot.</summary>
+    /// <summary>F12: save a screenshot. In the shader tool, Shift+F12 saves its preview alone (Ctrl+Shift+F12, 3840 wide).</summary>
     public const Key Screenshot = Key.F12;
 
     /// <summary>Whether a key belongs to the debug bands, so a note key may not take it.</summary>

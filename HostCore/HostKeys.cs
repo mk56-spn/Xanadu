@@ -16,12 +16,15 @@ internal static class HostKeys
     /// <param name="textClaimed">True while a text/code editor has the keyboard.</param>
     public static void Poll(HostApp host, Keyboard keyboard, bool textClaimed)
     {
-        // Ctrl+F12 is the code's (its file structure), not a shot.
-        if (Pressed(keyboard, DebugKeys.Screenshot) && !textClaimed && !keyboard.IsDown(KeyCode.LeftControl) && !keyboard.IsDown(KeyCode.RightControl))
+        // Ctrl+F12 is the code's (its file structure) and Shift+F12 the shader tool's (its preview alone), not a shot.
+        if (Pressed(keyboard, DebugKeys.Screenshot) && !textClaimed && !Down(keyboard, KeyCode.LeftControl, KeyCode.RightControl)
+            && !Down(keyboard, KeyCode.LeftShift, KeyCode.RightShift))
             host.RequestScreenshot();
         if (Pressed(keyboard, DebugKeys.Fullscreen))
             host.SetWindowMode(Fullscreen(host) ? WindowMode.Windowed : WindowMode.Borderless);
     }
+
+    private static bool Down(Keyboard keyboard, KeyCode left, KeyCode right) => keyboard.IsDown(left) || keyboard.IsDown(right);
 
     private static bool Pressed(Keyboard keyboard, Key key) => HostKeyboard.ToKeyCode(key) is { } code && keyboard.IsPressed(code);
 

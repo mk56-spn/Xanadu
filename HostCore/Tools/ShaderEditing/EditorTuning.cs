@@ -160,12 +160,33 @@ internal sealed class EditorTuning : IDisposable
         }
     }
 
+    /// <summary>
+    /// Puts on another build of the stack (a compare's saved one) only the values moved off their defaults, and any
+    /// held: what it declares a default for itself keeps that default.
+    /// </summary>
+    public void ApplyMoved(CanvasMaterial material)
+    {
+        foreach ((string name, float[] value) in _held)
+            material.Set(name, UiValueFields.AsVector(value));
+        foreach (MaterialParam param in _declared)
+        {
+            float[] values = _tuned[param.Name];
+            if (param.IsMatrix || (_defaults.TryGetValue(param.Name, out float[]? first) && values.AsSpan().SequenceEqual(first)))
+                continue;
+            material.Set(param.Name, UiValueFields.AsVector(values));
+        }
+    }
+
+    /// <summary>Each value's default as its param last declared it.</summary>
+    private readonly Dictionary<string, float[]> _defaults = [];
+
     public void Dispose() => UiLayout.DeleteSubtree(_column.Entity);
 
     /// <summary>Starts a value on its default the first time it is seen, or when its shape changed.</summary>
     private void Remember(MaterialParam param)
     {
         float[] defaults = UiValueFields.Defaults(param, UiValueShape.Of(param));
+        _defaults[param.Name] = defaults;
         if (!_tuned.TryGetValue(param.Name, out float[]? kept) || kept.Length != defaults.Length)
         {
             _tuned[param.Name] = defaults;
