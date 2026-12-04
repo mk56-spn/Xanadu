@@ -384,6 +384,7 @@ internal sealed class GraphRunner : IDisposable
         foreach (string name in plan.Cache.Params)
             h = material.Values.TryGetValue(name, out Vector4 v)
                 ? Mix(Mix(Mix(Mix(h, BitConverter.SingleToUInt32Bits(v.X)), BitConverter.SingleToUInt32Bits(v.Y)), BitConverter.SingleToUInt32Bits(v.Z)), BitConverter.SingleToUInt32Bits(v.W))
+                : material.Integers.TryGetValue(name, out int whole) ? Mix(h, (uint)whole)
                 : material.Matrices.TryGetValue(name, out Matrix4x4 m) ? Mix(h, (uint)m.GetHashCode()) : Mix(h, 0x9E3779B97F4A7C15ul);
         foreach (string tex in plan.Cache.Textures)
             h = Mix(h, material.Textures.TryGetValue(tex, out Handle id) ? id.Id : 0ul);

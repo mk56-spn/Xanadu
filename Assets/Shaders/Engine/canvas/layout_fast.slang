@@ -480,7 +480,7 @@ void layOutFast(uint thread)
 
     if (thread < rowCount)
     {
-        RowIn row = readRow(thread);
+        RowIn row = readRow(canvasRows(), thread, MostTrees);
         sAsked[thread] = row.asked;
         sFlags[thread] = row.flags;
     }

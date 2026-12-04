@@ -62,6 +62,7 @@ public sealed class CanvasMaterial(string shader, BlendMode blend = BlendMode.Mi
     public const string Unit = "xanadu.unit";
 
     private readonly Dictionary<string, Vector4> _values = [];
+    private readonly Dictionary<string, int> _integers = [];
     private readonly Dictionary<string, Handle> _textures = [];
     private readonly Dictionary<string, Matrix4x4> _matrices = [];
     private readonly Dictionary<string, MaterialView> _views = [];
@@ -121,6 +122,12 @@ public sealed class CanvasMaterial(string shader, BlendMode blend = BlendMode.Mi
 
     public IReadOnlyDictionary<string, Vector4> Values => _values;
 
+    /// <summary>
+    /// Whole-number values by name, kept exact: a <c>uint</c> or <c>int</c> uniform gets these bits as they are. Through
+    /// <see cref="Values"/> (floats) a number past 2^24 would round, so a mask or count that large comes out wrong.
+    /// </summary>
+    public IReadOnlyDictionary<string, int> Integers => _integers;
+
     /// <summary>The matrix values by name, read <c>m[row, column]</c>.</summary>
     public IReadOnlyDictionary<string, Matrix4x4> Matrices => _matrices;
 
@@ -142,12 +149,25 @@ public sealed class CanvasMaterial(string shader, BlendMode blend = BlendMode.Mi
             return;
 
         _values[name] = value;
+        _integers.Remove(name);
         Version++;
     }
 
     public void Set(string name, float value) => Set(name, new Vector4(value, 0, 0, 0));
 
-    public void Set(string name, int value) => Set(name, new Vector4(value, 0, 0, 0));
+    /// <summary>A whole number, exact (<see cref="Integers"/>).</summary>
+    public void Set(string name, int value)
+    {
+        if (_integers.TryGetValue(name, out int old) && old == value)
+            return;
+
+        _integers[name] = value;
+        _values.Remove(name);
+        Version++;
+    }
+
+    /// <summary>A whole number, exact, its bits as they are (a mask, a frame count).</summary>
+    public void Set(string name, uint value) => Set(name, unchecked((int)value));
 
     public void Set(string name, Vector2 value) => Set(name, new Vector4(value.X, value.Y, 0, 0));
 
@@ -188,9 +208,17 @@ public sealed class CanvasMaterial(string shader, BlendMode blend = BlendMode.Mi
     public void ClearView(string name) => _views.Remove(name);
 
     /// <summary>The value set under <paramref name="name"/>, or <paramref name="fallback"/>.</summary>
-    public Vector4 Get(string name, Vector4 fallback = default) =>
-        _values.TryGetValue(name, out Vector4 value) ? value : fallback;
+    public Vector4 Get(string name, Vector4 fallback = default) => TryGet(name, out Vector4 value) ? value : fallback;
 
-    public float GetFloat(string name, float fallback = 0f) =>
-        _values.TryGetValue(name, out Vector4 value) ? value.X : fallback;
+    /// <summary>The value set under <paramref name="name"/>, a whole number as its first channel; false when none is.</summary>
+    public bool TryGet(string name, out Vector4 value)
+    {
+        if (_values.TryGetValue(name, out value))
+            return true;
+        bool whole = _integers.TryGetValue(name, out int number);
+        value = new Vector4(number, 0, 0, 0);
+        return whole;
+    }
+
+    public float GetFloat(string name, float fallback = 0f) => Get(name, new Vector4(fallback, 0, 0, 0)).X;
 }

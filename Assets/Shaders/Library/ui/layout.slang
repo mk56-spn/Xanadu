@@ -1,0 +1,1200 @@
+// ui.layout: the UI's layout on the GPU, what the canvas runs (Assets/Shaders/Engine/canvas) and any stack can run
+// over rows of its own (Lab/ui_wall). Rows are columns, one list per component, handed in as a LayoutRows; a
+// stack's [Pass] calls prepRows over every row, then layOutRows from one group of LargeWalkers threads:
+//
+//     [Pass(over: rowCount)] void prep(uint r) => prepRows(myRows(), r, 1);
+//     [Pass(512, groups: 1)] void lay(uint t) => layOutRows(myRows(), t, levels, 0xFFFFFFFF);
+//
+// Parents come level by level in `levelParents` (each its row, its tree's first row, where its children start in
+// childOrder and how many, its container packed), then one more level of the rows under no other; `levelStarts` says
+// where each level begins, then the end (Rendering/Kept/LevelParents.cs builds them for the canvas).
+module layout;
+import xanadu.store;
+
+// ---- 2D places, boxes and what a row's ancestors leave it -----------------------------------------------------
+
+/// Rectangle, in its own space: the box the UI asks for, when nothing sizes it. Layout makes the box it has (LaidBox).
+public struct Rectangle
+{
+    public float2 min;
+    public float2 max;
+
+    public float2 centre() { return (min + max) * 0.5; }
+
+    public float2 size() { return max - min; }
+
+    public bool holds(float2 p) { return all(p >= min) && all(p < max); }
+};
+
+/// Position: where the UI puts it in its parent, when no stack or anchor places it.
+public typealias Position = float2;
+/// UiRotation: its own turn, about its origin.
+public typealias Turn = float;
+/// UiPose: a group's pose, between its slide and its turn (Transform2D: x axis, y axis, then origin).
+public struct GroupPose
+{
+    public float4 basis;
+    public float4 origin;  // xy, unused
+
+    public Affine affine() { return Affine(basis, origin.xy); }
+};
+/// UiTweens played out: their pose about its box's centre, and their fade (ResidentTween).
+public struct TweenPose
+{
+    public float4 offsetScale;
+    public float4 turnFade;
+
+    public float fade() { return turnFade.y; }
+
+    /// Scaled and turned about `pivot`, then slid (TweenPose.Around).
+    public Affine around(float2 pivot)
+    {
+        float c = cos(turnFade.x), s = sin(turnFade.x);
+        float2 x = float2(c, s) * offsetScale.z;
+        float2 y = float2(-s, c) * offsetScale.w;
+        return Affine(float4(x, y), pivot + offsetScale.xy - (x * pivot.x + y * pivot.y));
+    }
+};
+/// Opacity: multiplies its alpha and its subtree's.
+public typealias Opacity = float;
+/// UiContainer.Clip: it cuts its children to its box.
+public typealias Clips = uint;
+/// The TakesInput tag, unless greyed out: the pointer can land on it.
+public typealias TakesInput = uint;
+
+// ---- 2D places ---------------------------------------------------------------------------------------------------
+
+/// A 2D place: two axes and an origin (Transform2D).
+public struct Affine
+{
+    public float4 basis;
+    public float2 origin;
+
+    public __init() { basis = float4(1, 0, 0, 1); origin = float2(0, 0); }
+
+    public __init(float4 basis, float2 origin)
+    {
+        this.basis = basis;
+        this.origin = origin;
+    }
+
+    public float2 apply(float2 p) { return origin + basis.xy * p.x + basis.zw * p.y; }
+
+    public float2 turn(float2 v) { return basis.xy * v.x + basis.zw * v.y; }
+
+    /// This, then `inner`: inner's points placed by inner, then by this (Transform2D's this * inner).
+    public Affine then(Affine inner) { return Affine(float4(turn(inner.basis.xy), turn(inner.basis.zw)), apply(inner.origin)); }
+
+    /// `p` taken back into the space this places; far away when it squashes everything flat.
+    public float2 undo(float2 p)
+    {
+        float2 x = basis.xy, y = basis.zw;
+        float det = x.x * y.y - x.y * y.x;
+        if (abs(det) < 1e-12)
+            return float2(1e30, 1e30);
+        float2 d = p - origin;
+        return float2(d.x * y.y - d.y * y.x, x.x * d.y - x.y * d.x) / det;
+    }
+
+    /// The rect (min x, y, max x, y) around a rect once placed.
+    public float4 bounds(float4 r)
+    {
+        float2 p0 = apply(r.xy), p1 = apply(float2(r.z, r.y)), p2 = apply(r.zw), p3 = apply(float2(r.x, r.w));
+        return float4(min(min(p0, p1), min(p2, p3)), max(max(p0, p1), max(p2, p3)));
+    }
+
+    public float4 bounds(Rectangle b) { return bounds(float4(b.min, b.max)); }
+};
+
+/// Slid to `at`.
+public Affine slid(float2 at) { return Affine(float4(1, 0, 0, 1), at); }
+
+/// Turned about the origin.
+public Affine turned(float radians)
+{
+    float c = cos(radians), s = sin(radians);
+    return Affine(float4(c, s, -s, c), float2(0, 0));
+}
+
+/// What its ancestors leave of the tree's space: nothing cut yet, a rect, or nothing at all.
+public struct Cut
+{
+    public float4 rect;  // min x, y, max x, y
+    public uint state;
+
+    public __init() { rect = float4(0, 0, 0, 0); state = Uncut; }
+
+    public __init(float4 rect, uint state) { this.rect = rect; this.state = state; }
+
+    /// This cut and `r` both (Rect2.Intersection): nothing left unless they overlap with room to spare.
+    public Cut meet(float4 r)
+    {
+        if (state == CutAway)
+            return this;
+        if (state == Uncut)
+            return Cut(r, Cutting);
+        float4 m = float4(max(rect.xy, r.xy), min(rect.zw, r.zw));
+        return Cut(m, rect.x < r.z && r.x < rect.z && rect.y < r.w && r.y < rect.w ? Cutting : CutAway);
+    }
+
+    public bool keeps(float2 p) { return state == Uncut || (state == Cutting && all(p >= rect.xy) && all(p < rect.zw)); }
+};
+
+public static const uint Uncut = 0, Cutting = 1, CutAway = 2;
+
+/// A row in its tree's space: its place and fade with all its ancestors', the cut they give it, and the cut it gives
+/// its children.
+public struct World
+{
+    public Affine place;
+    public float fade;
+    public Cut cut;
+    public Cut inner;
+
+    /// The tree's own space: what the top rows hang in.
+    public __init() { place = Affine(); fade = 1; cut = Cut(); inner = Cut(); }
+
+    /// Whether `p`, in the tree's space, lands inside `box` and every cut above it.
+    public bool under(float2 p, Rectangle box) { return cut.keeps(p) && box.holds(place.undo(p)); }
+};
+
+/// A World as `worlds` keeps it: four float4s, so it goes through memory a float4 at a time (as a World, its cuts'
+/// states break the alignment and it moves a float at a time).
+public struct LaidWorld
+{
+    public float4 basis;
+    public float4 originFade;  // origin xy, fade, the cut's state | the inner cut's state << 2 (uint bits)
+    public float4 cut;
+    public float4 inner;
+
+    public __init(World w)
+    {
+        basis = w.place.basis;
+        originFade = float4(w.place.origin, w.fade, asfloat(w.cut.state | (w.inner.state << 2)));
+        cut = w.cut.rect;
+        inner = w.inner.rect;
+    }
+
+    public World world()
+    {
+        uint states = asuint(originFade.w);
+        World w;
+        w.place = Affine(basis, originFade.xy);
+        w.fade = originFade.z;
+        w.cut = Cut(cut, states & 3);
+        w.inner = Cut(inner, states >> 2);
+        return w;
+    }
+};
+
+// ---- What the UI says about layout (UI/Systems/Rendering/UiMirrored.cs) -----------------------------------------
+
+public static const uint IsContainer = 1, Horizontal = 2, Grids = 4, AutoWidth = 8, AutoHeight = 16, KeepsTop = 32, KeepsLeft = 64;
+public static const uint AlignStart = 0, AlignCenter = 1, AlignEnd = 2, AlignStretch = 3;
+
+/// UiContainer: how a container lays out its children.
+public struct Container
+{
+    public uint flags;
+    public uint main;      // where children sit along its direction: AlignStart, AlignCenter, AlignEnd
+    public uint cross;     // and across it: those, or AlignStretch
+    public uint columns;   // a grid's, row by row; 0 stacks
+    public float padding;
+    public float spacing;  // between children; between a grid's columns
+    public float rowSpacing;
+    public float skew;
+
+    public bool exists() { return (flags & IsContainer) != 0; }
+    public bool isGrid() { return (flags & Grids) != 0; }
+    public bool isHorizontal() { return (flags & Horizontal) != 0; }
+    public bool fitsWidth() { return (flags & AutoWidth) != 0; }
+    public bool fitsHeight() { return (flags & AutoHeight) != 0; }
+    public bool keepsTop() { return (flags & KeepsTop) != 0; }
+    public bool keepsLeft() { return (flags & KeepsLeft) != 0; }
+
+    public float along(float2 size) { return isHorizontal() ? size.x : size.y; }
+    public float across(float2 size) { return isHorizontal() ? size.y : size.x; }
+    public float2 size(float along, float across) { return isHorizontal() ? float2(along, across) : float2(across, along); }
+};
+
+/// UiFlex: how a node sizes in its parent's stack.
+public struct Flex
+{
+    public float2 natural;
+    public float2 min;
+    public float2 max;
+    public float grow;
+    public uint flags;
+
+    public bool exists() { return (flags & 1) != 0; }
+    public bool stretches() { return (flags & 2) != 0; }
+
+    public float2 clamp(float2 size) { return float2(held(size.x, min.x, max.x), held(size.y, min.y, max.y)); }
+
+    public static float held(float value, float least, float most)
+    {
+        if (most > 0 && value > most)
+            value = most;
+        return value < least ? least : value;
+    }
+};
+
+/// UiAnchor: the point of its parent's box it sticks to.
+public struct Anchor
+{
+    public float2 point;
+    public float2 pivot;
+    public float2 inset;
+    public uint flags;
+    public float unused;
+
+    public bool exists() { return flags != 0; }
+};
+
+/// ScrollOffset: a viewport, and how far down its content is scrolled.
+public struct Scroll
+{
+    public float exists;
+    public float offset;
+};
+
+public typealias DropdownList = float2;
+public typealias IgnoresLayout = uint;
+
+
+/// A row with children, as layout walks it: where its children are, and its container packed (packContainer).
+public struct LevelParent
+{
+    public uint4 range;        // row, first row of its tree, orderStart, childCount (0 for a top row)
+    public float4 container;   // padding, spacing, skew, flags | main << 8 | cross << 10 (as uint bits)
+};
+
+public typealias Asked = float2;
+public typealias Hidden = uint;
+public typealias Owner = uint;
+public typealias LaidBox = Rectangle;
+public typealias LaidPosition = float2;
+
+/// Every list layout reads and writes, one per component: what a stack hands prepLarge and layOutLarge.
+public struct LayoutRows
+{
+    // What the UI says.
+    public List<Position> positions;
+    public List<Rectangle> boxes;
+    public List<Turn> turns;
+    public List<GroupPose> groupPoses;
+    public List<TweenPose> tweenPoses;
+    public List<Opacity> opacities;
+    public List<Clips> clips;
+    public List<TakesInput> takesInput;
+    public List<Hidden> hidden;
+    public List<Owner> owners;
+    public List<Container> containers;
+    public List<Flex> flexes;
+    public List<Anchor> anchors;
+    public List<DropdownList> dropdownLists;
+    public List<Scroll> scrolls;
+    public List<IgnoresLayout> ignoresLayout;
+    // The tree's shape.
+    public List<uint> childOrder;
+    public List<LevelParent> levelParents;
+    public List<uint> levelStarts;
+    // What layout works out.
+    public List<Asked> asked;
+    public List<uint> rowFlags;
+    public List<LaidBox> laidBoxes;
+    public List<LaidPosition> laidPositions;
+    public List<LaidWorld> worlds;
+};
+
+// ---- Shared math helpers ------------------------------------------------------------------------------------------
+
+/// A container as a level parent carries it: padding, spacing, skew, and its flags and alignments as uint bits.
+public float4 packContainer(Container c)
+{
+    return float4(c.padding, c.spacing, c.skew, asfloat((c.flags & 0xFF) | ((c.main & 3) << 8) | ((c.cross & 3) << 10)));
+}
+
+public bool fitsContent(Container container) { return container.exists() && (container.fitsWidth() || container.fitsHeight()); }
+
+public float2 fitted(Container container, float2 size, float2 content)
+{
+    content += container.padding * 2;
+    return float2(container.fitsWidth() ? content.x : size.x, container.fitsHeight() ? content.y : size.y);
+}
+
+public float2 roomFor(DropdownList list, float2 size, Container stack)
+{
+    if (all(list == 0))
+        return size;
+    if (stack.isHorizontal())
+        return float2(max(size.x, list.x), size.y);
+    return float2(size.x, size.y + list.y + 4);
+}
+
+public Rectangle centred(float2 size)
+{
+    Rectangle box;
+    box.min = -size * 0.5;
+    box.max = size * 0.5;
+    return box;
+}
+
+public float2 anchored(Anchor anchor, Rectangle own, Rectangle parentBox)
+{
+    float2 size = own.size();
+    return parentBox.min + parentBox.size() * anchor.point - size * anchor.pivot + size * 0.5 + anchor.inset;
+}
+
+public float start(Container stack, Rectangle box, float total)
+{
+    float length = stack.along(box.size());
+    if (stack.main == AlignStart)
+        return -length * 0.5 + stack.padding;
+    if (stack.main == AlignEnd)
+        return length * 0.5 - stack.padding - total;
+    return -total * 0.5;
+}
+
+public float crossOffset(Container stack, Rectangle box, float childAcross)
+{
+    float room = stack.across(box.size()) - stack.padding * 2;
+    if (stack.cross == AlignStart)
+        return -room * 0.5 + childAcross * 0.5;
+    if (stack.cross == AlignEnd)
+        return room * 0.5 - childAcross * 0.5;
+    return 0;
+}
+
+// ---- What a row's own inputs say, packed (both paths) ------------------------------------------------------------
+
+/// A row's flags: what its own inputs say, packed so a walk tests a bit instead of reading the list. The fast path
+/// keeps its levelParents entry plus one in [16..23]; [24..31] is its tree.
+public static const uint FlagIgnores       = 1 << 0;
+public static const uint FlagHasDropdown   = 1 << 1;
+public static const uint FlagHasFlex       = 1 << 2;
+public static const uint FlagFlexStretches = 1 << 3;
+public static const uint FlagFlexClamped   = 1 << 4;
+public static const uint FlagFlexGrows     = 1 << 5;
+public static const uint FlagIsContainer   = 1 << 6;
+public static const uint FlagFits          = 1 << 7;
+public static const uint FlagKeepsTop      = 1 << 8;
+public static const uint FlagKeepsLeft     = 1 << 9;
+public static const uint FlagHasScroll     = 1 << 10;
+public static const uint FlagHasAnchor     = 1 << 11;
+public static const uint FlagHasTransform  = 1 << 12;
+public static const uint FlagClips         = 1 << 13;
+public static const uint FlagHidden        = 1 << 14;
+public static const uint FlagTakesInput    = 1 << 15;
+
+
+/// A row's layout inputs: its starting asked size, given box, and packed flags (Flag*).
+public struct RowIn
+{
+    public float2 asked;
+    public float4 box;
+    public uint flags;
+};
+
+/// Reads every input of row `r` before working on any: each load is issued up front with no branch between them, so
+/// they all wait together. Lists are reached by pointer, so the driver can't lift a load out of a branch (or past a
+/// short-circuit) itself, and one behind a branch waits its own full trip to memory.
+public RowIn readRow(LayoutRows rows, uint r, uint mostTrees)
+{
+    Container c = rows.containers[r];
+    Flex flex = rows.flexes[r];
+    Rectangle box = rows.boxes[r];
+    uint owner = rows.owners[r];
+    uint ignores = rows.ignoresLayout[r];
+    float2 list = rows.dropdownLists[r];
+    float scroll = rows.scrolls[r].exists;
+    uint anchor = rows.anchors[r].flags;
+    GroupPose gp = rows.groupPoses[r];
+    TweenPose tp = rows.tweenPoses[r];
+    float turn = rows.turns[r];
+    float opacity = rows.opacities[r];
+    uint clip = rows.clips[r];
+    uint hide = rows.hidden[r];
+    uint input = rows.takesInput[r];
+
+    bool flexed = flex.exists();
+    bool fits = fitsContent(c);
+    float2 size = flexed ? flex.natural : box.size();
+    size = fits ? fitted(c, size, float2(0, 0)) : size;
+    size = flexed ? flex.clamp(size) : size;
+
+    uint f = min(owner, mostTrees) << 24;
+    f |= select(ignores != 0, FlagIgnores, 0u);
+    f |= select(any(list != 0), FlagHasDropdown, 0u);
+    if (flexed)
+    {
+        f |= FlagHasFlex;
+        f |= select(flex.stretches(), FlagFlexStretches, 0u);
+        f |= select(any(flex.min != 0) | any(flex.max > 0), FlagFlexClamped, 0u);
+        f |= select(flex.grow > 0, FlagFlexGrows, 0u);
+    }
+    f |= select(c.exists(), FlagIsContainer, 0u);
+    f |= select(fits, FlagFits, 0u);
+    f |= select(c.keepsTop(), FlagKeepsTop, 0u);
+    f |= select(c.keepsLeft(), FlagKeepsLeft, 0u);
+    f |= select(scroll != 0, FlagHasScroll, 0u);
+    f |= select(anchor != 0, FlagHasAnchor, 0u);
+    bool moved = (turn != 0.0) | any(gp.basis != float4(1, 0, 0, 1)) | any(gp.origin.xy != 0.0)
+        | any(tp.offsetScale != float4(0, 0, 1, 1)) | any(tp.turnFade.xy != float2(0, 1)) | (opacity != 1.0);
+    f |= select(moved, FlagHasTransform, 0u);
+    f |= select(clip != 0, FlagClips, 0u);
+    f |= select(hide != 0, FlagHidden, 0u);
+    f |= select(input != 0, FlagTakesInput, 0u);
+
+    RowIn row;
+    row.asked = size;
+    row.box = float4(box.min, box.max);
+    row.flags = f;
+    return row;
+}
+
+public static const uint LargeWalkers = 512;
+
+/// Multi-SM prep: computes initial rows.asked[r] and packs all per-row boolean/presence flags into rows.rowFlags[r]
+/// so layOutLarge skips reading unused global buffers (turns, poses, tweens, opacities, clips, flexes, anchors, etc.).
+public void prepRows(LayoutRows rows, uint r, uint mostTrees)
+{
+    RowIn row = readRow(rows, r, mostTrees);
+    rows.asked[r] = row.asked;
+    rows.rowFlags[r] = row.flags;
+}
+
+public float2 keptEdgesLarge(LayoutRows rows, uint row, uint f, float2 at, Rectangle box)
+{
+    if ((f & (FlagKeepsTop | FlagKeepsLeft)) == 0)
+        return at;
+    Rectangle given = rows.boxes[row];
+    if ((f & FlagKeepsTop) != 0)
+        at.y += given.min.y - box.min.y;
+    if ((f & FlagKeepsLeft) != 0)
+        at.x += given.min.x - box.min.x;
+    return at;
+}
+
+/// Settles layout box/position and immediately computes and writes World transform (flag-gated: skips 5 global
+/// buffers on 99% of rows that have no transform or clip).
+public void settleAndPlaceLarge(LayoutRows rows, World above, uint row, uint f, Rectangle box, float2 at)
+{
+    rows.laidBoxes[row] = box;
+    rows.laidPositions[row] = at;
+
+    World world;
+    if ((f & FlagHasTransform) == 0)
+    {
+        world.place = Affine(above.place.basis, above.place.apply(at));
+        world.fade = above.fade;
+    }
+    else
+    {
+        TweenPose tp = rows.tweenPoses[row];
+        Affine localPlace = slid(at).then(rows.groupPoses[row].affine()).then(turned(rows.turns[row])).then(tp.around(box.centre()));
+        world.place = above.place.then(localPlace);
+        world.fade = above.fade * (rows.opacities[row] * tp.fade());
+    }
+    world.cut = above.inner;
+    world.inner = (f & FlagClips) != 0 ? world.cut.meet(world.place.bounds(box)) : world.cut;
+    rows.worlds[row] = LaidWorld(world);
+}
+
+public void placeLarge(LayoutRows rows, World above, Rectangle parentBox, Scroll scroll, bool hasScroll, uint k, uint child, uint cf, Rectangle own, float2 at)
+{
+    if (k == 0 && hasScroll)
+    {
+        float room = parentBox.size().y, height = own.size().y;
+        at.y = -room * 0.5 + height * 0.5 - clamp(scroll.offset, 0, max(0, height - room));
+    }
+    settleAndPlaceLarge(rows, above, child, cf, own, at);
+}
+
+public void placeOwnLarge(LayoutRows rows, World above, Rectangle parentBox, Scroll scroll, bool hasScroll, uint k, uint child, uint cf)
+{
+    Rectangle own = (cf & FlagFits) != 0 ? centred(rows.asked[child]) : rows.boxes[child];
+    float2 at;
+    if ((cf & FlagHasAnchor) != 0)
+        at = anchored(rows.anchors[child], own, parentBox);
+    else
+        at = keptEdgesLarge(rows, child, cf, rows.positions[child], own);
+    placeLarge(rows, above, parentBox, scroll, hasScroll, k, child, cf, own, at);
+}
+
+public uint columnsOf(Container grid) { return max(grid.columns, 1); }
+
+public static const uint MaxFastGridCols = 32;
+
+public float columnWidthGlobal(LayoutRows rows, uint first, uint orderStart, uint count, uint columns, uint column)
+{
+    float width = 0;
+    uint index = 0;
+    for (uint k = 0; k < count; k++)
+    {
+        uint child = first + rows.childOrder[orderStart + k];
+        if ((rows.rowFlags[child] & FlagIgnores) == 0 && index++ % columns == column)
+            width = max(width, rows.asked[child].x);
+    }
+    return width;
+}
+
+public float lineHeightGlobal(LayoutRows rows, uint first, uint orderStart, uint count, uint from, uint columns)
+{
+    float height = 0;
+    uint taken = 0;
+    for (uint k = from; k < count && taken < columns; k++)
+    {
+        uint child = first + rows.childOrder[orderStart + k];
+        if ((rows.rowFlags[child] & FlagIgnores) != 0)
+            continue;
+        height = max(height, rows.asked[child].y);
+        taken++;
+    }
+    return height;
+}
+
+public float2 gridSizeGlobal(LayoutRows rows, Container grid, uint first, uint orderStart, uint childCount)
+{
+    uint columns = columnsOf(grid), count = 0;
+    float height = 0, line = 0;
+    if (columns <= MaxFastGridCols)
+    {
+        float colW[MaxFastGridCols];
+        for (uint c = 0; c < columns; c++)
+            colW[c] = 0;
+        for (uint k = 0; k < childCount; k++)
+        {
+            uint child = first + rows.childOrder[orderStart + k];
+            if ((rows.rowFlags[child] & FlagIgnores) != 0)
+                continue;
+            float2 sz = rows.asked[child];
+            uint col = count % columns;
+            colW[col] = max(colW[col], sz.x);
+            line = max(line, sz.y);
+            if (++count % columns == 0)
+            {
+                height += line;
+                line = 0;
+            }
+        }
+        uint lines = (count + columns - 1) / columns, used = min(columns, count);
+        float width = 0;
+        for (uint c = 0; c < used; c++)
+            width += colW[c];
+        if (count % columns != 0)
+            height += line;
+        if (used > 1)
+            width += grid.spacing * (used - 1);
+        if (lines > 1)
+            height += grid.rowSpacing * (lines - 1);
+        return float2(width, height);
+    }
+
+    for (uint k = 0; k < childCount; k++)
+    {
+        uint child = first + rows.childOrder[orderStart + k];
+        if ((rows.rowFlags[child] & FlagIgnores) != 0)
+            continue;
+        line = max(line, rows.asked[child].y);
+        if (++count % columns == 0)
+        {
+            height += line;
+            line = 0;
+        }
+    }
+
+    uint lines = (count + columns - 1) / columns, used = min(columns, count);
+    float width = 0;
+    for (uint c = 0; c < used; c++)
+        width += columnWidthGlobal(rows, first, orderStart, childCount, columns, c);
+    if (count % columns != 0)
+        height += line;
+    if (used > 1)
+        width += grid.spacing * (used - 1);
+    if (lines > 1)
+        height += grid.rowSpacing * (lines - 1);
+    return float2(width, height);
+}
+
+public void arrangeGridLarge(LayoutRows rows, World above, Container grid, Rectangle parentBox, Scroll scroll, bool hasScroll, uint first, uint orderStart, uint childCount)
+{
+    uint columns = columnsOf(grid);
+    float colW[MaxFastGridCols];
+    bool fastCols = columns <= MaxFastGridCols;
+    float2 extent;
+    if (fastCols)
+    {
+        for (uint c = 0; c < columns; c++)
+            colW[c] = 0;
+        uint count = 0;
+        float height = 0, line = 0;
+        for (uint k = 0; k < childCount; k++)
+        {
+            uint child = first + rows.childOrder[orderStart + k];
+            if ((rows.rowFlags[child] & FlagIgnores) != 0)
+                continue;
+            float2 sz = rows.asked[child];
+            uint col = count % columns;
+            colW[col] = max(colW[col], sz.x);
+            line = max(line, sz.y);
+            if (++count % columns == 0)
+            {
+                height += line;
+                line = 0;
+            }
+        }
+        uint lines = (count + columns - 1) / columns, used = min(columns, count);
+        float width = 0;
+        for (uint c = 0; c < used; c++)
+            width += colW[c];
+        if (count % columns != 0)
+            height += line;
+        if (used > 1)
+            width += grid.spacing * (used - 1);
+        if (lines > 1)
+            height += grid.rowSpacing * (lines - 1);
+        extent = float2(width, height);
+    }
+    else
+    {
+        extent = gridSizeGlobal(rows, grid, first, orderStart, childCount);
+    }
+
+    float2 size = parentBox.size();
+    float left = grid.main == AlignStart ? -size.x * 0.5 + grid.padding
+        : grid.main == AlignEnd ? size.x * 0.5 - grid.padding - extent.x : -extent.x * 0.5;
+    float top = grid.cross == AlignStart ? -size.y * 0.5 + grid.padding
+        : grid.cross == AlignEnd ? size.y * 0.5 - grid.padding - extent.y : -extent.y * 0.5;
+
+    uint index = 0;
+    float y = top, height = 0, x = left;
+    for (uint k = 0; k < childCount; k++)
+    {
+        uint child = first + rows.childOrder[orderStart + k];
+        uint cf = rows.rowFlags[child];
+        if ((cf & FlagIgnores) != 0)
+        {
+            placeOwnLarge(rows, above, parentBox, scroll, hasScroll, k, child, cf);
+            continue;
+        }
+
+        uint column = index++ % columns;
+        if (column == 0)
+        {
+            y += height + (index > 1 ? grid.rowSpacing : 0);
+            height = lineHeightGlobal(rows, first, orderStart, childCount, k, columns);
+            x = left;
+        }
+
+        float width = fastCols ? colW[column] : columnWidthGlobal(rows, first, orderStart, childCount, columns, column);
+        placeLarge(rows, above, parentBox, scroll, hasScroll, k, child, cf, centred(rows.asked[child]), float2(x + width * 0.5, y + height * 0.5));
+        x += width + grid.spacing;
+    }
+}
+
+public struct Kid
+{
+    public uint row;
+    public uint flags;
+    public uint takes;
+    public float2 size;
+    public float2 list;
+    public float grow;
+    public float most;
+
+    public float grown(Container stack, float each)
+    {
+        float along = stack.along(size);
+        if (grow <= 0 || each <= 0)
+            return along;
+        along += each * grow;
+        return most > 0 ? min(along, most) : along;
+    }
+
+    public float room(Container stack, float along) { return stack.along(roomFor(list, stack.size(along, stack.across(size)), stack)); }
+};
+
+public Kid emptyKid()
+{
+    Kid kid;
+    kid.row = 0; kid.flags = 0; kid.takes = 0;
+    kid.size = float2(0, 0); kid.list = float2(0, 0);
+    kid.grow = 0; kid.most = 0;
+    return kid;
+}
+
+public Kid readKidLarge(LayoutRows rows, Container stack, float2 inside, uint row)
+{
+    Kid kid = emptyKid();
+    kid.row = row;
+    uint cf = rows.rowFlags[row];
+    kid.flags = cf;
+    if ((cf & FlagIgnores) != 0)
+        return kid;
+    kid.takes = 1;
+
+    float2 size = rows.asked[row];
+    if (stack.cross == AlignStretch || (cf & FlagFlexStretches) != 0)
+        size = stack.size(stack.along(size), stack.across(inside));
+    if ((cf & (FlagFlexClamped | FlagFlexGrows)) != 0)
+    {
+        Flex flex = rows.flexes[row];
+        size = flex.clamp(size);
+        kid.most = stack.along(flex.max);
+        if (flex.grow > 0 && !(kid.most > 0 && stack.along(size) >= kid.most))
+            kid.grow = flex.grow;
+    }
+    else if ((cf & FlagHasFlex) != 0)
+    {
+        size = max(size, float2(0, 0));
+    }
+
+    kid.size = size;
+    if ((cf & FlagHasDropdown) != 0)
+        kid.list = rows.dropdownLists[row];
+    return kid;
+}
+
+/// Threads a whole-GPU layout pass runs (fitLevel, placeTops, arrangeLevel): every warp of them shares a level's
+/// parents. A stack runs those [Pass(64, groups: 256)].
+public static const uint SpreadThreads = 16384;
+
+/// One fitting parent (levelParents entry `at`) sized from its children, by the warp that holds it.
+void fitParent(LayoutRows rows, uint at, uint lane, uint waveSize)
+{
+    uint4 e = rows.levelParents[at].range;
+    uint row = e.x;
+    uint rf = rows.rowFlags[row];
+    if ((rf & FlagFits) == 0)
+        return;
+
+    uint first = e.y, orderStart = e.z, childCount = e.w & 0xFFFFFu;
+    Container container = rows.containers[row];
+
+    float2 content;
+    if (container.isGrid())
+    {
+        if (lane != 0)
+            return;
+        content = gridSizeGlobal(rows, container, first, orderStart, childCount);
+    }
+    else if (childCount == 1)
+    {
+        if (lane != 0)
+            return;
+        uint child = first + rows.childOrder[orderStart];
+        uint cf = rows.rowFlags[child];
+        float2 room = float2(0, 0);
+        if ((cf & FlagIgnores) == 0)
+        {
+            room = rows.asked[child];
+            if ((cf & FlagHasDropdown) != 0)
+                room = roomFor(rows.dropdownLists[child], room, container);
+        }
+        content = room;
+    }
+    else
+    {
+        uint count = 0;
+        float along = 0, across = 0;
+        for (uint base = 0; base < childCount; base += waveSize)
+        {
+            uint k = base + lane;
+            bool active = k < childCount;
+            uint child = active ? (first + rows.childOrder[orderStart + k]) : 0;
+            uint cf = active ? rows.rowFlags[child] : 0;
+            bool takes = active && (cf & FlagIgnores) == 0;
+            float2 room = float2(0, 0);
+            if (takes)
+            {
+                room = rows.asked[child];
+                if ((cf & FlagHasDropdown) != 0)
+                    room = roomFor(rows.dropdownLists[child], room, container);
+            }
+            along += WaveActiveSum(takes ? container.along(room) : 0.0);
+            across = max(across, WaveActiveMax(takes ? container.across(room) : 0.0));
+            count += WaveActiveCountBits(takes);
+        }
+        if (lane != 0)
+            return;
+        if (count > 1)
+            along += container.spacing * (count - 1);
+        content = container.size(along, across);
+    }
+
+    float2 size = fitted(container, rows.asked[row], content);
+    if ((rf & FlagFlexClamped) != 0)
+        size = rows.flexes[row].clamp(size);
+    else if ((rf & FlagHasFlex) != 0)
+        size = max(size, float2(0, 0));
+    rows.asked[row] = size;
+}
+
+/// One top row (no parent): its layout settled and its World worked out in one step.
+public void placeTop(LayoutRows rows, uint at)
+{
+    World identityWorld = World();
+    uint row = rows.levelParents[at].range.x;
+    uint f = rows.rowFlags[row];
+    Rectangle box = (f & FlagFits) != 0 ? centred(rows.asked[row]) : rows.boxes[row];
+    settleAndPlaceLarge(rows, identityWorld, row, f, box, keptEdgesLarge(rows, row, f, rows.positions[row], box));
+}
+
+/// One parent's children (levelParents entry `at`) arranged, composed and placed, by the warp that holds it.
+void arrangeParent(LayoutRows rows, uint at, uint lane, uint waveSize)
+{
+    uint row = rows.levelParents[at].range.x;
+    arrangeWith(rows, at, lane, waveSize, rows.laidBoxes[row], rows.worlds[row].world());
+}
+
+/// One parent's children (levelParents entry `at`) arranged in `parentBox` and placed under `above`, by the warp that
+/// holds it.
+public void arrangeWith(LayoutRows rows, uint at, uint lane, uint waveSize, Rectangle parentBox, World above)
+{
+    uint4 e = rows.levelParents[at].range;
+    uint row = e.x, first = e.y, orderStart = e.z, childCount = e.w & 0xFFFFFu;
+    uint pf = rows.rowFlags[row];
+    bool hasScroll = (pf & FlagHasScroll) != 0;
+    Scroll scroll = hasScroll ? rows.scrolls[row] : (Scroll)0;
+
+    if ((pf & FlagIsContainer) == 0)
+    {
+        for (uint k = lane; k < childCount; k += waveSize)
+        {
+            uint child = first + rows.childOrder[orderStart + k];
+            placeOwnLarge(rows, above, parentBox, scroll, hasScroll, k, child, rows.rowFlags[child]);
+        }
+        return;
+    }
+
+    Container container = rows.containers[row];
+    if (container.isGrid())
+    {
+        if (lane == 0)
+            arrangeGridLarge(rows, above, container, parentBox, scroll, hasScroll, first, orderStart, childCount);
+    }
+    else if (childCount <= waveSize)
+    {
+        // Single-wave register-cached path: each child is read from global memory exactly once.
+        float2 inside = parentBox.size() - container.padding * 2;
+        bool active = lane < childCount;
+        Kid kid = active ? readKidLarge(rows, container, inside, first + rows.childOrder[orderStart + lane]) : emptyKid();
+        bool takes = active && kid.takes != 0;
+        float baseAlong = container.along(kid.size);
+        float baseRoom = takes ? kid.room(container, baseAlong) : 0.0;
+        float along = baseAlong;
+        float before = 0.0;
+
+        if (childCount == 1)
+        {
+            if (lane == 0 && takes)
+            {
+                float spare = container.along(inside) - baseRoom;
+                if (kid.grow > 0 && spare > 0.001)
+                {
+                    along += spare;
+                    if (kid.most > 0)
+                        along = min(along, kid.most);
+                }
+                float total = kid.room(container, along);
+                before = start(container, parentBox, total);
+            }
+        }
+        else if (!WaveActiveAnyTrue(kid.grow > 0))
+        {
+            float step = takes ? (baseRoom + container.spacing) : 0.0;
+            float prefix = WavePrefixSum(step);
+            if (container.main == AlignStart)
+            {
+                before = -container.along(parentBox.size()) * 0.5 + container.padding + prefix;
+            }
+            else
+            {
+                uint count = WaveActiveCountBits(takes);
+                float total = count > 0 ? (WaveReadLaneAt(prefix + step, waveSize - 1) - container.spacing) : 0.0;
+                before = start(container, parentBox, total) + prefix;
+            }
+        }
+        else
+        {
+            uint count = WaveActiveCountBits(takes);
+            float used = WaveActiveSum(baseRoom);
+            float weights = WaveActiveSum(kid.grow);
+            bool capped = WaveActiveAnyTrue(kid.grow > 0 && kid.most > 0);
+            bool listed = WaveActiveAnyTrue(any(kid.list != 0));
+
+            float gaps = count > 1 ? container.spacing * (count - 1) : 0;
+            used += gaps;
+
+            float spare = container.along(inside) - used, free = spare, each = 0;
+            if (weights > 0 && spare > 0.001)
+            {
+                float left = weights;
+                each = free / left;
+                for (uint round = 0; capped && round < 64; round++)
+                {
+                    bool hit = kid.grow > 0 && kid.most > 0 && baseAlong + each * kid.grow >= kid.most;
+                    float taken = WaveActiveSum(hit ? (kid.most - baseAlong) : 0.0);
+                    float stopped = WaveActiveSum(hit ? kid.grow : 0.0);
+                    free = spare - taken;
+                    float rest = weights - stopped;
+                    if (rest == left)
+                        break;
+                    left = rest;
+                    if (left <= 0 || free <= 0.001)
+                        break;
+                    each = free / left;
+                }
+
+                if (left <= 0)
+                    spare -= max(free, 0);
+            }
+
+            if (takes && kid.grow > 0 && each > 0)
+            {
+                along += each * kid.grow;
+                if (kid.most > 0)
+                    along = min(along, kid.most);
+            }
+            float room = takes ? kid.room(container, along) : 0.0;
+            float total = used;
+            if (each > 0)
+            {
+                total += spare;
+                if (listed)
+                    total = gaps + WaveActiveSum(room);
+            }
+
+            float step = takes ? (room + container.spacing) : 0.0;
+            before = start(container, parentBox, total) + WavePrefixSum(step);
+        }
+
+        if (active)
+        {
+            if (!takes)
+                placeOwnLarge(rows, above, parentBox, scroll, hasScroll, lane, kid.row, kid.flags);
+            else
+            {
+                float2 size = container.size(along, container.across(kid.size));
+                float2 atPos = container.size(before + along * 0.5, crossOffset(container, parentBox, container.across(size)));
+                if (container.skew != 0 && !container.isHorizontal())
+                    atPos.x -= tan(container.skew) * atPos.y;
+                placeLarge(rows, above, parentBox, scroll, hasScroll, lane, kid.row, kid.flags, centred(size), atPos);
+            }
+        }
+    }
+    else
+    {
+        // Multi-wave path for wide containers (> 32 children).
+        float2 inside = parentBox.size() - container.padding * 2;
+        uint count = 0;
+        float used = 0, weights = 0;
+        bool capped = false, listed = false;
+        for (uint base = 0; base < childCount; base += waveSize)
+        {
+            uint k = base + lane;
+            bool active = k < childCount;
+            Kid kid = active ? readKidLarge(rows, container, inside, first + rows.childOrder[orderStart + k]) : emptyKid();
+            bool takes = active && kid.takes != 0;
+            count += WaveActiveCountBits(takes);
+            used += WaveActiveSum(takes ? kid.room(container, container.along(kid.size)) : 0.0);
+            weights += WaveActiveSum(kid.grow);
+            capped = capped || WaveActiveAnyTrue(kid.grow > 0 && kid.most > 0);
+            listed = listed || WaveActiveAnyTrue(any(kid.list != 0));
+        }
+
+        float gaps = count > 1 ? container.spacing * (count - 1) : 0;
+        used += gaps;
+
+        float spare = container.along(inside) - used, free = spare, each = 0;
+        if (weights > 0 && spare > 0.001)
+        {
+            float left = weights;
+            each = free / left;
+            for (uint round = 0; capped && round < 64; round++)
+            {
+                float taken = 0, stopped = 0;
+                for (uint base = 0; base < childCount; base += waveSize)
+                {
+                    uint k = base + lane;
+                    bool active = k < childCount;
+                    Kid kid = active ? readKidLarge(rows, container, inside, first + rows.childOrder[orderStart + k]) : emptyKid();
+                    bool hit = kid.grow > 0 && kid.most > 0 && container.along(kid.size) + each * kid.grow >= kid.most;
+                    taken += WaveActiveSum(hit ? (kid.most - container.along(kid.size)) : 0.0);
+                    stopped += WaveActiveSum(hit ? kid.grow : 0.0);
+                }
+
+                free = spare - taken;
+                float rest = weights - stopped;
+                if (rest == left)
+                    break;
+                left = rest;
+                if (left <= 0 || free <= 0.001)
+                    break;
+                each = free / left;
+            }
+
+            if (left <= 0)
+                spare -= max(free, 0);
+        }
+
+        float total = used;
+        if (each > 0)
+        {
+            total += spare;
+            if (listed)
+            {
+                total = gaps;
+                for (uint base = 0; base < childCount; base += waveSize)
+                {
+                    uint k = base + lane;
+                    bool active = k < childCount;
+                    Kid kid = active ? readKidLarge(rows, container, inside, first + rows.childOrder[orderStart + k]) : emptyKid();
+                    bool takes = active && kid.takes != 0;
+                    total += WaveActiveSum(takes ? kid.room(container, kid.grown(container, each)) : 0.0);
+                }
+            }
+        }
+
+        float carry = start(container, parentBox, total);
+        for (uint base = 0; base < childCount; base += waveSize)
+        {
+            uint k = base + lane;
+            bool active = k < childCount;
+            Kid kid = active ? readKidLarge(rows, container, inside, first + rows.childOrder[orderStart + k]) : emptyKid();
+            bool takes = active && kid.takes != 0;
+            float along = takes ? kid.grown(container, each) : 0.0;
+            float room = takes ? kid.room(container, along) : 0.0;
+            float step = takes ? (room + container.spacing) : 0.0;
+            float before = carry + WavePrefixSum(step);
+            carry += WaveActiveSum(step);
+            if (active)
+            {
+                if (!takes)
+                    placeOwnLarge(rows, above, parentBox, scroll, hasScroll, k, kid.row, kid.flags);
+                else
+                {
+                    float2 size = container.size(along, container.across(kid.size));
+                    float2 atPos = container.size(before + along * 0.5, crossOffset(container, parentBox, container.across(size)));
+                    if (container.skew != 0 && !container.isHorizontal())
+                        atPos.x -= tan(container.skew) * atPos.y;
+                    placeLarge(rows, above, parentBox, scroll, hasScroll, k, kid.row, kid.flags, centred(size), atPos);
+                }
+            }
+        }
+    }
+}
+
+/// Every row laid out and placed from one group of LargeWalkers threads: a barrier a level, no dispatch between.
+public void layOutRows(LayoutRows rows, uint thread, uint rowLevels, uint fitLevelsMask)
+{
+    uint lane = WaveGetLaneIndex();
+    uint waveSize = WaveGetLaneCount();
+    uint warp = thread / waveSize;
+    uint warps = LargeWalkers / waveSize;
+
+    // Bottom-up fit: deepest level first, skipping levels with no auto-sizing containers.
+    for (uint level = rowLevels; level-- > 0;)
+    {
+        if (level < 31 && (fitLevelsMask & (1u << level)) == 0)
+            continue;
+        for (uint at = rows.levelStarts[level] + warp; at < rows.levelStarts[level + 1]; at += warps)
+            fitParent(rows, at, lane, waveSize);
+        AllMemoryBarrierWithGroupSync();
+    }
+
+    for (uint at = rows.levelStarts[rowLevels] + thread; at < rows.levelStarts[rowLevels + 1]; at += LargeWalkers)
+        placeTop(rows, at);
+    AllMemoryBarrierWithGroupSync();
+
+    // Top-down: arrange + compose + place fused, a warp a parent.
+    for (uint level = 0; level < rowLevels; level++)
+    {
+        for (uint at = rows.levelStarts[level] + warp; at < rows.levelStarts[level + 1]; at += warps)
+            arrangeParent(rows, at, lane, waveSize);
+        AllMemoryBarrierWithGroupSync();
+    }
+}
+
+// ---- The whole GPU: a dispatch a level, every warp sharing its parents ---------------------------------------------
+//
+// For trees too big for one group: fitLevel for each level from the deepest up, placeTops, then arrangeLevel for
+// each level from the top down. Each costs a dispatch (about 11k cycles), so a tree under about a thousand rows is
+// quicker in layOutRows.
+
+/// Every fitting parent at `level` sized from its children (none when `fitLevelsMask` says the level has none).
+public void fitLevel(LayoutRows rows, uint thread, uint level, uint fitLevelsMask)
+{
+    if (level < 31 && (fitLevelsMask & (1u << level)) == 0)
+        return;
+    uint waveSize = WaveGetLaneCount();
+    uint warps = SpreadThreads / waveSize;
+    for (uint at = rows.levelStarts[level] + thread / waveSize; at < rows.levelStarts[level + 1]; at += warps)
+        fitParent(rows, at, WaveGetLaneIndex(), waveSize);
+}
+
+/// Every top row settled, after the fit.
+public void placeTops(LayoutRows rows, uint thread, uint rowLevels)
+{
+    for (uint at = rows.levelStarts[rowLevels] + thread; at < rows.levelStarts[rowLevels + 1]; at += SpreadThreads)
+        placeTop(rows, at);
+}
+
+/// Every parent at `level` arranging and placing its children, after the level above.
+public void arrangeLevel(LayoutRows rows, uint thread, uint level)
+{
+    uint waveSize = WaveGetLaneCount();
+    uint warps = SpreadThreads / waveSize;
+    for (uint at = rows.levelStarts[level] + thread / waveSize; at < rows.levelStarts[level + 1]; at += warps)
+        arrangeParent(rows, at, WaveGetLaneIndex(), waveSize);
+}
+
+// ---- Hit-testing -----------------------------------------------------------------------------------------------------
+
+/// A point in a row's own space, and how far its box's 0..1 coordinates move a unit of the tree's x and y.
+public struct Pointed
+{
+    public float2 local;
+    public float2 perX;
+    public float2 perY;
+};
+
+/// Point `p` (in the tree's space) as row space under `world`, for a box `size` big; far away when the row is flat.
+public Pointed pointedAt(World world, float2 p, float2 size)
+{
+    Pointed o;
+    size = max(size, float2(1e-6, 1e-6));
+    if (all(world.place.basis == float4(1, 0, 0, 1)))
+    {
+        o.local = p - world.place.origin;
+        o.perX = float2(1.0 / size.x, 0.0);
+        o.perY = float2(0.0, 1.0 / size.y);
+        return o;
+    }
+    float2 x = world.place.basis.xy, y = world.place.basis.zw;
+    float det = x.x * y.y - x.y * y.x;
+    if (abs(det) < 1e-12)
+    {
+        o.local = float2(1e30, 1e30);
+        o.perX = float2(0, 0);
+        o.perY = float2(0, 0);
+        return o;
+    }
+    float invDet = 1.0 / det;
+    float2 d = p - world.place.origin;
+    o.local = float2(d.x * y.y - d.y * y.x, x.x * d.y - x.y * d.x) * invDet;
+    o.perX = float2(y.y, -x.y) * (invDet / size);
+    o.perY = float2(-y.x, x.x) * (invDet / size);
+    return o;
+}
+
+/// Whether row `r`, as laid out, is under `p` (in the tree's space): shown, not cut away there, its box holding it.
+public bool rowHolds(LayoutRows rows, uint r, float2 p)
+{
+    if ((rows.rowFlags[r] & FlagHidden) != 0)
+        return false;
+    World world = rows.worlds[r].world();
+    Rectangle box = rows.laidBoxes[r];
+    return world.cut.keeps(p) && box.holds(pointedAt(world, p, box.size()).local);
+}

@@ -1,5 +1,6 @@
 // xanadu.text: one line of up to 20 Unicode characters as a value, and the shape that draws it.
-// Supports ASCII, CJK, symbols and monochrome emoji (anything missing shows '?'); no kerning or wrapping.
+// Supports ASCII, CJK, symbols and monochrome emoji (anything missing shows '?'); no wrapping. Text is mono unless
+// made sans (`t.sans()`): then ASCII is set in the sans face, each letter its own width and each pair kerned.
 //
 //     Text t = text("桜ノ雨 ");          // a literal, written into the shader as codepoints
 //     t.append(combo);                  // a number worked out here, on the GPU
@@ -12,14 +13,23 @@ import xanadu.math;
 import xanadu.stage;
 import xanadu.shape;
 
-/// Printable ASCII plus any non-ASCII glyphs used by shaders, as distance fields written by the host
-/// (Rendering/Text/ShaderFont.cs, which has the same cell numbers).
+/// Printable ASCII in the mono face, then in the sans face, then any non-ASCII glyphs used by shaders, as distance
+/// fields written by the host (Rendering/Text/ShaderFont.cs, which has the same cell numbers).
 /// @hidden
 [Global] public StructuredBuffer<uint> fontField;
 
 /// Sorted lookup table for non-ASCII glyphs: [0] = count, then pairs of (codepoint, (slot << 8) | advance).
 /// @hidden
 [Global] public StructuredBuffer<uint> fontGlyphs;
+
+/// The sans face's printable ASCII: each one's advance (a float, in texels), then every pair's kerning, first character
+/// major, a signed byte of quarter texels each, four to a uint.
+/// @hidden
+[Global] public StructuredBuffer<uint> fontKerning;
+
+static const uint PRINTABLE = 95;
+/// Which face a Text's ASCII is set in.
+static const uint MONO = 0, SANS = 1;
 
 // In the field's texels: half-width ASCII advance, widest cell advance (fits full-width CJK),
 // a line's height, the room the field reaches past them, and the cell holding one character.
@@ -36,13 +46,15 @@ float fieldTexel(uint glyph, int2 at)
     return float((fontField[byte >> 2] >> ((byte & 3) * 8)) & 255);
 }
 
-/// Resolves a Unicode codepoint to its cell slot in `fontField` and horizontal advance in texels.
-void lookupGlyph(uint code, out uint slot, out float adv)
+bool printable(uint code) => code >= 32 && code <= 126;
+
+/// Resolves a Unicode codepoint to its cell slot in `fontField` and horizontal advance in texels, in `face`.
+void lookupGlyph(uint code, uint face, out uint slot, out float adv)
 {
-    if (code >= 32 && code <= 126)
+    if (printable(code))
     {
-        slot = code - 32;
-        adv = float(ADVANCE);
+        slot = code - 32 + (face == SANS ? PRINTABLE : 0);
+        adv = face == SANS ? asfloat(fontKerning[code - 32]) : float(ADVANCE);
         return;
     }
 
@@ -70,12 +82,22 @@ void lookupGlyph(uint code, out uint slot, out float adv)
     adv = float(ADVANCE);
 }
 
-float glyphAdvance(uint code)
+float glyphAdvance(uint code, uint face)
 {
     uint slot;
     float adv;
-    lookupGlyph(code, slot, adv);
+    lookupGlyph(code, face, slot, adv);
     return adv;
+}
+
+/// How much closer (negative) or further the sans face sets `b` after `a`, in texels; 0 unless both are ASCII.
+float kerning(uint a, uint b)
+{
+    if (!printable(a) || !printable(b))
+        return 0;
+    uint at = (a - 32) * PRINTABLE + (b - 32);
+    int steps = int(fontKerning[PRINTABLE + (at >> 2)] << (24 - (at & 3) * 8)) >> 24;
+    return float(steps) * 0.25;
 }
 
 /// Distance to a character slot, in texels, from a point measured from its own top left.
@@ -98,6 +120,8 @@ public struct Text
     public uint codes[20];
     /// How many characters it holds.
     public uint count;
+    /// @hidden
+    public uint face;
 
     /// The most it holds.
     public static const uint most = 20;
@@ -106,6 +130,24 @@ public struct Text
     {
         codes = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
         count = 0;
+        face = MONO;
+    }
+
+    /// A copy set in the sans face: ASCII each letter its own width, every pair kerned.
+    public Text sans()
+    {
+        Text made = this;
+        made.face = SANS;
+        return made;
+    }
+
+    /// How far the pen moves past character `i`: its advance, and in sans its kerning with the next.
+    float step(uint i)
+    {
+        float adv = glyphAdvance(codes[i], face);
+        if (face == SANS && i + 1 < count)
+            adv += kerning(codes[i], codes[i + 1]);
+        return adv;
     }
 
     /// What text("...") is written as.
@@ -212,7 +254,7 @@ public struct Text
     {
         float total = 0;
         for (uint i = 0; i < count; i++)
-            total += glyphAdvance(codes[i]);
+            total += step(i);
         return total;
     }
 
@@ -223,7 +265,7 @@ public struct Text
     public float advance(float height) => float(ADVANCE) * height / float(LINE);
 
     /// Advance of the character at `index`, set `height` tall.
-    public float advance(uint index, float height) => (index < count ? glyphAdvance(codes[index]) : float(ADVANCE)) * height / float(LINE);
+    public float advance(uint index, float height) => (index < count ? glyphAdvance(codes[index], face) : float(ADVANCE)) * height / float(LINE);
 
     /// The middle of the character at `index`, from the middle of the line.
     public float2 letterAt(uint index, float height)
@@ -233,12 +275,12 @@ public struct Text
         float own = float(ADVANCE);
         for (uint i = 0; i < count; i++)
         {
-            float adv = glyphAdvance(codes[i]);
+            float moved = step(i);
             if (i < index)
-                before += adv;
+                before += moved;
             else if (i == index)
-                own = adv;
-            total += adv;
+                own = glyphAdvance(codes[i], face);
+            total += moved;
         }
         return float2((before + own * 0.5 - total * 0.5) * height / float(LINE), 0);
     }
@@ -267,10 +309,10 @@ public struct Text
         {
             uint slot;
             float adv;
-            lookupGlyph(codes[i], slot, adv);
+            lookupGlyph(codes[i], face, slot, adv);
             if (q.x >= x - float(SPREAD) && q.x <= x + adv + float(SPREAD))
                 nearest = min(nearest, glyphDistance(slot, q - float2(x, 0)));
-            x += adv;
+            x += step(i);
         }
         return nearest / texels;
     }
@@ -315,7 +357,7 @@ public struct Letter : IShape
         float texels = float(LINE) / height;
         uint slot;
         float adv;
-        lookupGlyph(text.code(index), slot, adv);
+        lookupGlyph(text.code(index), text.face, slot, adv);
         return glyphDistance(slot, p * texels + float2(adv, float(LINE)) * 0.5) / texels;
     }
 }

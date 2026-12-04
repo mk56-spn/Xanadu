@@ -62,12 +62,20 @@ internal static class ShaderParams
                 continue;
             }
 
+            // A whole number set exact goes up bit for bit, unless a run sets its own.
+            if (!owned && param.IsInt && material?.Integers.TryGetValue(param.Name, out int exact) == true
+                && instance?.ContainsKey(param.Name) != true)
+            {
+                BitConverter.TryWriteBytes(bytes.Slice(param.Offset, 4), exact);
+                continue;
+            }
+
             Vector4 value = param.Default;
             if (owned)
                 value = own[k];
             else
             {
-                if (material?.Values.TryGetValue(param.Name, out Vector4 set) == true)
+                if (material?.TryGet(param.Name, out Vector4 set) == true)
                     value = set;
                 if (instance?.TryGetValue(param.Name, out Vector4 run) == true)
                     value = run;

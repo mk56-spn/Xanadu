@@ -5,56 +5,9 @@
 
 // ---- What the UI says -----------------------------------------------------------------------------------------
 
-/// Position: where the UI puts it in its parent, when no stack or anchor places it.
-typealias Position = float2;
-/// Rectangle, in its own space: the box the UI asks for, when nothing sizes it. Layout makes the box it has (LaidBox).
-struct Rectangle
-{
-    float2 min;
-    float2 max;
-
-    float2 centre() { return (min + max) * 0.5; }
-
-    float2 size() { return max - min; }
-
-    bool holds(float2 p) { return all(p >= min) && all(p < max); }
-};
 /// The box its recording was drawn against (the CPU's Laid, as last read back): its drawings follow the difference
 /// from the box it has now.
 typealias DrawnBox = Rectangle;
-/// UiRotation: its own turn, about its origin.
-typealias Turn = float;
-/// UiPose: a group's pose, between its slide and its turn (Transform2D: x axis, y axis, then origin).
-struct GroupPose
-{
-    float4 basis;
-    float4 origin;  // xy, unused
-
-    Affine affine() { return Affine(basis, origin.xy); }
-};
-/// UiTweens played out: their pose about its box's centre, and their fade (ResidentTween).
-struct TweenPose
-{
-    float4 offsetScale;
-    float4 turnFade;
-
-    float fade() { return turnFade.y; }
-
-    /// Scaled and turned about `pivot`, then slid (TweenPose.Around).
-    Affine around(float2 pivot)
-    {
-        float c = cos(turnFade.x), s = sin(turnFade.x);
-        float2 x = float2(c, s) * offsetScale.z;
-        float2 y = float2(-s, c) * offsetScale.w;
-        return Affine(float4(x, y), pivot + offsetScale.xy - (x * pivot.x + y * pivot.y));
-    }
-};
-/// Opacity: multiplies its alpha and its subtree's.
-typealias Opacity = float;
-/// UiContainer.Clip: it cuts its children to its box.
-typealias Clips = uint;
-/// The TakesInput tag, unless greyed out: the pointer can land on it.
-typealias TakesInput = uint;
 
 [Host] List<Position> positions;
 [Host] List<Rectangle> boxes;
@@ -72,14 +25,10 @@ typealias TakesInput = uint;
 typealias ParentSlot = uint;
 /// How deep in its tree: 0 under the mount.
 typealias Depth = uint;
-/// Draws nothing: its item is gone or hidden.
-typealias Hidden = uint;
 /// Cut to its item's own rect.
 typealias ItemClips = uint;
 /// Its place in its tree's paint order: z, then walk order.
 typealias Rank = uint;
-/// Its tree.
-typealias Owner = uint;
 /// Theme, state, hover start, press start (float bits): ResidentPaint.
 typealias Paint = uint4;
 /// Its children: where they start in `childOrder`, and how many. Every parent's sit back to back there.
@@ -102,9 +51,6 @@ typealias ChildCount = uint;
 // ---- What the systems work out ----------------------------------------------------------------------------------
 
 /// Its box, and its place in its parent, as layout leaves them (layout.slang): what it is drawn in, cuts its children to
-/// and is hit in. Read back to the CPU's Laid, a few frames late.
-typealias LaidBox = Rectangle;
-typealias LaidPosition = float2;
 
 [Reported] List<LaidBox> laidBoxes;
 [Reported] List<LaidPosition> laidPositions;
@@ -114,77 +60,6 @@ struct Local
 {
     Affine place;
     float fade;
-};
-
-/// What its ancestors leave of the tree's space: nothing cut yet, a rect, or nothing at all.
-struct Cut
-{
-    float4 rect;  // min x, y, max x, y
-    uint state;
-
-    __init() { rect = float4(0, 0, 0, 0); state = Uncut; }
-
-    __init(float4 rect, uint state) { this.rect = rect; this.state = state; }
-
-    /// This cut and `r` both (Rect2.Intersection): nothing left unless they overlap with room to spare.
-    Cut meet(float4 r)
-    {
-        if (state == CutAway)
-            return this;
-        if (state == Uncut)
-            return Cut(r, Cutting);
-        float4 m = float4(max(rect.xy, r.xy), min(rect.zw, r.zw));
-        return Cut(m, rect.x < r.z && r.x < rect.z && rect.y < r.w && r.y < rect.w ? Cutting : CutAway);
-    }
-
-    bool keeps(float2 p) { return state == Uncut || (state == Cutting && all(p >= rect.xy) && all(p < rect.zw)); }
-};
-
-static const uint Uncut = 0, Cutting = 1, CutAway = 2;
-
-/// A row in its tree's space: its place and fade with all its ancestors', the cut they give it, and the cut it gives
-/// its children.
-struct World
-{
-    Affine place;
-    float fade;
-    Cut cut;
-    Cut inner;
-
-    /// The tree's own space: what the top rows hang in.
-    __init() { place = Affine(); fade = 1; cut = Cut(); inner = Cut(); }
-
-    /// Whether `p`, in the tree's space, lands inside `box` and every cut above it.
-    bool under(float2 p, Rectangle box) { return cut.keeps(p) && box.holds(place.undo(p)); }
-};
-
-/// A World as `worlds` keeps it: four float4s, so it goes through memory a float4 at a time (as a World, its cuts'
-/// states break the alignment and it moves a float at a time).
-struct LaidWorld
-{
-    float4 basis;
-    float4 originFade;  // origin xy, fade, the cut's state | the inner cut's state << 2 (uint bits)
-    float4 cut;
-    float4 inner;
-
-    __init(World w)
-    {
-        basis = w.place.basis;
-        originFade = float4(w.place.origin, w.fade, asfloat(w.cut.state | (w.inner.state << 2)));
-        cut = w.cut.rect;
-        inner = w.inner.rect;
-    }
-
-    World world()
-    {
-        uint states = asuint(originFade.w);
-        World w;
-        w.place = Affine(basis, originFade.xy);
-        w.fade = originFade.z;
-        w.cut = Cut(cut, states & 3);
-        w.inner = Cut(inner, states >> 2);
-        return w;
-    }
 };
 
 List<uint> rowFlags;

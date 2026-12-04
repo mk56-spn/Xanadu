@@ -40,11 +40,11 @@
 #define MAX_INSTANCES 8
 #define MAX_DEVICES 8
 #define MAX_SLOTS 256
-#define MAX_RANGES 512
+#define MAX_RANGES 2048
 #define MAX_DEPTH 32
 #define RING 16384
 #define NAME 56
-#define MAX_SEGMENTS 2048
+#define MAX_SEGMENTS 8192
 #define COUNT_EVERY 32
 
 typedef void *Key;

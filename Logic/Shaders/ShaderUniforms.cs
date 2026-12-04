@@ -83,7 +83,7 @@ public static class ShaderUniforms
 
     /// <summary>The material's value, or the shader's default when it sets none.</summary>
     public static float[] Read(CanvasMaterial material, ShaderUniform uniform) =>
-        material.Values.TryGetValue(uniform.Name, out Vector4 value)
+        material.TryGet(uniform.Name, out Vector4 value)
             ? Channels(value, uniform.Channels)
             : Default(material, uniform);
 

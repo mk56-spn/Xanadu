@@ -557,6 +557,23 @@ picks the path:
   hit at the end.
 - **Large** (more, or grids): `prepLarge` (all SMs) reads rows and packs flags, `layOutLarge` walks the levels a thread
   a parent, `hitLarge` (all SMs) tests the pointer.
+  The layout itself is the library's (`ui.layout`: `prepRows`, `layOutRows`, over a `LayoutRows` of lists), so any
+  stack can run it over rows of its own: `Lab/ui_wall` runs it over a 64k-row, 30-deep tree it makes on the GPU.
+  Up to 1,024 rows `layOutLarge` walks every level from one group, a barrier a level (`layOutRows`). Above that the
+  levels go over the whole GPU instead, a dispatch a level (`fitLarge`, `topLarge`, `arrangeLarge` over `fitLevel`,
+  `placeTops`, `arrangeLevel`), a warp a parent across every SM. A dispatch costs about 11k cycles, so the spread loses
+  on small trees and wins on big ones (locked clocks, k cycles for the layout):
+
+  | Tree | One group | Whole GPU |
+  |---|---|---|
+  | Shader tool, 576 rows, 14 levels | 143 | 287 |
+  | Wall, 1,000 rows, 31 levels | 871 | 695 |
+  | Wall, 4,000 rows | 2,462 | 742 |
+  | Wall, 16,000 rows | 8,320 | 830 |
+  | Wall, 64,000 rows | 10,403 | 1,237 |
+
+  The 64k wall runs at about 233 fps (4.3 ms a frame, 1.8 ms of it GPU) spread, against 155 fps (6.4 ms, 5.9 GPU) in
+  one group.
 
 **What decides a walk's cost** (xanadu.cycles laps, `XANADU_GPU_TIMES` and `XANADU_GPU_STATS`, RTX 4060 laptop,
 2026-12). A level waits on the one before it, so the chain of waits is the pass, not the width:

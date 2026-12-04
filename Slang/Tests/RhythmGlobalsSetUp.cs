@@ -15,6 +15,7 @@ public sealed class RhythmGlobalsSetUp
         // The host's font field and Unicode lookup table (Rendering/Text/ShaderFont.cs): the names are enough to compile against.
         ShaderGlobals.Declare("fontField", sizeof(uint));
         ShaderGlobals.Declare("fontGlyphs", sizeof(uint));
+        ShaderGlobals.Declare("fontKerning", sizeof(uint));
         // The host's input (UI/Systems/Input/ShaderInput.cs).
         ShaderGlobals.Declare("inputFrame", 64);
         // The host's glyph fields (Rendering/Text/HostWords.cs).

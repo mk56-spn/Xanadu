@@ -57,7 +57,7 @@ internal sealed class LevelParents
         Set(lists, "childEntries", CollectionsMarshal.AsSpan(_childEntries));
         canvasStack.Set("parentCount", count);
         canvasStack.Set("hasGrids", hasGrids ? 1 : 0);
-        canvasStack.Set("fitLevelsMask", (int)fitLevelsMask);
+        canvasStack.Set("fitLevelsMask", fitLevelsMask);
     }
 
     private static void Set<T>(HostLists lists, string name, ReadOnlySpan<T> data) where T : unmanaged

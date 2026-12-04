@@ -6,9 +6,10 @@ using Xanadu.Slang;
 namespace Xanadu.Rendering.Text;
 
 /// <summary>
-/// The font shaders write with (<c>xanadu.text</c>): printable ASCII of the mono face plus any
-/// non-ASCII codepoints (CJK, symbols, monochrome emoji) seen in shaders, baked on demand as
-/// distance fields into <c>fontField</c> with a sorted lookup table in <c>fontGlyphs</c>.
+/// The font shaders write with (<c>xanadu.text</c>): printable ASCII of the mono face, then printable ASCII of the sans
+/// face, plus any non-ASCII codepoints (CJK, symbols, monochrome emoji) seen in shaders, baked on demand as distance
+/// fields into <c>fontField</c> with a sorted lookup table in <c>fontGlyphs</c>. The sans face's own advances and its
+/// kerning for every pair of printable ASCII, as HarfBuzz sets them, go in <c>fontKerning</c>.
 /// The cell's numbers are said again in <c>text.slang</c>.
 /// </summary>
 internal static class ShaderFont
@@ -29,13 +30,17 @@ internal static class ShaderFont
     private static readonly List<int> Pending = [];
     private static FontFace? _mono;
     private static ShaderGlobal? _fieldGlobal, _glyphsGlobal;
+
+    /// <summary>Kerning is kept in quarter texels, a signed byte a pair.</summary>
+    private const float KernSteps = 4;
     private static int _seenExtras;
 
-    public static void Declare(FontFace mono)
+    public static void Declare(FontFace mono, FontFace sans)
     {
         _mono = mono;
         ShaderGlobal fieldGlobal = ShaderGlobals.Declare("fontField", sizeof(uint), _ => Sync());
         ShaderGlobal glyphsGlobal = ShaderGlobals.Declare("fontGlyphs", sizeof(uint));
+        ShaderGlobal kerningGlobal = ShaderGlobals.Declare("fontKerning", sizeof(uint));
         _fieldGlobal = fieldGlobal;
         _glyphsGlobal = glyphsGlobal;
         if (fieldGlobal.Count > 0)
@@ -45,12 +50,51 @@ internal static class ShaderFont
         Entries.Clear();
         _seenExtras = 0;
 
-        byte[] initial = new byte[Count * CellBytes];
+        byte[] initial = new byte[2 * Count * CellBytes];
         for (int i = 0; i < Count; i++)
+        {
             Blit(mono.RenderField(First + i, Em, Spread), initial.AsSpan(i * CellBytes, CellBytes));
+            Blit(sans.RenderField(First + i, Em, Spread), initial.AsSpan((Count + i) * CellBytes, CellBytes));
+        }
         Bytes.AddRange(initial);
+        kerningGlobal.Write<uint>(Kerning(sans));
         Upload();
         Sync();
+    }
+
+    /// <summary>
+    /// The sans face's advance for each printable ASCII character (a float's bits, in texels), then its kerning for
+    /// every pair, first character major: what HarfBuzz sets the pair to less the two alone, in quarter texels, four
+    /// signed bytes a uint.
+    /// </summary>
+    private static uint[] Kerning(FontFace sans)
+    {
+        var scratch = new List<ShapedGlyph>();
+        float[] advances = new float[Count];
+        for (int i = 0; i < Count; i++)
+        {
+            scratch.Clear();
+            advances[i] = sans.Measure(((char)(First + i)).ToString(), Em, scratch);
+        }
+
+        uint[] table = new uint[Count + (Count * Count + 3) / 4];
+        for (int i = 0; i < Count; i++)
+            table[i] = BitConverter.SingleToUInt32Bits(advances[i]);
+        Span<char> pair = stackalloc char[2];
+        for (int a = 0; a < Count; a++)
+        {
+            pair[0] = (char)(First + a);
+            for (int b = 0; b < Count; b++)
+            {
+                pair[1] = (char)(First + b);
+                scratch.Clear();
+                float kern = sans.Measure(new string(pair), Em, scratch) - advances[a] - advances[b];
+                int steps = Math.Clamp((int)MathF.Round(kern * KernSteps), sbyte.MinValue, sbyte.MaxValue);
+                int at = a * Count + b;
+                table[Count + at / 4] |= (uint)(byte)(sbyte)steps << (at % 4 * 8);
+            }
+        }
+        return table;
     }
 
     private static void Sync()

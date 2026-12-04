@@ -202,6 +202,9 @@ internal sealed unsafe class FontFace : IDisposable
         return this;
     }
 
+    /// <summary>The pen's advance over <paramref name="text"/> in this face alone, kerned and uncached; fills <paramref name="scratch"/>.</summary>
+    public float Measure(string text, int size, List<ShapedGlyph> scratch) => ShapeRun(text, size, 0, scratch);
+
     /// <summary>Shapes one run in this face, its pen starting at <paramref name="start"/>; returns its advance.</summary>
     private float ShapeRun(string text, int size, float start, List<ShapedGlyph> glyphs)
     {

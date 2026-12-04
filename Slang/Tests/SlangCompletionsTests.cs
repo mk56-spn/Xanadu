@@ -344,7 +344,7 @@ public sealed class SlangCompletionsTests
     {
         Assert.That(At(Body + "let s = Star6"), Is.Null);
         // Longer names with it inside keep the list (too much beats nothing), the word itself first.
-        Assert.That(Names(Body + "let s = Box"), Is.EqualTo(new[] { "Box", "ChamferBox", "CornerBox" }));
+        Assert.That(Names(Body + "let s = Box"), Is.EqualTo(new[] { "Box", "ChamferBox", "CornerBox", "LaidBox" }));
         // The value would change (colours.gold), so gold still offers it.
         Assert.That(At(Body + "colour c = gold")?.Select(c => c.Text), Does.Contain("colours.gold"));
     }

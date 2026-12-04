@@ -32,7 +32,7 @@ internal static class MaterialPlans
         CompiledShader compiled = effect.Compiled;
         // Values that make the schedule impossible (a loop that won't end) leave it empty, its Problem saying why
         // (CanvasRenderer.GraphProblem): nothing of it runs.
-        lowered.Plan.Lower(compiled, name => compiled.ScheduleValue(name, material.Values.TryGetValue(name, out Vector4 set) ? set : null));
+        lowered.Plan.Lower(compiled, name => compiled.ScheduleValue(name, material.TryGet(name, out Vector4 set) ? set : null));
         return lowered.Plan;
     }
 }

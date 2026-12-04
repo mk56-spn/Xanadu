@@ -3,6 +3,7 @@
 // (`pool`), the resident trees' records, and each frame the instances the CPU and the trees place them with.
 // The renderer sizes every list and writes the [Host] ones (Rendering/Passes/CanvasStack.cs).
 import xanadu.math;
+import ui.layout;
 
 /// One primitive: its shape, uv, clip, colours, kind, texture slot and depth (Rendering/Primitive.cs, GpuPrimitive).
 struct Drawn
