@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using Friflo.Engine.ECS;
 using Position = Xanadu.Core.Position;
 using Xanadu.Model.Levels;
+using Xanadu.Logic.Results;
 
 namespace Xanadu.Tests.VisualTests;
 
@@ -78,26 +79,20 @@ public sealed class RestartSceneTest : SceneTest
         session.Finished = true;
     }
 
+    /// <summary>Clicks the retry on screen: results' own, or the pause menu's.</summary>
     private void ClickRetry()
     {
-        foreach (Entity entity in Context.Entities
-                     .Query<UiCommand, Position>()
-                     .ToEntityList())
-        {
-            if (entity.GetComponent<UiCommand>().As<SceneActionId>() !=
-                SceneActionId.Retry)
-            {
-                continue;
-            }
+        IEnumerable<Entity> retries = UiCommand.All<ResultsEntrance>(Context.Entities)
+            .Where(found => found.Id == ResultsEntrance.Retry)
+            .Select(found => found.Entity)
+            .Concat(UiCommand.All<SceneActionId>(Context.Entities)
+                .Where(found => found.Id == SceneActionId.Retry)
+                .Select(found => found.Entity));
 
-            Vector2 world = UiTransform.WorldPosition(entity);
-
-            if (world.X < -1_000)
-                continue;
-
-            Context.Pointer.Click(world);
-            return;
-        }
+        // All lists hidden controls too; the one to press is the one showing.
+        Entity retry = retries.FirstOrDefault(entity => entity.Enabled);
+        if (!retry.IsNull)
+            Context.Pointer.Click(UiTransform.WorldPosition(retry));
     }
 
     private bool PauseVisible()

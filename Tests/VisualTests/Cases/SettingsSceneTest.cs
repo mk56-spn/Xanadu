@@ -6,6 +6,7 @@ using Friflo.Engine.ECS;
 using Position = Xanadu.Core.Position;
 using Xanadu.Model.Settings;
 using Xanadu.Ui.Ecs.Ui;
+using Xanadu.Logic.Settings;
 
 namespace Xanadu.Tests.VisualTests;
 
@@ -19,10 +20,8 @@ public sealed class SettingsSceneTest : SceneTest
         AddStep("open settings", () => Context.Scenes.Start(SceneKind.Settings));
         AddUntilStep(
             "wait for settings ECS",
+            // Settings draws its own page; it shares no menu background.
             () => Context.Scenes.Current == SceneKind.Settings &&
-                  VisualAssert.HasLayer(
-                      Context.Entities,
-                      UiLayers.MenuBackground) &&
                   VisualAssert.HasLayer(
                       Context.Entities,
                       UiLayers.Menu) &&
@@ -34,19 +33,15 @@ public sealed class SettingsSceneTest : SceneTest
             "KEYBINDS heading exists",
             () => VisualAssert.HasText(Context.Entities, "KEYBINDS"));
         AddAssert(
-            "VSync toggle exists",
-            () => Context.Entities.Query<Toggle>().Count == 2);
+            "VSync control exists",
+            () => Commands(SettingsEntrance.VSync).Count() == 1);
         AddAssert(
             "VSync state is shown",
             () => VisualAssert.HasText(Context.Entities, "V-SYNC: ON") ||
                   VisualAssert.HasText(Context.Entities, "V-SYNC: OFF"));
         AddAssert(
             "seven keybind rows exist",
-            () => UiCommand.All<KeybindAction>(Context.Entities).Count ==
-                  KeybindActions.All.Length);
-        AddAssert(
-            "content layer is above background",
-            ContentLayerIsAboveBackground);
+            () => KeybindButtons().Count() == KeybindActions.All.Length);
         AddAssert(
             "keybinds are on the content layer",
             KeybindsAreOnContentLayer);
@@ -61,24 +56,9 @@ public sealed class SettingsSceneTest : SceneTest
             KeybindRectanglesAreNonEmpty);
     }
 
-    private bool ContentLayerIsAboveBackground()
-    {
-        Entity background = VisualAssert.LayerAt(
-            Context.Entities,
-            UiLayers.MenuBackground);
-        Entity content = VisualAssert.LayerAt(
-            Context.Entities,
-            UiLayers.Menu);
-
-        return !background.IsNull &&
-               !content.IsNull &&
-               content.GetComponent<Layer>().ZIndex >
-               background.GetComponent<Layer>().ZIndex;
-    }
-
     private bool KeybindsAreOnContentLayer()
     {
-        foreach ((Entity button, _, _) in UiCommand.All<KeybindAction>(Context.Entities))
+        foreach (Entity button in KeybindButtons())
         {
             if (button.GetComponent<Drawable>().ZIndex != UiLayers.Menu)
                 return false;
@@ -100,7 +80,7 @@ public sealed class SettingsSceneTest : SceneTest
         if (content.IsNull)
             return false;
 
-        foreach ((Entity button, _, _) in UiCommand.All<KeybindAction>(Context.Entities))
+        foreach (Entity button in KeybindButtons())
         {
             Entity parent = button.Parent;
             bool inside = false;
@@ -125,7 +105,7 @@ public sealed class SettingsSceneTest : SceneTest
 
     private bool KeybindsAreAnimated()
     {
-        foreach ((Entity button, _, _) in UiCommand.All<KeybindAction>(Context.Entities))
+        foreach (Entity button in KeybindButtons())
         {
             if (!button.Tags.Has<ButtonVisual>())
                 return false;
@@ -136,7 +116,7 @@ public sealed class SettingsSceneTest : SceneTest
 
     private bool KeybindRectanglesAreNonEmpty()
     {
-        foreach ((Entity button, _, _) in UiCommand.All<KeybindAction>(Context.Entities))
+        foreach (Entity button in KeybindButtons())
         {
             Rect2 bounds = button.GetComponent<Laid>().Box;
             if (bounds.Size.X <= 0 || bounds.Size.Y <= 0)
@@ -145,4 +125,12 @@ public sealed class SettingsSceneTest : SceneTest
 
         return true;
     }
+
+    /// <summary>Every control sending <paramref name="entrance"/>; the keybind rows all send Rebind, their action as the arg.</summary>
+    private IEnumerable<Entity> Commands(SettingsEntrance entrance) =>
+        UiCommand.All<SettingsEntrance>(Context.Entities)
+            .Where(found => found.Id == entrance)
+            .Select(found => found.Entity);
+
+    private IEnumerable<Entity> KeybindButtons() => Commands(SettingsEntrance.Rebind);
 }

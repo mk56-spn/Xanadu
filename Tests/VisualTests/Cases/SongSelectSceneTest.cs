@@ -7,6 +7,8 @@ using System.Collections.Generic;
 using Friflo.Engine.ECS;
 using Position = Xanadu.Core.Position;
 using Xanadu.Ui.Ecs.Ui;
+using Xanadu.Core.Storage;
+using Xanadu.Storage.Levels;
 
 namespace Xanadu.Tests.VisualTests;
 
@@ -17,6 +19,12 @@ public sealed class SongSelectSceneTest : SceneTest
 
     protected override void SetUpSteps()
     {
+        // The shipped catalog lists its songs greyed out even without audio, so
+        // song select is only empty with a catalog of none. The harness puts
+        // the shipped one back before the next test.
+        AddStep(
+            "use an empty song catalog",
+            () => SongStore.Shared = new SongStore(catalogPath: GamePaths.Full("user://no-catalog.json")));
         AddStep("open song select", () => Context.Scenes.Start(SceneKind.SongSelect));
         AddUntilStep(
             "wait for song select",
