@@ -63,6 +63,8 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
         folds.Show(buffer.Line);
         if (folds.Hiding(layout.Scroll) is var hiding and >= 0)
             layout.Scroll = hiding;
+        if (layout.Drawn is not { } before || before.Buffer != buffer || before.Line != buffer.Line || before.Column != buffer.Column)
+            StickyHeaders.KeepCaretClear(layout, buffer, folds);
 
         // The picture stays on the canvas until cleared: redraw only when something it shows moved.
         layout.Editor.EmitSignal(new TextVersionDue());
@@ -182,6 +184,30 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
                 }
             }
         }
+
+        DrawSticky(item, layout, buffer, folds);
+    }
+
+    /// <summary>
+    /// Sticky scroll: the headers of the blocks the top line sits in (a function, then the block inside it), pinned over
+    /// the top rows, so where the code shown belongs stays in sight. Drawing only: presses go to the rows under them.
+    /// </summary>
+    private void DrawSticky(Handle item, TextEditorLayout layout, TextBuffer buffer, TextFolds folds)
+    {
+        IReadOnlyList<int> headers = StickyHeaders.Over(layout.Scroll, folds);
+        int count = headers.Count;
+        if (count == 0)
+            return;
+        float top = layout.Area.Position.Y, y = top + Inset;
+        canvas.DrawRect(item, new Rect2(layout.Area.Position.X, top, layout.Area.Size.X, Inset + count * LineHeight), Background);
+        for (int k = 0; k < count; k++, y += LineHeight)
+        {
+            int header = headers[k];
+            canvas.DrawTextMono(item, new Rect2(layout.Area.Position.X, y, Gutter - TextPadding, LineHeight), (header + 1).ToString(), GutterText, FontSize, TextAlign.Right);
+            DrawLine(item, layout, buffer.Lines[header], layout.Decorate(buffer, header), y);
+        }
+
+        canvas.DrawRect(item, new Rect2(layout.Area.Position.X, y, layout.Area.Size.X, 1), IndentGuide);
     }
 
     /// <summary>A chevron in the gutter, down while open; folded, right, and the closing line in a pill after the text.</summary>

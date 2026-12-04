@@ -60,6 +60,20 @@ public sealed class TextFolds
         return -1;
     }
 
+    /// <summary>The headers of every block <paramref name="line"/> sits inside (not heads), outermost first.</summary>
+    public List<int> Enclosing(int line)
+    {
+        var headers = new List<int>();
+        foreach ((int header, int end) in _ends)
+        {
+            if (header < line && end >= line)
+                headers.Add(header);
+        }
+
+        headers.Sort();
+        return headers;
+    }
+
     /// <summary>The innermost block <paramref name="line"/> is the header of or sits in, or -1 outside every block.</summary>
     public int BlockAt(int line)
     {
