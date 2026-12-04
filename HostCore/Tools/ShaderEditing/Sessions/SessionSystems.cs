@@ -14,7 +14,9 @@ internal sealed class SessionSystems : SystemRoot
     public SessionSystems(EntityStore store, CanvasRenderer renderer, MoonWorks.Input.Inputs inputs) : base(store, "Shader sessions")
     {
         Add(new SlotSessionSystem(store, renderer));
+        Add(new ViewInputSystem(inputs));
         Add(new SessionRunSystem(inputs));
+        Add(new ViewDrawSystem());
         Add(new PreviewSystem(inputs));
         Add(new CompileSystem());
         Add(new ChromeSystem());

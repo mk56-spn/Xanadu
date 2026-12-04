@@ -26,7 +26,7 @@ internal sealed partial class ShaderCodeEditor
     internal UiNode PreviewSlot => _slots.Preview;
 
     /// <summary>The shader's text was typed in this frame.</summary>
-    internal bool Edited => _groups.Edited;
+    internal bool Edited => CodeViews.Of(_session).Exists(view => view.Did.Edited && view.OnMain);
 
     /// <summary>Every problem as the list under the preview shows it, and each one's fixes in step with it.</summary>
     internal List<SlangProblem> ShownProblems => _shownProblems;
@@ -45,7 +45,7 @@ internal sealed partial class ShaderCodeEditor
     internal UiNode Guide => _guideNode;
 
     /// <summary>A view of the code has the keys.</summary>
-    internal bool AnyFocused => _groups.AnyFocused;
+    internal bool AnyFocused => CodeViews.Of(_session).Exists(view => view.Focused);
 
     /// <summary>The handles follow the open file's shapes, when it shows and the square is up; a press on one gives the code the keys back.</summary>
     internal void FollowHandles(Rect2 preview, Vector2? pointer) =>
@@ -53,7 +53,7 @@ internal sealed partial class ShaderCodeEditor
             () => { if (_expand?.Expanded != true) Focus(); }, _view.Material?.Reports, pointer);
 
     /// <summary>The inspector's values for the picked pixel, beside the open file's lines.</summary>
-    internal void ShowInspector() => Inspector.Show(_groups.All, _view.Material?.Reports, DebugSites, _stack is null ? "" : LabelOf(Main));
+    internal void ShowInspector() => Inspector.Show(CodeViews.Of(_session), _view.Material?.Reports, DebugSites, _stack is null ? "" : LabelOf(Main));
 
     /// <summary>A good compile's build to the preview, and everything read from it; what the preview says of it.</summary>
     internal string Show(PreviewBuild build, string source)
@@ -193,7 +193,7 @@ internal sealed partial class ShaderCodeEditor
     /// <summary>Updates inline watched-value inlays on every open editor group whose shown document declares a watched buffer.</summary>
     private void UpdateWatchInlays(IReadOnlyDictionary<string, string> values)
     {
-        foreach (EditorGroup group in _groups.All)
+        foreach (EditorGroup group in CodeViews.Of(_session))
         {
             var lines = new Dictionary<int, string>();
             if (values.Count > 0 && group.OnMain)
@@ -222,7 +222,7 @@ internal sealed partial class ShaderCodeEditor
     private void UpdatePerfNotes(PerfTracker perf)
     {
         double[] laps = perf.LapRates();
-        foreach (EditorGroup group in _groups.All)
+        foreach (EditorGroup group in CodeViews.Of(_session))
         {
             var notes = new Dictionary<int, (string Text, Color Colour)>();
             if (group.OnMain)
@@ -261,10 +261,10 @@ internal sealed partial class ShaderCodeEditor
 
     private void RefreshSpirv()
     {
-        if (_compiledStack is not { } stack || !_groups.All.Any(group => group.HasGenerated(SpirvLabel)))
+        if (_compiledStack is not { } stack || !CodeViews.Of(_session).Exists(group => group.HasGenerated(SpirvLabel)))
             return;
         string text = SpirvText.Stack(stack);
-        foreach (EditorGroup group in _groups.All)
+        foreach (EditorGroup group in CodeViews.Of(_session))
             group.ShowGenerated(SpirvLabel, text, open: false);
     }
 

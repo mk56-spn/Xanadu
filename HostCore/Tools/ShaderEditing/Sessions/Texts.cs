@@ -16,7 +16,7 @@ internal static class Texts
     {
         var buffer = new TextBuffer();
         buffer.Load(text);
-        Entity made = session.Store.CreateEntity(new Owner(session), new Name(name), new TextDoc(buffer), new TextProblems(), new FirstRow());
+        Entity made = session.Store.CreateEntity(new Owner(session), new Name(name), new TextDoc(buffer), new TextProblems());
         return made;
     }
 

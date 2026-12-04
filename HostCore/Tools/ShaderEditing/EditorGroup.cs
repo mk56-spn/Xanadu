@@ -15,8 +15,10 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// One view of the code in a session (<see cref="ShaderCodeEditor"/>): a UI text editor, the strip of its open
 /// texts over it, and its completion list, hover box, right-click menu and question box. Its first tab is always a
 /// text of the shader (the one text, or one of the stack's files); the tabs after it are library modules gone to
-/// (Ctrl+B, Ctrl+click), read-only until the first try at an edit is answered yes. A session has one group, or two side
-/// by side; the texts are the session's, so a file open in both is one text.
+/// (Ctrl+B, Ctrl+click), read-only until the first try at an edit is answered yes. A session has one view, or two side
+/// by side (<see cref="CodeViews"/>); the texts are the session's, so a file open in both is one text. The view is its
+/// column node (<see cref="CodeView"/>, this object its <see cref="ViewParts"/>) and its tabs are entities in its strip
+/// (<see cref="EditorTab"/>): the one shown is <see cref="Picked"/>, the stack's file shown last <see cref="LastFile"/>.
 /// </summary>
 internal sealed class EditorGroup : IDisposable
 {
@@ -29,33 +31,22 @@ internal sealed class EditorGroup : IDisposable
     private readonly HoverPopup _hover;
     private readonly UsagesPopup _usages;
     private readonly FindBar _find;
-
-    /// <summary>The open texts, in the order they were opened beside each other: the shader's files, library modules, generated texts.</summary>
-    private readonly List<Entity> _tabs = [];
-    private int _open;
-
-    /// <summary>The shader's text shown last here.</summary>
-    private Entity _main;
     private LibraryPlace? _goTo;
 
-    /// <param name="row">The row of groups it is a column of.</param>
+    /// <param name="row">The row of views it is a column of.</param>
     /// <param name="parent">The canvas item its code and boxes draw under.</param>
     /// <param name="alone">Whether its tab strip shows with only the shader's own tab (and offers SPLIT and CLOSE).</param>
-    public EditorGroup(ShaderCodeEditor session, EntityStore entities, UiNode row, Handle parent, Entity first, SlangHints hints,
+    public EditorGroup(ShaderCodeEditor session, UiNode row, Handle parent, Entity first, SlangHints hints,
         SlangColours colours, bool alone, bool closes)
     {
         _session = session;
-        _column = row.Column().Grow().Cross(StackCrossAlignment.Stretch);
+        EntityStore entities = session.Session.Store;
+        _column = row.Column().Grow().Cross(StackCrossAlignment.Stretch).With(new ViewParts(this)).With(new Owner(session.Session)).Tag<CodeView>();
         _strip = new EditorTabs(entities, _column, alone, closes);
         UiNode find = _column.Column().Cross(StackCrossAlignment.Stretch);
         _code = _column.Column().Grow().With(new PointerAt());
         _editor = TextEditors.Create(_code, parent, Texts.Buffer(first).Text);
         _find = new FindBar(find, _editor);
-        ref TextEditor editor = ref _editor.GetComponent<TextEditor>();
-        editor.Buffer = Texts.Buffer(first);
-        editor.History = Texts.History(first);
-        _tabs.Add(first);
-        _main = first;
 
         // Made after the code, so the boxes draw over it; the list over a hover box.
         Rect2 code = UiLayout.Box(_code.Entity);
@@ -71,25 +62,34 @@ internal sealed class EditorGroup : IDisposable
                 .ToDictionary(entry => entry.name, entry => StackFileLooks.Colour(entry.role)),
         };
         CodeMenu.Attach(_editor, _host, Focus, session.FixAtCaret);
+        Reset(first);
     }
+
+    /// <summary>The session it is a view of.</summary>
+    public Entity Session => _session.Session;
 
     /// <summary>The stack's files other than the one shown here, for completion and hovers across files.</summary>
     private IEnumerable<string> Others() => _session.OtherFiles(_editor.GetComponent<TextEditor>().Buffer);
 
-    /// <summary>Whether its strip offers SPLIT.</summary>
-    public bool Splits { set => _strip.Splits = value; }
-
     /// <summary>Asks something over the code before it happens.</summary>
     public void Ask(EditorQuestion question) => _strip.Question = question;
 
-    /// <summary>The shader's text shown last here (the one text, or one of the stack's files).</summary>
-    public Entity Main => _main;
+    /// <summary>Whether a question over the code is waiting for its answer.</summary>
+    public bool Asking => _strip.Question is not null;
+
+    /// <summary>The tab shown now.</summary>
+    private Entity OpenTab => _strip.Tabs.Find(tab => tab.Tags.Has<Picked>());
+
+    private static Entity TextOf(Entity tab) => tab.GetComponent<Subject>().Target;
+
+    /// <summary>The shader's text shown last here (one of the stack's files).</summary>
+    public Entity Main => _strip.Tabs.Find(tab => tab.Tags.Has<LastFile>()) is { IsNull: false } last ? TextOf(last) : Texts.StackFiles(Session)[0];
 
     /// <summary>Whether a text of the shader is the one shown (not a library module or a generated text).</summary>
     public bool OnMain => Texts.IsStack(Shown);
 
     /// <summary>The text shown now.</summary>
-    public Entity Shown => _tabs[_open];
+    public Entity Shown => TextOf(OpenTab);
 
     public UiNode Column => _column;
     public UiNode Code => _code;
@@ -99,18 +99,33 @@ internal sealed class EditorGroup : IDisposable
     public TextEditorFrame Did => _editor.GetComponent<TextEditor>().Frame;
     public bool Focused => _editor.Tags.Has<TextEditorFocused>();
 
-    /// <summary>Whether any of its tabs has edits not written to their module.</summary>
-    public IEnumerable<Entity> Tabs => _tabs;
+    /// <summary>Whether one of its tabs is on <paramref name="text"/>.</summary>
+    public bool Holds(Entity text) => TabOf(text) is { IsNull: false };
+
+    private Entity TabOf(Entity text) => _strip.Tabs.Find(tab => TextOf(tab) == text);
 
     /// <summary>Gives the code the keys.</summary>
     public void Focus() => _editor.AddTag<TextEditorFocused>();
 
     /// <summary>Switches back to the shader's own code tab (leaving a generated tab such as SPIR-V).</summary>
-    public void ShowMain() => OpenFile(_main);
+    public void ShowMain() => OpenFile(Main);
 
-    private bool SwitchTab(int delta) { if (_tabs.Count <= 1) return false; Show((_open + delta + _tabs.Count) % _tabs.Count); return true; }
+    private bool SwitchTab(int delta)
+    {
+        List<Entity> tabs = _strip.Tabs;
+        if (tabs.Count <= 1)
+            return false;
+        Show(tabs[(tabs.IndexOf(OpenTab) + delta + tabs.Count) % tabs.Count]);
+        return true;
+    }
 
-    private bool CloseCurrentTab() { if (_tabs.Count <= 1) return false; Close(_open); return true; }
+    private bool CloseCurrentTab()
+    {
+        if (_strip.Tabs.Count <= 1)
+            return false;
+        Close(OpenTab);
+        return true;
+    }
 
     private bool GoElsewhere(TextBuffer buffer)
     {
@@ -126,55 +141,47 @@ internal sealed class EditorGroup : IDisposable
         Place(entry.Line, entry.Column);
     }
 
-    /// <summary>Shows a text of the shader: its tab if open here, else a new one beside the shown tab.</summary>
-    public void OpenFile(Entity tab)
+    /// <summary>Shows a text: its tab if open here, else a new one beside the shown tab.</summary>
+    public void OpenFile(Entity text)
     {
-        int index = _tabs.IndexOf(tab);
-        if (index < 0)
-        {
-            index = _open + 1;
-            _tabs.Insert(index, tab);
-        }
-
-        Show(index);
+        Entity tab = TabOf(text);
+        if (tab.IsNull)
+            tab = _strip.Add(text, _strip.Tabs.IndexOf(OpenTab) + 1);
+        Show(tab);
     }
 
     /// <summary>A file left the stack: its tab closes here, <paramref name="instead"/> opening when it was the only tab.</summary>
     public void Drop(Entity gone, Entity instead)
     {
-        if (_tabs.IndexOf(gone) is not (>= 0 and int index))
+        if (TabOf(gone) is not { IsNull: false } tab)
             return;
-        if (_tabs.Count == 1)
+        if (_strip.Tabs.Count == 1)
             OpenFile(instead);
-        Remove(_tabs.IndexOf(gone));
-        if (_main == gone)
-            _main = _tabs.Find(Texts.IsStack) is { IsNull: false } stack ? stack : instead;
+        Remove(tab);
     }
 
-    /// <summary>The session took its texts back for others (the docs' next step): one tab stays, on <paramref name="tab"/>.</summary>
-    public void Reset(Entity tab)
+    /// <summary>One tab, on <paramref name="text"/>, in place of every other (made, or the docs' next step).</summary>
+    public void Reset(Entity text)
     {
-        Leave();
-        _tabs.Clear();
-        _tabs.Add(tab);
-        _open = 0;
-        _main = tab;
-        Load(tab);
+        if (!OpenTab.IsNull)
+            Leave();
+        foreach (Entity tab in _strip.Tabs)
+            _strip.Remove(tab);
+        Show(_strip.Add(text));
     }
 
     /// <summary>Opens a library module in its tab (made the first time), the caret on the place, its line a third of the way down.</summary>
     public void Open(LibraryPlace place)
     {
-        int index = _tabs.FindIndex(tab => tab.TryGetComponent(out FilePath path) && path.Value == place.Path);
-        if (index < 0)
+        Entity tab = _strip.Tabs.Find(tab => TextOf(tab).TryGetComponent(out FilePath path) && path.Value == place.Path);
+        if (tab.IsNull)
         {
-            if (Texts.Module(_session.Session, place.Path) is not { IsNull: false } module)
+            if (Texts.Module(Session, place.Path) is not { IsNull: false } module)
                 return;
-            _tabs.Add(module);
-            index = _tabs.Count - 1;
+            tab = _strip.Add(module);
         }
 
-        Show(index);
+        Show(tab);
         Place(place.Line, place.Column);
     }
 
@@ -192,16 +199,15 @@ internal sealed class EditorGroup : IDisposable
     /// </summary>
     public void ShowGenerated(string label, string text, bool open)
     {
-        int index = _tabs.FindIndex(tab => Texts.IsGenerated(tab) && Texts.Label(tab) == label);
-        if (index < 0)
+        Entity tab = _strip.Tabs.Find(tab => Texts.IsGenerated(TextOf(tab)) && Texts.Label(TextOf(tab)) == label);
+        if (tab.IsNull)
         {
             if (!open)
                 return;
-            _tabs.Add(Texts.Generated(_session.Session, label, text));
-            index = _tabs.Count - 1;
+            tab = _strip.Add(Texts.Generated(Session, label, text));
         }
 
-        TextBuffer buffer = Texts.Buffer(_tabs[index]);
+        TextBuffer buffer = Texts.Buffer(TextOf(tab));
         if (buffer.Text != text)
         {
             int line = buffer.Line;
@@ -210,83 +216,89 @@ internal sealed class EditorGroup : IDisposable
         }
 
         if (open)
-            Show(index);
+            Show(tab);
     }
 
     /// <summary>Whether a generated tab named <paramref name="label"/> is open here.</summary>
-    public bool HasGenerated(string label) => _tabs.Exists(tab => Texts.IsGenerated(tab) && Texts.Label(tab) == label);
+    public bool HasGenerated(string label) => _strip.Tabs.Exists(tab => Texts.IsGenerated(TextOf(tab)) && Texts.Label(TextOf(tab)) == label);
 
     /// <summary>Puts a tab's text in the editor, keeping where the last one was scrolled to.</summary>
-    private void Show(int index)
+    private void Show(Entity tab)
     {
-        if (Texts.IsStack(_tabs[index]))
-            _main = _tabs[index];
-        if (index == _open)
+        if (Texts.IsStack(TextOf(tab)))
+        {
+            foreach (Entity other in _strip.Tabs)
+                other.RemoveTag<LastFile>();
+            tab.AddTag<LastFile>();
+        }
+
+        Entity open = OpenTab;
+        if (tab == open)
             return;
-        Leave();
-        _open = index;
-        Load(_tabs[index]);
+        if (!open.IsNull)
+        {
+            Leave();
+            open.RemoveTag<Picked>();
+        }
+
+        tab.AddTag<Picked>();
+        Load(tab);
     }
 
     private void Leave()
     {
         ref TextEditor editor = ref _editor.GetComponent<TextEditor>();
         _popup.Dismiss(editor.Buffer); _usages.Dismiss();
-        _tabs[_open].GetComponent<FirstRow>().Value = editor.Layout.Scroll;
+        OpenTab.GetComponent<FirstRow>().Value = editor.Layout.Scroll;
     }
 
-    /// <summary>Puts a text in the editor.</summary>
+    /// <summary>Puts a tab's text in the editor.</summary>
     private void Load(Entity tab)
     {
+        Entity text = TextOf(tab);
         ref TextEditor editor = ref _editor.GetComponent<TextEditor>();
-        editor.Buffer = Texts.Buffer(tab);
-        editor.History = Texts.History(tab);
+        editor.Buffer = Texts.Buffer(text);
+        editor.History = Texts.History(text);
         editor.Layout.Scroll = tab.GetComponent<FirstRow>().Value;
-        editor.ReadOnly = Texts.IsReadOnly(tab);
+        editor.ReadOnly = Texts.IsReadOnly(text);
         editor.Dragging = false;
         _host.ReadOnly = editor.ReadOnly;
         _host.Forget();
     }
 
-    private void Close(int index)
+    private void Close(Entity tab)
     {
-        if (_tabs.Count <= 1 || index < 0 || index >= _tabs.Count) return;
-        Entity tab = _tabs[index];
-        if (Texts.Dirty(tab)) _strip.Question = new EditorQuestion($"Close {Texts.Label(tab)}?", "Its unsaved changes will be lost.", "DISCARD", () => Remove(_tabs.IndexOf(tab)));
-        else Remove(index);
+        if (_strip.Tabs.Count <= 1) return;
+        Entity text = TextOf(tab);
+        if (Texts.Dirty(text)) _strip.Question = new EditorQuestion($"Close {Texts.Label(text)}?", "Its unsaved changes will be lost.", "DISCARD", () => Remove(tab));
+        else Remove(tab);
     }
 
     /// <summary>Takes a tab away; when it was shown, the one before it (or after, for the first) shows.</summary>
-    private void Remove(int index)
+    private void Remove(Entity tab)
     {
-        if (index < 0 || _tabs.Count <= 1)
+        List<Entity> tabs = _strip.Tabs;
+        if (tabs.Count <= 1 || tab.IsNull)
             return;
-        Entity gone = _tabs[index];
-        if (_open == index)
+        Entity gone = TextOf(tab);
+        if (tab.Tags.Has<Picked>())
         {
+            int index = tabs.IndexOf(tab);
             Leave();
-            _tabs.RemoveAt(index);
-            _open = Math.Max(0, index - 1);
-            if (Texts.IsStack(_tabs[_open]))
-                _main = _tabs[_open];
-            Load(_tabs[_open]);
-        }
-        else
-        {
-            _tabs.RemoveAt(index);
-            if (_open > index)
-                _open--;
+            tab.RemoveTag<Picked>();
+            Show(tabs[index == 0 ? 1 : index - 1]);
         }
 
-        if (!_tabs.Contains(_main) && _tabs.Find(Texts.IsStack) is { IsNull: false } other)
-            _main = other;
+        _strip.Remove(tab);
+        if (!_strip.Tabs.Exists(other => other.Tags.Has<LastFile>()) && _strip.Tabs.Find(other => Texts.IsStack(TextOf(other))) is { IsNull: false } file)
+            file.AddTag<LastFile>();
         _session.Release(gone);
     }
 
     /// <summary>Ctrl+S: a library tab writes its module and the shader compiles again; the shader's own goes to the session's owner.</summary>
     private void Save()
     {
-        Entity tab = _tabs[_open];
+        Entity tab = Shown;
         if (Texts.IsStack(tab))
             _session.SaveShader();
         else if (Texts.Dirty(tab))
@@ -296,12 +308,12 @@ internal sealed class EditorGroup : IDisposable
     /// <summary>An edit was tried on a read-only library tab: ask whether to allow it.</summary>
     private void AskToEdit()
     {
-        Entity tab = _tabs[_open];
+        Entity tab = Shown;
         _strip.Question = new EditorQuestion(
             $"Edit {Texts.Label(tab)}?", "It is the shared library: every shader that imports it changes.", "EDIT ANYWAY", () =>
             {
                 tab.RemoveTag<ReadOnly>();
-                if (_tabs[_open] == tab)
+                if (Shown == tab)
                 {
                     _editor.GetComponent<TextEditor>().ReadOnly = false;
                     _host.ReadOnly = false;
@@ -324,16 +336,12 @@ internal sealed class EditorGroup : IDisposable
         _hover.Bounds = _popup.Bounds = _usages.Bounds = _strip.Code = code;
     }
 
-    /// <summary>
-    /// After the UI's systems: answers its question (true while one is open), opens what was gone to, and takes its tab
-    /// presses. <paramref name="split"/> and <paramref name="close"/> say whether SPLIT or CLOSE was pressed.
-    /// </summary>
-    public bool Answer(MoonWorks.Input.Inputs? inputs, out bool split, out bool close)
+    /// <summary>After the UI's systems: answers its question (true while one is open), opens what was gone to, and takes its tab presses.</summary>
+    public bool Answer(MoonWorks.Input.Inputs? inputs)
     {
-        (split, close) = (false, false);
         _find.Update(inputs);
         bool asking = _strip.Answer(inputs, Focus);
-        if (!asking && Did.Refused && Texts.IsReadOnly(_tabs[_open]) && !Texts.IsGenerated(_tabs[_open]))
+        if (!asking && Did.Refused && Texts.IsReadOnly(Shown) && !Texts.IsGenerated(Shown))
             AskToEdit();
         if (_goTo is { } place)
         {
@@ -343,17 +351,16 @@ internal sealed class EditorGroup : IDisposable
 
         if (asking || _strip.TakeTab() is not { } tab)
             return asking;
-        if (tab.Tab == EditorTabs.SplitTab)
-            split = true;
-        else if (tab.Tab == EditorTabs.CloseGroup)
-            close = true;
-        else if (tab.Close)
+        if (tab.Close)
             Close(tab.Tab);
         else
             Show(tab.Tab);
         Focus();
         return false;
     }
+
+    /// <summary>Whether its SPLIT, or its CLOSE, was pressed since the last call.</summary>
+    public (bool Split, bool Close) TakeView() => _strip.TakeView();
 
     /// <summary>Completion and the hover box follow the text and the pointer; <paramref name="quietFor"/> is how long typing has rested.</summary>
     public void FollowPopups(EditorLibrary library, float delta)
@@ -375,11 +382,12 @@ internal sealed class EditorGroup : IDisposable
             _hover.Follow(buffer, known, _host.NoteAt, !_popup.Open && !_usages.Open && !at.Held && !did.Edited ? editor.Layout.Under(buffer, mouse) : null, mouse, delta);
     }
 
-    public void Draw()
+    /// <summary>The popups and the strip; <paramref name="splits"/> while there is room for another view.</summary>
+    public void Draw(bool splits)
     {
         Rect2? caret = _editor.GetComponent<TextEditor>().Layout.CaretRect;
         _hover.Draw(); _popup.Draw(caret); _usages.Draw(caret);
-        _strip.Draw([.. _tabs.Select(tab => new TabLook(Texts.Label(tab), Texts.Dirty(tab), Texts.IsReadOnly(tab), _tabs.Count > 1, Texts.IsGenerated(tab)))], _open);
+        _strip.Draw(splits);
     }
 
     public void Dispose()

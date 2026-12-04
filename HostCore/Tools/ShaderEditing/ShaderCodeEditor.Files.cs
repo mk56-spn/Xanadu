@@ -92,7 +92,7 @@ internal sealed partial class ShaderCodeEditor
         _history.Clear();
         // The new texts are made before the old go, so the views move onto them first.
         List<Entity> old = [.. Texts.All(_session)];
-        _groups.Reset(FirstFile(files, MakeFiles(files)));
+        CodeViews.Reset(_session, FirstFile(files, MakeFiles(files)));
         foreach (Entity text in old)
             text.DeleteEntity();
         _global = [];
@@ -112,8 +112,8 @@ internal sealed partial class ShaderCodeEditor
     /// <summary>Puts a text in the first tab of the view with the keys, or shows the view that has it already.</summary>
     private void OpenFile(Entity tab)
     {
-        if (_groups.Showing(tab) is { } showing)
-            _groups.Focused = showing;
+        if (CodeViews.Showing(_session, tab) is { } showing)
+            CodeViews.Select(showing);
         Focused.OpenFile(tab);
         ListProblems();
     }
@@ -162,7 +162,7 @@ internal sealed partial class ShaderCodeEditor
     {
         if (StackTexts.Elsewhere(_files, buffer) is not (Entity tab, int line, int column))
             return false;
-        _groups.Focused = group;
+        CodeViews.Select(group);
         RecordJump();
         OpenFile(tab);
         Texts.Buffer(Main).Place(line, column);
@@ -250,7 +250,7 @@ internal sealed partial class ShaderCodeEditor
             return;
         Focused.Ask(new EditorQuestion($"Remove {name}?", "Its code goes from the stack; saving deletes the file.", "REMOVE", () =>
         {
-            foreach (EditorGroup group in _groups.All)
+            foreach (EditorGroup group in CodeViews.Of(_session))
                 group.Drop(gone, _files.First(file => file != gone));
             _history.Drop(gone);
             gone.DeleteEntity();

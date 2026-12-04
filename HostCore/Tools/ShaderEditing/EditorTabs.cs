@@ -1,6 +1,7 @@
 using System.Collections.Generic;
-using System.Linq;
+using System.Text;
 using Friflo.Engine.ECS;
+using Xanadu.Core;
 using Xanadu.Core.Theme;
 using Xanadu.Ui.Ecs.Ui;
 using Color = Xanadu.Core.Maths.Color;
@@ -8,56 +9,53 @@ using Rect2 = Xanadu.Core.Maths.Rect2;
 
 namespace Xanadu.Host.Tools.ShaderEditing;
 
-/// <summary>One tab as the strip shows it.</summary>
-internal readonly record struct TabLook(string Label, bool Dirty, bool ReadOnly, bool Closes, bool Generated = false);
-
 /// <summary>A question over the code that has to be answered before going on.</summary>
 internal sealed record EditorQuestion(string Title, string Message, string Yes, Action OnYes);
 
 /// <summary>
-/// The strip of open texts over the code (the shader first, then library
-/// modules gone to), each with its close cross, and the box that asks before
-/// something lasting happens (editing the library, dropping unsaved changes).
-/// The open tab is the chosen one; one that can't be edited says so at the
-/// strip's end. Both are ECS UI made of the shared buttons and panel. The strip
-/// is a row at the top of the code's column, laid out with it, so it never
-/// trails the code; it is rebuilt only when its tabs change. The question sits
-/// on the values column's layer, over the code.
+/// The strip of open texts over the code, and the box that asks before something lasting happens (editing the
+/// library, dropping unsaved changes). Each tab is its button in the strip (<see cref="EditorTab"/>): its
+/// <see cref="Subject"/> is the text it shows, the UI's <see cref="Picked"/> is on the one shown, and its close cross
+/// follows it. The strip is a row at the top of the code's column, laid out with it, so it never trails the code; one
+/// that can't be edited says so at the strip's end. The question sits on the values column's layer, over the code.
 /// </summary>
 internal sealed class EditorTabs : IDisposable
 {
     private enum TabCommand { Show, Close, Yes, No, Split, CloseGroup }
 
-    /// <summary>What <see cref="TakeTab"/> says for SPLIT, and for the group's CLOSE.</summary>
-    public const int SplitTab = -1, CloseGroup = -2;
-
-
     public const float Height = 28;
     private const float Cross = 20;
 
     private readonly UiNode _layer;
-    private readonly bool _alone, _closes;
+    private readonly bool _alone;
     private readonly UiNode _strip;
     private readonly UiNode _scrim;
     private readonly UiNode _dialog;
-    private readonly Entity _title, _message, _yes;
+    private readonly Entity _title, _message, _yes, _note, _split;
     private readonly IDisposable _presses;
 
-    /// <summary>The last tab pressed and whether on its cross, and the last answer pressed, until taken.</summary>
-    private (int Tab, bool Close)? _tabPressed;
+    /// <summary>The last tab pressed and whether on its cross, SPLIT or CLOSE, and the last answer, until taken.</summary>
+    private (Entity Tab, bool Close)? _tabPressed;
+    private bool _splitPressed, _closePressed;
     private bool? _answered;
     private string _shown = "";
     private Rect2 _code;
     private EditorQuestion? _question;
 
     /// <param name="column">The code's column: the strip is its first row.</param>
-    /// <param name="alone">Whether the strip shows while it holds only the shader's own tab; it then ends with SPLIT.</param>
-    /// <param name="closes">Whether it ends with CLOSE, taking its group away.</param>
+    /// <param name="alone">Whether the strip shows while it holds only one tab; it then ends with SPLIT.</param>
+    /// <param name="closes">Whether it ends with CLOSE, taking its view away.</param>
     public EditorTabs(EntityStore entities, UiNode column, bool alone, bool closes = false)
     {
-        (_alone, _closes) = (alone, closes);
+        _alone = alone;
         _layer = UiNode.Layer(entities, default, UiLayers.ShaderEditorValues, null, UiStage.Full).Theme(UiThemes.Tools);
         _strip = column.Row().Height(Height).Gap(1).Cross(StackCrossAlignment.Stretch).Fill(column.Roles.Inset);
+        _note = _strip.Text("", UiType.Small, align: TextAlign.Right).DimText().Grow().Fit().Entity;
+        _split = _strip.Button("SPLIT", UiType.Small).Quiet().Height(Height).Tooltip("Another view of the code beside this one (Ctrl+\\)")
+            .With(Command(TabCommand.Split)).Entity;
+        UiLayout.SetHidden(_split, !alone);
+        if (closes)
+            _strip.Button("CLOSE", UiType.Small).Quiet().Height(Height).Tooltip("Close this view").With(Command(TabCommand.CloseGroup));
 
         _scrim = _layer.Rect(new Color(0, 0, 0, 0.35f)).Hidden();
         _dialog = _layer.Panel().Gap(UiMetrics.Space.Md).Cross(StackCrossAlignment.Start).Hidden();
@@ -70,17 +68,60 @@ internal sealed class EditorTabs : IDisposable
         {
             if (press.Owner != _strip.Entity)
                 return;
-            if (command is TabCommand.Yes or TabCommand.No)
-                _answered = command == TabCommand.Yes;
-            else if (command is TabCommand.Split or TabCommand.CloseGroup)
-                _tabPressed = (command == TabCommand.Split ? SplitTab : CloseGroup, false);
-            else
-                _tabPressed = (press.Arg, command == TabCommand.Close);
+            switch (command)
+            {
+                case TabCommand.Yes or TabCommand.No: _answered = command == TabCommand.Yes; break;
+                case TabCommand.Split: _splitPressed = true; break;
+                case TabCommand.CloseGroup: _closePressed = true; break;
+                default: _tabPressed = (entities.GetEntityById(press.Arg), command == TabCommand.Close); break;
+            }
         });
     }
 
-
     private UiCommand Command(TabCommand command, int tab = 0) => UiCommand.Of(command, tab, owner: _strip.Entity);
+
+    /// <summary>The tabs, in the strip's order.</summary>
+    public List<Entity> Tabs
+    {
+        get
+        {
+            var tabs = new List<Entity>();
+            foreach (Entity child in _strip.Entity.ChildEntities)
+            {
+                if (child.Tags.Has<EditorTab>())
+                    tabs.Add(child);
+            }
+
+            return tabs;
+        }
+    }
+
+    /// <summary>A tab on <paramref name="text"/> at <paramref name="index"/> among the tabs (the end for -1), with its cross.</summary>
+    public Entity Add(Entity text, int index = -1)
+    {
+        int count = Tabs.Count;
+        UiNode tab = _strip.Button(Texts.Label(text), UiType.Small).Height(Height).Quiet()
+            .With(new Subject(text)).With(new FirstRow()).Tag<EditorTab>();
+        tab.With(Command(TabCommand.Show, tab.Entity.Id));
+        UiNode cross = _strip.Button("×", UiType.Small).Quiet().Size(Cross, Height).Tooltip("Close this tab")
+            .With(Command(TabCommand.Close, tab.Entity.Id));
+        int at = (index < 0 || index > count ? count : index) * 2;
+        UiLayout.MoveChild(_strip.Entity, tab.Entity, at);
+        UiLayout.MoveChild(_strip.Entity, cross.Entity, at + 1);
+        _shown = "";
+        return tab.Entity;
+    }
+
+    /// <summary>Takes a tab and its cross out of the strip.</summary>
+    public void Remove(Entity tab)
+    {
+        Entity parent = _strip.Entity;
+        int at = parent.GetChildIndex(tab);
+        Entity cross = parent.ChildEntities[at + 1];
+        UiLayout.DeleteSubtree(cross);
+        UiLayout.DeleteSubtree(tab);
+        _shown = "";
+    }
 
     /// <summary>The code's box: the question dims it and sits in its middle.</summary>
     public Rect2 Code
@@ -110,45 +151,57 @@ internal sealed class EditorTabs : IDisposable
         }
     }
 
-    /// <summary>Whether SPLIT is offered: there is room for another view.</summary>
-    public bool Splits { get; set; } = true;
-
-    public void Draw(IReadOnlyList<TabLook> tabs, int open)
+    /// <summary>
+    /// The tabs' labels (a dot on unsaved ones), the shown one picked, crosses while there are two or more, the note on
+    /// the shown text, SPLIT while <paramref name="splits"/>; restyled only when one of those changed.
+    /// </summary>
+    public void Draw(bool splits)
     {
-        string shown = $"{open}|{Splits}|" + string.Join("|", tabs.Select(tab => $"{tab.Label}:{tab.Dirty}:{tab.ReadOnly}:{tab.Closes}:{tab.Generated}"));
+        List<Entity> tabs = Tabs;
+        var look = new StringBuilder().Append(splits).Append('|').Append(tabs.Count);
+        foreach (Entity tab in tabs)
+        {
+            Entity text = tab.GetComponent<Subject>().Target;
+            look.Append('|').Append(Texts.Label(text)).Append(Texts.Dirty(text)).Append(Texts.IsReadOnly(text)).Append(tab.Tags.Has<Picked>());
+        }
+
+        string shown = look.ToString();
         if (shown == _shown)
             return;
         _shown = shown;
         UiLayout.SetHidden(_strip.Entity, !_alone && tabs.Count == 1);
-
-        UiLayout.DeleteChildren(_strip.Entity);
-        for (int i = 0; i < tabs.Count; i++)
+        Entity on = default;
+        foreach (Entity tab in tabs)
         {
-            TabLook tab = tabs[i];
-            UiNode button = _strip.Button(tab.Dirty ? tab.Label + " •" : tab.Label, UiType.Small).Height(Height).Chosen(i == open)
-                .With(Command(TabCommand.Show, i));
-            if (i != open)
+            Entity text = tab.GetComponent<Subject>().Target;
+            bool picked = tab.Tags.Has<Picked>();
+            if (picked)
+                on = text;
+            UiText.Set(tab, Texts.Dirty(text) ? Texts.Label(text) + " •" : Texts.Label(text));
+            UiNode button = UiNode.Wrap(tab).Chosen(picked);
+            if (!picked)
                 button.Quiet();
-            if (tab.Closes)
-                _strip.Button("×", UiType.Small).Quiet().Size(Cross, Height).Tooltip("Close this tab").With(Command(TabCommand.Close, i));
+            UiLayout.SetHidden(_strip.Entity.ChildEntities[_strip.Entity.GetChildIndex(tab) + 1], tabs.Count == 1);
         }
 
-        TabLook? on = open >= 0 && open < tabs.Count ? tabs[open] : null;
-        string note = on is { Generated: true } ? "read-only · from the last good compile"
-            : on is { ReadOnly: true } ? "read-only library · type to unlock" : "";
-        _strip.Text(note, UiType.Small, align: TextAlign.Right).DimText().Grow().Fit();
-        if (_alone && Splits)
-            _strip.Button("SPLIT", UiType.Small).Quiet().Height(Height).Tooltip("Another view of the code beside this one (Ctrl+\\)")
-                .With(Command(TabCommand.Split));
-        if (_closes)
-            _strip.Button("CLOSE", UiType.Small).Quiet().Height(Height).Tooltip("Close this view").With(Command(TabCommand.CloseGroup));
+        UiText.Set(_note, on.IsNull ? "" : Texts.IsGenerated(on) ? "read-only · from the last good compile"
+            : Texts.IsReadOnly(on) ? "read-only library · type to unlock" : "");
+        UiLayout.SetHidden(_split, !(_alone && splits));
     }
 
     /// <summary>The tab pressed since the last call, and whether on its cross; null for none.</summary>
-    public (int Tab, bool Close)? TakeTab()
+    public (Entity Tab, bool Close)? TakeTab()
     {
-        (int Tab, bool Close)? pressed = _tabPressed;
+        (Entity Tab, bool Close)? pressed = _tabPressed;
         _tabPressed = null;
+        return pressed is { Tab.IsNull: false } ? pressed : null;
+    }
+
+    /// <summary>Whether SPLIT, or the view's CLOSE, was pressed since the last call.</summary>
+    public (bool Split, bool Close) TakeView()
+    {
+        (bool, bool) pressed = (_splitPressed, _closePressed);
+        (_splitPressed, _closePressed) = (false, false);
         return pressed;
     }
 

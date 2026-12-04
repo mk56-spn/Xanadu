@@ -32,7 +32,7 @@ internal struct SavedText(string text) : IComponent
     public bool Differs;
 }
 
-/// <summary>The first row shown, kept while another text is in the view.</summary>
+/// <summary>The first row shown: a tab keeps where its text was left scrolled while another is in the view.</summary>
 internal struct FirstRow : IComponent
 {
     public int Value;

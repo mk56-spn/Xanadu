@@ -108,7 +108,7 @@ foreach (string arg in args)
     else if (arg == "--spirv")
         ShaderCodeEditor.StartSpirv = true;
     else if (arg == "--split")
-        EditorGroups.StartSplit = true;
+        Xanadu.Host.Tools.ShaderEditing.CodeViews.StartSplit = true;
     else if (arg == "--add-file")
         Xanadu.Host.Tools.ShaderEditing.FilePresets.StartOpen = true;
     else if (arg.StartsWith("--find=", StringComparison.Ordinal))

@@ -21,6 +21,6 @@ internal sealed class SessionRunSystem : QuerySystem<SessionEditor>
     {
         // An editor's update makes and deletes UI, a structural change: the sessions (a handful) are listed first.
         foreach (Entity session in Query.ToEntityList())
-            session.GetComponent<SessionEditor>().Code?.Update(Tick.deltaTime, _inputs);
+            session.GetComponent<SessionEditor>().Code?.Update(_inputs);
     }
 }

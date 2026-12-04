@@ -50,8 +50,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     private readonly PreviewView _camera;
 
     /// <summary>The views of the code, side by side; the focused one last had the keys.</summary>
-    private readonly EditorGroups _groups;
-    private EditorGroup Focused => _groups.Focused;
+    private EditorGroup Focused => CodeViews.Selected(_session);
 
     /// <summary>The library's names, read off the frame; made again when a module is saved.</summary>
     public EditorLibrary Library { get; private set; } = null!;
@@ -105,8 +104,8 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         SlangHints hints = SlangHints.FromLibrary(library);
         // The first view is made first, so everything after draws over the code.
         List<Entity> made = MakeFiles(files);
-        _groups = new EditorGroups(this, entities, groupsRow.Cross(StackCrossAlignment.Stretch), parent, hints, SlangColours.FromLibrary(library), slots.Files);
-        _groups.Start(FirstFile(files, made));
+        CodeViews.Start(this, groupsRow.Cross(StackCrossAlignment.Stretch), new ViewRow(parent, hints, SlangColours.FromLibrary(library), slots.Files),
+            FirstFile(files, made));
         _view = preview(Expandable(CanvasChildren.Child(parent), entities));
         _view.Place(box);
         _timeline = _column.Make(entities, parent, _view.TakesClock);
@@ -169,7 +168,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     /// <summary>A view let go of a text: a module or generated text no view shows any more goes, its edits with it.</summary>
     internal void Release(Entity text)
     {
-        if (text.IsNull || Texts.IsStack(text) || _groups.All.Any(group => group.Tabs.Contains(text)))
+        if (text.IsNull || Texts.IsStack(text) || CodeViews.Hold(_session, text))
             return;
         _history.Drop(text);
         text.DeleteEntity();
@@ -207,7 +206,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         set
         {
             _showsGraph = value;
-            _groups.Hide(value);
+            CodeViews.Hide(_session, value);
             _graph.Node.Hidden(!value);
         }
     }
@@ -263,26 +262,21 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     }
 
     /// <summary>
-    /// After the UI's systems: the code's views follow what they did, answer a question asked over the code, and draw;
-    /// the preview, the compile and the chrome are the session's own systems (<see cref="SessionSystems"/>).
+    /// After the UI's systems and the views' input (<see cref="ViewInputSystem"/>): the graph, a press on a problem or a
+    /// file while no question is open over the code, and the files; the preview, the compile and the chrome are the
+    /// session's own systems (<see cref="SessionSystems"/>).
     /// </summary>
-    public void Update(float delta, MoonWorks.Input.Inputs? inputs)
+    public void Update(MoonWorks.Input.Inputs? inputs)
     {
         var laps = TickLaps.Start();
-        _groups.Follow();
         if (_showsGraph && _compiledStack is { } stack)
             _graph.Show(stack, _tuning.Version, name => stack.ScheduleValue(name, _tuning.Value(name)));
         _graph.Update();
-        bool asking = _groups.Answer(inputs, _files);
-        laps.Lap("editor: layout, graph");
-        if (!asking)
+        laps.Lap("editor: graph");
+        if (!CodeViews.Of(_session).Exists(view => view.Asking))
             Point();
-
-        _groups.FollowPopups(Library, delta);
-        laps.Lap("editor: pointer, popups, hover");
-        _groups.Draw();
         _session.GetComponent<CaretOn>().Declaration = CaretDeclaration;
-        laps.Lap("editor: draw hover, completion, tabs");
+        laps.Lap("editor: pointer");
         DrawFiles(inputs);
         laps.Lap("editor: files");
     }
@@ -302,7 +296,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
 
     public void Dispose()
     {
-        _groups.Dispose();
+        CodeViews.Delete(_session);
         _tuning.Dispose();
         DisposeFiles();
         _column.Dispose();
