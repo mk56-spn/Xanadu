@@ -20,6 +20,9 @@ internal sealed class XifRigGpu
     /// <summary>Instances past this in one frame start the lists again, so a canvas that never draws can't grow them.</summary>
     private const int MostInstances = 4096;
 
+    /// <summary>Words a shaded span's shader takes from the GPU (shade.slang): its bone's angle and depth, and the rig's facing.</summary>
+    private const int PlacedWords = 3;
+
     private static int _nextId;
 
     private readonly List<GpuRigBone> _bones = [];
@@ -112,6 +115,7 @@ internal sealed class XifRigGpu
         _instances.Add(new GpuRigInstance
         {
             FirstOp = firstOp, Ops = ops,
+            FacingLeft = FirstBone(package, "shoulderL", "armL"), FacingRight = FirstBone(package, "shoulderR", "armR"),
             FirstJoint = (uint)firstJoint, FirstPart = (uint)firstPart,
             BoneCount = (uint)skeleton.Count, PartCount = (uint)package.Attachments.Count,
             PlaceX = placement.X, PlaceY = placement.Y, PlaceAt = placement.Origin,
@@ -275,12 +279,12 @@ internal sealed class XifRigGpu
     {
         if (CanvasServer.Current.Frame != _placedFrame)
             (_placedFrame, _placedCorners, _placedWords, _placedMasks) = (CanvasServer.Current.Frame, 0, 0, 0);
-        if (_placedCorners + part.Triangles * 3 > SlangCopies.PlacedCorners || _placedWords + 1 > SlangCopies.PlacedWords ||
+        if (_placedCorners + part.Triangles * 3 > SlangCopies.PlacedCorners || _placedWords + PlacedWords > SlangCopies.PlacedWords ||
             _placedMasks + part.MaskTriangles * 3 > SlangCopies.PlacedMaskCorners)
             return null;
         (uint at, uint words, uint mask) = ((uint)_placedCorners, (uint)_placedWords, (uint)_placedMasks);
         _placedCorners += part.Triangles * 3;
-        _placedWords += 1;
+        _placedWords += PlacedWords;
         _placedMasks += part.MaskTriangles * 3;
         GpuRigSpan span = SpanOf(part, _shadedTriangles) with
         {
@@ -300,9 +304,15 @@ internal sealed class XifRigGpu
         }
         else
             Send();
-        return new PlacedDraw(at, (uint)part.Triangles, [new PlacedValue(XifRigContext.BoneAngleName, words, 1)], mask,
-            (uint)part.MaskTriangles);
+        return new PlacedDraw(at, (uint)part.Triangles,
+            [
+                new PlacedValue(XifRigValues.BoneAngleName, words, 1), new PlacedValue(XifRigValues.DepthName, words + 1, 1),
+                new PlacedValue(XifRigValues.FacingName, words + 2, 1),
+            ], mask, (uint)part.MaskTriangles);
     }
+
+    private static int FirstBone(RigPackage package, string a, string b) =>
+        RigRig.FindBone(package, a) is var found and >= 0 ? found : RigRig.FindBone(package, b);
 
     /// <summary>Draws <paramref name="parts"/> in order onto <paramref name="target"/>, one range of the rig's copies.</summary>
     public void Draw(IRectCanvas canvas, Handle target, ReadOnlySpan<RigGpuPart> parts)

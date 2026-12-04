@@ -138,9 +138,9 @@ public sealed partial class XifDrawer
             return;
         }
         if (chains is not null)
-            CollectChains(package, pose, chains, unit, time);
+            CollectChains(package, chains, unit, time);
         if (cloths is not null)
-            CollectCloths(package, pose, cloths, unit, time);
+            CollectCloths(package, cloths, unit, time);
         _runs.Flush(canvas, target, _gpu, parts.FlatSilhouette);
     }
 
@@ -170,8 +170,7 @@ public sealed partial class XifDrawer
             ArtMesh mesh = MeshOf(geometry);
             int layer = DrawOrder.ClampLayer(state.LayerOf(part));
             Color own = part.SelfModulate * new Color(1f, 1f, 1f, alpha);
-            XifRun GpuRun(RigGpuPart drawn) => GpuRunOf(part.Node, layer, AnimatorDrawOrder.Attachment(at), drawn, unit, mesh.Bounds, 0f,
-                () => XifRigContext.OfAttachment(package, pose, null, null, at, time: time));
+            XifRun GpuRun(RigGpuPart drawn) => GpuRunOf(part.Node, layer, AnimatorDrawOrder.Attachment(at), drawn, unit, mesh.Bounds, 0f, time);
             // A bridged part's shape is built from the bones; one that can't be bridged draws its own art.
             if (part.Node.Get<RigBridge>() is { } bridge && _gpu.Bridge(package, i, part, bridge, geometry, own) is { } bridged)
             {
@@ -219,15 +218,14 @@ public sealed partial class XifDrawer
 
     /// <summary>
     /// A run of something the rig stack draws: plain, or placed for its node's shader with its texture spots across
-    /// <paramref name="box"/>, moved across by <paramref name="uvShift"/>, and its rig values from <paramref name="context"/>.
+    /// <paramref name="box"/>, moved across by <paramref name="uvShift"/>, <paramref name="time"/> into its clip.
     /// </summary>
-    private XifRun GpuRunOf(Xif node, int layer, int order, RigGpuPart drawn, float unit, Rect2 box, float uvShift,
-        Func<XifRigContext> context) =>
+    private XifRun GpuRunOf(Xif node, int layer, int order, RigGpuPart drawn, float unit, Rect2 box, float uvShift, float time) =>
         ShaderOf(node).Length == 0
             ? new XifRun(layer, order, _runs.Count, 0, "", 0u, unit) { Gpu = drawn }
-            : _runs.Of(node, layer, order, _runs.Count, 0u, unit, box, context()) with { Gpu = drawn, UvShift = uvShift };
+            : _runs.Of(node, layer, order, _runs.Count, 0u, unit, box, time) with { Gpu = drawn, UvShift = uvShift };
 
-    private void CollectChains(RigPackage package, RigPose pose, RigChainSimulation simulation, float unit, float time)
+    private void CollectChains(RigPackage package, RigChainSimulation simulation, float unit, float time)
     {
         for (int c = 0; c < package.Chains.Count; c++)
         {
@@ -239,13 +237,12 @@ public sealed partial class XifDrawer
                 continue;
             }
             int layer = DrawOrder.ClampLayer(RigChainArt.LayerOf(package, chain));
-            XifRigContext Context() => XifRigContext.OfBone(package, pose, chain.BoneId, time);
             int segments = Math.Max(1, chain.Segments);
             if (chain.Sheet)
             {
                 ArtMesh dense = DenseOf(geometry, segments);
                 if (_gpu.Chain(package, simulation, c, 0, dense, dense.Bounds.Position, dense.Bounds.Size) is { } sheet)
-                    _runs.Add(GpuRunOf(chain.Node, layer, AnimatorDrawOrder.Chain(c, 0), sheet, unit, dense.Bounds, 0f, Context));
+                    _runs.Add(GpuRunOf(chain.Node, layer, AnimatorDrawOrder.Chain(c, 0), sheet, unit, dense.Bounds, 0f, time));
                 continue;
             }
 
@@ -253,12 +250,12 @@ public sealed partial class XifDrawer
             for (int s = 0; s < segments; s++)
             {
                 if (_gpu.Chain(package, simulation, c, s, centred, Vector2.Zero, centred.Bounds.Size) is { } piece)
-                    _runs.Add(GpuRunOf(chain.Node, layer, AnimatorDrawOrder.Chain(c, s), piece, unit, centred.Bounds, s, Context));
+                    _runs.Add(GpuRunOf(chain.Node, layer, AnimatorDrawOrder.Chain(c, s), piece, unit, centred.Bounds, s, time));
             }
         }
     }
 
-    private void CollectCloths(RigPackage package, RigPose pose, RigClothSimulation simulation, float unit, float time)
+    private void CollectCloths(RigPackage package, RigClothSimulation simulation, float unit, float time)
     {
         for (int c = 0; c < package.Cloths.Count; c++)
         {
@@ -270,7 +267,7 @@ public sealed partial class XifDrawer
             if (_gpu.Cloth(package, simulation, c, cut) is { } drawn)
             {
                 _runs.Add(GpuRunOf(cloth.Node, DrawOrder.ClampLayer(cloth.ZOrder), AnimatorDrawOrder.Cloth(c), drawn, unit,
-                    cut.Bounds, 0f, () => XifRigContext.OfBone(package, pose, "", time)));
+                    cut.Bounds, 0f, time));
             }
         }
     }

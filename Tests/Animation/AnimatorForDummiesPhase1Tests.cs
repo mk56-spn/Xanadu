@@ -10,36 +10,6 @@ namespace Xanadu.Tests.Animation;
 public sealed class AnimatorForDummiesPhase1Tests
 {
     [Test]
-    public void RigContextComputesDepthFacingAndBoneAngle()
-    {
-        var package = new RigPackage();
-        package.Skeleton.Bones.Add(new RigBone { Id = "hips", Parent = -1 });
-        package.Skeleton.Bones.Add(new RigBone { Id = "shoulderL", Parent = 0 });
-        package.Skeleton.Bones.Add(new RigBone { Id = "shoulderR", Parent = 0 });
-        package.Add(new RigAttachment { Id = "armL", BoneId = "shoulderL" });
-        package.Add(new RigAttachment { Id = "armR", BoneId = "shoulderR" });
-
-        var pose = new RigPose(3, 2);
-        pose.Bones[0] = new RigTransform { Scale = Vector2.One };
-        pose.Bones[1] = new RigTransform { Rotation = MathF.PI / 4f, Scale = Vector2.One, Depth = 25f };
-        pose.Bones[2] = new RigTransform { Rotation = -MathF.PI / 4f, Scale = Vector2.One, Depth = -25f };
-        pose.Attachments[0] = new RigTransform { Scale = Vector2.One };
-        pose.Attachments[1] = new RigTransform { Scale = Vector2.One };
-        Transform2D[] bones = RigRig.WorldBones(package, pose);
-        Transform2D[] attachments = RigRig.WorldAttachments(package, pose, bones);
-
-        XifRigContext left = XifRigContext.OfAttachment(package, pose, bones, attachments, 0, new Vector2(10f, -5f), 1.25f);
-        XifRigContext right = XifRigContext.OfAttachment(package, pose, bones, attachments, 1, Vector2.Zero, 1.25f);
-
-        Assert.That(left.Depth, Is.EqualTo(0.5f).Within(1e-4f));
-        Assert.That(right.Depth, Is.EqualTo(-0.5f).Within(1e-4f));
-        Assert.That(left.Facing, Is.EqualTo(1f).Within(1e-4f));
-        Assert.That(left.BoneAngle, Is.EqualTo(MathF.PI / 4f).Within(1e-4f));
-        Assert.That(left.Speed, Is.EqualTo(new Vector2(10f, -5f)));
-        Assert.That(left.Time, Is.EqualTo(1.25f));
-    }
-
-    [Test]
     public void ShaderPresetsApplyAndResetCleanly()
     {
         var item = new Xif { Name = "torso" };

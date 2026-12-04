@@ -25,6 +25,8 @@ internal struct GpuRigInstance
     public Vector2 PlaceX, PlaceY, PlaceAt;
     public uint FirstOp, Ops;
     public Vector4 Modulate, Flash;
+    public int FacingLeft, FacingRight;
+    private readonly uint _pad0, _pad1;
 }
 
 [StructLayout(LayoutKind.Sequential)]

@@ -67,8 +67,6 @@ public sealed class AnimatorForDummiesPhase2Tests
         Assert.That(pose.Bones[shoulderL].Depth, Is.GreaterThan(0f));
         Assert.That(pose.Bones[shoulderR].Depth, Is.LessThan(0f));
 
-        Assert.That(XifRigContext.FacingOf(package, pose), Is.GreaterThan(0f));
-
         int leftArmPart = package.Attachments.FindIndex(a => a.Id == "upper_arm_l");
         int rightArmPart = package.Attachments.FindIndex(a => a.Id == "upper_arm_r");
         Assert.That(pose.AttachmentStates[leftArmPart].Layer, Is.GreaterThan(pose.AttachmentStates[rightArmPart].Layer));

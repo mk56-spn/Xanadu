@@ -23,8 +23,37 @@ struct XanaduCopyCorner
 [Shared] [Size(98304)] List<XanaduCopyCorner> xanaduPlacedCorners;
 
 /// The values a shaded part's shader takes from the rig, a span's from `wordsAt` on: its bone's angle in rig space
-/// (`xif_bone_angle`). Shared with every common shader's copy graph, as SlangCopies.PlacedWords.
+/// (`xif_bone_angle`), its bone's depth (`xif_depth`, -1..1 over DEPTH_REFERENCE rig units) and which way the rig
+/// faces (`xif_facing`). Shared with every common shader's copy graph, as SlangCopies.PlacedWords.
 [Shared] [Size(16384)] List<uint> xanaduPlacedWords;
+
+/// Rig depth units that read as ±1 in `xif_depth` and `xif_facing`.
+static const float DEPTH_REFERENCE = 50.0;
+
+/// A joint's depth as `xif_depth` reads it; 0 for no bone.
+float depthOf(RigInstance inst, int bone)
+{
+    return bone >= 0 ? clamp(joints[inst.firstJoint + uint(bone)].depth / DEPTH_REFERENCE, -1.0, 1.0) : 0.0;
+}
+
+/// Which way the rig faces, -1..1: the depth between its shoulders (or arms) when they are apart, else -1 when its
+/// root is flipped, else 0.
+float facingOf(RigInstance inst)
+{
+    if (inst.facingLeft >= 0 && inst.facingRight >= 0)
+    {
+        float delta = joints[inst.firstJoint + uint(inst.facingLeft)].depth - joints[inst.firstJoint + uint(inst.facingRight)].depth;
+        if (abs(delta) > 1e-3)
+            return clamp(delta / DEPTH_REFERENCE, -1.0, 1.0);
+    }
+    if (inst.boneCount > 0)
+    {
+        RigJoint root = joints[inst.firstJoint];
+        if (cos(root.rotation) * root.scaleX < 0.0)
+            return -1.0;
+    }
+    return 0.0;
+}
 
 /// SlangCopies' corner of a triangle a placed copy is clipped to, in the item's space.
 struct XanaduMaskCorner
@@ -135,6 +164,8 @@ void placeShaded(uint t)
             : part.bone >= 0 ? boneWorld[inst.firstJoint + uint(part.bone)] : partWorld[inst.firstPart + s.part];
         float angle = onPart || s.bone >= 0 ? atan2(place.x.y, place.x.x) : 0.0;
         xanaduPlacedWords[s.wordsAt] = asuint(angle);
+        xanaduPlacedWords[s.wordsAt + 1] = asuint(depthOf(inst, onPart ? part.bone : s.bone));
+        xanaduPlacedWords[s.wordsAt + 2] = asuint(facingOf(inst));
     }
     float2 p[3];
     float2 uv[3];

@@ -6,7 +6,7 @@ namespace Xanadu.Model.Animation;
 
 /// <summary>
 /// What a Xif node's common shader is handed for one run of triangles: its own settings, the shape's size for
-/// settings tagged <c>[Fit]</c>, its unit and seed, and the rig values (<see cref="XifRigContext"/>).
+/// settings tagged <c>[Fit]</c>, its unit and seed, and the rig values (<see cref="XifRigValues"/>).
 /// </summary>
 internal static class XifShaderValues
 {
@@ -14,7 +14,7 @@ internal static class XifShaderValues
 
     /// <summary>Starts a run of <paramref name="shader"/> on <paramref name="canvas"/> with every value it takes.</summary>
     public static void Select(IRectCanvas canvas, string shader, XifShader? settings, Vector2 halfSize, float unit, uint seed,
-        in XifRigContext context)
+        float rigTime)
     {
         canvas.SelectCommonShader(shader);
         canvas.NewRun();
@@ -43,7 +43,7 @@ internal static class XifShaderValues
         }
         canvas.SetShaderValue(CanvasMaterial.Unit, new Vector4(unit, 0f, 0f, 0f), 1);
         canvas.SetShaderValue("xif_seed", new Vector4(seed, 0f, 0f, 0f), 1);
-        XifRigContext.Apply(canvas, context);
+        XifRigValues.Apply(canvas, rigTime);
     }
 
     /// <summary>The settings a shader tags <c>[Fit]</c>, with their defaults, as the host's compiler reports them; kept per shader.</summary>

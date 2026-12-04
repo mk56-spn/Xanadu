@@ -71,6 +71,10 @@ struct RigInstance
     uint ops;
     float4 modulate;
     float4 flash;
+    /// The bones its facing is read from (`xif_facing`, shade.slang): the left and right shoulders or arms, -1 for none.
+    int facingLeft;
+    int facingRight;
+    uint pad0, pad1;
 };
 
 [Host] List<RigBone> bones;

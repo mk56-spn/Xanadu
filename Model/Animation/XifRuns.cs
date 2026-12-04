@@ -45,7 +45,7 @@ internal sealed class XifRuns
     public void Add(XifRun run) => _runs.Add(run);
 
     /// <summary>The points pushed since <paramref name="start"/> as one run, drawn with the node's shader.</summary>
-    public XifRun Of(Xif node, int layer, int order, int start, uint seed, float unit, Rect2 bounds = default, XifRigContext context = default)
+    public XifRun Of(Xif node, int layer, int order, int start, uint seed, float unit, Rect2 bounds = default, float rigTime = 0f)
     {
         string shader = XifDrawer.ShaderOf(node);
         return new XifRun(layer, order, start, Points.Count - start, shader, seed, unit)
@@ -53,7 +53,7 @@ internal sealed class XifRuns
             Params = shader.Length > 0 ? node.Get<XifShader>() : null,
             HalfSize = bounds.Size / 2,
             Box = bounds,
-            Context = context,
+            RigTime = rigTime,
         };
     }
 
@@ -89,7 +89,7 @@ internal sealed class XifRuns
                     _gpuRun.Add(part);
                     continue;
                 }
-                XifShaderValues.Select(canvas, run.Shader, run.Params, run.HalfSize, run.Unit, run.Seed, run.Context);
+                XifShaderValues.Select(canvas, run.Shader, run.Params, run.HalfSize, run.Unit, run.Seed, run.RigTime);
                 canvas.DrawPlaced(target, placed);
                 canvas.SelectCommonShader("");
                 continue;
@@ -99,7 +99,7 @@ internal sealed class XifRuns
                 continue;
             bool shaded = !flatSilhouette && run.Shader.Length > 0;
             if (shaded)
-                XifShaderValues.Select(canvas, run.Shader, run.Params, run.HalfSize, run.Unit, run.Seed, run.Context);
+                XifShaderValues.Select(canvas, run.Shader, run.Params, run.HalfSize, run.Unit, run.Seed, run.RigTime);
             ReadOnlySpan<byte> curves = CurveTags(run);
             if (!curves.IsEmpty)
             {
@@ -159,6 +159,6 @@ internal readonly record struct XifRun(int Layer, int Order, int Start, int Coun
     /// <summary>How far across its texture spots move: a chain piece's segment, as a copy's index.</summary>
     public float UvShift { get; init; }
 
-    /// <summary>Rig-aware uniform values for this run.</summary>
-    public XifRigContext Context { get; init; }
+    /// <summary>How far into its clip the rig is, for its shader's <c>xif_time</c>.</summary>
+    public float RigTime { get; init; }
 }
