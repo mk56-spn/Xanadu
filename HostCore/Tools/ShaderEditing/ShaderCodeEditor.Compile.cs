@@ -80,6 +80,7 @@ internal sealed partial class ShaderCodeEditor
     private Action<Signal<ChecksFailing>>? _onChecks;
     private Action<Signal<WatchedValues>>? _onWatched;
     private Action<Signal<PerfNotes>>? _onPerf;
+    private Action<Signal<GoToText>>? _onGoTo;
 
     /// <summary>Hears the panels' asks on the session while this editor is its editor; the next one hears them after it.</summary>
     private void Listen(bool on)
@@ -91,6 +92,7 @@ internal sealed partial class ShaderCodeEditor
             _session.AddSignalHandler(_onChecks = signal => ShowChecks(signal.Event.Failed));
             _session.AddSignalHandler(_onWatched = signal => UpdateWatchInlays(signal.Event.Values));
             _session.AddSignalHandler(_onPerf = signal => UpdatePerfNotes(signal.Event.Perf));
+            _session.AddSignalHandler(_onGoTo = signal => GoTo(signal.Event.File, signal.Event.Line, signal.Event.Column, signal.Event.Module));
             return;
         }
 
@@ -99,6 +101,7 @@ internal sealed partial class ShaderCodeEditor
         _session.RemoveSignalHandler(_onChecks!);
         _session.RemoveSignalHandler(_onWatched!);
         _session.RemoveSignalHandler(_onPerf!);
+        _session.RemoveSignalHandler(_onGoTo!);
     }
 
     /// <summary>

@@ -55,3 +55,9 @@ internal struct StackFilesShown() : IComponent
     public IReadOnlyList<FileLook> Looks = [];
     public string? Open;
 }
+
+/// <summary>The library's names as completion, hovers, the handles and the search read them; made again when a module is saved.</summary>
+internal struct LibraryNames(EditorLibrary value) : IComponent
+{
+    public EditorLibrary Value = value;
+}

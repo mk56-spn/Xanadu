@@ -19,3 +19,6 @@ internal readonly record struct WatchedValues(IReadOnlyDictionary<string, string
 
 /// <summary>The GPU timings, shown right-aligned beside each pass's declaration and each lap.</summary>
 internal readonly record struct PerfNotes(PerfTracker Perf);
+
+/// <summary>Put the caret on a place (from 0) in the stack's file <c>File</c> (null: the text shown), or in a library module, with the keys.</summary>
+internal readonly record struct GoToText(string? File, int Line, int Column, LibraryPlace? Module = null);

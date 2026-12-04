@@ -53,7 +53,14 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     private EditorGroup Focused => CodeViews.Selected(_session);
 
     /// <summary>The library's names, read off the frame; made again when a module is saved.</summary>
-    public EditorLibrary Library { get; private set; } = null!;
+    public EditorLibrary Library => _session.GetComponent<LibraryNames>().Value;
+
+    /// <summary>Reads the library's names again (off the frame), for the session and the handles.</summary>
+    private void ReadLibrary()
+    {
+        _session.AddComponent(new LibraryNames(new EditorLibrary(_view)));
+        _handles.Tags = Library.Tags;
+    }
 
     /// <summary>The shader's text shown in the view with the keys.</summary>
     private Entity Main => Focused.Main;
@@ -126,7 +133,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         _shapeCosts = hints.Costs;
         _drag = new DragPreview(_view, _tuning, () => _handles!.Lift(Texts.Buffer(Main).Text), ComposedWith);
         _handles = new PreviewHandles(entities, (name, index) => Library.Completions.ParameterNames(name, index), _tuning, _drag);
-        _handles.Tags = (Library = new EditorLibrary(_view)).Tags;
+        ReadLibrary();
         _camera = new PreviewView(entities);
         _plan = new StackPlan(entities);
         // What the panels read is on the session; what they ask of the texts comes as its signals.
@@ -157,7 +164,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         }
 
         Texts.Saved(tab);
-        _handles.Tags = (Library = new EditorLibrary(_view)).Tags;
+        ReadLibrary();
         // The shader imports what was just written: compile it again.
         _session.AddTag<CompileNow>();
     }
@@ -226,7 +233,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     public void Find(bool replace) => Focused.Find.Show(replace);
 
     /// <summary>Goes to a place (from 0) in the stack's file <paramref name="file"/> (null: the text shown), or in a library module, with the keys.</summary>
-    public void GoTo(string? file, int line, int column, LibraryPlace? module = null)
+    private void GoTo(string? file, int line, int column, LibraryPlace? module = null)
     {
         RecordJump();
         if (module is { } place)

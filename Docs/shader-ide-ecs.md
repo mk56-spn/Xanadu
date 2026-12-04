@@ -17,8 +17,9 @@ editors (`SlottedShaderEditors`) run on the same systems instead of hosting thei
 | **Stack** (one per stack on the shelf) | `ShelvedStack`, `Name` (its path, indexed), `UnsavedFiles` (edits, only while they differ), `SavedFiles` (as last read/saved), `Still` (Lab stacks), `Selected` (the open one) | `StackShelf._files`, `Unsaved` dict, `_picked` / `_wanted`, `_disk` |
 | **Folder** | phase 3, with the explorer; until then one entity holds `ShaderPlaces` (the disk's list) | `ShaderPlace` list |
 | **Session** (one per open editor: the tool's, each docs slot's) | `ShaderSession`, `Subject` → its stack, `SessionEditor` (the editor object until phase 2), `GraphShown` / `TrianglesShown` / `UvShown`, `Covered` (docs over it) | `ShaderCodeEditor` itself, `ShaderToolApp`'s flags |
-| **Group** (a view of the code: SPLIT makes two) | child of the session, `Focused` on the one with the keys | `EditorGroups` / `EditorGroup` |
-| **Tab** | child of its group, `FilePath`, `TextDoc` (buffer + history), `Problems`, `Selected` | `Tab` class |
+| **Text** (each text the session holds) | `Owner` → session, `Name`, `TextDoc` (buffer + history), `TextProblems`, `StackText` / `LibraryText` / `GeneratedText`, `ReadOnly` | `Tab` class |
+| **Group** (a view of the code: SPLIT makes two) | its column node in the views' row (`ViewRow`): `CodeView`, `ViewParts`, `Selected` on the one with the keys | `EditorGroups` / `EditorGroup` |
+| **Tab** | its button in the group's strip: `EditorTab`, `Subject` → text, `FirstRow`, `Picked` while shown, `LastFile` | `Tab` class |
 | **Compile** | on the session: `Compiling { Task }`, `Compiled { version, build, problems }` | `_compiling`, `_compiledVersion`, `_shownProblems` |
 | **Preview** | child of the session: `PreviewTarget`, `RunClock`, `Overlays` (`On` per overlay as tags), `PointerAt` | `EffectPreview`, `PreviewRun`, `_showTriangles/_showUv` |
 | **Grid card** | `StackCard`, `Subject` → its stack; thumbnail and name found through the tree | `ShaderGrid`'s index lists |
@@ -72,6 +73,17 @@ texts is a signal on the session (`GoToDeclaration`, `GoToPlace`, `ChecksFailing
 handled by its editor while it is the session's editor. Still in the tool's `Tick` and reading the editor: the
 search palette and the view mode (GRAPH / SPIR-V / code), which are about the texts and go with phase 4; the
 toolbar's text actions (show code, SPIR-V, focus) likewise.
+
+**Progress (2026-12-04): phase 4 done, but for the view mode.** A session's texts are entities
+(`Sessions/Texts.cs`, `TextComponents.cs`): `Owner` the session, `Name`, `TextDoc`, `TextProblems`, the kind a tag
+(`StackText`, `LibraryText` + `FilePath` + `SavedText`, `GeneratedText`), the UI's `ReadOnly` while locked; the `Tab`
+class is gone and the stack's files are the session's incoming links. Each view is its column node (`CodeView`,
+`ViewParts`, `Selected` on the one with the keys) in a row carrying `ViewRow`; each tab is its button in the strip
+(`EditorTab`, `Subject` the text, `FirstRow`, the UI's `Picked` while shown, `LastFile`). `EditorGroups` is gone:
+`CodeViews` finds, splits and closes views, `ViewInputSystem` and `ViewDrawSystem` run them around the editor's
+update. The search palette is a tool system (`ShaderSearch`) reading the session (`LibraryNames`, the texts, the
+selected view) and asking with `GoToText`. Left in the tool's `Tick`: the view mode (GRAPH / SPIR-V / code) and the
+toolbar's text actions, waiting on the WALL view mode being written beside them.
 
 Each phase ends with the tool working (shots of `./run.sh shaders` and of a docs page with an editor) and the
 old path deleted in the same phase.

@@ -54,7 +54,6 @@ internal sealed class ShaderToolApp : HostApp
     private readonly ShaderDocs _docs;
     private readonly ShelfSystem _shelf;
     private readonly ToolbarSystem _toolbar;
-    private readonly ShaderSearch _search;
     private float _previewFor = -1;
 
     /// <summary>Whether the TRIANGLES overlay starts on (<c>--triangles</c>).</summary>
@@ -74,20 +73,19 @@ internal sealed class ShaderToolApp : HostApp
         var session = new SessionSystem(Entities, _ui, Renderer, Canvas.RootHandle, toasts, _footer.Timings, _grid, _explorer.Entity, graph, StartTriangles);
         _shelf = new ShelfSystem(Entities, _grid, stills, _ui, _explorer.Entity, open);
         _toolbar = new ToolbarSystem(Entities, _ui, _grid, _docs);
-        UseSystems(new SystemRoot(Entities, "Shaders")
-        {
-            toasts, _docs.System, new Xanadu.Ui.Systems.Groups.TimelineSystemGroup(Pointer, Pointer), new LookSystem(Entities),
-            stills, _toolbar, _shelf, new ChangesSystem(Entities, _ui, _grid, stills, Renderer), session,
-            _plan, _footer, new RunStripSystem(Entities, _ui, _footer), _explorer,
-        });
-
         Entity places = Shelf.Places(Entities);
-        _search = new ShaderSearch(new QuickPick(Entities), new SearchPlaces(
+        var search = new ShaderSearch(Entities, new QuickPick(Entities), new SearchPlaces(
             () => places.GetComponent<ShaderPlaces>().Value,
             path => Shelf.Stack(Entities, path) is { IsNull: false } stack ? Shelf.FilesOf(stack) : ShaderStacks.Store.Read(path),
             () => Session.Stack(Session.Of(Entities)) is { IsNull: false } stack ? Shelf.PathOf(stack) : null,
             path => places.EmitSignal(new OpenStack(path)),
-            () => ToolActions.All(_toolbar.Press)));
+            () => ToolActions.All(_toolbar.Press)), Inputs);
+        UseSystems(new SystemRoot(Entities, "Shaders")
+        {
+            toasts, _docs.System, new Xanadu.Ui.Systems.Groups.TimelineSystemGroup(Pointer, Pointer), new LookSystem(Entities),
+            stills, _toolbar, _shelf, new ChangesSystem(Entities, _ui, _grid, stills, Renderer), session, search,
+            _plan, _footer, new RunStripSystem(Entities, _ui, _footer), _explorer,
+        });
     }
 
     protected override void BeforeSystems(float delta)
@@ -98,7 +96,7 @@ internal sealed class ShaderToolApp : HostApp
 
     protected override bool BurstFrame() => Session.Shown(Entities) is { IsNull: false } session && session.GetComponent<ShaderPreview>().View.Run?.Burst() == true;
 
-    /// <summary>After the host ran the sessions: the preview's 16:9, the grid's keys, and what reads the texts (the search, the view mode; Docs/shader-ide-ecs.md phase 4).</summary>
+    /// <summary>After the host ran the sessions: the preview's 16:9, the grid's keys, the overlays' buttons and the view mode.</summary>
     protected override void Tick(float delta, float time)
     {
         var laps = TickLaps.Start();
@@ -122,7 +120,6 @@ internal sealed class ShaderToolApp : HostApp
         UiLayout.SetDisabled(_ui.UvButton, graph);
 
         laps.Lap("shader tool: bar");
-        _search.Update(code, Inputs, delta);
         _ui.ShowView(code.ShowsGraph ? ShaderViewMode.Graph : code.ShowsSpirv ? ShaderViewMode.Spirv : ShaderViewMode.Code);
     }
 
