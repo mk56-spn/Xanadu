@@ -74,12 +74,16 @@ public sealed record UiCodeColours
     public Color Usage { get; init; } = new(0.45f, 0.60f, 1f, 0.20f);
     public Color WriteUsage { get; init; } = new(1f, 0.55f, 0.40f, 0.22f);
 
+    /// <summary>Behind every match of a find, and brighter behind the one selected.</summary>
+    public Color Match { get; init; } = new(1f, 0.80f, 0.25f, 0.22f);
+    public Color CurrentMatch { get; init; } = new(1f, 0.80f, 0.25f, 0.55f);
+
     /// <summary>The colours in the GPU table's order, from <see cref="UiPaint.Slot.CodeBackground"/>.</summary>
     internal Color[] InOrder() =>
     [
         Background, Gutter, Box, Inlay, InlayPill, CaretLine, Selection, SwatchRing, IndentGuide, StrayIndent, OpenChevron,
         Plain, Keyword, Type, Type2, Type3, Type4, LibraryType, OwnType, Namespace, Function, Number, String, Attribute,
         LibraryAttribute, Comment, LibraryConstant, Global, Member, ChannelR, ChannelG, ChannelB, ChannelA, LoopIndex1, LoopIndex2, LoopIndex3, ErrorLine, WarningLine,
-        Usage, WriteUsage,
+        Usage, WriteUsage, Match, CurrentMatch,
     ];
 }

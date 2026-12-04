@@ -28,6 +28,7 @@ internal sealed class EditorGroup : IDisposable
     private readonly CompletionPopup _popup;
     private readonly HoverPopup _hover;
     private readonly UsagesPopup _usages;
+    private readonly FindBar _find;
 
     /// <summary>The open texts, in the order they were opened beside each other: the shader's files, library modules, generated texts.</summary>
     private readonly List<Tab> _tabs = [];
@@ -46,8 +47,10 @@ internal sealed class EditorGroup : IDisposable
         _session = session;
         _column = row.Column().Grow().Cross(StackCrossAlignment.Stretch);
         _strip = new EditorTabs(entities, _column, alone, closes);
+        UiNode find = _column.Column().Cross(StackCrossAlignment.Stretch);
         _code = _column.Column().Grow().With(new PointerAt());
         _editor = TextEditors.Create(_code, parent, first.Buffer.Text);
+        _find = new FindBar(find, _editor);
         ref TextEditor editor = ref _editor.GetComponent<TextEditor>();
         editor.Buffer = first.Buffer;
         editor.History = first.History;
@@ -57,9 +60,9 @@ internal sealed class EditorGroup : IDisposable
         // Made after the code, so the boxes draw over it; the list over a hover box.
         Rect2 code = UiLayout.Box(_code.Entity);
         IRectCanvas canvas = HostPlatform.NewCanvas();
-        _hover = new HoverPopup(canvas, Child(parent), code) { Elsewhere = Others };
-        _popup = new CompletionPopup(canvas, Child(parent), code) { Elsewhere = Others };
-        _usages = new UsagesPopup(canvas, Child(parent), code);
+        _hover = new HoverPopup(canvas, CanvasChildren.Child(parent), code) { Elsewhere = Others };
+        _popup = new CompletionPopup(canvas, CanvasChildren.Child(parent), code) { Elsewhere = Others };
+        _usages = new UsagesPopup(canvas, CanvasChildren.Child(parent), code);
         _host = new SlangEditorHost(hints, colours, _popup, _usages) {
             Ide = new SlangIdeActions(Save, GoElsewhere, _session.RecordJump, _session.NextProblem, SwitchTab, CloseCurrentTab, _session.Navigate,
                 buffer => _usages.OpenAt(_session.FileTabs, Shown, buffer), JumpToUsage),
@@ -68,13 +71,6 @@ internal sealed class EditorGroup : IDisposable
                 .ToDictionary(entry => entry.name, entry => StackFileLooks.Colour(entry.role)),
         };
         CodeMenu.Attach(_editor, _host, Focus, session.FixAtCaret);
-    }
-
-    private static Handle Child(Handle parent)
-    {
-        Handle item = CanvasServer.Current.CreateItem();
-        CanvasServer.Current.SetParent(item, parent);
-        return item;
     }
 
     /// <summary>The stack's files other than the one shown here, for completion and hovers across files.</summary>
@@ -101,6 +97,7 @@ internal sealed class EditorGroup : IDisposable
     public UiNode Code => _code;
     public Entity Editor => _editor;
     public SlangEditorHost Host => _host;
+    public FindBar Find => _find;
     public TextEditorFrame Did => _editor.GetComponent<TextEditor>().Frame;
     public bool Focused => _editor.Tags.Has<TextEditorFocused>();
 
@@ -128,9 +125,7 @@ internal sealed class EditorGroup : IDisposable
     {
         _session.RecordJump();
         if (entry.Tab != Shown) OpenFile(entry.Tab);
-        ref TextEditor editor = ref _editor.GetComponent<TextEditor>();
-        editor.Buffer.Place(entry.Line, entry.Column);
-        editor.Layout.Scroll = Math.Max(0, entry.Line - editor.Layout.VisibleRows / 3);
+        Place(entry.Line, entry.Column);
     }
 
     /// <summary>Shows a text of the shader: its tab if open here, else a new one beside the shown tab.</summary>
@@ -170,7 +165,7 @@ internal sealed class EditorGroup : IDisposable
     }
 
     /// <summary>Opens a library module in its tab (made the first time), the caret on the place, its line a third of the way down.</summary>
-    private void Open(LibraryPlace place)
+    public void Open(LibraryPlace place)
     {
         int index = _tabs.FindIndex(tab => tab.Path == place.Path);
         if (index < 0)
@@ -186,9 +181,15 @@ internal sealed class EditorGroup : IDisposable
         }
 
         Show(index);
+        Place(place.Line, place.Column);
+    }
+
+    /// <summary>Puts the caret at a place in the text shown, its line a third of the way down.</summary>
+    public void Place(int line, int column)
+    {
         ref TextEditor editor = ref _editor.GetComponent<TextEditor>();
-        editor.Buffer.Place(place.Line, place.Column);
-        editor.Layout.Scroll = Math.Max(0, place.Line - editor.Layout.VisibleRows / 3);
+        editor.Buffer.Place(line, column);
+        editor.Layout.Scroll = Math.Max(0, editor.Buffer.Line - editor.Layout.VisibleRows / 3);
     }
 
     /// <summary>
@@ -336,6 +337,7 @@ internal sealed class EditorGroup : IDisposable
     public bool Answer(MoonWorks.Input.Inputs? inputs, out bool split, out bool close)
     {
         (split, close) = (false, false);
+        _find.Update(inputs);
         bool asking = _strip.Answer(inputs, Focus);
         if (!asking && Did.Refused && _tabs[_open].ReadOnly && !_tabs[_open].Generated)
             AskToEdit();
@@ -390,6 +392,7 @@ internal sealed class EditorGroup : IDisposable
     {
         TextEditors.Delete(_editor);
         _strip.Dispose();
+        _find.Dispose();
         UiLayout.DeleteSubtree(_column.Entity);
     }
 }

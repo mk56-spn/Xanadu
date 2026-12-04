@@ -57,6 +57,9 @@ public static class UiLayers
     /// <summary>The shader tool's grid of every shader, over its editor and the values column.</summary>
     public const int ShaderPicker = 77;
 
+    /// <summary>The shader IDE's search popup (files, names, text, actions), over its grid and everything of the editor's.</summary>
+    public const int ShaderQuickPick = 78;
+
     // Menu scenes. The shared background and the settings backdrop never coexist.
     public const int MenuBackground = 99;
     public const int Menu = 100;

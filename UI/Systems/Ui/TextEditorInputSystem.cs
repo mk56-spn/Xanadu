@@ -157,6 +157,14 @@ public sealed class TextEditorInputSystem(IPointerInputSource pointer, IKeyboard
                 bool quick = _clock - editor.LastClick < DoubleClick && editor.LastClickAt == hit;
                 // A fourth click starts over rather than reselecting the line.
                 editor.Clicks = quick && editor.Clicks < 3 ? editor.Clicks + 1 : 1;
+                bool shift = input.Shift || _keyboard.IsPressed(Key.Shift), alt = input.Alt || _keyboard.IsPressed(Key.Alt);
+                if (editor.Clicks == 1 && TextEditorCarets.Click(ref editor, hit, alt, shift))
+                {
+                    editor.LastClick = -1;
+                    breaksRun = true;
+                    return true;
+                }
+
                 switch (editor.Clicks)
                 {
                     case 3:
@@ -166,7 +174,7 @@ public sealed class TextEditorInputSystem(IPointerInputSource pointer, IKeyboard
                         buffer.SelectWord(hit.Line, hit.Column);
                         break;
                     default:
-                        buffer.Place(hit.Line, hit.Column, extend: input.Shift || _keyboard.IsPressed(Key.Shift));
+                        buffer.Place(hit.Line, hit.Column, extend: shift);
                         break;
                 }
 
@@ -221,6 +229,8 @@ public sealed class TextEditorInputSystem(IPointerInputSource pointer, IKeyboard
         ITextEntry entry = HostPlatform.TextEntry;
         string typed = entry.Claimed ? entry.TakeTyped() : "";
 
+        if (TextEditorCarets.Keys(ref editor, _keys, typed, ctrl, shift, alt, delta, ref breaksRun))
+            return;
         TextEditorShortcuts.HandleNavigation(editor, _keys, _selections, ctrl, shift, alt);
 
         if (editor.ReadOnly)

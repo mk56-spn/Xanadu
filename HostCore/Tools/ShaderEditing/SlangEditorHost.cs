@@ -120,6 +120,15 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
         WatchInlays = next; _version++;
     }
 
+    /// <summary>The pixel inspector's values at line ends (0-based line -> text, and a swatch for a colour).</summary>
+    public IReadOnlyDictionary<int, (string Text, Color? Swatch)> InspectInlays { get; private set; } = new Dictionary<int, (string, Color?)>();
+
+    public void SetInspectInlays(IReadOnlyDictionary<int, (string Text, Color? Swatch)> next)
+    {
+        if (InspectInlays.Count == next.Count && next.All(p => InspectInlays.TryGetValue(p.Key, out var v) && v == p.Value)) return;
+        InspectInlays = next; _version++;
+    }
+
     public void SetPerfNotes(Dictionary<int, (string Text, Color Colour)> next)
     {
         if (PerfNotes.Count == next.Count && next.All(p => PerfNotes.TryGetValue(p.Key, out var v) && v == p.Value)) return;
@@ -239,6 +248,13 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
             decor.Inlays.Add(TextInlay.ColourSwatch(use.Column, new Color(use.Colour.X, use.Colour.Y, use.Colour.Z, use.Colour.W)));
         if (WatchInlays.TryGetValue(line, out string? watched))
             decor.Inlays.Add(new TextInlay(text.Length, "  " + watched));
+        if (InspectInlays.TryGetValue(line, out (string Text, Color? Swatch) seen))
+        {
+            // The sort below puts a swatch after the text at its column: the colour follows its value.
+            decor.Inlays.Add(new TextInlay(text.Length, "  " + PixelInspect.Mark + seen.Text + (seen.Swatch is null ? "" : " ")));
+            if (seen.Swatch is { } swatch)
+                decor.Inlays.Add(TextInlay.ColourSwatch(text.Length, swatch));
+        }
         if (PerfNotes.TryGetValue(line, out (string Text, Color Colour) perf))
             decor.RightNote = perf;
         // Swatches go in front of a name, hints in front of an argument: at one column the swatch sits nearer the text.

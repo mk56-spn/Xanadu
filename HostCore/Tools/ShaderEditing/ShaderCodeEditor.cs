@@ -116,7 +116,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         MakeFiles(files);
         _groups = new EditorGroups(this, entities, groupsRow.Cross(StackCrossAlignment.Stretch), parent, hints, SlangColours.FromLibrary(library), slots.Files);
         _groups.Start(_files.Find(file => file.File == FirstOpen(files).Name) ?? _files[0]);
-        _view = preview(Expandable(Child(parent), entities));
+        _view = preview(Expandable(CanvasChildren.Child(parent), entities));
         _view.Place(_preview);
         _timeline = _column.Make(entities, parent, _view.TakesClock);
         _timeline.Jump += (line, column) =>
@@ -130,7 +130,8 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         _timeline.Released += Focus;
         _chrome = new EditorChrome(entities, slots.Bar, slots.Divider, _problemsNode, _guideNode);
         _chrome.Help = [.. _view.Help, .. _chrome.Help];
-        _tuning = new EditorTuning(_tuningNode, TuningPad, _view.Provided.Select(value => value.Name).Append(SlangShaders.ClockOverride).Append(ProbeNodes.Window).Append(ShapeSites.Canvas));
+        _tuning = new EditorTuning(_tuningNode, TuningPad, _view.Provided.Select(value => value.Name).Append(SlangShaders.ClockOverride).Append(ProbeNodes.Window).Append(ShapeSites.Canvas).Append(PixelInspect.Uniform));
+        Inspector = new PixelInspector(entities);
         _typeNames = [.. SlangSyntax.BuiltInTypes, .. hints.Types, .. hints.Aliases, .. _view.Types];
         _shapeCosts = hints.Costs;
         _drag = new DragPreview(_view, _tuning, () => _handles!.Lift(Main.Buffer.Text), ComposedWith);
@@ -174,12 +175,15 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         _sinceEdit = Settle;
     }
 
+    /// <summary>The pixel inspector: the open file's values at a pixel picked on the preview.</summary>
+    public PixelInspector Inspector { get; }
+
     /// <summary>A stack's files as they are now, by name.</summary>
     public List<StackFile> Files => [.. _files.Select(file => new StackFile(file.File ?? "shade.slang", file.Buffer.Text))];
 
     /// <summary><see cref="Files"/> with the open file's shapes marked for the GPU to report (<see cref="ShapeSites"/>).</summary>
     private List<StackFile> SitedFiles() =>
-        [.. _files.Select(file => new StackFile(file.File ?? "shade.slang", file == Main ? _handles.Sited(file.Buffer.Text) : file.Buffer.Text))];
+        [.. _files.Select(file => new StackFile(file.File ?? "shade.slang", file == Main ? Inspector.Instrument(_handles.Sited(file.Buffer.Text)) : file.Buffer.Text))];
 
     /// <summary>The source a compile would read with <paramref name="text"/> in place of the open file's.</summary>
     private string ComposedWith(string text) =>
@@ -188,16 +192,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
             : ShaderStack.Compose(_stack, [.. _files.Select(file => new StackFile(file.File!, file == Main ? text : file.Buffer.Text))]);
 
     /// <summary>Changes with every edit of the shader's text, and every file added, renamed or removed.</summary>
-    public int Version
-    {
-        get
-        {
-            int version = _structure;
-            foreach (Tab file in _files)
-                version = unchecked(version * 31 + file.Buffer.Version);
-            return version;
-        }
-    }
+    public int Version => _files.Aggregate(_structure, (version, file) => unchecked(version * 31 + file.Buffer.Version));
 
     /// <summary>Ctrl+S in the code. Without a handler the key does nothing.</summary>
     public event Action? SaveRequested;
@@ -228,12 +223,24 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     /// <summary>Puts the code back in its box and focused, after a press elsewhere took its focus.</summary>
     public void Focus() => Focused.Focus();
 
-    private static Handle Child(Handle parent)
+    /// <summary>Opens the find bar (with the replace row) over the view with the keys.</summary>
+    public void Find(bool replace) => Focused.Find.Show(replace);
+
+    /// <summary>Goes to a place (from 0) in the stack's file <paramref name="file"/> (null: the text shown), or in a library module, with the keys.</summary>
+    public void GoTo(string? file, int line, int column, LibraryPlace? module = null)
     {
-        Handle item = CanvasServer.Current.CreateItem();
-        CanvasServer.Current.SetParent(item, parent);
-        return item;
+        RecordJump();
+        if (module is { } place)
+            Focused.Open(place);
+        else if (file is not null && _files.Find(tab => tab.File == file) is { } tab)
+            OpenFile(tab);
+        if (module is null)
+            Focused.Place(line, column);
+        Focus();
     }
+
+    /// <summary>The text shown in the view with the keys.</summary>
+    public TextBuffer ShownBuffer => Focused.Shown.Buffer;
 
     /// <summary>Space between the clips and the column under them, and round the values.</summary>
     private const float UnderGap = 8, TuningPad = 12;
@@ -308,9 +315,11 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         PointerAt at = _slots.Preview.Entity.TryGetComponent(out PointerAt found) ? found : default;
         Vector2 mouse = at.In(UiLayout.Box(_slots.Preview.Entity));
         bool over = at.Over && _preview.HasPoint(mouse);
-        _handles.Follow(_preview, HandleView(), Focused.OnMain && SquareShown ? Main.Buffer : null, Main.History,
+        _handles.Follow(_preview, HandleView(), Focused.OnMain && SquareShown && !Inspector.On ? Main.Buffer : null, Main.History,
             () => { if (_expand?.Expanded != true) Focus(); }, _view.Material?.Reports, over ? mouse : null);
         _view.UseProbe(ShapeSites.Canvas, _handles.Probe);
+        _compiledVersion = Inspector.Follow(_view, _preview, HandleView(), _handles.Probe, at.Held && over) ? -1 : _compiledVersion;
+        Inspector.Show(_groups.All, _view.Material?.Reports, DebugSites, _stack is null ? "" : LabelOf(Main));
         laps.Lap("editor: shape handles");
         if (!asking)
             Point();

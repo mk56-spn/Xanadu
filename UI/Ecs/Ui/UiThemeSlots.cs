@@ -87,6 +87,8 @@ public static class UiThemeSlots
         new(Slot.CodeWarningLine, UiThemeGroup.Code, "Warning line"),
         new(Slot.CodeUsage, UiThemeGroup.Code, "Usage at caret"),
         new(Slot.CodeWriteUsage, UiThemeGroup.Code, "Usage at caret, written"),
+        new(Slot.CodeMatch, UiThemeGroup.Code, "Find match"),
+        new(Slot.CodeCurrentMatch, UiThemeGroup.Code, "Find match, selected"),
 
         .. Categories(),
     ];
@@ -149,7 +151,7 @@ public static class UiThemeSlots
         Slot.EdgeSubtle => theme with { EdgeSubtle = colour },
         Slot.GridLine => theme with { GridLine = colour },
         Slot.Field => theme with { Field = colour },
-        >= Slot.CodeBackground and <= Slot.CodeWriteUsage => theme with { Code = WithCode(theme.Code, slot, colour) },
+        >= Slot.CodeBackground and <= Slot.CodeCurrentMatch => theme with { Code = WithCode(theme.Code, slot, colour) },
         >= Slot.Category0 and < Slot.CategoryTone0 => theme with { Categories = WithCategory(theme.Categories, slot - Slot.Category0, colour) },
         _ => throw new ArgumentException($"{slot} can't be set on its own", nameof(slot)),
     };
@@ -205,6 +207,8 @@ public static class UiThemeSlots
         Slot.CodeErrorLine => code with { ErrorLine = colour },
         Slot.CodeWarningLine => code with { WarningLine = colour },
         Slot.CodeUsage => code with { Usage = colour },
-        _ => code with { WriteUsage = colour },
+        Slot.CodeWriteUsage => code with { WriteUsage = colour },
+        Slot.CodeMatch => code with { Match = colour },
+        _ => code with { CurrentMatch = colour },
     };
 }

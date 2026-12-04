@@ -151,7 +151,7 @@ internal sealed partial class ShaderCodeEditor
                 said = _view.Show(compiled.Build!);
                 _drag.Replaced();
                 _compiledStack = compiled.Build!.Stack;
-                DebugSites = DebugNodes.Sites(compiled.Source);
+                DebugSites = DebugNodes.Sites(compiled.Build!.Result as string ?? compiled.Source);
                 Fixtures.Compiled(compiled.Build!.Fixtures ?? [], compiled.Build!.Fixture);
                 FollowShape();
             }

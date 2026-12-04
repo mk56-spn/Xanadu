@@ -41,6 +41,8 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
     private static readonly Color IndentGuide = UiCodeRole.IndentGuide;
     private static readonly Color StrayIndent = UiCodeRole.StrayIndent;
     private static readonly Color OpenChevron = UiCodeRole.OpenChevron;
+    private static readonly Color MatchFill = UiCodeRole.Match;
+    private static readonly Color CurrentMatch = UiCodeRole.CurrentMatch;
 
     private readonly List<TextCell> _boxed = [];
     private readonly List<TextSpan> _lit = [];
@@ -64,8 +66,10 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
 
         // The picture stays on the canvas until cleared: redraw only when something it shows moved.
         layout.Editor.EmitSignal(new TextVersionDue());
+        TextSearch? search = editor.Search;
+        search?.Update(buffer);
         var drawn = new TextEditorDrawn(buffer, buffer.Version, buffer.Line, buffer.Column, buffer.Anchor, layout.Scroll, layout.Area,
-            focused, caretOn, editor.OwnerVersion, item, folds.Version);
+            focused, caretOn, editor.OwnerVersion, item, folds.Version, search?.Version ?? -1, editor.Carets.Version);
         if (layout.Drawn == drawn)
             return;
 
@@ -79,6 +83,7 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
         _lit.Clear();
         layout.Editor.EmitSignal(new TextPrepare(buffer, _boxed, _lit));
 
+        int selectedMatch = search?.Selected(buffer) ?? -1;
         float charWidth = layout.CharWidth;
         float bottom = layout.Area.End.Y - Inset;
         float y = layout.Area.Position.Y + Inset;
@@ -94,7 +99,13 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
                 canvas.DrawRect(item, row, CaretLine);
 
             if (buffer.HasSelection)
-                DrawSelection(item, layout, buffer, index, decor.Inlays, y);
+                DrawSelection(item, layout, buffer, buffer.Selection, index, decor.Inlays, y);
+            IReadOnlyList<TextCaret> extra = editor.Carets.Any(buffer) ? editor.Carets.Extra : [];
+            foreach (TextCaret caret in extra)
+            {
+                if (caret.HasSelection)
+                    DrawSelection(item, layout, buffer, caret.Selection, index, decor.Inlays, y);
+            }
 
             int guides = GuideLevel(buffer, index);
             for (int step = 0; step < guides; step++)
@@ -119,6 +130,9 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
                 canvas.DrawRect(item, new Rect2(from, y + 1, span.Length * charWidth, LineHeight - 2), span.Fill);
             }
 
+            if (search is not null)
+                DrawMatches(item, layout, search, index, selectedMatch, decor.Inlays, y);
+
             foreach (TextCell cell in _boxed)
             {
                 if (cell.Line == index)
@@ -137,6 +151,12 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
             }
             if (folds.CanFold(index))
                 DrawFold(item, layout, buffer, folds, index, VisualColumn(decor.Inlays, line.Length), y);
+            foreach (TextCaret caret in extra)
+            {
+                if (caret.Line == index && caretOn)
+                    canvas.DrawRect(item, new Rect2(layout.TextLeft + VisualColumn(decor.Inlays, caret.Column) * charWidth - 1, y + 2, 2, LineHeight - 4), UiRole.Accent);
+            }
+
             if (index == buffer.Line)
             {
                 float x = layout.TextLeft + VisualColumn(decor.Inlays, buffer.Column) * charWidth;
@@ -187,6 +207,18 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
         layout.Pills.Add((pill, index));
     }
 
+    /// <summary>A find's matches on one line, behind the text; the selected one brighter.</summary>
+    private void DrawMatches(Handle item, TextEditorLayout layout, TextSearch search, int index, int selected, List<TextInlay> inlays, float y)
+    {
+        IReadOnlyList<TextMatch> matches = search.Matches;
+        for (int i = search.FirstOn(index); i < matches.Count && matches[i].Line == index; i++)
+        {
+            float from = layout.TextLeft + VisualColumn(inlays, matches[i].Column) * layout.CharWidth;
+            float to = layout.TextLeft + VisualColumn(inlays, matches[i].Column + matches[i].Length) * layout.CharWidth;
+            canvas.DrawRect(item, new Rect2(from, y + 1, to - from, LineHeight - 2), i == selected ? CurrentMatch : MatchFill);
+        }
+    }
+
     /// <summary>
     /// How many indent guides a line shows: its whole indent steps, so the text
     /// itself is never crossed. A blank line takes the shallower of the nearest
@@ -216,9 +248,10 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
     }
 
     /// <summary>The selected part of one line; a line the selection runs past shows one more column for its line break.</summary>
-    private void DrawSelection(Handle item, TextEditorLayout layout, TextBuffer buffer, int index, List<TextInlay> inlays, float y)
+    private void DrawSelection(Handle item, TextEditorLayout layout, TextBuffer buffer,
+        ((int Line, int Column) Start, (int Line, int Column) End) selection, int index, List<TextInlay> inlays, float y)
     {
-        var (start, end) = buffer.Selection;
+        var (start, end) = selection;
         if (index < start.Line || index > end.Line)
             return;
 

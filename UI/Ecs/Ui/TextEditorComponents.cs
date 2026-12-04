@@ -44,6 +44,12 @@ public struct TextEditor : IComponent
     /// </summary>
     public bool ReadOnly;
 
+    /// <summary>The carets beyond the buffer's own (Alt+click, Alt+J): edits and moves happen at every one.</summary>
+    public TextCarets Carets;
+
+    /// <summary>A find whose matches are drawn behind the text, the selected one brighter; null draws none.</summary>
+    public TextSearch? Search;
+
     /// <summary>The canvas item it draws into, clipped to its area.</summary>
     public Handle Item;
 
@@ -137,6 +143,7 @@ public static class TextEditors
         {
             Buffer = buffer,
             History = new TextHistory(buffer),
+            Carets = new TextCarets(),
             Item = item,
             Layout = new TextEditorLayout(area),
             LastClick = -1,
@@ -166,6 +173,7 @@ public static class TextEditors
         {
             Buffer = buffer,
             History = new TextHistory(buffer),
+            Carets = new TextCarets(),
             Item = item,
             Layout = new TextEditorLayout(area) { Editor = node.Entity },
             LastClick = -1,

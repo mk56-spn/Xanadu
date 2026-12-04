@@ -33,7 +33,7 @@ internal sealed class ShaderToolLayout
 
     public Shell Shell { get; }
     public ModeSwitch ViewSwitch { get; }
-    public UiNode Crumbs, Note, Save, Revert, RunClock, CutWords, PauseButton, NodeBack, NodeOn, FixtureButton, TrianglesButton, UvButton, ExplorerButton, ResourcesButton, DataButton, PerfButton, OutputButton;
+    public UiNode Crumbs, Note, Save, Revert, RunClock, CutWords, PauseButton, NodeBack, NodeOn, FixtureButton, TrianglesButton, UvButton, InspectButton, ExplorerButton, ResourcesButton, DataButton, PerfButton, OutputButton;
     public UiNode ExplorerSlot, ResourcesSlot, CodeSlot, BarSlot, SideSlot, DividerSlot, Preview, InspectorSlot, FooterSlot, PerfSlot, OutputSlot;
     private ShaderViewMode _viewMode;
 
@@ -69,6 +69,8 @@ internal sealed class ShaderToolLayout
                     "Outline every triangle of the preview's mesh, where the vertex stage put it (not for pools yet)")),
                 new Custom(p => UvButton = Tool(p, "UV", ToolCommand.Uv,
                     "Lines where uv is 0 (solid) and 1 (dashed): red for u, green for v, after the vertex stage (not for pools yet)")),
+                new Custom(p => InspectButton = Tool(p, "INSPECT", ToolCommand.Inspect,
+                    "Press a pixel of the preview to see every value the open file works out there, at the end of its line (stacks with a graph)")),
                 new Custom(p => Revert = Tool(p, "REVERT", ToolCommand.Revert, "Put the code back as the file has it")),
                 new Custom(p => Save = Tool(p, "SAVE", ToolCommand.Save, "Write the code to the file (Ctrl+S)").Primary()),
                 new Custom(p => p.Button("LOOK", UiType.Small).Secondary().With(UiCommand.Of(LookCommand.Toggle))

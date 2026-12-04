@@ -26,6 +26,10 @@ using Xanadu.Tools.Shaders;
 // dotnet run --project Tools/Shaders -- --spirv            -> opens the stack's SPIR-V tab after its first good compile
 // dotnet run --project Tools/Shaders -- --caret=<line>:<col> -> the caret starts there (from 0), showing that shape's handles
 // dotnet run --project Tools/Shaders -- --zoom=Z[,x,y]     -> the preview starts zoomed Z times about its middle, panned x, y stage pixels
+// dotnet run --project Tools/Shaders -- --find=<text>[ --replace=<text>] -> starts with the find bar open on that text
+// dotnet run --project Tools/Shaders -- --find=<text> --carets -> starts with every match of that text selected, a caret at each
+// dotnet run --project Tools/Shaders -- --search=<kind>[:<query>] -> starts with a search up: files, names, text, line, actions, everything
+// dotnet run --project Tools/Shaders -- --inspect=x,y       -> starts with the pixel inspector on, at that pixel of the canvas
 string? shot = null, open = null;
 bool graph = false;
 int frame = 60;
@@ -107,6 +111,22 @@ foreach (string arg in args)
         EditorGroups.StartSplit = true;
     else if (arg == "--add-file")
         Xanadu.Host.Tools.ShaderEditing.FilePresets.StartOpen = true;
+    else if (arg.StartsWith("--find=", StringComparison.Ordinal))
+        Xanadu.Host.Tools.ShaderEditing.FindBar.StartQuery = arg["--find=".Length..];
+    else if (arg.StartsWith("--replace=", StringComparison.Ordinal))
+        Xanadu.Host.Tools.ShaderEditing.FindBar.StartReplace = arg["--replace=".Length..];
+    else if (arg.StartsWith("--search=", StringComparison.Ordinal))
+    {
+        string[] search = arg["--search=".Length..].Split(':', 2);
+        Xanadu.Tools.Shaders.ShaderSearch.Start = (search[0], search.Length > 1 ? search[1] : "");
+    }
+    else if (arg.StartsWith("--inspect=", StringComparison.Ordinal))
+    {
+        float[] at = [.. arg["--inspect=".Length..].Split(',').Select(n => float.Parse(n, System.Globalization.CultureInfo.InvariantCulture))];
+        Xanadu.Host.Tools.ShaderEditing.PixelInspector.Start = new System.Numerics.Vector2(at[0], at[1]);
+    }
+    else if (arg == "--carets")
+        Xanadu.Host.Tools.ShaderEditing.FindBar.StartCarets = true;
     else if (arg == "--usages")
         Xanadu.Host.Tools.ShaderEditing.UsagesPopup.StartOpen = true;
     else if (arg == "--fill")

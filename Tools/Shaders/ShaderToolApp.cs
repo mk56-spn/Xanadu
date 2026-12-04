@@ -20,7 +20,7 @@ using Xanadu.Ui.Systems.Ui;
 namespace Xanadu.Tools.Shaders;
 
 /// <summary>What the tool's own buttons ask.</summary>
-internal enum ToolCommand { Explorer, Resources, Data, Perf, Output, Browse, Code, Graph, Spirv, Triangles, Uv, Revert, Save, Pause, Step, RunFast, Reset, NodeBack, NodeOn, Fixture }
+internal enum ToolCommand { Explorer, Resources, Data, Perf, Output, Browse, Code, Graph, Spirv, Triangles, Uv, Revert, Save, Pause, Step, RunFast, Reset, NodeBack, NodeOn, Fixture, Inspect }
 
 /// <summary>
 /// The shader IDE: the editor's shell (<see cref="Shell"/>) with the explorer of every folder and stack on the left
@@ -73,6 +73,7 @@ internal sealed class ShaderToolApp : HostApp
     private readonly ToastSystem _toasts;
     private readonly ShaderDocs _docs;
     private readonly IDisposable _presses, _gridPresses;
+    private readonly ShaderSearch _search;
 
     public ShaderToolApp(HostWindowOptions window, string? open, bool graph = false) : base("Xanadu Shaders", window)
     {
@@ -95,7 +96,12 @@ internal sealed class ShaderToolApp : HostApp
         _presses = UiCommandEvents.OnPressed<ToolCommand>(Entities, (command, _, _) => Pressed(command));
         _gridPresses = UiCommandEvents.OnPressed<GridCommand>(Entities, (command, press, _) => GridPressed(command, press.Arg));
         ListenToExplorer();
+        _search = new ShaderSearch(new QuickPick(Entities), new SearchPlaces(() => _shelf.Places, StackFiles, () => _picked >= 0 ? _shelf[_picked].Path : null,
+            path => _asked.Add(new OpenStack(path)), () => ToolActions.All(Pressed)));
     }
+
+    /// <summary>A stack's files as they are now: its unsaved edits, else the folder's.</summary>
+    private IReadOnlyList<StackFile> StackFiles(string path) => _shelf.Unsaved.FirstOrDefault(kept => kept.Key.Path == path).Value ?? ShaderStacks.Store.Read(path);
 
     protected override void BeforeSystems(float delta) => _docs.ReadKeys(Inputs.Keyboard, TerminalOpen);
     protected override bool BurstFrame() => _code?.Run?.Burst() == true;
@@ -129,6 +135,7 @@ internal sealed class ShaderToolApp : HostApp
 
         laps.Lap("shader tool: stills, grid, bar");
         _code.Update(delta, time, Inputs);
+        _search.Update(_code, Inputs, delta);
         if (PlanPanels.TakeStartOpen())
             _ui.ShowLeft(ToolCommand.Resources);
         _plan.Show(_code, _footer.Perf);
@@ -164,6 +171,7 @@ internal sealed class ShaderToolApp : HostApp
             case ToolCommand.Spirv: _showGraph = false; _code.ShowSpirv(); _ui.ShowView(_code.ShowsSpirv ? ShaderViewMode.Spirv : ShaderViewMode.Code); break;
             case ToolCommand.Triangles: Flip(ref _showTriangles, _ui.TrianglesButton); break;
             case ToolCommand.Uv: Flip(ref _showUv, _ui.UvButton); break;
+            case ToolCommand.Inspect: _ui.InspectButton.Chosen(_code.Inspector.Flip()); break;
             case ToolCommand.Fixture: _code.Fixtures.Next(); break;
             case ToolCommand.Save: Save(); break;
             case ToolCommand.Revert: Revert(); break;
@@ -291,16 +299,9 @@ internal sealed class ShaderToolApp : HostApp
     private void ListenToExplorer()
     {
         Entity explorer = _explorer.Entity;
-        explorer.AddSignalHandler<OpenStack>(signal => _asked.Add(signal.Event));
-        explorer.AddSignalHandler<OpenStackFile>(signal => _asked.Add(signal.Event));
-        explorer.AddSignalHandler<MakeStack>(signal => _asked.Add(signal.Event));
-        explorer.AddSignalHandler<MakeFolder>(signal => _asked.Add(signal.Event));
-        explorer.AddSignalHandler<RenamePlace>(signal => _asked.Add(signal.Event));
-        explorer.AddSignalHandler<MovePlace>(signal => _asked.Add(signal.Event));
-        explorer.AddSignalHandler<DeletePlace>(signal => _asked.Add(signal.Event));
-        explorer.AddSignalHandler<MakeStackFile>(signal => _asked.Add(signal.Event));
-        explorer.AddSignalHandler<RenameStackFile>(signal => _asked.Add(signal.Event));
-        explorer.AddSignalHandler<RemoveStackFile>(signal => _asked.Add(signal.Event));
+        void Hear<T>() where T : struct => explorer.AddSignalHandler<T>(signal => _asked.Add(signal.Event!));
+        Hear<OpenStack>(); Hear<OpenStackFile>(); Hear<MakeStack>(); Hear<MakeFolder>(); Hear<RenamePlace>();
+        Hear<MovePlace>(); Hear<DeletePlace>(); Hear<MakeStackFile>(); Hear<RenameStackFile>(); Hear<RemoveStackFile>();
     }
 
     private void GridPressed(GridCommand command, int card) => _asked.Add((command, card));
