@@ -33,6 +33,7 @@ public static class DocShelf
             Caching.Page,
             Flares.Page,
             Beams.Page,
+            MarbleGame.Page,
         ]),
         Placeholder("SONGS", "Songs"),
         Placeholder("UI", "UI"),
