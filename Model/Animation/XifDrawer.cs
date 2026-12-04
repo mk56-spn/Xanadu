@@ -169,6 +169,13 @@ public sealed partial class XifDrawer
             XifGeometry geometry = part.Art(art);
             ArtMesh mesh = MeshOf(geometry);
             Transform2D toScreen = default;
+            if (OnGpu(part) && part.Node.Get<RigBridge>() is { } bridge &&
+                _gpu.Bridge(package, i, part, bridge, geometry, part.SelfModulate * new Color(1f, 1f, 1f, alpha)) is { } bridged)
+            {
+                _runs.Add(new XifRun(DrawOrder.ClampLayer(state.LayerOf(part)), AnimatorDrawOrder.Attachment(i), _runs.Count, 0, "", 0u, unit)
+                    { Gpu = bridged });
+                continue;
+            }
             if (OnGpu(part))
             {
                 if (mesh.Triangles.Length == 0)
@@ -305,11 +312,10 @@ public sealed partial class XifDrawer
     }
 
     /// <summary>
-    /// Whether the rig stack draws a part: its art on its bone or bent by its skin, clipped or not. Bridged and shaded
+    /// Whether the rig stack draws a part: its art on its bone, bent by its skin or bridged, clipped or not. Shaded
     /// parts are still drawn here.
     /// </summary>
-    private static bool OnGpu(RigAttachment part) =>
-        part.Node.Get<RigBridge>() is null && ShaderOf(part.Node).Length == 0;
+    private static bool OnGpu(RigAttachment part) => ShaderOf(part.Node).Length == 0;
 
     /// <summary>
     /// The common shader a node draws with, when it names one the game knows, with its

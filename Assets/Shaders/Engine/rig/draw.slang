@@ -36,7 +36,8 @@ struct RigSpan
     uint maskCorner;
     uint maskTriangles;
     uint maskPart;
-    uint pad;
+    /// Set when the mask is a bridged part: its triangles are then `bridgeCorners`, in rig space.
+    uint maskBridged;
     uint chain;
     uint segment;
     uint look;
@@ -47,6 +48,8 @@ static const uint LOOK_ART = 0, LOOK_LINE = 1, LOOK_DOT = 2;
 /// A cloth's art (a corner's `skin` its cell, its `point` its place in it), and its guide's lines and dots; `chain`
 /// is then the cloth run and `segment` the point.
 static const uint LOOK_CLOTH = 3, LOOK_CLOTH_ACROSS = 4, LOOK_CLOTH_DOWN = 5, LOOK_CLOTH_DOT = 6;
+/// A bridged part's triangles, made this frame in rig space (bridge.slang): `firstCorner` is in `bridgeCorners`.
+static const uint LOOK_BRIDGE = 7;
 
 static const uint NO_CHAIN = 0xFFFFFFFF;
 
@@ -77,10 +80,12 @@ ItemVertex rigDraw(ItemVertex v)
     RigSpan s = spanOf(copy);
     uint k = v.index % 6;
     uint at = k < 3 ? k : 0;
-    RigCorner c = corners[s.firstCorner + (copy - s.copyStart) * 3 + at];
+    uint cornerAt = s.firstCorner + (copy - s.copyStart) * 3 + at;
+    RigCorner c = s.look == LOOK_BRIDGE ? bridgeCorners[cornerAt] : corners[cornerAt];
     RigInstance inst = instances[s.instance];
     float pixel = 1.0 / max(length(inst.placeX), 1e-6);
-    float2 rig = s.chain == NO_CHAIN ? (c.skin != NO_SKIN ? bent(inst, s.part, c.skin) : partWorld[inst.firstPart + s.part].apply(c.point))
+    float2 rig = s.look == LOOK_BRIDGE ? c.point
+        : s.chain == NO_CHAIN ? (c.skin != NO_SKIN ? bent(inst, s.part, c.skin) : partWorld[inst.firstPart + s.part].apply(c.point))
         : s.look == LOOK_ART ? onChain(chainRuns[s.chain], s.segment, c.point)
         : s.look <= LOOK_DOT ? guide(chainRuns[s.chain], s, c.point, s.size * pixel)
         : s.look == LOOK_CLOTH ? onCloth(clothRuns[s.chain], c.skin, c.point)
@@ -96,18 +101,22 @@ ItemVertex rigDraw(ItemVertex v)
     v.local = c.curve == 0 ? float2(0.0, 1.0) : at == 0 ? float2(0.0) : at == 1 ? float2(0.5, 0.0) : float2(1.0);
     v.uv = float2(c.curve == 2 ? -1.0 : 1.0, 0.0);
     v.depth = 0.0;
-    // Clipped, where this corner falls in the mask's art: the shade tests each pixel there.
+    // Clipped, where this corner falls in the mask's art (in rig space for a bridged mask): the shade tests each pixel there.
     if (s.maskTriangles > 0)
-        v.world = float3(partWorld[inst.firstPart + s.maskPart].undo(rig), 0.0);
+        v.world = float3(s.maskBridged != 0 ? rig : partWorld[inst.firstPart + s.maskPart].undo(rig), 0.0);
     return v;
 }
 
-/// Whether `p`, in a mask part's art space, is inside its shape: any of its triangles, trimmed to its curves.
+/// Whether `p`, in a mask part's art space (rig space for a bridged one), is inside its shape: any of its triangles,
+/// trimmed to its curves.
 bool insideMask(RigSpan s, float2 p)
 {
     for (uint t = 0; t < s.maskTriangles; t++)
     {
-        RigCorner a = corners[s.maskCorner + t * 3], b = corners[s.maskCorner + t * 3 + 1], c = corners[s.maskCorner + t * 3 + 2];
+        uint at = s.maskCorner + t * 3;
+        RigCorner a = s.maskBridged != 0 ? bridgeCorners[at] : corners[at];
+        RigCorner b = s.maskBridged != 0 ? bridgeCorners[at + 1] : corners[at + 1];
+        RigCorner c = s.maskBridged != 0 ? bridgeCorners[at + 2] : corners[at + 2];
         float2 e1 = b.point - a.point, e2 = c.point - a.point, d = p - a.point;
         float det = e1.x * e2.y - e1.y * e2.x;
         if (abs(det) < 1e-12)
@@ -147,5 +156,6 @@ void graph()
     pose();
     swing();
     flutter();
+    bridge();
     rigDraw(frame);
 }

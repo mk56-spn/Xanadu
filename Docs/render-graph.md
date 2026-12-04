@@ -717,7 +717,11 @@ Every GPU path runs through `GraphRunner` + `ImageDraws` + `ComputeNodes`:
   skin points at rest with their weights (worked out on the CPU from the rest pose, kept while it holds), and
   `skin.slang` bends each corner into the pose as `RigSkinDeform` does (dual-quaternion turns, squash by depth). The
   drawer hands its parts over in layer order as spans and draws them as ranges (`IRectCanvas.DrawGraph`), so they
-  interleave with what it still draws on the CPU: bridged and shaded parts.
+  interleave with what it still draws on the CPU: shaded parts. A bridged part (`RigBridge`: torso quad, limb tube,
+  pinned shape) is built each frame by `bridge.slang` (a thread a part, host side `XifRigBridges`): its cage laid out
+  from the bones and triangulated as `ArtMesh` does (hull by ear clipping, a curve triangle per bent segment) into
+  room the host hands out, the slots it doesn't need left empty. A part may clip to a bridged one (`maskBridged`: the
+  mask's triangles are then this frame's, in rig space).
   Chains swing here too (`chain.slang`, host side `XifRigChains`): each simulation's chain points live in
   `chainState` from frame to frame, a chain run each frame carries its settings, the fixed steps its clock spent
   (`RigChainSimulation` is only that clock and the chains' shapes) and whether to settle from rest; `swing` (a thread a

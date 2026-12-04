@@ -32,6 +32,7 @@ internal sealed class XifRigGpu
     private readonly XifRigCorners _corners = new();
     private readonly XifRigChains _chains = new();
     private readonly XifRigCloths _cloths = new();
+    private readonly XifRigBridges _bridges = new();
     private long _frame = -1;
 
     /// <summary>The rig's copies (triangles) handed out this frame: the next range starts here.</summary>
@@ -50,10 +51,14 @@ internal sealed class XifRigGpu
     /// <summary>The art each part that others clip to was drawn with in this rig, by part.</summary>
     private readonly Dictionary<int, ArtMesh> _shown = [];
 
+    /// <summary>Where the triangles of each bridged part drawn in this rig sit in <c>bridgeCorners</c>, by part.</summary>
+    private readonly Dictionary<int, (int First, int Triangles)> _shownBridges = [];
+
     /// <summary>Adds one rig drawn this frame, posed by <paramref name="pose"/> and placed by <paramref name="placement"/>; the parts that follow are its.</summary>
     public void Begin(RigPackage package, RigPose pose, Transform2D placement, XifTint tint)
     {
         _shown.Clear();
+        _shownBridges.Clear();
         long frame = CanvasServer.Current.Frame;
         if (frame != _frame || _instances.Count >= MostInstances)
         {
@@ -68,6 +73,7 @@ internal sealed class XifRigGpu
             _restParts.Clear();
             _chains.Clear();
             _cloths.Clear();
+            _bridges.Clear();
             _copies = 0;
         }
 
@@ -202,23 +208,42 @@ internal sealed class XifRigGpu
     /// </summary>
     public RigGpuPart? Part(RigPackage package, int index, RigAttachment part, ArtMesh mesh, Color modulate)
     {
-        int mask = part.Node.Get<XifClipMask>() is { Enabled: true } clip ? XifDrawerBridge.ResolveMaskTarget(package, index, clip) : -1;
-        ArtMesh? shape = mask >= 0 && _shown.TryGetValue(mask, out ArtMesh? found) ? found : null;
-        return Part(_instance, index, mesh, modulate, shape, shape is null ? -1 : mask);
-    }
-
-    /// <summary>
-    /// Part <paramref name="part"/> of <paramref name="instance"/> drawn as <paramref name="mesh"/>, tinted by
-    /// <paramref name="modulate"/>, and shown only inside part <paramref name="maskPart"/>'s <paramref name="mask"/>
-    /// when given; null when it has no triangles.
-    /// </summary>
-    private RigGpuPart? Part(int instance, int part, ArtMesh mesh, Color modulate, ArtMesh? mask, int maskPart)
-    {
         if (mesh.Triangles.Length < 3)
             return null;
         RigKept kept = _corners.Of(mesh);
-        RigKept? clip = mask is not null && maskPart >= 0 && mask.Triangles.Length >= 3 ? _corners.Of(mask) : null;
-        return new RigGpuPart(instance, part, kept.First, kept.Triangles, modulate, maskPart, clip?.First ?? 0, clip?.Triangles ?? 0);
+        return Clipped(package, index, part, new RigGpuPart(_instance, index, kept.First, kept.Triangles, modulate, -1, 0, 0));
+    }
+
+    /// <summary>
+    /// Part <paramref name="index"/> of the rig being drawn, its shape built from the bones by <paramref name="bridge"/>
+    /// on the GPU, tinted by <paramref name="modulate"/> and clipped as <see cref="Part(RigPackage, int, RigAttachment, ArtMesh, Color)"/>
+    /// clips; null when it can't be bridged. Parts drawn later may clip to it.
+    /// </summary>
+    public RigGpuPart? Bridge(RigPackage package, int index, RigAttachment part, RigBridge bridge, XifGeometry source, Color modulate)
+    {
+        if (_bridges.Run(package, _instance, index, bridge, source) is not var (first, triangles))
+            return null;
+        _shownBridges[index] = (first, triangles);
+        return Clipped(package, index, part, new RigGpuPart(_instance, index, first, triangles, modulate, -1, 0, 0, Look: GpuRigSpan.LookBridge));
+    }
+
+    /// <summary>
+    /// <paramref name="drawn"/> shown only inside the part its clip mask names, when that part was drawn: its kept art
+    /// (tested in its own space), or the triangles its bridge made this frame (in rig space).
+    /// </summary>
+    private RigGpuPart Clipped(RigPackage package, int index, RigAttachment part, RigGpuPart drawn)
+    {
+        int mask = part.Node.Get<XifClipMask>() is { Enabled: true } clip ? XifDrawerBridge.ResolveMaskTarget(package, index, clip) : -1;
+        if (mask < 0)
+            return drawn;
+        if (_shownBridges.TryGetValue(mask, out (int First, int Triangles) bridged))
+            return drawn with { MaskPart = mask, MaskCorner = bridged.First, MaskTriangles = bridged.Triangles, MaskBridged = true };
+        if (_shown.TryGetValue(mask, out ArtMesh? shape) && shape.Triangles.Length >= 3)
+        {
+            RigKept kept = _corners.Of(shape);
+            return drawn with { MaskPart = mask, MaskCorner = kept.First, MaskTriangles = kept.Triangles };
+        }
+        return drawn;
     }
 
     /// <summary>Draws <paramref name="parts"/> in order onto <paramref name="target"/>, one range of the rig's copies.</summary>
@@ -234,6 +259,7 @@ internal sealed class XifRigGpu
                 CopyStart = (uint)at, FirstCorner = (uint)part.FirstCorner, Part = (uint)part.Part,
                 Instance = (uint)part.Instance, Modulate = XifRigCorners.Of(part.Modulate),
                 MaskCorner = (uint)part.MaskCorner, MaskTriangles = (uint)part.MaskTriangles, MaskPart = (uint)Math.Max(part.MaskPart, 0),
+                MaskBridged = part.MaskBridged ? 1u : 0u,
                 Chain = part.Chain < 0 ? GpuRigSpan.NoChain : (uint)part.Chain, Segment = (uint)part.Segment,
                 Look = part.Look, Size = part.Size,
             });
@@ -263,6 +289,7 @@ internal sealed class XifRigGpu
         _corners.Send(lists);
         _chains.Send(Material);
         _cloths.Send(Material);
+        _bridges.Send(Material);
         Material.Set("instanceCount", _instances.Count);
         Material.Set("spanCount", _spans.Count);
     }
@@ -274,7 +301,8 @@ internal sealed class XifRigGpu
 /// triangles; or a chain's art, on segment <see cref="Segment"/> of chain run <see cref="Chain"/>.
 /// </summary>
 internal readonly record struct RigGpuPart(int Instance, int Part, int FirstCorner, int Triangles, Color Modulate,
-    int MaskPart, int MaskCorner, int MaskTriangles, int Chain = -1, int Segment = 0, uint Look = 0, float Size = 0f);
+    int MaskPart, int MaskCorner, int MaskTriangles, int Chain = -1, int Segment = 0, uint Look = 0, float Size = 0f,
+    bool MaskBridged = false);
 
 [StructLayout(LayoutKind.Sequential)]
 internal readonly record struct GpuRigBone(int Parent, int Child);
@@ -304,9 +332,9 @@ internal struct GpuRigSpan
     public uint CopyStart, FirstCorner, Part, Instance;
     public Vector4 Modulate;
     public const uint NoChain = uint.MaxValue, LookLine = 1, LookDot = 2, LookCloth = 3, LookClothAcross = 4, LookClothDown = 5,
-        LookClothDot = 6;
+        LookClothDot = 6, LookBridge = 7;
 
-    public uint MaskCorner, MaskTriangles, MaskPart, Pad;
+    public uint MaskCorner, MaskTriangles, MaskPart, MaskBridged;
     public uint Chain, Segment, Look;
     public float Size;
 }
