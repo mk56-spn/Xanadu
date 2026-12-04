@@ -1,9 +1,9 @@
 // The rig on the GPU (Docs/render-graph.md, "Engine stacks on the graph"): a character's bones and parts, posed
 // here rather than on the CPU. One material per drawer (XifRigGpu); every rig it draws in a frame is an instance.
 //
-// The host sends, per instance, each joint's local pose (`joints`) and each part's local place (`partPoses`), as the
-// clip sampled them; `pose` walks the skeleton into rig space and carries every part onto its bone, foreshortened by
-// depth as RigRig does. The draw (draw.slang) places each part's triangles by its part's place.
+// Each instance's pose program (sample.slang) works out each joint's local pose (`joints`) and each part's local
+// place (`partPoses`); `pose` then walks the skeleton into rig space and carries every part onto its bone,
+// foreshortened by depth as RigRig does. The draw (draw.slang) places each part's triangles by its part's place.
 import xanadu;
 
 /// A bone in the skeleton: its parent and its first child, -1 for none. Parents come before their children.
@@ -66,15 +66,18 @@ struct RigInstance
     float2 placeX;
     float2 placeY;
     float2 placeAt;
-    float2 pad2;
+    /// Its pose program: `ops` steps of `poseOps` from `firstOp` (sample.slang).
+    uint firstOp;
+    uint ops;
     float4 modulate;
     float4 flash;
 };
 
 [Host] List<RigBone> bones;
 [Host] List<RigPart> parts;
-[Host] List<RigJoint> joints;
-[Host] List<RigJoint> partPoses;
+/// Every instance's local pose: worked out by its pose program.
+List<RigJoint> joints;
+List<RigJoint> partPoses;
 [Host] List<RigInstance> instances;
 /// Every instance's bones and parts in rig space, at their joints' and parts' places: filled by `pose`.
 List<RigPlace> boneWorld;
@@ -121,11 +124,12 @@ RigPlace foreshorten(uint firstJoint, int bone)
              float2(squash * axis.x * axis.y, 1.0 + squash * axis.y * axis.y), float2(0) };
 }
 
-/// One instance a thread: its skeleton walked root first, then its parts carried onto their bones.
+/// One instance a thread: its pose program run, its skeleton walked root first, then its parts carried onto their bones.
 [Pass(64, over: instanceCount)]
 void pose(uint i)
 {
     RigInstance inst = instances[i];
+    samplePose(inst);
     uint worldBase = inst.firstJoint;
     for (uint b = 0; b < inst.boneCount; b++)
     {

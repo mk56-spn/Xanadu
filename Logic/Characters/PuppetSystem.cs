@@ -55,7 +55,7 @@ public sealed class PuppetSystem : QuerySystem<CurveBody, PlayfieldMode>
             var puppet = new Puppet
             {
                 Package = package,
-                Pose = _runtime.Pose,
+                Play = _runtime.Playing,
                 Clip = clip,
             };
             // Added once, after the loop; from then on written in place.

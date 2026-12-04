@@ -103,7 +103,7 @@ public sealed partial class XifDrawer
     }
 
     /// <summary>
-    /// Draws a rig as posed: every part on its bone (its pose picks the art, the
+    /// Draws a rig as <paramref name="play"/> poses it: every part on its bone (its pose picks the art, the
     /// layer and how see-through, or hides it), every chain along
     /// <paramref name="chains"/>' points and every cloth through
     /// <paramref name="cloths"/>', back to front by layer. <paramref name="placement"/>
@@ -114,7 +114,7 @@ public sealed partial class XifDrawer
         IRectCanvas canvas,
         Handle target,
         RigPackage package,
-        RigPose pose,
+        RigPlay play,
         Transform2D[]? bones,
         Transform2D[]? attachments,
         RigChainSimulation? chains,
@@ -127,7 +127,8 @@ public sealed partial class XifDrawer
     {
         _runs.Clear();
         _drawnMeshes.Clear();
-        _gpu.Begin(package, pose, placement, tint);
+        RigPose pose = play.Pose;
+        _gpu.Begin(package, play, placement, tint);
         var world = new RigWorld(package, pose, bones, attachments);
         CollectParts(package, pose, world, placement, unit, parts, time);
         if (parts.Only >= 0)

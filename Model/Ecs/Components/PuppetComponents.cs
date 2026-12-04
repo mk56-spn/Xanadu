@@ -4,7 +4,7 @@ using Xanadu.Model.Animation;
 namespace Xanadu.Model.Ecs.Components;
 
 /// <summary>
-/// The player's bone puppet as posed this frame: the rig and its pose (root at
+/// The player's bone puppet as posed this frame: the rig and how it plays (root at
 /// the feet, facing right, rig units = playfield units); the rig stack places
 /// the bones on the GPU. Written by the puppet system from the body's state; the drawer
 /// draws its Xif parts on those bones in place of the plain body.
@@ -13,8 +13,8 @@ public struct Puppet() : IComponent
 {
     public RigPackage? Package;
 
-    /// <summary>The pose itself: which art each part shows, its layer and opacity.</summary>
-    public RigPose? Pose;
+    /// <summary>What it is drawn as: which art each part shows, its layer and opacity, and the steps the GPU poses it by.</summary>
+    public RigPlay? Play;
 
     /// <summary>The clip it is in (or fading to), for checking.</summary>
     public string Clip = "";

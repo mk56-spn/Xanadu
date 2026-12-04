@@ -31,9 +31,9 @@ public sealed partial class AnimatorRuntime
     public AnimatorRuntime(RigPackage package)
     {
         Package = package;
+        _pose = RigPose.For(package);
         foreach (RigClip clip in package.Clips)
             _clips[clip.Id] = clip;
-        Pose = RigPose.For(package);
     }
 
     public RigPackage Package { get; }
@@ -43,7 +43,21 @@ public sealed partial class AnimatorRuntime
     /// in the clip fading in; cleared by the next update. Seeking passes none.
     /// </summary>
     public IReadOnlyList<RigFiredEvent> Fired => _fired;
-    public RigPose Pose { get; private set; }
+    public RigPose Pose
+    {
+        get => _pose;
+        private set
+        {
+            _pose = value;
+            _play = null;
+        }
+    }
+
+    /// <summary>What the rig is drawn as: <see cref="Pose"/>, and the clips and blends the GPU poses it by.</summary>
+    public RigPlay Playing => _play ??= RigPlay.Of(_pose);
+
+    private RigPose _pose;
+    private RigPlay? _play;
     public string CurrentClip => _current?.Id ?? "";
     public string NextClip => _next?.Id ?? "";
     public bool IsCrossfading => _next is not null;
@@ -263,6 +277,12 @@ public sealed partial class AnimatorRuntime
             ? _frozen
             : RigSampler.Sample(Package, _current, _currentTime);
         RigPose basePose = currentPose;
+        var steps = new List<RigPlayStep>(2 + _additives.Count)
+        {
+            _next is not null && _frozen is not null
+                ? RigPlayStep.Given(_frozen)
+                : new(RigPlayFrom.Rest, RigPlayMix.Replace, _current, _currentTime, 1f),
+        };
         if (Inertial)
         {
             StepGap(delta);
@@ -277,6 +297,8 @@ public sealed partial class AnimatorRuntime
                 _next,
                 _nextTime);
             basePose = RigBlend.Crossfade(currentPose, nextPose, FadeWeight);
+            steps.Add(new(RigPlayFrom.Rest, RigPlayMix.Blend, _next, _nextTime, FadeWeight,
+                Choices: RigPlayChoices.Crossfade(currentPose, nextPose)));
         }
 
         foreach (AdditiveLayer layer in _additives)
@@ -284,6 +306,8 @@ public sealed partial class AnimatorRuntime
             if (layer.Blend == RigLayerBlend.Override)
             {
                 RigPose over = RigSampler.SampleOver(Package, layer.Clip, layer.Time, basePose);
+                steps.Add(new(RigPlayFrom.Pose, RigPlayMix.Blend, layer.Clip, layer.Time, layer.Weight,
+                    Choices: RigPlayChoices.Crossfade(basePose, over)));
                 basePose = RigBlend.Crossfade(basePose, over, layer.Weight);
                 continue;
             }
@@ -293,10 +317,15 @@ public sealed partial class AnimatorRuntime
                 layer.Clip,
                 layer.Time,
                 additive: true);
+            steps.Add(new(RigPlayFrom.None, RigPlayMix.Add, layer.Clip, layer.Time, layer.Weight,
+                Choices: RigPlayChoices.Add(Package, basePose, additivePose, layer.Weight)));
             basePose = RigBlend.Add(basePose, additivePose, layer.Weight);
         }
 
         Pose = basePose;
+        // An inertial hand-over's gap is added on the CPU, so its pose goes over as it is.
+        if (!Inertial)
+            _play = new RigPlay(basePose, [.. steps]);
     }
 
     /// <summary>Notes the events a clip passed going from one time to another; a loop that came round wrapped.</summary>

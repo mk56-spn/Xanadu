@@ -148,7 +148,7 @@ public sealed class AnimatorPoseStripDrawSystem(IRectCanvas canvas, Handle targe
         if (package.Attachments.Count > 0)
         {
             Transform2D[] attachments = RigRig.WorldAttachments(package, pose, world);
-            _thumbDrawer.DrawRig(canvas, target, package, pose, world, attachments, null, null,
+            _thumbDrawer.DrawRig(canvas, target, package, RigPlay.Of(pose), world, attachments, null, null,
                 placement, scale, XifTint.Solid(color), new XifDrawer.PartFilter(FlatSilhouette: true));
         }
         else

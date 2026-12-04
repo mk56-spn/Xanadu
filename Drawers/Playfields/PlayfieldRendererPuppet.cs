@@ -18,13 +18,13 @@ public static partial class PlayfieldRenderer
     /// </summary>
     public static void DrawPuppet(IRectCanvas canvas, Handle rid, in Puppet puppet, bool facingLeft, Vector2 center, float scale, float alpha, float flash)
     {
-        if (puppet.Package is not { } package || puppet.Pose is not { } pose)
+        if (puppet.Package is not { } package || puppet.Play is not { } play)
             return;
 
         // Rig space has its root at the feet: the body's bottom edge.
         float side = facingLeft ? -1f : 1f;
         var placement = new Transform2D(side * scale, 0f, 0f, scale, center.X, center.Y + PlayRules.BodyHeight / 2f * scale);
         var tint = new XifTint(new Color(1f, 1f, 1f, alpha), Colors.White, flash * 0.8f);
-        XifDrawer.Shared.DrawRig(canvas, rid, package, pose, null, null, null, null, placement, scale, tint);
+        XifDrawer.Shared.DrawRig(canvas, rid, package, play, null, null, null, null, placement, scale, tint);
     }
 }

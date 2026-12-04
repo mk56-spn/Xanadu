@@ -22,7 +22,8 @@ internal readonly record struct GpuRigJoint(float X, float Y, float Rotation, fl
 internal struct GpuRigInstance
 {
     public uint FirstJoint, FirstPart, BoneCount, PartCount;
-    public Vector2 PlaceX, PlaceY, PlaceAt, Pad;
+    public Vector2 PlaceX, PlaceY, PlaceAt;
+    public uint FirstOp, Ops;
     public Vector4 Modulate, Flash;
 }
 

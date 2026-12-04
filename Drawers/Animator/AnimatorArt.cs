@@ -29,7 +29,7 @@ public sealed class AnimatorArt(Handle canvas, Handle held = default)
     {
         into.Clear(canvas);
         XifTint tint = silhouette ? XifTint.Solid(Colors.Black) : XifTint.Plain;
-        _drawer.DrawRig(into, canvas, package, pose, bones, attachments, chains, cloths, placement, placement.X.Length(), tint,
+        _drawer.DrawRig(into, canvas, package, RigPlay.Of(pose), bones, attachments, chains, cloths, placement, placement.X.Length(), tint,
             new XifDrawer.PartFilter(Skip: skip, FlatSilhouette: silhouette));
         if (!silhouette)
             _particles.Apply(pose, attachments, placement, skip);
@@ -51,7 +51,7 @@ public sealed class AnimatorArt(Handle canvas, Handle held = default)
     {
         Transform2D[] bones = RigRig.WorldBones(package, pose);
         Transform2D[] attachments = RigRig.WorldAttachments(package, pose, bones);
-        _ghost.DrawRig(into, target, package, pose, bones, attachments, null, null, placement, placement.X.Length(),
+        _ghost.DrawRig(into, target, package, RigPlay.Of(pose), bones, attachments, null, null, placement, placement.X.Length(),
             XifTint.Solid(color), new XifDrawer.PartFilter(FlatSilhouette: true));
     }
 
@@ -68,7 +68,7 @@ public sealed class AnimatorArt(Handle canvas, Handle held = default)
         into.Clear(target);
         if (part < 0)
             return;
-        _held.DrawRig(into, target, package, pose, bones, attachments, null, null, placement, placement.X.Length(), XifTint.Plain,
+        _held.DrawRig(into, target, package, RigPlay.Of(pose), bones, attachments, null, null, placement, placement.X.Length(), XifTint.Plain,
             new XifDrawer.PartFilter(Only: part));
     }
 

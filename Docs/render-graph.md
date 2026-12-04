@@ -710,14 +710,20 @@ Every GPU path runs through `GraphRunner` + `ImageDraws` + `ComputeNodes`:
 - **Particles** (`Assets/Shaders/Engine/particles/`, `Rendering/CanvasParticles.cs`): per-field `[Host] [Size(8192)] List<Particle>`, `[Pass]` simulation + `Gathered<uint>` live compaction, and GPU-counted indirect `[Draw(..., copies: live)]` exits (`quad` and `mesh`). `ComputeArena`, `particles.slang`, `particle_mesh.slang`, `StepKind.Particles`, `StepKind.MeshParticles`, and `CanvasPipelines.ParticlePipeline` are deleted.
 - **Screen mips** (`Assets/Shaders/Engine/screen_mips/`, `Rendering/Passes/ScreenMipStack.cs`): six `[Pixels]` passes downsampling `screenTexture` through the 13-tap Jimenez filter into pooled images, blitted into `FrameTargets.Screen` mip levels 1..6. `ScreenMips.cs` and `screen_mips.slang` are deleted.
 - **Rigs** (`Assets/Shaders/Engine/rig/`, `Model/Animation/XifRigGpu.cs`): a material per `XifDrawer`, every rig it draws in
-  a frame an instance. The host sends each instance's local joint and part poses as the clip sampled them; `pose` (a
-  thread an instance) walks the skeleton into rig space, foreshortened by depth, and carries every part onto its bone.
+  a frame an instance. Its local pose is worked out here too (`sample.slang`, host side `XifRigPoses`): the drawer is
+  handed a `RigPlay`, a pose program of steps, each a pose from the host, the rig at rest, none or the pose so far,
+  with a clip sampled over it, then replacing, crossfading into or added onto the pose (`AnimatorRuntime` builds the
+  game's from its clips, fade and layers; the animator's is the pose it edits, given whole). Clips' transform
+  channels and keys stay on the GPU while the clip lives; what decides what draws (art, layer, visibility, opacity)
+  is still sampled on the CPU (for now `AnimatorRuntime` still samples whole poses too, which its editors read), and
+  from those part states the host says per part where a blend takes one side
+  (`RigPlayChoices`). `pose` (a thread an instance) then walks the skeleton into rig space, foreshortened by depth, and carries every part onto its bone.
   `rigDraw` draws each part's triangles, kept once in the art's own space, as copies; a part clipped to another
   (`XifClipMask`) keeps the pixels inside that part's triangles, curves included. A bent part (`RigMesh`) keeps its
   skin points at rest with their weights (worked out on the CPU from the rest pose, kept while it holds), and
   `skin.slang` bends each corner into the pose as `RigSkinDeform` does (dual-quaternion turns, squash by depth). The
   drawer hands its parts over in layer order as spans and draws them as ranges (`IRectCanvas.DrawGraph`), so they
-  interleave with whatever else the item draws. Every part of a rig is drawn here; the CPU only samples the clip and
+  interleave with whatever else the item draws. Every part of a rig is drawn here; the CPU only samples clips and
   works out where bent parts were drawn when an editor asks. A shaded part (its node
   names a common shader) is posed here as well: `shade.slang`'s `placeShaded` (a thread a triangle) writes its
   triangles, onto the item with their texture spots and rest frames, into `xanaduPlacedCorners`, and its shader's copy

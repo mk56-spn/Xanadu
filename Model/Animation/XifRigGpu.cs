@@ -24,8 +24,8 @@ internal sealed class XifRigGpu
 
     private readonly List<GpuRigBone> _bones = [];
     private readonly List<GpuRigPart> _parts = [];
-    private readonly List<GpuRigJoint> _joints = [];
-    private readonly List<GpuRigJoint> _partPoses = [];
+    /// <summary>Joints and parts of every rig drawn this frame: the GPU works their poses out (sample.slang).</summary>
+    private int _jointCount, _partCount;
     private readonly List<GpuRigInstance> _instances = [];
     private readonly List<GpuRigSpan> _spans = [];
     private readonly List<GpuRigSpan> _shaded = [], _masked = [];
@@ -35,6 +35,7 @@ internal sealed class XifRigGpu
     private readonly XifRigChains _chains = new();
     private readonly XifRigCloths _cloths = new();
     private readonly XifRigBridges _bridges = new();
+    private readonly XifRigPoses _poses = new();
     private long _frame = -1;
 
     /// <summary>The rig's copies (triangles) handed out this frame: the next range starts here.</summary>
@@ -50,7 +51,11 @@ internal sealed class XifRigGpu
         new(StackPath, instance: $"rig#{System.Threading.Interlocked.Increment(ref _nextId)}");
 
     /// <summary>Drops every part's triangles kept, after art was edited in place.</summary>
-    public void Forget() => _corners.Forget();
+    public void Forget()
+    {
+        _corners.Forget();
+        _poses.Forget();
+    }
 
     /// <summary>The rig instance being drawn: the one <see cref="Begin"/> added last.</summary>
     private int _instance;
@@ -61,8 +66,8 @@ internal sealed class XifRigGpu
     /// <summary>Where the triangles of each bridged part drawn in this rig sit in <c>bridgeCorners</c>, by part.</summary>
     private readonly Dictionary<int, (int First, int Triangles)> _shownBridges = [];
 
-    /// <summary>Adds one rig drawn this frame, posed by <paramref name="pose"/> and placed by <paramref name="placement"/>; the parts that follow are its.</summary>
-    public void Begin(RigPackage package, RigPose pose, Transform2D placement, XifTint tint)
+    /// <summary>Adds one rig drawn this frame, posed as <paramref name="play"/> says and placed by <paramref name="placement"/>; the parts that follow are its.</summary>
+    public void Begin(RigPackage package, RigPlay play, Transform2D placement, XifTint tint)
     {
         _shown.Clear();
         _shownBridges.Clear();
@@ -72,8 +77,7 @@ internal sealed class XifRigGpu
             _frame = frame;
             _bones.Clear();
             _parts.Clear();
-            _joints.Clear();
-            _partPoses.Clear();
+            (_jointCount, _partCount) = (0, 0);
             _instances.Clear();
             _spans.Clear();
             _shaded.Clear();
@@ -84,27 +88,30 @@ internal sealed class XifRigGpu
             _chains.Clear();
             _cloths.Clear();
             _bridges.Clear();
+            _poses.Clear();
             _copies = 0;
         }
 
-        int firstJoint = _joints.Count, firstPart = _partPoses.Count;
+        int firstJoint = _jointCount, firstPart = _partCount;
+        _jointCount += package.Skeleton.Bones.Count;
+        _partCount += package.Attachments.Count;
         List<RigBone> skeleton = package.Skeleton.Bones;
         for (int b = 0; b < skeleton.Count; b++)
         {
             _bones.Add(new GpuRigBone(skeleton[b].Parent, skeleton.FindIndex(candidate => candidate.Parent == b)));
-            _joints.Add(GpuRigJoint.Of(b < pose.Bones.Length ? pose.Bones[b] : RigTransform.Identity));
             _restBones.Add(GpuRigPlace.Identity);
         }
         for (int p = 0; p < package.Attachments.Count; p++)
         {
             RigAttachment part = package.Attachments[p];
             _parts.Add(new GpuRigPart(RigRig.FindBone(package, part.BoneId), package.AttachmentParents[p]));
-            _partPoses.Add(GpuRigJoint.Of(p < pose.Attachments.Length ? pose.Attachments[p] : RigTransform.From(part.Transform)));
             _restParts.Add(GpuRigPlace.Identity);
         }
 
+        (uint firstOp, uint ops) = _poses.Add(package, play);
         _instances.Add(new GpuRigInstance
         {
+            FirstOp = firstOp, Ops = ops,
             FirstJoint = (uint)firstJoint, FirstPart = (uint)firstPart,
             BoneCount = (uint)skeleton.Count, PartCount = (uint)package.Attachments.Count,
             PlaceX = placement.X, PlaceY = placement.Y, PlaceAt = placement.Origin,
@@ -331,16 +338,15 @@ internal sealed class XifRigGpu
         HostLists lists = Material.Lists;
         XifRigCorners.Send(lists, "bones", _bones);
         XifRigCorners.Send(lists, "parts", _parts);
-        XifRigCorners.Send(lists, "joints", _joints);
-        XifRigCorners.Send(lists, "partPoses", _partPoses);
         XifRigCorners.Send(lists, "instances", _instances);
         XifRigCorners.Send(lists, "spans", _spans);
         XifRigCorners.Send(lists, "shadedSpans", _shaded);
         XifRigCorners.Send(lists, "maskedSpans", _masked);
         XifRigCorners.Send(lists, "restBones", _restBones);
         XifRigCorners.Send(lists, "restParts", _restParts);
-        lists.Size("boneWorld", Math.Max(1, _joints.Count));
-        lists.Size("partWorld", Math.Max(1, _partPoses.Count));
+        lists.Size("boneWorld", Math.Max(1, _jointCount));
+        lists.Size("partWorld", Math.Max(1, _partCount));
+        _poses.Send(Material, _jointCount, _partCount);
         _corners.Send(lists);
         _chains.Send(Material);
         _cloths.Send(Material);
