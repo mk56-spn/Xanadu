@@ -107,15 +107,16 @@ public sealed partial class XifDrawer
     /// layer and how see-through, or hides it), every chain along
     /// <paramref name="chains"/>' points and every cloth through
     /// <paramref name="cloths"/>', back to front by layer. <paramref name="placement"/>
-    /// maps rig space to the target.
+    /// maps rig space to the target. The rig stack poses the parts on the GPU; <paramref name="bones"/> and
+    /// <paramref name="attachments"/> (rig space, worked out here when not given) are for what is still drawn here.
     /// </summary>
     public void DrawRig(
         IRectCanvas canvas,
         Handle target,
         RigPackage package,
         RigPose pose,
-        Transform2D[] bones,
-        Transform2D[] attachments,
+        Transform2D[]? bones,
+        Transform2D[]? attachments,
         RigChainSimulation? chains,
         RigClothSimulation? cloths,
         Transform2D placement,
@@ -127,7 +128,8 @@ public sealed partial class XifDrawer
         _runs.Clear();
         _drawnMeshes.Clear();
         _gpu.Begin(package, pose, placement, tint);
-        CollectParts(package, pose, bones, attachments, placement, unit, tint, parts, time);
+        var world = new RigWorld(package, pose, bones, attachments);
+        CollectParts(package, pose, world, placement, unit, tint, parts, time);
         if (parts.Only >= 0)
         {
             // One part alone, as an editor holding it draws it over everything else.
@@ -135,20 +137,20 @@ public sealed partial class XifDrawer
             return;
         }
         if (chains is not null)
-            CollectChains(package, pose, bones, chains, placement, unit, tint, time);
+            CollectChains(package, pose, world, chains, placement, unit, tint, time);
         if (cloths is not null)
-            CollectCloths(package, pose, bones, cloths, placement, unit, tint, time);
+            CollectCloths(package, pose, world, cloths, placement, unit, tint, time);
         _runs.Flush(canvas, target, _gpu, parts.FlatSilhouette);
     }
 
-    private void CollectParts(RigPackage package, RigPose pose, Transform2D[] bones, Transform2D[] attachments,
-        Transform2D placement, float unit, XifTint tint, PartFilter filter, float time)
+    private void CollectParts(RigPackage package, RigPose pose, RigWorld world, Transform2D placement, float unit, XifTint tint,
+        PartFilter filter, float time)
     {
         Transform2D[]? restBones = null;
         Transform2D[]? restAttachments = null;
         HashSet<int>? maskTargets = XifDrawerBridge.FindMaskTargets(package);
         Dictionary<int, XifDrawerBridge.MaskShape>? masks = maskTargets is not null ? [] : null;
-        for (int i = 0; i < package.Attachments.Count && i < attachments.Length; i++)
+        for (int i = 0; i < package.Attachments.Count; i++)
         {
             if (i == filter.Skip || (filter.Only >= 0 && i != filter.Only))
                 continue;
@@ -163,8 +165,19 @@ public sealed partial class XifDrawer
                 continue;
 
             int art = state.Art >= 0 && state.Art < part.ArtCount ? state.Art : 0;
-            if (!XifDrawerBridge.TryResolvePart(package, i, part, part.Art(art), bones, attachments[i], placement, MeshOf,
-                    maskTargets, masks, out XifGeometry geometry, out ArtMesh mesh, out Transform2D toScreen))
+            int at = i;
+            XifGeometry geometry = part.Art(art);
+            ArtMesh mesh = MeshOf(geometry);
+            Transform2D toScreen = default;
+            if (OnGpu(part))
+            {
+                if (mesh.Triangles.Length == 0)
+                    continue;
+                if (masks is not null && maskTargets!.Contains(i))
+                    masks[i] = new XifDrawerBridge.MaskShape(geometry, () => placement * world.Attachments[at]);
+            }
+            else if (!XifDrawerBridge.TryResolvePart(package, i, part, geometry, world.Bones, world.Attachments[i], placement, MeshOf,
+                    maskTargets, masks, out geometry, out mesh, out toScreen))
                 continue;
 
             var partTint = tint with { Modulate = tint.Modulate * part.SelfModulate * new Color(1f, 1f, 1f, alpha) };
@@ -189,8 +202,9 @@ public sealed partial class XifDrawer
                 }
                 if (Weighed(package, part, skin, geometry, mesh, restBones, restAttachments[i]) is { } weighed)
                 {
-                    (Transform2D[] restB, Transform2D restA, Transform2D placed) = (restBones, restAttachments[i], attachments[i]);
-                    var later = new Lazy<(Vector2[], int[])>(() => (Bent(weighed, package, pose, bones, placed, restB, restA, placement), weighed.Triangles));
+                    (Transform2D[] restB, Transform2D restA) = (restBones, restAttachments[i]);
+                    var later = new Lazy<(Vector2[], int[])>(() =>
+                        (Bent(weighed, package, pose, world.Bones, world.Attachments[at], restB, restA, placement), weighed.Triangles));
                     _drawnMeshes[i] = later;
                     if (OnGpu(part) && _gpu.Skin(i, weighed.Influences, weighed.Weights!, weighed.RestPoints, weighed.Triangles, weighed.Colors, own) is { } bentOnGpu)
                     {
@@ -212,13 +226,13 @@ public sealed partial class XifDrawer
             }
             if (_runs.Count > start)
             {
-                XifRigContext context = XifRigContext.OfAttachment(package, pose, bones, attachments, i, time: time);
+                XifRigContext context = XifRigContext.OfAttachment(package, pose, world.Bones, world.Attachments, i, time: time);
                 _runs.Add(_runs.Of(part.Node, layer, AnimatorDrawOrder.Attachment(i), start, 0u, unit, mesh.Bounds, context));
             }
         }
     }
 
-    private void CollectChains(RigPackage package, RigPose pose, Transform2D[] bones, RigChainSimulation simulation,
+    private void CollectChains(RigPackage package, RigPose pose, RigWorld world, RigChainSimulation simulation,
         Transform2D placement, float unit, XifTint tint, float time)
     {
         for (int c = 0; c < package.Chains.Count; c++)
@@ -249,12 +263,12 @@ public sealed partial class XifDrawer
                     Vector2 uv = (dense.Points[index] - dense.Bounds.Position) / size;
                     _runs.Push(placement * RigChainArt.OnSheet(strip, uvs, uv), tint.Apply(dense.Colors[index]), uv);
                 }
-                XifRigContext context = XifRigContext.OfBone(package, pose, bones, chain.BoneId, time);
+                XifRigContext context = XifRigContext.OfBone(package, pose, world.Bones, chain.BoneId, time);
                 _runs.Add(_runs.Of(chain.Node, layer, AnimatorDrawOrder.Chain(c, 0), start, 0u, unit, context: context));
                 continue;
             }
 
-            XifRigContext pieceContext = XifRigContext.OfBone(package, pose, bones, chain.BoneId, time);
+            XifRigContext pieceContext = XifRigContext.OfBone(package, pose, world.Bones, chain.BoneId, time);
             ArtMesh centred = CentredOf(geometry);
             for (int s = 0; s < segments; s++)
             {
@@ -267,7 +281,7 @@ public sealed partial class XifDrawer
         }
     }
 
-    private void CollectCloths(RigPackage package, RigPose pose, Transform2D[] bones, RigClothSimulation simulation,
+    private void CollectCloths(RigPackage package, RigPose pose, RigWorld world, RigClothSimulation simulation,
         Transform2D placement, float unit, XifTint tint, float time)
     {
         for (int c = 0; c < package.Cloths.Count; c++)
@@ -289,7 +303,7 @@ public sealed partial class XifDrawer
                 _runs.Push(placement * RigClothArt.On(points, cloth.Columns, cut.Cells[index], cut.InCell[index]),
                     tint.Apply(cut.Colors[index]), new Vector2(Math.Clamp(uv.X, 0f, AcrossTop), uv.Y));
             }
-            XifRigContext context = XifRigContext.OfBone(package, pose, bones, "", time);
+            XifRigContext context = XifRigContext.OfBone(package, pose, world.Bones, "", time);
             _runs.Add(_runs.Of(cloth.Node, DrawOrder.ClampLayer(cloth.ZOrder), AnimatorDrawOrder.Cloth(c), start, 0u, unit, cut.Bounds, context));
         }
     }

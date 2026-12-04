@@ -17,14 +17,14 @@ internal static class XifDrawerBridge
     /// A part others clip to, as it was drawn: its silhouette is worked out on the CPU only when a part drawn here
     /// clips to it (the rig stack clips on the GPU, from the part's own triangles).
     /// </summary>
-    public sealed class MaskShape(XifGeometry geometry, Transform2D toScreen)
+    public sealed class MaskShape(XifGeometry geometry, Func<Transform2D> toScreen)
     {
         private List<Vector2>? _silhouette;
 
         public List<Vector2> Silhouette()
         {
             if (_silhouette is null)
-                XifClipMasking.ExtractSilhouette(geometry, toScreen, _silhouette = []);
+                XifClipMasking.ExtractSilhouette(geometry, toScreen(), _silhouette = []);
             return _silhouette;
         }
     }
@@ -96,7 +96,10 @@ internal static class XifDrawerBridge
         }
 
         if (maskTargets is not null && maskTargets.Contains(index) && masks is not null)
-            masks[index] = new MaskShape(geometry, toScreen);
+        {
+            Transform2D placed = toScreen;
+            masks[index] = new MaskShape(geometry, () => placed);
+        }
         return true;
     }
 

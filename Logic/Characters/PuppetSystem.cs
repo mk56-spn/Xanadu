@@ -52,13 +52,10 @@ public sealed class PuppetSystem : QuerySystem<CurveBody, PlayfieldMode>
             else if (body.Velocity.X > 1f && left)
                 CommandBuffer.RemoveTag<FacingLeft>(entity.Id);
 
-            Transform2D[] bones = RigRig.WorldBones(package, _runtime.Pose);
             var puppet = new Puppet
             {
                 Package = package,
                 Pose = _runtime.Pose,
-                Bones = bones,
-                Parts = RigRig.WorldAttachments(package, _runtime.Pose, bones),
                 Clip = clip,
             };
             // Added once, after the loop; from then on written in place.
