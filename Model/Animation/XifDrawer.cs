@@ -200,11 +200,8 @@ public sealed partial class XifDrawer
             // Where it was bent, worked out here only when an editor asks.
             _drawnMeshes[i] = new Lazy<(Vector2[], int[])>(() =>
                 (Bent(weighed, package, pose, world.Bones, world.Attachments[at], restB, restA, placement), weighed.Triangles));
-            if (_gpu.Skin(i, weighed.Influences, weighed.Weights!, weighed.RestPoints, weighed.Local, weighed.Triangles, weighed.Colors, own)
-                is { } bent)
-            {
+            if (SkinOnGpu(i, weighed, part.Mesh.Blend, own) is { } bent)
                 _runs.Add(GpuRun(bent));
-            }
         }
     }
 

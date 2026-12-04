@@ -6,11 +6,13 @@
 // foreshortened by depth as RigRig does. The draw (draw.slang) places each part's triangles by its part's place.
 import xanadu;
 
-/// A bone in the skeleton: its parent and its first child, -1 for none. Parents come before their children.
+/// A bone in the skeleton: its parent and its first child, -1 for none, and where it ends in its own space when it has
+/// no child (RigBone.Tip). Parents come before their children.
 struct RigBone
 {
     int parent;
     int child;
+    float2 tip;
 };
 
 /// One joint's (or part's) local pose, as RigTransform keeps it: where it sits on its parent, its turn, its scale,

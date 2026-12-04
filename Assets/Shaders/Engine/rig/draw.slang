@@ -184,6 +184,7 @@ float4 rigLook(ItemInput i)
 
 void graph()
 {
+    weigh();
     pose();
     swing();
     flutter();

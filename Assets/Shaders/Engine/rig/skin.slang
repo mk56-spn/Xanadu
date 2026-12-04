@@ -1,6 +1,6 @@
 // Bent parts (RigMesh): each point of a part's skin follows the bones it is weighted to, as they moved from rest
-// (RigSkinDeform, on the GPU). The weights come from the rest pose and are kept while it holds; the bend is worked out
-// here every frame, per corner, from the bones `pose` placed.
+// (RigSkinDeform, on the GPU). The weights come from the rest pose (weigh.slang for a grid, the host for a stored skin)
+// and are kept while it holds; the bend is worked out here every frame, per corner, from the bones `pose` placed.
 import xanadu;
 
 /// A skin point at rest, in rig space, and its weights: `count` of `influences` from `first`.
@@ -12,17 +12,21 @@ struct RigSkinPoint
 };
 
 /// One bone a skin point follows and how much: the part's own bone carries it as the part itself is posed
-/// (`attachment` 1), so keys on the part still move it.
+/// (`attachment` 1), so keys on the part still move it. A grid skin's weight is worked out here (`weighed` 1: read
+/// from `skinShares`, weigh.slang); a stored skin's comes from the host.
 struct RigInfluence
 {
     uint bone;
     uint attachment;
     float weight;
-    float pad;
+    uint weighed;
 };
 
 [Host] List<RigSkinPoint> skinPoints;
 [Host] List<RigInfluence> influences;
+/// Each influence's weight where the GPU works it out (weigh.slang), at the influence's own place; read back to outline
+/// a bent part.
+[Reported] List<float> skinShares;
 /// Each instance's bones and parts at rest, in rig space, at their joints' and parts' places.
 [Host] List<RigPlace> restBones;
 [Host] List<RigPlace> restParts;
@@ -58,6 +62,10 @@ float2 bent(RigInstance inst, uint part, uint point)
     for (uint k = 0; k < p.count; k++)
     {
         RigInfluence f = influences[p.first + k];
+        float w = f.weighed != 0 ? skinShares[p.first + k] : f.weight;
+        // A bone the point doesn't follow neither picks the turns' side nor makes the move a plain one.
+        if (w <= 0.0)
+            continue;
         RigPlace restBone = restBones[inst.firstJoint + f.bone];
         RigPlace squash = restBone.then(foreshorten(inst.firstJoint, int(f.bone))).then(inverse(restBone));
         RigPlace move = f.attachment != 0
@@ -65,12 +73,11 @@ float2 bent(RigInstance inst, uint part, uint point)
             : boneWorld[inst.firstJoint + f.bone].then(foreshorten(inst.firstJoint, int(f.bone))).then(inverse(restBone));
         RigPlace turn = move.then(inverse(squash));
         rigid = rigid && isTurn(turn);
-        linear += move.apply(p.rest) * f.weight;
-        squashed += squash.apply(p.rest) * f.weight;
+        linear += move.apply(p.rest) * w;
+        squashed += squash.apply(p.rest) * w;
 
         float s, c;
         sincos(atan2(turn.x.y, turn.x.x) / 2.0, s, c);
-        float w = f.weight;
         if (first)
         {
             firstC = c;

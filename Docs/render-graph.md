@@ -721,11 +721,17 @@ Every GPU path runs through `GraphRunner` + `ImageDraws` + `ComputeNodes`:
   (`RigPlayChoices`). `pose` (a thread an instance) then walks the skeleton into rig space, foreshortened by depth, and carries every part onto its bone.
   `rigDraw` draws each part's triangles, kept once in the art's own space, as copies; a part clipped to another
   (`XifClipMask`) keeps the pixels inside that part's triangles, curves included. A bent part (`RigMesh`) keeps its
-  skin points at rest with their weights (worked out on the CPU from the rest pose, kept while it holds), and
-  `skin.slang` bends each corner into the pose as `RigSkinDeform` does (dual-quaternion turns, squash by depth). The
+  skin points at rest with their weights, and `skin.slang` bends each corner into the pose as `RigSkinDeform` does
+  (dual-quaternion turns, squash by depth). A stored skin brings its weights; a grid's are worked out here
+  (`weigh.slang`, a workgroup a grid, host side `XifRigCorners.Grid`): each point's distance from each bone through
+  the grid's covered cells, relaxed in groupshared memory until it settles, then shared out over the bones within the
+  blend width, into `skinShares`. It runs when the host's stamp for the grid is new (a new grid, or its rest, bones or
+  blend moved; a rebuilt material's zeroed stamps count as new too) and stops at once otherwise. `skinShares` is
+  `[Reported]`, so an editor's outline of a bent part bends on the CPU with the GPU's weights. The
   drawer hands its parts over in layer order as spans and draws them as ranges (`IRectCanvas.DrawGraph`), so they
-  interleave with whatever else the item draws. Every part of a rig is drawn here; the CPU only samples clips and
-  works out where bent parts were drawn when an editor asks. A shaded part (its node
+  interleave with whatever else the item draws. Every part of a rig is drawn here; the CPU only samples clips' part
+  states, walks the rest pose (bent parts' rest points and the key their weights hold for) and works out where bent
+  parts were drawn when an editor asks. A shaded part (its node
   names a common shader) is posed here as well: `shade.slang`'s `placeShaded` (a thread a triangle) writes its
   triangles, onto the item with their texture spots and rest frames, into `xanaduPlacedCorners`, and its shader's copy
   graph draws them (`IRectCanvas.DrawPlaced`), a bridged one's texture spots across the box its bridge made this

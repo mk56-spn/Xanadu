@@ -5,7 +5,7 @@ namespace Xanadu.Model.Animation;
 // The rig stack's GPU types as the host sends them (Assets/Shaders/Engine/rig), laid out as the shaders read them.
 
 [StructLayout(LayoutKind.Sequential)]
-internal readonly record struct GpuRigBone(int Parent, int Child);
+internal readonly record struct GpuRigBone(int Parent, int Child, Vector2 Tip);
 
 [StructLayout(LayoutKind.Sequential)]
 internal readonly record struct GpuRigPart(int Bone, int Parent);
@@ -70,4 +70,23 @@ internal readonly record struct GpuRigPlace(Vector2 X, Vector2 Y, Vector2 At)
 internal readonly record struct GpuRigSkinPoint(Vector2 Rest, uint First, uint Count);
 
 [StructLayout(LayoutKind.Sequential)]
-internal readonly record struct GpuRigInfluence(uint Bone, uint Attachment, float Weight, float Pad);
+internal readonly record struct GpuRigInfluence(uint Bone, uint Attachment, float Weight, uint Weighed);
+
+/// <summary><c>SkinWeigh</c> (weigh.slang): a grid skin to weigh at an instance's rest, when its stamp is new.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct GpuSkinWeigh
+{
+    public uint FirstPoint, Columns, Rows, FirstCell;
+    public uint FirstInfluence, Bones, Instance, Stamp;
+    public float Blend;
+    public uint Slot;
+    private readonly uint _pad0, _pad1;
+}
+
+/// <summary>
+/// One part a rig draws on the GPU: which, from which kept triangles, tinted how, and clipped to which part's
+/// triangles; or a chain's art, on segment <see cref="Segment"/> of chain run <see cref="Chain"/>.
+/// </summary>
+internal readonly record struct RigGpuPart(int Instance, int Part, int FirstCorner, int Triangles, Color Modulate,
+    int MaskPart, int MaskCorner, int MaskTriangles, int Chain = -1, int Segment = 0, uint Look = 0, float Size = 0f,
+    bool MaskBridged = false, int Bone = -1);

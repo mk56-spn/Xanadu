@@ -35,8 +35,9 @@ public sealed partial class XifDrawer
     }
 
     /// <summary>
-    /// The part's mesh and its weights, worked out from the rest pose and kept while it holds; null when no bone
-    /// reaches it. Bending it into the pose is <see cref="Bent"/>'s, or the rig stack's on the GPU.
+    /// The part's mesh at rest, kept while the rest pose holds; null when no bone reaches it. A stored skin brings its
+    /// weights; a grid's are worked out on the GPU from the rest (weigh.slang), again whenever <see cref="MeshCache.Key"/>
+    /// changes. Bending it into the pose is the rig stack's, or <see cref="Bent"/>'s when an editor asks.
     /// </summary>
     private MeshCache? Weighed(RigPackage package, RigAttachment part, RigMesh mesh, XifGeometry geometry,
         ArtMesh art, Transform2D[] restBones, Transform2D restAttachment)
@@ -83,18 +84,15 @@ public sealed partial class XifDrawer
                 _bent.AddOrUpdate(geometry, cache);
             }
 
-            // Weights depend only on the rest pose, so they are worked out again
-            // only when it, the bones or the blend change, not every frame.
+            // Weights depend only on the rest pose, so the GPU works them out again
+            // only when it, the bones or the blend change: a new key.
             var key = new WeightKey(restAttachment, mesh.Blend, influences.ConvertAll(bone => (bone, restBones[bone])));
-            if (cache.Weights is null || cache.Key is null || !cache.Key.Matches(key))
+            if (cache.Key is null || !cache.Key.Matches(key))
             {
                 var restPoints = new Vector2[cache.Local.Length];
                 for (int i = 0; i < restPoints.Length; i++)
                     restPoints[i] = restAttachment * cache.Local[i];
                 cache.RestPoints = restPoints;
-                cache.Weights = cache.Covered is { } coveredCells
-                    ? RigSkinWeights.Weights(package, influences, restPoints, restBones, mesh.Blend, cache.Columns, cache.Rows, coveredCells)
-                    : RigSkinWeights.Weights(package, influences, restPoints, restBones, mesh.Blend);
                 cache.Key = key;
             }
         }
@@ -102,15 +100,28 @@ public sealed partial class XifDrawer
         return cache;
     }
 
-    /// <summary>A weighed mesh's points bent into the pose by its bones, in target space.</summary>
-    private static Vector2[] Bent(MeshCache cache, RigPackage package, RigPose pose, Transform2D[] bones, Transform2D placed,
+    /// <summary>
+    /// A bent part on the GPU: a stored skin with its weights, or a grid the GPU weighs (kept for <paramref name="cache"/>).
+    /// </summary>
+    private RigGpuPart? SkinOnGpu(int part, MeshCache cache, float blend, Color modulate) => cache.Weights is { } weights
+        ? _gpu.Skin(part, cache.Influences, weights, cache.RestPoints, cache.Local, cache.Triangles, cache.Colors, modulate)
+        : _gpu.Grid(part, cache, cache.Key!, new RigGrid(cache.Influences, cache.RestPoints, cache.Local, cache.Triangles,
+            cache.Colors, cache.Columns, cache.Rows, cache.Covered!, blend), modulate);
+
+    /// <summary>
+    /// A weighed mesh's points bent into the pose by its bones, in target space; none before the GPU has reported a
+    /// grid's weights.
+    /// </summary>
+    private Vector2[] Bent(MeshCache cache, RigPackage package, RigPose pose, Transform2D[] bones, Transform2D placed,
         Transform2D[] restBones, Transform2D restAttachment, Transform2D placement)
     {
+        if ((cache.Weights ?? _gpu.Weights(cache)) is not { } weights || weights.Length != cache.RestPoints.Length)
+            return [];
         var squash = new Transform2D[bones.Length];
         for (int i = 0; i < squash.Length; i++)
             squash[i] = RigRig.Foreshorten(package, pose, i);
 
-        Vector2[] bent = RigSkinDeform.Deform(cache.Influences, cache.Weights!, cache.RestPoints, restBones, bones,
+        Vector2[] bent = RigSkinDeform.Deform(cache.Influences, weights, cache.RestPoints, restBones, bones,
             restAttachment, placed, squash);
         for (int i = 0; i < bent.Length; i++)
             bent[i] = placement * bent[i];
@@ -135,6 +146,7 @@ public sealed partial class XifDrawer
 
         public Vector2[] RestPoints { get; set; } = [];
 
+        /// <summary>A stored skin's weights; null for a grid, which the GPU weighs.</summary>
         public float[][]? Weights { get; set; }
 
         public WeightKey? Key { get; set; }

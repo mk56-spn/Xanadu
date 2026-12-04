@@ -34,6 +34,9 @@ internal sealed class XifRigGpu
     private readonly List<GpuRigSpan> _shaded = [], _masked = [];
     private readonly List<GpuRigPlace> _restBones = [];
     private readonly List<GpuRigPlace> _restParts = [];
+    /// <summary>This frame's grid skins, each once, for the GPU to weigh when its stamp is new (weigh.slang).</summary>
+    private readonly List<GpuSkinWeigh> _weighs = [];
+    private readonly HashSet<RigGridKept> _weighed = [];
     private readonly XifRigCorners _corners = new();
     private readonly XifRigChains _chains = new();
     private readonly XifRigCloths _cloths = new();
@@ -88,6 +91,8 @@ internal sealed class XifRigGpu
             (_shadedTriangles, _maskedTriangles) = (0, 0);
             _restBones.Clear();
             _restParts.Clear();
+            _weighs.Clear();
+            _weighed.Clear();
             _chains.Clear();
             _cloths.Clear();
             _bridges.Clear();
@@ -101,7 +106,7 @@ internal sealed class XifRigGpu
         List<RigBone> skeleton = package.Skeleton.Bones;
         for (int b = 0; b < skeleton.Count; b++)
         {
-            _bones.Add(new GpuRigBone(skeleton[b].Parent, skeleton.FindIndex(candidate => candidate.Parent == b)));
+            _bones.Add(new GpuRigBone(skeleton[b].Parent, skeleton.FindIndex(candidate => candidate.Parent == b), skeleton[b].Tip));
             _restBones.Add(GpuRigPlace.Identity);
         }
         for (int p = 0; p < package.Attachments.Count; p++)
@@ -147,6 +152,23 @@ internal sealed class XifRigGpu
         RigKept kept = _corners.Skin(bones, weights, restPoints, local, triangles, colours);
         return new RigGpuPart(_instance, part, kept.First, kept.Triangles, modulate, -1, 0, 0);
     }
+
+    /// <summary>
+    /// Part <paramref name="part"/> of the rig being drawn as a bent grid, kept for <paramref name="owner"/> and weighed
+    /// on the GPU at this rig's rest, again whenever <paramref name="rest"/> is not the rest it was weighed for.
+    /// </summary>
+    public RigGpuPart? Grid(int part, object owner, object rest, RigGrid grid, Color modulate)
+    {
+        if (grid.Triangles.Length < 3)
+            return null;
+        RigGridKept kept = _corners.Grid(owner, rest, grid);
+        if (_weighed.Add(kept))
+            _weighs.Add(kept.Weigh(_instance));
+        return new RigGpuPart(_instance, part, kept.Corners.First, kept.Corners.Triangles, modulate, -1, 0, 0);
+    }
+
+    /// <summary>The weights the GPU last reported for the grid kept for <paramref name="owner"/>; null before it has.</summary>
+    public float[][]? Weights(object owner) => _corners.GridOf(owner)?.Weights(Material.Reports);
 
     /// <summary>
     /// Segment <paramref name="segment"/> of chain <paramref name="chain"/> in the rig being drawn, swung by
@@ -354,6 +376,7 @@ internal sealed class XifRigGpu
         XifRigCorners.Send(lists, "maskedSpans", _masked);
         XifRigCorners.Send(lists, "restBones", _restBones);
         XifRigCorners.Send(lists, "restParts", _restParts);
+        XifRigCorners.Send(lists, "skinWeighs", _weighs);
         lists.Size("boneWorld", Math.Max(1, _jointCount));
         lists.Size("partWorld", Math.Max(1, _partCount));
         _poses.Send(Material, _jointCount, _partCount);
@@ -362,19 +385,11 @@ internal sealed class XifRigGpu
         _cloths.Send(Material);
         _bridges.Send(Material);
         Material.Set("instanceCount", _instances.Count);
+        Material.Set("weighCount", _weighs.Count);
         Material.Set("spanCount", _spans.Count);
         Material.Set("shadedSpanCount", _shaded.Count);
         Material.Set("shadedTriangles", _shadedTriangles);
         Material.Set("maskedSpanCount", _masked.Count);
         Material.Set("maskedTriangles", _maskedTriangles);
     }
-
 }
-
-/// <summary>
-/// One part a rig draws on the GPU: which, from which kept triangles, tinted how, and clipped to which part's
-/// triangles; or a chain's art, on segment <see cref="Segment"/> of chain run <see cref="Chain"/>.
-/// </summary>
-internal readonly record struct RigGpuPart(int Instance, int Part, int FirstCorner, int Triangles, Color Modulate,
-    int MaskPart, int MaskCorner, int MaskTriangles, int Chain = -1, int Segment = 0, uint Look = 0, float Size = 0f,
-    bool MaskBridged = false, int Bone = -1);

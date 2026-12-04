@@ -227,6 +227,7 @@ internal sealed class AnimatorTool : HostApp
         if (_launch.Dress is { } dress) { SelectBone(dress); _session.EmitSignal(new AddCloth()); }
         if (_launch.EditXif is { } xif) EditXifOn(xif);
         if (_launch.Part is { } part) _session.EmitSignal(new SelectPart(part));
+        if (_launch.Bend) _session.EmitSignal(new ToggleMesh());
         if (_launch.Paint is { } paint)
         {
             _session.EmitSignal(new PaintWeights());
@@ -249,8 +250,7 @@ internal sealed class AnimatorTool : HostApp
     /// <summary>A bone's index in the loaded rig, by the name it was given on the command line; -1 if there is none.</summary>
     private int Bone(string name) => RigRig.FindBone(_session.GetComponent<AnimatorDocument>().Package, name);
 
-    private void SelectBone(string name) =>
-        _session.EmitSignal(new SelectBone(Bone(name)));
+    private void SelectBone(string name) => _session.EmitSignal(new SelectBone(Bone(name)));
 
     private const int PerfStart = 30;
     private const int PerfFrames = 300;

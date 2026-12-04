@@ -18,7 +18,7 @@ namespace Xanadu.Tools.Animator;
 /// <c>--streak=bone</c>, <c>--sparks=bone</c> hang a streak or particle stream off that bone;
 /// <c>--dress=bone</c> add a dress hanging from that bone, selected;
 /// <c>--edit-xif=item</c> or <c>item@base.slang+layer.slang</c> open the XIF editor on a part or cloth (empty: the first part with art);
-/// <c>--part=index</c>, <c>--cloth=index</c> select that part or cloth;
+/// <c>--part=index</c>, <c>--cloth=index</c> select that part or cloth; <c>--bend</c> bend the selected part by its bones;
 /// <c>--paint=bone</c> paint the selected part's weights for that bone;
 /// <c>--paths=bone,bone</c> (or <c>bone,bone@clip</c>) motion paths on, those bones selected;
 /// <c>--plant=bone,bone</c> plant those bones; <c>--orbit=bone,bone</c> send them round an ellipse;
@@ -74,6 +74,7 @@ internal sealed class AnimatorLaunch
     public bool Preview { get; private set; }
     public bool Framed { get; private set; }
     public bool Silhouette { get; private set; }
+    public bool Bend { get; private set; }
 
     public static AnimatorLaunch Read(string[] args)
     {
@@ -97,6 +98,7 @@ internal sealed class AnimatorLaunch
             case "--preview": Preview = true; return;
             case "--framed": Framed = true; return;
             case "--silhouette": Silhouette = true; return;
+            case "--bend": Bend = true; return;
         }
 
         int equals = argument.IndexOf('=');
