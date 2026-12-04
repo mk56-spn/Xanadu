@@ -21,7 +21,7 @@ internal static class TextEditorShortcuts
     public static readonly Key[] Watched =
     [
         .. Repeating, Key.Home, Key.End, Key.Escape, Key.F2, Key.F4, Key.F6, Key.F7, Key.Space,
-        Key.A, Key.B, Key.C, Key.D, Key.J, Key.L, Key.M, Key.S, Key.U, Key.V, Key.W, Key.X, Key.Y, Key.Z,
+        Key.A, Key.B, Key.C, Key.D, Key.H, Key.J, Key.L, Key.M, Key.N, Key.P, Key.S, Key.U, Key.V, Key.W, Key.X, Key.Y, Key.Z,
         Key.Slash, Key.KpDivide, Key.Minus, Key.Equal, Key.KpSubtract, Key.KpAdd, Key.Bracketleft, Key.Bracketright,
     ];
 
@@ -84,6 +84,9 @@ internal static class TextEditorShortcuts
         }
     }
 
+    /// <summary>The Ctrl+Alt letters the owner answers (hierarchies, refactors); the editor does nothing with them itself.</summary>
+    private static readonly Key[] OwnerChords = [Key.H, Key.M, Key.N, Key.V];
+
     /// <summary>Owner-only navigation keys (work in both editable and read-only editors).</summary>
     public static bool ForwardOwnerNavigation(Entity owner, TextBuffer buffer, HeldKeys keys, bool ctrl, bool shift, bool alt)
     {
@@ -102,6 +105,14 @@ internal static class TextEditorShortcuts
             took |= owner.Asks(new TextKey(buffer, Key.S, shift, ctrl, alt));
         if (alt && !shift && keys.Pressed.Contains(Key.F7))
             took |= owner.Asks(new TextKey(buffer, Key.F7, shift, ctrl, alt));
+        if (ctrl && !shift && !alt && keys.Pressed.Contains(Key.P))
+            took |= owner.Asks(new TextKey(buffer, Key.P, shift, ctrl, alt));
+        foreach (Key chord in OwnerChords)
+        {
+            if (ctrl && alt && !shift && keys.Pressed.Contains(chord))
+                took |= owner.Asks(new TextKey(buffer, chord, shift, ctrl, alt));
+        }
+
         return took;
     }
 

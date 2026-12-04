@@ -91,6 +91,9 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
     /// <summary>Lists every usage of the name at the caret in the Show Usages popup.</summary>
     public bool ShowUsages(TextBuffer buffer) { _rename.Stop(); popup.Dismiss(buffer); return Ide.ShowUsages?.Invoke(buffer) == true; }
 
+    /// <summary>Ends a rename and closes completion and Show Usages, before a list or refactor takes over.</summary>
+    public void Settle(TextBuffer buffer) { _rename.Stop(); popup.Dismiss(buffer); usages?.Dismiss(); }
+
     private readonly BraceIndent _indent = new();
 
     /// <summary>A step per brace open at the line's start, one fewer when it starts with the closing one.</summary>

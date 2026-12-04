@@ -20,7 +20,7 @@ internal sealed class HoverPopup(IRectCanvas canvas, Handle item, Rect2 bounds)
     private const float Row = 18;
     private const int TextSize = 13;
 
-    private static readonly Color Signature = new("#82aaff");
+    internal static readonly Color Signature = new("#82aaff");
 
     private readonly IRectCanvas _canvas = canvas;
     private readonly Handle _item = item;

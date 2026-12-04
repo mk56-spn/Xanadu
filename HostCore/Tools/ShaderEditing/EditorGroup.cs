@@ -30,6 +30,7 @@ internal sealed class EditorGroup : IDisposable
     private readonly CompletionPopup _popup;
     private readonly HoverPopup _hover;
     private readonly UsagesPopup _usages;
+    private readonly CodeAssists _assists;
     private readonly FindBar _find;
     private LibraryPlace? _goTo;
 
@@ -61,7 +62,10 @@ internal sealed class EditorGroup : IDisposable
             EntryColours = ShaderStack.Roles.SelectMany(role => ShaderStack.Entries(role).Select(name => (name, role)))
                 .ToDictionary(entry => entry.name, entry => StackFileLooks.Colour(entry.role)),
         };
-        CodeMenu.Attach(_editor, _host, Focus, session.FixAtCaret);
+        _assists = new CodeAssists(_host, _popup, _usages, new SignaturePopup(canvas, CanvasChildren.Child(parent), code) { Elsewhere = Others },
+            new CodeListPopup(canvas, CanvasChildren.Child(parent), code), new AssistParts(() => _editor.GetComponent<TextEditor>().History,
+                session.FixesAtCaret, () => (_session.FileTabs, Shown), Jump, said => _session.Toasts?.ShowStatus(said)));
+        CodeMenu.Attach(_editor, _host, _assists, Focus);
         Reset(first);
     }
 
@@ -95,6 +99,7 @@ internal sealed class EditorGroup : IDisposable
     public UiNode Code => _code;
     public Entity Editor => _editor;
     public SlangEditorHost Host => _host;
+    public CodeAssists Assists => _assists;
     public FindBar Find => _find;
     public TextEditorFrame Did => _editor.GetComponent<TextEditor>().Frame;
     public bool Focused => _editor.Tags.Has<TextEditorFocused>();
@@ -113,19 +118,11 @@ internal sealed class EditorGroup : IDisposable
     private bool SwitchTab(int delta)
     {
         List<Entity> tabs = _strip.Tabs;
-        if (tabs.Count <= 1)
-            return false;
-        Show(tabs[(tabs.IndexOf(OpenTab) + delta + tabs.Count) % tabs.Count]);
-        return true;
+        if (tabs.Count > 1) Show(tabs[(tabs.IndexOf(OpenTab) + delta + tabs.Count) % tabs.Count]);
+        return tabs.Count > 1;
     }
 
-    private bool CloseCurrentTab()
-    {
-        if (_strip.Tabs.Count <= 1)
-            return false;
-        Close(OpenTab);
-        return true;
-    }
+    private bool CloseCurrentTab() { if (_strip.Tabs.Count > 1) Close(OpenTab); return _strip.Tabs.Count > 1; }
 
     private bool GoElsewhere(TextBuffer buffer)
     {
@@ -134,11 +131,15 @@ internal sealed class EditorGroup : IDisposable
         _session.RecordJump(); _goTo = found; return true;
     }
 
-    private void JumpToUsage(UsageEntry entry)
+    private void JumpToUsage(UsageEntry entry) => Jump(new CodePlace(entry.Text, null, entry.Line, entry.Column));
+
+    /// <summary>Goes to a place picked from a list (a usage, a caller), recording where the caret was for Ctrl+Alt+Left.</summary>
+    private void Jump(CodePlace place)
     {
         _session.RecordJump();
-        if (entry.Text != Shown) OpenFile(entry.Text);
-        Place(entry.Line, entry.Column);
+        if (place.Path is { } path) { Open(new LibraryPlace(path, place.Line, place.Column)); return; }
+        if (place.Text != Shown) OpenFile(place.Text);
+        Place(place.Line, place.Column);
     }
 
     /// <summary>Shows a text: its tab if open here, else a new one beside the shown tab.</summary>
@@ -248,7 +249,7 @@ internal sealed class EditorGroup : IDisposable
     private void Leave()
     {
         ref TextEditor editor = ref _editor.GetComponent<TextEditor>();
-        _popup.Dismiss(editor.Buffer); _usages.Dismiss();
+        _popup.Dismiss(editor.Buffer); _usages.Dismiss(); _assists.Dismiss();
         OpenTab.GetComponent<FirstRow>().Value = editor.Layout.Scroll;
     }
 
@@ -330,11 +331,8 @@ internal sealed class EditorGroup : IDisposable
         CanvasServer.Current.SetVisible(_editor.GetComponent<TextEditor>().Item, !hidden);
     }
 
-    public void Follow()
-    {
-        Rect2 code = UiLayout.Box(_code.Entity);
-        _hover.Bounds = _popup.Bounds = _usages.Bounds = _strip.Code = code;
-    }
+    public void Follow() =>
+        _hover.Bounds = _popup.Bounds = _usages.Bounds = _assists.Signature.Bounds = _assists.List.Bounds = _strip.Code = UiLayout.Box(_code.Entity);
 
     /// <summary>After the UI's systems: answers its question (true while one is open), opens what was gone to, and takes its tab presses.</summary>
     public bool Answer(MoonWorks.Input.Inputs? inputs)
@@ -370,11 +368,12 @@ internal sealed class EditorGroup : IDisposable
         TextEditorFrame did = editor.Frame;
         _host.Problems = OnMain ? Texts.Problems(Main) : [];
         _host.ColourConversions = OnMain ? Main.GetComponent<TextProblems>().Conversions : [];
-        if (did.SteppedHistory) { _popup.Dismiss(buffer); _usages.Dismiss(); _host.StopRename(); }
+        if (did.SteppedHistory) { _popup.Dismiss(buffer); _usages.Dismiss(); _assists.Dismiss(); _host.StopRename(); }
         if (UsagesPopup.StartOpen && PreviewHandles.StartCaret is null) { UsagesPopup.StartOpen = false; _host.ShowUsages(buffer); }
         _usages.Follow(buffer);
         if (_host.IsRenaming && _popup.Open) _popup.Dismiss(buffer);
         else if (!_host.IsRenaming && !_usages.Open && library.Ready is { } offered) _popup.Follow(buffer, offered, edited: did.Edited && !did.SteppedHistory);
+        _assists.Follow(buffer, library.Ready, did.Edited && !did.SteppedHistory);
 
         PointerAt at = _code.Entity.GetComponent<PointerAt>();
         Vector2 mouse = at.In(UiLayout.Box(_code.Entity));
@@ -385,8 +384,9 @@ internal sealed class EditorGroup : IDisposable
     /// <summary>The popups and the strip; <paramref name="splits"/> while there is room for another view.</summary>
     public void Draw(bool splits)
     {
-        Rect2? caret = _editor.GetComponent<TextEditor>().Layout.CaretRect;
-        _hover.Draw(); _popup.Draw(caret); _usages.Draw(caret);
+        TextEditor editor = _editor.GetComponent<TextEditor>();
+        Rect2? caret = editor.Layout.CaretRect;
+        _hover.Draw(); _assists.Draw(caret, editor.Buffer); _popup.Draw(caret); _usages.Draw(caret);
         _strip.Draw(splits);
     }
 

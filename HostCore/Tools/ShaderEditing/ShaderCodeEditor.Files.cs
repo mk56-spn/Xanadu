@@ -337,17 +337,18 @@ internal sealed partial class ShaderCodeEditor
         Focus();
     }
 
-    /// <summary>The first fix of a problem (a suggestion too) on the caret's line of the open file; false when it has none.</summary>
-    public bool FixAtCaret()
+    /// <summary>The fixes of the problems (suggestions too) on the caret's line of the open file, each with what puts it in.</summary>
+    public List<(string Title, Func<bool> Apply)> FixesAtCaret()
     {
         TextBuffer buffer = Texts.Buffer(Main);
+        var fixes = new List<(string Title, Func<bool> Apply)>();
         foreach (SlangProblem problem in Focused.OnMain ? Texts.Problems(Main) : [])
         {
-            if (problem.Line == buffer.Line + 1 && Fixes.For(problem, buffer) is [var first, ..])
-                return Fixes.Apply(problem, first.Title, buffer, Texts.History(Main));
+            if (problem.Line == buffer.Line + 1)
+                fixes.AddRange(Fixes.For(problem, buffer).Select(fix => (fix.Title, (Func<bool>)(() => Fixes.Apply(problem, fix.Title, buffer, Texts.History(Main))))));
         }
 
-        return false;
+        return fixes;
     }
 
     /// <summary>The kinds of file to add, while up, and the files' looks for the explorer, following the files and their problems.</summary>

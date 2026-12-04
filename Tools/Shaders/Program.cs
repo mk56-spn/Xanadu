@@ -127,6 +127,13 @@ foreach (string arg in args)
     }
     else if (arg == "--carets")
         Xanadu.Host.Tools.ShaderEditing.FindBar.StartCarets = true;
+    else if (arg.StartsWith("--assist=", StringComparison.Ordinal))
+        Xanadu.Host.Tools.ShaderEditing.CodeAssists.StartAsked = arg["--assist=".Length..];
+    else if (arg.StartsWith("--select-to=", StringComparison.Ordinal))
+    {
+        string[] to = arg["--select-to=".Length..].Split(':');
+        Xanadu.Host.Tools.ShaderEditing.CodeAssists.StartSelectTo = (int.Parse(to[0]), int.Parse(to[1]));
+    }
     else if (arg == "--usages")
         Xanadu.Host.Tools.ShaderEditing.UsagesPopup.StartOpen = true;
     else if (arg == "--fill")

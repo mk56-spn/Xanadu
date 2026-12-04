@@ -56,11 +56,12 @@ public sealed partial class SlangCompletions
             return null;
         }
 
-        foreach (Completion own in CodeNames(code))
-        {
-            if (own.Name == name)
-                return [WithMembers(own, own.Kind == CompletionKind.Type ? name : VariableType(name, code))];
-        }
+        // The code's own: every overload of a function, else the one declaration.
+        List<Completion> owned = [.. CodeNames(code).Where(own => own.Name == name)];
+        if (owned.Count > 1 && owned.TrueForAll(own => own.Kind == CompletionKind.Function))
+            return owned;
+        if (owned.Count > 0)
+            return [WithMembers(owned[0], owned[0].Kind == CompletionKind.Type ? name : VariableType(name, code))];
 
         if (_provided.Find(p => p.Name == name) is { Name: not null } provided)
             return [provided];

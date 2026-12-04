@@ -217,7 +217,21 @@ internal sealed class ShaderSearch(EntityStore store, QuickPick pick, SearchPlac
         new("Surround with", "Ctrl+Alt+T", "action", () => Show("surround")),
         new("Recent locations", "Ctrl+Shift+E", "action", () => Show("locations")),
         new("Search everywhere", "Shift Shift", "action", () => Show("everything")),
+        Assist("Fixes and refactors", "Alt+Enter", (assists, buffer) => assists.OpenActions(buffer)),
+        Assist("Parameter info", "Ctrl+P", (assists, _) => { assists.Signature.Request(); return true; }),
+        Assist("Call hierarchy", "Ctrl+Alt+H", (assists, buffer) => assists.ShowCallers(buffer)),
+        Assist("Extract variable", "Ctrl+Alt+V", (assists, buffer) => assists.ExtractVariable(buffer)),
+        Assist("Inline variable", "Ctrl+Alt+N", (assists, buffer) => assists.InlineVariable(buffer)),
+        Assist("Extract function", "Ctrl+Alt+M", (assists, buffer) => assists.ExtractFunction(buffer)),
     ];
+
+    /// <summary>An action of the code's assists (<see cref="CodeAssists"/>), on the text and caret of the view with the keys.</summary>
+    private PickItem Assist(string name, string keys, Func<CodeAssists, TextBuffer, bool> run) => new(name, keys, "action", () =>
+    {
+        EditorGroup view = CodeViews.Selected(_session);
+        view.Focus();
+        run(view.Assists, Texts.Buffer(view.Shown));
+    });
 
     /// <summary>Every way to surround the shown file's selection, done as one step of its history.</summary>
     private List<PickItem> Surrounds() =>

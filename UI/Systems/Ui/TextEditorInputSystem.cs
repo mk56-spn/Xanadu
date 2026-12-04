@@ -14,8 +14,8 @@ namespace Xanadu.Ui.Systems.Ui;
 /// new line below/above, Ctrl+W / Ctrl+Shift+W extend/shrink selection, Ctrl+Shift+J join lines, Ctrl+Shift+U
 /// toggle case, Ctrl+Alt+L reformat, Ctrl+/ and Ctrl+Shift+/ comments, Ctrl+-/= and Ctrl+Shift+-/= folding,
 /// Ctrl+[/] block bounds, Ctrl+Home/End file bounds, Enter keeping the indent, Tab to the next indent step;
-/// Esc, F2/Shift+F2, Ctrl+F4, Shift+F6, Ctrl+B, Ctrl+Shift+M, Ctrl+Space, Alt+Enter, Alt/Ctrl+Alt+Left/Right and
-/// Ctrl+S go to the owner. The pointer works on every editor: a press focuses the one it lands in (and unfocuses
+/// Esc, F2/Shift+F2, Ctrl+F4, Shift+F6, Ctrl+B, Ctrl+Shift+M, Ctrl+Space, Ctrl+P, Ctrl+Alt+H/M/N/V, Alt+Enter,
+/// Alt/Ctrl+Alt+Left/Right and Ctrl+S go to the owner. The pointer works on every editor: a press focuses the one it lands in (and unfocuses
 /// the rest), a click places the caret (with Ctrl, the owner may then go somewhere), a double click selects a word,
 /// a drag selects, and the wheel scrolls. The owner hears keys, typing and presses first.
 /// </summary>
