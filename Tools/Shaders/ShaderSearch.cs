@@ -97,6 +97,8 @@ internal sealed class ShaderSearch(QuickPick pick, SearchPlaces places)
                 Show("line");
             else if (ctrl && !shift && !alt && keys.IsPressed(KeyCode.F12))
                 Show("structure");
+            else if (ctrl && alt && !shift && keys.IsPressed(KeyCode.T) && !code.ShownTab.ReadOnly)
+                Show("surround");
             else if (ctrl && !alt && keys.IsPressed(KeyCode.E))
                 Show(shift ? "locations" : "recent");
             else if (ShiftTwice(keys, shift, delta))
@@ -131,6 +133,7 @@ internal sealed class ShaderSearch(QuickPick pick, SearchPlaces places)
             case "structure": pick.Show("FILE STRUCTURE", $"Ctrl+F12 · {Code.ShownTab.File ?? Code.ShownTab.Label}", q => Rank(Structure(), q), query); break;
             case "recent": pick.Show("RECENT FILES", "Ctrl+E · most recent first", q => Rank(Recent(), q), query); break;
             case "locations": pick.Show("RECENT LOCATIONS", "Ctrl+Shift+E · where the caret jumped from", q => Rank(Locations(), q), query); break;
+            case "surround": pick.Show("SURROUND WITH", "Ctrl+Alt+T · round the selection, or the line or word at the caret", q => Rank(Surrounds(), q), query); break;
             case "actions": pick.Show("ACTIONS", "Ctrl+Shift+A", q => Rank(Actions(), q), query); break;
             default: pick.Show("SEARCH EVERYWHERE", "Shift Shift · stacks, files, names, actions", q => Rank([.. Files(), .. Names(library: q.Length > 1), .. Actions()], q), query); break;
         }
@@ -200,8 +203,22 @@ internal sealed class ShaderSearch(QuickPick pick, SearchPlaces places)
         new("Go to line", "Ctrl+G", "action", () => Show("line")),
         new("File structure", "Ctrl+F12", "action", () => Show("structure")),
         new("Recent files", "Ctrl+E", "action", () => Show("recent")),
+        new("Surround with", "Ctrl+Alt+T", "action", () => Show("surround")),
         new("Recent locations", "Ctrl+Shift+E", "action", () => Show("locations")),
         new("Search everywhere", "Shift Shift", "action", () => Show("everything")),
+    ];
+
+    /// <summary>Every way to surround the shown file's selection, done as one step of its history.</summary>
+    private List<PickItem> Surrounds() =>
+    [
+        .. TextSurround.All.Select(wrap => new PickItem(wrap.Name, wrap.Statement ? "round the lines" : "round the text", "surround", () =>
+        {
+            Tab tab = Code.ShownTab;
+            tab.History.Hold();
+            TextSurround.Apply(tab.Buffer, wrap);
+            tab.History.LetGo();
+            Code.Focus();
+        })),
     ];
 
     /// <summary>The shown file's declarations, top to bottom, each with its first line.</summary>
