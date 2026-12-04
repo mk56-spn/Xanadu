@@ -254,7 +254,7 @@ public sealed class TextEditorInputSystem(IPointerInputSource pointer, IKeyboard
         breaksRun = buffer.HasSelection;
 
         if (typed.Length > 0 && !ctrl && !alt && !owner.Asks(new TextTyped(buffer, typed)))
-            buffer.Insert(typed);
+            TextPairs.Type(buffer, typed);
         if (ctrl && !shift && !alt && _keys.Pressed.Contains(Key.A))
             buffer.SelectAll();
         if (ctrl && !shift && !alt && (_keys.Pressed.Contains(Key.C) || _keys.Pressed.Contains(Key.X)))

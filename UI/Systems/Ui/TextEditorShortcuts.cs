@@ -232,14 +232,14 @@ internal static class TextEditorShortcuts
                 buffer.MoveLine(to - buffer.Line, shift);
                 break;
             case Key.Backspace:
-                buffer.Backspace();
+                TextPairs.Backspace(buffer);
                 break;
             case Key.Delete:
                 buffer.Delete();
                 break;
             case Key.Enter or Key.KpEnter when !alt && !ctrl:
                 buffer.DeleteSelection();
-                buffer.NewLine(indent: editor.Layout.Editor.WantedIndent(buffer, buffer.Line));
+                TextPairs.Enter(buffer, editor.Layout.Editor.WantedIndent(buffer, buffer.Line));
                 return true;
             case Key.Tab when shift:
                 buffer.OutdentLines();

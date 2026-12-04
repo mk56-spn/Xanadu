@@ -67,7 +67,7 @@ internal static class TextEditorCarets
 
         Entity owner = editor.Layout.Editor;
         if (typed.Length > 0 && !ctrl && !alt)
-            carets.Each(buffer, (b, _) => b.Insert(typed));
+            carets.Each(buffer, (b, _) => TextPairs.Type(b, typed));
 
         ITextEntry entry = HostPlatform.TextEntry;
         if (ctrl && !alt && (keys.Pressed.Contains(Key.C) || keys.Pressed.Contains(Key.X)))
@@ -120,7 +120,7 @@ internal static class TextEditorCarets
                 carets.Each(buffer, (b, _) => b.DeleteWord(key == Key.Backspace ? -1 : 1));
                 return true;
             case Key.Backspace:
-                carets.Each(buffer, (b, _) => b.Backspace());
+                carets.Each(buffer, (b, _) => TextPairs.Backspace(b));
                 return false;
             case Key.Delete:
                 carets.Each(buffer, (b, _) => b.Delete());
