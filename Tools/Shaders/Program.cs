@@ -33,6 +33,9 @@ using Xanadu.Tools.Shaders;
 // dotnet run --project Tools/Shaders -- --template=<name>   -> types that template's name on a new line after the caret's and expands it (Tab), its first field selected
 // dotnet run --project Tools/Shaders -- --history=N         -> shows the open file's Nth newest copy from local history beside it, the changes marked
 // dotnet run --project Tools/Shaders -- --inspect=x,y       -> starts with the pixel inspector on, at that pixel of the canvas
+// dotnet run --project Tools/Shaders -- --undefined        -> starts with the undefined-behaviour map on (UB)
+// dotnet run --project Tools/Shaders -- --values           -> starts with the value map on, of the caret's line (VALUE; with --caret)
+// dotnet run --project Tools/Shaders -- --cost             -> starts with the per-pixel cost map on (COST)
 // dotnet run --project Tools/Shaders -- --compare[=swap]    -> starts comparing with the saved stack (saved left; swap: right)
 // dotnet run --project Tools/Shaders -- --edit=<from>=><to> -> opens the first stack with that text replaced in its files (unsaved edits)
 // dotnet run --project Tools/Shaders -- --preview-shot[-large]=<png>[@N] -> on the tool's frame N (default 40) saves the preview alone there
@@ -133,6 +136,8 @@ foreach (string arg in args)
     }
     else if (arg.StartsWith("--code-zoom=", StringComparison.Ordinal))
         Xanadu.Ui.Ecs.Ui.TextEditors.FirstSize = Xanadu.Ui.Ecs.Ui.TextEditorView.Zoom(Xanadu.Ui.Ecs.Ui.TextEditorView.DefaultSize, int.Parse(arg["--code-zoom=".Length..]));
+    else if (arg is "--undefined" or "--values" or "--cost")
+        Xanadu.Tools.Shaders.ToolbarSystem.StartMap = arg switch { "--undefined" => ToolCommand.Undefined, "--values" => ToolCommand.Values, _ => ToolCommand.Cost };
     else if (arg.StartsWith("--compare", StringComparison.Ordinal))
         Xanadu.Tools.Shaders.ToolbarSystem.StartCompare = (true, arg == "--compare=swap");
     else if (arg.StartsWith("--edit=", StringComparison.Ordinal) && arg["--edit=".Length..].Split("=>", 2) is [var editFrom, var editTo])

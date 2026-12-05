@@ -33,7 +33,7 @@ internal sealed class ShaderToolLayout
 
     public Shell Shell { get; }
     public ModeSwitch ViewSwitch { get; }
-    public UiNode Crumbs, Note, Save, Revert, RunClock, CutWords, PauseButton, NodeBack, NodeOn, FixtureButton, TrianglesButton, UvButton, InspectButton, CompareButton, ExplorerButton, ResourcesButton, DataButton, PerfButton, OutputButton;
+    public UiNode Crumbs, Note, Save, Revert, RunClock, CutWords, PauseButton, NodeBack, NodeOn, FixtureButton, TrianglesButton, UvButton, InspectButton, UndefinedButton, ValuesButton, CostButton, CompareButton, ExplorerButton, ResourcesButton, DataButton, PerfButton, OutputButton;
     public UiNode ExplorerSlot, ResourcesSlot, CodeSlot, BarSlot, SideSlot, DividerSlot, Preview, InspectorSlot, FooterSlot, PerfSlot, OutputSlot;
     private ShaderViewMode _viewMode;
 
@@ -71,6 +71,12 @@ internal sealed class ShaderToolLayout
                     "Lines where uv is 0 (solid) and 1 (dashed): red for u, green for v, after the vertex stage (not for pools yet)")),
                 new Custom(p => InspectButton = Tool(p, "INSPECT", ToolCommand.Inspect,
                     "Press a pixel of the preview to see every value the open file works out there, at the end of its line (stacks with a graph)")),
+                new Custom(p => UndefinedButton = Tool(p, "UB", ToolCommand.Undefined,
+                    "Check the open file's risky calls (sqrt or log of a negative, pow of a negative base, clamp with min above max…) on every pixel and thread: the preview turns magenta where one went wrong, the rest grey, and each is a problem on its line")),
+                new Custom(p => ValuesButton = Tool(p, "VALUE", ToolCommand.Values,
+                    "Show what the caret's line sets (a declaration or assignment, in any function) on every pixel, against the range the frame saw: a number from dark blue (low) to yellow (high), a vector as red, green and blue; grey where the line didn't run, magenta for NaN or infinity. Move the caret to show another")),
+                new Custom(p => CostButton = Tool(p, "COST", ToolCommand.Cost,
+                    "Show what every pixel of the open file's pixel functions costs, in the GPU's own clock cycles: on a log scale from the frame's cheapest (black) to its dearest (pale yellow); the range at each function's name")),
                 new Custom(p => CompareButton = Tool(p, "COMPARE", ToolCommand.Compare,
                     "Run the stack as last saved beside the edited one, on the same clock and pointer: saved left of the line, edited right; drag the line (Ctrl+Alt+D; with Shift, swap the sides)")),
                 new Custom(p => Tool(p, "PNG", ToolCommand.Shot,

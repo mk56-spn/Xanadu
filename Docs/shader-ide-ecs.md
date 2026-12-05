@@ -37,7 +37,7 @@ inside one component. What goes away is objects that *orchestrate* other objects
 4. `GroupSystem` / `TabSystem` — open, close, focus, split; `OpenStackFile`, `RenameStackFile`, `RemoveStackFile`.
 5. `CompileSystem` — settle timer, start off-frame, collect, problems onto their tabs. The heart of today's
    `ShaderCodeEditor.Compile.cs`.
-6. `PreviewSystem` — camera, handles, pixel inspector, run clock, stand-ins (the middle of `ShaderCodeEditor.Update`).
+6. `PreviewSystem` — camera, handles, pixel inspector, pixel maps (follows the value map's caret line), run clock, stand-ins (the middle of `ShaderCodeEditor.Update`).
 7. `ChangesSystem` — `StackFiles` vs `DiskFiles` → `Unsaved`, SAVE/REVERT disabled; `Save` signal writes.
 8. Panels, each reading the session's components, none passed `_code`: `ChromeSystem` (status, problems list),
    `ExplorerSystem`, `PlanSystem` (resources/inspector), `FooterSystem` (data, perf, output), `RunStripSystem`,

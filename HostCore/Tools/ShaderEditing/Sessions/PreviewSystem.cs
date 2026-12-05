@@ -80,7 +80,7 @@ internal sealed class PreviewSystem : QuerySystem<SessionEditor, PreviewPlace>
 
         session.GetComponent<PreviewPlace>() = place;
         session.GetComponent<ClipsRead>() = clips;
-        if (inspected)
+        if (inspected || code.MapMoved)
             session.AddTag<CompileNow>();
     }
 

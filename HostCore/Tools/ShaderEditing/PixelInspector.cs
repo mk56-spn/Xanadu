@@ -70,10 +70,15 @@ internal sealed class PixelInspector
         return changed;
     }
 
-    /// <summary>Each frame: the values at the pixel at the ends of their lines, in every group showing the open file (<paramref name="label"/>).</summary>
-    public void Show(IEnumerable<EditorGroup> groups, MaterialReports? reports, IReadOnlyList<DebugSite> sites, string label)
+    /// <summary>
+    /// Each frame: the values at the pixel at the ends of their lines, in every group showing the open file
+    /// (<paramref name="label"/>), and the pixel maps' <paramref name="ranges"/> on lines holding no value.
+    /// </summary>
+    public void Show(IEnumerable<EditorGroup> groups, MaterialReports? reports, IReadOnlyList<DebugSite> sites, string label, Dictionary<int, string> ranges)
     {
         Dictionary<int, (string Text, Color? Swatch)> values = Values(reports, sites, label);
+        foreach ((int line, string range) in ranges)
+            values.TryAdd(line, (range, null));
         foreach (EditorGroup group in groups)
             group.Host.SetInspectInlays(group.OnMain ? values : []);
     }

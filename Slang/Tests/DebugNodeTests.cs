@@ -85,6 +85,24 @@ public sealed class DebugNodeTests
     }
 
     [Test]
+    public void AStackWithoutAGraphGetsOneThatClears()
+    {
+        const string shading = """
+            import xanadu;
+            import debug;
+            float4 shade(ItemInput i, Canvas canvas)
+            {
+                check(i.uv.x < 0.5, "left half, x {}", i.uv.x);
+                return float4(i.uv, 0.0, 1.0);
+            }
+            """;
+        string source = DebugNodes.Ask(ShaderStack.Compose("print", [new StackFile("shade.slang", shading)]));
+        CompiledShader compiled = SlangShaders.CompileEffectBody("print", source);
+        Assert.That(compiled.Build!.Shape.Buffers.Single(b => b.Name == DebugNodes.Checks).Reported, Is.True);
+        Assert.That(DebugNodes.Sites(source).Single().Line, Is.EqualTo(5));
+    }
+
+    [Test]
     public void ReadFillsTheFormat()
     {
         DebugSite[] sites = [new("s/a.slang", 1, "cell {} holds {}", 2, false)];

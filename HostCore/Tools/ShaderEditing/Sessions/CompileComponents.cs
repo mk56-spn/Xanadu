@@ -12,6 +12,21 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// </summary>
 internal struct CompileNow : ITag;
 
+/// <summary>
+/// The undefined-behaviour map is on (<see cref="UndefinedChecks"/>): the open file compiles with its risky calls
+/// checked, each failing one a problem on its line, and its pixels painted where one went wrong. Flipping it compiles.
+/// </summary>
+internal struct UndefinedShown : ITag;
+
+/// <summary>
+/// The value map is on (<see cref="ValueMap"/>): the variable the caret's line sets in the open file shows on every
+/// pixel, against the range the frame saw. Moving the caret to another line compiles.
+/// </summary>
+internal struct ValuesShown : ITag;
+
+/// <summary>The cost map is on (<see cref="CostMap"/>): every pixel of the open file's pixel functions shows the cycles it took.</summary>
+internal struct CostShown : ITag;
+
 /// <summary>The session's compile: how long typing has paused, the one running off the frame, and what was last shown.</summary>
 internal struct CompileState : IComponent
 {

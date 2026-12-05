@@ -25,7 +25,7 @@ float4 shade(ItemInput i)
     // 3. A teardrop mask, swayed by the noise so the flame flickers side to side.
     float sway = (n - 0.5) * 50 * (1 - up);
     float width = lerp(6, 75, sqrt(up));
-    float mask = saturate(1 - abs(p.x + sway) / width) * smoothstep(0.02, 0.5, up) * smoothstep(1, 0.85, up);
+    float mask = saturate(1 - abs(p.x + sway) / width) * smoothstep(0.02, 0.5, up) * (1 - smoothstep(0.85, 1, up));
     if (panel.stopsAt(2))
         return panel.marked(colour(float3(mask)));
 

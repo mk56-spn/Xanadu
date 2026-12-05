@@ -19,8 +19,9 @@ public sealed record FailedCheck(DebugSite Site, int Threads, string Text);
 /// <c>debugPrint(ring, site, debugArg(v)…)</c> writing its site number and its values' bits into a <c>[Reported]</c>
 /// ring, a check <c>debugCheck(checks, slot, cond, …)</c> counting the threads that fail it in its site's own slot, the
 /// first of them leaving its values. The IDE reads the formats back from <see cref="Sites"/>, which numbers the calls
-/// in the same order. A pass at the start of <c>graph()</c> empties both each frame. Only the IDE asks for it (<see cref="Ask"/>); anywhere else, or without a graph, a call is
-/// <c>debugSkip()</c>, its values not even evaluated. Lines stay put.
+/// in the same order. A pass at the start of <c>graph()</c> empties both each frame (a stack without one gets one that
+/// runs it). Only the IDE asks for it (<see cref="Ask"/>); anywhere else a call is <c>debugSkip()</c>, its values not
+/// even evaluated. Lines stay put.
 /// </summary>
 public static partial class DebugNodes
 {
@@ -52,7 +53,7 @@ public static partial class DebugNodes
         return sites;
     }
 
-    /// <summary>Rewrites every print and check call of <paramref name="source"/>: into the ring when asked and the stack has a graph, else away.</summary>
+    /// <summary>Rewrites every print and check call of <paramref name="source"/>: into the ring when asked, else away.</summary>
     public static string Lower(string source)
     {
         if (!Imports(source))
@@ -62,9 +63,7 @@ public static partial class DebugNodes
         if (calls.Count == 0)
             return source;
 
-        Match entry = Entry().Match(code);
-        int open = entry.Success ? code.IndexOf('{', entry.Index + entry.Length) : -1;
-        bool on = open >= 0 && Asked().IsMatch(code);
+        bool on = Asked().IsMatch(code);
 
         var lowered = new StringBuilder();
         int at = 0, site = 0;
@@ -80,10 +79,14 @@ public static partial class DebugNodes
         if (!on)
             return lowered.ToString();
 
-        // The clear goes in after graph()'s brace, on its line, so no line moves.
+        // The clear goes in after graph()'s brace, on its line, so no line moves; without a graph, it gets one.
         string text = lowered.ToString();
-        int brace = BuildText.Blank(text).IndexOf('{', Entry().Match(BuildText.Blank(text)).Index);
-        return text[..(brace + 1)] + $" {ClearPass}();" + text[(brace + 1)..] + $$"""
+        Match entry = Entry().Match(BuildText.Blank(text));
+        int brace = entry.Success ? BuildText.Blank(text).IndexOf('{', entry.Index + entry.Length) : -1;
+        string graph = brace < 0 ? $"void graph() {{ {ClearPass}(); }}\n" : "";
+        if (brace >= 0)
+            text = text[..(brace + 1)] + $" {ClearPass}();" + text[(brace + 1)..];
+        return text + $$"""
 
             #line 1 "debug (generated)"
             [Reported] [Size({{Head + Most * Stride}})] List<uint> {{Ring}};
@@ -96,7 +99,7 @@ public static partial class DebugNodes
                     {{Checks}}[k * {{Stride}}u] = 0u;
             }
 
-            """;
+            """ + graph;
     }
 
     /// <summary>

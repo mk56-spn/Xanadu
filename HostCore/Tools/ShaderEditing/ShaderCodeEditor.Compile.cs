@@ -53,7 +53,8 @@ internal sealed partial class ShaderCodeEditor
             () => { if (_expand?.Expanded != true) Focus(); }, _view.Material?.Reports, pointer);
 
     /// <summary>The inspector's values for the picked pixel, beside the open file's lines.</summary>
-    internal void ShowInspector() => Inspector.Show(CodeViews.Of(_session), _view.Material?.Reports, DebugSites, _stack is null ? "" : LabelOf(Main));
+    internal void ShowInspector() =>
+        Inspector.Show(CodeViews.Of(_session), _view.Material?.Reports, DebugSites, _stack is null ? "" : LabelOf(Main), Maps.Ranges(_session, _view.Material?.Reports));
 
     /// <summary>A good compile's build to the preview, and everything read from it; what the preview says of it.</summary>
     internal string Show(PreviewBuild build, string source)
@@ -114,10 +115,19 @@ internal sealed partial class ShaderCodeEditor
         {
             string label = LabelOf(tab);
             Texts.SetFiring(tab, [.. failed.Where(check => check.Site.Label == label)
-                .Select(check => new SlangProblem(check.Site.Line, 1, $"check failed in {check.Threads} thread{(check.Threads == 1 ? "" : "s")}: {check.Text}", SlangSeverity.Error))]);
+                .Select(check => new SlangProblem(check.Site.Line, 1, Worded(check), SlangSeverity.Error))]);
         }
         _looksVersion = -1;
         ListProblems();
+    }
+
+    /// <summary>A failing check as a problem: the undefined-behaviour map's own read as what went wrong, with how often.</summary>
+    private static string Worded(FailedCheck check)
+    {
+        string threads = $"{check.Threads} thread{(check.Threads == 1 ? "" : "s")}";
+        return check.Site.Format.StartsWith(UndefinedChecks.Mark, StringComparison.Ordinal)
+            ? $"{check.Text} (in {threads})"
+            : $"check failed in {threads}: {check.Text}";
     }
 
     /// <summary>Opens the stack's file Slang labels <paramref name="label"/> on <paramref name="line"/> (from 1), with the keys.</summary>

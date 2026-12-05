@@ -29,6 +29,9 @@ internal sealed class ToolbarSystem : BaseSystem, IDisposable
     /// <summary>Whether the compare starts on, and swapped (<c>--compare[=swap]</c>).</summary>
     public static (bool On, bool Swapped) StartCompare { get; set; }
 
+    /// <summary>The pixel map that starts on (<c>--undefined</c>, <c>--values</c>, <c>--cost</c>), if any.</summary>
+    public static ToolCommand? StartMap { get; set; }
+
     /// <summary>A preview PNG asked on that frame of the tool's (<c>--preview-shot</c>): large or not, and where it goes.</summary>
     public static (int Frame, bool Large, string Path)? ShotAt { get; set; }
 
@@ -40,6 +43,8 @@ internal sealed class ToolbarSystem : BaseSystem, IDisposable
         session.SetTag<CompareShown>(StartCompare.On);
         session.SetTag<CompareSwapped>(StartCompare.Swapped);
         ui.CompareButton.Chosen(StartCompare.On);
+        if (StartMap is { } map)
+            ShowMap(session, map);
     }
 
     public void Dispose() => _presses.Dispose();
@@ -84,6 +89,7 @@ internal sealed class ToolbarSystem : BaseSystem, IDisposable
             case ToolCommand.Uv: Flip<UvShown>(session, _ui.UvButton); break;
             case ToolCommand.Docs: _docs.System.Toggle(); break;
             case ToolCommand.Inspect: _ui.InspectButton.Chosen(code.Inspector.Flip()); break;
+            case ToolCommand.Undefined or ToolCommand.Values or ToolCommand.Cost: ShowMap(session, command); break;
             case ToolCommand.Shot or ToolCommand.ShotLarge: session.AddComponent(new ShotAsked(command == ToolCommand.ShotLarge)); break;
             case ToolCommand.Compare: ShowCompare(session, !session.Tags.Has<CompareShown>()); break;
             case ToolCommand.Swap:
@@ -122,6 +128,24 @@ internal sealed class ToolbarSystem : BaseSystem, IDisposable
     {
         session.SetTag<CompareShown>(on);
         _ui.CompareButton.Chosen(on);
+    }
+
+    /// <summary>Turns pixel map <paramref name="map"/> on, every other one off; off when it was on. Its button bright while on.</summary>
+    private void ShowMap(Entity session, ToolCommand map)
+    {
+        bool on = !(map switch
+        {
+            ToolCommand.Undefined => session.Tags.Has<UndefinedShown>(),
+            ToolCommand.Values => session.Tags.Has<ValuesShown>(),
+            _ => session.Tags.Has<CostShown>(),
+        });
+        session.SetTag<UndefinedShown>(on && map == ToolCommand.Undefined);
+        session.SetTag<ValuesShown>(on && map == ToolCommand.Values);
+        session.SetTag<CostShown>(on && map == ToolCommand.Cost);
+        _ui.UndefinedButton.Chosen(on && map == ToolCommand.Undefined);
+        _ui.ValuesButton.Chosen(on && map == ToolCommand.Values);
+        _ui.CostButton.Chosen(on && map == ToolCommand.Cost);
+        session.AddTag<CompileNow>();
     }
 
     /// <summary>Flips an overlay: bright blue while it shows (the buttons at rest are muted).</summary>

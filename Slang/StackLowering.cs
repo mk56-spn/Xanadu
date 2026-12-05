@@ -11,7 +11,7 @@ internal static class StackLowering
         source = ColourUniforms.Lower(FixtureNodes.Lower(source));
         if (overlay)
             return PresentDraws.Lower(source);
-        source = TextLiterals.Lower(name, HostLiterals.Lower(name, DebugNodes.Lower(source), out lists));
+        source = TextLiterals.Lower(name, HostLiterals.Lower(name, FrameRanges.Lower(DebugNodes.Lower(source)), out lists));
         return WatchNodes.Lower(ShapeSites.Lower(ProbeNodes.Lower(PresentDraws.Lower(BuildMeshEach.Lower(name, BuildEach.Lower(name, BuildSystems.Lower(name, BuildWorld.Lower(name, DeformGrid.Lower(source), out groups))))))));
     }
 }

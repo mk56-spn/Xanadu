@@ -209,9 +209,20 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     /// <summary>A stack's files as they are now, by name.</summary>
     public List<StackFile> Files => [.. _files.Select(file => new StackFile(Texts.Label(file), Texts.Buffer(file).Text))];
 
-    /// <summary><see cref="Files"/> with the open file's shapes marked for the GPU to report (<see cref="ShapeSites"/>).</summary>
+    /// <summary>
+    /// <see cref="Files"/> with the open file's shapes marked for the GPU to report (<see cref="ShapeSites"/>), drawn as
+    /// the pixel map that is on (<see cref="PixelMaps"/>), and inspected.
+    /// </summary>
     private List<StackFile> SitedFiles() =>
-        [.. _files.Select(file => new StackFile(Texts.Label(file), file == Main ? Inspector.Instrument(_handles.Sited(Texts.Buffer(file).Text)) : Texts.Buffer(file).Text))];
+        [.. _files.Select(file => new StackFile(Texts.Label(file), file == Main ? Inspector.Instrument(Checked(_handles.Sited(Texts.Buffer(file).Text), LabelOf(file))) : Texts.Buffer(file).Text))];
+
+    private string Checked(string text, string label) => Maps.Instrument(_session, text, label, Texts.Buffer(Main).Line);
+
+    /// <summary>The pixel maps: undefined behaviour, a variable's values, or each pixel's cost, over the preview.</summary>
+    public PixelMaps Maps { get; } = new();
+
+    /// <summary>Each frame: true when the value map's line is no longer the caret's, so the code must compile again.</summary>
+    public bool MapMoved => Maps.Follow(_session, Texts.Buffer(Main).Line);
 
     /// <summary>The source a compile would read with <paramref name="text"/> in place of the open file's.</summary>
     private string ComposedWith(string text) =>
