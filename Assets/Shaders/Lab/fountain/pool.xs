@@ -5,27 +5,26 @@
 import xanadu;
 
 // Where the particles come from, in pixels from the middle: drag its dot on the preview.
-[Default(0, 150)] uniform float2 emitter;
+uniform float2 emitter = float2(0, 150);
 // The lab's pointer: it pushes particles away within its reach.
-[Default(160, -40)] uniform float2 pusher;
-[Default(450)] uniform float push;
-[Default(110)] uniform float reach;
-[Default(260)] uniform float gravity;
-[Default(0.15)] uniform float drag;
+uniform float2 pusher = float2(160, -40);
+uniform float push = 450;
+uniform float reach = 110;
+uniform float gravity = 260;
+uniform float drag = 0.15;
 // How much speed a wall bounce keeps, and how much the slide along it loses.
-[Default(0.35)] uniform float bounce;
-[Default(0.2)] uniform float friction;
+uniform float bounce = 0.35;
+uniform float friction = 0.2;
 // The room the walls stand round, centred on the middle.
-[Default(640, 360)] uniform float2 room;
+uniform float2 room = float2(640, 360);
 
 // The emitter, as the lab sets it: straight up, 18° wide, 260 to 320 px/s, 2.2 to 3 s.
-static const float Heading = -PI / 2;
-static const float Spread = 18 * PI / 180;
-static const float2 Speed = float2(260, 320);
-static const float2 Life = float2(2.2, 3);
+const float Heading = -PI / 2;
+const float Spread = 18 * PI / 180;
+const float2 Speed = float2(260, 320);
+const float2 Life = float2(2.2, 3);
 
-[Component]
-struct Particle
+component Particle
 {
     float2 position;    // pixels from the middle, y down
     float2 velocity;    // pixels a second
@@ -46,45 +45,42 @@ struct Particle
         p.pad = 0;
         return p;
     }
-};
+}
 
 /// What the fountain made: the draw's and the step's.
-[Tag]
-struct Fountain {};
+tag Fountain;
 
 // At most 8000 at once, 2500 births a second: the longest life (3 s) fits.
-static const uint MOST = 8000;
-static const float RATE = 2500;
+const uint MOST = 8000;
+const float RATE = 2500;
 
 /// This frame's births, the fraction carried.
-Stored<Births> births;
+resource Births births;
 
 /// The live ones, listed at Sim's end: the draw's copies.
-[With(Fountain)] [Size(MOST)] Query<Particle> shown;
+query shown = entity with Particle, Fountain max MOST;
 
 /// One thread, first: this frame's births.
-[System(Sim, 1, over: 1)]
-void plan(uint i) => births.step(RATE, MOST);
+system plan in Sim once writes births
+{
+    births.step(RATE, MOST);
+}
 
 /// This frame's births: live once Sim ends, stepped from the next frame on.
-[System(Sim, over: MOST)]
-void bear(uint i)
+system bear in Sim each i < births.due max MOST reads births
 {
-    if (i >= births.due)
+    Entity e = spawn;
+    if (e is none)
         return;
-    Entity e = world.spawn();
-    if (e.isNone)
-        return;
-    world.set(e, Particle.born(e));
-    world.tag<Fountain>(e);
+    add Particle.born(e) to e;
+    add Fountain to e;
 }
 
 /// Every live particle a frame on: dying despawns it.
-[System(Sim)] [With(Fountain)]
-void step(Entity e, inout Particle p)
+system step in Sim each entity e (inout Particle p) with Fountain
 {
     if (!moved(p))
-        world.despawn(e);
+        despawn e;
 }
 
 /// One frame of a live particle; false once it dies.
@@ -117,9 +113,4 @@ bool moved(inout Particle p)
         p.velocity[1 - k] *= 1 - friction;
     }
     return true;
-}
-
-void graph()
-{
-    particle(frame);
 }

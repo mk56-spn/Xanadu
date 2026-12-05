@@ -572,6 +572,10 @@ pair was looked at side by side: the same picture at a slightly different moment
       empty view (watching an image isn't exercised in a shot). Left: `Lab/layout_scaling` (loops in `graph()`, D7).
       Cleanup for later: pixel-system bodies use `i.screenUv` / `i.pixel`, the lowering's own names (post,
       dual_kawase, shared_look, view_mirror, image_view); `Pixel` should carry them.
+- [x] `Lab/fountain` on XSlang's world (component, tag, query with a tag, spawn/add/despawn, a draw over the query).
+      Matches by eye (a random sim). Not yet: `Lab/particles` (a `Field` block, `Gathered<Entity>`), `Lab/bvh_sparks`
+      (a world group of its own, `[Group(after: Sim)]`, and `globallycoherent` lists), `Editor/probe_lanes` (a shared
+      outbox, and the probe instrument's XS form, 9.3).
 - [ ] Waiting on more than one construct: `Lab/gpu_graph_demo` (a depth-only image, `Image3D`, `sampleScreen`, a draw
       over the presented frame). Waiting on block declarations (`Meshes`): `Learn/planet`, `beat_tunnel`,
       `fold_on_beat`, `ocean`, `tour_mesh*`, `Misc/ghost_trail` (also `[History]`), `Lab/scene_room`,
