@@ -1,24 +1,24 @@
 // Amplification: a field of grass that is never stored. The ground is 16 x 16 patches, a copy each;
 // the draw's task stage weighs them and launches up to four mesh workgroups for a patch, more the
 // nearer it is to the camera, none when it is off screen. Each workgroup grows 16 blades where a hash
-// of its patch, its `launch` and the blade puts them, bent by the wind as it places their corners:
+// of its patch, its m.nth and the blade puts them, bent by the wind as it places their corners:
 // no list, no pass, nothing kept from frame to frame.
 import xanadu;
 
-static const uint ACROSS = 16;                   // patches each way
-static const uint PATCHES = ACROSS * ACROSS;
-static const float PATCH = 60;                   // a patch's side
-static const uint BLADES = 16;                   // blades a mesh workgroup grows
-static const uint CORNERS = 7;                   // a blade's: three pairs up its sides and a tip
-static const uint FACES = 5;                     // a blade's triangles
-static const float2 VIEW = float2(960, 540);     // half the view the camera sees: the 1920 x 1080 stage
+const uint ACROSS = 16;                   // patches each way
+const uint PATCHES = ACROSS * ACROSS;
+const float PATCH = 60;                   // a patch's side
+const uint BLADES = 16;                   // blades a mesh workgroup grows
+const uint CORNERS = 7;                   // a blade's: three pairs up its sides and a tip
+const uint FACES = 5;                     // a blade's triangles
+const float2 VIEW = float2(960, 540);     // half the view the camera sees: the 1920 x 1080 stage
 
 /// Turns a second round the field.
-[Default(0.03)] uniform float spin;
+uniform float spin = 0.03;
 /// How hard the wind bends the blades.
-[Default(1)] uniform float wind;
+uniform float wind = 1;
 /// Mesh workgroups a patch at the camera's centre launches (fewer further off).
-[Default(4)] uniform int most;
+uniform int most = 4;
 
 Camera camera() { return Camera(900).orbited(time * spin, 0.45); }
 
@@ -30,25 +30,24 @@ float3 middleOf(uint p)
     return float3(cell.x, 0, cell.y);
 }
 
-/// How many workgroups patch `copy` launches: by how big it shows, none off screen.
-uint grow()
+/// How many workgroups patch c launches: by how big it shows, none off screen.
+uint grow(Cell c)
 {
-    float3 middle = middleOf(copy);
-    Camera c = camera();
+    float3 middle = middleOf(c.index);
+    Camera eye = camera();
     float reach = PATCH * 0.75;
-    float2 at = c.projected(middle);
-    if (c.depth(middle) + reach <= 1.0 || any(abs(at) - c.across(middle, reach) * 0.5 > VIEW))
+    float2 at = eye.projected(middle);
+    if (eye.depth(middle) + reach <= 1.0 || any(abs(at) - eye.across(middle, reach) * 0.5 > VIEW))
         return 0;
-    float share = saturate(c.across(middle, reach) / 160.0);
+    float share = saturate(eye.across(middle, reach) / 160.0);
     return clamp(uint(ceil(share * float(most))), 1u, 32u);
 }
 
-[MeshDraw(112, 80, shade: paint, task: grow, copies: PATCHES)]
-MeshPart blades(MeshPart m)
+system blades launch grid(ACROSS, ACROSS) cell patch count grow(patch) each meshlet m (112 corners, 80 triangles)
 {
     uint k = m.thread, b = k / CORNERS, c = k % CORNERS;
-    uint3 seed = uint3(copy, launch, b);
-    float3 root = middleOf(copy) + float3(random(seed) - 0.5, 0, random(seed + 7u) - 0.5) * PATCH;
+    uint3 seed = uint3(patch.index, m.nth, b);
+    float3 root = middleOf(patch.index) + float3(random(seed) - 0.5, 0, random(seed + 7u) - 0.5) * PATCH;
     float height = 30 + 40 * random(seed + 13u);
     float facing = random(seed + 29u) * TAU;
     float up = float(c / 2) / 3.0;                                // 0, 1/3, 2/3 up the sides, 1 at the tip
@@ -66,9 +65,12 @@ MeshPart blades(MeshPart m)
     m.corner.colour = float4(lerp(float3(0.10, 0.30, 0.08), float3(0.55, 0.80, 0.30), up) * (0.8 + 0.4 * random(seed + 41u)), 1);
     uint t = k / FACES, j = k % FACES, base = t * CORNERS;
     m.triangle = base + (j % 2 == 0 ? uint3(j, j + 1, j + 2) : uint3(j, j + 2, j + 1));
-    return m;
+    raster m
+
+    each fragment ItemInput f
+    {
+        merge mesh.lit(f, camera(), f.colour) into frame;
+    }
 }
 
-float4 paint(ItemInput i) { return mesh.lit(i, camera(), i.colour); }
 
-void graph() { blades(frame); }

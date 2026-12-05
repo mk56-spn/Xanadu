@@ -1,13 +1,13 @@
-// 10,000 dots the GPU keeps from frame to frame. `move` makes them after every compile (the
-// buffers start zeroed, so `made` says whether they exist yet) and then pulls each one towards
-// the attractor once a frame; `dot` draws each one, a copy of a quad apiece.
+// 10,000 dots the GPU keeps from frame to frame. `move` makes each one the first time it sees it
+// (the list starts zeroed, so a dot of no size isn't made yet) and then pulls it towards the
+// attractor once a frame; `dot` draws each one, a copy of a quad apiece.
 import xanadu;
 
-static const uint DOTS = 10000;
+const uint DOTS = 10000;
 
 // Where the dots are pulled to, in pixels from the centre: drag its dot on the preview.
-[Default(0, 0)] uniform float2 attractor;
-[Default(600)] uniform float pull;
+uniform float2 attractor = float2(0, 0);
+uniform float pull = 600;
 
 struct Dot
 {
@@ -17,8 +17,7 @@ struct Dot
     float hue;
 };
 
-[Size(DOTS)] List<Dot> dots;
-Stored<uint> made;
+list Dot dots[DOTS];
 
 Dot start(uint i)
 {
@@ -30,24 +29,13 @@ Dot start(uint i)
     return d;
 }
 
-[Pass(over: DOTS)]
-void move(uint i)
+system move each row k (inout Dot d) in dots
 {
-    Dot d = made == 0 ? start(i) : dots[i];
+    if (d.size == 0)
+        d = start(k);
     float2 towards = attractor - d.position;
     d.velocity += normalize(towards + 0.001) * pull * dt;
     // A little drag, so they swirl round the attractor instead of flying off.
     d.velocity *= exp(-dt * 0.8);
     d.position += d.velocity * dt;
-    dots[i] = d;
-}
-
-[Pass(1, over: 1)]
-void ready(uint i) { made = 1; }
-
-void graph()
-{
-    move();
-    ready();
-    dot(frame);
 }

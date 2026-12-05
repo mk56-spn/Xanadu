@@ -62,9 +62,21 @@ public sealed class StackGraphTests
     [Test]
     public void APoolIsAPassOverAKeptBufferThenACountedDraw()
     {
-        StackGraph graph = Graph("swarm");
+        const string pool = """
+            import xanadu;
+            struct Dot { float2 position; float size; };
+            list Dot dots[64];
+            system move each row k (inout Dot d) in dots { d.position += float2(1, 0); }
+            system dot each row k (in Dot d) in dots
+            {
+                ItemVertex corner(uint c) { ItemVertex v = item.corner(c); v.position += d.position; return v; }
+                raster 4 corners of corner as strip
+                each fragment ItemInput f { merge float4(1) into frame; }
+            }
+            """;
+        StackGraph graph = StackGraph.Of(SlangShaders.CompileEffectBody("pool", ShaderStack.Compose("pool", [new StackFile("pool.xs", pool)])));
 
-        Assert.That(graph.Passes.Select(p => p.Name), Is.EqualTo(new[] { "move", "ready", "dot" }));
+        Assert.That(graph.Passes.Select(p => p.Name), Is.EqualTo(new[] { "move", "dot" }));
         Assert.That(Access(graph, "move", "dots"), Is.EqualTo(GraphAccess.ReadWrite));
         Assert.That(Access(graph, "dot", "dots"), Is.EqualTo(GraphAccess.Read));
         Assert.That(Access(graph, "dot", "frame"), Is.EqualTo(GraphAccess.Write));
