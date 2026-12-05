@@ -47,7 +47,7 @@ internal sealed class XsBuild(XsProgram program, string owner)
                     break;
                 case ImageItem image:
                     _out.Append(written);
-                    _images.Add(Image(image, start, _out.Length));
+                    _images.Add(Image(image, start, _out.Length, new BuildConstants(_out.ToString())));
                     break;
                 case ListItem or ResourceItem or InboxItem or OutboxItem:
                     _out.Append(written);
@@ -94,9 +94,12 @@ internal sealed class XsBuild(XsProgram program, string owner)
                     break;
                 case SystemItem { Domain: PixelDomain pixels } system:
                     _systems.Add((system, _passes.Count));
+                    // Over an image of its own size, the pass covers that image, not the box.
+                    bool sized = program.Items.OfType<ImageItem>().Any(image => image.Name == pixels.Image && (image.Scale ?? image.Width) is not null);
                     _passes.Add(new BuildPass(system.Name, BuildPasses.PixelTile.Width * BuildPasses.PixelTile.Height, null, null, [], start, start)
                     {
                         Pixels = BuildPasses.PixelTile,
+                        PixelsOver = sized ? pixels.Image : null,
                         Signature = "ItemInput i, Canvas canvas",
                     });
                     bool screen = program.Items.OfType<ImageItem>().Any(image => image.Name == pixels.Image && (image.Life == XSlang.ImageLife.Shared || image.View));
@@ -318,14 +321,29 @@ internal sealed class XsBuild(XsProgram program, string owner)
     }
 
     /// <summary>A shared image is the frame's and a view the canvas again: both read at the screen's pixels, <c>i.pixel</c>.</summary>
-    private static BuildImage Image(ImageItem image, int start, int end) => new(image.Name,
+    private BuildImage Image(ImageItem image, int start, int end, BuildConstants constants) => new(image.Name,
         Texel.Of(image.Type, image.View ? "Compact" : null)?.Format ?? throw new XsError("", image.Line, $"an image holds {string.Join(", ", Texel.Types)}; not {image.Type}"),
         image.Type, 0, start, end, image.Life switch
         {
             XSlang.ImageLife.Cached => ImageLife.Cached,
             XSlang.ImageLife.Kept => ImageLife.Kept,
             _ => ImageLife.Frame,
-        }, Shared: image.Life == XSlang.ImageLife.Shared, View: image.View);
+        }, Size: SizeOf(image, start, constants), Shared: image.Life == XSlang.ImageLife.Shared, View: image.View);
+
+    /// <summary>The box's (default), the box's scaled, or a fixed size.</summary>
+    private ImageSize SizeOf(ImageItem image, int start, BuildConstants constants)
+    {
+        BuildValue Of(string written) => BuildPasses.Evaluate(BuildPasses.ParseAt(written, start), start, constants.Of);
+        if (image.Scale is { } scale)
+            return Of(scale) is { Number: > 0 } by
+                ? new ImageSize(Scale: (float)by.Number)
+                : throw new XsError(Label(image), image.Line, $"{image.Name} is the box's size times a number above 0, not {scale}");
+        if (image is { Width: { } width, Height: { } height })
+            return (Of(width), Of(height)) is ({ Whole: true, Long: >= 1 } w, { Whole: true, Long: >= 1 } h)
+                ? new ImageSize(Width: (int)w.Long, Height: (int)h.Long)
+                : throw new XsError(Label(image), image.Line, $"{image.Name}'s size is whole numbers of texels, at least 1 ({width}, {height})");
+        return default;
+    }
 
     /// <summary>The images with each <c>previous</c> made its source's history.</summary>
     public void Link()

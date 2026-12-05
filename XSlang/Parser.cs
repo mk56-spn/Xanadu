@@ -137,6 +137,15 @@ public static class Parser
     {
         string type = cursor.Type();
         string name = cursor.Name();
+        string? width = null, height = null, scale = null;
+        if (cursor.Accept("["))
+        {
+            width = cursor.Expression();
+            cursor.Expect(",");
+            height = cursor.Expression();
+            cursor.Expect("]");
+        }
+
         ImageLife life = ImageLife.Frame;
         string? previous = null;
         bool view = false;
@@ -151,17 +160,23 @@ public static class Parser
             }
             else if (cursor.Accept("view"))
                 view = true;
+            else if (cursor.Accept("scale"))
+                scale = cursor.Expression("cached", "kept", "shared", "view", "previous");
             else if (cursor.Accept("previous"))
                 previous = cursor.Name();
             else
-                throw cursor.Error("an image takes cached, kept, shared, view or previous <image>, then ';'");
+                throw cursor.Error("an image takes cached, kept, shared, view, scale <s> or previous <image>, then ';'");
         }
 
         if (previous is not null && (life != ImageLife.Frame || view))
             throw cursor.Error(first, "a previous image is its source's last frame, so it is nothing else");
         if (view && life != ImageLife.Frame)
             throw cursor.Error(first, "a view is the canvas drawn again each frame, so it is neither cached, kept nor shared");
-        return new ImageItem(Through(cursor, first), first.Line, type, name, life, previous, view);
+        if (scale is not null && width is not null)
+            throw cursor.Error(first, $"an image is the box's size scaled or a fixed size, not both: {name} scale s or {name}[w, h]");
+        if (previous is not null && (scale is not null || width is not null))
+            throw cursor.Error(first, "a previous image is its source's size");
+        return new ImageItem(Through(cursor, first), first.Line, type, name, life, previous, view, scale, width, height);
     }
 
     private static ResourceItem Resource(Cursor cursor, Token first)

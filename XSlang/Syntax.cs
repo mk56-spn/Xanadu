@@ -66,10 +66,13 @@ public enum ImageLife
     Shared,
 }
 
-/// <summary><c>image T name [cached | kept | shared | view] [previous other];</c>.</summary>
+/// <summary><c>image T name[[w, h]] [cached | kept | shared | view] [scale s] [previous other];</c>.</summary>
 /// <param name="Previous">For a history image, the image whose last frame it holds; null otherwise.</param>
 /// <param name="View"><c>view</c>: the canvas drawn again before the stack runs, from the subtree its material names.</param>
-public sealed record ImageItem(Span At, int Line, string Type, string Name, ImageLife Life, string? Previous, bool View = false) : Declaration(At, Line, Type, Name);
+/// <param name="Scale"><c>scale s</c>: the box's size times s, rounded up; null for the box's own.</param>
+/// <param name="Width">With <see cref="Height"/>, <c>[w, h]</c>: a fixed size in texels; null for the box's.</param>
+public sealed record ImageItem(Span At, int Line, string Type, string Name, ImageLife Life, string? Previous, bool View = false,
+    string? Scale = null, string? Width = null, string? Height = null) : Declaration(At, Line, Type, Name);
 
 /// <summary><c>resource T name [shared];</c>: one row, kept, read by its plain name.</summary>
 public sealed record ResourceItem(Span At, int Line, string Type, string Name, bool Shared = false) : Declaration(At, Line, Type, Name);

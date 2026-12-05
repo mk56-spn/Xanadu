@@ -540,9 +540,14 @@ the waves of §5 over `Assets/Shaders`.
       old-syntax block?). `Learn/tour_mesh*`, `beat_tunnel`, `ocean`, `planet`, `fold_on_beat`, `Lab/meshes`, …
 - [x] 5.1 `shared` lists, resources and images, `view` images: `Lab/shared_paint`, `Lab/shared_look` (shot as a pair,
       `--beside`), `Lab/view_mirror`. Pixel-identical.
-- [ ] Waiting on D7 (`repeat`): `Lab/build_bars` (a pass run `passes` times). Not built: `scale` images (`Lab/post`),
-      `[Asset]` (`Lab/bindless`), fixed-size images and reported one-row resources (`Editor/image_view`,
-      `Editor/probe_lanes`), and the probe, watch, shape-site and fixture instruments (9.3–9.5), which still write
+- [x] Image sizes: `scale s` and `[w, h]`; a pixel system over a sized image covers it. `Lab/post` ported,
+      pixel-identical.
+- [ ] Waiting on a decision: `Editor/image_view`'s `latch` reads `heldInfo` as last frame left it while `measure`, after
+      it, writes it; `measure` reads `held`, which `latch` writes. `graph()` said the order; in XSlang the reads and
+      writes make a loop. It needs a way to read a resource's last frame (`previous` for resources?), and a one-row
+      outbox (`outbox float4 probe;`?).
+- [ ] Waiting on D7 (`repeat`): `Lab/build_bars` (a pass run `passes` times). Not built: `[Asset]` (`Lab/bindless`),
+      `Editor/probe_lanes` (shared, reported), and the probe, watch, shape-site and fixture instruments (9.3–9.5), which still write
       old attributes.
 - [ ] 9.2 gap: the COST and VALUE maps paint draw fragments and plain functions taking `ItemInput`, not an XSlang
       pixel system's body (`trace_wave`, batch B's steps show no map).

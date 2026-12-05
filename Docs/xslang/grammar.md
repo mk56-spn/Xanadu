@@ -29,8 +29,8 @@ declaration = list | image | resource | inbox | outbox | component | tag | query
 
 list        = "list" type name "[" expr "]" { list-mod } ";" ;
 list-mod    = "kept" | "shared" ;
-image       = "image" type name { image-mod } ";" ;
-image-mod   = "cached" | "kept" | "shared" | "view" | "previous" name ;
+image       = "image" type name [ "[" expr "," expr "]" ] { image-mod } ";" ;
+image-mod   = "cached" | "kept" | "shared" | "view" | "scale" expr | "previous" name ;
 resource    = "resource" type name [ "shared" ] ";" ;
 inbox       = "inbox" type name [ "[" expr "]" ] ";" ;
 outbox      = "outbox" type name "[" expr "]" ";" ;
@@ -49,6 +49,7 @@ uniform     = { attribute } "uniform" type name [ "=" expr ] ";" ;
 | `resource Marble marble;` | `Stored<Marble> marble;` | a one-row buffer, kept |
 | `list float4 spots[8] shared;`, `resource uint hits shared;` | `[Shared] [Size(8)] List<float4> spots;` | the frame's: one for every stack that declares it, kept; the runner runs its writers' systems before its readers' |
 | `image float heat shared;` | `[Shared] Image<float> heat;` | the frame's, the screen's size, cleared each frame; read at `i.pixel`, and a pixel system over it writes the screen's pixel under the box's |
+| `image float4 bloom scale 0.5;`, `image float4 held[W, H];` | `[Scale(0.5)] Image<float4> bloom;`, `[Size(W, H)] Image<float4> held;` | the box's size scaled (rounded up), or a fixed size; a pixel system over one covers that image, not the box |
 | `image float4 mirrored view;` | `[View] Image<float4> mirrored;` | the canvas drawn again before the stack runs, from the subtree the material names |
 | `inbox Shown looks[LOOKS];` | `[Host] [Size(LOOKS)] List<Shown> looks;` | rows the CPU hands in each frame; without `[n]` the host sizes it. Systems `reads` it; one that `writes` it is refused |
 | `outbox uint seen[4];` | `[Reported] [Size(4)] List<uint> seen;` | rows the GPU writes and the host reads back each frame, a few frames late. The IDE's VALUE and COST maps keep their ranges in one (`xanaduRanges`) |

@@ -53,6 +53,11 @@ public sealed class ParserTests
         Assert.That(((ImageItem)file.Items[3]).View);
         Assert.That(((OutboxItem)file.Items[4]).Size, Is.EqualTo("4"));
         Assert.That(() => Parse("image float4 far view kept;"), Throws.InstanceOf<XsError>());
+
+        XsFile sized = Parse("image float4 bloom scale 0.5;\nimage float4 held[MAX_W, MAX_H] kept;");
+        Assert.That(((ImageItem)sized.Items[0]).Scale, Is.EqualTo("0.5"));
+        Assert.That((((ImageItem)sized.Items[1]).Width, ((ImageItem)sized.Items[1]).Height), Is.EqualTo(("MAX_W", "MAX_H")));
+        Assert.That(() => Parse("image float4 both[4, 4] scale 0.5;"), Throws.InstanceOf<XsError>());
     }
 
     [Test]

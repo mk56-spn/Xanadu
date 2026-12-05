@@ -130,4 +130,16 @@ public sealed class XsInboxGridTests
         Assert.That(plan.Images.Single(image => image.Name == "depth").Shared);
         Assert.That(plan.Buffers.Single(buffer => buffer.Name == "spots").Shared);
     }
+
+    [Test]
+    public void APixelSystemRunsOverItsImagesSize()
+    {
+        string halved = Sea.Replace("image float depth;", "image float depth;\nimage float4 bloom scale 0.5;\nimage float4 held[64, 32];")
+            .Replace("present(shown, depth);", "present(shown, depth);\nsystem half each pixel b in bloom { b.value = float4(1); }\nsystem fixed each pixel h in held { h.value = float4(1); }");
+        StackBuild plan = Compile(halved).Build!.Shape;
+        Assert.That(plan.Images.Single(image => image.Name == "bloom").Size.Scale, Is.EqualTo(0.5f));
+        Assert.That((plan.Images.Single(image => image.Name == "held").Size.Width, plan.Images.Single(image => image.Name == "held").Size.Height), Is.EqualTo((64, 32)));
+        Assert.That(plan.Passes.Single(pass => pass.Name == "half").PixelsOver, Is.EqualTo("bloom"));
+        Assert.That(plan.Passes.Single(pass => pass.Name == "sea").PixelsOver, Is.Null);
+    }
 }
