@@ -21,7 +21,6 @@ internal sealed class ShelfSystem : BaseSystem, IDisposable
 
     private readonly EntityStore _store;
     private readonly ShaderGrid _grid;
-    private readonly StillSystem _stills;
     private readonly ShaderToolLayout _ui;
     private readonly IDisposable _presses;
 
@@ -29,9 +28,9 @@ internal sealed class ShelfSystem : BaseSystem, IDisposable
     private readonly List<Action> _asked = [];
 
     /// <summary>Lists every stack under the root, and <paramref name="open"/> too when it is a stack elsewhere (a doc shader); that one, or the first, is open.</summary>
-    public ShelfSystem(EntityStore store, ShaderGrid grid, StillSystem stills, ShaderToolLayout ui, Entity explorer, string? open)
+    public ShelfSystem(EntityStore store, ShaderGrid grid, ShaderToolLayout ui, Entity explorer, string? open)
     {
-        (_store, _grid, _stills, _ui) = (store, grid, stills, ui);
+        (_store, _grid, _ui) = (store, grid, ui);
         Entity places = store.CreateEntity(new ShaderPlaces(Store.Places()));
         foreach (ShaderPlace place in places.GetComponent<ShaderPlaces>().Value)
         {
@@ -111,7 +110,7 @@ internal sealed class ShelfSystem : BaseSystem, IDisposable
     private Entity Add(string path)
     {
         Entity stack = _store.CreateEntity(new Name(path), Tags.Get<ShelvedStack>());
-        _grid.Add(stack, LabStacks.Holds(path) ? _stills.Make(stack) : null);
+        _grid.Add(stack);
         return stack;
     }
 

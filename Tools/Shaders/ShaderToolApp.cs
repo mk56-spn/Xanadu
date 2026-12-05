@@ -30,8 +30,7 @@ internal enum ToolCommand { Explorer, Resources, Data, Perf, Output, Browse, Cod
 /// picked, until saved (Ctrl+S or SAVE) or put back (REVERT). The strip's BR opens every stack as live
 /// thumbnails (<see cref="ShaderGrid"/>). The built-in docs drop over it all on the backtick (<see cref="ShaderDocs"/>).
 /// <para>
-/// Its parts are systems on the tool's entities (Docs/shader-ide-ecs.md): the stacks (<see cref="ShelfSystem"/>,
-/// <see cref="StillSystem"/>), the session editing the open one (<see cref="SessionSystem"/>,
+/// Its parts are systems on the tool's entities (Docs/shader-ide-ecs.md): the stacks (<see cref="ShelfSystem"/>), the session editing the open one (<see cref="SessionSystem"/>,
 /// <see cref="ChangesSystem"/>) and the buttons (<see cref="ToolbarSystem"/>). The app wires them to the host, which
 /// runs the session's editor, preview, compile and chrome itself (<see cref="SessionSystems"/>), as it does the docs'.
 /// </para>
@@ -69,9 +68,8 @@ internal sealed class ShaderToolApp : HostApp
         _footer = new FooterSystem(Entities, Renderer, Canvas.RootHandle, SessionSystem.StageZ + 1, _ui);
         _plan = new PlanSystem(Entities, _ui, _footer);
 
-        var stills = new StillSystem(Renderer, Canvas, Width, Height);
         var session = new SessionSystem(Entities, _ui, Renderer, Canvas.RootHandle, toasts, _footer.Timings, _grid, _explorer.Entity, graph, StartTriangles);
-        _shelf = new ShelfSystem(Entities, _grid, stills, _ui, _explorer.Entity, open);
+        _shelf = new ShelfSystem(Entities, _grid, _ui, _explorer.Entity, open);
         _toolbar = new ToolbarSystem(Entities, _ui, _grid, _docs, Inputs.Keyboard, () => TerminalOpen);
         Entity places = Shelf.Places(Entities);
         var search = new ShaderSearch(Entities, new QuickPick(Entities), new SearchPlaces(
@@ -83,7 +81,7 @@ internal sealed class ShaderToolApp : HostApp
         UseSystems(new SystemRoot(Entities, "Shaders")
         {
             toasts, _docs.System, new Xanadu.Ui.Systems.Groups.TimelineSystemGroup(Pointer, Pointer), new LookSystem(Entities),
-            stills, _toolbar, _shelf, new ChangesSystem(Entities, _ui, _grid, stills, Renderer), session, search,
+            _toolbar, _shelf, new ChangesSystem(Entities, _ui, _grid, Renderer), session, search,
             _plan, _footer, new RunStripSystem(Entities, _ui, _footer), _explorer,
         });
     }

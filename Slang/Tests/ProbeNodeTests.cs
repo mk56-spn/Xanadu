@@ -14,8 +14,36 @@ public sealed class ProbeNodeTests
     private static CompiledShader Compile(string source) =>
         SlangShaders.CompileEffectBody("probe", ShaderStack.Compose("probe", [new StackFile("graph.slang", source)]));
 
-    private static string FlatMeshes() =>
-        File.ReadAllText(Path.Combine(Path.GetDirectoryName(ShippedLibrary.Path)!, "Lab/flat_meshes/flat.slang"));
+    /// <summary>A pool of flat sheets drawn as a mesh draw named <c>shown</c>: something for the probes to probe.</summary>
+    private static string FlatMeshes() => """
+        import xanadu;
+        static const uint EACH = 4;
+        static const uint PAGES = 2 * EACH;
+        [Cached] [Size(PAGES)] Meshes pool;
+
+        [Pass(128, over: PAGES * 128)]
+        void make(uint i)
+        {
+            MeshPage p = pool.page(i, EACH);
+            pool.grid(Sheet(float2(200 + 40 * p.object, 180)), p, uint2(16));
+        }
+
+        [MeshDraw(shade: look, counts: pool, copies: PAGES)]
+        MeshPart shown(MeshPart m)
+        {
+            uint k = pool.objectOf(copy);
+            float scale = m.corner.rest.size.y / 810;
+            return pool.flat(m, float2(k * 220.0 - 110, 0) * scale, sin(time + k) * 0.2, scale);
+        }
+
+        float4 look(ItemInput i) { return colours.oklch(0.7, 0.15, float(pool.objectOf(copy)) / 2); }
+
+        void graph()
+        {
+            make();
+            shown(frame);
+        }
+        """;
 
     [Test]
     public void ProbingAddsAPassPerDraw()

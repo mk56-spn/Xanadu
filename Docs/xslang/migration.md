@@ -548,6 +548,13 @@ pair was looked at side by side: the same picture at a slightly different moment
 
 ### Phase 5, started (2026-12-05)
 
+**`Assets/Shaders/Lab` deleted (user, 2026-12-05): "stop wasting time on the lab, nuke all its shader stuff".** Every
+Lab stack is gone, ported or not, with what existed only for them: `LabStacks`, the shader tool's still thumbnails
+(`StillSystem`, `Still`), the Labs tool's CHESS tab, and the tests that compiled Lab stacks (`StackGraphTests`,
+`VisTests`, three `WorldTests`; `ProbeNodeTests` and `WatchNodeTests` now carry their own snippets). `graph_board`
+was the shader editor's graph underlay, not an experiment: it moved to `Editor/graph_board`. The Lab entries below
+are the history of what each construct was first built for; the constructs stay.
+
 - [x] 5.4 without blocks: `Lab/mesh_shader`, `Lab/task_shader`, `Lab/text_letters` are meshlets (`launch grid`,
       `count`, a shape); the cell `c` is set in the count function and the fragment block too. Matches by eye.
 - [x] `present(shown, depth)`: the depth through `SV_Depth`, pixels with no colour writing none. `Lab/trace_wave`

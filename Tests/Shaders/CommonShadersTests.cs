@@ -10,7 +10,6 @@ public sealed class CommonShadersTests
     public void AnyStackUnderTheShadersFolderIsKnown()
     {
         Assert.That(CommonShaders.IsKnown(CommonShaders.Paths[0]), Is.True);
-        Assert.That(CommonShaders.IsKnown("Assets/Shaders/Lab/scene_room"), Is.True);
         Assert.That(CommonShaders.IsKnown("Assets/Shaders/Learn/planet"), Is.True);
     }
 

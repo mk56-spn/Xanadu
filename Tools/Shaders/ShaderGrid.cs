@@ -132,20 +132,17 @@ internal sealed class ShaderGrid
     }
 
     /// <summary>
-    /// A stack's card. The effect as shipped, drawn live with its own defaults, or a still
-    /// (<paramref name="still"/>) for one too heavy to draw live; a box the thumbnail's size
+    /// A stack's card. The effect as shipped, drawn live with its own defaults; a box the thumbnail's size
     /// clips it, as an effect that moves its own vertices (a deform) would draw past it.
     /// </summary>
-    public void Add(Entity stack, Handle? still)
+    public void Add(Entity stack)
     {
         string path = Shelf.PathOf(stack), name = Shelf.ShortName(path);
         UiNode card = _tabs[TabFor(FolderOf(name))].Grid.Column().Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Stretch).Width(ThumbWidth)
             .Tag<StackCard>().With(new Subject(stack)).With(CardMenu(name));
         UiNode frame = card.Column().Size(ThumbWidth, ThumbHeight).Clip();
         var size = new Vector2(ThumbWidth, ThumbHeight);
-        (still is { } texture
-                ? frame.Image(texture, size)
-                : frame.Rect(Colors.White, size: size).With(new UiMaterial(new CanvasMaterial(path))))
+        frame.Rect(Colors.White, size: size).With(new UiMaterial(new CanvasMaterial(path)))
             .Input()
             .Tooltip(path)
             .With(UiCommand.Of(GridCommand.Pick));
@@ -200,12 +197,10 @@ internal sealed class ShaderGrid
         string path = Shelf.PathOf(stack), name = Shelf.ShortName(path);
         UiText.Set(NameOf(card), name);
         card.AddComponent(CardMenu(name));
-        UiNode thumb = UiNode.Wrap(Thumb(card)).Tooltip(path);
-        if (!stack.HasComponent<Still>())
-            thumb.With(new UiMaterial(new CanvasMaterial(path)));
+        UiNode.Wrap(Thumb(card)).Tooltip(path).With(new UiMaterial(new CanvasMaterial(path)));
     }
 
-    /// <summary>The stack's thumbnail: the still's image or the live material, for a picture of the stack elsewhere.</summary>
+    /// <summary>The stack's thumbnail, its live material: for a picture of the stack elsewhere.</summary>
     public static Entity ThumbOf(Entity stack) => Thumb(CardOf(stack));
 
     /// <summary>Takes the stack's card out of the grid: the stack is going. Its place stays, so the rest keep theirs.</summary>

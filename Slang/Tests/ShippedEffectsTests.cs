@@ -28,14 +28,4 @@ public sealed class ShippedEffectsTests
 
         Assert.That(compiled.Spirv.Length, Is.GreaterThan(20));
     }
-
-    [Test]
-    public void OnlyTheLabFolderIsLabOnly()
-    {
-        Assert.That(LabStacks.Holds("Assets/Shaders/Lab/raymarch_tiled"), Is.True);
-        Assert.That(LabStacks.Holds("/home/x/game/Assets/Shaders/Lab/a"), Is.True);
-        Assert.That(LabStacks.Holds(@"C:\game\Assets\Shaders\Lab\a.slang"), Is.True);
-        Assert.That(LabStacks.Holds("Assets/Shaders/Misc/Lab"), Is.False);
-        Assert.That(LabStacks.Holds("Assets/Shaders/Game/note_background"), Is.False);
-    }
 }

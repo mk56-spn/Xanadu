@@ -1,4 +1,3 @@
-using System.IO;
 using System.Linq;
 using NUnit.Framework;
 
@@ -27,48 +26,16 @@ public sealed class WorldTests
         return lowered[open..lowered.IndexOf('\n', open)];
     }
 
-    [Test]
-    public void FountainCompilesOnTheWorld()
-    {
-        string folder = Path.Combine(Path.GetDirectoryName(ShippedLibrary.Path)!, "Lab/fountain");
-        CompiledShader compiled = SlangShaders.CompileEffectBody("fountain", ShaderStack.Compose(folder, ShaderStack.Read(folder)));
-        StackBuild build = compiled.Build!.Shape;
 
-        Assert.That(build.Buffers.Single(b => b.Name == "world_generations").Shared, Is.True);
-        Assert.That(build.Buffers.Single(b => b.Name == "world_heapA").Shared, Is.True);
-        Assert.That(build.Buffers.Single(b => b.Name == "shown_items").Shared, Is.False, "the draw's list is the stack's own");
-    }
-
-    [Test]
-    public void TheWorldIsTheSameListsWhateverItsKinds()
-    {
-        string folder = Path.Combine(Path.GetDirectoryName(ShippedLibrary.Path)!, "Lab/particles");
-        StackBuild build = SlangShaders.CompileEffectBody("particles", ShaderStack.Compose(folder, ShaderStack.Read(folder))).Build!.Shape;
-        string fountain = Path.Combine(Path.GetDirectoryName(ShippedLibrary.Path)!, "Lab/fountain");
-        StackBuild other = SlangShaders.CompileEffectBody("fountain", ShaderStack.Compose(fountain, ShaderStack.Read(fountain))).Build!.Shape;
-
-        Assert.That(build.Buffers.Where(b => b.Shared).Select(b => b.Name), Is.EquivalentTo(other.Buffers.Where(b => b.Shared).Select(b => b.Name)));
-        Assert.That(build.Buffers.Count(b => b.Name.StartsWith("world_")), Is.LessThan(20));
-    }
 
     [Test]
     public void KindsAreNumberedByStackAndName()
     {
-        Assert.That(BuildWorld.Id("Particle", "Lab/fountain"), Is.EqualTo(BuildWorld.Id("Particle", "Lab/fountain")));
-        Assert.That(BuildWorld.Id("Particle", "Lab/fountain"), Is.Not.EqualTo(BuildWorld.Id("Particle", "Lab/particles")));
+        Assert.That(BuildWorld.Id("Particle", "Misc/fountain"), Is.EqualTo(BuildWorld.Id("Particle", "Misc/fountain")));
+        Assert.That(BuildWorld.Id("Particle", "Misc/fountain"), Is.Not.EqualTo(BuildWorld.Id("Particle", "Misc/particles")));
         Assert.That(BuildWorld.Lower(Head + "void graph() { }"), Does.Contain($"extension Spot : IComponent {{ static uint id() {{ return {BuildWorld.Id("Spot")}u; }} }}"));
     }
 
-    [Test]
-    public void SparksBuildTheirTreeInCollide()
-    {
-        string folder = Path.Combine(Path.GetDirectoryName(ShippedLibrary.Path)!, "Lab/bvh_sparks");
-        CompiledShader compiled = SlangShaders.CompileEffectBody("Lab/bvh_sparks", ShaderStack.Compose(folder, ShaderStack.Read(folder)));
-
-        Assert.That(compiled.Groups.Select(g => g.Name), Is.EqualTo(new[] { "Sim", "Collide" }));
-        Assert.That(compiled.Groups[1].Passes, Does.Contain("code").And.Contain("move"));
-        Assert.That(compiled.Build!.Passes.Select(p => p.Name), Does.Contain("world.flush"));
-    }
 
     [Test]
     public void SystemsRunInGroupsThenFlush()
@@ -138,7 +105,7 @@ public sealed class WorldTests
             [System(Early)] void steer(inout Speed s) { }
             void graph() { }
             """;
-        string lowered = BuildWorld.Lower("Lab/test", source, out GraphGroup[] groups);
+        string lowered = BuildWorld.Lower("Misc/test", source, out GraphGroup[] groups);
         string end = BuildQueries.GroupEnd(false);
 
         Assert.That(Schedule(lowered), Does.Contain($"steer(); {end}think(); {end}move(); {end}glow(); {end}"));

@@ -263,7 +263,7 @@ internal sealed class CanvasPipelines : IDisposable
         string root = GamePaths.Full("Assets/Shaders");
         string library = Path.Combine(root, "Library");
         // The engine's own first: the frame waits on those.
-        foreach (string path in ShaderStack.Under(root, skip: library).Where(folder => !LabStacks.Holds(folder + "/"))
+        foreach (string path in ShaderStack.Under(root, skip: library)
                      .Select(folder => "Assets/Shaders/" + Path.GetRelativePath(root, folder).Replace('\\', '/'))
                      .OrderBy(path => !Essential(path)))
         {

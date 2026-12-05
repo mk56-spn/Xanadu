@@ -10,7 +10,7 @@ namespace Xanadu.Tests.Shaders;
 [TestFixture]
 public sealed class ShaderHistoryFolderTests
 {
-    private const string Stack = "Assets/Shaders/Lab/glow";
+    private const string Stack = "Assets/Shaders/Misc/glow";
 
     private string _root = "";
     private DateTime _now;

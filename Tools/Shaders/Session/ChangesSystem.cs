@@ -21,13 +21,12 @@ internal sealed class ChangesSystem : BaseSystem
     private readonly EntityStore _store;
     private readonly ShaderToolLayout _ui;
     private readonly ShaderGrid _grid;
-    private readonly StillSystem _stills;
     private readonly CanvasRenderer _renderer;
     private bool _save, _revert;
 
-    public ChangesSystem(EntityStore store, ShaderToolLayout ui, ShaderGrid grid, StillSystem stills, CanvasRenderer renderer)
+    public ChangesSystem(EntityStore store, ShaderToolLayout ui, ShaderGrid grid, CanvasRenderer renderer)
     {
-        (_store, _ui, _grid, _stills, _renderer) = (store, ui, grid, stills, renderer);
+        (_store, _ui, _grid, _renderer) = (store, ui, grid, renderer);
         Entity session = Session.Of(store);
         session.AddSignalHandler<SaveStack>(_ => _save = true);
         session.AddSignalHandler<RevertStack>(_ => _revert = true);
@@ -73,7 +72,6 @@ internal sealed class ChangesSystem : BaseSystem
         session.GetComponent<ComparedVersion>().Value = -1;
         // The thumbnail draws the file, so it compiles again from what was just written.
         _renderer.Pipelines.Reload(path);
-        _stills.Redraw(stack);
     }
 
     /// <summary>Marks the stack, the bar and the grid when the files differ from the folder; only when the editor's version moved.</summary>

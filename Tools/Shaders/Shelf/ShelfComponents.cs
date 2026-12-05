@@ -8,7 +8,7 @@ namespace Xanadu.Tools.Shaders;
 
 /// <summary>
 /// A stack the tool knows, one entity each, made when the tool starts or the stack is made, deleted with it. Its
-/// <see cref="Xanadu.Core.Name"/> is its path (<c>Assets/Shaders/Lab/particles</c>), so a path finds it
+/// <see cref="Xanadu.Core.Name"/> is its path (<c>Assets/Shaders/Learn/planet</c>), so a path finds it
 /// (<see cref="Shelf.Stack"/>); the open one is <see cref="Xanadu.Core.Selected"/>.
 /// </summary>
 internal struct ShelvedStack : ITag;
@@ -33,14 +33,3 @@ internal struct SavedFiles(List<StackFile> files) : IComponent
 
 /// <summary>A card in the grid; its <see cref="Xanadu.Core.Subject"/> is its stack.</summary>
 internal struct StackCard : ITag;
-
-/// <summary>
-/// A stack too heavy to draw live in the grid (the Lab's): the frame-sized texture its card shows, and the offscreen
-/// item drawing it for <see cref="Left"/> more frames (none once it settles).
-/// </summary>
-internal struct Still : IComponent
-{
-    public Texture Target;
-    public Handle Root;
-    public int Left;
-}

@@ -14,7 +14,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// </summary>
 internal sealed class GraphUnderlay
 {
-    private const string Shader = "Assets/Shaders/Lab/graph_board";
+    private const string Shader = "Assets/Shaders/Editor/graph_board";
 
     /// <summary>The stack's buffer size (WIRES in its board.slang).</summary>
     private const int MaxWires = 512;

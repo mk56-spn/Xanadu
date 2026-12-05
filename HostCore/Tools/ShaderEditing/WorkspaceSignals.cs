@@ -1,6 +1,6 @@
 namespace Xanadu.Host.Tools.ShaderEditing;
 
-/// <summary>Open the stack at this path (<c>Assets/Shaders/Lab/particles</c>).</summary>
+/// <summary>Open the stack at this path (<c>Assets/Shaders/Learn/planet</c>).</summary>
 internal readonly record struct OpenStack(string Path);
 
 /// <summary>Show this file of the open stack in the code (<c>build.slang</c>, <c>cards/rules.slang</c>).</summary>
