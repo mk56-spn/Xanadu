@@ -1,0 +1,95 @@
+using Friflo.Engine.ECS;
+
+namespace XSlang;
+
+// Lint, how a system is run (grammar.md §3).
+
+/// <summary>Rule: <c>launched by c</c> names a <c>block Commands</c> of the stack.</summary>
+internal sealed class LaunchedByCommands : SystemRule
+{
+    protected override void Check(SystemItem system, Entity item)
+    {
+        if (system.LaunchedBy is { } named && Declared(named) is not BlockItem { Type: "Commands" })
+            Problem(item, system.Line, $"{system.Name} is launched by {named}, which isn't a block Commands of the stack");
+    }
+}
+
+/// <summary>Rule: a system the GPU picks (<c>launched by</c>) takes no repeat or when, and isn't a draw or a world system.</summary>
+internal sealed class PickedSystemsArePlain : SystemRule
+{
+    protected override void Check(SystemItem system, Entity item)
+    {
+        if (system.LaunchedBy is { } commands && (system.Repeat is not null || system.When is not null || system.Draws || system.Group is not null))
+            Problem(item, system.Line,
+                $"{system.Name} is launched by {commands}: the GPU picks it, so it takes no repeat or when, and picked draws and world systems aren't built");
+    }
+}
+
+/// <summary>Rule: <c>repeat</c> is for systems over numbers (<c>once</c>, <c>each i &lt; n</c>), not draws or world systems.</summary>
+internal sealed class RepeatIsOverNumbers : SystemRule
+{
+    protected override void Check(SystemItem system, Entity item)
+    {
+        if (system.Repeat is not null && (system.Domain is not (OnceDomain or IndexDomain) || system.Draws || system.Group is not null))
+            Problem(item, system.Line,
+                $"{system.Name} repeats, which is built for systems over numbers (once, each i < n) outside the world's groups");
+    }
+}
+
+/// <summary>Rule: <c>each k given by host</c> counts a draw's copies; a system counts its threads with <c>each i &lt; n</c>.</summary>
+internal sealed class HostCopiesAreDraws : SystemRule
+{
+    protected override void Check(SystemItem system, Entity item)
+    {
+        if (system.Domain is HostCopiesDomain && !system.Draws)
+            Problem(item, system.Line,
+                $"{system.Name}'s copies are given by the host, which is for draws: count a system's threads with each i < n");
+    }
+}
+
+/// <summary>Rule: a draw's copies are <c>each i &lt; n</c>, never <c>in n groups of k</c>.</summary>
+internal sealed class GroupsDontDraw : SystemRule
+{
+    protected override void Check(SystemItem system, Entity item)
+    {
+        if (system.Domain is IndexDomain { Groups: true } && system.Draws)
+            Problem(item, system.Line, $"{system.Name} draws: its copies are each i < n, not groups");
+    }
+}
+
+// Lint, what a body holds (grammar.md §4, §5).
+
+/// <summary>Rule: <c>merge</c> sits inside an <c>each fragment</c> block.</summary>
+internal sealed class MergeInAFragment : SystemRule
+{
+    protected override void Check(SystemItem system, Entity item)
+    {
+        Token[] tokens = [.. Analysis.Words(item.Parent).Select(word => word.GetComponent<Lexeme>().Token)];
+        Span[] fragments = [.. system.Statements.Where(statement => statement.Kind == StatementKind.Fragment)
+            .Select(fragment => Block(tokens, fragment))];
+        foreach (Statement merge in system.Statements.Where(statement => statement.Kind == StatementKind.Merge))
+        {
+            if (!fragments.Any(block => block.Start <= merge.At.Start && merge.At.End <= block.End))
+                Problem(item, merge.Line, "merge hands a fragment to the merger, so it belongs in an each fragment block");
+        }
+    }
+
+    /// <summary>From an <c>each fragment</c> to the end of the block after it.</summary>
+    private static Span Block(Token[] tokens, Statement fragment)
+    {
+        int k = 0;
+        while (k < tokens.Length && tokens[k].Start < fragment.At.Start)
+            k++;
+        while (k < tokens.Length && !tokens[k].Is("{"))
+            k++;
+        int depth = 0;
+        for (int at = k; at < tokens.Length; at++)
+        {
+            depth += tokens[at].Is("{") ? 1 : tokens[at].Is("}") ? -1 : 0;
+            if (depth == 0)
+                return new Span(fragment.At.Start, tokens[at].Start);
+        }
+
+        return new Span(fragment.At.Start, int.MaxValue);
+    }
+}

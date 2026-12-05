@@ -1,0 +1,109 @@
+using Friflo.Engine.ECS;
+
+namespace XSlang;
+
+// The analysis's data (Docs/xslang/analysis.md §2). A stack is a file entity per file; under each, a word entity per
+// token and an item entity per top-level item; problems hang off the file they are in. Kinds are tags.
+
+/// <summary>A file's label: what problems carry (<c>bends.xs</c>, or the stack's path to it).</summary>
+public struct Label(string value) : IComponent
+{
+    public string Value = value;
+}
+
+/// <summary>A file's text, as written.</summary>
+public struct SourceText(string value) : IComponent
+{
+    public string Value = value;
+}
+
+/// <summary>A word: one token of a file, with its text and place.</summary>
+public struct Lexeme(Token token) : IComponent
+{
+    public Token Token = token;
+}
+
+/// <summary>An item: what the parser read at a file's top level (a declaration, a system, a use, plain Slang).</summary>
+public struct Parsed(Item item) : IComponent
+{
+    public Item Item = item;
+}
+
+/// <summary>The name an item declares, indexed: every item of a name is one lookup away.</summary>
+public struct Named(string value) : IIndexedComponent<string>
+{
+    public string Value = value;
+
+    public readonly string GetIndexedValue() => Value;
+}
+
+/// <summary>On a word: the item it names (this <c>look</c> is that function).</summary>
+public struct Means(Entity target) : ILinkComponent
+{
+    public Entity Target = target;
+
+    public readonly Entity GetIndexedValue() => Target;
+}
+
+/// <summary>On an item: the word that is its name where it is declared.</summary>
+public struct Declares(Entity name) : ILinkComponent
+{
+    public Entity Name = name;
+
+    public readonly Entity GetIndexedValue() => Name;
+}
+
+/// <summary>On a problem: the item or word it is about.</summary>
+public struct About(Entity target) : ILinkComponent
+{
+    public Entity Target = target;
+
+    public readonly Entity GetIndexedValue() => Target;
+}
+
+/// <summary>A problem: what is wrong, and the line it is on (from 1).</summary>
+public struct Problem(string text, int line) : IComponent
+{
+    public string Text = text;
+    public int Line = line;
+}
+
+/// <summary>What an item is.</summary>
+public static class Kind
+{
+    public struct List : ITag;
+    public struct Image : ITag;
+    public struct Resource : ITag;
+    public struct Inbox : ITag;
+    public struct Outbox : ITag;
+    public struct Block : ITag;
+    public struct Query : ITag;
+    public struct Component : ITag;
+    public struct Tag : ITag;
+    public struct Uniform : ITag;
+    public struct Texture : ITag;
+    public struct System : ITag;
+
+    /// <summary>A top-level call of a library system: <c>present(shown);</c>.</summary>
+    public struct Use : ITag;
+
+    /// <summary>Plain Slang: a function, a struct, a constant, an import.</summary>
+    public struct Slang : ITag;
+}
+
+/// <summary>What a word is.</summary>
+public static class Word
+{
+    /// <summary>A name or a keyword (letters, digits and _).</summary>
+    public struct Name : ITag;
+
+    /// <summary>A name right after a dot: a field or a method, never a name of its own.</summary>
+    public struct Member : ITag;
+}
+
+/// <summary>How bad a problem is.</summary>
+public static class Severity
+{
+    /// <summary>The stack can't compile.</summary>
+    public struct Error : ITag;
+}

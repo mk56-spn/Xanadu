@@ -9,36 +9,78 @@ public static class Parser
     /// <summary>The words that start an XSlang declaration at a file's top level.</summary>
     public static readonly string[] Keywords = ["list", "image", "resource", "component", "tag", "query", "system", "inbox", "outbox", "block", "texture"];
 
-    /// <summary>The program in these files (label, text), each parsed; throws <see cref="XsError"/> at the first problem.</summary>
-    public static XsProgram Parse(IEnumerable<(string Label, string Text)> files) =>
-        new([.. files.Select(file => ParseFile(file.Label, file.Text))]);
+    /// <summary>The program in these files (label, text), analysed; throws <see cref="XsError"/> at its first problem.</summary>
+    public static XsProgram Parse(IEnumerable<(string Label, string Text)> files) => Analysis.Of(files).Compiled;
 
-    /// <summary>One file, parsed.</summary>
-    public static XsFile ParseFile(string label, string text)
+    /// <summary>
+    /// One file, parsed, throwing <see cref="XsError"/> at its first problem. The compiler reads files through
+    /// <see cref="Analysis"/>, which collects every problem instead.
+    /// </summary>
+    public static XsFile ParseFile(string label, string text) => ParseFile(label, text, Lexer.Read(text, label), null);
+
+    /// <summary>
+    /// One file's items from its tokens. With <paramref name="problems"/>, an item that can't be read is a problem there
+    /// and the parser goes on after it (past its <c>;</c> or its block); without, the problem is thrown.
+    /// </summary>
+    public static XsFile ParseFile(string label, string text, IReadOnlyList<Token> tokens, List<XsError>? problems)
     {
-        List<Token> tokens = Lexer.Read(text, label);
         var cursor = new Cursor(tokens, label);
         List<Item> items = [];
         while (!cursor.Done)
         {
-            Token first = cursor.Peek();
-            if (first.Kind == TokenKind.Directive)
+            int from = cursor.At;
+            try
             {
-                cursor.Take();
-                items.Add(new SlangItem(new Span(first.Start, first.End), first.Line, null));
-                continue;
+                items.Add(Item(cursor));
             }
-
-            Item item = UniformAhead(cursor) ? Uniform(cursor)
-                : DeclarationAhead(cursor) is { } keyword ? Declaration(cursor, keyword)
-                : first.IsWord && (cursor.Peek(1).Is("(") || (cursor.Peek(1).Is(".") && cursor.Peek(2).IsWord && cursor.Peek(3).Is("(")))
-                    && Array.IndexOf(Keywords, first.Text) < 0 && IsUse(cursor)
-                    ? Use(cursor)
-                    : Slang(cursor);
-            items.Add(item);
+            catch (XsError problem) when (problems is not null)
+            {
+                problems.Add(problem);
+                cursor.At = Recover(text, tokens, from);
+            }
         }
 
         return new XsFile(label, text, tokens, items);
+    }
+
+    private static Item Item(Cursor cursor)
+    {
+        Token first = cursor.Peek();
+        if (first.Kind == TokenKind.Directive)
+        {
+            cursor.Take();
+            return new SlangItem(new Span(first.Start, first.End), first.Line, null);
+        }
+
+        return UniformAhead(cursor) ? Uniform(cursor)
+            : DeclarationAhead(cursor) is { } keyword ? Declaration(cursor, keyword)
+            : first.IsWord && (cursor.Peek(1).Is("(") || (cursor.Peek(1).Is(".") && cursor.Peek(2).IsWord && cursor.Peek(3).Is("(")))
+                && Array.IndexOf(Keywords, first.Text) < 0 && IsUse(cursor)
+                ? Use(cursor)
+                : Slang(cursor);
+    }
+
+    /// <summary>
+    /// Where to read on after an item that failed from <paramref name="from"/>: past its <c>;</c> or its outermost block;
+    /// when its block never closes, the next line that starts at the left edge (where top-level items are written).
+    /// </summary>
+    private static int Recover(string text, IReadOnlyList<Token> tokens, int from)
+    {
+        int depth = 0;
+        for (int k = from; k < tokens.Count; k++)
+        {
+            depth += tokens[k].Is("{") || tokens[k].Is("(") || tokens[k].Is("[") ? 1 : tokens[k].Is("}") || tokens[k].Is(")") || tokens[k].Is("]") ? -1 : 0;
+            if (depth <= 0 && (tokens[k].Is(";") || tokens[k].Is("}")))
+                return k + 1 < tokens.Count && tokens[k].Is("}") && tokens[k + 1].Is(";") ? k + 2 : k + 1;
+        }
+
+        for (int k = from + 1; k < tokens.Count; k++)
+        {
+            if (tokens[k].Start > 0 && text[tokens[k].Start - 1] == '\n' && tokens[k].Line > tokens[from].Line)
+                return k;
+        }
+
+        return tokens.Count;
     }
 
     /// <summary>The keyword of a declaration or system starting here, after any attributes in brackets; null when none does.</summary>

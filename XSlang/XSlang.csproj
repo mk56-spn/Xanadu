@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
     XSlang: the ECS-first GPU language (Docs/xslang/README.md) and its compiler. Portable: it references nothing of
-    Xanadu's (Directory.Build.targets fails the build if it does). Source in, plain Slang plus a typed program out;
+    Xanadu's (Directory.Build.targets fails the build if it does). Source in, plain Slang plus a typed program out; its analysis is an ECS (Docs/xslang/analysis.md);
     Xanadu's Slang layer turns that into the runner's plan.
   -->
   <PropertyGroup>
@@ -11,6 +11,10 @@
     <AssemblyName>XSlang</AssemblyName>
     <RootNamespace>XSlang</RootNamespace>
   </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Friflo.Engine.ECS" Version="4.0.0-preview.2" />
+    <PackageReference Include="Friflo.Engine.ECS.Boost" Version="4.0.0-preview.2" />
+  </ItemGroup>
   <ItemGroup>
     <Compile Remove="Tests/**" />
     <None Remove="Tests/**" />

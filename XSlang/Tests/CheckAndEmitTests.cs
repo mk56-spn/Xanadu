@@ -7,12 +7,12 @@ public sealed class CheckAndEmitTests
 {
     private static XsProgram Program(string text) => Parser.Parse([("t.xs", text)]);
 
-    private static XsError? Problem(string text) => Assert.Throws<XsError>(() => Checks.Run(Program(text)));
+    private static XsError? Problem(string text) => Assert.Throws<XsError>(() => Program(text));
 
     [Test]
     public void ADeclaredProgramPasses()
     {
-        Assert.DoesNotThrow(() => Checks.Run(Program("""
+        Assert.DoesNotThrow(() => _ = (Program("""
             [Cached] image float4 far;
             image float4 shown;
             float tangle(float2 p) { return 0; }
@@ -43,7 +43,7 @@ public sealed class CheckAndEmitTests
 
     [Test]
     public void AFieldIsNotAName() =>
-        Assert.DoesNotThrow(() => Checks.Run(Program("""
+        Assert.DoesNotThrow(() => _ = (Program("""
             resource Marble marble;
             image float4 shown;
             system look each pixel px in shown reads marble { px.value = px.canvas.shown + marble.at.x; }

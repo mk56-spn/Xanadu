@@ -38,7 +38,6 @@ public static partial class XsStack
         try
         {
             XsProgram program = Parser.Parse(sections.Select(section => (section.Label, body[section.Start..section.End])));
-            Checks.Run(program);
             var lowered = new XsBuild(program, Owner(sections[0].Label));
             int at = 0;
             foreach (((int start, int end, _), XsFile file) in sections.Zip(program.Files))

@@ -10,9 +10,21 @@ public static class Lexer
     private static readonly string[] Pairs =
         ["=>", "==", "!=", "<=", ">=", "&&", "||", "++", "--", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<", "::", "->"];
 
-    /// <summary>The tokens of <paramref name="text"/>; throws <see cref="XsError"/> on an unclosed comment or string.</summary>
-    public static List<Token> Read(string text, string label)
+    /// <summary>
+    /// The tokens of <paramref name="text"/>. An unclosed comment or string is a problem: added to
+    /// <paramref name="problems"/> (the comment then runs to the end, the string to its line's end), or thrown as an
+    /// <see cref="XsError"/> without them.
+    /// </summary>
+    public static List<Token> Read(string text, string label, List<XsError>? problems = null)
     {
+        void Problem(int at, string message)
+        {
+            var error = new XsError(label, at, message);
+            if (problems is null)
+                throw error;
+            problems.Add(error);
+        }
+
         List<Token> tokens = [];
         int i = 0, line = 1;
         bool lineStart = true;
@@ -45,7 +57,11 @@ public static class Lexer
             {
                 int close = text.IndexOf("*/", i + 2, StringComparison.Ordinal);
                 if (close < 0)
-                    throw new XsError(label, line, "this comment is never closed");
+                {
+                    Problem(line, "this comment is never closed");
+                    close = text.Length - 2;
+                }
+
                 line += Count(text, i, close, '\n');
                 i = close + 2;
                 continue;
@@ -77,13 +93,15 @@ public static class Lexer
                 while (i < text.Length && text[i] != c)
                 {
                     if (text[i] == '\n')
-                        throw new XsError(label, startLine, "this string is never closed");
+                        break;
                     i += text[i] == '\\' ? 2 : 1;
                 }
 
-                if (i >= text.Length)
-                    throw new XsError(label, startLine, "this string is never closed");
-                i++;
+                if (i >= text.Length || text[i] != c)
+                    Problem(startLine, "this string is never closed");
+                else
+                    i++;
+                i = Math.Min(i, text.Length);
                 tokens.Add(new Token(TokenKind.String, text[start..i], start, i, startLine));
             }
             else
