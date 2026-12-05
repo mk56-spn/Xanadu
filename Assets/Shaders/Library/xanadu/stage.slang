@@ -186,6 +186,8 @@ public struct MeshPart
     public ItemVertex corner;
     /// The triangle it joins, as three of the group's corners.
     public uint3 triangle;
+    /// Which of its cell's workgroups this is, when a count launched several: 0 up to what the count gave.
+    public uint nth;
     /// Set by a first-person view (`m.seen(world, normal, eye)`): the corner in the eye's own space, x and y pixels at
     /// the lens (x right, y down), z how far ahead. The GPU then divides by z itself: triangles are cut at the near
     /// plane instead of folding behind the eye, and what they carry blends in perspective.

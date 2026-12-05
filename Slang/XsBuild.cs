@@ -53,6 +53,12 @@ internal sealed class XsBuild(XsProgram program, string owner)
                     _out.Append(written);
                     _buffers.Add(((Declaration)item, start, _out.Length));
                     break;
+                case SystemItem { Domain: MeshletDomain meshlet } system:
+                    _systems.Add((system, _passes.Count));
+                    (string meshed, BuildPass mesh) = XsMeshDraws.Lower(file, system, meshlet, new BuildConstants(_out.ToString()), start);
+                    _passes.Add(mesh);
+                    _out.Append(meshed);
+                    break;
                 case SystemItem { Draws: true } system:
                     _systems.Add((system, _passes.Count));
                     (string drawn, BuildPass draw) = XsDraws.Lower(file, system, [.. program.Items.OfType<ListItem>()], start);

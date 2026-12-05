@@ -110,7 +110,7 @@ internal static partial class BuildPasses
     private static partial Regex MeshDrawDeclaration();
 
     /// <summary>The most corners, and the most triangles, a mesh draw's workgroup makes.</summary>
-    private const int MostMeshParts = 256;
+    internal const int MostMeshParts = 256;
 
     /// <summary>The most cells a draw's grid has along a side.</summary>
     private const int MostCells = 512;

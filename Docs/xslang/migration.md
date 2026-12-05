@@ -478,7 +478,13 @@ build yet, naming the line.
       copies over the query's count and reads each column with `world.get`. Not built: `spawn` with kinds, a stack's
       own group (no `group` declaration yet), an entity system without `in`. Shots: all four match the baselines by
       eye. Prose: `FirstParticles` (intro, steps 3 and 5). Tests: `Slang/Tests/XsWorldTests.cs`.
-- [ ] Batch E (`mesh_shaders`): waits on the mesh-draw grammar, the openest of grammar.md §7.
+- [x] **Batch E** (`mesh_shaders`, 6 steps): grammar.md §4's mesh draw, built as proposed (open: §7.5).
+      `Slang/XsMeshDraws.cs`; `MeshPart.nth` (the launch number, set by the mesh wrappers for every mesh draw) replaces
+      the old path's `uint nth` parameter. Shots: all six match the baselines by eye (time turns the stars and moves
+      the wave). Prose: `MeshShaders`. Tests: `Slang/Tests/XsMeshDrawTests.cs`, `XSlang/Tests` (meshlet parse).
+
+**Phase 0's scope is done: every doc shader is XSlang.** Next by migration.md: the rest of phase 3 (the editor), then
+the waves of §5 over `Assets/Shaders`.
 
 ### Phase 3, started
 

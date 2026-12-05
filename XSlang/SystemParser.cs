@@ -11,10 +11,12 @@ internal static class SystemParser
         string name = cursor.Name();
         string? group = cursor.Accept("in") ? cursor.Name() : null;
         List<string> after = cursor.Accept("after") ? cursor.Names() : [];
+        Launch? launch = cursor.Accept("launch") ? Launched(cursor) : null;
         Domain domain = cursor.Accept("once") ? new OnceDomain()
             : cursor.Accept("each") ? Each(cursor)
-            : cursor.Peek().Is("launch") ? throw cursor.Error("mesh draws (launch) aren't built yet: grammar.md §4, batch E")
-            : throw cursor.Error("a system runs once or each over something: once, each entity, each row, each pixel or each i < n");
+            : throw cursor.Error("a system runs once or each over something: once, each entity, each row, each pixel, each meshlet or each i < n");
+        if (launch is not null && domain is not MeshletDomain)
+            throw cursor.Error("launch starts copies of a mesh draw: each meshlet m (…) follows it");
         List<string> reads = [], writes = [];
         while (true)
         {
@@ -30,7 +32,22 @@ internal static class SystemParser
         Span body = cursor.Block();
         List<Statement> statements = Statements(cursor.Tokens, open + 1, cursor.At - 1, cursor.Label);
         return new SystemItem(new Span(first.Start, cursor.Tokens[cursor.At - 1].End), first.Line, name, group, after, domain,
-            reads, writes, body, statements);
+            reads, writes, body, statements, launch);
+    }
+
+    /// <summary>After <c>launch</c>: <c>grid(w, h) cell c [count f(c)]</c>.</summary>
+    private static Launch Launched(Cursor cursor)
+    {
+        cursor.Expect("grid");
+        cursor.Expect("(");
+        string width = cursor.Expression();
+        cursor.Expect(",");
+        string height = cursor.Expression();
+        cursor.Expect(")");
+        cursor.Expect("cell");
+        string cell = cursor.Name();
+        string? count = cursor.Accept("count") ? cursor.Expression("each") : null;
+        return new Launch(width, height, cell, count);
     }
 
     private static Domain Each(Cursor cursor)
@@ -63,6 +80,27 @@ internal static class SystemParser
             return new RowDomain(row, columns, cursor.Name());
         }
 
+        if (cursor.Accept("meshlet"))
+        {
+            string part = cursor.Name();
+            cursor.Expect("(");
+            if (cursor.Peek(1).Is("corners"))
+            {
+                string corners = cursor.Expression("corners");
+                cursor.Expect("corners");
+                cursor.Expect(",");
+                string triangles = cursor.Expression("triangles", "triangle");
+                if (!cursor.Accept("triangles"))
+                    cursor.Expect("triangle");
+                cursor.Expect(")");
+                return new MeshletDomain(part, corners, triangles, null);
+            }
+
+            string shape = cursor.Type();
+            cursor.Expect(")");
+            return new MeshletDomain(part, null, null, shape);
+        }
+
         if (cursor.Accept("pixel"))
         {
             string pixel = cursor.Name();
@@ -79,7 +117,7 @@ internal static class SystemParser
             return new IndexDomain(index, count, most);
         }
 
-        throw cursor.Error("each takes entity, row, pixel or i < n");
+        throw cursor.Error("each takes entity, row, pixel, meshlet or i < n");
     }
 
     private static List<Column> Columns(Cursor cursor)
@@ -155,9 +193,11 @@ internal static class SystemParser
         return to;
     }
 
-    /// <summary><c>raster n corners of f as list|strip</c>: past its last word.</summary>
+    /// <summary><c>raster n corners of f as list|strip</c>, or a meshlet's <c>raster m</c>: past its last word.</summary>
     private static int RasterEnd(IReadOnlyList<Token> tokens, int k, int to, string label)
     {
+        if (k + 2 <= to && tokens[k + 1].IsWord && !(k + 2 < to && tokens[k + 2].Is("corners")))
+            return k + 2;
         for (int at = k + 1; at + 1 < to; at++)
         {
             if (tokens[at].Is("as"))

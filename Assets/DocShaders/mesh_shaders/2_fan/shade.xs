@@ -1,11 +1,10 @@
 import xanadu;
 
-static const uint POINTS = 12;
+const uint POINTS = 12;
 
 // Thirteen corners: the middle, then twelve round it. Thirteen threads each place
 // one, and twelve triangles fan out from the middle.
-[MeshDraw(13, 12, shade: look)]
-MeshPart fan(MeshPart m)
+system fan each meshlet m (13 corners, 12 triangles)
 {
     uint k = m.thread;
     float2 size = m.corner.rest.size;
@@ -18,9 +17,10 @@ MeshPart fan(MeshPart m)
 
     // Triangle k is the middle and the rim corners either side of it, wrapping round.
     m.triangle = uint3(0, 1 + k, 1 + (k + 1) % POINTS);
-    return m;
+    raster m
+
+    each fragment ItemInput f
+    {
+        merge colours.gold into frame;
+    }
 }
-
-float4 look(ItemInput i) { return colours.gold; }
-
-void graph() { fan(frame); }

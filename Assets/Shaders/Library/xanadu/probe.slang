@@ -33,6 +33,7 @@ public MeshPart probePart(uint thread)
     m.corner.local = float2(PROBE_QUAD * 0.5);
     m.corner.rest = canvasFrom(float2(PROBE_QUAD, 0), float2(0, PROBE_QUAD), float2(0), float2(0.5));
     m.triangle = uint3(0);
+    m.nth = 0;
     m.eyeSpace = float3(0.0);
     m.perspective = false;
     return m;

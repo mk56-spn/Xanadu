@@ -89,6 +89,7 @@ internal static class MeshDrawWrap
                     m.corner = { middle, float2(0.5), float4(1.0), 0.5 * float2(length(q.xAxis), length(q.yAxis)),
                         canvasFrom(q.xAxis, q.yAxis, q.corner, float2(0.5)), k, 0.0, float3(0.0), float3(0.0) };
                     m.triangle = uint3(0);
+                    m.nth = launch;
                     m.eyeSpace = float3(0.0);
                     m.perspective = false;
                     MeshPart made = effect0::{{make}}(m{{makeArgs}});
@@ -242,6 +243,7 @@ internal static class MeshDrawWrap
                     m.corner = { middle, float2(0.5), float4(1.0), 0.5 * float2(length(q.xAxis), length(q.yAxis)),
                         canvasFrom(q.xAxis, q.yAxis, q.corner, float2(0.5)), k, 0.0, float3(0.0), float3(0.0) };
                     m.triangle = uint3(0);
+                    m.nth = launch;
                     m.eyeSpace = float3(0.0);
                     m.perspective = false;
                     MeshPart made = effect0::{{make}}(m{{makeArgs}});

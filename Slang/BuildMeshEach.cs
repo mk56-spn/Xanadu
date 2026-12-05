@@ -219,7 +219,7 @@ public static partial class BuildMeshEach
         }));
 
     /// <summary>The corners and triangles of shape <paramref name="type"/>: the stack's own, else the library's.</summary>
-    private static (long, long) ShapeSizes(string type, string source, BuildConstants constants, int at)
+    internal static (long, long) ShapeSizes(string type, string source, BuildConstants constants, int at)
     {
         Match written = ShapeType().Match(type);
         string shape = written.Groups["shape"].Value;

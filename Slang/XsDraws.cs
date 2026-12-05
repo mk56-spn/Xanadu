@@ -41,10 +41,7 @@ internal static class XsDraws
                     swaps.Add((at, Emit.Blank(statement.At.Of(file.Text))));
                     break;
                 case StatementKind.Fragment:
-                    int brace = file.Tokens.Select((token, k) => (token, k)).First(entry => entry.token.Start >= statement.At.End && entry.token.Is("{")).k;
-                    XSlang.Token last = file.Tokens[brace - 1];
-                    string row = file.Text[statement.At.End..last.End].Trim();
-                    swaps.Add((new Span(at.Start, last.End - system.Body.Start), $"float4 xanaduFragment({row})"));
+                    swaps.Add(Fragment(file, system, statement, "xanaduFragment"));
                     break;
                 case StatementKind.Merge:
                     if (merged)
@@ -123,8 +120,17 @@ internal static class XsDraws
         }
     }
 
+    /// <summary><c>each fragment T f</c> as the header of a function <paramref name="name"/> taking <c>T f</c>, by its place in the body.</summary>
+    public static (Span, string) Fragment(XsFile file, SystemItem system, Statement statement, string name)
+    {
+        int brace = file.Tokens.Select((token, k) => (token, k)).First(entry => entry.token.Start >= statement.At.End && entry.token.Is("{")).k;
+        XSlang.Token last = file.Tokens[brace - 1];
+        string row = file.Text[statement.At.End..last.End].Trim();
+        return (new Span(statement.At.Start - system.Body.Start, last.End - system.Body.Start), $"float4 {name}({row})");
+    }
+
     /// <summary><c>merge colour into frame [with blend mode];</c> as <c>return (colour);</c>, and its blend.</summary>
-    private static BlendMode? Merge(XsFile file, Statement statement, XSlang.Token[] words, out string returned)
+    public static BlendMode? Merge(XsFile file, Statement statement, XSlang.Token[] words, out string returned)
     {
         int into = -1, depth = 0;
         for (int k = 1; k < words.Length && into < 0; k++)

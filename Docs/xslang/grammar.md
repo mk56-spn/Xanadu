@@ -152,18 +152,38 @@ Lowering: a draw node, instanced over the domain (`copies:`), with `corner` as i
 block as its fragment entry, blend from `merge`. `frame` is the item's target, as in today's `speck(frame)`.
 `world.get<Spark>(living[copy])` goes: the column is in the header.
 
-### Mesh draws (batch E) **(user: settle with README §5 before batch E)**
+### Mesh draws (batch E) (built as proposed, open: §7.5)
+
+```ebnf
+mesh-header = [ "launch" "grid" "(" expr "," expr ")" "cell" name [ "count" expr ] ]
+              "each" "meshlet" name "(" ( expr "corners" "," expr ( "triangles" | "triangle" ) | type ) ")" ;
+mesh-body   = { statement } "raster" name { fragment } ;
+```
 
 ```slang
-system star launch grid(8, 6) cell c count starsIn(c)     // task: how many workgroups each cell launches
-    each meshlet m (13 corners, 12 triangles)             // one workgroup a star
+system star launch grid(8, 6) cell c count starsIn(c) each meshlet m (mesh.Star<6>)
 {
-    …
+    float reach = (m.nth == 0 ? 0.3 : 0.16) * c.shorter;     // each thread's work on its corner and triangle
+    m = m.shaped(mesh.Star<6>(reach, 0.45).moved(c.middle));
+    raster m                                                  // the meshlet goes to the rasterizer
+    each fragment ItemInput f
+    {
+        merge f.colour into frame;
+    }
 }
 ```
 
-Only a shape to argue with: `launch` names the launcher (README §1's fourth circuit), `meshlet` the workgroup that
-writes corners and triangles. Lowering: a mesh draw node, task stage from `count`, as `BuildMeshEach` makes today.
+`launch` names the launcher (README §1's fourth circuit): a copy for each cell of a grid over the item, `c` the cell
+(`Cell`: its number, place, middle and size). `count f(c)` asks, for each cell, how many meshlets to launch, 0
+dropping it: a task stage; `m.nth` says which of them this one is. `meshlet` is the workgroup: a thread a corner and
+a triangle (`m.thread`, `m.corner`, `m.triangle`), as many as `(n corners, t triangles)` says, or a shape type's
+`CORNERS` and `TRIANGLES`. `raster m` hands the meshlet to the rasterizer; after it comes the fragment block, as in a
+draw.
+
+Lowering (`Slang/XsMeshDraws.cs`): the statements before `raster m` are the body of `MeshPart star(MeshPart m)`
+(the mesh stage's function, `Cell c` set from `copy` first), `raster m` is its `return m;`, the fragment block the
+draw's fragment function, and `count` a task function `uint star_count()`. The plan gets a mesh draw node with the
+sizes, the task and `w * h` copies.
 
 ## 5. Statements the compiler owns
 
@@ -205,4 +225,5 @@ The user's word (2026-12-05): build these as proposed, and change them later if 
 2. **Uses** (`present(shown);`) versus a known `present` statement (B).
 3. **The item's group**: unnamed, implicit (B).
 4. **The draw** (D): `raster … of`, `each fragment`, `merge … into frame`, the item's quad as `item.corner(k)`.
-5. **The mesh draw** (E): `launch`, `meshlet`, `count`.
+5. **The mesh draw** (E): `launch grid(…) cell c count f(c)`, `each meshlet m (…)`, `raster m`, `m.nth`. Not
+   built: launching over a list (`each: list` in the old path), a meshlet's own counts each frame (`counts:`).

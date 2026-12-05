@@ -88,6 +88,22 @@ public sealed class ParserTests
     }
 
     [Test]
+    public void MeshletsParseWithTheirLaunch()
+    {
+        XsFile file = Parse("""
+            system a each meshlet m (3 corners, 1 triangle) { raster m }
+            system b launch grid(8, W) cell c count starsIn(c) each meshlet m (mesh.Star<6>) { raster m }
+            """);
+        SystemItem[] systems = [.. file.Items.Cast<SystemItem>()];
+        var counted = (MeshletDomain)systems[0].Domain;
+        Assert.That((counted.Part, counted.Corners, counted.Triangles, counted.Shape), Is.EqualTo(("m", "3", "1", (string?)null)));
+        Assert.That(systems[0].Launch, Is.Null);
+        Assert.That(((MeshletDomain)systems[1].Domain).Shape, Is.EqualTo("mesh.Star<6>"));
+        Assert.That(systems[1].Launch, Is.EqualTo(new Launch("8", "W", "c", "starsIn(c)")));
+        Assert.That(systems[1].Statements.Single().At.Of(file.Text), Is.EqualTo("raster m"));
+    }
+
+    [Test]
     public void BodiesHoldTheirStatements()
     {
         XsFile file = Parse("""
