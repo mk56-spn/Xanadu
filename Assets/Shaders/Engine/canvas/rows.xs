@@ -9,15 +9,15 @@
 /// from the box it has now.
 typealias DrawnBox = Rectangle;
 
-[Host] List<Position> positions;
-[Host] List<Rectangle> boxes;
-[Host] List<DrawnBox> drawnBoxes;
-[Host] List<Turn> turns;
-[Host] List<GroupPose> groupPoses;
-[Host] List<TweenPose> tweenPoses;
-[Host] List<Opacity> opacities;
-[Host] List<Clips> clips;
-[Host] List<TakesInput> takesInput;
+inbox Position positions;
+inbox Rectangle boxes;
+inbox DrawnBox drawnBoxes;
+inbox Turn turns;
+inbox GroupPose groupPoses;
+inbox TweenPose tweenPoses;
+inbox Opacity opacities;
+inbox Clips clips;
+inbox TakesInput takesInput;
 
 // ---- What the host keeps (Rendering/ResidentRows.cs) -------------------------------------------------------------
 
@@ -35,25 +35,25 @@ typealias Paint = uint4;
 typealias ChildStart = uint;
 typealias ChildCount = uint;
 
-[Host] List<ParentSlot> parents;
-[Host] List<Depth> depths;
-[Host] List<ChildStart> childStarts;
-[Host] List<ChildCount> childCounts;
+inbox ParentSlot parents;
+inbox Depth depths;
+inbox ChildStart childStarts;
+inbox ChildCount childCounts;
 /// Not a row's own: every parent's children, back to back, in their order (rows of their tree).
-[Host] List<uint> childOrder;
-[Host] List<Hidden> hidden;
-[Host] List<ItemClips> itemClips;
-[Host] List<Item> items;
-[Host] List<Paint> rowPaints;
-[Host] List<Rank> ranks;
-[Host] List<Owner> owners;
+inbox uint childOrder;
+inbox Hidden hidden;
+inbox ItemClips itemClips;
+inbox Item items;
+inbox Paint rowPaints;
+inbox Rank ranks;
+inbox Owner owners;
 
 // ---- What the systems work out ----------------------------------------------------------------------------------
 
-/// Its box, and its place in its parent, as layout leaves them (layout.slang): what it is drawn in, cuts its children to
+/// Its box, and its place in its parent, as layout leaves them (layout.xs): what it is drawn in, cuts its children to
 
-[Reported] List<LaidBox> laidBoxes;
-[Reported] List<LaidPosition> laidPositions;
+outbox LaidBox laidBoxes[];
+outbox LaidPosition laidPositions[];
 
 /// A row in its parent's space, and its own fade.
 struct Local
@@ -62,5 +62,5 @@ struct Local
     float fade;
 };
 
-List<uint> rowFlags;
-List<LaidWorld> worlds;
+list uint rowFlags[];
+list LaidWorld worlds[];

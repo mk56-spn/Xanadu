@@ -33,7 +33,10 @@ public sealed record SlangItem(Span At, int Line, string? Name) : Item(At, Line)
 /// <summary>Something a stack keeps on the GPU, reached by its name: a list, an image, a resource or a query.</summary>
 public abstract record Declaration(Span At, int Line, string Type, string Name) : Item(At, Line);
 
-/// <summary><c>[Kept | Shared | Host | Cached] list T name[n];</c>: <see cref="Size"/> rows of T; <c>list T name[];</c> as many as the host says each frame.</summary>
+/// <summary>
+/// <c>[Kept | Shared | Host | Cached] list T name[n];</c>: <see cref="Size"/> rows of T; <c>[Host] list T name[];</c> as many
+/// as the host says each frame (with <c>[Host]</c>, the host writes rows too).
+/// </summary>
 /// <param name="Size">The rows; null when the host sizes it.</param>
 /// <param name="Shared"><c>[Shared]</c>: the frame's, one list for every stack that declares it.</param>
 /// <param name="Host">The host may write rows into it too (<c>[Host]</c>), as the systems do.</param>
@@ -99,6 +102,12 @@ public sealed record ComponentItem(Span At, int Line, string Name, Span Body) : 
 /// </summary>
 public sealed record UniformItem(Span At, int Line, string Attributes, string Type, string Name) : Item(At, Line);
 
+/// <summary>
+/// <c>texture name;</c>: a picture the host binds (a material's texture, or what a hosted stack is handed), sampled with
+/// <c>name.Sample(uv)</c>; <c>[Layers] texture name;</c> is a stack of pictures, sampled at <c>float3(uv, layer)</c>.
+/// </summary>
+public sealed record TextureItem(Span At, int Line, string Name, bool Layers) : Item(At, Line);
+
 /// <summary><c>tag Name;</c>.</summary>
 public sealed record TagItem(Span At, int Line, string Name) : Item(At, Line);
 
@@ -128,7 +137,14 @@ public sealed record OnceDomain : Domain;
 
 /// <summary><c>each i &lt; count [max most]</c>: a thread per number below <see cref="Count"/>.</summary>
 /// <param name="Most">The bound when <see cref="Count"/> is read on the GPU; null when the count is the bound.</param>
-public sealed record IndexDomain(string Index, string Count, string? Most, string? Group = null) : Domain;
+/// <param name="Groups">
+/// <c>each i in count groups of k</c>: <see cref="Count"/> is how many groups of <see cref="Group"/> threads run, every
+/// thread of each (a list's first row when the GPU counts them: the dispatch is indirect); i is still the thread's number.
+/// </param>
+public sealed record IndexDomain(string Index, string Count, string? Most, string? Group = null, bool Groups = false) : Domain;
+
+/// <summary><c>each i given by host</c>: a draw's copies, as many as the host says each time it draws (its jobs); i is the copy.</summary>
+public sealed record HostCopiesDomain(string Index) : Domain;
 
 /// <summary><c>each entity e (columns) with … without … [in query]</c>.</summary>
 public sealed record EntityDomain(string Entity, IReadOnlyList<Column> Columns, IReadOnlyList<string> With, IReadOnlyList<string> Without, string? Query) : Domain;
@@ -195,6 +211,12 @@ public sealed record SystemItem(Span At, int Line, string Name, string? Group, I
 
     /// <summary><c>[Opaque]</c> on a draw into the frame: it writes depth, overwrites and never discards.</summary>
     public bool Opaque { get; init; }
+
+    /// <summary>
+    /// <c>[Fitted(float2(w, h))]</c>, written by a fixture's <c>draw.screen = …;</c>: the draw places its corners in a screen
+    /// that size, in pixels, fitted onto the item it previews on; its fragment sees its pixel in that screen. Null without.
+    /// </summary>
+    public string? Fitted { get; init; }
 
     /// <summary>Whether its body draws: it holds a <c>raster</c>.</summary>
     public bool Draws => Statements.Any(statement => statement.Kind == StatementKind.Raster);

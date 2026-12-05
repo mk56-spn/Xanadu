@@ -1,5 +1,5 @@
-// The fast layout (layout.slang holds what both paths share): one workgroup of 512 threads lays out, places and
-// hit-tests every drawn tree in groupshared memory, when they are small enough (graph.slang). Each step a barrier:
+// The fast layout (layout.xs holds what both paths share): one workgroup of 512 threads lays out, places and
+// hit-tests every drawn tree in groupshared memory, when they are small enough (graph.xs). Each step a barrier:
 //
 //   load      a thread a row: every input at once (readRow); the parents, levels and tree pointers, and which row
 //             each place in childOrder holds. Then each parent tags its row's flags with its entry (EntryShift), so a
@@ -7,7 +7,7 @@
 //   fetch     a thread a child (a place in childOrder, its parent named by childEntries): issues the reads its own
 //             placing needs (position, flex, anchor, list, its own box, its parent's scroll), which land while the
 //             fit runs.
-//   fit       every row that fits its content, by tree contraction (fit.slang): a few rounds however deep the tree.
+//   fit       every row that fits its content, by tree contraction (fit.xs): a few rounds however deep the tree.
 //   measure   a thread a child: what its parent's stack gives it that its parent's size can't change (its room along
 //             the stack, its grow), and a segmented scan of those over each parent's children: the room and grow
 //             before each child, and every parent's sums. Each child sums itself up as a KidPlace (everything its
@@ -26,23 +26,23 @@
 // "What decides a walk's cost"): placeKid has no branches and no division, nothing a level does reads memory, and what
 // a thread keeps across the levels is its KidPlace and pose. The walk's code is what makes the pass spill.
 
-static const uint FastWalkers = 512;
-static const uint FastRows = 512;
-static const uint FastParents = 255;
-static const uint FastLevels = 32;
+const uint FastWalkers = 512;
+const uint FastRows = 512;
+const uint FastParents = 255;
+const uint FastLevels = 32;
 /// The most waves in the group, at the narrowest wave (32).
-static const uint FastWaves = FastWalkers / 32;
+const uint FastWaves = FastWalkers / 32;
 /// sLevelParents[].y: the parent is walked by a warp (walkParent), not placed by its children.
-static const uint Walked = 1u << 31;
+const uint Walked = 1u << 31;
 /// A row's flags, from bit 16: its levelParents entry + 1 when it has children.
-static const uint EntryShift = 16;
+const uint EntryShift = 16;
 /// A thread's own entry when its child row has no children.
-static const uint NoEntry = 0xFFFF;
+const uint NoEntry = 0xFFFF;
 
-// Groupshared: 32,060 bytes (with fit.slang's), inside the 32 KB every card we run on gives a workgroup. The driver
+// Groupshared: 32,060 bytes (with fit.xs's), inside the 32 KB every card we run on gives a workgroup. The driver
 // holds the pass to 64 registers and spills the rest into what's left of the 48 KB (XANADU_GPU_STATS=1).
 groupshared float2 sAsked[FastRows];                // 4,096 (asked; fitted; a walked parent's child's spot)
-groupshared uint sFlags[FastRows];                  // 2,048 (Flag*, see layout.slang)
+groupshared uint sFlags[FastRows];                  // 2,048 (Flag*, see layout.xs)
 groupshared uint sLevelStarts[FastLevels];          //   128
 groupshared uint2 sLevelParents[FastParents];       // 2,040 (row | first << 16, orderStart | count << 16 | Walked)
 /// packContainer; measured, (padding, the room its stack uses, 1 / its grow weights, bits); walked, `each` in z.
@@ -57,7 +57,7 @@ groupshared uint sScanBegun[FastWaves];             //    64
 groupshared uint sWalkedLevels;                     //     4
 
 /// In a parent's kept world, beside its cut's state: it cuts its children to its box.
-static const uint ClipsKids = 4;
+const uint ClipsKids = 4;
 
 Container unpackSContainer(float4 packed)
 {
@@ -228,7 +228,7 @@ float scrolledY(Rectangle parentBox, Rectangle own, float offset)
 }
 
 /// KidPlace.bits.
-static const uint KidTakes = 1, KidStretched = 2, KidAnchored = 4, KidScrolled = 8, KidWalked = 16;
+const uint KidTakes = 1, KidStretched = 2, KidAnchored = 4, KidScrolled = 8, KidWalked = 16;
 
 /// Everything a child's place takes but its parent's laid box, summed up before the walk (placeKid).
 struct KidPlace
@@ -451,8 +451,7 @@ void walkParent(uint at, uint lane, uint waveSize)
         sParentContainer[at].z = each;
 }
 
-[Pass(512, groups: 1)]
-void layOutFast(uint thread)
+system layOutFast when rowCount <= 512 && parentCount <= 255 && rowLevels < 31 && hasGrids == 0 each thread < 512 in groups of 512 reads childEntries, childOrder, levelStarts, trees, levelParents, positions, flexes, anchors, dropdownLists, scrolls, boxes, ranks, turns, groupPoses, tweenPoses, opacities, clips, takesInput, hidden, owners, containers, ignoresLayout writes hits, chunkCount, asked, rowFlags, laidBoxes, laidPositions, worlds, pointerIns
 {
     uint lane = WaveGetLaneIndex();
     uint waveSize = WaveGetLaneCount();
@@ -556,7 +555,7 @@ void layOutFast(uint thread)
     float2 topPosition = isTop ? positions[topRow] : float2(0, 0);
     Rectangle topGiven = isTop ? boxes[topRow] : Rectangle();
 
-    // ---- Fit (fit.slang): this thread works its child's row if it fits its content; a child taking room in a
+    // ---- Fit (fit.xs): this thread works its child's row if it fits its content; a child taking room in a
     // parent that fits adds itself in once its size is known.
     uint own = child && (cf >> EntryShift & 0xFF) != 0 ? (cf >> EntryShift & 0xFF) - 1 : NoEntry;
     bool node = own != NoEntry && (cf & FlagFits) != 0;

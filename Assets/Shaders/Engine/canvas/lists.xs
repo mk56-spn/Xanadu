@@ -73,7 +73,7 @@ struct TreeMount
     uint4 press;    // presses so far, unused
 };
 
-/// What a tree's pointer hovers and pressed, as resolve latches it (resolve.slang): rows plus one (0 for none).
+/// What a tree's pointer hovers and pressed, as resolve latches it (resolve.xs): rows plus one (0 for none).
 struct Pointing
 {
     uint hovered;
@@ -84,39 +84,39 @@ struct Pointing
     float pressAt;
 };
 
-[Host] List<Drawn> pool;
-[Host] List<Placing> instances;
-[Host] List<uint> slots;
-[Host] List<TreeEntry> entries;
-[Host] List<uint> runSlots;
-[Host] List<TreePiece> pieces;
-[Host] List<TreeMount> trees;
+inbox Drawn pool;
+[Host] list Placing instances[];
+inbox uint slots;
+inbox TreeEntry entries;
+inbox uint runSlots;
+inbox TreePiece pieces;
+inbox TreeMount trees;
 /// Every theme's paints (UI/Ecs/Ui/UiPaint.cs, Table): `paintStride` rows a theme, each its colour at rest, on a
 /// picked node and on a greyed-out one; a theme's last row is its motion (hover lift, greyed-out darkening, hover
 /// seconds, flash seconds).
-[Host] List<float4> paints;
+inbox float4 paints;
 
 /// Trees the canvas reports a hit for: one `hits` row each.
-static const uint MostTrees = 64;
+const uint MostTrees = 64;
 
 /// What the pointer is over, a row per tree (Docs/render-graph.md "UI layout and hits on the GPU"): the topmost
 /// input row's rank + 1 (0 for none), the row, unused, and the frame tested; read back by the host.
-[Reported] [Size(MostTrees)] List<uint4> hits;
+outbox uint4 hits[MostTrees];
 
 /// Each tree's pointing, this frame's half and the last's, turn about: written by one thread while all read the other.
-[Size(2 * MostTrees)] List<Pointing> pointings;
+list Pointing pointings[2 * MostTrees];
 
 /// The frame's primitives in pixels and draw order, and the pre-pass slots (a plain opaque rect cut to its clip, or a skip).
-List<Drawn> placed;
-List<Drawn> opaque;
+list Drawn placed[];
+list Drawn opaque[];
 
 /// `expand`'s work: an instance and where in it a group of 64 starts, and how many there are.
-List<uint2> chunks;
-[Size(1)] List<uint> chunkCount;
+list uint2 chunks[];
+list uint chunkCount[1];
 
 /// CPU instances plus resident entries: `resolve` runs over both and emits chunks for `expand`.
 [Default(0)] uniform uint resolveCount;
-/// Rows in use across every tree's range: the systems run over them (rows.slang).
+/// Rows in use across every tree's range: the systems run over them (rows.xs).
 [Default(0)] uniform uint rowCount;
 /// The most levels any drawn tree has: the rounds a system running down the trees takes.
 [Default(0)] uniform uint rowLevels;
@@ -136,8 +136,8 @@ List<uint2> chunks;
 /// Rows of `paints` per theme.
 [Default(1)] uniform uint paintStride;
 
-static const uint NoParent = 0xFFFFFFFF;
-static const uint NoSlot = 0xFFFFFFFF;
-static const uint AllowOpaque = 1, ResidentSlots = 2;
+const uint NoParent = 0xFFFFFFFF;
+const uint NoSlot = 0xFFFFFFFF;
+const uint AllowOpaque = 1, ResidentSlots = 2;
 /// Depth steps per primitive: room for four million in a frame before they share a depth (PlacedPrimitives.DepthStep).
-static const float DepthStep = 1.0 / (1 << 22);
+const float DepthStep = 1.0 / (1 << 22);

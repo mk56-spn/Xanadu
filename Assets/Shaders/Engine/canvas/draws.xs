@@ -7,22 +7,22 @@
 import xanadu.shape;
 import xanadu.prims;
 
-static const uint KindDisc = 1, KindTexture = 2, KindHalo = 4;
-static const uint FlagVertical = 1 << 8;
+const uint KindDisc = 1, KindTexture = 2, KindHalo = 4;
+const uint FlagVertical = 1 << 8;
 /// A triangle whose corners are a quadratic Bézier's start, control and end, trimmed to the curve here (Loop–Blinn:
 /// u² − v); the CPU never samples it. With FlagConcave it keeps the side towards the control, not towards the chord.
-static const uint FlagCurve = 1 << 10, FlagConcave = 1 << 11;
+const uint FlagCurve = 1 << 10, FlagConcave = 1 << 11;
 
-[[vk::binding(3, 2)]] Sampler2D texture0;
-[[vk::binding(4, 2)]] Sampler2D texture1;
-[[vk::binding(5, 2)]] Sampler2D texture2;
-[[vk::binding(6, 2)]] Sampler2D texture3;
-[[vk::binding(7, 2)]] Sampler2D texture4;
-[[vk::binding(8, 2)]] Sampler2D texture5;
-[[vk::binding(9, 2)]] Sampler2D texture6;
-[[vk::binding(10, 2)]] Sampler2D texture7;
+texture texture0;
+texture texture1;
+texture texture2;
+texture texture3;
+texture texture4;
+texture texture5;
+texture texture6;
+texture texture7;
 /// Every text atlas page as a layer, so glyphs need no slot of their run.
-[[vk::binding(11, 2)]] Sampler2DArray glyphPages;
+[Layers] texture glyphPages;
 
 /// A primitive's corner: the grid's corner (`v.uv`) on its box, grown a pixel all round for a shaped kind's smoothed
 /// edge, or a triangle's own corners (three, then a fold to nothing).
@@ -117,8 +117,18 @@ float4 haloOf(Drawn p, float2 half, float2 uv, float4 colour)
     return colour;
 }
 
-[OrderDepth] [Draw(shade: primitiveLook, blend: mix)]
-ItemVertex ordered(ItemVertex v) { return cornerOf(v, placed[copy]); }
+/// A run of the job's placed primitives, at its place among the job's other steps, depth tested.
+[OrderDepth]
+system ordered after prepass each k given by host reads placed
+{
+    ItemVertex corner(uint n) { return cornerOf(item.corner(n), placed[k]); }
+    raster 4 corners of corner as strip
+
+    each fragment ItemInput i
+    {
+        merge primitiveLook(i) into frame with blend mix;
+    }
+}
 
 float4 primitiveLook(ItemInput i)
 {
@@ -163,7 +173,14 @@ float4 primitiveLook(ItemInput i)
 
 /// The opaque pre-pass: pixel-aligned plain rects, clipped on the CPU, so nothing stands between them and early depth
 /// rejection.
-[Opaque] [OrderDepth] [Draw(shade: opaqueLook)]
-ItemVertex prepass(ItemVertex v) { return cornerOf(v, opaque[copy]); }
+[Opaque] [OrderDepth]
+system prepass after expand each k given by host reads opaque
+{
+    ItemVertex corner(uint n) { return cornerOf(item.corner(n), opaque[k]); }
+    raster 4 corners of corner as strip
 
-float4 opaqueLook(ItemInput i) { return float4(i.vertexColour.rgb, 1.0); }
+    each fragment ItemInput i
+    {
+        merge float4(i.vertexColour.rgb, 1.0) into frame;
+    }
+}

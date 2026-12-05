@@ -4,11 +4,11 @@
 // order needs no scan. Plain opaque rects leave the ordered list for the pre-pass list: a slot per placed primitive,
 // holding its opaque cut or a skip, drawn whole.
 
-static const uint KindRect = 0, KindTriangle = 3, KindSkip = 0xFF;
-static const uint FlagExact = 1 << 9;
-static const uint NoTexture = 0xFFFF;
+const uint KindRect = 0, KindTriangle = 3, KindSkip = 0xFF;
+const uint FlagExact = 1 << 9;
+const uint NoTexture = 0xFFFF;
 /// A slot with this bit already names a glyph page's layer: it passes through unmapped.
-static const uint GlyphLayer = 0x8000;
+const uint GlyphLayer = 0x8000;
 
 float4 unpackColour(uint rg, uint ba)
 {
@@ -22,9 +22,9 @@ uint2 packColour(float4 c)
 
 bool whole(float v) { return abs(v - round(v)) < 1e-3; }
 
-static const uint StateHovered = 1, StatePicked = 2, StateDisabled = 4;
+const uint StateHovered = 1, StatePicked = 2, StateDisabled = 4;
 /// Colours per slot in `paints`: at rest, picked, greyed out (UiPaint.Columns).
-static const uint PaintColumns = 3;
+const uint PaintColumns = 3;
 
 /// A recorded colour as drawn (UI/Ecs/Ui/UiPaint.cs): a plain one as it is; a role from the node's theme, at rest or
 /// picked, or two of them mixed; and a lit one (a role or a colour) faded towards white while hovered, flashed white on a press, or darkened
@@ -71,7 +71,7 @@ float4 painted(float4 c, uint4 paint)
 
 // ---- Drawings against their box (UI/Systems/Canvas/CanvasAnchor.cs) ----------------------------------------------
 
-static const uint AnchorFixed = 1u << 31;
+const uint AnchorFixed = 1u << 31;
 /// Which part of its box a point follows: the start (0), the middle (0.5) or the end (1), by the third it sits in.
 float2 thirds(float2 at, float4 drawn)
 {
@@ -119,8 +119,7 @@ Drawn followed(Drawn p, uint kind, float4 drawn, float4 box)
 
 uint2 paintedPack(uint rg, uint ba, uint4 paint, float4 tint) { return packColour(painted(unpackColour(rg, ba), paint) * tint); }
 
-[Pass(groups: chunkCount)]
-void expand(uint i)
+system expand after resolve each i in chunkCount groups of 64 reads chunks, chunkCount, instances, pool, runSlots, slots, paints writes placed, opaque
 {
     if (i / 64 >= chunkBound)
         return;

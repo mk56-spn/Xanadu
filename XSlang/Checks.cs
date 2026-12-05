@@ -85,6 +85,11 @@ public static class Checks
         if (system.Repeat is not null && (system.Domain is not (OnceDomain or IndexDomain) || system.Draws || system.Group is not null))
             throw new XsError(label, system.Line, $"{system.Name} repeats, which is built for systems over numbers (once, each i < n) outside the world's groups");
 
+        if (system.Domain is HostCopiesDomain && !system.Draws)
+            throw new XsError(label, system.Line, $"{system.Name}'s copies are given by the host, which is for draws: count a system's threads with each i < n");
+        if (system.Domain is IndexDomain { Groups: true } && system.Draws)
+            throw new XsError(label, system.Line, $"{system.Name} draws: its copies are each i < n, not groups");
+
         if (system.Own is { } own && !declared.ContainsKey(own))
             throw new XsError(label, system.Line, $"{system.Name} runs over {own}, which isn't declared");
         if (system.Domain is EntityDomain { Query: { } query } && declared.GetValueOrDefault(query) is not QueryItem)

@@ -21,6 +21,7 @@ internal sealed class XsBuild(XsProgram program, string owner)
     private readonly List<(UseItem Use, int At)> _uses = [];
     private readonly List<(BlockItem Block, string Label, int Start, int End)> _blocks = [];
     private readonly List<(UseItem Use, int At)> _blockUses = [];
+    private int _textures;
     private readonly Dictionary<SystemItem, (UseItem Use, int At)> _blockRuns = [];
 
     /// <summary>The images each draw merges into; none for one into the frame.</summary>
@@ -33,7 +34,7 @@ internal sealed class XsBuild(XsProgram program, string owner)
     public GraphGroup[] Groups { get; private set; } = [];
 
     /// <summary>Whether the program declares or runs anything: a graph, not a lone shade.</summary>
-    public bool Graphs => program.Items.Any(item => item is not (SlangItem or UniformItem));
+    public bool Graphs => program.Items.Any(item => item is not (SlangItem or UniformItem or TextureItem));
 
     /// <summary>Appends one file as plain Slang, recording what it declares and runs at their places in the body.</summary>
     public void Append(XsFile file)
@@ -85,6 +86,10 @@ internal sealed class XsBuild(XsProgram program, string owner)
                     break;
                 case UniformItem:
                     _out.Append(written);
+                    break;
+                case TextureItem texture:
+                    // The host's textures sit in set 2 from 3 up, after the item's, the screen's and the depth's, in the order declared.
+                    _out.Append($"[[vk::binding({3 + _textures++}, 2)]] {(texture.Layers ? "Sampler2DArray" : "Sampler2D")} {texture.Name};").Append(Emit.Blank(written));
                     break;
                 case ComponentItem component:
                     _out.Append(XsWorld.Component(file, component));
@@ -160,12 +165,12 @@ internal sealed class XsBuild(XsProgram program, string owner)
                 return XsSteps.BlockStep(run.Use, run.At, name => lent.TryGetValue(name, out int pass) ? pass : null);
             int pass = _systems.First(entry => entry.System == system).Pass, at = _passes[pass].Start;
             string[] targets = _targets.GetValueOrDefault(system) ?? [];
-            BuildStep step = !system.Draws ? XsCompute.Call(system, pass, at)
-                : new BuildDraw(at, pass, targets.Length == 0 ? [BuildDraw.Frame] : [.. targets.Select(target => _images.FindIndex(image => image.Name == target))]);
-            return XsCompute.When(step, system.When, at);
+            return !system.Draws ? XsCompute.Call(system, pass, at)
+                : XsCompute.When(new BuildDraw(at, pass, targets.Length == 0 ? [BuildDraw.Frame] : [.. targets.Select(target => _images.FindIndex(image => image.Name == target))]),
+                    system.When, at);
         }
 
-        List<SystemItem> ordered = Ordered();
+        List<SystemItem> ordered = XsOrder.Of(_systems.Select(entry => entry.System), Label);
         GraphGroup[] groups = [];
         List<BuildStep> steps = _world.Any ? _world.Groups(ordered, Step, _passes, out groups) : [];
         Groups = groups;
@@ -186,57 +191,6 @@ internal sealed class XsBuild(XsProgram program, string owner)
         List<BuildBundle> bundles = _world.Any ? _world.Bundles(buffers, constants) : [];
         bundles.AddRange(_blocks.Select(entry => XsBlocks.Lay(entry.Block, entry.Label, entry.Start, entry.End, constants, buffers)));
         return new BuildParts(buffers, _images, _passes, XsSteps.Bind(steps, picked, buffers), bundles);
-    }
-
-    /// <summary>
-    /// The systems, each after every system writing what it reads (its domain's image is a write, <c>reads</c> are reads;
-    /// <c>writes</c> are writes) and after the ones its <c>after</c> names, the rest in the order written. Two writers of
-    /// one thing need an <c>after</c> between them (directly or through others); a loop is an error.
-    /// </summary>
-    private List<SystemItem> Ordered()
-    {
-        // The compiler's own systems (Checks.Reserved) first: they clear and roll what the frame's systems add to.
-        SystemItem[] systems = [.. _systems.Select(entry => entry.System).OrderBy(system => !Checks.IsReserved(system.Name))];
-        IEnumerable<string> Writes(SystemItem system) => (system.Own is { } own ? system.Writes.Append(own) : system.Writes).Concat(XsWorld.Columns(system).Writes);
-        IEnumerable<string> Reads(SystemItem system) => (system.Drawn is { } drawn ? system.Reads.Append(drawn) : system.Reads)
-            .Concat(XsWorld.Columns(system).Reads).Concat(system.LaunchedBy is { } commands ? [commands] : []);
-        foreach (SystemItem system in systems)
-        {
-            if (system.After.FirstOrDefault(name => systems.All(other => other.Name != name)) is { } unknown)
-                throw new XsError(Label(system), system.Line, $"{system.Name} runs after {unknown}, which isn't a system of the stack");
-        }
-
-        // Whether system comes after other by hand: other named in its after, or in the after of one it comes after.
-        bool Behind(SystemItem system, SystemItem other, HashSet<SystemItem> seen) => seen.Add(system)
-            && system.After.Any(name => name == other.Name || systems.Where(named => named.Name == name).Any(named => Behind(named, other, seen)));
-        // A system waits on the systems it comes after, and on writers of what it reads or writes unless it goes first
-        // by hand: a reader put before a writer with after reads what that writer will change. Systems one block
-        // launches never wait on each other: the GPU runs one of them. The world's groups run first in the frame.
-        bool Waits(SystemItem system, SystemItem other) => system.Group is null && other.Group is not null
-            || (system.Group is null) == (other.Group is null) && Data(system, other);
-        bool Data(SystemItem system, SystemItem other) => (system.LaunchedBy is null || system.LaunchedBy != other.LaunchedBy) && (Behind(system, other, [])
-            || (Writes(other).Intersect(Reads(system).Concat(system.Writes)).Any() && !Behind(other, system, [])));
-        List<SystemItem> ordered = [];
-        HashSet<SystemItem> placed = [];
-        while (ordered.Count < systems.Length)
-        {
-            SystemItem? next = systems.FirstOrDefault(system => !placed.Contains(system)
-                && !systems.Any(other => other != system && !placed.Contains(other) && Waits(system, other)));
-            if (next is null)
-            {
-                SystemItem stuck = systems.First(system => !placed.Contains(system));
-                if (systems.FirstOrDefault(other => other != stuck && !placed.Contains(other) && !Behind(stuck, other, []) && !Behind(other, stuck, [])
-                    && Writes(other).Intersect(stuck.Writes).Any()) is { } rival)
-                    throw new XsError(Label(stuck), stuck.Line,
-                        $"{stuck.Name} and {rival.Name} both write {Writes(rival).Intersect(stuck.Writes).First()}: say which goes first with after");
-                throw new XsError(Label(stuck), stuck.Line, $"{stuck.Name} waits on a system that waits on it: what they read and write makes a loop");
-            }
-
-            ordered.Add(next);
-            placed.Add(next);
-        }
-
-        return ordered;
     }
 
     /// <summary>A system over a list's rows: a thread a row, as many as the list holds.</summary>
@@ -311,8 +265,8 @@ internal sealed class XsBuild(XsProgram program, string owner)
                 : throw new XsError(Label(inbox), inbox.Line, $"an inbox holds a whole number of rows, at least 1 ({inbox.Name} has {rows})");
         }
 
-        if (declared is ListItem { Size: null, History: null })
-            return new BuildBuffer(declared.Name, declared.Type, 0, false, start, end);
+        if (declared is ListItem { Size: null, History: null } sized)
+            return new BuildBuffer(declared.Name, declared.Type, 0, false, start, end, Host: sized.Host);
         if (declared is ListItem { History: not null })
             return new BuildBuffer(declared.Name, declared.Type, 1, false, start, end);   // XsHistory.Lists sizes it from its source
         string written = declared is OutboxItem outbox ? outbox.Size! : ((ListItem)declared).Size!;

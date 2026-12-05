@@ -76,12 +76,17 @@ internal static class XsDraws
             .Append($"void xanaduSet() {{ {set} }} }}")
             // The corner as the grid numbers it, row by row from the top left: the quad's 0 and 1 along the top, 2 and 3 below.
             .Append($" ItemVertex {system.Name}(ItemVertex v) {{ {space}::item.v = v; {space}::xanaduSet();")
-            .Append($" return {space}::{corner}(uint(v.uv.x * {cells.Columns} + 0.5) + {cells.Columns + 1} * uint(v.uv.y * {cells.Rows} + 0.5)); }}")
-            .Append($" {(toFrame ? "float4" : space + "::XanaduOut")} {system.Name}_look(ItemInput i) {{ {space}::xanaduSet(); return {space}::xanaduFragment(i); }}");
+            .Append($" ItemVertex xanaduCorner = {space}::{corner}(uint(v.uv.x * {cells.Columns} + 0.5) + {cells.Columns + 1} * uint(v.uv.y * {cells.Rows} + 0.5));")
+            // A fixture's screen (Fitted): the corners placed in it, fitted onto the item; the fragment sees its pixel in it.
+            .Append(system.Fitted is { } fitted ? $" xanaduCorner.position = v.rest.corner + xanaduCorner.position * v.rest.size / ({fitted});" : "")
+            .Append(" return xanaduCorner; }")
+            .Append($" {(toFrame ? "float4" : space + "::XanaduOut")} {system.Name}_look(ItemInput i) {{ {space}::xanaduSet();")
+            .Append(system.Fitted is { } screen ? $" i.pixel = (i.pixel - i.rest.corner) * ({screen}) / i.rest.size;" : "")
+            .Append($" return {space}::xanaduFragment(i); }}");
         var pass = new BuildPass(system.Name, 1, null, null, [], start, start)
         {
             Draw = (cells.Columns, cells.Rows, system.Name + "_look", outputs),
-            Copies = BuildPasses.ParseAt(copies, start),
+            Copies = copies.Length == 0 ? null : BuildPasses.ParseAt(copies, start),
             CopiesName = System.Text.RegularExpressions.Regex.IsMatch(copies, @"^\w+$") ? copies : null,
             Translucent = blend is not null,
             Blend = blend,
@@ -98,6 +103,8 @@ internal static class XsDraws
         {
             case OnceDomain:
                 return ("", "", "1");
+            case HostCopiesDomain host:
+                return ($"static uint {host.Index};", $"{host.Index} = copy;", "");
             case IndexDomain { Most: null } counted:
                 return ($"static uint {counted.Index};", $"{counted.Index} = copy;", counted.Count);
             case RowDomain rows:

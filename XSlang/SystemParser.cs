@@ -52,6 +52,7 @@ internal static class SystemParser
         {
             OrderDepth = said.Has("OrderDepth"),
             Opaque = said.Has("Opaque"),
+            Fitted = said.Value("Fitted"),
         };
     }
 
@@ -138,6 +139,25 @@ internal static class SystemParser
             return new PixelDomain(pixel, cursor.Name());
         }
 
+        if (kind.IsWord && cursor.Peek(1).Is("given"))
+        {
+            string index = cursor.Name();
+            cursor.Expect("given");
+            cursor.Expect("by");
+            cursor.Expect("host");
+            return new HostCopiesDomain(index);
+        }
+
+        if (kind.IsWord && cursor.Peek(1).Is("in"))
+        {
+            string index = cursor.Name();
+            cursor.Expect("in");
+            string count = cursor.Expression("groups");
+            cursor.Expect("groups");
+            cursor.Expect("of");
+            return new IndexDomain(index, count, null, cursor.Expression("reads", "writes"), Groups: true);
+        }
+
         if (kind.IsWord && cursor.Peek(1).Is("<"))
         {
             string index = cursor.Name();
@@ -155,7 +175,7 @@ internal static class SystemParser
             return new IndexDomain(index, count, most, group);
         }
 
-        throw cursor.Error("each takes entity, row, pixel, meshlet or i < n");
+        throw cursor.Error("each takes entity, row, pixel, meshlet, i < n, i in n groups of k or i given by host");
     }
 
     private static List<Column> Columns(Cursor cursor)

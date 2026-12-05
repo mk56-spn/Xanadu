@@ -7,7 +7,7 @@ namespace XSlang;
 public static class Parser
 {
     /// <summary>The words that start an XSlang declaration at a file's top level.</summary>
-    public static readonly string[] Keywords = ["list", "image", "resource", "component", "tag", "query", "system", "inbox", "outbox", "block"];
+    public static readonly string[] Keywords = ["list", "image", "resource", "component", "tag", "query", "system", "inbox", "outbox", "block", "texture"];
 
     /// <summary>The program in these files (label, text), each parsed; throws <see cref="XsError"/> at the first problem.</summary>
     public static XsProgram Parse(IEnumerable<(string Label, string Text)> files) =>
@@ -65,9 +65,17 @@ public static class Parser
             "query" => Query(cursor, first, said.Allow("a query")),
             "inbox" => Inbox(cursor, first, said.Allow("an inbox")),
             "outbox" => Outbox(cursor, first, said.Allow("an outbox", "Shared")),
-            _ => SystemParser.Parse(cursor, first, said.Allow("a system", "OrderDepth", "Opaque")),
+            "texture" => Texture(cursor, first, said.Allow("a texture", "Layers")),
+            _ => SystemParser.Parse(cursor, first, said.Allow("a system", "OrderDepth", "Opaque", "Fitted")),
         };
         return item;
+    }
+
+    private static TextureItem Texture(Cursor cursor, Token first, Attributes said)
+    {
+        string name = cursor.Name();
+        cursor.Expect(";");
+        return new TextureItem(Through(cursor, first), first.Line, name, said.Has("Layers"));
     }
 
     private static Span Through(Cursor cursor, Token first) => new(first.Start, cursor.Tokens[cursor.At - 1].End);
@@ -118,8 +126,8 @@ public static class Parser
         }
 
         bool kept = said.Has("Kept"), shared = said.Has("Shared"), host = said.Has("Host"), cached = said.Has("Cached");
-        if (size is null && (shared || host || cached))
-            throw cursor.Error(first, "a list the host sizes is the stack's own, filled by its systems: it takes no [Shared], [Host] or [Cached]");
+        if (size is null && (shared || cached))
+            throw cursor.Error(first, "a list the host sizes is the stack's own: it takes no [Shared] or [Cached] ([Host] lets the host write rows too)");
         cursor.Expect(";");
         return new ListItem(Through(cursor, first), first.Line, type, name, size, kept, shared, host, cached);
     }

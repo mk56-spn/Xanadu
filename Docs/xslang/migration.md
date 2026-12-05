@@ -173,6 +173,12 @@ several systems calling one function. A block's library pass is a top-level use 
 (inboxes stay read-only to the GPU). Early depth is said on the draw: `merge c into frame opaque;` ([Opaque]) and
 `raster … ordered` ([OrderDepth]); a world group of the stack's own is `group Collide after Sim;` (built as proposed).
 
+**Canvas decided (user, 2026-12-05):** (1) `when` on a repeated system may read its round
+(`system fitLarge repeat d < rowLevels when (fitLevelsMask >> d & 1) != 0 …`), each round skipped on its own. (2) A
+draw whose copies the host names: `each i given by host`. (3) `each g < chunkCount in groups of k` with `chunkCount` a
+GPU count: an indirect dispatch. (4) Textures as declarations (`texture name[n];`, `texture glyphPages;`), no
+binding numbers in the stack. (5) `draw.copies = n;` inside a fixture.
+
 **D8. Converting: a one-off tool for the simple stacks, by hand for the rest.**
 `Tools/StackPort` (deleted in phase 10) rewrites the mechanical cases (uniforms, `shade`, `deform`, simple passes) and
 leaves `TODO(port)` lines where it can't. Graph and world stacks are ported by hand, in waves, and each wave is
@@ -648,6 +654,13 @@ are the history of what each construct was first built for; the constructs stay.
       `range`), the draw's fragment reading `i.canvas`. Not checked by eye: the lanes panel is off (`ProbeNodes.Motion`
       is false), so only `ProbeNodeTests.TheLanesStackCompiles` covers it. The probe instruments still write old
       attributes into the stacks they instrument (9.3).
+- [x] Phase 7.4, the canvas: `Engine/canvas` ported (eleven files), on the constructs decided for it: `when` asked each
+      round of a `repeat` (the large path's fit, deepest level first, skipping unmarked levels), `each k given by host`
+      (`prepass`, `ordered`), `each i in chunkCount groups of 64` (`expand`), `texture` (its eight and the glyph pages;
+      `Game/note_background` too), fixture `draw.copies` / `draw.screen`, and `[Host] list T name[];` (`instances`). Its
+      `graph()` is a chain of `after`s with `when`s. The editor's shot compares exactly; song select matches by eye (its
+      notes drift and its bars follow the audio). **No `.slang` stack is left.** Not checked: the IDE's FIXTURE preview of
+      the canvas (`--fixture=smallTree`) never reaches its shot, before the port as after.
 - [ ] Waiting on more than one construct: `Lab/gpu_graph_demo` (a depth-only image, `Image3D`, `sampleScreen`, a draw
       over the presented frame). Waiting on block declarations (`Meshes`): `Learn/planet`, `beat_tunnel`,
       `fold_on_beat`, `ocean`, `tour_mesh*`, `Misc/ghost_trail` (also `[History]`), `Lab/scene_room`,

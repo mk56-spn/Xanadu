@@ -8,7 +8,8 @@ namespace Xanadu.Slang;
 /// <summary>
 /// XSlang's fixtures (Docs/xslang/grammar.md, decided 2026-12-05): a hosted stack's inputs written in the stack, so the
 /// IDE runs it with no host. A <c>fixture name { … }</c> block holds the uniforms' values (<c>markCount = 40;</c>), the
-/// sizes of the lists the host would size or fill (<c>marks[40];</c>), and systems that fill them. When the IDE asks
+/// sizes of the lists the host would size or fill (<c>marks[40];</c>), what the host would say about a draw
+/// (<c>ordered.copies = 9;</c>, <c>ordered.screen = float2(640, 360);</c>), and systems that fill them. When the IDE asks
 /// for one (<see cref="FixtureNodes.Ask"/>) it becomes plain XSlang: its systems top-level ones, its values the
 /// uniforms' starting values (<c>[Default]</c>), each list it sizes a <c>[Cached]</c> list that size (an inbox or a <c>[Host] list</c>) or a list
 /// or outbox that size (<c>list T name[];</c>, <c>outbox T name[];</c>), and any other <c>[Host] list</c> a cached one. Every other fixture is
@@ -50,7 +51,7 @@ internal static partial class XsFixtures
         // The block's own words go; its systems stay where they are, top-level now.
         spans.Add((picked.Start, picked.Open + 1, Blank(body[picked.Start..(picked.Open + 1)])));
         spans.Add((picked.End - 1, picked.End, " "));
-        foreach (Said said in picked.Values.Concat(picked.Sizes))
+        foreach (Said said in picked.Values.Concat(picked.Sizes).Concat(picked.Draws))
             spans.Add((said.Start, said.End, Blank(body[said.Start..said.End])));
 
         var declared = sections.SelectMany(section => Declarations().Matches(code[section.Start..section.End])
@@ -89,15 +90,48 @@ internal static partial class XsFixtures
                 spans.Add((at, at + match.Length, Kept(text, body[at..(at + match.Length)])));
         }
 
+        Draws(picked, body, code, sections, spans);
         if (picked.Sizes.FirstOrDefault(s => !declared.Any(d => d.Match.Groups["kind"].Value != "uniform" && d.Match.Groups["name"].Value == s.Name)) is { } unknown)
             throw Problem(picked, body, unknown.Start, $"the fixture {picked.Name} sizes {unknown.Name}, which the stack doesn't declare");
         return BuildText.Replaced(body, spans);
     }
 
+    /// <summary>
+    /// What the host would say about a draw: <c>ordered.copies = 9;</c> turns <c>each i given by host</c> into
+    /// <c>each i &lt; 9</c>; <c>ordered.screen = float2(640, 360);</c> marks the system <c>[Fitted(…)]</c>, which places its
+    /// corners in a screen that size, fitted onto the item it previews on (<see cref="XsDraws"/>).
+    /// </summary>
+    private static void Draws(Fixture picked, string body, string code, List<(int Start, int End, string Label)> sections, List<(int Start, int End, string Text)> spans)
+    {
+        foreach (Said said in picked.Draws)
+        {
+            string draw = said.Name[..said.Name.IndexOf('.')];
+            Match header = sections.Select(section => (Section: section, Match: DrawHeader(draw).Match(code, section.Start, section.End - section.Start)))
+                .FirstOrDefault(found => found.Match.Success).Match
+                ?? throw Problem(picked, body, said.Start, $"the fixture sets {said.Name}, but the stack has no system {draw}");
+            if (said.Name.EndsWith(".screen", System.StringComparison.Ordinal))
+            {
+                spans.Add((header.Index, header.Index, $"[Fitted({Regex.Replace(said.Value, @"\s+", " ")})] "));
+                continue;
+            }
+
+            Match given = Given().Match(header.Value);
+            if (!given.Success)
+                throw Problem(picked, body, said.Start, $"the fixture sets {said.Name}, but {draw}'s copies aren't given by the host (each i given by host)");
+            spans.Add((header.Index + given.Index, header.Index + given.Index + given.Length, $"< ({Regex.Replace(said.Value, @"\s+", " ")})"));
+        }
+    }
+
+    /// <summary>A system's header, up to its body's brace.</summary>
+    private static Regex DrawHeader(string draw) => new($@"\bsystem\s+{Regex.Escape(draw)}\b[^{{;]*\{{");
+
+    [GeneratedRegex(@"(?<=\beach\s+\w+\s+)given\s+by\s+host\b")]
+    private static partial Regex Given();
+
     /// <summary>A statement of the block: <c>name = value;</c> or <c>name[value];</c>, from its name to past its <c>;</c>.</summary>
     private sealed record Said(string Name, string Value, int Start, int End);
 
-    private sealed record Fixture(string Name, string Label, int Start, int Open, int End, List<Said> Values, List<Said> Sizes);
+    private sealed record Fixture(string Name, string Label, int Start, int Open, int End, List<Said> Values, List<Said> Sizes, List<Said> Draws);
 
     private static IEnumerable<Fixture> Declared(string code, (int Start, int End, string Label) section)
     {
@@ -108,6 +142,7 @@ internal static partial class XsFixtures
                 throw new XsError(section.Label, Line(code, section.Start, start), $"the fixture {match.Groups["name"].Value} has no closing brace");
             var values = new List<Said>();
             var sizes = new List<Said>();
+            var draws = new List<Said>();
             int at = open + 1;
             while (true)
             {
@@ -130,7 +165,9 @@ internal static partial class XsFixtures
                 if (semi < 0 || semi > close)
                     throw new XsError(section.Label, Line(code, section.Start, at), "a fixture holds values (name = v;), sizes (name[n];) and systems");
                 string statement = code[at..semi];
-                if (Value().Match(statement) is { Success: true } value)
+                if (DrawSaid().Match(statement) is { Success: true } drawn)
+                    draws.Add(new Said(drawn.Groups["draw"].Value + "." + drawn.Groups["what"].Value, drawn.Groups["value"].Value.Trim(), at, semi + 1));
+                else if (Value().Match(statement) is { Success: true } value)
                     values.Add(new Said(value.Groups["name"].Value, value.Groups["value"].Value.Trim(), at, semi + 1));
                 else if (Size().Match(statement) is { Success: true } size)
                     sizes.Add(new Said(size.Groups["name"].Value, size.Groups["value"].Value.Trim(), at, semi + 1));
@@ -139,7 +176,7 @@ internal static partial class XsFixtures
                 at = semi + 1;
             }
 
-            yield return new Fixture(match.Groups["name"].Value, section.Label, start, open, close + 1, values, sizes);
+            yield return new Fixture(match.Groups["name"].Value, section.Label, start, open, close + 1, values, sizes, draws);
         }
     }
 
@@ -160,6 +197,9 @@ internal static partial class XsFixtures
 
     [GeneratedRegex(@"(?<=^|\n)[ \t]*fixture\s+(?<name>\w+)\s*\{")]
     private static partial Regex Declaration();
+
+    [GeneratedRegex(@"^(?<draw>\w+)\s*\.\s*(?<what>copies|screen)\s*=(?<value>[^=][\s\S]*)$")]
+    private static partial Regex DrawSaid();
 
     [GeneratedRegex(@"^(?<name>\w+)\s*=(?<value>[^=][\s\S]*)$")]
     private static partial Regex Value();

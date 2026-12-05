@@ -30,7 +30,7 @@ kept, sized or drawn (`[Cached]`, `[Shared]`, `[Scale(s)]`, `[History(x)]`, `[Or
 `[Options]`, …) is the library's and stays an attribute in brackets before the declaration or system, as in Slang.
 
 ```ebnf
-declaration = list | image | resource | inbox | outbox | block | component | tag | query | uniform | fixture ;
+declaration = list | image | resource | inbox | outbox | block | component | tag | query | uniform | texture | fixture ;
 
 list        = { attribute } "list" type name ( "[" [ expr ] "]" | (* [History(x)]: *) ) ";" ;   (* [Kept] [Shared] [Host] [Cached] [History(x)], one *)
 image       = { attribute } "image" type name [ "[" expr "," expr "]" ] ";" ;
@@ -44,6 +44,7 @@ tag         = "tag" name ";" ;
 block       = { attribute } "block" type name [ "[" expr { "," expr } "]" ] ";" ;   (* [Cached] or [Shared] *)
 query       = "query" name "=" "entity" "with" name { "," name } "max" expr ";" ;
 uniform     = { attribute } "uniform" type name ";" ;                        (* [Default(v)], [Options], [Fit], … *)
+texture     = { attribute } "texture" name ";" ;                             (* [Layers] *)
 attribute   = "[" name [ "(" text ")" ] "]" ;
 ```
 
@@ -65,6 +66,8 @@ attribute   = "[" name [ "(" text ")" ] "]" ;
 | `[Words("Play", 20, bold)] inbox Glyph label;`, `[Typeset(status, 28)] inbox Glyph shown;`, `[Screen(960, 540)] inbox Screen table;` | `[Words(…)] List<Glyph> label;`, … | an inbox the host fills by what the library attribute says (glyphs shaped from the strings, or from what an outbox holds; a design space on the item), sized by the host. **Built (2026-12-05)** |
 | `outbox uint seen[4];` | `[Reported] [Size(4)] List<uint> seen;` | rows the GPU writes and the host reads back each frame, a few frames late. The IDE's VALUE and COST maps keep their ranges in one (`xanaduRanges`) |
 | `list RigJoint joints[];` | `List<RigJoint> joints;` | rows the systems write, as many as the host says each frame (the stack's own: not `[Shared]`, `[Host]` or `[Cached]`). Follows `outbox T name[]`; **built-but-open (2026-12-05)** |
+| `[Host] list Placing instances[];` | `[Host] List<Placing> instances;` | rows the host sizes and writes, and the systems write too (the canvas's `resolve`). **Built (2026-12-05)** |
+| `texture notes;`, `[Layers] texture glyphPages;` | `[[vk::binding(3, 2)]] Sampler2D notes;` | a picture the host binds (a material's texture, or a hosted stack's own), in set 2 from 3 up in the order declared; `[Layers]` a stack of them, sampled at `float3(uv, layer)`. **Decided (user, 2026-12-05)** |
 | `outbox uint covered[];` | `[Reported] List<uint> covered;` | rows the GPU writes, as many as the host says each frame. **Decided (user, 2026-12-05)** |
 | `[Shared] outbox float4 clips[32 * 49];` | `[Shared] [Reported] [Size(…)] List<float4> clips;` | the frame's outbox: one for every stack that declares it, read back by the host. Its size is written. **Built (2026-12-05)** |
 | `outbox Game game;` | `[Reported] Stored<Game> game;` | one row, kept, read and written by its plain name like a resource, and read back by the host |
@@ -90,7 +93,9 @@ fixture forty
 Asked (the IDE's FIXTURE button), its systems are ordinary ones, its values the uniforms' `[Default]`, each inbox or
 `[Host] list` it sizes a `[Cached]` list that size, each `outbox T name[]` it sizes that size, and any other
 `[Host] list` a cached one. Unasked, the block is gone: the game never compiles it (`Slang/XsFixtures.cs`). A draw's
-copies and screen (`ordered.copies = 9;`, the canvas's) are not built yet.
+copies and screen are said the same way (decided, user, 2026-12-05): `ordered.copies = 9;` turns `each k given by host`
+into `each k < 9`, and `ordered.screen = float2(640, 360);` places the draw's corners in a screen that size, fitted onto
+the item the IDE previews on, its fragment seeing its pixel in that screen.
 
 **Reserved names.** Names starting `xanadu` are the compiler's own: what its tools add to a stack (the IDE's
 `print`/`check` ring, the VALUE and COST maps' ranges) are outboxes and `once` systems named so. A body may use a
@@ -108,7 +113,7 @@ system      = { attribute } "system" name [ "in" name ] [ "after" name { "," nam
 domain      = "each" ( entity-dom | row-dom | index-dom | pixel-dom ) ;
 entity-dom  = "entity" name [ columns ] { filter } [ "in" name ] ;
 row-dom     = "row" name columns "in" name ;
-index-dom   = name "<" expr [ "max" expr ] [ "in" "groups" "of" expr ] ;
+index-dom   = name ( "<" expr [ "max" expr ] [ "in" "groups" "of" expr ] | "in" expr "groups" "of" expr | "given" "by" "host" ) ;
 pixel-dom   = "pixel" name "in" name ;
 columns     = "(" column { "," column } ")" ;
 column      = [ "in" | "out" | "inout" ] type name ;
@@ -121,6 +126,9 @@ access      = ( "reads" | "writes" ) name { "," name } ;
 | `system move once writes marble { … }` | `[Pass(1, over: 1)] void move(uint i)` | a compute node, one thread |
 | `system bear in Sim each i < births.due max COUNT reads births { … }` | `[System(Sim, over: COUNT)] void bear(uint i)` + `if (i >= births.due) return;` | for now `COUNT` threads with that early-out written by the compiler; an indirect dispatch later (README §5, `index`), with no change to the source |
 | `system sizeLevels each t < 512 in groups of 512 { … }`, `system think each g < ROOTS in groups of 1 { … }` | `[Pass(512, groups: 1)]`, `[Pass(1, groups: ROOTS)]` | the workgroup: k threads (a whole number the compiler knows, 1 to 1024; 64 when left out) sharing `groupshared` memory and barriers, written as plain Slang. **Built-but-open (2026-12-05)** |
+| `system expand each i in chunkCount groups of 64 reads chunkCount …` | `[Pass(groups: chunkCount)]` | `chunkCount` groups of 64 threads, every thread run; a list's first row when the GPU counts them (an indirect dispatch: the count copied into the dispatch's arguments). `i` is the thread's number. **Decided (user, 2026-12-05)** |
+| `system ordered each k given by host reads placed { … raster … }` | `[Draw(shade: …)]` with no `copies:` | a draw's copies as the host says each time it draws (the canvas's jobs); `k` is the copy. Draws only. **Decided (user, 2026-12-05)** |
+| `system fitLarge repeat up < rowLevels when (fitLevelsMask & (1u << up)) != 0 each …` | `if` inside a `for` in `graph()` | on a repeated system, `when` is asked each round and may read the round. **Decided (user, 2026-12-05)** |
 | `system smooth after grow repeat r < passes each i < BARS writes heights { … }` | `for (uint k = 0; k < passes; k++) smooth(k);` in `graph()` | the system run n times in a row, each after the last, the body seeing its round `r` (a pass parameter); systems over numbers only. Systems that repeat over the same round (name and count) and run one after another are one loop, in their order. **Decided (user, 2026-12-05)** |
 | `system rings when coarse == 0 each pixel px in shown { … }`, `present(glow) when coarse != 0;` | `if (coarse != 0) … else …` in `graph()` | the step runs only when the value (uniforms and constants, read on the CPU) isn't 0. **Decided (user, 2026-12-05)** |
 | `block Commands next[1];`, `system cool launched by next each i < BARS in groups of 32 …` | `next.run(cool, warm);` in `graph()` | the GPU picks: a system fills the block (`next.set(k, pass, groups)`, `next.use(n)`), and the systems it launches, numbered as written (0 the first), run as one picked step after it, each over the groups its command gives. They take no `repeat` or `when`, and never wait on each other. **Decided (user, 2026-12-05)**; picked draws not built |

@@ -1,4 +1,4 @@
-// The fast path's fit (layout_fast.slang) by tree contraction: every row that fits its content sized in a few rounds,
+// The fast path's fit (layout_fast.xs) by tree contraction: every row that fits its content sized in a few rounds,
 // however deep the tree. Such a row is a node, worked by the thread that holds it as a child (a place in childOrder),
 // its state under its levelParents entry. A child whose size is known adds its room into its parent's sums (fixed
 // point, so they add up the same in any order) and counts itself off; a parent with none left settles. A parent with
@@ -8,15 +8,15 @@
 //
 // Nothing else uses sKept while the fit runs, so each entry's first two hold its sums and then its function.
 
-static const float FitScale = 1024;
-static const float Unbounded = 1e30;
+const float FitScale = 1024;
+const float Unbounded = 1e30;
 /// sFitState: its children taking room whose size isn't known yet.
-static const uint FitWaiting = 0x3FF;
+const uint FitWaiting = 0x3FF;
 /// sFitState: those children's entries + 1 summed (the one left, once one is); with FitHasFn, the entry it waits on.
-static const uint FitOnShift = 10;
-static const uint FitOnMask = 0x3FFFF;
-static const uint FitHasFn = 1u << 28;
-static const uint FitDone = 1u << 29;
+const uint FitOnShift = 10;
+const uint FitOnMask = 0x3FFFF;
+const uint FitHasFn = 1u << 28;
+const uint FitDone = 1u << 29;
 
 groupshared uint sFitState[FastParents];     // 1,024
 groupshared uint sFitLeft;                   //     4

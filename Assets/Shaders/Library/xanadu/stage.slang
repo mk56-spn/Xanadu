@@ -13,7 +13,7 @@
 //
 //     struct Params { [Default(1)] float speed; float4 tint; };
 //     [[vk::binding(1, 3)]] ConstantBuffer<Params> params;
-//     [[vk::binding(3, 2)]] Sampler2D notes;
+//     [[vk::binding(3, 2)]] Sampler2D notes;      // in an XSlang stack: texture notes;
 //
 // Values a material doesn't set take the field's [Default(...)], else zero.
 //

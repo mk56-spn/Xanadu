@@ -1,4 +1,4 @@
-// PointerIn output struct and reported list (written by layOutFast and hitLarge in layout.slang).
+// PointerIn output struct and reported list (written by layOutFast and hitLarge in layout.xs).
 
 /// PointerIn (UI/Ecs/Ui/PointerIn.cs): the pointer as a fraction of a row's laid box ((0, 0) its top left, (1, 1) its
 /// bottom right), how that fraction moves per unit the pointer moves along x and along y, then whether it draws and
@@ -10,4 +10,4 @@ struct PointerIn
     float4 left;        // what the cut leaves: min x, y, max x, y
 };
 
-[Reported] List<PointerIn> pointerIns;
+outbox PointerIn pointerIns[];

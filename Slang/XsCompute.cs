@@ -16,6 +16,11 @@ internal static class XsCompute
     {
         (int threads, string over) = system.Domain is IndexDomain index ? (Group(index, start, constants, label, system.Line), index.Most ?? index.Count) : (1, "1");
         BuildParameter[] round = system.Repeat is { } repeat ? [new BuildParameter(repeat.Round, null)] : [];
+        if (system.Domain is IndexDomain { Groups: true } grouped)
+            return new BuildPass(system.Name, threads, null, BuildPasses.ParseAt(grouped.Count, start), round, start, start)
+            {
+                GroupsName = System.Text.RegularExpressions.Regex.IsMatch(grouped.Count, @"^\w+$") ? grouped.Count : null,
+            };
         return new BuildPass(system.Name, threads, BuildPasses.ParseAt(over, start), null, round, start, start)
         {
             OverName = System.Text.RegularExpressions.Regex.IsMatch(over, @"^\w+$") ? over : null,
@@ -34,11 +39,14 @@ internal static class XsCompute
         return text.Append(body).Append('}').ToString();
     }
 
-    /// <summary>The system's pass run: once, or <c>repeat r &lt; n</c> times, round r handed to it.</summary>
+    /// <summary>
+    /// The system's pass run: once, or <c>repeat r &lt; n</c> times, round r handed to it; with <c>when</c>, each round
+    /// asks it on its own, so it may read the round (<c>repeat d &lt; levels when (marked &gt;&gt; d &amp; 1) != 0</c>).
+    /// </summary>
     public static BuildStep Call(SystemItem system, int pass, int at) => system.Repeat is { } repeat
         ? new BuildLoop(at, repeat.Round, BuildPasses.ParseAt("0", at), BuildPasses.ParseAt($"{repeat.Round} < ({repeat.Count})", at), "++", null,
-            [new BuildCall(at, pass, [BuildPasses.ParseAt(repeat.Round, at)])])
-        : new BuildCall(at, pass, []);
+            [When(new BuildCall(at, pass, [BuildPasses.ParseAt(repeat.Round, at)]), system.When, at)])
+        : When(new BuildCall(at, pass, []), system.When, at);
 
     /// <summary>A step run only <c>when</c> its value (read on the CPU) isn't 0.</summary>
     public static BuildStep When(BuildStep step, string? when, int at) =>
