@@ -263,8 +263,7 @@ internal sealed class EditorGroup : IDisposable
         editor.Layout.Scroll = tab.GetComponent<FirstRow>().Value;
         editor.ReadOnly = Texts.IsReadOnly(text);
         editor.Dragging = false;
-        _host.ReadOnly = editor.ReadOnly;
-        _host.Forget();
+        _host.Load(editor.ReadOnly, XsStack.Is(Texts.Label(text)));
     }
 
     private void Close(Entity tab)

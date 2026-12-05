@@ -68,9 +68,11 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
 
     /// <summary>The text can't be edited: Shift+F6 doesn't start a rename.</summary>
     public bool ReadOnly { get; set; }
+    /// <summary>The text is XSlang (an .xs file): its own words (each, once, reads, …) are keywords in it.</summary>
+    public bool XSlang { get; private set; }
 
-    /// <summary>Drops what was worked out for the text, after another text was put in the editor.</summary>
-    public void Forget() { _rename.Stop(); popup.Template.Stop(); usages?.Dismiss(); _analysis.Forget(); _brackets.Forget(); _usages.Forget(); }
+    /// <summary>Another text was put in the editor: drops what was worked out for the last one.</summary>
+    public void Load(bool readOnly, bool xslang) { ReadOnly = readOnly; XSlang = xslang; _rename.Stop(); popup.Template.Stop(); usages?.Dismiss(); _analysis.Forget(); _brackets.Forget(); _usages.Forget(); }
 
     /// <summary>F2's rename in place, while one is under way.</summary>
     private readonly InPlaceRename _rename = new();
@@ -85,8 +87,7 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
     public bool StartRename(TextBuffer buffer)
     {
         if (ReadOnly || !_rename.Start(buffer)) return false;
-        popup.Dismiss(buffer);
-        usages?.Dismiss();
+        popup.Dismiss(buffer); usages?.Dismiss();
         return true;
     }
 
@@ -95,8 +96,6 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
 
     /// <summary>Ends a rename and closes completion and Show Usages, before a list or refactor takes over.</summary>
     public void Settle(TextBuffer buffer) { _rename.Stop(); popup.Dismiss(buffer); usages?.Dismiss(); }
-
-    private readonly BraceIndent _indent = new();
 
     /// <summary>A step per brace open at the line's start, one fewer when it starts with the closing one.</summary>
     public int? IndentFor(TextBuffer buffer, int line) => _indent.For(buffer, line, Tokens);
@@ -143,7 +142,7 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
     private int _version;
 
     /// <summary>Problems or conversions swapped for a new list, a rename begun, typed or ended, the library's names read.</summary>
-    public int Version => HashCode.Combine(_version, hints.Version, _rename.Active, _rename.Name, ReadOnly, _analysis.Landed);
+    public int Version => HashCode.Combine(_version, hints.Version, _rename.Active, _rename.Name, ReadOnly, XSlang, _analysis.Landed);
 
     /// <summary>The inlay in front of a float3 taken as a colour, read as the cast it stands for.</summary>
     private const string ConversionLabel = "(colour)";
@@ -152,6 +151,7 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
     public IReadOnlyList<Faded> Faded => _analysis.Faded;
 
     private readonly EditorAnalysis _analysis = new();
+    private readonly BraceIndent _indent = new();
     private readonly EditorBrackets _brackets = new();
     private readonly CaretUsages _usages = new();
 
@@ -170,7 +170,7 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
         return null;
     }
 
-    private List<Token> Tokens(string line) => SlangSyntax.Tokens(line, hints.Types, hints.Namespaces, hints.Aliases, hints.Attributes, _analysis.Declared, hints);
+    private List<Token> Tokens(string line) => SlangSyntax.Tokens(line, hints.Types, hints.Namespaces, hints.Aliases, hints.Attributes, _analysis.Declared, hints, XSlang);
     private List<Token> Tokens(TextBuffer buffer, int line) => _analysis.Declared.Mark(line, Tokens(buffer.Lines[line]));
 
     public void Prepare(TextBuffer buffer, List<TextCell> boxed, List<TextSpan> lit)

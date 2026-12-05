@@ -472,6 +472,15 @@ build yet, naming the line.
       queries as typed parts: phase 6's work, pulled forward. E waits on the mesh-draw grammar, the openest of
       grammar.md §7.
 
+### Phase 3, started
+
+- [x] 3.3 colours, the keyword part: `SlangSyntax.Tokens(…, xslang:)` colours XSlang's own words (`system`, `each`,
+      `once`, `reads`, `list`, `raster`, …) as keywords in an `.xs` file only; the editor host learns which from the
+      tab's file (`SlangEditorHost.Load`). Words a body also calls (`max`, `add`) stay out. Checked by a shot of
+      particles/2_memory in the IDE.
+- [ ] The rest of phase 3. Seen on the way: the IDE's footer still says "A stack is every .slang file in its folder,
+      read as one: void graph() runs its passes".
+
 ### Batch B's back end (built 2026-12-05)
 
 `Slang/XsBuild.cs` and `XsStack.Lower`, as planned below; `StackBuild.From(code, BuildParts)`; tests in

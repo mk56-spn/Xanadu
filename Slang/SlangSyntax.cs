@@ -57,9 +57,16 @@ public static class SlangSyntax
         "let", "var", "const", "static", "uniform", "in", "out", "inout", "import", "module", "struct", "interface",
         "extension", "namespace", "public", "internal", "private", "true", "false", "this", "This", "enum", "typedef",
         "__init", "__exported",
-        // XSlang's (Docs/xslang/grammar.md): only the words no stack names a thing by. each, once, kept, image and the
-        // like name things in Slang code, so they are keywords in an .xs header only, which needs the colouring to know the file (migration phase 3).
-        "system", "resource", "raster", "merge",
+    ];
+
+    /// <summary>
+    /// XSlang's own words (Docs/xslang/grammar.md), keywords in an .xs file only: Slang code names things each, once,
+    /// kept or image. Words a body also calls (max, add, remove) stay out, so max(a, b) reads as the function.
+    /// </summary>
+    private static readonly HashSet<string> XsKeywords =
+    [
+        "list", "image", "resource", "component", "tag", "query", "system", "after", "once", "each", "reads", "writes",
+        "kept", "cached", "previous", "spawn", "despawn", "raster", "corners", "fragment", "merge", "into",
     ];
 
     /// <summary>Whether <paramref name="word"/> is a Slang language keyword.</summary>
@@ -79,7 +86,7 @@ public static class SlangSyntax
 
     public static List<Token> Tokens(
         string line, IReadOnlySet<string> libraryTypes, IReadOnlySet<string> namespaces, IReadOnlySet<string>? aliases = null,
-        IReadOnlySet<string>? attributes = null, SlangDeclared? code = null, SlangHints? hints = null)
+        IReadOnlySet<string>? attributes = null, SlangDeclared? code = null, SlangHints? hints = null, bool xslang = false)
     {
         var tokens = new List<Token>();
         int i = 0;
@@ -137,7 +144,8 @@ public static class SlangSyntax
                 while (i < line.Length && (char.IsLetterOrDigit(line[i]) || line[i] == '_'))
                     i++;
                 string word = line[start..i];
-                TokenKind kind = Classify(word, line, start, i, libraryTypes, namespaces, aliases, code ?? SlangDeclared.None, hints);
+                TokenKind kind = xslang && XsKeywords.Contains(word) ? TokenKind.Keyword
+                    : Classify(word, line, start, i, libraryTypes, namespaces, aliases, code ?? SlangDeclared.None, hints);
                 int digits = kind == TokenKind.Type ? WidthStart(word) : -1;
                 if (digits > 0)
                 {
