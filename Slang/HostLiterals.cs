@@ -12,7 +12,8 @@ public sealed record HostList(string Name, string Kind, string[] Strings, string
 
 /// <summary>
 /// <c>[Words("Play", "Quit", 40, bold, 200)]</c>, <c>[Typeset(score, 24)]</c> and <c>[Screen(960, 540)]</c>, which Slang
-/// can't read, lowered to the <c>[Host]</c> list each is; what they say goes with the build. Lines stay put.
+/// can't read, lowered to the <c>[Host]</c> list each is (in XSlang, <c>[Words(…)] inbox Glyph name;</c>, the inbox
+/// it is already: the attribute goes); what they say goes with the build. Lines stay put.
 /// </summary>
 public static partial class HostLiterals
 {
@@ -22,7 +23,7 @@ public static partial class HostLiterals
     [GeneratedRegex("""\G\s*(?:"(?<string>(?:\\["\\]|[^"\\\n])*)"|(?<number>\d+)|(?<name>[A-Za-z_]\w*))\s*(?<end>,|\)\s*\]\s*)""")]
     private static partial Regex Argument();
 
-    [GeneratedRegex(@"\GList\s*<\s*\w+\s*>\s*(?<name>\w+)\s*;")]
+    [GeneratedRegex(@"\G\s*(?:List\s*<\s*\w+\s*>\s*(?<name>\w+)|(?<inbox>inbox)\s+\w+\s+(?<name>\w+))\s*;")]
     private static partial Regex Declared();
 
     public static string Lower(string name, string source, out HostList[] lists)
@@ -65,14 +66,15 @@ public static partial class HostLiterals
             {
                 throw new System.InvalidOperationException($"{SlangShaders.Where(name, source, open.Index)}: error: write " + (kind switch
                 {
-                    "Words" => "[Words(\"Play\", 40)] List<Glyph> name; (more strings before the size; then regular, bold or mono, and a wrap width, if wanted).",
-                    "Typeset" => "[Typeset(characters, 24)] List<Glyph> name; with characters a [Reported] List<uint> the passes write.",
-                    _ => "[Screen(960, 540)] List<Screen> name;",
+                    "Words" => "[Words(\"Play\", 40)] List<Glyph> name; or inbox Glyph name; (more strings before the size; then regular, bold or mono, and a wrap width, if wanted).",
+                    "Typeset" => "[Typeset(characters, 24)] List<Glyph> name; or inbox Glyph name; with characters a [Reported] List<uint> (an outbox) the passes write.",
+                    _ => "[Screen(960, 540)] List<Screen> name; or inbox Screen name;",
                 }));
             }
 
             found.Add(new HostList(declared.Groups["name"].Value, kind, [.. strings], [.. names], [.. numbers]));
-            lowered.Append(source, at, open.Index - at).Append("[Host] ").Append('\n', source.AsSpan(open.Index, end - open.Index).Count('\n'));
+            lowered.Append(source, at, open.Index - at).Append(declared.Groups["inbox"].Success ? "" : "[Host] ")
+                .Append('\n', source.AsSpan(open.Index, end - open.Index).Count('\n'));
             at = end;
         }
 

@@ -62,6 +62,7 @@ attribute   = "[" name [ "(" text ")" ] "]" ;
 | `[Cached] [Clear(130)] image float far;` | `[Cached] [Clear(130)] Image<float> far;` | what each texel starts as, every channel (0 without it) |
 | `image float4 mirrored view;` | `[View] Image<float4> mirrored;` | the canvas drawn again before the stack runs, from the subtree the material names |
 | `inbox Shown looks[LOOKS];` | `[Host] [Size(LOOKS)] List<Shown> looks;` | rows the CPU hands in each frame; without `[n]` the host sizes it. Systems `reads` it; one that `writes` it is refused |
+| `[Words("Play", 20, bold)] inbox Glyph label;`, `[Typeset(status, 28)] inbox Glyph shown;`, `[Screen(960, 540)] inbox Screen table;` | `[Words(…)] List<Glyph> label;`, … | an inbox the host fills by what the library attribute says (glyphs shaped from the strings, or from what an outbox holds; a design space on the item), sized by the host. **Built (2026-12-05)** |
 | `outbox uint seen[4];` | `[Reported] [Size(4)] List<uint> seen;` | rows the GPU writes and the host reads back each frame, a few frames late. The IDE's VALUE and COST maps keep their ranges in one (`xanaduRanges`) |
 | `list RigJoint joints[];` | `List<RigJoint> joints;` | rows the systems write, as many as the host says each frame (the stack's own: not `[Shared]`, `[Host]` or `[Cached]`). Follows `outbox T name[]`; **built-but-open (2026-12-05)** |
 | `outbox uint covered[];` | `[Reported] List<uint> covered;` | rows the GPU writes, as many as the host says each frame. **Decided (user, 2026-12-05)** |

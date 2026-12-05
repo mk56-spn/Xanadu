@@ -3,11 +3,11 @@
 import ui;
 import xanadu.text;     // text("...") for the score written here
 
-static const uint Hand = 5;
-static const uint Kinds = 6;
-static const float2 CardSize = float2(150, 212);
-static const Rect Table = Rect(55, 84, 905, 300);
-static const Rect Deal = Rect(770, 22, 905, 66);
+const uint Hand = 5;
+const uint Kinds = 6;
+const float2 CardSize = float2(150, 212);
+const Rect Table = Rect(55, 84, 905, 300);
+const Rect Deal = Rect(770, 22, 905, 66);
 
 struct Card
 {
@@ -27,23 +27,23 @@ struct Game
     Card cards[Hand];
 };
 
-[Size(1)] List<Game> games;
+list Game games[1];
 
-[Screen(960, 540)] List<Screen> table;
+[Screen(960, 540)] inbox Screen table;
 
-[Words("Dragon", "Knight", "Healer", "Archer", "Wizard", "Goblin", 22, bold)] List<Glyph> names;
+[Words("Dragon", "Knight", "Healer", "Archer", "Wizard", "Goblin", 22, bold)] inbox Glyph names;
 [Words("Breathes fire over the whole table. Worth five points.",
     "Holds the line and keeps its word. Worth three points.",
     "Mends the wounded after a long fight. Worth two points.",
     "Strikes from the back row, quietly. Worth two points.",
     "Bends the rules when nobody is looking. Worth four points.",
-    "Small, rude and surprisingly useful. Worth one point.", 16, regular, 126)] List<Glyph> texts;
-[Words("Drop a card here", 22)] List<Glyph> hint;
-[Words("New hand", 20, bold)] List<Glyph> dealLabel;
+    "Small, rude and surprisingly useful. Worth one point.", 16, regular, 126)] inbox Glyph texts;
+[Words("Drop a card here", 22)] inbox Glyph hint;
+[Words("New hand", 20, bold)] inbox Glyph dealLabel;
 
 // What the GPU writes, shaped for it.
-[Reported] [Size(64)] List<uint> status;
-[Typeset(status, 28, bold)] List<Glyph> statusText;
+outbox uint status[64];
+[Typeset(status, 28, bold)] inbox Glyph statusText;
 
 uint points(uint kind)
 {
@@ -81,8 +81,8 @@ void raise(inout Game g, uint slot)
     g.order[Hand - 1] = slot;
 }
 
-[Pass(1, groups: 1)]
-void play(uint i)
+/// The rules: a press takes a card, a drop on the table plays it, the deal button deals a new hand.
+system play once reads table writes games, status
 {
     Screen s = table[0];
     Game g = games[0];
@@ -149,14 +149,22 @@ void play(uint i)
 
 // ---- The table: felt, the drop area, the button and the score ---------------------------------------------------
 
-static const uint Felt = 0, Area = 1, Button = 2;
+const uint Felt = 0, Area = 1, Button = 2;
 
-[Draw(shade: tableLook, copies: 3)]
-ItemVertex surface(ItemVertex v)
+system surface each k < 3 reads table, games
 {
-    Screen s = table[0];
-    Rect r = copy == Felt ? Rect(float2(0), s.size) : copy == Area ? Table : Deal;
-    return s.quad(v, r);
+    ItemVertex corner(uint n)
+    {
+        Screen s = table[0];
+        Rect r = k == Felt ? Rect(float2(0), s.size) : k == Area ? Table : Deal;
+        return s.quad(item.corner(n), r);
+    }
+    raster 4 corners of corner as strip
+
+    each fragment ItemInput i
+    {
+        merge tableLook(i) into frame;
+    }
 }
 
 float4 tableLook(ItemInput i)
@@ -185,13 +193,21 @@ Glyph word(uint which, uint nth)
     return glyphs.get(statusText, 0, nth);
 }
 
-[Draw(shade: wordLook, copies: 3 * 64)]
-ItemVertex tableWords(ItemVertex v)
+system tableWords after surface each k < 3 * 64 reads table, hint, dealLabel, statusText
 {
-    uint which = copy / 64, nth = copy % 64;
-    Glyph g = word(which, nth);
-    float2 at = which == 0 ? Table.centre - g.run * 0.5 : which == 1 ? Deal.centre - g.run * 0.5 : float2(55, 26);
-    return table[0].glyph(v, g, nth, at);
+    ItemVertex corner(uint n)
+    {
+        uint which = k / 64, nth = k % 64;
+        Glyph g = word(which, nth);
+        float2 at = which == 0 ? Table.centre - g.run * 0.5 : which == 1 ? Deal.centre - g.run * 0.5 : float2(55, 26);
+        return table[0].glyph(item.corner(n), g, nth, at);
+    }
+    raster 4 corners of corner as strip
+
+    each fragment ItemInput i
+    {
+        merge wordLook(i) into frame;
+    }
 }
 
 float4 wordLook(ItemInput i)
@@ -203,27 +219,36 @@ float4 wordLook(ItemInput i)
 
 // ---- The cards, back to front: a body, then its name, then its text ---------------------------------------------
 
-static const uint NameAt = 1;
-static const uint TextAt = 11;
-static const uint Parts = 75;
+const uint NameAt = 1;
+const uint TextAt = 11;
+const uint Parts = 75;
 
 Card shown(uint n) => games[0].cards[games[0].order[n]];
 
 Glyph letter(Card card, uint part) =>
     part < TextAt ? glyphs.get(names, card.kind, part - NameAt) : glyphs.get(texts, card.kind, part - TextAt);
 
-[Draw(shade: cardLook, copies: Hand * Parts)]
-ItemVertex cards(ItemVertex v)
+system cards after tableWords each k < Hand * Parts reads table, games, names, texts
 {
-    Screen s = table[0];
-    Card card = shown(copy / Parts);
-    uint part = copy % Parts;
-    if (part == 0)
-        return s.quad(v, cardRect(card));
-    Glyph g = letter(card, part);
-    if (part < TextAt)
-        return s.glyph(v, g, part - NameAt, card.at + float2(CardSize.x * 0.5 - g.run.x * 0.5, 14));
-    return s.glyph(v, g, part - TextAt, card.at + float2(12, 104));
+    ItemVertex corner(uint n)
+    {
+        ItemVertex v = item.corner(n);
+        Screen s = table[0];
+        Card card = shown(k / Parts);
+        uint part = k % Parts;
+        if (part == 0)
+            return s.quad(v, cardRect(card));
+        Glyph g = letter(card, part);
+        if (part < TextAt)
+            return s.glyph(v, g, part - NameAt, card.at + float2(CardSize.x * 0.5 - g.run.x * 0.5, 14));
+        return s.glyph(v, g, part - TextAt, card.at + float2(12, 104));
+    }
+    raster 4 corners of corner as strip
+
+    each fragment ItemInput i
+    {
+        merge cardLook(i) into frame;
+    }
 }
 
 float4 cardLook(ItemInput i)
@@ -245,12 +270,4 @@ float4 cardLook(ItemInput i)
     }
     float4 colour = part < TextAt ? float4(1, 1, 1, 1) : float4(0.13, 0.12, 0.11, 1);
     return float4(colour.rgb, s.ink(letter(card, part), i.local));
-}
-
-void graph()
-{
-    play();
-    surface(frame);
-    tableWords(frame);
-    cards(frame);
 }

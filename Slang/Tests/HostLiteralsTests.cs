@@ -23,6 +23,14 @@ public class HostLiteralsTests
         Assert.That(lists[2].Numbers, Is.EqualTo(new[] { 960, 540 }));
     }
 
+    [Test]
+    public void AnXSlangInboxKeepsItsDeclarationAndLosesTheAttribute()
+    {
+        string lowered = HostLiterals.Lower("t", "[Words(\"Play\", 20, bold)] inbox Glyph label;\n[Screen(960, 540)] inbox Screen table;", out HostList[] lists);
+        Assert.That(lowered, Is.EqualTo("inbox Glyph label;\ninbox Screen table;"));
+        Assert.That((lists[0].Name, lists[1].Name, lists[1].Kind), Is.EqualTo(("label", "table", "Screen")));
+    }
+
     [TestCase("[Words(16)] List<Glyph> a;")]
     [TestCase("[Words(\"a\", 2000)] List<Glyph> a;")]
     [TestCase("[Screen(960)] List<Screen> a;")]
