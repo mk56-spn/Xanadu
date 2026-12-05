@@ -514,9 +514,11 @@ the waves of §5 over `Assets/Shaders`.
       shot before and after its port, preview and full frame. All pixel-identical but `Ui/window_icon`'s preview,
       which turns with `time`.
 - [x] 4.4 the drawers name stack folders, never files, so every `Assets/Shaders/...` path still resolves.
-- [ ] 4.5 visual tests.
-- [ ] Not shade-only, so not in wave 1: `Game/notes` (a host list: `inbox`) and `Learn/tour_bends` (`[Draw(31, 17)]`:
-      `raster grid(c, r) of f`); drafted.
+- [x] 4.5 visual tests: all pass.
+- [x] Not shade-only, so not in wave 1: `Game/notes` (the host's looks: `inbox Shown looks[LOOKS];`) and
+      `Learn/tour_bends` (`raster grid(31, 17) of corner`). Bends' shot is pixel-identical; notes checked in play
+      (`./run.sh game --play`) against the old stack, the same but for the song's time.
+- [x] The stray `new_shader*` stacks (eight copies of the "+ STACK" template) deleted.
 - [ ] Deletes once no `.slang` stack uses them: `ColourUniforms`, `DeformGrid`, the `[Default]` handling.
 
 ### Batch B's back end (built 2026-12-05)

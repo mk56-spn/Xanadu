@@ -1,15 +1,15 @@
 // Every note look on a playfield in one counted draw: key notes, dash bars, chord lines and their
-// landing dots. The host hands the looks as a [Host] list each frame (Drawers' NoteCopies), each a quad
+// landing dots. The host hands the looks as an inbox each frame (Drawers' NoteCopies), each a quad
 // in the item's own units from the run's rect (`area` is that rect's size in those units) with its
 // kind, colour and shape; this draws one copy of a quad per look, in list order, later over earlier.
 import xanadu;
 
-static const uint LOOKS = 2048;
+const uint LOOKS = 2048;
 
-static const uint KEY = 0;
-static const uint DASH = 1;
-static const uint LINE = 2;
-static const uint DOT = 3;
+const uint KEY = 0;
+const uint DASH = 1;
+const uint LINE = 2;
+const uint DOT = 3;
 
 /// One look: its quad (two sides and the corner where uv is (0, 0)), what it is, item units per
 /// unit of its own sizes, its colour, and its shape (a dash: bar size xy, diamond half diagonal z;
@@ -25,21 +25,31 @@ struct Shown
     float4 shape;
 };
 
-[Host] [Size(LOOKS)] List<Shown> looks;
+inbox Shown looks[LOOKS];
 
-[Default(0)] uniform int lookCount;
+uniform int lookCount = 0;
 /// The run's rect, in the units the looks are in.
-[Default(1, 1)] uniform float2 area;
+uniform float2 area = float2(1, 1);
 
-[Draw(shade: looked, copies: lookCount)]
-ItemVertex placed(ItemVertex v)
+// A copy of the item's quad for each look, in list order, later over earlier.
+system placed each n < lookCount reads looks
 {
-    Shown l = looks[copy];
-    float2 toTarget = v.rest.size / area;
-    float2 p = l.corner + l.xAxis * v.uv.x + l.yAxis * v.uv.y;
-    v.position = v.rest.corner + p * toTarget;
-    v.local = v.uv;
-    return v;
+    ItemVertex corner(uint k)
+    {
+        ItemVertex v = item.corner(k);
+        Shown l = looks[n];
+        float2 toTarget = v.rest.size / area;
+        float2 p = l.corner + l.xAxis * v.uv.x + l.yAxis * v.uv.y;
+        v.position = v.rest.corner + p * toTarget;
+        v.local = v.uv;
+        return v;
+    }
+    raster 4 corners of corner as strip
+
+    each fragment ItemInput f
+    {
+        merge looked(f, looks[n]) into frame;
+    }
 }
 
 /// The look's quad under this pixel, in target pixels: uv's change across the screen, inverted.
@@ -54,9 +64,8 @@ Canvas quadOf(ItemInput i)
     return canvasFrom(xAxis, yAxis, i.pixel - xAxis * i.local.x - yAxis * i.local.y, i.local);
 }
 
-float4 looked(ItemInput i)
+float4 looked(ItemInput i, Shown l)
 {
-    Shown l = looks[copy];
     Canvas q = quadOf(i);
     shading.canvas = q;
     // Target pixels per unit of the look's own sizes.
@@ -93,9 +102,4 @@ float4 looked(ItemInput i)
             break;
     }
     return c * i.colour;
-}
-
-void graph()
-{
-    placed(frame);
 }
