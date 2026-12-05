@@ -19,9 +19,10 @@ internal static class RememberingFrames
                 "was a moment ago is gone completely, because nothing wrote it down.",
                 Folder + "1_forgetting"),
             new DocStep(
-                "Now we write it down. shown is the image we draw into, and [History(shown)] gives us before: what " +
-                "shown held last frame. The pass reads the old pixel and lays the dot over it. Nothing is ever " +
-                "rubbed out, so the dot paints its whole path. graph() says what runs: draw, then put shown on screen.",
+                "Now we write it down. shown is the image we draw into, and image float4 before previous shown gives " +
+                "us before: what shown held last frame. draw runs once for every pixel of shown, reads the old pixel " +
+                "and lays the dot over it. Nothing is ever rubbed out, so the dot paints its whole path. Nothing says " +
+                "what runs first: draw writes shown and present(shown) shows it, so draw goes first.",
                 Folder + "2_remembering"),
             new DocStep(
                 "A little forgetting. Painting for ever gets crowded, so we dim the old picture a bit every frame " +

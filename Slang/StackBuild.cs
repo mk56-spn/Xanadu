@@ -231,12 +231,12 @@ public sealed partial class StackBuild
 
     public IReadOnlyList<BuildStep> Schedule { get; }
 
-    private StackBuild(string code, (int, int) schedule)
+    private StackBuild(string code, (int, int) schedule, BuildParts? given = null)
     {
         _code = code;
         _constants = new BuildConstants(code);
         _schedule = schedule;
-        (List<BuildBuffer> buffers, List<BuildImage> images, List<BuildBundle> bundles) = BuildDeclarations.Read(code, Constant);
+        (List<BuildBuffer> buffers, List<BuildImage> images, List<BuildBundle> bundles) = given is null ? BuildDeclarations.Read(code, Constant) : (given.Buffers, given.Images, []);
         if (buffers.Count > ListReach.MaxLists)
             throw new BuildProblem(buffers[ListReach.MaxLists].Start,
                 $"{buffers[ListReach.MaxLists].Name} is list {ListReach.MaxLists + 1}: a stack keeps at most {ListReach.MaxLists} (ListReach.MaxLists), counting the world's columns, stamps and queries.");
@@ -244,7 +244,7 @@ public sealed partial class StackBuild
         Bundles = bundles;
         CachesBuffers = buffers.Exists(buffer => buffer.Cached);
         Images = images;
-        _passes = BuildPasses.Read(code, Constant, library: false);
+        _passes = given?.Passes ?? BuildPasses.Read(code, Constant, library: false);
         for (int p = 0; p < _passes.Count; p++)
         {
             if (BuildPasses.CountBuffer(_passes[p], _passes[p].CopiesName, "takes copies from", bundles, buffers) is var copiesBuf and >= 0)
@@ -269,7 +269,7 @@ public sealed partial class StackBuild
             }
         }
 
-        List<BuildStep> steps = ReadSchedule();
+        List<BuildStep> steps = given?.Steps ?? ReadSchedule();
         (List<BuildImage> physical, List<BuildStep> renamed, _passes, List<ImagePack> packs) =
             ImagePacking.Apply(code, [.. Images], _passes, steps, schedule);
         Images = physical;
@@ -296,6 +296,9 @@ public sealed partial class StackBuild
             throw new BuildProblem(entry.Index, "graph() needs a body in braces.");
         return new StackBuild(code, (entry.Index, close + 1));
     }
+
+    /// <summary>A plan whose parts a front end made (XSlang, <see cref="XsBuild"/>), over its lowered body: nothing read from text.</summary>
+    public static StackBuild From(string code, BuildParts parts) => new(code, (0, 0), parts);
 
     /// <summary>The schedule: <c>graph()</c>, or <c>build()</c> as stacks first named it.</summary>
     [GeneratedRegex(@"\bvoid\s+(?:graph|build)\s*\(\s*\)")]

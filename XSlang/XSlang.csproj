@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    XSlang: the ECS-first GPU language (Docs/xslang/README.md) and its compiler. Portable: it references nothing of
+    Xanadu's (Directory.Build.targets fails the build if it does). Source in, plain Slang plus a typed program out;
+    Xanadu's Slang layer turns that into the runner's plan.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>XSlang</AssemblyName>
+    <RootNamespace>XSlang</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="Tests/**" />
+    <None Remove="Tests/**" />
+  </ItemGroup>
+</Project>

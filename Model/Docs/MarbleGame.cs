@@ -20,8 +20,9 @@ internal static class MarbleGame
                 "the floor's top is y = 0 and the marble sits at y = -RADIUS. Try TILT at 1.2 for a view from above.",
                 Folder + "1_a_marble"),
             new DocStep(
-                "Pushing it about. A game has to remember things, so Stored<Marble> keeps where the marble is and " +
-                "how fast it's going from frame to frame. move runs on one thread before anything is drawn: the " +
+                "Pushing it about. A game has to remember things, so resource Marble marble keeps where the marble is " +
+                "and how fast it's going from frame to frame. move runs once, on one thread, and its header says " +
+                "writes marble; record and look read it, so move goes before anything is drawn. The " +
                 "keys add speed, GRIP takes some away, and speed times dt moves it. The camera can only look at " +
                 "the middle, so everything is drawn around the marble and the floor slides past instead. Notice it " +
                 "glides like a puck, though.",

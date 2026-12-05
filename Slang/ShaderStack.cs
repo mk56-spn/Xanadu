@@ -37,7 +37,7 @@ public static partial class ShaderStack
     /// <summary>Every role, in the order it runs.</summary>
     public static readonly StackRole[] Roles = Enum.GetValues<StackRole>();
 
-    /// <summary>A stack file's extension.</summary>
+    /// <summary>A stack file's extension: Slang's. XSlang's is <see cref="XsStack.Extension"/>, read beside it while stacks move (Docs/xslang/migration.md, D3).</summary>
     public const string Extension = ".slang";
 
     /// <summary>The role's name as the editor shows it.</summary>
@@ -77,7 +77,8 @@ public static partial class ShaderStack
         _ => throw new ArgumentOutOfRangeException(nameof(role)),
     };
 
-    [GeneratedRegex(@"\bvoid\s+(?:graph|build)\s*\(\s*\)")]
+    /// <summary>A graph, as Slang stacks write it or as XSlang does: a system or a use (<c>present(shown);</c>) at the start of a line, unindented.</summary>
+    [GeneratedRegex(@"\bvoid\s+(?:graph|build)\s*\(\s*\)|^(?:system\s+\w|present\s*\()", RegexOptions.Multiline)]
     private static partial Regex GraphEntry();
 
     [GeneratedRegex(@"\bItemVertex\s+deform\s*\(")]
@@ -147,7 +148,7 @@ public static partial class ShaderStack
             foreach (StackRole role in Roles)
             {
                 MatchCollection found = EntryOf(role).Pattern.Matches(code);
-                if (found.Count == 0)
+                if (found.Count == 0 || (role == StackRole.Graph && XsStack.Is(file.Name)))
                     continue;
                 if (found.Count > 1 || held.ContainsKey(role))
                     throw new InvalidOperationException(
@@ -164,7 +165,7 @@ public static partial class ShaderStack
     /// </summary>
     public static bool IsFileName(string name) => FileNamePattern().IsMatch(name);
 
-    [GeneratedRegex(@"^(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.slang$")]
+    [GeneratedRegex(@"^(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.(?:slang|xs)$")]
     private static partial Regex FileNamePattern();
 
     private static int LineAt(string text, int index) => 1 + text.AsSpan(0, index).Count('\n');
@@ -206,7 +207,7 @@ public static partial class ShaderStack
 
     /// <summary>Whether a folder is a stack: it holds at least one <c>.slang</c> file itself. Folders under it are its own.</summary>
     public static bool IsStack(string folder) =>
-        Directory.Exists(folder) && Directory.EnumerateFiles(folder, "*" + Extension).Any();
+        Directory.Exists(folder) && Directory.EnumerateFiles(folder).Any(file => file.EndsWith(Extension, StringComparison.Ordinal) || XsStack.Is(file));
 
     /// <summary>The stack's files, those in its folders too, by name.</summary>
     public static List<StackFile> Read(string folder) =>
@@ -244,7 +245,8 @@ public static partial class ShaderStack
         }
     }
 
-    private static IEnumerable<string> Held(string folder) => Directory.EnumerateFiles(folder, "*" + Extension, SearchOption.AllDirectories);
+    private static IEnumerable<string> Held(string folder) =>
+        Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Where(file => file.EndsWith(Extension, StringComparison.Ordinal) || XsStack.Is(file));
 
     /// <summary>
     /// Every stack under <paramref name="root"/> (full paths), outside <paramref name="skip"/>, in order. A stack's own

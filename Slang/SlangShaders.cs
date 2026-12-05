@@ -232,7 +232,7 @@ public static partial class SlangShaders
 
     private static CompiledShader CompileAsWritten(string name, string source, string? shadeWith)
     {
-        StackBuild? build = BuildOf(name, source = StackLowering.Lower(name, source, shadeWith is not null, out HostList[] filled, out GraphGroup[] groups), filled);
+        StackBuild? build = BuildOf(name, source = StackLowering.Lower(name, source, shadeWith is not null, out HostList[] filled, out GraphGroup[] groups, out StackBuild? planned), filled, planned);
         if (shadeWith is not null)
         {
             if (build is not null)

@@ -89,10 +89,10 @@ internal static partial class BuildPasses
     private static partial Regex PixelsMarker();
 
     /// <summary>A <c>[Pass]</c>'s threads a group when it doesn't say.</summary>
-    private const int PassThreads = 64;
+    internal const int PassThreads = 64;
 
     /// <summary>A <c>[Pixels]</c> pass's tile when it doesn't say.</summary>
-    private static readonly (int, int) PixelTile = (8, 8);
+    internal static readonly (int Width, int Height) PixelTile = (8, 8);
 
     /// <summary>A <c>[MeshDraw]</c>'s corners and triangles a workgroup when it doesn't say: a pool page's.</summary>
     private static readonly (int, int) MeshParts = (128, 128);

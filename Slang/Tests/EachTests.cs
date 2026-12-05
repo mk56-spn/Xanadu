@@ -77,7 +77,7 @@ public sealed class EachTests
     /// <summary>Every doc shader's folder.</summary>
     private static string[] DocStacks() =>
         [.. Directory.GetDirectories(Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(ShippedLibrary.Path)!)!, "DocShaders"), "*", SearchOption.AllDirectories)
-            .Where(folder => Directory.GetFiles(folder, "*.slang").Length > 0)
+            .Where(folder => Directory.GetFiles(folder, "*.slang").Length + Directory.GetFiles(folder, "*.xs").Length > 0)
             .Order()];
 
     [TestCaseSource(nameof(DocStacks))]

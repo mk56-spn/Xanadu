@@ -102,12 +102,13 @@ public static partial class SlangShaders
     private const int Unplaced = 64;
 
     /// <summary>The body's BUILD brick, read; null without one. Its problems throw worded as Slang's errors are.</summary>
-    private static StackBuild? BuildOf(string name, string source, HostList[]? filled = null)
+    /// <param name="planned">The plan an XSlang stack's front end made (<see cref="XsStack.Lower"/>): taken as it is, not read from the text.</param>
+    private static StackBuild? BuildOf(string name, string source, HostList[]? filled = null, StackBuild? planned = null)
     {
         try
         {
             using var _ = Xanadu.Core.Diagnostics.LaunchTrace.Span("c#: read BUILD brick (StackBuild.Of)");
-            StackBuild? build = StackBuild.Of(source);
+            StackBuild? build = planned ?? StackBuild.Of(source);
             if (build is not null && filled is not null)
                 build.Filled = filled;
             return build;

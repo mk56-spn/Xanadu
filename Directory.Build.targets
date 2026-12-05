@@ -18,6 +18,14 @@
     <XanaduCheckLineCap Files="@(Compile)" Root="$(XanaduLineCapRoot)" Baseline="$(XanaduLineCapRoot)LineCap.txt" Cap="$(XanaduLineCap)" />
   </Target>
 
+  <!--
+    XSlang is portable (Docs/xslang/migration.md, D5): the language project references nothing of Xanadu's.
+  -->
+  <Target Name="XSlangStandsAlone" BeforeTargets="CoreCompile" Condition="'$(MSBuildProjectName)' == 'XSlang'">
+    <Error Condition="'%(ProjectReference.Identity)' != '' And $([System.String]::Copy('%(ProjectReference.Identity)').Contains('Xanadu'))"
+           Code="XAN0500" Text="XSlang references nothing of Xanadu's (Docs/xslang/migration.md, D5): drop %(ProjectReference.Identity)." />
+  </Target>
+
   <UsingTask TaskName="XanaduCheckLineCap" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
     <ParameterGroup>
       <Files ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />

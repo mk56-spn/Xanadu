@@ -1,0 +1,123 @@
+namespace XSlang;
+
+/// <summary>
+/// The checks that need no Slang (grammar.md §3): every list, image, resource or query a system's body names, directly
+/// or through the plain functions and structs it reaches, is its own (its domain's) or declared in <c>reads</c> or
+/// <c>writes</c>; what those name exists; a <c>merge</c> sits in a fragment block. Throws <see cref="XsError"/>.
+/// </summary>
+public static class Checks
+{
+    public static void Run(XsProgram program)
+    {
+        Dictionary<string, Declaration> declared = [];
+        foreach (Declaration declaration in program.Items.OfType<Declaration>())
+        {
+            if (!declared.TryAdd(declaration.Name, declaration))
+                throw new XsError(Label(program, declaration), declaration.Line, $"{declaration.Name} is declared twice");
+        }
+
+        foreach (ImageItem image in program.Items.OfType<ImageItem>())
+        {
+            if (image.Previous is { } source && declared.GetValueOrDefault(source) is not ImageItem)
+                throw new XsError(Label(program, image), image.Line, $"previous names an image, and {source} isn't one");
+        }
+
+        foreach (XsFile file in program.Files)
+        {
+            foreach (SystemItem system in file.Items.OfType<SystemItem>())
+                CheckSystem(program, file, system, declared);
+        }
+    }
+
+    /// <summary>The declared names a system's body reaches: its own words, and those of every plain item it names, all the way down.</summary>
+    public static HashSet<string> Reached(XsProgram program, XsFile file, SystemItem system)
+    {
+        Dictionary<string, (XsFile File, SlangItem Item)> named = [];
+        foreach (XsFile each in program.Files)
+        {
+            foreach (SlangItem item in each.Items.OfType<SlangItem>())
+            {
+                if (item.Name is { } name)
+                    named.TryAdd(name, (each, item));
+            }
+        }
+
+        HashSet<string> words = [], seen = [];
+        Queue<(XsFile File, Span At)> left = new([(file, system.Body)]);
+        while (left.TryDequeue(out var next))
+        {
+            foreach (Token token in Words(next.File, next.At))
+            {
+                if (!words.Add(token.Text))
+                    continue;
+                if (named.TryGetValue(token.Text, out var reached) && seen.Add(token.Text))
+                    left.Enqueue((reached.File, reached.Item.At));
+            }
+        }
+
+        return words;
+    }
+
+    private static void CheckSystem(XsProgram program, XsFile file, SystemItem system, Dictionary<string, Declaration> declared)
+    {
+        string label = file.Label;
+        foreach (string name in system.Reads.Concat(system.Writes))
+        {
+            if (!declared.ContainsKey(name))
+                throw new XsError(label, system.Line, $"{system.Name} reads or writes {name}, which isn't a list, image, resource or query of the stack");
+        }
+
+        if (system.Own is { } own && !declared.ContainsKey(own))
+            throw new XsError(label, system.Line, $"{system.Name} runs over {own}, which isn't declared");
+        if (system.Domain is EntityDomain { Query: { } query } && declared.GetValueOrDefault(query) is not QueryItem)
+            throw new XsError(label, system.Line, $"{system.Name} runs over {query}, which isn't a query");
+        HashSet<string> allowed = [.. system.Reads, .. system.Writes];
+        if (system.Own is { } mine)
+            allowed.Add(mine);
+        if (system.Domain is EntityDomain { Query: { } listed })
+            allowed.Add(listed);
+        HashSet<string> reached = Reached(program, file, system);
+        if (system.Domain is IndexDomain counted)
+            reached.UnionWith(Lexer.Read(counted.Count + " " + counted.Most, label).Where(token => token.IsWord).Select(token => token.Text));
+        foreach (string name in reached)
+        {
+            if (declared.ContainsKey(name) && !allowed.Contains(name))
+                throw new XsError(label, system.Line,
+                    $"{system.Name} uses {name} without saying so: add reads {name} (or writes {name}) to its header");
+        }
+
+        Span[] fragments = [.. system.Statements.Where(statement => statement.Kind == StatementKind.Fragment).Select(statement => FragmentBlock(file, statement))];
+        foreach (Statement merge in system.Statements.Where(statement => statement.Kind == StatementKind.Merge))
+        {
+            if (!fragments.Any(block => block.Start <= merge.At.Start && merge.At.End <= block.End))
+                throw new XsError(label, merge.Line, "merge hands a fragment to the merger, so it belongs in an each fragment block");
+        }
+    }
+
+    /// <summary>The span from an <c>each fragment</c> to the end of the block after it.</summary>
+    private static Span FragmentBlock(XsFile file, Statement fragment)
+    {
+        int k = 0;
+        while (k < file.Tokens.Count && file.Tokens[k].Start < fragment.At.Start)
+            k++;
+        while (k < file.Tokens.Count && !file.Tokens[k].Is("{"))
+            k++;
+        var cursor = new Cursor(file.Tokens, file.Label) { At = k };
+        Span inside = cursor.Block();
+        return new Span(fragment.At.Start, inside.End);
+    }
+
+    /// <summary>The words in a span of a file, but not those after a <c>.</c> (a field, not a name).</summary>
+    private static IEnumerable<Token> Words(XsFile file, Span at)
+    {
+        for (int k = 0; k < file.Tokens.Count; k++)
+        {
+            Token token = file.Tokens[k];
+            if (token.Start >= at.Start && token.End <= at.End && token.IsWord && !(k > 0 && file.Tokens[k - 1].Is(".")))
+                yield return token;
+        }
+    }
+
+    private static string Label(XsProgram program, Item item) =>
+        program.Files.First(file => file.Items.Contains(item)).Label;
+}

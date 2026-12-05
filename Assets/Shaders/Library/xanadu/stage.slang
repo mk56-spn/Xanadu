@@ -116,6 +116,27 @@ public struct Frame
 /// Worked out from how uv changes from pixel to pixel, so it is exact for any
 /// rect or quad whose uv runs 0..1 across it, turned or sheared, and the same
 /// for every pixel of it; meaningless where uv doesn't run across the shape.
+/// A row of an XSlang pixel system (`system s each pixel px in image`): the texel the thread is on, and the item's
+/// canvas there. `px.value` is the image's texel itself; the compiler writes it out as `image[px.at]`.
+public struct Pixel
+{
+    /// The texel, from the image's top left.
+    public uint2 at;
+    /// The item's canvas at this pixel.
+    public Canvas canvas;
+
+    public __init(uint2 at, Canvas canvas)
+    {
+        this.at = at;
+        this.canvas = canvas;
+    }
+
+    /// Pixels from the item's middle, along its sides: `canvas.centred`.
+    public property float2 centred => canvas.centred;
+    /// The item's width and height: `canvas.size`.
+    public property float2 size => canvas.size;
+}
+
 public struct Canvas
 {
     /// Its width and height: the lengths of its two sides.

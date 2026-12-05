@@ -1,0 +1,204 @@
+namespace XSlang;
+
+/// <summary>
+/// Reads XSlang files into a typed program (<see cref="XsProgram"/>): the declarations and system headers are parsed;
+/// everything else is plain Slang, kept whole with its place. Grammar: <c>Docs/xslang/grammar.md</c>.
+/// </summary>
+public static class Parser
+{
+    /// <summary>The words that start an XSlang declaration at a file's top level.</summary>
+    public static readonly string[] Keywords = ["list", "image", "resource", "component", "tag", "query", "system"];
+
+    /// <summary>The program in these files (label, text), each parsed; throws <see cref="XsError"/> at the first problem.</summary>
+    public static XsProgram Parse(IEnumerable<(string Label, string Text)> files) =>
+        new([.. files.Select(file => ParseFile(file.Label, file.Text))]);
+
+    /// <summary>One file, parsed.</summary>
+    public static XsFile ParseFile(string label, string text)
+    {
+        List<Token> tokens = Lexer.Read(text, label);
+        var cursor = new Cursor(tokens, label);
+        List<Item> items = [];
+        while (!cursor.Done)
+        {
+            Token first = cursor.Peek();
+            if (first.Kind == TokenKind.Directive)
+            {
+                cursor.Take();
+                items.Add(new SlangItem(new Span(first.Start, first.End), first.Line, null));
+                continue;
+            }
+
+            Item item = first.IsWord && Array.IndexOf(Keywords, first.Text) >= 0 && cursor.Peek(1).IsWord
+                ? Declaration(cursor, first.Text)
+                : first.IsWord && cursor.Peek(1).Is("(") && Array.IndexOf(Keywords, first.Text) < 0 && IsUse(cursor)
+                    ? Use(cursor)
+                    : Slang(cursor);
+            items.Add(item);
+        }
+
+        return new XsFile(label, text, tokens, items);
+    }
+
+    private static Item Declaration(Cursor cursor, string keyword)
+    {
+        Token first = cursor.Take();
+        Item item = keyword switch
+        {
+            "list" => List(cursor, first),
+            "image" => Image(cursor, first),
+            "resource" => Resource(cursor, first),
+            "component" => Component(cursor, first),
+            "tag" => Tag(cursor, first),
+            "query" => Query(cursor, first),
+            _ => SystemParser.Parse(cursor, first),
+        };
+        return item;
+    }
+
+    private static Span Through(Cursor cursor, Token first) => new(first.Start, cursor.Tokens[cursor.At - 1].End);
+
+    private static ListItem List(Cursor cursor, Token first)
+    {
+        string type = cursor.Type();
+        string name = cursor.Name();
+        cursor.Expect("[");
+        string size = cursor.Expression();
+        cursor.Expect("]");
+        bool kept = cursor.Accept("kept");
+        cursor.Expect(";");
+        return new ListItem(Through(cursor, first), first.Line, type, name, size, kept);
+    }
+
+    private static ImageItem Image(Cursor cursor, Token first)
+    {
+        string type = cursor.Type();
+        string name = cursor.Name();
+        ImageLife life = ImageLife.Frame;
+        string? previous = null;
+        while (!cursor.Accept(";"))
+        {
+            Token said = cursor.Peek();
+            if (cursor.Accept("cached") || cursor.Accept("kept"))
+            {
+                if (life != ImageLife.Frame)
+                    throw cursor.Error(said, "an image is cached or kept, not both");
+                life = said.Text == "cached" ? ImageLife.Cached : ImageLife.Kept;
+            }
+            else if (cursor.Accept("previous"))
+                previous = cursor.Name();
+            else
+                throw cursor.Error("an image takes cached, kept or previous <image>, then ';'");
+        }
+
+        if (previous is not null && life != ImageLife.Frame)
+            throw cursor.Error(first, "a previous image is its source's last frame, so it is neither cached nor kept");
+        return new ImageItem(Through(cursor, first), first.Line, type, name, life, previous);
+    }
+
+    private static ResourceItem Resource(Cursor cursor, Token first)
+    {
+        string type = cursor.Type();
+        string name = cursor.Name();
+        cursor.Expect(";");
+        return new ResourceItem(Through(cursor, first), first.Line, type, name);
+    }
+
+    private static ComponentItem Component(Cursor cursor, Token first)
+    {
+        string name = cursor.Name();
+        Span body = cursor.Block();
+        cursor.Accept(";");
+        return new ComponentItem(Through(cursor, first), first.Line, name, body);
+    }
+
+    private static TagItem Tag(Cursor cursor, Token first)
+    {
+        string name = cursor.Name();
+        cursor.Expect(";");
+        return new TagItem(Through(cursor, first), first.Line, name);
+    }
+
+    private static QueryItem Query(Cursor cursor, Token first)
+    {
+        string name = cursor.Name();
+        cursor.Expect("=");
+        cursor.Expect("entity");
+        cursor.Expect("with");
+        List<string> with = cursor.Names();
+        cursor.Expect("max");
+        string most = cursor.Expression();
+        cursor.Expect(";");
+        return new QueryItem(Through(cursor, first), first.Line, name, with, most);
+    }
+
+    /// <summary>Whether <c>name(…)</c> at the top level ends in <c>;</c>: a use. A function's name follows its type, so plain Slang never starts this way.</summary>
+    private static bool IsUse(Cursor cursor)
+    {
+        int depth = 0;
+        for (int k = cursor.At + 1; k < cursor.Tokens.Count; k++)
+        {
+            Token token = cursor.Tokens[k];
+            depth += token.Is("(") ? 1 : token.Is(")") ? -1 : 0;
+            if (depth == 0)
+                return k + 1 < cursor.Tokens.Count && cursor.Tokens[k + 1].Is(";");
+        }
+
+        return false;
+    }
+
+    private static UseItem Use(Cursor cursor)
+    {
+        Token first = cursor.Peek();
+        string name = cursor.Name();
+        cursor.Expect("(");
+        List<string> arguments = [];
+        if (!cursor.Accept(")"))
+        {
+            do
+                arguments.Add(cursor.Expression());
+            while (cursor.Accept(","));
+            cursor.Expect(")");
+        }
+
+        cursor.Expect(";");
+        return new UseItem(Through(cursor, first), first.Line, name, arguments);
+    }
+
+    /// <summary>
+    /// Plain Slang: up to a <c>;</c> at depth 0, or a block (and a <c>;</c> right after it). An initialiser in braces
+    /// (<c>= { … };</c>) is a block followed by its <c>;</c>. Its name is the word before its first <c>(</c> (a function)
+    /// or after <c>struct</c>.
+    /// </summary>
+    private static SlangItem Slang(Cursor cursor)
+    {
+        Token first = cursor.Peek();
+        int from = cursor.At;
+        string? name = null;
+        int depth = 0;
+        while (!cursor.Done)
+        {
+            Token token = cursor.Peek();
+            if (depth == 0 && token.Is("{"))
+            {
+                cursor.Block();
+                cursor.Accept(";");
+                break;
+            }
+
+            if (depth == 0 && token.Is("(") && name is null && cursor.At > from && cursor.Peek(-1).IsWord
+                && !Enumerable.Range(from, cursor.At - from).Any(k => cursor.Tokens[k].Is("=")))
+                name = cursor.Peek(-1).Text;
+            if (depth == 0 && (token.Is("struct") || token.Is("extension")) && cursor.Peek(1).IsWord)
+                name ??= cursor.Peek(1).Text;
+            cursor.Take();
+            if (depth == 0 && token.Is(";"))
+                break;
+            depth += token.Is("(") || token.Is("[") ? 1 : token.Is(")") || token.Is("]") ? -1 : 0;
+            if (token.Is("}") && depth == 0)
+                throw cursor.Error(token, "this '}' closes nothing");
+        }
+
+        return new SlangItem(Through(cursor, first), first.Line, name);
+    }
+}

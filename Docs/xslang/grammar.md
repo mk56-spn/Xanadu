@@ -1,0 +1,208 @@
+# XSlang grammar: the doc shaders' cut
+
+> Phase 0.3 of `Docs/xslang/migration.md`, scoped by its §0: only what `Assets/DocShaders` (batches A–E) needs.
+> Each construct has its lowering next to it (README §1, principle 6): what the runner's plan receives (D1). Rows
+> marked **(user)** are proposals waiting for a yes; the rest follows from decisions already taken (D1, D3, `list`,
+> `query`). The prototype's spellings (`image screen : float4`, `each Key k`, `resource Frame frame`) are replaced
+> by this page where they differ; the prototype goes in phase 2.
+
+---
+
+## 1. A program
+
+A stack is the `.xs` files in its folder (D3). Each file is a sequence of items:
+
+```ebnf
+program     = { item } ;
+item        = import | declaration | system | use | slang-item ;
+import      = "import" path ";" ;                       (* as Slang: library modules stay .slang *)
+slang-item  = (* any Slang struct, function, const, extension, interface: passed through whole *) ;
+```
+
+Function bodies are Slang. The compiler tokenises them, rewrites only its own statements (§5) and passes the rest to
+Slang with `#line`s back to the `.xs` file. `static const` may be written `const`; both mean the same.
+
+## 2. Declarations: what exists
+
+```ebnf
+declaration = list | image | resource | component | tag | query ;
+
+list        = "list" type name "[" expr "]" { list-mod } ";" ;
+list-mod    = "kept" ;
+image       = "image" type name { image-mod } ";" ;
+image-mod   = "cached" | "kept" | "previous" name ;
+resource    = "resource" type name ";" ;
+component   = "component" name "{" { field | method } "}" ;
+tag         = "tag" name ";" ;
+query       = "query" name "=" "entity" "with" name { "," name } "max" expr ";" ;
+```
+
+| XSlang | Today | Lowering |
+|---|---|---|
+| `list scene.Part parts[PARTS];` | `[Size(PARTS)] List<scene.Part> parts;` | a buffer of `PARTS` rows, kept across frames (lists always are today) |
+| `image float4 shown;` | `Image<float4> shown;` | an image the item's size, alive for the frame (`ImageLife.Frame`) |
+| `image float4 far cached;` | `[Cached] Image<float4> far;` | `ImageLife.Cached`: its writers run once, and again when a value they read changes |
+| `image float4 before previous shown;` **(user)** | `[History(shown)] Image<float4> before;` | the history image of `shown`: what it held last frame |
+| `resource Marble marble;` | `Stored<Marble> marble;` | a one-row buffer, kept |
+| `component Spark { … }` | `[Component] struct Spark { … }` | a `xanadu.world` kind (D4); methods are allowed, as in any Slang struct |
+| `tag Dead;` | `[Tag] struct Dead {};` | a world tag bit (no doc shader needs one yet) |
+| `query living = entity with Spark max COUNT;` | `[Size(COUNT)] Query<Spark> living;` | the world's query list, refreshed at the end of `Sim` |
+
+Inside bodies, `list`, `image` and `resource` names are used as they are today: `parts[k]`, `filtered(far, …)`,
+`marble.at`. A `resource` reads as its row, not as a handle.
+
+**`previous` (user).** The other spellings considered: `image float4 before = last shown;`, `history shown before;`.
+`previous` reads as English in the declaration and names the one thing it is.
+
+## 3. Systems: what runs
+
+```ebnf
+system      = "system" name [ "in" name ] [ "after" name { "," name } ]
+              [ "once" | domain ] { access } body ;
+domain      = "each" ( entity-dom | row-dom | index-dom | pixel-dom ) ;
+entity-dom  = "entity" name [ columns ] { filter } [ "in" name ] ;
+row-dom     = "row" name columns "in" name ;
+index-dom   = name "<" expr [ "max" expr ] ;
+pixel-dom   = "pixel" name "in" name ;
+columns     = "(" column { "," column } ")" ;
+column      = [ "in" | "out" | "inout" ] type name ;
+filter      = ( "with" | "without" ) name { "," name } ;
+access      = ( "reads" | "writes" ) name { "," name } ;
+```
+
+| XSlang | Today | Lowering |
+|---|---|---|
+| `system move once writes marble { … }` | `[Pass(1, over: 1)] void move(uint i)` | a compute node, one thread |
+| `system bear in Sim each i < births.due max COUNT reads births { … }` | `[System(Sim, over: COUNT)] void bear(uint i)` + `if (i >= births.due) return;` | for now `COUNT` threads with that early-out written by the compiler; an indirect dispatch later (README §5, `index`), with no change to the source |
+| `system plan in Sim once writes births { … }` | `[System(Sim, 1, over: 1)] void plan(uint i)` | a world system, one thread |
+| `system move in Sim each entity e (inout Spark s) { … }` | `[System(Sim)] void move(Entity e, inout Spark s)` | a world system over the rows with a `Spark`, as `BuildWorld` makes it |
+| `system move each row k (inout Dot d) in dots { … }` | `[Each] void move(inout Dot d, uint place)` | a compute node over the list's rows |
+| `system light each pixel px in shown reads far { … }` | `[Pixels] void light(ItemInput i, Canvas canvas)` | a pixels node over `shown` |
+
+**The pixel row.** `px.at` is the texel (`uint2`, today's `group.pixel`) and `px.value` is that texel of the image
+the system runs over, to read or write (`shown[group.pixel] = c` becomes `px.value = c`). That is all the compiler
+knows. Xanadu's stage library adds the rest as a Slang `extension` on the row, so the core stays generic (principle
+7): `px.canvas` (the item's `Canvas` at this pixel, today's `canvas` parameter), and `px.centred` and `px.size` as
+short forms of its fields. Today's unused `ItemInput i` parameter goes.
+
+**Order comes from data (principle 4).** The domain's own image or list is a write. Every other `list`, `image` or
+`resource` a body names, directly or through a plain function it calls, must be declared with `reads` or `writes`;
+naming one undeclared is an error at its line. From these the compiler orders the systems: a writer before every
+reader, and `present` (§4) after the writers of what it shows. Two writers of one thing with nothing ordering them
+is an error; `after` orders them by hand. `graph()` goes.
+
+**Groups.** A system without `in` runs in the item's own group, which runs each frame before the item draws.
+`Sim` and the other world groups are declared by `xanadu.world`, not by the compiler. **(user)**: the doc shaders
+name no group of their own, so no `group` declaration is in this cut; it comes with phase 6.
+
+## 4. Draws: what reaches the item
+
+### The shade sugar (batch A; unchanged)
+
+```slang
+float4 shade(ItemInput i) { … }
+```
+
+A file whose only entry is `shade` stays as it is, `.xs` or not: it is the stage contract's short form, the
+fragment function of the item's own draw (construct map). Lowering: the canvas item's fragment stage, as now.
+Batch A's 36 steps change by their extension only, plus whatever the prose says.
+
+### Showing an image (batch B, C)
+
+```ebnf
+use         = name "(" [ expr { "," expr } ] ")" ";" ;    (* at top level: a library system, given its arguments *)
+```
+
+`present(shown);` at the top level, where today it is the last line of `graph()`. A top-level call is a **use**: it
+names a system the library declares with parameters (`system present(image float4 picture) …` in `xanadu.stage`)
+and gives it its arguments. The compiler knows uses, not `present`. Lowering: the draw `PresentDraws` generates
+today. **(user)**: a use is the one construct here that is new to the README; the alternative is a `present shown;`
+statement the compiler knows, which is shorter and less honest about whose it is.
+
+### A draw with copies (batch D) **(user: settle with README §4 before batch D)**
+
+```ebnf
+draw-body   = { slang-item } raster { fragment } ;
+raster      = "raster" expr "corners" "of" name "as" ( "list" | "strip" ) ;
+fragment    = "each" "fragment" type name "{" { statement } "}" ;
+merge       = "merge" expr "into" name [ "with" "blend" name ] ";" ;   (* a statement, in a fragment block only *)
+```
+
+A system whose body holds a `raster` is a draw. Its domain gives the copies: `each i < COUNT` (crowd),
+`each row k (in Dot d) in dots` (memory), `each entity e (in Spark s) in living` (life onwards). Particles step 6:
+
+```slang
+system speck each entity e (in Spark s) in living
+{
+    ItemVertex corner(uint k)
+    {
+        ItemVertex v = item.corner(k);     // the item's quad, today's ItemVertex v argument
+        …                                  // speck's body as it is
+        return v;
+    }
+    raster 4 corners of corner as strip
+    each fragment ItemInput i
+    {
+        merge look(i) into frame with blend add;
+    }
+}
+```
+
+Lowering: a draw node, instanced over the domain (`copies:`), with `corner` as its vertex entry and the fragment
+block as its fragment entry, blend from `merge`. `frame` is the item's target, as in today's `speck(frame)`.
+`world.get<Spark>(living[copy])` goes: the column is in the header.
+
+### Mesh draws (batch E) **(user: settle with README §5 before batch E)**
+
+```slang
+system star launch grid(8, 6) cell c count starsIn(c)     // task: how many workgroups each cell launches
+    each meshlet m (13 corners, 12 triangles)             // one workgroup a star
+{
+    …
+}
+```
+
+Only a shape to argue with: `launch` names the launcher (README §1's fourth circuit), `meshlet` the workgroup that
+writes corners and triangles. Lowering: a mesh draw node, task stage from `count`, as `BuildMeshEach` makes today.
+
+## 5. Statements the compiler owns
+
+```ebnf
+spawn       = "spawn" { name } ;                   (* an expression: Entity e = spawn; or spawn Fountain *)
+add         = "add" expr "to" expr ";" ;
+remove      = "remove" name "from" expr ";" ;
+despawn     = "despawn" expr ";" ;
+none-test   = expr "is" "none" ;
+merge       = (* §4 *) ;
+```
+
+| XSlang | Today | Lowering |
+|---|---|---|
+| `Entity e = spawn;` | `Entity e = world.spawn();` | an append to the world's command list, live at the group's end |
+| `add s to e;` | `world.set(e, s);` | an append: the component written at the group's end |
+| `despawn e;` | `world.despawn(e);` | an append |
+| `e is none` | `e.isNone` | the handle test |
+
+Everything else in a body (`time`, `dt`, `text("…")`, `keyboard.held(…)`, `player.position`, `clock`, `beats`,
+`e.random(n)`) is the library's, unchanged (construct map: text literals and host values kept).
+
+## 6. What each batch needs
+
+| Batch | Constructs |
+|---|---|
+| A | §1, the shade sugar |
+| B | `image` (`cached`, `previous`), `system … each pixel … reads`, the pixel row, `present` as a use |
+| C | `list`, `resource`, `once`, `writes` |
+| D | `component`, `query`, `in Sim`, `each i < … max …`, `each entity`, `each row`, §5, the draw (§4) |
+| E | the mesh draw (§4) |
+
+## 7. Open, in the order the batches need them
+
+The user's word (2026-12-05): build these as proposed, and change them later if they read wrong. Each is
+**built-but-open** until settled.
+
+1. **`previous`** for history images (B).
+2. **Uses** (`present(shown);`) versus a known `present` statement (B).
+3. **The item's group**: unnamed, implicit (B).
+4. **The draw** (D): `raster … of`, `each fragment`, `merge … into frame`, the item's quad as `item.corner(k)`.
+5. **The mesh draw** (E): `launch`, `meshlet`, `count`.

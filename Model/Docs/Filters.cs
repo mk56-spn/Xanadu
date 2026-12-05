@@ -10,7 +10,7 @@ internal static class Filters
             "A filter doesn't draw anything new. It takes a picture that's already been drawn and reads it back, " +
             "somewhere else, several times, or both, to work out one colour. Blur, glitches, old TVs and " +
             "shockwaves are all done this way.\n\n" +
-            "So every step here has two passes. draw paints a little scene into an image, then look reads that " +
+            "So every step here has two systems. draw paints a little scene into an image, then look reads that " +
             "image through a filter from xanadu.filter. A line slides across the picture: the scene as it is on " +
             "the left, filtered on the right. RESET puts a step back, and nothing is saved.")
         .Walkthrough(

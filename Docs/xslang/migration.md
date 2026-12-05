@@ -1,0 +1,496 @@
+# Moving the GPU onto XSlang
+
+> The immediate task (started 2026-12-05). Every shader stack, the shader library and the compiler behind them move
+> from today's Xanadu Slang (Slang plus attributes, lowered by regular expressions in `Slang/`) onto XSlang
+> (`Docs/xslang/README.md`). **No new CPU work in this plan**: nothing moves from the CPU to the GPU, and the CPU's side
+> of every contract (canvas items, materials, host lists, reported buffers) stays as it is. The CPU-as-I/O-processor
+> work (README §6) comes after.
+>
+> Decisions marked **(user)** wait for a yes. Everything else is a proposal to work from; change it where it's wrong.
+
+---
+
+## 0. Now: the doc shaders only (decided 2026-12-05)
+
+The first port is **`Assets/DocShaders`**, the stacks the built-in docs open one walkthrough step at a time
+(`Model/Docs/*.cs`, through `DocShelf`): 12 chapters, 72 steps, about 2,950 lines. Everything else in this plan waits
+until they are done. They are the right first target: small, teaching code, and between them they use every kind of
+construct, so the compiler gets built feature by feature against pages a reader will see.
+
+| Batch | Chapters | Steps | What they need |
+|---|---|---|---|
+| A | `first_box`, `beams`, `beat`, `flares`, `lines`, `mirroring` | 36 | the item contract (`shade`), the plain library, text literals |
+| B | `caching`, `filters`, `last_frame` | 16 | images (kept, sized), `each pixel` systems, `present`, order from data |
+| C | `marble` | 6 | lists, resources (`Stored`), `each i < n` systems, pixels, `present` |
+| D | `particles` | 6 | the world keywords, a named query, a draw with copies, resources |
+| E | `mesh_shaders` | 6 | `launch` and `meshlet`, draws |
+
+No doc graph loops or branches, so D7 can wait. The steps, in order:
+
+1. **Phase 0, scoped:** the grammar page covers only what A–E need; baselines are a shot of each of the 72 steps;
+   the docs' prose is read for every place it names old syntax (`[Pass]`, `[Size]`, `graph()`, `[Each]`, …).
+2. **Phases 1 to 3, scoped:** front end, back end to the runner and the editor, for those constructs only. The docs'
+   editor (`SlotSessionSystem`, which reads the step's files) routes `.xs` steps to the new compiler, as the shader
+   tool does.
+3. **Port batch by batch, A to E.** For each chapter: its steps become `.xs`; its page's prose in `Model/Docs/` is
+   rewritten for XSlang (the docs are where "no fiction" is taught, so this is half the work, not an afterthought);
+   `EachTests.DocShadersCompile` compiles the `.xs` steps; shots against the baselines.
+4. Then back to this plan's phases for `Assets/Shaders`, with the compiler already proven on 72 programs.
+
+---
+
+## 1. Rules for the whole move
+
+1. **Never emit the old attribute language.** The new compiler goes from XSlang source to plain Slang plus the plan
+   the runner reads. No step writes `[Pass]`, `[System]` or `[Draw]` text for the old lowering to read again.
+2. **One path at the end, and on the way.** Both paths live side by side only while stacks are still moving. A
+   feature of the old path is deleted in the same step that moves its last user (agents.md: no legacy beside the
+   new). Phase 10 deletes whatever is left.
+3. **The CPU doesn't notice.** The runner (`Rendering/Passes/GraphRunner.cs`), the canvas (`CanvasRenderer`,
+   `CanvasServer`), the drawers' materials and the host lists see the same shapes of data they see today. A stack that
+   moves draws the same thing, judged by eye (agents.md: random scenes never match frame for frame).
+4. **The library's maths stays Slang.** Value types and functions (`noise`, `sdf`, `curve`, `colour`, …) are already
+   what README §4 calls plain Slang. Generated Slang imports them as it does today; only the modules that are really
+   ECS, storage or the stage contract are rewritten.
+5. **Every phase ends green**: builds pass, the three test suites pass (minus `Docs/host.md` §7's known failures), the
+   visual tests pass, and the converted stacks' shots have been looked at.
+6. **Stop, don't spiral** (agents.md): two attempts at a visual difference, then report with shots.
+
+---
+
+## 2. What there is to move
+
+### Stacks (`Assets/Shaders`, about 135 stacks and 30,500 lines)
+
+| Folder | Stacks | Lines | With a graph | On the GPU world | What they are |
+|---|---|---|---|---|---|
+| `Layers/` | 13 | 264 | 0 | 0 | material layers: `uniform`s and `shade` |
+| `Ui/` | 7 | 116 | 0 | 0 | UI materials (frosted glass, colour pickers) |
+| `Game/` | 18 | 927 | 1 | 0 | the game's materials; `notes` draws from a host list |
+| `Misc/` | 3 | 532 | 2 | 0 | the editor backdrop, ghost trail, patterns |
+| `Learn/` | 27 | 1,542 | 12 | 0 | the tour: shade-only and small graphs, mesh tours |
+| `Editor/` | 5 | 731 | 4 | 0 | the IDE's views: plot, image view, perf lanes, probe lanes, waveform |
+| `Lab/` | 51 | 8,971 | 45 | 4 | experiments: every graph feature has one |
+| `Engine/` | 6 | 5,109 | 6 | 1 | **the canvas** (the whole UI's drawing and layout), rig, timeline, particles, screen mips |
+| `Games/` | 5 | 12,288 | 5 | 1 | `world` (7,660), `arena` (4,348), `cards` |
+
+The stray `new_shader*` stacks (`Engine/`, `Games/`, `Learn/`, root `new_shader_2/`) are leftovers from "+ STACK"
+and get deleted, not moved.
+
+### Library (`Assets/Shaders/Library`, 47 modules, 17,400 lines)
+
+- **Plain maths, kept as Slang modules:** `math`, `noise`, `ease`, `curve`, `colour`, `colours`, `gradient`,
+  `pattern`, `prims`, `shape`, `space`, `tiling`, `bends`, `beams`, `flare`, `filter`, `blend`, `light`, `shadows`,
+  `surfaces`, `looks`, `paint`, `lines`, `cycles`, `anim`, `march`, `field`, `sort`, `bvh`, `mesh` (its maths),
+  `text` (its maths), `ui/rect`, `ui/placing`.
+- **Rewritten as XSlang library code** (they own storage, identity or a contract): `store` (lists, `Stored`, blocks,
+  `Commands`), `world` (the GPU world), `attributes` (the attribute vocabulary goes away), `stage` (the item contract),
+  `vis` (visibility buffer), `particles`, `sprite`, `steps`, `scene`, `probe`, `shooting`, `ui/layout`, `ui/glyphs`,
+  `ui/input`, `ui/screen`, `rhythm/play`.
+
+### The compiler (`Slang/`, 152 files, about 28,000 lines)
+
+- **The lowering chain** (`StackLowering.Lower`, run in this order): `FixtureNodes`, `ColourUniforms`,
+  `PresentDraws`, `DebugNodes`, `FrameRanges`, `HostLiterals`, `TextLiterals`, `DeformGrid`, `BuildWorld`,
+  `BuildSystems`, `BuildEach`, `BuildMeshEach`, `ProbeNodes`, `ShapeSites`, `WatchNodes`. Each is a set of regular
+  expressions over text. **All of it is replaced.**
+- **The build** (`StackBuild`, `BuildPasses`, `BuildDeclarations`, `BuildImage`, `BuildBlocks`, `BuildQueries`,
+  `BuildPicked`, `GraphPlan`, `GraphGroup`, `ImagePacking`, `ListReach`, `DrawWrap`, `MeshDrawWrap`,
+  `SlangShaders.*`): it reads the lowered text and Slang's reflection and makes the plan the runner reads. **Its
+  output contract is kept; its input side is replaced** by the new compiler's typed program.
+- **The editor's smarts** (`SlangCompletions`, `SlangHints`, `SlangLint`, `SlangRename`, `SlangProblems`,
+  `SlangSyntax`, `SlangBrackets`, `SlangColours`): taught the new grammar.
+- **The IDE's instruments** (`UndefinedChecks`, `ValueMap`, `CostMap`, `PixelPaint`, `FrameRanges`, `DebugNodes`,
+  `ProbeNodes`, `ClipProbes`, `ColourProbes`, `RecordProbes`, `WatchNodes`, `ShapeSites`, `PixelInspect`): rebuilt as
+  passes over the new compiler's program, not regexes over text.
+
+### Around it
+
+- **Runner and canvas** (`Rendering/`, `Rendering/Passes/`): kept. They read plans.
+- **The shader IDE** (`HostCore/Tools/ShaderEditing/`, 82 files; `Tools/Shaders/`): kept, fed by the new compiler.
+- **The prototype** (`HostCore/Tools/ShaderEditing/XSlang/`): its parser and emitter are the seed of the real compiler
+  and are replaced by it; its runtime (`XsRuntime`, `XsChannels`) is deleted once the runner runs XSlang (phase 2).
+- **Storage** (`Storage/Shaders/ShaderStackStore.cs`) and `ShaderStack` (files, roles, composing): taught the new
+  extension.
+- **Tests:** `Slang/Tests` (73 files), `Tests/` and the visual tests (`Tests/VisualTests`, 33 cases).
+
+---
+
+## 3. Decisions
+
+**D1. The back end targets the runner's plan, not the prototype runtime. (decided 2026-12-05)**
+The runner already does everything the game needs and the prototype doesn't: the prelude / exit / mid-frame split
+around the canvas's render pass, `frame`, `screen` and `depth`, host lists, reported buffers, device-generated
+commands, pointer-reached lists, watches, the GRAPH board. The new compiler's job is to produce what the runner
+reads (`StackBuild`, `CompiledBuild`, `CompiledShader`, `GraphPlan`) from a typed program. This is not a lowerer in
+the sense rule 1 forbids: no old attribute text is written; the plan is data. The prototype runtime stays only until
+the runner runs the hello program (2.6), then goes.
+
+**D2. A real front end. (decided by the move itself)**
+A lexer and a recursive-descent parser for everything XSlang adds (declarations, system headers, domains, the
+structural statements, `raster`, `merge`, `launch`, channels), producing a typed program with source positions.
+Function bodies are tokenised, not parsed as Slang expressions: the compiler rewrites the statements it owns and passes
+the rest to Slang with `#line`s. Regular expressions over source go away everywhere.
+
+**D3. File extension `.xs`. (decided)**
+A stack is the `.xs` files in its folder. During the move `ShaderStack` reads both extensions (rule 2: deleted in
+phase 10 with the last `.slang` stack). The library's plain modules keep `.slang`: they are Slang.
+
+**D4. The GPU world under the ECS keywords is `xanadu.world`, not the prototype's mask world.**
+`world.slang` is already an archetype store with a command buffer, a flush and queries (`BuildWorld`, `BuildQueries`).
+The keywords lower onto it. The prototype's 31-bit mask world goes with the prototype.
+
+**D5. Where it lives: a new project `XSlang/` from phase 1, referencing nothing of Xanadu's.**
+`Slang/` keeps the Slang back end (compiling, reflection, the cache) and the editor smarts until phase 11 folds what's
+left into `XSlang/` or deletes it. The build bans `Xanadu.*` references from `XSlang/` the way `BannedSymbols` bans IO.
+
+**D6. `Games/world` and `Games/arena`: wiped (decided 2026-12-05, done).**
+Both were deleted. When something like them is remade, the reference copy is commit `9a51c4fc`
+(`git show 9a51c4fc:Assets/Shaders/Games/world/...`). Phase 7.6 is gone with them.
+
+**D7. Schedules with loops. (user)**
+Twelve-odd stacks have a `graph()` whose order isn't just data: loops over mip levels (`dual_kawase`,
+`screen_mips`), repeated rounds (`flood_rounds`), passes run conditionally on values. README §6 says order comes from
+data; these need a construct. Proposal: `repeat n` on a system (`system halve in Post repeat 6 each pixel px in
+mip[n]`), and `when <value>` for a system that runs only when a value says so. Both lower to plan nodes the runner
+already has (repeated nodes, picked commands).
+
+**D8. Converting: a one-off tool for the simple stacks, by hand for the rest.**
+`Tools/StackPort` (deleted in phase 10) rewrites the mechanical cases (uniforms, `shade`, `deform`, simple passes) and
+leaves `TODO(port)` lines where it can't. Graph and world stacks are ported by hand, in waves, and each wave is
+reviewed against its shots.
+
+---
+
+## 4. The construct map
+
+Every construct in today's stacks, and what it becomes. Rows marked **(user)** are open.
+
+| Today | XSlang | Lowers to (runner) |
+|---|---|---|
+| `[Default(0.5)] uniform float x;` | `uniform float x = 0.5;` | the material's uniform block, as now |
+| `uniform colour c;` (`ColourUniforms`) | `uniform colour c;`, the compiler knows `colour` | the same `[Colour]` reflection mark |
+| `float4 shade(ItemInput i)` / `shade(Canvas canvas)` | unchanged as sugar; it means `each fragment` of the host's item draw | the canvas item's fragment stage, as now |
+| `ItemVertex deform(ItemVertex v)` | unchanged as sugar; the corner function of the item draw | the item's vertex stage |
+| `[Grid(c, r)]` on `deform` (`DeformGrid`) | `raster grid(c, r)` in the item draw | the same cut grid |
+| `[Size(n)] List<T> name;` | `list T name[n];` (decided) | a buffer, as now |
+| `[Host] List<T>` | `inbox T name;` (README §6) | a host-filled list, as now |
+| `[Reported] List<T>` | `outbox T name;` | a reported buffer read back by the same C# |
+| `[Kept] List/Image` | `kept` on the declaration | kept across frames, as now |
+| `[Shared]` | `shared` on the declaration | one copy for every stack that names it |
+| `[Global]` | `global` on the declaration | the stage's global buffers |
+| `Stored<T> name;` | `resource T name;` | a one-row buffer |
+| `Image<T> name;` with `[Scale]`, `[Compact]`, `[Target(w, h)]`, `[DepthStencil]` | `image T name scale 0.5 compact;`, `… size w, h`, `… depth` | the same images |
+| `[Asset("…")]` | `texture name = "…";` | a host texture, as now |
+| `[Pass(over: n)] void f(uint i)` | `system f in G each i < n` | a compute node |
+| `[Pass(threads, groups: g)]` | `system f in G groups g of threads` | a compute node with that shape |
+| `[Pixels] void f(...)` | `system f in G each pixel px in <image>` | a pixels node |
+| `[Draw(shade: s, copies: q)] ItemVertex f(ItemVertex v)` + `s` | `each entity`/`each row` + corner fn + `raster n corners of … as list` + `each fragment … { merge … into frame; }` | a draw node |
+| `[MeshDraw(…)]`, task (`BuildMeshEach`) | `launch` + `meshlet` (README §5) | a mesh draw node |
+| `[Each] void move(inout Spark s)` (`BuildEach`) | `system move in G each Spark s in sparks` | a compute node over the list |
+| `[Component] struct`, `[Tag] struct` | `component`, `tag` | `xanadu.world` kinds |
+| `[System(G)] [With] [Without]` | `system … in G each entity e (…) with … without …` | world systems, as `BuildWorld` makes them |
+| `[Group(after: X)] struct G {}` | `group G after X;` | world groups |
+| `Query<T> name;` | a named query: `query name = entity with T;` (decided) | the same query lists |
+| `world.spawn / set / tag / despawn` | `spawn`, `add`, `remove`, `despawn` | the world's command buffer |
+| `[Block]` structs (`Pool`, `Slots`, `Gathered`, `Events`, `Field`, `Meshes`, `Trails`) | library components, resources and systems (gpu-ecs-plan §7.1) | their lists and passes |
+| `Commands` / `next.run(…)` (`BuildPicked`) | `launch` of systems the GPU picks **(user: syntax)** | picked commands, as now |
+| `void graph()` | gone: groups and data order; `repeat` and `when` for the rest (D7) | the plan's node order |
+| `present(colour[, depth])` (`PresentDraws`) | a library draw | the same generated draw |
+| `text("…")` (`TextLiterals`) | kept: the compiler turns a string into a `Text` | the same |
+| host literals (`HostLiterals`: `Words`, `Typeset`, `Screen`) | kept, as inbox kinds the host fills | the same host lists |
+| fixtures (`FixtureNodes`) | `fixture name { … }` blocks, IDE only | the same |
+| `[View]` | `view` on an image | the same mirrored view |
+| `print`, `check` (`DebugNodes`), probes, watches, shape sites | compiler passes (phase 9) | the same IDE nodes |
+
+---
+
+## 5. The phases
+
+Each phase lists its steps, how it is checked, what it deletes, and when it is done. Steps inside a phase are ordered;
+phases 4 to 7 can overlap once phase 3 is done.
+
+### Phase 0: freeze the first language
+
+0.1 D1, D3, D6, `list` and `query` are decided; D7 and the GPU-picked `launch` syntax wait until after the doc shaders.
+0.2 Finish README §2–5 (the code, the ECS, the classic pipeline, the mesh pipeline) from the decisions, so the
+    language the move targets is written down before code is.
+0.3 Write `Docs/xslang/grammar.md`: every declaration, header and statement the compiler owns, in one page of EBNF,
+    and next to each its lowering (README principle 6).
+0.4 Record baselines: a shot of every stack (`./run.sh shaders --open=<stack> --preview-shot=<png>`, a sweep
+    script in the scratchpad) and a full `--visual-test=all` run. These are what converted stacks are compared with.
+    Delete the stray `new_shader*` stacks first.
+
+Done when: the grammar page exists, every **(user)** row has an answer, the baselines are on disk.
+
+### Phase 1: the front end
+
+1.1 Create `XSlang/XSlang.csproj` (net10.0, no `Xanadu.*` references) and `XSlang/Tests`; ban `Xanadu.*` there in
+    `Directory.Build.targets`.
+1.2 **Lexer**: Slang's tokens plus the new keywords; comments, strings, `#line`; every token with its file and line.
+1.3 **Parser** to a typed program: declarations (uniforms, lists, images, textures, resources, components, tags,
+    groups, channels, queries, fixtures), systems (group, domain, parameters, filters, `reads`/`writes`, `repeat`,
+    `when`), draws (corner function, `raster`, fragment block), mesh (`launch`, `meshlet`), plain Slang items passed
+    through whole.
+1.4 **Bodies**: tokenised; the compiler's statements (`spawn`, `add`, `remove`, `despawn`, `emit`, `merge`, `is
+    none`) found by token, not by regex, and kept with their positions.
+1.5 **Checks** that need no Slang: unknown names in filters and parameters, a `merge` outside a fragment block,
+    structural statements in stages that can't write, two writers of one column in a group with nothing ordering them
+    (README principle 4), `with` naming nothing.
+1.6 **Diagnostics** worded as Slang's (`label(line): error: …`) so the editor's problem list takes them unchanged.
+1.7 Tests: one per declaration and statement kind, one per diagnostic; the prototype's hello program parses.
+
+Check: `dotnet test XSlang/Tests`. Deletes: nothing yet. Done when hello and three hand-written stacks (a shade-only
+one, a graph one, a world one) parse to the program they should.
+
+### Phase 2: the back end to the runner
+
+2.1 **Write down the runner's input contract**: every field of `StackBuild`, `CompiledBuild`, `CompiledShader`,
+    `GraphPlan`, `GraphGroup`, `HostList` and who reads it (`Rendering/Passes/*`, `CanvasEffect`, the IDE's boards). One
+    page in `Docs/xslang/`. This is the target.
+2.2 **Emit plain Slang per entry**: each system, draw stage and mesh stage as its own entry with `#line`s back to the
+    `.xs` file; the item sugar (`shade`, `deform`) wrapped as `SlangShaders` wraps it today (`DrawWrap`,
+    `SlangShaders.Draws/Pixels`), but from the typed program.
+2.3 **Build the plan from the typed program**: resources from declarations, nodes from systems, order from groups and
+    reads/writes, placement (prelude / exit / mid-frame) by the same rules `GraphPlan` applies now. Reflection still
+    supplies bindings and sizes.
+2.4 **Compile through the existing cache** (`SlangShaders`, `SlangBatch`, `SlangCache`): entries batched as now.
+2.5 **The world**: components, tags, systems, groups and queries made into what `BuildWorld` and `BuildQueries`
+    make, from the typed program (D4).
+2.6 **Run hello through the runner**: the shader IDE opens an `.xs` stack through `EffectPreview` and the real
+    runner, not `XSlangPreview`. The balls bounce as they do in the prototype.
+2.7 Tests: plans of the three phase-1 stacks compared with the plans today's path makes for the same stacks written
+    the old way (node kinds, resources, order). Same plan in, same picture out.
+
+Check: tests; hello's shot. Deletes: `XSlangPreview`, `XsRuntime`, `XsChannels`, the prototype's parser and
+emitter (the hook in `SessionSystem` with them). Done when hello runs on the runner and the plan comparisons pass.
+
+### Phase 3: the editor speaks XSlang
+
+3.1 `ShaderStack` and `ShaderStackStore` read and write `.xs` (and `.slang` until phase 10); "+ STACK" and "+ FILE"
+    make `.xs`; the shelf and the grid list both.
+3.2 The compile path (`CompileSystem`, `ShaderCodeEditor.Compile`) sends `.xs` stacks to the new compiler, `.slang`
+    stacks to the old one.
+3.3 **Syntax and colours** (`SlangSyntax`, `SlangTokenColours`, `SlangColours`): the keywords, domains and statements.
+3.4 **Completion and hints** (`SlangCompletions`, `SlangHints`, `SignaturePopup`, `HoverPopup`): components in
+    parameter lists, tags after `with`, groups after `in`, inbox names after `each`, the frame's fields.
+3.5 **Lint, rename, problems** (`SlangLint`, `SlangRename`, `SlangProblems`, `ProblemFixes`): from the typed program,
+    not from regexes; rename of a component renames it in every header and statement.
+3.6 **GRAPH board, plan inspector, resources panel** (`StackGraphView`, `PlanInspector`, `ResourcesPanel`): they read the
+    plan, which is the same shape, so this is checking, not rewriting.
+3.7 Live templates (`templates.txt`): rewritten for XSlang (`system`, `component`, `raster`, `inbox`…).
+
+Check: open hello and the three test stacks, edit, rename, complete, read the GRAPH board; shots of each. Done when
+writing a new `.xs` stack in the IDE is as smooth as writing a `.slang` one.
+
+### Phase 4: the item contract and the simple stacks (wave 1)
+
+4.1 `stage` becomes XSlang library: `ItemInput`, `Canvas`, `ItemVertex`, the frame, `sampleScreen`, `sampleDepth`, the
+    globals, as declarations the compiler knows; `shade` / `deform` sugar defined against them.
+4.2 Build `Tools/StackPort` (D8): `[Default(…)] uniform` → `uniform … = …`, `[Grid]` → `raster grid`, attribute
+    imports dropped, the file renamed to `.xs`; anything it doesn't know becomes a `TODO(port)` line and a non-zero
+    exit.
+4.3 Port **`Layers/` (13), `Ui/` (7), shade-only `Game/` (17), shade-only `Learn/` (15), `Misc/ShaderBackground`**: about
+    53 stacks, nearly all mechanical. Port a folder, shoot it, compare with the baselines, commit.
+4.4 Port what the drawers name in code (materials picked by path in `Drawers/` and `Screens/`): check every
+    `Assets/Shaders/...` string still resolves (the extension is not in the names, so this is a check).
+4.5 Run the visual tests: the game's screens draw through these materials.
+
+Check: per-folder shots against baselines; visual tests. Deletes: `ColourUniforms`, `DeformGrid` and the `[Default]`
+handling once no `.slang` stack uses them. Done when every shade-only stack is `.xs`.
+
+### Phase 5: graphs (wave 2)
+
+5.1 **Lists, images, textures, resources** and their modifiers (`kept`, `shared`, `global`, `scale`, `compact`,
+    `size`, `depth`, `view`): through to the plan's resources.
+5.2 **Compute and pixel systems**: `each i < n`, `groups g of t`, `each pixel px in image`.
+5.3 **Draws**: `raster` with `as list | strip`, copies from a list or a query, blend from `merge … with blend`, depth
+    and stencil modes; `present` as a library draw.
+5.4 **Mesh draws**: `launch` and `meshlet`, the task stage, `BuildMeshEach`'s `each: grid(…)` as a domain.
+5.5 **`repeat` and `when`** (D7), and GPU-picked work (`Commands`).
+5.6 **Inbox and outbox** for the existing host lists and reported buffers: `notes` (NoteCopies), `data_plot`,
+    `perf_lanes`, `image_view`, `probe_lanes`, the timeline. The C# that fills and reads them doesn't change (rule 3).
+5.7 **Text literals, host literals, fixtures, views** carried over.
+5.8 Port, in this order, a feature at a time so each new construct gets its first user from the Lab:
+    `Lab/` graph stacks (45: `indirect_compute`, `sizes`, `sized_draws`, `copies`, `cached`, `post`, `post_grade`,
+    `dual_kawase`, `flood_rounds`, `meshes`, `flat_meshes`, `mesh_shader`, `task_shader`, `culled_meshes`, `lod_meshes`,
+    `picked_passes`, `picked_pixels`, `gpu_graph_demo`, `graph_board`, `text_*`, `trails`, `swarm`, …), then the graph
+    stacks in `Learn/` (12), `Misc/` (2), `Game/notes`, `Editor/` (5), `Games/cards`.
+
+Check: each Lab stack against its baseline as it lands; the IDE's own views (`Editor/`) by using them. Deletes:
+`PresentDraws`, `BuildEach`, `BuildMeshEach`, `BuildPicked`'s text side, `HostLiterals`'/`TextLiterals`' text side,
+`FixtureNodes`' text side, each when its last `.slang` user moves. Done when no `.slang` stack outside `Engine/`,
+`Games/` and the world Lab stacks remains.
+
+### Phase 6: the GPU world (wave 3)
+
+6.1 `world` becomes XSlang library over the keywords (D4): kinds, the flush, groups, queries.
+6.2 `particles`, `scene`, `vis`, `steps` as XSlang library: their blocks become components, resources and library
+    systems (gpu-ecs-plan §7.1's table is the checklist).
+6.3 Port `Lab/fountain`, `Lab/particles`, `Lab/vis`, `Lab/bvh_sparks`, `Lab/swarm`, `Lab/klein_swarm`,
+    `Lab/raymarch_pool`.
+6.4 Access checks across stacks: two stacks' systems writing one component in one group with nothing ordering them
+    is an error (gpu-ecs-plan §7.6), now checked by the compiler, not by `BuildWorld`'s regexes.
+
+Check: the world Lab stacks against baselines; a world-heavy stack timed with `./run.sh devtools autopsy` against
+before. Deletes: `BuildWorld`, `BuildSystems`, `BuildQueries`, `BuildBlocks`, the `[Component]`/`[Tag]`/`[System]`/
+`[Block]` vocabulary in `attributes`. Done when the world runs only through the keywords.
+
+### Phase 7: the engine (wave 4)
+
+The app's own drawing runs on these, so each lands behind a full visual-test run.
+
+7.1 **`Engine/screen_mips`** (77 lines): first, small, and every frosted panel depends on it.
+7.2 **`Engine/particles`** (154): the canvas's particle fields.
+7.3 **`Engine/timeline`** (518) and **`Engine/rig`** (2,309): the animator's and the timeline's stacks, with their host
+    lists and reported buffers.
+7.4 **`Engine/canvas`** (2,039) with `ui/layout`, `ui/glyphs`, `ui/screen`, `ui/input`: the UI's layout and drawing on the
+    GPU. Port it file by file inside one branch; it has to land whole. Gate: every tool opens (`./run.sh` each target
+    with `--shot`), every visual test passes, and an autopsy of the editor against the baseline shows no new cost.
+7.5 `rhythm/play` and whatever the game's screens still name.
+
+Deletes: nothing new; the old path now serves nothing but what's left in `Games/`. Done when every tool and the game
+run with no `.slang` stack loaded.
+
+### Phase 8: the library
+
+8.1 The rewritten modules (§2) are XSlang by now, each moved with its first users; this step catches the stragglers
+    (`sprite`, `shooting`, `probe`).
+8.2 The plain maths modules stay `.slang`, are imported by generated Slang as today, and are checked to contain no
+    storage or attributes (a test that fails if one grows some).
+8.3 The library docs the IDE shows (`ShaderDocs`, the DOCS page) regenerated from the new declarations.
+
+### Phase 9: the IDE's instruments
+
+Each one is rebuilt as a pass over the typed program and its emitted entries, with the same UI.
+
+9.1 `print` / `check` (`DebugNodes`) and the frame's clear.
+9.2 UB, VALUE and COST maps (`UndefinedChecks`, `ValueMap`, `CostMap`, `PixelPaint`, `FrameRanges`): wrapping by
+    token positions instead of text matches.
+9.3 Probes (`ProbeNodes`, `ClipProbes`, `ColourProbes`, `RecordProbes`) and the clip timeline.
+9.4 Watches (`WatchNodes`) and the DATA dock's views.
+9.5 Shape sites and handles (`ShapeSites`, `PreviewHandles`, `ShapePicks`).
+9.6 The pixel inspector, SPIR-V tab, compare, PNG, run control: these read the plan or the frame, so they are
+    checked, not rebuilt.
+
+Check: each button against a stack it was built on (UB on `Learn/fire`, VALUE on a Lab stack, COST on `Learn/clouds`),
+shots before and after. Deletes: the text-based versions, as each lands.
+
+### Phase 10: delete the old path
+
+10.1 `StackLowering` and every lowering it calls; the text side of the build; `.slang` stack support in
+     `ShaderStack`, `ShaderStackStore` and the compile path; `Tools/StackPort`; `attributes.slang`'s old vocabulary.
+10.2 Docs: `render-graph.md`'s attribute sections replaced by pointers to the XSlang docs; `host.md` and
+     `gpu-ecs-plan.md` brought in line; the README's "Earlier draft" removed.
+10.3 Tests for removed lowerings deleted; their cases, where they still mean something, rewritten as XSlang tests.
+10.4 `LineCap.txt` entries lowered for every file that shrank.
+
+Check: grep for `[Pass`, `[System`, `[Draw`, `StackLowering`, `.slang"` across stacks and C#: nothing but the plain
+library modules. Full test and visual runs.
+
+### Phase 11: the portable project
+
+11.1 What is left of `Slang/` that isn't Xanadu's (the Slang back end, the cache, reflection) moves into `XSlang/`;
+     the editor smarts move with it or to `HostCore`, by whether they know the IDE.
+11.2 The plan becomes a file: `XSlang` writes SPIR-V plus the plan; `Rendering` reads that file. This is README §10's
+     portability, and it is where the CPU-side work (README §6) can start.
+
+---
+
+## 6. Order of waves, at a glance
+
+| Wave | Phase | Stacks | Lines | Why this order |
+|---|---|---|---|---|
+| 0 | 2 | hello + 3 test stacks | ~300 | prove the compiler on the runner |
+| 1 | 4 | Layers, Ui, shade-only Game / Learn / Misc | ~2,000 | mechanical, used everywhere, cheap to check |
+| 2 | 5 | Lab graphs, Learn / Misc graphs, notes, Editor, cards | ~10,000 | each graph feature lands with its own Lab stack |
+| 3 | 6 | world Lab stacks + world library | ~2,500 | the ECS keywords on the real world |
+| 4 | 7 | Engine (canvas last), rhythm | ~5,000 | the app depends on them: last, gated hardest |
+
+---
+
+## 7. Risks
+
+| Risk | What we do |
+|---|---|
+| The canvas port breaks every tool at once | it lands last, whole, behind every tool's shot, all visual tests and an autopsy; the old canvas stack stays until the new one passes |
+| Plans differ subtly (placement, order, bindings) | 2.7's plan comparisons; per-stack shots; `--run-to` to stop a frame mid-way on both paths |
+| Two compilers doubling maintenance | rule 2: each old lowering deleted the step its last user moves; phase-by-phase "Deletes" lines are the checklist |
+| `graph()` stacks whose order can't be expressed | D7 settles `repeat` / `when` first; anything still left is reported, not hacked |
+| Compile time grows (per-system entries) | entries batched through `SlangBatch` and cached as now; measured on `Games/world`-sized stacks before phase 6 ends |
+| The editor's smarts lag the grammar | phase 3 before any wave; a stack isn't "ported" until editing it in the IDE works |
+| A stack nobody remembers | the baseline shot sweep (0.4) is the list: every stack has a before picture |
+
+---
+
+## 8. Tracking
+
+Each phase gets a checklist section here as it starts, one line per stack or file, ticked as it lands. Progress notes
+go in this file, not in memory (agents.md).
+
+### Phase 0, doc shaders (started 2026-12-05)
+
+- [x] Grammar page: `Docs/xslang/grammar.md`. Its §7 lists five open points, B's first.
+- [x] Open points: built as proposed, open to change (user, 2026-12-05).
+- [x] Baselines: a preview shot of all 72 steps, outside the repo (`./run.sh shaders --open=Assets/DocShaders/<chapter>/<step>
+      --preview-shot=<png>@40 --shot=<png> --shot-frame=60`; `--shot` only makes the tool quit). Run them one at a
+      time: three at once fail to get a Vulkan device.
+
+### Phase 1, cut to the doc shaders
+
+- [x] `XSlang/XSlang.csproj` and `XSlang/Tests`; the build fails (XAN0500) if XSlang references a Xanadu project.
+- [x] Lexer (`Lexer`, `Tokens`), parser to a typed program (`Parser`, `SystemParser`, `Syntax`), the access and merge
+      checks (`Checks`), plain Slang out at the same lines (`Emit`).
+- [x] `.xs` read by `ShaderStack` (`IsFileName`, `Held`, `IsStack`); shade-only `.xs` stacks compile (batch A).
+
+**Where XSlang is lowered.** The body string is what every consumer passes around (materials, previews, tests), so
+`ShaderStack.Compose` joins `.xs` files as written under their `#line 1 "stack/file.xs"` marks, and the compile lowers
+those sections: `XsStack.Lower` in `Slang/XsStack.cs`, called from `StackLowering.Lower`. It parses and checks the
+sections, then puts each back as plain Slang at its own lines (`Emit.Plain`). It refuses anything the back end doesn't
+build yet, naming the line.
+
+### Ports
+
+- [x] **Batch A** (36 steps): renamed to `.xs`, `static const` written `const`. Shots against the baselines: the still
+      steps match pixel for pixel; the moving ones match by eye (the preview's time is the wall clock's, so frame 40
+      is never the same moment twice). Prose unchanged: those pages name no old syntax.
+- [x] **Batch B** (16 steps): `image`, `cached`, `previous`, pixel systems, `reads`, `present(shown);`. Converted
+      by a one-off script (scratchpad, not kept). Prose: `Caching`, `RememberingFrames`, `Filters`.
+- [x] **Batch C** (`marble`, 6 steps): `list`, `resource`, `once`, `each i < n [max m]`, `writes`. Steps 1–4 match the
+      baselines pixel for pixel; 5 and 6 differ only in the clock's digits and the sliding pad. Prose: `MarbleGame`.
+- [ ] Batch D (`particles`), batch E (`mesh_shaders`). Why they wait: D's steps 3–6 are the GPU world, and
+      `BuildWorld` makes it by writing `[Pass(over: world)]`, `[Shared] [Size(…)] World world;` and query text for the
+      build to read back (rule 1 forbids that path), so D needs the world, its block's lists, its flushes and its
+      queries as typed parts: phase 6's work, pulled forward. Steps 1–2 need only the draw (grammar.md §4), which is
+      a `BuildPass` with `Draw` and copies, as `present` already is. E waits on the mesh-draw grammar, the openest of
+      grammar.md §7.
+
+### Batch B's back end (built 2026-12-05)
+
+`Slang/XsBuild.cs` and `XsStack.Lower`, as planned below; `StackBuild.From(code, BuildParts)`; tests in
+`Slang/Tests/XsStackTests.cs`. The plan the runner reads is `StackBuild`. Today its constructor reads everything from text by regex; the XSlang
+path hands it the parts instead (the "input side replaced" of §2):
+
+1. `StackBuild` takes its buffers, images, passes and schedule steps from a `BuildParts` record when given one,
+   reading text only when not; `StackBuild.From(code, parts)`. Everything after the reading (count buffers,
+   `OverImage`, `ImagePacking.Apply`) stays shared.
+2. `XsStack.Lower` runs **last** in `StackLowering`, so the offsets it records are the final text's. The old
+   lowerings find nothing of theirs in XSlang sections (no attributes, no `graph()`); the kept ones (`TextLiterals`,
+   `DebugNodes`, …) work on them as on any Slang.
+3. Per construct (grammar.md §2–4): an `image` becomes a `BuildImage` whose span is the declaration's (so `Rewrite`
+   swaps in the binding); `cached` is `ImageLife.Cached`, `previous` a history (`Source`). A pixel system becomes
+   `void name(ItemInput i, Canvas canvas) { Pixel px = …; body }` at its own lines plus a `BuildPass` with
+   `Pixels = (8, 8)`; `px.value` lowers to `image[px.at]`. `present(shown);` becomes the draw `PresentDraws` makes
+   today (its generator, called from the typed side) and a `BuildPresent` step. The steps are ordered from
+   `reads`/`writes` (writers first), `present` last.
+4. The pixel row (`Pixel`: `at`, `canvas`, `centred`, `size`) goes in `xanadu.stage` as an XSlang support type.
+- [x] Prose read. Pages that name old syntax, and what they name:
+  - `Caching.cs`: `[Cached]` (step 3).
+  - `Filters.cs`: "two passes" and "Pixels" in the intro and step 2 (words, not syntax: reread when B lands).
+  - `RememberingFrames.cs`: `[History(shown)]`, `graph()`, "the pass" (step 2).
+  - `MarbleGame.cs`: `Stored<Marble>` (step 2).
+  - `FirstParticles.cs`: `[Pass]`, `[Draw]` with copies (intro); `copies: 400`, `copy` (1); `List<Dot>`, `[Each]`,
+    `[Draw(each: dots)]`, `graph()` (2); `[Component]`, `world.spawn()`, `world.despawn(e)`, `Query<Spark>` (3).
+  - `MeshShaders.cs`: `[MeshDraw]`, `[Draw]` (intro, 2, 3); `each: grid(5, 1)`, `each:`, `count:`, `copies:`,
+    `task:`, `m.thread` (4, 5, closing).
+  - Batch A's pages (`FirstBox`, `Beams`, `MovingToTheBeat`, `Flares`, `LinesAndText`, `Mirroring`) name none.

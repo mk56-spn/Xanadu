@@ -20,11 +20,11 @@ internal static class Caching
                 Folder + "1_the_hard_way"),
             new DocStep(
                 "Two halves. Same picture, split in two: measure writes each pixel's distance into an image called " +
-                "far, and light reads it back and picks a colour. Nothing is saved yet, both still run every frame, " +
+                "far, and light reads it back (its header says reads far) and picks a colour. Nothing is saved yet, both still run every frame, " +
                 "but now there's a clean line between the slow part and the quick part.",
                 Folder + "2_two_halves"),
             new DocStep(
-                "One word. [Cached] in front of far means: fill this once, then leave it alone. measure now runs " +
+                "One word. cached after far means: fill this once, then leave it alone. measure now runs " +
                 "only when it has a reason to, such as you editing the code, a value changing or the size changing. " +
                 "The picture is identical, which is exactly the point.",
                 Folder + "3_cached"),

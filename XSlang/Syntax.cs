@@ -1,0 +1,134 @@
+namespace XSlang;
+
+/// <summary>A run of a file's text, by offsets: what an item covers, or a part of one.</summary>
+public readonly record struct Span(int Start, int End)
+{
+    /// <summary>The text it covers in <paramref name="text"/>.</summary>
+    public string Of(string text) => text[Start..End];
+}
+
+/// <summary>A program: every file of a stack, parsed, in the order given.</summary>
+public sealed record XsProgram(IReadOnlyList<XsFile> Files)
+{
+    /// <summary>Every item of every file, in order.</summary>
+    public IEnumerable<Item> Items => Files.SelectMany(file => file.Items);
+
+    /// <summary>The declaration of a list, image, resource or query by that name; null when there is none.</summary>
+    public Declaration? Declared(string name) => Items.OfType<Declaration>().FirstOrDefault(declared => declared.Name == name);
+
+    /// <summary>The systems, in the order written.</summary>
+    public IEnumerable<SystemItem> Systems => Items.OfType<SystemItem>();
+}
+
+/// <summary>One file: its label (what errors carry), its text, its tokens and what it holds.</summary>
+public sealed record XsFile(string Label, string Text, IReadOnlyList<Token> Tokens, IReadOnlyList<Item> Items);
+
+/// <summary>Something at a file's top level, and the text it covers (<see cref="At"/>) and the line it starts on.</summary>
+public abstract record Item(Span At, int Line);
+
+/// <summary>Plain Slang: imports, structs, functions, constants, extensions. Passed to Slang whole.</summary>
+/// <param name="Name">The function's or struct's name, when it is one; what a system reaches through it.</param>
+public sealed record SlangItem(Span At, int Line, string? Name) : Item(At, Line);
+
+/// <summary>Something a stack keeps on the GPU, reached by its name: a list, an image, a resource or a query.</summary>
+public abstract record Declaration(Span At, int Line, string Type, string Name) : Item(At, Line);
+
+/// <summary><c>list T name[n] [kept];</c>: <see cref="Size"/> rows of T.</summary>
+public sealed record ListItem(Span At, int Line, string Type, string Name, string Size, bool Kept) : Declaration(At, Line, Type, Name);
+
+/// <summary>How long an image's pixels last.</summary>
+public enum ImageLife
+{
+    /// <summary>One frame: written, read, gone.</summary>
+    Frame,
+
+    /// <summary><c>kept</c>: from frame to frame.</summary>
+    Kept,
+
+    /// <summary><c>cached</c>: written once, and again only when what its writers read changes.</summary>
+    Cached,
+}
+
+/// <summary><c>image T name [cached | kept] [previous other];</c>.</summary>
+/// <param name="Previous">For a history image, the image whose last frame it holds; null otherwise.</param>
+public sealed record ImageItem(Span At, int Line, string Type, string Name, ImageLife Life, string? Previous) : Declaration(At, Line, Type, Name);
+
+/// <summary><c>resource T name;</c>: one row, kept, read by its plain name.</summary>
+public sealed record ResourceItem(Span At, int Line, string Type, string Name) : Declaration(At, Line, Type, Name);
+
+/// <summary><c>query name = entity with A, B max n;</c>: the world's rows with those components, listed.</summary>
+public sealed record QueryItem(Span At, int Line, string Name, IReadOnlyList<string> With, string Most) : Declaration(At, Line, "Entity", Name);
+
+/// <summary><c>component Name { fields and methods }</c>: a world kind; <see cref="Body"/> is inside the braces.</summary>
+public sealed record ComponentItem(Span At, int Line, string Name, Span Body) : Item(At, Line);
+
+/// <summary><c>tag Name;</c>.</summary>
+public sealed record TagItem(Span At, int Line, string Name) : Item(At, Line);
+
+/// <summary><c>name(arguments);</c> at the top level: a library system used with these arguments (<c>present(shown);</c>).</summary>
+public sealed record UseItem(Span At, int Line, string Name, IReadOnlyList<string> Arguments) : Item(At, Line);
+
+/// <summary>How a system's row reaches a column: <c>in</c> reads it, <c>out</c> writes it, <c>inout</c> both.</summary>
+public enum Access
+{
+    In,
+    Out,
+    InOut,
+}
+
+/// <summary>One column a system's row hands it: <c>inout Spark s</c>.</summary>
+public sealed record Column(Access Access, string Type, string Name);
+
+/// <summary>What a system runs over.</summary>
+public abstract record Domain;
+
+/// <summary><c>once</c>: one thread.</summary>
+public sealed record OnceDomain : Domain;
+
+/// <summary><c>each i &lt; count [max most]</c>: a thread per number below <see cref="Count"/>.</summary>
+/// <param name="Most">The bound when <see cref="Count"/> is read on the GPU; null when the count is the bound.</param>
+public sealed record IndexDomain(string Index, string Count, string? Most) : Domain;
+
+/// <summary><c>each entity e (columns) with … without … [in query]</c>.</summary>
+public sealed record EntityDomain(string Entity, IReadOnlyList<Column> Columns, IReadOnlyList<string> With, IReadOnlyList<string> Without, string? Query) : Domain;
+
+/// <summary><c>each row k (columns) in list</c>: a thread per row of a list, <see cref="Row"/> its number.</summary>
+public sealed record RowDomain(string Row, IReadOnlyList<Column> Columns, string List) : Domain;
+
+/// <summary><c>each pixel px in image</c>: a thread per pixel of the image.</summary>
+public sealed record PixelDomain(string Pixel, string Image) : Domain;
+
+/// <summary>A statement the compiler owns, found in a body by its tokens: where it is and what kind.</summary>
+public sealed record Statement(StatementKind Kind, Span At, int Line);
+
+/// <summary>The statements a body may hold that are XSlang's, not Slang's.</summary>
+public enum StatementKind
+{
+    Spawn,
+    Add,
+    Remove,
+    Despawn,
+    IsNone,
+    Raster,
+    Fragment,
+    Merge,
+}
+
+/// <summary>
+/// <c>system name [in Group] [after a, b] (once | each …) [reads …] [writes …] { body }</c>. <see cref="Body"/> is inside
+/// the braces; <see cref="Statements"/> are XSlang's statements found in it.
+/// </summary>
+public sealed record SystemItem(Span At, int Line, string Name, string? Group, IReadOnlyList<string> After, Domain Domain,
+    IReadOnlyList<string> Reads, IReadOnlyList<string> Writes, Span Body, IReadOnlyList<Statement> Statements) : Item(At, Line)
+{
+    /// <summary>Whether its body draws: it holds a <c>raster</c>.</summary>
+    public bool Draws => Statements.Any(statement => statement.Kind == StatementKind.Raster);
+
+    /// <summary>What it writes by its domain: the list its rows are, or the image its pixels are; null for the others.</summary>
+    public string? Own => Domain switch
+    {
+        RowDomain rows => rows.List,
+        PixelDomain pixels => pixels.Image,
+        _ => null,
+    };
+}

@@ -1,0 +1,117 @@
+using System.Linq;
+using NUnit.Framework;
+
+namespace Xanadu.Slang.Tests;
+
+/// <summary>XSlang stacks through the compile (Docs/xslang/migration.md §8): the plan made from the typed program.</summary>
+[TestFixture]
+public sealed class XsStackTests
+{
+    [OneTimeSetUp]
+    public void UseTheLibrary() => ShippedLibrary.UseForCompiling();
+
+    private static CompiledShader Compile(string source) =>
+        SlangShaders.CompileEffectBody("xs", ShaderStack.Compose("xs", [new StackFile("graph.xs", source)]));
+
+    [Test]
+    public void ALoneShadeHasNoPlan() =>
+        Assert.That(Compile("import xanadu;\nconst float K = 2;\nfloat4 shade(ItemInput i) { return K; }\n").Build, Is.Null);
+
+    /// <summary>light is written first and reads far, so measure runs first; present comes last.</summary>
+    private const string Cached = """
+        import xanadu;
+
+        image float4 far cached;
+        image float4 shown;
+        image float4 before previous shown;
+
+        system light each pixel px in shown
+            reads far, before
+        {
+            px.value = far[px.at] * 0.5 + before[px.at] * 0.5;
+        }
+
+        system measure each pixel px in far
+        {
+            px.value = float4(length(px.centred), 0, 0, 1);
+        }
+
+        present(shown);
+        """;
+
+    [Test]
+    public void PixelSystemsRunInTheOrderTheirDataSays()
+    {
+        StackBuild plan = Compile(Cached).Build!.Shape;
+        string[] run = [.. plan.Schedule.Select(step => step switch
+        {
+            BuildCall call => plan.Passes[call.Pass].Name,
+            BuildDraw draw => plan.Passes[draw.Pass].Name,
+            _ => "?",
+        })];
+        Assert.That(run, Is.EqualTo(new[] { "measure", "light", "present_shown" }));
+    }
+
+    [Test]
+    public void ImagesKeepTheirLives()
+    {
+        StackBuild plan = Compile(Cached).Build!.Shape;
+        Assert.That(plan.Images.Select(image => (image.Name, image.Life)), Is.EqualTo(new[]
+        {
+            ("far", ImageLife.Cached), ("shown", ImageLife.Frame), ("before", ImageLife.History),
+        }));
+        Assert.That(plan.Images[2].Source, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void AnUndeclaredReadIsRefusedAtItsLine()
+    {
+        var problem = Assert.Throws<System.InvalidOperationException>(() => Compile(Cached.Replace("reads far, before", "reads before")));
+        Assert.That(problem!.Message, Does.StartWith("xs/graph.xs(7): error: light uses far"));
+    }
+
+    [Test]
+    public void WhatIsntBuiltYetSaysSo() =>
+        Assert.That(() => Compile("import xanadu;\ntag Dead;\n"), Throws.InvalidOperationException.With.Message.Contains("doesn't build tags"));
+
+    /// <summary>record is written first and reads what move writes; both before look, which reads them.</summary>
+    private const string Kept = """
+        import xanadu;
+
+        struct Ball { float2 at; float2 velocity; };
+        resource Ball ball;
+        const uint MOST = 16;
+        list float trail[MOST];
+        image float4 shown;
+
+        system record each i < MOST
+            reads ball
+            writes trail
+        {
+            trail[i] = ball.at.x + i;
+        }
+
+        system move once
+            writes ball
+        {
+            ball.at += ball.velocity * dt;
+        }
+
+        system look each pixel px in shown
+            reads ball, trail
+        {
+            px.value = float4(trail[0], ball.at, 1);
+        }
+
+        present(shown);
+        """;
+
+    [Test]
+    public void ListsAndResourcesAreBuffersAndOrderTheSystems()
+    {
+        StackBuild plan = Compile(Kept).Build!.Shape;
+        Assert.That(plan.Buffers.Select(buffer => (buffer.Name, buffer.Count, buffer.Stored)), Is.EqualTo(new[] { ("ball", 1L, true), ("trail", 16L, false) }));
+        Assert.That(plan.Schedule.OfType<BuildCall>().Select(call => plan.Passes[call.Pass].Name), Is.EqualTo(new[] { "move", "record", "look" }));
+        Assert.That(plan.Passes.Single(pass => pass.Name == "move").Threads, Is.EqualTo(1));
+    }
+}
