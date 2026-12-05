@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using NUnit.Framework;
 
@@ -28,55 +27,6 @@ public sealed class SlangMeshSplitTests
 
     private static CompiledShader CompileStack(string name, string source) =>
         SlangShaders.CompileEffectBody(name, ShaderStack.Compose(name, [new StackFile("shade.slang", source)]));
-
-    private static string RepoPath(string relative) =>
-        Path.GetFullPath(Path.Combine(TestContext.CurrentContext.TestDirectory, "..", "..", "..", "..", "..", relative));
-
-    [Test]
-    public void TourBeamsIsDetectedSplitAndCompiles()
-    {
-        ShippedLibrary.UseForCompiling();
-        string source = File.ReadAllText(RepoPath("Assets/Shaders/Learn/tour_beams/shade.slang"));
-
-        SlangProblem problem = SlangLint.Check(source, Types).Single(p => p.Rule == SlangRule.SplitToMeshes);
-        Assert.That(problem.Message, Does.StartWith("XS011"));
-        Assert.That(problem.Message, Does.Contain("8 meshes"));
-
-        string split = ApplyFix(source, problem);
-        Assert.That(split, Does.Contain("Image<float4> lightMap;"));
-        Assert.That(split, Does.Contain("copies: 6"));
-        Assert.That(split, Does.Contain("blend: add"));
-        Assert.That(split, Does.Contain("void graph()"));
-
-        // Re-linting the split shader must not suggest splitting again.
-        Assert.That(SlangLint.Check(split, Types).Where(p => p.Rule == SlangRule.SplitToMeshes), Is.Empty);
-
-        // The generated render graph must compile cleanly through Slang and lower to a multi-draw GraphPlan.
-        CompiledShader compiled = CompileStack("tour_beams_split", split);
-        GraphPlan plan = GraphPlan.Of(compiled);
-        Assert.That(plan.Problem, Is.Null);
-        Assert.That(plan.Nodes.Count(n => n.Kind == NodeKind.Draw), Is.EqualTo(4));
-    }
-
-    [Test]
-    public void TourFlaresIsDetectedSplitAndCompiles()
-    {
-        ShippedLibrary.UseForCompiling();
-        string source = File.ReadAllText(RepoPath("Assets/Shaders/Learn/tour_flares/shade.slang"));
-
-        SlangProblem problem = SlangLint.Check(source, Types).Single(p => p.Rule == SlangRule.SplitToMeshes);
-        Assert.That(problem.Message, Does.StartWith("XS011"));
-
-        string split = ApplyFix(source, problem);
-        Assert.That(split, Does.Contain("Image<float4> lightMap;"));
-        Assert.That(split, Does.Contain("void graph()"));
-        Assert.That(SlangLint.Check(split, Types).Where(p => p.Rule == SlangRule.SplitToMeshes), Is.Empty);
-
-        CompiledShader compiled = CompileStack("tour_flares_split", split);
-        GraphPlan plan = GraphPlan.Of(compiled);
-        Assert.That(plan.Problem, Is.Null);
-        Assert.That(plan.Nodes.Count(n => n.Kind == NodeKind.Draw), Is.GreaterThanOrEqualTo(6));
-    }
 
     [Test]
     public void FanAndRibbonSplitAndCompile()
@@ -232,9 +182,6 @@ public sealed class SlangMeshSplitTests
     [Test]
     public void SdfGuardsSkipStepPanelsAndUnsupportedBlends()
     {
-        string glowBadge = File.ReadAllText(RepoPath("Assets/Shaders/Learn/glow_badge/shade.slang"));
-        Assert.That(SlangLint.Check(glowBadge, Types).Where(p => p.Rule == SlangRule.SplitToMeshes), Is.Empty);
-
         const string screenBlend = """
             import xanadu;
             float4 shade(ItemInput i)

@@ -67,6 +67,9 @@ public static class Checks
                 throw new XsError(label, system.Line, $"{system.Name} reads or writes {name}, which isn't a list, image, resource or query of the stack");
         }
 
+        if (system.Writes.FirstOrDefault(name => declared[name] is InboxItem) is { } handed)
+            throw new XsError(label, system.Line, $"{handed} is an inbox: the host writes it, so {system.Name} reads it");
+
         if (system.Own is { } own && !declared.ContainsKey(own))
             throw new XsError(label, system.Line, $"{system.Name} runs over {own}, which isn't declared");
         if (system.Domain is EntityDomain { Query: { } query } && declared.GetValueOrDefault(query) is not QueryItem)

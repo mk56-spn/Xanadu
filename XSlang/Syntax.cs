@@ -36,6 +36,13 @@ public abstract record Declaration(Span At, int Line, string Type, string Name) 
 /// <summary><c>list T name[n] [kept];</c>: <see cref="Size"/> rows of T.</summary>
 public sealed record ListItem(Span At, int Line, string Type, string Name, string Size, bool Kept) : Declaration(At, Line, Type, Name);
 
+/// <summary>
+/// <c>inbox T name[n];</c> (or <c>inbox T name;</c>, sized by the host): rows the CPU hands in each frame, read by the
+/// systems that say <c>reads name</c>; nothing on the GPU writes them (README §6).
+/// </summary>
+/// <param name="Size">The most rows; null when the host sizes it.</param>
+public sealed record InboxItem(Span At, int Line, string Type, string Name, string? Size) : Declaration(At, Line, Type, Name);
+
 /// <summary>How long an image's pixels last.</summary>
 public enum ImageLife
 {
@@ -61,6 +68,12 @@ public sealed record QueryItem(Span At, int Line, string Name, IReadOnlyList<str
 
 /// <summary><c>component Name { fields and methods }</c>: a world kind; <see cref="Body"/> is inside the braces.</summary>
 public sealed record ComponentItem(Span At, int Line, string Name, Span Body) : Item(At, Line);
+
+/// <summary>
+/// <c>[attributes] uniform T name [= value];</c>: a value the material sets, starting at <see cref="Default"/> (null for
+/// the type's zero). <see cref="Attributes"/> are plain Slang attributes written before it (<c>[Options(…)]</c>), as written.
+/// </summary>
+public sealed record UniformItem(Span At, int Line, string Attributes, string Type, string Name, string? Default) : Item(At, Line);
 
 /// <summary><c>tag Name;</c>.</summary>
 public sealed record TagItem(Span At, int Line, string Name) : Item(At, Line);

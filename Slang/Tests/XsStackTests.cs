@@ -15,6 +15,22 @@ public sealed class XsStackTests
         SlangShaders.CompileEffectBody("xs", ShaderStack.Compose("xs", [new StackFile("graph.xs", source)]));
 
     [Test]
+    public void AUniformStartsAtItsValue()
+    {
+        CompiledShader compiled = Compile("import xanadu;\nuniform float2 size = float2(3, 4);\n[Fit] uniform float scale = 0.5;\nuniform colour tint = colours.white;\n"
+            + "float4 shade(ItemInput i) { return tint * scale * size.x; }\n");
+        Assert.That(compiled.Build, Is.Null);
+        Assert.That(compiled.Params.Single(param => param.Name == "size").Default, Is.EqualTo(new System.Numerics.Vector4(3, 4, 0, 0)));
+        Assert.That(compiled.Params.Single(param => param.Name == "scale").Default.X, Is.EqualTo(0.5f));
+        Assert.That(compiled.Params.Single(param => param.Name == "tint").Default, Is.EqualTo(System.Numerics.Vector4.One));
+    }
+
+    [Test]
+    public void AUniformWithBothValuesIsRefused() =>
+        Assert.That(() => Compile("import xanadu;\n[Default(1)] uniform float k = 2;\nfloat4 shade(ItemInput i) { return k; }\n"),
+            Throws.InvalidOperationException.With.Message.Contains("k starts at 2: drop its [Default]"));
+
+    [Test]
     public void ALoneShadeHasNoPlan() =>
         Assert.That(Compile("import xanadu;\nconst float K = 2;\nfloat4 shade(ItemInput i) { return K; }\n").Build, Is.Null);
 

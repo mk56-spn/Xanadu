@@ -113,7 +113,7 @@ internal static partial class BuildPasses
     internal const int MostMeshParts = 256;
 
     /// <summary>The most cells a draw's grid has along a side.</summary>
-    private const int MostCells = 512;
+    internal const int MostCells = 512;
 
     /// <summary>The most threads a pixel pass's tile holds.</summary>
     private const int MostTileThreads = 1024;

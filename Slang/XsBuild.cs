@@ -27,7 +27,7 @@ internal sealed class XsBuild(XsProgram program, string owner)
     public GraphGroup[] Groups { get; private set; } = [];
 
     /// <summary>Whether the program declares or runs anything: a graph, not a lone shade.</summary>
-    public bool Graphs => program.Items.Any(item => item is not SlangItem);
+    public bool Graphs => program.Items.Any(item => item is not (SlangItem or UniformItem));
 
     /// <summary>Appends one file as plain Slang, recording what it declares and runs at their places in the body.</summary>
     public void Append(XsFile file)
@@ -49,7 +49,7 @@ internal sealed class XsBuild(XsProgram program, string owner)
                     _out.Append(written);
                     _images.Add(Image(image, start, _out.Length));
                     break;
-                case ListItem or ResourceItem:
+                case ListItem or ResourceItem or InboxItem:
                     _out.Append(written);
                     _buffers.Add(((Declaration)item, start, _out.Length));
                     break;
@@ -69,6 +69,9 @@ internal sealed class XsBuild(XsProgram program, string owner)
                     _systems.Add((system, _passes.Count));
                     _out.Append(_world.Entities(file, system, entities, start, out BuildPass over));
                     _passes.Add(over);
+                    break;
+                case UniformItem uniform:
+                    _out.Append(Uniform(file, uniform)).Append(Emit.Blank(written));
                     break;
                 case ComponentItem component:
                     _out.Append(XsWorld.Component(file, component));
@@ -238,11 +241,36 @@ internal sealed class XsBuild(XsProgram program, string owner)
             .Append('{').Append(body).Append('}').Append(call).Append(" }").ToString();
     }
 
-    /// <summary>A list (its rows) or a resource (one row, read by its plain name) as the plan's buffer.</summary>
+    /// <summary>
+    /// A uniform as Slang declares it, its value the <c>[Default]</c> Slang's reflection hands the material: a constructor
+    /// of a vector or colour gives its numbers, anything else (a number, <c>colours.gold</c>) is given as written.
+    /// </summary>
+    private static string Uniform(XsFile file, UniformItem uniform)
+    {
+        if (uniform.Default is null)
+            return $"{uniform.Attributes} uniform {uniform.Type} {uniform.Name};".TrimStart();
+        if (System.Text.RegularExpressions.Regex.IsMatch(uniform.Attributes, @"\[\s*Default\b"))
+            throw new XsError(file.Label, uniform.Line, $"{uniform.Name} starts at {uniform.Default}: drop its [Default]");
+        System.Text.RegularExpressions.Match made = System.Text.RegularExpressions.Regex.Match(uniform.Default, @"^(?:float|int|uint|colour)[234]?\s*\((?<numbers>.*)\)$");
+        string value = made.Success ? made.Groups["numbers"].Value : uniform.Default;
+        return $"{uniform.Attributes} [Default({value})] uniform {uniform.Type} {uniform.Name};".TrimStart();
+    }
+
+    /// <summary>A list (its rows), a resource (one row, read by its plain name) or an inbox (the host's rows) as the plan's buffer.</summary>
     private BuildBuffer Buffer(Declaration declared, int start, int end, BuildConstants constants)
     {
         if (declared is ResourceItem)
             return new BuildBuffer(declared.Name, declared.Type, 1, false, start, end, Stored: true);
+        if (declared is InboxItem { Size: null })
+            return new BuildBuffer(declared.Name, declared.Type, 0, false, start, end, Host: true);
+        if (declared is InboxItem { Size: { } most } inbox)
+        {
+            BuildValue rows = BuildPasses.Evaluate(BuildPasses.ParseAt(most, start), start, constants.Of);
+            return rows is { Whole: true, Long: >= 1 }
+                ? new BuildBuffer(inbox.Name, inbox.Type, rows.Long, false, start, end, Host: true)
+                : throw new XsError(Label(inbox), inbox.Line, $"an inbox holds a whole number of rows, at least 1 ({inbox.Name} has {rows})");
+        }
+
         var list = (ListItem)declared;
         BuildValue size = BuildPasses.Evaluate(BuildPasses.ParseAt(list.Size, start), start, constants.Of);
         if (!size.Whole || size.Long < 1)

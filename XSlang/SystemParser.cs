@@ -193,9 +193,18 @@ internal static class SystemParser
         return to;
     }
 
-    /// <summary><c>raster n corners of f as list|strip</c>, or a meshlet's <c>raster m</c>: past its last word.</summary>
+    /// <summary><c>raster n corners of f as list|strip</c>, <c>raster grid(c, r) of f</c>, or a meshlet's <c>raster m</c>: past its last word.</summary>
     private static int RasterEnd(IReadOnlyList<Token> tokens, int k, int to, string label)
     {
+        if (k + 1 < to && tokens[k + 1].Is("grid"))
+        {
+            for (int at = k + 2; at + 1 < to; at++)
+            {
+                if (tokens[at].Is("of"))
+                    return at + 2;
+            }
+        }
+
         if (k + 2 <= to && tokens[k + 1].IsWord && !(k + 2 < to && tokens[k + 2].Is("corners")))
             return k + 2;
         for (int at = k + 1; at + 1 < to; at++)

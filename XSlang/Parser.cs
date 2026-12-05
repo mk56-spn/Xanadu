@@ -7,7 +7,7 @@ namespace XSlang;
 public static class Parser
 {
     /// <summary>The words that start an XSlang declaration at a file's top level.</summary>
-    public static readonly string[] Keywords = ["list", "image", "resource", "component", "tag", "query", "system"];
+    public static readonly string[] Keywords = ["list", "image", "resource", "component", "tag", "query", "system", "inbox"];
 
     /// <summary>The program in these files (label, text), each parsed; throws <see cref="XsError"/> at the first problem.</summary>
     public static XsProgram Parse(IEnumerable<(string Label, string Text)> files) =>
@@ -29,7 +29,8 @@ public static class Parser
                 continue;
             }
 
-            Item item = first.IsWord && Array.IndexOf(Keywords, first.Text) >= 0 && cursor.Peek(1).IsWord
+            Item item = UniformAhead(cursor) ? Uniform(cursor)
+                : first.IsWord && Array.IndexOf(Keywords, first.Text) >= 0 && cursor.Peek(1).IsWord
                 ? Declaration(cursor, first.Text)
                 : first.IsWord && cursor.Peek(1).Is("(") && Array.IndexOf(Keywords, first.Text) < 0 && IsUse(cursor)
                     ? Use(cursor)
@@ -51,12 +52,46 @@ public static class Parser
             "component" => Component(cursor, first),
             "tag" => Tag(cursor, first),
             "query" => Query(cursor, first),
+            "inbox" => Inbox(cursor, first),
             _ => SystemParser.Parse(cursor, first),
         };
         return item;
     }
 
     private static Span Through(Cursor cursor, Token first) => new(first.Start, cursor.Tokens[cursor.At - 1].End);
+
+    /// <summary>Whether a uniform starts here: <c>uniform</c>, after any attributes in brackets.</summary>
+    private static bool UniformAhead(Cursor cursor)
+    {
+        int k = cursor.At;
+        while (k < cursor.Tokens.Count && cursor.Tokens[k].Is("["))
+        {
+            int depth = 0;
+            do
+            {
+                depth += cursor.Tokens[k].Is("[") ? 1 : cursor.Tokens[k].Is("]") ? -1 : 0;
+                k++;
+            }
+            while (depth > 0 && k < cursor.Tokens.Count);
+        }
+
+        return k < cursor.Tokens.Count && cursor.Tokens[k].Is("uniform");
+    }
+
+    private static UniformItem Uniform(Cursor cursor)
+    {
+        Token first = cursor.Peek();
+        int from = cursor.At;
+        while (!cursor.Peek().Is("uniform"))
+            cursor.Take();
+        string attributes = cursor.Text(from, cursor.At);
+        cursor.Expect("uniform");
+        string type = cursor.Type();
+        string name = cursor.Name();
+        string? value = cursor.Accept("=") ? cursor.Expression() : null;
+        cursor.Expect(";");
+        return new UniformItem(Through(cursor, first), first.Line, attributes, type, name, value);
+    }
 
     private static ListItem List(Cursor cursor, Token first)
     {
@@ -68,6 +103,21 @@ public static class Parser
         bool kept = cursor.Accept("kept");
         cursor.Expect(";");
         return new ListItem(Through(cursor, first), first.Line, type, name, size, kept);
+    }
+
+    private static InboxItem Inbox(Cursor cursor, Token first)
+    {
+        string type = cursor.Type();
+        string name = cursor.Name();
+        string? size = null;
+        if (cursor.Accept("["))
+        {
+            size = cursor.Expression();
+            cursor.Expect("]");
+        }
+
+        cursor.Expect(";");
+        return new InboxItem(Through(cursor, first), first.Line, type, name, size);
     }
 
     private static ImageItem Image(Cursor cursor, Token first)

@@ -88,6 +88,23 @@ public sealed class ParserTests
     }
 
     [Test]
+    public void UniformsParseWithTheirAttributesAndValue()
+    {
+        XsFile file = Parse("""
+            uniform float speed = 0.5;
+            [Options("a|b")] [Fit] uniform float2 box = float2(1, 2);
+            uniform colour tint;
+            """);
+        UniformItem[] uniforms = [.. file.Items.Cast<UniformItem>()];
+        Assert.That(uniforms.Select(u => (u.Attributes, u.Type, u.Name, u.Default)), Is.EqualTo(new[]
+        {
+            ("", "float", "speed", (string?)"0.5"),
+            ("[Options(\"a|b\")] [Fit]", "float2", "box", "float2(1, 2)"),
+            ("", "colour", "tint", null),
+        }));
+    }
+
+    [Test]
     public void MeshletsParseWithTheirLaunch()
     {
         XsFile file = Parse("""

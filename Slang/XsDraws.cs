@@ -26,6 +26,7 @@ internal static class XsDraws
         string? corner = null;
         BlendMode? blend = null;
         bool merged = false;
+        (int Columns, int Rows) cells = (1, 1);
         foreach (Statement statement in system.Statements)
         {
             Span at = new(statement.At.Start - system.Body.Start, statement.At.End - system.Body.Start);
@@ -35,9 +36,18 @@ internal static class XsDraws
                 case StatementKind.Raster:
                     if (corner is not null)
                         throw new XsError(label, statement.Line, $"{system.Name} rasters twice; a draw has one raster");
-                    if (words is not [_, { Text: "4" }, { Text: "corners" }, { Text: "of" }, var of, { Text: "as" }, { Text: "strip" }])
-                        throw new XsError(label, statement.Line, "raster 4 corners of f as strip (the item's quad) is the one raster built yet");
-                    corner = of.Text;
+                    if (words is [_, { Text: "grid" }, { Text: "(" }, var across, { Text: "," }, var down, { Text: ")" }, { Text: "of" }, var gridded]
+                        && int.TryParse(across.Text, out int columns) && int.TryParse(down.Text, out int rows))
+                    {
+                        if (columns < 1 || rows < 1 || columns > BuildPasses.MostCells || rows > BuildPasses.MostCells)
+                            throw new XsError(label, statement.Line, $"a grid has 1 to {BuildPasses.MostCells} cells a side, not {columns} x {rows}");
+                        cells = (columns, rows);
+                        corner = gridded.Text;
+                    }
+                    else if (words is [_, { Text: "4" }, { Text: "corners" }, { Text: "of" }, var of, { Text: "as" }, { Text: "strip" }])
+                        corner = of.Text;
+                    else
+                        throw new XsError(label, statement.Line, "raster 4 corners of f as strip (the item's quad) or raster grid(c, r) of f (the quad cut into c x r cells, numbers) are the rasters built yet");
                     swaps.Add((at, Emit.Blank(statement.At.Of(file.Text))));
                     break;
                 case StatementKind.Fragment:
@@ -63,13 +73,13 @@ internal static class XsDraws
         var text = new StringBuilder($"namespace {space}").Append(Emit.Blank(header)).Append($"{{ {item} {statics}")
             .Append(Emit.Replaced(system.Body.Of(file.Text), swaps))
             .Append($"void xanaduSet() {{ {set} }} }}")
-            // The quad's corner as the strip numbers it: 0 and 1 along the top, 2 and 3 along the bottom.
+            // The corner as the grid numbers it, row by row from the top left: the quad's 0 and 1 along the top, 2 and 3 below.
             .Append($" ItemVertex {system.Name}(ItemVertex v) {{ {space}::item.v = v; {space}::xanaduSet();")
-            .Append($" return {space}::{corner}(uint(v.uv.x + 0.5) + 2 * uint(v.uv.y + 0.5)); }}")
+            .Append($" return {space}::{corner}(uint(v.uv.x * {cells.Columns} + 0.5) + {cells.Columns + 1} * uint(v.uv.y * {cells.Rows} + 0.5)); }}")
             .Append($" float4 {system.Name}_look(ItemInput i) {{ {space}::xanaduSet(); return {space}::xanaduFragment(i); }}");
         var pass = new BuildPass(system.Name, 1, null, null, [], start, start)
         {
-            Draw = (1, 1, system.Name + "_look", [new DrawOutput(null, "float4")]),
+            Draw = (cells.Columns, cells.Rows, system.Name + "_look", [new DrawOutput(null, "float4")]),
             Copies = BuildPasses.ParseAt(copies, start),
             CopiesName = System.Text.RegularExpressions.Regex.IsMatch(copies, @"^\w+$") ? copies : null,
             Translucent = blend is not null,

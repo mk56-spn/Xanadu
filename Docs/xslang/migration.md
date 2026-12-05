@@ -504,6 +504,21 @@ the waves of §5 over `Assets/Shaders`.
 - [ ] The rest of phase 3: 3.4 completion and hints, 3.5 lint, rename and problems from the typed program, 3.6 the
       boards checked on `.xs` stacks (the footer already names .xs and systems).
 
+### Phase 4, wave 1 (2026-12-05)
+
+- [x] `uniform T name = value;` (grammar.md §2): the value becomes Slang's `[Default(…)]`, numbers from a
+      constructor, a library name as written; a uniform with both is refused.
+- [x] 4.2, cut down: D8's port was a one-off script (outside the repo), not `Tools/StackPort`: `git mv` to `.xs`,
+      `static const` → `const`, `[Default(…)] uniform` → `uniform … = …`. Nothing in the 53 stacks needed more.
+- [x] 4.3 the 53 shade-only stacks (`Layers/` 13, `Ui/` 7, `Game/` 17, `Learn/` 15, `Misc/ShaderBackground`): each
+      shot before and after its port, preview and full frame. All pixel-identical but `Ui/window_icon`'s preview,
+      which turns with `time`.
+- [x] 4.4 the drawers name stack folders, never files, so every `Assets/Shaders/...` path still resolves.
+- [ ] 4.5 visual tests.
+- [ ] Not shade-only, so not in wave 1: `Game/notes` (a host list: `inbox`) and `Learn/tour_bends` (`[Draw(31, 17)]`:
+      `raster grid(c, r) of f`); drafted.
+- [ ] Deletes once no `.slang` stack uses them: `ColourUniforms`, `DeformGrid`, the `[Default]` handling.
+
 ### Batch B's back end (built 2026-12-05)
 
 `Slang/XsBuild.cs` and `XsStack.Lower`, as planned below; `StackBuild.From(code, BuildParts)`; tests in

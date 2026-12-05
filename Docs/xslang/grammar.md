@@ -25,16 +25,18 @@ Slang with `#line`s back to the `.xs` file. `static const` may be written `const
 ## 2. Declarations: what exists
 
 ```ebnf
-declaration = list | image | resource | component | tag | query ;
+declaration = list | image | resource | inbox | component | tag | query | uniform ;
 
 list        = "list" type name "[" expr "]" { list-mod } ";" ;
 list-mod    = "kept" ;
 image       = "image" type name { image-mod } ";" ;
 image-mod   = "cached" | "kept" | "previous" name ;
 resource    = "resource" type name ";" ;
+inbox       = "inbox" type name [ "[" expr "]" ] ";" ;
 component   = "component" name "{" { field | method } "}" ;
 tag         = "tag" name ";" ;
 query       = "query" name "=" "entity" "with" name { "," name } "max" expr ";" ;
+uniform     = { attribute } "uniform" type name [ "=" expr ] ";" ;
 ```
 
 | XSlang | Today | Lowering |
@@ -44,9 +46,11 @@ query       = "query" name "=" "entity" "with" name { "," name } "max" expr ";" 
 | `image float4 far cached;` | `[Cached] Image<float4> far;` | `ImageLife.Cached`: its writers run once, and again when a value they read changes |
 | `image float4 before previous shown;` **(user)** | `[History(shown)] Image<float4> before;` | the history image of `shown`: what it held last frame |
 | `resource Marble marble;` | `Stored<Marble> marble;` | a one-row buffer, kept |
+| `inbox Shown looks[LOOKS];` | `[Host] [Size(LOOKS)] List<Shown> looks;` | rows the CPU hands in each frame; without `[n]` the host sizes it. Systems `reads` it; one that `writes` it is refused |
 | `component Spark { … }` | `[Component] struct Spark { … }` | a `xanadu.world` kind (D4); methods are allowed, as in any Slang struct |
 | `tag Dead;` | `[Tag] struct Dead {};` | a world tag bit (no doc shader needs one yet) |
 | `query living = entity with Spark max COUNT;` | `[Size(COUNT)] Query<Spark> living;` | the world's query list, refreshed at the end of `Sim` |
+| `uniform float2 size = float2(3, 4);` | `[Default(3, 4)] uniform float2 size;` | a value the material sets, starting there: Slang's reflected `[Default]`, numbers from a constructor, a name (`colours.gold`) as written; other attributes (`[Options]`, `[Fit]`, `[Colour]`) stay before it as written |
 
 Inside bodies, `list`, `image` and `resource` names are used as they are today: `parts[k]`, `filtered(far, …)`,
 `marble.at`. A `resource` reads as its row, not as a handle.
@@ -123,7 +127,7 @@ statement the compiler knows, which is shorter and less honest about whose it is
 
 ```ebnf
 draw-body   = { slang-item } raster { fragment } ;
-raster      = "raster" expr "corners" "of" name "as" ( "list" | "strip" ) ;
+raster      = "raster" ( expr "corners" "of" name "as" ( "list" | "strip" ) | "grid" "(" number "," number ")" "of" name ) ;
 fragment    = "each" "fragment" type name "{" { statement } "}" ;
 merge       = "merge" expr "into" name [ "with" "blend" name ] ";" ;   (* a statement, in a fragment block only *)
 ```
@@ -151,6 +155,10 @@ system speck each entity e (in Spark s) in living
 Lowering: a draw node, instanced over the domain (`copies:`), with `corner` as its vertex entry and the fragment
 block as its fragment entry, blend from `merge`. `frame` is the item's target, as in today's `speck(frame)`.
 `world.get<Spark>(living[copy])` goes: the column is in the header.
+
+`raster grid(c, r) of corner` cuts the item's quad into `c` x `r` cells (`[Draw(c, r)]` today): `corner(k)` is
+handed corner `k` of the `(c + 1)` x `(r + 1)` grid, numbered row by row from the top left, and places it as the
+quad's corner does.
 
 ### Mesh draws (batch E) (built as proposed, open: §7.5)
 
