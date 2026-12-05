@@ -607,6 +607,9 @@ pair was looked at side by side: the same picture at a slightly different moment
       eye at frame 200 (a random sim).
 - [x] `list … host` and `list … cached`; early depth (`raster … ordered`, `merge … into frame opaque`). `Lab/osu_slider`
       ported (a counted, task-launched meshlet a slider, opaque and ordered, then an opaque backdrop). Matches exactly.
+- [x] Phase 7.2: `Engine/particles` (the canvas's particle fields): the ring of particles a `list … host` the GPU
+      steps, the effects and mesh corners unsized inboxes, `live` a `Gathered` block, the quad and mesh draws picked
+      with `when meshTris …`, both `ordered`. The Labs PARTICLES tab matches by eye (random bursts).
 - [ ] Waiting on more than one construct: `Lab/gpu_graph_demo` (a depth-only image, `Image3D`, `sampleScreen`, a draw
       over the presented frame). Waiting on block declarations (`Meshes`): `Learn/planet`, `beat_tunnel`,
       `fold_on_beat`, `ocean`, `tour_mesh*`, `Misc/ghost_trail` (also `[History]`), `Lab/scene_room`,
