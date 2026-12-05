@@ -77,6 +77,8 @@ public static class Checks
 
         if (system.Writes.FirstOrDefault(name => declared[name] is InboxItem) is { } handed)
             throw new XsError(label, system.Line, $"{handed} is an inbox: the host writes it, so {system.Name} reads it");
+        if (system.Writes.Append(system.Domain is PixelDomain over ? over.Image : "").FirstOrDefault(name => declared.GetValueOrDefault(name) is ImageItem { View: true }) is { } viewed)
+            throw new XsError(label, system.Line, $"{viewed} is a [View]: the host draws it, so {system.Name} reads it");
 
         if (system.LaunchedBy is { } commands && (system.Repeat is not null || system.When is not null || system.Draws || system.Group is not null))
             throw new XsError(label, system.Line, $"{system.Name} is launched by {commands}: the GPU picks it, so it takes no repeat or when, and picked draws and world systems aren't built");

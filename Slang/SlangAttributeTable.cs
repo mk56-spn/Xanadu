@@ -16,6 +16,8 @@ internal enum AttributePlace
     Loop,
     /// <summary>A function's parameter.</summary>
     Parameter,
+    /// <summary>A system (<c>system name …</c>).</summary>
+    System,
 }
 
 /// <summary>
@@ -28,14 +30,12 @@ internal sealed partial class SlangAttributeTable
 {
     private static readonly HashSet<string> OnFunctions =
     [
-        "Pass", "Pixels", "Each", "Draw", "MeshDraw", "Fixture", "Schedule", "Opaque", "OneSided", "OrderDepth", "Rows",
-        "StencilVolume", "StencilEqual", "StencilNotEqual", "StencilClear",
-        "System", "With", "Without", "mutating", "shader", "numthreads", "ForceInline", "earlydepthstencil", "Differentiable",
+        "Pass", "Schedule", "mutating", "shader", "numthreads", "ForceInline", "earlydepthstencil", "Differentiable",
         "NoDiffThis", "ForwardDerivative", "BackwardDerivative", "outputtopology", "maxvertexcount",
     ];
 
     private static readonly HashSet<string> OnLoops = ["unroll", "loop", "branch", "flatten"];
-    private static readonly HashSet<string> OnParameters = ["Parent"];
+    private static readonly HashSet<string> OnSystems = ["Opaque", "OrderDepth"];
     private static readonly HashSet<string> Anywhere = ["Block", "__AttributeUsage"];
 
     private readonly Dictionary<string, AttributePlace> _places = new(StringComparer.Ordinal);
@@ -89,7 +89,7 @@ internal sealed partial class SlangAttributeTable
                 continue;
             AttributePlace place = OnFunctions.Contains(name) ? AttributePlace.Function
                 : OnLoops.Contains(name) ? AttributePlace.Loop
-                : OnParameters.Contains(name) ? AttributePlace.Parameter
+                : OnSystems.Contains(name) ? AttributePlace.System
                 : Anywhere.Contains(name) ? AttributePlace.Any
                 : AttributePlace.Resource;
             yield return (Written(new Completion(name, CompletionKind.Attribute, detail, Doc: doc)), place);
@@ -191,6 +191,8 @@ internal sealed partial class SlangAttributeTable
             return AttributePlace.Loop;
         if (follows.TrimStart().StartsWith("struct", StringComparison.Ordinal))
             return AttributePlace.Any;
+        if (Regex.IsMatch(follows, @"^\s*system\s"))
+            return AttributePlace.System;
         if (FunctionStart().IsMatch(follows) && !follows[..follows.IndexOf('(')].Contains('='))
             return AttributePlace.Function;
         return Declaration().IsMatch(follows) ? AttributePlace.Resource : AttributePlace.Any;

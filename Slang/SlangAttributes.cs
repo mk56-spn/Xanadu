@@ -5,8 +5,8 @@ namespace Xanadu.Slang;
 
 /// <summary>
 /// Hover documentation for attributes in Slang and Xanadu shaders: library attributes read from
-/// <c>attributes.slang</c> (<c>[Default]</c>, <c>[Global]</c>, …), Xanadu's render-graph and ECS
-/// compiler attributes (<c>[Pass]</c>, <c>[Size]</c>, <c>[Draw]</c>, <c>[System]</c>, …), and
+/// <c>attributes.slang</c> (<c>[Default]</c>, <c>[Global]</c>, …), Xanadu's resource, draw-system and library-module
+/// attributes (<c>[Cached]</c>, <c>[Shared]</c>, <c>[OrderDepth]</c>, <c>[Pass]</c>, …), and
 /// Slang's built-in attributes (<c>[mutating]</c>, <c>[shader]</c>, <c>[unroll]</c>, <c>[vk::binding]</c>, …).
 /// </summary>
 internal static partial class SlangAttributes
@@ -110,77 +110,55 @@ internal static partial class SlangAttributes
 
     internal static readonly Dictionary<string, (string Detail, string Doc)> BuiltIns = new(StringComparer.Ordinal)
     {
-        // Xanadu graph & resource attributes
+        // Xanadu resource attributes (on a list, image or block declaration)
         ["Size"] = ("n | w, h",
-            "Sets a resource's capacity: [Size(n)] gives a List<T> or library block n elements (kept across frames); [Size(w, h)] gives an Image<T> a fixed size of w × h texels (1 to 8192 each way)."),
+            "In a library [Block]: sizes a list n elements, or an image w × h texels. A stack sizes its own after the name: list float xs[n]; image float4 far[w, h];"),
         ["Scale"] = ("s",
-            "Sizes an Image<T> as a multiple s (0 < s ≤ 4) of the item's box, rounded up — e.g. [Scale(0.5)] for a half-resolution pass."),
+            "Sizes an image as a multiple s (0 < s ≤ 4) of the item's box, rounded up — e.g. [Scale(0.5)] image float4 glow; for a half-resolution system."),
         ["Clear"] = ("value",
-            "Clears an Image<T> to value before the graph runs each frame (default is 0)."),
+            "Clears an image to value before the stack's systems run each frame (default is 0)."),
         ["Kept"] = ("",
-            "Keeps an Image<T>'s texels from frame to frame per item; cleared only when first created or when its box resizes."),
+            "Keeps an image's texels from frame to frame per item; cleared only when first created or when its box resizes."),
         ["Cached"] = ("",
-            "Keeps a List<T>, Stored<T>, Image<T>, or block across frames and only refills it when inputs or uniforms change."),
+            "Keeps a list, image or block across frames and only refills it when what it is made from (uniforms, host lists) changes."),
         ["History"] = ("source",
-            "Double-buffered previous frame's copy of source (an Image<T> or List<T> declared in the same graph). The two swap automatically at the end of each frame."),
+            "Double-buffered previous frame's copy of source (an image or list of the same stack). The two swap at the end of each frame."),
         ["Host"] = ("",
-            "Marks a List<T> or Stored<T> filled by the CPU host. Without [Size(n)], the host also sizes it at run time."),
+            "Marks a list the CPU host fills. Without a size, the host also sizes it at run time."),
         ["Reported"] = ("",
-            "Marks a List<T> or Stored<T> whose GPU writes are read back by the host (or shaped by a [Typeset] glyph list)."),
+            "In a library [Block]: a list whose GPU writes the host reads back."),
         ["Shared"] = ("",
-            "Makes an Image<T> or List<T> frame-wide rather than per-item or per-material: every graph declaring the same name and type shares it, and materials that write it run before materials that read it."),
+            "Makes an image, list or resource frame-wide rather than per item: every stack declaring the same name and type shares it, and stacks that write it run before stacks that read it."),
         ["View"] = ("",
-            "Marks a screen-sized rgba8 Image<float4> rendered by the host from the canvas subtree named on the material (CanvasMaterial.SetView); read-only in the graph."),
+            "Marks a screen-sized float4 image the host renders from the canvas subtree named on the material (CanvasMaterial.SetView); no system writes it."),
         ["Precise"] = ("",
-            "Requests full 32-bit float channels for an Image<T> (e.g. rg32f / rgba32f) instead of the default 16-bit half-float format."),
+            "Requests full 32-bit float channels for an image (rg32f / rgba32f) instead of the default 16-bit half floats."),
         ["Compact"] = ("",
-            "Requests compact 8-bit normalized texels (r8 / rgba8) for an Image<T> instead of floating-point."),
-        ["Block"] = ("sizes...",
-            "Declares a reusable resource bundle struct holding sized lists ([Size], [History], Stored<T>) and its own [Pass] functions, instantiated in a graph with [Size(...)] BlockName name;."),
-        ["Copies"] = ("",
-            "Marks the Stored<uint>, [Size(n)] List<uint>, or inner block inside a [Block] whose count drives a draw's copies: name argument."),
+            "Requests compact 8-bit normalized texels (r8 / rgba8) for an image instead of floating point."),
 
-        // Xanadu pass, draw & schedule attributes
-        ["Pass"] = ("threads = 64, over: n | groups: g",
-            "Declares a compute pass dispatched over n items (or g workgroups) with threads per group. Called from graph() or a [Schedule] function."),
-        ["Pixels"] = ("w = 8, h = 8, over: image",
-            "Declares a pixel compute pass running in w × h tiles over the item's box (or over a declared image's texels with over: image)."),
-        ["Each"] = ("list",
-            "Shorthand for a [Pass] or [Draw] that runs once per element of a [Size(n)] List<T>. The list name may be omitted if only one list holds the parameter's type."),
-        ["Draw"] = ("shade: fn, blend: ..., copies: ..., grid: ...",
-            "Declares a graphics draw step in a graph, pairing a vertex/deform function with its fragment shader (shade:), optional blending, instancing (copies:), and mesh subdivision (grid:)."),
-        ["MeshDraw"] = ("verts, tris, shade: fn, ...",
-            "Declares a mesh-shader draw step in a graph. Supports per-item/grid sugar (each:, count:), task shaders (task:), blending (blend:), and instancing (copies:)."),
-        ["Fixture"] = ("list: n, ...",
-            "Marks a schedule in a stack's fixture.slang that stands in for the host in the shader IDE: its uniform assignments become defaults, its passes fill the [Host] lists (sized list: n), and it runs only when picked. The game never compiles fixture files."),
-        ["Schedule"] = ("",
-            "Marks a reusable CPU-side schedule helper function that dispatches [Pass]es and can be called from graph()."),
+        // Xanadu draw-system attributes
         ["Opaque"] = ("",
-            "On [Draw] or [MeshDraw]: writes to the depth buffer and overwrites colour without blending (cannot be combined with blend:)."),
-        ["OneSided"] = ("",
-            "On [MeshDraw]: enables back-face culling, dropping triangles facing away from the camera."),
+            "On a draw system with [OrderDepth]: writes the depth and overwrites colour without blending; it never discards, so what it covers is skipped."),
         ["OrderDepth"] = ("",
-            "On [Draw] or [MeshDraw]: tests depth by draw order rather than standard scene depth comparison."),
+            "On a draw system: early depth, each corner's depth its z in the slice, kept exactly, so draws sort by their order."),
 
-        // Xanadu GPU ECS attributes
-        ["Rows"] = ("over: count, levels: ..., parent: ..., depth: ..., children: ..., next: ..., parents: ...",
-            "Declares the row-lookup function (bool rowAt(uint index, out Row row)) and optional tree-traversal helpers used by GPU [System] functions."),
-        ["System"] = ("downwards | upwards, parents",
-            "Declares a GPU ECS system lowered to a [Pass] over [Rows]. Parameters read (in), write (out), or update (inout) matching List<T> columns by type; downwards/upwards walks tree levels in order, parents runs only on rows with children."),
-        ["With"] = ("Tag",
-            "Filters a [System] so it only runs on rows whose tag column Tag is non-zero."),
-        ["Without"] = ("Tag",
-            "Filters a [System] so it only runs on rows whose tag column Tag is zero."),
-        ["Parent"] = ("",
-            "On a [System] parameter ([Parent] T above): reads the parent row's component T, or a default T() for root rows."),
+        // Xanadu library-module attributes (Assets/Shaders/Library)
+        ["Block"] = ("sizes...",
+            "In a library module: a struct bundling sized lists ([Size], [History], Stored<T>) with its own [Pass] functions; a stack declares one with block Type name[sizes];."),
+        ["Copies"] = ("",
+            "In a library [Block]: the Stored<uint>, [Size(n)] List<uint> or inner block whose count drives the copies of a draw over the block."),
+        ["Pass"] = ("threads = 64, over: n | groups: g",
+            "In a library module: a compute pass over n items (or g workgroups) with threads per group, run from a [Schedule] or as block.pass(...) in a stack."),
+        ["Schedule"] = ("",
+            "In a library module: a function that runs the module's [Pass]es in order; a stack runs it as block.schedule(...)."),
 
         // Xanadu host-literal attributes
         ["Words"] = ("\"text\", ..., size, ...",
-            "Host-filled List<Glyph> shaped from literal strings at compile/load time at the given font size (optional bold and wrap width)."),
+            "On an inbox Glyph: the host fills it with literal strings shaped at load time at the given font size (optional bold and wrap width)."),
         ["Typeset"] = ("characters, size",
-            "Host-filled List<Glyph> dynamically shaped from codepoints written by GPU passes into a [Reported] List<uint>."),
+            "On an inbox Glyph: the host shapes the codepoints systems write into the named outbox uint, each frame."),
         ["Screen"] = ("width, height",
-            "Host-filled List<Screen> mapping a width × height design space onto the item."),
+            "On an inbox Screen: the host maps a width × height design space onto the item."),
 
         // Standard Slang built-in attributes
         ["mutating"] = ("",

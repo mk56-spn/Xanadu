@@ -165,9 +165,12 @@ internal sealed class XsBuild(XsProgram program, string owner)
                 return XsSteps.BlockStep(run.Use, run.At, name => lent.TryGetValue(name, out int pass) ? pass : null);
             int pass = _systems.First(entry => entry.System == system).Pass, at = _passes[pass].Start;
             string[] targets = _targets.GetValueOrDefault(system) ?? [];
-            return !system.Draws ? XsCompute.Call(system, pass, at)
-                : XsCompute.When(new BuildDraw(at, pass, targets.Length == 0 ? [BuildDraw.Frame] : [.. targets.Select(target => _images.FindIndex(image => image.Name == target))]),
-                    system.When, at);
+            if (!system.Draws)
+                return XsCompute.Call(system, pass, at);
+            int[] images = [.. targets.Select(target => _images.FindIndex(image => image.Name == target))];
+            if (images.FirstOrDefault(image => _images[image].Size != _images[images[0]].Size, -1) is var other and >= 0)
+                throw new XsError(Label(system), system.Line, $"{system.Name} draws into {targets[0]} and {_images[other].Name}, which have different sizes; all targets of one draw must share one size");
+            return XsCompute.When(new BuildDraw(at, pass, images.Length == 0 ? [BuildDraw.Frame] : images), system.When, at);
         }
 
         List<SystemItem> ordered = XsOrder.Of(_systems.Select(entry => entry.System), Label);

@@ -196,6 +196,8 @@ public static class Parser
             throw cursor.Error(first, "a [View] is the canvas drawn again each frame, so it is neither [Cached], [Kept] nor [Shared]");
         if (view && texel is not null)
             throw cursor.Error(first, "a [View] is the canvas's own texels, compact already");
+        if (view && (type != "float4" || scale is not null || width is not null || clear is not null))
+            throw cursor.Error(first, $"a [View] is the canvas drawn again, the screen's size, so it takes nothing else: [View] image float4 {name};");
         if (scale is not null && width is not null)
             throw cursor.Error(first, $"an image is the box's size scaled or a fixed size, not both: [Scale(s)] or {name}[w, h]");
         if (previous is not null && (scale is not null || width is not null))

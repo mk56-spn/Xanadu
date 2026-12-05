@@ -14,12 +14,12 @@ public class StackFilesTests
         try
         {
             string stack = Path.Combine(root, "game");
-            ShaderStack.Write(stack, [new StackFile("game.slang", "a"), new StackFile("cards/rules.slang", "b")]);
+            ShaderStack.Write(stack, [new StackFile("game.xs", "a"), new StackFile("cards/rules.xs", "b")]);
 
-            Assert.That(ShaderStack.Read(stack).Select(file => file.Name), Is.EqualTo(new[] { "cards/rules.slang", "game.slang" }));
+            Assert.That(ShaderStack.Read(stack).Select(file => file.Name), Is.EqualTo(new[] { "cards/rules.xs", "game.xs" }));
             Assert.That(ShaderStack.Under(root), Is.EqualTo(new[] { stack }));
 
-            ShaderStack.Write(stack, [new StackFile("game.slang", "a")]);
+            ShaderStack.Write(stack, [new StackFile("game.xs", "a")]);
             Assert.That(Directory.Exists(Path.Combine(stack, "cards")), Is.False);
         }
         finally

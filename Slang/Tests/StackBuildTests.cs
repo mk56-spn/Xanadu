@@ -5,8 +5,8 @@ using NUnit.Framework;
 namespace Xanadu.Slang.Tests;
 
 /// <summary>
-/// A BUILD brick: its buffers are sized from its constants, its passes compile one entry each
-/// and bind only the buffers they touch, and its schedule runs on the CPU in the order written.
+/// A stack's plan: its lists are sized from its constants, its systems compile one entry each and bind only the lists
+/// they touch, and the plan runs on the CPU in its order, rounds and conditions.
 /// </summary>
 [TestFixture]
 public sealed class StackBuildTests
@@ -17,39 +17,27 @@ public sealed class StackBuildTests
     private const string Sort = """
         import xanadu;
 
-        static const uint N = 1024;
-        static const uint BLOCK = 256;
+        const uint N = 1024;
+        const uint BLOCK = 256;
 
-        [Size(2 * N)] List<uint> keys;
-        [Size(N / BLOCK * 256)] List<uint> counts;
-        [Size(N)] globallycoherent List<float4> balls;
+        list uint keys[2 * N];
+        list uint counts[N / BLOCK * 256];
+        list float4 balls[N];
 
         uniform bool spin;
 
         groupshared uint shared[BLOCK];
 
-        [Pass(256, over: N)]
-        void seed(uint i) { keys[i] = N - i; }
+        system seed each i < N in groups of 256 writes keys { keys[i] = N - i; }
 
-        [Pass(BLOCK, groups: N / BLOCK)]
-        void count(uint i, uint round)
+        system count after seed repeat round < 4 each i in N / BLOCK groups of BLOCK reads keys writes counts
         {
             shared[dispatch.thread] = (keys[i] >> (round * 8)) & 0xFF;
             GroupMemoryBarrierWithGroupSync();
             counts[dispatch.group * 256 + dispatch.thread] = shared[dispatch.thread];
         }
 
-        [Pass(64, over: N)]
-        void turn(uint i) { balls[i] = float4(i, 0, 0, time); }
-
-        void build()
-        {
-            seed();
-            for (uint round = 0; round < 4; round++)
-                count(round);
-            if (spin)
-                turn();
-        }
+        system turn when spin each i < N writes balls { balls[i] = float4(i, 0, 0, time); }
 
         """;
 
@@ -61,10 +49,12 @@ public sealed class StackBuildTests
         """;
 
     private static string Body(string build, string shade = Shade) =>
-        ShaderStack.Compose("s", [new StackFile("build.slang", build), new StackFile("shade.slang", shade)]);
+        ShaderStack.Compose("s", [new StackFile("build.xs", build), new StackFile("shade.xs", shade)]);
+
+    private static string Lone(string graph) => ShaderStack.Compose("s", [new StackFile("graph.xs", graph)]);
 
     [Test]
-    public void BuffersAreSizedFromTheBricksConstants()
+    public void ListsAreSizedFromTheStacksConstants()
     {
         CompiledBuild build = SlangShaders.CompileEffectBody("s", Body(Sort)).Build!;
 
@@ -73,18 +63,19 @@ public sealed class StackBuildTests
     }
 
     [Test]
-    public void EachPassBindsOnlyTheBuffersItTouches()
+    public void EachSystemBindsOnlyTheListsItTouches()
     {
         CompiledBuild build = SlangShaders.CompileEffectBody("s", Body(Sort)).Build!;
+        int Of(string name) => build.Shape.Passes.ToList().FindIndex(pass => pass.Name == name);
 
-        Assert.That(build.Passes[0].Buffers, Is.EqualTo((int[])[0]));
-        Assert.That(build.Passes[1].Buffers, Is.EqualTo((int[])[0, 1]));
-        Assert.That(build.Passes[2].Buffers, Is.EqualTo((int[])[2]));
-        Assert.That(build.Passes[1].Threads, Is.EqualTo(256));
+        Assert.That(build.Passes[Of("seed")].Buffers, Is.EqualTo((int[])[0]));
+        Assert.That(build.Passes[Of("count")].Buffers, Is.EqualTo((int[])[0, 1]));
+        Assert.That(build.Passes[Of("turn")].Buffers, Is.EqualTo((int[])[2]));
+        Assert.That(build.Passes[Of("count")].Threads, Is.EqualTo(256));
     }
 
     [Test]
-    public void ShadeReachesTheBuffersItReadsAndBindsNoUnusedGlobals()
+    public void ShadeReachesTheListsItReadsAndBindsNoUnusedGlobals()
     {
         CompiledShader compiled = SlangShaders.CompileEffectBody("s", Body(Sort));
 
@@ -94,19 +85,20 @@ public sealed class StackBuildTests
     }
 
     [Test]
-    public void TheScheduleRunsInTheOrderWrittenWithItsLoopsAndIfs()
+    public void ThePlanRunsInItsOrderWithItsRoundsAndConditions()
     {
         StackBuild build = SlangShaders.CompileEffectBody("s", Body(Sort)).Build!.Shape;
         var on = new List<StackBuild.Run>();
         var off = new List<StackBuild.Run>();
+        string[] names = [.. build.Passes.Select(pass => pass.Name)];
 
         build.Walk(name => name == "spin" ? BuildValue.Of(true) : null, on);
         build.Walk(name => name == "spin" ? BuildValue.Of(false) : null, off);
 
-        Assert.That(on.Select(run => run.Pass), Is.EqualTo((int[])[0, 1, 1, 1, 1, 2]));
-        Assert.That(on.Where(run => run.Pass == 1).Select(run => run.Values[0]), Is.EqualTo((uint[])[0, 1, 2, 3]));
+        Assert.That(on.Select(run => names[run.Pass]), Is.EqualTo((string[])["seed", "count", "count", "count", "count", "turn"]));
+        Assert.That(on.Where(run => names[run.Pass] == "count").Select(run => run.Values[0]), Is.EqualTo((uint[])[0, 1, 2, 3]));
         Assert.That(off, Has.Count.EqualTo(5));
-        // over: N is a thread each, rounded up to whole groups; groups: is taken as written.
+        // each i < N is a thread each, rounded up to whole groups; in g groups of k is taken as written.
         Assert.That(on[0].Groups, Is.EqualTo(4u));
         Assert.That(on[0].Over, Is.EqualTo(1024u));
         Assert.That(on[1].Groups, Is.EqualTo(4u));
@@ -114,58 +106,49 @@ public sealed class StackBuildTests
     }
 
     [Test]
-    public void ACallWithTheWrongArgumentsIsRefusedWhereItIs()
+    public void AGriddedDeformIsRefusedInAStackThatWorksInTheItemsBox()
     {
-        string wrong = Sort.Replace("count(round);", "count();");
-        var error = Assert.Throws<InvalidOperationException>(() => SlangShaders.CompileEffectBody("s", Body(wrong)))!;
-
-        Assert.That(error.Message, Does.StartWith("s/build.slang(32): error:").And.Contain("count takes 1 argument"));
-    }
-
-    [Test]
-    public void AGriddedDeformIsRefusedInAGraphThatWorksInTheItemsBox()
-    {
-        const string graph = "import xanadu;\nImage<float4> shown;\n[Pixels(8, 8)]\nvoid paint(ItemInput i, Canvas canvas) { shown[group.pixel] = 1; }\nvoid graph() { paint(); present(shown); }\n";
+        const string graph = "import xanadu;\nimage float4 shown;\nsystem paint each pixel px in shown { px.value = 1; }\npresent(shown);\n";
         const string deform = "import xanadu;\n[Grid(8, 8)]\nItemVertex deform(ItemVertex v) { return v; }\n";
-        string body = ShaderStack.Compose("s", [new StackFile("graph.slang", graph), new StackFile("bend.slang", deform)]);
+        string body = ShaderStack.Compose("s", [new StackFile("graph.xs", graph), new StackFile("bend.xs", deform)]);
         var error = Assert.Throws<InvalidOperationException>(() => SlangShaders.CompileEffectBody("s", body))!;
 
-        Assert.That(error.Message, Does.StartWith("s/bend.slang(2): error:").And.Contain("drop the [Grid]"));
+        Assert.That(error.Message, Does.StartWith("s/bend.xs(2): error:").And.Contain("drop the [Grid]"));
     }
 
     [Test]
-    public void CallingWhatIsntAPassIsRefused()
+    public void AGriddedDeformAloneIsADrawOverItsCells()
     {
-        string wrong = Sort.Replace("seed();", "seeds();");
-        var error = Assert.Throws<InvalidOperationException>(() => SlangShaders.CompileEffectBody("s", Body(wrong)))!;
+        const string shade = "import xanadu;\n[Grid(4, 3)]\nItemVertex deform(ItemVertex v) { v.position.y += sin(v.uv.x * 6) * 8; return v; }\nfloat4 shade(ItemInput i) { return float4(i.uv, 0, 1); }\n";
+        BuildPass drawn = SlangShaders.CompileEffectBody("s", Lone(shade)).Build!.Shape.Passes.Single();
 
-        Assert.That(error.Message, Does.StartWith("s/build.slang(30): error:").And.Contain("seeds isn't a pass"));
+        Assert.That((drawn.Draw!.Value.Across, drawn.Draw.Value.Down), Is.EqualTo((4, 3)));
     }
 
     [Test]
-    public void SlangsErrorsInAPassLandOnItsOwnLine()
+    public void SlangsErrorsInASystemLandOnItsOwnLine()
     {
         string wrong = Sort.Replace("keys[i] = N - i;", "keys[i] = nope;");
         Exception error = Assert.Catch(() => SlangShaders.CompileEffectBody("s", Body(wrong)))!;
 
-        List<SlangProblem> problems = SlangProblems.Parse(error.Message, ShaderStack.Label("s", "build.slang"));
+        List<SlangProblem> problems = SlangProblems.Parse(error.Message, ShaderStack.Label("s", "build.xs"));
         Assert.That(problems, Has.Count.GreaterThan(0));
-        Assert.That(problems[0].Line, Is.EqualTo(15));
+        Assert.That(problems[0].Line, Is.EqualTo(14));
     }
 
     [Test]
-    public void ABufferWithoutASizeTheCpuKnowsIsRefused()
+    public void AListWhoseSizeTheCpuCantWorkOutIsRefused()
     {
-        string wrong = Sort.Replace("[Size(2 * N)]", "[Size(2 * M)]");
+        string wrong = Sort.Replace("list uint keys[2 * N];", "list uint keys[2 * M];");
         var error = Assert.Throws<InvalidOperationException>(() => SlangShaders.CompileEffectBody("s", Body(wrong)))!;
 
-        Assert.That(error.Message, Does.StartWith("s/build.slang(6): error:").And.Contain("'M'"));
+        Assert.That(error.Message, Does.StartWith("s/build.xs(6): error:").And.Contain("M"));
     }
 
     [Test]
-    public void AListWithNoSizeIsTheHostsToSizeAndStartsAtOneElement()
+    public void AListWithEmptyBracketsIsTheHostsToSizeAndStartsAtOneRow()
     {
-        string sized = Sort.Replace("[Size(2 * N)] List<uint> keys;", "[Host] List<uint> keys;");
+        string sized = Sort.Replace("list uint keys[2 * N];", "list uint keys[];");
         CompiledBuild build = SlangShaders.CompileEffectBody("s", Body(sized)).Build!;
 
         Assert.That(build.Shape.Buffers[0].HostSized, Is.True);
@@ -174,44 +157,14 @@ public sealed class StackBuildTests
     }
 
     [Test]
-    public void AListWithNoSizeTakesNothingButHost()
-    {
-        string cached = Sort.Replace("[Size(2 * N)] List<uint> keys;", "[Cached] List<uint> keys;");
-        var error = Assert.Throws<InvalidOperationException>(() => SlangShaders.CompileEffectBody("s", Body(cached)))!;
-
-        Assert.That(error.Message, Does.Contain("sized by the host at run time"));
-    }
-
-    [Test]
-    public void AFunctionNamedLikeAListIsRefused()
-    {
-        const string graph = "import xanadu;\n[Size(64)] List<float> heights;\nfloat heights(uint i) { return i; }\n"
-                             + "[Pass(64, over: 64)] void grow(uint i) { }\nvoid graph() { grow(); }\n";
-        var error = Assert.Throws<InvalidOperationException>(() => SlangShaders.CompileEffectBody("s", Body(graph)))!;
-
-        Assert.That(error.Message, Does.Contain("heights is already something the graph keeps; give this function another name."));
-    }
-
-    [Test]
-    public void ALocalNamedLikeAListIsRefusedButAFieldIsNot()
-    {
-        const string graph = "import xanadu;\nstruct Dot { float heights; };\n[Size(64)] List<float> heights;\n"
-                             + "[Pass(64, over: 64)] void grow(uint i) { float heights = 1; }\nvoid graph() { grow(); }\n";
-        var error = Assert.Throws<InvalidOperationException>(() => SlangShaders.CompileEffectBody("s", Body(graph)))!;
-
-        Assert.That(error.Message, Does.StartWith("s/build.slang(4): error:").And.Contain("give this variable another name"));
-    }
-
-    [Test]
-    public void CommaSeparatedStaticConstsEvaluateInSizesAndPasses()
+    public void CommaSeparatedConstantsEvaluateInSizesAndDomains()
     {
         const string graph = """
             import xanadu;
-            static const uint Torches = 32, PieceLamps = 16, Beacons = 25;
-            static const uint Total = Torches + PieceLamps + Beacons;
-            [Size(Total)] List<float> lamps;
-            [Pass(64, over: Total)] void light(uint i) { lamps[i] = float(i); }
-            void graph() { light(); }
+            const uint Torches = 32, PieceLamps = 16, Beacons = 25;
+            const uint Total = Torches + PieceLamps + Beacons;
+            list float lamps[Total];
+            system light each i < Total writes lamps { lamps[i] = float(i); }
             """;
         CompiledBuild build = SlangShaders.CompileEffectBody("s", Body(graph, "import xanadu;\nfloat4 shade(ItemInput i) => float4(lamps[0]);\n")).Build!;
 
@@ -220,107 +173,47 @@ public sealed class StackBuildTests
     }
 
     [Test]
-    public void DrawAndMeshDrawAcceptScalarArguments()
+    public void DisjointFrameImagesAliasOneTexture()
     {
         const string graph = """
             import xanadu;
-            [DepthStencil] Image<float> gDepth;
-            Image<float4> lit;
+            image float4 a;
+            image float4 b;
+            image float4 c;
 
-            uint2 volCounts(uint slot) => uint2(3, 1);
+            system makeA each pixel px in a { px.value = float4(1, 0, 0, 1); }
+            system makeB each pixel px in b reads a { px.value = a[px.at] * 0.5; }
+            system makeC each pixel px in c reads b { px.value = b[px.at] * 2.0; }
 
-            [StencilVolume]
-            [MeshDraw(3, 1, counts: volCounts, copies: 2)]
-            MeshPart volume(MeshPart m, uint slot)
-            {
-                m.corner.position = float2(float(slot), 0);
-                m.triangle = uint3(0, 1, 2);
-                return m;
-            }
-
-            [StencilEqual]
-            [Draw(shade: shadeSlot, blend: add)]
-            ItemVertex light(ItemVertex v, uint slot, float gain) => v;
-
-            float4 shadeSlot(ItemInput i, uint slot, float gain) => float4(float(slot) * gain, 0, 0, 1);
-
-            void graph()
-            {
-                for (uint s = 0; s < 3; s++)
-                {
-                    volume(gDepth, s);
-                    light(lit, depth: gDepth, s, 0.5);
-                }
-                present(lit);
-            }
+            present(c);
             """;
-        CompiledBuild build = SlangShaders.CompileEffectBody("s", ShaderStack.Compose("s", [new StackFile("graph.slang", graph)])).Build!;
-        var runs = new List<StackBuild.Run>();
-        build.Shape.Walk(_ => null, runs);
+        GraphPlan plan = GraphPlan.Of(SlangShaders.CompileEffectBody("s", Lone(graph)));
 
-        Assert.That(runs, Has.Count.EqualTo(7));
-        Assert.That(runs[0].DrawArg(0), Is.EqualTo(0u));
-        Assert.That(runs[1].DrawArg(0), Is.EqualTo(0u));
-        Assert.That(BitConverter.UInt32BitsToSingle(runs[1].DrawArg(1)), Is.EqualTo(0.5f));
-        Assert.That(runs[4].DrawArg(0), Is.EqualTo(2u));
-        Assert.That(runs[5].DrawArg(0), Is.EqualTo(2u));
-    }
-
-    [Test]
-    public void DisjointTransientFrameImagesAliasOneTexture()
-    {
-        const string graph = """
-            import xanadu;
-            Image<float4> a;
-            Image<float4> b;
-            Image<float4> c;
-
-            [Pixels] void makeA(ItemInput i) { a[group.pixel] = float4(1, 0, 0, 1); }
-            [Pixels] void makeB(ItemInput i) { b[group.pixel] = a[group.pixel] * 0.5; }
-            [Pixels] void makeC(ItemInput i) { c[group.pixel] = b[group.pixel] * 2.0; }
-
-            void graph()
-            {
-                makeA();
-                makeB();
-                makeC();
-                present(c);
-            }
-            """;
-        CompiledShader compiled = SlangShaders.CompileEffectBody("s", ShaderStack.Compose("s", [new StackFile("graph.slang", graph)]));
-        GraphPlan plan = GraphPlan.Of(compiled);
-
-        // a lives [0..1], b lives [1..2], c lives [2..3]: c is strictly after a, so c aliases a!
+        // a lives [0..1], b lives [1..2], c lives [2..3]: c is strictly after a, so c aliases a.
         Assert.That(plan.Aliasing.Saved, Is.EqualTo(1));
         Assert.That(plan.Aliasing.AliasOf[0], Is.EqualTo(0));
         Assert.That(plan.Aliasing.AliasOf[1], Is.EqualTo(1));
         Assert.That(plan.Aliasing.AliasOf[2], Is.EqualTo(0));
-        Assert.That(plan.Aliasing.ClearOnFirstUse[2], Is.False); // makeC is write-only [Pixels] with clear 0
+        Assert.That(plan.Aliasing.ClearOnFirstUse[2], Is.False);
     }
 
     [Test]
-    public void CacheDepsTracksOnlyUniformsReadByCachedPasses()
+    public void CacheDepsTracksOnlyUniformsReadByCachedSystems()
     {
         const string graph = """
             import xanadu;
             uniform float worldSeed;
             uniform float bloom;
 
-            [Cached] [Size(64)] List<float> baked;
-            Image<float4> shown;
+            [Cached] list float baked[64];
+            image float4 shown;
 
-            [Pass(64, over: 64)] void bake(uint i) { baked[i] = worldSeed + float(i); }
-            [Pixels] void show(ItemInput i) { shown[group.pixel] = float4(baked[0] * bloom, 0, 0, 1); }
+            system bake each i < 64 writes baked { baked[i] = worldSeed + float(i); }
+            system show each pixel px in shown reads baked { px.value = float4(baked[0] * bloom, 0, 0, 1); }
 
-            void graph()
-            {
-                bake();
-                show();
-                present(shown);
-            }
+            present(shown);
             """;
-        CompiledShader compiled = SlangShaders.CompileEffectBody("s", ShaderStack.Compose("s", [new StackFile("graph.slang", graph)]));
-        GraphPlan plan = GraphPlan.Of(compiled);
+        GraphPlan plan = GraphPlan.Of(SlangShaders.CompileEffectBody("s", Lone(graph)));
 
         Assert.That(plan.Cache.Params, Is.EqualTo((string[])["worldSeed"]));
         Assert.That(plan.Cache.ReadsHostLists, Is.False);

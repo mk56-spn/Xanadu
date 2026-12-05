@@ -48,7 +48,7 @@ texture     = { attribute } "texture" name ";" ;                             (* 
 attribute   = "[" name [ "(" text ")" ] "]" ;
 ```
 
-| XSlang | Today | Lowering |
+| XSlang | Old attribute DSL (deleted) | Lowering |
 |---|---|---|
 | `list scene.Part parts[PARTS];` | `[Size(PARTS)] List<scene.Part> parts;` | a buffer of `PARTS` rows, kept across frames (lists always are today) |
 | `image float4 shown;` | `Image<float4> shown;` | an image the item's size, alive for the frame (`ImageLife.Frame`) |
@@ -121,7 +121,7 @@ filter      = ( "with" | "without" ) name { "," name } ;
 access      = ( "reads" | "writes" ) name { "," name } ;
 ```
 
-| XSlang | Today | Lowering |
+| XSlang | Old attribute DSL (deleted) | Lowering |
 |---|---|---|
 | `system move once writes marble { … }` | `[Pass(1, over: 1)] void move(uint i)` | a compute node, one thread |
 | `system bear in Sim each i < births.due max COUNT reads births { … }` | `[System(Sim, over: COUNT)] void bear(uint i)` + `if (i >= births.due) return;` | for now `COUNT` threads with that early-out written by the compiler; an indirect dispatch later (README §5, `index`), with no change to the source |
@@ -273,7 +273,7 @@ none-test   = expr "is" "none" ;
 merge       = (* §4 *) ;
 ```
 
-| XSlang | Today | Lowering |
+| XSlang | Old attribute DSL (deleted) | Lowering |
 |---|---|---|
 | `Entity e = spawn;` | `Entity e = world.spawn();` | an append to the world's command list, live at the group's end |
 | `add s to e;` | `world.set(e, s);` | an append: the component written at the group's end |

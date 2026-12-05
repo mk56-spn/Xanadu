@@ -12,7 +12,7 @@ public readonly record struct ClipSite(string Name, int Line, int Column);
 
 /// <summary>
 /// The clips half of the probe nodes (<see cref="ProbeNodes"/>). The lowering tags every <c>Clip name = …;</c> with
-/// its number in the code (<c>xanaduSited</c>), and a generated pass runs the stack's functions with <c>probing</c> on:
+/// its number in the code (<c>xanaduSited</c>), and a generated system runs the stack's functions with <c>probing</c> on:
 /// thread 0 its shade, thread 1 its deform, the rest one copy of a draw each (its vertex function on one corner). Every
 /// clip read meanwhile reports itself (<c>xanadu.anim</c>: <c>probeClip</c>, <c>probeKey</c>), and each thread copies
 /// what it saw into its <see cref="Region"/> of the shared <see cref="List"/>, which the editor's lanes report back.
@@ -88,12 +88,15 @@ public static partial class ClipProbes
         return -1;
     }
 
+    /// <summary>The clip system's name.</summary>
+    public const string Name = "xanaduProbe_clips";
+
     /// <summary>
-    /// The clip pass: what each thread runs (the shade's arguments when the code has a shade, whether it deforms, the
+    /// The clip system: what each thread runs (the shade's arguments when the code has a shade, whether it deforms, the
     /// probed draws), then the copy of what it saw into its region. Thread 0 also zeroes the lanes' count, which the
     /// motion passes after it set.
     /// </summary>
-    public static string Pass(string? shadeArguments, bool deforms, IEnumerable<(BuildPass Draw, long First, long Copies)> draws)
+    public static string System(string? shadeArguments, bool deforms, IEnumerable<(BuildPass Draw, long First, long Copies)> draws)
     {
         var calls = new StringBuilder();
         if (shadeArguments is not null)
@@ -116,9 +119,8 @@ public static partial class ClipProbes
         }
 
         return $$"""
-            [Shared] [Size({{Threads * Region}})] List<float4> {{List}};
-            [Pass({{Threads}}, over: {{Threads}})]
-            void xanaduProbe_clips(uint t)
+            [Shared] list float4 {{List}}[{{Threads * Region}}];
+            system {{Name}} each t < {{Threads}} writes {{List}}, {{ProbeNodes.Count}}
             {
                 if (t == 0)
                     {{ProbeNodes.Count}} = 0;

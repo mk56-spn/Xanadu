@@ -675,9 +675,8 @@ host fills; tests leave the headless defaults.
     target, each writing depth per pixel through `SV_Depth`; depth and stencil
     state all open.
   - **Transparency:** order-dependent against order-independent transparency.
-  - **Indirect draw** and **Spawner** are gone (2026-11-26): a stack does both, a `[Pass]` culling into a `Gathered`
-    list and a `[Draw]` counted by it (`Lab/copies`, `Lab/culled_meshes`). The Labs shader examples went too: plain
-    shades, which any stack is.
+  - **Indirect draw** and **Spawner** are gone (2026-11-26): a stack does both, a system culling into a `Gathered`
+    block and a draw counted by it. The Labs shader examples went too: plain shades, which any stack is.
   - **Pointer history:** the pointer's path as a ring of keys on the GPU.
   - **RTS:** an RTS that lives on the GPU.
   - **BVH march** (raymarcher four; the stacks in `Assets/Shaders/Lab/raymarch_*` are one to three) is no longer a Labs tab: it is the stack `Assets/Shaders/Lab/bvh_march` in the shader tool (moved 2026-11-24). Up to 262,144 melting blobs. BUILD animates them, radix sorts their Morton codes, builds a Karras LBVH and refits it with atomics, and fills a sun-space grid (count, scan, fill). TRACE (compute, 8×8 tiles) lists what each tile sees (thread 0 opens the BVH into up to 64 subtrees, every thread walks one, inside the tile's side planes and nearer than the floor), bitonic sorts the list in groupshared memory, and each ray gathers the 8 blobs it enters first, bounded by the first plain blob it hits, and marches only those; floor and pillars are analytic. Soft shadows read the sun grid or walk the BVH. DEFORM/SHADE draw 6,144 additive sparks (`blend: add`, so no depth written) after it, depth-tested against the march. The lab's timings (~3.4 ms GPU at 16k blobs, ~9.4 ms at 262k, RTX 4060 laptop, vsync off) haven't been taken again on the stack.
@@ -701,7 +700,7 @@ host fills; tests leave the headless defaults.
     (pipeline statistics queries). Counting makes the GPU wait between groups, so
     one command buffer in 31 counts and its times are thrown away.
 - **Cycles inside a shader** (`xanadu.cycles`, `Rendering/GpuLaps.cs`): a stack
-  declaring `[Reported] List<uint> laps` and adding `Lap` times into it gets each
+  declaring `outbox uint laps[n];` and adding `Lap` times into it gets each
   slot printed per frame under the GPU times. Temporary: take the laps out once
   you know, they slow what they measure.
 - **Pipeline statistics** (`XANADU_GPU_STATS=1`,
@@ -780,7 +779,7 @@ both go in the chain through `VulkanLayerChain`, since .NET doesn't see what lib
   descriptor set layouts open vertex bindings to mesh and task; barriers naming the vertex stage name mesh and task
   too; `vkCmdDraw` / `vkCmdDrawIndirect` with such a pipeline bound become `vkCmdDrawMeshTasksEXT(vertices, instances,
   1)` / its indirect form (args read as they are, so a mesh draw's first vertex is 1). Stacks use it through
-  `[MeshDraw]` (`Lab/mesh_shader`).
+  XSlang's mesh draws (`each meshlet`, `Docs/xslang/grammar.md` §4).
 - Commands as debug labels: `vkCmdInsertDebugUtilsLabelEXT` with a name starting `xdv:` goes to the layer, never the
   driver (`DeviceLayer.Barrier`, `DeviceLayer.AutoSync`). SDL forwards labels without debug mode.
 - Generated compute commands (`VK_EXT_device_generated_commands`): compute pipelines are made with

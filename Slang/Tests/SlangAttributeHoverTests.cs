@@ -34,20 +34,16 @@ public sealed class SlangAttributeHoverTests
     }
 
     [Test]
-    public void GraphEcsAndHostAttributesExplainWhatTheyDo()
+    public void ResourceDrawAndHostAttributesExplainWhatTheyDo()
     {
-        Completion? cached = Hover("[Cached] [Size(64)] List<float> items;", "Cached");
-        Completion? size = Hover("[Cached] [Size(64)] List<float> items;", "Size");
+        Completion? cached = Hover("[Cached] list float items[64];", "Cached");
+        Completion? order = Hover("[OrderDepth] system cards once", "OrderDepth");
         Completion? pass = Hover("[Pass(64, over: n)] void step(uint i) {}", "Pass");
-        Completion? system = Hover("[System(downwards)] void layout([Parent] Box above, out Box box) {}", "System");
-        Completion? parent = Hover("[System(downwards)] void layout([Parent] Box above, out Box box) {}", "Parent");
-        Completion? words = Hover("[Words(\"Play\", 24)] List<Glyph> labels;", "Words");
+        Completion? words = Hover("[Words(\"Play\", 24)] inbox Glyph labels;", "Words");
 
         Assert.That(cached?.Doc, Does.Contain("across frames"));
-        Assert.That(size?.Doc, Does.Contain("capacity"));
-        Assert.That(pass?.Doc, Does.Contain("compute pass"));
-        Assert.That(system?.Doc, Does.Contain("GPU ECS system"));
-        Assert.That(parent?.Doc, Does.Contain("parent row"));
+        Assert.That(order?.Doc, Does.Contain("draw system"));
+        Assert.That(pass?.Doc, Does.Contain("library module"));
         Assert.That(words?.Doc, Does.Contain("literal strings"));
     }
 

@@ -6,16 +6,15 @@ namespace Xanadu.Slang.Tests;
 public class HostLiteralsTests
 {
     [Test]
-    public void EachDeclarationIsAHostListWithWhatItSaid()
+    public void EachInboxIsAHostListWithWhatItSaid()
     {
-        string lowered = HostLiterals.Lower("t",
+        HostLiterals.Lower("t",
             """
-            [Words("A, \"b\"", "C]", 16, bold, 120)] List<Glyph> words;
-            [Typeset(score, 24)] List<Glyph> scoreText;
-            [Screen(960, 540)] List<Screen> table;
+            [Words("A, \"b\"", "C]", 16, bold, 120)] inbox Glyph words;
+            [Typeset(score, 24)] inbox Glyph scoreText;
+            [Screen(960, 540)] inbox Screen table;
             """, out HostList[] lists);
 
-        Assert.That(lowered, Is.EqualTo("[Host] List<Glyph> words;\n[Host] List<Glyph> scoreText;\n[Host] List<Screen> table;"));
         Assert.That(lists[0].Strings, Is.EqualTo(new[] { "A, \"b\"", "C]" }));
         Assert.That(lists[0].Numbers, Is.EqualTo(new[] { 16, 120 }));
         Assert.That(lists[0].Names, Is.EqualTo(new[] { "bold" }));
@@ -31,9 +30,10 @@ public class HostLiteralsTests
         Assert.That((lists[0].Name, lists[1].Name, lists[1].Kind), Is.EqualTo(("label", "table", "Screen")));
     }
 
-    [TestCase("[Words(16)] List<Glyph> a;")]
-    [TestCase("[Words(\"a\", 2000)] List<Glyph> a;")]
-    [TestCase("[Screen(960)] List<Screen> a;")]
+    [TestCase("[Words(16)] inbox Glyph a;")]
+    [TestCase("[Words(\"a\", 2000)] inbox Glyph a;")]
+    [TestCase("[Screen(960)] inbox Screen a;")]
+    [TestCase("[Words(\"a\", 16)] List<Glyph> a;")]
     public void ABadOneSaysHowToWriteIt(string source) =>
         Assert.That(Assert.Catch(() => HostLiterals.Lower("t", source, out _))!.Message, Does.Contain("error: write [").Or.Contain("error: write"));
 }

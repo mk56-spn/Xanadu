@@ -178,11 +178,9 @@ public static partial class SlangShaders
         Path.Combine(Path.GetTempPath(), "xanadu-slang");
 
     /// <summary>
-    /// Compiles a level shader's effect body (Docs/host.md §5.5):
-    /// its <c>import</c> lines are hoisted, the rest goes in a namespace of its
-    /// own, and a generated entry point runs <c>input(v)</c> then its
-    /// <c>shade</c>. <c>#line</c> keeps Slang's errors on the author's lines,
-    /// under <paramref name="name"/>.
+    /// Compiles a level shader's effect body (Docs/host.md §5.5): its <c>import</c> lines are hoisted, the rest goes in a
+    /// namespace of its own, and a generated entry point runs <c>input(v)</c> then its <c>shade</c>. <c>#line</c> keeps
+    /// Slang's errors on the author's lines, under <paramref name="name"/>.
     /// </summary>
     /// <param name="shadeWith">
     /// A library function of <c>ItemInput</c> drawn instead of the body's <c>shade</c>, through the
@@ -232,7 +230,8 @@ public static partial class SlangShaders
 
     private static CompiledShader CompileAsWritten(string name, string source, string? shadeWith)
     {
-        StackBuild? build = BuildOf(name, source = StackLowering.Lower(name, source, shadeWith is not null, out HostList[] filled, out GraphGroup[] groups, out StackBuild? planned), filled, planned);
+        source = StackLowering.Lower(name, source, shadeWith is not null, out HostList[] filled, out GraphGroup[] groups, out StackBuild? build);
+        build?.Filled = filled;
         if (shadeWith is not null)
         {
             if (build is not null)

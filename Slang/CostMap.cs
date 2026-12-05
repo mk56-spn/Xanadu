@@ -37,7 +37,7 @@ public static partial class CostMap
             // On the brace's line, so no line moves.
             edits.Add((body.Open, 0, $" {named}_began = cycleCount();"));
             edits.AddRange(painted);
-            heads.Add(PixelPaint.Line(code, body.Open - 1 - body.Head.Length + Named().Match(body.Head).Index));
+            heads.Add(PixelPaint.Line(code, body.Open - 1 - body.Head.Length + body.NameAt));
         }
 
         if (edits.Count == 0)
@@ -61,8 +61,4 @@ public static partial class CostMap
 
             """).Append(PixelPaint.Painters(named + "_paint", "true", shown)).ToString();
     }
-
-    /// <summary>A function's name, where its head names it.</summary>
-    [GeneratedRegex(@"(?<=[A-Za-z_]\w*\s+)[A-Za-z_]\w*(?=\s*\()")]
-    private static partial Regex Named();
 }

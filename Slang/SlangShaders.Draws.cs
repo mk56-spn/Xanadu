@@ -41,7 +41,7 @@ public sealed record CompiledDraw(CompiledShader Vertex, CompiledShader Fragment
     /// <summary>Marked <c>[OrderDepth]</c>: its deform's depth is its z in the slice, 0..1, kept exactly.</summary>
     public bool OrderDepth { get; init; }
 
-    /// <summary>Marked <c>[CoversBox]</c>: the host hands it the item's box as its quad, so it covers the box's pixels.</summary>
+    /// <summary>Covers the box (<c>present</c>'s): the host hands it the item's box as its quad, so it covers the box's pixels.</summary>
     public bool CoversBox { get; init; }
 
     /// <summary>

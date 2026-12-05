@@ -426,7 +426,7 @@ library modules. Full test and visual runs.
 
 11.1 What is left of `Slang/` that isn't Xanadu's (the Slang back end, the cache, reflection) moves into `XSlang/`;
      the editor smarts move with it or to `HostCore`, by whether they know the IDE.
-11.2 The plan becomes a file: `XSlang` writes SPIR-V plus the plan; `Rendering` reads that file. This is README §10's
+11.2 The plan becomes a file: `XSlang` writes SPIR-V plus the plan; `Rendering` reads that file. This is README §7's
      portability, and it is where the CPU-side work (README §6) can start.
 
 ---
@@ -676,6 +676,29 @@ are the history of what each construct was first built for; the constructs stay.
 - [ ] 9.2 gap: the COST and VALUE maps paint draw fragments and plain functions taking `ItemInput`, not an XSlang
       pixel system's body (`trace_wave`, batch B's steps show no map).
 - [ ] Deletes once no `.slang` stack uses them: `ColourUniforms`, `DeformGrid`, the `[Default]` handling.
+
+### Phase 10, done (2026-12-05)
+
+- [x] 10.1 The old attribute path is gone: `BuildDeclarations`, `ImageDeclarations`, `BuildSystems` + `RowSugar`
+      (`[Rows]` systems), `BuildEach`, `BuildMeshEach`, `FixtureDraws`, `WorldGroups`, and `graph()` reading. Stacks
+      are `.xs` only (`ShaderStack`, the history folder, the templates; the `graph` template went). `attributes.slang`
+      keeps only what is still read (`[Default]`, `[Fit]`, `[Options]`, `[Colour]`, `[Global]`, `[Grid]`,
+      `[Translucent]`, `[Target]`, `[Asset]`). The prototype (`HostCore/Tools/ShaderEditing/XSlang/`, its
+      `SessionSystem` hook, `IEditorPreview.UseKeys`, `CanvasPipelines.Device`) went with it, overdue since phase 2.
+      `StackLowering` stays as the chain of the IDE's instruments (debug prints, ranges, probes, shape sites, watches,
+      gridded deforms, host literals, fixtures) in front of `XsStack.Lower`: they are features, not the old syntax.
+- [x] 10.2 Docs: `render-graph.md` describes the runner in XSlang terms and points to grammar.md for spellings (the
+      `Systems over rows` and `Each` sections went; Lab references dropped); `host.md`'s live mentions;
+      `gpu-ecs-plan.md` gets a syntax note at its top; the README's earlier draft is gone, §2–5 point at grammar.md
+      and its portability section is §7. grammar.md's middle column is now "Old attribute DSL (deleted)".
+- [x] 10.3 Tests of removed lowerings deleted or rewritten as XSlang (`PickedPassTests`, `IndirectComputeTests`,
+      `SizedDrawTargetTests` and others ported); the shipped-templates test expects the XSlang templates.
+- [x] 10.4 No line-cap warnings.
+- Runner features with no XSlang front end now: GPU-picked pixel systems and draws, and picked systems with
+  arguments; a stack's own world group (only the library's are named); `[Asset]` (bindless). The 9.2 gap stands:
+  COST and VALUE don't paint an XSlang pixel system's body.
+- Check: all four suites green, visual tests green; editor, song select, animator and the IDE (`Learn/tour_bends`)
+  shot and drawn as before.
 
 ### Batch B's back end (built 2026-12-05)
 

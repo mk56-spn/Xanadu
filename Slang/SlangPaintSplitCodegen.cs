@@ -6,9 +6,9 @@ using System.Text.RegularExpressions;
 namespace Xanadu.Slang;
 
 /// <summary>
-/// Emits idiomatic Xanadu Slang render-graph code from a <see cref="PaintSplitPlan"/>: tight
-/// <c>[Draw(..., blend: mix|add|mul)]</c> bounding meshes drawn directly onto <c>frame</c> (or into an
-/// <c>Image&lt;float4&gt;</c> plus a composite draw when post-processing follows).
+/// Emits a stack's XSlang from a <see cref="PaintSplitPlan"/>: tight bounding meshes drawn straight onto <c>frame</c>
+/// with <c>blend mix|add|mul</c> (or into an <c>image float4</c> plus a composite draw when post-processing follows),
+/// as <see cref="SplitDraws"/>.
 /// </summary>
 internal static partial class SlangPaintSplitCodegen
 {
@@ -40,7 +40,7 @@ internal static partial class SlangPaintSplitCodegen
         var sb = new StringBuilder();
         if (canvasMap is not null)
         {
-            sb.AppendLine($"Image<float4> {canvasMap};");
+            sb.AppendLine($"image float4 {canvasMap};");
             sb.AppendLine();
         }
 
@@ -72,13 +72,13 @@ internal static partial class SlangPaintSplitCodegen
             sb.AppendLine();
         }
 
-        var drawNames = new List<string>();
+        string target = canvasMap ?? "frame";
+        var draws = new List<SplitDraws.Draw>();
         if (plan.HasBackdrop)
         {
             string bgDraw = Pick("backdrop");
             string bgLook = Pick("backdropLook");
-            drawNames.Add(bgDraw);
-            sb.AppendLine($"[Draw(shade: {bgLook})]");
+            draws.Add(new(Pick("backdropDraw"), bgDraw, bgLook, target));
             sb.AppendLine($"ItemVertex {bgDraw}(ItemVertex v) => v;");
             sb.AppendLine();
             sb.AppendLine($"float4 {bgLook}(ItemInput {inputParam})");
@@ -96,9 +96,8 @@ internal static partial class SlangPaintSplitCodegen
         {
             string drawFn = Pick(layer.Name + "Mesh");
             string lookFn = Pick(layer.Name + "Look");
-            drawNames.Add(drawFn);
+            draws.Add(new(Pick(layer.Name + "Draw"), drawFn, lookFn, target, layer.BlendMode));
 
-            sb.AppendLine($"[Draw(shade: {lookFn}, blend: {layer.BlendMode})]");
             if (layer.Bound is FullQuadBound)
             {
                 sb.AppendLine($"ItemVertex {drawFn}(ItemVertex v) => v;");
@@ -129,12 +128,11 @@ internal static partial class SlangPaintSplitCodegen
             sb.AppendLine();
         }
 
-        string? compDraw = null;
         if (plan.NeedsComposite && canvasMap is not null)
         {
-            compDraw = Pick("composite");
+            string compDraw = Pick("composite");
             string compLook = Pick("compositeLook");
-            sb.AppendLine($"[Draw(shade: {compLook})]");
+            draws.Add(new(Pick("compositeDraw"), compDraw, compLook, "frame", Reads: canvasMap));
             sb.AppendLine($"ItemVertex {compDraw}(ItemVertex v) => v;");
             sb.AppendLine();
             sb.AppendLine($"float4 {compLook}(ItemInput {inputParam})");
@@ -146,22 +144,15 @@ internal static partial class SlangPaintSplitCodegen
                 roots.UnionWith(st.Identifiers);
             roots.Remove(plan.ColourVar);
             EmitSlice(sb, plan, roots, plan.AllStatements.Count, toVertex: false, exclude: [.. plan.CompositeStatements.Select(s => s.Index)]);
-            sb.AppendLine($"    colour {plan.ColourVar} = {canvasMap}[group.pixel];");
+            sb.AppendLine($"    colour {plan.ColourVar} = {canvasMap}[uint2({inputParam}.uv * {canvasMap}.size)];");
             foreach (SplitStatement st in plan.CompositeStatements)
                 sb.AppendLine($"    {st.Text}");
             sb.AppendLine("}");
             sb.AppendLine();
         }
 
-        string target = canvasMap ?? "frame";
-        sb.AppendLine("void graph()");
-        sb.AppendLine("{");
-        foreach (string draw in drawNames)
-            sb.AppendLine($"    {draw}({target});");
-        if (compDraw is not null)
-            sb.AppendLine($"    {compDraw}(frame);");
-        sb.Append('}');
-        return sb.ToString();
+        SplitDraws.Emit(sb, draws);
+        return sb.ToString().TrimEnd();
     }
 
     private static void EmitSlice(StringBuilder sb, PaintSplitPlan plan, HashSet<string> roots, int beforeIndex,

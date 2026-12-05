@@ -54,6 +54,6 @@ public sealed class ArrowTests
                 return colour(1, 1, 1, Circle(r.across / 2).filled());
             }
             """;
-        Assert.That(() => SlangShaders.CompileEffectBody("arrows", ShaderStack.Compose("arrows", [new StackFile("shade.slang", shade)])), Throws.Nothing);
+        Assert.That(() => SlangShaders.CompileEffectBody("arrows", ShaderStack.Compose("arrows", [new StackFile("shade.xs", shade)])), Throws.Nothing);
     }
 }

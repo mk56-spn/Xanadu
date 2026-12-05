@@ -30,7 +30,7 @@ internal static class ImagePacking
     /// Unchanged when no draw packs.
     /// </summary>
     public static (List<BuildImage> Images, List<BuildStep> Schedule, List<BuildPass> Passes, List<ImagePack> Packs) Apply(
-        string code, List<BuildImage> images, List<BuildPass> passes, List<BuildStep> schedule, (int Start, int End) graph)
+        string code, List<BuildImage> images, List<BuildPass> passes, List<BuildStep> schedule)
     {
         // Each image packed: the pack it is in (by place in `packs`), and its channels there.
         var packedAt = new Dictionary<int, (int Pack, int Channel, int Channels)>();
@@ -58,7 +58,7 @@ internal static class ImagePacking
                     foreach (var member in members)
                         if (packedAt.ContainsKey(member.Image))
                             throw new BuildProblem(draw.Index, $"{images[member.Image].Name} is already packed with other images by another draw.");
-                    Check(code, images, members, passes, graph, draw.Index);
+                    Check(code, images, members, passes, draw.Index);
                     pack = packs.Count;
                     packs.Add((drawn.Outputs[outputs[0]].Texel.Kind, members));
                     foreach (var member in members)
@@ -125,8 +125,7 @@ internal static class ImagePacking
     /// Whether packing <paramref name="members"/> keeps the graph doing what it says: one size and life, no history on
     /// either side, and every use of each in the code a subscript or <c>GetDimensions</c>, which the packed struct has.
     /// </summary>
-    private static void Check(string code, List<BuildImage> images, List<(int Image, int Channel, int Channels)> members, List<BuildPass> passes,
-        (int Start, int End) graph, int at)
+    private static void Check(string code, List<BuildImage> images, List<(int Image, int Channel, int Channels)> members, List<BuildPass> passes, int at)
     {
         BuildImage first = images[members[0].Image];
         foreach (var member in members)
@@ -139,7 +138,7 @@ internal static class ImagePacking
             foreach (Match use in Regex.Matches(code, $@"\b{Regex.Escape(image.Name)}\b"))
             {
                 int i = use.Index;
-                if ((i >= image.Start && i < image.End) || (i >= graph.Start && i < graph.End)
+                if ((i >= image.Start && i < image.End)
                     || passes.Any(pass => pass.Library is null && i >= pass.Start && i < pass.End))
                     continue;
                 // A member access (s.a) or a declaration of something else by that name (float a;) isn't a use.

@@ -113,7 +113,7 @@ internal static class XsMeshDraws
         try
         {
             (long corners, long triangles) = meshlet.Shape is { } shape
-                ? BuildMeshEach.ShapeSizes(shape, file.Text, constants, start)
+                ? MeshShapes.Sizes(shape, file.Text, constants, start)
                 : (Whole(meshlet.Corners!), Whole(meshlet.Triangles!));
             if (corners < 1 || triangles < 1 || corners > BuildPasses.MostMeshParts || triangles > BuildPasses.MostMeshParts)
                 throw new XsError(file.Label, system.Line, $"a meshlet makes 1 to {BuildPasses.MostMeshParts} corners and triangles, not {corners} and {triangles}");

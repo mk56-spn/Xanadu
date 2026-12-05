@@ -11,12 +11,12 @@ public sealed class WatchNodeTests
     public void UseTheLibrary() => ShippedLibrary.UseForCompiling();
 
     private static CompiledShader Compile(string source) =>
-        SlangShaders.CompileEffectBody("watch", ShaderStack.Compose("watch", [new StackFile("graph.slang", source)]));
+        SlangShaders.CompileEffectBody("watch", ShaderStack.Compose("watch", [new StackFile("graph.xs", source)]));
 
     [Test]
     public void UnwatchedSourceIsUnchanged()
     {
-        const string source = "[Size(8)] List<float> xs;\n[Pass(over: 8)] void fill(uint i) { xs[i] = float(i); }\nvoid graph() { fill(); }\n";
+        const string source = "list float xs[8];\nsystem fill each i < 8 writes xs { xs[i] = float(i); }\n";
         Assert.That(WatchNodes.Lower(source), Is.EqualTo(source));
     }
 
@@ -25,9 +25,8 @@ public sealed class WatchNodeTests
     {
         const string source = """
             struct Dot { float2 pos; float age; uint alive; uint pad; };
-            [Size(16)] List<Dot> dots;
-            [Pass(over: 16)] void fill(uint i) { dots[i].pos = float2(i, i * 2); dots[i].age = 1.0; dots[i].alive = 1u; }
-            void graph() { fill(); }
+            list Dot dots[16];
+            system fill each i < 16 writes dots { dots[i].pos = float2(i, i * 2); dots[i].age = 1.0; dots[i].alive = 1u; }
             """;
         CompiledShader compiled = Compile(WatchNodes.Ask(source, ["dots"], null));
         StackBuild build = compiled.Build!.Shape;
@@ -53,16 +52,14 @@ public sealed class WatchNodeTests
     {
         const string source = """
             struct Book { uint frame; uint count[2]; float owed; };
-            Stored<Book> book;
-            [Pass(1, over: 1)] void step(uint i) { book.frame += 1; }
-            void graph() { step(); }
+            resource Book book;
+            system step once writes book { book.frame += 1; }
             """;
         CompiledShader compiled = Compile(WatchNodes.Ask(source, ["book"], null));
         StackBuild build = compiled.Build!.Shape;
 
         BuildBuffer reported = build.Buffers.Single(b => b.Name == WatchNodes.OutPrefix + "book");
-        Assert.That(reported.Reported, Is.True);
-        Assert.That(reported.Stored, Is.True);
+        Assert.That((reported.Reported, reported.Count), Is.EqualTo((true, 1L)));
 
         Assert.That(compiled.BufferLayouts.TryGetValue("book", out BufferLayout? layout), Is.True);
         Assert.That(layout!.Fields.Select(f => f.Name), Is.EqualTo((string[])["frame", "count[0]", "count[1]", "owed"]));

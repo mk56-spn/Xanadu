@@ -18,12 +18,6 @@ public sealed partial class StackBuild
     private sealed record Scope(StackLibrary? Library, IReadOnlyDictionary<string, int>? Lent, int Depth, int Site = -1,
         IReadOnlyDictionary<string, BuildBundle>? Blocks = null, IReadOnlyDictionary<string, int>? Passes = null);
 
-    private List<BuildStep> ReadSchedule()
-    {
-        int open = _code.IndexOf('{', _schedule.Start);
-        return Steps(_code, open + 1, _schedule.End - 1, new Scope(null, null, 0));
-    }
-
     private List<BuildStep> Steps(string code, int start, int end, Scope scope)
     {
         var tokens = new BuildTokens(code[start..end], start);
@@ -369,7 +363,6 @@ public sealed partial class StackBuild
             (targets, depth, _) = ReadDrawTargets(tokens, picked[0], first);
         else
             tokens.Expect(";");
-        _picked.Add([.. picked]);
         return new BuildPicked(first.Index, Buffers.ToList().FindIndex(buffer => buffer.Bundle == block.Name), [.. picked], targets, depth);
     }
 
@@ -384,8 +377,17 @@ public sealed partial class StackBuild
             throw new BuildProblem(at, $"{block}.run's draws must write the same output types.");
     }
 
-    private readonly List<int[]> _picked = [];
-    public IReadOnlyList<int[]> PickedSets => _picked;
+    /// <summary>The passes of every picked step, however deep in loops, branches and inlined schedules: each set shares one binding layout.</summary>
+    public IReadOnlyList<int[]> PickedSets => [.. PickedIn(Schedule)];
+
+    private static IEnumerable<int[]> PickedIn(IEnumerable<BuildStep> steps) => steps.SelectMany(step => step switch
+    {
+        BuildPicked picked => [picked.Passes],
+        BuildLoop loop => PickedIn(loop.Body),
+        BuildBranch branch => PickedIn(branch.Yes).Concat(PickedIn(branch.No)),
+        BuildInline inline => PickedIn(inline.Body),
+        _ => [],
+    });
     private CallSight Sight(Scope scope) => new(Buffers,
         name => scope.Lent is { } lent ? lent.GetValueOrDefault(name, -1) : Buffers.ToList().FindIndex(declared => declared.Name == name),
         name => BlockNamed(scope, name),

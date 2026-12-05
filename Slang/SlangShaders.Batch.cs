@@ -151,7 +151,7 @@ public static partial class SlangShaders
                 throw new InvalidOperationException($"{name}: a pass touches {usedImages.Length} images; SDL_GPU binds {MaxStageBuffers} a pass.");
             (int[] used, GraphAccess[] seen) = SpirvListAccess.Scan(shader.Spirv, 2, buffers);
             if (SpirvScan.Binds(shader.Spirv, 2, 2))
-                throw new InvalidOperationException($"{Where(name, source, pass.Start)}: error: a [Pass] can't read the canvas (sampleDepth): it runs once for the material; a [Pixels] pass can.");
+                throw new InvalidOperationException($"{Where(name, source, pass.Start)}: error: a compute system can't read the canvas (sampleDepth): it runs once for the material; a pixel system can.");
 
             shader = SpirvBindings.ComputeStage(shader, build, Globals.Count, usedImages, [], -1);
             bool reached = Reaches(used, shader.Spirv, 2);
@@ -162,7 +162,7 @@ public static partial class SlangShaders
             foreach (int image in usedImages)
                 if (!build.Images[image].Size.Fixed && !build.Images[image].Screen)
                     throw new InvalidOperationException(
-                        $"{Where(name, source, pass.Start)}: error: {pass.Name} runs once for the material, and {build.Images[image].Name} is sized by each item's box; give it a fixed size ([Size(w, h)]) to make it the material's, or touch it from a [Pixels] pass or a [Draw].");
+                        $"{Where(name, source, pass.Start)}: error: {pass.Name} runs once for the material, and {build.Images[image].Name} is sized by each item's box; give it a fixed size (image T name[w, h]) to make it the material's, or touch it from a pixel system or a draw.");
 
             output[p] = new CompiledPass(Named(build, p),
                 new CompiledShader(shader.Spirv, shader.Samplers, shader.UniformBuffers, shader.Params, shader.ParamsSize,

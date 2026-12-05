@@ -21,15 +21,6 @@ float4 shade(Canvas canvas)
     $END$
 }
 
-@template graph entry
-header: void graph()
-doc: The stack's render graph: calls its [Pass], [Pixels] and [Draw] functions in order each frame; present(image) and name(frame) put things on the frame. It runs on the CPU, and may loop and branch on constants and values.
----
-void graph()
-{
-    $END$
-}
-
 @template deform entry
 header: ItemVertex deform(ItemVertex v)
 doc: The effect's own vertex stage: runs once per corner before it lands. Move v.position (target pixels) to move the shape; uv, colour and local go on to shade as left. Sees time, beat, the play state and the values; can't read textures.

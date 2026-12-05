@@ -1,5 +1,5 @@
 // xanadu.attributes: the marks written on a stack's uniforms and functions ([Default], [Fit],
-// [Options], [Colour], [Global], [Grid], [Translucent], [CoversBox]). The compiler reads what they say;
+// [Options], [Colour], [Global], [Grid], [Translucent], [Target], [Asset]). The compiler reads what they say;
 // these declarations let Slang accept them and the editor hint them. xanadu.stage re-exports it.
 module attributes;
 
@@ -67,8 +67,8 @@ public struct GridAttribute
     int rows;
 };
 
-/// Put on `deform`: its triangles test the depth but never write it (a graph's draw does this when
-/// it has a blend:), so see-through ones
+/// Put on `deform`: its triangles test the depth but never write it (a draw system does this when
+/// it merges with a blend), so see-through ones
 /// (glows, sparks) blend over each other instead of cutting holes in what lies behind.
 /// They still hide behind what is nearer (a trace's surface, the effect's opaque triangles).
 ///
@@ -78,18 +78,7 @@ public struct TranslucentAttribute
 {
 };
 
-/// Put before a graph's [Draw]: its grid covers the item's box on the target (the upright
-/// rectangle round it, where its images sit) instead of its quad, so a turned item's images
-/// show whole. Its deform and shade then see the box as the item: `canvas.size` is the box's.
-/// What `present(colour, depth)` is lowered to.
-///
-///     [CoversBox] [Draw(shade: look)] ItemVertex shown(ItemVertex v) => v;
-[__AttributeUsage(_AttributeTargets.Function)]
-public struct CoversBoxAttribute
-{
-};
-
-/// Put on `shade` or `graph`: declares the stack's target pixel size (`width` × `height`, or one
+/// Put on `shade`: declares the stack's target pixel size (`width` × `height`, or one
 /// number for a square). The Shader IDE previews the stack at that exact resolution and aspect
 /// ratio (fitted inside the preview box), and offscreen hosts adopt the declared size.
 ///

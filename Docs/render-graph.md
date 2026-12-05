@@ -22,32 +22,31 @@ Shaders don't constrain the design: one is moved onto the graph wherever the gra
 
 ## Stacks and files
 
-A stack is the `.slang` files in its folder, named freely (`StackFile`), composed into one body
-(`ShaderStack.Compose`). What a file does is the entries it declares (`StackRole`: `Graph`, `Deform`, `Shade`), each at
-most once per stack; declarations may sit in any file. The shader tool lists the files (in its explorer) and shows the graph
-on its GRAPH board.
+A stack is the `.xs` files in its folder, named freely (`StackFile`), composed into one body
+(`ShaderStack.Compose`). They are XSlang (`Docs/xslang/grammar.md` has every construct and what it lowers to;
+`Docs/xslang/README.md` why). Plain Slang modules live only in the library (`Assets/Shaders/Library`). The shader tool
+lists the files (in its explorer) and shows the plan on its GRAPH board.
 
-- **With `void graph()`** (also accepted as `build()`): the stack is described by its graph alone. It draws only what
-  the graph draws.
-- **Without one:** `shade` (and maybe `deform`) is one draw of the item's quad onto the frame. That is the only sugar
-  left; pools, updates and traces are written as passes and draws.
+- **With systems or declarations** (`system`, `image`, `list`, `present(…);`, …): the stack is what its systems do,
+  ordered by what they read and write. It draws only what its draws merge into the frame and what it presents.
+- **With only `shade`** (and maybe `deform`): one draw of the item's quad onto the frame, the stage contract's short
+  form.
 
 Any stack under `Assets/Shaders/` but the library can be named by a node and is compiled on first draw
-(`CommonShaders.IsKnown`). `Lab/` is the experiments folder; the shader tool gives its cards a still
-(`SlangShaders.IsLabOnly`).
+(`CommonShaders.IsKnown`).
 
 ## The canvas is a resource
 
-`graph()` names the canvas through three built-in resources:
+A stack names the canvas through three built-in resources:
 
 | Name | What | Who may touch it |
 |---|---|---|
-| `frame` | the job's target as drawn so far, at the item's place in tree order | draws called as `name(frame);` write it |
+| `frame` | the job's target as drawn so far, at the item's place in tree order | draws that `merge … into frame` write it |
 | `screen` | a copy of `frame` up to this item (`sampleScreen`) | anyone reads it; it costs a screen copy, shared per pass |
 | `depth` | the canvas depth up to this item (`sampleDepth`) | anyone reads it |
 
 An **exit** is a draw onto `frame`. It runs inside the job's render pass, in plan order with the item's other exits,
-depth-tested in the item's slice of the canvas depth and blended as the material (or the draw's own `blend:`) says.
+depth-tested in the item's slice of the canvas depth and blended as the material (or the draw's own blend) says.
 
 ## Where nodes run: prelude, mid-frame, exit
 
@@ -56,10 +55,10 @@ SDL_GPU can't run compute or begin another render pass inside a render pass, so 
 - **Prelude:** everything that doesn't read `frame`, `screen` or `depth`: compute, draws into the graph's own images.
   Runs before the job's render pass.
 - **Exit:** the draws onto `frame`, in tree order inside the pass.
-- **Mid-frame:** a `[Pixels]` pass that reads the canvas so far (`sampleDepth`, `sampleScreen`), and every item node
+- **Mid-frame:** a pixel system that reads the canvas so far (`sampleDepth`, `sampleScreen`), and every item node
   after it in the plan. The pass is ended, the screen copied first if one reads it, the nodes run, and the pass starts
   again. Allowed; the board marks it `breaks pass` in red as a cost. Over an item the size of the screen this is a
-  full-screen post pass (`Lab/post`).
+  full-screen post pass.
 
 Prelude nodes are not batched across graphs: SDL_GPU binds a compute pass's read-write resources by slot when the pass
 begins, and nodes of different items or graphs never share them. Caches and per-material passes cut prelude cost
@@ -69,32 +68,32 @@ instead.
 
 `GraphNode.Scope` follows the node's kind:
 
-- **Per material:** `[Pass]` nodes run once a frame for the material, however many items show it, on the material's
+- **Per material:** systems over numbers (`once`, `each i < n`) run once a frame for the material, however many items show it, on the material's
   lists and images.
-- **Per item:** `[Pixels]` passes, draws and exits run once per item showing the material, on that item's images.
+- **Per item:** pixel systems, draws and exits run once per item showing the material, on that item's images.
 
-So two items on one material each work their own box and share one set of lists (`Lab/scene_room`).
+So two items on one material each work their own box and share one set of lists.
 
 ## Declarations
 
-Declarations say what a thing is, not its GPU type (reader: `Slang/BuildDeclarations.cs`; library side:
-`xanadu.store`). Lists are reached by pointer through the device layer (`Slang/ListReach.cs`): no stage binds them.
+Declarations say what a thing is, not its GPU type: `list`, `image`, `resource`, `inbox`, `outbox`, `block`,
+`texture`, with attributes for how it is kept and sized (grammar.md §2 has the table; reader `XSlang/Parser.cs`,
+lowering `Slang/XsBuild.cs`). Lists are reached by pointer through the device layer (`Slang/ListReach.cs`): no stage
+binds them.
 
-| Declaration | What |
-|---|---|
-| `[Size(n)] List<T> name;` | `n` elements of any struct, zeroed when made, kept from frame to frame |
-| `List<T> name;` | a list the host sizes at run time (see Host lists) |
-| `Stored<T> name;` | one `T`, zero when made, used by its plain name (`book.frame += 1`); a list of one underneath. A `Stored<uint>` counts from many threads (`InterlockedAdd(name, 1)`) and can be what `copies:` draws by |
-| `[History(list)] List<T> name;` | the list's last frame: swapped with it once a frame before the first node, not cleared |
-| `Image<T> name;` | a storage image, the item's box by default |
-| a library block | `[Size(640, 360)] Field field;`, `[Size(n)] Slots free;` (free places), `[Size(n)] Gathered<T> alive;` (a list threads add to, with its count) (see Blocks) |
+- A **list** is `n` rows of any struct, zeroed when made, kept from frame to frame; `list T name[];` is sized by the
+  host each frame (see Host lists). A **resource** is one row, used by its plain name (`book.frame += 1`); a uint one
+  counts from many threads (`InterlockedAdd(name, 1)`).
+- An **image** is a storage image, the item's box by default.
+- A **block** is library storage with its own lists and passes (see Blocks).
+- **Inboxes** are rows the host hands in, **outboxes** rows the host reads back (see Probes and reports).
 
-Atomics on uint lists are free functions: `add(list, at, by)`, `take`, `keepLarger`, `keepSmaller`. A `Stored<T>`'s uint
+Atomics on uint lists are free functions: `add(list, at, by)`, `take`, `keepLarger`, `keepSmaller`. A resource's uint
 fields take `InterlockedAdd` and friends.
 
-Attributes on lists and stored values: `[Cached]`, `[Host]`, `[Shared]`, `[Reported]`; `globallycoherent` before
-`List`. On images: `[Kept]`, `[Cached]`, `[History(image)]` or `[Shared]`; `[Scale(s)]` or `[Size(w, h)]`;
-`[Clear(value)]`; `[Precise]` or `[Compact]`. `[View] Image<float4> name;` takes nothing else.
+Attributes on lists and resources: `[Cached]`, `[Host]`, `[Shared]`, `[History(list)]`; `globallycoherent` before
+`list`. On images: `[Kept]`, `[Cached]`, `[History(image)]` or `[Shared]`; `[Scale(s)]` or a fixed size
+(`image T name[w, h];`); `[Clear(value)]`; `[Precise]` or `[Compact]`. `[View]` takes nothing else.
 
 ### Image formats
 
@@ -110,15 +109,14 @@ The format follows what the image holds (`Slang/Texels.cs` is the one table):
 
 ### Image sizes and addressing
 
-- **Default:** the item's box. `[Scale(s)]` is the box times `s`, rounded up (`0 < s <= 4`). `[Size(w, h)]` is fixed.
+- **Default:** the item's box. `[Scale(s)]` is the box times `s`, rounded up (`0 < s <= 4`). `image T name[w, h];` is fixed.
   `ImageSize` (`Slang/BuildImage.cs`) turns a declaration and a box into texels. A history takes its source's size.
-- **Per-material images:** an image a `[Pass]` touches is the material's, one for every item, and so are its history
-  or source (`CompiledBuild.MaterialImages`). It must be fixed-size, since a `[Pass]` has no box. Item nodes read it;
+- **Per-material images:** an image a system over numbers touches is the material's, one for every item, and so are
+  its history or source (`CompiledBuild.MaterialImages`). It must be fixed-size, since such a system has no box. Item nodes read it;
   an item node writing it writes for every item.
 - **Addressing:** `group.pixel` is the texel in the item's images, from the box's top left; `i.pixel` and the
   canvas's coordinates stay on the target. `[Shared]` and `[View]` images are read at `i.pixel`.
-- **Clears:** `[Clear(value)]` on the declaration; the runner clears at first use. There is no `clear()` in the
-  schedule. Lists have no `[Clear]`.
+- **Clears:** `[Clear(value)]` on the declaration; the runner clears at first use. Lists have no `[Clear]`.
 
 ### Lifetimes
 
@@ -131,7 +129,7 @@ The format follows what the image holds (`Slang/Texels.cs` is the one table):
   entity for a material image (`Rendering/Kept/HeldImages.cs`); made again for a new compile or a new rounded size.
   A `[Kept]` image takes no history.
 - **`[History(source)]`:** what `source` held at the end of last frame. The two swap textures each frame and the source
-  is cleared; nothing is copied. Format and clear come from the source (`Lab/trails`).
+  is cleared; nothing is copied. Format and clear come from the source.
 - **`[Cached]`:** held like `[Kept]`, filled only when stale (see Caches).
 
 ### Shared and view resources
@@ -139,27 +137,27 @@ The format follows what the image holds (`Slang/Texels.cs` is the one table):
 - **`[Shared]`** makes a list or image the frame's: every graph declaring one of that name and format (image) or
   element type (list) gets the same, whatever its material.
   - Images are the screen's size (`[Scale]` scales the screen, `[Size]` is fixed), taken from the pool and cleared at
-    first use in the frame (`ItemImages.FrameShared`). Any pass may touch one, a `[Pass]` too. A draw can't render into
-    one (its depth is the box's) and `over:` a screen-sized one is refused; `present` reads one at the pixel. A later
+    first use in the frame (`ItemImages.FrameShared`). Any system may touch one. A draw can't merge into
+    one (its depth is the box's); a pixel system over one writes the screen's pixel under the box's; `present` reads one at the pixel. A later
     declaration with another size or clear gets its own texture and says so under PROBLEMS.
   - Lists are kept across frames, as big as the biggest declaration: a bigger one remakes it and moves the holders
     over (`SharedGeneration`). They outlive the materials that declared them.
   - Neither kind may be `[Kept]`, `[Cached]`, `[Host]` or a history.
   - **Writers before readers:** `SharedUse` (Slang) lists each graph's shared writes and reads from the scanned code;
     `SharedOrder` runs the frame's preludes level by level, a material one level past the writers it reads, tree order
-    within a level and in a cycle. Exits run after every prelude, so they see every writer (`Lab/shared_look` with
-    `--beside=Lab/shared_paint`).
+    within a level and in a cycle. Exits run after every prelude, so they see every writer.
 - **`[View]`** is rgba8 (the canvas's format), the screen's size, read only. The game names it per material with
   `CanvasMaterial.SetView(name, root, transform)`: the subtree under `root`, placed by the tree above it, then by
   `transform`. A view nothing names is clear. `MaterialViews` collects a job per (material, name) into a held texture,
   views inside views first, each once a frame, before the other jobs; the viewing material's own items are left out
   (`Job.Viewer`). Its preludes run, the views draw, then everyone else's preludes, so any node may read a view
-  (`Lab/view_mirror` with `--beside=Lab/view_scene`).
+ .
 
 ### Host lists
 
-- `[Host] [Size(n)] List<T> name;` is filled by the host; past its size is cut off.
-- A `List<T>` with no `[Size]` (`[Host]` before it or nothing) is sized at run time (`BuildBuffer.HostSized`). The host
+- An `inbox T name[n];` (or `[Host] list T name[n];`, which the systems write too) is filled by the host; past its
+  size is cut off.
+- Without a size (`inbox T name;`, `[Host] list T name[];`) it is sized at run time (`BuildBuffer.HostSized`). The host
   side is `CanvasMaterial.Lists` (`UI/Systems/Canvas/HostLists.cs`): `Set` (whole data from the start), `Write` (a
   range, kept on the GPU between frames) and `Size` (a length; the buffer grows ×2, keeping what it held).
 - **Gotcha:** only `Size` grows a host-sized list. `Set` alone sends data that is cut to the current size.
@@ -167,136 +165,137 @@ The format follows what the image holds (`Slang/Texels.cs` is the one table):
 
 ## Nodes
 
-`NodeKind` is `Compute`, `Pixels`, `Draw` and `Shade`.
+`NodeKind` is `Compute`, `Pixels`, `Draw` and `Shade`. Every system lowers to one node (grammar.md §3, §4): its
+domain says which kind and how many threads or copies.
 
-### Passes
+### Compute and pixels
 
-- **`[Pass(threads, over: n)] void name(uint i, …)`** runs a thread for each `i` below `n`, `threads` a group (64 when
-  left out, 1 to 1024). `[Pass(threads, groups: g)]` runs `g` whole groups, every thread. `n` and `g` are worked out on
-  the CPU and may read uniforms.
-- **`[Pixels] void name(ItemInput i, Canvas canvas)`** runs a thread a pixel of the item's box in 8 × 8 tiles
-  (`[Pixels(w, h)]` for other tiles). `[Pixels(over: image)]` runs a thread a texel of that image instead: `group.pixel`
-  is the texel, `i.pixel` where its centre falls on the box (`Lab/sizes`).
-- **Arguments:** a call passes up to 16 numbers after `i` (`StackBuild.MaxArguments`), uints, floats or ints; a float
-  goes as its bits.
+- **`each i < n`** runs a thread for each `i` below `n` in groups of 64 (`in groups of k` for others, 1 to 1024);
+  `each i in g groups of k` runs `g` whole groups, every thread, `g` a list's first row when the GPU counts them (an
+  indirect dispatch). `once` is one thread. `n` and `g` are worked out on the CPU and may read uniforms.
+- **`each row k (inout T t) in list`** is a thread a row of a list, the row read in and written back.
+- **`each pixel px in image`** runs a thread a texel of the image, in 8 × 8 tiles: the box for a box-sized image,
+  the image itself for a scaled or fixed one. `px.at` is the texel, `px.value` that texel to read or write; the stage
+  library adds `px.canvas`, `px.uv`, `px.screenPixel` and the rest (grammar.md §3, the pixel row).
+- **Rounds:** a system that `repeat`s passes its round `r` as a call argument; a call carries up to 16 numbers
+  (`StackBuild.MaxArguments`), uints, floats or ints, a float as its bits.
 
 ### Draws
 
-`[Draw(across, down, shade: fn, blend: mode, copies: n)] ItemVertex name(ItemVertex v)`, with the shade
-`fn(ItemInput i)`. One cell when `across, down` are left out; up to 512 a side.
+A system whose body holds a `raster` is a draw (grammar.md §4): `raster 4 corners of corner as strip` or
+`raster grid(c, r) of corner` (up to 512 cells a side), then `each fragment ItemInput i { merge … into … ; }`.
 
-- **Targets:** `name(frame);` makes it an exit; `name(a, b, …);` draws into graph images, depth-tested against a
-  box-sized draw depth. A draw starts its depth test afresh when it writes different images from the draw before
-  (`ItemSet.DrawnInto`), so a shadow-map draw doesn't test against the camera's depth.
-- **Outputs come from the shade's return type** (`Slang/DrawOutput.cs`): a `float4` or `colour` is one target,
-  discarded where alpha is 0; a bare `float`, `float2` or `uint` is one image; a struct is one target per field, in
-  order. A field `float name : SV_Depth` writes the pixel's depth (pixels into the screen) into the slice rather than a
-  target. Onto the frame a draw writes one colour and maybe a depth.
-- **Packing past four:** SDL_GPU has four colour targets. A draw may return up to 16 outputs; `DrawLayout` keeps four or
+- **Targets:** `merge c into frame` makes it an exit; `merge a into albedo; merge m into mask;` draws into the
+  stack's images (the system `writes` them), depth-tested against a box-sized draw depth. A draw starts its depth test
+  afresh when it writes different images from the draw before (`ItemSet.DrawnInto`), so a shadow-map draw doesn't
+  test against the camera's depth. A draw merged into the frame runs after the presents.
+- **Outputs** (`Slang/DrawOutput.cs`): a `float4` or `colour` merged is one target, discarded where alpha is 0; a
+  bare `float`, `float2` or `uint` is one image. A depth merged into the frame (`present(shown, depth)`) writes the
+  pixel's depth (pixels into the screen) into the slice. Onto the frame a draw writes one colour and maybe a depth.
+- **Packing past four:** SDL_GPU has four colour targets. A draw may merge up to 16 outputs; `DrawLayout` keeps four or
   fewer a target each and past four packs narrow outputs of one kind into shared targets, first fit. `ImagePacking`
   turns the images one shared target holds into one texture (`a+b+c+d` on the board), read through a struct per member
-  (`name[pixel]`). It refuses where packing would change what the graph does: different sizes or lifetimes, a history
+  (`name[pixel]`). It refuses where packing would change what the stack does: different sizes or lifetimes, a history
   on either side, a member passed on whole, another draw writing part of a pack.
-- **Draw targets are box-sized:** naming a scaled, fixed or `[Shared]` image as a target is a compile error.
-- **Reads:** a draw reads graph images by name, as passes do (read-only storage textures; `group.pixel` is the texel
-  under the pixel). It can't read an image it draws into, and writes none.
-- **Blend:** `blend:` is `mix`, `add`, `sub`, `mul` or `premultiplied`: an exit's overrides the material's, an image
-  draw's blends instead of overwriting. With `premultiplied` one draw holds normal and additive pixels:
-  `float4(rgb * a, a * (1 - glow))`.
-- **Copies:** `copies: n` draws the grid `n` times, `copy` its number in both stages. `n` is a number, constant or
-  value, or a count the GPU writes (a uint list's first element, a `Gathered`, or a block's `[Copies]` part), drawn
-  indirectly from per-material args, so it never comes back to the CPU (`Lab/copies`). A mesh draw with `task:` takes
-  only a number: the task drops the rest.
-- **What the shade gets:** `i.depth` (the pixel's depth, pixels into the screen; 0 outside draws), `i.world` /
+- **Draw targets are box-sized or the same size:** images merged into by one draw share a size (scaled or fixed
+  ones too); different sizes are a compile error, and a `[Shared]` image can't be merged into.
+- **Reads:** a draw reads the stack's images by name, as systems do (read-only storage textures; `group.pixel` is the
+  texel under the pixel). It can't read an image it merges into.
+- **Blend:** `merge … with blend mode`, `mix`, `add`, `sub`, `mul` or `premultiplied`: an exit's overrides the
+  material's, an image draw's blends instead of overwriting. With `premultiplied` one draw holds normal and additive
+  pixels: `float4(rgb * a, a * (1 - glow))`.
+- **Copies:** the domain gives them: `each i < n`, `each row k … in list`, `each entity e … in query`, `each k given
+  by host`; `copy` is the copy's number in both stages. A count the GPU writes (a list's first row, a `Gathered`, a
+  block's `[Copies]` part) is drawn indirectly from per-material args, so it never comes back to the CPU.
+- **What the fragment gets:** `i.depth` (the pixel's depth, pixels into the screen; 0 outside draws), `i.world` /
   `i.normal` (from `ItemVertex`, a draw's own varyings), `i.rest` (the item's quad at rest, whatever uv the triangles
   carry), `frontFacing`.
-- **Marks:** `[CoversBox]` hands the draw the item's whole box as its quad, so a turned item's images show whole.
-  `[Opaque]` writes depth, no blend, never discards, so early depth stays on. A draw with a `blend:` tests depth and never
-  writes it (glows add over each other instead of cutting holes); one without writes it. `[Opaque]` takes no `blend:`. `[OrderDepth]` keeps the deform's `depth` as its exact z in the slice (the canvas uses it).
+- **Marks:** `[Opaque]` writes depth, no blend, never discards, so early depth stays on. A draw with a blend tests
+  depth and never writes it (glows add over each other instead of cutting holes); one without writes it. `[Opaque]`
+  takes no blend. `[OrderDepth]` keeps the corner's `depth` as its exact z in the slice (the canvas uses it).
 
 ### Mesh draws
 
-`[MeshDraw(corners, triangles, shade: fn, blend:, counts: fn | pool, task: fn, copies:)] MeshPart name(MeshPart m)`
-goes through the device layer's mesh shaders (`Docs/host.md` §6). Default 128 corners and triangles a workgroup (a
-pool page), up to 256. `counts:` gives a workgroup's own corners and triangles (`counts: pool` reads a pool page's).
-`task: fn` (`uint fn()`) adds a task stage: copies are weighed 32 to a task workgroup and each launches that many mesh
-workgroups, told apart by `launch` (0 drops the copy). `[OneSided]` drops triangles facing away. A corner placed
-with `m.seen(world, normal, eye)` (an `Eye`: a first-person camera, `xanadu.space`) goes to the GPU in clip space
-with w its distance ahead: triangles are cut at the near plane rather than folding behind the eye, and world point,
-normal and uv blend in perspective (`Games/arena`, a deferred shooter). Labs:
-`Lab/mesh_shader`, `Lab/task_shader`, `Lab/culled_meshes`, `Lab/lod_meshes`, `Lab/grass_field`.
+`each meshlet m (corners, triangles)` (or a shape type, `(mesh.Star<6>)`), `raster m`, then the fragment block
+(grammar.md §4, `Slang/XsMeshDraws.cs`) goes through the device layer's mesh shaders (`Docs/host.md` §6). Default 128
+corners and triangles a workgroup (a pool page), up to 256. `launch grid(w, h) cell c` launches a copy a cell,
+`launch row t in list` one a row (indirect when a block counts its rows on the GPU); `count f(c)` adds a task stage:
+copies are weighed 32 to a task workgroup and each launches that many mesh workgroups, told apart by `m.nth` (0 drops
+the copy). `[OneSided]` drops triangles facing away. A corner placed with `m.seen(world, normal, eye)` (an `Eye`: a
+first-person camera, `xanadu.space`) goes to the GPU in clip space with w its distance ahead: triangles are cut at the
+near plane rather than folding behind the eye, and world point, normal and uv blend in perspective.
 
 ### `present`
 
-`present(colour[, depth])` is sugar for a library draw (`Slang/PresentDraws.cs`, run first when compiling): each
-distinct call becomes a generated `[CoversBox] [Draw]` onto the frame (`present_shown_depth(frame);`). It stretches
-what it shows over the box: colour filtered, depth read nearest; a box-sized image reads texel for pixel.
+`present(colour[, depth]);` at the top level is a library system (`xanadu.stage`) made into a draw
+(`Slang/PresentDraws.cs`): each distinct call becomes a generated draw onto the frame covering the item's box. It
+stretches what it shows over the box: colour filtered, depth read nearest; a box-sized image reads texel for pixel.
+`present(x) when v;` presents only while `v` isn't 0.
 
 ### Reading images between texels
 
 - `filtered(image, at, size)` (xanadu.stage): a bilinear read of a storage image by hand.
-- `sampled(image, at, size)`: in a `[Pixels]` pass it goes through the GPU's filter (each float4 image gets a sampler
-  companion; `CompiledPass.Sampled`); anywhere else it is `filtered`. `sampled(glow)` hands out a `Sampled` a helper can
-  take (`image.at(texel, size)`), so a chain of steps shares its taps (`Lab/dual_kawase`). A pass can't read an image
-  through `sampled` and touch it as an image too. float4 images only; a packed image can't be sampled.
+- `sampled(image, at, size)`: in a pixel system or a draw it goes through the GPU's filter (each float4 image gets a
+  sampler companion; `CompiledPass.Sampled`); anywhere else it is `filtered`. `sampled(glow)` hands out a `Sampled` a
+  helper can take (`image.at(texel, size)`), so a chain of steps shares its taps (`Misc/dual_kawase`). A system can't
+  read an image through `sampled` and touch it as an image too. float4 images only; a packed image can't be sampled.
 
 ## Schedules
 
-`graph()` is calls, lets, `for` loops and `if`s over constants and uniforms, walked on the CPU; each call is a node, so
-a node sees everything the nodes before it wrote. At most 1,024 passes a frame (`StackBuild.MaxCalls`).
+There is no schedule to write: the compiler orders the systems from their `reads` and `writes`, a writer before its
+readers (grammar.md §3, "Order comes from data"; `Slang/XsOrder.cs`). `after` orders by hand; two writers with nothing
+ordering them is an error. Then the plan is walked on the CPU; each step is a node, so a node sees everything the
+nodes before it wrote. At most 1,024 passes a frame (`StackBuild.MaxCalls`).
 
-- **Flattening:** lowering notes whether the walk read any value (`GraphPlan.ReadsValues`). A schedule that read none
+- **Rounds and conditions:** `repeat r < n` runs a system n times in a row; `when v` runs it only while a value
+  (uniforms and constants) isn't 0, asked each round on a repeated system.
+- **Flattening:** lowering notes whether the walk read any value (`GraphPlan.ReadsValues`). A plan that read none
   is lowered once per compile and kept (`LoweredGraph`); one that reads values is lowered every frame.
-- **Problems:** a schedule its values make impossible keeps the reason on the plan (`GraphPlan.Problem`), shown by the
-  shader tool under PROBLEMS (`CanvasRenderer.GraphProblem`). Nothing is logged per frame.
-- **Library passes and schedules:** a library `[Pass]` is called by module name, lent the stack's lists and blocks; a
-  library `[Schedule]` is a body of pass calls spread into the caller's schedule, each pass its own node on the board
-  (`xanadu.sort`, `xanadu.bvh`). The library owns no list. A schedule takes numbers, lists, blocks and `pass` parameters,
-  the caller's own `[Pass]`es run where it names them: `[Schedule] void rebuild(Meshes pool, pass claim, pass make)`,
-  called `pool.rebuild(claim, make)` or `mesh.rebuild(pool, claim, make)`. A lent pass sizes itself from the stack's
-  names, as it would in `graph()`.
-- **Passes the GPU picks:** a `[Size(n)] Commands next;` block written by a pass (`next.set(k, pass, groups)`,
-  `next.use(count)`) and run with `next.run(a, b, …);` (up to 8 passes) executes as device-generated commands: the GPU
-  picks which pass and how big. The picked passes take no arguments, touch no image and read the same values. Loops on
-  the GPU are a fixed number of rounds, each deciding the next (`Lab/picked_passes`, `Lab/flood_rounds`,
-  `Slang/BuildPicked.cs`).
+- **Problems:** a plan its values make impossible keeps the reason (`GraphPlan.Problem`), shown by the shader tool
+  under PROBLEMS (`CanvasRenderer.GraphProblem`). Nothing is logged per frame.
+- **Library passes and schedules:** a block's library pass is used at the top level, `field.spread(fade, amount);`,
+  lent the block and the numbers written. A library `[Schedule]` is a body of pass calls spread into the plan, each
+  pass its own node on the board (`xanadu.sort`, `xanadu.bvh`), and may be lent a system of the stack:
+  `motif.rebuild(make);` runs `make` where the schedule calls it. The library owns no list.
+- **Systems the GPU picks:** a `block Commands next[1];` filled by a system (`next.set(k, pass, groups)`,
+  `next.use(count)`) launches the systems marked `launched by next` as device-generated commands: the GPU picks which
+  and how big. They take no `repeat` or `when`, touch no image and read the same values (`Slang/BuildPicked.cs`).
 
 ## Caches
 
 A node fills caches when every image it touches is `[Cached]`, every list it writes is `[Cached]`, and every list it
 reads is `[Cached]` or `[Host]` (`GraphNode.Fills`). It runs only when the cache is stale: just made (new compile, new
 rounded size, new item) or the material's stamp moved (its values and textures `Version`, and its host lists' version).
-A node reading a cache but writing anything else runs every frame: cache the surfaces, keep the lighting live
-(`Lab/cached`). A fill that reads `time` freezes at the frame it filled. The stamp is the whole material's, so a value
+A node reading a cache but writing anything else runs every frame: cache the surfaces, keep the lighting live.
+A fill that reads `time` freezes at the frame it filled. The stamp is the whole material's, so a value
 no fill reads still refills it.
 
 ## Blocks
 
 A **block** is a library struct marked `[Block(sizes…)]` that owns its lists, its passes and its functions, used by
-declaring it (`Slang/BuildBlocks.cs`). Its parts are `uint` sizes, then `[Size(n)] List<T>`, `[History(list)] List<T>`,
-`Stored<T>` and other blocks, sized from its own: `Slots(n) places;`, `[Copies] Gathered<uint>(n) alive;`.
+declaring it (`Slang/BuildBlocks.cs`). Its parts (library Slang, so in the library's own spelling) are `uint` sizes,
+then lists, histories, single rows and other blocks, sized from its own.
 
-```slang
-[Size(640, 360)] Field field;           // a stack declares one at its top level
-field.deposit(uv, 1);                   // its methods, from any pass or draw
-void graph() { …; field.spread(fade, amount); }   // its pass, run on this declaration
+```
+block Field field[640, 360];            // a stack declares one at its top level
+field.deposit(uv, 1);                   // its methods, from any system or draw
+field.spread(fade, amount);             // its pass, used at the top level on this declaration
 ```
 
 - A declaration lays the parts out as lists named by their path (`sparks_items`, `sparks_places_given`) with a property
   by its name that builds the struct, inner blocks first. A block
   reaches the stack through a read-only property, so blocks write with methods, not subscript setters.
-- A library pass takes blocks among its parameters, from any module: `[Pass(over: w * h)] void spread(uint i, Field f,
-  float fade, float amount)`. It is called on its first block, `field.spread(fade, amount)` (found in whichever module
-  ships it), or by its module, `field.spread(wind, fade, amount)`: one pass for each set of blocks lent. `over:` reads
-  any block argument's sizes as `w.n`, the first one's bare too (`n`). The board calls it `wind.spread`.
-- A generic pass takes its type from the declarations it is lent (`Gathered<Hit> hits;`); the generated entry hands
-  them over and Slang infers `T`. Only library passes are generic.
-- Generic over one type: `Gathered<Hit>`.
+- A library pass takes blocks among its parameters, from any module. It is used on its first block,
+  `field.spread(fade, amount);` (found in whichever module ships it): one pass for each set of blocks lent, ordered
+  like a system that writes the block (`field_spread` for an `after`). The board calls it `field.spread`.
+- A generic pass takes its type from the declarations it is lent (`block Gathered<Hit> hits[n];`); the generated entry
+  hands them over and Slang infers `T`. Only library passes are generic.
 - `[Shared]` on a declaration makes every list of the block the frame's, as a `[Shared]` list is: the world's store is
   one (see The world).
 - `[Cached]` on a declaration caches every list of the block, all the way down; a block holding a history anywhere
   changes every frame and refuses it.
-- `[Copies]` on one part is what `copies: name` draws by; on an inner block, that block's own `[Copies]` part.
+- `[Copies]` on one part is what a draw over the block counts its copies by; on an inner block, that block's own
+  `[Copies]` part.
 - Shipped: `Field` (`xanadu.field`), `Slots`, `Gathered<T>` and `Commands` (`xanadu.store`), `World`
   (`xanadu.world`), `Meshes` (`xanadu.mesh`).
 - Blocks own storage and passes behind a receiver, which is what the world replaces for things that live and die
@@ -305,21 +304,21 @@ void graph() { …; field.spread(fade, amount); }   // its pass, run on this dec
 ## The world
 
 One GPU world holds every entity of the running program, whichever stack made it (`xanadu.world`,
-`Slang/BuildWorld.cs`; plan and progress in `Docs/gpu-ecs-plan.md`). Entities live on the GPU and never come back to the
+`Slang/XsWorld.cs`; plan and progress in `Docs/gpu-ecs-plan.md`). Entities live on the GPU and never come back to the
 CPU. A stack adds components, tags and systems to it, never a store of its own:
 
-```slang
-[Component] struct Particle { float2 position; float2 velocity; float age; float life; };
-[Tag] struct Fountain {};
+```
+component Particle { float2 position; float2 velocity; float age; float life; };
+tag Fountain;
 
-[System(Sim, over: MOST)]                 // a system over threads: births
-void bear(uint i) { Entity e = world.spawn(); world.set(e, Particle(…)); world.tag<Fountain>(e); }
+system bear in Sim each i < births.due max MOST reads births   // a system over numbers: births
+{ Entity e = spawn Fountain; add Particle(…) to e; }
 
-[System(Sim)] [With(Fountain)]            // a system over entities: each live one holding all it names
-void step(Entity e, inout Particle p) { …; if (p.age > p.life) world.despawn(e); }
+system step in Sim each entity e (inout Particle p) with Fountain   // over each live entity holding all it names
+{ …; if (p.age > p.life) despawn e; }
 ```
 
-- **The store** is a `[Shared] [Size(65536)] World world;` the build declares in every stack that uses it: each place's
+- **The store** is a `[Shared] block World world[65536];` the build declares in every stack that uses it: each place's
   generation (odd while it lives), its free places (`Slots`), and the spawns and despawns waiting for the group's end.
   Shared lists live across frames and materials, so every stack sees the same world.
 - **Entities** are a place and a generation (`Entity`); a handle to a dead one reads as dead after its place is born
@@ -328,82 +327,39 @@ void step(Entity e, inout Particle p) { …; if (p.age > p.life) world.despawn(e
   column beside each: the generation it was set for, so a death drops every component at once. The build makes `T :
   IComponent` (or `ITag`) so the library's generic calls reach them.
 - **Systems** run in **groups**, in order: the library's `Init`, `Input`, `Sim`, `Geometry`, `Material`, `Screen`,
-  `Overlay` (`[Group]` structs in xanadu.world). A stack's own group says where it goes, `[Group(after: Sim)]` (at
-  the end of Sim's gap) or `[Group(before: Geometry)]`, or goes last saying neither (`Slang/WorldGroups.cs`). A system
-  names its group, `Sim` when it doesn't. Each group ends in the world's flush: spawns go live, despawns die, and the
+  `Overlay` (`[Group]` structs in xanadu.world). A world system names its group (`system move in Sim …`); one over
+  entities must. Each group ends in the world's flush: spawns go live, despawns die, and the
   live places and every query are listed again. Within a group a writer of a component runs before its readers; two
-  writers with nothing ordering them, or a loop, is an error. `graph()` never calls a group.
-- **Groups are the frame's, not a stack's.** The build puts a stack's groups at the head of its `graph()`, each ending
+  writers with nothing ordering them, or a loop, is an error. 
+- **Groups are the frame's, not a stack's.** The build puts a stack's groups at the head of its plan, each ending
   in `world.flush`, `world.flushed`, `world.gathered` and its query refill; `GraphGroup` carries each one's gap (the
   library group it follows). The host (`Rendering/Passes/WorldFrame.cs`) runs every stack's groups before any
   stack's own nodes: each library group once, with every stack's systems for it in prelude order, then one flush, then
   every stack's query refill; a stack's own group in its gap. A stack whose nodes don't start as the build put them
   runs alone, in its own order.
-- **A schedule system**, `[System(Collide)] void grow() { code(); sort.radix(…); }`, is calls run in its group, in
-  its place among the group's systems (bvh_sparks builds its tree this way).
-- **Queries** (`Slang/BuildQueries.cs`): `[With(T)] [Without(T)] Query<A, B> name;` becomes a `Gathered<Entity>` list of
-  the entities holding what it asks for. A draw runs over it with `copies: name`.
-- A system over entities is a pass over its own query (`over:` its list, sized on the GPU): the entities holding every
+- **Queries** (`Slang/BuildQueries.cs`): `query name = entity with A, B max n;` becomes a `Gathered<Entity>` list of
+  the entities holding what it asks for. A draw runs over it with `each entity e (in A a) in name`.
+- A system over entities is a pass over its own query (its list, sized on the GPU): the entities holding every
   component it takes and the tags it asks for, as the last group's end listed them. Systems asking the same share one
   list, and one asking what a declared query asks (at the world's size) runs over that. So a tag given or a component
-  taken mid-group counts from the next group, as spawns and despawns do. A system over threads (`over:` or `groups:`
-  after its group) is a plain pass placed in the group.
+  taken mid-group counts from the next group, as spawns and despawns do. A system over numbers (`each i < n` after its group) is
+  a plain pass placed in the group.
 - **A group's end** is the world's flush, run once for every stack: `world.flush` (over every place: spawns go live,
   despawns die), `world.flushed` (one thread) and `world.gathered` (over every place: the live ones listed). Then each
   stack with queries lists them again from the live list, `queriesCleared` and `queriesGathered`. A stack with queries
-  and no groups fills them first thing in `graph()`.
-- A stack with `[Rows]` (the canvas) keeps its own systems (below) this phase.
-- **Not yet:** freeing a closed stack's entities; a group anchored on another stack's group; groups merged across
+  and no groups fills them first thing in its plan.
+- **Not yet:** a stack's own group (only the library's are named); freeing a closed stack's entities; groups merged across
   the views' preludes and everyone else's (the host runs those apart); refilling only the queries a group could change.
-
-## Systems over rows
-
-A stack with `[Rows]` (the canvas) runs systems over its own rows, not the world's entities: its lists are rows of
-components, and it writes passes as ECS systems (`Slang/BuildSystems.cs`, lowered to plain
-passes before anything else reads them):
-
-```slang
-[System(downwards)]
-void place([Parent] World above, Local local, LaidBox box, Clips clipping, out World world) { … }
-```
-
-- A component is a type whose one list is its column; parameters are `in` (default), `out` or `inout`, and the graph
-  orders systems by those reads and writes.
-- `Row row` is the row; `[With(T)]` / `[Without(T)]` filter on tag columns.
-- `[System(downwards)]` with `[Parent] T above` runs a tree level at a time from the top; `[System(upwards)]` from the
-  deepest level up.
-- `Children children` is walked with `foreach (Row child in children)`; `child.Get<T>()`, `child.Set<T>(v)`,
-  `child.Has<T>()` (`Slang/RowSugar.cs`).
-- A walk is one dispatch: one workgroup loops the levels, a group barrier between them. A generated one first touches
-  its columns' rows with every thread, so the levels' reads hit the cache.
-- `parents` (`[System(upwards, parents)]`) runs only the rows with children, a thread a row.
-- The rows are declared once with `[Rows(over:, levels:, parent:, depth:, …)] bool rowAt(uint index, out Row row)`.
-
-## Each
-
-`[Each] void move(inout Spark s)` and `[Draw(each: sparks, …)] ItemVertex speck(Spark s, ItemVertex v)` are passes and
-draws written for one thing of a list (`Slang/BuildEach.cs`, run after `BuildSystems`, before `present`).
-The list is a `[Size(n)] List<T>`; things that are born and die are the world's
-entities instead (The world).
-
-- A pass becomes `[Pass(over: n)]` reading the thing, calling the body and writing back an `inout` / `out`; a draw
-  becomes `copies: n` handing the body `list[copy]`. Nothing is added at run time.
-- **Mesh draws** (`Slang/BuildMeshEach.cs`, after `BuildEach`): `[MeshDraw(each: grid(8, 6), count: starsIn, shade:
-  look)] mesh.Star<6> star(Cell c, uint nth)` becomes `[MeshDraw(13, 12, …, task: star_count, copies: 8 * 6)]
-  MeshPart star(MeshPart m)`. A shape (`IMeshShape` in xanadu.mesh: `mesh.Star<N>`, `Polygon<N>`, `Ring<N>`, `Quad`,
-  or the stack's own) gives the sizes from its `CORNERS` and `TRIANGLES`, and `m.shaped(s)` takes the thread's corner
-  and triangle. `each: grid(w, h)` hands a `Cell` (laid over `boxSize`, set in both stages); `each: list` the thing. `count: f` is the task stage; `uint nth` is `launch`.
-- Next: `where:` filters (a gather, then an indirect draw) and `Cells<T>` / `Around<T>` grid neighbours.
 
 ## Probes and reports
 
-- **`[Reported]`** on a list or stored value: the host reads it back a few frames late without waiting on the GPU, into
+- **Outboxes** (`outbox T name[n];`, `outbox T name;` for one row): the host reads them back a few frames late without waiting on the GPU, into
   `CanvasMaterial.Reports` (`Rendering/Passes/GraphReports.cs`: a ring of 4 download slots a material, growing for
   host-sized lists). Reports are read at the start of the next render from the newest finished frame
   (`FinishedFrames`), so an answer is about two frames behind.
-- **Probe nodes** (`Slang/ProbeNodes.cs`): a body declaring `uniform float4 xanaduProbe;` gets a generated pass per draw
-  that runs the draw's own vertex function at sampled times into the shared list `xanaduProbes`. Lowered like
-  `present`, so it shows on the board and orders through `[Shared]`. The motion, colour and recorded probes are off
+- **Probe nodes** (`Slang/ProbeNodes.cs`): a body declaring `uniform float4 xanaduProbe;` gets a generated system per draw
+  that runs the draw's own corner function at sampled times into the shared outbox `xanaduProbes`. It shows on the
+  board and orders through `[Shared]`. The motion, colour and recorded probes are off
   (`ProbeNodes.Motion`); the clip probe runs. Details: `Docs/gpu-clips.md`.
 
 ## The mesh pool
@@ -411,12 +367,12 @@ entities instead (The world).
 `Meshes` (xanadu.mesh) is pages of `mesh.PAGE` (128) corners and 128 triangles, one object each: `MeshVertex`
 (position, normal, uv in the object's space) and `Meshlet` (object, counts, a bounding ball and normal cone).
 
-- `[Cached] [Size(PAGES)] Meshes pool;` for a mesh built once; without `[Cached]` it is rebuilt every frame.
-- **Generators are passes** the stack writes: `pool.grid(surface, page, cells)` builds any `ISurface` as a grid;
+- `[Cached] block Meshes pool[PAGES];` for a mesh built once; without `[Cached]` it is rebuilt every frame.
+- **Generators are systems** the stack writes: `pool.grid(surface, page, cells)` builds any `ISurface` as a grid;
   `pool.list(triangles, …)` any `ITriangles` (`CornerList`, `IndexedList`), `mesh.LISTED` (42) triangles a page.
 - **Pages are taken as needed:** `pool.restart()` (the block's pass: every page back), then `pool.take(n)`,
-  `pool.place(object, first)`, `pool.taken(i, each)`; `copies: pool` draws the pages taken (the `book` part is
-  `[Copies]`). `pool.bounds()`, the block's other pass, works out the bounds of every page taken (`pool.bound(n)` one).
+  `pool.place(object, first)`, `pool.taken(i, each)`; `launch row t in pool` draws the pages taken (the `book`
+  part is `[Copies]`). `pool.bounds()`, the block's other pass, works out the bounds of every page taken (`pool.bound(n)` one).
 - **One mesh draw**, a page a workgroup, each corner placed once. Two front doors: `pool.pulled(m, placement, camera)`
   (3D, placed live by the draw, so a cached mesh still moves) and `pool.flat(m, offset, angle, scale)` (2D: pixels on
   the item, z the layer, unlit). `mesh.lit(i, camera, base)` lights a pixel.
@@ -427,27 +383,27 @@ entities instead (The world).
 
 `xanadu.tiling` builds patterns as real triangles, not as a fragment shader folding space (`Misc/patterns`).
 
-- **`[Cached] [Size(pages)] Motif motif;`** holds one copy's triangles, 42 a page. The stack's own pass, a thread a
+- **`[Cached] block Motif motif[pages];`** holds one copy's triangles, 42 a page. The stack's own system, a thread a
   piece, lays them: `motif.fill(path, piece)` (any simple outline, ear-clipped), `motif.stroke(path, width, piece,
   closed)` (mitred), `motif.strip(from, to, width, cutFrom, cutTo, piece)` (a band cut along two lines, so a strand
   meets its mirrored or turned copy without a seam), `motif.triangle`. A `Piece` is its part (what the shade colours
   by), its layer (higher over lower) and its detail (each triangle cut detail², so warps bend it smoothly). Paths are
   `IPath`: xanadu.lines' `Outline`, `paths.Polygon`, `Star`, `Rect`, `Arc`, `Along<C>` (any curve), `Joined<A, B>`.
-  `motif.rebuild(make)` empties it, runs the pass and works out a bounding ball a page and one for the whole motif.
+  `motif.rebuild(make);` empties it, runs the system and works out a bounding ball a page and one for the whole motif.
 - **`Symmetry.of(group, order, ratio, angle)`**: the 17 wallpaper groups (International Tables general positions in
   lattice fractions, so one table serves every lattice), the 7 friezes and the cyclic and dihedral rosettes.
   `symmetry.P6M` and friends name them; `s.move(k)` (on a `Symmetry s`) is a move as an `Affine` (mirrors and glides included).
   `roomiest()` finds the point of a cell farthest from its own copies, and how big a motif fits there.
-- **`[Size(65535)] Tiles tiles;`**: the copies of this frame. `tiles.lay(place)` empties it and runs the stack's
-  `[Pass(over: 64 * 64 * 12)]` pass calling `tiles.place(i, symmetry, motif, domain, arrangement)`: a thread a (cell,
+- **`block Tiles tiles[65535];`**: the copies of this frame. `tiles.lay(place);` empties it and runs the stack's
+  system (`each i < 64 * 64 * 12`) calling `tiles.place(i, symmetry, motif, domain, arrangement)`: a thread a (cell,
   move), every page whose ball reaches the domain gathered as an `Instance` (its affine, cell, move, page). An
   `IArrangement` drops copies or changes their move (`tiling.Picked`: one move a cell, Truchet tiles).
-- **One mesh draw:** `[MeshDraw(126, 42, shade: look, counts: sizes, copies: tiles)]` with `motif.placed(m,
-  tiles[copy], warp, framing)`, a workgroup a copy, launched indirectly by the GPU's count. Each corner goes through its
+- **One mesh draw:** `launch row t in tiles each meshlet m (126 corners, 42 triangles)` with `motif.placed(m, t,
+  warp, framing)`, a workgroup a copy, launched indirectly by the GPU's count. Each corner goes through its
   copy's move, then a `Warp` (`warps.FLAT`, `POLAR`, `SPIRAL`, the complex exponential, or `WAVE`) and the `Framing`.
   `warp.domain(framing, halfView)` is the part of the plane the view needs (a polar or spiral warp wraps x, so each
   copy is kept once). The shade reads `tiling.part(i)`, `tiling.across(i)`, `tiling.mirrored(i)`, `tiling.edge(i)`
-  and `tiles[copy]`.
+  and the copy's row.
 
 ## The shared scene
 
@@ -455,7 +411,7 @@ The drawing model: SDFs, meshes and anything else are makers. A maker can be the
 light) or join a scene, where every maker writes one shared `depth` (r32f) and `ids` (r32ui) and lighting runs once a
 pixel whoever made it (`xanadu.light`).
 
-- **SDFs:** xanadu.scene keeps its authoring (solids, `melt` / `cut`, `moved` / `turned`): a `[Pass]` records the
+- **SDFs:** xanadu.scene keeps its authoring (solids, `melt` / `cut`, `moved` / `turned`): a system records the
   scene once a frame into the stack's own `parts` and `objects` lists, and `scene.shoot` writes depth and ids.
 - **Ids:** the maker in the top two bits, then which of its things: `makers.sdf(object)`, `makers.mesh(copy, triangle)`.
 - **One resolve, in the light pass:** `Visibility.at(...)` reads a `Seen`; the maker rebuilds the surface
@@ -467,13 +423,13 @@ pixel whoever made it (`xanadu.light`).
 - **Coarse to fine:** `scene.coneDepth` marches one cone per 8 × 8 block into a 1/8 image, and `scene.shoot` starts each
   pixel's march there.
 - `xanadu.shape` (2D SDFs in a shade) and `xanadu.march` (one field marched in a shade) are the alone case.
-  `Room(size)` (xanadu.scene) is the inside of a block, floor at y = 0. `Lab/scene_room` uses all of it.
+  `Room(size)` (xanadu.scene) is the inside of a block, floor at y = 0.
 
 ## The post list
 
 `CanvasRenderer.AddPost(material)` / `RemovePost` keep a full-screen rect per post material, drawn after everything
 else in the main job, in the order added (`CanvasCollect.Last`). It is an ordinary item, so a post stack is any stack:
-a shade reading `sampleScreen` costs one screen copy. The shader tool's `--post=<stack>` uses it (`Lab/post_grade`);
+a shade reading `sampleScreen` costs one screen copy. The shader tool's `--post=<stack>` uses it;
 `--beside=<stack>` and `--under=<stack>` draw a second stack after or before the open one over the same quad.
 
 ## The GRAPH board
@@ -482,7 +438,7 @@ The shader tool's GRAPH view (`HostCore/Tools/ShaderEditing/StackGraphView.cs`) 
 renderer runs: laid out top to bottom as data flows, boxes coloured by kind with a key, resources with their size and
 life (`r32f · box`, `0.5× box`, kept / cached / last frame / shared / one value), arrows from the scanned access, and a
 frame round each world group's systems (`StackGraphGroups`). Its
-wires are themselves a stack drawn under the board (`Lab/graph_board`, fed by `GraphUnderlay`).
+wires are themselves a stack drawn under the board (`Editor/graph_board`, fed by `GraphUnderlay`).
 
 ## Limits
 
@@ -503,19 +459,19 @@ The device layer is required: the host stops at start-up without it or without b
 ## The resident UI on the graph
 
 All plain UI drawing is one engine stack, `Assets/Shaders/Engine/canvas/`, owned and run by the renderer
-(`Rendering/Passes/CanvasStack.cs`) through `GraphRunner.RunHosted`, and shown on the board like any stack. Its graph
-(`graph.slang`): `layOutFast`, or `prepLarge`, `layOutLarge` and `hitLarge` (layout, place, pointer and hits; see
-"Layout on the GPU"), then `resolve`, `expand` and the exits `prepass(frame)` and `ordered(frame)`.
+(`Rendering/Passes/CanvasStack.cs`) through `GraphRunner.RunHosted`, and shown on the board like any stack. Its systems
+(`graph.xs` and beside it): `layOutFast`, or `prepLarge`, `layOutLarge` and `hitLarge` (layout, place, pointer and hits; see
+"Layout on the GPU"), then `resolve`, `expand` and the draws `prepass` and `ordered`, merged into the frame.
 
-- **Host lists** (`lists.slang`, `rows.slang`, `layout.slang`): the primitive `pool` (every recording's primitives in
+- **Host lists** (`lists.xs`, `rows.xs`, `layout.xs`): the primitive `pool` (every recording's primitives in
   its own space, ranges sent when they change), `instances` (the CPU's placements), `slots`, the trees' `entries`,
   `runSlots`, `pieces` and `trees` (`TreeMount`), the theme table `paints`, and one column per mirrored component.
-  `placed` and `opaque` are lists the passes fill.
+  `placed` and `opaque` are lists the systems fill.
 - **Trees in one store:** `ResidentTrees` gives every tree ranges of the shared lists (a bump store; when more than half
   is waste every tree takes a fresh range). One `resolve` covers every tree's entries.
 - **The draws are exits:** `prepass` (`[Opaque] [OrderDepth]`, the job's opaque rects, drawn first) and `ordered`
-  (`[OrderDepth]` with `blend: mix`, a run of placed primitives), both `[Draw]`s whose deform places a copy's corners from
-  `placed` / `opaque`. A run is a `StepKind.Canvas` step: a range of copies (`firstCopy`) and eight texture slots plus
+  (`[OrderDepth]` with `blend mix`, a run of placed primitives), both draws `each k given by host` whose corner
+  function places a copy's corners from `placed` / `opaque`. A run is a `StepKind.Canvas` step: a range of copies (`firstCopy`) and eight texture slots plus
   the glyph pages' layer array, which the shade's own samplers take (`ImageDraws.OwnSamplers`). `ImageDraws.Hosted`
   draws a hosted material over the whole target with no item quad.
 
@@ -524,7 +480,7 @@ All plain UI drawing is one engine stack, `Assets/Shaders/Engine/canvas/`, owned
 The CPU's UI keeps its logic and state; the GPU owns geometry: where everything is, and what the pointer is over. GPU
 work is ECS systems over component columns, one list per component, rather than one fat record.
 
-- **Components are columns** (`rows.slang`, a type per component). Host side: `ResidentColumn<T>` (values per row and
+- **Components are columns** (`rows.xs`, a type per component). Host side: `ResidentColumn<T>` (values per row and
   the rows changed, sent as runs), grouped in `ResidentRows`; every tree is a range of rows.
 - **The mirror:** every column has one owner. CPU-owned columns are what the UI authors: a mirrored component is one
   declaration (`IMirrored<TComponent, TValue>` in `UI/Systems/Rendering/UiMirrored.cs`), and `UiMirror` scans its chunks
@@ -540,15 +496,15 @@ work is ECS systems over component columns, one list per component, rather than 
 
 ### Layout on the GPU
 
-`layout.slang` holds what both paths share (reading a row, fitting, placing in a stack or grid, settling a world). The
+`layout.xs` holds what both paths share (reading a row, fitting, placing in a stack or grid, settling a world). The
 host keeps every parent's children as one range (`childOrder`), the parents per level with their container packed
 beside them (`levelParents`, `levelStarts`), and for each child the parent entry and level it hangs under
-(`childEntries`; `Rendering/Kept/LevelParents.cs`). Everything worked out from those happens on the GPU. `graph.slang`
+(`childEntries`; `Rendering/Kept/LevelParents.cs`). Everything worked out from those happens on the GPU. `graph.xs`
 picks the path:
 
-- **Fast** (`layout_fast.slang`; up to 512 rows, 255 parents, 30 levels, no grids): one workgroup, everything in
+- **Fast** (`layout_fast.xs`; up to 512 rows, 255 parents, 30 levels, no grids): one workgroup, everything in
   groupshared memory, **a thread a child**. Load every row at once (`readRow`), then each parent tags its row's flags
-  with its entry so a child finds its own without searching; fit by tree contraction (`fit.slang`: a few rounds however deep the
+  with its entry so a child finds its own without searching; fit by tree contraction (`fit.xs`: a few rounds however deep the
   tree); then each child measures what its parent's size can't change (its room along the stack and its grow), and a
   segmented wave scan over each parent's children gives the room and grow before it and each parent's sums. Placing is
   then one step a child, top down a level per barrier: `before = start + room before + each * grow before`. A parent
@@ -558,7 +514,7 @@ picks the path:
 - **Large** (more, or grids): `prepLarge` (all SMs) reads rows and packs flags, `layOutLarge` walks the levels a thread
   a parent, `hitLarge` (all SMs) tests the pointer.
   The layout itself is the library's (`ui.layout`: `prepRows`, `layOutRows`, over a `LayoutRows` of lists), so any
-  stack can run it over rows of its own: `Lab/ui_wall` runs it over a 64k-row, 30-deep tree it makes on the GPU.
+  stack can run it over rows of its own.
   Up to 1,024 rows `layOutLarge` walks every level from one group, a barrier a level (`layOutRows`). Above that the
   levels go over the whole GPU instead, a dispatch a level (`fitLarge`, `topLarge`, `arrangeLarge` over `fitLevel`,
   `placeTops`, `arrangeLevel`), a warp a parent across every SM. A dispatch costs about 11k cycles, so the spread loses
@@ -611,7 +567,7 @@ dispatch, and a chain of phases each waiting on the last.
 - **Asked and laid are two things.** `Rectangle` and `Position` are what the UI asks for, layout's inputs, never
   overwritten. `Laid` (box and place in its parent) is where layout put it. `compose`, `place`, `resolve` and the hit
   test read `laidBoxes` and `laidPositions`.
-- **Every box comes back:** `laidBoxes` and `laidPositions` are `[Reported]` host-sized lists. `ResidentTrees` hands each
+- **Every box comes back:** `laidBoxes` and `laidPositions` are host-sized outboxes. `ResidentTrees` hands each
   tree its range as laid out in the frame its hit row was tested (`ResidentLaid`), only when its range didn't move
   since, and `UiResidentSync` writes them onto each entity's `Laid` after the mirror scan.
 - **CPU readers read `Laid`** (`UiLayout.Box`, `UiTransform`, draw systems, slider, scroll, dropdown, focus, value
@@ -639,7 +595,7 @@ A box that changed size is drawn again by the CPU next frame; until then the GPU
 ### Hits
 
 - `findHits` (a system over rows that take input and aren't hidden: the pointer taken back into the row's space through
-  its place in the tree, cut by clipping ancestors, the topmost by rank) and `nameHits` write `hits`, `[Reported]`, a
+  its place in the tree, cut by clipping ancestors, the topmost by rank) and `nameHits` write `hits`, an outbox, a
   row per tree (`MostTrees` 64), stamped with the frame tested.
 - Each store has a pointer entity (`UiPointer`, `Position`). The sync points its `PointerTarget` link at what the GPU
   named, with `PointerTested` saying which position the answer is about. A row handed out again after the tested frame
@@ -659,7 +615,7 @@ with tooltips. The CPU sends no hover state; it still times a press made from th
 
 ### The pointer on the GPU
 
-`pointAt` (`hits.slang`), a system over every row, writes `pointerIns` (`[Reported]` with the layout): the pointer as a
+`pointAt` (`hits.xs`), a system over every row, writes `pointerIns` (an outbox, with the layout): the pointer as a
 fraction of the row's laid box (through turns, scales and tweens), how that fraction moves per unit of pointer, whether
 the row draws, and what its clipping ancestors leave. Every UI node carries `PointerIn` (made with `Laid`):
 `Over(pointer)` and `At(pointer)`. The fraction is a straight line in the pointer, so `At` carries the GPU's answer to
@@ -687,14 +643,14 @@ share (the animator's, the level editor's, the shader tool's clips) is `Assets/S
 timeline (`UI/Systems/Timeline/TimelineStack.cs`, on the timeline's entity as `TimelineLayer`, made by
 `TimelineFrameSystem`), run hosted.
 
-- **Marks** (`marks.slang`): everything a timeline draws but text is data in time across and pixels down, one
+- **Marks** (`marks.xs`): everything a timeline draws but text is data in time across and pixels down, one
   instanced quad each, shaded per kind: lines, hairlines, the playhead, keys (square, diamond, circle, rings), ease
   bands and step bands, bars (offset from a time, with a minimum width, edge grips), pixel rects, outlines, vertical
   gradients, polygons from a point list. A band's thickness is its curve's speed, sampled once a frame per preset or
   clip curve into `curves`. Zoom and pan are the `axis` uniform; nothing is placed on the CPU. Tools hand marks over
   through `TimelinePainter`, between the stack's `Begin` and `Send`.
 - **Layering:** the stack's item sits under its owner's canvas item (z -1); the owner draws only text.
-- **Pick** (`pick.slang`): the scene's items go up as `pickables` with the panel's parts. It finds the item a press
+- **Pick** (`pick.xs`): the scene's items go up as `pickables` with the panel's parts. It finds the item a press
   takes among the fixed items and the lane's (groups by rank, markers nearest within reach and the last of a tie, spans
   and which end), the bands the pointer is in and the lane under it, and what a dragged box covers. Read back as
   `TimelineAnswer`, naming items as sent; `TimelinePicks` keeps the last eight sends to resolve answers.
@@ -707,10 +663,10 @@ Every GPU path runs through `GraphRunner` + `ImageDraws` + `ComputeNodes`:
 
 - **Canvas** (`Assets/Shaders/Engine/canvas/`, `Rendering/Passes/CanvasStack.cs`): resident UI layout, hit testing, expansion, opaque pre-pass and ordered draws.
 - **Timelines** (`Assets/Shaders/Engine/timeline/`, `UI/Systems/Timeline/TimelineStack.cs`): timeline marks and picking.
-- **Particles** (`Assets/Shaders/Engine/particles/`, `Rendering/CanvasParticles.cs`): per-field `[Host] [Size(8192)] List<Particle>`, `[Pass]` simulation + `Gathered<uint>` live compaction, and GPU-counted indirect `[Draw(..., copies: live)]` exits (`quad` and `mesh`). `ComputeArena`, `particles.slang`, `particle_mesh.slang`, `StepKind.Particles`, `StepKind.MeshParticles`, and `CanvasPipelines.ParticlePipeline` are deleted.
-- **Screen mips** (`Assets/Shaders/Engine/screen_mips/`, `Rendering/Passes/ScreenMipStack.cs`): six `[Pixels]` passes downsampling `screenTexture` through the 13-tap Jimenez filter into pooled images, blitted into `FrameTargets.Screen` mip levels 1..6. `ScreenMips.cs` and `screen_mips.slang` are deleted.
+- **Particles** (`Assets/Shaders/Engine/particles/`, `Rendering/CanvasParticles.cs`): per-field `[Host] list Particle particles[8192]`, a simulation system + `Gathered<uint>` live compaction, and GPU-counted indirect draws over `live` (`quad` and `mesh`). `ComputeArena`, `particles.slang`, `particle_mesh.slang`, `StepKind.Particles`, `StepKind.MeshParticles`, and `CanvasPipelines.ParticlePipeline` are deleted.
+- **Screen mips** (`Assets/Shaders/Engine/screen_mips/`, `Rendering/Passes/ScreenMipStack.cs`): six pixel systems downsampling `screenTexture` through the 13-tap Jimenez filter into pooled images, blitted into `FrameTargets.Screen` mip levels 1..6. `ScreenMips.cs` and `screen_mips.slang` are deleted.
 - **Rigs** (`Assets/Shaders/Engine/rig/`, `Model/Animation/XifRigGpu.cs`): a material per `XifDrawer`, every rig it draws in
-  a frame an instance. Its local pose is worked out here too (`sample.slang`, host side `XifRigPoses`): the drawer is
+  a frame an instance. Its local pose is worked out here too (`sample.xs`, host side `XifRigPoses`): the drawer is
   handed a `RigPlay`, a pose program of steps, each a pose from the host, the rig at rest, none or the pose so far,
   with a clip sampled over it, then replacing, crossfading into or added onto the pose (`AnimatorRuntime` builds the
   game's from its clips, fade and layers; the animator's is the pose it edits, given whole). Clips' transform
@@ -721,39 +677,39 @@ Every GPU path runs through `GraphRunner` + `ImageDraws` + `ComputeNodes`:
   (`RigPlayChoices`). `pose` (a thread an instance) then walks the skeleton into rig space, foreshortened by depth, and carries every part onto its bone.
   `rigDraw` draws each part's triangles, kept once in the art's own space, as copies; a part clipped to another
   (`XifClipMask`) keeps the pixels inside that part's triangles, curves included. A bent part (`RigMesh`) keeps its
-  skin points at rest with their weights, and `skin.slang` bends each corner into the pose as `RigSkinDeform` does
+  skin points at rest with their weights, and `skin.xs` bends each corner into the pose as `RigSkinDeform` does
   (dual-quaternion turns, squash by depth). A stored skin brings its weights; a grid's are worked out here
-  (`weigh.slang`, a workgroup a grid, host side `XifRigCorners.Grid`): each point's distance from each bone through
+  (`weigh.xs`, a workgroup a grid, host side `XifRigCorners.Grid`): each point's distance from each bone through
   the grid's covered cells, relaxed in groupshared memory until it settles, then shared out over the bones within the
   blend width, into `skinShares`. It runs when the host's stamp for the grid is new (a new grid, or its rest, bones or
   blend moved; a rebuilt material's zeroed stamps count as new too) and stops at once otherwise. `skinShares` is
-  `[Reported]`, so an editor's outline of a bent part bends on the CPU with the GPU's weights. The
+  an outbox, so an editor's outline of a bent part bends on the CPU with the GPU's weights. The
   drawer hands its parts over in layer order as spans and draws them as ranges (`IRectCanvas.DrawGraph`), so they
   interleave with whatever else the item draws. Every part of a rig is drawn here; the CPU only samples clips' part
   states, walks the rest pose (bent parts' rest points and the key their weights hold for) and works out where bent
   parts were drawn when an editor asks. A shaded part (its node
-  names a common shader) is posed here as well: `shade.slang`'s `placeShaded` (a thread a triangle) writes its
+  names a common shader) is posed here as well: `shade.xs`'s `placeShaded` (a thread a triangle) writes its
   triangles, onto the item with their texture spots and rest frames, into `xanaduPlacedCorners`, and its shader's copy
   graph draws them (`IRectCanvas.DrawPlaced`), a bridged one's texture spots across the box its bridge made this
   frame (`bridgeBoxes`). Its bone's angle and depth and the rig's facing (`xif_bone_angle`,
   `xif_depth`, `xif_facing`) go to its shader from the GPU too (`xanaduPlacedWords`); the host sets only `xif_time`. A bridged part (`RigBridge`: torso quad, limb tube,
-  pinned shape) is built each frame by `bridge.slang` (a thread a part, host side `XifRigBridges`): its cage laid out
+  pinned shape) is built each frame by `bridge.xs` (a thread a part, host side `XifRigBridges`): its cage laid out
   from the bones and triangulated as `ArtMesh` does (hull by ear clipping, a curve triangle per bent segment) into
   room the host hands out, the slots it doesn't need left empty. A part may clip to a bridged one (`maskBridged`: the
   mask's triangles are then this frame's, in rig space).
-  Chains swing here too (`chain.slang`, host side `XifRigChains`): each simulation's chain points live in
+  Chains swing here too (`chain.xs`, host side `XifRigChains`): each simulation's chain points live in
   `chainState` from frame to frame, a chain run each frame carries its settings, the fixed steps its clock spent
   (`RigChainSimulation` is only that clock and the chains' shapes) and whether to settle from rest; `swing` (a thread a
   chain) anchors, steps and blends it, and lays a sheet's rows. Pieces and sheets place their art from those points, and
   the animator's guide lines through a chain are spans of the same draw. A shaded chain or cloth is placed as a
   shaded part is (a piece's texture spots shifted across by its segment, a cloth's across its art's box), its
   anchor bone's angle from the GPU (the span's `bone`).
-  Cloth is the same shape (`cloth.slang`, host side `XifRigCloths`): `RigClothShape` builds a cloth's rest points,
+  Cloth is the same shape (`cloth.xs`, host side `XifRigCloths`): `RigClothShape` builds a cloth's rest points,
   links and triangles once per shape, coloured so no two of a colour share a point; pins, tethers and leg capsules
   come each frame; `flutter` (a workgroup a cloth, its points shared out over the threads) steps it: links and
   triangles a colour at a time, then each row's edges against the legs with side memory in `clothSides`, then
   tethers, a barrier between.
-  `clothState` is `[Reported]`, so the simulation keeps the drawn points a few frames late for picking; the animator's
+  `clothState` is an outbox, so the simulation keeps the drawn points a few frames late for picking; the animator's
   grid overlay is spans of the draw.
 - **Graph ranges** (`IRectCanvas.DrawGraph`, `CopyDraw` with no mesh): a run of a graph material draws copies `first`
   to `first + count` of its exits at that point of the item's draws, placed by the item (the draw's quad is the item's
@@ -768,19 +724,18 @@ Every GPU path runs through `GraphRunner` + `ImageDraws` + `ComputeNodes`:
   `placeMasks` writes a clipped shaded part's mask there). The placer writes these lists, so `SharedOrder` runs its
   passes first. Curve triangles go as copies go: the
   bulging ones dropped, the cut-in ones drawn whole.
-- **Gridded deforms** (`Slang/DeformGrid.cs`): `[Grid(c, r)]` on a shade-only `deform` lowers to a 1-node `[Draw(c, r, shade: shade)]` exit on the graph. `GridCutter.cs`, `grid_cut.slang`, `Rendering/Compute/`, and `Step.Grid` are deleted.
-- **Copy draws** (`Slang/SlangCopies.cs`, `Rendering/Passes/CopyGraphSteps.cs`): shade-only stacks lower to a 1-draw `[Draw(..., copies: xanaduTotalCopies)]` graph reading `[Host]` lists (`xanaduCopies`, `xanaduCopyValues`, `xanaduCorners`). `CopyDraws.cs`, `CopiesPipelines.cs`, `CopySteps.cs`, `CopiedMeshes.cs`, and `StepKind.Copies` are deleted.
-- **Unified exits** (`Rendering/Passes/ImageDraws.cs`, `Rendering/CanvasEffect.cs`): `ImageDraws` is the single graphics path (handling both `[Draw]` and item-mesh exits via `CanvasEffect.ExitPipeline`). `ExitDraws.cs`, `canvas.slang`, `CanvasPipelines.Pipeline`, and `NodeKind.Shade` are deleted.
+- **Gridded deforms** (`Slang/DeformGrid.cs`): `[Grid(c, r)]` on a shade-only `deform` lowers to one draw over a `c` × `r` grid onto the frame. `GridCutter.cs`, `grid_cut.slang`, `Rendering/Compute/`, and `Step.Grid` are deleted.
+- **Copy draws** (`Slang/SlangCopies.cs`, `Rendering/Passes/CopyGraphSteps.cs`): shade-only stacks lower to one draw of `xanaduTotalCopies` copies reading `[Host]` lists (`xanaduCopies`, `xanaduCopyValues`, `xanaduCorners`). `CopyDraws.cs`, `CopiesPipelines.cs`, `CopySteps.cs`, `CopiedMeshes.cs`, and `StepKind.Copies` are deleted.
+- **Unified exits** (`Rendering/Passes/ImageDraws.cs`, `Rendering/CanvasEffect.cs`): `ImageDraws` is the single graphics path (handling both stack draws and item-mesh exits via `CanvasEffect.ExitPipeline`). `ExitDraws.cs`, `canvas.slang`, `CanvasPipelines.Pipeline`, and `NodeKind.Shade` are deleted.
 - **Internal primitives kept as-is:** `Rendering/Shaders/dispatch_args.slang` (`GraphResources.PrepareDispatch`), `HostCore/HostSplash.cs` (startup clear), and `Rendering/Passes/ItemImages.cs` / `Rendering/Gpu/FrameTargets.cs`.
 
 ## Still open
 
-- A `Stored<T>` can't be lent to a library pass as itself. `Lab/swarm`, `Lab/klein_swarm` (`made[0]`) and
-  `Lab/raymarch_tiled` (`tiles[0]`) still use one-element lists.
+- A `resource` can't be lent to a library pass as itself; one-element lists stand in.
 - Lists have no `[Clear]` or frame lifetime.
 - A mid-frame `[Shared]` writer isn't ordered against other materials' preludes; a shared image is never drawn into.
 - `[View]` draws single-sampled at the screen's size, no `[Scale]`.
-- `[Pass]`es filter images by hand; `sampled` can't read a packed image.
+- Systems over numbers filter images by hand; `sampled` can't read a packed image.
 - The cache stamp is the whole material's (narrowing it needs per-pass uniform use from reflection).
 - The game puts nothing on the post list; a post item is always the window's size.
 - A host-sized list never shrinks.

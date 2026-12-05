@@ -60,10 +60,7 @@ internal sealed class PreviewSystem : QuerySystem<SessionEditor, PreviewPlace>
 
         // While the code doesn't have the keys (a press on the preview took them), the play keys are the shader's.
         if (!code.AnyFocused)
-        {
             code.StandIns.PressKeys(_inputs);
-            view.UseKeys(_inputs);
-        }
         // A preview with run control runs the stack on its own clock, which the clips show; others keep the host's time.
         ClipTimeline timeline = code.Timeline;
         timeline.Run = view.Run;

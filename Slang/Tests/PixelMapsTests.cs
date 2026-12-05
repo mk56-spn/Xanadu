@@ -10,7 +10,7 @@ public sealed class PixelMapsTests
     [OneTimeSetUp]
     public void UseTheLibrary() => ShippedLibrary.UseForCompiling();
 
-    private const string Label = "maps/shade.slang";
+    private const string Label = "maps/shade.xs";
 
     private const string Source = """
         import xanadu;
@@ -34,7 +34,7 @@ public sealed class PixelMapsTests
         """;
 
     private static CompiledShader Compiled(string text) =>
-        SlangShaders.CompileEffectBody("maps", ShaderStack.Compose("maps", [new StackFile("shade.slang", text)]));
+        SlangShaders.CompileEffectBody("maps", ShaderStack.Compose("maps", [new StackFile("shade.xs", text)]));
 
     [TestCase(5, "s")]
     [TestCase(11, "p")]
@@ -69,7 +69,7 @@ public sealed class PixelMapsTests
         string text = CostMap.Instrument(Source, Label, out var heads);
         Assert.That(heads, Is.EqualTo(new[] { 9 }));
         Assert.That(text.Split('\n')[9], Does.Contain("cycleCount()"));
-        Assert.That(text.Split('\n')[16], Does.Contain("xanaduCostmaps_shade_slang_paint(c)"));
+        Assert.That(text.Split('\n')[16], Does.Contain("xanaduCostmaps_shade_xs_paint(c)"));
         Assert.That(Compiled(text).Build!.Shape.Buffers.Single(b => b.Name == FrameRanges.List).Reported, Is.True);
     }
 

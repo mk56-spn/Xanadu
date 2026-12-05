@@ -6,25 +6,48 @@ using System.Text.RegularExpressions;
 namespace Xanadu.Slang;
 
 /// <summary>
-/// What the IDE's pixel maps (<see cref="UndefinedChecks"/>, <see cref="ValueMap"/>, <see cref="CostMap"/>) share: a
-/// file's function bodies, which of them are pixel functions (taking an <c>ItemInput</c>), and the edits that send what
-/// such a function puts out (a <c>float3</c> or <c>float4</c> returned, a value stored to an image) through a painter
-/// of the map's own. The painter is overloaded for <c>float</c> to <c>float4</c>; <see cref="Painters"/> writes it.
+/// What the IDE's pixel maps (<see cref="UndefinedChecks"/>, <see cref="ValueMap"/>, <see cref="CostMap"/>) and the
+/// pixel inspector share: a file's bodies (functions, systems that don't raster, a draw's fragment block), which of
+/// them work per pixel (a function taking an <c>ItemInput</c>, <c>each pixel px</c>, <c>each fragment ItemInput f</c>),
+/// and the edits that send what such a body puts out (a <c>float3</c> or <c>float4</c> returned, <c>px.value = …</c>,
+/// <c>merge … into</c>, a value stored to an image) through a painter of the map's own. The painter is overloaded for
+/// <c>float</c> to <c>float4</c>; <see cref="Painters"/> writes it.
 /// </summary>
 internal static partial class PixelPaint
 {
-    /// <summary>A function body of a file: where its braces are, the head before it, and whether it is a pixel function.</summary>
+    /// <summary>A body of a file: where its braces are, the head before it, and whether it works per pixel.</summary>
     public sealed record Body(int Open, int Close, string Head)
     {
-        public bool Pixel => Input().IsMatch(Head);
+        public bool Pixel => Input().IsMatch(Head) || Pixels is not null;
 
         public string Returns => Signature().Match(Head).Groups["returns"].Value;
+
+        /// <summary>A pixel system's pixel (<c>px</c> of <c>each pixel px in shown</c>); null for any other body.</summary>
+        public string? Pixels => System().Match(Head).Success && EachPixel().Match(Head) is { Success: true } each ? each.Groups["name"].Value : null;
+
+        /// <summary>An XSlang pixel body: a pixel system or a draw's fragment block, not a function.</summary>
+        public bool Xs => Pixels is not null || Fragment().IsMatch(Head);
+
+        /// <summary>The <c>ItemInput</c> a pixel body is handed (<c>f</c> of <c>each fragment ItemInput f</c>); null for a pixel system or any other body.</summary>
+        public string? Handed => Input().Match(Head) is { Success: true } input ? input.Groups["name"].Value : null;
+
+        /// <summary>
+        /// The item-local pixel (as <c>ItemInput.local</c>) where the body works: its input's, or a pixel system's
+        /// <c>px.uv * px.canvas.size</c>; null for a body that doesn't work per pixel.
+        /// </summary>
+        public string? Local => Handed is { } input ? $"{input}.local" : Pixels is { } px ? $"({px}.uv * {px}.canvas.size)" : null;
+
+        /// <summary>Where in <see cref="Head"/> its name stands: a function's, a system's, or a fragment block's <c>each</c>.</summary>
+        public int NameAt => System().Match(Head) is { Success: true } system ? system.Groups["name"].Index
+            : Fragment().Match(Head) is { Success: true } fragment ? fragment.Index
+            : FunctionName().Match(Head) is { Success: true } function ? function.Index : 0;
     }
 
     /// <summary>
-    /// Every function body of the file's own code (<paramref name="code"/>, blanked), a method's too. What other
-    /// instruments appended under their own <c>#line</c> marks is left out. A brace opens one when a <c>)</c> comes just
-    /// before it at a level holding no code (the top, a struct).
+    /// Every body of the file's own code (<paramref name="code"/>, blanked), a method's too. What other instruments
+    /// appended under their own <c>#line</c> marks is left out. A brace opens one when a <c>)</c> comes just before it at a
+    /// level holding no code (the top, a struct), when it is a fragment block (<c>each fragment ItemInput f</c>), or when
+    /// it is a system's that doesn't raster; a draw's system is gone into, for its functions and its fragment block.
     /// </summary>
     public static List<Body> Bodies(string code)
     {
@@ -42,7 +65,15 @@ internal static partial class PixelPaint
                 while (before >= 0 && char.IsWhiteSpace(code[before]))
                     before--;
                 int close = BuildText.Matching(code, i);
-                if (before >= 0 && code[before] == ')' && close > 0 && close < own)
+                string head = code[headStart..i];
+                bool system = System().IsMatch(head);
+                if (system && close > 0 && Raster().IsMatch(code[i..close]))
+                {
+                    headStart = i + 1;
+                    continue;
+                }
+
+                if ((system || Fragment().IsMatch(head) || (before >= 0 && code[before] == ')')) && close > 0 && close < own)
                 {
                     bodies.Add(new Body(i + 1, close, code[headStart..i]));
                     (i, headStart) = (close, close + 1);
@@ -67,6 +98,13 @@ internal static partial class PixelPaint
                 yield return (body.Open + value.Index, 0, $"{painter}(");
                 yield return (body.Open + value.Index + value.Length, 0, ")");
             }
+        }
+
+        foreach (Match sent in Sent(body).SelectMany(sends => sends.Matches(text)))
+        {
+            Group value = sent.Groups["value"];
+            yield return (body.Open + value.Index, 0, $"{painter}(");
+            yield return (body.Open + value.Index + value.Length, 0, ")");
         }
 
         foreach (Match stored in Stored().Matches(text))
@@ -159,10 +197,37 @@ internal static partial class PixelPaint
     /// <summary>A label safe in a Slang name: what a map names its own functions after, so every file can carry one.</summary>
     public static string Named(string prefix, string label) => prefix + Regex.Replace(label, "[^A-Za-z0-9]", "_");
 
-    private static Regex ImageNamed(string name) => new($@"\bImage\s*(?:<[^<>;]*>)?\s+{Regex.Escape(name)}\b");
+    /// <summary>What an XSlang pixel body sends out: a pixel system's <c>px.value = …;</c>, a fragment block's <c>merge … into</c>.</summary>
+    private static IEnumerable<Regex> Sent(Body body)
+    {
+        if (body.Pixels is { } px)
+            yield return new Regex($@"(?<![\w.]){Regex.Escape(px)}\s*\.\s*value\s*=(?!=)\s*(?<value>[^;{{}}]*[^;{{}}\s])\s*;");
+        if (Fragment().IsMatch(body.Head))
+            yield return Merged();
+    }
 
-    [GeneratedRegex(@"\bItemInput\b")]
+    private static Regex ImageNamed(string name) => new($@"\b(?:Image\s*(?:<[^<>;]*>)?|image\s+[A-Za-z_]\w*)\s+{Regex.Escape(name)}\b");
+
+    [GeneratedRegex(@"\bItemInput\s+(?<name>[A-Za-z_]\w*)")]
     private static partial Regex Input();
+
+    [GeneratedRegex(@"^\s*(?:\[[^\]]*\]\s*)*system\s+(?<name>[A-Za-z_]\w*)")]
+    private static partial Regex System();
+
+    [GeneratedRegex(@"\beach\s+pixel\s+(?<name>[A-Za-z_]\w*)")]
+    private static partial Regex EachPixel();
+
+    [GeneratedRegex(@"\beach\s+fragment\s+ItemInput\s+[A-Za-z_]\w*\s*$")]
+    private static partial Regex Fragment();
+
+    [GeneratedRegex(@"\braster\b")]
+    private static partial Regex Raster();
+
+    [GeneratedRegex(@"\bmerge\s+(?<value>[^;{}]*?[^;{}\s])\s+into\b")]
+    private static partial Regex Merged();
+
+    [GeneratedRegex(@"(?<=[A-Za-z_]\w*\s+)[A-Za-z_]\w*(?=\s*\()")]
+    private static partial Regex FunctionName();
 
     [GeneratedRegex(@"(?:^|[\s\]])(?<returns>[A-Za-z_]\w*)\s+[A-Za-z_]\w*\s*\(")]
     private static partial Regex Signature();

@@ -17,7 +17,7 @@ public sealed class ShaderHistoryFolder(string root, Func<DateTime>? clock = nul
     public const int Kept = 50;
 
     private const string Stamp = "yyyyMMdd'T'HHmmss'.'fff'Z'";
-    private const string Extension = ".slang";
+    private const string Extension = ".xs";
 
     private readonly Func<DateTime> _clock = clock ?? (() => DateTime.UtcNow);
 

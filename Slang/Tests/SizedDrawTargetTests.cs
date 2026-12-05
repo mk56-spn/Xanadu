@@ -3,7 +3,7 @@ using NUnit.Framework;
 
 namespace Xanadu.Slang.Tests;
 
-/// <summary><c>[Draw]</c> and <c>[MeshDraw]</c> into <c>[Size(w, h)]</c> and <c>[Scale(s)]</c> images.</summary>
+/// <summary>Draws into fixed-size (<c>image T name[w, h]</c>) and scaled (<c>[Scale(s)]</c>) images.</summary>
 [TestFixture]
 public sealed class SizedDrawTargetTests
 {
@@ -11,70 +11,64 @@ public sealed class SizedDrawTargetTests
     public void UseTheLibrary() => ShippedLibrary.UseForCompiling();
 
     private static CompiledShader Compile(string source) =>
-        SlangShaders.CompileEffectBody("sized", ShaderStack.Compose("sized", [new StackFile("graph.slang", source)]));
+        SlangShaders.CompileEffectBody("sized", ShaderStack.Compose("sized", [new StackFile("graph.xs", source)]));
+
+    /// <summary>A draw over the box merging <paramref name="merges"/>.</summary>
+    private static string Draw(string name, string writes, string merges) => $$"""
+        system {{name}} once writes {{writes}}
+        {
+            ItemVertex corner(uint k) { return item.corner(k); }
+            raster 4 corners of corner as strip
+
+            each fragment ItemInput f
+            {
+                {{merges}}
+            }
+        }
+        """;
 
     [Test]
-    public void DrawIntoFixedSizeImageCompiles()
+    public void ADrawIntoAFixedSizeImageCompiles()
     {
-        CompiledShader compiled = Compile("""
+        CompiledShader compiled = Compile($$"""
             import xanadu;
 
-            [Size(512, 512)] Image<float4> shadow;
-            Image<float4> shown;
+            image float4 shadow[512, 512];
+            image float4 shown;
 
-            float4 shadowShade(ItemInput i) => float4(i.uv, 0, 1);
+            {{Draw("shadowPass", "shadow", "merge float4(f.uv, 0, 1) into shadow;")}}
 
-            [Draw(shade: shadowShade)]
-            ItemVertex shadowPass(ItemVertex v) => v;
+            system compose each pixel px in shown reads shadow { px.value = sampled(shadow, px.uv * 512.0, float2(512, 512)); }
 
-            [Pixels]
-            void compose(ItemInput i) { shown[group.pixel] = sampled(shadow, i.uv * 512.0, float2(512, 512)); }
-
-            void graph()
-            {
-                shadowPass(shadow);
-                compose();
-                present(shown);
-            }
+            present(shown);
             """);
 
-        CompiledBuild build = compiled.Build!;
-        ImageSize size = build.Shape.Images.Single(img => img.Name == "shadow").Size;
+        ImageSize size = compiled.Build!.Shape.Images.Single(img => img.Name == "shadow").Size;
         Assert.That(size.Fixed, Is.True);
         Assert.That((size.Width, size.Height), Is.EqualTo((512, 512)));
         Assert.That(GraphPlan.Of(compiled).Nodes.Any(n => n.Kind == NodeKind.Draw && !n.Call.OntoFrame), Is.True);
     }
 
     [Test]
-    public void DrawIntoMatchingScaledTargetsCompiles()
+    public void ADrawIntoMatchingScaledImagesCompiles()
     {
-        CompiledShader compiled = Compile("""
+        CompiledShader compiled = Compile($$"""
             import xanadu;
 
-            [Scale(0.5)] Image<float4> albedo;
-            [Scale(0.5)] Image<float4> normal;
-            Image<float4> shown;
+            [Scale(0.5)] image float4 albedo;
+            [Scale(0.5)] image float4 normal;
+            image float4 shown;
 
-            struct GOut { float4 a; float4 n; };
-            GOut gShade(ItemInput i) { return { float4(i.uv, 0, 1), float4(0, 1, 0, 1) }; }
+            {{Draw("gPass", "albedo, normal", "merge float4(f.uv, 0, 1) into albedo;\n        merge float4(0, 1, 0, 1) into normal;")}}
 
-            [Draw(shade: gShade)]
-            ItemVertex gPass(ItemVertex v) => v;
-
-            [Pixels]
-            void compose(ItemInput i, Canvas canvas)
+            system compose each pixel px in shown reads albedo, normal
             {
-                float2 halfSize = ceil(canvas.size * 0.5);
-                float2 at = (float2(group.pixel) + 0.5) * 0.5;
-                shown[group.pixel] = sampled(albedo, at, halfSize) * 0.5 + sampled(normal, at, halfSize) * 0.5;
+                float2 halfSize = ceil(px.canvas.size * 0.5);
+                float2 at = (float2(px.at) + 0.5) * 0.5;
+                px.value = sampled(albedo, at, halfSize) * 0.5 + sampled(normal, at, halfSize) * 0.5;
             }
 
-            void graph()
-            {
-                gPass(albedo, normal);
-                compose();
-                present(shown);
-            }
+            present(shown);
             """);
 
         CompiledBuild build = compiled.Build!;
@@ -83,21 +77,17 @@ public sealed class SizedDrawTargetTests
     }
 
     [Test]
-    public void DrawIntoMismatchedTargetSizesIsRejected()
+    public void ADrawIntoImagesOfDifferentSizesIsRefused()
     {
-        var problem = Assert.Throws<System.InvalidOperationException>(() => Compile("""
+        var problem = Assert.Throws<System.InvalidOperationException>(() => Compile($$"""
             import xanadu;
 
-            [Scale(0.5)] Image<float4> half;
-            [Size(256, 256)] Image<float4> fixedImg;
+            [Scale(0.5)] image float4 half;
+            image float4 fixedImg[256, 256];
 
-            struct GOut { float4 a; float4 b; };
-            GOut gShade(ItemInput i) { return { float4(1), float4(1) }; }
+            {{Draw("gPass", "half, fixedImg", "merge float4(1) into half;\n        merge float4(1) into fixedImg;")}}
 
-            [Draw(shade: gShade)]
-            ItemVertex gPass(ItemVertex v) => v;
-
-            void graph() { gPass(half, fixedImg); }
+            present(half);
             """));
         Assert.That(problem!.Message, Does.Contain("different sizes"));
     }

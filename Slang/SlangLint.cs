@@ -26,8 +26,8 @@ namespace Xanadu.Slang;
 /// <c>twist</c>, <c>bulge</c>, <c>sway</c>, <c>curl</c>, <c>jitter</c>)
 /// with no <c>[Grid(columns, rows)]</c> on it. The shader tool's preview draws its
 /// own grid, so it looks right there, but on a level item it has four corners and
-/// the bend comes out flat. Not on a stack with systems (XSlang) or a <c>graph()</c>: they need the quad uncut.</item>
-/// <item>XS009: a <c>[Grid]</c> on a stack with systems or a <c>graph()</c>. They work on the item's
+/// the bend comes out flat. Not on a stack with systems: they need the quad uncut.</item>
+/// <item>XS009: a <c>[Grid]</c> on a stack with systems. They work on the item's
 /// quad as it is placed; a grid is cut on the GPU, so they get no box to work in. Bend in a
 /// draw's own grid instead (<c>raster grid(c, r) of f</c>).</item>
 /// </list>
@@ -205,8 +205,8 @@ public static partial class SlangLint
             SlangSeverity.Warning, Rule: SlangRule.GridlessBend);
     }
 
-    /// <summary>A stack with a graph: an old-path <c>graph()</c> or <c>build()</c>, or an XSlang system or <c>present(…);</c>.</summary>
-    [GeneratedRegex(@"\bvoid\s+(?:graph|build)\s*\(\s*\)|^[ \t]*(?:\[[^\]\n]*\]\s*)*system\s+\w+|^[ \t]*present\s*\(", RegexOptions.Multiline)]
+    /// <summary>A stack with a graph: a system or <c>present(…);</c>.</summary>
+    [GeneratedRegex(@"^[ \t]*(?:\[[^\]\n]*\]\s*)*system\s+\w+|^[ \t]*present\s*\(", RegexOptions.Multiline)]
     private static partial Regex GraphEntry();
 
     /// <summary>XS009: a [Grid] on a stack with a graph, whose nodes need the item's quad uncut.</summary>

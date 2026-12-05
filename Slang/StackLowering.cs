@@ -8,22 +8,18 @@ internal static class StackLowering
         Lower(name, source, overlay, out lists, out groups, out _);
 
     /// <summary>
-    /// The lowering, and the plan an XSlang stack's sections make (<see cref="XsStack.Lower"/>, run last so its offsets
-    /// are the final body's); null for a Slang stack, whose plan is read from the text (<see cref="StackBuild.Of"/>).
+    /// The lowering, and the plan the stack's XSlang sections make (<see cref="XsStack.Lower"/>, run last so its offsets
+    /// are the final body's); null for a body that runs nothing (a lone shade).
     /// </summary>
     public static string Lower(string name, string source, bool overlay, out HostList[] lists, out GraphGroup[] groups, out StackBuild? planned)
     {
         lists = [];
         groups = [];
-        planned = null;
-        source = ColourUniforms.Lower(XsFixtures.Lower(FixtureNodes.Lower(source)));
+        source = ColourUniforms.Lower(XsFixtures.Lower(source));
         if (overlay)
-            return XsStack.Lower(PresentDraws.Lower(source), out planned, out _);
+            return XsStack.Lower(source, out planned, out _);
         source = TextLiterals.Lower(name, HostLiterals.Lower(name, FrameRanges.Lower(DebugNodes.Lower(source)), out lists));
-        source = WatchNodes.Lower(ShapeSites.Lower(ProbeNodes.Lower(PresentDraws.Lower(BuildMeshEach.Lower(name, BuildEach.Lower(name, BuildSystems.Lower(name, BuildWorld.Lower(name, DeformGrid.Lower(source), out groups))))))));
-        source = XsStack.Lower(source, out planned, out GraphGroup[] made);
-        if (made.Length > 0)
-            groups = made;
-        return source;
+        source = WatchNodes.Lower(ShapeSites.Lower(ProbeNodes.Lower(DeformGrid.Lower(source))));
+        return XsStack.Lower(source, out planned, out groups);
     }
 }

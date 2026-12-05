@@ -75,7 +75,7 @@ public sealed record BuildPass(string Name, int Threads, BuildExpression? Over, 
     /// <summary>A mesh draw marked <c>[OneSided]</c>: triangles facing away from the target are dropped.</summary>
     public bool OneSided { get; init; }
 
-    /// <summary>A draw marked <c>[CoversBox]</c>: its grid covers the item's box on the target instead of its quad.</summary>
+    /// <summary>A draw that covers the box (<c>present</c>'s): its grid covers the item's box on the target instead of its quad.</summary>
     public bool CoversBox { get; init; }
 
     /// <summary>Hardware stencil test/write mode (<c>[StencilVolume]</c>, <c>[StencilEqual]</c>, <c>[StencilNotEqual]</c>).</summary>
@@ -183,7 +183,7 @@ public sealed partial class StackBuild
 
     /// <summary>Why a stage can't run: it reads a <c>sampled(image)</c> handle where no sampler stands behind it.</summary>
     public const string Unsampled =
-        "sampled(image) hands out the image's sampler only in a [Pixels] or [Draw] pass, naming one of the graph's float4 or [Depth] images (sampled(glow)); "
+        "sampled(image) hands out the image's sampler only in a pixel system or a draw, naming one of the stack's float, float2 or float4 images (sampled(glow)); "
         + "pass what it returns to helpers. Elsewhere read with sampled(image, at, size).";
 
     /// <summary>Whether image <paramref name="k"/> can be read through a sampler: a float/float2/float4 or <c>[Depth]</c>/<c>[DepthStencil]</c> image of its own, not packed with others.</summary>
@@ -205,7 +205,6 @@ public sealed partial class StackBuild
 
     private readonly string _code;
     private readonly BuildConstants _constants;
-    private readonly (int Start, int End) _schedule;
     private readonly List<BuildPass> _passes;
 
     public IReadOnlyList<BuildBuffer> Buffers { get; }
@@ -231,12 +230,11 @@ public sealed partial class StackBuild
 
     public IReadOnlyList<BuildStep> Schedule { get; }
 
-    private StackBuild(string code, (int, int) schedule, BuildParts? given = null)
+    private StackBuild(string code, BuildParts given)
     {
         _code = code;
         _constants = new BuildConstants(code);
-        _schedule = schedule;
-        (List<BuildBuffer> buffers, List<BuildImage> images, List<BuildBundle> bundles) = given is null ? BuildDeclarations.Read(code, Constant) : (given.Buffers, given.Images, given.Bundles);
+        (List<BuildBuffer> buffers, List<BuildImage> images, List<BuildBundle> bundles) = (given.Buffers, given.Images, given.Bundles);
         if (buffers.Count > ListReach.MaxLists)
             throw new BuildProblem(buffers[ListReach.MaxLists].Start,
                 $"{buffers[ListReach.MaxLists].Name} is list {ListReach.MaxLists + 1}: a stack keeps at most {ListReach.MaxLists} (ListReach.MaxLists), counting the world's columns, stamps and queries.");
@@ -244,7 +242,7 @@ public sealed partial class StackBuild
         Bundles = bundles;
         CachesBuffers = buffers.Exists(buffer => buffer.Cached);
         Images = images;
-        _passes = given?.Passes ?? BuildPasses.Read(code, Constant, library: false);
+        _passes = given.Passes;
         for (int p = 0; p < _passes.Count; p++)
         {
             if (BuildPasses.CountBuffer(_passes[p], _passes[p].CopiesName, "takes copies from", bundles, buffers) is var copiesBuf and >= 0)
@@ -269,40 +267,16 @@ public sealed partial class StackBuild
             }
         }
 
-        List<BuildStep> steps = given is null ? ReadSchedule() : BuildBlockCall.Resolved(given.Steps, bundles, _passes, buffers, Inline);
+        List<BuildStep> steps = BuildBlockCall.Resolved(given.Steps, bundles, _passes, buffers, Inline);
         (List<BuildImage> physical, List<BuildStep> renamed, _passes, List<ImagePack> packs) =
-            ImagePacking.Apply(code, [.. Images], _passes, steps, schedule);
+            ImagePacking.Apply(code, [.. Images], _passes, steps);
         Images = physical;
         Schedule = renamed;
         Packs = packs;
     }
 
-    /// <summary>The body's BUILD brick read, or null when it has no <c>build()</c>; throws <see cref="BuildProblem"/> when it is written wrong.</summary>
-    public static StackBuild? Of(string source)
-    {
-        string code = BuildText.Blank(source);
-        Match entry = BuildEntry().Match(code);
-        if (!entry.Success)
-        {
-            Match stray = Regex.Match(code, @"\[\s*(?:Pass\s*\(|Pixels\s*[(\]]|(?:Mesh)?Draw\s*[(\]])");
-            if (stray.Success || BuildDeclarations.Any(code))
-                throw new BuildProblem(stray.Success ? stray.Index : 0, "Lists, Counters, Images, [Pass], [Pixels] and [Draw] belong to a graph: declare a void graph() that runs them, in any of the stack's files.");
-            return null;
-        }
-
-        int open = code.IndexOf('{', entry.Index + entry.Length);
-        int close = BuildText.Matching(code, open);
-        if (open < 0 || close < 0)
-            throw new BuildProblem(entry.Index, "graph() needs a body in braces.");
-        return new StackBuild(code, (entry.Index, close + 1));
-    }
-
-    /// <summary>A plan whose parts a front end made (XSlang, <see cref="XsBuild"/>), over its lowered body: nothing read from text.</summary>
-    public static StackBuild From(string code, BuildParts parts) => new(code, (0, 0), parts);
-
-    /// <summary>The schedule: <c>graph()</c>, or <c>build()</c> as stacks first named it.</summary>
-    [GeneratedRegex(@"\bvoid\s+(?:graph|build)\s*\(\s*\)")]
-    private static partial Regex BuildEntry();
+    /// <summary>A plan whose parts a front end made (XSlang, <see cref="XsBuild"/>), over its lowered body.</summary>
+    public static StackBuild From(string code, BuildParts parts) => new(code, parts);
 
     /// <summary>A <c>static const</c> of the body, worked out; null when there is none by that name or it can't be.</summary>
     public BuildValue? Constant(string name) => _constants.Of(name);
@@ -370,7 +344,6 @@ public sealed partial class StackBuild
 
         foreach (BuildPass pass in _passes.Where(pass => pass.Library is null))
             spans.Add((pass.Start, pass.End, ""));
-        spans.Add((_schedule.Start, _schedule.End, ""));
         // A Stored value is its buffer's one element wherever the code names it: book.written is book[0].written.
         string blank = BuildText.Blank(source);
         foreach (BuildBuffer stored in Buffers.Where(buffer => buffer.Stored))

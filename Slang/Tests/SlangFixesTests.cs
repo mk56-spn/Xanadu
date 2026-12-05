@@ -25,7 +25,7 @@ public sealed class SlangFixesTests
     [TestCase("float f()\n{\n    colour c;\n    return c.a;\n}", "colour c;", "colour c = colours.transparent;")]
     [TestCase("void f()\n{\n    s.anchored(mouse);\n}", "anchored(mouse)", "moved(mouse)")]
     [TestCase("float f(float2 d)\n{\n    float length = 2;\n    return length(d);\n}", "float length = 2;", "float lengthValue = 2;")]
-    [TestCase("[Grid(8, 8)] ItemVertex deform(ItemVertex v) => v;\nvoid graph() {}", "[Grid(8, 8)] ", "")]
+    [TestCase("[Grid(8, 8)] ItemVertex deform(ItemVertex v) => v;\nsystem tick once {}", "[Grid(8, 8)] ", "")]
     [TestCase("ItemVertex deform(ItemVertex v) { v.wave(1, 2, 3); return v; }", "ItemVertex deform", "[Grid(96, 54)] ItemVertex deform")]
     public void ALintWarningsFix(string code, string was, string now)
     {

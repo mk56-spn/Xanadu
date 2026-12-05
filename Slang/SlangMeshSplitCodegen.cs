@@ -6,9 +6,9 @@ using System.Text.RegularExpressions;
 namespace Xanadu.Slang;
 
 /// <summary>
-/// Emits idiomatic Xanadu Slang render-graph code from a <see cref="SplitPlan"/>: an HDR <c>Image&lt;float4&gt;</c>,
-/// tight <c>[Draw(..., blend: add)]</c> bounding meshes for each localized emitter, a full-quad composite draw onto
-/// <c>frame</c>, and the <c>void graph()</c> schedule.
+/// Emits a stack's XSlang from a <see cref="SplitPlan"/>: an HDR <c>image float4</c>, a tight bounding mesh for each
+/// localized emitter drawn into it with <c>blend add</c>, and a full-quad composite draw onto <c>frame</c>
+/// (<see cref="SplitDraws"/>).
 /// </summary>
 internal static partial class SlangMeshSplitCodegen
 {
@@ -39,7 +39,7 @@ internal static partial class SlangMeshSplitCodegen
         string rotBoxHelper = needRotBox ? Pick("quadOnRotatedBox") : "";
 
         var sb = new StringBuilder();
-        sb.AppendLine($"Image<float4> {lightMap};");
+        sb.AppendLine($"image float4 {lightMap};");
         sb.AppendLine();
 
         if (needSegment)
@@ -104,29 +104,31 @@ internal static partial class SlangMeshSplitCodegen
             sb.AppendLine();
         }
 
-        var drawNames = new List<string>();
+        var draws = new List<SplitDraws.Draw>();
         string inputParam = plan.InputParam ?? "i";
 
         foreach (SplitLayer layer in plan.Layers)
         {
             string drawFn = Pick(layer.Name + "Mesh");
             string lookFn = Pick(layer.Name + "Look");
-            drawNames.Add(drawFn);
+            string system = Pick(layer.Name + "Draw");
 
             if (layer.Bound is StageShowBound stageShow && layer.Decomposed is not null)
             {
                 EmitStageShow(sb, plan, layer, stageShow, drawFn, lookFn, coneHelper, boxHelper);
+                draws.Add(new(system, drawFn, lookFn, lightMap, "add", 6));
                 continue;
             }
 
             if (layer.Bound is FanBound fan && layer.Decomposed is not null)
             {
                 EmitFan(sb, plan, layer, fan, drawFn, lookFn, coneHelper);
+                draws.Add(new(system, drawFn, lookFn, lightMap, "add", fan.MeshCount));
                 continue;
             }
 
             // Standard single-quad localized (or full-quad fallback) draw.
-            sb.AppendLine($"[Draw(shade: {lookFn}, blend: add)]");
+            draws.Add(new(system, drawFn, lookFn, lightMap, "add"));
             if (layer.Bound is FullQuadBound)
             {
                 sb.AppendLine($"ItemVertex {drawFn}(ItemVertex v) => v;");
@@ -173,7 +175,6 @@ internal static partial class SlangMeshSplitCodegen
         // Final composite pass onto frame.
         string compositeDraw = Pick("composite");
         string compositeLook = Pick("compositeLook");
-        sb.AppendLine($"[Draw(shade: {compositeLook})]");
         sb.AppendLine($"ItemVertex {compositeDraw}(ItemVertex v) => v;");
         sb.AppendLine();
         sb.AppendLine($"float4 {compositeLook}(ItemInput {inputParam})");
@@ -186,28 +187,21 @@ internal static partial class SlangMeshSplitCodegen
         compRoots.Remove(plan.AccumulatorName);
         EmitCompositeSlice(sb, plan, compRoots);
         string swizzle = plan.AccumulatorType == "float" ? "r" : "rgb";
-        sb.AppendLine($"    {plan.AccumulatorType} {plan.AccumulatorName} = {lightMap}[group.pixel].{swizzle};");
+        sb.AppendLine($"    {plan.AccumulatorType} {plan.AccumulatorName} = {lightMap}[uint2({inputParam}.uv * {lightMap}.size)].{swizzle};");
         foreach (SplitStatement st in plan.CompositeStatements)
             sb.AppendLine($"    {st.Text}");
         sb.AppendLine("}");
         sb.AppendLine();
 
-        // Graph schedule.
-        sb.AppendLine("void graph()");
-        sb.AppendLine("{");
-        foreach (string draw in drawNames)
-            sb.AppendLine($"    {draw}({lightMap});");
-        sb.AppendLine($"    {compositeDraw}(frame);");
-        sb.Append('}');
-
-        return sb.ToString();
+        draws.Add(new(Pick("compositeDraw"), compositeDraw, compositeLook, "frame", Reads: lightMap));
+        SplitDraws.Emit(sb, draws);
+        return sb.ToString().TrimEnd();
     }
 
     private static void EmitStageShow(StringBuilder sb, SplitPlan plan, SplitLayer layer, StageShowBound s,
         string drawFn, string lookFn, string coneHelper, string boxHelper)
     {
         string inputParam = plan.InputParam ?? "i";
-        sb.AppendLine($"[Draw(shade: {lookFn}, blend: add, copies: 6)]");
         sb.AppendLine($"ItemVertex {drawFn}(ItemVertex v)");
         sb.AppendLine("{");
         EmitUniformSlice(sb, plan, BoundIds(s), toVertex: true);
@@ -265,7 +259,6 @@ internal static partial class SlangMeshSplitCodegen
     {
         string inputParam = plan.InputParam ?? "i";
         int copies = f.MeshCount;
-        sb.AppendLine($"[Draw(shade: {lookFn}, blend: add, copies: {copies})]");
         sb.AppendLine($"ItemVertex {drawFn}(ItemVertex v)");
         sb.AppendLine("{");
         EmitUniformSlice(sb, plan, BoundIds(f), toVertex: true);

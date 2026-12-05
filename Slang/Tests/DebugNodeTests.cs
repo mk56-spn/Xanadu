@@ -13,18 +13,17 @@ public sealed class DebugNodeTests
     private const string Source = """
         import xanadu;
         import debug;
-        [Size(8)] List<float> xs;
-        [Pass(over: 8)]
-        void fill(uint i)
+        list float xs[8];
+        system fill each i < 8 writes xs
         {
             xs[i] = float(i);
             if (i == 3)
                 print("cell {} holds {}", i, xs[i]);
         }
-        void graph() { fill(); }
+
         """;
 
-    private static string Composed(string source) => ShaderStack.Compose("print", [new StackFile("graph.slang", source)]);
+    private static string Composed(string source) => ShaderStack.Compose("print", [new StackFile("graph.xs", source)]);
 
     [Test]
     public void AskedPrintsReportIntoTheRing()
@@ -35,7 +34,7 @@ public sealed class DebugNodeTests
         Assert.That(build.Buffers.Single(b => b.Name == DebugNodes.Ring).Reported, Is.True);
 
         DebugSite site = DebugNodes.Sites(source).Single();
-        Assert.That((site.Label, site.Line, site.Format, site.Values, site.Check), Is.EqualTo(("print/graph.slang", 9, "cell {} holds {}", 2, false)));
+        Assert.That((site.Label, site.Line, site.Format, site.Values, site.Check), Is.EqualTo(("print/graph.xs", 8, "cell {} holds {}", 2, false)));
     }
 
     [Test]
@@ -60,21 +59,19 @@ public sealed class DebugNodeTests
         const string checking = """
             import xanadu;
             import debug;
-            [Size(8)] List<float> xs;
-            [Pass(over: 8)]
-            void fill(uint i)
+            list float xs[8];
+            system fill each i < 8 writes xs
             {
                 check(i < 4, "i {} past the half", i);
                 xs[i] = float(i);
             }
-            void graph() { fill(); }
             """;
         string source = DebugNodes.Ask(Composed(checking));
         CompiledShader compiled = SlangShaders.CompileEffectBody("print", source);
         Assert.That(compiled.Build!.Shape.Buffers.Single(b => b.Name == DebugNodes.Checks).Reported, Is.True);
 
         DebugSite site = DebugNodes.Sites(source).Single();
-        Assert.That((site.Line, site.Format, site.Check), Is.EqualTo((7, "i {} past the half", true)));
+        Assert.That((site.Line, site.Format, site.Check), Is.EqualTo((6, "i {} past the half", true)));
 
         uint[] slots = new uint[DebugNodes.Stride];
         (slots[0], slots[1], slots[2]) = (4, 2u | 16u, 5);
@@ -96,7 +93,7 @@ public sealed class DebugNodeTests
                 return float4(i.uv, 0.0, 1.0);
             }
             """;
-        string source = DebugNodes.Ask(ShaderStack.Compose("print", [new StackFile("shade.slang", shading)]));
+        string source = DebugNodes.Ask(ShaderStack.Compose("print", [new StackFile("shade.xs", shading)]));
         CompiledShader compiled = SlangShaders.CompileEffectBody("print", source);
         Assert.That(compiled.Build!.Shape.Buffers.Single(b => b.Name == DebugNodes.Checks).Reported, Is.True);
         Assert.That(DebugNodes.Sites(source).Single().Line, Is.EqualTo(5));
@@ -105,7 +102,7 @@ public sealed class DebugNodeTests
     [Test]
     public void ReadFillsTheFormat()
     {
-        DebugSite[] sites = [new("s/a.slang", 1, "cell {} holds {}", 2, false)];
+        DebugSite[] sites = [new("s/a.xs", 1, "cell {} holds {}", 2, false)];
         uint[] ring = new uint[DebugNodes.Head + DebugNodes.Stride];
         ring[0] = 5;
         ring[DebugNodes.Head] = 0;

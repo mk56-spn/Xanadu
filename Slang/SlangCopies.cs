@@ -39,8 +39,8 @@ public static partial class SlangCopies
     /// <summary>Why a stack's source has no copied form, without invoking Slang; null when it needs compiling to tell.</summary>
     public static string? SourceRefusal(string name, string source)
     {
-        string lowered = StackLowering.Lower(name, source, overlay: false, out _, out _);
-        if (StackBuild.Of(lowered) is not null)
+        string lowered = StackLowering.Lower(name, source, overlay: false, out _, out _, out StackBuild? planned);
+        if (planned is not null)
             return "a graph draws its own copies";
         if (SlangShaders.Deforms(lowered) && DeformGrid.Of(lowered) is { } grid && grid.Columns * grid.Rows > 1)
             return "its deform cuts a [Grid]";
@@ -68,9 +68,7 @@ public static partial class SlangCopies
         string loads = Loads(effect.Params);
         string patches = Patches(effect.Params);
         string placed = deforms ? "xanaduUserDeform(v)" : "v";
-        string drawAttrs = deforms
-            ? "[Draw(shade: xanaduCopyShade, copies: xanaduTotalCopies)]"
-            : "[OrderDepth] [Draw(shade: xanaduCopyShade, copies: xanaduTotalCopies)]";
+        string drawAttrs = deforms ? "" : "[OrderDepth]";
         string keepOut = deforms ? "if (c.a <= 0.0) discard;" : "";
 
         return $$"""
@@ -117,13 +115,6 @@ public static partial class SlangCopies
                 uint pad0, pad1, pad2;
             };
 
-            [Host] List<XanaduCopy> xanaduCopies;
-            [Host] List<uint> xanaduCopyValues;
-            [Host] List<XanaduCopyCorner> xanaduCorners;
-            [Shared] [Size({{PlacedCorners}})] List<XanaduCopyCorner> xanaduPlacedCorners;
-            [Shared] [Size({{PlacedWords}})] List<uint> xanaduPlacedWords;
-            [Host] List<uint2> xanaduCopyPatches;
-            [Shared] [Size({{PlacedMaskCorners}})] List<XanaduMaskCorner> xanaduPlacedMasks;
             uniform float xanaduTriCount;
             uniform float xanaduTotalCopies;
 
@@ -168,54 +159,65 @@ public static partial class SlangCopies
                 return false;
             }
 
-            {{drawAttrs}}
-            ItemVertex xanaduCopyDraw(ItemVertex v)
-            {
-                uint tris = max(uint(xanaduTriCount), 1u);
-                uint copyIdx = copy / tris;
-                uint tri = copy % tris;
-                uint k = v.index % 6;
-                uint at = k < 3 ? k : 0;
-                XanaduCopy inst = xanaduCopies[copyIdx];
-                XanaduCopyCorner c = inst.placed != 0 ? xanaduPlacedCorners[inst.placedAt + tri * 3 + at] : xanaduCorners[tri * 3 + at];
-                xanaduLoadCopy(inst.valuesAt);
-                xanaduPatchCopy(inst);
-                unit = max(inst.unit, 1e-4);
-                float2 p = xanaduCopyPlace(inst, c.position);
-                float4 tinted = c.colour * inst.modulate;
-                tinted.rgb = lerp(tinted.rgb, inst.flash.rgb, saturate(inst.flash.a));
-                float2 uv = float2(c.uv.x + inst.uvShift, c.uv.y);
-                Canvas rest = canvasFrom(xanaduCopyTurn(inst, c.restX), xanaduCopyTurn(inst, c.restY), xanaduCopyPlace(inst, c.restCorner), c.uv);
-                v.position = p;
-                v.uv = uv;
-                v.colour = tinted;
-                v.local = c.local;
-                v.rest = rest;
-                v.index = c.index;
-                v.depth = 0.0;
-                return {{placed}};
-            }
-
-            float4 xanaduCopyShade(ItemInput i)
-            {
-                uint tris = max(uint(xanaduTriCount), 1u);
-                uint copyIdx = copy / tris;
-                XanaduCopy inst = xanaduCopies[copyIdx];
-                xanaduLoadCopy(inst.valuesAt);
-                xanaduPatchCopy(inst);
-                unit = max(inst.unit, 1e-4);
-                i.unit = unit;
-                shading.unit = unit;
-                if (inst.masks > 0 && !xanaduInsideMask(inst, i.local))
-                    discard;
-                float4 c = xanaduUserShade({{shadeArgs}});
-                {{keepOut}}
-                return c;
-            }
-
             float4 shade(ItemInput i) { return float4(0.0); }
 
-            void graph() { xanaduCopyDraw(frame); }
+            #line 1 "copies (generated).xs"
+            inbox XanaduCopy xanaduCopies;
+            inbox uint xanaduCopyValues;
+            inbox XanaduCopyCorner xanaduCorners;
+            inbox uint2 xanaduCopyPatches;
+            [Shared] list XanaduCopyCorner xanaduPlacedCorners[{{PlacedCorners}}];
+            [Shared] list uint xanaduPlacedWords[{{PlacedWords}}];
+            [Shared] list XanaduMaskCorner xanaduPlacedMasks[{{PlacedMaskCorners}}];
+
+            {{drawAttrs}}
+            system xanaduCopyDraw each xanaduAt < xanaduTotalCopies
+            {
+                // A copy is one triangle: the quad's fourth corner sits on its third, so the second triangle is empty.
+                ItemVertex corner(uint n)
+                {
+                    ItemVertex v = item.corner(n);
+                    uint tris = max(uint(xanaduTriCount), 1u);
+                    uint copyIdx = xanaduAt / tris;
+                    uint tri = xanaduAt % tris;
+                    uint at = min(n, 2u);
+                    XanaduCopy inst = xanaduCopies[copyIdx];
+                    XanaduCopyCorner c = inst.placed != 0 ? xanaduPlacedCorners[inst.placedAt + tri * 3 + at] : xanaduCorners[tri * 3 + at];
+                    xanaduLoadCopy(inst.valuesAt);
+                    xanaduPatchCopy(inst);
+                    unit = max(inst.unit, 1e-4);
+                    float2 p = xanaduCopyPlace(inst, c.position);
+                    float4 tinted = c.colour * inst.modulate;
+                    tinted.rgb = lerp(tinted.rgb, inst.flash.rgb, saturate(inst.flash.a));
+                    float2 uv = float2(c.uv.x + inst.uvShift, c.uv.y);
+                    Canvas rest = canvasFrom(xanaduCopyTurn(inst, c.restX), xanaduCopyTurn(inst, c.restY), xanaduCopyPlace(inst, c.restCorner), c.uv);
+                    v.position = p;
+                    v.uv = uv;
+                    v.colour = tinted;
+                    v.local = c.local;
+                    v.rest = rest;
+                    v.index = c.index;
+                    v.depth = 0.0;
+                    return {{placed}};
+                }
+                raster 4 corners of corner as strip
+
+                each fragment ItemInput i
+                {
+                    uint tris = max(uint(xanaduTriCount), 1u);
+                    XanaduCopy inst = xanaduCopies[xanaduAt / tris];
+                    xanaduLoadCopy(inst.valuesAt);
+                    xanaduPatchCopy(inst);
+                    unit = max(inst.unit, 1e-4);
+                    i.unit = unit;
+                    shading.unit = unit;
+                    if (inst.masks > 0 && !xanaduInsideMask(inst, i.local))
+                        discard;
+                    float4 c = xanaduUserShade({{shadeArgs}});
+                    {{keepOut}}
+                    merge c into frame;
+                }
+            }
             """;
     }
 

@@ -11,40 +11,41 @@ public sealed class ImagePackingTests
     public void UseTheLibrary() => ShippedLibrary.UseForCompiling();
 
     private static CompiledShader Compile(string source) =>
-        SlangShaders.CompileEffectBody("packing", ShaderStack.Compose("packing", [new StackFile("graph.slang", source)]));
+        SlangShaders.CompileEffectBody("packing", ShaderStack.Compose("packing", [new StackFile("graph.xs", source)]));
 
     private const string Six = """
         import xanadu;
 
-        Image<float> a;
-        [Clear(1)] Image<float> b;
-        Image<float> c;
-        Image<float> d;
-        Image<float2> e;
-        Image<uint> f;
-        Image<float4> shown;
+        image float a;
+        [Clear(1)] image float b;
+        image float c;
+        image float d;
+        image float2 e;
+        image uint f;
+        image float4 shown;
 
-        struct Six { float a; float b; float c; float d; float2 e; uint f; };
-
-        [Draw(4, 4, shade: look)]
-        ItemVertex flat(ItemVertex v) { return v; }
-
-        Six look(ItemInput i)
+        system flat once writes a, b, c, d, e, f
         {
-            Six s;
-            s.a = 0.1; s.b = 0.2; s.c = 0.3; s.d = 0.4; s.e = i.uv; s.f = 7;
-            return s;
+            ItemVertex corner(uint k) { return item.corner(k); }
+            raster grid(4, 4) of corner
+
+            each fragment ItemInput i
+            {
+                merge 0.1 into a;
+                merge 0.2 into b;
+                merge 0.3 into c;
+                merge 0.4 into d;
+                merge i.uv into e;
+                merge 7u into f;
+            }
         }
 
-        [Pixels(8, 8)]
-        void sum(ItemInput i, Canvas canvas)
+        system sum after flat each pixel px in shown reads a, b, c, d, e, f
         {
-            uint w, h;
-            a.GetDimensions(w, h);
-            shown[group.pixel] = float4(a[group.pixel] + b[group.pixel] + c[group.pixel] + d[group.pixel], e[group.pixel], float(f[group.pixel]));
+            px.value = float4(a[px.at] + b[px.at] + c[px.at] + d[px.at], e[px.at], float(f[px.at]));
         }
 
-        void graph() { flat(a, b, c, d, e, f); sum(); present(shown); }
+        present(shown);
         """;
 
     [Test]
@@ -93,8 +94,8 @@ public sealed class ImagePackingTests
     [Test]
     public void APackedImagePassedOnWholeIsAProblem()
     {
-        string passedOn = Six.Replace("[Pixels(8, 8)]", "float first(RWTexture2D<float> t) { return t[uint2(0)]; }\n[Pixels(8, 8)]")
-            .Replace("shown[group.pixel] = float4(", "shown[group.pixel] = first(a) + float4(");
+        string passedOn = Six.Replace("system sum", "float first(RWTexture2D<float> t) { return t[uint2(0)]; }\n\nsystem sum")
+            .Replace("px.value = float4(", "px.value = first(a) + float4(");
 
         Assert.That(() => Compile(passedOn), Throws.Exception.With.Message.Contains("can't be passed on whole"));
     }

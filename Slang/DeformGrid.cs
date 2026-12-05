@@ -24,18 +24,16 @@ public static class DeformGrid
     }
 
     /// <summary>
-    /// Lowers a shade-only stack's <c>[Grid(c, r)]</c> deform into a 1-node <c>[Draw(c, r, shade: shade)]</c>
-    /// exit on the graph so the GPU generates the grid directly from <c>SV_VertexID</c>. A stack with a graph (a
-    /// <c>graph()</c>, or XSlang systems) keeps its deform as it is, as the item draws it.
+    /// Lowers a shade-only stack's <c>[Grid(c, r)]</c> deform into a draw (<c>raster grid(c, r)</c>) whose corners are the
+    /// deform's and whose fragment is the shade, so the GPU cuts the grid straight from <c>SV_VertexID</c>. A stack with
+    /// systems keeps its deform as it is, as the item draws it. Lines stay put.
     /// </summary>
     public static string Lower(string source)
     {
         string blanked = Blanked(source);
         Match grid = Regex.Match(blanked, @"\[\s*Grid\s*\(\s*(\d+)\s*,\s*(\d+)\s*\)\s*\]");
-        if (!grid.Success)
-            return source;
-        if (Regex.IsMatch(blanked, @"\bvoid\s+(?:graph|build)\s*\(") || !Regex.IsMatch(blanked, @"\bshade\s*\(")
-            || XsStack.Holds(source) && Regex.IsMatch(blanked, @"(?m)^\s*system\s+\w+"))
+        if (!grid.Success || !Regex.IsMatch(blanked, @"\bshade\s*\(") || Regex.IsMatch(blanked, @"(?m)^\s*system\s+\w+")
+            || ShadeSignature.Arguments(source, out _) is not { } arguments)
             return source;
         Match deform = Regex.Match(blanked, @"\bItemVertex\s+deform\s*\(");
         if (!deform.Success)
@@ -43,9 +41,26 @@ public static class DeformGrid
         int columns = Math.Clamp(int.Parse(grid.Groups[1].Value), 1, Most);
         int rows = Math.Clamp(int.Parse(grid.Groups[2].Value), 1, Most);
         int nameStart = source.IndexOf("deform", deform.Index, StringComparison.Ordinal);
-        string replaced = $"{source[..grid.Index]}[Draw({columns}, {rows}, shade: shade)]{source[(grid.Index + grid.Length)..nameStart]}xanaduGridDraw{source[(nameStart + 6)..]}";
-        return replaced + "\nvoid graph() { xanaduGridDraw(frame); }\n";
+        string renamed = $"{source[..grid.Index]}{new string(' ', grid.Length)}{source[(grid.Index + grid.Length)..nameStart]}{Deform}{source[(nameStart + 6)..]}";
+        return renamed + $$"""
+
+            #line 1 "grid (generated).xs"
+            system {{Draw}} once
+            {
+                ItemVertex cornered(uint k) { return {{Deform}}(item.corner(k)); }
+                raster grid({{columns}}, {{rows}}) of cornered
+
+                each fragment ItemInput i
+                {
+                    merge shade({{arguments}}) into frame;
+                }
+            }
+
+            """;
     }
+
+    /// <summary>The draw a gridded deform becomes, and what its deform is renamed so the item draws none.</summary>
+    private const string Draw = "xanaduGridDraw", Deform = "xanaduGridDeform";
 
     /// <summary>Throws, worded as Slang's errors are, when a gridded deform sits in a graph that works per item.</summary>
     public static void Check(string name, string source, StackBuild? build)

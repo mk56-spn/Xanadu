@@ -51,24 +51,40 @@ public static partial class XsStack
             lowered.Out.Append(body, at, body.Length - at);
             if (!lowered.Graphs)
                 return lowered.Out.ToString();
-            lowered.Link();
-            BuildParts parts = lowered.Finish();
-            groups = lowered.Groups;
-            string text = lowered.Out.ToString();
             try
             {
+                lowered.Link();
+                BuildParts parts = lowered.Finish();
+                groups = lowered.Groups;
+                string text = lowered.Out.ToString();
                 build = StackBuild.From(text, parts);
+                return text;
             }
             catch (BuildProblem problem)
             {
-                throw new System.InvalidOperationException($"{SlangShaders.Where(sections[0].Label, text, problem.Index)}: error: {problem.Message}");
+                throw new System.InvalidOperationException($"{SlangShaders.Where(sections[0].Label, lowered.Out.ToString(), problem.Index)}: error: {problem.Message}");
             }
-
-            return text;
         }
         catch (XsError problem)
         {
             throw new System.InvalidOperationException(problem.Message, problem);
+        }
+    }
+
+    /// <summary>
+    /// The plan a body's XSlang sections make, for the tools that add to a stack from what it runs (watches, probes);
+    /// null when it makes none or can't be read (the compile then says why).
+    /// </summary>
+    public static StackBuild? Plan(string body)
+    {
+        try
+        {
+            Lower(body, out StackBuild? build, out _);
+            return build;
+        }
+        catch (System.InvalidOperationException)
+        {
+            return null;
         }
     }
 

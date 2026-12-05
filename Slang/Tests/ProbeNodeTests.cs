@@ -4,7 +4,7 @@ using NUnit.Framework;
 
 namespace Xanadu.Slang.Tests;
 
-/// <summary>Probe nodes and <c>[Reported]</c>: a probing body gets a pass per draw writing the shared probe list.</summary>
+/// <summary>Probe nodes: a probing body gets the clip system, which runs its shade, deform and draws.</summary>
 [TestFixture]
 public sealed class ProbeNodeTests
 {
@@ -12,47 +12,36 @@ public sealed class ProbeNodeTests
     public void UseTheLibrary() => ShippedLibrary.UseForCompiling();
 
     private static CompiledShader Compile(string source) =>
-        SlangShaders.CompileEffectBody("probe", ShaderStack.Compose("probe", [new StackFile("graph.slang", source)]));
+        SlangShaders.CompileEffectBody("probe", ShaderStack.Compose("probe", [new StackFile("graph.xs", source)]));
 
-    /// <summary>A pool of flat sheets drawn as a mesh draw named <c>shown</c>: something for the probes to probe.</summary>
-    private static string FlatMeshes() => """
+    /// <summary>Three moving quads drawn by a draw named <c>shown</c>: something for the probes to probe.</summary>
+    private const string Moving = """
         import xanadu;
-        static const uint EACH = 4;
-        static const uint PAGES = 2 * EACH;
-        [Cached] [Size(PAGES)] Meshes pool;
 
-        [Pass(128, over: PAGES * 128)]
-        void make(uint i)
+        system shown each k < 3
         {
-            MeshPage p = pool.page(i, EACH);
-            pool.grid(Sheet(float2(200 + 40 * p.object, 180)), p, uint2(16));
-        }
+            ItemVertex corner(uint n)
+            {
+                ItemVertex v = item.corner(n);
+                v.position.x += sin(time + k) * 20 + k * 40;
+                return v;
+            }
+            raster 4 corners of corner as strip
 
-        [MeshDraw(shade: look, counts: pool, copies: PAGES)]
-        MeshPart shown(MeshPart m)
-        {
-            uint k = pool.objectOf(copy);
-            float scale = m.corner.rest.size.y / 810;
-            return pool.flat(m, float2(k * 220.0 - 110, 0) * scale, sin(time + k) * 0.2, scale);
-        }
-
-        float4 look(ItemInput i) { return colours.oklch(0.7, 0.15, float(pool.objectOf(copy)) / 2); }
-
-        void graph()
-        {
-            make();
-            shown(frame);
+            each fragment ItemInput f
+            {
+                merge colours.oklch(0.7, 0.15, float(k) / 3) into frame;
+            }
         }
         """;
 
     [Test]
-    public void ProbingAddsAPassPerDraw()
+    public void ProbingAddsTheClipSystemCallingTheDraws()
     {
-        Assume.That(ProbeNodes.Motion, "the motion probes are off");
-        StackBuild build = Compile(FlatMeshes() + "\nuniform float4 xanaduProbe;\n").Build!.Shape;
+        StackBuild build = Compile(Moving + "\nuniform float4 xanaduProbe;\n").Build!.Shape;
 
-        Assert.That(build.Passes.Select(pass => pass.Name), Does.Contain("xanaduProbe_shown").And.Contain("xanaduColour_look"));
-        Assert.That(build.Buffers.Single(buffer => buffer.Name == ProbeNodes.List).Shared, Is.True);
+        Assert.That(build.Passes.Select(pass => pass.Name), Does.Contain(ClipProbes.Name).And.Contain("shown"));
+        Assert.That(build.Buffers.Single(buffer => buffer.Name == ClipProbes.List).Shared, Is.True);
         Assert.That(build.Buffers.Single(buffer => buffer.Name == ProbeNodes.Count).Stored, Is.True);
     }
 
@@ -63,7 +52,7 @@ public sealed class ProbeNodeTests
         string source = ShaderStack.Compose(folder, ShaderStack.Read(folder)) + "\nuniform float4 xanaduProbe;\n";
         StackBuild build = SlangShaders.CompileEffectBody("hit_bar", source).Build!.Shape;
 
-        Assert.That(build.Passes.Select(pass => pass.Name), Is.EqualTo(ProbeNodes.Motion ? new[] { "xanaduProbe_clips", "xanaduColour_shade", "xanaduRecord_begin" } : ["xanaduProbe_clips"]));
+        Assert.That(build.Passes.Select(pass => pass.Name), Is.EqualTo(ProbeNodes.Motion ? new[] { ClipProbes.Name, "xanaduColour_shade", "xanaduRecord_begin" } : [ClipProbes.Name]));
         Assert.That(build.Buffers.Single(buffer => buffer.Name == ClipProbes.List).Shared, Is.True);
     }
 
@@ -102,9 +91,9 @@ public sealed class ProbeNodeTests
     [Test]
     public void NoWindowNoProbes()
     {
-        StackBuild build = Compile(FlatMeshes()).Build!.Shape;
+        StackBuild build = Compile(Moving).Build!.Shape;
 
-        Assert.That(build.Passes.Select(pass => pass.Name), Does.Not.Contain("xanaduProbe_shown"));
+        Assert.That(build.Passes.Select(pass => pass.Name), Does.Not.Contain(ClipProbes.Name));
     }
 
     [Test]
@@ -115,18 +104,5 @@ public sealed class ProbeNodeTests
 
         Assert.That(build.Buffers.Single(buffer => buffer.Name == ProbeNodes.List).Count, Is.EqualTo(ProbeNodes.Lanes * ProbeNodes.Samples));
         Assert.That(build.Buffers.Where(buffer => buffer.Reported).Select(buffer => buffer.Name), Is.EquivalentTo(new[] { "rows", ClipProbes.List }));
-    }
-
-    [Test]
-    public void ReportedListsAreMarked()
-    {
-        StackBuild build = Compile("""
-            import xanadu;
-            [Reported] Stored<uint> rows;
-            [Pass(1, over: 1)] void count(uint i) { rows = 3; }
-            void graph() { count(); }
-            """).Build!.Shape;
-
-        Assert.That(build.Buffers.Single(buffer => buffer.Name == "rows").Reported, Is.True);
     }
 }

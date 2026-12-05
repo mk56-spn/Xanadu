@@ -65,8 +65,8 @@ public static partial class ShapeSites
     }
 
     /// <summary>
-    /// <paramref name="source"/> with the report pass called at the end of <c>graph()</c> (a stack without one gets
-    /// one): only when it asks (<see cref="Canvas"/>), has marked shapes and a shade to run.
+    /// <paramref name="source"/> with the report system after it, an outbox and a system run once a frame: only when
+    /// it asks (<see cref="Canvas"/>), has marked shapes and a shade to run.
     /// </summary>
     public static string Lower(string source)
     {
@@ -75,13 +75,12 @@ public static partial class ShapeSites
             || ShadeSignature.Arguments(source, out _) is not { } arguments)
             return source;
 
-        string generated = $$"""
+        return source + $$"""
 
-            #line 1 "{{Label}}"
+            #line 1 "{{Label}}.xs"
             import xanadu.shape;
-            [Reported] [Size({{Threads * Region}})] List<float4> {{List}};
-            [Pass({{Threads}}, over: {{Threads}})]
-            void {{Pass}}(uint t)
+            outbox float4 {{List}}[{{Threads * Region}}];
+            system {{Pass}} each t < {{Threads}} writes {{List}}
             {
                 float2 size = max({{Canvas}}.xy, float2(1.0));
                 float2 pixel = t == {{Grid * Grid}} ? {{Canvas}}.zw : (float2(t % {{Grid}}, t / {{Grid}}) + 0.5) / {{Grid}}.0 * size;
@@ -101,14 +100,6 @@ public static partial class ShapeSites
             }
 
             """;
-        Match entry = Entry().Match(code);
-        if (!entry.Success)
-            return source + generated + $"void graph() {{ {Pass}(); }}\n";
-        int close = BuildText.Matching(code, code.IndexOf('{', entry.Index + entry.Length));
-        if (close < 0)
-            return source;
-        // On the closing brace's line, so every line after keeps its number.
-        return source[..close] + $" {Pass}();" + source[close..] + generated;
     }
 
     /// <summary>
@@ -184,6 +175,4 @@ public static partial class ShapeSites
     [GeneratedRegex(@"\buniform\s+float4\s+xanaduShapeCanvas\s*;")]
     private static partial Regex Asked();
 
-    [GeneratedRegex(@"\bvoid\s+(?:graph|build)\s*\(\s*\)")]
-    private static partial Regex Entry();
 }

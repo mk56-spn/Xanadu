@@ -79,7 +79,7 @@ internal sealed class XsWorld(XsProgram program, string owner)
                 Access.InOut => WorldMode.InOut,
                 _ => WorldMode.In,
             }, column.Type, column.Name))];
-        var made = new WorldSystem(system.Name, start, system.Group, null, parameters, [.. entities.With], [.. entities.Without]);
+        var made = new WorldSystem(system.Name, start, system.Group, parameters, [.. entities.With], [.. entities.Without]);
         _systems.Add(made);
         pass = Over(system.Name, start);
         string columns = string.Join(", ", entities.Columns.Select(column => $"{column.Access.ToString().ToLowerInvariant()} {column.Type} {column.Name}"));

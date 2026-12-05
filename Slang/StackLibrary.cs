@@ -47,7 +47,7 @@ public sealed partial class StackLibrary
         Code = code;
         _constants = new BuildConstants(code);
         Blocks = BuildBlocks.Read(code, this);
-        Passes = BuildPasses.Read(code, _constants.Of, library: true);
+        Passes = BuildPasses.Read(code, _constants.Of);
         Schedules = ReadSchedules(code);
     }
 

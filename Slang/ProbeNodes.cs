@@ -10,9 +10,9 @@ namespace Xanadu.Slang;
 /// Probe nodes: a tool's way to see what a stack's code does over time, whatever way it is written; the clips half is
 /// <see cref="ClipProbes"/>, the colour half <see cref="ColourProbes"/>, what a stack keeps <see cref="RecordProbes"/>. This half shows how a graph's draws move. A body declaring
 /// <c>uniform float4 xanaduProbe;</c> (from, span in seconds, beats a second) gets, for each of its draws, a generated
-/// <c>[Pass]</c> that runs the draw's own vertex function at <see cref="Samples"/> times through that window, on three
+/// system that runs the draw's own vertex function at <see cref="Samples"/> times through that window, on three
 /// corners of each copy, and writes how the copy moved since the window's start (<c>probeMotion</c>: offset, turn, scale)
-/// into the frame's <c>[Shared]</c> <see cref="List"/>, a lane of <see cref="Samples"/> per copy, the draws' copies one
+/// into the frame's shared <see cref="List"/>, a lane of <see cref="Samples"/> per copy, the draws' copies one
 /// after another; <see cref="Count"/> says how many lanes there are. Any graph declaring the two reads them (the
 /// editor's lanes, <c>Editor/probe_lanes</c>). The game never declares the uniform, so it never probes.
 /// </summary>
@@ -40,58 +40,34 @@ public static partial class ProbeNodes
     private const string Label = "probes (generated)";
 
     /// <summary>
-    /// <paramref name="source"/> lowered for probing: its clips tagged with their sites, the clip pass
-    /// (<see cref="ClipProbes"/>), and a motion pass for each draw it can count the copies of, all called at the end of
-    /// <c>graph()</c> (a stack without one gets one that runs them). Unchanged without <see cref="Window"/>, or when its
-    /// graph can't be read (the compile then says why).
+    /// <paramref name="source"/> lowered for probing: its clips tagged with their sites, and after it the clip system
+    /// (<see cref="ClipProbes"/>) and, with <see cref="Motion"/>, a motion system for each draw it can count the copies
+    /// of, then the colour and recording ones, each after the one before. Unchanged without <see cref="Window"/>.
     /// </summary>
     public static string Lower(string source)
     {
         if (!Asked().IsMatch(BuildText.Blank(source)))
             return source;
         string sited = ClipProbes.Sited(source);
-        string code = BuildText.Blank(sited);
-        StackBuild? build;
-        try
-        {
-            build = StackBuild.Of(sited);
-        }
-        catch (BuildProblem)
-        {
-            return source;
-        }
-
+        StackBuild? build = XsStack.Plan(sited);
         List<(BuildPass Draw, long First, long Copies)> draws = build is null ? [] : [.. Probed(build)];
-        var passes = new StringBuilder(ClipProbes.Pass(ShadeSignature.Arguments(source, out _), SlangShaders.Deforms(source), draws));
-        var calls = new StringBuilder(" xanaduProbe_clips();");
+        var systems = new StringBuilder(ClipProbes.System(ShadeSignature.Arguments(source, out _), SlangShaders.Deforms(source), draws));
+        string last = ClipProbes.Name;
         if (Motion)
         {
-            (string colourPasses, string colourCalls) = ColourProbes.Of(source, build);
-            (string recordPasses, string recordCalls) = RecordProbes.Of(source, build);
-            passes.Append(colourPasses).Append(recordPasses);
-            calls.Append(colourCalls).Append(recordCalls);
+            long lanes = draws.Count == 0 ? 0 : Math.Min(draws[^1].First + draws[^1].Copies, Lanes);
+            foreach ((BuildPass draw, long first, long copies) in draws)
+            {
+                string name = $"xanaduProbe_{draw.Name}";
+                systems.Append(System(name, last, draw, first, copies, lanes));
+                last = name;
+            }
+
+            systems.Append(ColourProbes.Of(source, build, ref last)).Append(RecordProbes.Of(source, build, ref last));
         }
 
-        long lanes = 0;
-        foreach ((BuildPass draw, long first, long copies) in Motion ? draws : [])
-        {
-            string name = $"xanaduProbe_{draw.Name}";
-            passes.Append(Pass(name, draw, first, copies));
-            calls.Append($" {name}();");
-            lanes = first + copies;
-        }
-
-        string generated = $"\n#line 1 \"{Label}\"\nimport xanadu.probe;\n[Shared] [Size({Lanes * Samples})] List<float4> {List};\n"
-                           + $"[Shared] Stored<uint> {Count};\n"
-                           + passes.ToString().Replace("TOTAL", Math.Min(lanes, Lanes).ToString(CultureInfo.InvariantCulture));
-        Match entry = Entry().Match(code);
-        if (build is null || !entry.Success)
-            return sited + generated + $"void graph() {{{calls} }}\n";
-        int close = BuildText.Matching(code, code.IndexOf('{', entry.Index + entry.Length));
-        if (close < 0)
-            return source;
-        // On the closing brace's line, so every line after keeps its number.
-        return sited[..close] + calls + sited[close..] + generated;
+        return sited + $"\n#line 1 \"{Label}.xs\"\nimport xanadu.probe;\n[Shared] list float4 {List}[{Lanes * Samples}];\n"
+                     + $"[Shared] resource uint {Count};\n{systems}";
     }
 
     /// <summary>
@@ -100,20 +76,13 @@ public static partial class ProbeNodes
     /// </summary>
     public static string[] Labels(string source)
     {
-        try
-        {
-            if (StackBuild.Of(source) is not { } build)
-                return [];
-            var labels = new List<string>();
-            foreach ((BuildPass draw, long first, long copies) in Probed(build))
-                for (long c = 0; c < copies && first + c < Lanes; c++)
-                    labels.Add(copies == 1 ? draw.Name : $"{draw.Name} {c}");
-            return [.. labels];
-        }
-        catch (BuildProblem)
-        {
+        if (XsStack.Plan(source) is not { } build)
             return [];
-        }
+        var labels = new List<string>();
+        foreach ((BuildPass draw, long first, long copies) in Probed(build))
+            for (long c = 0; c < copies && first + c < Lanes; c++)
+                labels.Add(copies == 1 ? draw.Name : $"{draw.Name} {c}");
+        return [.. labels];
     }
 
     /// <summary>The draws probed, in order, with their first lane and copies: those whose copies the CPU can count, while lanes last.</summary>
@@ -149,10 +118,10 @@ public static partial class ProbeNodes
     internal static string Numbers(BuildPass draw) => string.Concat(draw.Parameters.Select(parameter => $", {parameter.Scalar}(0)"));
 
     /// <summary>
-    /// The probe pass of one draw: a thread a (copy, sample); each finds a triangle of its copy at the window's start,
+    /// The probe system of one draw: a thread a (copy, sample); each finds a triangle of its copy at the window's start,
     /// then measures where its corners went at its own sample's time.
     /// </summary>
-    private static string Pass(string name, BuildPass draw, long first, long copies)
+    private static string System(string name, string after, BuildPass draw, long first, long copies, long lanes)
     {
         (int across, int down, _, _) = draw.Draw!.Value;
         string corner = $"probeCorner(3 * t + CORNER, {across}, {down})";
@@ -161,12 +130,11 @@ public static partial class ProbeNodes
             ? $"{draw.Name}({corner.Replace("CORNER", k.ToString(CultureInfo.InvariantCulture))}{Numbers(draw)}).position"
             : $"{draw.Name}(probePart({draw.Name}(probePart(t){Numbers(draw)}).triangle[{k}]){Numbers(draw)}).corner.position";
         return $$"""
-            [Pass(64, over: {{copies}} * {{Samples}})]
-            void {{name}}(uint i)
+            system {{name}} after {{after}} each i < {{copies * Samples}} writes {{List}}, {{Count}}
             {
                 uint c = i / {{Samples}}, s = i % {{Samples}}, lane = {{first}} + c;
                 if (i == 0)
-                    {{Count}} = TOTAL;
+                    {{Count}} = {{Math.Min(lanes, Lanes)}};
                 if (lane >= {{Lanes}})
                     return;
                 copy = c;
@@ -196,6 +164,4 @@ public static partial class ProbeNodes
     [GeneratedRegex($@"\buniform\s+float4\s+{Window}\s*;")]
     private static partial Regex Asked();
 
-    [GeneratedRegex(@"\bvoid\s+(?:graph|build)\s*\(\s*\)")]
-    private static partial Regex Entry();
 }

@@ -127,7 +127,7 @@ public sealed partial class StackBuild
                     runs.Add(Picked(picked));
                     break;
                 case BuildPresent present:
-                    // Lowered to a draw before anything compiles (PresentDraws): one still here was never compiled.
+                    // Lowered to a draw before anything compiles (XsPresent): one still here was never compiled.
                     throw new BuildProblem(present.Index, "present runs as a draw: compile the stack, which lowers it.");
             }
         }

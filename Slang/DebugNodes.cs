@@ -16,11 +16,10 @@ public sealed record FailedCheck(DebugSite Site, int Threads, string Text);
 
 /// <summary>
 /// <c>print("…", values…)</c> and <c>check(cond, "…", values…)</c> from the <c>debug</c> library. A shader has no strings, so the format never reaches the GPU: a print becomes
-/// <c>debugPrint(ring, site, debugArg(v)…)</c> writing its site number and its values' bits into a <c>[Reported]</c>
+/// <c>debugPrint(ring, site, debugArg(v)…)</c> writing its site number and its values' bits into an outbox
 /// ring, a check <c>debugCheck(checks, slot, cond, …)</c> counting the threads that fail it in its site's own slot, the
 /// first of them leaving its values. The IDE reads the formats back from <see cref="Sites"/>, which numbers the calls
-/// in the same order. A pass at the start of <c>graph()</c> empties both each frame (a stack without one gets one that
-/// runs it). Only the IDE asks for it (<see cref="Ask"/>); anywhere else a call is <c>debugSkip()</c>, its values not
+/// in the same order. A system run first empties both each frame. Only the IDE asks for it (<see cref="Ask"/>); anywhere else a call is <c>debugSkip()</c>, its values not
 /// even evaluated. Lines stay put.
 /// </summary>
 public static partial class DebugNodes
@@ -80,33 +79,15 @@ public static partial class DebugNodes
             return lowered.ToString();
 
         string text = lowered.ToString();
-        // An XSlang stack says it in XSlang: two outboxes and a system that clears them, run first (Checks.Reserved).
-        if (XsStack.Holds(text))
-            return text + $$"""
-
-                #line 1 "debug (generated).xs"
-                outbox uint {{Ring}}[{{Head + Most * Stride}}];
-                outbox uint {{Checks}}[{{calls.Count * Stride}}];
-                system {{ClearPass}} once writes {{Ring}}, {{Checks}}
-                {{{Clear(calls.Count)}}}
-                """;
-
-        // The clear goes in after graph()'s brace, on its line, so no line moves; without a graph, it gets one.
-        Match entry = Entry().Match(BuildText.Blank(text));
-        int brace = entry.Success ? BuildText.Blank(text).IndexOf('{', entry.Index + entry.Length) : -1;
-        string graph = brace < 0 ? $"void graph() {{ {ClearPass}(); }}\n" : "";
-        if (brace >= 0)
-            text = text[..(brace + 1)] + $" {ClearPass}();" + text[(brace + 1)..];
+        // Said in XSlang: two outboxes and a system that clears them, run first (Checks.Reserved).
         return text + $$"""
 
-            #line 1 "debug (generated)"
-            [Reported] [Size({{Head + Most * Stride}})] List<uint> {{Ring}};
-            [Reported] [Size({{calls.Count * Stride}})] List<uint> {{Checks}};
-            [Pass(1, over: 1)]
-            void {{ClearPass}}(uint i)
+            #line 1 "debug (generated).xs"
+            outbox uint {{Ring}}[{{Head + Most * Stride}}];
+            outbox uint {{Checks}}[{{calls.Count * Stride}}];
+            system {{ClearPass}} once writes {{Ring}}, {{Checks}}
             {{{Clear(calls.Count)}}}
-
-            """ + graph;
+            """;
     }
 
     /// <summary>The clear's body: no prints yet this frame, and no check failed.</summary>
@@ -336,8 +317,6 @@ public static partial class DebugNodes
     [GeneratedRegex(@"\buniform\s+float4\s+xanaduDebugOn\s*;")]
     private static partial Regex Asked();
 
-    [GeneratedRegex(@"\bvoid\s+(?:graph|build)\s*\(\s*\)")]
-    private static partial Regex Entry();
 
     [GeneratedRegex("""^#line\s+(?<line>\d+)\s+"(?<label>[^"]*)"[^\n]*$""", RegexOptions.Multiline)]
     private static partial Regex LineMark();

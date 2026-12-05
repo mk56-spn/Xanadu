@@ -260,11 +260,10 @@ internal sealed partial class ShaderCodeEditor
         }));
     }
 
-    /// <summary>Gives a file the name typed for it (the old one's extension added), when it is a free, plain one.</summary>
+    /// <summary>Gives a file the name typed for it (<c>.xs</c> added), when it is a free, plain one.</summary>
     public void RenameStackFile(string old, string typed)
     {
-        string name = typed.EndsWith(ShaderStack.Extension, StringComparison.OrdinalIgnoreCase) || XsStack.Is(typed) ? typed
-            : typed + (XsStack.Is(old) ? XsStack.Extension : ShaderStack.Extension);
+        string name = XsStack.Is(typed) ? typed : typed + XsStack.Extension;
         if (name == old || FileNamed(old) is not { IsNull: false } tab)
             return;
         if (!ShaderStack.IsFileName(name) || _files.Exists(file => string.Equals(Texts.Label(file), name, StringComparison.OrdinalIgnoreCase)))

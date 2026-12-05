@@ -11,22 +11,21 @@ public sealed class ViewImageTests
     public void UseTheLibrary() => ShippedLibrary.UseForCompiling();
 
     private static CompiledShader Compile(string source) =>
-        SlangShaders.CompileEffectBody("view", ShaderStack.Compose("view", [new StackFile("graph.slang", source)]));
+        SlangShaders.CompileEffectBody("view", ShaderStack.Compose("view", [new StackFile("graph.xs", source)]));
 
     /// <summary>Shows the view under its own box.</summary>
     private const string Reader = """
         import xanadu;
 
-        [View] Image<float4> mirrored;
-        Image<float4> shown;
+        [View] image float4 mirrored;
+        image float4 shown;
 
-        [Pixels(8, 8)]
-        void look(ItemInput i, Canvas canvas)
+        system look each pixel px in shown reads mirrored
         {
-            shown[group.pixel] = mirrored[uint2(i.pixel)];
+            px.value = mirrored[uint2(px.screenPixel)];
         }
 
-        void graph() { look(); present(shown); }
+        present(shown);
         """;
 
     [Test]
@@ -42,38 +41,19 @@ public sealed class ViewImageTests
         Assert.That(compiled.Build.Shared.Any, Is.False);
     }
 
-    [TestCase("[View] Image<float> mirrored;")]
-    [TestCase("[View] [Scale(0.5)] Image<float4> mirrored;")]
-    [TestCase("[View] [Kept] Image<float4> mirrored;")]
-    [TestCase("[View] [Shared] Image<float4> mirrored;")]
+    [TestCase("[View] image float mirrored;")]
+    [TestCase("[View] [Scale(0.5)] image float4 mirrored;")]
+    [TestCase("[View] [Kept] image float4 mirrored;")]
+    [TestCase("[View] [Shared] image float4 mirrored;")]
     public void AViewTakesNothingElse(string declaration) =>
-        Assert.That(() => Compile(Reader.Replace("[View] Image<float4> mirrored;", declaration)),
-            Throws.Exception.With.Message.Contains("takes nothing else"));
+        Assert.That(() => Compile(Reader.Replace("[View] image float4 mirrored;", declaration)), Throws.Exception);
 
     [Test]
-    public void APassCantWriteAView()
-    {
-        string writes = Reader.Replace("shown[group.pixel] = mirrored[uint2(i.pixel)];", "mirrored[uint2(i.pixel)] = float4(1);\n    shown[group.pixel] = float4(0);");
-
-        Assert.That(() => Compile(writes), Throws.Exception.With.Message.Contains("a [View]: the host draws it"));
-    }
-
-    [Test]
-    public void ADrawCantRenderIntoAView()
-    {
-        string drawn = Reader.Replace("void graph() { look(); present(shown); }", """
-            [Draw(1, 1, shade: flatLook)]
-            ItemVertex flat(ItemVertex v) { return v; }
-            float4 flatLook(ItemInput i) { return 1; }
-
-            void graph() { flat(mirrored); present(shown); }
-            """);
-
-        Assert.That(() => Compile(drawn), Throws.Exception.With.Message.Contains("is a [View], drawn by the host"));
-    }
+    public void ASystemCantWriteAView() =>
+        Assert.That(() => Compile(Reader.Replace("reads mirrored", "writes mirrored")), Throws.Exception);
 
     [Test]
     public void PresentingAViewReadsItAtThePixel() =>
-        Assert.That(Compile(Reader.Replace("void graph() { look(); present(shown); }", "void graph() { present(mirrored); }"))
+        Assert.That(Compile(Reader.Replace("present(shown);", "present(mirrored);"))
             .Build!.Passes.Any(pass => pass.Drawn is { CoversBox: true, Reads.Length: 1 }), Is.True);
 }

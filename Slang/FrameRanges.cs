@@ -6,9 +6,8 @@ namespace Xanadu.Slang;
 /// Ranges the GPU keeps a frame at a time, for the IDE's pixel maps (<see cref="ValueMap"/>, <see cref="CostMap"/>):
 /// code calls <c>xanaduRangeAdd(slot, v)</c> for every value it sees and <c>xanaduRange(slot)</c> for last frame's low
 /// and high, so this frame paints against the whole of the last. The lowering adds them when called: a
-/// <c>[Reported]</c> list (<see cref="List"/>, <see cref="Words"/> words a slot: this frame's low and high, then the
-/// last's, each as an ordered key, <see cref="Key"/>) and a pass at the start of <c>graph()</c> that rolls it (a stack
-/// without one gets one). Lines stay put.
+/// outbox (<see cref="List"/>, <see cref="Words"/> words a slot: this frame's low and high, then the
+/// last's, each as an ordered key, <see cref="Key"/>) and a system run once a frame that rolls it. Lines stay put.
 /// </summary>
 public static partial class FrameRanges
 {
@@ -26,34 +25,18 @@ public static partial class FrameRanges
         string code = BuildText.Blank(source);
         if (!Called().IsMatch(code))
             return source;
-        // An XSlang stack says it in XSlang: an outbox and a system run once a frame, wherever the plan puts it. What
-        // code calls stays plain Slang after it, the compiler's own, so no system has to name the outbox it adds to.
-        if (XsStack.Holds(source))
-            return source + $$"""
+        // Said in XSlang: an outbox and a system run once a frame, wherever the plan puts it. What code calls stays
+        // plain Slang after it, the compiler's own, so no system has to name the outbox it adds to.
+        return source + $$"""
 
-                #line 1 "ranges (generated).xs"
-                outbox uint {{List}}[{{Slots * Words}}];
-                system {{RollPass}} once writes {{List}}
-                {{{Roll}}}
-
-                #line 1 "ranges (generated)"
-                {{Helpers}}
-                """;
-
-        Match entry = Entry().Match(code);
-        int brace = entry.Success ? code.IndexOf('{', entry.Index + entry.Length) : -1;
-        string graph = brace < 0 ? $"void graph() {{ {RollPass}(); }}\n" : "";
-        // The roll goes in after graph()'s brace, on its line, so no line moves; without a graph, it gets one.
-        string text = brace < 0 ? source : source[..(brace + 1)] + $" {RollPass}();" + source[(brace + 1)..];
-        return text + $$"""
+            #line 1 "ranges (generated).xs"
+            outbox uint {{List}}[{{Slots * Words}}];
+            system {{RollPass}} once writes {{List}}
+            {{{Roll}}}
 
             #line 1 "ranges (generated)"
-            [Reported] [Size({{Slots * Words}})] List<uint> {{List}};
-            [Pass(1, over: 1)]
-            void {{RollPass}}(uint i)
-            {{{Roll}}}
             {{Helpers}}
-            """ + graph;
+            """;
     }
 
     /// <summary>The roll: this frame's low and high become last frame's, and this frame's start over.</summary>
@@ -113,6 +96,4 @@ public static partial class FrameRanges
     [GeneratedRegex(@"\bxanaduRange(?:Add)?\s*\(")]
     private static partial Regex Called();
 
-    [GeneratedRegex(@"\bvoid\s+(?:graph|build)\s*\(\s*\)")]
-    private static partial Regex Entry();
 }

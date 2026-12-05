@@ -4,7 +4,7 @@ using NUnit.Framework;
 
 namespace Xanadu.Slang.Tests;
 
-/// <summary>Detection (XS011), algorithmic multi-mesh splitting, and Slang compilation of split shaders.</summary>
+/// <summary>Detection (XS011), algorithmic multi-mesh splitting, and compilation of the XSlang draw systems they split into.</summary>
 [TestFixture]
 public sealed class SlangMeshSplitTests
 {
@@ -26,7 +26,7 @@ public sealed class SlangMeshSplitTests
     }
 
     private static CompiledShader CompileStack(string name, string source) =>
-        SlangShaders.CompileEffectBody(name, ShaderStack.Compose(name, [new StackFile("shade.slang", source)]));
+        SlangShaders.CompileEffectBody(name, ShaderStack.Compose(name, [new StackFile("shade.xs", source)]));
 
     [Test]
     public void FanAndRibbonSplitAndCompile()
@@ -50,7 +50,7 @@ public sealed class SlangMeshSplitTests
         Assert.That(problem.Message, Does.Contain("6 meshes"));
 
         string split = ApplyFix(source, problem);
-        Assert.That(split, Does.Contain("copies: 5"));
+        Assert.That(split, Does.Contain("each _copy < 5"));
         CompiledShader compiled = CompileStack("fan_ribbon_split", split);
         GraphPlan plan = GraphPlan.Of(compiled);
         Assert.That(plan.Problem, Is.Null);
@@ -96,9 +96,13 @@ public sealed class SlangMeshSplitTests
 
         const string alreadyGraph = """
             import xanadu;
-            [Draw(shade: look)] ItemVertex draw(ItemVertex v) => v;
             float4 look(ItemInput i) => float4(1);
-            void graph() { draw(frame); }
+            system draw once
+            {
+                ItemVertex corner(uint k) { return item.corner(k); }
+                raster 4 corners of corner as strip
+                each fragment ItemInput f { merge look(f) into frame; }
+            }
             """;
         Assert.That(SlangLint.Check(alreadyGraph, Types).Where(p => p.Rule == SlangRule.SplitToMeshes), Is.Empty);
     }
@@ -135,11 +139,11 @@ public sealed class SlangMeshSplitTests
         Assert.That(problem.Message, Does.Contain("6 meshes"));
 
         string split = ApplyFix(source, problem);
-        Assert.That(split, Does.Not.Contain("Image<float4>"));
+        Assert.That(split, Does.Not.Contain("image float4"));
         Assert.That(split, Does.Contain("shading.canvas = i.rest;"));
-        Assert.That(split, Does.Contain("blend: mix"));
-        Assert.That(split, Does.Contain("blend: add"));
-        Assert.That(split, Does.Contain("void graph()"));
+        Assert.That(split, Does.Contain("with blend mix"));
+        Assert.That(split, Does.Contain("with blend add"));
+        Assert.That(split, Does.Contain("raster 4 corners"));
         Assert.That(SlangLint.Check(split, Types).Where(p => p.Rule == SlangRule.SplitToMeshes), Is.Empty);
 
         CompiledShader compiled = CompileStack("sdf_badge_split", split);
@@ -170,8 +174,8 @@ public sealed class SlangMeshSplitTests
 
         SlangProblem problem = SlangLint.Check(source, Types).Single(p => p.Rule == SlangRule.SplitToMeshes);
         string split = ApplyFix(source, problem);
-        Assert.That(split, Does.Contain("Image<float4> canvasMap;"));
-        Assert.That(split, Does.Contain("composite(frame);"));
+        Assert.That(split, Does.Contain("image float4 canvasMap;"));
+        Assert.That(split, Does.Contain("system compositeDraw after"));
 
         CompiledShader compiled = CompileStack("sdf_post_split", split);
         GraphPlan plan = GraphPlan.Of(compiled);

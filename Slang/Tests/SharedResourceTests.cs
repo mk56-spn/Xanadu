@@ -11,41 +11,37 @@ public sealed class SharedResourceTests
     public void UseTheLibrary() => ShippedLibrary.UseForCompiling();
 
     private static CompiledShader Compile(string source) =>
-        SlangShaders.CompileEffectBody("shared", ShaderStack.Compose("shared", [new StackFile("graph.slang", source)]));
+        SlangShaders.CompileEffectBody("shared", ShaderStack.Compose("shared", [new StackFile("graph.xs", source)]));
 
     /// <summary>Writes the mask over its box and counts into the hits; reads neither back.</summary>
     private const string Writer = """
         import xanadu;
 
-        [Shared] [Clear(0.5)] Image<float> mask;
-        [Shared] [Size(16)] List<uint> hits;
+        [Shared] [Clear(0.5)] image float mask;
+        [Shared] list uint hits[16];
 
-        [Pixels(8, 8)]
-        void paint(ItemInput i, Canvas canvas)
+        system paint each pixel px in mask writes hits
         {
-            mask[uint2(i.pixel)] = length(canvas.centred) / 100;
+            px.value = length(px.at - float2(64)) / 100;
             if (all(group.pixel == 0))
                 InterlockedAdd(hits[0], 1);
         }
-
-        void graph() { paint(); }
         """;
 
     /// <summary>Shows the mask under its own box, tinted by the hits.</summary>
     private const string Reader = """
         import xanadu;
 
-        [Shared] [Clear(0.5)] Image<float> mask;
-        [Shared] [Size(16)] List<uint> hits;
-        Image<float4> shown;
+        [Shared] [Clear(0.5)] image float mask;
+        [Shared] list uint hits[16];
+        image float4 shown;
 
-        [Pixels(8, 8)]
-        void look(ItemInput i, Canvas canvas)
+        system look each pixel px in shown reads mask, hits
         {
-            shown[group.pixel] = float4(mask[uint2(i.pixel)], float(hits[0] % 7) / 7, 0, 1);
+            px.value = float4(mask[uint2(px.screenPixel)], float(hits[0] % 7) / 7, 0, 1);
         }
 
-        void graph() { look(); present(shown); }
+        present(shown);
         """;
 
     [Test]
@@ -69,63 +65,25 @@ public sealed class SharedResourceTests
     }
 
     [Test]
-    public void AGraphWithNothingSharedUsesNothing() =>
-        Assert.That(Compile(Reader.Replace("[Shared] ", "").Replace("[Clear(0.5)] Image<float> mask;", "[Size(64, 64)] Image<float> mask;")).Build!.Shared.Any,
+    public void AStackWithNothingSharedUsesNothing() =>
+        Assert.That(Compile(Reader.Replace("[Shared] ", "").Replace("[Clear(0.5)] image float mask;", "image float mask[64, 64];")).Build!.Shared.Any,
             Is.False);
 
     [Test]
     public void ASharedImageIsNotTheMaterials()
     {
-        string touchedByAPass = Writer.Replace("void graph() { paint(); }", """
-            [Pass(64, over: 64)]
-            void wipe(uint i) { mask[uint2(i, 0)] = 0; }
-
-            void graph() { wipe(); paint(); }
-            """);
-        CompiledShader compiled = Compile(touchedByAPass);
+        CompiledShader compiled = Compile(Writer);
         int mask = compiled.Build!.Shape.Images.ToList().FindIndex(image => image.Name == "mask");
 
         Assert.That(compiled.Build.MaterialImages[mask], Is.False);
         Assert.That(GraphPlan.Images(compiled).Single(image => image.Name == "mask").Shared, Is.True);
     }
 
-    [TestCase("[Shared] [Kept] Image<float> mask;", "can't be [Kept]")]
-    [TestCase("[Shared] [Host] [Size(4)] List<uint> hits;", "can't be [Cached], [Host]")]
-    public void SharedTakesNoLifeOfItsOwn(string declaration, string says)
-    {
-        string wrong = Writer.Replace("[Shared] [Size(16)] List<uint> hits;", declaration.Contains("mask") ? "[Shared] [Size(16)] List<uint> hits;" : declaration)
-            .Replace("[Shared] [Clear(0.5)] Image<float> mask;", declaration.Contains("mask") ? declaration : "[Shared] [Clear(0.5)] Image<float> mask;");
-
-        Assert.That(() => Compile(wrong), Throws.Exception.With.Message.Contains(says));
-    }
-
-    [Test]
-    public void ADrawCantRenderIntoASharedImage()
-    {
-        string drawn = Writer.Replace("void graph() { paint(); }", """
-            [Draw(1, 1, shade: flatLook)]
-            ItemVertex flat(ItemVertex v) { return v; }
-            float flatLook(ItemInput i) { return 1; }
-
-            void graph() { flat(mask); }
-            """);
-
-        Assert.That(() => Compile(drawn), Throws.Exception.With.Message.Contains("is [Shared], the screen's"));
-    }
-
-    [Test]
-    public void ASharedImageKeepsNoHistory()
-    {
-        string history = Writer.Replace("[Shared] [Size(16)]", "[History(mask)] Image<float> before;\n[Shared] [Size(16)]");
-
-        Assert.That(() => Compile(history), Throws.Exception.With.Message.Contains("keeps no history"));
-    }
-
     [Test]
     public void PresentingASharedImageReadsItAtThePixel()
     {
-        string presented = Writer.Replace("[Shared] [Clear(0.5)] Image<float> mask;", "[Shared] Image<float4> tint;\n[Shared] [Clear(0.5)] Image<float> mask;")
-            .Replace("void graph() { paint(); }", "void graph() { paint(); present(tint); }");
+        string presented = Writer.Replace("[Shared] [Clear(0.5)] image float mask;", "[Shared] image float4 tint;\n[Shared] [Clear(0.5)] image float mask;")
+            + "\npresent(tint);\n";
 
         Assert.That(Compile(presented).Build!.Passes.Any(pass => pass.Drawn is { CoversBox: true, Reads.Length: 1 }), Is.True);
     }

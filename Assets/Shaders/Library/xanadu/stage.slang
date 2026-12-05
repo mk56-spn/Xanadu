@@ -106,7 +106,7 @@ public struct Frame
 };
 
 [[vk::binding(0, 2)]] public Sampler2D itemTexture;
-// Canonical fragment bindings; vertex, [Pass] and [Pixels] stages remap these in SPIR-V (SpirvBindings)
+// Canonical fragment bindings; vertex and compute stages remap these in SPIR-V (SpirvBindings)
 // so every stage shares one precompiled library.
 [[vk::binding(1, 2)]] public Sampler2D screenTexture;
 [[vk::binding(2, 2)]] public Sampler2D depthTexture;
@@ -184,14 +184,14 @@ public struct Canvas
     public float2 pixelAt(float2 uv) => corner + uv.x * xAxis + uv.y * yAxis;
 };
 
-/// One thread of a mesh draw (`[MeshDraw(corners, triangles, shade: fn)] MeshPart name(MeshPart m)`): the draw's
+/// One thread of a mesh draw (`each meshlet m (corners, triangles)`): the draw's
 /// function places corner `m.thread` and joins triangle `m.thread` (each only while the thread is under the draw's
 /// count of it). `corner` comes on the item's middle with `rest` its quad, so `m.place(uv)` puts it on the quad.
 public struct MeshPart
 {
     /// Which corner and which triangle this thread makes.
     public uint thread;
-    /// The corner it places: everything a [Draw]'s deform sees.
+    /// The corner it places: everything a draw's corner function sees.
     public ItemVertex corner;
     /// The triangle it joins, as three of the group's corners.
     public uint3 triangle;
@@ -338,8 +338,8 @@ public static float time = 0.0;
 /// 0 while the clock stands still.
 public static float dt = 0.0;
 
-/// Which copy a draw is on: 0, unless its [Draw] has `copies:` (a number, a value, or a
-/// count a pass wrote on the GPU).
+/// Which copy a draw is on: 0, unless its system's domain gives copies (`each i < n`, a list's
+/// rows, a query's entities, or a count a system wrote on the GPU).
 public static uint copy = 0;
 
 /// Which of its copy's mesh workgroups a mesh draw with `task:` is on: 0 up to what the task gave
@@ -423,22 +423,22 @@ public float4 filtered(Image<float4> image, float2 at, float2 size)
 }
 
 /// An image read between its texels, as `filtered` reads it (`at` in texels, clamped to the `size` texels
-/// it covers), but through the GPU's own bilinear filter in a [Pixels] pass: one fetch instead of four.
+/// it covers), but through the GPU's own bilinear filter in a pixel system: one fetch instead of four.
 /// Anywhere else it is `filtered`. The image is named directly: sampled(glow, at, size).
 public float4 sampled(Image<float4> image, float2 at, float2 size) => filtered(image, at, size);
 
 /// A mipmapped float4 image read at `at`, clamped inside `size`, at mip level `lod`.
 public float4 sampled(Image<float4> image, float2 at, float2 size, float lod) => filtered(image, at, size);
 
-/// A single-channel or [Depth] image read at `at`, clamped inside `size` (hardware-sampled in [Pixels] and [Draw] passes).
+/// A single-channel or [Depth] image read at `at`, clamped inside `size` (hardware-sampled in pixel systems and draws).
 public float4 sampled(Image<float> image, float2 at, float2 size) =>
     float4(image[uint2(clamp(at, 0.0, max(size - 1.0, 0.0)))], 0.0, 0.0, 1.0);
 
-/// A two-channel image read at `at`, clamped inside `size` (hardware-sampled in [Pixels] and [Draw] passes).
+/// A two-channel image read at `at`, clamped inside `size` (hardware-sampled in pixel systems and draws).
 public float4 sampled(Image<float2> image, float2 at, float2 size) =>
     float4(image[uint2(clamp(at, 0.0, max(size - 1.0, 0.0)))], 0.0, 1.0);
 
-/// A 3D volume image read at normalized `uvw` and mip `lod` (hardware-sampled in [Pixels] and [Draw] passes).
+/// A 3D volume image read at normalized `uvw` and mip `lod` (hardware-sampled in pixel systems and draws).
 public float4 sampled(Image3D<float4> image, float3 uvw, float lod = 0.0)
 {
     uint w = 0, h = 0, d = 0;
@@ -446,7 +446,7 @@ public float4 sampled(Image3D<float4> image, float3 uvw, float lod = 0.0)
     return image[uint3(clamp(uvw * float3(w, h, d), 0.0, max(float3(w, h, d) - 1.0, 0.0)))];
 }
 
-/// A 2D array image read at normalized `uv`, slice `layer`, and mip `lod` (hardware-sampled in [Pixels] and [Draw] passes).
+/// A 2D array image read at normalized `uv`, slice `layer`, and mip `lod` (hardware-sampled in pixel systems and draws).
 public float4 sampled(ImageArray<float4> image, float2 uv, float layer, float lod = 0.0)
 {
     uint w = 0, h = 0, layers = 0;
@@ -454,7 +454,7 @@ public float4 sampled(ImageArray<float4> image, float2 uv, float layer, float lo
     return image[uint3(uint2(clamp(uv * float2(w, h), 0.0, max(float2(w, h) - 1.0, 0.0))), uint(clamp(layer, 0.0, max(float(layers) - 1.0, 0.0))))];
 }
 
-/// A float4 image read through the GPU's filter: what sampled(image) hands out in a [Pixels] pass,
+/// A float4 image read through the GPU's filter: what sampled(image) hands out in a pixel system,
 /// to pass to helpers. Read it with at(texel, size), as sampled(image, at, size) reads.
 ///     float4 blurred(Sampled image, float2 at, float2 size) => image.at(at + 1, size) + image.at(at - 1, size);
 ///     glow[group.pixel] = blurred(sampled(soft), at, size);
@@ -473,7 +473,7 @@ public struct Sampled
     }
 }
 
-/// What sampled(image) is in a [Pixels] pass: the image's sampler as a handle.
+/// What sampled(image) is in a pixel system: the image's sampler as a handle.
 /// @hidden
 public Sampled xanaduHandle(Sampler2D<float4> texture)
 {
@@ -482,15 +482,15 @@ public Sampled xanaduHandle(Sampler2D<float4> texture)
     return handle;
 }
 
-/// What sampled(image, at, size) is in a [Pixels] or [Draw] pass: the image's sampler, read at `at` clamped inside `size`.
+/// What sampled(image, at, size) is in a pixel system or a draw: the image's sampler, read at `at` clamped inside `size`.
 /// @hidden
 public float4 xanaduSampled(Sampler2D<float4> image, float2 at, float2 size, float lod = 0.0) => xanaduHandle(image).at(at, size, lod);
 
-/// What sampled(image3d, uvw, lod) is in a [Pixels] or [Draw] pass.
+/// What sampled(image3d, uvw, lod) is in a pixel system or a draw.
 /// @hidden
 public float4 xanaduSampled(Sampler3D<float4> image, float3 uvw, float lod = 0.0) => image.SampleLevel(uvw, lod);
 
-/// What sampled(imageArray, uv, layer, lod) is in a [Pixels] or [Draw] pass.
+/// What sampled(imageArray, uv, layer, lod) is in a pixel system or a draw.
 /// @hidden
 public float4 xanaduSampled(Sampler2DArray<float4> image, float2 uv, float layer, float lod = 0.0) => image.SampleLevel(float3(uv, layer), lod);
 

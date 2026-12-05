@@ -2,6 +2,11 @@
 
 > **Handoff note for fresh context window:** All architectural decisions below are locked in by the user. Follow `agents.md` ("Nothing is shipped"): **do not** spend usage mass-converting old stacks or keeping compatibility shims — **wipe anything that is annoying to convert** (see §5 Wipe/Keep Policy).
 
+> **Syntax (2026-12-05):** the stack syntax below (`[System]`, `[With]`, `Query<…>`, `void graph()`, `[Pixels]`,
+> `[MeshDraw]`) is the old attribute DSL, deleted in XSlang's phase 10. What was built from this plan is spelled in
+> `Docs/xslang/grammar.md` (`component`, `tag`, `query`, `system … in Sim each entity …`, `spawn`, `despawn`) and lowered
+> by `Slang/XsWorld.cs`; ordering by reads and writes replaced `graph()`. The plan's reasoning and progress logs stand.
+
 ---
 
 ## 1. The Core Architectural Problem: Reconciling ECS with Vertex & Fragment Time
@@ -71,9 +76,9 @@ flowchart LR
 
 ---
 
-## 2. GPU ECS Core Primitives (Extending `Slang/BuildSystems.cs`)
+## 2. GPU ECS Core Primitives
 
-Already present in [Slang/BuildSystems.cs](/var/home/dhs/xanadu/Slang/BuildSystems.cs): `[System]`, `[With(T)]`, `[Without(T)]`, `in`/`out`/`inout` column lowering, `[Parent]`, `Row`, `Children`.
+Present at the time of writing in `Slang/BuildSystems.cs` (deleted with the old DSL): `[System]`, `[With(T)]`, `[Without(T)]`, `in`/`out`/`inout` column lowering, `[Parent]`, `Row`, `Children`.
 
 What to add:
 1. **GPU-Owned `Store`:** `[Size(65536)] Store entities;` backed by `Slots` (free-list allocator), a `uint2` tag bitmask column (up to 64 zero-size `tag`s per entity), and live-entity tracking.

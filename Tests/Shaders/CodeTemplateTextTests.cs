@@ -82,8 +82,8 @@ public sealed class CodeTemplateTextTests
         (var templates, var problems) = CodeTemplateText.Read(File.ReadAllBytes(RepoFile("Assets/Shaders/templates.txt")));
 
         Assert.That(problems, Is.Empty);
-        Assert.That(templates.Select(t => t.Name), Is.SupersetOf(new[] { "shade", "graph", "deform", "if", "for", "uniform" }));
-        Assert.That(templates.Where(t => t.Scope == TemplateScope.Entry).Select(t => t.Name), Is.EquivalentTo(new[] { "shade", "graph", "deform" }));
+        Assert.That(templates.Select(t => t.Name), Is.SupersetOf(new[] { "shade", "deform", "system", "pixels", "list", "image" }));
+        Assert.That(templates.Where(t => t.Scope == TemplateScope.Entry).Select(t => t.Name), Is.EquivalentTo(new[] { "shade", "deform" }));
     }
 
     private static string RepoFile(string relative)

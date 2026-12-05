@@ -11,28 +11,16 @@ internal enum WorldMode { In, Out, InOut, Entity }
 internal sealed record WorldParam(WorldMode Mode, string Type, string Name);
 
 /// <summary>
-/// A <c>[System]</c> as <see cref="BuildWorld"/> read it: its group, what it reads and writes, and (for one over entities)
-/// its query, the components it takes and the tags it asks for or turns away.
+/// A world system over entities (<see cref="XsWorld"/>): its group, the components it takes and the tags it asks for or
+/// turns away.
 /// </summary>
-/// <param name="Body">A schedule system's calls (<c>[System(Group)] void name() { … }</c>), on one line, run where the
-/// group runs it; null for a system over entities or threads.</param>
-internal sealed record WorldSystem(string Name, int Index, string Group, string? PassArgs, WorldParam[] Params, string[] With, string[] Without,
-    string? Body = null)
+internal sealed record WorldSystem(string Name, int Index, string Group, WorldParam[] Params, string[] With, string[] Without)
 {
-    public bool OverEntities => PassArgs is null && Body is null;
-
-    public IEnumerable<string> Writes => Params.Where(p => p.Mode is WorldMode.Out or WorldMode.InOut).Select(p => p.Type);
-
-    public IEnumerable<string> Reads => Params.Where(p => p.Mode is WorldMode.In or WorldMode.InOut).Select(p => p.Type);
-
     /// <summary>What an entity holds to be taken: every component a parameter names, and the tags of <c>[With]</c>.</summary>
     public string[] Holds => [.. Params.Where(p => p.Mode != WorldMode.Entity).Select(p => p.Type).Concat(With).Distinct()];
 
     /// <summary>The name the body keeps once the pass takes the system's own.</summary>
     public string BodyName => Name + "System";
-
-    /// <summary>The system's pass as the old path declares it: its <see cref="Wrapper"/> marked to run over the world.</summary>
-    public string Pass() => "[Pass(over: world)]\n" + Wrapper();
 
     /// <summary>
     /// The function the system's pass calls, plain Slang: one thread for each of the world's rows, the body run on those

@@ -92,7 +92,4 @@ internal interface IEditorPreview : IDisposable
 
     /// <summary>Picks the fixture the next compile runs from: "" for none, else that one, or the stack's first when it has no such one.</summary>
     void UseFixture(string? name) { }
-
-    /// <summary>Every frame the code doesn't have the keys: the keyboard, for a preview that takes them (the XSlang prototype's Key inbox).</summary>
-    void UseKeys(MoonWorks.Input.Inputs inputs) { }
 }

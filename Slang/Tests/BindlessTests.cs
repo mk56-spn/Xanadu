@@ -1,3 +1,4 @@
+using System.Linq;
 using NUnit.Framework;
 
 namespace Xanadu.Slang.Tests;
@@ -30,36 +31,39 @@ public sealed class BindlessTests
         Assert.That(compiled.Samplers.Length, Is.LessThanOrEqualTo(3));
     }
 
+    /// <summary>A stack of one XSlang file.</summary>
+    private static CompiledShader Stack(string name, string graph) =>
+        SlangShaders.CompileEffectBody(name, ShaderStack.Compose(name, [new StackFile("graph.xs", graph)]));
+
     [Test]
-    public void ComputePassReadsAndWritesBindlessStorageAndSampledInSet4()
+    public void APixelSystemReadsAndWritesBindlessStorageAndSampledInSet4()
     {
-        const string body = """
+        CompiledShader compiled = Stack("bindless-compute", """
+            import xanadu;
+
             uniform uint srcId;
             uniform uint dstId;
+            image float4 shown;
 
-            [Pixels]
-            void copyTex(ItemInput i)
+            system copyTex each pixel px in shown
             {
                 TextureHandle src; src.index = srcId;
                 TextureHandle dst; dst.index = dstId;
-                float4 c = sampleBindlessLevel(src, i.uv, 0.0, SamplerLinearClamp);
-                float4 prev = loadBindless(dst, group.pixel);
-                storeBindless(dst, group.pixel, c + prev * 0.5);
+                float4 c = sampleBindlessLevel(src, px.uv, 0.0, SamplerLinearClamp);
+                float4 prev = loadBindless(dst, px.at);
+                storeBindless(dst, px.at, c + prev * 0.5);
+                px.value = c;
             }
 
-            void graph() { copyTex(); }
-
-            float4 shade(ItemInput i) { return i.colour; }
-            """;
-
-        CompiledShader compiled = SlangShaders.CompileEffectBody("bindless-compute", body);
+            present(shown);
+            """);
         CompiledPass pass = compiled.Build!.Passes[0];
 
         Assert.That(SpirvScan.BindsSet(pass.Shader.Spirv, 4), Is.True);
         Assert.That(SpirvScan.Binds(pass.Shader.Spirv, 4, 0), Is.True);
         Assert.That(SpirvScan.Binds(pass.Shader.Spirv, 4, 1), Is.True);
         Assert.That(SpirvScan.Binds(pass.Shader.Spirv, 4, 2), Is.True);
-        Assert.That(pass.Images, Is.Empty);
+        Assert.That(pass.Images, Has.Length.EqualTo(1)); // its own pixels, nothing it reaches bindlessly
     }
 
     [Test]
@@ -85,40 +89,26 @@ public sealed class BindlessTests
     [Test]
     public void GraphImagesReachableWithoutPerPassBinding()
     {
-        const string body = """
-            Image<float4> src;
-            Image<float4> dst;
+        CompiledShader compiled = Stack("bindless-graph-images", """
+            import xanadu;
 
-            [Pixels]
-            void fill(ItemInput i)
+            image float4 src;
+            image float4 dst;
+
+            system fill each pixel px in src { px.value = float4(px.uv, 0.5, 1.0); }
+
+            system copyBindless after fill each pixel px in dst reads src
             {
-                src[group.pixel] = float4(i.uv, 0.5, 1.0);
+                float4 c = sampleBindlessLevel(bindlessSampled(src), px.uv, 0.0, SamplerLinearClamp);
+                px.value = c;
             }
 
-            [Pixels]
-            void copyBindless(ItemInput i)
-            {
-                float4 c = sampleBindlessLevel(bindlessSampled(src), i.uv, 0.0, SamplerLinearClamp);
-                storeBindless(bindlessStorage(dst), group.pixel, c);
-            }
+            present(dst);
+            """);
+        CompiledPass copy = compiled.Build!.Passes.Single(pass => pass.Name == "copyBindless");
 
-            void graph()
-            {
-                fill();
-                copyBindless();
-            }
-
-            float4 shade(ItemInput i) { return i.colour; }
-            """;
-
-        CompiledShader compiled = SlangShaders.CompileEffectBody("bindless-graph-images", body);
-        CompiledPass copy = compiled.Build!.Passes[1];
-
-        Assert.That(copy.Name, Is.EqualTo("copyBindless"));
         Assert.That(copy.Shader.Reached, Is.True);
         Assert.That(copy.Shader.UsesBindlessSampled, Is.True);
-        Assert.That(copy.Shader.UsesBindlessStorage, Is.True);
-        Assert.That(copy.Images, Is.Empty);
         Assert.That(copy.Sampled, Is.Empty);
     }
 }

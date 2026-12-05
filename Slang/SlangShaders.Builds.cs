@@ -101,24 +101,6 @@ public static partial class SlangShaders
     /// <summary>Where a stage puts the buffers it doesn't read: past anything bound, so the dead code naming them still compiles.</summary>
     private const int Unplaced = 64;
 
-    /// <summary>The body's BUILD brick, read; null without one. Its problems throw worded as Slang's errors are.</summary>
-    /// <param name="planned">The plan an XSlang stack's front end made (<see cref="XsStack.Lower"/>): taken as it is, not read from the text.</param>
-    private static StackBuild? BuildOf(string name, string source, HostList[]? filled = null, StackBuild? planned = null)
-    {
-        try
-        {
-            using var _ = Xanadu.Core.Diagnostics.LaunchTrace.Span("c#: read BUILD brick (StackBuild.Of)");
-            StackBuild? build = planned ?? StackBuild.Of(source);
-            if (build is not null && filled is not null)
-                build.Filled = filled;
-            return build;
-        }
-        catch (BuildProblem problem)
-        {
-            throw new InvalidOperationException($"{Where(name, source, problem.Index)}: error: {problem.Message}");
-        }
-    }
-
     /// <summary>
     /// One stage compiled against the stack's buffers: found bound in <paramref name="set"/> from <paramref name="first"/>
     /// (which it reads, and how), then, when it reads any, compiled again with none bound and every list reached
@@ -252,12 +234,12 @@ public static partial class SlangShaders
         (CompiledShader compute, int[] images, int[] used, GraphAccess[] access) = PlacedPass(name, source, build, (placed, more) =>
             CompileWrapped(WrapPass(name, placed, build, pass), "xanaduPass", "compute", 0, 2, more), forcedImages);
         if (SpirvScan.Binds(compute.Spirv, 2, 2))
-            throw new InvalidOperationException($"{Where(name, source, pass.Start)}: error: a [Pass] can't read the canvas (sampleDepth): it runs once for the material; a [Pixels] pass can.");
+            throw new InvalidOperationException($"{Where(name, source, pass.Start)}: error: a compute system can't read the canvas (sampleDepth): it runs once for the material; a pixel system can.");
         CheckDeclared(name, compute, 0, 0);
         foreach (int image in images)
             if (!build.Images[image].Size.Fixed && !build.Images[image].Screen)
                 throw new InvalidOperationException(
-                    $"{Where(name, source, pass.Start)}: error: {pass.Name} runs once for the material, and {build.Images[image].Name} is sized by each item's box; give it a fixed size ([Size(w, h)]) to make it the material's, or touch it from a [Pixels] pass or a [Draw].");
+                    $"{Where(name, source, pass.Start)}: error: {pass.Name} runs once for the material, and {build.Images[image].Name} is sized by each item's box; give it a fixed size (image T name[w, h]) to make it the material's, or touch it from a pixel system or a draw.");
         return new CompiledPass(Named(build, p),
             new CompiledShader(compute.Spirv, compute.Samplers, compute.UniformBuffers, compute.Params, compute.ParamsSize,
                 storageBuffers: Globals.Count) { Reached = Reaches(used, compute.Spirv, 2) },

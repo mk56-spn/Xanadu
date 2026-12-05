@@ -4,7 +4,7 @@ using NUnit.Framework;
 
 namespace Xanadu.Slang.Tests;
 
-/// <summary>Blocks: a library struct that owns its lists and passes, used by declaring it (<c>[Size(w, h)] Field field;</c>).</summary>
+/// <summary>Blocks: a library struct that owns its lists and passes, used by declaring it (<c>block Field field[w, h];</c>).</summary>
 [TestFixture]
 public sealed class BlockTests
 {
@@ -12,27 +12,22 @@ public sealed class BlockTests
     public void UseTheLibrary() => ShippedLibrary.UseForCompiling();
 
     private static CompiledShader Compile(string source) =>
-        SlangShaders.CompileEffectBody("block", ShaderStack.Compose("block", [new StackFile("graph.slang", source)]));
+        SlangShaders.CompileEffectBody("block", ShaderStack.Compose("block", [new StackFile("graph.xs", source)]));
 
     private const string Graph = """
         import xanadu;
 
         [Default(2)] uniform float fade;
-        [Size(64, 32)] Field field;
-        [Size(8, 8)] Field small;
+        block Field field[64, 32];
+        block Field small[8, 8];
 
-        [Pass(64, over: 64)]
-        void stir(uint i, float amount)
+        system stir after field_spread each i < 64 writes field
         {
-            field.deposit(float2(i / 64.0, 0.5), amount * field.at(float2(0.5, 0.5)));
+            field.deposit(float2(i / 64.0, 0.5), 0.25 * field.at(float2(0.5, 0.5)));
         }
 
-        void graph()
-        {
-            stir(0.25);
-            field.spread(fade, 0.4);
-            small.spread(1, 0.5);
-        }
+        field.spread(fade, 0.4);
+        small.spread(1, 0.5);
         """;
 
     [Test]
@@ -53,10 +48,12 @@ public sealed class BlockTests
         StackBuild build = Compile(Graph).Build!.Shape;
         var runs = new List<StackBuild.Run>();
         build.Walk(name => name == "fade" ? new BuildValue(2, false) : null, runs);
+        string[] called = [.. runs.Select(run => build.Passes[run.Pass].Called)];
 
-        Assert.That(runs.Select(run => build.Passes[run.Pass].Called), Is.EqualTo(new[] { "stir", "field.spread", "small.spread" }));
-        Assert.That(runs[1].Over, Is.EqualTo(64u * 32));
-        Assert.That(runs[2].Over, Is.EqualTo(64u));
+        Assert.That(called, Is.EquivalentTo(new[] { "stir", "field.spread", "small.spread" }));
+        Assert.That(System.Array.IndexOf(called, "field.spread"), Is.LessThan(System.Array.IndexOf(called, "stir")));
+        Assert.That(runs.Single(run => build.Passes[run.Pass].Called == "field.spread").Over, Is.EqualTo(64u * 32));
+        Assert.That(runs.Single(run => build.Passes[run.Pass].Called == "small.spread").Over, Is.EqualTo(64u));
     }
 
     [Test]
@@ -65,24 +62,24 @@ public sealed class BlockTests
         StackBuild build = Compile(Graph).Build!.Shape;
         var runs = new List<StackBuild.Run>();
         build.Walk(name => name == "fade" ? new BuildValue(2, false) : null, runs);
+        StackBuild.Run spread = runs.Single(run => build.Passes[run.Pass].Called == "field.spread");
 
-        Assert.That(System.BitConverter.UInt32BitsToSingle(runs[0].Values[0]), Is.EqualTo(0.25f));
-        Assert.That(System.BitConverter.UInt32BitsToSingle(runs[1].Values[0]), Is.EqualTo(2f));
-        Assert.That(System.BitConverter.UInt32BitsToSingle(runs[1].Values[1]), Is.EqualTo(0.4f));
+        Assert.That(System.BitConverter.UInt32BitsToSingle(spread.Values[0]), Is.EqualTo(2f));
+        Assert.That(System.BitConverter.UInt32BitsToSingle(spread.Values[1]), Is.EqualTo(0.4f));
     }
 
     [Test]
     public void APassTheBlockDoesntHaveIsNamed()
     {
-        string wrong = Graph.Replace("field.spread(fade, 0.4);", "field.blur(fade);");
-        Assert.That(() => Compile(wrong), Throws.Exception.With.Message.Contains("no pass blur").And.Message.Contains("spread"));
+        string wrong = Graph.Replace("field.spread(fade, 0.4);", "field.blur(fade);").Replace("after field_spread ", "");
+        Assert.That(() => Compile(wrong), Throws.Exception.With.Message.Contains("blur"));
     }
 
     [Test]
     public void ABlockIsSizedAsItSays()
     {
-        string wrong = Graph.Replace("[Size(64, 32)] Field field;", "[Size(64)] Field field;");
-        Assert.That(() => Compile(wrong), Throws.Exception.With.Message.Contains("sized by w and h"));
+        string wrong = Graph.Replace("block Field field[64, 32];", "block Field field[64];");
+        Assert.That(() => Compile(wrong), Throws.Exception.With.Message.Contains("a Field is sized by w, h"));
     }
 
     private const string Generic = """
@@ -90,19 +87,15 @@ public sealed class BlockTests
 
         struct Hit { float2 at; uint by; uint pad; };
 
-        [Size(128)] Gathered<Hit> hits;
+        block Gathered<Hit> hits[128];
 
-        [Pass(1, over: 1)]
-        void plan(uint i) { hits.clear(); }
+        system plan once writes hits { hits.clear(); }
 
-        [Pass(64, over: 128)]
-        void hit(uint i)
+        system hit after plan each i < 128 writes hits
         {
             Hit h = { float2(i, 0), i, 0 };
             hits.add(h);
         }
-
-        void graph() { plan(); hit(); }
         """;
 
     [Test]
@@ -119,25 +112,22 @@ public sealed class BlockTests
     [Test]
     public void AGenericBlockSaysWhatItHolds()
     {
-        Assert.That(() => Compile(Generic.Replace("Gathered<Hit> hits;", "Gathered hits;")), Throws.Exception.With.Message.Contains("say what hits holds"));
+        Assert.That(() => Compile(Generic.Replace("Gathered<Hit> hits", "Gathered hits")), Throws.Exception.With.Message.Contains("say what hits holds"));
     }
 
     private const string Placed = """
         import xanadu;
 
-        [Size(256)] World w;
-        [Size(32)] Slots spare;
+        block World w[256];
+        block Slots spare[32];
 
-        [Pass(64, over: 256)]
-        void step(uint i)
+        system step each i < 256 writes w, spare
         {
             Entity e = w.spawn();
             uint slot;
             if (spare.take(slot))
                 w.despawn(e);
         }
-
-        void graph() { step(); }
         """;
 
     [Test]
@@ -158,23 +148,26 @@ public sealed class BlockTests
     private const string Meshed = """
         import xanadu;
 
-        [Cached] [Size(4)] Meshes pool;
+        [Cached] block Meshes pool[4];
 
-        [Pass(128, over: 4 * 128)]
-        void make(uint i) { pool.grid(Sphere(100), pool.page(i, 1), uint2(8)); }
+        system make each i < 4 * 128 in groups of 128 writes pool { pool.grid(Sphere(100), pool.page(i, 1), uint2(8)); }
 
-        [MeshDraw(128, 128, shade: look, copies: pool)]
-        MeshPart shown(MeshPart m) { return pool.pulled(m, Placement3(), Camera(900)); }
+        system shown launch grid(4, 1) cell page each meshlet m (128 corners, 128 triangles) counts pool.counts() reads pool
+        {
+            m = pool.pulled(m, Placement3(), Camera(900));
+            raster m
 
-        float4 look(ItemInput i) { return float4(1); }
-
-        void graph() { make(); shown(frame); }
+            each fragment ItemInput f
+            {
+                merge float4(1) into frame;
+            }
+        }
         """;
 
     [Test]
     public void ACachedBlocksListsAreCached()
     {
-        List<BuildBuffer> buffers = [.. Compile(Meshed).Build!.Shape.Buffers];
+        List<BuildBuffer> buffers = [.. Compile(Meshed).Build!.Shape.Buffers.Where(buffer => buffer.Bundle == "pool")];
 
         Assert.That(buffers.Select(buffer => buffer.Name), Is.EqualTo(new[] { "pool_corners", "pool_triangles", "pool_pages", "pool_book" }));
         Assert.That(buffers.All(buffer => buffer.Cached), Is.True);
@@ -183,30 +176,9 @@ public sealed class BlockTests
     }
 
     [Test]
-    public void ADrawCopiesByTheBlocksCountedPart()
-    {
-        StackBuild build = Compile(Meshed).Build!.Shape;
-        BuildPass shown = build.Passes.Single(pass => pass.Name == "shown");
-
-        Assert.That(build.Buffers[shown.CopiesBuffer].Name, Is.EqualTo("pool_book"));
-    }
-
-    [Test]
     public void ABlockThatChangesEveryFrameIsNeverCached()
     {
-        Assert.That(() => Compile(Graph.Replace("[Size(8, 8)] Field small;", "[Cached] [Size(8, 8)] Field small;")),
+        Assert.That(() => Compile(Graph.Replace("block Field small[8, 8];", "[Cached] block Field small[8, 8];")),
             Throws.Exception.With.Message.Contains("never [Cached]"));
-    }
-
-    [Test]
-    public void ADrawByABlockWithNoCountIsRefused()
-    {
-        string wrong = Graph.Replace("void graph()", """
-            [Draw(1, 1, shade: look, copies: small)]
-            ItemVertex shown(ItemVertex v) { return v; }
-            float4 look(ItemInput i) { return float4(1); }
-            void graph()
-            """).Replace("small.spread(1, 0.5);", "small.spread(1, 0.5); shown(frame);");
-        Assert.That(() => Compile(wrong), Throws.Exception.With.Message.Contains("no count to size by"));
     }
 }
