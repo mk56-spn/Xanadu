@@ -472,6 +472,31 @@ build yet, naming the line.
       queries as typed parts: phase 6's work, pulled forward. E waits on the mesh-draw grammar, the openest of
       grammar.md §7.
 
+#### What D steps 3–6 take (proposal, for the user)
+
+Read from the old path (`BuildWorld`, `WorldSystem`, `WorldGroups`, `BuildQueries`, `Rendering/Passes/WorldFrame.cs`),
+step 3 alone needs every part of the world:
+
+| XSlang | What the old path makes, as text for the build to read back | Typed part it would be |
+|---|---|---|
+| `component Spark { … }` | `extension Spark : IComponent { static uint id() … }` | plain Slang (stays text: it is Slang, not a plan) |
+| `system move in Sim each entity e (inout Spark s)` | `[Pass(over: world)] void move(uint k) { … row, columns … }` + the body renamed | a `BuildPass` over the world's places, the wrapper as plain Slang (`WorldSystem.Pass` minus its attribute) |
+| `system plan in Sim once`, `bear in Sim each i < COUNT` | `[Pass(over: …)]` in the group | as batch C's systems, placed in their group |
+| the world | `[Shared] [Size(65536)] World world;` | a shared buffer bundle, as `BuildDeclarations` makes for that line |
+| group ends | `world.flush(); …` calls in `graph()`'s head, library passes | `BuildCall`s to the library's passes (`BuildQueries.FlushPasses`), read from `xanadu.world` as now |
+| groups | `GraphGroup[]` out of `BuildWorld.Lower` | the same records, from the typed program |
+| `query living = entity with Spark max COUNT;` | `Query<Spark> living` lowered by `BuildQueries` | a counted list plus its fill passes at each group's end |
+| `Entity e = spawn;`, `add s to e;`, `despawn e;` | `world.spawn()`, `world.set(e, s)`, `world.despawn(e)` | text, as grammar.md §5 says (library calls) |
+| a draw `each entity e (in Spark s) in living` | `copies: living`, `world.get<Spark>(living[copy])` | `CopiesName` = the query's count; the column read in the draw's set-up |
+
+The proposal: split `BuildWorld` into a reader (text to `WorldSystem`s, groups, components; the old path's) and a
+maker (those records to plain-Slang wrappers **and** typed parts), so the XSlang path feeds the maker from the typed
+program and the old path keeps working until phase 10. Two calls are the user's before it starts:
+
+1. Pull phase 6 forward for the doc shaders' particles, as above?
+2. The world's library passes (`world.flush` and friends) stay old-syntax library code read from `xanadu.world` until
+   phase 8; the typed side calls them by name. Acceptable meanwhile, or should the library's world port first?
+
 ### Phase 3, started
 
 - [x] 3.3 colours, the keyword part: `SlangSyntax.Tokens(…, xslang:)` colours XSlang's own words (`system`, `each`,
