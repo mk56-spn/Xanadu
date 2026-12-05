@@ -57,6 +57,9 @@ public static class SlangSyntax
         "let", "var", "const", "static", "uniform", "in", "out", "inout", "import", "module", "struct", "interface",
         "extension", "namespace", "public", "internal", "private", "true", "false", "this", "This", "enum", "typedef",
         "__init", "__exported",
+        // XSlang's (Docs/xslang/grammar.md): only the words no stack names a thing by. each, once, kept, image and the
+        // like name things in Slang code, so they are keywords in an .xs header only, which needs the colouring to know the file (migration phase 3).
+        "system", "resource", "raster", "merge",
     ];
 
     /// <summary>Whether <paramref name="word"/> is a Slang language keyword.</summary>
