@@ -28,7 +28,7 @@ public sealed partial class SlangDeclared
     /// <summary>Where (line, column) a name means a field of one of the code's structs.</summary>
     private readonly HashSet<(int Line, int Column)> _memberPlaces = [];
 
-    [GeneratedRegex(@"\b(?:struct|enum|interface)\s+([A-Za-z_]\w*)")]
+    [GeneratedRegex(@"\b(?:struct|enum|interface|component|tag)\s+([A-Za-z_]\w*)")]
     private static partial Regex NamedType();
 
     [GeneratedRegex(@"\btypedef\b[^;]*?\b([A-Za-z_]\w*)\s*;|\btypealias\s+([A-Za-z_]\w*)")]

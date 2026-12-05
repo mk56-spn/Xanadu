@@ -55,7 +55,7 @@ internal sealed partial class SlangNames
             Add(_uses, word.Value, word.Index);
         foreach (Match match in Typed().Matches(Code))
         {
-            if (!NotTypes.Contains(match.Groups[1].Value) && !MemberAt(Code, match.Index))
+            if (!NotTypes.Contains(match.Groups[1].Value) && !XsWords.BeforeAName.Contains(match.Groups[1].Value) && !MemberAt(Code, match.Index))
                 Add(_declarations, match.Groups[2].Value, match.Groups[2].Index);
         }
 

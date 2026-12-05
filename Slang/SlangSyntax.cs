@@ -59,17 +59,6 @@ public static class SlangSyntax
         "__init", "__exported",
     ];
 
-    /// <summary>
-    /// XSlang's own words (Docs/xslang/grammar.md), keywords in an .xs file only: Slang code names things each, once,
-    /// kept or image. Words a body also calls (max, add, remove) stay out, so max(a, b) reads as the function.
-    /// </summary>
-    private static readonly HashSet<string> XsKeywords =
-    [
-        "list", "image", "resource", "component", "tag", "query", "system", "after", "once", "each", "reads", "writes",
-        "spawn", "despawn", "raster", "corners", "fragment", "merge", "into", "meshlet",
-        "triangles", "inbox", "outbox", "launch", "block", "repeat", "when", "counts", "launched", "fixture",
-    ];
-
     /// <summary>Whether <paramref name="word"/> is a Slang language keyword.</summary>
     public static bool IsKeyword(string word) => Keywords.Contains(word);
 
@@ -90,6 +79,7 @@ public static class SlangSyntax
         IReadOnlySet<string>? attributes = null, SlangDeclared? code = null, SlangHints? hints = null, bool xslang = false)
     {
         var tokens = new List<Token>();
+        List<(int Start, int End)>? names = xslang ? XsWords.Names(line) : null;
         int i = 0;
         while (i < line.Length)
         {
@@ -120,8 +110,9 @@ public static class SlangSyntax
                 continue;
             }
 
-            // [Default(1)] and friends: the attribute's name in brackets, the library's apart from Slang's.
-            if (c == '[' && i + 1 < line.Length && char.IsLetter(line[i + 1]))
+            // [Default(1)] and friends: the attribute's name in brackets, the library's apart from Slang's. A bracket
+            // right after a name or a closing bracket is an index or a size (keys[n], live[CAP]), not an attribute.
+            if (c == '[' && i + 1 < line.Length && char.IsLetter(line[i + 1]) && !Indexes(line, i))
             {
                 int name = i + 1;
                 while (name < line.Length && (char.IsLetterOrDigit(line[name]) || line[name] == '_'))
@@ -145,8 +136,8 @@ public static class SlangSyntax
                 while (i < line.Length && (char.IsLetterOrDigit(line[i]) || line[i] == '_'))
                     i++;
                 string word = line[start..i];
-                TokenKind kind = xslang && XsKeywords.Contains(word) ? TokenKind.Keyword
-                    : Classify(word, line, start, i, libraryTypes, namespaces, aliases, code ?? SlangDeclared.None, hints);
+                TokenKind kind = (names is null ? null : Xs(line, word, start, i, names))
+                    ?? Classify(word, line, start, i, libraryTypes, namespaces, aliases, code ?? SlangDeclared.None, hints);
                 int digits = kind == TokenKind.Type ? WidthStart(word) : -1;
                 if (digits > 0)
                 {
@@ -163,6 +154,30 @@ public static class SlangSyntax
         }
 
         return tokens;
+    }
+
+    /// <summary>Whether the bracket at <paramref name="at"/> sits right after a name, a ] or a ): an index, not an attribute.</summary>
+    private static bool Indexes(string line, int at) =>
+        at > 0 && (char.IsLetterOrDigit(line[at - 1]) || line[at - 1] is '_' or ']' or ')');
+
+    /// <summary>What an XSlang word is where it stands (<see cref="XsWords.Kind"/>), or null for an ordinary name.</summary>
+    private static TokenKind? Xs(string line, string word, int start, int end, List<(int Start, int End)> names)
+    {
+        int at = names.FindIndex(name => name.Start == start);
+        if (at < 0)
+            return null;
+        string Text(int k) => line[names[k].Start..names[k].End];
+        int next = end;
+        while (next < line.Length && line[next] == ' ')
+            next++;
+        // after a, b: the systems named, back over the commas to the after.
+        int back = at;
+        while (back > 0 && line[names[back - 1].End..names[back].Start].Trim() == ",")
+            back--;
+        if (back > 0 && Text(back - 1) == "after")
+            return TokenKind.Function;
+        return XsWords.Kind(word, at > 0 ? Text(at - 1) : null, at + 1 < names.Count ? Text(at + 1) : null,
+            next < line.Length ? line[next] : '\0', Text(0), w => names.Exists(name => line[name.Start..name.End] == w));
     }
 
     /// <summary>Where a vector or matrix type's width starts (5 in <c>float4</c>), or -1 for a type without one.</summary>

@@ -48,7 +48,7 @@ public static partial class SlangColourConversions
     [GeneratedRegex(@"\bcolour\s+([A-Za-z_]\w*)\s*(?=[;=,)\[:])")]
     private static partial Regex ColourName();
 
-    private static readonly HashSet<string> NotTypes = new(StringComparer.Ordinal)
+    private static readonly HashSet<string> NotTypes = new(XsWords.BeforeAName, StringComparer.Ordinal)
     {
         "return", "else", "new", "case", "if", "for", "while", "switch", "do", "import", "using", "typealias",
     };

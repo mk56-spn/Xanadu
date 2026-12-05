@@ -15,9 +15,9 @@ public readonly record struct Faded(int Line, int Column, int Length, string Rea
 /// (unless the struct is built whole somewhere: <c>State(…)</c>, an <c>__init</c>);</item>
 /// <item>a local or a field given values that nothing reads.</item>
 /// </list>
-/// The places of a name are <see cref="SlangRename"/>'s. What the host calls (shade, deform, graph, build,
-/// present, update) and the world's <c>[System]</c>s never fade, nor does a name the stack's other files use (a pass in one file, run by
-/// graph in another), nor a parameter for being written only (an <c>out</c> is meant to be).
+/// The places of a name are <see cref="SlangRename"/>'s. What the host calls (shade, deform,
+/// present, update) never fade, nor does a name the stack's other files use (a function in one file, called
+/// from a system in another), nor a parameter for being written only (an <c>out</c> is meant to be).
 /// </summary>
 public static partial class SlangUnused
 {
@@ -34,6 +34,9 @@ public static partial class SlangUnused
         "uniform", "static", "const", "public", "typedef", "using", "new", "do", "switch", "default", "let", "var",
     ];
 
+    /// <summary>A word that can stand before a name without declaring it: Slang's (<c>return x;</c>) or XSlang's (<c>despawn e;</c>).</summary>
+    private static bool NotType(string word) => NotTypes.Contains(word) || XsWords.BeforeAName.Contains(word);
+
     [GeneratedRegex(@"\b([A-Za-z_]\w*)(?:\s*<[^<>;{}]*>)?(?:\s*\[[^\]\n]*\])?\s+([A-Za-z_]\w*)\s*[=;,)(\[:]")]
     private static partial Regex Typed();
 
@@ -42,10 +45,6 @@ public static partial class SlangUnused
 
     [GeneratedRegex(@"\bstruct\s+([A-Za-z_]\w*)[^{;]*\{")]
     private static partial Regex Struct();
-
-    /// <summary>A world system: the build runs it from the schedule, so it is used though nothing names it.</summary>
-    [GeneratedRegex(@"\[\s*System\b[^\]]*\](?:\s*\[[^\]]*\])*\s*void\s+([A-Za-z_]\w*)")]
-    private static partial Regex SystemDeclaration();
 
     /// <param name="elsewhere">The stack's other files: a name declared here and named there is used.</param>
     public static List<Faded> Find(IReadOnlyList<string> lines, IEnumerable<string>? elsewhere = null)
@@ -56,7 +55,6 @@ public static partial class SlangUnused
                 named.Add(word.Value);
         var names = new SlangNames(lines);
         string code = names.Code;
-        var systems = new HashSet<string>(SystemDeclaration().Matches(code).Select(match => match.Groups[1].Value), StringComparer.Ordinal);
         int[] depth = Depths(code);
         var structs = new List<(string Name, int Open, int End)>();
         foreach (Match match in Struct().Matches(code))
@@ -69,7 +67,7 @@ public static partial class SlangUnused
         var candidates = new List<(int At, string Name, bool Initialised)>();
         foreach (Match match in Typed().Matches(code))
         {
-            if (!NotTypes.Contains(match.Groups[1].Value) && !NotTypes.Contains(match.Groups[2].Value) && !MemberAt(code, match.Index))
+            if (!NotType(match.Groups[1].Value) && !NotType(match.Groups[2].Value) && !MemberAt(code, match.Index))
                 candidates.Add((match.Groups[2].Index, match.Groups[2].Value, code[match.Index..(match.Index + match.Length)].TrimEnd().EndsWith('=')));
         }
 
@@ -89,7 +87,7 @@ public static partial class SlangUnused
             if (inStruct && (param || depth[at] != depth[owner.Open] + 1))
                 continue;
             bool function = code.AsSpan(at + name.Length).TrimStart().StartsWith("(");
-            if (function && depth[at] == 0 && (Entries.Contains(name) || systems.Contains(name)) || (depth[at] == 0 || inStruct) && named.Contains(name))
+            if (function && depth[at] == 0 && Entries.Contains(name) || (depth[at] == 0 || inStruct) && named.Contains(name))
                 continue;
 
             (int line, int column) = names.Place(at);
