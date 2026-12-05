@@ -8,7 +8,7 @@ namespace Xanadu.Slang;
 
 /// <summary>
 /// A mesh draw (grammar.md §4, batch E; built as proposed, open to change):
-/// <c>system name [launch grid(w, h) cell c [count f(c)]] each meshlet m (n corners, t triangles | Shape) { …; raster m
+/// <c>system name [launch grid(w, h) cell c [count f(c)] | launch row r in rows] each meshlet m (n corners, t triangles | Shape) { …; raster m
 /// each fragment ItemInput f { merge … into frame; } }</c> (or into images of the stack, as a quad draw does). The statements before <c>raster m</c> are each thread's work
 /// on its corner and triangle (<c>MeshPart m</c>); <c>raster m</c> hands the meshlet to the rasterizer. Lowered to the
 /// mesh function the draw's mesh stage calls, every line where it was, the fragment block a function after it, and
@@ -31,9 +31,14 @@ internal static class XsMeshDraws
         if (rastered.Length != 2 || rastered[0] != "raster" || rastered[1] != meshlet.Part)
             throw new XsError(label, raster.Line, $"a meshlet is rastered whole: raster {meshlet.Part} ([OrderDepth] on the system keeps each corner's depth as its z)");
 
-        Launch? launch = system.Launch;
-        // The cell, as the mesh stage has it, in the task and the fragment too.
-        string cell = launch is null ? "" : $" Cell {launch.Cell} = {Cell(launch)};";
+        Launcher? launch = system.Launch;
+        // The cell or row, as the mesh stage has it, in the task and the fragment too.
+        string cell = launch switch
+        {
+            Launch grid => $" Cell {grid.Cell} = {Cell(grid)};",
+            RowLaunch rows => $" let {rows.Row} = {rows.Rows}[copy];",
+            _ => "",
+        };
         List<(Span, string)> swaps = [(Relative(system, raster.At), $"return {meshlet.Part}; }}")];
         var merges = new XsMerges(file, system);
         Statement? fragment = null;
@@ -64,7 +69,7 @@ internal static class XsMeshDraws
             .Append($"{{{cell}")
             .Append(Emit.Replaced(system.Body.Of(file.Text), swaps));
         string? task = null;
-        if (launch?.Count is { } count)
+        if ((launch as Launch)?.Count is { } count)
         {
             task = name + "_count";
             text.Append($" uint {task}() {{{cell} return ({count}); }}");
@@ -77,12 +82,18 @@ internal static class XsMeshDraws
             text.Append($" uint2 {counts}() {{{cell} return ({made}); }}");
         }
 
-        string? copies = launch is null ? null : $"({launch.Width}) * ({launch.Height})";
+        string? copies = launch switch
+        {
+            Launch grid => $"({grid.Width}) * ({grid.Height})",
+            RowLaunch rows => rows.Rows,
+            _ => null,
+        };
         var pass = new BuildPass(name, 1, null, null, [], start, start)
         {
             Mesh = ((int)corners, (int)triangles, counts, task),
             Draw = (1, 1, name + "_look", outputs),
             Copies = copies is null ? null : BuildPasses.ParseAt(copies, start),
+            CopiesName = launch is RowLaunch named ? named.Rows : null,
             Translucent = blend is not null,
             Blend = blend,
             Opaque = system.Opaque,

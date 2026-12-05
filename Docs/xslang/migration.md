@@ -639,6 +639,9 @@ are the history of what each construct was first built for; the constructs stay.
 - [x] `Misc/ghost_trail`: `[History(x)] list T name;` (a list's other half, its source's size) and a mesh draw
       merging into several images (draws' merges shared in `Slang/XsMerges.cs`). Matches by eye (the tumble builds
       up from `dt`).
+- [x] `Misc/patterns`: a block's library schedule lent a system (`motif.rebuild(make);`, `tiles.lay(place);`; XSlang's
+      block calls now reach the old path's schedule inliner) and a meshlet launched over a block's rows (`launch row at
+      in tiles`). Both built-but-open. Matches by eye (the view turns with time).
 - [ ] Waiting on more than one construct: `Lab/gpu_graph_demo` (a depth-only image, `Image3D`, `sampleScreen`, a draw
       over the presented frame). Waiting on block declarations (`Meshes`): `Learn/planet`, `beat_tunnel`,
       `fold_on_beat`, `ocean`, `tour_mesh*`, `Misc/ghost_trail` (also `[History]`), `Lab/scene_room`,

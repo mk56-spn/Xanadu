@@ -36,12 +36,12 @@ import xanadu;
 /// The palette's hue, in turns.
 [Default(0.66)] uniform float hue;
 
-static const uint PLACES = 64 * 64 * 12;         // tiling.PLACES: 64 x 64 cells, 12 moves each
-static const float2 VIEW = float2(960, 540);     // half the 1920 x 1080 stage
+const uint PLACES = 64 * 64 * 12;         // tiling.PLACES: 64 x 64 cells, 12 moves each
+const float2 VIEW = float2(960, 540);     // half the 1920 x 1080 stage
 
-[Cached] [Size(128)] Motif motif;
-[Size(65535)] Tiles tiles;
-[Scale(2)] Image<float4> hi;
+[Cached] block Motif motif[128];
+block Tiles tiles[65535];
+[Scale(2)] image float4 hi;
 
 Symmetry rules() { return Symmetry.of(uint(symmetryGroup), uint(order), ratio); }
 
@@ -70,23 +70,50 @@ struct Arranged : IArrangement
     }
 };
 
-[Pass(over: PLACES)]
-void place(uint i)
+/// Run inside tiles.lay, below.
+system place each i < PLACES reads motif writes tiles
 {
     Arranged a = { rules().moves, design == 1, bloom, time };
     tiles.place(i, rules(), motif, warp().domain(framing(), VIEW), a);
 }
 
-uint2 sizes() { return motif.counts(tiles[copy].page); }
+motif.rebuild(make);
+tiles.lay(place);
 
-[MeshDraw(126, 42, shade: look, counts: sizes, copies: tiles)]
-MeshPart shown(MeshPart m) { return motif.placed(m, tiles[copy], warp(), framing()); }
+/// Every copy laid this frame, over the backdrop.
+system shown after backdrop launch row at in tiles each meshlet m (126 corners, 42 triangles) counts motif.counts(at.page) reads motif, tiles writes hi
+{
+    m = motif.placed(m, at, warp(), framing());
+    raster m
 
-[Draw(shade: ground)]
-ItemVertex backdrop(ItemVertex v) { return v; }
+    each fragment ItemInput f
+    {
+        merge look(f) into hi;
+    }
+}
 
-[Draw(shade: resolve)]
-ItemVertex presentHi(ItemVertex v) { return v; }
+system backdrop once writes hi
+{
+    ItemVertex corner(uint k) { return item.corner(k); }
+    raster 4 corners of corner as strip
+
+    each fragment ItemInput f
+    {
+        merge ground(f) into hi;
+    }
+}
+
+/// The supersampled target resolved into the frame.
+system presentHi once reads hi
+{
+    ItemVertex corner(uint k) { return item.corner(k); }
+    raster 4 corners of corner as strip
+
+    each fragment ItemInput f
+    {
+        merge resolve(f) into frame;
+    }
+}
 
 float4 ground(ItemInput i)
 {
@@ -238,13 +265,4 @@ float4 resolve(ItemInput i)
     // Subtle micro-dither to prevent 8-bit banding.
     rgb += (random(i.pixel) - 0.5) * (1.0 / 255.0);
     return float4(saturate(rgb), 1);
-}
-
-void graph()
-{
-    motif.rebuild(make);
-    tiles.lay(place);
-    backdrop(hi);
-    shown(hi);
-    presentHi(frame);
 }

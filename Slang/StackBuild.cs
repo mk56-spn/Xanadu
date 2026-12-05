@@ -269,7 +269,7 @@ public sealed partial class StackBuild
             }
         }
 
-        List<BuildStep> steps = given is null ? ReadSchedule() : BuildBlockCall.Resolved(given.Steps, bundles, _passes, buffers);
+        List<BuildStep> steps = given is null ? ReadSchedule() : BuildBlockCall.Resolved(given.Steps, bundles, _passes, buffers, Inline);
         (List<BuildImage> physical, List<BuildStep> renamed, _passes, List<ImagePack> packs) =
             ImagePacking.Apply(code, [.. Images], _passes, steps, schedule);
         Images = physical;

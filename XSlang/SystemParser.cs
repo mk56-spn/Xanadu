@@ -27,7 +27,7 @@ internal static class SystemParser
             launchedBy = cursor.Name();
         }
 
-        Launch? launch = cursor.Accept("launch") ? Launched(cursor) : null;
+        Launcher? launch = cursor.Accept("launch") ? Launched(cursor) : null;
         Domain domain = cursor.Accept("once") ? new OnceDomain()
             : cursor.Accept("each") ? Each(cursor)
             : throw cursor.Error("a system runs once or each over something: once, each entity, each row, each pixel, each meshlet or each i < n");
@@ -58,9 +58,16 @@ internal static class SystemParser
     /// <summary>After a meshlet's sizes: <c>counts v</c>, the corners and triangles this copy makes; null without.</summary>
     private static string? Counted(Cursor cursor) => cursor.Accept("counts") ? cursor.Expression("reads", "writes") : null;
 
-    /// <summary>After <c>launch</c>: <c>grid(w, h) cell c [count f(c)]</c>.</summary>
-    private static Launch Launched(Cursor cursor)
+    /// <summary>After <c>launch</c>: <c>grid(w, h) cell c [count f(c)]</c> or <c>row r in rows</c>.</summary>
+    private static Launcher Launched(Cursor cursor)
     {
+        if (cursor.Accept("row"))
+        {
+            string row = cursor.Name();
+            cursor.Expect("in");
+            return new RowLaunch(row, cursor.Name());
+        }
+
         cursor.Expect("grid");
         cursor.Expect("(");
         string width = cursor.Expression();

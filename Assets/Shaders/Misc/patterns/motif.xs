@@ -1,4 +1,4 @@
-// The designs: one copy of the pattern, in cell units (a cell's first side is 1 long), a thread a
+// The designs (made inside motif.rebuild, pattern.xs): one copy of the pattern, in cell units (a cell's first side is 1 long), a thread a
 // piece. Bent views cut each triangle finer (detail), so the bends stay smooth.
 import xanadu;
 
@@ -154,8 +154,7 @@ void petals(uint k)
     }
 }
 
-[Pass(over: 8)]
-void make(uint k)
+system make each k < 8 writes motif
 {
     switch (design)
     {

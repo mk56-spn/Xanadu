@@ -20,6 +20,7 @@ internal sealed class XsBuild(XsProgram program, string owner)
     private readonly List<(SystemItem System, int Pass)> _systems = [];
     private readonly List<(UseItem Use, int At)> _uses = [];
     private readonly List<(BlockItem Block, string Label, int Start, int End)> _blocks = [];
+    private readonly List<(UseItem Use, int At)> _blockUses = [];
     private readonly Dictionary<SystemItem, (UseItem Use, int At)> _blockRuns = [];
 
     /// <summary>The images each draw merges into; none for one into the frame.</summary>
@@ -119,9 +120,7 @@ internal sealed class XsBuild(XsProgram program, string owner)
                     break;
                 case UseItem { OnBlock: not null } use:
                     _out.Append(Emit.Blank(written));
-                    SystemItem run = XsSteps.BlockRun(use);
-                    _systems.Add((run, -1));
-                    _blockRuns[run] = (use, start);
+                    _blockUses.Add((use, start));
                     break;
                 case UseItem { Name: "present" } use:
                     _uses.Add((use, start));
@@ -140,10 +139,25 @@ internal sealed class XsBuild(XsProgram program, string owner)
     {
         if (_world.Any)
             _world.Tail(_out, _passes);
+        // A block's run takes the systems it is lent (motif.rebuild(make)) out of the frame's own order.
+        var lent = new Dictionary<string, int>();
+        (SystemItem System, int Pass)[] own = [.. _systems];
+        foreach ((UseItem use, int at) in _blockUses)
+        {
+            List<(SystemItem System, int Pass)> given = [.. own.Where(entry => use.Arguments.Any(argument => argument.Trim() == entry.System.Name))];
+            foreach ((SystemItem system, int pass) in given)
+                lent[system.Name] = lent.TryAdd(system.Name, pass) ? pass
+                    : throw new XsError(Label(use), use.Line, $"{system.Name} is lent to two block runs; a system runs in one place");
+            _systems.RemoveAll(given.Contains);
+            SystemItem run = XsSteps.BlockRun(use, [.. given.Select(entry => entry.System)]);
+            _systems.Add((run, -1));
+            _blockRuns[run] = (use, at);
+        }
+
         BuildStep Step(SystemItem system)
         {
             if (_blockRuns.TryGetValue(system, out (UseItem Use, int At) run))
-                return XsSteps.BlockStep(run.Use, run.At);
+                return XsSteps.BlockStep(run.Use, run.At, name => lent.TryGetValue(name, out int pass) ? pass : null);
             int pass = _systems.First(entry => entry.System == system).Pass, at = _passes[pass].Start;
             string[] targets = _targets.GetValueOrDefault(system) ?? [];
             BuildStep step = !system.Draws ? XsCompute.Call(system, pass, at)

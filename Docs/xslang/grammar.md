@@ -123,6 +123,7 @@ access      = ( "reads" | "writes" ) name { "," name } ;
 | `system rings when coarse == 0 each pixel px in shown { … }`, `present(glow) when coarse != 0;` | `if (coarse != 0) … else …` in `graph()` | the step runs only when the value (uniforms and constants, read on the CPU) isn't 0. **Decided (user, 2026-12-05)** |
 | `block Commands next[1];`, `system cool launched by next each i < BARS in groups of 32 …` | `next.run(cool, warm);` in `graph()` | the GPU picks: a system fills the block (`next.set(k, pass, groups)`, `next.use(n)`), and the systems it launches, numbered as written (0 the first), run as one picked step after it, each over the groups its command gives. They take no `repeat` or `when`, and never wait on each other. **Decided (user, 2026-12-05)**; picked draws not built |
 | `field.spread(fade, spread) [when v];` at the top level | `field.spread(fade, spread);` in `graph()` | a block's library pass, lent the block and the numbers written; ordered like a system that writes the block (named `field_spread` for an `after`). **Decided (user, 2026-12-05)** |
+| `motif.rebuild(make);`, `tiles.lay(place);` | `motif.rebuild(make);` in `graph()` | a block's library schedule (`[Schedule]`) lent a system of the stack for its pass parameter: the system runs inside the schedule, where the schedule calls it, and not on its own; what it reads and writes is the run's, for the order. A system is lent to one run. **Built-but-open (2026-12-05)** |
 | `system plan in Sim once writes births { … }` | `[System(Sim, 1, over: 1)] void plan(uint i)` | a world system, one thread |
 | `system move in Sim each entity e (inout Spark s) { … }` | `[System(Sim)] void move(Entity e, inout Spark s)` | a world system over the rows with a `Spark`, as `BuildWorld` makes it |
 | `system move each row k (inout Dot d) in dots { … }` | `[Each] void move(inout Dot d, uint place)` | a compute node over the list's rows |
@@ -219,7 +220,7 @@ quad's corner does.
 ### Mesh draws (batch E) (built as proposed, open: §7.5)
 
 ```ebnf
-mesh-header = [ "launch" "grid" "(" expr "," expr ")" "cell" name [ "count" expr ] ]
+mesh-header = [ "launch" ( "grid" "(" expr "," expr ")" "cell" name [ "count" expr ] | "row" name "in" name ) ]
               "each" "meshlet" name "(" ( expr "corners" "," expr ( "triangles" | "triangle" ) | type ) ")" ;
 mesh-body   = { statement } "raster" name { fragment } ;
 ```
@@ -237,7 +238,9 @@ system star launch grid(8, 6) cell c count starsIn(c) each meshlet m (mesh.Star<
 }
 ```
 
-`launch` names the launcher (README §1's fourth circuit): a copy for each cell of a grid over the item, `c` the cell
+`launch row t in tiles` launches a copy for each row of a list or block instead, `t` the copy's row (`tiles[copy]`);
+a block that counts its rows on the GPU (`Tiles`) gives an indirect count (the old `copies: tiles`; **built-but-open,
+2026-12-05**). `launch` names the launcher (README §1's fourth circuit): a copy for each cell of a grid over the item, `c` the cell
 (`Cell`: its number, place, middle and size). `count f(c)` asks, for each cell, how many meshlets to launch, 0
 dropping it: a task stage; `m.nth` says which of them this one is. `meshlet` is the workgroup: a thread a corner and
 a triangle (`m.thread`, `m.corner`, `m.triangle`), as many as `(n corners, t triangles)` says, or a shape type's

@@ -63,11 +63,29 @@ internal static class XsSteps
             ? picked with { Commands = buffers.FindIndex(buffer => buffer.Bundle == block && buffer.Name == $"{block}_words") }
             : step)];
 
-    /// <summary>A block's library pass run at the top level (<c>field.spread(fade, spread);</c>) as a system that writes the block, for the order.</summary>
-    public static SystemItem BlockRun(UseItem use) => new(use.At, use.Line, $"{use.OnBlock!.Value.Block}_{use.OnBlock.Value.Verb}", null, [],
-        new OnceDomain(), [], [use.OnBlock.Value.Block], new Span(use.At.End, use.At.End), [], When: use.When);
+    /// <summary>
+    /// A block's library pass or schedule run at the top level (<c>field.spread(fade, spread);</c>, <c>motif.rebuild(make);</c>)
+    /// as a system that writes the block, for the order. A system it is lent runs inside it, not on its own: what that
+    /// system reads and writes is the run's.
+    /// </summary>
+    public static SystemItem BlockRun(UseItem use, IReadOnlyList<SystemItem> lent) => new(use.At, use.Line, $"{use.OnBlock!.Value.Block}_{use.OnBlock.Value.Verb}", null,
+        [.. lent.SelectMany(system => system.After).Distinct()], new OnceDomain(), [.. lent.SelectMany(system => system.Reads).Distinct()],
+        [use.OnBlock.Value.Block, .. lent.SelectMany(system => system.Own is { } own ? system.Writes.Append(own) : system.Writes).Where(name => name != use.OnBlock.Value.Block).Distinct()],
+        new Span(use.At.End, use.At.End), [], When: use.When);
 
-    /// <summary>Its step: a call of the library's pass, lent the block, with the numbers written.</summary>
-    public static BuildStep BlockStep(UseItem use, int at) => XsCompute.When(
-        new BuildBlockCall(at, use.OnBlock!.Value.Block, use.OnBlock.Value.Verb, [.. use.Arguments.Select(argument => BuildPasses.ParseAt(argument, at))]), use.When, at);
+    /// <summary>Its step: a call of the library's pass or schedule, lent the block, the numbers written and the systems' passes.</summary>
+    public static BuildStep BlockStep(UseItem use, int at, Func<string, int?> system)
+    {
+        List<BuildExpression> numbers = [];
+        List<int> passes = [];
+        foreach (string argument in use.Arguments)
+        {
+            if (system(argument.Trim()) is { } pass)
+                passes.Add(pass);
+            else
+                numbers.Add(BuildPasses.ParseAt(argument, at));
+        }
+
+        return XsCompute.When(new BuildBlockCall(at, use.OnBlock!.Value.Block, use.OnBlock.Value.Verb, [.. numbers], [.. passes]), use.When, at);
+    }
 }

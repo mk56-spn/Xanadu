@@ -145,12 +145,21 @@ public sealed record PixelDomain(string Pixel, string Image) : Domain;
 /// </summary>
 public sealed record MeshletDomain(string Part, string? Corners, string? Triangles, string? Shape, string? Counts = null) : Domain;
 
+/// <summary>What starts the copies of a mesh draw: a grid over the item (<see cref="Launch"/>) or a list's or block's rows (<see cref="RowLaunch"/>).</summary>
+public abstract record Launcher;
+
 /// <summary>
 /// <c>launch grid(w, h) cell c [count f(c)]</c>: the launcher starts a copy of a mesh draw for each cell of a grid over
 /// the item, <see cref="Cell"/> naming it; <see cref="Count"/>, when given, is how many workgroups each cell launches
 /// (a task stage), 0 dropping the cell.
 /// </summary>
-public sealed record Launch(string Width, string Height, string Cell, string? Count);
+public sealed record Launch(string Width, string Height, string Cell, string? Count) : Launcher;
+
+/// <summary>
+/// <c>launch row r in rows</c>: a copy of a mesh draw for each row of a list or block, as many as it holds (a block's
+/// count is the GPU's: the copies are indirect); <see cref="Row"/> is the copy's row, <c>rows[copy]</c>.
+/// </summary>
+public sealed record RowLaunch(string Row, string Rows) : Launcher;
 
 /// <summary>A statement the compiler owns, found in a body by its tokens: where it is and what kind.</summary>
 public sealed record Statement(StatementKind Kind, Span At, int Line);
@@ -172,12 +181,12 @@ public enum StatementKind
 /// <c>system name [in Group] [after a, b] [repeat r &lt; n] [when v] (once | each …) [reads …] [writes …] { body }</c>.
 /// <see cref="Body"/> is inside the braces; <see cref="Statements"/> are XSlang's statements found in it.
 /// </summary>
-/// <param name="Launch">For a mesh draw, the grid its copies are launched over; null for one copy and for other systems.</param>
+/// <param name="Launch">For a mesh draw, the grid or rows its copies are launched over; null for one copy and for other systems.</param>
 /// <param name="Repeat">Run that many times in a row, the body seeing its round; null to run once a frame.</param>
 /// <param name="When">A value read on the CPU: the system runs only when it isn't 0; null to always run.</param>
 /// <param name="LaunchedBy">A block of commands another system fills: the GPU picks whether, and over how much, this runs.</param>
 public sealed record SystemItem(Span At, int Line, string Name, string? Group, IReadOnlyList<string> After, Domain Domain,
-    IReadOnlyList<string> Reads, IReadOnlyList<string> Writes, Span Body, IReadOnlyList<Statement> Statements, Launch? Launch = null,
+    IReadOnlyList<string> Reads, IReadOnlyList<string> Writes, Span Body, IReadOnlyList<Statement> Statements, Launcher? Launch = null,
     Repeat? Repeat = null, string? When = null, string? LaunchedBy = null) : Item(At, Line)
 {
     /// <summary><c>[OrderDepth]</c> on a draw: each corner's depth is its z in the slice, kept exactly (early depth).</summary>

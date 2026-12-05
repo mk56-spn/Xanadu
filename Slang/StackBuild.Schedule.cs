@@ -265,7 +265,7 @@ public sealed partial class StackBuild
         }
 
         if (library.Schedules.FirstOrDefault(schedule => schedule.Name == name) is { } inlined)
-            return Inline(library, inlined, BuildArguments.Read(tokens, Sight(scope), called, inlined.Parameters, first.Index), called, scope, first);
+            return Inline(library, inlined, BuildArguments.Read(tokens, Sight(scope), called, inlined.Parameters, first.Index), called, scope, first.Index);
 
         throw new BuildProblem(first.Index, $"the library {library.Name} has no pass or schedule {name}.");
     }
@@ -274,10 +274,10 @@ public sealed partial class StackBuild
     /// A library schedule's body read where it is called, its parameters bound to what the call lends: buffers, blocks and
     /// the caller's passes by the schedule's names for them, numbers as the walk's variables.
     /// </summary>
-    private BuildInline Inline(StackLibrary library, LibrarySchedule inlined, BuildLending lending, string called, Scope scope, BuildToken first)
+    private BuildInline Inline(StackLibrary library, LibrarySchedule inlined, BuildLending lending, string called, Scope scope, int index)
     {
         if (scope.Depth >= MaxDepth)
-            throw new BuildProblem(first.Index, $"library schedules call each other more than {MaxDepth} deep.");
+            throw new BuildProblem(index, $"library schedules call each other more than {MaxDepth} deep.");
         var buffers = new Dictionary<string, int>();
         var blocks = new Dictionary<string, BuildBundle>();
         var passes = new Dictionary<string, int>();
@@ -293,15 +293,15 @@ public sealed partial class StackBuild
         try
         {
             body = Steps(library.Code, inlined.Body.Start, inlined.Body.End,
-                new Scope(library, buffers, scope.Depth + 1, scope.Site >= 0 ? scope.Site : first.Index, blocks, passes));
+                new Scope(library, buffers, scope.Depth + 1, scope.Site >= 0 ? scope.Site : index, blocks, passes));
         }
         catch (BuildProblem problem)
         {
-            throw new BuildProblem(first.Index, $"in {called}: {problem.Message}");
+            throw new BuildProblem(index, $"in {called}: {problem.Message}");
         }
 
         string[] numbers = [.. inlined.Parameters.Where(parameter => parameter.IsNumber).Select(parameter => parameter.Name)];
-        return new BuildInline(first.Index, library, called, numbers, lending.Numbers, [.. body]);
+        return new BuildInline(index, library, called, numbers, lending.Numbers, [.. body]);
     }
 
     /// <summary>
@@ -323,8 +323,12 @@ public sealed partial class StackBuild
         BuildLending lending = rest with { Blocks = [block, .. rest.Blocks] };
         return declared is not null
             ? new BuildCall(first.Index, Lent(declared, library, lending, scope.Site >= 0 ? scope.Site : first.Index), lending.Numbers)
-            : Inline(library, schedule!, lending, called, scope, first);
+            : Inline(library, schedule!, lending, called, scope, first.Index);
     }
+
+    /// <summary>A library schedule called from a front end's plan (<see cref="BuildBlockCall"/>), read as if called at the top of <c>graph()</c>.</summary>
+    private BuildInline Inline(StackLibrary library, LibrarySchedule schedule, BuildLending lending, string called, int index) =>
+        Inline(library, schedule, lending, called, new Scope(null, null, 0), index);
 
     private int Lent(BuildPass declared, StackLibrary library, BuildLending lending, int site) =>
         BuildBlockCall.Lent(declared, library, lending, site, _passes, Buffers);
