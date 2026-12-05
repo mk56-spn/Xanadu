@@ -184,7 +184,8 @@ internal sealed class XsBuild(XsProgram program, string owner)
 
     /// <summary>
     /// The systems, each after every system writing what it reads (its domain's image is a write, <c>reads</c> are reads;
-    /// <c>writes</c> are writes), the rest in the order written. A loop is an error.
+    /// <c>writes</c> are writes) and after the ones its <c>after</c> names, the rest in the order written. Two writers of
+    /// one thing need an <c>after</c> between them (directly or through others); a loop is an error.
     /// </summary>
     private List<SystemItem> Ordered()
     {
@@ -192,16 +193,33 @@ internal sealed class XsBuild(XsProgram program, string owner)
         SystemItem[] systems = [.. _systems.Select(entry => entry.System).OrderBy(system => !Checks.IsReserved(system.Name))];
         IEnumerable<string> Writes(SystemItem system) => (system.Own is { } own ? system.Writes.Append(own) : system.Writes).Concat(XsWorld.Columns(system).Writes);
         IEnumerable<string> Reads(SystemItem system) => (system.Drawn is { } drawn ? system.Reads.Append(drawn) : system.Reads).Concat(XsWorld.Columns(system).Reads);
+        foreach (SystemItem system in systems)
+        {
+            if (system.After.FirstOrDefault(name => systems.All(other => other.Name != name)) is { } unknown)
+                throw new XsError(Label(system), system.Line, $"{system.Name} runs after {unknown}, which isn't a system of the stack");
+        }
+
+        // Whether system comes after other by hand: other named in its after, or in the after of one it comes after.
+        bool Behind(SystemItem system, SystemItem other, HashSet<SystemItem> seen) => seen.Add(system)
+            && system.After.Any(name => name == other.Name || systems.Where(named => named.Name == name).Any(named => Behind(named, other, seen)));
+        // A system waits on the systems it comes after, on writers of what it reads, and on other writers of what it
+        // writes unless it goes first by hand.
+        bool Waits(SystemItem system, SystemItem other) => Behind(system, other, [])
+            || Writes(other).Intersect(Reads(system)).Any()
+            || (Writes(other).Intersect(system.Writes).Any() && !Behind(other, system, []));
         List<SystemItem> ordered = [];
         HashSet<SystemItem> placed = [];
         while (ordered.Count < systems.Length)
         {
             SystemItem? next = systems.FirstOrDefault(system => !placed.Contains(system)
-                && !systems.Any(writer => writer != system && !placed.Contains(writer)
-                    && Writes(writer).Intersect(Reads(system).Concat(system.Writes)).Any()));
+                && !systems.Any(other => other != system && !placed.Contains(other) && Waits(system, other)));
             if (next is null)
             {
                 SystemItem stuck = systems.First(system => !placed.Contains(system));
+                if (systems.FirstOrDefault(other => other != stuck && !placed.Contains(other) && !Behind(stuck, other, []) && !Behind(other, stuck, [])
+                    && Writes(other).Intersect(stuck.Writes).Any()) is { } rival)
+                    throw new XsError(Label(stuck), stuck.Line,
+                        $"{stuck.Name} and {rival.Name} both write {Writes(rival).Intersect(stuck.Writes).First()}: say which goes first with after");
                 throw new XsError(Label(stuck), stuck.Line, $"{stuck.Name} waits on a system that waits on it: what they read and write makes a loop");
             }
 
@@ -329,7 +347,7 @@ internal sealed class XsBuild(XsProgram program, string owner)
 
     /// <summary>A shared image is the frame's and a view the canvas again: both read at the screen's pixels, <c>i.pixel</c>.</summary>
     private BuildImage Image(ImageItem image, int start, int end, BuildConstants constants) => new(image.Name,
-        Texel.Of(image.Type, image.View ? "Compact" : null)?.Format ?? throw new XsError("", image.Line, $"an image holds {string.Join(", ", Texel.Types)}; not {image.Type}"),
+        Texel.Of(image.Type, image.View ? "Compact" : image.Texel is { } texel ? char.ToUpperInvariant(texel[0]) + texel[1..] : null)?.Format ?? throw new XsError("", image.Line, $"an image holds {string.Join(", ", Texel.Types)}; not {image.Type}"),
         image.Type, image.Clear is { } clear ? (float)BuildPasses.Evaluate(BuildPasses.ParseAt(clear, start), start, constants.Of).Number : 0, start, end, image.Life switch
         {
             XSlang.ImageLife.Cached => ImageLife.Cached,

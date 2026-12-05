@@ -73,7 +73,7 @@ public enum ImageLife
 /// <param name="Width">With <see cref="Height"/>, <c>[w, h]</c>: a fixed size in texels; null for the box's.</param>
 /// <param name="Clear"><c>clear v</c>: what each texel starts as, every channel; null for 0.</param>
 public sealed record ImageItem(Span At, int Line, string Type, string Name, ImageLife Life, string? Previous, bool View = false,
-    string? Scale = null, string? Width = null, string? Height = null, string? Clear = null) : Declaration(At, Line, Type, Name);
+    string? Scale = null, string? Width = null, string? Height = null, string? Clear = null, string? Texel = null) : Declaration(At, Line, Type, Name);
 
 /// <summary><c>resource T name [shared];</c>: one row, kept, read by its plain name.</summary>
 public sealed record ResourceItem(Span At, int Line, string Type, string Name, bool Shared = false) : Declaration(At, Line, Type, Name);

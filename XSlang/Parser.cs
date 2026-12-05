@@ -149,6 +149,7 @@ public static class Parser
         ImageLife life = ImageLife.Frame;
         string? previous = null;
         bool view = false;
+        string? texel = null;
         while (!cursor.Accept(";"))
         {
             Token said = cursor.Peek();
@@ -160,25 +161,29 @@ public static class Parser
             }
             else if (cursor.Accept("view"))
                 view = true;
+            else if (cursor.Accept("precise") || cursor.Accept("compact"))
+                texel = texel is null ? said.Text : throw cursor.Error(said, "an image is precise or compact, not both");
             else if (cursor.Accept("scale"))
-                scale = cursor.Expression("cached", "kept", "shared", "view", "previous", "clear");
+                scale = cursor.Expression("cached", "kept", "shared", "view", "previous", "clear", "precise", "compact");
             else if (cursor.Accept("clear"))
-                clear = cursor.Expression("cached", "kept", "shared", "view", "previous", "scale");
+                clear = cursor.Expression("cached", "kept", "shared", "view", "previous", "scale", "precise", "compact");
             else if (cursor.Accept("previous"))
                 previous = cursor.Name();
             else
-                throw cursor.Error("an image takes cached, kept, shared, view, scale <s>, clear <v> or previous <image>, then ';'");
+                throw cursor.Error("an image takes cached, kept, shared, view, precise, compact, scale <s>, clear <v> or previous <image>, then ';'");
         }
 
         if (previous is not null && (life != ImageLife.Frame || view))
             throw cursor.Error(first, "a previous image is its source's last frame, so it is nothing else");
         if (view && life != ImageLife.Frame)
             throw cursor.Error(first, "a view is the canvas drawn again each frame, so it is neither cached, kept nor shared");
+        if (view && texel is not null)
+            throw cursor.Error(first, "a view is the canvas's own texels, compact already");
         if (scale is not null && width is not null)
             throw cursor.Error(first, $"an image is the box's size scaled or a fixed size, not both: {name} scale s or {name}[w, h]");
         if (previous is not null && (scale is not null || width is not null))
             throw cursor.Error(first, "a previous image is its source's size");
-        return new ImageItem(Through(cursor, first), first.Line, type, name, life, previous, view, scale, width, height, clear);
+        return new ImageItem(Through(cursor, first), first.Line, type, name, life, previous, view, scale, width, height, clear, texel);
     }
 
     private static ResourceItem Resource(Cursor cursor, Token first)

@@ -30,7 +30,7 @@ declaration = list | image | resource | inbox | outbox | component | tag | query
 list        = "list" type name "[" expr "]" { list-mod } ";" ;
 list-mod    = "kept" | "shared" ;
 image       = "image" type name [ "[" expr "," expr "]" ] { image-mod } ";" ;
-image-mod   = "cached" | "kept" | "shared" | "view" | "scale" expr | "clear" expr | "previous" name ;
+image-mod   = "cached" | "kept" | "shared" | "view" | "precise" | "compact" | "scale" expr | "clear" expr | "previous" name ;
 resource    = "resource" type name [ "shared" ] ";" ;
 inbox       = "inbox" type name [ "[" expr "]" ] ";" ;
 outbox      = "outbox" type name "[" expr "]" ";" ;
@@ -50,6 +50,7 @@ uniform     = { attribute } "uniform" type name [ "=" expr ] ";" ;
 | `list float4 spots[8] shared;`, `resource uint hits shared;` | `[Shared] [Size(8)] List<float4> spots;` | the frame's: one for every stack that declares it, kept; the runner runs its writers' systems before its readers' |
 | `image float heat shared;` | `[Shared] Image<float> heat;` | the frame's, the screen's size, cleared each frame; read at `i.pixel`, and a pixel system over it writes the screen's pixel under the box's |
 | `image float4 bloom scale 0.5;`, `image float4 held[W, H];` | `[Scale(0.5)] Image<float4> bloom;`, `[Size(W, H)] Image<float4> held;` | the box's size scaled (rounded up), or a fixed size; a pixel system over one covers that image, not the box |
+| `image float4 mip scale 0.5 compact;`, `image float depth precise;` | `[Compact]`, `[Precise]` | the texel's format: precise is 32-bit float, compact smaller (8 or 16 bits a channel, by type); one or the other, and a view is compact already |
 | `image float far cached clear 130;` | `[Cached] [Clear(130)] Image<float> far;` | what each texel starts as, every channel (0 without it) |
 | `image float4 mirrored view;` | `[View] Image<float4> mirrored;` | the canvas drawn again before the stack runs, from the subtree the material names |
 | `inbox Shown looks[LOOKS];` | `[Host] [Size(LOOKS)] List<Shown> looks;` | rows the CPU hands in each frame; without `[n]` the host sizes it. Systems `reads` it; one that `writes` it is refused |
@@ -104,7 +105,8 @@ short forms of its fields. Today's unused `ItemInput i` parameter goes.
 `resource` a body names, directly or through a plain function it calls, must be declared with `reads` or `writes`;
 naming one undeclared is an error at its line. From these the compiler orders the systems: a writer before every
 reader, and `present` (§4) after the writers of what it shows. Two writers of one thing with nothing ordering them
-is an error; `after` orders them by hand. `graph()` goes.
+is an error; `after` orders them by hand, directly or through the systems between (`paint after gather`, `gather
+after clear` puts `paint` after `clear` too). `after` also orders two systems that share nothing. `graph()` goes.
 
 **Groups.** A system without `in` runs in the item's own group, which runs each frame before the item draws.
 `Sim` and the other world groups are declared by `xanadu.world`, not by the compiler. **(user)**: the doc shaders

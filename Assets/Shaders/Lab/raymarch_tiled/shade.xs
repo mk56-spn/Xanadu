@@ -8,15 +8,15 @@ import xanadu;
 // Tint each tile by how many spheres it marches, and line the tiles out.
 uniform bool show_tiles;
 
-static const int SPHERES = 128;     // a multiple of 32: each tile keeps a bit per sphere in WORDS uints
-static const int WORDS = SPHERES / 32;
-static const float FOCAL = 1.6;     // the eye at the origin looking down +z; y down like the canvas
-static const float BLEND = 0.12;    // how far the spheres melt into each other
+const int SPHERES = 128;     // a multiple of 32: each tile keeps a bit per sphere in WORDS uints
+const int WORDS = SPHERES / 32;
+const float FOCAL = 1.6;     // the eye at the origin looking down +z; y down like the canvas
+const float BLEND = 0.12;    // how far the spheres melt into each other
 
-static const int GRID = 6;          // tiles across and down: try 2, 4 and 6
-static const int TILES = GRID * GRID;
-static const int NEAR_RAY = 16;     // the most spheres one ray marches; past that, the ones it reaches first
-static const float ASPECT = 16.0 / 9.0;   // the preview's shape; the outer tiles run on past it, so another shape is still right
+const int GRID = 6;          // tiles across and down: try 2, 4 and 6
+const int TILES = GRID * GRID;
+const int NEAR_RAY = 16;     // the most spheres one ray marches; past that, the ones it reaches first
+const float ASPECT = 16.0 / 9.0;   // the preview's shape; the outer tiles run on past it, so another shape is still right
 
 /// Sphere i at time t: its centre, and its radius in w. A cloud swirling round the view's axis.
 float4 sphereAt(int i, float t)

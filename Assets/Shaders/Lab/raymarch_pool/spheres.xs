@@ -1,15 +1,15 @@
 // Raymarcher, pooled, on xanadu.march: the scene of raymarch_single and raymarch_tiled,
 // with no tiles. `place` puts each sphere where it is this frame and keeps the spheres it
 // melts into, nearest first; `sphere` draws the box each takes on screen, one copy of a quad
-// apiece, and its shade marches only through it, against it and those (look.slang). A pixel
+// apiece, and its shade marches only through it, against it and those (look.xs). A pixel
 // no sphere covers does no work.
 import xanadu;
 
-static const int SPHERES = 128;
-static const float SCALE = 80;      // pixels a unit of the old scene
-static const float BLEND = 0.12 * SCALE;    // how far the spheres melt into each other, in pixels
+const int SPHERES = 128;
+const float SCALE = 80;      // pixels a unit of the old scene
+const float BLEND = 0.12 * SCALE;    // how far the spheres melt into each other, in pixels
 
-static const int NEAR = 8;          // the most neighbours a sphere melts with: the nearest ones
+const int NEAR = 8;          // the most neighbours a sphere melts with: the nearest ones
 
 /// The eye, 520 px back from the cloud's middle, with a 300 px lens: the old scene's framing.
 Camera camera() { return Camera(520, 300); }
@@ -40,10 +40,9 @@ colour hueOf(uint index) { return colours.hue(index / float(SPHERES)); }
 /// Where it is now, and the spheres close enough to melt into it (surfaces within twice
 /// BLEND), the nearest NEAR of them. The motion is a function of time, so each sphere works
 /// out the others itself, once a frame, and no pixel has to.
-[Size(SPHERES)] List<Sphere> spheres;
+list Sphere spheres[SPHERES];
 
-[Pass(over: SPHERES)]
-void place(uint i)
+system place each i < SPHERES writes spheres
 {
     Sphere s = {};
     s.index = i;
@@ -78,10 +77,4 @@ void place(uint i)
     }
     s.melts = kept;
     spheres[i] = s;
-}
-
-void graph()
-{
-    place();
-    sphere(frame);
 }

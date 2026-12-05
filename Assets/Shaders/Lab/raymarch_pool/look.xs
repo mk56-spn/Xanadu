@@ -5,16 +5,25 @@
 // middle twice along each edge (2 × 2 pixel quads). Measured 2026-11-24: the box is faster.
 import xanadu;
 
-[Draw(shade: sphereLook, copies: SPHERES)]
-ItemVertex sphere(ItemVertex v)
+system sphere each row k (in Sphere s) in spheres
 {
-    Ball reach = Ball(spheres[copy].ball).grown(BLEND);
-    float2 corner = camera().outlined(reach).at(v.uv);
-    v.position = v.rest.position + corner;
-    // The screen point travels to shade, which builds its ray from it.
-    v.local = corner;
-    v.depth = camera().depth(reach);
-    return v;
+    ItemVertex corner(uint c)
+    {
+        ItemVertex v = item.corner(c);
+        Ball reach = Ball(s.ball).grown(BLEND);
+        float2 at = camera().outlined(reach).at(v.uv);
+        v.position = v.rest.position + at;
+        // The screen point travels to the fragment, which builds its ray from it.
+        v.local = at;
+        v.depth = camera().depth(reach);
+        return v;
+    }
+    raster 4 corners of corner as strip
+
+    each fragment ItemInput f
+    {
+        merge sphereLook(f, s) into frame;
+    }
 }
 
 // The ray through this pixel, marched only through this sphere (grown by BLEND),
@@ -27,24 +36,25 @@ uniform bool show_quads;
 /// This sphere and the ones it melts into, melted: distance, normal and colour together.
 struct Cloud : IField
 {
+    Sphere drawn;
     Sample sampled(float3 p)
     {
-        Sphere item = spheres[copy];
         Melt melt = Melt(BLEND);
-        melt.add(Ball(item.ball), p, hueOf(item.index));
-        for (uint k = 0; k < item.melts; k++)
-            melt.add(Ball(item.near[k]), p, hueOf(item.ids[k]));
+        melt.add(Ball(drawn.ball), p, hueOf(drawn.index));
+        for (uint k = 0; k < drawn.melts; k++)
+            melt.add(Ball(drawn.near[k]), p, hueOf(drawn.ids[k]));
         return melt.sample;
     }
 };
 
-float4 sphereLook(ItemInput i)
+float4 sphereLook(ItemInput i, Sphere s)
 {
     colour miss = show_quads ? colour(1, 1, 1, 0.06) : colours.transparent;
     Ray ray = camera().ray(i.local);
-    Span inside = Ball(spheres[copy].ball).grown(BLEND).entered(ray);
+    Span inside = Ball(s.ball).grown(BLEND).entered(ray);
     if (inside.missed)
         return miss;
-    Hit hit = ray.marched(Cloud(), inside);
+    Cloud cloud = { s };
+    Hit hit = ray.marched(cloud, inside);
     return hit.found ? hit.lit(camera()) : miss;
 }

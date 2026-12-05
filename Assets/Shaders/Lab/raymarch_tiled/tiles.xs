@@ -8,10 +8,9 @@ struct Tiles
     uint sets[TILES * WORDS];   // each tile's spheres, a bit apiece: tile t's in sets[t * WORDS ..]
 };
 
-Stored<Tiles> tiles;
+resource Tiles tiles;
 
-[Pass(1, over: 1)]
-void bin(uint unused)
+system bin once writes tiles
 {
     Tiles s;
     for (int t = 0; t < TILES; t++)
@@ -49,9 +48,4 @@ void bin(uint unused)
         }
     }
     tiles = s;
-}
-
-void graph()
-{
-    bin();
 }

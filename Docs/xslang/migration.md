@@ -506,32 +506,37 @@ the waves of §5 over `Assets/Shaders`.
 
 ### Phase 4, wave 1 (2026-12-05)
 
+**On "matches by eye" (corrected 2026-12-05):** earlier entries here said "pixel-identical", from a compare script that
+looked only at alpha (Pillow's `getbbox` on RGBA). Rechecked in colour: preview time isn't pinned to the frame, so an
+animated stack's shot differs from run to run even unchanged (two shots of one untouched stack differ). Every differing
+pair was looked at side by side: the same picture at a slightly different moment. Static stacks still compare exactly.
+
 - [x] `uniform T name = value;` (grammar.md §2): the value becomes Slang's `[Default(…)]`, numbers from a
       constructor, a library name as written; a uniform with both is refused.
 - [x] 4.2, cut down: D8's port was a one-off script (outside the repo), not `Tools/StackPort`: `git mv` to `.xs`,
       `static const` → `const`, `[Default(…)] uniform` → `uniform … = …`. Nothing in the 53 stacks needed more.
 - [x] 4.3 the 53 shade-only stacks (`Layers/` 13, `Ui/` 7, `Game/` 17, `Learn/` 15, `Misc/ShaderBackground`): each
-      shot before and after its port, preview and full frame. All pixel-identical but `Ui/window_icon`'s preview,
+      shot before and after its port, preview and full frame. All matching by eye but `Ui/window_icon`'s preview,
       which turns with `time`.
 - [x] 4.4 the drawers name stack folders, never files, so every `Assets/Shaders/...` path still resolves.
 - [x] 4.5 visual tests: all pass.
 - [x] Not shade-only, so not in wave 1: `Game/notes` (the host's looks: `inbox Shown looks[LOOKS];`) and
-      `Learn/tour_bends` (`raster grid(31, 17) of corner`). Bends' shot is pixel-identical; notes checked in play
+      `Learn/tour_bends` (`raster grid(31, 17) of corner`). Bends' shot is matching by eye; notes checked in play
       (`./run.sh game --play`) against the old stack, the same but for the song's time.
 - [x] The stray `new_shader*` stacks (eight copies of the "+ STACK" template) deleted.
 - [x] Wave 2, the shade-only stacks outside wave 1's folders: `Editor/waveform`, `Lab/post_grade`, `test_card`,
       `text_line`, `text_wave`, `view_scene`, `TextParticles` (the "+ STACK" template under a name: kept). All
-      pixel-identical.
+      matching by eye.
 
 ### Phase 5, started (2026-12-05)
 
 - [x] 5.4 without blocks: `Lab/mesh_shader`, `Lab/task_shader`, `Lab/text_letters` are meshlets (`launch grid`,
-      `count`, a shape); the cell `c` is set in the count function and the fragment block too. Pixel-identical.
+      `count`, a shape); the cell `c` is set in the count function and the fragment block too. Matches by eye.
 - [x] `present(shown, depth)`: the depth through `SV_Depth`, pixels with no colour writing none. `Lab/trace_wave`
-      (`groupshared`, `group.thread` in a pixel system, as plain Slang) uses it. Pixel-identical.
+      (`groupshared`, `group.thread` in a pixel system, as plain Slang) uses it. Matches by eye.
 - [x] 5.6 `outbox T name[n];`, the `[Reported]` list. `FrameRanges` keeps an XSlang stack's ranges in one, rolled by a
       `once` system (the IDE's VALUE and COST maps on `.xs` stacks with systems; the sweep in `PixelMapsTests`).
-- [x] `Editor/data_plot`, `Editor/perf_lanes`: inboxes read by a pixel system. Pixel-identical.
+- [x] `Editor/data_plot`, `Editor/perf_lanes`: inboxes read by a pixel system. Matches by eye.
 - [x] Reserved names (grammar.md §2): `print`/`check` keep their ring and checks in outboxes cleared by a reserved
       `once` system, run first, as the ranges are; bodies use them unnamed. The UB sweep (`UndefinedChecksTests`)
       passes on the `.xs` stacks again.
@@ -539,20 +544,35 @@ the waves of §5 over `Assets/Shaders`.
       block is declared in XSlang (phase 8 rewrites them as library components; until then, a declaration for an
       old-syntax block?). `Learn/tour_mesh*`, `beat_tunnel`, `ocean`, `planet`, `fold_on_beat`, `Lab/meshes`, …
 - [x] 5.1 `shared` lists, resources and images, `view` images: `Lab/shared_paint`, `Lab/shared_look` (shot as a pair,
-      `--beside`), `Lab/view_mirror`. Pixel-identical.
+      `--beside`), `Lab/view_mirror`. Matches by eye.
 - [x] Image sizes: `scale s` and `[w, h]`; a pixel system over a sized image covers it. `Lab/post` ported,
-      pixel-identical.
+      matching by eye.
 - [x] `clear v` on images. `Lab/trails` (kept, previous), `Lab/cached` (cached, clear), `Lab/copies` (a `once`
-      system counting into a resource that a draw's `each n < lit` copies from, indirect). Pixel-identical.
+      system counting into a resource that a draw's `each n < lit` copies from, indirect). Matches by eye.
 - [x] Draws into images: `merge … into img;`, several images from one fragment; `once` draws. `Lab/sized_draws`
-      (a fixed 512 x 512 target, a two-image half-size G-buffer) is pixel-identical.
+      (a fixed 512 x 512 target, a two-image half-size G-buffer) is matching by eye.
 - [x] `Lab/swarm` (its `made` flag, read before the system that set it, became "a dot of no size isn't made yet"),
-      `Lab/grass_field` (a task stage over a 16 x 16 launch grid). Pixel-identical. `StackGraphTests`' swarm test
+      `Lab/grass_field` (a task stage over a 16 x 16 launch grid). Matches by eye. `StackGraphTests`' swarm test
       now compiles a snippet of its own; the fixture's other tests still compile Lab stacks by name (agents.md: to
       convert when touched).
 - [x] `Lab/dual_kawase` (scaled images, a pixel system each step), `Lab/graph_board`, `Lab/klein_swarm`.
-      Pixel-identical. Watches got an XS form: outboxes and copy systems in a `watch (generated).xs` section, an
+      Matches by eye. Watches got an XS form: outboxes and copy systems in a `watch (generated).xs` section, an
       image copied by a pixel system over the fixed-size shared watch image.
+- [x] `after` works: it was parsed but never ordered anything. A system waits on what it names, and two writers of
+      one thing are fine once an `after` (direct or through others) says which goes first; without one the error names
+      them both. `Lab/indirect_compute` (a count gathered on the GPU, two systems over GPU counts), `Lab/raymarch_pool`
+      (a row draw a sphere each), `Lab/raymarch_tiled`. Matches by eye.
+- [x] Phase 7.1 pulled forward: `Engine/screen_mips` (six pixel systems over scaled images) with `precise` and
+      `compact` on images. The editor shot matches exactly; song select's frosted panels match by eye.
+- [ ] Waiting on a decision, the workgroup's shape: `Lab/chess` (`[Pass(1, groups: ROOTS)]`, a root a group: as `each
+      g < ROOTS` the roots would share groups and search slower, so the AI plays differently), `Lab/layout_sizing`,
+      `Lab/layout_scaling` (`[Pass(512, groups: 1)]` with `groupshared` and barriers; layout_scaling also loops in
+      `graph()`, D7). Proposal: `each i < n in groups of 512` (and `groups of 1`), with `groupshared` as plain Slang.
+      Chess also wants a one-row outbox read by its plain name (`outbox Game game;`), as image_view does.
+- [ ] Waiting on more than one construct: `Lab/gpu_graph_demo` (a depth-only image, `Image3D`, `sampleScreen`, a draw
+      over the presented frame). Waiting on block declarations (`Meshes`): `Learn/planet`, `beat_tunnel`,
+      `fold_on_beat`, `ocean`, `tour_mesh*`, `Misc/ghost_trail` (also `[History]`), `Lab/scene_room`,
+      `Lab/forward_deferred`. On `[Opaque] [OrderDepth]` (early depth): `Lab/osu_slider`.
 - [ ] Waiting on 5.5 (GPU-picked work, `Commands`): `Lab/picked_passes`, `Lab/picked_pixels`. Waiting on D7 (`when`
       in the schedule): `Lab/sizes` (`if (coarse) present(glow); else …`).
 - [ ] Waiting on a decision: `Editor/image_view`'s `latch` reads `heldInfo` as last frame left it while `measure`, after

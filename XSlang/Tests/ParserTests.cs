@@ -59,6 +59,9 @@ public sealed class ParserTests
         Assert.That((((ImageItem)sized.Items[1]).Width, ((ImageItem)sized.Items[1]).Height), Is.EqualTo(("MAX_W", "MAX_H")));
         Assert.That(() => Parse("image float4 both[4, 4] scale 0.5;"), Throws.InstanceOf<XsError>());
         Assert.That(((ImageItem)Parse("image float far cached clear 130;").Items[0]).Clear, Is.EqualTo("130"));
+        Assert.That(((ImageItem)Parse("image float4 mip scale 0.5 compact;").Items[0]).Texel, Is.EqualTo("compact"));
+        Assert.That(() => Parse("image float4 both precise compact;"), Throws.InstanceOf<XsError>());
+        Assert.That(() => Parse("image float4 seen view precise;"), Throws.InstanceOf<XsError>());
     }
 
     [Test]
