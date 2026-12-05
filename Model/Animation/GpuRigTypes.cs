@@ -72,7 +72,7 @@ internal readonly record struct GpuRigSkinPoint(Vector2 Rest, uint First, uint C
 [StructLayout(LayoutKind.Sequential)]
 internal readonly record struct GpuRigInfluence(uint Bone, uint Attachment, float Weight, uint Weighed);
 
-/// <summary><c>SkinWeigh</c> (weigh.slang): a grid skin to weigh at an instance's rest, when its stamp is new.</summary>
+/// <summary><c>SkinWeigh</c> (weigh.xs): a grid skin to weigh at an instance's rest, when its stamp is new.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct GpuSkinWeigh
 {

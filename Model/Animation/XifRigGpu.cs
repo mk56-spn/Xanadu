@@ -20,21 +20,21 @@ internal sealed class XifRigGpu
     /// <summary>Instances past this in one frame start the lists again, so a canvas that never draws can't grow them.</summary>
     private const int MostInstances = 4096;
 
-    /// <summary>Words a shaded span's shader takes from the GPU (shade.slang): its bone's angle and depth, and the rig's facing.</summary>
+    /// <summary>Words a shaded span's shader takes from the GPU (shade.xs): its bone's angle and depth, and the rig's facing.</summary>
     private const int PlacedWords = 3;
 
     private static int _nextId;
 
     private readonly List<GpuRigBone> _bones = [];
     private readonly List<GpuRigPart> _parts = [];
-    /// <summary>Joints and parts of every rig drawn this frame: the GPU works their poses out (sample.slang).</summary>
+    /// <summary>Joints and parts of every rig drawn this frame: the GPU works their poses out (sample.xs).</summary>
     private int _jointCount, _partCount;
     private readonly List<GpuRigInstance> _instances = [];
     private readonly List<GpuRigSpan> _spans = [];
     private readonly List<GpuRigSpan> _shaded = [], _masked = [];
     private readonly List<GpuRigPlace> _restBones = [];
     private readonly List<GpuRigPlace> _restParts = [];
-    /// <summary>This frame's grid skins, each once, for the GPU to weigh when its stamp is new (weigh.slang).</summary>
+    /// <summary>This frame's grid skins, each once, for the GPU to weigh when its stamp is new (weigh.xs).</summary>
     private readonly List<GpuSkinWeigh> _weighs = [];
     private readonly HashSet<RigGridKept> _weighed = [];
     private readonly XifRigCorners _corners = new();
@@ -292,7 +292,7 @@ internal sealed class XifRigGpu
     }
 
     /// <summary>
-    /// Places <paramref name="part"/>'s triangles for a common shader's copy graph to draw (shade.slang), its texture
+    /// Places <paramref name="part"/>'s triangles for a common shader's copy graph to draw (shade.xs), its texture
     /// spots across <paramref name="box"/>, and clipped to its mask part: how its shader draws them
     /// (<see cref="PlacedDraw"/>), or null when the frame's room is spent. The rig draws on <paramref name="target"/>
     /// at least once a frame, for its passes to run.

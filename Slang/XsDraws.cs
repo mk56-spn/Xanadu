@@ -144,6 +144,8 @@ internal static class XsDraws
             case RowDomain rows:
                 ListItem list = lists.FirstOrDefault(declared => declared.Name == rows.List)
                     ?? throw new XsError(file.Label, system.Line, $"{system.Name} draws the rows of {rows.List}, which isn't a list");
+                if (list.Size is null)
+                    throw new XsError(file.Label, system.Line, $"{rows.List} is sized by the host, so {system.Name} can't draw its rows: count them with each i < n");
                 if (rows.Columns.FirstOrDefault(column => column.Access != Access.In) is { } written)
                     throw new XsError(file.Label, system.Line, $"a draw reads its rows: write in {written.Type} {written.Name}, and change the rows in a system before it");
                 var statics = new StringBuilder($"static uint {rows.Row};");
@@ -156,7 +158,7 @@ internal static class XsDraws
                     set.Append($" {column.Name} = {rows.List}[copy];");
                 }
 
-                return (statics.ToString(), set.ToString(), list.Size);
+                return (statics.ToString(), set.ToString(), list.Size!);
             case EntityDomain { Query: { } query } entities:
                 if (entities.Columns.FirstOrDefault(column => column.Access != Access.In) is { } changed)
                     throw new XsError(file.Label, system.Line, $"a draw reads its entities: write in {changed.Type} {changed.Name}, and change them in a system before it");

@@ -20,15 +20,15 @@ struct XanaduCopyCorner
 };
 
 /// What every common shader's copy graph may read this frame: SlangCopies.PlacedCorners.
-[Shared] [Size(98304)] List<XanaduCopyCorner> xanaduPlacedCorners;
+list XanaduCopyCorner xanaduPlacedCorners[98304] shared;
 
 /// The values a shaded part's shader takes from the rig, a span's from `wordsAt` on: its bone's angle in rig space
 /// (`xif_bone_angle`), its bone's depth (`xif_depth`, -1..1 over DEPTH_REFERENCE rig units) and which way the rig
 /// faces (`xif_facing`). Shared with every common shader's copy graph, as SlangCopies.PlacedWords.
-[Shared] [Size(16384)] List<uint> xanaduPlacedWords;
+list uint xanaduPlacedWords[16384] shared;
 
 /// Rig depth units that read as ±1 in `xif_depth` and `xif_facing`.
-static const float DEPTH_REFERENCE = 50.0;
+const float DEPTH_REFERENCE = 50.0;
 
 /// A joint's depth as `xif_depth` reads it; 0 for no bone.
 float depthOf(RigInstance inst, int bone)
@@ -64,16 +64,16 @@ struct XanaduMaskCorner
 };
 
 /// Every clipped shaded span's mask, in the item's space: SlangCopies.PlacedMaskCorners.
-[Shared] [Size(32768)] List<XanaduMaskCorner> xanaduPlacedMasks;
+list XanaduMaskCorner xanaduPlacedMasks[32768] shared;
 
 /// The clipped shaded spans again, `copyStart` counting their mask's triangles among them.
-[Host] List<RigSpan> maskedSpans;
-[Default(0)] uniform int maskedSpanCount;
-[Default(0)] uniform int maskedTriangles;
+inbox RigSpan maskedSpans;
+uniform int maskedSpanCount = 0;
+uniform int maskedTriangles = 0;
 
-[Host] List<RigSpan> shadedSpans;
-[Default(0)] uniform int shadedSpanCount;
-[Default(0)] uniform int shadedTriangles;
+inbox RigSpan shadedSpans;
+uniform int shadedSpanCount = 0;
+uniform int shadedTriangles = 0;
 
 /// The shaded span triangle `t` falls in: the last whose start is at or before it.
 RigSpan shadedSpanOf(uint t)
@@ -106,8 +106,7 @@ RigSpan maskedSpanOf(uint t)
 }
 
 /// One mask triangle a thread: the part a shaded span is clipped to, placed onto the item for its copy graph to clip to.
-[Pass(64, over: maskedTriangles)]
-void placeMasks(uint t)
+system placeMasks each t < maskedTriangles reads maskedSpans, instances, bridgeCorners, corners, partWorld writes xanaduPlacedMasks
 {
     RigSpan s = maskedSpanOf(t);
     uint triangle = t - s.copyStart;
@@ -150,8 +149,10 @@ void restFrame(float2 pa, float2 pb, float2 pc, float2 ua, float2 ub, float2 uc,
 
 /// One shaded triangle a thread, placed into `xanaduPlacedCorners`. A triangle filled out to its curve's bulge (curve
 /// tag 1) is dropped, as the copy graphs drop it; one cut in by its curve is drawn whole.
-[Pass(64, over: shadedTriangles)]
-void placeShaded(uint t)
+system placeShaded each t < shadedTriangles
+    reads shadedSpans, instances, parts, bones, boneWorld, partWorld, joints, corners, bridgeCorners, bridgeBoxes, chainRuns,
+        chainState, sheetRows, clothRuns, clothState, skinPoints, influences, skinShares, restBones, restParts
+    writes xanaduPlacedWords, xanaduPlacedCorners
 {
     RigSpan s = shadedSpanOf(t);
     uint triangle = t - s.copyStart;

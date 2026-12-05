@@ -5,7 +5,7 @@ namespace Xanadu.Model.Animation;
 /// <summary>
 /// The rig values <see cref="XifDrawer"/> hands every shaded part, chain and cloth's shader, all named <c>xif_</c> so
 /// the shader inspector leaves them out of manual editing. The rig stack works the bone's angle and depth and the
-/// rig's facing out on the GPU and sets them over a placed draw's values (shade.slang); the host sets the clip's time.
+/// rig's facing out on the GPU and sets them over a placed draw's values (shade.xs); the host sets the clip's time.
 /// </summary>
 public static class XifRigValues
 {

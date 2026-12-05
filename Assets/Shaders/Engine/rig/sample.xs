@@ -40,29 +40,29 @@ struct PoseOp
     uint givenJoint, givenPart;
 };
 
-static const uint FROM_GIVEN = 0, FROM_REST = 1, FROM_NONE = 2, FROM_POSE = 3;
-static const uint MIX_REPLACE = 0, MIX_BLEND = 1, MIX_ADD = 2;
+const uint FROM_GIVEN = 0, FROM_REST = 1, FROM_NONE = 2, FROM_POSE = 3;
+const uint MIX_REPLACE = 0, MIX_BLEND = 1, MIX_ADD = 2;
 /// Per part: mix as the step says, take the incoming place, or keep the pose's; ORed with POSE_RESTS, a part that
 /// comes in at its rest even from none (one that starts hidden, which a layer shows where it puts it).
-static const uint POSE_MIX = 0, POSE_TAKE = 1, POSE_KEEP = 2, POSE_RESTS = 4;
-static const uint NO_CLIP = 0xFFFFFFFF;
+const uint POSE_MIX = 0, POSE_TAKE = 1, POSE_KEEP = 2, POSE_RESTS = 4;
+const uint NO_CLIP = 0xFFFFFFFF;
 
-[Host] List<PoseChannel> poseChannels;
-[Host] List<PoseKey> poseKeys;
-[Host] List<PoseClip> poseClips;
-[Host] List<PoseOp> poseOps;
-[Host] List<uint> poseChoices;
+inbox PoseChannel poseChannels;
+inbox PoseKey poseKeys;
+inbox PoseClip poseClips;
+inbox PoseOp poseOps;
+inbox uint poseChoices;
 /// Poses the host gives, a step's from its `givenJoint` and `givenPart`.
-[Host] List<RigJoint> givenJoints;
-[Host] List<RigJoint> givenParts;
+inbox RigJoint givenJoints;
+inbox RigJoint givenParts;
 /// The rig at rest, per joint and part of every instance, like `joints` and `partPoses`.
-[Host] List<RigJoint> restJoints;
-[Host] List<RigJoint> restPartPoses;
+inbox RigJoint restJoints;
+inbox RigJoint restPartPoses;
 /// The clip a blend brings in, per joint and part, while it is worked out.
-List<RigJoint> incomingJoints;
-List<RigJoint> incomingParts;
+list RigJoint incomingJoints[];
+list RigJoint incomingParts[];
 
-static const float BACK = 1.70158;
+const float BACK = 1.70158;
 
 /// EaseCurves.In: the ease-in form of family `family` (sine, quad, cubic, quart, expo, circ, back, elastic, bounce).
 float easeIn(uint family, float t)

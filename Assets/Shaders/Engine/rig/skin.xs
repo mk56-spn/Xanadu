@@ -1,5 +1,5 @@
 // Bent parts (RigMesh): each point of a part's skin follows the bones it is weighted to, as they moved from rest
-// (RigSkinDeform, on the GPU). The weights come from the rest pose (weigh.slang for a grid, the host for a stored skin)
+// (RigSkinDeform, on the GPU). The weights come from the rest pose (weigh.xs for a grid, the host for a stored skin)
 // and are kept while it holds; the bend is worked out here every frame, per corner, from the bones `pose` placed.
 import xanadu;
 
@@ -13,7 +13,7 @@ struct RigSkinPoint
 
 /// One bone a skin point follows and how much: the part's own bone carries it as the part itself is posed
 /// (`attachment` 1), so keys on the part still move it. A grid skin's weight is worked out here (`weighed` 1: read
-/// from `skinShares`, weigh.slang); a stored skin's comes from the host.
+/// from `skinShares`, weigh.xs); a stored skin's comes from the host.
 struct RigInfluence
 {
     uint bone;
@@ -22,14 +22,14 @@ struct RigInfluence
     uint weighed;
 };
 
-[Host] List<RigSkinPoint> skinPoints;
-[Host] List<RigInfluence> influences;
-/// Each influence's weight where the GPU works it out (weigh.slang), at the influence's own place; read back to outline
+inbox RigSkinPoint skinPoints;
+inbox RigInfluence influences;
+/// Each influence's weight where the GPU works it out (weigh.xs), at the influence's own place; read back to outline
 /// a bent part.
-[Reported] List<float> skinShares;
+outbox float skinShares[];
 /// Each instance's bones and parts at rest, in rig space, at their joints' and parts' places.
-[Host] List<RigPlace> restBones;
-[Host] List<RigPlace> restParts;
+inbox RigPlace restBones;
+inbox RigPlace restParts;
 
 /// The transform that undoes `p`.
 RigPlace inverse(RigPlace p)

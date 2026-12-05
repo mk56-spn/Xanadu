@@ -1,6 +1,6 @@
 namespace Xanadu.Model.Animation;
 
-/// <summary>Where a bone runs, for a skin's points to be weighed against (weigh.slang on the GPU, heat weights here).</summary>
+/// <summary>Where a bone runs, for a skin's points to be weighed against (weigh.xs on the GPU, heat weights here).</summary>
 public static class RigSkinBones
 {
     /// <summary>

@@ -92,7 +92,7 @@ internal sealed class XifRigCorners
     }
 
     /// <summary>
-    /// A bent grid's triangles, its weights left for the GPU to work out (weigh.slang): every point follows every one of
+    /// A bent grid's triangles, its weights left for the GPU to work out (weigh.xs): every point follows every one of
     /// the grid's bones. Found again by <paramref name="owner"/>; when <paramref name="rest"/> is not the one it was
     /// weighed for, its points move to their new rests and it takes a new stamp, so the GPU weighs it again.
     /// </summary>

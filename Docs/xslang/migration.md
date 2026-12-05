@@ -620,6 +620,12 @@ are the history of what each construct was first built for; the constructs stay.
 - [x] Phase 7.3, timeline: `Engine/timeline` ported. Decided with it (user, 2026-12-05): `outbox T name[];` (the host
       sizes it) and `fixture name { values; sizes; systems }` (grammar.md §2). The IDE's fixture preview compares
       exactly; the editor's timeline exactly; the animator's by eye (it plays).
+- [x] Phase 7.3, rig: `Engine/rig` ported (nine files). Built with it: `list T name[];`, a list the host sizes and the
+      systems fill (the old unsized `List<T>`), following `outbox T name[]`; built-but-open. Grouped passes read their
+      group and thread from the index (`i / CLOTH_THREADS`, `i % CLOTH_THREADS`) instead of `dispatch`. `rigDraw` keeps
+      the old one-triangle-a-copy trick: the quad's six vertices, picked by `item.corner(q).index % 6`, the second
+      triangle collapsed. Open: `raster 3 corners of f as list` (a triangle a copy) would say it directly. The
+      animator matches by eye (its idle clip plays).
 - [ ] Waiting on more than one construct: `Lab/gpu_graph_demo` (a depth-only image, `Image3D`, `sampleScreen`, a draw
       over the presented frame). Waiting on block declarations (`Meshes`): `Learn/planet`, `beat_tunnel`,
       `fold_on_beat`, `ocean`, `tour_mesh*`, `Misc/ghost_trail` (also `[History]`), `Lab/scene_room`,

@@ -4,7 +4,7 @@ namespace Xanadu.Model.Animation;
 
 /// <summary>
 /// Which bones a skin's points may follow. How much each follows them is a stored skin's own, or, for a grid, worked
-/// out on the GPU from the rest pose (weigh.slang).
+/// out on the GPU from the rest pose (weigh.xs).
 /// </summary>
 public static class RigSkinWeights
 {

@@ -229,6 +229,8 @@ internal sealed class XsBuild(XsProgram program, string owner)
             ?? throw new XsError(Label(system), system.Line, $"{system.Name} runs over the rows of {rows.List}, which isn't a list");
         if (rows.Columns.FirstOrDefault(column => column.Type != list.Type) is { } wrong)
             throw new XsError(Label(system), system.Line, $"{rows.List}'s rows are {list.Type}, not {wrong.Type}");
+        if (list.Size is null)
+            throw new XsError(Label(system), system.Line, $"{rows.List} is sized by the host, so {system.Name} can't run over its rows: count them with each i < n");
         return new BuildPass(system.Name, BuildPasses.PassThreads, BuildPasses.ParseAt(list.Size, start), null, [], start, start)
         {
             OverName = System.Text.RegularExpressions.Regex.IsMatch(list.Size, @"^\w+$") ? list.Size : null,
@@ -288,7 +290,9 @@ internal sealed class XsBuild(XsProgram program, string owner)
                 : throw new XsError(Label(inbox), inbox.Line, $"an inbox holds a whole number of rows, at least 1 ({inbox.Name} has {rows})");
         }
 
-        string written = declared is OutboxItem outbox ? outbox.Size! : ((ListItem)declared).Size;
+        if (declared is ListItem { Size: null })
+            return new BuildBuffer(declared.Name, declared.Type, 0, false, start, end);
+        string written = declared is OutboxItem outbox ? outbox.Size! : ((ListItem)declared).Size!;
         BuildValue size = BuildPasses.Evaluate(BuildPasses.ParseAt(written, start), start, constants.Of);
         if (!size.Whole || size.Long < 1)
             throw new XsError(Label(declared), declared.Line, $"a list's size is a whole number of rows, at least 1 ({declared.Name} has {size})");

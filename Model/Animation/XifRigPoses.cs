@@ -8,7 +8,7 @@ using Xanadu.Ui.Systems.Canvas;
 namespace Xanadu.Model.Animation;
 
 /// <summary>
-/// A drawer's rig poses on the GPU (sample.slang): every rig drawn this frame gets its rest pose and its pose program
+/// A drawer's rig poses on the GPU (sample.xs): every rig drawn this frame gets its rest pose and its pose program
 /// (<see cref="RigPlay"/>), with any pose it is given; the clips its steps sample keep their transform channels and
 /// keys on the GPU while they live. A clip edited in place is dropped with <see cref="Forget"/>.
 /// </summary>
@@ -115,7 +115,7 @@ internal sealed class XifRigPoses
         return kept.Index;
     }
 
-    /// <summary>A transform property as sample.slang numbers it; null for what isn't a transform.</summary>
+    /// <summary>A transform property as sample.xs numbers it; null for what isn't a transform.</summary>
     private static uint? ValueOf(RigChannelProperty property) => property switch
     {
         RigChannelProperty.TranslationX => 0,
@@ -127,7 +127,7 @@ internal sealed class XifRigPoses
         _ => null,
     };
 
-    /// <summary>A key's ease as sample.slang numbers it: held, linear, by its slopes, or a named curve.</summary>
+    /// <summary>A key's ease as sample.xs numbers it: held, linear, by its slopes, or a named curve.</summary>
     private static uint EaseOf(KeyEase ease) => ease switch
     {
         KeyEase.Step => 0,

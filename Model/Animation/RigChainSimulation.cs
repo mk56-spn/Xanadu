@@ -4,7 +4,7 @@ namespace Xanadu.Model.Animation;
 
 /// <summary>
 /// The clock and the shapes of a package's <see cref="RigChain"/>s. The chains themselves swing on the GPU (the rig
-/// stack's <c>chain.slang</c>): each chain's first point follows its bone and the rest swing on a fixed timestep, so
+/// stack's <c>chain.xs</c>): each chain's first point follows its bone and the rest swing on a fixed timestep, so
 /// they move the same at any frame rate, resting on a collider when the chain has one. This side counts the fixed
 /// steps each update spends and notices when a chain needs building again (a new bone, segment count or length);
 /// every other setting is read live, every frame.

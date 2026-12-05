@@ -6,7 +6,7 @@
 //
 // `weigh` (a workgroup a skin) works a skin's weights out into `skinShares` whenever the host's stamp for it changes:
 // once when it is new, then when the rest pose, its bones or its blend move. Every other frame it finds its stamp and
-// stops. The draw reads the weights there (skin.slang); the host reads them back only to outline a bent part.
+// stops. The draw reads the weights there (skin.xs); the host reads them back only to outline a bent part.
 import xanadu;
 
 /// A grid skin to weigh: its points (`skinPoints` from `firstPoint`, `columns` by `rows`, row by row), which of its
@@ -21,22 +21,22 @@ struct SkinWeigh
     uint slot, pad0, pad1;
 };
 
-[Host] List<SkinWeigh> skinWeighs;
-[Host] List<uint> skinCells;
+inbox SkinWeigh skinWeighs;
+inbox uint skinCells;
 /// The stamp each skin was last weighed for: 0, never.
-List<uint> skinStamps;
+list uint skinStamps[];
 
-[Default(0)] uniform int weighCount;
+uniform int weighCount = 0;
 
-static const uint WEIGH_THREADS = 256;
+const uint WEIGH_THREADS = 256;
 /// The most points a grid has: RigMesh.MaxDetail + 1 each way.
-static const uint WEIGH_POINTS = 1089;
+const uint WEIGH_POINTS = 1089;
 /// How much a point's distance to the side of a bone counts against its distance along it (RigSkinBones.SideShare).
-static const float SIDE_SHARE = 0.25;
+const float SIDE_SHARE = 0.25;
 /// Weights under this share of a point are dropped (RigSkinWeights.Least).
-static const float LEAST_SHARE = 0.01;
+const float LEAST_SHARE = 0.01;
 /// Out of reach.
-static const float FAR = 1e30;
+const float FAR = 1e30;
 
 groupshared float2 sWeighAt[WEIGH_POINTS];
 groupshared float sWeighDistance[WEIGH_POINTS];
@@ -268,13 +268,14 @@ float weighDistanceOf(SkinWeigh w, uint first, uint p, uint b, bool through)
 }
 
 /// One grid skin a workgroup, when its stamp says its rest moved.
-[Pass(WEIGH_THREADS, groups: weighCount)]
-void weigh(uint thread)
+system weigh each i < weighCount * WEIGH_THREADS in groups of WEIGH_THREADS
+    reads skinWeighs, skinCells, instances, skinPoints, influences, bones, restBones
+    writes skinStamps, skinShares
 {
-    SkinWeigh w = skinWeighs[dispatch.group];
+    SkinWeigh w = skinWeighs[i / WEIGH_THREADS];
     if (skinStamps[w.slot] == w.stamp)
         return;
-    uint me = dispatch.thread;
+    uint me = i % WEIGH_THREADS;
     uint first = instances[w.instance].firstJoint;
     uint count = min(w.columns * w.rows, WEIGH_POINTS);
     uint cells = (w.columns - 1) * (w.rows - 1);

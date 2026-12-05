@@ -10,8 +10,8 @@ namespace Xanadu.Slang;
 /// IDE runs it with no host. A <c>fixture name { … }</c> block holds the uniforms' values (<c>markCount = 40;</c>), the
 /// sizes of the lists the host would size or fill (<c>marks[40];</c>), and systems that fill them. When the IDE asks
 /// for one (<see cref="FixtureNodes.Ask"/>) it becomes plain XSlang: its systems top-level ones, its values the
-/// uniforms' starting values, each list it sizes a <c>cached</c> list that size (an inbox or a <c>list … host</c>) or an
-/// outbox that size (<c>outbox T name[];</c>), and any other <c>list … host</c> a cached one. Every other fixture is
+/// uniforms' starting values, each list it sizes a <c>cached</c> list that size (an inbox or a <c>list … host</c>) or a list
+/// or outbox that size (<c>list T name[];</c>, <c>outbox T name[];</c>), and any other <c>list … host</c> a cached one. Every other fixture is
 /// blanked, and unasked all are: the game never compiles them. Lines stay put.
 /// </summary>
 internal static partial class XsFixtures
@@ -74,10 +74,11 @@ internal static partial class XsFixtures
                 ("inbox", { } rows) => $"list {type} {name}[{rows}] cached;",
                 ("outbox", { } rows) when match.Groups["size"].Success && match.Groups["size"].Value.Trim() == "" => $"outbox {type} {name}[{rows}];",
                 ("list", { } rows) when host => $"list {type} {name}[{rows}] cached;",
+                ("list", { } rows) when match.Groups["size"].Value.Trim() == "" => $"list {type} {name}[{rows}];",
                 ("list", null) when host => $"list {type} {name}[{match.Groups["size"].Value}] cached;",
                 (_, null) => null,
                 _ => throw Problem(picked, body, picked.Sizes.First(s => s.Name == name).Start,
-                    $"the fixture {picked.Name} sizes {name}, which isn't an inbox, a list … host or an outbox the host sizes"),
+                    $"the fixture {picked.Name} sizes {name}, which isn't an inbox, a list … host or a list or outbox the host sizes"),
             };
             if (text is not null)
                 spans.Add((at, at + match.Length, Kept(text, body[at..(at + match.Length)])));

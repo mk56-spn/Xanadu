@@ -36,7 +36,7 @@ public sealed partial class XifDrawer
 
     /// <summary>
     /// The part's mesh at rest, kept while the rest pose holds; null when no bone reaches it. A stored skin brings its
-    /// weights; a grid's are worked out on the GPU from the rest (weigh.slang), again whenever <see cref="MeshCache.Key"/>
+    /// weights; a grid's are worked out on the GPU from the rest (weigh.xs), again whenever <see cref="MeshCache.Key"/>
     /// changes. Bending it into the pose is the rig stack's, or <see cref="Bent"/>'s when an editor asks.
     /// </summary>
     private MeshCache? Weighed(RigPackage package, RigAttachment part, RigMesh mesh, XifGeometry geometry,

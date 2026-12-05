@@ -6,7 +6,7 @@
 // a fixed number of triangles; those it doesn't need are left empty.
 import xanadu;
 
-static const uint BRIDGE_PINS = 0, BRIDGE_TORSO = 1, BRIDGE_TUBE = 2;
+const uint BRIDGE_PINS = 0, BRIDGE_TORSO = 1, BRIDGE_TUBE = 2;
 
 /// One bridged part this frame, of instance `instance`. A torso's `bones` are top left, top right, bottom left and
 /// bottom right, `shape0` its top and bottom margins and waist pinch; a tube's are its two joints (the second -1 for
@@ -46,20 +46,20 @@ struct BridgePin
     float2 offset;
 };
 
-[Host] List<BridgeRun> bridgeRuns;
-[Host] List<BridgePolygon> bridgePolygons;
-[Host] List<BridgeSource> bridgeSources;
-[Host] List<BridgePin> bridgePins;
+inbox BridgeRun bridgeRuns;
+inbox BridgePolygon bridgePolygons;
+inbox BridgeSource bridgeSources;
+inbox BridgePin bridgePins;
 /// Scratch, a polygon's room each: its cage, its hull, and the hull points not yet clipped off.
-List<float2> bridgeCage;
-List<float2> bridgeHull;
-List<uint> bridgeLeft;
+list float2 bridgeCage[];
+list float2 bridgeHull[];
+list uint bridgeLeft[];
 /// The triangles made, three corners each, in rig space.
-List<RigCorner> bridgeCorners;
+list RigCorner bridgeCorners[];
 /// Each bridged part's box this frame, its cage's bounds (corner, size): what a shaded one's texture spots run across.
-List<float4> bridgeBoxes;
+list float4 bridgeBoxes[];
 
-[Default(0)] uniform int bridgeCount;
+uniform int bridgeCount = 0;
 
 float2 jointAt(BridgeRun r, int bone) { return boneWorld[instances[r.instance].firstJoint + bone].at; }
 
@@ -263,8 +263,9 @@ void triangulate(BridgePolygon p)
 }
 
 /// One bridged part a thread: its cages laid out from the bones, then triangulated.
-[Pass(64, over: bridgeCount)]
-void bridge(uint b)
+system bridge each b < bridgeCount
+    reads bridgeRuns, bridgePolygons, bridgeSources, bridgePins, instances, bones, boneWorld, partWorld
+    writes bridgeCage, bridgeHull, bridgeLeft, bridgeCorners, bridgeBoxes
 {
     BridgeRun r = bridgeRuns[b];
     float2 low = float2(1e30), high = float2(-1e30);

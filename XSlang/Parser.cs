@@ -101,14 +101,21 @@ public static class Parser
         string type = cursor.Type();
         string name = cursor.Name();
         cursor.Expect("[");
-        string size = cursor.Expression();
-        cursor.Expect("]");
+        string? size = null;
+        if (!cursor.Accept("]"))
+        {
+            size = cursor.Expression();
+            cursor.Expect("]");
+        }
+
         bool kept = cursor.Accept("kept");
         bool shared = !kept && cursor.Accept("shared");
         bool host = !kept && !shared && cursor.Accept("host");
         bool cached = !kept && !shared && !host && cursor.Accept("cached");
         if (!cursor.Peek().Is(";"))
             throw cursor.Error("a list takes one of kept, shared, host or cached, then ';'");
+        if (size is null && (shared || host || cached))
+            throw cursor.Error("a list the host sizes is the stack's own, filled by its systems: it takes no shared, host or cached");
         cursor.Expect(";");
         return new ListItem(Through(cursor, first), first.Line, type, name, size, kept, shared, host, cached);
     }

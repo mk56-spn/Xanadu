@@ -33,11 +33,12 @@ public sealed record SlangItem(Span At, int Line, string? Name) : Item(At, Line)
 /// <summary>Something a stack keeps on the GPU, reached by its name: a list, an image, a resource or a query.</summary>
 public abstract record Declaration(Span At, int Line, string Type, string Name) : Item(At, Line);
 
-/// <summary><c>list T name[n] [kept | shared];</c>: <see cref="Size"/> rows of T.</summary>
+/// <summary><c>list T name[n] [kept | shared];</c>: <see cref="Size"/> rows of T; <c>list T name[];</c> as many as the host says each frame.</summary>
+/// <param name="Size">The rows; null when the host sizes it.</param>
 /// <param name="Shared"><c>shared</c>: the frame's, one list for every stack that declares it.</param>
 /// <param name="Host">The host may write rows into it too (<c>host</c>), as the systems do.</param>
 /// <param name="Cached">Written once, and again only when what its writers read changes (<c>cached</c>).</param>
-public sealed record ListItem(Span At, int Line, string Type, string Name, string Size, bool Kept, bool Shared = false, bool Host = false, bool Cached = false)
+public sealed record ListItem(Span At, int Line, string Type, string Name, string? Size, bool Kept, bool Shared = false, bool Host = false, bool Cached = false)
     : Declaration(At, Line, Type, Name);
 
 /// <summary>

@@ -4,7 +4,7 @@ namespace Xanadu.Model.Animation;
 
 /// <summary>
 /// The clock and the shapes of a package's <see cref="RigCloth"/>s. The cloths themselves are simulated on the GPU
-/// (the rig stack's <c>cloth.slang</c>) on a fixed timestep, as chains are: pinned points ride their bones, free points
+/// (the rig stack's <c>cloth.xs</c>) on a fixed timestep, as chains are: pinned points ride their bones, free points
 /// fall and are held to their neighbours, and the side edges meet the leg colliders. This side counts the fixed steps
 /// each update spends, notices when a cloth needs building again (a new grid, bone, pins or shape: see
 /// <see cref="RigClothShape"/>), and keeps the points the GPU last reported, a few frames late, for picking.

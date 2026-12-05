@@ -76,28 +76,28 @@ struct ClothPoint
     float2 drawn;
 };
 
-[Host] List<ClothRun> clothRuns;
-[Host] List<ClothRest> clothRests;
-[Host] List<ClothLink> clothLinks;
-[Host] List<ClothTriangle> clothTriangles;
-[Host] List<ClothHold> clothPins;
-[Host] List<ClothHold> clothTethers;
-[Host] List<ClothCapsule> clothCapsules;
-[Host] List<uint> clothColours;
-[Reported] List<ClothPoint> clothState;
+inbox ClothRun clothRuns;
+inbox ClothRest clothRests;
+inbox ClothLink clothLinks;
+inbox ClothTriangle clothTriangles;
+inbox ClothHold clothPins;
+inbox ClothHold clothTethers;
+inbox ClothCapsule clothCapsules;
+inbox uint clothColours;
+outbox ClothPoint clothState[];
 /// Per edge point and capsule: -1 or 1 for the side of the leg it was last clear on, 0 if never.
-List<int> clothSides;
+list int clothSides[];
 
-[Default(0)] uniform int clothCount;
+uniform int clothCount = 0;
 
-static const uint CLOTH_ITERATIONS = 16;
+const uint CLOTH_ITERATIONS = 16;
 /// The threads one cloth's workgroup shares its points out over.
-static const uint CLOTH_THREADS = 64;
-static const uint CLOTH_SETTLE_STEPS = 180;
+const uint CLOTH_THREADS = 64;
+const uint CLOTH_SETTLE_STEPS = 180;
 /// How far a link across may stretch before it pulls back, and the share of a leg's speed along it a touching point
 /// loses per pass (RigClothSimulation).
-static const float FLARE = 1.8;
-static const float FRICTION = 0.2;
+const float FLARE = 1.8;
+const float FRICTION = 0.2;
 
 float2 clothBone(ClothRun r, int bone, float2 offset)
 {
@@ -435,11 +435,12 @@ void stepCloth(ClothRun r, uint me)
 }
 
 /// One cloth a workgroup: settled from rest when new, stepped, then drawn between its last two steps.
-[Pass(CLOTH_THREADS, groups: clothCount)]
-void flutter(uint thread)
+system flutter each i < clothCount * CLOTH_THREADS in groups of CLOTH_THREADS
+    reads clothRuns, clothRests, clothLinks, clothTriangles, clothPins, clothTethers, clothCapsules, clothColours, instances, bones, boneWorld
+    writes clothState, clothSides
 {
-    ClothRun r = clothRuns[dispatch.group];
-    uint me = dispatch.thread;
+    ClothRun r = clothRuns[i / CLOTH_THREADS];
+    uint me = i % CLOTH_THREADS;
     uint count = r.columns * r.rows;
     if (r.clearSides != 0 || r.settle != 0)
     {

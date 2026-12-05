@@ -6,11 +6,11 @@ import xanadu;
 
 /// A triangle corner of a part's art, in the art's space. `curve` is the triangle's curve tag (CanvasCurves):
 /// 0 plain, 1 filled between chord and curve, 2 between curve and control. A bent part's corner is skin point
-/// `skin` instead (skin.slang); NO_SKIN for a part carried whole.
+/// `skin` instead (skin.xs); NO_SKIN for a part carried whole.
 struct RigCorner
 {
     float2 point;
-    /// Where the corner sits in its part's art, for a shaded part's texture spot (shade.slang); its `point` but for a bent part.
+    /// Where the corner sits in its part's art, for a shaded part's texture spot (shade.xs); its `point` but for a bent part.
     float2 art;
     float4 colour;
     uint curve;
@@ -18,15 +18,15 @@ struct RigCorner
     uint pad1, pad2;
 };
 
-static const uint NO_SKIN = 0xFFFFFFFF;
+const uint NO_SKIN = 0xFFFFFFFF;
 
 /// Some of one part's triangles drawn in one place: the copies from `copyStart` on are its triangles from
 /// `firstCorner` on, of part `part` in instance `instance`, tinted by `modulate` (its own modulate and fade). A part
 /// clipped to another (XifClipMask) shows only inside that part's shape: `maskTriangles` of its triangles from
 /// `maskCorner` on, placed as part `maskPart`; none when it isn't clipped. A chain's art is placed on segment
-/// `segment` of chain run `chain` (chain.slang) instead of on a part; NO_CHAIN for a part. A chain's guide (the
+/// `segment` of chain run `chain` (chain.xs) instead of on a part; NO_CHAIN for a part. A chain's guide (the
 /// animator's line through it, `look` LOOK_LINE or LOOK_DOT) is a unit square laid along segment `segment`, or a
-/// unit circle on point `segment`, `size` pixels across. A shaded span (shade.slang) also says where its art's box
+/// unit circle on point `segment`, `size` pixels across. A shaded span (shade.xs) also says where its art's box
 /// sits (`uvAt`, `uvSize`, shifted across by `uvShift`) for its texture spots, where its corners go in
 /// `xanaduPlacedCorners` (`placedAt`) and where its shader's values from the rig go in `xanaduPlacedWords` (`wordsAt`).
 struct RigSpan
@@ -57,20 +57,20 @@ struct RigSpan
     uint pad0, pad1, pad2;
 };
 
-static const uint LOOK_ART = 0, LOOK_LINE = 1, LOOK_DOT = 2;
+const uint LOOK_ART = 0, LOOK_LINE = 1, LOOK_DOT = 2;
 /// A cloth's art (a corner's `skin` its cell, its `point` its place in it), and its guide's lines and dots; `chain`
 /// is then the cloth run and `segment` the point.
-static const uint LOOK_CLOTH = 3, LOOK_CLOTH_ACROSS = 4, LOOK_CLOTH_DOWN = 5, LOOK_CLOTH_DOT = 6;
-/// A bridged part's triangles, made this frame in rig space (bridge.slang): `firstCorner` is in `bridgeCorners`.
-static const uint LOOK_BRIDGE = 7;
+const uint LOOK_CLOTH = 3, LOOK_CLOTH_ACROSS = 4, LOOK_CLOTH_DOWN = 5, LOOK_CLOTH_DOT = 6;
+/// A bridged part's triangles, made this frame in rig space (bridge.xs): `firstCorner` is in `bridgeCorners`.
+const uint LOOK_BRIDGE = 7;
 
-static const uint NO_CHAIN = 0xFFFFFFFF;
+const uint NO_CHAIN = 0xFFFFFFFF;
 
-[Host] List<RigCorner> corners;
-[Host] List<RigSpan> spans;
+inbox RigCorner corners;
+inbox RigSpan spans;
 
-[Default(0)] uniform int spanCount;
-[Default(0)] uniform int copyCount;
+uniform int spanCount = 0;
+uniform int copyCount = 0;
 
 /// The span copy `c` falls in: the last whose start is at or before it.
 RigSpan spanOf(uint c)
@@ -114,28 +114,40 @@ float4 tintOf(RigSpan s, RigInstance inst, RigCorner c)
     return tinted;
 }
 
-[OrderDepth] [Draw(shade: rigLook, blend: mix, copies: copyCount)]
-ItemVertex rigDraw(ItemVertex v)
+/// One triangle a copy: the quad's first three vertices are the triangle's, its last three collapse onto its first.
+system rigDraw each n < copyCount
+    reads spans, corners, instances, bones, partWorld, boneWorld, joints, bridgeCorners, chainRuns, chainState, sheetRows,
+        clothRuns, clothState, skinPoints, influences, skinShares, restBones, restParts
 {
-    RigSpan s = spanOf(copy);
-    uint k = v.index % 6;
-    uint at = k < 3 ? k : 0;
-    RigCorner c = cornerOf(s, copy - s.copyStart, at);
-    RigInstance inst = instances[s.instance];
-    float2 rig = rigPointOf(s, inst, c);
-    float2 item = inst.placeAt + inst.placeX * rig.x + inst.placeY * rig.y;
-    // The item's own place on the target comes in as the run's quad.
-    v.position = v.rest.corner + v.rest.xAxis * item.x + v.rest.yAxis * item.y;
-    v.colour = tintOf(s, inst, c);
-    // A curve triangle's canonical coordinates: start (0, 0), control (½, 0), end (1, 1), the curve where u² = v; a
-    // plain one sits wholly inside. uv.x says which side a curve keeps: +1 the chord's, -1 the control's.
-    v.local = c.curve == 0 ? float2(0.0, 1.0) : at == 0 ? float2(0.0) : at == 1 ? float2(0.5, 0.0) : float2(1.0);
-    v.uv = float2(c.curve == 2 ? -1.0 : 1.0, 0.0);
-    v.depth = 0.0;
-    // Clipped, where this corner falls in the mask's art (in rig space for a bridged mask): the shade tests each pixel there.
-    if (s.maskTriangles > 0)
-        v.world = float3(s.maskBridged != 0 ? rig : partWorld[inst.firstPart + s.maskPart].undo(rig), 0.0);
-    return v;
+    ItemVertex corner(uint q)
+    {
+        ItemVertex v = item.corner(q);
+        RigSpan s = spanOf(n);
+        uint k = v.index % 6;
+        uint at = k < 3 ? k : 0;
+        RigCorner c = cornerOf(s, n - s.copyStart, at);
+        RigInstance inst = instances[s.instance];
+        float2 rig = rigPointOf(s, inst, c);
+        float2 onItem = inst.placeAt + inst.placeX * rig.x + inst.placeY * rig.y;
+        // The item's own place on the target comes in as the run's quad.
+        v.position = v.rest.corner + v.rest.xAxis * onItem.x + v.rest.yAxis * onItem.y;
+        v.colour = tintOf(s, inst, c);
+        // A curve triangle's canonical coordinates: start (0, 0), control (½, 0), end (1, 1), the curve where u² = v; a
+        // plain one sits wholly inside. uv.x says which side a curve keeps: +1 the chord's, -1 the control's.
+        v.local = c.curve == 0 ? float2(0.0, 1.0) : at == 0 ? float2(0.0) : at == 1 ? float2(0.5, 0.0) : float2(1.0);
+        v.uv = float2(c.curve == 2 ? -1.0 : 1.0, 0.0);
+        v.depth = 0.0;
+        // Clipped, where this corner falls in the mask's art (in rig space for a bridged mask): the shade tests each pixel there.
+        if (s.maskTriangles > 0)
+            v.world = float3(s.maskBridged != 0 ? rig : partWorld[inst.firstPart + s.maskPart].undo(rig), 0.0);
+        return v;
+    }
+    raster 4 corners of corner as strip ordered
+
+    each fragment ItemInput f
+    {
+        merge rigLook(f, spanOf(n)) into frame with blend mix;
+    }
 }
 
 /// Whether `p`, in a mask part's art space (rig space for a bridged one), is inside its shape: any of its triangles,
@@ -166,7 +178,7 @@ bool insideMask(RigSpan s, float2 p)
     return false;
 }
 
-float4 rigLook(ItemInput i)
+float4 rigLook(ItemInput i, RigSpan s)
 {
     // The curve's distance in pixels, from u² − v over its screen gradient (as the canvas stack trims); taken before
     // any branch so the derivatives are defined everywhere.
@@ -176,20 +188,7 @@ float4 rigLook(ItemInput i)
     float across = curve / max(length(slope), 1e-6);
     float cover = saturate(0.5 - across * i.uv.x);
 
-    RigSpan s = spanOf(copy);
     if (s.maskTriangles > 0 && !insideMask(s, i.world.xy))
         return float4(0.0);
     return float4(i.vertexColour.rgb, i.vertexColour.a * cover);
-}
-
-void graph()
-{
-    weigh();
-    pose();
-    swing();
-    flutter();
-    bridge();
-    placeShaded();
-    placeMasks();
-    rigDraw(frame);
 }

@@ -53,20 +53,20 @@ struct RigSheetRow
     float pad0, pad1, pad2;
 };
 
-[Host] List<RigChainRun> chainRuns;
-List<RigChainPoint> chainState;
-List<RigSheetRow> sheetRows;
+inbox RigChainRun chainRuns;
+list RigChainPoint chainState[];
+list RigSheetRow sheetRows[];
 
-[Default(0)] uniform int chainCount;
+uniform int chainCount = 0;
 
 /// Steps a chain takes before it is first seen, so it starts at rest and not mid-fall (RigFixedClock.SettleSteps).
-static const uint SETTLE_STEPS = 180;
-static const uint CONSTRAINT_ITERATIONS = 16;
+const uint SETTLE_STEPS = 180;
+const uint CONSTRAINT_ITERATIONS = 16;
 /// Points the sheet's curve takes between two of the chain's (RigChainArt.SheetSteps).
-static const uint SHEET_STEPS = 4;
+const uint SHEET_STEPS = 4;
 /// How much longer than its segment each piece is, and the share of the width left at the tip (RigChainArt).
-static const float OVERLAP = 1.5;
-static const float TIP_WIDTH = 0.45;
+const float OVERLAP = 1.5;
+const float TIP_WIDTH = 0.45;
 
 float2 boneSpot(RigChainRun r, int bone, float2 offset)
 {
@@ -189,8 +189,7 @@ void layRows(RigChainRun r)
 }
 
 /// One chain a thread: anchored to its bone, stepped, then drawn between its last two steps.
-[Pass(64, over: chainCount)]
-void swing(uint c)
+system swing each c < chainCount reads chainRuns, instances, boneWorld writes chainState, sheetRows
 {
     RigChainRun r = chainRuns[c];
     float2 anchor = boneSpot(r, r.bone, r.offset);

@@ -1,9 +1,9 @@
 // The rig on the GPU (Docs/render-graph.md, "Engine stacks on the graph"): a character's bones and parts, posed
 // here rather than on the CPU. One material per drawer (XifRigGpu); every rig it draws in a frame is an instance.
 //
-// Each instance's pose program (sample.slang) works out each joint's local pose (`joints`) and each part's local
+// Each instance's pose program (sample.xs) works out each joint's local pose (`joints`) and each part's local
 // place (`partPoses`); `pose` then walks the skeleton into rig space and carries every part onto its bone,
-// foreshortened by depth as RigRig does. The draw (draw.slang) places each part's triangles by its part's place.
+// foreshortened by depth as RigRig does. The draw (draw.xs) places each part's triangles by its part's place.
 import xanadu;
 
 /// A bone in the skeleton: its parent and its first child, -1 for none, and where it ends in its own space when it has
@@ -68,31 +68,31 @@ struct RigInstance
     float2 placeX;
     float2 placeY;
     float2 placeAt;
-    /// Its pose program: `ops` steps of `poseOps` from `firstOp` (sample.slang).
+    /// Its pose program: `ops` steps of `poseOps` from `firstOp` (sample.xs).
     uint firstOp;
     uint ops;
     float4 modulate;
     float4 flash;
-    /// The bones its facing is read from (`xif_facing`, shade.slang): the left and right shoulders or arms, -1 for none.
+    /// The bones its facing is read from (`xif_facing`, shade.xs): the left and right shoulders or arms, -1 for none.
     int facingLeft;
     int facingRight;
     uint pad0, pad1;
 };
 
-[Host] List<RigBone> bones;
-[Host] List<RigPart> parts;
+inbox RigBone bones;
+inbox RigPart parts;
 /// Every instance's local pose: worked out by its pose program.
-List<RigJoint> joints;
-List<RigJoint> partPoses;
-[Host] List<RigInstance> instances;
+list RigJoint joints[];
+list RigJoint partPoses[];
+inbox RigInstance instances;
 /// Every instance's bones and parts in rig space, at their joints' and parts' places: filled by `pose`.
-List<RigPlace> boneWorld;
-List<RigPlace> partWorld;
+list RigPlace boneWorld[];
+list RigPlace partWorld[];
 
-[Default(0)] uniform int instanceCount;
+uniform int instanceCount = 0;
 
 /// The least share of its length a segment keeps, however steeply it points into the screen (RigRig.MinProjection).
-static const float MIN_PROJECTION = 0.05;
+const float MIN_PROJECTION = 0.05;
 
 RigPlace localOf(RigJoint j)
 {
@@ -131,8 +131,10 @@ RigPlace foreshorten(uint firstJoint, int bone)
 }
 
 /// One instance a thread: its pose program run, its skeleton walked root first, then its parts carried onto their bones.
-[Pass(64, over: instanceCount)]
-void pose(uint i)
+system pose each i < instanceCount
+    reads instances, bones, parts, poseChannels, poseKeys, poseClips, poseOps, poseChoices, givenJoints, givenParts,
+        restJoints, restPartPoses, incomingJoints, incomingParts
+    writes joints, partPoses, boneWorld, partWorld
 {
     RigInstance inst = instances[i];
     samplePose(inst);

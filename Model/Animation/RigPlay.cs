@@ -2,7 +2,7 @@ namespace Xanadu.Model.Animation;
 
 /// <summary>
 /// What a rig is drawn as: its <see cref="Pose"/>, whose part states (art, layer, visibility, opacity) decide what
-/// draws, and the <see cref="Steps"/> the rig stack works its local pose out by (Assets/Shaders/Engine/rig/sample.slang):
+/// draws, and the <see cref="Steps"/> the rig stack works its local pose out by (Assets/Shaders/Engine/rig/sample.xs):
 /// a pose given as it is, or clips sampled on the GPU and blended as <see cref="AnimatorRuntime"/> blends them.
 /// </summary>
 public sealed record RigPlay(RigPose Pose, RigPlayStep[] Steps)
