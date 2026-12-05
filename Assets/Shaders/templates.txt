@@ -65,3 +65,68 @@ header: [Default(1)] uniform float name;
 header: [Default(colours.white)] uniform colour name;
 ---
 [Default(colours.white)] uniform colour $name$;
+
+@template list top
+header: list T name[n];
+doc: XSlang: a list of n rows on the GPU, kept from frame to frame. Systems run over its rows (each row k (inout T r) in name); others read it by name.
+---
+list $type=float$ $name$[$count=64$];$END$
+
+@template image top
+header: image float4 name;
+doc: XSlang: an image the item's size, alive for the frame; cached fills it only when what its writers read changes, kept keeps it, previous other holds other's last frame.
+---
+image float4 $name$;$END$
+
+@template system top
+header: system name each row k (inout T r) in list
+doc: XSlang: a thread for each row of a list, handed that row (in reads it, inout may change it, out writes it). It runs after whatever writes what it reads; say reads x or writes x for anything else it names.
+---
+system $name$ each row $k=k$ (inout $type=float$ $row=r$) in $list$
+{
+    $END$
+}
+
+@template pixels top
+header: system name each pixel px in image
+doc: XSlang: a thread for each pixel of an image; px.value is that pixel (read or write it), px.at its place, px.centred and px.size the item's. present(image); shows one.
+---
+system $name$ each pixel px in $image=shown$
+{
+    px.value = $END$;
+}
+
+@template draw top
+header: system name each i < n { raster … each fragment … merge … }
+doc: XSlang: a draw. corner places each corner of the item's quad (item.corner(k)), raster hands the quad to the rasterizer, and the fragment block merges a colour into the frame. The domain gives the copies: each i < n, each row k (in T r) in list, or each entity e (in T t) in query.
+---
+system $name$ each $i=i$ < $count=n$
+{
+    ItemVertex corner(uint k)
+    {
+        ItemVertex v = item.corner(k);
+        $END$
+        return v;
+    }
+    raster 4 corners of corner as strip
+
+    each fragment ItemInput f
+    {
+        merge f.colour into frame;
+    }
+}
+
+@template component top
+header: component Name { … }
+doc: XSlang: what an entity of the world carries. Systems in a group (system name in Sim each entity e (inout Name n)) run over every entity holding one; spawn, add n to e and despawn e change the world at the group's end.
+---
+component $Name$
+{
+    $END$
+}
+
+@template query top
+header: query name = entity with T max n;
+doc: XSlang: the live entities holding T, listed again at the end of each group; a draw makes a copy for each (each entity e (in T t) in name).
+---
+query $name$ = entity with $Type$ max $count=n$;$END$

@@ -4,7 +4,7 @@ using NUnit.Framework;
 
 namespace Xanadu.Slang.Tests;
 
-/// <summary>Every preset "+ FILE" offers compiles as it comes, beside a plain shade, with or without a graph already there.</summary>
+/// <summary>Every preset "+ FILE" offers compiles as it comes, beside a plain shade and beside another file's system.</summary>
 [TestFixture]
 public sealed class StackPresetsTests
 {
@@ -18,32 +18,38 @@ public sealed class StackPresetsTests
     private static StackPreset Named(string name) => StackPresets.All.Single(preset => preset.Name == name);
 
     [TestCaseSource(nameof(Names))]
-    public void CompilesInAStackWithoutAGraph(string name)
+    public void CompilesBesideAShade(string name)
     {
         StackPreset preset = Named(name);
-        List<StackFile> files = [new("added.slang", preset.Text("added.slang", hasGraph: false))];
+        List<StackFile> files = [new("added.xs", preset.Text("added.xs"))];
         if (preset.Role != StackRole.Shade)
-            files.Add(new StackFile("shade.slang", PlainShade));
+            files.Add(new StackFile("shade.xs", PlainShade));
 
         Assert.That(SlangShaders.CompileEffectBody("s", ShaderStack.Compose("s", files)).Spirv.Length, Is.GreaterThan(20));
     }
 
     [TestCaseSource(nameof(Names))]
-    public void CompilesBesideAGraphThatRunsIt(string name)
+    public void CompilesBesideASystem(string name)
     {
         StackPreset preset = Named(name);
-        if (preset.Role == StackRole.Graph)
-            Assert.Ignore("A stack has one graph: this preset is refused beside another.");
-        string calls = string.Join(" ", preset.InGraph.Select(call => call + ";"));
         List<StackFile> files =
         [
-            new("added.slang", preset.Text("added.slang", hasGraph: true)),
-            new("graph.slang", $"import xanadu;\n[Size(4)] List<float> other;\n[Pass(4, over: 4)] void tick(uint i) {{ other[i] = time; }}\nvoid graph() {{ tick(); {calls} }}\n"),
+            new("added.xs", preset.Text("added.xs")),
+            new("other.xs", "import xanadu;\nlist float other[4];\nsystem tick each row k (inout float t) in other { t = time; }\n"),
         ];
         if (preset.Role != StackRole.Shade)
-            files.Add(new StackFile("shade.slang", PlainShade));
+            files.Add(new StackFile("shade.xs", PlainShade));
 
         Assert.That(SlangShaders.CompileEffectBody("s", ShaderStack.Compose("s", files)).Spirv.Length, Is.GreaterThan(20));
+    }
+
+    [Test]
+    public void ANewStackIsXSlang()
+    {
+        StackFile made = ShaderStack.NewStack();
+        Assert.That(made.Name, Is.EqualTo("shade.xs"));
+        Assert.That(SlangShaders.CompileEffectBody("s", ShaderStack.Compose("s", [made])).Spirv.Length, Is.GreaterThan(20));
+        Assert.That(ShaderStack.FreeName(["part.xs"]), Is.EqualTo("part2.xs"));
     }
 
     [Test]

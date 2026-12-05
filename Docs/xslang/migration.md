@@ -492,7 +492,17 @@ the waves of §5 over `Assets/Shaders`.
       `once`, `reads`, `list`, `raster`, …) as keywords in an `.xs` file only; the editor host learns which from the
       tab's file (`SlangEditorHost.Load`). Words a body also calls (`max`, `add`) stay out. Checked by a shot of
       particles/2_memory in the IDE.
-- [ ] The rest of phase 3 (the footer now names .xs and systems).
+- [x] 3.1, the making part: "+ STACK" makes `shade.xs`, "+ FILE" names files `.xs` (`ShaderStack.FreeName`), a
+      rename keeps the file's extension, and the shelf lists a folder holding only `.xs` files
+      (`ShaderStackFolders` uses `ShaderStack.IsStack`). The presets are XSlang (`StackPresets`: Empty, Shade, Deform,
+      System, Image pass, Mesh, Particles); nothing says when they run, so `InGraph` went. The old Mesh preset (a
+      `Meshes` pool built by passes) is a meshlet star now; the pool comes back when blocks are XSlang (phase 8).
+      `DeformGrid` leaves a `[Grid]` deform as it is beside XSlang systems, as beside a `graph()`. Checked by shots of
+      each preset in a scratch stack.
+- [x] 3.7 live templates: `list`, `image`, `system`, `pixels`, `draw`, `component`, `query` added to
+      `Assets/Shaders/templates.txt` (the old ones stay while `.slang` stacks do).
+- [ ] The rest of phase 3: 3.4 completion and hints, 3.5 lint, rename and problems from the typed program, 3.6 the
+      boards checked on `.xs` stacks (the footer already names .xs and systems).
 
 ### Batch B's back end (built 2026-12-05)
 

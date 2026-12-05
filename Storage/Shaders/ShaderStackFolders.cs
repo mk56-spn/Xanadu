@@ -3,12 +3,13 @@ using System.IO;
 using System.Linq;
 using Xanadu.Core.Storage;
 using Xanadu.Model.Levels;
+using Xanadu.Slang;
 
 namespace Xanadu.Storage.Shaders;
 
 /// <summary>
 /// The shader stacks in the game folder: every folder under <c>Assets/Shaders</c>
-/// holding a <c>.slang</c> file, the library left out.
+/// holding a stack's file (<c>.xs</c> or <c>.slang</c>), the library left out.
 /// </summary>
 public sealed class ShaderStackFolders : IShaderStackFolders
 {
@@ -24,7 +25,7 @@ public sealed class ShaderStackFolders : IShaderStackFolders
         [
             .. Directory.EnumerateDirectories(root, "*", SearchOption.AllDirectories)
                 .Where(folder => !folder.StartsWith(library, StringComparison.Ordinal))
-                .Where(folder => Directory.EnumerateFiles(folder, "*.slang").Any())
+                .Where(ShaderStack.IsStack)
                 .Select(folder => Root + "/" + Path.GetRelativePath(root, folder).Replace('\\', '/'))
                 .Order(StringComparer.Ordinal),
         ];

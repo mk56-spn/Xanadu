@@ -140,7 +140,7 @@ public static partial class ShaderStack
         foreach (StackFile file in files)
         {
             if (!IsFileName(file.Name))
-                throw new InvalidOperationException($"{Label(name, file.Name)}(1): error: a stack's file is a plain name ending in {Extension}, in folders or not.");
+                throw new InvalidOperationException($"{Label(name, file.Name)}(1): error: a stack's file is a plain name ending in {XsStack.Extension} (or {Extension}), in folders or not.");
             if (!seen.Add(file.Name))
                 throw new InvalidOperationException($"{Label(name, file.Name)}(1): error: the stack has two files called {file.Name}.");
 
@@ -175,9 +175,9 @@ public static partial class ShaderStack
             @"//[^\n]*", "");
 
     /// <summary>A new stack: one file with a shade that changes nothing much, explained.</summary>
-    public static StackFile NewStack() => new("shade.slang", """
-        // shade runs on every pixel of the item and returns its colour. A stack is every .slang file in its
-        // folder, read as one: add files for its other parts, and a void graph() to run passes and draws.
+    public static StackFile NewStack() => new("shade" + XsStack.Extension, """
+        // shade runs on every pixel of the item and returns its colour. A stack is every .xs file in its
+        // folder, read as one: add files for its other parts, its lists, images and systems.
         import xanadu;
 
         [Default(colours.gold)] uniform colour tint;
@@ -191,13 +191,13 @@ public static partial class ShaderStack
 
         """);
 
-    /// <summary>A name for a new file that the stack hasn't got: <c>part.slang</c>, <c>part2.slang</c>, …</summary>
+    /// <summary>A name for a new file that the stack hasn't got, XSlang's: <c>part.xs</c>, <c>part2.xs</c>, …</summary>
     public static string FreeName(IEnumerable<string> taken, string stem = "part")
     {
         var names = new HashSet<string>(taken, StringComparer.OrdinalIgnoreCase);
         for (int k = 1; ; k++)
         {
-            string name = k == 1 ? stem + Extension : $"{stem}{k}{Extension}";
+            string name = k == 1 ? stem + XsStack.Extension : $"{stem}{k}{XsStack.Extension}";
             if (!names.Contains(name))
                 return name;
         }

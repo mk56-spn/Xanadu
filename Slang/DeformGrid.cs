@@ -25,7 +25,8 @@ public static class DeformGrid
 
     /// <summary>
     /// Lowers a shade-only stack's <c>[Grid(c, r)]</c> deform into a 1-node <c>[Draw(c, r, shade: shade)]</c>
-    /// exit on the graph so the GPU generates the grid directly from <c>SV_VertexID</c>.
+    /// exit on the graph so the GPU generates the grid directly from <c>SV_VertexID</c>. A stack with a graph (a
+    /// <c>graph()</c>, or XSlang systems) keeps its deform as it is, as the item draws it.
     /// </summary>
     public static string Lower(string source)
     {
@@ -33,7 +34,8 @@ public static class DeformGrid
         Match grid = Regex.Match(blanked, @"\[\s*Grid\s*\(\s*(\d+)\s*,\s*(\d+)\s*\)\s*\]");
         if (!grid.Success)
             return source;
-        if (Regex.IsMatch(blanked, @"\bvoid\s+(?:graph|build)\s*\(") || !Regex.IsMatch(blanked, @"\bshade\s*\("))
+        if (Regex.IsMatch(blanked, @"\bvoid\s+(?:graph|build)\s*\(") || !Regex.IsMatch(blanked, @"\bshade\s*\(")
+            || XsStack.Holds(source) && Regex.IsMatch(blanked, @"(?m)^\s*system\s+\w+"))
             return source;
         Match deform = Regex.Match(blanked, @"\bItemVertex\s+deform\s*\(");
         if (!deform.Success)

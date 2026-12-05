@@ -91,5 +91,5 @@ public sealed class ShaderStackTests
 
     [Test]
     public void AFreeNameSkipsTheTakenOnes() =>
-        Assert.That(ShaderStack.FreeName(["part.slang", "PART2.slang"]), Is.EqualTo("part3.slang"));
+        Assert.That(ShaderStack.FreeName(["part.xs", "PART2.xs"]), Is.EqualTo("part3.xs"));
 }
