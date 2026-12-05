@@ -126,9 +126,13 @@ public static class Parser
     {
         string type = cursor.Type();
         string name = cursor.Name();
-        cursor.Expect("[");
-        string size = cursor.Expression();
-        cursor.Expect("]");
+        string? size = null;
+        if (cursor.Accept("["))
+        {
+            size = cursor.Expression();
+            cursor.Expect("]");
+        }
+
         cursor.Expect(";");
         return new OutboxItem(Through(cursor, first), first.Line, type, name, size);
     }

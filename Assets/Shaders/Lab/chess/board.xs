@@ -3,11 +3,11 @@
 // move changes it. Squares run a1 = 0 to h8 = 63, rank by rank; a piece is its kind (1 pawn .. 6 king) plus 8 when black.
 import xanadu;
 
-static const uint PAWN = 1, KNIGHT = 2, BISHOP = 3, ROOK = 4, QUEEN = 5, KING = 6, BLACK = 8;
-static const uint NO_SQUARE = 64;
+const uint PAWN = 1, KNIGHT = 2, BISHOP = 3, ROOK = 4, QUEEN = 5, KING = 6, BLACK = 8;
+const uint NO_SQUARE = 64;
 
 /// A move: from, to, the kind a pawn becomes, how it is special, what it takes and what moves (for ordering).
-static const uint DOUBLE = 1, EN_PASSANT = 2, CASTLE = 3;
+const uint DOUBLE = 1, EN_PASSANT = 2, CASTLE = 3;
 uint moveFrom(uint m) { return m & 63; }
 uint moveTo(uint m) { return (m >> 6) & 63; }
 uint movePromo(uint m) { return (m >> 12) & 7; }
@@ -45,9 +45,9 @@ uint stepFrom(uint s, int df, int dr)
     return f < 0 || f > 7 || r < 0 || r > 7 ? NO_SQUARE : uint(r * 8 + f);
 }
 
-static const int2 KNIGHT_STEPS[8] = { int2(1, 2), int2(2, 1), int2(2, -1), int2(1, -2), int2(-1, -2), int2(-2, -1), int2(-2, 1), int2(-1, 2) };
+const int2 KNIGHT_STEPS[8] = { int2(1, 2), int2(2, 1), int2(2, -1), int2(1, -2), int2(-1, -2), int2(-2, -1), int2(-2, 1), int2(-1, 2) };
 /// The rook's four ways first, then the bishop's: a king and queen take all eight.
-static const int2 WAYS[8] = { int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1), int2(1, 1), int2(1, -1), int2(-1, 1), int2(-1, -1) };
+const int2 WAYS[8] = { int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1), int2(1, 1), int2(1, -1), int2(-1, 1), int2(-1, -1) };
 
 /// Whether side `by` (0 white, 1 black) attacks square `s`.
 bool attacked(Pos p, uint s, uint by)
@@ -137,7 +137,7 @@ bool legalIn(Pos p, uint m)
     return !attacked(after, kingOf(after, p.side), after.side);
 }
 
-static const uint START_ROW[8] = { ROOK, KNIGHT, BISHOP, QUEEN, KING, BISHOP, KNIGHT, ROOK };
+const uint START_ROW[8] = { ROOK, KNIGHT, BISHOP, QUEEN, KING, BISHOP, KNIGHT, ROOK };
 
 Pos startPosition()
 {

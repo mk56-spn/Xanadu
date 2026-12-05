@@ -93,8 +93,8 @@ internal sealed class XsBuild(XsProgram program, string owner)
                     break;
                 case SystemItem { Domain: OnceDomain or IndexDomain } system:
                     _systems.Add((system, _passes.Count));
-                    _passes.Add(Compute(system, start));
-                    _out.Append(Threads(file, system, _world.Body(file, system)));
+                    _passes.Add(XsCompute.Pass(system, start, () => new BuildConstants(_out.ToString()), Label(system)));
+                    _out.Append(XsCompute.Function(file, system, _world.Body(file, system)));
                     break;
                 case SystemItem { Domain: PixelDomain pixels } system:
                     _systems.Add((system, _passes.Count));
@@ -202,11 +202,10 @@ internal sealed class XsBuild(XsProgram program, string owner)
         // Whether system comes after other by hand: other named in its after, or in the after of one it comes after.
         bool Behind(SystemItem system, SystemItem other, HashSet<SystemItem> seen) => seen.Add(system)
             && system.After.Any(name => name == other.Name || systems.Where(named => named.Name == name).Any(named => Behind(named, other, seen)));
-        // A system waits on the systems it comes after, on writers of what it reads, and on other writers of what it
-        // writes unless it goes first by hand.
+        // A system waits on the systems it comes after, and on writers of what it reads or writes unless it goes first
+        // by hand: a reader put before a writer with after reads what that writer will change.
         bool Waits(SystemItem system, SystemItem other) => Behind(system, other, [])
-            || Writes(other).Intersect(Reads(system)).Any()
-            || (Writes(other).Intersect(system.Writes).Any() && !Behind(other, system, []));
+            || (Writes(other).Intersect(Reads(system).Concat(system.Writes)).Any() && !Behind(other, system, []));
         List<SystemItem> ordered = [];
         HashSet<SystemItem> placed = [];
         while (ordered.Count < systems.Length)
@@ -228,30 +227,6 @@ internal sealed class XsBuild(XsProgram program, string owner)
         }
 
         return ordered;
-    }
-
-    /// <summary>
-    /// A system run over numbers: <c>once</c> is one thread; <c>each i &lt; n</c> a thread each, n read on the CPU when
-    /// it can be. With <c>max</c>, the bound starts that many and the count (read on the GPU) turns the rest away.
-    /// </summary>
-    private static BuildPass Compute(SystemItem system, int start)
-    {
-        (int threads, string over) = system.Domain is IndexDomain index ? (BuildPasses.PassThreads, index.Most ?? index.Count) : (1, "1");
-        return new BuildPass(system.Name, threads, BuildPasses.ParseAt(over, start), null, [], start, start)
-        {
-            OverName = System.Text.RegularExpressions.Regex.IsMatch(over, @"^\w+$") ? over : null,
-        };
-    }
-
-    /// <summary>A system over numbers as the function a compute pass calls, every line where it was.</summary>
-    private static string Threads(XsFile file, SystemItem system, string body)
-    {
-        string header = file.Text[system.At.Start..(system.Body.Start - 1)];
-        string index = system.Domain is IndexDomain counted ? counted.Index : "xanaduOnce";
-        var text = new StringBuilder($"void {system.Name}(uint {index})").Append(Emit.Blank(header)).Append('{');
-        if (system.Domain is IndexDomain { Most: not null } bounded)
-            text.Append($" if ({index} >= ({bounded.Count})) return;");
-        return text.Append(body).Append('}').ToString();
     }
 
     /// <summary>A system over a list's rows: a thread a row, as many as the list holds.</summary>
@@ -306,6 +281,8 @@ internal sealed class XsBuild(XsProgram program, string owner)
     {
         if (declared is ResourceItem resource)
             return new BuildBuffer(declared.Name, declared.Type, 1, false, start, end, Shared: resource.Shared, Stored: true);
+        if (declared is OutboxItem { Size: null })
+            return new BuildBuffer(declared.Name, declared.Type, 1, false, start, end, Stored: true, Reported: true);
         if (declared is InboxItem { Size: null })
             return new BuildBuffer(declared.Name, declared.Type, 0, false, start, end, Host: true);
         if (declared is InboxItem { Size: { } most } inbox)
@@ -316,7 +293,7 @@ internal sealed class XsBuild(XsProgram program, string owner)
                 : throw new XsError(Label(inbox), inbox.Line, $"an inbox holds a whole number of rows, at least 1 ({inbox.Name} has {rows})");
         }
 
-        string written = declared is OutboxItem outbox ? outbox.Size : ((ListItem)declared).Size;
+        string written = declared is OutboxItem outbox ? outbox.Size! : ((ListItem)declared).Size;
         BuildValue size = BuildPasses.Evaluate(BuildPasses.ParseAt(written, start), start, constants.Of);
         if (!size.Whole || size.Long < 1)
             throw new XsError(Label(declared), declared.Line, $"a list's size is a whole number of rows, at least 1 ({declared.Name} has {size})");

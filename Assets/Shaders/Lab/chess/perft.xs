@@ -4,16 +4,16 @@
 // position 3 14, 191, 2812, 43238, 674624; position 4 6, 264, 9467, 422333. A wrong castling, en passant, promotion or
 // check rule shows as a wrong count.
 
-static const uint PERFT = 3;
+const uint PERFT = 3;
 /// A finished game's result when it was a count, not a game.
-static const uint COUNTED = 4;
+const uint COUNTED = 4;
 
 /// The test position to count from (0 the start, 1 Kiwipete, 2 and 3 the published positions 3 and 4), taken whenever
 /// `perftCount` changes, `depth` plies deep.
-[Default(0)] uniform uint perftPosition;
-[Default(0)] uniform uint perftCount;
+uniform uint perftPosition = 0;
+uniform uint perftCount = 0;
 
-static const uint TEST_POSITIONS[4 * 12] = {
+const uint TEST_POSITIONS[4 * 12] = {
     // the start
     0x42365324u, 0x11111111u, 0x0u, 0x0u, 0x0u, 0x0u, 0x99999999u, 0xCABEDBACu, 0, 15, 64, 15364,
     // Kiwipete: castling, pins, en passant
@@ -75,8 +75,7 @@ void startCounting(uint g, uint ply, Pos pos)
     plies[plyAt(g, ply)] = f;
 }
 
-[Pass(1, groups: ROOTS)]
-void count(uint g)
+system count after think each g < ROOTS in groups of 1 reads game writes legal, listed, plies, searches
 {
     if (game.phase != PERFT || g >= game.roots)
         return;

@@ -1,10 +1,10 @@
 // The shader IDE's drawn tree after the denesting (169 nodes, 10 levels deep), roughly: containers keep their
 // direction, padding, gap and which sides fit their content; leaves get a size by kind (a button 140 x 26, a text
 // 120 x 18). Generated from a dump of the UI sync; parents come before their children.
-static const uint NODES = 169;
-static const uint NoNode = 0xFFFF;
+const uint NODES = 169;
+const uint NoNode = 0xFFFF;
 /// The node above, or NoNode for a root.
-static const uint treeParent[NODES] = {
+const uint treeParent[NODES] = {
     65535, 0, 1, 2, 3, 3, 2, 2,
     2, 8, 2, 2, 2, 2, 13, 13,
     13, 2, 2, 2, 2, 2, 1, 22,
@@ -29,7 +29,7 @@ static const uint treeParent[NODES] = {
     65535,
 };
 /// 1 a container, 2 stacks across (else down), 4 fits its width, 8 fits its height.
-static const uint treeBits[NODES] = {
+const uint treeBits[NODES] = {
     0, 1, 7, 15, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 15, 0, 0,
     0, 0, 0, 0, 0, 0, 7, 9,
@@ -54,7 +54,7 @@ static const uint treeBits[NODES] = {
     0,
 };
 /// A leaf's size; a container's on the sides it doesn't fit.
-static const uint2 treeFixed[NODES] = {
+const uint2 treeFixed[NODES] = {
     uint2(200, 30), uint2(320, 240), uint2(320, 240), uint2(320, 240), uint2(120, 18), uint2(120, 18), uint2(120, 18), uint2(120, 18),
     uint2(140, 26), uint2(64, 24), uint2(140, 26), uint2(140, 26), uint2(140, 26), uint2(320, 240), uint2(140, 26), uint2(140, 26),
     uint2(140, 26), uint2(140, 26), uint2(140, 26), uint2(140, 26), uint2(140, 26), uint2(140, 26), uint2(320, 240), uint2(320, 240),
@@ -79,7 +79,7 @@ static const uint2 treeFixed[NODES] = {
     uint2(200, 30),
 };
 /// A container's padding and gap.
-static const uint2 treePadGap[NODES] = {
+const uint2 treePadGap[NODES] = {
     uint2(0, 0), uint2(0, 0), uint2(7, 8), uint2(0, 0), uint2(0, 0), uint2(0, 0), uint2(0, 0), uint2(0, 0),
     uint2(0, 0), uint2(0, 0), uint2(0, 0), uint2(0, 0), uint2(0, 0), uint2(0, 2), uint2(0, 0), uint2(0, 0),
     uint2(0, 0), uint2(0, 0), uint2(0, 0), uint2(0, 0), uint2(0, 0), uint2(0, 0), uint2(0, 0), uint2(6, 0),

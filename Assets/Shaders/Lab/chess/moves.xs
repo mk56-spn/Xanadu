@@ -2,7 +2,7 @@
 // when played (`legalIn`). `tactical` lists only captures and queenings, for the search past its depth.
 
 /// Moves a position can list: no real position has more than 218.
-static const uint MOST_MOVES = 224;
+const uint MOST_MOVES = 224;
 
 void add(uint at0, inout uint n, uint m)
 {

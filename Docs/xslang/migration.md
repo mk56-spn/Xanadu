@@ -564,21 +564,20 @@ pair was looked at side by side: the same picture at a slightly different moment
       (a row draw a sphere each), `Lab/raymarch_tiled`. Matches by eye.
 - [x] Phase 7.1 pulled forward: `Engine/screen_mips` (six pixel systems over scaled images) with `precise` and
       `compact` on images. The editor shot matches exactly; song select's frosted panels match by eye.
-- [ ] Waiting on a decision, the workgroup's shape: `Lab/chess` (`[Pass(1, groups: ROOTS)]`, a root a group: as `each
-      g < ROOTS` the roots would share groups and search slower, so the AI plays differently), `Lab/layout_sizing`,
-      `Lab/layout_scaling` (`[Pass(512, groups: 1)]` with `groupshared` and barriers; layout_scaling also loops in
-      `graph()`, D7). Proposal: `each i < n in groups of 512` (and `groups of 1`), with `groupshared` as plain Slang.
-      Chess also wants a one-row outbox read by its plain name (`outbox Game game;`), as image_view does.
+- [x] Built-but-open: `each i < n in groups of k` (the workgroup), `outbox T name;` (one row by its plain name),
+      and `after` putting a reader before a writer (it reads what the frame had before that writer). Ported with
+      them: `Lab/chess` (a root a group, `build()` order kept with `after`), `Lab/layout_sizing` (512-thread groups,
+      `groupshared`), and `Editor/image_view` (`latch` reads `heldInfo` before `measure` writes it; `measure` is now a
+      `once` system; `probe` and `stats` one-row outboxes). Static shots compare exactly; image_view's shot is its
+      empty view (watching an image isn't exercised in a shot). Left: `Lab/layout_scaling` (loops in `graph()`, D7).
+      Cleanup for later: pixel-system bodies use `i.screenUv` / `i.pixel`, the lowering's own names (post,
+      dual_kawase, shared_look, view_mirror, image_view); `Pixel` should carry them.
 - [ ] Waiting on more than one construct: `Lab/gpu_graph_demo` (a depth-only image, `Image3D`, `sampleScreen`, a draw
       over the presented frame). Waiting on block declarations (`Meshes`): `Learn/planet`, `beat_tunnel`,
       `fold_on_beat`, `ocean`, `tour_mesh*`, `Misc/ghost_trail` (also `[History]`), `Lab/scene_room`,
       `Lab/forward_deferred`. On `[Opaque] [OrderDepth]` (early depth): `Lab/osu_slider`.
 - [ ] Waiting on 5.5 (GPU-picked work, `Commands`): `Lab/picked_passes`, `Lab/picked_pixels`. Waiting on D7 (`when`
       in the schedule): `Lab/sizes` (`if (coarse) present(glow); else …`).
-- [ ] Waiting on a decision: `Editor/image_view`'s `latch` reads `heldInfo` as last frame left it while `measure`, after
-      it, writes it; `measure` reads `held`, which `latch` writes. `graph()` said the order; in XSlang the reads and
-      writes make a loop. It needs a way to read a resource's last frame (`previous` for resources?), and a one-row
-      outbox (`outbox float4 probe;`?).
 - [ ] Waiting on D7 (`repeat`): `Lab/build_bars` (a pass run `passes` times). Not built: `[Asset]` (`Lab/bindless`),
       `Editor/probe_lanes` (shared, reported), and the probe, shape-site and fixture instruments (9.3–9.5), which still write
       old attributes.

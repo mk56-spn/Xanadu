@@ -3,11 +3,11 @@
 // is still on the board (knights and bishops 1, rooks 2, queens 4: 24 at the start). Tables from white's side, rank 8
 // first, pawn to king.
 
-static const int MG_WORTH[7] = { 0, 82, 337, 365, 477, 1025, 0 };
-static const int EG_WORTH[7] = { 0, 94, 281, 297, 512, 936, 0 };
-static const int PHASE_OF[7] = { 0, 0, 1, 1, 2, 4, 0 };
+const int MG_WORTH[7] = { 0, 82, 337, 365, 477, 1025, 0 };
+const int EG_WORTH[7] = { 0, 94, 281, 297, 512, 936, 0 };
+const int PHASE_OF[7] = { 0, 0, 1, 1, 2, 4, 0 };
 
-static const int MG_PLACES[6 * 64] = {
+const int MG_PLACES[6 * 64] = {
       0,   0,   0,   0,   0,   0,   0,   0,
      98, 134,  61,  95,  68, 126,  34, -11,
      -6,   7,  26,  31,  65,  56,  25, -20,
@@ -63,7 +63,7 @@ static const int MG_PLACES[6 * 64] = {
     -15,  36,  12, -54,   8, -28,  24,  14,
 };
 
-static const int EG_PLACES[6 * 64] = {
+const int EG_PLACES[6 * 64] = {
       0,   0,   0,   0,   0,   0,   0,   0,
     178, 173, 158, 134, 147, 132, 165, 187,
      94, 100,  85,  67,  56,  53,  82,  84,

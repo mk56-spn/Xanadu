@@ -4,30 +4,29 @@
 // channel isolation, auto range remap, false colour for uint ids, and zoom.
 import xanadu;
 
-static const uint MAX_W = 1280;
-static const uint MAX_H = 720;
+const uint MAX_W = 1280;
+const uint MAX_H = 720;
 
-[Shared] [Size(MAX_W, MAX_H)] Image<float4> xanaduWatchImage;
-[Shared] Stored<uint4> xanaduWatchImageInfo;
+image float4 xanaduWatchImage[MAX_W, MAX_H] shared;
+resource uint4 xanaduWatchImageInfo shared;
 
-[Kept] [Size(MAX_W, MAX_H)] Image<float4> held;
-Stored<uint4> heldInfo;         // (width, height, kind: 0 rgba / 1 uint / 2 float, lastFrame)
-[Reported] Stored<float4> probe; // texel under cursor
-[Reported] Stored<float4> stats; // (minVal, maxVal, width, height)
-Image<float4> shown;
+image float4 held[MAX_W, MAX_H] kept;
+resource uint4 heldInfo;        // (width, height, kind: 0 rgba / 1 uint / 2 float, lastFrame)
+outbox float4 probe; // texel under cursor
+outbox float4 stats; // (minVal, maxVal, width, height)
+image float4 shown;
 
 /// 0 RGBA, 1 R, 2 G, 3 B, 4 A, 5 false colour.
-[Default(0)] uniform float mode;
+uniform float mode = 0;
 /// 1 remaps [min..max] to [0..1]; 0 shows raw values.
-[Default(0)] uniform float autoRange;
+uniform float autoRange = 0;
 /// 0 fits the box; >0 scales by that factor around the centre.
-[Default(0)] uniform float zoom;
+uniform float zoom = 0;
 /// Pointer UV in the viewer box (0..1); negative when outside.
-[Default(-1, -1)] uniform float2 cursor;
+uniform float2 cursor = float2(-1, -1);
 
 /// Latches the shared watched image into `held` mid-frame (after the watched stack drew) whenever a new frame arrived.
-[Pixels(over: held)]
-void latch(ItemInput i, Canvas canvas)
+system latch each pixel h in held reads xanaduWatchImage, xanaduWatchImageInfo, heldInfo
 {
     uint4 info = xanaduWatchImageInfo;
     // Reading sampleScreen keeps latch in the mid-frame stage so it always runs after screen-reading stacks (like dual_kawase).
@@ -35,16 +34,13 @@ void latch(ItemInput i, Canvas canvas)
         held[uint2(0)] = sampleScreen(i.screenUv);
     if (info.x == 0 || info.y == 0 || info.w == heldInfo.w)
         return;
-    uint2 p = group.pixel;
+    uint2 p = h.at;
     if (p.x < info.x && p.y < info.y)
-        held[p] = xanaduWatchImage[p];
+        h.value = xanaduWatchImage[p];
 }
 
-[Pixels]
-void measure(ItemInput i, Canvas canvas)
+system measure after latch once reads held, xanaduWatchImageInfo writes heldInfo, stats, probe
 {
-    if (group.pixel.x != 0 || group.pixel.y != 0)
-        return;
     uint4 info = xanaduWatchImageInfo;
     if (info.x > 0 && info.y > 0 && info.w != heldInfo.w)
         heldInfo = info;
@@ -95,15 +91,15 @@ float3 falseColour(float v, uint kind, float lo, float hi)
     return lerp(a, float3(1.0, 0.92, 0.45), saturate(t * 2.0 - 1.0));
 }
 
-[Pixels]
-void draw(ItemInput i, Canvas canvas)
+system draw after measure each pixel s in shown reads held, heldInfo, stats
 {
+    Canvas canvas = s.canvas;
     uint4 info = heldInfo;
     float2 uv = (canvas.centred / max(canvas.size, float2(1))) + 0.5;
     float3 bg = float3(0.08, 0.09, 0.11);
     if (info.x == 0 || info.y == 0)
     {
-        shown[group.pixel] = float4(bg, 1);
+        s.value = float4(bg, 1);
         return;
     }
 
@@ -114,7 +110,7 @@ void draw(ItemInput i, Canvas canvas)
     float2 local = (canvas.centred + drawn * 0.5) / max(drawn, float2(1));
     if (local.x < 0 || local.x > 1 || local.y < 0 || local.y > 1)
     {
-        shown[group.pixel] = float4(bg, 1);
+        s.value = float4(bg, 1);
         return;
     }
 
@@ -146,13 +142,7 @@ void draw(ItemInput i, Canvas canvas)
     uint2 cell = uint2(floor(i.pixel / 8.0));
     float3 checker = ((cell.x + cell.y) & 1) == 0 ? float3(0.14, 0.15, 0.18) : float3(0.10, 0.11, 0.13);
     float3 finalRgb = lerp(checker, rgb, alpha);
-    shown[group.pixel] = float4(finalRgb, 1);
+    s.value = float4(finalRgb, 1);
 }
 
-void graph()
-{
-    latch();
-    measure();
-    draw();
-    present(shown);
-}
+present(shown);

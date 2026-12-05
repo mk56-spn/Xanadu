@@ -33,7 +33,7 @@ image       = "image" type name [ "[" expr "," expr "]" ] { image-mod } ";" ;
 image-mod   = "cached" | "kept" | "shared" | "view" | "precise" | "compact" | "scale" expr | "clear" expr | "previous" name ;
 resource    = "resource" type name [ "shared" ] ";" ;
 inbox       = "inbox" type name [ "[" expr "]" ] ";" ;
-outbox      = "outbox" type name "[" expr "]" ";" ;
+outbox      = "outbox" type name [ "[" expr "]" ] ";" ;
 component   = "component" name "{" { field | method } "}" ;
 tag         = "tag" name ";" ;
 query       = "query" name "=" "entity" "with" name { "," name } "max" expr ";" ;
@@ -55,6 +55,7 @@ uniform     = { attribute } "uniform" type name [ "=" expr ] ";" ;
 | `image float4 mirrored view;` | `[View] Image<float4> mirrored;` | the canvas drawn again before the stack runs, from the subtree the material names |
 | `inbox Shown looks[LOOKS];` | `[Host] [Size(LOOKS)] List<Shown> looks;` | rows the CPU hands in each frame; without `[n]` the host sizes it. Systems `reads` it; one that `writes` it is refused |
 | `outbox uint seen[4];` | `[Reported] [Size(4)] List<uint> seen;` | rows the GPU writes and the host reads back each frame, a few frames late. The IDE's VALUE and COST maps keep their ranges in one (`xanaduRanges`) |
+| `outbox Game game;` | `[Reported] Stored<Game> game;` | one row, kept, read and written by its plain name like a resource, and read back by the host |
 | `component Spark { … }` | `[Component] struct Spark { … }` | a `xanadu.world` kind (D4); methods are allowed, as in any Slang struct |
 | `tag Dead;` | `[Tag] struct Dead {};` | a world tag bit (no doc shader needs one yet) |
 | `query living = entity with Spark max COUNT;` | `[Size(COUNT)] Query<Spark> living;` | the world's query list, refreshed at the end of `Sim` |
@@ -78,7 +79,7 @@ system      = "system" name [ "in" name ] [ "after" name { "," name } ]
 domain      = "each" ( entity-dom | row-dom | index-dom | pixel-dom ) ;
 entity-dom  = "entity" name [ columns ] { filter } [ "in" name ] ;
 row-dom     = "row" name columns "in" name ;
-index-dom   = name "<" expr [ "max" expr ] ;
+index-dom   = name "<" expr [ "max" expr ] [ "in" "groups" "of" expr ] ;
 pixel-dom   = "pixel" name "in" name ;
 columns     = "(" column { "," column } ")" ;
 column      = [ "in" | "out" | "inout" ] type name ;
@@ -90,6 +91,7 @@ access      = ( "reads" | "writes" ) name { "," name } ;
 |---|---|---|
 | `system move once writes marble { … }` | `[Pass(1, over: 1)] void move(uint i)` | a compute node, one thread |
 | `system bear in Sim each i < births.due max COUNT reads births { … }` | `[System(Sim, over: COUNT)] void bear(uint i)` + `if (i >= births.due) return;` | for now `COUNT` threads with that early-out written by the compiler; an indirect dispatch later (README §5, `index`), with no change to the source |
+| `system sizeLevels each t < 512 in groups of 512 { … }`, `system think each g < ROOTS in groups of 1 { … }` | `[Pass(512, groups: 1)]`, `[Pass(1, groups: ROOTS)]` | the workgroup: k threads (a whole number the compiler knows, 1 to 1024; 64 when left out) sharing `groupshared` memory and barriers, written as plain Slang. **Built-but-open (2026-12-05)** |
 | `system plan in Sim once writes births { … }` | `[System(Sim, 1, over: 1)] void plan(uint i)` | a world system, one thread |
 | `system move in Sim each entity e (inout Spark s) { … }` | `[System(Sim)] void move(Entity e, inout Spark s)` | a world system over the rows with a `Spark`, as `BuildWorld` makes it |
 | `system move each row k (inout Dot d) in dots { … }` | `[Each] void move(inout Dot d, uint place)` | a compute node over the list's rows |
@@ -106,7 +108,9 @@ short forms of its fields. Today's unused `ItemInput i` parameter goes.
 naming one undeclared is an error at its line. From these the compiler orders the systems: a writer before every
 reader, and `present` (§4) after the writers of what it shows. Two writers of one thing with nothing ordering them
 is an error; `after` orders them by hand, directly or through the systems between (`paint after gather`, `gather
-after clear` puts `paint` after `clear` too). `after` also orders two systems that share nothing. `graph()` goes.
+after clear` puts `paint` after `clear` too). `after` also orders two systems that share nothing, and puts a reader
+before a writer: `choose after count`, where `count` reads `game` and `choose` writes it, has `count` read the `game`
+the frame had before `choose` (what `play` left, or last frame's). `graph()` goes.
 
 **Groups.** A system without `in` runs in the item's own group, which runs each frame before the item draws.
 `Sim` and the other world groups are declared by `xanadu.world`, not by the compiler. **(user)**: the doc shaders

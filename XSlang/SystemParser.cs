@@ -112,9 +112,17 @@ internal static class SystemParser
         {
             string index = cursor.Name();
             cursor.Expect("<");
-            string count = cursor.Expression("max", "reads", "writes");
-            string? most = cursor.Accept("max") ? cursor.Expression("reads", "writes") : null;
-            return new IndexDomain(index, count, most);
+            string count = cursor.Expression("max", "in", "reads", "writes");
+            string? most = cursor.Accept("max") ? cursor.Expression("in", "reads", "writes") : null;
+            string? group = null;
+            if (cursor.Accept("in"))
+            {
+                cursor.Expect("groups");
+                cursor.Expect("of");
+                group = cursor.Expression("reads", "writes");
+            }
+
+            return new IndexDomain(index, count, most, group);
         }
 
         throw cursor.Error("each takes entity, row, pixel, meshlet or i < n");

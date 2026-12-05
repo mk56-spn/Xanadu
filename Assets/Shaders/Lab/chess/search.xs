@@ -2,18 +2,18 @@
 // searches the position after it with alpha-beta to the game's depth, then captures only until the position is quiet.
 // Shaders can't recurse, so each search keeps its line as a stack of plies in `plies`, their moves in `listed`, and
 // steps it at most `budget` times a frame: a search that takes longer goes on next frame where it stopped, so no
-// dispatch ever runs long. The game deepens it a ply at a time while time is left (game.slang).
+// dispatch ever runs long. The game deepens it a ply at a time while time is left (game.xs).
 //
 // What the searches share: a transposition table every workgroup reads and writes (a position's worth, how deep it was
 // searched and its best move, found again by a Zobrist hash), and a history of quiet moves that cut; each keeps its own
 // killers (two quiet moves a ply that cut). Moves are tried table move first, then captures by most valuable victim and
 // least valuable attacker, then killers, then by history.
 
-static const uint ROOTS = 128;      // root moves searched side by side; more are never searched
-static const uint PLIES = 24;       // deepest a line goes, the captures past the depth included
-static const uint MOST_DEPTH = PLIES - 8;
-static const int INF = 1000000, MATE = 100000, MATE_BOUND = MATE - 256;
-static const uint IDLE = 0, RUNNING = 1, DONE = 2;
+const uint ROOTS = 128;      // root moves searched side by side; more are never searched
+const uint PLIES = 24;       // deepest a line goes, the captures past the depth included
+const uint MOST_DEPTH = PLIES - 8;
+const int INF = 1000000, MATE = 100000, MATE_BOUND = MATE - 256;
+const uint IDLE = 0, RUNNING = 1, DONE = 2;
 
 /// One position on a search's line: its window, the best found, the next of its listed moves to try.
 struct Ply
@@ -47,28 +47,28 @@ struct Search
     uint pad;
 };
 
-[Size(ROOTS * PLIES)] List<Ply> plies;
+list Ply plies[ROOTS * PLIES];
 /// Each ply's listed moves and how promising each looks, then one more run for the game's own listing (`listLegal`).
-[Size((ROOTS * PLIES + 1) * MOST_MOVES)] List<uint> listed;
-[Size((ROOTS * PLIES + 1) * MOST_MOVES)] List<int> scored;
-[Size(ROOTS)] List<Search> searches;
-[Size(ROOTS * PLIES * 2)] List<uint> killers;
+list uint listed[(ROOTS * PLIES + 1) * MOST_MOVES];
+list int scored[(ROOTS * PLIES + 1) * MOST_MOVES];
+list Search searches[ROOTS];
+list uint killers[ROOTS * PLIES * 2];
 /// Quiet moves that cut, by side, from and to, weighted by the depth left.
-[Size(2 * 64 * 64)] List<uint> history;
+list uint history[2 * 64 * 64];
 
 /// Steps each search takes a frame at most: each is a move tried or a value passed up.
-[Default(1500)] uniform uint budget;
+uniform uint budget = 1500;
 
 uint plyAt(uint g, uint ply) { return g * PLIES + ply; }
 uint listAt(uint g, uint ply) { return plyAt(g, ply) * MOST_MOVES; }
 
 // ---- The transposition table ----
 
-static const uint TABLE_SIZE = 1 << 20;
-static const uint EXACT = 1, LOWER = 2, UPPER = 3;
+const uint TABLE_SIZE = 1 << 20;
+const uint EXACT = 1, LOWER = 2, UPPER = 3;
 /// Each entry: its check (the hash's other half, mixed with the rest so a torn write never passes), the best move, the
 /// worth (mates counted from the position), and depth | bound << 8.
-[Size(TABLE_SIZE)] List<uint4> table;
+list uint4 table[TABLE_SIZE];
 
 uint mixed(uint v)
 {
@@ -248,8 +248,7 @@ int exhausted(Ply f, uint ply)
     return inCheck(f.pos) ? -(MATE - int(ply + 1)) : 0;
 }
 
-[Pass(1, groups: ROOTS)]
-void think(uint g)
+system think after play each g < ROOTS in groups of 1 reads game writes history, killers, legal, listed, plies, scored, searches, table
 {
     if (game.phase != THINKING || g >= game.roots)
         return;

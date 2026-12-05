@@ -1,4 +1,4 @@
-// BUILD: four ways to size the shader IDE's tree (tree.slang) bottom up, each one workgroup in groupshared memory, each
+// BUILD: four ways to size the shader IDE's tree (tree.xs) bottom up, each one workgroup in groupshared memory, each
 // its own pass so the GPU times show what each costs. Every container that fits a side takes the sum of its children
 // along its stack (plus gaps) and the widest across, plus its padding; whole pixels, so every way gets the same answer.
 //
@@ -14,26 +14,25 @@
 // way sized differently from sizeLevels; the bars in the preview are red for any.
 import xanadu;
 
-static const uint MostNodes = 256;
-static const uint Reps = 32;
-static const uint SmallKids = 8;
-static const int Never = -(1 << 28);
+const uint MostNodes = 256;
+const uint Reps = 32;
+const uint SmallKids = 8;
+const int Never = -(1 << 28);
 
-[Size(MostNodes)] List<uint> nodeBits;
-[Size(MostNodes)] List<uint2> nodePadGap;
-[Size(MostNodes)] List<uint2> nodeFixed;
-[Size(MostNodes)] List<uint> nodeParent;
-[Size(MostNodes)] List<uint> nodeDepth;
-[Size(MostNodes)] List<uint2> nodeKids;       // where its children start in kidOrder, how many
-[Size(MostNodes)] List<uint> kidOrder;
-[Size(MostNodes)] List<uint> levelParents;    // the nodes with children, by depth
-[Size(32)] List<uint> levelStarts;            // where each depth's begin in levelParents; [31] the deepest depth
-[Size(4 * MostNodes)] List<uint2> sizes;      // each way's sizes, a block of MostNodes each
-[Size(8)] List<uint> results;                 // [1..3] nodes sized differently from sizeLevels; [4] rounds sizeJumping took
+list uint nodeBits[MostNodes];
+list uint2 nodePadGap[MostNodes];
+list uint2 nodeFixed[MostNodes];
+list uint nodeParent[MostNodes];
+list uint nodeDepth[MostNodes];
+list uint2 nodeKids[MostNodes];       // where its children start in kidOrder, how many
+list uint kidOrder[MostNodes];
+list uint levelParents[MostNodes];    // the nodes with children, by depth
+list uint levelStarts[32];            // where each depth's begin in levelParents; [31] the deepest depth
+list uint2 sizes[4 * MostNodes];      // each way's sizes, a block of MostNodes each
+list uint results[8];                 // [1..3] nodes sized differently from sizeLevels; [4] rounds sizeJumping took
 
 /// From one thread: the tree as the host would send it (parents first, so a node's depth follows its parent's).
-[Pass(1, groups: 1)]
-void prep(uint i)
+system prep each i < 1 in groups of 1 writes kidOrder, levelParents, levelStarts, nodeBits, nodeDepth, nodeFixed, nodeKids, nodePadGap, nodeParent, results
 {
     uint deepest = 0;
     for (uint v = 0; v < NODES; v++)
@@ -147,8 +146,7 @@ void keep(uint t, uint way)
 
 // ---- 0: by the host's levels, a warp a parent.
 
-[Pass(512, groups: 1)]
-void sizeLevels(uint t)
+system sizeLevels after prep each t < 512 in groups of 512 reads kidOrder, levelParents, levelStarts, nodeBits, nodeDepth, nodeFixed, nodeKids, nodePadGap, nodeParent writes sizes
 {
     loadTree(t);
     uint lane = WaveGetLaneIndex(), waveSize = WaveGetLaneCount();
@@ -217,8 +215,7 @@ void startsFromCounts(uint t)
     GroupMemoryBarrierWithGroupSync();
 }
 
-[Pass(512, groups: 1)]
-void sizeByDepth(uint t)
+system sizeByDepth after sizeLevels each t < 512 in groups of 512 reads kidOrder, levelParents, levelStarts, nodeBits, nodeDepth, nodeFixed, nodeKids, nodePadGap, nodeParent writes sizes
 {
     loadTree(t);
     uint deepest = gLevelStarts[31];
@@ -298,8 +295,7 @@ int4 compose(int4 outer, int4 inner)
                 max(outer.z, inner.z + outer.w), max(inner.w + outer.w, Never));
 }
 
-[Pass(512, groups: 1)]
-void sizeJumping(uint t)
+system sizeJumping after sizeByDepth each t < 512 in groups of 512 reads kidOrder, levelParents, levelStarts, nodeBits, nodeDepth, nodeFixed, nodeKids, nodePadGap, nodeParent writes results, sizes
 {
     loadTree(t);
     uint rounds = 0;
@@ -411,8 +407,7 @@ void sizeJumping(uint t)
 
 // ---- 3: radix by (depth, small or big parent): small parents a thread each, big ones a warp each.
 
-[Pass(512, groups: 1)]
-void sizeByKids(uint t)
+system sizeByKids after sizeJumping each t < 512 in groups of 512 reads kidOrder, levelParents, levelStarts, nodeBits, nodeDepth, nodeFixed, nodeKids, nodePadGap, nodeParent writes sizes
 {
     loadTree(t);
     uint lane = WaveGetLaneIndex(), waveSize = WaveGetLaneCount();
@@ -478,22 +473,11 @@ void sizeByKids(uint t)
 }
 
 /// The nodes each way sized differently from sizeLevels.
-[Pass(over: NODES)]
-void check(uint v)
+system check after sizeByKids each v < NODES reads sizes writes results
 {
     for (uint way = 1; way < 4; way++)
     {
         if (any(sizes[way * MostNodes + v] != sizes[v]))
             InterlockedAdd(results[way], 1);
     }
-}
-
-void graph()
-{
-    prep();
-    sizeLevels();
-    sizeByDepth();
-    sizeJumping();
-    sizeByKids();
-    check();
 }

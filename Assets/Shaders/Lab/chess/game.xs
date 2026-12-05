@@ -2,9 +2,9 @@
 // worked out here) or a perft request, `think` steps the AI's searches (`count` a perft's) and `choose` deepens them
 // a ply at a time while time is left, then plays the best root move of the deepest search it finished. The host reads `game` and `legal` back a few frames late to show the board; it sends only values.
 
-static const uint PLAYER = 0, THINKING = 1, OVER = 2;
+const uint PLAYER = 0, THINKING = 1, OVER = 2;
 /// How a finished game ended.
-static const uint WHITE_WON = 1, BLACK_WON = 2, STALEMATE = 3;
+const uint WHITE_WON = 1, BLACK_WON = 2, STALEMATE = 3;
 
 struct Game
 {
@@ -28,22 +28,22 @@ struct Game
     float began;        // when the turn's thinking started, s
 };
 
-[Reported] Stored<Game> game;
+outbox Game game;
 /// How many, then each move the side to move may make: the player's while it is the player's turn.
-[Reported] [Size(MOST_MOVES + 1)] List<uint> legal;
+outbox uint legal[MOST_MOVES + 1];
 
 /// A new game whenever this changes, the AI playing `aiPlays` (0 white, 1 black).
-[Default(1)] uniform uint newGame;
-[Default(1)] uniform uint aiPlays;
+uniform uint newGame = 1;
+uniform uint aiPlays = 1;
 /// The player's move, from | to << 6 | the kind a pawn becomes << 12 (none: a queen), taken when `moveCount` goes up.
-[Default(0)] uniform uint move;
-[Default(0)] uniform uint moveCount;
+uniform uint move = 0;
+uniform uint moveCount = 0;
 /// Plies perft counts.
-[Default(4)] uniform uint depth;
+uniform uint depth = 4;
 /// Seconds the AI thinks a move: it starts no new depth past half of it, and stops a depth that runs past all of it.
-[Default(0.5)] uniform float thinkTime;
+uniform float thinkTime = 0.5;
 
-static const uint GAME_LIST = ROOTS * PLIES * MOST_MOVES;
+const uint GAME_LIST = ROOTS * PLIES * MOST_MOVES;
 
 /// Lists the legal moves of the side to move into `legal`; how many.
 uint listLegal(Pos p)
@@ -119,8 +119,7 @@ void deepen(uint deep)
         searches[k] = idleSearch(searches[k].move);
 }
 
-[Pass(1, over: 1)]
-void play(uint i)
+system play each i < 1 in groups of 1 writes game, history, legal, listed, searches
 {
     if (game.started != newGame)
     {
@@ -172,8 +171,7 @@ void playBest()
     turn();
 }
 
-[Pass(1, over: 1)]
-void choose(uint i)
+system choose after count each i < 1 in groups of 1 writes game, history, legal, listed, searches
 {
     if (game.phase != THINKING && game.phase != PERFT)
         return;
@@ -220,12 +218,4 @@ void choose(uint i)
         playBest();
     else
         deepen(game.depth + 1);
-}
-
-void build()
-{
-    play();
-    think();
-    count();
-    choose();
 }

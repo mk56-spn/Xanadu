@@ -2,8 +2,8 @@
 // picked and where its piece may go, and a king in check. The pieces are the host's text over it.
 
 /// The square the player picked (64 for none), and whether the board shows black at the bottom.
-[Default(64)] uniform uint selected;
-[Default(0)] uniform uint flipped;
+uniform uint selected = 64;
+uniform uint flipped = 0;
 
 float4 shade(ItemInput i)
 {

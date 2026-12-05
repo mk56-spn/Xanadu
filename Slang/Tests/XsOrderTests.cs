@@ -47,6 +47,11 @@ public sealed class XsOrderTests
         Assert.That(Order(Counting.Replace("AFTER_TALLY", "after reset").Replace("AFTER_RESET", "")), Is.EqualTo(new[] { "reset", "tally", "fill" }));
 
     [Test]
+    public void AReaderPutBeforeAWriterReadsWhatItWillChange() =>
+        Assert.That(Order(Counting.Replace("AFTER_TALLY", "after reset").Replace("AFTER_RESET", "after fill").Replace("system fill after tally each", "system fill each")),
+            Is.EqualTo(new[] { "fill", "reset", "tally" }));
+
+    [Test]
     public void TwoWritersWithNothingBetweenThemAreRefused() =>
         Assert.That(() => Order(Counting.Replace("AFTER_TALLY", "").Replace("AFTER_RESET", "")),
             Throws.InvalidOperationException.With.Message.Contains("say which goes first with after"));

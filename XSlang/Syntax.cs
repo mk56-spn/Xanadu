@@ -46,9 +46,10 @@ public sealed record InboxItem(Span At, int Line, string Type, string Name, stri
 
 /// <summary>
 /// <c>outbox T name[n];</c>: rows the GPU writes for the host, which reads them back each frame, a few frames late
-/// (README §6).
+/// (README §6). <c>outbox T name;</c> is one row, read and written by its plain name like a resource.
 /// </summary>
-public sealed record OutboxItem(Span At, int Line, string Type, string Name, string Size) : Declaration(At, Line, Type, Name);
+/// <param name="Size">The rows; null for one row by its plain name.</param>
+public sealed record OutboxItem(Span At, int Line, string Type, string Name, string? Size) : Declaration(At, Line, Type, Name);
 
 /// <summary>How long an image's pixels last.</summary>
 public enum ImageLife
@@ -115,7 +116,7 @@ public sealed record OnceDomain : Domain;
 
 /// <summary><c>each i &lt; count [max most]</c>: a thread per number below <see cref="Count"/>.</summary>
 /// <param name="Most">The bound when <see cref="Count"/> is read on the GPU; null when the count is the bound.</param>
-public sealed record IndexDomain(string Index, string Count, string? Most) : Domain;
+public sealed record IndexDomain(string Index, string Count, string? Most, string? Group = null) : Domain;
 
 /// <summary><c>each entity e (columns) with … without … [in query]</c>.</summary>
 public sealed record EntityDomain(string Entity, IReadOnlyList<Column> Columns, IReadOnlyList<string> With, IReadOnlyList<string> Without, string? Query) : Domain;
