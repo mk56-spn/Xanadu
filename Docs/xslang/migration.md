@@ -531,6 +531,10 @@ the waves of §5 over `Assets/Shaders`.
       (`groupshared`, `group.thread` in a pixel system, as plain Slang) uses it. Pixel-identical.
 - [x] 5.6 `outbox T name[n];`, the `[Reported]` list. `FrameRanges` keeps an XSlang stack's ranges in one, rolled by a
       `once` system (the IDE's VALUE and COST maps on `.xs` stacks with systems; the sweep in `PixelMapsTests`).
+- [x] `Editor/data_plot`, `Editor/perf_lanes`: inboxes read by a pixel system. Pixel-identical.
+- [x] Reserved names (grammar.md §2): `print`/`check` keep their ring and checks in outboxes cleared by a reserved
+      `once` system, run first, as the ranges are; bodies use them unnamed. The UB sweep (`UndefinedChecksTests`)
+      passes on the `.xs` stacks again.
 - [ ] Waiting on a decision: stacks that declare a library block (`Meshes`, `Pool`, `Field`, `Gathered`, …): how a
       block is declared in XSlang (phase 8 rewrites them as library components; until then, a declaration for an
       old-syntax block?). `Learn/tour_mesh*`, `beat_tunnel`, `ocean`, `planet`, `fold_on_beat`, `Lab/meshes`, …

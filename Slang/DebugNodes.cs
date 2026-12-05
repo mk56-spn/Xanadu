@@ -79,8 +79,19 @@ public static partial class DebugNodes
         if (!on)
             return lowered.ToString();
 
-        // The clear goes in after graph()'s brace, on its line, so no line moves; without a graph, it gets one.
         string text = lowered.ToString();
+        // An XSlang stack says it in XSlang: two outboxes and a system that clears them, run first (Checks.Reserved).
+        if (XsStack.Holds(text))
+            return text + $$"""
+
+                #line 1 "debug (generated).xs"
+                outbox uint {{Ring}}[{{Head + Most * Stride}}];
+                outbox uint {{Checks}}[{{calls.Count * Stride}}];
+                system {{ClearPass}} once writes {{Ring}}, {{Checks}}
+                {{{Clear(calls.Count)}}}
+                """;
+
+        // The clear goes in after graph()'s brace, on its line, so no line moves; without a graph, it gets one.
         Match entry = Entry().Match(BuildText.Blank(text));
         int brace = entry.Success ? BuildText.Blank(text).IndexOf('{', entry.Index + entry.Length) : -1;
         string graph = brace < 0 ? $"void graph() {{ {ClearPass}(); }}\n" : "";
@@ -93,14 +104,18 @@ public static partial class DebugNodes
             [Reported] [Size({{calls.Count * Stride}})] List<uint> {{Checks}};
             [Pass(1, over: 1)]
             void {{ClearPass}}(uint i)
-            {
-                {{Ring}}[0] = 0u;
-                for (uint k = 0; k < {{calls.Count}}u; k++)
-                    {{Checks}}[k * {{Stride}}u] = 0u;
-            }
+            {{{Clear(calls.Count)}}}
 
             """ + graph;
     }
+
+    /// <summary>The clear's body: no prints yet this frame, and no check failed.</summary>
+    private static string Clear(int sites) => $$"""
+
+            {{Ring}}[0] = 0u;
+            for (uint k = 0; k < {{sites}}u; k++)
+                {{Checks}}[k * {{Stride}}u] = 0u;
+        """;
 
     /// <summary>
     /// The frame's prints read from the ring's reported bytes, each as its site and its words with the values filled

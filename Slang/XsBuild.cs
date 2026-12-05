@@ -177,7 +177,8 @@ internal sealed class XsBuild(XsProgram program, string owner)
     /// </summary>
     private List<SystemItem> Ordered()
     {
-        SystemItem[] systems = [.. _systems.Select(entry => entry.System)];
+        // The compiler's own systems (Checks.Reserved) first: they clear and roll what the frame's systems add to.
+        SystemItem[] systems = [.. _systems.Select(entry => entry.System).OrderBy(system => !Checks.IsReserved(system.Name))];
         IEnumerable<string> Writes(SystemItem system) => (system.Own is { } own ? system.Writes.Append(own) : system.Writes).Concat(XsWorld.Columns(system).Writes);
         IEnumerable<string> Reads(SystemItem system) => (system.Drawn is { } drawn ? system.Reads.Append(drawn) : system.Reads).Concat(XsWorld.Columns(system).Reads);
         List<SystemItem> ordered = [];

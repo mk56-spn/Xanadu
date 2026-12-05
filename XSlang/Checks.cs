@@ -7,6 +7,14 @@ namespace XSlang;
 /// </summary>
 public static class Checks
 {
+    /// <summary>
+    /// What the compiler's own names start with: the declarations and systems its tools add (the IDE's prints, checks
+    /// and maps). A body may use a reserved declaration without naming it, and reserved systems run first in the frame.
+    /// </summary>
+    public const string Reserved = "xanadu";
+
+    public static bool IsReserved(string name) => name.StartsWith(Reserved, System.StringComparison.Ordinal);
+
     public static void Run(XsProgram program)
     {
         Dictionary<string, Declaration> declared = [];
@@ -84,7 +92,7 @@ public static class Checks
             reached.UnionWith(Lexer.Read(counted.Count + " " + counted.Most, label).Where(token => token.IsWord).Select(token => token.Text));
         foreach (string name in reached)
         {
-            if (declared.ContainsKey(name) && !allowed.Contains(name))
+            if (declared.ContainsKey(name) && !allowed.Contains(name) && !IsReserved(name))
                 throw new XsError(label, system.Line,
                     $"{system.Name} uses {name} without saying so: add reads {name} (or writes {name}) to its header");
         }

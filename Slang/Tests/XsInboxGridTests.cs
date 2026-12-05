@@ -109,4 +109,15 @@ public sealed class XsInboxGridTests
         Assert.That(plan.Buffers.Single(buffer => buffer.Name == FrameRanges.List).Reported);
         Assert.That(plan.Passes.Select(pass => pass.Name), Does.Contain("xanaduRangesRoll"));
     }
+
+    [Test]
+    public void APrintInASystemClearsItsRingFirst()
+    {
+        string printed = Sea.Replace("import xanadu;", "import xanadu;\nimport debug;")
+            .Replace("px.value = float4(1);", "px.value = float4(1); print(\"x {}\", px.centred.x);");
+        StackBuild plan = SlangShaders.CompileEffectBody("xs", DebugNodes.Ask(ShaderStack.Compose("xs", [new StackFile("graph.xs", printed)]))).Build!.Shape;
+        Assert.That(plan.Buffers.Single(buffer => buffer.Name == DebugNodes.Ring).Reported);
+        BuildStep first = plan.Schedule.First();
+        Assert.That(plan.Passes[((BuildCall)first).Pass].Name, Is.EqualTo("xanaduPrintsClear"));
+    }
 }

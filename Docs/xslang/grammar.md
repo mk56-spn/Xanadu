@@ -54,6 +54,10 @@ uniform     = { attribute } "uniform" type name [ "=" expr ] ";" ;
 | `query living = entity with Spark max COUNT;` | `[Size(COUNT)] Query<Spark> living;` | the world's query list, refreshed at the end of `Sim` |
 | `uniform float2 size = float2(3, 4);` | `[Default(3, 4)] uniform float2 size;` | a value the material sets, starting there: Slang's reflected `[Default]`, numbers from a constructor, a name (`colours.gold`) as written; other attributes (`[Options]`, `[Fit]`, `[Colour]`) stay before it as written |
 
+**Reserved names.** Names starting `xanadu` are the compiler's own: what its tools add to a stack (the IDE's
+`print`/`check` ring, the VALUE and COST maps' ranges) are outboxes and `once` systems named so. A body may use a
+reserved declaration without `reads` or `writes`, and reserved systems run first in the frame (`XSlang/Checks.cs`).
+
 Inside bodies, `list`, `image` and `resource` names are used as they are today: `parts[k]`, `filtered(far, …)`,
 `marble.at`. A `resource` reads as its row, not as a handle.
 
