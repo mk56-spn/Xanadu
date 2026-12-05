@@ -133,14 +133,19 @@ public static class Parser
         string type = cursor.Type();
         string name = cursor.Name();
         string? size = null;
+        bool hostSized = false;
         if (cursor.Accept("["))
         {
-            size = cursor.Expression();
-            cursor.Expect("]");
+            hostSized = cursor.Accept("]");
+            if (!hostSized)
+            {
+                size = cursor.Expression();
+                cursor.Expect("]");
+            }
         }
 
         cursor.Expect(";");
-        return new OutboxItem(Through(cursor, first), first.Line, type, name, size);
+        return new OutboxItem(Through(cursor, first), first.Line, type, name, size, hostSized);
     }
 
     private static ImageItem Image(Cursor cursor, Token first)

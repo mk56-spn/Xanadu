@@ -11,11 +11,11 @@ struct Pickable
     uint4 what;    // its lane + 1 (0 fixed), its group's rank (first in the list first), SPAN | SELECTABLE, spare
 };
 
-static const uint SPAN = 1, SELECTABLE = 2;
-static const uint NONE = 0xFFFFFFFF;
+const uint SPAN = 1, SELECTABLE = 2;
+const uint NONE = 0xFFFFFFFF;
 
-[Host] List<Pickable> pickables;
-[Default(0)] uniform int pickableCount;
+inbox Pickable pickables;
+uniform int pickableCount = 0;
 
 /// The pointer, and where the panel's parts are (min x, y, max x, y; empty for a part it hasn't).
 uniform float2 pointer;
@@ -26,20 +26,20 @@ uniform float4 rowBar;
 uniform float4 body;
 uniform float4 labels;
 /// The rows: how tall one is, the first shown, how many fit, how many there are.
-[Default(1, 0, 0, 0)] uniform float4 rows;
+uniform float4 rows = float4(1, 0, 0, 0);
 /// The box being dragged, in content space (as if nothing were scrolled); empty when none.
 uniform float4 box;
 /// Which of the host's sends this is, so it knows which items the answer names.
-[Default(0)] uniform int stamp;
+uniform int stamp = 0;
 
 /// Read back (UI/Systems/Timeline/TimelinePicks.cs): the bands the pointer is in (bits: panel 1, scrub band 2, time
 /// bar 4, row bar 8, body 16), the lane under it or NONE, and the fixed and lane winners' keys; their items and parts;
 /// the box's far corner and the stamp; the pointer and the box's near corner.
-[Reported] [Size(4)] List<uint4> picked;
+outbox uint4 picked[4];
 /// How many items the box touches, then them.
-[Reported] List<uint> covered;
+outbox uint covered[];
 
-static const uint PANEL = 1, SCRUB = 2, TIME_BAR = 4, ROW_BAR = 8, BODY = 16;
+const uint PANEL = 1, SCRUB = 2, TIME_BAR = 4, ROW_BAR = 8, BODY = 16;
 
 bool inRect(float2 p, float4 r) { return p.x >= r.x && p.y >= r.y && p.x < r.z && p.y < r.w; }
 
@@ -81,8 +81,7 @@ uint distanceTo(Pickable it)
 }
 
 /// Each row of `picked` before the bids: the bands and lane, no winners yet, and what was asked about.
-[Pass(over: 4)]
-void clearPick(uint i)
+system clearPick each i < 4 writes picked, covered
 {
     uint bands = (inRect(pointer, panel) ? PANEL : 0) | (inRect(pointer, scrubBand) ? SCRUB : 0) |
         (inRect(pointer, timeBar) ? TIME_BAR : 0) | (inRect(pointer, rowBar) ? ROW_BAR : 0) | (inRect(pointer, body) ? BODY : 0);
@@ -99,8 +98,7 @@ void clearPick(uint i)
 }
 
 /// Each item in play bids its group's rank, then how near it is: the lowest wins its slot.
-[Pass(over: pickableCount)]
-void bid(uint i)
+system bid after clearPick each i < pickableCount reads pickables writes picked
 {
     Pickable it = pickables[i];
     uint slot, d = distanceTo(it);
@@ -110,8 +108,7 @@ void bid(uint i)
 }
 
 /// Among the items whose bid won, a span's first and a marker's last take it.
-[Pass(over: pickableCount)]
-void name(uint i)
+system name after bid each i < pickableCount reads pickables writes picked
 {
     Pickable it = pickables[i];
     uint slot, d = distanceTo(it);
@@ -121,8 +118,7 @@ void name(uint i)
 }
 
 /// Each winner's item, and the part of a span it took: 0 its body, 1 its start, 2 its end (TimelineGrab.Span).
-[Pass(over: 2)]
-void part(uint slot)
+system part after name each slot < 2 reads pickables writes picked
 {
     uint tie = picked[1][slot];
     if (tie == NONE)
@@ -143,8 +139,7 @@ void part(uint slot)
 
 /// Every selectable item in the window whose marker the box touches: a lane item's sits in the middle of its row,
 /// a fixed one's in the middle of its area, both as if nothing were scrolled (TimelineInputSystem.Covered).
-[Pass(over: pickableCount)]
-void cover(uint i)
+system cover after clearPick each i < pickableCount reads pickables writes covered
 {
     Pickable it = pickables[i];
     if (box.z <= box.x || (it.what.z & SELECTABLE) == 0 || !shows(it.time.x))
@@ -167,14 +162,4 @@ void cover(uint i)
     uint at;
     InterlockedAdd(covered[0], 1, at);
     covered[1 + at] = i;
-}
-
-void graph()
-{
-    clearPick();
-    bid();
-    name();
-    part();
-    cover();
-    marked(frame);
 }

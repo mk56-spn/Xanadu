@@ -274,6 +274,8 @@ internal sealed class XsBuild(XsProgram program, string owner)
     {
         if (declared is ResourceItem resource)
             return new BuildBuffer(declared.Name, declared.Type, 1, false, start, end, Shared: resource.Shared, Stored: true);
+        if (declared is OutboxItem { HostSized: true })
+            return new BuildBuffer(declared.Name, declared.Type, 0, false, start, end, Reported: true);
         if (declared is OutboxItem { Size: null })
             return new BuildBuffer(declared.Name, declared.Type, 1, false, start, end, Stored: true, Reported: true);
         if (declared is InboxItem { Size: null })

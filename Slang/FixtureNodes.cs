@@ -34,7 +34,7 @@ public static partial class FixtureNodes
     public static List<StackFixture> Of(string source)
     {
         string code = BuildText.Blank(source);
-        return [.. Declared(code).Select(fixture => new StackFixture(fixture.Name, fixture.Sizes))];
+        return [.. Declared(code).Select(fixture => new StackFixture(fixture.Name, fixture.Sizes)), .. XsFixtures.Of(source)];
     }
 
     /// <summary>The source with the asked fixture in place of the host, or with every fixture file blanked.</summary>

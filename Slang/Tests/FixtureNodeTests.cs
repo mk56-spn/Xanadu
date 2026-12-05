@@ -11,42 +11,6 @@ public sealed class FixtureNodeTests
     [OneTimeSetUp]
     public void UseTheLibrary() => ShippedLibrary.UseForCompiling();
 
-    private static string Timeline()
-    {
-        string folder = Path.Combine(Path.GetDirectoryName(ShippedLibrary.Path)!, "Engine/timeline");
-        return ShaderStack.Compose("Engine/timeline", ShaderStack.Read(folder));
-    }
-
-    [Test]
-    public void TheTimelineDeclaresItsFixture()
-    {
-        StackFixture fixture = FixtureNodes.Of(Timeline()).Single();
-        Assert.That(fixture.Name, Is.EqualTo("forty"));
-        Assert.That(fixture.Sizes.Select(s => s.List), Is.EqualTo(new[] { "marks", "curves", "points", "pickables" }));
-    }
-
-    [Test]
-    public void UnaskedTheFixtureIsNeverCompiled()
-    {
-        CompiledShader compiled = SlangShaders.CompileEffectBody("timeline", Timeline());
-        StackBuild build = compiled.Build!.Shape;
-        Assert.That(build.Passes.Select(p => p.Name), Has.None.EqualTo("layMarks"));
-        Assert.That(build.Buffers.Single(b => b.Name == "marks").Host, Is.True);
-    }
-
-    [Test]
-    public void AskedTheFixtureStandsInForTheHost()
-    {
-        CompiledShader compiled = SlangShaders.CompileEffectBody("timeline", FixtureNodes.Ask(Timeline(), "forty"));
-        StackBuild build = compiled.Build!.Shape;
-        BuildBuffer marks = build.Buffers.Single(b => b.Name == "marks");
-        Assert.That((marks.Host, marks.Cached, marks.Count), Is.EqualTo((false, true, 40L)));
-        Assert.That(build.Buffers.Single(b => b.Name == "curves").Count, Is.EqualTo(4 * 49));
-        Assert.That(build.Passes.Select(p => p.Name), Does.Contain("layMarks").And.Contain("layPickables"));
-        Assert.That(compiled.Params.Single(p => p.Name == "markCount").Default.X, Is.EqualTo(40));
-        Assert.That(compiled.Params.Single(p => p.Name == "axis").Default.Y, Is.EqualTo(4000));
-    }
-
     private const string Hosted = """
         import xanadu;
         [Host] List<float> given;
@@ -95,8 +59,8 @@ public sealed class FixtureNodeTests
     [Test]
     public void LinesStayPut()
     {
-        string source = FixtureNodes.Ask(Timeline(), "forty");
+        string source = FixtureNodes.Ask(HostedStack(Fixture), "eight");
         Assert.That(FixtureNodes.Lower(source).Count(c => c == '\n'), Is.EqualTo(source.Count(c => c == '\n')));
-        Assert.That(FixtureNodes.Lower(Timeline()).Count(c => c == '\n'), Is.EqualTo(Timeline().Count(c => c == '\n')));
+        Assert.That(FixtureNodes.Lower(HostedStack(Fixture)).Count(c => c == '\n'), Is.EqualTo(HostedStack(Fixture).Count(c => c == '\n')));
     }
 }

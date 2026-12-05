@@ -102,6 +102,15 @@ public sealed class XsInboxGridTests
     }
 
     [Test]
+    public void AnOutboxWithEmptyBracketsIsSizedByTheHost()
+    {
+        string told = Sea.Replace("image float depth;", "image float depth;\noutbox uint seen[];")
+            .Replace("writes depth", "writes depth, seen").Replace("px.value = float4(1);", "px.value = float4(1); seen[0] = 1;");
+        BuildBuffer seen = Compile(told).Build!.Shape.Buffers.Single(buffer => buffer.Name == "seen");
+        Assert.That((seen.Reported, seen.HostSized, seen.Stored), Is.EqualTo((true, true, false)));
+    }
+
+    [Test]
     public void AnXSlangStackKeepsItsRangesInAnOutbox()
     {
         string ranged = Sea.Replace("px.value = float4(1);", "px.value = float4(1); xanaduRangeAdd(0, px.centred.x);");

@@ -76,7 +76,7 @@ public static partial class XsStack
     private static string Owner(string label) => label.LastIndexOf('/') is var slash and > 0 ? label[..slash] : label;
 
     /// <summary>The XSlang sections: from just past each <c>#line 1 "….xs"</c> mark to the next mark or the end.</summary>
-    private static List<(int Start, int End, string Label)> Sections(string body)
+    internal static List<(int Start, int End, string Label)> Sections(string body)
     {
         MatchCollection marks = LineMark().Matches(body);
         List<(int, int, string)> sections = [];

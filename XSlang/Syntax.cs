@@ -49,10 +49,11 @@ public sealed record InboxItem(Span At, int Line, string Type, string Name, stri
 
 /// <summary>
 /// <c>outbox T name[n];</c>: rows the GPU writes for the host, which reads them back each frame, a few frames late
-/// (README §6). <c>outbox T name;</c> is one row, read and written by its plain name like a resource.
+/// (README §6). <c>outbox T name;</c> is one row, read and written by its plain name like a resource; <c>outbox T name[];</c>
+/// is <paramref name="HostSized"/>: the host sets how many rows it has.
 /// </summary>
 /// <param name="Size">The rows; null for one row by its plain name.</param>
-public sealed record OutboxItem(Span At, int Line, string Type, string Name, string? Size) : Declaration(At, Line, Type, Name);
+public sealed record OutboxItem(Span At, int Line, string Type, string Name, string? Size, bool HostSized = false) : Declaration(At, Line, Type, Name);
 
 /// <summary>How long an image's pixels last.</summary>
 public enum ImageLife

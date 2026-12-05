@@ -617,6 +617,9 @@ are the history of what each construct was first built for; the constructs stay.
 - [x] Phase 7.2: `Engine/particles` (the canvas's particle fields): the ring of particles a `list … host` the GPU
       steps, the effects and mesh corners unsized inboxes, `live` a `Gathered` block, the quad and mesh draws picked
       with `when meshTris …`, both `ordered`. The Labs PARTICLES tab matches by eye (random bursts).
+- [x] Phase 7.3, timeline: `Engine/timeline` ported. Decided with it (user, 2026-12-05): `outbox T name[];` (the host
+      sizes it) and `fixture name { values; sizes; systems }` (grammar.md §2). The IDE's fixture preview compares
+      exactly; the editor's timeline exactly; the animator's by eye (it plays).
 - [ ] Waiting on more than one construct: `Lab/gpu_graph_demo` (a depth-only image, `Image3D`, `sampleScreen`, a draw
       over the presented frame). Waiting on block declarations (`Meshes`): `Learn/planet`, `beat_tunnel`,
       `fold_on_beat`, `ocean`, `tour_mesh*`, `Misc/ghost_trail` (also `[History]`), `Lab/scene_room`,

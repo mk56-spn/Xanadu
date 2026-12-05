@@ -25,7 +25,7 @@ Slang with `#line`s back to the `.xs` file. `static const` may be written `const
 ## 2. Declarations: what exists
 
 ```ebnf
-declaration = list | image | resource | inbox | outbox | block | component | tag | query | uniform ;
+declaration = list | image | resource | inbox | outbox | block | component | tag | query | uniform | fixture ;
 
 list        = "list" type name "[" expr "]" { list-mod } ";" ;
 list-mod    = "kept" | "shared" ;
@@ -33,7 +33,8 @@ image       = "image" type name [ "[" expr "," expr "]" ] { image-mod } ";" ;
 image-mod   = "cached" | "kept" | "shared" | "view" | "precise" | "compact" | "scale" expr | "clear" expr | "previous" name ;
 resource    = "resource" type name [ "shared" ] ";" ;
 inbox       = "inbox" type name [ "[" expr "]" ] ";" ;
-outbox      = "outbox" type name [ "[" expr "]" ] ";" ;
+outbox      = "outbox" type name [ "[" [ expr ] "]" ] ";" ;
+fixture     = "fixture" name "{" { name "=" expr ";" | name "[" expr "]" ";" | system } "}" ;
 component   = "component" name "{" { field | method } "}" ;
 tag         = "tag" name ";" ;
 block       = "block" type name [ "[" expr { "," expr } "]" ] { "cached" | "shared" } ";" ;
@@ -56,6 +57,7 @@ uniform     = { attribute } "uniform" type name [ "=" expr ] ";" ;
 | `image float4 mirrored view;` | `[View] Image<float4> mirrored;` | the canvas drawn again before the stack runs, from the subtree the material names |
 | `inbox Shown looks[LOOKS];` | `[Host] [Size(LOOKS)] List<Shown> looks;` | rows the CPU hands in each frame; without `[n]` the host sizes it. Systems `reads` it; one that `writes` it is refused |
 | `outbox uint seen[4];` | `[Reported] [Size(4)] List<uint> seen;` | rows the GPU writes and the host reads back each frame, a few frames late. The IDE's VALUE and COST maps keep their ranges in one (`xanaduRanges`) |
+| `outbox uint covered[];` | `[Reported] List<uint> covered;` | rows the GPU writes, as many as the host says each frame. **Decided (user, 2026-12-05)** |
 | `outbox Game game;` | `[Reported] Stored<Game> game;` | one row, kept, read and written by its plain name like a resource, and read back by the host |
 | `block Meshes pool[PAGES] cached;`, `block Gathered<Entity> living[CAP];` | `[Cached] [Size(PAGES)] Meshes pool;` | storage a library makes: its type gives its lists and methods (`pool.grid`, `pool.pulled`), the declaration its sizes (the type's own, in order) and life. **Decided (user, 2026-12-05)** |
 | `list Particle particles[CAP] host;`, `list float4 points[N] cached;` | `[Host] [Size(CAP)] List<Particle> particles;`, `[Cached] …` | a list the host writes rows into too, as the systems do (an inbox stays the GPU's to read only); a list written once and again only when what its writers read changes. **host decided (user, 2026-12-05)** |
@@ -64,6 +66,22 @@ uniform     = { attribute } "uniform" type name [ "=" expr ] ";" ;
 | `tag Dead;` | `[Tag] struct Dead {};` | a world tag bit (no doc shader needs one yet) |
 | `query living = entity with Spark max COUNT;` | `[Size(COUNT)] Query<Spark> living;` | the world's query list, refreshed at the end of `Sim` |
 | `uniform float2 size = float2(3, 4);` | `[Default(3, 4)] uniform float2 size;` | a value the material sets, starting there: Slang's reflected `[Default]`, numbers from a constructor, a name (`colours.gold`) as written; other attributes (`[Options]`, `[Fit]`, `[Colour]`) stay before it as written |
+
+**Fixtures (decided, user, 2026-12-05).** A hosted stack's stand-in for its host, run only in the shader IDE:
+
+```
+fixture forty
+{
+    markCount = 40;              // a uniform's starting value
+    marks[40];                   // the size of a list the host fills or sizes
+    system layMarks each i < 40 writes marks { … }
+}
+```
+
+Asked (the IDE's FIXTURE button), its systems are ordinary ones, its values the uniforms' `= v`, each inbox or
+`list … host` it sizes a `cached` list that size, each `outbox T name[]` it sizes that size, and any other
+`list … host` a cached one. Unasked, the block is gone: the game never compiles it (`Slang/XsFixtures.cs`). A draw's
+copies and screen (`ordered.copies = 9;`, the canvas's) are not built yet.
 
 **Reserved names.** Names starting `xanadu` are the compiler's own: what its tools add to a stack (the IDE's
 `print`/`check` ring, the VALUE and COST maps' ranges) are outboxes and `once` systems named so. A body may use a

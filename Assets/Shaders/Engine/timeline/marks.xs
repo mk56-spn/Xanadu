@@ -1,6 +1,6 @@
 // A timeline on the GPU (Docs/render-graph.md "Timelines on the GPU"): every tool's timeline (the animator's, the level
 // editor's, the shader tool's clips) hands its marks over as data, in time across and pixels down, and this stack
-// places and draws them, one copy of a quad each; and answers what the pointer is on (pick.slang). Zooming or panning
+// places and draws them, one copy of a quad each; and answers what the pointer is on (pick.xs). Zooming or panning
 // moves the axis and nothing else. UI/Systems/Timeline/TimelineStack.cs fills it.
 import xanadu;
 
@@ -17,30 +17,30 @@ struct Mark
                     // or radius, or an outline's thickness (float bits)
 };
 
-static const uint LINE = 0, PLAYHEAD = 1, KEY_SQUARE = 2, KEY_DIAMOND = 3, KEY_CIRCLE = 4, BAND = 5, STEP_BAND = 6,
+const uint LINE = 0, PLAYHEAD = 1, KEY_SQUARE = 2, KEY_DIAMOND = 3, KEY_CIRCLE = 4, BAND = 5, STEP_BAND = 6,
     BAR = 7, HAIRLINE = 8, GRADIENT = 9, POLYGON = 10;
 /// A line held to the axis's ends rather than left off it; across in pixels, not time; only its edge, `width` thick.
-static const uint CLAMPED = 1, PIXELS = 2, OUTLINE = 4;
+const uint CLAMPED = 1, PIXELS = 2, OUTLINE = 4;
 /// Only a bar's first, or last, `width` pixels: the grips at its ends.
-static const uint EDGE_START = 8, EDGE_END = 16;
+const uint EDGE_START = 8, EDGE_END = 16;
 
 /// Samples of a band's curve, its whole span evenly.
-static const uint SAMPLES = 49;
+const uint SAMPLES = 49;
 /// A band's room inside its row, its thinnest half, the narrowest span a shape reads in, and a step's tick.
-static const float ROW_PADDING = 4, HAIR_HALF = 0.75, MIN_SHAPE = 12, STEP_TICK = 2;
+const float ROW_PADDING = 4, HAIR_HALF = 0.75, MIN_SHAPE = 12, STEP_TICK = 2;
 
-[Host] List<Mark> marks;
+inbox Mark marks;
 /// Each band's speed over its span at SAMPLES even steps, over its peak (1 the fastest): negative where it runs back.
-[Host] List<float> curves;
+inbox float curves;
 /// Polygons' corners, from their anchor, in pixels.
-[Host] List<float2> points;
+inbox float2 points;
 
-[Default(0)] uniform int markCount;
+uniform int markCount = 0;
 /// The panel: where its top left is, and its size, in the pixels the marks are in.
 uniform float2 origin;
-[Default(1, 1)] uniform float2 area;
+uniform float2 area = float2(1, 1);
 /// Time across: the window's start and end (ms), and where it runs from and to (pixels).
-[Default(0, 1000, 0, 1)] uniform float4 axis;
+uniform float4 axis = float4(0, 1000, 0, 1);
 
 /// The pixel x of a time; off the axis's ends outside the window.
 float xOf(float ms) { return axis.z + (ms - axis.x) / max(axis.y - axis.x, 1e-6) * (axis.w - axis.z); }
@@ -130,15 +130,24 @@ float insidePolygon(float2 p, uint first, uint count)
     return inside ? d : -d;
 }
 
-/// Mark `copy`'s quad, round what it covers; `local` is the pixel in the marks' space.
-[Draw(shade: markLook, copies: markCount)]
-ItemVertex marked(ItemVertex v)
+/// Mark `n`'s quad, round what it covers; `local` is the pixel in the marks' space.
+system marked each n < markCount reads marks, curves, points
 {
-    float4 r = extent(marks[copy]);
-    float2 p = lerp(r.xy, r.zw, v.uv);
-    v.position = onTarget(v, p);
-    v.local = p;
-    return v;
+    ItemVertex corner(uint k)
+    {
+        ItemVertex v = item.corner(k);
+        float4 r = extent(marks[n]);
+        float2 p = lerp(r.xy, r.zw, v.uv);
+        v.position = onTarget(v, p);
+        v.local = p;
+        return v;
+    }
+    raster 4 corners of corner as strip
+
+    each fragment ItemInput f
+    {
+        merge markLook(f, marks[n]) into frame;
+    }
 }
 
 /// How much of a pixel at `px` an upright bar from `a` to `b` across and `top` to `bottom` down covers.
@@ -156,9 +165,8 @@ float speedAt(uint first, float t)
     return lerp(curves[first + s], curves[first + s + 1], at - s);
 }
 
-float4 markLook(ItemInput i)
+float4 markLook(ItemInput i, Mark m)
 {
-    Mark m = marks[copy];
     float2 px = i.local;
     uint kind = m.look.x;
     float w = widthOf(m), top = m.place.z, bottom = m.place.w, middle = (top + bottom) * 0.5;

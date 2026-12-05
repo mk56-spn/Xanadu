@@ -16,7 +16,7 @@ internal static class StackLowering
         lists = [];
         groups = [];
         planned = null;
-        source = ColourUniforms.Lower(FixtureNodes.Lower(source));
+        source = ColourUniforms.Lower(XsFixtures.Lower(FixtureNodes.Lower(source)));
         if (overlay)
             return XsStack.Lower(PresentDraws.Lower(source), out planned, out _);
         source = TextLiterals.Lower(name, HostLiterals.Lower(name, FrameRanges.Lower(DebugNodes.Lower(source)), out lists));
