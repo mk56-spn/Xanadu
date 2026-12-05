@@ -97,9 +97,18 @@ public static class Parser
 
     private static ListItem List(Cursor cursor, Token first, Attributes said)
     {
-        said.Allow("a list", "Kept", "Shared", "Host", "Cached").One("a list is one of [Kept], [Shared], [Host] or [Cached]", "Kept", "Shared", "Host", "Cached");
+        said.Allow("a list", "Kept", "Shared", "Host", "Cached", "History")
+            .One("a list is one of [Kept], [Shared], [Host], [Cached] or a [History]", "Kept", "Shared", "Host", "Cached", "History");
         string type = cursor.Type();
         string name = cursor.Name();
+        if (said.Value("History") is { } previous)
+        {
+            if (cursor.Peek().Is("["))
+                throw cursor.Error(first, $"a [History] list is its source's size: [History({previous})] list {type} {name};");
+            cursor.Expect(";");
+            return new ListItem(Through(cursor, first), first.Line, type, name, null, false, History: previous);
+        }
+
         cursor.Expect("[");
         string? size = null;
         if (!cursor.Accept("]"))

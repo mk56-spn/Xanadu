@@ -38,7 +38,9 @@ public abstract record Declaration(Span At, int Line, string Type, string Name) 
 /// <param name="Shared"><c>[Shared]</c>: the frame's, one list for every stack that declares it.</param>
 /// <param name="Host">The host may write rows into it too (<c>[Host]</c>), as the systems do.</param>
 /// <param name="Cached">Written once, and again only when what its writers read changes (<c>[Cached]</c>).</param>
-public sealed record ListItem(Span At, int Line, string Type, string Name, string? Size, bool Kept, bool Shared = false, bool Host = false, bool Cached = false)
+/// <param name="History"><c>[History(other)] list T name;</c>: what <c>other</c> held last frame, its size; null otherwise.</param>
+public sealed record ListItem(Span At, int Line, string Type, string Name, string? Size, bool Kept, bool Shared = false, bool Host = false, bool Cached = false,
+    string? History = null)
     : Declaration(At, Line, Type, Name);
 
 /// <summary>

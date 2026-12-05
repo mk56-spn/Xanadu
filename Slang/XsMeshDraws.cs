@@ -9,7 +9,7 @@ namespace Xanadu.Slang;
 /// <summary>
 /// A mesh draw (grammar.md §4, batch E; built as proposed, open to change):
 /// <c>system name [launch grid(w, h) cell c [count f(c)]] each meshlet m (n corners, t triangles | Shape) { …; raster m
-/// each fragment ItemInput f { merge … into frame; } }</c>. The statements before <c>raster m</c> are each thread's work
+/// each fragment ItemInput f { merge … into frame; } }</c> (or into images of the stack, as a quad draw does). The statements before <c>raster m</c> are each thread's work
 /// on its corner and triangle (<c>MeshPart m</c>); <c>raster m</c> hands the meshlet to the rasterizer. Lowered to the
 /// mesh function the draw's mesh stage calls, every line where it was, the fragment block a function after it, and
 /// for <c>count</c> the task function. A shape type gives the counts (its <c>CORNERS</c> and <c>TRIANGLES</c>).
@@ -17,7 +17,9 @@ namespace Xanadu.Slang;
 internal static class XsMeshDraws
 {
     /// <summary>The draw's text in place of the system, and its pass.</summary>
-    public static (string Text, BuildPass Pass) Lower(XsFile file, SystemItem system, MeshletDomain meshlet, BuildConstants constants, int start)
+    /// <param name="targets">The images its fragment merges into; empty when it merges into the frame.</param>
+    public static (string Text, BuildPass Pass) Lower(XsFile file, SystemItem system, MeshletDomain meshlet, IReadOnlyList<ImageItem> images,
+        BuildConstants constants, int start, out string[] targets)
     {
         string label = file.Label, name = system.Name;
         (long corners, long triangles) = Sizes(file, system, meshlet, constants, start);
@@ -33,26 +35,18 @@ internal static class XsMeshDraws
         // The cell, as the mesh stage has it, in the task and the fragment too.
         string cell = launch is null ? "" : $" Cell {launch.Cell} = {Cell(launch)};";
         List<(Span, string)> swaps = [(Relative(system, raster.At), $"return {meshlet.Part}; }}")];
-        BlendMode? blend = null;
-        bool merged = false, opaque = system.Opaque;
+        var merges = new XsMerges(file, system);
+        Statement? fragment = null;
         foreach (Statement statement in system.Statements.Where(statement => statement != raster))
         {
             bool afterRaster = statement.At.Start > raster.At.Start;
             switch (statement.Kind)
             {
                 case StatementKind.Fragment when afterRaster:
-                    swaps.Add(XsDraws.Fragment(file, system, statement, name + "_look", cell));
+                    fragment = fragment is null ? statement : throw new XsError(label, statement.Line, $"{name} has one each fragment block");
                     break;
                 case StatementKind.Merge when afterRaster:
-                    if (merged)
-                        throw new XsError(label, statement.Line, "one merge a fragment is built yet");
-                    merged = true;
-                    XSlang.Token[] words = [.. file.Tokens.Where(token => token.Start >= statement.At.Start && token.End <= statement.At.End)];
-                    blend = XsDraws.Merge(file, statement, words, out string target, out string value);
-                    if (target != "frame")
-                        throw new XsError(label, statement.Line, $"a meshlet merges into frame; into {target} isn't built yet");
-                    string returned = $"return ({value});";
-                    swaps.Add((Relative(system, statement.At), returned + Emit.Blank(statement.At.Of(file.Text))));
+                    merges.Add(statement);
                     break;
                 default:
                     throw new XsError(label, statement.Line, afterRaster
@@ -61,11 +55,12 @@ internal static class XsMeshDraws
             }
         }
 
-        if (!merged)
-            throw new XsError(label, system.Line, $"{name} merges nothing: after raster {meshlet.Part}, each fragment ItemInput f {{ merge colour into frame; }}");
+        (DrawOutput[] outputs, string outStruct) = merges.Lower(fragment, images, name + "_look", cell, name + "_out", swaps);
+        targets = merges.Targets;
+        BlendMode? blend = merges.Blend;
 
         string header = file.Text[system.At.Start..(system.Body.Start - 1)];
-        var text = new StringBuilder($"MeshPart {name}(MeshPart {meshlet.Part})").Append(Emit.Blank(header))
+        var text = new StringBuilder($"{outStruct}MeshPart {name}(MeshPart {meshlet.Part})").Append(Emit.Blank(header))
             .Append($"{{{cell}")
             .Append(Emit.Replaced(system.Body.Of(file.Text), swaps));
         string? task = null;
@@ -86,11 +81,11 @@ internal static class XsMeshDraws
         var pass = new BuildPass(name, 1, null, null, [], start, start)
         {
             Mesh = ((int)corners, (int)triangles, counts, task),
-            Draw = (1, 1, name + "_look", [new DrawOutput(null, "float4")]),
+            Draw = (1, 1, name + "_look", outputs),
             Copies = copies is null ? null : BuildPasses.ParseAt(copies, start),
             Translucent = blend is not null,
             Blend = blend,
-            Opaque = opaque,
+            Opaque = system.Opaque,
             OrderDepth = ordered,
         };
         return (text.ToString(), pass);

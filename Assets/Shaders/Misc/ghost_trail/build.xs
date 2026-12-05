@@ -7,17 +7,17 @@
 // glow wherever something has recently moved, so the torus leaves a tinted ghost behind it.
 import xanadu;
 
-static const uint PAGES = 16;                    // pages the torus's 32 x 32 grid takes (mesh.pagesFor)
-[Cached] [Size(PAGES)] Meshes pool;
+const uint PAGES = 16;                    // pages the torus's 32 x 32 grid takes (mesh.pagesFor)
+[Cached] block Meshes pool[PAGES];
 
-[Size(1)] List<Placement3> placed;
-[History(placed)] List<Placement3> before;
+list Placement3 placed[1];
+[History(placed)] list Placement3 before;
 
-Image<float4> shown;
-Image<float2> motion;
-Image<float2> trail;
-[History(trail)] Image<float2> trailBefore;
-Image<float4> seen;
+image float4 shown;
+image float2 motion;
+image float2 trail;
+[History(trail)] image float2 trailBefore;
+image float4 seen;
 
 /// How much of the ghost is left after a second.
 [Default(0.002)] uniform float linger;
@@ -30,12 +30,13 @@ Image<float4> seen;
 // Laid out for a quad 810 px tall; `scale` fits it to the real one.
 Camera camera(float scale) { return Camera(1400 * scale).orbited(0, 0.25); }
 
-[Pass(128, over: PAGES * 128)]
-void make(uint i) { pool.grid(Torus(150, 50), i, uint2(32), 0, 0); }
+system make each i < PAGES * 128 in groups of 128 writes pool
+{
+    pool.grid(Torus(150, 50), i, uint2(32), 0, 0);
+}
 
-/// One thread: last frame's placement, turned on and swung along the figure of eight.
-[Pass(1, over: 1)]
-void move(uint i)
+/// Last frame's placement, turned on and swung along the figure of eight.
+system move once reads before writes placed
 {
     Placement3 p = before[0];
     p.angles.xy += spin * dt;
@@ -43,12 +44,6 @@ void move(uint i)
     p.scale = 1;
     placed[0] = p;
 }
-
-struct MovedTexels
-{
-    float4 colour;
-    float2 motion;
-};
 
 /// This frame's or last frame's placement, fitted to a quad `scale` times the laid-out one.
 Placement3 fitted(Placement3 p, float scale)
@@ -58,46 +53,37 @@ Placement3 fitted(Placement3 p, float scale)
     return p;
 }
 
-[MeshDraw(shade: torusLook, counts: pool, copies: PAGES)]
-MeshPart torus(MeshPart m)
+/// The torus, lit, and how far each of its pixels moved since last frame.
+system torus launch grid(PAGES, 1) cell page each meshlet m (128 corners, 128 triangles) counts pool.counts()
+    reads pool, placed, before writes shown, motion
 {
     float scale = m.corner.rest.size.y / 810;
-    return pool.pulled(m, fitted(placed[0], scale), camera(scale));
-}
+    m = pool.pulled(m, fitted(placed[0], scale), camera(scale));
+    raster m
 
-MovedTexels torusLook(ItemInput i)
-{
-    float scale = i.rest.size.y / 810;
-    Camera eye = camera(scale);
-    float3 was = fitted(before[0], scale).toWorld(fitted(placed[0], scale).toLocal(i.world));
-
-    MovedTexels t;
-    t.colour = mesh.lit(i, eye, colours.oklch(0.75, 0.13, 0.08), 40);
-    t.motion = (eye.projected(i.world) - eye.projected(was)) / max(dt, 1e-4);
-    return t;
+    each fragment ItemInput f
+    {
+        float scale = f.rest.size.y / 810;
+        Camera eye = camera(scale);
+        float3 was = fitted(before[0], scale).toWorld(fitted(placed[0], scale).toLocal(f.world));
+        merge mesh.lit(f, eye, colours.oklch(0.75, 0.13, 0.08), 40) into shown;
+        merge (eye.projected(f.world) - eye.projected(was)) / max(dt, 1e-4) into motion;
+    }
 }
 
 /// The ghost: each pixel keeps the stronger of what moves there now and what moved there
 /// before, faded; then the glow is laid under the torus.
-[Pixels]
-void ghost(ItemInput i, Canvas canvas)
+system ghost each pixel px in seen reads motion, trailBefore, shown writes trail
 {
-    float2 now = motion[group.pixel];
-    float2 then = trailBefore[group.pixel] * pow(linger, dt);
+    float2 now = motion[px.at];
+    float2 then = trailBefore[px.at] * pow(linger, dt);
     float2 kept = length(now) > length(then) ? now : then;
-    trail[group.pixel] = kept;
+    trail[px.at] = kept;
 
     float4 under = float4(colours.midnightBlue.rgb, 1);
     float4 lit = float4(under.rgb + glow.rgb * saturate(length(kept) / full), 1);
-    float4 front = shown[group.pixel];
-    seen[group.pixel] = front + lit * (1 - front.a);
+    float4 front = shown[px.at];
+    px.value = front + lit * (1 - front.a);
 }
 
-void graph()
-{
-    make();
-    move();
-    torus(shown, motion);
-    ghost();
-    present(seen);
-}
+present(seen);

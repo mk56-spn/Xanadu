@@ -94,4 +94,54 @@ public sealed class XsDrawTargetTests
     public void AnOpaqueMergeIsIntoTheFrame() =>
         Assert.That(() => Compile(Split.Replace("system gather", "[Opaque] system gather")),
             Throws.InvalidOperationException.With.Message.Contains("an [Opaque] draw merges into frame"));
+
+    private const string Meshed = """
+        import xanadu;
+
+        image float4 shown;
+        image float2 motion;
+
+        system star launch grid(2, 1) cell c each meshlet m (mesh.Star<6>) writes shown, motion
+        {
+            m = m.shaped(mesh.Star<6>(0.3 * c.shorter, 0.45).moved(c.middle));
+            raster m
+
+            each fragment ItemInput f
+            {
+                merge f.colour into shown;
+                merge f.uv into motion;
+            }
+        }
+
+        present(shown);
+        """;
+
+    [Test]
+    public void AMeshletFillsEachImageItMergesInto()
+    {
+        StackBuild plan = Compile(Meshed).Build!.Shape;
+        BuildPass star = plan.Passes.Single(pass => pass.Name == "star");
+        Assert.That(star.Draw!.Value.Outputs.Select(output => (output.Field, output.Type)), Is.EqualTo(new[] { ("shown", "float4"), ("motion", "float2") }));
+        BuildDraw drawn = plan.Schedule.OfType<BuildDraw>().Single(step => plan.Passes[step.Pass] == star);
+        Assert.That(drawn.Targets.Select(image => plan.Images[image].Name), Is.EqualTo(new[] { "shown", "motion" }));
+    }
+
+    [Test]
+    public void AListHistoryIsItsSourcesSizeAndOtherHalf()
+    {
+        StackBuild plan = Compile("""
+            import xanadu;
+            list float4 placed[3];
+            [History(placed)] list float4 before;
+            system move each i < 3 reads before writes placed { placed[i] = before[i] + 1; }
+            """).Build!.Shape;
+        int source = plan.Buffers.ToList().FindIndex(buffer => buffer.Name == "placed");
+        BuildBuffer before = plan.Buffers.Single(buffer => buffer.Name == "before");
+        Assert.That((before.Count, before.Source), Is.EqualTo((3L, source)));
+    }
+
+    [Test]
+    public void AListHistoryWithASizeIsRefused() =>
+        Assert.That(() => Compile("import xanadu;\nlist float4 placed[3];\n[History(placed)] list float4 before[3];\n"),
+            Throws.InvalidOperationException.With.Message.Contains("its source's size"));
 }

@@ -32,7 +32,7 @@ kept, sized or drawn (`[Cached]`, `[Shared]`, `[Scale(s)]`, `[History(x)]`, `[Or
 ```ebnf
 declaration = list | image | resource | inbox | outbox | block | component | tag | query | uniform | fixture ;
 
-list        = { attribute } "list" type name "[" [ expr ] "]" ";" ;           (* [Kept] [Shared] [Host] [Cached], one *)
+list        = { attribute } "list" type name ( "[" [ expr ] "]" | (* [History(x)]: *) ) ";" ;   (* [Kept] [Shared] [Host] [Cached] [History(x)], one *)
 image       = { attribute } "image" type name [ "[" expr "," expr "]" ] ";" ;
               (* [Cached] [Kept] [Shared] [History(x)], one; [View]; [Precise] or [Compact]; [Scale(s)]; [Clear(v)] *)
 resource    = { attribute } "resource" type name ";" ;                       (* [Shared] *)
@@ -53,6 +53,7 @@ attribute   = "[" name [ "(" text ")" ] "]" ;
 | `image float4 shown;` | `Image<float4> shown;` | an image the item's size, alive for the frame (`ImageLife.Frame`) |
 | `[Cached] image float4 far;` | `[Cached] Image<float4> far;` | `ImageLife.Cached`: its writers run once, and again when a value they read changes |
 | `[History(shown)] image float4 before;` | `[History(shown)] Image<float4> before;` | the history image of `shown`: what it held last frame |
+| `[History(placed)] list Placement3 before;` | `[History(placed)] List<Placement3> before;` | the other half of `placed`, what it held last frame, its size (no brackets); the two swap each frame. Its source is the stack's own, sized list. **Built (2026-12-05)** |
 | `resource Marble marble;` | `Stored<Marble> marble;` | a one-row buffer, kept |
 | `[Shared] list float4 spots[8];`, `[Shared] resource uint hits;` | `[Shared] [Size(8)] List<float4> spots;` | the frame's: one for every stack that declares it, kept; the runner runs its writers' systems before its readers' |
 | `[Shared] image float heat;` | `[Shared] Image<float> heat;` | the frame's, the screen's size, cleared each frame; read at `i.pixel`, and a pixel system over it writes the screen's pixel under the box's |
@@ -241,7 +242,7 @@ system star launch grid(8, 6) cell c count starsIn(c) each meshlet m (mesh.Star<
 dropping it: a task stage; `m.nth` says which of them this one is. `meshlet` is the workgroup: a thread a corner and
 a triangle (`m.thread`, `m.corner`, `m.triangle`), as many as `(n corners, t triangles)` says, or a shape type's
 `CORNERS` and `TRIANGLES`. `raster m` hands the meshlet to the rasterizer; after it comes the fragment block, as in a
-draw.
+draw, merging into frame or into images of the stack (`merge c into shown; merge v into motion;`, one each).
 
 Lowering (`Slang/XsMeshDraws.cs`): the statements before `raster m` are the body of `MeshPart star(MeshPart m)`
 (the mesh stage's function, `Cell c` set from `copy` first), `raster m` is its `return m;`, the fragment block the

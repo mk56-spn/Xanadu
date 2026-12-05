@@ -26,8 +26,7 @@ internal static class XsDraws
 
         List<(Span, string)> swaps = [];
         string? corner = null;
-        BlendMode? blend = null;
-        List<(string Target, string Value, Span At, string Written)> merges = [];
+        var merges = new XsMerges(file, system);
         bool ordered = system.OrderDepth, opaque = system.Opaque;
         Statement? fragment = null;
         (int Columns, int Rows) cells = (1, 1);
@@ -58,58 +57,20 @@ internal static class XsDraws
                     fragment = fragment is null ? statement : throw new XsError(label, statement.Line, $"{system.Name} has one each fragment block");
                     break;
                 case StatementKind.Merge:
-                    BlendMode? said = Merge(file, statement, words, out string target, out string value);
-                    if (merges.Count > 0 && said != blend)
-                        throw new XsError(label, statement.Line, $"a draw blends one way: every merge of {system.Name} says the same blend");
-                    if (merges.Exists(merge => merge.Target == target))
-                        throw new XsError(label, statement.Line, $"{system.Name} merges into {target} twice; once a fragment");
-                    blend = said;
-                    merges.Add((target, value, at, statement.At.Of(file.Text)));
+                    merges.Add(statement);
                     break;
                 default:
                     throw new XsError(label, statement.Line, $"a draw's body holds raster, each fragment and merge; {statement.Kind.ToString().ToLowerInvariant()} isn't built in one yet");
             }
         }
 
-        if (merges.Count == 0 || fragment is null)
-            throw new XsError(label, system.Line, $"{system.Name} merges nothing: its each fragment block says merge colour into frame;");
-        bool toFrame = merges[0].Target == "frame";
-        if (opaque && (!toFrame || blend is not null))
-            throw new XsError(label, system.Line, $"an [Opaque] draw merges into frame with no blend: it writes the depth, overwrites and never discards");
-        if (toFrame && merges.Count > 1 || !toFrame && merges.Exists(merge => merge.Target == "frame"))
-            throw new XsError(label, system.Line, $"{system.Name} merges one colour into frame, or into images of the stack, not both");
-
-        // Into images: the fragment fills a struct, a field an image, and returns it.
-        targets = toFrame ? [] : [.. merges.Select(merge => merge.Target)];
-        var outputs = new List<DrawOutput>();
-        var fields = new StringBuilder();
-        foreach ((string target, string value, Span at, string written) in merges)
-        {
-            if (toFrame)
-            {
-                swaps.Add((at, $"return ({value});" + Emit.Blank(written)));
-                outputs.Add(new DrawOutput(null, "float4"));
-                continue;
-            }
-
-            ImageItem image = images.FirstOrDefault(declared => declared.Name == target)
-                ?? throw new XsError(label, system.Line, $"{system.Name} merges into {target}, which isn't frame or an image of the stack");
-            fields.Append($" {image.Type} {target};");
-            outputs.Add(new DrawOutput(target, image.Type));
-            swaps.Add((at, $"xanaduOut.{target} = ({value});" + Emit.Blank(written)));
-        }
-
-        string returns = toFrame ? "float4" : "XanaduOut";
-        swaps.Add(Fragment(file, system, fragment, "xanaduFragment", toFrame ? "" : " XanaduOut xanaduOut;", returns));
-        if (!toFrame)
-        {
-            Span inside = Inside(file, fragment);
-            swaps.Add((new Span(inside.End - system.Body.Start, inside.End + 1 - system.Body.Start), "return xanaduOut; }"));
-        }
+        (DrawOutput[] outputs, string outStruct) = merges.Lower(fragment, images, "xanaduFragment", "", "XanaduOut", swaps);
+        bool toFrame = merges.ToFrame;
+        targets = merges.Targets;
+        BlendMode? blend = merges.Blend;
 
         string header = file.Text[system.At.Start..(system.Body.Start - 1)];
         string item = "struct XanaduItem { ItemVertex v; ItemVertex corner(uint k) { return v; } }; static XanaduItem item;";
-        string outStruct = toFrame ? "" : $"struct XanaduOut {{{fields} }};";
         var text = new StringBuilder($"namespace {space}").Append(Emit.Blank(header)).Append($"{{ {item} {outStruct} {statics}")
             .Append(Emit.Replaced(system.Body.Of(file.Text), swaps))
             .Append($"void xanaduSet() {{ {set} }} }}")
@@ -119,7 +80,7 @@ internal static class XsDraws
             .Append($" {(toFrame ? "float4" : space + "::XanaduOut")} {system.Name}_look(ItemInput i) {{ {space}::xanaduSet(); return {space}::xanaduFragment(i); }}");
         var pass = new BuildPass(system.Name, 1, null, null, [], start, start)
         {
-            Draw = (cells.Columns, cells.Rows, system.Name + "_look", [.. outputs]),
+            Draw = (cells.Columns, cells.Rows, system.Name + "_look", outputs),
             Copies = BuildPasses.ParseAt(copies, start),
             CopiesName = System.Text.RegularExpressions.Regex.IsMatch(copies, @"^\w+$") ? copies : null,
             Translucent = blend is not null,
@@ -177,20 +138,6 @@ internal static class XsDraws
     }
 
     /// <summary>The span inside a fragment block's braces; its closing brace is at <see cref="Span.End"/>.</summary>
-    private static Span Inside(XsFile file, Statement fragment)
-    {
-        int k = file.Tokens.Select((token, at) => (token, at)).First(entry => entry.token.Start >= fragment.At.End && entry.token.Is("{")).at;
-        int open = k, depth = 0;
-        for (; k < file.Tokens.Count; k++)
-        {
-            depth += file.Tokens[k].Is("{") ? 1 : file.Tokens[k].Is("}") ? -1 : 0;
-            if (depth == 0)
-                break;
-        }
-
-        return new Span(file.Tokens[open].End, file.Tokens[k].Start);
-    }
-
     /// <summary><c>each fragment T f</c> as the header of a function <paramref name="name"/> taking <c>T f</c>, by its place in the body.</summary>
     public static (Span, string) Fragment(XsFile file, SystemItem system, Statement statement, string name, string prelude = "", string returns = "float4")
     {

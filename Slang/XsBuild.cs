@@ -64,7 +64,9 @@ internal sealed class XsBuild(XsProgram program, string owner)
                     break;
                 case SystemItem { Domain: MeshletDomain meshlet } system:
                     _systems.Add((system, _passes.Count));
-                    (string meshed, BuildPass mesh) = XsMeshDraws.Lower(file, system, meshlet, new BuildConstants(_out.ToString()), start);
+                    (string meshed, BuildPass mesh) = XsMeshDraws.Lower(file, system, meshlet, [.. program.Items.OfType<ImageItem>()], new BuildConstants(_out.ToString()), start,
+                        out string[] meshTargets);
+                    _targets[system] = meshTargets;
                     _passes.Add(mesh);
                     _out.Append(meshed);
                     break;
@@ -166,6 +168,7 @@ internal sealed class XsBuild(XsProgram program, string owner)
         steps.AddRange(ordered.Where(system => system.Group is null && OnFrame(system)).Select(Step));
         var constants = new BuildConstants(_out.ToString());
         List<BuildBuffer> buffers = [.. _buffers.Select(entry => Buffer(entry.Declared, entry.Start, entry.End, constants))];
+        XsHistory.Lists(buffers, [.. _buffers.Select(entry => entry.Declared)], Label);
         List<BuildBundle> bundles = _world.Any ? _world.Bundles(buffers, constants) : [];
         bundles.AddRange(_blocks.Select(entry => XsBlocks.Lay(entry.Block, entry.Label, entry.Start, entry.End, constants, buffers)));
         return new BuildParts(buffers, _images, _passes, XsSteps.Bind(steps, picked, buffers), bundles);
@@ -294,8 +297,10 @@ internal sealed class XsBuild(XsProgram program, string owner)
                 : throw new XsError(Label(inbox), inbox.Line, $"an inbox holds a whole number of rows, at least 1 ({inbox.Name} has {rows})");
         }
 
-        if (declared is ListItem { Size: null })
+        if (declared is ListItem { Size: null, History: null })
             return new BuildBuffer(declared.Name, declared.Type, 0, false, start, end);
+        if (declared is ListItem { History: not null })
+            return new BuildBuffer(declared.Name, declared.Type, 1, false, start, end);   // XsHistory.Lists sizes it from its source
         string written = declared is OutboxItem outbox ? outbox.Size! : ((ListItem)declared).Size!;
         BuildValue size = BuildPasses.Evaluate(BuildPasses.ParseAt(written, start), start, constants.Of);
         if (!size.Whole || size.Long < 1)
