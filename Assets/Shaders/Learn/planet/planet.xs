@@ -3,11 +3,11 @@
 // to right, top to bottom.
 import xanadu;
 
-static const uint2 CELLS = uint2(32, 16);
-static const uint EACH = 8;                      // pages a 32 x 16 grid takes (mesh.pagesFor)
-static const uint STEPS = 9;
+const uint2 CELLS = uint2(32, 16);
+const uint EACH = 8;                      // pages a 32 x 16 grid takes (mesh.pagesFor)
+const uint STEPS = 9;
 
-[Cached] [Size(STEPS * EACH)] Meshes pool;
+block Meshes pool[STEPS * EACH] cached;
 
 // Laid out for a quad 810 px tall; `scale` fits it to the real one.
 Camera camera(float scale) { return Camera(1500 * scale).orbited(0, 0.2); }
@@ -35,8 +35,7 @@ Placement3 placed(uint k, float scale)
     return p;
 }
 
-[Pass(128, over: STEPS * EACH * 128)]
-void make(uint i)
+system make each i < STEPS * EACH * 128 in groups of 128 writes pool
 {
     MeshPage p = pool.page(i, EACH);
     uint k = p.object;
@@ -57,11 +56,16 @@ void make(uint i)
         pool.grid(Sphere(110).lumpy(7, 70), p, CELLS);
 }
 
-[MeshDraw(shade: look, counts: pool, copies: STEPS * EACH)]
-MeshPart shown(MeshPart m)
+system shown launch grid(STEPS * EACH, 1) cell page each meshlet m (128 corners, 128 triangles) counts pool.counts() reads pool
 {
     float scale = m.corner.rest.size.y / 810;
-    return pool.pulled(m, placed(pool.objectOf(copy), scale), camera(scale));
+    m = pool.pulled(m, placed(pool.objectOf(copy), scale), camera(scale));
+    raster m
+
+    each fragment ItemInput f
+    {
+        merge look(f) into frame;
+    }
 }
 
 float4 look(ItemInput i)
@@ -118,10 +122,4 @@ float4 look(ItemInput i)
     float night = 1 - smoothstep(0, 0.2, dot(n, sun));
     rgb += float3(1, 0.8, 0.4) * night * step(0.53, land) * step(0.8, noise.value(onBall * 60)) * 0.8;
     return colour(rgb, 1);
-}
-
-void graph()
-{
-    make();
-    shown(frame);
 }

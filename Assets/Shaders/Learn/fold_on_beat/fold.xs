@@ -4,13 +4,13 @@
 // the beat, as it would in a level.
 import xanadu;
 
-[Default(colours.hotPink)] uniform colour tint;
-[Default(2)] uniform float every;
+uniform colour tint = colours.hotPink;
+uniform float every = 2;
 
-static const uint2 CELLS = uint2(64, 40);
-static const uint PAGES = 40;                    // pages a 64 x 40 grid takes (mesh.pagesFor)
+const uint2 CELLS = uint2(64, 40);
+const uint PAGES = 40;                    // pages a 64 x 40 grid takes (mesh.pagesFor)
 
-[Size(PAGES)] Meshes pool;
+block Meshes pool[PAGES];
 
 Camera camera(float s) { return Camera(1100 * s).orbited(sin(time * 0.3) * 0.3, 0.2); }
 
@@ -24,21 +24,25 @@ float folded()
     return max(closing * opening, 0);
 }
 
-[Pass(128, over: PAGES * 128)]
-void make(uint i)
+system make each i < PAGES * 128 in groups of 128 writes pool
 {
     let card = Sheet(float2(560, 320)).waving(10, 1, time);
     pool.grid(card.morphed(Sphere(150), folded()), i, CELLS, 0, 0);
 }
 
-[MeshDraw(shade: look, counts: pool, copies: PAGES)]
-MeshPart shown(MeshPart m)
+system shown launch grid(PAGES, 1) cell page each meshlet m (128 corners, 128 triangles) counts pool.counts() reads pool
 {
     float s = m.corner.rest.size.y / 810;
     Placement3 p = Placement3();
     p.angles = float3(0.2, sin(time * 0.5) * 0.5, 0);
     p.scale = s;
-    return pool.pulled(m, p, camera(s));
+    m = pool.pulled(m, p, camera(s));
+    raster m
+
+    each fragment ItemInput f
+    {
+        merge look(f) into frame;
+    }
 }
 
 float4 look(ItemInput i)
@@ -61,10 +65,4 @@ float4 look(ItemInput i)
     float3 key = normalize(float3(-0.5, -0.8, -0.6));
     float3 rgb = c.rgb * (0.25 + 0.75 * lights.diffuse(n, key)) + lights.specular(n, key, toEye, 40) * 0.4;
     return colour(rgb, 1);
-}
-
-void graph()
-{
-    make();
-    shown(frame);
 }

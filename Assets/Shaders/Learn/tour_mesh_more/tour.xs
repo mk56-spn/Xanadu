@@ -4,15 +4,15 @@
 // frame, so they are rebuilt each frame into plain pages.
 import xanadu;
 
-static const uint EACH = 16;                     // pages a 32 x 32 grid takes (mesh.pagesFor)
-static const uint KEPT = 10;
-static const uint LIVE = 2;
-static const uint KEPT_SHAPES[KEPT] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 11 };
-static const uint LIVE_SHAPES[LIVE] = { 9, 10 };
+const uint EACH = 16;                     // pages a 32 x 32 grid takes (mesh.pagesFor)
+const uint KEPT = 10;
+const uint LIVE = 2;
+const uint KEPT_SHAPES[KEPT] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 11 };
+const uint LIVE_SHAPES[LIVE] = { 9, 10 };
 
-[Cached] [Size(KEPT * EACH)] Meshes pool;
+block Meshes pool[KEPT * EACH] cached;
 
-[Size(LIVE * EACH)] Meshes livePool;
+block Meshes livePool[LIVE * EACH];
 
 // Laid out for a quad 810 px tall; `scale` fits it to the real one.
 Camera camera(float scale) { return Camera(1400 * scale).orbited(0, 0.3); }
@@ -42,8 +42,7 @@ Placement3 placed(uint k, float scale)
 }
 
 /// Built once: these only turn.
-[Pass(128, over: KEPT * EACH * 128)]
-void make(uint i)
+system make each i < KEPT * EACH * 128 in groups of 128 writes pool
 {
     MeshPage p = pool.page(i, EACH);
     uint k = KEPT_SHAPES[p.object];
@@ -66,8 +65,7 @@ void make(uint i)
 }
 
 /// Built every frame: a sheet folding into a ball, a cylinder into a ring.
-[Pass(128, over: LIVE * EACH * 128)]
-void remake(uint i)
+system remake each i < LIVE * EACH * 128 in groups of 128 writes livePool
 {
     MeshPage p = livePool.page(i, EACH);
     uint k = LIVE_SHAPES[p.object];
@@ -79,18 +77,28 @@ void remake(uint i)
         livePool.grid(Cylinder(70, 180).morphed(Torus(80, 30).turned(float3(PI / 2, 0, 0)), sin01(time)), p, cells);
 }
 
-[MeshDraw(shade: kept, counts: pool, copies: KEPT * EACH)]
-MeshPart shown(MeshPart m)
+system shown launch grid(KEPT * EACH, 1) cell page each meshlet m (128 corners, 128 triangles) counts pool.counts() reads pool
 {
     float scale = m.corner.rest.size.y / 810;
-    return pool.pulled(m, placed(pool.objectOf(copy), scale), camera(scale));
+    m = pool.pulled(m, placed(pool.objectOf(copy), scale), camera(scale));
+    raster m
+
+    each fragment ItemInput f
+    {
+        merge kept(f) into frame;
+    }
 }
 
-[MeshDraw(shade: live, counts: livePool, copies: LIVE * EACH)]
-MeshPart moving(MeshPart m)
+system moving launch grid(LIVE * EACH, 1) cell page each meshlet m (128 corners, 128 triangles) counts livePool.counts() reads livePool
 {
     float scale = m.corner.rest.size.y / 810;
-    return livePool.pulled(m, placed(livePool.objectOf(copy), scale), camera(scale));
+    m = livePool.pulled(m, placed(livePool.objectOf(copy), scale), camera(scale));
+    raster m
+
+    each fragment ItemInput f
+    {
+        merge live(f) into frame;
+    }
 }
 
 float4 kept(ItemInput i) { return look(i, pool.objectOf(copy)); }
@@ -114,12 +122,4 @@ float4 look(ItemInput i, uint k)
     colour base = colours.oklch(0.72, 0.13, float(k) / 12);
     base.paint(Checker(1.0 / 8).filled((i.uv - 0.5) * float2(2, 1), 0.01) * 0.3, colours.white);
     return mesh.lit(i, camera(scale), base);
-}
-
-void graph()
-{
-    make();
-    remake();
-    shown(frame);
-    moving(frame);
 }

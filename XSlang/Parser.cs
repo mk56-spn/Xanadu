@@ -7,7 +7,7 @@ namespace XSlang;
 public static class Parser
 {
     /// <summary>The words that start an XSlang declaration at a file's top level.</summary>
-    public static readonly string[] Keywords = ["list", "image", "resource", "component", "tag", "query", "system", "inbox", "outbox"];
+    public static readonly string[] Keywords = ["list", "image", "resource", "component", "tag", "query", "system", "inbox", "outbox", "block"];
 
     /// <summary>The program in these files (label, text), each parsed; throws <see cref="XsError"/> at the first problem.</summary>
     public static XsProgram Parse(IEnumerable<(string Label, string Text)> files) =>
@@ -49,6 +49,7 @@ public static class Parser
             "list" => List(cursor, first),
             "image" => Image(cursor, first),
             "resource" => Resource(cursor, first),
+            "block" => Block(cursor, first),
             "component" => Component(cursor, first),
             "tag" => Tag(cursor, first),
             "query" => Query(cursor, first),
@@ -188,6 +189,36 @@ public static class Parser
         if (previous is not null && (scale is not null || width is not null))
             throw cursor.Error(first, "a previous image is its source's size");
         return new ImageItem(Through(cursor, first), first.Line, type, name, life, previous, view, scale, width, height, clear, texel);
+    }
+
+    private static BlockItem Block(Cursor cursor, Token first)
+    {
+        string type = cursor.Type();
+        string name = cursor.Name();
+        List<string> sizes = [];
+        if (cursor.Accept("["))
+        {
+            do
+                sizes.Add(cursor.Expression());
+            while (cursor.Accept(","));
+            cursor.Expect("]");
+        }
+
+        bool cached = false, shared = false;
+        while (!cursor.Accept(";"))
+        {
+            Token said = cursor.Peek();
+            if (cursor.Accept("cached"))
+                cached = true;
+            else if (cursor.Accept("shared"))
+                shared = true;
+            else
+                throw cursor.Error("a block takes cached or shared, then ';'");
+            if (cached && shared)
+                throw cursor.Error(said, "a shared block is the frame's, kept like any list; it isn't cached too");
+        }
+
+        return new BlockItem(Through(cursor, first), first.Line, type, name, sizes, cached, shared);
     }
 
     private static ResourceItem Resource(Cursor cursor, Token first)

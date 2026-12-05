@@ -3,14 +3,14 @@
 // rebuilt into the mesh pool every frame. In a level, swap time for beat.
 import xanadu;
 
-[Default(colours.cyan)] uniform colour glow;
-[Default(1)] uniform float speed;
+uniform colour glow = colours.cyan;
+uniform float speed = 1;
 
-static const float LENGTH = 4000;
-static const uint2 CELLS = uint2(96, 56);
-static const uint PAGES = 84;                    // pages a 96 x 56 grid takes (mesh.pagesFor)
+const float LENGTH = 4000;
+const uint2 CELLS = uint2(96, 56);
+const uint PAGES = 84;                    // pages a 96 x 56 grid takes (mesh.pagesFor)
 
-[Size(PAGES)] Meshes pool;
+block Meshes pool[PAGES];
 
 Camera camera(float scale) { return Camera(10 * scale, 700 * scale); }
 
@@ -29,16 +29,23 @@ struct Tunnel : ISurface
     }
 }
 
-[Pass(128, over: PAGES * 128)]
-void make(uint i) { pool.grid(Tunnel(), i, CELLS, 0, 0); }
+system make each i < PAGES * 128 in groups of 128 writes pool
+{
+    pool.grid(Tunnel(), i, CELLS, 0, 0);
+}
 
-[MeshDraw(shade: look, counts: pool, copies: PAGES)]
-MeshPart shown(MeshPart m)
+system shown launch grid(PAGES, 1) cell c each meshlet m (128 corners, 128 triangles) counts pool.counts() reads pool
 {
     float scale = m.corner.rest.size.y / 810;
     Placement3 p = Placement3();
     p.scale = scale;
-    return pool.pulled(m, p, camera(scale));
+    m = pool.pulled(m, p, camera(scale));
+    raster m
+
+    each fragment ItemInput f
+    {
+        merge look(f) into frame;
+    }
 }
 
 float4 look(ItemInput i)
@@ -58,10 +65,4 @@ float4 look(ItemInput i)
     c.rgb *= fade;
     c.rgb += colours.white.rgb * pulse * 0.08 * fade;
     return c;
-}
-
-void graph()
-{
-    make();
-    shown(frame);
 }

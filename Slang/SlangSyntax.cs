@@ -67,7 +67,7 @@ public static class SlangSyntax
     [
         "list", "image", "resource", "component", "tag", "query", "system", "after", "once", "each", "reads", "writes",
         "kept", "cached", "previous", "spawn", "despawn", "raster", "corners", "fragment", "merge", "into", "meshlet",
-        "triangles", "inbox", "outbox", "shared", "launch",
+        "triangles", "inbox", "outbox", "shared", "launch", "block", "repeat", "when", "precise", "compact", "counts",
     ];
 
     /// <summary>Whether <paramref name="word"/> is a Slang language keyword.</summary>

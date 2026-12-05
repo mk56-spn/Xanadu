@@ -588,6 +588,11 @@ pair was looked at side by side: the same picture at a slightly different moment
       Matches by eye (a random sim). Not yet: `Lab/particles` (a `Field` block, `Gathered<Entity>`), `Lab/bvh_sparks`
       (a world group of its own, `[Group(after: Sim)]`, and `globallycoherent` lists), `Editor/probe_lanes` (a shared
       outbox, and the probe instrument's XS form, 9.3).
+- [x] Blocks built (`block T name[n] [cached|shared];`, laid by BuildBlocks.Lay as before) and a meshlet's `counts v`
+      (built as proposed). Ported: `Learn/beat_tunnel`, `fold_on_beat`, `ocean`, `planet`, `tour_mesh`, `tour_mesh_2d`,
+      `tour_mesh_more`, `tour_mesh_overlap` (a one-off script: the page-building pass in groups of 128, the counted
+      mesh draw launched a page a copy). Match by eye (they turn with time). Also `repeat` can't yet repeat several
+      systems as one round: `Lab/layout_scaling` waits on that (settle, read, write × FULL).
 - [ ] Waiting on more than one construct: `Lab/gpu_graph_demo` (a depth-only image, `Image3D`, `sampleScreen`, a draw
       over the presented frame). Waiting on block declarations (`Meshes`): `Learn/planet`, `beat_tunnel`,
       `fold_on_beat`, `ocean`, `tour_mesh*`, `Misc/ghost_trail` (also `[History]`), `Lab/scene_room`,

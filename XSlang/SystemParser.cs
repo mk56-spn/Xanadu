@@ -44,6 +44,9 @@ internal static class SystemParser
             reads, writes, body, statements, launch, repeat, when);
     }
 
+    /// <summary>After a meshlet's sizes: <c>counts v</c>, the corners and triangles this copy makes; null without.</summary>
+    private static string? Counted(Cursor cursor) => cursor.Accept("counts") ? cursor.Expression("reads", "writes") : null;
+
     /// <summary>After <c>launch</c>: <c>grid(w, h) cell c [count f(c)]</c>.</summary>
     private static Launch Launched(Cursor cursor)
     {
@@ -102,12 +105,12 @@ internal static class SystemParser
                 if (!cursor.Accept("triangles"))
                     cursor.Expect("triangle");
                 cursor.Expect(")");
-                return new MeshletDomain(part, corners, triangles, null);
+                return new MeshletDomain(part, corners, triangles, null, Counted(cursor));
             }
 
             string shape = cursor.Type();
             cursor.Expect(")");
-            return new MeshletDomain(part, null, null, shape);
+            return new MeshletDomain(part, null, null, shape, Counted(cursor));
         }
 
         if (cursor.Accept("pixel"))

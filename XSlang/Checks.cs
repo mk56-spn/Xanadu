@@ -72,7 +72,7 @@ public static class Checks
         foreach (string name in system.Reads.Concat(system.Writes))
         {
             if (!declared.ContainsKey(name))
-                throw new XsError(label, system.Line, $"{system.Name} reads or writes {name}, which isn't a list, image, resource or query of the stack");
+                throw new XsError(label, system.Line, $"{system.Name} reads or writes {name}, which isn't a list, image, resource, block or query of the stack");
         }
 
         if (system.Writes.FirstOrDefault(name => declared[name] is InboxItem) is { } handed)

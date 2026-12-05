@@ -25,7 +25,7 @@ Slang with `#line`s back to the `.xs` file. `static const` may be written `const
 ## 2. Declarations: what exists
 
 ```ebnf
-declaration = list | image | resource | inbox | outbox | component | tag | query | uniform ;
+declaration = list | image | resource | inbox | outbox | block | component | tag | query | uniform ;
 
 list        = "list" type name "[" expr "]" { list-mod } ";" ;
 list-mod    = "kept" | "shared" ;
@@ -36,6 +36,7 @@ inbox       = "inbox" type name [ "[" expr "]" ] ";" ;
 outbox      = "outbox" type name [ "[" expr "]" ] ";" ;
 component   = "component" name "{" { field | method } "}" ;
 tag         = "tag" name ";" ;
+block       = "block" type name [ "[" expr { "," expr } "]" ] { "cached" | "shared" } ";" ;
 query       = "query" name "=" "entity" "with" name { "," name } "max" expr ";" ;
 uniform     = { attribute } "uniform" type name [ "=" expr ] ";" ;
 ```
@@ -56,6 +57,7 @@ uniform     = { attribute } "uniform" type name [ "=" expr ] ";" ;
 | `inbox Shown looks[LOOKS];` | `[Host] [Size(LOOKS)] List<Shown> looks;` | rows the CPU hands in each frame; without `[n]` the host sizes it. Systems `reads` it; one that `writes` it is refused |
 | `outbox uint seen[4];` | `[Reported] [Size(4)] List<uint> seen;` | rows the GPU writes and the host reads back each frame, a few frames late. The IDE's VALUE and COST maps keep their ranges in one (`xanaduRanges`) |
 | `outbox Game game;` | `[Reported] Stored<Game> game;` | one row, kept, read and written by its plain name like a resource, and read back by the host |
+| `block Meshes pool[PAGES] cached;`, `block Gathered<Entity> living[CAP];` | `[Cached] [Size(PAGES)] Meshes pool;` | storage a library makes: its type gives its lists and methods (`pool.grid`, `pool.pulled`), the declaration its sizes (the type's own, in order) and life. **Decided (user, 2026-12-05)** |
 | `component Spark { … }` | `[Component] struct Spark { … }` | a `xanadu.world` kind (D4); methods are allowed, as in any Slang struct |
 | `tag Dead;` | `[Tag] struct Dead {};` | a world tag bit (no doc shader needs one yet) |
 | `query living = entity with Spark max COUNT;` | `[Size(COUNT)] Query<Spark> living;` | the world's query list, refreshed at the end of `Sim` |
@@ -260,4 +262,6 @@ The user's word (2026-12-05): build these as proposed, and change them later if 
 3. **The item's group**: unnamed, implicit (B).
 4. **The draw** (D): `raster … of`, `each fragment`, `merge … into frame`, the item's quad as `item.corner(k)`.
 5. **The mesh draw** (E): `launch grid(…) cell c count f(c)`, `each meshlet m (…)`, `raster m`, `m.nth`. Not
-   built: launching over a list (`each: list` in the old path), a meshlet's own counts each frame (`counts:`).
+   built: launching over a list (`each: list` in the old path). A meshlet's own counts each frame are built as
+   proposed: `each meshlet m (128 corners, 128 triangles) counts pool.counts()`, a `uint2` worked out per copy (at most
+   the sizes), the old `counts:`.

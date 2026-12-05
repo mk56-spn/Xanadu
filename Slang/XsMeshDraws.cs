@@ -73,10 +73,17 @@ internal static class XsMeshDraws
             text.Append($" uint {task}() {{{cell} return ({count}); }}");
         }
 
+        string? counts = null;
+        if (meshlet.Counts is { } made)
+        {
+            counts = name + "_made";
+            text.Append($" uint2 {counts}() {{{cell} return ({made}); }}");
+        }
+
         string? copies = launch is null ? null : $"({launch.Width}) * ({launch.Height})";
         var pass = new BuildPass(name, 1, null, null, [], start, start)
         {
-            Mesh = ((int)corners, (int)triangles, null, task),
+            Mesh = ((int)corners, (int)triangles, counts, task),
             Draw = (1, 1, name + "_look", [new DrawOutput(null, "float4")]),
             Copies = copies is null ? null : BuildPasses.ParseAt(copies, start),
             Translucent = blend is not null,

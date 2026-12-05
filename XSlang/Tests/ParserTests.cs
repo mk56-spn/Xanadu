@@ -1,3 +1,4 @@
+using System.Linq;
 using NUnit.Framework;
 
 namespace XSlang.Tests;
@@ -53,6 +54,8 @@ public sealed class ParserTests
         Assert.That(((ImageItem)file.Items[3]).View);
         Assert.That(((OutboxItem)file.Items[4]).Size, Is.EqualTo("4"));
         Assert.That(((OutboxItem)Parse("outbox Game game;").Items[0]).Size, Is.Null);
+        BlockItem block = (BlockItem)Parse("block Gathered<Entity> living[CAP] cached;").Items[0];
+        Assert.That((block.Type, block.Sizes.Single(), block.Cached), Is.EqualTo(("Gathered<Entity>", "CAP", true)));
         Assert.That(() => Parse("image float4 far view kept;"), Throws.InstanceOf<XsError>());
 
         XsFile sized = Parse("image float4 bloom scale 0.5;\nimage float4 held[MAX_W, MAX_H] kept;");

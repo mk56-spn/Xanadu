@@ -4,14 +4,14 @@
 // frame and drawn by one counted draw.
 import xanadu;
 
-static const uint2 CELLS = uint2(48, 32);
-static const uint EACH = 24;                     // pages a 48 x 32 grid takes (mesh.pagesFor)
-static const uint STEPS = 4;
+const uint2 CELLS = uint2(48, 32);
+const uint EACH = 24;                     // pages a 48 x 32 grid takes (mesh.pagesFor)
+const uint STEPS = 4;
 
-[Default(16)] uniform float waveHeight;
-[Default(0.5)] uniform float choppiness;
+uniform float waveHeight = 16;
+uniform float choppiness = 0.5;
 
-[Size(STEPS * EACH)] Meshes pool;
+block Meshes pool[STEPS * EACH];
 
 // Laid out for a quad 810 px tall; `s` fits it to the real one.
 Camera camera(float s) { return Camera(900 * s).orbited(0, 0.3); }
@@ -28,8 +28,7 @@ Placement3 placed(uint k, float s)
     return p;
 }
 
-[Pass(128, over: STEPS * EACH * 128)]
-void make(uint i)
+system make each i < STEPS * EACH * 128 in groups of 128 writes pool
 {
     MeshPage p = pool.page(i, EACH);
     uint k = p.object;
@@ -39,11 +38,16 @@ void make(uint i)
         pool.grid(sea(), p, CELLS);
 }
 
-[MeshDraw(shade: look, counts: pool, copies: STEPS * EACH)]
-MeshPart shown(MeshPart m)
+system shown launch grid(STEPS * EACH, 1) cell page each meshlet m (128 corners, 128 triangles) counts pool.counts() reads pool
 {
     float s = m.corner.rest.size.y / 810;
-    return pool.pulled(m, placed(pool.objectOf(copy), s), camera(s));
+    m = pool.pulled(m, placed(pool.objectOf(copy), s), camera(s));
+    raster m
+
+    each fragment ItemInput f
+    {
+        merge look(f) into frame;
+    }
 }
 
 float4 look(ItemInput i)
@@ -79,10 +83,4 @@ float4 look(ItemInput i)
     rgb = lerp(rgb, float3(0.9, 0.95, 1), foam);
     rgb = lerp(rgb, sky, camera(s).fog(i.world, 900 * s, 1300 * s));
     return colour(rgb, 1);
-}
-
-void graph()
-{
-    make();
-    shown(frame);
 }

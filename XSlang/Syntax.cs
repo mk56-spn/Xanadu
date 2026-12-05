@@ -129,9 +129,10 @@ public sealed record PixelDomain(string Pixel, string Image) : Domain;
 
 /// <summary>
 /// <c>each meshlet m (n corners, t triangles)</c> or <c>each meshlet m (Shape)</c>: a workgroup that writes corners and
-/// triangles for the rasterizer, a thread a corner and a triangle; a shape type says its own counts.
+/// triangles for the rasterizer, a thread a corner and a triangle; a shape type says its own counts. <c>counts v</c> after
+/// it: how many this workgroup makes this frame (a <c>uint2</c>, at most those), worked out per copy.
 /// </summary>
-public sealed record MeshletDomain(string Part, string? Corners, string? Triangles, string? Shape) : Domain;
+public sealed record MeshletDomain(string Part, string? Corners, string? Triangles, string? Shape, string? Counts = null) : Domain;
 
 /// <summary>
 /// <c>launch grid(w, h) cell c [count f(c)]</c>: the launcher starts a copy of a mesh draw for each cell of a grid over
@@ -184,3 +185,10 @@ public sealed record SystemItem(Span At, int Line, string Name, string? Group, I
 
 /// <summary><c>repeat r &lt; n</c>: rounds 0 to n - 1, one after the other, the round named <see cref="Round"/>.</summary>
 public sealed record Repeat(string Round, string Count);
+
+/// <summary>
+/// <c>block T name[a, b] [cached | shared];</c>: storage a library makes (<c>block Meshes pool[PAGES] cached;</c>): the
+/// library's type gives its lists and methods, the declaration its sizes and life.
+/// </summary>
+public sealed record BlockItem(Span At, int Line, string Type, string Name, IReadOnlyList<string> Sizes, bool Cached, bool Shared)
+    : Declaration(At, Line, Type, Name);

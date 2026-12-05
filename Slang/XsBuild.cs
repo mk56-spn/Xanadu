@@ -19,6 +19,7 @@ internal sealed class XsBuild(XsProgram program, string owner)
     private readonly List<BuildPass> _passes = [];
     private readonly List<(SystemItem System, int Pass)> _systems = [];
     private readonly List<(UseItem Use, int At)> _uses = [];
+    private readonly List<(BlockItem Block, string Label, int Start, int End)> _blocks = [];
 
     /// <summary>The images each draw merges into; none for one into the frame.</summary>
     private readonly Dictionary<SystemItem, string[]> _targets = [];
@@ -55,6 +56,10 @@ internal sealed class XsBuild(XsProgram program, string owner)
                 case ListItem or ResourceItem or InboxItem or OutboxItem:
                     _out.Append(written);
                     _buffers.Add(((Declaration)item, start, _out.Length));
+                    break;
+                case BlockItem block:
+                    _out.Append(XsBlocks.Room(file, block));
+                    _blocks.Add((block, file.Label, start, _out.Length));
                     break;
                 case SystemItem { Domain: MeshletDomain meshlet } system:
                     _systems.Add((system, _passes.Count));
@@ -182,7 +187,9 @@ internal sealed class XsBuild(XsProgram program, string owner)
         steps.AddRange(ordered.Where(system => system.Group is null && OnFrame(system)).Select(Step));
         var constants = new BuildConstants(_out.ToString());
         List<BuildBuffer> buffers = [.. _buffers.Select(entry => Buffer(entry.Declared, entry.Start, entry.End, constants))];
-        return new BuildParts(buffers, _images, _passes, steps, _world.Any ? _world.Bundles(buffers, constants) : []);
+        List<BuildBundle> bundles = _world.Any ? _world.Bundles(buffers, constants) : [];
+        bundles.AddRange(_blocks.Select(entry => XsBlocks.Lay(entry.Block, entry.Label, entry.Start, entry.End, constants, buffers)));
+        return new BuildParts(buffers, _images, _passes, steps, bundles);
     }
 
     /// <summary>
