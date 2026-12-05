@@ -60,6 +60,9 @@ internal sealed class CanvasPipelines : IDisposable
     /// <summary>The pass-through vertex stage for non-deforming item-mesh exits.</summary>
     public Shader PlainVertex => _vertex;
 
+    /// <summary>The device the pipelines are made on, for a tool that makes its own (the XSlang prototype's runtime).</summary>
+    public GraphicsDevice Device => _device;
+
     /// <summary>The main frame's MSAA sample count, set by the renderer; warming makes pipelines for it as well as for single-sampled targets.</summary>
     public SampleCount MainSamples { get; set; } = SampleCount.One;
 

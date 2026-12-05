@@ -70,7 +70,7 @@ internal static class PipelineDiskCache
 
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
 
-    /// <summary>An effect's name as one folder: <c>Assets/Shaders/Games/world@shipped</c> → <c>Games_world@shipped</c>.</summary>
+    /// <summary>An effect's name as one folder: <c>Assets/Shaders/Lab/vis@shipped</c> → <c>Lab_vis@shipped</c>.</summary>
     private static string Safe(string effect)
     {
         string name = effect.StartsWith("Assets/Shaders/", StringComparison.Ordinal) ? effect["Assets/Shaders/".Length..] : effect;

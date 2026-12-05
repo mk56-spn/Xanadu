@@ -251,6 +251,10 @@ plain `dotnet run`; there is no engine to install. After a fresh clone, run
   `Docs/host.md` §7 lists the failures that are already known.
   Tests matter, but they are slow and break the flow: run them between chunks of
   work, not after every edit, and comb over the failures as one batch.
+- **No tests on particular shaders.** Shaders are content: they get rewritten or
+  deleted, and a test pinned to one breaks with it. Test the language, compiler
+  and runtime with snippets written in the test itself; a sweep over every shader
+  in a folder (do they all compile?) is fine. Check a shader by eye.
 
 ### Stop, don't spiral
 

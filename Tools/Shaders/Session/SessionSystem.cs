@@ -95,6 +95,9 @@ internal sealed class SessionSystem : BaseSystem
         EffectPreview? effect = null;
         var code = new ShaderCodeEditor(session, item, slots, path, files, under =>
         {
+            // The XSlang prototype (Docs/xslang/README.md): its own compile and runtime in the editor's preview box.
+            if (XSlangPreview.Claims(files))
+                return new XSlangPreview(_renderer, under, path, _toasts.ShowStatus);
             effect = new EffectPreview(_renderer, under, path);
             effect.ShowOverlays(session.Tags.Has<TrianglesShown>(), session.Tags.Has<UvShown>());
             return effect;

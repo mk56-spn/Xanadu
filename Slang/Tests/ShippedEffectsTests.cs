@@ -1,4 +1,5 @@
 using System.IO;
+using System.Linq;
 using NUnit.Framework;
 
 namespace Xanadu.Slang.Tests;
@@ -13,7 +14,8 @@ public sealed class ShippedEffectsTests
 
     /// <summary>Every shipped stack's folder.</summary>
     internal static string[] Stacks() =>
-        [.. ShaderStack.Under(Path.GetDirectoryName(ShippedLibrary.Path)!, skip: ShippedLibrary.Path)];
+        [.. ShaderStack.Under(Path.GetDirectoryName(ShippedLibrary.Path)!, skip: ShippedLibrary.Path)
+            .Where(folder => !Path.GetFileName(folder).StartsWith("xslang_", StringComparison.Ordinal))];   // the XSlang prototype's, not Slang
 
     /// <summary>A stack compiled as the host compiles it: its files composed.</summary>
     internal static CompiledShader Compile(string folder) =>
