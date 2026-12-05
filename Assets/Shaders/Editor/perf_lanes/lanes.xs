@@ -3,16 +3,16 @@
 // HISTORY is PerfTracker.HistoryLength.
 import xanadu;
 
-static const int HISTORY = 600;
+const int HISTORY = 600;
 
-[Host] [Size(4800)] List<float> history; // lane * HISTORY + ringIndex (ms)
-[Host] [Size(8)] List<float4> colours;   // lane colour
-[Host] [Size(8)] List<float> marks;      // per-lane ms line, a round value; the lane's top is twice it
-[Default(0)] uniform float laneCount;
-[Default(0)] uniform float head;         // newest ring index (0..HISTORY-1)
-[Default(-1)] uniform float selected;    // selected lane index or -1
+inbox float history[4800]; // lane * HISTORY + ringIndex (ms)
+inbox float4 colours[8];   // lane colour
+inbox float marks[8];      // per-lane ms line, a round value; the lane's top is twice it
+uniform float laneCount = 0;
+uniform float head = 0;         // newest ring index (0..HISTORY-1)
+uniform float selected = -1;    // selected lane index or -1
 
-Image<float4> shown;
+image float4 shown;
 
 float sampleAt(int lane, int age)
 {
@@ -20,15 +20,14 @@ float sampleAt(int lane, int age)
     return history[lane * HISTORY + idx];
 }
 
-[Pixels]
-void draw(ItemInput i, Canvas canvas)
+system draw each pixel here in shown reads history, colours, marks
 {
-    float2 size = max(canvas.size, float2(1));
-    float2 uv = (canvas.centred / size) + 0.5;
+    float2 size = max(here.size, float2(1));
+    float2 uv = (here.centred / size) + 0.5;
     int lanes = clamp(int(round(laneCount)), 0, 8);
     if (lanes <= 0)
     {
-        shown[group.pixel] = float4(0.08, 0.09, 0.11, 1);
+        here.value = float4(0.08, 0.09, 0.11, 1);
         return;
     }
 
@@ -81,11 +80,7 @@ void draw(ItemInput i, Canvas canvas)
 
     col = lerp(col, accent, smoothstep(1.8, 0.4, dist));
 
-    shown[group.pixel] = float4(col, 1);
+    here.value = float4(col, 1);
 }
 
-void graph()
-{
-    draw();
-    present(shown);
-}
+present(shown);

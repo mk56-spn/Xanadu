@@ -2,22 +2,21 @@
 // plot of up to 64 numeric samples fed by the host from a watched buffer's reported window.
 import xanadu;
 
-[Host] [Size(64)] List<float4> samples; // x = value
-[Default(0)] uniform float count;
-[Default(0)] uniform float lo;
-[Default(1)] uniform float hi;
+inbox float4 samples[64]; // x = value
+uniform float count = 0;
+uniform float lo = 0;
+uniform float hi = 1;
 /// 0 = line, 1 = bars.
-[Default(0)] uniform float kind;
+uniform float kind = 0;
 
-Image<float4> shown;
+image float4 shown;
 
 float normY(float v, float lo, float span) { return 1.0 - saturate((v - lo) / span) * 0.86 - 0.07; }
 
-[Pixels]
-void draw(ItemInput i, Canvas canvas)
+system draw each pixel px in shown reads samples
 {
-    float2 size = max(canvas.size, float2(1));
-    float2 uv = (canvas.centred / size) + 0.5;
+    float2 size = max(px.size, float2(1));
+    float2 uv = (px.centred / size) + 0.5;
     float3 col = float3(0.08, 0.09, 0.11);
 
     // Subtle horizontal grid lines at 25%, 50%, 75%.
@@ -27,7 +26,7 @@ void draw(ItemInput i, Canvas canvas)
     int n = int(round(count));
     if (n <= 0)
     {
-        shown[group.pixel] = float4(col, 1);
+        px.value = float4(col, 1);
         return;
     }
 
@@ -68,11 +67,7 @@ void draw(ItemInput i, Canvas canvas)
             col = lerp(col, accent, 0.12);
     }
 
-    shown[group.pixel] = float4(col, 1);
+    px.value = float4(col, 1);
 }
 
-void graph()
-{
-    draw();
-    present(shown);
-}
+present(shown);
