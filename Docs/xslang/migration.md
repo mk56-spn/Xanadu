@@ -478,8 +478,7 @@ build yet, naming the line.
       `once`, `reads`, `list`, `raster`, …) as keywords in an `.xs` file only; the editor host learns which from the
       tab's file (`SlangEditorHost.Load`). Words a body also calls (`max`, `add`) stay out. Checked by a shot of
       particles/2_memory in the IDE.
-- [ ] The rest of phase 3. Seen on the way: the IDE's footer still says "A stack is every .slang file in its folder,
-      read as one: void graph() runs its passes".
+- [ ] The rest of phase 3 (the footer now names .xs and systems).
 
 ### Batch B's back end (built 2026-12-05)
 

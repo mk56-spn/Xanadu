@@ -115,7 +115,7 @@ internal sealed class EffectPreview : IEditorPreview
 
     public string[] Help =>
     [
-        "A stack is every .slang file in its folder, read as one: void graph() runs its passes and draws; shade alone draws the item.",
+        "A stack is every .slang and .xs file in its folder, read as one: systems (graph() in .slang) run its passes and draws; shade alone draws the item.",
         "Entries: graph(), shade(ItemInput i, Canvas canvas), deform(v). GRAPH shows what runs.",
         "Ctrl+S saves every file to the folder. Picking another stack keeps these edits until the tool closes.",
     ];
