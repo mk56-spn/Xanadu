@@ -323,7 +323,7 @@ internal sealed class XsBuild(XsProgram program, string owner)
     /// <summary>A shared image is the frame's and a view the canvas again: both read at the screen's pixels, <c>i.pixel</c>.</summary>
     private BuildImage Image(ImageItem image, int start, int end, BuildConstants constants) => new(image.Name,
         Texel.Of(image.Type, image.View ? "Compact" : null)?.Format ?? throw new XsError("", image.Line, $"an image holds {string.Join(", ", Texel.Types)}; not {image.Type}"),
-        image.Type, 0, start, end, image.Life switch
+        image.Type, image.Clear is { } clear ? (float)BuildPasses.Evaluate(BuildPasses.ParseAt(clear, start), start, constants.Of).Number : 0, start, end, image.Life switch
         {
             XSlang.ImageLife.Cached => ImageLife.Cached,
             XSlang.ImageLife.Kept => ImageLife.Kept,

@@ -137,7 +137,7 @@ public static class Parser
     {
         string type = cursor.Type();
         string name = cursor.Name();
-        string? width = null, height = null, scale = null;
+        string? width = null, height = null, scale = null, clear = null;
         if (cursor.Accept("["))
         {
             width = cursor.Expression();
@@ -161,11 +161,13 @@ public static class Parser
             else if (cursor.Accept("view"))
                 view = true;
             else if (cursor.Accept("scale"))
-                scale = cursor.Expression("cached", "kept", "shared", "view", "previous");
+                scale = cursor.Expression("cached", "kept", "shared", "view", "previous", "clear");
+            else if (cursor.Accept("clear"))
+                clear = cursor.Expression("cached", "kept", "shared", "view", "previous", "scale");
             else if (cursor.Accept("previous"))
                 previous = cursor.Name();
             else
-                throw cursor.Error("an image takes cached, kept, shared, view, scale <s> or previous <image>, then ';'");
+                throw cursor.Error("an image takes cached, kept, shared, view, scale <s>, clear <v> or previous <image>, then ';'");
         }
 
         if (previous is not null && (life != ImageLife.Frame || view))
@@ -176,7 +178,7 @@ public static class Parser
             throw cursor.Error(first, $"an image is the box's size scaled or a fixed size, not both: {name} scale s or {name}[w, h]");
         if (previous is not null && (scale is not null || width is not null))
             throw cursor.Error(first, "a previous image is its source's size");
-        return new ImageItem(Through(cursor, first), first.Line, type, name, life, previous, view, scale, width, height);
+        return new ImageItem(Through(cursor, first), first.Line, type, name, life, previous, view, scale, width, height, clear);
     }
 
     private static ResourceItem Resource(Cursor cursor, Token first)

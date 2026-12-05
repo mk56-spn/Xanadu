@@ -542,6 +542,9 @@ the waves of §5 over `Assets/Shaders`.
       `--beside`), `Lab/view_mirror`. Pixel-identical.
 - [x] Image sizes: `scale s` and `[w, h]`; a pixel system over a sized image covers it. `Lab/post` ported,
       pixel-identical.
+- [x] `clear v` on images. `Lab/trails` (kept, previous), `Lab/cached` (cached, clear), `Lab/copies` (a `once`
+      system counting into a resource that a draw's `each n < lit` copies from, indirect). Pixel-identical.
+- [ ] Waiting on 5.5 (GPU-picked work, `Commands`): `Lab/picked_passes`, `Lab/picked_pixels`.
 - [ ] Waiting on a decision: `Editor/image_view`'s `latch` reads `heldInfo` as last frame left it while `measure`, after
       it, writes it; `measure` reads `held`, which `latch` writes. `graph()` said the order; in XSlang the reads and
       writes make a loop. It needs a way to read a resource's last frame (`previous` for resources?), and a one-row
