@@ -148,7 +148,7 @@ internal sealed class XsBuild(XsProgram program, string owner)
         bool OnFrame(SystemItem system) => system.Draws && (_targets.GetValueOrDefault(system) ?? []).Length == 0;
         var picked = new Dictionary<BuildPicked, string>();
         SystemItem[] written = [.. _systems.Select(entry => entry.System)];
-        steps.AddRange(XsPicked.Steps([.. ordered.Where(system => system.Group is null && !OnFrame(system))], written, Step,
+        steps.AddRange(XsSteps.Of([.. ordered.Where(system => system.Group is null && !OnFrame(system))], written, Step,
             system => _systems.First(entry => entry.System == system).Pass, picked));
 
         foreach ((UseItem use, int at) in _uses)
@@ -192,7 +192,7 @@ internal sealed class XsBuild(XsProgram program, string owner)
         List<BuildBuffer> buffers = [.. _buffers.Select(entry => Buffer(entry.Declared, entry.Start, entry.End, constants))];
         List<BuildBundle> bundles = _world.Any ? _world.Bundles(buffers, constants) : [];
         bundles.AddRange(_blocks.Select(entry => XsBlocks.Lay(entry.Block, entry.Label, entry.Start, entry.End, constants, buffers)));
-        return new BuildParts(buffers, _images, _passes, XsPicked.Bind(steps, picked, buffers), bundles);
+        return new BuildParts(buffers, _images, _passes, XsSteps.Bind(steps, picked, buffers), bundles);
     }
 
     /// <summary>

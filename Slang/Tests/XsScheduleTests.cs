@@ -130,4 +130,25 @@ public sealed class XsScheduleTests
     public void LaunchedByAnythingButCommandsIsRefused() =>
         Assert.That(() => Plan(Picking.Replace("launched by next each i < 256 in groups of 32 writes bars { bars[i] = 2; }", "launched by bars each i < 256 writes bars { bars[i] = 2; }")),
             Throws.InvalidOperationException.With.Message.Contains("isn't a block Commands"));
+
+    private const string Round = """
+        import xanadu;
+
+        list float values[64];
+        list float spare[64];
+
+        system a repeat jump < 3 each i < 64 writes values { values[i] += 1; }
+        system b after a repeat jump < 3 each i < 64 reads values writes spare { spare[i] = values[i]; }
+        system c after b repeat jump < 3 each i < 64 reads spare writes values { values[i] = spare[i] * 0.5; }
+
+        float4 shade(ItemInput i) { return values[0]; }
+        """;
+
+    [Test]
+    public void SystemsOfOneRoundAreOneLoop()
+    {
+        StackBuild plan = Plan(Round);
+        BuildLoop loop = plan.Schedule.OfType<BuildLoop>().Single();
+        Assert.That(loop.Body.Cast<BuildCall>().Select(call => plan.Passes[call.Pass].Name), Is.EqualTo(new[] { "a", "b", "c" }));
+    }
 }

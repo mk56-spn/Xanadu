@@ -109,8 +109,7 @@ void writeNode(uint v)
 
 groupshared uint gLeft;
 
-[Pass(OneGroup, groups: 1)]
-void jumpOne(uint t)
+void jumpOneRun(uint t)
 {
     for (uint v = t; v < N; v += OneGroup)
         clearNode(v);
@@ -141,21 +140,16 @@ void jumpOne(uint t)
     }
 }
 
-[Pass(256, over: N)]
-void jumpStartMany(uint v) { startNode(v); }
+void jumpStartManyRun(uint v) { startNode(v); }
 
-[Pass(256, over: N)]
-void jumpSettleMany(uint v) { settleNode(v); }
+void jumpSettleManyRun(uint v) { settleNode(v); }
 
-[Pass(256, over: N)]
-void jumpReadMany(uint v) { readNode(v); }
+void jumpReadManyRun(uint v) { readNode(v); }
 
-[Pass(256, over: N)]
-void jumpWriteMany(uint v) { writeNode(v); }
+void jumpWriteManyRun(uint v) { writeNode(v); }
 
 /// The nodes each way sized differently from levelsOne.
-[Pass(256, over: N)]
-void check(uint v)
+void checkRun(uint v)
 {
     for (uint way = 1; way < 4; way++)
     {
@@ -164,26 +158,83 @@ void check(uint v)
     }
 }
 
-void graph()
+// The schedule: the ways in turn, each kept in its quarter of `sizes`, then checked against levelsOne.
+system prep each i < 1 in groups of 1 writes byDepth, lastAt, levelStarts, nodeBits, nodeDepth, nodeFixed, nodeKids, nodePadGap, nodeParent, results
 {
-    prep();
-    levelsOne();
-    keep(0);
-    jumpOne();
-    keep(1);
-    clearAll();
-    for (uint k = 0; k <= DEPTH; k++)
-        levelMany(DEPTH - k);
-    keep(2);
-    clearAll();
-    jumpStartMany();
-    for (uint round = 0; round < FULL; round++)
-    {
-        jumpSettleMany();
-        jumpReadMany();
-        jumpWriteMany();
-    }
-    jumpSettleMany();
-    keep(3);
-    check();
+    prepRun(i);
+}
+
+system levelsOne after prep each t < OneGroup in groups of OneGroup reads byDepth, levelStarts, nodeBits, nodeFixed, nodeKids, nodePadGap, nodeParent writes last, most, on, size, state, sum, waiting
+{
+    levelsOneRun(t);
+}
+
+system keep0 after levelsOne each v < N in groups of 256 reads size writes sizes
+{
+    keepRun(v, 0);
+}
+
+system jumpOne after keep0 each t < OneGroup in groups of OneGroup reads nodeBits, nodeFixed, nodeKids, nodePadGap, nodeParent writes fn, last, most, nextFn, nextKind, nextOn, nextSize, on, size, state, sum, waiting
+{
+    jumpOneRun(t);
+}
+
+system keep1 after jumpOne each v < N in groups of 256 reads size writes sizes
+{
+    keepRun(v, 1);
+}
+
+system clearAll0 after keep1 each v < N in groups of 256 reads nodeBits, nodeFixed, nodeKids writes last, most, on, size, state, sum, waiting
+{
+    clearAllRun(v);
+}
+
+system levelMany after clearAll0 repeat k < DEPTH + 1 each i < MAXW in groups of 256 reads byDepth, levelStarts, nodeBits, nodeFixed, nodeKids, nodePadGap, nodeParent writes most, size, sum
+{
+    levelManyRun(i, DEPTH - k);
+}
+
+system keep2 after levelMany each v < N in groups of 256 reads size writes sizes
+{
+    keepRun(v, 2);
+}
+
+system clearAll1 after keep2 each v < N in groups of 256 reads nodeBits, nodeFixed, nodeKids writes last, most, on, size, state, sum, waiting
+{
+    clearAllRun(v);
+}
+
+system jumpStartMany after clearAll1 each v < N in groups of 256 reads nodeBits, nodeFixed, nodeKids, nodePadGap, nodeParent writes last, most, sum, waiting
+{
+    jumpStartManyRun(v);
+}
+
+system jumpSettleMany after jumpStartMany repeat round < FULL each v < N in groups of 256 reads last, most, nodeBits, nodeFixed, nodePadGap, sum, waiting writes fn, on, size, state
+{
+    jumpSettleManyRun(v);
+}
+
+system jumpReadMany after jumpSettleMany repeat round < FULL each v < N in groups of 256 reads fn, on, size, state writes nextFn, nextKind, nextOn, nextSize
+{
+    jumpReadManyRun(v);
+}
+
+system jumpWriteMany after jumpReadMany repeat round < FULL each v < N in groups of 256 reads nextFn, nextKind, nextOn, nextSize, nodeBits, nodeKids, nodePadGap, nodeParent writes fn, last, most, on, size, state, sum, waiting
+{
+    jumpWriteManyRun(v);
+}
+
+system jumpSettleLast after jumpWriteMany each v < N in groups of 256 reads last, most, nodeBits, nodeFixed, nodePadGap, sum, waiting writes fn, on, size, state
+{
+    jumpSettleManyRun(v);
+}
+
+system keep3 after jumpSettleLast each v < N in groups of 256 reads size writes sizes
+{
+    keepRun(v, 3);
+}
+
+system check after keep3 each v < N in groups of 256 reads sizes writes results
+{
+    checkRun(v);
 }

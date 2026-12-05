@@ -10,36 +10,36 @@
 // differently from levelsOne; the preview's bars are red for any.
 import xanadu;
 
-static const uint NoNode = 0xFFFFFFFF;
-static const int Never = -(1 << 28);
-static const uint Done = 1;
-static const uint HasFn = 2;
-static const uint Fresh = 4;
-static const uint OneGroup = 1024;
+const uint NoNode = 0xFFFFFFFF;
+const int Never = -(1 << 28);
+const uint Done = 1;
+const uint HasFn = 2;
+const uint Fresh = 4;
+const uint OneGroup = 1024;
 
-[Size(N)] List<uint> nodeParent;
-[Size(N)] List<uint> nodeBits;
-[Size(N)] List<uint2> nodePadGap;
-[Size(N)] List<uint2> nodeFixed;
-[Size(N)] List<uint> nodeDepth;
-[Size(N)] List<uint> nodeKids;
-[Size(N)] List<uint> byDepth;          // the nodes, shallowest first
-[Size(64)] List<uint> lastAt;
-[Size(66)] List<uint> levelStarts;     // where each depth's nodes begin in byDepth, then the end
-[Size(N)] List<uint2> size;
-[Size(N)] List<uint> sum;
-[Size(N)] List<uint> most;
-[Size(N)] List<uint> waiting;
-[Size(N)] List<uint> last;
-[Size(N)] List<uint> state;
-[Size(N)] List<uint> on;
-[Size(N)] List<int4> fn;
-[Size(N)] List<uint> nextOn;
-[Size(N)] List<int4> nextFn;
-[Size(N)] List<uint2> nextSize;
-[Size(N)] List<uint> nextKind;        // 1 settled, 2 jumped
-[Size(4 * N)] List<uint2> sizes;      // each way's, N apiece
-[Size(8)] List<uint> results;         // [1..3] nodes sized differently from levelsOne
+list uint nodeParent[N];
+list uint nodeBits[N];
+list uint2 nodePadGap[N];
+list uint2 nodeFixed[N];
+list uint nodeDepth[N];
+list uint nodeKids[N];
+list uint byDepth[N];          // the nodes, shallowest first
+list uint lastAt[64];
+list uint levelStarts[66];     // where each depth's nodes begin in byDepth, then the end
+list uint2 size[N];
+list uint sum[N];
+list uint most[N];
+list uint waiting[N];
+list uint last[N];
+list uint state[N];
+list uint on[N];
+list int4 fn[N];
+list uint nextOn[N];
+list int4 nextFn[N];
+list uint2 nextSize[N];
+list uint nextKind[N];        // 1 settled, 2 jumped
+list uint2 sizes[4 * N];      // each way's, N apiece
+list uint results[8];         // [1..3] nodes sized differently from levelsOne
 
 uint mix(uint x)
 {
@@ -53,8 +53,7 @@ uint mix(uint x)
 
 /// The tree, from one thread: a quarter of the nodes wrap the one before (a chain), the rest hang off the newest node
 /// of a random depth. make_size.py makes the same tree to count its levels and rounds.
-[Pass(1, groups: 1)]
-void prep(uint i)
+void prepRun(uint i)
 {
     uint deepest = 0;
     for (uint v = 0; v < N; v++)
@@ -143,11 +142,9 @@ void clearNode(uint v)
     size[v] = nodeFixed[v];
 }
 
-[Pass(256, over: N)]
-void clearAll(uint v) { clearNode(v); }
+void clearAllRun(uint v) { clearNode(v); }
 
-[Pass(256, over: N)]
-void keep(uint v, uint way) { sizes[way * N + v] = size[v]; }
+void keepRun(uint v, uint way) { sizes[way * N + v] = size[v]; }
 
 // ---- By levels.
 
@@ -158,8 +155,7 @@ void levelNode(uint v)
     push(v, s);
 }
 
-[Pass(OneGroup, groups: 1)]
-void levelsOne(uint t)
+void levelsOneRun(uint t)
 {
     for (uint v = t; v < N; v += OneGroup)
         clearNode(v);
@@ -173,8 +169,7 @@ void levelsOne(uint t)
     }
 }
 
-[Pass(256, over: MAXW)]
-void levelMany(uint i, uint level)
+void levelManyRun(uint i, uint level)
 {
     uint at = levelStarts[level] + i;
     if (at < levelStarts[level + 1])

@@ -166,6 +166,13 @@ layout and methods, the stack its size and life.
 **GPU-picked work decided (user, 2026-12-05):** launch from a resource: a system says `launched by <expr>` over a
 resource another system fills (which one runs, and its count, picked on the GPU), lowering to the picked commands.
 
+**Decided (user, 2026-12-05, second round):** systems that repeat over the same round name and count run as one loop,
+in their order (`settle`, `read`, `write` each `repeat jump < FULL`); a system needed at several points is written as
+several systems calling one function. A block's library pass is a top-level use like `present`
+(`field.spread(fade, spread);`), ordered by data, `when` allowed. A list both sides write is `list T name[n] host;`
+(inboxes stay read-only to the GPU). Early depth is said on the draw: `merge c into frame opaque;` ([Opaque]) and
+`raster … ordered` ([OrderDepth]); a world group of the stack's own is `group Collide after Sim;` (built as proposed).
+
 **D8. Converting: a one-off tool for the simple stacks, by hand for the rest.**
 `Tools/StackPort` (deleted in phase 10) rewrites the mechanical cases (uniforms, `shade`, `deform`, simple passes) and
 leaves `TODO(port)` lines where it can't. Graph and world stacks are ported by hand, in waves, and each wave is
@@ -591,8 +598,9 @@ pair was looked at side by side: the same picture at a slightly different moment
 - [x] Blocks built (`block T name[n] [cached|shared];`, laid by BuildBlocks.Lay as before) and a meshlet's `counts v`
       (built as proposed). Ported: `Learn/beat_tunnel`, `fold_on_beat`, `ocean`, `planet`, `tour_mesh`, `tour_mesh_2d`,
       `tour_mesh_more`, `tour_mesh_overlap` (a one-off script: the page-building pass in groups of 128, the counted
-      mesh draw launched a page a copy). Match by eye (they turn with time). Also `repeat` can't yet repeat several
-      systems as one round: `Lab/layout_scaling` waits on that (settle, read, write × FULL).
+      mesh draw launched a page a copy). Match by eye (they turn with time). `repeat` over one round makes one loop of several
+      systems: `Lab/layout_scaling` ported (its graph written out as systems in an after chain; keep and clearAll, called
+      at several points, are several systems calling one function). Matches exactly (static).
 - [ ] Waiting on more than one construct: `Lab/gpu_graph_demo` (a depth-only image, `Image3D`, `sampleScreen`, a draw
       over the presented frame). Waiting on block declarations (`Meshes`): `Learn/planet`, `beat_tunnel`,
       `fold_on_beat`, `ocean`, `tour_mesh*`, `Misc/ghost_trail` (also `[History]`), `Lab/scene_room`,
