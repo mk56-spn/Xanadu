@@ -5,7 +5,7 @@
 // premultiplied: its emitter's glow takes the alpha away, so 1 adds its light and 0 lays it over.
 import xanadu;
 
-static const uint FIELD = 0, SEGMENT = 1, PARTICLE = 2;
+const uint FIELD = 0, SEGMENT = 1, PARTICLE = 2;
 
 /// What copy `c` draws: the field, segment `segment` of entity `entity`'s trail, or entity `entity`.
 struct Drawn
@@ -61,10 +61,24 @@ bool segmentOf(Trail t, Particle p, Emitter e, uint k, out float2 from, out floa
     return k + 1 < samples && dot(span, span) <= WORLD.x * WORLD.x * 0.0625;
 }
 
-[Draw(shade: particleLook, blend: premultiplied, copies: drawn)]
-ItemVertex particle(ItemVertex v)
+system particle each n < drawn reads drawn, book, living, trailed, field
 {
-    Drawn d = drawnOf(copy);
+    ItemVertex corner(uint k)
+    {
+        ItemVertex v = item.corner(k);
+        return placed(v, drawnOf(n));
+    }
+    raster 4 corners of corner as strip
+
+    each fragment ItemInput f
+    {
+        merge particleLook(f, drawnOf(n)) into frame with blend premultiplied;
+    }
+}
+
+/// Corner v of what d draws, in world pixels zoomed onto the item.
+ItemVertex placed(ItemVertex v, Drawn d)
+{
     if (d.kind == FIELD)
     {
         v.local = v.rest.centred / max(zoom, 1e-3);
@@ -114,9 +128,8 @@ ItemVertex particle(ItemVertex v)
     return v;
 }
 
-float4 particleLook(ItemInput i)
+float4 particleLook(ItemInput i, Drawn d)
 {
-    Drawn d = drawnOf(copy);
     if (d.kind == FIELD)
     {
         float shown = 1 - exp(-field.shown(uvOf(i.local)) * gain);

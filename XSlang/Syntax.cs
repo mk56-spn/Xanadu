@@ -95,7 +95,11 @@ public sealed record UniformItem(Span At, int Line, string Attributes, string Ty
 public sealed record TagItem(Span At, int Line, string Name) : Item(At, Line);
 
 /// <summary><c>name(arguments);</c> at the top level: a library system used with these arguments (<c>present(shown);</c>).</summary>
-public sealed record UseItem(Span At, int Line, string Name, IReadOnlyList<string> Arguments, string? When = null) : Item(At, Line);
+public sealed record UseItem(Span At, int Line, string Name, IReadOnlyList<string> Arguments, string? When = null) : Item(At, Line)
+{
+    /// <summary>A block's library pass run (<c>field.spread(fade, spread);</c>): the block, and what it does; null for present.</summary>
+    public (string Block, string Verb)? OnBlock => Name.IndexOf('.') is var dot and > 0 ? (Name[..dot], Name[(dot + 1)..]) : null;
+}
 
 /// <summary>How a system's row reaches a column: <c>in</c> reads it, <c>out</c> writes it, <c>inout</c> both.</summary>
 public enum Access

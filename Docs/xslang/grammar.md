@@ -97,6 +97,7 @@ access      = ( "reads" | "writes" ) name { "," name } ;
 | `system smooth after grow repeat r < passes each i < BARS writes heights { … }` | `for (uint k = 0; k < passes; k++) smooth(k);` in `graph()` | the system run n times in a row, each after the last, the body seeing its round `r` (a pass parameter); systems over numbers only. Systems that repeat over the same round (name and count) and run one after another are one loop, in their order. **Decided (user, 2026-12-05)** |
 | `system rings when coarse == 0 each pixel px in shown { … }`, `present(glow) when coarse != 0;` | `if (coarse != 0) … else …` in `graph()` | the step runs only when the value (uniforms and constants, read on the CPU) isn't 0. **Decided (user, 2026-12-05)** |
 | `block Commands next[1];`, `system cool launched by next each i < BARS in groups of 32 …` | `next.run(cool, warm);` in `graph()` | the GPU picks: a system fills the block (`next.set(k, pass, groups)`, `next.use(n)`), and the systems it launches, numbered as written (0 the first), run as one picked step after it, each over the groups its command gives. They take no `repeat` or `when`, and never wait on each other. **Decided (user, 2026-12-05)**; picked draws not built |
+| `field.spread(fade, spread) [when v];` at the top level | `field.spread(fade, spread);` in `graph()` | a block's library pass, lent the block and the numbers written; ordered like a system that writes the block (named `field_spread` for an `after`). **Decided (user, 2026-12-05)** |
 | `system plan in Sim once writes births { … }` | `[System(Sim, 1, over: 1)] void plan(uint i)` | a world system, one thread |
 | `system move in Sim each entity e (inout Spark s) { … }` | `[System(Sim)] void move(Entity e, inout Spark s)` | a world system over the rows with a `Spark`, as `BuildWorld` makes it |
 | `system move each row k (inout Dot d) in dots { … }` | `[Each] void move(inout Dot d, uint place)` | a compute node over the list's rows |
@@ -117,7 +118,8 @@ is an error; `after` orders them by hand, directly or through the systems betwee
 after clear` puts `paint` after `clear` too). `after` also orders two systems that share nothing, and puts a reader
 before a writer: `choose after count`, where `count` reads `game` and `choose` writes it, has `count` read the `game`
 the frame had before `choose` (what `play` left, or last frame's). `graph()` goes. A draw merged into the frame runs after the presents: it
-lands on what `present` shows.
+lands on what `present` shows. The world's groups run first in the frame: a system of the stack's own
+runs after them, whatever they write.
 
 **Groups.** A system without `in` runs in the item's own group, which runs each frame before the item draws.
 `Sim` and the other world groups are declared by `xanadu.world`, not by the compiler. **(user)**: the doc shaders

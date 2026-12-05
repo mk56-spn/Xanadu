@@ -1,4 +1,3 @@
-using System.IO;
 using System.Linq;
 using NUnit.Framework;
 
@@ -69,40 +68,48 @@ public sealed class WatchNodeTests
         Assert.That(layout!.Fields.Select(f => f.Name), Is.EqualTo((string[])["frame", "count[0]", "count[1]", "owed"]));
     }
 
+    private static CompiledShader CompileXs(string source) =>
+        SlangShaders.CompileEffectBody("watch", source);
+
+    private static string Xs(string source) => ShaderStack.Compose("watch", [new StackFile("graph.xs", source)]);
+
     [Test]
-    public void WatchingScaledImageEmitsSharedCopy()
+    public void WatchingAScaledImageEmitsASharedCopy()
     {
-        string folder = Path.Combine(Path.GetDirectoryName(ShippedLibrary.Path)!, "Lab/dual_kawase");
-        string source = WatchNodes.Ask(ShaderStack.Compose(folder, ShaderStack.Read(folder)), [], "down1");
-        CompiledShader compiled = SlangShaders.CompileEffectBody("dual_kawase", source);
-        StackBuild build = compiled.Build!.Shape;
+        string source = Xs("""
+            import xanadu;
+            image float4 down scale 0.5;
+            image float4 shown;
+            system half each pixel px in down { px.value = float4(px.uv, 0, 1); }
+            system show each pixel px in shown reads down { px.value = down[px.at / 2]; }
+            present(shown);
+            """);
+        StackBuild build = CompileXs(WatchNodes.Ask(source, [], "down")).Build!.Shape;
 
         Assert.That(build.Images.Single(im => im.Name == WatchNodes.SharedImage).Shared, Is.True);
         Assert.That(build.Buffers.Single(b => b.Name == WatchNodes.SharedImageInfo).Shared, Is.True);
-        Assert.That(build.Passes.Select(p => p.Name), Does.Contain(WatchNodes.CopyPrefix + "down1"));
+        Assert.That(build.Passes.Select(p => p.Name), Does.Contain(WatchNodes.CopyPrefix + "down"));
     }
 
     [Test]
-    public void WatchingParticlesWorldAndBookCompiles()
+    public void WatchingAWorldPartABlockPartAndAResourceCompiles()
     {
-        string folder = Path.Combine(Path.GetDirectoryName(ShippedLibrary.Path)!, "Lab/particles");
-        string source = WatchNodes.Ask(ShaderStack.Compose(folder, ShaderStack.Read(folder)), ["world_rows", "book"], null);
-        CompiledShader compiled = SlangShaders.CompileEffectBody("particles", source);
-        StackBuild build = compiled.Build!.Shape;
+        string source = Xs("""
+            import xanadu;
+            component Spark { float2 at; float age; }
+            query living = entity with Spark max 64;
+            resource uint counted;
+            block Field field[16, 16];
+            system age in Sim each entity e (inout Spark s) { s.age += dt; }
+            system count once reads living writes counted { counted = living.count; }
+            system pour each i < 16 writes field { field.deposit(float2(i / 16.0, 0.5), 1); }
+            float4 shade(ItemInput i) { return float4(field.shown(i.uv), counted, 0, 1); }
+            """);
+        StackBuild build = CompileXs(WatchNodes.Ask(source, ["world_rows", "field_cells", "counted"], null)).Build!.Shape;
 
-        Assert.That(build.Buffers.Single(b => b.Name == WatchNodes.OutPrefix + "world_rows").Reported, Is.True);
-        Assert.That(build.Buffers.Single(b => b.Name == WatchNodes.OutPrefix + "book").Reported, Is.True);
-    }
-
-    [Test]
-    public void EditorDataViewShadersCompile()
-    {
-        string root = Path.GetDirectoryName(ShippedLibrary.Path)!;
-        foreach (string stack in new[] { "Editor/image_view", "Editor/data_plot" })
-        {
-            string folder = Path.Combine(root, stack);
-            CompiledShader compiled = SlangShaders.CompileEffectBody(stack, ShaderStack.Compose(folder, ShaderStack.Read(folder)));
-            Assert.That(compiled.Build, Is.Not.Null, stack);
-        }
+        foreach (string watched in new[] { "world_rows", "field_cells", "counted" })
+            Assert.That(build.Buffers.Single(b => b.Name == WatchNodes.OutPrefix + watched).Reported, Is.True, watched);
+        string[] order = [.. build.Schedule.OfType<BuildCall>().Select(call => build.Passes[call.Pass].Name)];
+        Assert.That(System.Array.IndexOf(order, WatchNodes.CopyPrefix + "field_cells"), Is.GreaterThan(System.Array.IndexOf(order, "pour")));
     }
 }

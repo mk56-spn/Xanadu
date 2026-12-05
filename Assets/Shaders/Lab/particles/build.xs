@@ -14,35 +14,34 @@
 // draw holds both.
 import xanadu;
 
-static const uint CAP = 65536;              // particles shown at most: the world's size
-static const uint EMITTERS = 4;
-static const uint TRAIL = 12;               // past positions each one keeps
-static const uint TRAIL_EVERY = 2;          // frames between them: longer trails from the same samples
-static const uint MOST_SPAWNS = 65536;      // births a frame
-static const uint FIELD_W = 640;           // the field's cells across and down
-static const uint FIELD_H = 360;
-static const float WORLD_W = 1280;
-static const float WORLD_H = 720;
-static const float2 WORLD = float2(WORLD_W, WORLD_H);   // px, centred, y down
+const uint CAP = 65536;              // particles shown at most: the world's size
+const uint EMITTERS = 4;
+const uint TRAIL = 12;               // past positions each one keeps
+const uint TRAIL_EVERY = 2;          // frames between them: longer trails from the same samples
+const uint MOST_SPAWNS = 65536;      // births a frame
+const uint FIELD_W = 640;           // the field's cells across and down
+const uint FIELD_H = 360;
+const float WORLD_W = 1280;
+const float WORLD_H = 720;
+const float2 WORLD = float2(WORLD_W, WORLD_H);   // px, centred, y down
 
 
 // Item pixels a world pixel: the world is the lab's 1280 x 720, drawn this much smaller or bigger.
-[Default(0.53)] uniform float zoom;
+uniform float zoom = 0.53;
 // The pusher, in item pixels: drag its dot on the preview. 0 strength turns it off.
-[Default(160, 0)] uniform float2 pointer;
-[Default(4000)] uniform float push;
-[Default(160)] uniform float reach;
+uniform float2 pointer = float2(160, 0);
+uniform float push = 4000;
+uniform float reach = 160;
 // How hard particles run down the field (negative climbs it, gathering where others were).
-[Default(-300)] uniform float slope;
+uniform float slope = -300;
 // The field: how fast it fades a second, how much spreads into its neighbours a frame, how bright it shows.
-[Default(2)] uniform float fade;
-[Default(0.4)] uniform float spread;
-[Default(0.3)] uniform float gain;
-[Default(0.3, 0.9, 0.6, 1)] uniform colour tint;
-[Default(0.02, 0.02, 0.035, 1)] uniform colour background;
+uniform float fade = 2;
+uniform float spread = 0.4;
+uniform float gain = 0.3;
+uniform colour tint = colour(0.3, 0.9, 0.6, 1);
+uniform colour background = colour(0.02, 0.02, 0.035, 1);
 
-[Component]
-struct Particle
+component Particle
 {
     float2 position;        // px from the middle, y down
     float2 velocity;        // px/s
@@ -52,19 +51,17 @@ struct Particle
     float hue;              // turns its colour is nudged by
     uint emitter;
     uint seed;
-};
+}
 
 /// Its past positions, on the book's trail clock.
-[Component]
-struct Trail
+component Trail
 {
     TrailRing<TRAIL> ring;
-};
+}
 
 /// A death that bursts, an entity of its own for the frame after: where, how fast, which emitter it
 /// bursts and how many of it.
-[Component]
-struct Death
+component Death
 {
     float2 position;
     float2 velocity;
@@ -72,7 +69,7 @@ struct Death
     uint children;
     uint seed;
     uint pad;
-};
+}
 
 /// The frame's bookkeeping, kept from frame to frame.
 struct Book
@@ -87,11 +84,11 @@ struct Book
     TrailClock trails;      // every trail's newest sample
 };
 
-Stored<Book> book;
-[Size(CAP)] Gathered<Entity> living;        // the live ones, for the draw
-[Size(CAP)] Gathered<Entity> trailed;       // the live ones with a trail
-[Size(FIELD_W, FIELD_H)] Field field;       // particles read last frame's and deposit into this one
-Stored<uint> drawn;         // the copies `particle` draws
+resource Book book;
+block Gathered<Entity> living[CAP];       // the live ones, for the draw
+block Gathered<Entity> trailed[CAP];      // the live ones with a trail
+block Field field[FIELD_W, FIELD_H];      // particles read last frame's and deposit into this one
+resource uint drawn;        // the copies `particle` draws
 
 // ---- the emitters ------------------------------------------------------------------
 
@@ -204,7 +201,7 @@ float2 uvOf(float2 position) { return position / WORLD + 0.5; }
 float rnd(uint seed, uint salt) { return random(uint3(seed, salt, 0x2545f491u)); }
 
 /// Spawns a particle of emitter `k` at `origin`; false when the world is full.
-bool spawn(uint k, float2 origin, float2 parentVelocity, uint seed)
+bool bear(uint k, float2 origin, float2 parentVelocity, uint seed)
 {
     Entity made = world.spawn();
     if (made.isNone)
@@ -232,8 +229,7 @@ bool spawn(uint k, float2 origin, float2 parentVelocity, uint seed)
 
 /// One thread: each emitter's births this frame (its rate's share, the fraction carried, and its
 /// burst), and nothing listed for the draw yet.
-[System(Sim, 1, over: 1)]
-void plan(uint i)
+system plan in Sim once writes book, living, trailed
 {
     if (book.started == 0)
     {
@@ -266,18 +262,16 @@ void plan(uint i)
 }
 
 /// Every death of last frame: its children, where it died; then it is gone.
-[System(Sim)]
-void burst(Entity e, Death d)
+system burst in Sim each entity e (in Death d) reads book
 {
-    world.despawn(e);
+    despawn e;
     for (uint k = 0; k < min(d.children, 4096u); k++)
-        if (!spawn(d.emitter, d.position, d.velocity, randomBits(uint3(d.seed, k, book.frame))))
+        if (!bear(d.emitter, d.position, d.velocity, randomBits(uint3(d.seed, k, book.frame))))
             return;
 }
 
 /// The emitters' own births: thread i belongs to the emitter whose run it falls in.
-[System(Sim, over: MOST_SPAWNS)]
-void emit(uint i)
+system emit in Sim each i < MOST_SPAWNS reads book
 {
     if (i >= book.total)
         return;
@@ -285,7 +279,7 @@ void emit(uint i)
     {
         if (i < book.first[k] + book.count[k])
         {
-            spawn(k, emitterOf(k).at, float2(0, 0), randomBits(uint3(i, book.frame, k * 7919u)));
+            bear(k, emitterOf(k).at, float2(0, 0), randomBits(uint3(i, book.frame, k * 7919u)));
             return;
         }
     }
@@ -294,8 +288,7 @@ void emit(uint i)
 /// Every live particle a frame on: its moves, down the field's slope, then its step and age.
 /// Dying despawns it and, of old age, leaves a death to burst next frame; living, it joins the
 /// lists the draw reads.
-[System(Sim)]
-void simulate(Entity entity, inout Particle p, inout Trail t)
+system simulate in Sim after plan each entity entity (inout Particle p, inout Trail t) reads book writes field, living, trailed
 {
     Emitter e = emitterOf(p.emitter);
     bool killed = false;
@@ -306,7 +299,7 @@ void simulate(Entity entity, inout Particle p, inout Trail t)
 
     if (killed || p.age >= p.life || any(isnan(p.position)))
     {
-        world.despawn(entity);
+        despawn entity;
         if (e.child >= 0 && !killed)
         {
             Death d;
@@ -316,8 +309,8 @@ void simulate(Entity entity, inout Particle p, inout Trail t)
             d.children = e.children;
             d.seed = p.seed * 747796405u + 1u;
             d.pad = 0;
-            Entity death = world.spawn();
-            world.set(death, d);
+            Entity death = spawn;
+            add d to death;
         }
         return;
     }
@@ -332,14 +325,9 @@ void simulate(Entity entity, inout Particle p, inout Trail t)
 }
 
 /// The copies to draw: the field, every trail segment, every live particle.
-[System(Sim, 1, over: 1)]
-void finish(uint i)
+system finish in Sim once reads living, trailed writes drawn
 {
     drawn = 1 + trailed.count * (TRAIL - 1) + living.count;
 }
 
-void graph()
-{
-    field.spread(fade, spread);
-    particle(frame);
-}
+field.spread(fade, spread);

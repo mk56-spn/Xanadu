@@ -32,7 +32,8 @@ public static class Parser
             Item item = UniformAhead(cursor) ? Uniform(cursor)
                 : first.IsWord && Array.IndexOf(Keywords, first.Text) >= 0 && cursor.Peek(1).IsWord
                 ? Declaration(cursor, first.Text)
-                : first.IsWord && cursor.Peek(1).Is("(") && Array.IndexOf(Keywords, first.Text) < 0 && IsUse(cursor)
+                : first.IsWord && (cursor.Peek(1).Is("(") || (cursor.Peek(1).Is(".") && cursor.Peek(2).IsWord && cursor.Peek(3).Is("(")))
+                    && Array.IndexOf(Keywords, first.Text) < 0 && IsUse(cursor)
                     ? Use(cursor)
                     : Slang(cursor);
             items.Add(item);
@@ -262,7 +263,7 @@ public static class Parser
     private static bool IsUse(Cursor cursor)
     {
         int depth = 0;
-        for (int k = cursor.At + 1; k < cursor.Tokens.Count; k++)
+        for (int k = cursor.At + (cursor.Peek(1).Is(".") ? 3 : 1); k < cursor.Tokens.Count; k++)
         {
             Token token = cursor.Tokens[k];
             depth += token.Is("(") ? 1 : token.Is(")") ? -1 : 0;
@@ -277,6 +278,8 @@ public static class Parser
     {
         Token first = cursor.Peek();
         string name = cursor.Name();
+        if (cursor.Accept("."))
+            name += "." + cursor.Name();
         cursor.Expect("(");
         List<string> arguments = [];
         if (!cursor.Accept(")"))

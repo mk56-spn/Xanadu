@@ -62,4 +62,12 @@ internal static class XsSteps
         [.. steps.Select(step => step is BuildPicked picked && blocks.TryGetValue(picked, out string? block)
             ? picked with { Commands = buffers.FindIndex(buffer => buffer.Bundle == block && buffer.Name == $"{block}_words") }
             : step)];
+
+    /// <summary>A block's library pass run at the top level (<c>field.spread(fade, spread);</c>) as a system that writes the block, for the order.</summary>
+    public static SystemItem BlockRun(UseItem use) => new(use.At, use.Line, $"{use.OnBlock!.Value.Block}_{use.OnBlock.Value.Verb}", null, [],
+        new OnceDomain(), [], [use.OnBlock.Value.Block], new Span(use.At.End, use.At.End), [], When: use.When);
+
+    /// <summary>Its step: a call of the library's pass, lent the block, with the numbers written.</summary>
+    public static BuildStep BlockStep(UseItem use, int at) => XsCompute.When(
+        new BuildBlockCall(at, use.OnBlock!.Value.Block, use.OnBlock.Value.Verb, [.. use.Arguments.Select(argument => BuildPasses.ParseAt(argument, at))]), use.When, at);
 }

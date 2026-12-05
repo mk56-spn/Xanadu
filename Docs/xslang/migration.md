@@ -592,7 +592,7 @@ pair was looked at side by side: the same picture at a slightly different moment
       (`px.screenUv`, `px.screenPixel`) and post, dual_kawase, shared_look, shared_paint, view_mirror and image_view
       use those.
 - [x] `Lab/fountain` on XSlang's world (component, tag, query with a tag, spawn/add/despawn, a draw over the query).
-      Matches by eye (a random sim). Not yet: `Lab/particles` (a `Field` block, `Gathered<Entity>`), `Lab/bvh_sparks`
+      Matches by eye (a random sim). Not yet: `Lab/bvh_sparks`
       (a world group of its own, `[Group(after: Sim)]`, and `globallycoherent` lists), `Editor/probe_lanes` (a shared
       outbox, and the probe instrument's XS form, 9.3).
 - [x] Blocks built (`block T name[n] [cached|shared];`, laid by BuildBlocks.Lay as before) and a meshlet's `counts v`
@@ -601,6 +601,10 @@ pair was looked at side by side: the same picture at a slightly different moment
       mesh draw launched a page a copy). Match by eye (they turn with time). `repeat` over one round makes one loop of several
       systems: `Lab/layout_scaling` ported (its graph written out as systems in an after chain; keep and clearAll, called
       at several points, are several systems calling one function). Matches exactly (static).
+- [x] A block's pass at the top level (`field.spread(fade, spread);`, decided), resolved inside `when` and loops too.
+      The world's groups now come first in the order, so a stack's own system after them never waits in a loop.
+      `Lab/particles` ported (fountain, fireworks, trails; a helper named `spawn` renamed `bear`, the keyword). Matches by
+      eye at frame 200 (a random sim).
 - [ ] Waiting on more than one construct: `Lab/gpu_graph_demo` (a depth-only image, `Image3D`, `sampleScreen`, a draw
       over the presented frame). Waiting on block declarations (`Meshes`): `Learn/planet`, `beat_tunnel`,
       `fold_on_beat`, `ocean`, `tour_mesh*`, `Misc/ghost_trail` (also `[History]`), `Lab/scene_room`,

@@ -63,4 +63,35 @@ public sealed class XsBlockTests
     public void AnUnknownBlockIsRefused() =>
         Assert.That(() => Plan(Pooled.Replace("block Meshes", "block Mashes").Replace(" LIFE", "")),
             Throws.InvalidOperationException.With.Message.Contains("Mashes isn't a block a library ships"));
+
+    private const string Spread = """
+        import xanadu;
+
+        block Field field[64, 32];
+        uniform float fade = 1;
+        uniform float amount = 0.4;
+
+        system pour each i < 64 * 32 writes field
+        {
+            field.deposit(float2(i % 64, i / 64) / float2(64, 32), 0.1);
+        }
+
+        field.spread(fade, amount) when fade > 0;
+
+        float4 shade(ItemInput i) { return float4(field.shown(i.uv), 0, 0, 1); }
+        """;
+
+    [Test]
+    public void ABlocksPassRunsAtTheTopLevel()
+    {
+        StackBuild plan = Plan(Spread.Replace("system pour each", "system pour after field_spread each"));
+        BuildBranch branch = plan.Schedule.OfType<BuildBranch>().Single();
+        BuildCall spread = (BuildCall)branch.Yes.Single();
+        Assert.That(plan.Passes[spread.Pass].Name, Is.EqualTo("spread"));
+        Assert.That(spread.Arguments, Has.Length.EqualTo(2));
+    }
+
+    [Test]
+    public void ABlocksPassIsOrderedByWhatItWrites() =>
+        Assert.That(() => Plan(Spread), Throws.InvalidOperationException.With.Message.Contains("both write field"));
 }

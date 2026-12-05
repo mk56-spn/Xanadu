@@ -20,6 +20,7 @@ internal sealed class XsBuild(XsProgram program, string owner)
     private readonly List<(SystemItem System, int Pass)> _systems = [];
     private readonly List<(UseItem Use, int At)> _uses = [];
     private readonly List<(BlockItem Block, string Label, int Start, int End)> _blocks = [];
+    private readonly Dictionary<SystemItem, (UseItem Use, int At)> _blockRuns = [];
 
     /// <summary>The images each draw merges into; none for one into the frame.</summary>
     private readonly Dictionary<SystemItem, string[]> _targets = [];
@@ -114,6 +115,12 @@ internal sealed class XsBuild(XsProgram program, string owner)
                     bool screen = program.Items.OfType<ImageItem>().Any(image => image.Name == pixels.Image && (image.Life == XSlang.ImageLife.Shared || image.View) && image.Width is null);
                     _out.Append(Pixels(file, system, pixels, screen, _world.Swaps(file, system)));
                     break;
+                case UseItem { OnBlock: not null } use:
+                    _out.Append(Emit.Blank(written));
+                    SystemItem run = XsSteps.BlockRun(use);
+                    _systems.Add((run, -1));
+                    _blockRuns[run] = (use, start);
+                    break;
                 case UseItem { Name: "present" } use:
                     _uses.Add((use, start));
                     _out.Append(Emit.Blank(written));
@@ -133,6 +140,8 @@ internal sealed class XsBuild(XsProgram program, string owner)
             _world.Tail(_out, _passes);
         BuildStep Step(SystemItem system)
         {
+            if (_blockRuns.TryGetValue(system, out (UseItem Use, int At) run))
+                return XsSteps.BlockStep(run.Use, run.At);
             int pass = _systems.First(entry => entry.System == system).Pass, at = _passes[pass].Start;
             string[] targets = _targets.GetValueOrDefault(system) ?? [];
             BuildStep step = !system.Draws ? XsCompute.Call(system, pass, at)
@@ -152,40 +161,7 @@ internal sealed class XsBuild(XsProgram program, string owner)
             system => _systems.First(entry => entry.System == system).Pass, picked));
 
         foreach ((UseItem use, int at) in _uses)
-        {
-            (string shown, string? far) = use.Arguments switch
-            {
-                [string one] => (one, null),
-                [string one, string two] => (one, two),
-                _ => ("", null),
-            };
-            int colour = _images.FindIndex(image => image.Name == shown && image.Type is "float4");
-            if (colour < 0 || (far is not null && !_images.Any(image => image.Name == far && image.Type is "float")))
-                throw new XsError(Label(use), use.Line, "present shows a float4 image of the stack, and a float image's depth if given: present(shown); or present(shown, depth);");
-            BuildImage colourImage = _images[colour];
-            BuildImage? depthImage = far is null ? null : _images.First(image => image.Name == far);
-            string name = far is null ? $"present_{shown}" : $"present_{shown}_{far}";
-            _out.Append($"\n#line 1 \"{PresentDraws.Label}\"\n");
-            int start = _out.Length;
-            _out.Append(PresentDraws.Sizes(colourImage, depthImage)).Append($"ItemVertex {name}(ItemVertex v) {{ return v; }}\n");
-            if (depthImage is null)
-                _out.Append($"float4 {name}_look(ItemInput i, Canvas canvas) {{ return {PresentDraws.Read(colourImage)}; }}\n");
-            else
-            {
-                // A pixel with no colour writes no depth either.
-                _out.Append($"struct {name}_texel {{ float4 shown; float far : SV_Depth; }};\n")
-                    .Append($"{name}_texel {name}_look(ItemInput i, Canvas canvas) {{ {name}_texel o; o.shown = {PresentDraws.Read(colourImage)};")
-                    .Append($" if (o.shown.a <= 0.0) discard; o.far = {PresentDraws.Far(depthImage)}; return o; }}\n");
-            }
-
-            steps.Add(XsCompute.When(new BuildDraw(at, _passes.Count, [BuildDraw.Frame]), use.When, at));
-            _passes.Add(new BuildPass(name, 1, null, null, [], start, start)
-            {
-                Draw = (1, 1, name + "_look", [new DrawOutput(far is null ? null : "shown", "float4")]),
-                DepthField = far is null ? null : "far",
-                CoversBox = true,
-            });
-        }
+            steps.Add(XsPresent.Lower(use, at, Label(use), _images, _passes, _out));
 
         steps.AddRange(ordered.Where(system => system.Group is null && OnFrame(system)).Select(Step));
         var constants = new BuildConstants(_out.ToString());
@@ -218,8 +194,10 @@ internal sealed class XsBuild(XsProgram program, string owner)
             && system.After.Any(name => name == other.Name || systems.Where(named => named.Name == name).Any(named => Behind(named, other, seen)));
         // A system waits on the systems it comes after, and on writers of what it reads or writes unless it goes first
         // by hand: a reader put before a writer with after reads what that writer will change. Systems one block
-        // launches never wait on each other: the GPU runs one of them.
-        bool Waits(SystemItem system, SystemItem other) => (system.LaunchedBy is null || system.LaunchedBy != other.LaunchedBy) && (Behind(system, other, [])
+        // launches never wait on each other: the GPU runs one of them. The world's groups run first in the frame.
+        bool Waits(SystemItem system, SystemItem other) => system.Group is null && other.Group is not null
+            || (system.Group is null) == (other.Group is null) && Data(system, other);
+        bool Data(SystemItem system, SystemItem other) => (system.LaunchedBy is null || system.LaunchedBy != other.LaunchedBy) && (Behind(system, other, [])
             || (Writes(other).Intersect(Reads(system).Concat(system.Writes)).Any() && !Behind(other, system, [])));
         List<SystemItem> ordered = [];
         HashSet<SystemItem> placed = [];

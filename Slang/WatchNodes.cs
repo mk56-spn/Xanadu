@@ -283,16 +283,23 @@ public static partial class WatchNodes
     private static void CopyXs(StringBuilder text, BuildBuffer buffer, string outName, string systemName)
     {
         string name = buffer.Name;
+        // A block's part is read through its block; the world's parts need no reads: its groups run before any copy.
+        string reads = buffer.Bundle switch
+        {
+            null => $" reads {name}",
+            "world" => "",
+            { } block => $" reads {block}",
+        };
         if (buffer.Stored)
         {
-            text.Append($"outbox {buffer.Type} {outName}[1];\nsystem {systemName} once reads {name} {{ {outName}[0] = {name}; }}\n");
+            text.Append($"outbox {buffer.Type} {outName}[1];\nsystem {systemName} once{reads} {{ {outName}[0] = {name}; }}\n");
             return;
         }
 
         string guard = buffer.HostSized ? "i < count" : $"i < count && src < {buffer.Count}u";
         text.Append($$"""
             outbox {{buffer.Type}} {{outName}}[{{WindowRows}}];
-            system {{systemName}} each i < {{WindowRows}} reads {{name}}
+            system {{systemName}} each i < {{WindowRows}}{{reads}}
             {
                 uint first = uint(max({{BufPrefix}}{{name}}.x, 0.0));
                 uint count = uint(max({{BufPrefix}}{{name}}.y, 0.0));
