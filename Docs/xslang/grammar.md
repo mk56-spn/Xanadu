@@ -28,10 +28,10 @@ Slang with `#line`s back to the `.xs` file. `static const` may be written `const
 declaration = list | image | resource | inbox | outbox | component | tag | query | uniform ;
 
 list        = "list" type name "[" expr "]" { list-mod } ";" ;
-list-mod    = "kept" ;
+list-mod    = "kept" | "shared" ;
 image       = "image" type name { image-mod } ";" ;
-image-mod   = "cached" | "kept" | "previous" name ;
-resource    = "resource" type name ";" ;
+image-mod   = "cached" | "kept" | "shared" | "view" | "previous" name ;
+resource    = "resource" type name [ "shared" ] ";" ;
 inbox       = "inbox" type name [ "[" expr "]" ] ";" ;
 outbox      = "outbox" type name "[" expr "]" ";" ;
 component   = "component" name "{" { field | method } "}" ;
@@ -47,6 +47,9 @@ uniform     = { attribute } "uniform" type name [ "=" expr ] ";" ;
 | `image float4 far cached;` | `[Cached] Image<float4> far;` | `ImageLife.Cached`: its writers run once, and again when a value they read changes |
 | `image float4 before previous shown;` **(user)** | `[History(shown)] Image<float4> before;` | the history image of `shown`: what it held last frame |
 | `resource Marble marble;` | `Stored<Marble> marble;` | a one-row buffer, kept |
+| `list float4 spots[8] shared;`, `resource uint hits shared;` | `[Shared] [Size(8)] List<float4> spots;` | the frame's: one for every stack that declares it, kept; the runner runs its writers' systems before its readers' |
+| `image float heat shared;` | `[Shared] Image<float> heat;` | the frame's, the screen's size, cleared each frame; read at `i.pixel`, and a pixel system over it writes the screen's pixel under the box's |
+| `image float4 mirrored view;` | `[View] Image<float4> mirrored;` | the canvas drawn again before the stack runs, from the subtree the material names |
 | `inbox Shown looks[LOOKS];` | `[Host] [Size(LOOKS)] List<Shown> looks;` | rows the CPU hands in each frame; without `[n]` the host sizes it. Systems `reads` it; one that `writes` it is refused |
 | `outbox uint seen[4];` | `[Reported] [Size(4)] List<uint> seen;` | rows the GPU writes and the host reads back each frame, a few frames late. The IDE's VALUE and COST maps keep their ranges in one (`xanaduRanges`) |
 | `component Spark { … }` | `[Component] struct Spark { … }` | a `xanadu.world` kind (D4); methods are allowed, as in any Slang struct |

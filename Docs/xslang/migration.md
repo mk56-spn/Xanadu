@@ -538,8 +538,12 @@ the waves of §5 over `Assets/Shaders`.
 - [ ] Waiting on a decision: stacks that declare a library block (`Meshes`, `Pool`, `Field`, `Gathered`, …): how a
       block is declared in XSlang (phase 8 rewrites them as library components; until then, a declaration for an
       old-syntax block?). `Learn/tour_mesh*`, `beat_tunnel`, `ocean`, `planet`, `fold_on_beat`, `Lab/meshes`, …
+- [x] 5.1 `shared` lists, resources and images, `view` images: `Lab/shared_paint`, `Lab/shared_look` (shot as a pair,
+      `--beside`), `Lab/view_mirror`. Pixel-identical.
 - [ ] Waiting on D7 (`repeat`): `Lab/build_bars` (a pass run `passes` times). Not built: `scale` images (`Lab/post`),
-      `shared` and `view` images (`Lab/shared_*`, `Lab/view_mirror`), `[Asset]` (`Lab/bindless`).
+      `[Asset]` (`Lab/bindless`), fixed-size images and reported one-row resources (`Editor/image_view`,
+      `Editor/probe_lanes`), and the probe, watch, shape-site and fixture instruments (9.3–9.5), which still write
+      old attributes.
 - [ ] 9.2 gap: the COST and VALUE maps paint draw fragments and plain functions taking `ItemInput`, not an XSlang
       pixel system's body (`trace_wave`, batch B's steps show no map).
 - [ ] Deletes once no `.slang` stack uses them: `ColourUniforms`, `DeformGrid`, the `[Default]` handling.

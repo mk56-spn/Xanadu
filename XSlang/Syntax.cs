@@ -33,8 +33,9 @@ public sealed record SlangItem(Span At, int Line, string? Name) : Item(At, Line)
 /// <summary>Something a stack keeps on the GPU, reached by its name: a list, an image, a resource or a query.</summary>
 public abstract record Declaration(Span At, int Line, string Type, string Name) : Item(At, Line);
 
-/// <summary><c>list T name[n] [kept];</c>: <see cref="Size"/> rows of T.</summary>
-public sealed record ListItem(Span At, int Line, string Type, string Name, string Size, bool Kept) : Declaration(At, Line, Type, Name);
+/// <summary><c>list T name[n] [kept | shared];</c>: <see cref="Size"/> rows of T.</summary>
+/// <param name="Shared"><c>shared</c>: the frame's, one list for every stack that declares it.</param>
+public sealed record ListItem(Span At, int Line, string Type, string Name, string Size, bool Kept, bool Shared = false) : Declaration(At, Line, Type, Name);
 
 /// <summary>
 /// <c>inbox T name[n];</c> (or <c>inbox T name;</c>, sized by the host): rows the CPU hands in each frame, read by the
@@ -60,14 +61,18 @@ public enum ImageLife
 
     /// <summary><c>cached</c>: written once, and again only when what its writers read changes.</summary>
     Cached,
+
+    /// <summary><c>shared</c>: the frame's, the screen's size, one for every stack that declares it, cleared each frame.</summary>
+    Shared,
 }
 
-/// <summary><c>image T name [cached | kept] [previous other];</c>.</summary>
+/// <summary><c>image T name [cached | kept | shared | view] [previous other];</c>.</summary>
 /// <param name="Previous">For a history image, the image whose last frame it holds; null otherwise.</param>
-public sealed record ImageItem(Span At, int Line, string Type, string Name, ImageLife Life, string? Previous) : Declaration(At, Line, Type, Name);
+/// <param name="View"><c>view</c>: the canvas drawn again before the stack runs, from the subtree its material names.</param>
+public sealed record ImageItem(Span At, int Line, string Type, string Name, ImageLife Life, string? Previous, bool View = false) : Declaration(At, Line, Type, Name);
 
-/// <summary><c>resource T name;</c>: one row, kept, read by its plain name.</summary>
-public sealed record ResourceItem(Span At, int Line, string Type, string Name) : Declaration(At, Line, Type, Name);
+/// <summary><c>resource T name [shared];</c>: one row, kept, read by its plain name.</summary>
+public sealed record ResourceItem(Span At, int Line, string Type, string Name, bool Shared = false) : Declaration(At, Line, Type, Name);
 
 /// <summary><c>query name = entity with A, B max n;</c>: the world's rows with those components, listed.</summary>
 public sealed record QueryItem(Span At, int Line, string Name, IReadOnlyList<string> With, string Most) : Declaration(At, Line, "Entity", Name);

@@ -38,6 +38,24 @@ public sealed class ParserTests
     }
 
     [Test]
+    public void SharedAndViewDeclarationsParse()
+    {
+        XsFile file = Parse("""
+            image float heat shared;
+            list float4 spots[8] shared;
+            resource uint hits shared;
+            image float4 mirrored view;
+            outbox uint seen[4];
+            """);
+        Assert.That(((ImageItem)file.Items[0]).Life, Is.EqualTo(ImageLife.Shared));
+        Assert.That(((ListItem)file.Items[1]).Shared);
+        Assert.That(((ResourceItem)file.Items[2]).Shared);
+        Assert.That(((ImageItem)file.Items[3]).View);
+        Assert.That(((OutboxItem)file.Items[4]).Size, Is.EqualTo("4"));
+        Assert.That(() => Parse("image float4 far view kept;"), Throws.InstanceOf<XsError>());
+    }
+
+    [Test]
     public void DeclarationsParse()
     {
         XsFile file = Parse("""

@@ -120,4 +120,14 @@ public sealed class XsInboxGridTests
         BuildStep first = plan.Schedule.First();
         Assert.That(plan.Passes[((BuildCall)first).Pass].Name, Is.EqualTo("xanaduPrintsClear"));
     }
+
+    [Test]
+    public void SharedDeclarationsAreTheFrames()
+    {
+        string shared = Sea.Replace("image float depth;", "image float depth shared;\nlist float4 spots[8] shared;")
+            .Replace("writes depth", "writes depth, spots").Replace("px.value = float4(1);", "px.value = float4(1); spots[0] = 1;");
+        StackBuild plan = Compile(shared).Build!.Shape;
+        Assert.That(plan.Images.Single(image => image.Name == "depth").Shared);
+        Assert.That(plan.Buffers.Single(buffer => buffer.Name == "spots").Shared);
+    }
 }

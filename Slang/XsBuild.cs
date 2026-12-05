@@ -99,7 +99,8 @@ internal sealed class XsBuild(XsProgram program, string owner)
                         Pixels = BuildPasses.PixelTile,
                         Signature = "ItemInput i, Canvas canvas",
                     });
-                    _out.Append(Pixels(file, system, pixels, _world.Swaps(file, system)));
+                    bool screen = program.Items.OfType<ImageItem>().Any(image => image.Name == pixels.Image && (image.Life == XSlang.ImageLife.Shared || image.View));
+                    _out.Append(Pixels(file, system, pixels, screen, _world.Swaps(file, system)));
                     break;
                 case UseItem { Name: "present" } use:
                     _uses.Add((use, start));
@@ -275,8 +276,8 @@ internal sealed class XsBuild(XsProgram program, string owner)
     /// <summary>A list (its rows), a resource (one row, read by its plain name), an inbox (the host's rows) or an outbox (rows the host reads back) as the plan's buffer.</summary>
     private BuildBuffer Buffer(Declaration declared, int start, int end, BuildConstants constants)
     {
-        if (declared is ResourceItem)
-            return new BuildBuffer(declared.Name, declared.Type, 1, false, start, end, Stored: true);
+        if (declared is ResourceItem resource)
+            return new BuildBuffer(declared.Name, declared.Type, 1, false, start, end, Shared: resource.Shared, Stored: true);
         if (declared is InboxItem { Size: null })
             return new BuildBuffer(declared.Name, declared.Type, 0, false, start, end, Host: true);
         if (declared is InboxItem { Size: { } most } inbox)
@@ -291,11 +292,15 @@ internal sealed class XsBuild(XsProgram program, string owner)
         BuildValue size = BuildPasses.Evaluate(BuildPasses.ParseAt(written, start), start, constants.Of);
         if (!size.Whole || size.Long < 1)
             throw new XsError(Label(declared), declared.Line, $"a list's size is a whole number of rows, at least 1 ({declared.Name} has {size})");
-        return new BuildBuffer(declared.Name, declared.Type, size.Long, false, start, end, Reported: declared is OutboxItem);
+        return new BuildBuffer(declared.Name, declared.Type, size.Long, false, start, end, Shared: declared is ListItem { Shared: true },
+            Reported: declared is OutboxItem);
     }
 
-    /// <summary>A pixel system as the function a pixel pass calls, every line where it was.</summary>
-    private static string Pixels(XsFile file, SystemItem system, PixelDomain pixels, List<(Span, string)> values)
+    /// <summary>
+    /// A pixel system as the function a pixel pass calls, every line where it was. It runs over the item's box; a
+    /// <paramref name="screen"/> image (shared) is the screen's, so its pixel is the screen's one under the box's.
+    /// </summary>
+    private static string Pixels(XsFile file, SystemItem system, PixelDomain pixels, bool screen, List<(Span, string)> values)
     {
         // The header up to the body's brace becomes the signature, padded to its height.
         string header = file.Text[system.At.Start..(system.Body.Start - 1)];
@@ -306,20 +311,21 @@ internal sealed class XsBuild(XsProgram program, string owner)
             XSlang.Token row = file.Tokens[k];
             if (row.Start >= system.Body.Start && row.End <= system.Body.End && row.Text == pixels.Pixel
                 && file.Tokens[k + 1].Is(".") && file.Tokens[k + 2].Text == "value" && !(k > 0 && file.Tokens[k - 1].Is(".")))
-                values.Add((new Span(row.Start - system.Body.Start, file.Tokens[k + 2].End - system.Body.Start), $"{pixels.Image}[{pixels.Pixel}.at]"));
+                values.Add((new Span(row.Start - system.Body.Start, file.Tokens[k + 2].End - system.Body.Start), screen ? $"{pixels.Image}[uint2(i.pixel)]" : $"{pixels.Image}[{pixels.Pixel}.at]"));
         }
 
         return text.Append(Emit.Replaced(system.Body.Of(file.Text), values)).Append('}').ToString();
     }
 
+    /// <summary>A shared image is the frame's and a view the canvas again: both read at the screen's pixels, <c>i.pixel</c>.</summary>
     private static BuildImage Image(ImageItem image, int start, int end) => new(image.Name,
-        Texel.Of(image.Type, null)?.Format ?? throw new XsError("", image.Line, $"an image holds {string.Join(", ", Texel.Types)}; not {image.Type}"),
+        Texel.Of(image.Type, image.View ? "Compact" : null)?.Format ?? throw new XsError("", image.Line, $"an image holds {string.Join(", ", Texel.Types)}; not {image.Type}"),
         image.Type, 0, start, end, image.Life switch
         {
             XSlang.ImageLife.Cached => ImageLife.Cached,
             XSlang.ImageLife.Kept => ImageLife.Kept,
             _ => ImageLife.Frame,
-        });
+        }, Shared: image.Life == XSlang.ImageLife.Shared, View: image.View);
 
     /// <summary>The images with each <c>previous</c> made its source's history.</summary>
     public void Link()

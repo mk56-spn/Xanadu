@@ -102,8 +102,9 @@ public static class Parser
         string size = cursor.Expression();
         cursor.Expect("]");
         bool kept = cursor.Accept("kept");
+        bool shared = !kept && cursor.Accept("shared");
         cursor.Expect(";");
-        return new ListItem(Through(cursor, first), first.Line, type, name, size, kept);
+        return new ListItem(Through(cursor, first), first.Line, type, name, size, kept, shared);
     }
 
     private static InboxItem Inbox(Cursor cursor, Token first)
@@ -138,32 +139,38 @@ public static class Parser
         string name = cursor.Name();
         ImageLife life = ImageLife.Frame;
         string? previous = null;
+        bool view = false;
         while (!cursor.Accept(";"))
         {
             Token said = cursor.Peek();
-            if (cursor.Accept("cached") || cursor.Accept("kept"))
+            if (cursor.Accept("cached") || cursor.Accept("kept") || cursor.Accept("shared"))
             {
                 if (life != ImageLife.Frame)
-                    throw cursor.Error(said, "an image is cached or kept, not both");
-                life = said.Text == "cached" ? ImageLife.Cached : ImageLife.Kept;
+                    throw cursor.Error(said, "an image is one of cached, kept or shared");
+                life = said.Text switch { "cached" => ImageLife.Cached, "kept" => ImageLife.Kept, _ => ImageLife.Shared };
             }
+            else if (cursor.Accept("view"))
+                view = true;
             else if (cursor.Accept("previous"))
                 previous = cursor.Name();
             else
-                throw cursor.Error("an image takes cached, kept or previous <image>, then ';'");
+                throw cursor.Error("an image takes cached, kept, shared, view or previous <image>, then ';'");
         }
 
-        if (previous is not null && life != ImageLife.Frame)
-            throw cursor.Error(first, "a previous image is its source's last frame, so it is neither cached nor kept");
-        return new ImageItem(Through(cursor, first), first.Line, type, name, life, previous);
+        if (previous is not null && (life != ImageLife.Frame || view))
+            throw cursor.Error(first, "a previous image is its source's last frame, so it is nothing else");
+        if (view && life != ImageLife.Frame)
+            throw cursor.Error(first, "a view is the canvas drawn again each frame, so it is neither cached, kept nor shared");
+        return new ImageItem(Through(cursor, first), first.Line, type, name, life, previous, view);
     }
 
     private static ResourceItem Resource(Cursor cursor, Token first)
     {
         string type = cursor.Type();
         string name = cursor.Name();
+        bool shared = cursor.Accept("shared");
         cursor.Expect(";");
-        return new ResourceItem(Through(cursor, first), first.Line, type, name);
+        return new ResourceItem(Through(cursor, first), first.Line, type, name, shared);
     }
 
     private static ComponentItem Component(Cursor cursor, Token first)
