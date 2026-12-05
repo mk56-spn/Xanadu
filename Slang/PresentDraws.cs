@@ -90,16 +90,8 @@ public static class PresentDraws
     /// <summary>The generated draw and its shade.</summary>
     private static string Draw(StackBuild build, string name, BuildImage colour, BuildImage? depth)
     {
-        string read = colour switch
-        {
-            { Screen: true, Size.Box: true } => $"{colour.Name}[uint2(i.pixel)]",
-            { Screen: true } => $"filtered({colour.Name}, i.screenUv * {Extent(colour)}, {Extent(colour)})",
-            { Size.Box: true } => $"{colour.Name}[group.pixel]",
-            _ => $"filtered({colour.Name}, (float2(group.pixel) + 0.5) * {Extent(colour)} / canvas.size, {Extent(colour)})",
-        };
-        BuildImage?[] shown = [colour, depth];
-        string sizes = string.Concat(shown.Where(image => image is { Screen: true, Size: { Box: false, Fixed: false } })
-            .Select(image => $"float2 {image!.Name}_extent() {{ uint w, h; {image.Name}.GetDimensions(w, h); return float2(w, h); }}\n"));
+        string read = Read(colour);
+        string sizes = Sizes(colour, depth);
         if (depth is null)
             return $$"""
                 {{sizes}}[CoversBox] [Draw(shade: {{name}}_look)]
@@ -108,13 +100,7 @@ public static class PresentDraws
 
                 """;
 
-        string far = depth switch
-        {
-            { Screen: true, Size.Box: true } => $"{depth.Name}[uint2(i.pixel)]",
-            { Screen: true } => $"{depth.Name}[uint2(i.screenUv * {Extent(depth)})]",
-            { Size.Box: true } => $"{depth.Name}[group.pixel]",
-            _ => $"{depth.Name}[uint2((float2(group.pixel) + 0.5) * {Extent(depth)} / canvas.size)]",
-        };
+        string far = Far(depth);
         return $$"""
             {{sizes}}struct {{name}}_texel { float4 shown; float far : SV_Depth; };
             [CoversBox] [Draw(shade: {{name}}_look)]
@@ -131,6 +117,28 @@ public static class PresentDraws
 
             """;
     }
+
+    /// <summary>The colour a present's shade (taking <c>i</c> and <c>canvas</c>) shows at its pixel, whatever the image's size.</summary>
+    internal static string Read(BuildImage colour) => colour switch
+    {
+        { Screen: true, Size.Box: true } => $"{colour.Name}[uint2(i.pixel)]",
+        { Screen: true } => $"filtered({colour.Name}, i.screenUv * {Extent(colour)}, {Extent(colour)})",
+        { Size.Box: true } => $"{colour.Name}[group.pixel]",
+        _ => $"filtered({colour.Name}, (float2(group.pixel) + 0.5) * {Extent(colour)} / canvas.size, {Extent(colour)})",
+    };
+
+    /// <summary>The depth a present's shade writes at its pixel.</summary>
+    internal static string Far(BuildImage depth) => depth switch
+    {
+        { Screen: true, Size.Box: true } => $"{depth.Name}[uint2(i.pixel)]",
+        { Screen: true } => $"{depth.Name}[uint2(i.screenUv * {Extent(depth)})]",
+        { Size.Box: true } => $"{depth.Name}[group.pixel]",
+        _ => $"{depth.Name}[uint2((float2(group.pixel) + 0.5) * {Extent(depth)} / canvas.size)]",
+    };
+
+    /// <summary>The helpers a present's shade needs: the size of a scaled screen image, asked of its texture.</summary>
+    internal static string Sizes(params BuildImage?[] shown) => string.Concat(shown.Where(image => image is { Screen: true, Size: { Box: false, Fixed: false } })
+        .Select(image => $"float2 {image!.Name}_extent() {{ uint w, h; {image.Name}.GetDimensions(w, h); return float2(w, h); }}\n"));
 
     /// <summary>
     /// The texels an image covers, in the draw's shade: fixed, or the box (its <c>canvas.size</c>) scaled and rounded up;

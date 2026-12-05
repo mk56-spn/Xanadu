@@ -1,4 +1,4 @@
-// SHADE: the bars build() left, from the half its last pass wrote.
+// SHADE: the bars the systems left, from the half its last pass wrote.
 import xanadu;
 
 float4 shade(ItemInput i)

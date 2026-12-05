@@ -78,6 +78,9 @@ public static class Checks
         if (system.Writes.FirstOrDefault(name => declared[name] is InboxItem) is { } handed)
             throw new XsError(label, system.Line, $"{handed} is an inbox: the host writes it, so {system.Name} reads it");
 
+        if (system.Repeat is not null && (system.Domain is not (OnceDomain or IndexDomain) || system.Draws || system.Group is not null))
+            throw new XsError(label, system.Line, $"{system.Name} repeats, which is built for systems over numbers (once, each i < n) outside the world's groups");
+
         if (system.Own is { } own && !declared.ContainsKey(own))
             throw new XsError(label, system.Line, $"{system.Name} runs over {own}, which isn't declared");
         if (system.Domain is EntityDomain { Query: { } query } && declared.GetValueOrDefault(query) is not QueryItem)

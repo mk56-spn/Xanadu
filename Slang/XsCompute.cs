@@ -15,7 +15,8 @@ internal static class XsCompute
     public static BuildPass Pass(SystemItem system, int start, Func<BuildConstants> constants, string label)
     {
         (int threads, string over) = system.Domain is IndexDomain index ? (Group(index, start, constants, label, system.Line), index.Most ?? index.Count) : (1, "1");
-        return new BuildPass(system.Name, threads, BuildPasses.ParseAt(over, start), null, [], start, start)
+        BuildParameter[] round = system.Repeat is { } repeat ? [new BuildParameter(repeat.Round, null)] : [];
+        return new BuildPass(system.Name, threads, BuildPasses.ParseAt(over, start), null, round, start, start)
         {
             OverName = System.Text.RegularExpressions.Regex.IsMatch(over, @"^\w+$") ? over : null,
         };
@@ -26,11 +27,22 @@ internal static class XsCompute
     {
         string header = file.Text[system.At.Start..(system.Body.Start - 1)];
         string index = system.Domain is IndexDomain counted ? counted.Index : "xanaduOnce";
-        var text = new StringBuilder($"void {system.Name}(uint {index})").Append(Emit.Blank(header)).Append('{');
+        string round = system.Repeat is { } repeat ? $", uint {repeat.Round}" : "";
+        var text = new StringBuilder($"void {system.Name}(uint {index}{round})").Append(Emit.Blank(header)).Append('{');
         if (system.Domain is IndexDomain { Most: not null } bounded)
             text.Append($" if ({index} >= ({bounded.Count})) return;");
         return text.Append(body).Append('}').ToString();
     }
+
+    /// <summary>The system's pass run: once, or <c>repeat r &lt; n</c> times, round r handed to it.</summary>
+    public static BuildStep Call(SystemItem system, int pass, int at) => system.Repeat is { } repeat
+        ? new BuildLoop(at, repeat.Round, BuildPasses.ParseAt("0", at), BuildPasses.ParseAt($"{repeat.Round} < ({repeat.Count})", at), "++", null,
+            [new BuildCall(at, pass, [BuildPasses.ParseAt(repeat.Round, at)])])
+        : new BuildCall(at, pass, []);
+
+    /// <summary>A step run only <c>when</c> its value (read on the CPU) isn't 0.</summary>
+    public static BuildStep When(BuildStep step, string? when, int at) =>
+        when is null ? step : new BuildBranch(at, BuildPasses.ParseAt(when, at), [step], []);
 
     private static int Group(IndexDomain index, int start, Func<BuildConstants> constants, string label, int line)
     {

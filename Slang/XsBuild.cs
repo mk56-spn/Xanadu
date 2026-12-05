@@ -128,18 +128,20 @@ internal sealed class XsBuild(XsProgram program, string owner)
             _world.Tail(_out, _passes);
         BuildStep Step(SystemItem system)
         {
-            int pass = _systems.First(entry => entry.System == system).Pass;
-            if (!system.Draws)
-                return new BuildCall(_passes[pass].Start, pass, []);
+            int pass = _systems.First(entry => entry.System == system).Pass, at = _passes[pass].Start;
             string[] targets = _targets.GetValueOrDefault(system) ?? [];
-            return new BuildDraw(_passes[pass].Start, pass, targets.Length == 0 ? [BuildDraw.Frame] : [.. targets.Select(target => _images.FindIndex(image => image.Name == target))]);
+            BuildStep step = !system.Draws ? XsCompute.Call(system, pass, at)
+                : new BuildDraw(at, pass, targets.Length == 0 ? [BuildDraw.Frame] : [.. targets.Select(target => _images.FindIndex(image => image.Name == target))]);
+            return XsCompute.When(step, system.When, at);
         }
 
         List<SystemItem> ordered = Ordered();
         GraphGroup[] groups = [];
         List<BuildStep> steps = _world.Any ? _world.Groups(ordered, Step, _passes, out groups) : [];
         Groups = groups;
-        steps.AddRange(ordered.Where(system => system.Group is null).Select(Step));
+        // A draw merged into the frame lands on what present shows: after the presents.
+        bool OnFrame(SystemItem system) => system.Draws && (_targets.GetValueOrDefault(system) ?? []).Length == 0;
+        steps.AddRange(ordered.Where(system => system.Group is null && !OnFrame(system)).Select(Step));
 
         foreach ((UseItem use, int at) in _uses)
         {
@@ -152,23 +154,23 @@ internal sealed class XsBuild(XsProgram program, string owner)
             int colour = _images.FindIndex(image => image.Name == shown && image.Type is "float4");
             if (colour < 0 || (far is not null && !_images.Any(image => image.Name == far && image.Type is "float")))
                 throw new XsError(Label(use), use.Line, "present shows a float4 image of the stack, and a float image's depth if given: present(shown); or present(shown, depth);");
-            if (_images.Where(image => image.Name == shown || image.Name == far).FirstOrDefault(image => !image.Size.Box) is { } other)
-                throw new XsError(Label(use), use.Line, $"{other.Name} isn't the item's size; present of other sizes isn't built yet");
+            BuildImage colourImage = _images[colour];
+            BuildImage? depthImage = far is null ? null : _images.First(image => image.Name == far);
             string name = far is null ? $"present_{shown}" : $"present_{shown}_{far}";
             _out.Append($"\n#line 1 \"{PresentDraws.Label}\"\n");
             int start = _out.Length;
-            _out.Append($"ItemVertex {name}(ItemVertex v) {{ return v; }}\n");
-            if (far is null)
-                _out.Append($"float4 {name}_look(ItemInput i, Canvas canvas) {{ return {shown}[group.pixel]; }}\n");
+            _out.Append(PresentDraws.Sizes(colourImage, depthImage)).Append($"ItemVertex {name}(ItemVertex v) {{ return v; }}\n");
+            if (depthImage is null)
+                _out.Append($"float4 {name}_look(ItemInput i, Canvas canvas) {{ return {PresentDraws.Read(colourImage)}; }}\n");
             else
             {
                 // A pixel with no colour writes no depth either.
                 _out.Append($"struct {name}_texel {{ float4 shown; float far : SV_Depth; }};\n")
-                    .Append($"{name}_texel {name}_look(ItemInput i, Canvas canvas) {{ {name}_texel o; o.shown = {shown}[group.pixel];")
-                    .Append($" if (o.shown.a <= 0.0) discard; o.far = {far}[group.pixel]; return o; }}\n");
+                    .Append($"{name}_texel {name}_look(ItemInput i, Canvas canvas) {{ {name}_texel o; o.shown = {PresentDraws.Read(colourImage)};")
+                    .Append($" if (o.shown.a <= 0.0) discard; o.far = {PresentDraws.Far(depthImage)}; return o; }}\n");
             }
 
-            steps.Add(new BuildDraw(at, _passes.Count, [BuildDraw.Frame]));
+            steps.Add(XsCompute.When(new BuildDraw(at, _passes.Count, [BuildDraw.Frame]), use.When, at));
             _passes.Add(new BuildPass(name, 1, null, null, [], start, start)
             {
                 Draw = (1, 1, name + "_look", [new DrawOutput(far is null ? null : "shown", "float4")]),
@@ -177,6 +179,7 @@ internal sealed class XsBuild(XsProgram program, string owner)
             });
         }
 
+        steps.AddRange(ordered.Where(system => system.Group is null && OnFrame(system)).Select(Step));
         var constants = new BuildConstants(_out.ToString());
         List<BuildBuffer> buffers = [.. _buffers.Select(entry => Buffer(entry.Declared, entry.Start, entry.End, constants))];
         return new BuildParts(buffers, _images, _passes, steps, _world.Any ? _world.Bundles(buffers, constants) : []);

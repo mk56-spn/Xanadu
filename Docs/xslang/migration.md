@@ -155,6 +155,17 @@ data; these need a construct. Proposal: `repeat n` on a system (`system halve in
 mip[n]`), and `when <value>` for a system that runs only when a value says so. Both lower to plan nodes the runner
 already has (repeated nodes, picked commands).
 
+**D7 decided (user, 2026-12-05):** `system smooth repeat r < passes each …`: the system runs n times in a row, each
+after the last, and the body sees its round `r` (for mip chains). `when <expr>` on a system and on `present(…)`: the
+value is read on the CPU (uniforms and constants), and the plan skips the node.
+
+**Blocks decided (user, 2026-12-05):** `block T name[n] [cached|kept];` (`block Meshes pool[PAGES] cached;`,
+`block Field field[W, H];`, `block Gathered<Entity> living[CAP];`): a library-made block; the library type gives its
+layout and methods, the stack its size and life.
+
+**GPU-picked work decided (user, 2026-12-05):** launch from a resource: a system says `launched by <expr>` over a
+resource another system fills (which one runs, and its count, picked on the GPU), lowering to the picked commands.
+
 **D8. Converting: a one-off tool for the simple stacks, by hand for the rest.**
 `Tools/StackPort` (deleted in phase 10) rewrites the mechanical cases (uniforms, `shade`, `deform`, simple passes) and
 leaves `TODO(port)` lines where it can't. Graph and world stacks are ported by hand, in waves, and each wave is
@@ -569,7 +580,7 @@ pair was looked at side by side: the same picture at a slightly different moment
       them: `Lab/chess` (a root a group, `build()` order kept with `after`), `Lab/layout_sizing` (512-thread groups,
       `groupshared`), and `Editor/image_view` (`latch` reads `heldInfo` before `measure` writes it; `measure` is now a
       `once` system; `probe` and `stats` one-row outboxes). Static shots compare exactly; image_view's shot is its
-      empty view (watching an image isn't exercised in a shot). Left: `Lab/layout_scaling` (loops in `graph()`, D7).
+      empty view (watching an image isn't exercised in a shot). Left: `Lab/layout_scaling` (loops in `graph()`: D7's `repeat` is built now).
       Pixel-system bodies used `i.screenUv` / `i.pixel`, the lowering's own names: `Pixel` now carries them
       (`px.screenUv`, `px.screenPixel`) and post, dual_kawase, shared_look, shared_paint, view_mirror and image_view
       use those.
@@ -581,9 +592,11 @@ pair was looked at side by side: the same picture at a slightly different moment
       over the presented frame). Waiting on block declarations (`Meshes`): `Learn/planet`, `beat_tunnel`,
       `fold_on_beat`, `ocean`, `tour_mesh*`, `Misc/ghost_trail` (also `[History]`), `Lab/scene_room`,
       `Lab/forward_deferred`. On `[Opaque] [OrderDepth]` (early depth): `Lab/osu_slider`.
-- [ ] Waiting on 5.5 (GPU-picked work, `Commands`): `Lab/picked_passes`, `Lab/picked_pixels`. Waiting on D7 (`when`
-      in the schedule): `Lab/sizes` (`if (coarse) present(glow); else …`).
-- [ ] Waiting on D7 (`repeat`): `Lab/build_bars` (a pass run `passes` times). Not built: `[Asset]` (`Lab/bindless`),
+- [x] D7 built: `repeat r < n` and `when v` (systems and present). `Lab/build_bars` (repeat), `Lab/sizes` (when; its
+      present of the quarter-size `glow` needed present of scaled images, now PresentDraws' lookups; and its sheet
+      drawn after the presents). Frame draws now run after the presents. Match by eye (both animate).
+- [ ] Waiting on 5.5 (GPU-picked work, decided: `launched by`): `Lab/picked_passes`, `Lab/picked_pixels`.
+- [ ] Not built: `[Asset]` (`Lab/bindless`),
       `Editor/probe_lanes` (shared, reported), and the probe, shape-site and fixture instruments (9.3–9.5), which still write
       old attributes.
 - [ ] 9.2 gap: the COST and VALUE maps paint draw fragments and plain functions taking `ItemInput`, not an XSlang

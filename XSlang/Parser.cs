@@ -236,7 +236,7 @@ public static class Parser
             Token token = cursor.Tokens[k];
             depth += token.Is("(") ? 1 : token.Is(")") ? -1 : 0;
             if (depth == 0)
-                return k + 1 < cursor.Tokens.Count && cursor.Tokens[k + 1].Is(";");
+                return k + 1 < cursor.Tokens.Count && (cursor.Tokens[k + 1].Is(";") || cursor.Tokens[k + 1].Is("when"));
         }
 
         return false;
@@ -256,8 +256,9 @@ public static class Parser
             cursor.Expect(")");
         }
 
+        string? when = cursor.Accept("when") ? cursor.Expression() : null;
         cursor.Expect(";");
-        return new UseItem(Through(cursor, first), first.Line, name, arguments);
+        return new UseItem(Through(cursor, first), first.Line, name, arguments, when);
     }
 
     /// <summary>

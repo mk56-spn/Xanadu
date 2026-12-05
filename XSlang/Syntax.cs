@@ -95,7 +95,7 @@ public sealed record UniformItem(Span At, int Line, string Attributes, string Ty
 public sealed record TagItem(Span At, int Line, string Name) : Item(At, Line);
 
 /// <summary><c>name(arguments);</c> at the top level: a library system used with these arguments (<c>present(shown);</c>).</summary>
-public sealed record UseItem(Span At, int Line, string Name, IReadOnlyList<string> Arguments) : Item(At, Line);
+public sealed record UseItem(Span At, int Line, string Name, IReadOnlyList<string> Arguments, string? When = null) : Item(At, Line);
 
 /// <summary>How a system's row reaches a column: <c>in</c> reads it, <c>out</c> writes it, <c>inout</c> both.</summary>
 public enum Access
@@ -157,12 +157,15 @@ public enum StatementKind
 }
 
 /// <summary>
-/// <c>system name [in Group] [after a, b] (once | each …) [reads …] [writes …] { body }</c>. <see cref="Body"/> is inside
-/// the braces; <see cref="Statements"/> are XSlang's statements found in it.
+/// <c>system name [in Group] [after a, b] [repeat r &lt; n] [when v] (once | each …) [reads …] [writes …] { body }</c>.
+/// <see cref="Body"/> is inside the braces; <see cref="Statements"/> are XSlang's statements found in it.
 /// </summary>
 /// <param name="Launch">For a mesh draw, the grid its copies are launched over; null for one copy and for other systems.</param>
+/// <param name="Repeat">Run that many times in a row, the body seeing its round; null to run once a frame.</param>
+/// <param name="When">A value read on the CPU: the system runs only when it isn't 0; null to always run.</param>
 public sealed record SystemItem(Span At, int Line, string Name, string? Group, IReadOnlyList<string> After, Domain Domain,
-    IReadOnlyList<string> Reads, IReadOnlyList<string> Writes, Span Body, IReadOnlyList<Statement> Statements, Launch? Launch = null) : Item(At, Line)
+    IReadOnlyList<string> Reads, IReadOnlyList<string> Writes, Span Body, IReadOnlyList<Statement> Statements, Launch? Launch = null,
+    Repeat? Repeat = null, string? When = null) : Item(At, Line)
 {
     /// <summary>Whether its body draws: it holds a <c>raster</c>.</summary>
     public bool Draws => Statements.Any(statement => statement.Kind == StatementKind.Raster);
@@ -178,3 +181,6 @@ public sealed record SystemItem(Span At, int Line, string Name, string? Group, I
     /// <summary>What it reads by its domain: the list a draw's copies are; null for the others.</summary>
     public string? Drawn => Draws && Domain is RowDomain rows ? rows.List : null;
 }
+
+/// <summary><c>repeat r &lt; n</c>: rounds 0 to n - 1, one after the other, the round named <see cref="Round"/>.</summary>
+public sealed record Repeat(string Round, string Count);

@@ -2,7 +2,7 @@ namespace XSlang;
 
 /// <summary>
 /// A system's header and the XSlang statements in its body:
-/// <c>system name [in G] [after a, b] (once | each …) [reads …] [writes …] { … }</c> (grammar.md §3, §5).
+/// <c>system name [in G] [after a, b] [repeat r &lt; n] [when v] (once | each …) [reads …] [writes …] { … }</c> (grammar.md §3, §5).
 /// </summary>
 internal static class SystemParser
 {
@@ -11,6 +11,15 @@ internal static class SystemParser
         string name = cursor.Name();
         string? group = cursor.Accept("in") ? cursor.Name() : null;
         List<string> after = cursor.Accept("after") ? cursor.Names() : [];
+        Repeat? repeat = null;
+        if (cursor.Accept("repeat"))
+        {
+            string round = cursor.Name();
+            cursor.Expect("<");
+            repeat = new Repeat(round, cursor.Expression("when", "launch", "once", "each"));
+        }
+
+        string? when = cursor.Accept("when") ? cursor.Expression("launch", "once", "each") : null;
         Launch? launch = cursor.Accept("launch") ? Launched(cursor) : null;
         Domain domain = cursor.Accept("once") ? new OnceDomain()
             : cursor.Accept("each") ? Each(cursor)
@@ -32,7 +41,7 @@ internal static class SystemParser
         Span body = cursor.Block();
         List<Statement> statements = Statements(cursor.Tokens, open + 1, cursor.At - 1, cursor.Label);
         return new SystemItem(new Span(first.Start, cursor.Tokens[cursor.At - 1].End), first.Line, name, group, after, domain,
-            reads, writes, body, statements, launch);
+            reads, writes, body, statements, launch, repeat, when);
     }
 
     /// <summary>After <c>launch</c>: <c>grid(w, h) cell c [count f(c)]</c>.</summary>
