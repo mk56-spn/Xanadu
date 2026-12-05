@@ -29,10 +29,10 @@ namespace Xanadu.Slang;
 /// <c>twist</c>, <c>bulge</c>, <c>sway</c>, <c>curl</c>, <c>jitter</c>)
 /// with no <c>[Grid(columns, rows)]</c> on it. The shader tool's preview draws its
 /// own grid, so it looks right there, but on a level item it has four corners and
-/// the bend comes out flat. Not on a stack with a <c>graph()</c>: its nodes need the quad uncut.</item>
-/// <item>XS009: a <c>[Grid]</c> on a stack with a <c>graph()</c>. Its nodes work on the item's
+/// the bend comes out flat. Not on a stack with systems (XSlang) or a <c>graph()</c>: they need the quad uncut.</item>
+/// <item>XS009: a <c>[Grid]</c> on a stack with systems or a <c>graph()</c>. They work on the item's
 /// quad as it is placed; a grid is cut on the GPU, so they get no box to work in. Bend in a
-/// <c>[Draw]</c>'s grid instead.</item>
+/// draw's own grid instead (<c>raster grid(c, r) of f</c>).</item>
 /// </list>
 /// Read as text, a statement at a time: no flow analysis, so a value set in
 /// only one branch of an <c>if</c> before it is read isn't caught.
@@ -327,7 +327,8 @@ public static partial class SlangLint
             SlangSeverity.Warning, Rule: SlangRule.GridlessBend);
     }
 
-    [GeneratedRegex(@"\bvoid\s+(?:graph|build)\s*\(\s*\)")]
+    /// <summary>A stack with a graph: an old-path <c>graph()</c> or <c>build()</c>, or an XSlang system or <c>present(…);</c>.</summary>
+    [GeneratedRegex(@"\bvoid\s+(?:graph|build)\s*\(\s*\)|^[ \t]*(?:\[[^\]\n]*\]\s*)*system\s+\w+|^[ \t]*present\s*\(", RegexOptions.Multiline)]
     private static partial Regex GraphEntry();
 
     /// <summary>XS009: a [Grid] on a stack with a graph, whose nodes need the item's quad uncut.</summary>
@@ -340,7 +341,7 @@ public static partial class SlangLint
         (int line, int column) = Place(code, grid.Index);
         yield return new SlangProblem(
             line, column,
-            "XS009 · this stack has a graph, whose nodes need the item's quad uncut; take the [Grid] off and bend in a [Draw]'s own grid",
+            "XS009 · this stack has systems, which need the item's quad uncut; take the [Grid] off and bend in a draw's own raster grid(c, r)",
             SlangSeverity.Warning, Rule: SlangRule.GriddedGraph);
     }
 
@@ -423,7 +424,7 @@ public static partial class SlangLint
         ["sincos"] = [1, 2], ["modf"] = [1], ["frexp"] = [1],
     };
 
-    /// <summary>Whether a place sits right inside a struct's (or class's, interface's, extension's) braces: a field, not a local.</summary>
+    /// <summary>Whether a place sits right inside a struct's (or class's, interface's, extension's, XSlang component's) braces: a field, not a local.</summary>
     private static bool InTypeBody(string code, int index)
     {
         int open = 0;
@@ -432,7 +433,7 @@ public static partial class SlangLint
             if (code[i] == '}')
                 open++;
             else if (code[i] == '{' && open-- == 0)
-                return Regex.IsMatch(code[..i], @"\b(?:struct|class|interface|extension)\b[^;{}()]*$");
+                return Regex.IsMatch(code[..i], @"\b(?:struct|class|interface|extension|component)\b[^;{}()]*$");
         }
 
         return false;
