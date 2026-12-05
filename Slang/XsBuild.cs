@@ -146,7 +146,10 @@ internal sealed class XsBuild(XsProgram program, string owner)
         Groups = groups;
         // A draw merged into the frame lands on what present shows: after the presents.
         bool OnFrame(SystemItem system) => system.Draws && (_targets.GetValueOrDefault(system) ?? []).Length == 0;
-        steps.AddRange(ordered.Where(system => system.Group is null && !OnFrame(system)).Select(Step));
+        var picked = new Dictionary<BuildPicked, string>();
+        SystemItem[] written = [.. _systems.Select(entry => entry.System)];
+        steps.AddRange(XsPicked.Steps([.. ordered.Where(system => system.Group is null && !OnFrame(system))], written, Step,
+            system => _systems.First(entry => entry.System == system).Pass, picked));
 
         foreach ((UseItem use, int at) in _uses)
         {
@@ -189,7 +192,7 @@ internal sealed class XsBuild(XsProgram program, string owner)
         List<BuildBuffer> buffers = [.. _buffers.Select(entry => Buffer(entry.Declared, entry.Start, entry.End, constants))];
         List<BuildBundle> bundles = _world.Any ? _world.Bundles(buffers, constants) : [];
         bundles.AddRange(_blocks.Select(entry => XsBlocks.Lay(entry.Block, entry.Label, entry.Start, entry.End, constants, buffers)));
-        return new BuildParts(buffers, _images, _passes, steps, bundles);
+        return new BuildParts(buffers, _images, _passes, XsPicked.Bind(steps, picked, buffers), bundles);
     }
 
     /// <summary>
@@ -202,7 +205,8 @@ internal sealed class XsBuild(XsProgram program, string owner)
         // The compiler's own systems (Checks.Reserved) first: they clear and roll what the frame's systems add to.
         SystemItem[] systems = [.. _systems.Select(entry => entry.System).OrderBy(system => !Checks.IsReserved(system.Name))];
         IEnumerable<string> Writes(SystemItem system) => (system.Own is { } own ? system.Writes.Append(own) : system.Writes).Concat(XsWorld.Columns(system).Writes);
-        IEnumerable<string> Reads(SystemItem system) => (system.Drawn is { } drawn ? system.Reads.Append(drawn) : system.Reads).Concat(XsWorld.Columns(system).Reads);
+        IEnumerable<string> Reads(SystemItem system) => (system.Drawn is { } drawn ? system.Reads.Append(drawn) : system.Reads)
+            .Concat(XsWorld.Columns(system).Reads).Concat(system.LaunchedBy is { } commands ? [commands] : []);
         foreach (SystemItem system in systems)
         {
             if (system.After.FirstOrDefault(name => systems.All(other => other.Name != name)) is { } unknown)
@@ -213,9 +217,10 @@ internal sealed class XsBuild(XsProgram program, string owner)
         bool Behind(SystemItem system, SystemItem other, HashSet<SystemItem> seen) => seen.Add(system)
             && system.After.Any(name => name == other.Name || systems.Where(named => named.Name == name).Any(named => Behind(named, other, seen)));
         // A system waits on the systems it comes after, and on writers of what it reads or writes unless it goes first
-        // by hand: a reader put before a writer with after reads what that writer will change.
-        bool Waits(SystemItem system, SystemItem other) => Behind(system, other, [])
-            || (Writes(other).Intersect(Reads(system).Concat(system.Writes)).Any() && !Behind(other, system, []));
+        // by hand: a reader put before a writer with after reads what that writer will change. Systems one block
+        // launches never wait on each other: the GPU runs one of them.
+        bool Waits(SystemItem system, SystemItem other) => (system.LaunchedBy is null || system.LaunchedBy != other.LaunchedBy) && (Behind(system, other, [])
+            || (Writes(other).Intersect(Reads(system).Concat(system.Writes)).Any() && !Behind(other, system, [])));
         List<SystemItem> ordered = [];
         HashSet<SystemItem> placed = [];
         while (ordered.Count < systems.Length)

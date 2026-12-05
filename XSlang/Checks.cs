@@ -78,6 +78,10 @@ public static class Checks
         if (system.Writes.FirstOrDefault(name => declared[name] is InboxItem) is { } handed)
             throw new XsError(label, system.Line, $"{handed} is an inbox: the host writes it, so {system.Name} reads it");
 
+        if (system.LaunchedBy is { } commands && (system.Repeat is not null || system.When is not null || system.Draws || system.Group is not null))
+            throw new XsError(label, system.Line, $"{system.Name} is launched by {commands}: the GPU picks it, so it takes no repeat or when, and picked draws and world systems aren't built");
+        if (system.LaunchedBy is { } named && declared.GetValueOrDefault(named) is not BlockItem { Type: "Commands" })
+            throw new XsError(label, system.Line, $"{system.Name} is launched by {named}, which isn't a block Commands of the stack");
         if (system.Repeat is not null && (system.Domain is not (OnceDomain or IndexDomain) || system.Draws || system.Group is not null))
             throw new XsError(label, system.Line, $"{system.Name} repeats, which is built for systems over numbers (once, each i < n) outside the world's groups");
 

@@ -100,4 +100,34 @@ public sealed class XsScheduleTests
         })];
         Assert.That(System.Array.IndexOf(order, "band"), Is.GreaterThan(System.Array.IndexOf(order, "present_sharp")));
     }
+
+    private const string Picking = """
+        import xanadu;
+
+        list float4 bars[256];
+        block Commands next[1];
+
+        system clear each i < 256 writes bars { bars[i] = 0; }
+        system pick once writes next { next.set(0, 1, uint3(2, 1, 1)); next.use(1); }
+        system cool after clear launched by next each i < 256 in groups of 32 writes bars { bars[i] = 1; }
+        system warm after clear launched by next each i < 256 in groups of 32 writes bars { bars[i] = 2; }
+
+        float4 shade(ItemInput i) { return bars[0]; }
+        """;
+
+    [Test]
+    public void SystemsOneBlockLaunchesAreOnePickedStep()
+    {
+        StackBuild plan = Plan(Picking);
+        BuildPicked picked = plan.Schedule.OfType<BuildPicked>().Single();
+        Assert.That(picked.Passes.Select(pass => plan.Passes[pass].Name), Is.EqualTo(new[] { "cool", "warm" }));
+        Assert.That(plan.Buffers[picked.Commands].Name, Is.EqualTo("next_words"));
+        string[] order = [.. plan.Schedule.Select(step => step is BuildCall call ? plan.Passes[call.Pass].Name : step is BuildPicked ? "picked" : "")];
+        Assert.That(System.Array.IndexOf(order, "picked"), Is.GreaterThan(System.Array.IndexOf(order, "pick")));
+    }
+
+    [Test]
+    public void LaunchedByAnythingButCommandsIsRefused() =>
+        Assert.That(() => Plan(Picking.Replace("launched by next each i < 256 in groups of 32 writes bars { bars[i] = 2; }", "launched by bars each i < 256 writes bars { bars[i] = 2; }")),
+            Throws.InvalidOperationException.With.Message.Contains("isn't a block Commands"));
 }

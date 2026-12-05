@@ -19,7 +19,14 @@ internal static class SystemParser
             repeat = new Repeat(round, cursor.Expression("when", "launch", "once", "each"));
         }
 
-        string? when = cursor.Accept("when") ? cursor.Expression("launch", "once", "each") : null;
+        string? when = cursor.Accept("when") ? cursor.Expression("launch", "launched", "once", "each") : null;
+        string? launchedBy = null;
+        if (cursor.Accept("launched"))
+        {
+            cursor.Expect("by");
+            launchedBy = cursor.Name();
+        }
+
         Launch? launch = cursor.Accept("launch") ? Launched(cursor) : null;
         Domain domain = cursor.Accept("once") ? new OnceDomain()
             : cursor.Accept("each") ? Each(cursor)
@@ -41,7 +48,7 @@ internal static class SystemParser
         Span body = cursor.Block();
         List<Statement> statements = Statements(cursor.Tokens, open + 1, cursor.At - 1, cursor.Label);
         return new SystemItem(new Span(first.Start, cursor.Tokens[cursor.At - 1].End), first.Line, name, group, after, domain,
-            reads, writes, body, statements, launch, repeat, when);
+            reads, writes, body, statements, launch, repeat, when, launchedBy);
     }
 
     /// <summary>After a meshlet's sizes: <c>counts v</c>, the corners and triangles this copy makes; null without.</summary>

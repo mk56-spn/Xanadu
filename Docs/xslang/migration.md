@@ -600,7 +600,8 @@ pair was looked at side by side: the same picture at a slightly different moment
 - [x] D7 built: `repeat r < n` and `when v` (systems and present). `Lab/build_bars` (repeat), `Lab/sizes` (when; its
       present of the quarter-size `glow` needed present of scaled images, now PresentDraws' lookups; and its sheet
       drawn after the presents). Frame draws now run after the presents. Match by eye (both animate).
-- [ ] Waiting on 5.5 (GPU-picked work, decided: `launched by`): `Lab/picked_passes`, `Lab/picked_pixels`.
+- [x] 5.5 built: `launched by` a `block Commands` (picked compute and pixel systems; picked draws not built). `Lab/picked_passes`,
+      `Lab/picked_pixels` ported. Match by eye (the pick follows time).
 - [ ] Not built: `[Asset]` (`Lab/bindless`),
       `Editor/probe_lanes` (shared, reported), and the probe, shape-site and fixture instruments (9.3–9.5), which still write
       old attributes.

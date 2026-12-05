@@ -164,9 +164,10 @@ public enum StatementKind
 /// <param name="Launch">For a mesh draw, the grid its copies are launched over; null for one copy and for other systems.</param>
 /// <param name="Repeat">Run that many times in a row, the body seeing its round; null to run once a frame.</param>
 /// <param name="When">A value read on the CPU: the system runs only when it isn't 0; null to always run.</param>
+/// <param name="LaunchedBy">A block of commands another system fills: the GPU picks whether, and over how much, this runs.</param>
 public sealed record SystemItem(Span At, int Line, string Name, string? Group, IReadOnlyList<string> After, Domain Domain,
     IReadOnlyList<string> Reads, IReadOnlyList<string> Writes, Span Body, IReadOnlyList<Statement> Statements, Launch? Launch = null,
-    Repeat? Repeat = null, string? When = null) : Item(At, Line)
+    Repeat? Repeat = null, string? When = null, string? LaunchedBy = null) : Item(At, Line)
 {
     /// <summary>Whether its body draws: it holds a <c>raster</c>.</summary>
     public bool Draws => Statements.Any(statement => statement.Kind == StatementKind.Raster);
