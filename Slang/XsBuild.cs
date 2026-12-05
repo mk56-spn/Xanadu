@@ -49,6 +49,17 @@ internal sealed class XsBuild(XsProgram program)
                     _out.Append(written);
                     _buffers.Add(((Declaration)item, start, _out.Length));
                     break;
+                case SystemItem { Draws: true } system:
+                    _systems.Add((system, _passes.Count));
+                    (string drawn, BuildPass draw) = XsDraws.Lower(file, system, [.. program.Items.OfType<ListItem>()], start);
+                    _passes.Add(draw);
+                    _out.Append(drawn);
+                    break;
+                case SystemItem { Domain: RowDomain rows } system:
+                    _systems.Add((system, _passes.Count));
+                    _passes.Add(RowPass(system, rows, start));
+                    _out.Append(Rows(file, system, rows));
+                    break;
                 case SystemItem { Domain: OnceDomain or IndexDomain } system:
                     _systems.Add((system, _passes.Count));
                     _passes.Add(Compute(system, start));
@@ -82,7 +93,7 @@ internal sealed class XsBuild(XsProgram program)
         foreach (SystemItem system in Ordered())
         {
             int pass = _systems.First(entry => entry.System == system).Pass;
-            steps.Add(new BuildCall(_passes[pass].Start, pass, []));
+            steps.Add(system.Draws ? new BuildDraw(_passes[pass].Start, pass, [BuildDraw.Frame]) : new BuildCall(_passes[pass].Start, pass, []));
         }
 
         foreach ((UseItem use, int at) in _uses)
@@ -119,13 +130,14 @@ internal sealed class XsBuild(XsProgram program)
     {
         SystemItem[] systems = [.. _systems.Select(entry => entry.System)];
         IEnumerable<string> Writes(SystemItem system) => system.Own is { } own ? system.Writes.Append(own) : system.Writes;
+        IEnumerable<string> Reads(SystemItem system) => system.Drawn is { } drawn ? system.Reads.Append(drawn) : system.Reads;
         List<SystemItem> ordered = [];
         HashSet<SystemItem> placed = [];
         while (ordered.Count < systems.Length)
         {
             SystemItem? next = systems.FirstOrDefault(system => !placed.Contains(system)
                 && !systems.Any(writer => writer != system && !placed.Contains(writer)
-                    && Writes(writer).Intersect(system.Reads.Concat(system.Writes)).Any()));
+                    && Writes(writer).Intersect(Reads(system).Concat(system.Writes)).Any()));
             if (next is null)
             {
                 SystemItem stuck = systems.First(system => !placed.Contains(system));
@@ -161,6 +173,38 @@ internal sealed class XsBuild(XsProgram program)
         if (system.Domain is IndexDomain { Most: not null } bounded)
             text.Append($" if ({index} >= ({bounded.Count})) return;");
         return text.Append(system.Body.Of(file.Text)).Append('}').ToString();
+    }
+
+    /// <summary>A system over a list's rows: a thread a row, as many as the list holds.</summary>
+    private BuildPass RowPass(SystemItem system, RowDomain rows, int start)
+    {
+        ListItem list = program.Items.OfType<ListItem>().FirstOrDefault(declared => declared.Name == rows.List)
+            ?? throw new XsError(Label(system), system.Line, $"{system.Name} runs over the rows of {rows.List}, which isn't a list");
+        if (rows.Columns.FirstOrDefault(column => column.Type != list.Type) is { } wrong)
+            throw new XsError(Label(system), system.Line, $"{rows.List}'s rows are {list.Type}, not {wrong.Type}");
+        return new BuildPass(system.Name, BuildPasses.PassThreads, BuildPasses.ParseAt(list.Size, start), null, [], start, start)
+        {
+            OverName = System.Text.RegularExpressions.Regex.IsMatch(list.Size, @"^\w+$") ? list.Size : null,
+        };
+    }
+
+    /// <summary>
+    /// A system over rows as a function taking its columns, every line where it was, and after its brace the pass's
+    /// function: it reads the row, hands it over and writes back what the columns may change.
+    /// </summary>
+    private static string Rows(XsFile file, SystemItem system, RowDomain rows)
+    {
+        string header = file.Text[system.At.Start..(system.Body.Start - 1)];
+        string columns = string.Join(", ", rows.Columns.Select(column => $"{column.Access.ToString().ToLowerInvariant()} {column.Type} {column.Name}"));
+        string row = rows.Row;
+        var call = new StringBuilder($" void {system.Name}(uint {row}) {{");
+        foreach (Column column in rows.Columns)
+            call.Append($" {column.Type} {column.Name} = {rows.List}[{row}];");
+        call.Append($" xanadu_{system.Name}({string.Join(", ", rows.Columns.Select(column => column.Name).Append(row))});");
+        foreach (Column column in rows.Columns.Where(column => column.Access != Access.In))
+            call.Append($" {rows.List}[{row}] = {column.Name};");
+        return new StringBuilder($"void xanadu_{system.Name}({columns}, uint {row})").Append(Emit.Blank(header))
+            .Append('{').Append(system.Body.Of(file.Text)).Append('}').Append(call).Append(" }").ToString();
     }
 
     /// <summary>A list (its rows) or a resource (one row, read by its plain name) as the plan's buffer.</summary>
@@ -227,7 +271,7 @@ internal sealed class XsBuild(XsProgram program)
         ComponentItem => "components",
         TagItem => "tags",
         UseItem use => $"the use {use.Name}",
-        SystemItem => "systems over entities or rows",
+        SystemItem => "systems over entities",
         _ => "this",
     };
 }

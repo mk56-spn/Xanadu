@@ -114,4 +114,47 @@ public sealed class XsStackTests
         Assert.That(plan.Schedule.OfType<BuildCall>().Select(call => plan.Passes[call.Pass].Name), Is.EqualTo(new[] { "move", "record", "look" }));
         Assert.That(plan.Passes.Single(pass => pass.Name == "move").Threads, Is.EqualTo(1));
     }
+
+    /// <summary>speck is written first and draws the dots move writes, so move runs first; speck blends what it merges.</summary>
+    private const string Drawn = """
+        import xanadu;
+
+        struct Dot { float2 at; };
+        const uint COUNT = 40;
+        list Dot dots[COUNT];
+
+        system speck each row k (in Dot d) in dots
+        {
+            ItemVertex corner(uint c)
+            {
+                ItemVertex v = item.corner(c);
+                v.position = v.rest.position + d.at + (v.uv - 0.5) * 4;
+                return v;
+            }
+            raster 4 corners of corner as strip
+            each fragment ItemInput f
+            {
+                merge f.colour into frame with blend add;
+            }
+        }
+
+        system move each row k (inout Dot d) in dots
+        {
+            d.at += float2(k, 1) * dt;
+        }
+        """;
+
+    [Test]
+    public void ADrawIsCopiedOverItsRowsAfterTheirWriter()
+    {
+        StackBuild plan = Compile(Drawn).Build!.Shape;
+        Assert.That(plan.Schedule.Select(step => step.GetType().Name), Is.EqualTo(new[] { nameof(BuildCall), nameof(BuildDraw) }));
+        BuildPass speck = plan.Passes.Single(pass => pass.Name == "speck");
+        Assert.That((speck.CopiesName, speck.Blend), Is.EqualTo(("COUNT", (Xanadu.Core.Rendering.BlendMode?)Xanadu.Core.Rendering.BlendMode.Add)));
+    }
+
+    [Test]
+    public void ADrawWritesNoRows() =>
+        Assert.That(() => Compile(Drawn.Replace("speck each row k (in Dot d)", "speck each row k (inout Dot d)")),
+            Throws.InvalidOperationException.With.Message.Contains("a draw reads its rows"));
 }

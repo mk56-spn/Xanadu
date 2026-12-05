@@ -458,11 +458,18 @@ build yet, naming the line.
       by a one-off script (scratchpad, not kept). Prose: `Caching`, `RememberingFrames`, `Filters`.
 - [x] **Batch C** (`marble`, 6 steps): `list`, `resource`, `once`, `each i < n [max m]`, `writes`. Steps 1–4 match the
       baselines pixel for pixel; 5 and 6 differ only in the clock's digits and the sliding pad. Prose: `MarbleGame`.
-- [ ] Batch D (`particles`), batch E (`mesh_shaders`). Why they wait: D's steps 3–6 are the GPU world, and
+- [~] **Batch D, steps 1–2** (`crowd`, `memory`): the draw (grammar.md §4) and `each row`. Built in
+      `Slang/XsDraws.cs`: a draw's body becomes a namespace at its own lines (its domain's variables are per-thread
+      statics set from `copy` in both stages, `item.corner(k)` hands back the quad's corner, the fragment block is a
+      function returning what it merges), plus two wrappers after its brace as the vertex and shade entries. Only
+      `raster 4 corners of f as strip` (the item's quad) and `merge … into frame [with blend m];` are built; the rest
+      say so. A draw over a list's rows reads them, so it orders after their writer. A row system is a function taking
+      its columns plus a pass function that reads the row, calls it and writes back the `out`/`inout` columns. Shots:
+      both match the baselines by eye (moving). Prose: `FirstParticles` steps 1–2 (its intro waits for step 3).
+- [ ] Batch D steps 3–6, batch E (`mesh_shaders`). Why they wait: D's steps 3–6 are the GPU world, and
       `BuildWorld` makes it by writing `[Pass(over: world)]`, `[Shared] [Size(…)] World world;` and query text for the
-      build to read back (rule 1 forbids that path), so D needs the world, its block's lists, its flushes and its
-      queries as typed parts: phase 6's work, pulled forward. Steps 1–2 need only the draw (grammar.md §4), which is
-      a `BuildPass` with `Draw` and copies, as `present` already is. E waits on the mesh-draw grammar, the openest of
+      build to read back (rule 1 forbids that path), so they need the world, its block's lists, its flushes and its
+      queries as typed parts: phase 6's work, pulled forward. E waits on the mesh-draw grammar, the openest of
       grammar.md §7.
 
 ### Batch B's back end (built 2026-12-05)

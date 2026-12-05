@@ -15,15 +15,17 @@ internal static class FirstParticles
             "anything and the picture follows as you type. RESET puts the step back; nothing is saved.")
         .Walkthrough(
             new DocStep(
-                "A crowd. copies: 400 draws one small quad 400 times; copy says which one is being drawn. Nothing " +
-                "is remembered: each dot works out where it is from its number and the time, so it can only follow " +
-                "a path you can write down.",
+                "A crowd. speck is a draw: its body rasters the item's quad (raster 4 corners of corner as strip), " +
+                "and each i < COUNT draws it 400 times, i saying which one. corner places the quad's corners; the " +
+                "each fragment block merges a colour into the frame. Nothing is remembered: each dot works out " +
+                "where it is from its number and the time, so it can only follow a path you can write down.",
                 Folder + "1_crowd"),
             new DocStep(
-                "Memory. List<Dot> keeps a position and a velocity for every dot from frame to frame. move is " +
-                "[Each]: it runs once for every dot before the draw, handed that dot, steps it by dt, the frame's " +
-                "seconds, and turns it round at the walls; what it changes is kept. [Draw(each: dots)] draws a quad " +
-                "for every dot. graph() says the order: move, then draw.",
+                "Memory. list Dot dots[COUNT] keeps a position and a velocity for every dot from frame to frame. " +
+                "move runs over each row of dots, handed that dot (inout: it may change it), steps it by dt, the " +
+                "frame's seconds, and turns it round at the walls; what it changes is kept. speck now draws a quad " +
+                "for each row too, reading it (in). Nobody says the order: move writes the dots speck reads, so " +
+                "move runs first.",
                 Folder + "2_memory"),
             new DocStep(
                 "Life and death. Now each spark is an entity of the world, a thing the graphics card keeps for as " +

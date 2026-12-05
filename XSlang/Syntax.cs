@@ -124,11 +124,14 @@ public sealed record SystemItem(Span At, int Line, string Name, string? Group, I
     /// <summary>Whether its body draws: it holds a <c>raster</c>.</summary>
     public bool Draws => Statements.Any(statement => statement.Kind == StatementKind.Raster);
 
-    /// <summary>What it writes by its domain: the list its rows are, or the image its pixels are; null for the others.</summary>
-    public string? Own => Domain switch
+    /// <summary>What it writes by its domain: the list its rows are, or the image its pixels are; null for the others, and for a draw.</summary>
+    public string? Own => Draws ? null : Domain switch
     {
         RowDomain rows => rows.List,
         PixelDomain pixels => pixels.Image,
         _ => null,
     };
+
+    /// <summary>What it reads by its domain: the list a draw's copies are; null for the others.</summary>
+    public string? Drawn => Draws && Domain is RowDomain rows ? rows.List : null;
 }
