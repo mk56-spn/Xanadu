@@ -1,12 +1,12 @@
-// 1000 Klein bottles drifting through a box and tumbling as they go. `move` scatters them after
-// every compile (`made` says whether they exist yet), then moves and turns each one once a frame;
-// `bottle` bends a grid into each one and lights it (look.slang).
+// 1000 Klein bottles drifting through a box and tumbling as they go. `move` scatters each one on
+// its first frame (a bottle of no size is not made yet), then moves and turns each one once a frame;
+// `bottle` bends a grid into each one and lights it (look.xs).
 import xanadu;
 
 // How fast they tumble, in turns a second at most.
-[Default(0.25)] uniform float spin;
+uniform float spin = 0.25;
 // How fast they drift, in pixels a second at most.
-[Default(60)] uniform float drift;
+uniform float drift = 60;
 
 struct Bottle
 {
@@ -19,10 +19,10 @@ struct Bottle
     float hue;
 };
 
-static const uint BOTTLES = 1000;
+const uint BOTTLES = 1000;
 
 // The box they drift in, in pixels: they wrap round from one side to the other.
-static const float3 Box = float3(1500, 860, 900);
+const float3 Box = float3(1500, 860, 900);
 
 /// A turn by x, then y, then z, in radians, as a matrix.
 Bottle start(uint i)
@@ -38,29 +38,15 @@ Bottle start(uint i)
     return b;
 }
 
-[Size(BOTTLES)] List<Bottle> bottles;
-Stored<uint> made;
+list Bottle bottles[BOTTLES];
 
-[Pass(over: BOTTLES)]
-void move(uint i)
+system move each row k (inout Bottle b) in bottles
 {
-    Bottle b = bottles[i];
-    if (made == 0)
-        b = start(i);
+    // The list starts zeroed: a bottle of no size isn't made yet.
+    if (b.size == 0)
+        b = start(k);
     b.angles += b.turning * spin * TAU * dt;
     b.turn = rotation3(b.angles);
     b.position += b.velocity * drift * dt;
-    // Out of one side, in at the other.
     b.position = (frac(b.position / Box + 0.5) - 0.5) * Box;
-    bottles[i] = b;
-}
-
-[Pass(1, over: 1)]
-void ready(uint i) { made = 1; }
-
-void graph()
-{
-    move();
-    ready();
-    bottle(frame);
 }

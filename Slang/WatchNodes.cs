@@ -61,6 +61,8 @@ public static partial class WatchNodes
         MatchCollection matches = Asked().Matches(code);
         if (matches.Count == 0)
             return source;
+        if (XsStack.Holds(source))
+            return LowerXs(source, matches);
 
         StackBuild? build;
         try
@@ -222,6 +224,84 @@ public static partial class WatchNodes
                 """);
         }
         calls.Append($" {passName}();");
+    }
+
+    /// <summary>
+    /// An XSlang stack's watches, in XSlang: outboxes and copy systems that read what they copy, so each runs after what
+    /// writes it. An image is copied by a pixel system over the watch window, a texel each, as far as the image reaches.
+    /// </summary>
+    private static string LowerXs(string source, MatchCollection matches)
+    {
+        StackBuild? build;
+        try
+        {
+            XsStack.Lower(source, out build, out _);
+        }
+        catch (System.InvalidOperationException)
+        {
+            return source;
+        }
+
+        if (build is null)
+            return source;
+        var text = new StringBuilder($"\n#line 1 \"{Label}.xs\"\n");
+        bool imageDone = false;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (Match match in matches)
+        {
+            string name = match.Groups["name"].Value;
+            if (match.Groups["kind"].Value == "Buf" && seen.Add(name) && build.Buffers.FirstOrDefault(b => b.Name == name) is { } buffer)
+            {
+                CopyXs(text, buffer, OutPrefix + name, CopyPrefix + name);
+                CopyXs(text, buffer, BeforePrefix + name, BeforeCopyPrefix + name);
+            }
+            else if (match.Groups["kind"].Value == "Img" && !imageDone && build.Images.FirstOrDefault(im => im.Name == name) is { } image)
+            {
+                imageDone = true;
+                text.Append($$"""
+                    image float4 {{SharedImage}}[{{ImageMaxWidth}}, {{ImageMaxHeight}}] shared;
+                    resource uint4 {{SharedImageInfo}} shared;
+                    system {{CopyPrefix}}{{name}} each pixel texel in {{SharedImage}} reads {{name}}
+                    {
+                        uint w = 0, h = 0;
+                        {{name}}.GetDimensions(w, h);
+                        uint2 p = texel.at;
+                        if (p.x == 0 && p.y == 0)
+                            {{SharedImageInfo}} = uint4(min(w, {{ImageMaxWidth}}u), min(h, {{ImageMaxHeight}}u), {{ImageKind(image.Type)}}u, {{SharedImageInfo}}.w + 1u);
+                        if (p.x < w && p.y < h)
+                            texel.value = {{ToFloat4($"{name}[p]", image.Type)}};
+                    }
+
+                    """);
+            }
+        }
+
+        return source + text;
+    }
+
+    /// <summary>One copy of a watched buffer into the outbox <paramref name="outName"/> by the system <paramref name="systemName"/>.</summary>
+    private static void CopyXs(StringBuilder text, BuildBuffer buffer, string outName, string systemName)
+    {
+        string name = buffer.Name;
+        if (buffer.Stored)
+        {
+            text.Append($"outbox {buffer.Type} {outName}[1];\nsystem {systemName} once reads {name} {{ {outName}[0] = {name}; }}\n");
+            return;
+        }
+
+        string guard = buffer.HostSized ? "i < count" : $"i < count && src < {buffer.Count}u";
+        text.Append($$"""
+            outbox {{buffer.Type}} {{outName}}[{{WindowRows}}];
+            system {{systemName}} each i < {{WindowRows}} reads {{name}}
+            {
+                uint first = uint(max({{BufPrefix}}{{name}}.x, 0.0));
+                uint count = uint(max({{BufPrefix}}{{name}}.y, 0.0));
+                uint src = first + i;
+                if ({{guard}})
+                    {{outName}}[i] = {{name}}[src];
+            }
+
+            """);
     }
 
     private static int ImageKind(string type) => type switch

@@ -10,7 +10,7 @@ Camera camera(float s) { return Camera(1600 * s, 1100 * s); }
 
 /// Where uv is on bottle `b`, in the preview's pixels, and (`normal`) which way it faces there.
 /// The figure-8 Klein bottle of xanadu.surfaces's Klein, with its normal from the formula's own
-/// derivatives rather than four more points, and the bottle's turn from the matrix STEP made.
+/// derivatives rather than four more points, and the bottle's turn from the matrix move made.
 float3 bottleAt(Bottle b, float2 uv, float s, out float3 normal)
 {
     float radius = b.size, thickness = b.size * 0.7;
@@ -29,24 +29,28 @@ float3 bottleAt(Bottle b, float2 uv, float s, out float3 normal)
     return mul(b.turn, local) * s + b.position;
 }
 
-[Draw(24, 12, shade: bottleLook, copies: BOTTLES)]
-ItemVertex bottle(ItemVertex v)
+system bottle each row k (in Bottle b) in bottles
 {
-    float s = v.rest.size.y / 810;
-    float3 normal;
-    v.place(bottleAt(bottles[copy], v.uv, s, normal), camera(s));
-    v.colour = float4(normal * 0.5 + 0.5, 1);
-    return v;
-}
+    ItemVertex corner(uint c)
+    {
+        ItemVertex v = item.corner(c);
+        float s = v.rest.size.y / 810;
+        float3 normal;
+        v.place(bottleAt(b, v.uv, s, normal), camera(s));
+        v.colour = float4(normal * 0.5 + 0.5, 1);
+        return v;
+    }
+    raster grid(24, 12) of corner
 
-float4 bottleLook(ItemInput i)
-{
-    float s = i.rest.size.y / 810;
-    colour base = colours.oklch(0.74, 0.13, bottles[copy].hue);
-    base.paint(Checker(1.0 / 8).filled(float2(i.uv.y, 0.01), 0.01) * 0.25, colours.white);
-    float3 unused;
-    SurfacePoint p;
-    p.position = bottleAt(bottles[copy], i.uv, s, unused);
-    p.normal = normalize(i.vertexColour.xyz * 2 - 1);
-    return lights.studio(p, camera(s).eye, base);
+    each fragment ItemInput f
+    {
+        float s = f.rest.size.y / 810;
+        colour base = colours.oklch(0.74, 0.13, b.hue);
+        base.paint(Checker(1.0 / 8).filled(float2(f.uv.y, 0.01), 0.01) * 0.25, colours.white);
+        float3 unused;
+        SurfacePoint p;
+        p.position = bottleAt(b, f.uv, s, unused);
+        p.normal = normalize(f.vertexColour.xyz * 2 - 1);
+        merge lights.studio(p, camera(s).eye, base) into frame;
+    }
 }

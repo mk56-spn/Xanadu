@@ -6,7 +6,7 @@
 // reader (both ways for a read-write).
 import xanadu;
 
-static const uint WIRES = 512;
+const uint WIRES = 512;
 
 /// One straight piece of a wire, a to b, and how far along its wire a is.
 struct Wire
@@ -21,27 +21,27 @@ struct Wire
     float4 to;      // and at its end
 };
 
-[Host] [Size(WIRES)] List<Wire> wires;
+inbox Wire wires[WIRES];
 
-[Default(0)] uniform int wireCount;
+uniform int wireCount = 0;
 /// The board's area, in the pixels the buffers are in.
-[Default(1, 1)] uniform float2 area;
+uniform float2 area = float2(1, 1);
 /// The board's zoom: lines and dots scale with the boxes.
-[Default(1)] uniform float zoom;
+uniform float zoom = 1;
 
 /// Pixels a second a dot travels, and the room between two dots, at zoom 1.
-static const float SPEED = 140;
-static const float APART = 110;
+const float SPEED = 140;
+const float APART = 110;
 
 /// How far a piece's quad reaches past its line, at zoom 1.
-static const float WIRE_REACH = 14;
+const float WIRE_REACH = 14;
 
 /// A point in the buffers' pixels, on the target.
 float2 onTarget(ItemVertex v, float2 p) { return v.rest.corner + p * v.rest.size / area; }
 
 /// A dot's radius, and how far its faint glow reaches past it, at zoom 1.
-static const float DOT = 4;
-static const float DOT_GLOW = 2;
+const float DOT = 4;
+const float DOT_GLOW = 2;
 
 /// Where along its wire the dot nearest distance `s` is, for dots moving towards larger `s`.
 float nearestDot(float s)
@@ -51,7 +51,3 @@ float nearestDot(float s)
     return s - (frac(phase + 0.5) - 0.5) * apart;
 }
 
-void graph()
-{
-    wire(frame);
-}

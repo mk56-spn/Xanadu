@@ -550,6 +550,9 @@ the waves of §5 over `Assets/Shaders`.
       `Lab/grass_field` (a task stage over a 16 x 16 launch grid). Pixel-identical. `StackGraphTests`' swarm test
       now compiles a snippet of its own; the fixture's other tests still compile Lab stacks by name (agents.md: to
       convert when touched).
+- [x] `Lab/dual_kawase` (scaled images, a pixel system each step), `Lab/graph_board`, `Lab/klein_swarm`.
+      Pixel-identical. Watches got an XS form: outboxes and copy systems in a `watch (generated).xs` section, an
+      image copied by a pixel system over the fixed-size shared watch image.
 - [ ] Waiting on 5.5 (GPU-picked work, `Commands`): `Lab/picked_passes`, `Lab/picked_pixels`. Waiting on D7 (`when`
       in the schedule): `Lab/sizes` (`if (coarse) present(glow); else …`).
 - [ ] Waiting on a decision: `Editor/image_view`'s `latch` reads `heldInfo` as last frame left it while `measure`, after
@@ -557,7 +560,7 @@ the waves of §5 over `Assets/Shaders`.
       writes make a loop. It needs a way to read a resource's last frame (`previous` for resources?), and a one-row
       outbox (`outbox float4 probe;`?).
 - [ ] Waiting on D7 (`repeat`): `Lab/build_bars` (a pass run `passes` times). Not built: `[Asset]` (`Lab/bindless`),
-      `Editor/probe_lanes` (shared, reported), and the probe, watch, shape-site and fixture instruments (9.3–9.5), which still write
+      `Editor/probe_lanes` (shared, reported), and the probe, shape-site and fixture instruments (9.3–9.5), which still write
       old attributes.
 - [ ] 9.2 gap: the COST and VALUE maps paint draw fragments and plain functions taking `ItemInput`, not an XSlang
       pixel system's body (`trace_wave`, batch B's steps show no map).

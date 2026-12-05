@@ -106,7 +106,7 @@ internal sealed class XsBuild(XsProgram program, string owner)
                         PixelsOver = sized ? pixels.Image : null,
                         Signature = "ItemInput i, Canvas canvas",
                     });
-                    bool screen = program.Items.OfType<ImageItem>().Any(image => image.Name == pixels.Image && (image.Life == XSlang.ImageLife.Shared || image.View));
+                    bool screen = program.Items.OfType<ImageItem>().Any(image => image.Name == pixels.Image && (image.Life == XSlang.ImageLife.Shared || image.View) && image.Width is null);
                     _out.Append(Pixels(file, system, pixels, screen, _world.Swaps(file, system)));
                     break;
                 case UseItem { Name: "present" } use:

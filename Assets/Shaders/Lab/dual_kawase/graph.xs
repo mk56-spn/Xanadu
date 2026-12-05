@@ -5,21 +5,21 @@
 // at about the same width, to compare.
 import xanadu;
 
-[Scale(0.5)] Image<float4> down1;
-[Scale(0.25)] Image<float4> down2;
-[Scale(0.125)] Image<float4> down3;
-[Scale(0.0625)] Image<float4> down4;
-[Scale(0.125)] Image<float4> up3;
-[Scale(0.25)] Image<float4> up2;
-[Scale(0.5)] Image<float4> up1;
-Image<float4> shown;
+image float4 down1 scale 0.5;
+image float4 down2 scale 0.25;
+image float4 down3 scale 0.125;
+image float4 down4 scale 0.0625;
+image float4 up3 scale 0.125;
+image float4 up2 scale 0.25;
+image float4 up1 scale 0.5;
+image float4 shown;
 
 /// How far the taps reach, in texels of the image read: 1 is the paper's; more is wider and rougher.
-[Default(1)] uniform float offset;
+uniform float offset = 1;
 /// Where the comparison starts, across the item: 1 shows the chain alone.
-[Default(0.5)] uniform float split;
+uniform float split = 0.5;
 /// The screen mip the right side reads.
-[Default(4)] uniform float mip;
+uniform float mip = 4;
 
 /// The texels an image covers on this item: the box at its scale, rounded up.
 float2 extent(Canvas canvas, float scale) { return max(ceil(canvas.size * scale), 1.0); }
@@ -48,57 +48,38 @@ float2 below(uint2 texel) { return (float2(texel) + 0.5) * 2; }
 float2 above(uint2 texel) { return (float2(texel) + 0.5) / 2; }
 
 /// The first step reads the screen itself, a pixel out round the texel's middle.
-[Pixels(over: down1)]
-void first(ItemInput i)
+system first each pixel texel in down1
 {
     float2 px = 1 / frame.screen;
     float h = offset;
     float2 uv = i.screenUv;
-    down1[group.pixel] = (sampleScreen(uv) * 4
+    texel.value = (sampleScreen(uv) * 4
         + sampleScreen(uv + float2(-h, -h) * px) + sampleScreen(uv + float2(h, -h) * px)
         + sampleScreen(uv + float2(-h, h) * px) + sampleScreen(uv + float2(h, h) * px)) / 8;
 }
 
 // Each step reads the image before it through its sampler: sampled(name) hands it to the helpers.
-[Pixels(over: down2)]
-void second(ItemInput i, Canvas canvas) { down2[group.pixel] = down(sampled(down1), below(group.pixel), extent(canvas, 0.5)); }
+system second each pixel texel in down2 reads down1 { texel.value = down(sampled(down1), below(texel.at), extent(texel.canvas, 0.5)); }
 
-[Pixels(over: down3)]
-void third(ItemInput i, Canvas canvas) { down3[group.pixel] = down(sampled(down2), below(group.pixel), extent(canvas, 0.25)); }
+system third each pixel texel in down3 reads down2 { texel.value = down(sampled(down2), below(texel.at), extent(texel.canvas, 0.25)); }
 
-[Pixels(over: down4)]
-void fourth(ItemInput i, Canvas canvas) { down4[group.pixel] = down(sampled(down3), below(group.pixel), extent(canvas, 0.125)); }
+system fourth each pixel texel in down4 reads down3 { texel.value = down(sampled(down3), below(texel.at), extent(texel.canvas, 0.125)); }
 
-[Pixels(over: up3)]
-void rise3(ItemInput i, Canvas canvas) { up3[group.pixel] = up(sampled(down4), above(group.pixel), extent(canvas, 0.0625)); }
+system rise3 each pixel texel in up3 reads down4 { texel.value = up(sampled(down4), above(texel.at), extent(texel.canvas, 0.0625)); }
 
-[Pixels(over: up2)]
-void rise2(ItemInput i, Canvas canvas) { up2[group.pixel] = up(sampled(up3), above(group.pixel), extent(canvas, 0.125)); }
+system rise2 each pixel texel in up2 reads up3 { texel.value = up(sampled(up3), above(texel.at), extent(texel.canvas, 0.125)); }
 
-[Pixels(over: up1)]
-void rise1(ItemInput i, Canvas canvas) { up1[group.pixel] = up(sampled(up2), above(group.pixel), extent(canvas, 0.25)); }
+system rise1 each pixel texel in up1 reads up2 { texel.value = up(sampled(up2), above(texel.at), extent(texel.canvas, 0.25)); }
 
 /// The last step up, at full size; right of the split, the Gaussian mip instead, and a line between.
-[Pixels]
-void last(ItemInput i, Canvas canvas)
+system last each pixel texel in shown reads up1
 {
-    float across = (canvas.centred.x / canvas.size.x) + 0.5;
+    float across = (texel.centred.x / texel.size.x) + 0.5;
     float4 c = across < split
-        ? up(sampled(up1), above(group.pixel), extent(canvas, 0.5))
+        ? up(sampled(up1), above(texel.at), extent(texel.canvas, 0.5))
         : sampleScreen(i.screenUv, mip);
-    c.rgb += sdf.filled(abs(across - split) * canvas.size.x - 1, 1) * 0.6;
-    shown[group.pixel] = float4(c.rgb, 1);
+    c.rgb += sdf.filled(abs(across - split) * texel.size.x - 1, 1) * 0.6;
+    texel.value = float4(c.rgb, 1);
 }
 
-void graph()
-{
-    first();
-    second();
-    third();
-    fourth();
-    rise3();
-    rise2();
-    rise1();
-    last();
-    present(shown);
-}
+present(shown);
