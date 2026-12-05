@@ -319,7 +319,7 @@ internal sealed class XsBuild(XsProgram program, string owner)
         BuildValue size = BuildPasses.Evaluate(BuildPasses.ParseAt(written, start), start, constants.Of);
         if (!size.Whole || size.Long < 1)
             throw new XsError(Label(declared), declared.Line, $"a list's size is a whole number of rows, at least 1 ({declared.Name} has {size})");
-        return new BuildBuffer(declared.Name, declared.Type, size.Long, false, start, end, Shared: declared is ListItem { Shared: true }, Host: declared is ListItem { Host: true }, Cached: declared is ListItem { Cached: true },
+        return new BuildBuffer(declared.Name, declared.Type, size.Long, false, start, end, Shared: declared is ListItem { Shared: true } or OutboxItem { Shared: true }, Host: declared is ListItem { Host: true }, Cached: declared is ListItem { Cached: true },
             Reported: declared is OutboxItem);
     }
 

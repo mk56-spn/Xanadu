@@ -64,7 +64,7 @@ public static class Parser
             "tag" => Tag(cursor, first, said.Allow("a tag")),
             "query" => Query(cursor, first, said.Allow("a query")),
             "inbox" => Inbox(cursor, first, said.Allow("an inbox")),
-            "outbox" => Outbox(cursor, first, said.Allow("an outbox")),
+            "outbox" => Outbox(cursor, first, said.Allow("an outbox", "Shared")),
             _ => SystemParser.Parse(cursor, first, said.Allow("a system", "OrderDepth", "Opaque")),
         };
         return item;
@@ -155,8 +155,10 @@ public static class Parser
             }
         }
 
+        if (said.Has("Shared") && size is null)
+            throw cursor.Error(first, $"a [Shared] outbox is the frame's, so its size is written: [Shared] outbox {type} {name}[n];");
         cursor.Expect(";");
-        return new OutboxItem(Through(cursor, first), first.Line, type, name, size, hostSized);
+        return new OutboxItem(Through(cursor, first), first.Line, type, name, size, hostSized, said.Has("Shared"));
     }
 
     private static ImageItem Image(Cursor cursor, Token first, Attributes said)

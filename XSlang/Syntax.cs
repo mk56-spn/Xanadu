@@ -56,7 +56,8 @@ public sealed record InboxItem(Span At, int Line, string Type, string Name, stri
 /// is <paramref name="HostSized"/>: the host sets how many rows it has.
 /// </summary>
 /// <param name="Size">The rows; null for one row by its plain name.</param>
-public sealed record OutboxItem(Span At, int Line, string Type, string Name, string? Size, bool HostSized = false) : Declaration(At, Line, Type, Name);
+/// <param name="Shared"><c>[Shared]</c>: the frame's, one for every stack that declares it (sized only).</param>
+public sealed record OutboxItem(Span At, int Line, string Type, string Name, string? Size, bool HostSized = false, bool Shared = false) : Declaration(At, Line, Type, Name);
 
 /// <summary>How long an image's pixels last.</summary>
 public enum ImageLife

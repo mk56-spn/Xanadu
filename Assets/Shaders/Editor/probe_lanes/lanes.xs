@@ -13,39 +13,39 @@
 import xanadu;
 
 /// The probe lists' shape: lanes, samples a lane, places a colour lane looks at (ProbeNodes, ColourProbes).
-static const uint LANES = 64;
-static const uint SAMPLES = 256;
-static const uint POINTS = 4;
-static const uint FRAMES = 256;
+const uint LANES = 64;
+const uint SAMPLES = 256;
+const uint POINTS = 4;
+const uint FRAMES = 256;
 /// Where `range` holds: each recorded lane's low and high; the frames held; the recorded lanes' frames; each motion
 /// lane's samples, turn unwrapped; each motion row's low and high over its copies.
-static const uint HELD = LANES * 3;
-static const uint RECORDS = HELD + 1;
-static const uint MOTION = RECORDS + LANES * FRAMES;
-static const uint GROUP = MOTION + LANES * SAMPLES;
+const uint HELD = LANES * 3;
+const uint RECORDS = HELD + 1;
+const uint MOTION = RECORDS + LANES * FRAMES;
+const uint GROUP = MOTION + LANES * SAMPLES;
 
-[Shared] [Size(LANES * SAMPLES)] List<float4> xanaduProbes;
-[Shared] Stored<uint> xanaduProbeLanes;
-[Shared] [Size(LANES * SAMPLES * POINTS)] List<float4> xanaduProbeColours;
-[Shared] Stored<uint> xanaduColourLanes;
+[Shared] list float4 xanaduProbes[LANES * SAMPLES];
+[Shared] resource uint xanaduProbeLanes;
+[Shared] list float4 xanaduProbeColours[LANES * SAMPLES * POINTS];
+[Shared] resource uint xanaduColourLanes;
 /// The recorded ring (RecordProbes): a lane of FRAMES a number; head is (frames recorded, last time, code, lanes).
-[Shared] [Size(LANES * FRAMES)] List<float> xanaduRecords;
-[Shared] Stored<uint4> xanaduRecordHead;
+[Shared] list float xanaduRecords[LANES * FRAMES];
+[Shared] resource uint4 xanaduRecordHead;
 /// What the clip probe saw (ClipProbes.Threads × ClipProbes.Region): nothing here reads it, it goes back to the
 /// editor's clip timeline as it is.
-[Shared] [Reported] [Size(32 * 49)] List<float4> xanaduClips;
+[Shared] outbox float4 xanaduClips[32 * 49];
 
 /// Each motion lane's lowest x, y, turn and scale over the window, then its highest: two a lane; then the regions named
 /// above. (One list, so the draw never reads the probes or the ring itself: SDL_GPU binds it no more buffers.)
-[Size(GROUP + LANES * 2)] List<float4> range;
+list float4 range[GROUP + LANES * 2];
 /// Each lane's changing channels, a bit each (x 1, y 2, turn 4, scale 8, colour 16, recorded 32); 0 for a still lane or
 /// no lane. Motion lanes first, then colour lanes, then recorded ones.
-[Size(LANES * 3)] List<uint> moving;
+list uint moving[LANES * 3];
 /// 1 for a lane that leads a row; 2 + its leader for one folded into another's row; 0 for neither.
-[Size(LANES * 3)] List<uint> kept;
+list uint kept[LANES * 3];
 /// How many rows there are, then the rows top down: the leading lane, the channels any of its lanes change << 8, the
 /// lanes after the leader its row spans << 16, how many lanes fold into it << 24.
-[Reported] [Size(LANES * 3 + 1)] List<uint> rows;
+outbox uint rows[LANES * 3 + 1];
 
 /// A band's height in pixels (a motion row is one a moving channel), a colour row's, and the playhead's place, 0..1.
 [Default(14)] uniform float bandHeight;
@@ -65,12 +65,12 @@ uniform float4 scaleLine;
 uniform float4 recordLine;
 
 /// Less than this between low and high is standing still: quads for x and y, radians, scale; and a colour's channel.
-static const float4 STILL = float4(1e-3, 1e-3, 2e-3, 2e-3);
-static const float STILL_COLOUR = 2.0 / 255.0;
-static const uint COLOUR = 16;
-static const uint RECORDED = 32;
+const float4 STILL = float4(1e-3, 1e-3, 2e-3, 2e-3);
+const float STILL_COLOUR = 2.0 / 255.0;
+const uint COLOUR = 16;
+const uint RECORDED = 32;
 /// How strongly a row's other copies show beside its first.
-static const float OTHERS = 0.35;
+const float OTHERS = 0.35;
 
 float4 probed(uint lane, uint s) { return xanaduProbes[lane * SAMPLES + s]; }
 
@@ -104,8 +104,7 @@ uint drawOf(uint lane, float4 bits)
     return first;
 }
 
-[Pass(over: LANES)]
-void measureRecords(uint lane)
+system measureRecords after measure each lane < LANES writes range, moving
 {
     uint held = heldFrames();
     float lo = 1e30, hi = -1e30;
@@ -123,8 +122,7 @@ void measureRecords(uint lane)
     moving[LANES * 2 + lane] = lane < (xanaduRecordHead.w & 0xFFFF) && held > 1 && budged(lo, hi) ? RECORDED : 0;
 }
 
-[Pass(over: LANES * 2)]
-void measure(uint i)
+system measure each i < LANES * 2 writes range, moving
 {
     if (i >= LANES)
     {
@@ -183,8 +181,7 @@ bool alike(uint a, uint b)
     return same;
 }
 
-[Pass(over: LANES * 3)]
-void keep(uint i)
+system keep after measureRecords each i < LANES * 3 reads moving, range writes kept
 {
     uint kind = i / LANES, lane = i % LANES;
     kept[i] = moving[i] != 0 ? 1 : 0;
@@ -200,8 +197,7 @@ void keep(uint i)
         }
 }
 
-[Pass(over: LANES * 3)]
-void rank(uint i)
+system rank after keep each i < LANES * 3 reads kept, moving writes range, rows
 {
     uint before = 0;
     for (uint j = 0; j < i; j++)
@@ -278,8 +274,16 @@ float recordedCurve(uint lane, float2 px, float top, float band, Canvas canvas)
         (FRAMES - 1) / canvas.size.x);
 }
 
-[Draw(shade: look)]
-ItemVertex lanes(ItemVertex v) { return v; }
+system lanes once reads rows, range, moving
+{
+    ItemVertex corner(uint k) { return item.corner(k); }
+    raster 4 corners of corner as strip
+
+    each fragment ItemInput i
+    {
+        merge look(i, i.canvas) into frame;
+    }
+}
 
 float4 look(ItemInput i, Canvas canvas)
 {
@@ -335,13 +339,4 @@ float4 look(ItemInput i, Canvas canvas)
     if (abs(px.x - now * canvas.size.x) < 1)
         c = playhead;
     return float4(c.rgb, 1);
-}
-
-void graph()
-{
-    measure();
-    measureRecords();
-    keep();
-    rank();
-    lanes(frame);
 }

@@ -644,6 +644,10 @@ are the history of what each construct was first built for; the constructs stay.
       in tiles`). Both built-but-open. Matches by eye (the view turns with time).
 - [x] `Games/cards`: `[Words]`, `[Typeset]` and `[Screen]` on unsized inboxes (HostLiterals takes the XSlang form);
       three counted draws over the frame in an `after` chain. The shot compares exactly.
+- [x] `Editor/probe_lanes`: `[Shared] outbox` (the clip probe's list); its four passes an `after` chain (three write
+      `range`), the draw's fragment reading `i.canvas`. Not checked by eye: the lanes panel is off (`ProbeNodes.Motion`
+      is false), so only `ProbeNodeTests.TheLanesStackCompiles` covers it. The probe instruments still write old
+      attributes into the stacks they instrument (9.3).
 - [ ] Waiting on more than one construct: `Lab/gpu_graph_demo` (a depth-only image, `Image3D`, `sampleScreen`, a draw
       over the presented frame). Waiting on block declarations (`Meshes`): `Learn/planet`, `beat_tunnel`,
       `fold_on_beat`, `ocean`, `tour_mesh*`, `Misc/ghost_trail` (also `[History]`), `Lab/scene_room`,
