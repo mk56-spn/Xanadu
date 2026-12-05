@@ -104,7 +104,7 @@ internal sealed class XsBuild(XsProgram program, string owner)
                     {
                         Pixels = BuildPasses.PixelTile,
                         PixelsOver = sized ? pixels.Image : null,
-                        Signature = "ItemInput i, Canvas canvas",
+                        Signature = "ItemInput xanaduInput, Canvas xanaduCanvas",
                     });
                     bool screen = program.Items.OfType<ImageItem>().Any(image => image.Name == pixels.Image && (image.Life == XSlang.ImageLife.Shared || image.View) && image.Width is null);
                     _out.Append(Pixels(file, system, pixels, screen, _world.Swaps(file, system)));
@@ -309,20 +309,20 @@ internal sealed class XsBuild(XsProgram program, string owner)
     {
         // The header up to the body's brace becomes the signature, padded to its height.
         string header = file.Text[system.At.Start..(system.Body.Start - 1)];
-        var text = new StringBuilder($"void {system.Name}(ItemInput i, Canvas canvas)").Append(Emit.Blank(header));
-        text.Append($"{{ Pixel {pixels.Pixel} = Pixel(group.pixel, canvas);");
+        var text = new StringBuilder($"void {system.Name}(ItemInput xanaduInput, Canvas xanaduCanvas)").Append(Emit.Blank(header));
+        text.Append($"{{ Pixel {pixels.Pixel} = Pixel(group.pixel, xanaduCanvas, xanaduInput.uv, xanaduInput.pixel, xanaduInput.screenUv);");
         for (int k = 0; k + 2 < file.Tokens.Count; k++)
         {
             XSlang.Token row = file.Tokens[k];
             if (row.Start >= system.Body.Start && row.End <= system.Body.End && row.Text == pixels.Pixel
                 && file.Tokens[k + 1].Is(".") && file.Tokens[k + 2].Text == "value" && !(k > 0 && file.Tokens[k - 1].Is(".")))
-                values.Add((new Span(row.Start - system.Body.Start, file.Tokens[k + 2].End - system.Body.Start), screen ? $"{pixels.Image}[uint2(i.pixel)]" : $"{pixels.Image}[{pixels.Pixel}.at]"));
+                values.Add((new Span(row.Start - system.Body.Start, file.Tokens[k + 2].End - system.Body.Start), screen ? $"{pixels.Image}[uint2({pixels.Pixel}.screenPixel)]" : $"{pixels.Image}[{pixels.Pixel}.at]"));
         }
 
         return text.Append(Emit.Replaced(system.Body.Of(file.Text), values)).Append('}').ToString();
     }
 
-    /// <summary>A shared image is the frame's and a view the canvas again: both read at the screen's pixels, <c>i.pixel</c>.</summary>
+    /// <summary>A shared image is the frame's and a view the canvas again: both read at the screen's pixels, <c>px.screenPixel</c>.</summary>
     private BuildImage Image(ImageItem image, int start, int end, BuildConstants constants) => new(image.Name,
         Texel.Of(image.Type, image.View ? "Compact" : image.Texel is { } texel ? char.ToUpperInvariant(texel[0]) + texel[1..] : null)?.Format ?? throw new XsError("", image.Line, $"an image holds {string.Join(", ", Texel.Types)}; not {image.Type}"),
         image.Type, image.Clear is { } clear ? (float)BuildPasses.Evaluate(BuildPasses.ParseAt(clear, start), start, constants.Of).Number : 0, start, end, image.Life switch

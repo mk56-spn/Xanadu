@@ -18,20 +18,20 @@ uniform float depthTint = 0.25;
 
 system bright each pixel px in bloom
 {
-    float3 c = sampleScreen(i.screenUv, 3).rgb;
+    float3 c = sampleScreen(px.screenUv, 3).rgb;
     px.value = float4(max(c - threshold, 0) / (1 - threshold), 1);
 }
 
 system grade each pixel px in shown reads bloom
 {
-    float3 c = sampleScreen(i.screenUv).rgb;
-    float near = 1 - sampleDepth(i.screenUv);
+    float3 c = sampleScreen(px.screenUv).rgb;
+    float near = 1 - sampleDepth(px.screenUv);
     c = lerp(c, c * float3(1.1, 0.95, 0.8), saturate(near) * depthTint);
     c += bloom[px.at / 2].rgb * strength;
     // A lens in the middle: the canvas under it read through a bend, its rim lit.
     float r = length(px.centred) / (min(px.size.x, px.size.y) * 0.3);
     if (r < 1)
-        c = sampleScreen(i.screenUv - px.centred / frame.screen * 0.25 * (1 - r * r)).rgb * 1.1;
+        c = sampleScreen(px.screenUv - px.centred / frame.screen * 0.25 * (1 - r * r)).rgb * 1.1;
     c += float3(0.6, 0.8, 1) * exp(-abs(r - 1) * 40) * 0.6;
     px.value = float4(c, 1);
 }

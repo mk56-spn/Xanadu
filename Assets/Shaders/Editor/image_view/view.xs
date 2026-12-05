@@ -31,7 +31,7 @@ system latch each pixel h in held reads xanaduWatchImage, xanaduWatchImageInfo, 
     uint4 info = xanaduWatchImageInfo;
     // Reading sampleScreen keeps latch in the mid-frame stage so it always runs after screen-reading stacks (like dual_kawase).
     if (info.x == 0xFFFFFFFF)
-        held[uint2(0)] = sampleScreen(i.screenUv);
+        held[uint2(0)] = sampleScreen(h.screenUv);
     if (info.x == 0 || info.y == 0 || info.w == heldInfo.w)
         return;
     uint2 p = h.at;
@@ -139,7 +139,7 @@ system draw after measure each pixel s in shown reads held, heldInfo, stats
     }
 
     // Checkerboard behind transparency.
-    uint2 cell = uint2(floor(i.pixel / 8.0));
+    uint2 cell = uint2(floor(s.screenPixel / 8.0));
     float3 checker = ((cell.x + cell.y) & 1) == 0 ? float3(0.14, 0.15, 0.18) : float3(0.10, 0.11, 0.13);
     float3 finalRgb = lerp(checker, rgb, alpha);
     s.value = float4(finalRgb, 1);

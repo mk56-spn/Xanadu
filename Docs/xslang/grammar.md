@@ -101,7 +101,8 @@ access      = ( "reads" | "writes" ) name { "," name } ;
 the system runs over, to read or write (`shown[group.pixel] = c` becomes `px.value = c`). That is all the compiler
 knows. Xanadu's stage library adds the rest as a Slang `extension` on the row, so the core stays generic (principle
 7): `px.canvas` (the item's `Canvas` at this pixel, today's `canvas` parameter), and `px.centred` and `px.size` as
-short forms of its fields. Today's unused `ItemInput i` parameter goes.
+short forms of its fields, `px.uv` (0..1 across the item's box), and `px.screenPixel` and `px.screenUv` (where the pixel lands on the target, in pixels
+and 0..1: what `sampleScreen` takes). Today's `ItemInput i` parameter goes: a body never names `i`.
 
 **Order comes from data (principle 4).** The domain's own image or list is a write. Every other `list`, `image` or
 `resource` a body names, directly or through a plain function it calls, must be declared with `reads` or `writes`;

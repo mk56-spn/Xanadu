@@ -52,7 +52,7 @@ system first each pixel texel in down1
 {
     float2 px = 1 / frame.screen;
     float h = offset;
-    float2 uv = i.screenUv;
+    float2 uv = texel.screenUv;
     texel.value = (sampleScreen(uv) * 4
         + sampleScreen(uv + float2(-h, -h) * px) + sampleScreen(uv + float2(h, -h) * px)
         + sampleScreen(uv + float2(-h, h) * px) + sampleScreen(uv + float2(h, h) * px)) / 8;
@@ -77,7 +77,7 @@ system last each pixel texel in shown reads up1
     float across = (texel.centred.x / texel.size.x) + 0.5;
     float4 c = across < split
         ? up(sampled(up1), above(texel.at), extent(texel.canvas, 0.5))
-        : sampleScreen(i.screenUv, mip);
+        : sampleScreen(texel.screenUv, mip);
     c.rgb += sdf.filled(abs(across - split) * texel.size.x - 1, 1) * 0.6;
     texel.value = float4(c.rgb, 1);
 }

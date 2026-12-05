@@ -124,11 +124,20 @@ public struct Pixel
     public uint2 at;
     /// The item's canvas at this pixel.
     public Canvas canvas;
+    /// Where it is on the item, 0..1 across its box.
+    public float2 uv;
+    /// Where it lands on the target, in pixels.
+    public float2 screenPixel;
+    /// Where it lands on the target, 0..1: what sampleScreen and sampleDepth take.
+    public float2 screenUv;
 
-    public __init(uint2 at, Canvas canvas)
+    public __init(uint2 at, Canvas canvas, float2 uv, float2 screenPixel, float2 screenUv)
     {
         this.at = at;
         this.canvas = canvas;
+        this.uv = uv;
+        this.screenPixel = screenPixel;
+        this.screenUv = screenUv;
     }
 
     /// Pixels from the item's middle, along its sides: `canvas.centred`.

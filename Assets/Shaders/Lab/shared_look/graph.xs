@@ -9,7 +9,7 @@ image float4 shown;
 
 system look each pixel px in shown reads heat, spots
 {
-    float field = heat[uint2(i.pixel)];
+    float field = heat[uint2(px.screenPixel)];
     float3 tone = lerp(colours.midnightBlue.rgb, colours.hotPink.rgb, saturate(field * 0.5));
     tone = lerp(tone, float3(1), saturate(field - 2) * 0.5);
 
@@ -19,7 +19,7 @@ system look each pixel px in shown reads heat, spots
         float4 spot = spots[k];
         if (spot.z <= 0)
             continue;
-        float ring = sdf.filled(abs(length(i.pixel - spot.xy) - spot.z) - 2, 1);
+        float ring = sdf.filled(abs(length(px.screenPixel - spot.xy) - spot.z) - 2, 1);
         tone = lerp(tone, colours.hotPink.hueShifted(spot.w).rgb, ring);
     }
     px.value = float4(tone, 1);

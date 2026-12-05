@@ -570,8 +570,9 @@ pair was looked at side by side: the same picture at a slightly different moment
       `groupshared`), and `Editor/image_view` (`latch` reads `heldInfo` before `measure` writes it; `measure` is now a
       `once` system; `probe` and `stats` one-row outboxes). Static shots compare exactly; image_view's shot is its
       empty view (watching an image isn't exercised in a shot). Left: `Lab/layout_scaling` (loops in `graph()`, D7).
-      Cleanup for later: pixel-system bodies use `i.screenUv` / `i.pixel`, the lowering's own names (post,
-      dual_kawase, shared_look, view_mirror, image_view); `Pixel` should carry them.
+      Pixel-system bodies used `i.screenUv` / `i.pixel`, the lowering's own names: `Pixel` now carries them
+      (`px.screenUv`, `px.screenPixel`) and post, dual_kawase, shared_look, shared_paint, view_mirror and image_view
+      use those.
 - [x] `Lab/fountain` on XSlang's world (component, tag, query with a tag, spawn/add/despawn, a draw over the query).
       Matches by eye (a random sim). Not yet: `Lab/particles` (a `Field` block, `Gathered<Entity>`), `Lab/bvh_sparks`
       (a world group of its own, `[Group(after: Sim)]`, and `globallycoherent` lists), `Editor/probe_lanes` (a shared

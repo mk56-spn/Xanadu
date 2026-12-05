@@ -30,6 +30,6 @@ system paint each pixel px in heat writes spots
     if (px.at.y == 0 && px.at.x < BLOBS)
     {
         int k = int(px.at.x);
-        spots[k] = float4(i.pixel - px.centred + blob(k, px.size), 36 + 10 * k, float(k) / BLOBS);
+        spots[k] = float4(px.screenPixel - px.centred + blob(k, px.size), 36 + 10 * k, float(k) / BLOBS);
     }
 }

@@ -16,7 +16,7 @@ system water each pixel px in shown reads mirrored
     float2 wobble = float2(sin(px.centred.y * 0.11 - time * 2.6) * 7, sin(px.centred.x * 0.05 + time * 1.7) * 3) * (0.3 + depth);
     uint w = 0, h = 0;
     mirrored.GetDimensions(w, h);
-    float2 at = clamp(i.pixel + wobble, float2(0), float2(w - 1, h - 1));
+    float2 at = clamp(px.screenPixel + wobble, float2(0), float2(w - 1, h - 1));
     float4 seen = mirrored[uint2(at)];
     float3 sea = colours.midnightBlue.rgb;
     float3 tone = lerp(seen.rgb, sea, 0.25 + 0.5 * depth);

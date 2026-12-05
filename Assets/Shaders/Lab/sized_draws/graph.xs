@@ -52,9 +52,9 @@ system compose each pixel px in shown reads stamp, halfAlbedo, halfMask
 {
     float2 halfSize = ceil(px.size * 0.5);
     float2 halfAt = (float2(px.at) + 0.5) * 0.5;
-    if (i.uv.x < 0.5)
+    if (px.uv.x < 0.5)
     {
-        float2 uv = float2(i.uv.x * 2.0, i.uv.y);
+        float2 uv = float2(px.uv.x * 2.0, px.uv.y);
         px.value = sampled(stamp, uv * 512.0, float2(512, 512));
     }
     else
