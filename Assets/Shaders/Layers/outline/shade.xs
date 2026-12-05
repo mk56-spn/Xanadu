@@ -2,9 +2,9 @@
 // making flat programmer shapes immediately read as cohesive stylized art.
 import xanadu;
 
-uniform float outline_width = 0.06;
-uniform float outline_softness = 0.015;
-[Colour] uniform float4 outline_colour = float4(0.08, 0.07, 0.12, 1);
+[Default(0.06)] uniform float outline_width;
+[Default(0.015)] uniform float outline_softness;
+[Colour] [Default(0.08, 0.07, 0.12, 1)] uniform float4 outline_colour;
 
 float4 shade(ItemInput i)
 {

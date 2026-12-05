@@ -26,7 +26,7 @@ inbox uint skinCells;
 /// The stamp each skin was last weighed for: 0, never.
 list uint skinStamps[];
 
-uniform int weighCount = 0;
+[Default(0)] uniform int weighCount;
 
 const uint WEIGH_THREADS = 256;
 /// The most points a grid has: RigMesh.MaxDetail + 1 each way.

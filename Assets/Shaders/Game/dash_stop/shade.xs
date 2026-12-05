@@ -7,11 +7,11 @@
 import xanadu;
 
 // The block's half width and half height (item units).
-uniform float2 stop_half = float2(55, 55);
+[Default(55, 55)] uniform float2 stop_half;
 // The border's width, the bars' thickness, and how far the glow reaches past the block (item units).
-uniform float3 stop_lines = float3(3, 4, 30);
+[Default(3, 4, 30)] uniform float3 stop_lines;
 // Its hue; the hairlines are it washed towards white.
-uniform colour stop_tint = colour(0.85, 0.62, 0.42, 1);
+[Default(0.85, 0.62, 0.42, 1)] uniform colour stop_tint;
 
 colour washed(float k) { return colour(lerp(stop_tint.rgb, float3(1), k)); }
 

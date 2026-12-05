@@ -24,49 +24,54 @@ Slang with `#line`s back to the `.xs` file. `static const` may be written `const
 
 ## 2. Declarations: what exists
 
+**Keywords are the ECS; everything else is an attribute (user, 2026-12-05).** XSlang's keywords say what the ECS
+spine is: components, tags, queries, systems and their order, and the structural statements (§5). How a thing is
+kept, sized or drawn (`[Cached]`, `[Shared]`, `[Scale(s)]`, `[History(x)]`, `[OrderDepth]`, `[Opaque]`, `[Default(v)]`,
+`[Options]`, …) is the library's and stays an attribute in brackets before the declaration or system, as in Slang.
+
 ```ebnf
 declaration = list | image | resource | inbox | outbox | block | component | tag | query | uniform | fixture ;
 
-list        = "list" type name "[" [ expr ] "]" { list-mod } ";" ;
-list-mod    = "kept" | "shared" ;
-image       = "image" type name [ "[" expr "," expr "]" ] { image-mod } ";" ;
-image-mod   = "cached" | "kept" | "shared" | "view" | "precise" | "compact" | "scale" expr | "clear" expr | "previous" name ;
-resource    = "resource" type name [ "shared" ] ";" ;
+list        = { attribute } "list" type name "[" [ expr ] "]" ";" ;           (* [Kept] [Shared] [Host] [Cached], one *)
+image       = { attribute } "image" type name [ "[" expr "," expr "]" ] ";" ;
+              (* [Cached] [Kept] [Shared] [History(x)], one; [View]; [Precise] or [Compact]; [Scale(s)]; [Clear(v)] *)
+resource    = { attribute } "resource" type name ";" ;                       (* [Shared] *)
 inbox       = "inbox" type name [ "[" expr "]" ] ";" ;
 outbox      = "outbox" type name [ "[" [ expr ] "]" ] ";" ;
 fixture     = "fixture" name "{" { name "=" expr ";" | name "[" expr "]" ";" | system } "}" ;
 component   = "component" name "{" { field | method } "}" ;
 tag         = "tag" name ";" ;
-block       = "block" type name [ "[" expr { "," expr } "]" ] { "cached" | "shared" } ";" ;
+block       = { attribute } "block" type name [ "[" expr { "," expr } "]" ] ";" ;   (* [Cached] or [Shared] *)
 query       = "query" name "=" "entity" "with" name { "," name } "max" expr ";" ;
-uniform     = { attribute } "uniform" type name [ "=" expr ] ";" ;
+uniform     = { attribute } "uniform" type name ";" ;                        (* [Default(v)], [Options], [Fit], … *)
+attribute   = "[" name [ "(" text ")" ] "]" ;
 ```
 
 | XSlang | Today | Lowering |
 |---|---|---|
 | `list scene.Part parts[PARTS];` | `[Size(PARTS)] List<scene.Part> parts;` | a buffer of `PARTS` rows, kept across frames (lists always are today) |
 | `image float4 shown;` | `Image<float4> shown;` | an image the item's size, alive for the frame (`ImageLife.Frame`) |
-| `image float4 far cached;` | `[Cached] Image<float4> far;` | `ImageLife.Cached`: its writers run once, and again when a value they read changes |
-| `image float4 before previous shown;` **(user)** | `[History(shown)] Image<float4> before;` | the history image of `shown`: what it held last frame |
+| `[Cached] image float4 far;` | `[Cached] Image<float4> far;` | `ImageLife.Cached`: its writers run once, and again when a value they read changes |
+| `[History(shown)] image float4 before;` | `[History(shown)] Image<float4> before;` | the history image of `shown`: what it held last frame |
 | `resource Marble marble;` | `Stored<Marble> marble;` | a one-row buffer, kept |
-| `list float4 spots[8] shared;`, `resource uint hits shared;` | `[Shared] [Size(8)] List<float4> spots;` | the frame's: one for every stack that declares it, kept; the runner runs its writers' systems before its readers' |
-| `image float heat shared;` | `[Shared] Image<float> heat;` | the frame's, the screen's size, cleared each frame; read at `i.pixel`, and a pixel system over it writes the screen's pixel under the box's |
-| `image float4 bloom scale 0.5;`, `image float4 held[W, H];` | `[Scale(0.5)] Image<float4> bloom;`, `[Size(W, H)] Image<float4> held;` | the box's size scaled (rounded up), or a fixed size; a pixel system over one covers that image, not the box |
-| `image float4 mip scale 0.5 compact;`, `image float depth precise;` | `[Compact]`, `[Precise]` | the texel's format: precise is 32-bit float, compact smaller (8 or 16 bits a channel, by type); one or the other, and a view is compact already |
-| `image float far cached clear 130;` | `[Cached] [Clear(130)] Image<float> far;` | what each texel starts as, every channel (0 without it) |
+| `[Shared] list float4 spots[8];`, `[Shared] resource uint hits;` | `[Shared] [Size(8)] List<float4> spots;` | the frame's: one for every stack that declares it, kept; the runner runs its writers' systems before its readers' |
+| `[Shared] image float heat;` | `[Shared] Image<float> heat;` | the frame's, the screen's size, cleared each frame; read at `i.pixel`, and a pixel system over it writes the screen's pixel under the box's |
+| `[Scale(0.5)] image float4 bloom;`, `image float4 held[W, H];` | `[Scale(0.5)] Image<float4> bloom;`, `[Size(W, H)] Image<float4> held;` | the box's size scaled (rounded up), or a fixed size; a pixel system over one covers that image, not the box |
+| `[Scale(0.5)] [Compact] image float4 mip;`, `[Precise] image float depth;` | `[Compact]`, `[Precise]` | the texel's format: precise is 32-bit float, compact smaller (8 or 16 bits a channel, by type); one or the other, and a view is compact already |
+| `[Cached] [Clear(130)] image float far;` | `[Cached] [Clear(130)] Image<float> far;` | what each texel starts as, every channel (0 without it) |
 | `image float4 mirrored view;` | `[View] Image<float4> mirrored;` | the canvas drawn again before the stack runs, from the subtree the material names |
 | `inbox Shown looks[LOOKS];` | `[Host] [Size(LOOKS)] List<Shown> looks;` | rows the CPU hands in each frame; without `[n]` the host sizes it. Systems `reads` it; one that `writes` it is refused |
 | `outbox uint seen[4];` | `[Reported] [Size(4)] List<uint> seen;` | rows the GPU writes and the host reads back each frame, a few frames late. The IDE's VALUE and COST maps keep their ranges in one (`xanaduRanges`) |
-| `list RigJoint joints[];` | `List<RigJoint> joints;` | rows the systems write, as many as the host says each frame (the stack's own: not `shared`, `host` or `cached`). Follows `outbox T name[]`; **built-but-open (2026-12-05)** |
+| `list RigJoint joints[];` | `List<RigJoint> joints;` | rows the systems write, as many as the host says each frame (the stack's own: not `[Shared]`, `[Host]` or `[Cached]`). Follows `outbox T name[]`; **built-but-open (2026-12-05)** |
 | `outbox uint covered[];` | `[Reported] List<uint> covered;` | rows the GPU writes, as many as the host says each frame. **Decided (user, 2026-12-05)** |
 | `outbox Game game;` | `[Reported] Stored<Game> game;` | one row, kept, read and written by its plain name like a resource, and read back by the host |
-| `block Meshes pool[PAGES] cached;`, `block Gathered<Entity> living[CAP];` | `[Cached] [Size(PAGES)] Meshes pool;` | storage a library makes: its type gives its lists and methods (`pool.grid`, `pool.pulled`), the declaration its sizes (the type's own, in order) and life. **Decided (user, 2026-12-05)** |
-| `list Particle particles[CAP] host;`, `list float4 points[N] cached;` | `[Host] [Size(CAP)] List<Particle> particles;`, `[Cached] …` | a list the host writes rows into too, as the systems do (an inbox stays the GPU's to read only); a list written once and again only when what its writers read changes. **host decided (user, 2026-12-05)** |
-| `raster m ordered`, `raster 4 corners of f as strip ordered`, `merge c into frame opaque;` | `[OrderDepth]`, `[Opaque]` | early depth: each corner's depth is its z in the slice, kept exactly; an opaque merge writes the depth, overwrites the frame and never discards, so what it covers is skipped. **Decided (user, 2026-12-05)** |
+| `[Cached] block Meshes pool[PAGES];`, `block Gathered<Entity> living[CAP];` | `[Cached] [Size(PAGES)] Meshes pool;` | storage a library makes: its type gives its lists and methods (`pool.grid`, `pool.pulled`), the declaration its sizes (the type's own, in order) and life. **Decided (user, 2026-12-05)** |
+| `[Host] list Particle particles[CAP];`, `[Cached] list float4 points[N];` | `[Host] [Size(CAP)] List<Particle> particles;`, `[Cached] …` | a list the host writes rows into too, as the systems do (an inbox stays the GPU's to read only); a list written once and again only when what its writers read changes. **host decided (user, 2026-12-05)** |
+| `[OrderDepth] system …`, `[Opaque] [OrderDepth] system …` (a draw) | the same | early depth: each corner's depth is its z in the slice, kept exactly; an opaque draw merges into frame with no blend, writes the depth, overwrites and never discards, so what it covers is skipped |
 | `component Spark { … }` | `[Component] struct Spark { … }` | a `xanadu.world` kind (D4); methods are allowed, as in any Slang struct |
 | `tag Dead;` | `[Tag] struct Dead {};` | a world tag bit (no doc shader needs one yet) |
 | `query living = entity with Spark max COUNT;` | `[Size(COUNT)] Query<Spark> living;` | the world's query list, refreshed at the end of `Sim` |
-| `uniform float2 size = float2(3, 4);` | `[Default(3, 4)] uniform float2 size;` | a value the material sets, starting there: Slang's reflected `[Default]`, numbers from a constructor, a name (`colours.gold`) as written; other attributes (`[Options]`, `[Fit]`, `[Colour]`) stay before it as written |
+| `[Default(3, 4)] uniform float2 size;` | the same | a value the material sets, starting there (Slang's reflected `[Default]`); other attributes (`[Options]`, `[Fit]`, `[Colour]`) sit beside it. Passed to Slang as written |
 
 **Fixtures (decided, user, 2026-12-05).** A hosted stack's stand-in for its host, run only in the shader IDE:
 
@@ -79,9 +84,9 @@ fixture forty
 }
 ```
 
-Asked (the IDE's FIXTURE button), its systems are ordinary ones, its values the uniforms' `= v`, each inbox or
-`list … host` it sizes a `cached` list that size, each `outbox T name[]` it sizes that size, and any other
-`list … host` a cached one. Unasked, the block is gone: the game never compiles it (`Slang/XsFixtures.cs`). A draw's
+Asked (the IDE's FIXTURE button), its systems are ordinary ones, its values the uniforms' `[Default]`, each inbox or
+`[Host] list` it sizes a `[Cached]` list that size, each `outbox T name[]` it sizes that size, and any other
+`[Host] list` a cached one. Unasked, the block is gone: the game never compiles it (`Slang/XsFixtures.cs`). A draw's
 copies and screen (`ordered.copies = 9;`, the canvas's) are not built yet.
 
 **Reserved names.** Names starting `xanadu` are the compiler's own: what its tools add to a stack (the IDE's
@@ -91,13 +96,11 @@ reserved declaration without `reads` or `writes`, and reserved systems run first
 Inside bodies, `list`, `image` and `resource` names are used as they are today: `parts[k]`, `filtered(far, …)`,
 `marble.at`. A `resource` reads as its row, not as a handle.
 
-**`previous` (user).** The other spellings considered: `image float4 before = last shown;`, `history shown before;`.
-`previous` reads as English in the declaration and names the one thing it is.
 
 ## 3. Systems: what runs
 
 ```ebnf
-system      = "system" name [ "in" name ] [ "after" name { "," name } ]
+system      = { attribute } "system" name [ "in" name ] [ "after" name { "," name } ]
               [ "once" | domain ] { access } body ;
 domain      = "each" ( entity-dom | row-dom | index-dom | pixel-dom ) ;
 entity-dom  = "entity" name [ columns ] { filter } [ "in" name ] ;
@@ -271,7 +274,7 @@ Everything else in a body (`time`, `dt`, `text("…")`, `keyboard.held(…)`, `p
 | Batch | Constructs |
 |---|---|
 | A | §1, the shade sugar |
-| B | `image` (`cached`, `previous`), `system … each pixel … reads`, the pixel row, `present` as a use |
+| B | `image` (`[Cached]`, `[History]`), `system … each pixel … reads`, the pixel row, `present` as a use |
 | C | `list`, `resource`, `once`, `writes` |
 | D | `component`, `query`, `in Sim`, `each i < … max …`, `each entity`, `each row`, §5, the draw (§4) |
 | E | the mesh draw (§4) |
@@ -281,7 +284,7 @@ Everything else in a body (`time`, `dt`, `text("…")`, `keyboard.held(…)`, `p
 The user's word (2026-12-05): build these as proposed, and change them later if they read wrong. Each is
 **built-but-open** until settled.
 
-1. **`previous`** for history images (B).
+1. ~~**`previous`** for history images~~: gone, `[History(x)]` (attributes stay attributes, 2026-12-05).
 2. **Uses** (`present(shown);`) versus a known `present` statement (B).
 3. **The item's group**: unnamed, implicit (B).
 4. **The draw** (D): `raster … of`, `each fragment`, `merge … into frame`, the item's quad as `item.corner(k)`.

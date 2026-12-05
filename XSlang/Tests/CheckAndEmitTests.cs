@@ -13,7 +13,7 @@ public sealed class CheckAndEmitTests
     public void ADeclaredProgramPasses()
     {
         Assert.DoesNotThrow(() => Checks.Run(Program("""
-            image float4 far cached;
+            [Cached] image float4 far;
             image float4 shown;
             float tangle(float2 p) { return 0; }
             system measure each pixel px in far { px.value = tangle(px.centred); }
@@ -62,7 +62,7 @@ public sealed class CheckAndEmitTests
 
     [Test]
     public void PreviousNamesAnImage() =>
-        Assert.That(Problem("list float a[2];\nimage float4 b previous a;")!.Line, Is.EqualTo(2));
+        Assert.That(Problem("list float a[2];\n[History(a)] image float4 b;")!.Line, Is.EqualTo(2));
 
     [Test]
     public void MergeBelongsInAFragmentBlock() =>

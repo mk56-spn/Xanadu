@@ -4,11 +4,11 @@
 // optical axis and the flare breathes on the beat.
 import xanadu;
 
-uniform colour tint = colour(1, 0.72, 0.38, 1);
-uniform float intensity = 1.2;
-uniform float anamorphicAmount = 1;
-uniform float ghostsAmount = 1;
-uniform float2 lightOffset = float2(0, 0);
+[Default(1, 0.72, 0.38, 1)] uniform colour tint;
+[Default(1.2)] uniform float intensity;
+[Default(1)] uniform float anamorphicAmount;
+[Default(1)] uniform float ghostsAmount;
+[Default(0, 0)] uniform float2 lightOffset;
 
 float4 shade(ItemInput i)
 {

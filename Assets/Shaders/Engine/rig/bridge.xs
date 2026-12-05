@@ -59,7 +59,7 @@ list RigCorner bridgeCorners[];
 /// Each bridged part's box this frame, its cage's bounds (corner, size): what a shaded one's texture spots run across.
 list float4 bridgeBoxes[];
 
-uniform int bridgeCount = 0;
+[Default(0)] uniform int bridgeCount;
 
 float2 jointAt(BridgeRun r, int bone) { return boneWorld[instances[r.instance].firstJoint + bone].at; }
 

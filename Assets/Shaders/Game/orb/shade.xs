@@ -6,10 +6,10 @@
 import xanadu;
 
 // The core's radius (item units).
-uniform float orb_radius = 22;
-uniform colour orb_tint = colour(1, 0.82, 0.35, 1);
+[Default(22)] uniform float orb_radius;
+[Default(1, 0.82, 0.35, 1)] uniform colour orb_tint;
 // How shown it is (0..1), lit while ridden (0 or 1), its approach (1 far, 0 at its head; below 0 none).
-uniform float4 orb_state = float4(1, 0, -1, 0);
+[Default(1, 0, -1, 0)] uniform float4 orb_state;
 
 float4 shade(ItemInput i)
 {

@@ -1,12 +1,12 @@
 // Gloss band layer: angled specular sheen across visors, metal plates, and blades.
 import xanadu;
 
-uniform float xif_facing = 0;
-uniform float gloss_angle = 0.55;
-uniform float gloss_offset = 0.35;
-uniform float gloss_width = 0.14;
-uniform float gloss_strength = 0.75;
-[Colour] uniform float4 gloss_colour = float4(1, 1, 1, 1);
+[Default(0)] uniform float xif_facing;
+[Default(0.55)] uniform float gloss_angle;
+[Default(0.35)] uniform float gloss_offset;
+[Default(0.14)] uniform float gloss_width;
+[Default(0.75)] uniform float gloss_strength;
+[Colour] [Default(1, 1, 1, 1)] uniform float4 gloss_colour;
 
 float4 shade(ItemInput i)
 {

@@ -3,9 +3,9 @@
 // channel brightens. Curve bends where the change happens: 1 even, 2 late.
 import xanadu;
 
-uniform float4 gradient_bottom = float4(0.5, 0.62, 0.5, 1);
-uniform float4 gradient_top = float4(1.25, 1.3, 1.05, 1);
-uniform float gradient_curve = 2;
+[Default(0.5, 0.62, 0.5, 1)] uniform float4 gradient_bottom;
+[Default(1.25, 1.3, 1.05, 1)] uniform float4 gradient_top;
+[Default(2)] uniform float gradient_curve;
 
 float4 shade(ItemInput i)
 {

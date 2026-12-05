@@ -17,7 +17,7 @@ public sealed class XsBlockTests
         import xanadu;
 
         const uint PAGES = 4;
-        block Meshes pool[PAGES] LIFE;
+        LIFE block Meshes pool[PAGES];
 
         system make each i < PAGES * 128 in groups of 128 writes pool
         {
@@ -39,7 +39,7 @@ public sealed class XsBlockTests
     [Test]
     public void ABlockLaysItsLibraryLists()
     {
-        StackBuild plan = Plan(Pooled.Replace(" LIFE", " cached"));
+        StackBuild plan = Plan(Pooled.Replace("LIFE ", "[Cached] "));
         Assert.That(plan.Bundles.Select(bundle => bundle.Name), Does.Contain("pool"));
         BuildBuffer[] lists = [.. plan.Buffers.Where(buffer => buffer.Bundle == "pool")];
         Assert.That(lists, Is.Not.Empty);
@@ -49,27 +49,27 @@ public sealed class XsBlockTests
     [Test]
     public void AMeshletCountsItsOwnCopy()
     {
-        StackBuild plan = Plan(Pooled.Replace(" LIFE", ""));
+        StackBuild plan = Plan(Pooled.Replace("LIFE ", ""));
         BuildPass shown = plan.Passes.Single(pass => pass.Name == "shown");
         Assert.That(shown.Mesh!.Value.Counts, Is.EqualTo("shown_made"));
     }
 
     [Test]
     public void ABlockTakesItsTypesSizes() =>
-        Assert.That(() => Plan(Pooled.Replace("pool[PAGES] LIFE", "pool")),
+        Assert.That(() => Plan(Pooled.Replace("LIFE ", "").Replace("pool[PAGES]", "pool")),
             Throws.InvalidOperationException.With.Message.Contains("a Meshes is sized by most"));
 
     [Test]
     public void AnUnknownBlockIsRefused() =>
-        Assert.That(() => Plan(Pooled.Replace("block Meshes", "block Mashes").Replace(" LIFE", "")),
+        Assert.That(() => Plan(Pooled.Replace("block Meshes", "block Mashes").Replace("LIFE ", "")),
             Throws.InvalidOperationException.With.Message.Contains("Mashes isn't a block a library ships"));
 
     private const string Spread = """
         import xanadu;
 
         block Field field[64, 32];
-        uniform float fade = 1;
-        uniform float amount = 0.4;
+        [Default(1)] uniform float fade;
+        [Default(0.4)] uniform float amount;
 
         system pour each i < 64 * 32 writes field
         {

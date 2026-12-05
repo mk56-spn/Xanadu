@@ -2,12 +2,12 @@
 // (Jimenez, "Next Generation Post Processing in Call of Duty: Advanced Warfare"), so a frosted
 // panel reading a low mip level looks smooth without 2x2 box aliasing.
 
-image float4 mip1 scale 0.5 compact;
-image float4 mip2 scale 0.25 compact;
-image float4 mip3 scale 0.125 compact;
-image float4 mip4 scale 0.0625 compact;
-image float4 mip5 scale 0.03125 compact;
-image float4 mip6 scale 0.015625 compact;
+[Scale(0.5)] [Compact] image float4 mip1;
+[Scale(0.25)] [Compact] image float4 mip2;
+[Scale(0.125)] [Compact] image float4 mip3;
+[Scale(0.0625)] [Compact] image float4 mip4;
+[Scale(0.03125)] [Compact] image float4 mip5;
+[Scale(0.015625)] [Compact] image float4 mip6;
 
 float3 jimenez(Sampled src, float2 at, float2 size)
 {

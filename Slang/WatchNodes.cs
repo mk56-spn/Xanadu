@@ -259,8 +259,8 @@ public static partial class WatchNodes
             {
                 imageDone = true;
                 text.Append($$"""
-                    image float4 {{SharedImage}}[{{ImageMaxWidth}}, {{ImageMaxHeight}}] shared;
-                    resource uint4 {{SharedImageInfo}} shared;
+                    [Shared] image float4 {{SharedImage}}[{{ImageMaxWidth}}, {{ImageMaxHeight}}];
+                    [Shared] resource uint4 {{SharedImageInfo}};
                     system {{CopyPrefix}}{{name}} each pixel texel in {{SharedImage}} reads {{name}}
                     {
                         uint w = 0, h = 0;

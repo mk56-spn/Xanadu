@@ -4,7 +4,7 @@
 // middle sixth. rift_flare.x is how bright it still is (1 to 0).
 import xanadu;
 
-uniform float4 rift_flare = float4(1, 0, 0, 0);
+[Default(1, 0, 0, 0)] uniform float4 rift_flare;
 
 const colour RiftBlue = colour(0.4, 0.65, 1);
 

@@ -8,8 +8,8 @@ const uint2 CELLS = uint2(48, 32);
 const uint EACH = 24;                     // pages a 48 x 32 grid takes (mesh.pagesFor)
 const uint STEPS = 4;
 
-uniform float waveHeight = 16;
-uniform float choppiness = 0.5;
+[Default(16)] uniform float waveHeight;
+[Default(0.5)] uniform float choppiness;
 
 block Meshes pool[STEPS * EACH];
 

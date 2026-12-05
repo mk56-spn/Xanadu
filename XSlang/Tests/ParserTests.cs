@@ -42,10 +42,10 @@ public sealed class ParserTests
     public void SharedAndViewDeclarationsParse()
     {
         XsFile file = Parse("""
-            image float heat shared;
-            list float4 spots[8] shared;
-            resource uint hits shared;
-            image float4 mirrored view;
+            [Shared] image float heat;
+            [Shared] list float4 spots[8];
+            [Shared] resource uint hits;
+            [View] image float4 mirrored;
             outbox uint seen[4];
             """);
         Assert.That(((ImageItem)file.Items[0]).Life, Is.EqualTo(ImageLife.Shared));
@@ -54,23 +54,25 @@ public sealed class ParserTests
         Assert.That(((ImageItem)file.Items[3]).View);
         Assert.That(((OutboxItem)file.Items[4]).Size, Is.EqualTo("4"));
         Assert.That(((OutboxItem)Parse("outbox Game game;").Items[0]).Size, Is.Null);
-        Assert.That(((ListItem)Parse("list Particle particles[CAP] host;").Items[0]).Host);
-        Assert.That(((ListItem)Parse("list float4 points[N] cached;").Items[0]).Cached);
-        Assert.That(() => Parse("list float4 points[N] cached host;"), Throws.InstanceOf<XsError>());
+        Assert.That(((ListItem)Parse("[Host] list Particle particles[CAP];").Items[0]).Host);
+        Assert.That(((ListItem)Parse("[Cached] list float4 points[N];").Items[0]).Cached);
+        Assert.That(() => Parse("[Cached] [Host] list float4 points[N];"), Throws.InstanceOf<XsError>());
         Assert.That(((ListItem)Parse("list float4 points[];").Items[0]).Size, Is.Null);
-        Assert.That(() => Parse("list float4 points[] shared;"), Throws.InstanceOf<XsError>());
-        BlockItem block = (BlockItem)Parse("block Gathered<Entity> living[CAP] cached;").Items[0];
+        Assert.That(() => Parse("[Shared] list float4 points[];"), Throws.InstanceOf<XsError>());
+        BlockItem block = (BlockItem)Parse("[Cached] block Gathered<Entity> living[CAP];").Items[0];
         Assert.That((block.Type, block.Sizes.Single(), block.Cached), Is.EqualTo(("Gathered<Entity>", "CAP", true)));
-        Assert.That(() => Parse("image float4 far view kept;"), Throws.InstanceOf<XsError>());
+        Assert.That(() => Parse("[View] [Kept] image float4 far;"), Throws.InstanceOf<XsError>());
 
-        XsFile sized = Parse("image float4 bloom scale 0.5;\nimage float4 held[MAX_W, MAX_H] kept;");
+        XsFile sized = Parse("[Scale(0.5)] image float4 bloom;\n[Kept] image float4 held[MAX_W, MAX_H];");
         Assert.That(((ImageItem)sized.Items[0]).Scale, Is.EqualTo("0.5"));
         Assert.That((((ImageItem)sized.Items[1]).Width, ((ImageItem)sized.Items[1]).Height), Is.EqualTo(("MAX_W", "MAX_H")));
-        Assert.That(() => Parse("image float4 both[4, 4] scale 0.5;"), Throws.InstanceOf<XsError>());
-        Assert.That(((ImageItem)Parse("image float far cached clear 130;").Items[0]).Clear, Is.EqualTo("130"));
-        Assert.That(((ImageItem)Parse("image float4 mip scale 0.5 compact;").Items[0]).Texel, Is.EqualTo("compact"));
-        Assert.That(() => Parse("image float4 both precise compact;"), Throws.InstanceOf<XsError>());
-        Assert.That(() => Parse("image float4 seen view precise;"), Throws.InstanceOf<XsError>());
+        Assert.That(() => Parse("[Scale(0.5)] image float4 both[4, 4];"), Throws.InstanceOf<XsError>());
+        Assert.That(((ImageItem)Parse("[Cached] [Clear(130)] image float far;").Items[0]).Clear, Is.EqualTo("130"));
+        Assert.That(((ImageItem)Parse("[Scale(0.5)] [Compact] image float4 mip;").Items[0]).Texel, Is.EqualTo("compact"));
+        Assert.That(() => Parse("[Precise] [Compact] image float4 both;"), Throws.InstanceOf<XsError>());
+        Assert.That(() => Parse("[View] [Precise] image float4 seen;"), Throws.InstanceOf<XsError>());
+        Assert.That(() => Parse("[Scale(0.5)] list float a[4];"), Throws.InstanceOf<XsError>().With.Message.Contains("[Kept], [Shared], [Host], [Cached]"));
+        Assert.That(() => Parse("image float4 far cached;"), Throws.InstanceOf<XsError>());
     }
 
     [Test]
@@ -78,8 +80,8 @@ public sealed class ParserTests
     {
         XsFile file = Parse("""
             list scene.Part parts[PARTS];
-            image float4 far cached;
-            image float4 before previous shown;
+            [Cached] image float4 far;
+            [History(shown)] image float4 before;
             resource Marble marble;
             component Spark { float2 position; float lived() { return 0; } }
             tag Dead;
@@ -124,20 +126,21 @@ public sealed class ParserTests
     }
 
     [Test]
-    public void UniformsParseWithTheirAttributesAndValue()
+    public void UniformsParseWithTheirAttributes()
     {
         XsFile file = Parse("""
-            uniform float speed = 0.5;
-            [Options("a|b")] [Fit] uniform float2 box = float2(1, 2);
+            [Default(0.5)] uniform float speed;
+            [Options("a|b")] [Fit] [Default(1, 2)] uniform float2 box;
             uniform colour tint;
             """);
         UniformItem[] uniforms = [.. file.Items.Cast<UniformItem>()];
-        Assert.That(uniforms.Select(u => (u.Attributes, u.Type, u.Name, u.Default)), Is.EqualTo(new[]
+        Assert.That(uniforms.Select(u => (u.Attributes, u.Type, u.Name)), Is.EqualTo(new[]
         {
-            ("", "float", "speed", (string?)"0.5"),
-            ("[Options(\"a|b\")] [Fit]", "float2", "box", "float2(1, 2)"),
-            ("", "colour", "tint", null),
+            ("[Default(0.5)]", "float", "speed"),
+            ("[Options(\"a|b\")] [Fit] [Default(1, 2)]", "float2", "box"),
+            ("", "colour", "tint"),
         }));
+        Assert.That(() => Parse("uniform float k = 2;"), Throws.InstanceOf<XsError>());
     }
 
     [Test]
@@ -184,7 +187,7 @@ public sealed class ParserTests
     [Test]
     public void ProblemsNameTheirLine()
     {
-        var error = Assert.Throws<XsError>(() => Parse("list float a[4];\nimage float4 b cached kept;"));
+        var error = Assert.Throws<XsError>(() => Parse("list float a[4];\n[Cached] [Kept] image float4 b;"));
         Assert.That(error!.Message, Does.StartWith("t.xs(2): error: "));
     }
 }

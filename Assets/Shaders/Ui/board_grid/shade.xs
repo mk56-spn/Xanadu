@@ -6,12 +6,12 @@ import xanadu;
 uniform float4 backing;
 uniform float4 dot;
 /// The board's box, in the pixels the rect is drawn in.
-uniform float2 area = float2(1, 1);
+[Default(1, 1)] uniform float2 area;
 /// The board point at the box's top-left corner, and pixels per board unit.
 uniform float2 pan;
-uniform float zoom = 1;
+[Default(1)] uniform float zoom;
 /// Board units between two grid points.
-uniform float step = 50;
+[Default(50)] uniform float step;
 
 /// Half a dot's size, in pixels.
 const float DOT_HALF = 1;

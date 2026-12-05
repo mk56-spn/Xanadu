@@ -6,7 +6,7 @@ namespace XSlang;
 /// </summary>
 internal static class SystemParser
 {
-    public static SystemItem Parse(Cursor cursor, Token first)
+    public static SystemItem Parse(Cursor cursor, Token first, Attributes said)
     {
         string name = cursor.Name();
         string? group = cursor.Accept("in") ? cursor.Name() : null;
@@ -48,7 +48,11 @@ internal static class SystemParser
         Span body = cursor.Block();
         List<Statement> statements = Statements(cursor.Tokens, open + 1, cursor.At - 1, cursor.Label);
         return new SystemItem(new Span(first.Start, cursor.Tokens[cursor.At - 1].End), first.Line, name, group, after, domain,
-            reads, writes, body, statements, launch, repeat, when, launchedBy);
+            reads, writes, body, statements, launch, repeat, when, launchedBy)
+        {
+            OrderDepth = said.Has("OrderDepth"),
+            Opaque = said.Has("Opaque"),
+        };
     }
 
     /// <summary>After a meshlet's sizes: <c>counts v</c>, the corners and triangles this copy makes; null without.</summary>
@@ -220,13 +224,8 @@ internal static class SystemParser
         return to;
     }
 
-    /// <summary><c>raster n corners of f as list|strip</c>, <c>raster grid(c, r) of f</c>, or a meshlet's <c>raster m</c>, each maybe <c>ordered</c>: past its last word.</summary>
-    private static int RasterEnd(IReadOnlyList<Token> tokens, int k, int to, string label)
-    {
-        int end = RasterWords(tokens, k, to, label);
-        // ordered after it: each corner's depth kept as its z.
-        return end < to && tokens[end].Is("ordered") ? end + 1 : end;
-    }
+    /// <summary><c>raster n corners of f as list|strip</c>, <c>raster grid(c, r) of f</c>, or a meshlet's <c>raster m</c>: past its last word.</summary>
+    private static int RasterEnd(IReadOnlyList<Token> tokens, int k, int to, string label) => RasterWords(tokens, k, to, label);
 
     private static int RasterWords(IReadOnlyList<Token> tokens, int k, int to, string label)
     {

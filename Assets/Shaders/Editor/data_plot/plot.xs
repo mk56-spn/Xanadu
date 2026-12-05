@@ -3,11 +3,11 @@
 import xanadu;
 
 inbox float4 samples[64]; // x = value
-uniform float count = 0;
-uniform float lo = 0;
-uniform float hi = 1;
+[Default(0)] uniform float count;
+[Default(0)] uniform float lo;
+[Default(1)] uniform float hi;
 /// 0 = line, 1 = bars.
-uniform float kind = 0;
+[Default(0)] uniform float kind;
 
 image float4 shown;
 

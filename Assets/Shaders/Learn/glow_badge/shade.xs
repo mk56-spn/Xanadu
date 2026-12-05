@@ -3,7 +3,7 @@
 // panel's corner say which step it stops at.
 import xanadu;
 
-uniform colour tint = colours.gold;
+[Default(colours.gold)] uniform colour tint;
 
 float4 shade(ItemInput i)
 {

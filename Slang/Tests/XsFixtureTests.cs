@@ -16,7 +16,7 @@ public sealed class XsFixtureTests
         struct Shown { float2 at; float4 colour; };
         inbox Shown looks;
         outbox uint seen[];
-        uniform int lookCount = 0;
+        [Default(0)] uniform int lookCount;
         uniform float2 shift;
 
         system count once writes seen

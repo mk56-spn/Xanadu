@@ -10,8 +10,8 @@ namespace Xanadu.Slang;
 /// IDE runs it with no host. A <c>fixture name { … }</c> block holds the uniforms' values (<c>markCount = 40;</c>), the
 /// sizes of the lists the host would size or fill (<c>marks[40];</c>), and systems that fill them. When the IDE asks
 /// for one (<see cref="FixtureNodes.Ask"/>) it becomes plain XSlang: its systems top-level ones, its values the
-/// uniforms' starting values, each list it sizes a <c>cached</c> list that size (an inbox or a <c>list … host</c>) or a list
-/// or outbox that size (<c>list T name[];</c>, <c>outbox T name[];</c>), and any other <c>list … host</c> a cached one. Every other fixture is
+/// uniforms' starting values (<c>[Default]</c>), each list it sizes a <c>[Cached]</c> list that size (an inbox or a <c>[Host] list</c>) or a list
+/// or outbox that size (<c>list T name[];</c>, <c>outbox T name[];</c>), and any other <c>[Host] list</c> a cached one. Every other fixture is
 /// blanked, and unasked all are: the game never compiles them. Lines stay put.
 /// </summary>
 internal static partial class XsFixtures
@@ -60,7 +60,11 @@ internal static partial class XsFixtures
             (Match match, int at) = declared.FirstOrDefault(d => d.Match.Groups["kind"].Value == "uniform" && d.Match.Groups["name"].Value == value.Name);
             if (match is null)
                 throw Problem(picked, body, value.Start, $"the fixture {picked.Name} sets {value.Name}, which isn't a uniform");
-            string text = $"{match.Groups["attributes"].Value}uniform {match.Groups["type"].Value} {value.Name} = {Regex.Replace(value.Value, @"\s+", " ")};";
+            // Its starting value as a [Default]: a vector's or colour's constructor gives its numbers.
+            string written = Regex.Replace(value.Value, @"\s+", " ");
+            Match made = Constructor().Match(written);
+            string attributes = Regex.Replace(DefaultSaid().Replace(match.Groups["attributes"].Value, ""), @"\s+", " ").TrimStart();
+            string text = $"{attributes}[Default({(made.Success ? made.Groups["numbers"].Value : written)})] uniform {match.Groups["type"].Value} {value.Name};";
             spans.Add((at, at + match.Length, Kept(text, body[at..(at + match.Length)])));
         }
 
@@ -68,17 +72,18 @@ internal static partial class XsFixtures
         {
             string kind = match.Groups["kind"].Value, type = match.Groups["type"].Value, name = match.Groups["name"].Value;
             string? size = picked.Sizes.FirstOrDefault(s => s.Name == name)?.Value;
-            bool host = Regex.IsMatch(match.Groups["after"].Value, @"\bhost\b");
+            bool host = Regex.IsMatch(match.Groups["attributes"].Value, @"\[\s*Host\s*\]");
+            string kept = Regex.Replace(HostSaid().Replace(match.Groups["attributes"].Value, ""), @"\s+", " ").TrimStart();
             string? text = (kind, size) switch
             {
-                ("inbox", { } rows) => $"list {type} {name}[{rows}] cached;",
+                ("inbox", { } rows) => $"{kept}[Cached] list {type} {name}[{rows}];",
                 ("outbox", { } rows) when match.Groups["size"].Success && match.Groups["size"].Value.Trim() == "" => $"outbox {type} {name}[{rows}];",
-                ("list", { } rows) when host => $"list {type} {name}[{rows}] cached;",
+                ("list", { } rows) when host => $"{kept}[Cached] list {type} {name}[{rows}];",
                 ("list", { } rows) when match.Groups["size"].Value.Trim() == "" => $"list {type} {name}[{rows}];",
-                ("list", null) when host => $"list {type} {name}[{match.Groups["size"].Value}] cached;",
+                ("list", null) when host => $"{kept}[Cached] list {type} {name}[{match.Groups["size"].Value}];",
                 (_, null) => null,
                 _ => throw Problem(picked, body, picked.Sizes.First(s => s.Name == name).Start,
-                    $"the fixture {picked.Name} sizes {name}, which isn't an inbox, a list … host or a list or outbox the host sizes"),
+                    $"the fixture {picked.Name} sizes {name}, which isn't an inbox, a [Host] list or a list or outbox the host sizes"),
             };
             if (text is not null)
                 spans.Add((at, at + match.Length, Kept(text, body[at..(at + match.Length)])));
@@ -165,6 +170,15 @@ internal static partial class XsFixtures
     /// <summary>A top-level declaration a fixture can change: a uniform, an inbox, an outbox or a list.</summary>
     [GeneratedRegex(@"(?<=^|\n)[ \t]*(?<attributes>(?:\[[^\]\n]*\]\s*)*)\b(?<kind>uniform|inbox|outbox|list)\s+(?<type>[\w.<>]+)\s+(?<name>\w+)\s*(?:\[(?<size>[^\]]*)\])?(?<after>[^;{]*);")]
     private static partial Regex Declarations();
+
+    [GeneratedRegex(@"^(?:float|int|uint|colour)[234]?\s*\((?<numbers>.*)\)$")]
+    private static partial Regex Constructor();
+
+    [GeneratedRegex(@"\[\s*Default\s*\([^\]\n]*\)\s*\]\s*")]
+    private static partial Regex DefaultSaid();
+
+    [GeneratedRegex(@"\[\s*Host\s*\]\s*")]
+    private static partial Regex HostSaid();
 
     [GeneratedRegex(@"\buniform\s+float4\s+" + FixtureNodes.Prefix + @"(?<name>\w+)\s*;")]
     private static partial Regex Asked();

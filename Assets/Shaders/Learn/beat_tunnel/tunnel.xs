@@ -3,8 +3,8 @@
 // rebuilt into the mesh pool every frame. In a level, swap time for beat.
 import xanadu;
 
-uniform colour glow = colours.cyan;
-uniform float speed = 1;
+[Default(colours.cyan)] uniform colour glow;
+[Default(1)] uniform float speed;
 
 const float LENGTH = 4000;
 const uint2 CELLS = uint2(96, 56);

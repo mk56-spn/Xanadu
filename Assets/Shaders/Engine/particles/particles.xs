@@ -16,7 +16,7 @@ const uint Capacity = 8192;
 const uint Samples = 32;
 const uint RowSize = 1 + Samples * 2;
 
-list Particle particles[Capacity] host;
+[Host] list Particle particles[Capacity];
 inbox float4 effects;
 block Gathered<uint> live[Capacity];
 inbox MeshCorner meshCorners;
@@ -71,6 +71,7 @@ system countMesh when meshTris > 0.5 once reads live writes meshCopies
     meshCopies = live.count * uint(meshTris);
 }
 
+[OrderDepth]
 system quad when meshTris <= 0.5 each n < live reads live, particles, effects
 {
     ItemVertex corner(uint k)
@@ -92,7 +93,7 @@ system quad when meshTris <= 0.5 each n < live reads live, particles, effects
         v.depth = 0.0;
         return v;
     }
-    raster 4 corners of corner as strip ordered
+    raster 4 corners of corner as strip
 
     each fragment ItemInput f
     {
@@ -113,6 +114,7 @@ float4 particleLook(ItemInput i)
     return itemTexture.Sample(uv) * i.vertexColour;
 }
 
+[OrderDepth]
 system mesh when meshTris > 0.5 each n < meshCopies reads meshCopies, live, particles, effects, meshCorners
 {
     ItemVertex corner(uint k)
@@ -139,7 +141,7 @@ system mesh when meshTris > 0.5 each n < meshCopies reads meshCopies, live, part
         v.depth = 0.0;
         return v;
     }
-    raster 4 corners of corner as strip ordered
+    raster 4 corners of corner as strip
 
     each fragment ItemInput f
     {

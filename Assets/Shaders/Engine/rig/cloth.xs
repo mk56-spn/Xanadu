@@ -88,7 +88,7 @@ outbox ClothPoint clothState[];
 /// Per edge point and capsule: -1 or 1 for the side of the leg it was last clear on, 0 if never.
 list int clothSides[];
 
-uniform int clothCount = 0;
+[Default(0)] uniform int clothCount;
 
 const uint CLOTH_ITERATIONS = 16;
 /// The threads one cloth's workgroup shares its points out over.

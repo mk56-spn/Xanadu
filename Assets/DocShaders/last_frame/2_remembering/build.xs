@@ -4,7 +4,7 @@ const float SIZE = 14;      // the dot's radius, pixels
 
 // shown is what we draw this frame. before is what shown held last frame.
 image float4 shown;
-image float4 before previous shown;
+[History(shown)] image float4 before;
 
 // Where the dot is at time t, in pixels from the middle.
 float2 dotAt(float t) { return float2(cos(t * 1.7) * 200, sin(t * 2.3) * 110); }

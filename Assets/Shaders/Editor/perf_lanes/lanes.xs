@@ -8,9 +8,9 @@ const int HISTORY = 600;
 inbox float history[4800]; // lane * HISTORY + ringIndex (ms)
 inbox float4 colours[8];   // lane colour
 inbox float marks[8];      // per-lane ms line, a round value; the lane's top is twice it
-uniform float laneCount = 0;
-uniform float head = 0;         // newest ring index (0..HISTORY-1)
-uniform float selected = -1;    // selected lane index or -1
+[Default(0)] uniform float laneCount;
+[Default(0)] uniform float head;         // newest ring index (0..HISTORY-1)
+[Default(-1)] uniform float selected;    // selected lane index or -1
 
 image float4 shown;
 

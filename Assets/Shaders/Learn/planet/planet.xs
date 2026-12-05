@@ -7,7 +7,7 @@ const uint2 CELLS = uint2(32, 16);
 const uint EACH = 8;                      // pages a 32 x 16 grid takes (mesh.pagesFor)
 const uint STEPS = 9;
 
-block Meshes pool[STEPS * EACH] cached;
+[Cached] block Meshes pool[STEPS * EACH];
 
 // Laid out for a quad 810 px tall; `scale` fits it to the real one.
 Camera camera(float scale) { return Camera(1500 * scale).orbited(0, 0.2); }

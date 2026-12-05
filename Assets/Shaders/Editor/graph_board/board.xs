@@ -23,11 +23,11 @@ struct Wire
 
 inbox Wire wires[WIRES];
 
-uniform int wireCount = 0;
+[Default(0)] uniform int wireCount;
 /// The board's area, in the pixels the buffers are in.
-uniform float2 area = float2(1, 1);
+[Default(1, 1)] uniform float2 area;
 /// The board's zoom: lines and dots scale with the boxes.
-uniform float zoom = 1;
+[Default(1)] uniform float zoom;
 
 /// Pixels a second a dot travels, and the room between two dots, at zoom 1.
 const float SPEED = 140;

@@ -1,11 +1,11 @@
 // Halftone layer: comic/manga dot-screen shading driven by vertical gradient and `xif_depth`.
 import xanadu;
 
-uniform float xif_depth = 0;
-uniform float halftone_spacing = 10;
-uniform float halftone_amount = 0.45;
-uniform float halftone_angle = 0.45;
-[Colour] uniform float4 halftone_colour = float4(0.15, 0.14, 0.24, 1);
+[Default(0)] uniform float xif_depth;
+[Default(10)] uniform float halftone_spacing;
+[Default(0.45)] uniform float halftone_amount;
+[Default(0.45)] uniform float halftone_angle;
+[Colour] [Default(0.15, 0.14, 0.24, 1)] uniform float4 halftone_colour;
 
 float4 shade(ItemInput i)
 {

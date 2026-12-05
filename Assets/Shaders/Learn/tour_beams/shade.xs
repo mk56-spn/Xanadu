@@ -3,10 +3,10 @@
 // xanadu.beams, layered in linear HDR energy and finished with flare.toColour.
 import xanadu;
 
-uniform colour leftTint = colour(0.25, 0.82, 1, 1);
-uniform colour rightTint = colour(1, 0.25, 0.72, 1);
-uniform float intensity = 1.1;
-uniform float speed = 1;
+[Default(0.25, 0.82, 1, 1)] uniform colour leftTint;
+[Default(1, 0.25, 0.72, 1)] uniform colour rightTint;
+[Default(1.1)] uniform float intensity;
+[Default(1)] uniform float speed;
 
 float4 shade(ItemInput i)
 {

@@ -3,9 +3,9 @@
 import xanadu;
 
 /// 1 running (bars), 0 stopped (triangle): where the face is heading.
-uniform float running = 1;
+[Default(1)] uniform float running;
 /// When `running` last changed, on the shaders' clock (`time`); the face starts from the other state there.
-uniform float changedAt = -10;
+[Default(-10)] uniform float changedAt;
 
 /// Seconds a change takes.
 const float MORPH = 0.24;

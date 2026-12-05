@@ -24,7 +24,7 @@ internal static class Caching
                 "but now there's a clean line between the slow part and the quick part.",
                 Folder + "2_two_halves"),
             new DocStep(
-                "One word. cached after far means: fill this once, then leave it alone. measure now runs " +
+                "One word. [Cached] in front of far means: fill this once, then leave it alone. measure now runs " +
                 "only when it has a reason to, such as you editing the code, a value changing or the size changing. " +
                 "The picture is identical, which is exactly the point.",
                 Folder + "3_cached"),

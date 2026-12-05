@@ -25,26 +25,26 @@ import xanadu;
 
 // Which shape: picked by name in the editor.
 [Options("circle|box|ellipse|triangle|polygon|star|rhombus|cross|heart|ring|moon|squircle|egg|pie|trapezoid|vesica")]
-uniform float sdf_shape = 1;
+[Default(1)] uniform float sdf_shape;
 // Width and height (item units).
-uniform float2 sdf_size = float2(160, 110);
+[Default(160, 110)] uniform float2 sdf_size;
 // The shape's own numbers (see the list at the top).
-uniform float4 sdf_shape_params = float4(24, 0.6, 0, 0);
+[Default(24, 0.6, 0, 0)] uniform float4 sdf_shape_params;
 // Turned by this many degrees, clockwise.
-uniform float sdf_turn = 0;
+[Default(0)] uniform float sdf_turn;
 // Grows (above 0) or shrinks the shape by this much (item units); rounds sharp corners as it grows.
-uniform float sdf_grow = 0;
+[Default(0)] uniform float sdf_grow;
 // The fill's colour; alpha 0 for an outline only.
-uniform colour sdf_fill = colour(0.35, 0.6, 1, 1);
-uniform colour sdf_outline = colour(1, 1, 1, 1);
+[Default(0.35, 0.6, 1, 1)] uniform colour sdf_fill;
+[Default(1, 1, 1, 1)] uniform colour sdf_outline;
 // The outline's width (item units, 0 for none) and where it sits: 0 inside the edge, 0.5 on it, 1 outside.
-uniform float2 sdf_outline_width = float2(6, 0.5);
+[Default(6, 0.5)] uniform float2 sdf_outline_width;
 // The blurred copy's colour: dark for a shadow, bright for a glow.
-uniform colour sdf_shadow = colour(0, 0, 0, 0.55);
+[Default(0, 0, 0, 0.55)] uniform colour sdf_shadow;
 // The blurred copy's offset (item units, y down).
-uniform float2 sdf_shadow_offset = float2(10, 14);
+[Default(10, 14)] uniform float2 sdf_shadow_offset;
 // How far the blurred copy blurs (item units) and how much it grows first.
-uniform float2 sdf_shadow_blur = float2(18, 0);
+[Default(18, 0)] uniform float2 sdf_shadow_blur;
 
 /// The picked shape, turned and grown, measured at `at` (pixels from the quad's middle).
 float distanceAt(float2 at)

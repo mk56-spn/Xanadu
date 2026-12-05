@@ -2,7 +2,7 @@ import xanadu;
 
 const int CURVES = 60;      // more curves, more work
 
-image float4 far cached;    // filled once, then kept
+[Cached] image float4 far;    // filled once, then kept
 image float4 shown;
 
 // The distance from p to the nearest of CURVES Bezier curves, each cut into 32 straight

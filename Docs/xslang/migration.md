@@ -178,6 +178,16 @@ several systems calling one function. A block's library pass is a top-level use 
 leaves `TODO(port)` lines where it can't. Graph and world stacks are ported by hand, in waves, and each wave is
 reviewed against its shots.
 
+**D9. Keywords are the ECS; the rest stay attributes (user, 2026-12-05).** The move takes out the attributes that
+put the ECS in by the back door (`[Component]`, `[Tag]`, `Query<…>`, `[System(…)]`, `[Pass]`, `[Each]`, `[Pixels]`,
+`[Draw]`/`[MeshDraw]` as nodes, `graph()`), not every attribute. How a thing is kept, sized or drawn stays written as
+an attribute before the declaration or system: `[Cached]`, `[Kept]`, `[Shared]`, `[Host]`, `[View]`, `[Precise]`,
+`[Compact]`, `[Scale(s)]`, `[Clear(v)]`, `[History(x)]`, `[OrderDepth]`, `[Opaque]`, `[Default(v)]`, `[Options]`, and
+library ones (`[Words]`, `[Typeset]`, `[Screen]`, bindings). The keyword forms built before this (`cached`, `previous`,
+`scale`, `= v`, `raster … ordered`, `merge … opaque`, …) were turned back into these. Sizes stay in brackets
+(`list T name[n]`, `image T name[w, h]`), and `inbox`/`outbox` stay (README §6). This overrides the construct map's
+modifier rows (§4) and D7's early-depth spellings.
+
 ---
 
 ## 4. The construct map

@@ -33,11 +33,11 @@ public sealed record SlangItem(Span At, int Line, string? Name) : Item(At, Line)
 /// <summary>Something a stack keeps on the GPU, reached by its name: a list, an image, a resource or a query.</summary>
 public abstract record Declaration(Span At, int Line, string Type, string Name) : Item(At, Line);
 
-/// <summary><c>list T name[n] [kept | shared];</c>: <see cref="Size"/> rows of T; <c>list T name[];</c> as many as the host says each frame.</summary>
+/// <summary><c>[Kept | Shared | Host | Cached] list T name[n];</c>: <see cref="Size"/> rows of T; <c>list T name[];</c> as many as the host says each frame.</summary>
 /// <param name="Size">The rows; null when the host sizes it.</param>
-/// <param name="Shared"><c>shared</c>: the frame's, one list for every stack that declares it.</param>
-/// <param name="Host">The host may write rows into it too (<c>host</c>), as the systems do.</param>
-/// <param name="Cached">Written once, and again only when what its writers read changes (<c>cached</c>).</param>
+/// <param name="Shared"><c>[Shared]</c>: the frame's, one list for every stack that declares it.</param>
+/// <param name="Host">The host may write rows into it too (<c>[Host]</c>), as the systems do.</param>
+/// <param name="Cached">Written once, and again only when what its writers read changes (<c>[Cached]</c>).</param>
 public sealed record ListItem(Span At, int Line, string Type, string Name, string? Size, bool Kept, bool Shared = false, bool Host = false, bool Cached = false)
     : Declaration(At, Line, Type, Name);
 
@@ -62,26 +62,26 @@ public enum ImageLife
     /// <summary>One frame: written, read, gone.</summary>
     Frame,
 
-    /// <summary><c>kept</c>: from frame to frame.</summary>
+    /// <summary><c>[Kept]</c>: from frame to frame.</summary>
     Kept,
 
-    /// <summary><c>cached</c>: written once, and again only when what its writers read changes.</summary>
+    /// <summary><c>[Cached]</c>: written once, and again only when what its writers read changes.</summary>
     Cached,
 
-    /// <summary><c>shared</c>: the frame's, the screen's size, one for every stack that declares it, cleared each frame.</summary>
+    /// <summary><c>[Shared]</c>: the frame's, the screen's size, one for every stack that declares it, cleared each frame.</summary>
     Shared,
 }
 
-/// <summary><c>image T name[[w, h]] [cached | kept | shared | view] [scale s] [clear v] [previous other];</c>.</summary>
+/// <summary><c>[Cached | Kept | Shared | View] [Precise | Compact] [Scale(s)] [Clear(v)] [History(other)] image T name[[w, h]];</c>.</summary>
 /// <param name="Previous">For a history image, the image whose last frame it holds; null otherwise.</param>
-/// <param name="View"><c>view</c>: the canvas drawn again before the stack runs, from the subtree its material names.</param>
-/// <param name="Scale"><c>scale s</c>: the box's size times s, rounded up; null for the box's own.</param>
+/// <param name="View"><c>[View]</c>: the canvas drawn again before the stack runs, from the subtree its material names.</param>
+/// <param name="Scale"><c>[Scale(s)]</c>: the box's size times s, rounded up; null for the box's own.</param>
 /// <param name="Width">With <see cref="Height"/>, <c>[w, h]</c>: a fixed size in texels; null for the box's.</param>
-/// <param name="Clear"><c>clear v</c>: what each texel starts as, every channel; null for 0.</param>
+/// <param name="Clear"><c>[Clear(v)]</c>: what each texel starts as, every channel; null for 0.</param>
 public sealed record ImageItem(Span At, int Line, string Type, string Name, ImageLife Life, string? Previous, bool View = false,
     string? Scale = null, string? Width = null, string? Height = null, string? Clear = null, string? Texel = null) : Declaration(At, Line, Type, Name);
 
-/// <summary><c>resource T name [shared];</c>: one row, kept, read by its plain name.</summary>
+/// <summary><c>[Shared] resource T name;</c>: one row, kept, read by its plain name.</summary>
 public sealed record ResourceItem(Span At, int Line, string Type, string Name, bool Shared = false) : Declaration(At, Line, Type, Name);
 
 /// <summary><c>query name = entity with A, B max n;</c>: the world's rows with those components, listed.</summary>
@@ -91,10 +91,10 @@ public sealed record QueryItem(Span At, int Line, string Name, IReadOnlyList<str
 public sealed record ComponentItem(Span At, int Line, string Name, Span Body) : Item(At, Line);
 
 /// <summary>
-/// <c>[attributes] uniform T name [= value];</c>: a value the material sets, starting at <see cref="Default"/> (null for
-/// the type's zero). <see cref="Attributes"/> are plain Slang attributes written before it (<c>[Options(…)]</c>), as written.
+/// <c>[attributes] uniform T name;</c>: a value the material sets, starting at its <c>[Default(…)]</c> (the type's zero
+/// without one). <see cref="Attributes"/> are plain Slang attributes written before it (<c>[Options(…)]</c>), as written.
 /// </summary>
-public sealed record UniformItem(Span At, int Line, string Attributes, string Type, string Name, string? Default) : Item(At, Line);
+public sealed record UniformItem(Span At, int Line, string Attributes, string Type, string Name) : Item(At, Line);
 
 /// <summary><c>tag Name;</c>.</summary>
 public sealed record TagItem(Span At, int Line, string Name) : Item(At, Line);
@@ -178,6 +178,12 @@ public sealed record SystemItem(Span At, int Line, string Name, string? Group, I
     IReadOnlyList<string> Reads, IReadOnlyList<string> Writes, Span Body, IReadOnlyList<Statement> Statements, Launch? Launch = null,
     Repeat? Repeat = null, string? When = null, string? LaunchedBy = null) : Item(At, Line)
 {
+    /// <summary><c>[OrderDepth]</c> on a draw: each corner's depth is its z in the slice, kept exactly (early depth).</summary>
+    public bool OrderDepth { get; init; }
+
+    /// <summary><c>[Opaque]</c> on a draw into the frame: it writes depth, overwrites and never discards.</summary>
+    public bool Opaque { get; init; }
+
     /// <summary>Whether its body draws: it holds a <c>raster</c>.</summary>
     public bool Draws => Statements.Any(statement => statement.Kind == StatementKind.Raster);
 
@@ -197,7 +203,7 @@ public sealed record SystemItem(Span At, int Line, string Name, string? Group, I
 public sealed record Repeat(string Round, string Count);
 
 /// <summary>
-/// <c>block T name[a, b] [cached | shared];</c>: storage a library makes (<c>block Meshes pool[PAGES] cached;</c>): the
+/// <c>[Cached | Shared] block T name[a, b];</c>: storage a library makes (<c>[Cached] block Meshes pool[PAGES];</c>): the
 /// library's type gives its lists and methods, the declaration its sizes and life.
 /// </summary>
 public sealed record BlockItem(Span At, int Line, string Type, string Name, IReadOnlyList<string> Sizes, bool Cached, bool Shared)

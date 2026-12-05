@@ -4,8 +4,8 @@
 // the beat, as it would in a level.
 import xanadu;
 
-uniform colour tint = colours.hotPink;
-uniform float every = 2;
+[Default(colours.hotPink)] uniform colour tint;
+[Default(2)] uniform float every;
 
 const uint2 CELLS = uint2(64, 40);
 const uint PAGES = 40;                    // pages a 64 x 40 grid takes (mesh.pagesFor)

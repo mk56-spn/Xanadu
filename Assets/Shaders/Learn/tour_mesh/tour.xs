@@ -10,7 +10,7 @@ const uint LIVE = 3;
 const uint KEPT_SHAPES[KEPT] = { 0, 1, 2, 3, 5, 6, 7, 10, 11 };
 const uint LIVE_SHAPES[LIVE] = { 4, 8, 9 };
 
-block Meshes pool[KEPT * EACH] cached;
+[Cached] block Meshes pool[KEPT * EACH];
 
 block Meshes livePool[LIVE * EACH];
 

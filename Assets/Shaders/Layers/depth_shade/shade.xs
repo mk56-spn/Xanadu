@@ -2,10 +2,10 @@
 // (`xif_depth < 0`), giving instant front/back limb separation in 2.5D poses.
 import xanadu;
 
-uniform float xif_depth = 0;
-uniform float depth_darken = 0.45;
-uniform float depth_desat = 0.35;
-[Colour] uniform float4 depth_tint = float4(0.45, 0.50, 0.72, 1);
+[Default(0)] uniform float xif_depth;
+[Default(0.45)] uniform float depth_darken;
+[Default(0.35)] uniform float depth_desat;
+[Colour] [Default(0.45, 0.50, 0.72, 1)] uniform float4 depth_tint;
 
 float4 shade(ItemInput i)
 {

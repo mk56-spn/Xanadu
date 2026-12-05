@@ -27,9 +27,9 @@ struct Shown
 
 inbox Shown looks[LOOKS];
 
-uniform int lookCount = 0;
+[Default(0)] uniform int lookCount;
 /// The run's rect, in the units the looks are in.
-uniform float2 area = float2(1, 1);
+[Default(1, 1)] uniform float2 area;
 
 // A copy of the item's quad for each look, in list order, later over earlier.
 system placed each n < lookCount reads looks

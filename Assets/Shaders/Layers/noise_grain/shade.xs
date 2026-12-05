@@ -1,9 +1,9 @@
 // Noise grain layer: procedural paper/cloth/stipple texture with zero image assets needed.
 import xanadu;
 
-uniform float grain_scale = 12;
-uniform float grain_strength = 0.14;
-uniform float grain_contrast = 0.5;
+[Default(12)] uniform float grain_scale;
+[Default(0.14)] uniform float grain_strength;
+[Default(0.5)] uniform float grain_contrast;
 
 float4 shade(ItemInput i)
 {

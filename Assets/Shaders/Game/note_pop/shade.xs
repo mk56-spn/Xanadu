@@ -5,11 +5,11 @@
 // quad to hold the shockwave and sets the numbers each frame.
 import xanadu;
 
-uniform colour pop_tint = colour(1, 1, 1, 1);
+[Default(1, 1, 1, 1)] uniform colour pop_tint;
 // The body's radius, the shockwave's radius and width, the flash's alpha (pixels).
-uniform float4 pop_shape = float4(36, 50, 4, 0);
+[Default(36, 50, 4, 0)] uniform float4 pop_shape;
 // The flash's radius.
-uniform float4 pop_flash = float4(36, 0, 0, 0);
+[Default(36, 0, 0, 0)] uniform float4 pop_flash;
 
 const colour Rim = colour(0.973, 0.98, 0.988);
 const colour Core = colour(0.118, 0.161, 0.231);

@@ -66,8 +66,8 @@ public static class SlangSyntax
     private static readonly HashSet<string> XsKeywords =
     [
         "list", "image", "resource", "component", "tag", "query", "system", "after", "once", "each", "reads", "writes",
-        "kept", "cached", "previous", "spawn", "despawn", "raster", "corners", "fragment", "merge", "into", "meshlet",
-        "triangles", "inbox", "outbox", "shared", "launch", "block", "repeat", "when", "precise", "compact", "counts", "launched", "host", "opaque", "ordered", "fixture",
+        "spawn", "despawn", "raster", "corners", "fragment", "merge", "into", "meshlet",
+        "triangles", "inbox", "outbox", "launch", "block", "repeat", "when", "counts", "launched", "fixture",
     ];
 
     /// <summary>Whether <paramref name="word"/> is a Slang language keyword.</summary>

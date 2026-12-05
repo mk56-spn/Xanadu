@@ -2,13 +2,13 @@
 // automatically tracking the rig's facing angle (`xif_facing`) and bone orientation.
 import xanadu;
 
-uniform float xif_facing = 0;
-uniform float cel_angle = -0.6;
-uniform float cel_split = 0.45;
-uniform float cel_softness = 0.04;
-[Options("2-band|3-band")] uniform float cel_bands = 0;
-[Colour] uniform float4 cel_shadow = float4(0.55, 0.52, 0.68, 1);
-[Colour] uniform float4 cel_highlight = float4(1.18, 1.15, 1.08, 1);
+[Default(0)] uniform float xif_facing;
+[Default(-0.6)] uniform float cel_angle;
+[Default(0.45)] uniform float cel_split;
+[Default(0.04)] uniform float cel_softness;
+[Options("2-band|3-band")] [Default(0)] uniform float cel_bands;
+[Colour] [Default(0.55, 0.52, 0.68, 1)] uniform float4 cel_shadow;
+[Colour] [Default(1.18, 1.15, 1.08, 1)] uniform float4 cel_highlight;
 
 float4 shade(ItemInput i)
 {

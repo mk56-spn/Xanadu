@@ -69,8 +69,8 @@ const uint NO_CHAIN = 0xFFFFFFFF;
 inbox RigCorner corners;
 inbox RigSpan spans;
 
-uniform int spanCount = 0;
-uniform int copyCount = 0;
+[Default(0)] uniform int spanCount;
+[Default(0)] uniform int copyCount;
 
 /// The span copy `c` falls in: the last whose start is at or before it.
 RigSpan spanOf(uint c)
@@ -115,6 +115,7 @@ float4 tintOf(RigSpan s, RigInstance inst, RigCorner c)
 }
 
 /// One triangle a copy: the quad's first three vertices are the triangle's, its last three collapse onto its first.
+[OrderDepth]
 system rigDraw each n < copyCount
     reads spans, corners, instances, bones, partWorld, boneWorld, joints, bridgeCorners, chainRuns, chainState, sheetRows,
         clothRuns, clothState, skinPoints, influences, skinShares, restBones, restParts
@@ -142,7 +143,7 @@ system rigDraw each n < copyCount
             v.world = float3(s.maskBridged != 0 ? rig : partWorld[inst.firstPart + s.maskPart].undo(rig), 0.0);
         return v;
     }
-    raster 4 corners of corner as strip ordered
+    raster 4 corners of corner as strip
 
     each fragment ItemInput f
     {

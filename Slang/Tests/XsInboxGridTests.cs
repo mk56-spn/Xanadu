@@ -18,7 +18,7 @@ public sealed class XsInboxGridTests
 
         struct Shown { float2 at; float4 colour; };
         inbox Shown looks[8];
-        uniform int lookCount = 0;
+        [Default(0)] uniform int lookCount;
 
         system placed each n < lookCount reads looks
         {
@@ -142,7 +142,7 @@ public sealed class XsInboxGridTests
     [Test]
     public void SharedDeclarationsAreTheFrames()
     {
-        string shared = Sea.Replace("image float depth;", "image float depth shared;\nlist float4 spots[8] shared;")
+        string shared = Sea.Replace("image float depth;", "[Shared] image float depth;\n[Shared] list float4 spots[8];")
             .Replace("writes depth", "writes depth, spots").Replace("px.value = float4(1);", "px.value = float4(1); spots[0] = 1;");
         StackBuild plan = Compile(shared).Build!.Shape;
         Assert.That(plan.Images.Single(image => image.Name == "depth").Shared);
@@ -152,7 +152,7 @@ public sealed class XsInboxGridTests
     [Test]
     public void APixelSystemRunsOverItsImagesSize()
     {
-        string halved = Sea.Replace("image float depth;", "image float depth;\nimage float4 bloom scale 0.5;\nimage float4 held[64, 32];")
+        string halved = Sea.Replace("image float depth;", "image float depth;\n[Scale(0.5)] image float4 bloom;\nimage float4 held[64, 32];")
             .Replace("present(shown, depth);", "present(shown, depth);\nsystem half each pixel b in bloom { b.value = float4(1); }\nsystem fixed each pixel h in held { h.value = float4(1); }");
         StackBuild plan = Compile(halved).Build!.Shape;
         Assert.That(plan.Images.Single(image => image.Name == "bloom").Size.Scale, Is.EqualTo(0.5f));

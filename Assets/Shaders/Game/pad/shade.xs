@@ -10,11 +10,11 @@
 import xanadu;
 
 // The slab's half width and half height (item units).
-uniform float2 pad_half = float2(75, 14);
+[Default(75, 14)] uniform float2 pad_half;
 // Its hue; the hairlines are it washed towards white.
-uniform colour pad_tint = colour(0.82, 0.5, 0.68, 1);
+[Default(0.82, 0.5, 0.68, 1)] uniform colour pad_tint;
 // The spring, the approach and the editor's ring, as above.
-uniform float4 pad_state = float4(0, -1, 0, 0);
+[Default(0, -1, 0, 0)] uniform float4 pad_state;
 
 colour washed(float k) { return colour(lerp(pad_tint.rgb, float3(1), k)); }
 

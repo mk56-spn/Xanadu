@@ -30,8 +30,7 @@ public static class Parser
             }
 
             Item item = UniformAhead(cursor) ? Uniform(cursor)
-                : first.IsWord && Array.IndexOf(Keywords, first.Text) >= 0 && cursor.Peek(1).IsWord
-                ? Declaration(cursor, first.Text)
+                : DeclarationAhead(cursor) is { } keyword ? Declaration(cursor, keyword)
                 : first.IsWord && (cursor.Peek(1).Is("(") || (cursor.Peek(1).Is(".") && cursor.Peek(2).IsWord && cursor.Peek(3).Is("(")))
                     && Array.IndexOf(Keywords, first.Text) < 0 && IsUse(cursor)
                     ? Use(cursor)
@@ -42,21 +41,31 @@ public static class Parser
         return new XsFile(label, text, tokens, items);
     }
 
+    /// <summary>The keyword of a declaration or system starting here, after any attributes in brackets; null when none does.</summary>
+    private static string? DeclarationAhead(Cursor cursor)
+    {
+        int k = Attributes.Past(cursor, cursor.At);
+        return k + 1 < cursor.Tokens.Count && cursor.Tokens[k].IsWord && Array.IndexOf(Keywords, cursor.Tokens[k].Text) >= 0
+            && cursor.Tokens[k + 1].IsWord ? cursor.Tokens[k].Text : null;
+    }
+
     private static Item Declaration(Cursor cursor, string keyword)
     {
-        Token first = cursor.Take();
+        Token first = cursor.Peek();
+        var said = new Attributes(Attributes.Read(cursor), cursor, first);
+        cursor.Expect(keyword);
         Item item = keyword switch
         {
-            "list" => List(cursor, first),
-            "image" => Image(cursor, first),
-            "resource" => Resource(cursor, first),
-            "block" => Block(cursor, first),
-            "component" => Component(cursor, first),
-            "tag" => Tag(cursor, first),
-            "query" => Query(cursor, first),
-            "inbox" => Inbox(cursor, first),
-            "outbox" => Outbox(cursor, first),
-            _ => SystemParser.Parse(cursor, first),
+            "list" => List(cursor, first, said),
+            "image" => Image(cursor, first, said),
+            "resource" => Resource(cursor, first, said),
+            "block" => Block(cursor, first, said),
+            "component" => Component(cursor, first, said.Allow("a component")),
+            "tag" => Tag(cursor, first, said.Allow("a tag")),
+            "query" => Query(cursor, first, said.Allow("a query")),
+            "inbox" => Inbox(cursor, first, said.Allow("an inbox")),
+            "outbox" => Outbox(cursor, first, said.Allow("an outbox")),
+            _ => SystemParser.Parse(cursor, first, said.Allow("a system", "OrderDepth", "Opaque")),
         };
         return item;
     }
@@ -66,18 +75,7 @@ public static class Parser
     /// <summary>Whether a uniform starts here: <c>uniform</c>, after any attributes in brackets.</summary>
     private static bool UniformAhead(Cursor cursor)
     {
-        int k = cursor.At;
-        while (k < cursor.Tokens.Count && cursor.Tokens[k].Is("["))
-        {
-            int depth = 0;
-            do
-            {
-                depth += cursor.Tokens[k].Is("[") ? 1 : cursor.Tokens[k].Is("]") ? -1 : 0;
-                k++;
-            }
-            while (depth > 0 && k < cursor.Tokens.Count);
-        }
-
+        int k = Attributes.Past(cursor, cursor.At);
         return k < cursor.Tokens.Count && cursor.Tokens[k].Is("uniform");
     }
 
@@ -91,13 +89,15 @@ public static class Parser
         cursor.Expect("uniform");
         string type = cursor.Type();
         string name = cursor.Name();
-        string? value = cursor.Accept("=") ? cursor.Expression() : null;
+        if (cursor.Peek().Is("="))
+            throw cursor.Error($"{name} starts at a value written as an attribute: [Default(…)] uniform {type} {name};");
         cursor.Expect(";");
-        return new UniformItem(Through(cursor, first), first.Line, attributes, type, name, value);
+        return new UniformItem(Through(cursor, first), first.Line, attributes, type, name);
     }
 
-    private static ListItem List(Cursor cursor, Token first)
+    private static ListItem List(Cursor cursor, Token first, Attributes said)
     {
+        said.Allow("a list", "Kept", "Shared", "Host", "Cached").One("a list is one of [Kept], [Shared], [Host] or [Cached]", "Kept", "Shared", "Host", "Cached");
         string type = cursor.Type();
         string name = cursor.Name();
         cursor.Expect("[");
@@ -108,19 +108,14 @@ public static class Parser
             cursor.Expect("]");
         }
 
-        bool kept = cursor.Accept("kept");
-        bool shared = !kept && cursor.Accept("shared");
-        bool host = !kept && !shared && cursor.Accept("host");
-        bool cached = !kept && !shared && !host && cursor.Accept("cached");
-        if (!cursor.Peek().Is(";"))
-            throw cursor.Error("a list takes one of kept, shared, host or cached, then ';'");
+        bool kept = said.Has("Kept"), shared = said.Has("Shared"), host = said.Has("Host"), cached = said.Has("Cached");
         if (size is null && (shared || host || cached))
-            throw cursor.Error("a list the host sizes is the stack's own, filled by its systems: it takes no shared, host or cached");
+            throw cursor.Error(first, "a list the host sizes is the stack's own, filled by its systems: it takes no [Shared], [Host] or [Cached]");
         cursor.Expect(";");
         return new ListItem(Through(cursor, first), first.Line, type, name, size, kept, shared, host, cached);
     }
 
-    private static InboxItem Inbox(Cursor cursor, Token first)
+    private static InboxItem Inbox(Cursor cursor, Token first, Attributes said)
     {
         string type = cursor.Type();
         string name = cursor.Name();
@@ -135,7 +130,7 @@ public static class Parser
         return new InboxItem(Through(cursor, first), first.Line, type, name, size);
     }
 
-    private static OutboxItem Outbox(Cursor cursor, Token first)
+    private static OutboxItem Outbox(Cursor cursor, Token first, Attributes said)
     {
         string type = cursor.Type();
         string name = cursor.Name();
@@ -155,11 +150,14 @@ public static class Parser
         return new OutboxItem(Through(cursor, first), first.Line, type, name, size, hostSized);
     }
 
-    private static ImageItem Image(Cursor cursor, Token first)
+    private static ImageItem Image(Cursor cursor, Token first, Attributes said)
     {
+        said.Allow("an image", "Cached", "Kept", "Shared", "View", "Precise", "Compact", "Scale", "Clear", "History");
+        said.One("an image is one of [Cached], [Kept], [Shared] or a [History]", "Cached", "Kept", "Shared", "History");
+        said.One("an image is [Precise] or [Compact], not both", "Precise", "Compact");
         string type = cursor.Type();
         string name = cursor.Name();
-        string? width = null, height = null, scale = null, clear = null;
+        string? width = null, height = null;
         if (cursor.Accept("["))
         {
             width = cursor.Expression();
@@ -168,48 +166,27 @@ public static class Parser
             cursor.Expect("]");
         }
 
-        ImageLife life = ImageLife.Frame;
-        string? previous = null;
-        bool view = false;
-        string? texel = null;
-        while (!cursor.Accept(";"))
-        {
-            Token said = cursor.Peek();
-            if (cursor.Accept("cached") || cursor.Accept("kept") || cursor.Accept("shared"))
-            {
-                if (life != ImageLife.Frame)
-                    throw cursor.Error(said, "an image is one of cached, kept or shared");
-                life = said.Text switch { "cached" => ImageLife.Cached, "kept" => ImageLife.Kept, _ => ImageLife.Shared };
-            }
-            else if (cursor.Accept("view"))
-                view = true;
-            else if (cursor.Accept("precise") || cursor.Accept("compact"))
-                texel = texel is null ? said.Text : throw cursor.Error(said, "an image is precise or compact, not both");
-            else if (cursor.Accept("scale"))
-                scale = cursor.Expression("cached", "kept", "shared", "view", "previous", "clear", "precise", "compact");
-            else if (cursor.Accept("clear"))
-                clear = cursor.Expression("cached", "kept", "shared", "view", "previous", "scale", "precise", "compact");
-            else if (cursor.Accept("previous"))
-                previous = cursor.Name();
-            else
-                throw cursor.Error("an image takes cached, kept, shared, view, precise, compact, scale <s>, clear <v> or previous <image>, then ';'");
-        }
-
-        if (previous is not null && (life != ImageLife.Frame || view))
-            throw cursor.Error(first, "a previous image is its source's last frame, so it is nothing else");
+        cursor.Expect(";");
+        ImageLife life = said.Has("Cached") ? ImageLife.Cached : said.Has("Kept") ? ImageLife.Kept : said.Has("Shared") ? ImageLife.Shared : ImageLife.Frame;
+        string? previous = said.Value("History"), scale = said.Value("Scale"), clear = said.Value("Clear");
+        bool view = said.Has("View");
+        string? texel = said.Has("Precise") ? "precise" : said.Has("Compact") ? "compact" : null;
+        if (previous is not null && view)
+            throw cursor.Error(first, "a [History] image is its source's last frame, so it is nothing else");
         if (view && life != ImageLife.Frame)
-            throw cursor.Error(first, "a view is the canvas drawn again each frame, so it is neither cached, kept nor shared");
+            throw cursor.Error(first, "a [View] is the canvas drawn again each frame, so it is neither [Cached], [Kept] nor [Shared]");
         if (view && texel is not null)
-            throw cursor.Error(first, "a view is the canvas's own texels, compact already");
+            throw cursor.Error(first, "a [View] is the canvas's own texels, compact already");
         if (scale is not null && width is not null)
-            throw cursor.Error(first, $"an image is the box's size scaled or a fixed size, not both: {name} scale s or {name}[w, h]");
+            throw cursor.Error(first, $"an image is the box's size scaled or a fixed size, not both: [Scale(s)] or {name}[w, h]");
         if (previous is not null && (scale is not null || width is not null))
-            throw cursor.Error(first, "a previous image is its source's size");
+            throw cursor.Error(first, "a [History] image is its source's size");
         return new ImageItem(Through(cursor, first), first.Line, type, name, life, previous, view, scale, width, height, clear, texel);
     }
 
-    private static BlockItem Block(Cursor cursor, Token first)
+    private static BlockItem Block(Cursor cursor, Token first, Attributes said)
     {
+        said.Allow("a block", "Cached", "Shared").One("a [Shared] block is the frame's, kept like any list; it isn't [Cached] too", "Cached", "Shared");
         string type = cursor.Type();
         string name = cursor.Name();
         List<string> sizes = [];
@@ -221,33 +198,20 @@ public static class Parser
             cursor.Expect("]");
         }
 
-        bool cached = false, shared = false;
-        while (!cursor.Accept(";"))
-        {
-            Token said = cursor.Peek();
-            if (cursor.Accept("cached"))
-                cached = true;
-            else if (cursor.Accept("shared"))
-                shared = true;
-            else
-                throw cursor.Error("a block takes cached or shared, then ';'");
-            if (cached && shared)
-                throw cursor.Error(said, "a shared block is the frame's, kept like any list; it isn't cached too");
-        }
-
-        return new BlockItem(Through(cursor, first), first.Line, type, name, sizes, cached, shared);
+        cursor.Expect(";");
+        return new BlockItem(Through(cursor, first), first.Line, type, name, sizes, said.Has("Cached"), said.Has("Shared"));
     }
 
-    private static ResourceItem Resource(Cursor cursor, Token first)
+    private static ResourceItem Resource(Cursor cursor, Token first, Attributes said)
     {
+        said.Allow("a resource", "Shared");
         string type = cursor.Type();
         string name = cursor.Name();
-        bool shared = cursor.Accept("shared");
         cursor.Expect(";");
-        return new ResourceItem(Through(cursor, first), first.Line, type, name, shared);
+        return new ResourceItem(Through(cursor, first), first.Line, type, name, said.Has("Shared"));
     }
 
-    private static ComponentItem Component(Cursor cursor, Token first)
+    private static ComponentItem Component(Cursor cursor, Token first, Attributes said)
     {
         string name = cursor.Name();
         Span body = cursor.Block();
@@ -255,14 +219,14 @@ public static class Parser
         return new ComponentItem(Through(cursor, first), first.Line, name, body);
     }
 
-    private static TagItem Tag(Cursor cursor, Token first)
+    private static TagItem Tag(Cursor cursor, Token first, Attributes said)
     {
         string name = cursor.Name();
         cursor.Expect(";");
         return new TagItem(Through(cursor, first), first.Line, name);
     }
 
-    private static QueryItem Query(Cursor cursor, Token first)
+    private static QueryItem Query(Cursor cursor, Token first, Attributes said)
     {
         string name = cursor.Name();
         cursor.Expect("=");

@@ -8,24 +8,24 @@
 import xanadu;
 
 // Half the body's width, the seam's half height.
-uniform float2 rift_size = float2(30, 120);
+[Default(30, 120)] uniform float2 rift_size;
 // The glow's radii and alpha.
-uniform float4 rift_glow = float4(75, 156, 0.18, 0);
+[Default(75, 156, 0.18, 0)] uniform float4 rift_glow;
 // The seam: the outer lens's half width, the inner's, their alphas.
-uniform float4 rift_lens = float4(5, 2.4, 0.35, 0.85);
+[Default(5, 2.4, 0.35, 0.85)] uniform float4 rift_lens;
 // The imploding ring: radius, width (pixels), alpha.
-uniform float4 rift_ring = float4(0, 2, 0, 0);
+[Default(0, 2, 0, 0)] uniform float4 rift_ring;
 // The motes: their phase (song ms over one trip), how far out they start, their alpha scale, shown (0 or 1).
-uniform float4 rift_motes = float4(0, 312, 0.35, 0);
+[Default(0, 312, 0.35, 0)] uniform float4 rift_motes;
 // The pips: beats left to the release, shown (0 or 1), the pip spacing and radius.
-uniform float4 rift_pips = float4(4, 0, 22, 6);
+[Default(4, 0, 22, 6)] uniform float4 rift_pips;
 // The dash exit's arrow: its way (x, y), its alpha, shown (0 or 1).
-uniform float4 rift_exit = float4(0, 0, 0, 0);
+[Default(0, 0, 0, 0)] uniform float4 rift_exit;
 // The release: how far through it (0..1), released (0 or 1).
-uniform float4 rift_release = float4(0, 0, 0, 0);
+[Default(0, 0, 0, 0)] uniform float4 rift_release;
 
 // The rift's colour: the entrance's blue, a teleporter's red. Motes, seam and bloom are it washed towards white.
-uniform float4 rift_hue = float4(0.4, 0.65, 1, 1);
+[Default(0.4, 0.65, 1, 1)] uniform float4 rift_hue;
 
 colour washed(float k) { return colour(lerp(rift_hue.x, 1, k), lerp(rift_hue.y, 1, k), lerp(rift_hue.z, 1, k)); }
 const int Motes = 18;

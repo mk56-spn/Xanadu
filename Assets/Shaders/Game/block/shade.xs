@@ -5,9 +5,9 @@
 import xanadu;
 
 // Half the cell's width and height (item units).
-uniform float2 block_half = float2(25, 25);
+[Default(25, 25)] uniform float2 block_half;
 // Its hue; the hairline is it washed towards white.
-uniform colour block_hue = colour(0.52, 0.6, 0.74, 1);
+[Default(0.52, 0.6, 0.74, 1)] uniform colour block_hue;
 
 colour washed(float k) { return colour(lerp(block_hue.rgb, float3(1), k)); }
 

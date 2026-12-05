@@ -7,7 +7,7 @@ const float RISE = 60;      // pixels a second the paint floats upwards
 
 // shown is what we draw this frame. before is what shown held last frame.
 image float4 shown;
-image float4 before previous shown;
+[History(shown)] image float4 before;
 
 system draw each pixel px in shown
     reads before

@@ -6,9 +6,9 @@
 import xanadu;
 
 // Half the cell's width and height (item units).
-uniform float2 spike_half = float2(25, 25);
+[Default(25, 25)] uniform float2 spike_half;
 // Its hue; the hairline is it washed towards white.
-uniform colour spike_hue = colour(0.85, 0.38, 0.34, 1);
+[Default(0.85, 0.38, 0.34, 1)] uniform colour spike_hue;
 
 colour washed(float k) { return colour(lerp(spike_hue.rgb, float3(1), k)); }
 

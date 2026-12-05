@@ -51,11 +51,11 @@ internal sealed class XsBuild(XsProgram program, string owner)
                     _out.Append(first.Is("const") ? "static " + written : written);
                     break;
                 case ImageItem image:
-                    _out.Append(written);
+                    _out.Append(Bare(file, item));
                     _images.Add(Image(image, start, _out.Length, new BuildConstants(_out.ToString())));
                     break;
                 case ListItem or ResourceItem or InboxItem or OutboxItem:
-                    _out.Append(written);
+                    _out.Append(Bare(file, item));
                     _buffers.Add(((Declaration)item, start, _out.Length));
                     break;
                 case BlockItem block:
@@ -80,8 +80,8 @@ internal sealed class XsBuild(XsProgram program, string owner)
                     _out.Append(_world.Entities(file, system, entities, start, out BuildPass over));
                     _passes.Add(over);
                     break;
-                case UniformItem uniform:
-                    _out.Append(Uniform(file, uniform)).Append(Emit.Blank(written));
+                case UniformItem:
+                    _out.Append(written);
                     break;
                 case ComponentItem component:
                     _out.Append(XsWorld.Component(file, component));
@@ -257,18 +257,22 @@ internal sealed class XsBuild(XsProgram program, string owner)
     }
 
     /// <summary>
-    /// A uniform as Slang declares it, its value the <c>[Default]</c> Slang's reflection hands the material: a constructor
-    /// of a vector or colour gives its numbers, anything else (a number, <c>colours.gold</c>) is given as written.
+    /// A declaration with its attributes blanked, lines kept: the parser has read them into the item, and Slang (and
+    /// the old path's reading) must not see them.
     /// </summary>
-    private static string Uniform(XsFile file, UniformItem uniform)
+    private static string Bare(XsFile file, Item item)
     {
-        if (uniform.Default is null)
-            return $"{uniform.Attributes} uniform {uniform.Type} {uniform.Name};".TrimStart();
-        if (System.Text.RegularExpressions.Regex.IsMatch(uniform.Attributes, @"\[\s*Default\b"))
-            throw new XsError(file.Label, uniform.Line, $"{uniform.Name} starts at {uniform.Default}: drop its [Default]");
-        System.Text.RegularExpressions.Match made = System.Text.RegularExpressions.Regex.Match(uniform.Default, @"^(?:float|int|uint|colour)[234]?\s*\((?<numbers>.*)\)$");
-        string value = made.Success ? made.Groups["numbers"].Value : uniform.Default;
-        return $"{uniform.Attributes} [Default({value})] uniform {uniform.Type} {uniform.Name};".TrimStart();
+        int k = 0, depth = 0;
+        while (file.Tokens[k].Start < item.At.Start)
+            k++;
+        while (k < file.Tokens.Count && (depth > 0 || file.Tokens[k].Is("[")))
+        {
+            depth += file.Tokens[k].Is("[") ? 1 : file.Tokens[k].Is("]") ? -1 : 0;
+            k++;
+        }
+
+        int keyword = file.Tokens[k].Start;
+        return Emit.Blank(file.Text[item.At.Start..keyword]) + file.Text[keyword..item.At.End];
     }
 
     /// <summary>A list (its rows), a resource (one row, read by its plain name), an inbox (the host's rows) or an outbox (rows the host reads back) as the plan's buffer.</summary>

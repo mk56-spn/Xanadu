@@ -1,11 +1,11 @@
 // Smear fade layer: directional alpha and energy streaking fade along UV or `xif_speed`.
 import xanadu;
 
-uniform float2 xif_speed = float2(0, 0);
-uniform float smear_angle = 0;
-uniform float smear_fade = 0.75;
-uniform float smear_streaks = 6;
-[Colour] uniform float4 smear_tint = float4(1, 0.85, 0.5, 1);
+[Default(0, 0)] uniform float2 xif_speed;
+[Default(0)] uniform float smear_angle;
+[Default(0.75)] uniform float smear_fade;
+[Default(6)] uniform float smear_streaks;
+[Colour] [Default(1, 0.85, 0.5, 1)] uniform float4 smear_tint;
 
 float4 shade(ItemInput i)
 {

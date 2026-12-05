@@ -35,12 +35,12 @@ inbox float curves;
 /// Polygons' corners, from their anchor, in pixels.
 inbox float2 points;
 
-uniform int markCount = 0;
+[Default(0)] uniform int markCount;
 /// The panel: where its top left is, and its size, in the pixels the marks are in.
 uniform float2 origin;
-uniform float2 area = float2(1, 1);
+[Default(1, 1)] uniform float2 area;
 /// Time across: the window's start and end (ms), and where it runs from and to (pixels).
-uniform float4 axis = float4(0, 1000, 0, 1);
+[Default(0, 1000, 0, 1)] uniform float4 axis;
 
 /// The pixel x of a time; off the axis's ends outside the window.
 float xOf(float ms) { return axis.z + (ms - axis.x) / max(axis.y - axis.x, 1e-6) * (axis.w - axis.z); }

@@ -3,9 +3,9 @@
 // item units; edge the rim's width (0..1 of the amount) and colour.
 import xanadu;
 
-uniform float dissolve_amount = 0.35;
-uniform float dissolve_scale = 40;
-uniform float4 dissolve_edge = float4(1, 0.55, 0.15, 0.08);
+[Default(0.35)] uniform float dissolve_amount;
+[Default(40)] uniform float dissolve_scale;
+[Default(1, 0.55, 0.15, 0.08)] uniform float4 dissolve_edge;
 
 float4 shade(ItemInput i)
 {

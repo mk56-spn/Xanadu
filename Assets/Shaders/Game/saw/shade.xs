@@ -6,9 +6,9 @@
 import xanadu;
 
 // The teeth's outer radius (item units).
-uniform float saw_radius = 80;
+[Default(80)] uniform float saw_radius;
 // Its hue; the hairlines are it washed towards white.
-uniform colour saw_hue = colour(0.85, 0.38, 0.34, 1);
+[Default(0.85, 0.38, 0.34, 1)] uniform colour saw_hue;
 
 colour washed(float k) { return colour(lerp(saw_hue.rgb, float3(1), k)); }
 

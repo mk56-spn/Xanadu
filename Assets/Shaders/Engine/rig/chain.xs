@@ -57,7 +57,7 @@ inbox RigChainRun chainRuns;
 list RigChainPoint chainState[];
 list RigSheetRow sheetRows[];
 
-uniform int chainCount = 0;
+[Default(0)] uniform int chainCount;
 
 /// Steps a chain takes before it is first seen, so it starts at rest and not mid-fall (RigFixedClock.SettleSteps).
 const uint SETTLE_STEPS = 180;

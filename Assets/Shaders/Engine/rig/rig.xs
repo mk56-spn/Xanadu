@@ -89,7 +89,7 @@ inbox RigInstance instances;
 list RigPlace boneWorld[];
 list RigPlace partWorld[];
 
-uniform int instanceCount = 0;
+[Default(0)] uniform int instanceCount;
 
 /// The least share of its length a segment keeps, however steeply it points into the screen (RigRig.MinProjection).
 const float MIN_PROJECTION = 0.05;

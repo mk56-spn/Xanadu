@@ -26,7 +26,7 @@ internal static class XsBlocks
                 ? $"a {name} has no sizes: block {block.Type} {block.Name};"
                 : $"a {name} is sized by {string.Join(", ", type.Sizes)}: block {block.Type} {block.Name}[{string.Join(", ", type.Sizes)}];");
         if ((block.Cached || block.Shared) && !type.Cacheable)
-            throw new XsError(label, block.Line, $"a {name} changes every frame (it keeps a history), so it is never {(block.Cached ? "cached" : "shared")}");
+            throw new XsError(label, block.Line, $"a {name} changes every frame (it keeps a history), so it is never {(block.Cached ? "[Cached]" : "[Shared]")}");
         long[] sizes = [.. block.Sizes.Select(size => BuildPasses.Evaluate(BuildPasses.ParseAt(size, start), start, constants.Of) is { Whole: true, Long: >= 1 } value
             ? value.Long
             : throw new XsError(label, block.Line, $"a block's size is a whole number the compiler knows, at least 1; not {size}"))];

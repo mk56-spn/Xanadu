@@ -20,12 +20,12 @@ struct XanaduCopyCorner
 };
 
 /// What every common shader's copy graph may read this frame: SlangCopies.PlacedCorners.
-list XanaduCopyCorner xanaduPlacedCorners[98304] shared;
+[Shared] list XanaduCopyCorner xanaduPlacedCorners[98304];
 
 /// The values a shaded part's shader takes from the rig, a span's from `wordsAt` on: its bone's angle in rig space
 /// (`xif_bone_angle`), its bone's depth (`xif_depth`, -1..1 over DEPTH_REFERENCE rig units) and which way the rig
 /// faces (`xif_facing`). Shared with every common shader's copy graph, as SlangCopies.PlacedWords.
-list uint xanaduPlacedWords[16384] shared;
+[Shared] list uint xanaduPlacedWords[16384];
 
 /// Rig depth units that read as ±1 in `xif_depth` and `xif_facing`.
 const float DEPTH_REFERENCE = 50.0;
@@ -64,16 +64,16 @@ struct XanaduMaskCorner
 };
 
 /// Every clipped shaded span's mask, in the item's space: SlangCopies.PlacedMaskCorners.
-list XanaduMaskCorner xanaduPlacedMasks[32768] shared;
+[Shared] list XanaduMaskCorner xanaduPlacedMasks[32768];
 
 /// The clipped shaded spans again, `copyStart` counting their mask's triangles among them.
 inbox RigSpan maskedSpans;
-uniform int maskedSpanCount = 0;
-uniform int maskedTriangles = 0;
+[Default(0)] uniform int maskedSpanCount;
+[Default(0)] uniform int maskedTriangles;
 
 inbox RigSpan shadedSpans;
-uniform int shadedSpanCount = 0;
-uniform int shadedTriangles = 0;
+[Default(0)] uniform int shadedSpanCount;
+[Default(0)] uniform int shadedTriangles;
 
 /// The shaded span triangle `t` falls in: the last whose start is at or before it.
 RigSpan shadedSpanOf(uint t)

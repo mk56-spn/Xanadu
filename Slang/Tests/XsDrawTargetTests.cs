@@ -16,8 +16,8 @@ public sealed class XsDrawTargetTests
     private const string Split = """
         import xanadu;
 
-        image float4 albedo scale 0.5;
-        image float mask scale 0.5;
+        [Scale(0.5)] image float4 albedo;
+        [Scale(0.5)] image float mask;
         image float4 shown;
 
         system gather once writes albedo, mask
@@ -78,11 +78,12 @@ public sealed class XsDrawTargetTests
     {
         StackBuild plan = Compile("""
             import xanadu;
+            [Opaque] [OrderDepth]
             system back once
             {
                 ItemVertex corner(uint k) { ItemVertex v = item.corner(k); v.depth = 0.9; return v; }
-                raster 4 corners of corner as strip ordered
-                each fragment ItemInput f { merge float4(f.uv, 0, 1) into frame opaque; }
+                raster 4 corners of corner as strip
+                each fragment ItemInput f { merge float4(f.uv, 0, 1) into frame; }
             }
             """).Build!.Shape;
         BuildPass back = plan.Passes.Single(pass => pass.Name == "back");
@@ -91,6 +92,6 @@ public sealed class XsDrawTargetTests
 
     [Test]
     public void AnOpaqueMergeIsIntoTheFrame() =>
-        Assert.That(() => Compile(Split.Replace("merge f.uv.x into mask;", "merge f.uv.x into mask opaque;")),
-            Throws.InvalidOperationException.With.Message.Contains("an opaque merge is into frame"));
+        Assert.That(() => Compile(Split.Replace("system gather", "[Opaque] system gather")),
+            Throws.InvalidOperationException.With.Message.Contains("an [Opaque] draw merges into frame"));
 }

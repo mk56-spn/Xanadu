@@ -5,23 +5,23 @@
 // size and tilt.
 import xanadu;
 
-uniform int glyph_count = 2;
-uniform float aspect = 1.7778;
+[Default(2)] uniform int glyph_count;
+[Default(1.7778)] uniform float aspect;
 // Divides the cell count: a small frame wants a few big notes, not many tiny ones.
-uniform float zoom = 1;
-uniform float speed = 1;
+[Default(1)] uniform float zoom;
+[Default(1)] uniform float speed;
 // How loud the music is for each layer, far to near: the far notes follow
 // the bass and the near ones the treble. Zero when nothing is playing.
 uniform float4 energy;
 // 1 while music drives the notes, 0 when nothing is playing. Driven notes
 // all but vanish as their layer goes quiet; undriven ones keep their look.
 uniform float reactive;
-uniform float4 note_color = float4(0.96, 0.77, 0.26, 1);
-uniform float4 top_color = float4(0, 0, 0, 1);
-uniform float4 bottom_color = float4(0, 0, 0, 1);
+[Default(0.96, 0.77, 0.26, 1)] uniform float4 note_color;
+[Default(0, 0, 0, 1)] uniform float4 top_color;
+[Default(0, 0, 0, 1)] uniform float4 bottom_color;
 // A soft halo that follows each note's outline, in this colour; zero glow
 // leaves the notes bare and skips the extra samples.
-uniform float4 glow_color = float4(1, 0.72, 0.2, 1);
+[Default(1, 0.72, 0.2, 1)] uniform float4 glow_color;
 uniform float glow;
 
 [[vk::binding(3, 2)]] Sampler2D notes;

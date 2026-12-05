@@ -2,7 +2,7 @@
 // coloured by temperature (xanadu.noise, colours.inferno, tonemap).
 import xanadu;
 
-uniform float heat = 1;
+[Default(1)] uniform float heat;
 
 float4 shade(ItemInput i)
 {

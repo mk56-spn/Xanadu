@@ -2,8 +2,8 @@
 // lit clouds (xanadu.noise, xanadu.steps).
 import xanadu;
 
-uniform float cover = 0.4;
-uniform float wind = 20;
+[Default(0.4)] uniform float cover;
+[Default(20)] uniform float wind;
 
 float4 shade(ItemInput i)
 {

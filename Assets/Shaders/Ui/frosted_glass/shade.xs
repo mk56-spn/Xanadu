@@ -4,7 +4,7 @@
 // filter, so one read of a low level is already smooth.
 import xanadu;
 
-uniform float lod = 3;
+[Default(3)] uniform float lod;
 
 float4 shade(ItemInput i)
 {

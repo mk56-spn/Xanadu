@@ -1,10 +1,10 @@
 // Hit flash layer: animated rim and fill pulse for attacks, charges, and impacts.
 import xanadu;
 
-uniform float flash_amount = 0.6;
-uniform float flash_speed = 8;
-uniform float flash_rim = 0.2;
-[Colour] uniform float4 flash_colour = float4(1, 0.95, 0.8, 1);
+[Default(0.6)] uniform float flash_amount;
+[Default(8)] uniform float flash_speed;
+[Default(0.2)] uniform float flash_rim;
+[Colour] [Default(1, 0.95, 0.8, 1)] uniform float4 flash_colour;
 
 float4 shade(ItemInput i)
 {

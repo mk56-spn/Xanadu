@@ -2,11 +2,11 @@
 // shifting automatically with the rig's facing direction (`xif_facing`).
 import xanadu;
 
-uniform float xif_facing = 0;
-uniform float rim_angle = -0.5;
-uniform float rim_width = 0.16;
-uniform float rim_strength = 0.85;
-[Colour] uniform float4 rim_colour = float4(1, 0.96, 0.85, 1);
+[Default(0)] uniform float xif_facing;
+[Default(-0.5)] uniform float rim_angle;
+[Default(0.16)] uniform float rim_width;
+[Default(0.85)] uniform float rim_strength;
+[Colour] [Default(1, 0.96, 0.85, 1)] uniform float4 rim_colour;
 
 float4 shade(ItemInput i)
 {

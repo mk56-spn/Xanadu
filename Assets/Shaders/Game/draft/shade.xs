@@ -9,11 +9,11 @@
 import xanadu;
 
 // Half the emitter's width, how far the column reaches above the vent, the slab's height (item units).
-uniform float4 draft_box = float4(180, 750, 24, 0);
+[Default(180, 750, 24, 0)] uniform float4 draft_box;
 // Its hue; the hairlines are it washed towards white.
-uniform colour draft_tint = colour(0.55, 0.88, 1, 1);
+[Default(0.55, 0.88, 1, 1)] uniform colour draft_tint;
 // The song's seconds, the hover's height from the vent (item units, up is negative), the hover bar's alpha.
-uniform float4 draft_state = float4(0, -600, 0.35, 0);
+[Default(0, -600, 0.35, 0)] uniform float4 draft_state;
 
 const int Wisps = 7;
 

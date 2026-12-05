@@ -1,7 +1,7 @@
 // Cycles the item's hue over time, independent of its own colour.
 import xanadu;
 
-uniform float speed = 1;
+[Default(1)] uniform float speed;
 
 float4 shade(ItemInput i)
 {

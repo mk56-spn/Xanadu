@@ -7,23 +7,23 @@ import xanadu;
 const uint MAX_W = 1280;
 const uint MAX_H = 720;
 
-image float4 xanaduWatchImage[MAX_W, MAX_H] shared;
-resource uint4 xanaduWatchImageInfo shared;
+[Shared] image float4 xanaduWatchImage[MAX_W, MAX_H];
+[Shared] resource uint4 xanaduWatchImageInfo;
 
-image float4 held[MAX_W, MAX_H] kept;
+[Kept] image float4 held[MAX_W, MAX_H];
 resource uint4 heldInfo;        // (width, height, kind: 0 rgba / 1 uint / 2 float, lastFrame)
 outbox float4 probe; // texel under cursor
 outbox float4 stats; // (minVal, maxVal, width, height)
 image float4 shown;
 
 /// 0 RGBA, 1 R, 2 G, 3 B, 4 A, 5 false colour.
-uniform float mode = 0;
+[Default(0)] uniform float mode;
 /// 1 remaps [min..max] to [0..1]; 0 shows raw values.
-uniform float autoRange = 0;
+[Default(0)] uniform float autoRange;
 /// 0 fits the box; >0 scales by that factor around the centre.
-uniform float zoom = 0;
+[Default(0)] uniform float zoom;
 /// Pointer UV in the viewer box (0..1); negative when outside.
-uniform float2 cursor = float2(-1, -1);
+[Default(-1, -1)] uniform float2 cursor;
 
 /// Latches the shared watched image into `held` mid-frame (after the watched stack drew) whenever a new frame arrived.
 system latch each pixel h in held reads xanaduWatchImage, xanaduWatchImageInfo, heldInfo

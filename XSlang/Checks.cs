@@ -27,7 +27,7 @@ public static class Checks
         foreach (ImageItem image in program.Items.OfType<ImageItem>())
         {
             if (image.Previous is { } source && declared.GetValueOrDefault(source) is not ImageItem)
-                throw new XsError(Label(program, image), image.Line, $"previous names an image, and {source} isn't one");
+                throw new XsError(Label(program, image), image.Line, $"[History] names an image, and {source} isn't one");
         }
 
         foreach (XsFile file in program.Files)

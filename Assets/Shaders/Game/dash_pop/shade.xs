@@ -4,9 +4,9 @@
 import xanadu;
 
 // The bar's width and height, how far out the sparks are, their radius (pixels).
-uniform float4 dashpop_shape = float4(150, 10, 80, 10);
+[Default(150, 10, 80, 10)] uniform float4 dashpop_shape;
 // How faded it is (1 fresh, 0 gone).
-uniform float4 dashpop_state = float4(1, 0, 0, 0);
+[Default(1, 0, 0, 0)] uniform float4 dashpop_state;
 
 float4 shade(ItemInput i)
 {

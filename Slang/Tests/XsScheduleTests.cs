@@ -17,7 +17,7 @@ public sealed class XsScheduleTests
         import xanadu;
 
         list float values[2 * 64];
-        uniform int rounds = 3;
+        [Default(3)] uniform int rounds;
 
         system fill each i < 64 writes values
         {
@@ -57,9 +57,9 @@ public sealed class XsScheduleTests
     private const string Either = """
         import xanadu;
 
-        image float4 soft scale 0.5;
+        [Scale(0.5)] image float4 soft;
         image float4 sharp;
-        uniform int coarse = 0;
+        [Default(0)] uniform int coarse;
 
         system blur each pixel px in soft { px.value = 1; }
         system edge when coarse == 0 each pixel px in sharp reads soft { px.value = soft[px.at / 2]; }

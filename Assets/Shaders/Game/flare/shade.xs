@@ -10,13 +10,13 @@ import xanadu;
 // Half width, half height of the box the streaks reach across (item units),
 // axes (1 or 2), streak thickness (item units). FIT takes the half width and
 // height from the shape.
-[Fit] uniform float4 flare_box = float4(160, 160, 1, 8);
+[Fit] [Default(160, 160, 1, 8)] uniform float4 flare_box;
 // Core radius, halo radius (item units), halo brightness, intensity.
-uniform float4 flare_light = float4(24, 144, 0.35, 1);
+[Default(24, 144, 0.35, 1)] uniform float4 flare_light;
 // The flare's colour.
-uniform float4 flare_tint = float4(1, 0.6, 0.25, 1);
+[Default(1, 0.6, 0.25, 1)] uniform float4 flare_tint;
 // Streak falloff, heat.
-uniform float2 flare_shape = float2(1.5, 0.7);
+[Default(1.5, 0.7)] uniform float2 flare_shape;
 
 // One streak: bright along its axis, fading to nothing at the box's edge,
 // a sharp line inside a softer spread that thins out towards the ends.

@@ -3,9 +3,9 @@
 // Change a step's numbers and watch only that panel and the ones after it move.
 import xanadu;
 
-uniform colour neon = colours.hotPink;
-uniform float horizon = 0.12;
-uniform float speed = 1;
+[Default(colours.hotPink)] uniform colour neon;
+[Default(0.12)] uniform float horizon;
+[Default(1)] uniform float speed;
 
 float4 shade(ItemInput i)
 {

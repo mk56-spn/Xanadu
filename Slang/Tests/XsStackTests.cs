@@ -17,7 +17,7 @@ public sealed class XsStackTests
     [Test]
     public void AUniformStartsAtItsValue()
     {
-        CompiledShader compiled = Compile("import xanadu;\nuniform float2 size = float2(3, 4);\n[Fit] uniform float scale = 0.5;\nuniform colour tint = colours.white;\n"
+        CompiledShader compiled = Compile("import xanadu;\n[Default(3, 4)] uniform float2 size;\n[Fit] [Default(0.5)] uniform float scale;\n[Default(colours.white)] uniform colour tint;\n"
             + "float4 shade(ItemInput i) { return tint * scale * size.x; }\n");
         Assert.That(compiled.Build, Is.Null);
         Assert.That(compiled.Params.Single(param => param.Name == "size").Default, Is.EqualTo(new System.Numerics.Vector4(3, 4, 0, 0)));
@@ -26,9 +26,9 @@ public sealed class XsStackTests
     }
 
     [Test]
-    public void AUniformWithBothValuesIsRefused() =>
-        Assert.That(() => Compile("import xanadu;\n[Default(1)] uniform float k = 2;\nfloat4 shade(ItemInput i) { return k; }\n"),
-            Throws.InvalidOperationException.With.Message.Contains("k starts at 2: drop its [Default]"));
+    public void AUniformWithAValueAfterItIsRefused() =>
+        Assert.That(() => Compile("import xanadu;\nuniform float k = 2;\nfloat4 shade(ItemInput i) { return k; }\n"),
+            Throws.InvalidOperationException.With.Message.Contains("[Default(…)] uniform float k;"));
 
     [Test]
     public void ALoneShadeHasNoPlan() =>
@@ -38,9 +38,9 @@ public sealed class XsStackTests
     private const string Cached = """
         import xanadu;
 
-        image float4 far cached;
+        [Cached] image float4 far;
         image float4 shown;
-        image float4 before previous shown;
+        [History(shown)] image float4 before;
 
         system light each pixel px in shown
             reads far, before

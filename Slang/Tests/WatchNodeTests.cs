@@ -78,7 +78,7 @@ public sealed class WatchNodeTests
     {
         string source = Xs("""
             import xanadu;
-            image float4 down scale 0.5;
+            [Scale(0.5)] image float4 down;
             image float4 shown;
             system half each pixel px in down { px.value = float4(px.uv, 0, 1); }
             system show each pixel px in shown reads down { px.value = down[px.at / 2]; }

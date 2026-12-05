@@ -15,7 +15,7 @@ const uint SPAN = 1, SELECTABLE = 2;
 const uint NONE = 0xFFFFFFFF;
 
 inbox Pickable pickables;
-uniform int pickableCount = 0;
+[Default(0)] uniform int pickableCount;
 
 /// The pointer, and where the panel's parts are (min x, y, max x, y; empty for a part it hasn't).
 uniform float2 pointer;
@@ -26,11 +26,11 @@ uniform float4 rowBar;
 uniform float4 body;
 uniform float4 labels;
 /// The rows: how tall one is, the first shown, how many fit, how many there are.
-uniform float4 rows = float4(1, 0, 0, 0);
+[Default(1, 0, 0, 0)] uniform float4 rows;
 /// The box being dragged, in content space (as if nothing were scrolled); empty when none.
 uniform float4 box;
 /// Which of the host's sends this is, so it knows which items the answer names.
-uniform int stamp = 0;
+[Default(0)] uniform int stamp;
 
 /// Read back (UI/Systems/Timeline/TimelinePicks.cs): the bands the pointer is in (bits: panel 1, scrub band 2, time
 /// bar 4, row bar 8, body 16), the lane under it or NONE, and the fixed and lane winners' keys; their items and parts;
