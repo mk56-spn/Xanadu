@@ -9,12 +9,12 @@
 //     for full Early-Z / Hi-Z, followed by an Early-Z-culled `backdrop(frame)` pass.
 import xanadu;
 
-static const uint SLIDERS = 1000;
-static const uint SEGS_PER = 20;
-static const uint PTS_PER = SEGS_PER + 1;
-static const uint TOTAL_PTS = SLIDERS * PTS_PER;
-static const uint RAMP_WIDTH = 256;
-static const uint COMBOS = 8;
+const uint SLIDERS = 1000;
+const uint SEGS_PER = 20;
+const uint PTS_PER = SEGS_PER + 1;
+const uint TOTAL_PTS = SLIDERS * PTS_PER;
+const uint RAMP_WIDTH = 256;
+const uint COMBOS = 8;
 
 /// Static per-slider metadata, cached until uniforms change.
 struct SliderInfo
@@ -25,28 +25,28 @@ struct SliderInfo
     float phase;
 };
 
-[Cached] [Size(SLIDERS)] List<SliderInfo> sliders;
+list SliderInfo sliders[SLIDERS] cached;
 /// .xy = fixed polyline point in stage units, .zw = precomputed unit tangent of outgoing segment.
-[Cached] [Size(TOTAL_PTS)] List<float4> points;
-[Cached] [Size(RAMP_WIDTH, COMBOS)] Image<float4> ramp;
+list float4 points[TOTAL_PTS] cached;
+image float4 ramp[RAMP_WIDTH, COMBOS] cached;
 
 /// 0 = Default (lazer Triangles), 1 = Argon, 2 = Legacy.
-[Default(0)] uniform int skin;
+uniform int skin = 0;
 /// Number of sliders to draw (1..1000).
-[Default(1000)] uniform int count;
+uniform int count = 1000;
 /// Animate snaking in and out like SnakingSliderBody.
-[Default(0)] uniform bool snake;
+uniform bool snake = 0;
 /// Base PathRadius in 1080p pixels.
-[Default(24)] uniform float radius;
+uniform float radius = 24;
 /// DrawableSliderPath.BorderSize (1 is standard).
-[Default(1)] uniform float borderSize;
+uniform float borderSize = 1;
 
 // osu!lazer constants from DrawableSliderPath, ArgonMainCirclePiece, OsuHitObject, LegacySliderBody.
-static const float BORDER_PORTION = 0.128;
-static const float GRADIENT_PORTION = 1 - BORDER_PORTION;
-static const float ARGON_BORDER = (128 * (2.0 / 58)) * 2.5 / ((128 - (128 * (2.0 / 58)) * 4) * 0.5);
-static const float LEGACY_SHADOW = 5.0 / 64.0;
-static const float LEGACY_BORDER = 0.1875;
+const float BORDER_PORTION = 0.128;
+const float GRADIENT_PORTION = 1 - BORDER_PORTION;
+const float ARGON_BORDER = (128 * (2.0 / 58)) * 2.5 / ((128 - (128 * (2.0 / 58)) * 4) * 0.5);
+const float LEGACY_SHADOW = 5.0 / 64.0;
+const float LEGACY_BORDER = 0.1875;
 
 /// Integer hash to [0, 1).
 float hash01(uint n)
@@ -119,8 +119,7 @@ float2 snakeRange(float phase)
 }
 
 /// Caches per-slider metadata once (only re-runs when uniforms change).
-[Pass(over: SLIDERS)]
-void bakeSliders(uint id)
+system bakeSliders each id < SLIDERS writes sliders
 {
     SliderInfo info;
     info.radius = max(radius, 2) * lerp(0.82, 1.18, hash01(id * 7u + 6u));
@@ -131,8 +130,7 @@ void bakeSliders(uint id)
 }
 
 /// Caches fixed polyline vertices and unit segment tangents for all 1,000 sliders.
-[Pass(over: TOTAL_PTS)]
-void bakePoints(uint i)
+system bakePoints each i < TOTAL_PTS reads sliders writes points
 {
     uint id = i / PTS_PER;
     uint pt = i % PTS_PER;
@@ -163,13 +161,12 @@ float3 legacyLighten(float3 c, float amount)
 /// 8 vibrant osu! combo colours.
 float3 comboAccent(uint combo)
 {
-    static const float HUES[8] = { 0.92, 0.55, 0.08, 0.34, 0.77, 0.14, 0.98, 0.46 };
+    const float HUES[8] = { 0.92, 0.55, 0.08, 0.34, 0.77, 0.14, 0.98, 0.46 };
     return colours.hsv(HUES[combo & 7u], 0.8, 1).rgb;
 }
 
 /// Bakes DrawableSliderPath.ColourAt(position) for all 8 combo colours into a cached 256x8 LUT.
-[Pass(over: RAMP_WIDTH * COMBOS)]
-void bakeRamp(uint i)
+system bakeRamp each i < RAMP_WIDTH * COMBOS writes ramp
 {
     uint x = i % RAMP_WIDTH;
     uint combo = i / RAMP_WIDTH;

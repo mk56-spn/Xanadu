@@ -6,15 +6,15 @@
 //      skips all pixels already covered by sliders.
 import xanadu;
 
-static const uint CAP_STEPS = 12;
+const uint CAP_STEPS = 12;
 
 // Precomputed cos(k * PI / 12) and sin(k * PI / 12) for k = 1..11 (zero trig on endcaps).
-static const float CAP_COS[11] = {
+const float CAP_COS[11] = {
     0.96592583, 0.86602540, 0.70710678, 0.50000000, 0.25881905,
     0.00000000,
     -0.25881905, -0.50000000, -0.70710678, -0.86602540, -0.96592583
 };
-static const float CAP_SIN[11] = {
+const float CAP_SIN[11] = {
     0.25881905, 0.50000000, 0.70710678, 0.86602540, 0.96592583,
     1.00000000,
     0.96592583, 0.86602540, 0.70710678, 0.50000000, 0.25881905
@@ -168,9 +168,8 @@ uint2 coreCounts()
     return uint2(verts, tris);
 }
 
-[Opaque] [OrderDepth]
-[MeshDraw(124, 124, shade: coreLook, counts: coreCounts, task: coreTask, copies: SLIDERS)]
-MeshPart core(MeshPart m)
+system core launch grid(SLIDERS, 1) cell slot count coreTask() each meshlet m (124 corners, 124 triangles) counts coreCounts()
+    reads sliders, points, ramp
 {
     ActiveSlice a = activeSlice(copy);
     uint segs = a.activeSegs;
@@ -293,7 +292,12 @@ MeshPart core(MeshPart m)
         }
     }
 
-    return m;
+    raster m ordered
+
+    each fragment ItemInput f
+    {
+        merge coreLook(f) into frame opaque;
+    }
 }
 
 float4 coreLook(ItemInput i)
@@ -310,23 +314,18 @@ float4 coreLook(ItemInput i)
 // Pass 2: `backdrop(frame)` — drawn behind sliders so Early-Z skips covered pixels
 // ---------------------------------------------------------------------------
 
-[CoversBox] [Opaque] [OrderDepth] [Draw(shade: backdropLook)]
-ItemVertex backdrop(ItemVertex v)
+system backdrop after core once
 {
-    v.depth = 0.9999;
-    return v;
-}
+    ItemVertex corner(uint k)
+    {
+        ItemVertex v = item.corner(k);
+        v.depth = 0.9999;
+        return v;
+    }
+    raster 4 corners of corner as strip ordered
 
-float4 backdropLook(ItemInput i, Canvas canvas)
-{
-    return float4(playfieldBg(canvas.centred, canvas.size), 1);
-}
-
-void graph()
-{
-    bakeSliders();
-    bakePoints();
-    bakeRamp();
-    core(frame);
-    backdrop(frame);
+    each fragment ItemInput f
+    {
+        merge float4(playfieldBg(f.rest.centred, f.rest.size), 1) into frame opaque;
+    }
 }

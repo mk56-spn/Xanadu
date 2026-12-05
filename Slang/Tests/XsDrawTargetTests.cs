@@ -72,4 +72,25 @@ public sealed class XsDrawTargetTests
     public void AnUndeclaredTargetIsRefused() =>
         Assert.That(() => Compile(Split.Replace("into mask;", "into masks;").Replace("writes albedo, mask", "writes albedo")),
             Throws.InvalidOperationException.With.Message.Contains("masks"));
+
+    [Test]
+    public void AnOpaqueOrderedDrawSaysSo()
+    {
+        StackBuild plan = Compile("""
+            import xanadu;
+            system back once
+            {
+                ItemVertex corner(uint k) { ItemVertex v = item.corner(k); v.depth = 0.9; return v; }
+                raster 4 corners of corner as strip ordered
+                each fragment ItemInput f { merge float4(f.uv, 0, 1) into frame opaque; }
+            }
+            """).Build!.Shape;
+        BuildPass back = plan.Passes.Single(pass => pass.Name == "back");
+        Assert.That((back.Opaque, back.OrderDepth, back.Translucent), Is.EqualTo((true, true, false)));
+    }
+
+    [Test]
+    public void AnOpaqueMergeIsIntoTheFrame() =>
+        Assert.That(() => Compile(Split.Replace("merge f.uv.x into mask;", "merge f.uv.x into mask opaque;")),
+            Throws.InvalidOperationException.With.Message.Contains("an opaque merge is into frame"));
 }

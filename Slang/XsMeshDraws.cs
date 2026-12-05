@@ -24,15 +24,17 @@ internal static class XsMeshDraws
         Statement[] rasters = [.. system.Statements.Where(statement => statement.Kind == StatementKind.Raster)];
         if (rasters is not [var raster])
             throw new XsError(label, system.Line, $"{name} hands its meshlet to the rasterizer once: raster {meshlet.Part}");
-        if (raster.At.Of(file.Text).Split(' ', System.StringSplitOptions.RemoveEmptyEntries) is not ["raster", var part] || part != meshlet.Part)
-            throw new XsError(label, raster.Line, $"a meshlet is rastered whole: raster {meshlet.Part}");
+        string[] rastered = raster.At.Of(file.Text).Split(' ', System.StringSplitOptions.RemoveEmptyEntries);
+        bool ordered = rastered is [_, _, "ordered"];
+        if (rastered.Length != (ordered ? 3 : 2) || rastered[0] != "raster" || rastered[1] != meshlet.Part)
+            throw new XsError(label, raster.Line, $"a meshlet is rastered whole: raster {meshlet.Part} (ordered, to keep each corner's depth as its z)");
 
         Launch? launch = system.Launch;
         // The cell, as the mesh stage has it, in the task and the fragment too.
         string cell = launch is null ? "" : $" Cell {launch.Cell} = {Cell(launch)};";
         List<(Span, string)> swaps = [(Relative(system, raster.At), $"return {meshlet.Part}; }}")];
         BlendMode? blend = null;
-        bool merged = false;
+        bool merged = false, opaque = false;
         foreach (Statement statement in system.Statements.Where(statement => statement != raster))
         {
             bool afterRaster = statement.At.Start > raster.At.Start;
@@ -46,7 +48,8 @@ internal static class XsMeshDraws
                         throw new XsError(label, statement.Line, "one merge a fragment is built yet");
                     merged = true;
                     XSlang.Token[] words = [.. file.Tokens.Where(token => token.Start >= statement.At.Start && token.End <= statement.At.End)];
-                    blend = XsDraws.Merge(file, statement, words, out string target, out string value);
+                    blend = XsDraws.Merge(file, statement, words, out string target, out string value, out bool solid);
+                    opaque |= solid;
                     if (target != "frame")
                         throw new XsError(label, statement.Line, $"a meshlet merges into frame; into {target} isn't built yet");
                     string returned = $"return ({value});";
@@ -88,6 +91,8 @@ internal static class XsMeshDraws
             Copies = copies is null ? null : BuildPasses.ParseAt(copies, start),
             Translucent = blend is not null,
             Blend = blend,
+            Opaque = opaque,
+            OrderDepth = ordered,
         };
         return (text.ToString(), pass);
     }

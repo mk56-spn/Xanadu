@@ -605,10 +605,12 @@ pair was looked at side by side: the same picture at a slightly different moment
       The world's groups now come first in the order, so a stack's own system after them never waits in a loop.
       `Lab/particles` ported (fountain, fireworks, trails; a helper named `spawn` renamed `bear`, the keyword). Matches by
       eye at frame 200 (a random sim).
+- [x] `list … host` and `list … cached`; early depth (`raster … ordered`, `merge … into frame opaque`). `Lab/osu_slider`
+      ported (a counted, task-launched meshlet a slider, opaque and ordered, then an opaque backdrop). Matches exactly.
 - [ ] Waiting on more than one construct: `Lab/gpu_graph_demo` (a depth-only image, `Image3D`, `sampleScreen`, a draw
       over the presented frame). Waiting on block declarations (`Meshes`): `Learn/planet`, `beat_tunnel`,
       `fold_on_beat`, `ocean`, `tour_mesh*`, `Misc/ghost_trail` (also `[History]`), `Lab/scene_room`,
-      `Lab/forward_deferred`. On `[Opaque] [OrderDepth]` (early depth): `Lab/osu_slider`.
+      `Lab/forward_deferred`.
 - [x] D7 built: `repeat r < n` and `when v` (systems and present). `Lab/build_bars` (repeat), `Lab/sizes` (when; its
       present of the quarter-size `glow` needed present of scaled images, now PresentDraws' lookups; and its sheet
       drawn after the presents). Frame draws now run after the presents. Match by eye (both animate).

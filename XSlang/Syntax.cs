@@ -35,7 +35,10 @@ public abstract record Declaration(Span At, int Line, string Type, string Name) 
 
 /// <summary><c>list T name[n] [kept | shared];</c>: <see cref="Size"/> rows of T.</summary>
 /// <param name="Shared"><c>shared</c>: the frame's, one list for every stack that declares it.</param>
-public sealed record ListItem(Span At, int Line, string Type, string Name, string Size, bool Kept, bool Shared = false) : Declaration(At, Line, Type, Name);
+/// <param name="Host">The host may write rows into it too (<c>host</c>), as the systems do.</param>
+/// <param name="Cached">Written once, and again only when what its writers read changes (<c>cached</c>).</param>
+public sealed record ListItem(Span At, int Line, string Type, string Name, string Size, bool Kept, bool Shared = false, bool Host = false, bool Cached = false)
+    : Declaration(At, Line, Type, Name);
 
 /// <summary>
 /// <c>inbox T name[n];</c> (or <c>inbox T name;</c>, sized by the host): rows the CPU hands in each frame, read by the

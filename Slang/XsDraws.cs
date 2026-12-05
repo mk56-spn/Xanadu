@@ -28,6 +28,7 @@ internal static class XsDraws
         string? corner = null;
         BlendMode? blend = null;
         List<(string Target, string Value, Span At, string Written)> merges = [];
+        bool ordered = false, opaque = false;
         Statement? fragment = null;
         (int Columns, int Rows) cells = (1, 1);
         foreach (Statement statement in system.Statements)
@@ -39,6 +40,9 @@ internal static class XsDraws
                 case StatementKind.Raster:
                     if (corner is not null)
                         throw new XsError(label, statement.Line, $"{system.Name} rasters twice; a draw has one raster");
+                    // ordered: each corner's depth is its z in the slice, 0..1 nearer first, kept exactly.
+                    ordered = words[^1].Is("ordered");
+                    words = ordered ? words[..^1] : words;
                     if (words is [_, { Text: "grid" }, { Text: "(" }, var across, { Text: "," }, var down, { Text: ")" }, { Text: "of" }, var gridded]
                         && int.TryParse(across.Text, out int columns) && int.TryParse(down.Text, out int rows))
                     {
@@ -57,7 +61,8 @@ internal static class XsDraws
                     fragment = fragment is null ? statement : throw new XsError(label, statement.Line, $"{system.Name} has one each fragment block");
                     break;
                 case StatementKind.Merge:
-                    BlendMode? said = Merge(file, statement, words, out string target, out string value);
+                    BlendMode? said = Merge(file, statement, words, out string target, out string value, out bool solid);
+                    opaque |= solid;
                     if (merges.Count > 0 && said != blend)
                         throw new XsError(label, statement.Line, $"a draw blends one way: every merge of {system.Name} says the same blend");
                     if (merges.Exists(merge => merge.Target == target))
@@ -121,6 +126,8 @@ internal static class XsDraws
             CopiesName = System.Text.RegularExpressions.Regex.IsMatch(copies, @"^\w+$") ? copies : null,
             Translucent = blend is not null,
             Blend = blend,
+            Opaque = opaque,
+            OrderDepth = ordered,
         };
         return (text.ToString(), pass);
     }
@@ -199,8 +206,9 @@ internal static class XsDraws
     }
 
     /// <summary><c>merge value into target [with blend mode];</c>: its target (<c>frame</c> or an image), value and blend.</summary>
-    public static BlendMode? Merge(XsFile file, Statement statement, XSlang.Token[] words, out string target, out string value)
+    public static BlendMode? Merge(XsFile file, Statement statement, XSlang.Token[] words, out string target, out string value, out bool opaque)
     {
+        opaque = false;
         int into = -1, depth = 0;
         for (int k = 1; k < words.Length && into < 0; k++)
         {
@@ -221,6 +229,13 @@ internal static class XsDraws
                 : throw new XsError(file.Label, statement.Line, $"blend is one of mix, add, sub, mul or premultiplied, not {mode}");
         }
 
-        return words[into + 2].Is(";") ? null : throw new XsError(file.Label, statement.Line, $"after merge … into {target} comes ; or with blend mode;");
+        if (words[into + 2].Is("opaque") && words.Length > into + 3 && words[into + 3].Is(";"))
+        {
+            // Writes the depth, overwrites its target, never discards: what covers it is skipped early.
+            opaque = target == "frame" ? true : throw new XsError(file.Label, statement.Line, "an opaque merge is into frame");
+            return null;
+        }
+
+        return words[into + 2].Is(";") ? null : throw new XsError(file.Label, statement.Line, $"after merge … into {target} comes ;, opaque; or with blend mode;");
     }
 }

@@ -105,8 +105,12 @@ public static class Parser
         cursor.Expect("]");
         bool kept = cursor.Accept("kept");
         bool shared = !kept && cursor.Accept("shared");
+        bool host = !kept && !shared && cursor.Accept("host");
+        bool cached = !kept && !shared && !host && cursor.Accept("cached");
+        if (!cursor.Peek().Is(";"))
+            throw cursor.Error("a list takes one of kept, shared, host or cached, then ';'");
         cursor.Expect(";");
-        return new ListItem(Through(cursor, first), first.Line, type, name, size, kept, shared);
+        return new ListItem(Through(cursor, first), first.Line, type, name, size, kept, shared, host, cached);
     }
 
     private static InboxItem Inbox(Cursor cursor, Token first)

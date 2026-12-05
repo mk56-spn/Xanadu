@@ -54,6 +54,9 @@ public sealed class ParserTests
         Assert.That(((ImageItem)file.Items[3]).View);
         Assert.That(((OutboxItem)file.Items[4]).Size, Is.EqualTo("4"));
         Assert.That(((OutboxItem)Parse("outbox Game game;").Items[0]).Size, Is.Null);
+        Assert.That(((ListItem)Parse("list Particle particles[CAP] host;").Items[0]).Host);
+        Assert.That(((ListItem)Parse("list float4 points[N] cached;").Items[0]).Cached);
+        Assert.That(() => Parse("list float4 points[N] cached host;"), Throws.InstanceOf<XsError>());
         BlockItem block = (BlockItem)Parse("block Gathered<Entity> living[CAP] cached;").Items[0];
         Assert.That((block.Type, block.Sizes.Single(), block.Cached), Is.EqualTo(("Gathered<Entity>", "CAP", true)));
         Assert.That(() => Parse("image float4 far view kept;"), Throws.InstanceOf<XsError>());
