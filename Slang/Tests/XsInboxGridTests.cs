@@ -3,7 +3,7 @@ using NUnit.Framework;
 
 namespace Xanadu.Slang.Tests;
 
-/// <summary>XSlang's <c>inbox</c> (rows the host hands in) and a draw's <c>raster grid(c, r) of f</c>, through the compile.</summary>
+/// <summary>XSlang's <c>inbox</c> (rows the host hands in), a draw's <c>raster grid(c, r) of f</c> and <c>present(shown, depth)</c> and <c>outbox</c>, through the compile.</summary>
 [TestFixture]
 public sealed class XsInboxGridTests
 {
@@ -64,4 +64,49 @@ public sealed class XsInboxGridTests
     public void AGridOfNoCellsIsRefused() =>
         Assert.That(() => Compile(Notes.Replace("grid(3, 2)", "grid(0, 2)")),
             Throws.InvalidOperationException.With.Message.Contains("cells a side"));
+
+    private const string Sea = """
+        import xanadu;
+
+        image float4 shown;
+        image float depth;
+
+        system sea each pixel px in shown writes depth
+        {
+            depth[px.at] = px.centred.y;
+            px.value = float4(1);
+        }
+
+        present(shown, depth);
+        """;
+
+    [Test]
+    public void APresentWithADepthWritesIt()
+    {
+        BuildPass present = Compile(Sea).Build!.Shape.Passes.Single(pass => pass.Name == "present_shown_depth");
+        Assert.That(present.DepthField, Is.EqualTo("far"));
+    }
+
+    [Test]
+    public void APresentOfADepthThatIsntOneIsRefused() =>
+        Assert.That(() => Compile(Sea.Replace("present(shown, depth)", "present(shown, shown)")),
+            Throws.InvalidOperationException.With.Message.Contains("a float image's depth"));
+
+    [Test]
+    public void AnOutboxIsReportedToTheHost()
+    {
+        string told = Sea.Replace("image float depth;", "image float depth;\noutbox uint seen[4];")
+            .Replace("writes depth", "writes depth, seen").Replace("px.value = float4(1);", "px.value = float4(1); seen[0] = 1;");
+        BuildBuffer seen = Compile(told).Build!.Shape.Buffers.Single(buffer => buffer.Name == "seen");
+        Assert.That((seen.Reported, seen.Count), Is.EqualTo((true, 4L)));
+    }
+
+    [Test]
+    public void AnXSlangStackKeepsItsRangesInAnOutbox()
+    {
+        string ranged = Sea.Replace("px.value = float4(1);", "px.value = float4(1); xanaduRangeAdd(0, px.centred.x);");
+        StackBuild plan = Compile(ranged).Build!.Shape;
+        Assert.That(plan.Buffers.Single(buffer => buffer.Name == FrameRanges.List).Reported);
+        Assert.That(plan.Passes.Select(pass => pass.Name), Does.Contain("xanaduRangesRoll"));
+    }
 }

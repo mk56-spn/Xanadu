@@ -43,6 +43,12 @@ public sealed record ListItem(Span At, int Line, string Type, string Name, strin
 /// <param name="Size">The most rows; null when the host sizes it.</param>
 public sealed record InboxItem(Span At, int Line, string Type, string Name, string? Size) : Declaration(At, Line, Type, Name);
 
+/// <summary>
+/// <c>outbox T name[n];</c>: rows the GPU writes for the host, which reads them back each frame, a few frames late
+/// (README §6).
+/// </summary>
+public sealed record OutboxItem(Span At, int Line, string Type, string Name, string Size) : Declaration(At, Line, Type, Name);
+
 /// <summary>How long an image's pixels last.</summary>
 public enum ImageLife
 {

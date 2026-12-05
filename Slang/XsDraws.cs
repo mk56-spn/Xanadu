@@ -131,12 +131,17 @@ internal static class XsDraws
     }
 
     /// <summary><c>each fragment T f</c> as the header of a function <paramref name="name"/> taking <c>T f</c>, by its place in the body.</summary>
-    public static (Span, string) Fragment(XsFile file, SystemItem system, Statement statement, string name)
+    public static (Span, string) Fragment(XsFile file, SystemItem system, Statement statement, string name, string prelude = "")
     {
         int brace = file.Tokens.Select((token, k) => (token, k)).First(entry => entry.token.Start >= statement.At.End && entry.token.Is("{")).k;
         XSlang.Token last = file.Tokens[brace - 1];
         string row = file.Text[statement.At.End..last.End].Trim();
-        return (new Span(statement.At.Start - system.Body.Start, last.End - system.Body.Start), $"float4 {name}({row})");
+        if (prelude.Length == 0)
+            return (new Span(statement.At.Start - system.Body.Start, last.End - system.Body.Start), $"float4 {name}({row})");
+        // The prelude goes inside the brace, which may sit on the next line: the lines between stay.
+        XSlang.Token open = file.Tokens[brace];
+        string between = Emit.Blank(file.Text[last.End..open.Start]);
+        return (new Span(statement.At.Start - system.Body.Start, open.End - system.Body.Start), $"float4 {name}({row}){between}{{{prelude}");
     }
 
     /// <summary><c>merge colour into frame [with blend mode];</c> as <c>return (colour);</c>, and its blend.</summary>

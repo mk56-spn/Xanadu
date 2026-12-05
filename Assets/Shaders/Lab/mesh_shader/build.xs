@@ -4,29 +4,29 @@
 // (HostCore/Native/device_layer.c); SDL_GPU has none.
 import xanadu;
 
-static const uint COPIES = 5;
+const uint COPIES = 5;
 
 /// Turns a second, in radians.
-[Default(0.8)] uniform float spin;
+uniform float spin = 0.8;
 /// How deep the star's dips go: 0 a star of lines, 1 a disc.
-[Default(0.45)] uniform float dips;
+uniform float dips = 0.45;
 
-[MeshDraw(13, 12, shade: look, copies: COPIES)]
-MeshPart star(MeshPart m)
+system star launch grid(COPIES, 1) cell c each meshlet m (13 corners, 12 triangles)
 {
     uint k = m.thread;
     float2 size = m.corner.rest.size;
     // A row of stars across the item, every other one turning the other way.
-    float2 middle = float2((copy + 0.5) / COPIES, 0.5);
+    float2 middle = float2((c.index + 0.5) / COPIES, 0.5);
     float reach = 0.45 * min(size.x / COPIES, size.y) * (k % 2 == 1 ? 1.0 : dips);
-    float turn = time * spin * (copy % 2 == 0 ? 1.0 : -1.0) + float(k) * 3.14159265 / 6.0;
+    float turn = time * spin * (c.index % 2 == 0 ? 1.0 : -1.0) + float(k) * 3.14159265 / 6.0;
     m.place(k == 0 ? middle : middle + reach * float2(cos(turn), sin(turn)) / size);
-    float hue = float(copy) / COPIES + float(k) / 40.0;
+    float hue = float(c.index) / COPIES + float(k) / 40.0;
     m.corner.colour = k == 0 ? float4(1) : float4(colours.hue(hue).rgb, 1);
     m.triangle = uint3(0, 1 + k, 1 + (k + 1) % 12);
-    return m;
+    raster m
+
+    each fragment ItemInput f
+    {
+        merge f.colour into frame;
+    }
 }
-
-float4 look(ItemInput i) { return i.colour; }
-
-void graph() { star(frame); }

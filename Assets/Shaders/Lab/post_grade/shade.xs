@@ -2,7 +2,7 @@
 // the frame so far. Open any stack with --post=Lab/post_grade: a warm grade, a vignette and faint scanlines.
 import xanadu;
 
-[Default(0.6)] uniform float vignette;
+uniform float vignette = 0.6;
 
 float4 shade(ItemInput i, Canvas canvas)
 {

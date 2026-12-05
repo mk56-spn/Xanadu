@@ -7,7 +7,7 @@ namespace XSlang;
 public static class Parser
 {
     /// <summary>The words that start an XSlang declaration at a file's top level.</summary>
-    public static readonly string[] Keywords = ["list", "image", "resource", "component", "tag", "query", "system", "inbox"];
+    public static readonly string[] Keywords = ["list", "image", "resource", "component", "tag", "query", "system", "inbox", "outbox"];
 
     /// <summary>The program in these files (label, text), each parsed; throws <see cref="XsError"/> at the first problem.</summary>
     public static XsProgram Parse(IEnumerable<(string Label, string Text)> files) =>
@@ -53,6 +53,7 @@ public static class Parser
             "tag" => Tag(cursor, first),
             "query" => Query(cursor, first),
             "inbox" => Inbox(cursor, first),
+            "outbox" => Outbox(cursor, first),
             _ => SystemParser.Parse(cursor, first),
         };
         return item;
@@ -118,6 +119,17 @@ public static class Parser
 
         cursor.Expect(";");
         return new InboxItem(Through(cursor, first), first.Line, type, name, size);
+    }
+
+    private static OutboxItem Outbox(Cursor cursor, Token first)
+    {
+        string type = cursor.Type();
+        string name = cursor.Name();
+        cursor.Expect("[");
+        string size = cursor.Expression();
+        cursor.Expect("]");
+        cursor.Expect(";");
+        return new OutboxItem(Through(cursor, first), first.Line, type, name, size);
     }
 
     private static ImageItem Image(Cursor cursor, Token first)

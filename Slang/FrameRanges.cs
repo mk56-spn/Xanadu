@@ -26,6 +26,20 @@ public static partial class FrameRanges
         string code = BuildText.Blank(source);
         if (!Called().IsMatch(code))
             return source;
+        // An XSlang stack says it in XSlang: an outbox and a system run once a frame, wherever the plan puts it. What
+        // code calls stays plain Slang after it, the compiler's own, so no system has to name the outbox it adds to.
+        if (XsStack.Holds(source))
+            return source + $$"""
+
+                #line 1 "ranges (generated).xs"
+                outbox uint {{List}}[{{Slots * Words}}];
+                system {{RollPass}} once writes {{List}}
+                {{{Roll}}}
+
+                #line 1 "ranges (generated)"
+                {{Helpers}}
+                """;
+
         Match entry = Entry().Match(code);
         int brace = entry.Success ? code.IndexOf('{', entry.Index + entry.Length) : -1;
         string graph = brace < 0 ? $"void graph() {{ {RollPass}(); }}\n" : "";
@@ -37,7 +51,14 @@ public static partial class FrameRanges
             [Reported] [Size({{Slots * Words}})] List<uint> {{List}};
             [Pass(1, over: 1)]
             void {{RollPass}}(uint i)
-            {
+            {{{Roll}}}
+            {{Helpers}}
+            """ + graph;
+    }
+
+    /// <summary>The roll: this frame's low and high become last frame's, and this frame's start over.</summary>
+    private static readonly string Roll = $$"""
+
                 for (uint k = 0; k < {{Slots}}u; k++)
                 {
                     uint at = k * {{Words}}u;
@@ -46,7 +67,10 @@ public static partial class FrameRanges
                     {{List}}[at] = 0xFFFFFFFFu;
                     {{List}}[at + 1u] = 0u;
                 }
-            }
+            """;
+
+    /// <summary>What code calls: add a value to a slot, read a slot's last frame.</summary>
+    private static readonly string Helpers = $$"""
             uint xanaduRangeKey(float v) { uint u = asuint(v); return (u & 0x80000000u) != 0u ? ~u : (u | 0x80000000u); }
             float xanaduRangeValue(uint k) { return asfloat((k & 0x80000000u) != 0u ? (k & 0x7FFFFFFFu) : ~k); }
             void xanaduRangeAdd(uint slot, float v)
@@ -63,8 +87,7 @@ public static partial class FrameRanges
                 return high == 0u ? float2(0.0, 1.0) : float2(xanaduRangeValue(low), xanaduRangeValue(high));
             }
 
-            """ + graph;
-    }
+            """;
 
     /// <summary>
     /// Last frame's range in <paramref name="slot"/>, from the list's reported bytes: null when nothing was added to it.

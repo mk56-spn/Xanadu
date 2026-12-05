@@ -27,6 +27,9 @@ internal static class XsMeshDraws
         if (raster.At.Of(file.Text).Split(' ', System.StringSplitOptions.RemoveEmptyEntries) is not ["raster", var part] || part != meshlet.Part)
             throw new XsError(label, raster.Line, $"a meshlet is rastered whole: raster {meshlet.Part}");
 
+        Launch? launch = system.Launch;
+        // The cell, as the mesh stage has it, in the task and the fragment too.
+        string cell = launch is null ? "" : $" Cell {launch.Cell} = {Cell(launch)};";
         List<(Span, string)> swaps = [(Relative(system, raster.At), $"return {meshlet.Part}; }}")];
         BlendMode? blend = null;
         bool merged = false;
@@ -36,7 +39,7 @@ internal static class XsMeshDraws
             switch (statement.Kind)
             {
                 case StatementKind.Fragment when afterRaster:
-                    swaps.Add(XsDraws.Fragment(file, system, statement, name + "_look"));
+                    swaps.Add(XsDraws.Fragment(file, system, statement, name + "_look", cell));
                     break;
                 case StatementKind.Merge when afterRaster:
                     if (merged)
@@ -56,8 +59,6 @@ internal static class XsMeshDraws
         if (!merged)
             throw new XsError(label, system.Line, $"{name} merges nothing: after raster {meshlet.Part}, each fragment ItemInput f {{ merge colour into frame; }}");
 
-        Launch? launch = system.Launch;
-        string cell = launch is null ? "" : $" Cell {launch.Cell} = {Cell(launch)};";
         string header = file.Text[system.At.Start..(system.Body.Start - 1)];
         var text = new StringBuilder($"MeshPart {name}(MeshPart {meshlet.Part})").Append(Emit.Blank(header))
             .Append($"{{{cell}")

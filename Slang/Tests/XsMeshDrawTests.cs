@@ -55,4 +55,11 @@ public sealed class XsMeshDrawTests
         string many = Stars.Replace("(mesh.Star<5>)\n", "(300 corners, 2 triangles)\n");
         Assert.That(() => Compile(many), Throws.InvalidOperationException.With.Message.Contains("1 to 256 corners and triangles"));
     }
+
+    [Test]
+    public void TheCellIsKnownInTheFragmentToo()
+    {
+        string tinted = Stars.Replace("merge f.colour into frame", "merge f.colour * float(c.index % 3) into frame");
+        Assert.That(Compile(tinted).Build!.Shape.Passes.Single().Draw!.Value.Shade, Is.EqualTo("star_look"));
+    }
 }

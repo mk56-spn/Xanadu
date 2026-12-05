@@ -2,7 +2,7 @@
 // folder, read as one: add files for its other parts, and a void graph() to run passes and draws.
 import xanadu;
 
-[Default(colours.gold)] uniform colour tint;
+uniform colour tint = colours.gold;
 
 float4 shade(ItemInput i, Canvas canvas)
 {

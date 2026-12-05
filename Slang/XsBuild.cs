@@ -49,7 +49,7 @@ internal sealed class XsBuild(XsProgram program, string owner)
                     _out.Append(written);
                     _images.Add(Image(image, start, _out.Length));
                     break;
-                case ListItem or ResourceItem or InboxItem:
+                case ListItem or ResourceItem or InboxItem or OutboxItem:
                     _out.Append(written);
                     _buffers.Add(((Declaration)item, start, _out.Length));
                     break;
@@ -132,21 +132,36 @@ internal sealed class XsBuild(XsProgram program, string owner)
 
         foreach ((UseItem use, int at) in _uses)
         {
-            string shown = use.Arguments is [string one] ? one : "";
-            int colour = _images.FindIndex(image => image.Name == shown);
-            if (colour < 0)
-                throw new XsError(Label(use), use.Line, "present shows one of the stack's images: present(shown);");
-            if (!_images[colour].Size.Box)
-                throw new XsError(Label(use), use.Line, $"{shown} isn't the item's size; present of other sizes isn't built yet");
-            string name = $"present_{shown}";
+            (string shown, string? far) = use.Arguments switch
+            {
+                [string one] => (one, null),
+                [string one, string two] => (one, two),
+                _ => ("", null),
+            };
+            int colour = _images.FindIndex(image => image.Name == shown && image.Type is "float4");
+            if (colour < 0 || (far is not null && !_images.Any(image => image.Name == far && image.Type is "float")))
+                throw new XsError(Label(use), use.Line, "present shows a float4 image of the stack, and a float image's depth if given: present(shown); or present(shown, depth);");
+            if (_images.Where(image => image.Name == shown || image.Name == far).FirstOrDefault(image => !image.Size.Box) is { } other)
+                throw new XsError(Label(use), use.Line, $"{other.Name} isn't the item's size; present of other sizes isn't built yet");
+            string name = far is null ? $"present_{shown}" : $"present_{shown}_{far}";
             _out.Append($"\n#line 1 \"{PresentDraws.Label}\"\n");
             int start = _out.Length;
-            _out.Append($"ItemVertex {name}(ItemVertex v) {{ return v; }}\n")
-                .Append($"float4 {name}_look(ItemInput i, Canvas canvas) {{ return {shown}[group.pixel]; }}\n");
+            _out.Append($"ItemVertex {name}(ItemVertex v) {{ return v; }}\n");
+            if (far is null)
+                _out.Append($"float4 {name}_look(ItemInput i, Canvas canvas) {{ return {shown}[group.pixel]; }}\n");
+            else
+            {
+                // A pixel with no colour writes no depth either.
+                _out.Append($"struct {name}_texel {{ float4 shown; float far : SV_Depth; }};\n")
+                    .Append($"{name}_texel {name}_look(ItemInput i, Canvas canvas) {{ {name}_texel o; o.shown = {shown}[group.pixel];")
+                    .Append($" if (o.shown.a <= 0.0) discard; o.far = {far}[group.pixel]; return o; }}\n");
+            }
+
             steps.Add(new BuildDraw(at, _passes.Count, [BuildDraw.Frame]));
             _passes.Add(new BuildPass(name, 1, null, null, [], start, start)
             {
-                Draw = (1, 1, name + "_look", [new DrawOutput(null, "float4")]),
+                Draw = (1, 1, name + "_look", [new DrawOutput(far is null ? null : "shown", "float4")]),
+                DepthField = far is null ? null : "far",
                 CoversBox = true,
             });
         }
@@ -256,7 +271,7 @@ internal sealed class XsBuild(XsProgram program, string owner)
         return $"{uniform.Attributes} [Default({value})] uniform {uniform.Type} {uniform.Name};".TrimStart();
     }
 
-    /// <summary>A list (its rows), a resource (one row, read by its plain name) or an inbox (the host's rows) as the plan's buffer.</summary>
+    /// <summary>A list (its rows), a resource (one row, read by its plain name), an inbox (the host's rows) or an outbox (rows the host reads back) as the plan's buffer.</summary>
     private BuildBuffer Buffer(Declaration declared, int start, int end, BuildConstants constants)
     {
         if (declared is ResourceItem)
@@ -271,11 +286,11 @@ internal sealed class XsBuild(XsProgram program, string owner)
                 : throw new XsError(Label(inbox), inbox.Line, $"an inbox holds a whole number of rows, at least 1 ({inbox.Name} has {rows})");
         }
 
-        var list = (ListItem)declared;
-        BuildValue size = BuildPasses.Evaluate(BuildPasses.ParseAt(list.Size, start), start, constants.Of);
+        string written = declared is OutboxItem outbox ? outbox.Size : ((ListItem)declared).Size;
+        BuildValue size = BuildPasses.Evaluate(BuildPasses.ParseAt(written, start), start, constants.Of);
         if (!size.Whole || size.Long < 1)
-            throw new XsError(Label(list), list.Line, $"a list's size is a whole number of rows, at least 1 ({list.Name} has {size})");
-        return new BuildBuffer(list.Name, list.Type, size.Long, false, start, end);
+            throw new XsError(Label(declared), declared.Line, $"a list's size is a whole number of rows, at least 1 ({declared.Name} has {size})");
+        return new BuildBuffer(declared.Name, declared.Type, size.Long, false, start, end, Reported: declared is OutboxItem);
     }
 
     /// <summary>A pixel system as the function a pixel pass calls, every line where it was.</summary>

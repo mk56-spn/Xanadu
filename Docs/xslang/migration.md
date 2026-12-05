@@ -519,6 +519,25 @@ the waves of §5 over `Assets/Shaders`.
       `Learn/tour_bends` (`raster grid(31, 17) of corner`). Bends' shot is pixel-identical; notes checked in play
       (`./run.sh game --play`) against the old stack, the same but for the song's time.
 - [x] The stray `new_shader*` stacks (eight copies of the "+ STACK" template) deleted.
+- [x] Wave 2, the shade-only stacks outside wave 1's folders: `Editor/waveform`, `Lab/post_grade`, `test_card`,
+      `text_line`, `text_wave`, `view_scene`, `TextParticles` (the "+ STACK" template under a name: kept). All
+      pixel-identical.
+
+### Phase 5, started (2026-12-05)
+
+- [x] 5.4 without blocks: `Lab/mesh_shader`, `Lab/task_shader`, `Lab/text_letters` are meshlets (`launch grid`,
+      `count`, a shape); the cell `c` is set in the count function and the fragment block too. Pixel-identical.
+- [x] `present(shown, depth)`: the depth through `SV_Depth`, pixels with no colour writing none. `Lab/trace_wave`
+      (`groupshared`, `group.thread` in a pixel system, as plain Slang) uses it. Pixel-identical.
+- [x] 5.6 `outbox T name[n];`, the `[Reported]` list. `FrameRanges` keeps an XSlang stack's ranges in one, rolled by a
+      `once` system (the IDE's VALUE and COST maps on `.xs` stacks with systems; the sweep in `PixelMapsTests`).
+- [ ] Waiting on a decision: stacks that declare a library block (`Meshes`, `Pool`, `Field`, `Gathered`, …): how a
+      block is declared in XSlang (phase 8 rewrites them as library components; until then, a declaration for an
+      old-syntax block?). `Learn/tour_mesh*`, `beat_tunnel`, `ocean`, `planet`, `fold_on_beat`, `Lab/meshes`, …
+- [ ] Waiting on D7 (`repeat`): `Lab/build_bars` (a pass run `passes` times). Not built: `scale` images (`Lab/post`),
+      `shared` and `view` images (`Lab/shared_*`, `Lab/view_mirror`), `[Asset]` (`Lab/bindless`).
+- [ ] 9.2 gap: the COST and VALUE maps paint draw fragments and plain functions taking `ItemInput`, not an XSlang
+      pixel system's body (`trace_wave`, batch B's steps show no map).
 - [ ] Deletes once no `.slang` stack uses them: `ColourUniforms`, `DeformGrid`, the `[Default]` handling.
 
 ### Batch B's back end (built 2026-12-05)

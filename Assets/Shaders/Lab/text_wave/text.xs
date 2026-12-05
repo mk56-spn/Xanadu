@@ -4,9 +4,9 @@
 // Open it with --text="SOME WORDS" to draw a line instead of the plain quad.
 import xanadu;
 
-[Default(14)] uniform float height;
-[Default(0.25)] uniform float tilt;
-[Default(3)] uniform float speed;
+uniform float height = 14;
+uniform float tilt = 0.25;
+uniform float speed = 3;
 
 /// Each glyph bobs on a wave running along the line and leans with its slope; the whole glyph moves as one.
 ItemVertex deform(ItemVertex v)
