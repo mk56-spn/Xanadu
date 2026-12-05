@@ -20,6 +20,9 @@ internal sealed class XsBuild(XsProgram program, string owner)
     private readonly List<(SystemItem System, int Pass)> _systems = [];
     private readonly List<(UseItem Use, int At)> _uses = [];
 
+    /// <summary>The images each draw merges into; none for one into the frame.</summary>
+    private readonly Dictionary<SystemItem, string[]> _targets = [];
+
     /// <summary>The lowered body so far.</summary>
     public StringBuilder Out => _out;
 
@@ -61,7 +64,8 @@ internal sealed class XsBuild(XsProgram program, string owner)
                     break;
                 case SystemItem { Draws: true } system:
                     _systems.Add((system, _passes.Count));
-                    (string drawn, BuildPass draw) = XsDraws.Lower(file, system, [.. program.Items.OfType<ListItem>()], start);
+                    (string drawn, BuildPass draw) = XsDraws.Lower(file, system, [.. program.Items.OfType<ListItem>()], [.. program.Items.OfType<ImageItem>()], start, out string[] targets);
+                    _targets[system] = targets;
                     _passes.Add(draw);
                     _out.Append(drawn);
                     break;
@@ -125,7 +129,10 @@ internal sealed class XsBuild(XsProgram program, string owner)
         BuildStep Step(SystemItem system)
         {
             int pass = _systems.First(entry => entry.System == system).Pass;
-            return system.Draws ? new BuildDraw(_passes[pass].Start, pass, [BuildDraw.Frame]) : new BuildCall(_passes[pass].Start, pass, []);
+            if (!system.Draws)
+                return new BuildCall(_passes[pass].Start, pass, []);
+            string[] targets = _targets.GetValueOrDefault(system) ?? [];
+            return new BuildDraw(_passes[pass].Start, pass, targets.Length == 0 ? [BuildDraw.Frame] : [.. targets.Select(target => _images.FindIndex(image => image.Name == target))]);
         }
 
         List<SystemItem> ordered = Ordered();

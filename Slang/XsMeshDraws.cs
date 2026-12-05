@@ -46,7 +46,10 @@ internal static class XsMeshDraws
                         throw new XsError(label, statement.Line, "one merge a fragment is built yet");
                     merged = true;
                     XSlang.Token[] words = [.. file.Tokens.Where(token => token.Start >= statement.At.Start && token.End <= statement.At.End)];
-                    blend = XsDraws.Merge(file, statement, words, out string returned);
+                    blend = XsDraws.Merge(file, statement, words, out string target, out string value);
+                    if (target != "frame")
+                        throw new XsError(label, statement.Line, $"a meshlet merges into frame; into {target} isn't built yet");
+                    string returned = $"return ({value});";
                     swaps.Add((Relative(system, statement.At), returned + Emit.Blank(statement.At.Of(file.Text))));
                     break;
                 default:

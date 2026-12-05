@@ -141,6 +141,7 @@ draw-body   = { slang-item } raster { fragment } ;
 raster      = "raster" ( expr "corners" "of" name "as" ( "list" | "strip" ) | "grid" "(" number "," number ")" "of" name ) ;
 fragment    = "each" "fragment" type name "{" { statement } "}" ;
 merge       = "merge" expr "into" name [ "with" "blend" name ] ";" ;   (* a statement, in a fragment block only *)
+(* into frame, once; or into images of the stack, once each (the system writes them), all with one blend *)
 ```
 
 A system whose body holds a `raster` is a draw. Its domain gives the copies: `each i < COUNT` (crowd),
@@ -166,6 +167,10 @@ system speck each entity e (in Spark s) in living
 Lowering: a draw node, instanced over the domain (`copies:`), with `corner` as its vertex entry and the fragment
 block as its fragment entry, blend from `merge`. `frame` is the item's target, as in today's `speck(frame)`.
 `world.get<Spark>(living[copy])` goes: the column is in the header.
+
+A draw can merge into images instead of the frame: `merge colour into albedo; merge m into mask;` in one fragment
+fills each (`[Draw]` returning a struct, a field an image, today), and the system says `writes albedo, mask`. A draw
+with no copies is `once`.
 
 `raster grid(c, r) of corner` cuts the item's quad into `c` x `r` cells (`[Draw(c, r)]` today): `corner(k)` is
 handed corner `k` of the `(c + 1)` x `(r + 1)` grid, numbered row by row from the top left, and places it as the

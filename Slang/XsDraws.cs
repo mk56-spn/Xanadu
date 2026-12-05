@@ -16,7 +16,9 @@ namespace Xanadu.Slang;
 internal static class XsDraws
 {
     /// <summary>The draw's text in place of the system, and its pass.</summary>
-    public static (string Text, BuildPass Pass) Lower(XsFile file, SystemItem system, IReadOnlyList<ListItem> lists, int start)
+    /// <param name="targets">The images its fragment merges into; empty when it merges into the frame.</param>
+    public static (string Text, BuildPass Pass) Lower(XsFile file, SystemItem system, IReadOnlyList<ListItem> lists, IReadOnlyList<ImageItem> images,
+        int start, out string[] targets)
     {
         string label = file.Label;
         string space = $"xanadu_{system.Name}";
@@ -25,7 +27,8 @@ internal static class XsDraws
         List<(Span, string)> swaps = [];
         string? corner = null;
         BlendMode? blend = null;
-        bool merged = false;
+        List<(string Target, string Value, Span At, string Written)> merges = [];
+        Statement? fragment = null;
         (int Columns, int Rows) cells = (1, 1);
         foreach (Statement statement in system.Statements)
         {
@@ -51,35 +54,69 @@ internal static class XsDraws
                     swaps.Add((at, Emit.Blank(statement.At.Of(file.Text))));
                     break;
                 case StatementKind.Fragment:
-                    swaps.Add(Fragment(file, system, statement, "xanaduFragment"));
+                    fragment = fragment is null ? statement : throw new XsError(label, statement.Line, $"{system.Name} has one each fragment block");
                     break;
                 case StatementKind.Merge:
-                    if (merged)
-                        throw new XsError(label, statement.Line, "one merge a fragment is built yet");
-                    merged = true;
-                    blend = Merge(file, statement, words, out string returned);
-                    swaps.Add((at, returned + Emit.Blank(statement.At.Of(file.Text))));
+                    BlendMode? said = Merge(file, statement, words, out string target, out string value);
+                    if (merges.Count > 0 && said != blend)
+                        throw new XsError(label, statement.Line, $"a draw blends one way: every merge of {system.Name} says the same blend");
+                    if (merges.Exists(merge => merge.Target == target))
+                        throw new XsError(label, statement.Line, $"{system.Name} merges into {target} twice; once a fragment");
+                    blend = said;
+                    merges.Add((target, value, at, statement.At.Of(file.Text)));
                     break;
                 default:
                     throw new XsError(label, statement.Line, $"a draw's body holds raster, each fragment and merge; {statement.Kind.ToString().ToLowerInvariant()} isn't built in one yet");
             }
         }
 
-        if (!merged)
+        if (merges.Count == 0 || fragment is null)
             throw new XsError(label, system.Line, $"{system.Name} merges nothing: its each fragment block says merge colour into frame;");
+        bool toFrame = merges[0].Target == "frame";
+        if (toFrame && merges.Count > 1 || !toFrame && merges.Exists(merge => merge.Target == "frame"))
+            throw new XsError(label, system.Line, $"{system.Name} merges one colour into frame, or into images of the stack, not both");
+
+        // Into images: the fragment fills a struct, a field an image, and returns it.
+        targets = toFrame ? [] : [.. merges.Select(merge => merge.Target)];
+        var outputs = new List<DrawOutput>();
+        var fields = new StringBuilder();
+        foreach ((string target, string value, Span at, string written) in merges)
+        {
+            if (toFrame)
+            {
+                swaps.Add((at, $"return ({value});" + Emit.Blank(written)));
+                outputs.Add(new DrawOutput(null, "float4"));
+                continue;
+            }
+
+            ImageItem image = images.FirstOrDefault(declared => declared.Name == target)
+                ?? throw new XsError(label, system.Line, $"{system.Name} merges into {target}, which isn't frame or an image of the stack");
+            fields.Append($" {image.Type} {target};");
+            outputs.Add(new DrawOutput(target, image.Type));
+            swaps.Add((at, $"xanaduOut.{target} = ({value});" + Emit.Blank(written)));
+        }
+
+        string returns = toFrame ? "float4" : "XanaduOut";
+        swaps.Add(Fragment(file, system, fragment, "xanaduFragment", toFrame ? "" : " XanaduOut xanaduOut;", returns));
+        if (!toFrame)
+        {
+            Span inside = Inside(file, fragment);
+            swaps.Add((new Span(inside.End - system.Body.Start, inside.End + 1 - system.Body.Start), "return xanaduOut; }"));
+        }
 
         string header = file.Text[system.At.Start..(system.Body.Start - 1)];
         string item = "struct XanaduItem { ItemVertex v; ItemVertex corner(uint k) { return v; } }; static XanaduItem item;";
-        var text = new StringBuilder($"namespace {space}").Append(Emit.Blank(header)).Append($"{{ {item} {statics}")
+        string outStruct = toFrame ? "" : $"struct XanaduOut {{{fields} }};";
+        var text = new StringBuilder($"namespace {space}").Append(Emit.Blank(header)).Append($"{{ {item} {outStruct} {statics}")
             .Append(Emit.Replaced(system.Body.Of(file.Text), swaps))
             .Append($"void xanaduSet() {{ {set} }} }}")
             // The corner as the grid numbers it, row by row from the top left: the quad's 0 and 1 along the top, 2 and 3 below.
             .Append($" ItemVertex {system.Name}(ItemVertex v) {{ {space}::item.v = v; {space}::xanaduSet();")
             .Append($" return {space}::{corner}(uint(v.uv.x * {cells.Columns} + 0.5) + {cells.Columns + 1} * uint(v.uv.y * {cells.Rows} + 0.5)); }}")
-            .Append($" float4 {system.Name}_look(ItemInput i) {{ {space}::xanaduSet(); return {space}::xanaduFragment(i); }}");
+            .Append($" {(toFrame ? "float4" : space + "::XanaduOut")} {system.Name}_look(ItemInput i) {{ {space}::xanaduSet(); return {space}::xanaduFragment(i); }}");
         var pass = new BuildPass(system.Name, 1, null, null, [], start, start)
         {
-            Draw = (cells.Columns, cells.Rows, system.Name + "_look", [new DrawOutput(null, "float4")]),
+            Draw = (cells.Columns, cells.Rows, system.Name + "_look", [.. outputs]),
             Copies = BuildPasses.ParseAt(copies, start),
             CopiesName = System.Text.RegularExpressions.Regex.IsMatch(copies, @"^\w+$") ? copies : null,
             Translucent = blend is not null,
@@ -93,6 +130,8 @@ internal static class XsDraws
     {
         switch (system.Domain)
         {
+            case OnceDomain:
+                return ("", "", "1");
             case IndexDomain { Most: null } counted:
                 return ($"static uint {counted.Index};", $"{counted.Index} = copy;", counted.Count);
             case RowDomain rows:
@@ -130,22 +169,37 @@ internal static class XsDraws
         }
     }
 
+    /// <summary>The span inside a fragment block's braces; its closing brace is at <see cref="Span.End"/>.</summary>
+    private static Span Inside(XsFile file, Statement fragment)
+    {
+        int k = file.Tokens.Select((token, at) => (token, at)).First(entry => entry.token.Start >= fragment.At.End && entry.token.Is("{")).at;
+        int open = k, depth = 0;
+        for (; k < file.Tokens.Count; k++)
+        {
+            depth += file.Tokens[k].Is("{") ? 1 : file.Tokens[k].Is("}") ? -1 : 0;
+            if (depth == 0)
+                break;
+        }
+
+        return new Span(file.Tokens[open].End, file.Tokens[k].Start);
+    }
+
     /// <summary><c>each fragment T f</c> as the header of a function <paramref name="name"/> taking <c>T f</c>, by its place in the body.</summary>
-    public static (Span, string) Fragment(XsFile file, SystemItem system, Statement statement, string name, string prelude = "")
+    public static (Span, string) Fragment(XsFile file, SystemItem system, Statement statement, string name, string prelude = "", string returns = "float4")
     {
         int brace = file.Tokens.Select((token, k) => (token, k)).First(entry => entry.token.Start >= statement.At.End && entry.token.Is("{")).k;
         XSlang.Token last = file.Tokens[brace - 1];
         string row = file.Text[statement.At.End..last.End].Trim();
         if (prelude.Length == 0)
-            return (new Span(statement.At.Start - system.Body.Start, last.End - system.Body.Start), $"float4 {name}({row})");
+            return (new Span(statement.At.Start - system.Body.Start, last.End - system.Body.Start), $"{returns} {name}({row})");
         // The prelude goes inside the brace, which may sit on the next line: the lines between stay.
         XSlang.Token open = file.Tokens[brace];
         string between = Emit.Blank(file.Text[last.End..open.Start]);
-        return (new Span(statement.At.Start - system.Body.Start, open.End - system.Body.Start), $"float4 {name}({row}){between}{{{prelude}");
+        return (new Span(statement.At.Start - system.Body.Start, open.End - system.Body.Start), $"{returns} {name}({row}){between}{{{prelude}");
     }
 
-    /// <summary><c>merge colour into frame [with blend mode];</c> as <c>return (colour);</c>, and its blend.</summary>
-    public static BlendMode? Merge(XsFile file, Statement statement, XSlang.Token[] words, out string returned)
+    /// <summary><c>merge value into target [with blend mode];</c>: its target (<c>frame</c> or an image), value and blend.</summary>
+    public static BlendMode? Merge(XsFile file, Statement statement, XSlang.Token[] words, out string target, out string value)
     {
         int into = -1, depth = 0;
         for (int k = 1; k < words.Length && into < 0; k++)
@@ -157,9 +211,8 @@ internal static class XsDraws
 
         if (into < 2 || into + 1 >= words.Length)
             throw new XsError(file.Label, statement.Line, "merge colour into frame; (with blend add, or another blend, before the ;)");
-        if (words[into + 1].Text != "frame")
-            throw new XsError(file.Label, statement.Line, $"merge into frame is the one merge built yet, not into {words[into + 1].Text}");
-        returned = $"return ({file.Text[words[1].Start..words[into - 1].End]});";
+        target = words[into + 1].Text;
+        value = file.Text[words[1].Start..words[into - 1].End];
         if (words.Length > into + 3 && words[into + 2].Is("with") && words[into + 3].Is("blend") && words.Length > into + 4)
         {
             string mode = words[into + 4].Text;
@@ -168,6 +221,6 @@ internal static class XsDraws
                 : throw new XsError(file.Label, statement.Line, $"blend is one of mix, add, sub, mul or premultiplied, not {mode}");
         }
 
-        return words[into + 2].Is(";") ? null : throw new XsError(file.Label, statement.Line, "after merge … into frame comes ; or with blend mode;");
+        return words[into + 2].Is(";") ? null : throw new XsError(file.Label, statement.Line, $"after merge … into {target} comes ; or with blend mode;");
     }
 }
