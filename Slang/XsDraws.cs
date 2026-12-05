@@ -104,8 +104,22 @@ internal static class XsDraws
                 }
 
                 return (statics.ToString(), set.ToString(), list.Size);
+            case EntityDomain { Query: { } query } entities:
+                if (entities.Columns.FirstOrDefault(column => column.Access != Access.In) is { } changed)
+                    throw new XsError(file.Label, system.Line, $"a draw reads its entities: write in {changed.Type} {changed.Name}, and change them in a system before it");
+                if (entities.With.Count > 0 || entities.Without.Count > 0)
+                    throw new XsError(file.Label, system.Line, $"a draw takes what {query} lists; filter in the query, not the draw");
+                var held = new StringBuilder($"static Entity {entities.Entity};");
+                var read = new StringBuilder($"{entities.Entity} = {query}[copy];");
+                foreach (Column column in entities.Columns)
+                {
+                    held.Append($" static {column.Type} {column.Name};");
+                    read.Append($" {column.Name} = world.get<{column.Type}>({entities.Entity});");
+                }
+
+                return (held.ToString(), read.ToString(), query);
             default:
-                throw new XsError(file.Label, system.Line, $"{system.Name} draws over numbers (each i < n) or a list's rows (each row k (in T r) in list); others aren't built yet");
+                throw new XsError(file.Label, system.Line, $"{system.Name} draws over numbers (each i < n), a list's rows (each row k (in T r) in list) or a query's entities (each entity e (in T t) in query); others aren't built yet");
         }
     }
 

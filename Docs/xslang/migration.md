@@ -458,44 +458,27 @@ build yet, naming the line.
       by a one-off script (scratchpad, not kept). Prose: `Caching`, `RememberingFrames`, `Filters`.
 - [x] **Batch C** (`marble`, 6 steps): `list`, `resource`, `once`, `each i < n [max m]`, `writes`. Steps 1–4 match the
       baselines pixel for pixel; 5 and 6 differ only in the clock's digits and the sliding pad. Prose: `MarbleGame`.
-- [~] **Batch D, steps 1–2** (`crowd`, `memory`): the draw (grammar.md §4) and `each row`. Built in
+- [x] **Batch D, steps 1–2** (`crowd`, `memory`): the draw (grammar.md §4) and `each row`. Built in
       `Slang/XsDraws.cs`: a draw's body becomes a namespace at its own lines (its domain's variables are per-thread
       statics set from `copy` in both stages, `item.corner(k)` hands back the quad's corner, the fragment block is a
       function returning what it merges), plus two wrappers after its brace as the vertex and shade entries. Only
       `raster 4 corners of f as strip` (the item's quad) and `merge … into frame [with blend m];` are built; the rest
       say so. A draw over a list's rows reads them, so it orders after their writer. A row system is a function taking
       its columns plus a pass function that reads the row, calls it and writes back the `out`/`inout` columns. Shots:
-      both match the baselines by eye (moving). Prose: `FirstParticles` steps 1–2 (its intro waits for step 3).
-- [ ] Batch D steps 3–6, batch E (`mesh_shaders`). Why they wait: D's steps 3–6 are the GPU world, and
-      `BuildWorld` makes it by writing `[Pass(over: world)]`, `[Shared] [Size(…)] World world;` and query text for the
-      build to read back (rule 1 forbids that path), so they need the world, its block's lists, its flushes and its
-      queries as typed parts: phase 6's work, pulled forward. E waits on the mesh-draw grammar, the openest of
-      grammar.md §7.
-
-#### What D steps 3–6 take (proposal, for the user)
-
-Read from the old path (`BuildWorld`, `WorldSystem`, `WorldGroups`, `BuildQueries`, `Rendering/Passes/WorldFrame.cs`),
-step 3 alone needs every part of the world:
-
-| XSlang | What the old path makes, as text for the build to read back | Typed part it would be |
-|---|---|---|
-| `component Spark { … }` | `extension Spark : IComponent { static uint id() … }` | plain Slang (stays text: it is Slang, not a plan) |
-| `system move in Sim each entity e (inout Spark s)` | `[Pass(over: world)] void move(uint k) { … row, columns … }` + the body renamed | a `BuildPass` over the world's places, the wrapper as plain Slang (`WorldSystem.Pass` minus its attribute) |
-| `system plan in Sim once`, `bear in Sim each i < COUNT` | `[Pass(over: …)]` in the group | as batch C's systems, placed in their group |
-| the world | `[Shared] [Size(65536)] World world;` | a shared buffer bundle, as `BuildDeclarations` makes for that line |
-| group ends | `world.flush(); …` calls in `graph()`'s head, library passes | `BuildCall`s to the library's passes (`BuildQueries.FlushPasses`), read from `xanadu.world` as now |
-| groups | `GraphGroup[]` out of `BuildWorld.Lower` | the same records, from the typed program |
-| `query living = entity with Spark max COUNT;` | `Query<Spark> living` lowered by `BuildQueries` | a counted list plus its fill passes at each group's end |
-| `Entity e = spawn;`, `add s to e;`, `despawn e;` | `world.spawn()`, `world.set(e, s)`, `world.despawn(e)` | text, as grammar.md §5 says (library calls) |
-| a draw `each entity e (in Spark s) in living` | `copies: living`, `world.get<Spark>(living[copy])` | `CopiesName` = the query's count; the column read in the draw's set-up |
-
-The proposal: split `BuildWorld` into a reader (text to `WorldSystem`s, groups, components; the old path's) and a
-maker (those records to plain-Slang wrappers **and** typed parts), so the XSlang path feeds the maker from the typed
-program and the old path keeps working until phase 10. Two calls are the user's before it starts:
-
-1. Pull phase 6 forward for the doc shaders' particles, as above?
-2. The world's library passes (`world.flush` and friends) stay old-syntax library code read from `xanadu.world` until
-   phase 8; the typed side calls them by name. Acceptable meanwhile, or should the library's world port first?
+      both match the baselines by eye (moving). Prose: `FirstParticles` steps 1–2.
+- [x] **Batch D, steps 3–6** (`life`, `forces`, `looks`, `pointer`): the world, phase 6 pulled forward (user,
+      2026-12-05). Built in `Slang/XsWorld.cs`: `component` is the struct plus its kind number, `tag` an empty struct,
+      `query` a `Gathered<Entity>` block at its declaration, `system … in G each entity e (cols) [with/without]` a
+      body function at its lines plus a wrapper over the world's rows in a generated tail (`WorldSystem.Wrapper`,
+      shared with the old path, which adds its attribute), `spawn`/`add`/`remove`/`despawn`/`is none` library calls
+      on `world`. Typed parts: the world and each query are blocks laid by `BuildBlocks.Lay` (no declaration text),
+      each group ends with `BuildBlockCall`s the plan turns into calls of `xanadu.world`'s flush passes (library code,
+      old syntax, called by name: the user's answer 2), then the queries' fills (`BuildQueries.Fills`, shared). The
+      groups (`GraphGroup[]`) come out of `XsStack.Lower` for `WorldFrame`. A draw `each entity e (in T t) in q`
+      copies over the query's count and reads each column with `world.get`. Not built: `spawn` with kinds, a stack's
+      own group (no `group` declaration yet), an entity system without `in`. Shots: all four match the baselines by
+      eye. Prose: `FirstParticles` (intro, steps 3 and 5). Tests: `Slang/Tests/XsWorldTests.cs`.
+- [ ] Batch E (`mesh_shaders`): waits on the mesh-draw grammar, the openest of grammar.md §7.
 
 ### Phase 3, started
 

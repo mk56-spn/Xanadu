@@ -19,7 +19,7 @@ namespace Xanadu.Slang;
 public static partial class BuildQueries
 {
     /// <summary>What fills the stack's queries again.</summary>
-    public const string Refresh = "queriesCleared(); queriesGathered(); ";
+    public const string Refresh = Cleared + "(); " + Gathered + "(); ";
 
     /// <summary>The world's flush, the same in every stack: the host runs it once a group for all of them.</summary>
     public const string Flush = "world.flush(); world.counted(); world.laid(); world.carried(); world.flushed(); ";
@@ -60,14 +60,30 @@ public static partial class BuildQueries
             lowered.Remove(match.Index, match.Length).Insert(match.Index, $"[Size({query.Size})] Gathered<Entity> {query.Name};");
         }
 
-        var cleared = new StringBuilder("[Pass(1, over: 1)]\nvoid queriesCleared(uint i)\n{\n");
-        foreach (Query query in queries)
-            cleared.Append($"    {query.Name}.clear();\n");
-        var gathered = new StringBuilder("[Pass(over: world)]\nvoid queriesGathered(uint k)\n{\n    uint2 row = world.row(k);\n    Entity entity = world.at(row.x);\n");
-        foreach (Query query in queries)
-            gathered.Append($"    if ({Matches("row.y", query.Holds, query.Lacks)}) {query.Name}.add(entity);\n");
-        made = $"{cleared}}}\n\n{gathered}}}\n\n";
+        (string cleared, string gathered) = Fills([.. queries.Select(query => (query.Name, query.Holds, query.Lacks))]);
+        made = $"[Pass(1, over: 1)]\n{cleared}[Pass(over: world)]\n{gathered}";
         return lowered.ToString();
+    }
+
+    /// <summary>The pass that clears every query.</summary>
+    public const string Cleared = "queriesCleared";
+
+    /// <summary>The pass that lists every query's entities again, over the world's rows.</summary>
+    public const string Gathered = "queriesGathered";
+
+    /// <summary>
+    /// The two functions that fill a stack's queries, plain Slang: <see cref="Cleared"/> (one thread) empties them,
+    /// <see cref="Gathered"/> (a thread a world row) adds each row's entity to every query whose kinds its archetype holds.
+    /// </summary>
+    internal static (string Cleared, string Gathered) Fills(IReadOnlyList<(string Name, string[] Holds, string[] Lacks)> queries)
+    {
+        var cleared = new StringBuilder($"void {Cleared}(uint i)\n{{\n");
+        foreach ((string name, _, _) in queries)
+            cleared.Append($"    {name}.clear();\n");
+        var gathered = new StringBuilder($"void {Gathered}(uint k)\n{{\n    uint2 row = world.row(k);\n    Entity entity = world.at(row.x);\n");
+        foreach ((string name, string[] holds, string[] lacks) in queries)
+            gathered.Append($"    if ({Matches("row.y", holds, lacks)}) {name}.add(entity);\n");
+        return ($"{cleared}}}\n\n", $"{gathered}}}\n\n");
     }
 
     /// <summary>The test that archetype <paramref name="archetype"/> holds every kind of <paramref name="holds"/> and none of <paramref name="lacks"/>.</summary>

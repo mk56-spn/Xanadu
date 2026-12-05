@@ -73,7 +73,7 @@ public sealed class XsStackTests
 
     [Test]
     public void WhatIsntBuiltYetSaysSo() =>
-        Assert.That(() => Compile("import xanadu;\ntag Dead;\n"), Throws.InvalidOperationException.With.Message.Contains("doesn't build tags"));
+        Assert.That(() => Compile("import xanadu;\nimage float4 shown;\nblur(shown);\n"), Throws.InvalidOperationException.With.Message.Contains("doesn't build the use blur"));
 
     /// <summary>record is written first and reads what move writes; both before look, which reads them.</summary>
     private const string Kept = """

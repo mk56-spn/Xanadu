@@ -236,7 +236,7 @@ public sealed partial class StackBuild
         _code = code;
         _constants = new BuildConstants(code);
         _schedule = schedule;
-        (List<BuildBuffer> buffers, List<BuildImage> images, List<BuildBundle> bundles) = given is null ? BuildDeclarations.Read(code, Constant) : (given.Buffers, given.Images, []);
+        (List<BuildBuffer> buffers, List<BuildImage> images, List<BuildBundle> bundles) = given is null ? BuildDeclarations.Read(code, Constant) : (given.Buffers, given.Images, given.Bundles);
         if (buffers.Count > ListReach.MaxLists)
             throw new BuildProblem(buffers[ListReach.MaxLists].Start,
                 $"{buffers[ListReach.MaxLists].Name} is list {ListReach.MaxLists + 1}: a stack keeps at most {ListReach.MaxLists} (ListReach.MaxLists), counting the world's columns, stamps and queries.");
@@ -269,7 +269,7 @@ public sealed partial class StackBuild
             }
         }
 
-        List<BuildStep> steps = given?.Steps ?? ReadSchedule();
+        List<BuildStep> steps = given is null ? ReadSchedule() : BuildBlockCall.Resolved(given.Steps, bundles, _passes, buffers);
         (List<BuildImage> physical, List<BuildStep> renamed, _passes, List<ImagePack> packs) =
             ImagePacking.Apply(code, [.. Images], _passes, steps, schedule);
         Images = physical;

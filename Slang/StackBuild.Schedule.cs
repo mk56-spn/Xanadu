@@ -326,16 +326,8 @@ public sealed partial class StackBuild
             : Inline(library, schedule!, lending, called, scope, first);
     }
 
-    /// <summary>The library pass as lent these buffers and blocks: one pass for each distinct lending, made on first use.</summary>
-    private int Lent(BuildPass declared, StackLibrary library, BuildLending lending, int site)
-    {
-        int at = _passes.FindIndex(pass => pass.Library == library && pass.Name == declared.Name && pass.Bound.SequenceEqual(lending.Buffers)
-            && pass.Blocks.SequenceEqual(lending.Blocks));
-        if (at >= 0)
-            return at;
-        _passes.Add(BuildArguments.OverLent(declared with { Library = library, Bound = lending.Buffers, Blocks = lending.Blocks, Start = site, End = site }, lending, Buffers));
-        return _passes.Count - 1;
-    }
+    private int Lent(BuildPass declared, StackLibrary library, BuildLending lending, int site) =>
+        BuildBlockCall.Lent(declared, library, lending, site, _passes, Buffers);
 
     /// <summary>The block a schedule names: the stack's own declaration, or in a library schedule one it was lent.</summary>
     private BuildBundle? BlockNamed(Scope scope, string name) => scope.Library is null

@@ -9,8 +9,8 @@ internal static class FirstParticles
         .Text(
             "Particles are lots of small things, each going its own way: sparks, rain, smoke, confetti. The " +
             "graphics card moves them all at once and draws them all at once, so thousands cost little. In a " +
-            "stack, that is a list that remembers them, a [Pass] that moves them and a [Draw] with copies that " +
-            "shows them.\n\n" +
+            "stack, that is something that remembers them, a system that moves them and a draw with a copy for " +
+            "each that shows them.\n\n" +
             "We'll build a fountain of sparks, one step at a time. Each step opens in the editor below: change " +
             "anything and the picture follows as you type. RESET puts the step back; nothing is saved.")
         .Walkthrough(
@@ -29,10 +29,10 @@ internal static class FirstParticles
                 Folder + "2_memory"),
             new DocStep(
                 "Life and death. Now each spark is an entity of the world, a thing the graphics card keeps for as " +
-                "long as it lives, and [Component] says what one carries. Each frame plan works out how many are " +
-                "born, bear makes them with world.spawn(), and move ages every spark and lets it go with " +
-                "world.despawn(e) when its time is up. Query<Spark> living lists every spark alive, fresh at the end of " +
-                "Sim, and the draw makes a copy for each. lived(), 0 at " +
+                "long as it lives, and component Spark says what one carries. Each frame, in Sim, plan works out how " +
+                "many are born, bear makes them (spawn, then add s to e), and move runs over each entity with a " +
+                "Spark, ages it and lets it go with despawn e when its time is up. query living lists every spark " +
+                "alive, fresh at the end of Sim, and speck draws a copy for each entity in it. lived(), 0 at " +
                 "birth and 1 at death, drives the size and colour. Move EMITTER or change LIFE.",
                 Folder + "3_life"),
             new DocStep(
@@ -42,7 +42,7 @@ internal static class FirstParticles
                 Folder + "4_forces"),
             new DocStep(
                 "Looks. Each quad turns to lie along its velocity and stretches with speed. particles.cover draws " +
-                "a glow, a dot, a ring, a spark or a square in it, and blend: add adds their light together. " +
+                "a glow, a dot, a ring, a spark or a square in it, and merge … with blend add adds their light together. " +
                 "Change SHAPE to particles.SPARK and see.",
                 Folder + "5_looks"),
             new DocStep(

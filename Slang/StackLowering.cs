@@ -18,9 +18,12 @@ internal static class StackLowering
         planned = null;
         source = ColourUniforms.Lower(FixtureNodes.Lower(source));
         if (overlay)
-            return XsStack.Lower(PresentDraws.Lower(source), out planned);
+            return XsStack.Lower(PresentDraws.Lower(source), out planned, out _);
         source = TextLiterals.Lower(name, HostLiterals.Lower(name, FrameRanges.Lower(DebugNodes.Lower(source)), out lists));
         source = WatchNodes.Lower(ShapeSites.Lower(ProbeNodes.Lower(PresentDraws.Lower(BuildMeshEach.Lower(name, BuildEach.Lower(name, BuildSystems.Lower(name, BuildWorld.Lower(name, DeformGrid.Lower(source), out groups))))))));
-        return XsStack.Lower(source, out planned);
+        source = XsStack.Lower(source, out planned, out GraphGroup[] made);
+        if (made.Length > 0)
+            groups = made;
+        return source;
     }
 }

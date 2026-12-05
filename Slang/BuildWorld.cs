@@ -127,11 +127,7 @@ public static partial class BuildWorld
         var generated = new StringBuilder(BuildQueries.Lower(text, components, tags, out string queries));
         generated.Append($"\n#line 1 \"{Label}\"\n");
         generated.Append($"[Shared] [Size({Size})] World world;\n");
-        generated.Append("World worldReached() { return world.itself(); }\nexport struct WorldReach : IWorldReach { static World get() { return worldReached(); } }\n");
-        foreach (string component in components)
-            generated.Append($"extension {component} : IComponent {{ static uint id() {{ return {Id(component, owner)}u; }} }}\n");
-        foreach (string tag in tags)
-            generated.Append($"extension {tag} : ITag {{ static uint id() {{ return {Id(tag, owner)}u; }} }}\n");
+        generated.Append(Kinds(components, tags, owner));
 
         generated.Append(queries);
         foreach (WorldSystem system in read.Where(system => system.OverEntities))
@@ -167,6 +163,20 @@ public static partial class BuildWorld
         return hash == 0 ? 1u : hash;
     }
 
+    /// <summary>
+    /// Plain Slang every stack with a world carries: how library code reaches its world, and each component's and tag's
+    /// number, so <c>world.get&lt;T&gt;(e)</c> and friends find its column.
+    /// </summary>
+    internal static string Kinds(IEnumerable<string> components, IEnumerable<string> tags, string owner)
+    {
+        var made = new StringBuilder("World worldReached() { return world.itself(); }\nexport struct WorldReach : IWorldReach { static World get() { return worldReached(); } }\n");
+        foreach (string component in components)
+            made.Append($"extension {component} : IComponent {{ static uint id() {{ return {Id(component, owner)}u; }} }}\n");
+        foreach (string tag in tags)
+            made.Append($"extension {tag} : ITag {{ static uint id() {{ return {Id(tag, owner)}u; }} }}\n");
+        return made.ToString();
+    }
+
     /// <summary>A stack's name as it starts its columns' names: <c>Lab/fountain</c> is <c>Lab_fountain_</c>.</summary>
     private static string Owner(string owner) =>
         owner.Length == 0 || owner.EndsWith('_') ? owner : Regex.Replace(owner, @"\W+", "_").Trim('_') + "_";
@@ -175,7 +185,7 @@ public static partial class BuildWorld
     private static string Padded(string text, string was) => text + new string('\n', was.Count(c => c == '\n'));
 
     /// <summary>The library's groups, in order (xanadu.world's <c>[Group]</c> structs).</summary>
-    private static List<string> LibraryGroups()
+    internal static List<string> LibraryGroups()
     {
         if (StackLibrary.Named("world") is not { } world)
             return [DefaultGroup];

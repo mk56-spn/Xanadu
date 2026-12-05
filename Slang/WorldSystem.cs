@@ -31,14 +31,17 @@ internal sealed record WorldSystem(string Name, int Index, string Group, string?
     /// <summary>The name the body keeps once the pass takes the system's own.</summary>
     public string BodyName => Name + "System";
 
+    /// <summary>The system's pass as the old path declares it: its <see cref="Wrapper"/> marked to run over the world.</summary>
+    public string Pass() => "[Pass(over: world)]\n" + Wrapper();
+
     /// <summary>
-    /// The system's pass: one thread for each of the world's rows, the body run on those whose archetype it takes, on
-    /// their components in their columns, and what it writes put back in place.
+    /// The function the system's pass calls, plain Slang: one thread for each of the world's rows, the body run on those
+    /// whose archetype it takes, on their components in their columns, and what it writes put back in place.
     /// </summary>
-    public string Pass()
+    public string Wrapper()
     {
         var code = new StringBuilder();
-        code.Append($"[Pass(over: world)]\nvoid {Name}(uint k)\n{{\n    uint2 row = world.row(k);\n");
+        code.Append($"void {Name}(uint k)\n{{\n    uint2 row = world.row(k);\n");
         code.Append($"    if (!({BuildQueries.Matches("row.y", Holds, Without)})) return;\n");
         code.Append("    Entity entity = world.at(row.x);\n    uint local = world.local(row.y, k);\n");
         var arguments = new List<string>();

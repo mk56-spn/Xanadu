@@ -10,8 +10,9 @@ namespace Xanadu.Slang;
 /// plan's parts (<see cref="BuildParts"/>) from the typed program, never from text. Offsets are the lowered body's,
 /// so the build's <see cref="StackBuild.Rewrite"/> places bindings where the declarations were.
 /// </summary>
-internal sealed class XsBuild(XsProgram program)
+internal sealed class XsBuild(XsProgram program, string owner)
 {
+    private readonly XsWorld _world = new(program, owner);
     private readonly StringBuilder _out = new();
     private readonly List<BuildImage> _images = [];
     private readonly List<(Declaration Declared, int Start, int End)> _buffers = [];
@@ -21,6 +22,9 @@ internal sealed class XsBuild(XsProgram program)
 
     /// <summary>The lowered body so far.</summary>
     public StringBuilder Out => _out;
+
+    /// <summary>The world groups its systems run in, in order; set by <see cref="Finish"/>.</summary>
+    public GraphGroup[] Groups { get; private set; } = [];
 
     /// <summary>Whether the program declares or runs anything: a graph, not a lone shade.</summary>
     public bool Graphs => program.Items.Any(item => item is not SlangItem);
@@ -55,15 +59,29 @@ internal sealed class XsBuild(XsProgram program)
                     _passes.Add(draw);
                     _out.Append(drawn);
                     break;
+                case SystemItem { Domain: EntityDomain entities } system:
+                    _systems.Add((system, _passes.Count));
+                    _out.Append(_world.Entities(file, system, entities, start, out BuildPass over));
+                    _passes.Add(over);
+                    break;
+                case ComponentItem component:
+                    _out.Append(XsWorld.Component(file, component));
+                    break;
+                case TagItem tag:
+                    _out.Append(XsWorld.Tag(tag) + Emit.Blank(written));
+                    break;
+                case QueryItem query:
+                    _out.Append(_world.Query(file, query, start));
+                    break;
                 case SystemItem { Domain: RowDomain rows } system:
                     _systems.Add((system, _passes.Count));
                     _passes.Add(RowPass(system, rows, start));
-                    _out.Append(Rows(file, system, rows));
+                    _out.Append(Rows(file, system, rows, _world.Body(file, system)));
                     break;
                 case SystemItem { Domain: OnceDomain or IndexDomain } system:
                     _systems.Add((system, _passes.Count));
                     _passes.Add(Compute(system, start));
-                    _out.Append(Threads(file, system));
+                    _out.Append(Threads(file, system, _world.Body(file, system)));
                     break;
                 case SystemItem { Domain: PixelDomain pixels } system:
                     _systems.Add((system, _passes.Count));
@@ -72,7 +90,7 @@ internal sealed class XsBuild(XsProgram program)
                         Pixels = BuildPasses.PixelTile,
                         Signature = "ItemInput i, Canvas canvas",
                     });
-                    _out.Append(Pixels(file, system, pixels));
+                    _out.Append(Pixels(file, system, pixels, _world.Swaps(file, system)));
                     break;
                 case UseItem { Name: "present" } use:
                     _uses.Add((use, start));
@@ -89,12 +107,19 @@ internal sealed class XsBuild(XsProgram program)
     /// <summary>After the last file: the presents' draws, and the plan's parts with the steps ordered from what each reads and writes.</summary>
     public BuildParts Finish()
     {
-        List<BuildStep> steps = [];
-        foreach (SystemItem system in Ordered())
+        if (_world.Any)
+            _world.Tail(_out, _passes);
+        BuildStep Step(SystemItem system)
         {
             int pass = _systems.First(entry => entry.System == system).Pass;
-            steps.Add(system.Draws ? new BuildDraw(_passes[pass].Start, pass, [BuildDraw.Frame]) : new BuildCall(_passes[pass].Start, pass, []));
+            return system.Draws ? new BuildDraw(_passes[pass].Start, pass, [BuildDraw.Frame]) : new BuildCall(_passes[pass].Start, pass, []);
         }
+
+        List<SystemItem> ordered = Ordered();
+        GraphGroup[] groups = [];
+        List<BuildStep> steps = _world.Any ? _world.Groups(ordered, Step, _passes, out groups) : [];
+        Groups = groups;
+        steps.AddRange(ordered.Where(system => system.Group is null).Select(Step));
 
         foreach ((UseItem use, int at) in _uses)
         {
@@ -119,7 +144,7 @@ internal sealed class XsBuild(XsProgram program)
 
         var constants = new BuildConstants(_out.ToString());
         List<BuildBuffer> buffers = [.. _buffers.Select(entry => Buffer(entry.Declared, entry.Start, entry.End, constants))];
-        return new BuildParts(buffers, _images, _passes, steps);
+        return new BuildParts(buffers, _images, _passes, steps, _world.Any ? _world.Bundles(buffers, constants) : []);
     }
 
     /// <summary>
@@ -129,8 +154,8 @@ internal sealed class XsBuild(XsProgram program)
     private List<SystemItem> Ordered()
     {
         SystemItem[] systems = [.. _systems.Select(entry => entry.System)];
-        IEnumerable<string> Writes(SystemItem system) => system.Own is { } own ? system.Writes.Append(own) : system.Writes;
-        IEnumerable<string> Reads(SystemItem system) => system.Drawn is { } drawn ? system.Reads.Append(drawn) : system.Reads;
+        IEnumerable<string> Writes(SystemItem system) => (system.Own is { } own ? system.Writes.Append(own) : system.Writes).Concat(XsWorld.Columns(system).Writes);
+        IEnumerable<string> Reads(SystemItem system) => (system.Drawn is { } drawn ? system.Reads.Append(drawn) : system.Reads).Concat(XsWorld.Columns(system).Reads);
         List<SystemItem> ordered = [];
         HashSet<SystemItem> placed = [];
         while (ordered.Count < systems.Length)
@@ -165,14 +190,14 @@ internal sealed class XsBuild(XsProgram program)
     }
 
     /// <summary>A system over numbers as the function a compute pass calls, every line where it was.</summary>
-    private static string Threads(XsFile file, SystemItem system)
+    private static string Threads(XsFile file, SystemItem system, string body)
     {
         string header = file.Text[system.At.Start..(system.Body.Start - 1)];
         string index = system.Domain is IndexDomain counted ? counted.Index : "xanaduOnce";
         var text = new StringBuilder($"void {system.Name}(uint {index})").Append(Emit.Blank(header)).Append('{');
         if (system.Domain is IndexDomain { Most: not null } bounded)
             text.Append($" if ({index} >= ({bounded.Count})) return;");
-        return text.Append(system.Body.Of(file.Text)).Append('}').ToString();
+        return text.Append(body).Append('}').ToString();
     }
 
     /// <summary>A system over a list's rows: a thread a row, as many as the list holds.</summary>
@@ -192,7 +217,7 @@ internal sealed class XsBuild(XsProgram program)
     /// A system over rows as a function taking its columns, every line where it was, and after its brace the pass's
     /// function: it reads the row, hands it over and writes back what the columns may change.
     /// </summary>
-    private static string Rows(XsFile file, SystemItem system, RowDomain rows)
+    private static string Rows(XsFile file, SystemItem system, RowDomain rows, string body)
     {
         string header = file.Text[system.At.Start..(system.Body.Start - 1)];
         string columns = string.Join(", ", rows.Columns.Select(column => $"{column.Access.ToString().ToLowerInvariant()} {column.Type} {column.Name}"));
@@ -204,7 +229,7 @@ internal sealed class XsBuild(XsProgram program)
         foreach (Column column in rows.Columns.Where(column => column.Access != Access.In))
             call.Append($" {rows.List}[{row}] = {column.Name};");
         return new StringBuilder($"void xanadu_{system.Name}({columns}, uint {row})").Append(Emit.Blank(header))
-            .Append('{').Append(system.Body.Of(file.Text)).Append('}').Append(call).Append(" }").ToString();
+            .Append('{').Append(body).Append('}').Append(call).Append(" }").ToString();
     }
 
     /// <summary>A list (its rows) or a resource (one row, read by its plain name) as the plan's buffer.</summary>
@@ -220,13 +245,12 @@ internal sealed class XsBuild(XsProgram program)
     }
 
     /// <summary>A pixel system as the function a pixel pass calls, every line where it was.</summary>
-    private static string Pixels(XsFile file, SystemItem system, PixelDomain pixels)
+    private static string Pixels(XsFile file, SystemItem system, PixelDomain pixels, List<(Span, string)> values)
     {
         // The header up to the body's brace becomes the signature, padded to its height.
         string header = file.Text[system.At.Start..(system.Body.Start - 1)];
         var text = new StringBuilder($"void {system.Name}(ItemInput i, Canvas canvas)").Append(Emit.Blank(header));
         text.Append($"{{ Pixel {pixels.Pixel} = Pixel(group.pixel, canvas);");
-        List<(Span, string)> values = [];
         for (int k = 0; k + 2 < file.Tokens.Count; k++)
         {
             XSlang.Token row = file.Tokens[k];
@@ -267,14 +291,11 @@ internal sealed class XsBuild(XsProgram program)
 
     private static string Unbuilt(Item item) => item switch
     {
-        QueryItem => "queries",
-        ComponentItem => "components",
-        TagItem => "tags",
         UseItem use => $"the use {use.Name}",
-        SystemItem => "systems over entities",
         _ => "this",
     };
 }
 
 /// <summary>The plan's parts as a front end hands them to <see cref="StackBuild.From"/>, in place of reading the body's text.</summary>
-public sealed record BuildParts(List<BuildBuffer> Buffers, List<BuildImage> Images, List<BuildPass> Passes, List<BuildStep> Steps);
+/// <param name="Bundles">The library blocks it keeps (the world, its queries' lists); their lists are among <paramref name="Buffers"/>.</param>
+public sealed record BuildParts(List<BuildBuffer> Buffers, List<BuildImage> Images, List<BuildPass> Passes, List<BuildStep> Steps, List<BuildBundle> Bundles);
