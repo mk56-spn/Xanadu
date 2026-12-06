@@ -179,6 +179,10 @@ public struct Eye
         return v.xy * focal / max(v.z, 1.0);
     }
 
+    /// The way through a point `fromMiddle` pixels from the box's middle, in the world: projected undone, a ray to march.
+    public float3 way(float2 fromMiddle)
+        => normalize(rotate3(rotate3(float3(fromMiddle / focal, 1.0), float3(-pitch, 0.0, 0.0)), float3(0.0, yaw, 0.0)));
+
     /// Which way it looks, and that flattened onto the ground with its right: what walking moves along.
     public property float3 ahead => rotate3(rotate3(float3(0.0, 0.0, 1.0), float3(-pitch, 0.0, 0.0)), float3(0.0, yaw, 0.0));
     public property float3 forward => float3(sin(yaw), 0.0, cos(yaw));

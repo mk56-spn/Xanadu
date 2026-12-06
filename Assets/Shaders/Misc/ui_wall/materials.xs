@@ -61,13 +61,14 @@ MeshPart quadOf(MeshPart m, Look look)
     float3 pos3 = s.origin.xyz + s.right.xyz * local.x + s.down.xyz * local.y + s.out.xyz * (float(v.depth) * max(rise, 0.25));
     m.seen(pos3, s.out.xyz, eyeOn(boxSize));
     m.corner.uv = uv;
-    m.corner.local = uv * box.size();
+    m.corner.local = (uv - 0.5) * box.size();
     uint first = (t / 2) * 4;
     m.triangle = (t & 1) == 0 ? uint3(first, first + 1, first + 2) : uint3(first + 1, first + 3, first + 2);
     return m;
 }
 
-/// What a shade needs of the row it draws: which, what it shows, its size, where it is in it, the pixel's softness.
+/// What a shade needs of the row it draws: which, what it shows, its size, where it is from its middle, the pixel's
+/// softness.
 struct Drawn
 {
     uint row;
@@ -89,7 +90,7 @@ Drawn drawnOf(Look look, ItemInput i)
 }
 
 /// Lit where the pointer is (hit.xs).
-float3 lit(Drawn d, float3 rgb) => d.row == pickedRow() ? lerp(rgb, float3(1, 0.82, 0.3), 0.55) : rgb;
+colour lit(Drawn d, colour c) => d.row == pickedRow() ? c.tinted(colour(1, 0.82, 0.3), 0.55) : c;
 
 // ---- Boxes: opaque ---------------------------------------------------------------------------------------------------
 
@@ -108,19 +109,20 @@ system boxQuads after touch launch row page in boxPages each meshlet m (128 corn
 WallTexel boxLook(ItemInput i)
 {
     Drawn d = drawnOf(Look.Boxes, i);
-    float3 rgb = float3(0.06, 0.07, 0.09);
+    colour c = colour(0.06, 0.07, 0.09);
     if (d.v.kind != Kind.Root)
     {
-        float3 under = toneOf(d.v.level);
-        if (boxCover(d.p, d.size, 5, d.aa) <= 0.02)
+        Measured box = Box(d.size, 5).measured(d.p);
+        if (box.filled(d.aa) <= 0.02)
             discard;
         // Bold stripes running across it, so what each leaf does to what is under it shows.
-        float stripe = saturate(0.5 + 0.5 * sin((d.p.x + d.p.y) * 0.35 - time * 3) / max(d.aa * 0.35, 0.2));
-        rgb = under * (0.45 + 1.1 * stripe);
-        rgb = lerp(rgb, under * 1.8 + 0.06, 1 - boxCover(d.p - 1, d.size - 2, 4, d.aa));
+        colour under = toneOf(d.v.level);
+        c = under.brightened(0.45);
+        c.paint(Stripes(13).moved(float2(time * 9, 0)).filled(d.p, d.aa), under.brightened(1.55));
+        c.paint(box.outlined(1, d.aa), under.brightened(1.8));
     }
     WallTexel o;
-    o.colour = float4(lit(d, rgb), 1);
+    o.colour = lit(d, c);
     o.world = float4(i.world, 1);
     return o;
 }
@@ -140,9 +142,9 @@ system captionQuads after boxQuads launch row page in captionPages each meshlet 
 float4 captionLook(ItemInput i)
 {
     Drawn d = drawnOf(Look.Captions, i);
-    float cover = textCover(captionOf(d.v, clockOf(d.v)), d.p - d.size * 0.5, CaptionHeight * d.size.y / (CaptionHeight + 4), d.aa);
-    float3 rgb = colours.oklch(0.82, 0.16, frac(d.p.x / 90 - time * 0.4 + float(d.v.tower) * 0.13)).rgb;
-    return float4(lit(d, rgb), cover);
+    Label words = Label(captionOf(d.v, clockOf(d.v)), CaptionHeight * d.size.y / (CaptionHeight + 4));
+    colour hue = colours.oklch(0.82, 0.16, frac(d.p.x / 90 - time * 0.4 + float(d.v.tower) * 0.13));
+    return lit(d, hue).withAlpha(words.filled(d.p, d.aa));
 }
 
 // ---- Buttons: mixed --------------------------------------------------------------------------------------------------
@@ -160,17 +162,16 @@ system buttonQuads after captionQuads launch row page in buttonPages each meshle
 float4 buttonLook(ItemInput i)
 {
     Drawn d = drawnOf(Look.Buttons, i);
-    // A third opaque blue glass with a solid white rim and words: the stripes behind it show through, dimmed.
-    float glass = boxCover(d.p, d.size, 8, d.aa);
-    float rim = glass * (1 - boxCover(d.p - 2, d.size - 4, 6, d.aa));
-    // Pressed: solid while held, and its count of presses in place of GO.
+    // A third opaque blue glass (solid while held) with a solid white rim and words: the stripes behind it show through,
+    // dimmed. Pressed, its count of presses in place of GO.
+    Measured glass = Box(d.size, 8).measured(d.p);
     float presses = valueOr(d.row, 0);
-    Text label = presses > 0 ? text("").appended(uint(presses)) : text("GO");
-    float words = textCover(label, d.p - d.size * 0.5, 22, d.aa);
-    if (held(d.row))
-        glass = glass * 2.4;
-    float3 rgb = lerp(float3(0.1, 0.3, 1.0), float3(1), max(rim, words));
-    return float4(lit(d, rgb), max(glass * 0.35, max(rim, words)));
+    Label words = Label(presses > 0 ? text("").appended(uint(presses)) : text("GO"), 22);
+    colour c = colours.transparent;
+    c.paint(glass.filled(d.aa), colour(0.1, 0.3, 1.0, held(d.row) ? 0.84 : 0.35));
+    c.paint(glass.outlined(2, d.aa), colours.white);
+    c.paint(words.filled(d.p, d.aa), colours.white);
+    return lit(d, c);
 }
 
 // ---- Swatches: multiplied --------------------------------------------------------------------------------------------
@@ -191,8 +192,8 @@ float4 swatchLook(ItemInput i)
     // A strong colour, cycling: the stripes under it keep their light and dark but take its colour.
     // Cycling until clicked; each click steps it an eighth round and holds it there.
     float hue = random(uint3(d.v.tower, d.v.level, 3)) + (touched(d.row) ? valueOr(d.row, 0) : time * 0.2);
-    float3 stain = colours.oklch(0.75, 0.25, frac(hue)).rgb * 2.2;
-    return float4(lerp(float3(1), lit(d, stain), boxCover(d.p, d.size, 24, d.aa)), 1);
+    colour stain = colours.oklch(0.75, 0.25, frac(hue)).brightened(2.2);
+    return colours.white.painted(Box(d.size, 24).filled(d.p, d.aa), lit(d, stain));
 }
 
 // ---- Meters: premultiplied -------------------------------------------------------------------------------------------
@@ -212,14 +213,16 @@ float4 meterLook(ItemInput i)
     Drawn d = drawnOf(Look.Meters, i);
     float full = meterFull(d.row, d.v);
     float r = d.size.y * 0.5;
-    float track = boxCover(d.p, d.size, r, d.aa);
-    float fill = boxCover(d.p, float2(d.size.x * full, d.size.y), r, d.aa);
-    // The track covers half, normally; the fill adds its light on top (glow 1: nothing taken from under it).
-    float4 under = float4(float3(0.0), 0.75) * track;
-    float4 glow = float4(lit(d, float3(0.6, 1.4, 0.3)) * fill, 0);
+    float track = Box(d.size, r).filled(d.p, d.aa);
+    float fill = Box(float2(d.size.x * full, d.size.y), r).moved(float2(d.size.x * (full - 1) * 0.5, 0)).filled(d.p, d.aa);
     // A knob at the fill's end: a slider, to drag.
-    float knob = saturate(0.5 - (length(d.p - float2(clamp(d.size.x * full, r, d.size.x - r), r)) - r * (held(d.row) ? 1.0 : 0.8)) / d.aa);
-    return lerp(under * (1 - fill) + glow, float4(1, 1, 1, 1), knob);
+    float knob = Circle(r * (held(d.row) ? 1.0 : 0.8)).moved(float2(clamp(d.size.x * (full - 0.5), r - d.size.x * 0.5, d.size.x * 0.5 - r), 0))
+        .filled(d.p, d.aa);
+    // Premultiplied: the track covers half, normally; the fill adds its light on top (alpha 0: nothing taken from under
+    // it).
+    float4 under = colours.black.withAlpha(0.75) * track;
+    float4 glow = float4(lit(d, colour(0.6, 1.4, 0.3)).rgb * fill, 0);
+    return lerp(under * (1 - fill) + glow, colours.white, knob);
 }
 
 // ---- Toggles: subtracted ---------------------------------------------------------------------------------------------
@@ -239,10 +242,10 @@ float4 toggleLook(ItemInput i)
     Drawn d = drawnOf(Look.Toggles, i);
     bool on = toggleOn(d.row, d.v);
     float r = d.size.y * 0.5;
-    float body = boxCover(d.p, d.size, r, d.aa);
-    float knob = saturate(0.5 - (length(d.p - float2(on ? d.size.x - r : r, r)) - r * 0.7) / d.aa);
+    float knobAt = d.size.x * 0.5 - r;
     // On takes the red and blue out (the stripes go green), off takes most of the red (they go teal); the knob takes
     // everything, a black hole.
-    float3 taken = on ? float3(0.8, 0.0, 0.8) : float3(0.8, 0.0, 0.0);
-    return float4(lit(d, lerp(taken, float3(1), knob)), max(body, knob));
+    colour c = (on ? colour(0.8, 0.0, 0.8) : colour(0.8, 0.0, 0.0)).withAlpha(Box(d.size, r).filled(d.p, d.aa));
+    c.paint(Circle(r * 0.7).moved(float2(on ? knobAt : -knobAt, 0)).filled(d.p, d.aa), colours.white);
+    return lit(d, c);
 }

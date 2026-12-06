@@ -27,37 +27,24 @@ float3 cornerOf(uint n, float2 uv)
 }
 
 /// A container's colour at level `l`: eight tones round the wheel, a little darker the deeper.
-float3 toneOf(uint l) => colours.oklch(0.42 + 0.03 * float(l % 3), 0.07, float(l % 8) / 8.0).rgb;
-
-/// How much of the pixel a rounded box of `size` covers at `p` from its top left, `aa` pixels of softness.
-float boxCover(float2 p, float2 size, float radius, float aa)
-{
-    float2 d = abs(p - size * 0.5) - size * 0.5 + radius;
-    return saturate(0.5 - (length(max(d, float2(0))) + min(max(d.x, d.y), 0.0) - radius) / aa);
-}
-
-float textCover(Text t, float2 p, float height, float aa) => saturate(0.5 - t.distance(p, height) / aa);
+colour toneOf(uint l) => colours.oklch(0.42 + 0.03 * float(l % 3), 0.07, float(l % 8) / 8.0);
 
 /// The way pixel `pixel` of a box `size` looks, in the world.
-float3 lookingThrough(float2 pixel, float2 size, Eye eye)
+float3 lookingThrough(float2 pixel, float2 size, Eye eye) => eye.way(pixel + 0.5 - size * 0.5);
+
+colour skyToward(float3 way) => colour(0.16, 0.18, 0.24).tinted(colour(0.03, 0.04, 0.08), saturate(-way.y * 2.2));
+
+colour hazed(colour c, float3 way, float far) => c.tinted(skyToward(float3(way.x, 0, way.z)), saturate(far / HazeFar));
+
+/// The floor: a grid every FloorLines pixels, a pixel and a half wide wherever it is, fading out with distance so it
+/// never shimmers.
+colour floorAt(float3 p, float far, float focal)
 {
-    float3 v = float3((pixel + 0.5 - size * 0.5) / eye.focal, 1);
-    return normalize(rotate3(rotate3(v, float3(-eye.pitch, 0, 0)), float3(0, eye.yaw, 0)));
-}
-
-float3 skyToward(float3 way) => lerp(float3(0.16, 0.18, 0.24), float3(0.03, 0.04, 0.08), saturate(-way.y * 2.2));
-
-float3 hazed(float3 rgb, float3 way, float far) => lerp(rgb, skyToward(float3(way.x, 0, way.z)), saturate(far / HazeFar));
-
-/// The floor: a grid every FloorLines pixels, thinned out with distance so it never shimmers.
-float3 floorAt(float3 p, float far, float focal)
-{
-    float2 g = p.xz / FloorLines;
-    float px = far / focal / FloorLines * 1.5;
-    float2 d = abs(frac(g + 0.5) - 0.5);
-    float line = saturate(1 - min(d.x, d.y) / max(px, 1e-4)) * saturate(1 - px * 4);
-    float3 base = float3(0.05, 0.055, 0.07);
-    return base + float3(0.16, 0.2, 0.3) * line;
+    float pixel = far / focal;
+    colour c = colour(0.05, 0.055, 0.07);
+    c.paint(Grid(pixel * 1.5, FloorLines).filled(p.xz, pixel) * saturate(1 - pixel * 6 / FloorLines),
+        colour(0.21, 0.255, 0.37), blend.add);
+    return c;
 }
 
 system compose each pixel px in shown
@@ -67,22 +54,22 @@ system compose each pixel px in shown
     Eye eye = eyeOn(canvas.size);
     float3 way = lookingThrough(float2(at), canvas.size, eye);
     float4 seen = wallWorld[at];
-    float3 rgb;
+    colour c;
     if (seen.w > 0.5)
-        rgb = hazed(wallColour[at].rgb, way, distance(seen.xyz, eye.position));
+        c = hazed(colour(wallColour[at].rgb), way, distance(seen.xyz, eye.position));
     else if (way.y > 1e-4)
     {
         float far = -eye.position.y / way.y;
         float3 p = eye.position + way * far;
-        rgb = hazed(floorAt(p, far, eye.focal), way, far);
+        c = hazed(floorAt(p, far, eye.focal), way, far);
     }
     else
-        rgb = skyToward(way);
+        c = skyToward(way);
     // The aim, as hitWall tests it: a white dot ringed in black.
-    float aimed = distance(float2(at) + 0.5, aim[0].pixel * canvas.size / view[0].size);
-    rgb = lerp(rgb, float3(0), saturate(6.5 - aimed));
-    rgb = lerp(rgb, float3(1), saturate(4.5 - aimed));
-    px.value = float4(rgb, 1);
+    float2 fromAim = float2(at) + 0.5 - aim[0].pixel * canvas.size / view[0].size;
+    c.paint(Circle(6).filled(fromAim), colours.black);
+    c.paint(Circle(4).filled(fromAim), colours.white);
+    px.value = c;
 }
 
 // ---- The readout ----------------------------------------------------------------------------------------------------
