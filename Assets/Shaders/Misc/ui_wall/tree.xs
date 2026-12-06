@@ -39,14 +39,26 @@ const uint DeepestLevel = ParentLevels - 1;   // the deepest a container can sit
 // What a row shows: the root, a container stacking across (a row) or down (a column) or a grid, or a leaf.
 enum Kind : uint
 {
-    Root, RowBox, ColumnBox, GridBox,
-    Caption, Button, Swatch, Meter, Toggle,
+    Root,
+    RowBox,
+    ColumnBox,
+    GridBox,
+    Caption,
+    Button,
+    Swatch,
+    Meter,
+    Toggle,
 };
 
 // The materials rows are drawn in (materials.xs), each a draw of its own: the boxes, then a material a kind of leaf.
 enum Look : uint
 {
-    Boxes, Captions, Buttons, Swatches, Meters, Toggles,
+    Boxes,
+    Captions,
+    Buttons,
+    Swatches,
+    Meters,
+    Toggles,
 };
 const uint Looks = 6;
 
