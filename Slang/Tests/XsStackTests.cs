@@ -174,17 +174,4 @@ public sealed class XsStackTests
     public void ADrawWritesNoRows() =>
         Assert.That(() => Compile(Drawn.Replace("speck each row k (in Dot d)", "speck each row k (inout Dot d)")),
             Throws.InvalidOperationException.With.Message.Contains("a draw reads its rows"));
-
-    [Test]
-    public void XSlangsWordsAreKeywordsInAnXsFileOnly()
-    {
-        const string line = "system move each i < n reads once";
-        HashSet<string> none = [];
-        TokenKind KindOf(string word, bool xslang) =>
-            SlangSyntax.Tokens(line, none, none, xslang: xslang).First(token => line[token.Start..token.End] == word).Kind;
-
-        Assert.That(new[] { "each", "reads", "once" }.Select(word => KindOf(word, true)), Is.All.EqualTo(TokenKind.Keyword));
-        Assert.That(new[] { "each", "reads", "once" }.Select(word => KindOf(word, false)), Is.All.EqualTo(TokenKind.Plain));
-        Assert.That(SlangSyntax.Tokens("max(a, b)", none, none, xslang: true)[0].Kind, Is.EqualTo(TokenKind.Function));
-    }
 }

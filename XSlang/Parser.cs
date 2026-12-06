@@ -16,13 +16,14 @@ public static class Parser
     /// One file, parsed, throwing <see cref="XsError"/> at its first problem. The compiler reads files through
     /// <see cref="Analysis"/>, which collects every problem instead.
     /// </summary>
-    public static XsFile ParseFile(string label, string text) => ParseFile(label, text, Lexer.Read(text, label), null);
+    public static XsFile ParseFile(string label, string text) => ParseFile(label, text, Lexer.Read(text, label), null, null);
 
     /// <summary>
     /// One file's items from its tokens. With <paramref name="problems"/>, an item that can't be read is a problem there
     /// and the parser goes on after it (past its <c>;</c> or its block); without, the problem is thrown.
+    /// <paramref name="keywords"/> is given the indices of the tokens read as XSlang's own words.
     /// </summary>
-    public static XsFile ParseFile(string label, string text, IReadOnlyList<Token> tokens, List<XsError>? problems)
+    public static XsFile ParseFile(string label, string text, IReadOnlyList<Token> tokens, List<XsError>? problems, HashSet<int>? keywords)
     {
         var cursor = new Cursor(tokens, label);
         List<Item> items = [];
@@ -40,6 +41,7 @@ public static class Parser
             }
         }
 
+        keywords?.UnionWith(cursor.Keywords);
         return new XsFile(label, text, tokens, items);
     }
 

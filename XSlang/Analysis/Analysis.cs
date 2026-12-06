@@ -46,6 +46,7 @@ public sealed class Analysis
                 // What a body holds
                 new MergeInAFragment(),
             },
+            new SystemGroup("Paint") { new PaintWords() },
         };
         root.Update(default);
     }
@@ -75,7 +76,7 @@ public sealed class Analysis
     public XsProgram Compiled => Problems.FirstOrDefault() is { } problem ? throw problem : Program;
 
     /// <summary>A file's word entities, in order.</summary>
-    internal static Entity[] Words(Entity file) => [.. file.ChildEntities.Where(child => child.HasComponent<Lexeme>())];
+    public static Entity[] Words(Entity file) => [.. file.ChildEntities.Where(child => child.HasComponent<Lexeme>())];
 
     /// <summary>A file's item entities, in order.</summary>
     internal static Entity[] Items(Entity file) => [.. file.ChildEntities.Where(child => child.HasComponent<Parsed>())];

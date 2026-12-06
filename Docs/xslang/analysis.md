@@ -118,7 +118,11 @@ struct NeverUsed : IEachEntity<Word>  (filter: any item tag, without Entry)
       (`ReadItems`: the recursive-descent parser, now recovering per item), Resolve (`ResolveUses`: top-level names
       only) and Lint (`Checks` moved into fourteen one-rule systems under `Analysis/Rules/`). The compiler reads
       `Analysis.Compiled` (the program, or the first problem); `Checks` keeps only the reserved names.
-- [ ] Step 2: the editor colours XSlang words and top-level names from the store (`Means` targets' kinds).
+- [x] Step 2 (2026-12-06): the parser marks the words it reads as XSlang's own (`Word.Keyword`); a Paint layer
+      (`PaintWords`) gives each word a `Role` (keyword, system, function, type, value) from that and its `Means`
+      target. The editor's background reading analyses an `.xs` file with its stack's other files
+      (`HostCore/.../WordRoles.cs`) and takes those roles over its own colours. The tokenizer's context guessing for
+      XSlang words (`XsWords.Kind`) is gone; `XsWords.BeforeAName` stays for the regex guessers until step 4.
 - [ ] Steps 3–5 as above; the parser's attribute checks (`Attributes.Allow`/`One`) are still thrown inside Parse.
 
 ## 7. Decisions and open points

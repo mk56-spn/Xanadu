@@ -14,9 +14,11 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 internal sealed class EditorAnalysis
 {
     private sealed record Reading(
-        List<Faded> Faded, SlangDeclared Declared, List<LoopIndex> Loops, Dictionary<string, Vector4> Colours);
+        List<Faded> Faded, SlangDeclared Declared, List<LoopIndex> Loops, Dictionary<string, Vector4> Colours, WordRoles Roles);
 
-    private Reading _reading = new([], SlangDeclared.None, [], []);
+    private Reading _reading = Nothing;
+
+    private static Reading Nothing => new([], SlangDeclared.None, [], [], WordRoles.None);
     private Task<Reading>? _next;
     private (TextBuffer Buffer, int Version)? _asked;
     private int _landed;
@@ -28,6 +30,9 @@ internal sealed class EditorAnalysis
     public List<LoopIndex> Loops => _reading.Loops;
 
     public Dictionary<string, Vector4> Colours => _reading.Colours;
+
+    /// <summary>For XSlang: what each word is, from the analysis (Docs/xslang/analysis.md).</summary>
+    public WordRoles Roles => _reading.Roles;
 
     /// <summary>How many readings have landed: asking takes in a finished one.</summary>
     public int Landed
@@ -46,7 +51,7 @@ internal sealed class EditorAnalysis
     }
 
     /// <summary>Reads the text again if it changed. One reading runs at a time: a change meanwhile is read after it.</summary>
-    public void Follow(TextBuffer buffer, Func<IEnumerable<string>>? elsewhere)
+    public void Follow(TextBuffer buffer, Func<IEnumerable<string>>? elsewhere, bool xslang)
     {
         if (_next is not null || _asked == (buffer, buffer.Version))
             return;
@@ -54,9 +59,10 @@ internal sealed class EditorAnalysis
         string[] lines = [.. buffer.Lines];
         string[] others = [.. elsewhere?.Invoke() ?? []];
         _next = Task.Run(() => new Reading(
-            SlangUnused.Find(lines, others), SlangDeclared.Find(lines, others), SlangLoops.Find(lines), SlangColours.Declared(lines)));
+            SlangUnused.Find(lines, others), SlangDeclared.Find(lines, others), SlangLoops.Find(lines), SlangColours.Declared(lines),
+            xslang ? WordRoles.Of(lines, others) : WordRoles.None));
     }
 
     /// <summary>Drops what was read, after another text was put in the editor.</summary>
-    public void Forget() => (_reading, _next, _asked) = (new([], SlangDeclared.None, [], []), null, null);
+    public void Forget() => (_reading, _next, _asked) = (Nothing, null, null);
 }

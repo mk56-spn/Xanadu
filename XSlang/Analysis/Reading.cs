@@ -28,7 +28,8 @@ internal sealed class SplitWords : QuerySystem<SourceText, Label>
 }
 
 /// <summary>
-/// Parse: each file's words, read into item entities under it, one per top-level item, tagged by kind, its name indexed
+/// Parse: each file's words, read into item entities under it (the words the parser read as XSlang's own tagged
+/// <see cref="Word.Keyword"/>), one per top-level item, tagged by kind, its name indexed
 /// (<see cref="Named"/>) and linked to the word that declares it. Problems: an item that can't be read (the parser goes on
 /// after it).
 /// </summary>
@@ -41,7 +42,10 @@ internal sealed class ReadItems : QuerySystem<SourceText, Label>
             Entity[] words = Analysis.Words(file);
             Token[] tokens = [.. words.Select(word => word.GetComponent<Lexeme>().Token)];
             List<XsError> problems = [];
-            XsFile parsed = Parser.ParseFile(file.GetComponent<Label>().Value, file.GetComponent<SourceText>().Value, tokens, problems);
+            HashSet<int> keywords = [];
+            XsFile parsed = Parser.ParseFile(file.GetComponent<Label>().Value, file.GetComponent<SourceText>().Value, tokens, problems, keywords);
+            foreach (int k in keywords)
+                words[k].AddTag<Word.Keyword>();
             int[] starts = [.. tokens.Select(token => token.Start)];
             foreach (Item item in parsed.Items)
                 file.AddChild(Make(item, words, starts));
@@ -107,7 +111,7 @@ internal sealed class ReadItems : QuerySystem<SourceText, Label>
 /// </summary>
 internal sealed class ResolveUses : QuerySystem<Lexeme>
 {
-    public ResolveUses() => Filter.AllTags(Tags.Get<Word.Name>()).WithoutAnyTags(Tags.Get<Word.Member>());
+    public ResolveUses() => Filter.AllTags(Tags.Get<Word.Name>()).WithoutAnyTags(Tags.Get<Word.Member, Word.Keyword>());
 
     protected override void OnUpdate()
     {
@@ -120,5 +124,48 @@ internal sealed class ResolveUses : QuerySystem<Lexeme>
             if (items.Count > 0)
                 word.AddComponent(new Means(items[0]));
         }
+    }
+}
+
+/// <summary>
+/// Paint: each word's <see cref="Role"/>. A keyword is one; a name is what it means (its <see cref="Means"/> target), and a
+/// declaration's own name is what it declares. Words neither read as keywords nor linked (locals, the library's names,
+/// Slang's own words) get none: the editor colours those itself.
+/// </summary>
+internal sealed class PaintWords : QuerySystem<Lexeme>
+{
+    public PaintWords() => Filter.AllTags(Tags.Get<Word.Name>());
+
+    protected override void OnUpdate()
+    {
+        foreach (Entity word in Analysis.Each(Query))
+        {
+            WordRole? role = word.Tags.Has<Word.Keyword>() ? WordRole.Keyword
+                : word.HasComponent<Means>() ? RoleOf(word.GetComponent<Means>().Target)
+                : word.GetIncomingLinks<Declares>() is { Count: > 0 } declared ? RoleOf(declared[0].Entity)
+                : null;
+            if (role is { } shown)
+                word.AddComponent(new Role(shown));
+        }
+    }
+
+    private static WordRole? RoleOf(Entity item) => item.Tags switch
+    {
+        var tags when tags.Has<Kind.System>() => WordRole.System,
+        var tags when tags.HasAny(Tags.Get<Kind.Component, Kind.Tag>()) => WordRole.Type,
+        var tags when tags.Has<Kind.Slang>() => IsStruct(item) ? WordRole.Type : WordRole.Function,
+        var tags when tags.Has<Kind.Use>() => null,
+        _ => WordRole.Value,
+    };
+
+    /// <summary>Whether a plain Slang item declares a type: its name follows <c>struct</c>, <c>enum</c> or <c>interface</c>.</summary>
+    private static bool IsStruct(Entity item)
+    {
+        if (!item.HasComponent<Declares>())
+            return false;
+        Entity name = item.GetComponent<Declares>().Name;
+        Entity[] words = Analysis.Words(item.Parent);
+        int at = Array.IndexOf(words, name);
+        return at > 0 && words[at - 1].GetComponent<Lexeme>().Token.Text is "struct" or "enum" or "interface" or "extension";
     }
 }

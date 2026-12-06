@@ -46,7 +46,7 @@ internal static class SystemParser
 
         int open = cursor.At;
         Span body = cursor.Block();
-        List<Statement> statements = Statements(cursor.Tokens, open + 1, cursor.At - 1, cursor.Label);
+        List<Statement> statements = Statements(cursor.Tokens, open + 1, cursor.At - 1, cursor.Label, cursor.Keywords);
         return new SystemItem(new Span(first.Start, cursor.Tokens[cursor.At - 1].End), first.Line, name, group, after, domain,
             reads, writes, body, statements, launch, repeat, when, launchedBy)
         {
@@ -193,8 +193,11 @@ internal static class SystemParser
         return columns;
     }
 
-    /// <summary>The XSlang statements between tokens <paramref name="from"/> and <paramref name="to"/>, found by their words.</summary>
-    public static List<Statement> Statements(IReadOnlyList<Token> tokens, int from, int to, string label)
+    /// <summary>
+    /// The XSlang statements between tokens <paramref name="from"/> and <paramref name="to"/>, found by their words;
+    /// those words' indices go into <paramref name="keywords"/>.
+    /// </summary>
+    public static List<Statement> Statements(IReadOnlyList<Token> tokens, int from, int to, string label, HashSet<int> keywords)
     {
         List<Statement> found = [];
         for (int k = from; k < to; k++)
@@ -225,9 +228,34 @@ internal static class SystemParser
                 _ => Until(tokens, k, to, ";") + 1,
             };
             found.Add(new Statement(statement, new Span(token.Start, tokens[Math.Min(end, to) - 1].End), token.Line));
+            Words(tokens, statement, k, Math.Min(end, to), keywords);
         }
 
         return found;
+    }
+
+    /// <summary>The statement's own words between <paramref name="k"/> and <paramref name="end"/>, at its depth.</summary>
+    private static void Words(IReadOnlyList<Token> tokens, StatementKind statement, int k, int end, HashSet<int> keywords)
+    {
+        string[] words = statement switch
+        {
+            StatementKind.Add => ["to"],
+            StatementKind.Remove => ["from"],
+            StatementKind.IsNone => ["none"],
+            StatementKind.Fragment => ["fragment"],
+            StatementKind.Raster => ["grid", "of", "corners", "as", "list", "strip"],
+            StatementKind.Merge => ["into", "with", "blend", "frame"],
+            _ => [],
+        };
+        keywords.Add(k);
+        int depth = 0;
+        for (int at = k + 1; at < end; at++)
+        {
+            Token token = tokens[at];
+            if (depth == 0 && token.IsWord && Array.IndexOf(words, token.Text) >= 0 && !(token.Text == "frame" && !tokens[at - 1].Is("into")))
+                keywords.Add(at);
+            depth += token.Is("(") || token.Is("[") ? 1 : token.Is(")") || token.Is("]") ? -1 : 0;
+        }
     }
 
     /// <summary>Whether the word <paramref name="word"/> comes after <paramref name="k"/> at depth 0, before the statement's <c>;</c>.</summary>

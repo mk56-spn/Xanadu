@@ -99,6 +99,34 @@ public static class Word
 
     /// <summary>A name right after a dot: a field or a method, never a name of its own.</summary>
     public struct Member : ITag;
+
+    /// <summary>One of XSlang's own words where the parser read it as one (<c>each</c>, <c>of</c>, <c>into frame</c>).</summary>
+    public struct Keyword : ITag;
+}
+
+/// <summary>What a word shows as, worked out by the Paint layer (<see cref="PaintWords"/>): for an editor's colours.</summary>
+public enum WordRole
+{
+    /// <summary>One of XSlang's own words.</summary>
+    Keyword,
+
+    /// <summary>A system: where it is declared, and named after <c>after</c>.</summary>
+    System,
+
+    /// <summary>A plain Slang function of the stack.</summary>
+    Function,
+
+    /// <summary>A type the stack declares: a struct, a component, a tag.</summary>
+    Type,
+
+    /// <summary>Something the stack declares that systems read and write: a list, image, resource, inbox, outbox, block, query, uniform or texture.</summary>
+    Value,
+}
+
+/// <summary>On a word: what it shows as.</summary>
+public struct Role(WordRole value) : IComponent
+{
+    public WordRole Value = value;
 }
 
 /// <summary>How bad a problem is.</summary>

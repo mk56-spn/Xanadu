@@ -11,6 +11,9 @@ internal sealed class Cursor(IReadOnlyList<Token> tokens, string label)
 
     public bool Done => At >= tokens.Count;
 
+    /// <summary>The tokens read as XSlang's own words (each <see cref="Accept"/>ed word, and the statements' words): its keywords where they stand.</summary>
+    public HashSet<int> Keywords { get; } = [];
+
     /// <summary>The token <paramref name="ahead"/> places on, or an empty one past the end.</summary>
     public Token Peek(int ahead = 0) => At + ahead < tokens.Count ? tokens[At + ahead] : default;
 
@@ -21,6 +24,8 @@ internal sealed class Cursor(IReadOnlyList<Token> tokens, string label)
     {
         if (Done || !tokens[At].Is(text))
             return false;
+        if (tokens[At].IsWord)
+            Keywords.Add(At);
         At++;
         return true;
     }
