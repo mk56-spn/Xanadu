@@ -24,14 +24,10 @@ internal abstract class Rule<TItem> : QuerySystem<Parsed> where TItem : Item
     protected static void Problem(Entity item, int line, string text) => Analysis.Report(item, text, line);
 
     /// <summary>The token right after the word that names <paramref name="item"/>; null when it names nothing or is last.</summary>
-    protected static Token? After(Entity item)
-    {
-        if (!item.HasComponent<Declares>())
-            return null;
-        Entity[] words = Analysis.Words(item.Parent);
-        int at = Array.IndexOf(words, item.GetComponent<Declares>().Name);
-        return at + 1 < words.Length ? words[at + 1].GetComponent<Lexeme>().Token : null;
-    }
+    protected static Token? After(Entity item) =>
+        item.HasComponent<Declares>() && Analysis.Beside(item.GetComponent<Declares>().Name, 1) is { IsNull: false } next
+            ? next.GetComponent<Lexeme>().Token
+            : null;
 
     /// <summary>The list, image, resource, inbox, outbox, block or query of that name; null when the stack has none.</summary>
     protected Declaration? Declared(string name)

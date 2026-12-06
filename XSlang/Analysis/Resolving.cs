@@ -1,0 +1,213 @@
+using Friflo.Engine.ECS;
+using Friflo.Engine.ECS.Systems;
+
+namespace XSlang;
+
+/// <summary>
+/// Resolve: every name word that isn't a field, a keyword or a declaration's own name, linked (<see cref="Means"/>) to
+/// what it names: the nearest declaration of that name in the scopes round it (a local only once it is declared), else the
+/// stack's top-level item of that name, its own file's first. Names nothing declares (the library's, Slang's) stay unlinked.
+/// </summary>
+internal sealed class ResolveUses : QuerySystem<Lexeme>
+{
+    public ResolveUses() => Filter.AllTags(Tags.Get<Word.Name>()).WithoutAnyTags(Tags.Get<Word.Member, Word.Keyword>());
+
+    protected override void OnUpdate()
+    {
+        var named = Query.Store.ComponentIndex<Named, string>();
+        foreach (Entity word in Analysis.Each(Query))
+        {
+            if (word.GetIncomingLinks<Declares>().Count > 0)
+                continue;
+            Token token = word.GetComponent<Lexeme>().Token;
+            if (Nearest(word, token, named[token.Text]) is { IsNull: false } meant)
+                word.AddComponent(new Means(meant));
+        }
+    }
+
+    private static Entity Nearest(Entity word, Token token, Entities candidates)
+    {
+        if (candidates.Count == 0)
+            return default;
+        // The scopes round the word, innermost first.
+        for (Entity scope = word.HasComponent<Inside>() ? word.GetComponent<Inside>().Scope : default; !scope.IsNull && scope.HasComponent<Reach>(); scope = scope.Parent)
+        {
+            foreach (Entity candidate in candidates)
+            {
+                if (candidate.Parent == scope && Declared(candidate, scope, token))
+                    return candidate;
+            }
+        }
+
+        Entity top = default;
+        foreach (Entity candidate in candidates)
+        {
+            if (!candidate.HasComponent<Parsed>())
+                continue;
+            if (candidate.Parent == word.Parent)
+                return candidate;
+            top = top.IsNull ? candidate : top;
+        }
+
+        return top;
+    }
+
+    /// <summary>Whether a declaration in <paramref name="scope"/> is there for a use at <paramref name="token"/>: a local only after it is declared.</summary>
+    private static bool Declared(Entity candidate, Entity scope, Token token) =>
+        !candidate.Tags.Has<Kind.Local>() || scope.Tags.Has<Scope.Struct>()
+        || candidate.GetComponent<Declares>().Name.GetComponent<Lexeme>().Token.Start <= token.Start;
+}
+
+/// <summary>
+/// Resolve: every field or method after a dot linked to its declaration in the struct its receiver is: <c>s.light</c>, with
+/// <c>s</c> a <c>State</c>, means <c>State</c>'s <c>light</c>. A receiver whose type isn't known (a call's result, the host's
+/// <c>state</c>) means the stack's member of that name, when one of its structs has one; a known type that isn't one of
+/// the stack's (<c>p.x</c> on a <c>float2</c>) means nothing.
+/// </summary>
+internal sealed class ResolveMembers : QuerySystem<Lexeme>
+{
+    public ResolveMembers() => Filter.AllTags(Tags.Get<Word.Member>());
+
+    protected override void OnUpdate()
+    {
+        var named = Query.Store.ComponentIndex<Named, string>();
+        // In order, so a.b.c finds b before c needs it.
+        foreach (Entity word in Analysis.Each(Query).OrderBy(word => word.Id))
+        {
+            string name = word.GetComponent<Lexeme>().Token.Text;
+            Entities candidates = named[name];
+            if (candidates.Count == 0)
+                continue;
+            Entity meant = TypeOf(Receiver(word)) is { } type
+                ? Member(Struct(named[type]), name)
+                : candidates.FirstOrDefault(candidate => candidate.Parent.Tags.Has<Scope.Struct>());
+            if (!meant.IsNull)
+                word.AddComponent(new Means(meant));
+        }
+    }
+
+    /// <summary>The word whose value is before the dot: <c>s</c> in <c>s.light</c> and in <c>s.lights[k].on</c>; null for a call's result.</summary>
+    private static Entity Receiver(Entity member)
+    {
+        Entity before = Analysis.Beside(member, -2);
+        if (before.IsNull || !Analysis.Beside(member, -1).GetComponent<Lexeme>().Token.Is("."))
+            return default;
+        int depth = 0;
+        while (!before.IsNull && before.GetComponent<Lexeme>().Token is { } token && (depth > 0 || token.Is("]")))
+        {
+            depth += token.Is("]") ? 1 : token.Is("[") ? -1 : 0;
+            before = Analysis.Beside(before, -1);
+        }
+
+        return !before.IsNull && before.HasComponent<Means>() ? before : default;
+    }
+
+    /// <summary>The type of what a receiver names, as written; null when it isn't known.</summary>
+    private static string? TypeOf(Entity receiver)
+    {
+        if (receiver.IsNull)
+            return null;
+        Entity meant = receiver.GetComponent<Means>().Target;
+        return meant.HasComponent<TypeName>() ? meant.GetComponent<TypeName>().Value
+            : meant.HasComponent<Parsed>() ? meant.GetComponent<Parsed>().Item switch
+            {
+                Declaration declared => declared.Type,
+                UniformItem uniform => uniform.Type,
+                _ => null,
+            }
+            : null;
+    }
+
+    /// <summary>The body of the stack's struct or component of that name; null when the stack has none.</summary>
+    private static Entity Struct(Entities named)
+    {
+        foreach (Entity item in named)
+        {
+            if (!item.HasComponent<Parsed>())
+                continue;
+            foreach (Entity child in item.ChildEntities)
+            {
+                if (child.Tags.Has<Scope.Struct>())
+                    return child;
+            }
+        }
+
+        return default;
+    }
+
+    private static Entity Member(Entity body, string name)
+    {
+        if (body.IsNull)
+            return default;
+        foreach (Entity child in body.ChildEntities)
+        {
+            if (child.HasComponent<Named>() && child.GetComponent<Named>().Value == name)
+                return child;
+        }
+
+        return default;
+    }
+}
+
+/// <summary>
+/// Resolve: how each use of a declaration uses it. Set (<c>x = 2</c>, <c>s.p[k] = v</c>) is <see cref="Word.Given"/>;
+/// changed (<c>x += 1</c>, <c>++x</c>, <c>x.paint(…)</c>, which may change it) is <see cref="Word.Changed"/>; anything
+/// else reads it.
+/// </summary>
+internal sealed class ReadAccess : QuerySystem<Lexeme, Means>
+{
+    private static readonly string[] Changes = ["++", "--", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^="];
+
+    protected override void OnUpdate()
+    {
+        foreach (Entity word in Analysis.Each(Query))
+        {
+            if (Use(word) is { } tag)
+                word.AddTags(tag);
+        }
+    }
+
+    private static Tags? Use(Entity word)
+    {
+        if (Text(Analysis.Beside(word, -1)) is "++" or "--")
+            return Tags.Get<Word.Changed>();
+        Entity next = Analysis.Beside(word, 1);
+        while (true)
+        {
+            if (Text(next) == "[")
+                next = Past(next);
+            else if (Text(next) == "." && Text(Analysis.Beside(next, 1)) is { } member && member != "")
+            {
+                next = Analysis.Beside(next, 2);
+                if (Text(next) == "(")
+                    return Tags.Get<Word.Changed>();
+            }
+            else
+                break;
+        }
+
+        return Text(next) switch
+        {
+            "=" => Tags.Get<Word.Given>(),
+            "<<" or ">>" when Text(Analysis.Beside(next, 1)) == "=" => Tags.Get<Word.Changed>(),
+            { } said when Array.IndexOf(Changes, said) >= 0 => Tags.Get<Word.Changed>(),
+            _ => null,
+        };
+    }
+
+    /// <summary>The word past the <c>]</c> closing the <c>[</c> at <paramref name="open"/>.</summary>
+    private static Entity Past(Entity open)
+    {
+        int depth = 0;
+        for (Entity at = open; !at.IsNull; at = Analysis.Beside(at, 1))
+        {
+            depth += Text(at) == "[" ? 1 : Text(at) == "]" ? -1 : 0;
+            if (depth == 0)
+                return Analysis.Beside(at, 1);
+        }
+
+        return default;
+    }
+
+    private static string? Text(Entity word) => word.IsNull ? null : word.GetComponent<Lexeme>().Token.Text;
+}

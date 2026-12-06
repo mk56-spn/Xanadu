@@ -17,10 +17,11 @@ public struct SourceText(string value) : IComponent
     public string Value = value;
 }
 
-/// <summary>A word: one token of a file, with its text and place.</summary>
-public struct Lexeme(Token token) : IComponent
+/// <summary>A word: one token of a file, with its text and place, and which of the file's words it is (they are its first children).</summary>
+public struct Lexeme(Token token, int index) : IComponent
 {
     public Token Token = token;
+    public int Index = index;
 }
 
 /// <summary>An item: what the parser read at a file's top level (a declaration, a system, a use, plain Slang).</summary>
@@ -89,6 +90,78 @@ public static class Kind
 
     /// <summary>Plain Slang: a function, a struct, a constant, an import.</summary>
     public struct Slang : ITag;
+
+    // Declared inside a body or a struct (Bodies layer): each an entity under its scope.
+
+    /// <summary>A local: <c>float x = 1;</c>, <c>let x = …</c>, a for's index.</summary>
+    public struct Local : ITag;
+
+    /// <summary>A function's parameter.</summary>
+    public struct Parameter : ITag;
+
+    /// <summary>A field of a struct or component.</summary>
+    public struct Field : ITag;
+
+    /// <summary>A function declared in a body or a struct (a method).</summary>
+    public struct Function : ITag;
+
+    /// <summary>What a system's domain or launch names: <c>px</c> in <c>each pixel px in shown</c>, a fragment's input.</summary>
+    public struct Domain : ITag;
+}
+
+/// <summary>What a scope is: the run of text whose declarations it holds.</summary>
+public static class Scope
+{
+    /// <summary>A function: from its parameters' <c>(</c> to its body's <c>}</c>.</summary>
+    [TagName("Scope.Function")]
+    public struct Function : ITag;
+
+    /// <summary>A struct's or a component's body: its fields and methods.</summary>
+    [TagName("Scope.Struct")]
+    public struct Struct : ITag;
+
+    /// <summary>A system, header and body.</summary>
+    [TagName("Scope.System")]
+    public struct System : ITag;
+
+    /// <summary>Any other block, or a loop from its header's <c>(</c>.</summary>
+    [TagName("Scope.Block")]
+    public struct Block : ITag;
+}
+
+/// <summary>On a scope: the offsets it covers, and where its body's <c>{</c> is (its start when it has no header).</summary>
+public struct Reach(int start, int open, int end) : IComponent
+{
+    public int Start = start;
+    public int Open = open;
+    public int End = end;
+}
+
+/// <summary>On a name word: the innermost scope it is written in. Words at a file's top level have none.</summary>
+public struct Inside(Entity scope) : ILinkComponent
+{
+    public Entity Scope = scope;
+
+    public readonly Entity GetIndexedValue() => Scope;
+}
+
+/// <summary>On a local, parameter or field: its type as written, without array sizes (<c>float2</c>, <c>State</c>).</summary>
+public struct TypeName(string value) : IComponent
+{
+    public string Value = value;
+}
+
+/// <summary>Why a declaration does nothing, for an editor to fade it (the Fade rules).</summary>
+public static class Fade
+{
+    /// <summary>Nothing names it after its declaration.</summary>
+    public struct NeverUsed : ITag;
+
+    /// <summary>A field read but never given a value, so always 0.</summary>
+    public struct NeverGiven : ITag;
+
+    /// <summary>A local or field given values nothing reads.</summary>
+    public struct NeverRead : ITag;
 }
 
 /// <summary>What a word is.</summary>
@@ -102,6 +175,12 @@ public static class Word
 
     /// <summary>One of XSlang's own words where the parser read it as one (<c>each</c>, <c>of</c>, <c>into frame</c>).</summary>
     public struct Keyword : ITag;
+
+    /// <summary>A use that sets what it names and doesn't read it: <c>x = 2</c>.</summary>
+    public struct Given : ITag;
+
+    /// <summary>A use that reads and changes what it names: <c>x += 1</c>, <c>x++</c>, <c>x.paint(…)</c>.</summary>
+    public struct Changed : ITag;
 }
 
 /// <summary>What a word shows as, worked out by the Paint layer (<see cref="PaintWords"/>): for an editor's colours.</summary>

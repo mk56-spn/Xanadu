@@ -21,7 +21,8 @@ public sealed class Analysis
         {
             new SystemGroup("Lex") { new SplitWords() },
             new SystemGroup("Parse") { new ReadItems() },
-            new SystemGroup("Resolve") { new ResolveUses() },
+            new SystemGroup("Bodies") { new ReadScopes(), new ReadLocals() },
+            new SystemGroup("Resolve") { new ResolveUses(), new ResolveMembers(), new ReadAccess() },
             new SystemGroup("Lint")
             {
                 // What attributes say
@@ -57,6 +58,12 @@ public sealed class Analysis
                 // What a body holds
                 new MergeInAFragment(),
             },
+            new SystemGroup("Fade")
+            {
+                new NeverUsed(),
+                new NeverRead(),
+                new NeverGiven(),
+            },
             new SystemGroup("Paint") { new PaintWords() },
         };
         root.Update(default);
@@ -88,6 +95,14 @@ public sealed class Analysis
 
     /// <summary>A file's word entities, in order.</summary>
     public static Entity[] Words(Entity file) => [.. file.ChildEntities.Where(child => child.HasComponent<Lexeme>())];
+
+    /// <summary>The word <paramref name="by"/> places from <paramref name="word"/> in its file; null (<c>IsNull</c>) past either end.</summary>
+    internal static Entity Beside(Entity word, int by)
+    {
+        int at = word.GetComponent<Lexeme>().Index + by;
+        ChildEntities words = word.Parent.ChildEntities;
+        return at >= 0 && at < words.Count && words[at] is var beside && beside.HasComponent<Lexeme>() ? beside : default;
+    }
 
     /// <summary>A file's item entities, in order.</summary>
     internal static Entity[] Items(Entity file) => [.. file.ChildEntities.Where(child => child.HasComponent<Parsed>())];

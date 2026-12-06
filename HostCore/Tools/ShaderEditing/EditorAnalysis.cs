@@ -14,7 +14,8 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 internal sealed class EditorAnalysis
 {
     private sealed record Reading(
-        List<Faded> Faded, SlangDeclared Declared, List<LoopIndex> Loops, Dictionary<string, Vector4> Colours, WordRoles Roles);
+        List<Faded> Faded, SlangDeclared Declared, List<LoopIndex> Loops, Dictionary<string, Vector4> Colours, WordRoles Roles,
+        XSlang.Names? Names = null, (TextBuffer Buffer, int Version)? Of = null);
 
     private Reading _reading = Nothing;
 
@@ -33,6 +34,9 @@ internal sealed class EditorAnalysis
 
     /// <summary>For XSlang: what each word is, from the analysis (Docs/xslang/analysis.md).</summary>
     public WordRoles Roles => _reading.Roles;
+
+    /// <summary>The analysis of the text as it is now (the shown text first, then the stack's others); null while a newer reading is due.</summary>
+    public XSlang.Names? NamesFor(TextBuffer buffer) => Landed >= 0 && _reading.Of == (buffer, buffer.Version) ? _reading.Names : null;
 
     /// <summary>How many readings have landed: asking takes in a finished one.</summary>
     public int Landed
@@ -56,11 +60,16 @@ internal sealed class EditorAnalysis
         if (_next is not null || _asked == (buffer, buffer.Version))
             return;
         _asked = (buffer, buffer.Version);
+        var of = _asked;
         string[] lines = [.. buffer.Lines];
         string[] others = [.. elsewhere?.Invoke() ?? []];
-        _next = Task.Run(() => new Reading(
-            SlangUnused.Find(lines, others), SlangDeclared.Find(lines, others), SlangLoops.Find(lines), SlangColours.Declared(lines),
-            xslang ? WordRoles.Of(lines, others) : WordRoles.None));
+        _next = Task.Run(() =>
+        {
+            // One analysis of the text with the stack's others answers the fading, the globals and the roles.
+            var names = XSlang.Names.Of([string.Join('\n', lines), .. others]);
+            return new Reading(SlangUnused.Find(names), SlangDeclared.Find(names), SlangLoops.Find(lines), SlangColours.Declared(lines),
+                xslang ? WordRoles.Of(names) : WordRoles.None, names, of);
+        });
     }
 
     /// <summary>Drops what was read, after another text was put in the editor.</summary>

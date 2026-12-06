@@ -1,7 +1,8 @@
 # XSlang analysis on the ECS
 
 > Plan, 2026-12-06. Replaces the editor's regex analysis (164 patterns over 54 files: colours, faded names, rename,
-> usages, go-to, completions) and XSlang's own `Checks` with one front end whose results are entities. Not started.
+> usages, go-to, completions) and XSlang's own `Checks` with one front end whose results are entities. Steps 1–4
+> done (§6).
 
 ## 1. The idea in one picture
 
@@ -126,7 +127,19 @@ struct NeverUsed : IEachEntity<Word>  (filter: any item tag, without Entry)
 - [x] Step 3 (2026-12-06): the parser takes whatever attributes are written (`Item.Said`) and reads a size or a value
       where one may stand; which attributes go where, and which go together, are nine lint rules
       (`Analysis/Rules/Attributes.cs`). Parse only refuses what it can't read.
-- [ ] Steps 4–5 as above.
+- [x] Step 4 (2026-12-06): bodies. A Bodies layer reads scopes (`ReadScopes`: a system, a function from its
+      parameters, a struct's body, a loop from its header, any block; each an entity in the tree, a top-level one under
+      its item) and what they declare (`ReadLocals`: parameters, locals, `let`, fields, methods, a domain's names),
+      each a `Named` entity under its scope. Resolve is scope-aware (`ResolveUses`: the nearest scope's declaration, a
+      local only once declared, else the stack's item), resolves members by their receiver's type (`ResolveMembers`),
+      and tags how each use uses its target (`ReadAccess`: `Word.Given`, `Word.Changed`). A Fade layer tags what does
+      nothing (`NeverUsed`, `NeverRead`, `NeverGiven`). `Names` reads all of it for the editor; fading
+      (`SlangUnused`), rename and go-to (`SlangRename`), usages (`SlangUsages`) and the globals' and fields' colours
+      (`SlangDeclared`) are thin readers of it now, their regex gone. The editor makes one analysis per text version,
+      off the frame, and the caret's usages read that one. Plain Slang constants now carry their name (`Parser.Variable`).
+      Left on the old text reading: `SlangNames`, behind the refactors (inline variable, extract function, the measure
+      fix, signatures, call hierarchy), and with it `XsWords.BeforeAName`.
+- [ ] Step 5: completions.
 
 ## 7. Decisions and open points
 

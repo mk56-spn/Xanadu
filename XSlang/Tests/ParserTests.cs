@@ -38,7 +38,7 @@ public sealed class ParserTests
             float4 shade(ItemInput i) { return 1; }
             """);
         Assert.That(file.Items, Has.All.TypeOf<SlangItem>());
-        Assert.That(file.Items.Cast<SlangItem>().Select(item => item.Name), Is.EqualTo(new[] { null, null, "padAt", "Drawn", "shade" }));
+        Assert.That(file.Items.Cast<SlangItem>().Select(item => item.Name), Is.EqualTo(new[] { null, "AT", "padAt", "Drawn", "shade" }));
     }
 
     [Test]

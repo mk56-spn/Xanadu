@@ -59,7 +59,8 @@ public static partial class SlangRefactors
     {
         var text = new SlangNames(lines);
         string code = text.Code;
-        if ((SlangRename.Find(text, line, column) ?? (column > 0 ? SlangRename.Find(text, line, column - 1) : null)) is not { } found)
+        var names = XSlang.Names.Of([string.Join('\n', lines)]);
+        if ((SlangRename.Find(names, line, column) ?? (column > 0 ? SlangRename.Find(names, line, column - 1) : null)) is not { } found)
             return null;
         var places = found.Places.Select(p => text.Offset(p.Line, p.Column)).Order().ToList();
         int declared = places.FirstOrDefault(p => text.Declarations(found.Name).Contains(p), -1);

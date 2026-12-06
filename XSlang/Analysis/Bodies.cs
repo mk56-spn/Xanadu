@@ -1,0 +1,282 @@
+using Friflo.Engine.ECS;
+using Friflo.Engine.ECS.Systems;
+
+namespace XSlang;
+
+/// <summary>
+/// Bodies: each file's scopes, as entities in the tree (a system, a function from its parameters, a struct's body, a
+/// loop from its header, any other block), each under the scope it is written in (one at the top under its item); every
+/// name word linked to the
+/// innermost scope round it (<see cref="Inside"/>). Words at a file's top level are inside none.
+/// </summary>
+internal sealed class ReadScopes : QuerySystem<SourceText, Label>
+{
+    private static readonly string[] Statements = ["for", "while", "if", "switch"];
+    private static readonly string[] Types = ["struct", "component", "extension", "interface", "enum"];
+
+    protected override void OnUpdate()
+    {
+        foreach (Entity file in Analysis.Each(Query))
+        {
+            Entity[] words = Analysis.Words(file);
+            Token[] tokens = [.. words.Select(word => word.GetComponent<Lexeme>().Token)];
+            List<(Reach Reach, Tags Kind)> found = [];
+            foreach (Entity item in Analysis.Items(file))
+            {
+                if (item.GetComponent<Parsed>().Item is SystemItem system)
+                    found.Add((new Reach(system.At.Start, system.Body.Start - 1, system.At.End), Tags.Get<Scope.System>()));
+            }
+
+            var open = new Stack<int>();
+            for (int k = 0; k < tokens.Length; k++)
+            {
+                if (tokens[k].Is("{"))
+                    open.Push(k);
+                else if (tokens[k].Is("}") && open.Count > 0)
+                    found.Add(Block(tokens, open.Pop(), k));
+                else if (tokens[k].Is("for") && Header(tokens, k + 1) is var (from, to) && !(to + 1 < tokens.Length && tokens[to + 1].Is("{")))
+                    found.Add((new Reach(tokens[from].Start, tokens[to].End, tokens[Statement(tokens, to + 1)].End), Tags.Get<Scope.Block>()));
+            }
+
+            Nest(file, words, found);
+        }
+    }
+
+    /// <summary>A block from <paramref name="open"/> to <paramref name="close"/>: a function's or a loop's from its header, a struct's body, or a plain block.</summary>
+    private static (Reach, Tags) Block(Token[] tokens, int open, int close)
+    {
+        int before = open - 1;
+        // Past a return's semantic: float4 main() : SV_Target {
+        if (before >= 2 && tokens[before].IsWord && tokens[before - 1].Is(":") && tokens[before - 2].Is(")"))
+            before -= 2;
+        if (before >= 0 && tokens[before].Is(")") && Opening(tokens, before) is { } paren && paren > 0 && tokens[paren - 1].IsWord)
+        {
+            Tags kind = Array.IndexOf(Statements, tokens[paren - 1].Text) >= 0 ? Tags.Get<Scope.Block>() : Tags.Get<Scope.Function>();
+            return (new Reach(tokens[paren].Start, tokens[open].Start, tokens[close].End), kind);
+        }
+
+        for (int k = open - 1; k >= 0 && !tokens[k].Is(";") && !tokens[k].Is("{") && !tokens[k].Is("}"); k--)
+        {
+            if (tokens[k].IsWord && Array.IndexOf(Types, tokens[k].Text) >= 0)
+                return (new Reach(tokens[open].Start, tokens[open].Start, tokens[close].End), Tags.Get<Scope.Struct>());
+        }
+
+        return (new Reach(tokens[open].Start, tokens[open].Start, tokens[close].End), Tags.Get<Scope.Block>());
+    }
+
+    /// <summary>The <c>(</c> that the <c>)</c> at <paramref name="close"/> closes; null when none does.</summary>
+    private static int? Opening(Token[] tokens, int close)
+    {
+        int depth = 0;
+        for (int k = close; k >= 0; k--)
+        {
+            depth += tokens[k].Is(")") ? 1 : tokens[k].Is("(") ? -1 : 0;
+            if (depth == 0)
+                return k;
+        }
+
+        return null;
+    }
+
+    /// <summary>A header in brackets starting at <paramref name="from"/>: its <c>(</c> and its <c>)</c>; null when none starts there or it never closes.</summary>
+    private static (int From, int To)? Header(Token[] tokens, int from)
+    {
+        if (from >= tokens.Length || !tokens[from].Is("("))
+            return null;
+        int depth = 0;
+        for (int k = from; k < tokens.Length; k++)
+        {
+            depth += tokens[k].Is("(") ? 1 : tokens[k].Is(")") ? -1 : 0;
+            if (depth == 0)
+                return (from, k);
+        }
+
+        return null;
+    }
+
+    /// <summary>The <c>;</c> ending the one statement from <paramref name="from"/> (a loop's body without braces).</summary>
+    private static int Statement(Token[] tokens, int from)
+    {
+        int depth = 0;
+        for (int k = from; k < tokens.Length; k++)
+        {
+            depth += tokens[k].Is("(") || tokens[k].Is("{") ? 1 : tokens[k].Is(")") || tokens[k].Is("}") ? -1 : 0;
+            if (depth == 0 && (tokens[k].Is(";") || tokens[k].Is("}")))
+                return k;
+        }
+
+        return tokens.Length - 1;
+    }
+
+    /// <summary>The scopes as entities, each under the innermost one round it (or the file); each name word linked to its innermost.</summary>
+    private void Nest(Entity file, Entity[] words, List<(Reach Reach, Tags Kind)> found)
+    {
+        var open = new Stack<(Entity Scope, int End)>();
+        int w = 0;
+        foreach (var (reach, kind) in found.OrderBy(scope => scope.Reach.Start).ThenByDescending(scope => scope.Reach.End))
+        {
+            w = Link(words, w, reach.Start, open);
+            Entity scope = Query.Store.CreateEntity(reach);
+            scope.AddTags(kind);
+            (open.Count > 0 ? open.Peek().Scope : ItemAt(file, reach.Start)).AddChild(scope);
+            open.Push((scope, reach.End));
+        }
+
+        Link(words, w, int.MaxValue, open);
+    }
+
+    /// <summary>The item of the file round an offset; the file itself when none is.</summary>
+    private static Entity ItemAt(Entity file, int offset) =>
+        Analysis.Items(file).FirstOrDefault(item => item.GetComponent<Parsed>().Item.At is var at && at.Start <= offset && offset < at.End) is { IsNull: false } item
+            ? item
+            : file;
+
+    /// <summary>Links the name words from <paramref name="w"/> that start before <paramref name="until"/> to the scope round them.</summary>
+    private static int Link(Entity[] words, int w, int until, Stack<(Entity Scope, int End)> open)
+    {
+        for (; w < words.Length; w++)
+        {
+            int start = words[w].GetComponent<Lexeme>().Token.Start;
+            if (start >= until)
+                break;
+            while (open.Count > 0 && open.Peek().End <= start)
+                open.Pop();
+            if (open.Count > 0 && words[w].Tags.Has<Word.Name>())
+                words[w].AddComponent(new Inside(open.Peek().Scope));
+        }
+
+        while (open.Count > 0 && open.Peek().End <= until && until != int.MaxValue)
+            open.Pop();
+        return w;
+    }
+}
+
+/// <summary>
+/// Bodies: what each scope declares, an entity under it, its name indexed (<see cref="Named"/>) and linked to the word that
+/// declares it: a function's parameters, a body's locals (<c>float x</c>, <c>let x</c>, a for's index), a struct's fields
+/// and methods, a function written in a body, and what a system's domain names (<c>px</c>, <c>e</c>, a fragment's input).
+/// A name given its value where it is declared is a <see cref="Word.Given"/> use.
+/// </summary>
+internal sealed class ReadLocals : QuerySystem<SourceText, Label>
+{
+    /// <summary>Words that stand before a name without being its type: <c>return x;</c>.</summary>
+    private static readonly HashSet<string> NotTypes =
+    [
+        "return", "if", "else", "for", "while", "case", "break", "continue", "discard", "import", "module", "in", "out", "inout",
+        "uniform", "static", "const", "public", "private", "internal", "typedef", "using", "new", "do", "switch", "default",
+        "let", "var", "struct", "enum", "interface", "extension", "namespace", "typealias", "throw", "goto",
+        "groupshared", "precise", "nointerpolation", "override", "mutating", "inline", "export", "extern", "row_major", "column_major",
+    ];
+
+    private static readonly string[] Ends = ["=", ";", ",", ")", "(", "[", ":"];
+
+    protected override void OnUpdate()
+    {
+        foreach (Entity file in Analysis.Each(Query))
+        {
+            Entity[] words = Analysis.Words(file);
+            Token[] tokens = [.. words.Select(word => word.GetComponent<Lexeme>().Token)];
+            for (int k = 0; k < tokens.Length; k++)
+            {
+                if (Declared(words, tokens, k) is not var (name, type))
+                    continue;
+                if (!words[name].HasComponent<Inside>())
+                    continue;
+                Entity scope = words[name].GetComponent<Inside>().Scope;
+                Declare(scope, words[name], KindOf(scope, tokens, name), type);
+                if (name + 1 < tokens.Length && tokens[name + 1].Is("="))
+                    words[name].AddTag<Word.Given>();
+            }
+
+            foreach (Entity item in Analysis.Items(file))
+            {
+                if (item.GetComponent<Parsed>().Item is SystemItem system)
+                    DeclareDomain(system, words, tokens);
+            }
+        }
+    }
+
+    /// <summary>The name and type word of a declaration whose type starts at <paramref name="k"/>: <c>T name</c>, <c>T&lt;…&gt;[n] name</c> before one of <see cref="Ends"/>, or <c>let name</c>.</summary>
+    private static (int Name, string? Type)? Declared(Entity[] words, Token[] tokens, int k)
+    {
+        if (!tokens[k].IsWord || words[k].Tags.HasAny(Tags.Get<Word.Member, Word.Keyword>()))
+            return null;
+        if (tokens[k].Is("let") || tokens[k].Is("var"))
+            return k + 1 < tokens.Length && tokens[k + 1].IsWord ? (k + 1, null) : null;
+        if (NotTypes.Contains(tokens[k].Text) || (k > 0 && (tokens[k - 1].IsWord && !words[k - 1].Tags.Has<Word.Keyword>() && !NotTypes.Contains(tokens[k - 1].Text))))
+            return null;
+        int j = k + 1;
+        if (j < tokens.Length && tokens[j].Is("<"))
+            j = Past(tokens, j, "<", ">");
+        while (j < tokens.Length && tokens[j].Is("["))
+            j = Past(tokens, j, "[", "]");
+        if (j + 1 >= tokens.Length || !tokens[j].IsWord || NotTypes.Contains(tokens[j].Text) || words[j].Tags.Has<Word.Keyword>())
+            return null;
+        bool fragment = k > 0 && tokens[k - 1].Is("fragment") && tokens[j + 1].Is("{");
+        return fragment || Ends.Any(tokens[j + 1].Is) ? (j, tokens[k].Text) : null;
+    }
+
+    /// <summary>Past the bracket closing the one at <paramref name="at"/>; the end when it never closes, or a <c>; { }</c> comes first.</summary>
+    private static int Past(Token[] tokens, int at, string open, string close)
+    {
+        int depth = 0;
+        for (int k = at; k < tokens.Length; k++)
+        {
+            if (tokens[k].Is(";") || tokens[k].Is("{") || tokens[k].Is("}"))
+                return tokens.Length;
+            depth += tokens[k].Is(open) ? 1 : tokens[k].Is(close) ? -1 : 0;
+            if (depth == 0)
+                return k + 1;
+        }
+
+        return tokens.Length;
+    }
+
+    private static Tags KindOf(Entity scope, Token[] tokens, int name)
+    {
+        bool call = name + 1 < tokens.Length && tokens[name + 1].Is("(");
+        Reach reach = scope.GetComponent<Reach>();
+        return call ? Tags.Get<Kind.Function>()
+            : scope.Tags.Has<Scope.Struct>() ? Tags.Get<Kind.Field>()
+            : scope.Tags.Has<Scope.System>() ? Tags.Get<Kind.Domain>()
+            : scope.Tags.Has<Scope.Function>() && tokens[name].Start < reach.Open ? Tags.Get<Kind.Parameter>()
+            : name >= 2 && tokens[name - 2].Is("fragment") ? Tags.Get<Kind.Domain>()
+            : Tags.Get<Kind.Local>();
+    }
+
+    private void Declare(Entity scope, Entity word, Tags kind, string? type)
+    {
+        Entity declared = Query.Store.CreateEntity(new Named(word.GetComponent<Lexeme>().Token.Text), new Declares(word));
+        declared.AddTags(kind);
+        if (type is not null)
+            declared.AddComponent(new TypeName(type));
+        scope.AddChild(declared);
+    }
+
+    /// <summary>What a system's header names for its body: its domain's index, pixel, entity, row or part, its launch's cell or row, its repeat's round.</summary>
+    private void DeclareDomain(SystemItem system, Entity[] words, Token[] tokens)
+    {
+        string?[] names =
+        [
+            system.Domain switch
+            {
+                IndexDomain index => index.Index,
+                HostCopiesDomain copies => copies.Index,
+                EntityDomain entity => entity.Entity,
+                RowDomain row => row.Row,
+                PixelDomain pixel => pixel.Pixel,
+                MeshletDomain meshlet => meshlet.Part,
+                _ => null,
+            },
+            system.Launch switch { Launch grid => grid.Cell, RowLaunch row => row.Row, _ => null },
+            system.Repeat?.Round,
+        ];
+        int open = system.Body.Start - 1;
+        foreach (string? name in names)
+        {
+            int k = Array.FindIndex(tokens, token => token.Start >= system.At.Start && token.Start < open && token.IsWord && token.Text == name);
+            if (name is not null && k >= 0 && words[k].HasComponent<Inside>() && words[k].GetIncomingLinks<Declares>().Count == 0)
+                Declare(words[k].GetComponent<Inside>().Scope, words[k], Tags.Get<Kind.Domain>(), null);
+        }
+    }
+}

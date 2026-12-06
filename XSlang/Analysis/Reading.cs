@@ -15,8 +15,8 @@ internal sealed class SplitWords : QuerySystem<SourceText, Label>
             for (int k = 0; k < tokens.Count; k++)
             {
                 Entity word = tokens[k].IsWord
-                    ? Query.Store.CreateEntity(new Lexeme(tokens[k]), Tags.Get<Word.Name>())
-                    : Query.Store.CreateEntity(new Lexeme(tokens[k]));
+                    ? Query.Store.CreateEntity(new Lexeme(tokens[k], k), Tags.Get<Word.Name>())
+                    : Query.Store.CreateEntity(new Lexeme(tokens[k], k));
                 if (tokens[k].IsWord && k > 0 && tokens[k - 1].Is("."))
                     word.AddTag<Word.Member>();
                 file.AddChild(word);
@@ -106,28 +106,6 @@ internal sealed class ReadItems : QuerySystem<SourceText, Label>
 }
 
 /// <summary>
-/// Resolve: every name word that isn't a field and isn't a declaration's own name, linked (<see cref="Means"/>) to the
-/// item of that name. Names nothing declares at the top level (locals, the library's) stay unlinked for now.
-/// </summary>
-internal sealed class ResolveUses : QuerySystem<Lexeme>
-{
-    public ResolveUses() => Filter.AllTags(Tags.Get<Word.Name>()).WithoutAnyTags(Tags.Get<Word.Member, Word.Keyword>());
-
-    protected override void OnUpdate()
-    {
-        var named = Query.Store.ComponentIndex<Named, string>();
-        foreach (Entity word in Analysis.Each(Query))
-        {
-            if (word.GetIncomingLinks<Declares>().Count > 0)
-                continue;
-            Entities items = named[word.GetComponent<Lexeme>().Token.Text];
-            if (items.Count > 0)
-                word.AddComponent(new Means(items[0]));
-        }
-    }
-}
-
-/// <summary>
 /// Paint: each word's <see cref="Role"/>. A keyword is one; a name is what it means (its <see cref="Means"/> target), and a
 /// declaration's own name is what it declares. Words neither read as keywords nor linked (locals, the library's names,
 /// Slang's own words) get none: the editor colours those itself.
@@ -153,19 +131,19 @@ internal sealed class PaintWords : QuerySystem<Lexeme>
     {
         var tags when tags.Has<Kind.System>() => WordRole.System,
         var tags when tags.HasAny(Tags.Get<Kind.Component, Kind.Tag>()) => WordRole.Type,
-        var tags when tags.Has<Kind.Slang>() => IsStruct(item) ? WordRole.Type : WordRole.Function,
-        var tags when tags.Has<Kind.Use>() => null,
+        var tags when tags.Has<Kind.Slang>() => IsStruct(item) ? WordRole.Type : IsCalled(item) ? WordRole.Function : WordRole.Value,
+        var tags when tags.Has<Kind.Function>() => WordRole.Function,
+        var tags when tags.HasAny(Tags.Get<Kind.Use, Kind.Local, Kind.Parameter, Kind.Field>() ) || tags.Has<Kind.Domain>() => null,
         _ => WordRole.Value,
     };
 
+    /// <summary>Whether a plain Slang item is a function: its name is followed by <c>(</c>.</summary>
+    private static bool IsCalled(Entity item) =>
+        item.HasComponent<Declares>() && Analysis.Beside(item.GetComponent<Declares>().Name, 1) is { IsNull: false } next
+        && next.GetComponent<Lexeme>().Token.Is("(");
+
     /// <summary>Whether a plain Slang item declares a type: its name follows <c>struct</c>, <c>enum</c> or <c>interface</c>.</summary>
-    private static bool IsStruct(Entity item)
-    {
-        if (!item.HasComponent<Declares>())
-            return false;
-        Entity name = item.GetComponent<Declares>().Name;
-        Entity[] words = Analysis.Words(item.Parent);
-        int at = Array.IndexOf(words, name);
-        return at > 0 && words[at - 1].GetComponent<Lexeme>().Token.Text is "struct" or "enum" or "interface" or "extension";
-    }
+    private static bool IsStruct(Entity item) =>
+        item.HasComponent<Declares>() && Analysis.Beside(item.GetComponent<Declares>().Name, -1) is { IsNull: false } before
+        && before.GetComponent<Lexeme>().Token.Text is "struct" or "enum" or "interface" or "extension";
 }

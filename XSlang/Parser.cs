@@ -348,6 +348,22 @@ public static class Parser
                 throw cursor.Error(token, "this '}' closes nothing");
         }
 
-        return new SlangItem(Through(cursor, first), first.Line, name);
+        return new SlangItem(Through(cursor, first), first.Line, name ?? Variable(cursor, from));
+    }
+
+    /// <summary>
+    /// The name a plain Slang statement from <paramref name="from"/> declares when it is a constant or a global
+    /// (<c>static const int trail = 10;</c>): its last word before its <c>=</c>, <c>[</c> or <c>;</c>, after a type; null for
+    /// an import, a module or anything else.
+    /// </summary>
+    private static string? Variable(Cursor cursor, int from)
+    {
+        if (cursor.Tokens[from].Text is "import" or "module" or "__include" or "implementing" or "using" || !cursor.Tokens[cursor.At - 1].Is(";"))
+            return null;
+        from = Attributes.Past(cursor, from);
+        int end = from;
+        while (end < cursor.At - 1 && !cursor.Tokens[end].Is("=") && !cursor.Tokens[end].Is("[") && !cursor.Tokens[end].Is(";"))
+            end++;
+        return end - from >= 2 && cursor.Tokens[end - 1].IsWord && cursor.Tokens[end - 2].IsWord ? cursor.Tokens[end - 1].Text : null;
     }
 }

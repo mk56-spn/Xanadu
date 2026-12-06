@@ -7,7 +7,7 @@ using TokenKind = Xanadu.Slang.TokenKind;
 namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
-/// What each word of an XSlang file is, read from its analysis (<see cref="Analysis"/>, its Paint layer): by line, each
+/// What each word of an XSlang file is, read from its analysis (<see cref="Names"/>, its Paint layer): by line, each
 /// word's column, text and role. The editor's colours take these over its own guesses.
 /// </summary>
 internal sealed class WordRoles
@@ -18,24 +18,15 @@ internal sealed class WordRoles
 
     private WordRoles(Dictionary<int, List<(int, string, WordRole)>> lines) => _lines = lines;
 
-    /// <summary>The roles of the words in <paramref name="lines"/>, analysed with the stack's other files.</summary>
-    public static WordRoles Of(string[] lines, string[] others)
+    /// <summary>The roles of the words in the first of the texts read (the one shown).</summary>
+    public static WordRoles Of(Names names)
     {
-        int[] starts = new int[lines.Length];
-        for (int i = 1; i < lines.Length; i++)
-            starts[i] = starts[i - 1] + lines[i - 1].Length + 1;
-
-        var analysis = Analysis.Of([("this.xs", string.Join('\n', lines)), .. others.Select((text, i) => ($"other{i}.xs", text))]);
         var found = new Dictionary<int, List<(int, string, WordRole)>>();
-        foreach (Friflo.Engine.ECS.Entity word in Analysis.Words(analysis.Files.First()))
+        foreach (var (at, text, role) in names.Roles(0))
         {
-            if (!word.HasComponent<Role>())
-                continue;
-            XSlang.Token token = word.GetComponent<Lexeme>().Token;
-            int line = token.Line - 1;
-            if (!found.TryGetValue(line, out var words))
-                found[line] = words = [];
-            words.Add((token.Start - starts[line], token.Text, word.GetComponent<Role>().Value));
+            if (!found.TryGetValue(at.Line, out var words))
+                found[at.Line] = words = [];
+            words.Add((at.Column, text, role));
         }
 
         return new WordRoles(found);

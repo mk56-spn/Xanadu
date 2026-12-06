@@ -98,6 +98,8 @@ internal sealed class BodyNamesWhatItSays : SystemRule
                 if (token.Start < next.At.Start || token.End > next.At.End || !word.HasComponent<Means>())
                     continue;
                 Entity meant = word.GetComponent<Means>().Target;
+                if (!meant.HasComponent<Parsed>())
+                    continue; // a local, a parameter, a field
                 Item target = meant.GetComponent<Parsed>().Item;
                 if (target is Declaration declared && !reached.Contains(declared.Name))
                     reached.Add(declared.Name);

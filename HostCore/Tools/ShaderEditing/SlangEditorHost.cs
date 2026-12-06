@@ -176,7 +176,7 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
     public void Prepare(TextBuffer buffer, List<TextCell> boxed, List<TextSpan> lit)
     {
         _rename.Follow(buffer, boxed);
-        if (!_rename.Active) _usages.Prepare(buffer, lit);
+        if (!_rename.Active) _usages.Prepare(buffer, lit, _analysis.NamesFor(buffer));
         _analysis.Follow(buffer, Elsewhere, XSlang);
         _brackets.Prepare(buffer, HashCode.Combine(hints.Version, _analysis.Landed), line => Tokens(buffer, line), boxed);
     }
