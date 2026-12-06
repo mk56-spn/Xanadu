@@ -24,13 +24,13 @@ float folded()
     return max(closing * opening, 0);
 }
 
-system make each i < PAGES * 128 in groups of 128 writes pool
+system make each i < PAGES * 128 in groups of 128
 {
     let card = Sheet(float2(560, 320)).waving(10, 1, time);
     pool.grid(card.morphed(Sphere(150), folded()), i, CELLS, 0, 0);
 }
 
-system shown launch grid(PAGES, 1) cell page each meshlet m (128 corners, 128 triangles) counts pool.counts() reads pool
+system shown launch grid(PAGES, 1) cell page each meshlet m (128 corners, 128 triangles) counts pool.counts()
 {
     float s = m.corner.rest.size.y / 810;
     Placement3 p = Placement3();

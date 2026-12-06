@@ -89,7 +89,7 @@ public static partial class WatchNodes
                 text.Append($$"""
                     [Shared] image float4 {{SharedImage}}[{{ImageMaxWidth}}, {{ImageMaxHeight}}];
                     [Shared] resource uint4 {{SharedImageInfo}};
-                    system {{CopyPrefix}}{{name}} each pixel texel in {{SharedImage}} reads {{name}}
+                    system {{CopyPrefix}}{{name}} each pixel texel in {{SharedImage}} in {{name}}
                     {
                         uint w = 0, h = 0;
                         {{name}}.GetDimensions(w, h);
@@ -114,9 +114,9 @@ public static partial class WatchNodes
         // A block's part is read through its block; the world's parts need no reads: its groups run before any copy.
         string reads = buffer.Bundle switch
         {
-            null => $" reads {name}",
+            null => $" in {name}",
             "world" => "",
-            { } block => $" reads {block}",
+            { } block => $" in {block}",
         };
         if (buffer.Stored)
         {

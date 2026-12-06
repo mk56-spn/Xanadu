@@ -97,7 +97,7 @@ public sealed class BindlessTests
 
             system fill each pixel px in src { px.value = float4(px.uv, 0.5, 1.0); }
 
-            system copyBindless after fill each pixel px in dst reads src
+            system copyBindless after fill each pixel px in dst in src
             {
                 float4 c = sampleBindlessLevel(bindlessSampled(src), px.uv, 0.0, SamplerLinearClamp);
                 px.value = c;

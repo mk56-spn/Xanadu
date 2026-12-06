@@ -29,14 +29,14 @@ resource Births births;
 query living = entity with Spark max COUNT;
 
 // One thread, first thing each frame: this frame's births.
-system plan in Sim once writes births
+system plan of Sim once
 {
     births.step(COUNT / LIFE, COUNT);
 }
 
 // Each birth a new spark, live from the end of Sim. e.random(n) is new every life, so no two
 // lives are alike.
-system bear in Sim each i < births.due max COUNT reads births
+system bear of Sim each i < births.due max COUNT
 {
     Entity e = spawn;
     Spark s;
@@ -48,7 +48,7 @@ system bear in Sim each i < births.due max COUNT reads births
 }
 
 // Every spark, every frame: a frame older, gone at the end of its life, else moved.
-system move in Sim each entity e (inout Spark s)
+system move of Sim each entity e (inout Spark s)
 {
     s.age += dt;
     if (s.age >= s.life)
@@ -64,7 +64,7 @@ system move in Sim each entity e (inout Spark s)
     particles.bounce(s.position, s.velocity, -WALL, WALL, bool4(true), BOUNCE, 0.1);
 }
 
-system speck each entity e (in Spark s) in living
+system speck each entity e (in Spark s) from living
 {
     ItemVertex corner(uint k)
     {

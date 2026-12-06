@@ -436,8 +436,6 @@ void stepCloth(ClothRun r, uint me)
 
 /// One cloth a workgroup: settled from rest when new, stepped, then drawn between its last two steps.
 system flutter each i < clothCount * CLOTH_THREADS in groups of CLOTH_THREADS
-    reads clothRuns, clothRests, clothLinks, clothTriangles, clothPins, clothTethers, clothCapsules, clothColours, instances, bones, boneWorld
-    writes clothState, clothSides
 {
     ClothRun r = clothRuns[i / CLOTH_THREADS];
     uint me = i % CLOTH_THREADS;

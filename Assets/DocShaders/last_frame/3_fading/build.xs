@@ -12,7 +12,6 @@ image float4 shown;
 float2 dotAt(float t) { return float2(cos(t * 1.7) * 200, sin(t * 2.3) * 110); }
 
 system draw each pixel px in shown
-    reads before
 {
     float head = Circle(SIZE).moved(dotAt(time)).filled(px.centred);
 

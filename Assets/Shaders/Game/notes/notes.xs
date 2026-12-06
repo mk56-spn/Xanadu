@@ -32,7 +32,7 @@ inbox Shown looks[LOOKS];
 [Default(1, 1)] uniform float2 area;
 
 // A copy of the item's quad for each look, in list order, later over earlier.
-system placed each n < lookCount reads looks
+system placed each n < lookCount
 {
     ItemVertex corner(uint k)
     {

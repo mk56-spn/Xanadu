@@ -119,7 +119,7 @@ Drawn followed(Drawn p, uint kind, float4 drawn, float4 box)
 
 uint2 paintedPack(uint rg, uint ba, uint4 paint, float4 tint) { return packColour(painted(unpackColour(rg, ba), paint) * tint); }
 
-system expand after resolve each i in chunkCount groups of 64 reads chunks, chunkCount, instances, pool, runSlots, slots, paints writes placed, opaque
+system expand after resolve each i in chunkCount groups of 64
 {
     if (i / 64 >= chunkBound)
         return;

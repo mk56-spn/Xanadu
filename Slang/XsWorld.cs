@@ -62,7 +62,7 @@ internal sealed class XsWorld(XsProgram program, string owner)
     public string Entities(XsFile file, SystemItem system, EntityDomain entities, int start, out BuildPass pass)
     {
         if (system.Group is null)
-            throw new XsError(file.Label, system.Line, $"{system.Name} runs over the world's entities, so it says its group: system {system.Name} in Sim each entity …");
+            throw new XsError(file.Label, system.Line, $"{system.Name} runs over the world's entities, so it says its group: system {system.Name} of Sim each entity …");
         if (entities.Query is not null)
             throw new XsError(file.Label, system.Line, $"{system.Name} runs over the world's rows; in {entities.Query} is for a draw over a query");
         foreach (string kind in entities.Columns.Select(column => column.Type).Where(kind => !Components.Contains(kind)))

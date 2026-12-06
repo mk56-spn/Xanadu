@@ -15,7 +15,7 @@ public sealed class SizedDrawTargetTests
 
     /// <summary>A draw over the box merging <paramref name="merges"/>.</summary>
     private static string Draw(string name, string writes, string merges) => $$"""
-        system {{name}} once writes {{writes}}
+        system {{name}} once out {{writes}}
         {
             ItemVertex corner(uint k) { return item.corner(k); }
             raster 4 corners of corner as strip
@@ -38,7 +38,7 @@ public sealed class SizedDrawTargetTests
 
             {{Draw("shadowPass", "shadow", "merge float4(f.uv, 0, 1) into shadow;")}}
 
-            system compose each pixel px in shown reads shadow { px.value = sampled(shadow, px.uv * 512.0, float2(512, 512)); }
+            system compose each pixel px in shown in shadow { px.value = sampled(shadow, px.uv * 512.0, float2(512, 512)); }
 
             present(shown);
             """);
@@ -61,7 +61,7 @@ public sealed class SizedDrawTargetTests
 
             {{Draw("gPass", "albedo, normal", "merge float4(f.uv, 0, 1) into albedo;\n        merge float4(0, 1, 0, 1) into normal;")}}
 
-            system compose each pixel px in shown reads albedo, normal
+            system compose each pixel px in shown in albedo, normal
             {
                 float2 halfSize = ceil(px.canvas.size * 0.5);
                 float2 at = (float2(px.at) + 0.5) * 0.5;

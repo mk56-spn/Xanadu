@@ -13,7 +13,7 @@ image float4 shown;
 
 float normY(float v, float lo, float span) { return 1.0 - saturate((v - lo) / span) * 0.86 - 0.07; }
 
-system draw each pixel px in shown reads samples
+system draw each pixel px in shown
 {
     float2 size = max(px.size, float2(1));
     float2 uv = (px.centred / size) + 0.5;

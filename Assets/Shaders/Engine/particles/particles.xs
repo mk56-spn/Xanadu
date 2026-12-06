@@ -35,12 +35,12 @@ float4 sampleRow(uint start, float t)
     return lerp(effects[start + a], effects[start + b], x - a);
 }
 
-system clearLive once writes live
+system clearLive once
 {
     live.clear();
 }
 
-system simulate after clearLive each i < Capacity reads effects writes particles, live
+system simulate after clearLive each i < Capacity
 {
     Particle p = particles[i];
     if (p.life.x >= p.life.y)
@@ -66,13 +66,13 @@ system simulate after clearLive each i < Capacity reads effects writes particles
         live.add(i);
 }
 
-system countMesh when meshTris > 0.5 once reads live writes meshCopies
+system countMesh when meshTris > 0.5 once
 {
     meshCopies = live.count * uint(meshTris);
 }
 
 [OrderDepth]
-system quad when meshTris <= 0.5 each n < live reads live, particles, effects
+system quad when meshTris <= 0.5 each n < live
 {
     ItemVertex corner(uint k)
     {
@@ -115,7 +115,7 @@ float4 particleLook(ItemInput i)
 }
 
 [OrderDepth]
-system mesh when meshTris > 0.5 each n < meshCopies reads meshCopies, live, particles, effects, meshCorners
+system mesh when meshTris > 0.5 each n < meshCopies
 {
     ItemVertex corner(uint k)
     {

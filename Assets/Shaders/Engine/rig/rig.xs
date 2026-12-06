@@ -132,9 +132,6 @@ RigPlace foreshorten(uint firstJoint, int bone)
 
 /// One instance a thread: its pose program run, its skeleton walked root first, then its parts carried onto their bones.
 system pose each i < instanceCount
-    reads instances, bones, parts, poseChannels, poseKeys, poseClips, poseOps, poseChoices, givenJoints, givenParts,
-        restJoints, restPartPoses, incomingJoints, incomingParts
-    writes joints, partPoses, boneWorld, partWorld
 {
     RigInstance inst = instances[i];
     samplePose(inst);

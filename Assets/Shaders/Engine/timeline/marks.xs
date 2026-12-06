@@ -131,7 +131,7 @@ float insidePolygon(float2 p, uint first, uint count)
 }
 
 /// Mark `n`'s quad, round what it covers; `local` is the pixel in the marks' space.
-system marked each n < markCount reads marks, curves, points
+system marked each n < markCount
 {
     ItemVertex corner(uint k)
     {

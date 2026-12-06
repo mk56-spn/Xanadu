@@ -10,7 +10,8 @@ namespace Xanadu.Slang;
 /// plan's parts (<see cref="BuildParts"/>) from the typed program, never from text. Offsets are the lowered body's,
 /// so the build's <see cref="StackBuild.Rewrite"/> places bindings where the declarations were.
 /// </summary>
-internal sealed class XsBuild(XsProgram program, string owner)
+/// <param name="access">What each pass's compiled code reads and writes, from a compile before: null on the first.</param>
+internal sealed class XsBuild(XsProgram program, string owner, XsAccess? access = null)
 {
     private readonly XsWorld _world = new(program, owner);
     private readonly StringBuilder _out = new();
@@ -29,6 +30,9 @@ internal sealed class XsBuild(XsProgram program, string owner)
 
     /// <summary>The lowered body so far.</summary>
     public StringBuilder Out => _out;
+
+    /// <summary>The systems' names in the order they run; set by <see cref="Finish"/>.</summary>
+    public string[] Order { get; private set; } = [];
 
     /// <summary>The world groups its systems run in, in order; set by <see cref="Finish"/>.</summary>
     public GraphGroup[] Groups { get; private set; } = [];
@@ -170,10 +174,24 @@ internal sealed class XsBuild(XsProgram program, string owner)
             int[] images = [.. targets.Select(target => _images.FindIndex(image => image.Name == target))];
             if (images.FirstOrDefault(image => _images[image].Size != _images[images[0]].Size, -1) is var other and >= 0)
                 throw new XsError(Label(system), system.Line, $"{system.Name} draws into {targets[0]} and {_images[other].Name}, which have different sizes; all targets of one draw must share one size");
-            return XsCompute.When(new BuildDraw(at, pass, images.Length == 0 ? [BuildDraw.Frame] : images), system.When, at);
+            int depth = XsDepth.Of(system, _passes[pass], images, _images, Label(system));
+            return XsCompute.When(new BuildDraw(at, pass, images.Length == 0 ? [BuildDraw.Frame] : images, depth), system.When, at);
         }
 
-        List<SystemItem> ordered = XsOrder.Of(_systems.Select(entry => entry.System), Label);
+        HashSet<string> declared = [.. program.Items.OfType<Declaration>().Select(item => item.Name)];
+        // What a system's code reads and writes, and the images it draws into; a block's run, its lent systems'.
+        (IEnumerable<string>, IEnumerable<string>) Found(SystemItem system)
+        {
+            int[] passes = _blockRuns.TryGetValue(system, out (UseItem Use, int At) run)
+                ? [.. run.Use.Arguments.Select(argument => argument.Trim()).Where(lent.ContainsKey).Select(name => lent[name])]
+                : [_systems.First(entry => entry.System == system).Pass];
+            (string[] Reads, string[] Writes)[] found = access is null ? [] : [.. passes.Select(access.Of)];
+            return (found.SelectMany(each => each.Reads).Concat(XsAccess.Launching(system, declared)),
+                found.SelectMany(each => each.Writes).Concat(_targets.GetValueOrDefault(system) ?? []));
+        }
+
+        List<SystemItem> ordered = XsOrder.Of(_systems.Select(entry => entry.System), Label, Found);
+        Order = [.. ordered.Select(system => system.Name)];
         GraphGroup[] groups = [];
         List<BuildStep> steps = _world.Any ? _world.Groups(ordered, Step, _passes, out groups) : [];
         Groups = groups;
@@ -301,15 +319,29 @@ internal sealed class XsBuild(XsProgram program, string owner)
         return text.Append(Emit.Replaced(system.Body.Of(file.Text), values)).Append('}').ToString();
     }
 
-    /// <summary>A shared image is the frame's and a view the canvas again: both read at the screen's pixels, <c>px.screenPixel</c>.</summary>
-    private BuildImage Image(ImageItem image, int start, int end, BuildConstants constants) => new(image.Name,
-        Texel.Of(image.Type, image.View ? "Compact" : image.Texel is { } texel ? char.ToUpperInvariant(texel[0]) + texel[1..] : null)?.Format ?? throw new XsError("", image.Line, $"an image holds {string.Join(", ", Texel.Types)}; not {image.Type}"),
-        image.Type, image.Clear is { } clear ? (float)BuildPasses.Evaluate(BuildPasses.ParseAt(clear, start), start, constants.Of).Number : 0, start, end, image.Life switch
+    /// <summary>
+    /// A shared image is the frame's and a view the canvas again: both read at the screen's pixels, <c>px.screenPixel</c>.
+    /// A <c>[Depth]</c> image is a hardware depth (<c>d32f</c>), starting at 1, the draws' own.
+    /// </summary>
+    private BuildImage Image(ImageItem image, int start, int end, BuildConstants constants)
+    {
+        if (image.Depth && image.Type != "float")
+            throw new XsError(Label(image), image.Line, $"a [Depth] image holds one float a texel: [Depth] image float {image.Name};");
+        if (image.Depth && (image.View || image.Life == XSlang.ImageLife.Shared))
+            throw new XsError(Label(image), image.Line, $"{image.Name} is [Depth], the draws' own, so it isn't the frame's: not [Shared] or [View]");
+        string format = image.Depth ? "d32f"
+            : Texel.Of(image.Type, image.View ? "Compact" : image.Texel is { } texel ? char.ToUpperInvariant(texel[0]) + texel[1..] : null)?.Format
+              ?? throw new XsError("", image.Line, $"an image holds {string.Join(", ", Texel.Types)}; not {image.Type}");
+        float clear = image.Clear is { } written ? (float)BuildPasses.Evaluate(BuildPasses.ParseAt(written, start), start, constants.Of).Number : image.Depth ? 1 : 0;
+        ImageLife life = image.Life switch
         {
             XSlang.ImageLife.Cached => ImageLife.Cached,
             XSlang.ImageLife.Kept => ImageLife.Kept,
             _ => ImageLife.Frame,
-        }, Size: SizeOf(image, start, constants), Shared: image.Life == XSlang.ImageLife.Shared, View: image.View);
+        };
+        return new BuildImage(image.Name, format, image.Type, clear, start, end, life, Size: SizeOf(image, start, constants),
+            Shared: image.Life == XSlang.ImageLife.Shared, View: image.View, Depth: image.Depth);
+    }
 
     /// <summary>The box's (default), the box's scaled, or a fixed size.</summary>
     private ImageSize SizeOf(ImageItem image, int start, BuildConstants constants)

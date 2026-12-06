@@ -36,7 +36,7 @@ fixture forty
     covered[17];
 
     /// Mark i: grid lines, keys of the three shapes, bands with curves, step bands, bars, gradients, polygons, a playhead.
-    system layMarks each i < 40 writes marks
+    system layMarks each i < 40
     {
         Mark m;
         if (i < 9)
@@ -93,7 +93,7 @@ fixture forty
     }
 
     /// Each band's speed at its samples: a hump, a ramp, a wobble, and one running backwards in its middle.
-    system layCurves each i < 4 * SAMPLES writes curves
+    system layCurves each i < 4 * SAMPLES
     {
         uint b = i / SAMPLES;
         float t = float(i % SAMPLES) / (SAMPLES - 1);
@@ -102,7 +102,7 @@ fixture forty
     }
 
     /// A triangle, then a diamond, about their anchors.
-    system layPoints each i < 7 writes points
+    system layPoints each i < 7
     {
         const float2 corners[7] = { float2(-12, 10), float2(12, 10), float2(0, -10),
                                            float2(-12, 0), float2(0, -12), float2(12, 0), float2(0, 12) };
@@ -110,7 +110,7 @@ fixture forty
     }
 
     /// The keys, as the pointer takes them: lane 1, each within 8 pixels, selectable.
-    system layPickables each i < 16 writes pickables
+    system layPickables each i < 16
     {
         Pickable it;
         float ms = 125 + i * 250;

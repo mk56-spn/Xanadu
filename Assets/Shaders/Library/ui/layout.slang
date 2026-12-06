@@ -1,5 +1,5 @@
 // ui.layout: the UI's layout on the GPU, what the canvas runs (Assets/Shaders/Engine/canvas) and any stack can run
-// over rows of its own (Lab/ui_wall). Rows are columns, one list per component, handed in as a LayoutRows; a
+// over rows of its own (Misc/ui_wall). Rows are columns, one list per component, handed in as a LayoutRows; a
 // stack's [Pass] calls prepRows over every row, then layOutRows from one group of LargeWalkers threads:
 //
 //     [Pass(over: rowCount)] void prep(uint r) => prepRows(myRows(), r, 1);
@@ -7,7 +7,8 @@
 //
 // Parents come level by level in `levelParents` (each its row, its tree's first row, where its children start in
 // childOrder and how many, its container packed), then one more level of the rows under no other; `levelStarts` says
-// where each level begins, then the end (Rendering/Kept/LevelParents.cs builds them for the canvas).
+// where each level begins, then the end (Rendering/Kept/LevelParents.cs builds them for the canvas). Trees too big for
+// one group run a dispatch a level (fitLevel, arrangeLevel), or a group a subtree (fitBranch, arrangeBranch).
 module layout;
 import xanadu.store;
 
@@ -315,6 +316,20 @@ public float4 packContainer(Container c)
     return float4(c.padding, c.spacing, c.skew, asfloat((c.flags & 0xFF) | ((c.main & 3) << 8) | ((c.cross & 3) << 10)));
 }
 
+/// Restores a non-grid container from its packed LevelParent entry (grids still read rows.containers for columns/rowSpacing).
+public Container unpackContainer(float4 packed)
+{
+    Container c = (Container)0;
+    uint bits = asuint(packed.w);
+    c.flags = bits & 0xFF;
+    c.main = (bits >> 8) & 3;
+    c.cross = (bits >> 10) & 3;
+    c.padding = packed.x;
+    c.spacing = packed.y;
+    c.skew = packed.z;
+    return c;
+}
+
 public bool fitsContent(Container container) { return container.exists() && (container.fitsWidth() || container.fitsHeight()); }
 
 public float2 fitted(Container container, float2 size, float2 content)
@@ -483,6 +498,17 @@ public void settleAndPlaceLarge(LayoutRows rows, World above, uint row, uint f, 
     rows.laidBoxes[row] = box;
     rows.laidPositions[row] = at;
 
+    if ((f & (FlagHasTransform | FlagClips)) == 0)
+    {
+        LaidWorld lw;
+        lw.basis = above.place.basis;
+        lw.originFade = float4(above.place.apply(at), above.fade, asfloat(above.inner.state | (above.inner.state << 2)));
+        lw.cut = above.inner.rect;
+        lw.inner = above.inner.rect;
+        rows.worlds[row] = lw;
+        return;
+    }
+
     World world;
     if ((f & FlagHasTransform) == 0)
     {
@@ -524,7 +550,7 @@ public void placeOwnLarge(LayoutRows rows, World above, Rectangle parentBox, Scr
 
 public uint columnsOf(Container grid) { return max(grid.columns, 1); }
 
-public static const uint MaxFastGridCols = 32;
+public static const uint MaxFastGridCols = 4;
 
 public float columnWidthGlobal(LayoutRows rows, uint first, uint orderStart, uint count, uint columns, uint column)
 {
@@ -560,9 +586,7 @@ public float2 gridSizeGlobal(LayoutRows rows, Container grid, uint first, uint o
     float height = 0, line = 0;
     if (columns <= MaxFastGridCols)
     {
-        float colW[MaxFastGridCols];
-        for (uint c = 0; c < columns; c++)
-            colW[c] = 0;
+        float4 colW = float4(0, 0, 0, 0);
         for (uint k = 0; k < childCount; k++)
         {
             uint child = first + rows.childOrder[orderStart + k];
@@ -570,7 +594,10 @@ public float2 gridSizeGlobal(LayoutRows rows, Container grid, uint first, uint o
                 continue;
             float2 sz = rows.asked[child];
             uint col = count % columns;
-            colW[col] = max(colW[col], sz.x);
+            if (col == 0) colW.x = max(colW.x, sz.x);
+            else if (col == 1) colW.y = max(colW.y, sz.x);
+            else if (col == 2) colW.z = max(colW.z, sz.x);
+            else colW.w = max(colW.w, sz.x);
             line = max(line, sz.y);
             if (++count % columns == 0)
             {
@@ -579,9 +606,7 @@ public float2 gridSizeGlobal(LayoutRows rows, Container grid, uint first, uint o
             }
         }
         uint lines = (count + columns - 1) / columns, used = min(columns, count);
-        float width = 0;
-        for (uint c = 0; c < used; c++)
-            width += colW[c];
+        float width = (used > 0 ? colW.x : 0) + (used > 1 ? colW.y : 0) + (used > 2 ? colW.z : 0) + (used > 3 ? colW.w : 0);
         if (count % columns != 0)
             height += line;
         if (used > 1)
@@ -620,13 +645,11 @@ public float2 gridSizeGlobal(LayoutRows rows, Container grid, uint first, uint o
 public void arrangeGridLarge(LayoutRows rows, World above, Container grid, Rectangle parentBox, Scroll scroll, bool hasScroll, uint first, uint orderStart, uint childCount)
 {
     uint columns = columnsOf(grid);
-    float colW[MaxFastGridCols];
+    float4 colW = float4(0, 0, 0, 0);
     bool fastCols = columns <= MaxFastGridCols;
     float2 extent;
     if (fastCols)
     {
-        for (uint c = 0; c < columns; c++)
-            colW[c] = 0;
         uint count = 0;
         float height = 0, line = 0;
         for (uint k = 0; k < childCount; k++)
@@ -636,7 +659,10 @@ public void arrangeGridLarge(LayoutRows rows, World above, Container grid, Recta
                 continue;
             float2 sz = rows.asked[child];
             uint col = count % columns;
-            colW[col] = max(colW[col], sz.x);
+            if (col == 0) colW.x = max(colW.x, sz.x);
+            else if (col == 1) colW.y = max(colW.y, sz.x);
+            else if (col == 2) colW.z = max(colW.z, sz.x);
+            else colW.w = max(colW.w, sz.x);
             line = max(line, sz.y);
             if (++count % columns == 0)
             {
@@ -645,9 +671,7 @@ public void arrangeGridLarge(LayoutRows rows, World above, Container grid, Recta
             }
         }
         uint lines = (count + columns - 1) / columns, used = min(columns, count);
-        float width = 0;
-        for (uint c = 0; c < used; c++)
-            width += colW[c];
+        float width = (used > 0 ? colW.x : 0) + (used > 1 ? colW.y : 0) + (used > 2 ? colW.z : 0) + (used > 3 ? colW.w : 0);
         if (count % columns != 0)
             height += line;
         if (used > 1)
@@ -687,7 +711,9 @@ public void arrangeGridLarge(LayoutRows rows, World above, Container grid, Recta
             x = left;
         }
 
-        float width = fastCols ? colW[column] : columnWidthGlobal(rows, first, orderStart, childCount, columns, column);
+        float width = fastCols
+            ? (column == 0 ? colW.x : column == 1 ? colW.y : column == 2 ? colW.z : colW.w)
+            : columnWidthGlobal(rows, first, orderStart, childCount, columns, column);
         placeLarge(rows, above, parentBox, scroll, hasScroll, k, child, cf, centred(rows.asked[child]), float2(x + width * 0.5, y + height * 0.5));
         x += width + grid.spacing;
     }
@@ -763,20 +789,22 @@ public static const uint SpreadThreads = 16384;
 /// One fitting parent (levelParents entry `at`) sized from its children, by the warp that holds it.
 void fitParent(LayoutRows rows, uint at, uint lane, uint waveSize)
 {
-    uint4 e = rows.levelParents[at].range;
+    LevelParent lp = rows.levelParents[at];
+    uint4 e = lp.range;
     uint row = e.x;
     uint rf = rows.rowFlags[row];
     if ((rf & FlagFits) == 0)
         return;
 
     uint first = e.y, orderStart = e.z, childCount = e.w & 0xFFFFFu;
-    Container container = rows.containers[row];
+    Container container = unpackContainer(lp.container);
 
     float2 content;
     if (container.isGrid())
     {
         if (lane != 0)
             return;
+        container = rows.containers[row];
         content = gridSizeGlobal(rows, container, first, orderStart, childCount);
     }
     else if (childCount == 1)
@@ -845,14 +873,21 @@ public void placeTop(LayoutRows rows, uint at)
 void arrangeParent(LayoutRows rows, uint at, uint lane, uint waveSize)
 {
     uint row = rows.levelParents[at].range.x;
-    arrangeWith(rows, at, lane, waveSize, rows.laidBoxes[row], rows.worlds[row].world());
+    LaidWorld pw = rows.worlds[row];
+    World above;
+    above.place = Affine(pw.basis, pw.originFade.xy);
+    above.fade = pw.originFade.z;
+    above.cut = Cut();
+    above.inner = Cut(pw.inner, asuint(pw.originFade.w) >> 2);
+    arrangeWith(rows, at, lane, waveSize, rows.laidBoxes[row], above);
 }
 
 /// One parent's children (levelParents entry `at`) arranged in `parentBox` and placed under `above`, by the warp that
 /// holds it.
 public void arrangeWith(LayoutRows rows, uint at, uint lane, uint waveSize, Rectangle parentBox, World above)
 {
-    uint4 e = rows.levelParents[at].range;
+    LevelParent lp = rows.levelParents[at];
+    uint4 e = lp.range;
     uint row = e.x, first = e.y, orderStart = e.z, childCount = e.w & 0xFFFFFu;
     uint pf = rows.rowFlags[row];
     bool hasScroll = (pf & FlagHasScroll) != 0;
@@ -868,11 +903,11 @@ public void arrangeWith(LayoutRows rows, uint at, uint lane, uint waveSize, Rect
         return;
     }
 
-    Container container = rows.containers[row];
+    Container container = unpackContainer(lp.container);
     if (container.isGrid())
     {
         if (lane == 0)
-            arrangeGridLarge(rows, above, container, parentBox, scroll, hasScroll, first, orderStart, childCount);
+            arrangeGridLarge(rows, above, rows.containers[row], parentBox, scroll, hasScroll, first, orderStart, childCount);
     }
     else if (childCount <= waveSize)
     {
@@ -1148,6 +1183,258 @@ public void arrangeLevel(LayoutRows rows, uint thread, uint level)
     uint warps = SpreadThreads / waveSize;
     for (uint at = rows.levelStarts[level] + thread / waveSize; at < rows.levelStarts[level + 1]; at += warps)
         arrangeParent(rows, at, WaveGetLaneIndex(), waveSize);
+}
+
+// ---- A group a branch: subtrees laid out side by side, a barrier a level -------------------------------------------
+//
+// For a tree whose rows split into many separate subtrees (branches), each small enough for one group: every branch
+// is fitted by a group of its own, then the rest of the tree above them is fitted, placed and arranged (by level, as
+// above), then every branch is arranged by its group. The branches run side by side across the GPU, so a deep tree
+// costs a barrier a level, not a dispatch. A branch's parents come level by level in a run of `levelParents`, and
+// `levelStarts[from + l]` says where its level `l` begins, `levelStarts[from + levels]` where the run ends. Every
+// thread of the group calls, with the same `from` and `levels`.
+
+/// Branch `from`'s parents sized from their children, deepest level first, by `walkers` threads (the whole group).
+public void fitBranch(LayoutRows rows, uint thread, uint walkers, uint from, uint levels)
+{
+    uint lane = WaveGetLaneIndex();
+    uint waveSize = WaveGetLaneCount();
+    uint warps = walkers / waveSize;
+    for (uint level = levels; level-- > 0;)
+    {
+        for (uint at = rows.levelStarts[from + level] + thread / waveSize; at < rows.levelStarts[from + level + 1]; at += warps)
+            fitParent(rows, at, lane, waveSize);
+        AllMemoryBarrierWithGroupSync();
+    }
+}
+
+/// Branch `from`'s parents arranging and placing their children, top level first, once its top row is placed.
+public void arrangeBranch(LayoutRows rows, uint thread, uint walkers, uint from, uint levels)
+{
+    uint lane = WaveGetLaneIndex();
+    uint waveSize = WaveGetLaneCount();
+    uint warps = walkers / waveSize;
+    for (uint level = 0; level < levels; level++)
+    {
+        for (uint at = rows.levelStarts[from + level] + thread / waveSize; at < rows.levelStarts[from + level + 1]; at += warps)
+            arrangeParent(rows, at, lane, waveSize);
+        AllMemoryBarrierWithGroupSync();
+    }
+}
+
+/// Fits branch `from`'s parents from deepest level up, on a single warp (no cross-warp barrier).
+public void fitBranchWarp(LayoutRows rows, uint from, uint levels)
+{
+    uint lane = WaveGetLaneIndex();
+    uint waveSize = WaveGetLaneCount();
+    for (uint level = levels; level-- > 0;)
+    {
+        for (uint at = rows.levelStarts[from + level]; at < rows.levelStarts[from + level + 1]; at++)
+            fitParent(rows, at, lane, waveSize);
+        AllMemoryBarrier();
+    }
+}
+
+/// Arranges branch `from`'s parents from top level down, on a single warp (no cross-warp barrier).
+public void arrangeBranchWarp(LayoutRows rows, uint from, uint levels)
+{
+    uint lane = WaveGetLaneIndex();
+    uint waveSize = WaveGetLaneCount();
+    for (uint level = 0; level < levels; level++)
+    {
+        for (uint at = rows.levelStarts[from + level]; at < rows.levelStarts[from + level + 1]; at++)
+            arrangeParent(rows, at, lane, waveSize);
+        AllMemoryBarrier();
+    }
+}
+
+// ---- Wide single parent: a whole workgroup (256 threads) cooperates on one parent -----------------------------------
+
+groupshared float wideAlong[16];
+groupshared float wideAcross[16];
+groupshared uint wideCount[16];
+
+/// Fits one wide non-grid parent (`at`) using a 256-thread workgroup (for roots with thousands of children).
+public void fitWideParent(LayoutRows rows, uint at, uint thread)
+{
+    LevelParent lp = rows.levelParents[at];
+    uint4 e = lp.range;
+    uint row = e.x;
+    uint rf = rows.rowFlags[row];
+    if ((rf & FlagFits) == 0)
+        return;
+
+    uint first = e.y, orderStart = e.z, childCount = e.w & 0xFFFFFu;
+    Container container = unpackContainer(lp.container);
+    if (container.isGrid())
+    {
+        if (thread < WaveGetLaneCount())
+            fitParent(rows, at, WaveGetLaneIndex(), WaveGetLaneCount());
+        return;
+    }
+
+    uint waveSize = WaveGetLaneCount();
+    uint lane = WaveGetLaneIndex();
+    uint warp = thread / waveSize;
+    uint warps = 256 / waveSize;
+
+    uint count = 0;
+    float along = 0, across = 0;
+    for (uint k = thread; k < childCount; k += 256)
+    {
+        uint child = first + rows.childOrder[orderStart + k];
+        uint cf = rows.rowFlags[child];
+        if ((cf & FlagIgnores) != 0)
+            continue;
+        float2 room = rows.asked[child];
+        if ((cf & FlagHasDropdown) != 0)
+            room = roomFor(rows.dropdownLists[child], room, container);
+        along += container.along(room);
+        across = max(across, container.across(room));
+        count++;
+    }
+
+    float wAlong = WaveActiveSum(along);
+    float wAcross = WaveActiveMax(across);
+    uint wCount = WaveActiveSum(count);
+    if (lane == 0)
+    {
+        wideAlong[warp] = wAlong;
+        wideAcross[warp] = wAcross;
+        wideCount[warp] = wCount;
+    }
+    GroupMemoryBarrierWithGroupSync();
+
+    if (thread == 0)
+    {
+        float totalAlong = 0, maxAcross = 0;
+        uint totalCount = 0;
+        for (uint w = 0; w < warps; w++)
+        {
+            totalAlong += wideAlong[w];
+            maxAcross = max(maxAcross, wideAcross[w]);
+            totalCount += wideCount[w];
+        }
+        if (totalCount > 1)
+            totalAlong += container.spacing * (totalCount - 1);
+        float2 size = fitted(container, rows.asked[row], container.size(totalAlong, maxAcross));
+        if ((rf & FlagFlexClamped) != 0)
+            size = rows.flexes[row].clamp(size);
+        else if ((rf & FlagHasFlex) != 0)
+            size = max(size, float2(0, 0));
+        rows.asked[row] = size;
+    }
+}
+
+/// Arranges one wide non-grid, non-flex parent (`at`) using a 256-thread workgroup (falls back to single warp if flex).
+public void arrangeWideParent(LayoutRows rows, uint at, uint thread)
+{
+    LevelParent lp = rows.levelParents[at];
+    uint4 e = lp.range;
+    uint row = e.x, first = e.y, orderStart = e.z, childCount = e.w & 0xFFFFFu;
+    uint pf = rows.rowFlags[row];
+    Container container = unpackContainer(lp.container);
+    if ((pf & FlagIsContainer) == 0 || container.isGrid())
+    {
+        if (thread < WaveGetLaneCount())
+            arrangeParent(rows, at, WaveGetLaneIndex(), WaveGetLaneCount());
+        return;
+    }
+
+    Rectangle parentBox = rows.laidBoxes[row];
+    World above = rows.worlds[row].world();
+    bool hasScroll = (pf & FlagHasScroll) != 0;
+    Scroll scroll = hasScroll ? rows.scrolls[row] : (Scroll)0;
+    float2 inside = parentBox.size() - container.padding * 2;
+
+    uint waveSize = WaveGetLaneCount();
+    uint lane = WaveGetLaneIndex();
+    uint warp = thread / waveSize;
+    uint warps = 256 / waveSize;
+
+    // Pass 1: total used room and flex check across all 256 threads.
+    uint count = 0;
+    float used = 0, weights = 0;
+    for (uint k = thread; k < childCount; k += 256)
+    {
+        Kid kid = readKidLarge(rows, container, inside, first + rows.childOrder[orderStart + k]);
+        if (kid.takes != 0)
+        {
+            count++;
+            used += kid.room(container, container.along(kid.size));
+            weights += kid.grow;
+        }
+    }
+    float wUsed = WaveActiveSum(used);
+    float wWeights = WaveActiveSum(weights);
+    uint wCount = WaveActiveSum(count);
+    if (lane == 0)
+    {
+        wideAlong[warp] = wUsed;
+        wideAcross[warp] = wWeights;
+        wideCount[warp] = wCount;
+    }
+    GroupMemoryBarrierWithGroupSync();
+
+    float totalUsed = 0, totalWeights = 0;
+    uint totalCount = 0;
+    for (uint w = 0; w < warps; w++)
+    {
+        totalUsed += wideAlong[w];
+        totalWeights += wideAcross[w];
+        totalCount += wideCount[w];
+    }
+
+    if (totalWeights > 0)
+    {
+        if (thread < waveSize)
+            arrangeParent(rows, at, lane, waveSize);
+        return;
+    }
+
+    float gaps = totalCount > 1 ? container.spacing * (totalCount - 1) : 0;
+    float carry = start(container, parentBox, totalUsed + gaps);
+
+    // Pass 2: 256-thread chunks with prefix sum across warps.
+    for (uint base = 0; base < childCount; base += 256)
+    {
+        uint k = base + thread;
+        bool active = k < childCount;
+        Kid kid = active ? readKidLarge(rows, container, inside, first + rows.childOrder[orderStart + k]) : emptyKid();
+        bool takes = active && kid.takes != 0;
+        float along = takes ? container.along(kid.size) : 0.0;
+        float room = takes ? kid.room(container, along) : 0.0;
+        float step = takes ? (room + container.spacing) : 0.0;
+        float lanePrefix = WavePrefixSum(step);
+        float warpSum = WaveActiveSum(step);
+        if (lane == 0)
+            wideAlong[warp] = warpSum;
+        GroupMemoryBarrierWithGroupSync();
+
+        float warpPrefix = 0;
+        for (uint w = 0; w < warp; w++)
+            warpPrefix += wideAlong[w];
+        float chunkSum = warpPrefix;
+        for (uint w = warp; w < warps; w++)
+            chunkSum += wideAlong[w];
+
+        if (active)
+        {
+            if (!takes)
+                placeOwnLarge(rows, above, parentBox, scroll, hasScroll, k, kid.row, kid.flags);
+            else
+            {
+                float before = carry + warpPrefix + lanePrefix;
+                float2 size = container.size(along, container.across(kid.size));
+                float2 atPos = container.size(before + along * 0.5, crossOffset(container, parentBox, container.across(size)));
+                if (container.skew != 0 && !container.isHorizontal())
+                    atPos.x -= tan(container.skew) * atPos.y;
+                placeLarge(rows, above, parentBox, scroll, hasScroll, k, kid.row, kid.flags, centred(size), atPos);
+            }
+        }
+        carry += chunkSum;
+        GroupMemoryBarrierWithGroupSync();
+    }
 }
 
 // ---- Hit-testing -----------------------------------------------------------------------------------------------------

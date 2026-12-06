@@ -82,7 +82,7 @@ void raise(inout Game g, uint slot)
 }
 
 /// The rules: a press takes a card, a drop on the table plays it, the deal button deals a new hand.
-system play once reads table writes games, status
+system play once
 {
     Screen s = table[0];
     Game g = games[0];
@@ -151,7 +151,7 @@ system play once reads table writes games, status
 
 const uint Felt = 0, Area = 1, Button = 2;
 
-system surface each k < 3 reads table, games
+system surface each k < 3
 {
     ItemVertex corner(uint n)
     {
@@ -193,7 +193,7 @@ Glyph word(uint which, uint nth)
     return glyphs.get(statusText, 0, nth);
 }
 
-system tableWords after surface each k < 3 * 64 reads table, hint, dealLabel, statusText
+system tableWords after surface each k < 3 * 64
 {
     ItemVertex corner(uint n)
     {
@@ -228,7 +228,7 @@ Card shown(uint n) => games[0].cards[games[0].order[n]];
 Glyph letter(Card card, uint part) =>
     part < TextAt ? glyphs.get(names, card.kind, part - NameAt) : glyphs.get(texts, card.kind, part - TextAt);
 
-system cards after tableWords each k < Hand * Parts reads table, games, names, texts
+system cards after tableWords each k < Hand * Parts
 {
     ItemVertex corner(uint n)
     {

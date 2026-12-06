@@ -82,14 +82,16 @@ public enum ImageLife
     Shared,
 }
 
-/// <summary><c>[Cached | Kept | Shared | View] [Precise | Compact] [Scale(s)] [Clear(v)] [History(other)] image T name[[w, h]];</c>.</summary>
+/// <summary><c>[Cached | Kept | Shared | View] [Precise | Compact | Depth] [Scale(s)] [Clear(v)] [History(other)] image T name[[w, h]];</c>.</summary>
 /// <param name="Previous">For a history image, the image whose last frame it holds; null otherwise.</param>
 /// <param name="View"><c>[View]</c>: the canvas drawn again before the stack runs, from the subtree its material names.</param>
 /// <param name="Scale"><c>[Scale(s)]</c>: the box's size times s, rounded up; null for the box's own.</param>
 /// <param name="Width">With <see cref="Height"/>, <c>[w, h]</c>: a fixed size in texels; null for the box's.</param>
-/// <param name="Clear"><c>[Clear(v)]</c>: what each texel starts as, every channel; null for 0.</param>
+/// <param name="Clear"><c>[Clear(v)]</c>: what each texel starts as, every channel; null for 0 (1 for a depth).</param>
+/// <param name="Depth"><c>[Depth]</c>: a hardware depth (32-bit float), the depth draws that name it test against.</param>
 public sealed record ImageItem(Span At, int Line, string Type, string Name, ImageLife Life, string? Previous, bool View = false,
-    string? Scale = null, string? Width = null, string? Height = null, string? Clear = null, string? Texel = null) : Declaration(At, Line, Type, Name);
+    string? Scale = null, string? Width = null, string? Height = null, string? Clear = null, string? Texel = null, bool Depth = false)
+    : Declaration(At, Line, Type, Name);
 
 /// <summary><c>[Shared] resource T name;</c>: one row, kept, read by its plain name.</summary>
 public sealed record ResourceItem(Span At, int Line, string Type, string Name, bool Shared = false) : Declaration(At, Line, Type, Name);
@@ -150,7 +152,7 @@ public sealed record IndexDomain(string Index, string Count, string? Most, strin
 /// <summary><c>each i given by host</c>: a draw's copies, as many as the host says each time it draws (its jobs); i is the copy.</summary>
 public sealed record HostCopiesDomain(string Index) : Domain;
 
-/// <summary><c>each entity e (columns) with … without … [in query]</c>.</summary>
+/// <summary><c>each entity e (columns) with … without … [from query]</c>.</summary>
 public sealed record EntityDomain(string Entity, IReadOnlyList<Column> Columns, IReadOnlyList<string> With, IReadOnlyList<string> Without, string? Query) : Domain;
 
 /// <summary><c>each row k (columns) in list</c>: a thread per row of a list, <see cref="Row"/> its number.</summary>
@@ -199,7 +201,9 @@ public enum StatementKind
 }
 
 /// <summary>
-/// <c>system name [in Group] [after a, b] [repeat r &lt; n] [when v] (once | each …) [reads …] [writes …] { body }</c>.
+/// <c>system name [of Group] [after a, b] [repeat r &lt; n] [when v] (once | each …) [in …] [out …] { body }</c>.
+/// <see cref="Reads"/> and <see cref="Writes"/> are what its header says (<c>in</c>, <c>out</c>); the rest of its access the
+/// back end reads from the compiled code.
 /// <see cref="Body"/> is inside the braces; <see cref="Statements"/> are XSlang's statements found in it.
 /// </summary>
 /// <param name="Launch">For a mesh draw, the grid or rows its copies are launched over; null for one copy and for other systems.</param>

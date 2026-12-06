@@ -269,8 +269,6 @@ float weighDistanceOf(SkinWeigh w, uint first, uint p, uint b, bool through)
 
 /// One grid skin a workgroup, when its stamp says its rest moved.
 system weigh each i < weighCount * WEIGH_THREADS in groups of WEIGH_THREADS
-    reads skinWeighs, skinCells, instances, skinPoints, influences, bones, restBones
-    writes skinStamps, skinShares
 {
     SkinWeigh w = skinWeighs[i / WEIGH_THREADS];
     if (skinStamps[w.slot] == w.stamp)

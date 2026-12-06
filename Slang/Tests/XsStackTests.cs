@@ -43,7 +43,7 @@ public sealed class XsStackTests
         [History(shown)] image float4 before;
 
         system light each pixel px in shown
-            reads far, before
+            in far, before
         {
             px.value = far[px.at] * 0.5 + before[px.at] * 0.5;
         }
@@ -57,16 +57,23 @@ public sealed class XsStackTests
         """;
 
     [Test]
-    public void PixelSystemsRunInTheOrderTheirDataSays()
+    public void PixelSystemsRunInTheOrderTheirDataSays() =>
+        Assert.That(Run(Compile(Cached)), Is.EqualTo(new[] { "measure", "light", "present_shown" }));
+
+    /// <summary>light reads far in its code alone, written before measure, which writes it: the compiled code orders them.</summary>
+    [Test]
+    public void TheCodeSaysWhatASystemReads() =>
+        Assert.That(Run(Compile(Cached.Replace("    in far, before\n", ""))), Is.EqualTo(new[] { "measure", "light", "present_shown" }));
+
+    private static string[] Run(CompiledShader compiled)
     {
-        StackBuild plan = Compile(Cached).Build!.Shape;
-        string[] run = [.. plan.Schedule.Select(step => step switch
+        StackBuild plan = compiled.Build!.Shape;
+        return [.. plan.Schedule.Select(step => step switch
         {
             BuildCall call => plan.Passes[call.Pass].Name,
             BuildDraw draw => plan.Passes[draw.Pass].Name,
             _ => "?",
         })];
-        Assert.That(run, Is.EqualTo(new[] { "measure", "light", "present_shown" }));
     }
 
     [Test]
@@ -78,13 +85,6 @@ public sealed class XsStackTests
             ("far", ImageLife.Cached), ("shown", ImageLife.Frame), ("before", ImageLife.History),
         }));
         Assert.That(plan.Images[2].Source, Is.EqualTo(1));
-    }
-
-    [Test]
-    public void AnUndeclaredReadIsRefusedAtItsLine()
-    {
-        var problem = Assert.Throws<System.InvalidOperationException>(() => Compile(Cached.Replace("reads far, before", "reads before")));
-        Assert.That(problem!.Message, Does.StartWith("xs/graph.xs(7): error: light uses far"));
     }
 
     [Test]
@@ -102,20 +102,20 @@ public sealed class XsStackTests
         image float4 shown;
 
         system record each i < MOST
-            reads ball
-            writes trail
+            in ball
+            out trail
         {
             trail[i] = ball.at.x + i;
         }
 
         system move once
-            writes ball
+            out ball
         {
             ball.at += ball.velocity * dt;
         }
 
         system look each pixel px in shown
-            reads ball, trail
+            in ball, trail
         {
             px.value = float4(trail[0], ball.at, 1);
         }

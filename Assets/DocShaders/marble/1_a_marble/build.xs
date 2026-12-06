@@ -12,7 +12,6 @@ image float4 shown;
 
 // Up is -y here, so the floor's top sits at y = 0 and the marble's middle at y = -RADIUS.
 system record once
-    writes objects, parts
 {
     Scene s = Scene(parts, PARTS, objects, OBJECTS);
     // One tile, copied 20 more times each way.
@@ -23,7 +22,6 @@ system record once
 }
 
 system look each pixel px in shown
-    reads objects, parts
 {
     Lighting light = Lighting();
     light.background = colours.midnightBlue;

@@ -29,13 +29,13 @@ public sealed class XsHostedTests
         list float4 spots[];
         list uint tally[1];
 
-        system count once writes tally { tally[0] = 2; }
+        system count once out tally { tally[0] = 2; }
 
-        system spread after count each i in tally groups of 64 reads tally writes spots { spots[i] = float4(i); }
+        system spread after count each i in tally groups of 64 in tally out spots { spots[i] = float4(i); }
 
-        system level after spread repeat d < levels when (marked & (1u << d)) != 0 each i < 64 writes spots { spots[i].x += d; }
+        system level after spread repeat d < levels when (marked & (1u << d)) != 0 each i < 64 out spots { spots[i].x += d; }
 
-        system dots after level each k given by host reads spots
+        system dots after level each k given by host in spots
         {
             ItemVertex corner(uint n) { ItemVertex v = item.corner(n); v.position += spots[k].xy; return v; }
             raster 4 corners of corner as strip
@@ -67,7 +67,7 @@ public sealed class XsHostedTests
 
     [Test]
     public void HostCopiesOnASystemThatDoesntDrawAreRefused() =>
-        Assert.That(() => Compile("import xanadu;\nlist float4 spots[4];\nsystem s each k given by host writes spots { spots[k] = 0; }\n"),
+        Assert.That(() => Compile("import xanadu;\nlist float4 spots[4];\nsystem s each k given by host out spots { spots[k] = 0; }\n"),
             Throws.InvalidOperationException.With.Message.Contains("given by the host, which is for draws"));
 
     [Test]

@@ -30,7 +30,7 @@ public sealed class XsWorldTests
         resource Births births;
         query living = entity with Spark max COUNT;
 
-        system move in Sim each entity e (inout Spark s) without Old
+        system move of Sim each entity e (inout Spark s) without Old
         {
             s.age += dt;
             if (s.age > 1)
@@ -39,7 +39,7 @@ public sealed class XsWorldTests
                 despawn e;
         }
 
-        system bear in Sim each i < births.due max COUNT reads births
+        system bear of Sim each i < births.due max COUNT in births
         {
             Entity e = spawn;
             Spark s;
@@ -48,12 +48,12 @@ public sealed class XsWorldTests
             add s to e;
         }
 
-        system plan in Sim once writes births
+        system plan of Sim once out births
         {
             births.step(COUNT, COUNT);
         }
 
-        system speck each entity e (in Spark s) in living
+        system speck each entity e (in Spark s) from living
         {
             ItemVertex corner(uint k)
             {
@@ -100,14 +100,14 @@ public sealed class XsWorldTests
     [Test]
     public void ASystemOverEntitiesSaysItsGroup()
     {
-        var problem = Assert.Throws<System.InvalidOperationException>(() => Compile(Sparks.Replace("system move in Sim each", "system move each")));
+        var problem = Assert.Throws<System.InvalidOperationException>(() => Compile(Sparks.Replace("system move of Sim each", "system move each")));
         Assert.That(problem!.Message, Does.Contain("move runs over the world's entities, so it says its group"));
     }
 
     [Test]
     public void AGroupTheWorldDoesntHaveIsRefused()
     {
-        var problem = Assert.Throws<System.InvalidOperationException>(() => Compile(Sparks.Replace("system plan in Sim", "system plan in Physics")));
+        var problem = Assert.Throws<System.InvalidOperationException>(() => Compile(Sparks.Replace("system plan of Sim", "system plan of Physics")));
         Assert.That(problem!.Message, Does.Contain("plan runs in Physics, which is no group"));
     }
 }

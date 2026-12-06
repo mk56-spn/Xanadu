@@ -97,7 +97,6 @@ void touch(int k, float wasBottom)
 
 // One thread moves the marble on by one frame.
 system move once
-    writes marble
 {
     if (marble.started == 0 || keyboard.pressed(KeyCode.R))
         start(true);
@@ -142,8 +141,6 @@ system move once
 
 // Everything is written down around the marble, so the camera, which looks at the middle, follows it.
 system record once
-    reads marble
-    writes objects, parts
 {
     Scene s = Scene(parts, PARTS, objects, OBJECTS);
     float3 eye = marble.at;
@@ -172,7 +169,6 @@ system record once
 }
 
 system look each pixel px in shown
-    reads marble, objects, parts
 {
     Lighting light = Lighting();
     light.background = colours.midnightBlue;

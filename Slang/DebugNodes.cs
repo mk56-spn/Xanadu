@@ -85,7 +85,7 @@ public static partial class DebugNodes
             #line 1 "debug (generated).xs"
             outbox uint {{Ring}}[{{Head + Most * Stride}}];
             outbox uint {{Checks}}[{{calls.Count * Stride}}];
-            system {{ClearPass}} once writes {{Ring}}, {{Checks}}
+            system {{ClearPass}} once out {{Ring}}, {{Checks}}
             {{{Clear(calls.Count)}}}
             """;
     }

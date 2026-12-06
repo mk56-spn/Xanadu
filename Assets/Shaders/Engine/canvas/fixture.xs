@@ -75,7 +75,7 @@ fixture smallTree
     pointerIns[FixtureRows]; placed[FixturePrims]; opaque[FixturePrims]; chunks[FixtureRows];
 
     /// Row i's columns, as the UI would say them and the host would keep them.
-    system layRows each i < FixtureRows reads pool writes positions, boxes, drawnBoxes, turns, groupPoses, tweenPoses, opacities, clips, takesInput, parents, depths, childStarts, childCounts, childOrder, hidden, itemClips, ranks, owners, rowPaints, items, containers, flexes, anchors, dropdownLists, scrolls, ignoresLayout, entries
+    system layRows each i < FixtureRows
     {
         float2 size = rowSize[i];
         positions[i] = float2(0, 0);
@@ -134,7 +134,7 @@ fixture smallTree
     }
 
     /// Primitive k of the pool: the panel's fill and edge, the header's inset, three buttons, a gradient bar, a disc, a bar.
-    system layPool each k < FixturePrims writes pool
+    system layPool each k < FixturePrims
     {
         static const float4 colours[FixturePrims] = {
             float4(0.15, 0.16, 0.19, 1), float4(0.34, 0.36, 0.42, 1), float4(0.21, 0.22, 0.26, 1),
@@ -165,7 +165,7 @@ fixture smallTree
     }
 
     /// The one tree, its piece and levels, the slots and the theme's paints.
-    system layTree once writes trees, pieces, levelParents, levelStarts, childEntries, slots, runSlots, paints
+    system layTree once
     {
         TreeMount tree;
         tree.basis = float4(1, 0, 0, 1);

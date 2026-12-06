@@ -130,7 +130,7 @@ public static partial class ProbeNodes
             ? $"{draw.Name}({corner.Replace("CORNER", k.ToString(CultureInfo.InvariantCulture))}{Numbers(draw)}).position"
             : $"{draw.Name}(probePart({draw.Name}(probePart(t){Numbers(draw)}).triangle[{k}]){Numbers(draw)}).corner.position";
         return $$"""
-            system {{name}} after {{after}} each i < {{copies * Samples}} writes {{List}}, {{Count}}
+            system {{name}} after {{after}} each i < {{copies * Samples}} out {{List}}, {{Count}}
             {
                 uint c = i / {{Samples}}, s = i % {{Samples}}, lane = {{first}} + c;
                 if (i == 0)

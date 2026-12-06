@@ -19,12 +19,12 @@ public sealed class XsBlockTests
         const uint PAGES = 4;
         LIFE block Meshes pool[PAGES];
 
-        system make each i < PAGES * 128 in groups of 128 writes pool
+        system make each i < PAGES * 128 in groups of 128 out pool
         {
             pool.grid(Sphere(100), i, uint2(16, 16), 0, 0);
         }
 
-        system shown launch grid(PAGES, 1) cell page each meshlet m (128 corners, 128 triangles) counts pool.counts() reads pool
+        system shown launch grid(PAGES, 1) cell page each meshlet m (128 corners, 128 triangles) counts pool.counts() in pool
         {
             m = pool.pulled(m, Placement3(), Camera(10, 700));
             raster m
@@ -71,7 +71,7 @@ public sealed class XsBlockTests
         [Default(1)] uniform float fade;
         [Default(0.4)] uniform float amount;
 
-        system pour each i < 64 * 32 writes field
+        system pour each i < 64 * 32 out field
         {
             field.deposit(float2(i % 64, i / 64) / float2(64, 32), 0.1);
         }

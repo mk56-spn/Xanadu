@@ -154,7 +154,7 @@ void petals(uint k)
     }
 }
 
-system make each k < 8 writes motif
+system make each k < 8
 {
     switch (design)
     {

@@ -26,7 +26,7 @@ image float4 shown;
 [Default(-1, -1)] uniform float2 cursor;
 
 /// Latches the shared watched image into `held` mid-frame (after the watched stack drew) whenever a new frame arrived.
-system latch each pixel h in held reads xanaduWatchImage, xanaduWatchImageInfo, heldInfo
+system latch each pixel h in held
 {
     uint4 info = xanaduWatchImageInfo;
     // Reading sampleScreen keeps latch in the mid-frame stage so it always runs after screen-reading stacks (like dual_kawase).
@@ -39,7 +39,7 @@ system latch each pixel h in held reads xanaduWatchImage, xanaduWatchImageInfo, 
         h.value = xanaduWatchImage[p];
 }
 
-system measure after latch once reads held, xanaduWatchImageInfo writes heldInfo, stats, probe
+system measure after latch once
 {
     uint4 info = xanaduWatchImageInfo;
     if (info.x > 0 && info.y > 0 && info.w != heldInfo.w)
@@ -91,7 +91,7 @@ float3 falseColour(float v, uint kind, float lo, float hi)
     return lerp(a, float3(1.0, 0.92, 0.45), saturate(t * 2.0 - 1.0));
 }
 
-system draw after measure each pixel s in shown reads held, heldInfo, stats
+system draw after measure each pixel s in shown
 {
     Canvas canvas = s.canvas;
     uint4 info = heldInfo;

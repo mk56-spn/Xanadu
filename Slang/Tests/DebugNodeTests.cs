@@ -14,7 +14,7 @@ public sealed class DebugNodeTests
         import xanadu;
         import debug;
         list float xs[8];
-        system fill each i < 8 writes xs
+        system fill each i < 8 out xs
         {
             xs[i] = float(i);
             if (i == 3)
@@ -60,7 +60,7 @@ public sealed class DebugNodeTests
             import xanadu;
             import debug;
             list float xs[8];
-            system fill each i < 8 writes xs
+            system fill each i < 8 out xs
             {
                 check(i < 4, "i {} past the half", i);
                 xs[i] = float(i);

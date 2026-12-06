@@ -120,7 +120,7 @@ public static partial class ClipProbes
 
         return $$"""
             [Shared] list float4 {{List}}[{{Threads * Region}}];
-            system {{Name}} each t < {{Threads}} writes {{List}}, {{ProbeNodes.Count}}
+            system {{Name}} each t < {{Threads}} out {{List}}, {{ProbeNodes.Count}}
             {
                 if (t == 0)
                     {{ProbeNodes.Count}} = 0;

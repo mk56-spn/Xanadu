@@ -25,8 +25,8 @@ internal static class SplitDraws
         {
             string after = before is null ? "" : $" after {before}";
             string domain = draw.Copies > 1 ? $"each _copy < {draw.Copies}" : "once";
-            string reads = draw.Reads is null ? "" : $" reads {draw.Reads}";
-            string writes = draw.Into == "frame" ? "" : $" writes {draw.Into}";
+            string reads = draw.Reads is null ? "" : $" in {draw.Reads}";
+            string writes = draw.Into == "frame" ? "" : $" out {draw.Into}";
             string blend = draw.Blend is null ? "" : $" with blend {draw.Blend}";
             sb.AppendLine($$"""
 

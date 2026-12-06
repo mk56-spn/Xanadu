@@ -22,7 +22,7 @@ public sealed class StoredAndHistoryListTests
         list float field[64];
         [History(field)] list float before;
 
-        system spread each i < 64 reads before writes book, field
+        system spread each i < 64 in before out book, field
         {
             if (i == 0)
                 book.parity = 1 - book.parity;

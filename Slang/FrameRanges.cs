@@ -31,7 +31,7 @@ public static partial class FrameRanges
 
             #line 1 "ranges (generated).xs"
             outbox uint {{List}}[{{Slots * Words}}];
-            system {{RollPass}} once writes {{List}}
+            system {{RollPass}} once out {{List}}
             {{{Roll}}}
 
             #line 1 "ranges (generated)"

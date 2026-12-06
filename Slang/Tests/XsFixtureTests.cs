@@ -19,12 +19,12 @@ public sealed class XsFixtureTests
         [Default(0)] uniform int lookCount;
         uniform float2 shift;
 
-        system count once writes seen
+        system count once out seen
         {
             seen[0] = uint(lookCount);
         }
 
-        system placed each n < lookCount reads looks
+        system placed each n < lookCount in looks
         {
             ItemVertex corner(uint k)
             {
@@ -49,7 +49,7 @@ public sealed class XsFixtureTests
             looks[3];
             seen[2];
 
-            system lay each i < 3 writes looks
+            system lay each i < 3 out looks
             {
                 Shown s;
                 s.at = float2(i * 10, 0);

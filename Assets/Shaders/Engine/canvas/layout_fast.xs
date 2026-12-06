@@ -451,7 +451,7 @@ void walkParent(uint at, uint lane, uint waveSize)
         sParentContainer[at].z = each;
 }
 
-system layOutFast when rowCount <= 512 && parentCount <= 255 && rowLevels < 31 && hasGrids == 0 each thread < 512 in groups of 512 reads childEntries, childOrder, levelStarts, trees, levelParents, positions, flexes, anchors, dropdownLists, scrolls, boxes, ranks, turns, groupPoses, tweenPoses, opacities, clips, takesInput, hidden, owners, containers, ignoresLayout writes hits, chunkCount, asked, rowFlags, laidBoxes, laidPositions, worlds, pointerIns
+system layOutFast when rowCount <= 512 && parentCount <= 255 && rowLevels < 31 && hasGrids == 0 each thread < 512 in groups of 512
 {
     uint lane = WaveGetLaneIndex();
     uint waveSize = WaveGetLaneCount();

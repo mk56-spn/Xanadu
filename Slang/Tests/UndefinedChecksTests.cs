@@ -20,7 +20,7 @@ public sealed class UndefinedChecksTests
         float soft(float v) { return sqrt(v) + pow(v, 2.0); }
 
         // a compute system: its calls are checked, nothing is painted
-        system fill each i < 8 writes xs
+        system fill each i < 8 out xs
         {
             uint u = clamp(i, 0, 3);
             int k = clamp(int(i) - 4, -2, 2);

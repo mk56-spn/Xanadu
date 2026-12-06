@@ -11,15 +11,17 @@ internal static class StackLowering
     /// The lowering, and the plan the stack's XSlang sections make (<see cref="XsStack.Lower"/>, run last so its offsets
     /// are the final body's); null for a body that runs nothing (a lone shade).
     /// </summary>
-    public static string Lower(string name, string source, bool overlay, out HostList[] lists, out GraphGroup[] groups, out StackBuild? planned)
+    /// <param name="access">What a compile before found each pass reads and writes, for the order; null on the first.</param>
+    public static string Lower(string name, string source, bool overlay, out HostList[] lists, out GraphGroup[] groups, out StackBuild? planned,
+        XsAccess? access = null)
     {
         lists = [];
         groups = [];
         source = ColourUniforms.Lower(XsFixtures.Lower(source));
         if (overlay)
-            return XsStack.Lower(source, out planned, out _);
+            return XsStack.Lower(source, out planned, out _, access);
         source = TextLiterals.Lower(name, HostLiterals.Lower(name, FrameRanges.Lower(DebugNodes.Lower(source)), out lists));
         source = WatchNodes.Lower(ShapeSites.Lower(ProbeNodes.Lower(DeformGrid.Lower(source))));
-        return XsStack.Lower(source, out planned, out groups);
+        return XsStack.Lower(source, out planned, out groups, access);
     }
 }

@@ -16,7 +16,7 @@ public sealed class WatchNodeTests
     [Test]
     public void UnwatchedSourceIsUnchanged()
     {
-        const string source = "list float xs[8];\nsystem fill each i < 8 writes xs { xs[i] = float(i); }\n";
+        const string source = "list float xs[8];\nsystem fill each i < 8 out xs { xs[i] = float(i); }\n";
         Assert.That(WatchNodes.Lower(source), Is.EqualTo(source));
     }
 
@@ -26,7 +26,7 @@ public sealed class WatchNodeTests
         const string source = """
             struct Dot { float2 pos; float age; uint alive; uint pad; };
             list Dot dots[16];
-            system fill each i < 16 writes dots { dots[i].pos = float2(i, i * 2); dots[i].age = 1.0; dots[i].alive = 1u; }
+            system fill each i < 16 out dots { dots[i].pos = float2(i, i * 2); dots[i].age = 1.0; dots[i].alive = 1u; }
             """;
         CompiledShader compiled = Compile(WatchNodes.Ask(source, ["dots"], null));
         StackBuild build = compiled.Build!.Shape;
@@ -53,7 +53,7 @@ public sealed class WatchNodeTests
         const string source = """
             struct Book { uint frame; uint count[2]; float owed; };
             resource Book book;
-            system step once writes book { book.frame += 1; }
+            system step once out book { book.frame += 1; }
             """;
         CompiledShader compiled = Compile(WatchNodes.Ask(source, ["book"], null));
         StackBuild build = compiled.Build!.Shape;
@@ -78,7 +78,7 @@ public sealed class WatchNodeTests
             [Scale(0.5)] image float4 down;
             image float4 shown;
             system half each pixel px in down { px.value = float4(px.uv, 0, 1); }
-            system show each pixel px in shown reads down { px.value = down[px.at / 2]; }
+            system show each pixel px in shown in down { px.value = down[px.at / 2]; }
             present(shown);
             """);
         StackBuild build = CompileXs(WatchNodes.Ask(source, [], "down")).Build!.Shape;
@@ -97,9 +97,9 @@ public sealed class WatchNodeTests
             query living = entity with Spark max 64;
             resource uint counted;
             block Field field[16, 16];
-            system age in Sim each entity e (inout Spark s) { s.age += dt; }
-            system count once reads living writes counted { counted = living.count; }
-            system pour each i < 16 writes field { field.deposit(float2(i / 16.0, 0.5), 1); }
+            system age of Sim each entity e (inout Spark s) { s.age += dt; }
+            system count once in living out counted { counted = living.count; }
+            system pour each i < 16 out field { field.deposit(float2(i / 16.0, 0.5), 1); }
             float4 shade(ItemInput i) { return float4(field.shown(i.uv), counted, 0, 1); }
             """);
         StackBuild build = CompileXs(WatchNodes.Ask(source, ["world_rows", "field_cells", "counted"], null)).Build!.Shape;

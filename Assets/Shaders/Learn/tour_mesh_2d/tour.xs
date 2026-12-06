@@ -40,7 +40,7 @@ Placement3 placed(uint k, float scale)
 }
 
 /// Built once: these only turn.
-system make each i < KEPT * EACH * 128 in groups of 128 writes pool
+system make each i < KEPT * EACH * 128 in groups of 128
 {
     MeshPage p = pool.page(i, EACH);
     uint k = KEPT_SHAPES[p.object];
@@ -58,7 +58,7 @@ system make each i < KEPT * EACH * 128 in groups of 128 writes pool
 }
 
 /// Built every frame: their shapes move.
-system remake each i < LIVE * EACH * 128 in groups of 128 writes livePool
+system remake each i < LIVE * EACH * 128 in groups of 128
 {
     MeshPage p = livePool.page(i, EACH);
     uint k = LIVE_SHAPES[p.object];
@@ -72,7 +72,7 @@ system remake each i < LIVE * EACH * 128 in groups of 128 writes livePool
     }
 }
 
-system shown launch grid(KEPT * EACH, 1) cell page each meshlet m (128 corners, 128 triangles) counts pool.counts() reads pool
+system shown launch grid(KEPT * EACH, 1) cell page each meshlet m (128 corners, 128 triangles) counts pool.counts()
 {
     float scale = m.corner.rest.size.y / 810;
     m = pool.pulled(m, placed(pool.objectOf(copy), scale), camera(scale));
@@ -84,7 +84,7 @@ system shown launch grid(KEPT * EACH, 1) cell page each meshlet m (128 corners, 
     }
 }
 
-system moving launch grid(LIVE * EACH, 1) cell page each meshlet m (128 corners, 128 triangles) counts livePool.counts() reads livePool
+system moving launch grid(LIVE * EACH, 1) cell page each meshlet m (128 corners, 128 triangles) counts livePool.counts()
 {
     float scale = m.corner.rest.size.y / 810;
     m = livePool.pulled(m, placed(livePool.objectOf(copy), scale), camera(scale));

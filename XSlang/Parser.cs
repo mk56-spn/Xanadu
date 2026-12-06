@@ -222,7 +222,7 @@ public static class Parser
         string? previous = said.Value("History"), scale = said.Value("Scale"), clear = said.Value("Clear");
         bool view = said.Has("View");
         string? texel = said.Has("Precise") ? "precise" : said.Has("Compact") ? "compact" : null;
-        return new ImageItem(Through(cursor, first), first.Line, type, name, life, previous, view, scale, width, height, clear, texel);
+        return new ImageItem(Through(cursor, first), first.Line, type, name, life, previous, view, scale, width, height, clear, texel, said.Has("Depth"));
     }
 
     private static BlockItem Block(Cursor cursor, Token first, Attributes said)

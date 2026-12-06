@@ -142,7 +142,7 @@ public static class StackPresets
             query sparks = entity with Spark max CAP;
 
             // 64 born a frame, flung out from the middle.
-            system bear in Sim each i < 64
+            system bear of Sim each i < 64
             {
                 Entity e = spawn;
                 float a = e.random(1) * TAU;
@@ -153,7 +153,7 @@ public static class StackPresets
                 add s to e;
             }
 
-            system move in Sim each entity e (inout Spark s)
+            system move of Sim each entity e (inout Spark s)
             {
                 s.age += dt;
                 if (s.age > LIFE)
@@ -165,7 +165,7 @@ public static class StackPresets
                 s.at += s.velocity * dt;
             }
 
-            system spark each entity e (in Spark s) in sparks
+            system spark each entity e (in Spark s) from sparks
             {
                 ItemVertex corner(uint k)
                 {

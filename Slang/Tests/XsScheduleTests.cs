@@ -19,12 +19,12 @@ public sealed class XsScheduleTests
         list float values[2 * 64];
         [Default(3)] uniform int rounds;
 
-        system fill each i < 64 writes values
+        system fill each i < 64 out values
         {
             values[i] = i;
         }
 
-        system blur after fill repeat r < rounds each i < 64 writes values
+        system blur after fill repeat r < rounds each i < 64 out values
         {
             uint from = (r & 1) * 64, to = (1 - (r & 1)) * 64;
             values[to + i] = values[from + i] * 0.5;
@@ -62,7 +62,7 @@ public sealed class XsScheduleTests
         [Default(0)] uniform int coarse;
 
         system blur each pixel px in soft { px.value = 1; }
-        system edge when coarse == 0 each pixel px in sharp reads soft { px.value = soft[px.at / 2]; }
+        system edge when coarse == 0 each pixel px in sharp in soft { px.value = soft[px.at / 2]; }
 
         system band once
         {
@@ -107,10 +107,10 @@ public sealed class XsScheduleTests
         list float4 bars[256];
         block Commands next[1];
 
-        system clear each i < 256 writes bars { bars[i] = 0; }
-        system pick once writes next { next.set(0, 1, uint3(2, 1, 1)); next.use(1); }
-        system cool after clear launched by next each i < 256 in groups of 32 writes bars { bars[i] = 1; }
-        system warm after clear launched by next each i < 256 in groups of 32 writes bars { bars[i] = 2; }
+        system clear each i < 256 out bars { bars[i] = 0; }
+        system pick once out next { next.set(0, 1, uint3(2, 1, 1)); next.use(1); }
+        system cool after clear launched by next each i < 256 in groups of 32 out bars { bars[i] = 1; }
+        system warm after clear launched by next each i < 256 in groups of 32 out bars { bars[i] = 2; }
 
         float4 shade(ItemInput i) { return bars[0]; }
         """;
@@ -128,7 +128,7 @@ public sealed class XsScheduleTests
 
     [Test]
     public void LaunchedByAnythingButCommandsIsRefused() =>
-        Assert.That(() => Plan(Picking.Replace("launched by next each i < 256 in groups of 32 writes bars { bars[i] = 2; }", "launched by bars each i < 256 writes bars { bars[i] = 2; }")),
+        Assert.That(() => Plan(Picking.Replace("launched by next each i < 256 in groups of 32 out bars { bars[i] = 2; }", "launched by bars each i < 256 out bars { bars[i] = 2; }")),
             Throws.InvalidOperationException.With.Message.Contains("isn't a block Commands"));
 
     private const string Round = """
@@ -137,9 +137,9 @@ public sealed class XsScheduleTests
         list float values[64];
         list float spare[64];
 
-        system a repeat jump < 3 each i < 64 writes values { values[i] += 1; }
-        system b after a repeat jump < 3 each i < 64 reads values writes spare { spare[i] = values[i]; }
-        system c after b repeat jump < 3 each i < 64 reads spare writes values { values[i] = spare[i] * 0.5; }
+        system a repeat jump < 3 each i < 64 out values { values[i] += 1; }
+        system b after a repeat jump < 3 each i < 64 in values out spare { spare[i] = values[i]; }
+        system c after b repeat jump < 3 each i < 64 in spare out values { values[i] = spare[i] * 0.5; }
 
         float4 shade(ItemInput i) { return values[0]; }
         """;

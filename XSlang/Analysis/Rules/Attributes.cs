@@ -21,7 +21,7 @@ internal sealed class AttributesFitTheirKind : Rule<Item>
     private static (string What, string[] Allowed)? Allowed(Item item) => item switch
     {
         ListItem => ("a list", ["Kept", "Shared", "Host", "Cached", "History"]),
-        ImageItem => ("an image", ["Cached", "Kept", "Shared", "View", "Precise", "Compact", "Scale", "Clear", "History"]),
+        ImageItem => ("an image", ["Cached", "Kept", "Shared", "View", "Precise", "Compact", "Depth", "Scale", "Clear", "History"]),
         ResourceItem => ("a resource", ["Shared"]),
         BlockItem => ("a block", ["Cached", "Shared"]),
         ComponentItem => ("a component", []),
@@ -53,7 +53,7 @@ internal sealed class KeptOneWay : Rule<Item>
         ImageItem =>
         [
             ("an image is one of [Cached], [Kept], [Shared] or a [History]", ["Cached", "Kept", "Shared", "History"]),
-            ("an image is [Precise] or [Compact], not both", ["Precise", "Compact"]),
+            ("an image is one of [Precise], [Compact] or [Depth]", ["Precise", "Compact", "Depth"]),
         ],
         BlockItem => [("a [Shared] block is the frame's, kept like any list; it isn't [Cached] too", ["Cached", "Shared"])],
         _ => [],

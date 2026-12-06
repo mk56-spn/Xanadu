@@ -104,7 +104,7 @@ uint drawOf(uint lane, float4 bits)
     return first;
 }
 
-system measureRecords after measure each lane < LANES writes range, moving
+system measureRecords after measure each lane < LANES
 {
     uint held = heldFrames();
     float lo = 1e30, hi = -1e30;
@@ -122,7 +122,7 @@ system measureRecords after measure each lane < LANES writes range, moving
     moving[LANES * 2 + lane] = lane < (xanaduRecordHead.w & 0xFFFF) && held > 1 && budged(lo, hi) ? RECORDED : 0;
 }
 
-system measure each i < LANES * 2 writes range, moving
+system measure each i < LANES * 2
 {
     if (i >= LANES)
     {
@@ -181,7 +181,7 @@ bool alike(uint a, uint b)
     return same;
 }
 
-system keep after measureRecords each i < LANES * 3 reads moving, range writes kept
+system keep after measureRecords each i < LANES * 3
 {
     uint kind = i / LANES, lane = i % LANES;
     kept[i] = moving[i] != 0 ? 1 : 0;
@@ -197,7 +197,7 @@ system keep after measureRecords each i < LANES * 3 reads moving, range writes k
         }
 }
 
-system rank after keep each i < LANES * 3 reads kept, moving writes range, rows
+system rank after keep each i < LANES * 3
 {
     uint before = 0;
     for (uint j = 0; j < i; j++)
@@ -274,7 +274,7 @@ float recordedCurve(uint lane, float2 px, float top, float band, Canvas canvas)
         (FRAMES - 1) / canvas.size.x);
 }
 
-system lanes once reads rows, range, moving
+system lanes once
 {
     ItemVertex corner(uint k) { return item.corner(k); }
     raster 4 corners of corner as strip

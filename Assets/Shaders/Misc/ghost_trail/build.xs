@@ -30,13 +30,13 @@ image float4 seen;
 // Laid out for a quad 810 px tall; `scale` fits it to the real one.
 Camera camera(float scale) { return Camera(1400 * scale).orbited(0, 0.25); }
 
-system make each i < PAGES * 128 in groups of 128 writes pool
+system make each i < PAGES * 128 in groups of 128
 {
     pool.grid(Torus(150, 50), i, uint2(32), 0, 0);
 }
 
 /// Last frame's placement, turned on and swung along the figure of eight.
-system move once reads before writes placed
+system move once
 {
     Placement3 p = before[0];
     p.angles.xy += spin * dt;
@@ -55,7 +55,6 @@ Placement3 fitted(Placement3 p, float scale)
 
 /// The torus, lit, and how far each of its pixels moved since last frame.
 system torus launch grid(PAGES, 1) cell page each meshlet m (128 corners, 128 triangles) counts pool.counts()
-    reads pool, placed, before writes shown, motion
 {
     float scale = m.corner.rest.size.y / 810;
     m = pool.pulled(m, fitted(placed[0], scale), camera(scale));
@@ -73,7 +72,7 @@ system torus launch grid(PAGES, 1) cell page each meshlet m (128 corners, 128 tr
 
 /// The ghost: each pixel keeps the stronger of what moves there now and what moved there
 /// before, faded; then the glow is laid under the torus.
-system ghost each pixel px in seen reads motion, trailBefore, shown writes trail
+system ghost each pixel px in seen
 {
     float2 now = motion[px.at];
     float2 then = trailBefore[px.at] * pow(linger, dt);

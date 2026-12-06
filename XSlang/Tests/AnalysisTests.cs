@@ -16,15 +16,15 @@ public sealed class AnalysisTests
         Analysis analysis = Of("""
             image float4 shown;
             image float4 shown;
-            system a each pixel px in shown reads nothing { }
-            system b each pixel px in shown reads alsoNothing { }
+            system a each pixel px in shown in nothing { }
+            system b each pixel px in shown in alsoNothing { }
             """);
 
         Assert.That(analysis.Problems.Select(problem => problem.Problem), Is.EqualTo(new[]
         {
             "shown is declared twice",
-            "a reads or writes nothing, which isn't a list, image, resource, block or query of the stack",
-            "b reads or writes alsoNothing, which isn't a list, image, resource, block or query of the stack",
+            "a says in or out nothing, which isn't a list, image, resource, block or query of the stack",
+            "b says in or out alsoNothing, which isn't a list, image, resource, block or query of the stack",
         }));
     }
 
@@ -41,7 +41,7 @@ public sealed class AnalysisTests
         Assert.That(analysis.Problems.Select(problem => (problem.Line, problem.Problem)), Is.EqualTo(new[]
         {
             (2, "a list takes [Kept], [Shared], [Host], [Cached], [History]; not [Scale]"),
-            (1, "an image is [Precise] or [Compact], not both"),
+            (1, "an image is one of [Precise], [Compact] or [Depth]"),
             (3, "a [Shared] outbox is the frame's, so its size is written: [Shared] outbox uint out[n];"),
         }));
     }
@@ -91,7 +91,7 @@ public sealed class AnalysisTests
         Analysis analysis = Of("""
             image float4 shown;
             image float4 uv;
-            system paint each pixel px in shown reads uv { px.value = px.uv.x; }
+            system paint each pixel px in shown in uv { px.value = px.uv.x; }
             """);
 
         Assert.That(Item(analysis, "uv").GetIncomingLinks<Means>().Count, Is.EqualTo(1));   // reads uv, not px.uv

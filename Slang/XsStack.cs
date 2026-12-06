@@ -26,9 +26,10 @@ public static partial class XsStack
     /// <summary>
     /// The body with every XSlang section as plain Slang, lines kept, and the plan those sections make (null when they
     /// declare and run nothing: a lone shade). Throws, worded as Slang's errors are, when a section can't be read or
-    /// uses what the back end doesn't build yet.
+    /// uses what the back end doesn't build yet. <paramref name="access"/> is what a compile before found each pass
+    /// reads and writes, for the order (<see cref="XsAccess"/>); null orders by the headers alone.
     /// </summary>
-    public static string Lower(string body, out StackBuild? build, out GraphGroup[] groups)
+    public static string Lower(string body, out StackBuild? build, out GraphGroup[] groups, XsAccess? access = null)
     {
         build = null;
         groups = [];
@@ -38,7 +39,7 @@ public static partial class XsStack
         try
         {
             XsProgram program = Parser.Parse(sections.Select(section => (section.Label, body[section.Start..section.End])));
-            var lowered = new XsBuild(program, Owner(sections[0].Label));
+            var lowered = new XsBuild(program, Owner(sections[0].Label), access);
             int at = 0;
             foreach (((int start, int end, _), XsFile file) in sections.Zip(program.Files))
             {
@@ -57,6 +58,7 @@ public static partial class XsStack
                 groups = lowered.Groups;
                 string text = lowered.Out.ToString();
                 build = StackBuild.From(text, parts);
+                build.Order = lowered.Order;
                 return text;
             }
             catch (BuildProblem problem)

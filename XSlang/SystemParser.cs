@@ -2,14 +2,16 @@ namespace XSlang;
 
 /// <summary>
 /// A system's header and the XSlang statements in its body:
-/// <c>system name [in G] [after a, b] [repeat r &lt; n] [when v] (once | each …) [reads …] [writes …] { … }</c> (grammar.md §3, §5).
+/// <c>system name [of G] [after a, b] [repeat r &lt; n] [when v] (once | each …) [in …] [out …] { … }</c> (grammar.md §3, §5).
+/// <c>in</c> and <c>out</c> are only what the compiled code can't show (a draw's <c>[Depth]</c> image): the rest of what a
+/// system reads and writes comes from its compiled shader.
 /// </summary>
 internal static class SystemParser
 {
     public static SystemItem Parse(Cursor cursor, Token first, Attributes said)
     {
         string name = cursor.Name();
-        string? group = cursor.Accept("in") ? cursor.Name() : null;
+        string? group = cursor.Accept("of") ? cursor.Name() : null;
         List<string> after = cursor.Accept("after") ? cursor.Names() : [];
         Repeat? repeat = null;
         if (cursor.Accept("repeat"))
@@ -36,9 +38,9 @@ internal static class SystemParser
         List<string> reads = [], writes = [];
         while (true)
         {
-            if (cursor.Accept("reads"))
+            if (cursor.Accept("in"))
                 reads.AddRange(cursor.Names());
-            else if (cursor.Accept("writes"))
+            else if (cursor.Accept("out"))
                 writes.AddRange(cursor.Names());
             else
                 break;
@@ -57,7 +59,7 @@ internal static class SystemParser
     }
 
     /// <summary>After a meshlet's sizes: <c>counts v</c>, the corners and triangles this copy makes; null without.</summary>
-    private static string? Counted(Cursor cursor) => cursor.Accept("counts") ? cursor.Expression("reads", "writes") : null;
+    private static string? Counted(Cursor cursor) => cursor.Accept("counts") ? cursor.Expression("in", "out") : null;
 
     /// <summary>After <c>launch</c>: <c>grid(w, h) cell c [count f(c)]</c> or <c>row r in rows</c>.</summary>
     private static Launcher Launched(Cursor cursor)
@@ -99,7 +101,7 @@ internal static class SystemParser
                     break;
             }
 
-            string? query = cursor.Accept("in") ? cursor.Name() : null;
+            string? query = cursor.Accept("from") ? cursor.Name() : null;
             return new EntityDomain(entity, columns, with, without, query);
         }
 
@@ -155,21 +157,22 @@ internal static class SystemParser
             string count = cursor.Expression("groups");
             cursor.Expect("groups");
             cursor.Expect("of");
-            return new IndexDomain(index, count, null, cursor.Expression("reads", "writes"), Groups: true);
+            return new IndexDomain(index, count, null, cursor.Expression("in", "out"), Groups: true);
         }
 
         if (kind.IsWord && cursor.Peek(1).Is("<"))
         {
             string index = cursor.Name();
             cursor.Expect("<");
-            string count = cursor.Expression("max", "in", "reads", "writes");
-            string? most = cursor.Accept("max") ? cursor.Expression("in", "reads", "writes") : null;
+            string count = cursor.Expression("max", "in", "out");
+            string? most = cursor.Accept("max") ? cursor.Expression("in", "out") : null;
             string? group = null;
-            if (cursor.Accept("in"))
+            if (cursor.Peek().Is("in") && cursor.Peek(1).Is("groups"))
             {
+                cursor.Expect("in");
                 cursor.Expect("groups");
                 cursor.Expect("of");
-                group = cursor.Expression("reads", "writes");
+                group = cursor.Expression("in", "out");
             }
 
             return new IndexDomain(index, count, most, group);

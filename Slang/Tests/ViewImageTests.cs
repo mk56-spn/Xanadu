@@ -20,7 +20,7 @@ public sealed class ViewImageTests
         [View] image float4 mirrored;
         image float4 shown;
 
-        system look each pixel px in shown reads mirrored
+        system look each pixel px in shown in mirrored
         {
             px.value = mirrored[uint2(px.screenPixel)];
         }
@@ -50,7 +50,7 @@ public sealed class ViewImageTests
 
     [Test]
     public void ASystemCantWriteAView() =>
-        Assert.That(() => Compile(Reader.Replace("reads mirrored", "writes mirrored")), Throws.Exception);
+        Assert.That(() => Compile(Reader.Replace("in mirrored", "out mirrored")), Throws.Exception);
 
     [Test]
     public void PresentingAViewReadsItAtThePixel() =>

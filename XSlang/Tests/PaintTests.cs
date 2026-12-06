@@ -12,8 +12,8 @@ public sealed class PaintTests
         component Spark { float age; };
         query living = entity with Spark max 64;
         float4 look(ItemInput f, uint n) { float frame = 1; float row = 2; return lerp(row, frame, 0.5); }
-        system clear each i < 4 writes keys { keys[i] = 0; }
-        system bent after clear each n < 9 reads count
+        system clear each i < 4 out keys { keys[i] = 0; }
+        system bent after clear each n < 9 in count
         {
             ItemVertex corner(uint k) { return item.corner(k); }
             raster grid(31, 17) of corner
@@ -22,8 +22,8 @@ public sealed class PaintTests
                 merge look(f, n) into frame with blend add;
             }
         }
-        system bear in Sim each i < count max 64 reads count { Entity e = spawn; add Spark(0) to e; if (e is none) return; }
-        system move in Sim each entity e (inout Spark s) in living { if (s.age > 1) despawn e; }
+        system bear of Sim each i < count max 64 in count { Entity e = spawn; add Spark(0) to e; if (e is none) return; }
+        system move of Sim each entity e (inout Spark s) from living { if (s.age > 1) despawn e; }
         system dots each k given by host { ItemVertex corner(uint c) { return item.corner(c); } raster 4 corners of corner as strip each fragment ItemInput f { merge 1 into frame; } }
         system mesh launch grid(8, 6) cell c count 2 each meshlet m (13 corners, 12 triangles) { raster m each fragment ItemInput f { merge 1 into frame; } }
         """;

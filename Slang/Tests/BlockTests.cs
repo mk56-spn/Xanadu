@@ -21,7 +21,7 @@ public sealed class BlockTests
         block Field field[64, 32];
         block Field small[8, 8];
 
-        system stir after field_spread each i < 64 writes field
+        system stir after field_spread each i < 64 out field
         {
             field.deposit(float2(i / 64.0, 0.5), 0.25 * field.at(float2(0.5, 0.5)));
         }
@@ -89,9 +89,9 @@ public sealed class BlockTests
 
         block Gathered<Hit> hits[128];
 
-        system plan once writes hits { hits.clear(); }
+        system plan once out hits { hits.clear(); }
 
-        system hit after plan each i < 128 writes hits
+        system hit after plan each i < 128 out hits
         {
             Hit h = { float2(i, 0), i, 0 };
             hits.add(h);
@@ -121,7 +121,7 @@ public sealed class BlockTests
         block World w[256];
         block Slots spare[32];
 
-        system step each i < 256 writes w, spare
+        system step each i < 256 out w, spare
         {
             Entity e = w.spawn();
             uint slot;
@@ -150,9 +150,9 @@ public sealed class BlockTests
 
         [Cached] block Meshes pool[4];
 
-        system make each i < 4 * 128 in groups of 128 writes pool { pool.grid(Sphere(100), pool.page(i, 1), uint2(8)); }
+        system make each i < 4 * 128 in groups of 128 out pool { pool.grid(Sphere(100), pool.page(i, 1), uint2(8)); }
 
-        system shown launch grid(4, 1) cell page each meshlet m (128 corners, 128 triangles) counts pool.counts() reads pool
+        system shown launch grid(4, 1) cell page each meshlet m (128 corners, 128 triangles) counts pool.counts() in pool
         {
             m = pool.pulled(m, Placement3(), Camera(900));
             raster m

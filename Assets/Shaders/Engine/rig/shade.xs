@@ -106,7 +106,7 @@ RigSpan maskedSpanOf(uint t)
 }
 
 /// One mask triangle a thread: the part a shaded span is clipped to, placed onto the item for its copy graph to clip to.
-system placeMasks each t < maskedTriangles reads maskedSpans, instances, bridgeCorners, corners, partWorld writes xanaduPlacedMasks
+system placeMasks each t < maskedTriangles
 {
     RigSpan s = maskedSpanOf(t);
     uint triangle = t - s.copyStart;
@@ -150,9 +150,6 @@ void restFrame(float2 pa, float2 pb, float2 pc, float2 ua, float2 ub, float2 uc,
 /// One shaded triangle a thread, placed into `xanaduPlacedCorners`. A triangle filled out to its curve's bulge (curve
 /// tag 1) is dropped, as the copy graphs drop it; one cut in by its curve is drawn whole.
 system placeShaded each t < shadedTriangles
-    reads shadedSpans, instances, parts, bones, boneWorld, partWorld, joints, corners, bridgeCorners, bridgeBoxes, chainRuns,
-        chainState, sheetRows, clothRuns, clothState, skinPoints, influences, skinShares, restBones, restParts
-    writes xanaduPlacedWords, xanaduPlacedCorners
 {
     RigSpan s = shadedSpanOf(t);
     uint triangle = t - s.copyStart;

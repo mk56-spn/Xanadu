@@ -311,10 +311,10 @@ CPU. A stack adds components, tags and systems to it, never a store of its own:
 component Particle { float2 position; float2 velocity; float age; float life; };
 tag Fountain;
 
-system bear in Sim each i < births.due max MOST reads births   // a system over numbers: births
+system bear of Sim each i < births.due max MOST           // a system over numbers: births
 { Entity e = spawn Fountain; add Particle(…) to e; }
 
-system step in Sim each entity e (inout Particle p) with Fountain   // over each live entity holding all it names
+system step of Sim each entity e (inout Particle p) with Fountain   // over each live entity holding all it names
 { …; if (p.age > p.life) despawn e; }
 ```
 
@@ -327,7 +327,7 @@ system step in Sim each entity e (inout Particle p) with Fountain   // over each
   column beside each: the generation it was set for, so a death drops every component at once. The build makes `T :
   IComponent` (or `ITag`) so the library's generic calls reach them.
 - **Systems** run in **groups**, in order: the library's `Init`, `Input`, `Sim`, `Geometry`, `Material`, `Screen`,
-  `Overlay` (`[Group]` structs in xanadu.world). A world system names its group (`system move in Sim …`); one over
+  `Overlay` (`[Group]` structs in xanadu.world). A world system names its group (`system move of Sim …`); one over
   entities must. Each group ends in the world's flush: spawns go live, despawns die, and the
   live places and every query are listed again. Within a group a writer of a component runs before its readers; two
   writers with nothing ordering them, or a loop, is an error. 

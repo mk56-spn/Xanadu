@@ -37,7 +37,6 @@ system measure each pixel px in far
 }
 
 system light each pixel px in shown
-    reads far
 {
     // The same wobble, moved here: bend where we READ the cache from.
     float2 here = float2(px.at) + 0.5;

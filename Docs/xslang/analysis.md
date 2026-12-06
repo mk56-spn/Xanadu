@@ -28,7 +28,7 @@ file entity          Label("bends.xs"), SourceText
   └ item entity      At(...), Word("look")                           tags: Function | System | List | Image | Resource |
                                                                            Inbox | Outbox | Block | Component | Tag |
                                                                            Query | Uniform | Texture | Local | Field
-      └ part entity  (a system's header pieces: its domain, each reads / writes / after name, its repeat, its when)
+      └ part entity  (a system's header pieces: its domain, each in / out / after name, its repeat, its when)
 problem entity       At(...), Message("look is never used")          tags: Error | Warning;  link: About → the item
 ```
 
@@ -59,7 +59,7 @@ reading what the compiler checks, in order. A later layer only reads what earlie
 ```
 Lex        SplitWords               text → word entities, each tagged by what it looks like
 Parse      ReadDeclarations          list/image/… lines → item entities with their kind tag
-           ReadSystems               system headers → system items + part entities (domain, reads, writes, after, …)
+           ReadSystems               system headers → system items + part entities (domain, in, out, after, …)
            ReadSlangItems            functions, structs, consts, uniforms → items
            ReadLocals                a body's own declarations (let, var, typed locals, parameters) → Local items, scoped
 Name       IndexNames                every item gets its Word as an indexed value, per scope (file, body, block)
@@ -68,7 +68,7 @@ Resolve    ResolveUses               each Name word → Means link to the neares
 Lint       (one system a rule; each says its rule in its first line)
            DeclaredOnce              "a name is declared once in its scope"
            HistoryNamesAnImage       "[History(x)] names an image"
-           AccessIsDeclared          "a system's body names only lists it owns or says reads / writes"
+           AccessIsDeclared          "a name after in or out is a list, image, resource, block or query"
            MergeInAFragment          "merge sits in an each fragment block"
            WritersAreOrdered         "two systems writing one thing are ordered by after"
            WholeDivision             "n / 3 on whole numbers is flagged"            (today's XS002)

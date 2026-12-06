@@ -264,8 +264,6 @@ void triangulate(BridgePolygon p)
 
 /// One bridged part a thread: its cages laid out from the bones, then triangulated.
 system bridge each b < bridgeCount
-    reads bridgeRuns, bridgePolygons, bridgeSources, bridgePins, instances, bones, boneWorld, partWorld
-    writes bridgeCage, bridgeHull, bridgeLeft, bridgeCorners, bridgeBoxes
 {
     BridgeRun r = bridgeRuns[b];
     float2 low = float2(1e30), high = float2(-1e30);

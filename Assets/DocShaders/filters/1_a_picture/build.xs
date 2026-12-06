@@ -32,7 +32,6 @@ system draw each pixel px in scene
 }
 
 system look each pixel px in shown
-    reads scene
 {
     Drawn picture;
     picture.pixels = px.size;

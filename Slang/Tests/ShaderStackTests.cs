@@ -13,7 +13,7 @@ public sealed class ShaderStackTests
 
     private const string Fragment = "import xanadu;\nfloat4 shade(Canvas canvas) { return float4(1, 0, 0, 1); }\n";
     private const string Vertex = "import xanadu;\nItemVertex deform(ItemVertex v) { return v; }\n";
-    private const string Graph = "import xanadu;\nlist float heights[64];\nsystem grow each i < 64 writes heights { heights[i] = i; }\n";
+    private const string Graph = "import xanadu;\nlist float heights[64];\nsystem grow each i < 64 out heights { heights[i] = i; }\n";
 
     [Test]
     public void FilesComposeInTheOrderTheirRolesRunUnderTheirOwnLabels()
@@ -46,7 +46,7 @@ public sealed class ShaderStackTests
     public void ASystemMayUseAListDeclaredInAnotherFile()
     {
         const string declared = "import xanadu;\nlist float heights[64];\n";
-        const string run = "import xanadu;\nsystem grow each i < 64 writes heights { heights[i] = i; }\n";
+        const string run = "import xanadu;\nsystem grow each i < 64 out heights { heights[i] = i; }\n";
         string body = ShaderStack.Compose("Lab/s", [new StackFile("heights.xs", declared), new StackFile("run.xs", run), new StackFile("look.xs", Fragment)]);
 
         CompiledShader compiled = SlangShaders.CompileEffectBody("Lab/s", body);

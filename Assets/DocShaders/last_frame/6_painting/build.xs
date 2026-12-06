@@ -10,7 +10,6 @@ image float4 shown;
 [History(shown)] image float4 before;
 
 system draw each pixel px in shown
-    reads before
 {
     // In the editor the pointer stands in for the player: this is where it is,
     // in pixels from the middle.

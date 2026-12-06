@@ -24,7 +24,7 @@ public sealed class ImagePackingTests
         image uint f;
         image float4 shown;
 
-        system flat once writes a, b, c, d, e, f
+        system flat once out a, b, c, d, e, f
         {
             ItemVertex corner(uint k) { return item.corner(k); }
             raster grid(4, 4) of corner
@@ -40,7 +40,7 @@ public sealed class ImagePackingTests
             }
         }
 
-        system sum after flat each pixel px in shown reads a, b, c, d, e, f
+        system sum after flat each pixel px in shown in a, b, c, d, e, f
         {
             px.value = float4(a[px.at] + b[px.at] + c[px.at] + d[px.at], e[px.at], float(f[px.at]));
         }

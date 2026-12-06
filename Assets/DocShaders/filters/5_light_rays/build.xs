@@ -40,7 +40,6 @@ float4 compared(float4 before, float4 after, float2 uv)
 }
 
 system look each pixel px in shown
-    reads scene
 {
     Drawn picture;
     picture.pixels = px.size;

@@ -25,13 +25,13 @@ public sealed class XsLentTests
         const uint PLACES = 64 * 64 * 12;   // tiling.PLACES
         Framing framing() { return Framing(float2(0), 0, 90); }
 
-        system make each k < 2 writes motif
+        system make each k < 2 out motif
         {
             if (k == 0) motif.fill(paths.Star(6, 0.4, 0.5), Piece(0));
             if (k == 1) motif.stroke(paths.Star(6, 0.4, 0.5), 0.04, Piece(1, 1));
         }
 
-        system place each i < PLACES reads motif writes tiles
+        system place each i < PLACES in motif out tiles
         {
             tiles.place(i, Symmetry.of(symmetry.P6M), motif, Warp().domain(framing(), float2(960, 540)));
         }
@@ -39,7 +39,7 @@ public sealed class XsLentTests
         motif.rebuild(make);
         tiles.lay(place);
 
-        system shown launch row at in tiles each meshlet m (126 corners, 42 triangles) counts motif.counts(at.page) reads motif, tiles
+        system shown launch row at in tiles each meshlet m (126 corners, 42 triangles) counts motif.counts(at.page) in motif, tiles
         {
             m = motif.placed(m, at, Warp(), framing());
             raster m

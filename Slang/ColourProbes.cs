@@ -35,7 +35,7 @@ public static class ColourProbes
         long total = lanes.Count == 0 ? 0 : Math.Min(lanes[^1].First + lanes[^1].Copies, ProbeNodes.Lanes);
         if (lanes.Count == 0)
         {
-            systems.Append($"system xanaduColour_none after {last} once writes {Count} {{ {Count} = 0; }}\n");
+            systems.Append($"system xanaduColour_none after {last} once out {Count} {{ {Count} = 0; }}\n");
             last = "xanaduColour_none";
         }
 
@@ -44,7 +44,7 @@ public static class ColourProbes
             string name = $"xanaduColour_{shaded.Function}";
             int samples = ProbeNodes.Samples;
             systems.Append($$"""
-                system {{name}} after {{last}} each t < {{shaded.Copies * samples * Points}} writes {{List}}, {{Count}}
+                system {{name}} after {{last}} each t < {{shaded.Copies * samples * Points}} out {{List}}, {{Count}}
                 {
                     uint c = t / {{samples * Points}}, s = (t / {{Points}}) % {{samples}}, p = t % {{Points}}, lane = {{shaded.First}} + c;
                     if (t == 0)

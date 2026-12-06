@@ -106,12 +106,12 @@ public sealed class ParserTests
     public void EveryDomainParses()
     {
         XsFile file = Parse("""
-            system a once writes m { }
-            system b in Sim each i < births.due max COUNT reads births { }
-            system c in Sim after b each entity e (inout Spark s, in Other o) with T without U { }
+            system a once out m { }
+            system b of Sim each i < births.due max COUNT in births { }
+            system c of Sim after b each entity e (inout Spark s, in Other o) with T without U { }
             system d each row k (inout Dot d) in dots { }
-            system f each pixel px in shown reads far { }
-            system g each entity e (in Spark s) in living { }
+            system f each pixel px in shown in far { }
+            system g each entity e (in Spark s) from living { }
             """);
         SystemItem[] systems = [.. file.Items.Cast<SystemItem>()];
         Assert.That(systems[0].Domain, Is.TypeOf<OnceDomain>());

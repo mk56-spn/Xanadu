@@ -189,7 +189,7 @@ void layRows(RigChainRun r)
 }
 
 /// One chain a thread: anchored to its bone, stepped, then drawn between its last two steps.
-system swing each c < chainCount reads chainRuns, instances, boneWorld writes chainState, sheetRows
+system swing each c < chainCount
 {
     RigChainRun r = chainRuns[c];
     float2 anchor = boneSpot(r, r.bone, r.offset);

@@ -20,7 +20,7 @@ public sealed class XsInboxGridTests
         inbox Shown looks[8];
         [Default(0)] uniform int lookCount;
 
-        system placed each n < lookCount reads looks
+        system placed each n < lookCount in looks
         {
             ItemVertex corner(uint k)
             {
@@ -50,7 +50,7 @@ public sealed class XsInboxGridTests
 
     [Test]
     public void ASystemWritingAnInboxIsRefused() =>
-        Assert.That(() => Compile(Notes.Replace("reads looks", "writes looks")),
+        Assert.That(() => Compile(Notes.Replace("in looks", "out looks")),
             Throws.InvalidOperationException.With.Message.Contains("looks is an inbox"));
 
     [Test]
@@ -71,7 +71,7 @@ public sealed class XsInboxGridTests
         image float4 shown;
         image float depth;
 
-        system sea each pixel px in shown writes depth
+        system sea each pixel px in shown out depth
         {
             depth[px.at] = px.centred.y;
             px.value = float4(1);

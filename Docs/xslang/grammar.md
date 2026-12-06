@@ -34,7 +34,7 @@ declaration = list | image | resource | inbox | outbox | block | component | tag
 
 list        = { attribute } "list" type name ( "[" [ expr ] "]" | (* [History(x)]: *) ) ";" ;   (* [Kept] [Shared] [Host] [Cached] [History(x)], one *)
 image       = { attribute } "image" type name [ "[" expr "," expr "]" ] ";" ;
-              (* [Cached] [Kept] [Shared] [History(x)], one; [View]; [Precise] or [Compact]; [Scale(s)]; [Clear(v)] *)
+              (* [Cached] [Kept] [Shared] [History(x)], one; [View]; [Precise], [Compact] or [Depth]; [Scale(s)]; [Clear(v)] *)
 resource    = { attribute } "resource" type name ";" ;                       (* [Shared] *)
 inbox       = "inbox" type name [ "[" expr "]" ] ";" ;
 outbox      = "outbox" type name [ "[" [ expr ] "]" ] ";" ;
@@ -61,8 +61,9 @@ attribute   = "[" name [ "(" text ")" ] "]" ;
 | `[Scale(0.5)] image float4 bloom;`, `image float4 held[W, H];` | `[Scale(0.5)] Image<float4> bloom;`, `[Size(W, H)] Image<float4> held;` | the box's size scaled (rounded up), or a fixed size; a pixel system over one covers that image, not the box |
 | `[Scale(0.5)] [Compact] image float4 mip;`, `[Precise] image float depth;` | `[Compact]`, `[Precise]` | the texel's format: precise is 32-bit float, compact smaller (8 or 16 bits a channel, by type); one or the other, and a view is compact already |
 | `[Cached] [Clear(130)] image float far;` | `[Cached] [Clear(130)] Image<float> far;` | what each texel starts as, every channel (0 without it) |
+| `[Depth] image float near;` | `[Depth] Image<float> near;` + `walls(colour, depth: near)` in `graph()` | a hardware depth (`d32f`), starting at 1 (or `[Clear(v)]`), the stack's own (not `[Shared]` or `[View]`). A draw into images of the stack that names it is drawn against it: one without a blend says `out` it (tests and keeps what it covers), a blended one `in` it (tests only), so the writers draw before the readers. A draw naming none tests against a depth of the runner's, kept only while the next draw merges into the same images. **Built (2026-12-06)** |
 | `image float4 mirrored view;` | `[View] Image<float4> mirrored;` | the canvas drawn again before the stack runs, from the subtree the material names |
-| `inbox Shown looks[LOOKS];` | `[Host] [Size(LOOKS)] List<Shown> looks;` | rows the CPU hands in each frame; without `[n]` the host sizes it. Systems `reads` it; one that `writes` it is refused |
+| `inbox Shown looks[LOOKS];` | `[Host] [Size(LOOKS)] List<Shown> looks;` | rows the CPU hands in each frame; without `[n]` the host sizes it. Systems read it; one whose header says `out` it is refused |
 | `[Words("Play", 20, bold)] inbox Glyph label;`, `[Typeset(status, 28)] inbox Glyph shown;`, `[Screen(960, 540)] inbox Screen table;` | `[Words(…)] List<Glyph> label;`, … | an inbox the host fills by what the library attribute says (glyphs shaped from the strings, or from what an outbox holds; a design space on the item), sized by the host. **Built (2026-12-05)** |
 | `outbox uint seen[4];` | `[Reported] [Size(4)] List<uint> seen;` | rows the GPU writes and the host reads back each frame, a few frames late. The IDE's VALUE and COST maps keep their ranges in one (`xanaduRanges`) |
 | `list RigJoint joints[];` | `List<RigJoint> joints;` | rows the systems write, as many as the host says each frame (the stack's own: not `[Shared]`, `[Host]` or `[Cached]`). Follows `outbox T name[]`; **built-but-open (2026-12-05)** |
@@ -86,7 +87,7 @@ fixture forty
 {
     markCount = 40;              // a uniform's starting value
     marks[40];                   // the size of a list the host fills or sizes
-    system layMarks each i < 40 writes marks { … }
+    system layMarks each i < 40 { … }
 }
 ```
 
@@ -99,7 +100,7 @@ the item the IDE previews on, its fragment seeing its pixel in that screen.
 
 **Reserved names.** Names starting `xanadu` are the compiler's own: what its tools add to a stack (the IDE's
 `print`/`check` ring, the VALUE and COST maps' ranges) are outboxes and `once` systems named so. A body may use a
-reserved declaration without `reads` or `writes`, and reserved systems run first in the frame (`XSlang/Checks.cs`).
+reserved declaration without ordering on it, and reserved systems run first in the frame (`XSlang/Checks.cs`).
 
 Inside bodies, `list`, `image` and `resource` names are used as they are today: `parts[k]`, `filtered(far, …)`,
 `marble.at`. A `resource` reads as its row, not as a handle.
@@ -108,36 +109,36 @@ Inside bodies, `list`, `image` and `resource` names are used as they are today: 
 ## 3. Systems: what runs
 
 ```ebnf
-system      = { attribute } "system" name [ "in" name ] [ "after" name { "," name } ]
+system      = { attribute } "system" name [ "of" name ] [ "after" name { "," name } ]
               [ "once" | domain ] { access } body ;
 domain      = "each" ( entity-dom | row-dom | index-dom | pixel-dom ) ;
-entity-dom  = "entity" name [ columns ] { filter } [ "in" name ] ;
+entity-dom  = "entity" name [ columns ] { filter } [ "from" name ] ;
 row-dom     = "row" name columns "in" name ;
 index-dom   = name ( "<" expr [ "max" expr ] [ "in" "groups" "of" expr ] | "in" expr "groups" "of" expr | "given" "by" "host" ) ;
 pixel-dom   = "pixel" name "in" name ;
 columns     = "(" column { "," column } ")" ;
 column      = [ "in" | "out" | "inout" ] type name ;
 filter      = ( "with" | "without" ) name { "," name } ;
-access      = ( "reads" | "writes" ) name { "," name } ;
+access      = ( "in" | "out" ) name { "," name } ;   (* only what the code can't show: a draw's [Depth] image *)
 ```
 
 | XSlang | Old attribute DSL (deleted) | Lowering |
 |---|---|---|
-| `system move once writes marble { … }` | `[Pass(1, over: 1)] void move(uint i)` | a compute node, one thread |
-| `system bear in Sim each i < births.due max COUNT reads births { … }` | `[System(Sim, over: COUNT)] void bear(uint i)` + `if (i >= births.due) return;` | for now `COUNT` threads with that early-out written by the compiler; an indirect dispatch later (README §5, `index`), with no change to the source |
+| `system move once { … }` | `[Pass(1, over: 1)] void move(uint i)` | a compute node, one thread |
+| `system bear of Sim each i < births.due max COUNT { … }` | `[System(Sim, over: COUNT)] void bear(uint i)` + `if (i >= births.due) return;` | for now `COUNT` threads with that early-out written by the compiler; an indirect dispatch later (README §5, `index`), with no change to the source |
 | `system sizeLevels each t < 512 in groups of 512 { … }`, `system think each g < ROOTS in groups of 1 { … }` | `[Pass(512, groups: 1)]`, `[Pass(1, groups: ROOTS)]` | the workgroup: k threads (a whole number the compiler knows, 1 to 1024; 64 when left out) sharing `groupshared` memory and barriers, written as plain Slang. **Built-but-open (2026-12-05)** |
-| `system expand each i in chunkCount groups of 64 reads chunkCount …` | `[Pass(groups: chunkCount)]` | `chunkCount` groups of 64 threads, every thread run; a list's first row when the GPU counts them (an indirect dispatch: the count copied into the dispatch's arguments). `i` is the thread's number. **Decided (user, 2026-12-05)** |
-| `system ordered each k given by host reads placed { … raster … }` | `[Draw(shade: …)]` with no `copies:` | a draw's copies as the host says each time it draws (the canvas's jobs); `k` is the copy. Draws only. **Decided (user, 2026-12-05)** |
+| `system expand each i in chunkCount groups of 64 …` | `[Pass(groups: chunkCount)]` | `chunkCount` groups of 64 threads, every thread run; a list's first row when the GPU counts them (an indirect dispatch: the count copied into the dispatch's arguments). `i` is the thread's number. **Decided (user, 2026-12-05)** |
+| `system ordered each k given by host { … raster … }` | `[Draw(shade: …)]` with no `copies:` | a draw's copies as the host says each time it draws (the canvas's jobs); `k` is the copy. Draws only. **Decided (user, 2026-12-05)** |
 | `system fitLarge repeat up < rowLevels when (fitLevelsMask & (1u << up)) != 0 each …` | `if` inside a `for` in `graph()` | on a repeated system, `when` is asked each round and may read the round. **Decided (user, 2026-12-05)** |
-| `system smooth after grow repeat r < passes each i < BARS writes heights { … }` | `for (uint k = 0; k < passes; k++) smooth(k);` in `graph()` | the system run n times in a row, each after the last, the body seeing its round `r` (a pass parameter); systems over numbers only. Systems that repeat over the same round (name and count) and run one after another are one loop, in their order. **Decided (user, 2026-12-05)** |
+| `system smooth after grow repeat r < passes each i < BARS { … }` | `for (uint k = 0; k < passes; k++) smooth(k);` in `graph()` | the system run n times in a row, each after the last, the body seeing its round `r` (a pass parameter); systems over numbers only. Systems that repeat over the same round (name and count) and run one after another are one loop, in their order. **Decided (user, 2026-12-05)** |
 | `system rings when coarse == 0 each pixel px in shown { … }`, `present(glow) when coarse != 0;` | `if (coarse != 0) … else …` in `graph()` | the step runs only when the value (uniforms and constants, read on the CPU) isn't 0. **Decided (user, 2026-12-05)** |
 | `block Commands next[1];`, `system cool launched by next each i < BARS in groups of 32 …` | `next.run(cool, warm);` in `graph()` | the GPU picks: a system fills the block (`next.set(k, pass, groups)`, `next.use(n)`), and the systems it launches, numbered as written (0 the first), run as one picked step after it, each over the groups its command gives. They take no `repeat` or `when`, and never wait on each other. **Decided (user, 2026-12-05)**; picked draws not built |
 | `field.spread(fade, spread) [when v];` at the top level | `field.spread(fade, spread);` in `graph()` | a block's library pass, lent the block and the numbers written; ordered like a system that writes the block (named `field_spread` for an `after`). **Decided (user, 2026-12-05)** |
 | `motif.rebuild(make);`, `tiles.lay(place);` | `motif.rebuild(make);` in `graph()` | a block's library schedule (`[Schedule]`) lent a system of the stack for its pass parameter: the system runs inside the schedule, where the schedule calls it, and not on its own; what it reads and writes is the run's, for the order. A system is lent to one run. **Built-but-open (2026-12-05)** |
-| `system plan in Sim once writes births { … }` | `[System(Sim, 1, over: 1)] void plan(uint i)` | a world system, one thread |
-| `system move in Sim each entity e (inout Spark s) { … }` | `[System(Sim)] void move(Entity e, inout Spark s)` | a world system over the rows with a `Spark`, as `BuildWorld` makes it |
+| `system plan of Sim once { … }` | `[System(Sim, 1, over: 1)] void plan(uint i)` | a world system, one thread |
+| `system move of Sim each entity e (inout Spark s) { … }` | `[System(Sim)] void move(Entity e, inout Spark s)` | a world system over the rows with a `Spark`, as `BuildWorld` makes it |
 | `system move each row k (inout Dot d) in dots { … }` | `[Each] void move(inout Dot d, uint place)` | a compute node over the list's rows |
-| `system light each pixel px in shown reads far { … }` | `[Pixels] void light(ItemInput i, Canvas canvas)` | a pixels node over `shown` |
+| `system light each pixel px in shown { … }` | `[Pixels] void light(ItemInput i, Canvas canvas)` | a pixels node over `shown` |
 
 **The pixel row.** `px.at` is the texel (`uint2`, today's `group.pixel`) and `px.value` is that texel of the image
 the system runs over, to read or write (`shown[group.pixel] = c` becomes `px.value = c`). That is all the compiler
@@ -146,10 +147,14 @@ knows. Xanadu's stage library adds the rest as a Slang `extension` on the row, s
 short forms of its fields, `px.uv` (0..1 across the item's box), and `px.screenPixel` and `px.screenUv` (where the pixel lands on the target, in pixels
 and 0..1: what `sampleScreen` takes). Today's `ItemInput i` parameter goes: a body never names `i`.
 
-**Order comes from data (principle 4).** The domain's own image or list is a write. Every other `list`, `image` or
-`resource` a body names, directly or through a plain function it calls, must be declared with `reads` or `writes`;
-naming one undeclared is an error at its line. From these the compiler orders the systems: a writer before every
-reader, and `present` (§4) after the writers of what it shows. Two writers of one thing with nothing ordering them
+**Order comes from data (principle 4).** The domain's own image or list is a write, and the images a draw merges into.
+The rest a system reads and writes comes from its compiled code: the stack is compiled once in the order its `after`s
+give, each pass's SPIR-V says which lists, resources, blocks and images it reads and writes (through the stack's
+functions and the library's alike), and when ordering by that changes the order, it is lowered and compiled again,
+its passes found in the cache (`Slang/XsAccess.cs`; decided, user, 2026-12-06). What a dispatch reads before the code
+runs (the names in an `each i < …` count, the list `launch row t in tiles` runs over) is read off the header. A header
+says `in x` or `out x` only for what the code can't show: a draw's `[Depth]` image (§2). From these the compiler orders
+the systems: a writer before every reader, and `present` (§4) after the writers of what it shows. Two writers of one thing with nothing ordering them
 is an error; `after` orders them by hand, directly or through the systems between (`paint after gather`, `gather
 after clear` puts `paint` after `clear` too). `after` also orders two systems that share nothing, and puts a reader
 before a writer: `choose after count`, where `count` reads `game` and `choose` writes it, has `count` read the `game`
@@ -196,10 +201,10 @@ merge       = "merge" expr "into" name [ "with" "blend" name ] ";" ;   (* a stat
 ```
 
 A system whose body holds a `raster` is a draw. Its domain gives the copies: `each i < COUNT` (crowd),
-`each row k (in Dot d) in dots` (memory), `each entity e (in Spark s) in living` (life onwards). Particles step 6:
+`each row k (in Dot d) in dots` (memory), `each entity e (in Spark s) from living` (life onwards). Particles step 6:
 
 ```slang
-system speck each entity e (in Spark s) in living
+system speck each entity e (in Spark s) from living
 {
     ItemVertex corner(uint k)
     {
@@ -220,7 +225,7 @@ block as its fragment entry, blend from `merge`. `frame` is the item's target, a
 `world.get<Spark>(living[copy])` goes: the column is in the header.
 
 A draw can merge into images instead of the frame: `merge colour into albedo; merge m into mask;` in one fragment
-fills each (`[Draw]` returning a struct, a field an image, today), and the system says `writes albedo, mask`. A draw
+fills each (`[Draw]` returning a struct, a field an image, today), and the system writes `albedo` and `mask` by merging into them. A draw
 with no copies is `once`.
 
 `raster grid(c, r) of corner` cuts the item's quad into `c` x `r` cells (`[Draw(c, r)]` today): `corner(k)` is
@@ -288,9 +293,9 @@ Everything else in a body (`time`, `dt`, `text("…")`, `keyboard.held(…)`, `p
 | Batch | Constructs |
 |---|---|
 | A | §1, the shade sugar |
-| B | `image` (`[Cached]`, `[History]`), `system … each pixel … reads`, the pixel row, `present` as a use |
-| C | `list`, `resource`, `once`, `writes` |
-| D | `component`, `query`, `in Sim`, `each i < … max …`, `each entity`, `each row`, §5, the draw (§4) |
+| B | `image` (`[Cached]`, `[History]`), `system … each pixel …`, the pixel row, `present` as a use |
+| C | `list`, `resource`, `once` |
+| D | `component`, `query`, `of Sim`, `each i < … max …`, `each entity`, `each row`, §5, the draw (§4) |
 | E | the mesh draw (§4) |
 
 ## 7. Open, in the order the batches need them

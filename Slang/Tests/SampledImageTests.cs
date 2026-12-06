@@ -22,7 +22,7 @@ public sealed class SampledImageTests
 
         system soft each pixel px in glow { px.value = float4(px.uv, 0, 1); }
 
-        system look each pixel px in shown reads glow
+        system look each pixel px in shown in glow
         {
             px.value = sampled(glow, (float2(px.at) + 0.5) / 2, ceil(px.canvas.size / 2));
         }
@@ -33,7 +33,7 @@ public sealed class SampledImageTests
     /// <summary>A draw over the box, after the pixel system, merging into <c>shown</c> what <paramref name="look"/> says.</summary>
     private static string Drawn(string look) => Reader + $$"""
 
-        system flat after look once reads glow writes shown
+        system flat after look once in glow out shown
         {
             ItemVertex corner(uint k) { return item.corner(k); }
             raster 4 corners of corner as strip
@@ -64,7 +64,7 @@ public sealed class SampledImageTests
     [Test]
     public void ASystemThatWritesTheImageItSamplesIsRefused()
     {
-        string both = Reader.Replace("system look each pixel px in shown reads glow", "system look after soft each pixel px in shown writes glow")
+        string both = Reader.Replace("system look each pixel px in shown in glow", "system look after soft each pixel px in shown out glow")
             .Replace("px.value = sampled(", "glow[px.at / 2] = 0;\n    px.value = sampled(");
 
         Assert.That(() => Compile(both), Throws.Exception.With.Message.Contains("touches it as an image too"));
@@ -111,7 +111,7 @@ public sealed class SampledImageTests
         string compute = Reader + """
 
             list float4 outBuf[4];
-            system probe after soft each i < 4 reads glow writes outBuf { outBuf[i] = sampled(glow).at(float2(i, 0), float2(4)); }
+            system probe after soft each i < 4 in glow out outBuf { outBuf[i] = sampled(glow).at(float2(i, 0), float2(4)); }
             """;
 
         Assert.That(() => Compile(compute), Throws.Exception.With.Message.Contains("only in a pixel system or a draw"));
@@ -162,7 +162,7 @@ public sealed class SampledImageTests
 
             image float4 refracted;
 
-            system refract once writes refracted
+            system refract once out refracted
             {
                 ItemVertex corner(uint k) { return item.corner(k); }
                 raster 4 corners of corner as strip
@@ -192,7 +192,7 @@ public sealed class SampledImageTests
             [Scale(0.25)] image float2 vel;
             image float4 shown;
 
-            system compose each pixel px in shown reads ao, vel
+            system compose each pixel px in shown in ao, vel
             {
                 float a = sampled(ao, (float2(px.at) + 0.5) * 0.5, ao.size).r;
                 float2 v = sampled(vel, (float2(px.at) + 0.5) * 0.25, vel.size).rg;

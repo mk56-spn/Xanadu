@@ -43,7 +43,7 @@ public static partial class RecordProbes
         var systems = new StringBuilder($$"""
             [Shared] list float {{List}}[{{Lanes * Frames}}];
             [Shared] resource uint4 {{Head}};
-            system xanaduRecord_begin after {{last}} once writes {{Head}}
+            system xanaduRecord_begin after {{last}} once out {{Head}}
             {
                 uint4 head = {{Head}};
                 if (head.z != {{stamp}}u)
@@ -64,7 +64,7 @@ public static partial class RecordProbes
             var body = new StringBuilder();
             foreach (Watched watched in numbers.Take(Lanes - lane))
                 body.Append($"    {List}[{lane++} * {Frames} + slot] = float({watched.Read});\n");
-            systems.Append($"system xanaduRecord_{name} after {last} once reads {Head}, {name} writes {List}\n{{\n    if ({Head}.w >> 16 == 0)\n        return;\n"
+            systems.Append($"system xanaduRecord_{name} after {last} once in {Head}, {name} out {List}\n{{\n    if ({Head}.w >> 16 == 0)\n        return;\n"
                            + $"    uint slot = {Head}.x % {Frames};\n{body}}}\n");
             last = $"xanaduRecord_{name}";
         }
@@ -72,7 +72,7 @@ public static partial class RecordProbes
         // Nothing kept: begin alone, so the lanes show no rows left over from other code.
         if (lane > 0)
         {
-            systems.Append($"system xanaduRecord_end after {last} once writes {Head}\n{{\n    if ({Head}.w >> 16 != 0)\n        {Head}.x += 1;\n}}\n");
+            systems.Append($"system xanaduRecord_end after {last} once out {Head}\n{{\n    if ({Head}.w >> 16 != 0)\n        {Head}.x += 1;\n}}\n");
             last = "xanaduRecord_end";
         }
 

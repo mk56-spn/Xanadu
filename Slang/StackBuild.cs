@@ -275,6 +275,9 @@ public sealed partial class StackBuild
         Packs = packs;
     }
 
+    /// <summary>The systems' names in the order they run (XSlang's <see cref="XsOrder"/>).</summary>
+    public string[] Order { get; set; } = [];
+
     /// <summary>A plan whose parts a front end made (XSlang, <see cref="XsBuild"/>), over its lowered body.</summary>
     public static StackBuild From(string code, BuildParts parts) => new(code, parts);
 

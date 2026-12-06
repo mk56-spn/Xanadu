@@ -2,7 +2,7 @@
 import xanadu;
 
 /// Piece n's quad, round its line; `local` is along it from a, and across it.
-system wire each n < wireCount reads wires
+system wire each n < wireCount
 {
     ItemVertex corner(uint k)
     {

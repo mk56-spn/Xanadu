@@ -20,7 +20,7 @@ public sealed class XsDrawTargetTests
         [Scale(0.5)] image float mask;
         image float4 shown;
 
-        system gather once writes albedo, mask
+        system gather once out albedo, mask
         {
             ItemVertex corner(uint k) { return item.corner(k); }
             raster 4 corners of corner as strip
@@ -32,7 +32,7 @@ public sealed class XsDrawTargetTests
             }
         }
 
-        system compose each pixel px in shown reads albedo, mask
+        system compose each pixel px in shown in albedo, mask
         {
             px.value = albedo[px.at / 2] * mask[px.at / 2];
         }
@@ -101,7 +101,7 @@ public sealed class XsDrawTargetTests
         image float4 shown;
         image float2 motion;
 
-        system star launch grid(2, 1) cell c each meshlet m (mesh.Star<6>) writes shown, motion
+        system star launch grid(2, 1) cell c each meshlet m (mesh.Star<6>) out shown, motion
         {
             m = m.shaped(mesh.Star<6>(0.3 * c.shorter, 0.45).moved(c.middle));
             raster m
@@ -133,7 +133,7 @@ public sealed class XsDrawTargetTests
             import xanadu;
             list float4 placed[3];
             [History(placed)] list float4 before;
-            system move each i < 3 reads before writes placed { placed[i] = before[i] + 1; }
+            system move each i < 3 in before out placed { placed[i] = before[i] + 1; }
             """).Build!.Shape;
         int source = plan.Buffers.ToList().FindIndex(buffer => buffer.Name == "placed");
         BuildBuffer before = plan.Buffers.Single(buffer => buffer.Name == "before");

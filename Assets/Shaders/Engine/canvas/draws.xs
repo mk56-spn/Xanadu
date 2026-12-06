@@ -119,7 +119,7 @@ float4 haloOf(Drawn p, float2 half, float2 uv, float4 colour)
 
 /// A run of the job's placed primitives, at its place among the job's other steps, depth tested.
 [OrderDepth]
-system ordered after prepass each k given by host reads placed
+system ordered after prepass each k given by host
 {
     ItemVertex corner(uint n) { return cornerOf(item.corner(n), placed[k]); }
     raster 4 corners of corner as strip
@@ -174,7 +174,7 @@ float4 primitiveLook(ItemInput i)
 /// The opaque pre-pass: pixel-aligned plain rects, clipped on the CPU, so nothing stands between them and early depth
 /// rejection.
 [Opaque] [OrderDepth]
-system prepass after expand each k given by host reads opaque
+system prepass after expand each k given by host
 {
     ItemVertex corner(uint n) { return cornerOf(item.corner(n), opaque[k]); }
     raster 4 corners of corner as strip

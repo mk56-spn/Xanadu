@@ -37,7 +37,6 @@ float3 turned(float3 v, float3 k, float a) => v * cos(a) + cross(k, v) * sin(a) 
 
 // One thread moves the marble on by one frame: push, slow down, move, roll.
 system move once
-    writes marble
 {
     // Zero isn't a way to point, so the first frame sets the axes up.
     if (marble.started == 0)
@@ -70,8 +69,6 @@ system move once
 
 // Everything is written down around the marble, so the camera, which looks at the middle, follows it.
 system record once
-    reads marble
-    writes objects, parts
 {
     Scene s = Scene(parts, PARTS, objects, OBJECTS);
     float3 eye = marble.at;
@@ -88,7 +85,6 @@ system record once
 }
 
 system look each pixel px in shown
-    reads objects, parts
 {
     Lighting light = Lighting();
     light.background = colours.midnightBlue;

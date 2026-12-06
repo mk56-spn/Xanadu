@@ -35,27 +35,27 @@ system halve0 each pixel p in mip1
     p.value = float4(centre * 0.125 + inner * 0.125 + edges * 0.0625 + corners * 0.03125, 1.0);
 }
 
-system halve1 each pixel p in mip2 reads mip1
+system halve1 each pixel p in mip2
 {
     p.value = float4(jimenez(sampled(mip1), (float2(p.at) + 0.5) * 2.0, ceil(frame.screen * 0.5)), 1.0);
 }
 
-system halve2 each pixel p in mip3 reads mip2
+system halve2 each pixel p in mip3
 {
     p.value = float4(jimenez(sampled(mip2), (float2(p.at) + 0.5) * 2.0, ceil(frame.screen * 0.25)), 1.0);
 }
 
-system halve3 each pixel p in mip4 reads mip3
+system halve3 each pixel p in mip4
 {
     p.value = float4(jimenez(sampled(mip3), (float2(p.at) + 0.5) * 2.0, ceil(frame.screen * 0.125)), 1.0);
 }
 
-system halve4 each pixel p in mip5 reads mip4
+system halve4 each pixel p in mip5
 {
     p.value = float4(jimenez(sampled(mip4), (float2(p.at) + 0.5) * 2.0, ceil(frame.screen * 0.0625)), 1.0);
 }
 
-system halve5 each pixel p in mip6 reads mip5
+system halve5 each pixel p in mip6
 {
     p.value = float4(jimenez(sampled(mip5), (float2(p.at) + 0.5) * 2.0, ceil(frame.screen * 0.03125)), 1.0);
 }

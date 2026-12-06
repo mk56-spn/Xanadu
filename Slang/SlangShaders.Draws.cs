@@ -14,6 +14,12 @@ public sealed record CompiledDraw(CompiledShader Vertex, CompiledShader Fragment
     /// <summary>The graph's images its shade reads through <c>sampled()</c>, bound as samplers in set 2 from <see cref="SamplerBase"/>.</summary>
     public int[] Sampled { get; init; } = [];
 
+    /// <summary>What its vertex (or mesh) stage does with each of the vertex's <c>StackBuffers</c>, in the same order.</summary>
+    public GraphAccess[] VertexAccess { get; init; } = [];
+
+    /// <summary>What its fragment stage does with each of the fragment's <c>StackBuffers</c>, in the same order.</summary>
+    public GraphAccess[] FragmentAccess { get; init; } = [];
+
     /// <summary>First fragment sampler binding in set 2 for <see cref="Sampled"/> (after item, screen, depth, and any custom samplers).</summary>
     public int SamplerBase { get; init; } = 3;
 
@@ -128,7 +134,7 @@ public static partial class SlangShaders
         CompiledShader vertex = precompiledVertex ?? Vertex(build.Rewrite(source, 0, k => Unplaced + k, reach: 1));
         vertex = SpirvBindings.VertexStage(vertex, Globals.Count, allowDepth: false);
         CheckNoImages(name, pass.Name, build, vertex, 0);
-        (int[] vertexBuffers, _) = SpirvListAccess.Scan(vertex.Spirv, 1, build.Buffers.Count);
+        (int[] vertexBuffers, GraphAccess[] vertexAccess) = SpirvListAccess.Scan(vertex.Spirv, 1, build.Buffers.Count);
         bool vertexReached = forceVertexReach || Reaches(vertexBuffers, vertex.Spirv, 1);
         if (vertexReached)
             vertex = Reached(build, vertexBuffers, vertex, vertex);
@@ -139,6 +145,7 @@ public static partial class SlangShaders
 
         CompiledShader fragment;
         int[] reads = [], sampled = [], fragmentBuffers = [];
+        GraphAccess[] fragmentAccess = [];
         bool fragmentReached = false, readsScreen = false, readsDepth = false;
         int fragmentGlobals = 0, samplerBase = 3;
         if (shade is null)
@@ -163,7 +170,7 @@ public static partial class SlangShaders
             foreach (int k in sampled.Intersect(reads))
                 throw new InvalidOperationException(
                     $"{Where(name, source, shadeAt.Index)}: error: {shade} reads {build.Images[k].Name} through sampled() and touches it as an image too; a texture is one or the other within a pass.");
-            (fragmentBuffers, _) = SpirvListAccess.Scan(fragment.Spirv, 3, build.Buffers.Count);
+            (fragmentBuffers, fragmentAccess) = SpirvListAccess.Scan(fragment.Spirv, 3, build.Buffers.Count);
             fragmentReached = forceFragmentReach || Reaches(fragmentBuffers, fragment.Spirv, 3);
             int storageBase = samplerBase + sampled.Length;
             fragment = SpirvBindings.DrawFragmentStage(fragment, build, Globals.Count, samplerBase, reads, sampled);
@@ -190,7 +197,7 @@ public static partial class SlangShaders
                 vertexGlobals) { StackBuffers = vertexBuffers, Reached = vertexReached },
             new CompiledShader(fragment.Spirv, fragment.Samplers, fragment.UniformBuffers, fragment.Params, fragment.ParamsSize,
                 fragmentGlobals) { StackBuffers = fragmentBuffers, Reached = fragmentReached },
-            across, down) { Reads = reads, Sampled = sampled, SamplerBase = samplerBase, ReadsScreen = readsScreen, ReadsDepth = readsDepth,
+            across, down) { Reads = reads, Sampled = sampled, VertexAccess = vertexAccess, FragmentAccess = fragmentAccess, SamplerBase = samplerBase, ReadsScreen = readsScreen, ReadsDepth = readsDepth,
             CopiesBuffer = pass.CopiesBuffer, Translucent = pass.Translucent, Blend = pass.Blend, CoversBox = pass.CoversBox,
             Opaque = pass.Opaque, OrderDepth = pass.OrderDepth, Mesh = pass.Mesh is not null, Task = pass.Mesh?.Task is not null,
             Stencil = pass.Stencil, StencilClear = pass.StencilClear };

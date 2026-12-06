@@ -191,7 +191,6 @@ public static partial class SlangShaders
         using var _ = Xanadu.Core.Diagnostics.LaunchTrace.Span($"compile {name}");
         using var owned = SlangCache.Owned(name);
         List<ColourConversion> conversions = [.. ColourConversionsOf(source)];
-        string label = Split(name, "").Label;
         for (int pass = 0; ; pass++)
         {
             string compiled = SlangColourConversions.Apply(source, conversions, out int[] origin);
@@ -204,7 +203,7 @@ public static partial class SlangShaders
             catch (Exception exception) when (pass < MaxConversionPasses)
             {
                 // A stack's files each report under their own label: every mark says where its line 1 is.
-                List<(string, int)> marks = [(label, 1), .. LineMarks(source)];
+                List<(string, int)> marks = [(Split(name, "").Label, 1), .. LineMarks(source)];
                 List<ColourConversion> found = [.. SlangColourConversions.Find(exception.Message, marks, source, compiled, origin, string.Join("\n", LibraryImports.Of(source))).Where(conversion => !conversions.Contains(conversion))];
                 if (found.Count == 0)
                 {
@@ -228,9 +227,9 @@ public static partial class SlangShaders
     /// </summary>
     public static IReadOnlyList<ColourConversion> ColourConversionsOf(string source) => KnownConversions.Of(source);
 
-    private static CompiledShader CompileAsWritten(string name, string source, string? shadeWith)
+    private static CompiledShader CompileAsWritten(string name, string written, string? shadeWith)
     {
-        source = StackLowering.Lower(name, source, shadeWith is not null, out HostList[] filled, out GraphGroup[] groups, out StackBuild? build);
+        string source = StackLowering.Lower(name, written, shadeWith is not null, out HostList[] filled, out GraphGroup[] groups, out StackBuild? build);
         build?.Filled = filled;
         if (shadeWith is not null)
         {
@@ -247,8 +246,7 @@ public static partial class SlangShaders
         }
 
         // Storage buffers follow the samplers: every global, then the stack's buffers it reads.
-        int globalsAt = StorageBinding(source);
-        int own = Globals.Count;
+        int globalsAt = StorageBinding(source), own = Globals.Count;
         Dictionary<int, CompiledShader>? precompiledDrawFragments = null;
         (CompiledShader fragment, int[] buffers, bool reached) = build is not null && build.Images.Count == 0 && build.Passes.Any(pass => pass.Draw is { Shade: not null })
             ? CompileFragmentWithDraws(name, source, build, globalsAt, out precompiledDrawFragments)
@@ -260,6 +258,9 @@ public static partial class SlangShaders
         int fragmentGlobals = CheckDeclared(name, fragment, 2, globalsAt);
         CheckStageBuffers(name, "shade", own, build, buffers);
         CheckNoImages(name, "shade", build, fragment, 2);
+        CompiledBuild? compiled = build is null ? null : CompileBuild(name, source, build, fragment, precompiledDrawFragments);
+        if (XsAccess.Reordered(name, written, source, compiled, filled) is { } again) // ordered by what its code reads and writes
+            (compiled, groups) = (CompileBuild(name, source, again.Build, fragment, precompiledDrawFragments, compiled!.Passes), again.Groups);
         return new CompiledShader(fragment.Spirv, fragment.Samplers, fragment.UniformBuffers, fragment.Params, fragment.ParamsSize, fragmentGlobals)
         {
             Reached = reached,
@@ -267,7 +268,7 @@ public static partial class SlangShaders
             Vertex = Deforms(source) ? CompileVertex(name, source, build) : null,
             StackBuffers = buffers,
             BufferLayouts = fragment.BufferLayouts,
-            Build = build is null ? null : CompileBuild(name, source, build, fragment, precompiledDrawFragments),
+            Build = compiled,
             Groups = groups,
             CopiedSource = build is null ? source : null,
         };
@@ -319,9 +320,7 @@ public static partial class SlangShaders
         Regex.IsMatch(StripComments(source), @"\bItemVertex\s+deform\s*\(");
 
     private static string StripComments(string source) =>
-        Regex.Replace(
-            Regex.Replace(source, @"/\*.*?\*/", " ", RegexOptions.Singleline),
-            @"//[^\n]*", "");
+        Regex.Replace(Regex.Replace(source, @"/\*.*?\*/", " ", RegexOptions.Singleline), @"//[^\n]*", "");
 
     /// <summary>
     /// Where the first storage buffer (the first global) goes in the fragment's set 2:

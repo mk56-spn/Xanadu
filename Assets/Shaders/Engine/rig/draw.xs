@@ -117,8 +117,6 @@ float4 tintOf(RigSpan s, RigInstance inst, RigCorner c)
 /// One triangle a copy: the quad's first three vertices are the triangle's, its last three collapse onto its first.
 [OrderDepth]
 system rigDraw each n < copyCount
-    reads spans, corners, instances, bones, partWorld, boneWorld, joints, bridgeCorners, chainRuns, chainState, sheetRows,
-        clothRuns, clothState, skinPoints, influences, skinShares, restBones, restParts
 {
     ItemVertex corner(uint q)
     {

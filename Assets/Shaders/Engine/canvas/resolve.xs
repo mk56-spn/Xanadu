@@ -2,7 +2,7 @@
 // instances and 64-primitive chunks `expand` places: where `place` put each row, under its tree's mount, then its
 // item's own place, tint and cut, and its paint state.
 
-system resolve after hitLarge each i < resolveCount reads entries, trees, pieces, items, itemClips, hidden, rowPaints, drawnBoxes, pool, takesInput, worlds, laidBoxes, hits writes pointings, instances, chunkCount, chunks
+system resolve after hitLarge each i < resolveCount
 {
     uint inst = 0;
     uint wanted = 0;

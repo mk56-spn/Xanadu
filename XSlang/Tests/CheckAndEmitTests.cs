@@ -17,48 +17,31 @@ public sealed class CheckAndEmitTests
             image float4 shown;
             float tangle(float2 p) { return 0; }
             system measure each pixel px in far { px.value = tangle(px.centred); }
-            system light each pixel px in shown reads far { px.value = filtered(far, 1, 2); }
+            system light each pixel px in shown in far { px.value = filtered(far, 1, 2); }
             present(shown);
             """)));
     }
 
     [Test]
-    public void UndeclaredUseIsAnError() =>
-        Assert.That(Problem("""
+    public void ABodyNeedsNoHeaderForWhatItUses() =>
+        Assert.DoesNotThrow(() => _ = (Program("""
             image float4 far;
             image float4 shown;
-            system light each pixel px in shown { px.value = far[px.at]; }
-            """)!.Message, Does.Contain("light uses far without saying so"));
-
-    [Test]
-    public void UseThroughAFunctionOrStructCounts()
-    {
-        Assert.That(Problem("""
-            image float4 scene;
-            image float4 shown;
-            struct Drawn { float4 at(float2 uv) => scene[uint2(uv)]; };
-            system look each pixel px in shown { Drawn d; px.value = d.at(0); }
-            """)!.Message, Does.Contain("look uses scene"));
-    }
+            struct Drawn { float4 at(float2 uv) => far[uint2(uv)]; };
+            system look each pixel px in shown { Drawn d; px.value = d.at(0) + far[px.at]; }
+            """)));
 
     [Test]
     public void AFieldIsNotAName() =>
         Assert.DoesNotThrow(() => _ = (Program("""
             resource Marble marble;
             image float4 shown;
-            system look each pixel px in shown reads marble { px.value = px.canvas.shown + marble.at.x; }
+            system look each pixel px in shown in marble { px.value = px.canvas.shown + marble.at.x; }
             """)));
 
     [Test]
-    public void TheCountOfAnIndexDomainIsRead() =>
-        Assert.That(Problem("""
-            resource Births births;
-            system bear each i < births.due max 10 { }
-            """)!.Message, Does.Contain("bear uses births"));
-
-    [Test]
     public void ReadsMustNameSomething() =>
-        Assert.That(Problem("system a once reads nothing { }")!.Message, Does.Contain("nothing"));
+        Assert.That(Problem("system a once in nothing { }")!.Message, Does.Contain("nothing"));
 
     [Test]
     public void PreviousNamesAnImage() =>

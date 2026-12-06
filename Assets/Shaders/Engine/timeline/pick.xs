@@ -81,7 +81,7 @@ uint distanceTo(Pickable it)
 }
 
 /// Each row of `picked` before the bids: the bands and lane, no winners yet, and what was asked about.
-system clearPick each i < 4 writes picked, covered
+system clearPick each i < 4
 {
     uint bands = (inRect(pointer, panel) ? PANEL : 0) | (inRect(pointer, scrubBand) ? SCRUB : 0) |
         (inRect(pointer, timeBar) ? TIME_BAR : 0) | (inRect(pointer, rowBar) ? ROW_BAR : 0) | (inRect(pointer, body) ? BODY : 0);
@@ -98,7 +98,7 @@ system clearPick each i < 4 writes picked, covered
 }
 
 /// Each item in play bids its group's rank, then how near it is: the lowest wins its slot.
-system bid after clearPick each i < pickableCount reads pickables writes picked
+system bid after clearPick each i < pickableCount
 {
     Pickable it = pickables[i];
     uint slot, d = distanceTo(it);
@@ -108,7 +108,7 @@ system bid after clearPick each i < pickableCount reads pickables writes picked
 }
 
 /// Among the items whose bid won, a span's first and a marker's last take it.
-system name after bid each i < pickableCount reads pickables writes picked
+system name after bid each i < pickableCount
 {
     Pickable it = pickables[i];
     uint slot, d = distanceTo(it);
@@ -118,7 +118,7 @@ system name after bid each i < pickableCount reads pickables writes picked
 }
 
 /// Each winner's item, and the part of a span it took: 0 its body, 1 its start, 2 its end (TimelineGrab.Span).
-system part after name each slot < 2 reads pickables writes picked
+system part after name each slot < 2
 {
     uint tie = picked[1][slot];
     if (tie == NONE)
@@ -139,7 +139,7 @@ system part after name each slot < 2 reads pickables writes picked
 
 /// Every selectable item in the window whose marker the box touches: a lane item's sits in the middle of its row,
 /// a fixed one's in the middle of its area, both as if nothing were scrolled (TimelineInputSystem.Covered).
-system cover after clearPick each i < pickableCount reads pickables writes covered
+system cover after clearPick each i < pickableCount
 {
     Pickable it = pickables[i];
     if (box.z <= box.x || (it.what.z & SELECTABLE) == 0 || !shows(it.time.x))

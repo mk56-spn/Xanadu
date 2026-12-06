@@ -20,7 +20,7 @@ public sealed class SharedResourceTests
         [Shared] [Clear(0.5)] image float mask;
         [Shared] list uint hits[16];
 
-        system paint each pixel px in mask writes hits
+        system paint each pixel px in mask out hits
         {
             px.value = length(px.at - float2(64)) / 100;
             if (all(group.pixel == 0))
@@ -36,7 +36,7 @@ public sealed class SharedResourceTests
         [Shared] list uint hits[16];
         image float4 shown;
 
-        system look each pixel px in shown reads mask, hits
+        system look each pixel px in shown in mask, hits
         {
             px.value = float4(mask[uint2(px.screenPixel)], float(hits[0] % 7) / 7, 0, 1);
         }

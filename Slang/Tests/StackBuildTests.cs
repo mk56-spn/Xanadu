@@ -28,16 +28,16 @@ public sealed class StackBuildTests
 
         groupshared uint shared[BLOCK];
 
-        system seed each i < N in groups of 256 writes keys { keys[i] = N - i; }
+        system seed each i < N in groups of 256 out keys { keys[i] = N - i; }
 
-        system count after seed repeat round < 4 each i in N / BLOCK groups of BLOCK reads keys writes counts
+        system count after seed repeat round < 4 each i in N / BLOCK groups of BLOCK in keys out counts
         {
             shared[dispatch.thread] = (keys[i] >> (round * 8)) & 0xFF;
             GroupMemoryBarrierWithGroupSync();
             counts[dispatch.group * 256 + dispatch.thread] = shared[dispatch.thread];
         }
 
-        system turn when spin each i < N writes balls { balls[i] = float4(i, 0, 0, time); }
+        system turn when spin each i < N out balls { balls[i] = float4(i, 0, 0, time); }
 
         """;
 
@@ -164,7 +164,7 @@ public sealed class StackBuildTests
             const uint Torches = 32, PieceLamps = 16, Beacons = 25;
             const uint Total = Torches + PieceLamps + Beacons;
             list float lamps[Total];
-            system light each i < Total writes lamps { lamps[i] = float(i); }
+            system light each i < Total out lamps { lamps[i] = float(i); }
             """;
         CompiledBuild build = SlangShaders.CompileEffectBody("s", Body(graph, "import xanadu;\nfloat4 shade(ItemInput i) => float4(lamps[0]);\n")).Build!;
 
@@ -182,8 +182,8 @@ public sealed class StackBuildTests
             image float4 c;
 
             system makeA each pixel px in a { px.value = float4(1, 0, 0, 1); }
-            system makeB each pixel px in b reads a { px.value = a[px.at] * 0.5; }
-            system makeC each pixel px in c reads b { px.value = b[px.at] * 2.0; }
+            system makeB each pixel px in b in a { px.value = a[px.at] * 0.5; }
+            system makeC each pixel px in c in b { px.value = b[px.at] * 2.0; }
 
             present(c);
             """;
@@ -208,8 +208,8 @@ public sealed class StackBuildTests
             [Cached] list float baked[64];
             image float4 shown;
 
-            system bake each i < 64 writes baked { baked[i] = worldSeed + float(i); }
-            system show each pixel px in shown reads baked { px.value = float4(baked[0] * bloom, 0, 0, 1); }
+            system bake each i < 64 out baked { baked[i] = worldSeed + float(i); }
+            system show each pixel px in shown in baked { px.value = float4(baked[0] * bloom, 0, 0, 1); }
 
             present(shown);
             """;

@@ -20,7 +20,7 @@ internal static class Caching
                 Folder + "1_the_hard_way"),
             new DocStep(
                 "Two halves. Same picture, split in two: measure writes each pixel's distance into an image called " +
-                "far, and light reads it back (its header says reads far) and picks a colour. Nothing is saved yet, both still run every frame, " +
+                "far, and light reads it back (nothing tells it to wait: its code reads far, so it runs after measure) and picks a colour. Nothing is saved yet, both still run every frame, " +
                 "but now there's a clean line between the slow part and the quick part.",
                 Folder + "2_two_halves"),
             new DocStep(

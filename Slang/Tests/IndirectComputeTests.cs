@@ -22,8 +22,8 @@ public sealed class IndirectComputeTests
             list uint gcount[4];
             list float bars[128];
 
-            system seed once writes gcount { gcount[0] = 2; }
-            system work each i in gcount groups of 32 reads gcount writes bars { bars[i] = 1.0; }
+            system seed once out gcount { gcount[0] = 2; }
+            system work each i in gcount groups of 32 in gcount out bars { bars[i] = 1.0; }
 
             float4 shade(ItemInput i) { return bars[0]; }
             """);
@@ -51,7 +51,7 @@ public sealed class IndirectComputeTests
 
             list float weights[8];
 
-            system bad each i in weights groups of 32 writes weights { weights[i] = 0.0; }
+            system bad each i in weights groups of 32 out weights { weights[i] = 0.0; }
             """));
         Assert.That(problem!.Message, Does.Contain("holds uints"));
     }

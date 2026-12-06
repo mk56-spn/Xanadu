@@ -29,12 +29,12 @@ struct Tunnel : ISurface
     }
 }
 
-system make each i < PAGES * 128 in groups of 128 writes pool
+system make each i < PAGES * 128 in groups of 128
 {
     pool.grid(Tunnel(), i, CELLS, 0, 0);
 }
 
-system shown launch grid(PAGES, 1) cell c each meshlet m (128 corners, 128 triangles) counts pool.counts() reads pool
+system shown launch grid(PAGES, 1) cell c each meshlet m (128 corners, 128 triangles) counts pool.counts()
 {
     float scale = m.corner.rest.size.y / 810;
     Placement3 p = Placement3();

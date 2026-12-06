@@ -35,7 +35,7 @@ Placement3 placed(uint k, float scale)
     return p;
 }
 
-system make each i < STEPS * EACH * 128 in groups of 128 writes pool
+system make each i < STEPS * EACH * 128 in groups of 128
 {
     MeshPage p = pool.page(i, EACH);
     uint k = p.object;
@@ -56,7 +56,7 @@ system make each i < STEPS * EACH * 128 in groups of 128 writes pool
         pool.grid(Sphere(110).lumpy(7, 70), p, CELLS);
 }
 
-system shown launch grid(STEPS * EACH, 1) cell page each meshlet m (128 corners, 128 triangles) counts pool.counts() reads pool
+system shown launch grid(STEPS * EACH, 1) cell page each meshlet m (128 corners, 128 triangles) counts pool.counts()
 {
     float scale = m.corner.rest.size.y / 810;
     m = pool.pulled(m, placed(pool.objectOf(copy), scale), camera(scale));

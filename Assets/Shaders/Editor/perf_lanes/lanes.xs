@@ -20,7 +20,7 @@ float sampleAt(int lane, int age)
     return history[lane * HISTORY + idx];
 }
 
-system draw each pixel here in shown reads history, colours, marks
+system draw each pixel here in shown
 {
     float2 size = max(here.size, float2(1));
     float2 uv = (here.centred / size) + 0.5;

@@ -20,9 +20,9 @@ public sealed class PickedPassTests
         list float bars[64];
         block Commands next[2];
 
-        system pick once writes next { next.set(0, 1, uint3(2, 1, 1)); next.use(1); }
-        system cool launched by next each i < 64 in groups of 32 writes bars { bars[i] = 0.25; }
-        system warm launched by next each i < 64 in groups of 32 writes bars { bars[i] = 0.75; }
+        system pick once out next { next.set(0, 1, uint3(2, 1, 1)); next.use(1); }
+        system cool launched by next each i < 64 in groups of 32 out bars { bars[i] = 0.25; }
+        system warm launched by next each i < 64 in groups of 32 out bars { bars[i] = 0.75; }
 
         float4 shade(ItemInput i) { return bars[0]; }
         """;
@@ -55,9 +55,9 @@ public sealed class PickedPassTests
             image float4 right[16, 16];
             block Commands next[1];
 
-            system pick once writes next { next.set(0, 0, uint3(1, 1, 1)); next.use(1); }
-            system fillLeft launched by next each i < 16 in groups of 16 writes left { left[uint2(i, 0)] = float4(1, 0, 0, 1); }
-            system fillRight launched by next each i < 16 in groups of 16 writes right { right[uint2(i, 0)] = float4(0, 0, 1, 1); }
+            system pick once out next { next.set(0, 0, uint3(1, 1, 1)); next.use(1); }
+            system fillLeft launched by next each i < 16 in groups of 16 out left { left[uint2(i, 0)] = float4(1, 0, 0, 1); }
+            system fillRight launched by next each i < 16 in groups of 16 out right { right[uint2(i, 0)] = float4(0, 0, 1, 1); }
 
             present(left);
             """);

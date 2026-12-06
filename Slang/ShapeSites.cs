@@ -80,7 +80,7 @@ public static partial class ShapeSites
             #line 1 "{{Label}}.xs"
             import xanadu.shape;
             outbox float4 {{List}}[{{Threads * Region}}];
-            system {{Pass}} each t < {{Threads}} writes {{List}}
+            system {{Pass}} each t < {{Threads}} out {{List}}
             {
                 float2 size = max({{Canvas}}.xy, float2(1.0));
                 float2 pixel = t == {{Grid * Grid}} ? {{Canvas}}.zw : (float2(t % {{Grid}}, t / {{Grid}}) + 0.5) / {{Grid}}.0 * size;

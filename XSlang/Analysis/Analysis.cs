@@ -48,7 +48,6 @@ public sealed class Analysis
                 new ViewsAreRead(),
                 new DomainIsDeclared(),
                 new QueryDomainIsAQuery(),
-                new BodyNamesWhatItSays(),
 
                 // How a system is run
                 new LaunchedByCommands(),

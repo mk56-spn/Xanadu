@@ -32,7 +32,6 @@ float2 steer()
 
 // One thread moves the marble on by one frame: push, slow down, move.
 system move once
-    writes marble
 {
     float step = min(dt, 1.0 / 30);
     float2 push = steer() * PUSH * step;
@@ -44,8 +43,6 @@ system move once
 
 // Everything is written down around the marble, so the camera, which looks at the middle, follows it.
 system record once
-    reads marble
-    writes objects, parts
 {
     Scene s = Scene(parts, PARTS, objects, OBJECTS);
     float3 eye = marble.at;
@@ -57,7 +54,6 @@ system record once
 }
 
 system look each pixel px in shown
-    reads objects, parts
 {
     Lighting light = Lighting();
     light.background = colours.midnightBlue;

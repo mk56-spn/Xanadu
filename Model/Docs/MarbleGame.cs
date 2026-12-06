@@ -21,7 +21,7 @@ internal static class MarbleGame
                 Folder + "1_a_marble"),
             new DocStep(
                 "Pushing it about. A game has to remember things, so resource Marble marble keeps where the marble is " +
-                "and how fast it's going from frame to frame. move runs once, on one thread, and its header says " +
+                "and how fast it's going from frame to frame. move runs once, on one thread, and its code " +
                 "writes marble; record and look read it, so move goes before anything is drawn. The " +
                 "keys add speed, GRIP takes some away, and speed times dt moves it. The camera can only look at " +
                 "the middle, so everything is drawn around the marble and the floor slides past instead. Notice it " +

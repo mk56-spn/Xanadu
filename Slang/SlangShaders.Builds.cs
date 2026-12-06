@@ -160,9 +160,12 @@ public static partial class SlangShaders
             $"{name}: {stage} reads {bound} storage buffers{buffers}, counting the library's {Globals.Count} globals; SDL_GPU binds {MaxStageBuffers}. Share a buffer between arrays.");
     }
 
-    /// <summary>The BUILD brick compiled: each pass's compute stage, each buffer's size from the fragment's reflection.</summary>
+    /// <summary>
+    /// The BUILD brick compiled: each pass's compute stage, each buffer's size from the fragment's reflection.
+    /// <paramref name="compiledPasses"/>, when given, are its passes already: the same code put in another order.
+    /// </summary>
     private static CompiledBuild CompileBuild(string name, string source, StackBuild build, CompiledShader fragment,
-        Dictionary<int, CompiledShader>? precompiledDrawFragments = null)
+        Dictionary<int, CompiledShader>? precompiledDrawFragments = null, CompiledPass[]? compiledPasses = null)
     {
         using var _ = Xanadu.Core.Diagnostics.LaunchTrace.Span("c#: compile build (passes, draws)");
         var bytes = new long[build.Buffers.Count];
@@ -178,10 +181,11 @@ public static partial class SlangShaders
                     $"{Where(name, source, buffer.Start)}: error: {buffer.Name} takes {bytes[k]:N0} bytes; a buffer takes at most {MaxBufferBytes:N0}.");
         }
 
-        CompiledPass[] passes = CompileAllPasses(name, source, build, precompiledDrawFragments);
+        CompiledPass[] passes = compiledPasses ?? CompileAllPasses(name, source, build, precompiledDrawFragments);
 
         // Passes the GPU picks between share one binding layout: values, lists, storage images and samplers.
-        UnifyPicked(name, source, build, passes);
+        if (compiledPasses is null)
+            UnifyPicked(name, source, build, passes);
 
         // A view is the canvas the host drew; a write would be lost to the next frame's draw, or race the reads.
         for (int p = 0; p < passes.Length; p++)

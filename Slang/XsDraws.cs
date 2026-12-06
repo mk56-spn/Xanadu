@@ -140,7 +140,7 @@ internal static class XsDraws
 
                 return (held.ToString(), read.ToString(), query);
             default:
-                throw new XsError(file.Label, system.Line, $"{system.Name} draws over numbers (each i < n), a list's rows (each row k (in T r) in list) or a query's entities (each entity e (in T t) in query); others aren't built yet");
+                throw new XsError(file.Label, system.Line, $"{system.Name} draws over numbers (each i < n), a list's rows (each row k (in T r) in list) or a query's entities (each entity e (in T t) from query); others aren't built yet");
         }
     }
 

@@ -53,13 +53,13 @@ LayoutRows canvasRows()
 }
 
 /// Every row's asked size and packed flags, across all SMs.
-system prepLarge after layOutFast when (rowCount > 512 || parentCount > 255 || rowLevels >= 31 || hasGrids != 0) each r < rowCount reads positions, boxes, turns, groupPoses, tweenPoses, opacities, clips, takesInput, hidden, owners, containers, flexes, anchors, dropdownLists, scrolls, ignoresLayout, childOrder, levelParents, levelStarts writes asked, rowFlags, laidBoxes, laidPositions, worlds
+system prepLarge after layOutFast when (rowCount > 512 || parentCount > 255 || rowLevels >= 31 || hasGrids != 0) each r < rowCount
 {
     prepRows(canvasRows(), r, MostTrees);
 }
 
 /// The trees laid out and placed, level by level, from one group; this frame's hits and chunks start empty.
-system layOutLarge after prepLarge when (rowCount > 512 || parentCount > 255 || rowLevels >= 31 || hasGrids != 0) && rowCount <= LargeSpread each thread < 512 in groups of 512 reads positions, boxes, turns, groupPoses, tweenPoses, opacities, clips, takesInput, hidden, owners, containers, flexes, anchors, dropdownLists, scrolls, ignoresLayout, childOrder, levelParents, levelStarts writes hits, chunkCount, asked, rowFlags, laidBoxes, laidPositions, worlds
+system layOutLarge after prepLarge when (rowCount > 512 || parentCount > 255 || rowLevels >= 31 || hasGrids != 0) && rowCount <= LargeSpread each thread < 512 in groups of 512
 {
     if (thread < MostTrees)
         hits[thread] = uint4(0, NoSlot, 0, hitFrame);
@@ -74,12 +74,12 @@ system layOutLarge after prepLarge when (rowCount > 512 || parentCount > 255 || 
 /// A round a level, deepest first, skipping the levels with nothing to fit. 64 x 256 threads: ui.layout's SpreadThreads.
 system fitLarge after layOutLarge repeat up < rowLevels
     when (rowCount > 512 || parentCount > 255 || rowLevels >= 31 || hasGrids != 0) && rowCount > LargeSpread && ((fitLevelsMask & (1u << (rowLevels - 1 - up))) != 0 || rowLevels - up > 31)
-    each thread < 64 * 256 in groups of 64 reads positions, boxes, turns, groupPoses, tweenPoses, opacities, clips, takesInput, hidden, owners, containers, flexes, anchors, dropdownLists, scrolls, ignoresLayout, childOrder, levelParents, levelStarts writes asked, rowFlags, laidBoxes, laidPositions, worlds
+    each thread < 64 * 256 in groups of 64
 {
     fitLevel(canvasRows(), thread, rowLevels - 1 - up, fitLevelsMask);
 }
 
-system topLarge after fitLarge when (rowCount > 512 || parentCount > 255 || rowLevels >= 31 || hasGrids != 0) && rowCount > LargeSpread each thread < 64 * 256 in groups of 64 reads positions, boxes, turns, groupPoses, tweenPoses, opacities, clips, takesInput, hidden, owners, containers, flexes, anchors, dropdownLists, scrolls, ignoresLayout, childOrder, levelParents, levelStarts writes asked, rowFlags, laidBoxes, laidPositions, worlds, hits, chunkCount
+system topLarge after fitLarge when (rowCount > 512 || parentCount > 255 || rowLevels >= 31 || hasGrids != 0) && rowCount > LargeSpread each thread < 64 * 256 in groups of 64
 {
     if (thread < MostTrees)
         hits[thread] = uint4(0, NoSlot, 0, hitFrame);
@@ -88,13 +88,13 @@ system topLarge after fitLarge when (rowCount > 512 || parentCount > 255 || rowL
     placeTops(canvasRows(), thread, rowLevels);
 }
 
-system arrangeLarge after topLarge repeat level < rowLevels when (rowCount > 512 || parentCount > 255 || rowLevels >= 31 || hasGrids != 0) && rowCount > LargeSpread each thread < 64 * 256 in groups of 64 reads positions, boxes, turns, groupPoses, tweenPoses, opacities, clips, takesInput, hidden, owners, containers, flexes, anchors, dropdownLists, scrolls, ignoresLayout, childOrder, levelParents, levelStarts writes asked, rowFlags, laidBoxes, laidPositions, worlds
+system arrangeLarge after topLarge repeat level < rowLevels when (rowCount > 512 || parentCount > 255 || rowLevels >= 31 || hasGrids != 0) && rowCount > LargeSpread each thread < 64 * 256 in groups of 64
 {
     arrangeLevel(canvasRows(), thread, level);
 }
 
 /// Multi-SM PointerIn + hit-testing across all active rows.
-system hitLarge after arrangeLarge when (rowCount > 512 || parentCount > 255 || rowLevels >= 31 || hasGrids != 0) each r < rowCount reads owners, trees, ranks, rowFlags, laidBoxes, worlds writes pointerIns, hits
+system hitLarge after arrangeLarge when (rowCount > 512 || parentCount > 255 || rowLevels >= 31 || hasGrids != 0) each r < rowCount
 {
     uint f = rowFlags[r];
     uint t = f >> 24;

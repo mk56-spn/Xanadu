@@ -13,7 +13,7 @@ public static class XsWords
     private static readonly HashSet<string> Always =
     [
         "list", "image", "resource", "inbox", "outbox", "texture", "component", "tag", "query", "block", "fixture",
-        "system", "after", "once", "each", "reads", "writes", "repeat", "when", "launch", "launched", "raster", "merge",
+        "system", "after", "once", "each", "in", "out", "from", "repeat", "when", "launch", "launched", "raster", "merge",
         "into", "spawn", "despawn", "given", "with", "without", "of", "as",
     ];
 

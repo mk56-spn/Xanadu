@@ -35,7 +35,6 @@ system measure each pixel px in far
 }
 
 system light each pixel px in shown
-    reads far
 {
     px.value = float4(look(far[px.at].r), 1);
 }

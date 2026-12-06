@@ -22,19 +22,19 @@ public sealed class XsOrderTests
         list float values[64];
         resource uint total;
 
-        system tally AFTER_TALLY each i < 64 writes total
+        system tally AFTER_TALLY each i < 64 out total
         {
             InterlockedAdd(total, 1);
         }
 
-        system reset AFTER_RESET each i < 64 writes values, total
+        system reset AFTER_RESET each i < 64 out values, total
         {
             values[i] = 0;
             if (i == 0)
                 total = 0;
         }
 
-        system fill after tally each i < 64 reads total writes values
+        system fill after tally each i < 64 in total out values
         {
             values[i] = total;
         }

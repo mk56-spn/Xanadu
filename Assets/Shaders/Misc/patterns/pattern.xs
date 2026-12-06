@@ -71,7 +71,7 @@ struct Arranged : IArrangement
 };
 
 /// Run inside tiles.lay, below.
-system place each i < PLACES reads motif writes tiles
+system place each i < PLACES
 {
     Arranged a = { rules().moves, design == 1, bloom, time };
     tiles.place(i, rules(), motif, warp().domain(framing(), VIEW), a);
@@ -81,7 +81,7 @@ motif.rebuild(make);
 tiles.lay(place);
 
 /// Every copy laid this frame, over the backdrop.
-system shown after backdrop launch row at in tiles each meshlet m (126 corners, 42 triangles) counts motif.counts(at.page) reads motif, tiles writes hi
+system shown after backdrop launch row at in tiles each meshlet m (126 corners, 42 triangles) counts motif.counts(at.page)
 {
     m = motif.placed(m, at, warp(), framing());
     raster m
@@ -92,7 +92,7 @@ system shown after backdrop launch row at in tiles each meshlet m (126 corners, 
     }
 }
 
-system backdrop once writes hi
+system backdrop once
 {
     ItemVertex corner(uint k) { return item.corner(k); }
     raster 4 corners of corner as strip
@@ -104,7 +104,7 @@ system backdrop once writes hi
 }
 
 /// The supersampled target resolved into the frame.
-system presentHi once reads hi
+system presentHi once
 {
     ItemVertex corner(uint k) { return item.corner(k); }
     raster 4 corners of corner as strip

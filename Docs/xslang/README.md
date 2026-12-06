@@ -49,8 +49,9 @@ they are: **named calls**, not implied steps between blocks.
    is a pattern over columns that earned a name, the way a string is an array that earned one. A concept becomes a
    keyword only if people write it all the time, naming it lets the compiler enforce something, and it lowers
    mechanically to plain arrays and loops.
-4. **Order comes from data, not from a script.** A system says what it reads and writes; the compiler orders systems,
-   places barriers and reports clashes. There is no hand-written `graph()`.
+4. **Order comes from data, not from a script.** What a system reads and writes is what its compiled code does; the
+   compiler orders systems, places barriers and reports clashes. There is no hand-written `graph()`, and no list of
+   reads and writes to keep in step with the body.
 5. **Only what is guaranteed is exposed.** Workgroups share memory and a wave never crosses one; fragments run in
    2×2 quads. Wave size, which rows share a wave and the order waves run in are not promised by any API, so the
    language promises none of them.
