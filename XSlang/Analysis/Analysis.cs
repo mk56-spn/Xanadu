@@ -12,7 +12,7 @@ public sealed class Analysis
 {
     public EntityStore Store { get; } = new();
 
-    private Analysis(IEnumerable<(string Label, string Text)> files)
+    private Analysis(IEnumerable<(string Label, string Text)> files, bool whole)
     {
         foreach (var (label, text) in files)
             Store.CreateEntity(new Label(label), new SourceText(text));
@@ -22,6 +22,8 @@ public sealed class Analysis
             new SystemGroup("Lex") { new SplitWords() },
             new SystemGroup("Parse") { new ReadItems() },
             new SystemGroup("Bodies") { new ReadScopes(), new ReadLocals() },
+        };
+        SystemGroup[] rest = whole ? [
             new SystemGroup("Resolve") { new ResolveUses(), new ResolveMembers(), new ReadAccess() },
             new SystemGroup("Lint")
             {
@@ -65,12 +67,17 @@ public sealed class Analysis
                 new NeverGiven(),
             },
             new SystemGroup("Paint") { new PaintWords() },
-        };
+        ] : [];
+        foreach (SystemGroup group in rest)
+            root.Add(group);
         root.Update(default);
     }
 
     /// <summary>These files (label, text), analysed.</summary>
-    public static Analysis Of(IEnumerable<(string Label, string Text)> files) => new(files);
+    public static Analysis Of(IEnumerable<(string Label, string Text)> files) => new(files, true);
+
+    /// <summary>These files read through Bodies only: their words, items and scopes, nothing resolved or checked.</summary>
+    public static Analysis Scoped(IEnumerable<(string Label, string Text)> files) => new(files, false);
 
     /// <summary>The file entities, in the order given.</summary>
     public IEnumerable<Entity> Files => Each(Store.Query<Label, SourceText>()).OrderBy(file => file.Id);

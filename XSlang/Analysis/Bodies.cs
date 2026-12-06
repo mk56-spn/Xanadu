@@ -49,9 +49,9 @@ internal sealed class ReadScopes : QuerySystem<SourceText, Label>
         // Past a return's semantic: float4 main() : SV_Target {
         if (before >= 2 && tokens[before].IsWord && tokens[before - 1].Is(":") && tokens[before - 2].Is(")"))
             before -= 2;
-        if (before >= 0 && tokens[before].Is(")") && Opening(tokens, before) is { } paren && paren > 0 && tokens[paren - 1].IsWord)
+        if (before >= 0 && tokens[before].Is(")") && Opening(tokens, before) is { } paren && Named(tokens, paren) is { } name)
         {
-            Tags kind = Array.IndexOf(Statements, tokens[paren - 1].Text) >= 0 ? Tags.Get<Scope.Block>() : Tags.Get<Scope.Function>();
+            Tags kind = Array.IndexOf(Statements, tokens[name].Text) >= 0 ? Tags.Get<Scope.Block>() : Tags.Get<Scope.Function>();
             return (new Reach(tokens[paren].Start, tokens[open].Start, tokens[close].End), kind);
         }
 
@@ -62,6 +62,27 @@ internal sealed class ReadScopes : QuerySystem<SourceText, Label>
         }
 
         return (new Reach(tokens[open].Start, tokens[open].Start, tokens[close].End), Tags.Get<Scope.Block>());
+    }
+
+    /// <summary>The word naming what the <c>(</c> at <paramref name="paren"/> opens, past a generic's <c>&lt;…&gt;</c> (<c>paint&lt;M : IShape&gt;(</c>); null for none.</summary>
+    private static int? Named(Token[] tokens, int paren)
+    {
+        int k = paren - 1;
+        if (k > 0 && tokens[k].Is(">"))
+        {
+            for (int depth = 0; k >= 0; k--)
+            {
+                depth += tokens[k].Is(">") ? 1 : tokens[k].Is("<") ? -1 : 0;
+                if (depth == 0)
+                    break;
+                if (tokens[k].Is(";") || tokens[k].Is("{") || tokens[k].Is("}"))
+                    return null;
+            }
+
+            k--;
+        }
+
+        return k >= 0 && tokens[k].IsWord ? k : null;
     }
 
     /// <summary>The <c>(</c> that the <c>)</c> at <paramref name="close"/> closes; null when none does.</summary>

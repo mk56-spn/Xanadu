@@ -137,8 +137,13 @@ struct NeverUsed : IEachEntity<Word>  (filter: any item tag, without Entry)
       (`SlangUnused`), rename and go-to (`SlangRename`), usages (`SlangUsages`) and the globals' and fields' colours
       (`SlangDeclared`) are thin readers of it now, their regex gone. The editor makes one analysis per text version,
       off the frame, and the caret's usages read that one. Plain Slang constants now carry their name (`Parser.Variable`).
-      Left on the old text reading: `SlangNames`, behind the refactors (inline variable, extract function, the measure
-      fix, signatures, call hierarchy), and with it `XsWords.BeforeAName`.
+      The refactors then moved too (2026-12-06): `XSlang.Code` is one text analysed for them (blanked code, tokens,
+      functions and systems from the scopes, each local's declaration, written type and uses from the links), and
+      inline variable, extract variable, extract function, the measure fix and the call hierarchy read it; signature
+      help only needs the blanked text, lexed. `SlangNames`, the last regex name reader, is deleted. The call
+      hierarchy reads its texts through Bodies only (`Analysis.Scoped`), in parallel. A generic function
+      (`paint<M : IShape>(…) { }`) is now a function scope, not a plain block. `XsWords.BeforeAName` is left only for
+      the colour conversions' reading of compiled code.
 - [ ] Step 5: completions.
 
 ## 7. Decisions and open points

@@ -58,4 +58,17 @@ public sealed class SlangCallHierarchyTests
         Assert.That(hierarchy.FunctionAt(0, 3, 30), Is.EqualTo("twice"), "inside its body");
         Assert.That(hierarchy.FunctionAt(0, 5, 2), Is.Null, "an attribute, outside any body");
     }
+
+    [Test]
+    public void AGenericFunctionAndASystemCallToo()
+    {
+        string[] stack =
+        [
+            "void paint<M : IShape>(M shape) { wave(shape.size); }",
+            "image float4 shown;",
+            "system lit each pixel px in shown { shown[px] = wave(1.0); }",
+        ];
+        var hierarchy = new SlangCallHierarchy([stack]);
+        Assert.That(hierarchy.Callers("wave").Select(c => (c.Name, c.Line, c.Column)), Is.EqualTo(new[] { ("paint", 0, 5), ("lit", 2, 7) }));
+    }
 }

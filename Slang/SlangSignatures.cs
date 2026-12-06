@@ -31,9 +31,8 @@ public static class SlangSignatures
     /// </summary>
     public static CallAtCaret? CallAt(IReadOnlyList<string> lines, int line, int column)
     {
-        var text = new SlangNames(lines);
-        string code = text.Code;
-        int at = text.Offset(line, column);
+        string code = XSlang.Code.Blank(string.Join('\n', lines));
+        int at = Offset(lines, line, column);
         if (at < 0)
             return null;
         int depth = 0, commas = 0;
@@ -52,8 +51,8 @@ public static class SlangSignatures
             {
                 if (NameBefore(code, i) is { } name && !NotCalls.Contains(code[name..NameEnd(code, name)]))
                 {
-                    (int nameLine, int nameColumn) = text.Place(name);
-                    (int openLine, int openColumn) = text.Place(i);
+                    (int nameLine, int nameColumn) = Place(code, name);
+                    (int openLine, int openColumn) = Place(code, i);
                     return new CallAtCaret(code[name..NameEnd(code, name)], nameLine, nameColumn, openLine, openColumn, commas,
                         Math.Max(commas + 1, Count(code, i)));
                 }
@@ -69,9 +68,8 @@ public static class SlangSignatures
     /// <summary>Whether a place is still inside the call whose bracket is at (<paramref name="openLine"/>, <paramref name="openColumn"/>): past it, short of its closer.</summary>
     public static bool Inside(IReadOnlyList<string> lines, int openLine, int openColumn, int line, int column)
     {
-        var text = new SlangNames(lines);
-        string code = text.Code;
-        int open = text.Offset(openLine, openColumn), at = text.Offset(line, column);
+        string code = XSlang.Code.Blank(string.Join('\n', lines));
+        int open = Offset(lines, openLine, openColumn), at = Offset(lines, line, column);
         if (open < 0 || at <= open || code[open] != '(')
             return false;
         int depth = 0;
@@ -195,4 +193,23 @@ public static class SlangSignatures
         return any ? commas + 1 : 0;
     }
 
+    /// <summary>The offset of a line and column; -1 off the lines.</summary>
+    private static int Offset(IReadOnlyList<string> lines, int line, int column)
+    {
+        if (line < 0 || line >= lines.Count)
+            return -1;
+        int offset = 0;
+        for (int l = 0; l < line; l++)
+            offset += lines[l].Length + 1;
+        return offset + Math.Clamp(column, 0, lines[line].Length);
+    }
+
+    /// <summary>The line and column of an offset.</summary>
+    private static (int Line, int Column) Place(string code, int offset)
+    {
+        int start = code.LastIndexOf('\n', Math.Max(0, offset - 1)) + 1;
+        if (offset == 0)
+            start = 0;
+        return (code.AsSpan(0, start).Count('\n'), offset - start);
+    }
 }

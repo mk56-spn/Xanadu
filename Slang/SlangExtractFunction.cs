@@ -1,6 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.RegularExpressions;
+using XSlang;
 
 namespace Xanadu.Slang;
 
@@ -10,27 +10,15 @@ namespace Xanadu.Slang;
 /// and the rest of the function reads comes back as its result. Where that can't be done (part of a statement, a
 /// <c>return</c> inside, two results, a local whose type isn't written) it says why instead.
 /// </summary>
-public static partial class SlangExtractFunction
+public static class SlangExtractFunction
 {
     public const string Title = "Extract function";
-
-    [GeneratedRegex(@"\b[A-Za-z_]\w*\b")]
-    private static partial Regex Word();
-
-    [GeneratedRegex(@"([A-Za-z_][\w<>]*)\s*(\[[^\]\n]*\])?\s+$")]
-    private static partial Regex TypeBefore();
-
-    [GeneratedRegex(@"^(?:-?\d+\.\d*|-?\d*\.\d+)[fF]?$|^-?\d+[fF]$")]
-    private static partial Regex FloatLiteral();
-
-    [GeneratedRegex(@"^([A-Za-z_]\w*)\s*\(")]
-    private static partial Regex Made();
 
     /// <summary>The refactor for the statements from <paramref name="from"/> to <paramref name="to"/>, or why there is none.</summary>
     public static (SlangRefactor? Refactor, string? Refused) For(IReadOnlyList<string> lines, (int Line, int Column) from, (int Line, int Column) to)
     {
-        var text = new SlangNames(lines);
-        string code = text.Code;
+        Code text = Code.Of(lines);
+        string code = text.Blanked;
         int start = text.Offset(from.Line, from.Column), end = text.Offset(to.Line, to.Column);
         while (start < end && char.IsWhiteSpace(code[start]))
             start++;
@@ -38,7 +26,7 @@ public static partial class SlangExtractFunction
             end--;
         if (start >= end)
             return (null, "Select the statements to extract");
-        if (SlangRefactors.Function(text, start) is not { } body || start <= body.Open || end >= body.End)
+        if (text.Holding(start) is not { } body || start <= body.Open || end >= body.End)
             return (null, "Select statements inside a function");
 
         (int startLine, int startColumn) = text.Place(start);
@@ -48,54 +36,47 @@ public static partial class SlangExtractFunction
             || code[after..].StartsWith("else", StringComparison.Ordinal)
             || code[text.Offset(startLine, 0)..start].Trim().Length > 0 || code[end..text.Offset(endLine, lines[endLine].Length)].Trim().Length > 0)
             return (null, "Select whole statements, on lines of their own");
-        string selected = code[start..end];
-        if (Regex.IsMatch(selected, @"\breturn\b"))
+        HashSet<string> said = [.. Words(text, start, end)];
+        if (said.Contains("return"))
             return (null, "The statements return from the function: they can't move out of it");
-        if (Regex.IsMatch(selected, @"\b(?:break|continue)\b") && !Regex.IsMatch(selected, @"\b(?:for|while|do|switch)\b"))
+        if ((said.Contains("break") || said.Contains("continue")) && !said.Overlaps(["for", "while", "do", "switch"]))
             return (null, "The statements leave a loop round them: they can't move out of it");
 
         // Each local the statements read from before them, and the ones they hand back.
-        var parameters = new List<(string Name, int Declared)>();
-        var results = new List<(string Name, int Declared, bool Inside)>();
-        foreach (string name in Word().Matches(selected).Select(m => m.Value).Distinct())
+        var parameters = new List<Variable>();
+        var results = new List<(Variable Local, bool Inside)>();
+        foreach (Variable local in text.VariablesIn(start, end).Where(local => local.Declared > body.Start && local.Declared < body.End))
         {
-            List<int> declared = [.. text.Declarations(name).Where(d => d > body.Start && d < body.End)];
-            if (declared.Count == 0 || SlangSyntax.IsKeyword(name))
-                continue;
-            List<int> uses = [.. text.Uses(name).Where(u => u > body.Start && u < body.End && !SlangNames.MemberAt(code, u))];
-            List<int> inside = [.. uses.Where(u => u >= start && u < end)];
-            if (inside.Count == 0)
-                continue;
-            int? before = declared.Where(d => d < start).Select(d => (int?)d).LastOrDefault();
-            int? within = declared.Where(d => d >= start && d < end).Select(d => (int?)d).FirstOrDefault();
-            bool readAfter = uses.Exists(u => u >= end);
-            if (before is { } outer && (within is not { } own || inside[0] < own))
+            bool readAfter = local.Uses.Any(u => u >= end);
+            if (local.Declared < start)
             {
-                parameters.Add((name, outer));
-                if (readAfter && inside.Exists(u => SlangRefactors.Written(code, u, name.Length)))
-                    results.Add((name, outer, false));
+                if (!local.Uses.Any(u => u >= start && u < end))
+                    continue;
+                parameters.Add(local);
+                if (readAfter && local.Uses.Any(u => u >= start && u < end && SlangRefactors.Written(code, u, local.Name.Length)))
+                    results.Add((local, false));
             }
-            else if (within is { } inner && readAfter)
-                results.Add((name, inner, true));
+            else if (local.Declared < end && readAfter)
+                results.Add((local, true));
         }
 
         if (results.Count > 1)
-            return (null, $"More than one value comes out of them ({string.Join(", ", results.Select(r => r.Name))}): a function returns one");
+            return (null, $"More than one value comes out of them ({string.Join(", ", results.Select(r => r.Local.Name))}): a function returns one");
 
         var typed = new List<string>();
-        foreach ((string name, int declared) in parameters)
+        foreach (Variable local in parameters)
         {
-            if (TypeOf(code, declared, name) is not { } type)
-                return (null, $"The type of {name} isn't written: give it one where it is declared");
-            typed.Add($"{type} {name}");
+            if (TypeOf(text, local) is not { } type)
+                return (null, $"The type of {local.Name} isn't written: give it one where it is declared");
+            typed.Add($"{type} {local.Name}");
         }
 
-        (string Name, int Declared, bool Inside)? result = results.Count == 1 ? results[0] : null;
+        (Variable Local, bool Inside)? result = results.Count == 1 ? results[0] : null;
         string returns = "void";
         if (result is { } output)
         {
-            if (TypeOf(code, output.Declared, output.Name) is not { } type)
-                return (null, $"The type of {output.Name} isn't written: give it one where it is declared");
+            if (TypeOf(text, output.Local) is not { } type)
+                return (null, $"The type of {output.Local.Name} isn't written: give it one where it is declared");
             returns = type;
         }
 
@@ -104,8 +85,8 @@ public static partial class SlangExtractFunction
         string indent = new(' ', lines[startLine].Length - lines[startLine].TrimStart().Length);
         string prefix = result switch
         {
-            { Inside: true } made => $"{Kept(code, made.Declared) ?? returns} {made.Name} = ",
-            { } written => $"{written.Name} = ",
+            { Inside: true } made => $"{(made.Local.Type is "let" or "var" ? made.Local.Type : returns)} {made.Local.Name} = ",
+            { } written => $"{written.Local.Name} = ",
             _ => "",
         };
 
@@ -116,7 +97,7 @@ public static partial class SlangExtractFunction
         for (int l = startLine; l <= endLine; l++)
             source.Add(lines[l].Trim().Length == 0 ? "" : "    " + lines[l][common..]);
         if (result is { } back)
-            source.Add($"    return {back.Name};");
+            source.Add($"    return {back.Local.Name};");
         source.Add("}");
 
         int above = Above(lines, text, body);
@@ -147,7 +128,7 @@ public static partial class SlangExtractFunction
     }
 
     /// <summary>The line the function's own text starts on (its attributes and comments with it): the new function goes there.</summary>
-    private static int Above(IReadOnlyList<string> lines, SlangNames text, SlangNames.Block body)
+    private static int Above(IReadOnlyList<string> lines, Code text, FunctionBody body)
     {
         (int line, int column) = text.Place(body.Start);
         if (lines[line][Math.Min(column, lines[line].Length)..].Trim().Length == 0)
@@ -157,36 +138,42 @@ public static partial class SlangExtractFunction
         return line;
     }
 
-    /// <summary>The word a declaration was made with (<c>let</c>, <c>var</c>), kept for the call's; null for a typed one.</summary>
-    private static string? Kept(string code, int declared) =>
-        TypeBefore().Match(code[Math.Max(0, declared - 200)..declared]) is { Success: true } m && m.Groups[1].Value is "let" or "var" ? m.Groups[1].Value : null;
+    /// <summary>The words from <paramref name="start"/> to <paramref name="end"/>.</summary>
+    private static IEnumerable<string> Words(Code text, int start, int end) =>
+        text.Tokens.Skip(text.TokenAt(start)).TakeWhile(token => token.Start < end).Where(token => token.IsWord).Select(token => token.Text);
 
     /// <summary>
     /// The type a local was declared with: the one written in front of it, or for <c>let</c> and <c>var</c> what its value
     /// plainly is (a number, <c>true</c>, a constructor's type); null when that can't be told.
     /// </summary>
-    internal static string? TypeOf(string code, int declared, string name)
+    internal static string? TypeOf(Code text, Variable local)
     {
-        if (TypeBefore().Match(code[Math.Max(0, declared - 200)..declared]) is not { Success: true } before)
+        if (local.Type is null)
             return null;
-        string word = before.Groups[1].Value;
-        if (word is not ("let" or "var"))
-            return SlangSyntax.IsKeyword(word) && !SlangSyntax.BuiltInTypes.Contains(word) ? null : word + before.Groups[2].Value;
-        int equals = SlangRefactors.Skip(code, declared + name.Length);
-        int semicolon = equals < code.Length && code[equals] == '=' ? SlangRefactors.StatementEnd(code, equals + 1) : -1;
-        if (semicolon < 0)
+        if (local.Type is not ("let" or "var"))
+            return SlangSyntax.IsKeyword(local.Type) && !SlangSyntax.BuiltInTypes.Contains(local.Type) ? null : local.Type;
+
+        // The value's tokens: from past its = to the ;.
+        int k = text.TokenAt(local.Declared) + 1;
+        if (k >= text.Tokens.Count || !text.Tokens[k].Is("="))
             return null;
-        string value = code[(equals + 1)..semicolon].Trim();
-        if (FloatLiteral().IsMatch(value))
-            return "float";
-        if (Regex.IsMatch(value, @"^-?\d+$"))
-            return "int";
-        if (Regex.IsMatch(value, @"^-?\d+[uU]$"))
-            return "uint";
-        if (value is "true" or "false")
+        List<XSlang.Token> value = [.. text.Tokens.Skip(k + 1).TakeWhile(token => !token.Is(";"))];
+        if (value.Count > 0 && value[0].Is("-"))
+            value.RemoveAt(0);
+        if (value.Count == 1 && value[0].Kind == XSlang.TokenKind.Number)
+            return Number(value[0].Text);
+        if (value.Count == 1 && value[0].Text is "true" or "false")
             return "bool";
-        if (Made().Match(value) is { Success: true } made && (SlangSyntax.BuiltInTypes.Contains(made.Groups[1].Value) || char.IsUpper(made.Groups[1].Value[0])))
-            return made.Groups[1].Value;
+        if (value.Count > 1 && value[0].IsWord && value[1].Is("(")
+            && (SlangSyntax.BuiltInTypes.Contains(value[0].Text) || char.IsUpper(value[0].Text[0])))
+            return value[0].Text;
         return null;
     }
+
+    /// <summary>The type a number literal is: <c>uint</c> for a u, <c>float</c> for a point, an exponent or an f, else <c>int</c>.</summary>
+    private static string? Number(string literal) =>
+        literal.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? (literal.EndsWith('u') || literal.EndsWith('U') ? "uint" : "int")
+        : literal.EndsWith('u') || literal.EndsWith('U') ? "uint"
+        : literal.IndexOfAny(['.', 'e', 'E', 'f', 'F']) >= 0 ? "float"
+        : "int";
 }

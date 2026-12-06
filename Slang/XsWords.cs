@@ -3,8 +3,9 @@ using System.Collections.Generic;
 namespace Xanadu.Slang;
 
 /// <summary>
-/// XSlang's own words (Docs/xslang/grammar.md) for the editor's text guessers that remain: which can stand before a name
-/// without declaring it. Which words are keywords where is the analysis's (its parser tags them, XSlang/Analysis).
+/// XSlang's own words (Docs/xslang/grammar.md) for the one text guesser that remains, the colour conversions'
+/// (<see cref="SlangColourConversions"/>): which can stand before a name without declaring it. Which words are keywords
+/// where is the analysis's (its parser tags them, XSlang/Analysis).
 /// </summary>
 public static class XsWords
 {
@@ -18,7 +19,7 @@ public static class XsWords
 
     /// <summary>
     /// Words after which a name is used, not declared (<c>merge look(…) into frame;</c>, <c>despawn e;</c>,
-    /// <c>add s to e;</c>): the name guessers (<see cref="SlangNames"/>, <see cref="SlangUnused"/>) skip them.
+    /// <c>add s to e;</c>).
     /// </summary>
     public static readonly IReadOnlySet<string> BeforeAName = new HashSet<string>(Always)
     {

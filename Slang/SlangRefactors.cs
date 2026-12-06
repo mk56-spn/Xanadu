@@ -11,7 +11,8 @@ public sealed record SlangRefactor(string Title, IReadOnlyList<SlangEdit> Edits,
 /// <summary>
 /// Extract variable and Inline variable, worked out from the text as it is: each gives a <see cref="SlangRefactor"/>,
 /// or null where it doesn't apply. Extract function is <see cref="SlangExtractFunction"/>. Like the rest of the
-/// editor's reading, forgiving and textual: comments and strings are left out (<see cref="SlangNames"/>).
+/// editor's reading, forgiving: names, their declarations and uses, and the functions round them are the analysis's
+/// (<see cref="XSlang.Code"/>); statements and brackets are read off its text with comments and strings blanked.
 /// </summary>
 public static partial class SlangRefactors
 {
@@ -27,20 +28,20 @@ public static partial class SlangRefactors
     /// </summary>
     public static SlangRefactor? ExtractVariable(IReadOnlyList<string> lines, (int Line, int Column) from, (int Line, int Column) to)
     {
-        var text = new SlangNames(lines);
-        string code = text.Code;
+        XSlang.Code text = XSlang.Code.Of(lines);
+        string code = text.Blanked;
         int start = text.Offset(from.Line, from.Column), end = text.Offset(to.Line, to.Column);
         while (start < end && char.IsWhiteSpace(code[start]))
             start++;
         while (end > start && char.IsWhiteSpace(code[end - 1]))
             end--;
-        if (start >= end || !Expression(code, start, end) || Function(text, start) is not { } body || start <= body.Open)
+        if (start >= end || !Expression(code, start, end) || text.Holding(start) is not { } body || start <= body.Open)
             return null;
 
         int statement = StatementStart(code, body.Open, start);
         (int line, int _) = text.Place(statement);
         string indent = new(' ', lines[line].Length - lines[line].TrimStart().Length);
-        string value = Collapsed(Original(lines, text, start, end));
+        string value = Collapsed(text.Uncommented[start..end]);
         string name = Unique(text, NameFor(value));
         (int startLine, int startColumn) = text.Place(start);
         (int endLine, int endColumn) = text.Place(end);
@@ -57,14 +58,13 @@ public static partial class SlangRefactors
     /// </summary>
     public static SlangRefactor? InlineVariable(IReadOnlyList<string> lines, int line, int column)
     {
-        var text = new SlangNames(lines);
-        string code = text.Code;
-        var names = XSlang.Names.Of([string.Join('\n', lines)]);
-        if ((SlangRename.Find(names, line, column) ?? (column > 0 ? SlangRename.Find(names, line, column - 1) : null)) is not { } found)
+        XSlang.Code text = XSlang.Code.Of(lines);
+        string code = text.Blanked;
+        int at = text.Offset(line, column);
+        if (at < 0 || text.VariableAt(at) is not { Type: not null } found)
             return null;
-        var places = found.Places.Select(p => text.Offset(p.Line, p.Column)).Order().ToList();
-        int declared = places.FirstOrDefault(p => text.Declarations(found.Name).Contains(p), -1);
-        if (declared < 0 || Function(text, declared) is not { } body || declared <= body.Open)
+        int declared = found.Declared;
+        if (text.Holding(declared) is not { } body || declared <= body.Open)
             return null;
 
         // The declaration: from its statement's start, past "name =", to its ';'.
@@ -75,11 +75,11 @@ public static partial class SlangRefactors
         int semicolon = StatementEnd(code, equals + 1);
         if (semicolon < 0 || code[statement..declared].Contains(','))
             return null;
-        List<int> uses = places.Where(p => p != declared).ToList();
+        List<int> uses = [.. found.Uses];
         if (uses.Count == 0 || uses.Exists(u => u < declared || Written(code, u, found.Name.Length)))
             return null;
 
-        string value = Collapsed(Original(lines, text, Skip(code, equals + 1), Trimmed(code, semicolon)));
+        string value = Collapsed(text.Uncommented[Skip(code, equals + 1)..Trimmed(code, semicolon)]);
         if (TopComma(value))
             return null;
         bool simple = Simple().IsMatch(value) || Wrapped(value) || Call(value);
@@ -122,10 +122,6 @@ public static partial class SlangRefactors
         return depth == 0 && code[start] is not ('*' or '/' or '+' or '%' or '&' or '|' or '^' or '?' or ':' or '.' or ',' or '<' or '>')
                && code[end - 1] is not ('*' or '/' or '+' or '-' or '%' or '&' or '|' or '^' or '?' or ':' or '.' or ',' or '<' or '>' or '!');
     }
-
-    /// <summary>The top-level function block round an offset (its body is past <see cref="SlangNames.Block.Open"/>); null outside one.</summary>
-    internal static SlangNames.Block? Function(SlangNames text, int at) =>
-        text.Blocks.FindIndex(b => b.Start <= at && at < b.End) is var i and >= 0 && text.Blocks[i] is { Struct: false, Open: >= 0 } block ? block : null;
 
     /// <summary>Where the statement holding an offset starts: past the last <c>;</c>, <c>{</c> or <c>}</c> outside brackets before it.</summary>
     internal static int StatementStart(string code, int open, int at)
@@ -222,13 +218,8 @@ public static partial class SlangRefactors
         return end;
     }
 
-    /// <summary>The original text (comments and all) of an offset range.</summary>
-    internal static string Original(IReadOnlyList<string> lines, SlangNames text, int start, int end) =>
-        string.Join('\n', lines)[start..end];
-
-    /// <summary>Text on one line: each run of spaces and line ends one space, comments gone.</summary>
-    internal static string Collapsed(string text) =>
-        Regex.Replace(Regex.Replace(text, @"/\*.*?\*/|//[^\n]*", " ", RegexOptions.Singleline), @"\s+", " ").Trim();
+    /// <summary>Text (its comments already blanked) on one line: each run of spaces and line ends one space.</summary>
+    internal static string Collapsed(string text) => string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     /// <summary>Whether the value is one bracket round all of it.</summary>
     private static bool Wrapped(string value) => value.StartsWith('(') && Close(value, 0) == value.Length - 1;
@@ -278,10 +269,10 @@ public static partial class SlangRefactors
     }
 
     /// <summary>The name, with a number after it when the text already has it as a word.</summary>
-    internal static string Unique(SlangNames text, string name)
+    internal static string Unique(XSlang.Code text, string name)
     {
         string unique = name;
-        for (int n = 2; text.Uses(unique).Any(u => !SlangNames.MemberAt(text.Code, u)) || SlangSyntax.IsKeyword(unique); n++)
+        for (int n = 2; text.Has(unique) || SlangSyntax.IsKeyword(unique); n++)
             unique = name + n;
         return unique;
     }

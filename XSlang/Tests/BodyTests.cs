@@ -81,6 +81,17 @@ public sealed class BodyTests
     }
 
     [Test]
+    public void AGenericFunctionsParameterIsItsOwn()
+    {
+        const string code = """
+            float shape;
+            float size<M : IShape>(M shape) { return shape.size; }
+            """;
+
+        Assert.That(Places(Of(code), 1, 41), Is.EqualTo(new[] { (1, 25), (1, 41) }));
+    }
+
+    [Test]
     public void ADomainsNameIsItsSystems()
     {
         const string code = """

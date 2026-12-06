@@ -1,6 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.RegularExpressions;
+using XSlang;
 
 namespace Xanadu.Slang;
 
@@ -11,7 +11,7 @@ namespace Xanadu.Slang;
 /// paint, hollowed, grown, shrunk). A shape also drawn somewhere else (a position, a shadow) or handed to a helper
 /// keeps the warning without a fix.
 /// </summary>
-public static partial class SlangMeasureFix
+public static class SlangMeasureFix
 {
     /// <summary>Calls on a Measured that draw it at the pixel or make another Measured.</summary>
     private static readonly HashSet<string> OnMeasured =
@@ -24,105 +24,129 @@ public static partial class SlangMeasureFix
     /// <summary>Calls that take a shape (or a Measured) as an argument and draw or join it at the pixel.</summary>
     private static readonly HashSet<string> TakesShape = ["paint", "painted", "erase", "erased", "and", "or", "minus", "melted", "meltedAnd", "meltedMinus"];
 
-    [GeneratedRegex(@"^\s*[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?[fF]?\s*$")]
-    private static partial Regex Number();
+    private static readonly HashSet<string> Scalars = ["float", "int", "uint", "half"];
 
     /// <param name="line">The 0-based line of the repeat, the shape's last assignment before it being the one fixed.</param>
     public static SlangFix? For(IReadOnlyList<string> lines, string name, int line, int column)
     {
-        var text = new SlangNames(lines);
-        string code = text.Code;
+        Code text = Code.Of(lines);
         int at = text.Offset(line, column);
-        string escaped = Regex.Escape(name);
 
-        // The declaration the repeat reads: the last `type name =` before it.
-        Match? declared = Regex.Matches(code[..Math.Max(0, at)], $@"\b([A-Za-z_]\w*)\s+({escaped})\s*=(?!=)").LastOrDefault();
-        if (declared is null || declared.Groups[1].Value is "Measured" or "return" or "const" or "static" or "uniform")
+        // The declaration the repeat reads: the last local of that name given its value where declared before it.
+        if (text.VariablesIn(0, Math.Max(0, at)).Where(local => local.Name == name && local.Declared < at && local.Type is not null)
+                .LastOrDefault() is not { } declared || declared.Type == "Measured")
             return null;
-        (int declLine, int declColumn) = text.Place(declared.Groups[2].Index);
-        if (SlangRename.Find(lines, declLine, declColumn) is not { } found)
+        int equals = text.TokenAt(declared.Declared) + 1;
+        if (equals >= text.Tokens.Count || !text.Tokens[equals].Is("="))
+            return null;
+        if (declared.Uses.Any(use => !Reuses(text, use)))
             return null;
 
-        var places = found.Places.Select(place => text.Offset(place.Line, place.Column)).ToList();
-        foreach (int place in places.Where(place => place != declared.Groups[2].Index))
-        {
-            if (!Reuses(code, place, name.Length))
-                return null;
-        }
-
-        int end = ValueEnd(code, declared.Index + declared.Length);
+        int end = ValueEnd(text.Blanked, text.Tokens[equals].End);
         if (end < 0)
             return null;
         (int endLine, int endColumn) = text.Place(end);
         var edits = new List<SlangEdit> { new(endLine, endColumn, endColumn, ".measured()") };
-        Group type = declared.Groups[1];
-        if (type.Value is not ("let" or "var"))
+        if (declared.Type is not ("let" or "var"))
         {
-            (int typeLine, int typeColumn) = text.Place(type.Index);
-            edits.Add(new SlangEdit(typeLine, typeColumn, typeColumn + type.Length, "let"));
+            (int typeLine, int typeColumn) = text.Place(declared.TypeStart);
+            edits.Add(new SlangEdit(typeLine, typeColumn, typeColumn + declared.Type.Length, "let"));
         }
 
         return new SlangFix($"measure {name} where it's made", edits);
     }
 
     /// <summary>Whether the use of the name at an offset works the same on a Measured.</summary>
-    private static bool Reuses(string code, int place, int length)
+    private static bool Reuses(Code text, int place)
     {
-        int after = Skip(code, place + length);
-        if (after < code.Length && code[after] == '.')
+        IReadOnlyList<XSlang.Token> tokens = text.Tokens;
+        int k = text.TokenAt(place);
+        if (Is(tokens, k + 1, "."))
         {
             // name.method(…): a call a Measured has, at the pixel.
-            Match call = Regex.Match(code[(after + 1)..], @"^\s*([A-Za-z_]\w*)\s*\(");
-            if (!call.Success || !OnMeasured.Contains(call.Groups[1].Value))
+            if (k + 3 >= tokens.Count || !tokens[k + 2].IsWord || !tokens[k + 3].Is("(") || !OnMeasured.Contains(tokens[k + 2].Text))
                 return false;
-            List<string> args = Arguments(code, after + 1 + call.Length - 1);
-            string method = call.Groups[1].Value;
+            List<(int From, int To)> args = Arguments(tokens, k + 3);
+            string method = tokens[k + 2].Text;
             if (PointOnly.Contains(method))
                 return args.Count == 0;
             // A draw's first argument is a number (soft, width…) unless a point is given first.
             bool draws = !TakesShape.Contains(method) && method is not ("hollowed" or "grown" or "shrunk");
-            return !draws || args.Count == 0 || Number().IsMatch(args[0]) || Regex.IsMatch(code, $@"\b(?:float|int|uint|half)\s+{Regex.Escape(args[0].Trim())}\b");
+            return !draws || args.Count == 0 || Number(tokens, args[0]) || Scalar(text, args[0]);
         }
 
         // A whole argument of a call that draws or joins a shape: paint(ring, …), dot.and(ring).
-        if (after >= code.Length || code[after] is not (',' or ')'))
+        if (!Is(tokens, k + 1, ",") && !Is(tokens, k + 1, ")") || !Is(tokens, k - 1, "(") && !Is(tokens, k - 1, ","))
             return false;
-        int before = place - 1;
-        while (before >= 0 && char.IsWhiteSpace(code[before]))
-            before--;
-        if (before < 0 || code[before] is not ('(' or ','))
-            return false;
-        int open = OpenBracket(code, before);
-        if (open < 0)
-            return false;
-        int nameEnd = open;
-        while (nameEnd > 0 && char.IsWhiteSpace(code[nameEnd - 1]))
-            nameEnd--;
-        int nameStart = nameEnd;
-        while (nameStart > 0 && (char.IsLetterOrDigit(code[nameStart - 1]) || code[nameStart - 1] == '_'))
-            nameStart--;
-        return TakesShape.Contains(code[nameStart..nameEnd]);
+        int open = OpenBracket(tokens, k - 1);
+        return open > 0 && tokens[open - 1].IsWord && TakesShape.Contains(tokens[open - 1].Text);
     }
 
-    /// <summary>The '(' of the call an argument at <paramref name="from"/> sits in, or -1.</summary>
-    private static int OpenBracket(string code, int from)
+    private static bool Is(IReadOnlyList<XSlang.Token> tokens, int k, string text) => k >= 0 && k < tokens.Count && tokens[k].Is(text);
+
+    /// <summary>Whether an argument is a number: one literal, a sign before it or not.</summary>
+    private static bool Number(IReadOnlyList<XSlang.Token> tokens, (int From, int To) arg)
+    {
+        int k = arg.From + (tokens[arg.From].Is("-") || tokens[arg.From].Is("+") ? 1 : 0);
+        return k == arg.To - 1 && tokens[k].Kind == XSlang.TokenKind.Number;
+    }
+
+    /// <summary>Whether an argument is one name declared a scalar (<c>float soft</c>), where it is or anywhere in the text.</summary>
+    private static bool Scalar(Code text, (int From, int To) arg)
+    {
+        if (arg.To - arg.From != 1 || !text.Tokens[arg.From].IsWord)
+            return false;
+        XSlang.Token word = text.Tokens[arg.From];
+        if (text.VariableAt(word.Start) is { } local)
+            return local.Type is { } type && Scalars.Contains(type);
+        return text.Tokens.Where((token, k) => k > 0 && token.IsWord && token.Text == word.Text && text.Tokens[k - 1].IsWord && Scalars.Contains(text.Tokens[k - 1].Text)).Any();
+    }
+
+    /// <summary>The '(' of the call an argument whose ( or , is at token <paramref name="from"/> sits in, or -1.</summary>
+    private static int OpenBracket(IReadOnlyList<XSlang.Token> tokens, int from)
     {
         int depth = 0;
-        for (int i = from; i >= 0; i--)
+        for (int k = from; k >= 0; k--)
         {
-            if (code[i] is ')' or ']' or '}')
+            if (tokens[k].Is(")") || tokens[k].Is("]") || tokens[k].Is("}"))
                 depth++;
-            else if (code[i] is '(' or '[' or '{')
+            else if (tokens[k].Is("(") || tokens[k].Is("[") || tokens[k].Is("{"))
             {
                 if (depth == 0)
-                    return code[i] == '(' ? i : -1;
+                    return tokens[k].Is("(") ? k : -1;
                 depth--;
             }
-            else if (code[i] == ';' && depth == 0)
+            else if (tokens[k].Is(";") && depth == 0)
                 return -1;
         }
 
         return -1;
+    }
+
+    /// <summary>The top-level arguments of the call whose '(' is token <paramref name="open"/>, each as its tokens' range.</summary>
+    private static List<(int From, int To)> Arguments(IReadOnlyList<XSlang.Token> tokens, int open)
+    {
+        var args = new List<(int, int)>();
+        int depth = 0, start = open + 1;
+        for (int k = open; k < tokens.Count; k++)
+        {
+            if (tokens[k].Is("(") || tokens[k].Is("[") || tokens[k].Is("{"))
+                depth++;
+            else if ((tokens[k].Is(")") || tokens[k].Is("]") || tokens[k].Is("}")) && --depth == 0)
+            {
+                if (k > start)
+                    args.Add((start, k));
+                break;
+            }
+            else if (tokens[k].Is(",") && depth == 1)
+            {
+                if (k > start)
+                    args.Add((start, k));
+                start = k + 1;
+            }
+        }
+
+        return args;
     }
 
     /// <summary>The ';' ending the value that starts at <paramref name="from"/>; -1 when another declaration follows it (a ',').</summary>
@@ -148,36 +172,5 @@ public static partial class SlangMeasureFix
         }
 
         return -1;
-    }
-
-    /// <summary>The top-level arguments of the call whose '(' is at <paramref name="open"/>.</summary>
-    private static List<string> Arguments(string code, int open)
-    {
-        var args = new List<string>();
-        int depth = 0, start = open + 1;
-        for (int i = open; i < code.Length; i++)
-        {
-            if (code[i] is '(' or '[' or '{')
-                depth++;
-            else if (code[i] is ')' or ']' or '}' && --depth == 0)
-            {
-                args.Add(code[start..i]);
-                break;
-            }
-            else if (code[i] == ',' && depth == 1)
-            {
-                args.Add(code[start..i]);
-                start = i + 1;
-            }
-        }
-
-        return [.. args.Where(a => a.Trim().Length > 0)];
-    }
-
-    private static int Skip(string code, int i)
-    {
-        while (i < code.Length && char.IsWhiteSpace(code[i]))
-            i++;
-        return i;
     }
 }
