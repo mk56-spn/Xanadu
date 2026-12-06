@@ -2,7 +2,8 @@
 // its own rows only, 32 a workgroup, as many workgroups as the GPU counted (pageLooks), each row a quad standing `rise`
 // pixels a level out of the wall:
 //
-//   boxes     opaque: the root and every container, into colour, world and depth
+//   boxes     opaque: the root and every container; the draw keeps only which row and its depth, and boxShade colours
+//             each pixel once, in compute, however many boxes stack over it
 //   captions  add: rainbow words that glow over the box they sit in
 //   buttons   mix: tinted glass, the box showing through, its GO solid
 //   swatches  mul: stained glass, the box under it multiplied by its colour
@@ -100,36 +101,71 @@ system boxQuads after touch launch row page in boxPages each meshlet m (128 corn
     raster m
     each fragment ItemInput i
     {
-        WallTexel t = boxLook(i);
-        merge t.colour into wallColour;
-        merge t.world into wallWorld;
+        merge float(rowOf(Look.Boxes, drawnTriangle / 2) + 1) into wallRow;
     }
 }
 
-WallTexel boxLook(ItemInput i)
+/// Row n's quad where the ray through pixel `at` meets it: from the quad's middle, and the world point.
+float2 localAt(uint n, float2 at, float2 size, Eye eye, out float3 world)
 {
-    Drawn d = drawnOf(Look.Boxes, i);
+    Aim a = { eye.position, lookingThrough(at, size, eye), at };
+    float t;
+    float2 p = crossing(a, n, t);
+    world = a.from + a.way * t;
+    Rectangle box = laidBoxes[n];
+    return worlds[n].world().place.undo(p) - (box.min + box.max) * 0.5;
+}
+
+/// The boxes' colour and world point, a thread a pixel: rebuilt from the row the draw left there, along the pixel's ray
+/// (crossing, hit.xs), the softness from its neighbours' rays, since compute has no fwidth.
+system boxShade after boxQuads each pixel px in wallColour
+{
+    float r = wallRow[px.at];
+    if (r < 0.5)
+        return;
+    uint n = uint(r) - 1;
+    float2 size = px.canvas.size;
+    Eye eye = eyeOn(size);
+    float2 at = float2(px.at);
+    float3 world, unused;
+    Drawn d;
+    // The draw keeps whole quads (a discard would make every fragment dearer); a rounded corner cut away shows the
+    // parent, met again in its own plane.
+    for (uint up = 0; up < 4; up++)
+    {
+        d.row = n;
+        d.v = shows[n];
+        d.size = laidBoxes[n].size();
+        d.p = localAt(n, at, size, eye, world);
+        float2 dx = localAt(n, at + float2(1, 0), size, eye, unused) - d.p;
+        float2 dy = localAt(n, at + float2(0, 1), size, eye, unused) - d.p;
+        d.aa = max(length(abs(dx) + abs(dy)), 1e-3);
+        if (d.v.kind == Kind.Root || Box(d.size, 5).measured(d.p).filled(d.aa) > 0.02)
+            break;
+        n = parentOf[n];
+    }
+    px.value = boxShaded(d);
+    wallWorld[px.at] = float4(world, 1);
+}
+
+float4 boxShaded(Drawn d)
+{
     colour c = colour(0.06, 0.07, 0.09);
     if (d.v.kind != Kind.Root)
     {
         Measured box = Box(d.size, 5).measured(d.p);
-        if (box.filled(d.aa) <= 0.02)
-            discard;
         // Bold stripes running across it, so what each leaf does to what is under it shows.
         colour under = toneOf(d.v.level);
         c = under.brightened(0.45);
         c.paint(Stripes(13).moved(float2(time * 9, 0)).filled(d.p, d.aa), under.brightened(1.55));
         c.paint(box.outlined(1, d.aa), under.brightened(1.8));
     }
-    WallTexel o;
-    o.colour = lit(d, c);
-    o.world = float4(i.world, 1);
-    return o;
+    return lit(d, c);
 }
 
 // ---- Captions: added -------------------------------------------------------------------------------------------------
 
-system captionQuads after boxQuads launch row page in captionPages each meshlet m (128 corners, 64 triangles) counts countsOf(Look.Captions) in wallDepth
+system captionQuads after boxShade launch row page in captionPages each meshlet m (128 corners, 64 triangles) counts countsOf(Look.Captions) in wallDepth
 {
     m = quadOf(m, Look.Captions);
     raster m

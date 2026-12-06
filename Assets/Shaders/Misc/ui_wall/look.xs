@@ -7,15 +7,10 @@
 const float FloorLines = 200;
 const float HazeFar = 30000;
 
-struct WallTexel
-{
-    float4 colour;
-    float4 world;           // xyz, w = 1 where a node was drawn
-};
-
 image float4 wallColour;
 [Precise] image float4 wallWorld;   // xyz, w = 1 where a row was drawn
 [Depth] image float wallDepth;      // the boxes keep it, the leaves test it
+[Precise] image float wallRow;      // the box each pixel shows, row + 1; 0 where none is
 image float4 shown;
 
 /// Corner `uv` of row `n`'s laid box, in the world: through its place in the tree, then its tower's (plaza.xs).
