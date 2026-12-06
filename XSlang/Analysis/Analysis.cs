@@ -24,6 +24,17 @@ public sealed class Analysis
             new SystemGroup("Resolve") { new ResolveUses() },
             new SystemGroup("Lint")
             {
+                // What attributes say
+                new AttributesFitTheirKind(),
+                new KeptOneWay(),
+                new AttributesTakeValues(),
+                new HistoryListIsSourceSized(),
+                new HostSizedListIsOwn(),
+                new SharedOutboxIsSized(),
+                new ViewIsPlain(),
+                new ImageSizedOneWay(),
+                new UniformValueIsAnAttribute(),
+
                 // What a stack declares
                 new DeclaredOnce(),
                 new HistoryNamesAnImage(),

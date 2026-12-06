@@ -123,7 +123,10 @@ struct NeverUsed : IEachEntity<Word>  (filter: any item tag, without Entry)
       target. The editor's background reading analyses an `.xs` file with its stack's other files
       (`HostCore/.../WordRoles.cs`) and takes those roles over its own colours. The tokenizer's context guessing for
       XSlang words (`XsWords.Kind`) is gone; `XsWords.BeforeAName` stays for the regex guessers until step 4.
-- [ ] Steps 3–5 as above; the parser's attribute checks (`Attributes.Allow`/`One`) are still thrown inside Parse.
+- [x] Step 3 (2026-12-06): the parser takes whatever attributes are written (`Item.Said`) and reads a size or a value
+      where one may stand; which attributes go where, and which go together, are nine lint rules
+      (`Analysis/Rules/Attributes.cs`). Parse only refuses what it can't read.
+- [ ] Steps 4–5 as above.
 
 ## 7. Decisions and open points
 

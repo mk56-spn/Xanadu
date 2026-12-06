@@ -24,7 +24,11 @@ public sealed record XsProgram(IReadOnlyList<XsFile> Files)
 public sealed record XsFile(string Label, string Text, IReadOnlyList<Token> Tokens, IReadOnlyList<Item> Items);
 
 /// <summary>Something at a file's top level, and the text it covers (<see cref="At"/>) and the line it starts on.</summary>
-public abstract record Item(Span At, int Line);
+public abstract record Item(Span At, int Line)
+{
+    /// <summary>The attributes written before it (<c>[Cached]</c>), as written; which it may take is a lint rule's.</summary>
+    public IReadOnlyList<XsAttribute> Said { get; init; } = [];
+}
 
 /// <summary>Plain Slang: imports, structs, functions, constants, extensions. Passed to Slang whole.</summary>
 /// <param name="Name">The function's or struct's name, when it is one; what a system reaches through it.</param>

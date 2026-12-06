@@ -8,6 +8,9 @@ public sealed class ParserTests
 {
     private static XsFile Parse(string text) => Parser.ParseFile("t.xs", text);
 
+    /// <summary>The file read and linted: what the parser takes and a lint rule refuses throws here.</summary>
+    private static XsFile Linted(string text) => Parser.Parse([("t.xs", text)]).Files[0];
+
     [Test]
     public void TokensKeepTheirLines()
     {
@@ -56,22 +59,22 @@ public sealed class ParserTests
         Assert.That(((OutboxItem)Parse("outbox Game game;").Items[0]).Size, Is.Null);
         Assert.That(((ListItem)Parse("[Host] list Particle particles[CAP];").Items[0]).Host);
         Assert.That(((ListItem)Parse("[Cached] list float4 points[N];").Items[0]).Cached);
-        Assert.That(() => Parse("[Cached] [Host] list float4 points[N];"), Throws.InstanceOf<XsError>());
+        Assert.That(() => Linted("[Cached] [Host] list float4 points[N];"), Throws.InstanceOf<XsError>());
         Assert.That(((ListItem)Parse("list float4 points[];").Items[0]).Size, Is.Null);
-        Assert.That(() => Parse("[Shared] list float4 points[];"), Throws.InstanceOf<XsError>());
+        Assert.That(() => Linted("[Shared] list float4 points[];"), Throws.InstanceOf<XsError>());
         BlockItem block = (BlockItem)Parse("[Cached] block Gathered<Entity> living[CAP];").Items[0];
         Assert.That((block.Type, block.Sizes.Single(), block.Cached), Is.EqualTo(("Gathered<Entity>", "CAP", true)));
-        Assert.That(() => Parse("[View] [Kept] image float4 far;"), Throws.InstanceOf<XsError>());
+        Assert.That(() => Linted("[View] [Kept] image float4 far;"), Throws.InstanceOf<XsError>());
 
         XsFile sized = Parse("[Scale(0.5)] image float4 bloom;\n[Kept] image float4 held[MAX_W, MAX_H];");
         Assert.That(((ImageItem)sized.Items[0]).Scale, Is.EqualTo("0.5"));
         Assert.That((((ImageItem)sized.Items[1]).Width, ((ImageItem)sized.Items[1]).Height), Is.EqualTo(("MAX_W", "MAX_H")));
-        Assert.That(() => Parse("[Scale(0.5)] image float4 both[4, 4];"), Throws.InstanceOf<XsError>());
+        Assert.That(() => Linted("[Scale(0.5)] image float4 both[4, 4];"), Throws.InstanceOf<XsError>());
         Assert.That(((ImageItem)Parse("[Cached] [Clear(130)] image float far;").Items[0]).Clear, Is.EqualTo("130"));
         Assert.That(((ImageItem)Parse("[Scale(0.5)] [Compact] image float4 mip;").Items[0]).Texel, Is.EqualTo("compact"));
-        Assert.That(() => Parse("[Precise] [Compact] image float4 both;"), Throws.InstanceOf<XsError>());
-        Assert.That(() => Parse("[View] [Precise] image float4 seen;"), Throws.InstanceOf<XsError>());
-        Assert.That(() => Parse("[Scale(0.5)] list float a[4];"), Throws.InstanceOf<XsError>().With.Message.Contains("[Kept], [Shared], [Host], [Cached]"));
+        Assert.That(() => Linted("[Precise] [Compact] image float4 both;"), Throws.InstanceOf<XsError>());
+        Assert.That(() => Linted("[View] [Precise] image float4 seen;"), Throws.InstanceOf<XsError>());
+        Assert.That(() => Linted("[Scale(0.5)] list float a[4];"), Throws.InstanceOf<XsError>().With.Message.Contains("[Kept], [Shared], [Host], [Cached]"));
         Assert.That(() => Parse("image float4 far cached;"), Throws.InstanceOf<XsError>());
     }
 
@@ -140,7 +143,7 @@ public sealed class ParserTests
             ("[Options(\"a|b\")] [Fit] [Default(1, 2)]", "float2", "box"),
             ("", "colour", "tint"),
         }));
-        Assert.That(() => Parse("uniform float k = 2;"), Throws.InstanceOf<XsError>());
+        Assert.That(() => Linted("uniform float k = 2;"), Throws.InstanceOf<XsError>());
     }
 
     [Test]
@@ -187,7 +190,7 @@ public sealed class ParserTests
     [Test]
     public void ProblemsNameTheirLine()
     {
-        var error = Assert.Throws<XsError>(() => Parse("list float a[4];\n[Cached] [Kept] image float4 b;"));
+        var error = Assert.Throws<XsError>(() => Linted("list float a[4];\n[Cached] [Kept] image float4 b;"));
         Assert.That(error!.Message, Does.StartWith("t.xs(2): error: "));
     }
 }

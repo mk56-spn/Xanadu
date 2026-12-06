@@ -29,6 +29,24 @@ public sealed class AnalysisTests
     }
 
     [Test]
+    public void AttributesAreReadWhateverTheyAreAndLintedAfter()
+    {
+        Analysis analysis = Of("""
+            [Precise] [Compact] image float4 both;
+            [Scale(0.5)] list float a[4];
+            [Shared] outbox uint out;
+            """);
+
+        Assert.That(analysis.Program.Files[0].Items, Has.Count.EqualTo(3));
+        Assert.That(analysis.Problems.Select(problem => (problem.Line, problem.Problem)), Is.EqualTo(new[]
+        {
+            (2, "a list takes [Kept], [Shared], [Host], [Cached], [History]; not [Scale]"),
+            (1, "an image is [Precise] or [Compact], not both"),
+            (3, "a [Shared] outbox is the frame's, so its size is written: [Shared] outbox uint out[n];"),
+        }));
+    }
+
+    [Test]
     public void AnItemThatCantBeReadIsAProblemAndTheRestIsStillRead()
     {
         Analysis analysis = Of("""

@@ -7,9 +7,10 @@ public sealed record XsAttribute(string Name, string? Value, int Line);
 /// <summary>
 /// The attributes before a declaration or a system (grammar.md §2). They say how a thing is kept or drawn
 /// (<c>[Cached]</c>, <c>[Shared]</c>, <c>[Scale(s)]</c>, <c>[OrderDepth]</c>), which is the library's business, not the
-/// language's: XSlang's keywords are only the ECS (components, queries, systems and their order).
+/// language's: XSlang's keywords are only the ECS (components, queries, systems and their order). The parser takes
+/// whatever is written; which go where is the Lint layer's (<c>Analysis/Rules/Attributes.cs</c>).
 /// </summary>
-internal sealed class Attributes(IReadOnlyList<XsAttribute> said, Cursor cursor, Token first)
+internal sealed class Attributes(IReadOnlyList<XsAttribute> said)
 {
     public IReadOnlyList<XsAttribute> Said => said;
 
@@ -58,27 +59,8 @@ internal sealed class Attributes(IReadOnlyList<XsAttribute> said, Cursor cursor,
         return k;
     }
 
-    /// <summary>Refuses any attribute but these on <paramref name="what"/>.</summary>
-    public Attributes Allow(string what, params string[] allowed)
-    {
-        if (said.FirstOrDefault(attribute => Array.IndexOf(allowed, attribute.Name) < 0) is { } other)
-            throw cursor.Error(first, allowed.Length == 0
-                ? $"{what} takes no attributes, not [{other.Name}]"
-                : $"{what} takes {string.Join(", ", allowed.Select(name => $"[{name}]"))}; not [{other.Name}]");
-        return this;
-    }
-
     public bool Has(string name) => said.Any(attribute => attribute.Name == name);
 
     /// <summary>The value of <c>[name(value)]</c>; null when it isn't written.</summary>
-    public string? Value(string name) => said.FirstOrDefault(attribute => attribute.Name == name) is { } attribute
-        ? attribute.Value ?? throw cursor.Error(first, $"[{name}(…)] takes a value")
-        : null;
-
-    /// <summary>Refuses more than one of these together.</summary>
-    public void One(string why, params string[] names)
-    {
-        if (names.Count(Has) > 1)
-            throw cursor.Error(first, why);
-    }
+    public string? Value(string name) => said.FirstOrDefault(attribute => attribute.Name == name)?.Value;
 }
