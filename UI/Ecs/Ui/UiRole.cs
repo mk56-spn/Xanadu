@@ -60,13 +60,15 @@ public static class UiCodeRole
     public static readonly Color OwnType = UiPaint.Role(UiPaint.Slot.CodeOwnType);
     public static readonly Color Namespace = UiPaint.Role(UiPaint.Slot.CodeNamespace);
     public static readonly Color Function = UiPaint.Role(UiPaint.Slot.CodeFunction);
+    public static readonly Color System = UiPaint.Role(UiPaint.Slot.CodeSystem);
+    public static readonly Color Fragment = UiPaint.Role(UiPaint.Slot.CodeFragment);
     public static readonly Color Number = UiPaint.Role(UiPaint.Slot.CodeNumber);
     public static readonly Color String = UiPaint.Role(UiPaint.Slot.CodeString);
     public static readonly Color Attribute = UiPaint.Role(UiPaint.Slot.CodeAttribute);
     public static readonly Color LibraryAttribute = UiPaint.Role(UiPaint.Slot.CodeLibraryAttribute);
     public static readonly Color Comment = UiPaint.Role(UiPaint.Slot.CodeComment);
     public static readonly Color LibraryConstant = UiPaint.Role(UiPaint.Slot.CodeLibraryConstant);
-    public static readonly Color Global = UiPaint.Role(UiPaint.Slot.CodeGlobal);
+    public static readonly Color Variable = UiPaint.Role(UiPaint.Slot.CodeVariable);
     public static readonly Color Member = UiPaint.Role(UiPaint.Slot.CodeMember);
     public static readonly Color ChannelR = UiPaint.Role(UiPaint.Slot.CodeChannelR);
     public static readonly Color ChannelG = UiPaint.Role(UiPaint.Slot.CodeChannelG);

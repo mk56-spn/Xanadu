@@ -4,21 +4,13 @@
 // order needs no scan. Plain opaque rects leave the ordered list for the pre-pass list: a slot per placed primitive,
 // holding its opaque cut or a skip, drawn whole.
 
+import xanadu.colour;
+
 const uint KindRect = 0, KindTriangle = 3, KindSkip = 0xFF;
 const uint FlagExact = 1 << 9;
 const uint NoTexture = 0xFFFF;
 /// A slot with this bit already names a glyph page's layer: it passes through unmapped.
 const uint GlyphLayer = 0x8000;
-
-float4 unpackColour(uint rg, uint ba)
-{
-    return float4(f16tof32(rg & 0xFFFF), f16tof32(rg >> 16), f16tof32(ba & 0xFFFF), f16tof32(ba >> 16));
-}
-
-uint2 packColour(float4 c)
-{
-    return uint2(f32tof16(c.r) | (f32tof16(c.g) << 16), f32tof16(c.b) | (f32tof16(c.a) << 16));
-}
 
 bool whole(float v) { return abs(v - round(v)) < 1e-3; }
 
@@ -117,7 +109,7 @@ Drawn followed(Drawn p, uint kind, float4 drawn, float4 box)
     return p;
 }
 
-uint2 paintedPack(uint rg, uint ba, uint4 paint, float4 tint) { return packColour(painted(unpackColour(rg, ba), paint) * tint); }
+uint2 paintedPack(uint2 packed, uint4 paint, float4 tint) { return colours.packHalf4(painted(colours.unpackHalf4(packed), paint) * tint); }
 
 system expand after resolve each i in chunkCount groups of 64
 {
@@ -153,9 +145,9 @@ system expand after resolve each i in chunkCount groups of 64
             hi = centre + reach;
         }
 
-        p.colours.xy = paintedPack(p.colours.x, p.colours.y, at.paint, at.tint);
-        p.colours.zw = paintedPack(p.colours.z, p.colours.w, at.paint, at.tint);
-        p.more.xy = paintedPack(p.more.x, p.more.y, at.paint, at.tint);
+        p.colours.xy = paintedPack(p.colours.xy, at.paint, at.tint);
+        p.colours.zw = paintedPack(p.colours.zw, at.paint, at.tint);
+        p.more.xy = paintedPack(p.more.xy, at.paint, at.tint);
         p.clip = at.clip;
         p.extra = float4(1.0 - float(at.more.w + k + 1) * DepthStep, 0, 0, 0);
         uint local = p.more.w;
@@ -165,7 +157,7 @@ system expand after resolve each i in chunkCount groups of 64
         uint out = at.range.z + k;
         // A pixel of slack for a smoothed edge.
         bool outside = hi.x + 1 <= at.clip.x || hi.y + 1 <= at.clip.y || lo.x - 1 >= at.clip.z || lo.y - 1 >= at.clip.w;
-        float4 c0 = unpackColour(p.colours.x, p.colours.y);
+        float4 c0 = colours.unpackHalf4(p.colours.xy);
         bool solid = kind == KindRect && local == NoTexture && p.b.z == 0 && p.b.w == 0
             && p.a.w == 0 && p.b.x == 0 && c0.a >= 1.0 && all(p.colours.xy == p.colours.zw)
             && whole(lo.x) && whole(lo.y) && whole(hi.x) && whole(hi.y);

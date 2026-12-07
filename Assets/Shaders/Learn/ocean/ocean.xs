@@ -21,11 +21,7 @@ Ocean sea() { return Ocean(float2(460, 420), waveHeight, 240, choppiness, 0.3); 
 
 Placement3 placed(uint k, float s)
 {
-    Placement3 p;
-    p.offset = slot(k) * s;
-    p.angles = float3(0);
-    p.scale = s;
-    return p;
+    return Placement3(slot(k) * s, float3(0), s);
 }
 
 system make each i < STEPS * EACH * 128 in groups of 128
@@ -64,9 +60,7 @@ float4 look(ItemInput i)
     }
 
     float3 toEye = normalize(camera(s).eye - i.world);
-    float3 n = normalize(i.normal);
-    if (dot(n, toEye) < 0)
-        n = -n;
+    float3 n = lights.faceForward(normalize(i.normal), toEye);
     float3 sun = normalize(float3(-0.4, -0.6, 0.7));
 
     // 3: lit plainly, to see the shape.
@@ -76,7 +70,7 @@ float4 look(ItemInput i)
     // 4: water. Deep colour underneath, the sky mirrored where you look across it (Fresnel), the
     // sun's glint, foam on the crests, haze far off.
     float3 deep = float3(0.02, 0.12, 0.2), sky = float3(0.55, 0.7, 0.85);
-    float fresnel = 0.04 + 0.96 * pow(1 - saturate(dot(n, toEye)), 5);
+    float fresnel = lights.fresnel(n, toEye);
     float3 rgb = lerp(deep * (0.5 + 0.5 * lights.wrapped(n, sun, 0.6)), sky, fresnel);
     rgb += lights.specular(n, sun, toEye, 90) * 0.6 * float3(1, 0.95, 0.8);
     float foam = sea().crestAt(i.uv) * (0.6 + 0.4 * noise.value(i.uv * 80 + time));

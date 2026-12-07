@@ -214,6 +214,12 @@ internal sealed class ReadLocals : QuerySystem<SourceText, Label>
                 if (item.GetComponent<Parsed>().Item is SystemItem system)
                     DeclareDomain(system, words, tokens);
             }
+
+            for (int k = 0; k + 1 < tokens.Length; k++)
+            {
+                if (tokens[k].Is("enum") && tokens[k + 1].IsWord)
+                    DeclareCases(words, tokens, k + 2);
+            }
         }
     }
 
@@ -272,6 +278,24 @@ internal sealed class ReadLocals : QuerySystem<SourceText, Label>
         if (type is not null)
             declared.AddComponent(new TypeName(type));
         scope.AddChild(declared);
+    }
+
+    /// <summary>An enum's cases, from past its name (<paramref name="from"/>): each name after its body's <c>{</c> or a <c>,</c> at the top of it.</summary>
+    private void DeclareCases(Entity[] words, Token[] tokens, int from)
+    {
+        int open = from;
+        while (open < tokens.Length && !tokens[open].Is("{") && !tokens[open].Is(";"))
+            open++;
+        int depth = 0;
+        for (int k = open; k < tokens.Length; k++)
+        {
+            depth += tokens[k].Is("{") || tokens[k].Is("(") ? 1 : tokens[k].Is("}") || tokens[k].Is(")") ? -1 : 0;
+            if (depth == 0)
+                return;
+            if (depth == 1 && (tokens[k].Is("{") || tokens[k].Is(",")) && k + 1 < tokens.Length && tokens[k + 1].IsWord
+                && words[k + 1].HasComponent<Inside>() && words[k + 1].GetIncomingLinks<Declares>().Count == 0)
+                Declare(words[k + 1].GetComponent<Inside>().Scope, words[k + 1], Tags.Get<Kind.Case>(), null);
+        }
     }
 
     /// <summary>What a system's header names for its body: its domain's index, pixel, entity, row or part, its launch's cell or row, its repeat's round.</summary>

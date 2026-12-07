@@ -46,6 +46,14 @@ public struct Placement3
     public float3 angles = float3(0.0);
     public float scale = 1.0;
 
+    public __init() {}
+    public __init(float3 offset, float3 angles = float3(0.0), float scale = 1.0)
+    {
+        this.offset = offset;
+        this.angles = angles;
+        this.scale = scale;
+    }
+
     /// A point in the thing's own space, placed.
     public float3 toWorld(float3 p) => rotate3(p * scale, angles) + offset;
 
@@ -183,6 +191,31 @@ public struct Eye
     public float3 way(float2 fromMiddle)
         => normalize(rotate3(rotate3(float3(fromMiddle / focal, 1.0), float3(-pitch, 0.0, 0.0)), float3(0.0, yaw, 0.0)));
 
+    /// The way through pixel `pixel` of a box `size` big, in the world.
+    public float3 way(float2 pixel, float2 size) => way(pixel + 0.5 - size * 0.5);
+
+    /// Whether any corner of the oriented box (`origin` plus edges `rx`, `dy`, `oz`) may lie inside this eye's view of
+    /// `screenSize`, widened by `margin`. Conservative: never drops a visible box.
+    public bool seesBox(float3 origin, float3 rx, float3 dy, float3 oz, float2 screenSize, float margin = 1.15)
+    {
+        float slopeX = (screenSize.x * 0.5 / focal) * margin;
+        float slopeY = (screenSize.y * 0.5 / focal) * margin;
+        uint outMask = 0x1Fu;
+        for (uint ci = 0; ci < 8 && outMask != 0; ci++)
+        {
+            float3 c = origin + ((ci & 1) != 0 ? rx : float3(0)) + ((ci & 2) != 0 ? dy : float3(0)) + ((ci & 4) != 0 ? oz : float3(0));
+            float3 v = viewed(c);
+            uint m = 0;
+            if (v.z <= 1.0) m |= 1;
+            if (v.x < -slopeX * v.z) m |= 2;
+            if (v.x >  slopeX * v.z) m |= 4;
+            if (v.y < -slopeY * v.z) m |= 8;
+            if (v.y >  slopeY * v.z) m |= 16;
+            outMask &= m;
+        }
+        return outMask == 0;
+    }
+
     /// Which way it looks, and that flattened onto the ground with its right: what walking moves along.
     public property float3 ahead => rotate3(rotate3(float3(0.0, 0.0, 1.0), float3(-pitch, 0.0, 0.0)), float3(0.0, yaw, 0.0));
     public property float3 forward => float3(sin(yaw), 0.0, cos(yaw));
@@ -270,6 +303,12 @@ public namespace lights
 
     /// A rim light: bright where the surface turns away at its edge (Fresnel's look); `power` tightens it.
     public float rim(float3 normal, float3 toEye, float power = 3.0) => pow(1.0 - saturate(dot(normal, toEye)), power);
+
+    /// Schlick's Fresnel reflectance, from `f0` head-on (0.04 for water/glass/plastic) to 1 at grazing angles.
+    public float fresnel(float3 normal, float3 toEye, float f0 = 0.04) => f0 + (1.0 - f0) * pow(1.0 - saturate(dot(normal, toEye)), 5.0);
+
+    /// Flips `normal` so it faces towards `toEye` (for two-sided surfaces).
+    public float3 faceForward(float3 normal, float3 toEye) => dot(normal, toEye) < 0.0 ? -normal : normal;
 
     /// A matcap: the colour a lit studio ball would have where it faces the same way, from just
     /// the normal and the eye: `shadow` facing away, `base` side-on, `light` towards the upper

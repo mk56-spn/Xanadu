@@ -254,6 +254,16 @@ public namespace looks
         return Circle(r).stroked(position, w) * (1.0 - t);
     }
 
+    /// A closing approach ring, 0..1: shrinks from `inner + travel` at `remaining = 1` down to `inner` at `remaining = 0`,
+    /// fading in as it arrives. Returns 0 outside `0..1`.
+    /// @cost 2
+    public float approachRing(float2 position, float remaining, float inner, float travel, float width = 3.0)
+    {
+        if (remaining < 0.0 || remaining > 1.0)
+            return 0.0;
+        return Circle(inner + travel * remaining).stroked(position, width) * (1.0 - remaining);
+    }
+
     /// Confetti `age` seconds after it was thrown (pass clock.since(…).seconds), 0..1 of paper
     /// at `position`, and the colour of the piece there in `tint` (a hue 0..1): `count` slips
     /// bursting up from the centre, tumbling and fluttering down.

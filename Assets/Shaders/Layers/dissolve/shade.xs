@@ -16,5 +16,5 @@ float4 shade(ItemInput i)
         return float4(i.colour.rgb, 0.0);
     float rim = 1.0 - smoothstep(0.0, max(dissolve_edge.a, 1e-3), left);
     float burning = dissolve_amount > 0.0 ? rim : 0.0;
-    return float4(lerp(i.colour.rgb, dissolve_edge.rgb, burning), i.colour.a);
+    return i.colour.tinted(dissolve_edge, burning);
 }

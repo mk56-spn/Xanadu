@@ -28,8 +28,8 @@ public static class UiPaint
         /// <summary>The code editor's colours, CodeBackground to CodeCurrentMatch in <see cref="UiCodeColours.InOrder"/>'s order.</summary>
         CodeBackground, CodeGutter, CodeBox, CodeInlay, CodeInlayPill, CodeCaretLine, CodeSelection, CodeSwatchRing,
         CodeIndentGuide, CodeStrayIndent, CodeOpenChevron, CodePlain, CodeKeyword, CodeType, CodeType2, CodeType3, CodeType4,
-        CodeLibraryType, CodeOwnType, CodeNamespace, CodeFunction, CodeNumber, CodeString, CodeAttribute,
-        CodeLibraryAttribute, CodeComment, CodeLibraryConstant, CodeGlobal, CodeMember,
+        CodeLibraryType, CodeOwnType, CodeNamespace, CodeFunction, CodeSystem, CodeFragment, CodeNumber, CodeString, CodeAttribute,
+        CodeLibraryAttribute, CodeComment, CodeLibraryConstant, CodeVariable, CodeMember,
         CodeChannelR, CodeChannelG, CodeChannelB, CodeChannelA, CodeLoopIndex1, CodeLoopIndex2, CodeLoopIndex3, CodeErrorLine, CodeWarningLine,
         CodeUsage, CodeWriteUsage, CodeMatch, CodeCurrentMatch,
 

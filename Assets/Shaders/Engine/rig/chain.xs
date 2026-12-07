@@ -160,8 +160,7 @@ float2 curveAt(RigChainRun r, uint k)
     float2 p0 = chainState[r.firstPoint + (link > 0 ? link - 1 : 0)].drawn;
     float2 p1 = chainState[r.firstPoint + link].drawn, p2 = chainState[r.firstPoint + link + 1].drawn;
     float2 p3 = chainState[r.firstPoint + min(link + 2, r.points - 1)].drawn;
-    float t2 = t * t, t3 = t2 * t;
-    return 0.5 * (2.0 * p1 + (p2 - p0) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 + (3.0 * p1 - p0 - 3.0 * p2 + p3) * t3);
+    return catmullRom(p0, p1, p2, p3, t);
 }
 
 uint sheetRowCount(RigChainRun r) { return (r.points - 1) * SHEET_STEPS + 1; }

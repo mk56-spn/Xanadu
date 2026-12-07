@@ -22,6 +22,7 @@ internal static class CodeMenu
         new("EXTRACT VARIABLE   Ctrl+Alt+V"),
         new("INLINE VARIABLE   Ctrl+Alt+N"),
         new("EXTRACT FUNCTION   Ctrl+Alt+M"),
+        new("MOVE TO OWN FILE"),
         new("FIXES AND REFACTORS   Alt+Enter"),
     ];
 
@@ -43,6 +44,7 @@ internal static class CodeMenu
                 4 => assists.ExtractVariable(buffer),
                 5 => assists.InlineVariable(buffer),
                 6 => assists.ExtractFunction(buffer),
+                7 => assists.MoveToOwnFile(buffer),
                 _ => assists.OpenActions(buffer),
             };
             focus();

@@ -11,6 +11,7 @@
 #   ./run.sh animator [args]      -> the animator (--clip=name@seconds …)
 #   ./run.sh shaders [args]       -> the shader tool: shipped effects, edited beside their preview (--open=<name> …)
 #   ./run.sh showcase [args]      -> the UI showcase
+#   ./run.sh graph <spec.json> --shot=<png> -> a chart drawn with the UI (Tools/Graph/README.md)
 #   ./run.sh visual-tests [args]  -> the visual test browser (--visual-test=<slug> --visual-test-exit …)
 #   ./run.sh devtools [args]      -> Atlas, Autopsy, Moves and Arch, one tab each; builds the projects Atlas reads first, then refreshes ~/.cache/xanadu/atlas.txt (the map as greppable text)
 #   ./run.sh devtools atlas [args]    -> opens on ATLAS, a chart of what types touch what
@@ -30,7 +31,7 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 
 # Debug unless asked: the JIT doesn't optimise Debug builds, so they run a few times slower.
 configuration=Debug
-targets=(game editor labs animator shaders showcase visual-tests devtools)
+targets=(game editor labs animator shaders showcase graph visual-tests devtools)
 
 # Started without a terminal (a double click in the file manager): the menu would
 # have nowhere to ask, so open one and run there.
@@ -61,6 +62,7 @@ run() {
         animator) dotnet run -c "$configuration" --project "$root/Tools/Animator" -- "$@" ;;
         shaders) dotnet run -c "$configuration" --project "$root/Tools/Shaders" -- "$@" ;;
         showcase) dotnet run -c "$configuration" --project "$root/UI/Showcase" -- "$@" ;;
+        graph) dotnet run -c "$configuration" --project "$root/Tools/Graph" -- "$@" ;;
         visual-tests) dotnet run -c "$configuration" --project "$root/Tests/VisualTests" -- "$@" ;;
         devtools)
             if [[ $# -gt 1 && "$1" == launch && " game editor labs animator shaders showcase visual-tests " == *" $2 "* ]]; then

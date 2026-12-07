@@ -66,8 +66,13 @@ public sealed class Names
         .Where(found => found.Item2 is not null)
         .Select(found => new Unused(PlaceOf(found.declared.GetComponent<Declares>().Name), Text(found.declared.GetComponent<Declares>().Name).Length, found.Item2!));
 
-    /// <summary>Every place in one of the texts that names a value the texts declare at their top level (a uniform, a constant, a list…), declarations included.</summary>
-    public IEnumerable<Place> GlobalPlaces(int file) => Places(file, declared => declared.HasComponent<Parsed>() && IsValue(declared));
+    /// <summary>
+    /// Every place in one of the texts that names a value the texts declare, at any scope: at their top level (a uniform, a
+    /// constant, a list…), a local, a parameter, a domain's name, an enum's case; declarations included.
+    /// </summary>
+    public IEnumerable<Place> VariablePlaces(int file) => Places(file, declared => declared.HasComponent<Parsed>()
+        ? IsValue(declared)
+        : declared.Tags.HasAny(Tags.Get<Kind.Local, Kind.Parameter, Kind.Domain, Kind.Case>()));
 
     /// <summary>Every place in one of the texts that names a field of one of their structs, declarations included.</summary>
     public IEnumerable<Place> FieldPlaces(int file) => Places(file, declared => declared.Tags.Has<Kind.Field>());

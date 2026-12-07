@@ -62,43 +62,22 @@ inbox RigJoint restPartPoses;
 list RigJoint incomingJoints[];
 list RigJoint incomingParts[];
 
-const float BACK = 1.70158;
-
 /// EaseCurves.In: the ease-in form of family `family` (sine, quad, cubic, quart, expo, circ, back, elastic, bounce).
 float easeIn(uint family, float t)
 {
     switch (family)
     {
-    case 0: return 1.0 - cos(t * PI / 2.0);
-    case 1: return t * t;
-    case 2: return t * t * t;
-    case 3: return t * t * t * t;
-    case 4: return t <= 0.0 ? 0.0 : pow(2.0, 10.0 * t - 10.0);
-    case 5: return 1.0 - sqrt(max(0.0, 1.0 - t * t));
-    case 6: return t * t * ((BACK + 1.0) * t - BACK);
-    case 7: return t <= 0.0 ? 0.0 : t >= 1.0 ? 1.0 : -pow(2.0, 10.0 * t - 10.0) * sin((t * 10.0 - 10.75) * (2.0 * PI / 3.0));
-    case 8: return 1.0 - bounceOut(1.0 - t);
+    case 0: return ease.inSine(t);
+    case 1: return ease.inQuad(t);
+    case 2: return ease.inCubic(t);
+    case 3: return ease.inQuart(t);
+    case 4: return ease.inExpo(t);
+    case 5: return ease.inCirc(t);
+    case 6: return ease.inBack(t);
+    case 7: return ease.inElastic(t);
+    case 8: return ease.inBounce(t);
     default: return t;
     }
-}
-
-float bounceOut(float t)
-{
-    const float n = 7.5625, d = 2.75;
-    if (t < 1.0 / d)
-        return n * t * t;
-    if (t < 2.0 / d)
-    {
-        t -= 1.5 / d;
-        return n * t * t + 0.75;
-    }
-    if (t < 2.5 / d)
-    {
-        t -= 2.25 / d;
-        return n * t * t + 0.9375;
-    }
-    t -= 2.625 / d;
-    return n * t * t + 0.984375;
 }
 
 /// EaseCurves.Evaluate: family `family` eased in (0), out (1) or both (2).
@@ -175,17 +154,10 @@ void applyClip(RigInstance inst, uint clip, float time)
     }
 }
 
-/// The shorter way round from one angle to another (Mathf.AngleDifference).
-float angleTo(float from, float to)
-{
-    float d = fmod(to - from, 2.0 * PI);
-    return fmod(2.0 * d, 2.0 * PI) - d;
-}
-
 /// RigBlend.Blend.
 RigJoint blended(RigJoint a, RigJoint b, float w)
 {
-    RigJoint j = { lerp(a.x, b.x, w), lerp(a.y, b.y, w), a.rotation + angleTo(a.rotation, b.rotation) * w,
+    RigJoint j = { lerp(a.x, b.x, w), lerp(a.y, b.y, w), a.rotation + angleDiff(a.rotation, b.rotation) * w,
                    lerp(a.scaleX, b.scaleX, w), lerp(a.scaleY, b.scaleY, w), lerp(a.depth, b.depth, w) };
     return j;
 }

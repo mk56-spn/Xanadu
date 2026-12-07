@@ -17,8 +17,8 @@ float4 shade(ItemInput i)
     float horizonY = horizon * h;
 
     // 1. The sky: a gradient from deep blue at the top into purple at the horizon.
-    colour c = Linear(h).rotated(PI / 2).moved(float2(0, horizonY - h * 0.5)).coloured(colours.midnightBlue, colours.indigo);
-    c.paint(Linear(h * 0.6).rotated(PI / 2).moved(float2(0, horizonY - h * 0.3)).amount() * 0.6, colours.mediumVioletRed, blend.screen);
+    colour c = Linear.vertical(h).moved(float2(0, horizonY - h * 0.5)).coloured(colours.midnightBlue, colours.indigo);
+    c.paint(Linear.vertical(h * 0.6).moved(float2(0, horizonY - h * 0.3)).amount() * 0.6, colours.mediumVioletRed, blend.screen);
     if (panel.stopsAt(0))
         return panel.marked(c);
 
@@ -31,7 +31,7 @@ float4 shade(ItemInput i)
     // 3. The sun, sitting on the horizon: its gaps scroll down, a yellow-to-pink gradient.
     float2 sunAt = p - float2(0, horizonY - h * 0.18);
     float sun = looks.retroSun(sunAt, h * 0.24) * step(p.y, horizonY);
-    colour sunColour = Linear(h * 0.48).rotated(PI / 2).coloured(sunAt, colours.yellow, colours.deepPink);
+    colour sunColour = Linear.vertical(h * 0.48).coloured(sunAt, colours.yellow, colours.deepPink);
     c.paint(sun, sunColour);
     c.paint(Circle(h * 0.24).haloed(sunAt, h * 0.2, 3) * step(p.y, horizonY), colours.deepPink, blend.add);
     if (panel.stopsAt(2))

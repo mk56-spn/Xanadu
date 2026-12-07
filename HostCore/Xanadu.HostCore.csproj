@@ -21,6 +21,8 @@
     <InternalsVisibleTo Include="Xanadu.DevTools" />
     <InternalsVisibleTo Include="Xanadu.ShaderTool" />
     <InternalsVisibleTo Include="Xanadu.Ui.Showcase" />
+    <InternalsVisibleTo Include="Xanadu.Graph" />
+    <InternalsVisibleTo Include="Xanadu.Bench" />
     <InternalsVisibleTo Include="Xanadu.VisualTests" />
   </ItemGroup>
   <ItemGroup>

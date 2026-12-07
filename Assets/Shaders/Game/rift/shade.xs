@@ -27,7 +27,6 @@ import xanadu;
 // The rift's colour: the entrance's blue, a teleporter's red. Motes, seam and bloom are it washed towards white.
 [Default(0.4, 0.65, 1, 1)] uniform float4 rift_hue;
 
-colour washed(float k) { return colour(lerp(rift_hue.x, 1, k), lerp(rift_hue.y, 1, k), lerp(rift_hue.z, 1, k)); }
 const int Motes = 18;
 const int Sparks = 12;
 
@@ -62,14 +61,14 @@ float4 shade(ItemInput i)
         float quick = max(0, 1 - t * 2.5);
 
         // A quick bloom of light, gone well before the shockwaves are.
-        c.paint(Radial(halfHeight * (1 + 1.2 * t)), washed(0.78).withAlpha(0.55 * quick * quick), washed(0.78).withAlpha(0));
+        c.paint(Radial(halfHeight * (1 + 1.2 * t)), rift_hue.washed(0.78).withAlpha(0.55 * quick * quick), rift_hue.washed(0.78).withAlpha(0));
 
         // Two shockwaves, the second a little behind.
         float wave = ease.outQuad(t);
         c.paint(Circle(halfHeight * (0.6 + 4 * wave)).stroked(2 + 8 * fade), colours.white.withAlpha(0.9 * fade));
         float late = saturate((t - 0.15) / 0.85);
         if (late > 0)
-            c.paint(Circle(halfHeight * (0.5 + 2.6 * ease.outQuad(late))).stroked(2 + 4 * (1 - late)), washed(0).withAlpha(0.8 * (1 - late)));
+            c.paint(Circle(halfHeight * (0.5 + 2.6 * ease.outQuad(late))).stroked(2 + 4 * (1 - late)), rift_hue.withAlpha(0.8 * (1 - late)));
 
         // Sparks: short streaks racing out all round.
         for (int k = 0; k < Sparks; k++)
@@ -88,7 +87,7 @@ float4 shade(ItemInput i)
     else
     {
         // The glow round it.
-        c.paint(Radial(rift_glow.xy * unit), washed(0).withAlpha(rift_glow.z), washed(0).withAlpha(0));
+        c.paint(Radial(rift_glow.xy * unit), rift_hue.withAlpha(rift_glow.z), rift_hue.withAlpha(0));
 
         // Motes spiralling into the rift.
         if (rift_motes.w > 0.5)
@@ -99,7 +98,7 @@ float4 shade(ItemInput i)
                 float away = rift_motes.y * unit * (1 - trip) * (1 - trip) + halfHeight * 0.08;
                 float2 at = rotate(float2(1, 0), k * 2.39996 + trip * 1.6) * float2(0.75, 1) * away;
                 float shown = 4 * trip * (1 - trip) * rift_motes.z;
-                c.paint(Circle(1.5 + 2 * trip).moved(at), washed(0.6).withAlpha(shown));
+                c.paint(Circle(1.5 + 2 * trip).moved(at), rift_hue.washed(0.6).withAlpha(shown));
             }
         }
 
@@ -108,8 +107,8 @@ float4 shade(ItemInput i)
             c.paint(Circle(rift_ring.x * unit).stroked(rift_ring.y), colours.white.withAlpha(rift_ring.z));
 
         // The seam: a wide faint lens round a bright sliver; a hairline when shut.
-        c.paint(Seam(i.pixels(rift_lens.x, 0.5), halfHeight * 1.05), washed(0).withAlpha(rift_lens.z));
-        c.paint(Seam(i.pixels(rift_lens.y, 0.5), halfHeight), washed(0.85).withAlpha(rift_lens.w));
+        c.paint(Seam(i.pixels(rift_lens.x, 0.5), halfHeight * 1.05), rift_hue.withAlpha(rift_lens.z));
+        c.paint(Seam(i.pixels(rift_lens.y, 0.5), halfHeight), rift_hue.washed(0.85).withAlpha(rift_lens.w));
 
         // Four pips under it, one lighting per beat of the charge.
         if (rift_pips.y > 0.5)
@@ -125,7 +124,7 @@ float4 shade(ItemInput i)
                 if (litFor >= 0)
                     c.paint(Circle(radius * (1 + 0.6 * max(0, 1 - litFor * 2))).moved(place), colours.white.withAlpha(0.95));
                 else
-                    c.paint(Circle(radius).moved(place).stroked(1.5), washed(0).withAlpha(0.6));
+                    c.paint(Circle(radius).moved(place).stroked(1.5), rift_hue.withAlpha(0.6));
             }
         }
 

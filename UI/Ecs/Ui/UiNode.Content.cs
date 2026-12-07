@@ -115,7 +115,7 @@ public readonly partial struct UiNode
         return Leaf(created);
     }
 
-    /// <summary>A polygon or polyline drawn in the node's local space.</summary>
+    /// <summary>A polygon or polyline drawn in this node's space, whose origin is this node's centre (not its top-left).</summary>
     public UiNode Shape(
         Vector2[] points,
         Color fill,

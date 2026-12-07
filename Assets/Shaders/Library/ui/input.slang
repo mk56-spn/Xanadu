@@ -98,15 +98,64 @@ public struct PointerHold
 /// A key on the keyboard: the letters, the digits and the named ones.
 public enum KeyCode : uint
 {
-    A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z,
-    D0, D1, D2, D3, D4, D5, D6, D7, D8, D9,
-    Left, Right, Up, Down, Space, Enter, Escape, Tab, Backspace, Delete, Home, End, PageUp, PageDown,
+    A,
+    B,
+    C,
+    D,
+    E,
+    F,
+    G,
+    H,
+    I,
+    J,
+    K,
+    L,
+    M,
+    N,
+    O,
+    P,
+    Q,
+    R,
+    S,
+    T,
+    U,
+    V,
+    W,
+    X,
+    Y,
+    Z,
+    D0,
+    D1,
+    D2,
+    D3,
+    D4,
+    D5,
+    D6,
+    D7,
+    D8,
+    D9,
+    Left,
+    Right,
+    Up,
+    Down,
+    Space,
+    Enter,
+    Escape,
+    Tab,
+    Backspace,
+    Delete,
+    Home,
+    End,
+    PageUp,
+    PageDown,
 }
 
 public struct Keyboard
 {
     public bool held(KeyCode key) => bit(inputFrame[0].keysHeld, uint(key));
     public bool pressed(KeyCode key) => bit(inputFrame[0].keysPressed, uint(key));
+    /// +1 while `positive` is held, -1 while `negative` is held, 0 while neither or both are.
+    public float axis(KeyCode positive, KeyCode negative) => (held(positive) ? 1.0 : 0.0) - (held(negative) ? 1.0 : 0.0);
 
     public property bool shift { get { return (inputFrame[0].modifiers & 1) != 0; } }
     public property bool ctrl { get { return (inputFrame[0].modifiers & 2) != 0; } }

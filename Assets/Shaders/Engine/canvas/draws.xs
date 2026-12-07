@@ -6,6 +6,8 @@
 // in the frame, kept exactly. A run's eight textures and the glyph pages are the host's (Rendering/Passes/CanvasStack.cs).
 import xanadu.shape;
 import xanadu.prims;
+import xanadu.curve;
+import xanadu.colour;
 
 const uint KindDisc = 1, KindTexture = 2, KindHalo = 4;
 const uint FlagVertical = 1 << 8;
@@ -42,11 +44,11 @@ ItemVertex cornerOf(ItemVertex v, Drawn p)
         uint at = k < 3 ? k : 0;
         v.position = at == 0 ? p.a.xy : at == 1 ? p.a.zw : p.b.xy;
         v.uv = at == 0 ? p.uv.xy : at == 1 ? p.uv.zw : p.b.zw;
-        v.colour = at == 0 ? unpackColour(p.colours.x, p.colours.y)
-            : at == 1 ? unpackColour(p.colours.z, p.colours.w)
-            : unpackColour(p.more.x, p.more.y);
+        v.colour = at == 0 ? colours.unpackHalf4(p.colours.xy)
+            : at == 1 ? colours.unpackHalf4(p.colours.zw)
+            : colours.unpackHalf4(p.more.xy);
         // A curve triangle's canonical coordinates: start (0, 0), control (½, 0), end (1, 1), the curve where u² = v.
-        v.local = at == 0 ? float2(0.0) : at == 1 ? float2(0.5, 0.0) : float2(1.0);
+        v.local = loopBlinnUv(at);
         return v;
     }
 
@@ -65,7 +67,7 @@ ItemVertex cornerOf(ItemVertex v, Drawn p)
         v.uv = lerp(p.uv.xy, p.uv.zw, c * half / max(half - p.b.z, 1e-6) * 0.5 + 0.5);
     // A two-colour box is a ramp along x, or along y when flagged.
     float along = (p.more.z & FlagVertical) != 0 ? t.y : t.x;
-    v.colour = lerp(unpackColour(p.colours.x, p.colours.y), unpackColour(p.colours.z, p.colours.w), along);
+    v.colour = lerp(colours.unpackHalf4(p.colours.xy), colours.unpackHalf4(p.colours.zw), along);
     return v;
 }
 
@@ -135,10 +137,7 @@ float4 primitiveLook(ItemInput i)
     Drawn p = placed[copy];
     // The curve's distance in pixels, from u² − v over its screen gradient; taken before any branch so the
     // derivatives are defined everywhere.
-    float2 dx = ddx(i.local), dy = ddy(i.local);
-    float curve = i.local.x * i.local.x - i.local.y;
-    float2 slope = float2(2.0 * i.local.x * dx.x - dx.y, 2.0 * i.local.x * dy.x - dy.y);
-    float across = curve / max(length(slope), 1e-6);
+    float curveCover = loopBlinn(i.local, (p.more.z & FlagConcave) != 0 ? -1.0 : 1.0);
     float2 at = i.pixel;
     if (at.x < p.clip.x || at.y < p.clip.y || at.x >= p.clip.z || at.y >= p.clip.w)
         return float4(0.0);
@@ -151,7 +150,7 @@ float4 primitiveLook(ItemInput i)
 
     float cover = 1.0;
     if (kind == KindTriangle && (p.more.z & FlagCurve) != 0)
-        cover = (p.more.z & FlagConcave) != 0 ? saturate(0.5 + across) : saturate(0.5 - across);
+        cover = curveCover;
     else if (kind == KindRect)
     {
         float d = Box(half * 2.0, radius).local(i.local);

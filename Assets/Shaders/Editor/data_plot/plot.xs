@@ -16,7 +16,7 @@ float normY(float v, float lo, float span) { return 1.0 - saturate((v - lo) / sp
 system draw each pixel px in shown
 {
     float2 size = max(px.size, float2(1));
-    float2 uv = (px.centred / size) + 0.5;
+    float2 uv = px.uv;
     float3 col = float3(0.08, 0.09, 0.11);
 
     // Subtle horizontal grid lines at 25%, 50%, 75%.
@@ -59,9 +59,8 @@ system draw each pixel px in shown
         float y1 = normY(samples[i0 + 1].x, lo, span) * size.y;
         float py = uv.y * size.y;
         float yAt = lerp(y0, y1, t);
-        float slope = abs(y1 - y0) / max(size.x / float(n - 1), 1.0);
-        float dist = abs(py - yAt) / sqrt(1.0 + slope * slope);
-        col = lerp(col, accent, smoothstep(2.0, 0.5, dist));
+        float slope = (y1 - y0) / max(size.x / float(n - 1), 1.0);
+        col = lerp(col, accent, curveCoverage(py - yAt, slope, 1.25));
         // Subtle fill under curve.
         if (py > yAt && py < size.y * 0.93)
             col = lerp(col, accent, 0.12);

@@ -63,8 +63,6 @@ list float4 bridgeBoxes[];
 
 float2 jointAt(BridgeRun r, int bone) { return boneWorld[instances[r.instance].firstJoint + bone].at; }
 
-float crossOf(float2 a, float2 b) { return a.x * b.y - a.y * b.x; }
-
 void setCage(BridgePolygon p, uint k, float2 at) { bridgeCage[p.firstCage + k] = at; }
 
 /// The curved quad between shoulders and hips (RigBridge.EvaluateTorsoQuad).
@@ -170,7 +168,7 @@ void writeTriangle(BridgePolygon p, uint slot, float2 a, float2 b, float2 c, uin
     }
 }
 
-float turn(float2 a, float2 b, float2 c) { return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x); }
+float turn(float2 a, float2 b, float2 c) { return cross2(b - a, c - a); }
 
 /// Ear clipping, either winding, as Triangulate.Polygon: the hull's `count` points into triangles from slot 0.
 uint clipEars(BridgePolygon p, uint count)
@@ -179,7 +177,7 @@ uint clipEars(BridgePolygon p, uint count)
         return 0;
     float area = 0.0;
     for (uint i = 0, j = count - 1; i < count; j = i++)
-        area += crossOf(bridgeHull[p.firstCage + j], bridgeHull[p.firstCage + i]);
+        area += cross2(bridgeHull[p.firstCage + j], bridgeHull[p.firstCage + i]);
     float winding = area >= 0.0 ? 1.0 : -1.0;
     for (uint i = 0; i < count; i++)
         bridgeLeft[p.firstCage + i] = i;
@@ -233,7 +231,7 @@ void triangulate(BridgePolygon p)
     {
         float area = 0.0;
         for (uint i = 0; i < p.count; i += 2)
-            area += crossOf(bridgeCage[p.firstCage + i], bridgeCage[p.firstCage + (i + 2) % p.count]);
+            area += cross2(bridgeCage[p.firstCage + i], bridgeCage[p.firstCage + (i + 2) % p.count]);
         if (abs(area) >= 1e-6)
         {
             uint hull = 0;
@@ -242,7 +240,7 @@ void triangulate(BridgePolygon p)
                 float2 from = bridgeCage[p.firstCage + i], control = bridgeCage[p.firstCage + i + 1];
                 float2 to = bridgeCage[p.firstCage + (i + 2) % p.count];
                 bridgeHull[p.firstCage + hull++] = from;
-                float side = crossOf(to - from, control - from), chord = length(to - from);
+                float side = cross2(to - from, control - from), chord = length(to - from);
                 if (abs(side) > 1e-4 * max(1.0, chord * chord) && side * area > 0.0)
                     bridgeHull[p.firstCage + hull++] = control;
             }
@@ -251,7 +249,7 @@ void triangulate(BridgePolygon p)
             {
                 float2 from = bridgeCage[p.firstCage + i], control = bridgeCage[p.firstCage + i + 1];
                 float2 to = bridgeCage[p.firstCage + (i + 2) % p.count];
-                float side = crossOf(to - from, control - from), chord = length(to - from);
+                float side = cross2(to - from, control - from), chord = length(to - from);
                 if (abs(side) > 1e-4 * max(1.0, chord * chord))
                     writeTriangle(p, made++, from, control, to, side * area > 0.0 ? 2 : 1);
             }

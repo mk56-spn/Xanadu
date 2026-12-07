@@ -3,6 +3,8 @@
 // per live particle (soft dot or note-strip glyph), and `mesh` draws an item's own triangles once per
 // live particle when shaped (`meshTris > 0`).
 
+import xanadu.math;
+
 // motion = position.xy, velocity.xy (item space)
 // life   = age (negative while waiting to appear), lifespan, damping, angle
 // colour = the effect's colour times the burst's tint
@@ -84,9 +86,7 @@ system quad when meshTris <= 0.5 each n < live
         float scale = sampleRow(row + 1 + Samples, t).x;
 
         float2 spread = v.uv * 2.0 - 1.0;
-        float s, c;
-        sincos(p.life.w, s, c);
-        float2 local = p.motion.xy + float2(spread.x * c - spread.y * s, spread.x * s + spread.y * c) * (0.5 * p.look.x * scale);
+        float2 local = p.motion.xy + rotate(spread, p.life.w) * (0.5 * p.look.x * scale);
         v.position = pAxes.xy * local.x + pAxes.zw * local.y + pOrigin.xy;
         v.colour = p.colour * ramp * pModulate;
         v.local = p.look.zw;
@@ -132,9 +132,7 @@ system mesh when meshTris > 0.5 each n < meshCopies
         float scale = sampleRow(row + 1 + Samples, t).x;
 
         float2 offset = (pAxes.xy * c.position.x + pAxes.zw * c.position.y) * (0.5 * p.look.x * scale);
-        float s, cs;
-        sincos(p.life.w, s, cs);
-        offset = float2(offset.x * cs - offset.y * s, offset.x * s + offset.y * cs);
+        offset = rotate(offset, p.life.w);
         v.position = pAxes.xy * p.motion.x + pAxes.zw * p.motion.y + pOrigin.xy + offset;
         v.uv = c.uv;
         v.colour = c.colour * p.colour * ramp * pModulate;

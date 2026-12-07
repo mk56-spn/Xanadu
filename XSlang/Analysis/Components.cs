@@ -105,6 +105,9 @@ public static class Kind
     /// <summary>A function declared in a body or a struct (a method).</summary>
     public struct Function : ITag;
 
+    /// <summary>One of an enum's cases: <c>Meter</c> in <c>enum Kind { Caption, Meter }</c>.</summary>
+    public struct Case : ITag;
+
     /// <summary>What a system's domain or launch names: <c>px</c> in <c>each pixel px in shown</c>, a fragment's input.</summary>
     public struct Domain : ITag;
 }
@@ -192,13 +195,16 @@ public enum WordRole
     /// <summary>A system: where it is declared, and named after <c>after</c>.</summary>
     System,
 
+    /// <summary>A fragment function (<c>shade</c>, or called in an <c>each fragment</c> block) and the <c>fragment</c> keyword.</summary>
+    Fragment,
+
     /// <summary>A plain Slang function of the stack.</summary>
     Function,
 
     /// <summary>A type the stack declares: a struct, a component, a tag.</summary>
     Type,
 
-    /// <summary>Something the stack declares that systems read and write: a list, image, resource, inbox, outbox, block, query, uniform or texture.</summary>
+    /// <summary>A value the stack declares, at any scope: a list, image, resource, inbox, outbox, block, query, uniform, texture or constant; a local, a parameter, a domain's name, an enum's case.</summary>
     Value,
 }
 

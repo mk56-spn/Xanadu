@@ -46,4 +46,61 @@ public sealed class SlangOutlineTests
         Assert.That(SlangOutline.At(outline, 2)?.Name, Is.EqualTo("steps"));
         Assert.That(SlangOutline.At(outline, 15), Is.Null);
     }
+
+    [Test]
+    public void FindsXSlangSystemsComponentsTagsAndFragmentFunctions()
+    {
+        const string xs = """
+            image float4 shown;
+            component Spark { float age; };
+            tag Alive;
+            float3 lit(float3 rgb) => rgb * 1.2;
+            system draw each i < 4
+            {
+                raster quad
+                each fragment ItemInput f
+                {
+                    merge boxLook(f) into frame;
+                }
+            }
+            float4 boxLook(ItemInput i) { return float4(lit(1), 1); }
+            """;
+
+        var outline = SlangOutline.Find(xs);
+        Assert.That(outline.Select(e => (e.Name, e.Kind)), Is.EqualTo(new[]
+        {
+            ("shown", OutlineKind.Global),
+            ("Spark", OutlineKind.Type),
+            ("Alive", OutlineKind.Type),
+            ("lit", OutlineKind.Function),
+            ("draw", OutlineKind.System),
+            ("boxLook", OutlineKind.Fragment),
+        }));
+    }
+
+    [Test]
+    public void FragmentFunctionInAnotherFileIsStillMarkedFragment()
+    {
+        const string caller = "system draw each i < 1 { raster quad each fragment ItemInput f { merge look(f) into frame; } }";
+        const string look = "float4 look(ItemInput i) { return 1; }";
+        var outline = SlangOutline.Find(look, [caller]);
+        Assert.That(outline.Single().Kind, Is.EqualTo(OutlineKind.Fragment));
+    }
+
+    [Test]
+    public void FindsEachFragmentBlockLineSpans()
+    {
+        const string xs = """
+            system draw each i < 4
+            {
+                raster quad
+                each fragment ItemInput f
+                {
+                    merge 1 into frame;
+                }
+            }
+            """;
+
+        Assert.That(SlangOutline.FragmentBlocks(xs), Is.EqualTo(new[] { (3, 6) }));
+    }
 }

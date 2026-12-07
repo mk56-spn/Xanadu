@@ -204,11 +204,12 @@ internal sealed class ShaderSearch(EntityStore store, QuickPick pick, SearchPlac
     private List<PickItem> Names(bool library)
     {
         var items = new List<PickItem>();
-        foreach (Entity tab in StackFiles)
+        List<string> allTexts = [.. StackFiles.Select(tab => Texts.Buffer(tab).Text)];
+        for (int i = 0; i < StackFiles.Count; i++)
         {
-            string file = Texts.Label(tab);
-            foreach (OutlineEntry entry in SlangOutline.Find(Texts.Buffer(tab).Text))
-                items.Add(new PickItem(entry.Name, $"{file}:{entry.Line + 1}", "code", () => Go(file, entry.Line, entry.Column)));
+            string file = Texts.Label(StackFiles[i]);
+            foreach (OutlineEntry entry in SlangOutline.Find(allTexts[i], allTexts.Where((_, k) => k != i)))
+                items.Add(new PickItem(entry.Name, $"{file}:{entry.Line + 1}", entry.KindLabel, () => Go(file, entry.Line, entry.Column)));
         }
 
         _libraryLate |= library && Library.Ready is null;
@@ -241,6 +242,7 @@ internal sealed class ShaderSearch(EntityStore store, QuickPick pick, SearchPlac
         Assist("Extract variable", "Ctrl+Alt+V", (assists, buffer) => assists.ExtractVariable(buffer)),
         Assist("Inline variable", "Ctrl+Alt+N", (assists, buffer) => assists.InlineVariable(buffer)),
         Assist("Extract function", "Ctrl+Alt+M", (assists, buffer) => assists.ExtractFunction(buffer)),
+        Assist("Move to own file", "", (assists, buffer) => assists.MoveToOwnFile(buffer)),
         new("Local history", "Alt+Shift+H", "action", () => Show("history")),
         new("Edit live templates", "", "action", EditTemplates),
     ];
@@ -290,8 +292,9 @@ internal sealed class ShaderSearch(EntityStore store, QuickPick pick, SearchPlac
         Entity tab = Shown;
         string? file = Texts.IsStack(tab) ? Texts.Label(tab) : null;
         TextBuffer buffer = Texts.Buffer(tab);
-        return [.. SlangOutline.Find(buffer.Text).Select(entry => new PickItem(
-            entry.Name, buffer.Lines[entry.Line].Trim(), $"{entry.Line + 1}", () => Go(file, entry.Line, entry.Column)))];
+        IEnumerable<string> others = StackFiles.Where(other => other != tab).Select(other => Texts.Buffer(other).Text);
+        return [.. SlangOutline.Find(buffer.Text, others).Select(entry => new PickItem(
+            entry.Name, $":{entry.Line + 1}  {buffer.Lines[entry.Line].Trim()}", entry.KindLabel, () => Go(file, entry.Line, entry.Column)))];
     }
 
     /// <summary>The files shown before the one shown now, most recent first: the open stack's, then other stacks'.</summary>

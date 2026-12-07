@@ -45,7 +45,7 @@ system resolve after hitLarge each i < resolveCount
                 float2 x = at.basis.xy, y = at.basis.zw;
                 Placing placing;
                 placing.basis = at.basis;
-                placing.origin = float4(at.origin, sqrt(abs(x.x * y.y - x.y * y.x)), 0);
+                placing.origin = float4(at.origin, sqrt(abs(cross2(x, y))), 0);
                 placing.tint = tint;
                 placing.clip = clip;
                 placing.range = uint4(item.pool.x, item.pool.y, piece.outBase + e.out, tree.more.y + e.slotBase);

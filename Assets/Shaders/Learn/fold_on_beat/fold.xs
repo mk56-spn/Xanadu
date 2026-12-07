@@ -33,10 +33,7 @@ system make each i < PAGES * 128 in groups of 128
 system shown launch grid(PAGES, 1) cell page each meshlet m (128 corners, 128 triangles) counts pool.counts()
 {
     float s = m.corner.rest.size.y / 810;
-    Placement3 p = Placement3();
-    p.angles = float3(0.2, sin(time * 0.5) * 0.5, 0);
-    p.scale = s;
-    m = pool.pulled(m, p, camera(s));
+    m = pool.pulled(m, Placement3(float3(0), float3(0.2, sin(time * 0.5) * 0.5, 0), s), camera(s));
     raster m
 
     each fragment ItemInput f

@@ -107,8 +107,9 @@ internal sealed class ReadItems : QuerySystem<SourceText, Label>
 
 /// <summary>
 /// Paint: each word's <see cref="Role"/>. A keyword is one; a name is what it means (its <see cref="Means"/> target), and a
-/// declaration's own name is what it declares. Words neither read as keywords nor linked (locals, the library's names,
-/// Slang's own words) get none: the editor colours those itself.
+/// declaration's own name is what it declares. A value at any scope (a global, a local, a parameter, a domain's name, an
+/// enum's case) is a <see cref="WordRole.Value"/>. Words neither read as keywords nor linked (the library's names, Slang's
+/// own words) and fields get none: the editor colours those itself.
 /// </summary>
 internal sealed class PaintWords : QuerySystem<Lexeme>
 {
@@ -116,24 +117,72 @@ internal sealed class PaintWords : QuerySystem<Lexeme>
 
     protected override void OnUpdate()
     {
+        HashSet<Entity> fragments = FragmentFunctions();
         foreach (Entity word in Analysis.Each(Query))
         {
-            WordRole? role = word.Tags.Has<Word.Keyword>() ? WordRole.Keyword
-                : word.HasComponent<Means>() ? RoleOf(word.GetComponent<Means>().Target)
-                : word.GetIncomingLinks<Declares>() is { Count: > 0 } declared ? RoleOf(declared[0].Entity)
+            WordRole? role = word.Tags.Has<Word.Keyword>()
+                ? (word.GetComponent<Lexeme>().Token.Text == "fragment" ? WordRole.Fragment : WordRole.Keyword)
+                : word.HasComponent<Means>() ? RoleOf(word.GetComponent<Means>().Target, fragments)
+                : word.GetIncomingLinks<Declares>() is { Count: > 0 } declared ? RoleOf(declared[0].Entity, fragments)
                 : null;
             if (role is { } shown)
                 word.AddComponent(new Role(shown));
         }
     }
 
-    private static WordRole? RoleOf(Entity item) => item.Tags switch
+    private HashSet<Entity> FragmentFunctions()
+    {
+        HashSet<Entity> found = [];
+        foreach (Entity item in Analysis.Each(Query.Store.Query<Parsed>().AllTags(Tags.Get<Kind.System>())))
+        {
+            var system = (SystemItem)item.GetComponent<Parsed>().Item;
+            if (!system.Statements.Any(statement => statement.Kind == StatementKind.Fragment))
+                continue;
+            Entity[] words = Analysis.Words(item.Parent);
+            foreach (Statement fragment in system.Statements.Where(statement => statement.Kind == StatementKind.Fragment))
+            {
+                (int from, int to) = FragmentBlock(words, fragment.At.Start);
+                for (int k = from; k < to; k++)
+                {
+                    if (words[k].HasComponent<Means>() && words[k].GetComponent<Means>().Target is var target
+                        && target.Tags.Has<Kind.Slang>() && IsCalled(target))
+                        found.Add(target);
+                }
+            }
+        }
+
+        return found;
+    }
+
+    private static (int From, int To) FragmentBlock(Entity[] words, int start)
+    {
+        int k = 0;
+        while (k < words.Length && words[k].GetComponent<Lexeme>().Token.Start < start)
+            k++;
+        while (k < words.Length && !words[k].GetComponent<Lexeme>().Token.Is("{"))
+            k++;
+        int open = k, depth = 0;
+        for (int at = k; at < words.Length; at++)
+        {
+            Token token = words[at].GetComponent<Lexeme>().Token;
+            depth += token.Is("{") ? 1 : token.Is("}") ? -1 : 0;
+            if (depth == 0)
+                return (open, at);
+        }
+
+        return (open, words.Length);
+    }
+
+    private static WordRole? RoleOf(Entity item, HashSet<Entity> fragments) => item.Tags switch
     {
         var tags when tags.Has<Kind.System>() => WordRole.System,
         var tags when tags.HasAny(Tags.Get<Kind.Component, Kind.Tag>()) => WordRole.Type,
-        var tags when tags.Has<Kind.Slang>() => IsStruct(item) ? WordRole.Type : IsCalled(item) ? WordRole.Function : WordRole.Value,
+        var tags when tags.Has<Kind.Slang>() => IsStruct(item) ? WordRole.Type
+            : !IsCalled(item) ? WordRole.Value
+            : fragments.Contains(item) || (item.HasComponent<Named>() && item.GetComponent<Named>().Value == "shade") ? WordRole.Fragment
+            : WordRole.Function,
         var tags when tags.Has<Kind.Function>() => WordRole.Function,
-        var tags when tags.HasAny(Tags.Get<Kind.Use, Kind.Local, Kind.Parameter, Kind.Field>() ) || tags.Has<Kind.Domain>() => null,
+        var tags when tags.HasAny(Tags.Get<Kind.Use, Kind.Field>()) => null,
         _ => WordRole.Value,
     };
 

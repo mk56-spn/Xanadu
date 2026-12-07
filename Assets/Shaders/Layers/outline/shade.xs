@@ -12,5 +12,5 @@ float4 shade(ItemInput i)
     float edgeDist = min(d.x, d.y);
     float soft = max(outline_softness, 0.002);
     float stroke = 1.0 - smoothstep(outline_width - soft, outline_width + soft, edgeDist);
-    return float4(lerp(i.colour.rgb, outline_colour.rgb, stroke * outline_colour.a), i.colour.a);
+    return i.colour.tinted(outline_colour, stroke * outline_colour.a);
 }

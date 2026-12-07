@@ -34,6 +34,18 @@ public struct Linear : IGradient
 
     public __init(float length) => this.length = length;
 
+    /// From `from` (0) to `to` (1) in canvas space.
+    public __init(float2 from, float2 to)
+    {
+        float2 d = to - from;
+        this.length = max(sqrt(dot(d, d)), 1e-4);
+        this.placement.offset = (from + to) * 0.5;
+        this.placement.angle = atan2(d.y, d.x);
+    }
+
+    /// From top (0) to bottom (1) across `span` pixels, centred on the quad.
+    public static Linear vertical(float span) => Linear(span).rotated(PI * 0.5);
+
     public float local(float2 p) => length > 0.0001 ? p.x / length + 0.5 : 0.0;
 }
 

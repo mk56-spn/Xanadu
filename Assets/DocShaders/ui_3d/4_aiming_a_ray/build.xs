@@ -1,0 +1,320 @@
+// Step 4: Aiming a 3D ray.
+// Aim.fromScreen(s, eye) builds a ray from the pointer (or crosshair when captured);
+// rowHitDistance(rows, r, plane, depthOut, ray) tests every laid-out row along that ray.
+import xanadu;
+import ui;
+import ui.layout;
+import ui.spatial;
+import ui.walk;
+
+const uint Nodes = 11;
+const uint ParentLevels = 3;
+const float EyeHeight = 165;
+
+[Default(10)] uniform float rise;
+
+resource Walker walker;
+outbox PointerHold hold;
+[Screen(1920, 1080)] inbox Screen view;
+
+list Aim aim[1];
+list uint hoveredRow[1];
+
+list Position positions[Nodes];
+list Rectangle boxes[Nodes];
+list Turn turns[Nodes];
+list GroupPose groupPoses[Nodes];
+list TweenPose tweenPoses[Nodes];
+list Opacity opacities[Nodes];
+list Clips clips[Nodes];
+list TakesInput takesInput[Nodes];
+list Hidden hidden[Nodes];
+list Owner owners[Nodes];
+list Container containers[Nodes];
+list Flex flexes[Nodes];
+list Anchor anchors[Nodes];
+list DropdownList dropdownLists[Nodes];
+list Scroll scrolls[Nodes];
+list IgnoresLayout ignoresLayout[Nodes];
+list uint childOrder[Nodes];
+list LevelParent levelParents[5];
+list uint levelStarts[ParentLevels + 2];
+list Asked asked[Nodes];
+list uint rowFlags[Nodes];
+list LaidBox laidBoxes[Nodes];
+list LaidPosition laidPositions[Nodes];
+list LaidWorld worlds[Nodes];
+
+image float4 wallColour;
+[Precise] image float4 wallWorld;
+[Depth] image float wallDepth;
+image float4 shown;
+
+LayoutRows treeRows()
+{
+    LayoutRows r;
+    r.positions = positions;
+    r.boxes = boxes;
+    r.turns = turns;
+    r.groupPoses = groupPoses;
+    r.tweenPoses = tweenPoses;
+    r.opacities = opacities;
+    r.clips = clips;
+    r.takesInput = takesInput;
+    r.hidden = hidden;
+    r.owners = owners;
+    r.containers = containers;
+    r.flexes = flexes;
+    r.anchors = anchors;
+    r.dropdownLists = dropdownLists;
+    r.scrolls = scrolls;
+    r.ignoresLayout = ignoresLayout;
+    r.childOrder = childOrder;
+    r.levelParents = levelParents;
+    r.levelStarts = levelStarts;
+    r.asked = asked;
+    r.rowFlags = rowFlags;
+    r.laidBoxes = laidBoxes;
+    r.laidPositions = laidPositions;
+    r.worlds = worlds;
+    return r;
+}
+
+Container fixedStack(uint flags, uint main, uint cross, float padding, float spacing)
+{
+    Container c = (Container)0;
+    c.flags = IsContainer | flags;
+    c.main = main;
+    c.cross = cross;
+    c.padding = padding;
+    c.spacing = spacing;
+    return c;
+}
+
+LevelParent makeParent(uint row, uint orderStart, uint count, Container c)
+{
+    LevelParent lp;
+    lp.range = uint4(row, 0, orderStart, count);
+    lp.container = packContainer(c);
+    return lp;
+}
+
+uint depthOf(uint r) => r == 0 ? 0 : r <= 2 ? 1 : r <= 4 ? 2 : 3;
+float depthOut(uint r) => float(depthOf(r)) * max(rise, 0.5);
+
+Eye eyeOn(float2 box) => walker.eye(box, 1.0);
+
+UiPlane panelPlane()
+{
+    float2 size = laidBoxes[0].size();
+    return UiPlane.upright(float3(0, 0, 520), float3(0, 0, -1), size, 1.0, -size * 0.5);
+}
+
+system walk once
+{
+    Walker w = walker;
+    w.start(float3(0, -EyeHeight, 0), 0.0, 0.03);
+    w.step(550, EyeHeight, 2400, 1400, 3.5);
+    walker = w;
+}
+
+system setup once
+{
+    LayoutRows rows = treeRows();
+    for (uint r = 0; r < Nodes; r++)
+    {
+        clearRow(rows, r);
+        containers[r] = (Container)0;
+    }
+
+    positions[0] = float2(0);
+    boxes[0] = centred(float2(480, 310));
+    containers[0] = fixedStack(0, AlignStart, AlignStretch, 16, 12);
+
+    boxes[1] = centred(float2(448, 46));
+    boxes[2] = centred(float2(448, 220));
+    containers[2] = fixedStack(Horizontal, AlignStart, AlignStretch, 0, 12);
+    flexes[2] = { float2(448, 220), float2(0), float2(0), 1.0, 3 };
+
+    boxes[3] = centred(float2(218, 220));
+    containers[3] = fixedStack(0, AlignStart, AlignStretch, 12, 10);
+    flexes[3] = { float2(218, 220), float2(0), float2(0), 1.0, 3 };
+
+    boxes[4] = centred(float2(218, 220));
+    containers[4] = fixedStack(0, AlignStart, AlignStretch, 12, 10);
+    flexes[4] = { float2(218, 220), float2(0), float2(0), 1.0, 3 };
+
+    for (uint r = 5; r <= 10; r++)
+    {
+        boxes[r] = centred(float2(194, 48));
+        flexes[r] = { float2(194, 48), float2(0), float2(0), 1.0, 3 };
+        takesInput[r] = 1;
+    }
+
+    childOrder[0] = 1; childOrder[1] = 2;
+    childOrder[2] = 3; childOrder[3] = 4;
+    childOrder[4] = 5; childOrder[5] = 6; childOrder[6] = 7;
+    childOrder[7] = 8; childOrder[8] = 9; childOrder[9] = 10;
+
+    levelParents[0] = makeParent(0, 0, 2, containers[0]);
+    levelParents[1] = makeParent(2, 2, 2, containers[2]);
+    levelParents[2] = makeParent(3, 4, 3, containers[3]);
+    levelParents[3] = makeParent(4, 7, 3, containers[4]);
+    LevelParent top = (LevelParent)0;
+    levelParents[4] = top;
+
+    levelStarts[0] = 0;
+    levelStarts[1] = 1;
+    levelStarts[2] = 2;
+    levelStarts[3] = 4;
+    levelStarts[4] = 5;
+}
+
+system prep after setup each r < Nodes
+{
+    prepRows(treeRows(), r, 1);
+}
+
+system layOut after prep each thread < 512 in groups of 512
+{
+    layOutRows(treeRows(), thread, ParentLevels, 0xFFFFFFFF);
+}
+
+system aimAndHit after layOut, walk once
+{
+    Screen s = view[0];
+    Aim a = Aim.fromScreen(s, eyeOn(s.size));
+    aim[0] = a;
+
+    LayoutRows rows = treeRows();
+    UiPlane plane = panelPlane();
+    float best = asfloat(NoHit);
+    uint winner = NoRow;
+    for (uint r = 5; r < Nodes; r++)
+    {
+        float d = rowHitDistance(rows, r, plane, depthOut(r), a.ray);
+        if (d < best)
+        {
+            best = d;
+            winner = r;
+        }
+    }
+    hoveredRow[0] = winner;
+
+    if (winner == NoRow && Aim.pressed(s) && !cursor.captured)
+        hold.take();
+}
+
+system boxQuads after aimAndHit each meshlet m (4 corners, 2 triangles) out wallDepth
+{
+    m = panelPlane().rowQuad(m, treeRows(), 0, 0.0, eyeOn(boxSize));
+    raster m
+
+    each fragment ItemInput i
+    {
+        float aa = quadAa(i.local);
+        Measured card = Box(laidBoxes[0].size(), 16).measured(i.local);
+        colour c = colour(0.12, 0.14, 0.19);
+        c.paint(Stripes(18).moved(float2(time * 8, 0)).filled(i.local, aa), colour(0.15, 0.18, 0.25));
+        c.paint(card.outlined(2, aa), colour(0.32, 0.42, 0.62));
+        merge c.withAlpha(card.filled(aa)) into wallColour;
+        merge float4(i.world, 1) into wallWorld;
+    }
+}
+
+const uint FrontCount = 10;
+const uint FrontRows[FrontCount] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
+
+system frontQuads after boxQuads each meshlet m (40 corners, 20 triangles) in wallDepth
+{
+    uint r = FrontRows[min(m.thread / 4, FrontCount - 1)];
+    m = panelPlane().rowQuad(m, treeRows(), r, depthOut(r), eyeOn(boxSize));
+    raster m
+
+    each fragment ItemInput i
+    {
+        merge frontLook(i) into wallColour with blend mix;
+    }
+}
+
+float4 frontLook(ItemInput i)
+{
+    uint r = FrontRows[drawnTriangle / 2];
+    if (r == 2)
+        return colours.transparent;
+    float2 size = laidBoxes[r].size();
+    float aa = quadAa(i.local);
+    Measured shape = Box(size, 10).measured(i.local);
+    bool hov = r == hoveredRow[0];
+
+    colour fill = r == 1 ? colour(0.20, 0.24, 0.34)
+                : r <= 4 ? colour(0.16, 0.20, 0.28).withAlpha(0.82)
+                : r <= 7 ? colour(0.22, 0.44, 0.72)
+                         : colours.oklch(0.68, 0.17, float(r - 8) / 3.0);
+    if (hov)
+        fill = fill.tinted(colour(1.0, 0.85, 0.35), 0.5);
+
+    colour c = colours.transparent;
+    c.paint(shape.filled(aa), fill);
+    c.paint(shape.outlined(hov ? 2.5 : 1.5, aa), hov ? colour(1.0, 0.90, 0.42) : fill.brightened(1.4));
+    if (r == 1)
+        c.paint(Label(text("AIM THE RAY TO HOVER").sans(), 18).filled(i.local, aa), colours.white);
+    else if (r >= 5)
+    {
+        Text bt = text("CONTROL "); bt.append(r - 4);
+        c.paint(Label(bt.sans(), 14).filled(i.local, aa), colours.white);
+    }
+    return c;
+}
+
+colour skyToward(float3 way) => colour(0.14, 0.17, 0.23).tinted(colour(0.03, 0.04, 0.08), saturate(-way.y * 2.2));
+
+colour floorAt(float3 p, float far, float focal)
+{
+    float pixel = far / focal;
+    colour c = colour(0.05, 0.055, 0.075);
+    c.paint(Grid(pixel * 1.5, 160).filled(p.xz, pixel) * saturate(1 - pixel * 6 / 160),
+        colour(0.22, 0.28, 0.42), blend.add);
+    return c;
+}
+
+system compose each pixel px in shown
+{
+    Eye eye = eyeOn(px.canvas.size);
+    Ray ray = eye.ray(float2(px.at), px.canvas.size);
+    float4 seen = wallWorld[px.at];
+    float4 wall = wallColour[px.at];
+    float far = ray.ground(0);
+
+    colour c = far > 0 ? floorAt(ray.at(far), far, eye.focal) : skyToward(ray.direction);
+    if (seen.w > 0.5)
+        c = c.tinted(colour(wall.rgb), saturate(wall.a));
+
+    float2 fromAim = aim[0].cursorOffset(float2(px.at), px.canvas.size, view[0].size);
+    c.paint(Circle(6).filled(fromAim), colours.black);
+    c.paint(Circle(4).filled(fromAim), hoveredRow[0] != NoRow ? colour(1.0, 0.86, 0.35) : colours.white);
+    px.value = c;
+}
+
+present(shown);
+
+system hud once
+{
+    ItemVertex corner(uint k) => view[0].panel(item.corner(k), Rect(24, 24, 480, 68));
+    raster 4 corners of corner as strip
+
+    each fragment ItemInput i
+    {
+        merge hudLook(i) into frame with blend mix;
+    }
+}
+
+float4 hudLook(ItemInput i)
+{
+    colour c = colours.transparent;
+    c.paint(Box(float2(456, 44), 10).filled(i.local, 1), colour(0.03, 0.04, 0.06, 0.72));
+    uint hit = hoveredRow[0];
+    Text msg = hit != NoRow ? text("HOVERED ROW ").appended(hit) : text("POINT AT ANY CONTROL");
+    c.paint(Label(msg.sans(), 16).filled(i.local, 1), hit != NoRow ? colour(1.0, 0.86, 0.35) : colours.white);
+    return c;
+}

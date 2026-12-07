@@ -160,4 +160,7 @@ public namespace blend
         float3 c = (mixed * strength + under.rgb * under.a * (1.0 - strength)) / max(a, 1e-5);
         return float4(c, a);
     }
+
+    /// Premultiplied alpha-over: `front` laid over `back`, both already premultiplied by their alpha.
+    public float4 overPremultiplied(float4 front, float4 back) => front + back * (1.0 - front.a);
 }

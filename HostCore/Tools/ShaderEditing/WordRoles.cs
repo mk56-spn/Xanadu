@@ -56,8 +56,10 @@ internal sealed class WordRoles
     private static TokenKind KindOf(WordRole role) => role switch
     {
         WordRole.Keyword => TokenKind.Keyword,
-        WordRole.System or WordRole.Function => TokenKind.Function,
+        WordRole.System => TokenKind.System,
+        WordRole.Fragment => TokenKind.Fragment,
+        WordRole.Function => TokenKind.Function,
         WordRole.Type => TokenKind.CodeType,
-        _ => TokenKind.Global,
+        _ => TokenKind.Variable,
     };
 }

@@ -16,12 +16,24 @@ public sealed class ShippedEffectsTests
     internal static string[] Stacks() =>
         [.. ShaderStack.Under(Path.GetDirectoryName(ShippedLibrary.Path)!, skip: ShippedLibrary.Path)];
 
+    /// <summary>Every built-in docs walkthrough stack folder.</summary>
+    internal static string[] DocStacks() =>
+        [.. ShaderStack.Under(Path.GetFullPath(Path.Combine(ShippedLibrary.Path, "..", "..", "DocShaders")))];
+
     /// <summary>A stack compiled as the host compiles it: its files composed.</summary>
     internal static CompiledShader Compile(string folder) =>
         SlangShaders.CompileEffectBody(folder, ShaderStack.Compose(folder, ShaderStack.Read(folder)));
 
     [TestCaseSource(nameof(Stacks))]
     public void Compiles(string folder)
+    {
+        CompiledShader compiled = Compile(folder);
+
+        Assert.That(compiled.Spirv.Length, Is.GreaterThan(20));
+    }
+
+    [TestCaseSource(nameof(DocStacks))]
+    public void DocShadersCompile(string folder)
     {
         CompiledShader compiled = Compile(folder);
 

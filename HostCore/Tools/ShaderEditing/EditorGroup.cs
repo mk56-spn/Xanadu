@@ -64,7 +64,7 @@ internal sealed class EditorGroup : IDisposable
         };
         _assists = new CodeAssists(_host, _popup, _usages, new SignaturePopup(canvas, CanvasChildren.Child(parent), code) { Elsewhere = Others },
             new CodeListPopup(canvas, CanvasChildren.Child(parent), code), new AssistParts(() => _editor.GetComponent<TextEditor>().History,
-                session.FixesAtCaret, () => (_session.FileTabs, Shown), Jump, said => _session.Toasts?.ShowStatus(said)));
+                session.FixesAtCaret, () => (_session.FileTabs, Shown), Jump, said => _session.Toasts?.ShowStatus(said), _session.AddFile));
         CodeMenu.Attach(_editor, _host, _assists, Focus);
         Reset(first);
     }

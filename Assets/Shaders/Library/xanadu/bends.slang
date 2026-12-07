@@ -5,6 +5,7 @@ import xanadu.math;
 import xanadu.stage;
 import xanadu.colour;
 import xanadu.space;
+import xanadu.looks;
 
 // ---- Bending in 2D: what deform does most -----------------------------------------------
 
@@ -91,6 +92,16 @@ public extension ItemVertex
 
     /// A copy leaned over from the bottom.
     public ItemVertex swayed(float amount) { ItemVertex r = this; r.sway(amount); return r; }
+
+    /// Bends a rooted stalk or blade in wind (`looks.wind`), curving sideways by `up^2` and dipping down by `up^3 * dip`
+    /// where `up = 1 - saturate(uv.y)` (0 at root, 1 at tip).
+    [mutating] public void windBend(float seed, float speed, float gust, float strength, float unit, float dip = 0.3)
+    {
+        float up = 1.0 - saturate(uv.y);
+        float bend = looks.wind(position, seed, speed, gust) * strength * unit;
+        position.x += bend * up * up;
+        position.y += abs(bend) * up * up * up * dip;
+    }
 
     /// Shakes it: every corner jumps together by up to `amount` px, `rate` times a second.
     [mutating] public void shake(float amount, float rate = 30.0)

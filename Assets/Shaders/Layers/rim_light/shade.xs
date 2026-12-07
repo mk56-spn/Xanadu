@@ -15,9 +15,9 @@ float4 shade(ItemInput i)
     float band = smoothstep(1.0 - max(rim_width, 0.01), 1.0, edge);
 
     float a = rim_angle + xif_facing * 0.65;
-    float2 dir = float2(cos(a), sin(a));
+    float2 dir = fromPolar(1.0, a);
     float side = smoothstep(0.0, 0.65, dot(normalize(centered + float2(1e-5, 0.0)), dir));
 
     float amount = band * side * saturate(rim_strength);
-    return float4(lerp(i.colour.rgb, rim_colour.rgb, amount), i.colour.a);
+    return i.colour.tinted(rim_colour, amount);
 }

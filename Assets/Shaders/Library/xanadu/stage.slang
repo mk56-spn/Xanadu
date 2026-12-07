@@ -285,18 +285,20 @@ public Canvas noCanvas(float2 pixel)
 
 /// The quad under a pixel: uv's change per target pixel, inverted, gives the
 /// quad's sides in pixels, and walking back from this pixel by its uv gives the corner.
-/// @hidden
-public Canvas canvasOf(ItemVaryings v)
+public Canvas canvasOf(float2 pixel, float2 uv)
 {
-    float2 perX = ddx(v.uv), perY = ddy(v.uv);
+    float2 perX = ddx(uv), perY = ddy(uv);
     float det = perX.x * perY.y - perY.x * perX.y;
     if (abs(det) < 1e-12)
-        return noCanvas(unviewed(v.position.xy));
+        return noCanvas(unviewed(pixel));
     // Per target pixel, so through the camera's zoom: the quad as drawn has sides that much shorter.
     float2 xAxis = float2(perY.y, -perX.y) / det;
     float2 yAxis = float2(-perY.x, perX.x) / det;
-    return canvasFrom(xAxis / camera.z, yAxis / camera.z, unviewed(v.position.xy - xAxis * v.uv.x - yAxis * v.uv.y), v.uv);
+    return canvasFrom(xAxis / camera.z, yAxis / camera.z, unviewed(pixel - xAxis * uv.x - yAxis * uv.y), uv);
 }
+
+/// @hidden
+public Canvas canvasOf(ItemVaryings v) => canvasOf(v.position.xy, v.uv);
 
 /// The quad at rest under a pixel: on the quad before `deform`, the rest position is
 /// corner + xAxis * uv.x + yAxis * uv.y, and blending keeps that true on every bent

@@ -124,8 +124,6 @@ uint edgeCount(ClothRun r) { return r.rows * 2; }
 uint edgeAt(ClothRun r, uint e) { return (e / 2) * r.columns + (e % 2 == 0 ? 0 : r.columns - 1); }
 uint oppositeOf(ClothRun r, uint e) { return (e / 2) * r.columns + (e % 2 == 0 ? r.columns - 1 : 0); }
 
-float cross2(float2 a, float2 b) { return a.x * b.y - a.y * b.x; }
-
 /// Puts the point on the leg's surface, drops the speed heading in, and brakes the speed along the leg.
 void resolve(ClothRun r, uint i, float2 target, float2 outward)
 {

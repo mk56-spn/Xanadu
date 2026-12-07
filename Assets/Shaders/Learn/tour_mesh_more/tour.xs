@@ -30,15 +30,12 @@ Spline3 path()
 Placement3 placed(uint k, float scale)
 {
     float3 sway = float3(0.2, sin(time * 0.5) * 0.4, 0);
-    Placement3 p;
-    p.offset = slot(k) * scale;
-    p.angles = k == 0 || k == 2 ? sway
-             : k == 8 ? float3(0.5, sin(time * 0.5) * 0.6, 0)
-             : k == 9 ? float3(0.2, time * 0.3, 0)
-             : k == 11 ? float3(0)
-             : float3(0.3, time * 0.5, 0);
-    p.scale = scale;
-    return p;
+    float3 angles = k == 0 || k == 2 ? sway
+                  : k == 8 ? float3(0.5, sin(time * 0.5) * 0.6, 0)
+                  : k == 9 ? float3(0.2, time * 0.3, 0)
+                  : k == 11 ? float3(0)
+                  : float3(0.3, time * 0.5, 0);
+    return Placement3(slot(k) * scale, angles, scale);
 }
 
 /// Built once: these only turn.

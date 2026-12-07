@@ -43,8 +43,8 @@ Drawn boxed(float2 centre, float2 half, float radius, float stroke, float4 from,
     p.b = float4(0, half.y, radius, stroke);
     p.uv = float4(0);
     p.clip = float4(0);
-    p.colours = uint4(packColour(from), packColour(to));
-    p.more = uint4(packColour(to), KindRect, NoTexture);
+    p.colours = uint4(colours.packHalf4(from), colours.packHalf4(to));
+    p.more = uint4(colours.packHalf4(to), KindRect, NoTexture);
     p.extra = float4(0);
     return p;
 }

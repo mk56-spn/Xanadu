@@ -9,16 +9,13 @@ import xanadu;
 
 float4 shade(ItemInput i)
 {
-    float s = sin(halftone_angle);
-    float c = cos(halftone_angle);
     float2 p = i.local / max(halftone_spacing * unit, 1e-3);
-    float2 rotated = float2(p.x * c - p.y * s, p.x * s + p.y * c);
-    float2 cell = frac(rotated) - 0.5;
+    float2 cell = frac(rotate(p, halftone_angle)) - 0.5;
     float dist = length(cell);
 
     float shadeBias = saturate(i.uv.y * 0.75 + saturate(-xif_depth) * 0.35);
     float radius = shadeBias * saturate(halftone_amount) * 0.55;
     float dotMask = 1.0 - smoothstep(radius - 0.06, radius + 0.06, dist);
 
-    return float4(lerp(i.colour.rgb, halftone_colour.rgb, dotMask * halftone_colour.a), i.colour.a);
+    return i.colour.tinted(halftone_colour, dotMask * halftone_colour.a);
 }

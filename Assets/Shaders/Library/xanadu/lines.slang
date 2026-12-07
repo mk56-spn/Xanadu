@@ -3,6 +3,7 @@
 module lines;
 import xanadu.math;
 import xanadu.stage;
+import xanadu.store;
 import xanadu.shape;
 import xanadu.prims;
 
@@ -259,4 +260,46 @@ public struct Digits : IShape
         }
         return d;
     }
+}
+
+/// Slope-corrected anti-aliased coverage (0..1) of a 1D curve y(x) at vertical offset `deltaY` and local `slope` (dy/dx),
+/// with half-stroke `halfWidth` pixels.
+public float curveCoverage(float deltaY, float slope, float halfWidth)
+{
+    float dist = abs(deltaY) / sqrt(1.0 + slope * slope);
+    return saturate(halfWidth + 0.5 - dist);
+}
+
+/// Signed distance to a closed polygon stored in `points[first .. first + count)` (negative inside, positive outside).
+public float polygonDistance(List<float2> points, uint first, uint count, float2 p)
+{
+    if (count < 3)
+        return 1e9;
+    float bestSq = 1e20;
+    float sign = 1.0;
+    for (uint i = 0; i < count; i++)
+    {
+        float2 a = points[first + i];
+        float2 b = points[first + (i + 1) % count];
+        float2 e = b - a, w = p - a;
+        float2 d = w - e * saturate(dot(w, e) / max(dot(e, e), 1e-9));
+        bestSq = min(bestSq, dot(d, d));
+        bool c1 = p.y >= a.y;
+        bool c2 = p.y < b.y;
+        bool c3 = e.x * w.y > e.y * w.x;
+        if ((c1 && c2 && c3) || (!c1 && !c2 && !c3))
+            sign = -sign;
+    }
+    return sign * sqrt(bestSq);
+}
+
+/// Transforms a local point `local` (x across, y along from midpoint) into world space along segment `from -> to`
+/// with across-width `width` (positive along `to - from`, perpendicular right).
+public float2 segmentGuide(float2 from, float2 to, float width, float2 local)
+{
+    float2 span = to - from;
+    float len = max(length(span), 1e-4);
+    float2 along = span / len;
+    float2 perp = float2(-along.y, along.x);
+    return (from + to) * 0.5 + perp * (local.x * width) + along * local.y;
 }

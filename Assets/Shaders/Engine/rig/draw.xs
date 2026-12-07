@@ -133,7 +133,7 @@ system rigDraw each n < copyCount
         v.colour = tintOf(s, inst, c);
         // A curve triangle's canonical coordinates: start (0, 0), control (½, 0), end (1, 1), the curve where u² = v; a
         // plain one sits wholly inside. uv.x says which side a curve keeps: +1 the chord's, -1 the control's.
-        v.local = c.curve == 0 ? float2(0.0, 1.0) : at == 0 ? float2(0.0) : at == 1 ? float2(0.5, 0.0) : float2(1.0);
+        v.local = c.curve == 0 ? float2(0.0, 1.0) : loopBlinnUv(at);
         v.uv = float2(c.curve == 2 ? -1.0 : 1.0, 0.0);
         v.depth = 0.0;
         // Clipped, where this corner falls in the mask's art (in rig space for a bridged mask): the shade tests each pixel there.
@@ -160,10 +160,10 @@ bool insideMask(RigSpan s, float2 p)
         RigCorner b = s.maskBridged != 0 ? bridgeCorners[at + 1] : corners[at + 1];
         RigCorner c = s.maskBridged != 0 ? bridgeCorners[at + 2] : corners[at + 2];
         float2 e1 = b.point - a.point, e2 = c.point - a.point, d = p - a.point;
-        float det = e1.x * e2.y - e1.y * e2.x;
+        float det = cross2(e1, e2);
         if (abs(det) < 1e-12)
             continue;
-        float wb = (d.x * e2.y - d.y * e2.x) / det, wc = (e1.x * d.y - e1.y * d.x) / det;
+        float wb = cross2(d, e2) / det, wc = cross2(e1, d) / det;
         if (wb < 0.0 || wc < 0.0 || wb + wc > 1.0)
             continue;
         if (a.curve == 0)
@@ -181,11 +181,7 @@ float4 rigLook(ItemInput i, RigSpan s)
 {
     // The curve's distance in pixels, from u² − v over its screen gradient (as the canvas stack trims); taken before
     // any branch so the derivatives are defined everywhere.
-    float2 dx = ddx(i.local), dy = ddy(i.local);
-    float curve = i.local.x * i.local.x - i.local.y;
-    float2 slope = float2(2.0 * i.local.x * dx.x - dx.y, 2.0 * i.local.x * dy.x - dy.y);
-    float across = curve / max(length(slope), 1e-6);
-    float cover = saturate(0.5 - across * i.uv.x);
+    float cover = loopBlinn(i.local, i.uv.x);
 
     if (s.maskTriangles > 0 && !insideMask(s, i.world.xy))
         return float4(0.0);

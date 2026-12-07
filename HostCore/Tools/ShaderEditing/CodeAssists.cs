@@ -14,7 +14,8 @@ internal readonly record struct AssistParts(
     Func<List<(string Title, Func<bool> Apply)>> Fixes,
     Func<(List<Entity> Files, Entity Shown)> Texts,
     Action<CodePlace> Jump,
-    Action<string> Say);
+    Action<string> Say,
+    Action<string, string>? AddFile = null);
 
 /// <summary>
 /// The code's assists beyond completion: signature help (Ctrl+P, <see cref="SignaturePopup"/>), the Alt+Enter list of
@@ -137,6 +138,8 @@ internal sealed class CodeAssists(SlangEditorHost host, CompletionPopup completi
                 Offer(SlangRefactors.InlineVariableTitle, "Ctrl+Alt+N", () => InlineVariable(buffer));
             if (buffer.HasSelection && SlangExtractFunction.For(buffer.Lines, buffer.Selection.Start, buffer.Selection.End).Refactor is not null)
                 Offer(SlangExtractFunction.Title, "Ctrl+Alt+M", () => ExtractFunction(buffer));
+            if (MovePlan(buffer).Plan is { } move)
+                Offer($"Move {move.Name} to {move.FileName}", "", () => MoveToOwnFile(buffer));
         }
 
         if (rows.Count == 0)
@@ -217,6 +220,39 @@ internal sealed class CodeAssists(SlangEditorHost host, CompletionPopup completi
         return true;
     }
 
+    public bool MoveToOwnFile(TextBuffer buffer)
+    {
+        if (Refused("", buffer, selection: false))
+            return true;
+        if (parts.AddFile is null)
+        {
+            parts.Say("This view has no stack to add a file to");
+            return true;
+        }
+
+        (MoveToFilePlan? plan, string? refused) = MovePlan(buffer);
+        if (plan is null)
+        {
+            parts.Say(refused ?? "Can't move this declaration to its own file");
+            return true;
+        }
+
+        Apply(new SlangRefactor(SlangMoveToFile.Title, [plan.Removal]), buffer);
+        parts.AddFile(plan.FileName, plan.Content);
+        parts.Say($"Moved {plan.Name} to {plan.FileName}");
+        return true;
+    }
+
+    private (MoveToFilePlan? Plan, string? Refused) MovePlan(TextBuffer buffer)
+    {
+        if (parts.AddFile is null)
+            return (null, null);
+        (List<Entity> files, Entity shown) = parts.Texts();
+        if (!Texts.IsStack(shown))
+            return (null, "Only declarations in a stack file can move to their own file");
+        return SlangMoveToFile.For(buffer.Lines, buffer.Line, Texts.Label(shown), files.Select(Texts.Label));
+    }
+
     /// <summary>Inline variable on the name at the caret: no selection, or one that is just that name.</summary>
     private static SlangRefactor? Inline(TextBuffer buffer) =>
         !buffer.HasSelection || buffer.SelectedText.Trim() is { Length: > 0 } name && name.All(c => char.IsLetterOrDigit(c) || c == '_')
@@ -274,6 +310,7 @@ internal sealed class CodeAssists(SlangEditorHost host, CompletionPopup completi
                 "extract-variable" => ExtractVariable(buffer),
                 "inline-variable" => InlineVariable(buffer),
                 "extract-function" => ExtractFunction(buffer),
+                "move-to-file" => MoveToOwnFile(buffer),
                 _ => OpenActions(buffer),
             };
         }

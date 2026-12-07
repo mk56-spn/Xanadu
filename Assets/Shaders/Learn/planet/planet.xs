@@ -28,11 +28,7 @@ struct Bent : ISurface
 /// Step k turns from step 3 on; the first two lie still.
 Placement3 placed(uint k, float scale)
 {
-    Placement3 p;
-    p.offset = slot(k) * scale;
-    p.angles = k < 2 ? float3(0) : float3(0.35, time * 0.4, 0);
-    p.scale = scale;
-    return p;
+    return Placement3(slot(k) * scale, k < 2 ? float3(0) : float3(0.35, time * 0.4, 0), scale);
 }
 
 system make each i < STEPS * EACH * 128 in groups of 128

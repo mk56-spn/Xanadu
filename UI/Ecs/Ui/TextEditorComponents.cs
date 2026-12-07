@@ -89,6 +89,9 @@ public readonly record struct TextCell(int Line, int Column);
 /// <summary>A stretch of one line filled behind its text: <see cref="Length"/> columns from <see cref="Column"/>.</summary>
 public readonly record struct TextSpan(int Line, int Column, int Length, Color Fill);
 
+/// <summary>A faint box wrapped behind lines [<see cref="FirstLine"/>, <see cref="LastLine"/>], inset by <see cref="Inset"/> px from the text edges.</summary>
+public readonly record struct TextBand(int FirstLine, int LastLine, Color Fill, Color Edge, int Inset = 0);
+
 /// <summary>Columns [<see cref="Start"/>, <see cref="End"/>) of a line drawn in a colour; text no run covers is plain.</summary>
 public readonly record struct TextRun(int Start, int End, Color Colour);
 

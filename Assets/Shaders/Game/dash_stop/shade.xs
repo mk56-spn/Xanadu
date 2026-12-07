@@ -13,21 +13,17 @@ import xanadu;
 // Its hue; the hairlines are it washed towards white.
 [Default(0.85, 0.62, 0.42, 1)] uniform colour stop_tint;
 
-colour washed(float k) { return colour(lerp(stop_tint.rgb, float3(1), k)); }
-
 float4 shade(ItemInput i)
 {
     float2 size = stop_half * 2 * unit;
-    let block = Box(size);
+    let block = Box(size).measured();
     let bars = Line(float2(-size.x * 0.28, 0), float2(size.x * 0.28, 0)).or(Line(float2(0, -size.y * 0.28), float2(0, size.y * 0.28)));
 
     colour c = colours.transparent;
-    c.paint(Radial(size * 0.5 + stop_lines.z * unit), washed(0).withAlpha(0.18), washed(0).withAlpha(0));
-    c.paint(block.measured(), washed(0).withAlpha(0.14));
-    c.paint(block.stroked(i.pixels(5, 2)), washed(0).withAlpha(0.35));
-    c.paint(block.stroked(i.pixels(2, 1)), washed(0.85).withAlpha(0.85));
-    c.paint(bars.stroked(i.pixels(5, 2)), washed(0).withAlpha(0.35));
-    c.paint(bars.stroked(i.pixels(2, 1)), washed(0.85).withAlpha(0.85));
+    c.paint(Radial(size * 0.5 + stop_lines.z * unit), stop_tint.withAlpha(0.18), stop_tint.withAlpha(0));
+    c.paintNeon(block, stop_tint, 0.14, i.pixels(5, 2), 0.35, i.pixels(2, 1));
+    c.paint(bars.stroked(i.pixels(5, 2)), stop_tint.withAlpha(0.35));
+    c.paint(bars.stroked(i.pixels(2, 1)), stop_tint.washed(0.85).withAlpha(0.85));
 
     // The item's colour carries its self modulate and fades.
     return c * i.colour;

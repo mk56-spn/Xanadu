@@ -52,21 +52,9 @@ system placed each n < lookCount
     }
 }
 
-/// The look's quad under this pixel, in target pixels: uv's change across the screen, inverted.
-Canvas quadOf(ItemInput i)
-{
-    float2 perX = ddx(i.local), perY = ddy(i.local);
-    float det = perX.x * perY.y - perY.x * perX.y;
-    if (abs(det) < 1e-12)
-        return noCanvas(i.pixel);
-    float2 xAxis = float2(perY.y, -perX.y) / det;
-    float2 yAxis = float2(-perY.x, perX.x) / det;
-    return canvasFrom(xAxis, yAxis, i.pixel - xAxis * i.local.x - yAxis * i.local.y, i.local);
-}
-
 float4 looked(ItemInput i, Shown l)
 {
-    Canvas q = quadOf(i);
+    Canvas q = canvasOf(i.pixel, i.local);
     shading.canvas = q;
     // Target pixels per unit of the look's own sizes.
     float px = l.scale * q.size.x / max(length(l.xAxis), 1e-6);

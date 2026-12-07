@@ -14,7 +14,7 @@ float4 shade(ItemInput i)
 {
     float2 centered = i.uv * 2.0 - 1.0;
     float a = cel_angle + xif_facing * 0.65;
-    float2 lightDir = float2(cos(a), sin(a));
+    float2 lightDir = fromPolar(1.0, a);
     float lit = dot(centered, lightDir) * 0.5 + 0.5;
     float soft = max(cel_softness, 0.002);
 

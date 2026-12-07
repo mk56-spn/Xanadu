@@ -14,8 +14,7 @@ float4 shade(ItemInput i)
     if (back <= 0.0)
         return i.colour;
 
-    float luma = dot(i.colour.rgb, float3(0.299, 0.587, 0.114));
-    float3 muted = lerp(i.colour.rgb, float3(luma, luma, luma), saturate(depth_desat) * back);
-    float3 darkened = muted * lerp(float3(1.0, 1.0, 1.0), depth_tint.rgb, saturate(depth_darken) * back);
-    return float4(darkened, i.colour.a);
+    colour muted = i.colour.saturatedBy(1.0 - saturate(depth_desat) * back);
+    float3 darkened = muted.rgb * lerp(float3(1.0, 1.0, 1.0), depth_tint.rgb, saturate(depth_darken) * back);
+    return colour(darkened, i.colour.a);
 }

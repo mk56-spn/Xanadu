@@ -102,8 +102,5 @@ float2 bent(RigInstance inst, uint part, uint point)
     dx /= size;
     dy /= size;
     float2 shift = float2(2.0 * (rc * dx - rs * dy), 2.0 * (rc * dy + rs * dx));
-    float angle = 2.0 * atan2(rs, rc);
-    float sa, ca;
-    sincos(angle, sa, ca);
-    return float2(ca * squashed.x - sa * squashed.y, sa * squashed.x + ca * squashed.y) + shift;
+    return rotate(squashed, 2.0 * atan2(rs, rc)) + shift;
 }

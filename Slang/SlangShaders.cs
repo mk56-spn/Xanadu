@@ -392,7 +392,7 @@ public static partial class SlangShaders
                 copy = v.instance;
                 frontFacing = !front;   // the grid winds clockwise on a y-down target, which the default front face calls back
                 ItemInput i = input(v);
-                {{clock}}
+                {{clock}} {{AutoLaps.Begin(name, "shade", source)}}
                 i.colour = {{shade}};
                 {{keepOut}}
                 return i.colour;
@@ -437,7 +437,7 @@ public static partial class SlangShaders
                 vertexClock();
                 {{PreviewCamera.Set(source)}}
                 copy = instance;
-                {{clock}}
+                {{clock}} {{AutoLaps.Begin(name, "deform", source)}}
                 ItemVertex v = { c.position, c.uv, c.colour, c.local, canvasFrom(c.restX, c.restY, c.restCorner, c.uv), c.index, 0.0, float3(0.0), float3(0.0) };
                 ItemVertex d = effect0::deform(v);
                 ItemVaryings o = varyings(d);

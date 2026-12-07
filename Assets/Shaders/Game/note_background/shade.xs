@@ -66,7 +66,7 @@ void paintNotes(inout colour c, float2 uv, float rows, float drift, float seed, 
 
 float4 shade(ItemInput i)
 {
-    colour c = Linear(i.canvas.size.y).rotated(PI / 2).coloured(top_color, bottom_color);
+    colour c = Linear.vertical(i.canvas.size.y).coloured(top_color, bottom_color);
 
     // Far layers first, so the near, large notes sit on top and glow brighter.
     paintNotes(c, i.uv, 14.0, 0.12, 3.0, energy.x, 0.12);

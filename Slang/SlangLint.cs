@@ -30,6 +30,8 @@ namespace Xanadu.Slang;
 /// <item>XS009: a <c>[Grid]</c> on a stack with systems. They work on the item's
 /// quad as it is placed; a grid is cut on the GPU, so they get no box to work in. Bend in a
 /// draw's own grid instead (<c>raster grid(c, r) of f</c>).</item>
+/// <item>XS010: an <c>if</c> that could leave early, in SlangEarlyReturn.cs.</item>
+/// <item>XS012: an enum's cases sharing a line, in SlangEnumCases.cs.</item>
 /// </list>
 /// Read as text, a statement at a time: no flow analysis, so a value set in
 /// only one branch of an <c>if</c> before it is read isn't caught.
@@ -87,6 +89,7 @@ public static partial class SlangLint
         if (shapeCosts is { Count: > 0 }) problems.AddRange(ShapeCosts(code, shapeCosts));
         problems.AddRange(SlangMeshSplit.Check(source, shapeCosts));
         problems.AddRange(SlangEarlyReturn.Check(source));
+        problems.AddRange(SlangEnumCases.Check(source));
         problems.Sort((a, b) => a.Line != b.Line ? a.Line.CompareTo(b.Line) : a.Column.CompareTo(b.Column));
         return problems;
     }

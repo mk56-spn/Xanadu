@@ -82,7 +82,7 @@ system ghost each pixel px in seen
     float4 under = float4(colours.midnightBlue.rgb, 1);
     float4 lit = float4(under.rgb + glow.rgb * saturate(length(kept) / full), 1);
     float4 front = shown[px.at];
-    px.value = front + lit * (1 - front.a);
+    px.value = blend.overPremultiplied(front, lit);
 }
 
 present(seen);

@@ -11,7 +11,7 @@ float4 shade(ItemInput i)
     switch (panel.index)
     {
         case 0: c = looks.starfield(p, 0.6); break;
-        case 1: { c = Linear(panel.canvas.size.y).rotated(PI / 2).coloured(colours.indigo, colours.black);
+        case 1: { c = Linear.vertical(panel.canvas.size.y).coloured(colours.indigo, colours.black);
                   c.paint(looks.synthwaveFloor(p, 0.0, time), colours.hotPink, blend.add); break; }
         case 2: { c = colours.midnightBlue; float a = looks.aurora(p, 0.1);
                   c.paint(a, colours.springGreen.mixed(colours.mediumPurple, saturate(-p.y / 100)), blend.add); break; }
@@ -20,8 +20,8 @@ float4 shade(ItemInput i)
         case 5: { c = colours.midnightBlue; c.paint(looks.snow(p, 0.6), colours.white); break; }
         case 6: { c = colours.black; c.paint(looks.burst(p, frac(time * 0.4) * 1.0 + 0.2, 3, 28, 50), colours.gold, blend.add); break; }
         case 7: c = looks.plasma(p, 40); break;
-        case 8: { c = Linear(panel.canvas.size.y).rotated(PI / 2).coloured(colours.indigo, colours.deepPink);
-                  c.paint(looks.retroSun(p, 70), Linear(140).rotated(PI / 2).coloured(colours.yellow, colours.hotPink)); break; }
+        case 8: { c = Linear.vertical(panel.canvas.size.y).coloured(colours.indigo, colours.deepPink);
+                  c.paint(looks.retroSun(p, 70), Linear.vertical(140).coloured(colours.yellow, colours.hotPink)); break; }
         case 9: { c = colours.gold; c.paint(Sunburst(18).rotated(time * 0.2), colours.orange); c.paint(Circle(30), colours.white); break; }
         case 10: { c = colours.black; let bolt = Lightning(float2(-80, -70), float2(70, 75), 2, floor(time * 8));
                    c.paint(bolt.haloed(24, 3), colours.dodgerBlue, blend.add); c.paint(bolt, colours.white); break; }

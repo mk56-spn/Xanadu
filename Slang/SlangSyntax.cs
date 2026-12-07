@@ -16,6 +16,8 @@ public enum TokenKind
     LibraryType,
     Namespace,
     Function,
+    System,
+    Fragment,
     Number,
     Text,
     Attribute,
@@ -28,10 +30,11 @@ public enum TokenKind
     CodeType,
 
     /// <summary>
-    /// A name the code declares outside any body: a constant, a uniform, a stack's state. Never from <see cref="SlangSyntax.Tokens"/>:
-    /// which places mean the global is a question of scope, answered by <see cref="SlangDeclared.Mark"/>.
+    /// A value the code declares, at any scope: a constant, a uniform, a stack's state, a local, a parameter, an enum's case.
+    /// Never from <see cref="SlangSyntax.Tokens"/>: which places mean one is a question of scope, answered by
+    /// <see cref="SlangDeclared.Mark"/>.
     /// </summary>
-    Global,
+    Variable,
 
     /// <summary>A constant the library declares (<c>PI</c>, <c>particles.LINE</c>).</summary>
     LibraryConstant,

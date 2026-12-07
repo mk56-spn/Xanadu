@@ -153,7 +153,7 @@ system measure each i < LANES * 2
         float4 v = probed(i, s);
         // The turn goes on from the last sample's rather than jumping at a half turn.
         if (s > 0)
-            v.z = turned + (v.z - turned) - TAU * round((v.z - turned) / TAU);
+            v.z = turned + angleDiff(turned, v.z);
         turned = v.z;
         range[MOTION + i * SAMPLES + s] = v;
         lo = min(lo, v);
@@ -248,7 +248,7 @@ float near(float a, float b, float within, float2 px, float top, float band, flo
 {
     float y = top + (1 - lerp(a, b, within)) * band;
     float slope = (a - b) * band * perPixel;
-    return saturate(1.5 - abs(px.y - y) / sqrt(1 + slope * slope));
+    return curveCoverage(px.y - y, slope, 1.0);
 }
 
 /// Channel c of a motion lane at the pixel, over its row's range.

@@ -19,13 +19,15 @@ internal static class SlangTokenColours
         [TokenKind.CodeType] = UiCodeRole.OwnType,
         [TokenKind.Namespace] = UiCodeRole.Namespace,
         [TokenKind.Function] = UiCodeRole.Function,
+        [TokenKind.System] = UiCodeRole.System,
+        [TokenKind.Fragment] = UiCodeRole.Fragment,
         [TokenKind.Number] = UiCodeRole.Number,
         [TokenKind.Text] = UiCodeRole.String,
         [TokenKind.Attribute] = UiCodeRole.Attribute,
         [TokenKind.LibraryAttribute] = UiCodeRole.LibraryAttribute,
         [TokenKind.Comment] = UiCodeRole.Comment,
         [TokenKind.LibraryConstant] = UiCodeRole.LibraryConstant,
-        [TokenKind.Global] = UiCodeRole.Global,
+        [TokenKind.Variable] = UiCodeRole.Variable,
         [TokenKind.Member] = UiCodeRole.Member,
     };
 

@@ -37,6 +37,7 @@ public struct GroupPose
     public float4 basis;
     public float4 origin;  // xy, unused
 
+    public static GroupPose identity() { GroupPose p = { float4(1, 0, 0, 1), float4(0) }; return p; }
     public Affine affine() { return Affine(basis, origin.xy); }
 };
 /// UiTweens played out: their pose about its box's centre, and their fade (ResidentTween).
@@ -45,6 +46,7 @@ public struct TweenPose
     public float4 offsetScale;
     public float4 turnFade;
 
+    public static TweenPose identity() { TweenPose p = { float4(0, 0, 1, 1), float4(0, 1, 0, 0) }; return p; }
     public float fade() { return turnFade.y; }
 
     /// Scaled and turned about `pivot`, then slid (TweenPose.Around).
@@ -216,6 +218,27 @@ public struct Container
     public float along(float2 size) { return isHorizontal() ? size.x : size.y; }
     public float across(float2 size) { return isHorizontal() ? size.y : size.x; }
     public float2 size(float along, float across) { return isHorizontal() ? float2(along, across) : float2(across, along); }
+
+    /// A container fitting its content both ways, stacking along `flags` (0 vertical, Horizontal horizontal).
+    public static Container stack(uint flags, uint main, uint cross, float padding, float spacing)
+    {
+        Container c = (Container)0;
+        c.flags = IsContainer | AutoWidth | AutoHeight | flags;
+        c.main = main;
+        c.cross = cross;
+        c.padding = padding;
+        c.spacing = spacing;
+        return c;
+    }
+
+    /// A grid container fitting its content both ways, `columns` wide.
+    public static Container grid(uint columns, uint cross, float padding, float spacing, float rowSpacing)
+    {
+        Container c = stack(Grids, AlignStart, cross, padding, spacing);
+        c.columns = columns;
+        c.rowSpacing = rowSpacing;
+        return c;
+    }
 };
 
 /// UiFlex: how a node sizes in its parent's stack.
@@ -307,6 +330,25 @@ public struct LayoutRows
     public List<LaidPosition> laidPositions;
     public List<LaidWorld> worlds;
 };
+
+/// Sets row `r`'s non-structural components to neutral defaults (identity poses, opacity 1, no flex/anchor/scroll/clip).
+public void clearRow(LayoutRows rows, uint r)
+{
+    rows.positions[r] = float2(0);
+    rows.turns[r] = 0;
+    rows.groupPoses[r] = GroupPose.identity();
+    rows.tweenPoses[r] = TweenPose.identity();
+    rows.opacities[r] = 1;
+    rows.clips[r] = 0;
+    rows.takesInput[r] = 0;
+    rows.hidden[r] = 0;
+    rows.owners[r] = 0;
+    rows.flexes[r] = (Flex)0;
+    rows.anchors[r] = (Anchor)0;
+    rows.dropdownLists[r] = float2(0);
+    rows.scrolls[r] = (Scroll)0;
+    rows.ignoresLayout[r] = 0;
+}
 
 // ---- Shared math helpers ------------------------------------------------------------------------------------------
 

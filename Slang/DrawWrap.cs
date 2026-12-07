@@ -176,7 +176,7 @@ internal static class DrawWrap
             """;
     }
 
-    public static string PassEntry(string entry, StackBuild build, BuildPass pass, string timeline)
+    public static string PassEntry(string entry, StackBuild build, BuildPass pass, string timeline, string lap = "")
     {
         string guard = pass.OverBuffer >= 0 ? $"if (id.x >= effect0::{build.Buffers[pass.OverBuffer].Name}[0]) return;"
             : pass.Over is null ? "" : "if (id.x >= xanaduPassFrame.over) return;";
@@ -200,6 +200,7 @@ internal static class DrawWrap
                 dispatch.thread = local.x;
                 dispatch.group = group.x;
                 {{guard}}
+                {{lap}}
                 {{called}}(id.x{{arguments}});
             }
             """;

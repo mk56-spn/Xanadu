@@ -12,13 +12,13 @@ float4 shade(ItemInput i)
     float speedMag = length(xif_speed);
     float2 dir = speedMag > 1.0
         ? xif_speed / speedMag
-        : float2(cos(smear_angle), sin(smear_angle));
+        : fromPolar(1.0, smear_angle);
     float2 perp = float2(-dir.y, dir.x);
 
     float2 centered = i.uv - 0.5;
     float along = saturate(dot(centered, dir) + 0.5);
     float across = dot(centered, perp);
-    float streak = 0.75 + 0.25 * sin(across * max(smear_streaks, 1.0) * 6.2831853);
+    float streak = 0.75 + 0.25 * sin(across * max(smear_streaks, 1.0) * TAU);
 
     float alpha = pow(along, max(smear_fade * 2.0, 0.1)) * streak;
     float3 col = lerp(smear_tint.rgb, i.colour.rgb, along);

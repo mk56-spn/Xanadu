@@ -114,7 +114,7 @@ public static class SlangBrackets
         {
             TokenKind.Width2 or TokenKind.Width3 or TokenKind.Width4 or TokenKind.Type => TokenKind.Type,
             TokenKind.LibraryType or TokenKind.Function or TokenKind.Keyword or TokenKind.Attribute or TokenKind.LibraryAttribute
-                or TokenKind.CodeType or TokenKind.Global or TokenKind.Member => word.Value.Kind,
+                or TokenKind.CodeType or TokenKind.Variable or TokenKind.Member => word.Value.Kind,
             _ => null,
         };
     }

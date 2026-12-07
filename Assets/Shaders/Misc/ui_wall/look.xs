@@ -13,19 +13,8 @@ image float4 wallColour;
 [Precise] image float wallRow;      // the box each pixel shows, row + 1; 0 where none is
 image float4 shown;
 
-/// Corner `uv` of row `n`'s laid box, in the world: through its place in the tree, then its tower's (plaza.xs).
-float3 cornerOf(uint n, float2 uv)
-{
-    Rectangle box = laidBoxes[n];
-    Shows v = shows[n];
-    return inWorld(v.tower, worlds[n].world().place.apply(lerp(box.min, box.max, uv)), v.depth);
-}
-
 /// A container's colour at level `l`: eight tones round the wheel, a little darker the deeper.
 colour toneOf(uint l) => colours.oklch(0.42 + 0.03 * float(l % 3), 0.07, float(l % 8) / 8.0);
-
-/// The way pixel `pixel` of a box `size` looks, in the world.
-float3 lookingThrough(float2 pixel, float2 size, Eye eye) => eye.way(pixel + 0.5 - size * 0.5);
 
 colour skyToward(float3 way) => colour(0.16, 0.18, 0.24).tinted(colour(0.03, 0.04, 0.08), saturate(-way.y * 2.2));
 
@@ -47,21 +36,18 @@ system compose each pixel px in shown
     uint2 at = px.at;
     Canvas canvas = px.canvas;
     Eye eye = eyeOn(canvas.size);
-    float3 way = lookingThrough(float2(at), canvas.size, eye);
+    Ray ray = eye.ray(float2(at), canvas.size);
     float4 seen = wallWorld[at];
+    float far = ray.ground(0);
     colour c;
     if (seen.w > 0.5)
-        c = hazed(colour(wallColour[at].rgb), way, distance(seen.xyz, eye.position));
-    else if (way.y > 1e-4)
-    {
-        float far = -eye.position.y / way.y;
-        float3 p = eye.position + way * far;
-        c = hazed(floorAt(p, far, eye.focal), way, far);
-    }
+        c = hazed(colour(wallColour[at].rgb), ray.direction, distance(seen.xyz, eye.position));
+    else if (far > 0)
+        c = hazed(floorAt(ray.at(far), far, eye.focal), ray.direction, far);
     else
-        c = skyToward(way);
+        c = skyToward(ray.direction);
     // The aim, as hitWall tests it: a white dot ringed in black.
-    float2 fromAim = float2(at) + 0.5 - aim[0].pixel * canvas.size / view[0].size;
+    float2 fromAim = aim[0].cursorOffset(float2(at), canvas.size, view[0].size);
     c.paint(Circle(6).filled(fromAim), colours.black);
     c.paint(Circle(4).filled(fromAim), colours.white);
     px.value = c;
@@ -73,12 +59,7 @@ system readout once
 {
     ItemVertex corner(uint k)
     {
-        ItemVertex v = item.corner(k);
-        float s = v.rest.size.y / 1080;
-        float2 size = float2(820, 64);
-        v.local = (v.uv - 0.5) * size;
-        v.position = v.rest.corner + (float2(24, 24) + v.uv * size) * s;
-        return v;
+        return view[0].panel(item.corner(k), Rect(24, 24, 844, 88));
     }
     raster 4 corners of corner as strip
     each fragment ItemInput i
@@ -98,7 +79,7 @@ float4 readoutLook(ItemInput i)
     Text hint = cursor.captured ? text("WASD  ESC LETS GO") : text("CLICK TO WALK");
     c.paint(Label(hint, 18).moved(float2(0, 16)).filled(p, 1), colours.white.withAlpha(0.6));
     uint hit = pickedRow();
-    if (hit != ~0u)
+    if (hit != NoRow)
         c.paint(Label(text("HIT ").appended(hit), 18).moved(float2(-250, 16)).filled(p, 1), colour(1, 0.82, 0.3, 1));
     return c;
 }

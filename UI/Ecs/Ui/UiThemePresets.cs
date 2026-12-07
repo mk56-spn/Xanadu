@@ -123,13 +123,15 @@ public static class UiThemePresets
         OwnType = new("#ffd49e"),
         Namespace = new("#39cc9b"),
         Function = new("#c191ff"),
+        System = new("#ffb86c"),
+        Fragment = new("#ff7eb6"),
         Number = new("#ed94c0"),
         String = new("#66c3cc"),
         Attribute = new("#39cc9b"),
         LibraryAttribute = new("#c9a26d"),
         Comment = new("#909090"),
         LibraryConstant = new("#85c46c"),
-        Global = new("#adeb96"),
+        Variable = new("#adeb96"),
         Member = new("#85c46c"),
     };
 
@@ -153,13 +155,15 @@ public static class UiThemePresets
         OwnType = new("#b3dbe6"),
         Namespace = new("#8fbcbb"),
         Function = new("#88c0d0"),
+        System = new("#d08770"),
+        Fragment = new("#e08ca8"),
         Number = new("#b48ead"),
         String = new("#a3be8c"),
         Attribute = new("#d08770"),
         LibraryAttribute = new("#ebcb8b"),
         Comment = new("#616e88"),
         LibraryConstant = new("#c9a8c4"),
-        Global = new("#e5d3a8"),
+        Variable = new("#e5d3a8"),
         Member = new("#b9c7da"),
     };
 

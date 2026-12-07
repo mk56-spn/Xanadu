@@ -244,3 +244,31 @@ public struct Commands
     /// How many of the commands run, from the first; at most the capacity.
     public void use(uint count) => words[0] = min(count, n);
 };
+
+/// Linearly interpolates a 1D lookup table stored at `values[start .. start + count)` at normalized `t` (0..1).
+public float sampleLut(List<float> values, uint start, uint count, float t)
+{
+    if (count == 0)
+        return 0.0;
+    if (count == 1)
+        return values[start];
+    float f = saturate(t) * float(count - 1);
+    uint a = min(uint(floor(f)), count - 1);
+    uint b = min(a + 1, count - 1);
+    return lerp(values[start + a], values[start + b], frac(f));
+}
+
+/// First index in `[0, count)` whose cumulative end `ends[i]` is strictly greater than `value`, or `count` when past all.
+public uint findSpan(List<uint> ends, uint count, uint value)
+{
+    uint lo = 0, hi = count;
+    while (lo < hi)
+    {
+        uint mid = (lo + hi) >> 1;
+        if (ends[mid] <= value)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return lo;
+}

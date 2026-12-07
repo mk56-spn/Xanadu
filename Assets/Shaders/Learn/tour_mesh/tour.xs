@@ -30,16 +30,13 @@ Placement3 placed(uint k, float scale)
 {
     float3 spin = float3(0.25, time * 0.5, 0);
     float3 sway = float3(0.2, sin(time * 0.5) * 0.5, 0);
-    Placement3 p;
-    p.offset = (slot(k) + (k == 8 ? float3(0, 40, 0) : float3(0))) * scale;
-    p.angles = k == 1 ? float3(1.1, time * 0.5, 0)
-             : k == 4 ? float3(0.3, sin(time) * 0.6, 0)
-             : k == 6 || k == 7 ? sway
-             : k == 8 ? float3(0.45, 0, 0)
-             : k == 11 ? float3(0.5, time * 0.7, time * 0.3)
-             : spin;
-    p.scale = scale;
-    return p;
+    float3 angles = k == 1 ? float3(1.1, time * 0.5, 0)
+                  : k == 4 ? float3(0.3, sin(time) * 0.6, 0)
+                  : k == 6 || k == 7 ? sway
+                  : k == 8 ? float3(0.45, 0, 0)
+                  : k == 11 ? float3(0.5, time * 0.7, time * 0.3)
+                  : spin;
+    return Placement3((slot(k) + (k == 8 ? float3(0, 40, 0) : float3(0))) * scale, angles, scale);
 }
 
 /// Built once: these only turn.
@@ -118,8 +115,7 @@ float4 look(ItemInput i, uint k)
 
     // Cel shading: the light cut into three flat bands.
     float3 toEye = normalize(camera(scale).eye - i.world);
-    float3 n = normalize(i.normal);
-    n = dot(n, toEye) < 0 ? -n : n;
+    float3 n = lights.faceForward(normalize(i.normal), toEye);
     float3 key = normalize(float3(-0.5, -0.8, -0.6));
     return colour(base.rgb * (0.3 + 0.7 * lights.toon(n, key, 3)) + lights.rim(n, toEye, 4) * 0.4, 1);
 }

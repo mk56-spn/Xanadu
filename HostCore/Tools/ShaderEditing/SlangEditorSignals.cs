@@ -18,7 +18,7 @@ internal static class SlangEditorSignals
         });
         code.AddSignalHandler<TextPrepare>(signal =>
         {
-            host.Prepare(signal.Event.Buffer, signal.Event.Boxed, signal.Event.Lit);
+            host.Prepare(signal.Event.Buffer, signal.Event.Boxed, signal.Event.Lit, signal.Event.Bands);
             host.Completion.MarkTemplate(signal.Event.Buffer, signal.Event.Boxed, signal.Event.Lit);
         });
         code.AddSignalHandler<TextEdited>(signal => host.Completion.Template.Follow(signal.Event.Buffer));

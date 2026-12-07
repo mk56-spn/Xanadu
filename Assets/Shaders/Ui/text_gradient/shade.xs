@@ -10,8 +10,6 @@ uniform float2 point_from;
 
 float4 shade(ItemInput i)
 {
-    float2 line = point_to - point_from;
-    float t = saturate(dot(i.local - point_from, line) / dot(line, line));
-    float4 tint = lerp(color_from, color_to, t);
+    float4 tint = Linear(point_from, point_to).coloured(i.local, color_from, color_to);
     return float4(tint.rgb * i.colour.rgb, tint.a * i.colour.a);
 }

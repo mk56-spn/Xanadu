@@ -37,6 +37,8 @@ public static class DocShelf
             Filters.Page,
             LinesAndText.Page,
             MarbleGame.Page,
+            GpuUi2D.Page,
+            GpuUi3D.Page,
         ]),
         Placeholder("SONGS", "Songs"),
         Placeholder("UI", "UI"),

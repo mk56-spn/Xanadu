@@ -8,9 +8,9 @@ import xanadu;
 
 float4 shade(ItemInput i)
 {
-    float pulse = flash_speed > 0.01 ? (0.5 + 0.5 * sin(time * flash_speed)) : 1.0;
+    float pulse = flash_speed > 0.01 ? sin01(time * flash_speed) : 1.0;
     float2 centered = i.uv * 2.0 - 1.0;
     float rim = smoothstep(1.0 - max(flash_rim, 0.02), 1.0, saturate(length(centered)));
     float mixAmt = saturate(flash_amount * (0.45 + 0.55 * pulse) + rim * flash_amount * 0.6);
-    return float4(lerp(i.colour.rgb, flash_colour.rgb, mixAmt), i.colour.a);
+    return i.colour.tinted(flash_colour, mixAmt);
 }

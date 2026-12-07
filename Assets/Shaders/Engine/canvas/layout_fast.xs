@@ -173,7 +173,7 @@ void finish(uint row, uint f, Rectangle box, float2 at, World world, uint rank)
     else
     {
         float2 x = world.place.basis.xy, y = world.place.basis.zw;
-        float det = x.x * y.y - x.y * y.x;
+        float det = cross2(x, y);
         if (abs(det) < 1e-12)
         {
             localP = float2(1e30, 1e30);
@@ -184,7 +184,7 @@ void finish(uint row, uint f, Rectangle box, float2 at, World world, uint rank)
         {
             float invDet = 1.0 / det;
             float2 d = p - world.place.origin;
-            localP = float2(d.x * y.y - d.y * y.x, x.x * d.y - x.y * d.x) * invDet;
+            localP = float2(cross2(d, y), cross2(x, d)) * invDet;
             perX = float2(y.y, -x.y) * (invDet / size);
             perY = float2(-y.x, x.x) * (invDet / size);
         }

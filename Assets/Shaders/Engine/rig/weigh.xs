@@ -43,8 +43,6 @@ groupshared float sWeighDistance[WEIGH_POINTS];
 groupshared uint sWeighCovered[WEIGH_POINTS];
 groupshared uint sWeighSeeded, sWeighClosest, sWeighClosestAt, sWeighChanged;
 
-float weighCross(float2 a, float2 b) { return a.x * b.y - a.y * b.x; }
-
 /// Where bone `bone` runs at rest: from its joint to its first child's or, with none, to its tip (RigSkinBones.Segment).
 void weighSegment(uint first, int bone, out float2 from, out float2 to)
 {
@@ -66,7 +64,7 @@ float weighPlain(uint first, int bone, float2 p)
     float2 axis = along / span;
     float t = dot(p - from, axis);
     float past = t < 0.0 ? -t : t > span ? t - span : 0.0;
-    float side = abs(weighCross(p - from, axis)) * SIDE_SHARE;
+    float side = abs(cross2(p - from, axis)) * SIDE_SHARE;
     return sqrt(past * past + side * side);
 }
 
@@ -148,7 +146,7 @@ float weighStep(float2 step, float2 axis)
 {
     if (all(axis == 0.0))
         return length(step);
-    float forward = dot(step, axis), side = weighCross(step, axis) * SIDE_SHARE;
+    float forward = dot(step, axis), side = cross2(step, axis) * SIDE_SHARE;
     return sqrt(forward * forward + side * side);
 }
 
@@ -204,7 +202,7 @@ void weighThrough(SkinWeigh w, uint first, uint b, uint count, float cell, uint 
         InterlockedMin(sWeighClosest, asuint(direct));
         float2 offset = sWeighAt[p] - from;
         float t = all(axis == 0.0) ? 0.0 : dot(offset, axis);
-        float beside = all(axis == 0.0) ? length(offset) : abs(weighCross(offset, axis));
+        float beside = all(axis == 0.0) ? length(offset) : abs(cross2(offset, axis));
         if (t >= -cell && t <= span + cell && beside <= cell * 1.5)
         {
             sWeighDistance[p] = direct;

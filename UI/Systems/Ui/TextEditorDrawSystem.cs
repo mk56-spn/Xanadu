@@ -41,6 +41,7 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
     private readonly TextEditorRuler _ruler = new(canvas);
     private readonly List<TextCell> _boxed = [];
     private readonly List<TextSpan> _lit = [];
+    private readonly List<TextBand> _bands = [];
 
     /// <summary>Each row's fill behind the gutter, painted again once the text is drawn so text scrolled under it is hidden.</summary>
     private readonly List<(float Y, Color? Fill, int Line, bool Note)> _gutter = [];
@@ -89,8 +90,9 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
         layout.CaretRect = null;
         _boxed.Clear();
         _lit.Clear();
+        _bands.Clear();
         _gutter.Clear();
-        layout.Editor.EmitSignal(new TextPrepare(buffer, _boxed, _lit));
+        layout.Editor.EmitSignal(new TextPrepare(buffer, _boxed, _lit, _bands));
 
         int selectedMatch = search?.Selected(buffer) ?? -1;
         float charWidth = layout.CharWidth, lineHeight = layout.LineHeight;
@@ -101,6 +103,8 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
             string line = buffer.Lines[index];
             TextLineDecor decor = layout.Decorate(buffer, index);
             var row = new Rect2(layout.Area.Position.X, y, layout.Area.Size.X, lineHeight);
+            bool hasNote = decor.Mark is { Note: not null } && y + lineHeight * 2 <= bottom;
+            DrawBands(item, layout, folds, index, y, hasNote ? lineHeight * 2 : lineHeight);
 
             // A tint is a plain colour (alpha above 0) or a theme role (alpha below 0, UiPaint); 0 is none.
             Color? fill = decor.Mark is { Tint.A: not 0f } tinted ? tinted.Tint : index == buffer.Line && focused ? CaretLine : null;
@@ -194,6 +198,32 @@ public sealed class TextEditorDrawSystem(IRectCanvas canvas) : QuerySystem<TextE
         DrawGutter(item, layout, buffer, folds);
         DrawSticky(item, layout, buffer, folds);
         _ruler.Draw(item, editor);
+    }
+
+    /// <summary>Multi-line faint boxes behind semantic blocks (e.g. systems, fragment functions) for one visible row.</summary>
+    private void DrawBands(Handle item, TextEditorLayout layout, TextFolds folds, int index, float y, float height)
+    {
+        if (_bands.Count == 0)
+            return;
+        float baseLeft = layout.TextEdge, baseRight = layout.TextRight - 4;
+        foreach (TextBand band in _bands)
+        {
+            if (index < band.FirstLine || index > band.LastLine)
+                continue;
+            float left = baseLeft + band.Inset, width = baseRight - left - band.Inset;
+            if (width <= 4)
+                continue;
+            bool top = index == band.FirstLine;
+            bool bottom = index == band.LastLine || (folds.IsFolded(index) && folds.EndOf(index) >= band.LastLine);
+            Color border = UiPaint.Faded(band.Edge, 0.45f);
+            canvas.DrawRect(item, new Rect2(left, y, width, height), band.Fill);
+            canvas.DrawRect(item, new Rect2(left, y, 2, height), band.Edge);
+            canvas.DrawRect(item, new Rect2(left + width - 1, y, 1, height), border);
+            if (top)
+                canvas.DrawRect(item, new Rect2(left, y, width, 1), border);
+            if (bottom)
+                canvas.DrawRect(item, new Rect2(left, y + height - 1, width, 1), border);
+        }
     }
 
     /// <summary>

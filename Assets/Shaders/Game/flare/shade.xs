@@ -18,17 +18,6 @@ import xanadu;
 // Streak falloff, heat.
 [Default(1.5, 0.7)] uniform float2 flare_shape;
 
-// One streak: bright along its axis, fading to nothing at the box's edge,
-// a sharp line inside a softer spread that thins out towards the ends.
-float streak(float along, float across, float thickness, float falloff)
-{
-    float reach = pow(saturate(1.0 - abs(along)), falloff);
-    float width = max(thickness * (0.3 + 0.7 * reach), 1e-4);
-    float line = exp(-pow(across / width, 2.0));
-    float spread = exp(-pow(across / (width * 5.0), 2.0)) * 0.3 * reach;
-    return reach * (line + spread);
-}
-
 float4 shade(ItemInput i)
 {
     // This pixel from the shape's middle, in item units.
@@ -39,21 +28,20 @@ float4 shade(ItemInput i)
 
     float thickness = max(box.w, 1e-4);
     float falloff = flare_shape.x;
-    float lines = streak(p.x / halfSize.x, p.y, thickness, falloff);
+    float lines = flare.streak(p, halfSize.x, thickness, 0.0, falloff);
     if (box.z > 1.5)
-        lines += streak(p.y / halfSize.y, p.x, thickness, falloff);
+        lines += flare.streak(p.yx, halfSize.y, thickness, 0.0, falloff);
 
-    float core = exp(-pow(d / max(light.x, 1e-3), 2.0) * 2.0);
+    float core = flare.core(p, light.x * 0.70710678);
     float halo = pow(saturate(1.0 - d / max(light.y, 1e-3)), 2.0) * light.z;
 
     // Nothing reaches the shape's edge, so its outline never shows.
-    float2 edgeUv = i.canvas.centred / max(i.canvas.size * 0.5, float2(1e-4));
-    float edge = (1.0 - smoothstep(0.9, 1.0, abs(edgeUv.x))) * (1.0 - smoothstep(0.9, 1.0, abs(edgeUv.y)));
+    float edge = flare.edgeFade(i.canvas);
     float energy = (core + lines + halo) * light.w * edge;
 
-    // The core and the streaks' brightest parts run hot, towards white.
+    // The core and the streaks' brightest parts run hot, towards white (kept in sRGB).
     float hot = saturate(core + lines * 0.35) * flare_shape.y;
-    float3 tint = lerp(flare_tint.rgb, float3(1.0), hot);
+    float3 tint = flare_tint.washed(hot).rgb;
 
     // The vertex colour carries self modulate and group fades.
     return float4(tint * i.colour.rgb, saturate(energy) * flare_tint.a * i.colour.a);

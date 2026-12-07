@@ -172,6 +172,12 @@ public float2 fromPolar(float radius, float angle) => radius * float2(cos(angle)
 /// A point from (how far, angle), as polar gives (polar's inverse).
 public float2 fromPolar(float2 radiusAngle) => fromPolar(radiusAngle.x, radiusAngle.y);
 
+/// 2D cross product (perp-dot): positive when `b` turns clockwise from `a` (y down).
+public float cross2(float2 a, float2 b) => a.x * b.y - a.y * b.x;
+
+/// Shortest signed angle from `from` to `to`, in `[-PI, PI]`.
+public float angleDiff(float from, float to) => mod(to - from + PI, TAU) - PI;
+
 // ---- Shaping: Quilez's little functions --------------------------------------------
 
 /// Curves that bend a 0..1 number into a shape: pulses, impulses, biased ramps. Most are Inigo

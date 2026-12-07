@@ -234,7 +234,13 @@ internal sealed partial class ShaderCodeEditor
     private void AddFile(StackPreset preset)
     {
         string name = ShaderStack.FreeName(_files.Select(Texts.Label), preset.Stem);
-        Entity tab = Texts.StackFile(_session, new StackFile(name, preset.Text(name)));
+        AddFile(name, preset.Text(name));
+    }
+
+    /// <summary>Adds a file named <paramref name="name"/> with <paramref name="text"/> to the stack, opens and focuses it.</summary>
+    public void AddFile(string name, string text)
+    {
+        Entity tab = Texts.StackFile(_session, new StackFile(name, text));
         Changed();
         OpenFile(tab);
         Focus();

@@ -3,6 +3,7 @@
 // places and draws them, one copy of a quad each; and answers what the pointer is on (pick.xs). Zooming or panning
 // moves the axis and nothing else. UI/Systems/Timeline/TimelineStack.cs fills it.
 import xanadu;
+import ui.rect;
 
 /// One thing drawn on a timeline: where it runs in time and down the panel, its colours and its kind.
 struct Mark
@@ -114,22 +115,6 @@ float4 extent(Mark m)
     return to > from ? float4(from, top, to, bottom) : float4(0, 0, 0, 0);
 }
 
-/// How far inside a polygon a point is, in pixels (negative outside), its corners from `first` on.
-float insidePolygon(float2 p, uint first, uint count)
-{
-    float d = 1e9;
-    bool inside = false;
-    for (uint k = 0, j = count - 1; k < count; j = k++)
-    {
-        float2 a = points[first + j], b = points[first + k], e = b - a, w = p - a;
-        float2 q = w - e * saturate(dot(w, e) / max(dot(e, e), 1e-9));
-        d = min(d, length(q));
-        if ((a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) / (b.y - a.y) * e.x)
-            inside = !inside;
-    }
-    return inside ? d : -d;
-}
-
 /// Mark `n`'s quad, round what it covers; `local` is the pixel in the marks' space.
 system marked each n < markCount
 {
@@ -150,21 +135,6 @@ system marked each n < markCount
     }
 }
 
-/// How much of a pixel at `px` an upright bar from `a` to `b` across and `top` to `bottom` down covers.
-float barCover(float2 px, float a, float b, float top, float bottom)
-{
-    float2 inside = min(float2(px.x - a, b - px.x), float2(px.y - top, bottom - px.y));
-    return saturate(min(inside.x, inside.y) + 0.5);
-}
-
-/// A band's speed at a share of its span, between its samples.
-float speedAt(uint first, float t)
-{
-    float at = saturate(t) * (SAMPLES - 1);
-    uint s = min(uint(at), SAMPLES - 2);
-    return lerp(curves[first + s], curves[first + s + 1], at - s);
-}
-
 float4 markLook(ItemInput i, Mark m)
 {
     float2 px = i.local;
@@ -177,9 +147,9 @@ float4 markLook(ItemInput i, Mark m)
         float x = xOf(m.place.x);
         if ((m.look.z & CLAMPED) != 0 || kind == PLAYHEAD)
             x = clamp(x, axis.z, axis.w);
-        cover = barCover(px, x - w * 0.5, x + w * 0.5, top, bottom);
+        cover = Rect(x - w * 0.5, top, x + w * 0.5, bottom).coverage(px);
         if (kind == PLAYHEAD && m.other.x > 0)
-            cover = max(cover, barCover(px, x - m.other.x * 0.5, x + m.other.x * 0.5, top - 4, top - 4 + m.other.x));
+            cover = max(cover, Rect(x - m.other.x * 0.5, top - 4, x + m.other.x * 0.5, top - 4 + m.other.x).coverage(px));
     }
     else if (kind <= KEY_CIRCLE)
     {
@@ -191,16 +161,16 @@ float4 markLook(ItemInput i, Mark m)
     else if (kind == BAR || kind == GRADIENT)
     {
         float2 x = across(m);
-        cover = barCover(px, x.x, x.y, top, bottom);
+        cover = Rect(x.x, top, x.y, bottom).coverage(px);
         if ((m.look.z & OUTLINE) != 0)
-            cover = min(cover, 1 - barCover(px, x.x + w, x.y - w, top + w, bottom - w));
+            cover = min(cover, 1 - Rect(x.x + w, top + w, x.y - w, bottom - w).coverage(px));
         if (kind == GRADIENT)
             c = lerp(m.colour, m.other, saturate((px.y - top) / max(bottom - top, 1)));
     }
     else if (kind == POLYGON)
     {
         float2 anchor = float2((m.look.z & PIXELS) != 0 ? m.place.x : xOf(m.place.x), m.place.z);
-        cover = saturate(insidePolygon(px - anchor, m.look.y, uint(m.place.w)) + 0.5);
+        cover = saturate(0.5 - polygonDistance(points, m.look.y, uint(m.place.w), px - anchor));
     }
     else
     {
@@ -209,12 +179,12 @@ float4 markLook(ItemInput i, Mark m)
             half = (bottom - top) * 0.5 - 1;
         else if (kind == BAND && to - from >= MIN_SHAPE)
         {
-            float speed = speedAt(m.look.y, (px.x - from) / (to - from));
+            float speed = sampleLut(curves, m.look.y, SAMPLES, (px.x - from) / (to - from));
             half = max(HAIR_HALF, max((bottom - top) * 0.5 - ROW_PADDING, HAIR_HALF) * abs(speed));
             if (speed < 0)
                 c = m.other;
         }
-        cover = barCover(px, from, to, middle - half, middle + half);
+        cover = Rect(from, middle - half, to, middle + half).coverage(px);
     }
     return float4(c.rgb, c.a * cover);
 }

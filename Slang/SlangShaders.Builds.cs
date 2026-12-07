@@ -357,6 +357,7 @@ public static partial class SlangShaders
                 dispatch.thread = local.x;
                 dispatch.group = group.x;
                 {{guard}}
+                {{AutoLaps.Begin(name, pass.Name, source)}}
                 {{called}}(id.x{{arguments}});
             }
             """;

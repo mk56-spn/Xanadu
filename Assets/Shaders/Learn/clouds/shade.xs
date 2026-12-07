@@ -33,7 +33,7 @@ float4 shade(ItemInput i)
         return panel.marked(colour(float3(cloud)));
 
     // 5. Coloured: a sky gradient underneath, the clouds laid over it.
-    colour c = Linear(panel.canvas.size.y).rotated(PI / 2).coloured(colours.steelBlue, colours.lightSkyBlue);
+    colour c = Linear.vertical(panel.canvas.size.y).coloured(colours.steelBlue, colours.lightSkyBlue);
     c.paint(cloud, colours.white);
     if (panel.stopsAt(4))
         return panel.marked(c);

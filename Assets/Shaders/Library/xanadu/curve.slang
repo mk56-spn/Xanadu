@@ -285,7 +285,7 @@ public struct Spline : IShape, ICurve2
         int i = min(int(floor(s)), count - 2);
         float f = s - float(i);
         float2 p0 = points[max(i - 1, 0)], p1 = points[i], p2 = points[min(i + 1, count - 1)], p3 = points[min(i + 2, count - 1)];
-        return 0.5 * (2.0 * p1 + (p2 - p0) * f + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * f * f + (3.0 * p1 - p0 - 3.0 * p2 + p3) * f * f * f);
+        return catmullRom(p0, p1, p2, p3, f);
     }
 
     /// Which way it heads `t` along (not normalised).
@@ -325,3 +325,29 @@ public struct Spline : IShape, ICurve2
     }
 }
 
+/// Catmull-Rom cubic interpolation between `p1` and `p2` at `t` (0..1), guided by neighbours `p0` and `p3`.
+public float2 catmullRom(float2 p0, float2 p1, float2 p2, float2 p3, float t)
+{
+    float t2 = t * t, t3 = t2 * t;
+    return 0.5 * (2.0 * p1 + (p2 - p0) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 + (3.0 * p1 - p0 - 3.0 * p2 + p3) * t3);
+}
+
+/// 3D Catmull-Rom cubic interpolation between `p1` and `p2` at `t` (0..1), guided by neighbours `p0` and `p3`.
+public float3 catmullRom(float3 p0, float3 p1, float3 p2, float3 p3, float t)
+{
+    float t2 = t * t, t3 = t2 * t;
+    return 0.5 * (2.0 * p1 + (p2 - p0) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 + (3.0 * p1 - p0 - 3.0 * p2 + p3) * t3);
+}
+
+/// Canonical Loop-Blinn quadratic Bézier texture coordinates for triangle corner `k` (0, 1, 2): (0,0), (0.5,0), (1,1).
+public float2 loopBlinnUv(uint k) => k == 0 ? float2(0.0, 0.0) : k == 1 ? float2(0.5, 0.0) : float2(1.0, 1.0);
+
+/// Loop-Blinn quadratic Bézier anti-aliased coverage (0..1) from interpolated `uv` and winding `side` (+1 inside u² < v, -1 outside).
+public float loopBlinn(float2 uv, float side)
+{
+    float2 px = ddx(uv), py = ddy(uv);
+    float f = uv.x * uv.x - uv.y;
+    float fx = 2.0 * uv.x * px.x - px.y;
+    float fy = 2.0 * uv.x * py.x - py.y;
+    return saturate(0.5 - side * f / max(length(float2(fx, fy)), 1e-6));
+}

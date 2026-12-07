@@ -83,6 +83,9 @@ public extension float4
     /// A copy with the rgb moved towards `to`'s by `amount` (0 none, 1 all the way).
     public colour tinted(colour to, float amount) => colour(lerp(this.rgb, to.rgb, amount), this.a);
 
+    /// A copy washed towards white by `amount` (0 none, 1 white), alpha kept.
+    public colour washed(float amount) => colour(lerp(this.rgb, float3(1.0), amount), this.a);
+
     /// Encodes it for the screen: rgb to the power 1 / `gamma` (lighter mid-tones), as shaders that
     /// work in linear light finish with pow(rgb, 1.0 / 2.2).
     [mutating] public void gammaCorrect(float gamma = 2.2) => this = gammaCorrected(gamma);
@@ -434,4 +437,10 @@ public namespace colours
             dot(v4, float4(0.09140261, 2.19418839, 4.84296658, -14.18503333)) + dot(v2, float2(4.27729857, 2.82956604)),
             dot(v4, float4(0.10667330, 12.64194608, -60.58204836, 110.36276771)) + dot(v2, float2(-89.90310912, 27.34824973)))), 1.0);
     }
+
+    /// Packs a float4 colour into two 32-bit uints as 4 half-floats (RGBA16F).
+    public uint2 packHalf4(float4 c) => uint2(f32tof16(c.x) | (f32tof16(c.y) << 16u), f32tof16(c.z) | (f32tof16(c.w) << 16u));
+
+    /// Unpacks two 32-bit uints of 4 half-floats (RGBA16F) back to a float4 colour.
+    public float4 unpackHalf4(uint2 p) => float4(f16tof32(p.x & 0xFFFFu), f16tof32(p.x >> 16u), f16tof32(p.y & 0xFFFFu), f16tof32(p.y >> 16u));
 }

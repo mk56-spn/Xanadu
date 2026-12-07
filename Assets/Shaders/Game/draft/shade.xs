@@ -17,8 +17,6 @@ import xanadu;
 
 const int Wisps = 7;
 
-colour washed(float k) { return colour(lerp(draft_tint.rgb, float3(1), k)); }
-
 float4 shade(ItemInput i)
 {
     float halfWidth = draft_box.x * unit, reach = draft_box.y * unit, slabHeight = draft_box.z * unit;
@@ -29,8 +27,8 @@ float4 shade(ItemInput i)
 
     // The column: air fading out on its way up, past the hover.
     float2 column = vent - float2(0, reach * 0.5);
-    float foot = Linear(reach).rotated(PI / 2).moved(column).amount();
-    c.paint(Box(float2(halfWidth * 2, reach)).moved(column).filled(), washed(0).withAlpha(0.12 * foot));
+    float foot = Linear.vertical(reach).moved(column).amount();
+    c.paint(Box(float2(halfWidth * 2, reach)).moved(column).filled(), draft_tint.withAlpha(0.12 * foot));
 
     // Wisps rising through it, each on its own lane and phase, by song time.
     for (int k = 0; k < Wisps; k++)
@@ -38,23 +36,21 @@ float4 shade(ItemInput i)
         float risen = saw(draft_state.x / 0.9 + k * 0.618);
         float2 start = vent + float2(halfWidth * (2 * saw(k * 0.37 + 0.1) - 1), -reach * risen);
         float length = (30 + 40 * (1 - risen)) * unit;
-        c.paint(Line(start, start - float2(0, length), i.pixels(2, 1)), washed(0.6).withAlpha(0.5 * (1 - risen)));
+        c.paint(Line(start, start - float2(0, length), i.pixels(2, 1)), draft_tint.washed(0.6).withAlpha(0.5 * (1 - risen)));
     }
 
     // The hover: a short bar where the body is held.
     float2 hover = vent + float2(0, draft_state.y * unit);
-    c.paint(Line(hover - float2(halfWidth * 0.5, 0), hover + float2(halfWidth * 0.5, 0), i.pixels(5, 2)), washed(0).withAlpha(draft_state.z));
-    c.paint(Line(hover - float2(halfWidth * 0.5, 0), hover + float2(halfWidth * 0.5, 0), i.pixels(2, 1)), washed(0.85).withAlpha(draft_state.z * 2));
+    c.paint(Line(hover - float2(halfWidth * 0.5, 0), hover + float2(halfWidth * 0.5, 0), i.pixels(5, 2)), draft_tint.withAlpha(draft_state.z));
+    c.paint(Line(hover - float2(halfWidth * 0.5, 0), hover + float2(halfWidth * 0.5, 0), i.pixels(2, 1)), draft_tint.washed(0.85).withAlpha(draft_state.z * 2));
 
     // The emitter: a slab, a faint fill and wide faint edge under a hairline, with five vents across it.
     float edge = i.pixels(2, 1);
-    let slab = Box(float2(halfWidth * 2, slabHeight)).moved(vent);
-    c.paint(slab.measured(), washed(0).withAlpha(0.18));
-    c.paint(slab.stroked(i.pixels(5, 2)), washed(0).withAlpha(0.35));
-    c.paint(slab.stroked(edge), washed(0.85).withAlpha(0.85));
+    let slab = Box(float2(halfWidth * 2, slabHeight)).moved(vent).measured();
+    c.paintNeon(slab, draft_tint, 0.18, i.pixels(5, 2), 0.35, edge);
     float ventHalf = slabHeight * 0.5 - 3;
     c.paint(Line(float2(0, -ventHalf), float2(0, ventHalf), edge).tiled(float2(halfWidth / 3, 1e5), float2(2, 0)).moved(vent),
-        washed(0.85).withAlpha(0.6));
+        draft_tint.washed(0.85).withAlpha(0.6));
 
     // The item's colour carries its self modulate and fades.
     return c * i.colour;

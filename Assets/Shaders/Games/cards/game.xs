@@ -1,6 +1,7 @@
 // A card game that is all render graph: drag a card from your hand onto the table to play it for its points. One pass
 // is the rules, the draws are the looks, the host only shapes the words. Open it with: ./run.sh shaders --open=Games/cards
 import ui;
+import xanadu.math;
 import xanadu.text;     // text("...") for the score written here
 
 const uint Hand = 5;
@@ -131,7 +132,7 @@ system play once
 
     for (uint slot = 0; slot < Hand; slot++)
         if (g.dragging != slot + 1)
-            g.cards[slot].at = lerp(g.cards[slot].at, home(slot), 1 - exp(-dt * 14));
+            g.cards[slot].at = damped(g.cards[slot].at, home(slot), 14, dt);
 
     games[0] = g;
 

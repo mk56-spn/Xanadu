@@ -173,12 +173,12 @@ internal sealed partial class SlangEditorHost(SlangHints hints, SlangColours col
     private List<Token> Tokens(string line) => SlangSyntax.Tokens(line, hints.Types, hints.Namespaces, hints.Aliases, hints.Attributes, _analysis.Declared, hints);
     private List<Token> Tokens(TextBuffer buffer, int line) => _analysis.Roles.Mark(line, buffer.Lines[line], _analysis.Declared.Mark(line, Tokens(buffer.Lines[line])));
 
-    public void Prepare(TextBuffer buffer, List<TextCell> boxed, List<TextSpan> lit)
+    public void Prepare(TextBuffer buffer, List<TextCell> boxed, List<TextSpan> lit, List<TextBand> bands)
     {
         _rename.Follow(buffer, boxed);
         if (!_rename.Active) _usages.Prepare(buffer, lit, _analysis.NamesFor(buffer));
         _analysis.Follow(buffer, Elsewhere, XSlang);
-        _brackets.Prepare(buffer, HashCode.Combine(hints.Version, _analysis.Landed), line => Tokens(buffer, line), boxed);
+        bands.AddRange(_analysis.Bands); _brackets.Prepare(buffer, HashCode.Combine(hints.Version, _analysis.Landed), line => Tokens(buffer, line), boxed);
     }
 
     public void Decorate(TextBuffer buffer, int line, TextLineDecor decor)

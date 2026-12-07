@@ -38,6 +38,13 @@ public sealed record UiCodeColours
     public Color OwnType { get; init; } = new("#ffe4a3");
     public Color Namespace { get; init; } = new("#89ddcb");
     public Color Function { get; init; } = new("#82aaff");
+
+    /// <summary>An XSlang <c>system</c> name: warm amber, apart from helper functions.</summary>
+    public Color System { get; init; } = new("#ff9e64");
+
+    /// <summary>A fragment function (<c>shade</c>, or called inside <c>each fragment</c>) and the <c>fragment</c> keyword.</summary>
+    public Color Fragment { get; init; } = new("#ff7eb6");
+
     public Color Number { get; init; } = new("#f78c6c");
     public Color String { get; init; } = new("#c3e88d");
     public Color Attribute { get; init; } = new("#4fa35e");
@@ -49,8 +56,8 @@ public sealed record UiCodeColours
     /// <summary>The library's constants: a number's family, warmer.</summary>
     public Color LibraryConstant { get; init; } = new("#ffb86c");
 
-    /// <summary>Constants, uniforms and state, wherever used: a quiet warm tint, there are many of them.</summary>
-    public Color Global { get; init; } = new("#dcc9a8");
+    /// <summary>A value the code declares, at any scope: constants, uniforms, state, locals, parameters, enum cases. A quiet warm tint, there are many of them.</summary>
+    public Color Variable { get; init; } = new("#dcc9a8");
 
     /// <summary>A field after a dot: tinted off the plain text, quieter than a call.</summary>
     public Color Member { get; init; } = new("#a6c4dc");
@@ -82,8 +89,8 @@ public sealed record UiCodeColours
     internal Color[] InOrder() =>
     [
         Background, Gutter, Box, Inlay, InlayPill, CaretLine, Selection, SwatchRing, IndentGuide, StrayIndent, OpenChevron,
-        Plain, Keyword, Type, Type2, Type3, Type4, LibraryType, OwnType, Namespace, Function, Number, String, Attribute,
-        LibraryAttribute, Comment, LibraryConstant, Global, Member, ChannelR, ChannelG, ChannelB, ChannelA, LoopIndex1, LoopIndex2, LoopIndex3, ErrorLine, WarningLine,
+        Plain, Keyword, Type, Type2, Type3, Type4, LibraryType, OwnType, Namespace, Function, System, Fragment, Number, String, Attribute,
+        LibraryAttribute, Comment, LibraryConstant, Variable, Member, ChannelR, ChannelG, ChannelB, ChannelA, LoopIndex1, LoopIndex2, LoopIndex3, ErrorLine, WarningLine,
         Usage, WriteUsage, Match, CurrentMatch,
     ];
 }

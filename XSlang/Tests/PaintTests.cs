@@ -11,7 +11,8 @@ public sealed class PaintTests
         resource uint count;
         component Spark { float age; };
         query living = entity with Spark max 64;
-        float4 look(ItemInput f, uint n) { float frame = 1; float row = 2; return lerp(row, frame, 0.5); }
+        float helper(float x) { return x * 0.5; }
+        float4 look(ItemInput f, uint n) { float frame = 1; float row = 2; return lerp(row, frame, helper(1)); }
         system clear each i < 4 out keys { keys[i] = 0; }
         system bent after clear each n < 9 in count
         {
@@ -37,45 +38,75 @@ public sealed class PaintTests
         return word.HasComponent<Role>() ? word.GetComponent<Role>().Value : null;
     }
 
-    [TestCase(11, "grid")]
-    [TestCase(11, "of")]
-    [TestCase(14, "into")]
-    [TestCase(14, "frame")]
-    [TestCase(14, "with")]
-    [TestCase(14, "blend")]
-    [TestCase(17, "max")]
-    [TestCase(17, "spawn")]
-    [TestCase(17, "to")]
-    [TestCase(17, "none")]
-    [TestCase(18, "entity")]
-    [TestCase(18, "despawn")]
-    [TestCase(19, "given")]
-    [TestCase(19, "host")]
-    [TestCase(19, "corners")]
-    [TestCase(19, "strip")]
-    [TestCase(20, "cell")]
-    [TestCase(20, "count")]
-    [TestCase(20, "triangles")]
+    [TestCase(12, "grid")]
+    [TestCase(12, "of")]
+    [TestCase(15, "into")]
+    [TestCase(15, "frame")]
+    [TestCase(15, "with")]
+    [TestCase(15, "blend")]
+    [TestCase(18, "max")]
+    [TestCase(18, "spawn")]
+    [TestCase(18, "to")]
+    [TestCase(18, "none")]
+    [TestCase(19, "entity")]
+    [TestCase(19, "despawn")]
+    [TestCase(20, "given")]
+    [TestCase(20, "host")]
+    [TestCase(20, "corners")]
+    [TestCase(20, "strip")]
+    [TestCase(21, "cell")]
+    [TestCase(21, "count")]
+    [TestCase(21, "triangles")]
     [TestCase(5, "entity")]
     [TestCase(5, "max")]
     public void AWordTheParserReadAsXSlangsIsAKeyword(int line, string text) =>
         Assert.That(RoleOf(line, text), Is.EqualTo(WordRole.Keyword));
 
-    [TestCase(6, "frame", 0)]
-    [TestCase(6, "row", 0)]
-    [TestCase(6, "frame", 1)]
+    [TestCase(7, "frame", 0)]
+    [TestCase(7, "row", 0)]
+    [TestCase(7, "frame", 1)]
     public void TheSameWordElsewhereIsNotOne(int line, string text, int nth) =>
         Assert.That(RoleOf(line, text, nth), Is.Not.EqualTo(WordRole.Keyword));
 
-    [TestCase(8, "bent", WordRole.System)]
-    [TestCase(8, "clear", WordRole.System)]
-    [TestCase(14, "look", WordRole.Function)]
-    [TestCase(6, "look", WordRole.Function)]
-    [TestCase(8, "count", WordRole.Value)]
-    [TestCase(7, "keys", WordRole.Value)]
-    [TestCase(18, "living", WordRole.Value)]
-    [TestCase(18, "Spark", WordRole.Type)]
+    [TestCase(9, "bent", WordRole.System)]
+    [TestCase(9, "clear", WordRole.System)]
+    [TestCase(6, "helper", WordRole.Function)]
+    [TestCase(7, "helper", WordRole.Function)]
+    [TestCase(13, "fragment", WordRole.Fragment)]
+    [TestCase(15, "look", WordRole.Fragment)]
+    [TestCase(7, "look", WordRole.Fragment)]
+    [TestCase(9, "count", WordRole.Value)]
+    [TestCase(8, "keys", WordRole.Value)]
+    [TestCase(19, "living", WordRole.Value)]
+    [TestCase(19, "Spark", WordRole.Type)]
     [TestCase(4, "Spark", WordRole.Type)]
+    [TestCase(7, "frame", WordRole.Value)]
+    [TestCase(7, "n", WordRole.Value)]
+    [TestCase(8, "i", WordRole.Value)]
+    [TestCase(19, "s", WordRole.Value)]
     public void ANameIsWhatItMeans(int line, string text, WordRole role) =>
         Assert.That(RoleOf(line, text), Is.EqualTo(role));
+
+    [Test]
+    public void AnEnumIsATypeAndItsCasesAreValues()
+    {
+        const string text = """
+            enum Kind : uint { Caption, Meter = 4, Toggle };
+            uint pick(Kind kind) { return kind == Kind.Meter ? 1 : 0; }
+            """;
+        Analysis analysis = Analysis.Of([("t.xs", text)]);
+        WordRole? Role(int line, string word, int nth = 0) => Analysis.Words(analysis.Files.First())
+            .Where(found => found.GetComponent<Lexeme>().Token is { } token && token.Line == line && token.Text == word).ElementAt(nth)
+            is var w && w.HasComponent<Role>() ? w.GetComponent<Role>().Value : null;
+
+        Assert.That(Role(1, "Kind"), Is.EqualTo(WordRole.Type));
+        Assert.That(Role(1, "Caption"), Is.EqualTo(WordRole.Value));
+        Assert.That(Role(1, "Meter"), Is.EqualTo(WordRole.Value));
+        Assert.That(Role(1, "Toggle"), Is.EqualTo(WordRole.Value));
+        Assert.That(Role(2, "Kind"), Is.EqualTo(WordRole.Type));
+        Assert.That(Role(2, "kind", 1), Is.EqualTo(WordRole.Value));
+        Assert.That(Role(2, "Kind", 1), Is.EqualTo(WordRole.Type));
+        Assert.That(Role(2, "Meter"), Is.EqualTo(WordRole.Value));
+        Assert.That(Names.Of([text]).Types, Does.Contain("Kind"));
+    }
 }

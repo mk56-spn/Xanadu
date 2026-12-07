@@ -144,4 +144,14 @@ public extension float4
         r.erase(shape.filled());
         return r;
     }
+
+    /// Paints `shape` in a two-tone neon wireframe look: translucent `hue` fill (`fillAlpha`), wide soft halo stroke
+    /// (`haloWidth`, `haloAlpha`), and bright white-washed hairline (`lineWidth`, `lineAlpha`).
+    [mutating] public void paintNeon<M : IMeasurable>(M shape, colour hue, float fillAlpha, float haloWidth, float haloAlpha,
+        float lineWidth, float lineAlpha = 0.85, float wash = 0.85)
+    {
+        this.paint(shape, hue.withAlpha(fillAlpha));
+        this.paint(shape.outlined(haloWidth, 2.0), hue.withAlpha(haloAlpha));
+        this.paint(shape.outlined(lineWidth, 1.0), hue.washed(wash).withAlpha(lineAlpha));
+    }
 }

@@ -134,7 +134,7 @@ float2 shadedUv(RigSpan s, RigCorner c)
 void restFrame(float2 pa, float2 pb, float2 pc, float2 ua, float2 ub, float2 uc, out float2 corner, out float2 x, out float2 y)
 {
     float2 d1 = pb - pa, d2 = pc - pa, e1 = ub - ua, e2 = uc - ua;
-    float det = e1.x * e2.y - e2.x * e1.y;
+    float det = cross2(e1, e2);
     if (abs(det) < 1e-12)
     {
         corner = (pa + pb + pc) / 3.0;

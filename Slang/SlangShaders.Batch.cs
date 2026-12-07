@@ -42,7 +42,7 @@ public static partial class SlangShaders
         string timeline = TimelineClock(placed, shading: true);
         var entries = new List<(string Entry, string Stage, string Suffix)>
         {
-            ("xanaduFragment", "fragment", DrawWrap.ShadeEntry(name, placed, timeline)),
+            ("xanaduFragment", "fragment", DrawWrap.ShadeEntry(name, placed, timeline + AutoLaps.Begin(name, "shade", placed))),
         };
         var drawPasses = new List<int>();
         for (int p = 0; p < build.Passes.Count; p++)
@@ -61,7 +61,7 @@ public static partial class SlangShaders
             int idx = drawPasses.Count;
             drawPasses.Add(p);
             entries.Add(($"xanaduDrawFragment_{idx}", "fragment", DrawWrap.FragmentEntry($"xanaduDrawFragment_{idx}", $"XanaduDrawn_{idx}",
-                placed, shade, arguments, outputs, pass.DepthField, pass.Blend, pass.Opaque, pass.OrderDepth, pass.Mesh is not null, exits, timeline)));
+                placed, shade, arguments, outputs, pass.DepthField, pass.Blend, pass.Opaque, pass.OrderDepth, pass.Mesh is not null, exits, timeline + AutoLaps.Begin(name, shade, placed))));
         }
 
         CompiledShader[] compiled = CompileWrappedBatch(shared, [.. entries], 2, 3, []);
@@ -132,7 +132,7 @@ public static partial class SlangShaders
         string timeline = TimelineClock(placed, shading: false);
         var entries = new (string Entry, string Stage, string Suffix)[indices.Count];
         for (int i = 0; i < indices.Count; i++)
-            entries[i] = ($"xanaduPass_{i}", "compute", DrawWrap.PassEntry($"xanaduPass_{i}", build, build.Passes[indices[i]], timeline));
+            entries[i] = ($"xanaduPass_{i}", "compute", DrawWrap.PassEntry($"xanaduPass_{i}", build, build.Passes[indices[i]], timeline, AutoLaps.Begin(name, build.Passes[indices[i]].Name, placed)));
 
         CompiledShader[] initial = CompileWrappedBatch(shared, entries, 0, 2, []);
         int images = build.Images.Count, buffers = build.Buffers.Count;
@@ -221,6 +221,7 @@ public static partial class SlangShaders
                     ItemInput i = tracedInput(float2(xanaduTraceQuad.origin) + (float2(id.xy) + 0.5) * stretch,
                         xanaduTraceQuad.corner, xanaduTraceQuad.xAxis, xanaduTraceQuad.yAxis);
                     {{timeline}}
+                    {{AutoLaps.Begin(name, pass.Name, placed)}}
                     effect0::{{pass.Name}}({{passArgs[i]}});
                 }
                 """);
@@ -327,7 +328,7 @@ public static partial class SlangShaders
                     int p = plainVertexIdx[i];
                     BuildPass pass = build.Passes[p];
                     (int across, int down, _, _) = pass.Draw!.Value;
-                    entriesV[i] = ($"xanaduDrawVertex_{i}", "vertex", DrawWrap.VertexEntry($"xanaduDrawVertex_{i}", placedV, pass.Name, across, down, pass.OrderDepth, shadeInfo[p].Exits, timeline, pass.Parameters));
+                    entriesV[i] = ($"xanaduDrawVertex_{i}", "vertex", DrawWrap.VertexEntry($"xanaduDrawVertex_{i}", placedV, pass.Name, across, down, pass.OrderDepth, shadeInfo[p].Exits, timeline + AutoLaps.Begin(name, pass.Name + " corners", placedV), pass.Parameters));
                 }
                 CompiledShader[] compiledV = CompileWrappedBatch(sharedV, entriesV, 0, 1, []);
                 for (int i = 0; i < plainVertexIdx.Count; i++) vertices[plainVertexIdx[i]] = compiledV[i];
@@ -374,7 +375,7 @@ public static partial class SlangShaders
                     BuildPass pass = build.Passes[p];
                     (_, _, _, DrawOutput[] outputs) = pass.Draw!.Value;
                     var info = shadeInfo[p];
-                    entriesF[i] = ($"xanaduDrawFragment_{i}", "fragment", DrawWrap.FragmentEntry($"xanaduDrawFragment_{i}", $"XanaduDrawn_{i}", scanBody, info.Shade, info.Args, outputs, pass.DepthField, pass.Blend, pass.Opaque, pass.OrderDepth, pass.Mesh is not null, info.Exits, timeline));
+                    entriesF[i] = ($"xanaduDrawFragment_{i}", "fragment", DrawWrap.FragmentEntry($"xanaduDrawFragment_{i}", $"XanaduDrawn_{i}", scanBody, info.Shade, info.Args, outputs, pass.DepthField, pass.Blend, pass.Opaque, pass.OrderDepth, pass.Mesh is not null, info.Exits, timeline + AutoLaps.Begin(name, info.Shade, scanBody)));
                 }
                 CompiledShader[] compiledF = CompileWrappedBatch(sharedF, entriesF, 2, 3, []);
                 for (int i = 0; i < shadedFragIdx.Count; i++) fragments[shadedFragIdx[i]] = compiledF[i];

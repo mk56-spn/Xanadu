@@ -19,6 +19,7 @@ public enum SlangRule
     SplitToMeshes,
     MeasureOnce,
     EarlyReturn,
+    EnumCasesPacked,
 }
 
 /// <summary>One replacement (0-based): within a line when <see cref="EndLine"/> is -1, or across lines <see cref="Line"/>..<see cref="EndLine"/>.</summary>
@@ -101,6 +102,8 @@ public static partial class SlangFixes
                 return [new SlangFix($"split into {split.MeshCount} meshes", [split.Edit])];
             case SlangRule.EarlyReturn when SlangEarlyReturn.Fix(lines, line, column) is { } early:
                 return [early];
+            case SlangRule.EnumCasesPacked when SlangEnumCases.Fix(lines, line, column) is { } cases:
+                return [cases];
             case SlangRule.MeasureOnce when problem.Subject is { } shape && SlangMeasureFix.For(lines, shape, line, column) is { } measure:
                 return [measure];
             default:

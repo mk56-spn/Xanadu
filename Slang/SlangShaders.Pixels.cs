@@ -134,6 +134,7 @@ public static partial class SlangShaders
                 ItemInput i = tracedInput(float2(xanaduTraceQuad.origin) + (float2(id.xy) + 0.5) * stretch,
                     xanaduTraceQuad.corner, xanaduTraceQuad.xAxis, xanaduTraceQuad.yAxis);
                 {{TimelineClock(source, shading: true)}}
+                {{AutoLaps.Begin(name, pass, source)}}
                 effect0::{{pass}}({{arguments}});
             }
             """;

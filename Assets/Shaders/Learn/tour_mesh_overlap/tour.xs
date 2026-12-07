@@ -26,16 +26,13 @@ float3 slot(uint k) => inGrid(k, uint2(4, 3), float2(330, 270));
 /// Shape k's turn and place, set by the draw every frame.
 Placement3 placed(uint k, float scale)
 {
-    Placement3 p;
-    p.offset = slot(k) * scale;
-    p.angles = k == 5 ? float3(0.1, time * 0.4, 0)
-             : k == 6 ? float3(0.3, sin(time * 0.5) * 0.6, 0)
-             : k == 7 ? float3(0.3, 0, 0)
-             : k == 8 ? float3(0.2, sin(time * 0.4) * 0.5, 0)
-             : k == 9 ? float3(0.2, time * 0.5, 0)
-             : float3(0.25, time * 0.4, 0);
-    p.scale = scale;
-    return p;
+    float3 angles = k == 5 ? float3(0.1, time * 0.4, 0)
+                  : k == 6 ? float3(0.3, sin(time * 0.5) * 0.6, 0)
+                  : k == 7 ? float3(0.3, 0, 0)
+                  : k == 8 ? float3(0.2, sin(time * 0.4) * 0.5, 0)
+                  : k == 9 ? float3(0.2, time * 0.5, 0)
+                  : float3(0.25, time * 0.4, 0);
+    return Placement3(slot(k) * scale, angles, scale);
 }
 
 /// Built once: these only turn.

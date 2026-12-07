@@ -43,6 +43,19 @@ public struct Ray
     /// The point `t` along it.
     public float3 at(float t) => origin + direction * t;
 
+    /// Distance `t` where this ray meets the plane through `point` with normal `normal`, or `-1` when parallel.
+    public float plane(float3 point, float3 normal)
+    {
+        float facing = dot(direction, normal);
+        return abs(facing) < 1e-6 ? -1.0 : dot(point - origin, normal) / facing;
+    }
+
+    /// Distance `t` where this ray meets the horizontal ground plane at `y` (y down), or `-1` when aimed away or parallel.
+    public float ground(float y = 0.0)
+    {
+        return direction.y > 1e-4 ? (y - origin.y) / direction.y : -1.0;
+    }
+
     /// Marched through `field` within `span`: stepped by the distance the field gives until it
     /// is within `close` of the surface (found), past the span's far end, or out of `steps`.
     public Hit marched<F : IField>(F field, Span span, int steps = 48, float close = 0.05)
@@ -270,6 +283,9 @@ public extension Eye
         d = rotate3(d, float3(0.0, yaw, 0.0));
         return Ray(position, d);
     }
+
+    /// The ray from the eye through pixel `pixel` of a box `size` big.
+    public Ray ray(float2 pixel, float2 size) => ray(pixel + 0.5 - size * 0.5);
 
     /// How far along the ray through `pixel` a point `ahead` units in front of the eye (a mesh draw's depth through
     /// `m.seen(…, eye)`) is.

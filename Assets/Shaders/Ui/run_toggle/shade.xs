@@ -15,7 +15,7 @@ float4 shade(ItemInput i, Canvas canvas)
     float h = min(canvas.size.x, canvas.size.y) * 0.5;
     float t = lerp(1 - running, running, ease.inOutCubic(saturate((time - changedAt) / MORPH)));
     // Halfway it gives a little, so the change reads as one shape turning into the other.
-    float2 p = (i.uv - 0.5) * canvas.size / (1 - 0.12 * sin(t * 3.14159));
+    float2 p = (i.uv - 0.5) * canvas.size / (1 - 0.12 * sin(t * PI));
 
     // Play: pointing right, its centroid in the middle.
     float play = Triangle(h * 0.62).local(float2(p.y, -p.x));

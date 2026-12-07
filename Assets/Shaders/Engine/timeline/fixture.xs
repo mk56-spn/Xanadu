@@ -97,7 +97,7 @@ fixture forty
     {
         uint b = i / SAMPLES;
         float t = float(i % SAMPLES) / (SAMPLES - 1);
-        float speed = b == 0 ? sin(t * 3.14159) : b == 1 ? t : b == 2 ? 0.6 + 0.4 * sin(t * 18.85) : cos(t * 6.28318);
+        float speed = b == 0 ? sin(t * PI) : b == 1 ? t : b == 2 ? 0.6 + 0.4 * sin(t * 18.85) : cos(t * TAU);
         curves[i] = speed;
     }
 

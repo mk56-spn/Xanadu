@@ -23,7 +23,7 @@ float sampleAt(int lane, int age)
 system draw each pixel here in shown
 {
     float2 size = max(here.size, float2(1));
-    float2 uv = (here.centred / size) + 0.5;
+    float2 uv = here.uv;
     int lanes = clamp(int(round(laneCount)), 0, 8);
     if (lanes <= 0)
     {
@@ -57,8 +57,7 @@ system draw each pixel here in shown
     float py = ly * laneH;
     float yAt = lerp(y0, y1, t);
     float dx = max(size.x / float(HISTORY - 1), 1.0);
-    float slope = abs(y1 - y0) / dx;
-    float dist = abs(py - yAt) / sqrt(1.0 + slope * slope);
+    float slope = (y1 - y0) / dx;
 
     float3 accent = colours[lane].rgb;
     if (py > yAt && py < laneH * 0.94)
@@ -78,7 +77,7 @@ system draw each pixel here in shown
         col = lerp(col, float3(0.62, 0.66, 0.74), saturate(0.5 - edge));
     }
 
-    col = lerp(col, accent, smoothstep(1.8, 0.4, dist));
+    col = lerp(col, accent, curveCoverage(py - yAt, slope, 1.1));
 
     here.value = float4(col, 1);
 }

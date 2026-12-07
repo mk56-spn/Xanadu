@@ -21,6 +21,8 @@ import ui.screen;
 import ui.rect;
 import ui.layout;
 import ui.placing;
+import ui.spatial;
+import ui.walk;
 
 const uint MostNodes = 1 << 20;
 const uint MostTowers = 32768;
@@ -185,18 +187,6 @@ float2 leafSize(Shows v)
 /// What row `i` of tower `t` is called on.
 uint keyOf(uint t, uint i) => t * 4096 + i;
 
-/// A container: fitting its content both ways, its children laid `main` along it and `cross` across.
-Container stacking(uint flags, uint main, uint cross, float padding, float spacing)
-{
-    Container c = (Container)0;
-    c.flags = IsContainer | AutoWidth | AutoHeight | flags;
-    c.main = main;
-    c.cross = cross;
-    c.padding = padding;
-    c.spacing = spacing;
-    return c;
-}
-
 /// Row `key`'s container, of `kind`: its alignments, padding and gaps rolled.
 Container boxOf(uint key, Kind kind)
 {
@@ -205,11 +195,8 @@ Container boxOf(uint key, Kind kind)
     uint main = rolled(key, 11, 3), cross = rolled(key, 12, 4);
     float pad = Paddings[rolled(key, 13, 4)], gap = Gaps[rolled(key, 14, 4)];
     if (kind != Kind.GridBox)
-        return stacking(kind == Kind.RowBox ? Horizontal : 0, main, cross, pad, gap);
-    Container c = stacking(Grids, AlignStart, min(cross, AlignEnd), pad, gap);
-    c.columns = 2 + rolled(key, 15, 3);
-    c.rowSpacing = gap;
-    return c;
+        return Container.stack(kind == Kind.RowBox ? Horizontal : 0, main, cross, pad, gap);
+    return Container.grid(2 + rolled(key, 15, 3), min(cross, AlignEnd), pad, gap, gap);
 }
 
 /// What row `key` is when a leaf: a caption about a third of the time, else one of the controls.
@@ -300,7 +287,7 @@ system grow after raiseTowers each n < MostNodes in groups of 256
     if (n == 0)
     {
         v = { Kind.Root, 0, 0, 0 };
-        c = stacking(Horizontal, AlignStart, AlignEnd, 0, TowerGap);
+        c = Container.stack(Horizontal, AlignStart, AlignEnd, 0, TowerGap);
         kids = uint2(0, towers);
         shows[0] = v;
         containers[0] = c;
@@ -314,20 +301,7 @@ system grow after raiseTowers each n < MostNodes in groups of 256
     }
     float2 own = kids.y == 0 ? leafSize(v) : float2(0);
     restBoxes[n] = { -own * 0.5, own * 0.5 };
-    positions[n] = float2(0);
-    turns[n] = 0;
-    groupPoses[n] = { float4(1, 0, 0, 1), float4(0) };
-    tweenPoses[n] = { float4(0, 0, 1, 1), float4(0, 1, 0, 0) };
-    opacities[n] = 1;
-    clips[n] = 0;
-    takesInput[n] = 0;
-    hidden[n] = 0;
-    owners[n] = 0;
-    flexes[n] = (Flex)0;
-    anchors[n] = (Anchor)0;
-    dropdownLists[n] = float2(0);
-    scrolls[n] = (Scroll)0;
-    ignoresLayout[n] = 0;
+    clearRow(wallRows(), n);
     if (kids.y > 0)
     {
         InterlockedAdd(levelCount[v.depth], 1);

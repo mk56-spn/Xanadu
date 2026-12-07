@@ -176,6 +176,20 @@ is the one thing handed to the OS, through the host's native dialog
   window size in a scene and do not do per-control scale math; the host scales
   the whole surface. Relative layout (containers, anchors) is for different
   content, not for different resolutions yet.
+- **A node's space has its origin at its centre, y down, not its top-left.** A free
+  child (`Free`, `IgnoreLayout`), its `Position` and a `Shape`'s points all measure
+  from the parent's centre: the top-left corner is `-size / 2`.
+
+### Graphs
+
+Any chart you hand me (timings, sizes, counts, before/after) comes from the grapher, never matplotlib, a
+hand-made SVG or an HTML page: write a JSON spec to scratch and run
+`dotnet run --project Tools/Graph -- <spec.json> --shot=<png>`, then show the PNG. Format and which kind to
+pick: `Tools/Graph/README.md`. If it can't draw what you need, ask before working around it.
+
+What a shader costs comes from the bench, in GPU cycles, never from frame times or a stopwatch: write a sweep spec
+and run `dotnet run --project Tools/Bench -- <spec.json> --out=<scratch folder>`; it writes the grapher's spec
+next to the numbers. Format: `Tools/Bench/README.md`.
 
 ### Debug views
 
@@ -241,9 +255,7 @@ A system that paints its own canvas from a panel's rectangle must check
 
 ## Verification
 
-Verify visually — never just guess. Everything runs on the MoonWorks host, a
-plain `dotnet run`; there is no engine to install. After a fresh clone, run
-`External/fetch-moonlibs.sh` once (the native libraries).
+Prefer deferring test to the end of phase before a commit, as to not spend wasted time circling the drain 
 
 - **Build:** `dotnet build` on each project touched.
 - **Tests:** `dotnet test Tests/Xanadu.Tests.csproj`, `dotnet test UI/Tests` and
@@ -297,10 +309,6 @@ Screenshots and scratch files go **outside the repo**: your session's
 scratchpad, or a temp folder. Never in the project folder, not even in
 git-ignored ones.
 
-### When things break
-
-- If screenshot perms are broken, ask me about them. **Don't guess.**
-- When in doubt, ask me.
 
 ## Memory
 

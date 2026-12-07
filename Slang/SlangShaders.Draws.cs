@@ -258,6 +258,7 @@ public static partial class SlangShaders
                 copy = xanaduDrawQuad.firstCopy + instance + index / {{across * down * 6}};
                 index %= {{across * down * 6}};
                 {{TimelineClock(source, shading: false)}}
+                {{AutoLaps.Begin(name, deform + " corners", source)}}
                 uint cell = index / 6, k = index % 6;
                 float2 corner = float2((0x1A >> k) & 1, (0x34 >> k) & 1);
                 float2 uv = (float2(cell % {{across}}, cell / {{across}}) + corner) / float2({{across}}, {{down}});
@@ -360,6 +361,7 @@ public static partial class SlangShaders
                 i.normal = drawn.normal;
                 shading = i;
                 {{TimelineClock(source, shading: true)}}
+                {{AutoLaps.Begin(name, shade, source)}}
                 {{bodyTail}}
             }
             """;

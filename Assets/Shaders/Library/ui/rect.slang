@@ -16,6 +16,12 @@ public struct Rect
 
     public bool holds(float2 p) => all(p >= topLeft) && all(p < bottomRight);
 
+    /// Whether this box overlaps `other`.
+    public bool touches(Rect other) => all(topLeft < other.bottomRight) && all(bottomRight > other.topLeft);
+
+    /// The box where this and `other` overlap (empty when `topLeft >= bottomRight`).
+    public Rect intersect(Rect other) => Rect(max(topLeft, other.topLeft), min(bottomRight, other.bottomRight));
+
     /// Where `p` is across it: (0, 0) its top left, (1, 1) its bottom right, past those outside it.
     public float2 fraction(float2 p) => (p - topLeft) / max(size, float2(1e-6));
 

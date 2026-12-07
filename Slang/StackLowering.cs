@@ -20,7 +20,7 @@ internal static class StackLowering
         source = ColourUniforms.Lower(XsFixtures.Lower(source));
         if (overlay)
             return XsStack.Lower(source, out planned, out _, access);
-        source = TextLiterals.Lower(name, HostLiterals.Lower(name, FrameRanges.Lower(DebugNodes.Lower(source)), out lists));
+        source = TextLiterals.Lower(name, HostLiterals.Lower(name, FrameRanges.Lower(AutoLaps.Lower(DebugNodes.Lower(source))), out lists));
         source = WatchNodes.Lower(ShapeSites.Lower(ProbeNodes.Lower(DeformGrid.Lower(source))));
         return XsStack.Lower(source, out planned, out groups, access);
     }

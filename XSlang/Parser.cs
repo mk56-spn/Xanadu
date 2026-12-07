@@ -317,7 +317,7 @@ public static class Parser
     /// <summary>
     /// Plain Slang: up to a <c>;</c> at depth 0, or a block (and a <c>;</c> right after it). An initialiser in braces
     /// (<c>= { … };</c>) is a block followed by its <c>;</c>. Its name is the word before its first <c>(</c> (a function)
-    /// or after <c>struct</c>.
+    /// or after <c>struct</c>, <c>extension</c>, <c>enum</c> or <c>interface</c>.
     /// </summary>
     private static SlangItem Slang(Cursor cursor)
     {
@@ -338,7 +338,7 @@ public static class Parser
             if (depth == 0 && token.Is("(") && name is null && cursor.At > from && cursor.Peek(-1).IsWord
                 && !Enumerable.Range(from, cursor.At - from).Any(k => cursor.Tokens[k].Is("=")))
                 name = cursor.Peek(-1).Text;
-            if (depth == 0 && (token.Is("struct") || token.Is("extension")) && cursor.Peek(1).IsWord)
+            if (depth == 0 && (token.Is("struct") || token.Is("extension") || token.Is("enum") || token.Is("interface")) && cursor.Peek(1).IsWord)
                 name ??= cursor.Peek(1).Text;
             cursor.Take();
             if (depth == 0 && token.Is(";"))

@@ -12,8 +12,6 @@
 //
 // The leaves all stand in front of a box, so a blended draw tests the boxes' depth and writes none.
 
-const uint Each = 32;                   // rows a mesh workgroup
-
 // Each draw's workgroups, counted on the GPU: a draw launches a copy a page (its first row is the count).
 list uint boxPages[1];
 list uint captionPages[1];
@@ -25,47 +23,27 @@ list uint togglePages[1];
 /// One thread: how many visible workgroups each material's draw takes.
 system pageLooks after placeTowers once
 {
-    boxPages[0] = min(visPageCount[uint(Look.Boxes)], MostPages);
-    captionPages[0] = min(visPageCount[uint(Look.Captions)], MostPages);
-    buttonPages[0] = min(visPageCount[uint(Look.Buttons)], MostPages);
-    swatchPages[0] = min(visPageCount[uint(Look.Swatches)], MostPages);
-    meterPages[0] = min(visPageCount[uint(Look.Meters)], MostPages);
-    togglePages[0] = min(visPageCount[uint(Look.Toggles)], MostPages);
+    QuadPages qp = wallPages();
+    boxPages[0] = qp.pageCount(uint(Look.Boxes));
+    captionPages[0] = qp.pageCount(uint(Look.Captions));
+    buttonPages[0] = qp.pageCount(uint(Look.Buttons));
+    swatchPages[0] = qp.pageCount(uint(Look.Swatches));
+    meterPages[0] = qp.pageCount(uint(Look.Meters));
+    togglePages[0] = qp.pageCount(uint(Look.Toggles));
 }
 
 /// The row a material's draw shows as its `nth` in this workgroup.
-uint rowOf(Look look, uint nth)
-{
-    uint m = uint(look);
-    uint start = visPages[m * MostPages + copy].x;
-    return lookRows[m * MostNodes + start + nth];
-}
+uint rowOf(Look look, uint nth) => wallPages().rowOf(uint(look), copy, nth);
 
 /// This workgroup's corners and triangles: four and two a row.
-uint2 countsOf(Look look)
-{
-    uint k = visPages[uint(look) * MostPages + copy].y;
-    return uint2(4 * k, 2 * k);
-}
+uint2 countsOf(Look look) => wallPages().quadCounts(uint(look), copy);
 
 /// A row's quad on the wall.
 MeshPart quadOf(MeshPart m, Look look)
 {
-    uint t = m.thread;
-    uint n = rowOf(look, t / 4);
-    float2 uv = float2(t & 1, (t >> 1) & 1);
-    Rectangle box = laidBoxes[n];
+    uint n = rowOf(look, m.thread / 4);
     Shows v = shows[n];
-    Placed s = placed[v.tower];
-    float2 world2 = worlds[n].world().place.apply(lerp(box.min, box.max, uv));
-    float2 local = (world2 - s.topLeft.xy) * s.origin.w;
-    float3 pos3 = s.origin.xyz + s.right.xyz * local.x + s.down.xyz * local.y + s.out.xyz * (float(v.depth) * max(rise, 0.25));
-    m.seen(pos3, s.out.xyz, eyeOn(boxSize));
-    m.corner.uv = uv;
-    m.corner.local = (uv - 0.5) * box.size();
-    uint first = (t / 2) * 4;
-    m.triangle = (t & 1) == 0 ? uint3(first, first + 1, first + 2) : uint3(first + 1, first + 3, first + 2);
-    return m;
+    return placed[v.tower].rowQuad(m, wallRows(), n, depthOut(v.depth), eyeOn(boxSize));
 }
 
 /// What a shade needs of the row it draws: which, what it shows, its size, where it is from its middle, the pixel's
@@ -82,11 +60,11 @@ struct Drawn
 Drawn drawnOf(Look look, ItemInput i)
 {
     Drawn d;
-    d.row = rowOf(look, drawnTriangle / 2);
+    d.row = wallPages().drawnRow(uint(look), copy, drawnTriangle);
     d.v = shows[d.row];
     d.size = laidBoxes[d.row].size();
     d.p = i.local;
-    d.aa = max(length(fwidth(i.local)), 1e-3);
+    d.aa = quadAa(i.local);
     return d;
 }
 
@@ -105,19 +83,8 @@ system boxQuads after touch launch row page in boxPages each meshlet m (128 corn
     }
 }
 
-/// Row n's quad where the ray through pixel `at` meets it: from the quad's middle, and the world point.
-float2 localAt(uint n, float2 at, float2 size, Eye eye, out float3 world)
-{
-    Aim a = { eye.position, lookingThrough(at, size, eye), at };
-    float t;
-    float2 p = crossing(a, n, t);
-    world = a.from + a.way * t;
-    Rectangle box = laidBoxes[n];
-    return worlds[n].world().place.undo(p) - (box.min + box.max) * 0.5;
-}
-
 /// The boxes' colour and world point, a thread a pixel: rebuilt from the row the draw left there, along the pixel's ray
-/// (crossing, hit.xs), the softness from its neighbours' rays, since compute has no fwidth.
+/// (ui.spatial's rowAaAt), the softness from its neighbours' rays, since compute has no fwidth.
 system boxShade after boxQuads each pixel px in wallColour
 {
     float r = wallRow[px.at];
@@ -127,7 +94,7 @@ system boxShade after boxQuads each pixel px in wallColour
     float2 size = px.canvas.size;
     Eye eye = eyeOn(size);
     float2 at = float2(px.at);
-    float3 world, unused;
+    float3 world = float3(0);
     Drawn d;
     // The draw keeps whole quads (a discard would make every fragment dearer); a rounded corner cut away shows the
     // parent, met again in its own plane.
@@ -136,10 +103,7 @@ system boxShade after boxQuads each pixel px in wallColour
         d.row = n;
         d.v = shows[n];
         d.size = laidBoxes[n].size();
-        d.p = localAt(n, at, size, eye, world);
-        float2 dx = localAt(n, at + float2(1, 0), size, eye, unused) - d.p;
-        float2 dy = localAt(n, at + float2(0, 1), size, eye, unused) - d.p;
-        d.aa = max(length(abs(dx) + abs(dy)), 1e-3);
+        d.aa = placed[d.v.tower].rowAaAt(wallRows(), n, depthOut(d.v.depth), at, size, eye, d.p, world);
         if (d.v.kind == Kind.Root || Box(d.size, 5).measured(d.p).filled(d.aa) > 0.02)
             break;
         n = parentOf[n];

@@ -78,8 +78,9 @@ internal sealed class ResolveMembers : QuerySystem<Lexeme>
             Entities candidates = named[name];
             if (candidates.Count == 0)
                 continue;
-            Entity meant = TypeOf(Receiver(word)) is { } type
-                ? Member(Struct(named[type]), name)
+            Entity receiver = Receiver(word);
+            Entity meant = Body(receiver) is { IsNull: false } body ? Member(body, name)
+                : TypeOf(receiver) is { } type ? Member(Struct(named[type]), name)
                 : candidates.FirstOrDefault(candidate => candidate.Parent.Tags.Has<Scope.Struct>());
             if (!meant.IsNull)
                 word.AddComponent(new Means(meant));
@@ -101,6 +102,10 @@ internal sealed class ResolveMembers : QuerySystem<Lexeme>
 
         return !before.IsNull && before.HasComponent<Means>() ? before : default;
     }
+
+    /// <summary>The body of the type a receiver names itself (<c>Kind</c> in <c>Kind.Meter</c>); null when it names a value.</summary>
+    private static Entity Body(Entity receiver) => receiver.IsNull ? default
+        : receiver.GetComponent<Means>().Target.ChildEntities.FirstOrDefault(child => child.Tags.Has<Scope.Struct>());
 
     /// <summary>The type of what a receiver names, as written; null when it isn't known.</summary>
     private static string? TypeOf(Entity receiver)

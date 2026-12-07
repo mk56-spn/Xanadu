@@ -92,6 +92,10 @@ it directly.
 - A fixed `Size` on an auto-sized node cancels the auto sizing; `Width` leaves the
   height automatic.
 - `Panel` brings the panel fill, padding and spacing.
+- A node's space is centred: its origin is the middle of its box, y down. A free
+  child, its `Position` and `.Shape` points measure from the parent's centre, so
+  the top-left corner is `-size / 2` (the grapher's `LineMarks.Place` maps data
+  this way).
 - Layers, sizes and type: `UiLayers.*`, `UiMetrics.*`, `UiType.*`. Author
   against the 1920×1080 `UiStage`; the host scales it, so a screen never reads
   the window size.

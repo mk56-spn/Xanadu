@@ -95,7 +95,6 @@ system draw after measure each pixel s in shown
 {
     Canvas canvas = s.canvas;
     uint4 info = heldInfo;
-    float2 uv = (canvas.centred / max(canvas.size, float2(1))) + 0.5;
     float3 bg = float3(0.08, 0.09, 0.11);
     if (info.x == 0 || info.y == 0)
     {
@@ -139,8 +138,7 @@ system draw after measure each pixel s in shown
     }
 
     // Checkerboard behind transparency.
-    uint2 cell = uint2(floor(s.screenPixel / 8.0));
-    float3 checker = ((cell.x + cell.y) & 1) == 0 ? float3(0.14, 0.15, 0.18) : float3(0.10, 0.11, 0.13);
+    float3 checker = lerp(float3(0.14, 0.15, 0.18), float3(0.10, 0.11, 0.13), Checker(8.0).filled(s.screenPixel));
     float3 finalRgb = lerp(checker, rgb, alpha);
     s.value = float4(finalRgb, 1);
 }

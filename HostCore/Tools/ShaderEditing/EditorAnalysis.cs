@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using System.Threading.Tasks;
 using Xanadu.Slang;
+using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Editing;
 
 namespace Xanadu.Host.Tools.ShaderEditing;
@@ -15,11 +16,11 @@ internal sealed class EditorAnalysis
 {
     private sealed record Reading(
         List<Faded> Faded, SlangDeclared Declared, List<LoopIndex> Loops, Dictionary<string, Vector4> Colours, WordRoles Roles,
-        XSlang.Names? Names = null, (TextBuffer Buffer, int Version)? Of = null);
+        List<TextBand> Bands, XSlang.Names? Names = null, (TextBuffer Buffer, int Version)? Of = null);
 
     private Reading _reading = Nothing;
 
-    private static Reading Nothing => new([], SlangDeclared.None, [], [], WordRoles.None);
+    private static Reading Nothing => new([], SlangDeclared.None, [], [], WordRoles.None, []);
     private Task<Reading>? _next;
     private (TextBuffer Buffer, int Version)? _asked;
     private int _landed;
@@ -34,6 +35,9 @@ internal sealed class EditorAnalysis
 
     /// <summary>For XSlang: what each word is, from the analysis (Docs/xslang/analysis.md).</summary>
     public WordRoles Roles => _reading.Roles;
+
+    /// <summary>Faint boxes behind systems, fragment functions and <c>each fragment</c> blocks.</summary>
+    public List<TextBand> Bands => _reading.Bands;
 
     /// <summary>The analysis of the text as it is now (the shown text first, then the stack's others); null while a newer reading is due.</summary>
     public XSlang.Names? NamesFor(TextBuffer buffer) => Landed >= 0 && _reading.Of == (buffer, buffer.Version) ? _reading.Names : null;
@@ -66,9 +70,10 @@ internal sealed class EditorAnalysis
         _next = Task.Run(() =>
         {
             // One analysis of the text with the stack's others answers the fading, the globals and the roles.
-            var names = XSlang.Names.Of([string.Join('\n', lines), .. others]);
+            string joined = string.Join('\n', lines);
+            var names = XSlang.Names.Of([joined, .. others]);
             return new Reading(SlangUnused.Find(names), SlangDeclared.Find(names), SlangLoops.Find(lines), SlangColours.Declared(lines),
-                xslang ? WordRoles.Of(names) : WordRoles.None, names, of);
+                xslang ? WordRoles.Of(names) : WordRoles.None, xslang ? EditorBands.Find(joined, others) : [], names, of);
         });
     }
 

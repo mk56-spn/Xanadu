@@ -263,6 +263,6 @@ float4 resolve(ItemInput i)
     float light = (0.9 + 0.15 * key) * vig;
     float3 rgb = c.rgb * light;
     // Subtle micro-dither to prevent 8-bit banding.
-    rgb += (random(i.pixel) - 0.5) * (1.0 / 255.0);
+    rgb += filter.dither8(i.pixel);
     return float4(saturate(rgb), 1);
 }

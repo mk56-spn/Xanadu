@@ -7,6 +7,5 @@ import xanadu;
 
 float4 shade(ItemInput i)
 {
-    float4 tinted = i.colour * tint_colour;
-    return float4(lerp(tinted.rgb, tint_flash.rgb, saturate(tint_flash.a)), tinted.a);
+    return (i.colour * tint_colour).tinted(tint_flash, saturate(tint_flash.a));
 }

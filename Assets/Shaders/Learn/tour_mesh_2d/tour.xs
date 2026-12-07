@@ -30,13 +30,10 @@ Spline wall() { return Spline().added(float2(-140, 30)).added(float2(-60, -40)).
 /// Shape k's turn and place, set by the draw every frame.
 Placement3 placed(uint k, float scale)
 {
-    Placement3 p;
-    p.offset = slot(k) * scale;
-    p.angles = k == 3 ? float3(0.25, time * 0.5, 0)
-             : k == 4 ? float3(0.6, time * 0.4, 0)
-             : float3(0.6, sin(time * 0.6) * 0.5, 0);
-    p.scale = scale;
-    return p;
+    float3 angles = k == 3 ? float3(0.25, time * 0.5, 0)
+                  : k == 4 ? float3(0.6, time * 0.4, 0)
+                  : float3(0.6, sin(time * 0.6) * 0.5, 0);
+    return Placement3(slot(k) * scale, angles, scale);
 }
 
 /// Built once: these only turn.

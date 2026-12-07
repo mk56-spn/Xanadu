@@ -23,9 +23,7 @@ float4 shade(ItemInput i)
     c.paint(Circle(radius * 0.5), colours.white.withAlpha(lerp(0.6, 0.95, lit) * shown));
 
     // The ring closing onto it before its head, 3 pixels wide.
-    float left = orb_state.z;
-    if (left >= 0 && left <= 1)
-        c.paint(Circle(radius * (1.2 + 3 * left)).stroked(3), orb_tint.withAlpha(shown * (1 - left)));
+    c.paint(looks.approachRing(i.canvas.centred, orb_state.z, radius * 1.2, radius * 3.0), orb_tint.withAlpha(shown));
 
     // The item's colour carries its self modulate and fades.
     return c * i.colour;

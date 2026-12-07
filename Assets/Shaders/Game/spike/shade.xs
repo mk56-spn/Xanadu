@@ -10,18 +10,14 @@ import xanadu;
 // Its hue; the hairline is it washed towards white.
 [Default(0.85, 0.38, 0.34, 1)] uniform colour spike_hue;
 
-colour washed(float k) { return colour(lerp(spike_hue.rgb, float3(1), k)); }
-
 float4 shade(ItemInput i)
 {
     float2 size = spike_half * 2 * unit;
-    let tri = Spike(size.x, size.y);
+    let tri = Spike(size.x, size.y).measured();
 
     colour c = colours.transparent;
-    c.paint(Radial(size * 0.75), washed(0).withAlpha(0.15), washed(0).withAlpha(0));
-    c.paint(tri.measured(), washed(0).withAlpha(0.3));
-    c.paint(tri.stroked(i.pixels(5, 2)), washed(0).withAlpha(0.3));
-    c.paint(tri.stroked(i.pixels(1.6, 1)), washed(0.85).withAlpha(0.85));
+    c.paint(Radial(size * 0.75), spike_hue.withAlpha(0.15), spike_hue.withAlpha(0));
+    c.paintNeon(tri, spike_hue, 0.3, i.pixels(5, 2), 0.3, i.pixels(1.6, 1));
 
     // The item's colour carries its self modulate and fades.
     return c * i.colour;

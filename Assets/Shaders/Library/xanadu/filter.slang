@@ -16,6 +16,7 @@
 module filter;
 import xanadu.math;
 import xanadu.stage;
+import xanadu.store;
 import xanadu.colour;
 
 /// Something to read colours from: the screen so far, the item's texture or any texture.
@@ -398,6 +399,29 @@ public namespace filter
         float d = length(local) - r;
         float w = max(fwidth(d), 1e-4) * 0.75;
         return 1.0 - smoothstep(-w, w, d);
+    }
+
+    /// 8-bit micro-dither offset in `[-0.5/255, +0.5/255]` for `pixel`, breaking smooth gradient banding.
+    public float dither8(float2 pixel) => (random(pixel) - 0.5) / 255.0;
+
+    /// Jorge Jimenez's 13-tap box-tent downsample filter (Call of Duty: Advanced Warfare) from `src` (`srcSize`) to
+    /// destination pixel `at` (`dstSize`). Suppresses fireflies and sub-pixel shimmer on bright edges.
+    public float4 jimenez(Image<float4> src, uint2 at, uint2 srcSize, uint2 dstSize)
+    {
+        float2 c = (float2(at) + 0.5) * float2(srcSize) / float2(dstSize) - 0.5;
+        int2 maxP = int2(srcSize) - 1;
+        int2 p0 = clamp(int2(round(c)), int2(0), maxP);
+        int2 pL = clamp(p0 + int2(-1, 0), int2(0), maxP), pR = clamp(p0 + int2(1, 0), int2(0), maxP);
+        int2 pU = clamp(p0 + int2(0, -1), int2(0), maxP), pD = clamp(p0 + int2(0, 1), int2(0), maxP);
+        int2 pLL = clamp(p0 + int2(-2, 0), int2(0), maxP), pRR = clamp(p0 + int2(2, 0), int2(0), maxP);
+        int2 pUU = clamp(p0 + int2(0, -2), int2(0), maxP), pDD = clamp(p0 + int2(0, 2), int2(0), maxP);
+        float4 a = src[uint2(pLL.x, pUU.y)], b = src[uint2(p0.x, pUU.y)], d = src[uint2(pRR.x, pUU.y)];
+        float4 e = src[uint2(pL.x, pU.y)], f = src[uint2(pR.x, pU.y)];
+        float4 g = src[uint2(pLL.x, p0.y)], h = src[uint2(p0.x, p0.y)], i = src[uint2(pRR.x, p0.y)];
+        float4 j = src[uint2(pL.x, pD.y)], k = src[uint2(pR.x, pD.y)];
+        float4 l = src[uint2(pLL.x, pDD.y)], m = src[uint2(p0.x, pDD.y)], n = src[uint2(pRR.x, pDD.y)];
+        return (e + f + j + k) * 0.125
+             + (a + b + g + h + b + d + h + i + g + h + l + m + h + i + m + n) * 0.03125;
     }
 
     /// Pen hatching: how much ink lines lay at `pixel` for an `ink` of 0 (blank) to 1 (dark): one
