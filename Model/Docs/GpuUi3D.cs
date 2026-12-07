@@ -26,7 +26,7 @@ internal static class GpuUi3D
                 "while a 2D HUD strip on frame shows the controls.",
                 Folder + "2_walking_around"),
             new DocStep(
-                "A layout tree on the plane. Run prepRows and layOutRows on a nested 3-level tree, then turn every row " +
+                "A layout tree on the plane. Lay out a nested 3-level LayoutRows tree, then turn every row " +
                 "into a 3D quad with plane.rowQuad() at a depth offset per nesting level. Testing wallDepth keeps front " +
                 "controls cleanly ahead of containers—walk sideways or raise rise in VALUES to see the parallax.",
                 Folder + "3_a_tree_on_the_plane"),
@@ -41,7 +41,7 @@ internal static class GpuUi3D
                 "the 3D ray crossing into 0..1 to tune Hue and Glow, click presses, or flip toggles.",
                 Folder + "5_pressing_in_3d"),
             new DocStep(
-                "Tilted and flat panels. One LayoutRows buffer can hold multiple independent panels. Each top root feeds " +
+                "Tilted and flat panels. One LayoutRows block can hold several independent panels. Each top root feeds " +
                 "its own UiPlane: an upright wall kiosk, a desk tilted toward you with negative tip in UiPlane.tilted(), " +
                 "and a floor pad using UiPlane.flat(). Aim and interact across all three.",
                 Folder + "6_tilted_and_flat_panels"),

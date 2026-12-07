@@ -32,33 +32,9 @@ resource Grab grab;
 outbox PointerHold hold;
 [Screen(1920, 1080)] inbox Screen view;
 
-[Cached] list uint childOrder[Nodes];
-[Cached] list LevelParent levelParents[Panels * 5];
-[Cached] list uint levelStarts[ParentLevels + 2];
+block LayoutRows tree[Nodes, ParentLevels];
 [Cached] list uint lookRows[Looks * Nodes];
 [Cached] list uint2 panelLooks[Panels * Looks];
-
-list Position positions[Nodes];
-list Rectangle boxes[Nodes];
-list Turn turns[Nodes];
-list GroupPose groupPoses[Nodes];
-list TweenPose tweenPoses[Nodes];
-list Opacity opacities[Nodes];
-list Clips clips[Nodes];
-list TakesInput takesInput[Nodes];
-list Hidden hidden[Nodes];
-list Owner owners[Nodes];
-list Container containers[Nodes];
-list Flex flexes[Nodes];
-list Anchor anchors[Nodes];
-list DropdownList dropdownLists[Nodes];
-list Scroll scrolls[Nodes];
-list IgnoresLayout ignoresLayout[Nodes];
-list Asked asked[Nodes];
-list uint rowFlags[Nodes];
-list LaidBox laidBoxes[Nodes];
-list LaidPosition laidPositions[Nodes];
-list LaidWorld worlds[Nodes];
 
 list UiPlane placed[Panels];
 list uint visPageCount[Looks];
@@ -79,36 +55,6 @@ image float4 wallColour;
 [Depth] image float wallDepth;
 image float4 shown;
 
-LayoutRows treeRows()
-{
-    LayoutRows r;
-    r.positions = positions;
-    r.boxes = boxes;
-    r.turns = turns;
-    r.groupPoses = groupPoses;
-    r.tweenPoses = tweenPoses;
-    r.opacities = opacities;
-    r.clips = clips;
-    r.takesInput = takesInput;
-    r.hidden = hidden;
-    r.owners = owners;
-    r.containers = containers;
-    r.flexes = flexes;
-    r.anchors = anchors;
-    r.dropdownLists = dropdownLists;
-    r.scrolls = scrolls;
-    r.ignoresLayout = ignoresLayout;
-    r.childOrder = childOrder;
-    r.levelParents = levelParents;
-    r.levelStarts = levelStarts;
-    r.asked = asked;
-    r.rowFlags = rowFlags;
-    r.laidBoxes = laidBoxes;
-    r.laidPositions = laidPositions;
-    r.worlds = worlds;
-    return r;
-}
-
 QuadPages wallPages()
 {
     QuadPages q;
@@ -120,25 +66,6 @@ QuadPages wallPages()
     return q;
 }
 
-Container fixedStack(uint flags, uint main, uint cross, float padding, float spacing)
-{
-    Container c = (Container)0;
-    c.flags = IsContainer | flags;
-    c.main = main;
-    c.cross = cross;
-    c.padding = padding;
-    c.spacing = spacing;
-    return c;
-}
-
-LevelParent makeParent(uint row, uint orderStart, uint count, Container c)
-{
-    LevelParent lp;
-    lp.range = uint4(row, 0, orderStart, count);
-    lp.container = packContainer(c);
-    return lp;
-}
-
 uint panelOf(uint r) => r / RowsPerPanel;
 uint localOf(uint r) => r % RowsPerPanel;
 uint kindOf(uint r) { uint l = localOf(r); return l >= 5 && l <= 7 ? KindButton : l >= 8 ? KindMeter : 0; }
@@ -148,32 +75,11 @@ uint pickedRow() => Pick(picked).row();
 
 Eye eyeOn(float2 box) => walker.eye(box, 1.1);
 
-system buildTopology once
+system buildLooks once
 {
-    Container cRoot = fixedStack(0, AlignStart, AlignStretch, 14, 10);
-    Container cBody = fixedStack(Horizontal, AlignStart, AlignStretch, 0, 10);
-    Container cCol = fixedStack(0, AlignStart, AlignStretch, 8, 8);
-
     for (uint p = 0; p < Panels; p++)
     {
         uint b = p * RowsPerPanel;
-        childOrder[b + 0] = b + 1;
-        childOrder[b + 1] = b + 2;
-        childOrder[b + 2] = b + 3;
-        childOrder[b + 3] = b + 4;
-        childOrder[b + 4] = b + 5;
-        childOrder[b + 5] = b + 6;
-        childOrder[b + 6] = b + 7;
-        childOrder[b + 7] = b + 8;
-        childOrder[b + 8] = b + 9;
-
-        levelParents[p] = makeParent(b + 0, b + 0, 2, cRoot);
-        levelParents[Panels + p] = makeParent(b + 2, b + 2, 2, cBody);
-        levelParents[Panels * 2 + p * 2] = makeParent(b + 3, b + 4, 3, cCol);
-        levelParents[Panels * 2 + p * 2 + 1] = makeParent(b + 4, b + 7, 2, cCol);
-        LevelParent top = (LevelParent)0;
-        top.range = uint4(b + 0, 0, 0, 0);
-        levelParents[Panels * 4 + p] = top;
 
         // Material 0: Boxes (only root panel opaque so sub-containers can be frosted glass)
         lookRows[uint(Look.Boxes) * Nodes + p] = b + 0;
@@ -198,59 +104,60 @@ system buildTopology once
         lookRows[uint(Look.Captions) * Nodes + p] = b + 1;
         panelLooks[p * Looks + uint(Look.Captions)] = uint2(p, 1);
     }
-
-    levelStarts[0] = 0;
-    levelStarts[1] = Panels;
-    levelStarts[2] = Panels * 2;
-    levelStarts[3] = Panels * 4;
-    levelStarts[4] = Panels * 5;
 }
 
 system setupRows once
 {
-    LayoutRows rows = treeRows();
     for (uint r = 0; r < Nodes; r++)
-    {
-        clearRow(rows, r);
-        containers[r] = (Container)0;
-    }
+        tree.clear(r);
 
     for (uint p = 0; p < Panels; p++)
     {
         uint b = p * RowsPerPanel;
-        boxes[b + 0] = centred(float2(420, 250));
-        containers[b + 0] = fixedStack(0, AlignStart, AlignStretch, 14, 10);
+        tree.boxes[b + 0] = centred(float2(420, 250));
+        tree.containers[b + 0] = Container.fixedStack(0, AlignStart, AlignStretch, 14, 10);
 
-        boxes[b + 1] = centred(float2(392, 38));
-        boxes[b + 2] = centred(float2(392, 174));
-        containers[b + 2] = fixedStack(Horizontal, AlignStart, AlignStretch, 0, 10);
-        flexes[b + 2] = { float2(392, 174), float2(0), float2(0), 1.0, 3 };
+        tree.boxes[b + 1] = centred(float2(392, 38));
+        tree.boxes[b + 2] = centred(float2(392, 174));
+        tree.containers[b + 2] = Container.fixedStack(Horizontal, AlignStart, AlignStretch, 0, 10);
+        tree.flexes[b + 2] = Flex.grows(float2(392, 174));
 
-        boxes[b + 3] = centred(float2(191, 174));
-        containers[b + 3] = fixedStack(0, AlignStart, AlignStretch, 8, 8);
-        flexes[b + 3] = { float2(191, 174), float2(0), float2(0), 1.0, 3 };
+        tree.boxes[b + 3] = centred(float2(191, 174));
+        tree.containers[b + 3] = Container.fixedStack(0, AlignStart, AlignStretch, 8, 8);
+        tree.flexes[b + 3] = Flex.grows(float2(191, 174));
 
-        boxes[b + 4] = centred(float2(191, 174));
-        containers[b + 4] = fixedStack(0, AlignStart, AlignStretch, 8, 8);
-        flexes[b + 4] = { float2(191, 174), float2(0), float2(0), 1.0, 3 };
+        tree.boxes[b + 4] = centred(float2(191, 174));
+        tree.containers[b + 4] = Container.fixedStack(0, AlignStart, AlignStretch, 8, 8);
+        tree.flexes[b + 4] = Flex.grows(float2(191, 174));
 
         for (uint k = 5; k < 10; k++)
         {
-            boxes[b + k] = centred(float2(175, 44));
-            flexes[b + k] = { float2(175, 44), float2(0), float2(0), 1.0, 3 };
-            takesInput[b + k] = 1;
+            tree.boxes[b + k] = centred(float2(175, 44));
+            tree.flexes[b + k] = Flex.grows(float2(175, 44));
+            tree.takesInput[b + k] = 1;
         }
+
+        // Each panel its own tree: root (header, body), body (left, right), left (buttons), right (button, meters).
+        tree.parents[b + 1] = b + 0;
+        tree.parents[b + 2] = b + 0;
+        tree.parents[b + 3] = b + 2;
+        tree.parents[b + 4] = b + 2;
+        for (uint k = 5; k < 8; k++)
+            tree.parents[b + k] = b + 3;
+        for (uint k = 8; k < 10; k++)
+            tree.parents[b + k] = b + 4;
     }
+    tree.shape();
 }
 
-system prep after buildTopology, setupRows each r < Nodes
+system prep after setupRows each r < Nodes
 {
-    prepRows(treeRows(), r, 1);
+    tree.prep(r);
 }
 
 system layOut after prep each thread < 512 in groups of 512
 {
-    layOutRows(treeRows(), thread, ParentLevels, 0xFFFFFFFF);
+    tree.layOut(thread);
 }
 
 system walk once
@@ -269,8 +176,8 @@ system clearPages after walk once
 system placePanels after layOut, clearPages each p < Panels
 {
     uint b = p * RowsPerPanel;
-    float2 size = laidBoxes[b].size();
-    float2 topLeft = worlds[b].world().place.apply(laidBoxes[b].min);
+    float2 size = tree.laidBoxes[b].size();
+    float2 topLeft = tree.worlds[b].world().place.apply(tree.laidBoxes[b].min);
     float angle = float(p) * TAU / float(Panels);
     float radius = 1200 + (p % 2) * 280;
     float3 at = float3(sin(angle) * radius, 0, cos(angle) * radius);
@@ -322,7 +229,7 @@ system aimAt after walk once
 system hitFindPanels after aimAt, placePanels each p < Panels
 {
     UiPlane plane = placed[p];
-    float2 standing = laidBoxes[p * RowsPerPanel].size() * plane.origin.w;
+    float2 standing = tree.laidBoxes[p * RowsPerPanel].size() * plane.origin.w;
     if (!plane.hitsSlab(aim[0].ray, standing, max(rise, 0.5) * 4.0))
         return;
     uint slot;
@@ -335,7 +242,7 @@ float distanceTo(uint r)
 {
     if (localOf(r) < 5)
         return asfloat(NoHit);
-    return rowHitDistance(treeRows(), r, placed[panelOf(r)], depthOut(r), aim[0].ray);
+    return rowHitDistance(tree, r, placed[panelOf(r)], depthOut(r), aim[0].ray);
 }
 
 system hitTest after hitFindPanels each thread < 128 in groups of 64
@@ -390,7 +297,7 @@ system touch after hitClaim once
     if (g.holdingKind(KindMeter))
     {
         float frac = 0;
-        if (sliderFraction(treeRows(), g.row, placed[panelOf(g.row)], depthOut(g.row), aim[0].ray, frac))
+        if (sliderFraction(tree, g.row, placed[panelOf(g.row)], depthOut(g.row), aim[0].ray, frac))
             controlValues[g.row] = frac + 1.0;
     }
 }
@@ -401,7 +308,7 @@ MeshPart quadFor(MeshPart m, Look look)
 {
     uint count = wallPages().quadCounts(uint(look), copy).x / 4;
     uint r = wallPages().rowOf(uint(look), copy, min(m.thread / 4, max(count, 1u) - 1));
-    return placed[panelOf(r)].rowQuad(m, treeRows(), r, depthOut(r), eyeOn(boxSize));
+    return placed[panelOf(r)].rowQuad(m, tree, r, depthOut(r), eyeOn(boxSize));
 }
 
 colour lit(uint r, colour c) => r == pickedRow() ? c.tinted(colour(1.0, 0.85, 0.35), 0.5) : c;
@@ -417,7 +324,7 @@ system boxQuads after touch, pageLooks launch row page in boxPages each meshlet 
         uint r = wallPages().drawnRow(uint(Look.Boxes), copy, drawnTriangle);
         uint p = panelOf(r);
         float aa = quadAa(i.local);
-        Measured card = Box(laidBoxes[r].size(), 14).measured(i.local);
+        Measured card = Box(tree.laidBoxes[r].size(), 14).measured(i.local);
         colour base = colours.oklch(0.18, 0.05, float(p) / float(Panels));
         colour c = base;
         c.paint(Stripes(16).moved(float2(time * 9, 0)).filled(i.local, aa), base.brightened(1.32));
@@ -444,7 +351,7 @@ float4 buttonLook(ItemInput i)
     uint r = wallPages().drawnRow(uint(Look.Buttons), copy, drawnTriangle);
     uint p = panelOf(r);
     uint l = localOf(r);
-    float2 size = laidBoxes[r].size();
+    float2 size = tree.laidBoxes[r].size();
     float aa = quadAa(i.local);
     Measured shape = Box(size, 8).measured(i.local);
     if (l <= 4)
@@ -482,7 +389,7 @@ float4 meterLook(ItemInput i)
 {
     uint r = wallPages().drawnRow(uint(Look.Meters), copy, drawnTriangle);
     uint p = panelOf(r);
-    float2 size = laidBoxes[r].size();
+    float2 size = tree.laidBoxes[r].size();
     float aa = quadAa(i.local);
     float full = meterValue(r, p);
     float rad = 9.0;

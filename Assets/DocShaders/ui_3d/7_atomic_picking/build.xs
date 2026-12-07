@@ -29,84 +29,12 @@ list uint hitPanelCount[1];
 list float controlValues[Nodes];
 list UiPlane placed[Panels];
 
-list Position positions[Nodes];
-list Rectangle boxes[Nodes];
-list Turn turns[Nodes];
-list GroupPose groupPoses[Nodes];
-list TweenPose tweenPoses[Nodes];
-list Opacity opacities[Nodes];
-list Clips clips[Nodes];
-list TakesInput takesInput[Nodes];
-list Hidden hidden[Nodes];
-list Owner owners[Nodes];
-list Container containers[Nodes];
-list Flex flexes[Nodes];
-list Anchor anchors[Nodes];
-list DropdownList dropdownLists[Nodes];
-list Scroll scrolls[Nodes];
-list IgnoresLayout ignoresLayout[Nodes];
-list uint childOrder[Nodes];
-list LevelParent levelParents[Panels * 3];
-list uint levelStarts[ParentLevels + 2];
-list Asked asked[Nodes];
-list uint rowFlags[Nodes];
-list LaidBox laidBoxes[Nodes];
-list LaidPosition laidPositions[Nodes];
-list LaidWorld worlds[Nodes];
+block LayoutRows tree[Nodes, ParentLevels];
 
 image float4 wallColour;
 [Precise] image float4 wallWorld;
 [Depth] image float wallDepth;
 image float4 shown;
-
-LayoutRows treeRows()
-{
-    LayoutRows r;
-    r.positions = positions;
-    r.boxes = boxes;
-    r.turns = turns;
-    r.groupPoses = groupPoses;
-    r.tweenPoses = tweenPoses;
-    r.opacities = opacities;
-    r.clips = clips;
-    r.takesInput = takesInput;
-    r.hidden = hidden;
-    r.owners = owners;
-    r.containers = containers;
-    r.flexes = flexes;
-    r.anchors = anchors;
-    r.dropdownLists = dropdownLists;
-    r.scrolls = scrolls;
-    r.ignoresLayout = ignoresLayout;
-    r.childOrder = childOrder;
-    r.levelParents = levelParents;
-    r.levelStarts = levelStarts;
-    r.asked = asked;
-    r.rowFlags = rowFlags;
-    r.laidBoxes = laidBoxes;
-    r.laidPositions = laidPositions;
-    r.worlds = worlds;
-    return r;
-}
-
-Container fixedStack(uint flags, uint main, uint cross, float padding, float spacing)
-{
-    Container c = (Container)0;
-    c.flags = IsContainer | flags;
-    c.main = main;
-    c.cross = cross;
-    c.padding = padding;
-    c.spacing = spacing;
-    return c;
-}
-
-LevelParent makeParent(uint row, uint orderStart, uint count, Container c)
-{
-    LevelParent lp;
-    lp.range = uint4(row, 0, orderStart, count);
-    lp.container = packContainer(c);
-    return lp;
-}
 
 uint panelOf(uint r) => r / RowsPerPanel;
 uint localOf(uint r) => r % RowsPerPanel;
@@ -127,58 +55,44 @@ system walk once
 
 system setup once
 {
-    LayoutRows rows = treeRows();
     for (uint r = 0; r < Nodes; r++)
-    {
-        clearRow(rows, r);
-        containers[r] = (Container)0;
-    }
+        tree.clear(r);
 
     for (uint p = 0; p < Panels; p++)
     {
         uint b = p * RowsPerPanel;
-        boxes[b + 0] = centred(float2(340, 210));
-        containers[b + 0] = fixedStack(0, AlignStart, AlignStretch, 12, 10);
+        tree.boxes[b + 0] = centred(float2(340, 210));
+        tree.containers[b + 0] = Container.fixedStack(0, AlignStart, AlignStretch, 12, 10);
 
-        boxes[b + 1] = centred(float2(316, 36));
-        boxes[b + 2] = centred(float2(316, 140));
-        containers[b + 2] = fixedStack(0, AlignStart, AlignStretch, 8, 8);
-        flexes[b + 2] = { float2(316, 140), float2(0), float2(0), 1.0, 3 };
+        tree.boxes[b + 1] = centred(float2(316, 36));
+        tree.boxes[b + 2] = centred(float2(316, 140));
+        tree.containers[b + 2] = Container.fixedStack(0, AlignStart, AlignStretch, 8, 8);
+        tree.flexes[b + 2] = Flex.grows(float2(316, 140));
 
         for (uint k = 3; k < 6; k++)
         {
-            boxes[b + k] = centred(float2(300, 36));
-            flexes[b + k] = { float2(300, 36), float2(0), float2(0), 1.0, 3 };
-            takesInput[b + k] = 1;
+            tree.boxes[b + k] = centred(float2(300, 36));
+            tree.flexes[b + k] = Flex.grows(float2(300, 36));
+            tree.takesInput[b + k] = 1;
         }
 
-        childOrder[b + 0] = b + 1;
-        childOrder[b + 1] = b + 2;
-        childOrder[b + 2] = b + 3;
-        childOrder[b + 3] = b + 4;
-        childOrder[b + 4] = b + 5;
-
-        levelParents[p] = makeParent(b + 0, b + 0, 2, containers[b + 0]);
-        levelParents[Panels + p] = makeParent(b + 2, b + 2, 3, containers[b + 2]);
-        LevelParent top = (LevelParent)0;
-        top.range = uint4(b + 0, 0, 0, 0);
-        levelParents[Panels * 2 + p] = top;
+        tree.parents[b + 1] = b + 0;
+        tree.parents[b + 2] = b + 0;
+        for (uint k = 3; k < 6; k++)
+            tree.parents[b + k] = b + 2;
     }
 
-    levelStarts[0] = 0;
-    levelStarts[1] = Panels;
-    levelStarts[2] = Panels * 2;
-    levelStarts[3] = Panels * 3;
+    tree.shape();
 }
 
 system prep after setup each r < Nodes
 {
-    prepRows(treeRows(), r, 1);
+    tree.prep(r);
 }
 
 system layOut after prep each thread < 512 in groups of 512
 {
-    layOutRows(treeRows(), thread, ParentLevels, 0xFFFFFFFF);
+    tree.layOut(thread);
 }
 
 system placePanels after layOut once
@@ -186,8 +100,8 @@ system placePanels after layOut once
     for (uint p = 0; p < Panels; p++)
     {
         uint b = p * RowsPerPanel;
-        float2 size = laidBoxes[b].size();
-        float2 topLeft = worlds[b].world().place.apply(laidBoxes[b].min);
+        float2 size = tree.laidBoxes[b].size();
+        float2 topLeft = tree.worlds[b].world().place.apply(tree.laidBoxes[b].min);
         float angle = (float(p) - float(Panels - 1) * 0.5) * 0.24;
         float radius = 640 + (p % 2) * 180;
         float3 at = float3(sin(angle) * radius, 0, cos(angle) * radius);
@@ -219,7 +133,7 @@ system aimAt after walk once
 system hitFindPanels after aimAt, placePanels each p < Panels
 {
     UiPlane plane = placed[p];
-    float2 standing = laidBoxes[p * RowsPerPanel].size() * plane.origin.w;
+    float2 standing = tree.laidBoxes[p * RowsPerPanel].size() * plane.origin.w;
     if (!plane.hitsSlab(aim[0].ray, standing, max(rise, 0.5) * 3.0))
         return;
     uint slot;
@@ -232,7 +146,7 @@ float distanceTo(uint r)
 {
     if (localOf(r) < 3)
         return asfloat(NoHit);
-    return rowHitDistance(treeRows(), r, placed[panelOf(r)], depthOut(r), aim[0].ray);
+    return rowHitDistance(tree, r, placed[panelOf(r)], depthOut(r), aim[0].ray);
 }
 
 system hitTest after hitFindPanels each thread < 128 in groups of 64
@@ -289,7 +203,7 @@ system touch after hitClaim once
     if (g.holdingKind(KindSlider))
     {
         float frac = 0;
-        if (sliderFraction(treeRows(), g.row, placed[panelOf(g.row)], depthOut(g.row), aim[0].ray, frac))
+        if (sliderFraction(tree, g.row, placed[panelOf(g.row)], depthOut(g.row), aim[0].ray, frac))
             controlValues[g.row] = frac + 1.0;
     }
 }
@@ -299,7 +213,7 @@ float sliderValue(uint r, float fallback) => controlValues[r] >= 1.0 ? controlVa
 system boxQuads after touch each meshlet m (48 corners, 24 triangles) out wallDepth
 {
     uint p = min(m.thread / 4, Panels - 1);
-    m = placed[p].rowQuad(m, treeRows(), p * RowsPerPanel, 0.0, eyeOn(boxSize));
+    m = placed[p].rowQuad(m, tree, p * RowsPerPanel, 0.0, eyeOn(boxSize));
     raster m
 
     each fragment ItemInput i
@@ -307,7 +221,7 @@ system boxQuads after touch each meshlet m (48 corners, 24 triangles) out wallDe
         uint p = drawnTriangle / 2;
         uint r = p * RowsPerPanel;
         float aa = quadAa(i.local);
-        Measured card = Box(laidBoxes[r].size(), 14).measured(i.local);
+        Measured card = Box(tree.laidBoxes[r].size(), 14).measured(i.local);
         colour base = colours.oklch(0.20, 0.05, float(p) / float(Panels));
         colour c = base;
         c.paint(Stripes(16).moved(float2(time * 8, 0)).filled(i.local, aa), base.brightened(1.25));
@@ -325,7 +239,7 @@ uint frontRowAt(uint nth) => (nth / FrontPerPanel) * RowsPerPanel + 1 + (nth % F
 system frontQuads after boxQuads each meshlet m (240 corners, 120 triangles) in wallDepth
 {
     uint r = frontRowAt(min(m.thread / 4, FrontTotal - 1));
-    m = placed[panelOf(r)].rowQuad(m, treeRows(), r, depthOut(r), eyeOn(boxSize));
+    m = placed[panelOf(r)].rowQuad(m, tree, r, depthOut(r), eyeOn(boxSize));
     raster m
 
     each fragment ItemInput i
@@ -342,7 +256,7 @@ float4 frontLook(ItemInput i)
     if (l == 2)
         return colours.transparent;
 
-    float2 size = laidBoxes[r].size();
+    float2 size = tree.laidBoxes[r].size();
     float aa = quadAa(i.local);
     Measured shape = Box(size, 8).measured(i.local);
     bool hov = r == pickedRow();

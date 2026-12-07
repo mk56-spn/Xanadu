@@ -1,6 +1,6 @@
 // Step 10: A living 2D GPU UI studio.
 // Combines ui.screen, ui.layout (stacks, grid, flex, scroll + clip, anchored badge), tweenPoses & turns,
-// hit-testing with rowHolds / pointedAt, and live [Typeset] text written by the GPU.
+// hit-testing with tree.holds / tree.along, and live [Typeset] text written by the GPU.
 import xanadu;
 import ui;
 import ui.layout;
@@ -40,83 +40,11 @@ struct State
 
 resource State state;
 
-list Position positions[Nodes];
-list Rectangle boxes[Nodes];
-list Turn turns[Nodes];
-list GroupPose groupPoses[Nodes];
-list TweenPose tweenPoses[Nodes];
-list Opacity opacities[Nodes];
-list Clips clips[Nodes];
-list TakesInput takesInput[Nodes];
-list Hidden hidden[Nodes];
-list Owner owners[Nodes];
-list Container containers[Nodes];
-list Flex flexes[Nodes];
-list Anchor anchors[Nodes];
-list DropdownList dropdownLists[Nodes];
-list Scroll scrolls[Nodes];
-list IgnoresLayout ignoresLayout[Nodes];
-list uint childOrder[Nodes];
-list LevelParent levelParents[10];
-list uint levelStarts[ParentLevels + 2];
-list Asked asked[Nodes];
-list uint rowFlags[Nodes];
-list LaidBox laidBoxes[Nodes];
-list LaidPosition laidPositions[Nodes];
-list LaidWorld worlds[Nodes];
+block LayoutRows tree[Nodes, ParentLevels];
 
 [Screen(960, 540)] inbox Screen view;
 outbox uint status[64];
 [Typeset(status, 18, bold)] inbox Glyph statusText;
-
-LayoutRows treeRows()
-{
-    LayoutRows r;
-    r.positions = positions;
-    r.boxes = boxes;
-    r.turns = turns;
-    r.groupPoses = groupPoses;
-    r.tweenPoses = tweenPoses;
-    r.opacities = opacities;
-    r.clips = clips;
-    r.takesInput = takesInput;
-    r.hidden = hidden;
-    r.owners = owners;
-    r.containers = containers;
-    r.flexes = flexes;
-    r.anchors = anchors;
-    r.dropdownLists = dropdownLists;
-    r.scrolls = scrolls;
-    r.ignoresLayout = ignoresLayout;
-    r.childOrder = childOrder;
-    r.levelParents = levelParents;
-    r.levelStarts = levelStarts;
-    r.asked = asked;
-    r.rowFlags = rowFlags;
-    r.laidBoxes = laidBoxes;
-    r.laidPositions = laidPositions;
-    r.worlds = worlds;
-    return r;
-}
-
-Container fixedStack(uint flags, uint main, uint cross, float padding, float spacing)
-{
-    Container c = (Container)0;
-    c.flags = IsContainer | flags;
-    c.main = main;
-    c.cross = cross;
-    c.padding = padding;
-    c.spacing = spacing;
-    return c;
-}
-
-LevelParent makeParent(uint row, uint orderStart, uint count, Container c)
-{
-    LevelParent lp;
-    lp.range = uint4(row, 0, orderStart, count);
-    lp.container = packContainer(c);
-    return lp;
-}
 
 system setup once
 {
@@ -134,164 +62,142 @@ system setup once
         state = st;
     }
 
-    LayoutRows rows = treeRows();
     for (uint r = 0; r < Nodes; r++)
-    {
-        clearRow(rows, r);
-        containers[r] = (Container)0;
-    }
+        tree.clear(r);
 
     // 0: Root
-    positions[0] = float2(480, 270);
-    boxes[0] = centred(float2(840, 456));
-    containers[0] = fixedStack(0, AlignStart, AlignStretch, 16, 10);
+    tree.positions[0] = float2(480, 270);
+    tree.boxes[0] = centred(float2(840, 456));
+    tree.containers[0] = Container.fixedStack(0, AlignStart, AlignStretch, 16, 10);
 
     // 1: Header (4 title flex, 5 Reset)
-    boxes[1] = centred(float2(808, 46));
-    containers[1] = fixedStack(Horizontal, AlignStart, AlignStretch, 8, 8);
-    boxes[4] = centred(float2(180, 30));
-    flexes[4] = { float2(180, 30), float2(120, 0), float2(0), 1.0, 3 };
-    boxes[5] = centred(float2(96, 30));
-    takesInput[5] = 1;
+    tree.boxes[1] = centred(float2(808, 46));
+    tree.containers[1] = Container.fixedStack(Horizontal, AlignStart, AlignStretch, 8, 8);
+    tree.boxes[4] = centred(float2(180, 30));
+    tree.flexes[4] = Flex.grows(float2(180, 30), 1.0, float2(120, 0));
+    tree.boxes[5] = centred(float2(96, 30));
+    tree.takesInput[5] = 1;
 
     // 2: Body (6 Sidebar, 7 Right pane)
-    boxes[2] = centred(float2(808, 300));
-    containers[2] = fixedStack(Horizontal, AlignStart, AlignStretch, 0, 12);
-    flexes[2] = { float2(808, 300), float2(0), float2(0), 1.0, 3 };
+    tree.boxes[2] = centred(float2(808, 300));
+    tree.containers[2] = Container.fixedStack(Horizontal, AlignStart, AlignStretch, 0, 12);
+    tree.flexes[2] = Flex.grows(float2(808, 300));
 
     // 6: Sidebar
-    boxes[6] = centred(float2(230, 300));
-    containers[6] = fixedStack(0, AlignStart, AlignStretch, 10, 8);
-    boxes[8] = centred(float2(210, 44));
-    boxes[9] = centred(float2(210, 44));
-    boxes[10] = centred(float2(210, 38));
-    boxes[11] = centred(float2(210, 100));
-    flexes[11] = { float2(210, 100), float2(0), float2(0), 1.0, 3 };
-    takesInput[8] = 1;
-    takesInput[9] = 1;
-    takesInput[10] = 1;
+    tree.boxes[6] = centred(float2(230, 300));
+    tree.containers[6] = Container.fixedStack(0, AlignStart, AlignStretch, 10, 8);
+    tree.boxes[8] = centred(float2(210, 44));
+    tree.boxes[9] = centred(float2(210, 44));
+    tree.boxes[10] = centred(float2(210, 38));
+    tree.boxes[11] = centred(float2(210, 100));
+    tree.flexes[11] = Flex.grows(float2(210, 100));
+    tree.takesInput[8] = 1;
+    tree.takesInput[9] = 1;
+    tree.takesInput[10] = 1;
 
     // 7: Right pane (12 Swatch grid, 13 Scroll row)
-    boxes[7] = centred(float2(540, 300));
-    containers[7] = fixedStack(0, AlignStart, AlignStretch, 0, 10);
-    flexes[7] = { float2(540, 300), float2(0), float2(0), 1.0, 3 };
+    tree.boxes[7] = centred(float2(540, 300));
+    tree.containers[7] = Container.fixedStack(0, AlignStart, AlignStretch, 0, 10);
+    tree.flexes[7] = Flex.grows(float2(540, 300));
 
     // 12: 3x2 Swatch grid
     Container grid = Container.grid(3, AlignCenter, 8, 8, 8);
     grid.main = AlignCenter;
-    boxes[12] = centred(float2(540, 120));
-    containers[12] = grid;
+    tree.boxes[12] = centred(float2(540, 120));
+    tree.containers[12] = grid;
     for (uint k = 0; k < Swatches; k++)
     {
         uint r = 14 + k;
-        boxes[r] = centred(float2(166, 44));
-        takesInput[r] = 1;
+        tree.boxes[r] = centred(float2(166, 44));
+        tree.takesInput[r] = 1;
     }
 
     // 13: Scroll row (20 Viewport, 21 Scrollbar)
-    boxes[13] = centred(float2(540, 160));
-    containers[13] = fixedStack(Horizontal, AlignStart, AlignStretch, 0, 8);
-    flexes[13] = { float2(540, 160), float2(0), float2(0), 1.0, 3 };
+    tree.boxes[13] = centred(float2(540, 160));
+    tree.containers[13] = Container.fixedStack(Horizontal, AlignStart, AlignStretch, 0, 8);
+    tree.flexes[13] = Flex.grows(float2(540, 160));
 
     // 20: Viewport
-    boxes[20] = centred(float2(510, 160));
-    containers[20] = fixedStack(0, AlignStart, AlignStretch, 0, 0);
-    flexes[20] = { float2(510, 160), float2(0), float2(0), 1.0, 3 };
-    clips[20] = 1;
-    scrolls[20] = { 1, st.scrollY };
+    tree.boxes[20] = centred(float2(510, 160));
+    tree.containers[20] = Container.fixedStack(0, AlignStart, AlignStretch, 0, 0);
+    tree.flexes[20] = Flex.grows(float2(510, 160));
+    tree.clips[20] = 1;
+    tree.scrolls[20] = { 1, st.scrollY };
 
     // 21: Scrollbar
-    boxes[21] = centred(float2(16, 160));
-    takesInput[21] = 1;
+    tree.boxes[21] = centred(float2(16, 160));
+    tree.takesInput[21] = 1;
 
     // 22: Content column
     Container contentCol = Container.stack(0, AlignStart, AlignStretch, 8, 6);
     contentCol.flags &= ~AutoWidth;
-    boxes[22] = centred(float2(510, 320));
-    containers[22] = contentCol;
+    tree.boxes[22] = centred(float2(510, 320));
+    tree.containers[22] = contentCol;
     for (uint k = 0; k < Presets; k++)
     {
         uint r = 23 + k;
-        boxes[r] = centred(float2(494, 42));
-        takesInput[r] = 1;
+        tree.boxes[r] = centred(float2(494, 42));
+        tree.takesInput[r] = 1;
     }
 
     // 3: Footer
-    boxes[3] = centred(float2(808, 36));
+    tree.boxes[3] = centred(float2(808, 36));
 
     // 31: Anchored top-right badge (pinned outside the stack)
-    boxes[31] = centred(float2(64, 22));
-    ignoresLayout[31] = 1;
-    anchors[31] = { float2(1, 0), float2(1, 0), float2(-18, -10), 1, 0 };
+    tree.boxes[31] = centred(float2(64, 22));
+    tree.ignoresLayout[31] = 1;
+    tree.anchors[31] = { float2(1, 0), float2(1, 0), float2(-18, -10), 1, 0 };
 
     // Smooth hover & selection pose
     for (uint r = 0; r < Nodes; r++)
-        tweenPoses[r] = { float4(0, 0, st.hoverScale[r], st.hoverScale[r]), float4(0, 1, 0, 0) };
+        tree.tweenPoses[r] = { float4(0, 0, st.hoverScale[r], st.hoverScale[r]), float4(0, 1, 0, 0) };
     if (st.spin != 0)
-        turns[14 + st.swatch] = sin(time * (1.5 + st.speed * 4.5)) * 0.06;
+        tree.turns[14 + st.swatch] = sin(time * (1.5 + st.speed * 4.5)) * 0.06;
 
-    // Child order runs
-    childOrder[0] = 1; childOrder[1] = 2; childOrder[2] = 3; childOrder[3] = 31;
-    childOrder[4] = 4; childOrder[5] = 5;
-    childOrder[6] = 6; childOrder[7] = 7;
-    childOrder[8] = 8; childOrder[9] = 9; childOrder[10] = 10; childOrder[11] = 11;
-    childOrder[12] = 12; childOrder[13] = 13;
+    // Who holds whom
+    for (uint r = 1; r <= 3; r++)
+        tree.parents[r] = 0;
+    tree.parents[31] = 0;
+    tree.parents[4] = 1; tree.parents[5] = 1;
+    tree.parents[6] = 2; tree.parents[7] = 2;
+    for (uint r = 8; r <= 11; r++)
+        tree.parents[r] = 6;
+    tree.parents[12] = 7; tree.parents[13] = 7;
     for (uint k = 0; k < Swatches; k++)
-        childOrder[14 + k] = 14 + k;
-    childOrder[20] = 20; childOrder[21] = 21;
-    childOrder[22] = 22;
+        tree.parents[14 + k] = 12;
+    tree.parents[20] = 13; tree.parents[21] = 13;
+    tree.parents[22] = 20;
     for (uint k = 0; k < Presets; k++)
-        childOrder[23 + k] = 23 + k;
-
-    levelParents[0] = makeParent(0, 0, 4, containers[0]);
-    levelParents[1] = makeParent(1, 4, 2, containers[1]);
-    levelParents[2] = makeParent(2, 6, 2, containers[2]);
-    levelParents[3] = makeParent(6, 8, 4, containers[6]);
-    levelParents[4] = makeParent(7, 12, 2, containers[7]);
-    levelParents[5] = makeParent(12, 14, Swatches, containers[12]);
-    levelParents[6] = makeParent(13, 20, 2, containers[13]);
-    levelParents[7] = makeParent(20, 22, 1, containers[20]);
-    levelParents[8] = makeParent(22, 23, Presets, containers[22]);
-    LevelParent top = (LevelParent)0;
-    levelParents[9] = top;
-
-    levelStarts[0] = 0;
-    levelStarts[1] = 1;
-    levelStarts[2] = 3;
-    levelStarts[3] = 5;
-    levelStarts[4] = 7;
-    levelStarts[5] = 8;
-    levelStarts[6] = 9;
-    levelStarts[7] = 10;
+        tree.parents[23 + k] = 22;
+    tree.shape();
 }
 
 system prep after setup each r < Nodes
 {
-    prepRows(treeRows(), r, 1);
+    tree.prep(r);
 }
 
 system layOut after prep each thread < 512 in groups of 512
 {
-    layOutRows(treeRows(), thread, ParentLevels, 0xFFFFFFFF);
+    tree.layOut(thread);
 }
 
 system think after layOut once
 {
     Screen s = view[0];
-    LayoutRows rows = treeRows();
     State st = state;
 
-    float viewH = laidBoxes[20].size().y;
-    float contentH = laidBoxes[22].size().y;
+    float viewH = tree.laidBoxes[20].size().y;
+    float contentH = tree.laidBoxes[22].size().y;
     float maxScroll = max(contentH - viewH, 0.0);
 
-    if (rowHolds(rows, 20, s.at) && cursor.wheel != 0)
+    if (tree.holds(20, s.at) && cursor.wheel != 0)
         st.targetScroll = clamp(st.targetScroll - cursor.wheel * 44.0, 0.0, maxScroll);
 
     uint hit = 0;
     for (uint r = Nodes; r-- > 0;)
     {
-        if (takesInput[r] != 0 && rowHolds(rows, r, s.at))
+        if (tree.takesInput[r] != 0 && tree.holds(r, s.at))
         {
             hit = r;
             break;
@@ -305,14 +211,14 @@ system think after layOut once
     if (st.dragging != 0)
     {
         uint d = st.dragging;
-        Rectangle b = laidBoxes[d];
-        float2 lp = pointedAt(worlds[d].world(), s.at, b.size()).local;
         if (d == 8)
-            st.speed = saturate((lp.x - b.min.x) / max(b.size().x, 1.0));
+            st.speed = tree.along(d, s.at);
         else if (d == 9)
-            st.glow = saturate((lp.x - b.min.x) / max(b.size().x, 1.0));
+            st.glow = tree.along(d, s.at);
         else if (d == 21)
         {
+            Rectangle b = tree.laidBoxes[d];
+            float2 lp = tree.local(d, s.at);
             st.targetScroll = saturate((lp.y - b.min.y) / max(b.size().y, 1.0)) * maxScroll;
             st.scrollY = st.targetScroll;
         }
@@ -323,7 +229,7 @@ system think after layOut once
     st.targetScroll = clamp(st.targetScroll, 0.0, maxScroll);
     st.scrollY = damped(st.scrollY, st.targetScroll, 18.0, dt);
 
-    if (s.released && hit != 0 && rowHolds(rows, hit, s.pressedAt))
+    if (s.released && hit != 0 && tree.holds(hit, s.pressedAt))
     {
         if (hit == 5)
         {
@@ -344,8 +250,8 @@ system think after layOut once
 
     for (uint r = 0; r < Nodes; r++)
     {
-        bool active = takesInput[r] != 0 && st.hovered == r;
-        bool pressed = active && s.held && rowHolds(rows, r, s.pressedAt);
+        bool active = tree.takesInput[r] != 0 && st.hovered == r;
+        bool pressed = active && s.held && tree.holds(r, s.pressedAt);
         float goal = pressed ? 0.96 : active ? 1.04 : 1.0;
         st.hoverScale[r] = damped(st.hoverScale[r], goal, 20.0, dt);
     }
@@ -379,11 +285,7 @@ system panels after backdrop each r < Nodes
     ItemVertex corner(uint n)
     {
         ItemVertex v = item.corner(n);
-        Rectangle box = laidBoxes[r];
-        float2 world2 = worlds[r].world().place.apply(lerp(box.min, box.max, v.uv));
-        v.position = view[0].target(world2);
-        v.local = (v.uv - 0.5) * box.size();
-        return v;
+        return view[0].placed(v, tree.corner(r, v.uv), tree.laidBoxes[r].size());
     }
     raster 4 corners of corner as strip
 
@@ -410,9 +312,9 @@ float4 panelLook(ItemInput i)
     if (copy == 2 || copy == 7 || copy == 13 || copy == 22)
         return colours.transparent;
 
-    Rectangle box = laidBoxes[copy];
+    Rectangle box = tree.laidBoxes[copy];
     float2 size = box.size();
-    let w = worlds[copy].world();
+    let w = tree.worlds[copy].world();
     float2 treeP = w.place.apply(i.local + box.centre());
     if (!w.cut.keeps(treeP))
         return colours.transparent;
@@ -420,12 +322,12 @@ float4 panelLook(ItemInput i)
     State st = state;
     float aa = 1.0 / max(view[0].scale, 1e-3);
     colour accent = colours.oklch(0.75, 0.19, float(st.swatch) / float(Swatches));
-    bool hov = takesInput[copy] != 0 && st.hovered == copy;
+    bool hov = tree.takesInput[copy] != 0 && st.hovered == copy;
 
     if (copy == 21)
     {
-        float viewH = laidBoxes[20].size().y;
-        float contentH = max(laidBoxes[22].size().y, viewH);
+        float viewH = tree.laidBoxes[20].size().y;
+        float contentH = max(tree.laidBoxes[22].size().y, viewH);
         float maxScroll = max(contentH - viewH, 1.0);
         float thumbH = max(size.y * (viewH / contentH), 24.0);
         float thumbY = lerp(-size.y * 0.5 + thumbH * 0.5, size.y * 0.5 - thumbH * 0.5, saturate(st.scrollY / maxScroll));
@@ -513,8 +415,8 @@ system statusBar after panels each k < StatusGlyphs
     ItemVertex corner(uint n)
     {
         Glyph g = glyphs.get(statusText, 0, k);
-        Rectangle footer = laidBoxes[3];
-        float2 world2 = worlds[3].world().place.apply(float2(-g.run.x * 0.5, -g.run.y * 0.5));
+        Rectangle footer = tree.laidBoxes[3];
+        float2 world2 = tree.worlds[3].world().place.apply(float2(-g.run.x * 0.5, -g.run.y * 0.5));
         return view[0].glyph(item.corner(n), g, k, world2);
     }
     raster 4 corners of corner as strip

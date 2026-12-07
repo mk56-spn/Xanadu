@@ -18,7 +18,6 @@ module placing;
 import xanadu.store;
 import ui.layout;
 
-public static const uint NoParent = 0xFFFFFFFF;
 /// Rounds of jumping: enough for chains of 2^5 = 32 rows (ui.layout's 31 parent levels).
 public static const uint JumpRounds = 5;
 

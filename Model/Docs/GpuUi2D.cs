@@ -40,23 +40,24 @@ internal static class GpuUi2D
                 "along the bar. Drag Hue, Chroma and Roundness or flip Pulse.",
                 Folder + "5_sliders_and_drag"),
             new DocStep(
-                "A GPU layout tree. Import ui.layout and declare rows as columns in LayoutRows. setup fills each row's size " +
-                "and Container, prep calls prepRows(), and layOut calls layOutRows() on one 512-thread workgroup. Watch the " +
+                "A GPU layout tree. Import ui.layout and declare the rows as one block: block LayoutRows tree[Nodes, Levels]. " +
+                "setup fills each row's size, Container and parent, then tree.shape() works out the levels; prep calls " +
+                "tree.prep(r), and layOut calls tree.layOut() on one 512-thread workgroup. Watch the " +
                 "middle row breathe and push the bottom card down automatically.",
                 Folder + "6_a_layout_tree"),
             new DocStep(
                 "Rows, grids and flex. Nest horizontal and vertical stacks alongside Container.grid(3, ...), stretch " +
-                "children across with AlignStretch, and hand out spare room with Flex.grow. Change flexGrow in VALUES " +
+                "children across with AlignStretch, and hand out spare room with Flex.grows(). Change flexGrow in VALUES " +
                 "or swap the grid's columns from 3 to 2.",
                 Folder + "7_rows_grids_and_flex"),
             new DocStep(
-                "Hit-testing a laid-out tree. Mark interactive rows with takesInput[r] = 1, then walk back-to-front with " +
-                "rowHolds(rows, r, s.at) to find the topmost control under the pointer—through transforms and clips. " +
-                "pointedAt() gives local coordinates for the Roundness slider; click COMPACT to watch the tree reflow.",
+                "Hit-testing a laid-out tree. Mark interactive rows with tree.takesInput[r] = 1, then walk back-to-front with " +
+                "tree.holds(r, s.at) to find the topmost control under the pointer—through transforms and clips. " +
+                "tree.along() turns the pointer into the Roundness slider's value; click COMPACT to watch the tree reflow.",
                 Folder + "8_tree_hit_testing"),
             new DocStep(
-                "Scrolling and clipping. Set clips[vp] = 1 and scrolls[vp] = { 1, scrollY } on a fixed viewport holding one " +
-                "auto-height column: layOutRows slides child 0 vertically and stores the cut in worlds[r].world().cut. " +
+                "Scrolling and clipping. Set tree.clips[vp] = 1 and tree.scrolls[vp] = { 1, scrollY } on a fixed viewport holding " +
+                "one auto-height column: layout slides child 0 vertically and stores the cut in tree.worlds[r].world().cut. " +
                 "Roll the mouse wheel over the list or drag the bar; clipped-out rows ignore hits automatically.",
                 Folder + "9_scroll_and_clip"),
             new DocStep(
@@ -65,7 +66,7 @@ internal static class GpuUi2D
                 "preset list, and a live [Typeset] footer bar.",
                 Folder + "10_living_2d_ui"))
         .Text(
-            "That is the whole 2D GPU UI stack: Screen and Rect for hand-placed HUDs, or LayoutRows with prepRows and " +
-            "layOutRows when you want containers, grids, flex and scrolling. See Games/cards for a full game built on " +
+            "That is the whole 2D GPU UI stack: Screen and Rect for hand-placed HUDs, or a LayoutRows block when you " +
+            "want containers, grids, flex and scrolling. See Games/cards for a full game built on " +
             "ui, or switch to the 3D UI page next to put these same trees into 3D space.");
 }

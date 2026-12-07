@@ -1,5 +1,6 @@
 // Step 6: A GPU layout tree (ui.layout).
-// Instead of placing rects by hand, declare rows as columns (LayoutRows), prep them, and call layOutRows().
+// Instead of placing rects by hand, declare the rows as one block (LayoutRows), say each row's parent, shape() the
+// tree, then prep every row and lay them out.
 // Here a middle row breathes in height and the stack automatically reflows its neighbours around it.
 import xanadu;
 import ui;
@@ -10,105 +11,37 @@ const uint ParentLevels = 1;
 
 [Default(1)] uniform float breathe;
 
-list Position positions[Nodes];
-list Rectangle boxes[Nodes];
-list Turn turns[Nodes];
-list GroupPose groupPoses[Nodes];
-list TweenPose tweenPoses[Nodes];
-list Opacity opacities[Nodes];
-list Clips clips[Nodes];
-list TakesInput takesInput[Nodes];
-list Hidden hidden[Nodes];
-list Owner owners[Nodes];
-list Container containers[Nodes];
-list Flex flexes[Nodes];
-list Anchor anchors[Nodes];
-list DropdownList dropdownLists[Nodes];
-list Scroll scrolls[Nodes];
-list IgnoresLayout ignoresLayout[Nodes];
-list uint childOrder[Nodes];
-list LevelParent levelParents[2];
-list uint levelStarts[ParentLevels + 2];
-list Asked asked[Nodes];
-list uint rowFlags[Nodes];
-list LaidBox laidBoxes[Nodes];
-list LaidPosition laidPositions[Nodes];
-list LaidWorld worlds[Nodes];
+block LayoutRows tree[Nodes, ParentLevels];
 
 [Screen(960, 540)] inbox Screen view;
 
-LayoutRows treeRows()
-{
-    LayoutRows r;
-    r.positions = positions;
-    r.boxes = boxes;
-    r.turns = turns;
-    r.groupPoses = groupPoses;
-    r.tweenPoses = tweenPoses;
-    r.opacities = opacities;
-    r.clips = clips;
-    r.takesInput = takesInput;
-    r.hidden = hidden;
-    r.owners = owners;
-    r.containers = containers;
-    r.flexes = flexes;
-    r.anchors = anchors;
-    r.dropdownLists = dropdownLists;
-    r.scrolls = scrolls;
-    r.ignoresLayout = ignoresLayout;
-    r.childOrder = childOrder;
-    r.levelParents = levelParents;
-    r.levelStarts = levelStarts;
-    r.asked = asked;
-    r.rowFlags = rowFlags;
-    r.laidBoxes = laidBoxes;
-    r.laidPositions = laidPositions;
-    r.worlds = worlds;
-    return r;
-}
-
 system setup once
 {
-    LayoutRows rows = treeRows();
     for (uint r = 0; r < Nodes; r++)
-        clearRow(rows, r);
+        tree.clear(r);
 
-    positions[0] = float2(480, 270);
-    containers[0] = Container.stack(0, AlignCenter, AlignStretch, 20, 14);
-    boxes[0] = centred(float2(460, 100));
+    tree.positions[0] = float2(480, 270);
+    tree.containers[0] = Container.stack(0, AlignCenter, AlignStretch, 20, 14);
+    tree.boxes[0] = centred(float2(460, 100));
 
     float pulse = breathe > 0 ? 72 + 34 * sin(time * 2.2) : 72;
-    boxes[1] = centred(float2(420, 52));
-    boxes[2] = centred(float2(420, 68));
-    boxes[3] = centred(float2(420, pulse));
-    boxes[4] = centred(float2(420, 56));
+    tree.boxes[1] = centred(float2(420, 52));
+    tree.boxes[2] = centred(float2(420, 68));
+    tree.boxes[3] = centred(float2(420, pulse));
+    tree.boxes[4] = centred(float2(420, 56));
     for (uint r = 1; r < Nodes; r++)
-        containers[r] = (Container)0;
-
-    for (uint k = 0; k < 4; k++)
-        childOrder[k] = k + 1;
-
-    LevelParent root;
-    root.range = uint4(0, 0, 0, 4);
-    root.container = packContainer(containers[0]);
-    levelParents[0] = root;
-
-    LevelParent top = (LevelParent)0;
-    levelParents[1] = top;
-
-    levelStarts[0] = 0;
-    levelStarts[1] = 1;
-    levelStarts[2] = 2;
+        tree.parents[r] = 0;
+    tree.shape();
 }
 
 system prep after setup each r < Nodes
 {
-    prepRows(treeRows(), r, 1);
+    tree.prep(r);
 }
 
 system layOut after prep each thread < 512 in groups of 512
 {
-    layOutRows(treeRows(), thread, ParentLevels, 0xFFFFFFFF);
+    tree.layOut(thread);
 }
 
 system backdrop after layOut once
@@ -127,11 +60,7 @@ system panels after backdrop each r < Nodes
     ItemVertex corner(uint n)
     {
         ItemVertex v = item.corner(n);
-        Rectangle box = laidBoxes[r];
-        float2 world2 = worlds[r].world().place.apply(lerp(box.min, box.max, v.uv));
-        v.position = view[0].target(world2);
-        v.local = (v.uv - 0.5) * box.size();
-        return v;
+        return view[0].placed(v, tree.corner(r, v.uv), tree.laidBoxes[r].size());
     }
     raster 4 corners of corner as strip
 
@@ -143,7 +72,7 @@ system panels after backdrop each r < Nodes
 
 float4 panelLook(ItemInput i)
 {
-    float2 size = laidBoxes[copy].size();
+    float2 size = tree.laidBoxes[copy].size();
     float aa = 1.0 / max(view[0].scale, 1e-3);
     Measured shape = Box(size, copy == 0 ? 18 : 10).measured(i.local);
 

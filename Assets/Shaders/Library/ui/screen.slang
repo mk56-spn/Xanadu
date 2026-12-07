@@ -54,6 +54,15 @@ public struct Screen
         return v;
     }
 
+    /// A draw's corner put at `p` in these units (a laid row's corner, turned or not); `v.local` is its place from the
+    /// centre of a box `size` big (for Box/Label shapes).
+    public ItemVertex placed(ItemVertex v, float2 p, float2 size)
+    {
+        v.local = (v.uv - 0.5) * size;
+        v.position = target(p);
+        return v;
+    }
+
     /// A draw's corner on glyph `g`, copy `nth` of its string, the string's top left at `at`.
     public ItemVertex glyph(ItemVertex v, Glyph g, uint nth, float2 at)
     {

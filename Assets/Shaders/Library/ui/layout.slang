@@ -222,8 +222,16 @@ public struct Container
     /// A container fitting its content both ways, stacking along `flags` (0 vertical, Horizontal horizontal).
     public static Container stack(uint flags, uint main, uint cross, float padding, float spacing)
     {
+        Container c = fixedStack(flags, main, cross, padding, spacing);
+        c.flags |= AutoWidth | AutoHeight;
+        return c;
+    }
+
+    /// A container keeping the box its row asks for, stacking along `flags` (0 vertical, Horizontal horizontal).
+    public static Container fixedStack(uint flags, uint main, uint cross, float padding, float spacing)
+    {
         Container c = (Container)0;
-        c.flags = IsContainer | AutoWidth | AutoHeight | flags;
+        c.flags = IsContainer | flags;
         c.main = main;
         c.cross = cross;
         c.padding = padding;
@@ -252,6 +260,14 @@ public struct Flex
 
     public bool exists() { return (flags & 1) != 0; }
     public bool stretches() { return (flags & 2) != 0; }
+
+    /// Stretching across its parent's stack and taking a `grow` share of the room left along it, `natural` at rest,
+    /// never under `least`.
+    public static Flex grows(float2 natural, float grow = 1.0, float2 least = float2(0))
+    {
+        Flex f = { natural, least, float2(0), grow, 3 };
+        return f;
+    }
 
     public float2 clamp(float2 size) { return float2(held(size.x, min.x, max.x), held(size.y, min.y, max.y)); }
 
@@ -299,36 +315,149 @@ public typealias Owner = uint;
 public typealias LaidBox = Rectangle;
 public typealias LaidPosition = float2;
 
-/// Every list layout reads and writes, one per component: what a stack hands prepLarge and layOutLarge.
+/// A row with no parent: a tree's top.
+public static const uint NoParent = 0xFFFFFFFF;
+
+/// Every list layout reads and writes, one per component, `n` rows of each, for a tree `levels` parent levels deep.
+/// A stack declares one as a block (`block LayoutRows tree[Nodes, Levels];`), says each row's parent in `parents`,
+/// then `shape()` writes the tree's shape (childOrder, levelParents, levelStarts) from them:
+///
+///     system setup once { for (uint r = 0; r < Nodes; r++) tree.clear(r); …; tree.parents[3] = 1; …; tree.shape(); }
+///     system prep after setup each r < Nodes { tree.prep(r); }
+///     system layOut after prep each t < 512 in groups of 512 { tree.layOut(t); }
+///
+/// Misc/ui_wall fills one from lists of its own instead, its shape built on the GPU, and leaves `parents` unset.
+[Block(n, levels)]
 public struct LayoutRows
 {
+    public uint n, levels;
     // What the UI says.
-    public List<Position> positions;
-    public List<Rectangle> boxes;
-    public List<Turn> turns;
-    public List<GroupPose> groupPoses;
-    public List<TweenPose> tweenPoses;
-    public List<Opacity> opacities;
-    public List<Clips> clips;
-    public List<TakesInput> takesInput;
-    public List<Hidden> hidden;
-    public List<Owner> owners;
-    public List<Container> containers;
-    public List<Flex> flexes;
-    public List<Anchor> anchors;
-    public List<DropdownList> dropdownLists;
-    public List<Scroll> scrolls;
-    public List<IgnoresLayout> ignoresLayout;
-    // The tree's shape.
-    public List<uint> childOrder;
-    public List<LevelParent> levelParents;
-    public List<uint> levelStarts;
+    [Size(n)] public List<Position> positions;
+    [Size(n)] public List<Rectangle> boxes;
+    [Size(n)] public List<Turn> turns;
+    [Size(n)] public List<GroupPose> groupPoses;
+    [Size(n)] public List<TweenPose> tweenPoses;
+    [Size(n)] public List<Opacity> opacities;
+    [Size(n)] public List<Clips> clips;
+    [Size(n)] public List<TakesInput> takesInput;
+    [Size(n)] public List<Hidden> hidden;
+    [Size(n)] public List<Owner> owners;
+    [Size(n)] public List<Container> containers;
+    [Size(n)] public List<Flex> flexes;
+    [Size(n)] public List<Anchor> anchors;
+    [Size(n)] public List<DropdownList> dropdownLists;
+    [Size(n)] public List<Scroll> scrolls;
+    [Size(n)] public List<IgnoresLayout> ignoresLayout;
+    // The tree's shape: each row's parent (NoParent for a top) as the stack says it, and what shape() makes of it.
+    // A parent has a child and no two parents share one, so parents and tops together are at most n entries.
+    [Size(n)] public List<uint> parents;
+    [Size(n)] public List<uint> kids;   // shape()'s own: each row's children counted, then where its next one goes
+    [Size(n)] public List<uint> childOrder;
+    [Size(n)] public List<LevelParent> levelParents;
+    [Size(levels + 2)] public List<uint> levelStarts;
     // What layout works out.
-    public List<Asked> asked;
-    public List<uint> rowFlags;
-    public List<LaidBox> laidBoxes;
-    public List<LaidPosition> laidPositions;
-    public List<LaidWorld> worlds;
+    [Size(n)] public List<Asked> asked;
+    [Size(n)] public List<uint> rowFlags;
+    [Size(n)] public List<LaidBox> laidBoxes;
+    [Size(n)] public List<LaidPosition> laidPositions;
+    [Size(n)] public List<LaidWorld> worlds;
+
+    /// Row `r` back to nothing: no container, a top, every other component neutral (clearRow).
+    public void clear(uint r)
+    {
+        clearRow(this, r);
+        containers[r] = (Container)0;
+        parents[r] = NoParent;
+    }
+
+    /// The tree's shape from `parents`, from one thread: every parent's children in childOrder (in row order), the
+    /// parents level by level in levelParents with their containers packed, then the tops, and levelStarts. Set the
+    /// containers first. Parents deeper than `levels` are left out. A pass over the rows a level: for small trees.
+    public void shape()
+    {
+        const uint Placing = 0x80000000u;
+        for (uint r = 0; r < n; r++)
+            kids[r] = 0;
+        for (uint r = 0; r < n; r++)
+        {
+            uint p = parents[r];
+            if (p < n && p != r)
+                kids[p] += 1;
+        }
+
+        // childOrder[lo..hi) holds the rows of the level being walked; level 0's are the tops, scanned for.
+        uint entries = 0, order = 0, lo = 0, hi = 0;
+        for (uint level = 0; level < levels; level++)
+        {
+            levelStarts[level] = entries;
+            uint count = level == 0 ? n : hi - lo;
+            for (uint k = 0; k < count; k++)
+            {
+                uint p = level == 0 ? k : childOrder[lo + k];
+                uint has = kids[p];
+                if ((level == 0 && parents[p] != NoParent) || has == 0 || entries >= n)
+                    continue;
+                LevelParent lp;
+                lp.range = uint4(p, 0, order, has);
+                lp.container = packContainer(containers[p]);
+                levelParents[entries++] = lp;
+                kids[p] = Placing | order;
+                order += has;
+            }
+
+            // This level's parents take their children, in row order, then let go of their places.
+            for (uint r = 0; r < n && entries > levelStarts[level]; r++)
+            {
+                uint p = parents[r];
+                if (p >= n || p == r || (kids[p] & Placing) == 0)
+                    continue;
+                uint at = kids[p] & ~Placing;
+                childOrder[at] = r;
+                kids[p] = Placing | (at + 1);
+            }
+            for (uint e = levelStarts[level]; e < entries; e++)
+                kids[levelParents[e].range.x] = 0;
+            lo = hi;
+            hi = order;
+        }
+
+        levelStarts[levels] = entries;
+        for (uint r = 0; r < n && entries < n; r++)
+        {
+            if (parents[r] != NoParent)
+                continue;
+            LevelParent top = (LevelParent)0;
+            top.range.x = r;
+            levelParents[entries++] = top;
+        }
+        levelStarts[levels + 1] = entries;
+    }
+
+    /// Row `r` read into its asked size and flags: a thread a row, before layOut.
+    public void prep(uint r) => prepRows(this, r, 1);
+
+    /// Every row laid out and placed: 512 threads in one group (LargeWalkers), after every row's prep.
+    public void layOut(uint thread) => layOutRows(this, thread, levels, 0xFFFFFFFF);
+
+    /// Whether row `r`, as laid out (its box, its turns, its ancestors' clips), holds `p`.
+    public bool holds(uint r, float2 p) => rowHolds(this, r, p);
+
+    /// Tree point `p` in row `r`'s own space, where its laid box (laidBoxes[r]) is (pointedAt).
+    public float2 local(uint r, float2 p) => pointedAt(worlds[r].world(), p, laidBoxes[r].size()).local;
+
+    /// The pointer's place along row `r`'s box, 0 at its left and 1 at its right, held between: a slider's value.
+    public float along(uint r, float2 p)
+    {
+        Rectangle box = laidBoxes[r];
+        return saturate((local(r, p).x - box.min.x) / max(box.size().x, 1.0));
+    }
+
+    /// Row `r`'s laid corner `uv` (0 to 1 across its box) in the tree's space.
+    public float2 corner(uint r, float2 uv)
+    {
+        Rectangle box = laidBoxes[r];
+        return worlds[r].world().place.apply(lerp(box.min, box.max, uv));
+    }
 };
 
 /// Sets row `r`'s non-structural components to neutral defaults (identity poses, opacity 1, no flex/anchor/scroll/clip).
