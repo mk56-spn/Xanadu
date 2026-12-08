@@ -10,7 +10,19 @@ internal sealed record BenchSpec
     /// <summary>The stack, as the shader tool names it (<c>Learn/clouds</c>).</summary>
     public string Shader { get; init; } = "";
 
+    /// <summary>
+    /// A Spine plan instead of a stack: the modules it <c>use</c>s (<c>engine.world_view</c>), run as the host's world.
+    /// Swept and fixed values are then its scalars.
+    /// </summary>
+    public string[] Spine { get; init; } = [];
+
+    /// <summary>Folders searched for the plan's modules before <c>Assets/Shaders/Spine</c> (a probe module in scratch).</summary>
+    public string[] Roots { get; init; } = [];
+
     public string? Title { get; init; }
+
+    /// <summary>What is measured, as the results name it.</summary>
+    public string Name => Spine.Length > 0 ? "spine: " + string.Join(" + ", Spine) : Shader;
 
     /// <summary>The item's size on the 1920x1080 stage.</summary>
     public float[] Size { get; init; } = [960, 540];
@@ -40,10 +52,10 @@ internal sealed record BenchSpec
     public static BenchSpec Load(string json)
     {
         BenchSpec spec = JsonSerializer.Deserialize<BenchSpec>(json, Options) ?? throw new BenchSpecException("empty spec");
-        if (spec.Shader.Length == 0)
-            throw new BenchSpecException("no \"shader\"");
+        if (spec.Shader.Length == 0 == (spec.Spine.Length == 0))
+            throw new BenchSpecException("one of \"shader\" or \"spine\"");
         // Named as the shader tool shows it (Learn/clouds), or by its whole path.
-        if (!spec.Shader.StartsWith("Assets/", StringComparison.Ordinal))
+        if (spec.Shader.Length > 0 && !spec.Shader.StartsWith("Assets/", StringComparison.Ordinal))
             spec = spec with { Shader = "Assets/Shaders/" + spec.Shader.Trim('/') };
         if (spec.Size is not [> 0, > 0])
             throw new BenchSpecException("\"size\" is [width, height]");

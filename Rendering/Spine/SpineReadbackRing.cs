@@ -69,6 +69,7 @@ internal sealed class SpineReadbackRing : IDisposable
             offset += len;
         }
         tb.Unmap();
+        bridge.PublishFrame(_lastDrainedFrame);
         return cursor;
     }
 

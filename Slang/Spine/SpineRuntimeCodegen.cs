@@ -161,6 +161,7 @@ internal static class SpineRuntimeCodegen
             [shader("compute")] [numthreads(64, 1, 1)]
             void {{SpineSlangCodegen.PrepEntry}}(uint3 _tid : SV_DispatchThreadID)
             {
+            {{SpineLaps.Begin("draw prep")}}
                 uint e = _tid.x;
                 if (e >= _spineLiveEnd()) return;
                 SpineWorldMeta* world = _spineWorld();
@@ -226,6 +227,7 @@ internal static class SpineRuntimeCodegen
         [shader("compute")] [numthreads({{SpinePlan.SortThreads}}, 1, 1)]
         void {{SpineSlangCodegen.SortEntry}}(uint3 _gid : SV_GroupThreadID, uint3 _wg : SV_GroupID)
         {
+        {{SpineLaps.Begin("draw sort")}}
             bool opaque = _wg.x == 1u;
             uint n = min(_spineDrawCounts()[opaque ? 0u : 1u], {{SpinePlan.MaxDraws}}u);
             SpineDrawCmd* buf = _spineCmds(opaque ? {{SpinePlan.OpaqueCommandsSlot}}u : {{SpinePlan.OrderedCommandsSlot}}u);

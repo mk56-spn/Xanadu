@@ -186,6 +186,10 @@ public sealed class GpuBridgeChannel : IGpuBridge, IGpuBridgeBackend
         slot.Dirty = false;
     }
 
+    public long OutboxFrame { get; private set; } = -1;
+
+    public void PublishFrame(long frame) => OutboxFrame = frame;
+
     public void PublishTextureIndex(string name, uint bindlessIndex)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);

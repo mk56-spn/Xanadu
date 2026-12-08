@@ -22,7 +22,7 @@ internal static class BenchResults
         Summary[] summaries = [.. run.Settings.Select((setting, k) => Summarise(setting, run.Samples[k], entries))];
         Save(System.IO.Path.Combine(folder, "results.json"), new
         {
-            spec.Shader,
+            spec.Name,
             spec.Size,
             framesPerSetting = spec.Frames,
             unit = "GPU cycles summed over every thread, a frame; threads are invocations of the entry",
@@ -54,7 +54,7 @@ internal static class BenchResults
     /// </summary>
     private static object Graph(BenchSpec spec, IReadOnlyList<BenchSetting> settings, Summary[] summaries)
     {
-        string title = spec.Title ?? $"{spec.Shader}: GPU cycles a frame";
+        string title = spec.Title ?? $"{spec.Name}: GPU cycles a frame";
         string note = $"Median of {spec.Frames} frames a setting at {spec.Size[0]}x{spec.Size[1]}; " +
                       $"widest p10 to p90 spread {WidestSpread(summaries):0.#}% of its median.";
         string[] swept = [.. spec.Sweep.Keys];

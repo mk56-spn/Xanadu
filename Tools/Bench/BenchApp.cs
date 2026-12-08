@@ -21,7 +21,7 @@ internal sealed class BenchApp : HostApp
     private readonly BenchSpec _spec;
     private readonly string _folder;
     private readonly BenchRun _run;
-    private readonly CanvasMaterial _material;
+    private readonly IBenchTarget _target;
     private readonly Label _status;
     private float _waited;
     private bool _finished;
@@ -30,16 +30,31 @@ internal sealed class BenchApp : HostApp
     {
         _spec = spec;
         _folder = folder;
-        if (!System.IO.Directory.Exists(Xanadu.Core.Storage.GamePaths.Full(spec.Shader)))
-            throw new BenchSpecException($"no stack at {spec.Shader}");
-        _material = new CanvasMaterial(spec.Shader);
-        _run = new BenchRun(spec, _material);
         UiNode page = UiNode.Layer(Entities, default, UiLayers.Base, stage: UiStage.Full).Page()
             .Pad(Space.Xxl).Gap(Space.Md).Backing();
         page.Add(
-            new Label(spec.Title ?? spec.Shader, UiType.Heading, ink: Ink.Accent),
-            (_status = new Label("", UiType.Body, ink: Ink.Dim, fit: true, width: spec.Size[0])),
-            new DeferredRect(_material, spec.Size[0], spec.Size[1]));
+            new Label(spec.Title ?? spec.Name, UiType.Heading, ink: Ink.Accent),
+            (_status = new Label("", UiType.Body, ink: Ink.Dim, fit: true, width: spec.Size[0])));
+        _target = spec.Spine.Length > 0 ? LoadSpine(spec) : Stack(spec, page);
+        _run = new BenchRun(spec, _target);
+    }
+
+    private static MaterialTarget Stack(BenchSpec spec, UiNode page)
+    {
+        if (!System.IO.Directory.Exists(Xanadu.Core.Storage.GamePaths.Full(spec.Shader)))
+            throw new BenchSpecException($"no stack at {spec.Shader}");
+        var material = new CanvasMaterial(spec.Shader);
+        page.Add(new DeferredRect(material, spec.Size[0], spec.Size[1]));
+        return new MaterialTarget(material, spec.Shader);
+    }
+
+    /// <summary>The plan in place of the host's engine world: it runs every frame and draws over the stage.</summary>
+    private SpineTarget LoadSpine(BenchSpec spec)
+    {
+        string entry = string.Concat(spec.Spine.Select(module => $"use {module};\n"));
+        string[] roots = [.. spec.Roots.Select(System.IO.Path.GetFullPath), Xanadu.Core.Storage.GamePaths.Full("Assets/Shaders/Spine")];
+        Xanadu.Slang.Spine.SpinePlan plan = Renderer.Spine.LoadSources([("bench.xs", entry)], roots);
+        return new SpineTarget(Renderer.Spine, plan);
     }
 
     /// <summary>The design-size window, hidden: a shot is due, so the host never shows it (the last frame is saved at the end).</summary>
@@ -50,11 +65,12 @@ internal sealed class BenchApp : HostApp
     {
         if (_finished)
             return;
+        _target.Frame();
         bool running = _run.Step();
         _status.Node.SetText(_run.Status);
         if (!running && !_run.Done && (_waited += delta) > CompileSeconds)
         {
-            Console.Error.WriteLine($"bench: {_spec.Shader} never reported its laps in {CompileSeconds} s (did it compile? is it drawn?)");
+            Console.Error.WriteLine($"bench: {_spec.Name} never reported its laps in {CompileSeconds} s (did it compile? is it drawn?)");
             Environment.ExitCode = 1;
             Finish();
             return;
@@ -62,8 +78,8 @@ internal sealed class BenchApp : HostApp
 
         if (!_run.Done)
             return;
-        IReadOnlyList<string> entries = AutoLaps.Entries(_spec.Shader);
-        if (entries.Count == 0 && AutoLaps.Stacks.FirstOrDefault(name => name.Contains(_spec.Shader, StringComparison.Ordinal)) is { } named)
+        IReadOnlyList<string> entries = AutoLaps.Entries(_target.Stack);
+        if (entries.Count == 0 && AutoLaps.Stacks.FirstOrDefault(name => name.Contains(_target.Stack, StringComparison.Ordinal)) is { } named)
             entries = AutoLaps.Entries(named);
         BenchResults.Write(_spec, _run, entries, _folder);
         Console.WriteLine($"entries: {string.Join(", ", entries)}");

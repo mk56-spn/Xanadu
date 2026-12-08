@@ -83,8 +83,8 @@ public sealed record SpineOutboxSlot(string Name, string Type, int BdaSlot, int 
 /// <summary>One system-local list: its generated name, BDA slot, row stride and rows.</summary>
 public sealed record SpineListSlot(string Name, string Type, int BdaSlot, int Stride, int Capacity);
 
-/// <summary>One CPU-set scalar in the plan's scalar block: where it sits and how big it is.</summary>
-public sealed record SpineScalarSlot(string Name, int Offset, int Size);
+/// <summary>One CPU-set scalar in the plan's scalar block: its Slang type, where it sits and how big it is.</summary>
+public sealed record SpineScalarSlot(string Name, string Type, int Offset, int Size);
 
 /// <summary>
 /// Pure compiled execution plan for the 3-Doll Matryoshka Spine (Docs/xslang/spine.md §4, §8).

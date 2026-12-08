@@ -16,7 +16,7 @@ public static class AutoLaps
     public const string List = "xanaduLaps";
 
     /// <summary>How many entries a stack can time, and the words each takes (cycles low, high; threads low, high).</summary>
-    public const int Slots = 32, Words = 4;
+    public const int Slots = 64, Words = 4;
 
     private const string Began = "xanaduLapBegin", Ended = "xanaduLapEnd";
 
@@ -78,7 +78,15 @@ public static class AutoLaps
         }
     }
 
-    private static int SlotOf(string stack, string entry)
+    /// <summary>Drops the slots <paramref name="stack"/> handed out, for a compile that replaces all of it.</summary>
+    public static void Forget(string stack)
+    {
+        lock (Lock)
+            Named.Remove(stack);
+    }
+
+    /// <summary>The slot <paramref name="entry"/> of <paramref name="stack"/> adds its laps to, handed out on first use.</summary>
+    public static int SlotOf(string stack, string entry)
     {
         lock (Lock)
         {

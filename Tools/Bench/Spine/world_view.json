@@ -1,0 +1,7 @@
+{
+  "spine": ["bench_world", "engine.world_view", "ui2d_draw.frag", "engine.text.frag"],
+  "roots": ["Tools/Bench/Spine"],
+  "title": "Spine world: the world viewer over its own world",
+  "frames": 120, "warmup": 20, "rounds": 2,
+  "sweep": { "benchNodes": [1000, 16000] }
+}

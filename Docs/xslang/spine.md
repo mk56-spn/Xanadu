@@ -853,6 +853,29 @@ So 65 536 ids ≈ 50 MB, 1 M ≈ 770 MB, and every new component adds its stride
 - **Past the cap it used to fail silently** (every spawn aliased onto the last id). As of this handoff it throws instead;
   see §10.6.
 
+**Baseline in GPU cycles** (§10.9 step 2, `Tools/Bench` Spine mode, 2026-12-09, dense layout). Probe: a module
+spawning `benchNodes` ui2d boxes in rows of 40, drawn by `ui2d_draw`: `Tools/Bench/Spine/` (`ui2d.json`,
+`world_view.json`). Millions of
+cycles a frame, summed over threads:
+
+| Entry | 1 000 nodes | 4 000 | 16 000 |
+| --- | ---: | ---: | ---: |
+| draw prep | 190 | 188 | 212 |
+| ui2d_prep | 87 | 87 | 96 |
+| ui2d_order | 739 | 769 | 807 |
+| ui2d_arrange_level | 65 | 67 | 69 |
+| ui2d_hit_large | 95 | 95 | 102 |
+| ui2d_layout | 46 | 46 | 48 |
+| ui2d_fill_rects | 115 | 115 | — |
+| ui2d_text_rects (no text in the probe) | 51 | 50 | — |
+| view_scan (world viewer over the same world, 1 000 / 16 000) | 709 | | 726 |
+| draw sort | 9 042 | 8 939 | 9 191 |
+
+Nearly flat in node count: every `each entity` system and draw prep run one thread per id up to the GPU cursor, which
+starts past the CPU's 32 768 ids, so 1 000 nodes pay for ~34 000 threads. `ui2d_text_rects` costs 51 M with no text in
+the world. **The draw sort (~9 G a frame) is not a storage problem**: one workgroup a stream runs a bitonic sort with a
+device barrier per step; noted for later, out of scope here.
+
 Friflo stores the same data in a way that costs memory per *live entity × its own components*, walks only matching
 archetypes, and recycles ids. Mirror it.
 
@@ -882,34 +905,65 @@ The files that define the model (all under `src/ECS/`):
 
 ### 10.3 Friflo's model, rule by rule (what to mirror)
 
-1. **Entity = id + revision.** `EntityNode { archetype, compIndex, revision, … }` per id in `nodes[]`, grown on demand
-   (`EnsureNodesLength`). Alive ⇔ `archetype != null && revision == handle.revision`. Deleting bumps the revision, so
-   stale handles fail.
-2. **Ids are recycled.** `NewId()` pops the `recycleIds` stack (skipping ids that are alive again), else `++sequenceId`
-   (skipping live ids). `DeleteNode` pushes the id. `RecycleIds` defaults to true.
-3. **An archetype is an exact set of components *and tags*.** Key = `ComponentTypes` bitset ⊕ `Tags` bitset (256 bits
-   each); hash = XOR of their hashes; lookup in `archSet`; created on a miss and appended to `archs[]` with an
-   `archIndex`. Archetypes are never removed. **Adding or removing a tag moves the entity**, exactly like a component.
-4. **Storage per archetype.** For each of its components one `StructHeap<T>` (a dense `T[]`), plus `entityIds[]`
-   (row → id) and `entityCount`. Capacity starts at `MinCapacity` = 512, **doubles** when full, **halves** when the count
-   falls to a quarter (`shrinkThreshold`, gated by the store's `ShrinkRatioThreshold`, default 10).
-5. **A move** (`MoveEntityTo`): append a row at the target's end; for each target heap copy the value from the source
-   heap if the source has that component, else write `default`; then **swap-remove** the source row: the source's last
-   row moves into the hole, its entity's `node.compIndex` is updated, `entityCount--`.
-6. **Add/remove component** = move to `GetArchetypeWith/Without(arch, kind)`, with per-archetype edge caches
-   (`componentAdd` / `componentRemove`), then write the value into the new heap.
+Checked line by line against `engine-v4.0.0-preview.2` on 2026-12-09 (§10.9 step 1). Where the first draft of this note
+was wrong, the rule says so.
+
+1. **Entity = id + revision.** `EntityNode { archetype, compIndex, revision (short, 16 bits, wraps), … }` per id in
+   `nodes[]`; `EnsureNodesLength` grows it to `max(needed, 2 × length)`. **Id 0 is never handed out** (`MinNodeId` = 1;
+   `sequenceId` starts at 0 and pre-increments). Alive ⇔ `archetype != null && revision == handle.revision`. Delete
+   sets the node to `default` and stores `revision + 1`, so stale handles fail.
+2. **Ids are recycled.** `NewId()` pops the `recycleIds` stack (LIFO), skipping ids whose node is alive again, else
+   `++sequenceId`, skipping live ids. `DeleteNode` pushes the id. `RecycleIds` defaults to true.
+   `CommandBuffer.CreateEntity()` calls `NewId()` at record time (under a lock), so the id is real at once.
+3. **An archetype is an exact set of components *and tags*.** Key = `ComponentTypes` bitset + `Tags` bitset (256 bits
+   each; hash = XOR of the four 64-bit words of each, the two XORed); lookup in `archSet`; created on a miss and
+   appended to `archs[]` (array doubles) with `archIndex` = its position. Archetype 0 is the default (no components, no
+   tags), where `CreateEntity()` puts new entities. Archetypes are never removed. **Adding or removing a tag moves the
+   entity**, exactly like a component.
+4. **Storage per archetype.** For each of its components one `StructHeap<T>` (a dense `T[]`, length padded up for SIMD
+   by `SimdUtils.CalcCapacity`), plus `entityIds[]` (row → id) and `entityCount`. Capacity starts at `MinCapacity` =
+   512 and **doubles** when an add finds it full. **Shrink:** after a remove, when `count ≤ capacity / 4` the archetype
+   halves. Two gates (draft had them wrong): (a) an archetype whose `capacity / 4 < 512` (capacity < 2048) never
+   shrinks; (b) shrinking only happens while the store's **sum of all archetype capacities > `ShrinkRatioThreshold`
+   (default 10) × live entity count**.
+5. **A move** (`MoveEntityTo`): no-op when source = target. Else append a row at the target's end (grow first if
+   full); for each target heap copy the value from the source heap if the source has that component, else write
+   `default`; then **swap-remove** the source row: the source's last row moves into the hole, its entity's
+   `node.compIndex` is updated, `entityCount--`, then maybe shrink (rule 4).
+6. **Add/remove component, directly (not via a CommandBuffer).** Adding a component the entity already has does not
+   move it: the value is overwritten in place. Removing one it lacks is a no-op. Otherwise move to
+   `GetArchetypeWith/Without(arch, kind)`, which tries the per-archetype edge cache (`componentAdd` /
+   `componentRemove`, single component only), then the hash set, then creates; then write the value. Tag changes skip
+   the edge cache and go straight to the hash set. **CommandBuffer playback never uses the edge cache** (rule 10).
 7. **Delete** = swap-remove from the archetype, clear the node, `revision++`, push the id for reuse.
-8. **Queries match archetypes, not entities.** `ArchetypeQuery` keeps the list of archetypes whose components `HasAll`
-   the required ones and whose tags pass `IsTagsMatch` (AllTags / AnyTags / WithoutAllTags / WithoutAnyTags). The
-   `Disabled` tag is excluded unless `WithDisabled()`. The list is updated **incrementally**: only archetypes created
-   since `lastArchetypeCount` are tested. Iteration is per archetype over rows `[0, entityCount)` as dense spans
-   (`Chunk<T>`), with no per-entity test.
-9. **Structural changes inside a query loop throw**; they go through a `CommandBuffer`.
-10. **CommandBuffer playback folds changes per entity, then moves each entity once.** `CreateEntity()` reserves the id
-    immediately. `Playback()` runs: entity commands (create/delete) → tag commands folded into one `EntityChange`
-    `{componentTypes, tags, oldArchetype}` per entity → component commands folded into the same record →
-    `UpdateEntityArchetypes`: **one** `GetArchetype` + `MoveEntityTo` per changed entity → component values written into
-    the new heaps (`ExecuteCommands`) → events.
+8. **Queries match archetypes, not entities.** `ArchetypeQuery.GetArchetypes()` keeps the archetypes that pass three
+   tests: `componentTypes.HasAll(required)` (the query's generic arguments), `IsTagsMatch(tags)` and
+   `IsComponentsMatch(componentTypes)` (the filter's All/Any/WithoutAll/WithoutAny over components; the draft missed
+   this one). Both filter tests share one quirk worth copying exactly: **with both `Any` and `All` set, a match is
+   `HasAny(any) || HasAll(all)`**, not AND; with only `All` it is `HasAll`; `WithoutAny` rejects on any overlap,
+   `WithoutAll` only when all are present. `Disabled` is put into `WithoutAnyTags` by default; `WithDisabled()` takes it
+   out. The list is updated **incrementally**: only archetypes with index ≥ `lastArchetypeCount` are tested (a filter
+   change resets it to 0). Iteration is per archetype over rows `[0, entityCount)` as dense spans (`Chunk<T>`), with
+   no per-entity test.
+9. **Structural changes inside a query loop throw.** Enumerating `query.Entities` or `query.Chunks` bumps
+   `activeQueryLoops`; any direct add/remove/create/delete, and `CommandBuffer.Playback()` itself, throws while it is
+   > 0. Changes go through a `CommandBuffer` instead.
+10. **CommandBuffer playback** (`CommandBuffer.Playback`), in this exact order (the draft had deletes last; they are
+    first):
+    1. **Entity commands, in recording order, applied at once:** create puts the reserved id into the default
+       archetype; delete deletes immediately (rule 7). A later tag or component command on an entity deleted here
+       **throws "entity not found"**.
+    2. **Tag commands, in recording order**, folded into one `EntityChange { componentTypes, tags, oldArchetype }` per
+       entity (seeded from the entity's current archetype): add sets the bit, remove clears it, so **the last command
+       per (entity, tag) wins**.
+    3. **Component commands, per component type** (types in index order, each type's commands in recording order),
+       folded into the same record the same way: **last add/remove per (entity, component) wins**.
+    4. **`UpdateEntityArchetypes`:** for each change record whose bits differ from its old archetype, **one**
+       `GetArchetype(components, tags)` (hash set, create on miss) and **one** `MoveEntityTo`.
+    5. **`ExecuteCommands`:** per component type, every *add* command in recording order writes its value into the
+       entity's current heap (so the last add's value wins); if the entity no longer has the component (removed after
+       the add) the write is skipped.
+    6. Script and child commands, then tag and component events (out of scope, §10.7).
 
 ### 10.4 What the Spine does today (what changes)
 
@@ -952,24 +1006,32 @@ world_view.xs 4; `_spineHasBit/SetBit/ClearBit` — ui2d.xs 8, world_view.xs 2. 
   recorded with it. Reading a component an entity gains this frame reads the default until playback (same as Friflo).
 - **GPU:** where Friflo plays back when the caller says so, the compiler knows statically which Doll 1 steps record
   structural changes; insert a playback after each such step (or after each `after`-group). §10.8 item 1.
-- Playback passes, mirroring `Playback()` in order:
-  1. **Fold** per entity: OR/AND masks of component and tag kinds into one change record per entity (rule 10). **GPU:**
-     Friflo applies commands in recording order; threads record in any order. Make it deterministic: sort the command
-     stream by `(entity, sequence)` first, or define add-wins / remove-wins and document it.
-  2. **Resolve** each changed entity's target archetype: edge cache, else hash lookup, else create (claim the next
-     `archIndex`, init its heaps).
-  3. **Reserve** rows in targets (atomic add on `count`); grow any archetype whose count would pass its capacity in a
+- Playback passes, mirroring `Playback()` in order (rule 10):
+  1. **Delete** every entity with a despawn command: it leaves a hole in its archetype (closed in step 6), its node
+     is cleared, `revision++`, its id is pushed onto `freeIds` (rule 7). Any other command aimed at it this playback
+     sets the error word: Friflo throws "entity not found" here, so the GPU fails loudly too (§10.6).
+  2. **Fold** per entity: one change record `{components, tags, oldArch}` seeded from its current archetype (none for a
+     create). Per `(entity, kind)` **the last recorded command wins** (rule 10.2–10.3). **GPU:** threads record in any
+     order, so "recorded order" is defined as the key `(step, recording thread's dispatch index, statement index)` and
+     the stream is sorted by `(entity, kind, key)` before folding. §10.8 item 6.
+  3. **Resolve** each record whose bits changed to its target archetype: hash lookup, else create (claim the next
+     `archIndex`, init its heaps). No edge cache, as in Friflo's playback (rule 6); add one later only if the bench
+     asks for it. **GPU:** a create goes straight to its target archetype instead of through the default archetype
+     first; same end state, one move fewer.
+  4. **Reserve** rows in targets (atomic add on `count`); grow any archetype whose count would pass its capacity in a
      grow pass *before* copying.
-  4. **Copy** each moved entity's components source → target, `default` for ones it gains (rule 5).
-  5. **Close the holes** in sources. **GPU:** a parallel swap-remove races; use "fill holes from the tail": per archetype,
-     the survivors among the last `h` rows (`h` = rows leaving) move into the holes below `count − h`, and their
-     `nodes[].row` is updated. Same result as rule 5's swap-remove, done in parallel.
-  6. **Write** the values recorded with `add` into the new rows (`ExecuteCommands`).
-  7. **Delete**: no target; clear the node, `revision++`, push the id onto `freeIds` (rule 7).
-  8. Shrink pass (rule 4), optional at first.
+  5. **Copy** each moved entity's components source → target, `default` for ones it gains (rule 5).
+  6. **Close the holes** (moves out and deletes). **GPU:** a parallel swap-remove races; use "fill holes from the
+     tail": per archetype, the survivors among the last `h` rows (`h` = rows leaving) move into the holes below
+     `count − h`, and their `nodes[].row` is updated. Same set of rows as rule 5's swap-remove; the row order can
+     differ, which nothing may depend on (Friflo makes no row-order promise either).
+  7. **Write** the values recorded with `add`, per component, last add wins; skipped when the entity no longer has
+     the component (removed after the add) (rule 10.5).
+  8. Shrink pass (rule 4, both gates), optional at first.
 
 **Queries (rule 8).** The compiler turns every `each entity` system and every fragment into a query
-(required `in`/`inout` columns, `with`/`without`, `Disabled` unless asked). Per query, a match pass tests only
+(required `in`/`inout` columns, `with`/`without` over tags and components with Friflo's Any/All quirk, `Disabled`
+unless asked). Per query, a match pass tests only
 archetypes created since its last check and appends matching `archIndex`es (incremental, like `lastArchetypeCount`).
 Dispatch is indirect over the sum of those archetypes' rows: a small prefix-sum pass per query turns
 `thread → (archetype, row)`, or one workgroup range per archetype (Friflo's chunks). In the body, `in UiNode n` reads
@@ -997,21 +1059,25 @@ Friflo's events (`OnComponentChanged`, `EventRecorder`), signals, relations (`IR
 components, the entity tree (`TreeNode`; ui2d keeps `UiNode.parentId` as a plain id for now), `SoA` heaps, and
 `EntityBatch`. Each is a later mirror of the matching Friflo file.
 
-### 10.8 Decisions to ask the user before building
+### 10.8 Decisions (answered by the user 2026-12-09)
 
-1. **Playback points:** after every Doll 1 step that records structural changes (closest to "a system's CommandBuffer"),
-   once per frame, or author-placed?
-2. **Heap allocation:** GPU-side allocator (size-class free lists) vs the CPU growing the pool between frames from
-   counts read back (one frame late; conflicts with the sandbox rule).
-3. **`idCap` and `archCap` defaults** (per world, per plan?), now that an id costs ~12 B instead of ~770 B.
-4. **Link tables → components** (`Target`, `DrawOrder`, …): Friflo would make them components; confirm.
-5. **CPU-mirrored entities:** keep a reserved id range, or let the CPU take GPU ids through the same allocator.
-6. **Determinism of folding** (sort by entity + sequence vs fixed add/remove precedence).
+1. **Playback points:** after every Doll 1 step that records structural changes (a step owns its CommandBuffer).
+2. **Heap allocation:** on the GPU, by the playback passes: power-of-two size classes with a free list per class in one
+   device pool. The CPU only sizes the pool; running out throws (§10.6).
+3. **Caps:** `idCap` = 1 M ids (12 MB of nodes), `archCap` = 4096, both per plan.
+4. **Link tables → components** (`Target`, `Reads`, `MaterialRef`, `ThemeRef`, `DrawOrder`), as Friflo would model them.
+5. **CPU-mirrored entities:** a reserved id range `[1, cpuCap]` in the node table (Friflo's `CreateEntity(id)`); CPU id
+   = GPU id, no map.
+6. **Fold order:** "recorded order" = `(step, dispatch index, statement index)`; the stream is sorted by
+   `(entity, kind, that key)` and the last command wins.
+7. **Commands aimed at an entity despawned in the same playback throw**, like Friflo: an error word in the readback
+   and a `SpineWorld…Exception` naming the case.
 
 ### 10.9 Order of work (each step ends green: builds, `dotnet test Slang/Tests`, `UI/Tests`, a visual check)
 
-1. **Read** the §10.2 files end to end. Write down any Friflo rule this section got wrong and fix this section first.
-2. **Bench the baseline** with `Tools/Bench` (GPU cycles, never frame times): ui2d layout, draw prep, the world viewer,
+1. ~~**Read** the §10.2 files end to end. Write down any Friflo rule this section got wrong and fix this section first.~~
+   Done 2026-12-09: §10.3 rules 1, 3, 4, 6, 8, 9, 10 and §10.5's playback order corrected.
+2. ~~**Bench the baseline**~~ Done 2026-12-09 (§10.1), after giving `Tools/Bench` a Spine mode. Was: **Bench the baseline** with `Tools/Bench` (GPU cycles, never frame times): ui2d layout, draw prep, the world viewer,
    at today's cap. These are the numbers the rewrite must beat (agents.md: no more cost than before).
 3. **ABI + compiler:** node table, archetype table, heap pool, command stream, queries, the `get/has` accessors. Test
    the language and runtime with snippets written in the tests (agents.md: no tests pinned to shipped shaders).

@@ -35,6 +35,9 @@ public interface IGpuBridge
     /// <summary>Reads rows emitted by the GPU for <paramref name="id"/> from the newest completed fence.</summary>
     ReadOnlySpan<T> ReadOutbox<T>(OutboxId<T> id) where T : unmanaged;
 
+    /// <summary>The frame the outboxes <see cref="ReadOutbox{T}"/> returns were written in; -1 before any came back.</summary>
+    long OutboxFrame { get; }
+
     /// <summary>Sample count for the built-in FinalFrame Surface (1 or 4).</summary>
     int FinalFrameSamples { get; set; }
 
@@ -59,6 +62,9 @@ public interface IGpuBridgeBackend
     IReadOnlyList<StagedTexture> TakeStagedTextures();
 
     void PublishOutbox(string name, ReadOnlySpan<byte> bytes, int count);
+
+    /// <summary>Marks the outboxes just published as written in <paramref name="frame"/>.</summary>
+    void PublishFrame(long frame);
 
     void PublishTextureIndex(string name, uint bindlessIndex);
 }

@@ -27,7 +27,7 @@ public static class SpineBackend
 
     public static SpinePlan Compile(SpineIr ir, SpineInstrumentation? instrumentation = null)
     {
-        ir = SpineInstrumentation.Prepare(ir, instrumentation);
+        ir = SpineLaps.Prepare(SpineInstrumentation.Prepare(ir, instrumentation));
         SpineLibrary.Prepared prepared = SpineLibrary.Prepare(LibraryPath, ir.SlangImports);
         string? library = prepared.Folder;
         SpineSlangCodegen.EmittedModule emitted = SpineSlangCodegen.EmitAll(ir, instrumentation, prepared.HasAmbient);

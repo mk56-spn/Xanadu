@@ -36,7 +36,7 @@ internal sealed record SpineLayouts(
             {
                 if (!members.TryGetValue(u.Name, out (uint Offset, uint Size) at))
                     throw new System.InvalidOperationException($"Spine: no offset in the layout probe for scalar {u.Name}");
-                scalars.Add(new SpineScalarSlot(u.Name, (int)at.Offset, (int)at.Size));
+                scalars.Add(new SpineScalarSlot(u.Name, u.Type, (int)at.Offset, (int)at.Size));
             }
         }
 

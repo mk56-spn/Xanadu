@@ -37,7 +37,7 @@ internal static class SpineSlangCodegen
     public static EmittedModule EmitAll(SpineIr ir, SpineInstrumentation? instrumentation = null, bool ambient = false)
     {
         SpineSlots slots = AssignSlots(ir);
-        string header = SpineAbi.BuildHeader(ir, slots, ambient) + SpineRuntimeCodegen.Shared() + SpineInstrumentation.Header(instrumentation);
+        string header = SpineAbi.BuildHeader(ir, slots, ambient) + SpineRuntimeCodegen.Shared() + SpineInstrumentation.Header(instrumentation) + SpineLaps.Header();
         var names = new SpineNames(slots);
 
         List<EmittedEntry> compute =
@@ -132,6 +132,7 @@ internal static class SpineSlangCodegen
         sb.AppendLine($"void {MainEntry(sys.Name)}(uint3 _tid : SV_DispatchThreadID, uint3 _gid : SV_GroupThreadID, uint3 _wg : SV_GroupID)");
         sb.AppendLine("{");
         sb.AppendLine(SpineAbi.Enter);
+        sb.AppendLine(SpineLaps.Begin(sys.Name));
 
         if (sys.Repeat is { } rep)
             sb.AppendLine($"    uint {rep.Round} = _spineFrame.round;");

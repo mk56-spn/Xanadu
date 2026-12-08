@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using Xanadu.Slang;
-using Xanadu.Ui.Systems.Canvas;
 
 namespace Xanadu.Bench;
 
@@ -10,7 +9,7 @@ namespace Xanadu.Bench;
 /// round's share of frames is in. Frames are the read backs' own numbers, so a late or skipped read back still
 /// divides by the frames it covers.
 /// </summary>
-internal sealed class BenchRun(BenchSpec spec, CanvasMaterial material)
+internal sealed class BenchRun(BenchSpec spec, IBenchTarget target)
 {
     private readonly BenchSetting[] _settings = spec.Settings();
     private readonly UniformValue[] _held = spec.Held();
@@ -28,7 +27,7 @@ internal sealed class BenchRun(BenchSpec spec, CanvasMaterial material)
     public bool Done => _step >= _settings.Length * spec.Rounds;
 
     /// <summary>What the bench is doing, for the screen.</summary>
-    public string Status => _step < 0 ? $"compiling {spec.Shader}…"
+    public string Status => _step < 0 ? $"compiling {spec.Name}…"
         : Done ? "done"
         : $"round {_step / _settings.Length + 1} of {spec.Rounds}  ·  {Current.Label}  ·  {(_measuring ? "measuring" : "settling")}";
 
@@ -37,14 +36,13 @@ internal sealed class BenchRun(BenchSpec spec, CanvasMaterial material)
     /// <summary>One frame: false while the stack hasn't reported yet.</summary>
     public bool Step()
     {
-        if (Done || !material.Reports.TryGet(AutoLaps.List, out ReadOnlySpan<byte> bytes))
+        if (Done || !target.TryLaps(out ReadOnlySpan<byte> bytes, out long frame))
             return false;
 
-        long frame = material.Reports.LastFrame;
         if (_step < 0)
         {
             foreach (UniformValue value in _held)
-                material.Set(value.Name, value.Value);
+                target.Set(value.Name, value.Value);
             Next(frame);
             return true;
         }
@@ -78,7 +76,7 @@ internal sealed class BenchRun(BenchSpec spec, CanvasMaterial material)
         if (Done)
             return;
         foreach (UniformValue value in Current.Values)
-            material.Set(value.Name, value.Value);
+            target.Set(value.Name, value.Value);
     }
 
     private static List<BenchSample>[] InitSamples(int count)
