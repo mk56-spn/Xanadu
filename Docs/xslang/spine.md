@@ -695,7 +695,7 @@ ports (canvas 98 lines against 2028, rig 91 against 2254). Only the screen mip p
 - Names that clash with the library are renamed (`Spike` → `SpikeCell`); check `struct|namespace <Name>` in
   `Assets/Shaders/Library` before naming a component.
 
-### 9.3 Decisions and Open Questions (3 and 6 are decided; ask the user before porting the rest)
+### 9.3 Decisions and Open Questions (3, 6 and 7 are decided; ask the user before porting the rest)
 1. **Layer composition:** `Layers/*` and `Ui/text_gradient` change the colour an item already has (its texture, the
    look under it, its recorded text). On the Spine an entity's looks are separate draws that blend; options are a
    look reading `backdrop` (costly), layers as pure functions a look calls in sequence (the compiler or CPU picks the
@@ -734,7 +734,24 @@ ports (canvas 98 lines against 2028, rig 91 against 2254). Only the screen mip p
    (`ShelfComponents`, `Name` = path) and `WorkspaceSignals`' open-by-path take one stack path today and become
    "open this module and the files it uses", as tabs (§8.5). `Learn/README.md` moves with the tutorials and lists the
    files each one has.
-7. **Pipeline budget:** a pass holds `(corner systems + 1) × fragments ≤ SpinePlan.MaxShaders` (32) pipelines. With
+7. **F3 lists the GPU entities — decided:** the F3 debug menu gets a **GPU** tab beside the CPU archetype table.
+   The Spine world is an ECS too, so the debugger shows both. It is also dogfood: the tab is built as Spine content,
+   the way an author would build it. **The data never round-trips to the CPU:** no outbox and no readback.
+   - **CPU side, F3's own UI:** it owns the tab and the panel's rect only. While the tab is shown, it keeps one GPU
+     entity with `DrawRect` = the panel's rect, `Target`, `DrawOrder` (a `UiLayers` name) and the colours from
+     `DebugPalette`, all one-way uploads. Scroll, sort and selection go up through an inbox like any pointer input.
+     Hiding the tab hides that entity.
+   - **GPU side, `Systems/engine/debug_world.xs` + its look:**
+     - Doll 1 systems walk the live ids (`_spineLiveEnd()`) and their presence words, and group them by signature
+       (the archetype). They keep the count, mirrored versus GPU-spawned (`cpuEnd` / `gpuCursor`), targets, draw
+       order, arena use and list capacities.
+     - Rows are `ui2d` entities, per the GPU UI rule, with the same columns as the CPU table where they mean the same
+       thing: signature, count, delta, capacity, used %, components, tags. Selecting a row lists its entities.
+     - Component and tag names come from a name table the compiler emits with the plan, since they are known at
+       compile time.
+   - **Depends on:** text in looks (item 4) becomes a requirement, since numbers are formatted to glyphs on the
+     GPU; and a table that scrolls in `ui2d`.
+8. **Pipeline budget:** a pass holds `(corner systems + 1) × fragments ≤ SpinePlan.MaxShaders` (32) pipelines. With
    the engine's corner systems and ~30 content looks in one plan this overflows; the cutover needs pipelines for the
    pairs actually used (or per-target plans) instead of the full matrix.
 
