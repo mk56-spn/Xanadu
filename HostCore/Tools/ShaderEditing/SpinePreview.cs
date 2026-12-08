@@ -55,6 +55,9 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
             || label.Contains("Spine\\", StringComparison.OrdinalIgnoreCase))
             return true;
 
+        if (source.Contains("import xanadu;", StringComparison.Ordinal))
+            return false;
+
         foreach (string line in source.Split('\n'))
         {
             string t = line.TrimStart();
@@ -67,8 +70,7 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
                 || t.StartsWith("use ", StringComparison.Ordinal)
                 || t.Contains("each entity ", StringComparison.Ordinal)
                 || t.Contains("each corner ", StringComparison.Ordinal)
-                || t.Contains("each fragment ", StringComparison.Ordinal)
-                || t.Contains("each meshlet ", StringComparison.Ordinal))
+                || (t.Contains("each fragment ", StringComparison.Ordinal) && t.Contains(" of entity ", StringComparison.Ordinal)))
                 return true;
         }
         return false;
@@ -76,6 +78,7 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
 
     public static PreviewBuild Compile(string label, string source, SpineInstrumentation? instrumentation = null)
     {
+        SpineBackend.LibraryPath ??= GamePaths.Full("Assets/Shaders/Library");
         string spineRoot = GamePaths.Full("Assets/Shaders/Spine");
         SpinePlan plan = SpineModules.CompileWithImports([(label, source)], [spineRoot], instrumentation);
         ShaderParam[] parms =
