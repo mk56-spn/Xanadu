@@ -26,7 +26,7 @@ internal sealed class SpineDrawPrep : IDisposable
     public SpineDrawPrep(GraphicsDevice device, SpinePlan plan)
     {
         _prepPipeline = Compute(device, plan.Runtime.Prep, 64, "spine:prep");
-        _sortPipeline = Compute(device, plan.Runtime.Sort, 1, "spine:sort");
+        _sortPipeline = Compute(device, plan.Runtime.Sort, SpinePlan.SortThreads, "spine:sort");
         QuadVertex = Shader.Create(device, plan.Runtime.QuadVertex.Spirv, "main", new ShaderCreateInfo
         {
             Format = ShaderFormat.SPIRV,
@@ -100,7 +100,7 @@ internal sealed class SpineDrawPrep : IDisposable
         DeviceLayer.Barrier(cmd);
 
         Run(cmd, _prepPipeline, frame, bda, (uint)((worldEntities + 63) / 64));
-        Run(cmd, _sortPipeline, frame, bda, 1u);
+        Run(cmd, _sortPipeline, frame, bda, 2u);
     }
 
     private static unsafe void Run<TFrame>(CommandBuffer cmd, ComputePipeline pipeline, in TFrame frame, ReadOnlySpan<byte> bda, uint groups)
@@ -116,14 +116,14 @@ internal sealed class SpineDrawPrep : IDisposable
         DeviceLayer.Barrier(cmd);
     }
 
-    private static ComputePipeline Compute(GraphicsDevice device, CompiledShader shader, uint threads, string name)
+    private static ComputePipeline Compute(GraphicsDevice device, CompiledShader shader, int threads, string name)
     {
         DeviceLayer.Naming(name);
         return ComputePipeline.Create(device, shader.Spirv, "main", new ComputePipelineCreateInfo
         {
             Format = ShaderFormat.SPIRV,
             NumUniformBuffers = 4,
-            ThreadCountX = threads,
+            ThreadCountX = (uint)threads,
             ThreadCountY = 1,
             ThreadCountZ = 1,
         });

@@ -66,6 +66,13 @@ internal sealed class SpineLab : ILabExperiment
                 float tilt;
             }
 
+            struct Bar { float4 box; float4 colour; };
+
+            component Equaliser {
+                uint bars;
+                float4 area;
+            }
+
             system setup_scene once
             {
                 if (frameIndex > 0u)
@@ -94,6 +101,11 @@ internal sealed class SpineLab : ILabExperiment
                 add Reads(badgeSurf) to card;
                 add DrawOrder(20u) to card;
 
+                let eq = spawn;
+                add Equaliser(bars: 24u, area: float4(60.0, 900.0, 900.0, 220.0)) to eq;
+                add Target(FinalFrame) to eq;
+                add DrawOrder(30u) to eq;
+
                 for (uint i = 0u; i < 24u; i++)
                 {
                     float a = float(i) * 0.261799;
@@ -108,6 +120,35 @@ internal sealed class SpineLab : ILabExperiment
                     ) to pt;
                     add Target(FinalFrame) to pt;
                 }
+            }
+
+            system equaliser_bars each entity e (in Equaliser q)
+            {
+                FrameSlice<Bar> rows = frameArena.alloc<Bar>(q.bars);
+                float width = q.area.z / float(q.bars);
+                for (uint i = 0u; i < q.bars; i++)
+                {
+                    float level = 0.2 + 0.8 * abs(sin(time * 1.7 + float(i) * 0.55));
+                    float h = q.area.w * level;
+                    Bar b = { float4(q.area.x + float(i) * width, q.area.y - h, width * 0.7, h),
+                        float4(lerp(float3(0.1, 0.9, 0.6), float3(1.0, 0.3, 0.5), level), 0.9) };
+                    rows[i] = b;
+                }
+                add DynamicMesh(rows) to e;
+            }
+
+            system equaliser_corners each corner c < 6 of Bar b of entity e (in Equaliser q)
+            {
+                static const float2 at[6] = { float2(0, 0), float2(1, 0), float2(1, 1), float2(0, 0), float2(1, 1), float2(0, 1) };
+                float2 k = at[c.index];
+                c.place(b.box.xy + k * b.box.zw, k, k * b.box.zw, b.box.zw);
+            }
+
+            system equaliser_look each fragment px of entity e (in Equaliser q, in DynamicMesh mesh)
+            {
+                Bar b = mesh.at<Bar>(px.primId);
+                float glow = 1.0 - 0.6 * px.uv.y;
+                merge float4(b.colour.rgb * glow, b.colour.a) into e.target with blend mix;
             }
 
             system record_stats once

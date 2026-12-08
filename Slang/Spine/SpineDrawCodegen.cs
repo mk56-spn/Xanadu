@@ -66,6 +66,29 @@ internal static class SpineDrawCodegen
         return sb.ToString();
     }
 
+    /// <summary>
+    /// A corner system's vertex entry. The draw's first instance is the entity (DrawPrep sets it), each instance one
+    /// of its <c>DynamicMesh</c> primitives and each vertex one corner, which the body places through <c>c.place(…)</c>.
+    /// </summary>
+    public static string Corner(SpineCornerSystem sys, string entry, SpineSlots slots, SpineNames names)
+    {
+        CornerDomain d = sys.Corner;
+        var sb = new StringBuilder();
+        sb.AppendLine("[shader(\"vertex\")]");
+        sb.AppendLine($"SpineCornerOut {entry}(uint _vid : SV_VertexID, uint _iid : SV_InstanceID, uint _base : SV_StartInstanceLocation)");
+        sb.AppendLine("{");
+        sb.AppendLine($"    Entity {d.Entity} = {{ _base, 1u }};");
+        sb.AppendLine($"    {d.PrimitiveType} {d.Primitive} = _spineComp_{DynamicMesh.Name}()[_base].at<{d.PrimitiveType}>(_iid);");
+        sb.AppendLine($"    SpineCorner {d.Corner} = SpineCorner(_vid, _base, _iid);");
+        foreach (Column col in d.Columns)
+            if (slots.Components.Any(c => c.Name == col.Type))
+                sb.AppendLine($"    {col.Type} {col.Name} = _spineRead_{col.Type}({d.Entity});");
+        sb.AppendLine(SpineBodyLowerer.Lower(sys.BodyText, slots.Components, slots.Tags, isFragment: false, names: names));
+        sb.AppendLine($"    return {d.Corner}.o;");
+        sb.AppendLine("}");
+        return sb.ToString();
+    }
+
     public static string Doll3(SpineFragmentSystem sys, string entry, SpineSlots slots, SpineNames names)
     {
         int targetCount = Math.Max(1, sys.Merges.Count);

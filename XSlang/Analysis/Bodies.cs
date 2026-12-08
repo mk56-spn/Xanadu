@@ -329,14 +329,17 @@ internal sealed class ReadLocals : QuerySystem<SourceText, Label>
                 PixelDomain pixel => pixel.Pixel,
                 MeshletDomain meshlet => meshlet.Part,
                 FragmentDomain frag => frag.Pixel,
+                CornerDomain corner => corner.Corner,
                 _ => null,
             },
             system.Domain switch
             {
                 FragmentDomain frag => frag.Entity,
                 MeshletDomain meshlet => meshlet.Entity,
+                CornerDomain corner => corner.Entity,
                 _ => null,
             },
+            (system.Domain as CornerDomain)?.Primitive,
             system.Launch switch { Launch grid => grid.Cell, RowLaunch row => row.Row, _ => null },
             system.Repeat?.Round,
         ];

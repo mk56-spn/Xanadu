@@ -31,6 +31,13 @@ public sealed record GeometryShaderEntry(
     int MaxVertices,
     int MaxTriangles);
 
+/// <summary>
+/// Compiled Doll 2 corner system: a vertex stage drawing an entity's <c>DynamicMesh</c>, an instance a primitive.
+/// <see cref="Source"/> is its vertex source in DrawPrep (0 is the full-target quad): a draw's pipeline is
+/// <c>Source * fragments + fragment</c>.
+/// </summary>
+public sealed record CornerShaderEntry(int Source, string Name, CompiledShader Shader);
+
 /// <summary>Compiled Doll 3 fragment shader entry with full Doll ancestry and MRT merge targets.</summary>
 public sealed record FragmentShaderEntry(
     int Id,
@@ -46,6 +53,7 @@ public sealed record FragmentShaderEntry(
 /// <summary>Every compiled Doll 2 and Doll 3 shader in a <see cref="SpinePlan"/>.</summary>
 public sealed record ShaderRegistry(
     IReadOnlyList<GeometryShaderEntry> Geometry,
+    IReadOnlyList<CornerShaderEntry> Corners,
     IReadOnlyList<FragmentShaderEntry> Fragments)
 {
     public FragmentShaderEntry? FindFragmentByComponent(string componentName)
@@ -125,6 +133,9 @@ public sealed record SpinePlan(
 
     /// <summary>Most fragment or geometry shaders a plan draws with.</summary>
     public const int MaxShaders = 32;
+
+    /// <summary>Threads of the draw sort's one workgroup a stream.</summary>
+    public const int SortThreads = 1024;
 
     /// <summary>Bytes of one indirect dispatch in the args table: groups x, y, z and a pad.</summary>
     public const int ArgsStride = 16;

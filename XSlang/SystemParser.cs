@@ -205,6 +205,20 @@ internal static class SystemParser
             return new MeshletDomain(part, corners, triangles, shape, Counted(cursor), entity, columns, emits);
         }
 
+        if (cursor.Accept("corner"))
+        {
+            string corner = cursor.Name();
+            cursor.Expect("<");
+            string count = cursor.Expression("of");
+            cursor.Expect("of");
+            string type = cursor.Type();
+            string primitive = cursor.Name();
+            cursor.Expect("of");
+            cursor.Expect("entity");
+            string entity = cursor.Name();
+            return new CornerDomain(corner, count, type, primitive, entity, cursor.Peek().Is("(") ? Columns(cursor) : []);
+        }
+
         if (cursor.Accept("pixel"))
         {
             string pixel = cursor.Name();

@@ -108,6 +108,17 @@ public sealed record SpineGeometrySystem(
     int Line,
     string SourceLabel);
 
+/// <summary>
+/// Doll 2 corner system: a vertex stage that places each corner of each primitive in an entity's <c>DynamicMesh</c>
+/// (one instanced draw an entity: an instance a primitive).
+/// </summary>
+public sealed record SpineCornerSystem(
+    string Name,
+    CornerDomain Corner,
+    string BodyText,
+    int Line,
+    string SourceLabel);
+
 /// <summary>Doll 3 decoupled fragment system: shades pixels of any entity wearing its component(s).</summary>
 public sealed record SpineFragmentSystem(
     string Name,
@@ -145,6 +156,7 @@ public sealed record SpineIr(
     IReadOnlyList<SpineBufferPool> BufferPools,
     IReadOnlyList<SpineDoll1System> Doll1Systems,
     IReadOnlyList<SpineGeometrySystem> GeometrySystems,
+    IReadOnlyList<SpineCornerSystem> CornerSystems,
     IReadOnlyList<SpineFragmentSystem> FragmentSystems,
     IReadOnlyList<SpineHelper> Helpers,
     int FrameArenaBytes = 16 * 1024 * 1024,

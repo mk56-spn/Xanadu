@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Collections.Generic;
 using System.Text;
 using XSlang.Compiler;
@@ -100,6 +101,8 @@ internal static class SpineAbi
 
         foreach (SpineComponent comp in ir.Components)
             sb.Append("struct ").Append(comp.Name).Append(" { ").Append(comp.BodyText).AppendLine(" };");
+        if (ir.Components.Any(comp => comp.Name == DynamicMesh.Name))
+            sb.AppendLine(DynamicMesh.Helpers);
 
         AppendScalars(sb, ir);
 

@@ -32,6 +32,7 @@ internal static class SpineSlangCodegen
 
     public static string MainEntry(string system) => $"_spine_d1_{system}";
     public static string ArgsEntry(string system) => $"_spine_args_{system}";
+    public static string CornerEntry(string system) => $"_spine_d2c_{system}";
 
     public static EmittedModule EmitAll(SpineIr ir)
     {
@@ -75,6 +76,12 @@ internal static class SpineSlangCodegen
         }
 
         List<EmittedEntry> vertex = [new(QuadEntry, "vertex", SpineRuntimeCodegen.QuadVertex(), QuadEntry, -1)];
+        for (int i = 0; i < ir.CornerSystems.Count; i++)
+        {
+            SpineCornerSystem sys = ir.CornerSystems[i];
+            string entry = CornerEntry(sys.Name);
+            vertex.Add(new EmittedEntry(entry, "vertex", SpineDrawCodegen.Corner(sys, entry, slots, names), sys.Name, i));
+        }
         return new EmittedModule(header, slots, compute, mesh, fragment, vertex, dispatches);
     }
 
@@ -142,6 +149,12 @@ internal static class SpineSlangCodegen
                 {
                     if (slots.Components.FirstOrDefault(c => c.Name == col.Type) is not { } slot)
                         continue;
+                    if (col.Access == Access.Out)
+                    {
+                        sb.AppendLine($"    {col.Type} {col.Name} = ({col.Type})0;");
+                        continue;
+                    }
+
                     sb.AppendLine($"    if (!_spineHasBit({ed.Entity}, {slot.Kind}u)) return;");
                     sb.AppendLine(col.Access == Access.In
                         ? $"    {col.Type} {col.Name} = _spineRead_{col.Type}({ed.Entity});"
@@ -170,8 +183,12 @@ internal static class SpineSlangCodegen
         if (sys.Domain is EntityDomain edOut)
         {
             foreach (Column col in edOut.Columns)
-                if (col.Access is Access.Out or Access.InOut && slots.Components.Any(c => c.Name == col.Type))
+                if (col.Access is Access.Out or Access.InOut && slots.Components.FirstOrDefault(c => c.Name == col.Type) is { } written)
+                {
                     sb.AppendLine($"    _spineComp_{col.Type}()[{edOut.Entity}.id] = {col.Name};");
+                    if (col.Access == Access.Out)
+                        sb.AppendLine($"    _spineSetBit({edOut.Entity}, {written.Kind}u);");
+                }
         }
 
         sb.AppendLine("}");

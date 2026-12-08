@@ -5,6 +5,7 @@ using MoonWorks.Graphics;
 using Xanadu.GpuBridge;
 using Xanadu.Slang;
 using Xanadu.Slang.Spine;
+using Shader = MoonWorks.Graphics.Shader;
 
 namespace Xanadu.Rendering.Spine;
 
@@ -172,13 +173,20 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
         if (fragCount == 0 || !DeviceLayer.GeneratedGraphics)
             return;
 
-        var pipelines = new GraphicsPipeline[fragCount];
-        Span<ulong> dgcHandles = stackalloc ulong[fragCount];
-        for (int i = 0; i < fragCount; i++)
+        // Pipeline Source * fragments + fragment, as DrawPrep numbers them: source 0 the quad, then each corner system.
+        int sources = 1 + _plan.Shaders.Corners.Count;
+        var pipelines = new GraphicsPipeline[sources * fragCount];
+        Span<ulong> dgcHandles = stackalloc ulong[pipelines.Length];
+        for (int v = 0; v < sources; v++)
         {
-            pipelines[i] = _pipelines.GetOrCreateGraphics(
-                _drawPrep.QuadVertex, geometryId: 0, _plan.Shaders.Fragments[i], pass.ColorTarget.Format, samples, pass.DepthTarget?.Format);
-            dgcHandles[i] = DeviceLayer.Pipeline(pipelines[i]);
+            Shader vertex = v == 0 ? _drawPrep.QuadVertex : _pipelines.GetCornerShader(v);
+            for (int f = 0; f < fragCount; f++)
+            {
+                int i = v * fragCount + f;
+                pipelines[i] = _pipelines.GetOrCreateGraphics(
+                    vertex, geometryId: -v, _plan.Shaders.Fragments[f], pass.ColorTarget.Format, samples, pass.DepthTarget?.Format);
+                dgcHandles[i] = DeviceLayer.Pipeline(pipelines[i]);
+            }
         }
 
         rp.BindGraphicsPipeline(pipelines[0]);

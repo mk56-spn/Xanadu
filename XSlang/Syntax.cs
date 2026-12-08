@@ -190,6 +190,13 @@ public sealed record FragmentDomain(string Pixel, string Entity, IReadOnlyList<C
 public sealed record MeshletDomain(string Part, string? Corners, string? Triangles, string? Shape, string? Counts = null,
     string? Entity = null, IReadOnlyList<Column>? Columns = null, string? Emits = null) : Domain;
 
+/// <summary>
+/// <c>each corner c &lt; n of T p of entity e (columns)</c>: a Doll 2 vertex system. The entity's <c>DynamicMesh</c>
+/// holds its primitives (rows of <c>T</c> in the frame arena); each primitive is an instance of <c>n</c> corners and
+/// <c>c</c> places one of them.
+/// </summary>
+public sealed record CornerDomain(string Corner, string Count, string PrimitiveType, string Primitive, string Entity, IReadOnlyList<Column> Columns) : Domain;
+
 /// <summary>What starts the copies of a mesh draw: a grid over the item (<see cref="Launch"/>) or a list's or block's rows (<see cref="RowLaunch"/>).</summary>
 public abstract record Launcher;
 

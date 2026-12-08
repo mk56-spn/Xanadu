@@ -119,4 +119,46 @@ public sealed class SpineCompilerTests
 
         Assert.That(plan.Doll1Steps.Single().Shader.Spirv.Length, Is.GreaterThan(20));
     }
+
+    [Test]
+    public void ACornerSystemDrawsAnEntitysDynamicMeshAnInstanceAPrimitive()
+    {
+        const string src = """
+            struct Bar { float4 box; float4 colour; };
+            component Bars { uint count; float4 colour; }
+            component Look { float soft; }
+
+            system fill each entity e (in Bars bars)
+            {
+                FrameSlice<Bar> rows = frameArena.alloc<Bar>(bars.count);
+                for (uint i = 0; i < bars.count; i++)
+                {
+                    Bar b = { float4(i * 40.0, 0.0, 30.0, 200.0), bars.colour };
+                    rows[i] = b;
+                }
+                add DynamicMesh(rows) to e;
+            }
+
+            system bar_corners each corner c < 6 of Bar b of entity e (in Look look)
+            {
+                static const float2 at[6] = { float2(0, 0), float2(1, 0), float2(1, 1), float2(0, 0), float2(1, 1), float2(0, 1) };
+                float2 k = at[c.index];
+                c.place(b.box.xy + k * b.box.zw, k, k * b.box.zw, b.box.zw);
+            }
+
+            system bar_look each fragment px of entity e (in Look look, in DynamicMesh mesh)
+            {
+                Bar b = mesh.at<Bar>(px.primId);
+                merge b.colour * saturate(look.soft) into e.target with blend mix;
+            }
+            """;
+
+        SpinePlan plan = SpineBackend.Compile([("bars.xs", src)]);
+
+        Assert.That(plan.Components.Select(c => c.Name), Does.Contain("DynamicMesh"));
+        Assert.That(plan.Components.Single(c => c.Name == "DynamicMesh").Stride, Is.EqualTo(16));
+        Assert.That(plan.Shaders.Corners.Select(c => (c.Source, c.Name)), Is.EqualTo(new[] { (1, "bar_corners") }));
+        Assert.That(plan.Shaders.Corners[0].Shader.Spirv.Length, Is.GreaterThan(20));
+        Assert.That(plan.Runtime.Sort.Spirv.Length, Is.GreaterThan(20));
+    }
 }

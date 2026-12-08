@@ -34,6 +34,7 @@ public static class SpineIrBuilder
         List<SpineBufferPool> bufferPools = [];
         List<SpineDoll1System> doll1 = [];
         List<SpineGeometrySystem> geometry = [];
+        List<SpineCornerSystem> corners = [];
         List<SpineFragmentSystem> fragments = [];
         List<SpineHelper> helpers = [];
 
@@ -71,7 +72,7 @@ public static class SpineIrBuilder
                         AddPool(pool, surfacePools, bufferPools);
                         break;
                     case SystemItem sys:
-                        AddSystem(sys, file, doll1, geometry, fragments);
+                        AddSystem(sys, file, doll1, geometry, corners, fragments);
                         break;
                     case SlangItem slang:
                         string text = slang.At.Of(file.Text);
@@ -87,9 +88,12 @@ public static class SpineIrBuilder
             }
         }
 
+        if (corners.Count > 0 || program.Files.Any(file => file.Text.Contains(DynamicMesh.Name, StringComparison.Ordinal)))
+            components.Insert(0, DynamicMesh.Component);
+
         return new SpineIr(
             modules, imports, slangImports, components, tags, inboxes, outboxes, uniforms, textures,
-            surfacePools, bufferPools, doll1, geometry, fragments, helpers);
+            surfacePools, bufferPools, doll1, geometry, corners, fragments, helpers);
     }
 
     private static void AddPool(PoolItem pool, List<SpineSurfacePool> surfaces, List<SpineBufferPool> buffers)
@@ -121,6 +125,7 @@ public static class SpineIrBuilder
         XsFile file,
         List<SpineDoll1System> doll1,
         List<SpineGeometrySystem> geometry,
+        List<SpineCornerSystem> corners,
         List<SpineFragmentSystem> fragments)
     {
         string bodyText = sys.Body.Of(file.Text);
@@ -131,6 +136,10 @@ public static class SpineIrBuilder
             fragments.Add(new SpineFragmentSystem(
                 sys.Name, sys.IsPublic, frag, sys.ReadsBackdrop, sys.Opaque, sys.OrderDepth,
                 stencil, merges, bodyText, sys.Statements, sys.Line, file.Label));
+        }
+        else if (sys.Domain is CornerDomain corner)
+        {
+            corners.Add(new SpineCornerSystem(sys.Name, corner, bodyText, sys.Line, file.Label));
         }
         else if (sys.Domain is MeshletDomain meshlet)
         {

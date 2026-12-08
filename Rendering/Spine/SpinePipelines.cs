@@ -21,6 +21,7 @@ internal sealed class SpinePipelines : IDisposable
     private readonly Dictionary<string, ComputePipeline> _compute = new(StringComparer.Ordinal);
     private readonly Dictionary<int, Shader> _geometryShaders = [];
     private readonly Dictionary<int, Shader> _fragmentShaders = [];
+    private readonly Dictionary<int, Shader> _cornerShaders = [];
     private readonly Dictionary<GraphicsKey, GraphicsPipeline> _graphics = [];
 
     public SpinePipelines(GraphicsDevice device, SpinePlan plan)
@@ -41,6 +42,17 @@ internal sealed class SpinePipelines : IDisposable
             {
                 Format = ShaderFormat.SPIRV,
                 Stage = ShaderStage.Vertex, // device_layer promotes MeshEXT SPIR-V to VK_SHADER_STAGE_MESH_BIT_EXT
+                NumUniformBuffers = 4,
+            });
+        }
+
+        foreach (CornerShaderEntry corner in plan.Shaders.Corners)
+        {
+            DeviceLayer.Naming($"spine:d2c:{corner.Name}");
+            _cornerShaders[corner.Source] = Shader.Create(_device, corner.Shader.Spirv, "main", new ShaderCreateInfo
+            {
+                Format = ShaderFormat.SPIRV,
+                Stage = ShaderStage.Vertex,
                 NumUniformBuffers = 4,
             });
         }
@@ -82,6 +94,9 @@ internal sealed class SpinePipelines : IDisposable
     public Shader GetGeometryShader(int geometryId) => _geometryShaders[geometryId];
 
     public Shader GetFragmentShader(int fragmentId) => _fragmentShaders[fragmentId];
+
+    /// <summary>A corner system's vertex stage by its vertex source (1 and up; 0 is the quad, which DrawPrep owns).</summary>
+    public Shader GetCornerShader(int source) => _cornerShaders[source];
 
     public GraphicsPipeline GetOrCreateGraphics(
         Shader vertexOrMeshShader,
@@ -215,9 +230,11 @@ internal sealed class SpinePipelines : IDisposable
         foreach (GraphicsPipeline g in _graphics.Values) g.Dispose();
         foreach (Shader s in _geometryShaders.Values) s.Dispose();
         foreach (Shader s in _fragmentShaders.Values) s.Dispose();
+        foreach (Shader s in _cornerShaders.Values) s.Dispose();
         _compute.Clear();
         _graphics.Clear();
         _geometryShaders.Clear();
         _fragmentShaders.Clear();
+        _cornerShaders.Clear();
     }
 }

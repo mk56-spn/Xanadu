@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using XSlang;
+using XSlang.Compiler;
 using XsToken = XSlang.Token;
 
 namespace Xanadu.Slang.Spine;
@@ -207,7 +208,9 @@ internal static class SpineBodyLowerer
         List<string> parts = SplitTopLevelCommas(args);
         bool hasNamed = parts.Any(p => FindTopLevelColon(p) >= 0);
         if (!hasNamed)
-            return $"{typeName} _av = {{ {args} }};";
+            return typeName == DynamicMesh.Name
+                ? $"{typeName} _av = {DynamicMesh.Make}({args});"
+                : $"{typeName} _av = {{ {args} }};";
 
         var sb = new StringBuilder();
         sb.Append($"{typeName} _av = ({typeName})0;");

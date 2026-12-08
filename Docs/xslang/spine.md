@@ -587,9 +587,13 @@ ports (canvas 98 lines against 2028, rig 91 against 2254). Only the screen mip p
       args entry that writes its indirect dispatch (0 groups when `when` fails or the round is past the count);
       `each entity` counts the world's live ids on the GPU.
 - [x] **System-local lists:** `list T name[cap];` inside a system body, hoisted to a BDA slot owned by that system.
-- [ ] **Entity draws:** a Doll 1 system writes an entity's geometry to a `FrameSlice` (`DynamicMesh`), and
-      DrawPrep emits one instanced draw per entity (instanceCount = its primitives), ordered by `DrawOrder`, opaque
-      bucket front-to-back.
+- [x] **Entity draws:** a Doll 1 system writes an entity's primitives to a `FrameSlice` and `add DynamicMesh(rows) to e;`
+      (built-in component). A Doll 2 **corner system** (`each corner c < 6 of Bar b of entity e (in Look l)`) is a
+      vertex stage placing `c.index` of primitive `b` with `c.place(…)`; DrawPrep emits one instanced draw an entity
+      (first instance = the entity, an instance a primitive, pipeline = vertex source × fragments + fragment, quad as
+      source 0). A fragment reads its own primitive with `mesh.at<Bar>(px.primId)`. The streams are sorted on the GPU
+      (bitonic, a workgroup a stream): ordered by `DrawOrder`, opaque by pipeline then front to back. `out` columns on
+      an entity system add the component.
 - [ ] **Bindless everything:** textures and glyph pages are bindless indices carried in components (add a set-4
       `Texture2DArray` binding for layered pages). No 8-slot runs.
 - [ ] **Instrumentation:** `DebugStepCut` stop/watch per step (done), then VALUE/COST maps on Spine steps.

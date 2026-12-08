@@ -86,6 +86,10 @@ public static class SpineBackend
                 sys.ReadsBackdrop, sys.Opaque, sys.OrderDepth, sys.Stencil, sys.Merges));
         }
 
+        List<CornerShaderEntry> cornerEntries = [];
+        for (int i = 0; i < ir.CornerSystems.Count; i++)
+            cornerEntries.Add(new CornerShaderEntry(i + 1, ir.CornerSystems[i].Name, PatchSpirv(vertSpirv[i + 1], targetUniformSet: 1)));
+
         var runtime = new SpineRuntimeShaders(
             byEntry[SpineSlangCodegen.InitEntry],
             byEntry[SpineSlangCodegen.PrepEntry],
@@ -107,7 +111,7 @@ public static class SpineBackend
             ir.SurfacePools,
             ir.BufferPools,
             SpineOrder.Sort(steps, afterLists),
-            new ShaderRegistry(geomEntries, fragEntries),
+            new ShaderRegistry(geomEntries, cornerEntries, fragEntries),
             runtime);
     }
 

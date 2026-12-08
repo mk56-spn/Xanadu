@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using XSlang;
 using XSlang.Compiler;
 
 namespace Xanadu.Slang.Spine;
@@ -45,6 +46,44 @@ internal static class SpineRuntimeCodegen
             if (t != 0xFFFFFFFFu) { Entity te = { t, 1u }; if (_spineHasBit(te, kind)) return true; }
             return false;
         }
+
+        struct SpineCornerOut {
+            float4 pos : SV_Position;
+            [[vk::location(0)]] nointerpolation uint entityId : ENTITY_ID;
+            [[vk::location(1)]] nointerpolation uint primId : PRIM_ID;
+            [[vk::location(2)]] float2 uv : TEXCOORD0;
+            [[vk::location(3)]] float2 local : TEXCOORD1;
+            [[vk::location(4)]] float2 rectSize : TEXCOORD2;
+            [[vk::location(5)]] float3 worldPos : TEXCOORD3;
+            [[vk::location(6)]] float3 normal : TEXCOORD4;
+        };
+
+        /// One corner a Doll 2 corner system places: its number in the primitive, and what it hands the rasterizer.
+        struct SpineCorner
+        {
+            uint index;
+            SpineCornerOut o;
+            __init(uint corner, uint entity, uint primitive)
+            {
+                index = corner;
+                o = (SpineCornerOut)0;
+                o.entityId = entity;
+                o.primId = primitive;
+                o.normal = float3(0.0, 0.0, 1.0);
+            }
+            /// Places the corner at a pixel of the target; uv and local follow the primitive's own box.
+            [mutating] void place(float2 pixel, float2 uv, float2 local, float2 size)
+            {
+                float2 ndc = pixel / max(screenSize, float2(1.0, 1.0)) * 2.0 - 1.0;
+                o.pos = float4(ndc.x, -ndc.y, 0.0, 1.0);
+                o.uv = uv; o.local = local; o.rectSize = size; o.worldPos = float3(pixel, 0.0);
+            }
+            /// Places the corner at a clip position, with every varying given.
+            [mutating] void place(float4 clip, float2 uv, float2 local, float2 size, float3 worldPos, float3 normal)
+            {
+                o.pos = clip; o.uv = uv; o.local = local; o.rectSize = size; o.worldPos = worldPos; o.normal = normal;
+            }
+        };
         """;
 
     /// <summary>
@@ -96,7 +135,11 @@ internal static class SpineRuntimeCodegen
             flags.Add("0u");
         }
 
-        return $$"""
+        if ((ir.CornerSystems.Count + 1) * Math.Max(1, count) > SpinePlan.MaxShaders)
+            throw new InvalidOperationException(
+                $"Spine: {ir.CornerSystems.Count} corner systems and {count} fragments make {(ir.CornerSystems.Count + 1) * count} pipelines; a pass holds {SpinePlan.MaxShaders}");
+
+        return VertexSource(ir, slots) + $$"""
             static const uint _spinePrepCount = {{count}}u;
             static const uint _spinePrepKinds[{{kinds.Count}}] = { {{string.Join(", ", kinds)}} };
             static const uint _spinePrepFlags[{{flags.Count}}] = { {{string.Join(", ", flags)}} };
@@ -128,63 +171,105 @@ internal static class SpineRuntimeCodegen
                         continue;
                     }
 
+                    uint corners, primitives;
+                    uint source = _spineVertexSource(e, corners, primitives);
+                    if (primitives == 0u) continue;
                     uint idx;
                     InterlockedAdd(counts[opaque ? 0u : 1u], 1u, idx);
                     if (idx >= {{SpinePlan.MaxDraws}}u) continue;
-                    SpineDrawCmd cmd = { s, 6u, 1u, e * 6u, 0u, world->drawOrder[e], 0u, 0u };
+                    SpineDrawCmd cmd = { source * _spinePrepCount + s, corners, primitives, 0u, e, world->drawOrder[e], 0u, 0u };
                     _spineCmds(opaque ? {{SpinePlan.OpaqueCommandsSlot}}u : {{SpinePlan.OrderedCommandsSlot}}u)[idx] = cmd;
                 }
             }
             """;
     }
 
-    /// <summary>Puts the ordered stream in draw order. One thread: to be replaced by a GPU radix sort before the canvas lands on it.</summary>
+    /// <summary>
+    /// Sorts both streams on the GPU, a workgroup each: a bitonic sort in place over the stream padded to a power of
+    /// two with sentinels (which sort last, past the count DGC runs). The ordered stream goes in draw order; the
+    /// opaque one by pipeline, then front to back. Ties go by entity, then pipeline, so the order is the same every frame.
+    /// </summary>
     public static string Sort() => $$"""
-        [shader("compute")] [numthreads(1, 1, 1)]
-        void {{SpineSlangCodegen.SortEntry}}(uint3 _tid : SV_DispatchThreadID)
+        bool _spineBefore(SpineDrawCmd a, SpineDrawCmd b, bool opaque)
         {
-            uint n = min(_spineDrawCounts()[1], {{SpinePlan.MaxDraws}}u);
-            SpineDrawCmd* buf = _spineCmds({{SpinePlan.OrderedCommandsSlot}}u);
-            for (uint i = 1u; i < n; i++)
+            if (opaque)
             {
-                SpineDrawCmd key = buf[i];
-                uint j = i;
-                while (j > 0u && buf[j - 1u].order > key.order) { buf[j] = buf[j - 1u]; j--; }
-                buf[j] = key;
+                if (a.pipeline != b.pipeline) return a.pipeline < b.pipeline;
+                if (a.order != b.order) return a.order > b.order;
+            }
+            else if (a.order != b.order) return a.order < b.order;
+            if (a.firstInstance != b.firstInstance) return a.firstInstance < b.firstInstance;
+            return a.pipeline < b.pipeline;
+        }
+
+        [shader("compute")] [numthreads({{SpinePlan.SortThreads}}, 1, 1)]
+        void {{SpineSlangCodegen.SortEntry}}(uint3 _gid : SV_GroupThreadID, uint3 _wg : SV_GroupID)
+        {
+            bool opaque = _wg.x == 1u;
+            uint n = min(_spineDrawCounts()[opaque ? 0u : 1u], {{SpinePlan.MaxDraws}}u);
+            SpineDrawCmd* buf = _spineCmds(opaque ? {{SpinePlan.OpaqueCommandsSlot}}u : {{SpinePlan.OrderedCommandsSlot}}u);
+            uint size = 1u;
+            while (size < n) size <<= 1u;
+            SpineDrawCmd sentinel = { 0xFFFFFFFFu, 0u, 0u, 0u, 0xFFFFFFFFu, opaque ? 0u : 0xFFFFFFFFu, 0u, 0u };
+            for (uint i = n + _gid.x; i < size; i += {{SpinePlan.SortThreads}}u)
+                buf[i] = sentinel;
+            DeviceMemoryBarrierWithGroupSync();
+            for (uint k = 2u; k <= size; k <<= 1u)
+            {
+                for (uint j = k >> 1u; j > 0u; j >>= 1u)
+                {
+                    for (uint i = _gid.x; i < size; i += {{SpinePlan.SortThreads}}u)
+                    {
+                        uint l = i ^ j;
+                        if (l <= i) continue;
+                        SpineDrawCmd x = buf[i], y = buf[l];
+                        bool rising = (i & k) == 0u;
+                        if (_spineBefore(y, x, opaque) == rising) { buf[i] = y; buf[l] = x; }
+                    }
+                    DeviceMemoryBarrierWithGroupSync();
+                }
             }
         }
         """;
 
-    /// <summary>Six corners an entity, a full-target quad: the vertex stage of fragment systems drawn without a Doll 2 system.</summary>
+    /// <summary>Six corners, a full-target quad: the vertex stage of fragments drawn without a corner system (first instance = the entity).</summary>
     public static string QuadVertex() => $$"""
-        struct _SpineQuadOut {
-            float4 pos : SV_Position;
-            [[vk::location(0)]] nointerpolation uint entityId : ENTITY_ID;
-            [[vk::location(1)]] nointerpolation uint primId : PRIM_ID;
-            [[vk::location(2)]] float2 uv : TEXCOORD0;
-            [[vk::location(3)]] float2 local : TEXCOORD1;
-            [[vk::location(4)]] float2 rectSize : TEXCOORD2;
-            [[vk::location(5)]] float3 worldPos : TEXCOORD3;
-            [[vk::location(6)]] float3 normal : TEXCOORD4;
-        };
         [shader("vertex")]
-        _SpineQuadOut {{SpineSlangCodegen.QuadEntry}}(uint vid : SV_VertexID, uint baseVert : SV_StartVertexLocation)
+        SpineCornerOut {{SpineSlangCodegen.QuadEntry}}(uint vid : SV_VertexID, uint baseInstance : SV_StartInstanceLocation)
         {
             static const float2 corners[6] = { float2(0, 0), float2(1, 0), float2(1, 1), float2(0, 0), float2(1, 1), float2(0, 1) };
             float2 uv = corners[vid % 6u];
-            float2 ndc = uv * 2.0 - 1.0;
-            _SpineQuadOut o;
-            o.pos = float4(ndc.x, -ndc.y, 0.0, 1.0);
-            o.entityId = (baseVert + vid) / 6u;
-            o.primId = 0u;
-            o.uv = uv;
-            o.local = uv * screenSize;
-            o.rectSize = screenSize;
-            o.worldPos = float3(o.local, 0.0);
-            o.normal = float3(0.0, 0.0, 1.0);
-            return o;
+            SpineCorner c = SpineCorner(vid, baseInstance, 0u);
+            c.place(uv * screenSize, uv, uv * screenSize, screenSize);
+            return c.o;
         }
         """;
+
+    /// <summary>
+    /// Which vertex stage draws an entity: the first corner system whose columns it wears (with a <c>DynamicMesh</c>),
+    /// an instance a primitive; else the full-target quad. Returns the source (0 = quad) and the draw's size.
+    /// </summary>
+    private static string VertexSource(SpineIr ir, SpineSlots slots)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("uint _spineVertexSource(uint id, out uint corners, out uint primitives)");
+        sb.AppendLine("{");
+        sb.AppendLine("    Entity e = { id, 1u };");
+        for (int c = 0; c < ir.CornerSystems.Count; c++)
+        {
+            CornerDomain d = ir.CornerSystems[c].Corner;
+            var needs = new List<string> { $"_spineHasBit(e, {IndexOf(slots, DynamicMesh.Name)}u)" };
+            foreach (Column col in d.Columns)
+                if (IndexOf(slots, col.Type) is var kind and >= 0)
+                    needs.Add($"_spineHasBit(e, {kind}u)");
+            sb.AppendLine($"    if ({string.Join(" && ", needs)})");
+            sb.AppendLine($"    {{ corners = uint({d.Count}); primitives = _spineComp_{DynamicMesh.Name}()[id].count; return {c + 1}u; }}");
+        }
+
+        sb.AppendLine("    corners = 6u; primitives = 1u; return 0u;");
+        sb.AppendLine("}");
+        return sb.ToString();
+    }
 
     private static int IndexOf(SpineSlots slots, string component)
     {
