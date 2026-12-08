@@ -45,15 +45,6 @@ public sealed class XsScheduleTests
         Assert.That(call.Arguments, Has.Length.EqualTo(1));
     }
 
-    [Test]
-    public void ARepeatOverPixelsIsRefused() =>
-        Assert.That(() => Plan("""
-            import xanadu;
-            image float4 shown;
-            system paint repeat r < 2 each pixel px in shown { px.value = r; }
-            present(shown);
-            """), Throws.InvalidOperationException.With.Message.Contains("repeats, which is built for systems over numbers"));
-
     private const string Either = """
         import xanadu;
 

@@ -1,0 +1,113 @@
+using System.Collections.Generic;
+using XSlang;
+using XSlang.Compiler;
+using XsToken = XSlang.Token;
+
+namespace Xanadu.Slang.Spine;
+
+/// <summary>
+/// Whole-number constant expressions a plan needs on the CPU (a list's capacity, an outbox's rows): integer literals,
+/// <c>const</c> names from the plan's helpers, <c>+ - * / &lt;&lt;</c> and parentheses.
+/// </summary>
+internal sealed class SpineConstants
+{
+    private readonly Dictionary<string, long> _known = new(StringComparer.Ordinal);
+
+    public SpineConstants(IEnumerable<SpineHelper> helpers)
+    {
+        foreach (SpineHelper helper in helpers)
+            Collect(helper.Text);
+    }
+
+    /// <summary>The expression's value; null when it names something unknown or isn't whole.</summary>
+    public long? Evaluate(string? expression)
+    {
+        if (string.IsNullOrWhiteSpace(expression))
+            return null;
+        List<XsToken> tokens = Lexer.Read(expression, "<const>");
+        int at = 0;
+        long? value = Sum(tokens, ref at);
+        return at == tokens.Count ? value : null;
+    }
+
+    /// <summary><c>[static] const uint Name = expr;</c> anywhere in a helper's text, in order (a later one may use an earlier one).</summary>
+    private void Collect(string text)
+    {
+        List<XsToken> tokens = Lexer.Read(text, "<helpers>");
+        for (int k = 0; k + 3 < tokens.Count; k++)
+        {
+            if (!tokens[k].Is("const") || !tokens[k + 1].IsWord || !tokens[k + 2].IsWord || !tokens[k + 3].Is("="))
+                continue;
+            int end = k + 4;
+            while (end < tokens.Count && !tokens[end].Is(";"))
+                end++;
+            if (end >= tokens.Count)
+                break;
+            if (Evaluate(text[tokens[k + 4].Start..tokens[end].Start]) is { } value)
+                _known[tokens[k + 2].Text] = value;
+            k = end;
+        }
+    }
+
+    private long? Sum(List<XsToken> t, ref int at)
+    {
+        long? left = Shift(t, ref at);
+        while (left is not null && at < t.Count && (t[at].Is("+") || t[at].Is("-")))
+        {
+            bool plus = t[at++].Is("+");
+            long? right = Shift(t, ref at);
+            left = right is null ? null : plus ? left + right : left - right;
+        }
+
+        return left;
+    }
+
+    private long? Shift(List<XsToken> t, ref int at)
+    {
+        long? left = Product(t, ref at);
+        while (left is not null && at < t.Count && (t[at].Is("<<") || (at + 1 < t.Count && t[at].Is("<") && t[at + 1].Is("<"))))
+        {
+            at += t[at].Is("<<") ? 1 : 2;
+            long? right = Product(t, ref at);
+            left = right is null ? null : left << (int)right;
+        }
+
+        return left;
+    }
+
+    private long? Product(List<XsToken> t, ref int at)
+    {
+        long? left = Atom(t, ref at);
+        while (left is not null && at < t.Count && (t[at].Is("*") || t[at].Is("/")))
+        {
+            bool times = t[at++].Is("*");
+            long? right = Atom(t, ref at);
+            left = right is null || (!times && right == 0) ? null : times ? left * right : left / right;
+        }
+
+        return left;
+    }
+
+    private long? Atom(List<XsToken> t, ref int at)
+    {
+        if (at >= t.Count)
+            return null;
+        XsToken token = t[at++];
+        if (token.Is("("))
+        {
+            long? inner = Sum(t, ref at);
+            if (at >= t.Count || !t[at].Is(")"))
+                return null;
+            at++;
+            return inner;
+        }
+
+        string text = token.Text.TrimEnd('u', 'U');
+        if (text.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
+            && long.TryParse(text[2..], System.Globalization.NumberStyles.HexNumber, null, out long hex))
+            return hex;
+        if (long.TryParse(text, out long literal))
+            return literal;
+        return _known.TryGetValue(token.Text, out long known) ? known : null;
+    }
+}

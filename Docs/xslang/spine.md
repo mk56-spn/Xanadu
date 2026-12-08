@@ -1,7 +1,7 @@
 # The 3-Doll Matryoshka ECS Spine
 
 > Full architectural design & pseudocode specification for the Xanadu shader & rendering system (`XSlang/`, `Slang/`, `GpuBridge/`, `Rendering/`).
-> Status: **Draft 2 — Pseudocode Spec (all core decisions locked)**. No patchy transitions; free to break all previous conventions while reusing solid low-level pieces (`DeviceLayer`, `SlangNative`/`SlangCache`, `Spirv*` patchers, `XSlang` lexer/parser core).
+> Status: **Phase 6 — big-bang cutover in progress (§8)**. Phases 1–5 built the Spine beside the legacy path; §8 moves everything onto it and deletes the rest. No patchy transitions; free to break all previous conventions while reusing solid low-level pieces (`DeviceLayer`, `SlangNative`/`SlangCache`, `Spirv*` patchers, `XSlang` lexer/parser core).
 
 ---
 
@@ -540,3 +540,89 @@ Everything below was verified against the live codebase (204 `.xs` stacks, `XSla
 3. **Phase 3 — Unified Slang codegen & `SpinePlan`:** replace `StackLowering`, `StackBuild.Schedule`, `XsAccess.Reordered`, and duplicate single/batch wrappers with one batched Slang emitter + `SpirvAccess` + `SpinePlan`.
 4. **Phase 4 — `SpineRunner` & `SpinePools`:** implement the single frame loop (1-frame Bump Arena, Surface/Buffer pools with `mips`/`layers`/`History`/`Cached`, GPU draw bucketing + DGC, topo-ordered Surface passes + Pass Epochs, 4-frame Outbox ring) reusing `DeviceLayer` and `SlangNative`/`SlangCache`/`Spirv*`.
 5. **Phase 5 — Live Libs & Cutover:** write `ui2d`, `ui3d`, and core fragments in XSlang, wire CPU ECS exclusively through `GpuBridge`, and delete `GraphRunner`, `WorldFrame`, `CopyGraphSteps`, `MaterialViews`, `HostFills`, `ScreenMipStack`, and legacy `Slang/` lowerings.
+
+---
+
+## 8. Phase 6 — Big-Bang Cutover (everything in XSlang, everything on the Spine)
+
+**State at the start of Phase 6.** The Spine (GpuBridge, SpineIr, SpinePlan, SpineRunner, pools, DGC, epochs,
+stencil, outbox ring) runs only inside SpineLab. The live frame is still `CanvasRenderer` → `GraphRunner` →
+`CanvasStack` / `CanvasParticles` / `DrawPass`. The `Spine/…/engine/*.xs` files from Phase 5 are **stand-ins**, not
+ports (canvas 98 lines against 2028, rig 91 against 2254). Only the screen mip pyramid is cut over.
+
+**Rules for this phase.**
+- Everything is XSlang, compiled by `SpineModules` → `SpineBackend`, run by `SpineRunner.RunFrame`. No shader goes
+  through `StackLowering`/`StackBuild`, and no frame work goes through `GraphRunner`, not even for a while.
+- No staged or hybrid frame: the frame switches to `SpineRunner.RunFrame` once, after every engine system, content
+  stack and tool that draws has moved, and the legacy code is deleted in the same change (§8.6).
+- Follow §1–§2 as written: UI rows, canvas items, particles and materials are **GPU-world entities** with
+  components; layout, expansion and simulation are Doll 1 systems; geometry is Doll 2; looks are Doll 3 fragments
+  in `Fragments/`.
+- **No gluing the old paradigm on.** The Spine does not learn `block`, `image`, `resource`, `query`, host-written
+  `[Host] list`s, `each k given by host` draws or `LayoutRows`-style column bundles. Old engine code is not wrapped
+  or pointed at entity columns: it is rewritten as entities and systems.
+- Only **pure function libraries** are imported as Slang (`xanadu.math`, `sdf`/`shape`, `colour`, `curve`, `noise`,
+  `ease` …, §6). `ui.layout`, `ui.kit*`, `xanadu.store` and the other stack-shaped libraries are replaced by Spine
+  modules (`ui2d`, `ui3d`, …).
+- A system may declare **system-local lists** (`list T name[cap];` inside its body: a GPU buffer it owns, readable by
+  later systems as `system.name`) where they pay for themselves, e.g. per-level parent lists for layout or expansion
+  chunks. They are an optimisation inside a system, never a channel between CPU and GPU (that is `GpuBridge` only).
+- Counts and conditions (`each i < n`, `repeat`, `when`) are evaluated **on the GPU** from world state: the runner
+  dispatches indirect and never decides on the CPU which systems a frame needs (agents.md, "the GPU is the sandbox").
+
+### 8.1 Spine language & compiler (`XSlang/`, `Slang/Spine/`)
+- [x] **Pure library imports:** `import xanadu.math;` etc. are hoisted; `SpineLibrary` writes the modules the imports
+      reach, arrow bodies lowered, into a content-named folder for `-I`. `xanadu.stage` and `xanadu.store` are refused
+      (so today `shape`, `prims`, `curve`, `noise` can't be imported until their pure functions are split out).
+- [x] **World scale:** a presence bitset per kind (no 64-kind cap; set/cleared atomically); columns sized by the
+      plan's entities (`SpineIr.WorldEntities`, 65536) times the stride Slang's pointers really use, read from the
+      layout probe's SPIR-V (`SpirvLayouts`; reflection of a structured buffer reports std430 and is wrong).
+      Scalars (`uniform`) sit in one block at their SPIR-V offsets, defaults set by the init pass.
+- [~] **CPU entities arrive through inboxes:** (reserved range, `IGpuBridge.CpuEntities` and GPU-visible
+      `rows.count` done; the ingest systems come with `ui2d`) ids `[0, cpuEntities)` are reserved for entities the CPU ECS
+      mirrors; it sends only changed rows (`inbox UiRow uiRows;`, each row its entity id and data), and an ingest
+      system applies them with `add`/`remove`/`despawn`. GPU `spawn` allocates above the reserved range. Inbox counts
+      are GPU-visible (`uiRows.count`).
+- [x] **GPU-evaluated dispatch:** every step whose count, `repeat` or `when` isn't a literal gets a generated
+      args entry that writes its indirect dispatch (0 groups when `when` fails or the round is past the count);
+      `each entity` counts the world's live ids on the GPU.
+- [x] **System-local lists:** `list T name[cap];` inside a system body, hoisted to a BDA slot owned by that system.
+- [ ] **Entity draws:** a Doll 1 system writes an entity's geometry to a `FrameSlice` (`DynamicMesh`), and
+      DrawPrep emits one instanced draw per entity (instanceCount = its primitives), ordered by `DrawOrder`, opaque
+      bucket front-to-back.
+- [ ] **Bindless everything:** textures and glyph pages are bindless indices carried in components (add a set-4
+      `Texture2DArray` binding for layered pages). No 8-slot runs.
+- [ ] **Instrumentation:** `DebugStepCut` stop/watch per step (done), then VALUE/COST maps on Spine steps.
+
+### 8.2 Engine systems as real ports (`Assets/Shaders/Spine/`)
+- [ ] `ui2d`: entity-based layout rewritten as Spine systems (the CPU UI's container/flex/anchor/scroll rules; a
+      fast single-group path and a level-spread path for big trees), world placement, pointer coordinates,
+      hit-testing → outboxes (`hits`, `pointerIns`, `laidBoxes`).
+- [ ] `engine.canvas`: recorded primitives (a multi-frame Buffer pool), per-item placing (anchors, paint/theme
+      states, hover/press latching), expansion, opaque pre-pass, and the ordered look (box/disc/ring/halo/
+      Loop–Blinn curve/texture/glyph) in `Fragments/engine/canvas.frag.xs`.
+- [ ] `engine.particles`, `engine.timeline`, `engine.rig` (incl. cloth, weigh, mask clipping) at parity.
+- [x] `engine.screen_mips` (backdrop pyramid).
+
+### 8.3 CPU side through `GpuBridge`
+- [ ] `UI/Systems/Canvas` (`ResidentCanvas`, `HostLists`, `CanvasMaterial`, `GlyphAtlas`) writes mirrored entities,
+      components and textures through `IGpuBridge`. Readbacks come from `ReadOutbox`.
+- [ ] `CanvasRenderer` shrinks to `SpineHost`: no `CanvasFrame` jobs/steps, no `PrimitivePool` side upload.
+- [ ] Materials are components on mirrored entities (`MaterialRef` for shared ones). Offscreen views are Surface
+      entities with `Target`/`Reads` links.
+
+### 8.4 Content stacks
+- [ ] Every stack under `Assets/Shaders/{Editor,Engine,Game,Games,Layers,Learn,Misc,Ui}` is rewritten into
+      `Spine/Systems` + `Spine/Fragments` (Learn tutorials rewritten for the Spine dialect), or deleted if dead.
+
+### 8.5 Tools
+- [ ] Shader IDE (`HostCore/Tools/ShaderEditing`) compiles through `SpineModules`, previews on an offscreen Surface
+      via `SpineHost`, steps with `DebugStepCut`.
+- [ ] Labs, `Tools/Shaders`, `Tools/Bench`, visual tests on the Spine.
+
+### 8.6 The switch and the deletion (one change)
+- [ ] `CanvasRenderer.Draw` → `SpineHost.RunFrame` only.
+- [ ] Delete: `Rendering/Passes/*`, `Rendering/Frame/{MaterialViews,StepBuilder,CanvasFrame,CanvasCollect}`,
+      `CanvasEffect`, `EffectCompute`, `CanvasPipelines`, `CanvasParticles`, `Resident*`, legacy `Slang/` lowering
+      (`StackLowering`, `StackBuild`, `XsAccess`, `Build*`, `*Wrap*`, `WatchNodes`, `XsFixtures`, …), the old stacks, and
+      their tests (replaced by Spine snippet tests).

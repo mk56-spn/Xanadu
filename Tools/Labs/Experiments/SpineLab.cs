@@ -112,7 +112,7 @@ internal sealed class SpineLab : ILabExperiment
 
             system record_stats once
             {
-                SpineStats[0] = float4(float(frameIndex), time, float(_spineWorld()->aliveCount), 1.0);
+                SpineStats[0] = float4(float(frameIndex), time, float(_spineWorld()->gpuCursor), 1.0);
             }
 
             [Opaque]

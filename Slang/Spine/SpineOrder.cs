@@ -6,7 +6,7 @@ namespace Xanadu.Slang.Spine;
 
 /// <summary>
 /// Deterministic topological ordering of Doll 1 systems from explicit <c>after</c> edges and
-/// SPIR-V read/write BDA slot edges, plus cache dependency group construction.
+/// SPIR-V read/write BDA slot edges.
 /// </summary>
 internal static class SpineOrder
 {
@@ -89,18 +89,5 @@ internal static class SpineOrder
         }
 
         return [.. ordered];
-    }
-
-    public static IReadOnlyList<SpineCacheGroup> BuildCacheGroups(IReadOnlyList<Doll1Step> orderedSteps)
-    {
-        List<SpineCacheGroup> groups = [];
-        int groupId = 0;
-        foreach (Doll1Step step in orderedSteps)
-        {
-            if (!step.WritesOnlyCached)
-                continue;
-            groups.Add(new SpineCacheGroup(groupId++, step.ReadsSlots, step.WritesSlots));
-        }
-        return groups;
     }
 }

@@ -15,11 +15,11 @@ internal static class SlangBatch
         string sharedBody,
         (string Entry, string Stage, string Suffix)[] entries,
         int samplerSpace, int uniformSpace, string[] defines, bool bindGlobals,
-        string reflectionFolder, Func<string[], string?> moduleFolder, string? libraryPath, Action<long> addSlangTicks)
+        string reflectionFolder, Func<string[], string?> moduleFolder, string? libraryPath, Action<long> addSlangTicks, bool wrapSingle = true)
     {
         if (entries.Length == 0)
             return [];
-        if (entries.Length == 1)
+        if (entries.Length == 1 && wrapSingle)
             return [SlangShaders.CompileWrapped(sharedBody + "\n" + entries[0].Suffix, entries[0].Entry, entries[0].Stage, samplerSpace, uniformSpace, defines, bindGlobals)];
 
         var results = new CompiledShader[entries.Length];

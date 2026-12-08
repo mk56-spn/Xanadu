@@ -21,7 +21,8 @@ internal static class SpineBodyLowerer
         IReadOnlyList<SpineTagBit> tags,
         bool isFragment,
         bool isMeshlet = false,
-        string? meshPartName = null)
+        string? meshPartName = null,
+        SpineNames? names = null)
     {
         List<XsToken> tokens = Lexer.Read(body, "<spine-body>");
         if (tokens.Count == 0)
@@ -41,7 +42,15 @@ internal static class SpineBodyLowerer
             if (afterDot || !tok.IsWord)
                 continue;
 
-            if (tok.Text == "spawn")
+            if (names is not null && k + 2 < tokens.Count && tokens[k + 1].Is(".") && tokens[k + 2].IsWord
+                && Named(names, tok.Text, tokens[k + 2].Text) is { } named)
+            {
+                AppendGap(sb, body, ref pos, tok.Start);
+                sb.Append(named);
+                pos = tokens[k + 2].End;
+                k += 2;
+            }
+            else if (tok.Text == "spawn")
             {
                 AppendGap(sb, body, ref pos, tok.Start);
                 sb.Append("_spineSpawn()");
@@ -148,6 +157,19 @@ internal static class SpineBodyLowerer
             sb.Append(body.AsSpan(pos));
 
         return sb.ToString();
+    }
+
+    /// <summary>An expression (a count, a <c>when</c>) lowered against the plan's names.</summary>
+    public static string LowerExpression(string expression, SpineNames names) =>
+        Lower(expression, [], [], isFragment: false, names: names).Trim();
+
+    /// <summary><c>rows.count</c> for an inbox, <c>system.list</c> for another system's list; null for anything else.</summary>
+    private static string? Named(SpineNames names, string left, string right)
+    {
+        if (right == "count" && names.Inboxes.Contains(left))
+            return $"_spineCount_{left}()";
+        string list = $"{left}__{right}";
+        return names.Lists.Contains(list) ? $"_spineList_{list}()" : null;
     }
 
     private static string LowerAdd(string payload, string entityExpr, HashSet<string> compNames, HashSet<string> tagNames)

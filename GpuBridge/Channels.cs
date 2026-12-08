@@ -34,6 +34,12 @@ public interface IGpuBridge
 
     /// <summary>Sample count for the built-in FinalFrame Surface (1 or 4).</summary>
     int FinalFrameSamples { get; set; }
+
+    /// <summary>
+    /// Ids the CPU ECS's mirrored entities use, <c>[0, n)</c> (Docs/xslang/spine.md §8.1): the GPU's <c>each entity</c>
+    /// systems run over them and every GPU spawn. Their data arrives through inboxes an ingest system applies.
+    /// </summary>
+    int CpuEntities { get; set; }
 }
 
 /// <summary>
@@ -42,6 +48,8 @@ public interface IGpuBridge
 public interface IGpuBridgeBackend
 {
     int FinalFrameSamples { get; }
+
+    int CpuEntities { get; }
 
     IReadOnlyList<StagedInbox> TakeStagedInboxes();
     IReadOnlyList<StagedScalar> TakeStagedScalars();

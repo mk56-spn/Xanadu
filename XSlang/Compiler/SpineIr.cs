@@ -65,6 +65,19 @@ public enum SpineStencilMode { None, Volume, Equal, NotEqual, Clear }
 /// <summary>One <c>merge expr into target [with blend mode];</c> found in a Doll 3 fragment system.</summary>
 public sealed record SpineMergeTarget(string TargetExpr, MergeBlend Blend, int ColorSlot);
 
+/// <summary>
+/// <c>list T name[capacity];</c> written inside a system body: a GPU buffer the system owns, reached by its plain name
+/// inside the system and as <c>system.name</c> from later ones (Docs/xslang/spine.md §8).
+/// </summary>
+public sealed record SpineLocalList(string System, string Name, string Type, string Capacity)
+{
+    /// <summary>The name its storage goes by in generated code.</summary>
+    public string Global => $"{System}__{Name}";
+}
+
+/// <summary><c>repeat r &lt; count [max most]</c>: the rounds run, and the most the runner dispatches when the count is the GPU's.</summary>
+public sealed record SpineRepeat(string Round, string Count, int Most);
+
 /// <summary>Doll 1 compute system: sim, UI layout/input, 3D transforms/culling, dynamic mesh deform, pixel ops.</summary>
 public sealed record SpineDoll1System(
     string Name,
@@ -73,11 +86,12 @@ public sealed record SpineDoll1System(
     IReadOnlyList<string> After,
     IReadOnlyList<string> Reads,
     IReadOnlyList<string> Writes,
-    Repeat? Repeat,
+    SpineRepeat? Repeat,
     string? When,
     string? LaunchedBy,
     string BodyText,
     IReadOnlyList<Statement> Statements,
+    IReadOnlyList<SpineLocalList> Lists,
     int Line,
     string SourceLabel);
 
@@ -115,9 +129,12 @@ public sealed record SpineHelper(string? Name, string Text, int Line, string Sou
 /// <summary>
 /// Pure typed Intermediate Representation of a compiled XSlang program for the 3-Doll Matryoshka Spine.
 /// </summary>
+/// <param name="Imports">XSlang modules pulled in with <c>use</c>.</param>
+/// <param name="SlangImports">Pure Slang library modules pulled in with <c>import</c> (xanadu.math, …), hoisted to the top.</param>
 public sealed record SpineIr(
     IReadOnlyList<string> Modules,
     IReadOnlyList<string> Imports,
+    IReadOnlyList<string> SlangImports,
     IReadOnlyList<SpineComponent> Components,
     IReadOnlyList<SpineTag> Tags,
     IReadOnlyList<SpineInbox> Inboxes,
@@ -130,7 +147,19 @@ public sealed record SpineIr(
     IReadOnlyList<SpineGeometrySystem> GeometrySystems,
     IReadOnlyList<SpineFragmentSystem> FragmentSystems,
     IReadOnlyList<SpineHelper> Helpers,
-    int FrameArenaBytes = 16 * 1024 * 1024);
+    int FrameArenaBytes = 16 * 1024 * 1024,
+    int WorldEntities = SpineIr.DefaultWorldEntities,
+    int CpuEntities = SpineIr.DefaultCpuEntities)
+{
+    /// <summary>Entity ids in the GPU world: every component column holds this many rows.</summary>
+    public const int DefaultWorldEntities = 65536;
+
+    /// <summary>Ids below this are the CPU ECS's mirrored entities; GPU <c>spawn</c> starts here.</summary>
+    public const int DefaultCpuEntities = 32768;
+
+    /// <summary>Every system-local list, in system order.</summary>
+    public IEnumerable<SpineLocalList> Lists => Doll1Systems.SelectMany(system => system.Lists);
+}
 
 /// <summary>Result of front-end XSlang compilation into <see cref="SpineIr"/>.</summary>
 public sealed record CompileResult(SpineIr? Ir, IReadOnlyList<XsError> Problems)

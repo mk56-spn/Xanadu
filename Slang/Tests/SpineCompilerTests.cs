@@ -1,0 +1,122 @@
+using System.Linq;
+using NUnit.Framework;
+using Xanadu.Slang.Spine;
+
+namespace Xanadu.Slang.Tests;
+
+/// <summary>The Spine compiler's plan (Docs/xslang/spine.md §8.1), on snippets written here.</summary>
+[TestFixture]
+public sealed class SpineCompilerTests
+{
+    [SetUp]
+    public void UseTheLibrary() => SpineBackend.LibraryPath = ShippedLibrary.Path;
+
+    [Test]
+    public void ComponentStridesComeFromReflectionInScalarLayout()
+    {
+        const string src = """
+            component Moving { float3 at; float speed; }
+            component Packed { float3 a; float3 b; uint c; }
+            tag Fast;
+            system move each entity e (inout Moving m) { m.at.x += m.speed * dt; }
+            """;
+
+        SpinePlan plan = SpineBackend.Compile([("move.xs", src)]);
+
+        Assert.That(plan.Components.Single(c => c.Name == "Moving").Stride, Is.EqualTo(16));
+        Assert.That(plan.Components.Single(c => c.Name == "Packed").Stride, Is.EqualTo(28));
+        Assert.That(plan.KindCount, Is.EqualTo(3));
+        Assert.That(plan.Tags.Single().Kind, Is.EqualTo(2));
+    }
+
+    [Test]
+    public void ScalarsSitAtTheirReflectedOffsets()
+    {
+        const string src = """
+            [Default(3)] uniform uint rounds;
+            uniform float2 pointer;
+            uniform float4 tint;
+            component Dot { float2 at; }
+            system nudge each entity e (inout Dot d) { d.at += pointer * float(rounds) * tint.a; }
+            """;
+
+        SpinePlan plan = SpineBackend.Compile([("nudge.xs", src)]);
+
+        Assert.That(plan.Scalars.Select(s => (s.Name, s.Offset, s.Size)),
+            Is.EqualTo(new[] { ("rounds", 0, 4), ("pointer", 4, 8), ("tint", 12, 16) }));
+        Assert.That(plan.ScalarBytes, Is.EqualTo(28));
+    }
+
+    [Test]
+    public void GpuCountsWhenAndRepeatDispatchIndirectAndLiteralsDirect()
+    {
+        const string src = """
+            inbox float4 rows;
+            outbox uint seen[1];
+            const uint Lanes = 4;
+            uniform uint levels;
+
+            system literal each i < 256 { seen[0] = i; }
+            system counted after literal each i < rows.count { seen[0] = i; }
+            system gated after counted when levels > 2 once { seen[0] = 7; }
+            system rounds after gated repeat r < levels max 31 each i < Lanes * 16 { seen[0] = r; }
+            system fixedRounds after rounds repeat r < 6 groups 2 of 64 { seen[0] = r; }
+            """;
+
+        SpinePlan plan = SpineBackend.Compile([("counts.xs", src)]);
+        Doll1Step Step(string name) => plan.Doll1Steps.Single(s => s.Name == name);
+
+        Assert.That(Step("literal").Args, Is.Null);
+        Assert.That((Step("literal").DirectX, Step("literal").Rounds), Is.EqualTo((4u, 1)));
+        Assert.That(Step("counted").Args, Is.Not.Null);
+        Assert.That(Step("gated").Args, Is.Not.Null);
+        Assert.That((Step("rounds").Args is null, Step("rounds").Rounds), Is.EqualTo((false, 31)));
+        Assert.That((Step("fixedRounds").Args, Step("fixedRounds").Rounds, Step("fixedRounds").DirectX), Is.EqualTo(((CompiledShader?)null, 6, 2u)));
+        Assert.That(plan.Doll1Steps.Select(s => s.Name), Is.EqualTo(new[] { "literal", "counted", "gated", "rounds", "fixedRounds" }));
+    }
+
+    [Test]
+    public void SystemLocalListsGetTheirOwnSlotsAndAreReadAcrossSystems()
+    {
+        const string src = """
+            const uint MostChunks = 1024;
+            component Item { uint primitives; }
+
+            system chunk each entity e (in Item it)
+            {
+                list uint2 chunks[MostChunks];
+                list uint chunkCount[1];
+                uint at;
+                InterlockedAdd(chunkCount[0], 1u, at);
+                if (at < MostChunks) chunks[at] = uint2(e.id, it.primitives);
+            }
+
+            system expand after chunk each i in chunk.chunkCount[0] groups of 64
+            {
+                uint2 c = chunk.chunks[i / 64];
+            }
+            """;
+
+        SpinePlan plan = SpineBackend.Compile([("chunks.xs", src)]);
+
+        Assert.That(plan.Lists.Select(l => (l.Name, l.Stride, l.Capacity)),
+            Is.EqualTo(new[] { ("chunk__chunks", 8, 1024), ("chunk__chunkCount", 4, 1) }));
+        Assert.That(plan.Doll1Steps.Single(s => s.Name == "expand").Args, Is.Not.Null);
+        Assert.That(plan.Doll1Steps.Single(s => s.Name == "expand").GroupSizeX, Is.EqualTo(64));
+    }
+
+    [Test]
+    public void PureLibraryImportsResolve()
+    {
+        const string src = """
+            import xanadu.math;
+            import xanadu.colour;
+            component Swatch { float4 colour; }
+            system tint each entity e (inout Swatch s) { s.colour.rgb = saturate(s.colour.rgb); }
+            """;
+
+        SpinePlan plan = SpineBackend.Compile([("swatch.xs", src)]);
+
+        Assert.That(plan.Doll1Steps.Single().Shader.Spirv.Length, Is.GreaterThan(20));
+    }
+}

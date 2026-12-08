@@ -28,17 +28,12 @@ internal sealed class SpinePipelines : IDisposable
         _device = device;
         foreach (Doll1Step step in plan.Doll1Steps)
         {
-            var info = new ComputePipelineCreateInfo
-            {
-                Format = ShaderFormat.SPIRV,
-                NumUniformBuffers = 4, // slot 0 = SpineFrameData, slot 3 = XanaduLists (ListReach)
-                ThreadCountX = (uint)step.GroupSizeX,
-                ThreadCountY = (uint)step.GroupSizeY,
-                ThreadCountZ = 1,
-            };
-            DeviceLayer.Naming($"spine:d1:{step.Name}");
-            _compute[step.Name] = ComputePipeline.Create(_device, step.Shader.Spirv, "main", info);
+            _compute[step.Name] = Compute(step.Shader, step.GroupSizeX, step.GroupSizeY, $"spine:d1:{step.Name}");
+            if (step.Args is { } args)
+                _compute[ArgsKey(step.Name)] = Compute(args, 1, 1, $"spine:args:{step.Name}");
         }
+
+        Init = Compute(plan.Runtime.Init, 64, 1, "spine:init");
 
         foreach (GeometryShaderEntry geom in plan.Shaders.Geometry)
         {
@@ -62,6 +57,27 @@ internal sealed class SpinePipelines : IDisposable
     }
 
     public ComputePipeline GetCompute(string stepName) => _compute[stepName];
+
+    /// <summary>The step's args entry: writes its indirect dispatch for the round.</summary>
+    public ComputePipeline GetArgs(string stepName) => _compute[ArgsKey(stepName)];
+
+    /// <summary>The world init pass (links, presence, GPU spawn cursor, scalar defaults).</summary>
+    public ComputePipeline Init { get; }
+
+    private static string ArgsKey(string stepName) => "args:" + stepName;
+
+    private ComputePipeline Compute(Xanadu.Slang.CompiledShader shader, int x, int y, string name)
+    {
+        DeviceLayer.Naming(name);
+        return ComputePipeline.Create(_device, shader.Spirv, "main", new ComputePipelineCreateInfo
+        {
+            Format = ShaderFormat.SPIRV,
+            NumUniformBuffers = 4, // slot 0 = SpineFrameData, slot 3 = XanaduLists (ListReach)
+            ThreadCountX = (uint)x,
+            ThreadCountY = (uint)y,
+            ThreadCountZ = 1,
+        });
+    }
 
     public Shader GetGeometryShader(int geometryId) => _geometryShaders[geometryId];
 
@@ -195,6 +211,7 @@ internal sealed class SpinePipelines : IDisposable
     public void Dispose()
     {
         foreach (ComputePipeline p in _compute.Values) p.Dispose();
+        Init.Dispose();
         foreach (GraphicsPipeline g in _graphics.Values) g.Dispose();
         foreach (Shader s in _geometryShaders.Values) s.Dispose();
         foreach (Shader s in _fragmentShaders.Values) s.Dispose();

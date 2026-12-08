@@ -1,0 +1,103 @@
+using System;
+using System.Linq;
+using System.Text;
+using XSlang;
+using XSlang.Compiler;
+
+namespace Xanadu.Slang.Spine;
+
+/// <summary>Doll 2 (meshlet) and Doll 3 (fragment) entries over the plan's ABI.</summary>
+internal static class SpineDrawCodegen
+{
+    /// <summary>The interface every Doll 2 stage hands the rasterizer and every Doll 3 stage reads (explicit locations).</summary>
+    private const string Interface = """
+            [[vk::location(0)]] nointerpolation uint entityId : ENTITY_ID;
+            [[vk::location(1)]] nointerpolation uint primId : PRIM_ID;
+            [[vk::location(2)]] float2 uv : TEXCOORD0;
+            [[vk::location(3)]] float2 local : TEXCOORD1;
+            [[vk::location(4)]] float2 rectSize : TEXCOORD2;
+            [[vk::location(5)]] float3 worldPos : TEXCOORD3;
+            [[vk::location(6)]] float3 normal : TEXCOORD4;
+        """;
+
+    public static string Doll2(SpineGeometrySystem sys, string entry, int meshIndex, SpineSlots slots, SpineNames names)
+    {
+        int maxVerts = int.TryParse(sys.Meshlet.Corners?.Trim(), out int v) ? Math.Clamp(v, 3, 256) : 64;
+        int maxTris = int.TryParse(sys.Meshlet.Triangles?.Trim(), out int t) ? Math.Clamp(t, 1, 256) : 96;
+        string vType = $"_Vert_{sys.Name}";
+        string part = sys.Meshlet.Part;
+        var sb = new StringBuilder();
+
+        sb.AppendLine($"struct {vType} {{");
+        sb.AppendLine("    float4 pos : SV_Position;");
+        sb.AppendLine(Interface);
+        if (sys.Meshlet.Emits is { } varyingType)
+            sb.AppendLine($"    {varyingType} custom;");
+        sb.AppendLine("};");
+
+        sb.AppendLine("[shader(\"mesh\")] [outputtopology(\"triangle\")] [numthreads(32, 1, 1)]");
+        sb.AppendLine($"void {entry}(uint3 _tid : SV_GroupThreadID, uint3 _wg : SV_GroupID, OutputVertices<{vType}, {maxVerts}> _verts, OutputIndices<uint3, {maxTris}> _tris)");
+        sb.AppendLine("{");
+        sb.AppendLine($"    uint _eid = _spineWorld()->meshEntities[{meshIndex}u * {SpinePlan.MeshEntitiesPerShader}u + _wg.x];");
+        if (!sys.BodyText.Contains("setCounts", StringComparison.Ordinal) &&
+            !sys.BodyText.Contains("SetMeshOutputCounts", StringComparison.Ordinal))
+            sb.AppendLine($"    SetMeshOutputCounts({Math.Min(maxVerts, 4)}, {Math.Min(maxTris, 2)});");
+
+        if (sys.Meshlet.Entity is { } entName)
+        {
+            sb.AppendLine($"    Entity {entName} = {{ _eid, 1u }};");
+            foreach (Column col in sys.Meshlet.Columns ?? [])
+                if (slots.Components.Any(c => c.Name == col.Type))
+                    sb.AppendLine($"    {col.Type} {col.Name} = _spineRead_{col.Type}({entName});");
+        }
+
+        sb.AppendLine($"    struct _MeshHelper_{sys.Name} {{");
+        sb.AppendLine("        uint entityId;");
+        sb.AppendLine($"        {vType} makeCorner(float4 clipPos, float2 uv) {{");
+        sb.AppendLine($"            {vType} o = ({vType})0; o.pos = clipPos; o.entityId = entityId; o.primId = 0u; o.uv = uv; o.local = uv * screenSize; o.rectSize = screenSize; o.worldPos = float3(o.local, 0.0); o.normal = float3(0.0, 0.0, 1.0); return o;");
+        sb.AppendLine("        }");
+        sb.AppendLine($"        {vType} makeCorner(float4 clipPos, float2 uv, float2 local, float2 rectSize, float3 worldPos, float3 normal) {{");
+        sb.AppendLine($"            {vType} o = ({vType})0; o.pos = clipPos; o.entityId = entityId; o.primId = 0u; o.uv = uv; o.local = local; o.rectSize = rectSize; o.worldPos = worldPos; o.normal = normal; return o;");
+        sb.AppendLine("        }");
+        sb.AppendLine("    };");
+        sb.AppendLine($"    _MeshHelper_{sys.Name} {part} = {{ _eid }};");
+        sb.AppendLine(SpineBodyLowerer.Lower(sys.BodyText, slots.Components, slots.Tags, isFragment: false, isMeshlet: true, meshPartName: part, names: names));
+        sb.AppendLine("}");
+        return sb.ToString();
+    }
+
+    public static string Doll3(SpineFragmentSystem sys, string entry, SpineSlots slots, SpineNames names)
+    {
+        int targetCount = Math.Max(1, sys.Merges.Count);
+        string pixel = sys.Domain.Pixel;
+        var sb = new StringBuilder();
+        sb.AppendLine($"struct _FragOut_{sys.Name} {{");
+        for (int i = 0; i < targetCount; i++)
+            sb.AppendLine($"    float4 target{i} : SV_Target{i};");
+        sb.AppendLine("};");
+        sb.AppendLine($"struct _FragIn_{sys.Name} {{");
+        sb.AppendLine("    float4 svPos : SV_Position;");
+        sb.AppendLine(Interface);
+        sb.AppendLine("    bool frontFacing : SV_IsFrontFace;");
+        sb.AppendLine("};");
+        sb.AppendLine("[shader(\"fragment\")]");
+        sb.AppendLine($"_FragOut_{sys.Name} {entry}(_FragIn_{sys.Name} _in)");
+        sb.AppendLine("{");
+        sb.AppendLine($"    _FragOut_{sys.Name} _out = (_FragOut_{sys.Name})0;");
+        sb.AppendLine($"    Entity {sys.Domain.Entity} = {{ _in.entityId, 1u }};");
+        sb.AppendLine($"    SpineFragmentInput {pixel};");
+        sb.AppendLine($"    {pixel}.screenUv = _in.svPos.xy / max(screenSize, float2(1.0, 1.0));");
+        sb.AppendLine($"    {pixel}.uv = _in.uv; {pixel}.local = _in.local; {pixel}.rectSize = _in.rectSize;");
+        sb.AppendLine($"    {pixel}.worldPos = _in.worldPos; {pixel}.normal = _in.normal;");
+        sb.AppendLine($"    {pixel}.entityId = _in.entityId; {pixel}.primId = _in.primId; {pixel}.frontFacing = _in.frontFacing;");
+
+        foreach (Column col in sys.Domain.Columns)
+            if (slots.Components.Any(c => c.Name == col.Type))
+                sb.AppendLine($"    {col.Type} {col.Name} = _spineRead_{col.Type}({sys.Domain.Entity});");
+
+        sb.AppendLine(SpineBodyLowerer.Lower(sys.BodyText, slots.Components, slots.Tags, isFragment: true, names: names));
+        sb.AppendLine("    return _out;");
+        sb.AppendLine("}");
+        return sb.ToString();
+    }
+}

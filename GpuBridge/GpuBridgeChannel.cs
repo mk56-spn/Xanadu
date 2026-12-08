@@ -62,6 +62,18 @@ public sealed class GpuBridgeChannel : IGpuBridge, IGpuBridgeBackend
         }
     }
 
+    public int CpuEntities
+    {
+        get => _cpuEntities;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            _cpuEntities = value;
+        }
+    }
+
+    private int _cpuEntities;
+
     public Span<T> WriteInbox<T>(InboxId<T> id, int count) where T : unmanaged
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id.Name);

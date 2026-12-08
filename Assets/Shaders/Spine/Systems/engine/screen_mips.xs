@@ -29,11 +29,11 @@ system build_screen_mips
 {
     float scale = exp2(float(m + 1u));
     float2 mipSize = max(floor(screenSize / scale), float2(1.0, 1.0));
-    if (float(px_at.x) >= mipSize.x || float(px_at.y) >= mipSize.y)
+    if (float(px.at.x) >= mipSize.x || float(px.at.y) >= mipSize.y)
         return;
 
-    float2 uv = (float2(px_at) + 0.5) / mipSize;
+    float2 uv = (float2(px.at) + 0.5) / mipSize;
     float2 srcTexel = 1.0 / max(mipSize * 2.0, float2(1.0, 1.0));
     float3 filtered = jimenez13(uv, srcTexel, float(m));
-    storeSurface(screenMips.claim(), px_at, float4(filtered, 1.0));
+    storeSurface(screenMips.claim(), px.at, float4(filtered, 1.0));
 }

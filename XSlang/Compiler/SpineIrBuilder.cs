@@ -23,6 +23,7 @@ public static class SpineIrBuilder
     {
         List<string> modules = [];
         List<string> imports = [];
+        List<string> slangImports = [];
         List<SpineComponent> components = [];
         List<SpineTag> tags = [];
         List<SpineInbox> inboxes = [];
@@ -73,14 +74,21 @@ public static class SpineIrBuilder
                         AddSystem(sys, file, doll1, geometry, fragments);
                         break;
                     case SlangItem slang:
-                        helpers.Add(new SpineHelper(slang.Name, slang.At.Of(file.Text), slang.Line, file.Label));
+                        string text = slang.At.Of(file.Text);
+                        if (SlangImport(text) is { } module)
+                        {
+                            if (!slangImports.Contains(module))
+                                slangImports.Add(module);
+                        }
+                        else
+                            helpers.Add(new SpineHelper(slang.Name, text, slang.Line, file.Label));
                         break;
                 }
             }
         }
 
         return new SpineIr(
-            modules, imports, components, tags, inboxes, outboxes, uniforms, textures,
+            modules, imports, slangImports, components, tags, inboxes, outboxes, uniforms, textures,
             surfacePools, bufferPools, doll1, geometry, fragments, helpers);
     }
 
@@ -132,10 +140,88 @@ public static class SpineIrBuilder
         }
         else
         {
+            (string body, List<SpineLocalList> lists) = LocalLists(sys.Name, bodyText);
             doll1.Add(new SpineDoll1System(
                 sys.Name, sys.IsPublic, sys.Domain, sys.After, sys.Reads, sys.Writes,
-                sys.Repeat, sys.When, sys.LaunchedBy, bodyText, sys.Statements, sys.Line, file.Label));
+                RepeatOf(sys.Repeat), sys.When, sys.LaunchedBy, body, sys.Statements, lists, sys.Line, file.Label));
         }
+    }
+
+    /// <summary>The round count's own runs past a literal: <c>repeat r &lt; n max 31</c>; 32 when the GPU's count has no bound.</summary>
+    private const int UnboundedRounds = 32;
+
+    private static SpineRepeat? RepeatOf(Repeat? repeat)
+    {
+        if (repeat is null)
+            return null;
+        string count = repeat.Count.Trim();
+        int most = UnboundedRounds;
+        int max = count.LastIndexOf(" max ", StringComparison.Ordinal);
+        if (max >= 0 && int.TryParse(count[(max + 5)..].Trim(), out int bound))
+        {
+            most = bound;
+            count = count[..max].Trim();
+        }
+        else if (int.TryParse(count, out int literal))
+            most = literal;
+
+        return new SpineRepeat(repeat.Round, count, Math.Max(1, most));
+    }
+
+    /// <summary><c>import xanadu.math;</c> as its module name; null for any other Slang.</summary>
+    private static string? SlangImport(string text)
+    {
+        string t = text.Trim();
+        if (!t.StartsWith("import ", StringComparison.Ordinal) || !t.EndsWith(';'))
+            return null;
+        return t[7..^1].Trim();
+    }
+
+    /// <summary>
+    /// Pulls every top-level <c>list T name[capacity];</c> out of a system body (blanked, so lines stay put) and names
+    /// it for the system.
+    /// </summary>
+    private static (string Body, List<SpineLocalList> Lists) LocalLists(string system, string body)
+    {
+        List<Token> tokens = Lexer.Read(body, system);
+        List<SpineLocalList> lists = [];
+        char[] text = body.ToCharArray();
+        int depth = 0;
+        for (int k = 0; k < tokens.Count; k++)
+        {
+            Token t = tokens[k];
+            if (t.Is("{")) depth++;
+            else if (t.Is("}")) depth--;
+            // Depth 0: the body comes without its braces.
+            if (depth != 0 || !t.Is("list") || k + 5 >= tokens.Count || !tokens[k + 1].IsWord)
+                continue;
+            int at = k + 1;
+            int typeEnd = at + 1;
+            if (tokens[typeEnd].Is("<"))
+            {
+                while (typeEnd < tokens.Count && !tokens[typeEnd].Is(">"))
+                    typeEnd++;
+                typeEnd++;
+            }
+
+            if (typeEnd + 2 >= tokens.Count || !tokens[typeEnd].IsWord || !tokens[typeEnd + 1].Is("["))
+                continue;
+            int close = typeEnd + 2;
+            while (close < tokens.Count && !tokens[close].Is("]"))
+                close++;
+            if (close + 1 >= tokens.Count || !tokens[close + 1].Is(";"))
+                continue;
+
+            string type = body[tokens[at].Start..tokens[typeEnd - 1].End];
+            string capacity = body[tokens[typeEnd + 2].Start..tokens[close].Start].Trim();
+            lists.Add(new SpineLocalList(system, tokens[typeEnd].Text, type, capacity));
+            for (int c = t.Start; c < tokens[close + 1].End; c++)
+                if (text[c] != '\n')
+                    text[c] = ' ';
+            k = close + 1;
+        }
+
+        return (new string(text), lists);
     }
 
     private static List<SpineMergeTarget> ExtractMerges(SystemItem sys, string text)

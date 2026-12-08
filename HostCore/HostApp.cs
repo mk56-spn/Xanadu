@@ -134,7 +134,7 @@ internal abstract class HostApp : Game
         _splash = new HostSplash(GraphicsDevice, MainWindow);
         _splash.Show(0f, force: true);
         Xanadu.Core.Diagnostics.LaunchTrace.Step("shader library constants + chains");
-        SlangShaders.LibraryPath = GamePaths.Full("Assets/Shaders/Library");
+        SlangShaders.LibraryPath = Xanadu.Slang.Spine.SpineBackend.LibraryPath = GamePaths.Full("Assets/Shaders/Library");
         ShaderConstants.Use(SlangShaders.LoadConstants());
         ShaderChains.Use(SlangShaders.LoadChains());
         SlangShaders.CacheFolder = GamePaths.Full("user://shader_cache_slang");

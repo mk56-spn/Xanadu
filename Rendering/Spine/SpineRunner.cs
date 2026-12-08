@@ -16,12 +16,12 @@ public sealed record DebugStepCut(
     Action<CommandBuffer, Texture>? OnWatchTarget = null);
 
 /// <summary>
-/// Single unified GPU ECS frame runner for the 3-Doll Matryoshka Spine (Docs/xslang/spine.md §5):
+/// Single unified GPU ECS frame runner for the 3-Doll Matryoshka Spine (Docs/xslang/spine.md §5, §8):
 /// 0. Drain completed Outboxes
-/// 1. Reset 1-frame Bump Arena, flip History slots, upload Inboxes/Scalars/Textures, bind FinalFrame
-/// 2. Doll 1 World Systems (with repeat rounds, cached dirty-bit elision, and barriers)
-/// 3. Per-Surface / Pass-Epoch GPU Draw Prep + DGC <c>GenerateDraw</c> (Opaque + Ordered) + Backdrop Mip Snapshot
-/// 4. Enqueue Outbox readbacks into 4-frame async ring
+/// 1. Init the world once; reset the 1-frame arena, flip History, upload inboxes/counts/scalars/textures, bind FinalFrame
+/// 2. Doll 1 systems in order, each round dispatched direct or indirect from its GPU-written args (never decided on the CPU)
+/// 3. Per-Surface / Pass-Epoch GPU draw prep + DGC <c>GenerateDraw</c> (Opaque + Ordered) + Backdrop Mip Snapshot
+/// 4. Enqueue Outbox readbacks into the 4-frame async ring
 /// </summary>
 public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridgeBackend bridge) : IDisposable
 {
@@ -31,22 +31,27 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
         public float Time;
         public float Dt;
         public uint FrameIndex;
-        public uint EntityCount;
+        public uint CpuEnd;
         public float ScreenWidth;
         public float ScreenHeight;
         public uint Round;
         public uint BackdropBindless;
+        public uint Target;
+        public uint Epoch;
+        public uint Step;
+        public uint Pad;
     }
 
     private readonly SpinePlan _plan = plan;
     private readonly SpinePools _pools = new(device, plan);
     private readonly SpinePipelines _pipelines = new(device, plan);
-    private readonly SpineDrawPrep _drawPrep = new(device);
+    private readonly SpineDrawPrep _drawPrep = new(device, plan);
     private readonly SpineReadbackRing _outboxes = new(device, plan.Outboxes);
     private readonly IGpuBridgeBackend _bridge = bridge;
+    private bool _initialised;
 
     /// <summary>Executes one full 3-Doll Spine frame.</summary>
-    public unsafe void RunFrame(
+    public void RunFrame(
         CommandBuffer cmd,
         Texture swapchainTarget,
         long frameIndex,
@@ -55,69 +60,69 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
         float dt,
         DebugStepCut? cut = null)
     {
-        // 0. Drain completed outboxes (CPU ECS receives newest fence-completed GPU outputs)
         _outboxes.DrainCompleted(newestCompletedFrame, _bridge);
 
-        // 1. Begin frame: reset 1-frame bump arena, flip history slots, upload staged inputs, bind FinalFrame
-        _pools.ResetFrameArena(cmd);
-        _pools.FlipHistorySlots();
-        _pools.UploadStaged(cmd, _bridge.TakeStagedInboxes(), _bridge.TakeStagedScalars(), _bridge.TakeStagedTextures());
         _pools.BindFinalFrame(swapchainTarget, _bridge.FinalFrameSamples);
-        _pools.UploadSurfaceTables(cmd);
-        _pools.RefreshBdaAddresses();
-
+        _pools.RefreshBdaAddresses(_drawPrep);
         var frameUniform = new SpineFrameUniform
         {
             Time = time,
             Dt = dt,
             FrameIndex = (uint)frameIndex,
-            EntityCount = Math.Max(1u, _pools.EntityCount),
+            CpuEnd = (uint)Math.Min(_bridge.CpuEntities, _plan.CpuEntities),
             ScreenWidth = swapchainTarget.Width,
             ScreenHeight = swapchainTarget.Height,
-            Round = 0u,
-            BackdropBindless = 0u,
         };
 
-        int stepId = 0;
+        if (!_initialised)
+        {
+            _initialised = true;
+            Dispatch(cmd, _pipelines.Init, in frameUniform, (uint)((Math.Max(_plan.WorldEntities, _plan.KindCount * _plan.PresenceWords) + 63) / 64), 1u);
+        }
 
-        // 2. Doll 1: World Systems (Sim, 2D UI, 3D, Dynamic Mesh Gen, Compute Deform, Pixel ops)
+        _pools.ResetFrameArena(cmd);
+        _pools.FlipHistorySlots();
+        _pools.Stage(cmd, _bridge.TakeStagedInboxes(), _bridge.TakeStagedScalars(), _bridge.TakeStagedTextures());
+        _pools.StageSurfaceTables();
+        _pools.Flush(cmd);
+        DeviceLayer.Barrier(cmd);
+
+        int stepId = 0;
         foreach (Doll1Step step in _plan.Doll1Steps)
         {
             if (cut is { } c && stepId > c.StopAtStep)
                 break;
-            if (!EvaluateWhen(step.When, _pools.Scalars))
-                continue;
-            if (step.WritesOnlyCached && !_pools.IsDirty(step.CachedGroupId))
-                continue;
-
-            int rounds = step.Repeat is { } rep && int.TryParse(rep.Count.Trim(), out int n) ? Math.Max(1, n) : 1;
-            for (int r = 0; r < rounds; r++)
+            frameUniform.Step = (uint)step.Index;
+            for (int r = 0; r < step.Rounds; r++)
             {
                 frameUniform.Round = (uint)r;
-                DispatchDoll1(cmd, step, in frameUniform);
-                DeviceLayer.Barrier(cmd);
+                if (step.Args is not null)
+                {
+                    Dispatch(cmd, _pipelines.GetArgs(step.Name), in frameUniform, 1u, 1u);
+                    DispatchIndirect(cmd, _pipelines.GetCompute(step.Name), in frameUniform, (uint)(step.Index * SpinePlan.ArgsStride));
+                }
+                else
+                    Dispatch(cmd, _pipelines.GetCompute(step.Name), in frameUniform, step.DirectX, step.DirectY);
             }
 
-            if (step.WritesOnlyCached)
-                _pools.ClearDirty(step.CachedGroupId);
             stepId++;
         }
 
-        // 3. Topo-ordered Surface Passes (Offscreen -> Pass Epochs -> FinalFrame)
+        frameUniform.Round = 0u;
         IReadOnlyList<SurfacePassPlan> passes = _pools.BuildActiveSurfacePasses();
         SampleCount sampleCount = _pools.FinalFrameSamples == 4 ? SampleCount.Four : SampleCount.One;
-
         foreach (SurfacePassPlan pass in passes)
         {
             if (cut is { } c && stepId > c.StopAtStep)
                 break;
 
-            // GPU-driven Draw Prep for this Surface & Pass Epoch
-            _drawPrep.Dispatch(cmd, _plan, _pools.WorldMetaAddress, frameUniform.EntityCount, targetSurfaceId: pass.SurfaceId, epoch: (uint)pass.Epoch);
-
+            frameUniform.Target = pass.SurfaceId;
+            frameUniform.Epoch = (uint)pass.Epoch;
             frameUniform.ScreenWidth = pass.ColorTarget.Width;
             frameUniform.ScreenHeight = pass.ColorTarget.Height;
             frameUniform.BackdropBindless = pass.BackdropBindlessIndex;
+            _drawPrep.Dispatch(cmd, in frameUniform, _pools.BdaUniformBytes, _plan.WorldEntities);
+
             if (pass.BackdropMipTarget is not null && pass.Epoch > 0)
                 DeviceLayer.BindlessReady(cmd, pass.BackdropMipTarget, storage: false);
 
@@ -144,7 +149,7 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
                 DeviceLayer.Barrier(cmd);
             }
 
-            // Wall #1 Pass Epoch transition: snapshot rendered surface into mipmapped backdrop pyramid
+            // Wall #1 Pass Epoch transition: snapshot the rendered surface into the backdrop pyramid.
             if (pass.TriggersBackdropSnapshot && pass.BackdropMipTarget is { } mipTarget)
             {
                 cmd.Blit(pass.ColorTarget, mipTarget, Filter.Linear);
@@ -158,35 +163,53 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
             stepId++;
         }
 
-        // 4. Enqueue Outbox readbacks into 4-frame async ring
         _outboxes.CopyOutboxes(cmd, _pools.OutboxBuffers, frameIndex);
     }
 
-    private unsafe void ExecuteDrawStreams(
-        CommandBuffer cmd,
-        RenderPass rp,
-        SurfacePassPlan pass,
-        SampleCount samples,
-        in SpineFrameUniform frameUniform)
+    private unsafe void ExecuteDrawStreams(CommandBuffer cmd, RenderPass rp, SurfacePassPlan pass, SampleCount samples, in SpineFrameUniform frameUniform)
     {
-        if (_plan.Shaders.Fragments.Count == 0)
+        int fragCount = Math.Min(_plan.Shaders.Fragments.Count, SpinePlan.MaxShaders);
+        if (fragCount == 0 || !DeviceLayer.GeneratedGraphics)
             return;
 
-        // Build uniform PipelineSet across all Doll 3 fragments for this target format/sample count
-        int fragCount = _plan.Shaders.Fragments.Count;
         var pipelines = new GraphicsPipeline[fragCount];
         Span<ulong> dgcHandles = stackalloc ulong[fragCount];
-
         for (int i = 0; i < fragCount; i++)
         {
-            FragmentShaderEntry frag = _plan.Shaders.Fragments[i];
             pipelines[i] = _pipelines.GetOrCreateGraphics(
-                _drawPrep.QuadVertex, geometryId: 0, frag, pass.ColorTarget.Format, samples, pass.DepthTarget?.Format);
-            if (DeviceLayer.GeneratedGraphics)
-                dgcHandles[i] = DeviceLayer.Pipeline(pipelines[i]);
+                _drawPrep.QuadVertex, geometryId: 0, _plan.Shaders.Fragments[i], pass.ColorTarget.Format, samples, pass.DepthTarget?.Format);
+            dgcHandles[i] = DeviceLayer.Pipeline(pipelines[i]);
         }
 
-        rp.BindGraphicsPipeline(pipelines[pass.Epoch == 0 ? 0 : Math.Min(1, fragCount - 1)]);
+        rp.BindGraphicsPipeline(pipelines[0]);
+        PushGraphicsUniforms(cmd, in frameUniform);
+        DeviceLayer.GenerateDraw(cmd, rp, dgcHandles, DeviceLayer.Address(_drawPrep.OpaqueCommands), _drawPrep.OpaqueCountAddr, SpinePlan.MaxDraws, mesh: false);
+        DeviceLayer.GenerateDraw(cmd, rp, dgcHandles, DeviceLayer.Address(_drawPrep.OrderedCommands), _drawPrep.OrderedCountAddr, SpinePlan.MaxDraws, mesh: false);
+
+        int meshCount = Math.Min(_plan.Shaders.Geometry.Count, SpinePlan.MaxShaders);
+        if (meshCount == 0)
+            return;
+
+        var meshPipelines = new GraphicsPipeline[meshCount];
+        Span<ulong> meshHandles = stackalloc ulong[meshCount];
+        for (int g = 0; g < meshCount; g++)
+        {
+            GeometryShaderEntry geom = _plan.Shaders.Geometry[g];
+            FragmentShaderEntry frag = (geom.EntityComponent is { } ec ? _plan.Shaders.FindFragmentByComponent(ec) : null)
+                ?? _plan.Shaders.Fragments[0];
+            meshPipelines[g] = _pipelines.GetOrCreateGraphics(
+                _pipelines.GetGeometryShader(geom.Id), geometryId: geom.Id + 1, frag, pass.ColorTarget.Format, samples, pass.DepthTarget?.Format);
+            meshHandles[g] = DeviceLayer.Pipeline(meshPipelines[g]);
+        }
+
+        rp.BindGraphicsPipeline(meshPipelines[0]);
+        PushGraphicsUniforms(cmd, in frameUniform);
+        DeviceLayer.GenerateDraw(cmd, rp, meshHandles, DeviceLayer.Address(_drawPrep.OpaqueMeshCommands), _drawPrep.OpaqueMeshCountAddr, (uint)meshCount, mesh: true);
+        DeviceLayer.GenerateDraw(cmd, rp, meshHandles, DeviceLayer.Address(_drawPrep.OrderedMeshCommands), _drawPrep.OrderedMeshCountAddr, (uint)meshCount, mesh: true);
+    }
+
+    private unsafe void PushGraphicsUniforms(CommandBuffer cmd, in SpineFrameUniform frameUniform)
+    {
         cmd.PushVertexUniformData(frameUniform, slot: 0);
         cmd.PushFragmentUniformData(frameUniform, slot: 0);
         ReadOnlySpan<byte> bda = _pools.BdaUniformBytes;
@@ -195,95 +218,35 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
             cmd.PushVertexUniformData(p, (uint)bda.Length, ListReach.Slot);
             cmd.PushFragmentUniformData(p, (uint)bda.Length, ListReach.Slot);
         }
-
-        if (DeviceLayer.GeneratedGraphics)
-        {
-            DeviceLayer.GenerateDraw(cmd, rp, dgcHandles, _drawPrep.OpaqueCommandsAddr, _drawPrep.OpaqueCountAddr, SpineDrawPrep.MaxDraws, mesh: false);
-            DeviceLayer.GenerateDraw(cmd, rp, dgcHandles, _drawPrep.OrderedCommandsAddr, _drawPrep.OrderedCountAddr, SpineDrawPrep.MaxDraws, mesh: false);
-
-            int meshCount = _plan.Shaders.Geometry.Count;
-            if (meshCount > 0)
-            {
-                var meshPipelines = new GraphicsPipeline[meshCount];
-                Span<ulong> meshHandles = stackalloc ulong[meshCount];
-                for (int g = 0; g < meshCount; g++)
-                {
-                    GeometryShaderEntry geom = _plan.Shaders.Geometry[g];
-                    FragmentShaderEntry frag = (geom.EntityComponent is { } ec
-                        ? _plan.Shaders.FindFragmentByComponent(ec)
-                        : null) ?? _plan.Shaders.Fragments[0];
-                    meshPipelines[g] = _pipelines.GetOrCreateGraphics(
-                        _pipelines.GetGeometryShader(geom.Id), geometryId: geom.Id + 1, frag, pass.ColorTarget.Format, samples, pass.DepthTarget?.Format);
-                    meshHandles[g] = DeviceLayer.Pipeline(meshPipelines[g]);
-                }
-
-                rp.BindGraphicsPipeline(meshPipelines[0]);
-                cmd.PushVertexUniformData(frameUniform, slot: 0);
-                cmd.PushFragmentUniformData(frameUniform, slot: 0);
-                fixed (byte* p = bda)
-                {
-                    cmd.PushVertexUniformData(p, (uint)bda.Length, ListReach.Slot);
-                    cmd.PushFragmentUniformData(p, (uint)bda.Length, ListReach.Slot);
-                }
-                DeviceLayer.GenerateDraw(cmd, rp, meshHandles, _drawPrep.OpaqueMeshCommandsAddr, _drawPrep.OpaqueMeshCountAddr, (uint)meshCount, mesh: true);
-                DeviceLayer.GenerateDraw(cmd, rp, meshHandles, _drawPrep.OrderedMeshCommandsAddr, _drawPrep.OrderedMeshCountAddr, (uint)meshCount, mesh: true);
-            }
-        }
-        else
-        {
-            for (int i = 0; i < fragCount; i++)
-            {
-                FragmentShaderEntry frag = _plan.Shaders.Fragments[i];
-                if ((pass.Epoch == 0 && frag.ReadsBackdrop) || (pass.Epoch > 0 && !frag.ReadsBackdrop))
-                    continue;
-                rp.BindGraphicsPipeline(pipelines[i]);
-                rp.DrawPrimitives(6, frameUniform.EntityCount, 0, 0);
-            }
-        }
     }
 
-    private unsafe void DispatchDoll1(CommandBuffer cmd, Doll1Step step, in SpineFrameUniform frameUniform)
+    private unsafe void Dispatch(CommandBuffer cmd, ComputePipeline pipeline, in SpineFrameUniform frameUniform, uint x, uint y)
     {
-        ComputePipeline pipeline = _pipelines.GetCompute(step.Name);
+        ComputePass pass = Begin(cmd, pipeline, in frameUniform);
+        if (x > 0 && y > 0)
+            pass.Dispatch(x, y, 1);
+        cmd.EndComputePass(pass);
+        DeviceLayer.Barrier(cmd);
+    }
+
+    private unsafe void DispatchIndirect(CommandBuffer cmd, ComputePipeline pipeline, in SpineFrameUniform frameUniform, uint offset)
+    {
+        ComputePass pass = Begin(cmd, pipeline, in frameUniform);
+        pass.DispatchIndirect(_pools.Args, offset);
+        cmd.EndComputePass(pass);
+        DeviceLayer.Barrier(cmd);
+    }
+
+    private unsafe ComputePass Begin(CommandBuffer cmd, ComputePipeline pipeline, in SpineFrameUniform frameUniform)
+    {
         ComputePass pass = cmd.BeginComputePass([], []);
         pass.BindComputePipeline(pipeline);
-
         cmd.PushComputeUniformData(frameUniform, slot: 0);
         ReadOnlySpan<byte> bda = _pools.BdaUniformBytes;
         fixed (byte* p = bda)
             cmd.PushComputeUniformData(p, (uint)bda.Length, ListReach.Slot);
-
-        (uint gx, uint gy) = ComputeGroupCounts(step, frameUniform);
-        pass.Dispatch(gx, gy, 1);
-        cmd.EndComputePass(pass);
+        return pass;
     }
-
-    private static bool EvaluateWhen(string? expr, IReadOnlyDictionary<string, byte[]> scalars)
-    {
-        if (string.IsNullOrWhiteSpace(expr))
-            return true;
-        string s = expr.Trim();
-        bool negate = s.StartsWith('!');
-        if (negate) s = s[1..].Trim();
-        if (!scalars.TryGetValue(s, out byte[]? bytes) || bytes.Length == 0)
-            return !negate;
-        bool truthy = bytes.Length >= 4
-            ? MemoryMarshal.Read<int>(bytes) != 0
-            : bytes[0] != 0;
-        return negate ? !truthy : truthy;
-    }
-
-    private static (uint X, uint Y) ComputeGroupCounts(Doll1Step step, in SpineFrameUniform frame) => step.DispatchKind switch
-    {
-        Doll1DispatchKind.Once => (1u, 1u),
-        Doll1DispatchKind.Groups when uint.TryParse(step.GroupCountExpr?.Trim(), out uint g) => (Math.Max(1u, g), 1u),
-        Doll1DispatchKind.Pixels => (
-            (uint)Math.Max(1, ((int)frame.ScreenWidth + step.GroupSizeX - 1) / step.GroupSizeX),
-            (uint)Math.Max(1, ((int)frame.ScreenHeight + step.GroupSizeY - 1) / step.GroupSizeY)),
-        Doll1DispatchKind.Index when uint.TryParse(step.CountExpr?.Trim(), out uint c) =>
-            ((uint)Math.Max(1, ((int)c + step.GroupSizeX - 1) / step.GroupSizeX), 1u),
-        _ => ((uint)Math.Max(1, ((int)frame.EntityCount + step.GroupSizeX - 1) / step.GroupSizeX), 1u),
-    };
 
     internal static void BuildBackdropMipChain(CommandBuffer cmd, Texture mipTarget)
     {
