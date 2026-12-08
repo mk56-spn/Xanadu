@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using MoonWorks.Graphics;
 using Xanadu.Rendering.Frame;
 using Xanadu.Rendering.Gpu;
+using Xanadu.Rendering.Spine;
 
 namespace Xanadu.Rendering.Passes;
 
@@ -11,7 +12,7 @@ namespace Xanadu.Rendering.Passes;
 /// pass for them and starts it again, and a screen read ends it to copy the target.
 /// </summary>
 internal sealed class DrawPass(CanvasFrame frame, FrameTargets targets, CanvasPipelines pipelines, CanvasStack canvas, PrimitivePool pool,
-    Dictionary<ulong, Texture> textures, GraphRunner graphs, ScreenMipStack screenMips)
+    Dictionary<ulong, Texture> textures, GraphRunner graphs)
 {
     private const int Slots = CanvasStack.Slots;
 
@@ -111,7 +112,7 @@ internal sealed class DrawPass(CanvasFrame frame, FrameTargets targets, CanvasPi
                 copied = true;
                 commands.EndRenderPass(pass);
                 _targets.CopyScreen(commands, job.Target);
-                screenMips.Build(commands);
+                SpineRunner.BuildBackdropMipChain(commands, _targets.Screen);
                 CopyCount++;
                 pass = _targets.BeginPass(commands, job.Target, job.Clear, msaa, load: true);
                 clocked = false;
@@ -129,7 +130,7 @@ internal sealed class DrawPass(CanvasFrame frame, FrameTargets targets, CanvasPi
                 if (graph.ReadsScreen)
                 {
                     _targets.CopyScreen(commands, job.Target);
-                screenMips.Build(commands);
+                    SpineRunner.BuildBackdropMipChain(commands, _targets.Screen);
                     CopyCount++;
                     copied = true;
                 }

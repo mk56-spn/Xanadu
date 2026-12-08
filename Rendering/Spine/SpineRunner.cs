@@ -278,7 +278,7 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
         _ => ((uint)Math.Max(1, ((int)frame.EntityCount + step.GroupSizeX - 1) / step.GroupSizeX), 1u),
     };
 
-    private static void BuildBackdropMipChain(CommandBuffer cmd, Texture mipTarget)
+    internal static void BuildBackdropMipChain(CommandBuffer cmd, Texture mipTarget)
     {
         uint w = mipTarget.Width;
         uint h = mipTarget.Height;

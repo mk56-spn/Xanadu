@@ -99,7 +99,7 @@ internal sealed class CanvasRenderer : IDisposable
         _graphs = new GraphRunner(device, _cache, _targets, Pipelines, _globals, _views, Textures, _vertices);
         Pipelines.Forgotten += _graphs.Forget;
         _canvas = new CanvasStack(_graphs);
-        _draw = new DrawPass(_frame, _targets, Pipelines, _canvas, _pool, Textures, _graphs, new ScreenMipStack(_graphs, _targets));
+        _draw = new DrawPass(_frame, _targets, Pipelines, _canvas, _pool, Textures, _graphs);
         Spine = new SpineHost(device);
     }
 

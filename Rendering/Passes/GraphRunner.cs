@@ -194,24 +194,6 @@ internal sealed class GraphRunner : IDisposable
         return true;
     }
 
-    /// <summary>Runs a hosted pixel-only stack (e.g. <see cref="ScreenMipStack"/>) over the full frame and returns its images.</summary>
-    public ItemSet? RunHostedPixels(CommandBuffer commands, CanvasMaterial material)
-    {
-        CanvasEffect effect = _pipelines.Effect(material);
-        if (effect.Compiled.Build is null) return null;
-        GraphPlan plan = MaterialPlans.Lower(_materials, material, effect);
-        BuildBuffers kept = _resources.For(commands, material, effect);
-        (int X, int Y, int W, int H) box = (0, 0, (int)_targets.Width, (int)_targets.Height);
-        ItemSet set = _images.Take(commands, effect, default, 0, box, null, 0);
-        var rest = new RestFrame(Vector2.Zero, new Vector2(_targets.Width, 0), new Vector2(0, _targets.Height));
-        var step = new Step(StepKind.Effect, 0, 0, Material: material);
-        using (commands.Scope(GpuTimes.StackScope(material.Shader), whole: true))
-            foreach (GraphNode node in Running(material, effect, plan))
-                if (node.Kind == NodeKind.Pixels)
-                    _compute.Pixels(commands, effect, kept, set, rest, node.Call, step, Dt(material), Time(material));
-        return set;
-    }
-
     /// <summary>Runs one named draw of a hosted material (<see cref="CanvasStack"/>) inside the job's render pass.</summary>
     public bool DrawHosted(CommandBuffer commands, RenderPass pass, CanvasMaterial material, string drawName, uint first, uint count,
         ReadOnlySpan<TextureSamplerBinding> own, SampleCount samples, float time, bool depthOnly = false)
