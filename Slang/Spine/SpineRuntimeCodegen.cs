@@ -26,7 +26,7 @@ internal static class SpineRuntimeCodegen
         sb.AppendLine("    _spineWorld()->gpuCursor = SPINE_CPU_ENTITIES;");
         foreach (SpineUniform u in ir.Uniforms)
             if (DefaultOf(u.Attributes) is { } value)
-                sb.AppendLine($"    _spineScalars()->{u.Name} = ({u.Type})({value});");
+                sb.AppendLine($"    _spineScalars()->{u.Name} = {u.Type}({value});");
         sb.AppendLine("}");
         return sb.ToString();
     }

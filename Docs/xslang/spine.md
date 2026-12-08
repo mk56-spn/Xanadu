@@ -610,7 +610,8 @@ ports (canvas 98 lines against 2028, rig 91 against 2254). Only the screen mip p
       paint/theme states, opaque pre-pass split), Doll 2 corners (`canvas_corners`, `canvas_opaque_corners` over
       `DynamicMesh`), and the opaque pre-pass + ordered look (box/disc/ring/halo/Loop–Blinn curve/bindless texture &
       layered glyph pages) in `Fragments/engine/canvas.frag.xs`.
-- [ ] `engine.particles`, `engine.timeline`, `engine.rig` (incl. cloth, weigh, mask clipping) at parity.
+- [x] `engine.particles`, `engine.timeline`, `engine.rig` (incl. dual-quaternion skinning, inverse-distance weigh,
+      Verlet cloth, and Loop–Blinn + triangle mask clipping) at parity in `Systems/engine/*` + `Fragments/engine/*`.
 - [x] `engine.screen_mips` (backdrop pyramid).
 
 ### 8.3 CPU side through `GpuBridge`
