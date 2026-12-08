@@ -22,7 +22,7 @@
 // pattern.cells (xanadu.pattern).
 module noise;
 import xanadu.math;
-import xanadu.stage;
+import xanadu.pixel;
 import xanadu.shape;
 import xanadu.gradient;
 import xanadu.pattern;

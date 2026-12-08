@@ -49,7 +49,7 @@ public sealed class SpineBackendTests
 
         SpinePlan plan = SpineBackend.Compile([("scene.xs", src)]);
 
-        Assert.That(plan.Components.Select(c => c.Name), Is.EqualTo(new[] { "Box", "Crate", "Summary" }));
+        Assert.That(plan.Components.Select(c => c.Name), Is.EqualTo(new[] { "DrawRect", "Crate", "Summary" }));
 
         Assert.That(plan.Doll1Steps, Has.Count.EqualTo(2));
         Assert.That(plan.Doll1Steps[0].Name, Is.EqualTo("integrate"));

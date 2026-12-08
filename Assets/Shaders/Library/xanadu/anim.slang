@@ -19,7 +19,7 @@
 // probe pass (Slang/ProbeNodes.cs) runs the stack's functions with `probing` on, and every clip declared or
 // read then reports itself (`probeClip`), as do the keys read at one.
 module anim;
-import xanadu.stage;
+import xanadu.pixel;
 import xanadu.math;
 import xanadu.ease;
 

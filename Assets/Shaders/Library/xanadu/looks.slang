@@ -12,7 +12,7 @@
 // Distances and sizes are in pixels, like shapes; `time` is read where a look moves.
 module looks;
 import xanadu.math;
-import xanadu.stage;
+import xanadu.pixel;
 import xanadu.shape;
 import xanadu.prims;
 import xanadu.colour;

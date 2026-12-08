@@ -19,13 +19,27 @@ internal static class SpineLibrary
     {
         ["xanadu.stage"] = "declares the old stage's bindings and globals (time, frame, itemTexture)",
         ["xanadu.store"] = "is the old stack's lists, resources and blocks",
+        ["xanadu.sort"] = "is old-stack passes ([Pass]); a Spine system sorts in its own body",
+        ["xanadu.bvh"] = "is old-stack passes ([Pass]) over a block; a Spine system builds its own",
     };
 
-    /// <summary>The folder to pass Slang with <c>-I</c>; null when the plan imports nothing.</summary>
-    public static string? Prepare(string? libraryPath, IReadOnlyList<string> imports)
+    /// <summary>
+    /// The binding-free module holding the pixel and the clock (<c>time</c>, <c>dt</c>, <c>shading</c>): a plan whose
+    /// imports reach it reads the clock through it, so the ABI sets it on entry instead of declaring its own.
+    /// </summary>
+    public const string Ambient = "xanadu.pixel";
+
+    /// <summary>The library a plan's imports reach: the folder to pass Slang with <c>-I</c> (null when it imports
+    /// nothing) and the modules in it.</summary>
+    public readonly record struct Prepared(string? Folder, IReadOnlyCollection<string> Modules)
+    {
+        public bool HasAmbient => Modules.Contains(Ambient);
+    }
+
+    public static Prepared Prepare(string? libraryPath, IReadOnlyList<string> imports)
     {
         if (imports.Count == 0)
-            return null;
+            return new Prepared(null, []);
         if (libraryPath is null || !Directory.Exists(libraryPath))
             throw new InvalidOperationException($"Spine: import {imports[0]} needs the shader library (SpineBackend.LibraryPath)");
 
@@ -53,7 +67,7 @@ internal static class SpineLibrary
         string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(hash.ToString())))[..20];
         string folder = Path.Combine(Path.GetTempPath(), "xanadu-spine-library", key);
         if (Directory.Exists(folder))
-            return folder;
+            return new Prepared(folder, sources.Keys);
 
         string staging = folder + "." + Guid.NewGuid().ToString("N")[..8];
         foreach ((string module, string text) in sources)
@@ -72,7 +86,7 @@ internal static class SpineLibrary
             Directory.Delete(staging, recursive: true); // another compile wrote the same content first
         }
 
-        return folder;
+        return new Prepared(folder, sources.Keys);
     }
 
     /// <summary>The modules a library module imports, by their dotted names.</summary>
@@ -81,6 +95,8 @@ internal static class SpineLibrary
         foreach (string line in text.Split('\n'))
         {
             string t = line.Trim();
+            if (t.StartsWith("__exported ", StringComparison.Ordinal))
+                t = t["__exported ".Length..].TrimStart();
             if (t.StartsWith("import ", StringComparison.Ordinal) && t.EndsWith(';'))
                 yield return t[7..^1].Trim();
         }

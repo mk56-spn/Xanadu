@@ -23,7 +23,7 @@
 // a slideshow, for a preview.
 module steps;
 import xanadu.math;
-import xanadu.stage;
+import xanadu.pixel;
 import xanadu.colour;
 
 /// Which step a pixel shows, and the panel it sits in.

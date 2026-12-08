@@ -64,9 +64,10 @@ public sealed class SpineHost(GraphicsDevice device) : IDisposable
         long newestCompletedFrame,
         float time,
         float dt,
+        float beat,
         DebugStepCut? cut = null)
     {
-        _runner?.RunFrame(cmd, target, frameIndex, newestCompletedFrame, time, dt, cut);
+        _runner?.RunFrame(cmd, target, frameIndex, newestCompletedFrame, time, dt, beat, cut);
     }
 
     public void Dispose()

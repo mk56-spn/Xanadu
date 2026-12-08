@@ -3,7 +3,7 @@
 //     let c = Bezier(a, b, c, d);   float2 at = c.at(t);   float2 dir = c.tangent(t);
 module curve;
 import xanadu.math;
-import xanadu.stage;
+import xanadu.pixel;
 import xanadu.shape;
 
 /// A path in 2D: where it is `t` (0..1) along, and which way it heads. A curve spins into a

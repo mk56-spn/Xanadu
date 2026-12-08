@@ -2,8 +2,7 @@
 // Arrow, and Digits for numbers. Each is an IShape (xanadu.shape has what they all can do).
 module lines;
 import xanadu.math;
-import xanadu.stage;
-import xanadu.store;
+import xanadu.pixel;
 import xanadu.shape;
 import xanadu.prims;
 
@@ -271,7 +270,7 @@ public float curveCoverage(float deltaY, float slope, float halfWidth)
 }
 
 /// Signed distance to a closed polygon stored in `points[first .. first + count)` (negative inside, positive outside).
-public float polygonDistance(List<float2> points, uint first, uint count, float2 p)
+public float polygonDistance(float2* points, uint first, uint count, float2 p)
 {
     if (count < 3)
         return 1e9;

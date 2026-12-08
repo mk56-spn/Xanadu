@@ -12,7 +12,7 @@
 // tile's local, a warped position), in the same units as that point.
 module sprite;
 import xanadu.math;
-import xanadu.stage;
+import xanadu.pixel;
 import xanadu.shape;
 
 public struct Sprite : IPlaced

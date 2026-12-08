@@ -47,6 +47,7 @@ internal sealed record SpineDispatch(
         sb.AppendLine("[shader(\"compute\")] [numthreads(1, 1, 1)]");
         sb.AppendLine($"void {SpineSlangCodegen.ArgsEntry(sys.Name)}(uint3 _tid : SV_DispatchThreadID)");
         sb.AppendLine("{");
+        sb.AppendLine(SpineAbi.Enter);
         if (sys.Repeat is { } rep)
             sb.AppendLine($"    uint {rep.Round} = _spineFrame.round;");
         foreach (SpineLocalList list in sys.Lists)

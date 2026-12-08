@@ -10,7 +10,7 @@
 // A Label or Letter is a shape like any other: moved, rotated, stroked, haloed, melted with others.
 module text;
 import xanadu.math;
-import xanadu.stage;
+import xanadu.pixel;
 import xanadu.shape;
 
 /// Printable ASCII in the mono face, then in the sans face, then any non-ASCII glyphs used by shaders, as distance

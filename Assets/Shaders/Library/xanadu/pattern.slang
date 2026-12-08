@@ -8,7 +8,7 @@
 //     Tile cell = pattern.tile(90);                         // repeat one shape in tiles
 module pattern;
 import xanadu.math;
-import xanadu.stage;
+import xanadu.pixel;
 import xanadu.shape;
 
 /// Where a point falls when space is cut into tiles: its place in the tile (centred) and which tile.

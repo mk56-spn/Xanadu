@@ -12,7 +12,7 @@
 // Diamond, Square and Spiral; gradient.corners for a colour per corner.
 module gradient;
 import xanadu.math;
-import xanadu.stage;
+import xanadu.pixel;
 import xanadu.shape;
 import xanadu.colour;
 

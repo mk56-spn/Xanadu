@@ -71,7 +71,7 @@ internal static class SpineRuntimeCodegen
                 o.primId = primitive;
                 o.normal = float3(0.0, 0.0, 1.0);
             }
-            /// Places the corner at a pixel of the target; uv and local follow the primitive's own box.
+            /// Places the corner at a pixel of the target; uv follows the primitive's own box, local measures from its centre.
             [mutating] void place(float2 pixel, float2 uv, float2 local, float2 size)
             {
                 float2 ndc = pixel / max(screenSize, float2(1.0, 1.0)) * 2.0 - 1.0;
@@ -232,16 +232,16 @@ internal static class SpineRuntimeCodegen
         }
         """;
 
-    /// <summary>Six corners over the entity's <c>Box</c>: the vertex stage of fragments drawn without a corner system (first instance = the entity).</summary>
+    /// <summary>Six corners over the entity's <c>DrawRect</c>: the vertex stage of fragments drawn without a corner system (first instance = the entity).</summary>
     public static string QuadVertex(bool boxed) => $$"""
         [shader("vertex")]
         SpineCornerOut {{SpineSlangCodegen.QuadEntry}}(uint vid : SV_VertexID, uint baseInstance : SV_StartInstanceLocation)
         {
             static const float2 corners[6] = { float2(0, 0), float2(1, 0), float2(1, 1), float2(0, 0), float2(1, 1), float2(0, 1) };
             float2 uv = corners[vid % 6u];
-            float4 box = {{(boxed ? $"_spineComp_{DrawBounds.Box}()[baseInstance].rect" : "float4(0.0, 0.0, 0.0, 0.0)")}};
+            float4 box = {{(boxed ? $"_spineComp_{DrawBounds.Rect}()[baseInstance].rect" : "float4(0.0, 0.0, 0.0, 0.0)")}};
             SpineCorner c = SpineCorner(vid, baseInstance, 0u);
-            c.place(box.xy + uv * box.zw, uv, uv * box.zw, box.zw);
+            c.place(box.xy + uv * box.zw, uv, (uv - 0.5) * box.zw, box.zw);
             return c.o;
         }
         """;
@@ -267,8 +267,8 @@ internal static class SpineRuntimeCodegen
             sb.AppendLine($"    {{ corners = uint({d.Count}); primitives = _spineComp_{DynamicMesh.Name}()[id].count; return {c + 1}u; }}");
         }
 
-        // No geometry, nothing drawn: a Box is the only way a fragment-only entity covers pixels.
-        int box = IndexOf(slots, DrawBounds.Box);
+        // No geometry, nothing drawn: a DrawRect is the only way a fragment-only entity covers pixels.
+        int box = IndexOf(slots, DrawBounds.Rect);
         sb.AppendLine($"    corners = 6u; primitives = {(box >= 0 ? $"_spineHasBit(e, {box}u) ? 1u : 0u" : "0u")}; return 0u;");
         sb.AppendLine("}");
         return sb.ToString();

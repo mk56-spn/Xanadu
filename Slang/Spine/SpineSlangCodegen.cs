@@ -34,10 +34,10 @@ internal static class SpineSlangCodegen
     public static string ArgsEntry(string system) => $"_spine_args_{system}";
     public static string CornerEntry(string system) => $"_spine_d2c_{system}";
 
-    public static EmittedModule EmitAll(SpineIr ir, SpineInstrumentation? instrumentation = null)
+    public static EmittedModule EmitAll(SpineIr ir, SpineInstrumentation? instrumentation = null, bool ambient = false)
     {
         SpineSlots slots = AssignSlots(ir);
-        string header = SpineAbi.BuildHeader(ir, slots) + SpineRuntimeCodegen.Shared() + SpineInstrumentation.Header(instrumentation);
+        string header = SpineAbi.BuildHeader(ir, slots, ambient) + SpineRuntimeCodegen.Shared() + SpineInstrumentation.Header(instrumentation);
         var names = new SpineNames(slots);
 
         List<EmittedEntry> compute =
@@ -75,7 +75,7 @@ internal static class SpineSlangCodegen
             fragment.Add(new EmittedEntry(entry, "fragment", SpineDrawCodegen.Doll3(sys, entry, slots, names, instrumentation), sys.Name, i));
         }
 
-        List<EmittedEntry> vertex = [new(QuadEntry, "vertex", SpineRuntimeCodegen.QuadVertex(slots.Components.Any(c => c.Name == DrawBounds.Box)), QuadEntry, -1)];
+        List<EmittedEntry> vertex = [new(QuadEntry, "vertex", SpineRuntimeCodegen.QuadVertex(slots.Components.Any(c => c.Name == DrawBounds.Rect)), QuadEntry, -1)];
         for (int i = 0; i < ir.CornerSystems.Count; i++)
         {
             SpineCornerSystem sys = ir.CornerSystems[i];
@@ -131,6 +131,7 @@ internal static class SpineSlangCodegen
         sb.AppendLine($"[shader(\"compute\")] [numthreads({dispatch.GroupSizeX}, {dispatch.GroupSizeY}, 1)]");
         sb.AppendLine($"void {MainEntry(sys.Name)}(uint3 _tid : SV_DispatchThreadID, uint3 _gid : SV_GroupThreadID, uint3 _wg : SV_GroupID)");
         sb.AppendLine("{");
+        sb.AppendLine(SpineAbi.Enter);
 
         if (sys.Repeat is { } rep)
             sb.AppendLine($"    uint {rep.Round} = _spineFrame.round;");

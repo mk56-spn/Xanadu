@@ -38,6 +38,7 @@ internal static class SpineDrawCodegen
         sb.AppendLine("[shader(\"mesh\")] [outputtopology(\"triangle\")] [numthreads(32, 1, 1)]");
         sb.AppendLine($"void {entry}(uint3 _tid : SV_GroupThreadID, uint3 _wg : SV_GroupID, OutputVertices<{vType}, {maxVerts}> _verts, OutputIndices<uint3, {maxTris}> _tris)");
         sb.AppendLine("{");
+        sb.AppendLine(SpineAbi.Enter);
         sb.AppendLine($"    uint _eid = _spineWorld()->meshEntities[{meshIndex}u * {SpinePlan.MeshEntitiesPerShader}u + _wg.x];");
         if (!sys.BodyText.Contains("setCounts", StringComparison.Ordinal) &&
             !sys.BodyText.Contains("SetMeshOutputCounts", StringComparison.Ordinal))
@@ -77,6 +78,7 @@ internal static class SpineDrawCodegen
         sb.AppendLine("[shader(\"vertex\")]");
         sb.AppendLine($"SpineCornerOut {entry}(uint _vid : SV_VertexID, uint _iid : SV_InstanceID, uint _base : SV_StartInstanceLocation)");
         sb.AppendLine("{");
+        sb.AppendLine(SpineAbi.Enter);
         sb.AppendLine($"    Entity {d.Entity} = {{ _base, 1u }};");
         sb.AppendLine($"    {d.PrimitiveType} {d.Primitive} = _spineComp_{DynamicMesh.Name}()[_base].at<{d.PrimitiveType}>(_iid);");
         sb.AppendLine($"    SpineCorner {d.Corner} = SpineCorner(_vid, _base, _iid);");
@@ -108,6 +110,7 @@ internal static class SpineDrawCodegen
         sb.AppendLine("[shader(\"fragment\")]");
         sb.AppendLine($"_FragOut_{sys.Name} {entry}(_FragIn_{sys.Name} _in)");
         sb.AppendLine("{");
+        sb.AppendLine(SpineAbi.Enter);
         if (cost)
             sb.AppendLine("    uint _spineCostBegan = _spineCycleCount();");
         sb.AppendLine($"    _FragOut_{sys.Name} _out = (_FragOut_{sys.Name})0;");

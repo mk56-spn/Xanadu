@@ -3,7 +3,7 @@
 // round shapes take a radius. Most distances are Inigo Quilez's (iquilezles.org/articles/distfunctions2d).
 module prims;
 import xanadu.math;
-import xanadu.stage;
+import xanadu.pixel;
 import xanadu.shape;
 
 /// @cost 1

@@ -31,7 +31,7 @@
 // distances are Inigo Quilez's (iquilezles.org/articles/distfunctions2d).
 module shape;
 import xanadu.math;
-import xanadu.stage;
+import xanadu.pixel;
 
 /// A box's sides for outlined(), joined with |: side.top | side.left.
 public namespace side

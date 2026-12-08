@@ -4,7 +4,7 @@
 // (xanadu.curve); Relief raises a 2D shape; Lumpy, Waving, Twisted, Bent and Tapered reshape any surface.
 module surfaces;
 import xanadu.math;
-import xanadu.stage;
+import xanadu.pixel;
 import xanadu.colour;
 import xanadu.curve;
 import xanadu.noise;

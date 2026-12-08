@@ -291,7 +291,7 @@ internal sealed class CanvasRenderer : IDisposable
         if (Spine.Active)
         {
             using (commands.Scope("spine"))
-                Spine.RunFrame(commands, target, _frame.Number, _finished.Newest, _frame.Time, _frame.Dt);
+                Spine.RunFrame(commands, target, _frame.Number, _finished.Newest, _frame.Time, _frame.Dt, Xanadu.Core.Rendering.ShaderClock.Beat);
         }
 
         using (commands.Scope("graph reports"))

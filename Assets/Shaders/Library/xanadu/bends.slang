@@ -2,7 +2,7 @@
 // squash, shake…). They need no mesh: a quad cut into cells ([Grid] on deform) is enough.
 module bends;
 import xanadu.math;
-import xanadu.stage;
+import xanadu.pixel;
 import xanadu.colour;
 import xanadu.space;
 import xanadu.looks;

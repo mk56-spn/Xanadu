@@ -178,7 +178,7 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
         if (_plan is null || _host is null || _target is null)
             return;
         DebugStepCut? cut = _stepCut is { } s ? new DebugStepCut(s) : null;
-        _host.RunFrame(commands, _target, _frameIndex, Math.Max(0, _frameIndex - 1), _time, _dt, cut);
+        _host.RunFrame(commands, _target, _frameIndex, Math.Max(0, _frameIndex - 1), _time, _dt, Xanadu.Core.Rendering.ShaderClock.Beat, cut);
         _frameIndex++;
     }
 

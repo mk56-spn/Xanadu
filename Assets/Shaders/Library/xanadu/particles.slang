@@ -14,7 +14,6 @@
 // (the frame's seconds) and `time` themselves. Lab/particles runs all of them.
 module particles;
 import xanadu.math;
-import xanadu.store;
 import xanadu.stage;
 import xanadu.shape;
 import xanadu.noise;

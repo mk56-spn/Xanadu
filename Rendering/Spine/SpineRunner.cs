@@ -40,7 +40,7 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
         public uint Target;
         public uint Epoch;
         public uint Step;
-        public uint Pad;
+        public float Beat;
     }
 
     private readonly SpinePlan _plan = plan;
@@ -59,6 +59,7 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
         long newestCompletedFrame,
         float time,
         float dt,
+        float beat,
         DebugStepCut? cut = null)
     {
         _outboxes.DrainCompleted(newestCompletedFrame, _bridge);
@@ -69,6 +70,7 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
         {
             Time = time,
             Dt = dt,
+            Beat = beat,
             FrameIndex = (uint)frameIndex,
             CpuEnd = (uint)Math.Min(_bridge.CpuEntities, _plan.CpuEntities),
             ScreenWidth = swapchainTarget.Width,

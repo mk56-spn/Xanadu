@@ -28,9 +28,10 @@ public static class SpineBackend
     public static SpinePlan Compile(SpineIr ir, SpineInstrumentation? instrumentation = null)
     {
         ir = SpineInstrumentation.Prepare(ir, instrumentation);
-        SpineSlangCodegen.EmittedModule emitted = SpineSlangCodegen.EmitAll(ir, instrumentation);
+        SpineLibrary.Prepared prepared = SpineLibrary.Prepare(LibraryPath, ir.SlangImports);
+        string? library = prepared.Folder;
+        SpineSlangCodegen.EmittedModule emitted = SpineSlangCodegen.EmitAll(ir, instrumentation, prepared.HasAmbient);
         string reflectionFolder = Path.Combine(Path.GetTempPath(), "xanadu-spine-reflect");
-        string? library = SpineLibrary.Prepare(LibraryPath, ir.SlangImports);
 
         CompiledShader[] computeSpirv = CompileStage(emitted.SharedHeader, emitted.ComputeEntries, samplerSpace: 0, uniformSpace: 3, reflectionFolder, library);
         CompiledShader[] meshSpirv = CompileStage(emitted.SharedHeader, emitted.MeshEntries, samplerSpace: 0, uniformSpace: 3, reflectionFolder, library);
