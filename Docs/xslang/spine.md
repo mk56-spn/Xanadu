@@ -644,6 +644,8 @@ ports (canvas 98 lines against 2028, rig 91 against 2254). Only the screen mip p
   - [x] Learn (shade-style): beat_hit, clouds, fire, glow_badge, new_shader, synthwave_stage, tour_beams, tour_clips,
         tour_colour, tour_extras, tour_filter, tour_flares, tour_looks, tour_pattern, tour_shapes, write_on.
   - [x] Misc: ShaderBackground (`misc.shader_background`). Editor: data_plot, waveform.
+  - [ ] **Mesh stacks:** decided in §9.3 item 3 (library shapes / `each point … of grid` / `each meshlet`), waiting on
+        that compiler work. Every Learn tutorial is written as several files (§9.3 item 6).
   - [ ] **Needs a decision first** (see §9.3):
         Layers/* (13) and Ui/text_gradient — a look that changes the colour *so far* of another look or of an item's
         recorded primitives; Game/grass and Layers/sway — `deform` over an item's (instanced) mesh; the mesh stacks
@@ -693,24 +695,52 @@ ports (canvas 98 lines against 2028, rig 91 against 2254). Only the screen mip p
 - Names that clash with the library are renamed (`Spike` → `SpikeCell`); check `struct|namespace <Name>` in
   `Assets/Shaders/Library` before naming a component.
 
-### 9.3 Open Questions (ask the user before porting these)
+### 9.3 Decisions and Open Questions (3 and 6 are decided; ask the user before porting the rest)
 1. **Layer composition:** `Layers/*` and `Ui/text_gradient` change the colour an item already has (its texture, the
    look under it, its recorded text). On the Spine an entity's looks are separate draws that blend; options are a
    look reading `backdrop` (costly), layers as pure functions a look calls in sequence (the compiler or CPU picks the
    chain), or canvas primitives carrying a material the canvas look calls.
 2. **Deform:** `Game/grass`, `Layers/sway` move an item's (instanced) corners. A corner system over the item's
    `DynamicMesh` is the Spine's place for it, but the item mesh/instancer has no Spine shape yet.
-3. **A Spine mesh library:** the mesh tutorials and Misc/ghost_trail, Misc/patterns stand on `xanadu.mesh`'s
-   `block Meshes pool[...]`/`launch grid … counts` model; the Spine needs its own (system-local lists, meshlet systems).
+3. **A Spine mesh library — decided:** a mesh is data on an entity, not pages in a pool. The shape is a component, where
+   it sits is `Placement`, the look is its own component, and the GPU builds the corners. **An average author never
+   manages meshlets; they can opt in.** Three levels, least control first:
+   1. **Library shapes, no mesh code:** `add Sphere(radius: 100.0) to e; add Placement(at: p) to e;` plus a `Target`
+      and a look. The meshlet systems for `Sphere`, `Torus`, `Cylinder`, `Sheet`, `Terrain`, `Lathe` and `Ribbon` ship
+      in `Systems/engine/mesh.xs` and evaluate `xanadu.surfaces` in the mesh shader. Nothing is stored, so "cached vs
+      live" goes away: a shape that only turns changes its `Placement` (a Doll 1 system), and one that moves reads `time`.
+   2. **Your own shape, one point at a time:** `each point v of grid (32, 32) of entity e (in Flag f) { v.place(p); }`.
+      The compiler lowers it to a meshlet system: it splits the grid, counts meshlets per entity on the GPU, sets
+      `primId`, applies `Placement` and derives normals unless given. Primitive lists already have this level:
+      a `DynamicMesh` list placed by a corner system (notes, timeline, rig).
+   3. **Full control:** `each meshlet m (N corners, M triangles) of entity e`, for culling, LOD, shared memory across a
+      group or custom topology. Level 1 is written this way.
+
+   Compiler work: a meshlet clause giving meshlets per entity, computed on the GPU (draw prep keeps a running total
+   and hands the body `m.part`), since today an entity gets one workgroup (`_wg.x` in `SpineDrawCodegen.Doll2`);
+   a `primId` per triangle (`makeCorner` sets 0); geometry matched by the entity's geometry component (`Sphere`,
+   `DynamicMesh`, `DrawRect`) and not by a look's first component (`cols[0].Type == component` in
+   `SpineRuntimeCodegen.Prep`); the `each point … of grid` domain. §2.2's `MeshRef`/`frameArena.alloc` example is
+   aspirational and gets rewritten to these forms. The mesh tutorials teach levels 1 and 2; one "going further"
+   tutorial teaches level 3. The old `xanadu.mesh` pools, `MeshPage`, `launch grid … counts` and the shape-number
+   `switch` are deleted with the cutover.
 4. **Text in looks:** `xanadu.text` reads host `[Global]` font buffers; Editor perf_lanes/probe_lanes print numbers.
    Either the canvas's glyph pages become readable from looks, or the numbers move to UI text beside the view.
 5. **Old `ui.kit` apps** (Misc/ui_wall 1245 lines, Games/cards): rewrite on `ui2d`/`ui3d` or delete as dead.
-6. **Pipeline budget:** a pass holds `(corner systems + 1) × fragments ≤ SpinePlan.MaxShaders` (32) pipelines. With
+6. **Learn tutorials span several files — decided:** Learn is where habits form, so a tutorial is written the way real
+   content is: components and systems in `Systems/learn/`, looks in `Fragments/learn/`, a shared helper in its own
+   module, joined by `use`. Never one file to keep it short. A tutorial is named by its entry module, and its `use`
+   closure is the set of files it shows. The tools must open it that way: `DocPage.Shader(path)`, the shader shelf
+   (`ShelfComponents`, `Name` = path) and `WorkspaceSignals`' open-by-path take one stack path today and become
+   "open this module and the files it uses", as tabs (§8.5). `Learn/README.md` moves with the tutorials and lists the
+   files each one has.
+7. **Pipeline budget:** a pass holds `(corner systems + 1) × fragments ≤ SpinePlan.MaxShaders` (32) pipelines. With
    the engine's corner systems and ~30 content looks in one plan this overflows; the cutover needs pipelines for the
    pairs actually used (or per-target plans) instead of the full matrix.
 
 ### 9.4 Remaining Work (Ordered)
-1. The §9.3 decisions, then the rest of §8.4.
+1. The mesh library (§9.3 item 3): the compiler work, then `Systems/engine/mesh.xs`, then the mesh tutorials as
+   multi-file tutorials (item 6). The other §9.3 questions, then the rest of §8.4.
 2. **§8.5 Remaining tools:** the IDE's `StackGraphView` / `PlanInspector` / `DataTableView` on `SpinePlan` steps,
    `DebugStepCut` and `ReadOutbox`; `WorkspaceExplorer` / `ShaderStacks` opening Spine modules (one file a module, `use`
    imports) and `ShaderStack.NewStack()`'s template; Labs, Bench and visual tests on `SpineHost`.
