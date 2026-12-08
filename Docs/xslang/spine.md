@@ -667,6 +667,30 @@ ports (canvas 98 lines against 2028, rig 91 against 2254). Only the screen mip p
       (`StackLowering`, `StackBuild`, `XsAccess`, `Build*`, `*Wrap*`, `WatchNodes`, `XsFixtures`, …), the old stacks, and
       their tests (replaced by Spine snippet tests).
 
+### 8.7 World viewer: F3 lists the GPU entities (before the rest of §8.4)
+The GPU world is otherwise a black box, so the viewer comes first: it shows what the Spine holds while everything else is
+built. It is Spine content (dogfood), and **no world data returns to the CPU**.
+
+- [ ] **W1 One world, booted by the host.** `HostApp` loads the engine plan into `CanvasRenderer.Spine` at start, in
+      every app (game, editor, shader IDE, labs). There is only ever one world.
+- [ ] **W2 A view of the world.** `SpineHost` hands out what a reader needs to walk that world: the device addresses of
+      its world meta and presence bits, the kind count, presence words and entity cap, and the kind names (components,
+      then tags). The CPU passes handles and plan metadata, never world contents.
+- [ ] **W3 GPU text.** `Systems/engine/text.xs`: printable ASCII baked once into a glyph strip by `GlyphAtlas`, drawn
+      in fixed-width cells. Text runs are glyph lists on an entity (`DynamicMesh` + a corner system + a look), and
+      numbers are formatted into glyphs on the GPU.
+- [ ] **W4 ui2d grows.** ui2d takes nodes spawned on the GPU (the GPU orders its own subtrees, where today the CPU
+      sends the level and child order) and a text leaf whose natural size comes from its glyphs.
+- [ ] **W5 The viewer plan.** `Systems/engine/world_view.xs` + its look, compiled as its own plan. It walks the host
+      world's live ids, groups them by presence signature (the archetype) and builds a ui2d table: signature, count,
+      mirrored vs GPU-spawned, components, tags; selecting a row lists its entities. Scroll, sort and selection come in
+      through an inbox. It renders into a texture. Its own world holds only its UI; the inspected world is the host's.
+- [ ] **W6 F3 tabs.** A `Tabs` control in the UI library; F3 gets CPU and GPU tabs. The GPU tab shows the viewer's
+      texture as a `UiImage` and forwards pointer and scroll.
+- [ ] **W7 The shader IDE in the one world.** Previews stop owning `SpineHost`s: each open IDE tab's content is entities
+      in the host world, disabled or deleted when you switch tabs (a stress test of insertion and deletion). Open
+      point: a preview brings new components, so the world must survive a plan swap that changes its layout.
+
 ---
 
 ## 9. Handoff for the Next Agent (State after the §8.4 content pass)
@@ -756,6 +780,7 @@ ports (canvas 98 lines against 2028, rig 91 against 2254). Only the screen mip p
    pairs actually used (or per-target plans) instead of the full matrix.
 
 ### 9.4 Remaining Work (Ordered)
+0. **§8.7 the world viewer first** (the user's call: it opens up the black box).
 1. The mesh library (§9.3 item 3): the compiler work, then `Systems/engine/mesh.xs`, then the mesh tutorials as
    multi-file tutorials (item 6). The other §9.3 questions, then the rest of §8.4.
 2. **§8.5 Remaining tools:** the IDE's `StackGraphView` / `PlanInspector` / `DataTableView` on `SpinePlan` steps,
