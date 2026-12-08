@@ -25,44 +25,28 @@ internal sealed class EffectPreview : IEditorPreview
     private readonly Handle _backdrop;
     private readonly PreviewRun _run;
     private readonly PreviewSizedTarget _sized;
+    private readonly SpinePreview _spine;
     private readonly Handle _item;
     private readonly string _label;
     private CanvasMaterial? _material;
 
     /// <summary>A stack (its name or path) drawn after the open one over the same quad, from its folder; null for none.</summary>
     public static string? Beside { get; set; }
-
     /// <summary>A line the open stack draws instead of its quad: shaped glyphs, one quad each; null draws the quad.</summary>
     public static string? Text { get; set; }
-
     /// <summary>A stack (its name or path) the renderer draws over the whole window after the tree, as a post material; null for none.</summary>
     public static string? Post { get; set; }
-
-    private readonly CanvasMaterial? _post;
-
-    /// <summary>The <see cref="Beside"/> stack's item and material; null without one.</summary>
-    private readonly (Handle Item, CanvasMaterial Material)? _beside;
-
     /// <summary>A stack (its name or path) drawn before the open one over the same quad, so the open one sees it under it; null for none.</summary>
     public static string? Under { get; set; }
 
-    /// <summary>The <see cref="Under"/> stack's item and material; null without one.</summary>
+    private readonly CanvasMaterial? _post;
+    private readonly (Handle Item, CanvasMaterial Material)? _beside;
     private readonly (Handle Item, CanvasMaterial Material)? _under;
-
-    /// <summary>The overlays, drawn over the effect: the triangles' edges, and the uv lines.</summary>
     private readonly Overlay _triangles, _uv;
-
-    /// <summary>The code last shown, which the overlays draw through.</summary>
     private string? _source;
     private Rect2 _area;
     private (int Columns, int Rows)? _grid;
-
-    /// <summary>
-    /// Whether the code shown has a graph: one plain rect (its nodes need the quad uncut), no overlays.
-    /// </summary>
     private bool _graph;
-
-    /// <summary>Whether the code shown has a graph, which the overlays don't draw yet.</summary>
     public bool HasGraph => _graph;
 
     /// <summary>One overlay: its item and, while on, its material (the code with the overlay for shade).</summary>
@@ -90,6 +74,7 @@ internal sealed class EffectPreview : IEditorPreview
         _item = CanvasServer.Current.CreateItem();
         CanvasServer.Current.SetParent(_item, item);
         _sized = new PreviewSizedTarget(renderer, item, _item);
+        _spine = new SpinePreview(renderer, item);
         CanvasServer.Current.SetVisible(_item, false);
         // Made after the effect's item, so they draw over it: triangles, then the uv lines on top.
         _triangles = new Overlay(MaterialOverlay.Triangles, CanvasServer.Current.CreateItem());
@@ -110,29 +95,29 @@ internal sealed class EffectPreview : IEditorPreview
     }
 
     public string Label => _label;
-
     public IEnumerable<(string Name, string Type, string? Note)> Provided => [];
-
     public string[] Help =>
     [
         "A stack is every .xs file in its folder, read as one: its systems run in the order their reads and writes give; shade alone draws the item.",
-        "Entries: shade(Canvas canvas), deform(v). GRAPH shows what runs.",
+        "Entries: shade(Canvas canvas), deform(v), or 3-Doll Spine systems/fragments. GRAPH shows what runs.",
         "Ctrl+S saves every file to the folder. Picking another stack keeps these edits until the tool closes.",
     ];
 
     private string[] _watchBuffers = [];
     private string? _watchImage;
-
-    public CanvasMaterial? Material => _material;
-
-    public void UseWatches(string[] buffers, string? image) => (_watchBuffers, _watchImage) = (buffers, image);
-
     private string? _fixture;
-
+    public CanvasMaterial? Material => _material;
+    public void UseWatches(string[] buffers, string? image) => (_watchBuffers, _watchImage) = (buffers, image);
     public void UseFixture(string? name) => _fixture = name;
+    public void UseClock(float seconds, float beats) => _spine.UseClock(seconds, 1f / 60f);
+
+    public SpinePreview Spine => _spine;
+    public Xanadu.Slang.Spine.SpineInstrumentation? SpineInstrumentation { get; set; }
 
     public PreviewBuild Compile(string source)
     {
+        if (SpinePreview.IsSpine(Label, source))
+            return SpinePreview.Compile(Label, source, SpineInstrumentation);
         // Probed: its clips report themselves and its draws' motion is measured for the timeline (ProbeNodes), the
         // window set each frame. Watched resources get copy passes (WatchNodes). Code the probe can't run (a [Grid]
         // stack can't have a graph) shows unprobed.
@@ -210,14 +195,24 @@ internal sealed class EffectPreview : IEditorPreview
     public void Reset()
     {
         _run.Restart();
-        if (_shownBuild is { } build)
-            Show(build);
+        if (_spine.Active) { _spine.Reset(); return; }
+        if (_shownBuild is { } build) Show(build);
     }
+
+    public void Render(MoonWorks.Graphics.CommandBuffer commands) => _spine.Render(commands);
 
     public string Show(PreviewBuild build)
     {
         _shownBuild = build;
         _run.Made();
+        if (build.Result is Xanadu.Slang.Spine.SpinePlan spinePlan)
+        {
+            CanvasServer.Current.SetVisible(_item, false);
+            _spine.Show(spinePlan);
+            _graph = true;
+            return " · spine";
+        }
+        _spine.Hide();
         CanvasMaterial? previous = _material;
         _material = _run.Material = CanvasMaterial.FromSource(Label, (string)build.Result);
         _views = build.Stack?.Build?.Shape.Images.Where(image => image.View).Select(image => image.Name).ToArray() ?? [];
@@ -276,6 +271,7 @@ internal sealed class EffectPreview : IEditorPreview
     {
         _area = area;
         _run.Place(area);
+        _spine.Place(area);
         Mirror();
         // Everything over the backdrop stays on the preview: a deform or a graph's draws may land past it.
         CanvasServer.Current.SetCustomRect(_backdrop, true, area);
@@ -339,6 +335,7 @@ internal sealed class EffectPreview : IEditorPreview
     /// <param name="movedOnly">Only the values moved off their defaults (<see cref="EditorTuning.ApplyMoved"/>): another build of the stack keeps its own defaults.</param>
     public void Update(Vector2 pointer, EditorTuning tuning, bool movedOnly)
     {
+        if (_spine.Active) { _spine.Update(pointer, tuning); return; }
         if (_material is not null)
         {
             if (movedOnly)
@@ -362,6 +359,7 @@ internal sealed class EffectPreview : IEditorPreview
     {
         _run.Play();
         _run.Dispose();
+        _spine.Dispose();
         _sized.Dispose();
         CanvasServer.Current.Free(_backdrop);
         if (_material is not null)

@@ -15,10 +15,16 @@ public static class SpineModules
 {
     public static SpinePlan CompileWithImports(
         IEnumerable<(string Label, string Text)> entryFiles,
-        params string[] searchDirectories)
+        params string[] searchDirectories) =>
+        CompileWithImports(entryFiles, searchDirectories, instrumentation: null);
+
+    public static SpinePlan CompileWithImports(
+        IEnumerable<(string Label, string Text)> entryFiles,
+        string[] searchDirectories,
+        SpineInstrumentation? instrumentation)
     {
         List<(string Label, string Text)> resolved = ResolveImports(entryFiles, searchDirectories);
-        return SpineBackend.Compile(resolved);
+        return SpineBackend.Compile(resolved, instrumentation);
     }
 
     public static List<(string Label, string Text)> ResolveImports(

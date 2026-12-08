@@ -216,7 +216,15 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     private List<StackFile> SitedFiles() =>
         [.. _files.Select(file => new StackFile(Texts.Label(file), file == Main ? Inspector.Instrument(Checked(_handles.Sited(Texts.Buffer(file).Text), LabelOf(file))) : Texts.Buffer(file).Text))];
 
-    private string Checked(string text, string label) => Maps.Instrument(_session, text, label, Texts.Buffer(Main).Line);
+    private string Checked(string text, string label)
+    {
+        if (_view is EffectPreview fx && SpinePreview.IsSpine(label, text))
+        {
+            fx.SpineInstrumentation = Maps.ForSpine(_session, text, Texts.Buffer(Main).Line);
+            return text;
+        }
+        return Maps.Instrument(_session, text, label, Texts.Buffer(Main).Line);
+    }
 
     /// <summary>The pixel maps: undefined behaviour, a variable's values, or each pixel's cost, over the preview.</summary>
     public PixelMaps Maps { get; } = new();

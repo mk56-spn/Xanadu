@@ -54,7 +54,8 @@ internal sealed partial class ShaderCodeEditor
 
     /// <summary>The inspector's values for the picked pixel, beside the open file's lines.</summary>
     internal void ShowInspector() =>
-        Inspector.Show(CodeViews.Of(_session), _view.Material?.Reports, DebugSites, _stack is null ? "" : LabelOf(Main), Maps.Ranges(_session, _view.Material?.Reports));
+        Inspector.Show(CodeViews.Of(_session), _view.Material?.Reports, DebugSites, _stack is null ? "" : LabelOf(Main),
+            Maps.Ranges(_session, _view.Material?.Reports, (_view as EffectPreview)?.Spine));
 
     /// <summary>A good compile's build to the preview, and everything read from it; what the preview says of it.</summary>
     internal string Show(PreviewBuild build, string source)

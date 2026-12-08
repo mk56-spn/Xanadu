@@ -628,8 +628,9 @@ ports (canvas 98 lines against 2028, rig 91 against 2254). Only the screen mip p
       `Spine/Systems` + `Spine/Fragments` (Learn tutorials rewritten for the Spine dialect), or deleted if dead.
 
 ### 8.5 Tools
-- [ ] Shader IDE (`HostCore/Tools/ShaderEditing`) compiles through `SpineModules`, previews on an offscreen Surface
-      via `SpineHost`, steps with `DebugStepCut`.
+- [x] Shader IDE (`HostCore/Tools/ShaderEditing`) compiles Spine modules through `SpineModules`, previews on an
+      offscreen Surface via `SpinePreview`/`SpineHost`, steps with `DebugStepCut`, and drives VALUE/COST maps via
+      `SpineInstrumentation` + `FrameRanges` outbox.
 - [ ] Labs, `Tools/Shaders`, `Tools/Bench`, visual tests on the Spine.
 
 ### 8.6 The switch and the deletion (one change)

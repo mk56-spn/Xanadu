@@ -45,6 +45,7 @@ internal sealed class CanvasRenderer : IDisposable
     /// <summary>The MSAA sample count asked for; drops to what the GPU can do.</summary>
     public const SampleCount WantedSamples = FrameTargets.WantedSamples;
 
+    private readonly GraphicsDevice _device;
     private readonly CanvasTree _tree;
     private readonly CanvasFrame _frame = new();
     private readonly List<(CanvasItem Root, Texture Target)> _offscreen = [];
@@ -78,6 +79,7 @@ internal sealed class CanvasRenderer : IDisposable
 
     public CanvasRenderer(GraphicsDevice device, CanvasTree tree, TextureFormat format, uint width, uint height)
     {
+        _device = device;
         _tree = tree;
         _targets = new FrameTargets(device, format, width, height);
         Pipelines = new CanvasPipelines(device, format) { DepthFormat = _targets.DepthFormat, MainSamples = _targets.Samples };
@@ -105,6 +107,9 @@ internal sealed class CanvasRenderer : IDisposable
 
     /// <summary>The 3-Doll Matryoshka Spine runner and its <see cref="IGpuBridge"/> channel.</summary>
     public SpineHost Spine { get; }
+
+    /// <summary>Creates an isolated <see cref="SpineHost"/> for an offscreen IDE preview or lab.</summary>
+    public SpineHost CreateSpineHost() => new(_device);
 
     /// <summary>The sole CPU&lt;-&gt;GPU ECS bridge interface.</summary>
     public IGpuBridge Bridge => Spine.Bridge;
