@@ -77,7 +77,8 @@ internal sealed class CanvasRenderer : IDisposable
 
     private float _lastTime = float.NaN;
 
-    public CanvasRenderer(GraphicsDevice device, CanvasTree tree, TextureFormat format, uint width, uint height)
+    /// <param name="spineRoot">The Spine modules' folder: the host's one GPU world boots from it (null boots none).</param>
+    public CanvasRenderer(GraphicsDevice device, CanvasTree tree, TextureFormat format, uint width, uint height, string? spineRoot = null)
     {
         _device = device;
         _tree = tree;
@@ -103,6 +104,8 @@ internal sealed class CanvasRenderer : IDisposable
         _canvas = new CanvasStack(_graphs);
         _draw = new DrawPass(_frame, _targets, Pipelines, _canvas, _pool, Textures, _graphs);
         Spine = new SpineHost(device);
+        if (spineRoot is not null)
+            Spine.Boot(spineRoot);
     }
 
     /// <summary>The 3-Doll Matryoshka Spine runner and its <see cref="IGpuBridge"/> channel.</summary>
@@ -291,7 +294,7 @@ internal sealed class CanvasRenderer : IDisposable
         if (Spine.Active)
         {
             using (commands.Scope("spine"))
-                Spine.RunFrame(commands, target, _frame.Number, _finished.Newest, _frame.Time, _frame.Dt, Xanadu.Core.Rendering.ShaderClock.Beat);
+                Spine.RunFrame(commands, target, _frame.Number, _finished.Newest, _frame.Time, _frame.Dt, Xanadu.Core.Rendering.ShaderClock.Beat, over: true);
         }
 
         using (commands.Scope("graph reports"))

@@ -226,7 +226,13 @@ internal sealed class SpinePools : IDisposable
         _uploads.Add(_worldMeta, (uint)(_plan.SurfaceTablesOffset + 4 * SpinePlan.MaxSurfaces), MemoryMarshal.AsBytes(_surfaceStorage.AsSpan()));
     }
 
-    public IReadOnlyList<SurfacePassPlan> BuildActiveSurfacePasses()
+    /// <summary>The world's meta block (cursor, targets, …) on the device.</summary>
+    public ulong WorldMetaAddress => DeviceLayer.Address(_worldMeta);
+
+    /// <summary>The world's presence bits on the device: <c>kind * PresenceWords + id / 32</c>.</summary>
+    public ulong PresenceAddress => DeviceLayer.Address(_presence);
+
+    public IReadOnlyList<SurfacePassPlan> BuildActiveSurfacePasses(bool over)
     {
         if (_finalFrame is null)
             return [];
@@ -242,7 +248,7 @@ internal sealed class SpinePools : IDisposable
             backdropIdx = _backdropMipTexture is not null ? DeviceLayer.BindlessSampled(_backdropMipTexture) : 0u;
         }
 
-        return SpineSurfaceGraph.Build(_plan, _surfacePools, _surfaceDepthPools, _finalFrame, _backdropMipTexture, backdropIdx);
+        return SpineSurfaceGraph.Build(_plan, _surfacePools, _surfaceDepthPools, _finalFrame, _backdropMipTexture, backdropIdx, over);
     }
 
     private void EnsurePoolTextures(uint screenW, uint screenH)

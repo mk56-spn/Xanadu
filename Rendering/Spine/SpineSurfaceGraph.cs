@@ -32,8 +32,11 @@ internal static class SpineSurfaceGraph
         IReadOnlyDictionary<string, Texture?[]> surfaceDepthPools,
         Texture finalFrame,
         Texture? backdropMipTexture,
-        uint backdropBindlessIndex)
+        uint backdropBindlessIndex,
+        bool over)
     {
+        // Over another renderer's frame (the host world before the §8.6 cutover), FinalFrame keeps what is there.
+        LoadOp first = over ? LoadOp.Load : LoadOp.Clear;
         var passes = new List<SurfacePassPlan>(8);
 
         // 1. Offscreen Surface pool passes (SurfaceId = 1, 2, ...)
@@ -70,14 +73,14 @@ internal static class SpineSurfaceGraph
         {
             passes.Add(new SurfacePassPlan(
                 "FinalFrame", SurfaceId: 0u, Epoch: 0, finalFrame, DepthTarget: null,
-                LoadOp.Clear, IsOffscreen: false, NeedsMsaaDepthCopy: false,
+                first, IsOffscreen: false, NeedsMsaaDepthCopy: false,
                 TriggersBackdropSnapshot: false, BackdropMipTarget: null, BackdropBindlessIndex: 0u));
         }
         else
         {
             passes.Add(new SurfacePassPlan(
                 "FinalFrame", SurfaceId: 0u, Epoch: 0, finalFrame, DepthTarget: null,
-                LoadOp.Clear, IsOffscreen: false, NeedsMsaaDepthCopy: false,
+                first, IsOffscreen: false, NeedsMsaaDepthCopy: false,
                 TriggersBackdropSnapshot: true, BackdropMipTarget: backdropMipTexture, BackdropBindlessIndex: 0u));
             passes.Add(new SurfacePassPlan(
                 "FinalFrame", SurfaceId: 0u, Epoch: 1, finalFrame, DepthTarget: null,

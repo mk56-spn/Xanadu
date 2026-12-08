@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices;
 using MoonWorks.Graphics;
 using Xanadu.GpuBridge;
@@ -60,7 +61,8 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
         float time,
         float dt,
         float beat,
-        DebugStepCut? cut = null)
+        DebugStepCut? cut = null,
+        bool over = false)
     {
         _outboxes.DrainCompleted(newestCompletedFrame, _bridge);
 
@@ -112,7 +114,7 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
         }
 
         frameUniform.Round = 0u;
-        IReadOnlyList<SurfacePassPlan> passes = _pools.BuildActiveSurfacePasses();
+        IReadOnlyList<SurfacePassPlan> passes = _pools.BuildActiveSurfacePasses(over);
         SampleCount sampleCount = _pools.FinalFrameSamples == 4 ? SampleCount.Four : SampleCount.One;
         foreach (SurfacePassPlan pass in passes)
         {
@@ -168,6 +170,16 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
 
         _outboxes.CopyOutboxes(cmd, _pools.OutboxBuffers, frameIndex);
     }
+
+    /// <summary>Where this world lives on the device and how it is laid out (<see cref="SpineWorldView"/>).</summary>
+    public SpineWorldView View() => new(
+        _pools.WorldMetaAddress,
+        _pools.PresenceAddress,
+        _plan.WorldEntities,
+        _plan.PresenceWords,
+        _plan.Components.Count,
+        [.. _plan.Components.OrderBy(c => c.Kind).Select(c => c.Name), .. _plan.Tags.OrderBy(t => t.Kind).Select(t => t.Name)],
+        (uint)Math.Min(_bridge.CpuEntities, _plan.CpuEntities));
 
     private unsafe void ExecuteDrawStreams(CommandBuffer cmd, RenderPass rp, SurfacePassPlan pass, SampleCount samples, in SpineFrameUniform frameUniform)
     {

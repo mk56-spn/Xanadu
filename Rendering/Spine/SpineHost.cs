@@ -22,6 +22,30 @@ public sealed class SpineHost(GraphicsDevice device) : IDisposable
     /// <summary>True when a compiled <see cref="SpinePlan"/> is currently loaded.</summary>
     public bool Active => _runner is not null;
 
+    /// <summary>Why the last <see cref="Boot"/> left no world, or null.</summary>
+    public string? Problem { get; private set; }
+
+    /// <summary>Where the loaded world lives on the device, for a reader on the GPU; null with no world.</summary>
+    public SpineWorldView? World => _runner?.View();
+
+    /// <summary>
+    /// The host's one world: compiles the engine plan and loads it. A compile error leaves no world and says why in
+    /// <see cref="Problem"/>, so the app (and the shader IDE that fixes it) still starts.
+    /// </summary>
+    public void Boot(string spineRoot)
+    {
+        try
+        {
+            LoadEngine(spineRoot);
+            Problem = null;
+        }
+        catch (Exception e)
+        {
+            Problem = e.Message;
+            Console.Error.WriteLine($"spine: no world: {e.Message}");
+        }
+    }
+
     /// <summary>Loads or replaces the active <see cref="SpinePlan"/> (hot-reloadable).</summary>
     public void Load(SpinePlan plan)
     {
@@ -65,9 +89,10 @@ public sealed class SpineHost(GraphicsDevice device) : IDisposable
         float time,
         float dt,
         float beat,
-        DebugStepCut? cut = null)
+        DebugStepCut? cut = null,
+        bool over = false)
     {
-        _runner?.RunFrame(cmd, target, frameIndex, newestCompletedFrame, time, dt, beat, cut);
+        _runner?.RunFrame(cmd, target, frameIndex, newestCompletedFrame, time, dt, beat, cut, over);
     }
 
     public void Dispose()

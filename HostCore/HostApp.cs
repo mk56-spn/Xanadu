@@ -139,8 +139,8 @@ internal abstract class HostApp : Game
         ShaderChains.Use(SlangShaders.LoadChains());
         SlangShaders.CacheFolder = GamePaths.Full("user://shader_cache_slang");
         _splash.Show(0.1f);
-        Xanadu.Core.Diagnostics.LaunchTrace.Step("canvas renderer");
-        Renderer = new CanvasRenderer(GraphicsDevice, Canvas, TargetFormat, Width, Height);
+        Xanadu.Core.Diagnostics.LaunchTrace.Step("canvas renderer + spine world");
+        Renderer = new CanvasRenderer(GraphicsDevice, Canvas, TargetFormat, Width, Height, GamePaths.Full("Assets/Shaders/Spine"));
         _splash.Show(0.3f);
         Xanadu.Core.Diagnostics.LaunchTrace.Step("fonts + glyph atlas");
         Text = new HostText(GraphicsDevice, texture =>
