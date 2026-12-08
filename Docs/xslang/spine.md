@@ -605,9 +605,11 @@ ports (canvas 98 lines against 2028, rig 91 against 2254). Only the screen mip p
       `ui2d_ingest`, container/flex/grid/anchor/scroll/dropdown/kept-edge rules, fast single-group `ui2d_layout_fast` and
       level-spread `ui2d_fit_level`/`ui2d_place_tops`/`ui2d_arrange_level`/`ui2d_hit_large`, world placement, pointer
       coordinates, hit-testing → outboxes `hits`, `pointerIns`, `laidBoxes`; panel look split to `Fragments/ui2d_panel.xs`).
-- [ ] `engine.canvas`: recorded primitives (a multi-frame Buffer pool), per-item placing (anchors, paint/theme
-      states, hover/press latching), expansion, opaque pre-pass, and the ordered look (box/disc/ring/halo/
-      Loop–Blinn curve/texture/glyph) in `Fragments/engine/canvas.frag.xs`.
+- [x] `engine.canvas`: recorded primitives (`canvasPool` multi-frame Buffer pool + `canvasPoolIn`), per-item placing
+      (`canvas_resolve` with hover/press latching from `ui2d` `hits` + `UiLaidWorld`), `canvas_expand` (anchors,
+      paint/theme states, opaque pre-pass split), Doll 2 corners (`canvas_corners`, `canvas_opaque_corners` over
+      `DynamicMesh`), and the opaque pre-pass + ordered look (box/disc/ring/halo/Loop–Blinn curve/bindless texture &
+      layered glyph pages) in `Fragments/engine/canvas.frag.xs`.
 - [ ] `engine.particles`, `engine.timeline`, `engine.rig` (incl. cloth, weigh, mask clipping) at parity.
 - [x] `engine.screen_mips` (backdrop pyramid).
 
