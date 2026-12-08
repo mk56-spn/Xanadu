@@ -56,8 +56,8 @@ internal sealed class SpineDrawPrep : IDisposable
             uint targetSurfaceId;
             uint epoch;
             uint shaderCount;
-            uint shaderCompBits[32];
-            uint shaderFlags[32];
+            uint4 shaderCompBits[8];
+            uint4 shaderFlags[8];
         };
         [[vk::binding(0, 2)]] ConstantBuffer<PrepArgs> args;
 
@@ -81,9 +81,9 @@ internal sealed class SpineDrawPrep : IDisposable
 
             for (uint s = 0u; s < args.shaderCount; s++)
             {
-                uint bit = args.shaderCompBits[s];
+                uint bit = args.shaderCompBits[s >> 2][s & 3u];
                 if ((combined & (1ull << bit)) == 0ull) continue;
-                uint flags = args.shaderFlags[s];
+                uint flags = args.shaderFlags[s >> 2][s & 3u];
                 bool readsBackdrop = (flags & 2u) != 0u;
                 if ((args.epoch == 0u && readsBackdrop) || (args.epoch != 0u && !readsBackdrop))
                     continue;

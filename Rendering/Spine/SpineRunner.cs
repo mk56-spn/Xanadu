@@ -168,7 +168,7 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
                 dgcHandles[i] = DeviceLayer.Pipeline(pipelines[i]);
         }
 
-        rp.BindGraphicsPipeline(pipelines[0]);
+        rp.BindGraphicsPipeline(pipelines[pass.Epoch == 0 ? 0 : Math.Min(1, fragCount - 1)]);
         cmd.PushVertexUniformData(frameUniform, slot: 0);
         cmd.PushFragmentUniformData(frameUniform, slot: 0);
         ReadOnlySpan<byte> bda = _pools.BdaUniformBytes;
@@ -185,7 +185,6 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
         }
         else
         {
-            // Fallback when VK_EXT_device_generated_commands is unavailable
             for (int i = 0; i < fragCount; i++)
             {
                 FragmentShaderEntry frag = _plan.Shaders.Fragments[i];

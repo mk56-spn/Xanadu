@@ -264,7 +264,7 @@ internal sealed class CanvasPipelines : IDisposable
                      .Select(folder => "Assets/Shaders/" + Path.GetRelativePath(root, folder).Replace('\\', '/'))
                      .OrderBy(path => !Essential(path)))
         {
-            if (_effects.ContainsKey(path))
+            if (_effects.ContainsKey(path) || path.StartsWith("Assets/Shaders/Spine", StringComparison.Ordinal))
                 continue;
             _queue.Enqueue(path, path, () =>
             {
