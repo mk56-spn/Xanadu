@@ -56,6 +56,9 @@ public static class SpineModules
     private static string? FindModuleFile(string moduleName, string[] searchDirectories)
     {
         string rel = moduleName.Replace('.', Path.DirectorySeparatorChar);
+        string? fragRel = moduleName.EndsWith(".frag", StringComparison.Ordinal)
+            ? moduleName[..^5].Replace('.', Path.DirectorySeparatorChar)
+            : null;
         foreach (string dir in searchDirectories)
         {
             if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir))
@@ -66,6 +69,7 @@ public static class SpineModules
                 Path.Combine(dir, "Systems", rel + ".xs"),
                 Path.Combine(dir, "Fragments", rel + ".xs"),
                 Path.Combine(dir, "Fragments", rel + ".frag.xs"),
+                ..(fragRel is not null ? [Path.Combine(dir, "Fragments", fragRel + ".frag.xs")] : Array.Empty<string>()),
                 Path.Combine(dir, rel, "mod.xs"),
             ];
             foreach (string path in candidates)

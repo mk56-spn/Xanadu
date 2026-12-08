@@ -1,6 +1,8 @@
 using System;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using MoonWorks.Graphics;
+using Xanadu.Core.Storage;
 using Xanadu.GpuBridge;
 using Xanadu.Host.Tools;
 using Xanadu.Rendering.Spine;
@@ -31,21 +33,28 @@ internal sealed class SpineLab : ILabExperiment
 
     private sealed class Stage : IToolStage
     {
+        [StructLayout(LayoutKind.Sequential)]
+        private struct ParticleEffectRow
+        {
+            public Vector4 Gravity;
+            public Vector4 RampStart;
+            public Vector4 RampEnd;
+        }
+
+        private static readonly InboxId<ParticleEffectRow> EffectsInbox = new("particleEffects");
         private static readonly OutboxId<Vector4> StatsOutbox = new("SpineStats");
 
         private const string SceneXs = """
+            use frosted_glass;
+            use engine.particles;
+            use engine.particles.frag;
+
             pool Surface BadgeSurfaces[1] { format: rgba16f, size: (256, 256) };
             outbox float4 SpineStats[1];
 
             component NeonBackdrop {
                 float scale;
                 float speed;
-            }
-
-            component FrostedGlass {
-                float blurLod;
-                float4 tint;
-                float cornerRadius;
             }
 
             component BadgeEmblem {
@@ -84,6 +93,21 @@ internal sealed class SpineLab : ILabExperiment
                 add Target(FinalFrame) to card;
                 add Reads(badgeSurf) to card;
                 add DrawOrder(20u) to card;
+
+                for (uint i = 0u; i < 24u; i++)
+                {
+                    float a = float(i) * 0.261799;
+                    float2 pos = float2(280.0 + cos(a) * 180.0, 260.0 + sin(a) * 140.0);
+                    float2 vel = float2(-sin(a) * 55.0, cos(a) * 55.0);
+                    let pt = spawn;
+                    add Particle(
+                        motion: float4(pos.x, pos.y, vel.x, vel.y),
+                        life: float4(0.0, 6.0, 0.05, a),
+                        colour: float4(1.0, 0.85, 0.35, 0.95),
+                        look: float4(26.0, 0.0, -1.0, 1.0)
+                    ) to pt;
+                    add Target(FinalFrame) to pt;
+                }
             }
 
             system record_stats once
@@ -121,24 +145,6 @@ internal sealed class SpineLab : ILabExperiment
                 float3 col = lerp(c1, c2, stripe * 0.65);
                 col = lerp(col, c3, ring);
                 merge float4(col, 1.0) into e.target;
-            }
-
-            system frosted_glass
-                each fragment px of entity e (in FrostedGlass g)
-                reads backdrop
-            {
-                float2 halfSize = px.rectSize * float2(0.28, 0.26);
-                float2 rel = px.local - px.rectSize * 0.5;
-                float2 q = abs(rel) - (halfSize - float2(g.cornerRadius, g.cornerRadius));
-                float d = length(max(q, float2(0.0, 0.0))) + min(max(q.x, q.y), 0.0) - g.cornerRadius;
-                if (d > 1.5)
-                    discard;
-
-                float mask = saturate(0.5 - d);
-                float border = saturate(1.0 - abs(d) * 0.6) * 0.55;
-                float3 behind = backdrop.sampleLod(px.screenUv, g.blurLod).rgb;
-                float3 tinted = lerp(behind, g.tint.rgb, g.tint.a) + float3(0.7, 0.9, 1.0) * border;
-                merge float4(tinted, mask) into e.target with blend mix;
             }
 
             system holo_card_mesh
@@ -184,8 +190,18 @@ internal sealed class SpineLab : ILabExperiment
         {
             _context = context;
             _spine = new SpineHost(context.Device);
-            SpinePlan plan = SpineBackend.Compile([("spine_lab.xs", SceneXs)]);
+            SpinePlan plan = SpineModules.CompileWithImports(
+                [("spine_lab.xs", SceneXs)],
+                GamePaths.Full("Assets/Shaders/Spine"));
             _spine.Load(plan);
+
+            Span<ParticleEffectRow> fx = _spine.Bridge.WriteInbox(EffectsInbox, 1);
+            fx[0] = new ParticleEffectRow
+            {
+                Gravity = new Vector4(0f, 18f, 1.2f, 0.4f),
+                RampStart = new Vector4(1f, 0.95f, 0.6f, 1f),
+                RampEnd = new Vector4(0.2f, 0.85f, 1f, 0f),
+            };
 
             uint w = (uint)Math.Max(64, (int)area.Size.X);
             uint h = (uint)Math.Max(64, (int)area.Size.Y);
