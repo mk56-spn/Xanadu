@@ -67,7 +67,10 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
         DebugStepCut? cut = null,
         bool over = false)
     {
-        _outboxes.DrainCompleted(newestCompletedFrame, _bridge);
+        if (_outboxes.DrainCompleted(newestCompletedFrame, _bridge) is { } cursor && cursor >= _plan.WorldEntities)
+            throw SpineWorldFullException.Gpu(_plan, cursor);
+        if (_bridge.CpuEntities > _plan.CpuEntities)
+            throw SpineWorldFullException.Cpu(_plan, _bridge.CpuEntities);
 
         _pools.BindFinalFrame(swapchainTarget, _bridge.FinalFrameSamples);
         _pools.RefreshBdaAddresses(_drawPrep);
@@ -77,7 +80,7 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
             Dt = dt,
             Beat = beat,
             FrameIndex = (uint)frameIndex,
-            CpuEnd = (uint)Math.Min(_bridge.CpuEntities, _plan.CpuEntities),
+            CpuEnd = (uint)_bridge.CpuEntities,
             ScreenWidth = swapchainTarget.Width,
             ScreenHeight = swapchainTarget.Height,
         };
@@ -171,7 +174,7 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
             stepId++;
         }
 
-        _outboxes.CopyOutboxes(cmd, _pools.OutboxBuffers, frameIndex);
+        _outboxes.CopyOutboxes(cmd, _pools.WorldMeta, _pools.OutboxBuffers, frameIndex);
     }
 
     /// <summary>Where this world lives on the device and how it is laid out (<see cref="SpineWorldView"/>).</summary>
@@ -182,7 +185,7 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
         _plan.PresenceWords,
         _plan.Components.Count,
         _kinds,
-        (uint)Math.Min(_bridge.CpuEntities, _plan.CpuEntities));
+        (uint)_bridge.CpuEntities);
 
     private unsafe void ExecuteDrawStreams(CommandBuffer cmd, RenderPass rp, SurfacePassPlan pass, SampleCount samples, in SpineFrameUniform frameUniform)
     {

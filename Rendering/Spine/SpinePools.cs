@@ -111,6 +111,9 @@ internal sealed class SpinePools : IDisposable
     }
 
     public IReadOnlyList<Buffer> OutboxBuffers => _outboxBuffers;
+
+    /// <summary>The world meta block; its first word is the GPU spawn cursor, read back to catch a full world.</summary>
+    public Buffer WorldMeta => _worldMeta;
     public ReadOnlySpan<byte> BdaUniformBytes => _bdaUniformBytes;
     public Buffer Args => _args;
     public Texture? FinalFrame => _finalFrame;

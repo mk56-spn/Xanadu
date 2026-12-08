@@ -87,7 +87,8 @@ internal static class SpineAbi
         sb.AppendLine();
 
         // Ids in use: the CPU's mirrored range, then every GPU spawn.
-        sb.AppendLine("uint _spineLiveEnd() { return max(_spineFrame.cpuEnd, _spineWorld()->gpuCursor); }");
+        // The last id is the void a spawn past the cap lands on: never live, so nothing iterates, draws or queries it.
+        sb.AppendLine("uint _spineLiveEnd() { return min(max(_spineFrame.cpuEnd, _spineWorld()->gpuCursor), SPINE_ENTITIES - 1u); }");
         sb.AppendLine("property uint entityCount { get { return _spineLiveEnd(); } }");
         sb.AppendLine("FrameSlice<T> _spineArenaAlloc<T>(uint count) {");
         sb.AppendLine("    uint bytes = ((count * sizeof(T) + 15u) & ~15u);");
@@ -101,6 +102,7 @@ internal static class SpineAbi
         sb.AppendLine("void _spineClearBit(Entity e, uint kind) { InterlockedAnd(_spinePresence()[kind * SPINE_WORDS + (e.id >> 5)], ~(1u << (e.id & 31u))); }");
         sb.AppendLine("void _spineResetLinks(uint id) { SpineWorldMeta* w = _spineWorld(); w->targets[id] = 0u; w->reads[id] = 0xFFFFFFFFu; w->materials[id] = 0xFFFFFFFFu; w->themes[id] = 0xFFFFFFFFu; w->drawOrder[id] = id; }");
         sb.AppendLine("void _spineDespawn(Entity e) { for (uint k = 0u; k < SPINE_KINDS; k++) _spineClearBit(e, k); _spineResetLinks(e.id); }");
+        // Past the cap a spawn gets the void id; the cursor keeps counting, so the CPU reads it back and throws.
         sb.AppendLine("Entity _spineSpawn() { uint id; InterlockedAdd(_spineWorld()->gpuCursor, 1u, id); id = min(id, SPINE_ENTITIES - 1u); Entity e = { id, 1u }; for (uint k = 0u; k < SPINE_KINDS; k++) _spineClearBit(e, k); _spineResetLinks(id); return e; }");
         sb.AppendLine();
 

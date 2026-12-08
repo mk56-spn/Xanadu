@@ -784,8 +784,9 @@ built. It is Spine content (dogfood), and **no world data returns to the CPU**.
    pairs actually used (or per-target plans) instead of the full matrix.
 
 ### 9.4 Remaining Work (Ordered)
-0. **§8.7 W7** (the shader IDE in the one world). First settle id reuse: the GPU spawn cursor never goes back, so
-   delete-and-respawn on every tab switch runs out of ids.
+0. **§10 GPU archetype storage (Friflo mirrored on the GPU) comes first**: today an id costs ~770 B whether used or
+   not, systems run one thread per id, and ids are never reused. Then **§8.7 W7** (the shader IDE in the one world),
+   which needs id reuse.
 1. The mesh library (§9.3 item 3): the compiler work, then `Systems/engine/mesh.xs`, then the mesh tutorials as
    multi-file tutorials (item 6). The other §9.3 questions, then the rest of §8.4.
 2. **§8.5 Remaining tools:** the IDE's `StackGraphView` / `PlanInspector` / `DataTableView` on `SpinePlan` steps,
@@ -818,3 +819,205 @@ built. It is Spine content (dogfood), and **no world data returns to the CPU**.
   - `dotnet test GpuBridge/Tests/Xanadu.GpuBridge.Tests.csproj --no-restore`
   - `dotnet test UI/Tests --no-restore --filter "SpineCanvasBridgeTests"`
   - `dotnet build Tools/Shaders/Xanadu.ShaderTool.csproj --no-restore` (also rebuilds `libxanadu_device.so` via `HostCore`)
+
+---
+
+## 10. GPU Archetype Storage: Mirror Friflo on the GPU (do this before W7)
+
+> **For the next agent.** The user's direction, verbatim in spirit: *"make a compute shader that mirrors Friflo's
+> archetype behaviour and management on the GPU — I don't trust you to guess."* So this is **not** a design exercise.
+> Read Friflo's real source (§10.2), copy its model rule for rule (§10.3), and only depart from it where the GPU forces
+> a change (§10.5, each departure named). Before deciding anything in §10.8, ask the user. Do not start by coding the
+> runtime: start with §10.9 step 1.
+
+### 10.1 Why: what the dense layout costs today (measured 2026-12-09, engine plan)
+
+Today every component is a dense column indexed by entity id, sized to the **whole id cap** (`SpineIr.DefaultWorldEntities`
+= 65 536; ids `[0, 32 768)` mirror the CPU, `[32 768, 65 535)` are GPU spawns, `DefaultCpuEntities` = 32 768).
+
+| Per id, paid for every id up to the cap | Bytes |
+| --- | --- |
+| 20 component columns (CanvasItem 112, CanvasPrimitive 96, UiPose 64, UiLaidWorld 64, Particle 64, UiNode 48, Ui2D 44, UiContainer/UiFlex/UiAnchor/UiLaid 32 each, DrawRect/DynamicMesh 16, …) | 696 |
+| World meta link tables (`targets`, `reads`, `materials`, `themes`, `drawOrder`) | 20 |
+| ui2d's id-indexed lists (`depthOf`, `childCount`, `childStart`, `childFill`, `childOrder`, `levelParents`) | 52 |
+| Presence bits (25 kinds) | ~3 |
+| **Total** | **~770** |
+
+So 65 536 ids ≈ 50 MB, 1 M ≈ 770 MB, and every new component adds its stride × cap. On top of memory:
+
+- **Work scales with the id range, not with matches.** Every `each entity` system dispatches one thread per live id
+  (`_spineLiveEnd()`, `SpineSlangCodegen` `EntityDomain`) and returns early on presence bits. Draw prep does the same
+  per surface pass. A system matching 10 entities still pays for 32 768+ threads.
+- **Ids are never reused.** `_spineSpawn` only climbs a cursor; `_spineDespawn` clears bits. W7 (delete and respawn on
+  every IDE tab switch) would exhaust the 32 767 GPU ids.
+- **Past the cap it used to fail silently** (every spawn aliased onto the last id). As of this handoff it throws instead;
+  see §10.6.
+
+Friflo stores the same data in a way that costs memory per *live entity × its own components*, walks only matching
+archetypes, and recycles ids. Mirror it.
+
+### 10.2 Where Friflo's source is (read it; do not guess)
+
+Only the DLL and XML docs are in `~/.nuget`. Clone the source into **your scratchpad** (never the repo), check out the
+exact version the project references (`Friflo.Engine.ECS` **4.0.0-preview.2**), read only, never build or run it:
+
+```bash
+git clone --filter=blob:none https://github.com/friflo/Friflo.Engine.ECS.git <scratch>/friflo
+git -C <scratch>/friflo checkout engine-v4.0.0-preview.2
+```
+
+The files that define the model (all under `src/ECS/`):
+
+| What | File |
+| --- | --- |
+| Archetype: heaps, `entityIds`, count, capacity, grow/shrink, `MoveEntityTo`, `MoveLastComponentsTo` | `Archetype/Archetype.cs` |
+| Archetype key: component bitset + tag bitset, hash | `Archetype/Archetype.Key.cs`, `Utils/BitSet.cs` (256 bits each) |
+| Find/create archetype, add/remove edge caches | `Archetype/EntityStore.Archetype.cs` |
+| Add/remove tags (moves) | `Archetype/EntityStore.Mutation.cs` |
+| Component storage (`StructHeap<T>`: one `T[]` per archetype per component) | `Archetype/StructHeap/StructHeap.generic.cs` |
+| Per-id node: archetype, row (`compIndex`), revision | `Entity/EntityNode.cs` |
+| Id allocation and recycling, delete | `Entity/Store/NodeTree.cs` (`NewId`, `DeleteNode`), `EntityStore.cs` (`Intern`) |
+| Query → matching archetypes, tag filter, Disabled | `Query/ArchetypeQuery.cs` (`GetArchetypes`), `Query/QueryFilter.cs` (`IsTagsMatch`) |
+| Deferred structural changes and playback | `CommandBuffer/CommandBuffer.cs` (`Playback`, `UpdateEntityArchetypes`), `CommandBuffer/Commands/ComponentCommands.cs`, `CommandBuffer/Playback.cs` |
+
+### 10.3 Friflo's model, rule by rule (what to mirror)
+
+1. **Entity = id + revision.** `EntityNode { archetype, compIndex, revision, … }` per id in `nodes[]`, grown on demand
+   (`EnsureNodesLength`). Alive ⇔ `archetype != null && revision == handle.revision`. Deleting bumps the revision, so
+   stale handles fail.
+2. **Ids are recycled.** `NewId()` pops the `recycleIds` stack (skipping ids that are alive again), else `++sequenceId`
+   (skipping live ids). `DeleteNode` pushes the id. `RecycleIds` defaults to true.
+3. **An archetype is an exact set of components *and tags*.** Key = `ComponentTypes` bitset ⊕ `Tags` bitset (256 bits
+   each); hash = XOR of their hashes; lookup in `archSet`; created on a miss and appended to `archs[]` with an
+   `archIndex`. Archetypes are never removed. **Adding or removing a tag moves the entity**, exactly like a component.
+4. **Storage per archetype.** For each of its components one `StructHeap<T>` (a dense `T[]`), plus `entityIds[]`
+   (row → id) and `entityCount`. Capacity starts at `MinCapacity` = 512, **doubles** when full, **halves** when the count
+   falls to a quarter (`shrinkThreshold`, gated by the store's `ShrinkRatioThreshold`, default 10).
+5. **A move** (`MoveEntityTo`): append a row at the target's end; for each target heap copy the value from the source
+   heap if the source has that component, else write `default`; then **swap-remove** the source row: the source's last
+   row moves into the hole, its entity's `node.compIndex` is updated, `entityCount--`.
+6. **Add/remove component** = move to `GetArchetypeWith/Without(arch, kind)`, with per-archetype edge caches
+   (`componentAdd` / `componentRemove`), then write the value into the new heap.
+7. **Delete** = swap-remove from the archetype, clear the node, `revision++`, push the id for reuse.
+8. **Queries match archetypes, not entities.** `ArchetypeQuery` keeps the list of archetypes whose components `HasAll`
+   the required ones and whose tags pass `IsTagsMatch` (AllTags / AnyTags / WithoutAllTags / WithoutAnyTags). The
+   `Disabled` tag is excluded unless `WithDisabled()`. The list is updated **incrementally**: only archetypes created
+   since `lastArchetypeCount` are tested. Iteration is per archetype over rows `[0, entityCount)` as dense spans
+   (`Chunk<T>`), with no per-entity test.
+9. **Structural changes inside a query loop throw**; they go through a `CommandBuffer`.
+10. **CommandBuffer playback folds changes per entity, then moves each entity once.** `CreateEntity()` reserves the id
+    immediately. `Playback()` runs: entity commands (create/delete) → tag commands folded into one `EntityChange`
+    `{componentTypes, tags, oldArchetype}` per entity → component commands folded into the same record →
+    `UpdateEntityArchetypes`: **one** `GetArchetype` + `MoveEntityTo` per changed entity → component values written into
+    the new heaps (`ExecuteCommands`) → events.
+
+### 10.4 What the Spine does today (what changes)
+
+| Today | File | Becomes |
+| --- | --- | --- |
+| Dense column per component × id cap (`_spineComp_X()[id]`) | `SpinePools` (`_componentBuffers`), `SpineAbi` | Per-archetype heaps (§10.5) |
+| Presence bits `kind * PresenceWords + id/32` (`_spineHasBit/SetBit/ClearBit`) | `SpineAbi` | Node → archetype → key bit test; bits deleted |
+| `each entity` = one thread per id up to `_spineLiveEnd()` + bit tests | `SpineSlangCodegen` (`EntityDomain`), `SpineDispatch` | Indirect dispatch over the query's archetypes' rows |
+| `add` / `remove` / `out` column = immediate bit flip + write | `SpineBodyLowerer.LowerAdd`, codegen `Access.Out` | Recorded commands, folded and played back (§10.5) |
+| `spawn` = cursor++, never reused; `despawn` = clear bits | `SpineAbi` `_spineSpawn/_spineDespawn` | Node table + free-id stack + revision |
+| Link tables per id in world meta (`targets/reads/materials/themes/drawOrder`) | `SpineAbi` `SpineWorldMeta` | Components (`Target`, `Reads`, `MaterialRef`, `ThemeRef`, `DrawOrder`), as Friflo would model them — ask (§10.8) |
+| Draw prep: one thread per id per pass, checks kinds | `SpineRuntimeCodegen.Prep` | A query per fragment (its `in` columns) over rows |
+| CPU mirror = ids `[0, cpuEnd)` written by ingest systems from inboxes | `ui2d_ingest`, `SpineCanvasBridge` | Keep a reserved id range in the node table (12 B/id, cheap) or map CPU id → GPU id — ask (§10.8) |
+| ui2d lists indexed by id (`depthOf[65536]` …, 9 lists across content) | `Systems/ui2d.xs`, `engine/canvas.xs`, `engine/rig.xs` | Indexed by row of the `UiNode` query, or by id with the node table's cap |
+| World viewer scans every id and hashes signatures | `Systems/engine/world_view.xs` | Reads the archetype table directly (it *is* what the viewer computes) |
+
+Content touching the layout directly (port these by hand): `_spineComp_X()[…]` — ui2d.xs 78, canvas.xs 5, notes.xs 4,
+world_view.xs 4; `_spineHasBit/SetBit/ClearBit` — ui2d.xs 8, world_view.xs 2. Give content one accessor (for example
+`get<UiNode>(e)` / `has<UiNode>(e)`) that lowers through the node table, so content never sees rows.
+
+### 10.5 The GPU version (mirror §10.3; every departure is marked **GPU:**)
+
+**Buffers** (all BDA, sizes in `SpinePlan`, every capacity overflow sets an error word, §10.6):
+
+- `nodes[idCap]`: `{ archIndex, row, revision }` (12 B; or pack to 8). `idCap` can now be large (1 M ids = 12 MB).
+- `freeIds[idCap]` + `freeTop`, and `sequenceId`: rule 2.
+- `archetypes[archCap]`: key words (component bits + tag bits, sized from the plan's kind count, not a fixed 256),
+  `count`, `capacity`, the base address of each of its component heaps, the base of its `entityIds`. Plus a hash table
+  `archKey → archIndex` (open addressing with CAS claim; `world_view.xs` `view_scan` already does exactly this on the
+  GPU — reuse that code) and an edge cache `(archIndex, kind, add|remove) → archIndex`: rule 3, rule 6.
+- **Heap pool**: one large device buffer sub-allocated per `(archetype, component)` and per archetype's `entityIds`,
+  capacity 512 doubling / halving (rule 4). **GPU:** Friflo hands old arrays to the GC; the GPU needs its own
+  allocator. Power-of-two size classes with a free list per class fit rule 4 exactly. Whether the GPU allocates
+  (sandbox rule: the CPU must not work out GPU content) or the CPU grows the pool between frames is §10.8 item 2.
+
+**Structural changes = a CommandBuffer + Playback (rule 9, rule 10).**
+
+- `spawn` reserves an id at once (pop `freeIds`, else `sequenceId++`) and records a create; `add`/`remove` (components
+  and tags) and `despawn` record commands into a per-frame command stream instead of flipping bits; `add`'s value is
+  recorded with it. Reading a component an entity gains this frame reads the default until playback (same as Friflo).
+- **GPU:** where Friflo plays back when the caller says so, the compiler knows statically which Doll 1 steps record
+  structural changes; insert a playback after each such step (or after each `after`-group). §10.8 item 1.
+- Playback passes, mirroring `Playback()` in order:
+  1. **Fold** per entity: OR/AND masks of component and tag kinds into one change record per entity (rule 10). **GPU:**
+     Friflo applies commands in recording order; threads record in any order. Make it deterministic: sort the command
+     stream by `(entity, sequence)` first, or define add-wins / remove-wins and document it.
+  2. **Resolve** each changed entity's target archetype: edge cache, else hash lookup, else create (claim the next
+     `archIndex`, init its heaps).
+  3. **Reserve** rows in targets (atomic add on `count`); grow any archetype whose count would pass its capacity in a
+     grow pass *before* copying.
+  4. **Copy** each moved entity's components source → target, `default` for ones it gains (rule 5).
+  5. **Close the holes** in sources. **GPU:** a parallel swap-remove races; use "fill holes from the tail": per archetype,
+     the survivors among the last `h` rows (`h` = rows leaving) move into the holes below `count − h`, and their
+     `nodes[].row` is updated. Same result as rule 5's swap-remove, done in parallel.
+  6. **Write** the values recorded with `add` into the new rows (`ExecuteCommands`).
+  7. **Delete**: no target; clear the node, `revision++`, push the id onto `freeIds` (rule 7).
+  8. Shrink pass (rule 4), optional at first.
+
+**Queries (rule 8).** The compiler turns every `each entity` system and every fragment into a query
+(required `in`/`inout` columns, `with`/`without`, `Disabled` unless asked). Per query, a match pass tests only
+archetypes created since its last check and appends matching `archIndex`es (incremental, like `lastArchetypeCount`).
+Dispatch is indirect over the sum of those archetypes' rows: a small prefix-sum pass per query turns
+`thread → (archetype, row)`, or one workgroup range per archetype (Friflo's chunks). In the body, `in UiNode n` reads
+`heap(arch, UiNode)[row]`; no presence test.
+
+**Draw prep** becomes the same thing per fragment: the fragment's query over rows, plus the `Target` / epoch tests.
+
+### 10.6 Loud failure: already in the tree (committed with this note)
+
+The user's rule: **never fail silently on a cap.** Done for the current dense layout, and it must carry over:
+
+- `_spineLiveEnd()` clamps to `SPINE_ENTITIES − 1`; the last id is a void that spawns past the cap land on, so nothing
+  writes out of bounds and nothing iterates, draws or queries the void.
+- `SpineReadbackRing` copies the world meta's first word (the GPU spawn cursor) into every readback slot;
+  `SpineRunner.RunFrame` throws `SpineWorldFullException` (`Rendering/Spine/SpineWorldFullException.cs`) when the cursor
+  read back is ≥ the cap, and when the CPU mirrors more entities than the plan sets aside.
+- Verified: a normal run (`gpu-world` visual test) does not throw. **Not verified:** an actual overflow (nothing has
+  spawned past the cap yet). Write a run that does (a probe plan spawning > 32 768 in one frame) and see the exception.
+- In the new model, every capacity (`idCap`, `archCap`, heap pool, command stream, query lists) gets an error word in
+  the same readback and the same exception, naming which cap and by how much.
+
+### 10.7 Out of scope for the first pass (note, don't build)
+
+Friflo's events (`OnComponentChanged`, `EventRecorder`), signals, relations (`IRelation`, `ILinkRelation`), indexed
+components, the entity tree (`TreeNode`; ui2d keeps `UiNode.parentId` as a plain id for now), `SoA` heaps, and
+`EntityBatch`. Each is a later mirror of the matching Friflo file.
+
+### 10.8 Decisions to ask the user before building
+
+1. **Playback points:** after every Doll 1 step that records structural changes (closest to "a system's CommandBuffer"),
+   once per frame, or author-placed?
+2. **Heap allocation:** GPU-side allocator (size-class free lists) vs the CPU growing the pool between frames from
+   counts read back (one frame late; conflicts with the sandbox rule).
+3. **`idCap` and `archCap` defaults** (per world, per plan?), now that an id costs ~12 B instead of ~770 B.
+4. **Link tables → components** (`Target`, `DrawOrder`, …): Friflo would make them components; confirm.
+5. **CPU-mirrored entities:** keep a reserved id range, or let the CPU take GPU ids through the same allocator.
+6. **Determinism of folding** (sort by entity + sequence vs fixed add/remove precedence).
+
+### 10.9 Order of work (each step ends green: builds, `dotnet test Slang/Tests`, `UI/Tests`, a visual check)
+
+1. **Read** the §10.2 files end to end. Write down any Friflo rule this section got wrong and fix this section first.
+2. **Bench the baseline** with `Tools/Bench` (GPU cycles, never frame times): ui2d layout, draw prep, the world viewer,
+   at today's cap. These are the numbers the rewrite must beat (agents.md: no more cost than before).
+3. **ABI + compiler:** node table, archetype table, heap pool, command stream, queries, the `get/has` accessors. Test
+   the language and runtime with snippets written in the tests (agents.md: no tests pinned to shipped shaders).
+4. **Runtime passes:** playback (§10.5 steps 1–7), query match + indirect dispatch, draw prep on queries.
+5. **Port content** off raw access: ui2d (78 sites), canvas, notes, world_view; the id-indexed lists.
+6. **World viewer** reads the archetype table (shows capacity per archetype too).
+7. **Overflow runs** for every cap (§10.6), each throwing loudly.
+8. **Bench again** against step 2; report memory per entity and GPU cycles before/after with the grapher.
+9. Then §8.7 W7, now with id reuse.
