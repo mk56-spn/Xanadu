@@ -1,0 +1,257 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using MoonWorks.Graphics;
+using Xanadu.Slang;
+using Xanadu.Slang.Spine;
+using Buffer = MoonWorks.Graphics.Buffer;
+using Shader = MoonWorks.Graphics.Shader;
+
+namespace Xanadu.Rendering.Spine;
+
+/// <summary>
+/// GPU-driven Draw Preparation + DGC (<c>VK_EXT_device_generated_commands</c>) command stream emitter
+/// (Docs/xslang/spine.md §1, §5).
+/// Walks alive GPU World entities, resolves direct component + <c>MaterialRef</c> bindings,
+/// buckets Opaque vs Ordered/Translucent draws, and splits Pass Epochs (<c>@0</c> vs <c>@1</c> for <c>ReadsBackdrop</c>).
+/// </summary>
+internal sealed class SpineDrawPrep : IDisposable
+{
+    public const uint MaxDraws = 16384;
+    private const int MaxShaders = 32;
+
+    // Matches DeviceLayer's DGC STRIDE = 32 bytes: { uint pipeline; uint vertexCount; uint instanceCount; uint firstVertex; uint firstInstance; uint pad0, pad1, pad2; }
+    private const uint DrawCommandBytes = 32;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private unsafe struct DrawPrepUniform
+    {
+        public ulong WorldMetaAddr;
+        public ulong OpaqueCmdAddr;
+        public ulong OrderedCmdAddr;
+        public ulong CountsAddr;
+        public uint EntityCount;
+        public uint TargetSurfaceId;
+        public uint Epoch;
+        public uint ShaderCount;
+        public fixed uint ShaderCompBits[MaxShaders];
+        public fixed uint ShaderFlags[MaxShaders]; // bit 0 = Opaque, bit 1 = ReadsBackdrop
+    }
+
+    private const string DrawPrepSlang = """
+        struct SpineWorldMeta {
+            uint aliveCount; uint freeHead; uint maxEntities; uint backdropSampledIdx;
+            uint64_t compMasks[65536];
+            uint targets[65536];
+            uint reads[65536];
+            uint materials[65536];
+        };
+        struct DrawCmd { uint pipeline; uint vertexCount; uint instanceCount; uint firstVertex; uint firstInstance; uint pad0; uint pad1; uint pad2; };
+        struct PrepArgs {
+            uint64_t worldMetaAddr;
+            uint64_t opaqueCmdAddr;
+            uint64_t orderedCmdAddr;
+            uint64_t countsAddr;
+            uint entityCount;
+            uint targetSurfaceId;
+            uint epoch;
+            uint shaderCount;
+            uint shaderCompBits[32];
+            uint shaderFlags[32];
+        };
+        [[vk::binding(0, 2)]] ConstantBuffer<PrepArgs> args;
+
+        [shader("compute")] [numthreads(64, 1, 1)]
+        void prep(uint3 tid : SV_DispatchThreadID)
+        {
+            uint e = tid.x;
+            SpineWorldMeta* world = (SpineWorldMeta*)args.worldMetaAddr;
+            uint count = min(world->aliveCount, args.entityCount);
+            if (e >= count) return;
+            if (world->targets[e] != args.targetSurfaceId) return;
+
+            uint64_t mask = world->compMasks[e];
+            uint mat = world->materials[e];
+            uint64_t matMask = mat != 0xFFFFFFFFu ? world->compMasks[mat] : 0ull;
+            uint64_t combined = mask | matMask;
+
+            uint* counts = (uint*)args.countsAddr;
+            DrawCmd* opaqueBuf = (DrawCmd*)args.opaqueCmdAddr;
+            DrawCmd* orderedBuf = (DrawCmd*)args.orderedCmdAddr;
+
+            for (uint s = 0u; s < args.shaderCount; s++)
+            {
+                uint bit = args.shaderCompBits[s];
+                if ((combined & (1ull << bit)) == 0ull) continue;
+                uint flags = args.shaderFlags[s];
+                bool readsBackdrop = (flags & 2u) != 0u;
+                if ((args.epoch == 0u && readsBackdrop) || (args.epoch != 0u && !readsBackdrop))
+                    continue;
+
+                bool isOpaque = (flags & 1u) != 0u;
+                uint idx;
+                if (isOpaque)
+                {
+                    InterlockedAdd(counts[0], 1u, idx);
+                    if (idx < 16384u)
+                    {
+                        DrawCmd cmd = { s, 6u, 1u, e * 6u, 0u, 0u, 0u, 0u };
+                        opaqueBuf[idx] = cmd;
+                    }
+                }
+                else
+                {
+                    InterlockedAdd(counts[1], 1u, idx);
+                    if (idx < 16384u)
+                    {
+                        DrawCmd cmd = { s, 6u, 1u, e * 6u, 0u, 0u, 0u, 0u };
+                        orderedBuf[idx] = cmd;
+                    }
+                }
+            }
+        }
+        """;
+
+    private const string QuadVertexSlang = """
+        struct SpineFrameData { float time; float dt; uint frameIndex; uint entityCount; float2 screenSize; uint round; uint backdropBindless; };
+        [[vk::binding(0, 1)]] ConstantBuffer<SpineFrameData> _spineFrame;
+        struct VertOut {
+            float4 pos : SV_Position;
+            nointerpolation uint entityId : ENTITY_ID;
+            nointerpolation uint primId : PRIM_ID;
+            float2 uv : TEXCOORD0;
+            float2 local : TEXCOORD1;
+            float2 rectSize : TEXCOORD2;
+            float3 worldPos : TEXCOORD3;
+            float3 normal : TEXCOORD4;
+        };
+        [shader("vertex")]
+        VertOut quadVert(uint vid : SV_VertexID)
+        {
+            static const float2 corners[6] = {
+                float2(0, 0), float2(1, 0), float2(1, 1),
+                float2(0, 0), float2(1, 1), float2(0, 1)
+            };
+            float2 uv = corners[vid % 6u];
+            float2 ndc = uv * 2.0 - 1.0;
+            VertOut o;
+            o.pos = float4(ndc.x, -ndc.y, 0.0, 1.0);
+            o.entityId = vid / 6u;
+            o.primId = 0u;
+            o.uv = uv;
+            o.local = uv * _spineFrame.screenSize;
+            o.rectSize = _spineFrame.screenSize;
+            o.worldPos = float3(o.local, 0.0);
+            o.normal = float3(0.0, 0.0, 1.0);
+            return o;
+        }
+        """;
+
+    private readonly GraphicsDevice _device;
+    private readonly ComputePipeline _prepPipeline;
+    private readonly Shader _quadVertex;
+    private readonly Buffer _opaqueCommands;
+    private readonly Buffer _orderedCommands;
+    private readonly Buffer _countsBuffer;
+    private readonly TransferBuffer _zeroCounts;
+
+    public SpineDrawPrep(GraphicsDevice device)
+    {
+        _device = device;
+        CompiledShader prepSpirv = SlangShaders.CompileWrapped(DrawPrepSlang, "prep", "compute", samplerSpace: 0, uniformSpace: 2);
+        _prepPipeline = ComputePipeline.Create(device, prepSpirv.Spirv, "main", new ComputePipelineCreateInfo
+        {
+            Format = ShaderFormat.SPIRV,
+            NumUniformBuffers = 1,
+            ThreadCountX = 64,
+            ThreadCountY = 1,
+            ThreadCountZ = 1,
+        });
+
+        CompiledShader vertSpirv = SlangShaders.CompileWrapped(QuadVertexSlang, "quadVert", "vertex", samplerSpace: 0, uniformSpace: 1);
+        _quadVertex = Shader.Create(device, vertSpirv.Spirv, "main", new ShaderCreateInfo
+        {
+            Format = ShaderFormat.SPIRV,
+            Stage = ShaderStage.Vertex,
+            NumUniformBuffers = 4,
+        });
+
+        BufferUsageFlags flags = BufferUsageFlags.ComputeStorageRead | BufferUsageFlags.ComputeStorageWrite | BufferUsageFlags.Indirect;
+        _opaqueCommands = Buffer.Create<byte>(device, flags, MaxDraws * DrawCommandBytes);
+        _orderedCommands = Buffer.Create<byte>(device, flags, MaxDraws * DrawCommandBytes);
+        _countsBuffer = Buffer.Create<uint>(device, flags, 4);
+
+        _zeroCounts = TransferBuffer.Create<uint>(device, TransferBufferUsage.Upload, 4);
+        Span<uint> z = _zeroCounts.Map<uint>(cycle: false);
+        z.Clear();
+        _zeroCounts.Unmap();
+    }
+
+    public Shader QuadVertex => _quadVertex;
+    public ulong OpaqueCommandsAddr => DeviceLayer.Addresses ? DeviceLayer.Address(_opaqueCommands) : 0;
+    public ulong OrderedCommandsAddr => DeviceLayer.Addresses ? DeviceLayer.Address(_orderedCommands) : 0;
+    public ulong OpaqueCountAddr => DeviceLayer.Addresses ? DeviceLayer.Address(_countsBuffer) : 0;
+    public ulong OrderedCountAddr => DeviceLayer.Addresses ? DeviceLayer.Address(_countsBuffer) + 4UL : 0;
+
+    public unsafe void Dispatch(
+        CommandBuffer cmd,
+        SpinePlan plan,
+        ulong worldMetaAddr,
+        uint entityCount,
+        uint targetSurfaceId,
+        uint epoch)
+    {
+        if (worldMetaAddr == 0 || plan.Shaders.Fragments.Count == 0)
+            return;
+
+        // Zero draw counts for this pass/epoch
+        CopyPass copy = cmd.BeginCopyPass();
+        copy.UploadToBuffer(
+            new TransferBufferLocation { TransferBuffer = _zeroCounts.Handle, Offset = 0 },
+            new BufferRegion { Buffer = _countsBuffer.Handle, Offset = 0, Size = 16 },
+            cycle: false);
+        cmd.EndCopyPass(copy);
+        DeviceLayer.Barrier(cmd);
+
+        var args = new DrawPrepUniform
+        {
+            WorldMetaAddr = worldMetaAddr,
+            OpaqueCmdAddr = OpaqueCommandsAddr,
+            OrderedCmdAddr = OrderedCommandsAddr,
+            CountsAddr = OpaqueCountAddr,
+            EntityCount = Math.Max(256u, entityCount),
+            TargetSurfaceId = targetSurfaceId,
+            Epoch = epoch,
+            ShaderCount = (uint)Math.Min(plan.Shaders.Fragments.Count, MaxShaders),
+        };
+
+        var compByName = new Dictionary<string, uint>(StringComparer.Ordinal);
+        foreach (SpineComponentSlot c in plan.Components)
+            compByName[c.Name] = (uint)c.ComponentId;
+
+        for (int i = 0; i < (int)args.ShaderCount; i++)
+        {
+            FragmentShaderEntry f = plan.Shaders.Fragments[i];
+            args.ShaderCompBits[i] = f.PrimaryComponent is { } cname && compByName.TryGetValue(cname, out uint bit) ? bit : 63u;
+            args.ShaderFlags[i] = (f.Opaque ? 1u : 0u) | (f.ReadsBackdrop ? 2u : 0u);
+        }
+
+        ComputePass pass = cmd.BeginComputePass([], []);
+        pass.BindComputePipeline(_prepPipeline);
+        cmd.PushComputeUniformData(&args, (uint)sizeof(DrawPrepUniform), slot: 0);
+        uint groups = (uint)Math.Max(1, ((int)args.EntityCount + 63) / 64);
+        pass.Dispatch(groups, 1, 1);
+        cmd.EndComputePass(pass);
+        DeviceLayer.Barrier(cmd);
+    }
+
+    public void Dispose()
+    {
+        _zeroCounts.Dispose();
+        _countsBuffer.Dispose();
+        _orderedCommands.Dispose();
+        _opaqueCommands.Dispose();
+        _quadVertex.Dispose();
+        _prepPipeline.Dispose();
+    }
+}

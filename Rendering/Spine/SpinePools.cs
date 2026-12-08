@@ -19,16 +19,21 @@ internal sealed record SurfacePassPlan(
     LoadOp LoadOp,
     bool NeedsMsaaDepthCopy,
     bool TriggersBackdropSnapshot,
-    Texture? BackdropMipTarget);
+    Texture? BackdropMipTarget,
+    uint BackdropBindlessIndex);
 
 /// <summary>
-/// Owns all VRAM pools for a <see cref="SpinePlan"/>: WorldMeta, 1-frame Bump Arena, flat SoA component tables,
-/// Inbox/Outbox buffers, Surface/Buffer pools (with mips, depth/stencil, and O(1) History swap), and the global
-/// BDA address table (uniform slot 3).
+/// Owns all real VRAM pools for a <see cref="SpinePlan"/>:
+/// - <c>WorldMeta</c> (BDA slot 0: alive count, component masks, targets, reads, materials, bindless surface tables)
+/// - 1-frame <c>FrameArena</c> (BDA slot 1: 16-byte header with live GPU <c>dataBaseAddr</c> + bump payload)
+/// - Flat SoA component buffers, Inbox/Outbox buffers, pooled Buffer &amp; Surface Textures (with mips, depth, History swap, and set-4 bindless handles)
+/// - Backdrop mip pyramid Texture for Pass Epoch snapshots and MSAA depth targets.
 /// </summary>
 internal sealed class SpinePools : IDisposable
 {
-    private const uint WorldMetaBytes = 16 + 65536 * 8; // header + 65536 uint64 component masks
+    // Matches SpineAbi.SpineWorldMeta:
+    // 16B header + 65536*8B compMasks + 65536*4B*4 (targets, reads, materials, drawOrder) + 256*4B*2 (surfaceSampled, surfaceStorage)
+    private const uint WorldMetaBytes = 16 + 65536 * 8 + 65536 * 16 + 256 * 8;
     private const uint DefaultComponentCapacity = 4096;
     private const uint DefaultComponentStride = 64;
 
@@ -42,8 +47,10 @@ internal sealed class SpinePools : IDisposable
     private readonly Buffer[] _outboxBuffers;
     private readonly Dictionary<string, int> _inboxIndex = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Texture?[]> _surfacePools = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Texture?[]> _surfaceDepthPools = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Buffer[]> _bufferPools = new(StringComparer.Ordinal);
     private readonly Dictionary<string, bool> _historyFlipped = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Texture> _namedTextures = new(StringComparer.Ordinal);
     private readonly HashSet<int> _dirtyCacheGroups = [];
 
     private readonly ulong[] _bdaAddresses;
@@ -52,8 +59,11 @@ internal sealed class SpinePools : IDisposable
     private readonly Dictionary<string, byte[]> _scalars = new(StringComparer.Ordinal);
 
     private Texture? _finalFrame;
+    private Texture? _backdropMipTexture;
+    private uint _backdropWidth, _backdropHeight;
     private int _finalFrameSamples = 1;
     private uint _entityCount;
+    private bool _worldCleared;
 
     public SpinePools(GraphicsDevice device, SpinePlan plan)
     {
@@ -61,7 +71,7 @@ internal sealed class SpinePools : IDisposable
         _plan = plan;
 
         _worldMeta = CreateStorageBuffer(WorldMetaBytes);
-        _frameArena = CreateStorageBuffer((uint)Math.Max(4096, plan.FrameArenaBytes));
+        _frameArena = CreateStorageBuffer((uint)(16 + Math.Max(4096, plan.FrameArenaBytes)));
 
         _componentBuffers = new Buffer[plan.Components.Count];
         for (int i = 0; i < plan.Components.Count; i++)
@@ -82,7 +92,10 @@ internal sealed class SpinePools : IDisposable
         {
             int slots = sp.History ? sp.Count * 2 : sp.Count;
             _surfacePools[sp.Name] = new Texture?[slots];
-            if (sp.History) _historyFlipped[sp.Name] = false;
+            if (sp.DepthStencil)
+                _surfaceDepthPools[sp.Name] = new Texture?[slots];
+            if (sp.History)
+                _historyFlipped[sp.Name] = false;
         }
 
         foreach (SpineBufferPool bp in plan.BufferPools)
@@ -98,12 +111,6 @@ internal sealed class SpinePools : IDisposable
         _bdaAddresses = new ulong[plan.BdaSlotCount];
         _bdaUniformBytes = new byte[ListReach.BlockBytes(plan.BdaSlotCount)];
         _arenaResetStaging = TransferBuffer.Create<uint>(device, TransferBufferUsage.Upload, 4);
-        Span<uint> zero = _arenaResetStaging.Map<uint>(cycle: false);
-        zero[0] = 0;
-        zero[1] = (uint)plan.FrameArenaBytes;
-        zero[2] = 0;
-        zero[3] = 0;
-        _arenaResetStaging.Unmap();
 
         foreach (SpineCacheGroup g in plan.CachedGroups)
             _dirtyCacheGroups.Add(g.GroupId);
@@ -112,25 +119,38 @@ internal sealed class SpinePools : IDisposable
     public IReadOnlyList<Buffer> OutboxBuffers => _outboxBuffers;
     public IReadOnlyDictionary<string, byte[]> Scalars => _scalars;
     public ReadOnlySpan<byte> BdaUniformBytes => _bdaUniformBytes;
+    public ulong WorldMetaAddress => DeviceLayer.Addresses ? DeviceLayer.Address(_worldMeta) : 0;
     public uint EntityCount => _entityCount;
     public Texture? FinalFrame => _finalFrame;
     public int FinalFrameSamples => _finalFrameSamples;
 
     public bool IsDirty(int cacheGroupId) => cacheGroupId < 0 || _dirtyCacheGroups.Contains(cacheGroupId);
     public void ClearDirty(int cacheGroupId) => _dirtyCacheGroups.Remove(cacheGroupId);
-    public void MarkAllCachedDirty()
-    {
-        foreach (SpineCacheGroup g in _plan.CachedGroups)
-            _dirtyCacheGroups.Add(g.GroupId);
-    }
 
     public void ResetFrameArena(CommandBuffer cmd)
     {
+        ulong dataBase = DeviceLayer.Addresses ? DeviceLayer.Address(_frameArena) + 16UL : 0UL;
+        Span<uint> header = _arenaResetStaging.Map<uint>(cycle: true);
+        header[0] = 0u;
+        header[1] = (uint)_plan.FrameArenaBytes;
+        header[2] = (uint)(dataBase & 0xFFFFFFFFUL);
+        header[3] = (uint)(dataBase >> 32);
+        _arenaResetStaging.Unmap();
+
         CopyPass copy = cmd.BeginCopyPass();
         copy.UploadToBuffer(
             new TransferBufferLocation { TransferBuffer = _arenaResetStaging.Handle, Offset = 0 },
             new BufferRegion { Buffer = _frameArena.Handle, Offset = 0, Size = 16 },
             cycle: false);
+        if (!_worldCleared)
+        {
+            _worldCleared = true;
+            // Zero WorldMeta header (aliveCount = 0) on first frame
+            copy.UploadToBuffer(
+                new TransferBufferLocation { TransferBuffer = _arenaResetStaging.Handle, Offset = 0 },
+                new BufferRegion { Buffer = _worldMeta.Handle, Offset = 0, Size = 4 },
+                cycle: false);
+        }
         cmd.EndCopyPass(copy);
     }
 
@@ -143,22 +163,138 @@ internal sealed class SpinePools : IDisposable
     public void UploadStaged(
         CommandBuffer cmd,
         IReadOnlyList<StagedInbox> inboxes,
-        IReadOnlyList<StagedScalar> scalars)
+        IReadOnlyList<StagedScalar> scalars,
+        IReadOnlyList<StagedTexture> textures)
     {
         foreach (StagedScalar s in scalars)
             _scalars[s.Name] = s.Bytes.ToArray();
 
-        if (inboxes.Count == 0)
+        UploadInboxes(cmd, inboxes);
+        UploadTextures(cmd, textures);
+    }
+
+    public void BindFinalFrame(Texture swapchainTarget, int samples)
+    {
+        _finalFrame = swapchainTarget;
+        _finalFrameSamples = samples == 4 ? 4 : 1;
+        EnsurePoolTextures(swapchainTarget.Width, swapchainTarget.Height);
+    }
+
+    public void RefreshBdaAddresses()
+    {
+        if (!DeviceLayer.Addresses)
             return;
 
+        _bdaAddresses[SpinePlan.WorldMetaSlot] = DeviceLayer.Address(_worldMeta);
+        _bdaAddresses[SpinePlan.FrameArenaSlot] = DeviceLayer.Address(_frameArena);
+        for (int i = 0; i < _plan.Components.Count; i++)
+            _bdaAddresses[_plan.Components[i].BdaSlot] = DeviceLayer.Address(_componentBuffers[i]);
+        for (int i = 0; i < _plan.Inboxes.Count; i++)
+            _bdaAddresses[_plan.Inboxes[i].BdaSlot] = DeviceLayer.Address(_inboxBuffers[i]);
+        for (int i = 0; i < _plan.Outboxes.Count; i++)
+            _bdaAddresses[_plan.Outboxes[i].BdaSlot] = DeviceLayer.Address(_outboxBuffers[i]);
+
+        Span<ulong> dst = MemoryMarshal.Cast<byte, ulong>(_bdaUniformBytes.AsSpan());
+        for (int i = 0; i < _bdaAddresses.Length && i < dst.Length; i++)
+            dst[i] = _bdaAddresses[i];
+    }
+
+    public IReadOnlyList<SurfacePassPlan> BuildActiveSurfacePasses()
+    {
+        if (_finalFrame is null)
+            return [];
+
+        bool hasBackdropReader = false;
+        foreach (FragmentShaderEntry frag in _plan.Shaders.Fragments)
+        {
+            if (frag.ReadsBackdrop) { hasBackdropReader = true; break; }
+        }
+
+        if (!hasBackdropReader)
+        {
+            return
+            [
+                new SurfacePassPlan(
+                    "FinalFrame", Epoch: 0, _finalFrame, DepthTarget: null,
+                    LoadOp.Clear, NeedsMsaaDepthCopy: false, TriggersBackdropSnapshot: false,
+                    BackdropMipTarget: null, BackdropBindlessIndex: 0u),
+            ];
+        }
+
+        EnsureBackdropMipTexture(_finalFrame.Width, _finalFrame.Height);
+        uint backdropIdx = _backdropMipTexture is not null ? DeviceLayer.BindlessSampled(_backdropMipTexture) : 0u;
+
+        // Wall #1 Pass Epoch split: Epoch 0 (Clear) -> Resolve + Mip Pyramid -> Epoch 1 (Load)
+        return
+        [
+            new SurfacePassPlan(
+                "FinalFrame", Epoch: 0, _finalFrame, DepthTarget: null,
+                LoadOp.Clear, NeedsMsaaDepthCopy: false, TriggersBackdropSnapshot: true,
+                BackdropMipTarget: _backdropMipTexture, BackdropBindlessIndex: 0u),
+            new SurfacePassPlan(
+                "FinalFrame", Epoch: 1, _finalFrame, DepthTarget: null,
+                LoadOp.Load, NeedsMsaaDepthCopy: false, TriggersBackdropSnapshot: false,
+                BackdropMipTarget: _backdropMipTexture, BackdropBindlessIndex: backdropIdx),
+        ];
+    }
+
+    private void EnsurePoolTextures(uint screenW, uint screenH)
+    {
+        foreach (SpineSurfacePool sp in _plan.SurfacePools)
+        {
+            Texture?[] arr = _surfacePools[sp.Name];
+            uint w = sp.ScreenSized ? Math.Max(1u, screenW) : (uint)Math.Max(1, sp.Width);
+            uint h = sp.ScreenSized ? Math.Max(1u, screenH) : (uint)Math.Max(1, sp.Height);
+            TextureFormat fmt = ParseFormat(sp.Format);
+            uint mips = (uint)Math.Max(1, sp.Mips);
+
+            for (int i = 0; i < arr.Length; i++)
+            {
+                if (arr[i] is { } existing && existing.Width == w && existing.Height == h)
+                    continue;
+                arr[i]?.Dispose();
+                arr[i] = Texture.Create2D(_device, $"spine:{sp.Name}[{i}]", w, h, fmt,
+                    TextureUsageFlags.ColorTarget | TextureUsageFlags.Sampler | TextureUsageFlags.ComputeStorageRead | TextureUsageFlags.ComputeStorageWrite,
+                    levelCount: mips);
+                _ = DeviceLayer.BindlessSampled(arr[i]!);
+                _ = DeviceLayer.BindlessStorage(arr[i]!);
+            }
+
+            if (sp.DepthStencil && _surfaceDepthPools.TryGetValue(sp.Name, out Texture?[]? depthArr))
+            {
+                for (int i = 0; i < depthArr.Length; i++)
+                {
+                    if (depthArr[i] is { } existing && existing.Width == w && existing.Height == h)
+                        continue;
+                    depthArr[i]?.Dispose();
+                    depthArr[i] = Texture.Create2D(_device, $"spine:{sp.Name}[{i}].depth", w, h, TextureFormat.D32FloatS8Uint,
+                        TextureUsageFlags.DepthStencilTarget | TextureUsageFlags.Sampler);
+                }
+            }
+        }
+    }
+
+    private void EnsureBackdropMipTexture(uint w, uint h)
+    {
+        if (_backdropMipTexture is not null && _backdropWidth == w && _backdropHeight == h)
+            return;
+        _backdropMipTexture?.Dispose();
+        _backdropWidth = Math.Max(1u, w);
+        _backdropHeight = Math.Max(1u, h);
+        uint mips = Math.Min(7u, (uint)Math.Floor(Math.Log2(Math.Max(_backdropWidth, _backdropHeight))) + 1u);
+        _backdropMipTexture = Texture.Create2D(_device, "spine:backdrop_mips", _backdropWidth, _backdropHeight,
+            TextureFormat.R16G16B16A16Float,
+            TextureUsageFlags.ColorTarget | TextureUsageFlags.Sampler | TextureUsageFlags.ComputeStorageRead | TextureUsageFlags.ComputeStorageWrite,
+            levelCount: mips);
+    }
+
+    private void UploadInboxes(CommandBuffer cmd, IReadOnlyList<StagedInbox> inboxes)
+    {
+        if (inboxes.Count == 0) return;
         uint totalBytes = 0;
         foreach (StagedInbox ib in inboxes)
-        {
-            if (_inboxIndex.ContainsKey(ib.Name))
-                totalBytes += (uint)ib.Bytes.Length;
-        }
-        if (totalBytes == 0)
-            return;
+            if (_inboxIndex.ContainsKey(ib.Name)) totalBytes += (uint)ib.Bytes.Length;
+        if (totalBytes == 0) return;
 
         using TransferBuffer staging = TransferBuffer.Create<byte>(_device, TransferBufferUsage.Upload, totalBytes);
         Span<byte> dst = staging.Map<byte>(cycle: true);
@@ -191,68 +327,41 @@ internal sealed class SpinePools : IDisposable
         cmd.EndCopyPass(copy);
     }
 
-    public void BindFinalFrame(Texture swapchainTarget, int samples)
+    private void UploadTextures(CommandBuffer cmd, IReadOnlyList<StagedTexture> textures)
     {
-        _finalFrame = swapchainTarget;
-        _finalFrameSamples = samples == 4 ? 4 : 1;
-    }
-
-    public void RefreshBdaAddresses()
-    {
-        if (!DeviceLayer.Addresses)
-            return;
-
-        _bdaAddresses[SpinePlan.WorldMetaSlot] = DeviceLayer.Address(_worldMeta);
-        _bdaAddresses[SpinePlan.FrameArenaSlot] = DeviceLayer.Address(_frameArena);
-        for (int i = 0; i < _plan.Components.Count; i++)
-            _bdaAddresses[_plan.Components[i].BdaSlot] = DeviceLayer.Address(_componentBuffers[i]);
-        for (int i = 0; i < _plan.Inboxes.Count; i++)
-            _bdaAddresses[_plan.Inboxes[i].BdaSlot] = DeviceLayer.Address(_inboxBuffers[i]);
-        for (int i = 0; i < _plan.Outboxes.Count; i++)
-            _bdaAddresses[_plan.Outboxes[i].BdaSlot] = DeviceLayer.Address(_outboxBuffers[i]);
-
-        // Pack into ListReach uint4 layout (2 ulong addresses per 16-byte uint4)
-        Span<ulong> dst = MemoryMarshal.Cast<byte, ulong>(_bdaUniformBytes.AsSpan());
-        for (int i = 0; i < _bdaAddresses.Length && i < dst.Length; i++)
-            dst[i] = _bdaAddresses[i];
-    }
-
-    public IReadOnlyList<SurfacePassPlan> BuildActiveSurfacePasses()
-    {
-        if (_finalFrame is null)
-            return [];
-
-        bool hasBackdropReader = false;
-        foreach (FragmentShaderEntry frag in _plan.Shaders.Fragments)
+        foreach (StagedTexture st in textures)
         {
-            if (frag.ReadsBackdrop)
+            if (st.Pixels.Length == 0) continue;
+            if (!_namedTextures.TryGetValue(st.Name, out Texture? tex) || tex.Width != (uint)st.Width || tex.Height != (uint)st.Height)
             {
-                hasBackdropReader = true;
-                break;
+                tex?.Dispose();
+                tex = Texture.Create2D(_device, $"spine:tex:{st.Name}", (uint)st.Width, (uint)st.Height,
+                    TextureFormat.R8G8B8A8Unorm, TextureUsageFlags.Sampler);
+                _namedTextures[st.Name] = tex;
+                _ = DeviceLayer.BindlessSampled(tex);
             }
-        }
 
-        if (!hasBackdropReader)
-        {
-            return
-            [
-                new SurfacePassPlan(
-                    "FinalFrame", Epoch: 0, _finalFrame, DepthTarget: null,
-                    LoadOp.Clear, NeedsMsaaDepthCopy: false, TriggersBackdropSnapshot: false, BackdropMipTarget: null),
-            ];
-        }
+            using TransferBuffer tb = TransferBuffer.Create<byte>(_device, TransferBufferUsage.Upload, (uint)st.Pixels.Length);
+            st.Pixels.Span.CopyTo(tb.Map<byte>(cycle: true));
+            tb.Unmap();
 
-        // Wall #1 Pass Epoch split: Epoch 0 (Clear) -> Backdrop Snapshot -> Epoch 1 (Load)
-        return
-        [
-            new SurfacePassPlan(
-                "FinalFrame", Epoch: 0, _finalFrame, DepthTarget: null,
-                LoadOp.Clear, NeedsMsaaDepthCopy: false, TriggersBackdropSnapshot: true, BackdropMipTarget: null),
-            new SurfacePassPlan(
-                "FinalFrame", Epoch: 1, _finalFrame, DepthTarget: null,
-                LoadOp.Load, NeedsMsaaDepthCopy: false, TriggersBackdropSnapshot: false, BackdropMipTarget: null),
-        ];
+            CopyPass copy = cmd.BeginCopyPass();
+            copy.UploadToTexture(
+                new TextureTransferInfo { TransferBuffer = tb.Handle, Offset = 0, PixelsPerRow = (uint)st.Width, RowsPerLayer = (uint)st.Height },
+                new TextureRegion { Texture = tex.Handle, Layer = (uint)st.Layer, W = (uint)st.Width, H = (uint)st.Height, D = 1 },
+                cycle: false);
+            cmd.EndCopyPass(copy);
+        }
     }
+
+    private static TextureFormat ParseFormat(string fmt) => fmt.Trim().ToLowerInvariant() switch
+    {
+        "rgba8" or "rgba8unorm" => TextureFormat.R8G8B8A8Unorm,
+        "rgba32f" => TextureFormat.R32G32B32A32Float,
+        "rg16f" => TextureFormat.R16G16Float,
+        "r32f" => TextureFormat.R32Float,
+        _ => TextureFormat.R16G16B16A16Float,
+    };
 
     private Buffer CreateStorageBuffer(uint bytes) =>
         Buffer.Create<byte>(_device, BufferUsageFlags.ComputeStorageRead | BufferUsageFlags.ComputeStorageWrite | BufferUsageFlags.GraphicsStorageRead, bytes);
@@ -260,6 +369,7 @@ internal sealed class SpinePools : IDisposable
     public void Dispose()
     {
         _arenaResetStaging.Dispose();
+        _backdropMipTexture?.Dispose();
         _worldMeta.Dispose();
         _frameArena.Dispose();
         foreach (Buffer b in _componentBuffers) b.Dispose();
@@ -269,5 +379,8 @@ internal sealed class SpinePools : IDisposable
             foreach (Buffer b in arr) b.Dispose();
         foreach (Texture?[] arr in _surfacePools.Values)
             foreach (Texture? t in arr) t?.Dispose();
+        foreach (Texture?[] arr in _surfaceDepthPools.Values)
+            foreach (Texture? t in arr) t?.Dispose();
+        foreach (Texture t in _namedTextures.Values) t.Dispose();
     }
 }

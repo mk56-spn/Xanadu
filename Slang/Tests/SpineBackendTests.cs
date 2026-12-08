@@ -126,4 +126,52 @@ public sealed class SpineBackendTests
                 Assert.That(frag.Shader.Spirv.Length, Is.GreaterThan(20), $"{rel}:{frag.Name}");
         }
     }
+
+    [Test]
+    public void LowersSpawnAddRemoveDespawnArenaAndMaterialRefToValidSpirv()
+    {
+        const string src = """
+            component Panel {
+                float4 tint;
+                float radius;
+            }
+
+            tag Active;
+
+            system setup_world once
+            {
+                let mat = spawn;
+                add Panel(tint: float4(0.2, 0.4, 0.8, 0.5), radius: 12.0) to mat;
+
+                let btn = spawn;
+                add Active to btn;
+                add Target(FinalFrame) to btn;
+                add MaterialRef(mat) to btn;
+
+                FrameSlice<float4> scratch = frameArena.alloc<float4>(16);
+                scratch[0] = float4(1.0, 2.0, 3.0, 4.0);
+
+                if (btn is none)
+                    return;
+
+                remove Active from btn;
+                despawn btn;
+            }
+
+            system panel_frag
+                each fragment px of entity e (in Panel p)
+                reads backdrop
+            {
+                float3 behind = backdrop.sampleLod(px.screenUv, 2.0).rgb;
+                float4 surf = sampleSurface(FinalFrame, px.uv);
+                merge float4(lerp(behind, p.tint.rgb, p.tint.a) + surf.rgb * 0.01, 1.0) into e.target with blend mix;
+            }
+            """;
+
+        SpinePlan plan = SpineBackend.Compile([("full_lower.xs", src)]);
+        Assert.That(plan.Doll1Steps, Has.Count.EqualTo(1));
+        Assert.That(plan.Doll1Steps[0].Shader.Spirv.Length, Is.GreaterThan(20));
+        Assert.That(plan.Shaders.Fragments, Has.Count.EqualTo(1));
+        Assert.That(plan.Shaders.Fragments[0].Shader.Spirv.Length, Is.GreaterThan(20));
+    }
 }

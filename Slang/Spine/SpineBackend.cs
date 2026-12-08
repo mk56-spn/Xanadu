@@ -37,8 +37,8 @@ public static class SpineBackend
         for (int i = 0; i < ir.Doll1Systems.Count; i++)
         {
             SpineDoll1System sys = ir.Doll1Systems[i];
-            CompiledShader patched = PatchSpirv(computeSpirv[i]);
-            (int[] used, GraphAccess[] access) = SpirvListAccess.Scan(patched.Spirv, uniformSet: 3, bufferCount: emitted.BdaSlotCount);
+            CompiledShader patched = PatchSpirv(computeSpirv[i], targetUniformSet: 2);
+            (int[] used, GraphAccess[] access) = SpirvListAccess.Scan(patched.Spirv, uniformSet: 2, bufferCount: emitted.BdaSlotCount);
 
             List<int> reads = [], writes = [];
             for (int k = 0; k < used.Length; k++)
@@ -67,7 +67,7 @@ public static class SpineBackend
             int maxV = int.TryParse(sys.Meshlet.Corners?.Trim(), out int v) ? v : 64;
             int maxT = int.TryParse(sys.Meshlet.Triangles?.Trim(), out int t) ? t : 96;
             string? comp = sys.Meshlet.Columns?.FirstOrDefault()?.Type;
-            geomEntries.Add(new GeometryShaderEntry(i, sys.Name, PatchSpirv(meshSpirv[i]), comp, sys.Meshlet.Emits, maxV, maxT));
+            geomEntries.Add(new GeometryShaderEntry(i, sys.Name, PatchSpirv(meshSpirv[i], targetUniformSet: 1), comp, sys.Meshlet.Emits, maxV, maxT));
         }
 
         List<FragmentShaderEntry> fragEntries = [];
@@ -76,7 +76,7 @@ public static class SpineBackend
             SpineFragmentSystem sys = ir.FragmentSystems[i];
             string? primaryComp = sys.Domain.Columns.FirstOrDefault()?.Type;
             fragEntries.Add(new FragmentShaderEntry(
-                i, sys.Name, PatchSpirv(fragSpirv[i]), primaryComp,
+                i, sys.Name, PatchSpirv(fragSpirv[i], targetUniformSet: 3), primaryComp,
                 sys.ReadsBackdrop, sys.Opaque, sys.OrderDepth, sys.Merges));
         }
 
@@ -118,9 +118,19 @@ public static class SpineBackend
             addSlangTicks: _ => { });
     }
 
-    private static CompiledShader PatchSpirv(CompiledShader shader)
+    private static CompiledShader PatchSpirv(CompiledShader shader, int targetUniformSet)
     {
-        byte[] aligned = SpirvAlignment.Pointers(shader.Spirv);
+        byte[] code = shader.Spirv;
+        if (targetUniformSet != 3)
+        {
+            var remap = new Dictionary<(int, int), (int, int)>
+            {
+                [(3, 0)] = (targetUniformSet, 0),
+                [(3, ListReach.Slot)] = (targetUniformSet, ListReach.Slot),
+            };
+            code = SpirvBindings.Remap(code, remap);
+        }
+        byte[] aligned = SpirvAlignment.Pointers(code);
         byte[] coherent = SpirvCoherence.Pointers(aligned);
         return ReferenceEquals(coherent, shader.Spirv) ? shader : SpirvBindings.With(shader, coherent);
     }

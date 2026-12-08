@@ -82,6 +82,7 @@ internal sealed class SpinePipelines : IDisposable
         {
             VertexShader = vertexOrMeshShader,
             FragmentShader = _fragmentShaders[fragment.Id],
+            VertexInputState = VertexInputState.Empty,
             PrimitiveType = PrimitiveType.TriangleList,
             RasterizerState = RasterizerState.CCW_CullNone,
             MultisampleState = new MultisampleState { SampleCount = samples },

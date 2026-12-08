@@ -1,0 +1,248 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using XSlang;
+using XsToken = XSlang.Token;
+
+namespace Xanadu.Slang.Spine;
+
+/// <summary>
+/// Token-based XSlang body lowerer for the 3-Doll Matryoshka Spine (zero regexes).
+/// Rewrites <c>spawn</c>, <c>despawn</c>, <c>add ... to ...</c>, <c>remove ... from ...</c>,
+/// <c>is none</c>, <c>frameArena.alloc&lt;T&gt;(n)</c>, <c>merge ... into ...</c>, and <c>raster m</c>
+/// into plain Slang against the Spine GPU ABI.
+/// </summary>
+internal static class SpineBodyLowerer
+{
+    public static string Lower(
+        string body,
+        IReadOnlyList<SpineComponentSlot> components,
+        IReadOnlyList<SpineTagBit> tags,
+        bool isFragment,
+        bool isMeshlet = false)
+    {
+        List<XsToken> tokens = Lexer.Read(body, "<spine-body>");
+        if (tokens.Count == 0)
+            return body;
+
+        var compNames = new HashSet<string>(components.Select(c => c.Name), StringComparer.Ordinal);
+        var tagNames = new HashSet<string>(tags.Select(t => t.Name), StringComparer.Ordinal);
+
+        var sb = new StringBuilder(body.Length + 128);
+        int pos = 0;
+        int mergeSlot = 0;
+
+        for (int k = 0; k < tokens.Count; k++)
+        {
+            XsToken tok = tokens[k];
+            bool afterDot = k > 0 && tokens[k - 1].Is(".");
+            if (afterDot || !tok.IsWord)
+                continue;
+
+            if (tok.Text == "spawn")
+            {
+                AppendGap(sb, body, ref pos, tok.Start);
+                sb.Append("_spineSpawn()");
+                pos = tok.End;
+            }
+            else if (tok.Text == "despawn")
+            {
+                int semi = FindStop(tokens, k + 1, ";");
+                if (semi < tokens.Count)
+                {
+                    AppendGap(sb, body, ref pos, tok.Start);
+                    string target = body[tokens[k + 1].Start..tokens[semi].Start].Trim();
+                    sb.Append($"_spineDespawn({target});");
+                    pos = tokens[semi].End;
+                    k = semi;
+                }
+            }
+            else if (tok.Text == "add" && TryFindTopLevel(tokens, k + 1, "to", ";", out int toIdx, out int semiIdx))
+            {
+                AppendGap(sb, body, ref pos, tok.Start);
+                string payload = body[tokens[k + 1].Start..tokens[toIdx].Start].Trim();
+                string entityExpr = body[tokens[toIdx + 1].Start..tokens[semiIdx].Start].Trim();
+                sb.Append(LowerAdd(payload, entityExpr, compNames, tagNames));
+                pos = tokens[semiIdx].End;
+                k = semiIdx;
+            }
+            else if (tok.Text == "remove" && TryFindTopLevel(tokens, k + 1, "from", ";", out int fromIdx, out int remSemi))
+            {
+                AppendGap(sb, body, ref pos, tok.Start);
+                string what = body[tokens[k + 1].Start..tokens[fromIdx].Start].Trim();
+                string entityExpr = body[tokens[fromIdx + 1].Start..tokens[remSemi].Start].Trim();
+                if (compNames.Contains(what))
+                    sb.Append($"_spineClearBit({entityExpr}, _spineCompBit_{what});");
+                else if (tagNames.Contains(what))
+                    sb.Append($"_spineClearBit({entityExpr}, _spineTagBit_{what});");
+                else
+                    sb.Append($"/* remove {what} */");
+                pos = tokens[remSemi].End;
+                k = remSemi;
+            }
+            else if (tok.Text == "is" && k + 1 < tokens.Count && tokens[k + 1].Is("none"))
+            {
+                AppendGap(sb, body, ref pos, tok.Start);
+                sb.Append(".id == 0xFFFFFFFFu");
+                pos = tokens[k + 1].End;
+                k++;
+            }
+            else if (tok.Text == "frameArena" && k + 2 < tokens.Count && tokens[k + 1].Is(".") && tokens[k + 2].Is("alloc"))
+            {
+                AppendGap(sb, body, ref pos, tok.Start);
+                sb.Append("_spineArenaAlloc");
+                pos = tokens[k + 2].End;
+                k += 2;
+            }
+            else if (isFragment && tok.Text == "merge")
+            {
+                int semi = FindStop(tokens, k + 1, ";");
+                if (semi < tokens.Count)
+                {
+                    AppendGap(sb, body, ref pos, tok.Start);
+                    string raw = body[tokens[k + 1].Start..tokens[semi].Start];
+                    int intoIdx = raw.IndexOf(" into ", StringComparison.Ordinal);
+                    string expr = intoIdx >= 0 ? raw[..intoIdx].Trim() : raw.Trim();
+                    sb.Append($"_out.target{mergeSlot++} = {expr};");
+                    pos = tokens[semi].End;
+                    k = semi;
+                }
+            }
+            else if (isMeshlet && tok.Text == "raster")
+            {
+                int semi = FindStop(tokens, k + 1, ";");
+                int endIdx = semi < tokens.Count ? semi : Math.Min(k + 1, tokens.Count - 1);
+                AppendGap(sb, body, ref pos, tok.Start);
+                sb.Append("/* raster emitted */");
+                pos = tokens[endIdx].End;
+                k = endIdx;
+            }
+        }
+
+        if (pos < body.Length)
+            sb.Append(body.AsSpan(pos));
+
+        return sb.ToString();
+    }
+
+    private static string LowerAdd(string payload, string entityExpr, HashSet<string> compNames, HashSet<string> tagNames)
+    {
+        int paren = payload.IndexOf('(');
+        string head = paren >= 0 ? payload[..paren].Trim() : payload.Trim();
+        string inner = paren >= 0 && payload.EndsWith(')') ? payload[(paren + 1)..^1].Trim() : "";
+
+        if (head == "Target")
+            return $"_spineWorld()->targets[({entityExpr}).id] = ({inner}).id;";
+        if (head == "Reads")
+            return $"_spineWorld()->reads[({entityExpr}).id] = ({inner}).id;";
+        if (head == "MaterialRef")
+            return $"_spineWorld()->materials[({entityExpr}).id] = ({inner}).id;";
+        if (tagNames.Contains(head))
+            return $"_spineSetBit({entityExpr}, _spineTagBit_{head});";
+        if (compNames.Contains(head))
+        {
+            string init = LowerStructInit(head, inner);
+            return $"{{ Entity _ae = {entityExpr}; _spineSetBit(_ae, _spineCompBit_{head}); {init} _spineComp_{head}()[_ae.id] = _av; }}";
+        }
+        return $"/* add {payload} to {entityExpr} */";
+    }
+
+    /// <summary>Supports both positional <c>Comp(a, b)</c> and named <c>Comp(field: val, ...)</c> initializers.</summary>
+    private static string LowerStructInit(string typeName, string args)
+    {
+        if (string.IsNullOrWhiteSpace(args))
+            return $"{typeName} _av = ({typeName})0;";
+
+        List<string> parts = SplitTopLevelCommas(args);
+        bool hasNamed = parts.Any(p => FindTopLevelColon(p) >= 0);
+        if (!hasNamed)
+            return $"{typeName} _av = {{ {args} }};";
+
+        var sb = new StringBuilder();
+        sb.Append($"{typeName} _av = ({typeName})0;");
+        foreach (string part in parts)
+        {
+            int colon = FindTopLevelColon(part);
+            if (colon > 0)
+            {
+                string field = part[..colon].Trim();
+                string val = part[(colon + 1)..].Trim();
+                sb.Append($" _av.{field} = {val};");
+            }
+        }
+        return sb.ToString();
+    }
+
+    private static List<string> SplitTopLevelCommas(string s)
+    {
+        List<string> result = [];
+        int depth = 0, start = 0;
+        for (int i = 0; i < s.Length; i++)
+        {
+            char c = s[i];
+            if (c is '(' or '[' or '{') depth++;
+            else if (c is ')' or ']' or '}') depth--;
+            else if (c == ',' && depth == 0)
+            {
+                result.Add(s[start..i].Trim());
+                start = i + 1;
+            }
+        }
+        if (start < s.Length)
+            result.Add(s[start..].Trim());
+        return result;
+    }
+
+    private static int FindTopLevelColon(string s)
+    {
+        int depth = 0;
+        for (int i = 0; i < s.Length; i++)
+        {
+            char c = s[i];
+            if (c is '(' or '[' or '{') depth++;
+            else if (c is ')' or ']' or '}') depth--;
+            else if (c == ':' && depth == 0 && (i + 1 >= s.Length || s[i + 1] != ':'))
+                return i;
+        }
+        return -1;
+    }
+
+    private static bool TryFindTopLevel(List<XsToken> tokens, int from, string keyword, string endWord, out int keyIdx, out int endIdx)
+    {
+        keyIdx = -1;
+        endIdx = -1;
+        int depth = 0;
+        for (int i = from; i < tokens.Count; i++)
+        {
+            XsToken t = tokens[i];
+            if (depth == 0)
+            {
+                if (keyIdx < 0 && t.Is(keyword)) keyIdx = i;
+                else if (t.Is(endWord)) { endIdx = i; return keyIdx >= 0; }
+            }
+            depth += t.Is("(") || t.Is("[") || t.Is("{") ? 1 : t.Is(")") || t.Is("]") || t.Is("}") ? -1 : 0;
+        }
+        return false;
+    }
+
+    private static int FindStop(List<XsToken> tokens, int from, string stop)
+    {
+        int depth = 0;
+        for (int i = from; i < tokens.Count; i++)
+        {
+            XsToken t = tokens[i];
+            if (depth == 0 && t.Is(stop))
+                return i;
+            depth += t.Is("(") || t.Is("[") || t.Is("{") ? 1 : t.Is(")") || t.Is("]") || t.Is("}") ? -1 : 0;
+        }
+        return tokens.Count;
+    }
+
+    private static void AppendGap(StringBuilder sb, string text, ref int pos, int until)
+    {
+        if (until > pos)
+            sb.Append(text.AsSpan(pos, until - pos));
+        pos = until;
+    }
+}
