@@ -509,4 +509,12 @@ public namespace scene
             return colour(hit.normal * 0.5 + 0.5, 1.0);
         return lit(parts, objects, hit, ray, camera, light, listed);
     }
+
+    /// The scene through `camera` at this pixel system's pixel, in `light`, when the depth is not needed.
+    public colour shot(List<Part> parts, List<Object> objects, Camera camera, Canvas canvas, Lighting light,
+        uint view = LIT)
+    {
+        float depth;
+        return shot(parts, objects, camera, canvas, light, depth, view);
+    }
 }

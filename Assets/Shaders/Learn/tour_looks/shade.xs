@@ -1,7 +1,7 @@
 // Library tour: the ready-made pieces in xanadu.looks, one per panel.
 import xanadu;
 
-float4 shade(ItemInput i)
+float4 shade()
 {
     Step panel = steps.split(16, 2);
     if (panel.gap)

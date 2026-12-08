@@ -1,0 +1,511 @@
+# The 3-Doll Matryoshka ECS Spine
+
+> Full architectural design & pseudocode specification for the Xanadu shader & rendering system (`XSlang/`, `Slang/`, `GpuBridge/`, `Rendering/`).
+> Status: **Draft 2 — Pseudocode Spec (all core decisions locked)**. No patchy transitions; free to break all previous conventions while reusing solid low-level pieces (`DeviceLayer`, `SlangNative`/`SlangCache`, `Spirv*` patchers, `XSlang` lexer/parser core).
+
+---
+
+## 1. The Core Axioms
+
+1. **Everything on the GPU is either an Entity or a System.**
+   - **Entities** are pure data: components, tags, pooled GPU handles, and links to other entities.
+   - **Systems** are pure code: functions over a domain of entities (compute, layout, sim, mesh gen, vertex deformation, fragment shading, image ops).
+   - **Fixed-function hardware circuits** are the only transitions between domains: `Launch`, `Raster`, and `Merge`.
+2. **One bridge between CPU and GPU: `CPU ECS ↔ GpuBridge ↔ GPU ECS`.**
+   - A dedicated, build-enforced C# project (`GpuBridge`) holds the *only* interface between Friflo (CPU ECS) and the Spine (GPU ECS): typed `Inbox<T>` and `Outbox<T>` channels.
+   - CPU projects (`Logic`, `Screens`, `UI`, `Tools`) reference only `GpuBridge` — never `MoonWorks.Graphics`, `GraphRunner`, or pipelines.
+   - `Rendering` references only `GpuBridge` and `SpinePlan` — never game/UI internals. No side channels, no `HostFills`/`CopyGraphSteps`/`CanvasStack` backdoors.
+
+### The 3-Doll Matryoshka
+
+```
+Doll 1: World Entities (persistent & 1-frame)
+  │  World Systems: Sim, 2D UI layout/input, 3D transforms/culling,
+  │                 Dynamic Mesh Gen, General Compute, Surface Pixel ops
+  ▼  [Launch]  (GPU-bucketed indirect / DGC / meshlet)
+Doll 2: Geometry Rows (ephemeral vertices / meshlets + parent Doll 1 Entity e)
+  │  Geometry Systems: deform (to 1f FrameSlice), skin, project, meshlet
+  ▼  [Raster]  (triangles → 2×2 pixel quads + Doll 2 info/Varyings + Doll 1 Entity e)
+Doll 3: Fragment Rows (ephemeral pixels + Doll 2 Geometry/Varyings + Doll 1 Entity e)
+  │  Fragment Systems: frosted_glass, holo_panel, neon_button, pbr_metal...
+  ▼  [Merge]   (blend / depth / stencil / MRT / SV_Depth / discard)
+Surface Entities (Offscreen 1-frame / Multi-frame / FinalFrame Epochs)
+```
+
+### Locked Decisions
+- **Single ECS World:** 2D (`Ui2D`) and 3D (`Spatial3D`) are tags/components in one world.
+- **Full Doll Ancestry:** Every Doll 3 fragment automatically knows **both** its Doll 2 origin (meshlet/primitive ID, `frontFacing`, interpolated `Varyings`) **and** its Doll 1 parent `Entity e` (for reading components, `MaterialRef`, and linked Surface/Buffer handles) — no manual ID smuggling in varyings.
+- **Disk Loading:** Follows the same `Storage → Serialisation → CPU ECS → GpuBridge` path — loaded meshes, textures, fonts, and level data upload into pinned multi-frame `Buffer`/`Surface` slots and arrive in GPU ECS as typed Inbox rows/handles.
+- **Surfaces & Buffers as Entities:** Pre-declared pooled slots (`1-frame` transient or `multi-frame` kept, plus optional `History` double-buffering and `Cached` dirty-bit elision). 1-frame data uses a single GPU **Bump Arena (`FrameSlice<T>`)**.
+- **Fragment Binding:** Typed per-shader component on the entity by default, plus optional `MaterialRef` link to a shared Material entity.
+- **Pass Ordering & Wall #1:** Automatic topological sort of Surfaces from `Target` / `Reads` links; mid-pass `FinalFrame` reads (`ReadsBackdrop` / `sampleScreen`) split `FinalFrame` into **Pass Epochs** (`@0 → Backdrop Mip Snapshot → @1` with `LoadOp.Load`).
+- **MSAA & Depth:** `samples` (`1` or `4`) is a property on a `Surface` entity (toggled by user MSAA setting on `FinalFrame`). At `1×`, depth is directly sampleable; at `4×`, a 1× depth-only pass runs *only* if an active system reads depth.
+- **GPU-Driven Dispatch:** `Opaque` draws bucket by `(TargetSet, ShaderId)`; `Ordered` / `Translucent` / `Stencil` draws sort by `(TargetSet, DrawOrder)` and switch pipelines in exact order via **DGC (`VK_EXT_device_generated_commands`)**.
+
+---
+
+## 2. Pseudocode — XSlang Authoring
+
+### 2.1 Decoupled Fragment Shaders (Doll 3)
+
+A fragment file knows **nothing** about UI layout, 3D cameras, or render passes. It declares its parameter component and shades pixels of any entity wearing it (directly or via `MaterialRef`).
+
+```slang
+// frosted_glass.xs
+component FrostedGlass {
+    float blurLod;
+    float4 tint;
+    float cornerRadius;
+}
+
+// `reads backdrop` tells the Spine this fragment triggers a Pass Epoch snapshot
+// of whatever was drawn to its target Surface behind it.
+system frosted_glass
+    each fragment px of entity e (in FrostedGlass g)
+    reads backdrop
+{
+    float mask = roundedRectSdf(px.local, px.rectSize, g.cornerRadius);
+    if (mask <= 0.0) discard;
+
+    float3 behind = backdrop.sampleLod(px.screenUv, g.blurLod).rgb;
+    float4 col = float4(lerp(behind, g.tint.rgb, g.tint.a), mask);
+    merge col into e.target with blend mix;
+}
+```
+
+```slang
+// holo_panel.xs — samples any linked Surface entity (e.g. a 3D UI panel texture)
+component HoloPanel {
+    Entity surface;     // link to a Surface entity (bindless handle)
+    float scanlineAmt;
+}
+
+system holo_panel
+    each fragment px of entity e (in HoloPanel h)
+{
+    float4 ui = sampleSurface(h.surface, px.uv);
+    float scan = 0.92 + 0.08 * sin(px.uv.y * 400.0 + time * 6.0);
+    merge float4(ui.rgb * scan, ui.a) into e.target with blend premultiplied;
+}
+```
+
+```slang
+// ghost_torus.xs — MRT example: one fragment merging into 2 Surfaces at once
+component GhostTorus {
+    Entity motionSurface;
+    float4 baseColour;
+}
+
+system ghost_torus
+    each fragment px of entity e (in GhostTorus t)
+{
+    float4 lit = shadePbr(px.worldPos, px.normal, t.baseColour);
+    float2 vel = computeMotion(e, px.worldPos);
+    merge lit into e.target;                 // color target 0
+    merge vel into t.motionSurface;          // color target 1 (MRT)
+}
+```
+
+### 2.2 Geometry & Dynamic Mesh Gen (Doll 2)
+
+Deformers write to a 1-frame `FrameSlice<Vertex>` (avoiding $V \times F$ pipeline explosion), OR meshlet systems stream straight into `Raster` with explicit **Varyings**:
+
+```slang
+// wave_deform.xs — Doll 2 compute deformer (composes with ANY fragment shader)
+component WaveDeform { float amp; float freq; }
+
+system wave_deform
+    each entity e (in MeshRef src, in WaveDeform w, out DynamicMesh dst)
+{
+    // Allocates variable-sized 1-frame vertex slice via 1 atomicAdd on the Bump Arena
+    FrameSlice<Vertex> verts = frameArena.alloc<Vertex>(src.vertexCount);
+    for (uint i = 0; i < src.vertexCount; i++) {
+        Vertex v = src.vertex(i);
+        v.pos.y += sin(v.pos.x * w.freq + time) * w.amp;
+        verts[i] = v;
+    }
+    dst = DynamicMesh(verts, src.indices);
+}
+```
+
+```slang
+// ribbon_meshlet.xs — Task + Meshlet Doll 2 feeding Raster directly with Varyings
+struct RibbonVarying {
+    float2 uv;
+    float3 worldPos;
+    float3 normal;
+}
+
+system ribbon_gen
+    each meshlet m (64 corners, 96 triangles) of entity e (in Ribbon r)
+    emits RibbonVarying
+{
+    // procedural geometry directly in mesh shader; hands RibbonVarying + e to Doll 3
+    m.setCorner(k, clipPos, RibbonVarying(uv, worldPos, normal));
+    raster m;
+}
+```
+
+### 2.3 A Whole 3D UI + 2D HUD Scene (Doll 1)
+
+Everything is an Entity or a System. No `[View]`, no `[Shared]`, no `graph()`:
+
+```slang
+// spatial_menu.xs
+inbox PointerInput pointer;        // CPU ECS -> GPU ECS
+inbox MenuState menuIn;            // CPU ECS -> GPU ECS
+outbox UiClick clicks;             // GPU ECS -> CPU ECS
+
+// Pooled resource declarations (pre-declared VRAM budgets)
+pool Surface panelSurfaces[8]  { format: rgba16f, size: (1024, 512), depthStencil: true, life: multi_frame };
+pool Surface backdropMips[2]   { format: rgba16f, size: screen, mips: 7, life: one_frame };
+pool Buffer  trailSlots[64]    { type: float4[64], life: multi_frame, history: true };
+
+// Built-in entity always available: `FinalFrame` (Surface entity, samples driven by MSAA setting)
+
+system setup_menu once
+{
+    // 1. Spawn a Surface entity for the 3D UI panel
+    let panelSurf = spawn;
+    add panelSurfaces.claim() to panelSurf;
+
+    // 2. Spawn a shared Material entity for 50 buttons
+    let btnMat = spawn;
+    add FrostedGlass(blurLod: 3.0, tint: float4(0.1, 0.2, 0.4, 0.35), cornerRadius: 12.0) to btnMat;
+
+    // 3. Spawn 2D UI buttons targeting `panelSurf`
+    for (uint i = 0; i < 6; i++) {
+        let btn = spawn;
+        add Ui2D(rect: ...) to btn;
+        add Target(panelSurf) to btn;
+        add MaterialRef(btnMat) to btn;
+    }
+
+    // 4. Spawn a 3D panel entity targeting `FinalFrame`, reading `panelSurf`
+    let panel3D = spawn;
+    add Spatial3D(transform: ...) to panel3D;
+    add QuadMesh() to panel3D;
+    add Target(FinalFrame) to panel3D;
+    add Reads(panelSurf) to panel3D;           // Spine automatically runs panelSurf BEFORE FinalFrame
+    add HoloPanel(surface: panelSurf, scanlineAmt: 0.4) to panel3D;
+}
+
+// Workgroup-cooperative Doll 1 compute still works natively:
+system ui_layout_fast
+    when rowCount <= 512
+    groups 1 of 512
+{
+    groupshared float4 scratch[512];
+    // ... layout + prefix scan + hit-test in groupshared, emits clicks to outbox ...
+}
+
+// Surface Pixel System (e.g. mip chain on a single multi-mip Surface entity):
+system build_backdrop_mips
+    repeat m < 6
+    each pixel px in backdropSurf.mip[m + 1]
+{
+    px.value = jimenezDownsample(backdropSurf.mip[m], px.at);
+}
+```
+
+### 2.4 Live Libraries & Custom Widgets (Same Language, Zero Boilerplate)
+
+A **Live Library** (`ui2d`, `ui3d`, or any user-made widget like `health_bar`) is written in the **exact same XSlang** — no separate `[Block]`/`[Schedule]` dialect. Importing a module (`use ui3d;`) automatically registers its Systems and default Fragment shaders on the Spine, and exposes its Components and `spawn` helpers.
+
+```slang
+// ── Consumer: spawning a 3D UI box in ~10 lines ───────────────────────────
+use ui3d;
+use health_bar;          // custom widget module from another file
+use holo_panel;          // custom fragment shader
+
+system setup once
+{
+    // Override only the fragment slots you care about; everything else uses ui3d defaults
+    let theme = ui3d.theme(panel: HoloPanel(scanlineAmt: 0.4));
+
+    // Shape, parent (defaults to world root / FinalFrame), and theme (defaults to ui3d.defaultTheme)
+    let box = ui3d.box(
+        shape:  RoundedBox(1.6, 0.9, 0.04),
+        at:     float3(0, 1.5, -2.0),
+        theme:  theme
+    );
+
+    let playBtn = ui3d.button(parent: box, label: "PLAY");             // uses theme's default button shader
+    let hp      = health_bar.spawn(parent: box, value: 0.85);          // custom widget, works inside 3D UI too
+    add GoldLeaf(shimmer: 1.2) to playBtn;                             // per-widget fragment override
+}
+```
+
+```slang
+// ── Authoring a reusable custom widget (`health_bar.xs`) ──────────────────
+module health_bar;
+use ui2d;
+
+public component HealthBar { float value; float4 fill; }
+
+// Default visual (Doll 3) — consumers can override per-entity or via theme
+system health_bar_look
+    each fragment px of entity e (in HealthBar bar)
+{
+    float filled = step(px.uv.x, bar.value);
+    merge lerp(float4(0.1, 0.1, 0.12, 0.9), bar.fill, filled) into e.target with blend mix;
+}
+
+// Convenient public entry point: creates the entity with defaults and returns its handle
+public Entity spawn(Entity parent = ui2d.root, float value = 1.0, float4 fill = float4(0.2, 0.9, 0.4, 1.0))
+{
+    let e = ui2d.widget(parent: parent, size: float2(220, 24));
+    add HealthBar(value: value, fill: fill) to e;
+    return e;
+}
+```
+
+- **Zero special widget API:** A custom widget is just a module with a `public component`, a default Doll-3 fragment system (and optional Doll-1 behavior system), and a `public Entity spawn(...)` helper with default arguments.
+- **Hot-reloadable ("live"):** Because modules compile through the same `XSlang` front end and `SpinePlan` dependency graph, editing `health_bar.xs` or `ui3d` recompiles only the affected entries in `SlangCache` and updates every consumer immediately.
+- **Theme fallback resolution:** When Doll 3 resolves a widget's fragment shader, precedence is: **explicit component on entity → entity's `MaterialRef` → parent/UI `Theme` slot → module default**.
+
+---
+
+## 3. Pseudocode — `GpuBridge` (Separate C# Project)
+
+The **only** contract between Friflo (CPU ECS) and the Spine (GPU ECS). Zero `MoonWorks` or `Slang` references.
+
+```csharp
+namespace Xanadu.GpuBridge;
+
+/// Typed channel descriptor: CPU ECS writes rows in, GPU ECS reads as an Inbox entity.
+public readonly record struct InboxId<T>(string Name) where T : unmanaged;
+
+/// Typed channel descriptor: GPU ECS emits rows, CPU ECS drains after fence completion.
+public readonly record struct OutboxId<T>(string Name) where T : unmanaged;
+
+/// The sole interface CPU-side systems (UI, Logic, Screens, Tools) can see.
+public interface IGpuBridge
+{
+    // CPU ECS -> GPU ECS (staged for the upcoming frame)
+    Span<T> WriteInbox<T>(InboxId<T> id, int count) where T : unmanaged;
+    void SetScalar<T>(string name, in T value) where T : unmanaged;
+    void SetTexture(string name, int layer, ReadOnlySpan<byte> pixels, int width, int height);
+
+    // GPU ECS -> CPU ECS (drained from the newest completed GPU fence)
+    ReadOnlySpan<T> ReadOutbox<T>(OutboxId<T> id) where T : unmanaged;
+
+    // Frame-level settings that live on built-in Spine entities (e.g. FinalFrame.samples)
+    int FinalFrameSamples { get; set; } // 1 or 4 (user MSAA toggle)
+}
+
+/// Internal side consumed ONLY by Rendering's SpineRunner.
+public interface IGpuBridgeBackend
+{
+    IReadOnlyList<StagedInbox> TakeStagedInboxes();
+    void PublishOutbox(string name, ReadOnlySpan<byte> bytes, int count);
+}
+```
+
+---
+
+## 4. Pseudocode — Compiler & `SpinePlan` IR (`XSlang/` → `Slang/`)
+
+No `StackLowering` regexes. No `XsAccess.Reordered` double-lowering. No `StackBuild.Schedule`. No duplicate single/batch wrappers.
+
+```csharp
+namespace XSlang.Compiler;
+
+// 1. FRONT END (XSlang — zero Xanadu references)
+//    Compile mode skips editor-only Bodies/Fade/Paint layers.
+CompileResult CompileFrontEnd(SourceFile[] files)
+{
+    var analysis = Analysis.Compile(files); // Lex -> Parse -> Resolve -> Lint ONLY
+    if (analysis.HasErrors) return CompileResult.Fail(analysis.Problems);
+    return CompileResult.Ok(SpineIrBuilder.Build(analysis));
+}
+
+// 2. SPINE IR -> SLANG -> SPIR-V -> SPINE PLAN (one pass, unified batch codegen)
+SpinePlan CompileSpine(SpineIr ir, SlangCache cache)
+{
+    // A. Emit unified Slang modules directly from typed IR (no regex Rewrite pass!):
+    //    - Shared ABI header (world BDA pointers, bindless texture table, frame arena ptr)
+    //    - Doll 1 compute entries (entity / workgroup / pixel / indirect)
+    //    - Doll 2 geometry entries (compute deformers + task/meshlet stages + Varying structs)
+    //    - Doll 3 fragment entries (one entry per fragment system, reading parent Entity e + Varying)
+    var entries = SlangCodegen.EmitAll(ir);
+
+    // B. Batch compile all entries through SlangNative + SlangCache (one codegen path, always batched)
+    CompiledEntry[] spirv = SlangBatch.CompileAll(entries, cache);
+
+    // C. SPIR-V reflection & patching (reuses existing SpirvBindings, SpirvListAccess, SpirvAlignment, SpirvCoherence):
+    //    - Extract true read/write sets per system directly from SPIR-V (no re-lowering!)
+    //    - Patch BDA alignment, coherence, and canonical bindless/global bindings
+    AccessTable access = SpirvAccess.Inspect(spirv);
+
+    // D. Order Doll 1 systems & build Surface dependency template (topological sort, once!)
+    //    - No re-parsing or re-lowering: ordering operates directly on SpineIr + AccessTable
+    Doll1Step[] orderedDoll1 = SpineOrder.Sort(ir.Doll1Systems, access);
+    ShaderRegistry shaders   = ShaderRegistry.Build(ir.GeometrySystems, ir.FragmentSystems, spirv);
+
+    // E. Emit pure serializable data plan (no references to source text or AST)
+    return new SpinePlan(
+        Inboxes:       ir.Inboxes,
+        Outboxes:      ir.Outboxes,
+        SurfacePools:  ir.SurfacePools,
+        BufferPools:   ir.BufferPools,
+        FrameArenaBytes: ir.FrameArenaBytes,
+        Doll1Steps:    orderedDoll1,
+        Shaders:       shaders,
+        CachedGroups:  CacheDeps.Build(orderedDoll1, access)
+    );
+}
+```
+
+---
+
+## 5. Pseudocode — Single `SpineRunner` (`Rendering/`)
+
+Replaces all 5 `GraphRunner` modes (`Prelude`, `MidFrame`, `DrawExits`, `RunHosted`, `RunHostedPixels`), `WorldFrame`, `CopyGraphSteps`, `MaterialViews`, and `ScreenMipStack` with **one** frame loop.
+
+```csharp
+namespace Xanadu.Rendering.Spine;
+
+public sealed class SpineRunner
+{
+    readonly GraphicsDevice _device;
+    readonly DeviceLayer    _layer;        // BDA, bindless set 4, DGC, pipeline disk cache
+    readonly SpinePlan      _plan;
+    readonly SpinePools     _pools;        // Surface pools, multi-frame buffer pools, 1f Bump Arena
+    readonly ReadbackRing   _outboxes;     // 4-frame async download ring
+    readonly IGpuBridgeBackend _bridge;
+
+    public void RunFrame(CommandBuffer cmd, Texture swapchainTarget, uint frameIndex, DebugStepCut? cut = null)
+    {
+        // ── 0. DRAIN COMPLETED OUTBOXES (CPU ECS gets last finished frame's GPU outputs) ──
+        _outboxes.DrainCompleted(_finishedFences.Newest, _bridge);
+
+        // ── 1. BEGIN FRAME: UPLOAD INBOXES, FLIP HISTORY, RESET 1-FRAME ARENA ──
+        _pools.ResetFrameArena(cmd);                 // 1-frame bump arena offset = 0
+        _pools.FlipHistorySlots();                   // O(1) swap of (current, previous) handles
+        _pools.UploadInboxes(cmd, _bridge.TakeStagedInboxes());
+        _pools.BindFinalFrame(swapchainTarget, samples: _bridge.FinalFrameSamples);
+
+        int stepId = 0;
+
+        // ── 2. DOLL 1: WORLD SYSTEMS (Sim, 2D UI, 3D, Dynamic Mesh Gen, Compute Deform) ──
+        foreach (Doll1Step step in _plan.Doll1Steps)
+        {
+            if (cut is { } c && stepId > c.StopAtStep) break;
+            if (!step.EvaluateWhen(_pools.Scalars)) continue;
+            if (step.WritesOnlyCached && !_pools.IsDirty(step.CachedGroup)) continue;
+
+            for (int r = 0; r < step.RepeatCount(_pools.Scalars); r++)
+            {
+                if (!step.EvaluateRoundWhen(r, _pools.Scalars)) continue;
+                DispatchComputeOrIndirect(cmd, step, r, _pools.GlobalBdaHeader);
+                _layer.MemoryBarrier(cmd);           // or fine-grained barrier from access edges
+            }
+
+            if (cut?.WatchStep == stepId) CopyWatchTarget(cmd, cut.WatchResource);
+            stepId++;
+        }
+
+        // ── 3. GPU-DRIVEN DRAW PREPARATION (Sort, Bucket, Emit DGC Streams) ──
+        //   - Opaque draws:  sorted by (TargetSet, ShaderId)  -> max batching
+        //   - Ordered/Trans/Stencil: sorted by (TargetSet, DrawOrder) -> exact order DGC
+        //   - Splits any Surface with `ReadsBackdrop` drawables into Pass Epochs (@0, @1, ...)
+        DispatchGpuDrawPrep(cmd, _pools.WorldEntities, _pools.DgcCommandBuffers);
+
+        // ── 4. TOPO-ORDERED SURFACE PASSES (Offscreen -> Epochs -> FinalFrame) ──
+        //   Surface pass order comes from active Target/Reads links (cached unless links changed).
+        foreach (SurfacePass pass in _pools.ActiveSurfacePasses)
+        {
+            if (cut is { } c && stepId > c.StopAtStep) break;
+
+            // Optional 1x depth pre-pass ONLY when FinalFrame is 4x MSAA AND a shader reads depth
+            if (pass.NeedsMsaaDepthCopy)
+                RunDepthOnlyPass1x(cmd, pass);
+
+            // Render pass: LoadOp.Clear on Epoch 0, LoadOp.Load on Epoch >= 1 (keeps pixels + depth)
+            using (var rp = cmd.BeginRenderPass(pass.ColorTargets, pass.DepthStencil, pass.LoadOp))
+            {
+                // Executes Launch -> Doll 2 (Vertex/Meshlet) -> Raster -> Doll 3 (Fragment) -> Merge
+                // in one GPU-driven DGC submission per bucket/ordered stream:
+                _layer.GenerateDraw(cmd, pass.OpaqueDgcBuffer, pass.PipelineSet);
+                _layer.GenerateDraw(cmd, pass.OrderedDgcBuffer, pass.PipelineSet);
+            }
+
+            // If next epoch of this Surface needs a backdrop snapshot, run resolve + mip pyramid now
+            if (pass.TriggersBackdropSnapshot)
+                RunBackdropMipPyramid(cmd, pass.SourceSurface, pass.BackdropMipSurface);
+
+            // Any Surface Pixel Systems (blur, post, copy) whose inputs just finished
+            foreach (PixelOp op in pass.PostPixelOps)
+                DispatchPixelOp(cmd, op);
+
+            if (cut?.WatchStep == stepId) CopyWatchTarget(cmd, cut.WatchResource);
+            stepId++;
+        }
+
+        // ── 5. ENQUEUE OUTBOX READBACKS INTO 4-FRAME RING ──
+        _outboxes.CopyOutboxes(cmd, _pools.OutboxBuffers, frameIndex);
+    }
+}
+```
+
+---
+
+## 6. Reuse vs Delete Checklist
+
+| Keep & Reuse | Delete / Replace |
+|---|---|
+| `DeviceLayer` (BDA, bindless set 4, DGC, disk cache) | `StackLowering` (10-pass regex chain) |
+| `SlangNative`, `SlangBatch`, `SlangCache`, `SlangModules` | `StackBuild.Schedule` (legacy `build()`/`graph()` text parser) |
+| `SpirvBindings`, `SpirvListAccess`, `SpirvAlignment`, `SpirvCoherence` | `XsAccess.Reordered` (full re-lowering loop) |
+| `XSlang` `Lexer`, `Parser`, `Analysis` ECS core | Duplicate single-vs-batched wrappers (`WrapPass`, `WrapDrawVertex`, `WrapPixels`, `MeshDrawWrap.Wrap`) |
+| `GraphReports` 4-frame readback ring concept | `GraphRunner`'s 5 divergent modes, `WorldFrame` string splicing, `CopyGraphSteps` runtime Slang codegen, `MaterialViews`, `HostFills`, `ScreenMipStack` |
+| `xanadu.*` plain math/noise/sdf/colour `.slang` library | Regex-injected `WatchNodes` / `XsFixtures` text surgery |
+
+---
+
+## 7. Implementation Handoff & Gotchas (For a Fresh Context)
+
+Everything below was verified against the live codebase (204 `.xs` stacks, `XSlang/`, `Slang/`, `Rendering/`) so you don't have to rediscover it.
+
+### 7.1 Hardware & SDL_GPU / Vulkan Realities
+1. **8-resource stage cap (`SlangShaders.MaxStageBuffers = 8`, `EffectCompute.MaxReadWrite = 8`):**
+   Never bind entity buffers or Surface textures as individual descriptor slots. Keep **BDA buffer device addresses** (via `ListReach` uniform slot 3 / global header) and **bindless texture set 4** (`Rendering/DeviceLayer.cs`).
+2. **`DeviceLayer` native protocol (`Rendering/DeviceLayer.cs` + `HostCore/Native`):**
+   `VK_LAYER_XANADU_device` (`libxanadu_device.so`) provides BDA addresses, bindless set 4, `VK_EXT_device_generated_commands` (`Generate`/`GenerateDraw`), memory barriers, and pipeline disk caching. Currently commands are smuggled via `CommandBuffer.InsertDebugLabel("xdv:...")` and `CacheNext`/`Naming` use thread-local state — preserve that contract unless updating the native layer alongside it.
+3. **DGC layout uniformity:**
+   Every graphics or compute pipeline invoked inside one `GenerateDraw` / `Generate` DGC `PipelineSet` must share an identical descriptor & uniform buffer layout (same `NumUniformBuffers`, same global BDA + bindless sets).
+4. **Triangle-only rasterizer:**
+   The entire repo uses `PrimitiveType.TriangleList` everywhere (`Rendering/CanvasEffect.cs`). There are no `LineList` or `TriangleStrip` pipelines; quads, grids, and curves are triangle-expanded in Doll 2 (`Lines` is only `CCW_Wireframe` for the IDE).
+5. **Hardware derivatives (`fwidth`/`ddx`/`ddy`) & `SV_IsFrontFace`:**
+   `Engine/canvas/draws.xs` (Loop–Blinn curves) and `Engine/rig/draw.xs` (mask clipping) require hardware barycentric interpolation and derivatives on Doll 2 → Doll 3 Varyings; derivatives must stay in uniform control flow before early branches/discards.
+
+### 7.2 Load-Bearing Features Confirmed Across All 204 `.xs` Stacks (Do Not Drop)
+- **MRT (`0..4` color Surfaces + optional `DepthStencil` Surface):** active in `Misc/ghost_trail/build.xs` (2 color targets) and `Engine/canvas/draws.xs` (`0` color targets for depth-only prepass).
+- **First-class shared Depth/Stencil Surface + `SV_Depth` + `discard`:** active in `Misc/ui_wall/materials.xs` (`wallDepth` written by `boxQuads`, then read-only depth-tested by 5 blended meshlet passes after compute `boxShade`), plus `StencilMode` (`Volume`, `Equal`, `NotEqual`, `Clear`).
+- **Workgroup-cooperative Doll 1 compute (`groupshared`, `GroupMemoryBarrierWithGroupSync`, `globallycoherent`):** active in `Engine/canvas/layout_fast.xs` (~32 KB `groupshared` single-workgroup UI layout), `Engine/rig/weigh.xs`, `cloth.xs`, `Library/xanadu/sort.slang`, `bvh.slang`.
+- **GPU-indirect dispatch & `when`/`repeat` control flow:** active in `Engine/canvas/layout.xs`, `expand.xs`, `Misc/ui_wall/layout.xs`, `materials.xs`, `Engine/particles/particles.xs`.
+- **Subresource Surface views (`mips`, `layers`), `History` swap, `Cached` dirty-bit pass elision:** active in `Engine/canvas/draws.xs` (`glyphPages` array), `Engine/screen_mips/screen_mips.xs` (6-mip blur pyramid), `Misc/ghost_trail/build.xs` (`[History]` + `[Cached]`), `Misc/ui_wall/tree.xs` (`[Cached]`).
+- **4-frame async GPU→CPU Outbox readback (`GraphReports`):** active in `Engine/timeline/pick.xs`, `Engine/rig/cloth.xs`, `Misc/ui_wall/walk.xs`, `Editor/probe_lanes`, `Editor/image_view`.
+- **IDE instrumentation:** `VALUE`/`COST`/`UB` maps (need cross-frame atomic min/max buffer + `cycleCount()`), `GraphCut` deterministic `stepId` stopping, and post-step watch copy into a watched Surface entity.
+
+### 7.3 Existing Bugs to Avoid Carrying Over
+- `XSlang/Analysis/Rules/Rule.cs:33` — `Declared(name)` calls `GetComponent<Parsed>()` on `ComponentIndex<Named, string>` without checking `HasComponent<Parsed>()` (crashes when a local/param shares a name with a checked declaration).
+- `XSlang/Analysis/Resolving.cs:197` — `>>=` missed by `ReadAccess` because `Lexer.Pairs` splits `>>` for nested generics.
+- `XSlang/Analysis/Reading.cs:64` & `Bodies.cs:337` — `Declares` links to the *first* matching token in span (can misbind to an attribute/type/system name instead of the declared identifier).
+- `Rendering/Passes/GraphCut.cs` + `GraphRunner.cs` — single reused `_nodes` list aliased across `PreludeRun`s; `ImageAliasing.FirstUse` indices break when `GraphCut` filters/reorders nodes.
+- `Rendering/CanvasEffect.cs` — `_exitPipelines` and `_depthPipelines` cache keys omit target/depth `TextureFormat`.
+- `Rendering/Passes/GraphRunner.cs` — `_reported` never removes forgotten materials; `CopyGraphSteps` caches are unbounded.
+
+### 7.4 Repo Build Rules to Respect (`agents.md`)
+- **400-line C# file cap** (`Directory.Build.targets`, `XAN0400`): never add to or raise `LineCap.txt`; split real types cleanly.
+- **`XSlang/` must never reference `Xanadu.*`** (`XAN0500`), and **`GpuBridge/` must never reference `MoonWorks` or `Slang`**.
+- **Disk I/O banned** outside `Storage` (`BannedSymbols.Io.txt`).
+- **No tests pinned to specific shader files** (`agents.md`): test compiler/IR/runtime on inline snippets, plus folder-wide compile sweeps.
+
+### 7.5 Suggested Build Order
+1. **Phase 1 — `GpuBridge` project:** create `GpuBridge.csproj` with typed `InboxId<T>`, `OutboxId<T>`, `IGpuBridge`, `IGpuBridgeBackend` and enforce its project reference boundaries in `Directory.Build.targets`.
+2. **Phase 2 — `XSlang` compiler mode + `SpineIr`:** split `Analysis.Compile` from editor `Fade`/`Paint`, fix the 3 `Analysis` bugs in §7.3, add `module`/`use`/Doll-2/Doll-3/pool syntax and lower directly to `SpineIr`.
+3. **Phase 3 — Unified Slang codegen & `SpinePlan`:** replace `StackLowering`, `StackBuild.Schedule`, `XsAccess.Reordered`, and duplicate single/batch wrappers with one batched Slang emitter + `SpirvAccess` + `SpinePlan`.
+4. **Phase 4 — `SpineRunner` & `SpinePools`:** implement the single frame loop (1-frame Bump Arena, Surface/Buffer pools with `mips`/`layers`/`History`/`Cached`, GPU draw bucketing + DGC, topo-ordered Surface passes + Pass Epochs, 4-frame Outbox ring) reusing `DeviceLayer` and `SlangNative`/`SlangCache`/`Spirv*`.
+5. **Phase 5 — Live Libs & Cutover:** write `ui2d`, `ui3d`, and core fragments in XSlang, wire CPU ECS exclusively through `GpuBridge`, and delete `GraphRunner`, `WorldFrame`, `CopyGraphSteps`, `MaterialViews`, `HostFills`, `ScreenMipStack`, and legacy `Slang/` lowerings.

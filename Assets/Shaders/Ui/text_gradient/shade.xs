@@ -3,8 +3,8 @@
 // colour still supplies the alpha, so fades keep working.
 import xanadu;
 
-[Default(1, 1, 1, 1)] uniform float4 color_from;
-[Default(1, 1, 1, 1)] uniform float4 color_to;
+[Default(1, 1, 1, 1)] uniform colour color_from;
+[Default(1, 1, 1, 1)] uniform colour color_to;
 uniform float2 point_from;
 [Default(1, 0)] uniform float2 point_to;
 

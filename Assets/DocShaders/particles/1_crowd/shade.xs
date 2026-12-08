@@ -21,12 +21,10 @@ system speck each i < COUNT
         v.colour = colours.hsv(0.55 + 0.15 * random(float2(i, 4)), 0.6, 1);
         return v;
     }
-    raster 4 corners of corner as strip
+    raster quad of corner
 
-    each fragment ItemInput f
+    each fragment f
     {
-        merge look(f) into frame;
+        merge colour(f.colour.rgb, Circle(4).filled(f.local, 1)) into frame;
     }
 }
-
-float4 look(ItemInput i) { return float4(i.colour.rgb, Circle(4).filled(i.local, 1)); }

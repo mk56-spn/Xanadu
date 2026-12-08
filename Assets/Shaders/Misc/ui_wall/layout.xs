@@ -99,36 +99,45 @@ system prepWall each r in rowPages groups of 256
         float2 words = captionSize(v, clockOf(v));
         rest = { -words * 0.5, words * 0.5 };
     }
-    float phase = frac(float(r) * 0.6180339) * 6.2831853;
-    float k = 1 + breathe * sin(time * breathRate * 6.2831853 + phase);
+    float phase = frac(float(r) * 0.6180339) * TAU;
+    float k = 1 + breathe * sin(time * breathRate * TAU + phase);
     boxes[r] = { rest.min * k, rest.max * k };
     prepRows(wallRows(), r, 1);
 }
 
 // ---- One group (way 0) -----------------------------------------------------------------------------------------------
 
-/// 512 threads: ui.layout's LargeWalkers.
-system layOutWall after prepWall when way == 0 each thread < 512 in groups of 512
+when way == 0
 {
-    layOutRows(wallRows(), thread, ParentLevels, 0xFFFFFFFF);
+    /// 512 threads: ui.layout's LargeWalkers.
+    system layOutWall after prepWall each thread < 512 in groups of 512
+    {
+        layOutRows(wallRows(), thread, ParentLevels, 0xFFFFFFFF);
+    }
 }
 
 // ---- The whole GPU, a dispatch a level (ways 1 and 2 fit so) --------------------------------------------------------
 // 64 x 256 threads: ui.layout's SpreadThreads.
 
-system fitWall after layOutWall repeat up < ParentLevels when way == 1 || way == 2 each thread < 64 * 256 in groups of 64
+when way == 1 || way == 2
 {
-    fitLevel(wallRows(), thread, ParentLevels - 1 - up, 0xFFFFFFFF);
+    system fitWall after layOutWall repeat up < ParentLevels each thread < 64 * 256 in groups of 64
+    {
+        fitLevel(wallRows(), thread, ParentLevels - 1 - up, 0xFFFFFFFF);
+    }
 }
 
-system topWall after fitWall when way == 1 each thread < 64 * 256 in groups of 64
+when way == 1
 {
-    placeTops(wallRows(), thread, ParentLevels);
-}
+    system topWall after fitWall each thread < 64 * 256 in groups of 64
+    {
+        placeTops(wallRows(), thread, ParentLevels);
+    }
 
-system arrangeWall after topWall repeat level < ParentLevels when way == 1 each thread < 64 * 256 in groups of 64
-{
-    arrangeLevel(wallRows(), thread, level);
+    system arrangeWall after topWall repeat level < ParentLevels each thread < 64 * 256 in groups of 64
+    {
+        arrangeLevel(wallRows(), thread, level);
+    }
 }
 
 // ---- Placed by pointer jumping (way 2) -------------------------------------------------------------------------------
@@ -137,50 +146,53 @@ system arrangeWall after topWall repeat level < ParentLevels when way == 1 each 
 /// Jumping rounds: chains of up to 2^9 = 512 rows, past the wall's 489 parent levels.
 const uint Rounds = 9;
 
-system linkWall after arrangeWall when way == 2 each thread < 64 * 256 in groups of 64
+when way == 2
 {
-    if (thread == 0)
-        clipsUnknown(wallJumps());
-    linkKids(wallRows(), wallJumps(), thread, ParentLevels);
-}
+    system linkWall after arrangeWall each thread < 64 * 256 in groups of 64
+    {
+        if (thread == 0)
+            clipsUnknown(wallJumps());
+        linkKids(wallRows(), wallJumps(), thread, ParentLevels);
+    }
 
-system sizeStartWall after linkWall when way == 2 each thread < 64 * 256 in groups of 64
-{
-    for (uint r = thread; r < census[0]; r += SpreadThreads)
-        sizeStart(wallRows(), wallJumps(), r);
-}
+    system sizeStartWall after linkWall each thread < 64 * 256 in groups of 64
+    {
+        for (uint r = thread; r < census[0]; r += SpreadThreads)
+            sizeStart(wallRows(), wallJumps(), r);
+    }
 
-system sizeJumpWall after sizeStartWall repeat round < Rounds when way == 2 each thread < 64 * 256 in groups of 64
-{
-    for (uint r = thread; r < census[0]; r += SpreadThreads)
-        sizeJump(wallJumps(), r, round & 1);
-}
+    system sizeJumpWall after sizeStartWall repeat round < Rounds each thread < 64 * 256 in groups of 64
+    {
+        for (uint r = thread; r < census[0]; r += SpreadThreads)
+            sizeJump(wallJumps(), r, round & 1);
+    }
 
-system arrangeAllWall after sizeJumpWall when way == 2 each thread < 64 * 256 in groups of 64
-{
-    arrangeAll(wallRows(), wallJumps(), thread, ParentLevels, Rounds & 1);
-}
+    system arrangeAllWall after sizeJumpWall each thread < 64 * 256 in groups of 64
+    {
+        arrangeAll(wallRows(), wallJumps(), thread, ParentLevels, Rounds & 1);
+    }
 
-system worldJumpWall after arrangeAllWall repeat hop < Rounds when way == 2 each thread < 64 * 256 in groups of 64
-{
-    for (uint r = thread; r < census[0]; r += SpreadThreads)
-        worldJump(wallRows(), wallJumps(), r, hop & 1, hop == 0, hop + 1 == Rounds);
-}
+    system worldJumpWall after arrangeAllWall repeat hop < Rounds each thread < 64 * 256 in groups of 64
+    {
+        for (uint r = thread; r < census[0]; r += SpreadThreads)
+            worldJump(wallRows(), wallJumps(), r, hop & 1, hop == 0, hop + 1 == Rounds);
+    }
 
-system cutJumpWall after worldJumpWall repeat cut < Rounds when way == 2 each thread < 64 * 256 in groups of 64
-{
-    if (!anyClips(wallJumps()))
-        return;
-    for (uint r = thread; r < census[0]; r += SpreadThreads)
-        cutJump(wallJumps(), r, cut & 1, cut == 0);
-}
+    system cutJumpWall after worldJumpWall repeat cut < Rounds each thread < 64 * 256 in groups of 64
+    {
+        if (!anyClips(wallJumps()))
+            return;
+        for (uint r = thread; r < census[0]; r += SpreadThreads)
+            cutJump(wallJumps(), r, cut & 1, cut == 0);
+    }
 
-system placeEndWall after cutJumpWall when way == 2 each thread < 64 * 256 in groups of 64
-{
-    if (!anyClips(wallJumps()))
-        return;
-    for (uint r = thread; r < census[0]; r += SpreadThreads)
-        placeEnd(wallRows(), wallJumps(), r, Rounds & 1, Rounds & 1);
+    system placeEndWall after cutJumpWall each thread < 64 * 256 in groups of 64
+    {
+        if (!anyClips(wallJumps()))
+            return;
+        for (uint r = thread; r < census[0]; r += SpreadThreads)
+            placeEnd(wallRows(), wallJumps(), r, Rounds & 1, Rounds & 1);
+    }
 }
 
 // ---- A warp a tower, 4 towers a workgroup (way 3) ------------------------------------------------------------------
@@ -188,35 +200,38 @@ system placeEndWall after cutJumpWall when way == 2 each thread < 64 * 256 in gr
 // count descending so deepest towers launch first with no cross-warp barriers), the root fitted, placed and arranged by
 // a 256-thread workgroup, then every tower arranged by its warp.
 
-system fitTowers after placeEndWall when way == 3 each thread in towerPages groups of 128
+when way == 3
 {
-    uint tower = thread / 32;
-    if (tower >= census[1])
-        return;
-    uint2 b = sortedBranches[tower];
-    fitBranchWarp(branchRows(), b.x, b.y);
-}
+    system fitTowers after placeEndWall each thread in towerPages groups of 128
+    {
+        uint tower = thread / 32;
+        if (tower >= census[1])
+            return;
+        uint2 b = sortedBranches[tower];
+        fitBranchWarp(branchRows(), b.x, b.y);
+    }
 
-system fitRoot after fitTowers when way == 3 each thread < 256 in groups of 256
-{
-    fitWideParent(wallRows(), levelStarts[0], thread);
-}
+    system fitRoot after fitTowers each thread < 256 in groups of 256
+    {
+        fitWideParent(wallRows(), levelStarts[0], thread);
+    }
 
-system placeRoot after fitRoot when way == 3 each thread < 64
-{
-    placeTops(wallRows(), thread, ParentLevels);
-}
+    system placeRoot after fitRoot each thread < 64
+    {
+        placeTops(wallRows(), thread, ParentLevels);
+    }
 
-system arrangeRoot after placeRoot when way == 3 each thread < 256 in groups of 256
-{
-    arrangeWideParent(wallRows(), levelStarts[0], thread);
-}
+    system arrangeRoot after placeRoot each thread < 256 in groups of 256
+    {
+        arrangeWideParent(wallRows(), levelStarts[0], thread);
+    }
 
-system arrangeTowers after arrangeRoot when way == 3 each thread in towerPages groups of 128
-{
-    uint tower = thread / 32;
-    if (tower >= census[1])
-        return;
-    uint2 b = sortedBranches[tower];
-    arrangeBranchWarp(branchRows(), b.x, b.y);
+    system arrangeTowers after arrangeRoot each thread in towerPages groups of 128
+    {
+        uint tower = thread / 32;
+        if (tower >= census[1])
+            return;
+        uint2 b = sortedBranches[tower];
+        arrangeBranchWarp(branchRows(), b.x, b.y);
+    }
 }

@@ -16,11 +16,13 @@ namespace Xanadu.Slang;
 /// (a type parameter of the pass's, <c>Pool&lt;T&gt;</c>) or the block holds nothing of the author's.</param>
 /// <param name="Pass">A schedule's <c>pass name</c>: one of the stack's own passes, run where the schedule names it.</param>
 public sealed record BuildParameter(string Name, string? BufferType, string Scalar = "uint", string? Block = null, string? Holds = null,
-    bool Pass = false)
+    bool Pass = false, string? ImageType = null)
 {
     public bool IsBuffer => BufferType is not null;
 
-    public bool IsNumber => BufferType is null && Block is null && !Pass;
+    public bool IsImage => ImageType is not null;
+
+    public bool IsNumber => BufferType is null && Block is null && !Pass && ImageType is null;
 }
 
 /// <summary>The <c>static const</c>s of a brick or library module, worked out on demand.</summary>
@@ -228,21 +230,13 @@ internal static partial class BuildPasses
         for (int k = 0; k < declared.Length; k++)
         {
             string text = Regex.Replace(declared[k], @"\s+", " ");
-            Match number = Regex.Match(text, @"^(?<scalar>uint|int|float) (?<name>\w+)$");
-            Match buffer = BufferParameter().Match(text);
-            Match block = Regex.Match(text, @"^(?<type>[A-Z]\w*) ?(?:< ?(?<holds>[\w:.]+) ?> )?(?<name>\w+)$");
             if (k == 0 && text.StartsWith("uint "))
                 continue;
-            if (k > 0 && buffer.Success)
-                read.Add(new BuildParameter(buffer.Groups["name"].Value, buffer.Groups["type"].Value));
-            else if (k > 0 && number.Success)
-                read.Add(new BuildParameter(number.Groups["name"].Value, null, number.Groups["scalar"].Value));
-            else if (k > 0 && block.Success)
-                read.Add(new BuildParameter(block.Groups["name"].Value, null, Block: block.Groups["type"].Value,
-                    Holds: block.Groups["holds"] is { Success: true } holds && !generics.Contains(holds.Value) ? holds.Value : null));
+            if (k > 0 && LibraryPassReader.ParseParameter(text, generics, allowPass: false) is { } parsed)
+                read.Add(parsed);
             else
                 throw new BuildProblem(parameters.Index,
-                    $"a library pass takes uint i (its thread), then numbers (uint, int, float), List<T>s and blocks its calls pass it: {name}(uint i, Pool<T> pool, Field wind, float strength).");
+                    $"a library pass takes uint i (its thread), then numbers (uint, int, float), List<T>s, Image<T>s and blocks its calls pass it: {name}(uint i, Pool<T> pool, Field wind, float strength).");
         }
 
         if (read.Count(parameter => parameter.IsNumber) > StackBuild.MaxArguments)

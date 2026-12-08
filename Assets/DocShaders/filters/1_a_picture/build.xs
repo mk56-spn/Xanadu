@@ -17,15 +17,6 @@ colour drawScene(float2 p)
     return c;
 }
 
-// The scene as a picture: anything with at(uv, lod) and a size is one, and then every
-// filter in xanadu.filter can read it. Ours has no blurrier copies, so it ignores lod.
-struct Drawn : IPicture
-{
-    float2 pixels;
-    float4 at(float2 uv, float lod) => filtered(scene, uv * pixels, pixels);
-    property float2 size { get { return pixels; } }
-};
-
 system draw each pixel px in scene
 {
     px.value = drawScene(px.centred);
@@ -33,12 +24,11 @@ system draw each pixel px in scene
 
 system look each pixel px in shown
 {
-    Drawn picture;
-    picture.pixels = px.size;
-    float2 uv = (float2(px.at) + 0.5) / px.size;
+    // Wrap the scene image as a picture so every filter in xanadu.filter can read it.
+    let picture = pictures.of(sampled(scene), px.size);
 
     // Read the picture back where this pixel is, and show it. Nothing changes yet.
-    px.value = picture.sampled(uv);
+    px.value = picture.sampled(px.uv);
 }
 
 present(shown);

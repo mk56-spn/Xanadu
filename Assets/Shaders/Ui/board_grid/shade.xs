@@ -3,8 +3,8 @@
 import xanadu;
 
 /// The backing's colour, and the dots' (their alpha is how strongly they show over it).
-uniform float4 backing;
-uniform float4 dot;
+uniform colour backing;
+uniform colour dot;
 /// The board's box, in the pixels the rect is drawn in.
 [Default(1, 1)] uniform float2 area;
 /// The board point at the box's top-left corner, and pixels per board unit.

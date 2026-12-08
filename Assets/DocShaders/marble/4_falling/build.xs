@@ -117,33 +117,29 @@ system move once
     }
 }
 
-// Everything is written down around the marble, so the camera, which looks at the middle, follows it.
 system record once
 {
     Scene s = Scene(parts, PARTS, objects, OBJECTS);
-    float3 eye = marble.at;
     for (int k = 0; k < PADS; k++)
     {
         float deep = 40 - PAD_AT[k].y;
         float3 middle = float3(PAD_AT[k].x, PAD_AT[k].y + deep * 0.5, PAD_AT[k].z);
-        s.add(Block(float3(PAD_SIZE[k].x, deep, PAD_SIZE[k].y), 6).moved(middle - eye), Material(colours.slateGray, 10));
+        s.add(Block(float3(PAD_SIZE[k].x, deep, PAD_SIZE[k].y), 6).moved(middle), Material(colours.slateGray, 10));
     }
 
     // The marble, with a white spot on each end of its three axes, so you can see it turn.
-    s.add(Orb(RADIUS).moved(marble.at - eye), Material(colours.dodgerBlue, 90));
+    s.add(Orb(RADIUS).moved(marble.at), Material(colours.dodgerBlue, 90));
     float3 axes[3] = { marble.across, marble.down, marble.ahead };
     for (int a = 0; a < 3; a++)
         for (int side = -1; side <= 1; side += 2)
-            s.melt(Orb(RADIUS * 0.3).moved(marble.at - eye + axes[a] * side * RADIUS * 0.78), Material(colours.white, 90), 2);
+            s.melt(Orb(RADIUS * 0.3).moved(marble.at + axes[a] * side * RADIUS * 0.78), Material(colours.white, 90), 2);
     s.finish();
 }
 
 system look each pixel px in shown
 {
-    Lighting light = Lighting();
-    light.background = colours.midnightBlue;
-    float depth = 0;
-    px.value = scene.shot(parts, objects, Camera(800, 1000).orbited(0, 0.45), px.canvas, light, depth);
+    Camera camera = Camera(800, 1000).orbited(0, 0.45).lookingAt(marble.at);
+    px.value = scene.shot(parts, objects, camera, px.canvas, Lighting(colours.midnightBlue));
 }
 
 present(shown);

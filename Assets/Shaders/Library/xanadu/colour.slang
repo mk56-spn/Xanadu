@@ -264,6 +264,9 @@ public extension float4
 
 public namespace colours
 {
+    /// A shade of grey at brightness `v`, opaque unless `a` is given: `colours.grey(0.5)`.
+    public colour grey(float v, float a = 1.0) => colour(float3(v), a);
+
     /// Hue, saturation and value (each 0..1) to an opaque colour.
     public colour hsv(float hue, float saturation, float value)
     {

@@ -4,7 +4,7 @@ import xanadu;
 [Default(0.6)] uniform float flash_amount;
 [Default(8)] uniform float flash_speed;
 [Default(0.2)] uniform float flash_rim;
-[Colour] [Default(1, 0.95, 0.8, 1)] uniform float4 flash_colour;
+[Default(1, 0.95, 0.8, 1)] uniform colour flash_colour;
 
 float4 shade(ItemInput i)
 {

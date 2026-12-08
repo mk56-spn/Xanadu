@@ -86,32 +86,30 @@ system shown after backdrop launch row at in tiles each meshlet m (126 corners, 
     m = motif.placed(m, at, warp(), framing());
     raster m
 
-    each fragment ItemInput f
+    each fragment i
     {
-        merge look(f) into hi;
+        merge look(i) into hi;
     }
 }
 
 system backdrop once
 {
-    ItemVertex corner(uint k) { return item.corner(k); }
-    raster 4 corners of corner as strip
+    raster item
 
-    each fragment ItemInput f
+    each fragment i
     {
-        merge ground(f) into hi;
+        merge ground(i) into hi;
     }
 }
 
 /// The supersampled target resolved into the frame.
 system presentHi once
 {
-    ItemVertex corner(uint k) { return item.corner(k); }
-    raster 4 corners of corner as strip
+    raster item
 
-    each fragment ItemInput f
+    each fragment i
     {
-        merge resolve(f) into frame;
+        merge resolve(i) into frame;
     }
 }
 

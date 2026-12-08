@@ -3,7 +3,7 @@
 // warp and polar coordinates.
 import xanadu;
 
-float4 shade(ItemInput i, Canvas canvas)
+float4 shade()
 {
     Step panel = steps.split(12, 2);
     if (panel.gap)
@@ -34,7 +34,7 @@ float4 shade(ItemInput i, Canvas canvas)
         case 9: { float2 w = complex.log(p / 20); w.x -= time * 0.5; c.paint(Checker(0.5).filled(w * float2(1, 6 / TAU) * 2, 0.02), colours.white); break; }
         case 10: { float2 q = mul(rotationMatrix(0.3), p); float2 pol = polar(q); c = colours.hsv(wrap(pol.y / TAU, 0, 1), 0.7, linearstep(0, 80, pol.x)); c.paint(Circle(4).filled(fromPolar(pol) - q), colours.white); break; }
         case 11: { float v = damped(0, 1, 2, 0.5) + unlerp(0, 10, 5) + snapped(13, 5) + shaping.bias(0.5, 0.3) + shaping.pcurve(0.3, 2, 1) + shaping.expStep(0.5, 3) + shaping.almostIdentity(0.1, 0.2, 0.05) + shaping.sinc(0.5, 2) + complex.mul(p, p).x + complex.div(p, p).x + complex.inverse(p).x + complex.conjugate(p).x + complex.exp(p).x + complex.pow(p, 2.5).x;
-                  c = colour(float3(frac(v * 0.001))); break; }
+                  c = colours.grey(frac(v * 0.001)); break; }
     }
     return c;
 }

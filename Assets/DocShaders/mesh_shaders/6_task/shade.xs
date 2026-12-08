@@ -21,13 +21,13 @@ system star launch grid(8, 6) cell c count starsIn(c) each meshlet m (mesh.Star<
     }
 
     float reach = (m.nth == 0 ? 0.3 : 0.16) * c.shorter;
-    m = m.shaped(mesh.Star<6>(reach, 0.45)
+    m.shape(mesh.Star<6>(reach, 0.45)
         .rotated(time)
         .moved(middle)
         .coloured(colours.hue(float(c.index) / 48.0 + 0.1 * float(m.nth))));
     raster m
 
-    each fragment ItemInput f
+    each fragment f
     {
         merge f.colour into frame;
     }

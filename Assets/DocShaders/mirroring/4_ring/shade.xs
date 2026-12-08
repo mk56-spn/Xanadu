@@ -3,7 +3,7 @@ import xanadu;
 const float COUNT = 9;      // copies round the ring
 const float RADIUS = 90;    // how far out they sit, pixels
 
-float4 shade(ItemInput i)
+colour shade()
 {
     colour c = colours.midnightBlue;
 

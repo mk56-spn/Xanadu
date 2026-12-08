@@ -9,9 +9,13 @@ internal sealed class AccessNamesADeclaration : SystemRule
 {
     protected override void Check(SystemItem system, Entity item)
     {
-        if (system.Reads.Concat(system.Writes).FirstOrDefault(name => Declared(name) is null) is { } missing)
+        if (system.Reads.Concat(system.Writes).FirstOrDefault(name => !Valid(name)) is { } missing)
             Problem(item, system.Line, $"{system.Name} says in or out {missing}, which isn't a list, image, resource, block or query of the stack");
     }
+
+    private bool Valid(string name) => name.IndexOf('.') is var dot and > 0
+        ? Declared(name[..dot]) is BlockItem
+        : Declared(name) is not null;
 }
 
 /// <summary>Rule: an inbox is the host's to write, so a system only reads it.</summary>

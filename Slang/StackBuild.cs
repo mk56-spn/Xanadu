@@ -111,6 +111,9 @@ public sealed record BuildPass(string Name, int Threads, BuildExpression? Over, 
     /// <summary>For a library's pass, the brick buffer (its place in <see cref="StackBuild.Buffers"/>) each buffer parameter gets, in order.</summary>
     public int[] Bound { get; init; } = [];
 
+    /// <summary>For a library's pass, the stack image (its place in <see cref="StackBuild.Images"/>) each image parameter gets, in order.</summary>
+    public int[] BoundImages { get; init; } = [];
+
     /// <summary>
     /// A pixel pass (<c>[Pixels(w, h)]</c>): compute over the item's pixels on the target in tiles of w × h, called as
     /// <c>trace</c> is, with <c>ItemInput</c> and <c>Canvas</c>; null for a pass over elements or groups.
@@ -192,7 +195,7 @@ public sealed partial class StackBuild
     /// <summary>The name of image <paramref name="k"/>'s sampler in a pixel pass's code.</summary>
     private string SamplerOf(int k) => $"xanaduSampled_{Images[k].Name}";
 
-    [GeneratedRegex(@"\bsampled\s*\(\s*(?<name>\w+)\s*(?<end>[,)])")]
+    [GeneratedRegex(@"\bsampled\s*\(\s*(?<name>\w+(?:\.\w+)?)\s*(?<end>[,)])")]
     private static partial Regex SampledCall();
 
     /// <summary>
@@ -267,7 +270,7 @@ public sealed partial class StackBuild
             }
         }
 
-        List<BuildStep> steps = BuildBlockCall.Resolved(given.Steps, bundles, _passes, buffers, Inline);
+        List<BuildStep> steps = BuildBlockCall.Resolved(given.Steps, bundles, _passes, buffers, images, Inline);
         (List<BuildImage> physical, List<BuildStep> renamed, _passes, List<ImagePack> packs) =
             ImagePacking.Apply(code, [.. Images], _passes, steps);
         Images = physical;
@@ -310,20 +313,41 @@ public sealed partial class StackBuild
             ? (k == 0 ? ListReach.Block(Buffers.Count + Images.Count, uniforms) : "") + ListReach.Declared(Buffers[k].Type, Buffers[k].Name, k)
               + (includeLayouts ? $" namespace xanaduLayout {{ [[vk::binding({binding(k)}, {set})]] RWStructuredBuffer<{Buffers[k].Type}, ScalarDataLayout> {Buffers[k].Name}; }}" : "")
             : $"[[vk::binding({binding(k)}, {set})]] RWStructuredBuffer<{Buffers[k].Type}, ScalarDataLayout> {Buffers[k].Name};";
-        for (int k = 0; k < Buffers.Count; k++)
-            if (Buffers[k].Bundle is null)
-                spans.Add((Buffers[k].Start, Buffers[k].End, Declared(k)));
-        foreach (BuildBundle bundle in Bundles)
-            spans.Add((bundle.Start, bundle.End, bundle.Rewritten(Buffers, Declared)));
-
-        for (int k = 0; k < Images.Count; k++)
+        string DeclareImage(int k)
         {
             BuildImage declared = Images[k];
             int at = image?.Invoke(k) ?? UnplacedImage + k;
             string bound = $"[[vk::binding({at}, {imageSet ?? set})]]";
+            string rwType = declared.Kind == ImageKind.Texture3D ? "RWTexture3D" : declared.Kind == ImageKind.Texture2DArray ? "RWTexture2DArray" : "RWTexture2D";
+            string samplerType = declared.Kind == ImageKind.Texture3D ? "Sampler3D" : declared.Kind == ImageKind.Texture2DArray ? "Sampler2DArray" : "Sampler2D";
+            string companion = sampled is not null && Sampleable(k)
+                ? $" [[vk::binding({sampled(k)}, {samplerSet})]] {samplerType}<float4> {SamplerOf(k)};"
+                : "";
+            string standIn = k > 0 ? ""
+                : $" [[vk::binding({NoSampler}, {samplerSet})]] Sampler2D<float4> xanaduNoSampler; Sampled sampled(Image<float4> image) {{ return xanaduHandle(xanaduNoSampler); }} Sampled sampled(Image<float2> image) {{ return xanaduHandle(xanaduNoSampler); }} Sampled sampled(Image<float> image) {{ return xanaduHandle(xanaduNoSampler); }}";
+            string reachBlock = k == 0 && Buffers.Count == 0 && reach is { } reachSet ? ListReach.Block(Images.Count, reachSet) : "";
+            string imageFormat = declared.Depth ? "r32f" : declared.Format;
+            return $"{reachBlock}{bound} [[vk::image_format(\"{imageFormat}\")]] {rwType}<{declared.Type}> {declared.Name};{companion}{standIn}";
+        }
+
+        for (int k = 0; k < Buffers.Count; k++)
+            if (Buffers[k].Bundle is null)
+                spans.Add((Buffers[k].Start, Buffers[k].End, Declared(k)));
+        foreach (BuildBundle bundle in Bundles)
+        {
+            string owned = string.Join(" ", Enumerable.Range(0, Images.Count).Where(k => Images[k].Bundle == bundle.Name).Select(DeclareImage));
+            spans.Add((bundle.Start, bundle.End, bundle.Rewritten(Buffers, Declared, owned)));
+        }
+
+        for (int k = 0; k < Images.Count; k++)
+        {
+            BuildImage declared = Images[k];
+            if (declared.Bundle is not null)
+                continue;
             if (Packs.FirstOrDefault(pack => pack.Texture == k) is { } pack)
             {
-                // The texture at its first member's place, and each member as a struct picking its channels out.
+                int at = image?.Invoke(k) ?? UnplacedImage + k;
+                string bound = $"[[vk::binding({at}, {imageSet ?? set})]]";
                 int first = pack.Members.Min(member => member.Image.Start);
                 foreach (PackedImage member in pack.Members)
                     spans.Add((member.Image.Start, member.Image.End,
@@ -331,18 +355,7 @@ public sealed partial class StackBuild
                 continue;
             }
 
-            string rwType = declared.Kind == ImageKind.Texture3D ? "RWTexture3D" : declared.Kind == ImageKind.Texture2DArray ? "RWTexture2DArray" : "RWTexture2D";
-            string samplerType = declared.Kind == ImageKind.Texture3D ? "Sampler3D" : declared.Kind == ImageKind.Texture2DArray ? "Sampler2DArray" : "Sampler2D";
-            string companion = sampled is not null && Sampleable(k)
-                ? $" [[vk::binding({sampled(k)}, {samplerSet})]] {samplerType}<float4> {SamplerOf(k)};"
-                : "";
-            // The first image brings sampled(image)'s stand-in: a handle on no sampler, refused wherever it is reached.
-            string standIn = k > 0 ? ""
-                : $" [[vk::binding({NoSampler}, {samplerSet})]] Sampler2D<float4> xanaduNoSampler; Sampled sampled(Image<float4> image) {{ return xanaduHandle(xanaduNoSampler); }} Sampled sampled(Image<float2> image) {{ return xanaduHandle(xanaduNoSampler); }} Sampled sampled(Image<float> image) {{ return xanaduHandle(xanaduNoSampler); }}";
-            string reachBlock = k == 0 && Buffers.Count == 0 && reach is { } reachSet ? ListReach.Block(Images.Count, reachSet) : "";
-            string imageFormat = declared.Depth ? "r32f" : declared.Format;
-            spans.Add((declared.Start, declared.End,
-                $"{reachBlock}{bound} [[vk::image_format(\"{imageFormat}\")]] {rwType}<{declared.Type}> {declared.Name};{companion}{standIn}"));
+            spans.Add((declared.Start, declared.End, DeclareImage(k)));
         }
 
         foreach (BuildPass pass in _passes.Where(pass => pass.Library is null))
@@ -353,19 +366,31 @@ public sealed partial class StackBuild
             foreach (Match use in Regex.Matches(blank, $@"(?<![\w.:]){stored.Name}\b(?!\s*::)"))
                 if (!spans.Exists(span => use.Index < span.End && span.Start < use.Index + use.Length))
                     spans.Add((use.Index, use.Index + use.Length, $"{stored.Name}[0]"));
-        foreach (BuildImage declared in Images)
-            foreach (Match use in Regex.Matches(blank, $@"(?<![\w.:]){declared.Name}\.size\b"))
-                if (!spans.Exists(span => use.Index < span.End && span.Start < use.Index + use.Length))
-                    spans.Add((use.Index, use.Index + use.Length, declared.SizeExpression()));
         if (sampled is not null)
             foreach (Match call in SampledCall().Matches(source))
-                if (Images.ToList().FindIndex(declared => declared.Name == call.Groups["name"].Value) is var k and >= 0 && Sampleable(k)
+                if (FindImage(call.Groups["name"].Value) is var k and >= 0 && Sampleable(k)
                     && !spans.Exists(span => call.Index < span.End && span.Start < call.Index + call.Length))
                     spans.Add((call.Index, call.Index + call.Length, call.Groups["end"].Value == ","
                         ? $"xanaduSampled({SamplerOf(k)},"
                         : $"xanaduHandle({SamplerOf(k)})"));
+        BlockImages.RewriteReferences(blank, Bundles, Images, spans);
+        foreach (BuildImage declared in Images)
+            foreach (Match use in Regex.Matches(blank, $@"(?<![\w.:]){declared.Name}\.size\b"))
+                if (!spans.Exists(span => use.Index < span.End && span.Start < use.Index + use.Length))
+                    spans.Add((use.Index, use.Index + use.Length, declared.SizeExpression()));
         if (reach is not null)
             ListReach.AddImageHandles(blank, Images, Buffers.Count, spans);
         return BuildText.Replaced(source, spans);
+    }
+
+    /// <summary>Finds an image by plain name or <c>block.part</c>; -1 when none matches.</summary>
+    private int FindImage(string name)
+    {
+        if (name.IndexOf('.') is var dot and > 0)
+            return Bundles.FirstOrDefault(b => b.Name == name[..dot])?.Images.GetValueOrDefault(name[(dot + 1)..], -1) ?? -1;
+        for (int k = 0; k < Images.Count; k++)
+            if (Images[k].Name == name)
+                return k;
+        return -1;
     }
 }

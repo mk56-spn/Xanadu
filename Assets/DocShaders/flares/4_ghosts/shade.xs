@@ -1,8 +1,8 @@
 import xanadu;
 
-float4 shade(ItemInput i)
+colour shade(Canvas canvas)
 {
-    float2 pos = i.canvas.centred;
+    float2 pos = canvas.centred;
     // Swing the light around the frame so the optical axis comes alive.
     float2 origin = float2(cos(time * 0.6) * 230, sin(time * 0.4) * 110);
     float2 p = pos - origin;
@@ -20,7 +20,7 @@ float4 shade(ItemInput i)
     light += flare.causticArc(pos, origin, 185, 22, 0.09) * 0.25;
 
     colour c = colour(0.02, 0.025, 0.04, 1);
-    colour f = flare.toColour(light, flare.edgeFade(i.canvas));
-    c.paint(f.a, f.withAlpha(1), blend.add);
+    colour f = flare.toColour(light, flare.edgeFade(canvas));
+    c.layer(f, blend.add);
     return c;
 }

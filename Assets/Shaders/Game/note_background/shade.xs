@@ -16,12 +16,12 @@ uniform float4 energy;
 // 1 while music drives the notes, 0 when nothing is playing. Driven notes
 // all but vanish as their layer goes quiet; undriven ones keep their look.
 uniform float reactive;
-[Default(0.96, 0.77, 0.26, 1)] uniform float4 note_color;
-[Default(0, 0, 0, 1)] uniform float4 top_color;
-[Default(0, 0, 0, 1)] uniform float4 bottom_color;
+[Default(0.96, 0.77, 0.26, 1)] uniform colour note_color;
+[Default(0, 0, 0, 1)] uniform colour top_color;
+[Default(0, 0, 0, 1)] uniform colour bottom_color;
 // A soft halo that follows each note's outline, in this colour; zero glow
 // leaves the notes bare and skips the extra samples.
-[Default(1, 0.72, 0.2, 1)] uniform float4 glow_color;
+[Default(1, 0.72, 0.2, 1)] uniform colour glow_color;
 uniform float glow;
 
 texture notes;

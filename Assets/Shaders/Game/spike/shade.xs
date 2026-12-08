@@ -16,7 +16,7 @@ float4 shade(ItemInput i)
     let tri = Spike(size.x, size.y).measured();
 
     colour c = colours.transparent;
-    c.paint(Radial(size * 0.75), spike_hue.withAlpha(0.15), spike_hue.withAlpha(0));
+    c.paint(Radial(size * 0.75), spike_hue.withAlpha(0.15));
     c.paintNeon(tri, spike_hue, 0.3, i.pixels(5, 2), 0.3, i.pixels(1.6, 1));
 
     // The item's colour carries its self modulate and fades.

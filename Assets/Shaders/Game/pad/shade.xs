@@ -24,7 +24,7 @@ float4 shade(ItemInput i)
     colour c = colours.transparent;
 
     // Glow under it, brighter as it fires.
-    c.paint(Radial(float2(half.x * 1.4, half.y * 3)), pad_tint.withAlpha(0.18 + 0.35 * spring), pad_tint.withAlpha(0));
+    c.paint(Radial(float2(half.x * 1.4, half.y * 3)), pad_tint.withAlpha(0.18 + 0.35 * spring));
 
     // The column of light it launches up off its top, fading towards its own top.
     if (spring > 0)

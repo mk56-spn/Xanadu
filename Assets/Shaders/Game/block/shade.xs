@@ -15,7 +15,7 @@ float4 shade(ItemInput i)
     let cell = Box(size).measured();
 
     colour c = colours.transparent;
-    c.paint(Radial(size * 0.8), block_hue.withAlpha(0.12), block_hue.withAlpha(0));
+    c.paint(Radial(size * 0.8), block_hue.withAlpha(0.12));
     c.paintNeon(cell, block_hue, 0.28, i.pixels(5, 2), 0.35, i.pixels(1.6, 1));
 
     // The item's colour carries its self modulate and fades.

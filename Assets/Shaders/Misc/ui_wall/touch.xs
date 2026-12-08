@@ -40,7 +40,7 @@ void slide(uint r)
 system touch after hitNearest once
 {
     Grab g = grab;
-    Screen s = view[0];
+    Screen s = view;
     if (g.active == 0 && Aim.pressed(s))
     {
         uint r = pickedRow();

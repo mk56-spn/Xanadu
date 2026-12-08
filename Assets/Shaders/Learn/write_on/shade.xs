@@ -14,7 +14,7 @@ Spline path(float scale)
     return s;
 }
 
-float4 shade(ItemInput i)
+float4 shade()
 {
     Step panel = steps.split(6);
     if (panel.gap)

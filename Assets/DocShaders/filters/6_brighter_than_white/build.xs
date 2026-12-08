@@ -19,15 +19,6 @@ colour drawScene(float2 p)
     return c;
 }
 
-// The scene as a picture: anything with at(uv, lod) and a size is one, and then every
-// filter in xanadu.filter can read it. Ours has no blurrier copies, so it ignores lod.
-struct Drawn : IPicture
-{
-    float2 pixels;
-    float4 at(float2 uv, float lod) => filtered(scene, uv * pixels, pixels);
-    property float2 size { get { return pixels; } }
-};
-
 system draw each pixel px in scene
 {
     px.value = drawScene(px.centred);
@@ -43,25 +34,21 @@ float4 compared(float4 before, float4 after, float2 uv)
 
 system look each pixel px in shown
 {
-    Drawn picture;
-    picture.pixels = px.size;
-    float2 uv = (float2(px.at) + 0.5) / px.size;
-
-    float2 p = float2(px.at) + 0.5 - px.size / 2;
+    let picture = pictures.of(sampled(scene), px.size);
     float2 sun = (float2(-150, 0) + px.size / 2) / px.size;
 
     // Light adds up in linear values, so turn the picture linear first.
-    colour light = colour(picture.sampled(uv)).linearised();
+    colour light = colour(picture.sampled(px.uv)).linearised();
 
     // Now pile it on: rays and a glow round the sun, far brighter than white.
-    colour rays = colour(picture.zoomBlurred(uv, sun, 0.6, 32)).linearised();
+    colour rays = colour(picture.zoomBlurred(px.uv, sun, 0.6, 32)).linearised();
     light.rgb += rays.rgb * max(rays.luminance() - 0.3, 0) * 4;
-    light.rgb += colours.orange.linearised().rgb * sdf.glowed(Circle(55).moved(float2(-150, 0)).distance(p), 40, 1.5) * EXPOSURE;
+    light.rgb += colours.orange.linearised().rgb * sdf.glowed(Circle(55).moved(float2(-150, 0)).distance(px.centred), 40, 1.5) * EXPOSURE;
 
     // Left: anything over 1 just clips flat. Right: a tonemap bends it back down the way film does.
     colour clipped = colour(colours.toSrgb(saturate(light.rgb)), 1);
     colour filmed = tonemap.aces(light);
-    px.value = compared(clipped, filmed, uv);
+    px.value = compared(clipped, filmed, px.uv);
 }
 
 present(shown);

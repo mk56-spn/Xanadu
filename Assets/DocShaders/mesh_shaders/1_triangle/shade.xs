@@ -16,7 +16,7 @@ system triangle each meshlet m (3 corners, 1 triangle)
     m.triangle = uint3(0, 1, 2);
     raster m
 
-    each fragment ItemInput f
+    each fragment f
     {
         merge colours.gold into frame;
     }

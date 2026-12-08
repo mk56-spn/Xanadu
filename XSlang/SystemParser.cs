@@ -39,9 +39,9 @@ internal static class SystemParser
         while (true)
         {
             if (cursor.Accept("in"))
-                reads.AddRange(cursor.Names());
+                reads.AddRange(DottedNames(cursor));
             else if (cursor.Accept("out"))
-                writes.AddRange(cursor.Names());
+                writes.AddRange(DottedNames(cursor));
             else
                 break;
         }
@@ -58,10 +58,23 @@ internal static class SystemParser
         };
     }
 
+    /// <summary>Comma-separated names, each optionally <c>block.part</c> for a block-owned image (such as <c>stage.depth</c>).</summary>
+    private static List<string> DottedNames(Cursor cursor)
+    {
+        List<string> list = [];
+        do
+        {
+            string name = cursor.Name();
+            list.Add(cursor.Accept(".") ? $"{name}.{cursor.Name()}" : name);
+        }
+        while (cursor.Accept(","));
+        return list;
+    }
+
     /// <summary>After a meshlet's sizes: <c>counts v</c>, the corners and triangles this copy makes; null without.</summary>
     private static string? Counted(Cursor cursor) => cursor.Accept("counts") ? cursor.Expression("in", "out") : null;
 
-    /// <summary>After <c>launch</c>: <c>grid(w, h) cell c [count f(c)]</c> or <c>row r in rows</c>.</summary>
+    /// <summary>After <c>launch</c>: <c>grid(w, h) [cell c] [count f(c)]</c> or <c>[row r] in rows</c>.</summary>
     private static Launcher Launched(Cursor cursor)
     {
         if (cursor.Accept("row"))
@@ -71,14 +84,16 @@ internal static class SystemParser
             return new RowLaunch(row, cursor.Name());
         }
 
+        if (cursor.Accept("in"))
+            return new RowLaunch(null, cursor.Name());
+
         cursor.Expect("grid");
         cursor.Expect("(");
         string width = cursor.Expression();
         cursor.Expect(",");
         string height = cursor.Expression();
         cursor.Expect(")");
-        cursor.Expect("cell");
-        string cell = cursor.Name();
+        string? cell = cursor.Accept("cell") ? cursor.Name() : null;
         string? count = cursor.Accept("count") ? cursor.Expression("each") : null;
         return new Launch(width, height, cell, count);
     }
@@ -246,7 +261,7 @@ internal static class SystemParser
             StatementKind.Remove => ["from"],
             StatementKind.IsNone => ["none"],
             StatementKind.Fragment => ["fragment"],
-            StatementKind.Raster => ["grid", "of", "corners", "as", "list", "strip"],
+            StatementKind.Raster => ["grid", "quad", "item", "of", "corners", "as", "list", "strip"],
             StatementKind.Merge => ["into", "with", "blend", "frame"],
             _ => [],
         };
@@ -255,7 +270,10 @@ internal static class SystemParser
         for (int at = k + 1; at < end; at++)
         {
             Token token = tokens[at];
-            if (depth == 0 && token.IsWord && Array.IndexOf(words, token.Text) >= 0 && !(token.Text == "frame" && !tokens[at - 1].Is("into")))
+            if (depth == 0 && token.IsWord && Array.IndexOf(words, token.Text) >= 0
+                && !(token.Text == "frame" && !tokens[at - 1].Is("into"))
+                && !(token.Text == "item" && !(at == k + 1 && end == k + 2))
+                && !(token.Text == "quad" && at != k + 1))
                 keywords.Add(at);
             depth += token.Is("(") || token.Is("[") ? 1 : token.Is(")") || token.Is("]") ? -1 : 0;
         }
@@ -282,7 +300,7 @@ internal static class SystemParser
         return to;
     }
 
-    /// <summary><c>raster n corners of f as list|strip</c>, <c>raster grid(c, r) of f</c>, or a meshlet's <c>raster m</c>: past its last word.</summary>
+    /// <summary><c>raster quad of f</c>, <c>raster item</c>, <c>raster n corners of f as list|strip</c>, <c>raster grid(c, r) of f</c>, or a meshlet's <c>raster m</c>: past its last word.</summary>
     private static int RasterEnd(IReadOnlyList<Token> tokens, int k, int to, string label) => RasterWords(tokens, k, to, label);
 
     private static int RasterWords(IReadOnlyList<Token> tokens, int k, int to, string label)
@@ -296,6 +314,8 @@ internal static class SystemParser
             }
         }
 
+        if (k + 3 < to && tokens[k + 1].Is("quad") && tokens[k + 2].Is("of"))
+            return k + 4;
         if (k + 2 <= to && tokens[k + 1].IsWord && !(k + 2 < to && tokens[k + 2].Is("corners")))
             return k + 2;
         for (int at = k + 1; at + 1 < to; at++)
@@ -304,6 +324,6 @@ internal static class SystemParser
                 return at + 2;
         }
 
-        throw new XsError(label, tokens[k].Line, "raster says how its corners make triangles: raster n corners of f as list (or strip)");
+        throw new XsError(label, tokens[k].Line, "raster says how its corners make triangles: raster quad of f, raster item, raster n corners of f as list (or strip) or raster grid(c, r) of f");
     }
 }

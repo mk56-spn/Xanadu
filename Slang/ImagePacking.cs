@@ -185,6 +185,7 @@ internal static class ImagePacking
                 BuildPresent present => present with { Colour = placeOf[present.Colour], Depth = present.Depth < 0 ? -1 : placeOf[present.Depth] },
                 BuildBranch branch => branch with { Yes = [.. Renamed(branch.Yes, passes, placeOf)], No = [.. Renamed(branch.No, passes, placeOf)] },
                 BuildLoop loop => loop with { Body = [.. Renamed(loop.Body, passes, placeOf)] },
+                BuildInline inline => inline with { Body = [.. Renamed(inline.Body, passes, placeOf)] },
                 _ => step,
             };
         }
@@ -207,6 +208,7 @@ internal static class ImagePacking
                 BuildDraw draw => [draw],
                 BuildBranch branch => Draws(branch.Yes).Concat(Draws(branch.No)),
                 BuildLoop loop => Draws(loop.Body),
+                BuildInline inline => Draws(inline.Body),
                 _ => [],
             };
             foreach (BuildDraw draw in found)

@@ -11,5 +11,5 @@ float4 shade(ItemInput i)
     float n = noise.fbm(p, 3);
     float delta = (n - 0.5) * 2.0 * grain_contrast;
     float3 textured = saturate(i.colour.rgb + delta * grain_strength);
-    return float4(textured, i.colour.a);
+    return i.colour.withRgb(textured);
 }

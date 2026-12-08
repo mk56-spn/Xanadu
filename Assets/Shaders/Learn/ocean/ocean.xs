@@ -34,13 +34,13 @@ system make each i < STEPS * EACH * 128 in groups of 128
         pool.grid(sea(), p, CELLS);
 }
 
-system shown launch grid(STEPS * EACH, 1) cell page each meshlet m (128 corners, 128 triangles) counts pool.counts()
+system shown launch grid(STEPS * EACH, 1) each meshlet m (128 corners, 128 triangles) counts pool.counts()
 {
     float s = m.corner.rest.size.y / 810;
     m = pool.pulled(m, placed(pool.objectOf(copy), s), camera(s));
     raster m
 
-    each fragment ItemInput f
+    each fragment f
     {
         merge look(f) into frame;
     }
@@ -65,7 +65,7 @@ float4 look(ItemInput i)
 
     // 3: lit plainly, to see the shape.
     if (k == 2)
-        return colour(float3(0.6) * (0.2 + 0.8 * lights.diffuse(n, sun)), 1);
+        return colours.grey(0.6 * (0.2 + 0.8 * lights.diffuse(n, sun)));
 
     // 4: water. Deep colour underneath, the sky mirrored where you look across it (Fresnel), the
     // sun's glint, foam on the crests, haze far off.
@@ -76,5 +76,5 @@ float4 look(ItemInput i)
     float foam = sea().crestAt(i.uv) * (0.6 + 0.4 * noise.value(i.uv * 80 + time));
     rgb = lerp(rgb, float3(0.9, 0.95, 1), foam);
     rgb = lerp(rgb, sky, camera(s).fog(i.world, 900 * s, 1300 * s));
-    return colour(rgb, 1);
+    return colour(rgb);
 }

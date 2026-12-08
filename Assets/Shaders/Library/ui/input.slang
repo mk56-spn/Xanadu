@@ -1,10 +1,9 @@
 // ui.input: what the mouse and keyboard are doing, for stacks that answer them. Written once a frame by the host
 // (HostCore/Input/HostShaderInput.cs). Places are target pixels, the space draws put corners in.
 //
-//     [Size(1)] List<uint> count;
+//     list uint count[1];
 //
-//     [Pass(1, groups: 1)]
-//     void think(uint i)
+//     system think once
 //     {
 //         Rect button = Rect(100, 100, 300, 160);
 //         if (cursor.pressed(buttons.left) && cursor.pressedOn(button))
@@ -14,9 +13,9 @@
 // `held` is down now, `pressed` and `released` are this frame's edges: a click shorter than a frame shows both.
 //
 // A game that looks around with the mouse takes it (mouse capture): the pointer hides and stays put, and
-// `cursor.moved` says how far the mouse went each frame, as far as it goes. Declare a hold and take it or let go in a pass:
+// `cursor.moved` says how far the mouse went each frame, as far as it goes. Declare a hold and take it or let go in a system:
 //
-//     [Reported] Stored<PointerHold> hold;
+//     outbox PointerHold hold;
 //
 //         if (cursor.pressed(buttons.left)) hold.take();
 //         if (keyboard.pressed(KeyCode.Escape)) hold.release();
@@ -77,8 +76,8 @@ public struct Cursor
 
 public static const Cursor cursor = Cursor();
 
-/// A stack's ask to hold the mouse: `[Reported] Stored<PointerHold> hold;`, then `hold.take()` and `hold.release()` in a
-/// pass. The host reads it a frame or two late and takes or lets go of the mouse.
+/// A stack's ask to hold the mouse: `outbox PointerHold hold;`, then `hold.take()` and `hold.release()` in a
+/// system. The host reads it a frame or two late and takes or lets go of the mouse.
 public struct PointerHold
 {
     public uint held;

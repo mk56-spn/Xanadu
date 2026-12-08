@@ -1,6 +1,6 @@
 import xanadu;
 
-float4 shade(ItemInput i)
+colour shade()
 {
     // A clock counting beats, starting again every bar of four.
     Clock bar = clock.beats.looped(4);

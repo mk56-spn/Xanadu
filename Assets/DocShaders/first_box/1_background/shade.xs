@@ -1,6 +1,6 @@
 import xanadu;
 
-float4 shade(ItemInput i)
+colour shade()
 {
     // Every pixel starts as the background colour.
     colour c = colours.lavender;

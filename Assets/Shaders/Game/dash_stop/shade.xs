@@ -20,7 +20,7 @@ float4 shade(ItemInput i)
     let bars = Line(float2(-size.x * 0.28, 0), float2(size.x * 0.28, 0)).or(Line(float2(0, -size.y * 0.28), float2(0, size.y * 0.28)));
 
     colour c = colours.transparent;
-    c.paint(Radial(size * 0.5 + stop_lines.z * unit), stop_tint.withAlpha(0.18), stop_tint.withAlpha(0));
+    c.paint(Radial(size * 0.5 + stop_lines.z * unit), stop_tint.withAlpha(0.18));
     c.paintNeon(block, stop_tint, 0.14, i.pixels(5, 2), 0.35, i.pixels(2, 1));
     c.paint(bars.stroked(i.pixels(5, 2)), stop_tint.withAlpha(0.35));
     c.paint(bars.stroked(i.pixels(2, 1)), stop_tint.washed(0.85).withAlpha(0.85));

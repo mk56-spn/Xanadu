@@ -1,4 +1,4 @@
-// xanadu.mesh: meshes in pools. A generator ([Pass], pool.grid or pool.list) builds a surface
+// xanadu.mesh: meshes in pools. A generator (a system calling pool.grid or pool.list) builds a surface
 // (xanadu.surfaces) or a list of triangles into the pool, pages of triangles in buffers; one mesh
 // draw pulls every page's corners and places them through a camera (pool.pulled, 3D) or flat on
 // the item (pool.flat, 2D). "The pool" below has the whole of it. Space and the camera are
@@ -25,25 +25,28 @@ import xanadu.bends;
 
 // ---- The pool: meshes built once, drawn by one draw ------------------------------------
 //
-// A graph keeps its meshes in a pool of pages (meshlets): each page holds up to mesh.PAGE
+// A stack keeps its meshes in a pool of pages (meshlets): each page holds up to mesh.PAGE
 // corners and mesh.PAGE triangles of one object, its triangles three corner numbers inside the
-// page. A generator is a [Pass] writing pages; on [Cached] buffers it runs only when the
-// material's values move, so a mesh is built once and every frame only draws it. One mesh
-// draw shows every page, a page a workgroup: each corner placed once, the page's own counts:
+// page. A generator is a system writing pages; on [Cached] pools it runs only when the
+// material's values move, so a mesh is built once and every frame only draws it. One meshlet
+// system shows every page, a page a workgroup: each corner placed once, the page's own counts:
 //
-//     static const uint PAGES = 2 * 16;                  // two objects, a 32 x 32 grid each (mesh.pagesFor)
-//     [Cached] [Size(PAGES)] Meshes pool;
+//     const uint PAGES = 2 * 16;                         // two objects, a 32 x 32 grid each (mesh.pagesFor)
+//     [Cached] block Meshes pool[PAGES];
 //
-//     [Pass(128, over: PAGES * 128)]
-//     void build(uint i)
+//     system build each i < PAGES * 128 in groups of 128
 //     {
 //         MeshPage p = pool.page(i, 16);                 // which object, its thread, its first page
 //         if (p.object == 0) pool.grid(Sphere(100), p, uint2(32));
 //         else pool.grid(Torus(90, 30), p, uint2(32));
 //     }
 //
-//     [MeshDraw(shade: look, counts: pool, copies: PAGES)]
-//     MeshPart shown(MeshPart m) => pool.pulled(m, placed(pool.objectOf(copy)), camera());
+//     system shown launch grid(PAGES, 1) cell page each meshlet m (128 corners, 128 triangles) counts pool.counts()
+//     {
+//         m = pool.pulled(m, placed(pool.objectOf(copy)), camera());
+//         raster m
+//         each fragment ItemInput f { merge look(f) into frame; }
+//     }
 //
 //     float4 look(ItemInput i) => colour(mesh.lit(i, camera(), colours.gold), 1);
 //
@@ -153,7 +156,7 @@ public namespace mesh
         return 1.0 - smoothstep(0.5, 1.0, d);
     }
 
-    /// Corners and triangles a page holds; a draw of the pool is [MeshDraw(…)], a page a workgroup.
+    /// Corners and triangles a page holds; a draw of the pool uses `each meshlet (128 corners, 128 triangles)`, a page a workgroup.
     public static const uint PAGE = 128;
     /// Cells across and down a page of a grid holds (9 × 9 corners, 128 triangles).
     public static const uint PATCH = 8;
@@ -191,9 +194,9 @@ public struct MeshPage
     public uint first;
 };
 
-/// A graph's mesh pool, built into and drawn from: [Size(n)] Meshes pool; (n pages) (with [Cached] to
+/// A stack's mesh pool, built into and drawn from: `block Meshes pool[n];` (n pages) (with [Cached] to
 /// build it only when the values move). Its corners, triangles and pages are its own, and so is its
-/// book: the pages taken so far (what `copies: pool` draws), then each object's first page.
+/// book: the pages taken so far (what counted draws draw), then each object's first page.
 [Block(most)]
 public struct Meshes
 {
@@ -205,10 +208,10 @@ public struct Meshes
 
     // ---- pages taken as needed: objects of any size, packed one after another ----
     //
-    //     pool.rebuild(claim, build);                                     // in graph(): pages back, claim, build, bounds
-    //     [Pass(over: OBJECTS)] void claim(uint o) => pool.place(o, pool.take(mesh.pagesFor(cellsOf(o))));
-    //     [Pass(128, over: OBJECTS * MOST * 128)] void build(uint i) { MeshPage p = pool.taken(i, MOST); … }
-    //     [Draw(64, 1, shade: look, copies: pool)] …      // only the pages taken
+    //     pool.rebuild(claim, build);                                     // pages back, claim, build, bounds
+    //     system claim each o < OBJECTS { pool.place(o, pool.take(mesh.pagesFor(cellsOf(o)))); }
+    //     system build each i < OBJECTS * MOST * 128 in groups of 128 { MeshPage p = pool.taken(i, MOST); … }
+    //     system shown each page < pool each meshlet m (128 corners, 128 triangles) counts pool.counts() { … }
 
     /// Gives every page back: run it alone in a pass before the claims (pool.restart() is that pass).
     public void clear() => book[0] = 0;
@@ -244,9 +247,13 @@ public struct Meshes
     // The draw's task stage weighs every page and launches the ones the camera sees:
     //
     //     (pool.rebuild ran pool.bounds after building)
-    //     uint seen() => pool.sees(copy, placed(pool.objectOf(copy)), camera(), VIEW) ? 1 : 0;
-    //     [MeshDraw(shade: lit, counts: pool, task: seen, copies: PAGES)]
-    //     MeshPart shown(MeshPart m) => pool.pulled(m, placed(pool.objectOf(copy)), camera());
+    //     uint seen(Cell page) => pool.sees(page.index, placed(pool.objectOf(page.index)), camera(), VIEW) ? 1 : 0;
+    //     system shown launch grid(PAGES, 1) cell page count seen(page) each meshlet m (128 corners, 128 triangles) counts pool.counts()
+    //     {
+    //         m = pool.pulled(m, placed(pool.objectOf(copy)), camera());
+    //         raster m
+    //         each fragment ItemInput f { merge lit(f) into frame; }
+    //     }
 
     /// Works out page `n`'s bounds from its corners: a ball round them, and the cone its triangles
     /// face within. Run it a thread a page, after the pages are built (pool.bounds() is that pass).
@@ -404,7 +411,7 @@ public struct Meshes
     }
 
     /// How many corners and triangles page `page` holds (the draw's `copy` when -1): a mesh draw's
-    /// counts, `[MeshDraw(shade: fn, counts: pool, copies: …)]`.
+    /// counts, `counts pool.counts()`.
     public uint2 counts(int page = -1)
     {
         uint n = page < 0 ? copy : uint(page);
@@ -487,13 +494,17 @@ namespace mesh
 
 // ---- Shapes a mesh draw makes ---------------------------------------------------------------
 //
-// A [MeshDraw] can hand back a shape instead of placing corners itself: the shape knows how many
-// corners and triangles it has, so the draw's sizes come from its type, and each thread takes its
-// own corner and triangle from it (MeshPart.shaped). They sit like the SDF shapes do, pixels from
-// the box's middle, and move, turn and scale like them:
+// A meshlet system can size itself from a shape type: the shape knows how many corners and
+// triangles it has, and m.shape / m.shaped gives each thread its own corner and triangle from
+// it. They sit like the SDF shapes do, pixels from the box's middle, and move, turn and scale
+// like them:
 //
-//     [MeshDraw(shade: look)]
-//     mesh.Star<5> star() => mesh.Star<5>(80).rotated(time).coloured(colours.gold);
+//     system star each meshlet m (mesh.Star<5>)
+//     {
+//         m.shape(mesh.Star<5>(80).rotated(time).coloured(colours.gold));
+//         raster m
+//         each fragment ItemInput f { merge look(f) into frame; }
+//     }
 //
 // i.local is the corner in the shape's own space, so the shade can measure the matching SDF shape
 // there (Star(5, 80, …).filled(i.local)) for a soft edge.
@@ -555,6 +566,12 @@ public extension MeshPart
         m.corner.colour = s.tint;
         m.triangle = s.triangle(m.thread);
         return m;
+    }
+
+    /// Sets this thread's corner and triangle from `s`: the in-place form of `shaped`.
+    [mutating] public void shape<S : IMeshShape>(S s)
+    {
+        this = shaped(s);
     }
 };
 

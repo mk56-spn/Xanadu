@@ -1,9 +1,10 @@
 // ui.layout: the UI's layout on the GPU, what the canvas runs (Assets/Shaders/Engine/canvas) and any stack can run
-// over rows of its own (Misc/ui_wall). Rows are columns, one list per component, handed in as a LayoutRows; a
-// stack's [Pass] calls prepRows over every row, then layOutRows from one group of LargeWalkers threads:
+// over rows of its own (Misc/ui_wall). Declare a `block LayoutRows tree[Nodes, Levels];`, populate each row in a
+// setup system, call `tree.shape()`, and run `tree.run();` to pack inputs and lay out every row:
 //
-//     [Pass(over: rowCount)] void prep(uint r) => prepRows(myRows(), r, 1);
-//     [Pass(512, groups: 1)] void lay(uint t) => layOutRows(myRows(), t, levels, 0xFFFFFFFF);
+//     block LayoutRows tree[Nodes, Levels];
+//     system setup once { for (uint r = 0; r < Nodes; r++) tree.clear(r); …; tree.shape(); }
+//     tree.run();
 //
 // Parents come level by level in `levelParents` (each its row, its tree's first row, where its children start in
 // childOrder and how many, its container packed), then one more level of the rows under no other; `levelStarts` says
@@ -47,6 +48,14 @@ public struct TweenPose
     public float4 turnFade;
 
     public static TweenPose identity() { TweenPose p = { float4(0, 0, 1, 1), float4(0, 1, 0, 0) }; return p; }
+    /// Uniformly scaled about its box's centre.
+    public static TweenPose scaled(float s) { TweenPose p = { float4(0, 0, s, s), float4(0, 1, 0, 0) }; return p; }
+    /// Scaled, slid, turned (radians) and faded about its box's centre.
+    public static TweenPose of(float2 offset, float2 scale = float2(1), float turn = 0, float fade = 1)
+    {
+        TweenPose p = { float4(offset, scale), float4(turn, fade, 0, 0) };
+        return p;
+    }
     public float fade() { return turnFade.y; }
 
     /// Scaled and turned about `pivot`, then slid (TweenPose.Around).
@@ -192,7 +201,7 @@ public struct LaidWorld
 
 // ---- What the UI says about layout (UI/Systems/Rendering/UiMirrored.cs) -----------------------------------------
 
-public static const uint IsContainer = 1, Horizontal = 2, Grids = 4, AutoWidth = 8, AutoHeight = 16, KeepsTop = 32, KeepsLeft = 64;
+public static const uint Vertical = 0, IsContainer = 1, Horizontal = 2, Grids = 4, AutoWidth = 8, AutoHeight = 16, KeepsTop = 32, KeepsLeft = 64;
 public static const uint AlignStart = 0, AlignCenter = 1, AlignEnd = 2, AlignStretch = 3;
 
 /// UiContainer: how a container lays out its children.
@@ -219,7 +228,7 @@ public struct Container
     public float across(float2 size) { return isHorizontal() ? size.y : size.x; }
     public float2 size(float along, float across) { return isHorizontal() ? float2(along, across) : float2(across, along); }
 
-    /// A container fitting its content both ways, stacking along `flags` (0 vertical, Horizontal horizontal).
+    /// A container fitting its content both ways, stacking along `flags` (Vertical or Horizontal).
     public static Container stack(uint flags, uint main, uint cross, float padding, float spacing)
     {
         Container c = fixedStack(flags, main, cross, padding, spacing);
@@ -227,7 +236,7 @@ public struct Container
         return c;
     }
 
-    /// A container keeping the box its row asks for, stacking along `flags` (0 vertical, Horizontal horizontal).
+    /// A container keeping the box its row asks for, stacking along `flags` (Vertical or Horizontal).
     public static Container fixedStack(uint flags, uint main, uint cross, float padding, float spacing)
     {
         Container c = (Container)0;
@@ -240,9 +249,9 @@ public struct Container
     }
 
     /// A grid container fitting its content both ways, `columns` wide.
-    public static Container grid(uint columns, uint cross, float padding, float spacing, float rowSpacing)
+    public static Container grid(uint columns, uint cross, float padding, float spacing, float rowSpacing, uint main = AlignStart)
     {
-        Container c = stack(Grids, AlignStart, cross, padding, spacing);
+        Container c = stack(Grids, main, cross, padding, spacing);
         c.columns = columns;
         c.rowSpacing = rowSpacing;
         return c;
@@ -289,6 +298,22 @@ public struct Anchor
     public float unused;
 
     public bool exists() { return flags != 0; }
+
+    /// Pinned so `pivot` of this box (0..1) meets `point` of its parent's box (0..1), offset by `inset`.
+    public static Anchor pinned(float2 point, float2 pivot, float2 inset = float2(0))
+    {
+        Anchor a = { point, pivot, inset, 1, 0 };
+        return a;
+    }
+
+    /// Pinned to its parent's top-left corner, offset by `inset`.
+    public static Anchor topLeft(float2 inset = float2(0)) => pinned(float2(0, 0), float2(0, 0), inset);
+    /// Pinned to its parent's top-right corner, offset by `inset`.
+    public static Anchor topRight(float2 inset = float2(0)) => pinned(float2(1, 0), float2(1, 0), inset);
+    /// Pinned to its parent's bottom-left corner, offset by `inset`.
+    public static Anchor bottomLeft(float2 inset = float2(0)) => pinned(float2(0, 1), float2(0, 1), inset);
+    /// Pinned to its parent's bottom-right corner, offset by `inset`.
+    public static Anchor bottomRight(float2 inset = float2(0)) => pinned(float2(1, 1), float2(1, 1), inset);
 };
 
 /// ScrollOffset: a viewport, and how far down its content is scrolled.
@@ -296,6 +321,9 @@ public struct Scroll
 {
     public float exists;
     public float offset;
+
+    /// A vertical scroll viewport scrolled down by `y`.
+    public static Scroll vertical(float y) { Scroll s = { 1, y }; return s; }
 };
 
 public typealias DropdownList = float2;
@@ -320,11 +348,11 @@ public static const uint NoParent = 0xFFFFFFFF;
 
 /// Every list layout reads and writes, one per component, `n` rows of each, for a tree `levels` parent levels deep.
 /// A stack declares one as a block (`block LayoutRows tree[Nodes, Levels];`), says each row's parent in `parents`,
-/// then `shape()` writes the tree's shape (childOrder, levelParents, levelStarts) from them:
+/// then `shape()` writes the tree's shape (childOrder, levelParents, levelStarts) from them, and `tree.run();` packs
+/// inputs and lays out every row:
 ///
 ///     system setup once { for (uint r = 0; r < Nodes; r++) tree.clear(r); …; tree.parents[3] = 1; …; tree.shape(); }
-///     system prep after setup each r < Nodes { tree.prep(r); }
-///     system layOut after prep each t < 512 in groups of 512 { tree.layOut(t); }
+///     tree.run();
 ///
 /// Misc/ui_wall fills one from lists of its own instead, its shape built on the GPU, and leaves `parents` unset.
 [Block(n, levels)]
@@ -433,6 +461,16 @@ public struct LayoutRows
         levelStarts[levels + 1] = entries;
     }
 
+    /// Sets row `r`'s requested box to a centred rectangle of size `s`.
+    public void size(uint r, float2 s) { boxes[r] = centred(s); }
+
+    /// Sets row `r`'s requested box to `s` and gives it a growing flex (stretch across, `grow` share along, at least `least`).
+    public void flex(uint r, float2 s, float grow = 1.0, float2 least = float2(0))
+    {
+        boxes[r] = centred(s);
+        flexes[r] = Flex.grows(s, grow, least);
+    }
+
     /// Row `r` read into its asked size and flags: a thread a row, before layOut.
     public void prep(uint r) => prepRows(this, r, 1);
 
@@ -442,15 +480,39 @@ public struct LayoutRows
     /// Whether row `r`, as laid out (its box, its turns, its ancestors' clips), holds `p`.
     public bool holds(uint r, float2 p) => rowHolds(this, r, p);
 
+    /// Topmost row (highest index) accepting input that holds `p`, or 0 when none does.
+    public uint pick(float2 p)
+    {
+        for (uint r = n; r-- > 0;)
+        {
+            if (takesInput[r] != 0 && holds(r, p))
+                return r;
+        }
+        return 0;
+    }
+
     /// Tree point `p` in row `r`'s own space, where its laid box (laidBoxes[r]) is (pointedAt).
     public float2 local(uint r, float2 p) => pointedAt(worlds[r].world(), p, laidBoxes[r].size()).local;
 
-    /// The pointer's place along row `r`'s box, 0 at its left and 1 at its right, held between: a slider's value.
-    public float along(uint r, float2 p)
+    /// Where `p` sits across row `r`'s laid box, clamped to (0, 0) at its top-left and (1, 1) at its bottom-right.
+    public float2 fraction(uint r, float2 p)
     {
         Rectangle box = laidBoxes[r];
-        return saturate((local(r, p).x - box.min.x) / max(box.size().x, 1.0));
+        return saturate((local(r, p) - box.min) / max(box.size(), float2(1.0)));
     }
+
+    /// The pointer's place along row `r`'s box, 0 at its left and 1 at its right, held between: a slider's value.
+    public float along(uint r, float2 p) => fraction(r, p).x;
+
+    /// Whether row `r`'s ancestor clips keep `local` (measured from `laidBoxes[r]`'s centre, as `Screen.placed` sets `i.local`).
+    public bool keeps(uint r, float2 local)
+    {
+        World w = worlds[r].world();
+        return w.cut.keeps(w.place.apply(local + laidBoxes[r].centre()));
+    }
+
+    /// Row `r`'s laid top-left corner in the tree's space.
+    public float2 topLeft(uint r) => worlds[r].world().place.apply(laidBoxes[r].min);
 
     /// Row `r`'s laid corner `uv` (0 to 1 across its box) in the tree's space.
     public float2 corner(uint r, float2 uv)
@@ -1655,4 +1717,25 @@ public bool rowHolds(LayoutRows rows, uint r, float2 p)
     World world = rows.worlds[r].world();
     Rectangle box = rows.laidBoxes[r];
     return world.cut.keeps(p) && box.holds(pointedAt(world, p, box.size()).local);
+}
+
+// ---- Passes and schedule for LayoutRows blocks -----------------------------------------------------------------------
+
+public namespace layout
+{
+    /// Row `r`'s layout inputs packed into asked sizes and flags, a thread a row.
+    [Pass(over: n)]
+    public void prepAll(uint r, LayoutRows tree) => tree.prep(r);
+
+    /// Every row laid out and placed from one group of 512 threads (LargeWalkers).
+    [Pass(512, groups: 1)]
+    public void walkAll(uint thread, LayoutRows tree) => tree.layOut(thread);
+
+    /// Packs inputs and lays out every row of `tree`: `tree.run();`.
+    [Schedule]
+    public void run(LayoutRows tree)
+    {
+        tree.prepAll();
+        tree.walkAll();
+    }
 }

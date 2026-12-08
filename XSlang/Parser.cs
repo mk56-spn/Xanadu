@@ -27,23 +27,87 @@ public static class Parser
     {
         var cursor = new Cursor(tokens, label);
         List<Item> items = [];
-        while (!cursor.Done)
+        ParseItems(cursor, text, items, problems, outerWhen: null, inBlock: false);
+        keywords?.UnionWith(cursor.Keywords);
+        return new XsFile(label, text, tokens, items);
+    }
+
+    private static void ParseItems(Cursor cursor, string text, List<Item> items, List<XsError>? problems, string? outerWhen, bool inBlock)
+    {
+        while (!cursor.Done && !(inBlock && cursor.Peek().Is("}")))
         {
             int from = cursor.At;
             try
             {
-                items.Add(Item(cursor));
+                if (cursor.Peek().Is("when"))
+                    When(cursor, text, items, problems, outerWhen);
+                else
+                    items.Add(outerWhen is null ? Item(cursor) : WithWhen(Item(cursor), outerWhen));
             }
             catch (XsError problem) when (problems is not null)
             {
                 problems.Add(problem);
-                cursor.At = Recover(text, tokens, from);
+                cursor.At = Recover(text, cursor.Tokens, from);
             }
         }
-
-        keywords?.UnionWith(cursor.Keywords);
-        return new XsFile(label, text, tokens, items);
     }
+
+    /// <summary>
+    /// Scoped <c>when cond { … } [else when cond2 { … }] [else { … }]</c>: flattened into the file's items with its
+    /// condition attached to every system and use inside, and its header/braces recorded as <see cref="BlankItem"/>s.
+    /// </summary>
+    private static void When(Cursor cursor, string text, List<Item> items, List<XsError>? problems, string? outerWhen)
+    {
+        Token first = cursor.Expect("when");
+        string condition = cursor.Expression();
+        Token open = cursor.Expect("{");
+        items.Add(new BlankItem(new Span(first.Start, open.End), first.Line));
+        ParseItems(cursor, text, items, problems, CombineWhen(outerWhen, condition), inBlock: true);
+        if (!CloseBlock(cursor, open, items, problems))
+            return;
+
+        if (!cursor.Accept("else"))
+            return;
+        Token elseToken = cursor.Tokens[cursor.At - 1];
+        string elseWhen = CombineWhen(outerWhen, $"!({condition})");
+        if (cursor.Peek().Is("when"))
+        {
+            items.Add(new BlankItem(new Span(elseToken.Start, elseToken.End), elseToken.Line));
+            When(cursor, text, items, problems, elseWhen);
+            return;
+        }
+
+        Token elseOpen = cursor.Expect("{");
+        items.Add(new BlankItem(new Span(elseToken.Start, elseOpen.End), elseToken.Line));
+        ParseItems(cursor, text, items, problems, elseWhen, inBlock: true);
+        CloseBlock(cursor, elseOpen, items, problems);
+    }
+
+    private static bool CloseBlock(Cursor cursor, Token open, List<Item> items, List<XsError>? problems)
+    {
+        if (cursor.Accept("}"))
+        {
+            Token close = cursor.Tokens[cursor.At - 1];
+            items.Add(new BlankItem(new Span(close.Start, close.End), close.Line));
+            return true;
+        }
+
+        XsError problem = cursor.Error(open, "this '{' is never closed");
+        if (problems is null)
+            throw problem;
+        problems.Add(problem);
+        return false;
+    }
+
+    private static Item WithWhen(Item item, string outer) => item switch
+    {
+        SystemItem system => system with { When = CombineWhen(outer, system.When) },
+        UseItem use => use with { When = CombineWhen(outer, use.When) },
+        _ => item,
+    };
+
+    private static string CombineWhen(string? outer, string? inner) =>
+        outer is null ? inner! : inner is null ? outer : $"({outer}) && ({inner})";
 
     private static Item Item(Cursor cursor)
     {
@@ -54,8 +118,8 @@ public static class Parser
             return new SlangItem(new Span(first.Start, first.End), first.Line, null);
         }
 
-        return UniformAhead(cursor) ? Uniform(cursor)
-            : DeclarationAhead(cursor) is { } keyword ? Declaration(cursor, keyword)
+        return DeclarationParser.UniformAhead(cursor) ? DeclarationParser.Uniform(cursor)
+            : DeclarationParser.Ahead(cursor) is { } keyword ? DeclarationParser.Parse(cursor, keyword)
             : first.IsWord && (cursor.Peek(1).Is("(") || (cursor.Peek(1).Is(".") && cursor.Peek(2).IsWord && cursor.Peek(3).Is("(")))
                 && Array.IndexOf(Keywords, first.Text) < 0 && IsUse(cursor)
                 ? Use(cursor)
@@ -85,200 +149,9 @@ public static class Parser
         return tokens.Count;
     }
 
-    /// <summary>The keyword of a declaration or system starting here, after any attributes in brackets; null when none does.</summary>
-    private static string? DeclarationAhead(Cursor cursor)
-    {
-        int k = Attributes.Past(cursor, cursor.At);
-        return k + 1 < cursor.Tokens.Count && cursor.Tokens[k].IsWord && Array.IndexOf(Keywords, cursor.Tokens[k].Text) >= 0
-            && cursor.Tokens[k + 1].IsWord ? cursor.Tokens[k].Text : null;
-    }
-
-    private static Item Declaration(Cursor cursor, string keyword)
-    {
-        Token first = cursor.Peek();
-        List<XsAttribute> written = Attributes.Read(cursor);
-        var said = new Attributes(written);
-        cursor.Expect(keyword);
-        Item item = keyword switch
-        {
-            "list" => List(cursor, first, said),
-            "image" => Image(cursor, first, said),
-            "resource" => Resource(cursor, first, said),
-            "block" => Block(cursor, first, said),
-            "component" => Component(cursor, first, said),
-            "tag" => Tag(cursor, first, said),
-            "query" => Query(cursor, first, said),
-            "inbox" => Inbox(cursor, first, said),
-            "outbox" => Outbox(cursor, first, said),
-            "texture" => Texture(cursor, first, said),
-            _ => SystemParser.Parse(cursor, first, said),
-        };
-        return item with { Said = written };
-    }
-
-    private static TextureItem Texture(Cursor cursor, Token first, Attributes said)
-    {
-        string name = cursor.Name();
-        cursor.Expect(";");
-        return new TextureItem(Through(cursor, first), first.Line, name, said.Has("Layers"));
-    }
-
     private static Span Through(Cursor cursor, Token first) => new(first.Start, cursor.Tokens[cursor.At - 1].End);
 
-    /// <summary>Whether a uniform starts here: <c>uniform</c>, after any attributes in brackets.</summary>
-    private static bool UniformAhead(Cursor cursor)
-    {
-        int k = Attributes.Past(cursor, cursor.At);
-        return k < cursor.Tokens.Count && cursor.Tokens[k].Is("uniform");
-    }
-
-    private static UniformItem Uniform(Cursor cursor)
-    {
-        Token first = cursor.Peek();
-        int from = cursor.At;
-        while (!cursor.Peek().Is("uniform"))
-            cursor.Take();
-        string attributes = cursor.Text(from, cursor.At);
-        cursor.Expect("uniform");
-        string type = cursor.Type();
-        string name = cursor.Name();
-        while (!cursor.Done && !cursor.Peek().Is(";"))
-            cursor.Take(); // a value written here is a lint rule's (UniformValueIsAnAttribute)
-        cursor.Expect(";");
-        return new UniformItem(Through(cursor, first), first.Line, attributes, type, name);
-    }
-
-    private static ListItem List(Cursor cursor, Token first, Attributes said)
-    {
-        string type = cursor.Type();
-        string name = cursor.Name();
-        string? previous = said.Value("History"), size = null;
-        // A [History] list is its source's size; one written anyway is a lint rule's (HistoryListIsSourceSized).
-        if (previous is null || cursor.Peek().Is("["))
-        {
-            cursor.Expect("[");
-            if (!cursor.Accept("]"))
-            {
-                size = cursor.Expression();
-                cursor.Expect("]");
-            }
-        }
-
-        cursor.Expect(";");
-        return new ListItem(Through(cursor, first), first.Line, type, name, size, said.Has("Kept"), said.Has("Shared"), said.Has("Host"),
-            said.Has("Cached"), previous);
-    }
-
-    private static InboxItem Inbox(Cursor cursor, Token first, Attributes said)
-    {
-        string type = cursor.Type();
-        string name = cursor.Name();
-        string? size = null;
-        if (cursor.Accept("["))
-        {
-            size = cursor.Expression();
-            cursor.Expect("]");
-        }
-
-        cursor.Expect(";");
-        return new InboxItem(Through(cursor, first), first.Line, type, name, size);
-    }
-
-    private static OutboxItem Outbox(Cursor cursor, Token first, Attributes said)
-    {
-        string type = cursor.Type();
-        string name = cursor.Name();
-        string? size = null;
-        bool hostSized = false;
-        if (cursor.Accept("["))
-        {
-            hostSized = cursor.Accept("]");
-            if (!hostSized)
-            {
-                size = cursor.Expression();
-                cursor.Expect("]");
-            }
-        }
-
-        cursor.Expect(";");
-        return new OutboxItem(Through(cursor, first), first.Line, type, name, size, hostSized, said.Has("Shared"));
-    }
-
-    private static ImageItem Image(Cursor cursor, Token first, Attributes said)
-    {
-        string type = cursor.Type();
-        string name = cursor.Name();
-        string? width = null, height = null;
-        if (cursor.Accept("["))
-        {
-            width = cursor.Expression();
-            cursor.Expect(",");
-            height = cursor.Expression();
-            cursor.Expect("]");
-        }
-
-        cursor.Expect(";");
-        ImageLife life = said.Has("Cached") ? ImageLife.Cached : said.Has("Kept") ? ImageLife.Kept : said.Has("Shared") ? ImageLife.Shared : ImageLife.Frame;
-        string? previous = said.Value("History"), scale = said.Value("Scale"), clear = said.Value("Clear");
-        bool view = said.Has("View");
-        string? texel = said.Has("Precise") ? "precise" : said.Has("Compact") ? "compact" : null;
-        return new ImageItem(Through(cursor, first), first.Line, type, name, life, previous, view, scale, width, height, clear, texel, said.Has("Depth"));
-    }
-
-    private static BlockItem Block(Cursor cursor, Token first, Attributes said)
-    {
-        string type = cursor.Type();
-        string name = cursor.Name();
-        List<string> sizes = [];
-        if (cursor.Accept("["))
-        {
-            do
-                sizes.Add(cursor.Expression());
-            while (cursor.Accept(","));
-            cursor.Expect("]");
-        }
-
-        cursor.Expect(";");
-        return new BlockItem(Through(cursor, first), first.Line, type, name, sizes, said.Has("Cached"), said.Has("Shared"));
-    }
-
-    private static ResourceItem Resource(Cursor cursor, Token first, Attributes said)
-    {
-        string type = cursor.Type();
-        string name = cursor.Name();
-        cursor.Expect(";");
-        return new ResourceItem(Through(cursor, first), first.Line, type, name, said.Has("Shared"));
-    }
-
-    private static ComponentItem Component(Cursor cursor, Token first, Attributes said)
-    {
-        string name = cursor.Name();
-        Span body = cursor.Block();
-        cursor.Accept(";");
-        return new ComponentItem(Through(cursor, first), first.Line, name, body);
-    }
-
-    private static TagItem Tag(Cursor cursor, Token first, Attributes said)
-    {
-        string name = cursor.Name();
-        cursor.Expect(";");
-        return new TagItem(Through(cursor, first), first.Line, name);
-    }
-
-    private static QueryItem Query(Cursor cursor, Token first, Attributes said)
-    {
-        string name = cursor.Name();
-        cursor.Expect("=");
-        cursor.Expect("entity");
-        cursor.Expect("with");
-        List<string> with = cursor.Names();
-        cursor.Expect("max");
-        string most = cursor.Expression();
-        cursor.Expect(";");
-        return new QueryItem(Through(cursor, first), first.Line, name, with, most);
-    }
-
-    /// <summary>Whether <c>name(…)</c> at the top level ends in <c>;</c>: a use. A function's name follows its type, so plain Slang never starts this way.</summary>
+    /// <summary>Whether <c>name(…)</c> at the top level ends in <c>;</c>, <c>when</c> or <c>after</c>: a use. A function's name follows its type, so plain Slang never starts this way.</summary>
     private static bool IsUse(Cursor cursor)
     {
         int depth = 0;
@@ -287,7 +160,7 @@ public static class Parser
             Token token = cursor.Tokens[k];
             depth += token.Is("(") ? 1 : token.Is(")") ? -1 : 0;
             if (depth == 0)
-                return k + 1 < cursor.Tokens.Count && (cursor.Tokens[k + 1].Is(";") || cursor.Tokens[k + 1].Is("when"));
+                return k + 1 < cursor.Tokens.Count && (cursor.Tokens[k + 1].Is(";") || cursor.Tokens[k + 1].Is("when") || cursor.Tokens[k + 1].Is("after"));
         }
 
         return false;
@@ -309,9 +182,20 @@ public static class Parser
             cursor.Expect(")");
         }
 
-        string? when = cursor.Accept("when") ? cursor.Expression() : null;
+        List<string>? after = null;
+        string? when = null;
+        while (true)
+        {
+            if (after is null && cursor.Accept("after"))
+                after = cursor.Names();
+            else if (when is null && cursor.Accept("when"))
+                when = cursor.Expression("after");
+            else
+                break;
+        }
+
         cursor.Expect(";");
-        return new UseItem(Through(cursor, first), first.Line, name, arguments, when);
+        return new UseItem(Through(cursor, first), first.Line, name, arguments, when, after);
     }
 
     /// <summary>

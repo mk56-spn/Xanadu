@@ -14,7 +14,7 @@ import xanadu;
 // Core radius, halo radius (item units), halo brightness, intensity.
 [Default(24, 144, 0.35, 1)] uniform float4 flare_light;
 // The flare's colour.
-[Default(1, 0.6, 0.25, 1)] uniform float4 flare_tint;
+[Default(1, 0.6, 0.25, 1)] uniform colour flare_tint;
 // Streak falloff, heat.
 [Default(1.5, 0.7)] uniform float2 flare_shape;
 

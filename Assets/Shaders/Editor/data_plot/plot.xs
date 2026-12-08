@@ -26,7 +26,7 @@ system draw each pixel px in shown
     int n = int(round(count));
     if (n <= 0)
     {
-        px.value = float4(col, 1);
+        px.value = colour(col);
         return;
     }
 
@@ -66,7 +66,7 @@ system draw each pixel px in shown
             col = lerp(col, accent, 0.12);
     }
 
-    px.value = float4(col, 1);
+    px.value = colour(col);
 }
 
 present(shown);

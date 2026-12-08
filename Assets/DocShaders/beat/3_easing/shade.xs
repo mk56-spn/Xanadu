@@ -9,7 +9,7 @@ void rise(inout colour c, float x, Ease easing, Text name)
     c.paint(Label(name.sans(), 22).moved(float2(x, 105)), colours.white.withAlpha(0.7));
 }
 
-float4 shade(ItemInput i)
+colour shade()
 {
     colour c = colours.midnightBlue;
 

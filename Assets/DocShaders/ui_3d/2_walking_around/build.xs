@@ -47,23 +47,18 @@ system panelDraw after walk each meshlet m (4 corners, 2 triangles) out wallDept
     m.triangle = (t & 1) == 0 ? uint3(first, first + 1, first + 2) : uint3(first + 1, first + 3, first + 2);
     raster m
 
-    each fragment ItemInput i
+    each fragment i
     {
-        merge panelLook(i) into wallColour;
+        float aa = quadAa(i.local);
+        Measured card = Box(PanelSize, 16).measured(i.local);
+        colour c = colour(0.13, 0.16, 0.22);
+        c.paint(Stripes(18).moved(float2(time * 12, 0)).filled(i.local, aa), colour(0.16, 0.20, 0.28));
+        c.paint(card.outlined(3, aa), colour(0.36, 0.54, 0.85));
+        c.paint(Label(text("WALK AROUND ME").sans(), 28).moved(float2(0, -32)).filled(i.local, aa), colours.white);
+        c.paint(Label(text("WASD  SHIFT  SPACE").sans(), 16).moved(float2(0, 18)).filled(i.local, aa), colour(0.96, 0.80, 0.36));
+        merge c.withAlpha(card.filled(aa)) into wallColour;
         merge float4(i.world, 1) into wallWorld;
     }
-}
-
-float4 panelLook(ItemInput i)
-{
-    float aa = quadAa(i.local);
-    Measured card = Box(PanelSize, 16).measured(i.local);
-    colour c = colour(0.13, 0.16, 0.22);
-    c.paint(Stripes(18).moved(float2(time * 12, 0)).filled(i.local, aa), colour(0.16, 0.20, 0.28));
-    c.paint(card.outlined(3, aa), colour(0.36, 0.54, 0.85));
-    c.paint(Label(text("WALK AROUND ME").sans(), 28).moved(float2(0, -32)).filled(i.local, aa), colours.white);
-    c.paint(Label(text("WASD  SHIFT  SPACE").sans(), 16).moved(float2(0, 18)).filled(i.local, aa), colour(0.96, 0.80, 0.36));
-    return c.withAlpha(card.filled(aa));
 }
 
 colour skyToward(float3 way) => colour(0.14, 0.17, 0.23).tinted(colour(0.03, 0.04, 0.08), saturate(-way.y * 2.2));
@@ -95,20 +90,15 @@ present(shown);
 
 system hud once
 {
-    ItemVertex corner(uint k) => view[0].panel(item.corner(k), Rect(24, 24, 520, 68));
-    raster 4 corners of corner as strip
+    ItemVertex corner(uint k) => view.panel(item.corner(k), Rect(24, 24, 520, 68));
+    raster quad of corner
 
-    each fragment ItemInput i
+    each fragment i
     {
-        merge hudLook(i) into frame with blend mix;
+        colour c = colours.transparent;
+        c.paint(Box(float2(496, 44), 10).filled(i.local, 1), colour(0.03, 0.04, 0.06, 0.72));
+        Text msg = cursor.captured ? text("WASD  ESC RELEASES") : text("CLICK TO WALK");
+        c.paint(Label(msg.sans(), 16).filled(i.local, 1), colours.white.withAlpha(0.9));
+        merge c into frame with blend mix;
     }
-}
-
-float4 hudLook(ItemInput i)
-{
-    colour c = colours.transparent;
-    c.paint(Box(float2(496, 44), 10).filled(i.local, 1), colour(0.03, 0.04, 0.06, 0.72));
-    Text msg = cursor.captured ? text("WASD  ESC RELEASES") : text("CLICK TO WALK");
-    c.paint(Label(msg.sans(), 16).filled(i.local, 1), colours.white.withAlpha(0.9));
-    return c;
 }

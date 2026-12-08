@@ -109,4 +109,52 @@ public sealed class PaintTests
         Assert.That(Role(2, "Meter"), Is.EqualTo(WordRole.Value));
         Assert.That(Names.Of([text]).Types, Does.Contain("Kind"));
     }
+
+    [Test]
+    public void NewKeywordsAndShorthandsPaintProperly()
+    {
+        const string text = """
+            uniform int mode;
+            system setup once { }
+            when mode
+            {
+                system q once
+                {
+                    ItemVertex corner(uint k) { return item.corner(k); }
+                    raster quad of corner
+                    each fragment f { merge f.colour into frame; }
+                }
+            }
+            else
+            {
+                system plain once
+                {
+                    raster item
+                    each fragment i { merge i.colour into frame; }
+                }
+            }
+            tree.run() after setup;
+            """;
+        Analysis analysis = Analysis.Of([("t.xs", text)]);
+        WordRole? Role(int line, string word, int nth = 0) => Analysis.Words(analysis.Files.First())
+            .Where(found => found.GetComponent<Lexeme>().Token is { } token && token.Line == line && token.Text == word).ElementAt(nth)
+            is var w && w.HasComponent<Role>() ? w.GetComponent<Role>().Value : null;
+
+        Assert.That(Role(3, "when"), Is.EqualTo(WordRole.Keyword));
+        Assert.That(Role(3, "mode"), Is.EqualTo(WordRole.Value));
+        Assert.That(Role(8, "raster"), Is.EqualTo(WordRole.Keyword));
+        Assert.That(Role(8, "quad"), Is.EqualTo(WordRole.Keyword));
+        Assert.That(Role(8, "of"), Is.EqualTo(WordRole.Keyword));
+        Assert.That(Role(8, "corner"), Is.EqualTo(WordRole.Function));
+        Assert.That(Role(9, "fragment"), Is.EqualTo(WordRole.Fragment));
+        Assert.That(Role(9, "f", 0), Is.EqualTo(WordRole.Value));
+        Assert.That(Role(9, "f", 1), Is.EqualTo(WordRole.Value));
+        Assert.That(Role(12, "else"), Is.EqualTo(WordRole.Keyword));
+        Assert.That(Role(16, "raster"), Is.EqualTo(WordRole.Keyword));
+        Assert.That(Role(16, "item"), Is.EqualTo(WordRole.Keyword));
+        Assert.That(Role(17, "i", 0), Is.EqualTo(WordRole.Value));
+        Assert.That(Role(17, "i", 1), Is.EqualTo(WordRole.Value));
+        Assert.That(Role(20, "after"), Is.EqualTo(WordRole.Keyword));
+        Assert.That(Role(20, "setup"), Is.EqualTo(WordRole.System));
+    }
 }

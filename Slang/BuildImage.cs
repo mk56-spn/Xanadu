@@ -51,7 +51,8 @@ public enum StencilMode
 /// <param name="Mips">Mip count: 1 for single-level, 0 for full chain (<c>[Mips]</c>), or explicit <c>n &gt;= 2</c> (<c>[Mips(n)]</c>).</param>
 public sealed record BuildImage(string Name, string Format, string Type, float Clear, int Start, int End,
     ImageLife Life = ImageLife.Frame, int Source = -1, ImageSize Size = default, float[]? Channels = null, bool Shared = false,
-    bool View = false, bool Depth = false, ImageKind Kind = ImageKind.Texture2D, int DepthOrLayers = 1, int Mips = 1, bool Stencil = false)
+    bool View = false, bool Depth = false, ImageKind Kind = ImageKind.Texture2D, int DepthOrLayers = 1, int Mips = 1, bool Stencil = false,
+    string? Bundle = null)
 {
     /// <summary>The frame's, not an item's: <c>[Shared]</c> or <c>[View]</c>, sized against the screen, read at <c>i.pixel</c>.</summary>
     public bool Screen => Shared || View;

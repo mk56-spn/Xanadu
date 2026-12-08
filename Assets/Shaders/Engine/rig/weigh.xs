@@ -174,8 +174,6 @@ float weighRelax(SkinWeigh w, uint p, float2 axis)
     return best;
 }
 
-void weighSync() { AllMemoryBarrierWithGroupSync(); }
-
 /// Every point's distance from bone slot `b` through the art, into its share's slot. It starts from the points along
 /// the bone within about a cell of it (or, with none, the nearest), then relaxes over the covered cells until settled.
 void weighThrough(SkinWeigh w, uint first, uint b, uint count, float cell, uint me)
@@ -192,7 +190,7 @@ void weighThrough(SkinWeigh w, uint first, uint b, uint count, float cell, uint 
         sWeighClosest = asuint(FAR);
         sWeighClosestAt = 0xffffffffu;
     }
-    weighSync();
+    sync();
     for (uint p = me; p < count; p += WEIGH_THREADS)
     {
         sWeighDistance[p] = FAR;
@@ -209,7 +207,7 @@ void weighThrough(SkinWeigh w, uint first, uint b, uint count, float cell, uint 
             sWeighSeeded = 1;
         }
     }
-    weighSync();
+    sync();
     // A bone that runs past the art, such as the hips over a leg, reaches it where it comes nearest: the first such point.
     if (sWeighSeeded == 0)
     {
@@ -218,7 +216,7 @@ void weighThrough(SkinWeigh w, uint first, uint b, uint count, float cell, uint 
             if (weighOnArt(w, p) && asuint(weighDistance(w, first, bone, sWeighAt[p])) == sWeighClosest)
                 InterlockedMin(sWeighClosestAt, p);
         }
-        weighSync();
+        sync();
         if (me == 0 && sWeighClosestAt != 0xffffffffu)
             sWeighDistance[sWeighClosestAt] = asfloat(sWeighClosest);
     }
@@ -226,7 +224,7 @@ void weighThrough(SkinWeigh w, uint first, uint b, uint count, float cell, uint 
     {
         if (me == 0)
             sWeighChanged = 0;
-        weighSync();
+        sync();
         for (uint p = me; p < count; p += WEIGH_THREADS)
         {
             if (!weighOnArt(w, p))
@@ -238,15 +236,15 @@ void weighThrough(SkinWeigh w, uint first, uint b, uint count, float cell, uint 
                 sWeighChanged = 1;
             }
         }
-        weighSync();
+        sync();
         bool more = sWeighChanged != 0;
-        weighSync();
+        sync();
         if (!more)
             break;
     }
     for (uint p = me; p < count; p += WEIGH_THREADS)
         skinShares[w.firstInfluence + p * w.bones + b] = sWeighDistance[p];
-    weighSync();
+    sync();
 }
 
 /// A bone's share before it is evened out: the nearest gets 1, the ones about as near, within the blend width, share in.
@@ -279,7 +277,7 @@ system weigh each i < weighCount * WEIGH_THREADS in groups of WEIGH_THREADS
         sWeighAt[p] = skinPoints[w.firstPoint + p].rest;
     for (uint k = me; k < cells && k < WEIGH_POINTS; k += WEIGH_THREADS)
         sWeighCovered[k] = skinCells[w.firstCell + k];
-    weighSync();
+    sync();
 
     float cell = max(distance(sWeighAt[1], sWeighAt[0]), distance(sWeighAt[w.columns], sWeighAt[0]));
     for (uint b = 0; b < w.bones; b++)
@@ -311,7 +309,7 @@ system weigh each i < weighCount * WEIGH_THREADS in groups of WEIGH_THREADS
             skinShares[w.firstInfluence + p * w.bones + b] = share < LEAST_SHARE ? 0.0 : share / kept;
         }
     }
-    weighSync();
+    sync();
     if (me == 0)
         skinStamps[w.slot] = w.stamp;
 }

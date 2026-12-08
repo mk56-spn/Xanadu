@@ -124,9 +124,9 @@ float4 haloOf(Drawn p, float2 half, float2 uv, float4 colour)
 system ordered after prepass each k given by host
 {
     ItemVertex corner(uint n) { return cornerOf(item.corner(n), placed[k]); }
-    raster 4 corners of corner as strip
+    raster quad of corner
 
-    each fragment ItemInput i
+    each fragment i
     {
         merge primitiveLook(i) into frame with blend mix;
     }
@@ -176,9 +176,9 @@ float4 primitiveLook(ItemInput i)
 system prepass after expand each k given by host
 {
     ItemVertex corner(uint n) { return cornerOf(item.corner(n), opaque[k]); }
-    raster 4 corners of corner as strip
+    raster quad of corner
 
-    each fragment ItemInput i
+    each fragment i
     {
         merge float4(i.vertexColour.rgb, 1.0) into frame;
     }

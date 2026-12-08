@@ -2,7 +2,7 @@
 import xanadu;
 
 // Rows: hsv vs oklch rainbow, rgb lerp vs oklab mix, colour maps, blackbody, tonemaps on an HDR ramp.
-float4 shade(ItemInput i, Canvas canvas)
+float4 shade(ItemInput i)
 {
     float x = i.uv.x;
     int row = int(i.uv.y * 10);

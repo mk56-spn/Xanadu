@@ -3,7 +3,7 @@ import xanadu;
 
 
 [Target(64)]
-float4 shade(ItemInput i)
+colour shade()
 {
 
     let s  = Star(3, 28).scaled(beats.bounce() / 2 ).rotated(time * 3).moved(float2(1, 0)).measured();

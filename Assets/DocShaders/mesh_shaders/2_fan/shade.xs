@@ -19,7 +19,7 @@ system fan each meshlet m (13 corners, 12 triangles)
     m.triangle = uint3(0, 1 + k, 1 + (k + 1) % POINTS);
     raster m
 
-    each fragment ItemInput f
+    each fragment f
     {
         merge colours.gold into frame;
     }

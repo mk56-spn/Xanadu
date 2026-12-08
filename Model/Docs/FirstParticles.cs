@@ -15,7 +15,7 @@ internal static class FirstParticles
             "anything and the picture follows as you type. RESET puts the step back; nothing is saved.")
         .Walkthrough(
             new DocStep(
-                "A crowd. speck is a draw: its body rasters the item's quad (raster 4 corners of corner as strip), " +
+                "A crowd. speck is a draw: its body rasters the item's quad (raster quad of corner), " +
                 "and each i < COUNT draws it 400 times, i saying which one. corner places the quad's corners; the " +
                 "each fragment block merges a colour into the frame. Nothing is remembered: each dot works out " +
                 "where it is from its number and the time, so it can only follow a path you can write down.",

@@ -5,7 +5,7 @@ import xanadu;
 
 [Default(0.35)] uniform float dissolve_amount;
 [Default(40)] uniform float dissolve_scale;
-[Default(1, 0.55, 0.15, 0.08)] uniform float4 dissolve_edge;
+[Default(1, 0.55, 0.15, 0.08)] uniform colour dissolve_edge;
 
 float4 shade(ItemInput i)
 {
@@ -13,7 +13,7 @@ float4 shade(ItemInput i)
     float cut = dissolve_amount * (1.0 + dissolve_edge.a);
     float left = n - cut;
     if (left < 0.0)
-        return float4(i.colour.rgb, 0.0);
+        return i.colour.withAlpha(0.0);
     float rim = 1.0 - smoothstep(0.0, max(dissolve_edge.a, 1e-3), left);
     float burning = dissolve_amount > 0.0 ? rim : 0.0;
     return i.colour.tinted(dissolve_edge, burning);

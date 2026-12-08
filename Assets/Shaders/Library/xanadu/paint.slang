@@ -50,6 +50,14 @@ public struct Look
 
 public extension float4
 {
+    /// Lays `top` on this colour by its own alpha, by `how`: its mode mixes the colours,
+    /// its alpha choice says what happens to the alpha (blend.add adds light, blend.behind goes
+    /// underneath, blend.erase multiplies alpha).
+    [mutating] public void layer(colour top, blend.Blend how = blend.normal)
+    {
+        this = blend.composite(how, this, top);
+    }
+
     /// Lays `top` on this colour where `coverage` (0..1) is, by `how`: its mode mixes the
     /// colours, its alpha choice says what happens to the alpha (blend.behind: `top` goes
     /// underneath, showing only where this colour is see-through; blend.erase: a see-through `top` erases).
@@ -68,6 +76,12 @@ public extension float4
     [mutating] public void paint<G : IGradient>(G gradient, colour from, colour to, blend.Blend how = blend.normal)
     {
         this = blend.composite(how, this, gradient.coloured(from, to));
+    }
+
+    /// Lays `gradient` over this colour, `from` at its start fading to transparent of the same rgb, by `how`.
+    [mutating] public void paint<G : IGradient>(G gradient, colour from, blend.Blend how = blend.normal)
+    {
+        this = blend.composite(how, this, gradient.coloured(from, from.withAlpha(0.0)));
     }
 
     /// Paints `shape` in `look`: its fill, then its outline on top, by `how`.
@@ -100,6 +114,14 @@ public extension float4
         return r;
     }
 
+    /// A copy with `top` laid on by its own alpha, by `how`.
+    public colour layered(colour top, blend.Blend how = blend.normal)
+    {
+        colour r = this;
+        r.layer(top, how);
+        return r;
+    }
+
     /// A copy with `top` laid on where `coverage` (0..1) is.
     public colour painted(float coverage, colour top = colours.white, blend.Blend how = blend.normal)
     {
@@ -113,6 +135,22 @@ public extension float4
     {
         colour r = this;
         r.paint(shape.filled(), top, how);
+        return r;
+    }
+
+    /// A copy with `gradient` laid on, `from` at its start fading to `to` at its end, by `how`.
+    public colour painted<G : IGradient>(G gradient, colour from, colour to, blend.Blend how = blend.normal)
+    {
+        colour r = this;
+        r.paint(gradient, from, to, how);
+        return r;
+    }
+
+    /// A copy with `gradient` laid on, `from` at its start fading to transparent of the same rgb, by `how`.
+    public colour painted<G : IGradient>(G gradient, colour from, blend.Blend how = blend.normal)
+    {
+        colour r = this;
+        r.paint(gradient, from, how);
         return r;
     }
 

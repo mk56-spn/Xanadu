@@ -1,5 +1,5 @@
 // Step 3: A layout tree on a 3D plane.
-// Run ui.layout over a tree of rows, then hand each row to UiPlane.rowQuad() at a depth offset per nesting level.
+// Run ui.layout over a tree of rows with tree.run(), then hand each row to UiPlane.rowQuad() at a depth offset per nesting level.
 // Depth buffering (out wallDepth / in wallDepth) gives real 3D relief between containers and controls.
 import xanadu;
 import ui;
@@ -57,32 +57,21 @@ system setup once
         tree.clear(r);
 
     tree.positions[0] = float2(0);
-    tree.boxes[0] = centred(float2(480, 310));
-    tree.containers[0] = Container.fixedStack(0, AlignStart, AlignStretch, 16, 12);
+    tree.size(0, float2(480, 310));
+    tree.containers[0] = Container.fixedStack(Vertical, AlignStart, AlignStretch, 16, 12);
 
-    tree.boxes[1] = centred(float2(448, 46));
-    tree.boxes[2] = centred(float2(448, 220));
+    tree.size(1, float2(448, 46));
+    tree.flex(2, float2(448, 220));
     tree.containers[2] = Container.fixedStack(Horizontal, AlignStart, AlignStretch, 0, 12);
-    tree.flexes[2] = Flex.grows(float2(448, 220));
 
-    tree.boxes[3] = centred(float2(218, 220));
-    tree.containers[3] = Container.fixedStack(0, AlignStart, AlignStretch, 12, 10);
-    tree.flexes[3] = Flex.grows(float2(218, 220));
+    tree.flex(3, float2(218, 220));
+    tree.containers[3] = Container.fixedStack(Vertical, AlignStart, AlignStretch, 12, 10);
 
-    tree.boxes[4] = centred(float2(218, 220));
-    tree.containers[4] = Container.fixedStack(0, AlignStart, AlignStretch, 12, 10);
-    tree.flexes[4] = Flex.grows(float2(218, 220));
+    tree.flex(4, float2(218, 220));
+    tree.containers[4] = Container.fixedStack(Vertical, AlignStart, AlignStretch, 12, 10);
 
-    for (uint r = 5; r <= 7; r++)
-    {
-        tree.boxes[r] = centred(float2(194, 48));
-        tree.flexes[r] = Flex.grows(float2(194, 48));
-    }
-    for (uint r = 8; r <= 10; r++)
-    {
-        tree.boxes[r] = centred(float2(194, 48));
-        tree.flexes[r] = Flex.grows(float2(194, 48));
-    }
+    for (uint r = 5; r <= 10; r++)
+        tree.flex(r, float2(194, 48));
 
     tree.parents[1] = 0; tree.parents[2] = 0;
     tree.parents[3] = 2; tree.parents[4] = 2;
@@ -93,22 +82,14 @@ system setup once
     tree.shape();
 }
 
-system prep after setup each r < Nodes
-{
-    tree.prep(r);
-}
+tree.run() after setup;
 
-system layOut after prep each thread < 512 in groups of 512
-{
-    tree.layOut(thread);
-}
-
-system boxQuads after layOut, walk each meshlet m (4 corners, 2 triangles) out wallDepth
+system boxQuads after tree_run, walk each meshlet m (4 corners, 2 triangles) out wallDepth
 {
     m = panelPlane().rowQuad(m, tree, 0, 0.0, eyeOn(boxSize));
     raster m
 
-    each fragment ItemInput i
+    each fragment i
     {
         float aa = quadAa(i.local);
         Measured card = Box(tree.laidBoxes[0].size(), 16).measured(i.local);
@@ -129,37 +110,30 @@ system frontQuads after boxQuads each meshlet m (40 corners, 20 triangles) in wa
     m = panelPlane().rowQuad(m, tree, r, float(depthOf(r)) * max(rise, 0.5), eyeOn(boxSize));
     raster m
 
-    each fragment ItemInput i
+    each fragment i
     {
-        merge frontLook(i) into wallColour with blend mix;
+        uint r = FrontRows[drawnTriangle / 2];
+        if (r == 2)
+            merge colours.transparent into wallColour with blend mix;
+
+        float2 size = tree.laidBoxes[r].size();
+        float aa = quadAa(i.local);
+        Measured shape = Box(size, 10).measured(i.local);
+
+        colour fill = r == 1 ? colour(0.20, 0.24, 0.34)
+                    : r <= 4 ? colour(0.16, 0.20, 0.28).withAlpha(0.82)
+                    : r <= 7 ? colour(0.22, 0.44, 0.72)
+                             : colours.oklch(0.68, 0.17, float(r - 8) / 3.0);
+
+        colour c = colours.transparent;
+        c.paint(shape.filled(aa), fill);
+        c.paint(shape.outlined(1.5, aa), fill.brightened(1.4));
+        if (r == 1)
+            c.paint(Label(text("3D LAYOUT LAYERS").sans(), 18).filled(i.local, aa), colours.white);
+        else if (r >= 5 && r <= 7)
+            c.paint(Label(text("BTN ").appended(r - 4).sans(), 14).filled(i.local, aa), colours.white);
+        merge c into wallColour with blend mix;
     }
-}
-
-float4 frontLook(ItemInput i)
-{
-    uint r = FrontRows[drawnTriangle / 2];
-    if (r == 2)
-        return colours.transparent;
-    float2 size = tree.laidBoxes[r].size();
-    float aa = quadAa(i.local);
-    Measured shape = Box(size, 10).measured(i.local);
-
-    colour fill = r == 1 ? colour(0.20, 0.24, 0.34)
-                : r <= 4 ? colour(0.16, 0.20, 0.28).withAlpha(0.82)
-                : r <= 7 ? colour(0.22, 0.44, 0.72)
-                         : colours.oklch(0.68, 0.17, float(r - 8) / 3.0);
-
-    colour c = colours.transparent;
-    c.paint(shape.filled(aa), fill);
-    c.paint(shape.outlined(1.5, aa), fill.brightened(1.4));
-    if (r == 1)
-        c.paint(Label(text("3D LAYOUT LAYERS").sans(), 18).filled(i.local, aa), colours.white);
-    else if (r >= 5 && r <= 7)
-    {
-        Text bt = text("BTN "); bt.append(r - 4);
-        c.paint(Label(bt.sans(), 14).filled(i.local, aa), colours.white);
-    }
-    return c;
 }
 
 colour skyToward(float3 way) => colour(0.14, 0.17, 0.23).tinted(colour(0.03, 0.04, 0.08), saturate(-way.y * 2.2));
@@ -191,19 +165,14 @@ present(shown);
 
 system hud once
 {
-    ItemVertex corner(uint k) => view[0].panel(item.corner(k), Rect(24, 24, 480, 68));
-    raster 4 corners of corner as strip
+    ItemVertex corner(uint k) => view.panel(item.corner(k), Rect(24, 24, 480, 68));
+    raster quad of corner
 
-    each fragment ItemInput i
+    each fragment i
     {
-        merge hudLook(i) into frame with blend mix;
+        colour c = colours.transparent;
+        c.paint(Box(float2(456, 44), 10).filled(i.local, 1), colour(0.03, 0.04, 0.06, 0.72));
+        c.paint(Label(text("WALK FOR DEPTH").sans(), 15).filled(i.local, 1), colours.white.withAlpha(0.9));
+        merge c into frame with blend mix;
     }
-}
-
-float4 hudLook(ItemInput i)
-{
-    colour c = colours.transparent;
-    c.paint(Box(float2(456, 44), 10).filled(i.local, 1), colour(0.03, 0.04, 0.06, 0.72));
-    c.paint(Label(text("WALK FOR DEPTH").sans(), 15).filled(i.local, 1), colours.white.withAlpha(0.9));
-    return c;
 }

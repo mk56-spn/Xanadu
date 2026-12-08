@@ -108,9 +108,11 @@ public sealed class XsAccess
         null => Checks.IsReserved(buffer.Name) ? null : buffer.Name,
     };
 
-    /// <summary>The images a runner image is: its members when it is a pack, else itself.</summary>
+    /// <summary>The images a runner image is: its members when it is a pack, else itself (and its owning block, if any).</summary>
     private static IEnumerable<string> ImageNames(StackBuild build, int image) =>
         build.Packs.FirstOrDefault(pack => pack.Texture == image) is { } pack
             ? pack.Members.Select(member => member.Image.Name)
-            : [build.Images[image].Name];
+            : build.Images[image].Bundle is { } bundle
+                ? [build.Images[image].Name, bundle]
+                : [build.Images[image].Name];
 }

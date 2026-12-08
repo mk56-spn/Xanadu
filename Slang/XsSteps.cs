@@ -64,28 +64,28 @@ internal static class XsSteps
             : step)];
 
     /// <summary>
-    /// A block's library pass or schedule run at the top level (<c>field.spread(fade, spread);</c>, <c>motif.rebuild(make);</c>)
-    /// as a system that writes the block, for the order. A system it is lent runs inside it, not on its own: what that
-    /// system reads and writes is the run's.
+    /// A block's library pass or schedule run at the top level (<c>field.spread(fade, spread);</c>, <c>motif.rebuild(make);</c>,
+    /// <c>ui.run(view);</c>) as a system for ordering. A read-only schedule or draw reads its receiver block rather than writing it;
+    /// any other declared arguments are recorded as reads so writers run first.
     /// </summary>
-    public static SystemItem BlockRun(UseItem use, IReadOnlyList<SystemItem> lent) => new(use.At, use.Line, $"{use.OnBlock!.Value.Block}_{use.OnBlock.Value.Verb}", null,
-        [.. lent.SelectMany(system => system.After).Distinct()], new OnceDomain(), [.. lent.SelectMany(system => system.Reads).Distinct()],
-        [use.OnBlock.Value.Block, .. lent.SelectMany(system => system.Own is { } own ? system.Writes.Append(own) : system.Writes).Where(name => name != use.OnBlock.Value.Block).Distinct()],
-        new Span(use.At.End, use.At.End), [], When: use.When);
-
-    /// <summary>Its step: a call of the library's pass or schedule, lent the block, the numbers written and the systems' passes.</summary>
-    public static BuildStep BlockStep(UseItem use, int at, Func<string, int?> system)
+    public static SystemItem BlockRun(UseItem use, IReadOnlyList<SystemItem> lent, IReadOnlyDictionary<string, string> blockTypes,
+        IReadOnlySet<string> declared)
     {
-        List<BuildExpression> numbers = [];
-        List<int> passes = [];
-        foreach (string argument in use.Arguments)
-        {
-            if (system(argument.Trim()) is { } pass)
-                passes.Add(pass);
-            else
-                numbers.Add(BuildPasses.ParseAt(argument, at));
-        }
-
-        return XsCompute.When(new BuildBlockCall(at, use.OnBlock!.Value.Block, use.OnBlock.Value.Verb, [.. numbers], [.. passes]), use.When, at);
+        (string block, string verb) = use.OnBlock!.Value;
+        bool readOnly = blockTypes.TryGetValue(block, out string? type)
+            && StackLibrary.On(type, verb) is [(_, var pass, var schedule)]
+            && (pass?.Draw is not null || schedule?.ReadOnly == true);
+        IEnumerable<string> argReads = use.Arguments.Select(a => a.Trim()).Where(declared.Contains);
+        string[] reads = [.. (readOnly ? argReads.Prepend(block) : argReads).Concat(lent.SelectMany(system => system.Reads)).Distinct()];
+        string[] writes = readOnly
+            ? [.. lent.SelectMany(system => system.Own is { } own ? system.Writes.Append(own) : system.Writes).Distinct()]
+            : [block, .. lent.SelectMany(system => system.Own is { } own ? system.Writes.Append(own) : system.Writes).Where(name => name != block).Distinct()];
+        return new(use.At, use.Line, $"{block}_{verb}", null,
+            [.. (use.After ?? []).Concat(lent.SelectMany(system => system.After)).Distinct()], new OnceDomain(), reads, writes,
+            new Span(use.At.End, use.At.End), [], When: use.When);
     }
+
+    /// <summary>Its step: a call of the library's pass or schedule, resolved once all bundles, buffers and images exist.</summary>
+    public static BuildStep BlockStep(UseItem use, int at, IReadOnlyDictionary<string, int> lent) =>
+        XsCompute.When(new BuildBlockCall(at, use.OnBlock!.Value.Block, use.OnBlock.Value.Verb, [.. use.Arguments], lent), use.When, at);
 }

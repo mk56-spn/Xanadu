@@ -10,8 +10,8 @@ import xanadu;
 // How far a tip bends at full wind (playfield units), how fast blades sway, how hard gusts push (0..1).
 [Default(16, 1, 0.5, 0)] uniform float4 grass_wind;
 // The blade's colour is multiplied by root at its root, tip at its tip.
-[Default(0.5, 0.62, 0.5, 1)] uniform float4 grass_root;
-[Default(1.25, 1.3, 1.05, 1)] uniform float4 grass_tip;
+[Default(0.5, 0.62, 0.5, 1)] uniform colour grass_root;
+[Default(1.25, 1.3, 1.05, 1)] uniform colour grass_tip;
 
 float4 shade(ItemInput i)
 {

@@ -1,8 +1,8 @@
 import xanadu;
 
-float4 shade(ItemInput i)
+colour shade(Canvas canvas)
 {
-    float2 p = i.canvas.centred;
+    float2 p = canvas.centred;
 
     // Two dusty volumetric spotlights crossing from the top corners.
     float leftAngle = 1.05 + sin(time * 0.8) * 0.3;
@@ -12,7 +12,7 @@ float4 shade(ItemInput i)
     light += beams.lightCone(p, float2(240, -165), rightAngle, colours.hotPink, 0.2, 520, 0.45, 0.7);
 
     colour c = colour(0.015, 0.018, 0.032, 1);
-    colour f = flare.toColour(light, flare.edgeFade(i.canvas, 0.06));
-    c.paint(f.a, f.withAlpha(1), blend.add);
+    colour f = flare.toColour(light, flare.edgeFade(canvas, 0.06));
+    c.layer(f, blend.add);
     return c;
 }

@@ -5,7 +5,7 @@ import xanadu;
 [Default(0)] uniform float smear_angle;
 [Default(0.75)] uniform float smear_fade;
 [Default(6)] uniform float smear_streaks;
-[Colour] [Default(1, 0.85, 0.5, 1)] uniform float4 smear_tint;
+[Default(1, 0.85, 0.5, 1)] uniform colour smear_tint;
 
 float4 shade(ItemInput i)
 {

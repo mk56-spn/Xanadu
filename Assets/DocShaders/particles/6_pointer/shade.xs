@@ -94,16 +94,11 @@ system speck each entity e (in Spark s) from living
         v.colour = c.withAlpha(0.15 * (1 - lived));
         return v;
     }
-    raster 4 corners of corner as strip
+    raster quad of corner
 
-    each fragment ItemInput f
+    each fragment f
     {
-        merge look(f) into frame with blend add;
+        float cover = particles.cover(SHAPE, f.local, f.uv.x, f.uv.y);
+        merge colour(f.colour.rgb, f.colour.a * cover) into frame with blend add;
     }
-}
-
-float4 look(ItemInput i)
-{
-    float cover = particles.cover(SHAPE, i.local, i.uv.x, i.uv.y);
-    return float4(i.vertexColour.rgb, i.vertexColour.a * cover);
 }

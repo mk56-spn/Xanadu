@@ -98,7 +98,7 @@ system draw after measure each pixel s in shown
     float3 bg = float3(0.08, 0.09, 0.11);
     if (info.x == 0 || info.y == 0)
     {
-        s.value = float4(bg, 1);
+        s.value = colour(bg);
         return;
     }
 
@@ -109,7 +109,7 @@ system draw after measure each pixel s in shown
     float2 local = (canvas.centred + drawn * 0.5) / max(drawn, float2(1));
     if (local.x < 0 || local.x > 1 || local.y < 0 || local.y > 1)
     {
-        s.value = float4(bg, 1);
+        s.value = colour(bg);
         return;
     }
 
@@ -140,7 +140,7 @@ system draw after measure each pixel s in shown
     // Checkerboard behind transparency.
     float3 checker = lerp(float3(0.14, 0.15, 0.18), float3(0.10, 0.11, 0.13), Checker(8.0).filled(s.screenPixel));
     float3 finalRgb = lerp(checker, rgb, alpha);
-    s.value = float4(finalRgb, 1);
+    s.value = colour(finalRgb);
 }
 
 present(shown);

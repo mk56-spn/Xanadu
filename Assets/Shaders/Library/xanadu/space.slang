@@ -75,16 +75,18 @@ public interface IPlaced3
     public property Placement3 placement3 { get; set; }
 }
 
-/// A perspective camera on the origin from `distance` in front (it looks along +z), `focal` the
-/// lens in pixels: the default (`focal` = `distance`) shows depth 0 at 1:1. orbited swings it
-/// round the origin.
+/// A perspective camera on `target` (the origin by default) from `distance` in front (it looks
+/// along +z), `focal` the lens in pixels: the default (`focal` = `distance`) shows depth 0 at 1:1.
+/// orbited swings it round `target`; lookingAt moves what it orbits and looks at.
 public struct Camera
 {
     public float distance;
     public float focal;
-    /// How far it has swung round the origin: right (yaw), up (pitch), in radians.
+    /// How far it has swung round `target`: right (yaw), up (pitch), in radians.
     public float yaw = 0.0;
     public float pitch = 0.0;
+    /// What it orbits and looks at: the origin by default.
+    public float3 target = float3(0.0);
 
     public __init(float distance, float focal = 0.0)
     {
@@ -102,7 +104,7 @@ public struct Camera
         yaw = atan2(-eye.x, -eye.z);
     }
 
-    /// A copy swung round the origin, `yaw` to the right and `pitch` up, in radians.
+    /// A copy swung round `target`, `yaw` to the right and `pitch` up, in radians.
     public Camera orbited(float yaw, float pitch)
     {
         Camera c = this;
@@ -111,11 +113,19 @@ public struct Camera
         return c;
     }
 
+    /// A copy orbiting and looking at `target` instead of the origin.
+    public Camera lookingAt(float3 target)
+    {
+        Camera c = this;
+        c.target = target;
+        return c;
+    }
+
     /// A world point in the camera's own space: x right, y down, z ahead of it.
     public float3 viewed(float3 p)
     {
         // Swinging the camera one way is turning the world the other.
-        p = rotate3(p, float3(0.0, -yaw, 0.0));
+        p = rotate3(p - target, float3(0.0, -yaw, 0.0));
         p = rotate3(p, float3(pitch, 0.0, 0.0));
         return p + float3(0.0, 0.0, distance);
     }
@@ -149,7 +159,7 @@ public struct Camera
         {
             float3 e = float3(0.0, 0.0, -distance);
             e = rotate3(e, float3(-pitch, 0.0, 0.0));
-            return rotate3(e, float3(0.0, yaw, 0.0));
+            return target + rotate3(e, float3(0.0, yaw, 0.0));
         }
     }
 }

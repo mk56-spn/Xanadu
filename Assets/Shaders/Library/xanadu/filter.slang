@@ -79,6 +79,38 @@ public struct TexturePicture : IPicture
     }
 };
 
+/// A sampled image handle (`sampled(image)`) as a picture covering `pixels`: `pictures.of(sampled(scene), px.size)`.
+public struct SampledPicture : IPicture
+{
+    public Sampled source;
+    public float2 pixels;
+
+    public __init(Sampled source, float2 pixels)
+    {
+        this.source = source;
+        this.pixels = pixels;
+    }
+
+    public float4 at(float2 uv, float lod) => source.at(uv * pixels, pixels, lod);
+    public property float2 size => pixels;
+};
+
+/// A storage image as a picture covering `pixels`, bilinearly filtered: `pictures.of(scene, px.size)`.
+public struct ImagePicture : IPicture
+{
+    public Image<float4> source;
+    public float2 pixels;
+
+    public __init(Image<float4> source, float2 pixels)
+    {
+        this.source = source;
+        this.pixels = pixels;
+    }
+
+    public float4 at(float2 uv, float lod) => filtered(source, uv * pixels, pixels);
+    public property float2 size => pixels;
+};
+
 /// Where pictures come from.
 public namespace pictures
 {
@@ -90,6 +122,12 @@ public namespace pictures
 
     /// Any texture the effect binds.
     public TexturePicture of(Sampler2D texture) => TexturePicture(texture);
+
+    /// A sampled image handle (`sampled(image)`) covering `size` pixels.
+    public SampledPicture of(Sampled source, float2 size) => SampledPicture(source, size);
+
+    /// A storage image covering `size` pixels, bilinearly filtered.
+    public ImagePicture of(Image<float4> source, float2 size) => ImagePicture(source, size);
 }
 
 // ---- What every picture can do ----------------------------------------------------

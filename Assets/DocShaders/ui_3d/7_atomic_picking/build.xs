@@ -1,6 +1,6 @@
-// Step 7: Atomic picking across a room of panels (Pick, hitsSlab).
-// Each thread tests one panel's 3D bounding slab (hitsSlab); only intersected panels are tested row-by-row
-// into Pick(picked): pass 1 atomically records the nearest distance (InterlockedMin), pass 2 claims the winning row.
+// Step 7: Atomic picking across a room of panels (block Pick, block Gathered, hitsSlab).
+// Each thread tests one panel's 3D bounding slab (hitsSlab) and gathers intersected panels into Gathered<uint>;
+// only those panels run two passes over Pick: pass 1 atomically records the nearest distance (InterlockedMin), pass 2 claims the winning row.
 import xanadu;
 import ui;
 import ui.layout;
@@ -23,9 +23,8 @@ outbox PointerHold hold;
 [Screen(1920, 1080)] inbox Screen view;
 
 list Aim aim[1];
-list uint picked[2];
-list uint hitPanels[Panels];
-list uint hitPanelCount[1];
+block Pick pick;
+block Gathered<uint> hitPanels[Panels];
 list float controlValues[Nodes];
 list UiPlane placed[Panels];
 
@@ -41,7 +40,6 @@ uint localOf(uint r) => r % RowsPerPanel;
 uint kindOf(uint r) { uint l = localOf(r); return l == 3 ? KindButton : l == 4 ? KindToggle : l == 5 ? KindSlider : 0; }
 uint depthOf(uint r) { uint l = localOf(r); return l == 0 ? 0 : l <= 2 ? 1 : 2; }
 float depthOut(uint r) => float(depthOf(r)) * max(rise, 0.5);
-uint pickedRow() => Pick(picked).row();
 
 Eye eyeOn(float2 box) => walker.eye(box, 1.1);
 
@@ -61,18 +59,16 @@ system setup once
     for (uint p = 0; p < Panels; p++)
     {
         uint b = p * RowsPerPanel;
-        tree.boxes[b + 0] = centred(float2(340, 210));
-        tree.containers[b + 0] = Container.fixedStack(0, AlignStart, AlignStretch, 12, 10);
+        tree.size(b + 0, float2(340, 210));
+        tree.containers[b + 0] = Container.fixedStack(Vertical, AlignStart, AlignStretch, 12, 10);
 
-        tree.boxes[b + 1] = centred(float2(316, 36));
-        tree.boxes[b + 2] = centred(float2(316, 140));
-        tree.containers[b + 2] = Container.fixedStack(0, AlignStart, AlignStretch, 8, 8);
-        tree.flexes[b + 2] = Flex.grows(float2(316, 140));
+        tree.size(b + 1, float2(316, 36));
+        tree.flex(b + 2, float2(316, 140));
+        tree.containers[b + 2] = Container.fixedStack(Vertical, AlignStart, AlignStretch, 8, 8);
 
         for (uint k = 3; k < 6; k++)
         {
-            tree.boxes[b + k] = centred(float2(300, 36));
-            tree.flexes[b + k] = Flex.grows(float2(300, 36));
+            tree.flex(b + k, float2(300, 36));
             tree.takesInput[b + k] = 1;
         }
 
@@ -85,23 +81,15 @@ system setup once
     tree.shape();
 }
 
-system prep after setup each r < Nodes
-{
-    tree.prep(r);
-}
+tree.run() after setup;
 
-system layOut after prep each thread < 512 in groups of 512
-{
-    tree.layOut(thread);
-}
-
-system placePanels after layOut once
+system placePanels after tree_run once
 {
     for (uint p = 0; p < Panels; p++)
     {
         uint b = p * RowsPerPanel;
         float2 size = tree.laidBoxes[b].size();
-        float2 topLeft = tree.worlds[b].world().place.apply(tree.laidBoxes[b].min);
+        float2 topLeft = tree.topLeft(b);
         float angle = (float(p) - float(Panels - 1) * 0.5) * 0.24;
         float radius = 640 + (p % 2) * 180;
         float3 at = float3(sin(angle) * radius, 0, cos(angle) * radius);
@@ -120,39 +108,33 @@ system placePanels after layOut once
 
 system aimAt after walk once
 {
-    Screen s = view[0];
     Grab g = grab;
-    float2 pixel = g.aimPixel(s, g.kind == KindSlider);
+    float2 pixel = g.aimPixel(view, g.kind == KindSlider);
     if (g.active != 0)
         grab = g;
-    aim[0] = Aim.fromScreen(s, eyeOn(s.size), pixel);
-    Pick(picked).clear();
-    hitPanelCount[0] = 0;
+    aim[0] = Aim.fromScreen(view, eyeOn(view.size), pixel);
+    pick.clear();
+    hitPanels.clear();
 }
 
 system hitFindPanels after aimAt, placePanels each p < Panels
 {
     UiPlane plane = placed[p];
     float2 standing = tree.laidBoxes[p * RowsPerPanel].size() * plane.origin.w;
-    if (!plane.hitsSlab(aim[0].ray, standing, max(rise, 0.5) * 3.0))
-        return;
-    uint slot;
-    InterlockedAdd(hitPanelCount[0], 1, slot);
-    if (slot < Panels)
-        hitPanels[slot] = p;
+    if (plane.hitsSlab(aim[0].ray, standing, max(rise, 0.5) * 3.0))
+        hitPanels.add(p);
 }
 
 float distanceTo(uint r)
 {
     if (localOf(r) < 3)
-        return asfloat(NoHit);
+        return noHit();
     return rowHitDistance(tree, r, placed[panelOf(r)], depthOut(r), aim[0].ray);
 }
 
 system hitTest after hitFindPanels each thread < 128 in groups of 64
 {
-    Pick pick = Pick(picked);
-    uint nPanels = min(hitPanelCount[0], Panels);
+    uint nPanels = hitPanels.count;
     for (uint i = 0; i < nPanels; i++)
     {
         uint b = hitPanels[i] * RowsPerPanel;
@@ -163,10 +145,9 @@ system hitTest after hitFindPanels each thread < 128 in groups of 64
 
 system hitClaim after hitTest each thread < 128 in groups of 64
 {
-    Pick pick = Pick(picked);
     if (!pick.hasHit())
         return;
-    uint nPanels = min(hitPanelCount[0], Panels);
+    uint nPanels = hitPanels.count;
     for (uint i = 0; i < nPanels; i++)
     {
         uint b = hitPanels[i] * RowsPerPanel;
@@ -177,11 +158,10 @@ system hitClaim after hitTest each thread < 128 in groups of 64
 
 system touch after hitClaim once
 {
-    Screen s = view[0];
     Grab g = grab;
-    if (g.active == 0 && Aim.pressed(s))
+    if (g.active == 0 && Aim.pressed(view))
     {
-        uint r = pickedRow();
+        uint r = pick.row();
         if (r != NoRow)
         {
             uint kind = kindOf(r);
@@ -216,7 +196,7 @@ system boxQuads after touch each meshlet m (48 corners, 24 triangles) out wallDe
     m = placed[p].rowQuad(m, tree, p * RowsPerPanel, 0.0, eyeOn(boxSize));
     raster m
 
-    each fragment ItemInput i
+    each fragment i
     {
         uint p = drawnTriangle / 2;
         uint r = p * RowsPerPanel;
@@ -242,71 +222,60 @@ system frontQuads after boxQuads each meshlet m (240 corners, 120 triangles) in 
     m = placed[panelOf(r)].rowQuad(m, tree, r, depthOut(r), eyeOn(boxSize));
     raster m
 
-    each fragment ItemInput i
+    each fragment i
     {
-        merge frontLook(i) into wallColour with blend mix;
-    }
-}
+        uint r = frontRowAt(drawnTriangle / 2);
+        uint p = panelOf(r);
+        uint l = localOf(r);
+        if (l == 2)
+            merge colours.transparent into wallColour with blend mix;
 
-float4 frontLook(ItemInput i)
-{
-    uint r = frontRowAt(drawnTriangle / 2);
-    uint p = panelOf(r);
-    uint l = localOf(r);
-    if (l == 2)
-        return colours.transparent;
+        float2 size = tree.laidBoxes[r].size();
+        float aa = quadAa(i.local);
+        Measured shape = Box(size, 8).measured(i.local);
+        bool hov = r == pick.row();
+        bool held = grab.holding(r);
+        colour accent = colours.oklch(0.74, 0.18, float(p) / float(Panels));
 
-    float2 size = tree.laidBoxes[r].size();
-    float aa = quadAa(i.local);
-    Measured shape = Box(size, 8).measured(i.local);
-    bool hov = r == pickedRow();
-    bool held = grab.holding(r);
-    colour accent = colours.oklch(0.74, 0.18, float(p) / float(Panels));
+        if (l == 5)
+        {
+            float v = sliderValue(r, 0.3 + 0.05 * float(p));
+            colour c = colours.transparent;
+            c.paint(shape.filled(aa), colour(0.10, 0.12, 0.17));
+            c.paint(shape.outlined(hov || held ? 2 : 1.2, aa), hov || held ? colour(1.0, 0.88, 0.4) : colour(0.28, 0.33, 0.42));
+            float trackW = size.x - 22;
+            c.paint(Box(float2(trackW, 10), 5).filled(i.local, aa), colour(0.22, 0.26, 0.34));
+            float fillW = max(trackW * v, 10);
+            c.paint(Box(float2(fillW, 10), 5).moved(float2((fillW - trackW) * 0.5, 0)).filled(i.local, aa), accent);
+            float knobX = lerp(-trackW * 0.5 + 5, trackW * 0.5 - 5, v);
+            c.paint(Circle(held ? 8.5 : 7).moved(float2(knobX, 0)).filled(i.local, aa), colours.white);
+            merge c into wallColour with blend mix;
+        }
 
-    if (l == 5)
-    {
-        float v = sliderValue(r, 0.3 + 0.05 * float(p));
+        if (l == 4)
+        {
+            bool on = controlValues[r] > 0.5;
+            colour c = colours.transparent;
+            c.paint(shape.filled(aa), colour(0.14, 0.17, 0.23));
+            c.paint(shape.outlined(hov ? 2 : 1.2, aa), hov ? colour(1.0, 0.88, 0.4) : colour(0.28, 0.33, 0.44));
+            c.paint(Box(float2(42, 18), 9).moved(float2(size.x * 0.5 - 30, 0)).filled(i.local, aa), on ? accent : colour(0.24, 0.27, 0.35));
+            c.paint(Circle(7).moved(float2(size.x * 0.5 - 30 + (on ? 10 : -10), 0)).filled(i.local, aa), colours.white);
+            c.paint(Label((on ? text("ON") : text("OFF")).sans(), 12).moved(float2(-28, 0)).filled(i.local, aa), colours.white);
+            merge c into wallColour with blend mix;
+        }
+
+        colour fill = l == 1 ? accent.tinted(colour(0.14, 0.17, 0.23), 0.65)
+                             : held ? accent.brightened(0.8) : hov ? accent.brightened(1.15) : accent.tinted(colour(0.16, 0.22, 0.34), 0.45);
         colour c = colours.transparent;
-        c.paint(shape.filled(aa), colour(0.10, 0.12, 0.17));
-        c.paint(shape.outlined(hov || held ? 2 : 1.2, aa), hov || held ? colour(1.0, 0.88, 0.4) : colour(0.28, 0.33, 0.42));
-        float trackW = size.x - 22;
-        c.paint(Box(float2(trackW, 10), 5).filled(i.local, aa), colour(0.22, 0.26, 0.34));
-        float fillW = max(trackW * v, 10);
-        c.paint(Box(float2(fillW, 10), 5).moved(float2((fillW - trackW) * 0.5, 0)).filled(i.local, aa), accent);
-        float knobX = lerp(-trackW * 0.5 + 5, trackW * 0.5 - 5, v);
-        c.paint(Circle(held ? 8.5 : 7).moved(float2(knobX, 0)).filled(i.local, aa), colours.white);
-        return c;
-    }
+        c.paint(shape.filled(aa), fill);
+        c.paint(shape.outlined(hov ? 2.5 : 1.4, aa), hov ? colour(1.0, 0.90, 0.42) : fill.brightened(1.4));
 
-    if (l == 4)
-    {
-        bool on = controlValues[r] > 0.5;
-        colour c = colours.transparent;
-        c.paint(shape.filled(aa), colour(0.14, 0.17, 0.23));
-        c.paint(shape.outlined(hov ? 2 : 1.2, aa), hov ? colour(1.0, 0.88, 0.4) : colour(0.28, 0.33, 0.44));
-        c.paint(Box(float2(42, 18), 9).moved(float2(size.x * 0.5 - 30, 0)).filled(i.local, aa), on ? accent : colour(0.24, 0.27, 0.35));
-        c.paint(Circle(7).moved(float2(size.x * 0.5 - 30 + (on ? 10 : -10), 0)).filled(i.local, aa), colours.white);
-        c.paint(Label((on ? text("ON") : text("OFF")).sans(), 12).moved(float2(-28, 0)).filled(i.local, aa), colours.white);
-        return c;
+        if (l == 1)
+            c.paint(Label(text("PANEL ").appended(p + 1).sans(), 15).filled(i.local, aa), colours.white);
+        else
+            c.paint(Label(text("PRESS ").appended(uint(controlValues[r])).sans(), 12).filled(i.local, aa), colours.white);
+        merge c into wallColour with blend mix;
     }
-
-    colour fill = l == 1 ? accent.tinted(colour(0.14, 0.17, 0.23), 0.65)
-                         : held ? accent.brightened(0.8) : hov ? accent.brightened(1.15) : accent.tinted(colour(0.16, 0.22, 0.34), 0.45);
-    colour c = colours.transparent;
-    c.paint(shape.filled(aa), fill);
-    c.paint(shape.outlined(hov ? 2.5 : 1.4, aa), hov ? colour(1.0, 0.90, 0.42) : fill.brightened(1.4));
-
-    if (l == 1)
-    {
-        Text title = text("PANEL ").appended(p + 1);
-        c.paint(Label(title.sans(), 15).filled(i.local, aa), colours.white);
-    }
-    else
-    {
-        Text bt = text("PRESS ").appended(uint(controlValues[r]));
-        c.paint(Label(bt.sans(), 12).filled(i.local, aa), colours.white);
-    }
-    return c;
 }
 
 colour skyToward(float3 way) => colour(0.14, 0.17, 0.23).tinted(colour(0.03, 0.04, 0.08), saturate(-way.y * 2.2));
@@ -332,9 +301,9 @@ system compose each pixel px in shown
     if (seen.w > 0.5)
         c = c.tinted(colour(wall.rgb), saturate(wall.a));
 
-    float2 fromAim = aim[0].cursorOffset(float2(px.at), px.canvas.size, view[0].size);
+    float2 fromAim = aim[0].cursorOffset(float2(px.at), px.canvas.size, view.size);
     c.paint(Circle(6).filled(fromAim), colours.black);
-    c.paint(Circle(4).filled(fromAim), pickedRow() != NoRow ? colour(1.0, 0.86, 0.35) : colours.white);
+    c.paint(Circle(4).filled(fromAim), pick.row() != NoRow ? colour(1.0, 0.86, 0.35) : colours.white);
     px.value = c;
 }
 
@@ -342,22 +311,17 @@ present(shown);
 
 system hud once
 {
-    ItemVertex corner(uint k) => view[0].panel(item.corner(k), Rect(24, 24, 520, 68));
-    raster 4 corners of corner as strip
+    ItemVertex corner(uint k) => view.panel(item.corner(k), Rect(24, 24, 520, 68));
+    raster quad of corner
 
-    each fragment ItemInput i
+    each fragment i
     {
-        merge hudLook(i) into frame with blend mix;
+        colour c = colours.transparent;
+        c.paint(Box(float2(496, 44), 10).filled(i.local, 1), colour(0.03, 0.04, 0.06, 0.72));
+        uint hit = pick.row();
+        Text msg = hit != NoRow ? text("SLABS ").appended(hitPanels.count).appended(text("  HIT ")).appended(hit)
+                                : text("SLABS ").appended(hitPanels.count);
+        c.paint(Label(msg.sans(), 15).filled(i.local, 1), hit != NoRow ? colour(1.0, 0.86, 0.35) : colours.white);
+        merge c into frame with blend mix;
     }
-}
-
-float4 hudLook(ItemInput i)
-{
-    colour c = colours.transparent;
-    c.paint(Box(float2(496, 44), 10).filled(i.local, 1), colour(0.03, 0.04, 0.06, 0.72));
-    uint hit = pickedRow();
-    Text msg = hit != NoRow ? text("SLABS ").appended(hitPanelCount[0]).appended(text("  HIT ")).appended(hit)
-                            : text("SLABS ").appended(hitPanelCount[0]);
-    c.paint(Label(msg.sans(), 15).filled(i.local, 1), hit != NoRow ? colour(1.0, 0.86, 0.35) : colours.white);
-    return c;
 }

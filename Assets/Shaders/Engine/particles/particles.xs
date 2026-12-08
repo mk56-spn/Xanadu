@@ -68,86 +68,80 @@ system simulate after clearLive each i < Capacity
         live.add(i);
 }
 
-system countMesh when meshTris > 0.5 once
+when meshTris <= 0.5
 {
-    meshCopies = live.count * uint(meshTris);
-}
-
-[OrderDepth]
-system quad when meshTris <= 0.5 each n < live
-{
-    ItemVertex corner(uint k)
+    [OrderDepth]
+    system quad each n < live
     {
-        ItemVertex v = item.corner(k);
-        Particle p = particles[live[n]];
-        float t = p.life.x / p.life.y;
-        uint row = uint(p.look.y) * RowSize;
-        float4 ramp = sampleRow(row + 1, t);
-        float scale = sampleRow(row + 1 + Samples, t).x;
+        ItemVertex corner(uint k)
+        {
+            ItemVertex v = item.corner(k);
+            Particle p = particles[live[n]];
+            float t = p.life.x / p.life.y;
+            uint row = uint(p.look.y) * RowSize;
+            float4 ramp = sampleRow(row + 1, t);
+            float scale = sampleRow(row + 1 + Samples, t).x;
 
-        float2 spread = v.uv * 2.0 - 1.0;
-        float2 local = p.motion.xy + rotate(spread, p.life.w) * (0.5 * p.look.x * scale);
-        v.position = pAxes.xy * local.x + pAxes.zw * local.y + pOrigin.xy;
-        v.colour = p.colour * ramp * pModulate;
-        v.local = p.look.zw;
-        v.depth = 0.0;
-        return v;
-    }
-    raster 4 corners of corner as strip
+            float2 spread = v.uv * 2.0 - 1.0;
+            float2 local = p.motion.xy + rotate(spread, p.life.w) * (0.5 * p.look.x * scale);
+            v.position = pAxes.xy * local.x + pAxes.zw * local.y + pOrigin.xy;
+            v.colour = p.colour * ramp * pModulate;
+            v.local = p.look.zw;
+            v.depth = 0.0;
+            return v;
+        }
+        raster quad of corner
 
-    each fragment ItemInput f
-    {
-        merge particleLook(f) into frame with blend mix;
-    }
-}
-
-float4 particleLook(ItemInput i)
-{
-    // The soft dot: white, fading as (1 - distance)² to its rim.
-    if (i.local.x < 0.0)
-    {
-        float fade = saturate(1.0 - length(i.uv * 2.0 - 1.0));
-        return float4(i.vertexColour.rgb, i.vertexColour.a * fade * fade);
-    }
-
-    float2 uv = float2((i.local.x + i.uv.x) / i.local.y, i.uv.y);
-    return itemTexture.Sample(uv) * i.vertexColour;
-}
-
-[OrderDepth]
-system mesh when meshTris > 0.5 each n < meshCopies
-{
-    ItemVertex corner(uint k)
-    {
-        ItemVertex v = item.corner(k);
-        uint tris = max(uint(meshTris), 1u);
-        uint tri = n % tris;
-        Particle p = particles[live[n / tris]];
-        uint at = k < 3 ? k : 0;
-        MeshCorner c = meshCorners[tri * 3 + at];
-
-        float t = p.life.x / p.life.y;
-        uint row = uint(p.look.y) * RowSize;
-        float4 ramp = sampleRow(row + 1, t);
-        float scale = sampleRow(row + 1 + Samples, t).x;
-
-        float2 offset = (pAxes.xy * c.position.x + pAxes.zw * c.position.y) * (0.5 * p.look.x * scale);
-        offset = rotate(offset, p.life.w);
-        v.position = pAxes.xy * p.motion.x + pAxes.zw * p.motion.y + pOrigin.xy + offset;
-        v.uv = c.uv;
-        v.colour = c.colour * p.colour * ramp * pModulate;
-        v.depth = 0.0;
-        return v;
-    }
-    raster 4 corners of corner as strip
-
-    each fragment ItemInput f
-    {
-        merge meshLook(f) into frame with blend mix;
+        each fragment i
+        {
+            // The soft dot: white, fading as (1 - distance)² to its rim.
+            if (i.local.x < 0.0)
+            {
+                float fade = saturate(1.0 - length(i.uv * 2.0 - 1.0));
+                merge float4(i.vertexColour.rgb, i.vertexColour.a * fade * fade) into frame with blend mix;
+            }
+            float2 uv = float2((i.local.x + i.uv.x) / i.local.y, i.uv.y);
+            merge itemTexture.Sample(uv) * i.vertexColour into frame with blend mix;
+        }
     }
 }
-
-float4 meshLook(ItemInput i)
+else
 {
-    return itemTexture.Sample(i.uv) * i.vertexColour;
+    system countMesh once
+    {
+        meshCopies = live.count * uint(meshTris);
+    }
+
+    [OrderDepth]
+    system mesh each n < meshCopies
+    {
+        ItemVertex corner(uint k)
+        {
+            ItemVertex v = item.corner(k);
+            uint tris = max(uint(meshTris), 1u);
+            uint tri = n % tris;
+            Particle p = particles[live[n / tris]];
+            uint at = k < 3 ? k : 0;
+            MeshCorner c = meshCorners[tri * 3 + at];
+
+            float t = p.life.x / p.life.y;
+            uint row = uint(p.look.y) * RowSize;
+            float4 ramp = sampleRow(row + 1, t);
+            float scale = sampleRow(row + 1 + Samples, t).x;
+
+            float2 offset = (pAxes.xy * c.position.x + pAxes.zw * c.position.y) * (0.5 * p.look.x * scale);
+            offset = rotate(offset, p.life.w);
+            v.position = pAxes.xy * p.motion.x + pAxes.zw * p.motion.y + pOrigin.xy + offset;
+            v.uv = c.uv;
+            v.colour = c.colour * p.colour * ramp * pModulate;
+            v.depth = 0.0;
+            return v;
+        }
+        raster quad of corner
+
+        each fragment i
+        {
+            merge itemTexture.Sample(i.uv) * i.vertexColour into frame with blend mix;
+        }
+    }
 }

@@ -23,11 +23,8 @@ system record once
 
 system look each pixel px in shown
 {
-    Lighting light = Lighting();
-    light.background = colours.midnightBlue;
-    float depth = 0;
     // 800 pixels back from the middle, a 1000 pixel lens, tilted to look down.
-    px.value = scene.shot(parts, objects, Camera(800, 1000).orbited(0, TILT), px.canvas, light, depth);
+    px.value = scene.shot(parts, objects, Camera(800, 1000).orbited(0, TILT), px.canvas, Lighting(colours.midnightBlue));
 }
 
 present(shown);

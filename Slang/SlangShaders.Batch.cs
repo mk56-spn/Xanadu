@@ -28,6 +28,7 @@ public static partial class SlangShaders
         string stripped = StripComments(source);
         string shared = $$"""
             import xanadu.stage;
+            {{LibraryCallWrap.Imports(build.Passes.Where(p => p.Draw is not null))}}
             {{imports}}
             namespace effect0 {
             #line 1 "{{label}}"
@@ -50,18 +51,13 @@ public static partial class SlangShaders
             BuildPass pass = build.Passes[p];
             if (pass.Draw is not { Shade: { } shade, Outputs: var outputs })
                 continue;
-            Match shadeAt = Regex.Match(stripped, $@"\b\w+\s+{Regex.Escape(shade)}\s*\(([^)]*)\)");
-            if (!shadeAt.Success)
-                throw new InvalidOperationException($"{Where(name, source, pass.Start)}: error: {pass.Name} is shaded by {shade}, so declare float4 {shade}(ItemInput i).");
-            string arguments = DrawWrap.ShadeArgs(shadeAt.Groups[1].Value, pass.Parameters, out string problem);
-            if (problem.Length > 0)
-                throw new InvalidOperationException($"{Where(name, source, shadeAt.Index)}: error: {problem.Replace("shade", shade)}");
+            string arguments = pass.Library is not null ? LibraryCallWrap.ShadeArgs(build, pass) : StackShadeArgs(name, source, stripped, pass, shade);
             int[] allTargets = [.. DrawTargets(build.Schedule, p)];
             bool exits = allTargets.Length > 0 && allTargets.All(target => target == BuildDraw.Frame);
             int idx = drawPasses.Count;
             drawPasses.Add(p);
             entries.Add(($"xanaduDrawFragment_{idx}", "fragment", DrawWrap.FragmentEntry($"xanaduDrawFragment_{idx}", $"XanaduDrawn_{idx}",
-                placed, shade, arguments, outputs, pass.DepthField, pass.Blend, pass.Opaque, pass.OrderDepth, pass.Mesh is not null, exits, timeline + AutoLaps.Begin(name, shade, placed))));
+                placed, shade, arguments, outputs, pass.DepthField, pass.Blend, pass.Opaque, pass.OrderDepth, pass.Mesh is not null, exits, timeline + AutoLaps.Begin(name, shade, placed), pass)));
         }
 
         CompiledShader[] compiled = CompileWrappedBatch(shared, [.. entries], 2, 3, []);
@@ -110,14 +106,9 @@ public static partial class SlangShaders
     {
         string placed = build.Rewrite(source, 1, k => Unplaced + k, k => k, reach: 2);
         (string imports, string code, string label) = Split(name, placed);
-        string libImports = string.Join("\n", indices
-            .Select(p => build.Passes[p].Library?.Module)
-            .Where(m => m is not null)
-            .Distinct(StringComparer.Ordinal)
-            .Select(m => $"import {m};"));
         string shared = $$"""
             import xanadu.stage;
-            {{libImports}}
+            {{LibraryCallWrap.Imports(indices.Select(p => build.Passes[p]))}}
             {{imports}}
             namespace effect0 {
             #line 1 "{{label}}"
@@ -182,6 +173,7 @@ public static partial class SlangShaders
         (string imports, string code, string label) = Split(name, placed);
         string shared = $$"""
             import xanadu.stage;
+            {{LibraryCallWrap.Imports(indices.Select(p => build.Passes[p]))}}
             {{imports}}
             namespace effect0 {
             #line 1 "{{label}}"
@@ -202,6 +194,8 @@ public static partial class SlangShaders
             (int width, int height) = pass.Pixels!.Value;
             passArgs[i] = ShadeSignature.Arguments("float4 shade(" + pass.Signature + ")", out string problem)
                           ?? throw new InvalidOperationException($"{Where(name, source, pass.Start)}: error: {problem.Replace("shade", pass.Name)}");
+            string fullArgs = pass.Library is null ? passArgs[i] : passArgs[i] + LibraryCallWrap.Args(build, pass, null);
+            string called = LibraryCallWrap.Target(pass, pass.Name);
             string entry = $"xanaduPixels_{i}";
             entries[i] = (entry, "compute", $$"""
                 [shader("compute")]
@@ -222,7 +216,7 @@ public static partial class SlangShaders
                         xanaduTraceQuad.corner, xanaduTraceQuad.xAxis, xanaduTraceQuad.yAxis);
                     {{timeline}}
                     {{AutoLaps.Begin(name, pass.Name, placed)}}
-                    effect0::{{pass.Name}}({{passArgs[i]}});
+                    {{called}}({{fullArgs}});
                 }
                 """);
         }
@@ -284,12 +278,7 @@ public static partial class SlangShaders
             string arguments = "";
             if (shade is not null)
             {
-                Match shadeAt = Regex.Match(stripped, $@"\b\w+\s+{Regex.Escape(shade)}\s*\(([^)]*)\)");
-                if (!shadeAt.Success)
-                    throw new InvalidOperationException($"{Where(name, source, pass.Start)}: error: {pass.Name} is shaded by {shade}, so declare float4 {shade}(ItemInput i).");
-                arguments = DrawWrap.ShadeArgs(shadeAt.Groups[1].Value, pass.Parameters, out string problem);
-                if (problem.Length > 0)
-                    throw new InvalidOperationException($"{Where(name, source, shadeAt.Index)}: error: {problem.Replace("shade", shade)}");
+                arguments = pass.Library is not null ? LibraryCallWrap.ShadeArgs(build, pass) : StackShadeArgs(name, source, stripped, pass, shade);
                 shadedFragIdx.Add(p);
             }
             shadeInfo[p] = (shade ?? "", arguments, exits);
@@ -310,6 +299,7 @@ public static partial class SlangShaders
                 (string imports, string code, string label) = Split(name, placedV);
                 string sharedV = $$"""
                     import xanadu.stage;
+                    {{LibraryCallWrap.Imports(plainVertexIdx.Select(p => build.Passes[p]))}}
                     {{imports}}
                     namespace effect0 {
                     #line 1 "{{label}}"
@@ -328,7 +318,7 @@ public static partial class SlangShaders
                     int p = plainVertexIdx[i];
                     BuildPass pass = build.Passes[p];
                     (int across, int down, _, _) = pass.Draw!.Value;
-                    entriesV[i] = ($"xanaduDrawVertex_{i}", "vertex", DrawWrap.VertexEntry($"xanaduDrawVertex_{i}", placedV, pass.Name, across, down, pass.OrderDepth, shadeInfo[p].Exits, timeline + AutoLaps.Begin(name, pass.Name + " corners", placedV), pass.Parameters));
+                    entriesV[i] = ($"xanaduDrawVertex_{i}", "vertex", DrawWrap.VertexEntry($"xanaduDrawVertex_{i}", placedV, pass.Name, across, down, pass.OrderDepth, shadeInfo[p].Exits, timeline + AutoLaps.Begin(name, pass.Name + " corners", placedV), pass.Parameters, build, pass));
                 }
                 CompiledShader[] compiledV = CompileWrappedBatch(sharedV, entriesV, 0, 1, []);
                 for (int i = 0; i < plainVertexIdx.Count; i++) vertices[plainVertexIdx[i]] = compiledV[i];
@@ -337,14 +327,14 @@ public static partial class SlangShaders
             {
                 if (meshOnlyIdx.Count <= 1) return;
                 string placedM = build.Rewrite(source, 0, k => Unplaced + k, reach: 1);
-                string sharedM = MeshDrawWrap.BatchHeader(name, placedM);
+                string sharedM = MeshDrawWrap.BatchHeader(name, placedM, LibraryCallWrap.Imports(meshOnlyIdx.Select(p => build.Passes[p])));
                 string strippedM = BuildText.Blank(placedM), timeline = TimelineClock(placedM, shading: false);
                 var entriesM = new (string Entry, string Stage, string Suffix)[meshOnlyIdx.Count];
                 for (int i = 0; i < meshOnlyIdx.Count; i++)
                 {
                     int p = meshOnlyIdx[i];
                     BuildPass pass = build.Passes[p];
-                    entriesM[i] = ($"xanaduMeshDraw_{i}", "mesh", MeshDrawWrap.MeshEntry($"xanaduMeshDraw_{i}", i, placedM, strippedM, pass.Name, pass.Mesh!.Value, pass.OrderDepth, pass.OneSided, shadeInfo[p].Exits, timeline, pass.Parameters));
+                    entriesM[i] = ($"xanaduMeshDraw_{i}", "mesh", MeshDrawWrap.MeshEntry($"xanaduMeshDraw_{i}", i, placedM, strippedM, pass.Name, pass.Mesh!.Value, pass.OrderDepth, pass.OneSided, shadeInfo[p].Exits, timeline, pass.Parameters, build, pass));
                 }
                 CompiledShader[] compiledM = CompileWrappedBatch(sharedM, entriesM, 0, 1, []);
                 for (int i = 0; i < meshOnlyIdx.Count; i++) vertices[meshOnlyIdx[i]] = compiledM[i];
@@ -356,6 +346,7 @@ public static partial class SlangShaders
                 (string imports, string code, string label) = Split(name, scanBody);
                 string sharedF = $$"""
                     import xanadu.stage;
+                    {{LibraryCallWrap.Imports(shadedFragIdx.Select(p => build.Passes[p]))}}
                     {{imports}}
                     namespace effect0 {
                     #line 1 "{{label}}"
@@ -375,7 +366,7 @@ public static partial class SlangShaders
                     BuildPass pass = build.Passes[p];
                     (_, _, _, DrawOutput[] outputs) = pass.Draw!.Value;
                     var info = shadeInfo[p];
-                    entriesF[i] = ($"xanaduDrawFragment_{i}", "fragment", DrawWrap.FragmentEntry($"xanaduDrawFragment_{i}", $"XanaduDrawn_{i}", scanBody, info.Shade, info.Args, outputs, pass.DepthField, pass.Blend, pass.Opaque, pass.OrderDepth, pass.Mesh is not null, info.Exits, timeline + AutoLaps.Begin(name, info.Shade, scanBody)));
+                    entriesF[i] = ($"xanaduDrawFragment_{i}", "fragment", DrawWrap.FragmentEntry($"xanaduDrawFragment_{i}", $"XanaduDrawn_{i}", scanBody, info.Shade, info.Args, outputs, pass.DepthField, pass.Blend, pass.Opaque, pass.OrderDepth, pass.Mesh is not null, info.Exits, timeline + AutoLaps.Begin(name, info.Shade, scanBody), pass));
                 }
                 CompiledShader[] compiledF = CompileWrappedBatch(sharedF, entriesF, 2, 3, []);
                 for (int i = 0; i < shadedFragIdx.Count; i++) fragments[shadedFragIdx[i]] = compiledF[i];
@@ -390,5 +381,16 @@ public static partial class SlangShaders
                     precompiledFragment: fragments.GetValueOrDefault(p)));
         }
         catch (AggregateException ae) { System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(ae.Flatten().InnerExceptions[0]); }
+    }
+
+    private static string StackShadeArgs(string name, string source, string stripped, BuildPass pass, string shade)
+    {
+        Match shadeAt = Regex.Match(stripped, $@"\b\w+\s+{Regex.Escape(shade)}\s*\(([^)]*)\)");
+        if (!shadeAt.Success)
+            throw new InvalidOperationException($"{Where(name, source, pass.Start)}: error: {pass.Name} is shaded by {shade}, so declare float4 {shade}(ItemInput i).");
+        string arguments = DrawWrap.ShadeArgs(shadeAt.Groups[1].Value, pass.Parameters, out string problem);
+        if (problem.Length > 0)
+            throw new InvalidOperationException($"{Where(name, source, shadeAt.Index)}: error: {problem.Replace("shade", shade)}");
+        return arguments;
     }
 }

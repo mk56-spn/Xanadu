@@ -1,5 +1,5 @@
 // Step 5: Sliders, dragging and toggles.
-// `s.grabbed(track)` latches which slider is held; `track.fraction(s.at).x` gives 0..1 across it as the pointer drags.
+// `view.grabbed(track)` latches which slider is held; `track.fraction(view.at).x` gives 0..1 across it as the pointer drags.
 import ui;
 import xanadu.math;
 import xanadu.colour;
@@ -31,7 +31,6 @@ outbox uint status[64];
 
 system think once
 {
-    Screen s = view[0];
     State st = state;
     if (st.started == 0)
     {
@@ -42,35 +41,32 @@ system think once
         st.pulse = 1;
     }
 
-    if (st.dragging == 0 && s.pressed)
+    if (st.dragging == 0 && view.pressed)
     {
         for (uint k = 0; k < 3; k++)
-            if (s.grabbed(Tracks[k]))
+            if (view.grabbed(Tracks[k]))
                 st.dragging = k + 1;
     }
 
     if (st.dragging != 0)
     {
         uint k = st.dragging - 1;
-        st.sliders[k] = saturate(Tracks[k].fraction(s.at).x);
-        if (!s.held)
+        st.sliders[k] = saturate(Tracks[k].fraction(view.at).x);
+        if (!view.held)
             st.dragging = 0;
     }
 
-    if (s.clicked(ToggleBtn))
+    if (view.clicked(ToggleBtn))
         st.pulse = st.pulse == 0 ? 1 : 0;
 
     state = st;
 
-    uint at = glyphs.write(status, 0, text("Hue "));
-    Text num = Text();
-    num.append(uint(round(st.sliders[0] * 360)));
-    at = glyphs.write(status, at, num);
-    at = glyphs.write(status, at, text("  Round "));
-    Text rad = Text();
-    rad.append(uint(round(st.sliders[2] * 90)));
-    at = glyphs.write(status, at, rad);
-    glyphs.write(status, at, text("px"));
+    glyphs.writer(status)
+        .appended(text("Hue "))
+        .appended(uint(round(st.sliders[0] * 360)))
+        .appended(text("  Round "))
+        .appended(uint(round(st.sliders[2] * 90)))
+        .appended(text("px"));
 }
 
 const uint Backdrop = 0, CardBox = 1, Track0 = 2, ToggleCopy = 5, PreviewCopy = 6;
@@ -79,76 +75,69 @@ system panels each k < 7
 {
     ItemVertex corner(uint n)
     {
-        Screen s = view[0];
-        Rect r = k == Backdrop    ? Rect(float2(0), s.size)
+        Rect r = k == Backdrop    ? view.rect
                : k == CardBox     ? Card
                : k < ToggleCopy   ? Tracks[k - Track0]
                : k == ToggleCopy  ? ToggleBtn
                                   : PreviewBox;
-        return s.quad(item.corner(n), r);
+        return view.quad(item.corner(n), r);
     }
-    raster 4 corners of corner as strip
+    raster quad of corner
 
-    each fragment ItemInput i
+    each fragment i
     {
-        merge panelLook(i) into frame;
+        State st = state;
+        if (k == Backdrop)
+            merge float4(0.08, 0.09, 0.12, 1) into frame;
+
+        if (k == CardBox)
+        {
+            float outer = view.box(i.local, Card.size, 18);
+            float inner = view.box(i.local - 2, Card.size - 4, 16);
+            merge float4(lerp(float3(0.26, 0.30, 0.40), float3(0.14, 0.16, 0.21), inner), outer) into frame;
+        }
+
+        if (k >= Track0 && k < ToggleCopy)
+        {
+            uint idx = k - Track0;
+            Rect tr = Tracks[idx];
+            float v = st.sliders[idx];
+            float r = tr.size.y * 0.5;
+            float track = view.box(i.local, tr.size, r);
+            float fillW = max(tr.size.x * v, tr.size.y);
+            float fill = view.box(i.local, float2(fillW, tr.size.y), r);
+            float knobX = lerp(r, tr.size.x - r, v);
+            float knobR = st.dragging == idx + 1 ? r * 0.92 : view.over(tr) ? r * 0.85 : r * 0.74;
+            float knob = view.box(i.local - float2(knobX - knobR, r - knobR), float2(knobR * 2), knobR);
+            float3 accent = colours.oklch(0.75, 0.06 + st.sliders[1] * 0.22, st.sliders[0]).rgb;
+            float3 col = lerp(float3(0.20, 0.23, 0.30), accent * 0.85, fill);
+            col = lerp(col, float3(1.0), knob);
+            merge float4(col, track) into frame;
+        }
+
+        if (k == ToggleCopy)
+        {
+            bool on = st.pulse != 0;
+            float r = ToggleBtn.size.y * 0.5;
+            float outer = view.box(i.local, ToggleBtn.size, r);
+            float knobX = on ? ToggleBtn.size.x - r : r;
+            float knob = view.box(i.local - float2(knobX - r * 0.72, r - r * 0.72), float2(r * 1.44), r * 0.72);
+            float3 trackCol = on ? float3(0.28, 0.68, 0.48) : float3(0.24, 0.27, 0.34);
+            merge float4(lerp(trackCol, float3(0.98), knob), outer) into frame;
+        }
+
+        float roundPx = 6 + st.sliders[2] * 90;
+        float pulseScale = st.pulse != 0 ? 1.0 + 0.05 * sin(time * 4) : 1.0;
+        float2 boxSz = PreviewBox.size * (0.82 * pulseScale);
+        float2 offset = (PreviewBox.size - boxSz) * 0.5;
+        float body = view.box(i.local - offset, boxSz, min(roundPx, boxSz.x * 0.5));
+        float rim = view.box(i.local - offset + 3, boxSz + 6, min(roundPx + 3, boxSz.x * 0.5 + 3));
+        float3 swatch = colours.oklch(0.72, 0.04 + st.sliders[1] * 0.24, st.sliders[0]).rgb;
+        float3 frameBg = float3(0.10, 0.12, 0.16);
+        float3 col = lerp(frameBg, float3(0.95, 0.85, 0.55), saturate(rim - body) * 0.5);
+        col = lerp(col, swatch, body);
+        merge float4(col, view.box(i.local, PreviewBox.size, 14)) into frame;
     }
-}
-
-float4 panelLook(ItemInput i)
-{
-    Screen s = view[0];
-    State st = state;
-    if (copy == Backdrop)
-        return float4(0.08, 0.09, 0.12, 1);
-
-    if (copy == CardBox)
-    {
-        float outer = s.box(i.local, Card.size, 18);
-        float inner = s.box(i.local - 2, Card.size - 4, 16);
-        return float4(lerp(float3(0.26, 0.30, 0.40), float3(0.14, 0.16, 0.21), inner), outer);
-    }
-
-    if (copy >= Track0 && copy < ToggleCopy)
-    {
-        uint idx = copy - Track0;
-        Rect tr = Tracks[idx];
-        float v = st.sliders[idx];
-        float r = tr.size.y * 0.5;
-        float track = s.box(i.local, tr.size, r);
-        float fillW = max(tr.size.x * v, tr.size.y);
-        float fill = s.box(i.local, float2(fillW, tr.size.y), r);
-        float knobX = lerp(r, tr.size.x - r, v);
-        float knobR = st.dragging == idx + 1 ? r * 0.92 : s.over(tr) ? r * 0.85 : r * 0.74;
-        float knob = s.box(i.local - float2(knobX - knobR, r - knobR), float2(knobR * 2), knobR);
-        float3 accent = colours.oklch(0.75, 0.06 + st.sliders[1] * 0.22, st.sliders[0]).rgb;
-        float3 col = lerp(float3(0.20, 0.23, 0.30), accent * 0.85, fill);
-        col = lerp(col, float3(1.0), knob);
-        return float4(col, track);
-    }
-
-    if (copy == ToggleCopy)
-    {
-        bool on = st.pulse != 0;
-        float r = ToggleBtn.size.y * 0.5;
-        float outer = s.box(i.local, ToggleBtn.size, r);
-        float knobX = on ? ToggleBtn.size.x - r : r;
-        float knob = s.box(i.local - float2(knobX - r * 0.72, r - r * 0.72), float2(r * 1.44), r * 0.72);
-        float3 trackCol = on ? float3(0.28, 0.68, 0.48) : float3(0.24, 0.27, 0.34);
-        return float4(lerp(trackCol, float3(0.98), knob), outer);
-    }
-
-    float roundPx = 6 + st.sliders[2] * 90;
-    float pulseScale = st.pulse != 0 ? 1.0 + 0.05 * sin(time * 4) : 1.0;
-    float2 boxSz = PreviewBox.size * (0.82 * pulseScale);
-    float2 offset = (PreviewBox.size - boxSz) * 0.5;
-    float body = s.box(i.local - offset, boxSz, min(roundPx, boxSz.x * 0.5));
-    float rim = s.box(i.local - offset + 3, boxSz + 6, min(roundPx + 3, boxSz.x * 0.5 + 3));
-    float3 swatch = colours.oklch(0.72, 0.04 + st.sliders[1] * 0.24, st.sliders[0]).rgb;
-    float3 frameBg = float3(0.10, 0.12, 0.16);
-    float3 col = lerp(frameBg, float3(0.95, 0.85, 0.55), saturate(rim - body) * 0.5);
-    col = lerp(col, swatch, body);
-    return float4(col, s.box(i.local, PreviewBox.size, 14));
 }
 
 const uint MaxGlyphs = 40;
@@ -169,20 +158,15 @@ system words after panels each k < 5 * MaxGlyphs
         float2 at = which < 3 ? float2(162, Tracks[which].topLeft.y - 26)
                   : which == 3 ? float2(ToggleBtn.bottomRight.x + 14, ToggleBtn.centre.y - g.run.y * 0.5)
                                : float2(160, 100);
-        return view[0].glyph(item.corner(n), g, nth, at);
+        return view.glyph(item.corner(n), g, nth, at);
     }
-    raster 4 corners of corner as strip
+    raster quad of corner
 
-    each fragment ItemInput i
+    each fragment i
     {
-        merge wordLook(i) into frame;
+        uint which = k / MaxGlyphs, nth = k % MaxGlyphs;
+        Glyph g = wordAt(which, nth);
+        float4 col = which == 4 ? float4(0.98, 0.84, 0.40, 1) : float4(0.88, 0.91, 0.96, 1);
+        merge float4(col.rgb, col.a * view.ink(g, i.local)) into frame;
     }
-}
-
-float4 wordLook(ItemInput i)
-{
-    uint which = copy / MaxGlyphs, nth = copy % MaxGlyphs;
-    Glyph g = wordAt(which, nth);
-    float4 col = which == 4 ? float4(0.98, 0.84, 0.40, 1) : float4(0.88, 0.91, 0.96, 1);
-    return float4(col.rgb, col.a * view[0].ink(g, i.local));
 }

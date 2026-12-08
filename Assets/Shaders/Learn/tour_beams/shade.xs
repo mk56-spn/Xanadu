@@ -27,8 +27,8 @@ float4 shade(ItemInput i)
     light += beams.plasma(p, arcA, arcB, leftTint, 6, 22, 4 * speed) * 0.7;
 
     // 4. Tonemap HDR energy and layer additively over a dark stage backdrop.
-    colour c = colour(0.015, 0.018, 0.032, 1);
+    colour c = colour(0.015, 0.018, 0.032);
     colour beamCol = flare.toColour(light * intensity, flare.edgeFade(i.canvas, 0.06));
-    c.paint(beamCol.a, beamCol.withAlpha(1), blend.add);
+    c.layer(beamCol, blend.add);
     return c * i.colour;
 }

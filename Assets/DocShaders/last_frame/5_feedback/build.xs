@@ -21,10 +21,9 @@ system draw each pixel px in shown
     // Read the past from slightly turned and slightly nearer the middle,
     // so everything old appears to rotate and drift outwards.
     float2 was = rotate(at, -TURN * dt) * (1 - GROW * dt);
-    float2 here = float2(px.at) + 0.5;
-    float3 old = filtered(before, here + (was - at), px.size).rgb * pow(LINGER, dt);
+    float3 old = filtered(before, px.here + (was - at), px.size).rgb * pow(LINGER, dt);
 
-    px.value = float4(lerp(old, colours.hue(frac(time * 0.1)).rgb, head), 1);
+    px.value = colour(lerp(old, colours.hue(frac(time * 0.1)).rgb, head), 1);
 }
 
 present(shown);

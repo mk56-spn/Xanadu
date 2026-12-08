@@ -21,19 +21,28 @@ internal sealed class ReadScopes : QuerySystem<SourceText, Label>
             Entity[] words = Analysis.Words(file);
             Token[] tokens = [.. words.Select(word => word.GetComponent<Lexeme>().Token)];
             List<(Reach Reach, Tags Kind)> found = [];
+            List<Span> blanks = [];
             foreach (Entity item in Analysis.Items(file))
             {
-                if (item.GetComponent<Parsed>().Item is SystemItem system)
+                Item parsed = item.GetComponent<Parsed>().Item;
+                if (parsed is SystemItem system)
                     found.Add((new Reach(system.At.Start, system.Body.Start - 1, system.At.End), Tags.Get<Scope.System>()));
+                else if (parsed is BlankItem blank)
+                    blanks.Add(blank.At);
             }
 
+            bool IsBlank(Token token) => blanks.Any(span => token.Start >= span.Start && token.End <= span.End);
             var open = new Stack<int>();
             for (int k = 0; k < tokens.Length; k++)
             {
                 if (tokens[k].Is("{"))
                     open.Push(k);
                 else if (tokens[k].Is("}") && open.Count > 0)
-                    found.Add(Block(tokens, open.Pop(), k));
+                {
+                    int opened = open.Pop();
+                    if (!IsBlank(tokens[opened]))
+                        found.Add(Block(tokens, opened, k));
+                }
                 else if (tokens[k].Is("for") && Header(tokens, k + 1) is var (from, to) && !(to + 1 < tokens.Length && tokens[to + 1].Is("{")))
                     found.Add((new Reach(tokens[from].Start, tokens[to].End, tokens[Statement(tokens, to + 1)].End), Tags.Get<Scope.Block>()));
             }
@@ -60,6 +69,11 @@ internal sealed class ReadScopes : QuerySystem<SourceText, Label>
             if (tokens[k].IsWord && Array.IndexOf(Types, tokens[k].Text) >= 0)
                 return (new Reach(tokens[open].Start, tokens[open].Start, tokens[close].End), Tags.Get<Scope.Struct>());
         }
+
+        if (open >= 3 && tokens[open - 1].IsWord && tokens[open - 2].Is("fragment") && tokens[open - 3].Is("each"))
+            return (new Reach(tokens[open - 1].Start, tokens[open].Start, tokens[close].End), Tags.Get<Scope.Block>());
+        if (open >= 4 && tokens[open - 1].IsWord && tokens[open - 2].IsWord && tokens[open - 3].Is("fragment") && tokens[open - 4].Is("each"))
+            return (new Reach(tokens[open - 2].Start, tokens[open].Start, tokens[close].End), Tags.Get<Scope.Block>());
 
         return (new Reach(tokens[open].Start, tokens[open].Start, tokens[close].End), Tags.Get<Scope.Block>());
     }
@@ -226,6 +240,9 @@ internal sealed class ReadLocals : QuerySystem<SourceText, Label>
     /// <summary>The name and type word of a declaration whose type starts at <paramref name="k"/>: <c>T name</c>, <c>T&lt;…&gt;[n] name</c> before one of <see cref="Ends"/>, or <c>let name</c>.</summary>
     private static (int Name, string? Type)? Declared(Entity[] words, Token[] tokens, int k)
     {
+        if (tokens[k].Is("fragment") && words[k].Tags.Has<Word.Keyword>()
+            && k + 2 < tokens.Length && tokens[k + 1].IsWord && !words[k + 1].Tags.Has<Word.Keyword>() && tokens[k + 2].Is("{"))
+            return (k + 1, null);
         if (!tokens[k].IsWord || words[k].Tags.HasAny(Tags.Get<Word.Member, Word.Keyword>()))
             return null;
         if (tokens[k].Is("let") || tokens[k].Is("var"))
@@ -267,7 +284,7 @@ internal sealed class ReadLocals : QuerySystem<SourceText, Label>
             : scope.Tags.Has<Scope.Struct>() ? Tags.Get<Kind.Field>()
             : scope.Tags.Has<Scope.System>() ? Tags.Get<Kind.Domain>()
             : scope.Tags.Has<Scope.Function>() && tokens[name].Start < reach.Open ? Tags.Get<Kind.Parameter>()
-            : name >= 2 && tokens[name - 2].Is("fragment") ? Tags.Get<Kind.Domain>()
+            : (name >= 2 && tokens[name - 2].Is("fragment")) || (name >= 1 && tokens[name - 1].Is("fragment")) ? Tags.Get<Kind.Domain>()
             : Tags.Get<Kind.Local>();
     }
 
@@ -319,8 +336,10 @@ internal sealed class ReadLocals : QuerySystem<SourceText, Label>
         int open = system.Body.Start - 1;
         foreach (string? name in names)
         {
+            if (name is null)
+                continue;
             int k = Array.FindIndex(tokens, token => token.Start >= system.At.Start && token.Start < open && token.IsWord && token.Text == name);
-            if (name is not null && k >= 0 && words[k].HasComponent<Inside>() && words[k].GetIncomingLinks<Declares>().Count == 0)
+            if (k >= 0 && words[k].HasComponent<Inside>() && words[k].GetIncomingLinks<Declares>().Count == 0)
                 Declare(words[k].GetComponent<Inside>().Scope, words[k], Tags.Get<Kind.Domain>(), null);
         }
     }

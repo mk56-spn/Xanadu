@@ -29,5 +29,6 @@ public sealed class XsWordsTests
 
         Assert.That(SlangUnused.Find(lines).Select(faded => lines[faded.Line][faded.Column..(faded.Column + faded.Length)]),
             Has.None.AnyOf("look", "frame", "grid"));
+        Assert.That(XsWords.BeforeAName, Does.Contain("quad").And.Contain("item"));
     }
 }

@@ -35,8 +35,8 @@ internal static class XsMeshDraws
         // The cell or row, as the mesh stage has it, in the task and the fragment too.
         string cell = launch switch
         {
-            Launch grid => $" Cell {grid.Cell} = {Cell(grid)};",
-            RowLaunch rows => $" let {rows.Row} = {rows.Rows}[copy];",
+            Launch { Cell: { } cellName } grid => $" Cell {cellName} = {Cell(grid)};",
+            RowLaunch { Row: { } rowName } rows => $" let {rowName} = {rows.Rows}[copy];",
             _ => "",
         };
         List<(Span, string)> swaps = [(Relative(system, raster.At), $"return {meshlet.Part}; }}")];

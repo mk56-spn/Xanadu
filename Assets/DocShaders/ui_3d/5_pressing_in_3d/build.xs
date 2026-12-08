@@ -57,26 +57,22 @@ system setup once
         tree.clear(r);
 
     tree.positions[0] = float2(0);
-    tree.boxes[0] = centred(float2(500, 320));
-    tree.containers[0] = Container.fixedStack(0, AlignStart, AlignStretch, 16, 12);
+    tree.size(0, float2(500, 320));
+    tree.containers[0] = Container.fixedStack(Vertical, AlignStart, AlignStretch, 16, 12);
 
-    tree.boxes[1] = centred(float2(468, 46));
-    tree.boxes[2] = centred(float2(468, 230));
+    tree.size(1, float2(468, 46));
+    tree.flex(2, float2(468, 230));
     tree.containers[2] = Container.fixedStack(Horizontal, AlignStart, AlignStretch, 0, 12);
-    tree.flexes[2] = Flex.grows(float2(468, 230));
 
-    tree.boxes[3] = centred(float2(228, 230));
-    tree.containers[3] = Container.fixedStack(0, AlignStart, AlignStretch, 12, 10);
-    tree.flexes[3] = Flex.grows(float2(228, 230));
+    tree.flex(3, float2(228, 230));
+    tree.containers[3] = Container.fixedStack(Vertical, AlignStart, AlignStretch, 12, 10);
 
-    tree.boxes[4] = centred(float2(228, 230));
-    tree.containers[4] = Container.fixedStack(0, AlignStart, AlignStretch, 12, 10);
-    tree.flexes[4] = Flex.grows(float2(228, 230));
+    tree.flex(4, float2(228, 230));
+    tree.containers[4] = Container.fixedStack(Vertical, AlignStart, AlignStretch, 12, 10);
 
     for (uint r = 5; r <= 10; r++)
     {
-        tree.boxes[r] = centred(float2(204, 52));
-        tree.flexes[r] = Flex.grows(float2(204, 52));
+        tree.flex(r, float2(204, 52));
         tree.takesInput[r] = 1;
     }
 
@@ -91,26 +87,17 @@ system setup once
     tree.shape();
 }
 
-system prep after setup each r < Nodes
-{
-    tree.prep(r);
-}
+tree.run() after setup;
 
-system layOut after prep each thread < 512 in groups of 512
+system touch after tree_run, walk once
 {
-    tree.layOut(thread);
-}
-
-system touch after layOut, walk once
-{
-    Screen s = view[0];
     Grab g = grab;
-    float2 pixel = g.aimPixel(s, g.kind == KindSlider);
-    Aim a = Aim.fromScreen(s, eyeOn(s.size), pixel);
+    float2 pixel = g.aimPixel(view, g.kind == KindSlider);
+    Aim a = Aim.fromScreen(view, eyeOn(view.size), pixel);
     aim[0] = a;
 
     UiPlane plane = panelPlane();
-    float best = asfloat(NoHit);
+    float best = noHit();
     uint winner = NoRow;
     for (uint r = 5; r < Nodes; r++)
     {
@@ -123,7 +110,7 @@ system touch after layOut, walk once
     }
     hoveredRow[0] = winner;
 
-    if (g.active == 0 && Aim.pressed(s))
+    if (g.active == 0 && Aim.pressed(view))
     {
         if (winner != NoRow)
         {
@@ -158,7 +145,7 @@ system boxQuads after touch each meshlet m (4 corners, 2 triangles) out wallDept
     m = panelPlane().rowQuad(m, tree, 0, 0.0, eyeOn(boxSize));
     raster m
 
-    each fragment ItemInput i
+    each fragment i
     {
         float aa = quadAa(i.local);
         Measured card = Box(tree.laidBoxes[0].size(), 16).measured(i.local);
@@ -179,72 +166,63 @@ system frontQuads after boxQuads each meshlet m (40 corners, 20 triangles) in wa
     m = panelPlane().rowQuad(m, tree, r, depthOut(r), eyeOn(boxSize));
     raster m
 
-    each fragment ItemInput i
+    each fragment i
     {
-        merge frontLook(i) into wallColour with blend mix;
-    }
-}
+        uint r = FrontRows[drawnTriangle / 2];
+        if (r == 2)
+            merge colours.transparent into wallColour with blend mix;
 
-float4 frontLook(ItemInput i)
-{
-    uint r = FrontRows[drawnTriangle / 2];
-    if (r == 2)
-        return colours.transparent;
+        float2 size = tree.laidBoxes[r].size();
+        float aa = quadAa(i.local);
+        Measured shape = Box(size, 10).measured(i.local);
+        bool hov = r == hoveredRow[0];
+        bool held = grab.holding(r);
+        float hue = sliderValue(9, 0.14);
+        colour accent = colours.oklch(0.75, 0.18, hue);
 
-    float2 size = tree.laidBoxes[r].size();
-    float aa = quadAa(i.local);
-    Measured shape = Box(size, 10).measured(i.local);
-    bool hov = r == hoveredRow[0];
-    bool held = grab.holding(r);
-    float hue = sliderValue(9, 0.14);
-    colour accent = colours.oklch(0.75, 0.18, hue);
+        if (kindOf(r) == KindSlider)
+        {
+            float v = r == 9 ? hue : sliderValue(10, 0.65);
+            colour c = colours.transparent;
+            c.paint(shape.filled(aa), colour(0.11, 0.13, 0.18));
+            c.paint(shape.outlined(hov || held ? 2 : 1.2, aa), hov || held ? colour(1.0, 0.88, 0.4) : colour(0.26, 0.30, 0.40));
+            float trackW = size.x - 24;
+            float rad = 6;
+            c.paint(Box(float2(trackW, rad * 2), rad).moved(float2(0, 8)).filled(i.local, aa), colour(0.22, 0.26, 0.34));
+            float fillW = max(trackW * v, rad * 2);
+            c.paint(Box(float2(fillW, rad * 2), rad).moved(float2((fillW - trackW) * 0.5, 8)).filled(i.local, aa), accent);
+            float knobX = lerp(-trackW * 0.5 + rad, trackW * 0.5 - rad, v);
+            c.paint(Circle(held ? 9.5 : 8).moved(float2(knobX, 8)).filled(i.local, aa), colours.white);
+            c.paint(Label((r == 9 ? text("HUE") : text("GLOW")).sans(), 11).moved(float2(0, -10)).filled(i.local, aa), colours.white.withAlpha(0.85));
+            merge c into wallColour with blend mix;
+        }
 
-    if (kindOf(r) == KindSlider)
-    {
-        float v = r == 9 ? hue : sliderValue(10, 0.65);
+        if (kindOf(r) == KindToggle)
+        {
+            bool on = controlValues[r] > 0.5;
+            colour c = colours.transparent;
+            c.paint(shape.filled(aa), colour(0.14, 0.17, 0.23));
+            c.paint(shape.outlined(hov ? 2 : 1.2, aa), hov ? colour(1.0, 0.88, 0.4) : colour(0.28, 0.33, 0.44));
+            float2 pill = float2(52, 24);
+            c.paint(Box(pill, 12).moved(float2(size.x * 0.5 - 38, 0)).filled(i.local, aa), on ? accent : colour(0.24, 0.27, 0.35));
+            c.paint(Circle(9).moved(float2(size.x * 0.5 - 38 + (on ? 12 : -12), 0)).filled(i.local, aa), colours.white);
+            c.paint(Label((on ? text("ON") : text("OFF")).sans(), 13).moved(float2(-36, 0)).filled(i.local, aa), colours.white);
+            merge c into wallColour with blend mix;
+        }
+
+        colour fill = r == 1 ? accent.tinted(colour(0.12, 0.14, 0.20), 0.65)
+                    : r <= 4 ? colour(0.16, 0.20, 0.28).withAlpha(0.82)
+                             : held ? accent.brightened(0.8) : hov ? accent.brightened(1.15) : accent.tinted(colour(0.16, 0.22, 0.34), 0.45);
         colour c = colours.transparent;
-        c.paint(shape.filled(aa), colour(0.11, 0.13, 0.18));
-        c.paint(shape.outlined(hov || held ? 2 : 1.2, aa), hov || held ? colour(1.0, 0.88, 0.4) : colour(0.26, 0.30, 0.40));
-        float trackW = size.x - 24;
-        float rad = 6;
-        c.paint(Box(float2(trackW, rad * 2), rad).moved(float2(0, 8)).filled(i.local, aa), colour(0.22, 0.26, 0.34));
-        float fillW = max(trackW * v, rad * 2);
-        c.paint(Box(float2(fillW, rad * 2), rad).moved(float2((fillW - trackW) * 0.5, 8)).filled(i.local, aa), accent);
-        float knobX = lerp(-trackW * 0.5 + rad, trackW * 0.5 - rad, v);
-        c.paint(Circle(held ? 9.5 : 8).moved(float2(knobX, 8)).filled(i.local, aa), colours.white);
-        c.paint(Label((r == 9 ? text("HUE") : text("GLOW")).sans(), 11).moved(float2(0, -10)).filled(i.local, aa), colours.white.withAlpha(0.85));
-        return c;
-    }
+        c.paint(shape.filled(aa), fill);
+        c.paint(shape.outlined(hov ? 2.5 : 1.4, aa), hov ? colour(1.0, 0.90, 0.42) : fill.brightened(1.4));
 
-    if (kindOf(r) == KindToggle)
-    {
-        bool on = controlValues[r] > 0.5;
-        colour c = colours.transparent;
-        c.paint(shape.filled(aa), colour(0.14, 0.17, 0.23));
-        c.paint(shape.outlined(hov ? 2 : 1.2, aa), hov ? colour(1.0, 0.88, 0.4) : colour(0.28, 0.33, 0.44));
-        float2 pill = float2(52, 24);
-        c.paint(Box(pill, 12).moved(float2(size.x * 0.5 - 38, 0)).filled(i.local, aa), on ? accent : colour(0.24, 0.27, 0.35));
-        c.paint(Circle(9).moved(float2(size.x * 0.5 - 38 + (on ? 12 : -12), 0)).filled(i.local, aa), colours.white);
-        c.paint(Label((on ? text("ON") : text("OFF")).sans(), 13).moved(float2(-36, 0)).filled(i.local, aa), colours.white);
-        return c;
+        if (r == 1)
+            c.paint(Label(text("CLICK AND DRAG IN 3D").sans(), 18).filled(i.local, aa), colours.white);
+        else if (kindOf(r) == KindButton)
+            c.paint(Label(text("PRESSES ").appended(uint(controlValues[r])).sans(), 14).filled(i.local, aa), colours.white);
+        merge c into wallColour with blend mix;
     }
-
-    colour fill = r == 1 ? accent.tinted(colour(0.12, 0.14, 0.20), 0.65)
-                : r <= 4 ? colour(0.16, 0.20, 0.28).withAlpha(0.82)
-                         : held ? accent.brightened(0.8) : hov ? accent.brightened(1.15) : accent.tinted(colour(0.16, 0.22, 0.34), 0.45);
-    colour c = colours.transparent;
-    c.paint(shape.filled(aa), fill);
-    c.paint(shape.outlined(hov ? 2.5 : 1.4, aa), hov ? colour(1.0, 0.90, 0.42) : fill.brightened(1.4));
-
-    if (r == 1)
-        c.paint(Label(text("CLICK AND DRAG IN 3D").sans(), 18).filled(i.local, aa), colours.white);
-    else if (kindOf(r) == KindButton)
-    {
-        Text bt = text("PRESSES ");
-        bt.append(uint(controlValues[r]));
-        c.paint(Label(bt.sans(), 14).filled(i.local, aa), colours.white);
-    }
-    return c;
 }
 
 colour skyToward(float3 way) => colour(0.14, 0.17, 0.23).tinted(colour(0.03, 0.04, 0.08), saturate(-way.y * 2.2));
@@ -270,7 +248,7 @@ system compose each pixel px in shown
     if (seen.w > 0.5)
         c = c.tinted(colour(wall.rgb), saturate(wall.a));
 
-    float2 fromAim = aim[0].cursorOffset(float2(px.at), px.canvas.size, view[0].size);
+    float2 fromAim = aim[0].cursorOffset(float2(px.at), px.canvas.size, view.size);
     c.paint(Circle(6).filled(fromAim), colours.black);
     c.paint(Circle(4).filled(fromAim), grab.active != 0 || hoveredRow[0] != NoRow ? colour(1.0, 0.86, 0.35) : colours.white);
     px.value = c;
@@ -280,19 +258,14 @@ present(shown);
 
 system hud once
 {
-    ItemVertex corner(uint k) => view[0].panel(item.corner(k), Rect(24, 24, 520, 68));
-    raster 4 corners of corner as strip
+    ItemVertex corner(uint k) => view.panel(item.corner(k), Rect(24, 24, 520, 68));
+    raster quad of corner
 
-    each fragment ItemInput i
+    each fragment i
     {
-        merge hudLook(i) into frame with blend mix;
+        colour c = colours.transparent;
+        c.paint(Box(float2(496, 44), 10).filled(i.local, 1), colour(0.03, 0.04, 0.06, 0.72));
+        c.paint(Label(text("CLICK SKY TO WALK").sans(), 14).filled(i.local, 1), colours.white.withAlpha(0.9));
+        merge c into frame with blend mix;
     }
-}
-
-float4 hudLook(ItemInput i)
-{
-    colour c = colours.transparent;
-    c.paint(Box(float2(496, 44), 10).filled(i.local, 1), colour(0.03, 0.04, 0.06, 0.72));
-    c.paint(Label(text("CLICK SKY TO WALK").sans(), 14).filled(i.local, 1), colours.white.withAlpha(0.9));
-    return c;
 }

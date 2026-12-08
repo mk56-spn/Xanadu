@@ -34,6 +34,9 @@ public abstract record Item(Span At, int Line)
 /// <param name="Name">The function's or struct's name, when it is one; what a system reaches through it.</param>
 public sealed record SlangItem(Span At, int Line, string? Name) : Item(At, Line);
 
+/// <summary>Syntax the parser flattened away (the braces and headers of a scoped <c>when</c>/<c>else</c> block): blanked so lines stay put.</summary>
+public sealed record BlankItem(Span At, int Line) : Item(At, Line);
+
 /// <summary>Something a stack keeps on the GPU, reached by its name: a list, an image, a resource or a query.</summary>
 public abstract record Declaration(Span At, int Line, string Type, string Name) : Item(At, Line);
 
@@ -117,8 +120,8 @@ public sealed record TextureItem(Span At, int Line, string Name, bool Layers) : 
 /// <summary><c>tag Name;</c>.</summary>
 public sealed record TagItem(Span At, int Line, string Name) : Item(At, Line);
 
-/// <summary><c>name(arguments);</c> at the top level: a library system used with these arguments (<c>present(shown);</c>).</summary>
-public sealed record UseItem(Span At, int Line, string Name, IReadOnlyList<string> Arguments, string? When = null) : Item(At, Line)
+/// <summary><c>name(arguments) [after a, b] [when v];</c> at the top level: a library system used with these arguments (<c>present(shown);</c>).</summary>
+public sealed record UseItem(Span At, int Line, string Name, IReadOnlyList<string> Arguments, string? When = null, IReadOnlyList<string>? After = null) : Item(At, Line)
 {
     /// <summary>A block's library pass run (<c>field.spread(fade, spread);</c>): the block, and what it does; null for present.</summary>
     public (string Block, string Verb)? OnBlock => Name.IndexOf('.') is var dot and > 0 ? (Name[..dot], Name[(dot + 1)..]) : null;
@@ -172,17 +175,17 @@ public sealed record MeshletDomain(string Part, string? Corners, string? Triangl
 public abstract record Launcher;
 
 /// <summary>
-/// <c>launch grid(w, h) cell c [count f(c)]</c>: the launcher starts a copy of a mesh draw for each cell of a grid over
-/// the item, <see cref="Cell"/> naming it; <see cref="Count"/>, when given, is how many workgroups each cell launches
+/// <c>launch grid(w, h) [cell c] [count f(c)]</c>: the launcher starts a copy of a mesh draw for each cell of a grid over
+/// the item, <see cref="Cell"/> naming it when given; <see cref="Count"/>, when given, is how many workgroups each cell launches
 /// (a task stage), 0 dropping the cell.
 /// </summary>
-public sealed record Launch(string Width, string Height, string Cell, string? Count) : Launcher;
+public sealed record Launch(string Width, string Height, string? Cell, string? Count) : Launcher;
 
 /// <summary>
-/// <c>launch row r in rows</c>: a copy of a mesh draw for each row of a list or block, as many as it holds (a block's
-/// count is the GPU's: the copies are indirect); <see cref="Row"/> is the copy's row, <c>rows[copy]</c>.
+/// <c>launch [row r] in rows</c>: a copy of a mesh draw for each row of a list or block, as many as it holds (a block's
+/// count is the GPU's: the copies are indirect); <see cref="Row"/>, when given, is the copy's row, <c>rows[copy]</c>.
 /// </summary>
-public sealed record RowLaunch(string Row, string Rows) : Launcher;
+public sealed record RowLaunch(string? Row, string Rows) : Launcher;
 
 /// <summary>A statement the compiler owns, found in a body by its tokens: where it is and what kind.</summary>
 public sealed record Statement(StatementKind Kind, Span At, int Line);

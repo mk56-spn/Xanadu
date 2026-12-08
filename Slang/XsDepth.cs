@@ -15,7 +15,7 @@ internal static class XsDepth
     /// <param name="targets">The images it merges into (empty: the frame).</param>
     public static int Of(SystemItem system, BuildPass pass, int[] targets, IReadOnlyList<BuildImage> images, string label)
     {
-        int Depth(string name) => images.ToList().FindIndex(image => image.Name == name && image.Depth);
+        int Depth(string name) => images.ToList().FindIndex(image => image.Name == name.Replace('.', '_') && image.Depth);
         int[] written = [.. system.Writes.Select(Depth).Where(image => image >= 0)];
         int[] read = [.. system.Reads.Select(Depth).Where(image => image >= 0)];
         if (written.Length + read.Length == 0)

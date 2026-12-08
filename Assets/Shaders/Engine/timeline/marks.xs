@@ -127,11 +127,11 @@ system marked each n < markCount
         v.local = p;
         return v;
     }
-    raster 4 corners of corner as strip
+    raster quad of corner
 
-    each fragment ItemInput f
+    each fragment i
     {
-        merge markLook(f, marks[n]) into frame;
+        merge markLook(i, marks[n]) into frame;
     }
 }
 

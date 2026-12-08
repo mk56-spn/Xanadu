@@ -17,15 +17,6 @@ colour drawScene(float2 p)
     return c;
 }
 
-// The scene as a picture: anything with at(uv, lod) and a size is one, and then every
-// filter in xanadu.filter can read it. Ours has no blurrier copies, so it ignores lod.
-struct Drawn : IPicture
-{
-    float2 pixels;
-    float4 at(float2 uv, float lod) => filtered(scene, uv * pixels, pixels);
-    property float2 size { get { return pixels; } }
-};
-
 system draw each pixel px in scene
 {
     px.value = drawScene(px.centred);
@@ -41,14 +32,12 @@ float4 compared(float4 before, float4 after, float2 uv)
 
 system look each pixel px in shown
 {
-    Drawn picture;
-    picture.pixels = px.size;
-    float2 uv = (float2(px.at) + 0.5) / px.size;
+    let picture = pictures.of(sampled(scene), px.size);
 
-    // Big square blocks, each the colour at its middle. BLOCK grows and shrinks.
+    // Big square blocks, each the colour at its middle. block grows and shrinks.
     float block = 6 + 10 * (0.5 + 0.5 * sin(time * 1.3));
-    float4 after = picture.pixelated(uv, block);
-    px.value = compared(picture.sampled(uv), after, uv);
+    float4 after = picture.pixelated(px.uv, block);
+    px.value = compared(picture.sampled(px.uv), after, px.uv);
 }
 
 present(shown);

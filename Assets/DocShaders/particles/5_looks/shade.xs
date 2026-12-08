@@ -70,7 +70,7 @@ system move of Sim each entity e (inout Spark s)
 
 // The quad is turned to lie along the velocity, longer the faster it goes, with room
 // round it for the look. uv carries the half length and the radius on to the shade.
-// blend: add adds each one's light to what is under it, so crowds burn bright.
+// with blend add adds each one's light to what is under it, so crowds burn bright.
 system speck each entity e (in Spark s) from living
 {
     ItemVertex corner(uint k)
@@ -90,16 +90,11 @@ system speck each entity e (in Spark s) from living
         v.colour = lerp(colours.gold, colours.tomato.withAlpha(0), lived);
         return v;
     }
-    raster 4 corners of corner as strip
+    raster quad of corner
 
-    each fragment ItemInput f
+    each fragment f
     {
-        merge look(f) into frame with blend add;
+        float cover = particles.cover(SHAPE, f.local, f.uv.x, f.uv.y);
+        merge colour(f.colour.rgb, f.colour.a * cover) into frame with blend add;
     }
-}
-
-float4 look(ItemInput i)
-{
-    float cover = particles.cover(SHAPE, i.local, i.uv.x, i.uv.y);
-    return float4(i.vertexColour.rgb, i.vertexColour.a * cover);
 }

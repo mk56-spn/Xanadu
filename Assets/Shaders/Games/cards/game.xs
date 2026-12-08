@@ -28,7 +28,7 @@ struct Game
     Card cards[Hand];
 };
 
-list Game games[1];
+resource Game game;
 
 [Screen(960, 540)] inbox Screen table;
 
@@ -85,8 +85,8 @@ void raise(inout Game g, uint slot)
 /// The rules: a press takes a card, a drop on the table plays it, the deal button deals a new hand.
 system play once
 {
-    Screen s = table[0];
-    Game g = games[0];
+    Screen s = table;
+    Game g = game;
     if (g.started == 0)
     {
         g.started = 1;
@@ -134,17 +134,16 @@ system play once
         if (g.dragging != slot + 1)
             g.cards[slot].at = damped(g.cards[slot].at, home(slot), 14, dt);
 
-    games[0] = g;
+    game = g;
 
-    uint at = glyphs.write(status, 0, text("Score "));
-    Text number = Text();
-    number.append(g.score);
-    at = glyphs.write(status, at, number);
+    GlyphWriter w = glyphs.writer(status);
+    w.append(text("Score "));
+    w.append(g.score);
     if (g.played != 0)
     {
         Text kinds[Kinds] = { text("Dragon"), text("Knight"), text("Healer"), text("Archer"), text("Wizard"), text("Goblin") };
-        at = glyphs.write(status, at, text("  -  played "));
-        glyphs.write(status, at, kinds[g.played - 1]);
+        w.append(text("  -  played "));
+        w.append(kinds[g.played - 1]);
     }
 }
 
@@ -156,32 +155,25 @@ system surface each k < 3
 {
     ItemVertex corner(uint n)
     {
-        Screen s = table[0];
-        Rect r = k == Felt ? Rect(float2(0), s.size) : k == Area ? Table : Deal;
-        return s.quad(item.corner(n), r);
+        Rect r = k == Felt ? table.rect : k == Area ? Table : Deal;
+        return table.quad(item.corner(n), r);
     }
-    raster 4 corners of corner as strip
+    raster quad of corner
 
-    each fragment ItemInput i
+    each fragment i
     {
-        merge tableLook(i) into frame;
+        if (k == Felt)
+            merge float4(0.07, 0.17, 0.13, 1) into frame;
+        if (k == Area)
+        {
+            Game g = game;
+            bool aiming = g.dragging != 0 && Table.holds(g.cards[g.dragging - 1].at + CardSize * 0.5);
+            merge float4(1, 1, 1, table.box(i.local, Table.size, 18) * (aiming ? 0.18 : 0.06)) into frame;
+        }
+        bool down = table.held && Deal.holds(table.pressedAt) && table.over(Deal);
+        float4 face = down ? float4(0.75, 0.56, 0.12, 1) : table.over(Deal) ? float4(1.0, 0.82, 0.36, 1) : float4(0.95, 0.74, 0.22, 1);
+        merge float4(face.rgb, table.box(i.local, Deal.size, 10)) into frame;
     }
-}
-
-float4 tableLook(ItemInput i)
-{
-    Screen s = table[0];
-    Game g = games[0];
-    if (copy == Felt)
-        return float4(0.07, 0.17, 0.13, 1);
-    if (copy == Area)
-    {
-        bool aiming = g.dragging != 0 && Table.holds(g.cards[g.dragging - 1].at + CardSize * 0.5);
-        return float4(1, 1, 1, s.box(i.local, Table.size, 18) * (aiming ? 0.18 : 0.06));
-    }
-    bool down = s.held && Deal.holds(s.pressedAt) && s.over(Deal);
-    float4 face = down ? float4(0.75, 0.56, 0.12, 1) : s.over(Deal) ? float4(1.0, 0.82, 0.36, 1) : float4(0.95, 0.74, 0.22, 1);
-    return float4(face.rgb, s.box(i.local, Deal.size, 10));
 }
 
 // Three strings of fixed and typeset words, 64 letters each.
@@ -201,21 +193,16 @@ system tableWords after surface each k < 3 * 64
         uint which = k / 64, nth = k % 64;
         Glyph g = word(which, nth);
         float2 at = which == 0 ? Table.centre - g.run * 0.5 : which == 1 ? Deal.centre - g.run * 0.5 : float2(55, 26);
-        return table[0].glyph(item.corner(n), g, nth, at);
+        return table.glyph(item.corner(n), g, nth, at);
     }
-    raster 4 corners of corner as strip
+    raster quad of corner
 
-    each fragment ItemInput i
+    each fragment i
     {
-        merge wordLook(i) into frame;
+        uint which = k / 64;
+        float4 colour = which == 0 ? float4(1, 1, 1, 0.35) : which == 1 ? float4(0.12, 0.10, 0.05, 1) : float4(1, 1, 1, 1);
+        merge float4(colour.rgb, colour.a * table.ink(word(which, k % 64), i.local)) into frame;
     }
-}
-
-float4 wordLook(ItemInput i)
-{
-    uint which = copy / 64;
-    float4 colour = which == 0 ? float4(1, 1, 1, 0.35) : which == 1 ? float4(0.12, 0.10, 0.05, 1) : float4(1, 1, 1, 1);
-    return float4(colour.rgb, colour.a * table[0].ink(word(which, copy % 64), i.local));
 }
 
 // ---- The cards, back to front: a body, then its name, then its text ---------------------------------------------
@@ -224,7 +211,7 @@ const uint NameAt = 1;
 const uint TextAt = 11;
 const uint Parts = 75;
 
-Card shown(uint n) => games[0].cards[games[0].order[n]];
+Card shown(uint n) => game.cards[game.order[n]];
 
 Glyph letter(Card card, uint part) =>
     part < TextAt ? glyphs.get(names, card.kind, part - NameAt) : glyphs.get(texts, card.kind, part - TextAt);
@@ -234,41 +221,34 @@ system cards after tableWords each k < Hand * Parts
     ItemVertex corner(uint n)
     {
         ItemVertex v = item.corner(n);
-        Screen s = table[0];
         Card card = shown(k / Parts);
         uint part = k % Parts;
         if (part == 0)
-            return s.quad(v, cardRect(card));
+            return table.quad(v, cardRect(card));
         Glyph g = letter(card, part);
         if (part < TextAt)
-            return s.glyph(v, g, part - NameAt, card.at + float2(CardSize.x * 0.5 - g.run.x * 0.5, 14));
-        return s.glyph(v, g, part - TextAt, card.at + float2(12, 104));
+            return table.glyph(v, g, part - NameAt, card.at + float2(CardSize.x * 0.5 - g.run.x * 0.5, 14));
+        return table.glyph(v, g, part - TextAt, card.at + float2(12, 104));
     }
-    raster 4 corners of corner as strip
+    raster quad of corner
 
-    each fragment ItemInput i
+    each fragment i
     {
-        merge cardLook(i) into frame;
+        Card card = shown(k / Parts);
+        uint part = k % Parts;
+        if (part == 0)
+        {
+            float4 kind = tint(card.kind);
+            float inside = table.box(i.local - 3, CardSize - 6, 10);
+            float3 face = i.local.y < 92 ? kind.rgb : float3(0.93, 0.91, 0.85);
+            // A pip for each point, under the name.
+            for (uint p = 0; p < points(card.kind); p++)
+                face = lerp(face, float3(1, 0.86, 0.35), table.box(i.local - float2(75 - points(card.kind) * 11 + p * 22 + 4, 56), float2(14), 7));
+            bool lit = cardRect(card).holds(table.at);
+            float3 edge = lit ? float3(1, 0.86, 0.35) : float3(0.05);
+            merge float4(lerp(edge, face, inside), table.box(i.local, CardSize, 12)) into frame;
+        }
+        float4 colour = part < TextAt ? float4(1, 1, 1, 1) : float4(0.13, 0.12, 0.11, 1);
+        merge float4(colour.rgb, table.ink(letter(card, part), i.local)) into frame;
     }
-}
-
-float4 cardLook(ItemInput i)
-{
-    Screen s = table[0];
-    Card card = shown(copy / Parts);
-    uint part = copy % Parts;
-    if (part == 0)
-    {
-        float4 kind = tint(card.kind);
-        float inside = s.box(i.local - 3, CardSize - 6, 10);
-        float3 face = i.local.y < 92 ? kind.rgb : float3(0.93, 0.91, 0.85);
-        // A pip for each point, under the name.
-        for (uint p = 0; p < points(card.kind); p++)
-            face = lerp(face, float3(1, 0.86, 0.35), s.box(i.local - float2(75 - points(card.kind) * 11 + p * 22 + 4, 56), float2(14), 7));
-        bool lit = cardRect(card).holds(s.at);
-        float3 edge = lit ? float3(1, 0.86, 0.35) : float3(0.05);
-        return float4(lerp(edge, face, inside), s.box(i.local, CardSize, 12));
-    }
-    float4 colour = part < TextAt ? float4(1, 1, 1, 1) : float4(0.13, 0.12, 0.11, 1);
-    return float4(colour.rgb, s.ink(letter(card, part), i.local));
 }

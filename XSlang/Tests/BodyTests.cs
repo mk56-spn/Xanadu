@@ -167,4 +167,62 @@ public sealed class BodyTests
         Assert.That(Faded("float4 shade()\n{\n    float x = 1;\n    x = 2;\n    return 1;\n}").GetValueOrDefault("x"), Is.EqualTo("never read"));
         Assert.That(Faded("struct S\n{\n    colour tint;\n};\nfloat4 shade(S s)\n{\n    s.tint.paint(Circle(4), colours.red);\n    return s.tint;\n}"), Does.Not.ContainKey("tint"));
     }
+
+    [Test]
+    public void FragmentShorthandDeclaresItsParameterInItsBlock()
+    {
+        const string code = """
+            system draw each i < 4
+            {
+                raster item
+                each fragment i
+                {
+                    merge i.colour into frame;
+                }
+            }
+            """;
+        Analysis analysis = Of(code);
+        // Header i (line 0, col 17) is separate from fragment i (line 3, col 18) and its use (line 5, col 14).
+        Assert.That(Places(analysis, 0, 17), Is.EqualTo(new[] { (0, 17) }));
+        Assert.That(Places(analysis, 5, 14), Is.EqualTo(new[] { (3, 18), (5, 14) }));
+    }
+
+    [Test]
+    public void LaunchWithoutCellOrRowAndUseAfterResolveCleanly()
+    {
+        const string code = """
+            list uint rows[4];
+            system setup once { rows[0] = 1; }
+            system a launch grid(2, 2) each meshlet m (3 corners, 1 triangle) { raster m each fragment f { merge f.colour into frame; } }
+            system b launch in rows each meshlet m (3 corners, 1 triangle) { raster m each fragment f { merge f.colour into frame; } }
+            tree.run() after setup;
+            """;
+        Analysis analysis = Of(code);
+        Assert.That(analysis.Problems, Is.Empty);
+        // rows in `launch in rows` resolves to list rows; setup in `after setup` resolves to system setup.
+        Assert.That(Places(analysis, 3, 19), Contains.Item((0, 10)));
+        Assert.That(Places(analysis, 4, 17), Is.EqualTo(new[] { (1, 7), (4, 17) }));
+    }
+
+    [Test]
+    public void ScopedWhenKeepsSystemsTopLevelAndMarksConditionUsed()
+    {
+        const string code = """
+            uniform int mode;
+            when (mode == 1)
+            {
+                system a once { float x = 1; }
+            }
+            else
+            {
+                system b once { float y = 2; }
+            }
+            """;
+        Dictionary<string, string> faded = Faded(code);
+        Assert.That(faded, Does.Not.ContainKey("mode"));
+        Assert.That(faded.GetValueOrDefault("x"), Is.EqualTo("never used"));
+        Assert.That(faded.GetValueOrDefault("y"), Is.EqualTo("never used"));
+        Code parsed = Code.Of(code.Split('\n'));
+        Assert.That(parsed.Functions.Select(f => (f.Name, f.TopLevel)), Is.EqualTo(new[] { ("a", true), ("b", true) }));
+    }
 }

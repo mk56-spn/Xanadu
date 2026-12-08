@@ -82,10 +82,9 @@ public static partial class SlangShaders
         (int width, int height) = pass.Pixels!.Value;
         string arguments = ShadeSignature.Arguments("float4 shade(" + pass.Signature + ")", out string problem)
                            ?? throw new InvalidOperationException($"{Where(name, source, pass.Start)}: error: {problem.Replace("shade", pass.Name)}");
-        // The canvas so far is compute samplers 0 (its depth) and 1 (the screen copy), always declared; the globals after.
-        // The images it reads through sampled() follow them, then the globals.
+        string fullArgs = pass.Library is null ? arguments : arguments + LibraryCallWrap.Args(build, pass, null);
         (CompiledShader compute, int[] images, int[] used, GraphAccess[] access, int[] sampled) = PlacedPass(name, source, build, (placed, _, more) =>
-            CompileWrapped(WrapPixels(name, placed, pass.Name, arguments, width, height), "xanaduPixels", "compute", 0, 2, more), PixelSamplers, forcedImages, forcedSampled);
+            CompileWrapped(WrapPixels(name, placed, pass, fullArgs, width, height), "xanaduPixels", "compute", 0, 2, more), PixelSamplers, forcedImages, forcedSampled);
         CheckDeclared(name, compute, 0, PixelSamplers + sampled.Length);
         var shader = new CompiledShader(compute.Spirv, compute.Samplers, compute.UniformBuffers, compute.Params, compute.ParamsSize,
             storageBuffers: Globals.Count) { Reached = Reaches(used, compute.Spirv, 2) };
@@ -102,11 +101,14 @@ public static partial class SlangShaders
     /// runs it, even past the box's edge, so barriers in it are met by all; the pass checks <c>group.pixel</c> itself
     /// only when it must (writes past the box land outside the item, on texels nothing shows).
     /// </summary>
-    private static string WrapPixels(string name, string source, string pass, string arguments, int width, int height)
+    private static string WrapPixels(string name, string source, BuildPass pass, string arguments, int width, int height)
     {
         (string imports, string code, string label) = Split(name, source);
+        string libImport = pass.Library is { } from ? $"import {from.Module};" : "";
+        string called = LibraryCallWrap.Target(pass, pass.Name);
         return $$"""
             import xanadu.stage;
+            {{libImport}}
             {{imports}}
             namespace effect0 {
             #line 1 "{{label}}"
@@ -134,8 +136,8 @@ public static partial class SlangShaders
                 ItemInput i = tracedInput(float2(xanaduTraceQuad.origin) + (float2(id.xy) + 0.5) * stretch,
                     xanaduTraceQuad.corner, xanaduTraceQuad.xAxis, xanaduTraceQuad.yAxis);
                 {{TimelineClock(source, shading: true)}}
-                {{AutoLaps.Begin(name, pass, source)}}
-                effect0::{{pass}}({{arguments}});
+                {{AutoLaps.Begin(name, pass.Name, source)}}
+                {{called}}({{arguments}});
             }
             """;
     }

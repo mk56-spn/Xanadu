@@ -4,7 +4,7 @@
 // apart (one clip, staggered: one row, its later copies fading after it).
 import xanadu;
 
-float4 shade(Canvas canvas)
+float4 shade()
 {
     Clip pop = clock.looped(2).clip(0.2, 0.6).eased(eases.outBack);
     Clip trip = clock.beats.looped(4).clip(0, 2).bounced();

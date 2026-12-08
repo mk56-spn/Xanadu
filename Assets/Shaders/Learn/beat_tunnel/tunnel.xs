@@ -34,13 +34,13 @@ system make each i < PAGES * 128 in groups of 128
     pool.grid(Tunnel(), i, CELLS, 0, 0);
 }
 
-system shown launch grid(PAGES, 1) cell c each meshlet m (128 corners, 128 triangles) counts pool.counts()
+system shown launch grid(PAGES, 1) each meshlet m (128 corners, 128 triangles) counts pool.counts()
 {
     float scale = m.corner.rest.size.y / 810;
     m = pool.pulled(m, Placement3(float3(0), float3(0), scale), camera(scale));
     raster m
 
-    each fragment ItemInput f
+    each fragment f
     {
         merge look(f) into frame;
     }

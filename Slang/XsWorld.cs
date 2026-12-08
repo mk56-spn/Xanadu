@@ -19,17 +19,25 @@ internal sealed class XsWorld(XsProgram program, string owner)
 
     private readonly List<(QueryItem Query, int Start, int End)> _queries = [];
     private readonly List<WorldSystem> _systems = [];
+    private readonly HashSet<string> _libComponents = StackLibrary.AllComponents();
+    private readonly HashSet<string> _libTags = StackLibrary.AllTags();
     private (int Start, int End) _world;
 
-    /// <summary>Whether the program has a world: a component, tag or query, or a system in a group or over entities.</summary>
+    /// <summary>Whether the program has a world: a component, tag or query, a world system, or a <c>[UsesWorld]</c> block.</summary>
     public bool Any { get; } = program.Items.Any(item => item is ComponentItem or TagItem or QueryItem)
-        || program.Systems.Any(system => system.Group is not null || system.Domain is EntityDomain && !system.Draws);
+        || program.Systems.Any(system => system.Group is not null || system.Domain is EntityDomain && !system.Draws)
+        || program.Items.OfType<BlockItem>().Any(b =>
+            StackLibrary.Block(b.Type.IndexOf('<') is var lt and > 0 ? b.Type[..lt].Trim() : b.Type) is { UsesWorld: true });
 
     /// <summary>The components, by name.</summary>
     public string[] Components { get; } = [.. program.Items.OfType<ComponentItem>().Select(component => component.Name)];
 
     /// <summary>The tags, by name.</summary>
     public string[] Tags { get; } = [.. program.Items.OfType<TagItem>().Select(tag => tag.Name)];
+
+    private bool HasComponent(string kind) => Components.Contains(kind) || _libComponents.Contains(kind);
+
+    private bool HasTag(string kind) => Tags.Contains(kind) || _libTags.Contains(kind);
 
     /// <summary>Whether the program lists entities: its groups end by listing them again.</summary>
     public bool Queried => _queries.Count > 0;
@@ -48,7 +56,7 @@ internal sealed class XsWorld(XsProgram program, string owner)
     /// <summary>A query's declaration, kept as room the plan's rewrite declares its list in.</summary>
     public string Query(XsFile file, QueryItem query, int start)
     {
-        foreach (string kind in query.With.Where(kind => !Components.Contains(kind) && !Tags.Contains(kind)))
+        foreach (string kind in query.With.Where(kind => !HasComponent(kind) && !HasTag(kind)))
             throw new XsError(file.Label, query.Line, $"{query.Name} lists entities with {kind}, which is no component or tag of the stack");
         string room = new([.. query.At.Of(file.Text).Select(c => c == '\n' ? '\n' : ' ')]);
         _queries.Add((query, start, start + room.Length));
@@ -65,9 +73,9 @@ internal sealed class XsWorld(XsProgram program, string owner)
             throw new XsError(file.Label, system.Line, $"{system.Name} runs over the world's entities, so it says its group: system {system.Name} of Sim each entity …");
         if (entities.Query is not null)
             throw new XsError(file.Label, system.Line, $"{system.Name} runs over the world's rows; in {entities.Query} is for a draw over a query");
-        foreach (string kind in entities.Columns.Select(column => column.Type).Where(kind => !Components.Contains(kind)))
+        foreach (string kind in entities.Columns.Select(column => column.Type).Where(kind => !HasComponent(kind)))
             throw new XsError(file.Label, system.Line, $"{system.Name} takes a {kind}, which is no component: component {kind} {{ … }}");
-        foreach (string kind in entities.With.Concat(entities.Without).Where(kind => !Components.Contains(kind) && !Tags.Contains(kind)))
+        foreach (string kind in entities.With.Concat(entities.Without).Where(kind => !HasComponent(kind) && !HasTag(kind)))
             throw new XsError(file.Label, system.Line, $"{system.Name} filters on {kind}, which is no component or tag");
         if (entities.Columns.Count == 0 && entities.With.Count == 0)
             throw new XsError(file.Label, system.Line, $"{system.Name} names no component or tag, so it would run on every entity: take a column, or with T");
@@ -121,7 +129,7 @@ internal sealed class XsWorld(XsProgram program, string owner)
     {
         BlockType world = StackLibrary.Block("World") ?? throw new XsError("", 0, "the world needs xanadu.world's World block");
         BlockType gathered = StackLibrary.Block("Gathered") ?? throw new XsError("", 0, "a query needs xanadu.store's Gathered block");
-        List<BuildBundle> made = [BuildBlocks.Lay(world, Block, null, [BuildWorld.Size], false, _world.Start, _world.End, buffers, shared: true)];
+        List<BuildBundle> made = [BuildBlocks.Lay(world, Block, null, [BuildWorld.Size], false, _world.Start, _world.End, buffers, shared: true) with { Type = "EcsWorld" }];
         foreach ((QueryItem query, int start, int end) in _queries)
         {
             BuildValue size = BuildPasses.Evaluate(BuildPasses.ParseAt(query.Most, start), start, constants.Of);
@@ -198,13 +206,13 @@ internal sealed class XsWorld(XsProgram program, string owner)
                 case StatementKind.Add:
                     string added = Between(1, Word("to"));
                     string to = Between(Word("to") + 1, words.Length - 1);
-                    made = Tags.Contains(added) ? $"{Block}.tag<{added}>({to});" : $"{Block}.set({to}, {added});";
+                    made = HasTag(added) ? $"{Block}.tag<{added}>({to});" : $"{Block}.set({to}, {added});";
                     break;
                 case StatementKind.Remove:
                     string removed = Between(1, Word("from"));
                     string from = Between(Word("from") + 1, words.Length - 1);
-                    made = Tags.Contains(removed) ? $"{Block}.untag<{removed}>({from});"
-                        : Components.Contains(removed) ? $"{Block}.remove<{removed}>({from});"
+                    made = HasTag(removed) ? $"{Block}.untag<{removed}>({from});"
+                        : HasComponent(removed) ? $"{Block}.remove<{removed}>({from});"
                         : throw new XsError(file.Label, statement.Line, $"remove names a component or tag, and {removed} is neither");
                     break;
                 case StatementKind.Despawn:

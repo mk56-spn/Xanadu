@@ -48,7 +48,7 @@ float4 shade(ItemInput i)
     colour flareCol = flare.toColour(light * strength, edge);
 
     // 3. Layer over a deep night backdrop with additive light.
-    colour c = colour(0.02, 0.025, 0.04, 1);
-    c.paint(flareCol.a, flareCol.withAlpha(1), blend.add);
+    colour c = colour(0.02, 0.025, 0.04);
+    c.layer(flareCol, blend.add);
     return c * i.colour;
 }

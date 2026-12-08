@@ -54,19 +54,19 @@ Placement3 fitted(Placement3 p, float scale)
 }
 
 /// The torus, lit, and how far each of its pixels moved since last frame.
-system torus launch grid(PAGES, 1) cell page each meshlet m (128 corners, 128 triangles) counts pool.counts()
+system torus launch grid(PAGES, 1) each meshlet m (128 corners, 128 triangles) counts pool.counts()
 {
     float scale = m.corner.rest.size.y / 810;
     m = pool.pulled(m, fitted(placed[0], scale), camera(scale));
     raster m
 
-    each fragment ItemInput f
+    each fragment i
     {
-        float scale = f.rest.size.y / 810;
+        float scale = i.rest.size.y / 810;
         Camera eye = camera(scale);
-        float3 was = fitted(before[0], scale).toWorld(fitted(placed[0], scale).toLocal(f.world));
-        merge mesh.lit(f, eye, colours.oklch(0.75, 0.13, 0.08), 40) into shown;
-        merge (eye.projected(f.world) - eye.projected(was)) / max(dt, 1e-4) into motion;
+        float3 was = fitted(before[0], scale).toWorld(fitted(placed[0], scale).toLocal(i.world));
+        merge mesh.lit(i, eye, colours.oklch(0.75, 0.13, 0.08), 40) into shown;
+        merge (eye.projected(i.world) - eye.projected(was)) / max(dt, 1e-4) into motion;
     }
 }
 

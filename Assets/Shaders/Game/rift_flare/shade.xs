@@ -15,7 +15,7 @@ float4 shade(ItemInput i)
 
     colour c = colours.transparent;
     // The spread: strongest down the middle, gone at the sides.
-    c.paint(Reflected(size.x), RiftBlue.withAlpha(0.5 * bright), RiftBlue.withAlpha(0));
+    c.paint(Reflected(size.x), RiftBlue.withAlpha(0.5 * bright));
     // The core, as tall as the quad and then some, so its ends never show.
     c.paint(Box(float2(size.x / 6, size.y * 2)), colours.white.withAlpha(0.9 * bright));
 

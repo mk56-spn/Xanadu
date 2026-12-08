@@ -14,23 +14,23 @@ float4 shade(ItemInput i)
     // 1. One layer of noise: smooth hills and hollows about 120 px across, 0..1.
     let one = Simplex(120);
     if (panel.stopsAt(0))
-        return panel.marked(colour(float3(one.amount())));
+        return panel.marked(colours.grey(one.amount()));
 
     // 2. Five layers (fbm): each twice as fine and half as strong. Now it looks like something.
     let layered = Simplex(160).fractal(5);
     if (panel.stopsAt(1))
-        return panel.marked(colour(float3(layered.amount())));
+        return panel.marked(colours.grey(layered.amount()));
 
     // 3. Warped by another noise: the clouds curl instead of sitting on a grid of blobs.
     let curled = layered.warped(Perlin(300), 60).evolved(time * 0.05).moved(float2(time * wind, 0));
     float n = curled.amount();
     if (panel.stopsAt(2))
-        return panel.marked(colour(float3(n)));
+        return panel.marked(colours.grey(n));
 
     // 4. Cut by `cover`: below it is sky, above it cloud, with a soft edge.
     float cloud = smoothstep(cover, cover + 0.25, n);
     if (panel.stopsAt(3))
-        return panel.marked(colour(float3(cloud)));
+        return panel.marked(colours.grey(cloud));
 
     // 5. Coloured: a sky gradient underneath, the clouds laid over it.
     colour c = Linear.vertical(panel.canvas.size.y).coloured(colours.steelBlue, colours.lightSkyBlue);

@@ -10,8 +10,8 @@ internal static class XsBlocks
     /// <summary>The declaration kept as blank room, where the plan's rewrite declares the block's struct.</summary>
     public static string Room(XsFile file, BlockItem block) => new([.. block.At.Of(file.Text).Select(c => c == '\n' ? '\n' : ' ')]);
 
-    /// <summary>The block's lists, added to <paramref name="buffers"/>, and the bundle that hands them to its struct.</summary>
-    public static BuildBundle Lay(BlockItem block, string label, int start, int end, BuildConstants constants, List<BuildBuffer> buffers)
+    /// <summary>The block's lists and owned images, added to <paramref name="buffers"/>/<paramref name="images"/>, and the bundle that hands them to its struct.</summary>
+    public static BuildBundle Lay(BlockItem block, string label, int start, int end, BuildConstants constants, List<BuildBuffer> buffers, List<BuildImage> images)
     {
         int open = block.Type.IndexOf('<');
         string name = open < 0 ? block.Type : block.Type[..open].Trim();
@@ -32,7 +32,7 @@ internal static class XsBlocks
             : throw new XsError(label, block.Line, $"a block's size is a whole number the compiler knows, at least 1; not {size}"))];
         try
         {
-            return BuildBlocks.Lay(type, block.Name, holds, sizes, block.Cached, start, end, buffers, shared: block.Shared);
+            return BuildBlocks.Lay(type, block.Name, holds, sizes, block.Cached, start, end, buffers, shared: block.Shared, images: images);
         }
         catch (BuildProblem problem)
         {

@@ -27,7 +27,7 @@ system draw each pixel here in shown
     int lanes = clamp(int(round(laneCount)), 0, 8);
     if (lanes <= 0)
     {
-        here.value = float4(0.08, 0.09, 0.11, 1);
+        here.value = colour(0.08, 0.09, 0.11);
         return;
     }
 
@@ -79,7 +79,7 @@ system draw each pixel here in shown
 
     col = lerp(col, accent, curveCoverage(py - yAt, slope, 1.1));
 
-    here.value = float4(col, 1);
+    here.value = colour(col);
 }
 
 present(shown);

@@ -14,7 +14,7 @@
 
 @template shade entry
 header: float4 shade(Canvas canvas)
-doc: The effect's pixel colour: runs once per pixel of the quad. canvas is the quad (canvas.centred, canvas.size, …); add ItemInput i for uv, the item's colour and the rest.
+doc: The effect's pixel colour: runs once per pixel of the quad. canvas is the quad (canvas.centred, canvas.size, …); omit it when unused (colour shade()) or add ItemInput i for uv, the item's colour and the rest.
 ---
 float4 shade(Canvas canvas)
 {
@@ -89,7 +89,7 @@ system $name$ each pixel px in $image=shown$
 
 @template draw top
 header: system name each i < n { raster … each fragment … merge … }
-doc: XSlang: a draw. corner places each corner of the item's quad (item.corner(k)), raster hands the quad to the rasterizer, and the fragment block merges a colour into the frame. The domain gives the copies: each i < n, each row k (in T r) in list, or each entity e (in T t) in query.
+doc: XSlang: a draw. corner places each corner of the item's quad (item.corner(k)), raster quad of corner hands the quad to the rasterizer (or raster item for the untouched quad), and the fragment block merges a colour into the frame. The domain gives the copies: each i < n, each row k (in T r) in list, or each entity e (in T t) in query.
 ---
 system $name$ each $i=i$ < $count=n$
 {
@@ -99,12 +99,42 @@ system $name$ each $i=i$ < $count=n$
         $END$
         return v;
     }
-    raster 4 corners of corner as strip
+    raster quad of corner
 
-    each fragment ItemInput f
+    each fragment f
     {
         merge f.colour into frame;
     }
+}
+
+@template meshlet top
+header: system name launch grid(n, 1) each meshlet m (…)
+doc: XSlang: a mesh shader draw. Launches a grid of meshlets (omit cell when unused), fills m with corners and triangles, hands it to raster, and merges each fragment into the frame.
+---
+system $name$ launch grid($pages=PAGES$, 1) each meshlet $m=m$ ($corners=128$ corners, $tris=128$ triangles)
+{
+    $END$
+    raster $m$
+
+    each fragment f
+    {
+        merge f.colour into frame;
+    }
+}
+
+@template block top
+header: block Type name[n];
+doc: XSlang: a reusable GPU block (such as Meshes, Field, Grid, or Trail) sized by its slots; prefix with [Cached] to build it once.
+---
+block $Type=Meshes$ $name=pool$[$count=16$];$END$
+
+@template when top
+header: when condition { … }
+doc: XSlang: conditionally runs a group of top-level systems, block calls, or present(...) statements when a uniform expression holds (optionally followed by else { … }).
+---
+when $condition$
+{
+    $END$
 }
 
 @template component top

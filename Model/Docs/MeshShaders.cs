@@ -1,6 +1,6 @@
 namespace Xanadu.Model.Docs;
 
-/// <summary>"Mesh shaders": a draw that makes its own corners and triangles, and a task stage in front of it, in five steps.</summary>
+/// <summary>"Mesh shaders": a draw that makes its own corners and triangles, and a task stage in front of it, in six steps.</summary>
 internal static class MeshShaders
 {
     private const string Folder = "Assets/DocShaders/mesh_shaders/";
@@ -27,14 +27,14 @@ internal static class MeshShaders
                 Folder + "2_fan"),
             new DocStep(
                 "Colour and uv. A corner carries a colour and a uv, and the fragment gets them blended across the " +
-                "triangle: i.colour is the corners' colours, i.uv is where place() put them. The fragment block " +
+                "triangle: f.colour is the corners' colours, f.uv is where place() put them. The fragment block " +
                 "is a draw's, and still decides the final pixel.",
                 Folder + "3_colour"),
             new DocStep(
                 "Shapes. A meshlet can take a shape instead of placing corners itself. mesh.Star<6> knows it has " +
                 "13 corners and 12 triangles, so each meshlet m (mesh.Star<6>) takes its sizes from it, and " +
-                "m.shaped(star) gives each thread its own corner and triangle. It sits, turns, moves and colours " +
-                "like the SDF shapes, and i.local is the corner in its own " +
+                "m.shape(star) gives each thread its own corner and triangle. It sits, turns, moves and colours " +
+                "like the SDF shapes, and f.local is the corner in its own " +
                 "space. mesh.Polygon<N>, mesh.Ring<N> and mesh.Quad are the others.",
                 Folder + "4_shapes"),
             new DocStep(

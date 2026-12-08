@@ -116,9 +116,9 @@ public sealed partial class StackBuild
                 case BuildDraw draw:
                     if (runs.Count >= MaxCalls)
                         throw new BuildProblem(draw.Index, $"graph() runs more than {MaxCalls} passes a frame.");
-                    // Over is the copies drawn; a draw counted on the GPU reads them there.
                     BuildPass drawn = Passes[draw.Pass];
-                    uint copies = drawn.Copies is { } n ? (uint)Math.Max(0, BuildPasses.Evaluate(n, drawn.Start, lookup).Long) : 1;
+                    Func<string, BuildValue?> copyLookup = drawn.Library is null ? lookup : LibraryCallWrap.SizesLookup(drawn);
+                    uint copies = drawn.Copies is { } n ? (uint)Math.Max(0, BuildPasses.Evaluate(n, drawn.Start, copyLookup).Long) : 1;
                     runs.Add(new Run(draw.Pass, 0, copies, Targets(draw, drawn, lookup)));
                     break;
                 case BuildPicked picked:
@@ -182,20 +182,11 @@ public sealed partial class StackBuild
             args[k] = k < pass.Floats.Length && pass.Floats[k] ? BitConverter.SingleToUInt32Bits((float)values[k].Number) : (uint)values[k].Long;
         }
 
-        // A library's pass sizes itself from its own parameters and constants (and a block's from its sizes), never the brick's names.
         Func<string, BuildValue?> sizes = stack;
         int at = pass.Start;
-        if (pass.Library is { } library)
+        if (pass.Library is not null)
         {
-            // Each block argument's sizes by its parameter's name (pool.n), and the first one's bare too (n).
-            var given = new Dictionary<string, BuildValue>();
-            BuildParameter[] blocks = [.. pass.Parameters.Where(parameter => parameter.Block is not null)];
-            for (int b = blocks.Length - 1; b >= 0; b--)
-                foreach ((string size, BuildValue value) in pass.Blocks[b].Sizes)
-                    given[$"{blocks[b].Name}.{size}"] = given[size] = value;
-            for (int k = 0; k < pass.Arguments.Length; k++)
-                given[pass.Arguments[k]] = values[k];
-            sizes = name => given.TryGetValue(name, out BuildValue value) ? value : library.Constant(name);
+            sizes = LibraryCallWrap.SizesLookup(pass, values[..pass.Arguments.Length].ToArray());
             at = call.Index;
         }
 

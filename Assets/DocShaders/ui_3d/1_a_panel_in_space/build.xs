@@ -8,8 +8,6 @@ import ui.spatial;
 const float2 PanelSize = float2(420, 260);
 [Default(0)] uniform float orbit;
 
-[Screen(1920, 1080)] inbox Screen view;
-
 image float4 wallColour;
 [Precise] image float4 wallWorld;
 [Depth] image float wallDepth;
@@ -32,23 +30,18 @@ system panelDraw each meshlet m (4 corners, 2 triangles) out wallDepth
     m.triangle = (t & 1) == 0 ? uint3(first, first + 1, first + 2) : uint3(first + 1, first + 3, first + 2);
     raster m
 
-    each fragment ItemInput i
+    each fragment i
     {
-        merge panelLook(i) into wallColour;
+        float aa = quadAa(i.local);
+        Measured card = Box(PanelSize, 16).measured(i.local);
+        colour c = colour(0.13, 0.16, 0.22);
+        c.paint(Stripes(18).moved(float2(time * 12, 0)).filled(i.local, aa), colour(0.16, 0.20, 0.28));
+        c.paint(card.outlined(3, aa), colour(0.36, 0.54, 0.85));
+        c.paint(Label(text("HELLO 3D UI").sans(), 34).moved(float2(0, -28)).filled(i.local, aa), colours.white);
+        c.paint(Label(text("A PANEL IN SPACE").sans(), 22).moved(float2(0, 22)).filled(i.local, aa), colour(0.75, 0.85, 1.0));
+        merge c.withAlpha(card.filled(aa)) into wallColour;
         merge float4(i.world, 1) into wallWorld;
     }
-}
-
-float4 panelLook(ItemInput i)
-{
-    float aa = quadAa(i.local);
-    Measured card = Box(PanelSize, 16).measured(i.local);
-    colour c = colour(0.13, 0.16, 0.22);
-    c.paint(Stripes(18).moved(float2(time * 12, 0)).filled(i.local, aa), colour(0.16, 0.20, 0.28));
-    c.paint(card.outlined(3, aa), colour(0.36, 0.54, 0.85));
-    c.paint(Label(text("HELLO 3D UI").sans(), 34).moved(float2(0, -28)).filled(i.local, aa), colours.white);
-    c.paint(Label(text("A PANEL IN SPACE").sans(), 22).moved(float2(0, 22)).filled(i.local, aa), colour(0.75, 0.85, 1.0));
-    return c.withAlpha(card.filled(aa));
 }
 
 colour skyToward(float3 way) => colour(0.14, 0.17, 0.23).tinted(colour(0.03, 0.04, 0.08), saturate(-way.y * 2.2));

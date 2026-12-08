@@ -42,7 +42,7 @@ public static partial class BuildWorld
     /// </summary>
     internal static string Kinds(IEnumerable<string> components, IEnumerable<string> tags, string owner)
     {
-        var made = new StringBuilder("World worldReached() { return world.itself(); }\nexport struct WorldReach : IWorldReach { static World get() { return worldReached(); } }\n");
+        var made = new StringBuilder("EcsWorld worldReached() { return world.itself(); }\nexport struct WorldReach : IWorldReach { static EcsWorld get() { return worldReached(); } }\n");
         foreach (string component in components)
             made.Append($"extension {component} : IComponent {{ static uint id() {{ return {Id(component, owner)}u; }} }}\n");
         foreach (string tag in tags)

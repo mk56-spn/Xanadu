@@ -17,15 +17,6 @@ colour drawScene(float2 p)
     return c;
 }
 
-// The scene as a picture: anything with at(uv, lod) and a size is one, and then every
-// filter in xanadu.filter can read it. Ours has no blurrier copies, so it ignores lod.
-struct Drawn : IPicture
-{
-    float2 pixels;
-    float4 at(float2 uv, float lod) => filtered(scene, uv * pixels, pixels);
-    property float2 size { get { return pixels; } }
-};
-
 system draw each pixel px in scene
 {
     px.value = drawScene(px.centred);
@@ -41,25 +32,21 @@ float4 compared(float4 before, float4 after, float2 uv)
 
 system look each pixel px in shown
 {
-    Drawn picture;
-    picture.pixels = px.size;
-    float2 uv = (float2(px.at) + 0.5) / px.size;
-
-    float2 pixel = float2(px.at);
+    let picture = pictures.of(sampled(scene), px.size);
 
     // The glass bulges, so read the picture at a bent uv.
-    float2 bent = filter.curved(uv, 0.15);
+    float2 bent = filter.curved(px.uv, 0.15);
 
     // Red and blue pulled apart, more towards the edges, as cheap lenses do.
     colour tv = picture.aberrated(bent, 6);
 
     // Dark lines across, dark corners, black past the glass's edge, and a little noise.
-    tv.brighten(filter.scanlines(pixel, 3, 0.35));
-    tv.brighten(filter.vignette(uv, 0.6));
+    tv.brighten(filter.scanlines(px.here, 3, 0.35));
+    tv.brighten(filter.vignette(px.uv, 0.6));
     tv.brighten(filter.inside(bent));
-    tv.rgb += filter.grain(pixel, 0.06);
+    tv.rgb += filter.grain(px.here, 0.06);
 
-    px.value = compared(picture.sampled(uv), tv, uv);
+    px.value = compared(picture.sampled(px.uv), tv, px.uv);
 }
 
 present(shown);

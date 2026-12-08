@@ -2,8 +2,8 @@
 // a flash colour by the flash's alpha (a hit, a highlight).
 import xanadu;
 
-[Default(1, 1, 1, 1)] uniform float4 tint_colour;
-[Default(1, 1, 1, 0)] uniform float4 tint_flash;
+[Default(1, 1, 1, 1)] uniform colour tint_colour;
+[Default(1, 1, 1, 0)] uniform colour tint_flash;
 
 float4 shade(ItemInput i)
 {

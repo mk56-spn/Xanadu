@@ -16,15 +16,15 @@ system wire each n < wireCount
         v.local = local;
         return v;
     }
-    raster 4 corners of corner as strip
+    raster quad of corner
 
-    each fragment ItemInput f
+    each fragment i
     {
         Wire w = wires[n];
         float run = distance(w.a, w.b);
-        float x = f.local.x;
+        float x = i.local.x;
         // Round at both ends, so the pieces of a bent wire join.
-        float d = distance(float2(clamp(x, 0, run), 0), f.local);
+        float d = distance(float2(clamp(x, 0, run), 0), i.local);
         float s = w.along + clamp(x, 0, run);
         float core = saturate(1.5 * zoom + 0.5 - d);
         float3 tone = lerp(w.from.rgb, w.to.rgb, w.total > 0 ? saturate(s / w.total) : 0);
@@ -33,12 +33,12 @@ system wire each n < wireCount
         float dot = 1e9;
         float ahead = nearestDot(w.along + x) - w.along;
         if (ahead >= 0 && ahead < run)
-            dot = distance(f.local, float2(ahead, 0));
+            dot = distance(i.local, float2(ahead, 0));
         if (w.both > 0.5)
         {
             float back = w.total - nearestDot(w.total - (w.along + x)) - w.along;
             if (back >= 0 && back < run)
-                dot = min(dot, distance(f.local, float2(back, 0)));
+                dot = min(dot, distance(i.local, float2(back, 0)));
         }
         float r = DOT * zoom;
         float disc = saturate(r + 0.5 - dot);

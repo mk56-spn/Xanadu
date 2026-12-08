@@ -30,13 +30,13 @@ system make each i < PAGES * 128 in groups of 128
     pool.grid(card.morphed(Sphere(150), folded()), i, CELLS, 0, 0);
 }
 
-system shown launch grid(PAGES, 1) cell page each meshlet m (128 corners, 128 triangles) counts pool.counts()
+system shown launch grid(PAGES, 1) each meshlet m (128 corners, 128 triangles) counts pool.counts()
 {
     float s = m.corner.rest.size.y / 810;
     m = pool.pulled(m, Placement3(float3(0), float3(0.2, sin(time * 0.5) * 0.5, 0), s), camera(s));
     raster m
 
-    each fragment ItemInput f
+    each fragment f
     {
         merge look(f) into frame;
     }
@@ -61,5 +61,5 @@ float4 look(ItemInput i)
     }
     float3 key = normalize(float3(-0.5, -0.8, -0.6));
     float3 rgb = c.rgb * (0.25 + 0.75 * lights.diffuse(n, key)) + lights.specular(n, key, toEye, 40) * 0.4;
-    return colour(rgb, 1);
+    return colour(rgb);
 }

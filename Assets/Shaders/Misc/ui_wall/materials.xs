@@ -73,11 +73,11 @@ colour lit(Drawn d, colour c) => d.row == pickedRow() ? c.tinted(colour(1, 0.82,
 
 // ---- Boxes: opaque ---------------------------------------------------------------------------------------------------
 
-system boxQuads after touch launch row page in boxPages each meshlet m (128 corners, 64 triangles) counts countsOf(Look.Boxes) out wallDepth
+system boxQuads after touch launch in boxPages each meshlet m (128 corners, 64 triangles) counts countsOf(Look.Boxes) out wallDepth
 {
     m = quadOf(m, Look.Boxes);
     raster m
-    each fragment ItemInput i
+    each fragment i
     {
         merge float(rowOf(Look.Boxes, drawnTriangle / 2) + 1) into wallRow;
     }
@@ -129,11 +129,11 @@ float4 boxShaded(Drawn d)
 
 // ---- Captions: added -------------------------------------------------------------------------------------------------
 
-system captionQuads after boxShade launch row page in captionPages each meshlet m (128 corners, 64 triangles) counts countsOf(Look.Captions) in wallDepth
+system captionQuads after boxShade launch in captionPages each meshlet m (128 corners, 64 triangles) counts countsOf(Look.Captions) in wallDepth
 {
     m = quadOf(m, Look.Captions);
     raster m
-    each fragment ItemInput i
+    each fragment i
     {
         merge captionLook(i) into wallColour with blend add;
     }
@@ -149,11 +149,11 @@ float4 captionLook(ItemInput i)
 
 // ---- Buttons: mixed --------------------------------------------------------------------------------------------------
 
-system buttonQuads after captionQuads launch row page in buttonPages each meshlet m (128 corners, 64 triangles) counts countsOf(Look.Buttons) in wallDepth
+system buttonQuads after captionQuads launch in buttonPages each meshlet m (128 corners, 64 triangles) counts countsOf(Look.Buttons) in wallDepth
 {
     m = quadOf(m, Look.Buttons);
     raster m
-    each fragment ItemInput i
+    each fragment i
     {
         merge buttonLook(i) into wallColour with blend mix;
     }
@@ -176,11 +176,11 @@ float4 buttonLook(ItemInput i)
 
 // ---- Swatches: multiplied --------------------------------------------------------------------------------------------
 
-system swatchQuads after buttonQuads launch row page in swatchPages each meshlet m (128 corners, 64 triangles) counts countsOf(Look.Swatches) in wallDepth
+system swatchQuads after buttonQuads launch in swatchPages each meshlet m (128 corners, 64 triangles) counts countsOf(Look.Swatches) in wallDepth
 {
     m = quadOf(m, Look.Swatches);
     raster m
-    each fragment ItemInput i
+    each fragment i
     {
         merge swatchLook(i) into wallColour with blend mul;
     }
@@ -198,11 +198,11 @@ float4 swatchLook(ItemInput i)
 
 // ---- Meters: premultiplied -------------------------------------------------------------------------------------------
 
-system meterQuads after swatchQuads launch row page in meterPages each meshlet m (128 corners, 64 triangles) counts countsOf(Look.Meters) in wallDepth
+system meterQuads after swatchQuads launch in meterPages each meshlet m (128 corners, 64 triangles) counts countsOf(Look.Meters) in wallDepth
 {
     m = quadOf(m, Look.Meters);
     raster m
-    each fragment ItemInput i
+    each fragment i
     {
         merge meterLook(i) into wallColour with blend premultiplied;
     }
@@ -227,11 +227,11 @@ float4 meterLook(ItemInput i)
 
 // ---- Toggles: subtracted ---------------------------------------------------------------------------------------------
 
-system toggleQuads after meterQuads launch row page in togglePages each meshlet m (128 corners, 64 triangles) counts countsOf(Look.Toggles) in wallDepth
+system toggleQuads after meterQuads launch in togglePages each meshlet m (128 corners, 64 triangles) counts countsOf(Look.Toggles) in wallDepth
 {
     m = quadOf(m, Look.Toggles);
     raster m
-    each fragment ItemInput i
+    each fragment i
     {
         merge toggleLook(i) into wallColour with blend sub;
     }

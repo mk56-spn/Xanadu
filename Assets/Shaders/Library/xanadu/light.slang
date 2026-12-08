@@ -107,6 +107,13 @@ public struct Lighting
         far = 8000.0;
     }
 
+    /// Default studio lighting over `background`.
+    public __init(colour background)
+    {
+        this = Lighting();
+        this.background = background;
+    }
+
     /// How far out, in pixels, occlusion looks for what closes a point in: a caster listing
     /// objects for it lists everything within this of what it sees.
     public static const float OCCLUSION_REACH = 60.0;

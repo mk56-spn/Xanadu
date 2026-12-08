@@ -28,27 +28,33 @@ internal static class MeshDrawWrap
     /// as that function gives (0 drops it), and a mesh workgroup draws the copy that launched it (<c>launch</c> its number).
     /// </summary>
     public static string Wrap(string name, string source, string make, (int Corners, int Triangles, string? Counts, string? Task) mesh,
-        bool orderDepth, bool oneSided, bool exits, BuildParameter[]? parameters = null)
+        bool orderDepth, bool oneSided, bool exits, BuildParameter[]? parameters = null, StackBuild? build = null, BuildPass? pass = null)
     {
         (int corners, int triangles, string? counts, string? task) = mesh;
         BuildParameter[] drawParams = parameters ?? [];
-        string bareArgs = DrawWrap.ScalarArgs(drawParams, "xanaduDrawQuad", leadingComma: false);
-        string makeArgs = DrawWrap.ScalarArgs(drawParams, "xanaduDrawQuad");
+        bool isLib = pass?.Library is not null && build is not null;
+        string bareArgs = isLib ? LibraryCallWrap.Args(build!, pass!, "xanaduDrawQuad", leadingComma: false) : DrawWrap.ScalarArgs(drawParams, "xanaduDrawQuad", leadingComma: false);
+        string makeArgs = isLib ? LibraryCallWrap.Args(build!, pass!, "xanaduDrawQuad") : DrawWrap.ScalarArgs(drawParams, "xanaduDrawQuad");
         string stripped = BuildText.Blank(source);
-        string countsCall = counts is null ? "" : DrawWrap.TakesArgs(stripped, counts) ? $"{counts}({bareArgs})" : $"{counts}()";
-        string counted = counts is null ? $"uint2({corners}, {triangles})" : $"min(effect0::{countsCall}, uint2({corners}, {triangles}))";
+        string countsTarget = counts is null ? "" : pass is not null ? LibraryCallWrap.Target(pass, counts) : $"effect0::{counts}";
+        string countsCall = counts is null ? "" : isLib || DrawWrap.TakesArgs(stripped, counts) ? $"{countsTarget}({bareArgs})" : $"{countsTarget}()";
+        string counted = counts is null ? $"uint2({corners}, {triangles})" : $"min({countsCall}, uint2({corners}, {triangles}))";
+        string makeTarget = pass is not null ? LibraryCallWrap.Target(pass, make) : $"effect0::{make}";
         string z = orderDepth ? "d.depth" : "(0.5 + 0.5 * d.depth / (abs(d.depth) + 1024.0))";
         int most = Math.Max(corners, triangles), threads = Math.Min(most, 128);
         string clock = SlangShaders.TimelineClock(source, shading: false);
         (string imports, string code, string label) = SlangShaders.Split(name, source);
+        string libImport = pass?.Library is { } from ? $"import {from.Module};" : "";
         string loaded = task is null ? "" : ", in payload XanaduTaskLoad xanaduLoaded";
         string picked = task is null
             // A workgroup a copy: as instances, or one after another drawn flat.
             ? "copy = xanaduDrawQuad.firstCopy + group.y + group.x;"
             : "copy = xanaduLoaded.picked[group.x] >> 8;\n    launch = xanaduLoaded.picked[group.x] & 0xFFu;";
-        string taskCall = task is null ? "" : DrawWrap.TakesArgs(stripped, task) ? $"{task}({bareArgs})" : $"{task}()";
+        string taskTarget = task is null ? "" : pass is not null ? LibraryCallWrap.Target(pass, task) : $"effect0::{task}";
+        string taskCall = task is null ? "" : isLib || DrawWrap.TakesArgs(stripped, task) ? $"{taskTarget}({bareArgs})" : $"{taskTarget}()";
         return $$"""
             import xanadu.stage;
+            {{libImport}}
             {{imports}}
             namespace effect0 {
             #line 1 "{{label}}"
@@ -92,7 +98,7 @@ internal static class MeshDrawWrap
                     m.nth = launch;
                     m.eyeSpace = float3(0.0);
                     m.perspective = false;
-                    MeshPart made = effect0::{{make}}(m{{makeArgs}});
+                    MeshPart made = {{makeTarget}}(m{{makeArgs}});
                     if (k < xanaduCounts.x)
                     {
                         ItemVertex d = made.corner;
@@ -165,7 +171,7 @@ internal static class MeshDrawWrap
             if (thread == 0)
                 xanaduTaken = 0;
             GroupMemoryBarrierWithGroupSync();
-            uint n = at < xanaduDrawQuad.copies ? min(effect0::{{task}}, {{MostLaunches}}u) : 0u;
+            uint n = at < xanaduDrawQuad.copies ? min({{task}}, {{MostLaunches}}u) : 0u;
             uint first = 0;
             if (n > 0)
                 InterlockedAdd(xanaduTaken, n, first);
@@ -182,11 +188,12 @@ internal static class MeshDrawWrap
     /// eighths), and with <c>[OneSided]</c> one facing away (wound anticlockwise on the y-down target, as the
     /// shade's <c>frontFacing</c> reads it).
     /// </summary>
-    public static string BatchHeader(string name, string source)
+    public static string BatchHeader(string name, string source, string libImports = "")
     {
         (string imports, string code, string label) = SlangShaders.Split(name, source);
         return $$"""
             import xanadu.stage;
+            {{libImports}}
             {{imports}}
             namespace effect0 {
             #line 1 "{{label}}"
@@ -205,14 +212,17 @@ internal static class MeshDrawWrap
     }
 
     public static string MeshEntry(string entry, int id, string source, string stripped, string make, (int Corners, int Triangles, string? Counts, string? Task) mesh,
-        bool orderDepth, bool oneSided, bool exits, string clock, BuildParameter[]? parameters = null)
+        bool orderDepth, bool oneSided, bool exits, string clock, BuildParameter[]? parameters = null, StackBuild? build = null, BuildPass? pass = null)
     {
         (int corners, int triangles, string? counts, _) = mesh;
         BuildParameter[] drawParams = parameters ?? [];
-        string bareArgs = DrawWrap.ScalarArgs(drawParams, "xanaduDrawQuad", leadingComma: false);
-        string makeArgs = DrawWrap.ScalarArgs(drawParams, "xanaduDrawQuad");
-        string countsCall = counts is null ? "" : DrawWrap.TakesArgs(stripped, counts) ? $"{counts}({bareArgs})" : $"{counts}()";
-        string counted = counts is null ? $"uint2({corners}, {triangles})" : $"min(effect0::{countsCall}, uint2({corners}, {triangles}))";
+        bool isLib = pass?.Library is not null && build is not null;
+        string bareArgs = isLib ? LibraryCallWrap.Args(build!, pass!, "xanaduDrawQuad", leadingComma: false) : DrawWrap.ScalarArgs(drawParams, "xanaduDrawQuad", leadingComma: false);
+        string makeArgs = isLib ? LibraryCallWrap.Args(build!, pass!, "xanaduDrawQuad") : DrawWrap.ScalarArgs(drawParams, "xanaduDrawQuad");
+        string countsTarget = counts is null ? "" : pass is not null ? LibraryCallWrap.Target(pass, counts) : $"effect0::{counts}";
+        string countsCall = counts is null ? "" : isLib || DrawWrap.TakesArgs(stripped, counts) ? $"{countsTarget}({bareArgs})" : $"{countsTarget}()";
+        string counted = counts is null ? $"uint2({corners}, {triangles})" : $"min({countsCall}, uint2({corners}, {triangles}))";
+        string makeTarget = pass is not null ? LibraryCallWrap.Target(pass, make) : $"effect0::{make}";
         string z = orderDepth ? "d.depth" : "(0.5 + 0.5 * d.depth / (abs(d.depth) + 1024.0))";
         int most = Math.Max(corners, triangles), threads = Math.Min(most, 128);
         string culledFn = oneSided ? "xanaduCulled1" : "xanaduCulled0";
@@ -246,7 +256,7 @@ internal static class MeshDrawWrap
                     m.nth = launch;
                     m.eyeSpace = float3(0.0);
                     m.perspective = false;
-                    MeshPart made = effect0::{{make}}(m{{makeArgs}});
+                    MeshPart made = {{makeTarget}}(m{{makeArgs}});
                     if (k < xanaduCounts.x)
                     {
                         ItemVertex d = made.corner;

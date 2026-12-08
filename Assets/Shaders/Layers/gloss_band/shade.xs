@@ -6,7 +6,7 @@ import xanadu;
 [Default(0.35)] uniform float gloss_offset;
 [Default(0.14)] uniform float gloss_width;
 [Default(0.75)] uniform float gloss_strength;
-[Colour] [Default(1, 1, 1, 1)] uniform float4 gloss_colour;
+[Default(1, 1, 1, 1)] uniform colour gloss_colour;
 
 float4 shade(ItemInput i)
 {

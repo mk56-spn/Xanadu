@@ -2,12 +2,12 @@
 // fading and spreading into its neighbours each frame. A block: declared once, it brings its
 // lists and its pass with it.
 //
-//     [Size(640, 360)] Field field;          // 640 x 360 cells
-//     field.deposit(uv, amount);             // from any pass or draw, many threads at once
+//     block Field field[640, 360];           // 640 x 360 cells
+//     field.deposit(uv, amount);             // from any system or draw, many threads at once
 //     float here = field.at(uv);             // last frame's, blended between cells
 //     float2 rise = field.slope(uv, probe);  // which way it climbs, probe in uv either side
 //     float shown = field.shown(uv);         // this frame's, for a draw after the spread
-//     void graph() { …; field.spread(fade, spread); }   // fade a second, share spread a frame
+//     field.spread(fade, spread);            // fade a second, share spread a frame
 //
 // A frame reads last frame's field and deposits into this one; spread then makes this frame's
 // from last frame's, spread and faded, with the deposits added. Deposits sum as whole numbers,
@@ -19,7 +19,7 @@ import xanadu.stage;
 
 public static const float DEPOSIT_SCALE = 1024;
 
-/// A field of w × h cells: [Size(w, h)] Field name;.
+/// A field of w × h cells: `block Field name[w, h];`.
 [Block(w, h)]
 public struct Field
 {

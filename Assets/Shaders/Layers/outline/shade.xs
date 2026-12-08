@@ -4,7 +4,7 @@ import xanadu;
 
 [Default(0.06)] uniform float outline_width;
 [Default(0.015)] uniform float outline_softness;
-[Colour] [Default(0.08, 0.07, 0.12, 1)] uniform float4 outline_colour;
+[Default(0.08, 0.07, 0.12, 1)] uniform colour outline_colour;
 
 float4 shade(ItemInput i)
 {

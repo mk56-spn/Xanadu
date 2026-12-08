@@ -26,7 +26,7 @@ float3 look(float d)
     return colours.midnightBlue.rgb * 0.5 + colours.cyan.rgb * glow * 0.6 + core;
 }
 
-float4 shade(ItemInput i, Canvas canvas)
+colour shade(Canvas canvas)
 {
-    return float4(look(tangle(canvas.centred)), 1);
+    return colour(look(tangle(canvas.centred)), 1);
 }

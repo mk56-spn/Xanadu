@@ -16,6 +16,8 @@ import ui.layout;
 
 /// Distance bits representing no hit (+infinity).
 public static const uint NoHit = 0x7F800000;
+/// Distance representing no hit (+infinity).
+public float noHit() => asfloat(NoHit);
 /// Row index representing no hit.
 public static const uint NoRow = 0xFFFFFFFF;
 /// Rows per meshlet page (32 quads = 128 corners, 64 triangles).
@@ -180,7 +182,7 @@ public struct Aim
     public static Aim fromScreen(Screen s, Eye eye) => fromScreen(s, eye, screenPixel(s));
 
     /// Whether a primary press began this frame on `s` (captured anywhere, or free inside `s`).
-    public static bool pressed(Screen s) => cursor.captured ? cursor.pressed(buttons.left) : s.grabbed(Rect(float2(0.0), s.size));
+    public static bool pressed(Screen s) => cursor.captured ? cursor.pressed(buttons.left) : s.grabbed(s.rect);
 
     /// Vector from this aim's dot to canvas pixel `pixelAt`, for painting a reticle.
     public float2 cursorOffset(float2 pixelAt, float2 canvasSize, float2 screenSize)
@@ -240,13 +242,21 @@ public struct Grab
 };
 
 /// Per-material visible meshlet page lists (`QuadsPerPage` quads per page) for frustum-culled 3D UI draws.
+/// Declare as `block QuadPages pages[Looks, RowStride, MostPages];`, or fill from lists of your own.
+[Block(looks, rowStride, maxPages)]
 public struct QuadPages
 {
-    public List<uint> counts;
-    public List<uint2> pages;
-    public List<uint> rows;
-    public uint maxPages;
-    public uint rowStride;
+    public uint looks, rowStride, maxPages;
+    [Size(looks)] public List<uint> counts;
+    [Size(looks * maxPages)] public List<uint2> pages;
+    [Size(looks * rowStride)] public List<uint> rows;
+
+    /// Clears visible page counts for all `looks` materials before culling.
+    public void clear()
+    {
+        for (uint m = 0; m < looks; m++)
+            counts[m] = 0;
+    }
 
     /// Clears visible page counts for `materials` materials before culling.
     public void clear(uint materials)
@@ -254,6 +264,9 @@ public struct QuadPages
         for (uint m = 0; m < materials; m++)
             counts[m] = 0;
     }
+
+    /// Records row `row` at slot `at` of `material`'s row table.
+    public void setRow(uint material, uint at, uint row) { rows[material * rowStride + at] = row; }
 
     /// Appends pages for a contiguous range `[start, start + count)` of rows in `material`.
     public void emit(uint material, uint start, uint count)
@@ -295,11 +308,11 @@ public struct QuadPages
 public float quadAa(float2 local) => max(length(fwidth(local)), 1e-3);
 
 /// Atomic nearest-hit picker backed by a 2-uint list (`[0]` = nearest distance float bits, `[1]` = winning row or `NoRow`).
+/// Declare as `block Pick pick;`, or wrap your own 2-uint list with `Pick(picked)`.
+[Block]
 public struct Pick
 {
-    public List<uint> picked;
-
-    public __init(List<uint> picked) { this.picked = picked; }
+    [Size(2)] public List<uint> picked;
 
     /// Clears this frame's hit to nothing.
     public void clear()
@@ -331,14 +344,14 @@ public struct Pick
     public uint row() => picked[1];
 };
 
-/// Distance along `ray` where it hits laid-out row `row` on `plane` at `depthOffset`, or `+inf` (`asfloat(NoHit)`) on miss.
+/// Distance along `ray` where it hits laid-out row `row` on `plane` at `depthOffset`, or `+inf` (`noHit()`) on miss.
 public float rowHitDistance(LayoutRows rows, uint row, UiPlane plane, float depthOffset, Ray ray)
 {
     float t;
     float2 p = plane.crossing(ray, depthOffset, t);
     if (!(t > 0.0))
-        return asfloat(NoHit);
-    return rowHolds(rows, row, p) ? t : asfloat(NoHit);
+        return noHit();
+    return rowHolds(rows, row, p) ? t : noHit();
 }
 
 /// Intersects `ray` with slider row `row` on `plane` at `depthOffset`, returning true and its 0..1 horizontal `fraction`.

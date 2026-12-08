@@ -1,15 +1,14 @@
-// xanadu.scene: 3D scenes of solids, composed in code and marched fast. A graph's [Pass] records
-// the scene once a frame into two buffers; a [Pixels] pass shoots it, a tile of pixels at a time.
+// xanadu.scene: 3D scenes of solids, composed in code and marched fast. A system records the
+// scene once a frame into two lists; a pixel system shoots it, a tile of pixels at a time.
 //
-//     Image<float4> shown;
-//     Image<float> shownDepth;
-//     static const uint PARTS = 512;
-//     static const uint OBJECTS = 129;
-//     [Size(PARTS)] List<scene.Part> parts;     // every solid, as data
-//     [Size(OBJECTS)] List<scene.Object> objects; // 0 is the header, then one per object
+//     image float4 shown;
+//     image float shownDepth;
+//     const uint PARTS = 512;
+//     const uint OBJECTS = 129;
+//     list scene.Part parts[PARTS];          // every solid, as data
+//     list scene.Object objects[OBJECTS];    // 0 is the header, then one per object
 //
-//     [Pass(1, over: 1)]
-//     void record(uint i)
+//     system record once
 //     {
 //         Scene s = Scene(parts, PARTS, objects, OBJECTS);
 //         s.add(Block(float3(2600, 1000, 2600)).inverted(), Material(colours.slateGray, 0));   // a room
@@ -19,15 +18,14 @@
 //         s.finish();
 //     }
 //
-//     [Pixels]
-//     void look(ItemInput i, Canvas canvas)
+//     system look each pixel px in shown
 //     {
 //         float depth;
-//         shown[group.pixel] = scene.shot(parts, objects, Camera(1100, 1000).orbited(time * 0.2, 0.3), canvas, Lighting(), depth);
-//         shownDepth[group.pixel] = depth;
+//         px.value = scene.shot(parts, objects, Camera(1100, 1000).orbited(time * 0.2, 0.3), px.canvas, Lighting(), depth);
+//         shownDepth[px.at] = depth;
 //     }
 //
-//     void graph() { record(); look(); present(shown, shownDepth); }
+//     present(shown, shownDepth);
 //
 // add starts a new object; melt, cut and keep work on the object being built (melt: a smooth
 // union whose materials blend; cut: carved out, softened by a blend; keep: only what is inside

@@ -141,11 +141,11 @@ system rigDraw each n < copyCount
             v.world = float3(s.maskBridged != 0 ? rig : partWorld[inst.firstPart + s.maskPart].undo(rig), 0.0);
         return v;
     }
-    raster 4 corners of corner as strip
+    raster quad of corner
 
-    each fragment ItemInput f
+    each fragment i
     {
-        merge rigLook(f, spanOf(n)) into frame with blend mix;
+        merge rigLook(i, spanOf(n)) into frame with blend mix;
     }
 }
 

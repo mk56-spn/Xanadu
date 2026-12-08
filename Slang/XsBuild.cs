@@ -11,7 +11,8 @@ namespace Xanadu.Slang;
 /// so the build's <see cref="StackBuild.Rewrite"/> places bindings where the declarations were.
 /// </summary>
 /// <param name="access">What each pass's compiled code reads and writes, from a compile before: null on the first.</param>
-internal sealed class XsBuild(XsProgram program, string owner, XsAccess? access = null)
+/// <param name="screens">Inbox names marked <c>[Screen(w, h)]</c>: scalar host-filled values, read by plain name.</param>
+internal sealed class XsBuild(XsProgram program, string owner, XsAccess? access = null, IReadOnlySet<string>? screens = null)
 {
     private readonly XsWorld _world = new(program, owner);
     private readonly StringBuilder _out = new();
@@ -38,7 +39,7 @@ internal sealed class XsBuild(XsProgram program, string owner, XsAccess? access 
     public GraphGroup[] Groups { get; private set; } = [];
 
     /// <summary>Whether the program declares or runs anything: a graph, not a lone shade.</summary>
-    public bool Graphs => program.Items.Any(item => item is not (SlangItem or UniformItem or TextureItem));
+    public bool Graphs => program.Items.Any(item => item is not (SlangItem or UniformItem or TextureItem or BlankItem));
 
     /// <summary>Appends one file as plain Slang, recording what it declares and runs at their places in the body.</summary>
     public void Append(XsFile file)
@@ -56,12 +57,15 @@ internal sealed class XsBuild(XsProgram program, string owner, XsAccess? access 
                     XSlang.Token first = file.Tokens.First(token => token.Start == item.At.Start);
                     _out.Append(first.Is("const") ? "static " + written : written);
                     break;
+                case BlankItem:
+                    _out.Append(Emit.Blank(written));
+                    break;
                 case ImageItem image:
-                    _out.Append(Bare(file, item));
-                    _images.Add(Image(image, start, _out.Length, new BuildConstants(_out.ToString())));
+                    _out.Append(XsDeclarations.Bare(file, item));
+                    _images.Add(XsDeclarations.Image(image, start, _out.Length, new BuildConstants(_out.ToString()), Label));
                     break;
                 case ListItem or ResourceItem or InboxItem or OutboxItem:
-                    _out.Append(Bare(file, item));
+                    _out.Append(XsDeclarations.Bare(file, item));
                     _buffers.Add(((Declaration)item, start, _out.Length));
                     break;
                 case BlockItem block:
@@ -70,7 +74,7 @@ internal sealed class XsBuild(XsProgram program, string owner, XsAccess? access 
                     break;
                 case SystemItem { Domain: MeshletDomain meshlet } system:
                     _systems.Add((system, _passes.Count));
-                    (string meshed, BuildPass mesh) = XsMeshDraws.Lower(file, system, meshlet, [.. program.Items.OfType<ImageItem>()], new BuildConstants(_out.ToString()), start,
+                    (string meshed, BuildPass mesh) = XsMeshDraws.Lower(file, system, meshlet, AllImages(), new BuildConstants(_out.ToString()), start,
                         out string[] meshTargets);
                     _targets[system] = meshTargets;
                     _passes.Add(mesh);
@@ -78,7 +82,7 @@ internal sealed class XsBuild(XsProgram program, string owner, XsAccess? access 
                     break;
                 case SystemItem { Draws: true } system:
                     _systems.Add((system, _passes.Count));
-                    (string drawn, BuildPass draw) = XsDraws.Lower(file, system, [.. program.Items.OfType<ListItem>()], [.. program.Items.OfType<ImageItem>()], start, out string[] targets);
+                    (string drawn, BuildPass draw) = XsDraws.Lower(file, system, [.. program.Items.OfType<ListItem>()], AllImages(), start, out string[] targets);
                     _targets[system] = targets;
                     _passes.Add(draw);
                     _out.Append(drawn);
@@ -150,6 +154,9 @@ internal sealed class XsBuild(XsProgram program, string owner, XsAccess? access 
             _world.Tail(_out, _passes);
         // A block's run takes the systems it is lent (motif.rebuild(make)) out of the frame's own order.
         var lent = new Dictionary<string, int>();
+        HashSet<string> declared = [.. program.Items.OfType<Declaration>().Select(item => item.Name)];
+        Dictionary<string, string> blockTypes = program.Items.OfType<BlockItem>()
+            .ToDictionary(b => b.Name, b => b.Type.IndexOf('<') is var lt and > 0 ? b.Type[..lt].Trim() : b.Type);
         (SystemItem System, int Pass)[] own = [.. _systems];
         foreach ((UseItem use, int at) in _blockUses)
         {
@@ -158,7 +165,7 @@ internal sealed class XsBuild(XsProgram program, string owner, XsAccess? access 
                 lent[system.Name] = lent.TryAdd(system.Name, pass) ? pass
                     : throw new XsError(Label(use), use.Line, $"{system.Name} is lent to two block runs; a system runs in one place");
             _systems.RemoveAll(given.Contains);
-            SystemItem run = XsSteps.BlockRun(use, [.. given.Select(entry => entry.System)]);
+            SystemItem run = XsSteps.BlockRun(use, [.. given.Select(entry => entry.System)], blockTypes, declared);
             _systems.Add((run, -1));
             _blockRuns[run] = (use, at);
         }
@@ -166,7 +173,7 @@ internal sealed class XsBuild(XsProgram program, string owner, XsAccess? access 
         BuildStep Step(SystemItem system)
         {
             if (_blockRuns.TryGetValue(system, out (UseItem Use, int At) run))
-                return XsSteps.BlockStep(run.Use, run.At, name => lent.TryGetValue(name, out int pass) ? pass : null);
+                return XsSteps.BlockStep(run.Use, run.At, lent);
             int pass = _systems.First(entry => entry.System == system).Pass, at = _passes[pass].Start;
             string[] targets = _targets.GetValueOrDefault(system) ?? [];
             if (!system.Draws)
@@ -178,7 +185,6 @@ internal sealed class XsBuild(XsProgram program, string owner, XsAccess? access 
             return XsCompute.When(new BuildDraw(at, pass, images.Length == 0 ? [BuildDraw.Frame] : images, depth), system.When, at);
         }
 
-        HashSet<string> declared = [.. program.Items.OfType<Declaration>().Select(item => item.Name)];
         // What a system's code reads and writes, and the images it draws into; a block's run, its lent systems'.
         (IEnumerable<string>, IEnumerable<string>) Found(SystemItem system)
         {
@@ -189,6 +195,12 @@ internal sealed class XsBuild(XsProgram program, string owner, XsAccess? access 
             return (found.SelectMany(each => each.Reads).Concat(XsAccess.Launching(system, declared)),
                 found.SelectMany(each => each.Writes).Concat(_targets.GetValueOrDefault(system) ?? []));
         }
+
+        var constants = new BuildConstants(_out.ToString());
+        List<BuildBuffer> buffers = [.. _buffers.Select(entry => XsDeclarations.Buffer(entry.Declared, entry.Start, entry.End, constants, screens, Label))];
+        XsHistory.Lists(buffers, [.. _buffers.Select(entry => entry.Declared)], Label);
+        List<BuildBundle> bundles = _world.Any ? _world.Bundles(buffers, constants) : [];
+        bundles.AddRange(_blocks.Select(entry => XsBlocks.Lay(entry.Block, entry.Label, entry.Start, entry.End, constants, buffers, _images)));
 
         List<SystemItem> ordered = XsOrder.Of(_systems.Select(entry => entry.System), Label, Found);
         Order = [.. ordered.Select(system => system.Name)];
@@ -206,11 +218,6 @@ internal sealed class XsBuild(XsProgram program, string owner, XsAccess? access 
             steps.Add(XsPresent.Lower(use, at, Label(use), _images, _passes, _out));
 
         steps.AddRange(ordered.Where(system => system.Group is null && OnFrame(system)).Select(Step));
-        var constants = new BuildConstants(_out.ToString());
-        List<BuildBuffer> buffers = [.. _buffers.Select(entry => Buffer(entry.Declared, entry.Start, entry.End, constants))];
-        XsHistory.Lists(buffers, [.. _buffers.Select(entry => entry.Declared)], Label);
-        List<BuildBundle> bundles = _world.Any ? _world.Bundles(buffers, constants) : [];
-        bundles.AddRange(_blocks.Select(entry => XsBlocks.Lay(entry.Block, entry.Label, entry.Start, entry.End, constants, buffers)));
         return new BuildParts(buffers, _images, _passes, XsSteps.Bind(steps, picked, buffers), bundles);
     }
 
@@ -249,56 +256,6 @@ internal sealed class XsBuild(XsProgram program, string owner, XsAccess? access 
     }
 
     /// <summary>
-    /// A declaration with its attributes blanked, lines kept: the parser has read them into the item, and Slang (and
-    /// the old path's reading) must not see them.
-    /// </summary>
-    private static string Bare(XsFile file, Item item)
-    {
-        int k = 0, depth = 0;
-        while (file.Tokens[k].Start < item.At.Start)
-            k++;
-        while (k < file.Tokens.Count && (depth > 0 || file.Tokens[k].Is("[")))
-        {
-            depth += file.Tokens[k].Is("[") ? 1 : file.Tokens[k].Is("]") ? -1 : 0;
-            k++;
-        }
-
-        int keyword = file.Tokens[k].Start;
-        return Emit.Blank(file.Text[item.At.Start..keyword]) + file.Text[keyword..item.At.End];
-    }
-
-    /// <summary>A list (its rows), a resource (one row, read by its plain name), an inbox (the host's rows) or an outbox (rows the host reads back) as the plan's buffer.</summary>
-    private BuildBuffer Buffer(Declaration declared, int start, int end, BuildConstants constants)
-    {
-        if (declared is ResourceItem resource)
-            return new BuildBuffer(declared.Name, declared.Type, 1, false, start, end, Shared: resource.Shared, Stored: true);
-        if (declared is OutboxItem { HostSized: true })
-            return new BuildBuffer(declared.Name, declared.Type, 0, false, start, end, Reported: true);
-        if (declared is OutboxItem { Size: null })
-            return new BuildBuffer(declared.Name, declared.Type, 1, false, start, end, Stored: true, Reported: true);
-        if (declared is InboxItem { Size: null })
-            return new BuildBuffer(declared.Name, declared.Type, 0, false, start, end, Host: true);
-        if (declared is InboxItem { Size: { } most } inbox)
-        {
-            BuildValue rows = BuildPasses.Evaluate(BuildPasses.ParseAt(most, start), start, constants.Of);
-            return rows is { Whole: true, Long: >= 1 }
-                ? new BuildBuffer(inbox.Name, inbox.Type, rows.Long, false, start, end, Host: true)
-                : throw new XsError(Label(inbox), inbox.Line, $"an inbox holds a whole number of rows, at least 1 ({inbox.Name} has {rows})");
-        }
-
-        if (declared is ListItem { Size: null, History: null } sized)
-            return new BuildBuffer(declared.Name, declared.Type, 0, false, start, end, Host: sized.Host);
-        if (declared is ListItem { History: not null })
-            return new BuildBuffer(declared.Name, declared.Type, 1, false, start, end);   // XsHistory.Lists sizes it from its source
-        string written = declared is OutboxItem outbox ? outbox.Size! : ((ListItem)declared).Size!;
-        BuildValue size = BuildPasses.Evaluate(BuildPasses.ParseAt(written, start), start, constants.Of);
-        if (!size.Whole || size.Long < 1)
-            throw new XsError(Label(declared), declared.Line, $"a list's size is a whole number of rows, at least 1 ({declared.Name} has {size})");
-        return new BuildBuffer(declared.Name, declared.Type, size.Long, false, start, end, Shared: declared is ListItem { Shared: true } or OutboxItem { Shared: true }, Host: declared is ListItem { Host: true }, Cached: declared is ListItem { Cached: true },
-            Reported: declared is OutboxItem);
-    }
-
-    /// <summary>
     /// A pixel system as the function a pixel pass calls, every line where it was. It runs over the item's box; a
     /// <paramref name="screen"/> image (shared) is the screen's, so its pixel is the screen's one under the box's.
     /// </summary>
@@ -319,62 +276,27 @@ internal sealed class XsBuild(XsProgram program, string owner, XsAccess? access 
         return text.Append(Emit.Replaced(system.Body.Of(file.Text), values)).Append('}').ToString();
     }
 
-    /// <summary>
-    /// A shared image is the frame's and a view the canvas again: both read at the screen's pixels, <c>px.screenPixel</c>.
-    /// A <c>[Depth]</c> image is a hardware depth (<c>d32f</c>), starting at 1, the draws' own.
-    /// </summary>
-    private BuildImage Image(ImageItem image, int start, int end, BuildConstants constants)
+    /// <summary>Stack images plus images owned by declared library blocks (named <c>block_part</c>).</summary>
+    private List<ImageItem> AllImages()
     {
-        if (image.Depth && image.Type != "float")
-            throw new XsError(Label(image), image.Line, $"a [Depth] image holds one float a texel: [Depth] image float {image.Name};");
-        if (image.Depth && (image.View || image.Life == XSlang.ImageLife.Shared))
-            throw new XsError(Label(image), image.Line, $"{image.Name} is [Depth], the draws' own, so it isn't the frame's: not [Shared] or [View]");
-        string format = image.Depth ? "d32f"
-            : Texel.Of(image.Type, image.View ? "Compact" : image.Texel is { } texel ? char.ToUpperInvariant(texel[0]) + texel[1..] : null)?.Format
-              ?? throw new XsError("", image.Line, $"an image holds {string.Join(", ", Texel.Types)}; not {image.Type}");
-        float clear = image.Clear is { } written ? (float)BuildPasses.Evaluate(BuildPasses.ParseAt(written, start), start, constants.Of).Number : image.Depth ? 1 : 0;
-        ImageLife life = image.Life switch
+        List<ImageItem> all = [.. program.Items.OfType<ImageItem>()];
+        foreach (BlockItem block in program.Items.OfType<BlockItem>())
         {
-            XSlang.ImageLife.Cached => ImageLife.Cached,
-            XSlang.ImageLife.Kept => ImageLife.Kept,
-            _ => ImageLife.Frame,
-        };
-        return new BuildImage(image.Name, format, image.Type, clear, start, end, life, Size: SizeOf(image, start, constants),
-            Shared: image.Life == XSlang.ImageLife.Shared, View: image.View, Depth: image.Depth);
-    }
+            if (StackLibrary.Block(block.Type) is not { Images.Length: > 0 } def)
+                continue;
+            foreach (BlockImagePart img in def.Images)
+                all.Add(new ImageItem(block.At, block.Line, img.Type, $"{block.Name}_{img.Name}", XSlang.ImageLife.Frame, null, false, null, null, null, null, null, img.Depth));
+        }
 
-    /// <summary>The box's (default), the box's scaled, or a fixed size.</summary>
-    private ImageSize SizeOf(ImageItem image, int start, BuildConstants constants)
-    {
-        BuildValue Of(string written) => BuildPasses.Evaluate(BuildPasses.ParseAt(written, start), start, constants.Of);
-        if (image.Scale is { } scale)
-            return Of(scale) is { Number: > 0 } by
-                ? new ImageSize(Scale: (float)by.Number)
-                : throw new XsError(Label(image), image.Line, $"{image.Name} is the box's size times a number above 0, not {scale}");
-        if (image is { Width: { } width, Height: { } height })
-            return (Of(width), Of(height)) is ({ Whole: true, Long: >= 1 } w, { Whole: true, Long: >= 1 } h)
-                ? new ImageSize(Width: (int)w.Long, Height: (int)h.Long)
-                : throw new XsError(Label(image), image.Line, $"{image.Name}'s size is whole numbers of texels, at least 1 ({width}, {height})");
-        return default;
+        return all;
     }
 
     /// <summary>The images with each <c>previous</c> made its source's history.</summary>
-    public void Link()
-    {
-        foreach (ImageItem image in program.Items.OfType<ImageItem>().Where(image => image.Previous is not null))
-        {
-            int k = _images.FindIndex(declared => declared.Name == image.Name);
-            int source = _images.FindIndex(declared => declared.Name == image.Previous);
-            BuildImage of = _images[source];
-            if (of.Life != ImageLife.Frame)
-                throw new XsError(Label(image), image.Line, $"{of.Name} is {of.Life.ToString().ToLowerInvariant()}: it holds last frame's texels already, so it needs no previous");
-            if (image.Type != of.Type)
-                throw new XsError(Label(image), image.Line, $"{of.Name} holds {of.Type}, so {image.Name} does too");
-            _images[k] = _images[k] with { Life = ImageLife.History, Source = source, Format = of.Format };
-        }
-    }
+    public void Link() => XsDeclarations.Link(program, _images, Label);
 
-    private string Label(Item item) => program.Files.First(file => file.Items.Contains(item)).Label;
+    private string Label(Item item) => item is SystemItem sys && _blockRuns.TryGetValue(sys, out (UseItem Use, int At) run)
+        ? Label(run.Use)
+        : program.Files.First(file => file.Items.Contains(item)).Label;
 
     private static string Unbuilt(Item item) => item switch
     {

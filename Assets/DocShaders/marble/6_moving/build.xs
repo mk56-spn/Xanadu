@@ -151,43 +151,39 @@ system move once
         marble.clock += step;
 }
 
-// Everything is written down around the marble, so the camera, which looks at the middle, follows it.
 system record once
 {
     Scene s = Scene(parts, PARTS, objects, OBJECTS);
-    float3 eye = marble.at;
     for (int k = 0; k < PADS; k++)
     {
         float3 pad = padAt(k);
         float deep = 40 - pad.y;
         float3 middle = float3(pad.x, pad.y + deep * 0.5, pad.z);
-        s.add(Block(float3(PAD_SIZE[k].x, deep, PAD_SIZE[k].y), 6).moved(middle - eye),
+        s.add(Block(float3(PAD_SIZE[k].x, deep, PAD_SIZE[k].y), 6).moved(middle),
             Material(k == MOVER ? colours.steelBlue : colours.slateGray, 10));
     }
 
     // The marble, with a white spot on each end of its three axes, so you can see it turn.
-    s.add(Orb(RADIUS).moved(marble.at - eye), Material(colours.dodgerBlue, 90));
+    s.add(Orb(RADIUS).moved(marble.at), Material(colours.dodgerBlue, 90));
     float3 axes[3] = { marble.across, marble.down, marble.ahead };
     for (int a = 0; a < 3; a++)
         for (int side = -1; side <= 1; side += 2)
-            s.melt(Orb(RADIUS * 0.3).moved(marble.at - eye + axes[a] * side * RADIUS * 0.78), Material(colours.white, 90), 2);
+            s.melt(Orb(RADIUS * 0.3).moved(marble.at + axes[a] * side * RADIUS * 0.78), Material(colours.white, 90), 2);
 
     for (int g = 0; g < GEMS; g++)
         if ((marble.gems & (1u << g)) == 0)
-            s.add(Block(20, 3).turned(float3(0.62, time * 2 + g, 0.78)).moved(GEM_AT[g] + float3(0, sin(time * 3 + g) * 6, 0) - eye),
+            s.add(Block(20, 3).turned(float3(0.62, time * 2 + g, 0.78)).moved(GEM_AT[g] + float3(0, sin(time * 3 + g) * 6, 0)),
                 Material(colours.gold, 80, 0.6));
 
     bool open = marble.gems == (1u << GEMS) - 1;
-    s.add(Pillar(70, 6).moved(FINISH - eye), Material(open ? colours.lime : colours.dimGray, 40, open ? 1.0 + 0.5 * sin(time * 6) : 0));
+    s.add(Pillar(70, 6).moved(FINISH), Material(open ? colours.lime : colours.dimGray, 40, open ? 1.0 + 0.5 * sin(time * 6) : 0));
     s.finish();
 }
 
 system look each pixel px in shown
 {
-    Lighting light = Lighting();
-    light.background = colours.midnightBlue;
-    float depth = 0;
-    colour c = scene.shot(parts, objects, Camera(800, 1000).orbited(0, 0.45), px.canvas, light, depth);
+    Camera camera = Camera(800, 1000).orbited(0, 0.45).lookingAt(marble.at);
+    colour c = scene.shot(parts, objects, camera, px.canvas, Lighting(colours.midnightBlue));
 
     // The clock, top left, and a dot for each gem.
     float2 corner = -px.size * 0.5 + float2(110, 60);

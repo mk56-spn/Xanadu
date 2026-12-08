@@ -4,7 +4,7 @@
 // spiralling in, a ring imploding on the beat, the seam (two lenses), four pips
 // counting the beats in and an arrow the way a dash exit goes. Released
 // (rift_release.y = 1): a bloom, two shockwaves, sparks flying out and the seam
-// flung wide then snapping shut. The flare up and down the field is rift_flare.slang.
+// flung wide then snapping shut. The flare up and down the field is rift_flare.xs.
 import xanadu;
 
 // Half the body's width, the seam's half height.
@@ -25,7 +25,7 @@ import xanadu;
 [Default(0, 0, 0, 0)] uniform float4 rift_release;
 
 // The rift's colour: the entrance's blue, a teleporter's red. Motes, seam and bloom are it washed towards white.
-[Default(0.4, 0.65, 1, 1)] uniform float4 rift_hue;
+[Default(0.4, 0.65, 1, 1)] uniform colour rift_hue;
 
 const int Motes = 18;
 const int Sparks = 12;
@@ -61,7 +61,7 @@ float4 shade(ItemInput i)
         float quick = max(0, 1 - t * 2.5);
 
         // A quick bloom of light, gone well before the shockwaves are.
-        c.paint(Radial(halfHeight * (1 + 1.2 * t)), rift_hue.washed(0.78).withAlpha(0.55 * quick * quick), rift_hue.washed(0.78).withAlpha(0));
+        c.paint(Radial(halfHeight * (1 + 1.2 * t)), rift_hue.washed(0.78).withAlpha(0.55 * quick * quick));
 
         // Two shockwaves, the second a little behind.
         float wave = ease.outQuad(t);
@@ -87,7 +87,7 @@ float4 shade(ItemInput i)
     else
     {
         // The glow round it.
-        c.paint(Radial(rift_glow.xy * unit), rift_hue.withAlpha(rift_glow.z), rift_hue.withAlpha(0));
+        c.paint(Radial(rift_glow.xy * unit), rift_hue.withAlpha(rift_glow.z));
 
         // Motes spiralling into the rift.
         if (rift_motes.w > 0.5)

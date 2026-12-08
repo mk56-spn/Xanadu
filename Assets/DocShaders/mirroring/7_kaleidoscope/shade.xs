@@ -2,7 +2,7 @@ import xanadu;
 
 const float SLICES = 8;
 
-float4 shade(ItemInput i)
+colour shade()
 {
     colour c = colours.midnightBlue;
 

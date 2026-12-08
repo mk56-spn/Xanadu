@@ -35,9 +35,9 @@ system bent each n < 9
     }
     raster grid(31, 17) of corner
 
-    each fragment ItemInput f
+    each fragment i
     {
-        merge look(f, n) into frame;
+        merge look(i, n) into frame;
     }
 }
 

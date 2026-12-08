@@ -29,7 +29,8 @@ public static partial class XsStack
     /// uses what the back end doesn't build yet. <paramref name="access"/> is what a compile before found each pass
     /// reads and writes, for the order (<see cref="XsAccess"/>); null orders by the headers alone.
     /// </summary>
-    public static string Lower(string body, out StackBuild? build, out GraphGroup[] groups, XsAccess? access = null)
+    public static string Lower(string body, out StackBuild? build, out GraphGroup[] groups, XsAccess? access = null,
+        IReadOnlySet<string>? screens = null)
     {
         build = null;
         groups = [];
@@ -39,7 +40,7 @@ public static partial class XsStack
         try
         {
             XsProgram program = Parser.Parse(sections.Select(section => (section.Label, body[section.Start..section.End])));
-            var lowered = new XsBuild(program, Owner(sections[0].Label), access);
+            var lowered = new XsBuild(program, Owner(sections[0].Label), access, screens);
             int at = 0;
             foreach (((int start, int end, _), XsFile file) in sections.Zip(program.Files))
             {

@@ -7,8 +7,8 @@ import xanadu;
 [Default(0.45)] uniform float cel_split;
 [Default(0.04)] uniform float cel_softness;
 [Options("2-band|3-band")] [Default(0)] uniform float cel_bands;
-[Colour] [Default(0.55, 0.52, 0.68, 1)] uniform float4 cel_shadow;
-[Colour] [Default(1.18, 1.15, 1.08, 1)] uniform float4 cel_highlight;
+[Default(0.55, 0.52, 0.68, 1)] uniform colour cel_shadow;
+[Default(1.18, 1.15, 1.08, 1)] uniform colour cel_highlight;
 
 float4 shade(ItemInput i)
 {
@@ -26,5 +26,5 @@ float4 shade(ItemInput i)
         float hi = smoothstep(cel_split + 0.25 - soft, cel_split + 0.25 + soft, lit);
         shaded = lerp(shaded, i.colour.rgb * cel_highlight.rgb, hi * 0.7);
     }
-    return float4(shaded, i.colour.a);
+    return i.colour.withRgb(shaded);
 }

@@ -14,27 +14,20 @@ system panel each k < 2
 {
     ItemVertex corner(uint n)
     {
-        Screen s = view[0];
-        Rect r = k == Backdrop ? Rect(float2(0), s.size) : Card;
-        return s.quad(item.corner(n), r);
+        Rect r = k == Backdrop ? view.rect : Card;
+        return view.quad(item.corner(n), r);
     }
-    raster 4 corners of corner as strip
+    raster quad of corner
 
-    each fragment ItemInput i
+    each fragment i
     {
-        merge look(i) into frame;
+        if (k == Backdrop)
+            merge float4(0.08, 0.09, 0.12, 1) into frame;
+
+        float outer = view.box(i.local, Card.size, radius);
+        float inner = view.box(i.local - 2, Card.size - 4, max(radius - 2, 0));
+        float3 body = float3(0.14, 0.16, 0.21);
+        float3 rim = float3(0.28, 0.32, 0.42);
+        merge float4(lerp(rim, body, inner), outer) into frame;
     }
-}
-
-float4 look(ItemInput i)
-{
-    Screen s = view[0];
-    if (copy == Backdrop)
-        return float4(0.08, 0.09, 0.12, 1);
-
-    float outer = s.box(i.local, Card.size, radius);
-    float inner = s.box(i.local - 2, Card.size - 4, max(radius - 2, 0));
-    float3 body = float3(0.14, 0.16, 0.21);
-    float3 rim = float3(0.28, 0.32, 0.42);
-    return float4(lerp(rim, body, inner), outer);
 }

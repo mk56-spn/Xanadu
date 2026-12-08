@@ -1,8 +1,8 @@
 import xanadu;
 
-float4 shade(ItemInput i)
+colour shade(Canvas canvas)
 {
-    float2 p = i.canvas.centred;
+    float2 p = canvas.centred;
     float2 a = float2(-240, 0);
     float2 b = float2(240, 0);
 
@@ -12,7 +12,7 @@ float4 shade(ItemInput i)
     light += beams.plasma(p, a + float2(0, 70), b + float2(0, 70), colours.skyBlue, 8, 26, 4);
 
     colour c = colour(0.015, 0.018, 0.032, 1);
-    colour f = flare.toColour(light, flare.edgeFade(i.canvas, 0.06));
-    c.paint(f.a, f.withAlpha(1), blend.add);
+    colour f = flare.toColour(light, flare.edgeFade(canvas, 0.06));
+    c.layer(f, blend.add);
     return c;
 }

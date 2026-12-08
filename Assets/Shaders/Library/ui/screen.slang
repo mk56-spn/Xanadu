@@ -1,9 +1,9 @@
-// ui.screen: a game's own units on its item. [Screen(960, 540)] List<Screen> table; the host fits that space in the
-// item; every place below is in its units, the pointer too:
+// ui.screen: a game's own units on its item. `[Screen(960, 540)] inbox Screen view;` lets the host fit that space
+// in the item; every place below is in its units, the pointer too:
 //
-//     Screen s = table[0];
-//     if (s.clicked(button)) ...                                  // in a pass
-//     [Draw(...)] ItemVertex box(ItemVertex v) => table[0].quad(v, button);
+//     Screen s = view[0];
+//     if (s.clicked(button)) ...                                  // in a system
+//     ItemVertex corner(uint n) => view[0].quad(item.corner(n), button);
 module screen;
 import xanadu.stage;
 import ui.rect;
@@ -19,6 +19,11 @@ public struct Screen
     float unused;
     public float2 size;
     float2 unused2;
+
+    /// One target pixel in these units (for `shape.filled(s.aa)` / `shape.outlined(..., s.aa)`).
+    public property float aa => 1.0 / max(scale, 1e-3);
+    /// This screen's whole box, from (0, 0) to `size`.
+    public property Rect rect => Rect(float2(0), size);
 
     /// The pointer, and where the last press went down.
     public property float2 at { get { return inside(cursor.at); } }

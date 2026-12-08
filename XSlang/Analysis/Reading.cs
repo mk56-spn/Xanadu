@@ -101,6 +101,7 @@ internal sealed class ReadItems : QuerySystem<SourceText, Label>
         TextureItem => Tags.Get<Kind.Texture>(),
         SystemItem => Tags.Get<Kind.System>(),
         UseItem => Tags.Get<Kind.Use>(),
+        BlankItem => default,
         _ => Tags.Get<Kind.Slang>(),
     };
 }

@@ -15,13 +15,13 @@ internal static class Filters
             "the left, filtered on the right. RESET puts a step back, and nothing is saved.")
         .Walkthrough(
             new DocStep(
-                "A picture to filter. draw writes the scene into scene, and look reads it back and shows it " +
-                "unchanged. Drawn is the glue: anything with an at(uv, lod) and a size is an IPicture, and every " +
-                "filter works on an IPicture.",
+                "A picture to filter. draw writes the scene into scene, and look wraps it with " +
+                "pictures.of(sampled(scene), px.size) so every filter in xanadu.filter can read it through the GPU's " +
+                "sampler, then shows it unchanged.",
                 Folder + "1_a_picture"),
             new DocStep(
                 "Pixels. pixelated reads the picture once per square block, so a whole block gets one colour. " +
-                "The block size breathes with time. Try picture.edges(uv) or picture.embossed(uv) instead.",
+                "The block size breathes with time. Try picture.edges(px.uv) or picture.embossed(px.uv) instead.",
                 Folder + "2_pixels"),
             new DocStep(
                 "An old TV. Several small filters stacked up: the glass bulges (curved), the colours fringe " +

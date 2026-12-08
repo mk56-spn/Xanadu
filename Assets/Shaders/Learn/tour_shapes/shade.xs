@@ -2,7 +2,7 @@
 // (sdf.shown: blue inside, orange outside, a contour every few pixels), then the joins.
 import xanadu;
 
-float4 shade(ItemInput i, Canvas canvas)
+float4 shade()
 {
     Step panel = steps.split(20, 2);
     if (panel.gap)

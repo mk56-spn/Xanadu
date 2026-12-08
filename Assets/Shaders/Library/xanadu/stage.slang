@@ -144,6 +144,8 @@ public struct Pixel
     public property float2 centred => canvas.centred;
     /// The item's width and height: `canvas.size`.
     public property float2 size => canvas.size;
+    /// This texel's centre in pixels: `float2(at) + 0.5`.
+    public property float2 here => float2(at) + 0.5;
 }
 
 public struct Canvas
@@ -403,6 +405,9 @@ public struct Dispatch
 
 /// The [Pass] thread running now (all zeros elsewhere).
 public static Dispatch dispatch = {};
+
+/// Waits for every thread in the workgroup and makes their memory writes visible to each other.
+public void sync() { AllMemoryBarrierWithGroupSync(); }
 
 /// Music beats since the music started, for `clock.beats`: from the song's
 /// timing in a level, from its timeline in the shader editor.

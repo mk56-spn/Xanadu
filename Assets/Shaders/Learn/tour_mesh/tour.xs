@@ -75,25 +75,25 @@ system remake each i < LIVE * EACH * 128 in groups of 128
     }
 }
 
-system shown launch grid(KEPT * EACH, 1) cell page each meshlet m (128 corners, 128 triangles) counts pool.counts()
+system shown launch grid(KEPT * EACH, 1) each meshlet m (128 corners, 128 triangles) counts pool.counts()
 {
     float scale = m.corner.rest.size.y / 810;
     m = pool.pulled(m, placed(pool.objectOf(copy), scale), camera(scale));
     raster m
 
-    each fragment ItemInput f
+    each fragment f
     {
         merge kept(f) into frame;
     }
 }
 
-system moving launch grid(LIVE * EACH, 1) cell page each meshlet m (128 corners, 128 triangles) counts livePool.counts()
+system moving launch grid(LIVE * EACH, 1) each meshlet m (128 corners, 128 triangles) counts livePool.counts()
 {
     float scale = m.corner.rest.size.y / 810;
     m = livePool.pulled(m, placed(livePool.objectOf(copy), scale), camera(scale));
     raster m
 
-    each fragment ItemInput f
+    each fragment f
     {
         merge live(f) into frame;
     }
@@ -117,5 +117,5 @@ float4 look(ItemInput i, uint k)
     float3 toEye = normalize(camera(scale).eye - i.world);
     float3 n = lights.faceForward(normalize(i.normal), toEye);
     float3 key = normalize(float3(-0.5, -0.8, -0.6));
-    return colour(base.rgb * (0.3 + 0.7 * lights.toon(n, key, 3)) + lights.rim(n, toEye, 4) * 0.4, 1);
+    return colour(base.rgb * (0.3 + 0.7 * lights.toon(n, key, 3)) + lights.rim(n, toEye, 4) * 0.4);
 }

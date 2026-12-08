@@ -193,4 +193,90 @@ public sealed class ParserTests
         var error = Assert.Throws<XsError>(() => Linted("list float a[4];\n[Cached] [Kept] image float4 b;"));
         Assert.That(error!.Message, Does.StartWith("t.xs(2): error: "));
     }
+
+    [Test]
+    public void RasterQuadAndItemParse()
+    {
+        XsFile file = Parse("""
+            system a once
+            {
+                ItemVertex corner(uint k) { return item.corner(k); }
+                raster quad of corner
+                each fragment i { merge i.colour into frame; }
+            }
+            system b once
+            {
+                raster item
+                each fragment f { merge f.colour into frame; }
+            }
+            """);
+        SystemItem[] systems = [.. file.Items.Cast<SystemItem>()];
+        Assert.That(systems[0].Draws && systems[1].Draws);
+        Assert.That(systems[0].Statements.First(s => s.Kind == StatementKind.Raster).At.Of(file.Text), Is.EqualTo("raster quad of corner"));
+        Assert.That(systems[1].Statements.First(s => s.Kind == StatementKind.Raster).At.Of(file.Text), Is.EqualTo("raster item"));
+    }
+
+    [Test]
+    public void LaunchMayOmitCellAndRow()
+    {
+        XsFile file = Parse("""
+            system a launch grid(8, 4) each meshlet m (3 corners, 1 triangle) { raster m }
+            system b launch grid(8, 4) count 2 each meshlet m (3 corners, 1 triangle) { raster m }
+            system c launch in rows each meshlet m (3 corners, 1 triangle) { raster m }
+            system d launch row r in rows each meshlet m (3 corners, 1 triangle) { raster m }
+            """);
+        SystemItem[] systems = [.. file.Items.Cast<SystemItem>()];
+        Assert.That(systems[0].Launch, Is.EqualTo(new Launch("8", "4", null, null)));
+        Assert.That(systems[1].Launch, Is.EqualTo(new Launch("8", "4", null, "2")));
+        Assert.That(systems[2].Launch, Is.EqualTo(new RowLaunch(null, "rows")));
+        Assert.That(systems[3].Launch, Is.EqualTo(new RowLaunch("r", "rows")));
+    }
+
+    [Test]
+    public void UsesTakeAfterAndWhenInEitherOrder()
+    {
+        XsFile file = Parse("""
+            tree.run() after setup;
+            tree.run() after a, b when cond;
+            tree.run() when cond after setup;
+            """);
+        UseItem[] uses = [.. file.Items.Cast<UseItem>()];
+        Assert.That((uses[0].After, uses[0].When), Is.EqualTo((new[] { "setup" }, (string?)null)));
+        Assert.That((uses[1].After, uses[1].When), Is.EqualTo((new[] { "a", "b" }, "cond")));
+        Assert.That((uses[2].After, uses[2].When), Is.EqualTo((new[] { "setup" }, "cond")));
+    }
+
+    [Test]
+    public void ScopedWhenBlocksFlattenAndKeepLines()
+    {
+        const string code = """
+            uniform int mode;
+            uniform int extra;
+            when mode == 1
+            {
+                system a once { }
+                system b when extra once { }
+                present(shown);
+            }
+            else when mode == 2
+            {
+                system c once { }
+            }
+            else
+            {
+                system d once { }
+            }
+            """;
+        XsFile file = Parse(code);
+        SystemItem[] systems = [.. file.Items.OfType<SystemItem>()];
+        Assert.That(systems.Select(s => (s.Name, s.When)), Is.EqualTo(new[]
+        {
+            ("a", "mode == 1"),
+            ("b", "(mode == 1) && (extra)"),
+            ("c", "(!(mode == 1)) && (mode == 2)"),
+            ("d", "(!(mode == 1)) && (!(mode == 2))"),
+        }));
+        Assert.That(file.Items.OfType<UseItem>().Single().When, Is.EqualTo("mode == 1"));
+        Assert.That(Emit.Plain(file).Split('\n'), Has.Length.EqualTo(code.Split('\n').Length));
+    }
 }

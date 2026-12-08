@@ -606,6 +606,9 @@ public struct World
     }
 };
 
+/// Unambiguous alias for `World` when another module (such as `ui.layout`) also defines a `World` struct.
+public typealias EcsWorld = World;
+
 /// How library code reaches the stack's world: the build exports it in every stack that has one.
 public interface IWorldReach
 {

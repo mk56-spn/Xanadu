@@ -12,7 +12,7 @@ Pick wallPick() => Pick(picked);
 /// One thread: where the aim starts and which way it goes; nothing hit yet.
 system aimAt after walk once
 {
-    Screen s = view[0];
+    Screen s = view;
     Grab g = grab;
     float2 pixel = g.aimPixel(s, g.kind == uint(Kind.Meter));
     if (g.active != 0)
@@ -22,11 +22,11 @@ system aimAt after walk once
     hitTowerCount[0] = 0;
 }
 
-/// How far along the aim it meets row `r` (asfloat(NoHit) when it doesn't).
+/// How far along the aim it meets row `r` (noHit() when it doesn't).
 float distanceTo(uint r)
 {
     if (r == 0 || r >= census[0])
-        return asfloat(NoHit);
+        return noHit();
     Shows v = shows[r];
     return rowHitDistance(wallRows(), r, placed[v.tower], depthOut(v.depth), aim[0].ray);
 }

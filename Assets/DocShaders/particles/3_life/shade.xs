@@ -68,12 +68,10 @@ system speck each entity e (in Spark s) from living
         v.colour = lerp(colours.gold, colours.tomato.withAlpha(0), lived);
         return v;
     }
-    raster 4 corners of corner as strip
+    raster quad of corner
 
-    each fragment ItemInput f
+    each fragment f
     {
-        merge look(f) into frame;
+        merge colour(f.colour.rgb, f.colour.a * Circle(4).filled(f.local, 1)) into frame;
     }
 }
-
-float4 look(ItemInput i) { return float4(i.colour.rgb, i.colour.a * Circle(4).filled(i.local, 1)); }

@@ -17,13 +17,12 @@ system draw each pixel px in shown
     float head = Circle(SIZE).moved(dotAt(time)).filled(px.centred);
 
     // Instead of reading the one pixel that was here, average four round it.
-    float2 here = float2(px.at) + 0.5;
-    float3 old = (filtered(before, here + float2(SPREAD, 0), px.size).rgb
-                + filtered(before, here - float2(SPREAD, 0), px.size).rgb
-                + filtered(before, here + float2(0, SPREAD), px.size).rgb
-                + filtered(before, here - float2(0, SPREAD), px.size).rgb) / 4;
+    float3 old = (filtered(before, px.here + float2(SPREAD, 0), px.size).rgb
+                + filtered(before, px.here - float2(SPREAD, 0), px.size).rgb
+                + filtered(before, px.here + float2(0, SPREAD), px.size).rgb
+                + filtered(before, px.here - float2(0, SPREAD), px.size).rgb) / 4;
 
-    px.value = float4(lerp(old * pow(LINGER, dt), colours.cyan.rgb, head), 1);
+    px.value = colour(lerp(old * pow(LINGER, dt), colours.cyan.rgb, head), 1);
 }
 
 present(shown);

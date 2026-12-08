@@ -47,7 +47,7 @@ system compose each pixel px in shown
     else
         c = skyToward(ray.direction);
     // The aim, as hitWall tests it: a white dot ringed in black.
-    float2 fromAim = aim[0].cursorOffset(float2(at), canvas.size, view[0].size);
+    float2 fromAim = aim[0].cursorOffset(float2(at), canvas.size, view.size);
     c.paint(Circle(6).filled(fromAim), colours.black);
     c.paint(Circle(4).filled(fromAim), colours.white);
     px.value = c;
@@ -59,10 +59,10 @@ system readout once
 {
     ItemVertex corner(uint k)
     {
-        return view[0].panel(item.corner(k), Rect(24, 24, 844, 88));
+        return view.panel(item.corner(k), Rect(24, 24, 844, 88));
     }
-    raster 4 corners of corner as strip
-    each fragment ItemInput i
+    raster quad of corner
+    each fragment i
     {
         merge readoutLook(i) into frame with blend mix;
     }

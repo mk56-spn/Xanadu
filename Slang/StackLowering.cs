@@ -1,3 +1,6 @@
+using System.Collections.Generic;
+using System.Linq;
+
 namespace Xanadu.Slang;
 
 /// <summary>Every lowering a body goes through before Slang reads it, in the order they run.</summary>
@@ -22,6 +25,9 @@ internal static class StackLowering
             return XsStack.Lower(source, out planned, out _, access);
         source = TextLiterals.Lower(name, HostLiterals.Lower(name, FrameRanges.Lower(AutoLaps.Lower(DebugNodes.Lower(source))), out lists));
         source = WatchNodes.Lower(ShapeSites.Lower(ProbeNodes.Lower(DeformGrid.Lower(source))));
-        return XsStack.Lower(source, out planned, out groups, access);
+        HashSet<string>? screens = lists.Any(list => list.Kind == "Screen")
+            ? [.. lists.Where(list => list.Kind == "Screen").Select(list => list.Name)]
+            : null;
+        return XsStack.Lower(source, out planned, out groups, access, screens);
     }
 }

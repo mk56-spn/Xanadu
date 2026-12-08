@@ -2,7 +2,7 @@ import xanadu;
 
 const float SPACING = 90;   // pixels from one copy to the next
 
-float4 shade(ItemInput i)
+colour shade()
 {
     colour c = colours.midnightBlue;
 

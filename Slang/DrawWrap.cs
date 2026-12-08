@@ -62,10 +62,14 @@ internal static class DrawWrap
         return string.Join(", ", new[] { baseArgs }.Concat(scalarArgs).Where(s => s.Length > 0));
     }
 
-    public static string VertexEntry(string entry, string placed, string deform, int across, int down, bool orderDepth, bool exits, string timeline, BuildParameter[]? parameters = null)
+    public static string VertexEntry(string entry, string placed, string deform, int across, int down, bool orderDepth, bool exits, string timeline,
+        BuildParameter[]? parameters = null, StackBuild? build = null, BuildPass? pass = null)
     {
         string z = orderDepth ? "d.depth" : "(0.5 + 0.5 * d.depth / (abs(d.depth) + 1024.0))";
-        string drawArgs = ScalarArgs(parameters ?? [], "xanaduDrawQuad");
+        string drawArgs = pass?.Library is not null && build is not null
+            ? LibraryCallWrap.Args(build, pass, "xanaduDrawQuad")
+            : ScalarArgs(parameters ?? [], "xanaduDrawQuad");
+        string called = pass is not null ? LibraryCallWrap.Target(pass, deform) : $"effect0::{deform}";
         return $$"""
             [shader("vertex")]
             XanaduDrawVaryings {{entry}}(uint index : SV_VertexID, uint instance : SV_InstanceID)
@@ -83,7 +87,7 @@ internal static class DrawWrap
                 float2 size = float2(length(q.xAxis), length(q.yAxis));
                 boxSize = size;
                 ItemVertex v = { position, uv, float4(1.0), uv * size, canvasFrom(q.xAxis, q.yAxis, q.corner, uv), index, 0.0, float3(0.0), float3(0.0) };
-                ItemVertex d = effect0::{{deform}}(v{{drawArgs}});
+                ItemVertex d = {{called}}(v{{drawArgs}});
                 ItemVaryings o = varyings(d);
                 o.position.z = q.slice.x + q.slice.y * {{z}};
                 o.rest = position;
@@ -95,7 +99,8 @@ internal static class DrawWrap
     }
 
     public static string FragmentEntry(string entry, string structName, string source, string shade, string arguments,
-        DrawOutput[] outputs, string? depth, BlendMode? blend, bool opaque, bool orderDepth, bool mesh, bool exits, string timeline)
+        DrawOutput[] outputs, string? depth, BlendMode? blend, bool opaque, bool orderDepth, bool mesh, bool exits, string timeline,
+        BuildPass? pass = null)
     {
         string unsquash = orderDepth ? "i.depth = r * 0.5 + 0.5;" : "i.depth = r * 1024.0 / max(1.0 - abs(r), 1e-6);";
         string empty = blend == BlendMode.Premultiplied ? "all(shown == 0.0)" : "shown.a <= 0.0";
@@ -103,28 +108,29 @@ internal static class DrawWrap
         bool voidReturn = outputs.Length == 0 && depth is null;
         string fields = string.Join(" ", layout.Targets.Select((type, t) => $"{type} o{t} : SV_Target{t};"))
                         + (depth is null ? "" : " float xanaduDepth : SV_Depth;");
+        string shadeCall = pass is not null ? LibraryCallWrap.Target(pass, shade) : $"effect0::{shade}";
         string written = voidReturn
-            ? "effect0::SHADE(ARGUMENTS);"
+            ? "SHADE_CALL(ARGUMENTS);"
             : layout.Packs
-            ? "let made = effect0::SHADE(ARGUMENTS);\n"
+            ? "let made = SHADE_CALL(ARGUMENTS);\n"
               + string.Join("\n", layout.Targets.Select((type, t) => $"    o.o{t} = ({type})0;"))
               + "\n" + string.Join("\n", outputs.Select((output, k) =>
                   $"    o.o{layout.Slots[k].Target}{Channels(layout, k, output)} = made.{output.Field};"))
               + (depth is null ? "" : $"\n    o.xanaduDepth = xanaduDrawBox.slice.x + xanaduDrawBox.slice.y * (0.5 + 0.5 * made.{depth} / (abs(made.{depth}) + 1024.0));")
             : outputs[0] is { Field: null, Type: not "float4" }
-            ? "o.o0 = effect0::SHADE(ARGUMENTS);"
+            ? "o.o0 = SHADE_CALL(ARGUMENTS);"
             : outputs[0].Field is null && opaque
-            ? "o.o0 = effect0::SHADE(ARGUMENTS);"
+            ? "o.o0 = SHADE_CALL(ARGUMENTS);"
             : outputs[0].Field is null
             ? """
-              float4 shown = effect0::SHADE(ARGUMENTS);
+              float4 shown = SHADE_CALL(ARGUMENTS);
                   if (EMPTY)
                       discard;
                   o.o0 = shown;
               """
-            : "let made = effect0::SHADE(ARGUMENTS);\n" + string.Join("\n", outputs.Select((output, k) => $"    o.o{k} = made.{output.Field};"))
+            : "let made = SHADE_CALL(ARGUMENTS);\n" + string.Join("\n", outputs.Select((output, k) => $"    o.o{k} = made.{output.Field};"))
               + (depth is null ? "" : $"\n    o.xanaduDepth = xanaduDrawBox.slice.x + xanaduDrawBox.slice.y * (0.5 + 0.5 * made.{depth} / (abs(made.{depth}) + 1024.0));");
-        written = written.Replace("SHADE", shade).Replace("ARGUMENTS", arguments).Replace("EMPTY", empty);
+        written = written.Replace("SHADE_CALL", shadeCall).Replace("ARGUMENTS", arguments).Replace("EMPTY", empty);
         string returnStruct = voidReturn ? "" : $"struct {structName} {{ {fields} }};";
         string returnType = voidReturn ? "void" : structName;
         string bodyTail = voidReturn ? written : $"{structName} o;\n    {written}\n    return o;";
@@ -180,16 +186,8 @@ internal static class DrawWrap
     {
         string guard = pass.OverBuffer >= 0 ? $"if (id.x >= effect0::{build.Buffers[pass.OverBuffer].Name}[0]) return;"
             : pass.Over is null ? "" : "if (id.x >= xanaduPassFrame.over) return;";
-        int number = 0, lent = 0, block = 0;
-        string arguments = string.Concat(pass.Parameters.Select(parameter => parameter switch
-        {
-            { IsBuffer: true } => $", effect0::{build.Buffers[pass.Bound[lent++]].Name}",
-            { Block: not null } => $", effect0::{pass.Blocks[block++].Name}",
-            { Scalar: "float" } => $", asfloat(xanaduPassFrame.args[{number / 4}][{number++ % 4}])",
-            { Scalar: "int" } => $", int(xanaduPassFrame.args[{number / 4}][{number++ % 4}])",
-            _ => $", xanaduPassFrame.args[{number / 4}][{number++ % 4}]",
-        }));
-        string called = pass.Library is { } library ? $"{library.Name}.{pass.Name}" : $"effect0::{pass.Name}";
+        string arguments = LibraryCallWrap.Args(build, pass, "xanaduPassFrame");
+        string called = LibraryCallWrap.Target(pass, pass.Name);
         return $$"""
             [shader("compute")]
             [numthreads({{pass.Threads}}, 1, 1)]

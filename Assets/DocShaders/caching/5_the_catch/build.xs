@@ -2,7 +2,7 @@ import xanadu;
 
 const int CURVES = 60;      // more curves, more work
 
-[Cached] image float4 far;    // filled once, then kept
+[Cached] image float far;     // filled once, then kept
 image float4 shown;
 
 // The distance from p to the nearest of CURVES Bezier curves, each cut into 32 straight
@@ -35,12 +35,12 @@ system measure each pixel px in far
 {
     // Try to make the curves wobble by bending where we measure from...
     float2 p = px.centred + float2(sin(px.centred.y * 0.04 + time * 3) * 12, 0);
-    px.value = float4(tangle(p), 0, 0, 0);
+    px.value = tangle(p);
 }
 
 system light each pixel px in shown
 {
-    px.value = float4(look(far[px.at].r), 1);
+    px.value = colour(look(far[px.at]), 1);
 }
 
 present(shown);

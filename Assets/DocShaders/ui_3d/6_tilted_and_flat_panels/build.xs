@@ -1,296 +1,42 @@
-// Step 6: Tilted and flat panels (UiPlane.upright, tilted, flat).
-// One LayoutRows buffer can hold several independent UI panels side by side; each top root is placed into its own UiPlane
-// in 3D space (an upright kiosk, an upward-tilted desk with negative tip, and a floor pad).
+// Step 6: Tilted and flat panels (stage.upright, stage.tilted, stage.flat) built on ui.kit + ui.kit3d.
+// One Ui block holds three independent panels placed into 3D space as an upright kiosk, a tilted desk, and a floor pad.
 import xanadu;
 import ui;
-import ui.layout;
-import ui.spatial;
-import ui.walk;
-
-const uint Panels = 3;
-const uint RowsPerPanel = 6;
-const uint Nodes = Panels * RowsPerPanel; // per panel: 0 root, 1 header, 2 body, 3 button, 4 toggle, 5 slider
-const uint ParentLevels = 2;
-const float EyeHeight = 230;
-
-const uint KindButton = 1, KindToggle = 2, KindSlider = 3;
+import ui.kit;
+import ui.kit3d;
 
 [Default(8)] uniform float rise;
 
-resource Walker walker;
-resource Grab grab;
-outbox PointerHold hold;
 [Screen(1920, 1080)] inbox Screen view;
+block Ui ui[24];
+block WalkRig rig;
+block SpatialUi stage[3];
 
-list Aim aim[1];
-list uint hoveredRow[1];
-list float controlValues[Nodes];
-list UiPlane placed[Panels];
-
-block LayoutRows tree[Nodes, ParentLevels];
-
-image float4 wallColour;
-[Precise] image float4 wallWorld;
-[Depth] image float wallDepth;
-image float4 shown;
-
-uint panelOf(uint r) => r / RowsPerPanel;
-uint localOf(uint r) => r % RowsPerPanel;
-uint kindOf(uint r) { uint l = localOf(r); return l == 3 ? KindButton : l == 4 ? KindToggle : l == 5 ? KindSlider : 0; }
-uint depthOf(uint r) { uint l = localOf(r); return l == 0 ? 0 : l <= 2 ? 1 : 2; }
-float depthOut(uint r) => float(depthOf(r)) * max(rise, 0.5);
-
-Eye eyeOn(float2 box) => walker.eye(box, 1.05);
-
-system walk once
+system build once
 {
-    Walker w = walker;
-    w.start(float3(0, -EyeHeight, -60), 0.0, 0.25);
-    w.step(550, EyeHeight, 2400, 1400, 3.5, grab.holdingKind(KindSlider));
-    walker = w;
-}
+    ui.begin(colours.oklch(0.76, 0.18, 0.14));
 
-system setup once
-{
-    for (uint r = 0; r < Nodes; r++)
-        tree.clear(r);
-
-    for (uint p = 0; p < Panels; p++)
+    for (uint p = 0; p < 3; p++)
     {
-        uint b = p * RowsPerPanel;
-        tree.boxes[b + 0] = centred(float2(420, 220));
-        tree.containers[b + 0] = Container.fixedStack(0, AlignStart, AlignStretch, 14, 10);
-
-        tree.boxes[b + 1] = centred(float2(392, 40));
-        tree.boxes[b + 2] = centred(float2(392, 142));
-        tree.containers[b + 2] = Container.fixedStack(0, AlignStart, AlignStretch, 8, 8);
-        tree.flexes[b + 2] = Flex.grows(float2(392, 142));
-
-        for (uint k = 3; k < 6; k++)
-        {
-            tree.boxes[b + k] = centred(float2(376, 38));
-            tree.flexes[b + k] = Flex.grows(float2(376, 38));
-            tree.takesInput[b + k] = 1;
-        }
-
-        tree.parents[b + 1] = b + 0;
-        tree.parents[b + 2] = b + 0;
-        for (uint k = 3; k < 6; k++)
-            tree.parents[b + k] = b + 2;
-    }
-
-    tree.shape();
-}
-
-system prep after setup each r < Nodes
-{
-    tree.prep(r);
-}
-
-system layOut after prep each thread < 512 in groups of 512
-{
-    tree.layOut(thread);
-}
-
-system placePanels after layOut once
-{
-    float2 s0 = tree.laidBoxes[0].size();
-    float2 tl0 = tree.worlds[0].world().place.apply(tree.laidBoxes[0].min);
-    placed[0] = UiPlane.upright(float3(0, 0, 620), float3(0, 0, -1), s0, 1.0, tl0);
-
-    float2 s1 = tree.laidBoxes[RowsPerPanel].size();
-    float2 tl1 = tree.worlds[RowsPerPanel].world().place.apply(tree.laidBoxes[RowsPerPanel].min);
-    placed[1] = UiPlane.tilted(float3(-185, -100, 320), normalize(float3(0.40, 0, -0.92)), -0.60, s1, 0.72, tl1);
-
-    float2 s2 = tree.laidBoxes[RowsPerPanel * 2].size();
-    float2 tl2 = tree.worlds[RowsPerPanel * 2].world().place.apply(tree.laidBoxes[RowsPerPanel * 2].min);
-    placed[2] = UiPlane.flat(float3(185, -2, 300), normalize(float3(-0.30, 0, -0.95)), s2, 0.74, tl2);
-}
-
-system touch after placePanels, walk once
-{
-    Screen s = view[0];
-    Grab g = grab;
-    float2 pixel = g.aimPixel(s, g.kind == KindSlider);
-    Aim a = Aim.fromScreen(s, eyeOn(s.size), pixel);
-    aim[0] = a;
-
-    float best = asfloat(NoHit);
-    uint winner = NoRow;
-    for (uint r = 0; r < Nodes; r++)
-    {
-        if (localOf(r) < 3)
-            continue;
-        float d = rowHitDistance(tree, r, placed[panelOf(r)], depthOut(r), a.ray);
-        if (d < best)
-        {
-            best = d;
-            winner = r;
-        }
-    }
-    hoveredRow[0] = winner;
-
-    if (g.active == 0 && Aim.pressed(s))
-    {
-        if (winner != NoRow)
-        {
-            uint kind = kindOf(winner);
-            g.begin(winner, kind, a.pixel);
-            if (kind == KindButton)
-                controlValues[winner] += 1;
-            else if (kind == KindToggle)
-                controlValues[winner] = controlValues[winner] > 0.5 ? 0 : 1;
-        }
-        else if (!cursor.captured)
-        {
-            hold.take();
-        }
-    }
-
-    g.releaseIfUp();
-    grab = g;
-
-    if (g.holdingKind(KindSlider))
-    {
-        float frac = 0;
-        if (sliderFraction(tree, g.row, placed[panelOf(g.row)], depthOut(g.row), a.ray, frac))
-            controlValues[g.row] = frac + 1.0;
-    }
-}
-
-float sliderValue(uint r, float fallback) => controlValues[r] >= 1.0 ? controlValues[r] - 1.0 : fallback;
-
-system boxQuads after touch each meshlet m (12 corners, 6 triangles) out wallDepth
-{
-    uint p = min(m.thread / 4, Panels - 1);
-    uint r = p * RowsPerPanel;
-    m = placed[p].rowQuad(m, tree, r, 0.0, eyeOn(boxSize));
-    raster m
-
-    each fragment ItemInput i
-    {
-        uint p = drawnTriangle / 2;
-        uint r = p * RowsPerPanel;
-        float aa = quadAa(i.local);
-        Measured card = Box(tree.laidBoxes[r].size(), 14).measured(i.local);
-        colour base = colours.oklch(0.22, 0.05, float(p) / 3.0 + 0.12);
-        colour c = base;
-        c.paint(Stripes(18).moved(float2(time * 8, 0)).filled(i.local, aa), base.brightened(1.25));
-        c.paint(card.outlined(2, aa), base.brightened(1.8));
-        merge c.withAlpha(card.filled(aa)) into wallColour;
-        merge float4(i.world, 1) into wallWorld;
-    }
-}
-
-const uint FrontCount = Panels * 5;
-
-uint frontRowAt(uint nth)
-{
-    uint p = nth / 5;
-    uint k = nth % 5;
-    return p * RowsPerPanel + 1 + k;
-}
-
-system frontQuads after boxQuads each meshlet m (60 corners, 30 triangles) in wallDepth
-{
-    uint r = frontRowAt(min(m.thread / 4, FrontCount - 1));
-    m = placed[panelOf(r)].rowQuad(m, tree, r, depthOut(r), eyeOn(boxSize));
-    raster m
-
-    each fragment ItemInput i
-    {
-        merge frontLook(i) into wallColour with blend mix;
-    }
-}
-
-float4 frontLook(ItemInput i)
-{
-    uint r = frontRowAt(drawnTriangle / 2);
-    uint p = panelOf(r);
-    uint l = localOf(r);
-    if (l == 2)
-        return colours.transparent;
-
-    float2 size = tree.laidBoxes[r].size();
-    float aa = quadAa(i.local);
-    Measured shape = Box(size, 8).measured(i.local);
-    bool hov = r == hoveredRow[0];
-    bool held = grab.holding(r);
-    colour accent = colours.oklch(0.74, 0.18, float(p) / 3.0 + 0.12);
-
-    if (l == 5)
-    {
-        float v = sliderValue(r, 0.35 + 0.2 * float(p));
-        colour c = colours.transparent;
-        c.paint(shape.filled(aa), colour(0.10, 0.12, 0.17));
-        c.paint(shape.outlined(hov || held ? 2 : 1.2, aa), hov || held ? colour(1.0, 0.88, 0.4) : colour(0.28, 0.33, 0.42));
-        float trackW = size.x - 24;
-        c.paint(Box(float2(trackW, 10), 5).filled(i.local, aa), colour(0.22, 0.26, 0.34));
-        float fillW = max(trackW * v, 10);
-        c.paint(Box(float2(fillW, 10), 5).moved(float2((fillW - trackW) * 0.5, 0)).filled(i.local, aa), accent);
-        float knobX = lerp(-trackW * 0.5 + 5, trackW * 0.5 - 5, v);
-        c.paint(Circle(held ? 8.5 : 7).moved(float2(knobX, 0)).filled(i.local, aa), colours.white);
-        return c;
-    }
-
-    if (l == 4)
-    {
-        bool on = controlValues[r] > 0.5;
-        colour c = colours.transparent;
-        c.paint(shape.filled(aa), colour(0.14, 0.17, 0.23));
-        c.paint(shape.outlined(hov ? 2 : 1.2, aa), hov ? colour(1.0, 0.88, 0.4) : colour(0.28, 0.33, 0.44));
-        c.paint(Box(float2(44, 20), 10).moved(float2(size.x * 0.5 - 34, 0)).filled(i.local, aa), on ? accent : colour(0.24, 0.27, 0.35));
-        c.paint(Circle(7.5).moved(float2(size.x * 0.5 - 34 + (on ? 10 : -10), 0)).filled(i.local, aa), colours.white);
-        c.paint(Label((on ? text("TOGGLE: ON") : text("TOGGLE: OFF")).sans(), 12).moved(float2(-30, 0)).filled(i.local, aa), colours.white);
-        return c;
-    }
-
-    colour fill = l == 1 ? accent.tinted(colour(0.14, 0.17, 0.23), 0.65)
-                         : held ? accent.brightened(0.8) : hov ? accent.brightened(1.15) : accent.tinted(colour(0.16, 0.22, 0.34), 0.45);
-    colour c = colours.transparent;
-    c.paint(shape.filled(aa), fill);
-    c.paint(shape.outlined(hov ? 2.5 : 1.4, aa), hov ? colour(1.0, 0.90, 0.42) : fill.brightened(1.4));
-
-    if (l == 1)
-    {
+        uint id = p * 3;
+        colour accent = colours.oklch(0.76, 0.18, float(p) / 3.0 + 0.12);
         Text title = p == 0 ? text("UPRIGHT KIOSK") : p == 1 ? text("TILTED DESK") : text("FLOOR PAD");
-        c.paint(Label(title.sans(), 16).filled(i.local, aa), colours.white);
+
+        uint root = ui.panel(float2(0), float2(420, 240), 14, 10);
+        ui.label(root, title, 40, 0, 16, accent);
+        ui.button(root, id + 0, text("CLICKS ").appended(ui.clicks(id + 0)), 360, 44, accent, 1);
+        ui.toggle(root, id + 1, text("ACTIVE"), p == 1, 44, 1);
+        ui.slider(root, id + 2, text("LEVEL"), 0.35 + float(p) * 0.2, 44, 1);
+
+        if (p == 0)
+            stage.upright(0, root, float3(0, 0, 620), float3(0, 0, -1), 1.0, rise);
+        else if (p == 1)
+            stage.tilted(1, root, float3(-185, -80, 340), normalize(float3(0.40, 0, -0.92)), -0.60, 0.72, rise);
+        else
+            stage.flat(2, root, float3(185, -2, 320), normalize(float3(-0.30, 0, -0.95)), 0.74, rise);
     }
-    else
-    {
-        Text bt = text("CLICKS ").appended(uint(controlValues[r]));
-        c.paint(Label(bt.sans(), 13).filled(i.local, aa), colours.white);
-    }
-    return c;
+
+    ui.end();
 }
 
-colour skyToward(float3 way) => colour(0.14, 0.17, 0.23).tinted(colour(0.03, 0.04, 0.08), saturate(-way.y * 2.2));
-
-colour floorAt(float3 p, float far, float focal)
-{
-    float pixel = far / focal;
-    colour c = colour(0.05, 0.055, 0.075);
-    c.paint(Grid(pixel * 1.5, 160).filled(p.xz, pixel) * saturate(1 - pixel * 6 / 160),
-        colour(0.22, 0.28, 0.42), blend.add);
-    return c;
-}
-
-system compose each pixel px in shown
-{
-    Eye eye = eyeOn(px.canvas.size);
-    Ray ray = eye.ray(float2(px.at), px.canvas.size);
-    float4 seen = wallWorld[px.at];
-    float4 wall = wallColour[px.at];
-    float far = ray.ground(0);
-
-    colour c = far > 0 ? floorAt(ray.at(far), far, eye.focal) : skyToward(ray.direction);
-    if (seen.w > 0.5)
-        c = c.tinted(colour(wall.rgb), saturate(wall.a));
-
-    float2 fromAim = aim[0].cursorOffset(float2(px.at), px.canvas.size, view[0].size);
-    c.paint(Circle(6).filled(fromAim), colours.black);
-    c.paint(Circle(4).filled(fromAim), grab.active != 0 || hoveredRow[0] != NoRow ? colour(1.0, 0.86, 0.35) : colours.white);
-    px.value = c;
-}
-
-present(shown);
+stage.run(rig, ui, view) after build;

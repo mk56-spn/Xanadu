@@ -10,7 +10,7 @@ namespace Xanadu.Slang;
 /// a body of pass calls, loops and ifs that a brick's <c>build()</c> calls as if it were written there.
 /// </summary>
 /// <param name="Body">The body between its braces, as a range of the library's text.</param>
-public sealed record LibrarySchedule(string Name, BuildParameter[] Parameters, int Start, (int Start, int End) Body);
+public sealed record LibrarySchedule(string Name, BuildParameter[] Parameters, int Start, (int Start, int End) Body, bool ReadOnly = false);
 
 /// <summary>
 /// A library module that ships passes for BUILD bricks (<c>xanadu.bvh</c>, say): its
@@ -40,6 +40,12 @@ public sealed partial class StackLibrary
     /// <summary>The blocks it declares (<see cref="BlockType"/>): structs that own their lists, declared in a stack to use.</summary>
     public IReadOnlyList<BlockType> Blocks { get; }
 
+    /// <summary>Library-shipped ECS component structs (<c>[Component] struct Name</c>).</summary>
+    public IReadOnlyList<string> Components { get; }
+
+    /// <summary>Library-shipped ECS tag structs (<c>[Tag] struct Name</c>).</summary>
+    public IReadOnlyList<string> Tags { get; }
+
     private StackLibrary(string module, string code)
     {
         Module = module;
@@ -47,14 +53,22 @@ public sealed partial class StackLibrary
         Code = code;
         _constants = new BuildConstants(code);
         Blocks = BuildBlocks.Read(code, this);
-        Passes = BuildPasses.Read(code, _constants.Of);
+        Passes = [.. BuildPasses.Read(code, _constants.Of), .. LibraryPassReader.ReadExtra(code, _constants.Of)];
         Schedules = ReadSchedules(code);
+        Components = [.. ComponentDeclaration().Matches(code).Select(m => m.Groups["name"].Value).Distinct()];
+        Tags = [.. TagDeclaration().Matches(code).Select(m => m.Groups["name"].Value).Distinct()];
     }
+
+    [GeneratedRegex(@"\[\s*Component\s*\]\s*(?:public\s+)?struct\s+(?<name>\w+)")]
+    private static partial Regex ComponentDeclaration();
+
+    [GeneratedRegex(@"\[\s*Tag\s*\]\s*(?:public\s+)?struct\s+(?<name>\w+)")]
+    private static partial Regex TagDeclaration();
 
     /// <summary>A constant of the module, worked out; null when there is none by that name.</summary>
     public BuildValue? Constant(string name) => _constants.Of(name);
 
-    [GeneratedRegex(@"\[\s*Schedule\s*\]\s*(?:public\s+)?void\s+(?<name>\w+)\s*(?:<(?<generics>[^>]*)>)?\s*\((?<params>[^)]*)\)")]
+    [GeneratedRegex(@"(?<ro>\[\s*ReadOnly\s*\]\s*)?\[\s*Schedule\s*\]\s*(?<ro2>\[\s*ReadOnly\s*\]\s*)?(?:public\s+)?void\s+(?<name>\w+)\s*(?:<(?<generics>[^>]*)>)?\s*\((?<params>[^)]*)\)")]
     private static partial Regex ScheduleDeclaration();
 
     /// <summary>The module read, or null when it declares no pass and no schedule; throws <see cref="BuildProblem"/> when one is written wrong.</summary>
@@ -67,7 +81,8 @@ public sealed partial class StackLibrary
 
     /// <summary>Whether a module's code (comments blanked) has passes, schedules or blocks for graphs.</summary>
     private static bool Ships(string code) =>
-        BuildPasses.PassMarker().IsMatch(code) || ScheduleDeclaration().IsMatch(code) || BuildBlocks.BlockDeclaration().IsMatch(code);
+        BuildPasses.PassMarker().IsMatch(code) || LibraryPassReader.HasMarkers(code)
+        || ScheduleDeclaration().IsMatch(code) || BuildBlocks.BlockDeclaration().IsMatch(code);
 
     /// <summary>
     /// The module as Slang builds it: every <c>[Pass(…)]</c> attribute and every <c>[Schedule]</c>
@@ -85,8 +100,7 @@ public sealed partial class StackLibrary
             code = BuildText.Blank(source);
         }
         var spans = new List<(int, int, string)>();
-        foreach (Match pass in Regex.Matches(code, @"\[\s*Pass\s*\([^\]]*\)\s*\]"))
-            spans.Add((pass.Index, pass.Index + pass.Length, ""));
+        LibraryPassReader.BlankMarkers(code, spans);
         foreach (Match schedule in ScheduleDeclaration().Matches(code))
         {
             int close = BuildText.Matching(code, code.IndexOf('{', schedule.Index + schedule.Length));
@@ -112,25 +126,14 @@ public sealed partial class StackLibrary
             var parameters = new List<BuildParameter>();
             foreach (string declared in match.Groups["params"].Value.Split(',', System.StringSplitOptions.TrimEntries | System.StringSplitOptions.RemoveEmptyEntries))
             {
-                string text = Regex.Replace(declared, @"\s+", " ");
-                Match buffer = Regex.Match(text, @"^List ?< ?(?<type>[\w:.]+) ?> (?<name>\w+)$");
-                Match number = Regex.Match(text, @"^(?<scalar>uint|int|float) (?<name>\w+)$");
-                Match pass = Regex.Match(text, @"^pass (?<name>\w+)$");
-                Match block = Regex.Match(text, @"^(?<type>[A-Z]\w*) ?(?:< ?(?<holds>[\w:.]+) ?> )?(?<name>\w+)$");
-                if (buffer.Success)
-                    parameters.Add(new BuildParameter(buffer.Groups["name"].Value, buffer.Groups["type"].Value));
-                else if (number.Success)
-                    parameters.Add(new BuildParameter(number.Groups["name"].Value, null, number.Groups["scalar"].Value));
-                else if (pass.Success)
-                    parameters.Add(new BuildParameter(pass.Groups["name"].Value, null, Pass: true));
-                else if (block.Success)
-                    parameters.Add(new BuildParameter(block.Groups["name"].Value, null, Block: block.Groups["type"].Value,
-                        Holds: block.Groups["holds"] is { Success: true } holds && !generics.Contains(holds.Value) ? holds.Value : null));
+                if (LibraryPassReader.ParseParameter(declared, generics, allowPass: true) is { } parsed)
+                    parameters.Add(parsed);
                 else
-                    throw new BuildProblem(match.Index, $"a schedule takes numbers, List<T>s, blocks and the caller's passes: {name}(uint n, List<uint> keys, Meshes pool, pass make).");
+                    throw new BuildProblem(match.Index, $"a schedule takes numbers, List<T>s, Image<T>s, blocks and the caller's passes: {name}(uint n, List<uint> keys, Meshes pool, pass make).");
             }
 
-            schedules.Add(new LibrarySchedule(name, [.. parameters], match.Index, (open + 1, close)));
+            bool readOnly = match.Groups["ro"].Success || match.Groups["ro2"].Success;
+            schedules.Add(new LibrarySchedule(name, [.. parameters], match.Index, (open + 1, close), readOnly));
         }
 
         return schedules;
@@ -201,5 +204,25 @@ public sealed partial class StackLibrary
         }
 
         return null;
+    }
+
+    /// <summary>All library-shipped <c>[Component]</c> struct names across shipped library modules.</summary>
+    public static HashSet<string> AllComponents()
+    {
+        var names = new HashSet<string>(System.StringComparer.Ordinal);
+        foreach ((string file, string text) in LibraryImports.All())
+            if (text.Contains("[Component]", System.StringComparison.Ordinal) && Named(Path.GetFileNameWithoutExtension(file)) is { } mod)
+                names.UnionWith(mod.Components);
+        return names;
+    }
+
+    /// <summary>All library-shipped <c>[Tag]</c> struct names across shipped library modules.</summary>
+    public static HashSet<string> AllTags()
+    {
+        var names = new HashSet<string>(System.StringComparer.Ordinal);
+        foreach ((string file, string text) in LibraryImports.All())
+            if (text.Contains("[Tag]", System.StringComparison.Ordinal) && Named(Path.GetFileNameWithoutExtension(file)) is { } mod)
+                names.UnionWith(mod.Tags);
+        return names;
     }
 }

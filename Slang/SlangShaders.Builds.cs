@@ -324,17 +324,8 @@ public static partial class SlangShaders
         (string imports, string code, string label) = Split(name, source);
         string guard = pass.OverBuffer >= 0 ? $"if (id.x >= effect0::{build.Buffers[pass.OverBuffer].Name}[0]) return;"
             : pass.Over is null ? "" : "if (id.x >= xanaduPassFrame.over) return;";
-        // A brick's pass takes its uints; a library's takes them and the brick buffers the call lent, in the order declared.
-        int number = 0, lent = 0, block = 0;
-        string arguments = string.Concat(pass.Parameters.Select(parameter => parameter switch
-        {
-            { IsBuffer: true } => $", effect0::{build.Buffers[pass.Bound[lent++]].Name}",
-            { Block: not null } => $", effect0::{pass.Blocks[block++].Name}",
-            { Scalar: "float" } => $", asfloat(xanaduPassFrame.args[{number / 4}][{number++ % 4}])",
-            { Scalar: "int" } => $", int(xanaduPassFrame.args[{number / 4}][{number++ % 4}])",
-            _ => $", xanaduPassFrame.args[{number / 4}][{number++ % 4}]",
-        }));
-        string called = pass.Library is { } library ? $"{library.Name}.{pass.Name}" : $"effect0::{pass.Name}";
+        string arguments = LibraryCallWrap.Args(build, pass, "xanaduPassFrame");
+        string called = LibraryCallWrap.Target(pass, pass.Name);
         string module = pass.Library is { } from ? $"import {from.Module};" : "";
         return $$"""
             import xanadu.stage;

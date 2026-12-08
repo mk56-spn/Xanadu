@@ -77,25 +77,25 @@ system remake each i < LIVE * EACH * 128 in groups of 128
         livePool.grid(Capsule(24, 220).turned(float3(0, 0, PI / 2)).bent(PI * (0.4 + 0.9 * sin01(time)), 280), p, CELLS);
 }
 
-system shown launch grid(KEPT * EACH, 1) cell page each meshlet m (128 corners, 128 triangles) counts pool.counts()
+system shown launch grid(KEPT * EACH, 1) each meshlet m (128 corners, 128 triangles) counts pool.counts()
 {
     float scale = m.corner.rest.size.y / 810;
     m = pool.pulled(m, placed(pool.objectOf(copy), scale), camera(scale));
     raster m
 
-    each fragment ItemInput f
+    each fragment f
     {
         merge kept(f) into frame;
     }
 }
 
-system moving launch grid(LIVE * EACH, 1) cell page each meshlet m (128 corners, 128 triangles) counts livePool.counts()
+system moving launch grid(LIVE * EACH, 1) each meshlet m (128 corners, 128 triangles) counts livePool.counts()
 {
     float scale = m.corner.rest.size.y / 810;
     m = livePool.pulled(m, placed(livePool.objectOf(copy), scale), camera(scale));
     raster m
 
-    each fragment ItemInput f
+    each fragment f
     {
         merge live(f) into frame;
     }

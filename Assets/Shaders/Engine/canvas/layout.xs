@@ -52,77 +52,85 @@ LayoutRows canvasRows()
     return r;
 }
 
-/// Every row's asked size and packed flags, across all SMs.
-system prepLarge after layOutFast when (rowCount > 512 || parentCount > 255 || rowLevels >= 31 || hasGrids != 0) each r < rowCount
+when (rowCount > 512 || parentCount > 255 || rowLevels >= 31 || hasGrids != 0)
 {
-    prepRows(canvasRows(), r, MostTrees);
-}
-
-/// The trees laid out and placed, level by level, from one group; this frame's hits and chunks start empty.
-system layOutLarge after prepLarge when (rowCount > 512 || parentCount > 255 || rowLevels >= 31 || hasGrids != 0) && rowCount <= LargeSpread each thread < 512 in groups of 512
-{
-    if (thread < MostTrees)
-        hits[thread] = uint4(0, NoSlot, 0, hitFrame);
-    if (thread == 0)
-        chunkCount[0] = 0;
-    layOutRows(canvasRows(), thread, rowLevels, fitLevelsMask);
-}
-
-/// The whole GPU instead, for trees too big for one group: a dispatch a level, fitted from the deepest up
-/// (`fitLarge`), the top rows placed (`topLarge`, which also empties this frame's hits and chunks), then arranged from
-/// the top down (`arrangeLarge`).
-/// A round a level, deepest first, skipping the levels with nothing to fit. 64 x 256 threads: ui.layout's SpreadThreads.
-system fitLarge after layOutLarge repeat up < rowLevels
-    when (rowCount > 512 || parentCount > 255 || rowLevels >= 31 || hasGrids != 0) && rowCount > LargeSpread && ((fitLevelsMask & (1u << (rowLevels - 1 - up))) != 0 || rowLevels - up > 31)
-    each thread < 64 * 256 in groups of 64
-{
-    fitLevel(canvasRows(), thread, rowLevels - 1 - up, fitLevelsMask);
-}
-
-system topLarge after fitLarge when (rowCount > 512 || parentCount > 255 || rowLevels >= 31 || hasGrids != 0) && rowCount > LargeSpread each thread < 64 * 256 in groups of 64
-{
-    if (thread < MostTrees)
-        hits[thread] = uint4(0, NoSlot, 0, hitFrame);
-    if (thread == 0)
-        chunkCount[0] = 0;
-    placeTops(canvasRows(), thread, rowLevels);
-}
-
-system arrangeLarge after topLarge repeat level < rowLevels when (rowCount > 512 || parentCount > 255 || rowLevels >= 31 || hasGrids != 0) && rowCount > LargeSpread each thread < 64 * 256 in groups of 64
-{
-    arrangeLevel(canvasRows(), thread, level);
-}
-
-/// Multi-SM PointerIn + hit-testing across all active rows.
-system hitLarge after arrangeLarge when (rowCount > 512 || parentCount > 255 || rowLevels >= 31 || hasGrids != 0) each r < rowCount
-{
-    uint f = rowFlags[r];
-    uint t = f >> 24;
-    if (t >= MostTrees)
-        t = owners[r];
-    if (t >= treeCount)
-        return;
-
-    TreeMount tm = trees[t];
-    uint first = tm.bases.x;
-    if (tm.more.z == 0 || r < first || r >= first + tm.more.w)
-        return;
-
-    float2 p = tm.origin.zw;
-    Rectangle box = laidBoxes[r];
-    World world = worlds[r].world();
-    Pointed at = pointedAt(world, p, box.size());
-    float2 localP = at.local;
-    PointerIn pointing;
-    pointing.atAndPerX = float4((localP - box.min) / max(box.size(), float2(1e-6, 1e-6)), at.perX);
-    pointing.perYAndCut = float4(at.perY, float(world.cut.state), (f & FlagHidden) != 0 ? 1 : 0);
-    pointing.left = world.cut.rect;
-    pointerIns[r] = pointing;
-
-    if ((f & (FlagHidden | FlagTakesInput)) == FlagTakesInput && t < MostTrees && world.cut.keeps(p) && box.holds(localP))
+    /// Every row's asked size and packed flags, across all SMs.
+    system prepLarge after layOutFast each r < rowCount
     {
-        uint slot = r - first;
-        uint bid = ((min(ranks[r], 0xFFFEu) + 1) << 16) | (slot & 0xFFFFu);
-        InterlockedMax(hits[t].x, bid);
+        prepRows(canvasRows(), r, MostTrees);
+    }
+
+    when rowCount <= LargeSpread
+    {
+        /// The trees laid out and placed, level by level, from one group; this frame's hits and chunks start empty.
+        system layOutLarge after prepLarge each thread < 512 in groups of 512
+        {
+            if (thread < MostTrees)
+                hits[thread] = uint4(0, NoSlot, 0, hitFrame);
+            if (thread == 0)
+                chunkCount[0] = 0;
+            layOutRows(canvasRows(), thread, rowLevels, fitLevelsMask);
+        }
+    }
+    else
+    {
+        /// The whole GPU instead, for trees too big for one group: a dispatch a level, fitted from the deepest up
+        /// (`fitLarge`), the top rows placed (`topLarge`, which also empties this frame's hits and chunks), then arranged from
+        /// the top down (`arrangeLarge`).
+        /// A round a level, deepest first, skipping the levels with nothing to fit. 64 x 256 threads: ui.layout's SpreadThreads.
+        system fitLarge after layOutLarge repeat up < rowLevels
+            when (fitLevelsMask & (1u << (rowLevels - 1 - up))) != 0 || rowLevels - up > 31
+            each thread < 64 * 256 in groups of 64
+        {
+            fitLevel(canvasRows(), thread, rowLevels - 1 - up, fitLevelsMask);
+        }
+
+        system topLarge after fitLarge each thread < 64 * 256 in groups of 64
+        {
+            if (thread < MostTrees)
+                hits[thread] = uint4(0, NoSlot, 0, hitFrame);
+            if (thread == 0)
+                chunkCount[0] = 0;
+            placeTops(canvasRows(), thread, rowLevels);
+        }
+
+        system arrangeLarge after topLarge repeat level < rowLevels each thread < 64 * 256 in groups of 64
+        {
+            arrangeLevel(canvasRows(), thread, level);
+        }
+    }
+
+    /// Multi-SM PointerIn + hit-testing across all active rows.
+    system hitLarge after arrangeLarge each r < rowCount
+    {
+        uint f = rowFlags[r];
+        uint t = f >> 24;
+        if (t >= MostTrees)
+            t = owners[r];
+        if (t >= treeCount)
+            return;
+
+        TreeMount tm = trees[t];
+        uint first = tm.bases.x;
+        if (tm.more.z == 0 || r < first || r >= first + tm.more.w)
+            return;
+
+        float2 p = tm.origin.zw;
+        Rectangle box = laidBoxes[r];
+        World world = worlds[r].world();
+        Pointed at = pointedAt(world, p, box.size());
+        float2 localP = at.local;
+        PointerIn pointing;
+        pointing.atAndPerX = float4((localP - box.min) / max(box.size(), float2(1e-6, 1e-6)), at.perX);
+        pointing.perYAndCut = float4(at.perY, float(world.cut.state), (f & FlagHidden) != 0 ? 1 : 0);
+        pointing.left = world.cut.rect;
+        pointerIns[r] = pointing;
+
+        if ((f & (FlagHidden | FlagTakesInput)) == FlagTakesInput && t < MostTrees && world.cut.keeps(p) && box.holds(localP))
+        {
+            uint slot = r - first;
+            uint bid = ((min(ranks[r], 0xFFFEu) + 1) << 16) | (slot & 0xFFFFu);
+            InterlockedMax(hits[t].x, bid);
+        }
     }
 }

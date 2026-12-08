@@ -276,10 +276,9 @@ float recordedCurve(uint lane, float2 px, float top, float band, Canvas canvas)
 
 system lanes once
 {
-    ItemVertex corner(uint k) { return item.corner(k); }
-    raster 4 corners of corner as strip
+    raster item
 
-    each fragment ItemInput i
+    each fragment i
     {
         merge look(i, i.canvas) into frame;
     }

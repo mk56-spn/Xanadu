@@ -47,7 +47,7 @@ system placeTowers after clearPages each t in towerCullPages groups of 64
     float2 topLeft = worlds[top].world().place.apply(box.min);
 
     // The slot's middle along an Archimedean spiral (r = Inner + b θ, its length near enough Inner θ + b θ² / 2).
-    float b = RingGap / 6.2831853, along = (float(t) + 0.5) * Slot;
+    float b = RingGap / TAU, along = (float(t) + 0.5) * Slot;
     float turned = (-Inner + sqrt(Inner * Inner + 2 * b * along)) / b;
     float r = Inner + b * turned;
     float3 at = float3(cos(turned) * r, 0, sin(turned) * r);
@@ -67,7 +67,7 @@ system placeTowers after clearPages each t in towerCullPages groups of 64
         p = UiPlane.flat(at - float3(0, 1, 0), inward, size, scale, topLeft);
     placed[t] = p;
 
-    float2 screenSize = view[0].size;
+    float2 screenSize = view.size;
     if (!p.visibleTo(eyeOn(screenSize), screenSize, standing, depthOut(branches[t].y + 2)))
         return;
 

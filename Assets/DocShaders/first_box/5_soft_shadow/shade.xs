@@ -1,6 +1,6 @@
 import xanadu;
 
-float4 shade(ItemInput i)
+colour shade()
 {
     colour c = colours.lavender;
     let box = Box(float2(240, 160), 24);

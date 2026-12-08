@@ -13,30 +13,28 @@ namespace Xanadu.Slang;
 /// </summary>
 internal sealed class XsMerges(XsFile file, SystemItem system)
 {
-    private readonly List<(string Target, string Value, Span At, string Written)> _merges = [];
+    private readonly List<(string Target, string Value, Span At, string Written, int Line)> _merges = [];
 
     /// <summary>The one blend every merge says; null for none.</summary>
     public BlendMode? Blend { get; private set; }
 
     public bool Any => _merges.Count > 0;
 
-    /// <summary>Into the frame (one merge), not images.</summary>
+    /// <summary>Into the frame, not images.</summary>
     public bool ToFrame => _merges.Count > 0 && _merges[0].Target == "frame";
 
-    /// <summary>The images merged into; empty when the frame is.</summary>
-    public string[] Targets => ToFrame ? [] : [.. _merges.Select(merge => merge.Target)];
+    /// <summary>The distinct images merged into; empty when the frame is.</summary>
+    public string[] Targets => ToFrame ? [] : [.. _merges.Select(merge => merge.Target).Distinct()];
 
     /// <summary>Reads one <c>merge</c> statement.</summary>
     public void Add(Statement statement)
     {
         XSlang.Token[] words = [.. file.Tokens.Where(token => token.Start >= statement.At.Start && token.End <= statement.At.End)];
         BlendMode? said = XsDraws.Merge(file, statement, words, out string target, out string value);
-        if (_merges.Count > 0 && said != Blend)
+        if (said is not null && Blend is not null && said != Blend)
             throw new XsError(file.Label, statement.Line, $"a draw blends one way: every merge of {system.Name} says the same blend");
-        if (_merges.Exists(merge => merge.Target == target))
-            throw new XsError(file.Label, statement.Line, $"{system.Name} merges into {target} twice; once a fragment");
-        Blend = said;
-        _merges.Add((target, value, Relative(statement.At), statement.At.Of(file.Text)));
+        Blend ??= said;
+        _merges.Add((target, value, Relative(statement.At), statement.At.Of(file.Text), statement.Line));
     }
 
     /// <summary>
@@ -52,31 +50,44 @@ internal sealed class XsMerges(XsFile file, SystemItem system)
             throw new XsError(label, system.Line, $"{system.Name} merges nothing: its each fragment block says merge colour into frame;");
         if (system.Opaque && (!ToFrame || Blend is not null))
             throw new XsError(label, system.Line, $"an [Opaque] draw merges into frame with no blend: it writes the depth, overwrites and never discards");
-        if (ToFrame && _merges.Count > 1 || !ToFrame && _merges.Exists(merge => merge.Target == "frame"))
+        if (ToFrame && _merges.Exists(merge => merge.Target != "frame") || !ToFrame && _merges.Exists(merge => merge.Target == "frame"))
             throw new XsError(label, system.Line, $"{system.Name} merges one colour into frame, or into images of the stack, not both");
+
+        if (ToFrame)
+        {
+            foreach ((_, string value, Span at, string written, _) in _merges)
+                swaps.Add((at, $"return ({value});" + Emit.Blank(written)));
+            swaps.Add(XsDraws.Fragment(file, system, fragment, look, prelude));
+            return ([new DrawOutput(null, "float4")], "");
+        }
+
+        string[] targets = Targets;
+        if (targets.Length > 1)
+        {
+            var seen = new HashSet<string>();
+            foreach ((string target, _, _, _, int line) in _merges)
+            {
+                if (!seen.Add(target))
+                    throw new XsError(label, line, $"{system.Name} merges into {target} twice; once a fragment");
+            }
+        }
 
         var outputs = new List<DrawOutput>();
         var fields = new StringBuilder();
-        foreach ((string target, string value, Span at, string written) in _merges)
+        foreach (string target in targets)
         {
-            if (ToFrame)
-            {
-                swaps.Add((at, $"return ({value});" + Emit.Blank(written)));
-                outputs.Add(new DrawOutput(null, "float4"));
-                continue;
-            }
-
             ImageItem image = images.FirstOrDefault(declared => declared.Name == target)
                 ?? throw new XsError(label, system.Line, $"{system.Name} merges into {target}, which isn't frame or an image of the stack");
             fields.Append($" {image.Type} {target};");
             outputs.Add(new DrawOutput(target, image.Type));
-            swaps.Add((at, $"xanaduOut.{target} = ({value});" + Emit.Blank(written)));
         }
 
-        if (ToFrame)
+        foreach ((string target, string value, Span at, string written, _) in _merges)
         {
-            swaps.Add(XsDraws.Fragment(file, system, fragment, look, prelude));
-            return ([.. outputs], "");
+            string body = targets.Length == 1
+                ? $"{{ xanaduOut.{target} = ({value}); return xanaduOut; }}"
+                : $"xanaduOut.{target} = ({value});";
+            swaps.Add((at, body + Emit.Blank(written)));
         }
 
         swaps.Add(XsDraws.Fragment(file, system, fragment, look, $"{prelude} {outName} xanaduOut;", outName));

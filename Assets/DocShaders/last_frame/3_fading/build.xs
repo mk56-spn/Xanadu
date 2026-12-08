@@ -17,7 +17,7 @@ system draw each pixel px in shown
 
     // pow(LINGER, dt) fades at the same speed whatever the frame rate.
     float3 old = before[px.at].rgb * pow(LINGER, dt);
-    px.value = float4(lerp(old, colours.cyan.rgb, head), 1);
+    px.value = colour(lerp(old, colours.cyan.rgb, head), 1);
 }
 
 present(shown);

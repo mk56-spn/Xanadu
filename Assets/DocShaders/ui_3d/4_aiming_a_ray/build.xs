@@ -1,5 +1,5 @@
 // Step 4: Aiming a 3D ray.
-// Aim.fromScreen(s, eye) builds a ray from the pointer (or crosshair when captured);
+// Aim.fromScreen(view, eye) builds a ray from the pointer (or crosshair when captured);
 // rowHitDistance(tree, r, plane, depthOut, ray) tests every laid-out row along that ray.
 import xanadu;
 import ui;
@@ -52,26 +52,22 @@ system setup once
         tree.clear(r);
 
     tree.positions[0] = float2(0);
-    tree.boxes[0] = centred(float2(480, 310));
-    tree.containers[0] = Container.fixedStack(0, AlignStart, AlignStretch, 16, 12);
+    tree.size(0, float2(480, 310));
+    tree.containers[0] = Container.fixedStack(Vertical, AlignStart, AlignStretch, 16, 12);
 
-    tree.boxes[1] = centred(float2(448, 46));
-    tree.boxes[2] = centred(float2(448, 220));
+    tree.size(1, float2(448, 46));
+    tree.flex(2, float2(448, 220));
     tree.containers[2] = Container.fixedStack(Horizontal, AlignStart, AlignStretch, 0, 12);
-    tree.flexes[2] = Flex.grows(float2(448, 220));
 
-    tree.boxes[3] = centred(float2(218, 220));
-    tree.containers[3] = Container.fixedStack(0, AlignStart, AlignStretch, 12, 10);
-    tree.flexes[3] = Flex.grows(float2(218, 220));
+    tree.flex(3, float2(218, 220));
+    tree.containers[3] = Container.fixedStack(Vertical, AlignStart, AlignStretch, 12, 10);
 
-    tree.boxes[4] = centred(float2(218, 220));
-    tree.containers[4] = Container.fixedStack(0, AlignStart, AlignStretch, 12, 10);
-    tree.flexes[4] = Flex.grows(float2(218, 220));
+    tree.flex(4, float2(218, 220));
+    tree.containers[4] = Container.fixedStack(Vertical, AlignStart, AlignStretch, 12, 10);
 
     for (uint r = 5; r <= 10; r++)
     {
-        tree.boxes[r] = centred(float2(194, 48));
-        tree.flexes[r] = Flex.grows(float2(194, 48));
+        tree.flex(r, float2(194, 48));
         tree.takesInput[r] = 1;
     }
 
@@ -84,24 +80,15 @@ system setup once
     tree.shape();
 }
 
-system prep after setup each r < Nodes
-{
-    tree.prep(r);
-}
+tree.run() after setup;
 
-system layOut after prep each thread < 512 in groups of 512
+system aimAndHit after tree_run, walk once
 {
-    tree.layOut(thread);
-}
-
-system aimAndHit after layOut, walk once
-{
-    Screen s = view[0];
-    Aim a = Aim.fromScreen(s, eyeOn(s.size));
+    Aim a = Aim.fromScreen(view, eyeOn(view.size));
     aim[0] = a;
 
     UiPlane plane = panelPlane();
-    float best = asfloat(NoHit);
+    float best = noHit();
     uint winner = NoRow;
     for (uint r = 5; r < Nodes; r++)
     {
@@ -114,7 +101,7 @@ system aimAndHit after layOut, walk once
     }
     hoveredRow[0] = winner;
 
-    if (winner == NoRow && Aim.pressed(s) && !cursor.captured)
+    if (winner == NoRow && Aim.pressed(view) && !cursor.captured)
         hold.take();
 }
 
@@ -123,7 +110,7 @@ system boxQuads after aimAndHit each meshlet m (4 corners, 2 triangles) out wall
     m = panelPlane().rowQuad(m, tree, 0, 0.0, eyeOn(boxSize));
     raster m
 
-    each fragment ItemInput i
+    each fragment i
     {
         float aa = quadAa(i.local);
         Measured card = Box(tree.laidBoxes[0].size(), 16).measured(i.local);
@@ -144,40 +131,33 @@ system frontQuads after boxQuads each meshlet m (40 corners, 20 triangles) in wa
     m = panelPlane().rowQuad(m, tree, r, depthOut(r), eyeOn(boxSize));
     raster m
 
-    each fragment ItemInput i
+    each fragment i
     {
-        merge frontLook(i) into wallColour with blend mix;
+        uint r = FrontRows[drawnTriangle / 2];
+        if (r == 2)
+            merge colours.transparent into wallColour with blend mix;
+
+        float2 size = tree.laidBoxes[r].size();
+        float aa = quadAa(i.local);
+        Measured shape = Box(size, 10).measured(i.local);
+        bool hov = r == hoveredRow[0];
+
+        colour fill = r == 1 ? colour(0.20, 0.24, 0.34)
+                    : r <= 4 ? colour(0.16, 0.20, 0.28).withAlpha(0.82)
+                    : r <= 7 ? colour(0.22, 0.44, 0.72)
+                             : colours.oklch(0.68, 0.17, float(r - 8) / 3.0);
+        if (hov)
+            fill = fill.tinted(colour(1.0, 0.85, 0.35), 0.5);
+
+        colour c = colours.transparent;
+        c.paint(shape.filled(aa), fill);
+        c.paint(shape.outlined(hov ? 2.5 : 1.5, aa), hov ? colour(1.0, 0.90, 0.42) : fill.brightened(1.4));
+        if (r == 1)
+            c.paint(Label(text("AIM THE RAY TO HOVER").sans(), 18).filled(i.local, aa), colours.white);
+        else if (r >= 5)
+            c.paint(Label(text("CONTROL ").appended(r - 4).sans(), 14).filled(i.local, aa), colours.white);
+        merge c into wallColour with blend mix;
     }
-}
-
-float4 frontLook(ItemInput i)
-{
-    uint r = FrontRows[drawnTriangle / 2];
-    if (r == 2)
-        return colours.transparent;
-    float2 size = tree.laidBoxes[r].size();
-    float aa = quadAa(i.local);
-    Measured shape = Box(size, 10).measured(i.local);
-    bool hov = r == hoveredRow[0];
-
-    colour fill = r == 1 ? colour(0.20, 0.24, 0.34)
-                : r <= 4 ? colour(0.16, 0.20, 0.28).withAlpha(0.82)
-                : r <= 7 ? colour(0.22, 0.44, 0.72)
-                         : colours.oklch(0.68, 0.17, float(r - 8) / 3.0);
-    if (hov)
-        fill = fill.tinted(colour(1.0, 0.85, 0.35), 0.5);
-
-    colour c = colours.transparent;
-    c.paint(shape.filled(aa), fill);
-    c.paint(shape.outlined(hov ? 2.5 : 1.5, aa), hov ? colour(1.0, 0.90, 0.42) : fill.brightened(1.4));
-    if (r == 1)
-        c.paint(Label(text("AIM THE RAY TO HOVER").sans(), 18).filled(i.local, aa), colours.white);
-    else if (r >= 5)
-    {
-        Text bt = text("CONTROL "); bt.append(r - 4);
-        c.paint(Label(bt.sans(), 14).filled(i.local, aa), colours.white);
-    }
-    return c;
 }
 
 colour skyToward(float3 way) => colour(0.14, 0.17, 0.23).tinted(colour(0.03, 0.04, 0.08), saturate(-way.y * 2.2));
@@ -203,7 +183,7 @@ system compose each pixel px in shown
     if (seen.w > 0.5)
         c = c.tinted(colour(wall.rgb), saturate(wall.a));
 
-    float2 fromAim = aim[0].cursorOffset(float2(px.at), px.canvas.size, view[0].size);
+    float2 fromAim = aim[0].cursorOffset(float2(px.at), px.canvas.size, view.size);
     c.paint(Circle(6).filled(fromAim), colours.black);
     c.paint(Circle(4).filled(fromAim), hoveredRow[0] != NoRow ? colour(1.0, 0.86, 0.35) : colours.white);
     px.value = c;
@@ -213,21 +193,16 @@ present(shown);
 
 system hud once
 {
-    ItemVertex corner(uint k) => view[0].panel(item.corner(k), Rect(24, 24, 480, 68));
-    raster 4 corners of corner as strip
+    ItemVertex corner(uint k) => view.panel(item.corner(k), Rect(24, 24, 480, 68));
+    raster quad of corner
 
-    each fragment ItemInput i
+    each fragment i
     {
-        merge hudLook(i) into frame with blend mix;
+        colour c = colours.transparent;
+        c.paint(Box(float2(456, 44), 10).filled(i.local, 1), colour(0.03, 0.04, 0.06, 0.72));
+        uint hit = hoveredRow[0];
+        Text msg = hit != NoRow ? text("HOVERED ROW ").appended(hit) : text("POINT AT ANY CONTROL");
+        c.paint(Label(msg.sans(), 16).filled(i.local, 1), hit != NoRow ? colour(1.0, 0.86, 0.35) : colours.white);
+        merge c into frame with blend mix;
     }
-}
-
-float4 hudLook(ItemInput i)
-{
-    colour c = colours.transparent;
-    c.paint(Box(float2(456, 44), 10).filled(i.local, 1), colour(0.03, 0.04, 0.06, 0.72));
-    uint hit = hoveredRow[0];
-    Text msg = hit != NoRow ? text("HOVERED ROW ").appended(hit) : text("POINT AT ANY CONTROL");
-    c.paint(Label(msg.sans(), 16).filled(i.local, 1), hit != NoRow ? colour(1.0, 0.86, 0.35) : colours.white);
-    return c;
 }

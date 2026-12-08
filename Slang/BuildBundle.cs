@@ -24,8 +24,12 @@ public sealed record BuildBundle(string Name, string Type, int Start, int End, s
     /// <summary>A block's sizes by name, as its declaration gave them: what its passes' <c>over:</c> reads.</summary>
     public IReadOnlyDictionary<string, BuildValue> Sizes { get; init; } = new Dictionary<string, BuildValue>();
 
-    /// <summary>Its lists declared at their bindings, then the property by its name: one line, as the declaration was.</summary>
-    public string Rewritten(IReadOnlyList<BuildBuffer> buffers, System.Func<int, string> declared) =>
+    /// <summary>The images this block owns, by part name (<c>colour</c> → index in <see cref="StackBuild.Images"/>).</summary>
+    public IReadOnlyDictionary<string, int> Images { get; init; } = new Dictionary<string, int>();
+
+    /// <summary>Its lists (and owned images, if any) declared at their bindings, then the property by its name: one line, as the declaration was.</summary>
+    public string Rewritten(IReadOnlyList<BuildBuffer> buffers, System.Func<int, string> declared, string ownedImages = "") =>
         string.Join(" ", Enumerable.Range(0, buffers.Count).Where(k => buffers[k].Bundle == Name).Select(declared))
+        + (ownedImages.Length > 0 ? " " + ownedImages : "")
         + $" property {Type} {Name} {{ get {{ return {Type}({Made}); }} }}";
 }

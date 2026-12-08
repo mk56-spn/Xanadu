@@ -49,8 +49,12 @@ internal static class XsDraws
                     }
                     else if (words is [_, { Text: "4" }, { Text: "corners" }, { Text: "of" }, var of, { Text: "as" }, { Text: "strip" }])
                         corner = of.Text;
+                    else if (words is [_, { Text: "quad" }, { Text: "of" }, var quadOf])
+                        corner = quadOf.Text;
+                    else if (words is [_, { Text: "item" }])
+                        corner = "xanaduItem";
                     else
-                        throw new XsError(label, statement.Line, "raster 4 corners of f as strip (the item's quad) or raster grid(c, r) of f (the quad cut into c x r cells, numbers) are the rasters built yet");
+                        throw new XsError(label, statement.Line, "raster quad of f, raster item, raster 4 corners of f as strip or raster grid(c, r) of f (the quad cut into c x r cells, numbers) are the rasters built yet");
                     swaps.Add((at, Emit.Blank(statement.At.Of(file.Text))));
                     break;
                 case StatementKind.Fragment:
@@ -70,7 +74,8 @@ internal static class XsDraws
         BlendMode? blend = merges.Blend;
 
         string header = file.Text[system.At.Start..(system.Body.Start - 1)];
-        string item = "struct XanaduItem { ItemVertex v; ItemVertex corner(uint k) { return v; } }; static XanaduItem item;";
+        string item = "struct XanaduItem { ItemVertex v; ItemVertex corner(uint k) { return v; } }; static XanaduItem item;"
+            + (corner == "xanaduItem" ? " ItemVertex xanaduItem(uint k) { return item.corner(k); }" : "");
         var text = new StringBuilder($"namespace {space}").Append(Emit.Blank(header)).Append($"{{ {item} {outStruct} {statics}")
             .Append(Emit.Replaced(system.Body.Of(file.Text), swaps))
             .Append($"void xanaduSet() {{ {set} }} }}")
@@ -151,6 +156,8 @@ internal static class XsDraws
         int brace = file.Tokens.Select((token, k) => (token, k)).First(entry => entry.token.Start >= statement.At.End && entry.token.Is("{")).k;
         XSlang.Token last = file.Tokens[brace - 1];
         string row = file.Text[statement.At.End..last.End].Trim();
+        if (row.Length > 0 && !row.Any(char.IsWhiteSpace))
+            row = $"ItemInput {row}";
         if (prelude.Length == 0)
             return (new Span(statement.At.Start - system.Body.Start, last.End - system.Body.Start), $"{returns} {name}({row})");
         // The prelude goes inside the brace, which may sit on the next line: the lines between stay.
@@ -172,16 +179,25 @@ internal static class XsDraws
 
         if (into < 2 || into + 1 >= words.Length)
             throw new XsError(file.Label, statement.Line, "merge colour into frame; (with blend add, or another blend, before the ;)");
-        target = words[into + 1].Text;
-        value = file.Text[words[1].Start..words[into - 1].End];
-        if (words.Length > into + 3 && words[into + 2].Is("with") && words[into + 3].Is("blend") && words.Length > into + 4)
+        int next = into + 2;
+        if (words.Length > into + 3 && words[into + 2].Is("."))
         {
-            string mode = words[into + 4].Text;
+            target = $"{words[into + 1].Text}_{words[into + 3].Text}";
+            next = into + 4;
+        }
+        else
+        {
+            target = words[into + 1].Text;
+        }
+        value = file.Text[words[1].Start..words[into - 1].End];
+        if (words.Length > next + 2 && words[next].Is("with") && words[next + 1].Is("blend"))
+        {
+            string mode = words[next + 2].Text;
             return System.Enum.TryParse(mode, ignoreCase: true, out BlendMode blend) && System.Enum.IsDefined(blend)
                 ? blend
                 : throw new XsError(file.Label, statement.Line, $"blend is one of mix, add, sub, mul or premultiplied, not {mode}");
         }
 
-        return words[into + 2].Is(";") ? null : throw new XsError(file.Label, statement.Line, $"after merge … into {target} comes ; or with blend mode;");
+        return words.Length > next && words[next].Is(";") ? null : throw new XsError(file.Label, statement.Line, $"after merge … into {target} comes ; or with blend mode;");
     }
 }

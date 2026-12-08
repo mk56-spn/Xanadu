@@ -5,7 +5,7 @@ import xanadu;
 [Default(10)] uniform float halftone_spacing;
 [Default(0.45)] uniform float halftone_amount;
 [Default(0.45)] uniform float halftone_angle;
-[Colour] [Default(0.15, 0.14, 0.24, 1)] uniform float4 halftone_colour;
+[Default(0.15, 0.14, 0.24, 1)] uniform colour halftone_colour;
 
 float4 shade(ItemInput i)
 {

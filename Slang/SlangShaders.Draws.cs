@@ -111,24 +111,27 @@ public static partial class SlangShaders
         BuildPass pass = build.Passes[p];
         (int across, int down, string? shade, DrawOutput[] outputs) = pass.Draw!.Value;
         string code = StripComments(source);
-        Match shadeAt = shade is null ? Match.Empty : Regex.Match(code, $@"\b\w+\s+{Regex.Escape(shade)}\s*\(([^)]*)\)");
+        Match shadeAt = shade is null || pass.Library is not null ? Match.Empty : Regex.Match(code, $@"\b\w+\s+{Regex.Escape(shade)}\s*\(([^)]*)\)");
         string arguments = "";
         if (shade is not null)
         {
-            if (!shadeAt.Success)
-                throw new InvalidOperationException($"{Where(name, source, pass.Start)}: error: {pass.Name} is shaded by {shade}, so declare float4 {shade}(ItemInput i).");
-            arguments = DrawWrap.ShadeArgs(shadeAt.Groups[1].Value, pass.Parameters, out string problem);
-            if (problem.Length > 0)
-                throw new InvalidOperationException($"{Where(name, source, shadeAt.Index)}: error: {problem.Replace("shade", shade)}");
+            if (pass.Library is not null)
+                arguments = LibraryCallWrap.ShadeArgs(build, pass);
+            else
+            {
+                if (!shadeAt.Success)
+                    throw new InvalidOperationException($"{Where(name, source, pass.Start)}: error: {pass.Name} is shaded by {shade}, so declare float4 {shade}(ItemInput i).");
+                arguments = DrawWrap.ShadeArgs(shadeAt.Groups[1].Value, pass.Parameters, out string problem);
+                if (problem.Length > 0)
+                    throw new InvalidOperationException($"{Where(name, source, shadeAt.Index)}: error: {problem.Replace("shade", shade)}");
+            }
         }
-        // Only what lands on the frame goes through the IDE's camera; draws into images keep their pixels.
         int[] allTargets = [.. DrawTargets(build.Schedule, p)];
         bool exits = allTargets.Length > 0 && allTargets.All(target => target == BuildDraw.Frame);
 
-        // The vertex stage: the graph's buffers it reads are reached through pointers (set 1 uniform 3).
         CompiledShader Vertex(string placed, string[]? more = null) => CompileWrapped(pass.Mesh is { } mesh
-                ? MeshDrawWrap.Wrap(name, placed, pass.Name, mesh, pass.OrderDepth, pass.OneSided, exits, pass.Parameters)
-                : WrapDrawVertex(name, placed, pass.Name, across, down, pass.OrderDepth, exits, pass.Parameters),
+                ? MeshDrawWrap.Wrap(name, placed, pass.Name, mesh, pass.OrderDepth, pass.OneSided, exits, pass.Parameters, build, pass)
+                : WrapDrawVertex(name, placed, build, pass, across, down, exits),
             pass.Mesh is null ? "xanaduDrawVertex" : MeshDrawWrap.Entry, pass.Mesh is null ? "vertex" : "mesh", 0, 1,
             more ?? [], task: pass.Mesh?.Task is null ? null : MeshDrawWrap.TaskEntry);
         CompiledShader vertex = precompiledVertex ?? Vertex(build.Rewrite(source, 0, k => Unplaced + k, reach: 1));
@@ -157,7 +160,7 @@ public static partial class SlangShaders
             // The fragment stage: the images the shade reads (storage or sampled()), found with everything out of sight,
             // then placed in set 2 in SPIR-V: sampled() images after own samplers, read-only storage textures after those, then globals.
             samplerBase = StorageBinding(source);
-            CompiledShader Fragment(string placed, string[]? more = null) => CompileWrapped(WrapDrawFragment(name, placed, shade, arguments, outputs, pass.DepthField, pass.Blend, pass.Opaque, pass.OrderDepth, pass.Mesh is not null, exits),
+            CompiledShader Fragment(string placed, string[]? more = null) => CompileWrapped(WrapDrawFragment(name, placed, pass, shade, arguments, outputs, exits),
                 "xanaduDrawFragment", "fragment", 2, 3, more ?? []);
             string scanBody = build.Rewrite(source, 1, k => Unplaced + k, sampled: k => StackBuild.UnplacedSampler + k, reach: 3, samplerSet: 2);
             fragment = precompiledFragment ?? Fragment(scanBody);
@@ -215,6 +218,7 @@ public static partial class SlangShaders
                 BuildPicked picked when picked.IsDraw && picked.Passes.Contains(pass) => picked.Depth >= 0 ? [.. picked.Targets!, picked.Depth] : picked.Targets!,
                 BuildBranch branch => DrawTargets(branch.Yes, pass).Concat(DrawTargets(branch.No, pass)),
                 BuildLoop loop => DrawTargets(loop.Body, pass),
+                BuildInline inline => DrawTargets(inline.Body, pass),
                 _ => [],
             };
             foreach (int target in found)
@@ -226,15 +230,16 @@ public static partial class SlangShaders
     private static string Channels(DrawLayout layout, int k, DrawOutput output) =>
         layout.In(layout.Slots[k].Target).Count() == 1 ? "" : "." + DrawLayout.Swizzle(layout.Slots[k].Channel, output.Texel.Channels);
 
-    /// <summary>The grid's corners, from the vertex index, each moved by the draw's deform and put in the graph's depth.</summary>
-    private static string WrapDrawVertex(string name, string source, string deform, int across, int down, bool orderDepth, bool exits, BuildParameter[]? parameters = null)
+    private static string WrapDrawVertex(string name, string source, StackBuild build, BuildPass pass, int across, int down, bool exits)
     {
-        // The deform's depth as the canvas squashes it (pixels into the screen), or as it is (its place in the order).
-        string z = orderDepth ? "d.depth" : "(0.5 + 0.5 * d.depth / (abs(d.depth) + 1024.0))";
-        string drawArgs = DrawWrap.ScalarArgs(parameters ?? [], "xanaduDrawQuad");
+        string z = pass.OrderDepth ? "d.depth" : "(0.5 + 0.5 * d.depth / (abs(d.depth) + 1024.0))";
+        string drawArgs = pass.Library is not null ? LibraryCallWrap.Args(build, pass, "xanaduDrawQuad") : DrawWrap.ScalarArgs(pass.Parameters, "xanaduDrawQuad");
+        string called = LibraryCallWrap.Target(pass, pass.Name);
+        string libImport = pass.Library is { } from ? $"import {from.Module};" : "";
         (string imports, string code, string label) = Split(name, source);
         return $$"""
             import xanadu.stage;
+            {{libImport}}
             {{imports}}
             namespace effect0 {
             #line 1 "{{label}}"
@@ -242,23 +247,18 @@ public static partial class SlangShaders
             #line 1 "{{label}} (wrapper)"
             }
             #line 1 "{{label}} (wrapper)"
-            // The item's quad on the target: its corner and sides; the slice of depth it lands in, 0..1 for
-            // the item's own draw depth, the item's slice of the canvas depth for a draw onto the frame; and the first
-            // copy drawn, a call drawing a range of its copies.
             {{DrawWrap.DrawQuadStruct}}
             [[vk::binding(0, 1)]] ConstantBuffer<XanaduDrawQuad> xanaduDrawQuad;
-            // What a draw hands its shade beyond an item's: the 3D point and facing its deform set.
             struct XanaduDrawVaryings { ItemVaryings item; float3 world : TEXCOORD4; float3 normal : TEXCOORD5; nointerpolation uint triangle : TEXCOORD6; };
             [shader("vertex")]
             XanaduDrawVaryings xanaduDrawVertex(uint index : SV_VertexID, uint instance : SV_InstanceID)
             {
                 vertexClock();
                 {{PreviewCamera.Set(source, exits)}}
-                // Copies come as instances or, drawn flat, one after another in the vertex index.
                 copy = xanaduDrawQuad.firstCopy + instance + index / {{across * down * 6}};
                 index %= {{across * down * 6}};
                 {{TimelineClock(source, shading: false)}}
-                {{AutoLaps.Begin(name, deform + " corners", source)}}
+                {{AutoLaps.Begin(name, pass.Name + " corners", source)}}
                 uint cell = index / 6, k = index % 6;
                 float2 corner = float2((0x1A >> k) & 1, (0x34 >> k) & 1);
                 float2 uv = (float2(cell % {{across}}, cell / {{across}}) + corner) / float2({{across}}, {{down}});
@@ -267,9 +267,8 @@ public static partial class SlangShaders
                 float2 size = float2(length(q.xAxis), length(q.yAxis));
                 boxSize = size;
                 ItemVertex v = { position, uv, float4(1.0), uv * size, canvasFrom(q.xAxis, q.yAxis, q.corner, uv), index, 0.0, float3(0.0), float3(0.0) };
-                ItemVertex d = effect0::{{deform}}(v{{drawArgs}});
+                ItemVertex d = {{called}}(v{{drawArgs}});
                 ItemVaryings o = varyings(d);
-                // The deform's depth in 0..1, nearer smaller (tested less-or-equal), then into the slice.
                 o.position.z = q.slice.x + q.slice.y * {{z}};
                 o.rest = position;
                 o.instance = copy;
@@ -279,51 +278,16 @@ public static partial class SlangShaders
             """;
     }
 
-    /// <summary>
-    /// The draw's shade, one target an output (<see cref="DrawOutput"/>): its colour, discarded where it adds nothing (the
-    /// alpha 0, or every channel 0 when it is premultiplied, where a 0 alpha is light added), or
-    /// each field of the struct it returns, in order. The input's depth is the pixel's, pixels into the screen; a
-    /// <paramref name="depth"/> field puts its own back into the slice as the vertex stage puts a corner's.
-    /// </summary>
-    private static string WrapDrawFragment(string name, string source, string shade, string arguments, DrawOutput[] outputs, string? depth,
-        BlendMode? blend, bool opaque, bool orderDepth, bool mesh, bool exits)
+    private static string WrapDrawFragment(string name, string source, BuildPass pass, string shade, string arguments, DrawOutput[] outputs, bool exits)
     {
-        // Pixels into the screen from z (out of the slice, then z = 0.5 + 0.5 d / (|d| + 1024) undone), or z in the slice as it is.
-        string unsquash = orderDepth ? "i.depth = r * 0.5 + 0.5;" : "i.depth = r * 1024.0 / max(1.0 - abs(r), 1e-6);";
-        string empty = blend == BlendMode.Premultiplied ? "all(shown == 0.0)" : "shown.a <= 0.0";
         (string imports, string code, string label) = Split(name, source);
-        DrawLayout layout = DrawLayout.Of(outputs);
-        bool voidReturn = outputs.Length == 0 && depth is null;
-        string fields = string.Join(" ", layout.Targets.Select((type, t) => $"{type} o{t} : SV_Target{t};"))
-                        + (depth is null ? "" : " float xanaduDepth : SV_Depth;");
-        string written = voidReturn
-            ? "effect0::SHADE(ARGUMENTS);"
-            : layout.Packs
-            // Packed: each target starts at zero and each output fills its channels.
-            ? "let made = effect0::SHADE(ARGUMENTS);\n"
-              + string.Join("\n", layout.Targets.Select((type, t) => $"    o.o{t} = ({type})0;"))
-              + "\n" + string.Join("\n", outputs.Select((output, k) =>
-                  $"    o.o{layout.Slots[k].Target}{Channels(layout, k, output)} = made.{output.Field};"))
-              + (depth is null ? "" : $"\n    o.xanaduDepth = xanaduDrawBox.slice.x + xanaduDrawBox.slice.y * (0.5 + 0.5 * made.{depth} / (abs(made.{depth}) + 1024.0));")
-            : outputs[0] is { Field: null, Type: not "float4" }
-            ? "o.o0 = effect0::SHADE(ARGUMENTS);"
-            : outputs[0].Field is null && opaque
-            ? "o.o0 = effect0::SHADE(ARGUMENTS);"
-            : outputs[0].Field is null
-            ? """
-              float4 shown = effect0::SHADE(ARGUMENTS);
-                  if (EMPTY)
-                      discard;
-                  o.o0 = shown;
-              """
-            : "let made = effect0::SHADE(ARGUMENTS);\n" + string.Join("\n", outputs.Select((output, k) => $"    o.o{k} = made.{output.Field};"))
-              + (depth is null ? "" : $"\n    o.xanaduDepth = xanaduDrawBox.slice.x + xanaduDrawBox.slice.y * (0.5 + 0.5 * made.{depth} / (abs(made.{depth}) + 1024.0));");
-        written = written.Replace("SHADE", shade).Replace("ARGUMENTS", arguments).Replace("EMPTY", empty);
-        string returnStruct = voidReturn ? "" : $"struct XanaduDrawn {{ {fields} }};";
-        string returnType = voidReturn ? "void" : "XanaduDrawn";
-        string bodyTail = voidReturn ? written : $"XanaduDrawn o;\n    {written}\n    return o;";
+        string libImport = pass.Library is { } from ? $"import {from.Module};" : "";
+        string entry = DrawWrap.FragmentEntry("xanaduDrawFragment", "XanaduDrawn", source, shade, arguments, outputs,
+            pass.DepthField, pass.Blend, pass.Opaque, pass.OrderDepth, pass.Mesh is not null, exits,
+            TimelineClock(source, shading: true) + AutoLaps.Begin(name, shade, source), pass);
         return $$"""
             import xanadu.stage;
+            {{libImport}}
             {{imports}}
             namespace effect0 {
             #line 1 "{{label}}"
@@ -331,39 +295,10 @@ public static partial class SlangShaders
             #line 1 "{{label}} (wrapper)"
             }
             #line 1 "{{label}} (wrapper)"
-            // Where the fragment is: a draw into images renders them the box's size, so its position is the box's
-            // and `shift` (the box's corner) puts it back on the target; a draw onto the frame isn't shifted.
-            // `origin` is the box's corner, for the texel in the item's images; `corner` and the axes the item's
-            // quad at rest, so `i.rest` is the item's whatever uv the triangles carry (a mesh's own).
             {{DrawWrap.DrawBoxStruct}}
             [[vk::binding({{DrawBoxSlot}}, 3)]] ConstantBuffer<XanaduDrawBox> xanaduDrawBox;
-            {{returnStruct}}
             struct XanaduDrawVaryings { ItemVaryings item; float3 world : TEXCOORD4; float3 normal : TEXCOORD5; nointerpolation uint triangle : TEXCOORD6; };
-            [shader("fragment")]
-            {{returnType}} xanaduDrawFragment(XanaduDrawVaryings drawn, bool front : SV_IsFrontFace{{(mesh ? ", uint primitive : SV_PrimitiveID" : "")}})
-            {
-                {{PreviewCamera.Set(source, exits)}}
-                ItemVaryings v = drawn.item;
-                copy = v.instance;
-                // A mesh draw's corners are shared, so its triangle comes per triangle (the mesh stage writes it).
-                drawnTriangle = {{(mesh ? "primitive" : "drawn.triangle")}};
-                frontFacing = !front;   // the grid winds clockwise on a y-down target, which the default front face calls back
-                v.position.xy += xanaduDrawBox.shift;
-                // The texel under the pixel in the item's images, as a pixel pass has it.
-                group.pixel = uint2(max(unviewed(v.position.xy) - xanaduDrawBox.origin, 0.0));
-                boxSize = float2(length(xanaduDrawBox.xAxis), length(xanaduDrawBox.yAxis));
-                ItemInput i = input(v);
-                float r = (v.position.z - xanaduDrawBox.slice.x) / max(xanaduDrawBox.slice.y, 1e-9) * 2.0 - 1.0;
-                {{unsquash}}
-                Canvas quad = canvasFrom(xanaduDrawBox.xAxis, xanaduDrawBox.yAxis, xanaduDrawBox.corner, float2(0.0));
-                i.rest = canvasFrom(quad.xAxis, quad.yAxis, quad.corner, quad.uvAt(i.pixel));
-                i.world = drawn.world;
-                i.normal = drawn.normal;
-                shading = i;
-                {{TimelineClock(source, shading: true)}}
-                {{AutoLaps.Begin(name, shade, source)}}
-                {{bodyTail}}
-            }
+            {{entry}}
             """;
     }
 }

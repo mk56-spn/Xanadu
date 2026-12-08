@@ -18,7 +18,7 @@ float4 shade(ItemInput i)
     float lit = orb_state.y;
 
     colour c = colours.transparent;
-    c.paint(Radial(radius * 2.6), orb_tint.withAlpha(lerp(0.3, 0.55, lit) * shown), orb_tint.withAlpha(0));
+    c.paint(Radial(radius * 2.6), orb_tint.withAlpha(lerp(0.3, 0.55, lit) * shown));
     c.paint(Circle(radius), orb_tint.withAlpha(shown));
     c.paint(Circle(radius * 0.5), colours.white.withAlpha(lerp(0.6, 0.95, lit) * shown));
 

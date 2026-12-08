@@ -364,8 +364,6 @@ void tether(ClothRun r, uint t)
     }
 }
 
-void sync() { AllMemoryBarrierWithGroupSync(); }
-
 /// One fixed step, shared out over the cloth's threads (`me` one of them): every point moved on, the pinned ones to
 /// their bones; then each pass relaxes the links and unfolds the triangles a colour at a time, has each row's edges
 /// enclose and meet the legs, and pulls the tethered points back.

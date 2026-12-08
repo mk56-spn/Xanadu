@@ -17,7 +17,7 @@ float4 shade(ItemInput i)
     let teeth = Star(16, r, 0.5).rotated(spin);
 
     colour c = colours.transparent;
-    c.paint(Radial(r * 1.35), saw_hue.withAlpha(0.18), saw_hue.withAlpha(0));
+    c.paint(Radial(r * 1.35), saw_hue.withAlpha(0.18));
     c.paint(teeth.measured(), saw_hue.withAlpha(0.3));
     c.paint(teeth.stroked(i.pixels(2.4, 1)), saw_hue.washed(0.85).withAlpha(0.85));
     c.paint(Circle(r * 0.55).stroked(i.pixels(2, 1)), saw_hue.washed(0.85).withAlpha(0.7));

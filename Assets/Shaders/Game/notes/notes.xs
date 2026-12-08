@@ -44,11 +44,11 @@ system placed each n < lookCount
         v.local = v.uv;
         return v;
     }
-    raster 4 corners of corner as strip
+    raster quad of corner
 
-    each fragment ItemInput f
+    each fragment i
     {
-        merge looked(f, looks[n]) into frame;
+        merge looked(i, looks[n]) into frame;
     }
 }
 
@@ -80,9 +80,10 @@ float4 looked(ItemInput i, Shown l)
         case LINE:
         {
             float reach = q.size.x * l.shape.x;
-            c = l.tint;
             if (reach > 0)
-                c = Linear(reach).anchored(anchor.left).moved(float2(reach * 0.5, 0)).coloured(l.tint.withAlpha(0), l.tint);
+                c.paint(Linear(reach).rotated(PI).anchored(anchor.left).moved(float2(reach * 0.5, 0)), l.tint);
+            else
+                c = l.tint;
             break;
         }
         default:

@@ -16,7 +16,7 @@ system draw each pixel px in shown
 
     // Start from what was here last frame, and lay the dot over it.
     float3 old = before[px.at].rgb;
-    px.value = float4(lerp(old, colours.cyan.rgb, head), 1);
+    px.value = colour(lerp(old, colours.cyan.rgb, head), 1);
 }
 
 present(shown);

@@ -52,13 +52,13 @@ system make each i < STEPS * EACH * 128 in groups of 128
         pool.grid(Sphere(110).lumpy(7, 70), p, CELLS);
 }
 
-system shown launch grid(STEPS * EACH, 1) cell page each meshlet m (128 corners, 128 triangles) counts pool.counts()
+system shown launch grid(STEPS * EACH, 1) each meshlet m (128 corners, 128 triangles) counts pool.counts()
 {
     float scale = m.corner.rest.size.y / 810;
     m = pool.pulled(m, placed(pool.objectOf(copy), scale), camera(scale));
     raster m
 
-    each fragment ItemInput f
+    each fragment f
     {
         merge look(f) into frame;
     }
@@ -102,20 +102,20 @@ float4 look(ItemInput i)
     float diffuse = lights.diffuse(n, sun);
     // 6: lit by a sun from the upper left.
     if (k == 5)
-        return colour(base.rgb * (0.15 + 0.85 * diffuse), 1);
+        return colour(base.rgb * (0.15 + 0.85 * diffuse));
     float3 rgb = base.rgb * (0.15 + 0.85 * diffuse) + lights.specular(n, sun, toEye, 60) * 0.5;
     // 7: shiny, a rim of atmosphere.
     if (k == 6)
-        return colour(rgb + lights.rim(n, toEye, 3) * colours.skyBlue.rgb * 0.6, 1);
+        return colour(rgb + lights.rim(n, toEye, 3) * colours.skyBlue.rgb * 0.6);
     // 8: painted from noise; the sea shines, the land doesn't.
     rgb = ground.rgb * (0.12 + 0.88 * diffuse) + (land > 0.52 ? 0 : lights.specular(n, sun, toEye, 80) * 0.6);
     rgb += lights.rim(n, toEye, 3) * colours.skyBlue.rgb * 0.6;
     if (k == 7)
-        return colour(rgb, 1);
+        return colour(rgb);
     // 9: mountains (the lumpy surface), drifting clouds, the night side's city lights.
     float clouds = smoothstep(0.55, 0.7, noise.fbm(onBall * 3 + float3(time * 0.05, 0, 0), 4));
     rgb = lerp(rgb, float3(0.95) * (0.2 + 0.8 * diffuse), clouds * 0.8);
     float night = 1 - smoothstep(0, 0.2, dot(n, sun));
     rgb += float3(1, 0.8, 0.4) * night * step(0.53, land) * step(0.8, noise.value(onBall * 60)) * 0.8;
-    return colour(rgb, 1);
+    return colour(rgb);
 }

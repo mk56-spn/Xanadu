@@ -1,9 +1,9 @@
-// xanadu.store: what a graph keeps, by plain names.
+// xanadu.store: what a stack keeps, by plain names.
 //
-//     [Size(256)] List<Part> parts;          // 256 parts, kept from frame to frame
-//     Stored<uint> drawn;                    // one uint to count with (InterlockedAdd(drawn, 1))
-//     Image<float4> shown;                   // the item's box, colour
-//     [Clear(1e30)] Image<float> depth;      // one float a pixel, starting far away
+//     list Part parts[256];                  // 256 parts, kept from frame to frame
+//     resource uint drawn;                   // one uint to count with (InterlockedAdd(drawn, 1))
+//     image float4 shown;                    // the item's box, colour
+//     [Clear(1e30)] image float depth;       // one float a pixel, starting far away
 //
 // A list is read and written like an array (parts[i]); a library pass or schedule takes one as
 // `List<uint> keys`. Many threads can add to one place at once with add, which hands back what
@@ -12,49 +12,49 @@
 //     uint slot = add(drawn, 1);             // the counter's one number
 //     uint top = add(lists, ALIVE, 1);       // the number at lists[ALIVE]
 //
-// One value the graph keeps, a struct of its own, is Stored: read and written by its plain name,
-// from any pass or draw, zero when made. Its uint fields take InterlockedAdd and friends.
+// One value the stack keeps, a struct of its own, is a resource: read and written by its plain
+// name, from any system, zero when made. Its uint fields take InterlockedAdd and friends.
 //
 //     struct Book { uint written; uint frame; float owed[4]; };
-//     Stored<Book> book;
+//     resource Book book;
 //     book.frame += 1;                       // from one thread
 //     InterlockedAdd(book.written, 1, slot); // from many
 //
-// A list's last frame is its [History]: the two swap once a frame, before the graph's first node,
+// A list's last frame is its [History]: the two swap once a frame, before the first system,
 // so the list starts each frame with what it held two frames ago and the history with last frame's.
 //
-//     [Size(CELLS)] List<float> field;       // this frame's, written whole
-//     [History(field)] List<float> fieldBefore;  // last frame's, read
+//     list float field[CELLS];               // this frame's, written whole
+//     [History(field)] list float fieldBefore;  // last frame's, read
 //
 // Two blocks keep a list and its count under one name, so no header slots are numbered by hand:
 //
-//     [Size(CAP)] Slots free;                // the free places in a pool of CAP, all free at first
-//     [Size(CAP)] Gathered<uint> alive;      // a list threads add to, and how many it holds
+//     block Slots free[CAP];                 // the free places in a pool of CAP, all free at first
+//     block Gathered<uint> alive[CAP];       // a list threads add to, and how many it holds
 //
 //     uint slot;
 //     if (free.take(slot)) pool[slot] = born; // a place, if one is free
 //     free.give(i);                          // a place handed back
 //     alive.add(i);                          // onto the end, safely from many threads
-//     [Draw(..., copies: alive)]             // drawn once for each it holds
-//     alive.clear();                         // from one thread, before the pass that adds
+//     system draw each n < alive { … }       // drawn once for each it holds
+//     alive.clear();                         // from one thread, before the system that adds
 //
-// Take and give in different passes: a place given back is ready to take from the next pass on.
+// Take and give in different systems: a place given back is ready to take from the next system on.
 //
-// An image is read and written at a pixel (shown[group.pixel]); its format comes from what it
+// An image is read and written at a pixel (shown[px.at]); its format comes from what it
 // holds, so a float is precise and a float4 is a half-float colour. [Precise] and [Compact]
 // before an image change that (Slang/Texels.cs has the table).
 module store;
 import xanadu.math;
 
-/// A list of T the graph keeps on the GPU: [Size(n)] List<T> name;, reached through its device
-/// address (the build pushes every list's address; a pass binds none of them). Its layout is scalar:
+/// A list of T the stack keeps on the GPU: `list T name[n];`, reached through its device
+/// address (the build pushes every list's address; a system binds none of them). Its layout is scalar:
 /// a float3 takes 12 bytes, as on the host.
 public typealias List<T> = Ptr<T>;
 
-/// One T the graph keeps on the GPU, used by its plain name: Stored<T> name;.
+/// One T the stack keeps on the GPU, used by its plain name: `resource T name;`.
 public typealias Stored<T> = List<T>;
 
-/// A picture the graph keeps, a T at each pixel: Image<float4> name;.
+/// A picture the stack keeps, a T at each pixel: `image float4 name;`.
 public typealias Image<T : ITexelElement> = RWTexture2D<T>;
 public typealias Image3D<T : ITexelElement> = RWTexture3D<T>;
 public typealias ImageArray<T : ITexelElement> = RWTexture2DArray<T>;
@@ -92,9 +92,9 @@ public uint keepSmaller(List<uint> list, uint at, uint value)
     return before;
 }
 
-/// A list many threads add to at once, and how many it holds: [Size(n)] Gathered<T> name;.
-/// Adding past n is turned away. Clear it from one thread before the pass that adds. Its tally is
-/// what copies: draws by.
+/// A list many threads add to at once, and how many it holds: `block Gathered<T> name[n];`.
+/// Adding past n is turned away. Clear it from one thread before the system that adds. Its tally is
+/// what `each i < name` draws by.
 [Block(n)]
 public struct Gathered<T>
 {
@@ -145,7 +145,7 @@ public struct SlotTally
     public uint fresh;      // places handed out fresh, from 0 up
 };
 
-/// The free places in a pool of n, taken and given back by many threads at once: [Size(n)] Slots name;.
+/// The free places in a pool of n, taken and given back by many threads at once: `block Slots name[n];`.
 /// All n are free at first, in order from 0.
 [Block(n)]
 public struct Slots
@@ -195,18 +195,18 @@ public struct Slots
     }
 };
 
-/// Passes the GPU picks and sizes: [Size(n)] Commands name; holds up to n commands, each one of the
-/// passes graph() names in name.run(…) (0 the first) and the workgroups it runs, every thread of
-/// them (an over: turns none away). A pass before the run writes them, from one thread:
+/// Systems the GPU picks and sizes: `block Commands name[n];` holds up to n commands, each naming
+/// one of the `launched by name` systems (0 the first) and the workgroups it runs, every thread of
+/// them. A system before the run writes them, from one thread:
 ///
-///     next.set(0, hot ? 1 : 0, uint3(groups, 1, 1)); // the first command: pass 1 or 0, on groups
+///     next.set(0, hot ? 1 : 0, uint3(groups, 1, 1)); // the first command: system 1 or 0, on groups
 ///     next.use(1);                                    // how many run: set it every frame
 ///
-/// and graph() runs whatever it wrote, the CPU never knowing which (the device layer's generated
-/// commands). The passes picked between take no arguments and touch no Image: they share one binding.
+/// and the GPU runs whatever it wrote, the CPU never knowing which (the device layer's generated
+/// commands). The systems picked between touch no Image: they share one binding.
 ///
-///     pick();
-///     next.run(cool, hot);
+///     system cool launched by next each i < 64 { … }
+///     system hot  launched by next each i < 64 { … }
 [Block(n)]
 public struct Commands
 {

@@ -168,6 +168,18 @@ There is no widget toolkit: every control is ECS UI. Opening and saving files
 is the one thing handed to the OS, through the host's native dialog
 (`HostCore/HostFileDialog.cs`), triggered by an ECS button and owning no layout.
 
+### GPU UI (XSlang)
+
+- **Always use the ECS-backed default UI systems (`ui.kit` for 2D, `ui.kit3d` for 3D) when writing GPU UI in XSlang.**
+  `block Ui` spawns real `xanadu.world` entities carrying `UiWidget` and `UiLaid` components plus `UiRoot`,
+  `UiInteractive`, `UiHovered`, `UiPressed` and `UiSelected` tags; `ui.run(view)` and `stage.run(rig, ui, view)`
+  run the default layout, interaction, world sync and draw pipelines.
+- Do not hand-roll raw `LayoutRows` index wiring, manual pointer/drag state machines, or boilerplate panel/widget
+  draw passes when `ui.kit` / `ui.kit3d` covers the job. When a screen needs custom shading, input or compositing,
+  call the individual default systems (`ui.layout()`, `ui.interact(view)`, `ui.draw(view)` / `rig.walk()`,
+  `rig.pick(...)`, `stage.draw(...)`, `stage.compose(...)`) and replace or extend only the step that differs,
+  keeping widgets as `xanadu.world` entities.
+
 ### Roots and design space
 
 - A scene draws under the canvas item its host gives it; it never owns the

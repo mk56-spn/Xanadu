@@ -1,6 +1,6 @@
 import xanadu;
 
-float4 shade(ItemInput i)
+colour shade()
 {
     colour c = colours.midnightBlue;
     Bezier curve = Bezier(float2(-210, 70), float2(-90, -160), float2(90, 160), float2(210, -70));
