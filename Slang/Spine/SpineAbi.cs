@@ -144,11 +144,16 @@ internal static class SpineAbi
         return sb.ToString();
     }
 
-    /// <summary>A top-level <c>const</c> as Slang wants it, <c>static const</c>.</summary>
+    /// <summary>A top-level <c>const</c> or <c>public const</c> as Slang wants it, <c>static const</c>.</summary>
     private static string Static(string text)
     {
         string t = text.TrimStart();
-        return t.StartsWith("const ", StringComparison.Ordinal) ? text[..(text.Length - t.Length)] + "static " + t : text;
+        string pad = text[..(text.Length - t.Length)];
+        if (t.StartsWith("const ", StringComparison.Ordinal))
+            return pad + "static " + t;
+        if (t.StartsWith("public const ", StringComparison.Ordinal))
+            return pad + "public static " + t["public ".Length..];
+        return text;
     }
 
     /// <summary>Whether a helper declares a type or constant (as opposed to a function), by its first words.</summary>

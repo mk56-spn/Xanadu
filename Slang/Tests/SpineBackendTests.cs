@@ -103,6 +103,7 @@ public sealed class SpineBackendTests
         // Consumer importing ui3d (which transitively imports ui2d), frosted_glass, holo_panel, and backdrop_mips
         const string consumer = """
             use ui3d;
+            use ui2d_panel;
             use frosted_glass;
             use holo_panel;
             use backdrop_mips;

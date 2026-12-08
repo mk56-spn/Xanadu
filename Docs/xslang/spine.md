@@ -578,11 +578,9 @@ ports (canvas 98 lines against 2028, rig 91 against 2254). Only the screen mip p
       plan's entities (`SpineIr.WorldEntities`, 65536) times the stride Slang's pointers really use, read from the
       layout probe's SPIR-V (`SpirvLayouts`; reflection of a structured buffer reports std430 and is wrong).
       Scalars (`uniform`) sit in one block at their SPIR-V offsets, defaults set by the init pass.
-- [~] **CPU entities arrive through inboxes:** (reserved range, `IGpuBridge.CpuEntities` and GPU-visible
-      `rows.count` done; the ingest systems come with `ui2d`) ids `[0, cpuEntities)` are reserved for entities the CPU ECS
-      mirrors; it sends only changed rows (`inbox UiRow uiRows;`, each row its entity id and data), and an ingest
-      system applies them with `add`/`remove`/`despawn`. GPU `spawn` allocates above the reserved range. Inbox counts
-      are GPU-visible (`uiRows.count`).
+- [x] **CPU entities arrive through inboxes:** ids `[0, cpuEntities)` are reserved for entities the CPU ECS
+      mirrors (`IGpuBridge.CpuEntities`, GPU-visible `rows.count`); it sends only changed rows (`inbox UiRowUpdate uiRows;`
+      in `ui2d`), and `ui2d_ingest` applies them with `add`/`remove`/`despawn`. GPU `spawn` allocates above the reserved range.
 - [x] **GPU-evaluated dispatch:** every step whose count, `repeat` or `when` isn't a literal gets a generated
       args entry that writes its indirect dispatch (0 groups when `when` fails or the round is past the count);
       `each entity` counts the world's live ids on the GPU.
@@ -603,9 +601,10 @@ ports (canvas 98 lines against 2028, rig 91 against 2254). Only the screen mip p
       on Doll 3 fragments (`xanaduRanges` outbox + `xanaduRangesRoll` step, `OpReadClockKHR` cycle clock, viridis/RGB/inferno).
 
 ### 8.2 Engine systems as real ports (`Assets/Shaders/Spine/`)
-- [ ] `ui2d`: entity-based layout rewritten as Spine systems (the CPU UI's container/flex/anchor/scroll rules; a
-      fast single-group path and a level-spread path for big trees), world placement, pointer coordinates,
-      hit-testing → outboxes (`hits`, `pointerIns`, `laidBoxes`).
+- [x] `ui2d`: entity-based layout rewritten as Spine systems (`Assets/Shaders/Spine/Systems/ui2d.xs`: sparse CPU delta
+      `ui2d_ingest`, container/flex/grid/anchor/scroll/dropdown/kept-edge rules, fast single-group `ui2d_layout_fast` and
+      level-spread `ui2d_fit_level`/`ui2d_place_tops`/`ui2d_arrange_level`/`ui2d_hit_large`, world placement, pointer
+      coordinates, hit-testing → outboxes `hits`, `pointerIns`, `laidBoxes`; panel look split to `Fragments/ui2d_panel.xs`).
 - [ ] `engine.canvas`: recorded primitives (a multi-frame Buffer pool), per-item placing (anchors, paint/theme
       states, hover/press latching), expansion, opaque pre-pass, and the ordered look (box/disc/ring/halo/
       Loop–Blinn curve/texture/glyph) in `Fragments/engine/canvas.frag.xs`.
