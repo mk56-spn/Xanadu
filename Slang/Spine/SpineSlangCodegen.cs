@@ -167,13 +167,13 @@ internal static class SpineSlangCodegen
 
         sb.AppendLine($"struct {vType} {{");
         sb.AppendLine("    float4 pos : SV_Position;");
-        sb.AppendLine("    nointerpolation uint entityId : ENTITY_ID;");
-        sb.AppendLine("    nointerpolation uint primId : PRIM_ID;");
-        sb.AppendLine("    float2 uv : TEXCOORD0;");
-        sb.AppendLine("    float2 local : TEXCOORD1;");
-        sb.AppendLine("    float2 rectSize : TEXCOORD2;");
-        sb.AppendLine("    float3 worldPos : TEXCOORD3;");
-        sb.AppendLine("    float3 normal : TEXCOORD4;");
+        sb.AppendLine("    [[vk::location(0)]] nointerpolation uint entityId : ENTITY_ID;");
+        sb.AppendLine("    [[vk::location(1)]] nointerpolation uint primId : PRIM_ID;");
+        sb.AppendLine("    [[vk::location(2)]] float2 uv : TEXCOORD0;");
+        sb.AppendLine("    [[vk::location(3)]] float2 local : TEXCOORD1;");
+        sb.AppendLine("    [[vk::location(4)]] float2 rectSize : TEXCOORD2;");
+        sb.AppendLine("    [[vk::location(5)]] float3 worldPos : TEXCOORD3;");
+        sb.AppendLine("    [[vk::location(6)]] float3 normal : TEXCOORD4;");
         if (sys.Meshlet.Emits is { } varyingType)
             sb.AppendLine($"    {varyingType} custom;");
         sb.AppendLine("};");
@@ -223,13 +223,13 @@ internal static class SpineSlangCodegen
         sb.AppendLine("};");
         sb.AppendLine($"struct _FragIn_{sys.Name} {{");
         sb.AppendLine("    float4 svPos : SV_Position;");
-        sb.AppendLine("    nointerpolation uint entityId : ENTITY_ID;");
-        sb.AppendLine("    nointerpolation uint primId : PRIM_ID;");
-        sb.AppendLine("    float2 uv : TEXCOORD0;");
-        sb.AppendLine("    float2 local : TEXCOORD1;");
-        sb.AppendLine("    float2 rectSize : TEXCOORD2;");
-        sb.AppendLine("    float3 worldPos : TEXCOORD3;");
-        sb.AppendLine("    float3 normal : TEXCOORD4;");
+        sb.AppendLine("    [[vk::location(0)]] nointerpolation uint entityId : ENTITY_ID;");
+        sb.AppendLine("    [[vk::location(1)]] nointerpolation uint primId : PRIM_ID;");
+        sb.AppendLine("    [[vk::location(2)]] float2 uv : TEXCOORD0;");
+        sb.AppendLine("    [[vk::location(3)]] float2 local : TEXCOORD1;");
+        sb.AppendLine("    [[vk::location(4)]] float2 rectSize : TEXCOORD2;");
+        sb.AppendLine("    [[vk::location(5)]] float3 worldPos : TEXCOORD3;");
+        sb.AppendLine("    [[vk::location(6)]] float3 normal : TEXCOORD4;");
         sb.AppendLine("    bool frontFacing : SV_IsFrontFace;");
         sb.AppendLine("};");
         sb.AppendLine("[shader(\"fragment\")]");

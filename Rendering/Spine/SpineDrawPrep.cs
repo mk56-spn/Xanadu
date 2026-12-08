@@ -117,16 +117,16 @@ internal sealed class SpineDrawPrep : IDisposable
         [[vk::binding(0, 1)]] ConstantBuffer<SpineFrameData> _spineFrame;
         struct VertOut {
             float4 pos : SV_Position;
-            nointerpolation uint entityId : ENTITY_ID;
-            nointerpolation uint primId : PRIM_ID;
-            float2 uv : TEXCOORD0;
-            float2 local : TEXCOORD1;
-            float2 rectSize : TEXCOORD2;
-            float3 worldPos : TEXCOORD3;
-            float3 normal : TEXCOORD4;
+            [[vk::location(0)]] nointerpolation uint entityId : ENTITY_ID;
+            [[vk::location(1)]] nointerpolation uint primId : PRIM_ID;
+            [[vk::location(2)]] float2 uv : TEXCOORD0;
+            [[vk::location(3)]] float2 local : TEXCOORD1;
+            [[vk::location(4)]] float2 rectSize : TEXCOORD2;
+            [[vk::location(5)]] float3 worldPos : TEXCOORD3;
+            [[vk::location(6)]] float3 normal : TEXCOORD4;
         };
         [shader("vertex")]
-        VertOut quadVert(uint vid : SV_VertexID)
+        VertOut quadVert(uint vid : SV_VertexID, uint baseVert : SV_StartVertexLocation)
         {
             static const float2 corners[6] = {
                 float2(0, 0), float2(1, 0), float2(1, 1),
@@ -136,7 +136,7 @@ internal sealed class SpineDrawPrep : IDisposable
             float2 ndc = uv * 2.0 - 1.0;
             VertOut o;
             o.pos = float4(ndc.x, -ndc.y, 0.0, 1.0);
-            o.entityId = vid / 6u;
+            o.entityId = (baseVert + vid) / 6u;
             o.primId = 0u;
             o.uv = uv;
             o.local = uv * _spineFrame.screenSize;
