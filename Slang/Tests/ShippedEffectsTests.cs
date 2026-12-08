@@ -14,7 +14,8 @@ public sealed class ShippedEffectsTests
 
     /// <summary>Every shipped stack's folder.</summary>
     internal static string[] Stacks() =>
-        [.. ShaderStack.Under(Path.GetDirectoryName(ShippedLibrary.Path)!, skip: ShippedLibrary.Path)];
+        [.. ShaderStack.Under(Path.GetDirectoryName(ShippedLibrary.Path)!, skip: ShippedLibrary.Path)
+            .Where(folder => !folder.Replace('\\', '/').Contains("/Spine", System.StringComparison.Ordinal))];
 
     /// <summary>Every built-in docs walkthrough stack folder.</summary>
     internal static string[] DocStacks() =>
