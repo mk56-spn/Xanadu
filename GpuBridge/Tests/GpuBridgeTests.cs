@@ -55,7 +55,7 @@ public sealed class GpuBridgeTests
     {
         var bridge = new GpuBridgeChannel();
         bridge.SetScalar("time", 1.5f);
-        bridge.SetTexture("glyphs", 0, [255, 0, 128, 255], 1, 1);
+        bridge.SetTexture("glyphs", 0, [255, 0, 128, 255], 1, 1, layerCount: 4);
 
         IReadOnlyList<StagedScalar> scalars = bridge.TakeStagedScalars();
         Assert.That(scalars, Has.Count.EqualTo(1));
@@ -65,6 +65,11 @@ public sealed class GpuBridgeTests
         Assert.That(textures, Has.Count.EqualTo(1));
         Assert.That(textures[0].Width, Is.EqualTo(1));
         Assert.That(textures[0].Height, Is.EqualTo(1));
+        Assert.That(textures[0].LayerCount, Is.EqualTo(4));
+
+        Assert.That(bridge.TextureIndex("glyphs"), Is.EqualTo(0u));
+        bridge.PublishTextureIndex("glyphs", 7u);
+        Assert.That(bridge.TextureIndex("glyphs"), Is.EqualTo(7u));
 
         bridge.FinalFrameSamples = 4;
         Assert.That(bridge.FinalFrameSamples, Is.EqualTo(4));

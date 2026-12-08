@@ -17,17 +17,18 @@ public static class SpineBackend
     /// <summary>Where pure Slang <c>import</c>s resolve (the shader library); null compiles without one.</summary>
     public static string? LibraryPath { get; set; }
 
-    public static SpinePlan Compile(IEnumerable<(string Label, string Text)> files)
+    public static SpinePlan Compile(IEnumerable<(string Label, string Text)> files, SpineInstrumentation? instrumentation = null)
     {
         CompileResult front = SpineCompiler.CompileFrontEnd(files);
         if (!front.Success)
             throw front.Problems[0];
-        return Compile(front.Ir!);
+        return Compile(front.Ir!, instrumentation);
     }
 
-    public static SpinePlan Compile(SpineIr ir)
+    public static SpinePlan Compile(SpineIr ir, SpineInstrumentation? instrumentation = null)
     {
-        SpineSlangCodegen.EmittedModule emitted = SpineSlangCodegen.EmitAll(ir);
+        ir = SpineInstrumentation.Prepare(ir, instrumentation);
+        SpineSlangCodegen.EmittedModule emitted = SpineSlangCodegen.EmitAll(ir, instrumentation);
         string reflectionFolder = Path.Combine(Path.GetTempPath(), "xanadu-spine-reflect");
         string? library = SpineLibrary.Prepare(LibraryPath, ir.SlangImports);
 

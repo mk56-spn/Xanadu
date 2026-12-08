@@ -31,6 +31,7 @@ internal static unsafe class DeviceLayer
     private static delegate* unmanaged<int> _bindless;
     private static delegate* unmanaged<nint, uint> _bindlessSampled;
     private static delegate* unmanaged<nint, uint> _bindlessStorage;
+    private static delegate* unmanaged<nint, uint> _bindlessSampledArray;
     private static delegate* unmanaged<byte*, void> _naming;
     private static delegate* unmanaged<byte*, void> _cacheFile;
     private static delegate* unmanaged<byte*, int, int> _readStats;
@@ -73,6 +74,8 @@ internal static unsafe class DeviceLayer
         _bindless = (delegate* unmanaged<int>)NativeLibrary.GetExport(handle, "xdv_bindless");
         _bindlessSampled = (delegate* unmanaged<nint, uint>)NativeLibrary.GetExport(handle, "xdv_bindless_sampled");
         _bindlessStorage = (delegate* unmanaged<nint, uint>)NativeLibrary.GetExport(handle, "xdv_bindless_storage");
+        if (NativeLibrary.TryGetExport(handle, "xdv_bindless_sampled_array", out nint sampledArray))
+            _bindlessSampledArray = (delegate* unmanaged<nint, uint>)sampledArray;
         _cacheFile = (delegate* unmanaged<byte*, void>)NativeLibrary.GetExport(handle, "xdv_cache_file");
         string? stats = Environment.GetEnvironmentVariable("XANADU_GPU_STATS");
         if (stats is "1" or "ide")
@@ -216,6 +219,10 @@ internal static unsafe class DeviceLayer
     /// <summary>Registers <paramref name="texture"/> in the global bindless storage-image table (set 4, binding 2). Returns 1..4095, or 0.</summary>
     public static uint BindlessStorage(Texture texture) =>
         Bindless && texture.Handle != 0 ? _bindlessStorage(texture.Handle) : 0;
+
+    /// <summary>Registers a layered <paramref name="texture"/> in the global bindless sampled 2D-array table (set 4, binding 3). Returns 1..4095, or 0.</summary>
+    public static uint BindlessSampledArray(Texture texture) =>
+        Bindless && _bindlessSampledArray != null && texture.Handle != 0 ? _bindlessSampledArray(texture.Handle) : 0;
 
     /// <summary>Transitions <paramref name="texture"/> to the Vulkan layout required for bindless sampled (false) or storage (true) access if needed.</summary>
     public static void BindlessReady(CommandBuffer commands, Texture texture, bool storage = false)

@@ -37,12 +37,14 @@ public sealed class GpuBridgeChannel : IGpuBridge, IGpuBridgeBackend
         public int Width;
         public int Height;
         public int Layer;
+        public int LayerCount = 1;
         public bool Dirty;
     }
 
     private readonly Dictionary<string, ByteSlot> _inboxes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ByteSlot> _scalars = new(StringComparer.Ordinal);
     private readonly Dictionary<(string Name, int Layer), TextureSlot> _textures = [];
+    private readonly Dictionary<string, uint> _textureIndices = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ByteSlot> _outboxes = new(StringComparer.Ordinal);
 
     private readonly List<StagedInbox> _stagedInboxes = [];
@@ -96,12 +98,13 @@ public sealed class GpuBridgeChannel : IGpuBridge, IGpuBridgeBackend
         MemoryMarshal.Write(raw, in value);
     }
 
-    public void SetTexture(string name, int layer, ReadOnlySpan<byte> pixels, int width, int height)
+    public void SetTexture(string name, int layer, ReadOnlySpan<byte> pixels, int width, int height, int layerCount = 1)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentOutOfRangeException.ThrowIfNegative(layer);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(layerCount);
 
         var key = (name, layer);
         if (!_textures.TryGetValue(key, out TextureSlot? slot))
@@ -117,8 +120,12 @@ public sealed class GpuBridgeChannel : IGpuBridge, IGpuBridgeBackend
         slot.Width = width;
         slot.Height = height;
         slot.Layer = layer;
+        slot.LayerCount = Math.Max(layerCount, layer + 1);
         slot.Dirty = true;
     }
+
+    public uint TextureIndex(string name) =>
+        _textureIndices.TryGetValue(name, out uint idx) ? idx : 0u;
 
     public ReadOnlySpan<T> ReadOutbox<T>(OutboxId<T> id) where T : unmanaged
     {
@@ -162,7 +169,7 @@ public sealed class GpuBridgeChannel : IGpuBridge, IGpuBridgeBackend
         {
             if (!slot.Dirty) continue;
             slot.Dirty = false;
-            _stagedTextures.Add(new StagedTexture(name, layer, slot.Buffer.AsMemory(0, slot.ByteLength), slot.Width, slot.Height));
+            _stagedTextures.Add(new StagedTexture(name, layer, slot.LayerCount, slot.Buffer.AsMemory(0, slot.ByteLength), slot.Width, slot.Height));
         }
         return _stagedTextures;
     }
@@ -177,6 +184,12 @@ public sealed class GpuBridgeChannel : IGpuBridge, IGpuBridgeBackend
         Span<byte> dst = slot.Reserve(bytes.Length, count, stride);
         bytes.CopyTo(dst);
         slot.Dirty = false;
+    }
+
+    public void PublishTextureIndex(string name, uint bindlessIndex)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        _textureIndices[name] = bindlessIndex;
     }
 
     private static ByteSlot GetOrAdd(Dictionary<string, ByteSlot> map, string name)

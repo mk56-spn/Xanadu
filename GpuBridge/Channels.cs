@@ -12,8 +12,8 @@ public readonly record struct StagedInbox(string Name, ReadOnlyMemory<byte> Byte
 /// <summary>One staged scalar uniform update for the upcoming GPU frame.</summary>
 public readonly record struct StagedScalar(string Name, ReadOnlyMemory<byte> Bytes);
 
-/// <summary>One staged 2D texture/layer upload for the upcoming GPU frame.</summary>
-public readonly record struct StagedTexture(string Name, int Layer, ReadOnlyMemory<byte> Pixels, int Width, int Height);
+/// <summary>One staged 2D texture or 2D-array layer upload for the upcoming GPU frame.</summary>
+public readonly record struct StagedTexture(string Name, int Layer, int LayerCount, ReadOnlyMemory<byte> Pixels, int Width, int Height);
 
 /// <summary>
 /// The sole interface CPU-side systems (UI, Logic, Screens, Tools) see for talking to the GPU ECS Spine.
@@ -26,8 +26,11 @@ public interface IGpuBridge
     /// <summary>Stages a named scalar value (float, int, float4, etc.) for the upcoming frame.</summary>
     void SetScalar<T>(string name, in T value) where T : unmanaged;
 
-    /// <summary>Stages raw RGBA/texel bytes for a named texture surface and layer.</summary>
-    void SetTexture(string name, int layer, ReadOnlySpan<byte> pixels, int width, int height);
+    /// <summary>Stages raw RGBA/texel bytes for a named texture surface and layer (<paramref name="layerCount"/> &gt; 1 for a layered 2D array).</summary>
+    void SetTexture(string name, int layer, ReadOnlySpan<byte> pixels, int width, int height, int layerCount = 1);
+
+    /// <summary>Returns the set-4 bindless index (1..4095) assigned to <paramref name="name"/>, or 0 before it is uploaded.</summary>
+    uint TextureIndex(string name);
 
     /// <summary>Reads rows emitted by the GPU for <paramref name="id"/> from the newest completed fence.</summary>
     ReadOnlySpan<T> ReadOutbox<T>(OutboxId<T> id) where T : unmanaged;
@@ -56,4 +59,6 @@ public interface IGpuBridgeBackend
     IReadOnlyList<StagedTexture> TakeStagedTextures();
 
     void PublishOutbox(string name, ReadOnlySpan<byte> bytes, int count);
+
+    void PublishTextureIndex(string name, uint bindlessIndex);
 }

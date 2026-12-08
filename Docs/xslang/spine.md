@@ -596,9 +596,11 @@ ports (canvas 98 lines against 2028, rig 91 against 2254). Only the screen mip p
       full-target default; a backdrop gives itself a `Box` the size of its target. A fragment reads its own primitive with `mesh.at<Bar>(px.primId)`. The streams are sorted on the GPU
       (bitonic, a workgroup a stream): ordered by `DrawOrder`, opaque by pipeline then front to back. `out` columns on
       an entity system add the component.
-- [ ] **Bindless everything:** textures and glyph pages are bindless indices carried in components (add a set-4
-      `Texture2DArray` binding for layered pages). No 8-slot runs.
-- [ ] **Instrumentation:** `DebugStepCut` stop/watch per step (done), then VALUE/COST maps on Spine steps.
+- [x] **Bindless everything:** textures and glyph pages are bindless indices carried in components (set-4
+      binding 3 `Texture2DArray` in `device_layer.c`/`DeviceLayer`/`SpineAbi`, `sampleTexture`/`sampleTextureArray`,
+      `IGpuBridge.TextureIndex` published by `SpinePools` + `BindlessReady` across all layers). No 8-slot runs.
+- [x] **Instrumentation:** `DebugStepCut` stop/watch per step, plus typed `SpineInstrumentation` VALUE/COST maps
+      on Doll 3 fragments (`xanaduRanges` outbox + `xanaduRangesRoll` step, `OpReadClockKHR` cycle clock, viridis/RGB/inferno).
 
 ### 8.2 Engine systems as real ports (`Assets/Shaders/Spine/`)
 - [ ] `ui2d`: entity-based layout rewritten as Spine systems (the CPU UI's container/flex/anchor/scroll rules; a

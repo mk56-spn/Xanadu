@@ -41,6 +41,7 @@ internal static class SpineAbi
         sb.AppendLine("[[vk::binding(0, 4)]] Texture2D xanaduBindless2D[];");
         sb.AppendLine("[[vk::binding(1, 4)]] SamplerState xanaduBindlessSamplers[8];");
         sb.AppendLine("[[vk::binding(2, 4)]] RWTexture2D<float4> xanaduBindlessStorage[];");
+        sb.AppendLine("[[vk::binding(3, 4)]] Texture2DArray xanaduBindless2DArray[];");
         sb.AppendLine();
 
         sb.AppendLine(ListReach.Block(slots.BdaSlotCount, set: 3));
@@ -228,6 +229,16 @@ internal static class SpineAbi
         sb.AppendLine($"    uint idx = _spineWorld()->surfaceStorage[surf.id & {SpinePlan.MaxSurfaces - 1}u];");
         sb.AppendLine("    if (idx != 0u) xanaduBindlessStorage[NonUniformResourceIndex(idx)][pixel] = val;");
         sb.AppendLine("}");
+        sb.AppendLine("float4 sampleTextureLod(uint idx, float2 uv, float lod, uint samplerIdx = 0u) {");
+        sb.AppendLine("    if (idx == 0u) return float4(0.0, 0.0, 0.0, 0.0);");
+        sb.AppendLine("    return xanaduBindless2D[NonUniformResourceIndex(idx)].SampleLevel(xanaduBindlessSamplers[samplerIdx & 7u], uv, lod);");
+        sb.AppendLine("}");
+        sb.AppendLine("float4 sampleTexture(uint idx, float2 uv, uint samplerIdx = 0u) { return sampleTextureLod(idx, uv, 0.0, samplerIdx); }");
+        sb.AppendLine("float4 sampleTextureArrayLod(uint idx, float2 uv, uint layer, float lod, uint samplerIdx = 0u) {");
+        sb.AppendLine("    if (idx == 0u) return float4(0.0, 0.0, 0.0, 0.0);");
+        sb.AppendLine("    return xanaduBindless2DArray[NonUniformResourceIndex(idx)].SampleLevel(xanaduBindlessSamplers[samplerIdx & 7u], float3(uv, float(layer)), lod);");
+        sb.AppendLine("}");
+        sb.AppendLine("float4 sampleTextureArray(uint idx, float2 uv, uint layer, uint samplerIdx = 0u) { return sampleTextureArrayLod(idx, uv, layer, 0.0, samplerIdx); }");
         sb.AppendLine();
 
         // `pool.claim()` returns a deterministic Surface entity id >= 1.

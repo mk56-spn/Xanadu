@@ -38,6 +38,7 @@ internal sealed class SpinePools : IDisposable
     private readonly Dictionary<string, Buffer[]> _bufferPools = new(StringComparer.Ordinal);
     private readonly Dictionary<string, bool> _historyFlipped = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Texture> _namedTextures = new(StringComparer.Ordinal);
+    private readonly List<Texture> _uploadedTextures = [];
 
     private readonly byte[] _bdaUniformBytes;
     private readonly SpineUploads _uploads;
@@ -133,7 +134,7 @@ internal sealed class SpinePools : IDisposable
     }
 
     /// <summary>Stages every inbox (and its count), scalar and texture the bridge wrote since the last frame.</summary>
-    public void Stage(CommandBuffer cmd, IReadOnlyList<StagedInbox> inboxes, IReadOnlyList<StagedScalar> scalars, IReadOnlyList<StagedTexture> textures)
+    public void Stage(IGpuBridgeBackend bridge, IReadOnlyList<StagedInbox> inboxes, IReadOnlyList<StagedScalar> scalars, IReadOnlyList<StagedTexture> textures)
     {
         foreach (StagedScalar s in scalars)
         {
@@ -162,11 +163,17 @@ internal sealed class SpinePools : IDisposable
             _uploads.Add(_counts, (uint)(slot.CountIndex * 4), MemoryMarshal.AsBytes(count));
         }
 
-        UploadTextures(cmd, textures);
+        UploadTextures(bridge, textures);
     }
 
-    /// <summary>Records every staged upload in one copy pass.</summary>
-    public void Flush(CommandBuffer cmd) => _uploads.Flush(cmd);
+    /// <summary>Records every staged upload in one copy pass and transitions uploaded textures for bindless sampling.</summary>
+    public void Flush(CommandBuffer cmd)
+    {
+        _uploads.Flush(cmd);
+        foreach (Texture tex in _uploadedTextures)
+            DeviceLayer.BindlessReady(cmd, tex, storage: false);
+        _uploadedTextures.Clear();
+    }
 
     public void BindFinalFrame(Texture swapchainTarget, int samples)
     {
@@ -298,21 +305,32 @@ internal sealed class SpinePools : IDisposable
             levelCount: mips);
     }
 
-    private void UploadTextures(CommandBuffer cmd, IReadOnlyList<StagedTexture> textures)
+    private void UploadTextures(IGpuBridgeBackend bridge, IReadOnlyList<StagedTexture> textures)
     {
         foreach (StagedTexture st in textures)
         {
             if (st.Pixels.Length == 0) continue;
-            if (!_namedTextures.TryGetValue(st.Name, out Texture? tex) || tex.Width != (uint)st.Width || tex.Height != (uint)st.Height)
+            uint neededLayers = (uint)Math.Max(st.LayerCount, st.Layer + 1);
+            bool isArray = neededLayers > 1u;
+            if (!_namedTextures.TryGetValue(st.Name, out Texture? tex)
+                || tex.Width != (uint)st.Width
+                || tex.Height != (uint)st.Height
+                || tex.LayerCountOrDepth < neededLayers
+                || (isArray && tex.Type != TextureType.TwoDimensionalArray))
             {
                 tex?.Dispose();
-                tex = Texture.Create2D(_device, $"spine:tex:{st.Name}", (uint)st.Width, (uint)st.Height,
-                    TextureFormat.R8G8B8A8Unorm, TextureUsageFlags.Sampler);
+                tex = isArray
+                    ? Texture.Create2DArray(_device, $"spine:tex:{st.Name}", (uint)st.Width, (uint)st.Height, neededLayers,
+                        TextureFormat.R8G8B8A8Unorm, TextureUsageFlags.Sampler)
+                    : Texture.Create2D(_device, $"spine:tex:{st.Name}", (uint)st.Width, (uint)st.Height,
+                        TextureFormat.R8G8B8A8Unorm, TextureUsageFlags.Sampler);
                 _namedTextures[st.Name] = tex;
-                _ = DeviceLayer.BindlessSampled(tex);
+                uint idx = isArray ? DeviceLayer.BindlessSampledArray(tex) : DeviceLayer.BindlessSampled(tex);
+                bridge.PublishTextureIndex(st.Name, idx);
             }
 
             _uploads.AddTexture(tex, (uint)st.Layer, (uint)st.Width, (uint)st.Height, st.Pixels.Span);
+            _uploadedTextures.Add(tex);
         }
     }
 

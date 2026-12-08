@@ -161,4 +161,47 @@ public sealed class SpineCompilerTests
         Assert.That(plan.Shaders.Corners[0].Shader.Spirv.Length, Is.GreaterThan(20));
         Assert.That(plan.Runtime.Sort.Spirv.Length, Is.GreaterThan(20));
     }
+
+    [Test]
+    public void BindlessTextureAndArraySamplingCompiles()
+    {
+        const string src = """
+            component Sprite { uint texIdx; uint atlasIdx; uint page; }
+
+            system draw_sprite each fragment px of entity e (in Sprite s)
+            {
+                float4 a = sampleTexture(s.texIdx, px.uv);
+                float4 b = sampleTextureArray(s.atlasIdx, px.uv, s.page);
+                merge a * b into e.target with blend mix;
+            }
+            """;
+
+        SpinePlan plan = SpineBackend.Compile([("sprite.xs", src)]);
+        Assert.That(plan.Shaders.Fragments, Has.Count.EqualTo(1));
+        Assert.That(plan.Shaders.Fragments[0].Shader.Spirv.Length, Is.GreaterThan(20));
+    }
+
+    [Test]
+    public void CostAndValueMapsCompileWithRangeOutbox()
+    {
+        const string src = """
+            component Tint { float4 colour; }
+
+            system shade each fragment px of entity e (in Tint t)
+            {
+                float d = length(px.uv - float2(0.5, 0.5));
+                merge t.colour * (1.0 - d) into e.target with blend mix;
+            }
+            """;
+
+        SpinePlan cost = SpineBackend.Compile([("tint.xs", src)], SpineInstrumentation.Cost());
+        Assert.That(cost.Outboxes.Select(o => o.Name), Does.Contain(FrameRanges.List));
+        Assert.That(cost.Doll1Steps.Select(s => s.Name), Does.Contain("xanaduRangesRoll"));
+        Assert.That(cost.Shaders.Fragments[0].Shader.Spirv.Length, Is.GreaterThan(20));
+
+        SpinePlan val = SpineBackend.Compile([("tint.xs", src)], SpineInstrumentation.Value("d"));
+        Assert.That(val.Outboxes.Select(o => o.Name), Does.Contain(FrameRanges.List));
+        Assert.That(val.Doll1Steps.Select(s => s.Name), Does.Contain("xanaduRangesRoll"));
+        Assert.That(val.Shaders.Fragments[0].Shader.Spirv.Length, Is.GreaterThan(20));
+    }
 }

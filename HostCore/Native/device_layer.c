@@ -258,18 +258,23 @@ typedef struct
     VkFormat format;
     VkImageUsageFlags usage;
     uint32_t mip_levels;
+    uint32_t array_layers;
     VkImageLayout layout;
     uint32_t sampled_slot;
     uint32_t storage_slot;
+    uint32_t array_slot;
     VkImageView sampled_view;
     VkImageView storage_view;
+    VkImageView array_view;
 } ImageEntry;
 
 static ImageEntry images_table[IMAGES];
 static uint8_t sampled_used[BINDLESS_MAX];
 static uint8_t storage_used[BINDLESS_MAX];
+static uint8_t array_used[BINDLESS_MAX];
 static uint32_t sampled_cursor = 1;
 static uint32_t storage_cursor = 1;
+static uint32_t array_cursor = 1;
 
 static ImageEntry *find_image(uint64_t image, int insert)
 {
@@ -345,7 +350,7 @@ static int bindless_init(VkDevice d, int anisotropy)
     if (device.create_set_layout(d, &empty_info, NULL, &device.empty_set_layout) != VK_SUCCESS)
         return 0;
 
-    VkDescriptorSetLayoutBinding bindings[3] = {
+    VkDescriptorSetLayoutBinding bindings[4] = {
         {
             .binding = 0,
             .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
@@ -364,29 +369,36 @@ static int bindless_init(VkDevice d, int anisotropy)
             .descriptorCount = BINDLESS_MAX,
             .stageFlags = VK_SHADER_STAGE_ALL,
         },
+        {
+            .binding = 3,
+            .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+            .descriptorCount = BINDLESS_MAX,
+            .stageFlags = VK_SHADER_STAGE_ALL,
+        },
     };
-    VkDescriptorBindingFlags binding_flags[3] = {
+    VkDescriptorBindingFlags binding_flags[4] = {
+        VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT,
         VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT,
         VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT,
         VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT,
     };
     VkDescriptorSetLayoutBindingFlagsCreateInfo flags_info = {
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO,
-        .bindingCount = 3,
+        .bindingCount = 4,
         .pBindingFlags = binding_flags,
     };
     VkDescriptorSetLayoutCreateInfo layout_info = {
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
         .pNext = &flags_info,
         .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT,
-        .bindingCount = 3,
+        .bindingCount = 4,
         .pBindings = bindings,
     };
     if (device.create_set_layout(d, &layout_info, NULL, &device.bindless_set_layout) != VK_SUCCESS)
         return 0;
 
     VkDescriptorPoolSize sizes[3] = {
-        { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, BINDLESS_MAX },
+        { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, BINDLESS_MAX * 2 },
         { VK_DESCRIPTOR_TYPE_SAMPLER, 8 },
         { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, BINDLESS_MAX },
     };
@@ -460,6 +472,8 @@ static void bindless_shutdown(VkDevice d)
                 device.destroy_image_view(d, images_table[i].sampled_view, NULL);
             if (images_table[i].storage_view)
                 device.destroy_image_view(d, images_table[i].storage_view, NULL);
+            if (images_table[i].array_view)
+                device.destroy_image_view(d, images_table[i].array_view, NULL);
         }
     }
     for (int i = 0; i < BINDLESS_SAMPLERS; i++)
@@ -474,8 +488,10 @@ static void bindless_shutdown(VkDevice d)
     memset(images_table, 0, sizeof(images_table));
     memset(sampled_used, 0, sizeof(sampled_used));
     memset(storage_used, 0, sizeof(storage_used));
+    memset(array_used, 0, sizeof(array_used));
     sampled_cursor = 1;
     storage_cursor = 1;
+    array_cursor = 1;
 }
 
 static VKAPI_ATTR VkResult VKAPI_CALL CreatePipelineLayout(VkDevice d, const VkPipelineLayoutCreateInfo *info,
@@ -509,6 +525,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreateImage(VkDevice d, const VkImageCreat
             e->format = info->format;
             e->usage = info->usage;
             e->mip_levels = info->mipLevels ? info->mipLevels : 1;
+            e->array_layers = info->arrayLayers ? info->arrayLayers : 1;
         }
         pthread_mutex_unlock(&lock);
     }
@@ -517,7 +534,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreateImage(VkDevice d, const VkImageCreat
 
 static VKAPI_ATTR void VKAPI_CALL DestroyImage(VkDevice d, VkImage image, const VkAllocationCallbacks *allocator)
 {
-    VkImageView sampled_view = VK_NULL_HANDLE, storage_view = VK_NULL_HANDLE;
+    VkImageView sampled_view = VK_NULL_HANDLE, storage_view = VK_NULL_HANDLE, array_view = VK_NULL_HANDLE;
     pthread_mutex_lock(&lock);
     ImageEntry *e = image ? find_image((uint64_t)image, 0) : NULL;
     if (e)
@@ -526,8 +543,11 @@ static VKAPI_ATTR void VKAPI_CALL DestroyImage(VkDevice d, VkImage image, const 
             sampled_used[e->sampled_slot] = 0;
         if (e->storage_slot)
             storage_used[e->storage_slot] = 0;
+        if (e->array_slot)
+            array_used[e->array_slot] = 0;
         sampled_view = e->sampled_view;
         storage_view = e->storage_view;
+        array_view = e->array_view;
         memset(e, 0, sizeof(*e));
         e->image = GONE;
     }
@@ -536,6 +556,8 @@ static VKAPI_ATTR void VKAPI_CALL DestroyImage(VkDevice d, VkImage image, const 
         device.destroy_image_view(d, sampled_view, NULL);
     if (storage_view)
         device.destroy_image_view(d, storage_view, NULL);
+    if (array_view)
+        device.destroy_image_view(d, array_view, NULL);
     device.destroy_image(d, image, allocator);
 }
 
@@ -1954,10 +1976,13 @@ static ImageEntry *find_sdl_image_locked(void *sdl)
     return active->image ? find_image((uint64_t)active->image, 0) : NULL;
 }
 
-static uint32_t register_bindless(void *sdl, int storage)
+// kind: 0 = sampled 2D (binding 0), 1 = storage 2D (binding 2), 2 = sampled 2D array (binding 3).
+static uint32_t register_bindless(void *sdl, int kind)
 {
     if (!sdl || !device.bindless)
         return 0;
+    int storage = kind == 1;
+    int array = kind == 2;
     pthread_mutex_lock(&lock);
     ImageEntry *e = find_sdl_image_locked(sdl);
     if (!e)
@@ -1965,7 +1990,7 @@ static uint32_t register_bindless(void *sdl, int storage)
         pthread_mutex_unlock(&lock);
         return 0;
     }
-    uint32_t existing = storage ? e->storage_slot : e->sampled_slot;
+    uint32_t existing = storage ? e->storage_slot : (array ? e->array_slot : e->sampled_slot);
     if (existing)
     {
         pthread_mutex_unlock(&lock);
@@ -1977,7 +2002,9 @@ static uint32_t register_bindless(void *sdl, int storage)
         pthread_mutex_unlock(&lock);
         return 0;
     }
-    uint32_t slot = alloc_bindless_slot(storage ? storage_used : sampled_used, storage ? &storage_cursor : &sampled_cursor);
+    uint8_t *used = storage ? storage_used : (array ? array_used : sampled_used);
+    uint32_t *cursor = storage ? &storage_cursor : (array ? &array_cursor : &sampled_cursor);
+    uint32_t slot = alloc_bindless_slot(used, cursor);
     if (!slot)
     {
         pthread_mutex_unlock(&lock);
@@ -1986,20 +2013,20 @@ static uint32_t register_bindless(void *sdl, int storage)
     VkImageViewCreateInfo view_info = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
         .image = (VkImage)e->image,
-        .viewType = VK_IMAGE_VIEW_TYPE_2D,
+        .viewType = array ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D,
         .format = e->format,
         .subresourceRange = {
             .aspectMask = storage ? VK_IMAGE_ASPECT_COLOR_BIT : aspect_for(e->format),
             .baseMipLevel = 0,
             .levelCount = storage ? 1 : e->mip_levels,
             .baseArrayLayer = 0,
-            .layerCount = 1,
+            .layerCount = array ? (e->array_layers ? e->array_layers : 1) : 1,
         },
     };
     VkImageView view = VK_NULL_HANDLE;
     if (device.create_image_view(device.device, &view_info, NULL, &view) != VK_SUCCESS)
     {
-        (storage ? storage_used : sampled_used)[slot] = 0;
+        used[slot] = 0;
         pthread_mutex_unlock(&lock);
         return 0;
     }
@@ -2010,7 +2037,7 @@ static uint32_t register_bindless(void *sdl, int storage)
     VkWriteDescriptorSet write = {
         .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
         .dstSet = device.bindless_set,
-        .dstBinding = storage ? 2 : 0,
+        .dstBinding = storage ? 2 : (array ? 3 : 0),
         .dstArrayElement = slot,
         .descriptorCount = 1,
         .descriptorType = storage ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
@@ -2021,6 +2048,11 @@ static uint32_t register_bindless(void *sdl, int storage)
     {
         e->storage_view = view;
         e->storage_slot = slot;
+    }
+    else if (array)
+    {
+        e->array_view = view;
+        e->array_slot = slot;
     }
     else
     {
@@ -2037,6 +2069,9 @@ EXPORT uint32_t xdv_bindless_sampled(void *sdl) { return register_bindless(sdl, 
 /// Registers an SDL_GPUTexture in the global bindless storage-image table (set 4, binding 2). Returns 1..4095, or 0.
 EXPORT uint32_t xdv_bindless_storage(void *sdl) { return register_bindless(sdl, 1); }
 
+/// Registers a layered SDL_GPUTexture in the global bindless sampled 2D-array table (set 4, binding 3). Returns 1..4095, or 0.
+EXPORT uint32_t xdv_bindless_sampled_array(void *sdl) { return register_bindless(sdl, 2); }
+
 /// Transitions an SDL_GPUTexture to SHADER_READ_ONLY_OPTIMAL (storage=0) or GENERAL (storage=1) if not already there.
 static void bindless_ready(VkCommandBuffer b, const char *args)
 {
@@ -2051,6 +2086,7 @@ static void bindless_ready(VkCommandBuffer b, const char *args)
     VkImageLayout old_layout = VK_IMAGE_LAYOUT_UNDEFINED;
     VkImageAspectFlags aspect = VK_IMAGE_ASPECT_COLOR_BIT;
     uint32_t mips = 1;
+    uint32_t layers = 1;
     pthread_mutex_lock(&lock);
     ImageEntry *e = find_sdl_image_locked((void *)(uintptr_t)ptr);
     if (e && e->layout != target)
@@ -2059,6 +2095,7 @@ static void bindless_ready(VkCommandBuffer b, const char *args)
         old_layout = e->layout;
         aspect = storage ? VK_IMAGE_ASPECT_COLOR_BIT : aspect_for(e->format);
         mips = e->mip_levels;
+        layers = e->array_layers ? e->array_layers : 1;
         e->layout = target;
     }
     pthread_mutex_unlock(&lock);
@@ -2078,7 +2115,7 @@ static void bindless_ready(VkCommandBuffer b, const char *args)
             .baseMipLevel = 0,
             .levelCount = mips,
             .baseArrayLayer = 0,
-            .layerCount = 1,
+            .layerCount = layers,
         },
     };
     device.cmd_barrier(b, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, NULL, 0, NULL, 1, &imb);

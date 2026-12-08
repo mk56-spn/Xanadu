@@ -89,10 +89,12 @@ internal static class SpineDrawCodegen
         return sb.ToString();
     }
 
-    public static string Doll3(SpineFragmentSystem sys, string entry, SpineSlots slots, SpineNames names)
+    public static string Doll3(SpineFragmentSystem sys, string entry, SpineSlots slots, SpineNames names, SpineInstrumentation? inst = null)
     {
         int targetCount = Math.Max(1, sys.Merges.Count);
         string pixel = sys.Domain.Pixel;
+        bool cost = inst is { Kind: SpineMapKind.Cost } && inst.AppliesTo(sys.Name);
+        bool value = inst is { Kind: SpineMapKind.Value, ValueExpr: { Length: > 0 } } && inst.AppliesTo(sys.Name);
         var sb = new StringBuilder();
         sb.AppendLine($"struct _FragOut_{sys.Name} {{");
         for (int i = 0; i < targetCount; i++)
@@ -106,6 +108,8 @@ internal static class SpineDrawCodegen
         sb.AppendLine("[shader(\"fragment\")]");
         sb.AppendLine($"_FragOut_{sys.Name} {entry}(_FragIn_{sys.Name} _in)");
         sb.AppendLine("{");
+        if (cost)
+            sb.AppendLine("    uint _spineCostBegan = _spineCycleCount();");
         sb.AppendLine($"    _FragOut_{sys.Name} _out = (_FragOut_{sys.Name})0;");
         sb.AppendLine($"    Entity {sys.Domain.Entity} = {{ _in.entityId, 1u }};");
         sb.AppendLine($"    SpineFragmentInput {pixel};");
@@ -119,6 +123,14 @@ internal static class SpineDrawCodegen
                 sb.AppendLine($"    {col.Type} {col.Name} = _spineRead_{col.Type}({sys.Domain.Entity});");
 
         sb.AppendLine(SpineBodyLowerer.Lower(sys.BodyText, slots.Components, slots.Tags, isFragment: true, names: names));
+        if (cost)
+            sb.AppendLine("    _out.target0 = _spineCostPaint(_spineCostBegan, _out.target0);");
+        else if (value)
+        {
+            sb.AppendLine("    float4 _spineValHeld; uint _spineValWidth; bool _spineValHere;");
+            sb.AppendLine($"    _spineValSet({inst!.ValueExpr}, _spineValHeld, _spineValWidth, _spineValHere);");
+            sb.AppendLine("    _out.target0 = _spineValPaint(_spineValHeld, _spineValWidth, _spineValHere, _out.target0);");
+        }
         sb.AppendLine("    return _out;");
         sb.AppendLine("}");
         return sb.ToString();

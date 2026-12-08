@@ -34,10 +34,10 @@ internal static class SpineSlangCodegen
     public static string ArgsEntry(string system) => $"_spine_args_{system}";
     public static string CornerEntry(string system) => $"_spine_d2c_{system}";
 
-    public static EmittedModule EmitAll(SpineIr ir)
+    public static EmittedModule EmitAll(SpineIr ir, SpineInstrumentation? instrumentation = null)
     {
         SpineSlots slots = AssignSlots(ir);
-        string header = SpineAbi.BuildHeader(ir, slots) + SpineRuntimeCodegen.Shared();
+        string header = SpineAbi.BuildHeader(ir, slots) + SpineRuntimeCodegen.Shared() + SpineInstrumentation.Header(instrumentation);
         var names = new SpineNames(slots);
 
         List<EmittedEntry> compute =
@@ -72,7 +72,7 @@ internal static class SpineSlangCodegen
         {
             SpineFragmentSystem sys = ir.FragmentSystems[i];
             string entry = $"_spine_d3_{sys.Name}";
-            fragment.Add(new EmittedEntry(entry, "fragment", SpineDrawCodegen.Doll3(sys, entry, slots, names), sys.Name, i));
+            fragment.Add(new EmittedEntry(entry, "fragment", SpineDrawCodegen.Doll3(sys, entry, slots, names, instrumentation), sys.Name, i));
         }
 
         List<EmittedEntry> vertex = [new(QuadEntry, "vertex", SpineRuntimeCodegen.QuadVertex(slots.Components.Any(c => c.Name == DrawBounds.Box)), QuadEntry, -1)];

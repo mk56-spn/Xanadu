@@ -83,7 +83,7 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
 
         _pools.ResetFrameArena(cmd);
         _pools.FlipHistorySlots();
-        _pools.Stage(cmd, _bridge.TakeStagedInboxes(), _bridge.TakeStagedScalars(), _bridge.TakeStagedTextures());
+        _pools.Stage(_bridge, _bridge.TakeStagedInboxes(), _bridge.TakeStagedScalars(), _bridge.TakeStagedTextures());
         _pools.StageSurfaceTables();
         _pools.Flush(cmd);
         DeviceLayer.Barrier(cmd);
