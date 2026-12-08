@@ -22,12 +22,12 @@
 //     light += flare.rainbowRing(p, 130, 14) * 0.25;
 //     light += flare.ghosts(i.canvas.centred, origin, 6) * 0.45;
 module flare;
-import xanadu.stage;
+import xanadu.pixel;
 import xanadu.math;
 import xanadu.colour;
 import xanadu.colours;
 import xanadu.noise;
-import xanadu.filter;
+import xanadu.tonemap;
 
 public namespace flare
 {

@@ -4,7 +4,7 @@
 // the shapes (Circle, Box, …; prims; Outline, Polyline, Arrow, Digits; lines; what every shape can do; shape; Grid, Stripes, Checker, …; pattern), the
 // gradients (Linear, Radial, Conical, Diamond, Spiral, …; gradient), Bezier (curve), colour and its paint
 // (colour, paint), clock, Clip and Keys (anim), the noises (Perlin, Simplex, ValueNoise, Worley; noise),
-// pictures and their filters (filter), a line of text: Text and Label (text),
+// pictures (pictures) and their filters (filter), a line of text: Text and Label (text),
 // ease., eases., blend., gradient., pattern., sprite., noise., filter., pictures., tonemap., shaping., complex.,
 // steps. (Step), looks. and beats. (with the Lightning and Sunburst shapes), what all 3D shares:
 // Placement3, Camera, SurfacePoint and lights. (space), 3D surfaces (surfaces), deform's corner moves
@@ -40,6 +40,7 @@ __exported import xanadu.sprite;
 __exported import xanadu.anim;
 __exported import xanadu.noise;
 __exported import xanadu.filter;
+__exported import xanadu.pictures;
 __exported import xanadu.steps;
 __exported import xanadu.looks;
 __exported import xanadu.flare;

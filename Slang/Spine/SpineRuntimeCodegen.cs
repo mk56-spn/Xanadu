@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using XSlang;
 using XSlang.Compiler;
@@ -106,8 +107,8 @@ internal static class SpineRuntimeCodegen
     }
 
     /// <summary>
-    /// Walks live entities aiming at this pass's target and, for every fragment whose component the entity (or its
-    /// material, or its theme) has, appends a DGC draw to the opaque or ordered stream (or counts it into a meshlet
+    /// Walks live entities aiming at this pass's target and, for every fragment whose component (or, reading none, whose
+    /// tag) the entity (or its material, or its theme) has, appends a DGC draw to the opaque or ordered stream (or counts it into a meshlet
     /// system's launch). Pass Epoch 0 skips backdrop readers; later epochs draw only them.
     /// </summary>
     public static string Prep(SpineIr ir, SpineSlots slots)
@@ -119,7 +120,10 @@ internal static class SpineRuntimeCodegen
         {
             SpineFragmentSystem f = ir.FragmentSystems[i];
             string? component = f.Domain.Columns.Count > 0 ? f.Domain.Columns[0].Type : null;
-            int kind = component is null ? -1 : IndexOf(slots, component);
+            // Keyed by its first component, or by its first tag when it reads none (`each fragment px of entity e (with T)`).
+            int kind = component is not null ? IndexOf(slots, component)
+                : f.Domain.With.Count > 0 && slots.Tags.FirstOrDefault(t => t.Name == f.Domain.With[0]) is { } tag ? tag.Kind
+                : -1;
             int meshIdx = -1;
             for (int g = 0; g < ir.GeometrySystems.Count && g < SpinePlan.MaxShaders; g++)
                 if (ir.GeometrySystems[g].Meshlet.Columns is { Count: > 0 } cols && cols[0].Type == component)

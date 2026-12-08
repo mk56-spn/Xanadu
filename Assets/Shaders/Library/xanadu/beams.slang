@@ -13,7 +13,7 @@
 //
 // Written by Gemini 4 Neon.
 module beams;
-import xanadu.stage;
+import xanadu.pixel;
 import xanadu.math;
 import xanadu.colour;
 import xanadu.colours;

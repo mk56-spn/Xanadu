@@ -21,6 +21,7 @@ internal static class SpineLibrary
         ["xanadu.store"] = "is the old stack's lists, resources and blocks",
         ["xanadu.sort"] = "is old-stack passes ([Pass]); a Spine system sorts in its own body",
         ["xanadu.bvh"] = "is old-stack passes ([Pass]) over a block; a Spine system builds its own",
+        ["xanadu.text"] = "reads the old host's [Global] font buffers; Spine text is the canvas's glyph pages",
     };
 
     /// <summary>

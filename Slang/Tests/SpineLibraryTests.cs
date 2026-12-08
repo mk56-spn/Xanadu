@@ -16,7 +16,7 @@ public sealed class SpineLibraryTests
     [SetUp]
     public void UseTheLibrary() => SpineBackend.LibraryPath = ShippedLibrary.Path;
 
-    private static readonly string[] OldParadigm = ["xanadu.stage", "xanadu.store", "xanadu.sort", "xanadu.bvh"];
+    private static readonly string[] OldParadigm = ["xanadu.stage", "xanadu.store", "xanadu.sort", "xanadu.bvh", "xanadu.text"];
 
     /// <summary>Every <c>xanadu.*</c> module, by its dotted name.</summary>
     private static IEnumerable<string> Modules() =>

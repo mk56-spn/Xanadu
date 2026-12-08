@@ -7,6 +7,9 @@ namespace Xanadu.Slang.Tests;
 [TestFixture]
 public sealed class SpineBackendTests
 {
+    [SetUp]
+    public void UseTheLibrary() => SpineBackend.LibraryPath = ShippedLibrary.Path;
+
     [Test]
     public void Compiles3DollSpineProgramToSpirvAndOrdersSteps()
     {
@@ -138,17 +141,26 @@ public sealed class SpineBackendTests
         string[] files = System.IO.Directory.GetFiles(spineDir, "*.xs", System.IO.SearchOption.AllDirectories);
         Assert.That(files.Length, Is.GreaterThanOrEqualTo(10));
 
+        var failed = new System.Collections.Generic.List<string>();
         foreach (string path in files)
         {
             string rel = System.IO.Path.GetRelativePath(spineDir, path);
-            SpinePlan plan = SpineModules.CompileWithImports([(rel, System.IO.File.ReadAllText(path))], spineDir);
-            foreach (Doll1Step step in plan.Doll1Steps)
-                Assert.That(step.Shader.Spirv.Length, Is.GreaterThan(20), $"{rel}:{step.Name}");
-            foreach (GeometryShaderEntry geom in plan.Shaders.Geometry)
-                Assert.That(geom.Shader.Spirv.Length, Is.GreaterThan(20), $"{rel}:{geom.Name}");
-            foreach (FragmentShaderEntry frag in plan.Shaders.Fragments)
-                Assert.That(frag.Shader.Spirv.Length, Is.GreaterThan(20), $"{rel}:{frag.Name}");
+            try
+            {
+                SpinePlan plan = SpineModules.CompileWithImports([(rel, System.IO.File.ReadAllText(path))], spineDir);
+                foreach (Doll1Step step in plan.Doll1Steps)
+                    Assert.That(step.Shader.Spirv.Length, Is.GreaterThan(20), $"{rel}:{step.Name}");
+                foreach (GeometryShaderEntry geom in plan.Shaders.Geometry)
+                    Assert.That(geom.Shader.Spirv.Length, Is.GreaterThan(20), $"{rel}:{geom.Name}");
+                foreach (FragmentShaderEntry frag in plan.Shaders.Fragments)
+                    Assert.That(frag.Shader.Spirv.Length, Is.GreaterThan(20), $"{rel}:{frag.Name}");
+            }
+            catch (Exception e) when (e is not AssertionException)
+            {
+                failed.Add($"{rel}: {e.Message}");
+            }
         }
+        Assert.That(failed, Is.Empty, string.Join("\n\n", failed));
     }
 
     [Test]

@@ -1,8 +1,8 @@
 // xanadu.art: every pure module a look draws with, at once (`import xanadu.art;`).
 //
 // What `import xanadu;` is to an old stack, for a Spine module (Docs/xslang/spine.md §8): the pixel and the clock
-// (pixel), the shapes, lines, patterns, gradients, noises and curves, colour and its paint, eases and clips, the
-// 3D vocabulary (space, surfaces, march) and text, and nothing that binds a resource or keeps a list.
+// (pixel), the shapes, lines, patterns, gradients, noises and curves, colour and its paint, eases and clips, and the
+// 3D vocabulary (space, surfaces, march): nothing that binds a resource or keeps a list.
 module art;
 
 __exported import xanadu.pixel;
@@ -12,7 +12,6 @@ __exported import xanadu.colours;
 __exported import xanadu.shape;
 __exported import xanadu.prims;
 __exported import xanadu.lines;
-__exported import xanadu.text;
 __exported import xanadu.ease;
 __exported import xanadu.blend;
 __exported import xanadu.pattern;
@@ -29,3 +28,7 @@ __exported import xanadu.space;
 __exported import xanadu.surfaces;
 __exported import xanadu.bends;
 __exported import xanadu.march;
+__exported import xanadu.tonemap;
+__exported import xanadu.filter;
+__exported import xanadu.flare;
+__exported import xanadu.beams;
