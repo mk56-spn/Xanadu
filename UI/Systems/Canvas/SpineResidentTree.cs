@@ -7,8 +7,8 @@ namespace Xanadu.Ui.Systems.Canvas;
 
 /// <summary>
 /// <see cref="IResidentTree"/> backed directly by <see cref="IGpuBridge"/> (Docs/xslang/spine.md §8.3):
-/// mirrors only changed UI entity rows through <see cref="SpineCanvasBridge.UiRows"/>, writes tree mount and level
-/// shape inboxes, and reads hits, laid boxes, and pointer coordinates back from <see cref="IGpuBridge.ReadOutbox{T}"/>.
+/// mirrors only changed UI entity rows through <see cref="SpineCanvasBridge.UiRows"/> and the tree mount (the GPU works
+/// out the tree's order from each row's parent and rank), and reads hits, laid boxes, and pointer coordinates back from <see cref="IGpuBridge.ReadOutbox{T}"/>.
 /// </summary>
 public sealed class SpineResidentTree(IGpuBridge bridge, uint treeIndex = 0u, uint firstEntityId = 0u) : IResidentTree
 {
@@ -242,7 +242,6 @@ public sealed class SpineResidentTree(IGpuBridge bridge, uint treeIndex = 0u, ui
             Presses = _presses,
         };
 
-        _bridge.SetScalar("uiRowCount", (uint)_slots.Count);
         _bridge.SetScalar("uiHitFrame", (uint)frameIndex);
     }
 

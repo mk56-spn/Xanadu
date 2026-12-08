@@ -118,8 +118,8 @@ public struct UiTreeMount {
 };
 
 public struct UiLevelParent {
-    uint4 range;     // entity id, tree first row, orderStart, childCount (0 for top row)
-    float4 container;// padding, spacing, skew, packed (flags | main<<8 | cross<<10)
+    uint4 range;     // entity id, unused, orderStart, childCount (0 for a root that has none)
+    float4 container;// unused: layout reads the parent's UiContainer
 };
 
 // ── GPU ECS Components & Tags ────────────────────────────────────────────────
@@ -233,16 +233,8 @@ public tag UiHidden;
 // ── CPU <-> GPU Bridge Channels ──────────────────────────────────────────────
 inbox UiRowUpdate uiRows;
 inbox UiTreeMount uiTrees;
-inbox UiLevelParent uiLevelParents;
-inbox uint uiLevelStarts;
-inbox uint uiChildOrder;
 inbox float4 uiPointer;
 
-[Default(0)] uniform uint uiRowCount;
-[Default(0)] uniform uint uiParentCount;
-[Default(0)] uniform uint uiLevels;
-[Default(0)] uniform uint uiFitMask;
-[Default(0)] uniform uint uiHasGrids;
 [Default(0)] uniform uint uiHitFrame;
 
 outbox uint4 hits[64];
@@ -534,26 +526,144 @@ system ui2d_prep
     laid.asked = asked;
 }
 
+// 2b. The tree's order, worked out on the GPU from each node's parent and rank, so a tree spawned on the GPU lays out
+//     like one mirrored from the CPU, which sends only the nodes: parents by depth (levelStarts[d]..[d + 1]), the
+//     roots after them (levelStarts[levels]..[levels + 1]), each parent's children in rank order (childOrder).
+system ui2d_order
+    after ui2d_prep
+    groups 1 of 1024
+{
+    list uint depthOf[65536];          // a node's depth + 1; 0 for an entity that is no node
+    list uint childCount[65536];
+    list uint childStart[65536];
+    list uint childFill[65536];
+    list uint childOrder[65536];
+    list UiLevelParent levelParents[65536];
+    list uint levelStarts[40];
+    list uint stats[4];                // rows (highest node + 1), parents, levels, grids
+    groupshared uint perLevel[33];     // parents at each depth; the roots at 32
+    groupshared uint cursor[33];
+    groupshared uint gRows;
+    groupshared uint gLevels;
+    groupshared uint gGrids;
+    groupshared uint gChildren;
+
+    uint t = _gid.x;
+    uint end = min(_spineLiveEnd(), SPINE_ENTITIES);
+    if (t < 33u) { perLevel[t] = 0u; cursor[t] = 0u; }
+    if (t == 0u) { gRows = 0u; gLevels = 0u; gGrids = 0u; gChildren = 0u; }
+    AllMemoryBarrierWithGroupSync();
+
+    uint prev;
+    for (uint id = t; id < end; id += 1024u) {
+        childCount[id] = 0u;
+        childFill[id] = 0u;
+        Entity e = { id, 1u };
+        if (!_spineHasBit(e, _spineCompBit_UiNode)) { depthOf[id] = 0u; continue; }
+        uint d = 0u;
+        uint p = _spineComp_UiNode()[id].parentId;
+        while (p < SPINE_ENTITIES && d < 31u) { d++; p = _spineComp_UiNode()[p].parentId; }
+        depthOf[id] = d + 1u;
+        InterlockedMax(gRows, id + 1u, prev);
+        if (_spineHasBit(e, _spineCompBit_UiContainer) && (_spineComp_UiContainer()[id].flags & UiGrids) != 0u)
+            InterlockedOr(gGrids, 1u, prev);
+    }
+    AllMemoryBarrierWithGroupSync();
+
+    for (uint id = t; id < end; id += 1024u) {
+        if (depthOf[id] > 1u) InterlockedAdd(childCount[_spineComp_UiNode()[id].parentId], 1u, prev);
+    }
+    AllMemoryBarrierWithGroupSync();
+
+    for (uint id = t; id < end; id += 1024u) {
+        uint d = depthOf[id];
+        if (d == 0u) continue;
+        uint n = childCount[id];
+        if (n > 0u) {
+            InterlockedAdd(perLevel[d - 1u], 1u, prev);
+            InterlockedMax(gLevels, d, prev);
+            uint s;
+            InterlockedAdd(gChildren, n, s);
+            childStart[id] = s;
+        }
+        if (d == 1u) InterlockedAdd(perLevel[32u], 1u, prev);
+    }
+    AllMemoryBarrierWithGroupSync();
+
+    if (t == 0u) {
+        uint run = 0u;
+        for (uint l = 0u; l < gLevels; l++) { levelStarts[l] = run; cursor[l] = run; run += perLevel[l]; }
+        levelStarts[gLevels] = run;
+        cursor[32u] = run;
+        levelStarts[gLevels + 1u] = run + perLevel[32u];
+        stats[0] = gRows;
+        stats[1] = run;
+        stats[2] = gLevels;
+        stats[3] = gGrids;
+    }
+    AllMemoryBarrierWithGroupSync();
+
+    for (uint id = t; id < end; id += 1024u) {
+        uint d = depthOf[id];
+        if (d == 0u) continue;
+        uint n = childCount[id];
+        UiLevelParent lp;
+        lp.range = uint4(id, 0u, n > 0u ? childStart[id] : 0u, n);
+        lp.container = float4(0.0, 0.0, 0.0, 0.0);
+        uint slot;
+        if (n > 0u) { InterlockedAdd(cursor[d - 1u], 1u, slot); levelParents[slot] = lp; }
+        if (d == 1u) { InterlockedAdd(cursor[32u], 1u, slot); levelParents[slot] = lp; }
+        if (d > 1u) {
+            uint p = _spineComp_UiNode()[id].parentId;
+            uint k;
+            InterlockedAdd(childFill[p], 1u, k);
+            childOrder[childStart[p] + k] = id;
+        }
+    }
+    AllMemoryBarrierWithGroupSync();
+
+    // Rank order inside each run: insertion sort, runs are short. Ties go by id, so the order holds frame to frame.
+    for (uint id = t; id < end; id += 1024u) {
+        uint n = childCount[id];
+        if (depthOf[id] == 0u || n < 2u) continue;
+        uint s = childStart[id];
+        for (uint i = 1u; i < n; i++) {
+            uint c = childOrder[s + i];
+            uint rank = _spineComp_UiNode()[c].rank;
+            uint j = i;
+            while (j > 0u) {
+                uint o = childOrder[s + j - 1u];
+                uint orank = _spineComp_UiNode()[o].rank;
+                if (orank < rank || (orank == rank && o < c)) break;
+                childOrder[s + j] = o;
+                j--;
+            }
+            childOrder[s + j] = c;
+        }
+    }
+}
+
 // 3a. Fast single-workgroup path (<= 512 rows, <= 255 parents, < 31 levels, no grids)
 system ui2d_layout_fast
-    after ui2d_prep
-    when uiRowCount > 0u && uiRowCount <= 512u && uiParentCount <= 255u && uiLevels < 31u && uiHasGrids == 0u
+    after ui2d_order
+    when ui2d_order.stats[0] > 0u && ui2d_order.stats[0] <= 512u && ui2d_order.stats[1] <= 255u && ui2d_order.stats[2] < 31u && ui2d_order.stats[3] == 0u
     groups 1 of 512
 {
     uint t = _gid.x;
+    uint levels = ui2d_order.stats[2];
+    uint rows = ui2d_order.stats[0];
     if (t < UiMostTrees)
         hits[t] = uint4(0u, UiNoParent, 0u, uiHitFrame);
     GroupMemoryBarrierWithGroupSync();
 
     // Bottom-up fit across levels
-    for (uint up = 0u; up < uiLevels; up++) {
-        uint lvl = uiLevels - 1u - up;
-        uint lo = uiLevelStarts[lvl];
-        uint hi = uiLevelStarts[lvl + 1u];
+    for (uint up = 0u; up < levels; up++) {
+        uint lvl = levels - 1u - up;
+        uint lo = ui2d_order.levelStarts[lvl];
+        uint hi = ui2d_order.levelStarts[lvl + 1u];
         for (uint at = lo + t; at < hi; at += 512u) {
-            UiLevelParent lp = uiLevelParents[at];
+            UiLevelParent lp = ui2d_order.levelParents[at];
             uint row = lp.range.x;
-            uint first = lp.range.y;
             uint orderStart = lp.range.z;
             uint count = lp.range.w;
             UiNode pn = _spineComp_UiNode()[row];
@@ -562,7 +672,7 @@ system ui2d_layout_fast
             float along = 0.0, across = 0.0;
             uint shown = 0u;
             for (uint k = 0u; k < count; k++) {
-                uint child = first + uiChildOrder[orderStart + k];
+                uint child = ui2d_order.childOrder[orderStart + k];
                 UiNode cn = _spineComp_UiNode()[child];
                 if ((cn.flags & (UiFlagHidden | UiFlagIgnores)) != 0u) continue;
                 float2 sz = _spineComp_UiLaid()[child].asked;
@@ -582,10 +692,10 @@ system ui2d_layout_fast
     }
 
     // Place top rows
-    uint topLo = uiLevelStarts[uiLevels];
-    uint topHi = uiLevelStarts[uiLevels + 1u];
+    uint topLo = ui2d_order.levelStarts[levels];
+    uint topHi = ui2d_order.levelStarts[levels + 1u];
     for (uint at = topLo + t; at < topHi; at += 512u) {
-        uint row = uiLevelParents[at].range.x;
+        uint row = ui2d_order.levelParents[at].range.x;
         UiNode n = _spineComp_UiNode()[row];
         UiLaid l = _spineComp_UiLaid()[row];
         float4 box = (n.flags & UiFlagFits) != 0u ? uiCentred(l.asked) : n.box;
@@ -595,13 +705,12 @@ system ui2d_layout_fast
     GroupMemoryBarrierWithGroupSync();
 
     // Top-down arrange
-    for (uint lvl = 0u; lvl < uiLevels; lvl++) {
-        uint lo = uiLevelStarts[lvl];
-        uint hi = uiLevelStarts[lvl + 1u];
+    for (uint lvl = 0u; lvl < levels; lvl++) {
+        uint lo = ui2d_order.levelStarts[lvl];
+        uint hi = ui2d_order.levelStarts[lvl + 1u];
         for (uint at = lo + t; at < hi; at += 512u) {
-            UiLevelParent lp = uiLevelParents[at];
+            UiLevelParent lp = ui2d_order.levelParents[at];
             uint row = lp.range.x;
-            uint first = lp.range.y;
             uint orderStart = lp.range.z;
             uint count = lp.range.w;
             UiNode pn = _spineComp_UiNode()[row];
@@ -612,7 +721,7 @@ system ui2d_layout_fast
 
             if ((pn.flags & UiFlagIsContainer) == 0u) {
                 for (uint k = 0u; k < count; k++) {
-                    uint child = first + uiChildOrder[orderStart + k];
+                    uint child = ui2d_order.childOrder[orderStart + k];
                     uiPlaceOwn(above, parentBox, scroll, hasScroll, k, child, _spineComp_UiNode()[child]);
                 }
                 continue;
@@ -623,7 +732,7 @@ system ui2d_layout_fast
             float baseTotal = 0.0, totalGrow = 0.0;
             uint shown = 0u;
             for (uint k = 0u; k < count; k++) {
-                uint child = first + uiChildOrder[orderStart + k];
+                uint child = ui2d_order.childOrder[orderStart + k];
                 UiNode cn = _spineComp_UiNode()[child];
                 if ((cn.flags & (UiFlagHidden | UiFlagIgnores)) != 0u) continue;
                 float2 sz = _spineComp_UiLaid()[child].asked;
@@ -639,7 +748,7 @@ system ui2d_layout_fast
             float cursor = uiStackStart(c, parentBox, totalPlaced);
             uint visIdx = 0u;
             for (uint k = 0u; k < count; k++) {
-                uint child = first + uiChildOrder[orderStart + k];
+                uint child = ui2d_order.childOrder[orderStart + k];
                 UiNode cn = _spineComp_UiNode()[child];
                 if ((cn.flags & UiFlagHidden) != 0u) {
                     uiPlaceOwn(above, parentBox, scroll, hasScroll, k, child, cn);
@@ -674,7 +783,7 @@ system ui2d_layout_fast
     }
 
     // Write outboxes & hit-test in the same workgroup
-    if (t < uiRowCount && t < UiMaxOutRows) {
+    if (t < rows && t < UiMaxOutRows) {
         UiNode n = _spineComp_UiNode()[t];
         UiLaid l = _spineComp_UiLaid()[t];
         UiWorld w = uiUnpackWorld(_spineComp_UiLaidWorld()[t]);
@@ -707,20 +816,19 @@ system ui2d_layout_fast
 
 // 3b. Level-spread path for big trees or grids (> 512 rows, > 255 parents, >= 31 levels, or hasGrids)
 system ui2d_fit_level
-    after ui2d_prep
-    repeat up < uiLevels
-    when uiRowCount > 0u && (uiRowCount > 512u || uiParentCount > 255u || uiLevels >= 31u || uiHasGrids != 0u)
+    after ui2d_order
+    repeat up < ui2d_order.stats[2]
+    when ui2d_order.stats[0] > 0u && (ui2d_order.stats[0] > 512u || ui2d_order.stats[1] > 255u || ui2d_order.stats[2] >= 31u || ui2d_order.stats[3] != 0u)
     each i < 4096
 {
-    uint lvl = uiLevels - 1u - up;
-    uint lo = uiLevelStarts[lvl];
-    uint hi = uiLevelStarts[lvl + 1u];
+    uint lvl = ui2d_order.stats[2] - 1u - up;
+    uint lo = ui2d_order.levelStarts[lvl];
+    uint hi = ui2d_order.levelStarts[lvl + 1u];
     uint at = lo + i;
     if (at >= hi) return;
 
-    UiLevelParent lp = uiLevelParents[at];
+    UiLevelParent lp = ui2d_order.levelParents[at];
     uint row = lp.range.x;
-    uint first = lp.range.y;
     uint orderStart = lp.range.z;
     uint count = lp.range.w;
     UiNode pn = _spineComp_UiNode()[row];
@@ -735,7 +843,7 @@ system ui2d_fit_level
         for (uint col = 0u; col < cols; col++) {
             float colW = 0.0;
             for (uint k = col; k < count; k += cols) {
-                uint child = first + uiChildOrder[orderStart + k];
+                uint child = ui2d_order.childOrder[orderStart + k];
                 UiNode cn = _spineComp_UiNode()[child];
                 if ((cn.flags & (UiFlagHidden | UiFlagIgnores)) != 0u) continue;
                 colW = max(colW, _spineComp_UiLaid()[child].asked.x);
@@ -746,7 +854,7 @@ system ui2d_fit_level
         for (uint r = 0u; r < rows; r++) {
             float rowH = 0.0;
             for (uint col = 0u; col < cols && r * cols + col < count; col++) {
-                uint child = first + uiChildOrder[orderStart + r * cols + col];
+                uint child = ui2d_order.childOrder[orderStart + r * cols + col];
                 UiNode cn = _spineComp_UiNode()[child];
                 if ((cn.flags & (UiFlagHidden | UiFlagIgnores)) != 0u) continue;
                 rowH = max(rowH, _spineComp_UiLaid()[child].asked.y);
@@ -759,7 +867,7 @@ system ui2d_fit_level
         float along = 0.0, across = 0.0;
         uint shown = 0u;
         for (uint k = 0u; k < count; k++) {
-            uint child = first + uiChildOrder[orderStart + k];
+            uint child = ui2d_order.childOrder[orderStart + k];
             UiNode cn = _spineComp_UiNode()[child];
             if ((cn.flags & (UiFlagHidden | UiFlagIgnores)) != 0u) continue;
             float2 sz = _spineComp_UiLaid()[child].asked;
@@ -781,16 +889,17 @@ system ui2d_fit_level
 
 system ui2d_place_tops
     after ui2d_fit_level
-    when uiRowCount > 0u && (uiRowCount > 512u || uiParentCount > 255u || uiLevels >= 31u || uiHasGrids != 0u)
+    when ui2d_order.stats[0] > 0u && (ui2d_order.stats[0] > 512u || ui2d_order.stats[1] > 255u || ui2d_order.stats[2] >= 31u || ui2d_order.stats[3] != 0u)
     each i < 4096
 {
     if (i < UiMostTrees)
         hits[i] = uint4(0u, UiNoParent, 0u, uiHitFrame);
-    uint lo = uiLevelStarts[uiLevels];
-    uint hi = uiLevelStarts[uiLevels + 1u];
+    uint levels = ui2d_order.stats[2];
+    uint lo = ui2d_order.levelStarts[levels];
+    uint hi = ui2d_order.levelStarts[levels + 1u];
     uint at = lo + i;
     if (at >= hi) return;
-    uint row = uiLevelParents[at].range.x;
+    uint row = ui2d_order.levelParents[at].range.x;
     UiNode n = _spineComp_UiNode()[row];
     UiLaid l = _spineComp_UiLaid()[row];
     float4 box = (n.flags & UiFlagFits) != 0u ? uiCentred(l.asked) : n.box;
@@ -800,18 +909,17 @@ system ui2d_place_tops
 
 system ui2d_arrange_level
     after ui2d_place_tops
-    repeat lvl < uiLevels
-    when uiRowCount > 0u && (uiRowCount > 512u || uiParentCount > 255u || uiLevels >= 31u || uiHasGrids != 0u)
+    repeat lvl < ui2d_order.stats[2]
+    when ui2d_order.stats[0] > 0u && (ui2d_order.stats[0] > 512u || ui2d_order.stats[1] > 255u || ui2d_order.stats[2] >= 31u || ui2d_order.stats[3] != 0u)
     each i < 4096
 {
-    uint lo = uiLevelStarts[lvl];
-    uint hi = uiLevelStarts[lvl + 1u];
+    uint lo = ui2d_order.levelStarts[lvl];
+    uint hi = ui2d_order.levelStarts[lvl + 1u];
     uint at = lo + i;
     if (at >= hi) return;
 
-    UiLevelParent lp = uiLevelParents[at];
+    UiLevelParent lp = ui2d_order.levelParents[at];
     uint row = lp.range.x;
-    uint first = lp.range.y;
     uint orderStart = lp.range.z;
     uint count = lp.range.w;
     UiNode pn = _spineComp_UiNode()[row];
@@ -822,7 +930,7 @@ system ui2d_arrange_level
 
     if ((pn.flags & UiFlagIsContainer) == 0u) {
         for (uint k = 0u; k < count; k++) {
-            uint child = first + uiChildOrder[orderStart + k];
+            uint child = ui2d_order.childOrder[orderStart + k];
             uiPlaceOwn(above, parentBox, scroll, hasScroll, k, child, _spineComp_UiNode()[child]);
         }
         return;
@@ -838,7 +946,7 @@ system ui2d_arrange_level
         for (uint r = 0u; r < rows; r++) {
             float rowH = 0.0;
             for (uint col = 0u; col < cols && r * cols + col < count; col++) {
-                uint ch = first + uiChildOrder[orderStart + r * cols + col];
+                uint ch = ui2d_order.childOrder[orderStart + r * cols + col];
                 UiNode cn = _spineComp_UiNode()[ch];
                 if ((cn.flags & (UiFlagHidden | UiFlagIgnores)) == 0u)
                     rowH = max(rowH, _spineComp_UiLaid()[ch].asked.y);
@@ -846,11 +954,11 @@ system ui2d_arrange_level
             float x = -uiBoxSize(parentBox).x * 0.5 + c.padding;
             for (uint col = 0u; col < cols && r * cols + col < count; col++) {
                 uint k = r * cols + col;
-                uint ch = first + uiChildOrder[orderStart + k];
+                uint ch = ui2d_order.childOrder[orderStart + k];
                 UiNode cn = _spineComp_UiNode()[ch];
                 float colW = 0.0;
                 for (uint m = col; m < count; m += cols) {
-                    uint mc = first + uiChildOrder[orderStart + m];
+                    uint mc = ui2d_order.childOrder[orderStart + m];
                     UiNode mn = _spineComp_UiNode()[mc];
                     if ((mn.flags & (UiFlagHidden | UiFlagIgnores)) == 0u)
                         colW = max(colW, _spineComp_UiLaid()[mc].asked.x);
@@ -873,7 +981,7 @@ system ui2d_arrange_level
     float baseTotal = 0.0, totalGrow = 0.0;
     uint shown = 0u;
     for (uint k = 0u; k < count; k++) {
-        uint child = first + uiChildOrder[orderStart + k];
+        uint child = ui2d_order.childOrder[orderStart + k];
         UiNode cn = _spineComp_UiNode()[child];
         if ((cn.flags & (UiFlagHidden | UiFlagIgnores)) != 0u) continue;
         float2 sz = _spineComp_UiLaid()[child].asked;
@@ -889,7 +997,7 @@ system ui2d_arrange_level
     float cursor = uiStackStart(c, parentBox, totalPlaced);
     uint visIdx = 0u;
     for (uint k = 0u; k < count; k++) {
-        uint child = first + uiChildOrder[orderStart + k];
+        uint child = ui2d_order.childOrder[orderStart + k];
         UiNode cn = _spineComp_UiNode()[child];
         if ((cn.flags & (UiFlagHidden | UiFlagIgnores)) != 0u) {
             uiPlaceOwn(above, parentBox, scroll, hasScroll, k, child, cn);
@@ -919,7 +1027,7 @@ system ui2d_arrange_level
 
 system ui2d_hit_large
     after ui2d_arrange_level
-    when uiRowCount > 0u && (uiRowCount > 512u || uiParentCount > 255u || uiLevels >= 31u || uiHasGrids != 0u)
+    when ui2d_order.stats[0] > 0u && (ui2d_order.stats[0] > 512u || ui2d_order.stats[1] > 255u || ui2d_order.stats[2] >= 31u || ui2d_order.stats[3] != 0u)
     each entity e (in UiNode n, in UiLaid l, in UiLaidWorld lw)
 {
     if (e.id >= UiMaxOutRows) return;

@@ -31,9 +31,6 @@ public static class SpineCanvasBridge
 
     public static readonly InboxId<SpineUiRowUpdate> UiRows = new("uiRows");
     public static readonly InboxId<SpineUiTreeMount> UiTrees = new("uiTrees");
-    public static readonly InboxId<SpineUiLevelParent> UiLevelParents = new("uiLevelParents");
-    public static readonly InboxId<uint> UiLevelStarts = new("uiLevelStarts");
-    public static readonly InboxId<uint> UiChildOrder = new("uiChildOrder");
 
     public static readonly InboxId<SpineCanvasDrawn> CanvasPoolIn = new("canvasPoolIn");
     public static readonly InboxId<SpineCanvasPlacing> CanvasCpuInstances = new("canvasCpuInstances");
@@ -80,13 +77,6 @@ public struct SpineUiTreeMount
     public uint FirstRow, FirstEntry, Entries, FirstInstance;
     public uint FirstPiece, FirstRunSlot, DrawnThisFrame, Rows;
     public uint Presses, Pad0, Pad1, Pad2;
-}
-
-[StructLayout(LayoutKind.Sequential)]
-public struct SpineUiLevelParent
-{
-    public uint EntityId, TreeFirstRow, OrderStart, ChildCount;
-    public Vector4 Container;
 }
 
 [StructLayout(LayoutKind.Sequential)]
