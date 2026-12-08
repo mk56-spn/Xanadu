@@ -258,6 +258,10 @@ internal static class SpineAbi
         sb.AppendLine("    return xanaduBindless2D[NonUniformResourceIndex(idx)].SampleLevel(xanaduBindlessSamplers[samplerIdx & 7u], uv, lod);");
         sb.AppendLine("}");
         sb.AppendLine("float4 sampleTexture(uint idx, float2 uv, uint samplerIdx = 0u) { return sampleTextureLod(idx, uv, 0.0, samplerIdx); }");
+        sb.AppendLine("float4 loadTexture(uint idx, int2 texel, int mip = 0) {");
+        sb.AppendLine("    if (idx == 0u) return float4(0.0, 0.0, 0.0, 0.0);");
+        sb.AppendLine("    return xanaduBindless2D[NonUniformResourceIndex(idx)].Load(int3(texel, mip));");
+        sb.AppendLine("}");
         sb.AppendLine("float4 sampleTextureArrayLod(uint idx, float2 uv, uint layer, float lod, uint samplerIdx = 0u) {");
         sb.AppendLine("    if (idx == 0u) return float4(0.0, 0.0, 0.0, 0.0);");
         sb.AppendLine("    return xanaduBindless2DArray[NonUniformResourceIndex(idx)].SampleLevel(xanaduBindlessSamplers[samplerIdx & 7u], float3(uv, float(layer)), lod);");

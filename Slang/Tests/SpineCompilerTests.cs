@@ -106,6 +106,23 @@ public sealed class SpineCompilerTests
     }
 
     [Test]
+    public void AMergedExpressionReadsAnInboxCount()
+    {
+        const string src = """
+            component Bars { float4 colour; }
+            inbox float4 samples;
+            system bars_look each fragment px of entity e (in Bars b)
+            {
+                merge b.colour * float(samples.count) into e.target with blend mix;
+            }
+            """;
+
+        SpinePlan plan = SpineBackend.Compile([("bars.xs", src)]);
+
+        Assert.That(plan.Shaders.Fragments.Single().Shader.Spirv.Length, Is.GreaterThan(20));
+    }
+
+    [Test]
     public void PureLibraryImportsResolve()
     {
         const string src = """

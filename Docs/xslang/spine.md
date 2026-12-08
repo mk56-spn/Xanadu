@@ -572,8 +572,12 @@ ports (canvas 98 lines against 2028, rig 91 against 2254). Only the screen mip p
 
 ### 8.1 Spine language & compiler (`XSlang/`, `Slang/Spine/`)
 - [x] **Pure library imports:** `import xanadu.math;` etc. are hoisted; `SpineLibrary` writes the modules the imports
-      reach, arrow bodies lowered, into a content-named folder for `-I`. `xanadu.stage` and `xanadu.store` are refused
-      (so today `shape`, `prims`, `curve`, `noise` can't be imported until their pure functions are split out).
+      reach (`__exported` ones too), arrow bodies lowered, into a content-named folder for `-I`. The old paradigm is
+      refused: `stage`, `store`, `sort`, `bvh`, `text` (host `[Global]` font buffers) and whatever reaches them.
+      `xanadu.pixel` is the stage's binding-free half (Canvas, ItemInput, `shading`, `time`/`dt`/`beat`/`unit`); a plan
+      reaching it sets its clock on every entry (`_spineEnter`, the frame carries `beat`) and gives fragments
+      `itemInput(px, colour, unit)`. `import xanadu.art;` is every pure module at once (shapes, lines, patterns,
+      gradients, noise, curves, colour/paint, ease/anim, steps, looks, flare, beams, filter + `IPicture`, tonemap, 3D).
 - [x] **World scale:** a presence bitset per kind (no 64-kind cap; set/cleared atomically); columns sized by the
       plan's entities (`SpineIr.WorldEntities`, 65536) times the stride Slang's pointers really use, read from the
       layout probe's SPIR-V (`SpirvLayouts`; reflection of a structured buffer reports std430 and is wrong).
@@ -627,6 +631,27 @@ ports (canvas 98 lines against 2028, rig 91 against 2254). Only the screen mip p
 - [ ] Every stack under `Assets/Shaders/{Editor,Engine,Game,Games,Layers,Learn,Misc,Ui}` is rewritten into
       `Spine/Systems` + `Spine/Fragments` (Learn tutorials rewritten for the Spine dialect), or deleted if dead.
 
+  The shape of a port: the stack's uniforms become a component in `Systems/<group>/<name>.xs` (field defaults as `= v`),
+  its `shade` a look in `Fragments/<group>/<name>.frag.xs` that reads it plus `Modulate`/`Unit` (`Systems/look.xs`) and
+  starts with `ItemInput i = itemInput(px, m.colour, u.pixels);`. A look that returns early keeps its `shade` as a helper
+  and merges its result. A look that reads the screen `reads backdrop` and wraps it as `Behind()` (`Systems/behind.xs`).
+
+  - [x] Game: block, dash_pop, dash_stop, draft, flare, hit_bar (the CPU hands it the note's hit), note_background
+        (glyph strip as a bindless index), note_pop, notes, orb, pad, rainbow (item picture as a bindless index), rift,
+        rift_flare, saw, sdf, spike (`SpikeCell`).
+  - [x] Ui: colour_hue + colour_square (`ui.colour_picker`), board_grid, run_toggle, window_icon. frosted_glass is
+        `Fragments/frosted_glass.xs`.
+  - [x] Learn (shade-style): beat_hit, clouds, fire, glow_badge, new_shader, synthwave_stage, tour_beams, tour_clips,
+        tour_colour, tour_extras, tour_filter, tour_flares, tour_looks, tour_pattern, tour_shapes, write_on.
+  - [x] Misc: ShaderBackground (`misc.shader_background`). Editor: data_plot, waveform.
+  - [ ] **Needs a decision first** (see §9.3):
+        Layers/* (13) and Ui/text_gradient — a look that changes the colour *so far* of another look or of an item's
+        recorded primitives; Game/grass and Layers/sway — `deform` over an item's (instanced) mesh; the mesh stacks
+        (Learn beat_tunnel, fold_on_beat, ocean, planet, tour_bends, tour_mesh, tour_mesh_2d, tour_mesh_more,
+        tour_mesh_overlap; Misc ghost_trail, patterns) — built on `xanadu.mesh`'s `block` pools; text in a look
+        (Editor perf_lanes, probe_lanes); the old `ui.kit` apps (Misc/ui_wall, Games/cards); Editor graph_board
+        (`[Host]` list) and image_view (screen + outboxes), which move with their IDE panels (§8.5).
+
 ### 8.5 Tools
 - [x] Shader IDE (`HostCore/Tools/ShaderEditing`) compiles Spine modules through `SpineModules`, previews on an
       offscreen Surface via `SpinePreview`/`SpineHost`, steps with `DebugStepCut`, and drives VALUE/COST maps via
@@ -642,54 +667,69 @@ ports (canvas 98 lines against 2028, rig 91 against 2254). Only the screen mip p
 
 ---
 
-## 9. Handoff for the Next Agent (State at `557aa6b1`)
+## 9. Handoff for the Next Agent (State after the §8.4 content pass)
 
 ### 9.1 What Is Done & Verified
-- **§8.1 (100% complete — `6160c7de`, `f70e5317`):**
-  - Bindless set 4 now has binding 3 (`VK_IMAGE_VIEW_TYPE_2D_ARRAY`, `xdv_bindless_sampled_array` in `HostCore/Native/device_layer.c`, `DeviceLayer.BindlessSampledArray` in `Rendering/DeviceLayer.cs`, `xanaduBindless2DArray[]` + `sampleTexture`/`sampleTextureArray` in `Slang/Spine/SpineAbi.cs`). `bindless_ready` transitions all `array_layers`. `GpuBridge` exposes layered `SetTexture(..., layerCount)` and `TextureIndex(name)` published by `SpinePools`.
-  - Typed VALUE/COST maps live in `Slang/Spine/SpineInstrumentation.cs` (`SpineInstrumentation.Cost()`, `SpineInstrumentation.Value(expr)`), wired into `SpineBackend.Compile`, `SpineModules.CompileWithImports`, `SpineSlangCodegen`, and `SpineDrawCodegen`. Injects `xanaduRanges` outbox + `xanaduRangesRoll` Doll 1 step and `OpReadClockKHR` cycle clock — zero regex surgery.
-  - Compiler fixes landed: `public const` → `public static const` in `SpineAbi.Static`; vector `[Default(a, b, c, d)]` now emits `float4(a, b, c, d)` instead of `(float4)(a, b, c, d)` in `SpineRuntimeCodegen.Init`.
-- **§8.2 (100% complete — `f70e5317`, `313674fb`, `cf541140`):**
-  - All engine systems & fragments ported to `Assets/Shaders/Spine/{Systems,Fragments}/`:
-    - `Systems/ui2d.xs` + `Fragments/ui2d_panel.xs` (`ui2d_ingest` over `uiRows.count`, `ui2d_prep`, fast single-group `ui2d_layout_fast`, level-spread `ui2d_fit_level`/`ui2d_place_tops`/`ui2d_arrange_level`/`ui2d_hit_large`, `hits`/`pointerIns`/`laidBoxes` outboxes).
-    - `Systems/engine/canvas.xs` + `Fragments/engine/canvas.frag.xs` (`canvasPool`, `canvas_resolve` with hover/press latching from `ui2d` `hits`, `canvas_expand` with anchors/paint/opaque pre-pass split, `canvas_corners`/`canvas_opaque_corners`, `canvas_prepass_look` `[Opaque] [OrderDepth]`, `canvas_ordered_look` `[OrderDepth]` with Loop–Blinn, halo blur, SDF box/disc/ring, bindless texture & glyph pages).
-    - `Systems/engine/particles.xs` + `Fragments/engine/particles.frag.xs` (32-sample `particleRamps`, gravity/damping, oriented quads + shaped `ParticleMeshCorner` meshlets, soft dot & bindless strip cells).
-    - `Systems/engine/timeline.xs` + `Fragments/engine/timeline.frag.xs` (all 11 mark kinds + 49-sample curves + polygon SDF + full GPU picking writing `tlPicked[4]` / `tlCovered[4096]`).
-    - `Systems/engine/rig.xs` + `Fragments/engine/rig.frag.xs` (`rig_pose` + depth foreshortening, `rig_weigh`, `rig_cloth_step` Verlet + 4-iter relaxation, `rigBent` dual-quaternion/linear skinning, `rig_corners`, `rig_look` with Loop–Blinn + triangle mask clipping).
-    - `Systems/engine/screen_mips.xs` (already cut over).
-  - Verified by `SpineBackendTests.CompilesUnifiedEngineSpineProgram` (all 11 engine modules compile together into one `SpinePlan`) and `CompilesEveryShaderUnderAssetsShadersSpine` (14/14 passing).
-- **§8.3 (CPU bridge wired — `8fc6a04c`):**
-  - `UI/Xanadu.Ui.csproj` now references `Xanadu.GpuBridge` (no `MoonWorks`/`Slang`/`Rendering`).
-  - Added `UI/Systems/Canvas/SpineCanvasBridge.cs` (typed `InboxId`/`OutboxId` + blittable structs matching `ui2d.xs` & `engine/canvas.xs`), `UI/Systems/Canvas/SpineResidentTree.cs` (`IResidentTree` over `IGpuBridge`, sparse dirty-row flushes, outbox readbacks), `HostLists.SyncTo`, `GlyphAtlas.UploadTo`, `CanvasMaterial.SyncTo` / `MaterialEntityId` / `CollectSurfaceViews`, and `SpineHost.LoadEngine(spineRoot)` in `Rendering/Spine/SpineHost.cs`.
-  - Verified by `UI/Tests/Rendering/SpineCanvasBridgeTests.cs` (2/2 passing).
-- **§8.5 (Shader IDE Spine preview — `5270ffad`, `557aa6b1`):**
-  - Added `HostCore/Tools/ShaderEditing/SpinePreview.cs`, routed from `EffectPreview.cs`, `PixelMaps.cs`, `ShaderCodeEditor.cs`, and `ShaderCodeEditor.Compile.cs`.
-  - Auto-detects Spine `.xs` files (`Spine/` path or Spine-only keywords; excludes legacy `import xanadu;` stacks), compiles via `SpineModules.CompileWithImports` with `LibraryPath` set, renders onto a 960×540 offscreen `Texture` via an isolated `SpineHost`, supports `EditorTuning` scalars, `DebugStepCut`, and `COST`/`VALUES` maps.
+- §8.1–§8.3 and the §8.5 Shader IDE preview: as checked off above (engine systems at `f70e5317`…`cf541140`, CPU bridge
+  `8fc6a04c`, IDE `5270ffad`/`557aa6b1`).
+- **Library on the Spine** (`089c1540` and after): `xanadu.pixel` split from `xanadu.stage`; pure modules import pixel
+  (the ones that still reach `store` stay on stage); `tonemap` split from `filter`; `filter` is pure (`IPicture`, its
+  filters, `filter.*`, dither) and the stage-reading pictures are `xanadu.pictures`; `xanadu.art` exports them all.
+  `SpineLibraryTests` sweeps every module (imports unless it reaches the old paradigm) and paints library shapes in a
+  look.
+- **Compiler/ABI changes:** `time`/`dt`/`beat` are `xanadu.pixel`'s statics when a plan reaches it (else ABI
+  properties); `SpineHost/SpineRunner.RunFrame(..., beat, ...)`; the built-in `Box` is now `DrawRect` (it clashed with the
+  shape) and its quad's `px.local` measures from the rect's centre like corner systems; draw prep keys a fragment that
+  reads no component by its first `with` tag; `merge` expressions are lowered like any other (inbox counts in them);
+  `loadTexture(idx, texel, mip)` beside `sampleTexture`.
+- **Content:** every port listed under §8.4 compiles in `CompilesEveryShaderUnderAssetsShadersSpine` (each file alone
+  with its `use` closure). Nothing is drawn by them yet: the CPU side that spawns their entities is the §8.6 cutover.
 
-### 9.2 Sample §8.4 Content Stack Ported
-- `Assets/Shaders/Spine/Systems/game/notes.xs` and `Assets/Shaders/Spine/Fragments/game/notes.frag.xs` — committed representative §8.4 content stack port of `Assets/Shaders/Game/notes/notes.xs` (verified by `CompilesEveryShaderUnderAssetsShadersSpine`). Use this `Systems/` + `Fragments/` split as the template for the remaining §8.4 stacks.
+### 9.2 How the Ports Are Written
+- `Systems/look.xs`: `Modulate { float4 colour; }` and `Unit { float pixels; }`, written by the CPU for every item. A
+  missing one reads as zero (an invisible look), so the cutover must write both.
+- Component fields default with `= value` (Slang member initialisers); a field defaulting to a library value
+  (`colours.gold`) needs `import xanadu.colours;` in the Systems file, since each file compiles alone in the sweep.
+- Names that clash with the library are renamed (`Spike` → `SpikeCell`); check `struct|namespace <Name>` in
+  `Assets/Shaders/Library` before naming a component.
 
-### 9.3 Remaining Work (Ordered)
-1. **§8.4 Content stacks:** After user sign-off on `game/notes`, port (or delete if dead) the remaining stacks under `Assets/Shaders/{Editor,Game,Games,Layers,Learn,Misc,Ui}` into `Assets/Shaders/Spine/{Systems,Fragments}/`, following the `Systems/` (Dolls 1 & 2 + shared types) vs `Fragments/` (Doll 3) split.
-   - Note: `Assets/Shaders/Library/xanadu/{shape,prims,curve,noise}.slang` currently import `xanadu.stage`/`xanadu.store` so `SpineLibrary` refuses them; either split their pure math helpers out or inline pure SDF/math helpers as done in `engine/canvas.xs` and `game/notes.xs`.
-2. **§8.5 Remaining tools:**
-   - Wire the IDE's `StackGraphView` / `PlanInspector` / `DataTableView` to inspect `SpinePlan` steps + `DebugStepCut` stepping + `IGpuBridge.ReadOutbox` (currently `SpinePreview` renders & runs VALUE/COST maps, while those legacy panels still read `StackBuild` / `WatchNodes`).
-   - Check how `WorkspaceExplorer` / `ShaderStacks` opens files inside `Assets/Shaders/Spine/{Systems,Fragments}` (legacy IDE joins all `.xs` in a folder as one stack; Spine modules are individual files with `use <mod>;` imports).
-   - Move `Tools/Labs`, `Tools/Bench`, and visual tests onto `SpineHost`.
-3. **§8.3 → §8.6 Final Cutover (one big-bang change):**
-   - Switch `CanvasRenderer.Draw` to `SpineHost.RunFrame` only (wiring live `CanvasTree` / `ResidentTrees` / `TextAtlas` / `Particle` / `Timeline` / `Rig` through `SpineCanvasBridge` + `SpineResidentTree` + `IGpuBridge`).
-   - Delete all legacy code listed in §8.6 in the same change (`Rendering/Passes/*`, `Rendering/Frame/{MaterialViews,StepBuilder,CanvasFrame,CanvasCollect}`, `CanvasEffect`, `EffectCompute`, `CanvasPipelines`, `CanvasParticles`, `Resident*`, legacy `Slang/` lowering, old stacks, old stack tests).
+### 9.3 Open Questions (ask the user before porting these)
+1. **Layer composition:** `Layers/*` and `Ui/text_gradient` change the colour an item already has (its texture, the
+   look under it, its recorded text). On the Spine an entity's looks are separate draws that blend; options are a
+   look reading `backdrop` (costly), layers as pure functions a look calls in sequence (the compiler or CPU picks the
+   chain), or canvas primitives carrying a material the canvas look calls.
+2. **Deform:** `Game/grass`, `Layers/sway` move an item's (instanced) corners. A corner system over the item's
+   `DynamicMesh` is the Spine's place for it, but the item mesh/instancer has no Spine shape yet.
+3. **A Spine mesh library:** the mesh tutorials and Misc/ghost_trail, Misc/patterns stand on `xanadu.mesh`'s
+   `block Meshes pool[...]`/`launch grid … counts` model; the Spine needs its own (system-local lists, meshlet systems).
+4. **Text in looks:** `xanadu.text` reads host `[Global]` font buffers; Editor perf_lanes/probe_lanes print numbers.
+   Either the canvas's glyph pages become readable from looks, or the numbers move to UI text beside the view.
+5. **Old `ui.kit` apps** (Misc/ui_wall 1245 lines, Games/cards): rewrite on `ui2d`/`ui3d` or delete as dead.
+6. **Pipeline budget:** a pass holds `(corner systems + 1) × fragments ≤ SpinePlan.MaxShaders` (32) pipelines. With
+   the engine's corner systems and ~30 content looks in one plan this overflows; the cutover needs pipelines for the
+   pairs actually used (or per-target plans) instead of the full matrix.
 
-### 9.4 Known Spine Authoring Gotchas (Save Yourself Time)
-- **One `merge` per target slot:** `SpineBodyLowerer` increments `mergeSlot++` for every `merge` statement in a Doll 3 fragment. Compute `float4 result;` across branches and emit a single `merge result into e.target with blend mix;` at the end (multiple `merge`s mean MRT).
-- **Doll 2 corner systems return `SpineCornerOut`:** never write bare `return;` inside `each corner` — use `if (...) { ... } else { ... }`.
-- **Top-level helpers vs system-local lists:** `SpineBodyLowerer` rewrites `sys.listName` inside system bodies, not inside top-level helper functions — pass `T*` pointers into helpers (see `rigBent` in `Systems/engine/rig.xs`).
-- **Slang struct visibility:** `SpineAbi` emits component structs as non-`public` (`struct Foo`) because Slang forbids initializer lists on `public struct` with internal fields; don't mark helper functions taking a `component` type as `public`.
-- **Uniform defaults:** always write `[Default(0)] uniform uint foo;` (not `uniform uint foo = 0u;`).
-- **400-line C# cap (`XAN0400`):** `EffectPreview.cs` is at ~388 lines; keep new IDE logic in `SpinePreview.cs` or new types, never touch `LineCap.txt`.
+### 9.4 Remaining Work (Ordered)
+1. The §9.3 decisions, then the rest of §8.4.
+2. **§8.5 Remaining tools:** the IDE's `StackGraphView` / `PlanInspector` / `DataTableView` on `SpinePlan` steps,
+   `DebugStepCut` and `ReadOutbox`; `WorkspaceExplorer` / `ShaderStacks` opening Spine modules (one file a module, `use`
+   imports) and `ShaderStack.NewStack()`'s template; Labs, Bench and visual tests on `SpineHost`.
+3. **§8.6 cutover** (one change): `CanvasRenderer.Draw` → `SpineHost.RunFrame` only, the CPU spawning look entities
+   (DrawRect, Target, DrawOrder, Modulate, Unit, the look's component) for items with a material, and the deletions.
+
+### 9.5 Known Spine Authoring Gotchas (Save Yourself Time)
+- **One `merge` per target slot:** every `merge` in a Doll 3 fragment takes the next target (MRT). Compute one colour
+  across branches and merge it once.
+- **Doll 2 corner systems return `SpineCornerOut`:** never write bare `return;` inside `each corner`.
+- **Helpers aren't lowered:** `sys.listName` and `inbox.count` rewrite only in system bodies (and their `merge`
+  expressions), not in top-level helper functions — pass `T*` pointers or counts in (see `rigBent`, `editor.data_plot`).
+- **Slang struct visibility:** components are emitted non-`public`; don't mark helpers taking a component `public`.
+- **Uniform defaults:** `[Default(0)] uniform uint foo;` (not `= 0u`). Component fields take `= value`.
+- **`eases.x` vs `ease.x`:** `eases.outQuad` is an ease value for `.eased(…)`; the function is `ease.outQuad(t)`.
+- **400-line C# cap (`XAN0400`):** never touch `LineCap.txt`.
 - **Fast verification commands:**
-  - `dotnet test GpuBridge/Tests/Xanadu.GpuBridge.Tests.csproj --no-restore`
+  - `dotnet test Slang/Tests --no-restore --filter "FullyQualifiedName~Spine"` (library sweep + every Spine file)
   - `dotnet test XSlang/Tests --no-restore`
-  - `dotnet test Slang/Tests --no-restore --filter "FullyQualifiedName~Spine"`
+  - `dotnet test GpuBridge/Tests/Xanadu.GpuBridge.Tests.csproj --no-restore`
   - `dotnet test UI/Tests --no-restore --filter "SpineCanvasBridgeTests"`
   - `dotnet build Tools/Shaders/Xanadu.ShaderTool.csproj --no-restore` (also rebuilds `libxanadu_device.so` via `HostCore`)

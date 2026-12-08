@@ -115,6 +115,8 @@ internal static class SpineBodyLowerer
                     string raw = body[tokens[k + 1].Start..tokens[semi].Start];
                     int intoIdx = raw.IndexOf(" into ", StringComparison.Ordinal);
                     string expr = intoIdx >= 0 ? raw[..intoIdx].Trim() : raw.Trim();
+                    // What is merged is an expression like any other: inbox counts and other systems' lists lower in it.
+                    expr = Lower(expr, components, tags, isFragment: false, names: names).Trim();
                     sb.Append($"_out.target{mergeSlot++} = {expr};");
                     pos = tokens[semi].End;
                     k = semi;
