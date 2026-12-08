@@ -80,11 +80,13 @@ internal sealed class SpineLab : ILabExperiment
 
                 let bg = spawn;
                 add NeonBackdrop(scale: 12.0, speed: 1.5) to bg;
+                add Box(rect: float4(0.0, 0.0, screenSize)) to bg;
                 add Target(FinalFrame) to bg;
 
                 let badgeSurf = BadgeSurfaces.claim();
                 let badge = spawn;
                 add BadgeEmblem(pulse: 2.0) to badge;
+                add Box(rect: float4(0.0, 0.0, 256.0, 256.0)) to badge;
                 add Target(badgeSurf) to badge;
 
                 let glassMat = spawn;
@@ -94,6 +96,7 @@ internal sealed class SpineLab : ILabExperiment
                 let panel = spawn;
                 add Target(FinalFrame) to panel;
                 add MaterialRef(glassMat) to panel;
+                add Box(rect: float4(screenSize * float2(0.22, 0.24), screenSize * float2(0.56, 0.52))) to panel;
 
                 let card = spawn;
                 add HoloCard(surface: badgeSurf, tilt: 0.14) to card;

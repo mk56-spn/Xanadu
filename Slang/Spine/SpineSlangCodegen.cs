@@ -75,7 +75,7 @@ internal static class SpineSlangCodegen
             fragment.Add(new EmittedEntry(entry, "fragment", SpineDrawCodegen.Doll3(sys, entry, slots, names), sys.Name, i));
         }
 
-        List<EmittedEntry> vertex = [new(QuadEntry, "vertex", SpineRuntimeCodegen.QuadVertex(), QuadEntry, -1)];
+        List<EmittedEntry> vertex = [new(QuadEntry, "vertex", SpineRuntimeCodegen.QuadVertex(slots.Components.Any(c => c.Name == DrawBounds.Box)), QuadEntry, -1)];
         for (int i = 0; i < ir.CornerSystems.Count; i++)
         {
             SpineCornerSystem sys = ir.CornerSystems[i];

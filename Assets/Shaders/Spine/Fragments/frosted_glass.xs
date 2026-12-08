@@ -10,8 +10,8 @@ system frosted_glass_look
     each fragment px of entity e (in FrostedGlass g)
     reads backdrop
 {
-    float2 halfSize = px.rectSize * float2(0.28, 0.26);
-    float2 rel = px.local - px.rectSize * 0.5;
+    float2 halfSize = px.rectSize * 0.5;
+    float2 rel = px.local - halfSize;
     float2 q = abs(rel) - (halfSize - float2(g.cornerRadius, g.cornerRadius));
     float d = length(max(q, float2(0.0, 0.0))) + min(max(q.x, q.y), 0.0) - g.cornerRadius;
     if (d > 1.5)

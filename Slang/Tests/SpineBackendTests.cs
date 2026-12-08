@@ -11,7 +11,7 @@ public sealed class SpineBackendTests
     public void Compiles3DollSpineProgramToSpirvAndOrdersSteps()
     {
         const string src = """
-            component Box {
+            component Crate {
                 float4 tint;
                 float radius;
             }
@@ -21,25 +21,25 @@ public sealed class SpineBackendTests
             }
 
             system integrate
-                each entity e (inout Box b)
+                each entity e (inout Crate b)
             {
                 b.radius = b.radius + 0.01;
             }
 
             system finalize after integrate
-                each entity e (in Box b, out Summary s)
+                each entity e (in Crate b, out Summary s)
             {
                 s.value = b.radius * 2.0;
             }
 
             system box_mesh
-                each meshlet m (3 corners, 1 triangle) of entity e (in Box b)
+                each meshlet m (3 corners, 1 triangle) of entity e (in Crate b)
             {
                 raster m;
             }
 
             system frosted_box
-                each fragment px of entity e (in Box b)
+                each fragment px of entity e (in Crate b)
                 reads backdrop
             {
                 float3 behind = backdrop.sampleLod(px.screenUv, 2.0).rgb;
@@ -49,8 +49,7 @@ public sealed class SpineBackendTests
 
         SpinePlan plan = SpineBackend.Compile([("scene.xs", src)]);
 
-        Assert.That(plan.Components, Has.Count.EqualTo(2));
-        Assert.That(plan.Components[0].Name, Is.EqualTo("Box"));
+        Assert.That(plan.Components.Select(c => c.Name), Is.EqualTo(new[] { "Box", "Crate", "Summary" }));
 
         Assert.That(plan.Doll1Steps, Has.Count.EqualTo(2));
         Assert.That(plan.Doll1Steps[0].Name, Is.EqualTo("integrate"));
@@ -58,8 +57,8 @@ public sealed class SpineBackendTests
         Assert.That(plan.Doll1Steps[0].Shader.Spirv.Length, Is.GreaterThan(20));
         Assert.That(plan.Doll1Steps[1].Shader.Spirv.Length, Is.GreaterThan(20));
 
-        // Verify SPIR-V access inspection detected the Box BDA slot write in integrate and read in finalize
-        int boxSlot = plan.Components[0].BdaSlot;
+        // Verify SPIR-V access inspection detected the Crate BDA slot write in integrate and read in finalize
+        int boxSlot = plan.Components.Single(c => c.Name == "Crate").BdaSlot;
         Assert.That(plan.Doll1Steps[0].WritesSlots, Does.Contain(boxSlot));
         Assert.That(plan.Doll1Steps[1].ReadsSlots, Does.Contain(boxSlot));
 

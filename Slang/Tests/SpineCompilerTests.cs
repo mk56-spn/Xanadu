@@ -155,7 +155,7 @@ public sealed class SpineCompilerTests
 
         SpinePlan plan = SpineBackend.Compile([("bars.xs", src)]);
 
-        Assert.That(plan.Components.Select(c => c.Name), Does.Contain("DynamicMesh"));
+        Assert.That(plan.Components.Select(c => c.Name), Does.Contain("DynamicMesh").And.Contain("Box"));
         Assert.That(plan.Components.Single(c => c.Name == "DynamicMesh").Stride, Is.EqualTo(16));
         Assert.That(plan.Shaders.Corners.Select(c => (c.Source, c.Name)), Is.EqualTo(new[] { (1, "bar_corners") }));
         Assert.That(plan.Shaders.Corners[0].Shader.Spirv.Length, Is.GreaterThan(20));

@@ -590,8 +590,10 @@ ports (canvas 98 lines against 2028, rig 91 against 2254). Only the screen mip p
 - [x] **Entity draws:** a Doll 1 system writes an entity's primitives to a `FrameSlice` and `add DynamicMesh(rows) to e;`
       (built-in component). A Doll 2 **corner system** (`each corner c < 6 of Bar b of entity e (in Look l)`) is a
       vertex stage placing `c.index` of primitive `b` with `c.place(…)`; DrawPrep emits one instanced draw an entity
-      (first instance = the entity, an instance a primitive, pipeline = vertex source × fragments + fragment, quad as
-      source 0). A fragment reads its own primitive with `mesh.at<Bar>(px.primId)`. The streams are sorted on the GPU
+      (first instance = the entity, an instance a primitive, pipeline = vertex source × fragments + fragment). A
+      fragment-only entity draws one quad over its built-in `Box` (x, y, w, h in target pixels; vertex source 0).
+      **No geometry, no draw:** an entity with no `DynamicMesh`, meshlet or `Box` covers no pixels. There is no
+      full-target default; a backdrop gives itself a `Box` the size of its target. A fragment reads its own primitive with `mesh.at<Bar>(px.primId)`. The streams are sorted on the GPU
       (bitonic, a workgroup a stream): ordered by `DrawOrder`, opaque by pipeline then front to back. `out` columns on
       an entity system add the component.
 - [ ] **Bindless everything:** textures and glyph pages are bindless indices carried in components (add a set-4
