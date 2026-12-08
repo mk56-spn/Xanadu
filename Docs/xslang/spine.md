@@ -666,8 +666,8 @@ ports (canvas 98 lines against 2028, rig 91 against 2254). Only the screen mip p
   - Added `HostCore/Tools/ShaderEditing/SpinePreview.cs`, routed from `EffectPreview.cs`, `PixelMaps.cs`, `ShaderCodeEditor.cs`, and `ShaderCodeEditor.Compile.cs`.
   - Auto-detects Spine `.xs` files (`Spine/` path or Spine-only keywords; excludes legacy `import xanadu;` stacks), compiles via `SpineModules.CompileWithImports` with `LibraryPath` set, renders onto a 960×540 offscreen `Texture` via an isolated `SpineHost`, supports `EditorTuning` scalars, `DebugStepCut`, and `COST`/`VALUES` maps.
 
-### 9.2 Uncommitted Work in Working Tree
-- `Assets/Shaders/Spine/Systems/game/notes.xs` and `Assets/Shaders/Spine/Fragments/game/notes.frag.xs` — a **representative §8.4 content stack port** of `Assets/Shaders/Game/notes/notes.xs` left uncommitted for the user to inspect before fanning out across the rest of §8.4. Both compile cleanly (`CompilesEveryShaderUnderAssetsShadersSpine` passes).
+### 9.2 Sample §8.4 Content Stack Ported
+- `Assets/Shaders/Spine/Systems/game/notes.xs` and `Assets/Shaders/Spine/Fragments/game/notes.frag.xs` — committed representative §8.4 content stack port of `Assets/Shaders/Game/notes/notes.xs` (verified by `CompilesEveryShaderUnderAssetsShadersSpine`). Use this `Systems/` + `Fragments/` split as the template for the remaining §8.4 stacks.
 
 ### 9.3 Remaining Work (Ordered)
 1. **§8.4 Content stacks:** After user sign-off on `game/notes`, port (or delete if dead) the remaining stacks under `Assets/Shaders/{Editor,Game,Games,Layers,Learn,Misc,Ui}` into `Assets/Shaders/Spine/{Systems,Fragments}/`, following the `Systems/` (Dolls 1 & 2 + shared types) vs `Fragments/` (Doll 3) split.
