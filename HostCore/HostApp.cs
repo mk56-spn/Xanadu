@@ -149,7 +149,7 @@ internal abstract class HostApp : Game
             Renderer.Textures[id] = texture;
             return id;
         });
-        Renderer.Glyphs = Text.Atlas;
+        Renderer.UseText(Text);
 
         Xanadu.Core.Diagnostics.LaunchTrace.Step("input, platform, textures, icons");
         Keyboard = new HostKeyboard(Inputs.Keyboard);

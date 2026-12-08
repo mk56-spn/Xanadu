@@ -15,12 +15,25 @@ public sealed class SpineHost(GraphicsDevice device) : IDisposable
     private readonly GraphicsDevice _device = device;
     private readonly GpuBridgeChannel _channel = new();
     private SpineRunner? _runner;
+    private SpineFontStrip? _font;
+    private bool _fontSent;
 
     /// <summary>The sole CPU-&gt;GPU / GPU-&gt;CPU bridge interface exposed to CPU ECS systems.</summary>
     public IGpuBridge Bridge => _channel;
 
     /// <summary>True when a compiled <see cref="SpinePlan"/> is currently loaded.</summary>
     public bool Active => _runner is not null;
+
+    /// <summary>The font text draws with (<c>engine.text</c>), uploaded to each world this host loads.</summary>
+    public SpineFontStrip? Font
+    {
+        get => _font;
+        set
+        {
+            _font = value;
+            _fontSent = false;
+        }
+    }
 
     /// <summary>Why the last <see cref="Boot"/> left no world, or null.</summary>
     public string? Problem { get; private set; }
@@ -51,6 +64,9 @@ public sealed class SpineHost(GraphicsDevice device) : IDisposable
     {
         _runner?.Dispose();
         _runner = new SpineRunner(_device, plan, _channel);
+        // The old world's font went with it: nothing reads its index until the new one is published.
+        _channel.PublishTextureIndex(Text.SpineFont.Texture, 0u);
+        _fontSent = false;
     }
 
     /// <summary>Compiles XSlang sources + transitive <c>use</c> modules and swaps them in live.</summary>
@@ -92,7 +108,23 @@ public sealed class SpineHost(GraphicsDevice device) : IDisposable
         DebugStepCut? cut = null,
         bool over = false)
     {
-        _runner?.RunFrame(cmd, target, frameIndex, newestCompletedFrame, time, dt, beat, cut, over);
+        if (_runner is null)
+            return;
+        SendFont();
+        _runner.RunFrame(cmd, target, frameIndex, newestCompletedFrame, time, dt, beat, cut, over);
+    }
+
+    private void SendFont()
+    {
+        if (_font is not { } font)
+            return;
+        if (!_fontSent)
+        {
+            _channel.SetTexture(Text.SpineFont.Texture, 0, font.Rgba, font.Width, font.Height);
+            _fontSent = true;
+        }
+        uint index = _channel.TextureIndex(Text.SpineFont.Texture);
+        _channel.SetScalar(Text.SpineFont.Scalar, in index);
     }
 
     public void Dispose()

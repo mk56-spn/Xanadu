@@ -140,6 +140,9 @@ public sealed class SpineBackendTests
         string spineDir = System.IO.Path.GetFullPath(System.IO.Path.Combine(TestContext.CurrentContext.TestDirectory, "..", "..", "..", "..", "..", "Assets", "Shaders", "Spine"));
         string[] files = System.IO.Directory.GetFiles(spineDir, "*.xs", System.IO.SearchOption.AllDirectories);
         Assert.That(files.Length, Is.GreaterThanOrEqualTo(10));
+        // XANADU_SPINE_ONLY=<part of a path> sweeps just the matching files, while working on them.
+        if (Environment.GetEnvironmentVariable("XANADU_SPINE_ONLY") is { Length: > 0 } only)
+            files = Array.FindAll(files, f => f.Contains(only, StringComparison.Ordinal));
 
         var failed = new System.Collections.Generic.List<string>();
         foreach (string path in files)

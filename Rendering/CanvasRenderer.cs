@@ -47,6 +47,7 @@ internal sealed class CanvasRenderer : IDisposable
 
     private readonly GraphicsDevice _device;
     private readonly CanvasTree _tree;
+    private SpineFontStrip? _spineFont;
     private readonly CanvasFrame _frame = new();
     private readonly List<(CanvasItem Root, Texture Target)> _offscreen = [];
 
@@ -112,7 +113,7 @@ internal sealed class CanvasRenderer : IDisposable
     public SpineHost Spine { get; }
 
     /// <summary>Creates an isolated <see cref="SpineHost"/> for an offscreen IDE preview or lab.</summary>
-    public SpineHost CreateSpineHost() => new(_device);
+    public SpineHost CreateSpineHost() => new(_device) { Font = _spineFont };
 
     /// <summary>The sole CPU&lt;-&gt;GPU ECS bridge interface.</summary>
     public IGpuBridge Bridge => Spine.Bridge;
@@ -132,6 +133,14 @@ internal sealed class CanvasRenderer : IDisposable
 
     /// <summary>The text atlas, whose pages plain primitives read from its layer array instead of a run slot.</summary>
     public TextAtlas? Glyphs { get => _pool.Glyphs; set => _pool.Glyphs = value; }
+
+    /// <summary>The host's text: the canvas's glyph atlas, and the Spine font every world here draws text with.</summary>
+    public void UseText(HostText text)
+    {
+        Glyphs = text.Atlas;
+        _spineFont = SpineFont.Bake(text.Face(FontKind.Mono));
+        Spine.Font = _spineFont;
+    }
 
     /// <summary>Draw calls in the last frame.</summary>
     public int LastBatchCount => _draw.BatchCount;

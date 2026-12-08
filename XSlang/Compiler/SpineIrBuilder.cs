@@ -93,7 +93,7 @@ public static class SpineIrBuilder
                 throw new XsError(own.SourceLabel, own.Line, $"{own.Name} is built into the Spine; name this component something else");
         if (corners.Count > 0 || program.Files.Any(file => file.Text.Contains(DynamicMesh.Name, StringComparison.Ordinal)))
             components.Insert(0, DynamicMesh.Component);
-        if (fragments.Count > 0)
+        if (fragments.Count > 0 || program.Files.Any(file => file.Text.Contains(DrawBounds.Rect, StringComparison.Ordinal)))
             components.Insert(0, DrawBounds.RectComponent);
 
         return new SpineIr(

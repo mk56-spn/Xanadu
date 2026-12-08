@@ -1,0 +1,127 @@
+module engine.text;
+
+// Text on the Spine: a line of printable ASCII on an entity, drawn from the host's font strip.
+// The font is the mono face as distance fields, one cell per character from ' ' (Rendering/Text/SpineFont.cs bakes
+// it and says these numbers again). A line is the `TextLine` component: up to 64 characters packed four to a uint,
+// a size in pixels (the em) and a colour. It draws inside the entity's `DrawRect`, from the left, centred on the line.
+// `text_glyphs` (Doll 1) lays each line's characters out as `TextGlyph` primitives in a `DynamicMesh`,
+// `text_corners` (Doll 2) places each glyph's cell and `text_look` (Fragments/engine/text.frag.xs) shades the field.
+// Writers fill a line on the GPU with `textClear`, `textPut`, `textUint`, `textHex` and `textPad`.
+
+public const uint TextFirst = 32u;              // ' '
+public const uint TextCount = 95u;              // printable ASCII
+public const uint TextMost = 64u;               // characters a line holds
+public const float TextEm = 40.0;               // texels the font was drawn at
+public const float TextAdvance = 24.0;          // a character's advance at TextEm
+public const float TextLineHeight = 53.0;       // a line at TextEm
+public const float TextBaseline = 41.0;         // baseline from the line's top at TextEm
+public const float TextSpread = 16.0;           // field reach past the ink, texels
+public const float TextCellW = 56.0;            // TextAdvance + 2 * TextSpread
+public const float TextCellH = 85.0;            // TextLineHeight + 2 * TextSpread
+
+[Default(0)] uniform uint textFont;             // the strip's bindless index; 0 until the host has uploaded it
+
+/// One line of text and how it looks.
+public component TextLine {
+    uint4 chars[4];     // four characters a uint, low byte first; TextMost in all
+    uint count;
+    float size;         // em in pixels
+    float4 colour;
+}
+
+/// One character placed on the target: the top-left of its line, its column, size, code and colour.
+public struct TextGlyph {
+    float2 at;
+    float size;
+    uint code;
+    float4 colour;
+    uint column;
+    uint pad0;
+    uint pad1;
+    uint pad2;
+};
+
+/// A line's width in pixels.
+public float textWidth(uint count, float size) { return float(count) * TextAdvance * size / TextEm; }
+
+/// A line's height in pixels.
+public float textHeight(float size) { return TextLineHeight * size / TextEm; }
+
+uint textAt(TextLine t, uint i) { return (t.chars[i >> 4u][(i >> 2u) & 3u] >> ((i & 3u) * 8u)) & 0xFFu; }
+
+void textClear(inout TextLine t) { t.chars[0] = uint4(0u); t.chars[1] = uint4(0u); t.chars[2] = uint4(0u); t.chars[3] = uint4(0u); t.count = 0u; }
+
+void textPut(inout TextLine t, uint c)
+{
+    if (t.count >= TextMost) return;
+    uint i = t.count;
+    t.chars[i >> 4u][(i >> 2u) & 3u] |= (c & 0xFFu) << ((i & 3u) * 8u);
+    t.count = i + 1u;
+}
+
+/// Spaces until the line is `column` characters long.
+void textPad(inout TextLine t, uint column) { while (t.count < min(column, TextMost)) textPut(t, 32u); }
+
+/// A number in decimal.
+void textUint(inout TextLine t, uint v)
+{
+    uint digits = 1u;
+    for (uint p = v; p >= 10u; p /= 10u) digits++;
+    for (uint d = digits; d > 0u; d--)
+    {
+        uint p = 1u;
+        for (uint k = 1u; k < d; k++) p *= 10u;
+        textPut(t, 48u + (v / p) % 10u);
+    }
+}
+
+/// A number in hex, `digits` long.
+void textHex(inout TextLine t, uint v, uint digits)
+{
+    for (uint d = digits; d > 0u; d--)
+    {
+        uint n = (v >> ((d - 1u) * 4u)) & 15u;
+        textPut(t, n < 10u ? 48u + n : 87u + n);
+    }
+}
+
+// Doll 1: each line's characters as glyph primitives, a frame slice an entity.
+system text_glyphs
+    each entity e (in TextLine t, in DrawRect r)
+{
+    if (t.count == 0u || textFont == 0u) {
+        remove DynamicMesh from e;
+        return;
+    }
+    uint n = min(t.count, TextMost);
+    FrameSlice<TextGlyph> glyphs = frameArena.alloc<TextGlyph>(n);
+    float top = r.rect.y + (r.rect.w - textHeight(t.size)) * 0.5;
+    for (uint i = 0u; i < n; i++) {
+        TextGlyph g;
+        g.at = float2(r.rect.x, top);
+        g.size = t.size;
+        g.code = textAt(t, i);
+        g.colour = t.colour;
+        g.column = i;
+        g.pad0 = 0u; g.pad1 = 0u; g.pad2 = 0u;
+        glyphs[i] = g;
+    }
+    add DynamicMesh(glyphs) to e;
+}
+
+// Doll 2: a glyph's cell, spread included, on the target; uv runs over its cell in the strip.
+system text_corners
+    each corner c < 6 of TextGlyph g of entity e (in TextLine t)
+{
+    static const float2 quadUv[6] = {
+        float2(0.0, 0.0), float2(1.0, 0.0), float2(1.0, 1.0),
+        float2(0.0, 0.0), float2(1.0, 1.0), float2(0.0, 1.0)
+    };
+    float2 uv = quadUv[c.index % 6u];
+    float s = g.size / TextEm;
+    float2 cell = float2(TextCellW, TextCellH) * s;
+    float2 corner = g.at + float2(float(g.column) * TextAdvance - TextSpread, -TextSpread) * s;
+    uint slot = clamp(g.code, TextFirst, TextFirst + TextCount - 1u) - TextFirst;
+    float2 strip = float2((float(slot) + uv.x) / float(TextCount), uv.y);
+    c.place(corner + uv * cell, strip, (uv - float2(0.5, 0.5)) * cell, cell);
+}
