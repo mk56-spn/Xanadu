@@ -15,7 +15,7 @@ namespace Xanadu.Rendering.Spine;
 /// </summary>
 internal sealed class SpinePipelines : IDisposable
 {
-    private readonly record struct GraphicsKey(int GeometryId, int FragmentId, TextureFormat Format, SampleCount Samples, bool HasDepth);
+    private readonly record struct GraphicsKey(int GeometryId, int FragmentId, TextureFormat Format, SampleCount Samples, bool HasDepth, bool DepthOnly);
 
     private readonly GraphicsDevice _device;
     private readonly Dictionary<string, ComputePipeline> _compute = new(StringComparer.Ordinal);
@@ -73,22 +73,31 @@ internal sealed class SpinePipelines : IDisposable
         FragmentShaderEntry fragment,
         TextureFormat colorFormat,
         SampleCount samples,
-        TextureFormat? depthFormat)
+        TextureFormat? depthFormat,
+        bool depthOnly = false)
     {
-        var key = new GraphicsKey(geometryId, fragment.Id, colorFormat, samples, depthFormat.HasValue);
+        var key = new GraphicsKey(geometryId, fragment.Id, colorFormat, samples, depthFormat.HasValue, depthOnly);
         if (_graphics.TryGetValue(key, out GraphicsPipeline? cached))
             return cached;
 
-        int targetCount = Math.Max(1, fragment.Merges.Count);
-        var colorTargets = new ColorTargetDescription[targetCount];
-        for (int i = 0; i < targetCount; i++)
+        ColorTargetDescription[] colorTargets;
+        if (depthOnly)
         {
-            MergeBlend blend = i < fragment.Merges.Count ? fragment.Merges[i].Blend : MergeBlend.Replace;
-            colorTargets[i] = new ColorTargetDescription
+            colorTargets = [];
+        }
+        else
+        {
+            int targetCount = Math.Max(1, fragment.Merges.Count);
+            colorTargets = new ColorTargetDescription[targetCount];
+            for (int i = 0; i < targetCount; i++)
             {
-                Format = colorFormat,
-                BlendState = BlendStateOf(blend),
-            };
+                MergeBlend blend = i < fragment.Merges.Count ? fragment.Merges[i].Blend : MergeBlend.Replace;
+                colorTargets[i] = new ColorTargetDescription
+                {
+                    Format = colorFormat,
+                    BlendState = BlendStateOf(blend),
+                };
+            }
         }
 
         var info = new GraphicsPipelineCreateInfo
@@ -99,9 +108,7 @@ internal sealed class SpinePipelines : IDisposable
             PrimitiveType = PrimitiveType.TriangleList,
             RasterizerState = RasterizerState.CCW_CullNone,
             MultisampleState = new MultisampleState { SampleCount = samples },
-            DepthStencilState = depthFormat.HasValue
-                ? new DepthStencilState { EnableDepthTest = true, EnableDepthWrite = fragment.Opaque, CompareOp = CompareOp.LessOrEqual }
-                : DepthStencilState.Disable,
+            DepthStencilState = DepthStencilOf(depthFormat.HasValue, fragment.Opaque || depthOnly, fragment.Stencil),
             TargetInfo = new GraphicsPipelineTargetInfo
             {
                 ColorTargetDescriptions = colorTargets,
@@ -110,10 +117,51 @@ internal sealed class SpinePipelines : IDisposable
             },
         };
 
-        DeviceLayer.Naming($"spine:d2d3:{geometryId}:{fragment.Name}");
+        DeviceLayer.Naming($"spine:d2d3:{geometryId}:{fragment.Name}{(depthOnly ? ":depth" : "")}");
         GraphicsPipeline created = GraphicsPipeline.Create(_device, info);
         _graphics[key] = created;
         return created;
+    }
+
+    private static DepthStencilState DepthStencilOf(bool hasDepth, bool writeDepth, SpineStencilMode stencil)
+    {
+        if (!hasDepth && stencil == SpineStencilMode.None)
+            return DepthStencilState.Disable;
+
+        var ds = new DepthStencilState
+        {
+            EnableDepthTest = hasDepth,
+            EnableDepthWrite = hasDepth && writeDepth,
+            CompareOp = CompareOp.LessOrEqual,
+            EnableStencilTest = stencil != SpineStencilMode.None,
+            CompareMask = 0xFF,
+            WriteMask = 0xFF,
+        };
+
+        if (stencil == SpineStencilMode.Volume)
+        {
+            ds.FrontStencilState = new StencilOpState { CompareOp = CompareOp.Always, PassOp = StencilOp.IncrementAndWrap, FailOp = StencilOp.Keep, DepthFailOp = StencilOp.Keep };
+            ds.BackStencilState = new StencilOpState { CompareOp = CompareOp.Always, PassOp = StencilOp.DecrementAndWrap, FailOp = StencilOp.Keep, DepthFailOp = StencilOp.Keep };
+        }
+        else if (stencil == SpineStencilMode.Equal)
+        {
+            var st = new StencilOpState { CompareOp = CompareOp.Equal, PassOp = StencilOp.Keep, FailOp = StencilOp.Keep, DepthFailOp = StencilOp.Keep };
+            ds.FrontStencilState = st;
+            ds.BackStencilState = st;
+        }
+        else if (stencil == SpineStencilMode.NotEqual)
+        {
+            var st = new StencilOpState { CompareOp = CompareOp.NotEqual, PassOp = StencilOp.Keep, FailOp = StencilOp.Keep, DepthFailOp = StencilOp.Keep };
+            ds.FrontStencilState = st;
+            ds.BackStencilState = st;
+        }
+        else if (stencil == SpineStencilMode.Clear)
+        {
+            var st = new StencilOpState { CompareOp = CompareOp.Always, PassOp = StencilOp.Zero, FailOp = StencilOp.Zero, DepthFailOp = StencilOp.Zero };
+            ds.FrontStencilState = st;
+            ds.BackStencilState = st;
+        }
+        return ds;
     }
 
     private static ColorTargetBlendState BlendStateOf(MergeBlend blend) => blend switch

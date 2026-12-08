@@ -67,6 +67,7 @@ internal static class SystemParser
             OrderDepth = said.Has("OrderDepth"),
             Opaque = said.Has("Opaque"),
             Fitted = said.Value("Fitted"),
+            Stencil = said.Value("Stencil"),
             ReadsBackdrop = readsBackdrop,
             IsPublic = isPublic,
         };

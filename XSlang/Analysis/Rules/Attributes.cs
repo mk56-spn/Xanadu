@@ -30,7 +30,7 @@ internal sealed class AttributesFitTheirKind : Rule<Item>
         InboxItem => ("an inbox", []),
         OutboxItem => ("an outbox", ["Shared"]),
         TextureItem => ("a texture", ["Layers"]),
-        SystemItem => ("a system", ["OrderDepth", "Opaque", "Fitted"]),
+        SystemItem => ("a system", ["OrderDepth", "Opaque", "Fitted", "Stencil"]),
         _ => null,
     };
 }

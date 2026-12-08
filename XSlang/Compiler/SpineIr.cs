@@ -59,6 +59,9 @@ public sealed record SpineBufferPool(
     bool History,
     bool Cached);
 
+/// <summary>Stencil test/write mode for a Doll 3 fragment system (Docs/xslang/spine.md §7.2).</summary>
+public enum SpineStencilMode { None, Volume, Equal, NotEqual, Clear }
+
 /// <summary>One <c>merge expr into target [with blend mode];</c> found in a Doll 3 fragment system.</summary>
 public sealed record SpineMergeTarget(string TargetExpr, MergeBlend Blend, int ColorSlot);
 
@@ -99,6 +102,7 @@ public sealed record SpineFragmentSystem(
     bool ReadsBackdrop,
     bool Opaque,
     bool OrderDepth,
+    SpineStencilMode Stencil,
     IReadOnlyList<SpineMergeTarget> Merges,
     string BodyText,
     IReadOnlyList<Statement> Statements,

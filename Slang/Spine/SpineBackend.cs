@@ -77,7 +77,7 @@ public static class SpineBackend
             string? primaryComp = sys.Domain.Columns.FirstOrDefault()?.Type;
             fragEntries.Add(new FragmentShaderEntry(
                 i, sys.Name, PatchSpirv(fragSpirv[i], targetUniformSet: 3), primaryComp,
-                sys.ReadsBackdrop, sys.Opaque, sys.OrderDepth, sys.Merges));
+                sys.ReadsBackdrop, sys.Opaque, sys.OrderDepth, sys.Stencil, sys.Merges));
         }
 
         return new SpinePlan(

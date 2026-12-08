@@ -248,6 +248,9 @@ public sealed record SystemItem(Span At, int Line, string Name, string? Group, I
     /// <summary><c>public</c> visibility on a module system.</summary>
     public bool IsPublic { get; init; }
 
+    /// <summary><c>[Stencil(Volume | Equal | NotEqual | Clear)]</c> on a Doll 3 fragment system.</summary>
+    public string? Stencil { get; init; }
+
     /// <summary>
     /// <c>[Fitted(float2(w, h))]</c>, written by a fixture's <c>draw.screen = …;</c>: the draw places its corners in a screen
     /// that size, in pixels, fitted onto the item it previews on; its fragment sees its pixel in that screen. Null without.

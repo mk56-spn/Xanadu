@@ -68,6 +68,30 @@ public sealed class SpineBackendTests
 
         Assert.That(plan.Shaders.Fragments, Has.Count.EqualTo(1));
         Assert.That(plan.Shaders.Fragments[0].ReadsBackdrop, Is.True);
+        Assert.That(plan.Shaders.Fragments[0].Stencil, Is.EqualTo(XSlang.Compiler.SpineStencilMode.None));
+        Assert.That(plan.Shaders.Fragments[0].Shader.Spirv.Length, Is.GreaterThan(20));
+    }
+
+    [Test]
+    public void ParsesStencilModeAndSeparatesSystemsFromFragments()
+    {
+        const string sysFile = """
+            module test_sys;
+            public component MaskShape { float4 col; }
+            """;
+        const string fragFile = """
+            module test_frag;
+            [Stencil(Volume)]
+            system mask_write
+                each fragment px of entity e (in MaskShape m)
+            {
+                merge m.col into e.target;
+            }
+            """;
+
+        SpinePlan plan = SpineBackend.Compile([("test_sys.xs", sysFile), ("test_frag.xs", fragFile)]);
+        Assert.That(plan.Shaders.Fragments, Has.Count.EqualTo(1));
+        Assert.That(plan.Shaders.Fragments[0].Stencil, Is.EqualTo(XSlang.Compiler.SpineStencilMode.Volume));
         Assert.That(plan.Shaders.Fragments[0].Shader.Spirv.Length, Is.GreaterThan(20));
     }
 

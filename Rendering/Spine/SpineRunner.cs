@@ -9,7 +9,11 @@ using Xanadu.Slang.Spine;
 namespace Xanadu.Rendering.Spine;
 
 /// <summary>Optional IDE step-cut / watch point for deterministic frame debugging.</summary>
-public sealed record DebugStepCut(int StopAtStep, int WatchStep = -1, string? WatchResource = null);
+public sealed record DebugStepCut(
+    int StopAtStep,
+    int WatchStep = -1,
+    string? WatchResource = null,
+    Action<CommandBuffer, Texture>? OnWatchTarget = null);
 
 /// <summary>
 /// Single unified GPU ECS frame runner for the 3-Doll Matryoshka Spine (Docs/xslang/spine.md §5):
@@ -147,6 +151,9 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
                 BuildBackdropMipChain(cmd, mipTarget);
                 DeviceLayer.Barrier(cmd);
             }
+
+            if (cut is { } watch && watch.WatchStep == stepId)
+                watch.OnWatchTarget?.Invoke(cmd, pass.ColorTarget);
 
             stepId++;
         }

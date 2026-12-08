@@ -119,9 +119,10 @@ public static class SpineIrBuilder
         if (sys.Domain is FragmentDomain frag)
         {
             List<SpineMergeTarget> merges = ExtractMerges(sys, file.Text);
+            SpineStencilMode stencil = ExtractStencil(sys);
             fragments.Add(new SpineFragmentSystem(
                 sys.Name, sys.IsPublic, frag, sys.ReadsBackdrop, sys.Opaque, sys.OrderDepth,
-                merges, bodyText, sys.Statements, sys.Line, file.Label));
+                stencil, merges, bodyText, sys.Statements, sys.Line, file.Label));
         }
         else if (sys.Domain is MeshletDomain meshlet)
         {
@@ -173,6 +174,15 @@ public static class SpineIrBuilder
 
         return merges;
     }
+
+    private static SpineStencilMode ExtractStencil(SystemItem sys) => sys.Stencil?.Trim() switch
+    {
+        "Volume" => SpineStencilMode.Volume,
+        "Equal" => SpineStencilMode.Equal,
+        "NotEqual" => SpineStencilMode.NotEqual,
+        "Clear" => SpineStencilMode.Clear,
+        _ => SpineStencilMode.None,
+    };
 
     private static bool ParseBool(IReadOnlyDictionary<string, string> opts, string key) =>
         opts.TryGetValue(key, out string? v) && v.Trim().Equals("true", StringComparison.OrdinalIgnoreCase);

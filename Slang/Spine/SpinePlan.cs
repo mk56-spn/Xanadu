@@ -52,6 +52,7 @@ public sealed record FragmentShaderEntry(
     bool ReadsBackdrop,
     bool Opaque,
     bool OrderDepth,
+    SpineStencilMode Stencil,
     IReadOnlyList<SpineMergeTarget> Merges);
 
 /// <summary>Registry of all compiled Doll 2 and Doll 3 shaders in a <see cref="SpinePlan"/>.</summary>
