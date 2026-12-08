@@ -10,21 +10,9 @@ using Buffer = MoonWorks.Graphics.Buffer;
 
 namespace Xanadu.Rendering.Spine;
 
-/// <summary>One scheduled Surface render pass (or Pass Epoch) in topological order.</summary>
-internal sealed record SurfacePassPlan(
-    string SurfaceName,
-    int Epoch,
-    Texture ColorTarget,
-    Texture? DepthTarget,
-    LoadOp LoadOp,
-    bool NeedsMsaaDepthCopy,
-    bool TriggersBackdropSnapshot,
-    Texture? BackdropMipTarget,
-    uint BackdropBindlessIndex);
-
 /// <summary>
 /// Owns all real VRAM pools for a <see cref="SpinePlan"/>:
-/// - <c>WorldMeta</c> (BDA slot 0: alive count, component masks, targets, reads, materials, bindless surface tables)
+/// - <c>WorldMeta</c> (BDA slot 0: alive count, component masks, targets, reads, materials, bindless surface tables, mesh entities)
 /// - 1-frame <c>FrameArena</c> (BDA slot 1: 16-byte header with live GPU <c>dataBaseAddr</c> + bump payload)
 /// - Flat SoA component buffers, Inbox/Outbox buffers, pooled Buffer &amp; Surface Textures (with mips, depth, History swap, and set-4 bindless handles)
 /// - Backdrop mip pyramid Texture for Pass Epoch snapshots and MSAA depth targets.
@@ -32,8 +20,9 @@ internal sealed record SurfacePassPlan(
 internal sealed class SpinePools : IDisposable
 {
     // Matches SpineAbi.SpineWorldMeta:
-    // 16B header + 65536*8B compMasks + 65536*4B*4 (targets, reads, materials, drawOrder) + 256*4B*2 (surfaceSampled, surfaceStorage)
-    private const uint WorldMetaBytes = 16 + 65536 * 8 + 65536 * 16 + 256 * 8;
+    // 16B header + 65536*8B compMasks + 65536*12B (targets, reads, materials) + 256*8B (surfaceSampled, surfaceStorage) + 65536*4B drawOrder + 16384*4B meshEntities
+    private const uint SurfaceTablesOffset = 16 + 65536 * 8 + 65536 * 12;
+    private const uint WorldMetaBytes = SurfaceTablesOffset + 256 * 8 + 65536 * 4 + 16384 * 4;
     private const uint DefaultComponentCapacity = 4096;
     private const uint DefaultComponentStride = 64;
 
@@ -56,6 +45,10 @@ internal sealed class SpinePools : IDisposable
     private readonly ulong[] _bdaAddresses;
     private readonly byte[] _bdaUniformBytes;
     private readonly TransferBuffer _arenaResetStaging;
+    private readonly TransferBuffer _surfaceTableStaging;
+    private readonly uint[] _surfaceSampled = new uint[256];
+    private readonly uint[] _surfaceStorage = new uint[256];
+    private bool _surfaceTablesDirty = true;
     private readonly Dictionary<string, byte[]> _scalars = new(StringComparer.Ordinal);
 
     private Texture? _finalFrame;
@@ -111,6 +104,7 @@ internal sealed class SpinePools : IDisposable
         _bdaAddresses = new ulong[plan.BdaSlotCount];
         _bdaUniformBytes = new byte[ListReach.BlockBytes(plan.BdaSlotCount)];
         _arenaResetStaging = TransferBuffer.Create<uint>(device, TransferBufferUsage.Upload, 4);
+        _surfaceTableStaging = TransferBuffer.Create<uint>(device, TransferBufferUsage.Upload, 512);
 
         foreach (SpineCacheGroup g in plan.CachedGroups)
             _dirtyCacheGroups.Add(g.GroupId);
@@ -199,6 +193,24 @@ internal sealed class SpinePools : IDisposable
             dst[i] = _bdaAddresses[i];
     }
 
+    public void UploadSurfaceTables(CommandBuffer cmd)
+    {
+        if (!_surfaceTablesDirty)
+            return;
+        _surfaceTablesDirty = false;
+        Span<uint> dst = _surfaceTableStaging.Map<uint>(cycle: true);
+        _surfaceSampled.AsSpan().CopyTo(dst[..256]);
+        _surfaceStorage.AsSpan().CopyTo(dst.Slice(256, 256));
+        _surfaceTableStaging.Unmap();
+
+        CopyPass copy = cmd.BeginCopyPass();
+        copy.UploadToBuffer(
+            new TransferBufferLocation { TransferBuffer = _surfaceTableStaging.Handle, Offset = 0 },
+            new BufferRegion { Buffer = _worldMeta.Handle, Offset = SurfaceTablesOffset, Size = 2048 },
+            cycle: false);
+        cmd.EndCopyPass(copy);
+    }
+
     public IReadOnlyList<SurfacePassPlan> BuildActiveSurfacePasses()
     {
         if (_finalFrame is null)
@@ -210,36 +222,19 @@ internal sealed class SpinePools : IDisposable
             if (frag.ReadsBackdrop) { hasBackdropReader = true; break; }
         }
 
-        if (!hasBackdropReader)
+        uint backdropIdx = 0u;
+        if (hasBackdropReader)
         {
-            return
-            [
-                new SurfacePassPlan(
-                    "FinalFrame", Epoch: 0, _finalFrame, DepthTarget: null,
-                    LoadOp.Clear, NeedsMsaaDepthCopy: false, TriggersBackdropSnapshot: false,
-                    BackdropMipTarget: null, BackdropBindlessIndex: 0u),
-            ];
+            EnsureBackdropMipTexture(_finalFrame.Width, _finalFrame.Height);
+            backdropIdx = _backdropMipTexture is not null ? DeviceLayer.BindlessSampled(_backdropMipTexture) : 0u;
         }
 
-        EnsureBackdropMipTexture(_finalFrame.Width, _finalFrame.Height);
-        uint backdropIdx = _backdropMipTexture is not null ? DeviceLayer.BindlessSampled(_backdropMipTexture) : 0u;
-
-        // Wall #1 Pass Epoch split: Epoch 0 (Clear) -> Resolve + Mip Pyramid -> Epoch 1 (Load)
-        return
-        [
-            new SurfacePassPlan(
-                "FinalFrame", Epoch: 0, _finalFrame, DepthTarget: null,
-                LoadOp.Clear, NeedsMsaaDepthCopy: false, TriggersBackdropSnapshot: true,
-                BackdropMipTarget: _backdropMipTexture, BackdropBindlessIndex: 0u),
-            new SurfacePassPlan(
-                "FinalFrame", Epoch: 1, _finalFrame, DepthTarget: null,
-                LoadOp.Load, NeedsMsaaDepthCopy: false, TriggersBackdropSnapshot: false,
-                BackdropMipTarget: _backdropMipTexture, BackdropBindlessIndex: backdropIdx),
-        ];
+        return SpineSurfaceGraph.Build(_plan, _surfacePools, _surfaceDepthPools, _finalFrame, _backdropMipTexture, backdropIdx);
     }
 
     private void EnsurePoolTextures(uint screenW, uint screenH)
     {
+        uint nextSurfId = 1u;
         foreach (SpineSurfacePool sp in _plan.SurfacePools)
         {
             Texture?[] arr = _surfacePools[sp.Name];
@@ -247,6 +242,7 @@ internal sealed class SpinePools : IDisposable
             uint h = sp.ScreenSized ? Math.Max(1u, screenH) : (uint)Math.Max(1, sp.Height);
             TextureFormat fmt = ParseFormat(sp.Format);
             uint mips = (uint)Math.Max(1, sp.Mips);
+            int count = Math.Max(1, sp.Count);
 
             for (int i = 0; i < arr.Length; i++)
             {
@@ -256,8 +252,15 @@ internal sealed class SpinePools : IDisposable
                 arr[i] = Texture.Create2D(_device, $"spine:{sp.Name}[{i}]", w, h, fmt,
                     TextureUsageFlags.ColorTarget | TextureUsageFlags.Sampler | TextureUsageFlags.ComputeStorageRead | TextureUsageFlags.ComputeStorageWrite,
                     levelCount: mips);
-                _ = DeviceLayer.BindlessSampled(arr[i]!);
-                _ = DeviceLayer.BindlessStorage(arr[i]!);
+                uint sampledIdx = DeviceLayer.BindlessSampled(arr[i]!);
+                uint storageIdx = DeviceLayer.BindlessStorage(arr[i]!);
+                uint surfId = nextSurfId + (uint)i;
+                if (i < count && surfId < 256u)
+                {
+                    _surfaceSampled[surfId] = sampledIdx;
+                    _surfaceStorage[surfId] = storageIdx;
+                    _surfaceTablesDirty = true;
+                }
             }
 
             if (sp.DepthStencil && _surfaceDepthPools.TryGetValue(sp.Name, out Texture?[]? depthArr))
@@ -271,6 +274,7 @@ internal sealed class SpinePools : IDisposable
                         TextureUsageFlags.DepthStencilTarget | TextureUsageFlags.Sampler);
                 }
             }
+            nextSurfId += (uint)count;
         }
     }
 
@@ -368,6 +372,7 @@ internal sealed class SpinePools : IDisposable
 
     public void Dispose()
     {
+        _surfaceTableStaging.Dispose();
         _arenaResetStaging.Dispose();
         _backdropMipTexture?.Dispose();
         _worldMeta.Dispose();

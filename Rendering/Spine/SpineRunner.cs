@@ -59,6 +59,7 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
         _pools.FlipHistorySlots();
         _pools.UploadStaged(cmd, _bridge.TakeStagedInboxes(), _bridge.TakeStagedScalars(), _bridge.TakeStagedTextures());
         _pools.BindFinalFrame(swapchainTarget, _bridge.FinalFrameSamples);
+        _pools.UploadSurfaceTables(cmd);
         _pools.RefreshBdaAddresses();
 
         var frameUniform = new SpineFrameUniform
@@ -106,8 +107,10 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
                 break;
 
             // GPU-driven Draw Prep for this Surface & Pass Epoch
-            _drawPrep.Dispatch(cmd, _plan, _pools.WorldMetaAddress, frameUniform.EntityCount, targetSurfaceId: 0u, epoch: (uint)pass.Epoch);
+            _drawPrep.Dispatch(cmd, _plan, _pools.WorldMetaAddress, frameUniform.EntityCount, targetSurfaceId: pass.SurfaceId, epoch: (uint)pass.Epoch);
 
+            frameUniform.ScreenWidth = pass.ColorTarget.Width;
+            frameUniform.ScreenHeight = pass.ColorTarget.Height;
             frameUniform.BackdropBindless = pass.BackdropBindlessIndex;
             if (pass.BackdropMipTarget is not null && pass.Epoch > 0)
                 DeviceLayer.BindlessReady(cmd, pass.BackdropMipTarget, storage: false);
@@ -117,7 +120,7 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
                 Texture = pass.ColorTarget.Handle,
                 LoadOp = pass.LoadOp,
                 StoreOp = StoreOp.Store,
-                ClearColor = MoonWorks.Graphics.Color.Black,
+                ClearColor = pass.IsOffscreen ? new MoonWorks.Graphics.Color(0, 0, 0, 0) : MoonWorks.Graphics.Color.Black,
             };
 
             RenderPass rp = pass.DepthTarget is { } depth
@@ -128,6 +131,12 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
 
             ExecuteDrawStreams(cmd, rp, pass, sampleCount, in frameUniform);
             cmd.EndRenderPass(rp);
+
+            if (pass.IsOffscreen)
+            {
+                DeviceLayer.BindlessReady(cmd, pass.ColorTarget, storage: false);
+                DeviceLayer.Barrier(cmd);
+            }
 
             // Wall #1 Pass Epoch transition: snapshot rendered surface into mipmapped backdrop pyramid
             if (pass.TriggersBackdropSnapshot && pass.BackdropMipTarget is { } mipTarget)
@@ -182,6 +191,34 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
         {
             DeviceLayer.GenerateDraw(cmd, rp, dgcHandles, _drawPrep.OpaqueCommandsAddr, _drawPrep.OpaqueCountAddr, SpineDrawPrep.MaxDraws, mesh: false);
             DeviceLayer.GenerateDraw(cmd, rp, dgcHandles, _drawPrep.OrderedCommandsAddr, _drawPrep.OrderedCountAddr, SpineDrawPrep.MaxDraws, mesh: false);
+
+            int meshCount = _plan.Shaders.Geometry.Count;
+            if (meshCount > 0)
+            {
+                var meshPipelines = new GraphicsPipeline[meshCount];
+                Span<ulong> meshHandles = stackalloc ulong[meshCount];
+                for (int g = 0; g < meshCount; g++)
+                {
+                    GeometryShaderEntry geom = _plan.Shaders.Geometry[g];
+                    FragmentShaderEntry frag = (geom.EntityComponent is { } ec
+                        ? _plan.Shaders.FindFragmentByComponent(ec)
+                        : null) ?? _plan.Shaders.Fragments[0];
+                    meshPipelines[g] = _pipelines.GetOrCreateGraphics(
+                        _pipelines.GetGeometryShader(geom.Id), geometryId: geom.Id + 1, frag, pass.ColorTarget.Format, samples, pass.DepthTarget?.Format);
+                    meshHandles[g] = DeviceLayer.Pipeline(meshPipelines[g]);
+                }
+
+                rp.BindGraphicsPipeline(meshPipelines[0]);
+                cmd.PushVertexUniformData(frameUniform, slot: 0);
+                cmd.PushFragmentUniformData(frameUniform, slot: 0);
+                fixed (byte* p = bda)
+                {
+                    cmd.PushVertexUniformData(p, (uint)bda.Length, ListReach.Slot);
+                    cmd.PushFragmentUniformData(p, (uint)bda.Length, ListReach.Slot);
+                }
+                DeviceLayer.GenerateDraw(cmd, rp, meshHandles, _drawPrep.OpaqueMeshCommandsAddr, _drawPrep.OpaqueMeshCountAddr, (uint)meshCount, mesh: true);
+                DeviceLayer.GenerateDraw(cmd, rp, meshHandles, _drawPrep.OrderedMeshCommandsAddr, _drawPrep.OrderedMeshCountAddr, (uint)meshCount, mesh: true);
+            }
         }
         else
         {

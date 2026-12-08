@@ -29,13 +29,15 @@ internal sealed class SpineDrawPrep : IDisposable
         public ulong WorldMetaAddr;
         public ulong OpaqueCmdAddr;
         public ulong OrderedCmdAddr;
+        public ulong OpaqueMeshCmdAddr;
+        public ulong OrderedMeshCmdAddr;
         public ulong CountsAddr;
         public uint EntityCount;
         public uint TargetSurfaceId;
         public uint Epoch;
         public uint ShaderCount;
         public fixed uint ShaderCompBits[MaxShaders];
-        public fixed uint ShaderFlags[MaxShaders]; // bit 0 = Opaque, bit 1 = ReadsBackdrop
+        public fixed uint ShaderFlags[MaxShaders]; // bit 0 = Opaque, bit 1 = ReadsBackdrop, bit 2 = IsMeshlet, bits 8..15 = meshIdx
     }
 
     private const string DrawPrepSlang = """
@@ -45,12 +47,18 @@ internal sealed class SpineDrawPrep : IDisposable
             uint targets[65536];
             uint reads[65536];
             uint materials[65536];
+            uint surfaceSampled[256];
+            uint surfaceStorage[256];
+            uint drawOrder[65536];
+            uint meshEntities[16384];
         };
         struct DrawCmd { uint pipeline; uint vertexCount; uint instanceCount; uint firstVertex; uint firstInstance; uint pad0; uint pad1; uint pad2; };
         struct PrepArgs {
             uint64_t worldMetaAddr;
             uint64_t opaqueCmdAddr;
             uint64_t orderedCmdAddr;
+            uint64_t opaqueMeshCmdAddr;
+            uint64_t orderedMeshCmdAddr;
             uint64_t countsAddr;
             uint entityCount;
             uint targetSurfaceId;
@@ -78,6 +86,8 @@ internal sealed class SpineDrawPrep : IDisposable
             uint* counts = (uint*)args.countsAddr;
             DrawCmd* opaqueBuf = (DrawCmd*)args.opaqueCmdAddr;
             DrawCmd* orderedBuf = (DrawCmd*)args.orderedCmdAddr;
+            DrawCmd* opaqueMeshBuf = (DrawCmd*)args.opaqueMeshCmdAddr;
+            DrawCmd* orderedMeshBuf = (DrawCmd*)args.orderedMeshCmdAddr;
 
             for (uint s = 0u; s < args.shaderCount; s++)
             {
@@ -89,6 +99,20 @@ internal sealed class SpineDrawPrep : IDisposable
                     continue;
 
                 bool isOpaque = (flags & 1u) != 0u;
+                bool isMeshlet = (flags & 4u) != 0u;
+                if (isMeshlet)
+                {
+                    uint mIdx = (flags >> 8u) & 31u;
+                    uint slot;
+                    if (isOpaque)
+                        InterlockedAdd(opaqueMeshBuf[mIdx].vertexCount, 1u, slot);
+                    else
+                        InterlockedAdd(orderedMeshBuf[mIdx].vertexCount, 1u, slot);
+                    if (slot < 512u)
+                        world->meshEntities[mIdx * 512u + slot] = e;
+                    continue;
+                }
+
                 uint idx;
                 if (isOpaque)
                 {
@@ -152,8 +176,11 @@ internal sealed class SpineDrawPrep : IDisposable
     private readonly Shader _quadVertex;
     private readonly Buffer _opaqueCommands;
     private readonly Buffer _orderedCommands;
+    private readonly Buffer _opaqueMeshCommands;
+    private readonly Buffer _orderedMeshCommands;
     private readonly Buffer _countsBuffer;
     private readonly TransferBuffer _zeroCounts;
+    private readonly TransferBuffer _initMeshCmds;
 
     public SpineDrawPrep(GraphicsDevice device)
     {
@@ -179,19 +206,34 @@ internal sealed class SpineDrawPrep : IDisposable
         BufferUsageFlags flags = BufferUsageFlags.ComputeStorageRead | BufferUsageFlags.ComputeStorageWrite | BufferUsageFlags.Indirect;
         _opaqueCommands = Buffer.Create<byte>(device, flags, MaxDraws * DrawCommandBytes);
         _orderedCommands = Buffer.Create<byte>(device, flags, MaxDraws * DrawCommandBytes);
+        _opaqueMeshCommands = Buffer.Create<byte>(device, flags, (uint)MaxShaders * DrawCommandBytes);
+        _orderedMeshCommands = Buffer.Create<byte>(device, flags, (uint)MaxShaders * DrawCommandBytes);
         _countsBuffer = Buffer.Create<uint>(device, flags, 4);
 
         _zeroCounts = TransferBuffer.Create<uint>(device, TransferBufferUsage.Upload, 4);
-        Span<uint> z = _zeroCounts.Map<uint>(cycle: false);
-        z.Clear();
-        _zeroCounts.Unmap();
+        _initMeshCmds = TransferBuffer.Create<uint>(device, TransferBufferUsage.Upload, (uint)(MaxShaders * 8));
+        Span<uint> m = _initMeshCmds.Map<uint>(cycle: false);
+        m.Clear();
+        for (uint i = 0; i < MaxShaders; i++)
+        {
+            int o = (int)(i * 8);
+            m[o] = i;      // pipeline index in mesh PipelineSet
+            m[o + 1] = 0u; // groupCountX (incremented atomically by DrawPrep)
+            m[o + 2] = 1u; // groupCountY
+            m[o + 3] = 1u; // groupCountZ
+        }
+        _initMeshCmds.Unmap();
     }
 
     public Shader QuadVertex => _quadVertex;
     public ulong OpaqueCommandsAddr => DeviceLayer.Addresses ? DeviceLayer.Address(_opaqueCommands) : 0;
     public ulong OrderedCommandsAddr => DeviceLayer.Addresses ? DeviceLayer.Address(_orderedCommands) : 0;
+    public ulong OpaqueMeshCommandsAddr => DeviceLayer.Addresses ? DeviceLayer.Address(_opaqueMeshCommands) : 0;
+    public ulong OrderedMeshCommandsAddr => DeviceLayer.Addresses ? DeviceLayer.Address(_orderedMeshCommands) : 0;
     public ulong OpaqueCountAddr => DeviceLayer.Addresses ? DeviceLayer.Address(_countsBuffer) : 0;
     public ulong OrderedCountAddr => DeviceLayer.Addresses ? DeviceLayer.Address(_countsBuffer) + 4UL : 0;
+    public ulong OpaqueMeshCountAddr => DeviceLayer.Addresses ? DeviceLayer.Address(_countsBuffer) + 8UL : 0;
+    public ulong OrderedMeshCountAddr => DeviceLayer.Addresses ? DeviceLayer.Address(_countsBuffer) + 12UL : 0;
 
     public unsafe void Dispatch(
         CommandBuffer cmd,
@@ -204,12 +246,32 @@ internal sealed class SpineDrawPrep : IDisposable
         if (worldMetaAddr == 0 || plan.Shaders.Fragments.Count == 0)
             return;
 
-        // Zero draw counts for this pass/epoch
+        uint meshCount = (uint)Math.Min(plan.Shaders.Geometry.Count, MaxShaders);
+        Span<uint> z = _zeroCounts.Map<uint>(cycle: true);
+        z[0] = 0u;
+        z[1] = 0u;
+        z[2] = meshCount;
+        z[3] = meshCount;
+        _zeroCounts.Unmap();
+
+        // Zero vertex draw counts and reset mesh indirect commands for this pass/epoch
         CopyPass copy = cmd.BeginCopyPass();
         copy.UploadToBuffer(
             new TransferBufferLocation { TransferBuffer = _zeroCounts.Handle, Offset = 0 },
             new BufferRegion { Buffer = _countsBuffer.Handle, Offset = 0, Size = 16 },
             cycle: false);
+        if (meshCount > 0)
+        {
+            uint meshBytes = meshCount * DrawCommandBytes;
+            copy.UploadToBuffer(
+                new TransferBufferLocation { TransferBuffer = _initMeshCmds.Handle, Offset = 0 },
+                new BufferRegion { Buffer = _opaqueMeshCommands.Handle, Offset = 0, Size = meshBytes },
+                cycle: false);
+            copy.UploadToBuffer(
+                new TransferBufferLocation { TransferBuffer = _initMeshCmds.Handle, Offset = 0 },
+                new BufferRegion { Buffer = _orderedMeshCommands.Handle, Offset = 0, Size = meshBytes },
+                cycle: false);
+        }
         cmd.EndCopyPass(copy);
         DeviceLayer.Barrier(cmd);
 
@@ -218,6 +280,8 @@ internal sealed class SpineDrawPrep : IDisposable
             WorldMetaAddr = worldMetaAddr,
             OpaqueCmdAddr = OpaqueCommandsAddr,
             OrderedCmdAddr = OrderedCommandsAddr,
+            OpaqueMeshCmdAddr = OpaqueMeshCommandsAddr,
+            OrderedMeshCmdAddr = OrderedMeshCommandsAddr,
             CountsAddr = OpaqueCountAddr,
             EntityCount = Math.Max(256u, entityCount),
             TargetSurfaceId = targetSurfaceId,
@@ -229,11 +293,21 @@ internal sealed class SpineDrawPrep : IDisposable
         foreach (SpineComponentSlot c in plan.Components)
             compByName[c.Name] = (uint)c.ComponentId;
 
+        var meshByComp = new Dictionary<string, uint>(StringComparer.Ordinal);
+        for (int g = 0; g < (int)meshCount; g++)
+        {
+            if (plan.Shaders.Geometry[g].EntityComponent is { } ec)
+                meshByComp[ec] = (uint)g;
+        }
+
         for (int i = 0; i < (int)args.ShaderCount; i++)
         {
             FragmentShaderEntry f = plan.Shaders.Fragments[i];
             args.ShaderCompBits[i] = f.PrimaryComponent is { } cname && compByName.TryGetValue(cname, out uint bit) ? bit : 63u;
-            args.ShaderFlags[i] = (f.Opaque ? 1u : 0u) | (f.ReadsBackdrop ? 2u : 0u);
+            uint flags = (f.Opaque ? 1u : 0u) | (f.ReadsBackdrop ? 2u : 0u);
+            if (f.PrimaryComponent is { } pc && meshByComp.TryGetValue(pc, out uint mIdx))
+                flags |= 4u | (mIdx << 8);
+            args.ShaderFlags[i] = flags;
         }
 
         ComputePass pass = cmd.BeginComputePass([], []);
@@ -247,8 +321,11 @@ internal sealed class SpineDrawPrep : IDisposable
 
     public void Dispose()
     {
+        _initMeshCmds.Dispose();
         _zeroCounts.Dispose();
         _countsBuffer.Dispose();
+        _orderedMeshCommands.Dispose();
+        _opaqueMeshCommands.Dispose();
         _orderedCommands.Dispose();
         _opaqueCommands.Dispose();
         _quadVertex.Dispose();

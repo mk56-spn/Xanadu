@@ -20,7 +20,8 @@ internal static class SpineBodyLowerer
         IReadOnlyList<SpineComponentSlot> components,
         IReadOnlyList<SpineTagBit> tags,
         bool isFragment,
-        bool isMeshlet = false)
+        bool isMeshlet = false,
+        string? meshPartName = null)
     {
         List<XsToken> tokens = Lexer.Read(body, "<spine-body>");
         if (tokens.Count == 0)
@@ -117,6 +118,29 @@ internal static class SpineBodyLowerer
                 sb.Append("/* raster emitted */");
                 pos = tokens[endIdx].End;
                 k = endIdx;
+            }
+            else if (isMeshlet && meshPartName is not null && tok.Text == meshPartName
+                     && k + 3 < tokens.Count && tokens[k + 1].Is(".") && tokens[k + 3].Is("(")
+                     && tokens[k + 2].Text is "setCounts" or "setCorner" or "setTriangle")
+            {
+                string method = tokens[k + 2].Text;
+                int closeParen = FindMatchingParen(tokens, k + 3);
+                if (closeParen < tokens.Count)
+                {
+                    AppendGap(sb, body, ref pos, tok.Start);
+                    string argText = body[tokens[k + 3].End..tokens[closeParen].Start].Trim();
+                    List<string> args = SplitTopLevelCommas(argText);
+                    if (method == "setCounts" && args.Count == 2)
+                        sb.Append($"SetMeshOutputCounts({args[0]}, {args[1]})");
+                    else if (method == "setCorner" && args.Count >= 3)
+                        sb.Append($"_verts[{args[0]}] = {meshPartName}.makeCorner({string.Join(", ", args.Skip(1))})");
+                    else if (method == "setTriangle" && args.Count == 4)
+                        sb.Append($"_tris[{args[0]}] = uint3({args[1]}, {args[2]}, {args[3]})");
+                    else
+                        sb.Append(body[tok.Start..tokens[closeParen].End]);
+                    pos = tokens[closeParen].End;
+                    k = closeParen;
+                }
             }
         }
 
@@ -235,6 +259,21 @@ internal static class SpineBodyLowerer
             if (depth == 0 && t.Is(stop))
                 return i;
             depth += t.Is("(") || t.Is("[") || t.Is("{") ? 1 : t.Is(")") || t.Is("]") || t.Is("}") ? -1 : 0;
+        }
+        return tokens.Count;
+    }
+
+    private static int FindMatchingParen(List<XsToken> tokens, int openIdx)
+    {
+        int depth = 0;
+        for (int i = openIdx; i < tokens.Count; i++)
+        {
+            if (tokens[i].Is("(")) depth++;
+            else if (tokens[i].Is(")"))
+            {
+                depth--;
+                if (depth == 0) return i;
+            }
         }
         return tokens.Count;
     }

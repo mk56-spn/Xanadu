@@ -19,10 +19,10 @@ internal sealed class SpineLab : ILabExperiment
     public string[] Notes =>
     [
         "3-Doll Matryoshka Spine live GPU proof.",
-        "Doll 1: spawns bg + shared FrostedGlass material + panel (MaterialRef).",
-        "Epoch 0: opaque procedural neon grid.",
-        "Wall #1: hardware blit + 7-level backdrop mip pyramid.",
-        "Epoch 1: FrostedGlass panel sampling backdrop.sampleLod via set-4 bindless.",
+        "Doll 1: spawns bg + offscreen Badge surface + FrostedGlass + 3D meshlet HoloCard.",
+        "Offscreen DAG: BadgeEmblem renders into pooled 256x256 Surface.",
+        "Epoch 0: opaque neon grid + Wall #1 7-level backdrop mip pyramid.",
+        "Epoch 1: FrostedGlass (backdrop.sampleLod) + Meshlet HoloCard (sampleSurface).",
     ];
 
     public IToolStage CreateStage(LabContext context, Handle parent, Rect2 area) => new Stage(context, parent, area);
@@ -30,6 +30,8 @@ internal sealed class SpineLab : ILabExperiment
     private sealed class Stage : IToolStage
     {
         private const string SceneXs = """
+            pool Surface BadgeSurfaces[1] { format: rgba16f, size: (256, 256) };
+
             component NeonBackdrop {
                 float scale;
                 float speed;
@@ -41,6 +43,15 @@ internal sealed class SpineLab : ILabExperiment
                 float cornerRadius;
             }
 
+            component BadgeEmblem {
+                float pulse;
+            }
+
+            component HoloCard {
+                Entity surface;
+                float tilt;
+            }
+
             system setup_scene once
             {
                 if (frameIndex > 0u)
@@ -50,14 +61,39 @@ internal sealed class SpineLab : ILabExperiment
                 add NeonBackdrop(scale: 12.0, speed: 1.5) to bg;
                 add Target(FinalFrame) to bg;
 
+                let badgeSurf = BadgeSurfaces.claim();
+                let badge = spawn;
+                add BadgeEmblem(pulse: 2.0) to badge;
+                add Target(badgeSurf) to badge;
+
                 let glassMat = spawn;
                 add FrostedGlass(blurLod: 3.5, tint: float4(0.08, 0.14, 0.28, 0.35), cornerRadius: 36.0) to glassMat;
-                // Material entity itself does not draw to FinalFrame
                 _spineWorld()->targets[glassMat.id] = 255u;
 
                 let panel = spawn;
                 add Target(FinalFrame) to panel;
                 add MaterialRef(glassMat) to panel;
+
+                let card = spawn;
+                add HoloCard(surface: badgeSurf, tilt: 0.14) to card;
+                add Target(FinalFrame) to card;
+                add Reads(badgeSurf) to card;
+            }
+
+            [Opaque]
+            system badge_emblem
+                each fragment px of entity e (in BadgeEmblem b)
+            {
+                float2 d = px.uv - float2(0.5, 0.5);
+                float r = length(d);
+                float ring = smoothstep(0.46, 0.40, r) - smoothstep(0.32, 0.27, r);
+                float core = smoothstep(0.22, 0.06, r);
+                float rays = 0.5 + 0.5 * sin(atan2(d.y, d.x) * 8.0 + time * b.pulse);
+                float3 gold = float3(1.0, 0.78, 0.18);
+                float3 amber = float3(0.98, 0.36, 0.12);
+                float3 bg = float3(0.06, 0.05, 0.12);
+                float3 col = lerp(bg, lerp(amber, gold, rays), saturate(ring + core));
+                merge float4(col, 1.0) into e.target;
             }
 
             [Opaque]
@@ -92,6 +128,34 @@ internal sealed class SpineLab : ILabExperiment
                 float3 behind = backdrop.sampleLod(px.screenUv, g.blurLod).rgb;
                 float3 tinted = lerp(behind, g.tint.rgb, g.tint.a) + float3(0.7, 0.9, 1.0) * border;
                 merge float4(tinted, mask) into e.target with blend mix;
+            }
+
+            system holo_card_mesh
+                each meshlet m (4 corners, 2 triangles) of entity e (in HoloCard c)
+            {
+                m.setCounts(4u, 2u);
+                if (_tid.x == 0u)
+                {
+                    float t = c.tilt;
+                    m.setCorner(0u, float4( 0.42,  0.76 - t, 0.0, 1.0), float2(0.0, 0.0));
+                    m.setCorner(1u, float4( 0.88,  0.86,     0.0, 1.0), float2(1.0, 0.0));
+                    m.setCorner(2u, float4( 0.88,  0.22,     0.0, 1.0), float2(1.0, 1.0));
+                    m.setCorner(3u, float4( 0.42,  0.32 + t, 0.0, 1.0), float2(0.0, 1.0));
+                    m.setTriangle(0u, 0u, 1u, 2u);
+                    m.setTriangle(1u, 0u, 2u, 3u);
+                }
+                raster m;
+            }
+
+            system holo_card_frag
+                each fragment px of entity e (in HoloCard c)
+                reads backdrop
+            {
+                float4 badge = sampleSurface(c.surface, px.uv);
+                float edge = max(abs(px.uv.x - 0.5), abs(px.uv.y - 0.5));
+                float rim = smoothstep(0.45, 0.49, edge);
+                float3 col = badge.rgb + float3(0.4, 0.85, 1.0) * rim * 0.7;
+                merge float4(col, 0.95) into e.target with blend mix;
             }
             """;
 

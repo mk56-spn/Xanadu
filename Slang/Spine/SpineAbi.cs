@@ -56,6 +56,7 @@ internal static class SpineAbi
         sb.AppendLine("    uint surfaceSampled[256];");
         sb.AppendLine("    uint surfaceStorage[256];");
         sb.AppendLine("    uint drawOrder[65536];");
+        sb.AppendLine("    uint meshEntities[16384];");
         sb.AppendLine("};");
 
         // 1-frame atomic Bump Arena (BDA slot 1)
@@ -93,10 +94,26 @@ internal static class SpineAbi
         sb.AppendLine("    if (idx == 0u) return float4(0.0, 0.0, 0.0, 0.0);");
         sb.AppendLine("    return xanaduBindless2D[NonUniformResourceIndex(idx)].SampleLevel(xanaduBindlessSamplers[0], uv, 0.0);");
         sb.AppendLine("}");
+        sb.AppendLine("float4 sampleSurfaceLod(Entity surf, float2 uv, float lod) {");
+        sb.AppendLine("    uint idx = _spineWorld()->surfaceSampled[surf.id & 255u];");
+        sb.AppendLine("    if (idx == 0u) return float4(0.0, 0.0, 0.0, 0.0);");
+        sb.AppendLine("    return xanaduBindless2D[NonUniformResourceIndex(idx)].SampleLevel(xanaduBindlessSamplers[0], uv, lod);");
+        sb.AppendLine("}");
         sb.AppendLine("void storeSurface(Entity surf, uint2 pixel, float4 val) {");
         sb.AppendLine("    uint idx = _spineWorld()->surfaceStorage[surf.id & 255u];");
         sb.AppendLine("    if (idx != 0u) xanaduBindlessStorage[NonUniformResourceIndex(idx)][pixel] = val;");
         sb.AppendLine("}");
+        sb.AppendLine();
+
+        // Surface pool handles (`pool.claim()` returns a deterministic Surface Entity id >= 1)
+        uint nextSurfId = 1u;
+        foreach (SpineSurfacePool sp in ir.SurfacePools)
+        {
+            uint baseId = nextSurfId;
+            sb.AppendLine($"struct _SpinePool_{sp.Name} {{ Entity claim() {{ Entity s = {{ {baseId}u, 1u }}; return s; }} Entity slot(uint i) {{ Entity s = {{ {baseId}u + i, 1u }}; return s; }} }};");
+            sb.AppendLine($"static const _SpinePool_{sp.Name} {sp.Name} = {{}};");
+            nextSurfId += (uint)Math.Max(1, sp.Count);
+        }
         sb.AppendLine();
 
         // Doll 2 -> Doll 3 default fragment ancestry & varyings

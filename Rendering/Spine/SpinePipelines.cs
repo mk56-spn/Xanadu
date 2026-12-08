@@ -19,6 +19,7 @@ internal sealed class SpinePipelines : IDisposable
 
     private readonly GraphicsDevice _device;
     private readonly Dictionary<string, ComputePipeline> _compute = new(StringComparer.Ordinal);
+    private readonly Dictionary<int, Shader> _geometryShaders = [];
     private readonly Dictionary<int, Shader> _fragmentShaders = [];
     private readonly Dictionary<GraphicsKey, GraphicsPipeline> _graphics = [];
 
@@ -39,6 +40,16 @@ internal sealed class SpinePipelines : IDisposable
             _compute[step.Name] = ComputePipeline.Create(_device, step.Shader.Spirv, "main", info);
         }
 
+        foreach (GeometryShaderEntry geom in plan.Shaders.Geometry)
+        {
+            _geometryShaders[geom.Id] = Shader.Create(_device, geom.Shader.Spirv, "main", new ShaderCreateInfo
+            {
+                Format = ShaderFormat.SPIRV,
+                Stage = ShaderStage.Vertex, // device_layer promotes MeshEXT SPIR-V to VK_SHADER_STAGE_MESH_BIT_EXT
+                NumUniformBuffers = 4,
+            });
+        }
+
         foreach (FragmentShaderEntry frag in plan.Shaders.Fragments)
         {
             _fragmentShaders[frag.Id] = Shader.Create(_device, frag.Shader.Spirv, "main", new ShaderCreateInfo
@@ -51,6 +62,8 @@ internal sealed class SpinePipelines : IDisposable
     }
 
     public ComputePipeline GetCompute(string stepName) => _compute[stepName];
+
+    public Shader GetGeometryShader(int geometryId) => _geometryShaders[geometryId];
 
     public Shader GetFragmentShader(int fragmentId) => _fragmentShaders[fragmentId];
 
@@ -135,9 +148,11 @@ internal sealed class SpinePipelines : IDisposable
     {
         foreach (ComputePipeline p in _compute.Values) p.Dispose();
         foreach (GraphicsPipeline g in _graphics.Values) g.Dispose();
+        foreach (Shader s in _geometryShaders.Values) s.Dispose();
         foreach (Shader s in _fragmentShaders.Values) s.Dispose();
         _compute.Clear();
         _graphics.Clear();
+        _geometryShaders.Clear();
         _fragmentShaders.Clear();
     }
 }

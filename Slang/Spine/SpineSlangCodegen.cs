@@ -67,7 +67,7 @@ internal static class SpineSlangCodegen
         {
             SpineGeometrySystem sys = ir.GeometrySystems[i];
             string entry = $"_spine_d2_{sys.Name}";
-            mesh.Add(new EmittedEntry(entry, "mesh", EmitDoll2Entry(sys, entry, components, tags), sys.Name, i));
+            mesh.Add(new EmittedEntry(entry, "mesh", EmitDoll2Entry(sys, entry, i, components, tags), sys.Name, i));
         }
 
         List<EmittedEntry> fragment = [];
@@ -156,6 +156,7 @@ internal static class SpineSlangCodegen
     private static string EmitDoll2Entry(
         SpineGeometrySystem sys,
         string entry,
+        int meshIndex,
         List<SpineComponentSlot> components,
         List<SpineTagBit> tags)
     {
@@ -181,11 +182,14 @@ internal static class SpineSlangCodegen
         sb.AppendLine($"[shader(\"mesh\")] [outputtopology(\"triangle\")] [numthreads(32, 1, 1)]");
         sb.AppendLine($"void {entry}(uint3 _tid : SV_GroupThreadID, uint3 _wg : SV_GroupID, OutputVertices<{vType}, {maxVerts}> _verts, OutputIndices<uint3, {maxTris}> _tris)");
         sb.AppendLine("{");
-        sb.AppendLine($"    SetMeshOutputCounts({Math.Min(maxVerts, 4)}, {Math.Min(maxTris, 2)});");
+        sb.AppendLine($"    uint _eid = _spineWorld()->meshEntities[{meshIndex}u * 512u + _wg.x];");
+        if (!sys.BodyText.Contains("setCounts", StringComparison.Ordinal) &&
+            !sys.BodyText.Contains("SetMeshOutputCounts", StringComparison.Ordinal))
+            sb.AppendLine($"    SetMeshOutputCounts({Math.Min(maxVerts, 4)}, {Math.Min(maxTris, 2)});");
 
         if (sys.Meshlet.Entity is { } entName)
         {
-            sb.AppendLine($"    Entity {entName} = {{ _wg.x, 1u }};");
+            sb.AppendLine($"    Entity {entName} = {{ _eid, 1u }};");
             if (sys.Meshlet.Columns is { } cols)
             {
                 foreach (Column col in cols)
@@ -199,12 +203,15 @@ internal static class SpineSlangCodegen
         // Provide meshlet helper object `m` for user body
         sb.AppendLine($"    struct _MeshHelper_{sys.Name} {{");
         sb.AppendLine($"        uint entityId;");
+        sb.AppendLine($"        {vType} makeCorner(float4 clipPos, float2 uv) {{");
+        sb.AppendLine($"            {vType} o = ({vType})0; o.pos = clipPos; o.entityId = entityId; o.primId = 0u; o.uv = uv; o.local = uv * screenSize; o.rectSize = screenSize; o.worldPos = float3(o.local, 0.0); o.normal = float3(0.0, 0.0, 1.0); return o;");
+        sb.AppendLine("        }");
         sb.AppendLine($"        {vType} makeCorner(float4 clipPos, float2 uv, float2 local, float2 rectSize, float3 worldPos, float3 normal) {{");
         sb.AppendLine($"            {vType} o = ({vType})0; o.pos = clipPos; o.entityId = entityId; o.primId = 0u; o.uv = uv; o.local = local; o.rectSize = rectSize; o.worldPos = worldPos; o.normal = normal; return o;");
         sb.AppendLine("        }");
         sb.AppendLine("    };");
-        sb.AppendLine($"    _MeshHelper_{sys.Name} {part} = {{ _wg.x }};");
-        sb.AppendLine(SpineBodyLowerer.Lower(sys.BodyText, components, tags, isFragment: false, isMeshlet: true));
+        sb.AppendLine($"    _MeshHelper_{sys.Name} {part} = {{ _eid }};");
+        sb.AppendLine(SpineBodyLowerer.Lower(sys.BodyText, components, tags, isFragment: false, isMeshlet: true, meshPartName: part));
         sb.AppendLine("}");
         return sb.ToString();
     }
