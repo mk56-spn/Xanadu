@@ -30,7 +30,7 @@ internal sealed class RepeatIsOverNumbers : SystemRule
 {
     protected override void Check(SystemItem system, Entity item)
     {
-        if (system.Repeat is not null && (system.Domain is not (OnceDomain or IndexDomain) || system.Draws || system.Group is not null))
+        if (system.Repeat is not null && (system.Domain is not (OnceDomain or IndexDomain or PixelDomain) || system.Draws || system.Group is not null))
             Problem(item, system.Line,
                 $"{system.Name} repeats, which is built for systems over numbers (once, each i < n) outside the world's groups");
     }
@@ -64,6 +64,8 @@ internal sealed class MergeInAFragment : SystemRule
 {
     protected override void Check(SystemItem system, Entity item)
     {
+        if (system.Domain is FragmentDomain)
+            return;
         Token[] tokens = [.. Analysis.Words(item.Parent).Select(word => word.GetComponent<Lexeme>().Token)];
         Span[] fragments = [.. system.Statements.Where(statement => statement.Kind == StatementKind.Fragment)
             .Select(fragment => Block(tokens, fragment))];

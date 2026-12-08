@@ -1,0 +1,72 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using XSlang;
+using XSlang.Compiler;
+
+namespace Xanadu.Slang.Spine;
+
+/// <summary>
+/// Resolves <c>use &lt;module&gt;;</c> live-library imports transitively from search directories
+/// (e.g. <c>Assets/Shaders/Spine</c>) and compiles the full module closure into a <see cref="SpinePlan"/>.
+/// </summary>
+public static class SpineModules
+{
+    public static SpinePlan CompileWithImports(
+        IEnumerable<(string Label, string Text)> entryFiles,
+        params string[] searchDirectories)
+    {
+        List<(string Label, string Text)> resolved = ResolveImports(entryFiles, searchDirectories);
+        return SpineBackend.Compile(resolved);
+    }
+
+    public static List<(string Label, string Text)> ResolveImports(
+        IEnumerable<(string Label, string Text)> entryFiles,
+        params string[] searchDirectories)
+    {
+        var entries = entryFiles.ToList();
+        var loadedModules = new HashSet<string>(StringComparer.Ordinal);
+        var orderedImports = new List<(string Label, string Text)>();
+        var queue = new Queue<(string Label, string Text)>(entries);
+
+        while (queue.Count > 0)
+        {
+            (string label, string text) = queue.Dequeue();
+            XsFile parsed = Parser.ParseFile(label, text);
+            foreach (ImportItem imp in parsed.Items.OfType<ImportItem>())
+            {
+                if (!loadedModules.Add(imp.Module))
+                    continue;
+                string? path = FindModuleFile(imp.Module, searchDirectories);
+                if (path is null)
+                    throw new FileNotFoundException($"XSlang module '{imp.Module}' not found in search directories.", imp.Module);
+                string modText = File.ReadAllText(path);
+                var modFile = (Path.GetFileName(path), modText);
+                orderedImports.Add(modFile);
+                queue.Enqueue(modFile);
+            }
+        }
+
+        // Imported modules come first so their components/helpers are visible to consumers.
+        orderedImports.AddRange(entries);
+        return orderedImports;
+    }
+
+    private static string? FindModuleFile(string moduleName, string[] searchDirectories)
+    {
+        string rel = moduleName.Replace('.', Path.DirectorySeparatorChar);
+        foreach (string dir in searchDirectories)
+        {
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir))
+                continue;
+            string direct = Path.Combine(dir, rel + ".xs");
+            if (File.Exists(direct))
+                return direct;
+            string nested = Path.Combine(dir, rel, "mod.xs");
+            if (File.Exists(nested))
+                return nested;
+        }
+        return null;
+    }
+}

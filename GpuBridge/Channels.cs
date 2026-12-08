@@ -1,0 +1,51 @@
+namespace Xanadu.GpuBridge;
+
+/// <summary>Typed channel descriptor: CPU ECS writes rows in, GPU ECS reads as an Inbox.</summary>
+public readonly record struct InboxId<T>(string Name) where T : unmanaged;
+
+/// <summary>Typed channel descriptor: GPU ECS emits rows, CPU ECS drains after fence completion.</summary>
+public readonly record struct OutboxId<T>(string Name) where T : unmanaged;
+
+/// <summary>One staged inbox upload for the upcoming GPU frame.</summary>
+public readonly record struct StagedInbox(string Name, ReadOnlyMemory<byte> Bytes, int Count, int Stride);
+
+/// <summary>One staged scalar uniform update for the upcoming GPU frame.</summary>
+public readonly record struct StagedScalar(string Name, ReadOnlyMemory<byte> Bytes);
+
+/// <summary>One staged 2D texture/layer upload for the upcoming GPU frame.</summary>
+public readonly record struct StagedTexture(string Name, int Layer, ReadOnlyMemory<byte> Pixels, int Width, int Height);
+
+/// <summary>
+/// The sole interface CPU-side systems (UI, Logic, Screens, Tools) see for talking to the GPU ECS Spine.
+/// </summary>
+public interface IGpuBridge
+{
+    /// <summary>Reserves <paramref name="count"/> rows for <paramref name="id"/> in the upcoming frame.</summary>
+    Span<T> WriteInbox<T>(InboxId<T> id, int count) where T : unmanaged;
+
+    /// <summary>Stages a named scalar value (float, int, float4, etc.) for the upcoming frame.</summary>
+    void SetScalar<T>(string name, in T value) where T : unmanaged;
+
+    /// <summary>Stages raw RGBA/texel bytes for a named texture surface and layer.</summary>
+    void SetTexture(string name, int layer, ReadOnlySpan<byte> pixels, int width, int height);
+
+    /// <summary>Reads rows emitted by the GPU for <paramref name="id"/> from the newest completed fence.</summary>
+    ReadOnlySpan<T> ReadOutbox<T>(OutboxId<T> id) where T : unmanaged;
+
+    /// <summary>Sample count for the built-in FinalFrame Surface (1 or 4).</summary>
+    int FinalFrameSamples { get; set; }
+}
+
+/// <summary>
+/// Backend side consumed exclusively by <c>Xanadu.Rendering</c>'s <c>SpineRunner</c>.
+/// </summary>
+public interface IGpuBridgeBackend
+{
+    int FinalFrameSamples { get; }
+
+    IReadOnlyList<StagedInbox> TakeStagedInboxes();
+    IReadOnlyList<StagedScalar> TakeStagedScalars();
+    IReadOnlyList<StagedTexture> TakeStagedTextures();
+
+    void PublishOutbox(string name, ReadOnlySpan<byte> bytes, int count);
+}

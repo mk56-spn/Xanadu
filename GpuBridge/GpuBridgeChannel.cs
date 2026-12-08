@@ -1,0 +1,179 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
+namespace Xanadu.GpuBridge;
+
+/// <summary>
+/// Concrete in-memory bridge between CPU ECS systems (<see cref="IGpuBridge"/>)
+/// and the GPU Spine runner (<see cref="IGpuBridgeBackend"/>).
+/// Reuses backing byte buffers per channel to avoid per-frame allocations in steady state.
+/// </summary>
+public sealed class GpuBridgeChannel : IGpuBridge, IGpuBridgeBackend
+{
+    private sealed class ByteSlot
+    {
+        public byte[] Buffer = [];
+        public int ByteLength;
+        public int Count;
+        public int Stride;
+        public bool Dirty;
+
+        public Span<byte> Reserve(int byteLength, int count, int stride)
+        {
+            if (Buffer.Length < byteLength)
+                Buffer = new byte[Math.Max(byteLength, Math.Max(64, Buffer.Length * 2))];
+            ByteLength = byteLength;
+            Count = count;
+            Stride = stride;
+            Dirty = true;
+            return Buffer.AsSpan(0, byteLength);
+        }
+    }
+
+    private sealed class TextureSlot
+    {
+        public byte[] Buffer = [];
+        public int ByteLength;
+        public int Width;
+        public int Height;
+        public int Layer;
+        public bool Dirty;
+    }
+
+    private readonly Dictionary<string, ByteSlot> _inboxes = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ByteSlot> _scalars = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Name, int Layer), TextureSlot> _textures = [];
+    private readonly Dictionary<string, ByteSlot> _outboxes = new(StringComparer.Ordinal);
+
+    private readonly List<StagedInbox> _stagedInboxes = [];
+    private readonly List<StagedScalar> _stagedScalars = [];
+    private readonly List<StagedTexture> _stagedTextures = [];
+
+    private int _finalFrameSamples = 1;
+
+    public int FinalFrameSamples
+    {
+        get => _finalFrameSamples;
+        set
+        {
+            if (value is not (1 or 4))
+                throw new ArgumentOutOfRangeException(nameof(value), value, "FinalFrameSamples must be 1 or 4.");
+            _finalFrameSamples = value;
+        }
+    }
+
+    public Span<T> WriteInbox<T>(InboxId<T> id, int count) where T : unmanaged
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id.Name);
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+
+        int stride = Unsafe.SizeOf<T>();
+        int bytes = checked(count * stride);
+        ByteSlot slot = GetOrAdd(_inboxes, id.Name);
+        Span<byte> raw = slot.Reserve(bytes, count, stride);
+        return MemoryMarshal.Cast<byte, T>(raw);
+    }
+
+    public void SetScalar<T>(string name, in T value) where T : unmanaged
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+
+        int size = Unsafe.SizeOf<T>();
+        ByteSlot slot = GetOrAdd(_scalars, name);
+        Span<byte> raw = slot.Reserve(size, 1, size);
+        MemoryMarshal.Write(raw, in value);
+    }
+
+    public void SetTexture(string name, int layer, ReadOnlySpan<byte> pixels, int width, int height)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentOutOfRangeException.ThrowIfNegative(layer);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
+
+        var key = (name, layer);
+        if (!_textures.TryGetValue(key, out TextureSlot? slot))
+        {
+            slot = new TextureSlot();
+            _textures[key] = slot;
+        }
+
+        if (slot.Buffer.Length < pixels.Length)
+            slot.Buffer = new byte[pixels.Length];
+        pixels.CopyTo(slot.Buffer);
+        slot.ByteLength = pixels.Length;
+        slot.Width = width;
+        slot.Height = height;
+        slot.Layer = layer;
+        slot.Dirty = true;
+    }
+
+    public ReadOnlySpan<T> ReadOutbox<T>(OutboxId<T> id) where T : unmanaged
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id.Name);
+        if (!_outboxes.TryGetValue(id.Name, out ByteSlot? slot) || slot.ByteLength == 0)
+            return [];
+
+        int stride = Unsafe.SizeOf<T>();
+        int usableBytes = (slot.ByteLength / stride) * stride;
+        return MemoryMarshal.Cast<byte, T>(slot.Buffer.AsSpan(0, usableBytes));
+    }
+
+    public IReadOnlyList<StagedInbox> TakeStagedInboxes()
+    {
+        _stagedInboxes.Clear();
+        foreach ((string name, ByteSlot slot) in _inboxes)
+        {
+            if (!slot.Dirty) continue;
+            slot.Dirty = false;
+            _stagedInboxes.Add(new StagedInbox(name, slot.Buffer.AsMemory(0, slot.ByteLength), slot.Count, slot.Stride));
+        }
+        return _stagedInboxes;
+    }
+
+    public IReadOnlyList<StagedScalar> TakeStagedScalars()
+    {
+        _stagedScalars.Clear();
+        foreach ((string name, ByteSlot slot) in _scalars)
+        {
+            if (!slot.Dirty) continue;
+            slot.Dirty = false;
+            _stagedScalars.Add(new StagedScalar(name, slot.Buffer.AsMemory(0, slot.ByteLength)));
+        }
+        return _stagedScalars;
+    }
+
+    public IReadOnlyList<StagedTexture> TakeStagedTextures()
+    {
+        _stagedTextures.Clear();
+        foreach (((string name, int layer), TextureSlot slot) in _textures)
+        {
+            if (!slot.Dirty) continue;
+            slot.Dirty = false;
+            _stagedTextures.Add(new StagedTexture(name, layer, slot.Buffer.AsMemory(0, slot.ByteLength), slot.Width, slot.Height));
+        }
+        return _stagedTextures;
+    }
+
+    public void PublishOutbox(string name, ReadOnlySpan<byte> bytes, int count)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+
+        ByteSlot slot = GetOrAdd(_outboxes, name);
+        int stride = count > 0 ? bytes.Length / count : 0;
+        Span<byte> dst = slot.Reserve(bytes.Length, count, stride);
+        bytes.CopyTo(dst);
+        slot.Dirty = false;
+    }
+
+    private static ByteSlot GetOrAdd(Dictionary<string, ByteSlot> map, string name)
+    {
+        if (!map.TryGetValue(name, out ByteSlot? slot))
+        {
+            slot = new ByteSlot();
+            map[name] = slot;
+        }
+        return slot;
+    }
+}

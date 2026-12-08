@@ -79,6 +79,9 @@ public static class Kind
     public struct Outbox : ITag;
     public struct Block : ITag;
     public struct Query : ITag;
+    public struct Pool : ITag;
+    public struct Module : ITag;
+    public struct Import : ITag;
     public struct Component : ITag;
     public struct Tag : ITag;
     public struct Uniform : ITag;

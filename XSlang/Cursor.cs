@@ -86,7 +86,7 @@ internal sealed class Cursor(IReadOnlyList<Token> tokens, string label)
         while (!Done)
         {
             Token token = Peek();
-            if (depth == 0 && (token.Is(",") || token.Is(";") || token.Is(")") || token.Is("]") || token.Is("{")
+            if (depth == 0 && (token.Is(",") || token.Is(";") || token.Is(")") || token.Is("]") || token.Is("{") || token.Is("}")
                 || (token.IsWord && Array.IndexOf(stops, token.Text) >= 0)))
                 break;
             depth += token.Is("(") || token.Is("[") ? 1 : token.Is(")") || token.Is("]") ? -1 : 0;

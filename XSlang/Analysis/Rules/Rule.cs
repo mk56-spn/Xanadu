@@ -34,7 +34,7 @@ internal abstract class Rule<TItem> : QuerySystem<Parsed> where TItem : Item
     {
         foreach (Entity named in Query.Store.ComponentIndex<Named, string>()[name])
         {
-            if (named.GetComponent<Parsed>().Item is Declaration declaration)
+            if (named.HasComponent<Parsed>() && named.GetComponent<Parsed>().Item is Declaration declaration)
                 return declaration;
         }
 

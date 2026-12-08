@@ -60,12 +60,21 @@ internal sealed class ReadItems : QuerySystem<SourceText, Label>
         if (NameOf(item) is not { } name)
             return made;
         made.AddComponent(new Named(name));
-        // The first word of that name inside the item: words are in order, so start where the item starts.
+        // Skip leading attributes ([...]) and keywords so Declares binds to the declared identifier, not an attribute or type name.
         int k = Array.BinarySearch(starts, item.At.Start);
+        int depth = 0;
         for (k = k < 0 ? ~k : k; k < words.Length && starts[k] < item.At.End; k++)
         {
-            if (words[k].Tags.Has<Word.Name>() && words[k].GetComponent<Lexeme>().Token.Text == name)
+            Token tok = words[k].GetComponent<Lexeme>().Token;
+            if (tok.Is("[")) { depth++; continue; }
+            if (tok.Is("]")) { depth = Math.Max(0, depth - 1); continue; }
+            if (depth > 0 || words[k].Tags.Has<Word.Keyword>())
+                continue;
+            if (words[k].Tags.Has<Word.Name>() && tok.Text == name)
             {
+                // For typed declarations (e.g. `list Foo Foo[4];`), skip the type word if followed by another identifier.
+                if (item is Declaration or UniformItem && k + 1 < words.Length && words[k + 1].Tags.Has<Word.Name>() && !words[k + 1].Tags.Has<Word.Keyword>())
+                    continue;
                 made.AddComponent(new Declares(words[k]));
                 break;
             }
@@ -95,6 +104,9 @@ internal sealed class ReadItems : QuerySystem<SourceText, Label>
         OutboxItem => Tags.Get<Kind.Outbox>(),
         BlockItem => Tags.Get<Kind.Block>(),
         QueryItem => Tags.Get<Kind.Query>(),
+        PoolItem => Tags.Get<Kind.Pool>(),
+        ModuleItem => Tags.Get<Kind.Module>(),
+        ImportItem => Tags.Get<Kind.Import>(),
         ComponentItem => Tags.Get<Kind.Component>(),
         TagItem => Tags.Get<Kind.Tag>(),
         UniformItem => Tags.Get<Kind.Uniform>(),

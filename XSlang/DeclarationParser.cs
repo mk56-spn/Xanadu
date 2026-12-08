@@ -3,12 +3,24 @@ namespace XSlang;
 /// <summary>Top-level XSlang declarations and uniforms: lists, images, resources, blocks, components, tags, queries, inboxes, outboxes, textures, uniforms.</summary>
 internal static class DeclarationParser
 {
-    /// <summary>The keyword of a declaration or system starting here, after any attributes in brackets; null when none does.</summary>
+    /// <summary>The keyword of a declaration or system starting here, after any attributes in brackets and optional <c>public</c>; null when none does.</summary>
     public static string? Ahead(Cursor cursor)
     {
         int k = Attributes.Past(cursor, cursor.At);
-        return k + 1 < cursor.Tokens.Count && cursor.Tokens[k].IsWord && Array.IndexOf(Parser.Keywords, cursor.Tokens[k].Text) >= 0
-            && cursor.Tokens[k + 1].IsWord ? cursor.Tokens[k].Text : null;
+        if (k < cursor.Tokens.Count && cursor.Tokens[k].Is("public"))
+        {
+            int next = k + 1;
+            return next + 1 < cursor.Tokens.Count && cursor.Tokens[next].Text is "component" or "tag" or "system" && cursor.Tokens[next + 1].IsWord
+                ? cursor.Tokens[next].Text
+                : null;
+        }
+
+        if (k + 1 >= cursor.Tokens.Count || !cursor.Tokens[k].IsWord || !cursor.Tokens[k + 1].IsWord)
+            return null;
+        string word = cursor.Tokens[k].Text;
+        if (word == "use")
+            return k + 2 < cursor.Tokens.Count && (cursor.Tokens[k + 2].Is(";") || cursor.Tokens[k + 2].Is(".")) ? "use" : null;
+        return Array.IndexOf(Parser.Keywords, word) >= 0 ? word : null;
     }
 
     /// <summary>Whether a uniform starts here: <c>uniform</c>, after any attributes in brackets.</summary>
@@ -23,6 +35,7 @@ internal static class DeclarationParser
         Token first = cursor.Peek();
         List<XsAttribute> written = Attributes.Read(cursor);
         var said = new Attributes(written);
+        bool isPublic = cursor.Accept("public");
         cursor.Expect(keyword);
         Item item = keyword switch
         {
@@ -30,13 +43,16 @@ internal static class DeclarationParser
             "image" => Image(cursor, first, said),
             "resource" => Resource(cursor, first, said),
             "block" => Block(cursor, first, said),
-            "component" => Component(cursor, first),
-            "tag" => Tag(cursor, first),
+            "pool" => Pool(cursor, first),
+            "module" => Module(cursor, first),
+            "use" => Import(cursor, first),
+            "component" => Component(cursor, first, isPublic),
+            "tag" => Tag(cursor, first, isPublic),
             "query" => Query(cursor, first),
             "inbox" => Inbox(cursor, first),
             "outbox" => Outbox(cursor, first, said),
             "texture" => Texture(cursor, first, said),
-            _ => SystemParser.Parse(cursor, first, said),
+            _ => SystemParser.Parse(cursor, first, said, isPublic),
         };
         return item with { Said = written };
     }
@@ -166,19 +182,69 @@ internal static class DeclarationParser
         return new ResourceItem(Through(cursor, first), first.Line, type, name, said.Has("Shared"));
     }
 
-    private static ComponentItem Component(Cursor cursor, Token first)
+    private static ModuleItem Module(Cursor cursor, Token first)
+    {
+        string name = DottedModule(cursor);
+        cursor.Expect(";");
+        return new ModuleItem(Through(cursor, first), first.Line, name);
+    }
+
+    private static ImportItem Import(Cursor cursor, Token first)
+    {
+        string name = DottedModule(cursor);
+        cursor.Expect(";");
+        return new ImportItem(Through(cursor, first), first.Line, name);
+    }
+
+    private static string DottedModule(Cursor cursor)
+    {
+        string name = cursor.Name();
+        while (cursor.Accept("."))
+            name += "." + cursor.Name();
+        return name;
+    }
+
+    private static PoolItem Pool(Cursor cursor, Token first)
+    {
+        string kindWord = cursor.Name();
+        PoolKind kind = kindWord switch
+        {
+            "Surface" => PoolKind.Surface,
+            "Buffer" => PoolKind.Buffer,
+            _ => throw cursor.Error($"pool expects Surface or Buffer, got '{kindWord}'"),
+        };
+        string name = cursor.Name();
+        cursor.Expect("[");
+        string count = cursor.Expression();
+        cursor.Expect("]");
+        var options = new Dictionary<string, string>(StringComparer.Ordinal);
+        cursor.Expect("{");
+        while (!cursor.Done && !cursor.Peek().Is("}"))
+        {
+            string key = cursor.Name();
+            cursor.Expect(":");
+            string val = cursor.Expression(",", "}");
+            options[key] = val;
+            cursor.Accept(",");
+        }
+        cursor.Expect("}");
+        cursor.Accept(";");
+        return new PoolItem(Through(cursor, first), first.Line, kind, name, count, options);
+    }
+
+    private static ComponentItem Component(Cursor cursor, Token first, bool isPublic)
     {
         string name = cursor.Name();
         Span body = cursor.Block();
         cursor.Accept(";");
-        return new ComponentItem(Through(cursor, first), first.Line, name, body);
+        return new ComponentItem(Through(cursor, first), first.Line, name, body, isPublic);
     }
 
-    private static TagItem Tag(Cursor cursor, Token first)
+    private static TagItem Tag(Cursor cursor, Token first, bool isPublic)
     {
         string name = cursor.Name();
         cursor.Expect(";");
-        return new TagItem(Through(cursor, first), first.Line, name);
+        return new TagItem(Through(cursor, first), first.Line, name, isPublic);
     }
 
     private static QueryItem Query(Cursor cursor, Token first)

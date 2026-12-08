@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The sole contract between CPU ECS (Friflo) and GPU ECS (Spine) (Docs/xslang/spine.md §1, §3).
+    Zero references to MoonWorks, Slang, XSlang, Rendering, or game/UI projects (enforced by XAN0501).
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Xanadu.GpuBridge</AssemblyName>
+    <RootNamespace>Xanadu.GpuBridge</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="Tests/**" />
+    <None Remove="Tests/**" />
+  </ItemGroup>
+</Project>

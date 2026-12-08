@@ -8,7 +8,7 @@ namespace XSlang;
 /// </summary>
 internal static class SystemParser
 {
-    public static SystemItem Parse(Cursor cursor, Token first, Attributes said)
+    public static SystemItem Parse(Cursor cursor, Token first, Attributes said, bool isPublic = false)
     {
         string name = cursor.Name();
         string? group = cursor.Accept("of") ? cursor.Name() : null;
@@ -18,10 +18,10 @@ internal static class SystemParser
         {
             string round = cursor.Name();
             cursor.Expect("<");
-            repeat = new Repeat(round, cursor.Expression("when", "launch", "once", "each"));
+            repeat = new Repeat(round, cursor.Expression("when", "launch", "once", "each", "groups"));
         }
 
-        string? when = cursor.Accept("when") ? cursor.Expression("launch", "launched", "once", "each") : null;
+        string? when = cursor.Accept("when") ? cursor.Expression("launch", "launched", "once", "each", "groups") : null;
         string? launchedBy = null;
         if (cursor.Accept("launched"))
         {
@@ -31,16 +31,28 @@ internal static class SystemParser
 
         Launcher? launch = cursor.Accept("launch") ? Launched(cursor) : null;
         Domain domain = cursor.Accept("once") ? new OnceDomain()
+            : cursor.Accept("groups") ? Groups(cursor)
             : cursor.Accept("each") ? Each(cursor)
-            : throw cursor.Error("a system runs once or each over something: once, each entity, each row, each pixel, each meshlet or each i < n");
+            : throw cursor.Error("a system runs once, groups, or each over something: once, groups n of k, each entity, each fragment, each row, each pixel, each meshlet or each i < n");
         if (launch is not null && domain is not MeshletDomain)
             throw cursor.Error("launch starts copies of a mesh draw: each meshlet m (…) follows it");
         List<string> reads = [], writes = [];
+        bool readsBackdrop = false;
         while (true)
         {
             if (cursor.Accept("in"))
                 reads.AddRange(DottedNames(cursor));
             else if (cursor.Accept("out"))
+                writes.AddRange(DottedNames(cursor));
+            else if (cursor.Accept("reads"))
+            {
+                foreach (string r in DottedNames(cursor))
+                {
+                    if (r == "backdrop") readsBackdrop = true;
+                    else reads.Add(r);
+                }
+            }
+            else if (cursor.Accept("writes"))
                 writes.AddRange(DottedNames(cursor));
             else
                 break;
@@ -48,14 +60,24 @@ internal static class SystemParser
 
         int open = cursor.At;
         Span body = cursor.Block();
-        List<Statement> statements = Statements(cursor.Tokens, open + 1, cursor.At - 1, cursor.Label, cursor.Keywords);
+        List<Statement> statements = StatementScanner.Scan(cursor.Tokens, open + 1, cursor.At - 1, cursor.Label, cursor.Keywords);
         return new SystemItem(new Span(first.Start, cursor.Tokens[cursor.At - 1].End), first.Line, name, group, after, domain,
             reads, writes, body, statements, launch, repeat, when, launchedBy)
         {
             OrderDepth = said.Has("OrderDepth"),
             Opaque = said.Has("Opaque"),
             Fitted = said.Value("Fitted"),
+            ReadsBackdrop = readsBackdrop,
+            IsPublic = isPublic,
         };
+    }
+
+    private static GroupsDomain Groups(Cursor cursor)
+    {
+        string count = cursor.Expression("of");
+        cursor.Expect("of");
+        string size = cursor.Expression("in", "out", "reads", "writes", "{");
+        return new GroupsDomain(count, size);
     }
 
     /// <summary>Comma-separated names, each optionally <c>block.part</c> for a block-owned image (such as <c>stage.depth</c>).</summary>
@@ -120,6 +142,26 @@ internal static class SystemParser
             return new EntityDomain(entity, columns, with, without, query);
         }
 
+        if (cursor.Accept("fragment"))
+        {
+            string pixel = cursor.Name();
+            cursor.Expect("of");
+            cursor.Expect("entity");
+            string entity = cursor.Name();
+            List<Column> columns = cursor.Peek().Is("(") ? Columns(cursor) : [];
+            List<string> with = [], without = [];
+            while (true)
+            {
+                if (cursor.Accept("with"))
+                    with.AddRange(cursor.Names());
+                else if (cursor.Accept("without"))
+                    without.AddRange(cursor.Names());
+                else
+                    break;
+            }
+            return new FragmentDomain(pixel, entity, columns, with, without);
+        }
+
         if (cursor.Accept("row"))
         {
             string row = cursor.Name();
@@ -132,28 +174,41 @@ internal static class SystemParser
         {
             string part = cursor.Name();
             cursor.Expect("(");
+            string? corners = null, triangles = null, shape = null;
             if (cursor.Peek(1).Is("corners"))
             {
-                string corners = cursor.Expression("corners");
+                corners = cursor.Expression("corners");
                 cursor.Expect("corners");
                 cursor.Expect(",");
-                string triangles = cursor.Expression("triangles", "triangle");
+                triangles = cursor.Expression("triangles", "triangle");
                 if (!cursor.Accept("triangles"))
                     cursor.Expect("triangle");
                 cursor.Expect(")");
-                return new MeshletDomain(part, corners, triangles, null, Counted(cursor));
+            }
+            else
+            {
+                shape = cursor.Type();
+                cursor.Expect(")");
             }
 
-            string shape = cursor.Type();
-            cursor.Expect(")");
-            return new MeshletDomain(part, null, null, shape, Counted(cursor));
+            string? entity = null;
+            List<Column>? columns = null;
+            if (cursor.Accept("of"))
+            {
+                cursor.Expect("entity");
+                entity = cursor.Name();
+                columns = cursor.Peek().Is("(") ? Columns(cursor) : [];
+            }
+
+            string? emits = cursor.Accept("emits") ? cursor.Type() : null;
+            return new MeshletDomain(part, corners, triangles, shape, Counted(cursor), entity, columns, emits);
         }
 
         if (cursor.Accept("pixel"))
         {
             string pixel = cursor.Name();
             cursor.Expect("in");
-            return new PixelDomain(pixel, cursor.Name());
+            return new PixelDomain(pixel, cursor.Expression("in", "out", "reads", "writes", "{"));
         }
 
         if (kind.IsWord && cursor.Peek(1).Is("given"))
@@ -209,121 +264,5 @@ internal static class SystemParser
         while (cursor.Accept(","));
         cursor.Expect(")");
         return columns;
-    }
-
-    /// <summary>
-    /// The XSlang statements between tokens <paramref name="from"/> and <paramref name="to"/>, found by their words;
-    /// those words' indices go into <paramref name="keywords"/>.
-    /// </summary>
-    public static List<Statement> Statements(IReadOnlyList<Token> tokens, int from, int to, string label, HashSet<int> keywords)
-    {
-        List<Statement> found = [];
-        for (int k = from; k < to; k++)
-        {
-            Token token = tokens[k];
-            if (!token.IsWord || (k > from && tokens[k - 1].Is(".")))
-                continue;
-            StatementKind? kind = token.Text switch
-            {
-                "spawn" => StatementKind.Spawn,
-                "add" when Before(tokens, k, to, "to") => StatementKind.Add,
-                "remove" when Before(tokens, k, to, "from") => StatementKind.Remove,
-                "despawn" => StatementKind.Despawn,
-                "is" when k + 1 < to && tokens[k + 1].Is("none") => StatementKind.IsNone,
-                "raster" => StatementKind.Raster,
-                "each" when k + 1 < to && tokens[k + 1].Is("fragment") => StatementKind.Fragment,
-                "merge" => StatementKind.Merge,
-                _ => null,
-            };
-            if (kind is not { } statement)
-                continue;
-            int end = statement switch
-            {
-                StatementKind.IsNone => k + 2,
-                StatementKind.Spawn => Until(tokens, k, to, ";", ")", ","),
-                StatementKind.Raster => RasterEnd(tokens, k, to, label),
-                StatementKind.Fragment => k + 2,
-                _ => Until(tokens, k, to, ";") + 1,
-            };
-            found.Add(new Statement(statement, new Span(token.Start, tokens[Math.Min(end, to) - 1].End), token.Line));
-            Words(tokens, statement, k, Math.Min(end, to), keywords);
-        }
-
-        return found;
-    }
-
-    /// <summary>The statement's own words between <paramref name="k"/> and <paramref name="end"/>, at its depth.</summary>
-    private static void Words(IReadOnlyList<Token> tokens, StatementKind statement, int k, int end, HashSet<int> keywords)
-    {
-        string[] words = statement switch
-        {
-            StatementKind.Add => ["to"],
-            StatementKind.Remove => ["from"],
-            StatementKind.IsNone => ["none"],
-            StatementKind.Fragment => ["fragment"],
-            StatementKind.Raster => ["grid", "quad", "item", "of", "corners", "as", "list", "strip"],
-            StatementKind.Merge => ["into", "with", "blend", "frame"],
-            _ => [],
-        };
-        keywords.Add(k);
-        int depth = 0;
-        for (int at = k + 1; at < end; at++)
-        {
-            Token token = tokens[at];
-            if (depth == 0 && token.IsWord && Array.IndexOf(words, token.Text) >= 0
-                && !(token.Text == "frame" && !tokens[at - 1].Is("into"))
-                && !(token.Text == "item" && !(at == k + 1 && end == k + 2))
-                && !(token.Text == "quad" && at != k + 1))
-                keywords.Add(at);
-            depth += token.Is("(") || token.Is("[") ? 1 : token.Is(")") || token.Is("]") ? -1 : 0;
-        }
-    }
-
-    /// <summary>Whether the word <paramref name="word"/> comes after <paramref name="k"/> at depth 0, before the statement's <c>;</c>.</summary>
-    private static bool Before(IReadOnlyList<Token> tokens, int k, int to, string word)
-    {
-        int at = Until(tokens, k, to, ";", word);
-        return at < to && tokens[at].Is(word);
-    }
-
-    /// <summary>The first of <paramref name="stops"/> at depth 0 after <paramref name="k"/>.</summary>
-    private static int Until(IReadOnlyList<Token> tokens, int k, int to, params string[] stops)
-    {
-        int depth = 0;
-        for (int at = k + 1; at < to; at++)
-        {
-            if (depth == 0 && stops.Any(tokens[at].Is))
-                return at;
-            depth += tokens[at].Is("(") || tokens[at].Is("[") ? 1 : tokens[at].Is(")") || tokens[at].Is("]") ? -1 : 0;
-        }
-
-        return to;
-    }
-
-    /// <summary><c>raster quad of f</c>, <c>raster item</c>, <c>raster n corners of f as list|strip</c>, <c>raster grid(c, r) of f</c>, or a meshlet's <c>raster m</c>: past its last word.</summary>
-    private static int RasterEnd(IReadOnlyList<Token> tokens, int k, int to, string label) => RasterWords(tokens, k, to, label);
-
-    private static int RasterWords(IReadOnlyList<Token> tokens, int k, int to, string label)
-    {
-        if (k + 1 < to && tokens[k + 1].Is("grid"))
-        {
-            for (int at = k + 2; at + 1 < to; at++)
-            {
-                if (tokens[at].Is("of"))
-                    return at + 2;
-            }
-        }
-
-        if (k + 3 < to && tokens[k + 1].Is("quad") && tokens[k + 2].Is("of"))
-            return k + 4;
-        if (k + 2 <= to && tokens[k + 1].IsWord && !(k + 2 < to && tokens[k + 2].Is("corners")))
-            return k + 2;
-        for (int at = k + 1; at + 1 < to; at++)
-        {
-            if (tokens[at].Is("as"))
-                return at + 2;
-        }
-
-        throw new XsError(label, tokens[k].Line, "raster says how its corners make triangles: raster quad of f, raster item, raster n corners of f as list (or strip) or raster grid(c, r) of f");
     }
 }

@@ -318,7 +318,7 @@ internal sealed class ReadLocals : QuerySystem<SourceText, Label>
     /// <summary>What a system's header names for its body: its domain's index, pixel, entity, row or part, its launch's cell or row, its repeat's round.</summary>
     private void DeclareDomain(SystemItem system, Entity[] words, Token[] tokens)
     {
-        string?[] names =
+        List<string?> names =
         [
             system.Domain switch
             {
@@ -328,6 +328,13 @@ internal sealed class ReadLocals : QuerySystem<SourceText, Label>
                 RowDomain row => row.Row,
                 PixelDomain pixel => pixel.Pixel,
                 MeshletDomain meshlet => meshlet.Part,
+                FragmentDomain frag => frag.Pixel,
+                _ => null,
+            },
+            system.Domain switch
+            {
+                FragmentDomain frag => frag.Entity,
+                MeshletDomain meshlet => meshlet.Entity,
                 _ => null,
             },
             system.Launch switch { Launch grid => grid.Cell, RowLaunch row => row.Row, _ => null },
@@ -338,8 +345,12 @@ internal sealed class ReadLocals : QuerySystem<SourceText, Label>
         {
             if (name is null)
                 continue;
-            int k = Array.FindIndex(tokens, token => token.Start >= system.At.Start && token.Start < open && token.IsWord && token.Text == name);
-            if (k >= 0 && words[k].HasComponent<Inside>() && words[k].GetIncomingLinks<Declares>().Count == 0)
+            int k = Array.FindIndex(tokens, (token) =>
+                token.Start >= system.At.Start && token.Start < open && token.IsWord && token.Text == name);
+            while (k >= 0 && (!words[k].HasComponent<Inside>() || words[k].Tags.Has<Word.Keyword>() || words[k].GetIncomingLinks<Declares>().Count > 0))
+                k = Array.FindIndex(tokens, k + 1, token =>
+                    token.Start >= system.At.Start && token.Start < open && token.IsWord && token.Text == name);
+            if (k >= 0)
                 Declare(words[k].GetComponent<Inside>().Scope, words[k], Tags.Get<Kind.Domain>(), null);
         }
     }

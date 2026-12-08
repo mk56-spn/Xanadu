@@ -1,0 +1,109 @@
+using System.Linq;
+using NUnit.Framework;
+using Xanadu.Slang.Spine;
+
+namespace Xanadu.Slang.Tests;
+
+[TestFixture]
+public sealed class SpineBackendTests
+{
+    [Test]
+    public void Compiles3DollSpineProgramToSpirvAndOrdersSteps()
+    {
+        const string src = """
+            component Box {
+                float4 tint;
+                float radius;
+            }
+
+            component Summary {
+                float value;
+            }
+
+            system integrate
+                each entity e (inout Box b)
+            {
+                b.radius = b.radius + 0.01;
+            }
+
+            system finalize after integrate
+                each entity e (in Box b, out Summary s)
+            {
+                s.value = b.radius * 2.0;
+            }
+
+            system box_mesh
+                each meshlet m (3 corners, 1 triangle) of entity e (in Box b)
+            {
+                raster m;
+            }
+
+            system frosted_box
+                each fragment px of entity e (in Box b)
+                reads backdrop
+            {
+                float3 behind = backdrop.sampleLod(px.screenUv, 2.0).rgb;
+                merge float4(lerp(behind, b.tint.rgb, b.tint.a), 1.0) into e.target with blend mix;
+            }
+            """;
+
+        SpinePlan plan = SpineBackend.Compile([("scene.xs", src)]);
+
+        Assert.That(plan.Components, Has.Count.EqualTo(2));
+        Assert.That(plan.Components[0].Name, Is.EqualTo("Box"));
+
+        Assert.That(plan.Doll1Steps, Has.Count.EqualTo(2));
+        Assert.That(plan.Doll1Steps[0].Name, Is.EqualTo("integrate"));
+        Assert.That(plan.Doll1Steps[1].Name, Is.EqualTo("finalize"));
+        Assert.That(plan.Doll1Steps[0].Shader.Spirv.Length, Is.GreaterThan(20));
+        Assert.That(plan.Doll1Steps[1].Shader.Spirv.Length, Is.GreaterThan(20));
+
+        // Verify SPIR-V access inspection detected the Box BDA slot write in integrate and read in finalize
+        int boxSlot = plan.Components[0].BdaSlot;
+        Assert.That(plan.Doll1Steps[0].WritesSlots, Does.Contain(boxSlot));
+        Assert.That(plan.Doll1Steps[1].ReadsSlots, Does.Contain(boxSlot));
+
+        Assert.That(plan.Shaders.Geometry, Has.Count.EqualTo(1));
+        Assert.That(plan.Shaders.Geometry[0].Shader.Spirv.Length, Is.GreaterThan(20));
+
+        Assert.That(plan.Shaders.Fragments, Has.Count.EqualTo(1));
+        Assert.That(plan.Shaders.Fragments[0].ReadsBackdrop, Is.True);
+        Assert.That(plan.Shaders.Fragments[0].Shader.Spirv.Length, Is.GreaterThan(20));
+    }
+
+    [Test]
+    public void CompilesLiveLibrariesWithTransitiveUseImports()
+    {
+        string spineDir = System.IO.Path.GetFullPath(System.IO.Path.Combine(TestContext.CurrentContext.TestDirectory, "..", "..", "..", "..", "..", "Assets", "Shaders", "Spine"));
+        Assert.That(System.IO.Directory.Exists(spineDir), Is.True, $"Expected Spine live lib folder at {spineDir}");
+
+        // Consumer importing ui3d (which transitively imports ui2d), frosted_glass, holo_panel, and backdrop_mips
+        const string consumer = """
+            use ui3d;
+            use frosted_glass;
+            use holo_panel;
+            use backdrop_mips;
+
+            system app_tick once {
+                float t = time;
+            }
+            """;
+
+        SpinePlan plan = SpineModules.CompileWithImports([("app.xs", consumer)], spineDir);
+
+        Assert.That(plan.Components.Select(c => c.Name), Does.Contain("Ui2D"));
+        Assert.That(plan.Components.Select(c => c.Name), Does.Contain("Spatial3D"));
+        Assert.That(plan.Components.Select(c => c.Name), Does.Contain("FrostedGlass"));
+        Assert.That(plan.Components.Select(c => c.Name), Does.Contain("HoloPanel"));
+
+        Assert.That(plan.Doll1Steps.Count, Is.GreaterThanOrEqualTo(4));
+        Assert.That(plan.Shaders.Geometry.Count, Is.GreaterThanOrEqualTo(1));
+        Assert.That(plan.Shaders.Fragments.Count, Is.GreaterThanOrEqualTo(3));
+        Assert.That(plan.Shaders.Fragments.Any(f => f.ReadsBackdrop), Is.True);
+
+        foreach (Doll1Step step in plan.Doll1Steps)
+            Assert.That(step.Shader.Spirv.Length, Is.GreaterThan(20));
+        foreach (FragmentShaderEntry frag in plan.Shaders.Fragments)
+            Assert.That(frag.Shader.Spirv.Length, Is.GreaterThan(20));
+    }
+}

@@ -194,7 +194,8 @@ internal sealed class ReadAccess : QuerySystem<Lexeme, Means>
         return Text(next) switch
         {
             "=" => Tags.Get<Word.Given>(),
-            "<<" or ">>" when Text(Analysis.Beside(next, 1)) == "=" => Tags.Get<Word.Changed>(),
+            "<<" when Text(Analysis.Beside(next, 1)) == "=" => Tags.Get<Word.Changed>(),
+            ">" when Text(Analysis.Beside(next, 1)) == ">=" => Tags.Get<Word.Changed>(),
             { } said when Array.IndexOf(Changes, said) >= 0 => Tags.Get<Word.Changed>(),
             _ => null,
         };

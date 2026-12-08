@@ -44,7 +44,7 @@ internal sealed class DomainIsDeclared : SystemRule
 {
     protected override void Check(SystemItem system, Entity item)
     {
-        if (system.Own is { } own && Declared(own) is null)
+        if (system.Own is { } own && !own.Contains('.') && !own.Contains('[') && Declared(own) is null)
             Problem(item, system.Line, $"{system.Name} runs over {own}, which isn't declared");
     }
 }

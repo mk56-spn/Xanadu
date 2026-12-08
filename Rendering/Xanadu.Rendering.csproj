@@ -26,6 +26,7 @@
   <ItemGroup>
     <ProjectReference Include="../External/MoonWorks/MoonWorks.csproj" />
     <ProjectReference Include="../Core/Xanadu.Core.csproj" />
+    <ProjectReference Include="../GpuBridge/Xanadu.GpuBridge.csproj" />
     <ProjectReference Include="../Slang/Xanadu.Slang.csproj" />
     <ProjectReference Include="../UI/Xanadu.Ui.csproj" />
     <PackageReference Include="FreeTypeSharp" Version="3.1.0" />

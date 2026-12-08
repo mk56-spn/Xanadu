@@ -19,11 +19,20 @@
   </Target>
 
   <!--
-    XSlang is portable (Docs/xslang/migration.md, D5): the language project references nothing of Xanadu's.
+    XSlang is portable (Docs/xslang/spine.md §7.4): the language project references nothing of Xanadu's.
   -->
   <Target Name="XSlangStandsAlone" BeforeTargets="CoreCompile" Condition="'$(MSBuildProjectName)' == 'XSlang'">
     <Error Condition="'%(ProjectReference.Identity)' != '' And $([System.String]::Copy('%(ProjectReference.Identity)').Contains('Xanadu'))"
-           Code="XAN0500" Text="XSlang references nothing of Xanadu's (Docs/xslang/migration.md, D5): drop %(ProjectReference.Identity)." />
+           Code="XAN0500" Text="XSlang references nothing of Xanadu's (Docs/xslang/spine.md §7.4): drop %(ProjectReference.Identity)." />
+  </Target>
+
+  <!--
+    GpuBridge is the sole CPU<->GPU ECS boundary (Docs/xslang/spine.md §1, §3, §7.4):
+    it must never reference MoonWorks, Slang, XSlang, Rendering, or any game/UI project.
+  -->
+  <Target Name="GpuBridgeStandsAlone" BeforeTargets="CoreCompile" Condition="'$(MSBuildProjectName)' == 'Xanadu.GpuBridge'">
+    <Error Condition="'%(ProjectReference.Identity)' != ''"
+           Code="XAN0501" Text="Xanadu.GpuBridge must have zero ProjectReferences (Docs/xslang/spine.md §3): drop %(ProjectReference.Identity)." />
   </Target>
 
   <UsingTask TaskName="XanaduCheckLineCap" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">

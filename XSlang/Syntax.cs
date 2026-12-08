@@ -102,8 +102,21 @@ public sealed record ResourceItem(Span At, int Line, string Type, string Name, b
 /// <summary><c>query name = entity with A, B max n;</c>: the world's rows with those components, listed.</summary>
 public sealed record QueryItem(Span At, int Line, string Name, IReadOnlyList<string> With, string Most) : Declaration(At, Line, "Entity", Name);
 
-/// <summary><c>component Name { fields and methods }</c>: a world kind; <see cref="Body"/> is inside the braces.</summary>
-public sealed record ComponentItem(Span At, int Line, string Name, Span Body) : Item(At, Line);
+/// <summary><c>module name;</c>: names the XSlang module defined by this file.</summary>
+public sealed record ModuleItem(Span At, int Line, string Name) : Item(At, Line);
+
+/// <summary><c>use name;</c>: imports a live XSlang module (registers its systems &amp; exposes its components/helpers).</summary>
+public sealed record ImportItem(Span At, int Line, string Module) : Item(At, Line);
+
+/// <summary>What kind of pooled GPU resource a <see cref="PoolItem"/> declares.</summary>
+public enum PoolKind { Surface, Buffer }
+
+/// <summary><c>pool Surface|Buffer name[count] { key: value, … };</c>: pre-declared VRAM pool.</summary>
+public sealed record PoolItem(Span At, int Line, PoolKind Kind, string Name, string Count, IReadOnlyDictionary<string, string> Options)
+    : Declaration(At, Line, Kind == PoolKind.Surface ? "Surface" : "Buffer", Name);
+
+/// <summary><c>[public] component Name { fields and methods }</c>: a world kind; <see cref="Body"/> is inside the braces.</summary>
+public sealed record ComponentItem(Span At, int Line, string Name, Span Body, bool IsPublic = false) : Item(At, Line);
 
 /// <summary>
 /// <c>[attributes] uniform T name;</c>: a value the material sets, starting at its <c>[Default(…)]</c> (the type's zero
@@ -117,8 +130,8 @@ public sealed record UniformItem(Span At, int Line, string Attributes, string Ty
 /// </summary>
 public sealed record TextureItem(Span At, int Line, string Name, bool Layers) : Item(At, Line);
 
-/// <summary><c>tag Name;</c>.</summary>
-public sealed record TagItem(Span At, int Line, string Name) : Item(At, Line);
+/// <summary><c>[public] tag Name;</c>.</summary>
+public sealed record TagItem(Span At, int Line, string Name, bool IsPublic = false) : Item(At, Line);
 
 /// <summary><c>name(arguments) [after a, b] [when v];</c> at the top level: a library system used with these arguments (<c>present(shown);</c>).</summary>
 public sealed record UseItem(Span At, int Line, string Name, IReadOnlyList<string> Arguments, string? When = null, IReadOnlyList<string>? After = null) : Item(At, Line)
@@ -164,12 +177,18 @@ public sealed record RowDomain(string Row, IReadOnlyList<Column> Columns, string
 /// <summary><c>each pixel px in image</c>: a thread per pixel of the image.</summary>
 public sealed record PixelDomain(string Pixel, string Image) : Domain;
 
+/// <summary><c>groups count of size</c>: workgroup-cooperative Doll 1 compute dispatch.</summary>
+public sealed record GroupsDomain(string Count, string GroupSize) : Domain;
+
+/// <summary><c>each fragment px of entity e (columns) [with …] [without …]</c>: decoupled Doll 3 fragment system.</summary>
+public sealed record FragmentDomain(string Pixel, string Entity, IReadOnlyList<Column> Columns, IReadOnlyList<string> With, IReadOnlyList<string> Without) : Domain;
+
 /// <summary>
-/// <c>each meshlet m (n corners, t triangles)</c> or <c>each meshlet m (Shape)</c>: a workgroup that writes corners and
-/// triangles for the rasterizer, a thread a corner and a triangle; a shape type says its own counts. <c>counts v</c> after
-/// it: how many this workgroup makes this frame (a <c>uint2</c>, at most those), worked out per copy.
+/// <c>each meshlet m (n corners, t triangles) [of entity e (columns)] [emits Varying]</c> or <c>each meshlet m (Shape)</c>:
+/// a workgroup that writes corners and triangles for the rasterizer.
 /// </summary>
-public sealed record MeshletDomain(string Part, string? Corners, string? Triangles, string? Shape, string? Counts = null) : Domain;
+public sealed record MeshletDomain(string Part, string? Corners, string? Triangles, string? Shape, string? Counts = null,
+    string? Entity = null, IReadOnlyList<Column>? Columns = null, string? Emits = null) : Domain;
 
 /// <summary>What starts the copies of a mesh draw: a grid over the item (<see cref="Launch"/>) or a list's or block's rows (<see cref="RowLaunch"/>).</summary>
 public abstract record Launcher;
@@ -222,6 +241,12 @@ public sealed record SystemItem(Span At, int Line, string Name, string? Group, I
 
     /// <summary><c>[Opaque]</c> on a draw into the frame: it writes depth, overwrites and never discards.</summary>
     public bool Opaque { get; init; }
+
+    /// <summary><c>reads backdrop</c> on a Doll 3 fragment system: triggers a Pass Epoch backdrop mip snapshot.</summary>
+    public bool ReadsBackdrop { get; init; }
+
+    /// <summary><c>public</c> visibility on a module system.</summary>
+    public bool IsPublic { get; init; }
 
     /// <summary>
     /// <c>[Fitted(float2(w, h))]</c>, written by a fixture's <c>draw.screen = …;</c>: the draw places its corners in a screen

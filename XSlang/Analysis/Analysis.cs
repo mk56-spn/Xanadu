@@ -12,7 +12,9 @@ public sealed class Analysis
 {
     public EntityStore Store { get; } = new();
 
-    private Analysis(IEnumerable<(string Label, string Text)> files, bool whole)
+    private enum Mode { Scoped, Compile, Full }
+
+    private Analysis(IEnumerable<(string Label, string Text)> files, Mode mode)
     {
         foreach (var (label, text) in files)
             Store.CreateEntity(new Label(label), new SourceText(text));
@@ -23,9 +25,10 @@ public sealed class Analysis
             new SystemGroup("Parse") { new ReadItems() },
             new SystemGroup("Bodies") { new ReadScopes(), new ReadLocals() },
         };
-        SystemGroup[] rest = whole ? [
-            new SystemGroup("Resolve") { new ResolveUses(), new ResolveMembers(), new ReadAccess() },
-            new SystemGroup("Lint")
+        if (mode is Mode.Compile or Mode.Full)
+        {
+            root.Add(new SystemGroup("Resolve") { new ResolveUses(), new ResolveMembers(), new ReadAccess() });
+            root.Add(new SystemGroup("Lint")
             {
                 // What attributes say
                 new AttributesFitTheirKind(),
@@ -58,25 +61,34 @@ public sealed class Analysis
 
                 // What a body holds
                 new MergeInAFragment(),
-            },
-            new SystemGroup("Fade")
+            });
+        }
+
+        if (mode == Mode.Full)
+        {
+            root.Add(new SystemGroup("Fade")
             {
                 new NeverUsed(),
                 new NeverRead(),
                 new NeverGiven(),
-            },
-            new SystemGroup("Paint") { new PaintWords() },
-        ] : [];
-        foreach (SystemGroup group in rest)
-            root.Add(group);
+            });
+            root.Add(new SystemGroup("Paint") { new PaintWords() });
+        }
+
         root.Update(default);
     }
 
-    /// <summary>These files (label, text), analysed.</summary>
-    public static Analysis Of(IEnumerable<(string Label, string Text)> files) => new(files, true);
+    /// <summary>These files (label, text), analysed with all editor layers (Fade and Paint included).</summary>
+    public static Analysis Of(IEnumerable<(string Label, string Text)> files) => new(files, Mode.Full);
+
+    /// <summary>These files analysed for compilation: Lex, Parse, Bodies, Resolve, and Lint only (no editor Fade/Paint).</summary>
+    public static Analysis Compile(IEnumerable<(string Label, string Text)> files) => new(files, Mode.Compile);
 
     /// <summary>These files read through Bodies only: their words, items and scopes, nothing resolved or checked.</summary>
-    public static Analysis Scoped(IEnumerable<(string Label, string Text)> files) => new(files, false);
+    public static Analysis Scoped(IEnumerable<(string Label, string Text)> files) => new(files, Mode.Scoped);
+
+    /// <summary>True when analysis produced at least one error.</summary>
+    public bool HasErrors => Problems.Any();
 
     /// <summary>The file entities, in the order given.</summary>
     public IEnumerable<Entity> Files => Each(Store.Query<Label, SourceText>()).OrderBy(file => file.Id);
