@@ -264,6 +264,37 @@ public Entity spawn(Entity parent = ui2d.root, float value = 1.0, float4 fill = 
 - **Hot-reloadable ("live"):** Because modules compile through the same `XSlang` front end and `SpinePlan` dependency graph, editing `health_bar.xs` or `ui3d` recompiles only the affected entries in `SlangCache` and updates every consumer immediately.
 - **Theme fallback resolution:** When Doll 3 resolves a widget's fragment shader, precedence is: **explicit component on entity → entity's `MaterialRef` → parent/UI `Theme` slot → module default**.
 
+### 2.5 File-Keeping: Separating Systems from Fragments
+
+Because **Systems (Doll 1 World/Compute + Doll 2 Geometry/Meshlets)** and **Fragments / Looks (Doll 3 Fragment)** are architecturally decoupled on the Spine, they must be kept conceptually and physically separate on disk — never mashed into monolithic per-feature shader files:
+
+```text
+Assets/Shaders/Spine/
+  Systems/          # Doll 1 (simulation, layout, picking, cloth, spawning) & Doll 2 (meshlets)
+    ui2d.xs
+    ui3d.xs
+    backdrop_mips.xs
+    Engine/
+      canvas.xs
+      particles.xs
+      rig.xs
+      screen_mips.xs
+      timeline.xs
+  Fragments/        # Doll 3 (materials, surface looks, widget shading — pure pixel appearance)
+    frosted_glass.xs
+    holo_panel.xs
+    Engine/
+      canvas.frag.xs
+      particles.frag.xs
+      rig.frag.xs
+      timeline.frag.xs
+```
+
+- **Why keep them separate:**
+  - **Reuse & swapping:** Any Doll 3 fragment (`Fragments/frosted_glass.xs`, `Fragments/holo_panel.xs`) can be attached to any Doll 1/2 entity via component, `MaterialRef`, or `Theme` without dragging in or duplicating simulation/meshlet code.
+  - **Hot-reload isolation:** Editing a file in `Fragments/` only invalidates Doll 3 SPIR-V entries in `SlangCache` and rebuilds graphics pipelines — Doll 1 compute systems and GPU World state stay untouched.
+  - **Clear mental model for tooling & authors:** `Systems/` answers *"what exists, how it moves, and what geometry it emits"* (Dolls 1 & 2); `Fragments/` answers *"what pixels it paints"* (Doll 3). Shared data contracts (`component`, `tag`, `struct`) live in the owning `Systems/` module and are imported via `use` by `Fragments/`.
+
 ---
 
 ## 3. Pseudocode — `GpuBridge` (Separate C# Project)

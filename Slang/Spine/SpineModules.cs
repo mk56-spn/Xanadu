@@ -60,12 +60,19 @@ public static class SpineModules
         {
             if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir))
                 continue;
-            string direct = Path.Combine(dir, rel + ".xs");
-            if (File.Exists(direct))
-                return direct;
-            string nested = Path.Combine(dir, rel, "mod.xs");
-            if (File.Exists(nested))
-                return nested;
+            string[] candidates =
+            [
+                Path.Combine(dir, rel + ".xs"),
+                Path.Combine(dir, "Systems", rel + ".xs"),
+                Path.Combine(dir, "Fragments", rel + ".xs"),
+                Path.Combine(dir, "Fragments", rel + ".frag.xs"),
+                Path.Combine(dir, rel, "mod.xs"),
+            ];
+            foreach (string path in candidates)
+            {
+                if (File.Exists(path))
+                    return path;
+            }
         }
         return null;
     }
