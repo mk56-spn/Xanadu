@@ -1,10 +1,12 @@
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using MoonWorks.Graphics;
+using Xanadu.GpuBridge;
 using Xanadu.Rendering.Frame;
 using Xanadu.Rendering.Gpu;
 using Xanadu.Rendering.Kept;
 using Xanadu.Rendering.Passes;
+using Xanadu.Rendering.Spine;
 using Xanadu.Rendering.Text;
 using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Systems.Canvas;
@@ -98,7 +100,14 @@ internal sealed class CanvasRenderer : IDisposable
         Pipelines.Forgotten += _graphs.Forget;
         _canvas = new CanvasStack(_graphs);
         _draw = new DrawPass(_frame, _targets, Pipelines, _canvas, _pool, Textures, _graphs, new ScreenMipStack(_graphs, _targets));
+        Spine = new SpineHost(device);
     }
+
+    /// <summary>The 3-Doll Matryoshka Spine runner and its <see cref="IGpuBridge"/> channel.</summary>
+    public SpineHost Spine { get; }
+
+    /// <summary>The sole CPU&lt;-&gt;GPU ECS bridge interface.</summary>
+    public IGpuBridge Bridge => Spine.Bridge;
 
     /// <summary>Textures the game can draw by id, minted from the tree so they never clash with items.</summary>
     public Dictionary<ulong, Texture> Textures { get; } = [];
@@ -274,6 +283,12 @@ internal sealed class CanvasRenderer : IDisposable
                 _draw.Draw(commands, job, time, job.Target == target && _targets.Msaa is not null);
         }
 
+        if (Spine.Active)
+        {
+            using (commands.Scope("spine"))
+                Spine.RunFrame(commands, target, _frame.Number, _finished.Newest, _frame.Time, _frame.Dt);
+        }
+
         using (commands.Scope("graph reports"))
             _graphs.Report(commands);
 
@@ -290,6 +305,7 @@ internal sealed class CanvasRenderer : IDisposable
 
     public void Dispose()
     {
+        Spine.Dispose();
         _keptMeshes.Dispose();
         Pipelines.Dispose();
         Particles.Dispose();

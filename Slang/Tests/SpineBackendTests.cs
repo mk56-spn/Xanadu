@@ -106,4 +106,24 @@ public sealed class SpineBackendTests
         foreach (FragmentShaderEntry frag in plan.Shaders.Fragments)
             Assert.That(frag.Shader.Spirv.Length, Is.GreaterThan(20));
     }
+
+    [Test]
+    public void CompilesEveryShaderUnderAssetsShadersSpine()
+    {
+        string spineDir = System.IO.Path.GetFullPath(System.IO.Path.Combine(TestContext.CurrentContext.TestDirectory, "..", "..", "..", "..", "..", "Assets", "Shaders", "Spine"));
+        string[] files = System.IO.Directory.GetFiles(spineDir, "*.xs", System.IO.SearchOption.AllDirectories);
+        Assert.That(files.Length, Is.GreaterThanOrEqualTo(10));
+
+        foreach (string path in files)
+        {
+            string rel = System.IO.Path.GetRelativePath(spineDir, path);
+            SpinePlan plan = SpineModules.CompileWithImports([(rel, System.IO.File.ReadAllText(path))], spineDir);
+            foreach (Doll1Step step in plan.Doll1Steps)
+                Assert.That(step.Shader.Spirv.Length, Is.GreaterThan(20), $"{rel}:{step.Name}");
+            foreach (GeometryShaderEntry geom in plan.Shaders.Geometry)
+                Assert.That(geom.Shader.Spirv.Length, Is.GreaterThan(20), $"{rel}:{geom.Name}");
+            foreach (FragmentShaderEntry frag in plan.Shaders.Fragments)
+                Assert.That(frag.Shader.Spirv.Length, Is.GreaterThan(20), $"{rel}:{frag.Name}");
+        }
+    }
 }

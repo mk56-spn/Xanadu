@@ -29,6 +29,7 @@
     <PackageReference Include="Microsoft.Diagnostics.NETCore.Client" Version="0.2.750501" />
     <ProjectReference Include="../External/MoonWorks/MoonWorks.csproj" />
     <ProjectReference Include="../Core/Xanadu.Core.csproj" />
+    <ProjectReference Include="../GpuBridge/Xanadu.GpuBridge.csproj" />
     <ProjectReference Include="../Slang/Xanadu.Slang.csproj" />
     <ProjectReference Include="../UI/Xanadu.Ui.csproj" />
     <ProjectReference Include="../Rendering/Xanadu.Rendering.csproj" />

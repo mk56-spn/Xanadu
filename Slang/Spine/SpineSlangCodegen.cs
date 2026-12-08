@@ -158,6 +158,10 @@ internal static class SpineSlangCodegen
         List<SpineTagBit> tags)
     {
         var sb = new StringBuilder();
+        (string hoisted, string body) = HoistGroupShared(sys.BodyText);
+        if (hoisted.Length > 0)
+            sb.AppendLine(hoisted);
+
         (int gx, int gy) = GroupSizeOf(sys.Domain);
         sb.AppendLine($"[shader(\"compute\")] [numthreads({gx}, {gy}, 1)]");
         sb.AppendLine($"void {entry}(uint3 _tid : SV_DispatchThreadID, uint3 _gid : SV_GroupThreadID, uint3 _wg : SV_GroupID)");
@@ -194,7 +198,7 @@ internal static class SpineSlangCodegen
                 break;
         }
 
-        sb.AppendLine(RewriteBody(sys.BodyText, components, tags, isFragment: false));
+        sb.AppendLine(RewriteBody(body, components, tags, isFragment: false));
 
         if (sys.Domain is EntityDomain edOut)
         {
@@ -207,6 +211,35 @@ internal static class SpineSlangCodegen
 
         sb.AppendLine("}");
         return sb.ToString();
+    }
+
+    private static (string Hoisted, string Body) HoistGroupShared(string raw)
+    {
+        if (!raw.Contains("groupshared", StringComparison.Ordinal))
+            return ("", raw);
+
+        var hoisted = new StringBuilder();
+        var body = new StringBuilder(raw.Length);
+        int pos = 0;
+        while (pos < raw.Length)
+        {
+            int idx = raw.IndexOf("groupshared ", pos, StringComparison.Ordinal);
+            if (idx < 0)
+            {
+                body.Append(raw.AsSpan(pos));
+                break;
+            }
+            body.Append(raw.AsSpan(pos, idx - pos));
+            int semi = raw.IndexOf(';', idx);
+            if (semi < 0)
+            {
+                body.Append(raw.AsSpan(idx));
+                break;
+            }
+            hoisted.AppendLine(raw.Substring(idx, semi - idx + 1));
+            pos = semi + 1;
+        }
+        return (hoisted.ToString(), body.ToString());
     }
 
     private static string EmitDoll2Entry(SpineGeometrySystem sys, string entry, List<SpineComponentSlot> components)

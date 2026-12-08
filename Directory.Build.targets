@@ -35,6 +35,14 @@
            Code="XAN0501" Text="Xanadu.GpuBridge must have zero ProjectReferences (Docs/xslang/spine.md §3): drop %(ProjectReference.Identity)." />
   </Target>
 
+  <!--
+    CPU ECS projects (Logic, Screens, UI) talk to the GPU only through GpuBridge, never MoonWorks or Rendering (Docs/xslang/spine.md §1).
+  -->
+  <Target Name="CpuProjectsNeverTouchGpu" BeforeTargets="CoreCompile" Condition="'$(MSBuildProjectName)' == 'Xanadu.Logic' Or '$(MSBuildProjectName)' == 'Xanadu.Screens' Or '$(MSBuildProjectName)' == 'Xanadu.Ui'">
+    <Error Condition="'%(ProjectReference.Identity)' != '' And ($([System.String]::Copy('%(ProjectReference.Identity)').Contains('MoonWorks')) Or $([System.String]::Copy('%(ProjectReference.Identity)').Contains('Rendering')))"
+           Code="XAN0502" Text="$(MSBuildProjectName) must talk to the GPU only through Xanadu.GpuBridge, never MoonWorks or Rendering (Docs/xslang/spine.md §1): drop %(ProjectReference.Identity)." />
+  </Target>
+
   <UsingTask TaskName="XanaduCheckLineCap" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
     <ParameterGroup>
       <Files ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
