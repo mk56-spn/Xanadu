@@ -152,6 +152,30 @@ public sealed class SpineBackendTests
     }
 
     [Test]
+    public void CompilesUnifiedEngineSpineProgram()
+    {
+        string spineDir = System.IO.Path.GetFullPath(System.IO.Path.Combine(TestContext.CurrentContext.TestDirectory, "..", "..", "..", "..", "..", "Assets", "Shaders", "Spine"));
+        const string engineEntry = """
+            use ui2d;
+            use ui2d_panel;
+            use engine.canvas;
+            use engine.canvas.frag;
+            use engine.particles;
+            use engine.particles.frag;
+            use engine.timeline;
+            use engine.timeline.frag;
+            use engine.rig;
+            use engine.rig.frag;
+            use engine.screen_mips;
+            """;
+
+        SpinePlan plan = SpineModules.CompileWithImports([("engine_spine.xs", engineEntry)], spineDir);
+        Assert.That(plan.Doll1Steps.Count, Is.GreaterThanOrEqualTo(15));
+        Assert.That(plan.Shaders.Corners.Count, Is.GreaterThanOrEqualTo(4));
+        Assert.That(plan.Shaders.Fragments.Count, Is.GreaterThanOrEqualTo(6));
+    }
+
+    [Test]
     public void LowersSpawnAddRemoveDespawnArenaAndMaterialRefToValidSpirv()
     {
         const string src = """

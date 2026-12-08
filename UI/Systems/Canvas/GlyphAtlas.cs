@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Xanadu.GpuBridge;
 
 namespace Xanadu.Ui.Systems.Canvas;
 
@@ -43,4 +44,11 @@ public sealed class GlyphAtlas(
     /// built once by the host; the default id where nothing draws (tests).
     /// </summary>
     public Handle TextureId => _textureId ??= HostPlatform.GlyphStrip is { } build ? build(this) : default;
+
+    /// <summary>Stages a rasterized glyph strip or page layer directly through <see cref="IGpuBridge"/> and returns its set-4 bindless index.</summary>
+    public static uint UploadTo(IGpuBridge bridge, string name, int layer, ReadOnlySpan<byte> pixels, int width, int height, int layerCount = 1)
+    {
+        bridge.SetTexture(name, layer, pixels, width, height, layerCount);
+        return bridge.TextureIndex(name);
+    }
 }

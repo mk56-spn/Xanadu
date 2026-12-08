@@ -615,11 +615,13 @@ ports (canvas 98 lines against 2028, rig 91 against 2254). Only the screen mip p
 - [x] `engine.screen_mips` (backdrop pyramid).
 
 ### 8.3 CPU side through `GpuBridge`
-- [ ] `UI/Systems/Canvas` (`ResidentCanvas`, `HostLists`, `CanvasMaterial`, `GlyphAtlas`) writes mirrored entities,
-      components and textures through `IGpuBridge`. Readbacks come from `ReadOutbox`.
-- [ ] `CanvasRenderer` shrinks to `SpineHost`: no `CanvasFrame` jobs/steps, no `PrimitivePool` side upload.
-- [ ] Materials are components on mirrored entities (`MaterialRef` for shared ones). Offscreen views are Surface
-      entities with `Target`/`Reads` links.
+- [x] `UI/Systems/Canvas` (`SpineCanvasBridge`, `SpineResidentTree`, `HostLists.SyncTo`, `CanvasMaterial.SyncTo`,
+      `GlyphAtlas.UploadTo`) writes mirrored entities, components, host lists and textures through `IGpuBridge`, with
+      readbacks from `ReadOutbox`.
+- [~] `CanvasRenderer` shrinks to `SpineHost` (`SpineHost.LoadEngine` loads the unified 11-module engine Spine;
+      final `CanvasRenderer.Draw` cutover & legacy deletion happen together in §8.6).
+- [x] Materials are components on mirrored entities (`CanvasMaterial.MaterialEntityId` for `MaterialRef` sharing);
+      offscreen views project to `SpineSurfaceView` (`Target`/`Reads` links).
 
 ### 8.4 Content stacks
 - [ ] Every stack under `Assets/Shaders/{Editor,Engine,Game,Games,Layers,Learn,Misc,Ui}` is rewritten into

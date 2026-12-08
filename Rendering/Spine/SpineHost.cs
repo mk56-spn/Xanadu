@@ -37,6 +37,25 @@ public sealed class SpineHost(GraphicsDevice device) : IDisposable
         return plan;
     }
 
+    /// <summary>Compiles and loads the full Xanadu engine Spine (ui2d, canvas, particles, timeline, rig, screen_mips).</summary>
+    public SpinePlan LoadEngine(string spineRoot)
+    {
+        const string engineEntry = """
+            use ui2d;
+            use ui2d_panel;
+            use engine.canvas;
+            use engine.canvas.frag;
+            use engine.particles;
+            use engine.particles.frag;
+            use engine.timeline;
+            use engine.timeline.frag;
+            use engine.rig;
+            use engine.rig.frag;
+            use engine.screen_mips;
+            """;
+        return LoadSources([("engine_spine.xs", engineEntry)], spineRoot);
+    }
+
     /// <summary>Executes one Spine frame if a plan is loaded.</summary>
     public void RunFrame(
         CommandBuffer cmd,

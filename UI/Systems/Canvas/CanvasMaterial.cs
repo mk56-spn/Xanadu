@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Xanadu.Core.Rendering;
+using Xanadu.GpuBridge;
 using Matrix4x4 = System.Numerics.Matrix4x4;
 
 namespace Xanadu.Ui.Systems.Canvas;
@@ -221,4 +222,33 @@ public sealed class CanvasMaterial(string shader, BlendMode blend = BlendMode.Mi
     }
 
     public float GetFloat(string name, float fallback = 0f) => Get(name, new Vector4(fallback, 0, 0, 0)).X;
+
+    /// <summary>Optional mirrored GPU Material entity id for <c>MaterialRef</c> sharing on the Spine (Docs/xslang/spine.md §8.3).</summary>
+    public uint? MaterialEntityId { get; set; }
+
+    /// <summary>Stages this material's scalar values, matrices, host lists, and bindless texture indices onto <paramref name="bridge"/>.</summary>
+    public void SyncTo(IGpuBridge bridge)
+    {
+        foreach ((string name, Vector4 v) in _values)
+            bridge.SetScalar(name, in v);
+        foreach ((string name, int n) in _integers)
+            bridge.SetScalar(name, in n);
+        foreach ((string name, Matrix4x4 m) in _matrices)
+            bridge.SetScalar(name, in m);
+        foreach ((string name, _) in _textures)
+        {
+            uint idx = bridge.TextureIndex(name);
+            if (idx != 0u)
+                bridge.SetScalar(name, in idx);
+        }
+        Lists.SyncTo(bridge);
+    }
+
+    /// <summary>Projects this material's offscreen <see cref="Views"/> into Spine Surface entity links (<c>Target</c>/<c>Reads</c>).</summary>
+    public void CollectSurfaceViews(List<SpineSurfaceView> dst, uint firstSurfaceId = 1u)
+    {
+        uint surfId = firstSurfaceId;
+        foreach ((string name, MaterialView view) in _views)
+            dst.Add(new SpineSurfaceView(name, view.Root, view.Transform, surfId++));
+    }
 }
