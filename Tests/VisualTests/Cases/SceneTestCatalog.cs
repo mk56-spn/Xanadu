@@ -19,6 +19,7 @@ public static class SceneTestCatalog
         new MainMenuSceneTest(),
         new UiTreeSceneTest(click: false),
         new UiTreeSceneTest(click: true),
+        new GpuWorldSceneTest(),
         new SongSelectSceneTest(),
         new EditorWaveformSceneTest(),
         new SettingsSceneTest(),

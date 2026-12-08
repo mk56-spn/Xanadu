@@ -42,6 +42,7 @@ public sealed partial class DebugPressedOverlaySystem : QuerySystem<Rectangle, P
     private readonly ArchetypeQuery _layoutDirty;
 
     private readonly ArchetypeTable _archetypes = new();
+    private readonly GpuWorldPane _gpu;
     private readonly List<int> _sampleIds = [];
     private long _elapsedMs;
     private bool _pageUpHeld;
@@ -78,6 +79,7 @@ public sealed partial class DebugPressedOverlaySystem : QuerySystem<Rectangle, P
         _fpsSource = fpsSource;
         _paging = paging;
         _visuals = visuals;
+        _gpu = new GpuWorldPane(HostPlatform.GpuWorld, paging);
 
         var debug = Tags.Get<DebugUi>();
         _debug = store.Query().WithDisabled().AllTags(debug);
@@ -106,6 +108,7 @@ public sealed partial class DebugPressedOverlaySystem : QuerySystem<Rectangle, P
         _archetypes.Refresh(_store, _elapsedMs);
         RefreshMetrics(Tick.deltaTime);
         RefreshArchetypes();
+        _gpu.Update();
     }
 
     private void Open()
@@ -120,7 +123,7 @@ public sealed partial class DebugPressedOverlaySystem : QuerySystem<Rectangle, P
             gap: Space.Sm,
             pad: Space.Sm,
             cross: Cross.Start,
-            height: UiStage.Full.Height - TopLeft.Y * 2,
+            height: UiStage.Full.Height - TopLeft.Y * 2 - UiMetrics.Control.Sm - Space.Sm,
             tone: Tone.Solid,
             style: n => n.Border(UiRole.Edge).Input())
         {
@@ -134,14 +137,12 @@ public sealed partial class DebugPressedOverlaySystem : QuerySystem<Rectangle, P
             tone: Tone.Solid,
             style: n => n.Border(UiRole.Edge).Input());
 
-        // Pinned by its top left corner, so it grows right and down with its contents.
-        layer.Add(new Row(
-            gap: Space.Md,
-            cross: Cross.Start,
-            style: n => n.At(TopLeft).AnchorTop().AnchorLeft())
+        // Pinned by its top left corner, so it grows right and down with its contents. The GPU tab is the host's GPU
+        // world, drawn on the GPU (GpuWorldPane).
+        layer.Add(new Tabs(["ECS", "GPU"], style: n => n.At(TopLeft).AnchorTop().AnchorLeft())
         {
-            metrics,
-            archetypes,
+            new Row(gap: Space.Md, cross: Cross.Start) { metrics, archetypes },
+            _gpu.Spec(),
         });
 
         UiNode content = body.Node;
@@ -166,6 +167,7 @@ public sealed partial class DebugPressedOverlaySystem : QuerySystem<Rectangle, P
             return;
 
         UiLayout.SetHidden(_layer, true);
+        _gpu.Close();
         _closing = _layer;
         _layer = default;
         _detailFor = null;

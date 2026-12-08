@@ -106,8 +106,14 @@ internal sealed class CanvasRenderer : IDisposable
         _draw = new DrawPass(_frame, _targets, Pipelines, _canvas, _pool, Textures, _graphs);
         Spine = new SpineHost(device);
         if (spineRoot is not null)
+        {
             Spine.Boot(spineRoot);
+            Viewer = new SpineWorldViewer(this, spineRoot);
+        }
     }
+
+    /// <summary>F3's GPU tab: the host world's entities drawn on the GPU; null with no Spine folder.</summary>
+    internal SpineWorldViewer? Viewer { get; }
 
     /// <summary>The 3-Doll Matryoshka Spine runner and its <see cref="IGpuBridge"/> channel.</summary>
     public SpineHost Spine { get; }
@@ -304,6 +310,12 @@ internal sealed class CanvasRenderer : IDisposable
         {
             using (commands.Scope("spine"))
                 Spine.RunFrame(commands, target, _frame.Number, _finished.Newest, _frame.Time, _frame.Dt, Xanadu.Core.Rendering.ShaderClock.Beat, over: true);
+        }
+
+        if (Viewer is { Showing: true })
+        {
+            using (commands.Scope("spine world viewer"))
+                Viewer.Render(commands, Spine, _frame.Time, _frame.Dt);
         }
 
         using (commands.Scope("graph reports"))

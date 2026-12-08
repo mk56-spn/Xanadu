@@ -50,6 +50,9 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
     private readonly SpineDrawPrep _drawPrep = new(device, plan);
     private readonly SpineReadbackRing _outboxes = new(device, plan.Outboxes);
     private readonly IGpuBridgeBackend _bridge = bridge;
+    // Every kind's name by kind, components then tags: fixed for the plan, so a viewer rebuilds its names only on a swap.
+    private readonly string[] _kinds =
+        [.. plan.Components.OrderBy(c => c.Kind).Select(c => c.Name), .. plan.Tags.OrderBy(t => t.Kind).Select(t => t.Name)];
     private bool _initialised;
 
     /// <summary>Executes one full 3-Doll Spine frame.</summary>
@@ -178,7 +181,7 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
         _plan.WorldEntities,
         _plan.PresenceWords,
         _plan.Components.Count,
-        [.. _plan.Components.OrderBy(c => c.Kind).Select(c => c.Name), .. _plan.Tags.OrderBy(t => t.Kind).Select(t => t.Name)],
+        _kinds,
         (uint)Math.Min(_bridge.CpuEntities, _plan.CpuEntities));
 
     private unsafe void ExecuteDrawStreams(CommandBuffer cmd, RenderPass rp, SurfacePassPlan pass, SampleCount samples, in SpineFrameUniform frameUniform)

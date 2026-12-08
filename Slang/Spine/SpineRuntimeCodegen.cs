@@ -111,10 +111,14 @@ internal static class SpineRuntimeCodegen
     /// tag) the entity (or its material, or its theme) has, appends a DGC draw to the opaque or ordered stream (or counts it into a meshlet
     /// system's launch). Pass Epoch 0 skips backdrop readers; later epochs draw only them.
     /// </summary>
+    /// <summary>Columns past the first a look's draw checks the entity wears.</summary>
+    private const int PrepAlso = 3;
+
     public static string Prep(SpineIr ir, SpineSlots slots)
     {
         int count = Math.Min(ir.FragmentSystems.Count, SpinePlan.MaxShaders);
         var kinds = new List<string>();
+        var also = new List<string>();
         var flags = new List<string>();
         for (int i = 0; i < count; i++)
         {
@@ -131,12 +135,17 @@ internal static class SpineRuntimeCodegen
             uint flag = (f.Opaque ? 1u : 0u) | (f.ReadsBackdrop ? 2u : 0u) | (meshIdx >= 0 ? 4u | ((uint)meshIdx << 8) : 0u);
             kinds.Add(kind < 0 ? "0xFFFFFFFFu" : $"{kind}u");
             flags.Add($"{flag}u");
+            // The rest of what it reads: an entity missing any of them (a DynamicMesh not made yet) is not drawn by it.
+            for (int c = 1; c <= PrepAlso; c++)
+                also.Add(c < f.Domain.Columns.Count && IndexOf(slots, f.Domain.Columns[c].Type) is var k and >= 0 ? $"{k}u" : "0xFFFFFFFFu");
         }
 
         if (count == 0)
         {
             kinds.Add("0xFFFFFFFFu");
             flags.Add("0u");
+            for (int c = 0; c < PrepAlso; c++)
+                also.Add("0xFFFFFFFFu");
         }
 
         if ((ir.CornerSystems.Count + 1) * Math.Max(1, count) > SpinePlan.MaxShaders)
@@ -147,6 +156,7 @@ internal static class SpineRuntimeCodegen
             static const uint _spinePrepCount = {{count}}u;
             static const uint _spinePrepKinds[{{kinds.Count}}] = { {{string.Join(", ", kinds)}} };
             static const uint _spinePrepFlags[{{flags.Count}}] = { {{string.Join(", ", flags)}} };
+            static const uint _spinePrepAlso[{{also.Count}}] = { {{string.Join(", ", also)}} };
 
             [shader("compute")] [numthreads(64, 1, 1)]
             void {{SpineSlangCodegen.PrepEntry}}(uint3 _tid : SV_DispatchThreadID)
@@ -160,6 +170,13 @@ internal static class SpineRuntimeCodegen
                 {
                     uint kind = _spinePrepKinds[s];
                     if (kind == 0xFFFFFFFFu || !_spineWears(e, kind)) continue;
+                    bool wearsAll = true;
+                    for (uint c = 0u; c < {{PrepAlso}}u; c++)
+                    {
+                        uint more = _spinePrepAlso[s * {{PrepAlso}}u + c];
+                        if (more != 0xFFFFFFFFu && !_spineWears(e, more)) wearsAll = false;
+                    }
+                    if (!wearsAll) continue;
                     uint flags = _spinePrepFlags[s];
                     bool readsBackdrop = (flags & 2u) != 0u;
                     if ((_spineFrame.epoch == 0u) == readsBackdrop) continue;

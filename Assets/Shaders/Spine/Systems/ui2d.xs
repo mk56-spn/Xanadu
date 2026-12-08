@@ -571,7 +571,9 @@ system ui2d_order
     AllMemoryBarrierWithGroupSync();
 
     for (uint id = t; id < end; id += 1024u) {
-        if (depthOf[id] > 1u) InterlockedAdd(childCount[_spineComp_UiNode()[id].parentId], 1u, prev);
+        // A parent that is no node (stale or wrong id) takes no children.
+        if (depthOf[id] > 1u && depthOf[_spineComp_UiNode()[id].parentId] != 0u)
+            InterlockedAdd(childCount[_spineComp_UiNode()[id].parentId], 1u, prev);
     }
     AllMemoryBarrierWithGroupSync();
 
@@ -613,7 +615,7 @@ system ui2d_order
         uint slot;
         if (n > 0u) { InterlockedAdd(cursor[d - 1u], 1u, slot); levelParents[slot] = lp; }
         if (d == 1u) { InterlockedAdd(cursor[32u], 1u, slot); levelParents[slot] = lp; }
-        if (d > 1u) {
+        if (d > 1u && depthOf[_spineComp_UiNode()[id].parentId] != 0u) {
             uint p = _spineComp_UiNode()[id].parentId;
             uint k;
             InterlockedAdd(childFill[p], 1u, k);
@@ -1030,8 +1032,9 @@ system ui2d_hit_large
     when ui2d_order.stats[0] > 0u && (ui2d_order.stats[0] > 512u || ui2d_order.stats[1] > 255u || ui2d_order.stats[2] >= 31u || ui2d_order.stats[3] != 0u)
     each entity e (in UiNode n, in UiLaid l, in UiLaidWorld lw)
 {
-    if (e.id >= UiMaxOutRows) return;
-    laidBoxes[e.id] = l.box;
+    // The outboxes hold the CPU's rows; a node spawned on the GPU (past them) is still hit-tested.
+    bool sent = e.id < UiMaxOutRows;
+    if (sent) laidBoxes[e.id] = l.box;
     if (n.owner >= UiMostTrees) return;
 
     UiTreeMount tm = uiTrees[n.owner];
@@ -1042,7 +1045,7 @@ system ui2d_hit_large
     pin.atAndPerX = float4((at.local - l.box.xy) / max(uiBoxSize(l.box), float2(1e-6, 1e-6)), at.perX);
     pin.perYAndCut = float4(at.perY, float(w.cut.state), (n.flags & UiFlagHidden) != 0u ? 1.0 : 0.0);
     pin.left = w.cut.rect;
-    pointerIns[e.id] = pin;
+    if (sent) pointerIns[e.id] = pin;
 
     bool inside = (n.flags & (UiFlagHidden | UiFlagTakesInput)) == UiFlagTakesInput
         && w.cut.keeps(p) && uiBoxHolds(l.box, at.local);

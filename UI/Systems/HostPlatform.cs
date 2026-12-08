@@ -39,6 +39,9 @@ public static class HostPlatform
     /// <summary>Where the frame goes, part by part, for the F3 overlay; null where nothing times it (tests).</summary>
     public static IFramePhaseSource? FramePhases { get; set; }
 
+    /// <summary>F3's GPU tab: the host's GPU world viewer; null where there is none.</summary>
+    public static IGpuWorldView? GpuWorld { get; set; }
+
     private static System.Func<IRectCanvas>? _newCanvas;
 
     /// <summary>A canvas for a system root to draw through: the host's, with its text, else shapes only.</summary>

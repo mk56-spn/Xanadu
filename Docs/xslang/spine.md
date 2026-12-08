@@ -671,22 +671,26 @@ ports (canvas 98 lines against 2028, rig 91 against 2254). Only the screen mip p
 The GPU world is otherwise a black box, so the viewer comes first: it shows what the Spine holds while everything else is
 built. It is Spine content (dogfood), and **no world data returns to the CPU**.
 
-- [ ] **W1 One world, booted by the host.** `HostApp` loads the engine plan into `CanvasRenderer.Spine` at start, in
+- [x] **W1 One world, booted by the host.** `HostApp` loads the engine plan into `CanvasRenderer.Spine` at start, in
       every app (game, editor, shader IDE, labs). There is only ever one world.
-- [ ] **W2 A view of the world.** `SpineHost` hands out what a reader needs to walk that world: the device addresses of
+- [x] **W2 A view of the world.** `SpineHost` hands out what a reader needs to walk that world: the device addresses of
       its world meta and presence bits, the kind count, presence words and entity cap, and the kind names (components,
       then tags). The CPU passes handles and plan metadata, never world contents.
-- [ ] **W3 GPU text.** `Systems/engine/text.xs`: printable ASCII baked once into a glyph strip by `GlyphAtlas`, drawn
+- [x] **W3 GPU text.** `Systems/engine/text.xs`: printable ASCII baked once into a glyph strip by `GlyphAtlas`, drawn
       in fixed-width cells. Text runs are glyph lists on an entity (`DynamicMesh` + a corner system + a look), and
       numbers are formatted into glyphs on the GPU.
-- [ ] **W4 ui2d grows.** ui2d takes nodes spawned on the GPU (the GPU orders its own subtrees, where today the CPU
+- [x] **W4 ui2d grows.** ui2d takes nodes spawned on the GPU (the GPU orders its own subtrees, where today the CPU
       sends the level and child order) and a text leaf whose natural size comes from its glyphs.
-- [ ] **W5 The viewer plan.** `Systems/engine/world_view.xs` + its look, compiled as its own plan. It walks the host
+- [x] **W5 The viewer plan.** `Systems/engine/world_view.xs` + its look, compiled as its own plan. It walks the host
       world's live ids, groups them by presence signature (the archetype) and builds a ui2d table: signature, count,
       mirrored vs GPU-spawned, components, tags; selecting a row lists its entities. Scroll, sort and selection come in
       through an inbox. It renders into a texture. Its own world holds only its UI; the inspected world is the host's.
-- [ ] **W6 F3 tabs.** A `Tabs` control in the UI library; F3 gets CPU and GPU tabs. The GPU tab shows the viewer's
+- [x] **W6 F3 tabs.** A `Tabs` control in the UI library; F3 gets CPU and GPU tabs. The GPU tab shows the viewer's
       texture as a `UiImage` and forwards pointer and scroll.
+      *Done (W5–W6):* F3's GPU tab shows title, totals (live, CPU / GPU spawned, spawn cursor, kinds, archetypes), a
+      header and one row per archetype (count, GPU-spawned, first id, components | tags); a click picks a row and lists
+      its ids; PageUp / PageDown scroll. Scroll and the press come in as scalars, not an inbox. Visual test `gpu-world`.
+      The game's host world is still empty (`live 0`) until W7 or the cutover feeds it.
 - [ ] **W7 The shader IDE in the one world.** Previews stop owning `SpineHost`s: each open IDE tab's content is entities
       in the host world, disabled or deleted when you switch tabs (a stress test of insertion and deletion). Open
       point: a preview brings new components, so the world must survive a plan swap that changes its layout.
@@ -780,7 +784,8 @@ built. It is Spine content (dogfood), and **no world data returns to the CPU**.
    pairs actually used (or per-target plans) instead of the full matrix.
 
 ### 9.4 Remaining Work (Ordered)
-0. **§8.7 the world viewer first** (the user's call: it opens up the black box).
+0. **§8.7 W7** (the shader IDE in the one world). First settle id reuse: the GPU spawn cursor never goes back, so
+   delete-and-respawn on every tab switch runs out of ids.
 1. The mesh library (§9.3 item 3): the compiler work, then `Systems/engine/mesh.xs`, then the mesh tutorials as
    multi-file tutorials (item 6). The other §9.3 questions, then the rest of §8.4.
 2. **§8.5 Remaining tools:** the IDE's `StackGraphView` / `PlanInspector` / `DataTableView` on `SpinePlan` steps,
@@ -799,6 +804,14 @@ built. It is Spine content (dogfood), and **no world data returns to the CPU**.
 - **Uniform defaults:** `[Default(0)] uniform uint foo;` (not `= 0u`). Component fields take `= value`.
 - **`eases.x` vs `ease.x`:** `eases.outQuad` is an ease value for `.eased(…)`; the function is `ease.outQuad(t)`.
 - **400-line C# cap (`XAN0400`):** never touch `LineCap.txt`.
+- **Colours handed to a plan are plain RGBA:** `DebugPalette` and other `UiPaint` colours are theme *roles* (alpha −1),
+  which only the canvas resolves. Send `UiPaint.Resolve(paint, theme)`; a role sent raw draws nothing (alpha ≤ 0).
+- **Draw prep needs every `in` column of a look:** an entity missing one (a `DynamicMesh` not made yet) is not drawn by
+  it; reading the missing column lost the device before.
+- **GPU spawn ids are never reused:** the cursor starts at `SPINE_CPU_ENTITIES` and only climbs; despawn clears bits.
+- **ui2d on GPU-spawned nodes:** ids ≥ 32768 always take the large layout path (rows = highest id + 1). It works; the
+  outboxes only carry ids below `UiMaxOutRows`, but hit-testing covers every node.
+- **`run.sh` from a script:** it reopens itself in a terminal without a tty; use `XANADU_RUN_WINDOW=1 ./run.sh … < /dev/null`.
 - **Fast verification commands:**
   - `dotnet test Slang/Tests --no-restore --filter "FullyQualifiedName~Spine"` (library sweep + every Spine file)
   - `dotnet test XSlang/Tests --no-restore`

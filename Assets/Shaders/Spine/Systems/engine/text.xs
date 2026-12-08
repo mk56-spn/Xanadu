@@ -2,7 +2,7 @@ module engine.text;
 
 // Text on the Spine: a line of printable ASCII on an entity, drawn from the host's font strip.
 // The font is the mono face as distance fields, one cell per character from ' ' (Rendering/Text/SpineFont.cs bakes
-// it and says these numbers again). A line is the `TextLine` component: up to 64 characters packed four to a uint,
+// it and says these numbers again). A line is the `TextLine` component: up to 128 characters packed four to a uint,
 // a size in pixels (the em) and a colour. It draws inside the entity's `DrawRect`, from the left, centred on the line.
 // `text_glyphs` (Doll 1) lays each line's characters out as `TextGlyph` primitives in a `DynamicMesh`,
 // `text_corners` (Doll 2) places each glyph's cell and `text_look` (Fragments/engine/text.frag.xs) shades the field.
@@ -10,7 +10,7 @@ module engine.text;
 
 public const uint TextFirst = 32u;              // ' '
 public const uint TextCount = 95u;              // printable ASCII
-public const uint TextMost = 64u;               // characters a line holds
+public const uint TextMost = 128u;              // characters a line holds
 public const float TextEm = 40.0;               // texels the font was drawn at
 public const float TextAdvance = 24.0;          // a character's advance at TextEm
 public const float TextLineHeight = 53.0;       // a line at TextEm
@@ -23,7 +23,7 @@ public const float TextCellH = 85.0;            // TextLineHeight + 2 * TextSpre
 
 /// One line of text and how it looks.
 public component TextLine {
-    uint4 chars[4];     // four characters a uint, low byte first; TextMost in all
+    uint4 chars[8];     // four characters a uint, low byte first; TextMost in all
     uint count;
     float size;         // em in pixels
     float4 colour;
@@ -49,7 +49,7 @@ public float textHeight(float size) { return TextLineHeight * size / TextEm; }
 
 uint textAt(TextLine t, uint i) { return (t.chars[i >> 4u][(i >> 2u) & 3u] >> ((i & 3u) * 8u)) & 0xFFu; }
 
-void textClear(inout TextLine t) { t.chars[0] = uint4(0u); t.chars[1] = uint4(0u); t.chars[2] = uint4(0u); t.chars[3] = uint4(0u); t.count = 0u; }
+void textClear(inout TextLine t) { for (uint i = 0u; i < 8u; i++) t.chars[i] = uint4(0u); t.count = 0u; }
 
 void textPut(inout TextLine t, uint c)
 {

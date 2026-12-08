@@ -161,9 +161,7 @@ internal abstract class HostApp : Game
         _shaderInput.Declare();
         HostPlatform.Use(Canvas, () => new HostRectCanvas(Text), Keyboard, new CanvasServerItemFactory(loadsAssets: true), Fps);
         HostPlatform.Particles = Renderer.Particles;
-        HostPlatform.GpuMemory = _gpuMemory;
-        HostPlatform.FramePhases = _phases;
-        HostFramePhases.Current = _phases;
+        HostDebugSources.Install(_gpuMemory, _phases, Renderer);
         TextureServer.Use(new HostTextures(GraphicsDevice, Canvas, Renderer));
         UiIcons.Loader = UiIcons.FromResources;
         HostPlatform.GlyphStrip = atlas =>
