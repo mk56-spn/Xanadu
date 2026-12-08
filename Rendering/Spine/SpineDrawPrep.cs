@@ -51,6 +51,7 @@ internal sealed class SpineDrawPrep : IDisposable
             uint surfaceStorage[256];
             uint drawOrder[65536];
             uint meshEntities[16384];
+            uint themes[65536];
         };
         struct DrawCmd { uint pipeline; uint vertexCount; uint instanceCount; uint firstVertex; uint firstInstance; uint pad0; uint pad1; uint pad2; };
         struct PrepArgs {
@@ -81,7 +82,9 @@ internal sealed class SpineDrawPrep : IDisposable
             uint64_t mask = world->compMasks[e];
             uint mat = world->materials[e];
             uint64_t matMask = mat != 0xFFFFFFFFu ? world->compMasks[mat] : 0ull;
-            uint64_t combined = mask | matMask;
+            uint thm = world->themes[e];
+            uint64_t thmMask = thm != 0xFFFFFFFFu ? world->compMasks[thm] : 0ull;
+            uint64_t combined = mask | matMask | thmMask;
 
             uint* counts = (uint*)args.countsAddr;
             DrawCmd* opaqueBuf = (DrawCmd*)args.opaqueCmdAddr;
@@ -128,10 +131,30 @@ internal sealed class SpineDrawPrep : IDisposable
                     InterlockedAdd(counts[1], 1u, idx);
                     if (idx < 16384u)
                     {
-                        DrawCmd cmd = { s, 6u, 1u, e * 6u, 0u, 0u, 0u, 0u };
+                        DrawCmd cmd = { s, 6u, 1u, e * 6u, 0u, world->drawOrder[e], 0u, 0u };
                         orderedBuf[idx] = cmd;
                     }
                 }
+            }
+        }
+
+        [shader("compute")] [numthreads(1, 1, 1)]
+        void sortOrdered(uint3 tid : SV_DispatchThreadID)
+        {
+            uint* counts = (uint*)args.countsAddr;
+            uint n = min(counts[1], 16384u);
+            if (n <= 1u) return;
+            DrawCmd* buf = (DrawCmd*)args.orderedCmdAddr;
+            for (uint i = 1u; i < n; i++)
+            {
+                DrawCmd key = buf[i];
+                uint j = i;
+                while (j > 0u && buf[j - 1u].pad0 > key.pad0)
+                {
+                    buf[j] = buf[j - 1u];
+                    j--;
+                }
+                buf[j] = key;
             }
         }
         """;
@@ -173,6 +196,7 @@ internal sealed class SpineDrawPrep : IDisposable
 
     private readonly GraphicsDevice _device;
     private readonly ComputePipeline _prepPipeline;
+    private readonly ComputePipeline _sortPipeline;
     private readonly Shader _quadVertex;
     private readonly Buffer _opaqueCommands;
     private readonly Buffer _orderedCommands;
@@ -191,6 +215,16 @@ internal sealed class SpineDrawPrep : IDisposable
             Format = ShaderFormat.SPIRV,
             NumUniformBuffers = 1,
             ThreadCountX = 64,
+            ThreadCountY = 1,
+            ThreadCountZ = 1,
+        });
+
+        CompiledShader sortSpirv = SlangShaders.CompileWrapped(DrawPrepSlang, "sortOrdered", "compute", samplerSpace: 0, uniformSpace: 2);
+        _sortPipeline = ComputePipeline.Create(device, sortSpirv.Spirv, "main", new ComputePipelineCreateInfo
+        {
+            Format = ShaderFormat.SPIRV,
+            NumUniformBuffers = 1,
+            ThreadCountX = 1,
             ThreadCountY = 1,
             ThreadCountZ = 1,
         });
@@ -317,6 +351,13 @@ internal sealed class SpineDrawPrep : IDisposable
         pass.Dispatch(groups, 1, 1);
         cmd.EndComputePass(pass);
         DeviceLayer.Barrier(cmd);
+
+        ComputePass sortPass = cmd.BeginComputePass([], []);
+        sortPass.BindComputePipeline(_sortPipeline);
+        cmd.PushComputeUniformData(&args, (uint)sizeof(DrawPrepUniform), slot: 0);
+        sortPass.Dispatch(1, 1, 1);
+        cmd.EndComputePass(sortPass);
+        DeviceLayer.Barrier(cmd);
     }
 
     public void Dispose()
@@ -329,6 +370,7 @@ internal sealed class SpineDrawPrep : IDisposable
         _orderedCommands.Dispose();
         _opaqueCommands.Dispose();
         _quadVertex.Dispose();
+        _sortPipeline.Dispose();
         _prepPipeline.Dispose();
     }
 }

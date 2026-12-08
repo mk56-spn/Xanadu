@@ -1,5 +1,7 @@
 using System;
+using System.Numerics;
 using MoonWorks.Graphics;
+using Xanadu.GpuBridge;
 using Xanadu.Host.Tools;
 using Xanadu.Rendering.Spine;
 using Xanadu.Slang.Spine;
@@ -29,8 +31,11 @@ internal sealed class SpineLab : ILabExperiment
 
     private sealed class Stage : IToolStage
     {
+        private static readonly OutboxId<Vector4> StatsOutbox = new("SpineStats");
+
         private const string SceneXs = """
             pool Surface BadgeSurfaces[1] { format: rgba16f, size: (256, 256) };
+            outbox float4 SpineStats[1];
 
             component NeonBackdrop {
                 float scale;
@@ -78,6 +83,12 @@ internal sealed class SpineLab : ILabExperiment
                 add HoloCard(surface: badgeSurf, tilt: 0.14) to card;
                 add Target(FinalFrame) to card;
                 add Reads(badgeSurf) to card;
+                add DrawOrder(20u) to card;
+            }
+
+            system record_stats once
+            {
+                SpineStats[0] = float4(float(frameIndex), time, float(_spineWorld()->aliveCount), 1.0);
             }
 
             [Opaque]
@@ -167,6 +178,7 @@ internal sealed class SpineLab : ILabExperiment
         private long _frame;
         private float _time;
         private float _dt;
+        private bool _loggedStats;
 
         public Stage(LabContext context, Handle parent, Rect2 area)
         {
@@ -191,6 +203,15 @@ internal sealed class SpineLab : ILabExperiment
         {
             _time = frame.Time;
             _dt = frame.Delta;
+            if (!_loggedStats)
+            {
+                ReadOnlySpan<Vector4> stats = _spine.Bridge.ReadOutbox(StatsOutbox);
+                if (stats.Length > 0 && stats[0].W > 0.5f)
+                {
+                    _loggedStats = true;
+                    Console.WriteLine($"SpineOutbox readback: frame={stats[0].X:F0}, time={stats[0].Y:F3}s, aliveEntities={stats[0].Z:F0}");
+                }
+            }
         }
 
         public void Render(CommandBuffer commands)

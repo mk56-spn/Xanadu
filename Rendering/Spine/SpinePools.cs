@@ -20,9 +20,9 @@ namespace Xanadu.Rendering.Spine;
 internal sealed class SpinePools : IDisposable
 {
     // Matches SpineAbi.SpineWorldMeta:
-    // 16B header + 65536*8B compMasks + 65536*12B (targets, reads, materials) + 256*8B (surfaceSampled, surfaceStorage) + 65536*4B drawOrder + 16384*4B meshEntities
+    // 16B header + 65536*8B compMasks + 65536*12B (targets, reads, materials) + 256*8B (surfaceSampled, surfaceStorage) + 65536*4B drawOrder + 16384*4B meshEntities + 65536*4B themes
     private const uint SurfaceTablesOffset = 16 + 65536 * 8 + 65536 * 12;
-    private const uint WorldMetaBytes = SurfaceTablesOffset + 256 * 8 + 65536 * 4 + 16384 * 4;
+    private const uint WorldMetaBytes = SurfaceTablesOffset + 256 * 8 + 65536 * 4 + 16384 * 4 + 65536 * 4;
     private const uint DefaultComponentCapacity = 4096;
     private const uint DefaultComponentStride = 64;
 
@@ -162,6 +162,12 @@ internal sealed class SpinePools : IDisposable
     {
         foreach (StagedScalar s in scalars)
             _scalars[s.Name] = s.Bytes.ToArray();
+
+        if (inboxes.Count > 0 || scalars.Count > 0)
+        {
+            foreach (SpineCacheGroup g in _plan.CachedGroups)
+                _dirtyCacheGroups.Add(g.GroupId);
+        }
 
         UploadInboxes(cmd, inboxes);
         UploadTextures(cmd, textures);

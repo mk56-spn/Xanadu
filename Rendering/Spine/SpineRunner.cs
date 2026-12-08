@@ -81,6 +81,8 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
         {
             if (cut is { } c && stepId > c.StopAtStep)
                 break;
+            if (!EvaluateWhen(step.When, _pools.Scalars))
+                continue;
             if (step.WritesOnlyCached && !_pools.IsDirty(step.CachedGroupId))
                 continue;
 
@@ -247,6 +249,21 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
         (uint gx, uint gy) = ComputeGroupCounts(step, frameUniform);
         pass.Dispatch(gx, gy, 1);
         cmd.EndComputePass(pass);
+    }
+
+    private static bool EvaluateWhen(string? expr, IReadOnlyDictionary<string, byte[]> scalars)
+    {
+        if (string.IsNullOrWhiteSpace(expr))
+            return true;
+        string s = expr.Trim();
+        bool negate = s.StartsWith('!');
+        if (negate) s = s[1..].Trim();
+        if (!scalars.TryGetValue(s, out byte[]? bytes) || bytes.Length == 0)
+            return !negate;
+        bool truthy = bytes.Length >= 4
+            ? MemoryMarshal.Read<int>(bytes) != 0
+            : bytes[0] != 0;
+        return negate ? !truthy : truthy;
     }
 
     private static (uint X, uint Y) ComputeGroupCounts(Doll1Step step, in SpineFrameUniform frame) => step.DispatchKind switch

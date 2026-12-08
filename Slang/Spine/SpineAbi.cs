@@ -57,6 +57,7 @@ internal static class SpineAbi
         sb.AppendLine("    uint surfaceStorage[256];");
         sb.AppendLine("    uint drawOrder[65536];");
         sb.AppendLine("    uint meshEntities[16384];");
+        sb.AppendLine("    uint themes[65536];");
         sb.AppendLine("};");
 
         // 1-frame atomic Bump Arena (BDA slot 1)
@@ -73,7 +74,7 @@ internal static class SpineAbi
         sb.AppendLine("}");
         sb.AppendLine();
 
-        sb.AppendLine("Entity _spineSpawn() { uint id; InterlockedAdd(_spineWorld()->aliveCount, 1u, id); _spineWorld()->compMasks[id] = 0ull; _spineWorld()->materials[id] = 0xFFFFFFFFu; _spineWorld()->targets[id] = 0u; Entity e = { id, 1u }; return e; }");
+        sb.AppendLine("Entity _spineSpawn() { uint id; InterlockedAdd(_spineWorld()->aliveCount, 1u, id); _spineWorld()->compMasks[id] = 0ull; _spineWorld()->materials[id] = 0xFFFFFFFFu; _spineWorld()->themes[id] = 0xFFFFFFFFu; _spineWorld()->targets[id] = 0u; _spineWorld()->drawOrder[id] = id; Entity e = { id, 1u }; return e; }");
         sb.AppendLine("void _spineDespawn(Entity e) { _spineWorld()->compMasks[e.id] = 0ull; }");
         sb.AppendLine("bool _spineHasBit(Entity e, uint bit) { return (_spineWorld()->compMasks[e.id] & (1ull << bit)) != 0ull; }");
         sb.AppendLine("void _spineSetBit(Entity e, uint bit) { _spineWorld()->compMasks[e.id] |= (1ull << bit); }");
@@ -130,17 +131,23 @@ internal static class SpineAbi
             SpineComponentSlot c = components[i];
             sb.AppendLine($"static const uint _spineCompBit_{c.Name} = {c.ComponentId}u;");
             sb.AppendLine($"{c.Name}* _spineComp_{c.Name}() {{ {SlotAddr(c.BdaSlot)} return ({c.Name}*)_a; }}");
-            sb.AppendLine($"{c.Name} _spineRead_{c.Name}(Entity e) {{ if (_spineHasBit(e, {c.ComponentId}u)) return _spineComp_{c.Name}()[e.id]; uint m = _spineWorld()->materials[e.id]; return m != 0xFFFFFFFFu ? _spineComp_{c.Name}()[m] : ({c.Name})0; }}");
+            sb.AppendLine($"{c.Name} _spineRead_{c.Name}(Entity e) {{ if (_spineHasBit(e, {c.ComponentId}u)) return _spineComp_{c.Name}()[e.id]; uint m = _spineWorld()->materials[e.id]; if (m != 0xFFFFFFFFu && (_spineWorld()->compMasks[m] & (1ull << {c.ComponentId}u)) != 0ull) return _spineComp_{c.Name}()[m]; uint t = _spineWorld()->themes[e.id]; return (t != 0xFFFFFFFFu && (_spineWorld()->compMasks[t] & (1ull << {c.ComponentId}u)) != 0ull) ? _spineComp_{c.Name}()[t] : ({c.Name})0; }}");
         }
 
         foreach (SpineTagBit t in tags)
             sb.AppendLine($"static const uint _spineTagBit_{t.Name} = {components.Count + t.BitIndex}u;");
 
         foreach (SpineInboxSlot ib in inboxes)
+        {
             sb.AppendLine($"{ib.Type}* _spineInbox_{ib.Name}() {{ {SlotAddr(ib.BdaSlot)} return ({ib.Type}*)_a; }}");
+            sb.AppendLine($"#define {ib.Name} (_spineInbox_{ib.Name}())");
+        }
 
         foreach (SpineOutboxSlot ob in outboxes)
+        {
             sb.AppendLine($"{ob.Type}* _spineOutbox_{ob.Name}() {{ {SlotAddr(ob.BdaSlot)} return ({ob.Type}*)_a; }}");
+            sb.AppendLine($"#define {ob.Name} (_spineOutbox_{ob.Name}())");
+        }
 
         foreach (SpineHelper h in ir.Helpers)
             sb.AppendLine(h.Text);

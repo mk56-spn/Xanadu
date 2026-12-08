@@ -162,6 +162,10 @@ internal static class SpineBodyLowerer
             return $"_spineWorld()->reads[({entityExpr}).id] = ({inner}).id;";
         if (head == "MaterialRef")
             return $"_spineWorld()->materials[({entityExpr}).id] = ({inner}).id;";
+        if (head == "ThemeRef")
+            return $"_spineWorld()->themes[({entityExpr}).id] = ({inner}).id;";
+        if (head == "DrawOrder")
+            return $"_spineWorld()->drawOrder[({entityExpr}).id] = uint({inner});";
         if (tagNames.Contains(head))
             return $"_spineSetBit({entityExpr}, _spineTagBit_{head});";
         if (compNames.Contains(head))
