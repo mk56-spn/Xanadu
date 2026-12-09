@@ -8,14 +8,9 @@ using Xanadu.Slang;
 using Xanadu.Slang.Spine;
 using Shader = MoonWorks.Graphics.Shader;
 
-namespace Xanadu.Rendering.Spine;
+using Xanadu.Spine.Device;
 
-/// <summary>Optional IDE step-cut / watch point for deterministic frame debugging.</summary>
-public sealed record DebugStepCut(
-    int StopAtStep,
-    int WatchStep = -1,
-    string? WatchResource = null,
-    Action<CommandBuffer, Texture>? OnWatchTarget = null);
+namespace Xanadu.Spine;
 
 /// <summary>
 /// Single unified GPU ECS frame runner for the 3-Doll Matryoshka Spine (Docs/xslang/spine.md §5, §8):
@@ -25,7 +20,7 @@ public sealed record DebugStepCut(
 /// 3. Per-Surface / Pass-Epoch GPU draw prep + DGC <c>GenerateDraw</c> (Opaque + Ordered) + Backdrop Mip Snapshot
 /// 4. Enqueue Outbox readbacks into the 4-frame async ring
 /// </summary>
-public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridgeBackend bridge) : IDisposable
+internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridgeBackend bridge) : IDisposable
 {
     [StructLayout(LayoutKind.Sequential)]
     private struct SpineFrameUniform
@@ -54,6 +49,7 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
     private readonly string[] _kinds =
         [.. plan.Components.OrderBy(c => c.Kind).Select(c => c.Name), .. plan.Tags.OrderBy(t => t.Kind).Select(t => t.Name)];
     private bool _initialised;
+    private ComputePass? _compute;
 
     /// <summary>Executes one full 3-Doll Spine frame.</summary>
     public void RunFrame(
@@ -89,6 +85,7 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
         {
             _initialised = true;
             Dispatch(cmd, _pipelines.Init, in frameUniform, checked((uint)((_plan.InitThreads + 63) / 64)), 1u);
+            EndCompute(cmd);
         }
 
         _pools.ResetFrameArena(cmd);
@@ -104,6 +101,7 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
             if (cut is { } c && stepId > c.StopAtStep)
                 break;
             frameUniform.Step = (uint)step.Index;
+            using (cmd.Scope(step.Name))
             for (int r = 0; r < step.Rounds; r++)
             {
                 frameUniform.Round = (uint)r;
@@ -118,11 +116,15 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
 
             // A step owns its CommandBuffer: what it recorded plays back before the next step reads (spine.md §10.8 item 1).
             if (step.Records)
+            {
+                using var _ = cmd.Scope("playback");
                 PlayBack(cmd, in frameUniform);
+            }
 
             stepId++;
         }
 
+        EndCompute(cmd);
         frameUniform.Round = 0u;
         IReadOnlyList<SurfacePassPlan> passes = _pools.BuildActiveSurfacePasses(over);
         SampleCount sampleCount = _pools.FinalFrameSamples == 4 ? SampleCount.Four : SampleCount.One;
@@ -136,7 +138,8 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
             frameUniform.ScreenWidth = pass.ColorTarget.Width;
             frameUniform.ScreenHeight = pass.ColorTarget.Height;
             frameUniform.BackdropBindless = pass.BackdropBindlessIndex;
-            _drawPrep.Dispatch(cmd, in frameUniform, _pools.BdaUniformBytes, _pools.Args);
+            using (cmd.Scope("draw prep"))
+                _drawPrep.Dispatch(cmd, in frameUniform, _pools.BdaUniformBytes, _pools.Args);
 
             if (pass.BackdropMipTarget is not null && pass.Epoch > 0)
                 DeviceLayer.BindlessReady(cmd, pass.BackdropMipTarget, storage: false);
@@ -149,6 +152,7 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
                 ClearColor = pass.IsOffscreen ? new MoonWorks.Graphics.Color(0, 0, 0, 0) : MoonWorks.Graphics.Color.Black,
             };
 
+            GpuScope drawScope = cmd.Scope(pass.IsOffscreen ? "draw offscreen" : "draw final");
             RenderPass rp = pass.DepthTarget is { } depth
                 ? cmd.BeginRenderPass(
                     new DepthStencilTargetInfo { Texture = depth.Handle, LoadOp = pass.LoadOp, StoreOp = StoreOp.Store, ClearDepth = 1f },
@@ -157,6 +161,7 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
 
             ExecuteDrawStreams(cmd, rp, pass, sampleCount, in frameUniform);
             cmd.EndRenderPass(rp);
+            drawScope.Dispose();
 
             if (pass.IsOffscreen)
             {
@@ -168,7 +173,7 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
             if (pass.TriggersBackdropSnapshot && pass.BackdropMipTarget is { } mipTarget)
             {
                 cmd.Blit(pass.ColorTarget, mipTarget, Filter.Linear);
-                BuildBackdropMipChain(cmd, mipTarget);
+                MipChain.Build(cmd, mipTarget);
                 DeviceLayer.Barrier(cmd);
             }
 
@@ -256,11 +261,9 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
 
     private unsafe void Dispatch(CommandBuffer cmd, ComputePipeline pipeline, in SpineFrameUniform frameUniform, uint x, uint y)
     {
-        ComputePass pass = Begin(cmd, pipeline, in frameUniform);
+        ComputePass pass = Bind(cmd, pipeline, in frameUniform);
         if (x > 0 && y > 0)
             pass.Dispatch(x, y, 1);
-        cmd.EndComputePass(pass);
-        DeviceLayer.Barrier(cmd);
     }
 
     /// <summary>Friflo's <c>CommandBuffer.Playback</c>: every playback pass in order, sized by the GPU (spine.md §10.5).</summary>
@@ -277,40 +280,41 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
 
     private unsafe void DispatchIndirect(CommandBuffer cmd, ComputePipeline pipeline, in SpineFrameUniform frameUniform, uint offset)
     {
-        ComputePass pass = Begin(cmd, pipeline, in frameUniform);
+        ComputePass pass = Bind(cmd, pipeline, in frameUniform);
         pass.DispatchIndirect(_pools.Args, offset);
-        cmd.EndComputePass(pass);
-        DeviceLayer.Barrier(cmd);
     }
 
-    private unsafe ComputePass Begin(CommandBuffer cmd, ComputePipeline pipeline, in SpineFrameUniform frameUniform)
+    /// <summary>
+    /// The compute pass the recording steps share, opened on first use with the world's addresses pushed once: a pass,
+    /// a push of both blocks and a barrier of our own a dispatch cost more than an empty step's work. Each dispatch pushes only the frame
+    /// uniform (its step and round). <see cref="EndCompute"/> closes it before anything else records.
+    /// </summary>
+    private unsafe ComputePass Bind(CommandBuffer cmd, ComputePipeline pipeline, in SpineFrameUniform frameUniform)
     {
-        ComputePass pass = cmd.BeginComputePass([], []);
+        if (_compute is not { } pass)
+        {
+            pass = cmd.BeginComputePass([], []);
+            ReadOnlySpan<byte> bda = _pools.BdaUniformBytes;
+            fixed (byte* p = bda)
+                cmd.PushComputeUniformData(p, (uint)bda.Length, ListReach.Slot);
+            _compute = pass;
+        }
         pass.BindComputePipeline(pipeline);
         cmd.PushComputeUniformData(frameUniform, slot: 0);
-        ReadOnlySpan<byte> bda = _pools.BdaUniformBytes;
-        fixed (byte* p = bda)
-            cmd.PushComputeUniformData(p, (uint)bda.Length, ListReach.Slot);
         return pass;
     }
 
-    internal static void BuildBackdropMipChain(CommandBuffer cmd, Texture mipTarget)
+    /// <summary>
+    /// Closes the shared pass, with one barrier after its last dispatch. Between dispatches none is recorded here: the
+    /// device layer puts one before every dispatch once the world's addresses are out, as they always are here.
+    /// </summary>
+    private void EndCompute(CommandBuffer cmd)
     {
-        uint w = mipTarget.Width;
-        uint h = mipTarget.Height;
-        for (uint m = 0; m + 1 < mipTarget.LevelCount; m++)
-        {
-            uint nw = Math.Max(1u, w >> 1);
-            uint nh = Math.Max(1u, h >> 1);
-            cmd.Blit(new BlitInfo
-            {
-                Source = new BlitRegion { Texture = mipTarget.Handle, MipLevel = m, W = w, H = h },
-                Destination = new BlitRegion { Texture = mipTarget.Handle, MipLevel = m + 1, W = nw, H = nh },
-                Filter = Filter.Linear,
-            });
-            w = nw;
-            h = nh;
-        }
+        if (_compute is not { } pass)
+            return;
+        cmd.EndComputePass(pass);
+        DeviceLayer.Barrier(cmd);
+        _compute = null;
     }
 
     public void Dispose()

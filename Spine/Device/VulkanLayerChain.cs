@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 
-namespace Xanadu.Rendering;
+namespace Xanadu.Spine.Device;
 
 /// <summary>
 /// Puts our Vulkan layers in the loader's chain (VK_ADD_LAYER_PATH, VK_INSTANCE_LAYERS) before SDL

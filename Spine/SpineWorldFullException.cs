@@ -1,7 +1,7 @@
 using System;
 using Xanadu.Slang.Spine;
 
-namespace Xanadu.Rendering.Spine;
+namespace Xanadu.Spine;
 
 /// <summary>
 /// A Spine world ran past one of its caps (Docs/xslang/spine.md §10.6), or played back a command aimed at an entity
@@ -27,7 +27,8 @@ public sealed class SpineWorldFullException(string message) : InvalidOperationEx
     private static string Describe(SpineWorldLayout w, SpineWorldCap cap, uint asked) => cap switch
     {
         SpineWorldCap.DeadTarget => $"SPINE WORLD: a command was aimed at entity {asked - 1}, deleted earlier in the same playback.",
-        SpineWorldCap.Threads => $"SPINE WORLD FULL: a recording step ran {asked} threads; commands order up to {1 << 19}.",
+        SpineWorldCap.Threads => $"SPINE WORLD FULL: a recording step ran {asked} threads; commands order up to {1 << 24}.",
+        SpineWorldCap.Statements => $"SPINE WORLD FULL: one thread recorded {asked} or more structural commands in a step; a thread orders up to {1 << 19}.",
         _ => $"SPINE WORLD FULL: {Name(cap)} needed {asked}, the world holds {Cap(w, cap)}; the work past it was dropped.",
     };
 
@@ -41,6 +42,8 @@ public sealed class SpineWorldFullException(string message) : InvalidOperationEx
         SpineWorldCap.Values => "added-value bytes a playback",
         SpineWorldCap.QueryArchetypes => "archetypes one query matches",
         SpineWorldCap.FreeBlocks => "freed heap blocks a size class",
+        SpineWorldCap.Draws => "draws a stream",
+        SpineWorldCap.MeshEntities => "entities a mesh shader draws",
         _ => cap.ToString(),
     };
 
@@ -54,6 +57,8 @@ public sealed class SpineWorldFullException(string message) : InvalidOperationEx
         SpineWorldCap.Values => w.ValueBytes,
         SpineWorldCap.QueryArchetypes => SpineWorldLayout.QueryArchetypes,
         SpineWorldCap.FreeBlocks => SpineWorldLayout.FreePerClass,
+        SpineWorldCap.Draws => SpinePlan.MaxDraws,
+        SpineWorldCap.MeshEntities => SpinePlan.MeshEntitiesPerShader,
         _ => 0,
     };
 }

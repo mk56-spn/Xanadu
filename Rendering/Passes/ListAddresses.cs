@@ -3,6 +3,7 @@ using Xanadu.Slang;
 using Buffer = MoonWorks.Graphics.Buffer;
 using CompiledShader = Xanadu.Slang.CompiledShader;
 using Texture = MoonWorks.Graphics.Texture;
+using Xanadu.Spine.Device;
 
 namespace Xanadu.Rendering.Passes;
 

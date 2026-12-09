@@ -4,7 +4,7 @@ using MoonWorks.Graphics;
 using Xanadu.Slang;
 using Buffer = MoonWorks.Graphics.Buffer;
 
-namespace Xanadu.Rendering;
+namespace Xanadu.Spine.Device;
 
 /// <summary>
 /// The Vulkan SDL_GPU leaves out, from our layer under it (HostCore/Native/device_layer.c):
@@ -14,7 +14,7 @@ namespace Xanadu.Rendering;
 /// (Linux, with External/fetch-vulkan-headers.sh); <c>XANADU_DEVICE_LAYER=0</c> leaves it out,
 /// <c>=1</c> prints what the device was made with.
 /// </summary>
-internal static unsafe class DeviceLayer
+public static unsafe class DeviceLayer
 {
     private const string LayerName = "VK_LAYER_XANADU_device";
     private const string LayerFile = "libxanadu_device.so";

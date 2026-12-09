@@ -4,13 +4,13 @@ using MoonWorks.Graphics;
 using Xanadu.GpuBridge;
 using Xanadu.Slang.Spine;
 
-namespace Xanadu.Rendering.Spine;
+namespace Xanadu.Spine;
 
 /// <summary>
-/// Host-level owner of the 3-Doll Matryoshka Spine: holds the <see cref="GpuBridgeChannel"/>
-/// and active <see cref="SpineRunner"/>, supporting live hot-reload of XSlang modules.
+/// <see cref="ISpineWorld"/>: holds the <see cref="GpuBridgeChannel"/> and the active <see cref="SpineRunner"/>, and
+/// swaps plans in live.
 /// </summary>
-public sealed class SpineHost(GraphicsDevice device) : IDisposable
+internal sealed class SpineHost(GraphicsDevice device) : ISpineWorld
 {
     private readonly GraphicsDevice _device = device;
     private readonly GpuBridgeChannel _channel = new();
@@ -65,7 +65,7 @@ public sealed class SpineHost(GraphicsDevice device) : IDisposable
         _runner?.Dispose();
         _runner = new SpineRunner(_device, plan, _channel);
         // The old world's font went with it: nothing reads its index until the new one is published.
-        _channel.PublishTextureIndex(Text.SpineFont.Texture, 0u);
+        _channel.PublishTextureIndex(SpineFontStrip.Texture, 0u);
         _fontSent = false;
     }
 
@@ -77,8 +77,8 @@ public sealed class SpineHost(GraphicsDevice device) : IDisposable
         return plan;
     }
 
-    /// <summary>Compiles and loads the full Xanadu engine Spine (ui2d, canvas, particles, timeline, rig, screen_mips).</summary>
-    public SpinePlan LoadEngine(string spineRoot)
+    /// <summary>Compiles and loads the full Xanadu engine Spine (ui2d, canvas, particles, timeline, rig).</summary>
+    private SpinePlan LoadEngine(string spineRoot)
     {
         const string engineEntry = """
             use ui2d;
@@ -91,7 +91,6 @@ public sealed class SpineHost(GraphicsDevice device) : IDisposable
             use engine.timeline.frag;
             use engine.rig;
             use engine.rig.frag;
-            use engine.screen_mips;
             """;
         return LoadSources([("engine_spine.xs", engineEntry)], spineRoot);
     }
@@ -120,11 +119,11 @@ public sealed class SpineHost(GraphicsDevice device) : IDisposable
             return;
         if (!_fontSent)
         {
-            _channel.SetTexture(Text.SpineFont.Texture, 0, font.Rgba, font.Width, font.Height);
+            _channel.SetTexture(SpineFontStrip.Texture, 0, font.Rgba, font.Width, font.Height);
             _fontSent = true;
         }
-        uint index = _channel.TextureIndex(Text.SpineFont.Texture);
-        _channel.SetScalar(Text.SpineFont.Scalar, in index);
+        uint index = _channel.TextureIndex(SpineFontStrip.Texture);
+        _channel.SetScalar(SpineFontStrip.Scalar, in index);
     }
 
     public void Dispose()

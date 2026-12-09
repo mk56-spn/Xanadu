@@ -686,20 +686,21 @@ host fills; tests leave the headless defaults.
 ### 5.10 Perf tooling
 
 - **GPU times** (`HostCore/Native/gpu_times_layer.c`, manifest
-  `xanadu_gpu_times.json`, reader `Rendering/GpuTimes.cs`): a Vulkan
+  `xanadu_gpu_times.json`, reader `Spine/Device/GpuTimes.cs`): a Vulkan
   layer that puts timestamps around every SDL debug group and command buffer.
   HostCore's csproj builds it with gcc against headers from
   `External/fetch-vulkan-headers.sh` (gitignored); without them it's skipped.
   On by default when built; `XANADU_GPU_TIMES=0` turns it off, `=1` also prints
-  a tree each second. Name GPU work with `commands.Scope("name")` (§5.3).
+  a tree each second. `XANADU_GPU_PER_PASS=0` times only whole scopes (the frame, each stack, the Spine world), so a total isn't inflated
+  by a pair of timestamps a pass. Name GPU work with `commands.Scope("name")` (§5.3).
   - The printed tree is headed by the card's clock, performance state, power and
-    why it is held back (`Rendering/GpuClocks.cs`, NVIDIA only), and gives each
+    why it is held back (`Spine/Device/GpuClocks.cs`, NVIDIA only), and gives each
     group's thousands of cycles at that clock: compare cycles between runs, since
     milliseconds move with the clock.
   - Each group also lists its fragment and compute shader invocations
     (pipeline statistics queries). Counting makes the GPU wait between groups, so
     one command buffer in 31 counts and its times are thrown away.
-- **Cycles inside a shader** (`xanadu.cycles`, `Rendering/GpuLaps.cs`): a stack
+- **Cycles inside a shader** (`xanadu.cycles`, `Spine/Device/GpuLaps.cs`): a stack
   declaring `outbox uint laps[n];` and adding `Lap` times into it gets each
   slot printed per frame under the GPU times. Temporary: take the laps out once
   you know, they slow what they measure.
@@ -759,7 +760,7 @@ only if all backends can (libsdl-org/SDL#11148, bindless closed as not planned).
 costs us long-standard Vulkan for nothing. A fork of SDL was planned first; the user chose a layer under SDL instead
 (2026-11-26): no SDL build to keep, and SDL still tracks everything it binds.
 
-**What it does** (`HostCore/Native/device_layer.c`, read by `Rendering/DeviceLayer.cs`, built like the GPU timing layer;
+**What it does** (`HostCore/Native/device_layer.c`, read by `Spine/Device/DeviceLayer.cs`, built like the GPU timing layer;
 both go in the chain through `VulkanLayerChain`, since .NET doesn't see what libc's `setenv` wrote):
 
 - `vkCreateInstance`: API version raised to the loader's, up to 1.4 (SDL asks for 1.0).

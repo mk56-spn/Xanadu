@@ -8,6 +8,7 @@ using Xanadu.Slang;
 using Xanadu.Ui.Systems.Canvas;
 using Buffer = MoonWorks.Graphics.Buffer;
 using Texture = MoonWorks.Graphics.Texture;
+using Xanadu.Spine.Device;
 
 namespace Xanadu.Rendering.Passes;
 

@@ -4,7 +4,7 @@ namespace Xanadu.Slang;
 /// Passes the GPU picks and sizes: <c>next.run(warm, cool);</c> on a <c>Commands</c> block (xanadu.store). Whatever a pass
 /// before it wrote into the block runs here, each command one of <paramref name="Passes"/> (0 the first named) over the
 /// workgroups it gives; the CPU never learns which. It runs through the device layer's generated commands
-/// (Rendering/DeviceLayer.cs), so the passes share one binding layout, and the values and lists of the set.
+/// (Spine/Device/DeviceLayer.cs), so the passes share one binding layout, and the values and lists of the set.
 /// </summary>
 /// <param name="Commands">The block's list (its place in <see cref="StackBuild.Buffers"/>): how many run, three spare
 /// uints, then each 8-uint command (<c>{ pass, x, y, z, … }</c> or <c>{ pass, vertices, instances, firstVertex, firstInstance, … }</c>).</param>

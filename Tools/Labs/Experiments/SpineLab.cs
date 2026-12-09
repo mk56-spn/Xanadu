@@ -5,7 +5,7 @@ using MoonWorks.Graphics;
 using Xanadu.Core.Storage;
 using Xanadu.GpuBridge;
 using Xanadu.Host.Tools;
-using Xanadu.Rendering.Spine;
+using Xanadu.Spine;
 using Xanadu.Slang.Spine;
 using Xanadu.Ui.Systems.Canvas;
 
@@ -221,7 +221,7 @@ internal sealed class SpineLab : ILabExperiment
             """;
 
         private readonly LabContext _context;
-        private readonly SpineHost _spine;
+        private readonly ISpineWorld _spine;
         private readonly Texture _target;
         private readonly Handle _texHandle;
         private readonly Handle _item;
@@ -233,7 +233,7 @@ internal sealed class SpineLab : ILabExperiment
         public Stage(LabContext context, Handle parent, Rect2 area)
         {
             _context = context;
-            _spine = new SpineHost(context.Device);
+            _spine = SpineWorlds.Create(context.Device);
             SpinePlan plan = SpineModules.CompileWithImports(
                 [("spine_lab.xs", SceneXs)],
                 GamePaths.Full("Assets/Shaders/Spine"));

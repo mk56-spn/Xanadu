@@ -5,7 +5,9 @@ using Xanadu.Slang.Spine;
 using Buffer = MoonWorks.Graphics.Buffer;
 using Shader = MoonWorks.Graphics.Shader;
 
-namespace Xanadu.Rendering.Spine;
+using Xanadu.Spine.Device;
+
+namespace Xanadu.Spine;
 
 /// <summary>
 /// GPU-driven draw preparation (Docs/xslang/spine.md §1, §5): owns the DGC command streams and runs the plan's

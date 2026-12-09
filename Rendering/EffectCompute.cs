@@ -2,6 +2,7 @@ using System.Linq;
 using MoonWorks.Graphics;
 using Xanadu.Slang;
 using Shader = MoonWorks.Graphics.Shader;
+using Xanadu.Spine.Device;
 
 namespace Xanadu.Rendering;
 

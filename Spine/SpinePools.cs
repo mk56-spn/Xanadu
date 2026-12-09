@@ -8,7 +8,9 @@ using Xanadu.Slang.Spine;
 using XSlang.Compiler;
 using Buffer = MoonWorks.Graphics.Buffer;
 
-namespace Xanadu.Rendering.Spine;
+using Xanadu.Spine.Device;
+
+namespace Xanadu.Spine;
 
 /// <summary>
 /// Owns a <see cref="SpinePlan"/>'s VRAM (Docs/xslang/spine.md §8): the world meta, presence bitsets, scalar block,

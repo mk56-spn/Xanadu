@@ -43,6 +43,15 @@
            Code="XAN0502" Text="$(MSBuildProjectName) must talk to the GPU only through Xanadu.GpuBridge, never MoonWorks or Rendering (Docs/xslang/spine.md §1): drop %(ProjectReference.Identity)." />
   </Target>
 
+  <!--
+    The Spine's CPU side is a box under everything that draws (Docs/xslang/spine.md §11): it stands on MoonWorks, Core,
+    GpuBridge, Slang and XSlang (the compiled plan) only, never on Rendering, HostCore, UI or a game project.
+  -->
+  <Target Name="SpineStandsBelow" BeforeTargets="CoreCompile" Condition="'$(MSBuildProjectName)' == 'Xanadu.Spine'">
+    <Error Condition="'%(ProjectReference.Identity)' != '' And !$([System.String]::Copy('%(ProjectReference.Identity)').Contains('MoonWorks')) And !$([System.String]::Copy('%(ProjectReference.Identity)').Contains('Xanadu.Core.csproj')) And !$([System.String]::Copy('%(ProjectReference.Identity)').Contains('Xanadu.GpuBridge')) And !$([System.String]::Copy('%(ProjectReference.Identity)').Contains('Xanadu.Slang.csproj')) And !$([System.String]::Copy('%(ProjectReference.Identity)').Contains('XSlang.csproj'))"
+           Code="XAN0503" Text="Xanadu.Spine stands on MoonWorks, Core, GpuBridge, Slang and XSlang only (Docs/xslang/spine.md §11): drop %(ProjectReference.Identity)." />
+  </Target>
+
   <UsingTask TaskName="XanaduCheckLineCap" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
     <ParameterGroup>
       <Files ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />

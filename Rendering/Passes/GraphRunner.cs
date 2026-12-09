@@ -12,6 +12,7 @@ using Entity = Friflo.Engine.ECS.Entity;
 using EntityStore = Friflo.Engine.ECS.EntityStore;
 using Buffer = MoonWorks.Graphics.Buffer;
 using Texture = MoonWorks.Graphics.Texture;
+using Xanadu.Spine.Device;
 
 namespace Xanadu.Rendering.Passes;
 

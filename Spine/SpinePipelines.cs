@@ -8,7 +8,9 @@ using BlendFactor = MoonWorks.Graphics.BlendFactor;
 using BlendOp = MoonWorks.Graphics.BlendOp;
 using Shader = MoonWorks.Graphics.Shader;
 
-namespace Xanadu.Rendering.Spine;
+using Xanadu.Spine.Device;
+
+namespace Xanadu.Spine;
 
 /// <summary>
 /// Builds and caches compute pipelines for Doll 1 steps and graphics pipelines for Doll 2 + Doll 3 pairs,

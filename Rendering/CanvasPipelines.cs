@@ -9,6 +9,7 @@ using Xanadu.Ui.Systems.Canvas;
 using BlendFactor = MoonWorks.Graphics.BlendFactor;
 using BlendOp = MoonWorks.Graphics.BlendOp;
 using Shader = MoonWorks.Graphics.Shader;
+using Xanadu.Spine.Device;
 
 namespace Xanadu.Rendering;
 

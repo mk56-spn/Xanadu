@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using Xanadu.GpuBridge;
 
-namespace Xanadu.Rendering.Spine;
+namespace Xanadu.Spine;
 
 /// <summary>
 /// What a reader on the GPU needs to walk a Spine world's archetype table without any of it coming back to the CPU:

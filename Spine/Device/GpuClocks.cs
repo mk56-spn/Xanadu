@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 
-namespace Xanadu.Rendering;
+namespace Xanadu.Spine.Device;
 
 /// <summary>
 /// The card's clocks and power while frames run, from NVIDIA's management library: a GPU time means

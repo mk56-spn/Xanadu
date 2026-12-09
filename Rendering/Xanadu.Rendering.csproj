@@ -29,6 +29,7 @@
     <ProjectReference Include="../Core/Xanadu.Core.csproj" />
     <ProjectReference Include="../GpuBridge/Xanadu.GpuBridge.csproj" />
     <ProjectReference Include="../Slang/Xanadu.Slang.csproj" />
+    <ProjectReference Include="../Spine/Xanadu.Spine.csproj" />
     <ProjectReference Include="../UI/Xanadu.Ui.csproj" />
     <PackageReference Include="FreeTypeSharp" Version="3.1.0" />
     <PackageReference Include="HarfBuzzSharp" Version="14.4.0" />

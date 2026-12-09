@@ -2,14 +2,14 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace Xanadu.Rendering;
+namespace Xanadu.Spine.Device;
 
 /// <summary>
 /// The cycles a stack times inside its own shaders (xanadu.cycles): any <c>[Reported] List&lt;uint&gt; laps</c> it
 /// declares. Its slots only grow, so what each gained between two read backs, over the frames between, is its cost a
 /// frame; <see cref="GpuTimes"/> prints that with the groups' times.
 /// </summary>
-internal static class GpuLaps
+public static class GpuLaps
 {
     /// <summary>The list's name in a stack.</summary>
     public const string List = "laps";

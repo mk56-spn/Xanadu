@@ -6,13 +6,14 @@ using Xanadu.Rendering.Frame;
 using Xanadu.Rendering.Gpu;
 using Xanadu.Rendering.Kept;
 using Xanadu.Rendering.Passes;
-using Xanadu.Rendering.Spine;
+using Xanadu.Spine;
 using Xanadu.Rendering.Text;
 using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Systems.Canvas;
 using Xanadu.Ui.Systems.Input;
 using EntityStore = Friflo.Engine.ECS.EntityStore;
 using MwColor = MoonWorks.Graphics.Color;
+using Xanadu.Spine.Device;
 
 namespace Xanadu.Rendering;
 
@@ -104,7 +105,7 @@ internal sealed class CanvasRenderer : IDisposable
         Pipelines.Forgotten += _graphs.Forget;
         _canvas = new CanvasStack(_graphs);
         _draw = new DrawPass(_frame, _targets, Pipelines, _canvas, _pool, Textures, _graphs);
-        Spine = new SpineHost(device);
+        Spine = SpineWorlds.Create(device);
         if (spineRoot is not null)
         {
             Spine.Boot(spineRoot);
@@ -116,10 +117,15 @@ internal sealed class CanvasRenderer : IDisposable
     internal SpineWorldViewer? Viewer { get; }
 
     /// <summary>The 3-Doll Matryoshka Spine runner and its <see cref="IGpuBridge"/> channel.</summary>
-    public SpineHost Spine { get; }
+    public ISpineWorld Spine { get; }
 
-    /// <summary>Creates an isolated <see cref="SpineHost"/> for an offscreen IDE preview or lab.</summary>
-    public SpineHost CreateSpineHost() => new(_device) { Font = _spineFont };
+    /// <summary>A world of its own, with the host's font, for an offscreen IDE preview, a lab or the F3 viewer.</summary>
+    public ISpineWorld CreateSpineWorld()
+    {
+        ISpineWorld world = SpineWorlds.Create(_device);
+        world.Font = _spineFont;
+        return world;
+    }
 
     /// <summary>The sole CPU&lt;-&gt;GPU ECS bridge interface.</summary>
     public IGpuBridge Bridge => Spine.Bridge;
@@ -308,7 +314,7 @@ internal sealed class CanvasRenderer : IDisposable
 
         if (Spine.Active)
         {
-            using (commands.Scope("spine"))
+            using (commands.Scope("spine", whole: true))
                 Spine.RunFrame(commands, target, _frame.Number, _finished.Newest, _frame.Time, _frame.Dt, Xanadu.Core.Rendering.ShaderClock.Beat, over: true);
         }
 

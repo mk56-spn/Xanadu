@@ -180,7 +180,6 @@ public sealed class SpineBackendTests
             use engine.timeline.frag;
             use engine.rig;
             use engine.rig.frag;
-            use engine.screen_mips;
             """;
 
         SpinePlan plan = SpineModules.CompileWithImports([("engine_spine.xs", engineEntry)], spineDir);

@@ -3,11 +3,12 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using MoonWorks.Graphics;
 using Xanadu.GpuBridge;
+using Xanadu.Spine;
 using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Systems.Canvas;
 using Xanadu.Ui.Systems.Debug;
 
-namespace Xanadu.Rendering.Spine;
+namespace Xanadu.Rendering;
 
 /// <summary>
 /// F3's GPU tab (Docs/xslang/spine.md §8.7): the world viewer plan (<c>engine.world_view</c>) in a host of its own,
@@ -23,7 +24,7 @@ internal sealed class SpineWorldViewer(CanvasRenderer renderer, string spineRoot
     private static readonly InboxId<uint> NameChars = new("viewNameChars");
     private static readonly InboxId<NameSpan> NameSpans = new("viewNameSpans");
 
-    private SpineHost? _host;
+    private ISpineWorld? _host;
     private Texture? _target;
     private Handle _texture;
     private long _frame;
@@ -64,14 +65,14 @@ internal sealed class SpineWorldViewer(CanvasRenderer renderer, string spineRoot
     public void Scroll(int rows) => _scroll = Math.Max(0, _scroll + rows);
 
     /// <summary>Draws the table from <paramref name="world"/>, which has run this frame already.</summary>
-    internal void Render(CommandBuffer commands, SpineHost world, float time, float dt)
+    internal void Render(CommandBuffer commands, ISpineWorld world, float time, float dt)
     {
         if (!Showing || Problem is not null)
             return;
         _ = Texture;
         if (_host is null)
         {
-            _host = renderer.CreateSpineHost();
+            _host = renderer.CreateSpineWorld();
             try
             {
                 _host.LoadSources([("world_view.xs", Entry)], spineRoot);

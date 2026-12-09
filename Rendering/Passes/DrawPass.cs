@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using MoonWorks.Graphics;
 using Xanadu.Rendering.Frame;
 using Xanadu.Rendering.Gpu;
-using Xanadu.Rendering.Spine;
+using Xanadu.Spine.Device;
 
 namespace Xanadu.Rendering.Passes;
 
@@ -112,7 +112,7 @@ internal sealed class DrawPass(CanvasFrame frame, FrameTargets targets, CanvasPi
                 copied = true;
                 commands.EndRenderPass(pass);
                 _targets.CopyScreen(commands, job.Target);
-                SpineRunner.BuildBackdropMipChain(commands, _targets.Screen);
+                MipChain.Build(commands, _targets.Screen);
                 CopyCount++;
                 pass = _targets.BeginPass(commands, job.Target, job.Clear, msaa, load: true);
                 clocked = false;
@@ -130,7 +130,7 @@ internal sealed class DrawPass(CanvasFrame frame, FrameTargets targets, CanvasPi
                 if (graph.ReadsScreen)
                 {
                     _targets.CopyScreen(commands, job.Target);
-                    SpineRunner.BuildBackdropMipChain(commands, _targets.Screen);
+                    MipChain.Build(commands, _targets.Screen);
                     CopyCount++;
                     copied = true;
                 }

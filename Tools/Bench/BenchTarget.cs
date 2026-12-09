@@ -1,6 +1,6 @@
 using System.Linq;
 using Xanadu.GpuBridge;
-using Xanadu.Rendering.Spine;
+using Xanadu.Spine;
 using Xanadu.Slang;
 using Xanadu.Slang.Spine;
 using Xanadu.Ui.Systems.Canvas;
@@ -40,7 +40,7 @@ internal sealed class MaterialTarget(CanvasMaterial material, string stack) : IB
 /// A Spine plan run as the host's world: the bench loads it in place of the engine plan, so it runs every frame and
 /// draws over the stage. Swept values are the plan's scalars, written as the type the plan declares them.
 /// </summary>
-internal sealed class SpineTarget(SpineHost host, SpinePlan plan) : IBenchTarget
+internal sealed class SpineTarget(ISpineWorld host, SpinePlan plan) : IBenchTarget
 {
     private static readonly OutboxId<byte> Laps = new(AutoLaps.List);
 
@@ -65,6 +65,24 @@ internal sealed class SpineTarget(SpineHost host, SpinePlan plan) : IBenchTarget
             return;
         view.Send(host.Bridge);
         host.Bridge.SetScalar("viewSize", new Vector2(1920f, 1080f));
+    }
+
+    /// <summary>
+    /// Temporary, until Spine plans read input: WASD (Shift runs) and the arrows into a plan that declares
+    /// <c>walkKeys</c> (the UI wall): x strafe, y forward, z turn, w look, each -1..1, forward and strafe 3 with Shift.
+    /// </summary>
+    public void Keys(MoonWorks.Input.Keyboard keyboard)
+    {
+        if (!plan.Scalars.Any(s => s.Name == "walkKeys"))
+            return;
+        float Axis(MoonWorks.Input.KeyCode more, MoonWorks.Input.KeyCode less) =>
+            (keyboard.IsDown(more) ? 1f : 0f) - (keyboard.IsDown(less) ? 1f : 0f);
+        float run = keyboard.IsDown(MoonWorks.Input.KeyCode.LeftShift) || keyboard.IsDown(MoonWorks.Input.KeyCode.RightShift) ? 3f : 1f;
+        host.Bridge.SetScalar("walkKeys", new Vector4(
+            Axis(MoonWorks.Input.KeyCode.D, MoonWorks.Input.KeyCode.A) * run,
+            Axis(MoonWorks.Input.KeyCode.W, MoonWorks.Input.KeyCode.S) * run,
+            Axis(MoonWorks.Input.KeyCode.Right, MoonWorks.Input.KeyCode.Left),
+            Axis(MoonWorks.Input.KeyCode.Down, MoonWorks.Input.KeyCode.Up)));
     }
 
     public bool TryLaps(out ReadOnlySpan<byte> laps, out long frame)

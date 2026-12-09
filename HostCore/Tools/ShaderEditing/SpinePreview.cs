@@ -7,7 +7,7 @@ using MoonWorks.Graphics;
 using Xanadu.Core.Storage;
 using Xanadu.GpuBridge;
 using Xanadu.Rendering;
-using Xanadu.Rendering.Spine;
+using Xanadu.Spine;
 using Xanadu.Slang;
 using Xanadu.Slang.Spine;
 using Xanadu.Ui.Systems.Canvas;
@@ -17,7 +17,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// <summary>
 /// Live offscreen Spine preview for the Shader IDE (Docs/xslang/spine.md §8.5):
 /// compiles Spine <c>.xs</c> modules through <see cref="SpineModules"/>, runs them via an isolated
-/// <see cref="SpineHost"/> onto an offscreen 16:9 Surface, supports <see cref="DebugStepCut"/> stepping,
+/// <see cref="ISpineWorld"/> onto an offscreen 16:9 Surface, supports <see cref="DebugStepCut"/> stepping,
 /// feeds <see cref="EditorTuning"/> scalars through <see cref="IGpuBridge"/>, and reads back
 /// <see cref="FrameRanges.List"/> for VALUE/COST pixel maps.
 /// </summary>
@@ -29,7 +29,7 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
 
     private readonly CanvasRenderer _renderer = renderer;
     private readonly Handle _backdrop = backdrop;
-    private SpineHost? _host;
+    private ISpineWorld? _host;
     private Texture? _target;
     private Handle _shown;
     private Handle _display;
@@ -95,7 +95,7 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
     {
         _plan = plan;
         _frameIndex = 0;
-        _host ??= _renderer.CreateSpineHost();
+        _host ??= _renderer.CreateSpineWorld();
         _host.Load(plan);
 
         if (_target is null)

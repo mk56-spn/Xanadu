@@ -37,6 +37,7 @@ internal sealed class BenchApp : HostApp
             (_status = new Label("", UiType.Body, ink: Ink.Dim, fit: true, width: spec.Size[0])));
         _target = spec.Spine.Length > 0 ? LoadSpine(spec) : Stack(spec, page);
         _run = new BenchRun(spec, _target);
+        _run.Prime();
     }
 
     private static MaterialTarget Stack(BenchSpec spec, UiNode page)
@@ -66,6 +67,8 @@ internal sealed class BenchApp : HostApp
         if (_finished)
             return;
         _target.Frame();
+        if (_target is SpineTarget spine)
+            spine.Keys(Inputs.Keyboard);
         bool running = _run.Step();
         _status.Node.SetText(_run.Status);
         if (!running && !_run.Done && (_waited += delta) > CompileSeconds)

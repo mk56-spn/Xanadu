@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using MoonWorks.Graphics;
 
-namespace Xanadu.Rendering;
+namespace Xanadu.Spine.Device;
 
 /// <summary>
 /// GPU time per debug group, measured on the GPU by our Vulkan layer
@@ -20,7 +20,7 @@ namespace Xanadu.Rendering;
 /// it finished its own work, so children add up to their parent and nothing is
 /// counted twice. Work SDL overlaps across groups lands in the later one.
 /// </remarks>
-internal static unsafe class GpuTimes
+public static unsafe class GpuTimes
 {
     private const string LayerName = "VK_LAYER_XANADU_gpu_times";
     private const string LayerFile = "libxanadu_gpu_times.so";
@@ -119,6 +119,9 @@ internal static unsafe class GpuTimes
         if (setting == "0" || !OperatingSystem.IsLinux())
             return;
         _print = setting == "1";
+        // XANADU_GPU_PER_PASS=0: only whole scopes (frame, stacks, the Spine world), so a total isn't inflated by a
+        // pair of timestamps a pass.
+        _perPass = Environment.GetEnvironmentVariable("XANADU_GPU_PER_PASS") != "0";
 
         string folder = AppContext.BaseDirectory.TrimEnd('/');
         string library = Path.Combine(folder, LayerFile);
@@ -292,7 +295,7 @@ internal static unsafe class GpuTimes
 }
 
 /// <summary>A named stretch of GPU work, timed by <see cref="GpuTimes"/>. Free when timing is off.</summary>
-internal readonly ref struct GpuScope
+public readonly ref struct GpuScope
 {
     private readonly CommandBuffer? _commands;
 
@@ -307,7 +310,7 @@ internal readonly ref struct GpuScope
     public void Dispose() => _commands?.PopDebugGroup();
 }
 
-internal static class GpuScopes
+public static class GpuScopes
 {
     /// <summary>
     /// <c>using var _ = commands.Scope("bloom");</c> times everything recorded until the scope ends. Open and close it on

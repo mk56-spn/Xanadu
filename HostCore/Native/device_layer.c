@@ -30,7 +30,7 @@
 //                      Its execution set, commands layout and preprocess buffer are made on
 //                      first use and kept for that list of pipelines.
 //
-// The app reaches it through the same .so (Rendering/DeviceLayer.cs): xdv_address turns
+// The app reaches it through the same .so (Spine/Device/DeviceLayer.cs): xdv_address turns
 // an SDL_GPUBuffer into its GPU address, xdv_pipeline an SDL_GPUComputePipeline into its
 // VkPipeline, xdv_report says what was switched on.
 //

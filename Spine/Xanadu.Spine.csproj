@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The Spine's CPU side, boxed (Docs/xslang/spine.md §11): the little the CPU does for the GPU world. It loads a
+    compiled plan, stages the bridge's inboxes, records the frame's passes and reads the outboxes back. The one way in
+    is ISpineWorld (SpineWorlds.Create); the runtime behind it is internal.
+
+    Device/ holds the device plumbing the Spine stands on (DeviceLayer, GpuTimes and friends). It is public only for the
+    code not yet on the Spine; each caller ported onto ISpineWorld shrinks it.
+
+    References MoonWorks, Core, GpuBridge and Slang (the compiled plan), never Rendering, HostCore, UI or a game project
+    (XAN0503).
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>Xanadu.Spine</AssemblyName>
+    <RootNamespace>Xanadu.Spine</RootNamespace>
+    <IsRidAgnostic>false</IsRidAgnostic>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../External/MoonWorks/MoonWorks.csproj" />
+    <ProjectReference Include="../Core/Xanadu.Core.csproj" />
+    <ProjectReference Include="../GpuBridge/Xanadu.GpuBridge.csproj" />
+    <ProjectReference Include="../Slang/Xanadu.Slang.csproj" />
+  </ItemGroup>
+  <Import Project="../Core/Maths/Maths.props" />
+</Project>

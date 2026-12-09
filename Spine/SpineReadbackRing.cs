@@ -5,7 +5,7 @@ using Xanadu.GpuBridge;
 using Xanadu.Slang.Spine;
 using Buffer = MoonWorks.Graphics.Buffer;
 
-namespace Xanadu.Rendering.Spine;
+namespace Xanadu.Spine;
 
 /// <summary>
 /// 4-frame async GPU-&gt;CPU readback ring for Spine Outbox channels (Docs/xslang/spine.md §5, §7.2).

@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 namespace Xanadu.Slang;
 
 /// <summary>
-/// A stack's lists reached through pointers instead of bindings (the device layer, Rendering/DeviceLayer.cs): every
+/// A stack's lists reached through pointers instead of bindings (the device layer, Spine/Device/DeviceLayer.cs): every
 /// list a stage declares is a property returning a <c>Ptr&lt;T&gt;</c> (xanadu.store's <c>List&lt;T&gt;</c> under
 /// <see cref="Define"/>) from its address in one uniform block at <see cref="Slot"/>, so a stage binds none of them
 /// and SDL_GPU's 8 storage buffers a pass stop counting lists. The host pushes every list's address in

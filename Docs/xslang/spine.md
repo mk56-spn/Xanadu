@@ -278,7 +278,6 @@ Assets/Shaders/Spine/
       canvas.xs
       particles.xs
       rig.xs
-      screen_mips.xs
       timeline.xs
   Fragments/        # Doll 3 (materials, surface looks, widget shading — pure pixel appearance)
     frosted_glass.xs
@@ -501,8 +500,8 @@ Everything below was verified against the live codebase (204 `.xs` stacks, `XSla
 
 ### 7.1 Hardware & SDL_GPU / Vulkan Realities
 1. **8-resource stage cap (`SlangShaders.MaxStageBuffers = 8`, `EffectCompute.MaxReadWrite = 8`):**
-   Never bind entity buffers or Surface textures as individual descriptor slots. Keep **BDA buffer device addresses** (via `ListReach` uniform slot 3 / global header) and **bindless texture set 4** (`Rendering/DeviceLayer.cs`).
-2. **`DeviceLayer` native protocol (`Rendering/DeviceLayer.cs` + `HostCore/Native`):**
+   Never bind entity buffers or Surface textures as individual descriptor slots. Keep **BDA buffer device addresses** (via `ListReach` uniform slot 3 / global header) and **bindless texture set 4** (`Spine/Device/DeviceLayer.cs`).
+2. **`DeviceLayer` native protocol (`Spine/Device/DeviceLayer.cs` + `HostCore/Native`):**
    `VK_LAYER_XANADU_device` (`libxanadu_device.so`) provides BDA addresses, bindless set 4, `VK_EXT_device_generated_commands` (`Generate`/`GenerateDraw`), memory barriers, and pipeline disk caching. Currently commands are smuggled via `CommandBuffer.InsertDebugLabel("xdv:...")` and `CacheNext`/`Naming` use thread-local state — preserve that contract unless updating the native layer alongside it.
 3. **DGC layout uniformity:**
    Every graphics or compute pipeline invoked inside one `GenerateDraw` / `Generate` DGC `PipelineSet` must share an identical descriptor & uniform buffer layout (same `NumUniformBuffers`, same global BDA + bindless sets).
@@ -553,8 +552,8 @@ ports (canvas 98 lines against 2028, rig 91 against 2254). Only the screen mip p
 **Rules for this phase.**
 - Everything is XSlang, compiled by `SpineModules` → `SpineBackend`, run by `SpineRunner.RunFrame`. No shader goes
   through `StackLowering`/`StackBuild`, and no frame work goes through `GraphRunner`, not even for a while.
-- No staged or hybrid frame: the frame switches to `SpineRunner.RunFrame` once, after every engine system, content
-  stack and tool that draws has moved, and the legacy code is deleted in the same change (§8.6).
+- ~~No staged or hybrid frame~~ **Staged, decided 2026-12-09:** the canvas and engine switch onto `ISpineWorld` first,
+  stacks not yet ported keep the old path meanwhile, and the old path is deleted when the last one has moved (§8.6).
 - Follow §1–§2 as written: UI rows, canvas items, particles and materials are **GPU-world entities** with
   components; layout, expansion and simulation are Doll 1 systems; geometry is Doll 2; looks are Doll 3 fragments
   in `Fragments/`.
@@ -616,7 +615,8 @@ ports (canvas 98 lines against 2028, rig 91 against 2254). Only the screen mip p
       layered glyph pages) in `Fragments/engine/canvas.frag.xs`.
 - [x] `engine.particles`, `engine.timeline`, `engine.rig` (incl. dual-quaternion skinning, inverse-distance weigh,
       Verlet cloth, and Loop–Blinn + triangle mask clipping) at parity in `Systems/engine/*` + `Fragments/engine/*`.
-- [x] `engine.screen_mips` (backdrop pyramid).
+- [x] ~~`engine.screen_mips`~~ deleted 2026-12-09: nothing read it (the backdrop pyramid is `SpineRunner`'s blit
+      chain), and it cost 0.34 ms a frame in every host app.
 
 ### 8.3 CPU side through `GpuBridge`
 - [x] `UI/Systems/Canvas` (`SpineCanvasBridge`, `SpineResidentTree`, `HostLists.SyncTo`, `CanvasMaterial.SyncTo`,
@@ -660,7 +660,26 @@ ports (canvas 98 lines against 2028, rig 91 against 2254). Only the screen mip p
       `SpineInstrumentation` + `FrameRanges` outbox.
 - [ ] Labs, `Tools/Shaders`, `Tools/Bench`, visual tests on the Spine.
 
-### 8.6 The switch and the deletion (one change)
+### 8.6 The switch and the deletion (staged, decided 2026-12-09)
+
+**State found on 2026-12-09:** §8.3's writers are mostly unconnected.
+- `SpineResidentTree` is built only by a test. It sends no containers, flex, anchors, scroll or poses, and a column
+  change alone never re-sends a row.
+- No C# writes `engine.canvas`'s inboxes or uniforms, and nothing adds `CanvasItem`.
+- The CPU side that spawns an entity for an item with a material doesn't exist. `CanvasMaterial.SyncTo` sends global
+  scalars where the looks read components.
+- Only SpineLab feeds `engine.particles`.
+- The engine plan leaves out `engine.text`.
+
+**Staged by UI layer, top down.** The old path draws first and the Spine draws over it (`over: true`), so "layers ≥ k
+on the Spine, the rest on the old path" keeps the draw order right at every stage. Each stage moves k down and ends
+with shots compared and the tests green.
+1. The top layers (debug overlays F1–F10, dialogs) on the Spine. This builds the UI bridge: `SpineResidentTree`
+   complete, the canvas inboxes, `CanvasItem` on rows, text through `engine.text`, and a per-layer choice of tree.
+2. Menus and screens: materials as entities, layers as function chains (§9.3 item 1), offscreen views, the post list.
+3. Game and stage layers: particles, notes, rig, and the pipeline budget (§9.3 item 8).
+4. Delete the old path and close the `Xanadu.Spine.Device` doorway (§11).
+
 - [ ] `CanvasRenderer.Draw` → `SpineHost.RunFrame` only.
 - [ ] Delete: `Rendering/Passes/*`, `Rendering/Frame/{MaterialViews,StepBuilder,CanvasFrame,CanvasCollect}`,
       `CanvasEffect`, `EffectCompute`, `CanvasPipelines`, `CanvasParticles`, `Resident*`, legacy `Slang/` lowering
@@ -723,11 +742,13 @@ built. It is Spine content (dogfood), and **no world data returns to the CPU**.
 - Names that clash with the library are renamed (`Spike` → `SpikeCell`); check `struct|namespace <Name>` in
   `Assets/Shaders/Library` before naming a component.
 
-### 9.3 Decisions and Open Questions (3, 6 and 7 are decided; ask the user before porting the rest)
+### 9.3 Decisions and Open Questions (all decided but 2 and 8; 1, 4 and 5 on 2026-12-09)
 1. **Layer composition:** `Layers/*` and `Ui/text_gradient` change the colour an item already has (its texture, the
    look under it, its recorded text). On the Spine an entity's looks are separate draws that blend; options are a
    look reading `backdrop` (costly), layers as pure functions a look calls in sequence (the compiler or CPU picks the
    chain), or canvas primitives carrying a material the canvas look calls.
+   **Decided 2026-12-09: pure functions in a chain.** Each layer is a pure function of a colour (and its inputs); an
+   item's look calls its layers in order on its own colour. No extra draws, no screen copy.
 2. **Deform:** `Game/grass`, `Layers/sway` move an item's (instanced) corners. A corner system over the item's
    `DynamicMesh` is the Spine's place for it, but the item mesh/instancer has no Spine shape yet.
 3. **A Spine mesh library — decided:** a mesh is data on an entity, not pages in a pool. The shape is a component, where
@@ -754,7 +775,10 @@ built. It is Spine content (dogfood), and **no world data returns to the CPU**.
    `switch` are deleted with the cutover.
 4. **Text in looks:** `xanadu.text` reads host `[Global]` font buffers; Editor perf_lanes/probe_lanes print numbers.
    Either the canvas's glyph pages become readable from looks, or the numbers move to UI text beside the view.
+   **Decided 2026-12-09: looks print with `engine.text`** (the GPU font strip F3's GPU tab already uses).
 5. **Old `ui.kit` apps** (Misc/ui_wall 1245 lines, Games/cards): rewrite on `ui2d`/`ui3d` or delete as dead.
+   **Decided 2026-12-09:** the UI wall is rewritten on `ui2d` (`Systems/misc/ui_wall.xs`, §10.9 step 5); **Games/cards
+   is deleted** (done 2026-12-09).
 6. **Learn tutorials span several files — decided:** Learn is where habits form, so a tutorial is written the way real
    content is: components and systems in `Systems/learn/`, looks in `Fragments/learn/`, a shared helper in its own
    module, joined by `use`. Never one file to keep it short. A tutorial is named by its entry module, and its `use`
@@ -984,8 +1008,8 @@ Content no longer touches the layout (done 2026-12-09, before the storage swap):
 and write through `get<T>(e)` (value, or zero without it), `has<T>(e)` (component or tag), `at<T>(e)->field` (in place)
 and `set<T>(e, v)` (write, adding it if missing), by entity or id, lowered in bodies and helpers alike
 (`SpineBodyLowerer.Accessor`, generated per kind in `SpineAbi.AppendAccessors`). The swap only changes those generated
-functions. Left on the layout: `world_view.xs` reading *another* world's presence bits (§10.9 step 6) and ui2d's
-id-indexed lists (step 5).
+functions. Both leftovers are done: `world_view.xs` reads the other world's archetype table (§10.9 step 6), and ui2d's
+id-indexed lists became the `UiOrder` component and query passes (step 5).
 
 ### 10.5 The GPU version (mirror §10.3; every departure is marked **GPU:**)
 
@@ -1049,7 +1073,7 @@ The user's rule: **never fail silently on a cap.** Done for the current dense la
 - `_spineLiveEnd()` clamps to `SPINE_ENTITIES − 1`; the last id is a void that spawns past the cap land on, so nothing
   writes out of bounds and nothing iterates, draws or queries the void.
 - `SpineReadbackRing` copies the world meta's first word (the GPU spawn cursor) into every readback slot;
-  `SpineRunner.RunFrame` throws `SpineWorldFullException` (`Rendering/Spine/SpineWorldFullException.cs`) when the cursor
+  `SpineRunner.RunFrame` throws `SpineWorldFullException` (`Spine/SpineWorldFullException.cs`) when the cursor
   read back is ≥ the cap, and when the CPU mirrors more entities than the plan sets aside.
 - Verified: a normal run (`gpu-world` visual test) does not throw. **Not verified:** an actual overflow (nothing has
   spawned past the cap yet). Write a run that does (a probe plan spawning > 32 768 in one frame) and see the exception.
@@ -1090,9 +1114,120 @@ components, the entity tree (`TreeNode`; ui2d keeps `UiNode.parentId` as a plain
    rounded up to 16 (`_spineStride_X`): Slang loads and stores a `uint4` through a pointer as if 16-aligned, so with
    `TextLine`'s 152-byte rows every other row's vectors landed 8 bytes early and playback's word copy moved them
    shifted (text lost its first 8 characters).
-5. **Port content** off raw access: ui2d (78 sites), canvas, notes, world_view; the id-indexed lists.
+5. ~~**Port content** off raw access~~ Done 2026-12-09. The accessors were already in place (§10.4). ui2d's id-indexed
+   lists are gone. Each node's depth and its children's run sit in a `UiOrder` component, which `ui2d_prep` resets each
+   frame. `ui2d_order` is now a one-thread reset plus four passes over the UiNode query (`_depth`, `_runs`, `_place`,
+   `_rank`) with a one-thread prefix (`_levels`) between them. `childOrder` and `levelParents` are sized by node count
+   (`UiMostNodes`), not by id. Bench at ~16k nodes: ui2d_order 2 138 M → 807 M cycles a frame, ui2d_prep 245 → 321 M.
+   **Bench caveat:** `ui2d.json` runs `rounds: 2` on a world that never shrinks, so every setting after the first
+   16 000 measures ~16k nodes. Read §10.1's table that way too. **Open for step 7:** nodes past `UiMostNodes` are
+   dropped without an error word. Content has no way to raise one yet.
+   **Then (2026-12-09), the UI wall as a stress test.** `Systems/misc/ui_wall.xs` is the old `Misc/ui_wall` on the
+   Spine, in 2D for now: towers grown on the GPU a batch a frame, laid out by ui2d, drawn by ui2d_draw; bench spec
+   `Tools/Bench/Spine/ui_wall.json`. It brought these changes:
+   - **ui2d's tower way** (the old wall's way 3) replaces the level-spread path. `ui2d_order` also files each branch
+     (the subtree under a root's child) level by level and sorts branches by parent count. A warp lays out each branch
+     with no group barrier, and a 256-thread group fits and arranges each root. The fast path stays. ui2d now takes
+     1M nodes and 512 levels.
+   - **`world { pool, commands, values, archetypes }`**, the per-plan caps of §10.8 item 3. A plan takes the largest
+     value any module asks for.
+   - **Command order key widened to 48 bits** (5 round, 24 thread, 19 statement). The fold keeps a `uint64_t` and
+     needs int64 buffer atomics. A plan holds 256 kinds at most.
+   - **New error words:** `Draws` (past `MaxDraws`), `MeshEntities` and `Statements`. All three used to be silent.
+   - **ui2d_draw drops the `DrawRect`** of nodes off the 1920x1080 stage, unless the node has a `Target`.
+
+   - **Pointer jumping for depth:** `ui2d_order_depth`/`_jump`/`_count` replaced the walk up to the root (881 → 492 G
+     cycles at 500k).
+   - **The wall in 3D, as the old one:** towers on the plaza spiral, each upright, hung and tipped, or flat (the old
+     `plaza.xs`/`UiPlane` math in `wall3d_towers`). Each row is a quad standing `depth × rise` out of its tower; there
+     are 500k rows by default. The quads are filed into one `DynamicMesh` (`wall3d_mesh`/`_fill`/`_count`), projected by
+     `wall3d_corners` and shaded `[Opaque]` with depth into a `Surface` entity (`pool Surface wallView … depthStencil`).
+     A stage-sized `WallScreen` entity shows that surface (`Fragments/misc/ui_wall.frag.xs`). Nodes carry `WallLook`,
+     not `UiFill`, so ui2d_draw leaves them alone. Captions show as bars.
+   - **Temporary WASD:** `Tools/Bench/BenchTarget.cs` `SpineTarget.Keys` writes the keyboard into a `walkKeys` uniform,
+     for plans that declare it. Remove it once Spine plans read input. To walk it, run
+     `XANADU_SHOW_SHOTS=1 dotnet run --project Tools/Bench -- <spec with frames 100000>` on
+     `Tools/Bench/Spine/ui_wall.json`.
+
+   - **Copied from the old wall's towers way (2026-12-09), 50 → 7.3 ms a frame at 500k, 10.8 ms at 1M** (GPU timeline,
+     `XANADU_GPU_TIMES=1`; `SpineRunner` now scopes every step, playback, draw prep and draw pass):
+     - **The order is cached.** `ui2d_prep` sums a signature (node count, two hashes of id, parent and rank) and
+       `ui2d_order` works the order out again only when it moved (`stats[6]`); every order pass has that `when`. The
+       old wall kept its order `[Cached]`.
+     - **The layout runs on dense rows by slot** (`UiRows`), not on components, as `ui.layout`'s `LayoutRows`. A node's
+       slot is its place in its parent's run (roots after every run), so a parent's children sit side by side and
+       `childOrder` is gone. `ui2d_gather` fills flags (Has* bits from the components present) and asked sizes each
+       frame and packs each parent's `UiContainer` into its `levelParents`/`branchParents` entries; `ui2d_settle`
+       writes `UiLaid`/`UiLaidWorld` back and does the hit test (it replaces `ui2d_hit_large`, for both paths). Rare
+       data (grids, flex, anchors, scroll, poses, nodes placing themselves) is read through the slot's id.
+     - **Rank order without a serial tail:** each child counts the siblings before it in `childKeys` (rank, id) and
+       takes that slot. The insertion sort put the wall's ~1 900-child root on one thread: 14.9 ms.
+     - The bench writes the first setting before the plan's first frame (`BenchRun.Prime`), so `items` sweeps.
+     At 1M, fully grown: arrange_branches 2.9 ms (the 488-level towers, the same walk as the old wall), settle 2.1,
+     gather 1.2, fit_branches 1.1, wall3d_fill 0.8, playback 0.4.
+
+   - **The host's idle Spine world (2026-12-09).** Since aadc4112 every host app runs the engine plan each frame; with
+     nothing in it, it cost 1.32 ms (`XANADU_GPU_PER_PASS=0`, small wall). Now 0.59 ms: `engine.screen_mips` deleted
+     (0.34 ms, read by nothing), and `SpineRunner` records all recording steps and playbacks in one compute pass with
+     the addresses pushed once and no barrier of its own between dispatches (the device layer's before each dispatch
+     orders them). What is left is barriers, ~2 µs each whatever their masks (a compute-only barrier cost the same):
+     ~37 steps × 2 and 7 playbacks × 18 passes. Without the layer's barriers playback costs 0.009 ms instead of 0.24.
+     Next levers: one args pass for every step whose args read only the archetype table (no `when`, literal rounds),
+     ~0.07 ms; fewer playbacks than one per recording step (a change to §10.8 item 1), up to ~0.2 ms.
+
+   **Open, in order:**
+   1. **Perf, if wanted past the old wall:** settle and gather are the component round trip the old wall didn't have;
+      arrange_branches is the depth chain.
+   2. At 1M rows the 2D version drew only captions. A cap may be hit late in growth. Check whether the bench surfaces
+      `SpineWorldFullException`.
+   3. The shaders tool (`--open=Spine/Fragments/misc/ui_wall.frag --fill`) shot an empty canvas. A Spine plan there
+      needs looking at.
+   4. Not ported from the old wall: per-kind blend materials, box stripes, caption text, pointer hits and controls.
+   5. Old `Misc/ui_wall` is not deleted yet.
+   6. Tests rerun 2026-12-09: UI and Xanadu green; Slang has one or two `DocShadersCompile` (ui_2d) failures that
+      change run to run and pass alone: a race on `ui.kit`'s constants (`UiDefaultLevels`), seen at HEAD too.
 6. ~~**World viewer**~~ Done 2026-12-09: reads the archetype table straight from the other world's device buffers
    (`SpineWorldView`: meta, archetype records, pool), shows capacity per archetype.
 7. **Overflow runs** for every cap (§10.6), each throwing loudly.
 8. **Bench again** against step 2; report memory per entity and GPU cycles before/after with the grapher.
 9. Then §8.7 W7, now with id reuse.
+
+## 11. The CPU side, boxed (`Spine/`, 2026-12-09)
+
+The little the CPU does for the GPU world lives in its own project, `Spine/Xanadu.Spine.csproj`:
+- loading a compiled plan;
+- staging the bridge's inboxes, scalars and textures;
+- recording the frame's passes;
+- reading the outboxes back.
+
+It stands on MoonWorks, Core, GpuBridge, Slang and XSlang only. XAN0503 stops it from reaching Rendering, HostCore, UI
+or a game project.
+
+**The one way in is `ISpineWorld`** (`Spine/ISpineWorld.cs`), made by `SpineWorlds.Create(device)`. Its members are
+`Bridge`, `Active`, `Problem`, `World`, `Font`, `Boot`, `Load`, `LoadSources` and `RunFrame`. These data types go with
+it: `SpineWorldView`, `SpineFontStrip` (with the font's bridge names), `DebugStepCut` and `SpineWorldFullException`.
+
+The runtime behind it is `internal`, with no `InternalsVisibleTo`: `SpineHost`, `SpineRunner`, pools, pipelines, draw
+prep, readback ring, uploads and surface graph. Its users today:
+- `CanvasRenderer`, which holds the host's world;
+- `SpineWorldViewer` (F3);
+- `SpinePreview` (the shader IDE);
+- the bench's `SpineTarget`;
+- `SpineLab`.
+
+**The doorway for the old code: `Xanadu.Spine.Device`** (`Spine/Device/`). It holds the device plumbing the Spine
+stands on:
+- `DeviceLayer`;
+- `GpuTimes`, `GpuScope` and `.Scope(…)`;
+- `GpuLaps`;
+- `MipChain`, the backdrop pyramid blit;
+- `GpuClocks` and `VulkanLayerChain`, which stay internal.
+
+It is public only because code not yet on the Spine still reaches the GPU through it. HostCore takes it as a
+project-wide using. **Port these onto `ISpineWorld` (or delete them with §8.6), then make the doorway internal:**
+- HostCore: `HostApp`, `HostBeforeDevice` (standing the device and layers up: this may stay as a narrow device-setup
+  API), `HostBurst`, `PerfDock`, `PerfTracker`.
+- Rendering, all of it the legacy canvas path that §8.6 deletes: `CanvasEffect`, `CanvasPipelines`, `CanvasRenderer`,
+  `EffectCompute`, `Gpu/FrameTargets`, `HostTextures`, `Passes/{ComputeNodes,DrawPass,GraphRunner,ImageDraws,ListAddresses}`
+  and `PipelineDiskCache`.
+- Tools: `Labs/RadianceLab`.

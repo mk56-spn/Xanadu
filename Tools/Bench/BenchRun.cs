@@ -33,6 +33,19 @@ internal sealed class BenchRun(BenchSpec spec, IBenchTarget target)
 
     private BenchSetting Current => _settings[_step % _settings.Length];
 
+    /// <summary>
+    /// The held values and the first setting's, written before the target's first frame, so a value read once at start
+    /// (the UI wall's <c>items</c>) is the swept one.
+    /// </summary>
+    public void Prime()
+    {
+        foreach (UniformValue value in _held)
+            target.Set(value.Name, value.Value);
+        if (_settings.Length > 0)
+            foreach (UniformValue value in _settings[0].Values)
+                target.Set(value.Name, value.Value);
+    }
+
     /// <summary>One frame: false while the stack hasn't reported yet.</summary>
     public bool Step()
     {

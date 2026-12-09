@@ -24,7 +24,7 @@
 //
 // Results are read without waiting, the next time any command buffer begins
 // (SDL only reuses one after its fence), and go into a ring the app drains with
-// xgt_read (HostCore/Rendering/GpuTimes.cs loads this same .so to call it).
+// xgt_read (Spine/Device/GpuTimes.cs loads this same .so to call it).
 //
 // Enabled by the app setting VK_ADD_LAYER_PATH and VK_INSTANCE_LAYERS before
 // SDL creates its instance; see GpuTimes.Install.

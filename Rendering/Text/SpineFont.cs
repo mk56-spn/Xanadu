@@ -1,4 +1,4 @@
-using Xanadu.Rendering.Spine;
+using Xanadu.Spine;
 
 namespace Xanadu.Rendering.Text;
 
@@ -9,9 +9,6 @@ namespace Xanadu.Rendering.Text;
 /// </summary>
 internal static class SpineFont
 {
-    /// <summary>The strip's texture name on the bridge, and the scalar its bindless index goes in.</summary>
-    public const string Texture = "engine.text.font", Scalar = "textFont";
-
     private const int First = ' ', Count = 95, Em = 40;
     private const int Advance = 24, Line = 53, Baseline = 41, Spread = 16;
     private const int CellWidth = Advance + 2 * Spread, CellHeight = Line + 2 * Spread;

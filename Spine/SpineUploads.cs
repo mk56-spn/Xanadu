@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using MoonWorks.Graphics;
 using Buffer = MoonWorks.Graphics.Buffer;
 
-namespace Xanadu.Rendering.Spine;
+namespace Xanadu.Spine;
 
 /// <summary>
 /// A frame's CPU→GPU writes for the Spine, gathered into one growing staging buffer and recorded in one copy pass

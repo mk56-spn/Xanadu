@@ -1,6 +1,7 @@
 using MoonWorks.Graphics;
 using MwColor = MoonWorks.Graphics.Color;
 using Rect = MoonWorks.Graphics.Rect;
+using Xanadu.Spine.Device;
 
 namespace Xanadu.Rendering.Gpu;
 

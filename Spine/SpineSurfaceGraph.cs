@@ -3,7 +3,7 @@ using MoonWorks.Graphics;
 using Xanadu.Slang.Spine;
 using XSlang.Compiler;
 
-namespace Xanadu.Rendering.Spine;
+namespace Xanadu.Spine;
 
 /// <summary>One scheduled Surface render pass (or Pass Epoch) in topological order.</summary>
 internal sealed record SurfacePassPlan(

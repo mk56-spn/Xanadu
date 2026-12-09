@@ -5,6 +5,7 @@ using Xanadu.Core.Rendering;
 using Xanadu.Slang;
 using Xanadu.Ui.Systems.Canvas;
 using Shader = MoonWorks.Graphics.Shader;
+using Xanadu.Spine.Device;
 
 namespace Xanadu.Rendering;
 

@@ -12,6 +12,7 @@ using Buffer = MoonWorks.Graphics.Buffer;
 using MwColor = MoonWorks.Graphics.Color;
 using Shader = MoonWorks.Graphics.Shader;
 using Texture = MoonWorks.Graphics.Texture;
+using Xanadu.Spine.Device;
 
 namespace Xanadu.Rendering.Passes;
 

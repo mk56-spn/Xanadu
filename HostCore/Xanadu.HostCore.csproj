@@ -33,7 +33,15 @@
     <ProjectReference Include="../Slang/Xanadu.Slang.csproj" />
     <ProjectReference Include="../UI/Xanadu.Ui.csproj" />
     <ProjectReference Include="../Rendering/Xanadu.Rendering.csproj" />
+    <ProjectReference Include="../Spine/Xanadu.Spine.csproj" />
     <PackageReference Include="Friflo.Engine.ECS" Version="4.0.0-preview.2" />
+  </ItemGroup>
+  <!--
+    The host stands the device up (layers, GPU times) through the Spine's device plumbing, the old code's way to the
+    GPU until it is ported onto ISpineWorld (Spine/Xanadu.Spine.csproj).
+  -->
+  <ItemGroup>
+    <Using Include="Xanadu.Spine.Device" />
   </ItemGroup>
   <!--
     Native libraries from External/fetch-moonlibs.sh (or .ps1), copied next to every exe that
@@ -57,8 +65,8 @@
   <!--
     Our Vulkan layers, built with gcc against External/fetch-vulkan-headers.sh's headers and copied next
     to every exe with their manifests. Without the headers they are skipped, and the apps say so.
-    - Native/gpu_times_layer.c (read by Rendering/GpuTimes.cs): GPU time per debug group.
-    - Native/device_layer.c (read by Rendering/DeviceLayer.cs): features, buffer addresses and sync SDL_GPU leaves out.
+    - Native/gpu_times_layer.c (read by Spine/Device/GpuTimes.cs): GPU time per debug group.
+    - Native/device_layer.c (read by Spine/Device/DeviceLayer.cs): features, buffer addresses and sync SDL_GPU leaves out.
   -->
   <PropertyGroup>
     <NativeOut>$(MSBuildThisFileDirectory)obj/native</NativeOut>

@@ -73,6 +73,6 @@ internal static class GpuUi2D
                 Folder + "10_living_2d_ui"))
         .Text(
             "That is the whole 2D GPU UI stack: Screen and Rect for hand-placed HUDs, or a LayoutRows block when you " +
-            "want containers, grids, flex and scrolling. See Games/cards for a full game built on " +
-            "ui, or switch to the 3D UI page next to put these same trees into 3D space.");
+            "want containers, grids, flex and scrolling. Switch to the 3D UI page next to put these same trees into " +
+            "3D space.");
 }
