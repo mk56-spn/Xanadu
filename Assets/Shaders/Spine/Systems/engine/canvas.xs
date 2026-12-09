@@ -54,24 +54,6 @@ public struct CanvasPlacing {
     float4 box;     // laid box it shows in
 };
 
-public struct CanvasEntry {
-    uint slot;
-    uint out;
-    uint slotBase;
-    uint piece;
-    uint tree;
-    uint pad0;
-    uint pad1;
-    uint pad2;
-};
-
-public struct CanvasPiece {
-    uint outBase;
-    uint depthBase;
-    uint opaqueBase;
-    uint unused;
-};
-
 public struct CanvasPointing {
     uint hovered;
     uint left;
@@ -83,15 +65,33 @@ public struct CanvasPointing {
     uint pad1;
 };
 
+/// A UI row the canvas draws: its item's own place, tint and cut, its recording's range in canvasPoolIn, its paint, the
+/// box the recording was drawn against, and where its primitives land (worked out by the CPU, which sizes the lists).
 public component CanvasItem {
     float4 basis;
     float4 origin;
     float4 tint;
     float4 clip;
-    uint4 pool;      // first in pool, count, itemClips, takesInputMode (2 = lights on hover)
+    uint4 pool;      // first in canvasPoolIn, count, itemClips, takesInputMode (2 = lights on hover)
     uint4 paint;     // theme, state, hoverAt, pressAt
     float4 drawnBox; // min x, y, max x, y
+    uint4 bases;     // first out in placed, depth base, first in opaque (it counts down), first chunk
 }
+
+/// The CPU's CanvasItem for a row (canvasItems): entity.x the row, entity.y CanvasItemGone to take it off.
+public struct CanvasItemRow {
+    uint4 entity;
+    float4 basis;
+    float4 origin;
+    float4 tint;
+    float4 clip;
+    uint4 pool;
+    uint4 paint;
+    float4 drawnBox;
+    uint4 bases;
+};
+
+public const uint CanvasItemGone = 1u;
 
 public component CanvasLook {
     uint glyphAtlasIdx;
@@ -121,15 +121,12 @@ public tag CanvasOpaque;
 pool Buffer canvasPool[4] { type: Drawn, life: multi_frame };
 
 inbox Drawn canvasPoolIn;
-inbox CanvasPlacing canvasCpuInstances;
-inbox CanvasEntry canvasEntries;
-inbox CanvasPiece canvasPieces;
+inbox CanvasItemRow canvasItems;
 inbox float4 canvasPaints;
 
-[Default(0)] uniform uint canvasResolveCount;
-[Default(0)] uniform uint canvasCpuInstanceCount;
 [Default(0)] uniform uint canvasTreeCount;
 [Default(0)] uniform uint canvasTotalPrims;
+[Default(0)] uniform uint canvasChunks;
 [Default(0)] uniform uint canvasPaintStride;
 [Default(0)] uniform uint canvasGlyphAtlasIdx;
 
@@ -235,130 +232,117 @@ Drawn canvasFollowed(Drawn p, uint kind, float4 drawn, float4 box) {
 
 // ── Doll 1 Systems ───────────────────────────────────────────────────────────
 
-// 1. Resolve CPU instances + resident UI entities, latch hover/press, emit 64-prim chunks
-system canvas_resolve
-    after ui2d_settle
-    when canvasResolveCount > 0u
-    each i < canvasResolveCount
+// 1. The CPU's CanvasItems onto their rows.
+system canvas_ingest
+    after ui2d_ingest
+    each i < canvasItems.count
 {
-    list CanvasPlacing resolved[16384];
-    list CanvasPointing pointings[128];
-    list uint2 chunks[16384];
-    list uint chunkCount[1];
-    list uint drawEntities[2];
-
-    if (i == 0u) {
-        chunkCount[0] = 0u;
+    CanvasItemRow r = canvasItems[i];
+    Entity e = { r.entity.x, 1u };
+    if ((r.entity.y & CanvasItemGone) != 0u) {
+        remove CanvasItem from e;
+        return;
     }
-
-    // Latch per-tree hover & press state from ui2d's hits
-    if (i < canvasTreeCount && i < UiMostTrees) {
-        CanvasPointing p = pointings[((uiHitFrame & 1u) ^ 1u) * UiMostTrees + i];
-        uint top = hits[i].x;
-        uint under = (top >> 16) != 0u ? uiTrees[i].bases.x + (top & 0xFFFFu) + 1u : 0u;
-        if (under != p.hovered) {
-            p.left = p.hovered;
-            p.hovered = under;
-            p.hoverAt = time;
-        }
-        if (uiTrees[i].press.x != p.presses) {
-            p.presses = uiTrees[i].press.x;
-            p.pressed = under;
-            p.pressAt = time;
-        }
-        pointings[(uiHitFrame & 1u) * UiMostTrees + i] = p;
-    }
-
-    uint inst = 0u;
-    uint wanted = 0u;
-    if (i < canvasCpuInstanceCount) {
-        inst = i;
-        CanvasPlacing cp = canvasCpuInstances[i];
-        resolved[i] = cp;
-        wanted = (cp.range.y + 63u) / 64u;
-    } else {
-        uint ei = i - canvasCpuInstanceCount;
-        CanvasEntry ce = canvasEntries[ei];
-        if (ce.tree < canvasTreeCount && ce.tree < UiMostTrees) {
-            UiTreeMount tree = uiTrees[ce.tree];
-            if (tree.more.z != 0u && ei >= tree.bases.y && ei < tree.bases.y + tree.bases.z) {
-                uint row = tree.bases.x + ce.slot;
-                CanvasPiece piece = canvasPieces[tree.more.x + ce.piece];
-                UiWorld world = uiUnpackWorld(get<UiLaidWorld>(row));
-                UiNode node = get<UiNode>(row);
-                UiLaid laid = get<UiLaid>(row);
-                CanvasItem item = get<CanvasItem>(row);
-
-                UiAffine mount; mount.basis = tree.basis; mount.origin = tree.origin.xy;
-                UiAffine itemAff; itemAff.basis = item.basis; itemAff.origin = item.origin.xy;
-                UiAffine at = mount.then(world.place).then(itemAff);
-                float4 tint = tree.tint * float4(1.0, 1.0, 1.0, world.fade) * item.tint;
-
-                float4 clip = tree.clip;
-                if (world.cut.state == UiCutting)
-                    clip = canvasPixelCut(clip, mount.bounds(world.cut.rect));
-                if (item.pool.z != 0u)
-                    clip = canvasPixelCut(clip, at.bounds(item.clip));
-                if (world.cut.state == UiCutAway || (node.flags & UiFlagHidden) != 0u || tint.a <= 0.0 || clip.z <= clip.x || clip.w <= clip.y)
-                    clip = float4(-1e9, -1e9, -1e9, -1e9);
-
-                // Apply latched hover/press paint state
-                uint4 paint = item.paint;
-                CanvasPointing pt = pointings[((uiHitFrame & 1u) ^ 1u) * UiMostTrees + ce.tree];
-                uint top = hits[ce.tree].x;
-                uint under = (top >> 16) != 0u ? tree.bases.x + (top & 0xFFFFu) + 1u : 0u;
-                if (under != pt.hovered) { pt.left = pt.hovered; pt.hovered = under; pt.hoverAt = time; }
-                if (tree.press.x != pt.presses) { pt.presses = tree.press.x; pt.pressed = under; pt.pressAt = time; }
-                bool hov = (row + 1u) == pt.hovered;
-                bool lft = (row + 1u) == pt.left;
-                if ((hov || lft) && item.pool.w == 2u) {
-                    paint.y = hov ? (paint.y | StateHovered) : (paint.y & ~StateHovered);
-                    paint.z = asuint(pt.hoverAt);
-                }
-                if ((row + 1u) == pt.pressed && item.pool.w == 2u)
-                    paint.w = asuint(pt.pressAt);
-
-                float2 ax = at.basis.xy, ay = at.basis.zw;
-                float det = abs(ax.x * ay.y - ax.y * ay.x);
-                CanvasPlacing pl;
-                pl.basis = at.basis;
-                pl.origin = float4(at.origin, sqrt(det), 0.0);
-                pl.tint = tint;
-                pl.clip = clip;
-                pl.range = uint4(item.pool.x, item.pool.y, piece.outBase + ce.out, tree.more.y + ce.slotBase);
-                pl.more = uint4(AllowOpaque | ResidentSlots, piece.opaqueBase - ce.out, 0u, piece.depthBase + ce.out);
-                pl.paint = paint;
-                pl.drawn = item.drawnBox;
-                pl.box = laid.box;
-
-                inst = tree.bases.w + (ei - tree.bases.y);
-                if (inst < MaxCanvasInsts) {
-                    resolved[inst] = pl;
-                    wanted = (item.pool.y + 63u) / 64u;
-                }
-            }
-        }
-    }
-
-    if (wanted > 0u) {
-        uint first;
-        InterlockedAdd(chunkCount[0], wanted, first);
-        for (uint n = 0u; n < wanted && first + n < MaxCanvasInsts; n++)
-            chunks[first + n] = uint2(inst, n * 64u);
-    }
+    add CanvasItem(basis: r.basis, origin: r.origin, tint: r.tint, clip: r.clip, pool: r.pool, paint: r.paint,
+        drawnBox: r.drawnBox, bases: r.bases) to e;
 }
 
-// 2. Expand each 64-primitive chunk into placed (ordered) and opaque (early-Z prepass) arrays
+// 2. Each tree's hover and press, latched from ui2d's hits: what the pointer is over, what it left, and when.
+system canvas_latch
+    after ui2d_settle, canvas_ingest
+    when canvasTreeCount > 0u
+    each i < canvasTreeCount
+{
+    list CanvasPointing pointings[128];
+
+    if (i >= UiMostTrees) return;
+    CanvasPointing p = pointings[((uiHitFrame & 1u) ^ 1u) * UiMostTrees + i];
+    uint top = hits[i].x;
+    uint under = (top >> 16) != 0u ? uiTrees[i].bases.x + (top & 0xFFFFu) + 1u : 0u;
+    if (under != p.hovered) {
+        p.left = p.hovered;
+        p.hovered = under;
+        p.hoverAt = time;
+    }
+    if (uiTrees[i].press.x != p.presses) {
+        p.presses = uiTrees[i].press.x;
+        p.pressed = under;
+        p.pressAt = time;
+    }
+    pointings[(uiHitFrame & 1u) * UiMostTrees + i] = p;
+}
+
+// 3. Each drawn row placed: its laid world under its tree's mount, its cut, and its paint with the latched hover and
+//    press; then its 64-primitive chunks, from the first the CPU gave it.
+system canvas_resolve
+    after canvas_latch
+    when canvasChunks > 0u
+    each entity e (in CanvasItem item, in UiNode node)
+{
+    list CanvasPlacing resolved[16384];
+    list uint2 chunks[16384];
+
+    if (item.pool.y == 0u || node.owner >= canvasTreeCount || node.owner >= UiMostTrees || !has<UiLaidWorld>(e)) return;
+    UiTreeMount tree = uiTrees[node.owner];
+    if (tree.more.z == 0u) return;
+    UiWorld world = uiUnpackWorld(get<UiLaidWorld>(e.id));
+    float4 laidBox = has<UiLaid>(e) ? get<UiLaid>(e.id).box : item.drawnBox;
+
+    UiAffine mount; mount.basis = tree.basis; mount.origin = tree.origin.xy;
+    UiAffine own; own.basis = item.basis; own.origin = item.origin.xy;
+    UiAffine at = mount.then(world.place).then(own);
+    float4 tint = tree.tint * float4(1.0, 1.0, 1.0, world.fade) * item.tint;
+
+    float4 clip = tree.clip;
+    if (world.cut.state == UiCutting)
+        clip = canvasPixelCut(clip, mount.bounds(world.cut.rect));
+    if (item.pool.z != 0u)
+        clip = canvasPixelCut(clip, at.bounds(item.clip));
+    if (world.cut.state == UiCutAway || (node.flags & UiFlagHidden) != 0u || tint.a <= 0.0 || clip.z <= clip.x || clip.w <= clip.y)
+        clip = float4(-1e9, -1e9, -1e9, -1e9);
+
+    uint4 paint = item.paint;
+    CanvasPointing pt = canvas_latch.pointings[(uiHitFrame & 1u) * UiMostTrees + node.owner];
+    uint me = e.id + 1u;
+    if ((me == pt.hovered || me == pt.left) && item.pool.w == 2u) {
+        paint.y = me == pt.hovered ? (paint.y | StateHovered) : (paint.y & ~StateHovered);
+        paint.z = asuint(pt.hoverAt);
+    }
+    if (me == pt.pressed && item.pool.w == 2u)
+        paint.w = asuint(pt.pressAt);
+
+    float2 ax = at.basis.xy, ay = at.basis.zw;
+    float det = abs(ax.x * ay.y - ax.y * ay.x);
+    CanvasPlacing pl;
+    pl.basis = at.basis;
+    pl.origin = float4(at.origin, sqrt(det), 0.0);
+    pl.tint = tint;
+    pl.clip = clip;
+    pl.range = uint4(item.pool.x, item.pool.y, item.bases.x, 0u);
+    pl.more = uint4(AllowOpaque, item.bases.z, 0u, item.bases.y);
+    pl.paint = paint;
+    pl.drawn = item.drawnBox;
+    pl.box = laidBox;
+
+    uint first = item.bases.w;
+    if (first >= MaxCanvasInsts) return;
+    resolved[first] = pl;
+    uint wanted = (item.pool.y + 63u) / 64u;
+    for (uint n = 0u; n < wanted && first + n < MaxCanvasInsts; n++)
+        chunks[first + n] = uint2(first, n * 64u);
+}
+
+// 4. Expand each 64-primitive chunk into placed (ordered) and opaque (early-Z prepass) arrays
 system canvas_expand
     after canvas_resolve
-    when canvasTotalPrims > 0u
-    each i < canvasTotalPrims
+    when canvasChunks > 0u
+    each i < canvasChunks * 64u
 {
     list Drawn placed[65536];
     list Drawn opaque[65536];
 
     uint chunkIdx = i / 64u;
-    if (chunkIdx >= canvas_resolve.chunkCount[0] || chunkIdx >= MaxCanvasInsts) return;
+    if (chunkIdx >= canvasChunks || chunkIdx >= MaxCanvasInsts) return;
     uint2 work = canvas_resolve.chunks[chunkIdx];
     CanvasPlacing at = canvas_resolve.resolved[work.x];
     uint k = work.y + (i & 63u);
@@ -421,29 +405,40 @@ system canvas_expand
         placed[outIdx] = p;
 }
 
-// 3. Publish the expanded streams onto the canvas draw entities via DynamicMesh
+// 5. Publish the expanded streams onto the canvas draw entities via DynamicMesh
 system canvas_bind_draws
     after canvas_expand
-    when canvasTotalPrims > 0u
     once
 {
+    list uint drawEntities[2];     // the ordered and the opaque draw entity, spawned on the first frame with primitives
+
     uint n = min(canvasTotalPrims, MaxCanvasPrims);
-    if (canvas_resolve.drawEntities[0] == 0u) {
+    if (n == 0u) {
+        // Nothing to draw: last frame's streams come off the draw entities, if there are any.
+        if (drawEntities[0] != 0u) {
+            Entity ordGone = { drawEntities[0], 1u };
+            Entity opqGone = { drawEntities[1], 1u };
+            remove DynamicMesh from ordGone;
+            remove DynamicMesh from opqGone;
+        }
+        return;
+    }
+    if (drawEntities[0] == 0u) {
         let ord = spawn;
         add CanvasLook(glyphAtlasIdx: canvasGlyphAtlasIdx, flags: 0u) to ord;
         add Target(FinalFrame) to ord;
         add DrawOrder(100u) to ord;
-        canvas_resolve.drawEntities[0] = ord.id;
+        drawEntities[0] = ord.id;
 
         let opq = spawn;
         add CanvasOpaqueLook(flags: 0u) to opq;
         add Target(FinalFrame) to opq;
         add DrawOrder(10u) to opq;
-        canvas_resolve.drawEntities[1] = opq.id;
+        drawEntities[1] = opq.id;
     }
 
-    Entity ordEnt = { canvas_resolve.drawEntities[0], 1u };
-    Entity opqEnt = { canvas_resolve.drawEntities[1], 1u };
+    Entity ordEnt = { drawEntities[0], 1u };
+    Entity opqEnt = { drawEntities[1], 1u };
     at<CanvasLook>(ordEnt.id)->glyphAtlasIdx = canvasGlyphAtlasIdx;
 
     FrameSlice<Drawn> ordSlice;

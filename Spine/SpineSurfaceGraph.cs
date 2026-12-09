@@ -31,6 +31,7 @@ internal static class SpineSurfaceGraph
         IReadOnlyDictionary<string, Texture?[]> surfacePools,
         IReadOnlyDictionary<string, Texture?[]> surfaceDepthPools,
         Texture finalFrame,
+        Texture? finalDepth,
         Texture? backdropMipTexture,
         uint backdropBindlessIndex,
         bool over)
@@ -72,18 +73,18 @@ internal static class SpineSurfaceGraph
         if (!hasBackdropReader)
         {
             passes.Add(new SurfacePassPlan(
-                "FinalFrame", SurfaceId: 0u, Epoch: 0, finalFrame, DepthTarget: null,
+                "FinalFrame", SurfaceId: 0u, Epoch: 0, finalFrame, DepthTarget: finalDepth,
                 first, IsOffscreen: false, NeedsMsaaDepthCopy: false,
                 TriggersBackdropSnapshot: false, BackdropMipTarget: null, BackdropBindlessIndex: 0u));
         }
         else
         {
             passes.Add(new SurfacePassPlan(
-                "FinalFrame", SurfaceId: 0u, Epoch: 0, finalFrame, DepthTarget: null,
+                "FinalFrame", SurfaceId: 0u, Epoch: 0, finalFrame, DepthTarget: finalDepth,
                 first, IsOffscreen: false, NeedsMsaaDepthCopy: false,
                 TriggersBackdropSnapshot: true, BackdropMipTarget: backdropMipTexture, BackdropBindlessIndex: 0u));
             passes.Add(new SurfacePassPlan(
-                "FinalFrame", SurfaceId: 0u, Epoch: 1, finalFrame, DepthTarget: null,
+                "FinalFrame", SurfaceId: 0u, Epoch: 1, finalFrame, DepthTarget: finalDepth,
                 LoadOp.Load, IsOffscreen: false, NeedsMsaaDepthCopy: false,
                 TriggersBackdropSnapshot: false, BackdropMipTarget: backdropMipTexture, BackdropBindlessIndex: backdropBindlessIndex));
         }

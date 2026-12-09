@@ -28,6 +28,13 @@ public interface ISpineWorld : IDisposable
     SpineFontStrip? Font { get; set; }
 
     /// <summary>
+    /// A texture this frame samples by bindless index (a canvas texture, the glyph pages as a 2D array when
+    /// <paramref name="layers"/>): its index, 0 with no bindless table. The next <see cref="RunFrame"/> readies it for
+    /// sampling before its passes, so ask again each frame it is read.
+    /// </summary>
+    uint Sampled(Texture texture, bool layers = false);
+
+    /// <summary>
     /// The host's world: compiles the engine plan from <paramref name="spineRoot"/> and loads it. A compile error
     /// leaves no world and says why in <see cref="Problem"/>, so the app (and the shader IDE that fixes it) still starts.
     /// </summary>

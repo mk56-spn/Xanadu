@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using MoonWorks.Graphics;
 using Xanadu.GpuBridge;
 using Xanadu.Slang.Spine;
+using Xanadu.Spine.Device;
 
 namespace Xanadu.Spine;
 
@@ -17,6 +18,8 @@ internal sealed class SpineHost(GraphicsDevice device) : ISpineWorld
     private SpineRunner? _runner;
     private SpineFontStrip? _font;
     private bool _fontSent;
+    private readonly Dictionary<nint, uint> _indices = [];
+    private readonly HashSet<Texture> _sampled = [];
 
     /// <summary>The sole CPU-&gt;GPU / GPU-&gt;CPU bridge interface exposed to CPU ECS systems.</summary>
     public IGpuBridge Bridge => _channel;
@@ -95,6 +98,20 @@ internal sealed class SpineHost(GraphicsDevice device) : ISpineWorld
         return LoadSources([("engine_spine.xs", engineEntry)], spineRoot);
     }
 
+    public uint Sampled(Texture texture, bool layers = false)
+    {
+        if (!_indices.TryGetValue(texture.Handle, out uint index))
+        {
+            index = layers ? DeviceLayer.BindlessSampledArray(texture) : DeviceLayer.BindlessSampled(texture);
+            if (index == 0u)
+                return 0u;
+            _indices[texture.Handle] = index;
+        }
+
+        _sampled.Add(texture);
+        return index;
+    }
+
     /// <summary>Executes one Spine frame if a plan is loaded.</summary>
     public void RunFrame(
         CommandBuffer cmd,
@@ -107,6 +124,9 @@ internal sealed class SpineHost(GraphicsDevice device) : ISpineWorld
         DebugStepCut? cut = null,
         bool over = false)
     {
+        foreach (Texture texture in _sampled)
+            DeviceLayer.BindlessReady(cmd, texture);
+        _sampled.Clear();
         if (_runner is null)
             return;
         SendFont();

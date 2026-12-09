@@ -7,6 +7,9 @@ public interface IResidentColumn
 {
     string Name { get; }
 
+    /// <summary>Hears of every row set, besides the column's own send: a second tree kept from the same values.</summary>
+    IResidentRowWatch? Watch { get; set; }
+
     void Grow(int size);
 
     /// <summary>The row as a new one starts: the column's rest value.</summary>
@@ -14,6 +17,12 @@ public interface IResidentColumn
 
     /// <summary>The changed rows into the list from <paramref name="first"/>, in runs; every row up to <paramref name="rows"/> when <paramref name="whole"/>.</summary>
     void Send(HostLists lists, uint first, int rows, bool whole);
+}
+
+/// <summary>Told of each row a watched column sets (<see cref="IResidentColumn.Watch"/>), so it sends that row again.</summary>
+public interface IResidentRowWatch
+{
+    void Touched(int row);
 }
 
 /// <summary>
@@ -33,9 +42,12 @@ public sealed class ResidentColumn<T>(string name, T rest = default) : IResident
 
     public T this[int row] => _values[row];
 
+    public IResidentRowWatch? Watch { get; set; }
+
     public void Set(int row, in T value)
     {
         _values[row] = value;
+        Watch?.Touched(row);
         if (_marked[row])
             return;
         _marked[row] = true;

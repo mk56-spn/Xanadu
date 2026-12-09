@@ -65,6 +65,7 @@ internal sealed class CanvasRenderer : IDisposable
     private readonly GlobalBindings _globals;
     private readonly KeptMeshes _keptMeshes;
     private readonly ResidentTrees _residents;
+    private readonly SpineUi _spineUi;
 
     /// <summary>The themes' paints, which every recorded role resolves against in the canvas stack's expand; made again on a restyle.</summary>
     private static Vector4[] _paints = UiPaint.Table();
@@ -106,6 +107,9 @@ internal sealed class CanvasRenderer : IDisposable
         _canvas = new CanvasStack(_graphs);
         _draw = new DrawPass(_frame, _targets, Pipelines, _canvas, _pool, Textures, _graphs);
         Spine = SpineWorlds.Create(device);
+        _spineUi = new SpineUi(Spine, Textures, () => _pool.Glyphs);
+        _residents.Face = _spineUi.Face;
+        _residents.Dropped += _spineUi.Dropped;
         if (spineRoot is not null)
         {
             Spine.Boot(spineRoot);
@@ -314,6 +318,7 @@ internal sealed class CanvasRenderer : IDisposable
 
         if (Spine.Active)
         {
+            _spineUi.Send(_frame.Number, Paints());
             using (commands.Scope("spine", whole: true))
                 Spine.RunFrame(commands, target, _frame.Number, _finished.Newest, _frame.Time, _frame.Dt, Xanadu.Core.Rendering.ShaderClock.Beat, over: true);
         }
@@ -351,8 +356,8 @@ internal sealed class CanvasRenderer : IDisposable
         _globals.Dispose();
     }
 
-    /// <summary>The theme table, as the canvas stack's <c>paints</c> (unchanged data sends nothing).</summary>
-    private static void SendPaints(CanvasMaterial canvasStack)
+    /// <summary>The themes' paints, made again after a restyle.</summary>
+    private static Vector4[] Paints()
     {
         if (_paintsVersion != UiThemes.Version)
         {
@@ -360,8 +365,15 @@ internal sealed class CanvasRenderer : IDisposable
             _paints = UiPaint.Table();
         }
 
-        canvasStack.Lists.Size("paints", _paints.Length);
-        canvasStack.Lists.Set<Vector4>("paints", _paints);
+        return _paints;
+    }
+
+    /// <summary>The theme table, as the canvas stack's <c>paints</c> (unchanged data sends nothing).</summary>
+    private static void SendPaints(CanvasMaterial canvasStack)
+    {
+        Vector4[] paints = Paints();
+        canvasStack.Lists.Size("paints", paints.Length);
+        canvasStack.Lists.Set<Vector4>("paints", paints);
         canvasStack.Set("paintStride", UiPaint.Stride);
     }
 }

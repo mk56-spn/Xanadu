@@ -200,7 +200,7 @@ system wall_plant
         }
         let root = spawn;
         add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0,
-            parentId: UiNoParent, owner: 0u, rank: 0u, flags: UiFlagIsContainer | UiFlagFits) to root;
+            parentId: UiNoParent, owner: 0u, rank: 0u, paintRank: 0u, flags: 0u) to root;
         add UiContainer(flags: UiIsContainer | UiHorizontal | UiAutoWidth | UiAutoHeight, main: UiAlignStart,
             cross: UiAlignEnd, columns: 0u, padding: 0.0, spacing: WallTowerGap, rowSpacing: 0.0, skew: 0.0) to root;
         let scene = spawn;
@@ -258,7 +258,7 @@ system wall_grow
             if (shape == 0u) flags |= UiHorizontal;
             if (shape == 2u) flags |= UiGrids;
             add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0,
-                parentId: parentId, owner: 0u, rank: rank, flags: UiFlagIsContainer | UiFlagFits) to e;
+                parentId: parentId, owner: 0u, rank: rank, paintRank: rank, flags: 0u) to e;
             add UiContainer(flags: flags, main: wallRolled(key, 11u, 3u), cross: shape == 2u ? min(cross, UiAlignEnd) : cross,
                 columns: shape == 2u ? 2u + wallRolled(key, 15u, 3u) : 0u, padding: pad, spacing: gap,
                 rowSpacing: gap, skew: 0.0) to e;
@@ -288,7 +288,7 @@ system wall_grow
                 add WallToggle to e;
             }
             add UiNode(box: uiCentred(rest), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0,
-                parentId: parentId, owner: 0u, rank: rank, flags: 0u) to e;
+                parentId: parentId, owner: 0u, rank: rank, paintRank: rank, flags: 0u) to e;
             add WallLeaf(rest: rest, tower: t, level: level) to e;
         }
         next += kids;

@@ -29,6 +29,7 @@ internal sealed class SpinePools : IDisposable
     private readonly Buffer _commands;
     private readonly Buffer _scalars;
     private readonly Buffer _counts;
+    private readonly uint[] _inboxCounts;
     private readonly Buffer _args;
     private readonly Buffer[] _inboxBuffers;
     private readonly Buffer[] _outboxBuffers;
@@ -49,6 +50,7 @@ internal sealed class SpinePools : IDisposable
     private bool _surfaceTablesDirty = true;
 
     private Texture? _finalFrame;
+    private Texture? _finalDepth;
     private Texture? _backdropMipTexture;
     private uint _backdropWidth, _backdropHeight;
     private int _finalFrameSamples = 1;
@@ -64,14 +66,15 @@ internal sealed class SpinePools : IDisposable
         _world = CreateStorageBuffer(checked((uint)plan.World.Bytes));
         _commands = CreateStorageBuffer(checked((uint)plan.World.CommandBytes));
         _scalars = CreateStorageBuffer((uint)Math.Max(16, plan.ScalarBytes));
-        _counts = CreateStorageBuffer((uint)Math.Max(16, plan.Inboxes.Count * 4));
+        _inboxCounts = new uint[Math.Max(4, plan.Inboxes.Count)];
+        _counts = CreateStorageBuffer((uint)(_inboxCounts.Length * 4));
         _args = CreateStorageBuffer((uint)(plan.ArgsCount * SpinePlan.ArgsStride), indirect: true);
 
         _inboxBuffers = new Buffer[plan.Inboxes.Count];
         for (int i = 0; i < plan.Inboxes.Count; i++)
         {
             _inboxIndex[plan.Inboxes[i].Name] = i;
-            _inboxBuffers[i] = CreateStorageBuffer((uint)Math.Max(64, plan.Inboxes[i].Stride * 64));
+            _inboxBuffers[i] = CreateStorageBuffer((uint)Math.Max(64, plan.Inboxes[i].Stride * 64), gpuFilled: false);
         }
 
         _outboxBuffers = new Buffer[plan.Outboxes.Count];
@@ -135,7 +138,7 @@ internal sealed class SpinePools : IDisposable
             _historyFlipped[key] = !_historyFlipped[key];
     }
 
-    /// <summary>Stages every inbox (and its count), scalar and texture the bridge wrote since the last frame.</summary>
+    /// <summary>Stages every inbox, scalar and texture the bridge wrote since the last frame, and every inbox's count (0 if unwritten).</summary>
     public void Stage(IGpuBridgeBackend bridge, IReadOnlyList<StagedInbox> inboxes, IReadOnlyList<StagedScalar> scalars, IReadOnlyList<StagedTexture> textures)
     {
         foreach (StagedScalar s in scalars)
@@ -146,6 +149,7 @@ internal sealed class SpinePools : IDisposable
             _uploads.Add(_scalars, (uint)slot.Offset, s.Bytes.Span[..bytes]);
         }
 
+        Array.Clear(_inboxCounts);
         foreach (StagedInbox ib in inboxes)
         {
             if (!_inboxIndex.TryGetValue(ib.Name, out int idx))
@@ -156,14 +160,15 @@ internal sealed class SpinePools : IDisposable
             if (_inboxBuffers[idx].Size < (uint)ib.Bytes.Length)
             {
                 _inboxBuffers[idx].Dispose();
-                _inboxBuffers[idx] = CreateStorageBuffer((uint)Math.Max(ib.Bytes.Length, (int)_inboxBuffers[idx].Size * 2));
+                _inboxBuffers[idx] = CreateStorageBuffer((uint)Math.Max(ib.Bytes.Length, (int)_inboxBuffers[idx].Size * 2), gpuFilled: false);
             }
 
             if (ib.Bytes.Length > 0)
                 _uploads.Add(_inboxBuffers[idx], 0, ib.Bytes.Span);
-            Span<uint> count = [(uint)ib.Count];
-            _uploads.Add(_counts, (uint)(slot.CountIndex * 4), MemoryMarshal.AsBytes(count));
+            _inboxCounts[slot.CountIndex] = (uint)ib.Count;
         }
+        // An inbox carries one frame's rows: one the CPU didn't write this frame is empty, not last frame's rows again.
+        _uploads.Add(_counts, 0, MemoryMarshal.AsBytes(_inboxCounts.AsSpan()));
 
         UploadTextures(bridge, textures);
     }
@@ -182,6 +187,15 @@ internal sealed class SpinePools : IDisposable
         _finalFrame = swapchainTarget;
         _finalFrameSamples = samples == 4 ? 4 : 1;
         EnsurePoolTextures(swapchainTarget.Width, swapchainTarget.Height);
+
+        // The final frame's own depth, cleared each frame even over another renderer's frame: what the opaque pre-pass
+        // and the ordered draws test against, so a fill drawn early is never painted over by what lies under it.
+        SampleCount count = _finalFrameSamples == 4 ? SampleCount.Four : SampleCount.One;
+        if (_finalDepth is { } had && had.Width == swapchainTarget.Width && had.Height == swapchainTarget.Height && had.SampleCount == count)
+            return;
+        _finalDepth?.Dispose();
+        _finalDepth = Texture.Create2D(_device, "spine:FinalFrame.depth", swapchainTarget.Width, swapchainTarget.Height,
+            TextureFormat.D32FloatS8Uint, TextureUsageFlags.DepthStencilTarget, sampleCount: count);
     }
 
     /// <summary>Every buffer's device address into the global BDA table, at the plan's slots.</summary>
@@ -249,7 +263,7 @@ internal sealed class SpinePools : IDisposable
             backdropIdx = _backdropMipTexture is not null ? DeviceLayer.BindlessSampled(_backdropMipTexture) : 0u;
         }
 
-        return SpineSurfaceGraph.Build(_plan, _surfacePools, _surfaceDepthPools, _finalFrame, _backdropMipTexture, backdropIdx, over);
+        return SpineSurfaceGraph.Build(_plan, _surfacePools, _surfaceDepthPools, _finalFrame, _finalDepth, _backdropMipTexture, backdropIdx, over);
     }
 
     private void EnsurePoolTextures(uint screenW, uint screenH)
@@ -350,9 +364,15 @@ internal sealed class SpinePools : IDisposable
         _ => TextureFormat.R16G16B16A16Float,
     };
 
-    private Buffer CreateStorageBuffer(uint bytes, bool indirect = false) =>
-        Buffer.Create<byte>(_device, BufferUsageFlags.ComputeStorageRead | BufferUsageFlags.ComputeStorageWrite | BufferUsageFlags.GraphicsStorageRead
-            | (indirect ? BufferUsageFlags.Indirect : 0), bytes);
+    /// <summary>A storage buffer; one the GPU fills itself is touched (<see cref="SpineUploads.Touch"/>), an inbox the CPU fills each frame isn't.</summary>
+    private Buffer CreateStorageBuffer(uint bytes, bool indirect = false, bool gpuFilled = true)
+    {
+        Buffer made = Buffer.Create<byte>(_device, BufferUsageFlags.ComputeStorageRead | BufferUsageFlags.ComputeStorageWrite
+            | BufferUsageFlags.GraphicsStorageRead | (indirect ? BufferUsageFlags.Indirect : 0), bytes);
+        if (gpuFilled)
+            _uploads.Touch(made);
+        return made;
+    }
 
     public void Dispose()
     {
@@ -375,5 +395,6 @@ internal sealed class SpinePools : IDisposable
         foreach (Texture?[] arr in _surfaceDepthPools.Values)
             foreach (Texture? t in arr) t?.Dispose();
         foreach (Texture t in _namedTextures.Values) t.Dispose();
+        _finalDepth?.Dispose();
     }
 }

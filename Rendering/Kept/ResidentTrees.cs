@@ -25,9 +25,12 @@ internal struct StoreRange
 }
 
 /// <summary>A resident tree's GPU side: its ranges in the canvas stack's lists, and where it draws this frame.</summary>
-internal struct ResidentGpu(HostResidentTree tree) : IComponent
+internal struct ResidentGpu(HostResidentTree tree, IResidentTree face) : IComponent
 {
     public HostResidentTree Tree = tree;
+
+    /// <summary>What the mount writes to: the tree, or the tree kept beside its rows in the GPU world (<see cref="ResidentTee"/>).</summary>
+    public IResidentTree Face = face;
     public StoreRange Rows, Entries, RunSlots;
 
     public Transform2D Transform;
@@ -47,6 +50,12 @@ internal struct ResidentGpu(HostResidentTree tree) : IComponent
 /// </summary>
 internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
 {
+    /// <summary>Makes a new tree's face: itself, or a tee onto the GPU world (<see cref="SpineUi"/>).</summary>
+    public Func<HostResidentTree, IResidentTree>? Face;
+
+    /// <summary>A tree let go of, for whoever keeps its rows elsewhere.</summary>
+    public event Action<HostResidentTree>? Dropped;
+
     [StructLayout(LayoutKind.Sequential)]
     private struct Piece
     {
@@ -102,16 +111,17 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
         canvas.Touched.Clear();
     }
 
-    /// <summary>The mount's tree, made the first time it asks.</summary>
-    public HostResidentTree For(ICanvasMount owner)
+    /// <summary>The mount's tree (its face: what the mount writes to), made the first time it asks.</summary>
+    public IResidentTree For(ICanvasMount owner)
     {
         Entity entity = Find(owner);
         if (!entity.IsNull)
-            return entity.GetComponent<ResidentGpu>().Tree;
+            return entity.GetComponent<ResidentGpu>().Face;
 
         var tree = new HostResidentTree(canvas) { Index = _freeIndices.Count > 0 ? _freeIndices.Pop() : _nextIndex++ };
-        tree.Gpu = store.CreateEntity(new ResidentOf(owner), new ResidentGpu(tree));
-        return tree;
+        IResidentTree face = Face?.Invoke(tree) ?? tree;
+        tree.Gpu = store.CreateEntity(new ResidentOf(owner), new ResidentGpu(tree, face));
+        return face;
     }
 
     /// <summary>A mount taken down takes its tree with it; its ranges are waste until the stores start again.</summary>
@@ -122,6 +132,7 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
             return;
 
         ResidentGpu gpu = entity.GetComponent<ResidentGpu>();
+        Dropped?.Invoke(gpu.Tree);
         gpu.Tree.ForgetAll();
         _stores.Waste += gpu.Rows.Capacity + gpu.Entries.Capacity + gpu.RunSlots.Capacity;
         _freeIndices.Push(gpu.Tree.Index);

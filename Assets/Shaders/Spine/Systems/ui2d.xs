@@ -161,7 +161,8 @@ public component UiNode {
     float opacity;
     uint parentId;
     uint owner;
-    uint rank;
+    uint rank;        // its place among its siblings, which ui2d lays them out in
+    uint paintRank;   // its place in its tree's paint order: the pointer hits the highest it is over
     uint flags;
 }
 
@@ -249,6 +250,10 @@ public struct UiRowUpdate {
     uint containerFlags;
     uint containerAlign;  // main | (cross << 8) | (columns << 16)
     uint flexFlags;
+    uint paintRank;
+    uint pad0;
+    uint pad1;
+    uint pad2;
     float4 box;
     float4 posTurnOpacity;   // pos.xy, turn, opacity
     float4 containerMetrics; // padding, spacing, rowSpacing, skew
@@ -391,10 +396,11 @@ UiPointed uiPointedAt(UiWorld world, float2 p, float2 sz) {
     return o;
 }
 
-float2 uiKeptEdges(UiNode n, float2 at, float4 box) {
-    if ((n.flags & (UiFlagKeepsTop | UiFlagKeepsLeft)) == 0u) return at;
-    if ((n.flags & UiFlagKeepsTop) != 0u) at.y += n.box.y - box.y;
-    if ((n.flags & UiFlagKeepsLeft) != 0u) at.x += n.box.x - box.x;
+/// A fitted box kept at its given top or left edge: f is the row's gathered flags, which carry the keeps.
+float2 uiKeptEdges(UiNode n, uint f, float2 at, float4 box) {
+    if ((f & (UiFlagKeepsTop | UiFlagKeepsLeft)) == 0u) return at;
+    if ((f & UiFlagKeepsTop) != 0u) at.y += n.box.y - box.y;
+    if ((f & UiFlagKeepsLeft) != 0u) at.x += n.box.x - box.x;
     return at;
 }
 
@@ -434,6 +440,9 @@ UiContainer uiUnpackContainer(float4 p) {
 }
 
 const uint UiFlagHas = UiFlagHasDropdown | UiFlagHasFlex | UiFlagHasAnchor | UiFlagHasScroll | UiFlagHasTransform;
+// What ui2d_gather works out from a row's container and flex, never taken from the CPU's flags.
+const uint UiFlagShaped = UiFlagFlexStretches | UiFlagFlexClamped | UiFlagFlexGrows | UiFlagIsContainer | UiFlagFits
+    | UiFlagKeepsTop | UiFlagKeepsLeft;
 const uint UiFlagOut = UiFlagHidden | UiFlagIgnores;
 
 void uiSettleAndPlace(UiRows rows, UiWorld above, uint s, uint f, float4 box, float2 at) {
@@ -488,7 +497,7 @@ void uiPlaceOwn(UiRows rows, UiWorld above, float4 parentBox, UiScroll scroll, b
     if ((f & UiFlagHasAnchor) != 0u)
         at = uiAnchored(get<UiAnchor>(id), own, parentBox);
     else
-        at = uiKeptEdges(cn, cn.position, own);
+        at = uiKeptEdges(cn, f, cn.position, own);
     uiPlaceChild(rows, above, parentBox, scroll, hasScroll, k, s, f, own, at);
 }
 
@@ -560,7 +569,7 @@ void uiPlaceTop(UiRows rows, uint s) {
     uint f = rows.flags[s];
     UiNode n = get<UiNode>(rows.id[s]);
     float4 box = (f & UiFlagFits) != 0u ? uiCentred(rows.asked[s]) : n.box;
-    uiSettleAndPlace(rows, uiIdentityWorld(), s, f, box, uiKeptEdges(n, n.position, box));
+    uiSettleAndPlace(rows, uiIdentityWorld(), s, f, box, uiKeptEdges(n, f, n.position, box));
 }
 
 /// Parent `s`'s world, as its children are placed under it.
@@ -769,6 +778,7 @@ system ui2d_ingest
         parentId: r.parentId,
         owner: r.owner,
         rank: r.rank,
+        paintRank: r.paintRank,
         flags: r.flags
     ) to e;
 
@@ -1155,15 +1165,25 @@ system ui2d_gather
     each entity e (in UiNode n, in UiOrder o)
 {
     if (o.slot >= UiMostNodes) return;
-    uint f = n.flags & ~UiFlagHas;
+    uint f = n.flags & ~(UiFlagHas | UiFlagShaped);
     if (has<UiDropdown>(e)) f |= UiFlagHasDropdown;
     if (has<UiAnchor>(e)) f |= UiFlagHasAnchor;
     if (has<UiScroll>(e)) f |= UiFlagHasScroll;
     if (has<UiPose>(e)) f |= UiFlagHasTransform;
+    if (has<UiContainer>(e)) {
+        uint cf = get<UiContainer>(e.id).flags;
+        f |= UiFlagIsContainer;
+        if ((cf & (UiAutoWidth | UiAutoHeight)) != 0u) f |= UiFlagFits;
+        if ((cf & UiKeepsTop) != 0u) f |= UiFlagKeepsTop;
+        if ((cf & UiKeepsLeft) != 0u) f |= UiFlagKeepsLeft;
+    }
     float2 asked = uiBoxSize(n.box);
     if (has<UiFlex>(e)) {
         f |= UiFlagHasFlex;
         UiFlex fl = get<UiFlex>(e.id);
+        if ((fl.flags & 2u) != 0u) f |= UiFlagFlexStretches;
+        if (any(fl.minSize != float2(0.0, 0.0)) || any(fl.maxSize > float2(0.0, 0.0))) f |= UiFlagFlexClamped;
+        if (fl.grow > 0.0) f |= UiFlagFlexGrows;
         float2 nat = float2(fl.natural.x > 0.0 ? fl.natural.x : asked.x, fl.natural.y > 0.0 ? fl.natural.y : asked.y);
         asked = uiClampFlex(fl, nat);
     }
@@ -1440,7 +1460,7 @@ system ui2d_settle
     if (inside) {
         add UiHovered to e;
         uint slot = e.id - tm.bases.x;
-        uint bid = ((min(n.rank, 0xFFFEu) + 1u) << 16) | (slot & 0xFFFFu);
+        uint bid = ((min(n.paintRank, 0xFFFEu) + 1u) << 16) | (slot & 0xFFFFu);
         uint prev;
         InterlockedMax(hits[n.owner].x, bid, prev);
     } else {

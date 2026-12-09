@@ -53,6 +53,15 @@ internal sealed class HostResidentTree(CanvasTree canvas) : IResidentTree
 
     public int SlotCount => _slotCount;
 
+    /// <summary>
+    /// The stage line (Docs/xslang/spine.md §8.6): plain slots at this z or above make no piece, as the Spine draws
+    /// them; they are still ranked, laid out and hit tested here.
+    /// </summary>
+    public int SpineFrom = int.MaxValue;
+
+    /// <summary>Whether the host's GPU world draws the slot instead of this tree: a plain item at or above the stage line.</summary>
+    public bool OnSpine(int slot, int z) => z >= SpineFrom && _items[slot] is not null && !_foreign[slot];
+
     /// <summary>Its ranges in the canvas stack's lists and its frame place, kept by the renderer.</summary>
     public Friflo.Engine.ECS.Entity Gpu;
 
@@ -221,6 +230,9 @@ internal sealed class HostResidentTree(CanvasTree canvas) : IResidentTree
         {
             int slot = _order[i];
             if (_items[slot] is null)
+                continue;
+
+            if (OnSpine(slot, _z[i]))
                 continue;
 
             if (!_foreign[slot])

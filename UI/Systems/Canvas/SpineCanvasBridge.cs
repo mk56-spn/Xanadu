@@ -33,9 +33,7 @@ public static class SpineCanvasBridge
     public static readonly InboxId<SpineUiTreeMount> UiTrees = new("uiTrees");
 
     public static readonly InboxId<SpineCanvasDrawn> CanvasPoolIn = new("canvasPoolIn");
-    public static readonly InboxId<SpineCanvasPlacing> CanvasCpuInstances = new("canvasCpuInstances");
-    public static readonly InboxId<SpineCanvasEntry> CanvasEntries = new("canvasEntries");
-    public static readonly InboxId<SpineCanvasPiece> CanvasPieces = new("canvasPieces");
+    public static readonly InboxId<SpineCanvasItemRow> CanvasItems = new("canvasItems");
     public static readonly InboxId<Vector4> CanvasPaints = new("canvasPaints");
 
     public static readonly OutboxId<SpineHitRow> Hits = new("hits");
@@ -49,11 +47,15 @@ public struct SpineUiRowUpdate
     public uint EntityId;
     public uint ParentId;
     public uint Owner;
+    /// <summary>Its place among its siblings: <c>ui2d</c> lays them out in this order.</summary>
     public uint Rank;
     public uint Flags;
     public uint ContainerFlags;
     public uint ContainerAlign;
     public uint FlexFlags;
+    /// <summary>Its place in the tree's paint order (z, then walk order): the pointer hits the highest it is over.</summary>
+    public uint PaintRank;
+    private uint _pad0, _pad1, _pad2;
     public Vector4 Box;
     public Vector4 PosTurnOpacity;
     public Vector4 ContainerMetrics;
@@ -91,31 +93,20 @@ public struct SpineCanvasDrawn
     public Vector4 Extra;
 }
 
+/// <summary><c>engine.canvas</c>'s <c>CanvasItemRow</c>: a row's <c>CanvasItem</c>, or with <see cref="Gone"/> its removal.</summary>
 [StructLayout(LayoutKind.Sequential)]
-public struct SpineCanvasPlacing
+public struct SpineCanvasItemRow
 {
-    public Vector4 Basis;
-    public Vector4 Origin;
-    public Vector4 Tint;
-    public Vector4 Clip;
-    public uint PoolFirst, PoolCount, OutFirst, TexFirst;
-    public uint Flags, OpaqueFirst, Unused, DepthBase;
+    public const uint Gone = 1u;
+
+    public uint Entity, Flags, Pad0, Pad1;
+    public Vector4 Basis, Origin, Tint, Clip;
+    public uint PoolFirst, PoolCount, ItemClips, TakesInput;
     public uint Theme, State, HoverAtBits, PressAtBits;
-    public Vector4 Drawn;
-    public Vector4 Box;
-}
+    public Vector4 DrawnBox;
 
-[StructLayout(LayoutKind.Sequential)]
-public struct SpineCanvasEntry
-{
-    public uint Slot, Out, SlotBase, Piece;
-    public uint Tree, Pad0, Pad1, Pad2;
-}
-
-[StructLayout(LayoutKind.Sequential)]
-public struct SpineCanvasPiece
-{
-    public uint OutBase, DepthBase, OpaqueBase, Unused;
+    /// <summary>Its first slot in the frame's placed list, its depth base, its first opaque slot (counting down), its first chunk.</summary>
+    public uint OutFirst, DepthBase, OpaqueFirst, ChunkFirst;
 }
 
 [StructLayout(LayoutKind.Sequential)]

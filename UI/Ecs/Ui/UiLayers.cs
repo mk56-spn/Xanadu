@@ -147,4 +147,10 @@ public static class UiLayers
 
     /// <summary>The text terminal (Ctrl+`), over everything, the debug views included.</summary>
     public const int Terminal = 1005;
+
+    /// <summary>
+    /// The stage line (Docs/xslang/spine.md §8.6): layers here and above draw on the host's GPU world, the rest on the
+    /// old canvas path, which draws first. Each stage moves it down.
+    /// </summary>
+    public const int OnSpine = DebugPressed;
 }

@@ -176,7 +176,7 @@ internal sealed class CanvasCollect(CanvasTree tree, ResidentTrees residents, Re
     /// <summary>The tree's pieces into the job: a segment as one entry, a foreign item placed here as the walk placed it.</summary>
     private void DrawResident(Job job, IResidentTree drawn, Transform2D transform, Color modulate, int z, Rect clip)
     {
-        if (drawn is not HostResidentTree tree)
+        if ((drawn is ResidentTee tee ? tee.Reads : drawn) is not HostResidentTree tree)
             return;
 
         HostFramePhases.Phase was = Switch(HostFramePhases.Phase.CollectCanvas);

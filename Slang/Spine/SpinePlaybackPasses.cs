@@ -88,7 +88,14 @@ internal static class SpinePlaybackPasses
 
         // Where each changed entity goes: nowhere (deleted), where it is (same key), or the archetype with its new key.
         // Misses wait for the one-thread create pass.
+        // A dead target's error word names the entity, whether it was deleted in this playback, and the step that recorded
+        // it (SpineWorldLayout.DeadIdBits): playback runs with the recording step's frame uniform.
         yield return ("_spine_pb_resolve", $$"""
+            void _spinePbDead(uint id, bool deleted)
+            {
+                uint step = min(_spineFrame.step + 1u, 255u);
+                _spineFail(SPINE_ERR_DEADTARGET, (step << SPINE_DEAD_STEP_SHIFT) | (deleted ? SPINE_DEAD_DELETED : 0u) | (id + 1u));
+            }
             {{Cmd}}
             void _spine_pb_resolve(uint3 _tid : SV_DispatchThreadID)
             {
@@ -99,12 +106,12 @@ internal static class SpinePlaybackPasses
                 bool alive = (flags & SPINE_F_ALIVE) != 0u, created = (flags & SPINE_F_CREATE) != 0u;
                 if ((flags & SPINE_F_DELETE) != 0u)
                 {
-                    if (others != 0u) _spineFail(SPINE_ERR_DEADTARGET, id + 1u);
-                    if (!alive && !created && id >= SPINE_CPU_ENTITIES) _spineFail(SPINE_ERR_DEADTARGET, id + 1u);
+                    if (others != 0u) _spinePbDead(id, true);
+                    if (!alive && !created && id >= SPINE_CPU_ENTITIES) _spinePbDead(id, false);
                     r[SPINE_C_FLAGS] = flags | (alive ? SPINE_F_MOVES : 0u);
                     return;
                 }
-                if (!alive && !created && id >= SPINE_CPU_ENTITIES) { _spineFail(SPINE_ERR_DEADTARGET, id + 1u); r[SPINE_C_FLAGS] = 0u; return; }
+                if (!alive && !created && id >= SPINE_CPU_ENTITIES) { _spinePbDead(id, false); r[SPINE_C_FLAGS] = 0u; return; }
                 uint old = r[SPINE_C_OLD];
                 if (alive && _spineKeyIs(_spineArch(old) + SPINE_A_KEY, r + SPINE_C_KEY)) { r[SPINE_C_TARGET] = old; return; }
                 r[SPINE_C_FLAGS] = flags | SPINE_F_MOVES;

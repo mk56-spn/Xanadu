@@ -69,6 +69,10 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
             throw SpineWorldFullException.Cpu(_plan, _bridge.CpuEntities);
 
         _pools.BindFinalFrame(swapchainTarget, _bridge.FinalFrameSamples);
+        // Staging can swap an inbox for a bigger buffer, so the addresses are read after it: this frame's passes read the
+        // buffer this frame's rows go into, never the last one with this frame's count.
+        _pools.Stage(_bridge, _bridge.TakeStagedInboxes(), _bridge.TakeStagedScalars(), _bridge.TakeStagedTextures());
+        _pools.StageSurfaceTables();
         _pools.RefreshBdaAddresses(_drawPrep);
         var frameUniform = new SpineFrameUniform
         {
@@ -90,8 +94,6 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
 
         _pools.ResetFrameArena(cmd);
         _pools.FlipHistorySlots();
-        _pools.Stage(_bridge, _bridge.TakeStagedInboxes(), _bridge.TakeStagedScalars(), _bridge.TakeStagedTextures());
-        _pools.StageSurfaceTables();
         _pools.Flush(cmd);
         DeviceLayer.Barrier(cmd);
 
@@ -155,7 +157,8 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
             GpuScope drawScope = cmd.Scope(pass.IsOffscreen ? "draw offscreen" : "draw final");
             RenderPass rp = pass.DepthTarget is { } depth
                 ? cmd.BeginRenderPass(
-                    new DepthStencilTargetInfo { Texture = depth.Handle, LoadOp = pass.LoadOp, StoreOp = StoreOp.Store, ClearDepth = 1f },
+                    // Depth is the Spine's own: a frame's first epoch starts it clear, even over another renderer's colour.
+                    new DepthStencilTargetInfo { Texture = depth.Handle, LoadOp = pass.Epoch == 0 ? LoadOp.Clear : LoadOp.Load, StoreOp = StoreOp.Store, ClearDepth = 1f },
                     colorInfo)
                 : cmd.BeginRenderPass(colorInfo);
 

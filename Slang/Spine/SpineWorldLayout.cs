@@ -33,6 +33,15 @@ public sealed record SpineWorldLayout
     /// <summary>Words at the start of the world meta that count and report (<see cref="SpineWorldCap"/> errors first).</summary>
     public const int ErrorWords = 16;
 
+    /// <summary>
+    /// The <see cref="SpineWorldCap.DeadTarget"/> word packs what playback found: the entity id + 1 in its low
+    /// <see cref="DeadIdBits"/> bits, <see cref="DeadDeleted"/> when the entity was deleted in the same playback (clear: it
+    /// was never alive), and the recording step's index + 1 from <see cref="DeadStepShift"/> up (0: not a step).
+    /// </summary>
+    public const int DeadIdBits = 23;
+    public const uint DeadDeleted = 1u << DeadIdBits;
+    public const int DeadStepShift = 24;
+
     /// <summary>Most archetypes one query matches.</summary>
     public const int QueryArchetypes = 256;
 
@@ -58,6 +67,8 @@ public sealed record SpineWorldLayout
         if (Kinds > 256)
             throw new System.InvalidOperationException($"a Spine world holds 256 component and tag kinds; this plan has {Kinds} (a command keeps its kind in 8 bits)");
         KeyWords = Math.Max(1, (Kinds + 31) / 32);
+        if (ids >= (1 << DeadIdBits))
+            throw new System.InvalidOperationException($"a Spine world holds fewer than {1 << DeadIdBits} entity ids; this plan asks {ids} (the dead-target error keeps one in {DeadIdBits} bits)");
         Queries = Math.Max(1, queries);
         Archetypes = archetypes;
         Commands = commands;
@@ -166,6 +177,8 @@ public sealed record SpineWorldLayout
         Const("SPINE_POOL_BYTES", PoolBytes, "uint64_t");
         foreach ((string name, long offset) in Regions())
             Const($"SPINE_AT_{name}", offset, "uint64_t");
+        Const("SPINE_DEAD_DELETED", (long)DeadDeleted, "uint");
+        Const("SPINE_DEAD_STEP_SHIFT", DeadStepShift);
         foreach (SpineWorldCap cap in Enum.GetValues<SpineWorldCap>())
             Const($"SPINE_ERR_{cap.ToString().ToUpperInvariant()}", (int)cap);
         return sb.ToString();

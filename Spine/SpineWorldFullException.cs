@@ -1,11 +1,12 @@
 using System;
+using System.Linq;
 using Xanadu.Slang.Spine;
 
 namespace Xanadu.Spine;
 
 /// <summary>
 /// A Spine world ran past one of its caps (Docs/xslang/spine.md §10.6), or played back a command aimed at an entity
-/// deleted in the same playback (Friflo throws "entity not found" there). The GPU raises the cap's error word to what
+/// not alive in the playback (Friflo throws "entity not found" there). The GPU raises the cap's error word to what
 /// it asked for and drops the work; the runner reads the words back a few frames late and throws this, naming the cap.
 /// </summary>
 public sealed class SpineWorldFullException(string message) : InvalidOperationException(message)
@@ -15,7 +16,7 @@ public sealed class SpineWorldFullException(string message) : InvalidOperationEx
     {
         foreach (SpineWorldCap cap in Enum.GetValues<SpineWorldCap>())
             if ((int)cap < errors.Length && errors[(int)cap] != 0)
-                return new(Describe(plan.World, cap, errors[(int)cap]));
+                return new(cap == SpineWorldCap.DeadTarget ? Dead(plan, errors[(int)cap]) : Describe(plan.World, cap, errors[(int)cap]));
         return null;
     }
 
@@ -24,9 +25,20 @@ public sealed class SpineWorldFullException(string message) : InvalidOperationEx
         new($"SPINE WORLD FULL: the CPU mirrors {mirrored} entities, but the world sets aside {plan.CpuEntities} "
             + $"(ids 0..{plan.CpuEntities - 1}; cap {plan.WorldEntities}).");
 
+    /// <summary>The dead-target word (<see cref="SpineWorldLayout.DeadIdBits"/>): which entity, why, and which system recorded it.</summary>
+    private static string Dead(SpinePlan plan, uint word)
+    {
+        uint id = (word & (SpineWorldLayout.DeadDeleted - 1u)) - 1u;
+        int step = (int)(word >> SpineWorldLayout.DeadStepShift) - 1;
+        string system = step >= 0 && plan.Doll1Steps.FirstOrDefault(s => s.Index == step) is { } s ? s.Name : $"step {step}";
+        string why = (word & SpineWorldLayout.DeadDeleted) != 0
+            ? "and the same step deletes that entity"
+            : "but no such entity is alive (never spawned, or deleted in an earlier playback)";
+        return $"SPINE WORLD: system {system} aimed a command at entity {id}, {why}.";
+    }
+
     private static string Describe(SpineWorldLayout w, SpineWorldCap cap, uint asked) => cap switch
     {
-        SpineWorldCap.DeadTarget => $"SPINE WORLD: a command was aimed at entity {asked - 1}, deleted earlier in the same playback.",
         SpineWorldCap.Threads => $"SPINE WORLD FULL: a recording step ran {asked} threads; commands order up to {1 << 24}.",
         SpineWorldCap.Statements => $"SPINE WORLD FULL: one thread recorded {asked} or more structural commands in a step; a thread orders up to {1 << 19}.",
         _ => $"SPINE WORLD FULL: {Name(cap)} needed {asked}, the world holds {Cap(w, cap)}; the work past it was dropped.",
