@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Friflo.Engine.ECS;
 using Xanadu.Core;
 using Xanadu.Core.Theme;
+using Xanadu.Host.Tools.ShaderEditing;
 using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Ecs.Ui.Tree;
 using Xanadu.Ui.Systems.Canvas;
@@ -223,7 +224,7 @@ internal sealed class ShaderGrid
                 button.Primary();
             else
                 button.Quiet();
-            UiText.Set(name, stack.HasComponent<UnsavedFiles>() ? Shelf.ShortName(stack) + " •" : Shelf.ShortName(stack));
+            UiText.Set(name, StackFiles.Of(stack, FilesState.Edited) is not null ? Shelf.ShortName(stack) + " •" : Shelf.ShortName(stack));
             name.AddTag<Dirty>();
         }
     }

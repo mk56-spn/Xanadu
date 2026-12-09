@@ -18,7 +18,8 @@ public static class SceneBackgrounds
         IVisualItemFactory? visuals = null)
     {
         UiNode ui = UiNode.Layer(entities, default, UiLayers.MenuBackground, visuals);
-        ui.Entity.AddComponent(new SceneBackground(kind));
+        if (kind == SceneBackgroundKind.Menu)
+            ui.Entity.AddTag<MenuBackground>();
 
         Entity fill = ui.Rect(SceneUi.BackgroundColor).Cover().Below().Entity;
         bool loadAssets = visuals.LoadsAssets;

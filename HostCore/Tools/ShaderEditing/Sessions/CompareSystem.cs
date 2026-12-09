@@ -6,7 +6,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
 /// Every session's before and after, after its preview ran: while <see cref="CompareShown"/> and its owner has set the
-/// <see cref="SavedStack"/>, a <see cref="PreviewCompare"/> runs the saved stack beside the edits; turned off (or the
+/// saved <see cref="StackFiles"/>, a <see cref="PreviewCompare"/> runs the saved stack beside the edits; turned off (or the
 /// editor closed), it is let go, its second build and target with it.
 /// </summary>
 internal sealed class CompareSystem : QuerySystem<SessionEditor, PreviewPlace>
@@ -29,7 +29,7 @@ internal sealed class CompareSystem : QuerySystem<SessionEditor, PreviewPlace>
     private void Step(Entity session)
     {
         SessionEditor editor = session.GetComponent<SessionEditor>();
-        if (!session.Tags.Has<CompareShown>() || !session.TryGetComponent(out SavedStack saved) || editor is not { Code: { } code, Effect: { } effect })
+        if (!session.Tags.Has<CompareShown>() || StackFiles.Of(session, FilesState.Saved) is not { } saved || editor is not { Code: { } code, Effect: { } effect })
         {
             Drop(session);
             return;
@@ -42,7 +42,7 @@ internal sealed class CompareSystem : QuerySystem<SessionEditor, PreviewPlace>
         }
 
         PreviewPlace place = session.GetComponent<PreviewPlace>();
-        compare.Value.Want(saved.Files, session.GetComponent<Fixtures>().Value.Asked, code.Version, () => code.Files);
+        compare.Value.Want(saved, session.GetComponent<Fixtures>().Value.Asked, code.Version, () => code.Files);
         compare.Value.Follow(place.Box, session.Tags.Has<CompareSwapped>(), code.SquareShown, effect, place.Pointer, code.Tuning,
             code.Camera.Camera(place.Box));
     }

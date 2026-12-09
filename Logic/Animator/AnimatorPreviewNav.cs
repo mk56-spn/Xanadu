@@ -1,6 +1,7 @@
 using Friflo.Engine.ECS;
 using Xanadu.Model.Animator;
 using Xanadu.Ui.Systems.Input;
+using Xanadu.Ui.Ecs.Ui;
 
 namespace Xanadu.Logic.Animator;
 
@@ -13,7 +14,7 @@ public sealed class AnimatorPreviewNav(IWheelSource? wheel = null)
     private bool _middleHeld;
     private Vector2 _lastMiddle;
 
-    public void Zoom(Entity session, ref AnimatorPreviewView view, Rect2 area, PointerInput input)
+    public void Zoom(Entity session, ref PanZoom view, Rect2 area, PointerInput input)
     {
         if (wheel is null || !area.HasPoint(input.Position))
             return;
@@ -22,15 +23,12 @@ public sealed class AnimatorPreviewNav(IWheelSource? wheel = null)
         if (notches == 0)
             return;
 
-        view.ZoomAt(
-            input.Position,
-            area,
-            MathF.Pow(AnimatorPreviewView.WheelStep, notches));
+        view.ZoomAbout(input.Position - AnimatorGeometry.PreviewOrigin(area), notches);
         AnimatorSession.SetStatus(session, $"ZOOM x{view.Zoom:0.##}");
     }
 
     /// <summary>Middle-drag panning, independent of selection; true while it owns the pointer.</summary>
-    public bool Pan(ref AnimatorPreviewView view, Rect2 area, PointerInput input)
+    public bool Pan(ref PanZoom view, Rect2 area, PointerInput input)
     {
         if (!input.Middle)
         {

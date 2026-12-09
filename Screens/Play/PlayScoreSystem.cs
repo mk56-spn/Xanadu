@@ -61,7 +61,7 @@ public sealed class PlayScoreSystem : QuerySystem<ScoreState, Playhead>
 
     private static void UpdateTimingIndicator(
         Entity entity,
-        TimingIndicator indicator,
+        Entity text,
         ScoreState score,
         bool visible,
         CommandBuffer buffer)
@@ -70,23 +70,23 @@ public sealed class PlayScoreSystem : QuerySystem<ScoreState, Playhead>
             ? ScoreRules.TimingFor(score.LastJudgement, score.LastOffsetMs)
             : HitTiming.None;
 
-        UiLayout.SetHidden(indicator.Text, buffer, timing == HitTiming.None);
+        UiLayout.SetHidden(text, buffer, timing == HitTiming.None);
         if (timing == HitTiming.None)
             return;
 
         UiText.Set(
-            indicator.Text,
+            text,
             LocalizedText.Get(timing == HitTiming.Early
                 ? PlayStrings.Early
                 : PlayStrings.Late),
             buffer);
 
-        UiText.SetColor(indicator.Text, timing == HitTiming.Early ? Palette.Info : Palette.Warning, buffer);
+        UiText.SetColor(text, timing == HitTiming.Early ? Palette.Info : Palette.Warning, buffer);
 
-        ref Position position = ref indicator.Text.GetComponent<Position>();
+        ref Position position = ref text.GetComponent<Position>();
         position.Value = JudgementScreenPosition(entity, score) +
                          new Vector2(0, TimingIndicatorGap);
-        buffer.AddTag<Moved>(indicator.Text.Id);
+        buffer.AddTag<Moved>(text.Id);
     }
 
     private static void UpdateErrorBar(
@@ -163,8 +163,9 @@ public sealed class PlayScoreSystem : QuerySystem<ScoreState, Playhead>
             if (entity.HasComponent<ErrorBar>())
                 UpdateErrorBar(entity, score, showJudgement, Buffer);
 
-            if (entity.TryGetComponent(out TimingIndicator timing))
-                UpdateTimingIndicator(entity, timing, score, showJudgement, Buffer);
+            foreach (EntityLink<Owner> part in entity.GetIncomingLinks<Owner>())
+                if (part.Entity.Tags.Has<TimingText>())
+                    UpdateTimingIndicator(entity, part.Entity, score, showJudgement, Buffer);
 
             if (entity.HasComponent<JudgementCounter>())
             {

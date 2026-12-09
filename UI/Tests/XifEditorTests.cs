@@ -66,9 +66,9 @@ public sealed class XifEditorTests : EcsSystemTest
     private void Type(XifEditorFieldKind kind, string value)
     {
         Entity field = default;
-        foreach (Entity entity in Store.Query<XifEditorField>().ToEntityList())
+        foreach (Entity entity in Store.Query<Owner>().AllTags(Tags.Get<XifNameField>()).ToEntityList())
         {
-            if (entity.GetComponent<XifEditorField>().Kind == kind)
+            if (kind == XifEditorFieldKind.Name)
                 field = entity;
         }
 

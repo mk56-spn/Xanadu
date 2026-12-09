@@ -28,7 +28,7 @@ internal sealed class ExplorerSystem : BaseSystem, IDisposable
         StackFilesShown files = session.GetComponent<StackFilesShown>();
         var stacks = Shelf.All(_store);
         _explorer.Show(Shelf.Places(_store).GetComponent<ShaderPlaces>().Value, Shelf.PathOf(Session.Stack(session)), files.Looks, files.Open,
-            stacks.Where(stack => stack.HasComponent<UnsavedFiles>()).Select(Shelf.PathOf).ToHashSet(),
+            stacks.Where(stack => StackFiles.Of(stack, FilesState.Edited) is not null).Select(Shelf.PathOf).ToHashSet(),
             stacks.ToDictionary(Shelf.PathOf, ShaderGrid.ThumbOf));
     }
 

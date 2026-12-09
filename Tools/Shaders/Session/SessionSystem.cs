@@ -79,8 +79,8 @@ internal sealed class SessionSystem : BaseSystem
         Session.Close(session);
         string path = Shelf.PathOf(stack);
         List<StackFile> saved = ShaderStacks.Store.Read(path);
-        stack.AddComponent(new SavedFiles(saved));
-        List<StackFile> files = stack.TryGetComponent(out UnsavedFiles unsaved) ? unsaved.Value : saved;
+        stack.AddRelation(new StackFiles(FilesState.Saved, saved));
+        List<StackFile> files = StackFiles.Of(stack, FilesState.Edited) ?? saved;
         if (StartEdit is var (from, to))
         {
             StartEdit = null;

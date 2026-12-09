@@ -43,7 +43,7 @@ public sealed class UiCanvasMount(EntityStore store) : ICanvasMount
         // A dropdown floats above whatever it opens over, and its options above
         // it; nested content (a panel's text stacks its own z on its parent's)
         // must not draw over the list.
-        if (entity.HasComponent<DropdownOption>())
+        if (entity.Tags.Has<DropdownItem>())
             return 4;
         if (entity.Tags.Has<DropdownListPanel>())
             return 3;

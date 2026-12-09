@@ -1,4 +1,5 @@
 using Friflo.Engine.ECS;
+using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Systems.Canvas;
 using Buffer = MoonWorks.Graphics.Buffer;
 
@@ -25,7 +26,7 @@ internal sealed class MaterialStore : IDisposable
     {
         if (material is null)
             return default;
-        Entities found = _store.ComponentIndex<MaterialOf, CanvasMaterial>()[material];
+        Entities found = _store.ComponentIndex<UiMaterial, CanvasMaterial>()[material];
         return found.Count > 0 ? found[0] : default;
     }
 
@@ -33,7 +34,7 @@ internal sealed class MaterialStore : IDisposable
     public Entity For(CanvasMaterial material)
     {
         Entity entity = Find(material);
-        return entity.IsNull ? _store.CreateEntity(new MaterialOf(material)) : entity;
+        return entity.IsNull ? _store.CreateEntity(new UiMaterial(material)) : entity;
     }
 
     public Buffer[]? Built(CanvasMaterial? material) =>
@@ -76,12 +77,12 @@ internal sealed class MaterialStore : IDisposable
     public void Dispose()
     {
         _builds.Each(new DisposeBuilds());
-        _store.Query<MaterialOf>().EachEntity(new DisposeHeld(_store));
+        _store.Query<UiMaterial>().EachEntity(new DisposeHeld(_store));
     }
 
-    private struct DisposeHeld(EntityStore store) : IEachEntity<MaterialOf>
+    private struct DisposeHeld(EntityStore store) : IEachEntity<UiMaterial>
     {
-        public void Execute(ref MaterialOf material, int id) => HeldImages.Release(store.GetEntityById(id));
+        public void Execute(ref UiMaterial material, int id) => HeldImages.Release(store.GetEntityById(id));
     }
 
     private struct DisposeBuilds : IEach<BuildBuffers>

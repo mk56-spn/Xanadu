@@ -19,7 +19,6 @@ internal static class UiResidentStructure
     public static readonly HashSet<Type> Components =
     [
         typeof(Layer), typeof(VisualItem), typeof(Drawable), typeof(Rectangle), typeof(Position), typeof(Text),
-        typeof(DropdownOption),
     ];
 
     /// <summary>Components whose value (not just presence) is structure: the z of layers and loose entities.</summary>
@@ -58,6 +57,7 @@ internal static class UiResidentStructure
         tags.Add<CanvasHidden>();
         tags.Add<UiBackground>();
         tags.Add<DropdownListPanel>();
+        tags.Add<DropdownItem>();
         tags.Add<UiOverlayItem>();
         tags.Add<UiOverlay>();
         tags.Add<UiSliderFill>();

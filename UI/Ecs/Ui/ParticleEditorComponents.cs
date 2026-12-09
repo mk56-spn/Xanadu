@@ -69,13 +69,14 @@ public enum ParticleEditorFieldKind
     Color,
 }
 
-/// <summary>A text field of one particle editor; typed values are applied when it loses focus.</summary>
-public struct ParticleEditorField(ParticleEditorFieldKind kind, Entity editor) : IComponent
-{
-    public ParticleEditorFieldKind Kind = kind;
-    public Entity Editor = editor;
-    public bool WasFocused;
-}
+/// <summary>
+/// A particle editor's name field: <c>Owner</c>-linked to its editor, typed values applied when it loses focus
+/// (<see cref="WasFocused"/>).
+/// </summary>
+public struct ParticleNameField : ITag;
+
+/// <summary>A particle editor's colour field, as <see cref="ParticleNameField"/>.</summary>
+public struct ParticleColorField : ITag;
 
 /// <summary>
 /// Binds a slider of one particle editor to a number of the effect. The system

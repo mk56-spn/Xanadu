@@ -192,7 +192,7 @@ internal sealed class AnimatorTool : HostApp
         {
             _fitted = true;
             if (_launch.Zoom is > 0f and var zoom)
-                _session.GetComponent<AnimatorPreviewView>().Zoom = zoom;
+                _session.GetComponent<PanZoom>().Zoom = zoom;
             if (_launch.TimelineZoom is > 0f and var timelineZoom)
                 _session.GetComponent<TimelineView>().Zoom = timelineZoom;
         }
@@ -277,7 +277,7 @@ internal sealed class AnimatorTool : HostApp
         }
 
         RigPose pose = AnimatorGeometry.PreviewPose(_session.GetComponent<AnimatorDocument>(), AnimatorModes.Of(_session));
-        Transform2D placement = AnimatorGeometry.PreviewPlacement(area, _session.GetComponent<AnimatorPreviewView>());
+        Transform2D placement = AnimatorGeometry.PreviewPlacement(area, _session.GetComponent<PanZoom>());
         if (_perfFrame < 0)
         {
             if (perf.Ik)

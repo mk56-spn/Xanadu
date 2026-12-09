@@ -3,21 +3,14 @@ using Xanadu.Ui.Ecs.Ui;
 
 namespace Xanadu.Model.Ecs.Components;
 
-public enum EditorFieldKind
-{
-    LevelName,
-    Artist,
-    Difficulty,
-    StartTime,
-    StartMomentumX,
-    StartMomentumY,
-}
+/// <summary>A metadata text field that edits the level's name.</summary>
+public struct LevelNameField : ITag;
 
-/// <summary>Binds an ECS text field to an editor metadata property.</summary>
-public struct EditorField(EditorFieldKind kind) : IComponent
-{
-    public EditorFieldKind Kind = kind;
-}
+/// <summary>A metadata text field that edits the level's artist.</summary>
+public struct ArtistField : ITag;
+
+/// <summary>A metadata text field that edits the level's difficulty.</summary>
+public struct DifficultyField : ITag;
 
 /// <summary>ECS editor HUD text entities updated from editor state.</summary>
 public struct EditorHud(
@@ -61,8 +54,5 @@ public struct EditorNoteBarPanel : ITag;
 public struct EditorSongLabel : ITag;
 
 /// <summary>The left panel holding the current tool's settings.</summary>
-public struct EditorLeftMenu(Entity panel) : IComponent
-{
-    public Entity Panel = panel;
-}
+public struct EditorToolPanel : ITag;
 

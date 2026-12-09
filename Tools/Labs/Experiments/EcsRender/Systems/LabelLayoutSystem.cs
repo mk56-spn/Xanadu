@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Friflo.Engine.ECS.Systems;
+using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Rendering.Text;
 
 namespace Xanadu.Labs.Experiments.EcsRender.Systems;
@@ -9,32 +10,33 @@ namespace Xanadu.Labs.Experiments.EcsRender.Systems;
 /// made from: shaped and found in the atlas once, from the label's own
 /// top-left corner, and kept until the label changes.
 /// </summary>
-internal sealed class LabelLayoutSystem(HostText text, DrawList list) : QuerySystem<Label, LabelGlyphs>
+internal sealed class LabelLayoutSystem(HostText text, DrawList list) : QuerySystem<Text, TextSize, LabelGlyphs>
 {
     private readonly List<HostText.Placed> _placed = [];
 
     protected override void OnUpdate()
     {
         list.LaidOut = 0;
-        foreach (var (labels, glyphs, entities) in Query.Chunks)
+        foreach (var (texts, sizes, glyphs, entities) in Query.Chunks)
         {
-            Span<Label> label = labels.Span;
+            Span<Text> text = texts.Span;
+            Span<TextSize> size = sizes.Span;
             Span<LabelGlyphs> made = glyphs.Span;
             for (int i = 0; i < entities.Length; i++)
             {
-                if (ReferenceEquals(made[i].From, label[i].Text) && made[i].Size == label[i].Size)
+                if (ReferenceEquals(made[i].From, text[i].Value) && made[i].Size == size[i].Value)
                     continue;
 
-                made[i] = LayOut(label[i]);
+                made[i] = LayOut(text[i].Value, size[i].Value);
                 list.LaidOut++;
             }
         }
     }
 
-    private LabelGlyphs LayOut(in Label label)
+    private LabelGlyphs LayOut(string line, int size)
     {
         FontFace face = text.Face(FontKind.Mono);
-        text.Place(label.Text, FontKind.Mono, label.Size, new Vector2(0, face.Ascent(label.Size)), _placed);
+        text.Place(line, FontKind.Mono, size, new Vector2(0, face.Ascent(size)), _placed);
         var quads = new GlyphQuad[_placed.Count];
         const float texel = 1f / TextAtlas.Size;
         float width = 0;
@@ -47,6 +49,6 @@ internal sealed class LabelLayoutSystem(HostText text, DrawList list) : QuerySys
             width = MathF.Max(width, p.X + g.Width);
         }
 
-        return new LabelGlyphs { From = label.Text, Size = label.Size, Quads = quads, Width = width, Height = face.Height(label.Size) };
+        return new LabelGlyphs { From = line, Size = size, Quads = quads, Width = width, Height = face.Height(size) };
     }
 }

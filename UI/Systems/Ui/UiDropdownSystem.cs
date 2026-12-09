@@ -17,12 +17,17 @@ public sealed class UiDropdownSystem : QuerySystem<Dropdown>
     private readonly ButtonPress _optionPresses = new();
     private readonly ArchetypeQuery<Dropdown, DropdownShowsPick, Text> _picks;
     private readonly List<(Entity Button, int Value)> _picked = [];
+    private readonly List<(Entity Owner, int Value)> _pressed = [];
+
+    /// <summary>Every dropdown's options, hidden ones too: a press can hide the option it lands on.</summary>
+    private readonly ArchetypeQuery<Owner, ListIndex> _options;
 
     public UiDropdownSystem(EntityStore entities)
     {
         _entities = entities;
         Filter.WithoutAnyTags(Tags.Get<UiDisabled>());
         _picks = entities.Query<Dropdown, DropdownShowsPick, Text>();
+        _options = entities.Query<Owner, ListIndex>().AllTags(Tags.Get<DropdownItem>()).WithDisabled();
     }
 
     protected override void OnUpdate()
@@ -74,27 +79,18 @@ public sealed class UiDropdownSystem : QuerySystem<Dropdown>
         }
 
         // Options hide themselves when pressed, and still have to let go of the press.
-        foreach (Entity entity in _entities
-                     .Query<DropdownOption>()
-                     .WithDisabled()
-                     .ToEntityList())
+        _pressed.Clear();
+        _options.EachEntity(new CollectPressed(_entities, _optionPresses, _pressed));
+        foreach ((Entity owner, int value) in _pressed)
         {
-            if (!_optionPresses.Started(entity))
+            if (owner.IsNull || !owner.HasComponent<Dropdown>() || owner.Tags.Has<UiDisabled>())
                 continue;
 
-            DropdownOption option = entity.GetComponent<DropdownOption>();
-            if (option.Owner.IsNull ||
-                !option.Owner.HasComponent<Dropdown>() ||
-                option.Owner.Tags.Has<UiDisabled>())
-            {
-                continue;
-            }
-
-            ref Dropdown dropdown = ref option.Owner.GetComponent<Dropdown>();
-            dropdown.Selected = option.Value;
+            ref Dropdown dropdown = ref owner.GetComponent<Dropdown>();
+            dropdown.Selected = value;
             dropdown.Open = false;
-            LayOut(option.Owner, ref dropdown, buffer);
-            _picked.Add((option.Owner, option.Value));
+            LayOut(owner, ref dropdown, buffer);
+            _picked.Add((owner, value));
         }
 
         // A choice reads its pick, however the pick was made.
@@ -162,13 +158,8 @@ public sealed class UiDropdownSystem : QuerySystem<Dropdown>
         buffer.AddTag<Dirty>(dropdown.List.Id);
 
         float top = listWorld.Y - size.Y / 2 + 2;
-        var options = new List<Entity>();
-        foreach (EntityLink<DropdownOption> link in button.GetIncomingLinks<DropdownOption>())
-            options.Add(link.Entity);
-
-        options.Sort(static (left, right) =>
-            left.GetComponent<DropdownOption>().Value.CompareTo(
-                right.GetComponent<DropdownOption>().Value));
+        List<Entity> options = Options(button);
+        options.Sort(static (left, right) => ListIndex.Of(left).CompareTo(ListIndex.Of(right)));
 
         foreach (Entity option in options)
         {
@@ -188,7 +179,28 @@ public sealed class UiDropdownSystem : QuerySystem<Dropdown>
 
     private static void SetOptionsHidden(Entity button, CommandBuffer buffer, bool hidden)
     {
-        foreach (EntityLink<DropdownOption> link in button.GetIncomingLinks<DropdownOption>())
-            UiLayout.SetHidden(link.Entity, buffer, hidden);
+        foreach (Entity option in Options(button))
+            UiLayout.SetHidden(option, buffer, hidden);
+    }
+
+    /// <summary>The button's options: the parts <c>Owner</c>-linked to it that are dropdown items.</summary>
+    public static List<Entity> Options(Entity button)
+    {
+        var options = new List<Entity>();
+        foreach (EntityLink<Owner> link in button.GetIncomingLinks<Owner>())
+            if (link.Entity.Tags.Has<DropdownItem>())
+                options.Add(link.Entity);
+        return options;
+    }
+
+    /// <summary>The options whose press started this frame: their button and value.</summary>
+    private readonly record struct CollectPressed(EntityStore Store, ButtonPress Presses, List<(Entity Owner, int Value)> Into)
+        : IEachEntity<Owner, ListIndex>
+    {
+        public void Execute(ref Owner owner, ref ListIndex index, int id)
+        {
+            if (Presses.Started(Store.GetEntityById(id)))
+                Into.Add((owner.Target, index.Value));
+        }
     }
 }

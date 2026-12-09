@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Friflo.Engine.ECS;
 using Xanadu.Core;
+using Xanadu.Host.Tools.ShaderEditing;
 using Xanadu.Slang;
 
 namespace Xanadu.Tools.Shaders;
@@ -41,7 +42,7 @@ internal static class Shelf
 
     /// <summary>The stack's files as they are now: its edits, else the folder's.</summary>
     public static IReadOnlyList<StackFile> FilesOf(Entity stack) =>
-        stack.TryGetComponent(out UnsavedFiles unsaved) ? unsaved.Value : Store.Read(PathOf(stack));
+        StackFiles.Of(stack, FilesState.Edited) ?? Store.Read(PathOf(stack));
 
     /// <summary>Every stack (in no set order: opening or editing one moves it to another archetype).</summary>
     public static List<Entity> All(EntityStore store) => store.Query<Name>().AllTags(Tags.Get<ShelvedStack>()).EachEntity(new Every(store, [])).Found;

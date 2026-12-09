@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Globalization;
 using Friflo.Engine.ECS;
+using Xanadu.Core;
 using Xanadu.Slang;
 using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Editing;
@@ -42,7 +43,7 @@ internal static class LocalHistory
             return false;
         Entity session = code.Session;
         Entity made = Texts.Generated(session, $"{version.File} @ {When(version)}", old);
-        made.AddComponent(new ComparedWith(current));
+        made.AddComponent(new Subject(current));
         TextBuffer now = Texts.Buffer(current);
         made.AddComponent(new LineChanges(LineDiff.Of(Texts.Buffer(made).Lines, now.Lines), now.Version));
 
@@ -88,7 +89,7 @@ internal sealed class HistoryMarks(EntityStore store)
     private static readonly Color Changed = UiRole.Warn;
     private const float TintStrength = 0.16f;
 
-    private readonly ArchetypeQuery<TextDoc, ComparedWith, LineChanges> _compared = store.Query<TextDoc, ComparedWith, LineChanges>();
+    private readonly ArchetypeQuery<TextDoc, Subject, LineChanges> _compared = store.Query<TextDoc, Subject, LineChanges>();
 
     /// <summary>What the marks on <paramref name="buffer"/> depend on, so the view redraws when they move.</summary>
     public int Version(TextBuffer buffer) => _compared.Each(new Versions(buffer)).Hash;
@@ -107,11 +108,11 @@ internal sealed class HistoryMarks(EntityStore store)
     }
 
     /// <summary>Every comparison touching the buffer: its diff made again when the newer text moved on.</summary>
-    private struct Find(TextBuffer buffer, int line) : IEach<TextDoc, ComparedWith, LineChanges>
+    private struct Find(TextBuffer buffer, int line) : IEach<TextDoc, Subject, LineChanges>
     {
         public LineChange? Change;
 
-        public void Execute(ref TextDoc doc, ref ComparedWith compared, ref LineChanges changes)
+        public void Execute(ref TextDoc doc, ref Subject compared, ref LineChanges changes)
         {
             if (compared.Target.IsNull || !compared.Target.HasComponent<TextDoc>())
                 return;
@@ -126,11 +127,11 @@ internal sealed class HistoryMarks(EntityStore store)
         }
     }
 
-    private struct Versions(TextBuffer buffer) : IEach<TextDoc, ComparedWith, LineChanges>
+    private struct Versions(TextBuffer buffer) : IEach<TextDoc, Subject, LineChanges>
     {
         public int Hash;
 
-        public void Execute(ref TextDoc doc, ref ComparedWith compared, ref LineChanges changes)
+        public void Execute(ref TextDoc doc, ref Subject compared, ref LineChanges changes)
         {
             if (compared.Target.IsNull || !compared.Target.HasComponent<TextDoc>())
                 return;

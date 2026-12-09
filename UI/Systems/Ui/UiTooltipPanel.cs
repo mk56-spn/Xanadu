@@ -11,7 +11,7 @@ namespace Xanadu.Ui.Systems.Ui;
 /// wraps at <see cref="WrapWidth"/> and the panel grows as tall as its lines.
 /// A panel made by <see cref="Create"/> holds its text in a label inside it,
 /// inset by the padding; one that holds its own text still shows one line.
-/// A hovered control with a <see cref="UiTooltipPicture"/> also gets its look's picture over the text, in one of two
+/// A hovered control with a <see cref="TooltipPicture"/> also gets its look's picture over the text, in one of two
 /// children made with the panel (one for a texture, one taking the look's material), the other hidden.
 /// Where the panel goes and when it shows is up to each system.
 /// </summary>

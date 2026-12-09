@@ -3,12 +3,6 @@ using Xanadu.Model.Animation;
 
 namespace Xanadu.Model.Ecs.Components;
 
-/// <summary>A loaded, animating character rig.</summary>
-public struct CharacterRig(AnimatorRuntime runtime) : IComponent
-{
-    public readonly AnimatorRuntime Runtime = runtime;
-}
-
 /// <summary>The rig's art is on screen, so the plain player box is not drawn.</summary>
 public struct CharacterRigVisible : ITag;
 

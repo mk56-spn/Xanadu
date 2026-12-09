@@ -48,7 +48,7 @@ public struct UiTree : IComponent
 /// <summary>
 /// A node of a tree, and the row it draws (its arrow slot, label, badges and cells are its children). Every node is a
 /// child of the tree itself, depth first, so the tree is two levels deep however deep its items go (each level of
-/// stacks is a step the GPU layout waits on); which node is under which is <see cref="UiTreeParent"/>, and a folded
+/// stacks is a step the GPU layout waits on); which node is under which is its <see cref="Xanadu.Core.Owner"/> link (a root has none), and a folded
 /// node (<see cref="UiTreeFolded"/>) hides the rows under it.
 /// </summary>
 public struct UiTreeNode : IComponent
@@ -60,14 +60,6 @@ public struct UiTreeNode : IComponent
 
     /// <summary>Its item's tint: a plain colour fills the row (<see cref="UiTreeItem.Tint"/>).</summary>
     public Color? Tint;
-}
-
-/// <summary>The node a tree node sits under; a root has none. Its children are its incoming links.</summary>
-public struct UiTreeParent(Entity node) : ILinkComponent
-{
-    public Entity Node = node;
-
-    public readonly Entity GetIndexedValue() => Node;
 }
 
 /// <summary>A tree node whose children are hidden.</summary>

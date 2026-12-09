@@ -118,7 +118,7 @@ public sealed class UiBuilderConvenienceTests
             Is.EqualTo(container.Id));
         Assert.That(dropdown.Options, Has.Count.EqualTo(2));
         Assert.That(
-            dropdown.Options[1].GetComponent<DropdownOption>().Value,
+            dropdown.Options[1].GetComponent<ListIndex>().Value,
             Is.EqualTo(1));
 
         Dropdown state = dropdown.Button.GetComponent<Dropdown>();

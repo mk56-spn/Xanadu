@@ -132,7 +132,7 @@ public sealed class AnimatorXif(EntityStore store)
             Transform2D[] bones = RigRig.WorldBones(package, pose);
             Transform2D[] parts = RigRig.WorldAttachments(package, pose, bones);
             Rect2 area = AnimatorGeometry.PanelArea(session.GetComponent<AnimatorUi>().Preview);
-            return AnimatorGeometry.PreviewPlacement(area, session.GetComponent<AnimatorPreviewView>()) * parts[index];
+            return AnimatorGeometry.PreviewPlacement(area, session.GetComponent<PanZoom>()) * parts[index];
         }
     }
 

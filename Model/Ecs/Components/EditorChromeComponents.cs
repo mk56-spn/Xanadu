@@ -10,17 +10,6 @@ public struct WaveformPreview(string path, WaveformData? data = null) : ICompone
     public WaveformData? Data = data;
 }
 
-/// <summary>Screen-space region occupied by the editor's side controls.</summary>
-public struct EditorSidebar(Rect2 bounds) : IComponent
-{
-    public Rect2 Bounds = bounds;
-}
-
-public enum EditorDropdownKind
-{
-    /// <summary>The selected items' blend mode, as a list of modes rather than a stepper.</summary>
-    Blend,
-}
 
 
 public enum EditorColorTarget
@@ -70,17 +59,8 @@ public struct EditorPanel(EditorPanelKind kind, Vector2 home) : IComponent
 }
 
 
-/// <summary>Editor-specific binding for a generic dropdown.</summary>
-public struct EditorDropdownControl(EditorDropdownKind kind) : IComponent
-{
-    public EditorDropdownKind Kind = kind;
-}
-
-/// <summary>Metronome toggle for the editor.</summary>
-public struct EditorMetronome(bool enabled) : IComponent
-{
-    public bool Enabled = enabled;
-}
+/// <summary>On the editor: its metronome clicks on each beat while it plays.</summary>
+public struct MetronomeOn : ITag;
 
 /// <summary>
 /// Signal emitted on the editor entity to show a message in its warning popup.

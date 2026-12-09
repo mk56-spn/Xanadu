@@ -39,7 +39,7 @@ public sealed class EditorReturnState
             _hasPlacement = editor.TryGetComponent(out EditorPlacement placement),
             _placement = placement,
             _snapDivision = editor.TryGetComponent(out Playhead playhead) ? playhead.SnapDivision : 0,
-            _metronome = editor.TryGetComponent(out EditorMetronome metronome) && metronome.Enabled
+            _metronome = editor.Tags.Has<MetronomeOn>()
         };
 
         if (editor.TryGetComponent(out NoteSelection selection))
@@ -63,8 +63,8 @@ public sealed class EditorReturnState
             editor.GetComponent<EditorPlacement>() = _placement;
         if (_snapDivision > 0 && editor.HasComponent<Playhead>())
             editor.GetComponent<Playhead>().SnapDivision = _snapDivision;
-        if (editor.HasComponent<EditorMetronome>())
-            editor.GetComponent<EditorMetronome>().Enabled = _metronome;
+        if (_metronome)
+            editor.AddTag<MetronomeOn>();
 
         if (_selection.Count == 0 || !editor.HasComponent<NoteSelection>())
             return;

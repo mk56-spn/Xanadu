@@ -37,12 +37,6 @@ public sealed class EditorHoverProbe(EditorSceneQuery scene, EditorItemPicker pi
             return false;
         }
 
-        if (editor.TryGetComponent(out EditorSidebar sidebar) &&
-            sidebar.Bounds.HasPoint(screenPosition))
-        {
-            return false;
-        }
-
         return !scene.IsOverNoteBar(screenPosition) &&
                !scene.IsOverPanel(screenPosition) &&
                picker.FindItemAt(position, editor.GetComponent<Playhead>().TimeMs).IsNull;

@@ -8,7 +8,7 @@ namespace Xanadu.Ui.Systems.Ui;
 
 /// <summary>
 /// Shows the <see cref="UiTooltip"/> of the topmost hovered control after a
-/// short delay, with a picture over the text for a <see cref="UiTooltipPicture"/>. The panel follows the pointer, flips above it near the bottom,
+/// short delay, with a picture over the text for a <see cref="TooltipPicture"/>. The panel follows the pointer, flips above it near the bottom,
 /// and stays inside the screen. Disabled controls never get a hover tag.
 /// </summary>
 public sealed class UiTooltipSystem : QuerySystem<UiTooltip>
@@ -77,7 +77,7 @@ public sealed class UiTooltipSystem : QuerySystem<UiTooltip>
             return;
         }
 
-        Entity look = hovered.TryGetComponent(out UiTooltipPicture picture) ? picture.Look : default;
+        Entity look = hovered.Tags.Has<TooltipPicture>() && hovered.TryGetComponent(out Subject subject) ? subject.Target : default;
         Show(hovered.GetComponent<UiTooltip>().Text, look, input.Position);
     }
 

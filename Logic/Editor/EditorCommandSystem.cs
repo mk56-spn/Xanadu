@@ -13,7 +13,7 @@ namespace Xanadu.Logic.Editor;
 /// listen on it; what they hear is applied here, once a frame.
 /// </summary>
 public sealed class EditorCommandSystem :
-    QuerySystem<LevelInfo, Playfield, Playhead, EditorMetronome>
+    QuerySystem<LevelInfo, Playfield, Playhead, EditorPlacement>
 {
     private readonly EditorCommandContext _context;
     private readonly EditorLevelCommands _levels;

@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Friflo.Engine.ECS;
+using Xanadu.Core;
 
 namespace Xanadu.Ui.Ecs.Ui;
 
@@ -64,7 +65,13 @@ public static class UiTreeControl
     }
 
     /// <summary>Whether any node sits under this one.</summary>
-    public static bool HasChildren(Entity node) => node.GetIncomingLinks<UiTreeParent>().Count > 0;
+    public static bool HasChildren(Entity node)
+    {
+        foreach (EntityLink<Owner> link in node.GetIncomingLinks<Owner>())
+            if (link.Entity.HasComponent<UiTreeNode>())
+                return true;
+        return false;
+    }
 
     /// <summary>The node with this id, or a null entity when there is none.</summary>
     public static Entity FindNode(Entity tree, string id)
@@ -118,7 +125,7 @@ public static class UiTreeControl
 
     /// <summary>The node above this one, or a null entity for a root.</summary>
     public static Entity ParentNode(Entity node) =>
-        !node.IsNull && node.TryGetComponent(out UiTreeParent above) ? above.Node : default;
+        !node.IsNull && node.TryGetComponent(out Owner above) ? above.Target : default;
 
     /// <summary>The tree a node belongs to.</summary>
     public static Entity TreeOf(Entity node)

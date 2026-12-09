@@ -3,6 +3,7 @@ using Xanadu.Logic.Animator.Commands;
 using Xanadu.Model.Animation;
 using Xanadu.Model.Animator;
 using Xanadu.Ui.Systems.Input;
+using Xanadu.Ui.Ecs.Ui;
 
 namespace Xanadu.Logic.Animator;
 
@@ -20,7 +21,7 @@ public static class AnimatorPreviewPick
 
         AnimatorDocument document = session.GetComponent<AnimatorDocument>();
         AnimatorModes modes = AnimatorModes.Of(session);
-        AnimatorPreviewView view = session.GetComponent<AnimatorPreviewView>();
+        PanZoom view = session.GetComponent<PanZoom>();
         Transform2D placement = AnimatorGeometry.PreviewPlacement(area, view);
         RigPose pose = AnimatorGeometry.PreviewPose(document, modes);
         Transform2D[] world = RigRig.WorldBones(document.Package, pose);

@@ -62,29 +62,4 @@ public struct PlayerTuck : IComponent
     }
 }
 
-/// <summary>
-/// Whether the ground grips the player. It starts off, so a slide keeps its
-/// speed and the player stops only where the level says: crossing a
-/// <see cref="FrictionBar"/> turns it on, and the next momentum push turns it
-/// off again.
-/// </summary>
-public struct PlayerFriction : IComponent
-{
-    public bool On;
-
-    /// <summary>Screen X of the player's centre last frame, to tell when a bar is crossed.</summary>
-    public float LastX;
-
-    /// <summary>Whether the ground grips <paramref name="player"/> now.</summary>
-    public static bool IsOn(Entity player) =>
-        player.TryGetComponent(out PlayerFriction friction) && friction.On;
-
-    /// <summary>Lets go of the ground: a momentum push slides until the next bar.</summary>
-    public static void Release(Entity player)
-    {
-        if (player.HasComponent<PlayerFriction>())
-            player.GetComponent<PlayerFriction>().On = false;
-    }
-}
-
 

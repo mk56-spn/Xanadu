@@ -7,6 +7,7 @@ using Xanadu.Model.Animation;
 using Xanadu.Model.Animator;
 using Xanadu.Model.Animator.Intents;
 using Xanadu.Ui.Ecs.Ui;
+using Xanadu.Ui.Systems.Ui;
 using Xanadu.Ui.Systems.Input;
 
 namespace Xanadu.Screens.Animator;
@@ -118,8 +119,7 @@ public sealed class AnimatorHierarchySystem(
 
         if (!dropdown.List.IsNull)
             parts.Add(dropdown.List);
-        foreach (EntityLink<DropdownOption> link in button.GetIncomingLinks<DropdownOption>())
-            parts.Add(link.Entity);
+        parts.AddRange(UiDropdownSystem.Options(button));
         return parts;
     }
 
@@ -132,7 +132,7 @@ public sealed class AnimatorHierarchySystem(
         string label = current.ToUpperInvariant();
         UiText.Set(button, label);
 
-        foreach (Entity option in Query.Store.Query<Intent, DropdownOption>().AllTags(Tags.Get<ButtonVisual>()).WithDisabled().ToEntityList())
+        foreach (Entity option in Query.Store.Query<Intent>().AllTags(Tags.Get<ButtonVisual, DropdownItem>()).WithDisabled().ToEntityList())
         {
             if (!option.TryGetIntent(out PlayClip clip))
                 continue;

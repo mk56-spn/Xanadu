@@ -4,6 +4,7 @@ using Xanadu.Core;
 using Xanadu.Logic.Animator.Commands;
 using Xanadu.Model.Animator;
 using Xanadu.Ui.Systems.Input;
+using Xanadu.Ui.Ecs.Ui;
 
 namespace Xanadu.Logic.Animator;
 
@@ -43,7 +44,7 @@ public sealed class AnimatorPreviewInputSystem(
             {
                 PointerInput over = pointer.Read();
                 Rect2 under = AnimatorGeometry.PanelArea(session.GetComponent<AnimatorUi>().Preview);
-                ref AnimatorPreviewView moved = ref session.GetComponent<AnimatorPreviewView>();
+                ref PanZoom moved = ref session.GetComponent<PanZoom>();
                 _nav.Zoom(session, ref moved, under, over);
                 _nav.Pan(ref moved, under, over);
             }
@@ -53,7 +54,7 @@ public sealed class AnimatorPreviewInputSystem(
         Entity panel = session.GetComponent<AnimatorUi>().Preview;
         PointerInput input = pointer.Read();
         Rect2 area = AnimatorGeometry.PanelArea(panel);
-        ref AnimatorPreviewView view = ref session.GetComponent<AnimatorPreviewView>();
+        ref PanZoom view = ref session.GetComponent<PanZoom>();
 
         _nav.Zoom(session, ref view, area, input);
 

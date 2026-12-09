@@ -67,12 +67,6 @@ public struct DropdownShowsPick(IReadOnlyList<string> names) : IComponent
 public struct DropdownListPanel : ITag;
 
 /// <summary>
-/// One selectable option inside a dropdown, linked to its owning button.
+/// One selectable option inside a dropdown: its <c>Owner</c> is the button, its <c>ListIndex</c> the value it picks.
 /// </summary>
-public struct DropdownOption(Entity owner, int value) : ILinkComponent
-{
-    public Entity Owner = owner;
-    public int Value = value;
-
-    public readonly Entity GetIndexedValue() => Owner;
-}
+public struct DropdownItem : ITag;

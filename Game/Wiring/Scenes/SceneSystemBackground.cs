@@ -21,9 +21,9 @@ public sealed partial class SceneSystem : QuerySystem<SceneState>
     private void SyncBackground(SceneKind next)
     {
         SceneBackgroundKind wanted = BackgroundOf(next);
-        SceneBackgroundKind shown = _background.IsNull
-            ? SceneBackgroundKind.None
-            : _background.GetComponent<SceneBackground>().Kind;
+        SceneBackgroundKind shown = !_background.IsNull && _background.Tags.Has<MenuBackground>()
+            ? SceneBackgroundKind.Menu
+            : SceneBackgroundKind.None;
         if (wanted == shown)
             return;
 

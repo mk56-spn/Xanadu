@@ -1,4 +1,5 @@
 using Friflo.Engine.ECS;
+using Xanadu.Core;
 using Xanadu.Core.Particles;
 using Xanadu.Core.Theme;
 
@@ -121,12 +122,17 @@ public static class ParticleEditorPanel
             .With(UiCommand.Of(kind, owner: editor))
             .Tooltip(tooltip);
 
-    private static Entity Field(UiNode row, ParticleEditorFieldKind kind, Entity editor, float width, string tooltip) =>
-        row.Rect(UiRole.Field, "", new Vector2(width, Row))
+    private static Entity Field(UiNode row, ParticleEditorFieldKind kind, Entity editor, float width, string tooltip)
+    {
+        Entity field = row.Rect(UiRole.Field, "", new Vector2(width, Row))
             .Input()
             .With(new TextStyle(UiType.Caption, UiRole.Text))
             .Align(TextAlign.Left)
             .With(new TextField(""))
-            .With(new ParticleEditorField(kind, editor))
-            .Tooltip(tooltip);
+            .With(new Owner(editor))
+            .Tooltip(tooltip)
+            .Entity;
+        field.AddTags(kind == ParticleEditorFieldKind.Name ? Tags.Get<ParticleNameField>() : Tags.Get<ParticleColorField>());
+        return field;
+    }
 }

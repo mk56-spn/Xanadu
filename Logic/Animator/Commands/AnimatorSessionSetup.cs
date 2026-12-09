@@ -42,7 +42,7 @@ public static class AnimatorSessionSetup
         session.AddComponent(new AnimatorKeyMenu());
         session.AddComponent(new AnimatorKeyTryout { Clip = "", Targets = [] });
         session.AddComponent(AnimatorHover.None);
-        session.AddComponent(AnimatorPreviewView.Default);
+        session.AddComponent(new PanZoom());
         session.AddComponent(new AnimatorSequence());
         session.AddComponent(new AnimatorAttackCycle());
         session.AddComponent(AnimatorMetronome.Default);

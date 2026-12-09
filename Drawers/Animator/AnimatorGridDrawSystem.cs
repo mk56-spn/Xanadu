@@ -24,7 +24,7 @@ public sealed class AnimatorGridDrawSystem(IRectCanvas canvas, Handle target)
         foreach (Entity session in Query.Entities)
         {
             Rect2 area = AnimatorGeometry.PanelArea(session.GetComponent<AnimatorUi>().Preview);
-            AnimatorPreviewView view = session.GetComponent<AnimatorPreviewView>();
+            PanZoom view = session.GetComponent<PanZoom>();
             bool visible = ViewportGrid.IsVisible(session.Store) && !AnimatorModes.Of(session).Silhouette;
             if (area == _drawn && view.Zoom == _drawnZoom && view.Pan == _drawnPan &&
                 visible == _drawnVisible)

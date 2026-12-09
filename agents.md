@@ -73,26 +73,41 @@ by anyone: no shader, screen, file format, API, test or tool. So, whatever the j
     is null, so check `IsNull`; `entity.Store` gets the store. Components live in
     archetypes, not in the handle.
 
-### Components are data, not ideas
+### Components are combinatorial: no component for the sake of a name
+
+**Banned: a component type whose reason to exist is a name.** `Saw { Vector2
+Position }`, `SceneBackground { Kind }`, `TimingIndicator { Entity Text }`,
+`EditorSidebar { Rect2 Bounds }` are all the mistake: each is an atom that
+already exists (`Position`, a tag, a link, the panel's own `Rectangle`)
+wearing a new name. Everything is built by **combining** shared atoms with tags,
+links and the entity tree: a saw is `Position` + `Size` + the `Saw` tag; a
+background's kind is one tag per kind; the text a HUD updates carries a tag the
+HUD queries.
 
 A component is a **shape of data named for what the data is** (`Open`,
-`Position`, `Outline`, `FilePath`), never for the feature that owns it
-(`AnimatorInfoPanel { bool Open }` is the mistake). What the data is *about*
+`Position`, `Size`, `Name`, `Owner`, `FilePath`), never for the feature that owns
+it (`AnimatorInfoPanel { bool Open }` is the mistake). What the data is *about*
 comes from the entity it sits on: its tags, its links, its place in the tree.
-Two features storing the same thing share one component. Plan, vocabulary and
-inventory: `Docs/data-centric-ecs.md`.
+Two features storing the same thing share one component.
+
+**The budget is 240 component types per process, enforced at start-up**
+(`EcsBudget`, checked by every host app). Friflo's archetype key holds 256; past
+that a type index wraps onto another type and entities silently get the wrong
+component. Tags have their own 256, so a variant costs a tag, not a component.
 
 - A component with only a bool, or no fields, is a tag.
 - Before adding a component, look for the atom that already holds that data
-  (`Docs/data-centric-ecs.md` §10). Same shape is a prompt to check; same
-  meaning means reuse.
+  (Core's `Name`, `Position`, `Size`, `Owner`, `Subject`, `ListIndex`,
+  `FilePath`; UI's `Rectangle`, `Text`, `FillColor`, `UiMaterial`, `PanZoom`). Same
+  shape is a prompt to check; same meaning means reuse. A new type needs a
+  shape no atom has, and a slot under the budget.
 - "Which one" is a link or a tag, never an index into a C# list or a string id.
 - Intents are typed Friflo signals (`entity.EmitSignal(new Pick(...))`, handled
   with `AddSignalHandler<T>` by the subject's owner), not envelopes (a kind enum
   plus loosely typed slots), not C# interfaces held in a component.
 - An enum on a component is a value (keep it), a variant (one tag each), a verb
   (one signal payload each) or a selector (store `Tags` or a component type
-  reference instead); see `Docs/data-centric-ecs.md` §11.
+  reference instead).
 - No handle bags: children come from the entity tree, a tag, or an incoming link.
 - Friflo's own event mechanics (signals, `OnComponentChanged`, `OnTagsChanged`,
   `EventRecorder`) are the ECS. "Don't skirt around the ECS" bans our own

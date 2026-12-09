@@ -2,26 +2,16 @@ using Friflo.Engine.ECS;
 
 namespace Xanadu.Labs.Experiments.EcsRender;
 
-// What an entity is drawn from. No canvas item, no handle, no tree: an entity with
-// these is on the stage, and one without them is not. Logic systems write them;
-// render systems only read them (and keep LabelGlyphs).
+// What an entity is drawn from, from the shared atoms (agents.md: components are combinatorial): Core's Position
+// (stage pixels), the UI's UiRotation (radians, clockwise), Drawable (draw order: Order's layer then z), FillColor,
+// Text and TextSize for a line of monospaced text whose top-left is the place. No canvas item, no handle, no tree:
+// an entity with these is on the stage, and one without them is not. Logic systems write them; render systems only
+// read them (and keep LabelGlyphs). The lab's own are below: a shape, a label's laid-out glyphs and the drift.
 
-/// <summary>Where the entity is on the stage (pixels) and how far it is turned (radians, clockwise).</summary>
-internal struct Placed : IComponent
+/// <summary>Draw orders, layer first then z inside it; equal ones keep the order they were found in.</summary>
+internal static class Order
 {
-    public Vector2 Position;
-    public float Turn;
-}
-
-/// <summary>Its draw order: the layer first, then z inside it; equal ones keep the order they were found in.</summary>
-internal struct Depth : IComponent
-{
-    public short Layer, Z;
-}
-
-internal struct Tint : IComponent
-{
-    public Color Value;
+    public static int Of(short layer, short z = 0) => layer * 65536 + z;
 }
 
 internal enum ShapeKind : byte { Box, Disc, Ring }
@@ -32,13 +22,6 @@ internal struct Shape : IComponent
     public ShapeKind Kind;
     public Vector2 Size;
     public float Edge;
-}
-
-/// <summary>A line of monospaced text whose top-left is the entity's place.</summary>
-internal struct Label : IComponent
-{
-    public string Text;
-    public int Size;
 }
 
 /// <summary>
@@ -63,8 +46,5 @@ internal struct Drift : IComponent
     public float Radius, Speed, Phase;
 }
 
-/// <summary>Counts frames; its entity's label says how many.</summary>
-internal struct FrameCounter : IComponent
-{
-    public long Frames;
-}
+/// <summary>The label that says how many frames have run.</summary>
+internal struct FrameCount : ITag;

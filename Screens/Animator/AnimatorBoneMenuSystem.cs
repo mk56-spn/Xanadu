@@ -108,7 +108,7 @@ public sealed class AnimatorBoneMenuSystem(IPointerInputSource pointer)
             PreviewWorld(session),
             AnimatorGeometry.PreviewPlacement(
                 area,
-                session.GetComponent<AnimatorPreviewView>()),
+                session.GetComponent<PanZoom>()),
             pointer);
 
     private static Transform2D[] PreviewWorld(Entity session)
@@ -182,7 +182,7 @@ public sealed class AnimatorBoneMenuSystem(IPointerInputSource pointer)
         Rect2 area = AnimatorGeometry.PanelArea(ui.Preview);
         Transform2D placement = AnimatorGeometry.PreviewPlacement(
             area,
-            session.GetComponent<AnimatorPreviewView>());
+            session.GetComponent<PanZoom>());
         Vector2 joint = placement * PreviewWorld(session)[menu.Renaming].Origin;
         return AnimatorGeometry.BoneLabel(joint);
     }

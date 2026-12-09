@@ -2,6 +2,7 @@ using Friflo.Engine.ECS;
 using Xanadu.Logic.Animator.Commands;
 using Xanadu.Model.Animation;
 using Xanadu.Model.Animator;
+using Xanadu.Ui.Ecs.Ui;
 
 namespace Xanadu.Logic.Animator;
 
@@ -14,7 +15,7 @@ public static class AnimatorPreviewDrag
     public static void Drag(Entity session, Vector2 pointer, Rect2 area, bool shift)
     {
         AnimatorDrag drag = session.GetComponent<AnimatorDrag>();
-        AnimatorPreviewView view = session.GetComponent<AnimatorPreviewView>();
+        PanZoom view = session.GetComponent<PanZoom>();
         Transform2D placement = AnimatorGeometry.PreviewPlacement(area, view);
 
         if (AnimatorChainHandles.IsChainDrag(drag.Kind))

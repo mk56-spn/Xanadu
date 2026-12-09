@@ -14,9 +14,13 @@ public sealed class EditorToolSectionSystem : QuerySystem<EditorToolSection>
 {
     private readonly EntityStore _entities;
 
+    /// <summary>The tool settings panel (one), hidden while no section shows.</summary>
+    private readonly ArchetypeQuery _panels;
+
     public EditorToolSectionSystem(EntityStore entities)
     {
         _entities = entities;
+        _panels = entities.Query().AllTags(Tags.Get<EditorToolPanel>()).WithDisabled();
 
         // A hidden section still has to be found to be shown again.
         Filter.WithDisabled();
@@ -24,7 +28,7 @@ public sealed class EditorToolSectionSystem : QuerySystem<EditorToolSection>
 
     protected override void OnUpdate()
     {
-        Entity editor = EditorSceneQuery.First<EditorPlacement, EditorLeftMenu>(_entities);
+        Entity editor = EditorSceneQuery.First<EditorPlacement>(_entities);
 
         if (editor.IsNull)
             return;
@@ -33,7 +37,8 @@ public sealed class EditorToolSectionSystem : QuerySystem<EditorToolSection>
         CommandBuffer buffer = CommandBuffer;
         bool any = Query.EachEntity(new ShowSections(Query.Store, CommandBuffer, mode)).Any;
 
-        UiLayout.SetHidden(editor.GetComponent<EditorLeftMenu>().Panel, buffer, !any);
+        foreach (Entity panel in _panels.ToEntityList())
+            UiLayout.SetHidden(panel, buffer, !any);
     }
 
     private struct ShowSections(EntityStore Store, CommandBuffer Buffer, EditorPlacementMode Mode) : IEachEntity<EditorToolSection>

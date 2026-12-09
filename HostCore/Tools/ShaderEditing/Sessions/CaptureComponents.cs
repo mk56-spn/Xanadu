@@ -27,10 +27,34 @@ internal struct CompareShown : ITag;
 /// <summary>With <see cref="CompareShown"/>: the saved stack on the right of the divider, the edited one on the left.</summary>
 internal struct CompareSwapped : ITag;
 
-/// <summary>The stack's files as last saved, which a compare runs beside the edits; its owner sets them.</summary>
-internal struct SavedStack(List<StackFile> files) : IComponent
+/// <summary>Which copy of a stack's files: as its folder holds them, or as edited while they differ.</summary>
+internal enum FilesState
 {
+    Saved,
+    Edited,
+}
+
+/// <summary>
+/// A stack's files in one <see cref="FilesState"/>; an entity holds one of each at most. On a session, the saved ones
+/// are what a compare runs beside the edits (its owner sets them); on a shelved stack, its folder's and its edits'.
+/// </summary>
+internal struct StackFiles(FilesState state, List<StackFile> files) : IRelation<FilesState>
+{
+    public FilesState State = state;
     public List<StackFile> Files = files;
+
+    public readonly FilesState GetRelationKey() => State;
+
+    /// <summary>The <paramref name="state"/> files <paramref name="entity"/> holds, or null.</summary>
+    public static List<StackFile>? Of(Entity entity, FilesState state) =>
+        entity.TryGetRelation(state, out StackFiles files) ? files.Files : null;
+
+    /// <summary>Drops the <paramref name="state"/> files, if it holds them.</summary>
+    public static void Drop(Entity entity, FilesState state)
+    {
+        if (Of(entity, state) is not null)
+            entity.RemoveRelation<StackFiles, FilesState>(state);
+    }
 }
 
 /// <summary>The second preview a compare runs, while <see cref="CompareShown"/>.</summary>

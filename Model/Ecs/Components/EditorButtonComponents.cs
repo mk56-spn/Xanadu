@@ -130,36 +130,3 @@ public static class EditorButton
         return found;
     }
 }
-
-public enum EditorReadoutKind
-{
-    /// <summary>The first, second and third bar's cost for new barriers.</summary>
-    ContactFirst,
-    ContactSecond,
-    ContactThird,
-    /// <summary>Whether new directional notes are rhombuses.</summary>
-    Diagonal,
-}
-
-/// <summary>A text that shows one of the placement brush's values.</summary>
-public struct EditorReadout(EditorReadoutKind kind) : IComponent
-{
-    public EditorReadoutKind Kind = kind;
-
-    /// <summary>Sets every readout of a kind to a value, marking the ones that changed.</summary>
-    public static void Show(EntityStore store, EditorReadoutKind kind, string value, CommandBuffer buffer)
-    {
-        foreach (Entity entity in store.Query<EditorReadout, Text>().WithDisabled().ToEntityList())
-        {
-            if (entity.GetComponent<EditorReadout>().Kind != kind)
-                continue;
-
-            ref Text text = ref entity.GetComponent<Text>();
-            if (text.Value == value)
-                continue;
-
-            text.Value = value;
-            buffer.AddTag<Dirty>(entity.Id);
-        }
-    }
-}

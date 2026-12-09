@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Friflo.Engine.ECS;
 using MoonWorks.Graphics;
+using Xanadu.Core;
 using Xanadu.Core.Rendering;
 using Xanadu.Rendering.Gpu;
 using Xanadu.Slang;
@@ -9,21 +10,13 @@ using CommandBuffer = MoonWorks.Graphics.CommandBuffer;
 
 namespace Xanadu.Rendering.Kept;
 
-/// <summary>A declared shader global's buffer (<see cref="ShaderGlobals"/>), on an entity named by <see cref="GlobalName"/>.</summary>
+/// <summary>A declared shader global's buffer (<see cref="ShaderGlobals"/>), on an entity whose <see cref="Name"/> is the global's.</summary>
 internal struct GlobalBuffer(GpuArray<byte> gpu) : IComponent
 {
     public GpuArray<byte> Gpu = gpu;
 
     /// <summary>The global's version last sent; -1 before the first.</summary>
     public int Version = -1;
-}
-
-/// <summary>The name of the shader global an entity holds.</summary>
-internal struct GlobalName(string name) : IIndexedComponent<string>
-{
-    public string Name = name;
-
-    public readonly string GetIndexedValue() => Name;
 }
 
 /// <summary>
@@ -83,10 +76,10 @@ internal sealed class GlobalBindings : IDisposable
 
     private Buffer Sent(CommandBuffer commands, ShaderGlobal global)
     {
-        Entities found = _store.ComponentIndex<GlobalName, string>()[global.Name];
+        Entities found = _store.ComponentIndex<Name, string>()[global.Name];
         Entity entity = found.Count > 0
             ? found[0]
-            : _store.CreateEntity(new GlobalName(global.Name), new GlobalBuffer(new GpuArray<byte>(_device, global.Name,
+            : _store.CreateEntity(new Name(global.Name), new GlobalBuffer(new GpuArray<byte>(_device, global.Name,
                 BufferUsageFlags.GraphicsStorageRead | BufferUsageFlags.ComputeStorageRead, floor: 16)));
         ref GlobalBuffer held = ref entity.GetComponent<GlobalBuffer>();
         if (held.Version != global.Version)

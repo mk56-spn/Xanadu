@@ -1,17 +1,24 @@
+using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
+using Xanadu.Ui.Ecs.Ui;
 
 namespace Xanadu.Labs.Experiments.EcsRender.Systems;
 
-internal sealed class FrameCounterSystem : QuerySystem<FrameCounter, Label>
+/// <summary>Counts frames, and says how many on the <see cref="FrameCount"/> label.</summary>
+internal sealed class FrameCounterSystem : QuerySystem<Text>
 {
+    private long _frames;
+
+    public FrameCounterSystem() => Filter.AllTags(Tags.Get<FrameCount>());
+
     protected override void OnUpdate()
     {
-        foreach (var (counters, labels, entities) in Query.Chunks)
+        string said = $"frame {++_frames:N0}";
+        foreach (var (texts, entities) in Query.Chunks)
         {
-            Span<FrameCounter> counter = counters.Span;
-            Span<Label> label = labels.Span;
+            Span<Text> text = texts.Span;
             for (int i = 0; i < entities.Length; i++)
-                label[i].Text = $"frame {++counter[i].Frames:N0}";
+                text[i].Value = said;
         }
     }
 }

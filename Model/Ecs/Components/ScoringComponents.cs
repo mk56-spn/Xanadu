@@ -69,11 +69,8 @@ public struct ErrorBar(
     public float MaxOffsetMs = maxOffsetMs;
 }
 
-/// <summary>The EARLY / LATE label shown under the judgement on the hit note.</summary>
-public struct TimingIndicator(Entity text) : IComponent
-{
-    public Entity Text = text;
-}
+/// <summary>The EARLY / LATE label shown under the judgement on the hit note; it is <c>Owner</c>-linked to its playfield.</summary>
+public struct TimingText : ITag;
 
 /// <summary>
 /// The big combo counter: the number and the word under it, and how far

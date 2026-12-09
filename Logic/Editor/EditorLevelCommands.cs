@@ -37,7 +37,13 @@ public sealed class EditorLevelCommands(EditorCommandContext context)
             playhead.SeekRequestMs = 0;
         });
         context.On<Seek>(editor, (on, intent) => on.GetComponent<Playhead>().SeekRequestMs = Math.Max(0, intent.TimeMs));
-        context.On<SetMetronome>(editor, (on, intent) => on.GetComponent<EditorMetronome>().Enabled = intent.On);
+        context.On<SetMetronome>(editor, (on, intent, buffer) =>
+        {
+            if (intent.On)
+                buffer.AddTag<MetronomeOn>(on.Id);
+            else
+                buffer.RemoveTag<MetronomeOn>(on.Id);
+        });
         context.On<UseSong>(editor, (on, intent) =>
         {
             if (SongStore.Shared.Open(intent.Id) is { } song)
@@ -82,7 +88,7 @@ public sealed class EditorLevelCommands(EditorCommandContext context)
         document.Notes ??= [];
         document.Notes.RemoveAll(note => note is null);
 
-        editor.GetComponent<EditorMetronome>().Enabled = false;
+        editor.RemoveTag<MetronomeOn>();
         context.History.Clear();
         LevelDocumentMapper.Apply(context.Entities, editor, document, SongStore.Shared.Open(document.SongId));
 

@@ -210,7 +210,7 @@ public sealed class VisualTestSidebar : IDisposable
 
         _runAll = Button(panel, ContentWidth, "RUN ALL", Palette.Text, Palette.Primary)
             .Height(UiMetrics.Control.Sm)
-            .With(new VisualTestCommand(VisualTestActionKind.RunAll, -1));
+            .With(UiCommand.Of(VisualTestActionKind.RunAll, -1));
 
         _summary = panel.Text("Ready.", UiType.Caption, Palette.TextDim).Width(ContentWidth);
     }
@@ -225,9 +225,9 @@ public sealed class VisualTestSidebar : IDisposable
         {
             UiNode row = content.Row().Gap(RowGap);
             _arrows[i] = Button(row, ArrowWidth, "▶", Palette.SuccessBright, Palette.Surface)
-                .With(new VisualTestCommand(VisualTestActionKind.Run, i));
+                .With(UiCommand.Of(VisualTestActionKind.Run, i));
             _rows[i] = Button(row, NameWidth, _tests[i].Name, Palette.TextMuted, Palette.Surface)
-                .With(new VisualTestCommand(VisualTestActionKind.Select, i))
+                .With(UiCommand.Of(VisualTestActionKind.Select, i))
                 .Tooltip(_tests[i].Name);
         }
     }
@@ -353,29 +353,12 @@ public sealed class VisualTestSidebar : IDisposable
     }
 
     /// <summary>Turns a press on a sidebar button into one queued action.</summary>
-    private sealed class SidebarCommands : QuerySystem<VisualTestCommand>
+    private sealed class SidebarCommands : QuerySystem<UiCommand>
     {
         private readonly Queue<VisualTestAction> _pending = new();
         private readonly HashSet<int> _held = new();
 
-        protected override void OnUpdate()
-        {
-            Query.ForEachEntity((ref VisualTestCommand command, Entity entity) =>
-            {
-                bool pressed = entity.Tags.Has<Pressed>();
-                bool wasPressed = _held.Contains(entity.Id);
-
-                if (pressed)
-                    _held.Add(entity.Id);
-                else
-                    _held.Remove(entity.Id);
-
-                if (!pressed || wasPressed)
-                    return;
-
-                _pending.Enqueue(new VisualTestAction(command.Kind, command.Index));
-            });
-        }
+        protected override void OnUpdate() => Query.EachEntity(new Collect(Query.Store, _held, _pending));
 
         public bool TryTake(out VisualTestAction action)
         {
@@ -388,12 +371,20 @@ public sealed class VisualTestSidebar : IDisposable
             action = _pending.Dequeue();
             return true;
         }
-    }
-}
 
-/// <summary>What a sidebar button does when it is pressed.</summary>
-public struct VisualTestCommand(VisualTestActionKind kind, int index) : IComponent
-{
-    public VisualTestActionKind Kind = kind;
-    public int Index = index;
+        /// <summary>A sidebar button's press, once as it starts: its action (the command) and the test it is for (its argument).</summary>
+        private readonly record struct Collect(EntityStore Store, HashSet<int> Held, Queue<VisualTestAction> Pending) : IEachEntity<UiCommand>
+        {
+            public void Execute(ref UiCommand command, int id)
+            {
+                if (!command.Is(out VisualTestActionKind kind))
+                    return;
+
+                if (!Store.GetEntityById(id).Tags.Has<Pressed>())
+                    Held.Remove(id);
+                else if (Held.Add(id))
+                    Pending.Enqueue(new VisualTestAction(kind, command.Arg));
+            }
+        }
+    }
 }

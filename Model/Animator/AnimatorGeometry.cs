@@ -86,12 +86,22 @@ public static class AnimatorGeometry
     public static Vector2 PreviewOrigin(Rect2 area) => area.Position + area.Size / 2;
 
     /// <summary>Screen point of the skeleton origin under a zoomed and panned view.</summary>
-    public static Vector2 PreviewOrigin(Rect2 area, in AnimatorPreviewView view) =>
-        view.ToScreen(Vector2.Zero, area);
+    public static Vector2 PreviewOrigin(Rect2 area, in PanZoom view) => PreviewOrigin(area) + view.Pan;
 
-    /// <summary>Maps skeleton space to screen space for the current preview view.</summary>
-    public static Transform2D PreviewPlacement(Rect2 area, in AnimatorPreviewView view) =>
-        view.Placement(area);
+    /// <summary>
+    /// Maps skeleton space to screen space for the preview's view: the skeleton origin at the panel's middle plus the
+    /// pan, one unit a pixel at zoom 1 (what headless tests assume).
+    /// </summary>
+    public static Transform2D PreviewPlacement(Rect2 area, in PanZoom view) =>
+        new(0f, new Vector2(view.Zoom, view.Zoom), 0f, PreviewOrigin(area, view));
+
+    /// <summary>Frames a skeleton-space rectangle in the panel, centred.</summary>
+    public static void FitPreview(ref PanZoom view, Rect2 bounds, Rect2 area)
+    {
+        Vector2 size = new(Math.Max(1f, bounds.Size.X), Math.Max(1f, bounds.Size.Y));
+        view.Zoom = Math.Clamp(Math.Min(area.Size.X / size.X, area.Size.Y / size.Y), PanZoom.Least, PanZoom.Most);
+        view.Pan = -bounds.GetCenter() * view.Zoom;
+    }
 
     /// <summary>Index of the transform whose origin is nearest the pointer within the radius.</summary>
     public static int PickNearest(

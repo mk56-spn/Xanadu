@@ -5,23 +5,33 @@ using Xanadu.Model.Ecs.Components;
 
 namespace Xanadu.Logic.Editor;
 
-/// <summary>Plays a click on BPM/offset beat boundaries.</summary>
-public sealed class EditorMetronomeSystem(ITrackAudio audio) : QuerySystem<Playhead, EditorMetronome>
+/// <summary>Plays a click on BPM/offset beat boundaries, for an editor whose metronome is on (<see cref="MetronomeOn"/>).</summary>
+public sealed class EditorMetronomeSystem : QuerySystem<Playhead>
 {
     private const string ClickPath = "Assets/Audio/metronome.wav";
 
-    private readonly ITrackAudio _audio = audio;
+    private readonly ITrackAudio _audio;
     private long _lastBeat = long.MinValue;
     private bool _loaded;
 
-    protected override void OnUpdate() => Query.Each(new Click(this));
-
-    private readonly record struct Click(EditorMetronomeSystem System) : IEach<Playhead, EditorMetronome>
+    public EditorMetronomeSystem(ITrackAudio audio)
     {
-        public void Execute(ref Playhead playhead, ref EditorMetronome metronome)
+        _audio = audio;
+        Filter.AllTags(Tags.Get<MetronomeOn>());
+    }
+
+    protected override void OnUpdate()
+    {
+        if (Query.Count == 0)
+            _lastBeat = long.MinValue;
+        Query.Each(new Click(this));
+    }
+
+    private readonly record struct Click(EditorMetronomeSystem System) : IEach<Playhead>
+    {
+        public void Execute(ref Playhead playhead)
         {
-            if (!metronome.Enabled ||
-                !playhead.Playing ||
+            if (!playhead.Playing ||
                 playhead.DurationMs <= 0)
             {
                 System._lastBeat = long.MinValue;

@@ -27,18 +27,11 @@ internal struct ScreenResource : ITag { }
 /// <summary>Marked on a plan resource whose live GPU data the IDE watches in the DATA dock.</summary>
 internal struct Watched : ITag { }
 
-/// <summary>A pass writing a resource; the resource's incoming links are its writers.</summary>
-internal struct Writes(Entity target) : ILinkRelation
+/// <summary>A pass using a resource, and how (read, write or both); the resource's incoming links are its users.</summary>
+internal struct Access(Entity target, GraphAccess how) : ILinkRelation
 {
     public Entity Target = target;
-
-    public readonly Entity GetRelationKey() => Target;
-}
-
-/// <summary>A pass reading a resource; the resource's incoming links are its readers.</summary>
-internal struct Reads(Entity target) : ILinkRelation
-{
-    public Entity Target = target;
+    public GraphAccess How = how;
 
     public readonly Entity GetRelationKey() => Target;
 }
@@ -127,18 +120,17 @@ internal sealed class StackPlan(EntityStore entities) : IDisposable
 
         foreach (Entity pass in passes)
         {
-            foreach (Entity target in Targets(pass.GetRelations<Writes>()))
-                pass.RemoveRelation<Writes>(target);
-            foreach (Entity target in Targets(pass.GetRelations<Reads>()))
-                pass.RemoveRelation<Reads>(target);
+            foreach (Entity target in Targets(pass.GetRelations<Access>()))
+                pass.RemoveRelation<Access>(target);
         }
         foreach (GraphEdge edge in graph.Edges)
         {
             Entity pass = passes[edge.Pass], resource = resources[edge.Resource];
-            if (edge.Access.HasFlag(GraphAccess.Write))
-                pass.AddRelation(new Writes(resource));
-            if (edge.Access.HasFlag(GraphAccess.Read))
-                pass.AddRelation(new Reads(resource));
+            GraphAccess had = 0;
+            foreach (Access use in pass.GetRelations<Access>())
+                if (use.Target == resource)
+                    had = use.How;
+            pass.AddRelation(new Access(resource, had | edge.Access));
         }
         Version = ++_versions;
     }
@@ -177,6 +169,26 @@ internal sealed class StackPlan(EntityStore entities) : IDisposable
         foreach (T link in links)
             targets.Add(link.GetRelationKey());
         return targets;
+    }
+
+    /// <summary>The resources a pass uses <paramref name="how"/> (one of read or write).</summary>
+    public static List<Entity> Used(Entity pass, GraphAccess how)
+    {
+        var targets = new List<Entity>();
+        foreach (Access use in pass.GetRelations<Access>())
+            if ((use.How & how) != 0)
+                targets.Add(use.Target);
+        return targets;
+    }
+
+    /// <summary>The passes that use a resource <paramref name="how"/> (one of read or write).</summary>
+    public static List<Entity> Users(Entity resource, GraphAccess how)
+    {
+        var users = new List<Entity>();
+        foreach (EntityLink<Access> link in resource.GetIncomingLinks<Access>())
+            if ((link.Entity.GetRelation<Access, Entity>(resource).How & how) != 0)
+                users.Add(link.Entity);
+        return users;
     }
 
     private Entity Keep(string name, Tags kind, HashSet<Entity> kept)

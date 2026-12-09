@@ -2,6 +2,7 @@ using Friflo.Engine.ECS;
 using Xanadu.Logic.Animator.Commands;
 using Xanadu.Model.Animation;
 using Xanadu.Model.Animator;
+using Xanadu.Ui.Ecs.Ui;
 
 namespace Xanadu.Logic.Animator;
 
@@ -25,7 +26,7 @@ public static class AnimatorPreviewGrab
         RigPackage package = document.Package;
         RigPose pose = AnimatorGeometry.PreviewPose(document, modes);
         Transform2D[] world = RigRig.WorldBones(package, pose);
-        AnimatorPreviewView view = session.GetComponent<AnimatorPreviewView>();
+        PanZoom view = session.GetComponent<PanZoom>();
         Transform2D placement = AnimatorGeometry.PreviewPlacement(area, view);
         string suffix = modes.Rest ? " (REST)" : "";
 

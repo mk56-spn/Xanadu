@@ -19,17 +19,6 @@ internal struct ShaderPlaces(IReadOnlyList<ShaderPlace> places) : IComponent
     public IReadOnlyList<ShaderPlace> Value = places;
 }
 
-/// <summary>A stack's files as edited, while they differ from its folder's. Moves keep them; saving or reverting drops them.</summary>
-internal struct UnsavedFiles(List<StackFile> files) : IComponent
-{
-    public List<StackFile> Value = files;
-}
-
-/// <summary>A stack's files as its folder holds them, as last read or saved.</summary>
-internal struct SavedFiles(List<StackFile> files) : IComponent
-{
-    public List<StackFile> Value = files;
-}
 
 /// <summary>A card in the grid; its <see cref="Xanadu.Core.Subject"/> is its stack.</summary>
 internal struct StackCard : ITag;

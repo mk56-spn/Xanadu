@@ -26,7 +26,7 @@ public sealed class EditorButtonSystem : QuerySystem<UiCommand>
 
     protected override void OnUpdate()
     {
-        Entity editor = EditorSceneQuery.First<Playhead, EditorMetronome>(_entities);
+        Entity editor = EditorSceneQuery.First<Playhead, EditorPlacement>(_entities);
 
         if (editor.IsNull)
             return;
@@ -45,7 +45,7 @@ public sealed class EditorButtonSystem : QuerySystem<UiCommand>
     private void UpdateLabels(Entity editor, CommandBuffer buffer)
     {
         Playhead playhead = editor.GetComponent<Playhead>();
-        EditorMetronome metronome = editor.GetComponent<EditorMetronome>();
+        bool metronome = editor.Tags.Has<MetronomeOn>();
 
         foreach (Entity entity in _entities.Query<UiCommand, Text>().ToEntityList())
         {
@@ -53,7 +53,7 @@ public sealed class EditorButtonSystem : QuerySystem<UiCommand>
             string label = kind switch
             {
                 EditorButtonKind.Play => playhead.Playing ? "II" : "▶",
-                EditorButtonKind.Metronome => metronome.Enabled ? "Click On" : "Click Off",
+                EditorButtonKind.Metronome => metronome ? "Click On" : "Click Off",
                 _ => entity.GetComponent<Text>().Value,
             };
 
@@ -118,7 +118,7 @@ public sealed class EditorButtonSystem : QuerySystem<UiCommand>
                 break;
 
             case EditorButtonKind.Metronome:
-                editor.EmitSignal(new SetMetronome(!editor.GetComponent<EditorMetronome>().Enabled));
+                editor.EmitSignal(new SetMetronome(!editor.Tags.Has<MetronomeOn>()));
                 break;
 
             case EditorButtonKind.ZoomIn:

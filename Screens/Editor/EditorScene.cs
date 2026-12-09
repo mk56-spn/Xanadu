@@ -33,7 +33,6 @@ public static class EditorScene
                 offsetMs: 0,
                 playing: false),
             new NoteSelection(default),
-            new EditorMetronome(false),
             new TimelineView(32f),
             new PlayfieldMode(PlayfieldKind.Editor),
             view);

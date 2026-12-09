@@ -154,19 +154,20 @@ public sealed class ParticleEditorSystem : QuerySystem<ParticleEditor>
 
     private void SyncFields(Entity panel, ref ParticleEditor editor, XpfParticle? particle)
     {
-        foreach (Entity field in Query.Store.Query<ParticleEditorField>().ToEntityList())
+        foreach (Entity field in Query.Store.Query<Owner, TextField>()
+                     .AnyTags(Tags.Get<ParticleNameField, ParticleColorField>()).ToEntityList())
         {
-            ref ParticleEditorField binding = ref field.GetComponent<ParticleEditorField>();
-            if (binding.Editor.Id != panel.Id || !field.HasComponent<TextField>())
+            if (field.GetComponent<Owner>().Target.Id != panel.Id)
                 continue;
 
-            bool focused = field.Tags.Has<TextFieldFocused>();
-            if (!focused && binding.WasFocused && particle is not null)
-                Commit(ref editor, particle, binding.Kind, field.GetComponent<TextField>().Value);
-            binding.WasFocused = focused;
+            ParticleEditorFieldKind kind = field.Tags.Has<ParticleNameField>() ? ParticleEditorFieldKind.Name : ParticleEditorFieldKind.Color;
+            bool focused = field.Tags.Has<TextFieldFocused>(), was = field.Tags.Has<WasFocused>();
+            if (!focused && was && particle is not null)
+                Commit(ref editor, particle, kind, field.GetComponent<TextField>().Value);
+            field.SetTag<WasFocused>(focused);
 
             if (!focused)
-                SetField(field, particle is null ? "" : Format(particle, binding.Kind));
+                SetField(field, particle is null ? "" : Format(particle, kind));
         }
     }
 

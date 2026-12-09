@@ -52,7 +52,9 @@ public sealed class UiDropdownSystemTests
         Entity option = _store.CreateEntity(
             new Position(Vector2.Zero),
             new Rectangle(new Rect2(-40, -12, 80, 24)));
-        option.AddComponent(new DropdownOption(button, value));
+        option.AddComponent(new Owner(button));
+        option.AddComponent(new ListIndex(value));
+        option.AddTag<DropdownItem>();
         return option;
     }
 

@@ -76,7 +76,6 @@ public sealed class EditorNoteInputSystem : QuerySystem<Note>
 
     private bool IsOverEditorUi(Entity editor, Vector2 screenPosition) =>
         EditorLayout.RulerRect(editor.GetComponent<PlayfieldView>()).HasPoint(screenPosition) ||
-        (editor.TryGetComponent(out EditorSidebar sidebar) && sidebar.Bounds.HasPoint(screenPosition)) ||
         _scene.IsOverNoteBar(screenPosition) ||
         _scene.IsOverPanel(screenPosition);
 

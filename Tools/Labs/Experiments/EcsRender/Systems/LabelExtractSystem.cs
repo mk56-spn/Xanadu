@@ -1,18 +1,20 @@
 using Friflo.Engine.ECS.Systems;
+using Xanadu.Ui.Ecs.Ui;
+using Position = Xanadu.Core.Position;
 
 namespace Xanadu.Labs.Experiments.EcsRender.Systems;
 
 /// <summary>One instance per glyph of every label on the stage, from the glyphs <see cref="LabelLayoutSystem"/> keeps.</summary>
-internal sealed class LabelExtractSystem(DrawList list) : QuerySystem<Placed, Depth, Tint, LabelGlyphs>
+internal sealed class LabelExtractSystem(DrawList list) : QuerySystem<Position, Drawable, FillColor, LabelGlyphs>
 {
     protected override void OnUpdate()
     {
         Vector2 stage = list.Stage;
         foreach (var (placed, depths, tints, glyphs, entities) in Query.Chunks)
         {
-            Span<Placed> place = placed.Span;
-            Span<Depth> depth = depths.Span;
-            Span<Tint> tint = tints.Span;
+            Span<Position> place = placed.Span;
+            Span<Drawable> depth = depths.Span;
+            Span<FillColor> tint = tints.Span;
             Span<LabelGlyphs> made = glyphs.Span;
             for (int i = 0; i < entities.Length; i++)
             {
@@ -21,7 +23,7 @@ internal sealed class LabelExtractSystem(DrawList list) : QuerySystem<Placed, De
                     continue;
 
                 // Whole pixels, so glyph images land on the pixels they were drawn for.
-                float x = MathF.Round(place[i].Position.X), y = MathF.Round(place[i].Position.Y);
+                float x = MathF.Round(place[i].Value.X), y = MathF.Round(place[i].Value.Y);
                 if (x + run.Width < 0 || y + run.Height < 0 || x > stage.X || y > stage.Y)
                 {
                     list.Culled++;
@@ -33,7 +35,7 @@ internal sealed class LabelExtractSystem(DrawList list) : QuerySystem<Placed, De
                 list.Reserve(quads.Length);
                 foreach (ref readonly GlyphQuad q in quads.AsSpan())
                 {
-                    list.Add(depth[i], q.Page, new DrawInstance
+                    list.Add(depth[i].ZIndex, q.Page, new DrawInstance
                     {
                         Box = new Vector4(x + q.X + q.Width / 2, y + q.Y + q.Height / 2, q.Width, q.Height),
                         Uv = q.Uv,

@@ -148,13 +148,11 @@ public enum XifEditorFieldKind
     Name,
 }
 
-/// <summary>A text field of one XIF editor; typed values are applied when it loses focus.</summary>
-public struct XifEditorField(XifEditorFieldKind kind, Entity editor) : IComponent
-{
-    public XifEditorFieldKind Kind = kind;
-    public Entity Editor = editor;
-    public bool WasFocused;
-}
+/// <summary>
+/// A XIF editor's name field: <c>Owner</c>-linked to its editor, typed values applied when it loses focus
+/// (<see cref="WasFocused"/>).
+/// </summary>
+public struct XifNameField : ITag;
 
 /// <summary>What a drag in the shape box is moving.</summary>
 public enum XifEditorDrag

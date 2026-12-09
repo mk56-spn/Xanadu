@@ -102,7 +102,8 @@ public sealed class UiTooltipSystemTests
     public void APictureGoesOverTheTextAtItsLooksProportions()
     {
         Entity look = UiBuilder.Begin(_store, new FakeVisualRidFactory()).Layer(10).ImageEntity(Vector2.Zero, new Vector2(320, 180), new Handle(7));
-        _target.AddComponent(new UiTooltipPicture(look));
+        _target.AddComponent(new Subject(look));
+        _target.AddTag<TooltipPicture>();
         Frame(0.5f);
 
         Entity picture = _system.Tooltip.ChildEntities.First(child => child.HasComponent<UiImage>());
@@ -113,7 +114,7 @@ public sealed class UiTooltipSystemTests
         Assert.That(picture.GetComponent<Position>().Value.Y, Is.LessThan(UiTooltipPanel.Label(_system.Tooltip).GetComponent<Position>().Value.Y));
         Assert.That(_system.Tooltip.GetComponent<Rectangle>().Bounds.Size.Y, Is.GreaterThan(size.Y + 26f));
 
-        _target.RemoveComponent<UiTooltipPicture>();
+        _target.RemoveTag<TooltipPicture>();
         Frame(0.1f);
         Assert.That(UiLayout.IsHidden(picture), Is.True);
     }

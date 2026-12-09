@@ -337,19 +337,18 @@ public sealed class XifEditorSystem : QuerySystem<XifEditor>
 
     private void SyncFields(Entity panel, ref XifEditor editor, Xif item)
     {
-        foreach (Entity field in Query.Store.Query<XifEditorField>().ToEntityList())
+        foreach (Entity field in Query.Store.Query<Owner, TextField>().AllTags(Tags.Get<XifNameField>()).ToEntityList())
         {
-            ref XifEditorField binding = ref field.GetComponent<XifEditorField>();
-            if (binding.Editor.Id != panel.Id || !field.HasComponent<TextField>())
+            if (field.GetComponent<Owner>().Target.Id != panel.Id)
                 continue;
 
-            bool focused = field.Tags.Has<TextFieldFocused>();
-            if (!focused && binding.WasFocused)
-                Commit(ref editor, item, binding.Kind, field.GetComponent<TextField>().Value);
-            binding.WasFocused = focused;
+            bool focused = field.Tags.Has<TextFieldFocused>(), was = field.Tags.Has<WasFocused>();
+            if (!focused && was)
+                Commit(ref editor, item, XifEditorFieldKind.Name, field.GetComponent<TextField>().Value);
+            field.SetTag<WasFocused>(focused);
 
             if (!focused)
-                SetField(field, Format(XifEditorAsk.Shown(editor).Item ?? item, binding.Kind));
+                SetField(field, Format(XifEditorAsk.Shown(editor).Item ?? item, XifEditorFieldKind.Name));
         }
     }
 

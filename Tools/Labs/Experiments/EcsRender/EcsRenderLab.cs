@@ -9,6 +9,7 @@ using Xanadu.Labs.Experiments.EcsRender.Systems;
 using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Systems.Canvas;
 using Color = Xanadu.Core.Maths.Color;
+using Position = Xanadu.Core.Position;
 using Mw = MoonWorks.Graphics;
 
 namespace Xanadu.Labs.Experiments.EcsRender;
@@ -36,7 +37,7 @@ internal sealed class EcsRenderLab : ILabExperiment
     public string[] Notes =>
     [
         "No canvas items: every shape and line of text is an entity",
-        "with Placed, Depth, Tint and a Shape or a Label. Systems read",
+        "with Position, Drawable, FillColor and a Shape or Text. Systems read",
         "them into one draw list, sort it by layer and z, and it draws",
         "as one instanced quad per shape and per glyph, in one call.",
     ];
@@ -67,7 +68,7 @@ internal sealed class EcsRenderLab : ILabExperiment
     {
         private const Mw.TextureFormat Format = Mw.TextureFormat.R8G8B8A8Unorm;
         private const short ShapeLayer = 0, PanelLayer = 1, TextLayer = 2, FrontLayer = 3, CounterLayer = 4;
-        private const int TextSize = 11;
+        private const int LineSize = 11;
         private const float RowHeight = 14, ColumnWidth = 470, Margin = 24;
 
         private readonly EcsRenderLab _lab;
@@ -145,9 +146,10 @@ internal sealed class EcsRenderLab : ILabExperiment
                 ShapeKind kind = front ? ShapeKind.Ring : (ShapeKind)random.Next(2);
                 float size = front ? 30 + random.NextSingle() * 30 : 6 + random.NextSingle() * 22;
                 _store.CreateEntity(
-                    new Placed { Position = home },
-                    new Depth { Layer = front ? FrontLayer : ShapeLayer, Z = (short)random.Next(-100, 101) },
-                    new Tint { Value = Color.FromHsv(random.NextSingle(), front ? 0.35f : 0.7f, 1, front ? 0.9f : 0.65f) },
+                    new Position(home),
+                    new UiRotation(0),
+                    new Drawable(Order.Of(front ? FrontLayer : ShapeLayer, (short)random.Next(-100, 101))),
+                    new FillColor(Color.FromHsv(random.NextSingle(), front ? 0.35f : 0.7f, 1, front ? 0.9f : 0.65f)),
                     new Shape { Kind = kind, Size = new Vector2(size, kind == ShapeKind.Box ? size * 0.6f : size), Edge = front ? 2.5f : 3 },
                     new Drift
                     {
@@ -164,9 +166,10 @@ internal sealed class EcsRenderLab : ILabExperiment
                 float left = Margin + column * (ColumnWidth + Margin);
                 var size = new Vector2(ColumnWidth, perColumn * RowHeight + 16);
                 _store.CreateEntity(
-                    new Placed { Position = new Vector2(left + size.X / 2, Margin + size.Y / 2) },
-                    new Depth { Layer = PanelLayer },
-                    new Tint { Value = new Color(0.03f, 0.045f, 0.09f, 0.86f) },
+                    new Position(new Vector2(left + size.X / 2, Margin + size.Y / 2)),
+                    new UiRotation(0),
+                    new Drawable(Order.Of(PanelLayer)),
+                    new FillColor(new Color(0.03f, 0.045f, 0.09f, 0.86f)),
                     new Shape { Kind = ShapeKind.Box, Size = size, Edge = 8 });
             }
 
@@ -178,20 +181,22 @@ internal sealed class EcsRenderLab : ILabExperiment
                 bool comment = line.TrimStart().StartsWith("//", StringComparison.Ordinal);
                 float left = Margin + row / perColumn * (ColumnWidth + Margin) + 10;
                 _store.CreateEntity(
-                    new Placed { Position = new Vector2(left, Margin + 8 + row % perColumn * RowHeight) },
-                    new Depth { Layer = TextLayer },
-                    new Tint { Value = comment ? new Color("#6f8f78") : new Color("#d8def0") },
-                    new Label { Text = line, Size = TextSize },
+                    new Position(new Vector2(left, Margin + 8 + row % perColumn * RowHeight)),
+                    new Drawable(Order.Of(TextLayer)),
+                    new FillColor(comment ? new Color("#6f8f78") : new Color("#d8def0")),
+                    new Text(line),
+                    new TextSize(LineSize),
                     new LabelGlyphs());
             }
 
             _store.CreateEntity(
-                new Placed { Position = new Vector2(Margin, _height - Margin - 22) },
-                new Depth { Layer = CounterLayer },
-                new Tint { Value = Palette.Accent },
-                new Label { Text = "", Size = 18 },
+                new Position(new Vector2(Margin, _height - Margin - 22)),
+                new Drawable(Order.Of(CounterLayer)),
+                new FillColor(Palette.Accent),
+                new Text(""),
+                new TextSize(18),
                 new LabelGlyphs(),
-                new FrameCounter());
+                Tags.Get<FrameCount>());
         }
 
         public void Update(in ToolFrame frame)

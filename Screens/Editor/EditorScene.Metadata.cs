@@ -57,21 +57,21 @@ public static class EditorSceneMetadata
         Entity nameField = AddMetadataField(
             panelNode,
             level.Name,
-            EditorFieldKind.LevelName,
+            Tags.Get<LevelNameField>(),
             false);
 
         AddMetadataLabel(panelNode, LocalizedText.Get(EditorStrings.Artist));
         Entity artistField = AddMetadataField(
             panelNode,
             level.Artist,
-            EditorFieldKind.Artist,
+            Tags.Get<ArtistField>(),
             false);
 
         AddMetadataLabel(panelNode, LocalizedText.Get(EditorStrings.Difficulty));
         Entity difficultyField = AddMetadataField(
             panelNode,
             level.Difficulty,
-            EditorFieldKind.Difficulty,
+            Tags.Get<DifficultyField>(),
             false);
 
         // No BPM or offset here: songs are timed globally, on the song timing screen.
@@ -193,14 +193,18 @@ public static class EditorSceneMetadata
     private static Entity AddMetadataField(
         UiNode parent,
         string value,
-        EditorFieldKind kind,
-        bool numeric) =>
-        parent.Rect(Palette.SurfaceInset, value, new Vector2(340, 28))
+        Tags edits,
+        bool numeric)
+    {
+        Entity field = parent.Rect(Palette.SurfaceInset, value, new Vector2(340, 28))
             .Input()
             .With(new TextStyle(14, SceneUi.TextColor))
             .Align(TextAlign.Left)
             .With(new TextField(value, numeric))
-            .With(new EditorField(kind));
+            .Entity;
+        field.AddTags(edits);
+        return field;
+    }
 
     /// <summary>
     /// One of the map's colours: a live swatch, its stored hex value, and the

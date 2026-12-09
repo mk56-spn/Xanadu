@@ -1,3 +1,4 @@
+using Xanadu.Ui.Ecs.Ui;
 using System.Collections.Generic;
 using Friflo.Engine.ECS;
 using Xanadu.Model.Animation;
@@ -46,8 +47,8 @@ public static class AnimatorPreviewCommands
         // into); with nothing, the whole rig.
         Rect2? selected = SelectionBounds(document.Package, session.GetComponent<AnimatorSelection>(), bones, attachments);
         Rect2 bounds = (selected ?? Bounds(document.Package, bones, attachments)).Grow(FitMargin);
-        ref AnimatorPreviewView view = ref session.GetComponent<AnimatorPreviewView>();
-        view.Fit(bounds, area);
+        ref PanZoom view = ref session.GetComponent<PanZoom>();
+        AnimatorGeometry.FitPreview(ref view, bounds, area);
         AnimatorSession.SetStatus(session, selected is null ? $"FIT VIEW  x{view.Zoom:0.0}" : $"FIT SELECTION  x{view.Zoom:0.0}");
         return true;
     }
@@ -55,8 +56,7 @@ public static class AnimatorPreviewCommands
     /// <summary>Back to the default framing: one skeleton unit per pixel, centred.</summary>
     public static void Reset(Entity session)
     {
-        ref AnimatorPreviewView view = ref session.GetComponent<AnimatorPreviewView>();
-        view = AnimatorPreviewView.Default;
+        session.GetComponent<PanZoom>().Reset();
         AnimatorSession.SetStatus(session, "VIEW 1:1");
     }
 

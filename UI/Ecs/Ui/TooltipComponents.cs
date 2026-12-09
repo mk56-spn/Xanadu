@@ -14,12 +14,7 @@ public struct UiTooltip(string text) : IComponent
 }
 
 /// <summary>
-/// A picture over the tooltip's text: what <see cref="Look"/> shows, its texture (<see cref="UiImage"/>) or the material
-/// it draws (<see cref="UiMaterial"/>), at its own proportions. Nothing is shown for a look that has neither.
+/// A picture over the tooltip's text: what the control's <c>Subject</c> shows, its texture (<see cref="UiImage"/>) or the
+/// material it draws (<see cref="UiMaterial"/>), at its own proportions. Nothing is shown for a subject that has neither.
 /// </summary>
-public struct UiTooltipPicture(Entity look) : ILinkComponent
-{
-    public Entity Look = look;
-
-    public readonly Entity GetIndexedValue() => Look;
-}
+public struct TooltipPicture : ITag;

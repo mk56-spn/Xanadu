@@ -47,11 +47,8 @@ public enum SceneBackgroundKind
     Menu,
 }
 
-/// <summary>Marks the layer holding a background that outlives the scene root.</summary>
-public struct SceneBackground(SceneBackgroundKind kind) : IComponent
-{
-    public SceneBackgroundKind Kind = kind;
-}
+/// <summary>On the layer holding a background that outlives the scene root: it is the <see cref="SceneBackgroundKind.Menu"/> one.</summary>
+public struct MenuBackground : ITag;
 
 /// <summary>A menu button that goes to a scene when pressed, as a <see cref="UiCommand"/>.</summary>
 public static class SceneAction

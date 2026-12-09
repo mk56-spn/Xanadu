@@ -125,14 +125,14 @@ internal static class PlayHudBuilder
             new Color(0, 0, 0, 0))
             .Glow(new Color(0, 0, 0, 0), 14f, 1.4f);
 
-        Entity timingText = ui.HudText(new Vector2(screen.X / 2, screen.Y / 2 - 90),
+        ui.HudText(new Vector2(screen.X / 2, screen.Y / 2 - 90),
             new Vector2(520, 22),
             "",
             UiType.Small,
             theme.Accent,
             new Color(0, 0, 0, 0))
+            .With(new Xanadu.Core.Owner(playfield)).Tag<TimingText>()
             .Hidden();
-        playfield.AddComponent(new TimingIndicator(timingText));
 
         BuildErrorBar(ui, playfield, screen, hud);
 

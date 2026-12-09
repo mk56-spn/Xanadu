@@ -5,15 +5,8 @@ using Buffer = MoonWorks.Graphics.Buffer;
 namespace Xanadu.Rendering.Kept;
 
 // The renderer's material store (MaterialStore): one entity per material drawn, holding the GPU
-// state its stack's graph keeps between frames. Each part is there only once the graph has needed it.
-
-/// <summary>The material an entity stands for; looked up by it.</summary>
-internal struct MaterialOf(CanvasMaterial material) : IIndexedComponent<CanvasMaterial>
-{
-    public CanvasMaterial Material = material;
-
-    public readonly CanvasMaterial GetIndexedValue() => Material;
-}
+// state its stack's graph keeps between frames. Its UiMaterial is the material it stands for,
+// looked up by it. Each part is there only once the graph has needed it.
 
 /// <summary>
 /// A graph's buffers, the material's own, made for one compile of its effect. Its images are each item's (ItemImages).

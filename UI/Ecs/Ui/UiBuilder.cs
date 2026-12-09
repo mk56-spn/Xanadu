@@ -279,7 +279,7 @@ public sealed partial class UiBuilder(EntityStore entities, IVisualItemFactory v
                 UiTheme.FontSize,
                 UiRole.Text));
             option.AddTag<ButtonVisual>();
-            option.AddComponent(new DropdownOption(button, i));
+            option.Add(new Owner(button), new ListIndex(i), Tags.Get<DropdownItem>());
             optionEntities.Add(option);
         }
 

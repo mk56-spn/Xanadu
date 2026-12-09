@@ -61,9 +61,9 @@ internal sealed class DrawList(Vector2 stage)
         Array.Resize(ref Keys, size);
     }
 
-    public void Add(Depth depth, short page, in DrawInstance instance)
+    public void Add(int order, short page, in DrawInstance instance)
     {
-        ulong key = (ulong)(ushort)(depth.Layer + 32768) << 48 | (ulong)(ushort)(depth.Z + 32768) << 32 | (uint)Count;
+        ulong key = (ulong)unchecked((uint)(order - int.MinValue)) << 32 | (uint)Count;
         if (Count > 0 && key < Keys[Count - 1])
             InOrder = false;
         Keys[Count] = key;

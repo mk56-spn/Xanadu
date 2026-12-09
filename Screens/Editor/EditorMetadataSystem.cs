@@ -14,6 +14,10 @@ public sealed class EditorMetadataSystem(EntityStore entities) : QuerySystem<Lev
 {
     private readonly EntityStore _entities = entities;
 
+    /// <summary>The metadata text fields, hidden ones too: each edits the property its tag names.</summary>
+    private readonly ArchetypeQuery<TextField> _fields = entities.Query<TextField>()
+        .AnyTags(Tags.Get<LevelNameField, ArtistField, DifficultyField>()).WithDisabled();
+
     /// <summary>LEVEL INFO (<see cref="ToggleLevelInfo"/>): shows the panel at its home, or hides it.</summary>
     public static void Toggle(Entity panel)
     {
@@ -33,47 +37,33 @@ public sealed class EditorMetadataSystem(EntityStore entities) : QuerySystem<Lev
         if (editor.IsNull || panel.IsNull)
             return;
 
-        LevelInfo level = editor.GetComponent<LevelInfo>();
-
-        foreach (Entity entity in _entities
-                     .Query<EditorField, TextField>()
-                     .WithDisabled()
-                     .Entities)
-        {
-            EditorField binding = entity.GetComponent<EditorField>();
-            ref TextField field = ref entity.GetComponent<TextField>();
-            bool focused = entity.Tags.Has<TextFieldFocused>();
-
-            if (!focused)
-            {
-                string expected = binding.Kind switch
-                {
-                    EditorFieldKind.LevelName => level.Name,
-                    EditorFieldKind.Artist => level.Artist,
-                    EditorFieldKind.Difficulty => level.Difficulty,
-                    _ => "",
-                };
-                if (field.Value != expected)
-                    field.Value = expected;
-                continue;
-            }
-
-            switch (binding.Kind)
-            {
-                case EditorFieldKind.LevelName:
-                    if (field.Value != level.Name)
-                        editor.EmitSignal(new SetLevelName(field.Value));
-                    break;
-                case EditorFieldKind.Artist:
-                    if (field.Value != level.Artist)
-                        editor.EmitSignal(new SetLevelArtist(field.Value));
-                    break;
-                case EditorFieldKind.Difficulty:
-                    if (field.Value != level.Difficulty)
-                        editor.EmitSignal(new SetLevelDifficulty(field.Value));
-                    break;
-            }
-        }
+        _fields.EachEntity(new SyncField(_entities, editor, editor.GetComponent<LevelInfo>()));
     }
 
+    /// <summary>
+    /// An unfocused field shows the level's value; a focused one sends what is typed to the editor when it differs.
+    /// </summary>
+    private readonly struct SyncField(EntityStore store, Entity editor, LevelInfo level) : IEachEntity<TextField>
+    {
+        public void Execute(ref TextField field, int id)
+        {
+            Tags tags = store.GetEntityById(id).Tags;
+            string current = tags.Has<LevelNameField>() ? level.Name : tags.Has<ArtistField>() ? level.Artist : level.Difficulty;
+            if (!tags.Has<TextFieldFocused>())
+            {
+                if (field.Value != current)
+                    field.Value = current;
+                return;
+            }
+
+            if (field.Value == current)
+                return;
+            if (tags.Has<LevelNameField>())
+                editor.EmitSignal(new SetLevelName(field.Value));
+            else if (tags.Has<ArtistField>())
+                editor.EmitSignal(new SetLevelArtist(field.Value));
+            else
+                editor.EmitSignal(new SetLevelDifficulty(field.Value));
+        }
+    }
 }

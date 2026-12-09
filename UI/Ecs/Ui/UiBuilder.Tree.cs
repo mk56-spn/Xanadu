@@ -55,9 +55,9 @@ public sealed partial class UiBuilder
                 node = TreeNodeEntity(tree, row, state);
             UiLayout.MoveChild(tree, node, index++);
             if (above.IsNull)
-                node.RemoveComponent<UiTreeParent>();
+                node.RemoveComponent<Owner>();
             else
-                node.AddComponent(new UiTreeParent(above));
+                node.AddComponent(new Owner(above));
 
             SyncRow(node, row, state, moved);
             path.Add(node);

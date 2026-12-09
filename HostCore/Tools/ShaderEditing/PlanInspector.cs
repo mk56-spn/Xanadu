@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Friflo.Engine.ECS;
 using Xanadu.Core;
 using Xanadu.Core.Theme;
+using Xanadu.Slang;
 using Xanadu.Ui.Ecs.Ui;
 
 namespace Xanadu.Host.Tools.ShaderEditing;
@@ -68,8 +69,8 @@ internal sealed class PlanInspector
         if (plan.ResourceOf(picked) is { } resource)
         {
             _column.Text(PlanRows.Words(resource), UiType.Small).WrapText();
-            Things(_column, "WRITTEN BY", picked.GetIncomingLinks<Writes>().Entities);
-            Things(_column, "READ BY", picked.GetIncomingLinks<Reads>().Entities);
+            Things(_column, "WRITTEN BY", StackPlan.Users(picked, GraphAccess.Write));
+            Things(_column, "READ BY", StackPlan.Users(picked, GraphAccess.Read));
         }
         else if (plan.PassOf(picked) is { } pass)
         {
@@ -81,8 +82,8 @@ internal sealed class PlanInspector
             _perfLine = _column.Text("not timed yet", UiType.Small).WrapText();
             _perfStats = _column.Text("…", UiType.Small).DimText().WrapText();
             ShowPassPerf(pass.Name, perf);
-            Things(_column, "WRITES", StackPlan.Targets(picked.GetRelations<Writes>()));
-            Things(_column, "READS", StackPlan.Targets(picked.GetRelations<Reads>()));
+            Things(_column, "WRITES", StackPlan.Used(picked, GraphAccess.Write));
+            Things(_column, "READS", StackPlan.Used(picked, GraphAccess.Read));
         }
     }
 

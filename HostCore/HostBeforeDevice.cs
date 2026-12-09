@@ -3,11 +3,13 @@ using Xanadu.Rendering;
 
 namespace Xanadu.Host;
 
-/// <summary>What has to be in place before SDL makes the graphics device: our Vulkan layers and the late-tick log.</summary>
+/// <summary>What has to be in place before SDL makes the graphics device: the component budget checked, our Vulkan layers and the late-tick log.</summary>
 internal static class HostBeforeDevice
 {
     public static void Install()
     {
+        // Before anything is made: a process over the component budget gives entities the wrong components.
+        Xanadu.Core.EcsBudget.Check();
         GpuTimes.Install();
         DeviceLayer.Install();
         DriverCachesOff();

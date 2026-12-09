@@ -232,11 +232,13 @@ internal sealed class WorkspaceExplorer : IDisposable
             if (_places.TryGetValue(id, out bool stack) && stack && looks.TryGetValue(id, out Entity look))
             {
                 label.AddComponent(new UiTooltip(id));
-                label.AddComponent(new UiTooltipPicture(look));
+                label.AddComponent(new Subject(look));
+                label.AddTag<TooltipPicture>();
             }
-            else if (label.HasComponent<UiTooltipPicture>())
+            else if (label.Tags.Has<TooltipPicture>())
             {
-                label.RemoveComponent<UiTooltipPicture>();
+                label.RemoveTag<TooltipPicture>();
+                label.RemoveComponent<Subject>();
                 label.RemoveComponent<UiTooltip>();
             }
         }

@@ -130,8 +130,6 @@ public static class EditorSceneSidebar
         panel.Collapsible("SELECTION", inner, out _);
         panel.Collapsible("GROUPS", inner, out UiNode groups);
         EditorGroupPanel.Build(groups, inner);
-
-        editor.AddComponent(new EditorSidebar(shell.RightPanel));
     }
 
     /// <summary>The current tool's settings, docked to the viewport's top-left corner; hidden while no tool has any.</summary>
@@ -146,9 +144,8 @@ public static class EditorSceneSidebar
             .Pad(PanelPadding)
             .Input()
             .Main(StackMainAlignment.Start)
-            .Anchor(Vector2.Zero);
-
-        editor.AddComponent(new EditorLeftMenu(panel.Entity));
+            .Anchor(Vector2.Zero)
+            .Tag<EditorToolPanel>();
     }
 
     /// <summary>How far the note elements box sits in from the viewport's top-right corner.</summary>

@@ -12,7 +12,7 @@ namespace Xanadu.Tools.Shaders;
 
 /// <summary>
 /// The session's files against its folder's: each time the editor's version moves, its stack gains or loses its
-/// <see cref="UnsavedFiles"/>, and the bar, SAVE, REVERT and the grid's cards show it. <see cref="SaveStack"/>
+/// its edited <see cref="StackFiles"/>, and the bar, SAVE, REVERT and the grid's cards show it. <see cref="SaveStack"/>
 /// writes the files (a refusal said on the bar) and draws the stack's thumbnail again; <see cref="RevertStack"/>
 /// drops the edits and closes the editor, so a fresh one opens on the folder's files.
 /// </summary>
@@ -43,8 +43,7 @@ internal sealed class ChangesSystem : BaseSystem
 
         if (revert)
         {
-            if (stack.HasComponent<UnsavedFiles>())
-                stack.RemoveComponent<UnsavedFiles>();
+            StackFiles.Drop(stack, FilesState.Edited);
             Session.Close(session);
             _grid.Mark();
             return;
@@ -53,9 +52,9 @@ internal sealed class ChangesSystem : BaseSystem
             Save(session, stack);
         Compare(session, stack);
         // What a compare runs beside the edits: the files as last saved, a new list each time they are.
-        List<StackFile> saved = stack.GetComponent<SavedFiles>().Value;
-        if (!session.TryGetComponent(out SavedStack had) || !ReferenceEquals(had.Files, saved))
-            session.AddComponent(new SavedStack(saved));
+        List<StackFile> saved = StackFiles.Of(stack, FilesState.Saved)!;
+        if (!ReferenceEquals(StackFiles.Of(session, FilesState.Saved), saved))
+            session.AddRelation(new StackFiles(FilesState.Saved, saved));
     }
 
     private void Save(Entity session, Entity stack)
@@ -68,7 +67,7 @@ internal sealed class ChangesSystem : BaseSystem
             return;
         }
 
-        stack.AddComponent(new SavedFiles(files));
+        stack.AddRelation(new StackFiles(FilesState.Saved, files));
         session.GetComponent<ComparedVersion>().Value = -1;
         // The thumbnail draws the file, so it compiles again from what was just written.
         _renderer.Pipelines.Reload(path);
@@ -84,11 +83,11 @@ internal sealed class ChangesSystem : BaseSystem
 
         compared.Value = code.Version;
         List<StackFile> files = code.Files;
-        bool changed = !files.SequenceEqual(stack.GetComponent<SavedFiles>().Value);
+        bool changed = !files.SequenceEqual(StackFiles.Of(stack, FilesState.Saved)!);
         if (changed)
-            stack.AddComponent(new UnsavedFiles(files));
-        else if (stack.HasComponent<UnsavedFiles>())
-            stack.RemoveComponent<UnsavedFiles>();
+            stack.AddRelation(new StackFiles(FilesState.Edited, files));
+        else
+            StackFiles.Drop(stack, FilesState.Edited);
 
         _ui.ShowSaved(changed);
         UiLayout.SetDisabled(_ui.Save, !changed);

@@ -109,8 +109,9 @@ public sealed class PlayErrorBarTests : EcsSystemTest
     {
         Entity playfield = Store.CreateEntity(
             new ScoreState(default, default, default, default, 1),
-            new Playhead(0, 120, 0, false),
-            new TimingIndicator(text));
+            new Playhead(0, 120, 0, false));
+        text.AddComponent(new Owner(playfield));
+        text.AddTag<TimingText>();
         ref ScoreState score = ref playfield.GetComponent<ScoreState>();
         score.HasJudgement = true;
         return ref score;

@@ -71,7 +71,7 @@ public sealed partial class ScrollSystem(
     /// </summary>
     private static bool IsOverOpenList(EntityStore store) =>
         UiInputHit.Target(store) is { IsNull: false } over &&
-        (over.Tags.Has<DropdownListPanel>() || over.HasComponent<DropdownOption>());
+        (over.Tags.Has<DropdownListPanel>() || over.Tags.Has<DropdownItem>());
 
     private static void Scroll(in TextEditor editor, int notches) =>
         editor.Layout.Scroll = editor.Layout.Folds(editor.Buffer).Step(editor.Layout.Scroll, -notches * EditorLinesPerNotch, editor.Buffer.Lines.Count);

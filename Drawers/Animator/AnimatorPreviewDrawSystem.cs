@@ -78,7 +78,7 @@ public sealed class AnimatorPreviewDrawSystem(
 
         canvas.Clear(target);
         Rect2 area = AnimatorGeometry.PanelArea(session.GetComponent<AnimatorUi>().Preview);
-        AnimatorPreviewView view = session.GetComponent<AnimatorPreviewView>();
+        Xanadu.Ui.Ecs.Ui.PanZoom view = session.GetComponent<Xanadu.Ui.Ecs.Ui.PanZoom>();
         Transform2D placement = AnimatorGeometry.PreviewPlacement(area, view);
         canvas.DrawLine(
             target,

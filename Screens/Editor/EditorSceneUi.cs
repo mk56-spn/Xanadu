@@ -29,30 +29,6 @@ internal static class EditorSceneUi
         parent.Text(text, fontSize, SceneUi.DimTextColor, TextAlign.Center)
             .Size(width, fontSize + 10);
 
-    /// <summary>
-    /// The floating "note elements" box at the viewport's top-right corner: the
-    /// keys new notes get, and under them the direction wheel for the kinds that
-    /// have a direction. The box shrinks around whatever is showing, and
-    /// <see cref="EditorNoteTypeBarSystem"/> hides it for items with no key.
-    /// </summary>
-
-    internal static Entity BuildDropdown(
-        UiNode parent,
-        float width,
-        EditorDropdownKind kind,
-        string[] labels,
-        int selected,
-        float height = 34f)
-    {
-        UiNode button = parent.Button("", 13, SceneUi.EditorButtonColor).Size(width, height);
-        parent.DropdownList(
-            button.Entity,
-            labels,
-            selected,
-            optionColor: _ => SceneUi.MutedButtonColor);
-        return button.With(new EditorDropdownControl(kind)).Entity;
-    }
-
     internal static Entity HudText(
         UiNode parent,
         Vector2 center,
