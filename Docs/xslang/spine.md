@@ -676,6 +676,31 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
 with shots compared and the tests green.
 1. The top layers (debug overlays F1–F10, dialogs) on the Spine. This builds the UI bridge: `SpineResidentTree`
    complete, the canvas inboxes, `CanvasItem` on rows, text through `engine.text`, and a per-layer choice of tree.
+   **How stage 1 is built (worked out 2026-12-09, not started):**
+   - **The UI is one resident tree.** `UiResidentSync` writes one tree for the whole store, with layers as z: a
+     layer's `ZIndex` plus a local 0–6 from `UiCanvasMount.LocalZIndex`. So the stage line is a z value from
+     `UiLayers`.
+   - **A tee tree.** A small `IResidentTree` forwards every write to the old `HostResidentTree` and to a
+     `SpineResidentTree`. Reads (hits, laid boxes, `TryPointed`) come from the old tree only, so the UI behaves exactly
+     as before. Both lay out the same tree, so the old layout checks the `ui2d` port.
+   - **The old side skips drawing.** In `HostResidentTree.Plan()` (`Rendering/ResidentTree.cs`), slots with z ≥ the
+     stage line make no piece. `Rank()` still ranks every slot, and layout and `hitLarge` run over every row.
+   - **`SpineResidentTree`, made complete.**
+     - Every mirrored column goes up: containers, flex, anchors, scroll, dropdowns, poses, `drawnBoxes`, hidden,
+       clips and `takesInput`.
+     - A row is dirty on any column set.
+     - The rank is the old one: z, then walk order.
+     - The paint and the mount's transform, tint and clip come from `ResidentTrees.Drawn`.
+   - **Recordings.** `GpuPrimitive` (`Rendering/Primitive.cs`) is byte for byte the Spine's `Drawn`. The rows drawn
+     on the Spine send their item's primitives into `canvasPoolIn`, all of them each frame to begin with.
+     - The texture slot becomes a bindless index. This needs `ISpineWorld` to bind an existing `Texture`, and the
+       `TextAtlas` page array to bind as `canvasGlyphAtlasIdx`.
+     - Each row carries a `CanvasItem`, filled as `ResidentRows.WriteItems` fills `GpuItem`: the item's own
+       transform, tint, clip and pool range, plus the paint, drawn box, and the out and depth bases. The CPU works
+       out those bases, since it may size lists.
+   - **`canvas_resolve`** (`Systems/engine/canvas.xs`) walks the entities with `CanvasItem` instead of
+     `canvasEntries`/`canvasPieces`. The old version of it is `Assets/Shaders/Engine/canvas/resolve.xs`.
+   - **The engine plan** (`SpineHost.LoadEngine`) adds `engine.text` if the canvas needs it.
 2. Menus and screens: materials as entities, layers as function chains (§9.3 item 1), offscreen views, the post list.
 3. Game and stage layers: particles, notes, rig, and the pipeline budget (§9.3 item 8).
 4. Delete the old path and close the `Xanadu.Spine.Device` doorway (§11).
