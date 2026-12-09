@@ -136,10 +136,14 @@ internal static class SpineAbi
                 $"uint m = _spineWorld()->materials[e.id]; if (m != 0xFFFFFFFFu) {{ Entity me = {{ m, 1u }}; if (_spineHasBit(me, {c.Kind}u)) return _spineComp_{c.Name}()[m]; }} " +
                 $"uint t = _spineWorld()->themes[e.id]; if (t != 0xFFFFFFFFu) {{ Entity te = {{ t, 1u }}; if (_spineHasBit(te, {c.Kind}u)) return _spineComp_{c.Name}()[t]; }} " +
                 $"return ({c.Name})0; }}");
+            AppendAccessors(sb, c);
         }
 
         foreach (SpineTagBit t in slots.Tags)
+        {
             sb.AppendLine($"static const uint _spineTagBit_{t.Name} = {t.Kind}u;");
+            AppendHas(sb, t.Name, t.Kind);
+        }
 
         foreach (SpineInboxSlot ib in slots.Inboxes)
         {
@@ -159,10 +163,33 @@ internal static class SpineAbi
 
         foreach (SpineHelper h in ir.Helpers)
             if (!IsType(h.Text))
-                sb.AppendLine(h.Text);
+                sb.AppendLine(SpineBodyLowerer.LowerAccessors(h.Text, slots.Components, slots.Tags));
 
         AppendLayoutProbes(sb, ir, slots);
         return sb.ToString();
+    }
+
+    /// <summary>
+    /// What content reads and writes a component through (lowered from <c>get/has/at/set&lt;T&gt;(e)</c>), by id or by
+    /// entity, so no content sees how the world is stored: <c>has</c>, <c>get</c> (the value, or all zero without it),
+    /// <c>at</c> (a pointer to its row, to read or write a field in place) and <c>set</c> (writes it, adding it if missing).
+    /// </summary>
+    private static void AppendAccessors(StringBuilder sb, SpineComponentSlot c)
+    {
+        string n = c.Name;
+        AppendHas(sb, n, c.Kind);
+        sb.AppendLine($"{n}* _spineAt_{n}(uint id) {{ return _spineComp_{n}() + id; }}");
+        sb.AppendLine($"{n}* _spineAt_{n}(Entity e) {{ return _spineAt_{n}(e.id); }}");
+        sb.AppendLine($"{n} _spineGet_{n}(uint id) {{ return _spineHas_{n}(id) ? _spineComp_{n}()[id] : ({n})0; }}");
+        sb.AppendLine($"{n} _spineGet_{n}(Entity e) {{ return _spineGet_{n}(e.id); }}");
+        sb.AppendLine($"void _spineSet_{n}(uint id, {n} v) {{ _spineComp_{n}()[id] = v; Entity e = {{ id, 1u }}; _spineSetBit(e, {c.Kind}u); }}");
+        sb.AppendLine($"void _spineSet_{n}(Entity e, {n} v) {{ _spineSet_{n}(e.id, v); }}");
+    }
+
+    private static void AppendHas(StringBuilder sb, string name, int kind)
+    {
+        sb.AppendLine($"bool _spineHas_{name}(Entity e) {{ return _spineHasBit(e, {kind}u); }}");
+        sb.AppendLine($"bool _spineHas_{name}(uint id) {{ Entity e = {{ id, 1u }}; return _spineHasBit(e, {kind}u); }}");
     }
 
     /// <summary>A top-level <c>const</c> or <c>public const</c> as Slang wants it, <c>static const</c>.</summary>

@@ -43,7 +43,14 @@ internal static class SpineBodyLowerer
             if (afterDot || !tok.IsWord)
                 continue;
 
-            if (names is not null && k + 2 < tokens.Count && tokens[k + 1].Is(".") && tokens[k + 2].IsWord
+            if (Accessor(tokens, k, compNames, tagNames) is { } accessor)
+            {
+                AppendGap(sb, body, ref pos, tok.Start);
+                sb.Append(accessor).Append('(');
+                pos = tokens[k + 4].End;
+                k += 4;
+            }
+            else if (names is not null && k + 2 < tokens.Count && tokens[k + 1].Is(".") && tokens[k + 2].IsWord
                 && Named(names, tok.Text, tokens[k + 2].Text) is { } named)
             {
                 AppendGap(sb, body, ref pos, tok.Start);
@@ -160,6 +167,54 @@ internal static class SpineBodyLowerer
             sb.Append(body.AsSpan(pos));
 
         return sb.ToString();
+    }
+
+    /// <summary>
+    /// Only the component accessors in <paramref name="text"/> lowered (<c>get/has/at/set&lt;T&gt;(e)</c>), for helper
+    /// functions: they read and write components as system bodies do, but carry no statements of their own to lower.
+    /// </summary>
+    public static string LowerAccessors(string text, IReadOnlyList<SpineComponentSlot> components, IReadOnlyList<SpineTagBit> tags)
+    {
+        if (!text.Contains('<'))
+            return text;
+        List<XsToken> tokens = Lexer.Read(text, "<spine-helper>");
+        var compNames = new HashSet<string>(components.Select(c => c.Name), StringComparer.Ordinal);
+        var tagNames = new HashSet<string>(tags.Select(t => t.Name), StringComparer.Ordinal);
+        var sb = new StringBuilder(text.Length + 64);
+        int pos = 0;
+        for (int k = 0; k < tokens.Count; k++)
+        {
+            if (Accessor(tokens, k, compNames, tagNames) is not { } accessor)
+                continue;
+            AppendGap(sb, text, ref pos, tokens[k].Start);
+            sb.Append(accessor).Append('(');
+            pos = tokens[k + 4].End;
+            k += 4;
+        }
+
+        if (pos < text.Length)
+            sb.Append(text.AsSpan(pos));
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// <c>get&lt;T&gt;(</c>, <c>has&lt;T&gt;(</c>, <c>at&lt;T&gt;(</c> or <c>set&lt;T&gt;(</c> at <paramref name="k"/>, naming a
+    /// component (or, for <c>has</c>, a tag) of the plan: the ABI function it calls (SpineAbi); null for anything else.
+    /// </summary>
+    private static string? Accessor(List<XsToken> tokens, int k, HashSet<string> components, HashSet<string> tags)
+    {
+        XsToken tok = tokens[k];
+        if (!tok.IsWord || tok.Text is not ("get" or "has" or "at" or "set") || k + 4 >= tokens.Count
+            || (k > 0 && (tokens[k - 1].Is(".") || tokens[k - 1].Is("->")))
+            || !tokens[k + 1].Is("<") || !tokens[k + 2].IsWord || !tokens[k + 3].Is(">") || !tokens[k + 4].Is("("))
+            return null;
+        string kind = tokens[k + 2].Text;
+        if (components.Contains(kind))
+            return $"_spine{char.ToUpperInvariant(tok.Text[0])}{tok.Text[1..]}_{kind}";
+        if (tags.Contains(kind))
+            return tok.Text == "has" ? $"_spineHas_{kind}"
+                : throw new XsError("<spine>", tok.Line, $"{tok.Text}<{kind}>: {kind} is a tag, which holds no value; only has<{kind}>(e) takes it");
+        return null;
     }
 
     /// <summary>An expression (a count, a <c>when</c>) lowered against the plan's names.</summary>

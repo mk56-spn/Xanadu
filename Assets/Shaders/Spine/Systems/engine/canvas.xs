@@ -284,10 +284,10 @@ system canvas_resolve
             if (tree.more.z != 0u && ei >= tree.bases.y && ei < tree.bases.y + tree.bases.z) {
                 uint row = tree.bases.x + ce.slot;
                 CanvasPiece piece = canvasPieces[tree.more.x + ce.piece];
-                UiWorld world = uiUnpackWorld(_spineComp_UiLaidWorld()[row]);
-                UiNode node = _spineComp_UiNode()[row];
-                UiLaid laid = _spineComp_UiLaid()[row];
-                CanvasItem item = _spineComp_CanvasItem()[row];
+                UiWorld world = uiUnpackWorld(get<UiLaidWorld>(row));
+                UiNode node = get<UiNode>(row);
+                UiLaid laid = get<UiLaid>(row);
+                CanvasItem item = get<CanvasItem>(row);
 
                 UiAffine mount; mount.basis = tree.basis; mount.origin = tree.origin.xy;
                 UiAffine itemAff; itemAff.basis = item.basis; itemAff.origin = item.origin.xy;
@@ -444,7 +444,7 @@ system canvas_bind_draws
 
     Entity ordEnt = { canvas_resolve.drawEntities[0], 1u };
     Entity opqEnt = { canvas_resolve.drawEntities[1], 1u };
-    _spineComp_CanvasLook()[ordEnt.id].glyphAtlasIdx = canvasGlyphAtlasIdx;
+    at<CanvasLook>(ordEnt.id)->glyphAtlasIdx = canvasGlyphAtlasIdx;
 
     FrameSlice<Drawn> ordSlice;
     ordSlice.baseAddr = uint64_t(canvas_expand.placed);

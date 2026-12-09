@@ -50,10 +50,10 @@ system notes_bind
     }
 
     Entity ent = { fieldEntity[0], 1u };
-    _spineComp_NoteField()[ent.id].area = noteArea;
-    _spineComp_NoteField()[ent.id].targetCorner = noteTargetCorner;
-    _spineComp_NoteField()[ent.id].targetSize = noteTargetSize;
-    _spineComp_NoteField()[ent.id].modulate = noteModulate;
+    at<NoteField>(ent.id)->area = noteArea;
+    at<NoteField>(ent.id)->targetCorner = noteTargetCorner;
+    at<NoteField>(ent.id)->targetSize = noteTargetSize;
+    at<NoteField>(ent.id)->modulate = noteModulate;
 
     FrameSlice<NoteLook> slice;
     slice.baseAddr = uint64_t(noteLooks);

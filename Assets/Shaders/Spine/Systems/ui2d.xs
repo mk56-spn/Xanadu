@@ -362,12 +362,10 @@ float2 uiKeptEdges(UiNode n, float2 at, float4 box) {
 }
 
 void uiSettleAndPlace(UiWorld above, uint row, UiNode n, float4 box, float2 at) {
-    UiLaid laid = _spineComp_UiLaid()[row];
+    UiLaid laid = get<UiLaid>(row);
     laid.box = box;
     laid.position = at;
-    _spineComp_UiLaid()[row] = laid;
-    Entity e = { row, 1u };
-    _spineSetBit(e, _spineCompBit_UiLaid);
+    set<UiLaid>(row, laid);
 
     if ((n.flags & (UiFlagHasTransform | UiFlagClips)) == 0u) {
         UiLaidWorld lw;
@@ -375,8 +373,7 @@ void uiSettleAndPlace(UiWorld above, uint row, UiNode n, float4 box, float2 at) 
         lw.originFade = float4(above.place.apply(at), above.fade, asfloat(above.inner.state | (above.inner.state << 2)));
         lw.cut = above.inner.rect;
         lw.inner = above.inner.rect;
-        _spineComp_UiLaidWorld()[row] = lw;
-        _spineSetBit(e, _spineCompBit_UiLaidWorld);
+        set<UiLaidWorld>(row, lw);
         return;
     }
 
@@ -386,7 +383,7 @@ void uiSettleAndPlace(UiWorld above, uint row, UiNode n, float4 box, float2 at) 
         world.place.origin = above.place.apply(at);
         world.fade = above.fade;
     } else {
-        UiPose pose = _spineComp_UiPose()[row];
+        UiPose pose = get<UiPose>(row);
         UiAffine grp; grp.basis = pose.basis; grp.origin = pose.origin.xy;
         UiAffine tw = uiTweenAround(pose.offsetScale, pose.turnFade, uiBoxCentre(box));
         UiAffine localPlace = uiSlid(at).then(grp).then(uiTurned(n.turn)).then(tw);
@@ -395,8 +392,7 @@ void uiSettleAndPlace(UiWorld above, uint row, UiNode n, float4 box, float2 at) 
     }
     world.cut = above.inner;
     world.inner = (n.flags & UiFlagClips) != 0u ? world.cut.meet(world.place.bounds(box)) : world.cut;
-    _spineComp_UiLaidWorld()[row] = uiPackWorld(world);
-    _spineSetBit(e, _spineCompBit_UiLaidWorld);
+    set<UiLaidWorld>(row, uiPackWorld(world));
 }
 
 void uiPlaceChild(UiWorld above, float4 parentBox, UiScroll scroll, bool hasScroll, uint k, uint child, UiNode cn, float4 own, float2 at) {
@@ -409,11 +405,11 @@ void uiPlaceChild(UiWorld above, float4 parentBox, UiScroll scroll, bool hasScro
 }
 
 void uiPlaceOwn(UiWorld above, float4 parentBox, UiScroll scroll, bool hasScroll, uint k, uint child, UiNode cn) {
-    UiLaid cl = _spineComp_UiLaid()[child];
+    UiLaid cl = get<UiLaid>(child);
     float4 own = (cn.flags & UiFlagFits) != 0u ? uiCentred(cl.asked) : cn.box;
     float2 at;
     if ((cn.flags & UiFlagHasAnchor) != 0u)
-        at = uiAnchored(_spineComp_UiAnchor()[child], own, parentBox);
+        at = uiAnchored(get<UiAnchor>(child), own, parentBox);
     else
         at = uiKeptEdges(cn, cn.position, own);
     uiPlaceChild(above, parentBox, scroll, hasScroll, k, child, cn, own, at);
@@ -516,8 +512,8 @@ system ui2d_prep
     each entity e (in UiNode n, out UiLaid laid)
 {
     float2 asked = uiBoxSize(n.box);
-    if (_spineHasBit(e, _spineCompBit_UiFlex)) {
-        UiFlex fl = _spineComp_UiFlex()[e.id];
+    if (has<UiFlex>(e)) {
+        UiFlex fl = get<UiFlex>(e.id);
         float2 nat = float2(fl.natural.x > 0.0 ? fl.natural.x : asked.x, fl.natural.y > 0.0 ? fl.natural.y : asked.y);
         asked = uiClampFlex(fl, nat);
     }
@@ -549,7 +545,7 @@ system ui2d_order
     groupshared uint gChildren;
 
     uint t = _gid.x;
-    uint end = min(_spineLiveEnd(), SPINE_ENTITIES);
+    uint end = min(entityCount, SPINE_ENTITIES);
     if (t < 33u) { perLevel[t] = 0u; cursor[t] = 0u; }
     if (t == 0u) { gRows = 0u; gLevels = 0u; gGrids = 0u; gChildren = 0u; }
     AllMemoryBarrierWithGroupSync();
@@ -559,21 +555,21 @@ system ui2d_order
         childCount[id] = 0u;
         childFill[id] = 0u;
         Entity e = { id, 1u };
-        if (!_spineHasBit(e, _spineCompBit_UiNode)) { depthOf[id] = 0u; continue; }
+        if (!has<UiNode>(e)) { depthOf[id] = 0u; continue; }
         uint d = 0u;
-        uint p = _spineComp_UiNode()[id].parentId;
-        while (p < SPINE_ENTITIES && d < 31u) { d++; p = _spineComp_UiNode()[p].parentId; }
+        uint p = at<UiNode>(id)->parentId;
+        while (p < SPINE_ENTITIES && d < 31u) { d++; p = at<UiNode>(p)->parentId; }
         depthOf[id] = d + 1u;
         InterlockedMax(gRows, id + 1u, prev);
-        if (_spineHasBit(e, _spineCompBit_UiContainer) && (_spineComp_UiContainer()[id].flags & UiGrids) != 0u)
+        if (has<UiContainer>(e) && (at<UiContainer>(id)->flags & UiGrids) != 0u)
             InterlockedOr(gGrids, 1u, prev);
     }
     AllMemoryBarrierWithGroupSync();
 
     for (uint id = t; id < end; id += 1024u) {
         // A parent that is no node (stale or wrong id) takes no children.
-        if (depthOf[id] > 1u && depthOf[_spineComp_UiNode()[id].parentId] != 0u)
-            InterlockedAdd(childCount[_spineComp_UiNode()[id].parentId], 1u, prev);
+        if (depthOf[id] > 1u && depthOf[at<UiNode>(id)->parentId] != 0u)
+            InterlockedAdd(childCount[at<UiNode>(id)->parentId], 1u, prev);
     }
     AllMemoryBarrierWithGroupSync();
 
@@ -615,8 +611,8 @@ system ui2d_order
         uint slot;
         if (n > 0u) { InterlockedAdd(cursor[d - 1u], 1u, slot); levelParents[slot] = lp; }
         if (d == 1u) { InterlockedAdd(cursor[32u], 1u, slot); levelParents[slot] = lp; }
-        if (d > 1u && depthOf[_spineComp_UiNode()[id].parentId] != 0u) {
-            uint p = _spineComp_UiNode()[id].parentId;
+        if (d > 1u && depthOf[at<UiNode>(id)->parentId] != 0u) {
+            uint p = at<UiNode>(id)->parentId;
             uint k;
             InterlockedAdd(childFill[p], 1u, k);
             childOrder[childStart[p] + k] = id;
@@ -631,11 +627,11 @@ system ui2d_order
         uint s = childStart[id];
         for (uint i = 1u; i < n; i++) {
             uint c = childOrder[s + i];
-            uint rank = _spineComp_UiNode()[c].rank;
+            uint rank = at<UiNode>(c)->rank;
             uint j = i;
             while (j > 0u) {
                 uint o = childOrder[s + j - 1u];
-                uint orank = _spineComp_UiNode()[o].rank;
+                uint orank = at<UiNode>(o)->rank;
                 if (orank < rank || (orank == rank && o < c)) break;
                 childOrder[s + j] = o;
                 j--;
@@ -668,27 +664,27 @@ system ui2d_layout_fast
             uint row = lp.range.x;
             uint orderStart = lp.range.z;
             uint count = lp.range.w;
-            UiNode pn = _spineComp_UiNode()[row];
+            UiNode pn = get<UiNode>(row);
             if ((pn.flags & UiFlagFits) == 0u) continue;
-            UiContainer c = _spineComp_UiContainer()[row];
+            UiContainer c = get<UiContainer>(row);
             float along = 0.0, across = 0.0;
             uint shown = 0u;
             for (uint k = 0u; k < count; k++) {
                 uint child = ui2d_order.childOrder[orderStart + k];
-                UiNode cn = _spineComp_UiNode()[child];
+                UiNode cn = get<UiNode>(child);
                 if ((cn.flags & (UiFlagHidden | UiFlagIgnores)) != 0u) continue;
-                float2 sz = _spineComp_UiLaid()[child].asked;
+                float2 sz = at<UiLaid>(child)->asked;
                 if ((cn.flags & UiFlagHasDropdown) != 0u)
-                    sz = uiRoomForDropdown(_spineComp_UiDropdown()[child].size, sz, c);
+                    sz = uiRoomForDropdown(at<UiDropdown>(child)->size, sz, c);
                 along += uiAlong(c, sz);
                 across = max(across, uiAcross(c, sz));
                 shown++;
             }
             if (shown > 1u) along += c.spacing * float(shown - 1u);
-            float2 fittedSz = uiFitted(c, _spineComp_UiLaid()[row].asked, uiAxisSize(c, along, across));
-            if (_spineHasBit(Entity(row, 1u), _spineCompBit_UiFlex))
-                fittedSz = uiClampFlex(_spineComp_UiFlex()[row], fittedSz);
-            _spineComp_UiLaid()[row].asked = fittedSz;
+            float2 fittedSz = uiFitted(c, at<UiLaid>(row)->asked, uiAxisSize(c, along, across));
+            if (has<UiFlex>(row))
+                fittedSz = uiClampFlex(get<UiFlex>(row), fittedSz);
+            at<UiLaid>(row)->asked = fittedSz;
         }
         GroupMemoryBarrierWithGroupSync();
     }
@@ -698,8 +694,8 @@ system ui2d_layout_fast
     uint topHi = ui2d_order.levelStarts[levels + 1u];
     for (uint at = topLo + t; at < topHi; at += 512u) {
         uint row = ui2d_order.levelParents[at].range.x;
-        UiNode n = _spineComp_UiNode()[row];
-        UiLaid l = _spineComp_UiLaid()[row];
+        UiNode n = get<UiNode>(row);
+        UiLaid l = get<UiLaid>(row);
         float4 box = (n.flags & UiFlagFits) != 0u ? uiCentred(l.asked) : n.box;
         float2 pos = uiKeptEdges(n, n.position, box);
         uiSettleAndPlace(uiIdentityWorld(), row, n, box, pos);
@@ -715,33 +711,33 @@ system ui2d_layout_fast
             uint row = lp.range.x;
             uint orderStart = lp.range.z;
             uint count = lp.range.w;
-            UiNode pn = _spineComp_UiNode()[row];
-            float4 parentBox = _spineComp_UiLaid()[row].box;
-            UiWorld above = uiUnpackWorld(_spineComp_UiLaidWorld()[row]);
+            UiNode pn = get<UiNode>(row);
+            float4 parentBox = at<UiLaid>(row)->box;
+            UiWorld above = uiUnpackWorld(get<UiLaidWorld>(row));
             bool hasScroll = (pn.flags & UiFlagHasScroll) != 0u;
-            UiScroll scroll = hasScroll ? _spineComp_UiScroll()[row] : (UiScroll)0;
+            UiScroll scroll = hasScroll ? get<UiScroll>(row) : (UiScroll)0;
 
             if ((pn.flags & UiFlagIsContainer) == 0u) {
                 for (uint k = 0u; k < count; k++) {
                     uint child = ui2d_order.childOrder[orderStart + k];
-                    uiPlaceOwn(above, parentBox, scroll, hasScroll, k, child, _spineComp_UiNode()[child]);
+                    uiPlaceOwn(above, parentBox, scroll, hasScroll, k, child, get<UiNode>(child));
                 }
                 continue;
             }
 
-            UiContainer c = _spineComp_UiContainer()[row];
+            UiContainer c = get<UiContainer>(row);
             float2 inside = max(uiBoxSize(parentBox) - c.padding * 2.0, float2(0.0, 0.0));
             float baseTotal = 0.0, totalGrow = 0.0;
             uint shown = 0u;
             for (uint k = 0u; k < count; k++) {
                 uint child = ui2d_order.childOrder[orderStart + k];
-                UiNode cn = _spineComp_UiNode()[child];
+                UiNode cn = get<UiNode>(child);
                 if ((cn.flags & (UiFlagHidden | UiFlagIgnores)) != 0u) continue;
-                float2 sz = _spineComp_UiLaid()[child].asked;
+                float2 sz = at<UiLaid>(child)->asked;
                 if ((cn.flags & UiFlagHasDropdown) != 0u)
-                    sz = uiRoomForDropdown(_spineComp_UiDropdown()[child].size, sz, c);
+                    sz = uiRoomForDropdown(at<UiDropdown>(child)->size, sz, c);
                 baseTotal += uiAlong(c, sz);
-                if ((cn.flags & UiFlagFlexGrows) != 0u) totalGrow += _spineComp_UiFlex()[child].grow;
+                if ((cn.flags & UiFlagFlexGrows) != 0u) totalGrow += at<UiFlex>(child)->grow;
                 shown++;
             }
             if (shown > 1u) baseTotal += c.spacing * float(shown - 1u);
@@ -751,7 +747,7 @@ system ui2d_layout_fast
             uint visIdx = 0u;
             for (uint k = 0u; k < count; k++) {
                 uint child = ui2d_order.childOrder[orderStart + k];
-                UiNode cn = _spineComp_UiNode()[child];
+                UiNode cn = get<UiNode>(child);
                 if ((cn.flags & UiFlagHidden) != 0u) {
                     uiPlaceOwn(above, parentBox, scroll, hasScroll, k, child, cn);
                     continue;
@@ -760,16 +756,16 @@ system ui2d_layout_fast
                     uiPlaceOwn(above, parentBox, scroll, hasScroll, k, child, cn);
                     continue;
                 }
-                float2 sz = _spineComp_UiLaid()[child].asked;
+                float2 sz = at<UiLaid>(child)->asked;
                 float along = uiAlong(c, sz);
                 float across = uiAcross(c, sz);
                 if (totalGrow > 0.0 && (cn.flags & UiFlagFlexGrows) != 0u)
-                    along += leftover * (_spineComp_UiFlex()[child].grow / totalGrow);
+                    along += leftover * (at<UiFlex>(child)->grow / totalGrow);
                 if (c.cross == UiAlignStretch || (cn.flags & UiFlagFlexStretches) != 0u)
                     across = uiAcross(c, inside);
                 float2 finalSz = uiAxisSize(c, along, across);
                 if ((cn.flags & UiFlagHasFlex) != 0u)
-                    finalSz = uiClampFlex(_spineComp_UiFlex()[child], finalSz);
+                    finalSz = uiClampFlex(get<UiFlex>(child), finalSz);
                 float4 own = uiCentred(finalSz);
                 float stepAlong = uiAlong(c, finalSz);
                 float stepAcross = uiAcross(c, finalSz);
@@ -786,9 +782,9 @@ system ui2d_layout_fast
 
     // Write outboxes & hit-test in the same workgroup
     if (t < rows && t < UiMaxOutRows) {
-        UiNode n = _spineComp_UiNode()[t];
-        UiLaid l = _spineComp_UiLaid()[t];
-        UiWorld w = uiUnpackWorld(_spineComp_UiLaidWorld()[t]);
+        UiNode n = get<UiNode>(t);
+        UiLaid l = get<UiLaid>(t);
+        UiWorld w = uiUnpackWorld(get<UiLaidWorld>(t));
         laidBoxes[t] = l.box;
         if (n.owner < UiMostTrees) {
             UiTreeMount tm = uiTrees[n.owner];
@@ -833,9 +829,9 @@ system ui2d_fit_level
     uint row = lp.range.x;
     uint orderStart = lp.range.z;
     uint count = lp.range.w;
-    UiNode pn = _spineComp_UiNode()[row];
+    UiNode pn = get<UiNode>(row);
     if ((pn.flags & UiFlagFits) == 0u) return;
-    UiContainer c = _spineComp_UiContainer()[row];
+    UiContainer c = get<UiContainer>(row);
 
     float2 content = float2(0.0, 0.0);
     if ((c.flags & UiGrids) != 0u) {
@@ -846,9 +842,9 @@ system ui2d_fit_level
             float colW = 0.0;
             for (uint k = col; k < count; k += cols) {
                 uint child = ui2d_order.childOrder[orderStart + k];
-                UiNode cn = _spineComp_UiNode()[child];
+                UiNode cn = get<UiNode>(child);
                 if ((cn.flags & (UiFlagHidden | UiFlagIgnores)) != 0u) continue;
-                colW = max(colW, _spineComp_UiLaid()[child].asked.x);
+                colW = max(colW, at<UiLaid>(child)->asked.x);
             }
             totalW += colW;
         }
@@ -857,9 +853,9 @@ system ui2d_fit_level
             float rowH = 0.0;
             for (uint col = 0u; col < cols && r * cols + col < count; col++) {
                 uint child = ui2d_order.childOrder[orderStart + r * cols + col];
-                UiNode cn = _spineComp_UiNode()[child];
+                UiNode cn = get<UiNode>(child);
                 if ((cn.flags & (UiFlagHidden | UiFlagIgnores)) != 0u) continue;
-                rowH = max(rowH, _spineComp_UiLaid()[child].asked.y);
+                rowH = max(rowH, at<UiLaid>(child)->asked.y);
             }
             totalH += rowH;
         }
@@ -870,11 +866,11 @@ system ui2d_fit_level
         uint shown = 0u;
         for (uint k = 0u; k < count; k++) {
             uint child = ui2d_order.childOrder[orderStart + k];
-            UiNode cn = _spineComp_UiNode()[child];
+            UiNode cn = get<UiNode>(child);
             if ((cn.flags & (UiFlagHidden | UiFlagIgnores)) != 0u) continue;
-            float2 sz = _spineComp_UiLaid()[child].asked;
+            float2 sz = at<UiLaid>(child)->asked;
             if ((cn.flags & UiFlagHasDropdown) != 0u)
-                sz = uiRoomForDropdown(_spineComp_UiDropdown()[child].size, sz, c);
+                sz = uiRoomForDropdown(at<UiDropdown>(child)->size, sz, c);
             along += uiAlong(c, sz);
             across = max(across, uiAcross(c, sz));
             shown++;
@@ -883,10 +879,10 @@ system ui2d_fit_level
         content = uiAxisSize(c, along, across);
     }
 
-    float2 fittedSz = uiFitted(c, _spineComp_UiLaid()[row].asked, content);
-    if (_spineHasBit(Entity(row, 1u), _spineCompBit_UiFlex))
-        fittedSz = uiClampFlex(_spineComp_UiFlex()[row], fittedSz);
-    _spineComp_UiLaid()[row].asked = fittedSz;
+    float2 fittedSz = uiFitted(c, at<UiLaid>(row)->asked, content);
+    if (has<UiFlex>(row))
+        fittedSz = uiClampFlex(get<UiFlex>(row), fittedSz);
+    at<UiLaid>(row)->asked = fittedSz;
 }
 
 system ui2d_place_tops
@@ -902,8 +898,8 @@ system ui2d_place_tops
     uint at = lo + i;
     if (at >= hi) return;
     uint row = ui2d_order.levelParents[at].range.x;
-    UiNode n = _spineComp_UiNode()[row];
-    UiLaid l = _spineComp_UiLaid()[row];
+    UiNode n = get<UiNode>(row);
+    UiLaid l = get<UiLaid>(row);
     float4 box = (n.flags & UiFlagFits) != 0u ? uiCentred(l.asked) : n.box;
     float2 pos = uiKeptEdges(n, n.position, box);
     uiSettleAndPlace(uiIdentityWorld(), row, n, box, pos);
@@ -924,21 +920,21 @@ system ui2d_arrange_level
     uint row = lp.range.x;
     uint orderStart = lp.range.z;
     uint count = lp.range.w;
-    UiNode pn = _spineComp_UiNode()[row];
-    float4 parentBox = _spineComp_UiLaid()[row].box;
-    UiWorld above = uiUnpackWorld(_spineComp_UiLaidWorld()[row]);
+    UiNode pn = get<UiNode>(row);
+    float4 parentBox = at<UiLaid>(row)->box;
+    UiWorld above = uiUnpackWorld(get<UiLaidWorld>(row));
     bool hasScroll = (pn.flags & UiFlagHasScroll) != 0u;
-    UiScroll scroll = hasScroll ? _spineComp_UiScroll()[row] : (UiScroll)0;
+    UiScroll scroll = hasScroll ? get<UiScroll>(row) : (UiScroll)0;
 
     if ((pn.flags & UiFlagIsContainer) == 0u) {
         for (uint k = 0u; k < count; k++) {
             uint child = ui2d_order.childOrder[orderStart + k];
-            uiPlaceOwn(above, parentBox, scroll, hasScroll, k, child, _spineComp_UiNode()[child]);
+            uiPlaceOwn(above, parentBox, scroll, hasScroll, k, child, get<UiNode>(child));
         }
         return;
     }
 
-    UiContainer c = _spineComp_UiContainer()[row];
+    UiContainer c = get<UiContainer>(row);
     float2 inside = max(uiBoxSize(parentBox) - c.padding * 2.0, float2(0.0, 0.0));
 
     if ((c.flags & UiGrids) != 0u) {
@@ -949,26 +945,26 @@ system ui2d_arrange_level
             float rowH = 0.0;
             for (uint col = 0u; col < cols && r * cols + col < count; col++) {
                 uint ch = ui2d_order.childOrder[orderStart + r * cols + col];
-                UiNode cn = _spineComp_UiNode()[ch];
+                UiNode cn = get<UiNode>(ch);
                 if ((cn.flags & (UiFlagHidden | UiFlagIgnores)) == 0u)
-                    rowH = max(rowH, _spineComp_UiLaid()[ch].asked.y);
+                    rowH = max(rowH, at<UiLaid>(ch)->asked.y);
             }
             float x = -uiBoxSize(parentBox).x * 0.5 + c.padding;
             for (uint col = 0u; col < cols && r * cols + col < count; col++) {
                 uint k = r * cols + col;
                 uint ch = ui2d_order.childOrder[orderStart + k];
-                UiNode cn = _spineComp_UiNode()[ch];
+                UiNode cn = get<UiNode>(ch);
                 float colW = 0.0;
                 for (uint m = col; m < count; m += cols) {
                     uint mc = ui2d_order.childOrder[orderStart + m];
-                    UiNode mn = _spineComp_UiNode()[mc];
+                    UiNode mn = get<UiNode>(mc);
                     if ((mn.flags & (UiFlagHidden | UiFlagIgnores)) == 0u)
-                        colW = max(colW, _spineComp_UiLaid()[mc].asked.x);
+                        colW = max(colW, at<UiLaid>(mc)->asked.x);
                 }
                 if ((cn.flags & (UiFlagHidden | UiFlagIgnores)) != 0u) {
                     uiPlaceOwn(above, parentBox, scroll, hasScroll, k, ch, cn);
                 } else {
-                    float2 sz = _spineComp_UiLaid()[ch].asked;
+                    float2 sz = at<UiLaid>(ch)->asked;
                     if (c.cross == UiAlignStretch || (cn.flags & UiFlagFlexStretches) != 0u)
                         sz = float2(colW, rowH);
                     uiPlaceChild(above, parentBox, scroll, hasScroll, k, ch, cn, uiCentred(sz), float2(x + colW * 0.5, y + rowH * 0.5));
@@ -984,13 +980,13 @@ system ui2d_arrange_level
     uint shown = 0u;
     for (uint k = 0u; k < count; k++) {
         uint child = ui2d_order.childOrder[orderStart + k];
-        UiNode cn = _spineComp_UiNode()[child];
+        UiNode cn = get<UiNode>(child);
         if ((cn.flags & (UiFlagHidden | UiFlagIgnores)) != 0u) continue;
-        float2 sz = _spineComp_UiLaid()[child].asked;
+        float2 sz = at<UiLaid>(child)->asked;
         if ((cn.flags & UiFlagHasDropdown) != 0u)
-            sz = uiRoomForDropdown(_spineComp_UiDropdown()[child].size, sz, c);
+            sz = uiRoomForDropdown(at<UiDropdown>(child)->size, sz, c);
         baseTotal += uiAlong(c, sz);
-        if ((cn.flags & UiFlagFlexGrows) != 0u) totalGrow += _spineComp_UiFlex()[child].grow;
+        if ((cn.flags & UiFlagFlexGrows) != 0u) totalGrow += at<UiFlex>(child)->grow;
         shown++;
     }
     if (shown > 1u) baseTotal += c.spacing * float(shown - 1u);
@@ -1000,21 +996,21 @@ system ui2d_arrange_level
     uint visIdx = 0u;
     for (uint k = 0u; k < count; k++) {
         uint child = ui2d_order.childOrder[orderStart + k];
-        UiNode cn = _spineComp_UiNode()[child];
+        UiNode cn = get<UiNode>(child);
         if ((cn.flags & (UiFlagHidden | UiFlagIgnores)) != 0u) {
             uiPlaceOwn(above, parentBox, scroll, hasScroll, k, child, cn);
             continue;
         }
-        float2 sz = _spineComp_UiLaid()[child].asked;
+        float2 sz = at<UiLaid>(child)->asked;
         float along = uiAlong(c, sz);
         float across = uiAcross(c, sz);
         if (totalGrow > 0.0 && (cn.flags & UiFlagFlexGrows) != 0u)
-            along += leftover * (_spineComp_UiFlex()[child].grow / totalGrow);
+            along += leftover * (at<UiFlex>(child)->grow / totalGrow);
         if (c.cross == UiAlignStretch || (cn.flags & UiFlagFlexStretches) != 0u)
             across = uiAcross(c, inside);
         float2 finalSz = uiAxisSize(c, along, across);
         if ((cn.flags & UiFlagHasFlex) != 0u)
-            finalSz = uiClampFlex(_spineComp_UiFlex()[child], finalSz);
+            finalSz = uiClampFlex(get<UiFlex>(child), finalSz);
         float4 own = uiCentred(finalSz);
         float stepAlong = uiAlong(c, finalSz);
         float stepAcross = uiAcross(c, finalSz);

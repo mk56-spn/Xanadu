@@ -205,7 +205,7 @@ system view_pick
     state[0] = viewPresses;
     for (uint r = 0u; r < ViewRows; r++) {
         Entity row = { view_build.ui[5u + 2u * r], 1u };
-        if (!_spineHasBit(row, _spineTagBit_UiHovered)) continue;
+        if (!has<UiHovered>(row)) continue;
         uint rank = viewScroll + r;
         if (rank < view_clear.stats[2]) {
             state[1] = view_clear.groups[view_rank.order[rank]].key;
@@ -277,12 +277,12 @@ system view_fill
         bool shown = n == 3u || rank < archetypes;
         float4 colour = n == 3u ? viewHead : viewRow;
         if (n != 3u && view_pick.state[2] == rank + 1u) colour = viewPicked;
-        else if (n != 3u && _spineHasBit(Entity(id, 1u), _spineTagBit_UiHovered)) colour = viewHover;
-        _spineComp_UiFill()[id].colour = shown ? colour : float4(0.0, 0.0, 0.0, 0.0);
+        else if (n != 3u && has<UiHovered>(id)) colour = viewHover;
+        at<UiFill>(id)->colour = shown ? colour : float4(0.0, 0.0, 0.0, 0.0);
         return;
     }
 
-    TextLine t = _spineComp_TextLine()[id];
+    TextLine t = get<TextLine>(id);
     textClear(t);
     t.colour = viewText;
     if (n == 1u) {
@@ -334,6 +334,6 @@ system view_fill
             textPut(t, 32u);
         }
     }
-    _spineComp_TextLine()[id] = t;
-    _spineComp_UiNode()[id].box = uiTextBox(t.count, t.size);
+    set<TextLine>(id, t);
+    at<UiNode>(id)->box = uiTextBox(t.count, t.size);
 }

@@ -980,9 +980,12 @@ was wrong, the rule says so.
 | ui2d lists indexed by id (`depthOf[65536]` …, 9 lists across content) | `Systems/ui2d.xs`, `engine/canvas.xs`, `engine/rig.xs` | Indexed by row of the `UiNode` query, or by id with the node table's cap |
 | World viewer scans every id and hashes signatures | `Systems/engine/world_view.xs` | Reads the archetype table directly (it *is* what the viewer computes) |
 
-Content touching the layout directly (port these by hand): `_spineComp_X()[…]` — ui2d.xs 78, canvas.xs 5, notes.xs 4,
-world_view.xs 4; `_spineHasBit/SetBit/ClearBit` — ui2d.xs 8, world_view.xs 2. Give content one accessor (for example
-`get<UiNode>(e)` / `has<UiNode>(e)`) that lowers through the node table, so content never sees rows.
+Content no longer touches the layout (done 2026-12-09, before the storage swap): ui2d, canvas, notes and world_view read
+and write through `get<T>(e)` (value, or zero without it), `has<T>(e)` (component or tag), `at<T>(e)->field` (in place)
+and `set<T>(e, v)` (write, adding it if missing), by entity or id, lowered in bodies and helpers alike
+(`SpineBodyLowerer.Accessor`, generated per kind in `SpineAbi.AppendAccessors`). The swap only changes those generated
+functions. Left on the layout: `world_view.xs` reading *another* world's presence bits (§10.9 step 6) and ui2d's
+id-indexed lists (step 5).
 
 ### 10.5 The GPU version (mirror §10.3; every departure is marked **GPU:**)
 
