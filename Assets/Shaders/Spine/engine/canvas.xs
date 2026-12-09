@@ -37,9 +37,15 @@ public const uint MaxCanvasInsts = 16384u;
 public const uint CanvasRunOrder = 100u;
 public const uint MaxCanvasRuns = 256u;
 
-/// A CanvasItem's pool.z bits: its own clip cuts it; it paints after a look, so it stays out of the opaque pre-pass.
+/// A CanvasItem's pool.z bits: its own clip cuts it; its material's look draws it in place of its recording.
 public const uint ItemClipsBit = 1u;
-public const uint ItemAfterLook = 2u;
+public const uint ItemIsLook = 4u;
+
+/// The paint order across the UI trees (spine.md §8.6), worked out here, not on the CPU: each tree's rows by their
+/// paint rank, CanvasTreeRows a tree, scanned per tree; a row finds its place among the other trees' by binary search.
+public const uint CanvasMostTrees = 4u;
+public const uint CanvasTreeRows = 8192u;
+public const uint CanvasOrderSlots = CanvasMostTrees * CanvasTreeRows;
 
 // ── Shared Data Contracts (read by the looks below) ──────
 public struct Drawn {
@@ -76,16 +82,16 @@ public struct CanvasPointing {
 };
 
 /// A UI row the canvas draws: its item's own place, tint and cut, its recording's range in canvasPoolIn, its paint, the
-/// box the recording was drawn against, and where its primitives land (worked out by the CPU, which sizes the lists).
+/// box the recording was drawn against, and its z in its tree. Where it lands in the frame's lists is worked out here.
 public component CanvasItem {
     float4 basis;
     float4 origin;
     float4 tint;
     float4 clip;
-    uint4 pool;      // first in canvasPoolIn, count, itemClips, takesInputMode (2 = lights on hover)
+    uint4 pool;      // first in canvasPoolIn, count, ItemClipsBit | ItemIsLook, takesInputMode (2 = lights on hover)
     uint4 paint;     // theme, state, hoverAt, pressAt
     float4 drawnBox; // min x, y, max x, y
-    uint4 bases;     // first out in placed, depth base, first in opaque (it counts down), first chunk
+    uint4 order;     // its z in its tree (int bits); a look's first primitive colour as a half4 pair (y, z)
 }
 
 /// The CPU's CanvasItem for a row (canvasItems): entity.x the row, entity.y CanvasItemGone to take it off.
@@ -98,7 +104,7 @@ public struct CanvasItemRow {
     uint4 pool;
     uint4 paint;
     float4 drawnBox;
-    uint4 bases;
+    uint4 order;
 };
 
 public const uint CanvasItemGone = 1u;
@@ -137,12 +143,8 @@ pool Buffer canvasPool[4] { type: Drawn, life: multi_frame };
 inbox Drawn canvasPoolIn;
 inbox CanvasItemRow canvasItems;
 inbox float4 canvasPaints;
-/// The frame's runs of the paint order, in order: their first slot in placed and how many they hold.
-inbox uint2 canvasRuns;
 
 [Default(0)] uniform uint canvasTreeCount;
-[Default(0)] uniform uint canvasTotalPrims;
-[Default(0)] uniform uint canvasChunks;
 [Default(0)] uniform uint canvasPaintStride;
 [Default(0)] uniform uint canvasGlyphAtlasIdx;
 
@@ -246,24 +248,145 @@ Drawn canvasFollowed(Drawn p, uint kind, float4 drawn, float4 box) {
     return p;
 }
 
+/// Two counts of the paint order joined: primitives, chunks and looks add; the z key is the higher.
+uint4 canvasJoin(uint4 a, uint4 b) {
+    return uint4(a.xyz + b.xyz, max(a.w, b.w));
+}
+
+/// A row's z key: its tree's z plus its own, clamped as the host's tree does, from 1 (0 is no row).
+uint canvasZKey(UiTreeMount tree, CanvasItem item) {
+    return uint(clamp(asint(tree.press.y) + asint(item.order.x), -4096, 4096) + 4097);
+}
+
+/// Whether tree a paints before tree b where their z ties: the lower mount z, then the one the walk reached first.
+bool canvasTreeFirst(UiTreeMount a, UiTreeMount b) {
+    int za = asint(a.press.y), zb = asint(b.press.y);
+    return za != zb ? za < zb : a.press.z < b.press.z;
+}
+
+/// What of tree t paints before a row whose z key is below `bound`: the largest rank whose rows before it all are.
+/// before[] is nondecreasing in its z key, since a tree's paint rank goes by z first.
+uint4 canvasAhead(uint4* before, uint4* totals, uint t, uint bound) {
+    uint lo = 0u, hi = CanvasTreeRows;
+    while (lo < hi) {
+        uint mid = (lo + hi + 1u) / 2u;
+        uint w = mid == CanvasTreeRows ? totals[t].w : before[t * CanvasTreeRows + mid].w;
+        if (w < bound) lo = mid; else hi = mid - 1u;
+    }
+    return lo == CanvasTreeRows ? totals[t] : before[t * CanvasTreeRows + lo];
+}
+
+/// Everything that paints before a row of tree `owner` at `rank` with z key `key`: primitives (its first slot in
+/// placed), chunks (its first chunk) and looks (how many runs come before it). `ties` has bit t set for each tree t
+/// that paints first where the z ties.
+uint4 canvasOrderOf(uint4* before, uint4* totals, uint trees, uint owner, uint rank, uint key, uint ties) {
+    uint4 at = before[owner * CanvasTreeRows + rank];
+    for (uint t = 0u; t < trees; t++)
+        if (t != owner)
+            at.xyz += canvasAhead(before, totals, t, key + ((ties >> t) & 1u)).xyz;
+    return at;
+}
+
 // ── Doll 1 Systems ───────────────────────────────────────────────────────────
 
-// 1. The CPU's CanvasItems onto their rows.
+// 1. The CPU's CanvasItems onto their rows; a look row takes ItemLook, and a row that stops being one lets go of it
+//    and of the DrawRect its look was placed by.
 system canvas_ingest
     after ui2d_ingest
     each i < canvasItems.count
 {
     CanvasItemRow r = canvasItems[i];
     Entity e = { r.entity.x, 1u };
+    bool look = (r.entity.y & CanvasItemGone) == 0u && (r.pool.z & ItemIsLook) != 0u;
+    if (!look && has<ItemLook>(e)) {
+        remove ItemLook from e;
+        remove DrawRect from e;
+    }
     if ((r.entity.y & CanvasItemGone) != 0u) {
         remove CanvasItem from e;
         return;
     }
     add CanvasItem(basis: r.basis, origin: r.origin, tint: r.tint, clip: r.clip, pool: r.pool, paint: r.paint,
-        drawnBox: r.drawnBox, bases: r.bases) to e;
+        drawnBox: r.drawnBox, order: r.order) to e;
+    if (look) add ItemLook to e;
 }
 
-// 2. Each tree's hover and press, latched from ui2d's hits: what the pointer is over, what it left, and when.
+// 2. Each drawn row into its tree's paint order, at its paint rank: its primitives, chunks, whether it is a look,
+//    and its z key. A row of a tree not drawn, or not laid yet, takes no place.
+system canvas_order_rows
+    after canvas_ingest, ui2d_settle
+    each entity e (in CanvasItem item, in UiNode node)
+{
+    list uint4 counts[CanvasOrderSlots];
+
+    if (node.owner >= min(canvasTreeCount, CanvasMostTrees) || node.paintRank >= CanvasTreeRows || !has<UiLaidWorld>(e)) return;
+    UiTreeMount tree = uiTrees[node.owner];
+    if (tree.more.z == 0u) return;
+    bool look = (item.pool.z & ItemIsLook) != 0u;
+    uint prims = look ? 0u : item.pool.y;
+    counts[node.owner * CanvasTreeRows + node.paintRank] = uint4(prims, (prims + 63u) / 64u, look ? 1u : 0u, canvasZKey(tree, item));
+}
+
+// 3. Each tree's paint order scanned, a group a tree: what comes before each rank, and the tree's totals. The counts
+//    are cleared as they are read, ready for the next frame.
+system canvas_order_scan
+    after canvas_order_rows
+    when canvasTreeCount > 0u
+    groups min(canvasTreeCount, CanvasMostTrees) of 1024
+{
+    list uint4 before[CanvasOrderSlots];
+    list uint4 totals[CanvasMostTrees];
+    groupshared uint4 sums[1024];
+
+    uint t = _wg.x, g = _gid.x;
+    uint per = CanvasTreeRows / 1024u;
+    uint first = t * CanvasTreeRows + g * per;
+    uint4 own = uint4(0u, 0u, 0u, 0u);
+    for (uint k = 0u; k < per; k++)
+        own = canvasJoin(own, canvas_order_rows.counts[first + k]);
+    sums[g] = own;
+    GroupMemoryBarrierWithGroupSync();
+    for (uint step = 1u; step < 1024u; step <<= 1u) {
+        uint4 v = sums[g];
+        if (g >= step) v = canvasJoin(sums[g - step], v);
+        GroupMemoryBarrierWithGroupSync();
+        sums[g] = v;
+        GroupMemoryBarrierWithGroupSync();
+    }
+
+    uint4 carry = g == 0u ? uint4(0u, 0u, 0u, 0u) : sums[g - 1u];
+    for (uint k = 0u; k < per; k++) {
+        before[first + k] = carry;
+        carry = canvasJoin(carry, canvas_order_rows.counts[first + k]);
+        canvas_order_rows.counts[first + k] = uint4(0u, 0u, 0u, 0u);
+    }
+    if (g == 1023u) totals[t] = sums[1023u];
+}
+
+// 4. The frame's totals over the trees (primitives, chunks, looks), and for each tree the trees that paint first
+//    where the z ties.
+system canvas_order_total
+    after canvas_order_scan
+    once
+{
+    list uint4 sum[1];
+    list uint ties[CanvasMostTrees];
+
+    uint trees = min(canvasTreeCount, CanvasMostTrees);
+    uint4 all = uint4(0u, 0u, 0u, 0u);
+    for (uint t = 0u; t < trees; t++) {
+        all = canvasJoin(all, canvas_order_scan.totals[t]);
+        uint mask = 0u;
+        for (uint o = 0u; o < trees; o++)
+            if (o != t && canvasTreeFirst(uiTrees[o], uiTrees[t])) mask |= 1u << o;
+        ties[t] = mask;
+    }
+    all.x = min(all.x, MaxCanvasPrims);
+    all.y = min(all.y, MaxCanvasInsts);
+    sum[0] = all;
+}
+
+// 5. Each tree's hover and press, latched from ui2d's hits: what the pointer is over, what it left, and when.
 system canvas_latch
     after ui2d_settle, canvas_ingest
     when canvasTreeCount > 0u
@@ -288,19 +411,27 @@ system canvas_latch
     pointings[(uiHitFrame & 1u) * UiMostTrees + i] = p;
 }
 
-// 3. Each drawn row placed: its laid world under its tree's mount, its cut, and its paint with the latched hover and
-//    press; then its 64-primitive chunks, from the first the CPU gave it.
+// 6. Each drawn row placed: its laid world under its tree's mount, its cut, and its paint with the latched hover and
+//    press; where it lands in the paint order (its first slot in placed, its first chunk, whether a look comes before
+//    it, which keeps it out of the opaque pre-pass); then its 64-primitive chunks.
 system canvas_resolve
-    after canvas_latch
-    when canvasChunks > 0u
+    after canvas_latch, canvas_order_total
+    when canvas_order_total.sum[0].y > 0u
     each entity e (in CanvasItem item, in UiNode node)
 {
     list CanvasPlacing resolved[16384];
     list uint2 chunks[16384];
 
-    if (item.pool.y == 0u || node.owner >= canvasTreeCount || node.owner >= UiMostTrees || !has<UiLaidWorld>(e)) return;
+    uint trees = min(canvasTreeCount, CanvasMostTrees);
+    if ((item.pool.z & ItemIsLook) != 0u || item.pool.y == 0u || node.owner >= trees || node.paintRank >= CanvasTreeRows || !has<UiLaidWorld>(e)) return;
     UiTreeMount tree = uiTrees[node.owner];
     if (tree.more.z == 0u) return;
+    uint4 order = canvasOrderOf(canvas_order_scan.before, canvas_order_scan.totals, trees, node.owner, node.paintRank,
+        canvasZKey(tree, item), canvas_order_total.ties[node.owner]);
+    uint total = canvas_order_total.sum[0].x;
+    uint first = order.y;
+    if (order.x + item.pool.y > total || first >= MaxCanvasInsts) return;
+
     UiWorld world = uiUnpackWorld(get<UiLaidWorld>(e.id));
     float4 laidBox = has<UiLaid>(e) ? get<UiLaid>(e.id).box : item.drawnBox;
 
@@ -334,40 +465,49 @@ system canvas_resolve
     pl.origin = float4(at.origin, sqrt(det), 0.0);
     pl.tint = tint;
     pl.clip = clip;
-    pl.range = uint4(item.pool.x, item.pool.y, item.bases.x, 0u);
-    pl.more = uint4((item.pool.z & ItemAfterLook) != 0u ? 0u : AllowOpaque, item.bases.z, 0u, item.bases.y);
+    pl.range = uint4(item.pool.x, item.pool.y, order.x, 0u);
+    pl.more = uint4(order.z != 0u ? 0u : AllowOpaque, total - 1u - order.x, 0u, order.x);
     pl.paint = paint;
     pl.drawn = item.drawnBox;
     pl.box = laidBox;
 
-    uint first = item.bases.w;
-    if (first >= MaxCanvasInsts) return;
     resolved[first] = pl;
     uint wanted = (item.pool.y + 63u) / 64u;
     for (uint n = 0u; n < wanted && first + n < MaxCanvasInsts; n++)
         chunks[first + n] = uint2(first, n * 64u);
 }
 
-// 3b. Each look row: its laid box placed by mount ∘ laid place ∘ its item's own transform, as its DrawRect (axis
-//     aligned, so a turned row draws its bounds), its tint with every fade over it as Modulate, the pixels a unit
-//     covers as Unit, and its place in the paint order (bases.x, from the CPU) as its DrawOrder. Its first primitive's
-//     colour (bases.yz, packed, maybe a theme role) colours it too, as it coloured the old stack. A row hidden, cut
-//     away or faded out keeps no DrawRect.
+// 6b. Each look row: where it ends the run before it (runEnds, by how many looks come before it), and its laid box
+//     placed by mount ∘ laid place ∘ its item's own transform, as its DrawRect (axis aligned, so a turned row draws its
+//     bounds), its tint with every fade over it as Modulate, the pixels a unit covers as Unit, and its place in the
+//     paint order, between the runs, as its DrawOrder. Its first primitive's colour (order.yz, packed, maybe a theme
+//     role) colours it too, as it coloured the old stack. A row hidden, cut away or faded out keeps no DrawRect.
 system canvas_look_rects
-    after canvas_latch
+    after canvas_latch, canvas_order_total
     each entity e (in CanvasItem item, in UiNode node) with ItemLook
 {
-    if (node.owner >= canvasTreeCount || node.owner >= UiMostTrees || !has<UiLaidWorld>(e) || !has<UiLaid>(e)) {
+    list uint runEnds[MaxCanvasRuns];
+
+    uint trees = min(canvasTreeCount, CanvasMostTrees);
+    if (node.owner >= trees || node.paintRank >= CanvasTreeRows || !has<UiLaidWorld>(e) || uiTrees[node.owner].more.z == 0u) {
         remove DrawRect from e;
         return;
     }
     UiTreeMount tree = uiTrees[node.owner];
+    uint4 order = canvasOrderOf(canvas_order_scan.before, canvas_order_scan.totals, trees, node.owner, node.paintRank,
+        canvasZKey(tree, item), canvas_order_total.ties[node.owner]);
+    if (order.z >= MaxCanvasRuns - 1u) {
+        remove DrawRect from e;
+        return;
+    }
+    runEnds[order.z] = order.x;
+
     UiWorld world = uiUnpackWorld(get<UiLaidWorld>(e.id));
     UiAffine mount; mount.basis = tree.basis; mount.origin = tree.origin.xy;
     UiAffine own; own.basis = item.basis; own.origin = item.origin.xy;
     UiAffine at = mount.then(world.place).then(own);
     float4 tint = tree.tint * float4(1.0, 1.0, 1.0, world.fade) * item.tint;
-    if (tree.more.z == 0u || world.cut.state == UiCutAway || (node.flags & UiFlagHidden) != 0u || tint.a <= 0.0) {
+    if (!has<UiLaid>(e) || world.cut.state == UiCutAway || (node.flags & UiFlagHidden) != 0u || tint.a <= 0.0) {
         remove DrawRect from e;
         return;
     }
@@ -375,26 +515,26 @@ system canvas_look_rects
     float4 b = at.bounds(get<UiLaid>(e.id).box);
     float2 ax = at.basis.xy, ay = at.basis.zw;
     add DrawRect(rect: float4(b.xy, b.zw - b.xy)) to e;
-    add Modulate(colour: tint * canvasPainted(canvasUnpackHalf4(item.bases.yz), item.paint)) to e;
+    add Modulate(colour: tint * canvasPainted(canvasUnpackHalf4(item.order.yz), item.paint)) to e;
     add Unit(pixels: max(sqrt(abs(ax.x * ay.y - ax.y * ay.x)), 1e-4)) to e;
     add Target(FinalFrame) to e;
-    add DrawOrder(item.bases.x) to e;
+    add DrawOrder(CanvasRunOrder + 2u * order.z + 1u) to e;
 }
 
-// 4. Expand each 64-primitive chunk into placed (ordered) and opaque (early-Z prepass) arrays
+// 7. Expand each 64-primitive chunk into placed (ordered) and opaque (early-Z prepass) arrays
 system canvas_expand
     after canvas_resolve
-    when canvasChunks > 0u
-    each i < canvasChunks * 64u
+    when canvas_order_total.sum[0].y > 0u
+    groups canvas_order_total.sum[0].y of 64
 {
     list Drawn placed[65536];
     list Drawn opaque[65536];
 
-    uint chunkIdx = i / 64u;
-    if (chunkIdx >= canvasChunks || chunkIdx >= MaxCanvasInsts) return;
+    uint chunkIdx = _wg.x;
+    if (chunkIdx >= MaxCanvasInsts) return;
     uint2 work = canvas_resolve.chunks[chunkIdx];
     CanvasPlacing at = canvas_resolve.resolved[work.x];
-    uint k = work.y + (i & 63u);
+    uint k = work.y + _gid.x;
     if (k >= at.range.y) return;
 
     UiAffine place; place.basis = at.basis; place.origin = at.origin.xy;
@@ -454,16 +594,19 @@ system canvas_expand
         placed[outIdx] = p;
 }
 
-// 5. Publish the expanded streams: each run of the paint order onto a draw entity of its own, a DynamicMesh slice of
-//    placed at its DrawOrder, and the opaque pre-pass onto one entity under them all.
+// 8. Publish the expanded streams: each run of the paint order (cut at each look, canvas_look_rects' runEnds) onto a
+//    draw entity of its own, a DynamicMesh slice of placed at its DrawOrder, and the opaque pre-pass onto one entity
+//    under them all.
 system canvas_bind_draws
-    after canvas_expand
+    after canvas_expand, canvas_look_rects
     once
 {
     list uint drawEntities[258];   // [0] runs with an entity, [1] the opaque entity, [2 + k] run k's entity
 
-    uint n = min(canvasTotalPrims, MaxCanvasPrims);
-    uint runs = n == 0u ? 0u : min(canvasRuns.count, MaxCanvasRuns);
+    uint4 sum = canvas_order_total.sum[0];
+    uint n = sum.x;
+    uint looks = min(sum.z, MaxCanvasRuns - 1u);
+    uint runs = n == 0u ? 0u : looks + 1u;
     if (runs > 0u && drawEntities[1] == 0u) {
         let opq = spawn;
         add CanvasOpaqueLook(flags: 0u) to opq;
@@ -480,7 +623,9 @@ system canvas_bind_draws
 
     for (uint k = 0u; k < drawEntities[0]; k++) {
         Entity run = { drawEntities[2u + k], 1u };
-        uint2 r = k < runs ? canvasRuns[k] : uint2(0u, 0u);
+        uint from = k == 0u ? 0u : min(canvas_look_rects.runEnds[k - 1u], n);
+        uint to = k < looks ? min(canvas_look_rects.runEnds[k], n) : n;
+        uint2 r = k < runs && to > from ? uint2(from, to - from) : uint2(0u, 0u);
         if (r.y == 0u || r.x + r.y > n) {
             remove DynamicMesh from run;
             continue;

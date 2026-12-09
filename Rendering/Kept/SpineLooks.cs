@@ -8,8 +8,8 @@ namespace Xanadu.Rendering.Kept;
 /// Materials as looks on their rows' entities (Docs/xslang/spine.md §8.6 stage 2): a row whose material's stack has a
 /// port draws with the port's look in place of its recording. The old stack <c>Assets/Shaders/&lt;Group&gt;/&lt;name&gt;</c>
 /// is the Spine module <c>&lt;group&gt;.&lt;name&gt;</c>, and its look reads that module's component: the row's entity gets
-/// it, each material value going to the field of the same name (or, for a look keyed by a tag, the tag), and the
-/// <c>ItemLook</c> tag, which <c>canvas_look_rects</c> places it by. A material's lists go, every frame it draws, to
+/// it, each material value going to the field of the same name (or, for a look keyed by a tag, the tag). The row's
+/// <c>CanvasItem</c> says it is a look, and the GPU tags it <c>ItemLook</c> from that. A material's lists go, every frame it draws, to
 /// the plan's inboxes of the same names (an inbox is the world's, so two rows sending one list send the later's).
 /// A row that stops being one loses them again.
 /// </summary>
@@ -17,8 +17,6 @@ namespace Xanadu.Rendering.Kept;
 /// look's field of the same name.</param>
 internal sealed class SpineLooks(ISpineWorld world, Func<ulong, uint> sampled)
 {
-    private const string Tag = "ItemLook";
-
     /// <summary>What a row's entity was last sent: its material, at which version, as which component.</summary>
     private readonly record struct Sent(CanvasMaterial Material, int Version, string Component);
 
@@ -74,7 +72,6 @@ internal sealed class SpineLooks(ISpineWorld world, Func<ulong, uint> sampled)
         if (world.IsTag(component))
         {
             world.Add((int)entity, component, []);
-            world.Add((int)entity, Tag, []);
             _sent[entity] = new Sent(material, material.Version, component);
             return;
         }
@@ -95,7 +92,6 @@ internal sealed class SpineLooks(ISpineWorld world, Func<ulong, uint> sampled)
             if (value.TryField(name, out _))
                 value.Set(name, sampled(texture.Id));
         world.Add((int)entity, value);
-        world.Add((int)entity, Tag, []);
         _sent[entity] = new Sent(material, material.Version, component);
     }
 
@@ -108,10 +104,7 @@ internal sealed class SpineLooks(ISpineWorld world, Func<ulong, uint> sampled)
                 _left.Add(entity);
         foreach (uint entity in _left)
         {
-            int e = (int)entity;
-            world.Remove(e, _sent[entity].Component);
-            world.Remove(e, Tag);
-            world.Remove(e, "DrawRect");
+            world.Remove((int)entity, _sent[entity].Component);
             _sent.Remove(entity);
         }
     }

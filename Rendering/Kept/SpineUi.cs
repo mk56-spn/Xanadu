@@ -27,7 +27,8 @@ internal struct SpineRows(SpineResidentTree tree) : IComponent
 /// Stage 1 of the switch (Docs/xslang/spine.md §8.6): every UI mount's tree is kept twice, as the host's and as rows
 /// in the host's GPU world (<see cref="ResidentTee"/>), and the layers at <see cref="UiLayers.OnSpine"/> and above draw
 /// there. Each frame it sends those rows' recordings into <c>canvasPoolIn</c> and their <c>CanvasItem</c>s, all of them
-/// to begin with, in one paint order across the mounts, with where each lands in the frame's lists.
+/// to begin with, each with its z. The paint order across the mounts, where each row's primitives land and the runs
+/// between looks are worked out on the GPU (<c>engine.canvas</c>'s <c>canvas_order_*</c>), not here.
 /// </summary>
 internal sealed class SpineUi(ISpineWorld world, EntityStore store, Dictionary<ulong, Texture> textures, Func<TextAtlas?> glyphs)
 {
@@ -36,32 +37,19 @@ internal sealed class SpineUi(ISpineWorld world, EntityStore store, Dictionary<u
     /// <summary>engine.canvas's <c>MaxCanvasPrims</c>: the most primitives its lists hold.</summary>
     private const int MostPrimitives = 65536;
 
-    /// <summary>One mount this frame: its trees, and where it paints among the others.</summary>
-    private readonly record struct Mount(HostResidentTree Host, SpineResidentTree Spine, bool[] Had, int Z, int Sequence, bool Shown);
+    /// <summary>engine.canvas's <c>MaxCanvasRuns</c>: the looks a frame holds are one fewer.</summary>
+    private const int MostRuns = 256;
 
-    /// <summary>engine.canvas's <c>CanvasRunOrder</c> and <c>MaxCanvasRuns</c>: run k draws at order + 2k, the look after it at + 1.</summary>
-    private const uint RunOrder = 100, MostRuns = 256;
+    /// <summary>One mount this frame: its trees, and whether it was drawn since the last frame sent.</summary>
+    private readonly record struct Mount(HostResidentTree Host, SpineResidentTree Spine, bool[] Had, bool Shown);
 
-    /// <summary>engine.canvas's <c>ItemAfterLook</c>: a row painted after a look stays out of the opaque pre-pass.</summary>
-    private const uint AfterLook = 2;
-
-    /// <summary>One run of the paint order between looks: its first slot in the placed list and how many it holds.</summary>
-    [StructLayout(LayoutKind.Sequential)]
-    private readonly record struct Run(uint First, uint Count);
-
-    private static readonly InboxId<Run> Runs = new("canvasRuns");
-
-    /// <summary>
-    /// One row drawn this frame: its mount, slot and item, its paint order key (z, mount, rank), and whether its
-    /// material's look draws it.
-    /// </summary>
-    private readonly record struct Drawn(int Z, int Mount, int Rank, int Slot, CanvasItem Item, bool Look = false);
+    /// <summary>One row drawn this frame: its mount, slot, item and z in its tree, and whether its material's look draws it.</summary>
+    private readonly record struct Drawn(int Mount, int Slot, CanvasItem Item, int Z, bool Look = false);
 
     private SpineResidentTrees? _trees;
     private readonly ArchetypeQuery<ResidentGpu, SpineRows> _mountQuery = store.Query<ResidentGpu, SpineRows>();
     private readonly List<Mount> _mounts = [];
     private readonly List<Drawn> _drawn = [];
-    private readonly List<Run> _runs = [];
     private readonly SpineLooks _looks = new(world, id => textures.TryGetValue(id, out Texture? t) ? world.Sampled(t) : 0u);
     private readonly List<(int Mount, int Slot)> _gone = [];
     private bool[] _has = [];
@@ -102,7 +90,6 @@ internal sealed class SpineUi(ISpineWorld world, EntityStore store, Dictionary<u
 
         _mounts.Clear();
         _mountQuery.Each(new GatherMounts(_mounts));
-        _mounts.Sort(static (a, b) => a.Z != b.Z ? a.Z.CompareTo(b.Z) : a.Sequence.CompareTo(b.Sequence));
 
         _looks.Begin();
         int total = Collect();
@@ -117,77 +104,60 @@ internal sealed class SpineUi(ISpineWorld world, EntityStore store, Dictionary<u
         paints.CopyTo(bridge.WriteInbox(SpineCanvasBridge.CanvasPaints, paints.Length));
         bridge.SetScalar("canvasPaintStride", (uint)UiPaint.Stride);
         bridge.SetScalar("canvasTreeCount", (uint)_trees.Count);
-        bridge.SetScalar("canvasTotalPrims", (uint)total);
         uint glyphPages = glyphs()?.Layers is { } layers ? world.Sampled(layers, layers: true) : 0u;
         bridge.SetScalar("canvasGlyphAtlasIdx", glyphPages);
     }
 
-    /// <summary>The rows the world draws, in paint order across the mounts, up to its lists' room; how many primitives they hold.</summary>
+    /// <summary>
+    /// The rows the world draws, up to what its lists hold (rows past it are left out, as the GPU would leave them);
+    /// how many primitives they hold.
+    /// </summary>
     private int Collect()
     {
         _drawn.Clear();
+        int total = 0, looks = 0;
         for (int m = 0; m < _mounts.Count; m++)
         {
             Mount mount = _mounts[m];
             if (!mount.Shown)
                 continue;
 
-            int rank = 0;
             foreach (int slot in mount.Spine.Painted())
             {
+                if (mount.Host.ItemAt(slot) is not { Visible: true } item)
+                    continue;
                 int z = mount.Spine.ZOf(slot);
-                if (mount.Host.ItemAt(slot) is { Visible: true } item)
-                    Sort(mount, new Drawn(Math.Clamp(mount.Z + z, -4096, 4096), m, rank, slot, item), z);
-                rank++;
+                if (!mount.Host.OnSpine(slot, z))
+                {
+                    // One above the line whose material has no port yet stays on the old path, and is counted.
+                    if (z >= mount.Host.SpineFrom && ForeignPlace.OnlyMaterial(item))
+                        _looks.Wait(item.Material!);
+                }
+                else if (mount.Host.IsLook(slot))
+                {
+                    if (++looks >= MostRuns)
+                        throw new InvalidOperationException($"spine: more than {MostRuns - 1} looks in one frame (engine.canvas MaxCanvasRuns)");
+                    _drawn.Add(new Drawn(m, slot, item, z, Look: true));
+                }
+                else if (item.Primitives.Count > 0 && total + item.Primitives.Count <= MostPrimitives)
+                {
+                    _drawn.Add(new Drawn(m, slot, item, z));
+                    total += item.Primitives.Count;
+                }
             }
         }
 
-        _drawn.Sort(static (a, b) => a.Z != b.Z ? a.Z.CompareTo(b.Z) : a.Mount != b.Mount ? a.Mount.CompareTo(b.Mount) : a.Rank.CompareTo(b.Rank));
-        int total = 0, kept = 0;
-        for (int i = 0; i < _drawn.Count; i++)
-        {
-            Drawn drawn = _drawn[i];
-            int count = drawn.Look ? 0 : drawn.Item.Primitives.Count;
-            if (total + count > MostPrimitives)
-                continue;
-            _drawn[kept++] = drawn;
-            total += count;
-        }
-
-        _drawn.RemoveRange(kept, _drawn.Count - kept);
         return total;
     }
 
-    /// <summary>
-    /// A shown row: drawn from its recording, drawn by its material's look, or left to the old path (one above the line
-    /// whose material has no port yet is counted).
-    /// </summary>
-    private void Sort(Mount mount, Drawn drawn, int z)
-    {
-        if (!mount.Host.OnSpine(drawn.Slot, z))
-        {
-            if (z >= mount.Host.SpineFrom && ForeignPlace.OnlyMaterial(drawn.Item))
-                _looks.Wait(drawn.Item.Material!);
-        }
-        else if (mount.Host.IsLook(drawn.Slot))
-            _drawn.Add(drawn with { Look = true });
-        else if (drawn.Item.Primitives.Count > 0)
-            _drawn.Add(drawn);
-    }
-
-    /// <summary>
-    /// The frame's recordings and items in paint order, cut into runs at each look (Docs/xslang/spine.md §8.6): run k's
-    /// primitives draw at <see cref="RunOrder"/> + 2k and the look after it at + 1, and every row after the first look
-    /// stays out of the opaque pre-pass, which would otherwise paint it under the look.
-    /// </summary>
+    /// <summary>The frame's recordings, in any order, and each drawn row's item with its range of them.</summary>
     private void SendItems(int total)
     {
         FindGone();
         IGpuBridge bridge = world.Bridge;
         Span<GpuPrimitive> pool = MemoryMarshal.Cast<SpineCanvasDrawn, GpuPrimitive>(bridge.WriteInbox(SpineCanvasBridge.CanvasPoolIn, total));
         Span<SpineCanvasItemRow> rows = bridge.WriteInbox(SpineCanvasBridge.CanvasItems, _drawn.Count + _gone.Count);
-        _runs.Clear();
-        uint at = 0, chunk = 0, runFirst = 0;
+        uint at = 0;
         for (int i = 0; i < _drawn.Count; i++)
         {
             Drawn drawn = _drawn[i];
@@ -195,21 +165,15 @@ internal sealed class SpineUi(ISpineWorld world, EntityStore store, Dictionary<u
             Mount mount = _mounts[drawn.Mount];
             if (drawn.Look)
             {
-                if (_runs.Count + 1 >= MostRuns)
-                    throw new InvalidOperationException($"spine: more than {MostRuns - 1} looks in one frame (engine.canvas MaxCanvasRuns)");
-                // Its item carries its own place and tint, no primitives, its draw order, and its first primitive's
-                // colour (a theme role the GPU resolves), which colours its look as it coloured the old stack's.
+                // Its item carries its own place and tint, no primitives, and its first primitive's colour (a theme
+                // role the GPU resolves), which colours its look as it coloured the old stack's.
                 GpuPrimitive first = default;
                 if (item.Primitives.Count > 0)
                     item.Primitives[0].Write(ref first, NoTexture);
                 else
                     first.C0a = first.C0b = 0x3C003C00u;
-                rows[i] = Row(mount, drawn.Slot, item, 0, (uint)total, chunk) with
-                {
-                    PoolCount = 0, OutFirst = RunOrder + 2u * (uint)_runs.Count + 1u, DepthBase = first.C0a, OpaqueFirst = first.C0b,
-                };
-                _runs.Add(new Run(runFirst, at - runFirst));
-                runFirst = at;
+                rows[i] = Row(mount, drawn, 0) with { PoolCount = 0, LookColourLo = first.C0a, LookColourHi = first.C0b };
+                rows[i].ItemClips |= SpineCanvasItemRow.IsLook;
                 continue;
             }
 
@@ -220,23 +184,15 @@ internal sealed class SpineUi(ISpineWorld world, EntityStore store, Dictionary<u
                 p.Write(ref pool[(int)at + k], TextureOf(p.Texture));
             }
 
-            rows[i] = Row(mount, drawn.Slot, item, at, (uint)total, chunk);
-            if (_runs.Count > 0)
-                rows[i].ItemClips |= AfterLook;
+            rows[i] = Row(mount, drawn, at);
             at += (uint)count;
-            chunk += ((uint)count + 63u) / 64u;
         }
-
-        _runs.Add(new Run(runFirst, at - runFirst));
-        CollectionsMarshal.AsSpan(_runs).CopyTo(bridge.WriteInbox(Runs, _runs.Count));
 
         for (int i = 0; i < _gone.Count; i++)
             rows[_drawn.Count + i] = new SpineCanvasItemRow
             {
                 Entity = _mounts[_gone[i].Mount].Spine.EntityOf(_gone[i].Slot), Flags = SpineCanvasItemRow.Gone,
             };
-
-        bridge.SetScalar("canvasChunks", chunk);
     }
 
     /// <summary>Each mount's rows that carried a <c>CanvasItem</c> and no longer do; what each carries now becomes what it had.</summary>
@@ -245,7 +201,7 @@ internal sealed class SpineUi(ISpineWorld world, EntityStore store, Dictionary<u
         _gone.Clear();
         for (int m = 0; m < _mounts.Count; m++)
         {
-            (_, SpineResidentTree spine, bool[] had, _, _, _) = _mounts[m];
+            (_, SpineResidentTree spine, bool[] had, _) = _mounts[m];
             if (_has.Length < had.Length)
                 _has = new bool[had.Length];
             Span<bool> has = _has.AsSpan(0, had.Length);
@@ -261,8 +217,10 @@ internal sealed class SpineUi(ISpineWorld world, EntityStore store, Dictionary<u
         }
     }
 
-    private static SpineCanvasItemRow Row(Mount mount, int slot, CanvasItem item, uint at, uint total, uint chunk)
+    private static SpineCanvasItemRow Row(Mount mount, Drawn drawn, uint at)
     {
+        CanvasItem item = drawn.Item;
+        int slot = drawn.Slot;
         Transform2D t = item.Transform;
         Color tint = item.Modulate * item.SelfModulate;
         ResidentPaint paint = mount.Spine.PaintOf(slot);
@@ -276,17 +234,14 @@ internal sealed class SpineUi(ISpineWorld world, EntityStore store, Dictionary<u
             Clip = new Vector4(cut.Position.X, cut.Position.Y, cut.End.X, cut.End.Y),
             PoolFirst = at,
             PoolCount = (uint)item.Primitives.Count,
-            ItemClips = item is { Clip: true, UseCustomRect: true } ? 1u : 0u,
+            ItemClips = item is { Clip: true, UseCustomRect: true } ? SpineCanvasItemRow.Clips : 0u,
             TakesInput = mount.Host.Rows.Get(ResidentColumns.TakesInput, slot, 0u),
             Theme = paint.Theme,
             State = paint.State,
             HoverAtBits = BitConverter.SingleToUInt32Bits(paint.HoverAt),
             PressAtBits = BitConverter.SingleToUInt32Bits(paint.PressAt),
             DrawnBox = mount.Host.Rows.Get(ResidentColumns.DrawnBoxes, slot, Vector4.Zero),
-            OutFirst = at,
-            DepthBase = at,
-            OpaqueFirst = total - 1u - at,
-            ChunkFirst = chunk,
+            Z = drawn.Z,
         };
     }
 
@@ -320,8 +275,8 @@ internal sealed class SpineUi(ISpineWorld world, EntityStore store, Dictionary<u
             Color m = gpu.Modulate;
             Rect c = gpu.Clip;
             rows.Tree.SetMount(new Vector4(t.X.X, t.X.Y, t.Y.X, t.Y.Y), t.Origin, new Vector4(m.R, m.G, m.B, m.A),
-                new Vector4(c.X, c.Y, c.X + c.W, c.Y + c.H));
-            mounts.Add(new Mount(gpu.Tree, rows.Tree, rows.Had, gpu.Z, gpu.Sequence, shown));
+                new Vector4(c.X, c.Y, c.X + c.W, c.Y + c.H), gpu.Z, (uint)gpu.Sequence);
+            mounts.Add(new Mount(gpu.Tree, rows.Tree, rows.Had, shown));
         }
     }
 }

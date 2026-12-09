@@ -78,7 +78,11 @@ public struct SpineUiTreeMount
     public Vector4 Clip;
     public uint FirstRow, FirstEntry, Entries, FirstInstance;
     public uint FirstPiece, FirstRunSlot, DrawnThisFrame, Rows;
-    public uint Presses, Pad0, Pad1, Pad2;
+    public uint Presses;
+
+    /// <summary>Its mount's z, and when the walk reached it: where its rows paint among the other trees' (z first).</summary>
+    public int Z;
+    public uint Sequence, Pad0;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -93,11 +97,17 @@ public struct SpineCanvasDrawn
     public Vector4 Extra;
 }
 
-/// <summary><c>engine.canvas</c>'s <c>CanvasItemRow</c>: a row's <c>CanvasItem</c>, or with <see cref="Gone"/> its removal.</summary>
+/// <summary>
+/// <c>engine.canvas</c>'s <c>CanvasItemRow</c>: a row's <c>CanvasItem</c>, or with <see cref="Gone"/> its removal. Where
+/// it paints among every tree's rows, and where its primitives land, the GPU works out from its tree, paint rank and z.
+/// </summary>
 [StructLayout(LayoutKind.Sequential)]
 public struct SpineCanvasItemRow
 {
     public const uint Gone = 1u;
+
+    /// <summary><see cref="ItemClips"/> bits: its own clip cuts it; its material's look draws it in place of its recording.</summary>
+    public const uint Clips = 1u, IsLook = 4u;
 
     public uint Entity, Flags, Pad0, Pad1;
     public Vector4 Basis, Origin, Tint, Clip;
@@ -105,8 +115,9 @@ public struct SpineCanvasItemRow
     public uint Theme, State, HoverAtBits, PressAtBits;
     public Vector4 DrawnBox;
 
-    /// <summary>Its first slot in the frame's placed list, its depth base, its first opaque slot (counting down), its first chunk.</summary>
-    public uint OutFirst, DepthBase, OpaqueFirst, ChunkFirst;
+    /// <summary>Its z in its tree; a look's first primitive colour, a half4 pair (maybe a theme role), which colours the look.</summary>
+    public int Z;
+    public uint LookColourLo, LookColourHi, Pad2;
 }
 
 [StructLayout(LayoutKind.Sequential)]

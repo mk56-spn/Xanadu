@@ -181,9 +181,14 @@ public sealed class SpineResidentTree(IGpuBridge bridge, uint treeIndex, uint fi
                 yield return slot;
     }
 
-    /// <summary>Where the tree is drawn this frame: its place, tint and pixel clip (min x, y, max x, y).</summary>
-    public void SetMount(Vector4 basis, Vector2 origin, Vector4 tint, Vector4 clip)
+    /// <summary>
+    /// Where the tree is drawn this frame: its place, tint and pixel clip (min x, y, max x, y), and its mount's z and
+    /// sequence, which the GPU orders the trees' rows by.
+    /// </summary>
+    public void SetMount(Vector4 basis, Vector2 origin, Vector4 tint, Vector4 clip, int z, uint sequence)
     {
+        _mount.Z = z;
+        _mount.Sequence = sequence;
         _mount.Basis = basis;
         _mount.Origin = new Vector4(origin, 0f, 0f);
         _mount.Tint = tint;

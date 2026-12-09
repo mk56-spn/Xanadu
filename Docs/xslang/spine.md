@@ -170,8 +170,11 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
    - Every drawn row's recordings go up every frame; send only the changed ones once that costs anything.
 2. **Menus and screens.** Each step ends green, and the line moves only once nothing *foreign* is left above it.
    Built: a row foreign only for a material whose stack has a port draws with the port's look (`SpineLooks`,
-   `canvas_look_rects`), in one paint order with the canvas's runs (`canvasRuns`), and the engine plan holds the menus'
-   ported looks. Material values and textures go to the look's fields by name (the old stacks were renamed to the
+   `canvas_look_rects`), in one paint order with the canvas's runs, and the engine plan holds the menus' ported looks.
+   **The paint order is the GPU's** (`canvas_order_rows` / `_scan` / `_total`): the CPU sends each drawn row's
+   recording (in any order), its z and whether it is a look, and each mount's z and sequence; the GPU scans each tree's
+   rows by paint rank, places a row among the other trees' by binary search, and cuts the runs at the looks
+   (`canvas_look_rects`' `runEnds`). It also tags look rows `ItemLook` itself. Material values and textures go to the look's fields by name (the old stacks were renamed to the
    ports' names, decided 2026-12-09; a texture goes to a `uint` field as its bindless index); `Modulate` and `Unit`
    are worked out on the GPU from the laid world. Left from it:
    - **Not checked:** compile time and the pipeline count of the bigger engine plan, against the bench.
@@ -182,8 +185,9 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
       in `layers/`. An item's look calls its chain. A plain item (canvas primitives) with layers takes a
       look of its own: the canvas look with the chain applied, one generated look per chain in use.
       `Ui/text_gradient` (song select's banner) paints over a row's recorded text, so the row's primitives must
-      draw apart from the canvas look's runs. **The GPU groups them** (canvas_expand / the run spawner), never the
-      CPU: until the GPU can, it stays on the old path. Only `text_gradient` is on a menu; `Layers/*` are XIF nodes
+      draw apart from the canvas look's runs. **The GPU groups them**, never the CPU. The runs are now cut on the GPU
+      (`canvas_order_*`), so what is left is a row kind that cuts a run of its own around its recording (as a look
+      does, but drawing its primitives with its chain applied) and a canvas look per chain. Only `text_gradient` is on a menu; `Layers/*` are XIF nodes
       and decos (stage 3, out of scope).
    2. **Offscreen views and the post list.** `CanvasMaterial.Views` become `Surface` entities: the subtree is drawn
       into the surface (its rows' `Target`), and the look reads it. The post list becomes looks with `reads backdrop`
