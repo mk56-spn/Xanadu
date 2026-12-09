@@ -156,10 +156,13 @@ internal static class SpineWorldAbi
         foreach (SpineComponentSlot c in slots.Components)
         {
             string n = c.Name;
-            strides.Add($"uint(sizeof({n}))");
+            strides.Add($"_spineStride_{n}");
             sb.AppendLine($"static const uint _spineCompBit_{n} = {c.Kind}u;");
+            // A row's stride keeps every row 16-aligned: Slang loads and stores a uint4 through a pointer as if aligned,
+            // so a row 8 bytes off 16 lands its vectors 8 bytes early, and the playback's word copy moves them shifted.
+            sb.AppendLine($"static const uint _spineStride_{n} = (uint(sizeof({n})) + 15u) & ~15u;");
             AppendHas(sb, n, c.Kind);
-            sb.AppendLine($"{n}* _spineAt_{n}(uint id) {{ return ({n}*)_spineRowAt(id, {c.Kind}u, uint(sizeof({n}))); }}");
+            sb.AppendLine($"{n}* _spineAt_{n}(uint id) {{ return ({n}*)_spineRowAt(id, {c.Kind}u, _spineStride_{n}); }}");
             sb.AppendLine($"{n}* _spineAt_{n}(Entity e) {{ return _spineAt_{n}(e.id); }}");
             sb.AppendLine($"{n} _spineGet_{n}(uint id) {{ return _spineHas_{n}(id) ? *_spineAt_{n}(id) : ({n})0; }}");
             sb.AppendLine($"{n} _spineGet_{n}(Entity e) {{ return _spineGet_{n}(e.id); }}");

@@ -177,7 +177,7 @@ internal static class SpineSlangCodegen
                         continue;
                     sb.AppendLine(col.Access == Access.Out
                         ? $"    {col.Type} {col.Name} = ({col.Type})0;"
-                        : $"    {col.Type} {col.Name} = (({col.Type}*)_spineColumn(_arch, {slot.Kind}u))[_row];");
+                        : $"    {col.Type} {col.Name} = *({col.Type}*)(_spineColumn(_arch, {slot.Kind}u) + uint64_t(_row) * _spineStride_{col.Type});");
                 }
                 break;
             case IndexDomain idx:
@@ -198,7 +198,7 @@ internal static class SpineSlangCodegen
             foreach (Column col in edOut.Columns)
                 if (col.Access is Access.Out or Access.InOut && slots.Components.FirstOrDefault(c => c.Name == col.Type) is { } written)
                     sb.AppendLine(col.Access == Access.InOut
-                        ? $"    (({col.Type}*)_spineColumn(_arch, {written.Kind}u))[_row] = {col.Name};"
+                        ? $"    *({col.Type}*)(_spineColumn(_arch, {written.Kind}u) + uint64_t(_row) * _spineStride_{col.Type}) = {col.Name};"
                         : $"    _spineSet_{col.Type}({edOut.Entity}, {col.Name});");
         }
 

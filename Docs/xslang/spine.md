@@ -1086,9 +1086,10 @@ components, the entity tree (`TreeNode`; ui2d keeps `UiNode.parentId` as a plain
    the `get/has/at/set` accessors.
 4. ~~**Runtime passes**~~ Done 2026-12-09: playback runs after every recording step, draw prep runs indirect over its
    query, the readback carries the cap error words and `SpineWorldFullException` names the cap. `gpu-world` runs and
-   the viewer's own ui2d tree spawns, plays back and draws. **Open:** in that shot some `TextLine`s lose their first
-   8 characters (title, table header), others are fine. `TextLine` is 152 bytes, so every other row's `uint4 chars`
-   sits 8 bytes off 16; a misaligned-row read is the suspect, not confirmed. Column bases are 16-aligned.
+   the viewer's own ui2d tree spawns, plays back and draws. A component's row stride is `sizeof`
+   rounded up to 16 (`_spineStride_X`): Slang loads and stores a `uint4` through a pointer as if 16-aligned, so with
+   `TextLine`'s 152-byte rows every other row's vectors landed 8 bytes early and playback's word copy moved them
+   shifted (text lost its first 8 characters).
 5. **Port content** off raw access: ui2d (78 sites), canvas, notes, world_view; the id-indexed lists.
 6. ~~**World viewer**~~ Done 2026-12-09: reads the archetype table straight from the other world's device buffers
    (`SpineWorldView`: meta, archetype records, pool), shows capacity per archetype.
