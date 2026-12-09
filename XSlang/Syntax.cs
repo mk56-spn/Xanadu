@@ -115,6 +115,15 @@ public enum PoolKind { Surface, Buffer }
 public sealed record PoolItem(Span At, int Line, PoolKind Kind, string Name, string Count, IReadOnlyDictionary<string, string> Options)
     : Declaration(At, Line, Kind == PoolKind.Surface ? "Surface" : "Buffer", Name);
 
+/// <summary>
+/// <c>world { key: value, … }</c>: caps of the plan's GPU world (Docs/xslang/spine.md §10.8 item 3), each a whole-number
+/// constant expression. Every module may declare some; the plan takes the largest of each, else the default.
+/// </summary>
+public sealed record WorldItem(Span At, int Line, IReadOnlyDictionary<string, string> Caps) : Item(At, Line)
+{
+    public static readonly string[] Keys = ["pool", "commands", "values", "archetypes"];
+}
+
 /// <summary><c>[public] component Name { fields and methods }</c>: a world kind; <see cref="Body"/> is inside the braces.</summary>
 public sealed record ComponentItem(Span At, int Line, string Name, Span Body, bool IsPublic = false) : Item(At, Line);
 

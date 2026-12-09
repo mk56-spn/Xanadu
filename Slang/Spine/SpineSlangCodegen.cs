@@ -46,7 +46,7 @@ internal static class SpineSlangCodegen
             if (ir.Doll1Systems[i].Domain is EntityDomain ed)
                 queries[i] = QueryOf(q++, ed, slots);
         var prep = new SpineQuery(q++, [], []);
-        var layout = new SpineWorldLayout(ir.WorldEntities, ir.CpuEntities, slots.Components.Count, slots.Tags.Count, q);
+        var layout = WorldLayout(ir, slots, q);
         string header = SpineAbi.BuildHeader(ir, slots, layout, ambient) + SpineRuntimeCodegen.Shared() + SpineInstrumentation.Header(instrumentation) + SpineLaps.Header();
         var names = new SpineNames(slots);
         int prepArgs = ir.Doll1Systems.Count;
@@ -97,6 +97,24 @@ internal static class SpineSlangCodegen
             vertex.Add(new EmittedEntry(entry, "vertex", SpineDrawCodegen.Corner(sys, entry, slots, names), sys.Name, i));
         }
         return new EmittedModule(header, slots, compute, mesh, fragment, vertex, dispatches, layout);
+    }
+
+    /// <summary>The world's layout, its caps the largest any module's <c>world { … }</c> asks for, else the defaults.</summary>
+    private static SpineWorldLayout WorldLayout(SpineIr ir, SpineSlots slots, int queries)
+    {
+        var constants = new SpineConstants(ir.Helpers);
+        long? Cap(string key)
+        {
+            List<long> asked = [.. (ir.WorldCaps ?? []).Where(caps => caps.ContainsKey(key)).Select(caps => constants.Evaluate(caps[key])
+                ?? throw new XsError("spine", 0, $"world {key}: '{caps[key]}' isn't a whole-number constant"))];
+            return asked.Count == 0 ? null : asked.Max();
+        }
+        var defaults = new SpineWorldLayout(ir.WorldEntities, ir.CpuEntities, slots.Components.Count, slots.Tags.Count, queries);
+        return new SpineWorldLayout(ir.WorldEntities, ir.CpuEntities, slots.Components.Count, slots.Tags.Count, queries,
+            archetypes: (int)(Cap("archetypes") ?? defaults.Archetypes),
+            commands: (int)(Cap("commands") ?? defaults.Commands),
+            valueBytes: (int)(Cap("values") ?? defaults.ValueBytes),
+            poolBytes: Cap("pool") ?? defaults.PoolBytes);
     }
 
     /// <summary>An <c>each entity</c> system's query: its <c>in</c> and <c>inout</c> columns and <c>with</c> kinds required, <c>without</c> excluded.</summary>

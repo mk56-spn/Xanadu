@@ -31,7 +31,7 @@ internal static class SpinePlaybackPasses
             {
                 if (_tid.x >= _spinePbCommands()) return;
                 uint4 cmd = _spineCommands()[_tid.x];
-                uint id = cmd.x, op = cmd.y & 255u, kind = cmd.y >> 8u;
+                uint id = cmd.x, op = cmd.y & 255u, kind = (cmd.y >> 8u) & 255u;
                 if (id >= SPINE_ENTITIES) return;
                 uint was;
                 InterlockedCompareExchange(_spineChangeOf()[id], SPINE_NONE, 0xFFFFFFFEu, was);
@@ -51,7 +51,8 @@ internal static class SpinePlaybackPasses
                 {
                     uint slot = _spineFoldSlot(id, kind, true);
                     if (slot == SPINE_NONE) { _spineFail(SPINE_ERR_COMMANDS, SPINE_FOLD + 1u); return; }
-                    InterlockedMax(_spineFold()[slot].y, cmd.z + 1u, was);
+                    uint64_t prior;
+                    InterlockedMax(_spineFold()[slot].seq, _spineCmdSeq(cmd) + 1ull, prior);
                 }
             }
             """);
@@ -69,7 +70,7 @@ internal static class SpinePlaybackPasses
             {
                 if (_tid.x >= _spinePbCommands()) return;
                 uint4 cmd = _spineCommands()[_tid.x];
-                uint id = cmd.x, op = cmd.y & 255u, kind = cmd.y >> 8u, was;
+                uint id = cmd.x, op = cmd.y & 255u, kind = (cmd.y >> 8u) & 255u, was;
                 if (id >= SPINE_ENTITIES) return;
                 uint c = _spineChangeOf()[id];
                 if (c >= SPINE_CHANGES) return;
@@ -78,7 +79,7 @@ internal static class SpinePlaybackPasses
                 if (op == SPINE_OP_DELETE) { InterlockedOr(r[SPINE_C_FLAGS], SPINE_F_DELETE, was); return; }
                 InterlockedAdd(r[SPINE_C_SLOT], 1u, was);
                 uint slot = _spineFoldSlot(id, kind, false);
-                if (slot == SPINE_NONE || _spineFold()[slot].y != cmd.z + 1u) return;
+                if (slot == SPINE_NONE || _spineFold()[slot].seq != _spineCmdSeq(cmd) + 1ull) return;
                 uint bit = 1u << (kind & 31u);
                 if (op == SPINE_OP_ADD) InterlockedOr(r[SPINE_C_KEY + (kind >> 5u)], bit, was);
                 else InterlockedAnd(r[SPINE_C_KEY + (kind >> 5u)], ~bit, was);

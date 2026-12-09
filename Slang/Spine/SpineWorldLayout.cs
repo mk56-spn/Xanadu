@@ -17,6 +17,9 @@ public enum SpineWorldCap
     DeadTarget,
     Threads,
     FreeBlocks,
+    Draws,
+    MeshEntities,
+    Statements,
 }
 
 /// <summary>
@@ -52,6 +55,8 @@ public sealed record SpineWorldLayout
         CpuIds = cpuIds;
         Components = components;
         Kinds = components + tags;
+        if (Kinds > 256)
+            throw new System.InvalidOperationException($"a Spine world holds 256 component and tag kinds; this plan has {Kinds} (a command keeps its kind in 8 bits)");
         KeyWords = Math.Max(1, (Kinds + 31) / 32);
         Queries = Math.Max(1, queries);
         Archetypes = archetypes;
@@ -73,7 +78,7 @@ public sealed record SpineWorldLayout
         ChangeOf = Region(4L * ids);
         Archs = Region(4L * ArchWords * archetypes);
         ArchHash = Region(4L * 2 * archetypes);
-        Fold = Region(8L * 2 * commands);
+        Fold = Region(16L * 2 * commands);
         ChangeRecords = Region(4L * ChangeWords * Changes);
         Misses = Region(4L * Changes);
         Holes = Region(4L * Changes);

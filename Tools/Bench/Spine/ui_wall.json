@@ -1,0 +1,6 @@
+{
+  "spine": ["misc.ui_wall", "misc.ui_wall.frag"],
+  "title": "Spine world: the UI wall in 3D, 500k ui2d nodes laid out by the tower way",
+  "frames": 60, "warmup": 60, "rounds": 1,
+  "sweep": { "items": [500000] }
+}

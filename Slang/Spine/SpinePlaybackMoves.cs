@@ -203,10 +203,10 @@ internal static class SpinePlaybackMoves
             {
                 if (_tid.x >= _spinePbCommands()) return;
                 uint4 cmd = _spineCommands()[_tid.x];
-                uint id = cmd.x, op = cmd.y & 255u, kind = cmd.y >> 8u;
+                uint id = cmd.x, op = cmd.y & 255u, kind = (cmd.y >> 8u) & 255u;
                 if (id >= SPINE_ENTITIES || (op != SPINE_OP_ADD && op != SPINE_OP_REMOVE)) return;
                 uint slot = _spineFoldSlot(id, kind, false);
-                bool wins = slot != SPINE_NONE && _spineFold()[slot].y == cmd.z + 1u;
+                bool wins = slot != SPINE_NONE && _spineFold()[slot].seq == _spineCmdSeq(cmd) + 1ull;
                 _spineCommands()[_tid.x].z = slot;
                 if (!wins || op != SPINE_OP_ADD || cmd.w == SPINE_NONE || kind >= SPINE_COMPONENTS || !_spineHasKind(id, kind)) return;
                 uint s = _spineStrides[kind];
@@ -222,7 +222,7 @@ internal static class SpinePlaybackMoves
                 uint4 cmd = _spineCommands()[_tid.x];
                 if (cmd.x < SPINE_ENTITIES) _spineChangeOf()[cmd.x] = SPINE_NONE;
                 uint op = cmd.y & 255u;
-                if ((op == SPINE_OP_ADD || op == SPINE_OP_REMOVE) && cmd.z < SPINE_FOLD) _spineFold()[cmd.z] = uint2(0u, 0u);
+                if ((op == SPINE_OP_ADD || op == SPINE_OP_REMOVE) && cmd.z < SPINE_FOLD) _spineFold()[cmd.z] = (SpineFoldEntry)0;
             }
             """);
 

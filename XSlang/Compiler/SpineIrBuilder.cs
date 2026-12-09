@@ -37,6 +37,7 @@ public static class SpineIrBuilder
         List<SpineCornerSystem> corners = [];
         List<SpineFragmentSystem> fragments = [];
         List<SpineHelper> helpers = [];
+        List<IReadOnlyDictionary<string, string>> worldCaps = [];
 
         foreach (XsFile file in program.Files)
         {
@@ -68,6 +69,9 @@ public static class SpineIrBuilder
                     case TextureItem tex:
                         textures.Add(new SpineTexture(tex.Name, tex.Layers));
                         break;
+                    case WorldItem world:
+                        worldCaps.Add(world.Caps);
+                        break;
                     case PoolItem pool:
                         AddPool(pool, surfacePools, bufferPools);
                         break;
@@ -98,7 +102,7 @@ public static class SpineIrBuilder
 
         return new SpineIr(
             modules, imports, slangImports, components, tags, inboxes, outboxes, uniforms, textures,
-            surfacePools, bufferPools, doll1, geometry, corners, fragments, helpers);
+            surfacePools, bufferPools, doll1, geometry, corners, fragments, helpers, WorldCaps: worldCaps);
     }
 
     private static void AddPool(PoolItem pool, List<SpineSurfacePool> surfaces, List<SpineBufferPool> buffers)

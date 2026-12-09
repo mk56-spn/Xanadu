@@ -237,7 +237,7 @@ Drawn canvasFollowed(Drawn p, uint kind, float4 drawn, float4 box) {
 
 // 1. Resolve CPU instances + resident UI entities, latch hover/press, emit 64-prim chunks
 system canvas_resolve
-    after ui2d_hit_large
+    after ui2d_settle
     when canvasResolveCount > 0u
     each i < canvasResolveCount
 {

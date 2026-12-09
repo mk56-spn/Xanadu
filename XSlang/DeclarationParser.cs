@@ -15,6 +15,8 @@ internal static class DeclarationParser
                 : null;
         }
 
+        if (k + 1 < cursor.Tokens.Count && cursor.Tokens[k].Is("world") && cursor.Tokens[k + 1].Is("{"))
+            return "world";
         if (k + 1 >= cursor.Tokens.Count || !cursor.Tokens[k].IsWord || !cursor.Tokens[k + 1].IsWord)
             return null;
         string word = cursor.Tokens[k].Text;
@@ -44,6 +46,7 @@ internal static class DeclarationParser
             "resource" => Resource(cursor, first, said),
             "block" => Block(cursor, first, said),
             "pool" => Pool(cursor, first),
+            "world" => World(cursor, first),
             "module" => Module(cursor, first),
             "use" => Import(cursor, first),
             "component" => Component(cursor, first, isPublic),
@@ -230,6 +233,25 @@ internal static class DeclarationParser
         cursor.Expect("}");
         cursor.Accept(";");
         return new PoolItem(Through(cursor, first), first.Line, kind, name, count, options);
+    }
+
+    /// <summary><c>world { pool: bytes, commands: n, values: bytes, archetypes: n }</c>: the plan's world caps.</summary>
+    private static WorldItem World(Cursor cursor, Token first)
+    {
+        var caps = new Dictionary<string, string>(StringComparer.Ordinal);
+        cursor.Expect("{");
+        while (!cursor.Done && !cursor.Peek().Is("}"))
+        {
+            string key = cursor.Name();
+            if (!WorldItem.Keys.Contains(key))
+                throw cursor.Error($"world takes {string.Join(", ", WorldItem.Keys)}; got '{key}'");
+            cursor.Expect(":");
+            caps[key] = cursor.Expression(",", "}");
+            cursor.Accept(",");
+        }
+        cursor.Expect("}");
+        cursor.Accept(";");
+        return new WorldItem(Through(cursor, first), first.Line, caps);
     }
 
     private static ComponentItem Component(Cursor cursor, Token first, bool isPublic)

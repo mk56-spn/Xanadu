@@ -54,7 +54,11 @@ internal static class SpineWorldAbi
             uint* _spineArch(uint a) { return (uint*)(_spineWorldBase() + SPINE_AT_ARCHS) + a * SPINE_ARCH_WORDS; }
             uint* _spineArchHash() { return (uint*)(_spineWorldBase() + SPINE_AT_ARCH_HASH); }
             uint4* _spineCommands() { {{SpineAbi.SlotAddr(SpinePlan.CommandsSlot)}} return (uint4*)_a; }
-            uint2* _spineFold() { return (uint2*)(_spineWorldBase() + SPINE_AT_FOLD); }
+            /// A fold slot: its (entity, kind) key, and the latest order key (+ 1) of the commands aimed at it.
+            struct SpineFoldEntry { uint key; uint pad; uint64_t seq; };
+            SpineFoldEntry* _spineFold() { return (SpineFoldEntry*)(_spineWorldBase() + SPINE_AT_FOLD); }
+            /// A command's order key: its top 16 bits ride above op and kind.
+            uint64_t _spineCmdSeq(uint4 cmd) { return (uint64_t(cmd.y >> 16u) << 32u) | uint64_t(cmd.z); }
             uint* _spineChange(uint c) { return (uint*)(_spineWorldBase() + SPINE_AT_CHANGES) + c * SPINE_CHANGE_WORDS; }
             uint* _spineMisses() { return (uint*)(_spineWorldBase() + SPINE_AT_MISSES); }
             uint* _spineHoles() { return (uint*)(_spineWorldBase() + SPINE_AT_HOLES); }
@@ -91,22 +95,23 @@ internal static class SpineWorldAbi
             }
 
             // ── Recording (CommandBuffer): one command a structural change, folded and played back after the step ──
-            static uint _spineSeq = 0u;
+            static uint64_t _spineSeq = 0ull;
             static uint _spineSeqThread = 0u;
-            /// Each thread's commands are ordered by (round, thread, statement): the last one per entity and kind wins.
-            /// Every step starts it; only a thread that records needs its index to fit the key (checked in _spineRecord).
+            /// Each thread's commands are ordered by a 48-bit key, (round: 5 bits, thread: 24, statement: 19): the last one per
+            /// entity and kind wins. Every step starts it; only a thread that records needs its index to fit (_spineRecord).
             void _spineSeqStart(uint thread)
             {
                 _spineSeqThread = thread;
-                _spineSeq = (min(_spineFrame.round, 31u) << 27u) | ((thread & 0x7FFFFu) << 8u);
+                _spineSeq = (uint64_t(min(_spineFrame.round, 31u)) << 43u) | (uint64_t(thread & 0xFFFFFFu) << 19u);
             }
             void _spineRecord(uint id, uint op, uint kind, uint value)
             {
-                if (_spineSeqThread >= (1u << 19u)) { _spineFail(SPINE_ERR_THREADS, _spineSeqThread + 1u); return; }
+                if (_spineSeqThread >= (1u << 24u)) { _spineFail(SPINE_ERR_THREADS, _spineSeqThread + 1u); return; }
+                if ((_spineSeq & 0x7FFFFull) == 0x7FFFFull) { _spineFail(SPINE_ERR_STATEMENTS, 0x80000u); return; }
                 uint i;
                 InterlockedAdd(_spineWorld()->cmdCount, 1u, i);
                 if (i >= SPINE_CMDS) { _spineFail(SPINE_ERR_COMMANDS, i + 1u); return; }
-                _spineCommands()[i] = uint4(id, op | (kind << 8u), _spineSeq, value);
+                _spineCommands()[i] = uint4(id, op | ((kind & 255u) << 8u) | (uint(_spineSeq >> 32u) << 16u), uint(_spineSeq), value);
                 _spineSeq++;
             }
             /// Bytes in this playback's value arena for an added component's value; SPINE_NONE when full.

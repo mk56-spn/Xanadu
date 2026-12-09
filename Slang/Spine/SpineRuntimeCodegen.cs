@@ -28,7 +28,7 @@ internal static class SpineRuntimeCodegen
                 uint i = _tid.x;
                 if (i < SPINE_ENTITIES) { SpineNode n = { SPINE_NONE, 0u, 1u }; _spineNodes()[i] = n; _spineChangeOf()[i] = SPINE_NONE; }
                 if (i < SPINE_HASH) _spineArchHash()[i] = 0u;
-                if (i < SPINE_FOLD) _spineFold()[i] = uint2(0u, 0u);
+                if (i < SPINE_FOLD) _spineFold()[i] = (SpineFoldEntry)0;
                 if (i < SPINE_QUERY_WORDS * SPINE_QUERIES) _spineQuery(0u)[i] = 0u;
                 if (i < 32u) _spineFreeBlocks(i)[0] = 0u;
                 if (i < SPINE_VOID_BYTES / 4u) ((uint*)_spinePoolAt())[i] = 0u;
@@ -214,6 +214,8 @@ internal static class SpineRuntimeCodegen
                         InterlockedAdd(meshCmds[mesh].vertexCount, 1u, slot);
                         if (slot < {{SpinePlan.MeshEntitiesPerShader}}u)
                             world->meshEntities[mesh * {{SpinePlan.MeshEntitiesPerShader}}u + slot] = e;
+                        else
+                            _spineFail(SPINE_ERR_MESHENTITIES, slot + 1u);
                         continue;
                     }
 
@@ -222,7 +224,7 @@ internal static class SpineRuntimeCodegen
                     if (primitives == 0u) continue;
                     uint idx;
                     InterlockedAdd(counts[opaque ? 0u : 1u], 1u, idx);
-                    if (idx >= {{SpinePlan.MaxDraws}}u) continue;
+                    if (idx >= {{SpinePlan.MaxDraws}}u) { _spineFail(SPINE_ERR_DRAWS, idx + 1u); continue; }
                     SpineDrawCmd cmd = { source * _spinePrepCount + s, corners, primitives, 0u, e, order, 0u, 0u };
                     _spineCmds(opaque ? {{SpinePlan.OpaqueCommandsSlot}}u : {{SpinePlan.OrderedCommandsSlot}}u)[idx] = cmd;
                 }

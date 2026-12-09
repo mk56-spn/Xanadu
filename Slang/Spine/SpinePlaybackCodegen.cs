@@ -121,13 +121,13 @@ internal static class SpinePlaybackCodegen
         uint _spineFoldSlot(uint id, uint kind, bool claim)
         {
             uint key = ((id << 8u) | (kind & 255u)) + 1u;
-            uint2* fold = _spineFold();
+            SpineFoldEntry* fold = _spineFold();
             uint slot = (key * 2654435761u) & (SPINE_FOLD - 1u);
             for (uint probe = 0u; probe < SPINE_FOLD; probe++)
             {
                 uint was;
-                if (claim) InterlockedCompareExchange(fold[slot].x, 0u, key, was);
-                else was = fold[slot].x;
+                if (claim) InterlockedCompareExchange(fold[slot].key, 0u, key, was);
+                else was = fold[slot].key;
                 if (was == key || (claim && was == 0u)) return slot;
                 if (was == 0u) return SPINE_NONE;
                 slot = (slot + 1u) & (SPINE_FOLD - 1u);

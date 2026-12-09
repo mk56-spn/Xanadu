@@ -161,7 +161,8 @@ public sealed record SpineIr(
     IReadOnlyList<SpineHelper> Helpers,
     int FrameArenaBytes = 16 * 1024 * 1024,
     int WorldEntities = SpineIr.DefaultWorldEntities,
-    int CpuEntities = SpineIr.DefaultCpuEntities)
+    int CpuEntities = SpineIr.DefaultCpuEntities,
+    IReadOnlyList<IReadOnlyDictionary<string, string>>? WorldCaps = null)
 {
     /// <summary>Entity ids in the GPU world (the node table's rows; columns live in archetypes).</summary>
     public const int DefaultWorldEntities = 1 << 20;
