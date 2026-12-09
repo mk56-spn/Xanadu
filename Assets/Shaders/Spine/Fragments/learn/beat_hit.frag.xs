@@ -48,7 +48,7 @@ float4 beatHitShade(ItemInput i)
 }
 
 system beat_hit_look
-    each fragment px of entity e (with BeatHit)
+    each fragment px of entity e with BeatHit
     reads backdrop
 {
     ItemInput i = itemInput(px);

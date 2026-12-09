@@ -171,11 +171,9 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
    ports' names, decided 2026-12-09; a texture goes to a `uint` field as its bindless index); `Modulate` and `Unit`
    are worked out on the GPU from the laid world. Left from it:
    - **Not checked:** compile time and the pipeline count of the bigger engine plan, against the bench.
-   - **Not covered:** a look that reads only a tag, matrix values, a material's views of subtrees (step 5), and a
-     turned row (its `DrawRect` is its bounds) or a row's clip cutting its look.
-   - A hot reload of the engine plan leaves `SpineLooks` believing its values went up: the rows draw nothing until
-     their material changes.
-   - Waiting for a port (F3's GPU tab lists them): `Ui/colour_hue`, `Ui/colour_square`; `Ui/text_gradient` is step 4.
+   - **Not covered:** matrix values, a material's views of subtrees (step 2), and a turned row (its `DrawRect` is its
+     bounds: the profile editor's tilted card shows it once the line is below it) or a row's clip cutting its look.
+   - Waiting for a port (F3's GPU tab lists them): `Ui/text_gradient` is step 1.
    1. **Layers as function chains** (§9.3 item 1). `Layers/*` and `Ui/text_gradient` become pure functions of a colour
       in `Systems/layers/`. An item's look calls its chain. A plain item (canvas primitives) with layers takes a
       look of its own: the canvas look with the chain applied, one generated look per chain in use.

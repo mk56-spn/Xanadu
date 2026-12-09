@@ -18,6 +18,10 @@ public interface ISpineWorld : IDisposable
     /// <summary>True when a plan is loaded.</summary>
     bool Active { get; }
 
+    /// <summary>How many plans this world has loaded: a new number means a new plan and an empty world, so whatever
+    /// the CPU sent the old one has to go up again.</summary>
+    int Loads { get; }
+
     /// <summary>Why the last <see cref="Boot"/> left no world, or null.</summary>
     string? Problem { get; }
 
@@ -54,10 +58,14 @@ public interface ISpineWorld : IDisposable
     void Add(int entity, string kind, ReadOnlySpan<byte> bytes);
 
     /// <summary>
-    /// The component a look the loaded plan draws reads, when module <paramref name="module"/> (such as
-    /// <c>game.note_background</c>) declares it; null when the plan has no look of that module's, or no plan is loaded.
+    /// The component a look the loaded plan draws reads (or, reading none, the tag it draws), when module
+    /// <paramref name="module"/> (such as <c>game.note_background</c>) declares it; null when the plan has no look of
+    /// that module's, or no plan is loaded.
     /// </summary>
     string? LookOf(string module);
+
+    /// <summary>Whether <paramref name="kind"/> is a tag of the loaded plan (it holds no value).</summary>
+    bool IsTag(string kind);
 
     /// <summary>Adds a <see cref="Value"/>'s component, or sets the fields it set when the entity has it.</summary>
     void Add(int entity, SpineValue value);

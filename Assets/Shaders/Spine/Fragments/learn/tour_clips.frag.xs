@@ -23,7 +23,7 @@ float4 tourClipsShade()
 }
 
 system tour_clips_look
-    each fragment px of entity e (with TourClips)
+    each fragment px of entity e with TourClips
 {
     ItemInput i = itemInput(px);
     merge tourClipsShade() into e.target with blend mix;

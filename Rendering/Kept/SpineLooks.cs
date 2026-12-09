@@ -8,7 +8,8 @@ namespace Xanadu.Rendering.Kept;
 /// Materials as looks on their rows' entities (Docs/xslang/spine.md §8.6 stage 2): a row whose material's stack has a
 /// port draws with the port's look in place of its recording. The old stack <c>Assets/Shaders/&lt;Group&gt;/&lt;name&gt;</c>
 /// is the Spine module <c>&lt;group&gt;.&lt;name&gt;</c>, and its look reads that module's component: the row's entity gets
-/// it, each material value going to the field of the same name, and the <c>ItemLook</c> tag, which
+/// it, each material value going to the field of the same name (or, for a look keyed by a tag, the tag), and the
+/// <c>ItemLook</c> tag, which
 /// <c>canvas_look_rects</c> places it by. A row that stops being one loses them again.
 /// </summary>
 /// <param name="sampled">A canvas texture's bindless index, 0 when it has none: what a material texture becomes in the
@@ -24,6 +25,7 @@ internal sealed class SpineLooks(ISpineWorld world, Func<ulong, uint> sampled)
     private readonly HashSet<uint> _seen = [];
     private readonly List<uint> _left = [];
     private readonly Dictionary<string, int> _waiting = new(StringComparer.Ordinal);
+    private int _loads;
 
     /// <summary>Rows above the line drawn by the old path because their material has no port yet, by shader, last frame.</summary>
     public IReadOnlyDictionary<string, int> Waiting => _waiting;
@@ -41,6 +43,10 @@ internal sealed class SpineLooks(ISpineWorld world, Func<ulong, uint> sampled)
     {
         _seen.Clear();
         _waiting.Clear();
+        // A new plan starts with an empty world: nothing sent to the old one is there.
+        if (_loads != world.Loads)
+            _sent.Clear();
+        _loads = world.Loads;
     }
 
     /// <summary>A row above the line whose material has no port: it stays on the old path, and is counted.</summary>
@@ -59,6 +65,14 @@ internal sealed class SpineLooks(ISpineWorld world, Func<ulong, uint> sampled)
         string component = world.LookOf(Module(material.Shader))!;
         if (was.Component is { } old && old != component)
             world.Remove((int)entity, old);
+
+        if (world.IsTag(component))
+        {
+            world.Add((int)entity, component, []);
+            world.Add((int)entity, Tag, []);
+            _sent[entity] = new Sent(material, material.Version, component);
+            return;
+        }
 
         SpineValue value = world.Value(component);
         foreach ((string name, Vector4 v) in material.Values)

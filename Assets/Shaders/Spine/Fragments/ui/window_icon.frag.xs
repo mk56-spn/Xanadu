@@ -3,7 +3,7 @@ use ui.window_icon;
 import xanadu.art;
 
 system window_icon_look
-    each fragment px of entity e (with WindowIcon)
+    each fragment px of entity e with WindowIcon
 {
     ItemInput i = itemInput(px);
     let s = Star(3, 28).scaled(beats.bounce() / 2).rotated(time * 3).moved(float2(1, 0)).measured();

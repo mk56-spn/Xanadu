@@ -34,7 +34,7 @@ float4 tourFilterShade(ItemInput i, Canvas canvas)
 }
 
 system tour_filter_look
-    each fragment px of entity e (with TourFilter)
+    each fragment px of entity e with TourFilter
     reads backdrop
 {
     ItemInput i = itemInput(px);

@@ -272,6 +272,8 @@ internal static class SystemParser
         List<Column> columns = [];
         do
         {
+            if (cursor.Peek().Is("with") || cursor.Peek().Is("without"))
+                throw cursor.Error($"tags go after the columns, outside the brackets: `entity e (in T t) {cursor.Peek().Text} Tag`, or `entity e {cursor.Peek().Text} Tag` reading none");
             Access access = cursor.Accept("inout") ? Access.InOut : cursor.Accept("out") ? Access.Out : cursor.Accept("in") ? Access.In : Access.In;
             string type = cursor.Type();
             columns.Add(new Column(access, type, cursor.Name()));

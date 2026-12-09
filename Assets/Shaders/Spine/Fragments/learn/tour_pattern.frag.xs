@@ -39,7 +39,7 @@ float4 tourPatternShade()
 }
 
 system tour_pattern_look
-    each fragment px of entity e (with TourPattern)
+    each fragment px of entity e with TourPattern
 {
     ItemInput i = itemInput(px);
     merge tourPatternShade() into e.target with blend mix;

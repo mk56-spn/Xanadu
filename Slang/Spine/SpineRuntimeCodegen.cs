@@ -150,7 +150,7 @@ internal static class SpineRuntimeCodegen
         {
             SpineFragmentSystem f = ir.FragmentSystems[i];
             string? component = f.Domain.Columns.Count > 0 ? f.Domain.Columns[0].Type : null;
-            // Keyed by its first component, or by its first tag when it reads none (`each fragment px of entity e (with T)`).
+            // Keyed by its first component, or by its first tag when it reads none (`each fragment px of entity e with T`).
             int kind = component is not null ? IndexOf(slots, component)
                 : f.Domain.With.Count > 0 && slots.Tags.FirstOrDefault(t => t.Name == f.Domain.With[0]) is { } tag ? tag.Kind
                 : -1;

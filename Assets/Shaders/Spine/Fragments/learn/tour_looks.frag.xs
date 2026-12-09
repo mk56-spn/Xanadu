@@ -40,7 +40,7 @@ float4 tourLooksShade()
 }
 
 system tour_looks_look
-    each fragment px of entity e (with TourLooks)
+    each fragment px of entity e with TourLooks
     reads backdrop
 {
     ItemInput i = itemInput(px);

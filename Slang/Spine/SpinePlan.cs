@@ -42,12 +42,16 @@ public sealed record GeometryShaderEntry(
 /// </summary>
 public sealed record CornerShaderEntry(int Source, string Name, CompiledShader Shader);
 
-/// <summary>Compiled Doll 3 fragment shader entry with full Doll ancestry and MRT merge targets.</summary>
+/// <summary>
+/// Compiled Doll 3 fragment shader entry with full Doll ancestry and MRT merge targets. It is keyed by its
+/// <see cref="PrimaryComponent"/>, or by its <see cref="PrimaryTag"/> when it reads none.
+/// </summary>
 public sealed record FragmentShaderEntry(
     int Id,
     string Name,
     CompiledShader Shader,
     string? PrimaryComponent,
+    string? PrimaryTag,
     bool ReadsBackdrop,
     bool Opaque,
     bool OrderDepth,

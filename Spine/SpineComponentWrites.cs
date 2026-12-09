@@ -29,11 +29,17 @@ internal sealed class SpineComponentWrites
         _looks.Clear();
         foreach (SpineComponentSlot c in plan.Components)
             _components[c.Name] = c;
+        Dictionary<string, string?> tagModules = new(System.StringComparer.Ordinal);
         foreach (SpineTagBit t in plan.Tags)
+        {
             _tags[t.Name] = t.Kind;
+            tagModules[t.Name] = t.Module;
+        }
         foreach (FragmentShaderEntry look in plan.Shaders.Fragments)
             if (look.PrimaryComponent is { } read && _components.TryGetValue(read, out SpineComponentSlot? c) && c.Module is { } module)
                 _looks.TryAdd(module, read);
+            else if (look.PrimaryTag is { } tag && tagModules.GetValueOrDefault(tag) is { } tagModule)
+                _looks.TryAdd(tagModule, tag);
         _records.Clear();
         _words.Clear();
         _entities = plan.WorldEntities;
@@ -43,6 +49,8 @@ internal sealed class SpineComponentWrites
     public SpineValue Value(string component) => new(Component(component));
 
     public string? LookOf(string module) => _looks.GetValueOrDefault(module);
+
+    public bool IsTag(string kind) => _tags.ContainsKey(kind);
 
     public void Add(int entity, SpineValue value) => Write(entity, value.Component, value.Bytes, value.Mask);
 

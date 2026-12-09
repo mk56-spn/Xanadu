@@ -66,6 +66,7 @@ internal sealed class SpineHost(GraphicsDevice device) : ISpineWorld
     /// <summary>Loads or replaces the active <see cref="SpinePlan"/> (hot-reloadable).</summary>
     public void Load(SpinePlan plan)
     {
+        Loads++;
         _runner?.Dispose();
         _runner = new SpineRunner(_device, plan, _channel);
         _writes.Use(plan);
@@ -106,6 +107,10 @@ internal sealed class SpineHost(GraphicsDevice device) : ISpineWorld
             use ui.board_grid.frag;
             use ui.run_toggle;
             use ui.run_toggle.frag;
+            use ui.colour_hue;
+            use ui.colour_hue.frag;
+            use ui.colour_square;
+            use ui.colour_square.frag;
             """;
         return LoadSources([("engine_spine.xs", engineEntry)], spineRoot);
     }
@@ -113,6 +118,10 @@ internal sealed class SpineHost(GraphicsDevice device) : ISpineWorld
     public SpineValue Value(string component) => _writes.Value(component);
 
     public string? LookOf(string module) => _writes.LookOf(module);
+
+    public bool IsTag(string kind) => _writes.IsTag(kind);
+
+    public int Loads { get; private set; }
 
     public void Add(int entity, string kind, ReadOnlySpan<byte> bytes) => _writes.Add(entity, kind, bytes);
 

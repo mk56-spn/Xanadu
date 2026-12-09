@@ -22,7 +22,7 @@ float4 tourColourShade(ItemInput i)
 }
 
 system tour_colour_look
-    each fragment px of entity e (with TourColour)
+    each fragment px of entity e with TourColour
 {
     ItemInput i = itemInput(px);
     merge tourColourShade(i) into e.target with blend mix;

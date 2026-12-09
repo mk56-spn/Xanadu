@@ -14,7 +14,7 @@ float4 shaderBackgroundShade(Canvas canvas)
 }
 
 system shader_background_look
-    each fragment px of entity e (with ShaderBackdrop)
+    each fragment px of entity e with ShaderBackdrop
 {
     ItemInput i = itemInput(px);
     merge shaderBackgroundShade(i.canvas) into e.target with blend mix;

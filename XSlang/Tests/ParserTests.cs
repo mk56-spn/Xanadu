@@ -195,6 +195,19 @@ public sealed class ParserTests
     }
 
     [Test]
+    public void ALookTagGoesOutsideTheBrackets()
+    {
+        const string body = " { merge float4(1.0) into e.target with blend mix; }";
+        var file = Parse("tag T;\nsystem look each fragment px of entity e with T" + body);
+        var domain = (FragmentDomain)file.Items.OfType<SystemItem>().Single().Domain;
+        Assert.That(domain.Columns, Is.Empty);
+        Assert.That(domain.With, Is.EqualTo(new[] { "T" }));
+
+        var error = Assert.Throws<XsError>(() => Parse("tag T;\nsystem look each fragment px of entity e (with T)" + body));
+        Assert.That(error!.Message, Does.Contain("outside the brackets"));
+    }
+
+    [Test]
     public void RasterQuadAndItemParse()
     {
         XsFile file = Parse("""

@@ -66,7 +66,7 @@ float4 writeOnShade()
 }
 
 system write_on_look
-    each fragment px of entity e (with WriteOn)
+    each fragment px of entity e with WriteOn
 {
     ItemInput i = itemInput(px);
     merge writeOnShade() into e.target with blend mix;

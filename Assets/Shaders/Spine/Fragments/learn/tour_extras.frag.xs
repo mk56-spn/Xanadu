@@ -33,7 +33,7 @@ float4 tourExtrasShade(ItemInput i)
 }
 
 system tour_extras_look
-    each fragment px of entity e (with TourExtras)
+    each fragment px of entity e with TourExtras
 {
     ItemInput i = itemInput(px);
     merge tourExtrasShade(i) into e.target with blend mix;

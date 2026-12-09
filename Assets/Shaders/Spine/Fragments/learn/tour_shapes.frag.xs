@@ -38,7 +38,7 @@ float4 tourShapesShade()
 }
 
 system tour_shapes_look
-    each fragment px of entity e (with TourShapes)
+    each fragment px of entity e with TourShapes
 {
     ItemInput i = itemInput(px);
     merge tourShapesShade() into e.target with blend mix;
