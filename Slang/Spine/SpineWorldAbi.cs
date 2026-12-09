@@ -1,0 +1,206 @@
+using System.Linq;
+using System.Collections.Generic;
+using System.Text;
+
+namespace Xanadu.Slang.Spine;
+
+/// <summary>
+/// The archetype world's part of the shared header (Docs/xslang/spine.md §10.5): the node table and archetype records
+/// in the world buffer (<see cref="SpineWorldLayout"/>), column addressing, the command stream systems record
+/// structural changes into, spawning from the free-id stack, and every kind's accessors (<c>get/has/at/set</c>).
+/// A value written to a component an entity already has goes in place at once, as Friflo's direct
+/// <c>AddComponent</c> on an existing component does; only changes of shape are recorded and wait for playback.
+/// </summary>
+internal static class SpineWorldAbi
+{
+    // Archetype record words (SpineWorldLayout.ArchWords).
+    public const int ACount = 0, ACap = 1, ABlock = 2, ARowBytes = 3, AIn = 4, AOut = 5, AHoleBase = 6, AHoleClaim = 7,
+        AFill = 8, AOldBlock = 9, AOldCap = 10, AFlags = 11, AKey = 12;
+
+    // Change record words (SpineWorldLayout.ChangeWords).
+    public const int CId = 0, COld = 1, CFlags = 2, CTarget = 3, CSlot = 4, CRow = 5, CKey = 6;
+
+    // Command ops (low byte of a command's second word; the kind sits above it).
+    public const int OpCreate = 1, OpDelete = 2, OpAdd = 3, OpRemove = 4;
+
+    // Change flags.
+    public const int FCreate = 1, FDelete = 2, FMoves = 4, FAlive = 8;
+
+    /// <summary>Marks a row's entity id as leaving its archetype during playback.</summary>
+    public const uint Leaving = 0x80000000u;
+
+    public static string Header(SpineWorldLayout layout, SpineSlots slots)
+    {
+        var sb = new StringBuilder(16384);
+        sb.Append(layout.Constants());
+        sb.AppendLine($$"""
+            static const uint SPINE_NONE = 0xFFFFFFFFu;
+            static const uint SPINE_A_COUNT = {{ACount}}u, SPINE_A_CAP = {{ACap}}u, SPINE_A_BLOCK = {{ABlock}}u, SPINE_A_ROWBYTES = {{ARowBytes}}u;
+            static const uint SPINE_A_IN = {{AIn}}u, SPINE_A_OUT = {{AOut}}u, SPINE_A_HOLEBASE = {{AHoleBase}}u, SPINE_A_HOLECLAIM = {{AHoleClaim}}u;
+            static const uint SPINE_A_FILL = {{AFill}}u, SPINE_A_OLDBLOCK = {{AOldBlock}}u, SPINE_A_OLDCAP = {{AOldCap}}u, SPINE_A_FLAGS = {{AFlags}}u;
+            static const uint SPINE_A_KEY = {{AKey}}u, SPINE_A_COL = {{AKey}}u + SPINE_KEY_WORDS;
+            static const uint SPINE_C_ID = {{CId}}u, SPINE_C_OLD = {{COld}}u, SPINE_C_FLAGS = {{CFlags}}u, SPINE_C_TARGET = {{CTarget}}u;
+            static const uint SPINE_C_SLOT = {{CSlot}}u, SPINE_C_ROW = {{CRow}}u, SPINE_C_KEY = {{CKey}}u;
+            static const uint SPINE_OP_CREATE = {{OpCreate}}u, SPINE_OP_DELETE = {{OpDelete}}u, SPINE_OP_ADD = {{OpAdd}}u, SPINE_OP_REMOVE = {{OpRemove}}u;
+            static const uint SPINE_F_CREATE = {{FCreate}}u, SPINE_F_DELETE = {{FDelete}}u, SPINE_F_MOVES = {{FMoves}}u, SPINE_F_ALIVE = {{FAlive}}u;
+            static const uint SPINE_LEAVING = 0x{{Leaving:X8}}u;
+
+            struct SpineNode { uint arch; uint row; uint rev; };
+
+            uint64_t _spineWorldBase() { {{SpineAbi.SlotAddr(SpinePlan.WorldSlot)}} return _a; }
+            SpineNode* _spineNodes() { return (SpineNode*)(_spineWorldBase() + SPINE_AT_NODES); }
+            uint* _spineFreeIds() { return (uint*)(_spineWorldBase() + SPINE_AT_FREE_IDS); }
+            uint* _spineChangeOf() { return (uint*)(_spineWorldBase() + SPINE_AT_CHANGE_OF); }
+            uint* _spineArch(uint a) { return (uint*)(_spineWorldBase() + SPINE_AT_ARCHS) + a * SPINE_ARCH_WORDS; }
+            uint* _spineArchHash() { return (uint*)(_spineWorldBase() + SPINE_AT_ARCH_HASH); }
+            uint4* _spineCommands() { {{SpineAbi.SlotAddr(SpinePlan.CommandsSlot)}} return (uint4*)_a; }
+            uint2* _spineFold() { return (uint2*)(_spineWorldBase() + SPINE_AT_FOLD); }
+            uint* _spineChange(uint c) { return (uint*)(_spineWorldBase() + SPINE_AT_CHANGES) + c * SPINE_CHANGE_WORDS; }
+            uint* _spineMisses() { return (uint*)(_spineWorldBase() + SPINE_AT_MISSES); }
+            uint* _spineHoles() { return (uint*)(_spineWorldBase() + SPINE_AT_HOLES); }
+            uint* _spineTouchedTargets() { return (uint*)(_spineWorldBase() + SPINE_AT_TOUCHED_TARGETS); }
+            uint* _spineTouchedSources() { return (uint*)(_spineWorldBase() + SPINE_AT_TOUCHED_SOURCES); }
+            uint* _spineFreeBlocks(uint cls) { return (uint*)(_spineWorldBase() + SPINE_AT_FREE_BLOCKS) + cls * (SPINE_FREE_PER_CLASS + 1u); }
+            uint* _spineQuery(uint q) { return (uint*)(_spineWorldBase() + SPINE_AT_QUERIES) + q * SPINE_QUERY_WORDS; }
+            uint64_t _spineValuesAt() { return _spineWorldBase() + SPINE_AT_VALUES; }
+            uint64_t _spinePoolAt() { return _spineWorldBase() + SPINE_AT_POOL; }
+
+            /// Raises a cap's error word (SpineWorldCap) to at least what was asked for; the CPU reads it back and throws.
+            void _spineFail(uint cap, uint asked) { uint was; InterlockedMax(_spineWorld()->errors[cap], asked, was); }
+
+            bool _spineArchHas(uint a, uint kind) { return ((_spineArch(a)[SPINE_A_KEY + (kind >> 5u)] >> (kind & 31u)) & 1u) != 0u; }
+            bool _spineAlive(uint id) { return id < SPINE_ENTITIES && _spineNodes()[id].arch != SPINE_NONE; }
+            bool _spineHasKind(uint id, uint kind) { if (id >= SPINE_ENTITIES) return false; uint a = _spineNodes()[id].arch; return a != SPINE_NONE && _spineArchHas(a, kind); }
+            /// Where component `comp`'s column of archetype `a` starts; 0 when the archetype lacks it.
+            uint64_t _spineColumn(uint a, uint comp)
+            {
+                uint* r = _spineArch(a);
+                uint per = r[SPINE_A_COL + comp];
+                if (per == SPINE_NONE || r[SPINE_A_BLOCK] == SPINE_NONE) return 0ull;
+                return _spinePoolAt() + uint64_t(r[SPINE_A_BLOCK]) + uint64_t(r[SPINE_A_CAP]) * uint64_t(per);
+            }
+            uint* _spineIds(uint a) { return (uint*)(_spinePoolAt() + uint64_t(_spineArch(a)[SPINE_A_BLOCK])); }
+            /// A component's row for entity `id`, or the void (written, never read) when it lacks it.
+            uint64_t _spineRowAt(uint id, uint comp, uint stride)
+            {
+                if (id >= SPINE_ENTITIES) return _spinePoolAt();
+                SpineNode n = _spineNodes()[id];
+                if (n.arch == SPINE_NONE) return _spinePoolAt();
+                uint64_t c = _spineColumn(n.arch, comp);
+                return c == 0ull ? _spinePoolAt() : c + uint64_t(n.row) * uint64_t(stride);
+            }
+
+            // ── Recording (CommandBuffer): one command a structural change, folded and played back after the step ──
+            static uint _spineSeq = 0u;
+            /// Each thread's commands are ordered by (round, thread, statement): the last one per entity and kind wins.
+            void _spineSeqStart(uint thread)
+            {
+                if (thread >= (1u << 19u)) _spineFail(SPINE_ERR_THREADS, thread + 1u);
+                _spineSeq = (min(_spineFrame.round, 31u) << 27u) | ((thread & 0x7FFFFu) << 8u);
+            }
+            void _spineRecord(uint id, uint op, uint kind, uint value)
+            {
+                uint i;
+                InterlockedAdd(_spineWorld()->cmdCount, 1u, i);
+                if (i >= SPINE_CMDS) { _spineFail(SPINE_ERR_COMMANDS, i + 1u); return; }
+                _spineCommands()[i] = uint4(id, op | (kind << 8u), _spineSeq, value);
+                _spineSeq++;
+            }
+            /// Bytes in this playback's value arena for an added component's value; SPINE_NONE when full.
+            uint _spineValueAlloc(uint bytes)
+            {
+                uint o, size = (bytes + 15u) & ~15u;
+                InterlockedAdd(_spineWorld()->valueCursor, size, o);
+                if (o + size > SPINE_VALUE_BYTES) { _spineFail(SPINE_ERR_VALUES, o + size); return SPINE_NONE; }
+                return o;
+            }
+            void _spineAddTag(uint id, uint kind) { if (_spineAlive(id) && _spineArchHas(_spineNodes()[id].arch, kind)) return; _spineRecord(id, SPINE_OP_ADD, kind, SPINE_NONE); }
+            void _spineAddTag(Entity e, uint kind) { _spineAddTag(e.id, kind); }
+            /// Removing what a live entity lacks does nothing at once; anything else is recorded.
+            void _spineRemove(uint id, uint kind) { if (_spineAlive(id) && !_spineArchHas(_spineNodes()[id].arch, kind)) return; _spineRecord(id, SPINE_OP_REMOVE, kind, SPINE_NONE); }
+            void _spineRemove(Entity e, uint kind) { _spineRemove(e.id, kind); }
+            void _spineDespawn(Entity e) { _spineRecord(e.id, SPINE_OP_DELETE, 0u, SPINE_NONE); }
+            /// A new id at once (the free stack, else the sequence), created at playback.
+            Entity _spineSpawn()
+            {
+                uint id = SPINE_NONE, top;
+                InterlockedAdd(_spineWorld()->freeTop, 0xFFFFFFFFu, top);
+                if (top == 0u || top > SPINE_ENTITIES) InterlockedAdd(_spineWorld()->freeTop, 1u, top);
+                else id = _spineFreeIds()[top - 1u];
+                if (id == SPINE_NONE)
+                {
+                    InterlockedAdd(_spineWorld()->sequenceId, 1u, id);
+                    if (id >= SPINE_ENTITIES) { _spineFail(SPINE_ERR_IDS, id + 1u); return ENTITY_NONE; }
+                }
+                _spineRecord(id, SPINE_OP_CREATE, 0u, SPINE_NONE);
+                Entity e = { id, _spineNodes()[id].rev };
+                return e;
+            }
+            /// Ids handed out so far: the CPU's range, then every GPU spawn (recycled ids reuse it).
+            property uint entityCount { get { return min(_spineWorld()->sequenceId, SPINE_ENTITIES); } }
+            """);
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// Every component's accessors and its stride table entry, then tags' <c>has</c>. A component's stride is what Slang
+    /// pointers step by (<c>sizeof</c>), the same the reflected layout reports.
+    /// </summary>
+    public static string Accessors(SpineSlots slots)
+    {
+        var sb = new StringBuilder(8192);
+        var strides = new List<string>();
+        foreach (SpineComponentSlot c in slots.Components)
+        {
+            string n = c.Name;
+            strides.Add($"uint(sizeof({n}))");
+            sb.AppendLine($"static const uint _spineCompBit_{n} = {c.Kind}u;");
+            AppendHas(sb, n, c.Kind);
+            sb.AppendLine($"{n}* _spineAt_{n}(uint id) {{ return ({n}*)_spineRowAt(id, {c.Kind}u, uint(sizeof({n}))); }}");
+            sb.AppendLine($"{n}* _spineAt_{n}(Entity e) {{ return _spineAt_{n}(e.id); }}");
+            sb.AppendLine($"{n} _spineGet_{n}(uint id) {{ return _spineHas_{n}(id) ? *_spineAt_{n}(id) : ({n})0; }}");
+            sb.AppendLine($"{n} _spineGet_{n}(Entity e) {{ return _spineGet_{n}(e.id); }}");
+            sb.AppendLine($$"""
+                void _spineSet_{{n}}(uint id, {{n}} v)
+                {
+                    if (_spineHas_{{n}}(id)) { *_spineAt_{{n}}(id) = v; return; }
+                    uint o = _spineValueAlloc(uint(sizeof({{n}})));
+                    if (o == SPINE_NONE) return;
+                    *({{n}}*)(_spineValuesAt() + uint64_t(o)) = v;
+                    _spineRecord(id, SPINE_OP_ADD, {{c.Kind}}u, o);
+                }
+                """);
+            sb.AppendLine($"void _spineSet_{n}(Entity e, {n} v) {{ _spineSet_{n}(e.id, v); }}");
+        }
+
+        if (strides.Count == 0)
+            strides.Add("0u");
+        sb.AppendLine($"static const uint _spineStrides[{strides.Count}] = {{ {string.Join(", ", strides)} }};");
+
+        foreach (SpineTagBit t in slots.Tags)
+        {
+            sb.AppendLine($"static const uint _spineTagBit_{t.Name} = {t.Kind}u;");
+            AppendHas(sb, t.Name, t.Kind);
+        }
+
+        // An entity's value of a component, else its material's, else its theme's (what fragments read).
+        bool links = slots.Components.Any(c => c.Name == SpineLinks.Material) && slots.Components.Any(c => c.Name == SpineLinks.Theme);
+        foreach (SpineComponentSlot c in slots.Components)
+        {
+            string n = c.Name;
+            sb.Append($"{n} _spineRead_{n}(Entity e) {{ if (_spineHas_{n}(e.id)) return *_spineAt_{n}(e.id); ");
+            if (links)
+                sb.Append($"if (_spineHas_{SpineLinks.Material}(e.id)) {{ uint m = _spineAt_{SpineLinks.Material}(e.id)->id; if (_spineHas_{n}(m)) return *_spineAt_{n}(m); }} " +
+                    $"if (_spineHas_{SpineLinks.Theme}(e.id)) {{ uint t = _spineAt_{SpineLinks.Theme}(e.id)->id; if (_spineHas_{n}(t)) return *_spineAt_{n}(t); }} ");
+            sb.AppendLine($"return ({n})0; }}");
+        }
+
+        return sb.ToString();
+    }
+
+    private static void AppendHas(StringBuilder sb, string name, int kind)
+    {
+        sb.AppendLine($"bool _spineHas_{name}(uint id) {{ return _spineHasKind(id, {kind}u); }}");
+        sb.AppendLine($"bool _spineHas_{name}(Entity e) {{ return _spineHasKind(e.id, {kind}u); }}");
+    }
+}

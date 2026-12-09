@@ -1,0 +1,69 @@
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+
+namespace Xanadu.Slang.Spine;
+
+/// <summary>
+/// A query over archetypes (Docs/xslang/spine.md §10.3 rule 8): the kinds it requires and the kinds it excludes, as key
+/// masks. Its args entry adds the archetypes made since it last looked (Friflo's <c>lastArchetypeCount</c>) and lays
+/// their rows end to end; its threads find their archetype and row in that prefix, with no per-entity test.
+/// </summary>
+internal sealed record SpineQuery(int Index, IReadOnlyList<int> All, IReadOnlyList<int> None)
+{
+    /// <summary>
+    /// The one-thread update, in an args entry: new archetypes matched, the row prefix rebuilt; returns the rows.
+    /// </summary>
+    public string Update(int keyWords)
+    {
+        var sb = new StringBuilder();
+        string Mask(IEnumerable<int> kinds) =>
+            string.Join(", ", Enumerable.Range(0, keyWords).Select(w => $"0x{kinds.Where(k => k / 32 == w).Aggregate(0u, (m, k) => m | 1u << (k % 32)):X8}u"));
+        sb.AppendLine($"static const uint _spineQAll{Index}[{keyWords}] = {{ {Mask(All)} }};");
+        sb.AppendLine($"static const uint _spineQNone{Index}[{keyWords}] = {{ {Mask(None)} }};");
+        sb.AppendLine($$"""
+            uint _spineQueryUpdate{{Index}}()
+            {
+                uint* _uq = _spineQuery({{Index}}u);
+                uint _archs = min(_spineWorld()->archCount, SPINE_ARCHS);
+                for (uint _a = _uq[0]; _a < _archs; _a++)
+                {
+                    uint* _key = _spineArch(_a) + SPINE_A_KEY;
+                    bool _match = true;
+                    for (uint _w = 0u; _w < SPINE_KEY_WORDS; _w++)
+                        _match = _match && (_key[_w] & _spineQAll{{Index}}[_w]) == _spineQAll{{Index}}[_w] && (_key[_w] & _spineQNone{{Index}}[_w]) == 0u;
+                    if (!_match) continue;
+                    if (_uq[1] >= SPINE_QUERY_ARCHS) { _spineFail(SPINE_ERR_QUERYARCHETYPES, _uq[1] + 1u); continue; }
+                    _uq[4u + _uq[1]] = _a;
+                    _uq[1] = _uq[1] + 1u;
+                }
+                _uq[0] = _archs;
+                uint _rows = 0u;
+                for (uint _i = 0u; _i < _uq[1]; _i++)
+                {
+                    _uq[4u + SPINE_QUERY_ARCHS + _i] = _rows;
+                    _rows += _spineArch(_uq[4u + _i])[SPINE_A_COUNT];
+                }
+                _uq[4u + SPINE_QUERY_ARCHS + _uq[1]] = _rows;
+                _uq[2] = _rows;
+                return _rows;
+            }
+            """);
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// The start of a query's thread: past its rows it returns; else <c>_arch</c>, <c>_row</c> and the entity
+    /// <paramref name="entity"/> (id and revision) are set.
+    /// </summary>
+    public string Locate(string thread, string entity) => $$"""
+            uint* _q = _spineQuery({{Index}}u);
+            if ({{thread}} >= _q[2]) return;
+            uint _lo = 0u, _hi = _q[1];
+            while (_hi - _lo > 1u) { uint _mid = (_lo + _hi) / 2u; if (_q[4u + SPINE_QUERY_ARCHS + _mid] <= {{thread}}) _lo = _mid; else _hi = _mid; }
+            uint _arch = _q[4u + _lo];
+            uint _row = {{thread}} - _q[4u + SPINE_QUERY_ARCHS + _lo];
+            uint _eid = _spineIds(_arch)[_row];
+            Entity {{entity}} = { _eid, _spineNodes()[_eid].rev };
+        """;
+}

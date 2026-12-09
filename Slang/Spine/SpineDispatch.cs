@@ -21,14 +21,14 @@ internal sealed record SpineDispatch(
     uint DirectY,
     string? ArgsSuffix)
 {
-    public static SpineDispatch Of(SpineDoll1System sys, int index, SpineNames names)
+    public static SpineDispatch Of(SpineDoll1System sys, int index, SpineNames names, SpineQuery? query, int keyWords)
     {
         (int gx, int gy) = GroupSize(sys.Domain);
         // Groups as Slang expressions; a literal when known.
         (string groupsX, string groupsY) = sys.Domain switch
         {
             OnceDomain => ("1u", "1u"),
-            EntityDomain => (Ceil("_spineLiveEnd()", gx), "1u"),
+            EntityDomain => (Ceil($"_spineQueryUpdate{query!.Index}()", gx), "1u"),
             IndexDomain { Groups: true } idx => ($"uint({SpineBodyLowerer.LowerExpression(idx.Count, names)})", "1u"),
             IndexDomain idx => (Ceil($"uint({SpineBodyLowerer.LowerExpression(idx.Count, names)})", gx), "1u"),
             GroupsDomain g => ($"uint({SpineBodyLowerer.LowerExpression(g.Count, names)})", "1u"),
@@ -44,6 +44,8 @@ internal sealed record SpineDispatch(
             return new SpineDispatch(index, gx, gy, rounds, directX!.Value, 1u, null);
 
         var sb = new StringBuilder();
+        if (query is not null)
+            sb.AppendLine(query.Update(keyWords));
         sb.AppendLine("[shader(\"compute\")] [numthreads(1, 1, 1)]");
         sb.AppendLine($"void {SpineSlangCodegen.ArgsEntry(sys.Name)}(uint3 _tid : SV_DispatchThreadID)");
         sb.AppendLine("{");

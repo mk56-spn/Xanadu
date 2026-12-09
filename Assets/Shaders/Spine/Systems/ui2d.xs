@@ -4,6 +4,7 @@ module ui2d;
 public const uint UiNoParent     = 0xFFFFFFFFu;
 public const uint UiMostTrees    = 64u;
 public const uint UiMaxOutRows   = 8192u;
+public const uint UiIds         = 65536u;   // ids ui2d lays out: its per-id lists hold this many
 
 public const uint UiUncut        = 0u;
 public const uint UiCutting      = 1u;
@@ -422,7 +423,7 @@ system ui2d_ingest
     each i < uiRows.count
 {
     UiRowUpdate r = uiRows[i];
-    if (r.entityId >= SPINE_ENTITIES) return;
+    if (r.entityId >= UiIds) return;
     Entity e = { r.entityId, 1u };
     if ((r.flags & UiFlagDespawn) != 0u) {
         despawn e;
@@ -545,7 +546,7 @@ system ui2d_order
     groupshared uint gChildren;
 
     uint t = _gid.x;
-    uint end = min(entityCount, SPINE_ENTITIES);
+    uint end = min(entityCount, UiIds);
     if (t < 33u) { perLevel[t] = 0u; cursor[t] = 0u; }
     if (t == 0u) { gRows = 0u; gLevels = 0u; gGrids = 0u; gChildren = 0u; }
     AllMemoryBarrierWithGroupSync();
@@ -558,7 +559,7 @@ system ui2d_order
         if (!has<UiNode>(e)) { depthOf[id] = 0u; continue; }
         uint d = 0u;
         uint p = at<UiNode>(id)->parentId;
-        while (p < SPINE_ENTITIES && d < 31u) { d++; p = at<UiNode>(p)->parentId; }
+        while (p < UiIds && d < 31u) { d++; p = at<UiNode>(p)->parentId; }
         depthOf[id] = d + 1u;
         InterlockedMax(gRows, id + 1u, prev);
         if (has<UiContainer>(e) && (at<UiContainer>(id)->flags & UiGrids) != 0u)

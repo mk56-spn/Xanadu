@@ -163,8 +163,8 @@ public sealed record SpineIr(
     int WorldEntities = SpineIr.DefaultWorldEntities,
     int CpuEntities = SpineIr.DefaultCpuEntities)
 {
-    /// <summary>Entity ids in the GPU world: every component column holds this many rows.</summary>
-    public const int DefaultWorldEntities = 65536;
+    /// <summary>Entity ids in the GPU world (the node table's rows; columns live in archetypes).</summary>
+    public const int DefaultWorldEntities = 1 << 20;
 
     /// <summary>Ids below this are the CPU ECS's mirrored entities; GPU <c>spawn</c> starts here.</summary>
     public const int DefaultCpuEntities = 32768;

@@ -23,11 +23,11 @@ internal sealed class SpinePools : IDisposable
 
     private readonly Buffer _worldMeta;
     private readonly Buffer _frameArena;
-    private readonly Buffer _presence;
+    private readonly Buffer _world;
+    private readonly Buffer _commands;
     private readonly Buffer _scalars;
     private readonly Buffer _counts;
     private readonly Buffer _args;
-    private readonly Buffer[] _componentBuffers;
     private readonly Buffer[] _inboxBuffers;
     private readonly Buffer[] _outboxBuffers;
     private readonly Buffer[] _listBuffers;
@@ -59,14 +59,11 @@ internal sealed class SpinePools : IDisposable
 
         _worldMeta = CreateStorageBuffer((uint)plan.WorldMetaBytes);
         _frameArena = CreateStorageBuffer((uint)(16 + Math.Max(4096, plan.FrameArenaBytes)));
-        _presence = CreateStorageBuffer((uint)Math.Max(16, plan.KindCount * plan.PresenceWords * 4));
+        _world = CreateStorageBuffer(checked((uint)plan.World.Bytes));
+        _commands = CreateStorageBuffer(checked((uint)plan.World.CommandBytes));
         _scalars = CreateStorageBuffer((uint)Math.Max(16, plan.ScalarBytes));
         _counts = CreateStorageBuffer((uint)Math.Max(16, plan.Inboxes.Count * 4));
-        _args = CreateStorageBuffer((uint)Math.Max(16, plan.Doll1Steps.Count * SpinePlan.ArgsStride), indirect: true);
-
-        _componentBuffers = new Buffer[plan.Components.Count];
-        for (int i = 0; i < plan.Components.Count; i++)
-            _componentBuffers[i] = CreateStorageBuffer((uint)Math.Max(16L, (long)plan.WorldEntities * plan.Components[i].Stride));
+        _args = CreateStorageBuffer((uint)(plan.ArgsCount * SpinePlan.ArgsStride), indirect: true);
 
         _inboxBuffers = new Buffer[plan.Inboxes.Count];
         for (int i = 0; i < plan.Inboxes.Count; i++)
@@ -112,7 +109,7 @@ internal sealed class SpinePools : IDisposable
 
     public IReadOnlyList<Buffer> OutboxBuffers => _outboxBuffers;
 
-    /// <summary>The world meta block; its first word is the GPU spawn cursor, read back to catch a full world.</summary>
+    /// <summary>The world meta block; its first words are the caps' error words, read back to catch a full world.</summary>
     public Buffer WorldMeta => _worldMeta;
     public ReadOnlySpan<byte> BdaUniformBytes => _bdaUniformBytes;
     public Buffer Args => _args;
@@ -201,7 +198,8 @@ internal sealed class SpinePools : IDisposable
 
         Set(SpinePlan.WorldMetaSlot, _worldMeta);
         Set(SpinePlan.FrameArenaSlot, _frameArena);
-        Set(SpinePlan.PresenceSlot, _presence);
+        Set(SpinePlan.WorldSlot, _world);
+        Set(SpinePlan.CommandsSlot, _commands);
         Set(SpinePlan.ScalarsSlot, _scalars);
         Set(SpinePlan.CountsSlot, _counts);
         Set(SpinePlan.ArgsSlot, _args);
@@ -210,8 +208,6 @@ internal sealed class SpinePools : IDisposable
         Set(SpinePlan.OpaqueMeshCommandsSlot, drawPrep.OpaqueMeshCommands);
         Set(SpinePlan.OrderedMeshCommandsSlot, drawPrep.OrderedMeshCommands);
         Set(SpinePlan.DrawCountsSlot, drawPrep.Counts);
-        for (int i = 0; i < _plan.Components.Count; i++)
-            Set(_plan.Components[i].BdaSlot, _componentBuffers[i]);
         for (int i = 0; i < _plan.Inboxes.Count; i++)
             Set(_plan.Inboxes[i].BdaSlot, _inboxBuffers[i]);
         for (int i = 0; i < _plan.Outboxes.Count; i++)
@@ -232,8 +228,8 @@ internal sealed class SpinePools : IDisposable
     /// <summary>The world's meta block (cursor, targets, …) on the device.</summary>
     public ulong WorldMetaAddress => DeviceLayer.Address(_worldMeta);
 
-    /// <summary>The world's presence bits on the device: <c>kind * PresenceWords + id / 32</c>.</summary>
-    public ulong PresenceAddress => DeviceLayer.Address(_presence);
+    /// <summary>The world's archetype storage on the device (<see cref="SpineWorldLayout"/>).</summary>
+    public ulong WorldAddress => DeviceLayer.Address(_world);
 
     public IReadOnlyList<SurfacePassPlan> BuildActiveSurfacePasses(bool over)
     {
@@ -362,11 +358,11 @@ internal sealed class SpinePools : IDisposable
         _backdropMipTexture?.Dispose();
         _worldMeta.Dispose();
         _frameArena.Dispose();
-        _presence.Dispose();
+        _world.Dispose();
+        _commands.Dispose();
         _scalars.Dispose();
         _counts.Dispose();
         _args.Dispose();
-        foreach (Buffer b in _componentBuffers) b.Dispose();
         foreach (Buffer b in _inboxBuffers) b.Dispose();
         foreach (Buffer b in _outboxBuffers) b.Dispose();
         foreach (Buffer b in _listBuffers) b.Dispose();

@@ -19,7 +19,11 @@ public sealed record Doll1Step(
     uint DirectX,
     uint DirectY,
     int[] ReadsSlots,
-    int[] WritesSlots);
+    int[] WritesSlots)
+{
+    /// <summary>The step records structural commands (spawn, despawn, add, remove), so playback runs after it.</summary>
+    public bool Records => System.Array.IndexOf(WritesSlots, SpinePlan.CommandsSlot) >= 0;
+}
 
 /// <summary>Compiled Doll 2 geometry (meshlet) shader entry.</summary>
 public sealed record GeometryShaderEntry(
@@ -66,7 +70,13 @@ public sealed record ShaderRegistry(
 }
 
 /// <summary>The Spine's own passes, compiled against the plan's ABI: world init, draw prep, ordered sort, the quad vertex stage.</summary>
-public sealed record SpineRuntimeShaders(CompiledShader Init, CompiledShader Prep, CompiledShader Sort, CompiledShader QuadVertex);
+public sealed record SpineRuntimeShaders(CompiledShader Init, CompiledShader PrepArgs, CompiledShader Prep, CompiledShader Sort, CompiledShader QuadVertex);
+
+/// <summary>
+/// One pass of structural playback (Docs/xslang/spine.md §10.5), run in order after every step that records: one
+/// group, or the groups its <see cref="SpinePlaybackSize"/> args say (at <c>PlaybackArgsIndex + (int)Size - 1</c>).
+/// </summary>
+public sealed record SpinePlaybackPass(string Entry, CompiledShader Shader, SpinePlaybackSize Size);
 
 /// <summary>One component column: its presence kind, its BDA slot and the bytes of one row (scalar layout).</summary>
 public sealed record SpineComponentSlot(string Name, int Kind, int BdaSlot, int Stride);
@@ -95,6 +105,7 @@ public sealed record SpinePlan(
     int FrameArenaBytes,
     int WorldEntities,
     int CpuEntities,
+    SpineWorldLayout World,
     IReadOnlyList<SpineComponentSlot> Components,
     IReadOnlyList<SpineTagBit> Tags,
     IReadOnlyList<SpineInboxSlot> Inboxes,
@@ -106,12 +117,13 @@ public sealed record SpinePlan(
     IReadOnlyList<SpineBufferPool> BufferPools,
     IReadOnlyList<Doll1Step> Doll1Steps,
     ShaderRegistry Shaders,
-    SpineRuntimeShaders Runtime)
+    SpineRuntimeShaders Runtime,
+    IReadOnlyList<SpinePlaybackPass> Playback)
 {
     // Fixed BDA slots, in the global table's order (SpineAbi).
     public const int WorldMetaSlot = 0;
     public const int FrameArenaSlot = 1;
-    public const int PresenceSlot = 2;
+    public const int WorldSlot = 2;
     public const int ScalarsSlot = 3;
     public const int CountsSlot = 4;
     public const int ArgsSlot = 5;
@@ -120,7 +132,8 @@ public sealed record SpinePlan(
     public const int OpaqueMeshCommandsSlot = 8;
     public const int OrderedMeshCommandsSlot = 9;
     public const int DrawCountsSlot = 10;
-    public const int FirstUserSlot = 11;
+    public const int CommandsSlot = 11;
+    public const int FirstUserSlot = 12;
 
     /// <summary>Most surfaces a plan can hold (bindless table rows in the world meta).</summary>
     public const int MaxSurfaces = 256;
@@ -143,15 +156,24 @@ public sealed record SpinePlan(
     /// <summary>Presence kinds: every component, then every tag.</summary>
     public int KindCount => Components.Count + Tags.Count;
 
-    /// <summary>uint words of one kind's presence bitset.</summary>
-    public int PresenceWords => (WorldEntities + 31) / 32;
+    /// <summary>Bytes of the world meta's counters (SpineAbi's <c>SpineWorldMeta</c>): error words, then counts.</summary>
+    public const int MetaHeaderBytes = 128;
+
+    /// <summary>Where draw prep's args sit in the args table: after every step's.</summary>
+    public int PrepArgsIndex => Doll1Steps.Count;
+
+    /// <summary>Where playback's args start in the args table: after draw prep's.</summary>
+    public int PlaybackArgsIndex => Doll1Steps.Count + 1;
+
+    /// <summary>Indirect dispatches the args table holds: every step's, draw prep's, then playback's.</summary>
+    public int ArgsCount => PlaybackArgsIndex + SpinePlaybackCodegen.ArgsCount;
 
     /// <summary>
-    /// Bytes of the world meta (SpineAbi): a 16-byte header, then targets, reads, materials, themes and draw
-    /// orders (a uint an entity each), then the sampled and storage surface tables, then the mesh entity lists.
+    /// Bytes of the world meta (SpineAbi): the counters, then the sampled and storage surface tables, then the mesh
+    /// entity lists.
     /// </summary>
-    public int WorldMetaBytes => 16 + 5 * 4 * WorldEntities + 2 * 4 * MaxSurfaces + 4 * MeshEntitiesPerShader * MaxShaders;
+    public int WorldMetaBytes => MetaHeaderBytes + 2 * 4 * MaxSurfaces + 4 * MeshEntitiesPerShader * MaxShaders;
 
     /// <summary>Where the sampled surface table starts in the world meta.</summary>
-    public int SurfaceTablesOffset => 16 + 5 * 4 * WorldEntities;
+    public int SurfaceTablesOffset => MetaHeaderBytes;
 }

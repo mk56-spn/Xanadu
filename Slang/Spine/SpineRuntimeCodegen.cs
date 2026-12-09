@@ -13,24 +13,50 @@ namespace Xanadu.Slang.Spine;
 /// </summary>
 internal static class SpineRuntimeCodegen
 {
-    /// <summary>Clears every link and presence word, starts GPU spawns past the CPU's range and sets each scalar's default.</summary>
+    /// <summary>
+    /// An empty world: every id dead at revision 1, no archetypes, an empty hash, fold, free lists and queries, GPU
+    /// spawns starting past the CPU's ids, the pool's cursor past its void; then each scalar's default. Threads cover
+    /// <see cref="InitThreads"/>.
+    /// </summary>
     public static string Init(SpineIr ir)
     {
         var sb = new StringBuilder();
         sb.AppendLine("[shader(\"compute\")] [numthreads(64, 1, 1)]");
         sb.AppendLine($"void {SpineSlangCodegen.InitEntry}(uint3 _tid : SV_DispatchThreadID)");
         sb.AppendLine("{");
-        sb.AppendLine("    uint i = _tid.x;");
-        sb.AppendLine("    if (i < SPINE_ENTITIES) _spineResetLinks(i);");
-        sb.AppendLine("    if (i < SPINE_KINDS * SPINE_WORDS) _spinePresence()[i] = 0u;");
-        sb.AppendLine("    if (i != 0u) return;");
-        sb.AppendLine("    _spineWorld()->gpuCursor = SPINE_CPU_ENTITIES;");
+        sb.AppendLine("""
+                uint i = _tid.x;
+                if (i < SPINE_ENTITIES) { SpineNode n = { SPINE_NONE, 0u, 1u }; _spineNodes()[i] = n; _spineChangeOf()[i] = SPINE_NONE; }
+                if (i < SPINE_HASH) _spineArchHash()[i] = 0u;
+                if (i < SPINE_FOLD) _spineFold()[i] = uint2(0u, 0u);
+                if (i < SPINE_QUERY_WORDS * SPINE_QUERIES) _spineQuery(0u)[i] = 0u;
+                if (i < 32u) _spineFreeBlocks(i)[0] = 0u;
+                if (i < SPINE_VOID_BYTES / 4u) ((uint*)_spinePoolAt())[i] = 0u;
+                if (i < 32u) ((uint*)_spineWorld())[i] = 0u;
+                if (i != 0u) return;
+                _spineWorld()->sequenceId = SPINE_CPU_ENTITIES;
+                _spineWorld()->poolCursor = SPINE_VOID_BYTES;
+            """);
         foreach (SpineUniform u in ir.Uniforms)
             if (DefaultOf(u.Attributes) is { } value)
                 sb.AppendLine($"    _spineScalars()->{u.Name} = {u.Type}({value});");
         sb.AppendLine("}");
         return sb.ToString();
     }
+
+    /// <summary>Threads the init pass runs over: the largest table it clears.</summary>
+    public static long InitThreads(SpineWorldLayout w) =>
+        Math.Max(Math.Max(w.Ids, 2L * w.Commands), Math.Max(2L * w.Archetypes, (long)w.QueryWords * w.Queries));
+
+    /// <summary>Draw prep's args: its query over every archetype brought up to date, a thread a row.</summary>
+    public static string PrepArgs(SpineQuery prep, int argsIndex, int keyWords) => prep.Update(keyWords) + $$"""
+        [shader("compute")] [numthreads(1, 1, 1)]
+        void {{SpineSlangCodegen.PrepArgsEntry}}(uint3 _tid : SV_DispatchThreadID)
+        {
+            uint groups = (_spineQueryUpdate{{prep.Index}}() + 63u) / 64u;
+            _spineArgs()[{{argsIndex}}u] = uint4(min(groups, 65535u), groups == 0u ? 0u : 1u, 1u, 0u);
+        }
+        """;
 
     /// <summary>The draw streams' types and reach, in the shared header: prep and sort both use them.</summary>
     public static string Shared() => $$"""
@@ -39,13 +65,9 @@ internal static class SpineRuntimeCodegen
         uint* _spineDrawCounts() { {{SpineAbi.SlotAddr(SpinePlan.DrawCountsSlot)}} return (uint*)_a; }
         bool _spineWears(uint id, uint kind)
         {
-            Entity e = { id, 1u };
-            if (_spineHasBit(e, kind)) return true;
-            uint m = _spineWorld()->materials[id];
-            if (m != 0xFFFFFFFFu) { Entity me = { m, 1u }; if (_spineHasBit(me, kind)) return true; }
-            uint t = _spineWorld()->themes[id];
-            if (t != 0xFFFFFFFFu) { Entity te = { t, 1u }; if (_spineHasBit(te, kind)) return true; }
-            return false;
+            if (_spineHasKind(id, kind)) return true;
+            if (_spineHas_{{SpineLinks.Material}}(id) && _spineHasKind(_spineAt_{{SpineLinks.Material}}(id)->id, kind)) return true;
+            return _spineHas_{{SpineLinks.Theme}}(id) && _spineHasKind(_spineAt_{{SpineLinks.Theme}}(id)->id, kind);
         }
 
         struct SpineCornerOut {
@@ -114,7 +136,7 @@ internal static class SpineRuntimeCodegen
     /// <summary>Columns past the first a look's draw checks the entity wears.</summary>
     private const int PrepAlso = 3;
 
-    public static string Prep(SpineIr ir, SpineSlots slots)
+    public static string Prep(SpineIr ir, SpineSlots slots, SpineQuery query)
     {
         int count = Math.Min(ir.FragmentSystems.Count, SpinePlan.MaxShaders);
         var kinds = new List<string>();
@@ -162,10 +184,12 @@ internal static class SpineRuntimeCodegen
             void {{SpineSlangCodegen.PrepEntry}}(uint3 _tid : SV_DispatchThreadID)
             {
             {{SpineLaps.Begin("draw prep")}}
-                uint e = _tid.x;
-                if (e >= _spineLiveEnd()) return;
+            {{query.Locate("_tid.x", "_pe")}}
+                uint e = _eid;
                 SpineWorldMeta* world = _spineWorld();
-                if (world->targets[e] != _spineFrame.target) return;
+                uint target = _spineHas_{{SpineLinks.Target}}(e) ? _spineAt_{{SpineLinks.Target}}(e)->id : 0u;
+                if (target != _spineFrame.target) return;
+                uint order = _spineHas_{{SpineLinks.Order}}(e) ? _spineAt_{{SpineLinks.Order}}(e)->order : e;
                 uint* counts = _spineDrawCounts();
                 for (uint s = 0u; s < _spinePrepCount; s++)
                 {
@@ -199,7 +223,7 @@ internal static class SpineRuntimeCodegen
                     uint idx;
                     InterlockedAdd(counts[opaque ? 0u : 1u], 1u, idx);
                     if (idx >= {{SpinePlan.MaxDraws}}u) continue;
-                    SpineDrawCmd cmd = { source * _spinePrepCount + s, corners, primitives, 0u, e, world->drawOrder[e], 0u, 0u };
+                    SpineDrawCmd cmd = { source * _spinePrepCount + s, corners, primitives, 0u, e, order, 0u, 0u };
                     _spineCmds(opaque ? {{SpinePlan.OpaqueCommandsSlot}}u : {{SpinePlan.OrderedCommandsSlot}}u)[idx] = cmd;
                 }
             }
@@ -262,7 +286,7 @@ internal static class SpineRuntimeCodegen
         {
             static const float2 corners[6] = { float2(0, 0), float2(1, 0), float2(1, 1), float2(0, 0), float2(1, 1), float2(0, 1) };
             float2 uv = corners[vid % 6u];
-            float4 box = {{(boxed ? $"_spineComp_{DrawBounds.Rect}()[baseInstance].rect" : "float4(0.0, 0.0, 0.0, 0.0)")}};
+            float4 box = {{(boxed ? $"_spineAt_{DrawBounds.Rect}(baseInstance)->rect" : "float4(0.0, 0.0, 0.0, 0.0)")}};
             SpineCorner c = SpineCorner(vid, baseInstance, 0u);
             c.place(box.xy + uv * box.zw, uv, (uv - 0.5) * box.zw, box.zw);
             return c.o;
@@ -278,21 +302,20 @@ internal static class SpineRuntimeCodegen
         var sb = new StringBuilder();
         sb.AppendLine("uint _spineVertexSource(uint id, out uint corners, out uint primitives)");
         sb.AppendLine("{");
-        sb.AppendLine("    Entity e = { id, 1u };");
         for (int c = 0; c < ir.CornerSystems.Count; c++)
         {
             CornerDomain d = ir.CornerSystems[c].Corner;
-            var needs = new List<string> { $"_spineHasBit(e, {IndexOf(slots, DynamicMesh.Name)}u)" };
+            var needs = new List<string> { $"_spineHasKind(id, {IndexOf(slots, DynamicMesh.Name)}u)" };
             foreach (Column col in d.Columns)
                 if (IndexOf(slots, col.Type) is var kind and >= 0)
-                    needs.Add($"_spineHasBit(e, {kind}u)");
+                    needs.Add($"_spineHasKind(id, {kind}u)");
             sb.AppendLine($"    if ({string.Join(" && ", needs)})");
-            sb.AppendLine($"    {{ corners = uint({d.Count}); primitives = _spineComp_{DynamicMesh.Name}()[id].count; return {c + 1}u; }}");
+            sb.AppendLine($"    {{ corners = uint({d.Count}); primitives = _spineAt_{DynamicMesh.Name}(id)->count; return {c + 1}u; }}");
         }
 
         // No geometry, nothing drawn: a DrawRect is the only way a fragment-only entity covers pixels.
         int box = IndexOf(slots, DrawBounds.Rect);
-        sb.AppendLine($"    corners = 6u; primitives = {(box >= 0 ? $"_spineHasBit(e, {box}u) ? 1u : 0u" : "0u")}; return 0u;");
+        sb.AppendLine($"    corners = 6u; primitives = {(box >= 0 ? $"_spineHasKind(id, {box}u) ? 1u : 0u" : "0u")}; return 0u;");
         sb.AppendLine("}");
         return sb.ToString();
     }

@@ -27,7 +27,7 @@ public static class SpineBackend
 
     public static SpinePlan Compile(SpineIr ir, SpineInstrumentation? instrumentation = null)
     {
-        ir = SpineLaps.Prepare(SpineInstrumentation.Prepare(ir, instrumentation));
+        ir = SpineLinks.Declare(SpineLaps.Prepare(SpineInstrumentation.Prepare(ir, instrumentation)));
         SpineLibrary.Prepared prepared = SpineLibrary.Prepare(LibraryPath, ir.SlangImports);
         string? library = prepared.Folder;
         SpineSlangCodegen.EmittedModule emitted = SpineSlangCodegen.EmitAll(ir, instrumentation, prepared.HasAmbient);
@@ -92,8 +92,13 @@ public static class SpineBackend
         for (int i = 0; i < ir.CornerSystems.Count; i++)
             cornerEntries.Add(new CornerShaderEntry(i + 1, ir.CornerSystems[i].Name, PatchSpirv(vertSpirv[i + 1], targetUniformSet: 1)));
 
+        foreach (SpineComponentSlot c in strides.Components)
+            if (c.Stride % 4 != 0)
+                throw new XsError("spine", 0, $"component {c.Name} is {c.Stride} bytes; world columns are copied a word at a time, so a component's size must be a multiple of 4");
+
         var runtime = new SpineRuntimeShaders(
             byEntry[SpineSlangCodegen.InitEntry],
+            byEntry[SpineSlangCodegen.PrepArgsEntry],
             byEntry[SpineSlangCodegen.PrepEntry],
             byEntry[SpineSlangCodegen.SortEntry],
             PatchSpirv(vertSpirv[0], targetUniformSet: 1));
@@ -103,6 +108,7 @@ public static class SpineBackend
             ir.FrameArenaBytes,
             ir.WorldEntities,
             ir.CpuEntities,
+            emitted.World,
             strides.Components,
             emitted.Slots.Tags,
             strides.Inboxes,
@@ -114,7 +120,8 @@ public static class SpineBackend
             ir.BufferPools,
             SpineOrder.Sort(steps, afterLists),
             new ShaderRegistry(geomEntries, cornerEntries, fragEntries),
-            runtime);
+            runtime,
+            [.. SpinePlaybackCodegen.Entries.Select(e => new SpinePlaybackPass(e.Entry, byEntry[e.Entry], e.Size))]);
     }
 
     private static CompiledShader[] CompileStage(

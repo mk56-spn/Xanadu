@@ -91,9 +91,9 @@ internal static class SpineBodyLowerer
                 string what = body[tokens[k + 1].Start..tokens[fromIdx].Start].Trim();
                 string entityExpr = body[tokens[fromIdx + 1].Start..tokens[remSemi].Start].Trim();
                 if (compNames.Contains(what))
-                    sb.Append($"_spineClearBit({entityExpr}, _spineCompBit_{what});");
+                    sb.Append($"_spineRemove({entityExpr}, _spineCompBit_{what});");
                 else if (tagNames.Contains(what))
-                    sb.Append($"_spineClearBit({entityExpr}, _spineTagBit_{what});");
+                    sb.Append($"_spineRemove({entityExpr}, _spineTagBit_{what});");
                 else
                     sb.Append($"/* remove {what} */");
                 pos = tokens[remSemi].End;
@@ -236,22 +236,18 @@ internal static class SpineBodyLowerer
         string head = paren >= 0 ? payload[..paren].Trim() : payload.Trim();
         string inner = paren >= 0 && payload.EndsWith(')') ? payload[(paren + 1)..^1].Trim() : "";
 
-        if (head == "Target")
-            return $"_spineWorld()->targets[({entityExpr}).id] = ({inner}).id;";
-        if (head == "Reads")
-            return $"_spineWorld()->reads[({entityExpr}).id] = ({inner}).id;";
-        if (head == "MaterialRef")
-            return $"_spineWorld()->materials[({entityExpr}).id] = ({inner}).id;";
-        if (head == "ThemeRef")
-            return $"_spineWorld()->themes[({entityExpr}).id] = ({inner}).id;";
-        if (head == "DrawOrder")
-            return $"_spineWorld()->drawOrder[({entityExpr}).id] = uint({inner});";
+        // A link takes the other entity (DrawOrder, a number) and sets its one field.
+        if (SpineLinks.FieldOf(head) is { } field)
+        {
+            string value = head == SpineLinks.Order ? $"uint({inner})" : $"({inner}).id";
+            return $"{{ {head} _av; _av.{field} = {value}; _spineSet_{head}({entityExpr}, _av); }}";
+        }
         if (tagNames.Contains(head))
-            return $"_spineSetBit({entityExpr}, _spineTagBit_{head});";
+            return $"_spineAddTag({entityExpr}, _spineTagBit_{head});";
         if (compNames.Contains(head))
         {
             string init = LowerStructInit(head, inner);
-            return $"{{ Entity _ae = {entityExpr}; _spineSetBit(_ae, _spineCompBit_{head}); {init} _spineComp_{head}()[_ae.id] = _av; }}";
+            return $"{{ Entity _ae = {entityExpr}; {init} _spineSet_{head}(_ae, _av); }}";
         }
         return $"/* add {payload} to {entityExpr} */";
     }

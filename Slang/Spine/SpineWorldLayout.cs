@@ -1,0 +1,176 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+
+namespace Xanadu.Slang.Spine;
+
+/// <summary>Which cap a world overflowed: the error word the GPU raises for it (Docs/xslang/spine.md §10.6).</summary>
+public enum SpineWorldCap
+{
+    Ids,
+    Archetypes,
+    Pool,
+    Commands,
+    Changes,
+    Values,
+    QueryArchetypes,
+    DeadTarget,
+    Threads,
+    FreeBlocks,
+}
+
+/// <summary>
+/// Where everything of a Spine world's archetype storage sits in its one device buffer (Docs/xslang/spine.md §10.5),
+/// mirroring Friflo's model: the node table (archetype, row, revision per id), the free-id stack, the archetype table
+/// and its key hash, the command stream and its fold, and the heap pool every archetype's columns live in. Fixed per
+/// plan: the caps come from the plan, the archetype record's size from its kind count. Offsets are bytes, 16-aligned.
+/// </summary>
+public sealed record SpineWorldLayout
+{
+    /// <summary>Words at the start of the world meta that count and report (<see cref="SpineWorldCap"/> errors first).</summary>
+    public const int ErrorWords = 16;
+
+    /// <summary>Most archetypes one query matches.</summary>
+    public const int QueryArchetypes = 256;
+
+    /// <summary>Power-of-two block classes of the heap pool's allocator, 2^0 .. 2^31 bytes.</summary>
+    public const int BlockClasses = 32;
+
+    /// <summary>Freed blocks each class can hold before the pool counts as full.</summary>
+    public const int FreePerClass = 1024;
+
+    /// <summary>Bytes at the start of the pool every absent component's <c>at&lt;T&gt;</c> points into: written, never read.</summary>
+    public const int VoidBytes = 4096;
+
+    /// <summary>An archetype's capacity starts at this and doubles (Friflo's <c>ArchetypeUtils.MinCapacity</c>).</summary>
+    public const int MinCapacity = 512;
+
+    public SpineWorldLayout(int ids, int cpuIds, int components, int tags, int queries, int archetypes = 4096,
+        int commands = 1 << 17, int valueBytes = 4 << 20, long poolBytes = 32L << 20)
+    {
+        Ids = ids;
+        CpuIds = cpuIds;
+        Components = components;
+        Kinds = components + tags;
+        KeyWords = Math.Max(1, (Kinds + 31) / 32);
+        Queries = Math.Max(1, queries);
+        Archetypes = archetypes;
+        Commands = commands;
+        Changes = commands;
+        ValueBytes = valueBytes;
+        PoolBytes = poolBytes;
+
+        long at = 0;
+        long Region(long bytes)
+        {
+            long start = at;
+            at += (bytes + 15) & ~15L;
+            return start;
+        }
+
+        Nodes = Region(12L * ids);
+        FreeIds = Region(4L * ids);
+        ChangeOf = Region(4L * ids);
+        Archs = Region(4L * ArchWords * archetypes);
+        ArchHash = Region(4L * 2 * archetypes);
+        Fold = Region(8L * 2 * commands);
+        ChangeRecords = Region(4L * ChangeWords * Changes);
+        Misses = Region(4L * Changes);
+        Holes = Region(4L * Changes);
+        TouchedTargets = Region(4L * archetypes);
+        TouchedSources = Region(4L * archetypes);
+        FreeBlocks = Region(4L * BlockClasses * (FreePerClass + 1));
+        QueryState = Region(4L * QueryWords * Queries);
+        Values = Region(valueBytes);
+        Pool = Region(poolBytes);
+        Bytes = at;
+    }
+
+    public int Ids { get; }
+    public int CpuIds { get; }
+    public int Components { get; }
+    public int Kinds { get; }
+    public int KeyWords { get; }
+    public int Queries { get; }
+    public int Archetypes { get; }
+    public int Commands { get; }
+    public int Changes { get; }
+    public int ValueBytes { get; }
+    public long PoolBytes { get; }
+
+    /// <summary>
+    /// An archetype's words: count, capacity, block, row bytes, then playback's scratch (incoming, leaving, hole base,
+    /// holes claimed, tail filled, old block, old capacity, flags), its key, and each component's byte offset per row of
+    /// capacity inside the block (all ones when it lacks that component).
+    /// </summary>
+    public int ArchWords => 12 + KeyWords + Components;
+
+    /// <summary>A change record's words: entity, old archetype, flags, target, slot, source row, then its new key.</summary>
+    public int ChangeWords => 6 + KeyWords;
+
+    /// <summary>A query's words: archetypes seen, matched, rows, then the matched archetypes and their row prefix.</summary>
+    public int QueryWords => 4 + QueryArchetypes + QueryArchetypes + 1;
+
+    public long Nodes { get; }
+    public long FreeIds { get; }
+    public long ChangeOf { get; }
+    public long Archs { get; }
+    public long ArchHash { get; }
+    public long Fold { get; }
+    public long ChangeRecords { get; }
+    public long Misses { get; }
+    public long Holes { get; }
+    public long TouchedTargets { get; }
+    public long TouchedSources { get; }
+    public long FreeBlocks { get; }
+    public long QueryState { get; }
+    public long Values { get; }
+    public long Pool { get; }
+
+    /// <summary>The command stream's own buffer (its own slot, so a step's SPIR-V shows whether it records).</summary>
+    public long CommandBytes => 16L * Commands;
+
+    /// <summary>The whole world buffer.</summary>
+    public long Bytes { get; }
+
+    /// <summary>The layout as Slang constants, for the shared header.</summary>
+    public string Constants()
+    {
+        var sb = new StringBuilder();
+        void Const(string name, long value, string type = "uint") =>
+            sb.AppendLine(type == "uint" ? $"static const uint {name} = {value}u;" : $"static const uint64_t {name} = {value}ull;");
+        Const("SPINE_ENTITIES", Ids);
+        Const("SPINE_CPU_ENTITIES", CpuIds);
+        Const("SPINE_KINDS", Kinds);
+        Const("SPINE_COMPONENTS", Components);
+        Const("SPINE_KEY_WORDS", KeyWords);
+        Const("SPINE_ARCHS", Archetypes);
+        Const("SPINE_ARCH_WORDS", ArchWords);
+        Const("SPINE_HASH", 2L * Archetypes);
+        Const("SPINE_CMDS", Commands);
+        Const("SPINE_FOLD", 2L * Commands);
+        Const("SPINE_CHANGES", Changes);
+        Const("SPINE_CHANGE_WORDS", ChangeWords);
+        Const("SPINE_VALUE_BYTES", ValueBytes);
+        Const("SPINE_QUERY_WORDS", QueryWords);
+        Const("SPINE_QUERIES", Queries);
+        Const("SPINE_QUERY_ARCHS", QueryArchetypes);
+        Const("SPINE_FREE_PER_CLASS", FreePerClass);
+        Const("SPINE_MIN_CAPACITY", MinCapacity);
+        Const("SPINE_VOID_BYTES", VoidBytes);
+        Const("SPINE_POOL_BYTES", PoolBytes, "uint64_t");
+        foreach ((string name, long offset) in Regions())
+            Const($"SPINE_AT_{name}", offset, "uint64_t");
+        foreach (SpineWorldCap cap in Enum.GetValues<SpineWorldCap>())
+            Const($"SPINE_ERR_{cap.ToString().ToUpperInvariant()}", (int)cap);
+        return sb.ToString();
+    }
+
+    private IEnumerable<(string, long)> Regions() =>
+    [
+        ("NODES", Nodes), ("FREE_IDS", FreeIds), ("CHANGE_OF", ChangeOf), ("ARCHS", Archs), ("ARCH_HASH", ArchHash),
+        ("FOLD", Fold), ("CHANGES", ChangeRecords), ("MISSES", Misses), ("HOLES", Holes),
+        ("TOUCHED_TARGETS", TouchedTargets), ("TOUCHED_SOURCES", TouchedSources), ("FREE_BLOCKS", FreeBlocks),
+        ("QUERIES", QueryState), ("VALUES", Values), ("POOL", Pool),
+    ];
+}

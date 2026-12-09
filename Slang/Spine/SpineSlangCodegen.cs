@@ -22,12 +22,14 @@ internal static class SpineSlangCodegen
         IReadOnlyList<EmittedEntry> MeshEntries,
         IReadOnlyList<EmittedEntry> FragmentEntries,
         IReadOnlyList<EmittedEntry> VertexEntries,
-        IReadOnlyList<SpineDispatch> Dispatches);
+        IReadOnlyList<SpineDispatch> Dispatches,
+        SpineWorldLayout World);
 
     public const string InitEntry = "_spine_init";
     public const string LayoutEntry = "_spine_layout";
     public const string PrepEntry = "_spine_prep";
     public const string SortEntry = "_spine_sort";
+    public const string PrepArgsEntry = "_spine_prep_args";
     public const string QuadEntry = "_spine_quad";
 
     public static string MainEntry(string system) => $"_spine_d1_{system}";
@@ -37,24 +39,36 @@ internal static class SpineSlangCodegen
     public static EmittedModule EmitAll(SpineIr ir, SpineInstrumentation? instrumentation = null, bool ambient = false)
     {
         SpineSlots slots = AssignSlots(ir);
-        string header = SpineAbi.BuildHeader(ir, slots, ambient) + SpineRuntimeCodegen.Shared() + SpineInstrumentation.Header(instrumentation) + SpineLaps.Header();
+        // A query per `each entity` system, then draw prep's over every archetype.
+        var queries = new SpineQuery?[ir.Doll1Systems.Count];
+        int q = 0;
+        for (int i = 0; i < ir.Doll1Systems.Count; i++)
+            if (ir.Doll1Systems[i].Domain is EntityDomain ed)
+                queries[i] = QueryOf(q++, ed, slots);
+        var prep = new SpineQuery(q++, [], []);
+        var layout = new SpineWorldLayout(ir.WorldEntities, ir.CpuEntities, slots.Components.Count, slots.Tags.Count, q);
+        string header = SpineAbi.BuildHeader(ir, slots, layout, ambient) + SpineRuntimeCodegen.Shared() + SpineInstrumentation.Header(instrumentation) + SpineLaps.Header();
         var names = new SpineNames(slots);
+        int prepArgs = ir.Doll1Systems.Count;
 
         List<EmittedEntry> compute =
         [
             new(InitEntry, "compute", SpineRuntimeCodegen.Init(ir), InitEntry, -1),
             new(LayoutEntry, "compute", SpineRuntimeCodegen.LayoutProbe(ir, slots), LayoutEntry, -1),
-            new(PrepEntry, "compute", SpineRuntimeCodegen.Prep(ir, slots), PrepEntry, -1),
+            new(PrepArgsEntry, "compute", SpineRuntimeCodegen.PrepArgs(prep, prepArgs, layout.KeyWords), PrepArgsEntry, -1),
+            new(PrepEntry, "compute", SpineRuntimeCodegen.Prep(ir, slots, prep), PrepEntry, -1),
             new(SortEntry, "compute", SpineRuntimeCodegen.Sort(), SortEntry, -1),
         ];
+        foreach ((string entry, string source) in SpinePlaybackCodegen.Sources(prepArgs + 1))
+            compute.Add(new EmittedEntry(entry, "compute", source, entry, -1));
 
         List<SpineDispatch> dispatches = [];
         for (int i = 0; i < ir.Doll1Systems.Count; i++)
         {
             SpineDoll1System sys = ir.Doll1Systems[i];
-            SpineDispatch dispatch = SpineDispatch.Of(sys, i, names);
+            SpineDispatch dispatch = SpineDispatch.Of(sys, i, names, queries[i], layout.KeyWords);
             dispatches.Add(dispatch);
-            compute.Add(new EmittedEntry(MainEntry(sys.Name), "compute", EmitDoll1Entry(sys, dispatch, slots, names), sys.Name, i));
+            compute.Add(new EmittedEntry(MainEntry(sys.Name), "compute", EmitDoll1Entry(sys, dispatch, slots, names, queries[i]), sys.Name, i));
             if (dispatch.ArgsSuffix is { } args)
                 compute.Add(new EmittedEntry(ArgsEntry(sys.Name), "compute", args, sys.Name, i));
         }
@@ -82,7 +96,17 @@ internal static class SpineSlangCodegen
             string entry = CornerEntry(sys.Name);
             vertex.Add(new EmittedEntry(entry, "vertex", SpineDrawCodegen.Corner(sys, entry, slots, names), sys.Name, i));
         }
-        return new EmittedModule(header, slots, compute, mesh, fragment, vertex, dispatches);
+        return new EmittedModule(header, slots, compute, mesh, fragment, vertex, dispatches, layout);
+    }
+
+    /// <summary>An <c>each entity</c> system's query: its <c>in</c> and <c>inout</c> columns and <c>with</c> kinds required, <c>without</c> excluded.</summary>
+    private static SpineQuery QueryOf(int index, EntityDomain domain, SpineSlots slots)
+    {
+        int KindOf(string name) =>
+            slots.Components.FirstOrDefault(c => c.Name == name)?.Kind ?? slots.Tags.FirstOrDefault(t => t.Name == name)?.Kind ?? -1;
+        List<int> all = [.. domain.Columns.Where(c => c.Access != Access.Out).Select(c => KindOf(c.Type)), .. domain.With.Select(KindOf)];
+        List<int> none = [.. domain.Without.Select(KindOf)];
+        return new SpineQuery(index, [.. all.Where(k => k >= 0).Distinct()], [.. none.Where(k => k >= 0).Distinct()]);
     }
 
     /// <summary>BDA slots, presence kinds and CPU-known capacities; strides stay 0 until reflection reads them.</summary>
@@ -121,7 +145,7 @@ internal static class SpineSlangCodegen
         return new SpineSlots(components, tags, inboxes, outboxes, lists, Math.Max(next, SpinePlan.FirstUserSlot));
     }
 
-    private static string EmitDoll1Entry(SpineDoll1System sys, SpineDispatch dispatch, SpineSlots slots, SpineNames names)
+    private static string EmitDoll1Entry(SpineDoll1System sys, SpineDispatch dispatch, SpineSlots slots, SpineNames names, SpineQuery? query)
     {
         var sb = new StringBuilder();
         (string hoisted, string body) = HoistGroupShared(sys.BodyText);
@@ -133,6 +157,7 @@ internal static class SpineSlangCodegen
         sb.AppendLine("{");
         sb.AppendLine(SpineAbi.Enter);
         sb.AppendLine(SpineLaps.Begin(sys.Name));
+        sb.AppendLine("    _spineSeqStart(_tid.x + (_tid.y << 12u));");
 
         if (sys.Repeat is { } rep)
             sb.AppendLine($"    uint {rep.Round} = _spineFrame.round;");
@@ -145,29 +170,15 @@ internal static class SpineSlangCodegen
                 sb.AppendLine("    if (_tid.x != 0u) return;");
                 break;
             case EntityDomain ed:
-                sb.AppendLine("    if (_tid.x >= _spineLiveEnd()) return;");
-                sb.AppendLine($"    Entity {ed.Entity} = {{ _tid.x, 1u }};");
+                sb.AppendLine(query!.Locate("_tid.x", ed.Entity));
                 foreach (Column col in ed.Columns)
                 {
                     if (slots.Components.FirstOrDefault(c => c.Name == col.Type) is not { } slot)
                         continue;
-                    if (col.Access == Access.Out)
-                    {
-                        sb.AppendLine($"    {col.Type} {col.Name} = ({col.Type})0;");
-                        continue;
-                    }
-
-                    sb.AppendLine($"    if (!_spineHasBit({ed.Entity}, {slot.Kind}u)) return;");
-                    sb.AppendLine(col.Access == Access.In
-                        ? $"    {col.Type} {col.Name} = _spineRead_{col.Type}({ed.Entity});"
-                        : $"    {col.Type} {col.Name} = _spineComp_{col.Type}()[{ed.Entity}.id];");
+                    sb.AppendLine(col.Access == Access.Out
+                        ? $"    {col.Type} {col.Name} = ({col.Type})0;"
+                        : $"    {col.Type} {col.Name} = (({col.Type}*)_spineColumn(_arch, {slot.Kind}u))[_row];");
                 }
-                foreach (string w in ed.With)
-                    if (slots.Tags.Any(t => t.Name == w))
-                        sb.AppendLine($"    if (!_spineHasBit({ed.Entity}, _spineTagBit_{w})) return;");
-                foreach (string wo in ed.Without)
-                    if (slots.Tags.Any(t => t.Name == wo) || slots.Components.Any(c => c.Name == wo))
-                        sb.AppendLine($"    if (_spineHasBit({ed.Entity}, {(slots.Tags.Any(t => t.Name == wo) ? "_spineTagBit_" : "_spineCompBit_")}{wo})) return;");
                 break;
             case IndexDomain idx:
                 sb.AppendLine($"    uint {idx.Index} = _tid.x;");
@@ -186,11 +197,9 @@ internal static class SpineSlangCodegen
         {
             foreach (Column col in edOut.Columns)
                 if (col.Access is Access.Out or Access.InOut && slots.Components.FirstOrDefault(c => c.Name == col.Type) is { } written)
-                {
-                    sb.AppendLine($"    _spineComp_{col.Type}()[{edOut.Entity}.id] = {col.Name};");
-                    if (col.Access == Access.Out)
-                        sb.AppendLine($"    _spineSetBit({edOut.Entity}, {written.Kind}u);");
-                }
+                    sb.AppendLine(col.Access == Access.InOut
+                        ? $"    (({col.Type}*)_spineColumn(_arch, {written.Kind}u))[_row] = {col.Name};"
+                        : $"    _spineSet_{col.Type}({edOut.Entity}, {col.Name});");
         }
 
         sb.AppendLine("}");
