@@ -26,13 +26,13 @@ internal struct SpineRows(SpineResidentTree tree) : IComponent
 /// <summary>
 /// Stage 1 of the switch (Docs/xslang/spine.md §8.6): every UI mount's tree is kept twice, as the host's and as rows
 /// in the host's GPU world (<see cref="ResidentTee"/>), and the layers at <see cref="UiLayers.OnSpine"/> and above draw
-/// there. Each frame it sends those rows' recordings into <c>canvasPoolIn</c> and their <c>CanvasItem</c>s, all of them
-/// to begin with, each with its z. The paint order across the mounts, where each row's primitives land and the runs
+/// there. Each frame it sends the rows whose recording or <c>CanvasItem</c> changed (<see cref="SpineRecordings"/>),
+/// each item with its z, and takes the item off rows no longer drawn. The paint order across the mounts, where each row's primitives land and the runs
 /// between looks are worked out on the GPU (<c>engine.canvas</c>'s <c>canvas_order_*</c>), not here.
 /// </summary>
 internal sealed class SpineUi(ISpineWorld world, EntityStore store, Dictionary<ulong, Texture> textures, Func<TextAtlas?> glyphs)
 {
-    private const uint NoTexture = 0xFFFF, GlyphLayer = 0x8000;
+    private const uint NoTexture = 0xFFFF;
 
     /// <summary>engine.canvas's <c>MaxCanvasPrims</c>: the most primitives its lists hold.</summary>
     private const int MostPrimitives = 65536;
@@ -51,6 +51,9 @@ internal sealed class SpineUi(ISpineWorld world, EntityStore store, Dictionary<u
     private readonly List<Mount> _mounts = [];
     private readonly List<Drawn> _drawn = [];
     private readonly SpineLooks _looks = new(world, id => textures.TryGetValue(id, out Texture? t) ? world.Sampled(t) : 0u);
+    private readonly SpineRecordings _recordings = new(world, textures, glyphs);
+    private readonly List<SpineCanvasItemRow> _rows = [];
+    private int[] _homes = [];
     private readonly List<(int Mount, int Slot)> _gone = [];
     private bool[] _has = [];
 
@@ -92,8 +95,9 @@ internal sealed class SpineUi(ISpineWorld world, EntityStore store, Dictionary<u
         _mountQuery.Each(new GatherMounts(_mounts));
 
         _looks.Begin();
-        int total = Collect();
-        SendItems(total);
+        _recordings.Begin();
+        Collect();
+        SendItems();
         foreach (Drawn drawn in _drawn)
             if (drawn.Look)
                 _looks.Show(_mounts[drawn.Mount].Spine.EntityOf(drawn.Slot), drawn.Item.Material!);
@@ -108,11 +112,8 @@ internal sealed class SpineUi(ISpineWorld world, EntityStore store, Dictionary<u
         bridge.SetScalar("canvasGlyphAtlasIdx", glyphPages);
     }
 
-    /// <summary>
-    /// The rows the world draws, up to what its lists hold (rows past it are left out, as the GPU would leave them);
-    /// how many primitives they hold.
-    /// </summary>
-    private int Collect()
+    /// <summary>The rows the world draws, up to what its lists hold (rows past it are left out, as the GPU would leave them).</summary>
+    private void Collect()
     {
         _drawn.Clear();
         int total = 0, looks = 0;
@@ -146,53 +147,76 @@ internal sealed class SpineUi(ISpineWorld world, EntityStore store, Dictionary<u
                 }
             }
         }
-
-        return total;
     }
 
-    /// <summary>The frame's recordings, in any order, and each drawn row's item with its range of them.</summary>
-    private void SendItems(int total)
+    /// <summary>
+    /// The frame's changed recordings, and the drawn rows' items that changed, each with where its recording is kept;
+    /// rows no longer drawn lose theirs. When the kept list fills, a new round sends every recording drawn again, and a
+    /// row that still has no room is sent with none.
+    /// </summary>
+    private void SendItems()
     {
         FindGone();
-        IGpuBridge bridge = world.Bridge;
-        Span<GpuPrimitive> pool = MemoryMarshal.Cast<SpineCanvasDrawn, GpuPrimitive>(bridge.WriteInbox(SpineCanvasBridge.CanvasPoolIn, total));
-        Span<SpineCanvasItemRow> rows = bridge.WriteInbox(SpineCanvasBridge.CanvasItems, _drawn.Count + _gone.Count);
-        uint at = 0;
+        if (_homes.Length < _drawn.Count)
+            _homes = new int[Math.Max(_drawn.Count, _homes.Length * 2)];
+        if (!Place())
+        {
+            _recordings.Restart();
+            Place();
+        }
+
+        _rows.Clear();
         for (int i = 0; i < _drawn.Count; i++)
         {
             Drawn drawn = _drawn[i];
-            CanvasItem item = drawn.Item;
             Mount mount = _mounts[drawn.Mount];
-            if (drawn.Look)
-            {
-                // Its item carries its own place and tint, no primitives, and its first primitive's colour (a theme
-                // role the GPU resolves), which colours its look as it coloured the old stack's.
-                GpuPrimitive first = default;
-                if (item.Primitives.Count > 0)
-                    item.Primitives[0].Write(ref first, NoTexture);
-                else
-                    first.C0a = first.C0b = 0x3C003C00u;
-                rows[i] = Row(mount, drawn, 0) with { PoolCount = 0, LookColourLo = first.C0a, LookColourHi = first.C0b };
-                rows[i].ItemClips |= SpineCanvasItemRow.IsLook;
-                continue;
-            }
-
-            int count = item.Primitives.Count;
-            for (int k = 0; k < count; k++)
-            {
-                Primitive p = item.Primitives[k];
-                p.Write(ref pool[(int)at + k], TextureOf(p.Texture));
-            }
-
-            rows[i] = Row(mount, drawn, at);
-            at += (uint)count;
+            SpineCanvasItemRow row = drawn.Look ? LookRow(mount, drawn) : Row(mount, drawn, (uint)Math.Max(_homes[i], 0));
+            if (!drawn.Look && _homes[i] < 0)
+                row.PoolCount = 0;
+            if (_recordings.RowChanged(row.Entity, mount.Spine.GenerationOf(drawn.Slot), row))
+                _rows.Add(row);
         }
 
-        for (int i = 0; i < _gone.Count; i++)
-            rows[_drawn.Count + i] = new SpineCanvasItemRow
-            {
-                Entity = _mounts[_gone[i].Mount].Spine.EntityOf(_gone[i].Slot), Flags = SpineCanvasItemRow.Gone,
-            };
+        foreach ((int m, int slot) in _gone)
+        {
+            uint entity = _mounts[m].Spine.EntityOf(slot);
+            _recordings.Forget(entity);
+            _rows.Add(new SpineCanvasItemRow { Entity = entity, Flags = SpineCanvasItemRow.Gone });
+        }
+
+        IGpuBridge bridge = world.Bridge;
+        _recordings.Send(bridge);
+        CollectionsMarshal.AsSpan(_rows).CopyTo(bridge.WriteInbox(SpineCanvasBridge.CanvasItems, _rows.Count));
+    }
+
+    /// <summary>Where each drawn row's recording is kept, sent if it changed; false when the kept list filled.</summary>
+    private bool Place()
+    {
+        bool fitted = true;
+        for (int i = 0; i < _drawn.Count; i++)
+        {
+            Drawn drawn = _drawn[i];
+            _homes[i] = drawn.Look ? 0 : _recordings.Place(_mounts[drawn.Mount].Spine.EntityOf(drawn.Slot), drawn.Item);
+            fitted &= _homes[i] >= 0;
+        }
+
+        return fitted;
+    }
+
+    /// <summary>
+    /// A look row: its own place and tint, no primitives, and its first primitive's colour (a theme role the GPU
+    /// resolves), which colours its look as it coloured the old stack's.
+    /// </summary>
+    private static SpineCanvasItemRow LookRow(Mount mount, Drawn drawn)
+    {
+        GpuPrimitive first = default;
+        if (drawn.Item.Primitives.Count > 0)
+            drawn.Item.Primitives[0].Write(ref first, NoTexture);
+        else
+            first.C0a = first.C0b = 0x3C003C00u;
+        SpineCanvasItemRow row = Row(mount, drawn, 0) with { PoolCount = 0, LookColourLo = first.C0a, LookColourHi = first.C0b };
+        row.ItemClips |= SpineCanvasItemRow.IsLook;
+        return row;
     }
 
     /// <summary>Each mount's rows that carried a <c>CanvasItem</c> and no longer do; what each carries now becomes what it had.</summary>
@@ -243,19 +267,6 @@ internal sealed class SpineUi(ISpineWorld world, EntityStore store, Dictionary<u
             DrawnBox = mount.Host.Rows.Get(ResidentColumns.DrawnBoxes, slot, Vector4.Zero),
             Z = drawn.Z,
         };
-    }
-
-    /// <summary>A primitive's texture as the world reads it: a glyph page's layer, a bindless index, or none.</summary>
-    private uint TextureOf(ulong id)
-    {
-        if (id == 0)
-            return NoTexture;
-        if (glyphs()?.LayerOf(id, out int layer) == true)
-            return GlyphLayer | (uint)layer;
-        if (!textures.TryGetValue(id, out Texture? texture))
-            return NoTexture;
-        uint index = world.Sampled(texture);
-        return index == 0u ? NoTexture : index;
     }
 
     /// <summary>

@@ -167,7 +167,8 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
    - A *foreign* item above the line (one with a material, runs, children, mounts, particles or copies:
      `ForeignPlace.Is`) stays on the old path, so it draws under the Spine's items, even ones below its z. Stage 2's
      materials as entities fix this.
-   - Every drawn row's recordings go up every frame; send only the changed ones once that costs anything.
+   - The CPU still walks every mount's painted rows each frame to find what is drawn and what changed
+     (`SpineUi.Collect`, `SpineRecordings`); only changed recordings and items go up (`canvas_record` keeps them).
 2. **Menus and screens.** Each step ends green, and the line moves only once nothing *foreign* is left above it.
    Built: a row foreign only for a material whose stack has a port draws with the port's look (`SpineLooks`,
    `canvas_look_rects`), in one paint order with the canvas's runs, and the engine plan holds the menus' ported looks.

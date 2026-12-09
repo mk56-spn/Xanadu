@@ -30,6 +30,8 @@ public const uint AnchorFixed   = 1u << 31;
 public const float DepthStep    = 1.0 / 1048576.0;
 
 public const uint MaxCanvasPrims = 65536u;
+/// The primitives kept recordings hold (canvas_record): each row's recording stays in its range while it does.
+public const uint CanvasRecordings = 1u << 17;
 public const uint MaxCanvasInsts = 16384u;
 
 /// The canvas's paint order is cut into runs at each look (spine.md §8.6): run k's primitives draw at
@@ -81,14 +83,14 @@ public struct CanvasPointing {
     uint pad1;
 };
 
-/// A UI row the canvas draws: its item's own place, tint and cut, its recording's range in canvasPoolIn, its paint, the
+/// A UI row the canvas draws: its item's own place, tint and cut, its recording's range in canvas_record's recordings, its paint, the
 /// box the recording was drawn against, and its z in its tree. Where it lands in the frame's lists is worked out here.
 public component CanvasItem {
     float4 basis;
     float4 origin;
     float4 tint;
     float4 clip;
-    uint4 pool;      // first in canvasPoolIn, count, ItemClipsBit | ItemIsLook, takesInputMode (2 = lights on hover)
+    uint4 pool;      // first in recordings, count, ItemClipsBit | ItemIsLook, takesInputMode (2 = lights on hover)
     uint4 paint;     // theme, state, hoverAt, pressAt
     float4 drawnBox; // min x, y, max x, y
     uint4 order;     // its z in its tree (int bits); a look's first primitive colour as a half4 pair (y, z)
@@ -140,7 +142,9 @@ public tag ItemLook;
 // ── Pools, Inboxes & Uniforms ────────────────────────────────────────────────
 pool Buffer canvasPool[4] { type: Drawn, life: multi_frame };
 
+/// The recordings that changed this frame, each primitive with where it is kept (canvasPoolAt, in recordings).
 inbox Drawn canvasPoolIn;
+inbox uint canvasPoolAt;
 inbox CanvasItemRow canvasItems;
 inbox float4 canvasPaints;
 
@@ -309,6 +313,16 @@ system canvas_ingest
     add CanvasItem(basis: r.basis, origin: r.origin, tint: r.tint, clip: r.clip, pool: r.pool, paint: r.paint,
         drawnBox: r.drawnBox, order: r.order) to e;
     if (look) add ItemLook to e;
+}
+
+// 1b. The recordings that changed, into the ranges they are kept in, which stay while their rows do.
+system canvas_record
+    each i < canvasPoolIn.count
+{
+    list Drawn recordings[CanvasRecordings];
+
+    uint to = canvasPoolAt[i];
+    if (to < CanvasRecordings) recordings[to] = canvasPoolIn[i];
 }
 
 // 2. Each drawn row into its tree's paint order, at its paint rank: its primitives, chunks, whether it is a look,
@@ -523,7 +537,7 @@ system canvas_look_rects
 
 // 7. Expand each 64-primitive chunk into placed (ordered) and opaque (early-Z prepass) arrays
 system canvas_expand
-    after canvas_resolve
+    after canvas_resolve, canvas_record
     when canvas_order_total.sum[0].y > 0u
     groups canvas_order_total.sum[0].y of 64
 {
@@ -538,7 +552,7 @@ system canvas_expand
     if (k >= at.range.y) return;
 
     UiAffine place; place.basis = at.basis; place.origin = at.origin.xy;
-    Drawn p = canvasPoolIn[at.range.x + k];
+    Drawn p = canvas_record.recordings[at.range.x + k];
     uint kind = p.more.z & 0xFFu;
     if (any(at.drawn != at.box))
         p = canvasFollowed(p, kind, at.drawn, at.box);

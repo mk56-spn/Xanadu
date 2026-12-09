@@ -23,7 +23,7 @@ public sealed class SpineResidentTree(IGpuBridge bridge, uint treeIndex, uint fi
 
     private bool[] _alive = [], _dirty = [];
     private int[] _parent = [], _z = [];
-    private uint[] _rank = [], _walk = [];
+    private uint[] _rank = [], _walk = [], _generation = [];
     private Handle[] _item = [];
     private ResidentPaint[] _paint = [];
     private int _count;
@@ -45,6 +45,9 @@ public sealed class SpineResidentTree(IGpuBridge bridge, uint treeIndex, uint fi
     public Handle ItemOf(int slot) => _item[slot];
 
     public ResidentPaint PaintOf(int slot) => _paint[slot];
+
+    /// <summary>How many rows a slot has held: a new row in it is a new entity to the world, which has none of the last one's components.</summary>
+    public uint GenerationOf(int slot) => _generation[slot];
 
     /// <summary>Its z within the mount, as the last order gave it.</summary>
     public int ZOf(int slot) => _z[slot];
@@ -70,6 +73,7 @@ public sealed class SpineResidentTree(IGpuBridge bridge, uint treeIndex, uint fi
         _count = Math.Max(_count, slot + 1);
         _despawns.Remove(EntityOf(slot));
         _alive[slot] = true;
+        _generation[slot]++;
         _item[slot] = item;
         _parent[slot] = ResidentTree.NoParent;
         _paint[slot] = ResidentPaint.Rest(0);
@@ -290,6 +294,7 @@ public sealed class SpineResidentTree(IGpuBridge bridge, uint treeIndex, uint fi
         Array.Resize(ref _z, next);
         Array.Resize(ref _rank, next);
         Array.Resize(ref _walk, next);
+        Array.Resize(ref _generation, next);
         Array.Resize(ref _item, next);
         Array.Resize(ref _paint, next);
         foreach (IResidentColumn column in _columns.Values)
