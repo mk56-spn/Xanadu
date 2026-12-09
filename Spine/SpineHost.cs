@@ -111,15 +111,15 @@ internal sealed class SpineHost(GraphicsDevice device) : ISpineWorld
             use ui.colour_hue.frag;
             use ui.colour_square;
             use ui.colour_square.frag;
-            use ui.text_gradient;
-            use ui.text_gradient.frag;
             """;
         return LoadSources([("engine_spine.xs", engineEntry)], spineRoot);
     }
 
     public SpineValue Value(string component) => _writes.Value(component);
 
-    public SpineLook? LookOf(string module) => _writes.LookOf(module);
+    public string? LookOf(string module) => _writes.LookOf(module);
+
+    public bool IsTag(string kind) => _writes.IsTag(kind);
 
     public int Loads { get; private set; }
 

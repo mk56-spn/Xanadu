@@ -19,10 +19,10 @@ public static class UiTextGradient
     public static CanvasMaterial Create(Color from, Color to, Vector2 start, Vector2 end)
     {
         var material = new CanvasMaterial(Shader);
-        material.Set("startColour", from);
-        material.Set("endColour", to);
-        material.Set("start", start);
-        material.Set("end", end);
+        material.Set("color_from", from);
+        material.Set("color_to", to);
+        material.Set("point_from", start);
+        material.Set("point_to", end);
         return material;
     }
 }

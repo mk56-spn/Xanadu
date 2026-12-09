@@ -48,9 +48,10 @@ system canvas_prepass_look
     merge float4(px.normal, 1.0) into e.target;
 }
 
-// A run's colour at a pixel: box, disc, ring, halo, Loop-Blinn curve, bindless texture & glyph pages. What a look
-// painting over a run (ItemLook) starts from.
-float4 canvasColour(SpineFragmentInput px, CanvasLook look, DynamicMesh mesh)
+// Ordered canvas look: box, disc, ring, halo, Loop-Blinn curve, bindless texture & glyph pages
+[OrderDepth]
+system canvas_ordered_look
+    each fragment px of entity e (in CanvasLook look, in DynamicMesh mesh)
 {
     Drawn p = mesh.at<Drawn>(px.primId);
     // Hardware derivatives in uniform control flow before any branch
@@ -87,13 +88,5 @@ float4 canvasColour(SpineFragmentInput px, CanvasLook look, DynamicMesh mesh)
             result *= canvasSampleTex(p.more.w, px.uv, look.glyphAtlasIdx);
         result.a *= cover;
     }
-    return result;
-}
-
-// Ordered canvas look: every run no row's look paints over
-[OrderDepth]
-system canvas_ordered_look
-    each fragment px of entity e (in CanvasLook look, in DynamicMesh mesh) without ItemLook
-{
-    merge canvasColour(px, look, mesh) into e.target with blend mix;
+    merge result into e.target with blend mix;
 }

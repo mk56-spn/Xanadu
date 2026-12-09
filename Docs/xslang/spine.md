@@ -172,16 +172,11 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
    are worked out on the GPU from the laid world. Left from it:
    - **Not checked:** compile time and the pipeline count of the bigger engine plan, against the bench.
    - **Not covered:** matrix values, a material's views of subtrees (step 2), and a turned row (its `DrawRect` is its
-     bounds: song select's tilted cards and the profile editor's card draw straight once the line is below them) or a
-     row's clip cutting its look. The turned row has to be fixed before step 3.
-   - A look that reads `DynamicMesh` paints *over* its row's recording (`SpineLook.OverRecording`): the row's
-     primitives are a canvas run of their own, linked to the row by `MaterialRef`, and the canvas look skips runs
-     tagged `ItemLook`. `ui.text_gradient` is the one so far (it places its line by the row's `DrawRect` and `Unit`,
-     so it is straight too).
-   1. **Layers as function chains** (§9.3 item 1): only `Ui/text_gradient` is on a menu, and it is ported as a look
-      over its recording (above). `Layers/*` belong to XIF nodes and decos (stage 3). When they move, the less-work
-      shape is one fixed chain look walking each item's list of layers on the GPU, not a generated look per chain
-      (which would recompile the plan for every new chain the XIF editor makes).
+     bounds: the profile editor's tilted card shows it once the line is below it) or a row's clip cutting its look.
+   - Waiting for a port (F3's GPU tab lists them): `Ui/text_gradient` is step 1.
+   1. **Layers as function chains** (§9.3 item 1). `Layers/*` and `Ui/text_gradient` become pure functions of a colour
+      in `Systems/layers/`. An item's look calls its chain. A plain item (canvas primitives) with layers takes a
+      look of its own: the canvas look with the chain applied, one generated look per chain in use.
    2. **Offscreen views and the post list.** `CanvasMaterial.Views` become `Surface` entities: the subtree is drawn
       into the surface (its rows' `Target`), and the look reads it. The post list becomes looks with `reads backdrop`
       over the stage.
