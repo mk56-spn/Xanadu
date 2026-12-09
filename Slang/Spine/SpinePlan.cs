@@ -84,8 +84,14 @@ public sealed record SpinePlaybackPass(string Entry, CompiledShader Shader, int 
     public int? ArgsIndex(SpinePlan plan) => Size == SpinePlaybackSize.One ? null : plan.PlaybackArgsIndex + (int)Size - 1;
 }
 
-/// <summary>One component: its kind (its bit in an archetype key) and the bytes of one row (scalar layout); its rows live in the world buffer's heaps.</summary>
-public sealed record SpineComponentSlot(string Name, int Kind, int Stride);
+/// <summary>
+/// One component: its kind (its bit in an archetype key), the bytes of one row (scalar layout) and where each field sits
+/// in it, by name (empty until reflection reads them); its rows live in the world buffer's heaps.
+/// </summary>
+public sealed record SpineComponentSlot(string Name, int Kind, int Stride, IReadOnlyDictionary<string, SpineFieldSlot> Fields);
+
+/// <summary>One field of a component's row: its byte offset and size (scalar layout).</summary>
+public readonly record struct SpineFieldSlot(int Offset, int Size);
 
 /// <summary>One zero-size tag: its presence kind (after every component's).</summary>
 public sealed record SpineTagBit(string Name, int Kind);

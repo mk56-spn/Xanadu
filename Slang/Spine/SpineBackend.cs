@@ -19,13 +19,13 @@ public static class SpineBackend
 
     public static SpinePlan Compile(IEnumerable<(string Label, string Text)> files, SpineInstrumentation? instrumentation = null)
     {
-        CompileResult front = SpineCompiler.CompileFrontEnd(files);
+        CompileResult front = SpineCompiler.CompileFrontEnd([SpineCpuComponents.Source, .. files]);
         if (!front.Success)
             throw front.Problems[0];
         return Compile(front.Ir!, instrumentation);
     }
 
-    public static SpinePlan Compile(SpineIr ir, SpineInstrumentation? instrumentation = null)
+    private static SpinePlan Compile(SpineIr ir, SpineInstrumentation? instrumentation)
     {
         ir = SpineLinks.Declare(SpineLaps.Prepare(SpineInstrumentation.Prepare(ir, instrumentation)));
         SpineLibrary.Prepared prepared = SpineLibrary.Prepare(LibraryPath, ir.SlangImports);

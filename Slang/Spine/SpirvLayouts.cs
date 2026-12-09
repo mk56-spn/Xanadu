@@ -88,20 +88,39 @@ internal sealed class SpirvLayouts
     /// Each member's offset and size in the device-pointer struct whose name starts with <paramref name="prefix"/>, by
     /// member name; empty when there is none.
     /// </summary>
-    public Dictionary<string, (uint Offset, uint Size)> Members(string prefix)
+    public Dictionary<string, (uint Offset, uint Size)> Members(string prefix) =>
+        Pointee(prefix) is { } pointee ? MembersOf(pointee) : new Dictionary<string, (uint, uint)>(StringComparer.Ordinal);
+
+    /// <summary>
+    /// <see cref="Members"/> of the struct a device-pointer wrapper holds as its first member (a layout probe's
+    /// <c>v</c>): a component's fields as its rows lay them out. Empty when the wrapper holds no struct.
+    /// </summary>
+    public Dictionary<string, (uint Offset, uint Size)> Wrapped(string prefix) =>
+        Pointee(prefix, whole: true) is { } pointee && _members.TryGetValue(pointee, out uint[]? types) && types.Length > 0
+            ? MembersOf(types[0]) : new Dictionary<string, (uint, uint)>(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The struct a device pointer points at, named <paramref name="prefix"/>…; <paramref name="whole"/> takes only the
+    /// name itself plus one suffix of Slang's (<c>_natural</c>, <c>_0</c>), so one probe's name never finds another
+    /// that starts with it.
+    /// </summary>
+    private uint? Pointee(string prefix, bool whole = false)
+    {
+        foreach ((uint _, uint pointee) in _devicePointersTo)
+            if (_names.TryGetValue(pointee, out string? name) && name.StartsWith(prefix, StringComparison.Ordinal)
+                && (!whole || name.Length == prefix.Length || (name[prefix.Length] == '_' && !name[(prefix.Length + 1)..].Contains('_'))))
+                return pointee;
+        return null;
+    }
+
+    private Dictionary<string, (uint Offset, uint Size)> MembersOf(uint type)
     {
         var result = new Dictionary<string, (uint, uint)>(StringComparer.Ordinal);
-        foreach ((uint _, uint pointee) in _devicePointersTo)
-        {
-            if (!_names.TryGetValue(pointee, out string? name) || !name.StartsWith(prefix, StringComparison.Ordinal)
-                || !_members.TryGetValue(pointee, out uint[]? types))
-                continue;
-            for (uint m = 0; m < types.Length; m++)
-                if (_memberNames.TryGetValue((pointee, m), out string? member) && _offsets.TryGetValue((pointee, m), out uint offset))
-                    result[member] = (offset, _bytes.GetValueOrDefault(types[m]));
+        if (!_members.TryGetValue(type, out uint[]? types))
             return result;
-        }
-
+        for (uint m = 0; m < types.Length; m++)
+            if (_memberNames.TryGetValue((type, m), out string? member) && _offsets.TryGetValue((type, m), out uint offset))
+                result[member] = (offset, _bytes.GetValueOrDefault(types[m]));
         return result;
     }
 

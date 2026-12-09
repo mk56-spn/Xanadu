@@ -187,6 +187,8 @@ internal static class SpineWorldAbi
         if (strides.Count == 0)
             strides.Add("0u");
         sb.AppendLine($"static const uint _spineStrides[{strides.Count}] = {{ {string.Join(", ", strides)} }};");
+        sb.AppendLine($"static const uint _spineComponentKinds = {slots.Components.Count}u;");
+        sb.AppendLine(CpuWrite);
 
         foreach (SpineTagBit t in slots.Tags)
         {
@@ -208,6 +210,31 @@ internal static class SpineWorldAbi
 
         return sb.ToString();
     }
+
+    /// <summary>
+    /// One record of the CPU's (<see cref="SpineCpuComponents"/>): a component's words written as <c>_spineSet</c> writes
+    /// a value (in place when the entity has it, else recorded), a tag added, or a kind removed.
+    /// </summary>
+    private const string CpuWrite = """
+        void _spineCpuWrite(uint id, uint kind, uint op, uint* words, uint count)
+        {
+            if (op == SPINE_OP_REMOVE) { _spineRemove(id, kind); return; }
+            if (kind >= _spineComponentKinds) { _spineAddTag(id, kind); return; }
+            uint stride = _spineStrides[kind];
+            uint n = min(count, stride / 4u);
+            if (_spineHasKind(id, kind))
+            {
+                uint* row = (uint*)_spineRowAt(id, kind, stride);
+                for (uint k = 0u; k < n; k++) row[k] = words[k];
+                return;
+            }
+            uint o = _spineValueAlloc(stride);
+            if (o == SPINE_NONE) return;
+            uint* v = (uint*)(_spineValuesAt() + uint64_t(o));
+            for (uint k = 0u; k < stride / 4u; k++) v[k] = k < n ? words[k] : 0u;
+            _spineRecord(id, SPINE_OP_ADD, kind, o);
+        }
+        """;
 
     private static void AppendHas(StringBuilder sb, string name, int kind)
     {

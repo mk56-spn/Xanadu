@@ -42,7 +42,7 @@ public sealed class SpineLibraryTests
         }
 
         SpinePlan plan = SpineBackend.Compile([("swatch.xs", src)]);
-        Assert.That(plan.Doll1Steps.Single().Shader.Spirv.Length, Is.GreaterThan(20));
+        Assert.That(plan.OwnSteps().Single().Shader.Spirv.Length, Is.GreaterThan(20));
     }
 
     [Test]

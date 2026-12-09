@@ -41,7 +41,7 @@ public sealed class SpineAccessorTests
 
         SpinePlan plan = SpineBackend.Compile([("lay.xs", src)]);
 
-        Assert.That(plan.Doll1Steps, Has.Count.EqualTo(1));
+        Assert.That(plan.OwnSteps(), Has.Count.EqualTo(1));
     }
 
     [Test]

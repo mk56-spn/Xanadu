@@ -54,15 +54,15 @@ public sealed class SpineBackendTests
 
         Assert.That(plan.Components.Select(c => c.Name), Is.EqualTo(new[] { "DrawRect", "Crate", "Summary" }.Concat(SpineLinks.All.Select(l => l.Name))));
 
-        Assert.That(plan.Doll1Steps, Has.Count.EqualTo(2));
-        Assert.That(plan.Doll1Steps[0].Name, Is.EqualTo("integrate"));
-        Assert.That(plan.Doll1Steps[1].Name, Is.EqualTo("finalize"));
-        Assert.That(plan.Doll1Steps[0].Shader.Spirv.Length, Is.GreaterThan(20));
-        Assert.That(plan.Doll1Steps[1].Shader.Spirv.Length, Is.GreaterThan(20));
+        Assert.That(plan.OwnSteps(), Has.Count.EqualTo(2));
+        Assert.That(plan.OwnSteps()[0].Name, Is.EqualTo("integrate"));
+        Assert.That(plan.OwnSteps()[1].Name, Is.EqualTo("finalize"));
+        Assert.That(plan.OwnSteps()[0].Shader.Spirv.Length, Is.GreaterThan(20));
+        Assert.That(plan.OwnSteps()[1].Shader.Spirv.Length, Is.GreaterThan(20));
 
         // Components live in the world buffer's heaps: SPIR-V access inspection sees integrate write it and finalize read it
-        Assert.That(plan.Doll1Steps[0].WritesSlots, Does.Contain(SpinePlan.WorldSlot));
-        Assert.That(plan.Doll1Steps[1].ReadsSlots, Does.Contain(SpinePlan.WorldSlot));
+        Assert.That(plan.OwnSteps()[0].WritesSlots, Does.Contain(SpinePlan.WorldSlot));
+        Assert.That(plan.OwnSteps()[1].ReadsSlots, Does.Contain(SpinePlan.WorldSlot));
 
         Assert.That(plan.Shaders.Geometry, Has.Count.EqualTo(1));
         Assert.That(plan.Shaders.Geometry[0].Shader.Spirv.Length, Is.GreaterThan(20));
@@ -122,12 +122,12 @@ public sealed class SpineBackendTests
         Assert.That(plan.Components.Select(c => c.Name), Does.Contain("FrostedGlass"));
         Assert.That(plan.Components.Select(c => c.Name), Does.Contain("HoloPanel"));
 
-        Assert.That(plan.Doll1Steps.Count, Is.GreaterThanOrEqualTo(4));
+        Assert.That(plan.OwnSteps().Count, Is.GreaterThanOrEqualTo(4));
         Assert.That(plan.Shaders.Geometry.Count, Is.GreaterThanOrEqualTo(1));
         Assert.That(plan.Shaders.Fragments.Count, Is.GreaterThanOrEqualTo(3));
         Assert.That(plan.Shaders.Fragments.Any(f => f.ReadsBackdrop), Is.True);
 
-        foreach (Doll1Step step in plan.Doll1Steps)
+        foreach (Doll1Step step in plan.OwnSteps())
             Assert.That(step.Shader.Spirv.Length, Is.GreaterThan(20));
         foreach (FragmentShaderEntry frag in plan.Shaders.Fragments)
             Assert.That(frag.Shader.Spirv.Length, Is.GreaterThan(20));
@@ -150,7 +150,7 @@ public sealed class SpineBackendTests
             try
             {
                 SpinePlan plan = SpineModules.CompileWithImports([(rel, System.IO.File.ReadAllText(path))], spineDir);
-                foreach (Doll1Step step in plan.Doll1Steps)
+                foreach (Doll1Step step in plan.OwnSteps())
                     Assert.That(step.Shader.Spirv.Length, Is.GreaterThan(20), $"{rel}:{step.Name}");
                 foreach (GeometryShaderEntry geom in plan.Shaders.Geometry)
                     Assert.That(geom.Shader.Spirv.Length, Is.GreaterThan(20), $"{rel}:{geom.Name}");
@@ -183,7 +183,7 @@ public sealed class SpineBackendTests
             """;
 
         SpinePlan plan = SpineModules.CompileWithImports([("engine_spine.xs", engineEntry)], spineDir);
-        Assert.That(plan.Doll1Steps.Count, Is.GreaterThanOrEqualTo(15));
+        Assert.That(plan.OwnSteps().Count, Is.GreaterThanOrEqualTo(15));
         Assert.That(plan.Shaders.Corners.Count, Is.GreaterThanOrEqualTo(4));
         Assert.That(plan.Shaders.Fragments.Count, Is.GreaterThanOrEqualTo(6));
     }
@@ -230,8 +230,8 @@ public sealed class SpineBackendTests
             """;
 
         SpinePlan plan = SpineBackend.Compile([("full_lower.xs", src)]);
-        Assert.That(plan.Doll1Steps, Has.Count.EqualTo(1));
-        Assert.That(plan.Doll1Steps[0].Shader.Spirv.Length, Is.GreaterThan(20));
+        Assert.That(plan.OwnSteps(), Has.Count.EqualTo(1));
+        Assert.That(plan.OwnSteps()[0].Shader.Spirv.Length, Is.GreaterThan(20));
         Assert.That(plan.Shaders.Fragments, Has.Count.EqualTo(1));
         Assert.That(plan.Shaders.Fragments[0].Shader.Spirv.Length, Is.GreaterThan(20));
     }

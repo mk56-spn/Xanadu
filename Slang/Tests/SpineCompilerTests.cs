@@ -65,7 +65,7 @@ public sealed class SpineCompilerTests
             """;
 
         SpinePlan plan = SpineBackend.Compile([("counts.xs", src)]);
-        Doll1Step Step(string name) => plan.Doll1Steps.Single(s => s.Name == name);
+        Doll1Step Step(string name) => plan.OwnSteps().Single(s => s.Name == name);
 
         Assert.That(Step("literal").Args, Is.Null);
         Assert.That((Step("literal").DirectX, Step("literal").Rounds), Is.EqualTo((4u, 1)));
@@ -73,7 +73,7 @@ public sealed class SpineCompilerTests
         Assert.That(Step("gated").Args, Is.Not.Null);
         Assert.That((Step("rounds").Args is null, Step("rounds").Rounds), Is.EqualTo((false, 31)));
         Assert.That((Step("fixedRounds").Args, Step("fixedRounds").Rounds, Step("fixedRounds").DirectX), Is.EqualTo(((CompiledShader?)null, 6, 2u)));
-        Assert.That(plan.Doll1Steps.Select(s => s.Name), Is.EqualTo(new[] { "literal", "counted", "gated", "rounds", "fixedRounds" }));
+        Assert.That(plan.OwnSteps().Select(s => s.Name), Is.EqualTo(new[] { "literal", "counted", "gated", "rounds", "fixedRounds" }));
     }
 
     [Test]
@@ -102,8 +102,8 @@ public sealed class SpineCompilerTests
 
         Assert.That(plan.Lists.Select(l => (l.Name, l.Stride, l.Capacity)),
             Is.EqualTo(new[] { ("chunk__chunks", 8, 1024), ("chunk__chunkCount", 4, 1) }));
-        Assert.That(plan.Doll1Steps.Single(s => s.Name == "expand").Args, Is.Not.Null);
-        Assert.That(plan.Doll1Steps.Single(s => s.Name == "expand").GroupSizeX, Is.EqualTo(64));
+        Assert.That(plan.OwnSteps().Single(s => s.Name == "expand").Args, Is.Not.Null);
+        Assert.That(plan.OwnSteps().Single(s => s.Name == "expand").GroupSizeX, Is.EqualTo(64));
     }
 
     [Test]
@@ -135,7 +135,7 @@ public sealed class SpineCompilerTests
 
         SpinePlan plan = SpineBackend.Compile([("swatch.xs", src)]);
 
-        Assert.That(plan.Doll1Steps.Single().Shader.Spirv.Length, Is.GreaterThan(20));
+        Assert.That(plan.OwnSteps().Single().Shader.Spirv.Length, Is.GreaterThan(20));
     }
 
     [Test]

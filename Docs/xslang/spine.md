@@ -151,8 +151,8 @@ Assets/Shaders/Spine/
 
 ### 8.6 The switch and the deletion (staged, decided 2026-12-09)
 
-Still missing on the CPU side: nothing spawns an entity for an item with a material, `CanvasMaterial.SyncTo` sends
-global scalars where the looks read components, and only SpineLab feeds `engine.particles`.
+Still missing on the CPU side: nothing gives an item with a material its look, `CanvasMaterial.SyncTo` sends global
+scalars where the looks read components, and only SpineLab feeds `engine.particles`.
 
 **Staged by UI layer, top down.** The old path draws first and the Spine draws over it (`over: true`), so "layers ≥ k
 on the Spine, the rest on the old path" keeps the draw order right at every stage. The line is `UiLayers.OnSpine`
@@ -164,41 +164,38 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
      materials as entities fix this.
    - Every drawn row's recordings go up every frame; send only the changed ones once that costs anything.
 2. **Menus and screens.** Each step ends green, and the line moves only once nothing *foreign* is left above it.
-   1. **The CPU writes components by name.** The bridge carries only inboxes and scalars, and a look reads its own
-      component.
-      - Every plan gets a generated `cpuComponents` inbox of records: entity, kind, op (add or remove), then the
-        component's bytes. A generated first step plays them back as `add`/`remove`, the way `ui2d_ingest` does.
-      - `ISpineWorld` gets `Add(entity, component, bytes)` and `Remove`. A field is written by name, at the offset
-        `SpirvLayouts.Members` reads.
-   2. **A material is a look on its row's entity.** A row above the line whose material has a port draws on the
+   1. **A material is a look on its row's entity.** A row above the line whose material has a port draws on the
       Spine.
       - **Finding the port:** the old path `Assets/Shaders/<Group>/<name>` is the Spine module `<group>.<name>` with
         its `.frag`. The look's component is that module's one component, or its tag.
+      - **Writing it:** `ISpineWorld.Value(component).Set(field, v)`, then `Add(entity, value)`; `Remove(entity, kind)`.
+        A new plan (hot reload) starts its world empty and forgets what waits, so `SpineUi` sends every look's values
+        again after one.
       - **What the row's entity gets:**
         - its values, a material value going to the field of the same name;
         - `Modulate` (the item's tint) and `Unit`;
-        - `Target(FinalFrame)` and a `DrawOrder` (step 3).
+        - `Target(FinalFrame)` and a `DrawOrder` (step 2).
       - A material with no port yet stays on the old path. `SpineUi` counts these per shader, and F3 shows the count.
       - **`canvas_look_rects`** (in `engine.canvas`) gives each such row its `DrawRect` from its laid world, as
         `ui2d_fill_rects` does: the box placed by mount ∘ laid place ∘ the item's own transform.
       - **Not covered:** `DrawRect` is axis-aligned, so a turned item draws its bounds, and the row's clip doesn't
         cut a look. Both are noted, not built, until something needs them.
-   3. **One paint order with looks in it.** Today the canvas is one ordered draw entity (and one opaque one). `SpineUi`
+   2. **One paint order with looks in it.** Today the canvas is one ordered draw entity (and one opaque one). `SpineUi`
       already sorts the rows it draws, so it cuts that order into runs at each look:
       - run `k`'s primitives draw from their own entity, a `DynamicMesh` slice of `placed`, at `DrawOrder` 2k;
       - the look after run `k` draws at 2k + 1.
       - The runs' ranges go up like the item bases do, since the CPU sizes lists.
       - A look's quad draws at depth 0, so rows painted after the first look leave the opaque pre-pass (their
         `AllowOpaque` bit is cleared). Otherwise an opaque rect above a look would be painted under it.
-   4. **The engine plan takes every ported look the menus use.** Compile time and the pipeline count are checked
+   3. **The engine plan takes every ported look the menus use.** Compile time and the pipeline count are checked
       with the bench before and after.
-   5. **Layers as function chains** (§9.3 item 1). `Layers/*` and `Ui/text_gradient` become pure functions of a colour
+   4. **Layers as function chains** (§9.3 item 1). `Layers/*` and `Ui/text_gradient` become pure functions of a colour
       in `Systems/layers/`. An item's look calls its chain. A plain item (canvas primitives) with layers takes a
       look of its own: the canvas look with the chain applied, one generated look per chain in use.
-   6. **Offscreen views and the post list.** `CanvasMaterial.Views` become `Surface` entities: the subtree is drawn
+   5. **Offscreen views and the post list.** `CanvasMaterial.Views` become `Surface` entities: the subtree is drawn
       into the surface (its rows' `Target`), and the look reads it. The post list becomes looks with `reads backdrop`
       over the stage.
-   7. **Move the line** to `MenuBackground` (99), comparing shots of every visual test and of the menus.
+   6. **Move the line** to `MenuBackground` (99), comparing shots of every visual test and of the menus.
 3. **Game and stage layers:** particles, notes, rig.
 4. **Delete the old path** and close the `Xanadu.Spine.Device` doorway (§11):
    - [ ] `CanvasRenderer.Draw` → `SpineHost.RunFrame` only.

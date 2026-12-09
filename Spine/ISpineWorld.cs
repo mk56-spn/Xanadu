@@ -40,6 +40,25 @@ public interface ISpineWorld : IDisposable
     /// </summary>
     void Boot(string spineRoot);
 
+    /// <summary>
+    /// A blank value of <paramref name="component"/>, laid out as the loaded plan's rows are, to write by field name.
+    /// Throws with no plan, or when the plan has no such component.
+    /// </summary>
+    SpineValue Value(string component);
+
+    /// <summary>
+    /// Adds <paramref name="kind"/> to <paramref name="entity"/> at the next frame, or sets its value when it has it: a
+    /// component's row bytes (whole words, at most its size, the rest zero), or no bytes for a tag. Throws with no plan,
+    /// or when the plan has no such kind. A new plan forgets what waits, and starts its world empty.
+    /// </summary>
+    void Add(int entity, string kind, ReadOnlySpan<byte> bytes);
+
+    /// <summary><see cref="Add(int, string, ReadOnlySpan{byte})"/> of a <see cref="Value"/>.</summary>
+    void Add(int entity, SpineValue value) => Add(entity, value.Component, value.Bytes);
+
+    /// <summary>Removes a component or tag from <paramref name="entity"/> at the next frame.</summary>
+    void Remove(int entity, string kind);
+
     /// <summary>Loads or replaces the plan (hot reload): the old world goes with it.</summary>
     void Load(SpinePlan plan);
 

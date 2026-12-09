@@ -20,6 +20,7 @@ internal sealed class SpineHost(GraphicsDevice device) : ISpineWorld
     private bool _fontSent;
     private readonly Dictionary<nint, uint> _indices = [];
     private readonly HashSet<Texture> _sampled = [];
+    private readonly SpineComponentWrites _writes = new();
 
     /// <summary>The sole CPU-&gt;GPU / GPU-&gt;CPU bridge interface exposed to CPU ECS systems.</summary>
     public IGpuBridge Bridge => _channel;
@@ -67,6 +68,7 @@ internal sealed class SpineHost(GraphicsDevice device) : ISpineWorld
     {
         _runner?.Dispose();
         _runner = new SpineRunner(_device, plan, _channel);
+        _writes.Use(plan);
         // The old world's font went with it: nothing reads its index until the new one is published.
         _channel.PublishTextureIndex(SpineFontStrip.Texture, 0u);
         _fontSent = false;
@@ -97,6 +99,12 @@ internal sealed class SpineHost(GraphicsDevice device) : ISpineWorld
             """;
         return LoadSources([("engine_spine.xs", engineEntry)], spineRoot);
     }
+
+    public SpineValue Value(string component) => _writes.Value(component);
+
+    public void Add(int entity, string kind, ReadOnlySpan<byte> bytes) => _writes.Add(entity, kind, bytes);
+
+    public void Remove(int entity, string kind) => _writes.Remove(entity, kind);
 
     public uint Sampled(Texture texture, bool layers = false)
     {
@@ -130,6 +138,7 @@ internal sealed class SpineHost(GraphicsDevice device) : ISpineWorld
         if (_runner is null)
             return;
         SendFont();
+        _writes.Send(_channel);
         _runner.RunFrame(cmd, target, frameIndex, newestCompletedFrame, time, dt, beat, cut, over);
     }
 

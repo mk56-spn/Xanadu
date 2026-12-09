@@ -41,11 +41,16 @@ internal sealed record SpineLayouts(
         }
 
         return new SpineLayouts(
-            [.. slots.Components.Select(c => c with { Stride = Stride("c", c.Name) })],
+            [.. slots.Components.Select(c => c with { Stride = Stride("c", c.Name), Fields = Fields(spirv, c.Name) })],
             [.. slots.Inboxes.Select(i => i with { Stride = Stride("i", i.Name) })],
             [.. slots.Outboxes.Select(o => o with { Stride = Stride("o", o.Name) })],
             [.. slots.Lists.Select(l => l with { Stride = Stride("l", l.Name) })],
             scalars,
             scalarBytes);
     }
+
+    /// <summary>Where each of a component's fields sits in its row, by name: what the CPU writes a field by.</summary>
+    private static Dictionary<string, SpineFieldSlot> Fields(SpirvLayouts spirv, string component) =>
+        spirv.Wrapped(SpineAbi.Probe("c", component))
+            .ToDictionary(f => f.Key, f => new SpineFieldSlot((int)f.Value.Offset, (int)f.Value.Size), System.StringComparer.Ordinal);
 }
