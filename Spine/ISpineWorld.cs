@@ -53,8 +53,14 @@ public interface ISpineWorld : IDisposable
     /// </summary>
     void Add(int entity, string kind, ReadOnlySpan<byte> bytes);
 
-    /// <summary><see cref="Add(int, string, ReadOnlySpan{byte})"/> of a <see cref="Value"/>.</summary>
-    void Add(int entity, SpineValue value) => Add(entity, value.Component, value.Bytes);
+    /// <summary>
+    /// The component a look the loaded plan draws reads, when module <paramref name="module"/> (such as
+    /// <c>game.note_background</c>) declares it; null when the plan has no look of that module's, or no plan is loaded.
+    /// </summary>
+    string? LookOf(string module);
+
+    /// <summary>Adds a <see cref="Value"/>'s component, or sets the fields it set when the entity has it.</summary>
+    void Add(int entity, SpineValue value);
 
     /// <summary>Removes a component or tag from <paramref name="entity"/> at the next frame.</summary>
     void Remove(int entity, string kind);

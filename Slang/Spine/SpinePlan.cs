@@ -85,16 +85,18 @@ public sealed record SpinePlaybackPass(string Entry, CompiledShader Shader, int 
 }
 
 /// <summary>
-/// One component: its kind (its bit in an archetype key), the bytes of one row (scalar layout) and where each field sits
-/// in it, by name (empty until reflection reads them); its rows live in the world buffer's heaps.
+/// One component: its kind (its bit in an archetype key), the bytes of one row (scalar layout), where each field sits
+/// in it, by name (empty until reflection reads them), and the module that declares it; its rows live in the world
+/// buffer's heaps.
 /// </summary>
-public sealed record SpineComponentSlot(string Name, int Kind, int Stride, IReadOnlyDictionary<string, SpineFieldSlot> Fields);
+public sealed record SpineComponentSlot(
+    string Name, int Kind, int Stride, IReadOnlyDictionary<string, SpineFieldSlot> Fields, string? Module);
 
-/// <summary>One field of a component's row: its byte offset and size (scalar layout).</summary>
-public readonly record struct SpineFieldSlot(int Offset, int Size);
+/// <summary>One field of a component's row: its byte offset and size (scalar layout), and whether it holds whole numbers.</summary>
+public readonly record struct SpineFieldSlot(int Offset, int Size, bool Whole = false);
 
-/// <summary>One zero-size tag: its presence kind (after every component's).</summary>
-public sealed record SpineTagBit(string Name, int Kind);
+/// <summary>One zero-size tag: its presence kind (after every component's), and the module that declares it.</summary>
+public sealed record SpineTagBit(string Name, int Kind, string? Module = null);
 
 /// <summary>One CPU→GPU inbox: its BDA slot, row stride and where the GPU reads its row count.</summary>
 public sealed record SpineInboxSlot(string Name, string Type, int BdaSlot, int Stride, int CountIndex);

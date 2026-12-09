@@ -54,7 +54,7 @@ public sealed class SpineCpuComponentsTests
         SpineComponentSlot tint = plan.Components.Single(c => c.Name == "Tint");
         Assert.That(tint.Fields["colour"], Is.EqualTo(new SpineFieldSlot(0, 16)));
         Assert.That(tint.Fields["pixels"], Is.EqualTo(new SpineFieldSlot(16, 4)));
-        Assert.That(tint.Fields["cell"], Is.EqualTo(new SpineFieldSlot(20, 8)));
+        Assert.That(tint.Fields["cell"], Is.EqualTo(new SpineFieldSlot(20, 8, Whole: true)));
         Assert.That(tint.Stride, Is.EqualTo(28));
     }
 }

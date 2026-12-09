@@ -45,7 +45,8 @@ internal sealed class SpineLab : ILabExperiment
         private static readonly OutboxId<Vector4> StatsOutbox = new("SpineStats");
 
         private const string SceneXs = """
-            use frosted_glass;
+            use ui.frosted_glass;
+            use ui.frosted_glass.frag;
             use engine.particles;
             use engine.particles.frag;
 
@@ -90,7 +91,8 @@ internal sealed class SpineLab : ILabExperiment
                 add Target(badgeSurf) to badge;
 
                 let glassMat = spawn;
-                add FrostedGlass(blurLod: 3.5, tint: float4(0.08, 0.14, 0.28, 0.35), cornerRadius: 36.0) to glassMat;
+                add FrostedGlass(blurLod: 3.5) to glassMat;
+                add Modulate(colour: float4(0.08, 0.14, 0.28, 0.35)) to glassMat;
                 _spineWorld()->targets[glassMat.id] = 255u;
 
                 let panel = spawn;

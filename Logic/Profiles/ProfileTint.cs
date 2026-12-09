@@ -31,8 +31,8 @@ public static class ProfileTint
     public static void Apply(CanvasMaterial material, Color tint)
     {
         (Color top, Color bottom) = Gradient(tint);
-        material.Set("note_color", tint);
-        material.Set("top_color", top);
-        material.Set("bottom_color", bottom);
+        material.Set("noteColour", tint);
+        material.Set("topColour", top);
+        material.Set("bottomColour", bottom);
     }
 }

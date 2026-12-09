@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Xanadu.Ui.Systems.Canvas;
 
 namespace Xanadu.Ui.Systems.Debug;
@@ -22,4 +23,10 @@ public interface IGpuWorldView
 
     /// <summary>Scrolls the table by whole rows.</summary>
     void Scroll(int rows);
+
+    /// <summary>
+    /// Rows above the Spine's line still drawn by the old path because their material has no look yet, by shader, as
+    /// of the last frame.
+    /// </summary>
+    IReadOnlyDictionary<string, int> WaitingLooks { get; }
 }

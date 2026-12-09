@@ -82,7 +82,7 @@ internal sealed class SpineHost(GraphicsDevice device) : ISpineWorld
         return plan;
     }
 
-    /// <summary>Compiles and loads the full Xanadu engine Spine (ui2d, canvas, particles, timeline, rig).</summary>
+    /// <summary>Compiles and loads the full Xanadu engine Spine (ui2d, canvas, particles, timeline, rig) and the looks the menus' materials draw with.</summary>
     private SpinePlan LoadEngine(string spineRoot)
     {
         const string engineEntry = """
@@ -96,13 +96,27 @@ internal sealed class SpineHost(GraphicsDevice device) : ISpineWorld
             use engine.timeline.frag;
             use engine.rig;
             use engine.rig.frag;
+            use game.note_background;
+            use game.note_background.frag;
+            use game.sdf;
+            use game.sdf.frag;
+            use ui.frosted_glass;
+            use ui.frosted_glass.frag;
+            use ui.board_grid;
+            use ui.board_grid.frag;
+            use ui.run_toggle;
+            use ui.run_toggle.frag;
             """;
         return LoadSources([("engine_spine.xs", engineEntry)], spineRoot);
     }
 
     public SpineValue Value(string component) => _writes.Value(component);
 
+    public string? LookOf(string module) => _writes.LookOf(module);
+
     public void Add(int entity, string kind, ReadOnlySpan<byte> bytes) => _writes.Add(entity, kind, bytes);
+
+    public void Add(int entity, SpineValue value) => _writes.Add(entity, value);
 
     public void Remove(int entity, string kind) => _writes.Remove(entity, kind);
 

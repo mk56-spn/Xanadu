@@ -55,6 +55,8 @@ internal sealed class SpineWorldViewer(CanvasRenderer renderer, string spineRoot
 
     public bool Showing { get; set; }
 
+    public IReadOnlyDictionary<string, int> WaitingLooks => renderer.Looks.Waiting;
+
     public void Point(Vector2 at, bool pressed)
     {
         _pointer = at;

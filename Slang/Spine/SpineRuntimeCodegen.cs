@@ -54,6 +54,8 @@ internal static class SpineRuntimeCodegen
         void {{SpineSlangCodegen.PrepArgsEntry}}(uint3 _tid : SV_DispatchThreadID)
         {
             uint groups = (_spineQueryUpdate{{prep.Index}}() + 63u) / 64u;
+            // A target's first epoch starts with no backdrop reader seen: its prep finds the lowest one's order.
+            if (_spineFrame.epoch == 0u) _spineWorld()->backdropCut = 0xFFFFFFFFu;
             _spineArgs()[{{argsIndex}}u] = uint4(min(groups, 65535u), groups == 0u ? 0u : 1u, 1u, 0u);
         }
         """;
@@ -131,7 +133,9 @@ internal static class SpineRuntimeCodegen
     /// <summary>
     /// Walks live entities aiming at this pass's target and, for every fragment whose component (or, reading none, whose
     /// tag) the entity (or its material, or its theme) has, appends a DGC draw to the opaque or ordered stream (or counts it into a meshlet
-    /// system's launch). Pass Epoch 0 skips backdrop readers; later epochs draw only them.
+    /// system's launch). Epochs follow the paint order: epoch 0 draws what paints before the first backdrop reader (its
+    /// prep finds that reader's DrawOrder, and the sort cuts the ordered stream there), epoch 1 the readers and every
+    /// ordered draw from that order on. Opaque draws all go in epoch 0.
     /// </summary>
     /// <summary>Columns past the first a look's draw checks the entity wears.</summary>
     private const int PrepAlso = 3;
@@ -208,8 +212,14 @@ internal static class SpineRuntimeCodegen
                     if (!wearsAll) continue;
                     uint flags = _spinePrepFlags[s];
                     bool readsBackdrop = (flags & 2u) != 0u;
-                    if ((_spineFrame.epoch == 0u) == readsBackdrop) continue;
                     bool opaque = (flags & 1u) != 0u;
+                    if (_spineFrame.epoch == 0u && readsBackdrop)
+                    {
+                        uint was;
+                        InterlockedMin(world->backdropCut, order, was);
+                        continue;
+                    }
+                    if (_spineFrame.epoch != 0u && !readsBackdrop && (opaque || order < world->backdropCut)) continue;
                     if ((flags & 4u) != 0u)
                     {
                         uint mesh = (flags >> 8u) & 31u;
@@ -283,6 +293,14 @@ internal static class SpineRuntimeCodegen
                     DeviceMemoryBarrierWithGroupSync();
                 }
             }
+
+            // Epoch 0 of a target with a backdrop reader draws only what paints before the first one.
+            uint cut = _spineWorld()->backdropCut;
+            if (opaque || _spineFrame.epoch != 0u || cut == 0xFFFFFFFFu)
+                return;
+            for (uint i = _gid.x; i < n; i += {{SpinePlan.SortThreads}}u)
+                if (buf[i].order >= cut && (i == 0u || buf[i - 1u].order < cut))
+                    _spineDrawCounts()[1] = i;
         }
         """;
 

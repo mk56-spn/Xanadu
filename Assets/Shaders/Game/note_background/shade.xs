@@ -5,7 +5,7 @@
 // size and tilt.
 import xanadu;
 
-[Default(2)] uniform int glyph_count;
+[Default(2)] uniform int glyphCount;
 [Default(1.7778)] uniform float aspect;
 // Divides the cell count: a small frame wants a few big notes, not many tiny ones.
 [Default(1)] uniform float zoom;
@@ -16,12 +16,12 @@ uniform float4 energy;
 // 1 while music drives the notes, 0 when nothing is playing. Driven notes
 // all but vanish as their layer goes quiet; undriven ones keep their look.
 uniform float reactive;
-[Default(0.96, 0.77, 0.26, 1)] uniform colour note_color;
-[Default(0, 0, 0, 1)] uniform colour top_color;
-[Default(0, 0, 0, 1)] uniform colour bottom_color;
+[Default(0.96, 0.77, 0.26, 1)] uniform colour noteColour;
+[Default(0, 0, 0, 1)] uniform colour topColour;
+[Default(0, 0, 0, 1)] uniform colour bottomColour;
 // A soft halo that follows each note's outline, in this colour; zero glow
 // leaves the notes bare and skips the extra samples.
-[Default(1, 0.72, 0.2, 1)] uniform colour glow_color;
+[Default(1, 0.72, 0.2, 1)] uniform colour glowColour;
 uniform float glow;
 
 texture notes;
@@ -51,8 +51,8 @@ void paintNotes(inout colour c, float2 uv, float rows, float drift, float seed, 
     float size = min(lerp(0.35, 0.9, h.y) * (1.0 + 0.4 * pulse), 0.98);
     float2 offset = (h.yz - 0.5) * (1.0 - size) * 0.6;
     offset.y += sin(time * speed * 0.8 + h.x * 40.0) * 0.04;
-    int glyph = int(mod(floor(h.x * 100.0), float(glyph_count)));
-    let note = Sprite(notes, glyph_count, glyph, float2(size))
+    int glyph = int(mod(floor(h.x * 100.0), float(glyphCount)));
+    let note = Sprite(notes, glyphCount, glyph, float2(size))
         .rotated((h.z - 0.5) * 0.9)
         .moved(offset);
 
@@ -60,13 +60,13 @@ void paintNotes(inout colour c, float2 uv, float rows, float drift, float seed, 
     float strength = presence * (1.0 + 1.0 * pulse);
     float amount = strength * weight;
     if (glow > 0.0)
-        c.paint(note.haloed(cell.local, GLOW_REACH * size) * amount * glow, glow_color, blend.add);
-    c.paint(note.filled(cell.local) * amount, note_color);
+        c.paint(note.haloed(cell.local, GLOW_REACH * size) * amount * glow, glowColour, blend.add);
+    c.paint(note.filled(cell.local) * amount, noteColour);
 }
 
 float4 shade(ItemInput i)
 {
-    colour c = Linear.vertical(i.canvas.size.y).coloured(top_color, bottom_color);
+    colour c = Linear.vertical(i.canvas.size.y).coloured(topColour, bottomColour);
 
     // Far layers first, so the near, large notes sit on top and glow brighter.
     paintNotes(c, i.uv, 14.0, 0.12, 3.0, energy.x, 0.12);

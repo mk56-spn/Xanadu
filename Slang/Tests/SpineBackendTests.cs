@@ -102,11 +102,12 @@ public sealed class SpineBackendTests
         string spineDir = System.IO.Path.GetFullPath(System.IO.Path.Combine(TestContext.CurrentContext.TestDirectory, "..", "..", "..", "..", "..", "Assets", "Shaders", "Spine"));
         Assert.That(System.IO.Directory.Exists(spineDir), Is.True, $"Expected Spine live lib folder at {spineDir}");
 
-        // Consumer importing ui3d (which transitively imports ui2d), frosted_glass, holo_panel, and backdrop_mips
+        // Consumer importing ui3d (which transitively imports ui2d), ui.frosted_glass, holo_panel, and backdrop_mips
         const string consumer = """
             use ui3d;
             use ui2d_panel;
-            use frosted_glass;
+            use ui.frosted_glass;
+            use ui.frosted_glass.frag;
             use holo_panel;
             use backdrop_mips;
 

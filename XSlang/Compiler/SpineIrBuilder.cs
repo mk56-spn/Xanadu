@@ -41,6 +41,7 @@ public static class SpineIrBuilder
 
         foreach (XsFile file in program.Files)
         {
+            string? fileModule = file.Items.OfType<ModuleItem>().FirstOrDefault()?.Name;
             foreach (Item item in file.Items)
             {
                 switch (item)
@@ -52,10 +53,10 @@ public static class SpineIrBuilder
                         imports.Add(imp.Module);
                         break;
                     case ComponentItem comp:
-                        components.Add(new SpineComponent(comp.Name, comp.IsPublic, comp.Body.Of(file.Text), comp.Line, file.Label));
+                        components.Add(new SpineComponent(comp.Name, comp.IsPublic, comp.Body.Of(file.Text), comp.Line, file.Label, fileModule));
                         break;
                     case TagItem tag:
-                        tags.Add(new SpineTag(tag.Name, tag.IsPublic, tag.Line, file.Label));
+                        tags.Add(new SpineTag(tag.Name, tag.IsPublic, tag.Line, file.Label, fileModule));
                         break;
                     case InboxItem inbox:
                         inboxes.Add(new SpineInbox(inbox.Name, inbox.Type, inbox.Size));

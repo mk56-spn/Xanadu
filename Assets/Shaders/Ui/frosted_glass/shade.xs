@@ -4,10 +4,10 @@
 // filter, so one read of a low level is already smooth.
 import xanadu;
 
-[Default(3)] uniform float lod;
+[Default(3)] uniform float blurLod;
 
 float4 shade(ItemInput i)
 {
-    float3 behind = sampleScreen(i.screenUv, lod).rgb;
+    float3 behind = sampleScreen(i.screenUv, blurLod).rgb;
     return float4(lerp(behind, i.colour.rgb, i.colour.a), 1.0);
 }

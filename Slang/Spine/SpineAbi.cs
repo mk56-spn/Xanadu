@@ -68,7 +68,7 @@ internal static class SpineAbi
         sb.AppendLine("    uint sequenceId; uint freeTop; uint archCount; uint cmdCount;");
         sb.AppendLine("    uint valueCursor; uint changeCount; uint missCount; uint touchedTargets;");
         sb.AppendLine("    uint touchedSources; uint holeTotal; uint poolCursor; uint backdropSampledIdx;");
-        sb.AppendLine("    uint live; uint pad0; uint pad1; uint pad2;");
+        sb.AppendLine("    uint live; uint backdropCut; uint pad1; uint pad2;");
         sb.AppendLine($"    uint surfaceSampled[{SpinePlan.MaxSurfaces}]; uint surfaceStorage[{SpinePlan.MaxSurfaces}];");
         sb.AppendLine($"    uint meshEntities[{SpinePlan.MeshEntitiesPerShader * SpinePlan.MaxGeometry}];");
         sb.AppendLine("};");

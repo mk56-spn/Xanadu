@@ -1,0 +1,9 @@
+module ui.frosted_glass;
+use look;
+
+// Blurs whatever is drawn behind a translucent panel, so text on it stays readable: the backdrop read at a blurrier
+// mip, with the panel's own colour (Modulate) laid over it by its alpha.
+public component FrostedGlass {
+    /// The backdrop's mip: each step halves its resolution, so higher blurs more.
+    float blurLod = 3;
+}

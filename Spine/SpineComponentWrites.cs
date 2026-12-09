@@ -16,6 +16,7 @@ internal sealed class SpineComponentWrites
 
     private readonly Dictionary<string, SpineComponentSlot> _components = new(System.StringComparer.Ordinal);
     private readonly Dictionary<string, int> _tags = new(System.StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _looks = new(System.StringComparer.Ordinal);
     private readonly List<SpineCpuRecord> _records = [];
     private readonly List<uint> _words = [];
     private bool _loaded;
@@ -25,10 +26,14 @@ internal sealed class SpineComponentWrites
     {
         _components.Clear();
         _tags.Clear();
+        _looks.Clear();
         foreach (SpineComponentSlot c in plan.Components)
             _components[c.Name] = c;
         foreach (SpineTagBit t in plan.Tags)
             _tags[t.Name] = t.Kind;
+        foreach (FragmentShaderEntry look in plan.Shaders.Fragments)
+            if (look.PrimaryComponent is { } read && _components.TryGetValue(read, out SpineComponentSlot? c) && c.Module is { } module)
+                _looks.TryAdd(module, read);
         _records.Clear();
         _words.Clear();
         _entities = plan.WorldEntities;
@@ -37,7 +42,14 @@ internal sealed class SpineComponentWrites
 
     public SpineValue Value(string component) => new(Component(component));
 
-    public void Add(int entity, string kind, System.ReadOnlySpan<byte> bytes)
+    public string? LookOf(string module) => _looks.GetValueOrDefault(module);
+
+    public void Add(int entity, SpineValue value) => Write(entity, value.Component, value.Bytes, value.Mask);
+
+    public void Add(int entity, string kind, System.ReadOnlySpan<byte> bytes) => Write(entity, kind, bytes, default);
+
+    /// <summary>A record and its words: the mask of words set (all of them with none given), then the value's words.</summary>
+    private void Write(int entity, string kind, System.ReadOnlySpan<byte> bytes, System.ReadOnlySpan<uint> mask)
     {
         if (_tags.TryGetValue(Loaded(kind), out int tag))
         {
@@ -50,7 +62,9 @@ internal sealed class SpineComponentWrites
         SpineComponentSlot c = Component(kind);
         if (bytes.Length > c.Stride || bytes.Length % 4 != 0)
             throw new System.ArgumentException($"Spine component {kind} is {c.Stride} bytes; {bytes.Length} were given (whole words, at most its size)");
-        int at = _words.Count;
+        int at = _words.Count, count = bytes.Length / 4;
+        for (int m = 0; m < (count + 31) / 32; m++)
+            _words.Add(mask.IsEmpty ? (count - m * 32 >= 32 ? ~0u : (1u << (count - m * 32)) - 1u) : mask[m]);
         foreach (uint word in MemoryMarshal.Cast<byte, uint>(bytes))
             _words.Add(word);
         _records.Add(new SpineCpuRecord(Id(entity), (uint)c.Kind, SpineCpuRecord.Add, (uint)at, (uint)(bytes.Length / 4)));

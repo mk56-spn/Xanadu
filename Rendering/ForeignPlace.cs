@@ -11,8 +11,13 @@ namespace Xanadu.Rendering;
 internal static class ForeignPlace
 {
     /// <summary>An item the GPU records can't draw: the CPU places it, its children and mounts as before.</summary>
-    public static bool Is(CanvasItem item) =>
-        item.Material is not null || item.Runs.Count > 0 || item.Children.Count > 0 || item.Mounts is { Count: > 0 } ||
+    public static bool Is(CanvasItem item) => item.Material is not null || Other(item);
+
+    /// <summary>Foreign only for its material: a row the Spine draws with its material's look when it has one.</summary>
+    public static bool OnlyMaterial(CanvasItem item) => item.Material is not null && !Other(item);
+
+    private static bool Other(CanvasItem item) =>
+        item.Runs.Count > 0 || item.Children.Count > 0 || item.Mounts is { Count: > 0 } ||
         item.Particles is not null || item.ParticleMesh || item.Copies is { Count: > 0 };
 
     /// <summary>A foreign row's place, fade and cut in the mount's space, worked out on the CPU from its ancestors' rows; false when nothing of it shows.</summary>

@@ -67,6 +67,9 @@ internal sealed class CanvasRenderer : IDisposable
     private readonly ResidentTrees _residents;
     private readonly SpineUi _spineUi;
 
+    /// <summary>The rows the host's world draws with their material's look, and the materials still waiting for one.</summary>
+    internal SpineLooks Looks => _spineUi.Looks;
+
     /// <summary>The themes' paints, which every recorded role resolves against in the canvas stack's expand; made again on a restyle.</summary>
     private static Vector4[] _paints = UiPaint.Table();
     private static int _paintsVersion = UiThemes.Version;

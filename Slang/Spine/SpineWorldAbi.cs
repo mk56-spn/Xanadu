@@ -188,6 +188,7 @@ internal static class SpineWorldAbi
             strides.Add("0u");
         sb.AppendLine($"static const uint _spineStrides[{strides.Count}] = {{ {string.Join(", ", strides)} }};");
         sb.AppendLine($"static const uint _spineComponentKinds = {slots.Components.Count}u;");
+        sb.AppendLine(CpuDefault(slots));
         sb.AppendLine(CpuWrite);
 
         foreach (SpineTagBit t in slots.Tags)
@@ -213,7 +214,8 @@ internal static class SpineWorldAbi
 
     /// <summary>
     /// One record of the CPU's (<see cref="SpineCpuComponents"/>): a component's words written as <c>_spineSet</c> writes
-    /// a value (in place when the entity has it, else recorded), a tag added, or a kind removed.
+    /// a value (in place when the entity has it, else recorded), a tag added, or a kind removed. A value's words follow
+    /// a mask of which ones the CPU set: the rest keep what the row holds, or the component's defaults for a new one.
     /// </summary>
     private const string CpuWrite = """
         void _spineCpuWrite(uint id, uint kind, uint op, uint* words, uint count)
@@ -222,19 +224,33 @@ internal static class SpineWorldAbi
             if (kind >= _spineComponentKinds) { _spineAddTag(id, kind); return; }
             uint stride = _spineStrides[kind];
             uint n = min(count, stride / 4u);
+            uint* vals = words + (count + 31u) / 32u;
+            uint* row;
+            uint o = SPINE_NONE;
             if (_spineHasKind(id, kind))
+                row = (uint*)_spineRowAt(id, kind, stride);
+            else
             {
-                uint* row = (uint*)_spineRowAt(id, kind, stride);
-                for (uint k = 0u; k < n; k++) row[k] = words[k];
-                return;
+                o = _spineValueAlloc(stride);
+                if (o == SPINE_NONE) return;
+                row = (uint*)(_spineValuesAt() + uint64_t(o));
+                _spineCpuDefault(kind, uint64_t(row));
             }
-            uint o = _spineValueAlloc(stride);
-            if (o == SPINE_NONE) return;
-            uint* v = (uint*)(_spineValuesAt() + uint64_t(o));
-            for (uint k = 0u; k < stride / 4u; k++) v[k] = k < n ? words[k] : 0u;
-            _spineRecord(id, SPINE_OP_ADD, kind, o);
+            for (uint k = 0u; k < n; k++)
+                if (((words[k >> 5u] >> (k & 31u)) & 1u) != 0u) row[k] = vals[k];
+            if (o != SPINE_NONE) _spineRecord(id, SPINE_OP_ADD, kind, o);
         }
         """;
+
+    /// <summary>Writes a component's defaults (its fields' <c>= value</c>s, the rest zero) at an address, by kind.</summary>
+    private static string CpuDefault(SpineSlots slots)
+    {
+        var sb = new StringBuilder("void _spineCpuDefault(uint kind, uint64_t at)\n{\n    switch (kind)\n    {\n");
+        foreach (SpineComponentSlot c in slots.Components)
+            sb.AppendLine($"    case {c.Kind}u: {{ {c.Name} d = {{}}; *({c.Name}*)at = d; return; }}");
+        sb.AppendLine("    default: return;\n    }\n}");
+        return sb.ToString();
+    }
 
     private static void AppendHas(StringBuilder sb, string name, int kind)
     {

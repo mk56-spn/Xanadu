@@ -1,5 +1,6 @@
 module engine.canvas;
 use ui2d;
+use look;
 
 // ── Constants & Flags ────────────────────────────────────────────────────────
 public const uint KindRect      = 0u;
@@ -30,6 +31,15 @@ public const float DepthStep    = 1.0 / 1048576.0;
 
 public const uint MaxCanvasPrims = 65536u;
 public const uint MaxCanvasInsts = 16384u;
+
+/// The canvas's paint order is cut into runs at each look (spine.md §8.6): run k's primitives draw at
+/// CanvasRunOrder + 2k, the look after it at CanvasRunOrder + 2k + 1. At most MaxCanvasRuns runs a frame.
+public const uint CanvasRunOrder = 100u;
+public const uint MaxCanvasRuns = 256u;
+
+/// A CanvasItem's pool.z bits: its own clip cuts it; it paints after a look, so it stays out of the opaque pre-pass.
+public const uint ItemClipsBit = 1u;
+public const uint ItemAfterLook = 2u;
 
 // ── Shared Data Contracts (imported by Fragments/engine/canvas.frag.xs) ──────
 public struct Drawn {
@@ -117,12 +127,18 @@ public component CanvasPrimitive {
 
 public tag CanvasOpaque;
 
+/// A row drawn by a look of its own (its material's port) in place of its recording: canvas_look_rects places it.
+public tag ItemLook;
+
+
 // ── Pools, Inboxes & Uniforms ────────────────────────────────────────────────
 pool Buffer canvasPool[4] { type: Drawn, life: multi_frame };
 
 inbox Drawn canvasPoolIn;
 inbox CanvasItemRow canvasItems;
 inbox float4 canvasPaints;
+/// The frame's runs of the paint order, in order: their first slot in placed and how many they hold.
+inbox uint2 canvasRuns;
 
 [Default(0)] uniform uint canvasTreeCount;
 [Default(0)] uniform uint canvasTotalPrims;
@@ -296,7 +312,7 @@ system canvas_resolve
     float4 clip = tree.clip;
     if (world.cut.state == UiCutting)
         clip = canvasPixelCut(clip, mount.bounds(world.cut.rect));
-    if (item.pool.z != 0u)
+    if ((item.pool.z & ItemClipsBit) != 0u)
         clip = canvasPixelCut(clip, at.bounds(item.clip));
     if (world.cut.state == UiCutAway || (node.flags & UiFlagHidden) != 0u || tint.a <= 0.0 || clip.z <= clip.x || clip.w <= clip.y)
         clip = float4(-1e9, -1e9, -1e9, -1e9);
@@ -319,7 +335,7 @@ system canvas_resolve
     pl.tint = tint;
     pl.clip = clip;
     pl.range = uint4(item.pool.x, item.pool.y, item.bases.x, 0u);
-    pl.more = uint4(AllowOpaque, item.bases.z, 0u, item.bases.y);
+    pl.more = uint4((item.pool.z & ItemAfterLook) != 0u ? 0u : AllowOpaque, item.bases.z, 0u, item.bases.y);
     pl.paint = paint;
     pl.drawn = item.drawnBox;
     pl.box = laidBox;
@@ -330,6 +346,39 @@ system canvas_resolve
     uint wanted = (item.pool.y + 63u) / 64u;
     for (uint n = 0u; n < wanted && first + n < MaxCanvasInsts; n++)
         chunks[first + n] = uint2(first, n * 64u);
+}
+
+// 3b. Each look row: its laid box placed by mount ∘ laid place ∘ its item's own transform, as its DrawRect (axis
+//     aligned, so a turned row draws its bounds), its tint with every fade over it as Modulate, the pixels a unit
+//     covers as Unit, and its place in the paint order (bases.x, from the CPU) as its DrawOrder. Its first primitive's
+//     colour (bases.yz, packed, maybe a theme role) colours it too, as it coloured the old stack. A row hidden, cut
+//     away or faded out keeps no DrawRect.
+system canvas_look_rects
+    after canvas_latch
+    each entity e (in CanvasItem item, in UiNode node) with ItemLook
+{
+    if (node.owner >= canvasTreeCount || node.owner >= UiMostTrees || !has<UiLaidWorld>(e) || !has<UiLaid>(e)) {
+        remove DrawRect from e;
+        return;
+    }
+    UiTreeMount tree = uiTrees[node.owner];
+    UiWorld world = uiUnpackWorld(get<UiLaidWorld>(e.id));
+    UiAffine mount; mount.basis = tree.basis; mount.origin = tree.origin.xy;
+    UiAffine own; own.basis = item.basis; own.origin = item.origin.xy;
+    UiAffine at = mount.then(world.place).then(own);
+    float4 tint = tree.tint * float4(1.0, 1.0, 1.0, world.fade) * item.tint;
+    if (tree.more.z == 0u || world.cut.state == UiCutAway || (node.flags & UiFlagHidden) != 0u || tint.a <= 0.0) {
+        remove DrawRect from e;
+        return;
+    }
+
+    float4 b = at.bounds(get<UiLaid>(e.id).box);
+    float2 ax = at.basis.xy, ay = at.basis.zw;
+    add DrawRect(rect: float4(b.xy, b.zw - b.xy)) to e;
+    add Modulate(colour: tint * canvasPainted(canvasUnpackHalf4(item.bases.yz), item.paint)) to e;
+    add Unit(pixels: max(sqrt(abs(ax.x * ay.y - ax.y * ay.x)), 1e-4)) to e;
+    add Target(FinalFrame) to e;
+    add DrawOrder(item.bases.x) to e;
 }
 
 // 4. Expand each 64-primitive chunk into placed (ordered) and opaque (early-Z prepass) arrays
@@ -405,47 +454,51 @@ system canvas_expand
         placed[outIdx] = p;
 }
 
-// 5. Publish the expanded streams onto the canvas draw entities via DynamicMesh
+// 5. Publish the expanded streams: each run of the paint order onto a draw entity of its own, a DynamicMesh slice of
+//    placed at its DrawOrder, and the opaque pre-pass onto one entity under them all.
 system canvas_bind_draws
     after canvas_expand
     once
 {
-    list uint drawEntities[2];     // the ordered and the opaque draw entity, spawned on the first frame with primitives
+    list uint drawEntities[258];   // [0] runs with an entity, [1] the opaque entity, [2 + k] run k's entity
 
     uint n = min(canvasTotalPrims, MaxCanvasPrims);
-    if (n == 0u) {
-        // Nothing to draw: last frame's streams come off the draw entities, if there are any.
-        if (drawEntities[0] != 0u) {
-            Entity ordGone = { drawEntities[0], 1u };
-            Entity opqGone = { drawEntities[1], 1u };
-            remove DynamicMesh from ordGone;
-            remove DynamicMesh from opqGone;
-        }
-        return;
-    }
-    if (drawEntities[0] == 0u) {
-        let ord = spawn;
-        add CanvasLook(glyphAtlasIdx: canvasGlyphAtlasIdx, flags: 0u) to ord;
-        add Target(FinalFrame) to ord;
-        add DrawOrder(100u) to ord;
-        drawEntities[0] = ord.id;
-
+    uint runs = n == 0u ? 0u : min(canvasRuns.count, MaxCanvasRuns);
+    if (runs > 0u && drawEntities[1] == 0u) {
         let opq = spawn;
         add CanvasOpaqueLook(flags: 0u) to opq;
         add Target(FinalFrame) to opq;
         add DrawOrder(10u) to opq;
         drawEntities[1] = opq.id;
     }
+    for (uint k = drawEntities[0]; k < runs; k++) {
+        let ord = spawn;
+        add Target(FinalFrame) to ord;
+        drawEntities[2u + k] = ord.id;
+    }
+    drawEntities[0] = max(drawEntities[0], runs);
 
-    Entity ordEnt = { drawEntities[0], 1u };
+    for (uint k = 0u; k < drawEntities[0]; k++) {
+        Entity run = { drawEntities[2u + k], 1u };
+        uint2 r = k < runs ? canvasRuns[k] : uint2(0u, 0u);
+        if (r.y == 0u || r.x + r.y > n) {
+            remove DynamicMesh from run;
+            continue;
+        }
+        add CanvasLook(glyphAtlasIdx: canvasGlyphAtlasIdx, flags: 0u) to run;
+        add DrawOrder(CanvasRunOrder + 2u * k) to run;
+        FrameSlice<Drawn> slice;
+        slice.baseAddr = uint64_t(canvas_expand.placed) + uint64_t(r.x) * uint64_t(sizeof(Drawn));
+        slice.count = r.y;
+        add DynamicMesh(slice) to run;
+    }
+
+    if (drawEntities[1] == 0u) return;
     Entity opqEnt = { drawEntities[1], 1u };
-    at<CanvasLook>(ordEnt.id)->glyphAtlasIdx = canvasGlyphAtlasIdx;
-
-    FrameSlice<Drawn> ordSlice;
-    ordSlice.baseAddr = uint64_t(canvas_expand.placed);
-    ordSlice.count = n;
-    add DynamicMesh(ordSlice) to ordEnt;
-
+    if (n == 0u) {
+        remove DynamicMesh from opqEnt;
+        return;
+    }
     FrameSlice<Drawn> opqSlice;
     opqSlice.baseAddr = uint64_t(canvas_expand.opaque);
     opqSlice.count = n;

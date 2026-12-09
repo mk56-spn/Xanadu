@@ -40,15 +40,15 @@ public static class UiShapes
     public static CanvasMaterial Material(UiSdfShape shape, Vector2 size, Color fill, bool filled = true, float outline = 1.5f)
     {
         var material = new CanvasMaterial(Shader);
-        material.Set("sdf_shape", (int)shape);
-        material.Set("sdf_size", size);
-        material.Set("sdf_shape_params", new Vector4(size.Y * 0.2f, 0.6f, 0, 0));
-        material.Set("sdf_fill", filled ? fill : new Color(fill, 0f));
-        material.Set("sdf_outline", fill);
-        material.Set("sdf_outline_width", new Vector2(filled ? 0f : outline, 0f));
-        material.Set("sdf_shadow", new Color(0, 0, 0, 0));
-        material.Set("sdf_shadow_offset", Vector2.Zero);
-        material.Set("sdf_shadow_blur", Vector2.Zero);
+        material.Set("shape", (int)shape);
+        material.Set("size", size);
+        material.Set("params", new Vector4(size.Y * 0.2f, 0.6f, 0, 0));
+        material.Set("fill", filled ? fill : new Color(fill, 0f));
+        material.Set("outline", fill);
+        material.Set("outlineWidth", new Vector2(filled ? 0f : outline, 0f));
+        material.Set("shadow", new Color(0, 0, 0, 0));
+        material.Set("shadowOffset", Vector2.Zero);
+        material.Set("shadowBlur", Vector2.Zero);
         return material;
     }
 }

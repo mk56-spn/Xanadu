@@ -17,7 +17,7 @@ public static class UiFrostedGlass
     public static CanvasMaterial Create(float lod = 3f)
     {
         var material = new CanvasMaterial(Shader);
-        material.Set("lod", lod);
+        material.Set("blurLod", lod);
         return material;
     }
 }

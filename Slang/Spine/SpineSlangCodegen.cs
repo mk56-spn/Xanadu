@@ -135,11 +135,11 @@ internal static class SpineSlangCodegen
 
         List<SpineComponentSlot> components = [];
         for (int i = 0; i < ir.Components.Count; i++)
-            components.Add(new SpineComponentSlot(ir.Components[i].Name, i, 0, new Dictionary<string, SpineFieldSlot>()));
+            components.Add(new SpineComponentSlot(ir.Components[i].Name, i, 0, new Dictionary<string, SpineFieldSlot>(), ir.Components[i].Module));
 
         List<SpineTagBit> tags = [];
         for (int i = 0; i < ir.Tags.Count; i++)
-            tags.Add(new SpineTagBit(ir.Tags[i].Name, components.Count + i));
+            tags.Add(new SpineTagBit(ir.Tags[i].Name, components.Count + i, ir.Tags[i].Module));
 
         List<SpineInboxSlot> inboxes = [];
         for (int i = 0; i < ir.Inboxes.Count; i++)

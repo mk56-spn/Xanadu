@@ -16,7 +16,7 @@ internal sealed class HostResidentTree(CanvasTree canvas) : IResidentTree
     public const int Slots = 8;
 
     private CanvasItem?[] _items = [];
-    private bool[] _foreign = [];
+    private bool[] _foreign = [], _look = [];
     private readonly Stack<int> _free = [];
     private int _slotCount;
 
@@ -59,8 +59,19 @@ internal sealed class HostResidentTree(CanvasTree canvas) : IResidentTree
     /// </summary>
     public int SpineFrom = int.MaxValue;
 
-    /// <summary>Whether the host's GPU world draws the slot instead of this tree: a plain item at or above the stage line.</summary>
-    public bool OnSpine(int slot, int z) => z >= SpineFrom && _items[slot] is not null && !_foreign[slot];
+    /// <summary>Whether a material has a look on the Spine (<see cref="Kept.SpineLooks"/>); null while there is no GPU world.</summary>
+    public Func<CanvasMaterial, bool>? Looks;
+
+    /// <summary>
+    /// Whether the host's GPU world draws the slot instead of this tree: a plain item, or one foreign only for a material
+    /// with a look (<see cref="IsLook"/>), at or above the stage line.
+    /// </summary>
+    public bool OnSpine(int slot, int z) => z >= SpineFrom && _items[slot] is not null && (!_foreign[slot] || _look[slot]);
+
+    /// <summary>The slot's item is foreign only for its material, and the material has a look on the Spine.</summary>
+    public bool IsLook(int slot) => _look[slot];
+
+    private bool LookOf(CanvasItem? item) => item is not null && ForeignPlace.OnlyMaterial(item) && Looks?.Invoke(item.Material!) == true;
 
     /// <summary>Its ranges in the canvas stack's lists and its frame place, kept by the renderer.</summary>
     public Friflo.Engine.ECS.Entity Gpu;
@@ -112,6 +123,7 @@ internal sealed class HostResidentTree(CanvasTree canvas) : IResidentTree
         _givenAt[slot] = Frame;
         _textures.Remove(slot);
         _foreign[slot] = item is not null && ForeignPlace.Is(item);
+        _look[slot] = LookOf(item);
         Recorded.Add(slot);
         PlanDirty = true;
         return slot;
@@ -174,10 +186,11 @@ internal sealed class HostResidentTree(CanvasTree canvas) : IResidentTree
         if (_items[slot] is not { } item)
             return;
 
-        bool foreign = ForeignPlace.Is(item);
-        if (foreign != _foreign[slot])
+        bool foreign = ForeignPlace.Is(item), look = LookOf(item);
+        if (foreign != _foreign[slot] || look != _look[slot])
         {
             _foreign[slot] = foreign;
+            _look[slot] = look;
             PlanDirty = true;
         }
 
@@ -375,6 +388,7 @@ internal sealed class HostResidentTree(CanvasTree canvas) : IResidentTree
         int next = Math.Max(size, Math.Max(64, _items.Length * 2));
         Array.Resize(ref _items, next);
         Array.Resize(ref _foreign, next);
+        Array.Resize(ref _look, next);
         Array.Resize(ref _givenAt, next);
         Rows.Grow(next);
     }

@@ -148,17 +148,17 @@ public static partial class SongSelectScene
 
         var material = new CanvasMaterial(BackgroundShader, instance: instance);
         material.SetTexture("notes", NoteAtlas.Background.TextureId);
-        material.Set("glyph_count", NoteAtlas.Glyphs.Length);
+        material.Set("glyphCount", NoteAtlas.Glyphs.Length);
         material.Set("aspect", aspect);
         material.Set("zoom", zoom);
         if (notes is { } noteColor)
-            material.Set("note_color", noteColor);
+            material.Set("noteColour", noteColor);
 
         if (top is { } topColor)
-            material.Set("top_color", topColor);
+            material.Set("topColour", topColor);
 
         if (bottom is { } bottomColor)
-            material.Set("bottom_color", bottomColor);
+            material.Set("bottomColour", bottomColor);
 
         return material;
     }

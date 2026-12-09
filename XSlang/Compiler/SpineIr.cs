@@ -18,11 +18,11 @@ public enum MergeBlend
     Max,
 }
 
-/// <summary>One declared component in the GPU World ECS (flat SoA table indexed by Entity.id).</summary>
-public sealed record SpineComponent(string Name, bool IsPublic, string BodyText, int Line, string SourceLabel);
+/// <summary>One declared component in the GPU World ECS, and the module that declares it (null outside one).</summary>
+public sealed record SpineComponent(string Name, bool IsPublic, string BodyText, int Line, string SourceLabel, string? Module = null);
 
-/// <summary>One declared zero-size tag in the GPU World ECS (bit in entity presence mask).</summary>
-public sealed record SpineTag(string Name, bool IsPublic, int Line, string SourceLabel);
+/// <summary>One declared zero-size tag in the GPU World ECS (bit in entity presence mask), and its module.</summary>
+public sealed record SpineTag(string Name, bool IsPublic, int Line, string SourceLabel, string? Module = null);
 
 /// <summary>One CPU-&gt;GPU typed inbox channel.</summary>
 public sealed record SpineInbox(string Name, string Type, string? CapacityExpr);
