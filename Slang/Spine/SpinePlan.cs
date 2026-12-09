@@ -74,12 +74,17 @@ public sealed record SpineRuntimeShaders(CompiledShader Init, CompiledShader Pre
 
 /// <summary>
 /// One pass of structural playback (Docs/xslang/spine.md §10.5), run in order after every step that records: one
-/// group, or the groups its <see cref="SpinePlaybackSize"/> args say (at <c>PlaybackArgsIndex + (int)Size - 1</c>).
+/// group, or the groups its <see cref="SpinePlaybackSize"/> args say (at <c>PlaybackArgsIndex + (int)Size - 1</c>),
+/// <see cref="Threads"/> a group.
 /// </summary>
-public sealed record SpinePlaybackPass(string Entry, CompiledShader Shader, SpinePlaybackSize Size);
+public sealed record SpinePlaybackPass(string Entry, CompiledShader Shader, int Threads, SpinePlaybackSize Size)
+{
+    /// <summary>Where its indirect dispatch sits in the args table; null for a one-group pass.</summary>
+    public int? ArgsIndex(SpinePlan plan) => Size == SpinePlaybackSize.One ? null : plan.PlaybackArgsIndex + (int)Size - 1;
+}
 
-/// <summary>One component column: its presence kind, its BDA slot and the bytes of one row (scalar layout).</summary>
-public sealed record SpineComponentSlot(string Name, int Kind, int BdaSlot, int Stride);
+/// <summary>One component: its kind (its bit in an archetype key) and the bytes of one row (scalar layout); its rows live in the world buffer's heaps.</summary>
+public sealed record SpineComponentSlot(string Name, int Kind, int Stride);
 
 /// <summary>One zero-size tag: its presence kind (after every component's).</summary>
 public sealed record SpineTagBit(string Name, int Kind);
@@ -173,6 +178,9 @@ public sealed record SpinePlan(
     /// entity lists.
     /// </summary>
     public int WorldMetaBytes => MetaHeaderBytes + 2 * 4 * MaxSurfaces + 4 * MeshEntitiesPerShader * MaxShaders;
+
+    /// <summary>Threads the world's init pass runs: one per row of the largest table it clears.</summary>
+    public long InitThreads => SpineRuntimeCodegen.InitThreads(World);
 
     /// <summary>Where the sampled surface table starts in the world meta.</summary>
     public int SurfaceTablesOffset => MetaHeaderBytes;

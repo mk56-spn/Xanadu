@@ -61,15 +61,9 @@ internal sealed class SpineTarget(SpineHost host, SpinePlan plan) : IBenchTarget
                 Clip = new Vector4(0f, 0f, 1920f, 1080f),
                 DrawnThisFrame = 1u,
             };
-        if (host.World is not { } view || !plan.Scalars.Any(s => s.Name == "viewPresence"))
+        if (host.World is not { } view || !plan.Scalars.Any(s => s.Name == "viewMeta"))
             return;
-        host.Bridge.SetScalar("viewMeta", view.Meta);
-        host.Bridge.SetScalar("viewPresence", view.Presence);
-        host.Bridge.SetScalar("viewEntities", (uint)view.Entities);
-        host.Bridge.SetScalar("viewWords", (uint)view.PresenceWords);
-        host.Bridge.SetScalar("viewComponents", (uint)view.Components);
-        host.Bridge.SetScalar("viewKinds", (uint)view.Kinds.Count);
-        host.Bridge.SetScalar("viewCpuEnd", view.CpuEnd);
+        view.Send(host.Bridge);
         host.Bridge.SetScalar("viewSize", new Vector2(1920f, 1080f));
     }
 

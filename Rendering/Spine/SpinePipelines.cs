@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using MoonWorks.Graphics;
 using Xanadu.Slang.Spine;
 using XSlang.Compiler;
@@ -35,6 +36,7 @@ internal sealed class SpinePipelines : IDisposable
         }
 
         Init = Compute(plan.Runtime.Init, 64, 1, "spine:init");
+        Playback = [.. plan.Playback.Select(pb => Compute(pb.Shader, pb.Threads, 1, $"spine:pb:{pb.Entry}"))];
 
         foreach (GeometryShaderEntry geom in plan.Shaders.Geometry)
         {
@@ -75,6 +77,9 @@ internal sealed class SpinePipelines : IDisposable
 
     /// <summary>The world init pass (links, presence, GPU spawn cursor, scalar defaults).</summary>
     public ComputePipeline Init { get; }
+
+    /// <summary>Structural playback's passes, in <see cref="SpinePlan.Playback"/>'s order.</summary>
+    public IReadOnlyList<ComputePipeline> Playback { get; }
 
     private static string ArgsKey(string stepName) => "args:" + stepName;
 
@@ -227,6 +232,7 @@ internal sealed class SpinePipelines : IDisposable
     {
         foreach (ComputePipeline p in _compute.Values) p.Dispose();
         Init.Dispose();
+        foreach (ComputePipeline p in Playback) p.Dispose();
         foreach (GraphicsPipeline g in _graphics.Values) g.Dispose();
         foreach (Shader s in _geometryShaders.Values) s.Dispose();
         foreach (Shader s in _fragmentShaders.Values) s.Dispose();

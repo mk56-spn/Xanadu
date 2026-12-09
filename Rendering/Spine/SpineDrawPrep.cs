@@ -17,15 +17,19 @@ internal sealed class SpineDrawPrep : IDisposable
     // Matches DeviceLayer's DGC STRIDE = 32 bytes (SpineDrawCmd).
     private const uint DrawCommandBytes = 32;
 
+    private readonly ComputePipeline _prepArgsPipeline;
     private readonly ComputePipeline _prepPipeline;
     private readonly ComputePipeline _sortPipeline;
     private readonly TransferBuffer _resetCounts;
     private readonly TransferBuffer _resetMeshCmds;
     private readonly uint _meshCount;
+    private readonly uint _prepArgsOffset;
 
     public SpineDrawPrep(GraphicsDevice device, SpinePlan plan)
     {
+        _prepArgsPipeline = Compute(device, plan.Runtime.PrepArgs, 1, "spine:prep-args");
         _prepPipeline = Compute(device, plan.Runtime.Prep, 64, "spine:prep");
+        _prepArgsOffset = (uint)(plan.PrepArgsIndex * SpinePlan.ArgsStride);
         _sortPipeline = Compute(device, plan.Runtime.Sort, SpinePlan.SortThreads, "spine:sort");
         QuadVertex = Shader.Create(device, plan.Runtime.QuadVertex.Spirv, "main", new ShaderCreateInfo
         {
@@ -76,8 +80,11 @@ internal sealed class SpineDrawPrep : IDisposable
     public ulong OpaqueMeshCountAddr => DeviceLayer.Address(Counts) + 8UL;
     public ulong OrderedMeshCountAddr => DeviceLayer.Address(Counts) + 12UL;
 
-    /// <summary>Empties the streams, then prep over every entity id and the ordered sort, for the target and epoch in <paramref name="frame"/>.</summary>
-    public unsafe void Dispatch<TFrame>(CommandBuffer cmd, in TFrame frame, ReadOnlySpan<byte> bda, int worldEntities) where TFrame : unmanaged
+    /// <summary>
+    /// Empties the streams, then prep over its query's rows (the GPU writes how many into <paramref name="args"/>) and the
+    /// ordered sort, for the target and epoch in <paramref name="frame"/>.
+    /// </summary>
+    public unsafe void Dispatch<TFrame>(CommandBuffer cmd, in TFrame frame, ReadOnlySpan<byte> bda, Buffer args) where TFrame : unmanaged
     {
         CopyPass copy = cmd.BeginCopyPass();
         copy.UploadToBuffer(
@@ -99,19 +106,23 @@ internal sealed class SpineDrawPrep : IDisposable
         cmd.EndCopyPass(copy);
         DeviceLayer.Barrier(cmd);
 
-        Run(cmd, _prepPipeline, frame, bda, (uint)((worldEntities + 63) / 64));
+        Run(cmd, _prepArgsPipeline, frame, bda, 1u);
+        Run(cmd, _prepPipeline, frame, bda, 0u, args, _prepArgsOffset);
         Run(cmd, _sortPipeline, frame, bda, 2u);
     }
 
-    private static unsafe void Run<TFrame>(CommandBuffer cmd, ComputePipeline pipeline, in TFrame frame, ReadOnlySpan<byte> bda, uint groups)
-        where TFrame : unmanaged
+    private static unsafe void Run<TFrame>(CommandBuffer cmd, ComputePipeline pipeline, in TFrame frame, ReadOnlySpan<byte> bda, uint groups,
+        Buffer? args = null, uint argsOffset = 0) where TFrame : unmanaged
     {
         ComputePass pass = cmd.BeginComputePass([], []);
         pass.BindComputePipeline(pipeline);
         cmd.PushComputeUniformData(frame, slot: 0);
         fixed (byte* p = bda)
             cmd.PushComputeUniformData(p, (uint)bda.Length, ListReach.Slot);
-        pass.Dispatch(groups, 1, 1);
+        if (args is not null)
+            pass.DispatchIndirect(args, argsOffset);
+        else
+            pass.Dispatch(groups, 1, 1);
         cmd.EndComputePass(pass);
         DeviceLayer.Barrier(cmd);
     }
@@ -141,5 +152,6 @@ internal sealed class SpineDrawPrep : IDisposable
         QuadVertex.Dispose();
         _sortPipeline.Dispose();
         _prepPipeline.Dispose();
+        _prepArgsPipeline.Dispose();
     }
 }

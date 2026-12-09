@@ -52,7 +52,7 @@ public sealed class SpineBackendTests
 
         SpinePlan plan = SpineBackend.Compile([("scene.xs", src)]);
 
-        Assert.That(plan.Components.Select(c => c.Name), Is.EqualTo(new[] { "DrawRect", "Crate", "Summary" }));
+        Assert.That(plan.Components.Select(c => c.Name), Is.EqualTo(new[] { "DrawRect", "Crate", "Summary" }.Concat(SpineLinks.All.Select(l => l.Name))));
 
         Assert.That(plan.Doll1Steps, Has.Count.EqualTo(2));
         Assert.That(plan.Doll1Steps[0].Name, Is.EqualTo("integrate"));
@@ -60,10 +60,9 @@ public sealed class SpineBackendTests
         Assert.That(plan.Doll1Steps[0].Shader.Spirv.Length, Is.GreaterThan(20));
         Assert.That(plan.Doll1Steps[1].Shader.Spirv.Length, Is.GreaterThan(20));
 
-        // Verify SPIR-V access inspection detected the Crate BDA slot write in integrate and read in finalize
-        int boxSlot = plan.Components.Single(c => c.Name == "Crate").BdaSlot;
-        Assert.That(plan.Doll1Steps[0].WritesSlots, Does.Contain(boxSlot));
-        Assert.That(plan.Doll1Steps[1].ReadsSlots, Does.Contain(boxSlot));
+        // Components live in the world buffer's heaps: SPIR-V access inspection sees integrate write it and finalize read it
+        Assert.That(plan.Doll1Steps[0].WritesSlots, Does.Contain(SpinePlan.WorldSlot));
+        Assert.That(plan.Doll1Steps[1].ReadsSlots, Does.Contain(SpinePlan.WorldSlot));
 
         Assert.That(plan.Shaders.Geometry, Has.Count.EqualTo(1));
         Assert.That(plan.Shaders.Geometry[0].Shader.Spirv.Length, Is.GreaterThan(20));

@@ -92,14 +92,17 @@ internal static class SpineWorldAbi
 
             // ── Recording (CommandBuffer): one command a structural change, folded and played back after the step ──
             static uint _spineSeq = 0u;
+            static uint _spineSeqThread = 0u;
             /// Each thread's commands are ordered by (round, thread, statement): the last one per entity and kind wins.
+            /// Every step starts it; only a thread that records needs its index to fit the key (checked in _spineRecord).
             void _spineSeqStart(uint thread)
             {
-                if (thread >= (1u << 19u)) _spineFail(SPINE_ERR_THREADS, thread + 1u);
+                _spineSeqThread = thread;
                 _spineSeq = (min(_spineFrame.round, 31u) << 27u) | ((thread & 0x7FFFFu) << 8u);
             }
             void _spineRecord(uint id, uint op, uint kind, uint value)
             {
+                if (_spineSeqThread >= (1u << 19u)) { _spineFail(SPINE_ERR_THREADS, _spineSeqThread + 1u); return; }
                 uint i;
                 InterlockedAdd(_spineWorld()->cmdCount, 1u, i);
                 if (i >= SPINE_CMDS) { _spineFail(SPINE_ERR_COMMANDS, i + 1u); return; }

@@ -121,7 +121,7 @@ public static class SpineBackend
             SpineOrder.Sort(steps, afterLists),
             new ShaderRegistry(geomEntries, cornerEntries, fragEntries),
             runtime,
-            [.. SpinePlaybackCodegen.Entries.Select(e => new SpinePlaybackPass(e.Entry, byEntry[e.Entry], e.Size))]);
+            [.. SpinePlaybackCodegen.Entries.Select(e => new SpinePlaybackPass(e.Entry, byEntry[e.Entry], e.Threads, e.Size))]);
     }
 
     private static CompiledShader[] CompileStage(

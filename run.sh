@@ -33,9 +33,11 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 configuration=Debug
 targets=(game editor labs animator shaders showcase graph visual-tests devtools)
 
-# Started without a terminal (a double click in the file manager): the menu would
-# have nowhere to ask, so open one and run there.
-if [[ ! -t 0 && -z "${XANADU_RUN_WINDOW:-}" ]]; then
+# Started without a terminal and no target (a double click in the file manager): the
+# menu would have nowhere to ask, so open one and run there. With a target given (a
+# script, an agent) it runs here, so its output and exit code come back to the caller
+# and a failure never leaves a window waiting for Enter.
+if [[ $# -eq 0 && ! -t 0 && -z "${XANADU_RUN_WINDOW:-}" ]]; then
     for terminal in konsole kgx gnome-terminal xterm; do
         command -v "$terminal" >/dev/null || continue
         case "$terminal" in

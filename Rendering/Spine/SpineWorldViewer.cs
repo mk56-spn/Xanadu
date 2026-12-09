@@ -88,17 +88,11 @@ internal sealed class SpineWorldViewer(CanvasRenderer renderer, string spineRoot
         SpineWorldView? view = world.World;
         if (view is not null)
         {
-            bridge.SetScalar("viewMeta", view.Meta);
-            bridge.SetScalar("viewPresence", view.Presence);
-            bridge.SetScalar("viewEntities", (uint)view.Entities);
-            bridge.SetScalar("viewWords", (uint)view.PresenceWords);
-            bridge.SetScalar("viewComponents", (uint)view.Components);
-            bridge.SetScalar("viewKinds", (uint)view.Kinds.Count);
-            bridge.SetScalar("viewCpuEnd", view.CpuEnd);
+            view.Send(bridge);
             SendNames(bridge, view.Kinds);
         }
         else
-            bridge.SetScalar("viewPresence", 0ul);
+            bridge.SetScalar("viewMeta", 0ul);
 
         bridge.SetScalar("viewPresses", _presses);
         bridge.SetScalar("viewScroll", (uint)_scroll);

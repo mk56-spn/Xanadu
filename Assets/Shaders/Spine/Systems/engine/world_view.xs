@@ -3,23 +3,27 @@ use ui2d;
 use ui2d_draw;
 use engine.text;
 
-// The F3 GPU tab (Docs/xslang/spine.md §8.7): another world's entities, grouped by archetype, read where they live on
-// the device. The CPU hands over that world's addresses and layout (SpineWorldView), the kind names, the pointer and
-// the palette, never the world's contents, and nothing goes back. This plan's own world holds only the table: a ui2d
-// tree spawned once and refilled every frame.
+// The F3 GPU tab (Docs/xslang/spine.md §8.7, §10.9 step 6): another world's archetypes, read from its archetype table
+// where it lives on the device. The CPU hands over that world's addresses and layout (SpineWorldView), the kind names,
+// the pointer and the palette, never the world's contents, and nothing goes back. The archetype record's word offsets
+// (SPINE_A_*) and the world meta (SpineWorldMeta) are the same in every plan; only the record's length and key words
+// differ, so those come with the view. This plan's own world holds only the table: a ui2d tree spawned once and
+// refilled every frame.
 
-public const uint ViewSlots = 4096u;        // archetype table, open addressing
-public const uint ViewMostKinds = 256u;     // kinds a signature holds
+public const uint ViewArchs = 4096u;        // archetypes read (the default archetype cap)
+public const uint ViewMostKinds = 256u;     // kinds a key shows
 public const uint ViewRows = 28u;           // archetype rows shown
 public const uint ViewIdLines = 6u;         // lines listing the picked archetype's ids
 public const uint ViewMostIds = 96u;        // ids listed
 public const uint ViewNodes = 5u + 2u * ViewRows + 1u + ViewIdLines;
 public const float ViewEm = 17.0;
 
-[Default(0, 0)] uniform uint2 viewMeta;         // the inspected world's meta block: its GPU spawn cursor first
-[Default(0, 0)] uniform uint2 viewPresence;     // its presence bits, kind * viewWords + id / 32
+[Default(0, 0)] uniform uint2 viewMeta;         // the inspected world's meta block (SpineWorldMeta)
+[Default(0, 0)] uniform uint2 viewArchs;        // its archetype records, viewArchWords words each
+[Default(0, 0)] uniform uint2 viewPool;         // its heap pool: an archetype's block starts with its entity ids
+[Default(0)] uniform uint viewArchWords;
+[Default(0)] uniform uint viewKeyWords;
 [Default(0)] uniform uint viewEntities;          // ids it holds
-[Default(0)] uniform uint viewWords;
 [Default(0)] uniform uint viewComponents;        // kinds below are components, from it on tags
 [Default(0)] uniform uint viewKinds;
 [Default(0)] uniform uint viewCpuEnd;            // ids below are mirrored from the CPU
@@ -38,22 +42,23 @@ public const float ViewEm = 17.0;
 inbox uint viewNameChars;       // every kind's name, four characters a uint, low byte first
 inbox uint2 viewNameSpans;      // a kind's first character and length
 
-/// One archetype: its presence bits (the first 256 kinds), how many ids wear it, how many of those the GPU spawned,
-/// its lowest id and its key in the table.
+/// One archetype: its key (the first 256 kinds), its rows and capacity, how many of its entities the GPU spawned, its
+/// lowest id and its index in the inspected world.
 public struct ViewGroup {
     uint4 sig0;
     uint4 sig1;
     uint count;
+    uint capacity;
     uint gpu;
     uint first;
-    uint key;
+    uint arch;
 };
 
-uint* viewBits() { return (uint*)(uint64_t(viewPresence.x) | (uint64_t(viewPresence.y) << 32)); }
-bool viewOpen() { return viewPresence.x != 0u || viewPresence.y != 0u; }
-uint viewGpuCursor() { return viewOpen() ? ((uint*)(uint64_t(viewMeta.x) | (uint64_t(viewMeta.y) << 32)))[0] : 0u; }
-uint viewLiveEnd() { return viewOpen() ? min(max(viewCpuEnd, viewGpuCursor()), viewEntities) : 0u; }
-bool viewHas(uint id, uint kind) { return ((viewBits()[kind * viewWords + (id >> 5)] >> (id & 31u)) & 1u) != 0u; }
+uint64_t viewAddr(uint2 a) { return uint64_t(a.x) | (uint64_t(a.y) << 32); }
+bool viewOpen() { return viewMeta.x != 0u || viewMeta.y != 0u; }
+SpineWorldMeta* viewWorld() { return (SpineWorldMeta*)viewAddr(viewMeta); }
+uint viewArchCount() { return viewOpen() ? min(viewWorld()->archCount, ViewArchs) : 0u; }
+uint* viewArch(uint a) { return (uint*)viewAddr(viewArchs) + a * viewArchWords; }
 uint viewSigWord(ViewGroup g, uint w) { return w < 4u ? g.sig0[w] : g.sig1[w - 4u]; }
 
 void viewPutText(inout TextLine t, uint start, uint length)
@@ -91,97 +96,75 @@ void viewPutWord(inout TextLine t, uint a, uint b, uint c, uint d)
 
 // ── The table ────────────────────────────────────────────────────────────────
 
-// Empties the archetype table; the picked archetype's id list starts again.
+// The picked archetype's id list and the totals start again.
 system view_clear
-    each i < 4096
+    once
 {
-    list uint keys[4096];
     list ViewGroup groups[4096];
     list uint ids[96];
     list uint stats[4];             // live, live the GPU spawned, archetypes, picked ids found
-    keys[i] = 0u;
+    for (uint i = 0u; i < 4u; i++) stats[i] = 0u;
+}
+
+// Every archetype of the other world, read from its record: key, rows, capacity; its entity ids give the lowest and
+// how many the GPU spawned. The picked archetype also lists its ids.
+system view_scan
+    after view_clear
+    each a < 4096
+{
     ViewGroup g;
     g.sig0 = uint4(0u, 0u, 0u, 0u);
     g.sig1 = uint4(0u, 0u, 0u, 0u);
     g.count = 0u;
+    g.capacity = 0u;
     g.gpu = 0u;
     g.first = 0xFFFFFFFFu;
-    g.key = 0u;
-    groups[i] = g;
-    if (i < 4u) stats[i] = 0u;
+    g.arch = a;
+    if (a < viewArchCount()) {
+        uint* r = viewArch(a);
+        uint sig[8] = { 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u };
+        for (uint w = 0u; w < min(viewKeyWords, 8u); w++) sig[w] = r[SPINE_A_KEY + w];
+        g.sig0 = uint4(sig[0], sig[1], sig[2], sig[3]);
+        g.sig1 = uint4(sig[4], sig[5], sig[6], sig[7]);
+        g.count = r[SPINE_A_COUNT];
+        g.capacity = r[SPINE_A_CAP];
+        bool picked = view_pick.state[1] == a + 1u;
+        if (g.count > 0u && r[SPINE_A_BLOCK] != SPINE_NONE) {
+            uint* rows = (uint*)(viewAddr(viewPool) + uint64_t(r[SPINE_A_BLOCK]));
+            for (uint row = 0u; row < g.count; row++) {
+                uint id = rows[row] & ~SPINE_LEAVING;
+                g.first = min(g.first, id);
+                if (id >= viewCpuEnd) g.gpu++;
+                if (picked) {
+                    uint at;
+                    InterlockedAdd(view_clear.stats[3], 1u, at);
+                    if (at < ViewMostIds) view_clear.ids[at] = id;
+                }
+            }
+        }
+        uint prev;
+        InterlockedAdd(view_clear.stats[0], g.count, prev);
+        InterlockedAdd(view_clear.stats[1], g.gpu, prev);
+    }
+    view_clear.groups[a] = g;
 }
 
-// Every live id of the other world: its signature, then its archetype's slot, claimed by key.
-system view_scan
-    after view_clear
-    each i < viewLiveEnd()
-{
-    uint sig[8] = { 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u };
-    uint kinds = min(viewKinds, ViewMostKinds);
-    bool live = false;
-    for (uint k = 0u; k < kinds; k++) {
-        if (viewHas(i, k)) { sig[k >> 5] |= 1u << (k & 31u); live = true; }
-    }
-    if (!live) return;
-
-    uint h = 2166136261u;
-    for (uint w = 0u; w < 8u; w++) { h = (h ^ sig[w]) * 16777619u; h ^= h >> 13; }
-    uint key = max(h, 1u);
-    uint slot = key & (ViewSlots - 1u);
-    for (uint probe = 0u; probe < ViewSlots; probe++) {
-        uint seen;
-        InterlockedCompareExchange(view_clear.keys[slot], 0u, key, seen);
-        if (seen == 0u || seen == key) break;
-        slot = (slot + 1u) & (ViewSlots - 1u);
-    }
-
-    // Every id of an archetype writes the same bits, so whichever lands last is right.
-    view_clear.groups[slot].sig0 = uint4(sig[0], sig[1], sig[2], sig[3]);
-    view_clear.groups[slot].sig1 = uint4(sig[4], sig[5], sig[6], sig[7]);
-    view_clear.groups[slot].key = key;
-    uint prev;
-    InterlockedAdd(view_clear.groups[slot].count, 1u, prev);
-    InterlockedMin(view_clear.groups[slot].first, i, prev);
-    InterlockedAdd(view_clear.stats[0], 1u, prev);
-    if (i >= viewCpuEnd) {
-        InterlockedAdd(view_clear.groups[slot].gpu, 1u, prev);
-        InterlockedAdd(view_clear.stats[1], 1u, prev);
-    }
-
-    if (key == view_pick.state[1]) {
-        uint at;
-        InterlockedAdd(view_clear.stats[3], 1u, at);
-        if (at < ViewMostIds) view_clear.ids[at] = i;
-    }
-}
-
-// Archetypes ranked by how many ids wear them (then lowest id), and the picked ids in order.
+// Archetypes ranked by how many entities they hold (then lowest id), and the picked ids in order.
 system view_rank
     after view_scan
     groups 1 of 1024
 {
-    list uint order[4096];          // slot at each rank
-    list uint found[4096];
-    groupshared uint gFound;
+    list uint order[4096];          // archetype at each rank
     uint t = _gid.x;
-    if (t == 0u) gFound = 0u;
-    AllMemoryBarrierWithGroupSync();
-    for (uint s = t; s < ViewSlots; s += 1024u) {
-        if (view_clear.groups[s].count == 0u) continue;
-        uint at;
-        InterlockedAdd(gFound, 1u, at);
-        found[at] = s;
-    }
-    AllMemoryBarrierWithGroupSync();
-    uint n = gFound;
+    uint n = viewArchCount();
     for (uint a = t; a < n; a += 1024u) {
-        ViewGroup ga = view_clear.groups[found[a]];
+        ViewGroup ga = view_clear.groups[a];
         uint rank = 0u;
         for (uint b = 0u; b < n; b++) {
-            ViewGroup gb = view_clear.groups[found[b]];
-            if (gb.count > ga.count || (gb.count == ga.count && gb.first < ga.first)) rank++;
+            ViewGroup gb = view_clear.groups[b];
+            if (gb.count > ga.count || (gb.count == ga.count && (gb.first < ga.first || (gb.first == ga.first && b < a)))) rank++;
         }
-        order[rank] = found[a];
+        order[rank] = a;
     }
     if (t == 0u) {
         view_clear.stats[2] = n;
@@ -200,7 +183,7 @@ system view_pick
     after view_rank
     once
 {
-    list uint state[4];             // presses seen, picked key, picked rank + 1
+    list uint state[4];             // presses seen, picked archetype + 1, picked rank + 1
     if (viewPresses == state[0]) return;
     state[0] = viewPresses;
     for (uint r = 0u; r < ViewRows; r++) {
@@ -208,7 +191,7 @@ system view_pick
         if (!has<UiHovered>(row)) continue;
         uint rank = viewScroll + r;
         if (rank < view_clear.stats[2]) {
-            state[1] = view_clear.groups[view_rank.order[rank]].key;
+            state[1] = view_rank.order[rank] + 1u;
             state[2] = rank + 1u;
         }
         return;
@@ -293,28 +276,32 @@ system view_fill
         viewPutWord(t, 108u, 105u, 118u, 101u); textPut(t, 32u); textUint(t, view_clear.stats[0]);              // live
         textPad(t, 16u); viewPutWord(t, 99u, 112u, 117u, 32u); textUint(t, view_clear.stats[0] - view_clear.stats[1]); // cpu
         textPad(t, 28u); viewPutWord(t, 103u, 112u, 117u, 32u); textUint(t, view_clear.stats[1]);              // gpu
-        textPad(t, 40u); viewPutWord(t, 99u, 117u, 114u, 115u); viewPutWord(t, 111u, 114u, 32u, 0u);           // cursor
-        textUint(t, viewGpuCursor()); textPut(t, 47u); textUint(t, viewEntities);
-        textPad(t, 64u); viewPutWord(t, 107u, 105u, 110u, 100u); viewPutWord(t, 115u, 32u, 0u, 0u); textUint(t, viewKinds);  // kinds
-        textPad(t, 76u); viewPutWord(t, 97u, 114u, 99u, 104u); viewPutWord(t, 101u, 116u, 121u, 112u);       // archetypes
+        textPad(t, 40u); viewPutWord(t, 105u, 100u, 115u, 32u);                                                 // ids
+        textUint(t, viewWorld()->sequenceId); textPut(t, 47u); textUint(t, viewEntities);
+        textPut(t, 32u); viewPutWord(t, 102u, 114u, 101u, 101u); textPut(t, 32u); textUint(t, viewWorld()->freeTop); // free
+        textPad(t, 72u); viewPutWord(t, 107u, 105u, 110u, 100u); viewPutWord(t, 115u, 32u, 0u, 0u); textUint(t, viewKinds);  // kinds
+        textPad(t, 84u); viewPutWord(t, 97u, 114u, 99u, 104u); viewPutWord(t, 101u, 116u, 121u, 112u);       // archetypes
         viewPutWord(t, 101u, 115u, 32u, 0u); textUint(t, archetypes);
     } else if (n == 4u) {
         t.colour = viewDim;
         viewPutWord(t, 99u, 111u, 117u, 110u); textPut(t, 116u);          // count
-        textPad(t, 9u); viewPutWord(t, 103u, 112u, 117u, 0u);             // gpu
-        textPad(t, 16u); viewPutWord(t, 102u, 105u, 114u, 115u); textPut(t, 116u);    // first
-        textPad(t, 24u); viewPutWord(t, 99u, 111u, 109u, 112u); viewPutWord(t, 111u, 110u, 101u, 110u);
+        textPad(t, 8u); viewPutWord(t, 99u, 97u, 112u, 0u);               // cap
+        textPad(t, 16u); viewPutWord(t, 103u, 112u, 117u, 0u);            // gpu
+        textPad(t, 23u); viewPutWord(t, 102u, 105u, 114u, 115u); textPut(t, 116u);    // first
+        textPad(t, 31u); viewPutWord(t, 99u, 111u, 109u, 112u); viewPutWord(t, 111u, 110u, 101u, 110u);
         viewPutWord(t, 116u, 115u, 32u, 124u); viewPutWord(t, 32u, 116u, 97u, 103u); textPut(t, 115u);   // components | tags
     } else if (rowAt != 0xFFFFFFFFu) {
         uint rank = first + rowAt / 2u;
         if (rank < archetypes) {
             ViewGroup g = view_clear.groups[view_rank.order[rank]];
             textUint(t, g.count);
-            textPad(t, 9u);
-            if (g.gpu > 0u) textUint(t, g.gpu); else textPut(t, 45u);
+            textPad(t, 8u);
+            textUint(t, g.capacity);
             textPad(t, 16u);
-            textUint(t, g.first);
-            textPad(t, 24u);
+            if (g.gpu > 0u) textUint(t, g.gpu); else textPut(t, 45u);
+            textPad(t, 23u);
+            if (g.first != 0xFFFFFFFFu) textUint(t, g.first); else textPut(t, 45u);
+            textPad(t, 31u);
             viewPutKinds(t, g);
         }
     } else if (n == 5u + 2u * ViewRows) {

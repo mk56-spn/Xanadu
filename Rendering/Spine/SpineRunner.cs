@@ -67,8 +67,8 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
         DebugStepCut? cut = null,
         bool over = false)
     {
-        if (_outboxes.DrainCompleted(newestCompletedFrame, _bridge) is { } cursor && cursor >= _plan.WorldEntities)
-            throw SpineWorldFullException.Gpu(_plan, cursor);
+        if (_outboxes.DrainCompleted(newestCompletedFrame, _bridge) is { } errors && SpineWorldFullException.From(_plan, errors) is { } full)
+            throw full;
         if (_bridge.CpuEntities > _plan.CpuEntities)
             throw SpineWorldFullException.Cpu(_plan, _bridge.CpuEntities);
 
@@ -88,7 +88,7 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
         if (!_initialised)
         {
             _initialised = true;
-            Dispatch(cmd, _pipelines.Init, in frameUniform, (uint)((Math.Max(_plan.WorldEntities, _plan.KindCount * _plan.PresenceWords) + 63) / 64), 1u);
+            Dispatch(cmd, _pipelines.Init, in frameUniform, checked((uint)((_plan.InitThreads + 63) / 64)), 1u);
         }
 
         _pools.ResetFrameArena(cmd);
@@ -116,6 +116,10 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
                     Dispatch(cmd, _pipelines.GetCompute(step.Name), in frameUniform, step.DirectX, step.DirectY);
             }
 
+            // A step owns its CommandBuffer: what it recorded plays back before the next step reads (spine.md §10.8 item 1).
+            if (step.Records)
+                PlayBack(cmd, in frameUniform);
+
             stepId++;
         }
 
@@ -132,7 +136,7 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
             frameUniform.ScreenWidth = pass.ColorTarget.Width;
             frameUniform.ScreenHeight = pass.ColorTarget.Height;
             frameUniform.BackdropBindless = pass.BackdropBindlessIndex;
-            _drawPrep.Dispatch(cmd, in frameUniform, _pools.BdaUniformBytes, _plan.WorldEntities);
+            _drawPrep.Dispatch(cmd, in frameUniform, _pools.BdaUniformBytes, _pools.Args);
 
             if (pass.BackdropMipTarget is not null && pass.Epoch > 0)
                 DeviceLayer.BindlessReady(cmd, pass.BackdropMipTarget, storage: false);
@@ -180,9 +184,11 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
     /// <summary>Where this world lives on the device and how it is laid out (<see cref="SpineWorldView"/>).</summary>
     public SpineWorldView View() => new(
         _pools.WorldMetaAddress,
-        _pools.PresenceAddress,
+        _pools.WorldAddress + (ulong)_plan.World.Archs,
+        _pools.WorldAddress + (ulong)_plan.World.Pool,
+        _plan.World.ArchWords,
+        _plan.World.KeyWords,
         _plan.WorldEntities,
-        _plan.PresenceWords,
         _plan.Components.Count,
         _kinds,
         (uint)_bridge.CpuEntities);
@@ -255,6 +261,18 @@ public sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridg
             pass.Dispatch(x, y, 1);
         cmd.EndComputePass(pass);
         DeviceLayer.Barrier(cmd);
+    }
+
+    /// <summary>Friflo's <c>CommandBuffer.Playback</c>: every playback pass in order, sized by the GPU (spine.md §10.5).</summary>
+    private void PlayBack(CommandBuffer cmd, in SpineFrameUniform frameUniform)
+    {
+        for (int i = 0; i < _plan.Playback.Count; i++)
+        {
+            if (_plan.Playback[i].ArgsIndex(_plan) is { } args)
+                DispatchIndirect(cmd, _pipelines.Playback[i], in frameUniform, (uint)(args * SpinePlan.ArgsStride));
+            else
+                Dispatch(cmd, _pipelines.Playback[i], in frameUniform, 1u, 1u);
+        }
     }
 
     private unsafe void DispatchIndirect(CommandBuffer cmd, ComputePipeline pipeline, in SpineFrameUniform frameUniform, uint offset)

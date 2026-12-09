@@ -1082,11 +1082,16 @@ components, the entity tree (`TreeNode`; ui2d keeps `UiNode.parentId` as a plain
    Done 2026-12-09: §10.3 rules 1, 3, 4, 6, 8, 9, 10 and §10.5's playback order corrected.
 2. ~~**Bench the baseline**~~ Done 2026-12-09 (§10.1), after giving `Tools/Bench` a Spine mode. Was: **Bench the baseline** with `Tools/Bench` (GPU cycles, never frame times): ui2d layout, draw prep, the world viewer,
    at today's cap. These are the numbers the rewrite must beat (agents.md: no more cost than before).
-3. **ABI + compiler:** node table, archetype table, heap pool, command stream, queries, the `get/has` accessors. Test
-   the language and runtime with snippets written in the tests (agents.md: no tests pinned to shipped shaders).
-4. **Runtime passes:** playback (§10.5 steps 1–7), query match + indirect dispatch, draw prep on queries.
+3. ~~**ABI + compiler**~~ Done 2026-12-09 (f5284549): node table, archetype table, heap pool, command stream, queries,
+   the `get/has/at/set` accessors.
+4. ~~**Runtime passes**~~ Done 2026-12-09: playback runs after every recording step, draw prep runs indirect over its
+   query, the readback carries the cap error words and `SpineWorldFullException` names the cap. `gpu-world` runs and
+   the viewer's own ui2d tree spawns, plays back and draws. **Open:** in that shot some `TextLine`s lose their first
+   8 characters (title, table header), others are fine. `TextLine` is 152 bytes, so every other row's `uint4 chars`
+   sits 8 bytes off 16; a misaligned-row read is the suspect, not confirmed. Column bases are 16-aligned.
 5. **Port content** off raw access: ui2d (78 sites), canvas, notes, world_view; the id-indexed lists.
-6. **World viewer** reads the archetype table (shows capacity per archetype too).
+6. ~~**World viewer**~~ Done 2026-12-09: reads the archetype table straight from the other world's device buffers
+   (`SpineWorldView`: meta, archetype records, pool), shows capacity per archetype.
 7. **Overflow runs** for every cap (§10.6), each throwing loudly.
 8. **Bench again** against step 2; report memory per entity and GPU cycles before/after with the grapher.
 9. Then §8.7 W7, now with id reuse.
