@@ -5,7 +5,7 @@ using XSlang.Compiler;
 namespace Xanadu.Slang.Spine;
 
 /// <summary>
-/// The components every plan has for what links an entity to another or orders it (Docs/xslang/spine.md §10.8 item 4):
+/// The components every plan has for what links an entity to another or orders it:
 /// the surface it draws into (<c>Target</c>), the one it reads (<c>Reads</c>), its material and theme (whose components
 /// it falls back on), and its draw order. They were per-id tables; as components they live in archetypes like any other.
 /// <c>add Target(surface) to e</c> takes the other entity (or, for <c>DrawOrder</c>, a number).

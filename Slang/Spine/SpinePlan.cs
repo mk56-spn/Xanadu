@@ -74,7 +74,7 @@ public sealed record ShaderRegistry(
 public sealed record SpineRuntimeShaders(CompiledShader Init, CompiledShader PrepArgs, CompiledShader Prep, CompiledShader Sort, CompiledShader QuadVertex);
 
 /// <summary>
-/// One pass of structural playback (Docs/xslang/spine.md §10.5), run in order after every step that records: one
+/// One pass of structural playback, run in order after every step that records: one
 /// group, or the groups its <see cref="SpinePlaybackSize"/> args say (at <c>PlaybackArgsIndex + (int)Size - 1</c>),
 /// <see cref="Threads"/> a group.
 /// </summary>
@@ -103,7 +103,7 @@ public sealed record SpineListSlot(string Name, string Type, int BdaSlot, int St
 public sealed record SpineScalarSlot(string Name, string Type, int Offset, int Size);
 
 /// <summary>
-/// Pure compiled execution plan for the 3-Doll Matryoshka Spine (Docs/xslang/spine.md §4, §8).
+/// Pure compiled execution plan for the 3-Doll Matryoshka Spine.
 /// Contains zero references to source text or AST nodes.
 /// </summary>
 public sealed record SpinePlan(

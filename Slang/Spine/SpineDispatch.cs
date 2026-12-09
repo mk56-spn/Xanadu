@@ -6,7 +6,7 @@ using XSlang.Compiler;
 namespace Xanadu.Slang.Spine;
 
 /// <summary>
-/// How one Doll 1 system is dispatched (Docs/xslang/spine.md §8.1). A system whose groups, rounds and <c>when</c> are
+/// How one Doll 1 system is dispatched. A system whose groups, rounds and <c>when</c> are
 /// all literal dispatches <see cref="DirectX"/> × <see cref="DirectY"/> groups for <see cref="Rounds"/> rounds. Any
 /// other gets an args entry (<see cref="ArgsSuffix"/>) that runs on one GPU thread before each round and writes the
 /// round's indirect dispatch into the args table at <see cref="Index"/>, 0 groups when <c>when</c> fails or the round

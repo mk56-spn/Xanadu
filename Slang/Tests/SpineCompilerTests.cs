@@ -4,7 +4,7 @@ using Xanadu.Slang.Spine;
 
 namespace Xanadu.Slang.Tests;
 
-/// <summary>The Spine compiler's plan (Docs/xslang/spine.md §8.1), on snippets written here.</summary>
+/// <summary>The Spine compiler's plan, on snippets written here.</summary>
 [TestFixture]
 public sealed class SpineCompilerTests
 {

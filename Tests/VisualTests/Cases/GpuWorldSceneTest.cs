@@ -10,7 +10,7 @@ namespace Xanadu.Tests.VisualTests;
 
 /// <summary>
 /// F3's GPU tab over the main menu: the host's GPU world, its entities grouped by archetype, drawn on the GPU
-/// (Docs/xslang/spine.md §8.7). Picking the tab shows the viewer's texture; nothing about the world comes back.
+///. Picking the tab shows the viewer's texture; nothing about the world comes back.
 /// </summary>
 public sealed class GpuWorldSceneTest : SceneTest
 {

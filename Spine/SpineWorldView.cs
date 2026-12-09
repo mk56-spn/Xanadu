@@ -5,7 +5,7 @@ namespace Xanadu.Spine;
 
 /// <summary>
 /// What a reader on the GPU needs to walk a Spine world's archetype table without any of it coming back to the CPU:
-/// device addresses and the plan's layout (Docs/xslang/spine.md §10.5). Never the world's contents.
+/// device addresses and the plan's layout. Never the world's contents.
 /// </summary>
 /// <param name="Meta">The world meta block (<c>SpineWorldMeta</c>: error words, then the counters).</param>
 /// <param name="Archetypes">The archetype records, <paramref name="ArchWords"/> words each.</param>

@@ -3,7 +3,7 @@ using Xanadu.Ui.Systems.Canvas;
 namespace Xanadu.Ui.Systems.Debug;
 
 /// <summary>
-/// F3's GPU tab (Docs/xslang/spine.md §8.7): the host's GPU world, its entities grouped by archetype, drawn on the GPU
+/// F3's GPU tab: the host's GPU world, its entities grouped by archetype, drawn on the GPU
 /// into a texture. Nothing about the world comes back to the CPU: F3 shows the texture and hands over the pointer.
 /// </summary>
 public interface IGpuWorldView

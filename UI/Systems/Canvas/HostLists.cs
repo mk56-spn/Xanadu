@@ -99,7 +99,7 @@ public sealed class HostLists
     /// <summary>The length the host set for <paramref name="name"/>; -1 when it set none.</summary>
     public int LengthOf(string name) => _lengths.TryGetValue(name, out int length) ? length : -1;
 
-    /// <summary>Stages every whole list stored here into <paramref name="bridge"/> as typed byte inboxes (Docs/xslang/spine.md §8.3).</summary>
+    /// <summary>Stages every whole list stored here into <paramref name="bridge"/> as typed byte inboxes.</summary>
     public void SyncTo(IGpuBridge bridge)
     {
         foreach ((string name, (byte[] Data, int Length, int _)) in _whole)

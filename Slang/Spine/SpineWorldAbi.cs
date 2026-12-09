@@ -5,7 +5,7 @@ using System.Text;
 namespace Xanadu.Slang.Spine;
 
 /// <summary>
-/// The archetype world's part of the shared header (Docs/xslang/spine.md §10.5): the node table and archetype records
+/// The archetype world's part of the shared header: the node table and archetype records
 /// in the world buffer (<see cref="SpineWorldLayout"/>), column addressing, the command stream systems record
 /// structural changes into, spawning from the free-id stack, and every kind's accessors (<c>get/has/at/set</c>).
 /// A value written to a component an entity already has goes in place at once, as Friflo's direct

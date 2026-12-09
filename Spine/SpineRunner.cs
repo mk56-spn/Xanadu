@@ -13,7 +13,7 @@ using Xanadu.Spine.Device;
 namespace Xanadu.Spine;
 
 /// <summary>
-/// Single unified GPU ECS frame runner for the 3-Doll Matryoshka Spine (Docs/xslang/spine.md §5, §8):
+/// Single unified GPU ECS frame runner for the 3-Doll Matryoshka Spine:
 /// 0. Drain completed Outboxes
 /// 1. Init the world once; reset the 1-frame arena, flip History, upload inboxes/counts/scalars/textures, bind FinalFrame
 /// 2. Doll 1 systems in order, each round dispatched direct or indirect from its GPU-written args (never decided on the CPU)
@@ -116,7 +116,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
                     Dispatch(cmd, _pipelines.GetCompute(step.Name), in frameUniform, step.DirectX, step.DirectY);
             }
 
-            // A step owns its CommandBuffer: what it recorded plays back before the next step reads (spine.md §10.8 item 1).
+            // A step owns its CommandBuffer: what it recorded plays back before the next step reads.
             if (step.Records)
             {
                 using var _ = cmd.Scope("playback");
@@ -265,7 +265,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
             pass.Dispatch(x, y, 1);
     }
 
-    /// <summary>Friflo's <c>CommandBuffer.Playback</c>: every playback pass in order, sized by the GPU (spine.md §10.5).</summary>
+    /// <summary>Friflo's <c>CommandBuffer.Playback</c>: every playback pass in order, sized by the GPU.</summary>
     private void PlayBack(CommandBuffer cmd, in SpineFrameUniform frameUniform)
     {
         for (int i = 0; i < _plan.Playback.Count; i++)

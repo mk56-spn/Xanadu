@@ -9,7 +9,7 @@ public enum SpinePlaybackSize { One, Commands, Changes, Touched, Tails }
 public sealed record SpinePlaybackEntry(string Entry, int Threads, SpinePlaybackSize Size);
 
 /// <summary>
-/// Friflo's <c>CommandBuffer.Playback</c> on the GPU (Docs/xslang/spine.md §10.3 rule 10, §10.5), run after every step
+/// Friflo's <c>CommandBuffer.Playback</c> on the GPU, run after every step
 /// that records structural changes. In order: entity commands are claimed into one change record per entity; each
 /// (entity, kind)'s last command wins (by its recorded order); each changed entity's target archetype is found in
 /// the key hash or created; rows are reserved and full archetypes grow (power-of-two blocks from the pool); entities

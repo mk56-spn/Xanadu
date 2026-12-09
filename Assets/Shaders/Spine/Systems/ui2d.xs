@@ -759,7 +759,7 @@ void uiArrangeParentWave(UiRows rows, UiLevelParent lp, uint lane, uint lanes) {
 
 // ── Doll 1 Systems ───────────────────────────────────────────────────────────
 
-// 1. Sparse CPU -> GPU entity delta ingest (Docs/xslang/spine.md §8.1)
+// 1. Sparse CPU -> GPU entity delta ingest
 system ui2d_ingest
     each i < uiRows.count
 {

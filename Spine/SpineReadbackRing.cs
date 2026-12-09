@@ -8,7 +8,7 @@ using Buffer = MoonWorks.Graphics.Buffer;
 namespace Xanadu.Spine;
 
 /// <summary>
-/// 4-frame async GPU-&gt;CPU readback ring for Spine Outbox channels (Docs/xslang/spine.md §5, §7.2).
+/// 4-frame async GPU-&gt;CPU readback ring for Spine Outbox channels.
 /// Never stalls on the GPU: copies outboxes into slot <c>frame % 4</c> at frame end and drains the
 /// newest fence-completed slot into <see cref="IGpuBridgeBackend"/> at frame start. Every slot also carries the
 /// world's cap error words first (<see cref="SpineWorldCap"/>), so the runner can tell a full world.

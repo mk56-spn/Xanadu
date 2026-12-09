@@ -5,7 +5,7 @@ using System.Text;
 namespace Xanadu.Slang.Spine;
 
 /// <summary>
-/// A query over archetypes (Docs/xslang/spine.md §10.3 rule 8): the kinds it requires and the kinds it excludes, as key
+/// A query over archetypes: the kinds it requires and the kinds it excludes, as key
 /// masks. Its args entry adds the archetypes made since it last looked (Friflo's <c>lastArchetypeCount</c>) and lays
 /// their rows end to end; its threads find their archetype and row in that prefix, with no per-entity test.
 /// </summary>

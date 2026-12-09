@@ -5,7 +5,7 @@ using XSlang;
 namespace Xanadu.Slang.Tests;
 
 /// <summary>
-/// Content reads and writes components through <c>get/has/at/set&lt;T&gt;(e)</c> (Docs/xslang/spine.md §10.4), in system
+/// Content reads and writes components through <c>get/has/at/set&lt;T&gt;(e)</c>, in system
 /// bodies and in helper functions alike, so it never sees how the world is stored.
 /// </summary>
 [TestFixture]

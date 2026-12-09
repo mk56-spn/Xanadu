@@ -23,7 +23,7 @@ public enum SpineWorldCap
 }
 
 /// <summary>
-/// Where everything of a Spine world's archetype storage sits in its one device buffer (Docs/xslang/spine.md §10.5),
+/// Where everything of a Spine world's archetype storage sits in its one device buffer,
 /// mirroring Friflo's model: the node table (archetype, row, revision per id), the free-id stack, the archetype table
 /// and its key hash, the command stream and its fold, and the heap pool every archetype's columns live in. Fixed per
 /// plan: the caps come from the plan, the archetype record's size from its kind count. Offsets are bytes, 16-aligned.

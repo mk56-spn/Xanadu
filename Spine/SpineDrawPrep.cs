@@ -10,7 +10,7 @@ using Xanadu.Spine.Device;
 namespace Xanadu.Spine;
 
 /// <summary>
-/// GPU-driven draw preparation (Docs/xslang/spine.md §1, §5): owns the DGC command streams and runs the plan's
+/// GPU-driven draw preparation (Docs/xslang/spine.md §1): owns the DGC command streams and runs the plan's
 /// generated prep and sort passes (<see cref="SpineRuntimeShaders"/>), which walk live entities aiming at a pass's
 /// target, bucket opaque and ordered draws, split Pass Epochs and put the ordered stream in draw order.
 /// </summary>

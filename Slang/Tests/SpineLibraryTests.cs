@@ -7,7 +7,7 @@ using Xanadu.Slang.Spine;
 namespace Xanadu.Slang.Tests;
 
 /// <summary>
-/// The shader library on the Spine (Docs/xslang/spine.md §8.1): every module that reaches none of the old stage, its
+/// The shader library on the Spine: every module that reaches none of the old stage, its
 /// store or its passes imports into a plan, and a look reads the pixel and the clock through <c>xanadu.pixel</c>.
 /// </summary>
 [TestFixture]

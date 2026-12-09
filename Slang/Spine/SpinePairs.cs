@@ -9,7 +9,7 @@ namespace Xanadu.Slang.Spine;
 public readonly record struct SpinePair(int Source, int Fragment);
 
 /// <summary>
-/// The pipelines a plan's passes hold (Docs/xslang/spine.md §9.3 item 8): only the vertex source and look pairs an
+/// The pipelines a plan's passes hold: only the vertex source and look pairs an
 /// entity can reach, not every source with every look. A look that reads <c>DynamicMesh</c> is drawn over a mesh, so it
 /// pairs with each corner system whose columns it reads too; a look that doesn't pairs with the quad only. A draw's
 /// pipeline is its pair's place in this list; draw prep skips an entity whose source and look make no pair.

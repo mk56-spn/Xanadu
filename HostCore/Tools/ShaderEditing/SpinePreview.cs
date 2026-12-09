@@ -15,7 +15,7 @@ using Xanadu.Ui.Systems.Canvas;
 namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
-/// Live offscreen Spine preview for the Shader IDE (Docs/xslang/spine.md §8.5):
+/// Live offscreen Spine preview for the Shader IDE:
 /// compiles Spine <c>.xs</c> modules through <see cref="SpineModules"/>, runs them via an isolated
 /// <see cref="ISpineWorld"/> onto an offscreen 16:9 Surface, supports <see cref="DebugStepCut"/> stepping,
 /// feeds <see cref="EditorTuning"/> scalars through <see cref="IGpuBridge"/>, and reads back

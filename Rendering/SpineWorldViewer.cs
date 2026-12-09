@@ -11,7 +11,7 @@ using Xanadu.Ui.Systems.Debug;
 namespace Xanadu.Rendering;
 
 /// <summary>
-/// F3's GPU tab (Docs/xslang/spine.md §8.7): the world viewer plan (<c>engine.world_view</c>) in a host of its own,
+/// F3's GPU tab: the world viewer plan (<c>engine.world_view</c>) in a host of its own,
 /// drawing the host world's entities, grouped by archetype, into a texture F3 shows. It hands the viewer where that
 /// world lives on the device and how it is laid out (<see cref="SpineWorldView"/>), its kind names, the pointer and the
 /// debug palette. None of the world comes back to the CPU. It runs only while its tab is up.

@@ -6,7 +6,7 @@ using XSlang.Compiler;
 namespace Xanadu.Slang.Spine;
 
 /// <summary>
-/// Emits the shared Slang GPU ABI header for one <see cref="SpinePlan"/> (Docs/xslang/spine.md §4, §8):
+/// Emits the shared Slang GPU ABI header for one <see cref="SpinePlan"/>:
 /// - the plan's pure Slang imports, hoisted;
 /// - bindless set 4 and the global BDA table (<see cref="ListReach"/>), with the fixed slots of <see cref="SpinePlan"/>;
 /// - the world meta (link columns, surface tables, mesh entity lists) sized by the plan's entity count;

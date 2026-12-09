@@ -11,7 +11,7 @@ namespace Xanadu.Slang.Spine;
 public enum SpineMapKind { None, Cost, Value }
 
 /// <summary>
-/// Typed IDE instrumentation for Spine programs (Docs/xslang/spine.md §8.1): per-pixel <see cref="SpineMapKind.Cost"/>
+/// Typed IDE instrumentation for Spine programs: per-pixel <see cref="SpineMapKind.Cost"/>
 /// (GPU cycle clock on log2 inferno) and <see cref="SpineMapKind.Value"/> (variable/expression on viridis or RGB),
 /// backed by the cross-frame atomic range outbox (<see cref="FrameRanges.List"/>). Zero regex text surgery.
 /// </summary>

@@ -3,7 +3,7 @@ use ui2d;
 use ui2d_draw;
 use engine.text;
 
-// The F3 GPU tab (Docs/xslang/spine.md §8.7, §10.9 step 6): another world's archetypes, read from its archetype table
+// The F3 GPU tab: another world's archetypes, read from its archetype table
 // where it lives on the device. The CPU hands over that world's addresses and layout (SpineWorldView), the kind names,
 // the pointer and the palette, never the world's contents, and nothing goes back. The archetype record's word offsets
 // (SPINE_A_*) and the world meta (SpineWorldMeta) are the same in every plan; only the record's length and key words

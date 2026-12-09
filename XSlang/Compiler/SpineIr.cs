@@ -59,7 +59,7 @@ public sealed record SpineBufferPool(
     bool History,
     bool Cached);
 
-/// <summary>Stencil test/write mode for a Doll 3 fragment system (Docs/xslang/spine.md §7.2).</summary>
+/// <summary>Stencil test/write mode for a Doll 3 fragment system.</summary>
 public enum SpineStencilMode { None, Volume, Equal, NotEqual, Clear }
 
 /// <summary>One <c>merge expr into target [with blend mode];</c> found in a Doll 3 fragment system.</summary>

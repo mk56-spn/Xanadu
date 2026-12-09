@@ -223,7 +223,7 @@ public sealed class CanvasMaterial(string shader, BlendMode blend = BlendMode.Mi
 
     public float GetFloat(string name, float fallback = 0f) => Get(name, new Vector4(fallback, 0, 0, 0)).X;
 
-    /// <summary>Optional mirrored GPU Material entity id for <c>MaterialRef</c> sharing on the Spine (Docs/xslang/spine.md §8.3).</summary>
+    /// <summary>Optional mirrored GPU Material entity id for <c>MaterialRef</c> sharing on the Spine.</summary>
     public uint? MaterialEntityId { get; set; }
 
     /// <summary>Stages this material's scalar values, matrices, host lists, and bindless texture indices onto <paramref name="bridge"/>.</summary>
