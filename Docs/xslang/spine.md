@@ -107,6 +107,11 @@ Assets/Shaders/Spine/
   the old path meanwhile, and the old path is deleted when the last one has moved (§8.6).
 - UI rows, canvas items, particles and materials are **GPU-world entities** with components; layout, expansion and
   simulation are Doll 1 systems; geometry is Doll 2; looks are Doll 3 fragments in `Fragments/`.
+- **Not ported stays on the old path, untouched.** Something moves to the Spine only when it can be done
+  entirely on the GPU. Never build CPU machinery to get it onto the Spine early: no CPU code that cuts, groups,
+  classifies or prepares draws for a look, and no new CPU-side plumbing in `Rendering/Kept` beyond what the existing
+  look path already has. If a port needs CPU help, it waits on the old path, and you report what the GPU side is
+  missing. (Tried 2026-12-09 and reverted: `Ui/text_gradient` via CPU run cutting in `SpineUi.SendItems`.)
 - **No gluing the old paradigm on.** The Spine does not learn `block`, `image`, `resource`, `query`, host-written
   `[Host] list`s, `each k given by host` draws or `LayoutRows`-style column bundles. Old engine code is not wrapped
   or pointed at entity columns: it is rewritten as entities and systems.
@@ -177,6 +182,10 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
    1. **Layers as function chains** (§9.3 item 1). `Layers/*` and `Ui/text_gradient` become pure functions of a colour
       in `Systems/layers/`. An item's look calls its chain. A plain item (canvas primitives) with layers takes a
       look of its own: the canvas look with the chain applied, one generated look per chain in use.
+      `Ui/text_gradient` (song select's banner) paints over a row's recorded text, so the row's primitives must
+      draw apart from the canvas look's runs. **The GPU groups them** (canvas_expand / the run spawner), never the
+      CPU: until the GPU can, it stays on the old path. Only `text_gradient` is on a menu; `Layers/*` are XIF nodes
+      and decos (stage 3, out of scope).
    2. **Offscreen views and the post list.** `CanvasMaterial.Views` become `Surface` entities: the subtree is drawn
       into the surface (its rows' `Target`), and the look reads it. The post list becomes looks with `reads backdrop`
       over the stage.
