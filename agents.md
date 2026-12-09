@@ -282,13 +282,15 @@ Prefer deferring test to the end of phase before a commit, as to not spend waste
 
 ### Stop, don't spiral
 
-- If something looks off once the code builds and the tests pass, show me the
-  shots and say what you suspect. Two attempts at chasing a visual difference on
-  your own, then stop and report.
+- Don't choke on a problem: keep going while each step narrows it down. Bisect
+  (a setting, a layer, a frame, a half of the change) until you have a suspect,
+  then fix it. Stop and report, with the shots and what you suspect, only when
+  the steps stop narrowing: guesses that each rule nothing out are the spiral.
 - Random or simulated scenes (particles, fountains, sims) never match frame for
   frame. A shot differing from an older shot is not evidence of a bug.
-- No temporary debug probes patched into assets in a loop: if one probe doesn't
-  settle it, report what it showed.
+- Temporary probes (a log line, an outbox read back) are fine as bisect steps,
+  each one asking a question the last answer raised. Take every one out before
+  you call the work done.
 - **Perf:** `./run.sh devtools autopsy game|editor|labs|animator` records a launch and
   opens the frame autopsy (`Docs/host.md` §5.10).
 
