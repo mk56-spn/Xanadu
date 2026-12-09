@@ -96,11 +96,14 @@ internal sealed class EditorTabs : IDisposable
         }
     }
 
+    /// <summary>What a tab says: its file's name, without the folders it is in (<c>hud.xs</c>, not <c>game/swarm/hud.xs</c>).</summary>
+    private static string NameOf(Entity text) => Texts.Label(text)[(Texts.Label(text).LastIndexOf('/') + 1)..];
+
     /// <summary>A tab on <paramref name="text"/> at <paramref name="index"/> among the tabs (the end for -1), with its cross.</summary>
     public Entity Add(Entity text, int index = -1)
     {
         int count = Tabs.Count;
-        UiNode tab = _strip.Button(Texts.Label(text), UiType.Small).Height(Height).Quiet()
+        UiNode tab = _strip.Button(NameOf(text), UiType.Small).Height(Height).Quiet()
             .With(new Subject(text)).With(new FirstRow()).Tag<EditorTab>();
         tab.With(Command(TabCommand.Show, tab.Entity.Id));
         UiNode cross = _strip.Button("×", UiType.Small).Quiet().Size(Cross, Height).Tooltip("Close this tab")
@@ -177,7 +180,7 @@ internal sealed class EditorTabs : IDisposable
             bool picked = tab.Tags.Has<Picked>();
             if (picked)
                 on = text;
-            UiText.Set(tab, Texts.Dirty(text) ? Texts.Label(text) + " •" : Texts.Label(text));
+            UiText.Set(tab, Texts.Dirty(text) ? NameOf(text) + " •" : NameOf(text));
             UiNode button = UiNode.Wrap(tab).Chosen(picked);
             if (!picked)
                 button.Quiet();

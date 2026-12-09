@@ -2,8 +2,12 @@ using System.Collections.Generic;
 
 namespace Xanadu.Slang;
 
-/// <summary>A place in the shader folders: a folder of stacks, or a stack. <see cref="Path"/> is as materials name it (<c>Assets/Shaders/Lab/particles</c>).</summary>
-public readonly record struct ShaderPlace(string Path, bool Stack);
+/// <summary>
+/// A place in the shader folders: a folder of stacks, or a stack. <see cref="Path"/> is as materials name it
+/// (<c>Assets/Shaders/Learn/fire</c>). A <see cref="File"/> is a stack that is one <c>.xs</c> file (a Spine module), its
+/// path without the extension, opened with the files it uses.
+/// </summary>
+public readonly record struct ShaderPlace(string Path, bool Stack, bool File);
 
 /// <summary>A copy of a stack's file that local history kept when it was saved: <see cref="Id"/> names it to the store.</summary>
 public readonly record struct FileVersion(string Stack, string File, DateTime Saved, string Id);

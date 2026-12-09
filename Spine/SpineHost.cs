@@ -89,36 +89,22 @@ internal sealed class SpineHost(GraphicsDevice device) : ISpineWorld
     private SpinePlan LoadEngine(string spineRoot)
     {
         const string engineEntry = """
-            use ui2d;
-            use ui2d_panel;
+            use ui.ui2d;
+            use ui.ui2d_panel;
             use engine.canvas;
-            use engine.canvas.frag;
             use engine.particles;
-            use engine.particles.frag;
             use engine.timeline;
-            use engine.timeline.frag;
             use engine.rig;
-            use engine.rig.frag;
             use game.note_background;
-            use game.note_background.frag;
             use game.sdf;
-            use game.sdf.frag;
             use ui.frosted_glass;
-            use ui.frosted_glass.frag;
             use ui.board_grid;
-            use ui.board_grid.frag;
             use ui.run_toggle;
-            use ui.run_toggle.frag;
             use ui.colour_hue;
-            use ui.colour_hue.frag;
             use ui.colour_square;
-            use ui.colour_square.frag;
             use editor.data_plot;
-            use editor.data_plot.frag;
             use editor.perf_lanes;
-            use editor.perf_lanes.frag;
             use editor.graph_board;
-            use editor.graph_board.frag;
             """;
         return LoadSources([("engine_spine.xs", engineEntry)], spineRoot);
     }

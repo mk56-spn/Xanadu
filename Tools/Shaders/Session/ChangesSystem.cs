@@ -83,7 +83,9 @@ internal sealed class ChangesSystem : BaseSystem
 
         compared.Value = code.Version;
         List<StackFile> files = code.Files;
-        bool changed = !files.SequenceEqual(StackFiles.Of(stack, FilesState.Saved)!);
+        // The editor keeps files in name order, the store in its own (a module first, then what it uses).
+        bool changed = !files.OrderBy(file => file.Name, StringComparer.Ordinal)
+            .SequenceEqual(StackFiles.Of(stack, FilesState.Saved)!.OrderBy(file => file.Name, StringComparer.Ordinal));
         if (changed)
             stack.AddRelation(new StackFiles(FilesState.Edited, files));
         else

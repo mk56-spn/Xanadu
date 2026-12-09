@@ -19,7 +19,7 @@ namespace Xanadu.Rendering;
 internal sealed class SpineWorldViewer(CanvasRenderer renderer, string spineRoot) : IGpuWorldView, IDisposable
 {
     private const uint Width = 1600, Height = 860;
-    private const string Entry = "use engine.world_view;\nuse ui2d_draw.frag;\nuse engine.text.frag;\n";
+    private const string Entry = "use engine.world_view;\nuse ui.ui2d_draw;\nuse engine.text;\n";
 
     private static readonly InboxId<uint> NameChars = new("viewNameChars");
     private static readonly InboxId<NameSpan> NameSpans = new("viewNameSpans");

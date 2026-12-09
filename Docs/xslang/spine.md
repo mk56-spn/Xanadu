@@ -44,35 +44,30 @@ Surface Entities (Offscreen 1-frame / Multi-frame / FinalFrame Epochs)
 
 ---
 
-## 2. File-Keeping: Separating Systems from Fragments
+## 2. File-Keeping: folders of things, files named for what they hold
 
-Because **Systems (Doll 1 World/Compute + Doll 2 Geometry/Meshlets)** and **Fragments / Looks (Doll 3 Fragment)** are architecturally decoupled on the Spine, they must be kept conceptually and physically separate on disk — never mashed into monolithic per-feature shader files:
+A module's name is its path under `Assets/Shaders/Spine` (`game/swarm/hud.xs` is `game.swarm.hud`), and the shader
+IDE shows the folders and files as they are. Top folders are domains (`engine`, `ui`, `game`, `editor`, `learn`,
+`misc`). No file is named for its doll: a file holds one thing, its components, systems and look together when they
+are one thing (`game/saw.xs`). A thing that grows past a file becomes a folder of files named for what each holds,
+as many as it needs, each `use`-ing the ones it reads:
 
 ```text
 Assets/Shaders/Spine/
-  Systems/          # Doll 1 (simulation, layout, picking, cloth, spawning) & Doll 2 (meshlets)
-    ui2d.xs
-    ui3d.xs
-    backdrop_mips.xs
-    engine/
-      canvas.xs
-      particles.xs
-      rig.xs
-      timeline.xs
-  Fragments/        # Doll 3 (materials, surface looks, widget shading — pure pixel appearance)
-    frosted_glass.xs
-    holo_panel.xs
-    engine/
-      canvas.frag.xs
-      particles.frag.xs
-      rig.frag.xs
-      timeline.frag.xs
+  engine/
+    canvas.xs  text.xs  particles.xs  rig.xs  timeline.xs  item.xs (Modulate, Unit)  behind.xs ...
+  ui/
+    ui2d.xs  ui3d.xs  frosted_glass.xs  board_grid.xs ...
+  game/
+    saw.xs  notes.xs ...
+    swarm/
+      swarm.xs (what things are, the run)  grid.xs  ship.xs  bolts.xs  foes.xs  gems.xs  sparks.xs
+      spawner.xs  draw_rects.xs  floor.xs  hud.xs  play.xs (uses them all: the one to open)
+  editor/  learn/  misc/
 ```
 
-- **Why keep them separate:**
-  - **Reuse & swapping:** Any Doll 3 fragment (`Fragments/frosted_glass.xs`, `Fragments/holo_panel.xs`) can be attached to any Doll 1/2 entity via component, `MaterialRef`, or `Theme` without dragging in or duplicating simulation/meshlet code.
-  - **Hot-reload isolation:** Editing a file in `Fragments/` only invalidates Doll 3 SPIR-V entries in `SlangCache` and rebuilds graphics pipelines — Doll 1 compute systems and GPU World state stay untouched.
-  - **Clear mental model for tooling & authors:** `Systems/` answers *"what exists, how it moves, and what geometry it emits"* (Dolls 1 & 2); `Fragments/` answers *"what pixels it paints"* (Doll 3). Shared data contracts (`component`, `tag`, `struct`) live in the owning `Systems/` module and are imported via `use` by `Fragments/`.
+A part another domain needs moves up to where both reach it (a material many things wear: its own file in `ui/` or
+`engine/`). Two looks of one thing are two files with two names, never `look`, `frag` or `systems`.
 
 ---
 
@@ -88,7 +83,7 @@ Assets/Shaders/Spine/
 4. **Triangle-only rasterizer:**
    The entire repo uses `PrimitiveType.TriangleList` everywhere (`Spine/SpinePipelines.cs`). There are no `LineList` or `TriangleStrip` pipelines; quads, grids, and curves are triangle-expanded in Doll 2 (`Lines` is only `CCW_Wireframe` for the IDE).
 5. **Hardware derivatives (`fwidth`/`ddx`/`ddy`) & `SV_IsFrontFace`:**
-   `Fragments/engine/canvas.frag.xs` (Loop–Blinn curves) and `Fragments/engine/rig.frag.xs` (mask clipping) require hardware barycentric interpolation and derivatives on Doll 2 → Doll 3 Varyings; derivatives must stay in uniform control flow before early branches/discards.
+   `engine/canvas.xs` (Loop–Blinn curves) and `engine/rig.xs` (mask clipping) require hardware barycentric interpolation and derivatives on Doll 2 → Doll 3 Varyings; derivatives must stay in uniform control flow before early branches/discards.
 
 ### 7.4 Repo Build Rules to Respect (`agents.md`)
 - **400-line C# file cap** (`Directory.Build.targets`, `XAN0400`): never add to or raise `LineCap.txt`; split real types cleanly.
@@ -106,7 +101,7 @@ Assets/Shaders/Spine/
 - **Staged, decided 2026-12-09:** the canvas and engine switch onto `ISpineWorld` first, stacks not yet ported keep
   the old path meanwhile, and the old path is deleted when the last one has moved (§8.6).
 - UI rows, canvas items, particles and materials are **GPU-world entities** with components; layout, expansion and
-  simulation are Doll 1 systems; geometry is Doll 2; looks are Doll 3 fragments in `Fragments/`.
+  simulation are Doll 1 systems; geometry is Doll 2; looks are Doll 3 fragments (§2).
 - **Not ported stays on the old path, untouched.** Something moves to the Spine only when it can be done
   entirely on the GPU. Never build CPU machinery to get it onto the Spine early: no CPU code that cuts, groups,
   classifies or prepares draws for a look, and no new CPU-side plumbing in `Rendering/Kept` beyond what the existing
@@ -129,12 +124,12 @@ Assets/Shaders/Spine/
 
 ### 8.4 Content stacks
 - [ ] Every stack under `Assets/Shaders/{Editor,Engine,Game,Games,Layers,Learn,Misc,Ui}` is rewritten into
-      `Spine/Systems` + `Spine/Fragments` (Learn tutorials rewritten for the Spine dialect), or deleted if dead.
+      `Spine/` as §2 lays it out (Learn tutorials rewritten for the Spine dialect), or deleted if dead.
 
-  The shape of a port: the stack's uniforms become a component in `Systems/<group>/<name>.xs` (field defaults as `= v`),
-  its `shade` a look in `Fragments/<group>/<name>.frag.xs` that reads it plus `Modulate`/`Unit` (`Systems/look.xs`) and
+  The shape of a port: the stack's uniforms become a component in `<group>/<name>.xs` (field defaults as `= v`),
+  its `shade` a look beside it that reads it plus `Modulate`/`Unit` (`engine/item.xs`) and
   starts with `ItemInput i = itemInput(px, m.colour, u.pixels);`. A look that returns early keeps its `shade` as a helper
-  and merges its result. A look that reads the screen `reads backdrop` and wraps it as `Behind()` (`Systems/behind.xs`).
+  and merges its result. A look that reads the screen `reads backdrop` and wraps it as `Behind()` (`engine/behind.xs`).
 
   - [ ] **Mesh stacks:** decided in §9.3 item 3 (library shapes / `each point … of grid` / `each meshlet`), waiting on
         that compiler work. Every Learn tutorial is written as several files (§9.3 item 5).
@@ -184,7 +179,7 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
      bounds: the profile editor's tilted card shows it once the line is below it) or a row's clip cutting its look.
    - Waiting for a port (F3's GPU tab lists them): `Ui/text_gradient` is step 1.
    1. **Layers as function chains** (§9.3 item 1). `Layers/*` and `Ui/text_gradient` become pure functions of a colour
-      in `Systems/layers/`. An item's look calls its chain. A plain item (canvas primitives) with layers takes a
+      in `layers/`. An item's look calls its chain. A plain item (canvas primitives) with layers takes a
       look of its own: the canvas look with the chain applied, one generated look per chain in use.
       `Ui/text_gradient` (song select's banner) paints over a row's recorded text, so the row's primitives must
       draw apart from the canvas look's runs. **The GPU groups them** (canvas_expand / the run spawner), never the
@@ -212,7 +207,7 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
 ## 9. Handoff for the Next Agent
 
 ### 9.2 How the Ports Are Written
-- `Systems/look.xs`: `Modulate { float4 colour; }` and `Unit { float pixels; }`, written by the CPU for every item. A
+- `engine/item.xs`: `Modulate { float4 colour; }` and `Unit { float pixels; }`, written by the CPU for every item. A
   missing one reads as zero (an invisible look), so the cutover must write both.
 - Component fields default with `= value` (Slang member initialisers); a field defaulting to a library value
   (`colours.gold`) needs `import xanadu.colours;` in the Systems file, since each file compiles alone in the sweep.
@@ -231,7 +226,7 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
    manages meshlets; they can opt in.** Three levels, least control first:
    1. **Library shapes, no mesh code:** `add Sphere(radius: 100.0) to e; add Placement(at: p) to e;` plus a `Target`
       and a look. The meshlet systems for `Sphere`, `Torus`, `Cylinder`, `Sheet`, `Terrain`, `Lathe` and `Ribbon` ship
-      in `Systems/engine/mesh.xs` and evaluate `xanadu.surfaces` in the mesh shader. Nothing is stored, so "cached vs
+      in `engine/mesh.xs` and evaluate `xanadu.surfaces` in the mesh shader. Nothing is stored, so "cached vs
       live" goes away: a shape that only turns changes its `Placement` (a Doll 1 system), and one that moves reads `time`.
    2. **Your own shape, one point at a time:** `each point v of grid (32, 32) of entity e (in Flag f) { v.place(p); }`.
       The compiler lowers it to a meshlet system: it splits the grid, counts meshlets per entity on the GPU, sets
@@ -250,17 +245,16 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
 4. **Text in looks — decided 2026-12-09: looks print with `engine.text`** (the GPU font strip F3's GPU tab uses).
    `xanadu.text` reads host `[Global]` font buffers; Editor perf_lanes/probe_lanes print numbers.
 5. **Learn tutorials span several files — decided:** Learn is where habits form, so a tutorial is written the way real
-   content is: components and systems in `Systems/learn/`, looks in `Fragments/learn/`, a shared helper in its own
-   module, joined by `use`. Never one file to keep it short. A tutorial is named by its entry module, and its `use`
-   closure is the set of files it shows. The shelf opens it that way: under `Spine/` every `.xs` is a stack named by
-   its path less the extension (`Spine/Fragments/game/swarm.frag`), read as itself and the files it `use`s, each a tab,
-   saved back in place (`ShaderStackStore`). Still to follow: `DocPage.Shader(path)` takes a stack folder.
+   content is: a folder under `learn/` of files named for what they hold (§2), joined by `use`. A tutorial is named by
+   its entry file, and the files it `use`s are the ones it shows. The IDE opens it that way: under `Spine/` every `.xs`
+   is shown by its own name in its folder (`game/swarm/play.xs`), opened with the files it `use`s as tabs, each saved
+   back in place (`ShaderStackStore`). Still to follow: `DocPage.Shader(path)` takes a stack folder.
    `Learn/README.md` moves with the tutorials and lists the files each one has.
 
 ### 9.4 Remaining Work (Ordered)
 0. **§10's open steps** (overflow runs, the bench against the baseline), then **§8.7 W7** (the shader IDE in the one
    world).
-1. The mesh library (§9.3 item 3): the compiler work, then `Systems/engine/mesh.xs`, then the mesh tutorials as
+1. The mesh library (§9.3 item 3): the compiler work, then `engine/mesh.xs`, then the mesh tutorials as
    multi-file tutorials (item 5). The other §9.3 questions, then the rest of §8.4.
 2. **§8.5 remaining tools.**
 3. **§8.6 cutover**, stage by stage.
@@ -339,12 +333,12 @@ components, the entity tree (`TreeNode`; ui2d keeps `UiNode.parentId` as a plain
 
 ### 10.9 Open steps
 
-1. **The UI wall** (`Systems/misc/ui_wall.xs`, bench spec `Tools/Bench/Spine/ui_wall.json`):
+1. **The UI wall** (`misc/ui_wall.xs`, bench spec `Tools/Bench/Spine/ui_wall.json`):
    1. **Perf, if wanted past the old wall:** settle and gather are the component round trip the old wall didn't have;
       arrange_branches is the depth chain.
    2. At 1M rows the 2D version drew only captions. A cap may be hit late in growth. Check whether the bench surfaces
       `SpineWorldFullException`.
-   3. The shaders tool (`--open=Spine/Fragments/misc/ui_wall.frag --fill`) shot an empty canvas. A Spine plan there
+   3. The shaders tool (`--open=Spine/misc/ui_wall --fill`) shot an empty canvas. A Spine plan there
       needs looking at.
    4. Not ported from the old wall (deleted; last in `d219f281:Assets/Shaders/Misc/ui_wall`): per-kind blend
       materials, box stripes, caption text, pointer hits and controls.

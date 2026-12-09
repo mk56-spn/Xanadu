@@ -9,7 +9,7 @@ namespace Xanadu.Storage.Shaders;
 /// <summary>
 /// The shader folders under <c>Assets/Shaders</c> in the game folder, for the IDE (<see cref="IShaderStackStore"/>).
 /// Under <c>Spine</c> a stack is a module, not a folder: each <c>.xs</c> file, named by its path without the extension
-/// (<c>Spine/Fragments/game/swarm.frag</c>), read as itself and every module it <c>use</c>s (Docs/xslang/spine.md §9.3).
+/// (<c>Spine/game/swarm/play</c>), read as itself and every module it <c>use</c>s (Docs/xslang/spine.md §9.3).
 /// </summary>
 public sealed class ShaderStackStore : IShaderStackStore
 {
@@ -46,15 +46,15 @@ public sealed class ShaderStackStore : IShaderStackStore
                 continue;
             if (InSpine(path))
             {
-                places.Add(new ShaderPlace(path, false));
+                places.Add(new ShaderPlace(path, false, false));
                 foreach (string file in Directory.EnumerateFiles(inner, "*" + Module).Order(StringComparer.Ordinal))
-                    places.Add(new ShaderPlace(Game(file)[..^Module.Length], true));
+                    places.Add(new ShaderPlace(Game(file)[..^Module.Length], true, true));
                 Walk(inner, places);
                 continue;
             }
 
             bool stack = ShaderStack.IsStack(inner);
-            places.Add(new ShaderPlace(path, stack));
+            places.Add(new ShaderPlace(path, stack, false));
             if (!stack)
                 Walk(inner, places);
         }
@@ -134,12 +134,12 @@ public sealed class ShaderStackStore : IShaderStackStore
         });
     }
 
-    /// <summary>A module's file moved inside the Spine; its name may be dotted (<c>swarm.frag</c>), each part plain.</summary>
+    /// <summary>A module's file moved inside the Spine; its name is plain, as its folders' are.</summary>
     private string? MoveModule(string from, string to)
     {
         string name = ShaderStacks.NameOf(to);
-        if (!name.Split('.').All(ShaderStacks.IsPlainName))
-            return $"\"{name}\" isn't a module name (plain parts joined by dots)";
+        if (!ShaderStacks.IsPlainName(name))
+            return $"\"{name}\" isn't a plain name (letters, digits, _ and -)";
         if (!InSpine(to) || to == SpineRoot)
             return $"{to} can't hold {ShaderStacks.NameOf(from)}";
         string target = GamePaths.Full(to + Module);

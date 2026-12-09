@@ -104,12 +104,11 @@ public sealed class SpineBackendTests
 
         // Consumer importing ui3d (which transitively imports ui2d), ui.frosted_glass, holo_panel, and backdrop_mips
         const string consumer = """
-            use ui3d;
-            use ui2d_panel;
+            use ui.ui3d;
+            use ui.ui2d_panel;
             use ui.frosted_glass;
-            use ui.frosted_glass.frag;
-            use holo_panel;
-            use backdrop_mips;
+            use ui.holo_panel;
+            use engine.backdrop_mips;
 
             system app_tick once {
                 float t = time;
@@ -171,16 +170,12 @@ public sealed class SpineBackendTests
     {
         string spineDir = System.IO.Path.GetFullPath(System.IO.Path.Combine(TestContext.CurrentContext.TestDirectory, "..", "..", "..", "..", "..", "Assets", "Shaders", "Spine"));
         const string engineEntry = """
-            use ui2d;
-            use ui2d_panel;
+            use ui.ui2d;
+            use ui.ui2d_panel;
             use engine.canvas;
-            use engine.canvas.frag;
             use engine.particles;
-            use engine.particles.frag;
             use engine.timeline;
-            use engine.timeline.frag;
             use engine.rig;
-            use engine.rig.frag;
             """;
 
         SpinePlan plan = SpineModules.CompileWithImports([("engine_spine.xs", engineEntry)], spineDir);

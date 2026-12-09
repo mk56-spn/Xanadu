@@ -6,7 +6,7 @@ namespace Xanadu.Ui.Systems.Canvas;
 
 /// <summary>
 /// Typed <see cref="IGpuBridge"/> channel IDs and blittable row structs matching
-/// <c>Assets/Shaders/Spine/Systems/ui2d.xs</c> and <c>Assets/Shaders/Spine/Systems/engine/canvas.xs</c>
+/// <c>Assets/Shaders/Spine/ui/ui2d.xs</c> and <c>Assets/Shaders/Spine/engine/canvas.xs</c>
 /// (Docs/xslang/spine.md §8.6).
 /// </summary>
 public static class SpineCanvasBridge

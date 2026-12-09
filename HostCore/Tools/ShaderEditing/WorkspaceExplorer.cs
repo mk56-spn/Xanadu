@@ -109,9 +109,23 @@ internal sealed class WorkspaceExplorer : IDisposable
             if (!name.EndsWith('/'))
                 _column.Entity.EmitSignal(new OpenStackFile(name));
         }
+        else if (TabOf(id) is { } tab)
+            _column.Entity.EmitSignal(new OpenStackFile(tab));
         else if (_places.TryGetValue(id, out bool stack) && stack && id != _open)
             _column.Entity.EmitSignal(new OpenStack(id));
     }
+
+    /// <summary>The Spine folder the open file stack's tabs are named from (<c>Assets/Shaders/Spine/</c>); null for a stack folder.</summary>
+    private string? _tabRoot;
+
+    /// <summary>A file place's tab in the open stack (a file it uses, or itself); null when it isn't one.</summary>
+    private string? TabOf(string id) =>
+        _tabRoot is { } root && id.StartsWith(root, StringComparison.Ordinal) && _tabs.Contains(id[root.Length..] + XsStack.Extension)
+            ? id[root.Length..] + XsStack.Extension
+            : null;
+
+    /// <summary>The open stack's files, by name.</summary>
+    private HashSet<string> _tabs = [];
 
     /// <summary>
     /// The tree of these places, the open stack opened out to its files and the open file picked; built again only when
@@ -136,17 +150,25 @@ internal sealed class WorkspaceExplorer : IDisposable
                 continue;
             string folder = ShaderStacks.FolderOf(place.Path);
             bool dirty = unsaved.Any(stack => stack == place.Path || stack.StartsWith(place.Path + "/", StringComparison.Ordinal));
-            string label = ShaderStacks.NameOf(place.Path) + (place.Stack ? "" : "/") + (dirty ? Unsaved : "");
+            string label = ShaderStacks.NameOf(place.Path) + (place.File ? XsStack.Extension : place.Stack ? "" : "/") + (dirty ? Unsaved : "");
             items.Add(new UiTreeItem(place.Path, _places.ContainsKey(folder) ? folder : null, label, Tint: place.Stack ? null : UiRole.TextMuted));
         }
 
-        if (places.Any(place => place.Path == open))
+        // A stack folder opens out to its files; a file is itself, the files it uses its tabs.
+        if (places.Any(place => place.Path == open && !place.File))
             AddFiles(items, open, files);
         _builder.SetTreeItems(_tree, items);
         Unfold(items, open, filter.Length > 0);
         GiveMenus();
         GivePictures(looks);
-        UiTreeControl.Select(_tree, openFile is null ? open : open + InStack + openFile, raiseChanged: false);
+        _tabs = [.. files.Select(file => file.Name)];
+        _tabRoot = places.Any(place => place.Path == open && place.File) && files.FirstOrDefault(file =>
+            open.EndsWith("/" + file.Name[..^XsStack.Extension.Length], StringComparison.Ordinal)) is { Name: { } entry }
+            ? open[..^(entry.Length - XsStack.Extension.Length)]
+            : null;
+        string picked = _tabRoot is { } tabRoot && openFile is not null ? tabRoot + openFile[..^XsStack.Extension.Length]
+            : openFile is null ? open : open + InStack + openFile;
+        UiTreeControl.Select(_tree, picked, raiseChanged: false);
         _open = open;
     }
 

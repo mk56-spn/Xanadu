@@ -1,5 +1,5 @@
 {
-  "spine": ["bench_world", "ui2d_draw.frag"],
+  "spine": ["bench_world", "ui.ui2d_draw"],
   "roots": ["Tools/Bench/Spine"],
   "title": "Spine world: ui2d + draw prep by GPU nodes",
   "frames": 120, "warmup": 20, "rounds": 2,

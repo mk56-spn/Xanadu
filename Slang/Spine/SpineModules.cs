@@ -86,30 +86,17 @@ public static class SpineModules
         return files;
     }
 
+    /// <summary>A module's file: its name is its path under a search directory (<c>game.swarm.hud</c> is <c>game/swarm/hud.xs</c>).</summary>
     private static string? FindModuleFile(string moduleName, string[] searchDirectories)
     {
-        string rel = moduleName.Replace('.', Path.DirectorySeparatorChar);
-        string? fragRel = moduleName.EndsWith(".frag", StringComparison.Ordinal)
-            ? moduleName[..^5].Replace('.', Path.DirectorySeparatorChar)
-            : null;
+        string rel = moduleName.Replace('.', Path.DirectorySeparatorChar) + ".xs";
         foreach (string dir in searchDirectories)
         {
-            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir))
+            if (string.IsNullOrEmpty(dir))
                 continue;
-            string[] candidates =
-            [
-                Path.Combine(dir, rel + ".xs"),
-                Path.Combine(dir, "Systems", rel + ".xs"),
-                Path.Combine(dir, "Fragments", rel + ".xs"),
-                Path.Combine(dir, "Fragments", rel + ".frag.xs"),
-                ..(fragRel is not null ? [Path.Combine(dir, "Fragments", fragRel + ".frag.xs")] : Array.Empty<string>()),
-                Path.Combine(dir, rel, "mod.xs"),
-            ];
-            foreach (string path in candidates)
-            {
-                if (File.Exists(path))
-                    return path;
-            }
+            string path = Path.Combine(dir, rel);
+            if (File.Exists(path))
+                return path;
         }
         return null;
     }

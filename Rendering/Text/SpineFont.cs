@@ -3,7 +3,7 @@ using Xanadu.Spine;
 namespace Xanadu.Rendering.Text;
 
 /// <summary>
-/// The Spine's font (<c>Systems/engine/text.xs</c>): printable ASCII of the mono face as distance fields, one cell a
+/// The Spine's font (<c>engine/text.xs</c>): printable ASCII of the mono face as distance fields, one cell a
 /// character in a strip, white with the field in alpha. A host uploads it once a world; the cell's numbers are said
 /// again in text.xs.
 /// </summary>

@@ -112,7 +112,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         // The first view is made first, so everything after draws over the code.
         List<Entity> made = MakeFiles(files);
         CodeViews.Start(this, groupsRow.Cross(StackCrossAlignment.Stretch), new ViewRow(parent, hints, SlangColours.FromLibrary(library), slots.Files),
-            FirstFile(files, made));
+            FirstFile(stack, files, made));
         _view = preview(Expandable(CanvasChildren.Child(parent), entities));
         _view.Place(box);
         _timeline = _column.Make(entities, parent, _view.TakesClock);

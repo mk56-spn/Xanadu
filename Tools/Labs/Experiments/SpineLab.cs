@@ -46,9 +46,7 @@ internal sealed class SpineLab : ILabExperiment
 
         private const string SceneXs = """
             use ui.frosted_glass;
-            use ui.frosted_glass.frag;
             use engine.particles;
-            use engine.particles.frag;
 
             pool Surface BadgeSurfaces[1] { format: rgba16f, size: (256, 256) };
             outbox float4 SpineStats[1];

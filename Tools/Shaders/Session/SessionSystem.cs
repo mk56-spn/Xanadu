@@ -106,7 +106,8 @@ internal sealed class SessionSystem : BaseSystem
         session.GetComponent<SessionEditor>() = new SessionEditor { Code = code, Effect = effect, Item = item };
         session.GetComponent<ComparedVersion>().Value = -1;
         session.AddComponent(new Subject(stack));
-        _ui.ShowStack(Shelf.ShortName(stack));
+        bool file = Shelf.Places(_store).GetComponent<ShaderPlaces>().Value.Any(place => place.Path == path && place.File);
+        _ui.ShowStack(Shelf.ShortName(stack) + (file ? XsStack.Extension : ""));
         _grid.Mark();
     }
 }

@@ -52,9 +52,9 @@ internal sealed partial class ShaderCodeEditor
     private Entity FileNamed(string name) => Texts.Find<StackText>(_session, name);
 
     /// <summary>Of the texts just <paramref name="made"/>, the file a stack opens on (<see cref="FirstOpen"/>).</summary>
-    private static Entity FirstFile(IReadOnlyList<StackFile> files, List<Entity> made)
+    private static Entity FirstFile(string stack, IReadOnlyList<StackFile> files, List<Entity> made)
     {
-        string name = FirstOpen(files).Name;
+        string name = FirstOpen(stack, files).Name;
         return made.Find(text => Texts.Label(text) == name) is { IsNull: false } first ? first : made[0];
     }
 
@@ -68,9 +68,13 @@ internal sealed partial class ShaderCodeEditor
     private List<FileLook> _looks = [];
     private int _looksVersion = -1;
 
-    /// <summary>The file a stack opens on: the one with its graph, else its shade, else the first.</summary>
-    private static StackFile FirstOpen(IReadOnlyList<StackFile> files) =>
-        files.FirstOrDefault(file => ShaderStack.RolesOf(file.Text).Contains(StackRole.Graph))
+    /// <summary>
+    /// The file a stack opens on: the file it is (a Spine module, <c>Spine/game/swarm/play</c> is <c>game/swarm/play.xs</c>),
+    /// else the one with its graph, else its shade, else the first.
+    /// </summary>
+    private static StackFile FirstOpen(string stack, IReadOnlyList<StackFile> files) =>
+        files.FirstOrDefault(file => stack.EndsWith("/" + file.Name[..^XsStack.Extension.Length], StringComparison.Ordinal))
+        ?? files.FirstOrDefault(file => ShaderStack.RolesOf(file.Text).Contains(StackRole.Graph))
         ?? files.FirstOrDefault(file => ShaderStack.RolesOf(file.Text).Contains(StackRole.Shade))
         ?? files[0];
 
@@ -92,7 +96,7 @@ internal sealed partial class ShaderCodeEditor
         _history.Clear();
         // The new texts are made before the old go, so the views move onto them first.
         List<Entity> old = [.. Texts.All(_session)];
-        CodeViews.Reset(_session, FirstFile(files, MakeFiles(files)));
+        CodeViews.Reset(_session, FirstFile(stack, files, MakeFiles(files)));
         foreach (Entity text in old)
             text.DeleteEntity();
         _global = [];

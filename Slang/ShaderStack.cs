@@ -156,13 +156,12 @@ public static partial class ShaderStack
     }
 
     /// <summary>
-    /// Whether a name can be a stack's file: a plain name (letters, digits, _ and -), or plain names joined by dots as a
-    /// Spine module's are (<c>swarm.frag</c>), ending in <see cref="XsStack.Extension"/>, with <c>/</c> between the folders
-    /// it is in.
+    /// Whether a name can be a stack's file: a plain name (letters, digits, _ and -) ending in <see cref="XsStack.Extension"/>,
+    /// with <c>/</c> between the folders it is in (a Spine module's, <c>game/swarm/hud.xs</c>).
     /// </summary>
     public static bool IsFileName(string name) => FileNamePattern().IsMatch(name);
 
-    [GeneratedRegex(@"^(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.xs$")]
+    [GeneratedRegex(@"^(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.xs$")]
     private static partial Regex FileNamePattern();
 
     private static int LineAt(string text, int index) => 1 + text.AsSpan(0, index).Count('\n');

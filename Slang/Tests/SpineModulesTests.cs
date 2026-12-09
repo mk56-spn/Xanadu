@@ -20,8 +20,7 @@ public sealed class SpineModulesTests
     [Test]
     public void AHandedFileStandsInForTheModuleOnDisk()
     {
-        Directory.CreateDirectory(Path.Combine(_dir, "Systems"));
-        File.WriteAllText(Path.Combine(_dir, "Systems", "shared.xs"), "module shared;\ncomponent OnDisk { float a; }\n");
+        File.WriteAllText(Path.Combine(_dir, "shared.xs"), "module shared;\ncomponent OnDisk { float a; }\n");
         (string, string)[] handed =
         [
             ("look.xs", "module look;\nuse shared;\n"),
@@ -37,16 +36,15 @@ public sealed class SpineModulesTests
     [Test]
     public void AModulesFilesAreItselfThenWhatItUsesEachOnce()
     {
-        Directory.CreateDirectory(Path.Combine(_dir, "Systems", "game"));
-        Directory.CreateDirectory(Path.Combine(_dir, "Fragments", "game"));
-        File.WriteAllText(Path.Combine(_dir, "Systems", "base.xs"), "module base;\n");
-        File.WriteAllText(Path.Combine(_dir, "Systems", "game", "rules.xs"), "module game.rules;\nuse base;\n");
-        string entry = Path.Combine(_dir, "Fragments", "game", "rules.frag.xs");
-        File.WriteAllText(entry, "module game.rules.frag;\nuse game.rules;\nuse base;\nuse missing;\n");
+        Directory.CreateDirectory(Path.Combine(_dir, "game", "rules"));
+        File.WriteAllText(Path.Combine(_dir, "base.xs"), "module base;\n");
+        File.WriteAllText(Path.Combine(_dir, "game", "rules", "score.xs"), "module game.rules.score;\nuse base;\n");
+        string entry = Path.Combine(_dir, "game", "rules", "board.xs");
+        File.WriteAllText(entry, "module game.rules.board;\nuse game.rules.score;\nuse base;\nuse missing;\n");
 
         var files = SpineModules.Closure(entry, _dir);
 
         Assert.That(files.Select(f => Path.GetRelativePath(_dir, f).Replace('\\', '/')),
-            Is.EqualTo(new[] { "Fragments/game/rules.frag.xs", "Systems/game/rules.xs", "Systems/base.xs" }));
+            Is.EqualTo(new[] { "game/rules/board.xs", "game/rules/score.xs", "base.xs" }));
     }
 }

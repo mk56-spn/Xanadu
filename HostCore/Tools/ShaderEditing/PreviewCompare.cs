@@ -82,7 +82,8 @@ internal sealed class PreviewCompare : IDisposable
     public void Want(List<StackFile> saved, string? fixture, int version, Func<List<StackFile>> edited)
     {
         if (version != _compared.Version || !ReferenceEquals(saved, _compared.Saved))
-            _compared = (version, saved, edited().SequenceEqual(saved));
+            _compared = (version, saved, edited().OrderBy(file => file.Name, StringComparer.Ordinal)
+                .SequenceEqual(saved.OrderBy(file => file.Name, StringComparer.Ordinal)));
         if (_compile is { } running && ReferenceEquals(running.Files, saved) && running.Fixture == fixture)
             return;
         _saved.UseFixture(fixture);

@@ -39,7 +39,7 @@ same world.
 
 ```jsonc
 {
-  "spine": ["bench_world", "ui2d_draw.frag"],   // the probe here spawns benchNodes ui2d boxes
+  "spine": ["bench_world", "ui.ui2d_draw"],   // the probe here spawns benchNodes ui2d boxes
   "roots": ["Tools/Bench/Spine"],              // relative to where the bench runs (the repo root)
   "sweep": { "benchNodes": [1000, 4000, 16000] }
 }
