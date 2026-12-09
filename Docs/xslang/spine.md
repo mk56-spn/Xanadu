@@ -143,10 +143,14 @@ Assets/Shaders/Spine/
         recorded primitives; Game/grass and Layers/sway — `deform` over an item's (instanced) mesh; the mesh stacks
         (Learn beat_tunnel, fold_on_beat, ocean, planet, tour_bends, tour_mesh, tour_mesh_2d, tour_mesh_more,
         tour_mesh_overlap; Misc ghost_trail, patterns) — built on `xanadu.mesh`'s `block` pools; text in a look
-        (Editor perf_lanes, probe_lanes); the old `ui.kit` app Misc/ui_wall (its Spine rewrite exists, the old one is
-        not deleted); Editor graph_board (`[Host]` list) and image_view (screen + outboxes), which move with their IDE
-        panels (§8.5).
+        (Editor probe_lanes); Editor image_view (screen + outboxes), which moves with its IDE panel (§8.5).
   - A ported look draws once its row is above the Spine's line and the engine plan `use`s it (`SpineHost.LoadEngine`).
+  - **Shader IDE panels (2026-12-09):** `editor.data_plot`, `editor.perf_lanes` and `editor.graph_board` are in the
+    engine plan, and their panels are UI rows with a `UiMaterial` (the DATA plot and PERF lanes nodes, the board's
+    backing and underlay children), so they draw on the Spine once the line passes the IDE's layers. A material's
+    lists go to its look's inboxes of the same name (`SpineLooks`, `ISpineWorld.SendRows`). Left: the board's lines and
+    boxes are still a raw canvas item (foreign), so above the line they would paint under its Spine backing; they need
+    to be rows too. Editor image_view and probe_lanes wait on the IDE's instruments (§8.5).
 
 ### 8.5 Tools
 - [ ] Labs, `Tools/Shaders`, `Tools/Bench`, visual tests on the Spine.
@@ -248,10 +252,10 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
 5. **Learn tutorials span several files — decided:** Learn is where habits form, so a tutorial is written the way real
    content is: components and systems in `Systems/learn/`, looks in `Fragments/learn/`, a shared helper in its own
    module, joined by `use`. Never one file to keep it short. A tutorial is named by its entry module, and its `use`
-   closure is the set of files it shows. The tools must open it that way: `DocPage.Shader(path)`, the shader shelf
-   (`ShelfComponents`, `Name` = path) and `WorkspaceSignals`' open-by-path take one stack path today and become
-   "open this module and the files it uses", as tabs (§8.5). `Learn/README.md` moves with the tutorials and lists the
-   files each one has.
+   closure is the set of files it shows. The shelf opens it that way: under `Spine/` every `.xs` is a stack named by
+   its path less the extension (`Spine/Fragments/game/swarm.frag`), read as itself and the files it `use`s, each a tab,
+   saved back in place (`ShaderStackStore`). Still to follow: `DocPage.Shader(path)` takes a stack folder.
+   `Learn/README.md` moves with the tutorials and lists the files each one has.
 
 ### 9.4 Remaining Work (Ordered)
 0. **§10's open steps** (overflow runs, the bench against the baseline), then **§8.7 W7** (the shader IDE in the one
@@ -342,10 +346,8 @@ components, the entity tree (`TreeNode`; ui2d keeps `UiNode.parentId` as a plain
       `SpineWorldFullException`.
    3. The shaders tool (`--open=Spine/Fragments/misc/ui_wall.frag --fill`) shot an empty canvas. A Spine plan there
       needs looking at.
-   4. Not ported from the old wall: per-kind blend materials, box stripes, caption text, pointer hits and controls.
-   5. Old `Misc/ui_wall` is not deleted yet.
-   6. **Temporary WASD:** `Tools/Bench/BenchTarget.cs` `SpineTarget.Keys` writes the keyboard into a `walkKeys`
-      uniform, for plans that declare it. Remove it once Spine plans read input.
+   4. Not ported from the old wall (deleted; last in `d219f281:Assets/Shaders/Misc/ui_wall`): per-kind blend
+      materials, box stripes, caption text, pointer hits and controls.
 2. **The host's idle Spine world** costs 0.59 ms a frame, mostly barriers (~2 µs each). Next levers: one args pass for
    every step whose args read only the archetype table (no `when`, literal rounds), ~0.07 ms; fewer playbacks than one
    per recording step, up to ~0.2 ms.

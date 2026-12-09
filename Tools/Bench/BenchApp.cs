@@ -68,7 +68,7 @@ internal sealed class BenchApp : HostApp
             return;
         _target.Frame();
         if (_target is SpineTarget spine)
-            spine.Keys(Inputs.Keyboard);
+            spine.Play(Inputs);
         bool running = _run.Step();
         _status.Node.SetText(_run.Status);
         if (!running && !_run.Done && (_waited += delta) > CompileSeconds)

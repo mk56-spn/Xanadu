@@ -21,7 +21,7 @@ struct Wire
     float4 to;      // and at its end
 };
 
-inbox Wire wires[WIRES];
+inbox Wire boardWires[WIRES];
 
 [Default(0)] uniform int wireCount;
 /// The board's area, in the pixels the buffers are in.

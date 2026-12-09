@@ -51,6 +51,9 @@ public sealed class HostLists
         Version++;
     }
 
+    /// <summary>The lists whose data was set whole (<see cref="Set{T}"/>).</summary>
+    public IReadOnlyCollection<string> WholeNames => _whole.Keys;
+
     /// <summary>The data last set for <paramref name="name"/> and how many times it was set; false when it never was.</summary>
     public bool TryGetWhole(string name, out ReadOnlySpan<byte> data, out int version)
     {

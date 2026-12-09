@@ -70,8 +70,5 @@ internal static class GpuUi3D
                 "A complete 3D GPU UI plaza in under 70 lines. Declare block Ui ui[256], block WalkRig rig and " +
                 "block SpatialUi stage[24], build 24 panels in a loop, and call stage.run(rig, ui, view) after build. " +
                 "Use the tilted master desk in front of you—RISE, BREATHE, TINT and SPIN—to drive all 24 panels live.",
-                Folder + "10_spatial_arcade"))
-        .Text(
-            "Every piece here scales straight up: Misc/ui_wall runs this exact architecture—ui.layout, ui.spatial, " +
-            "ui.walk, QuadPages, Pick and compute boxShade—across up to a million UI rows at once on the GPU.");
+                Folder + "10_spatial_arcade"));
 }

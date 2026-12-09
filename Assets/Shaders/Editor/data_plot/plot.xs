@@ -2,7 +2,7 @@
 // plot of up to 64 numeric samples fed by the host from a watched buffer's reported window.
 import xanadu;
 
-inbox float4 samples[64]; // x = value
+inbox float4 plotSamples[64]; // x = value
 [Default(0)] uniform float count;
 [Default(0)] uniform float lo;
 [Default(1)] uniform float hi;
@@ -43,7 +43,7 @@ system draw each pixel px in shown
     if (kind > 0.5)
     {
         int idx = clamp(int(floor(uv.x * float(n))), 0, n - 1);
-        float barY = normY(samples[idx].x, lo, span);
+        float barY = normY(plotSamples[idx].x, lo, span);
         float baseY = lo < 0.0 && hi > 0.0 ? normY(0.0, lo, span) : 0.93;
         float top = min(barY, baseY), bot = max(barY, baseY);
         float cellX = frac(uv.x * float(n));
@@ -55,8 +55,8 @@ system draw each pixel px in shown
         float fx = uv.x * float(n - 1);
         int i0 = clamp(int(floor(fx)), 0, n - 2);
         float t = fx - float(i0);
-        float y0 = normY(samples[i0].x, lo, span) * size.y;
-        float y1 = normY(samples[i0 + 1].x, lo, span) * size.y;
+        float y0 = normY(plotSamples[i0].x, lo, span) * size.y;
+        float y1 = normY(plotSamples[i0 + 1].x, lo, span) * size.y;
         float py = uv.y * size.y;
         float yAt = lerp(y0, y1, t);
         float slope = (y1 - y0) / max(size.x / float(n - 1), 1.0);

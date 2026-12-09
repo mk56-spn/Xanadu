@@ -7,8 +7,8 @@ using Xanadu.Ui.Systems.Canvas;
 namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
-/// The render-graph board's wires, drawn by a stack (<see cref="Shader"/>) as the board's underlay, between its backing
-/// and its boxes: each wire, as the board routes it, a line fading from its writer's colour to its reader's that glows
+/// The render-graph board's wires, drawn by a stack (<see cref="Shader"/>; on the Spine <c>editor.graph_board</c>) as
+/// the board's underlay, between its backing and its boxes: each wire, as the board routes it, a line fading from its writer's colour to its reader's that glows
 /// and carries dots from writer to reader. It hands the stack the wires where the board's pan and zoom put them, as its
 /// <c>[Host]</c> buffer, again only when the view or the wires changed (the dots move in the shader, by time).
 /// </summary>
@@ -16,7 +16,7 @@ internal sealed class GraphUnderlay
 {
     private const string Shader = "Assets/Shaders/Editor/graph_board";
 
-    /// <summary>The stack's buffer size (WIRES in its board.slang).</summary>
+    /// <summary>The stack's buffer size (WIRES in its board.xs).</summary>
     private const int MaxWires = 512;
 
     private readonly CanvasMaterial _material = new(Shader);
@@ -63,7 +63,7 @@ internal sealed class GraphUnderlay
             }
         }
 
-        _material.Lists.Set<Wire>("wires", _wires.AsSpan(0, wires));
+        _material.Lists.Set<Wire>("boardWires", _wires.AsSpan(0, wires));
         _material.Set("wireCount", wires);
         _material.Set("area", state.Area.Size);
         _material.Set("zoom", state.Zoom);

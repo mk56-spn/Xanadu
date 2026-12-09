@@ -15,6 +15,16 @@ public sealed class ShaderStackTests
     private const string Vertex = "import xanadu;\nItemVertex deform(ItemVertex v) { return v; }\n";
     private const string Graph = "import xanadu;\nlist float heights[64];\nsystem grow each i < 64 out heights { heights[i] = i; }\n";
 
+    [TestCase("look.xs", true)]
+    [TestCase("Fragments/game/swarm.frag.xs", true)]
+    [TestCase("a.b.c.xs", true)]
+    [TestCase("a..xs", false)]
+    [TestCase(".xs", false)]
+    [TestCase("a b.xs", false)]
+    [TestCase("look.slang", false)]
+    public void AFileIsPlainNamesJoinedByDotsEndingInXs(string name, bool file) =>
+        Assert.That(ShaderStack.IsFileName(name), Is.EqualTo(file));
+
     [Test]
     public void FilesComposeInTheOrderTheirRolesRunUnderTheirOwnLabels()
     {

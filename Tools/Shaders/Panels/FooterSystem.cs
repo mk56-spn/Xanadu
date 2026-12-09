@@ -27,7 +27,7 @@ internal sealed class FooterSystem : BaseSystem, IDisposable
     {
         (_store, _ui) = (store, ui);
         Data = new DataDock(store, renderer, canvasParent, zIndex, ui.FooterSlot);
-        _perf = new PerfDock(store, renderer, canvasParent, zIndex, ui.PerfSlot);
+        _perf = new PerfDock(store, ui.PerfSlot);
         _output = new OutputDock(store, ui.OutputSlot);
     }
 

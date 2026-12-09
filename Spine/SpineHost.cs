@@ -16,6 +16,7 @@ internal sealed class SpineHost(GraphicsDevice device) : ISpineWorld
     private readonly GraphicsDevice _device = device;
     private readonly GpuBridgeChannel _channel = new();
     private SpineRunner? _runner;
+    private SpinePlan? _plan;
     private SpineFontStrip? _font;
     private bool _fontSent;
     private readonly Dictionary<nint, uint> _indices = [];
@@ -69,6 +70,7 @@ internal sealed class SpineHost(GraphicsDevice device) : ISpineWorld
         Loads++;
         _runner?.Dispose();
         _runner = new SpineRunner(_device, plan, _channel);
+        _plan = plan;
         _writes.Use(plan);
         // The old world's font went with it: nothing reads its index until the new one is published.
         _channel.PublishTextureIndex(SpineFontStrip.Texture, 0u);
@@ -83,7 +85,7 @@ internal sealed class SpineHost(GraphicsDevice device) : ISpineWorld
         return plan;
     }
 
-    /// <summary>Compiles and loads the full Xanadu engine Spine (ui2d, canvas, particles, timeline, rig) and the looks the menus' materials draw with.</summary>
+    /// <summary>Compiles and loads the full Xanadu engine Spine (ui2d, canvas, particles, timeline, rig) and the looks the menus' and the shader IDE's materials draw with.</summary>
     private SpinePlan LoadEngine(string spineRoot)
     {
         const string engineEntry = """
@@ -111,6 +113,12 @@ internal sealed class SpineHost(GraphicsDevice device) : ISpineWorld
             use ui.colour_hue.frag;
             use ui.colour_square;
             use ui.colour_square.frag;
+            use editor.data_plot;
+            use editor.data_plot.frag;
+            use editor.perf_lanes;
+            use editor.perf_lanes.frag;
+            use editor.graph_board;
+            use editor.graph_board.frag;
             """;
         return LoadSources([("engine_spine.xs", engineEntry)], spineRoot);
     }
@@ -120,6 +128,20 @@ internal sealed class SpineHost(GraphicsDevice device) : ISpineWorld
     public string? LookOf(string module) => _writes.LookOf(module);
 
     public bool IsTag(string kind) => _writes.IsTag(kind);
+
+    public void SendRows(string inbox, ReadOnlySpan<byte> rows)
+    {
+        if (_plan is null)
+            return;
+        foreach (SpineInboxSlot slot in _plan.Inboxes)
+        {
+            if (slot.Name != inbox)
+                continue;
+            int count = rows.Length / slot.Stride;
+            rows[..(count * slot.Stride)].CopyTo(_channel.WriteRows(inbox, count, slot.Stride));
+            return;
+        }
+    }
 
     public int Loads { get; private set; }
 

@@ -85,6 +85,25 @@ void textHex(inout TextLine t, uint v, uint digits)
     }
 }
 
+/// A number with `decimals` digits after the point (rounded; a negative one gets its sign).
+void textFixed(inout TextLine t, float v, uint decimals)
+{
+    if (v < 0.0) { textPut(t, 45u); v = -v; }
+    uint scale = 1u;
+    for (uint k = 0u; k < decimals; k++) scale *= 10u;
+    uint whole = uint(round(v * float(scale)));
+    textUint(t, whole / scale);
+    if (decimals == 0u) return;
+    textPut(t, 46u);
+    uint rest = whole % scale;
+    for (uint d = decimals; d > 0u; d--)
+    {
+        uint p = 1u;
+        for (uint k = 1u; k < d; k++) p *= 10u;
+        textPut(t, 48u + (rest / p) % 10u);
+    }
+}
+
 // Doll 1: each line's characters as glyph primitives, a frame slice an entity.
 system text_glyphs
     each entity e (in TextLine t, in DrawRect r)

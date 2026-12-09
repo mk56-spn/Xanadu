@@ -59,14 +59,18 @@ internal sealed class DataTableView : IDisposable
         _rowsBox = _root.Column().Grow().Gap(2).Cross(StackCrossAlignment.Stretch);
         for (int r = 0; r < VisibleRows; r++)
             _rowLabels[r] = _rowsBox.Text("", UiType.Small).DimText();
+        _plotView = new DataPlotView(_root);
 
         _presses = UiCommandEvents.OnPressed<TableCommand>(entities, (cmd, _, _) => Handle(cmd));
     }
 
     public void Show(bool visible) => _root.Hidden(!visible);
 
+    /// <summary>The plot shown in place of the rows in PLOT mode.</summary>
+    private readonly DataPlotView _plotView;
+
     /// <summary>Updates the table (and sets the GPU watch window uniform) for <paramref name="name"/>.</summary>
-    public void Update(string name, CanvasMaterial? material, CompiledShader? compiled, DataPlotView plot, Rect2 plotArea)
+    public void Update(string name, CanvasMaterial? material, CompiledShader? compiled)
     {
         if (_resource != name)
         {
@@ -93,7 +97,7 @@ internal sealed class DataTableView : IDisposable
         {
             _header.SetText($"{name}: waiting for compile…");
             ClearRows();
-            plot.Show(false);
+            _plotView.Show(false);
             return;
         }
 
@@ -109,7 +113,7 @@ internal sealed class DataTableView : IDisposable
         {
             _rangeText.SetText(stored ? "stored · waiting for GPU…" : $"rows {_firstRow}..{_firstRow + VisibleRows - 1} of {total:N0} · waiting…");
             ClearRows();
-            plot.Show(false);
+            _plotView.Show(false);
             return;
         }
 
@@ -133,12 +137,12 @@ internal sealed class DataTableView : IDisposable
             int fi = layout.Fields.Length == 0 ? 0 : _plotField % layout.Fields.Length;
             BufferField? field = layout.Fields.Length > 0 ? layout.Fields[fi] : null;
             _fieldButton.SetText(field is { Name.Length: > 0 } ? field.Name : "value");
-            plot.Show(true);
-            plot.Update(bytes, rows, layout, fi, plotArea);
+            _plotView.Show(true);
+            _plotView.Update(bytes, rows, layout, fi);
             return;
         }
 
-        plot.Show(false);
+        _plotView.Show(false);
         for (int r = 0; r < VisibleRows; r++)
         {
             if (r >= rows)

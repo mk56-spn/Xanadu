@@ -54,9 +54,9 @@ public sealed class BoardState
     /// <summary>The screen point the canvas item's (0, 0) sits at.</summary>
     public Vector2 Origin;
 
-    /// <summary>The canvas items it draws into, clipped to <see cref="Area"/>, made by the draw system: the backing and
-    /// grid, then <see cref="Underlay"/>'s, then the lines and boxes.</summary>
-    public Handle Back, Under, Item;
+    /// <summary>The canvas item the lines and boxes are drawn into, clipped to <see cref="Area"/>, made by the draw system
+    /// under the board's <see cref="BoardContent"/> child.</summary>
+    public Handle Item;
 
     /// <summary>
     /// A material drawn over the board's box between its backing and its lines and boxes (a stack's graph drawing onto
@@ -151,3 +151,12 @@ public static class UiBoards
 
 /// <summary>A board whose lines end in arrowheads, pointing the way each goes; without it they are plain lines.</summary>
 public struct Arrowheads : ITag;
+
+/// <summary>A board's child, over its box, drawn by <see cref="BoardState.Backing"/> (the backing and its dot grid).</summary>
+public struct BoardBacking : ITag;
+
+/// <summary>A board's child, over its backing, drawn by <see cref="BoardState.Underlay"/>; hidden while it has none.</summary>
+public struct BoardUnderlay : ITag;
+
+/// <summary>A board's last child, over the other two: the canvas item under it holds the lines and boxes.</summary>
+public struct BoardContent : ITag;

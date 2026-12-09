@@ -74,6 +74,7 @@ internal sealed class PreviewSystem : QuerySystem<SessionEditor, PreviewPlace>
             place.Pointer = mouse;
         code.StandIns.Update(delta, place.Pointer, place.Box, timeline.Progress, seconds, beats, code.Tuning);
         view.Update(place.Pointer, code.Tuning);
+        view.Play(_inputs, keys: !code.AnyFocused, buttons: over);
         code.ShowRunning(view.Problem);
         code.Clips.Draw();
         laps.Lap("preview: clock, stand-ins, view, clips");

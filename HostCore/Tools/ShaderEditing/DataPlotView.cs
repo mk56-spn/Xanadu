@@ -1,50 +1,34 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
-using Xanadu.Rendering;
+using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Slang;
 using Xanadu.Ui.Systems.Canvas;
 
 namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
-/// GPU numeric plot for a watched buffer column, rendered by <c>Assets/Shaders/Editor/data_plot</c>.
-/// Extracts up to 64 scalar samples from the reported window bytes, uploads them to the plot stack's
-/// <c>[Host] List&lt;float4&gt; samples</c>, and draws a line chart into the DATA dock's canvas slot.
+/// The DATA dock's plot of a watched buffer column: a UI node drawn by <c>editor.data_plot</c> (on the old path its stack
+/// of the same name). Up to 64 scalar samples from the reported window bytes go to the look as its
+/// <c>plotSamples</c> inbox.
 /// </summary>
-internal sealed class DataPlotView : IDisposable
+internal sealed class DataPlotView
 {
     private const string Shader = "Assets/Shaders/Editor/data_plot";
 
-    private readonly CanvasPipelines _pipelines;
-    private readonly Handle _item;
-    private CanvasMaterial? _material;
+    private readonly CanvasMaterial _material = new(Shader);
     private readonly Vector4[] _samples = new Vector4[WatchNodes.WindowRows];
-    private Rect2 _area;
-    private bool _shown;
+    private readonly UiNode _node;
 
-    public DataPlotView(CanvasRenderer renderer, Handle parent, int zIndex)
-    {
-        _pipelines = renderer.Pipelines;
-        _item = CanvasServer.Current.CreateItem();
-        CanvasServer.Current.SetParent(_item, parent);
-        CanvasServer.Current.SetZIndex(_item, zIndex);
-        CanvasServer.Current.SetVisible(_item, false);
-    }
+    /// <summary>The plot as a node filling the rest of <paramref name="parent"/>'s column, hidden until shown.</summary>
+    public DataPlotView(UiNode parent) =>
+        _node = parent.Rect(Colors.White).Grow().Stretch().With(new UiMaterial(_material)).Hidden();
 
-    public void Show(bool visible)
+    public void Show(bool visible) => _node.Hidden(!visible);
+
+    public void Update(byte[] bytes, int rows, BufferLayout layout, int fieldIndex)
     {
-        if (_shown == visible)
+        if (layout.Fields.Length == 0)
             return;
-        _shown = visible;
-        CanvasServer.Current.SetVisible(_item, visible);
-    }
-
-    public void Update(byte[] bytes, int rows, BufferLayout layout, int fieldIndex, Rect2 area)
-    {
-        if (!_shown || area.Size.X < 8 || area.Size.Y < 8 || layout.Fields.Length == 0)
-            return;
-        EnsureMaterial();
-        Place(area);
 
         BufferField field = layout.Fields[fieldIndex % layout.Fields.Length];
         int count = Math.Min(rows, _samples.Length);
@@ -63,28 +47,11 @@ internal sealed class DataPlotView : IDisposable
         else if (MathF.Abs(hi - lo) < 1e-5f)
             (lo, hi) = (lo - 1f, hi + 1f);
 
-        _material!.Lists.Set<Vector4>("samples", _samples.AsSpan(0, _samples.Length));
+        _material.Lists.Set<Vector4>("plotSamples", _samples.AsSpan(0, _samples.Length));
         _material.Set("count", count);
         _material.Set("lo", lo);
         _material.Set("hi", hi);
         _material.Set("kind", count <= 16 ? 1f : 0f);
-    }
-
-    private void EnsureMaterial()
-    {
-        if (_material is not null)
-            return;
-        _material = new CanvasMaterial(Shader);
-        CanvasServer.Current.SetMaterial(_item, _material);
-    }
-
-    private void Place(Rect2 area)
-    {
-        if (area == _area)
-            return;
-        _area = area;
-        CanvasServer.Current.Clear(_item);
-        CanvasServer.Current.AddRect(_item, area, Colors.White);
     }
 
     private static float ReadFloat(ReadOnlySpan<byte> bytes, ScalarKind kind) => kind switch
@@ -95,10 +62,4 @@ internal sealed class DataPlotView : IDisposable
         _ => MemoryMarshal.Read<float>(bytes),
     };
 
-    public void Dispose()
-    {
-        CanvasServer.Current.Free(_item);
-        if (_material is not null)
-            _pipelines.Forget(_material);
-    }
 }

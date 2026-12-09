@@ -67,23 +67,9 @@ internal sealed class SpineTarget(ISpineWorld host, SpinePlan plan) : IBenchTarg
         host.Bridge.SetScalar("viewSize", new Vector2(1920f, 1080f));
     }
 
-    /// <summary>
-    /// Temporary, until Spine plans read input: WASD (Shift runs) and the arrows into a plan that declares
-    /// <c>walkKeys</c> (the UI wall): x strafe, y forward, z turn, w look, each -1..1, forward and strafe 3 with Shift.
-    /// </summary>
-    public void Keys(MoonWorks.Input.Keyboard keyboard)
-    {
-        if (!plan.Scalars.Any(s => s.Name == "walkKeys"))
-            return;
-        float Axis(MoonWorks.Input.KeyCode more, MoonWorks.Input.KeyCode less) =>
-            (keyboard.IsDown(more) ? 1f : 0f) - (keyboard.IsDown(less) ? 1f : 0f);
-        float run = keyboard.IsDown(MoonWorks.Input.KeyCode.LeftShift) || keyboard.IsDown(MoonWorks.Input.KeyCode.RightShift) ? 3f : 1f;
-        host.Bridge.SetScalar("walkKeys", new Vector4(
-            Axis(MoonWorks.Input.KeyCode.D, MoonWorks.Input.KeyCode.A) * run,
-            Axis(MoonWorks.Input.KeyCode.W, MoonWorks.Input.KeyCode.S) * run,
-            Axis(MoonWorks.Input.KeyCode.Right, MoonWorks.Input.KeyCode.Left),
-            Axis(MoonWorks.Input.KeyCode.Down, MoonWorks.Input.KeyCode.Up)));
-    }
+    /// <summary>The player's input, for a plan that uses <c>engine.input</c>: the window is the stage, its target.</summary>
+    public void Play(MoonWorks.Input.Inputs inputs) =>
+        SpineInput.Send(host.Bridge, inputs, new Vector2(inputs.Mouse.X, inputs.Mouse.Y), keys: true, buttons: true);
 
     public bool TryLaps(out ReadOnlySpan<byte> laps, out long frame)
     {

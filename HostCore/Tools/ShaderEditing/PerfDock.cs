@@ -47,7 +47,7 @@ internal sealed class PerfDock : IDisposable
     private double _nextListRefresh, _nextOverlayRefresh;
     private string _lastListSignature = "";
 
-    public PerfDock(EntityStore entities, CanvasRenderer renderer, Handle canvasParent, int zIndex, UiNode footerSlot)
+    public PerfDock(EntityStore entities, UiNode footerSlot)
     {
         _root = footerSlot.Column().Grow().Pad(UiMetrics.Space.Xs).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Stretch);
         UiNode header = _root.Row().Height(PlanRows.RowHeight).Gap(UiMetrics.Space.Sm).Cross(StackCrossAlignment.Center).Stretch();
@@ -66,7 +66,7 @@ internal sealed class PerfDock : IDisposable
         _none = _list.Text("No GPU timings yet (requires Vulkan timing layer).", UiType.Small).DimText();
         _lanesSlot = body.Column().Grow().Cross(StackCrossAlignment.Stretch);
 
-        _lanes = new PerfLanesView(renderer, canvasParent, zIndex);
+        _lanes = new PerfLanesView(_lanesSlot);
 
         _presses = UiCommandEvents.OnPressed<PerfDockCommand>(entities, (cmd, _, btn) =>
         {
@@ -121,7 +121,6 @@ internal sealed class PerfDock : IDisposable
             }
         }
 
-        _lanes.Show(open);
         if (!open)
             return;
 
@@ -138,8 +137,7 @@ internal sealed class PerfDock : IDisposable
         string? pickedName = plan.Picked is { IsNull: false } picked ? picked.GetComponent<Name>().Value : null;
         int selectedIndex = pickedName is null ? -1 : passes.FindIndex(p => p.Name == pickedName);
 
-        Rect2 lanesArea = UiLayout.Box(_lanesSlot.Entity);
-        _lanes.Update(passes, perf.FrameHead, selectedIndex, lanesArea);
+        _lanes.Update(passes, perf.FrameHead, selectedIndex);
 
         if (time < _nextListRefresh && _lastListSignature.Length > 0)
             return;
@@ -220,6 +218,5 @@ internal sealed class PerfDock : IDisposable
     public void Dispose()
     {
         _presses.Dispose();
-        _lanes.Dispose();
     }
 }

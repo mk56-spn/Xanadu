@@ -45,10 +45,12 @@ public sealed class BoardDrawSystem(IRectCanvas canvas) : QuerySystem<UiBoard>
     {
         if (!state.HasItem)
         {
-            // Made in drawing order: siblings draw in the order they were made.
-            state.Back = Made(entity);
-            state.Under = Made(entity);
-            state.Item = Made(entity);
+            // Children draw in the order they were made: the backing, the underlay, then the lines and boxes, in one
+            // container over the board's box that clips them.
+            UiNode layers = UiNode.Wrap(entity).Column().IgnoreLayout().Clip();
+            layers.Rect(Colors.White).IgnoreLayout().Tag<BoardBacking>();
+            layers.Rect(Colors.White).IgnoreLayout().Tag<BoardUnderlay>().Hidden();
+            state.Item = Made(layers.Rect(Colors.Transparent).IgnoreLayout().Tag<BoardContent>().Entity);
             state.HasItem = true;
         }
 
@@ -60,17 +62,10 @@ public sealed class BoardDrawSystem(IRectCanvas canvas) : QuerySystem<UiBoard>
 
         Handle item = state.Item;
         Rect2 area = new(state.Local(state.Area.Position), state.Area.Size);
-        foreach (Handle each in (ReadOnlySpan<Handle>)[state.Back, state.Under, item])
-        {
-            CanvasServer.Current.SetCustomRect(each, true, area);
-            canvas.Clear(each);
-        }
-
-        CanvasServer.Current.SetMaterial(state.Back, Backing(state, roles));
-        canvas.DrawRect(state.Back, area, Colors.White);
-        CanvasServer.Current.SetMaterial(state.Under, state.Underlay);
-        if (state.Underlay is not null)
-            canvas.DrawRect(state.Under, area, Colors.White);
+        CanvasServer.Current.SetCustomRect(item, true, area);
+        canvas.Clear(item);
+        foreach (Entity layers in entity.ChildEntities)
+            Layers(UiNode.Wrap(layers).Size(state.Area.Size), state, roles);
 
         _boxes.Clear();
         foreach (BoardBox box in board.PaintOrder())
@@ -95,6 +90,21 @@ public sealed class BoardDrawSystem(IRectCanvas canvas) : QuerySystem<UiBoard>
             Box(item, state, box, false);
         if (!entity.Tags.Has<ReadOnly>())
             Handles(item, board, state);
+    }
+
+    /// <summary>The board's layers sized to its box: the backing with its material, the underlay shown with its own.</summary>
+    private static void Layers(UiNode layers, BoardState state, UiThemeRoles roles)
+    {
+        foreach (Entity child in layers.Entity.ChildEntities)
+        {
+            UiNode part = UiNode.Wrap(child).Size(state.Area.Size);
+            if (child.Tags.Has<BoardBacking>())
+                part.With(new UiMaterial(Backing(state, roles)));
+            else if (child.Tags.Has<BoardUnderlay>() && state.Underlay is { } underlay)
+                part.Hidden(false).With(new UiMaterial(underlay));
+            else if (child.Tags.Has<BoardUnderlay>())
+                part.Hidden(true);
+        }
     }
 
     /// <summary>A canvas item of the board's, under its node's, clipped.</summary>

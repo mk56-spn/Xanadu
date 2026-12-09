@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
@@ -35,9 +36,15 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
     private Handle _display;
     private SpinePlan? _plan;
     private Rect2 _area;
+    private Vector2 _pointer;
+    private readonly SpineSounds _sounds = new();
     private long _frameIndex;
     private float _time;
-    private float _dt = 1f / 60f;
+    private float _dt;
+    private bool _clocked;
+
+    /// <summary>The most one frame's step moves a world: a hitch longer than this plays slower, not in one jump.</summary>
+    private const float LongestStep = 0.1f;
     private int? _stepCut;
 
     public bool Active => _plan is not null;
@@ -80,21 +87,45 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
     {
         SpineBackend.LibraryPath ??= GamePaths.Full("Assets/Shaders/Library");
         string spineRoot = GamePaths.Full("Assets/Shaders/Spine");
-        SpinePlan plan = SpineModules.CompileWithImports([(label, source)], [spineRoot], instrumentation);
+        SpinePlan plan = SpineModules.CompileWithImports(Files(label, source), [spineRoot], instrumentation);
         ShaderParam[] parms =
         [
             .. plan.Scalars.Select(s => new ShaderParam(
                 s.Name, s.Offset, s.Size,
-                IsInt: false,
-                Default: Vector4.Zero))
+                IsInt: s.Type.StartsWith("uint", StringComparison.Ordinal) || s.Type.StartsWith("int", StringComparison.Ordinal),
+                Default: s.Default,
+                IsUnsigned: s.Type.StartsWith("uint", StringComparison.Ordinal)))
         ];
         return new PreviewBuild(plan, parms);
+    }
+
+    /// <summary>
+    /// The stack's files as the joined source carries them (<see cref="ShaderStack.Join"/> marks each with
+    /// <c>#line 1 "label"</c>), its stand-in shade left out: each compiles as its own module, so an open file stands in
+    /// for the copy on disk that another one uses.
+    /// </summary>
+    private static List<(string Label, string Text)> Files(string label, string source)
+    {
+        List<(string Label, int Line)> marks = SlangShaders.LineMarks(source);
+        if (marks.Count == 0)
+            return [(label, source)];
+        string[] lines = source.ReplaceLineEndings("\n").Split('\n');
+        var files = new List<(string Label, string Text)>();
+        for (int m = 0; m < marks.Count; m++)
+        {
+            int from = marks[m].Line - 1, to = m + 1 < marks.Count ? marks[m + 1].Line - 2 : lines.Length;
+            if (!marks[m].Label.EndsWith("(no shade)", StringComparison.Ordinal))
+                files.Add((marks[m].Label, string.Join('\n', lines[from..to])));
+        }
+
+        return files;
     }
 
     public void Show(SpinePlan plan)
     {
         _plan = plan;
         _frameIndex = 0;
+        _clocked = false;
         _host ??= _renderer.CreateSpineWorld();
         _host.Load(plan);
 
@@ -125,6 +156,7 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
         if (_plan is { } plan && _host is not null)
         {
             _frameIndex = 0;
+            _clocked = false;
             _host.Load(plan);
         }
     }
@@ -136,10 +168,16 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
             PlaceDisplay();
     }
 
-    public void UseClock(float seconds, float dt)
+    /// <summary>
+    /// The preview's clock this frame: its step is how far the clock moved since the last, never a fixed rate, so a
+    /// world runs at the same speed whatever the frame rate, stands still while paused, and a hitch or a scrub back
+    /// moves it no more than <see cref="LongestStep"/> (or not at all).
+    /// </summary>
+    public void UseClock(float seconds)
     {
+        _dt = _clocked ? Math.Clamp(seconds - _time, 0f, LongestStep) : 0f;
         _time = seconds;
-        _dt = dt > 0f ? dt : 1f / 60f;
+        _clocked = true;
     }
 
     public void Update(Vector2 pointer, EditorTuning tuning)
@@ -147,13 +185,23 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
         if (_plan is null || _host is null)
             return;
 
+        _pointer = pointer;
         IGpuBridge bridge = _host.Bridge;
+        _sounds.Hear(bridge, _frameIndex);
         foreach (SpineScalarSlot s in _plan.Scalars)
         {
             if (tuning.Value(s.Name) is not { } v)
                 continue;
             switch (s.Size)
             {
+                case 4 when s.Type.StartsWith("uint", StringComparison.Ordinal):
+                    uint whole = (uint)Math.Max(0f, MathF.Round(v.X));
+                    bridge.SetScalar(s.Name, in whole);
+                    break;
+                case 4 when s.Type.StartsWith("int", StringComparison.Ordinal):
+                    int signed = (int)MathF.Round(v.X);
+                    bridge.SetScalar(s.Name, in signed);
+                    break;
                 case 4:
                     float f = v.X;
                     bridge.SetScalar(s.Name, in f);
@@ -173,11 +221,21 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
         }
     }
 
+    /// <summary>The player's input for the world: the pointer from the preview's area onto its target's pixels.</summary>
+    public void Play(MoonWorks.Input.Inputs inputs, bool keys, bool buttons)
+    {
+        if (_plan is null || _host is null || _area.Size.X <= 0f || _area.Size.Y <= 0f)
+            return;
+        Vector2 onTarget = (_pointer - _area.Position) / _area.Size * new Vector2(PreviewWidth, PreviewHeight);
+        SpineInput.Send(_host.Bridge, inputs, onTarget, keys, buttons);
+    }
+
     public void Render(CommandBuffer commands)
     {
         if (_plan is null || _host is null || _target is null)
             return;
         DebugStepCut? cut = _stepCut is { } s ? new DebugStepCut(s) : null;
+        _sounds.Recording(_frameIndex);
         _host.RunFrame(commands, _target, _frameIndex, Math.Max(0, _frameIndex - 1), _time, _dt, Xanadu.Core.Rendering.ShaderClock.Beat, cut);
         _frameIndex++;
     }
@@ -202,6 +260,7 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
 
     public void Dispose()
     {
+        _sounds.Dispose();
         _host?.Dispose();
         _host = null;
         if (_display.IsValid)

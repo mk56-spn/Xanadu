@@ -76,16 +76,19 @@ public sealed class GpuBridgeChannel : IGpuBridge, IGpuBridgeBackend
 
     private int _cpuEntities;
 
-    public Span<T> WriteInbox<T>(InboxId<T> id, int count) where T : unmanaged
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(id.Name);
-        ArgumentOutOfRangeException.ThrowIfNegative(count);
+    public Span<T> WriteInbox<T>(InboxId<T> id, int count) where T : unmanaged =>
+        MemoryMarshal.Cast<byte, T>(WriteRows(id.Name, count, Unsafe.SizeOf<T>()));
 
-        int stride = Unsafe.SizeOf<T>();
-        int bytes = checked(count * stride);
-        ByteSlot slot = GetOrAdd(_inboxes, id.Name);
-        Span<byte> raw = slot.Reserve(bytes, count, stride);
-        return MemoryMarshal.Cast<byte, T>(raw);
+    /// <summary>
+    /// Stages <paramref name="count"/> rows of <paramref name="stride"/> bytes for inbox <paramref name="name"/>, for rows
+    /// laid out by a plan the CPU holds no type for (a material's lists, sent to its look's inboxes).
+    /// </summary>
+    public Span<byte> WriteRows(string name, int count, int stride)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(stride);
+        return GetOrAdd(_inboxes, name).Reserve(checked(count * stride), count, stride);
     }
 
     public void SetScalar<T>(string name, in T value) where T : unmanaged

@@ -5,9 +5,9 @@ import xanadu;
 
 const int HISTORY = 600;
 
-inbox float history[4800]; // lane * HISTORY + ringIndex (ms)
-inbox float4 colours[8];   // lane colour
-inbox float marks[8];      // per-lane ms line, a round value; the lane's top is twice it
+inbox float perfHistory[4800]; // lane * HISTORY + ringIndex (ms)
+inbox float4 perfColours[8];   // lane colour
+inbox float perfMarks[8];      // per-lane ms line, a round value; the lane's top is twice it
 [Default(0)] uniform float laneCount;
 [Default(0)] uniform float head;         // newest ring index (0..HISTORY-1)
 [Default(-1)] uniform float selected;    // selected lane index or -1
@@ -17,7 +17,7 @@ image float4 shown;
 float sampleAt(int lane, int age)
 {
     int idx = (int(round(head)) - (HISTORY - 1 - age) + HISTORY) % HISTORY;
-    return history[lane * HISTORY + idx];
+    return perfHistory[lane * HISTORY + idx];
 }
 
 system draw each pixel here in shown
@@ -44,7 +44,7 @@ system draw each pixel here in shown
     if (ly * laneH < 1.0)
         col = float3(0.18, 0.20, 0.25);
 
-    float mark = max(marks[lane], 0.0001);
+    float mark = max(perfMarks[lane], 0.0001);
     float peak = mark * 2.0;
     float fx = uv.x * float(HISTORY - 1);
     int a0 = clamp(int(floor(fx)), 0, HISTORY - 2);
@@ -59,7 +59,7 @@ system draw each pixel here in shown
     float dx = max(size.x / float(HISTORY - 1), 1.0);
     float slope = (y1 - y0) / dx;
 
-    float3 accent = colours[lane].rgb;
+    float3 accent = perfColours[lane].rgb;
     if (py > yAt && py < laneH * 0.94)
         col = lerp(col, accent, 0.20);
     // The ms line, dashed, halfway up, with its value at its left end.

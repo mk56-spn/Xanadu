@@ -45,6 +45,12 @@ internal interface IEditorPreview : IDisposable
     void Update(Vector2 pointer, EditorTuning tuning);
 
     /// <summary>
+    /// Every frame after <see cref="Update"/>: the player's input for a world on the preview (<c>engine.input</c>), the
+    /// keys while the preview has them, the buttons while the pointer is over it.
+    /// </summary>
+    void Play(MoonWorks.Input.Inputs inputs, bool keys, bool buttons);
+
+    /// <summary>
     /// Whether the shader reads the clock the editor's clip timeline hands it
     /// (<see cref="UseClock"/>), so scrubbing the timeline moves it. A preview
     /// that keeps the host's time shows the timeline following that time instead.

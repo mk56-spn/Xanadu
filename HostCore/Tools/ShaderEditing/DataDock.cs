@@ -22,7 +22,6 @@ internal sealed class DataDock : IDisposable
 {
     private readonly UiNode _root, _tabs, _empty, _body;
     private readonly DataTableView _table;
-    private readonly DataPlotView _plot;
     private readonly DataImageView _image;
     private readonly IDisposable _presses;
 
@@ -40,7 +39,6 @@ internal sealed class DataDock : IDisposable
         _empty = _body.Text("No resources watched. Click ○ beside a buffer or image in RESOURCES (or WATCH in INSPECTOR).", UiType.Small).DimText();
 
         _table = new DataTableView(entities, _body);
-        _plot = new DataPlotView(renderer, canvasParent, zIndex);
         _image = new DataImageView(entities, renderer, canvasParent, zIndex, _body);
         _table.Show(false);
 
@@ -67,7 +65,6 @@ internal sealed class DataDock : IDisposable
         UpdateInlays(session, plan, material, compiled);
         if (!open)
         {
-            _plot.Show(false);
             _image.Show(false);
             return;
         }
@@ -94,7 +91,6 @@ internal sealed class DataDock : IDisposable
             }
             _empty.Hidden(false);
             _table.Show(false);
-            _plot.Show(false);
             _image.Show(false);
             return;
         }
@@ -119,15 +115,11 @@ internal sealed class DataDock : IDisposable
         _image.Show(isImage);
         if (isImage)
         {
-            _plot.Show(false);
             _image.Update(_active!);
         }
         else
         {
-            Rect2 bodyBox = UiLayout.Box(_body.Entity);
-            Rect2 plotArea = new(bodyBox.Position.X, bodyBox.Position.Y + PlanRows.RowHeight + UiMetrics.Space.Xs,
-                bodyBox.Size.X, Math.Max(0, bodyBox.Size.Y - PlanRows.RowHeight - UiMetrics.Space.Xs));
-            _table.Update(_active!, material, compiled, _plot, plotArea);
+            _table.Update(_active!, material, compiled);
         }
     }
 
@@ -159,7 +151,6 @@ internal sealed class DataDock : IDisposable
     {
         _presses.Dispose();
         _table.Dispose();
-        _plot.Dispose();
         _image.Dispose();
     }
 }

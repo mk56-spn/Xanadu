@@ -67,6 +67,13 @@ public interface ISpineWorld : IDisposable
     /// <summary>Whether <paramref name="kind"/> is a tag of the loaded plan (it holds no value).</summary>
     bool IsTag(string kind);
 
+    /// <summary>
+    /// Sends <paramref name="rows"/> as this frame's rows of the loaded plan's inbox <paramref name="inbox"/>, cut at its
+    /// row size; nothing when the plan has no such inbox. For bytes already laid out as the plan reads them that the CPU
+    /// holds no type for: a material's lists, sent to its look's inboxes of the same names.
+    /// </summary>
+    void SendRows(string inbox, ReadOnlySpan<byte> rows);
+
     /// <summary>Adds a <see cref="Value"/>'s component, or sets the fields it set when the entity has it.</summary>
     void Add(int entity, SpineValue value);
 

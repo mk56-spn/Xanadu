@@ -109,7 +109,7 @@ internal sealed class EffectPreview : IEditorPreview
     public CanvasMaterial? Material => _material;
     public void UseWatches(string[] buffers, string? image) => (_watchBuffers, _watchImage) = (buffers, image);
     public void UseFixture(string? name) => _fixture = name;
-    public void UseClock(float seconds, float beats) => _spine.UseClock(seconds, 1f / 60f);
+    public void UseClock(float seconds, float beats) => _spine.UseClock(seconds);
 
     public SpinePreview Spine => _spine;
     public Xanadu.Slang.Spine.SpineInstrumentation? SpineInstrumentation { get; set; }
@@ -331,6 +331,12 @@ internal sealed class EffectPreview : IEditorPreview
     private Vector4 DrawnCamera => _sized.Active ? PreviewSizedTarget.Identity : _camera;
 
     public void Update(Vector2 pointer, EditorTuning tuning) => Update(pointer, tuning, movedOnly: false);
+
+    public void Play(MoonWorks.Input.Inputs inputs, bool keys, bool buttons)
+    {
+        if (_spine.Active)
+            _spine.Play(inputs, keys, buttons);
+    }
 
     /// <param name="movedOnly">Only the values moved off their defaults (<see cref="EditorTuning.ApplyMoved"/>): another build of the stack keeps its own defaults.</param>
     public void Update(Vector2 pointer, EditorTuning tuning, bool movedOnly)

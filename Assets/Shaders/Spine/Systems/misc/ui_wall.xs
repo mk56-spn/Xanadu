@@ -1,5 +1,6 @@
 module misc.ui_wall;
 use ui2d;
+use engine.input;
 
 // UI WALL: a stress test of the Spine's world and ui2d's layout. Up to a million ui2d nodes in one tree: towers of
 // rows, columns and grids nested every which way, some deep and thin (up to 488 levels), some wide and bushy, each
@@ -10,7 +11,7 @@ use ui2d;
 // quad standing `rise` a level out of its tower, drawn with depth into a Surface entity shown on the stage (wall3d
 // below; its look is Fragments/misc/ui_wall.frag.xs). The eye stands in the middle and turns. Captions show as bars.
 //
-// Open it with ./run.sh shaders --open=Spine/Systems/misc/ui_wall; bench it with Tools/Bench/Spine/ui_wall.json.
+// Open it with ./run.sh shaders --open=Spine/Fragments/misc/ui_wall.frag; bench it with Tools/Bench/Spine/ui_wall.json.
 
 world { pool: 1610612736 }
 
@@ -41,9 +42,6 @@ public const uint WallMostQuads = 150000u;   // quads in view a frame, the floor
 [Default(700)] uniform float pace;
 [Default(-0.1)] uniform float pitch;
 [Default(1.1)] uniform float fov;
-/// Temporary, until Spine plans read input: the bench writes WASD and the arrows here (x strafe, y forward, z turn,
-/// w look; Shift runs).
-[Default(0, 0, 0, 0)] uniform float4 walkKeys;
 /// How far each level stands out of its tower, pixels.
 [Default(8)] uniform float rise;
 
@@ -388,17 +386,25 @@ float4 wallRect(UiLaid l, UiLaidWorld lw)
 
 /// The eye starts in the middle of the plaza; WASD walk (Shift runs), the arrows turn and look.
 system wall_walk
-    after wall_view
+    after wall_view, input_ingest
     once
 {
     uint scene = wall_plant.state[7];
     if (scene == 0u) return;
+    float4 walk = float4(0.0, 0.0, 0.0, 0.0);   // strafe, forward, turn, look
+    uint input = input_ingest.state[0];
+    if (input != 0u && has<KeyBits>(input - 1u)) {
+        KeyBits k = get<KeyBits>(input - 1u);
+        float run = keyHeld(k, KeyLeftShift) || keyHeld(k, KeyRightShift) ? 3.0 : 1.0;
+        walk = float4(keyAxis(k, KeyA, KeyD) * run, keyAxis(k, KeyS, KeyW) * run, keyAxis(k, KeyLeft, KeyRight),
+            keyAxis(k, KeyUp, KeyDown));
+    }
     WallScene* s = at<WallScene>(scene - 1u);
-    float yaw = s->eye.w + walkKeys.z * 1.6 * dt;
-    float tip = clamp(s->lens.x + walkKeys.w * 1.2 * dt, -1.45, 1.45);
+    float yaw = s->eye.w + walk.z * 1.6 * dt;
+    float tip = clamp(s->lens.x + walk.w * 1.2 * dt, -1.45, 1.45);
     float3 ahead = float3(sin(yaw), 0.0, cos(yaw));
     float3 right = float3(cos(yaw), 0.0, -sin(yaw));
-    float3 at = s->eye.xyz + (right * walkKeys.x + ahead * walkKeys.y) * pace * dt;
+    float3 at = s->eye.xyz + (right * walk.x + ahead * walk.y) * pace * dt;
     s->eye = float4(at.x, -eyeHeight, at.z, yaw);
     s->lens = float4(tip, 1.0 / tan(fov * 0.5), 1920.0 / 1080.0, 0.0);
 }

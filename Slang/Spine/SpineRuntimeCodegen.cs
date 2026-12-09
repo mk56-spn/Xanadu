@@ -38,7 +38,7 @@ internal static class SpineRuntimeCodegen
                 _spineWorld()->poolCursor = SPINE_VOID_BYTES;
             """);
         foreach (SpineUniform u in ir.Uniforms)
-            if (DefaultOf(u.Attributes) is { } value)
+            if (SpineDefaults.Text(u.Attributes) is { } value)
                 sb.AppendLine($"    _spineScalars()->{u.Name} = {u.Type}({value});");
         sb.AppendLine("}");
         return sb.ToString();
@@ -137,22 +137,31 @@ internal static class SpineRuntimeCodegen
     /// prep finds that reader's DrawOrder, and the sort cuts the ordered stream there), epoch 1 the readers and every
     /// ordered draw from that order on. Opaque draws all go in epoch 0.
     /// </summary>
-    /// <summary>Columns past the first a look's draw checks the entity wears.</summary>
-    private const int PrepAlso = 3;
-
     public static string Prep(SpineIr ir, SpineSlots slots, SpineQuery query)
     {
         int count = ir.FragmentSystems.Count;
         var kinds = new List<string>();
-        var also = new List<string>();
         var flags = new List<string>();
+        // Beside the kind a look is keyed by, every other kind it reads or names `with` (the entity must wear them all)
+        // and every kind it names `without` (the entity must wear none), as wide as the widest look asks.
+        List<int>[] needs = new List<int>[count], bans = new List<int>[count];
+        for (int i = 0; i < count; i++)
+        {
+            FragmentDomain d = ir.FragmentSystems[i].Domain;
+            needs[i] = [.. d.Columns.Skip(1).Select(c => IndexOf(slots, c.Type)).Concat(d.With.Select(t => KindOf(slots, t))).Where(k => k >= 0)];
+            bans[i] = [.. d.Without.Select(t => KindOf(slots, t)).Where(k => k >= 0)];
+        }
+        int needWidth = Math.Max(1, needs.Select(n => n.Count).DefaultIfEmpty(0).Max());
+        int banWidth = Math.Max(1, bans.Select(n => n.Count).DefaultIfEmpty(0).Max());
+        var also = new List<string>();
+        var not = new List<string>();
         for (int i = 0; i < count; i++)
         {
             SpineFragmentSystem f = ir.FragmentSystems[i];
             string? component = f.Domain.Columns.Count > 0 ? f.Domain.Columns[0].Type : null;
             // Keyed by its first component, or by its first tag when it reads none (`each fragment px of entity e with T`).
             int kind = component is not null ? IndexOf(slots, component)
-                : f.Domain.With.Count > 0 && slots.Tags.FirstOrDefault(t => t.Name == f.Domain.With[0]) is { } tag ? tag.Kind
+                : f.Domain.With.Count > 0 ? KindOf(slots, f.Domain.With[0])
                 : -1;
             int meshIdx = -1;
             for (int g = 0; g < ir.GeometrySystems.Count; g++)
@@ -161,17 +170,19 @@ internal static class SpineRuntimeCodegen
             uint flag = (f.Opaque ? 1u : 0u) | (f.ReadsBackdrop ? 2u : 0u) | (meshIdx >= 0 ? 4u | ((uint)meshIdx << 8) : 0u);
             kinds.Add(kind < 0 ? "0xFFFFFFFFu" : $"{kind}u");
             flags.Add($"{flag}u");
-            // The rest of what it reads: an entity missing any of them (a DynamicMesh not made yet) is not drawn by it.
-            for (int c = 1; c <= PrepAlso; c++)
-                also.Add(c < f.Domain.Columns.Count && IndexOf(slots, f.Domain.Columns[c].Type) is var k and >= 0 ? $"{k}u" : "0xFFFFFFFFu");
+            // An entity missing any of the rest (a DynamicMesh not made yet, the kind's tag) is not drawn by it.
+            for (int c = 0; c < needWidth; c++)
+                also.Add(c < needs[i].Count && needs[i][c] != kind ? $"{needs[i][c]}u" : "0xFFFFFFFFu");
+            for (int c = 0; c < banWidth; c++)
+                not.Add(c < bans[i].Count ? $"{bans[i][c]}u" : "0xFFFFFFFFu");
         }
 
         if (count == 0)
         {
             kinds.Add("0xFFFFFFFFu");
             flags.Add("0u");
-            for (int c = 0; c < PrepAlso; c++)
-                also.Add("0xFFFFFFFFu");
+            also.Add("0xFFFFFFFFu");
+            not.Add("0xFFFFFFFFu");
         }
 
         // Each source's pipeline with each look, or none where they make no pair.
@@ -186,6 +197,7 @@ internal static class SpineRuntimeCodegen
             static const uint _spinePrepKinds[{{kinds.Count}}] = { {{string.Join(", ", kinds)}} };
             static const uint _spinePrepFlags[{{flags.Count}}] = { {{string.Join(", ", flags)}} };
             static const uint _spinePrepAlso[{{also.Count}}] = { {{string.Join(", ", also)}} };
+            static const uint _spinePrepNot[{{not.Count}}] = { {{string.Join(", ", not)}} };
             static const uint _spinePrepPipes[{{pipes.Length}}] = { {{string.Join(", ", pipes)}} };
 
             [shader("compute")] [numthreads(64, 1, 1)]
@@ -204,10 +216,15 @@ internal static class SpineRuntimeCodegen
                     uint kind = _spinePrepKinds[s];
                     if (kind == 0xFFFFFFFFu || !_spineWears(e, kind)) continue;
                     bool wearsAll = true;
-                    for (uint c = 0u; c < {{PrepAlso}}u; c++)
+                    for (uint c = 0u; c < {{needWidth}}u; c++)
                     {
-                        uint more = _spinePrepAlso[s * {{PrepAlso}}u + c];
+                        uint more = _spinePrepAlso[s * {{needWidth}}u + c];
                         if (more != 0xFFFFFFFFu && !_spineWears(e, more)) wearsAll = false;
+                    }
+                    for (uint c = 0u; c < {{banWidth}}u; c++)
+                    {
+                        uint banned = _spinePrepNot[s * {{banWidth}}u + c];
+                        if (banned != 0xFFFFFFFFu && _spineWears(e, banned)) wearsAll = false;
                     }
                     if (!wearsAll) continue;
                     uint flags = _spinePrepFlags[s];
@@ -353,20 +370,5 @@ internal static class SpineRuntimeCodegen
         return -1;
     }
 
-    /// <summary>What <c>[Default(v)]</c> in a uniform's attributes says; null without one.</summary>
-    private static string? DefaultOf(string attributes)
-    {
-        int at = attributes.IndexOf("Default(", StringComparison.Ordinal);
-        if (at < 0)
-            return null;
-        int start = at + 8, depth = 1;
-        for (int i = start; i < attributes.Length; i++)
-        {
-            if (attributes[i] == '(') depth++;
-            else if (attributes[i] == ')' && --depth == 0)
-                return attributes[start..i];
-        }
-
-        return null;
-    }
+    private static int KindOf(SpineSlots slots, string tag) => slots.Tags.FirstOrDefault(t => t.Name == tag) is { } found ? found.Kind : -1;
 }

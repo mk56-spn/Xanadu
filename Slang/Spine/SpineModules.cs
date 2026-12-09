@@ -32,7 +32,10 @@ public static class SpineModules
         params string[] searchDirectories)
     {
         var entries = entryFiles.ToList();
-        var loadedModules = new HashSet<string>(StringComparer.Ordinal);
+        // The entries' own modules count as loaded: one an entry uses is the entry's text (an edit), not the disk's.
+        var loadedModules = new HashSet<string>(
+            entries.SelectMany(entry => Parser.ParseFile(entry.Label, entry.Text).Items.OfType<ModuleItem>()).Select(m => m.Name),
+            StringComparer.Ordinal);
         var orderedImports = new List<(string Label, string Text)>();
         var queue = new Queue<(string Label, string Text)>(entries);
 
@@ -57,6 +60,30 @@ public static class SpineModules
         // Imported modules come first so their components/helpers are visible to consumers.
         orderedImports.AddRange(entries);
         return orderedImports;
+    }
+
+    /// <summary>
+    /// The files module file <paramref name="entryPath"/> is made of: itself, then every module it <c>use</c>s, theirs
+    /// too, each once, as found in <paramref name="searchDirectories"/>. A use not found is left out (the compile says so).
+    /// </summary>
+    public static List<string> Closure(string entryPath, params string[] searchDirectories)
+    {
+        var files = new List<string> { Path.GetFullPath(entryPath) };
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        for (int i = 0; i < files.Count; i++)
+        {
+            XsFile parsed = Parser.ParseFile(Path.GetFileName(files[i]), File.ReadAllText(files[i]));
+            foreach (ImportItem imp in parsed.Items.OfType<ImportItem>())
+            {
+                if (!seen.Add(imp.Module) || FindModuleFile(imp.Module, searchDirectories) is not { } path)
+                    continue;
+                string full = Path.GetFullPath(path);
+                if (!files.Contains(full))
+                    files.Add(full);
+            }
+        }
+
+        return files;
     }
 
     private static string? FindModuleFile(string moduleName, string[] searchDirectories)

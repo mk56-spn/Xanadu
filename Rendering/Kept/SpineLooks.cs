@@ -9,8 +9,9 @@ namespace Xanadu.Rendering.Kept;
 /// port draws with the port's look in place of its recording. The old stack <c>Assets/Shaders/&lt;Group&gt;/&lt;name&gt;</c>
 /// is the Spine module <c>&lt;group&gt;.&lt;name&gt;</c>, and its look reads that module's component: the row's entity gets
 /// it, each material value going to the field of the same name (or, for a look keyed by a tag, the tag), and the
-/// <c>ItemLook</c> tag, which
-/// <c>canvas_look_rects</c> places it by. A row that stops being one loses them again.
+/// <c>ItemLook</c> tag, which <c>canvas_look_rects</c> places it by. A material's lists go, every frame it draws, to
+/// the plan's inboxes of the same names (an inbox is the world's, so two rows sending one list send the later's).
+/// A row that stops being one loses them again.
 /// </summary>
 /// <param name="sampled">A canvas texture's bindless index, 0 when it has none: what a material texture becomes in the
 /// look's field of the same name.</param>
@@ -60,6 +61,10 @@ internal sealed class SpineLooks(ISpineWorld world, Func<ulong, uint> sampled)
         // A texture is readied for sampling only for frames that ask for it, so every frame asks again.
         foreach ((_, Handle texture) in material.Textures)
             sampled(texture.Id);
+        // An inbox holds one frame's rows, so its lists go up every frame too.
+        foreach (string list in material.Lists.WholeNames)
+            if (material.Lists.TryGetWhole(list, out ReadOnlySpan<byte> rows, out _))
+                world.SendRows(list, rows);
         if (_sent.TryGetValue(entity, out Sent was) && ReferenceEquals(was.Material, material) && was.Version == material.Version)
             return;
         string component = world.LookOf(Module(material.Shader))!;

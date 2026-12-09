@@ -7,7 +7,7 @@ system wire each n < wireCount
     ItemVertex corner(uint k)
     {
         ItemVertex v = item.corner(k);
-        Wire w = wires[n];
+        Wire w = boardWires[n];
         float run = distance(w.a, w.b);
         float2 along = run > 0 ? (w.b - w.a) / run : float2(1, 0);
         float reach = WIRE_REACH * zoom;
@@ -20,7 +20,7 @@ system wire each n < wireCount
 
     each fragment i
     {
-        Wire w = wires[n];
+        Wire w = boardWires[n];
         float run = distance(w.a, w.b);
         float x = i.local.x;
         // Round at both ends, so the pieces of a bent wire join.

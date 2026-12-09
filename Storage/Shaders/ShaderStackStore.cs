@@ -6,12 +6,25 @@ using Xanadu.Slang;
 
 namespace Xanadu.Storage.Shaders;
 
-/// <summary>The shader folders under <c>Assets/Shaders</c> in the game folder, for the IDE (<see cref="IShaderStackStore"/>).</summary>
+/// <summary>
+/// The shader folders under <c>Assets/Shaders</c> in the game folder, for the IDE (<see cref="IShaderStackStore"/>).
+/// Under <c>Spine</c> a stack is a module, not a folder: each <c>.xs</c> file, named by its path without the extension
+/// (<c>Spine/Fragments/game/swarm.frag</c>), read as itself and every module it <c>use</c>s (Docs/xslang/spine.md §9.3).
+/// </summary>
 public sealed class ShaderStackStore : IShaderStackStore
 {
     public string Root => "Assets/Shaders";
 
     private const string Library = "Library";
+    private const string Module = ".xs";
+
+    private string SpineRoot => $"{Root}/Spine";
+
+    /// <summary>Whether <paramref name="path"/> is the Spine's folder or under it.</summary>
+    private bool InSpine(string path) => path == SpineRoot || path.StartsWith(SpineRoot + "/", StringComparison.Ordinal);
+
+    /// <summary>Whether <paramref name="path"/> names a Spine module: a <c>.xs</c> file there, the extension left off.</summary>
+    private bool IsModule(string path) => InSpine(path) && File.Exists(GamePaths.Full(path + Module));
 
     public IReadOnlyList<ShaderPlace> Places()
     {
@@ -31,6 +44,15 @@ public sealed class ShaderStackStore : IShaderStackStore
             string path = Game(inner);
             if (path == $"{Root}/{Library}")
                 continue;
+            if (InSpine(path))
+            {
+                places.Add(new ShaderPlace(path, false));
+                foreach (string file in Directory.EnumerateFiles(inner, "*" + Module).Order(StringComparer.Ordinal))
+                    places.Add(new ShaderPlace(Game(file)[..^Module.Length], true));
+                Walk(inner, places);
+                continue;
+            }
+
             bool stack = ShaderStack.IsStack(inner);
             places.Add(new ShaderPlace(path, stack));
             if (!stack)
@@ -40,13 +62,34 @@ public sealed class ShaderStackStore : IShaderStackStore
 
     private string Game(string full) => Root + "/" + Path.GetRelativePath(GamePaths.Full(Root), full).Replace('\\', '/');
 
-    public bool IsStack(string path) => ShaderStack.IsStack(GamePaths.Full(path));
+    public bool IsStack(string path) => IsModule(path) || (!InSpine(path) && ShaderStack.IsStack(GamePaths.Full(path)));
 
-    public List<StackFile> Read(string stack) => ShaderStack.Read(GamePaths.Full(stack));
+    public List<StackFile> Read(string stack)
+    {
+        if (!IsModule(stack))
+            return ShaderStack.Read(GamePaths.Full(stack));
+        string spine = GamePaths.Full(SpineRoot);
+        return
+        [
+            .. Xanadu.Slang.Spine.SpineModules.Closure(GamePaths.Full(stack + Module), spine)
+                .Select(file => new StackFile(Path.GetRelativePath(spine, file).Replace('\\', '/'), File.ReadAllText(file))),
+        ];
+    }
 
+    /// <summary>A module's files go back where each came from, none deleted: the others in the Spine aren't its own.</summary>
     public string? Write(string stack, IReadOnlyList<StackFile> files) => Try(() =>
     {
-        ShaderStack.Write(GamePaths.Full(stack), files);
+        if (IsModule(stack))
+        {
+            foreach (StackFile file in files)
+            {
+                string path = Path.Combine(GamePaths.Full(SpineRoot), file.Name);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, file.Text);
+            }
+        }
+        else
+            ShaderStack.Write(GamePaths.Full(stack), files);
         _history.Keep(stack, files);
     });
 
@@ -75,6 +118,8 @@ public sealed class ShaderStackStore : IShaderStackStore
 
     public string? Move(string from, string to)
     {
+        if (IsModule(from))
+            return MoveModule(from, to);
         if (!ShaderStacks.IsPlainName(ShaderStacks.NameOf(to)))
             return $"\"{ShaderStacks.NameOf(to)}\" isn't a plain name (letters, digits, _ and -)";
         if (!to.StartsWith(Root + "/", StringComparison.Ordinal) || to.StartsWith(from + "/", StringComparison.Ordinal))
@@ -89,7 +134,31 @@ public sealed class ShaderStackStore : IShaderStackStore
         });
     }
 
-    public string? Delete(string path) => Try(() => Directory.Delete(GamePaths.Full(path), recursive: true));
+    /// <summary>A module's file moved inside the Spine; its name may be dotted (<c>swarm.frag</c>), each part plain.</summary>
+    private string? MoveModule(string from, string to)
+    {
+        string name = ShaderStacks.NameOf(to);
+        if (!name.Split('.').All(ShaderStacks.IsPlainName))
+            return $"\"{name}\" isn't a module name (plain parts joined by dots)";
+        if (!InSpine(to) || to == SpineRoot)
+            return $"{to} can't hold {ShaderStacks.NameOf(from)}";
+        string target = GamePaths.Full(to + Module);
+        if (File.Exists(target))
+            return $"{to[(Root.Length + 1)..]} already exists";
+        return Try(() =>
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Move(GamePaths.Full(from + Module), target);
+        });
+    }
+
+    public string? Delete(string path) => Try(() =>
+    {
+        if (IsModule(path))
+            File.Delete(GamePaths.Full(path + Module));
+        else
+            Directory.Delete(GamePaths.Full(path), recursive: true);
+    });
 
     private static string? Try(Action change)
     {
