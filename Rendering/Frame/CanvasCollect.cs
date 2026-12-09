@@ -183,7 +183,7 @@ internal sealed class CanvasCollect(CanvasTree tree, ResidentTrees residents, Re
         if (tree.PlanDirty)
             tree.Plan();
 
-        _residents.Drawn(tree, transform, modulate, clip);
+        _residents.Drawn(tree, transform, modulate, clip, z, _sequence);
         foreach (ResidentPiece piece in tree.Pieces)
         {
             int pz = Math.Clamp(z + piece.Z, -4096, 4096);

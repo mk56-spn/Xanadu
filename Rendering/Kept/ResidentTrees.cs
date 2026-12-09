@@ -38,6 +38,9 @@ internal struct ResidentGpu(HostResidentTree tree, IResidentTree face) : ICompon
     public Rect Clip;
     public uint InstanceBase, PieceBase;
 
+    /// <summary>Its mount's z, and when the walk reached it: the order trees paint in where their z ties.</summary>
+    public int Z, Sequence;
+
     /// <summary>The frame it was last drawn; only trees drawn this frame are sent and resolved.</summary>
     public long DrawnFrame = -1;
 }
@@ -119,8 +122,9 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
             return entity.GetComponent<ResidentGpu>().Face;
 
         var tree = new HostResidentTree(canvas) { Index = _freeIndices.Count > 0 ? _freeIndices.Pop() : _nextIndex++ };
+        tree.Gpu = store.CreateEntity(new ResidentOf(owner), new ResidentGpu(tree, tree));
         IResidentTree face = Face?.Invoke(tree) ?? tree;
-        tree.Gpu = store.CreateEntity(new ResidentOf(owner), new ResidentGpu(tree, face));
+        tree.Gpu.GetComponent<ResidentGpu>().Face = face;
         return face;
     }
 
@@ -146,12 +150,14 @@ internal sealed class ResidentTrees(CanvasTree canvas, EntityStore store)
     }
 
     /// <summary>The tree is drawn this frame, under this place, tint and clip.</summary>
-    public void Drawn(HostResidentTree tree, Transform2D transform, Color modulate, Rect clip)
+    public void Drawn(HostResidentTree tree, Transform2D transform, Color modulate, Rect clip, int z, int sequence)
     {
         ref ResidentGpu gpu = ref tree.Gpu.GetComponent<ResidentGpu>();
         gpu.Transform = transform;
         gpu.Modulate = modulate;
         gpu.Clip = clip;
+        gpu.Z = z;
+        gpu.Sequence = sequence;
         gpu.DrawnFrame = _frame;
     }
 

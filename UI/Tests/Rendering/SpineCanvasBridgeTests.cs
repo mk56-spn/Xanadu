@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using NUnit.Framework;
@@ -14,7 +16,8 @@ public sealed class SpineCanvasBridgeTests
     public void SpineResidentTreeFlushesOnlyDirtyRowsAndReadsOutboxes()
     {
         var bridge = new GpuBridgeChannel();
-        var tree = new SpineResidentTree(bridge, treeIndex: 0u, firstEntityId: 0u);
+        var trees = new SpineResidentTrees(bridge);
+        SpineResidentTree tree = trees.Take();
 
         int a = tree.Add(new Handle(1));
         int b = tree.Add(new Handle(2));
@@ -22,14 +25,14 @@ public sealed class SpineCanvasBridgeTests
         tree.Column("boxes", Vector4.Zero).Set(a, new Vector4(-100, -50, 100, 50));
         tree.Column("takesInput", 0u).Set(b, 1u);
         tree.Pointer = new Vector2(12, 24);
-        tree.FlushToBridge(frameIndex: 1);
+        trees.Flush(frame: 1);
 
         Assert.That(bridge.CpuEntities, Is.EqualTo(2));
         IReadOnlyList<StagedInbox> staged = bridge.TakeStagedInboxes();
         Assert.That(staged, Has.Count.GreaterThanOrEqualTo(2));
 
         // Second flush with no changes sends no uiRows delta
-        tree.FlushToBridge(frameIndex: 2);
+        trees.Flush(frame: 2);
         Assert.That(bridge.TakeStagedInboxes(), Has.All.Matches<StagedInbox>(i => i.Name != "uiRows"));
 
         // Publish hit & laid box back from GPU outbox
@@ -42,6 +45,30 @@ public sealed class SpineCanvasBridgeTests
         Assert.That(tree.Hit.Slot, Is.EqualTo(b));
         Assert.That(tree.TryLaid(b, out Vector4 laid, out _), Is.True);
         Assert.That(laid, Is.EqualTo(new Vector4(-20, -10, 20, 10)));
+    }
+
+    [Test]
+    public void TreesFlushTogetherEachInItsOwnIds()
+    {
+        var bridge = new GpuBridgeChannel();
+        var trees = new SpineResidentTrees(bridge);
+        SpineResidentTree first = trees.Take(), second = trees.Take();
+        first.Add(new Handle(1));
+        second.Add(new Handle(2));
+        trees.Flush(frame: 1);
+
+        IReadOnlyList<StagedInbox> staged = bridge.TakeStagedInboxes();
+        ReadOnlySpan<SpineUiRowUpdate> rows = MemoryMarshal.Cast<byte, SpineUiRowUpdate>(staged.Single(i => i.Name == "uiRows").Bytes.Span);
+        ReadOnlySpan<SpineUiTreeMount> mounts = MemoryMarshal.Cast<byte, SpineUiTreeMount>(staged.Single(i => i.Name == "uiTrees").Bytes.Span);
+        Assert.That(rows.Length, Is.EqualTo(2));
+        Assert.That(rows[1].EntityId, Is.EqualTo((uint)SpineResidentTrees.TreeIds));
+        Assert.That(mounts.Length, Is.EqualTo(2));
+        Assert.That(mounts[1].FirstRow, Is.EqualTo((uint)SpineResidentTrees.TreeIds));
+        Assert.That(bridge.CpuEntities, Is.EqualTo(SpineResidentTrees.TreeIds + 1));
+
+        trees.Release(first);
+        Assert.That(trees.Take(), Is.SameAs(first));
+        Assert.Throws<InvalidOperationException>(() => first.AddAt(SpineResidentTrees.TreeIds, new Handle(3)));
     }
 
     [Test]

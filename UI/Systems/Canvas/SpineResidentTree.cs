@@ -9,9 +9,10 @@ namespace Xanadu.Ui.Systems.Canvas;
 /// <see cref="IResidentTree"/> on the host's GPU world (Docs/xslang/spine.md §8.6): a row is a CPU-mirrored entity
 /// <c>firstEntityId + slot</c>, sent through <see cref="SpineCanvasBridge.UiRows"/> whole whenever any of its columns
 /// moved, and <c>ui2d</c> lays it out, orders it and tests the pointer against it. Its columns are its own, or another
-/// tree's watched (<see cref="Watch"/>) when it is kept beside that tree (<see cref="ResidentTee"/>).
+/// tree's watched (<see cref="Watch"/>) when it is kept beside that tree (<see cref="ResidentTee"/>). Its rows are a
+/// block of <paramref name="mostRows"/> ids, which <see cref="SpineResidentTrees"/> hands out and flushes with the others.
 /// </summary>
-public sealed class SpineResidentTree(IGpuBridge bridge, uint treeIndex = 0u, uint firstEntityId = 0u) : IResidentTree, IResidentRowWatch
+public sealed class SpineResidentTree(IGpuBridge bridge, uint treeIndex, uint firstEntityId, int mostRows) : IResidentTree, IResidentRowWatch
 {
     private readonly Dictionary<string, IResidentColumn> _columns = new(StringComparer.Ordinal);
     private readonly Stack<int> _free = [];
@@ -62,6 +63,9 @@ public sealed class SpineResidentTree(IGpuBridge bridge, uint treeIndex = 0u, ui
     /// <summary>A new row at <paramref name="slot"/>, the one the tree it is kept beside gave out.</summary>
     public void AddAt(int slot, Handle item)
     {
+        if (slot >= mostRows)
+            throw new InvalidOperationException(
+                $"UI tree {treeIndex} needs row {slot}, past its {mostRows} ids in the GPU world (SpineResidentTrees.TreeIds).");
         Grow(slot + 1);
         _count = Math.Max(_count, slot + 1);
         _despawns.Remove(EntityOf(slot));
@@ -229,16 +233,18 @@ public sealed class SpineResidentTree(IGpuBridge bridge, uint treeIndex = 0u, ui
         return true;
     }
 
-    /// <summary>Stages the rows that moved (whole), the rows given back, and the tree's mount.</summary>
-    public void FlushToBridge(long frameIndex)
+    /// <summary>
+    /// Adds the rows that moved (whole) and the rows given back to <paramref name="rows"/>, and gives its mount;
+    /// <paramref name="live"/> is false for a tree no mount holds, whose rows only leave.
+    /// </summary>
+    internal SpineUiTreeMount Flush(long frameIndex, List<SpineUiRowUpdate> rows, bool live)
     {
         _frame = frameIndex;
         if (bridge.OutboxFrame >= 0)
             _laidFrame = Math.Max(_laidFrame, bridge.OutboxFrame);
 
-        _rows.Clear();
         foreach (uint id in _despawns)
-            _rows.Add(new SpineUiRowUpdate { EntityId = id, Flags = SpineCanvasBridge.UiFlagDespawn });
+            rows.Add(new SpineUiRowUpdate { EntityId = id, Flags = SpineCanvasBridge.UiFlagDespawn });
         _despawns.Clear();
 
         var columns = new SpineRowColumns(_columns);
@@ -246,30 +252,18 @@ public sealed class SpineResidentTree(IGpuBridge bridge, uint treeIndex = 0u, ui
         {
             _dirty[slot] = false;
             if (_alive[slot])
-                _rows.Add(columns.Row(slot, EntityOf(slot), _parent[slot] < 0 ? 0xFFFFFFFFu : EntityOf(_parent[slot]), treeIndex, _walk[slot], _rank[slot]));
+                rows.Add(columns.Row(slot, EntityOf(slot), _parent[slot] < 0 ? 0xFFFFFFFFu : EntityOf(_parent[slot]), treeIndex, _walk[slot], _rank[slot]));
         }
 
         _dirtyRows.Clear();
-        if (_rows.Count > 0)
-        {
-            Span<SpineUiRowUpdate> rows = bridge.WriteInbox(SpineCanvasBridge.UiRows, _rows.Count);
-            for (int i = 0; i < _rows.Count; i++)
-                rows[i] = _rows[i];
-        }
-
-        if (bridge.CpuEntities < (int)EntityOf(_count))
-            bridge.CpuEntities = (int)EntityOf(_count);
-
-        Span<SpineUiTreeMount> mounts = bridge.WriteInbox(SpineCanvasBridge.UiTrees, (int)treeIndex + 1);
         SpineUiTreeMount mount = _mount;
         mount.Origin.Z = _pointer.X;
         mount.Origin.W = _pointer.Y;
         mount.FirstRow = firstEntityId;
-        mount.DrawnThisFrame = 1u;
+        mount.DrawnThisFrame = live ? 1u : 0u;
         mount.Rows = (uint)_count;
         mount.Presses = _presses;
-        mounts[(int)treeIndex] = mount;
-        bridge.SetScalar("uiHitFrame", (uint)frameIndex);
+        return mount;
     }
 
     private void MarkDirty(int slot)

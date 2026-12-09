@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using Friflo.Engine.ECS;
 using MoonWorks.Graphics;
 using Xanadu.GpuBridge;
 using Xanadu.Rendering.Text;
@@ -10,41 +11,56 @@ using Color = Xanadu.Core.Maths.Color;
 
 namespace Xanadu.Rendering.Kept;
 
+/// <summary>A resident tree's rows kept in the host's GPU world too: its tree there, and what was last sent of it.</summary>
+internal struct SpineRows(SpineResidentTree tree) : IComponent
+{
+    public SpineResidentTree Tree = tree;
+
+    /// <summary>The frame the mount was last drawn, as last seen.</summary>
+    public long SeenFrame = -1;
+
+    /// <summary>Slots whose row carried a <c>CanvasItem</c> after the last frame.</summary>
+    public bool[] Had = [];
+}
+
 /// <summary>
-/// Stage 1 of the switch (Docs/xslang/spine.md §8.6): the first UI mount's tree is kept twice, as the host's and as
-/// rows in the host's GPU world (<see cref="ResidentTee"/>), and the layers at <see cref="UiLayers.OnSpine"/> and
-/// above draw there. Each frame it sends those rows' recordings into <c>canvasPoolIn</c> and their <c>CanvasItem</c>s,
-/// all of them to begin with, with where each lands in the frame's lists.
+/// Stage 1 of the switch (Docs/xslang/spine.md §8.6): every UI mount's tree is kept twice, as the host's and as rows
+/// in the host's GPU world (<see cref="ResidentTee"/>), and the layers at <see cref="UiLayers.OnSpine"/> and above draw
+/// there. Each frame it sends those rows' recordings into <c>canvasPoolIn</c> and their <c>CanvasItem</c>s, all of them
+/// to begin with, in one paint order across the mounts, with where each lands in the frame's lists.
 /// </summary>
-internal sealed class SpineUi(ISpineWorld world, Dictionary<ulong, Texture> textures, Func<TextAtlas?> glyphs)
+internal sealed class SpineUi(ISpineWorld world, EntityStore store, Dictionary<ulong, Texture> textures, Func<TextAtlas?> glyphs)
 {
     private const uint NoTexture = 0xFFFF, GlyphLayer = 0x8000;
 
     /// <summary>engine.canvas's <c>MaxCanvasPrims</c>: the most primitives its lists hold.</summary>
     private const int MostPrimitives = 65536;
 
-    private HostResidentTree? _host;
+    /// <summary>One mount this frame: its trees, and where it paints among the others.</summary>
+    private readonly record struct Mount(HostResidentTree Host, SpineResidentTree Spine, bool[] Had, int Z, int Sequence, bool Shown);
 
-    /// <summary>The rows in the world, one tree for the world's life: a mount that comes after one went takes up its rows.</summary>
-    private SpineResidentTree? _spine;
-    private long _drawnFrame = -1;
-    private readonly List<(int Slot, CanvasItem Item)> _drawn = [];
+    /// <summary>One row drawn this frame: its mount, slot and item, and its paint order key (z, mount, rank).</summary>
+    private readonly record struct Drawn(int Z, int Mount, int Rank, int Slot, CanvasItem Item);
 
-    /// <summary>Slots whose row carries a <c>CanvasItem</c> now, and did after the last frame.</summary>
-    private bool[] _has = [], _had = [];
-    private readonly List<int> _gone = [];
+    private SpineResidentTrees? _trees;
+    private readonly ArchetypeQuery<ResidentGpu, SpineRows> _mountQuery = store.Query<ResidentGpu, SpineRows>();
+    private readonly List<Mount> _mounts = [];
+    private readonly List<Drawn> _drawn = [];
+    private readonly List<(int Mount, int Slot)> _gone = [];
+    private bool[] _has = [];
 
-    /// <summary>A new tree's face: a tee onto the GPU world for the first one while the world is up, else the tree itself.</summary>
+    /// <summary>A new tree's face: a tee onto the GPU world while the world is up, else the tree itself.</summary>
     public IResidentTree Face(HostResidentTree tree)
     {
-        if (_host is not null || !world.Active)
+        if (!world.Active)
             return tree;
 
-        _host = tree;
-        _spine ??= new SpineResidentTree(world.Bridge);
-        _spine.Watch(tree.Rows.Hidden);
+        _trees ??= new SpineResidentTrees(world.Bridge);
+        SpineResidentTree spine = _trees.Take();
+        spine.Watch(tree.Rows.Hidden);
         tree.SpineFrom = UiLayers.OnSpine;
-        return new ResidentTee(tree, _spine);
+        tree.Gpu.AddComponent(new SpineRows(spine));
+        return new ResidentTee(tree, spine);
     }
 
     /// <summary>
@@ -53,89 +69,80 @@ internal sealed class SpineUi(ISpineWorld world, Dictionary<ulong, Texture> text
     /// </summary>
     public void Dropped(HostResidentTree tree)
     {
-        if (tree != _host || _spine is null)
-            return;
-
-        for (int slot = 0; slot < _spine.SlotCount; slot++)
-            _spine.Remove(slot);
-        _spine.Unwatch();
-        _host = null;
+        if (_trees is not null && tree.Gpu.TryGetComponent(out SpineRows rows))
+            _trees.Release(rows.Tree);
     }
 
     /// <summary>The frame's rows, recordings, items and theme table, staged for the world's next frame.</summary>
     public void Send(long frame, Vector4[] paints)
     {
-        if (_spine is null)
+        if (_trees is null)
             return;
-        if (_host is null)
-        {
-            _spine.FlushToBridge(frame);
-            return;
-        }
 
-        ref ResidentGpu gpu = ref _host.Gpu.GetComponent<ResidentGpu>();
-        bool shown = gpu.DrawnFrame != _drawnFrame;
-        _drawnFrame = gpu.DrawnFrame;
-        Transform2D t = gpu.Transform;
-        Color m = gpu.Modulate;
-        Rect c = gpu.Clip;
-        _spine.SetMount(new Vector4(t.X.X, t.X.Y, t.Y.X, t.Y.Y), t.Origin, new Vector4(m.R, m.G, m.B, m.A),
-            new Vector4(c.X, c.Y, c.X + c.W, c.Y + c.H));
+        _mounts.Clear();
+        _mountQuery.Each(new GatherMounts(_mounts));
+        _mounts.Sort(static (a, b) => a.Z != b.Z ? a.Z.CompareTo(b.Z) : a.Sequence.CompareTo(b.Sequence));
 
-        int total = Collect(shown);
+        int total = Collect();
         SendItems(total);
-        _spine.FlushToBridge(frame);
+        _trees.Flush(frame);
 
         IGpuBridge bridge = world.Bridge;
         paints.CopyTo(bridge.WriteInbox(SpineCanvasBridge.CanvasPaints, paints.Length));
         bridge.SetScalar("canvasPaintStride", (uint)UiPaint.Stride);
-        bridge.SetScalar("canvasTreeCount", _spine.TreeIndex + 1u);
+        bridge.SetScalar("canvasTreeCount", (uint)_trees.Count);
         bridge.SetScalar("canvasTotalPrims", (uint)total);
         uint glyphPages = glyphs()?.Layers is { } layers ? world.Sampled(layers, layers: true) : 0u;
         bridge.SetScalar("canvasGlyphAtlasIdx", glyphPages);
     }
 
-    /// <summary>The rows the world draws, in paint order, up to its lists' room; how many primitives they hold.</summary>
-    private int Collect(bool shown)
+    /// <summary>The rows the world draws, in paint order across the mounts, up to its lists' room; how many primitives they hold.</summary>
+    private int Collect()
     {
         _drawn.Clear();
-        if (!shown)
-            return 0;
-
-        int total = 0;
-        foreach (int slot in _spine!.Painted())
+        for (int m = 0; m < _mounts.Count; m++)
         {
-            if (!_host!.OnSpine(slot, _spine.ZOf(slot)) || _host.ItemAt(slot) is not { Visible: true } item)
+            Mount mount = _mounts[m];
+            if (!mount.Shown)
                 continue;
-            int count = item.Primitives.Count;
-            if (count == 0 || total + count > MostPrimitives)
+
+            int rank = 0;
+            foreach (int slot in mount.Spine.Painted())
+            {
+                int z = mount.Spine.ZOf(slot);
+                if (mount.Host.OnSpine(slot, z) && mount.Host.ItemAt(slot) is { Visible: true, Primitives.Count: > 0 } item)
+                    _drawn.Add(new Drawn(Math.Clamp(mount.Z + z, -4096, 4096), m, rank, slot, item));
+                rank++;
+            }
+        }
+
+        _drawn.Sort(static (a, b) => a.Z != b.Z ? a.Z.CompareTo(b.Z) : a.Mount != b.Mount ? a.Mount.CompareTo(b.Mount) : a.Rank.CompareTo(b.Rank));
+        int total = 0, kept = 0;
+        for (int i = 0; i < _drawn.Count; i++)
+        {
+            Drawn drawn = _drawn[i];
+            int count = drawn.Item.Primitives.Count;
+            if (total + count > MostPrimitives)
                 continue;
-            _drawn.Add((slot, item));
+            _drawn[kept++] = drawn;
             total += count;
         }
 
+        _drawn.RemoveRange(kept, _drawn.Count - kept);
         return total;
     }
 
     private void SendItems(int total)
     {
+        FindGone();
         IGpuBridge bridge = world.Bridge;
-        Grow(_spine!.SlotCount);
-        _has.AsSpan().Clear();
         Span<GpuPrimitive> pool = MemoryMarshal.Cast<SpineCanvasDrawn, GpuPrimitive>(bridge.WriteInbox(SpineCanvasBridge.CanvasPoolIn, total));
-        foreach ((int slot, _) in _drawn)
-            _has[slot] = true;
-
-        _gone.Clear();
-        for (int slot = 0; slot < _had.Length; slot++)
-            if (_had[slot] && !_has[slot] && _spine.IsAlive(slot))
-                _gone.Add(slot);
-
         Span<SpineCanvasItemRow> rows = bridge.WriteInbox(SpineCanvasBridge.CanvasItems, _drawn.Count + _gone.Count);
         uint at = 0, chunk = 0;
         for (int i = 0; i < _drawn.Count; i++)
         {
-            (int slot, CanvasItem item) = _drawn[i];
+            Drawn drawn = _drawn[i];
+            CanvasItem item = drawn.Item;
             int count = item.Primitives.Count;
             for (int k = 0; k < count; k++)
             {
@@ -143,27 +150,51 @@ internal sealed class SpineUi(ISpineWorld world, Dictionary<ulong, Texture> text
                 p.Write(ref pool[(int)at + k], TextureOf(p.Texture));
             }
 
-            rows[i] = Row(slot, item, at, (uint)total, chunk);
+            rows[i] = Row(_mounts[drawn.Mount], drawn.Slot, item, at, (uint)total, chunk);
             at += (uint)count;
             chunk += ((uint)count + 63u) / 64u;
         }
 
         for (int i = 0; i < _gone.Count; i++)
-            rows[_drawn.Count + i] = new SpineCanvasItemRow { Entity = _spine.EntityOf(_gone[i]), Flags = SpineCanvasItemRow.Gone };
+            rows[_drawn.Count + i] = new SpineCanvasItemRow
+            {
+                Entity = _mounts[_gone[i].Mount].Spine.EntityOf(_gone[i].Slot), Flags = SpineCanvasItemRow.Gone,
+            };
 
         bridge.SetScalar("canvasChunks", chunk);
-        (_had, _has) = (_has, _had);
     }
 
-    private SpineCanvasItemRow Row(int slot, CanvasItem item, uint at, uint total, uint chunk)
+    /// <summary>Each mount's rows that carried a <c>CanvasItem</c> and no longer do; what each carries now becomes what it had.</summary>
+    private void FindGone()
+    {
+        _gone.Clear();
+        for (int m = 0; m < _mounts.Count; m++)
+        {
+            (_, SpineResidentTree spine, bool[] had, _, _, _) = _mounts[m];
+            if (_has.Length < had.Length)
+                _has = new bool[had.Length];
+            Span<bool> has = _has.AsSpan(0, had.Length);
+            has.Clear();
+            foreach (Drawn drawn in _drawn)
+                if (drawn.Mount == m)
+                    has[drawn.Slot] = true;
+
+            for (int slot = 0; slot < had.Length; slot++)
+                if (had[slot] && !has[slot] && spine.IsAlive(slot))
+                    _gone.Add((m, slot));
+            has.CopyTo(had);
+        }
+    }
+
+    private static SpineCanvasItemRow Row(Mount mount, int slot, CanvasItem item, uint at, uint total, uint chunk)
     {
         Transform2D t = item.Transform;
         Color tint = item.Modulate * item.SelfModulate;
-        ResidentPaint paint = _spine!.PaintOf(slot);
+        ResidentPaint paint = mount.Spine.PaintOf(slot);
         Rect2 cut = item.CustomRect;
         return new SpineCanvasItemRow
         {
-            Entity = _spine.EntityOf(slot),
+            Entity = mount.Spine.EntityOf(slot),
             Basis = new Vector4(t.X.X, t.X.Y, t.Y.X, t.Y.Y),
             Origin = new Vector4(t.Origin.X, t.Origin.Y, 0f, 0f),
             Tint = new Vector4(tint.R, tint.G, tint.B, tint.A),
@@ -171,12 +202,12 @@ internal sealed class SpineUi(ISpineWorld world, Dictionary<ulong, Texture> text
             PoolFirst = at,
             PoolCount = (uint)item.Primitives.Count,
             ItemClips = item is { Clip: true, UseCustomRect: true } ? 1u : 0u,
-            TakesInput = _host!.Rows.Get(ResidentColumns.TakesInput, slot, 0u),
+            TakesInput = mount.Host.Rows.Get(ResidentColumns.TakesInput, slot, 0u),
             Theme = paint.Theme,
             State = paint.State,
             HoverAtBits = BitConverter.SingleToUInt32Bits(paint.HoverAt),
             PressAtBits = BitConverter.SingleToUInt32Bits(paint.PressAt),
-            DrawnBox = _host.Rows.Get(ResidentColumns.DrawnBoxes, slot, Vector4.Zero),
+            DrawnBox = mount.Host.Rows.Get(ResidentColumns.DrawnBoxes, slot, Vector4.Zero),
             OutFirst = at,
             DepthBase = at,
             OpaqueFirst = total - 1u - at,
@@ -197,11 +228,25 @@ internal sealed class SpineUi(ISpineWorld world, Dictionary<ulong, Texture> text
         return index == 0u ? NoTexture : index;
     }
 
-    private void Grow(int size)
+    /// <summary>
+    /// Each kept tree's mount: placed, tinted and cut as the walk last drew it, and whether it was drawn since the last
+    /// frame sent (a mount not drawn sends no items, so its rows let go of theirs).
+    /// </summary>
+    private readonly struct GatherMounts(List<Mount> mounts) : IEach<ResidentGpu, SpineRows>
     {
-        if (_has.Length >= size)
-            return;
-        Array.Resize(ref _has, Math.Max(size, _has.Length * 2));
-        Array.Resize(ref _had, _has.Length);
+        public void Execute(ref ResidentGpu gpu, ref SpineRows rows)
+        {
+            bool shown = gpu.DrawnFrame != rows.SeenFrame;
+            rows.SeenFrame = gpu.DrawnFrame;
+            if (rows.Had.Length < rows.Tree.SlotCount)
+                Array.Resize(ref rows.Had, Math.Max(rows.Tree.SlotCount, rows.Had.Length * 2));
+
+            Transform2D t = gpu.Transform;
+            Color m = gpu.Modulate;
+            Rect c = gpu.Clip;
+            rows.Tree.SetMount(new Vector4(t.X.X, t.X.Y, t.Y.X, t.Y.Y), t.Origin, new Vector4(m.R, m.G, m.B, m.A),
+                new Vector4(c.X, c.Y, c.X + c.W, c.Y + c.H));
+            mounts.Add(new Mount(gpu.Tree, rows.Tree, rows.Had, gpu.Z, gpu.Sequence, shown));
+        }
     }
 }

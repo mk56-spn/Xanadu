@@ -107,7 +107,7 @@ internal sealed class CanvasRenderer : IDisposable
         _canvas = new CanvasStack(_graphs);
         _draw = new DrawPass(_frame, _targets, Pipelines, _canvas, _pool, Textures, _graphs);
         Spine = SpineWorlds.Create(device);
-        _spineUi = new SpineUi(Spine, Textures, () => _pool.Glyphs);
+        _spineUi = new SpineUi(Spine, _cache, Textures, () => _pool.Glyphs);
         _residents.Face = _spineUi.Face;
         _residents.Dropped += _spineUi.Dropped;
         if (spineRoot is not null)

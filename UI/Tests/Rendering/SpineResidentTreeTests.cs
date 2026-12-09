@@ -62,7 +62,8 @@ public sealed class SpineResidentTreeTests
     public void NoFrameSendsTwoRowsForOneEntity()
     {
         var bridge = new GpuBridgeChannel();
-        var spine = new SpineResidentTree(bridge);
+        var trees = new SpineResidentTrees(bridge);
+        SpineResidentTree spine = trees.Take();
         var tee = new ResidentTee(new Reads(), spine);
         ResidentColumn<Vector4> boxes = tee.Column(ResidentColumns.Boxes, Vector4.Zero);
         var random = new Random(7);
@@ -88,7 +89,7 @@ public sealed class SpineResidentTreeTests
             }
 
             tee.SetOrder(live.ToArray(), new int[live.Count]);
-            spine.FlushToBridge(frame);
+            trees.Flush(frame);
             foreach (StagedInbox inbox in bridge.TakeStagedInboxes())
             {
                 if (inbox.Name != "uiRows")

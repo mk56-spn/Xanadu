@@ -674,33 +674,35 @@ ports (canvas 98 lines against 2028, rig 91 against 2254). Only the screen mip p
 **Staged by UI layer, top down.** The old path draws first and the Spine draws over it (`over: true`), so "layers ≥ k
 on the Spine, the rest on the old path" keeps the draw order right at every stage. Each stage moves k down and ends
 with shots compared and the tests green.
-1. The top layers (debug overlays F1–F10, dialogs) on the Spine. This builds the UI bridge: `SpineResidentTree`
-   complete, the canvas inboxes, `CanvasItem` on rows, text through `engine.text`, and a per-layer choice of tree.
-   **How stage 1 is built (worked out 2026-12-09, not started):**
-   - **The UI is one resident tree.** `UiResidentSync` writes one tree for the whole store, with layers as z: a
-     layer's `ZIndex` plus a local 0–6 from `UiCanvasMount.LocalZIndex`. So the stage line is a z value from
-     `UiLayers`.
-   - **A tee tree.** A small `IResidentTree` forwards every write to the old `HostResidentTree` and to a
-     `SpineResidentTree`. Reads (hits, laid boxes, `TryPointed`) come from the old tree only, so the UI behaves exactly
-     as before. Both lay out the same tree, so the old layout checks the `ui2d` port.
-   - **The old side skips drawing.** In `HostResidentTree.Plan()` (`Rendering/ResidentTree.cs`), slots with z ≥ the
-     stage line make no piece. `Rank()` still ranks every slot, and layout and `hitLarge` run over every row.
-   - **`SpineResidentTree`, made complete.**
-     - Every mirrored column goes up: containers, flex, anchors, scroll, dropdowns, poses, `drawnBoxes`, hidden,
-       clips and `takesInput`.
-     - A row is dirty on any column set.
-     - The rank is the old one: z, then walk order.
-     - The paint and the mount's transform, tint and clip come from `ResidentTrees.Drawn`.
-   - **Recordings.** `GpuPrimitive` (`Rendering/Primitive.cs`) is byte for byte the Spine's `Drawn`. The rows drawn
-     on the Spine send their item's primitives into `canvasPoolIn`, all of them each frame to begin with.
-     - The texture slot becomes a bindless index. This needs `ISpineWorld` to bind an existing `Texture`, and the
-       `TextAtlas` page array to bind as `canvasGlyphAtlasIdx`.
-     - Each row carries a `CanvasItem`, filled as `ResidentRows.WriteItems` fills `GpuItem`: the item's own
-       transform, tint, clip and pool range, plus the paint, drawn box, and the out and depth bases. The CPU works
-       out those bases, since it may size lists.
-   - **`canvas_resolve`** (`Systems/engine/canvas.xs`) walks the entities with `CanvasItem` instead of
-     `canvasEntries`/`canvasPieces`. The old version of it is `Assets/Shaders/Engine/canvas/resolve.xs`.
-   - **The engine plan** (`SpineHost.LoadEngine`) adds `engine.text` if the canvas needs it.
+1. ~~The top layers (debug overlays F1–F10, dialogs) on the Spine.~~ **Built 2026-12-09** (`068d2a38`, then the
+   change that moved the line to dialogs). The stage line is `UiLayers.OnSpine`, now `Confirmation` (970): dialogs,
+   pause, song menu, toasts, docs, context menu, tooltips, the editor's upper panels and every debug view. Every
+   visual test's shot is pixel-identical to the old path's, apart from the random background notes.
+   - **Every UI mount is kept twice.** `ResidentTrees.For` makes the tree's entity, then its face: a `ResidentTee`
+     that sends every write to the old `HostResidentTree` and to a `SpineResidentTree`. Reads (hits, laid boxes,
+     `TryPointed`) still come from the old tree. The tree's entity carries `SpineRows` (its Spine tree and what was
+     last sent), which `SpineUi` queries each frame.
+   - **`SpineResidentTrees`** (`UI/Systems/Canvas`) hands each mount a tree with its own block of
+     `TreeIds` = 8192 mirrored ids, tree `i` from `i × 8192`. That makes 4 trees (`MostTrees`) in the CPU's 32768 ids.
+     A mount past 4 trees or a row past 8192 throws, naming the cap. It flushes every tree's rows and mounts as one
+     `uiRows`/`uiTrees` write, since an inbox holds one write a frame. A tree let go of is kept: its rows despawn
+     with the next flush, and the next mount takes it up. (The visual-test harness has two mounts, the sidebar
+     and the scene; the first build teed only the first, so the scene never reached the Spine.)
+   - **The old side skips drawing.** `HostResidentTree.Plan()` makes no piece for a plain slot at or above the line
+     (`OnSpine`). It still ranks every slot, and layout and hits run over every row.
+   - **One paint order across mounts.** `ResidentGpu` keeps the mount's z and its place in the walk (`Sequence`).
+     `SpineUi` sorts the rows it draws by mount z + local z, then mount, then rank, as the old path sorts its entries.
+     It sends their primitives into `canvasPoolIn` and a `CanvasItemRow` per row, all of them each frame; a row that
+     stops drawing is sent as gone.
+   - **Textures** are bindless (`ISpineWorld.Sampled`). Glyphs are the host's `TextAtlas` pages bound as a 2D
+     array (`canvasGlyphAtlasIdx`), so the engine plan doesn't need `engine.text`.
+   - **`canvas_ingest` / `canvas_latch` / `canvas_resolve`** (`Systems/engine/canvas.xs`) work on entities with
+     `CanvasItem`. Hover and press come from ui2d's own hits.
+   - **Left open in stage 1:**
+     - A *foreign* item above the line (one with a material, runs, children, mounts, particles or copies:
+       `ForeignPlace.Is`) stays on the old path, so it draws under the Spine's items, even ones below its z. Stage 2's
+       materials as entities fix this.
+     - Every drawn row's recordings go up every frame; send only the changed ones once that costs anything.
 2. Menus and screens: materials as entities, layers as function chains (§9.3 item 1), offscreen views, the post list.
 3. Game and stage layers: particles, notes, rig, and the pipeline budget (§9.3 item 8).
 4. Delete the old path and close the `Xanadu.Spine.Device` doorway (§11).
