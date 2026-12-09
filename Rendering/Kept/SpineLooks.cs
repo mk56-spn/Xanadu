@@ -6,7 +6,7 @@ namespace Xanadu.Rendering.Kept;
 
 /// <summary>
 /// Materials as looks on their rows' entities (Docs/xslang/spine.md §8.6 stage 2): a row whose material's stack has a
-/// port draws with the port's look in place of its recording. The old stack <c>Assets/Shaders/&lt;Group&gt;/&lt;name&gt;</c>
+/// port draws with the port's look in place of its recording (or over it: text recoloured). The old stack <c>Assets/Shaders/&lt;Group&gt;/&lt;name&gt;</c>
 /// is the Spine module <c>&lt;group&gt;.&lt;name&gt;</c>, and its look reads that module's component: the row's entity gets
 /// it, each material value going to the field of the same name (or, for a look keyed by a tag, the tag), and the
 /// <c>ItemLook</c> tag, which
@@ -38,6 +38,12 @@ internal sealed class SpineLooks(ISpineWorld world, Func<ulong, uint> sampled)
         world.Active && material.Source is null && material.Views.Count == 0 &&
         world.LookOf(Module(material.Shader)) is not null;
 
+    /// <summary>
+    /// Whether <paramref name="material"/>'s look paints over its row's recorded primitives (text recoloured), so the row
+    /// keeps them, cut into a canvas run of its own; otherwise the look paints a quad in their place.
+    /// </summary>
+    public bool OverRecording(CanvasMaterial material) => world.LookOf(Module(material.Shader))?.OverRecording == true;
+
     /// <summary>Starts a frame: no row seen yet, nothing counted.</summary>
     public void Begin()
     {
@@ -62,11 +68,12 @@ internal sealed class SpineLooks(ISpineWorld world, Func<ulong, uint> sampled)
             sampled(texture.Id);
         if (_sent.TryGetValue(entity, out Sent was) && ReferenceEquals(was.Material, material) && was.Version == material.Version)
             return;
-        string component = world.LookOf(Module(material.Shader))!;
+        SpineLook look = world.LookOf(Module(material.Shader))!;
+        string component = look.Kind;
         if (was.Component is { } old && old != component)
             world.Remove((int)entity, old);
 
-        if (world.IsTag(component))
+        if (look.IsTag)
         {
             world.Add((int)entity, component, []);
             world.Add((int)entity, Tag, []);

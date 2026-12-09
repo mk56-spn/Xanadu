@@ -130,6 +130,11 @@ internal static class SpineRuntimeCodegen
         return sb.ToString();
     }
 
+    /// <summary>Columns past the first, and tags past its key, a look's draw checks the entity wears.</summary>
+    private const int PrepAlso = 4;
+    /// <summary>Tags a look's draw checks the entity does not wear (<c>without</c>).</summary>
+    private const int PrepNone = 2;
+
     /// <summary>
     /// Walks live entities aiming at this pass's target and, for every fragment whose component (or, reading none, whose
     /// tag) the entity (or its material, or its theme) has, appends a DGC draw to the opaque or ordered stream (or counts it into a meshlet
@@ -137,14 +142,12 @@ internal static class SpineRuntimeCodegen
     /// prep finds that reader's DrawOrder, and the sort cuts the ordered stream there), epoch 1 the readers and every
     /// ordered draw from that order on. Opaque draws all go in epoch 0.
     /// </summary>
-    /// <summary>Columns past the first a look's draw checks the entity wears.</summary>
-    private const int PrepAlso = 3;
-
     public static string Prep(SpineIr ir, SpineSlots slots, SpineQuery query)
     {
         int count = ir.FragmentSystems.Count;
         var kinds = new List<string>();
         var also = new List<string>();
+        var none = new List<string>();
         var flags = new List<string>();
         for (int i = 0; i < count; i++)
         {
@@ -161,9 +164,22 @@ internal static class SpineRuntimeCodegen
             uint flag = (f.Opaque ? 1u : 0u) | (f.ReadsBackdrop ? 2u : 0u) | (meshIdx >= 0 ? 4u | ((uint)meshIdx << 8) : 0u);
             kinds.Add(kind < 0 ? "0xFFFFFFFFu" : $"{kind}u");
             flags.Add($"{flag}u");
-            // The rest of what it reads: an entity missing any of them (a DynamicMesh not made yet) is not drawn by it.
-            for (int c = 1; c <= PrepAlso; c++)
-                also.Add(c < f.Domain.Columns.Count && IndexOf(slots, f.Domain.Columns[c].Type) is var k and >= 0 ? $"{k}u" : "0xFFFFFFFFu");
+            // The rest of what it reads and the tags it asks for: an entity missing any of them (a DynamicMesh not made
+            // yet) is not drawn by it; one wearing a tag it is `without` is not either.
+            var more = new List<int>();
+            for (int c = 1; c < f.Domain.Columns.Count; c++)
+                if (IndexOf(slots, f.Domain.Columns[c].Type) is var k and >= 0)
+                    more.Add(k);
+            foreach (string with in f.Domain.With.Skip(component is null ? 1 : 0))
+                more.Add(TagKind(slots, with, f.Name));
+            List<int> without = [.. f.Domain.Without.Select(t => TagKind(slots, t, f.Name))];
+            if (more.Count > PrepAlso || without.Count > PrepNone)
+                throw new XsError("spine", 0, $"look {f.Name} asks for {more.Count} more columns and tags and {without.Count} absent tags; " +
+                    $"draw prep checks {PrepAlso} and {PrepNone}");
+            for (int c = 0; c < PrepAlso; c++)
+                also.Add(c < more.Count ? $"{more[c]}u" : "0xFFFFFFFFu");
+            for (int c = 0; c < PrepNone; c++)
+                none.Add(c < without.Count ? $"{without[c]}u" : "0xFFFFFFFFu");
         }
 
         if (count == 0)
@@ -172,6 +188,8 @@ internal static class SpineRuntimeCodegen
             flags.Add("0u");
             for (int c = 0; c < PrepAlso; c++)
                 also.Add("0xFFFFFFFFu");
+            for (int c = 0; c < PrepNone; c++)
+                none.Add("0xFFFFFFFFu");
         }
 
         // Each source's pipeline with each look, or none where they make no pair.
@@ -186,6 +204,7 @@ internal static class SpineRuntimeCodegen
             static const uint _spinePrepKinds[{{kinds.Count}}] = { {{string.Join(", ", kinds)}} };
             static const uint _spinePrepFlags[{{flags.Count}}] = { {{string.Join(", ", flags)}} };
             static const uint _spinePrepAlso[{{also.Count}}] = { {{string.Join(", ", also)}} };
+            static const uint _spinePrepNone[{{none.Count}}] = { {{string.Join(", ", none)}} };
             static const uint _spinePrepPipes[{{pipes.Length}}] = { {{string.Join(", ", pipes)}} };
 
             [shader("compute")] [numthreads(64, 1, 1)]
@@ -208,6 +227,11 @@ internal static class SpineRuntimeCodegen
                     {
                         uint more = _spinePrepAlso[s * {{PrepAlso}}u + c];
                         if (more != 0xFFFFFFFFu && !_spineWears(e, more)) wearsAll = false;
+                    }
+                    for (uint c = 0u; c < {{PrepNone}}u; c++)
+                    {
+                        uint absent = _spinePrepNone[s * {{PrepNone}}u + c];
+                        if (absent != 0xFFFFFFFFu && _spineWears(e, absent)) wearsAll = false;
                     }
                     if (!wearsAll) continue;
                     uint flags = _spinePrepFlags[s];
@@ -344,6 +368,9 @@ internal static class SpineRuntimeCodegen
         sb.AppendLine("}");
         return sb.ToString();
     }
+
+    private static int TagKind(SpineSlots slots, string tag, string look) => slots.Tags.FirstOrDefault(t => t.Name == tag)?.Kind
+        ?? throw new XsError("spine", 0, $"look {look} asks for tag {tag}, which the plan does not declare");
 
     private static int IndexOf(SpineSlots slots, string component)
     {

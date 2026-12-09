@@ -16,7 +16,7 @@ internal sealed class SpineComponentWrites
 
     private readonly Dictionary<string, SpineComponentSlot> _components = new(System.StringComparer.Ordinal);
     private readonly Dictionary<string, int> _tags = new(System.StringComparer.Ordinal);
-    private readonly Dictionary<string, string> _looks = new(System.StringComparer.Ordinal);
+    private readonly Dictionary<string, SpineLook> _looks = new(System.StringComparer.Ordinal);
     private readonly List<SpineCpuRecord> _records = [];
     private readonly List<uint> _words = [];
     private bool _loaded;
@@ -37,9 +37,9 @@ internal sealed class SpineComponentWrites
         }
         foreach (FragmentShaderEntry look in plan.Shaders.Fragments)
             if (look.PrimaryComponent is { } read && _components.TryGetValue(read, out SpineComponentSlot? c) && c.Module is { } module)
-                _looks.TryAdd(module, read);
+                _looks.TryAdd(module, new SpineLook(read, false, look.ReadsMesh));
             else if (look.PrimaryTag is { } tag && tagModules.GetValueOrDefault(tag) is { } tagModule)
-                _looks.TryAdd(tagModule, tag);
+                _looks.TryAdd(tagModule, new SpineLook(tag, true, look.ReadsMesh));
         _records.Clear();
         _words.Clear();
         _entities = plan.WorldEntities;
@@ -48,9 +48,7 @@ internal sealed class SpineComponentWrites
 
     public SpineValue Value(string component) => new(Component(component));
 
-    public string? LookOf(string module) => _looks.GetValueOrDefault(module);
-
-    public bool IsTag(string kind) => _tags.ContainsKey(kind);
+    public SpineLook? LookOf(string module) => _looks.GetValueOrDefault(module);
 
     public void Add(int entity, SpineValue value) => Write(entity, value.Component, value.Bytes, value.Mask);
 

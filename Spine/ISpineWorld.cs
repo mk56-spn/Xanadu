@@ -58,14 +58,10 @@ public interface ISpineWorld : IDisposable
     void Add(int entity, string kind, ReadOnlySpan<byte> bytes);
 
     /// <summary>
-    /// The component a look the loaded plan draws reads (or, reading none, the tag it draws), when module
-    /// <paramref name="module"/> (such as <c>game.note_background</c>) declares it; null when the plan has no look of
-    /// that module's, or no plan is loaded.
+    /// The look the loaded plan draws for module <paramref name="module"/> (such as <c>game.note_background</c>), when
+    /// that module declares what it is keyed by; null when the plan has no look of that module's, or no plan is loaded.
     /// </summary>
-    string? LookOf(string module);
-
-    /// <summary>Whether <paramref name="kind"/> is a tag of the loaded plan (it holds no value).</summary>
-    bool IsTag(string kind);
+    SpineLook? LookOf(string module);
 
     /// <summary>Adds a <see cref="Value"/>'s component, or sets the fields it set when the entity has it.</summary>
     void Add(int entity, SpineValue value);
@@ -86,6 +82,13 @@ public interface ISpineWorld : IDisposable
     void RunFrame(CommandBuffer cmd, Texture target, long frameIndex, long newestCompletedFrame, float time, float dt,
         float beat, DebugStepCut? cut = null, bool over = false);
 }
+
+/// <summary>
+/// A module's look: the component it reads first, or the tag it is keyed by (<paramref name="IsTag"/>, holding no
+/// value). One <paramref name="OverRecording"/> paints over an item's recorded primitives; the rest paint a quad in
+/// place of them.
+/// </summary>
+public sealed record SpineLook(string Kind, bool IsTag, bool OverRecording);
 
 /// <summary>Makes Spine worlds.</summary>
 public static class SpineWorlds

@@ -45,17 +45,22 @@ internal sealed class SpineUi(ISpineWorld world, EntityStore store, Dictionary<u
     /// <summary>engine.canvas's <c>ItemAfterLook</c>: a row painted after a look stays out of the opaque pre-pass.</summary>
     private const uint AfterLook = 2;
 
-    /// <summary>One run of the paint order between looks: its first slot in the placed list and how many it holds.</summary>
+    /// <summary>
+    /// One run of the paint order between looks: its first slot in the placed list, how many it holds, and the entity of
+    /// the row whose look paints over it (<see cref="NoLook"/> for the canvas look).
+    /// </summary>
     [StructLayout(LayoutKind.Sequential)]
-    private readonly record struct Run(uint First, uint Count);
+    private readonly record struct Run(uint First, uint Count, uint Look = NoLook, uint Unused = 0);
+
+    private const uint NoLook = uint.MaxValue;
 
     private static readonly InboxId<Run> Runs = new("canvasRuns");
 
     /// <summary>
-    /// One row drawn this frame: its mount, slot and item, its paint order key (z, mount, rank), and whether its
-    /// material's look draws it.
+    /// One row drawn this frame: its mount, slot and item, its paint order key (z, mount, rank), whether its
+    /// material's look draws it, and whether that look paints over its recording (<see cref="SpineLooks.OverRecording"/>).
     /// </summary>
-    private readonly record struct Drawn(int Z, int Mount, int Rank, int Slot, CanvasItem Item, bool Look = false);
+    private readonly record struct Drawn(int Z, int Mount, int Rank, int Slot, CanvasItem Item, bool Look = false, bool Over = false);
 
     private SpineResidentTrees? _trees;
     private readonly ArchetypeQuery<ResidentGpu, SpineRows> _mountQuery = store.Query<ResidentGpu, SpineRows>();
@@ -147,7 +152,7 @@ internal sealed class SpineUi(ISpineWorld world, EntityStore store, Dictionary<u
         for (int i = 0; i < _drawn.Count; i++)
         {
             Drawn drawn = _drawn[i];
-            int count = drawn.Look ? 0 : drawn.Item.Primitives.Count;
+            int count = drawn.Look && !drawn.Over ? 0 : drawn.Item.Primitives.Count;
             if (total + count > MostPrimitives)
                 continue;
             _drawn[kept++] = drawn;
@@ -169,10 +174,15 @@ internal sealed class SpineUi(ISpineWorld world, EntityStore store, Dictionary<u
             if (z >= mount.Host.SpineFrom && ForeignPlace.OnlyMaterial(drawn.Item))
                 _looks.Wait(drawn.Item.Material!);
         }
-        else if (mount.Host.IsLook(drawn.Slot))
+        else if (!mount.Host.IsLook(drawn.Slot))
+        {
+            if (drawn.Item.Primitives.Count > 0)
+                _drawn.Add(drawn);
+        }
+        else if (!_looks.OverRecording(drawn.Item.Material!))
             _drawn.Add(drawn with { Look = true });
         else if (drawn.Item.Primitives.Count > 0)
-            _drawn.Add(drawn);
+            _drawn.Add(drawn with { Look = true, Over = true });
     }
 
     /// <summary>
@@ -193,7 +203,7 @@ internal sealed class SpineUi(ISpineWorld world, EntityStore store, Dictionary<u
             Drawn drawn = _drawn[i];
             CanvasItem item = drawn.Item;
             Mount mount = _mounts[drawn.Mount];
-            if (drawn.Look)
+            if (drawn is { Look: true, Over: false })
             {
                 if (_runs.Count + 1 >= MostRuns)
                     throw new InvalidOperationException($"spine: more than {MostRuns - 1} looks in one frame (engine.canvas MaxCanvasRuns)");
@@ -213,6 +223,15 @@ internal sealed class SpineUi(ISpineWorld world, EntityStore store, Dictionary<u
                 continue;
             }
 
+            // A look over its recording: the run so far ends, and its primitives are a run of their own that it paints.
+            if (drawn.Over)
+            {
+                if (_runs.Count + 2 >= MostRuns)
+                    throw new InvalidOperationException($"spine: more than {MostRuns - 1} runs in one frame (engine.canvas MaxCanvasRuns)");
+                _runs.Add(new Run(runFirst, at - runFirst));
+                runFirst = at;
+            }
+
             int count = item.Primitives.Count;
             for (int k = 0; k < count; k++)
             {
@@ -225,6 +244,11 @@ internal sealed class SpineUi(ISpineWorld world, EntityStore store, Dictionary<u
                 rows[i].ItemClips |= AfterLook;
             at += (uint)count;
             chunk += ((uint)count + 63u) / 64u;
+            if (drawn.Over)
+            {
+                _runs.Add(new Run(runFirst, at - runFirst, mount.Spine.EntityOf(drawn.Slot)));
+                runFirst = at;
+            }
         }
 
         _runs.Add(new Run(runFirst, at - runFirst));

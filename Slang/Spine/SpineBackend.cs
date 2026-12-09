@@ -88,7 +88,8 @@ public static class SpineBackend
             SpineFragmentSystem sys = ir.FragmentSystems[i];
             fragEntries.Add(new FragmentShaderEntry(
                 i, sys.Name, PatchSpirv(fragSpirv[i], targetUniformSet: 3), sys.Domain.Columns.FirstOrDefault()?.Type,
-                sys.Domain.Columns.Count == 0 ? sys.Domain.With.FirstOrDefault() : null, sys.ReadsBackdrop, sys.Opaque, sys.OrderDepth, sys.Stencil, sys.Merges));
+                sys.Domain.Columns.Count == 0 ? sys.Domain.With.FirstOrDefault() : null,
+                sys.Domain.Columns.Any(c => c.Type == DynamicMesh.Name), sys.ReadsBackdrop, sys.Opaque, sys.OrderDepth, sys.Stencil, sys.Merges));
         }
 
         List<CornerShaderEntry> cornerEntries = [];

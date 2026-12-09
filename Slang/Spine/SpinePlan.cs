@@ -44,7 +44,8 @@ public sealed record CornerShaderEntry(int Source, string Name, CompiledShader S
 
 /// <summary>
 /// Compiled Doll 3 fragment shader entry with full Doll ancestry and MRT merge targets. It is keyed by its
-/// <see cref="PrimaryComponent"/>, or by its <see cref="PrimaryTag"/> when it reads none.
+/// <see cref="PrimaryComponent"/>, or by its <see cref="PrimaryTag"/> when it reads none. One that
+/// <see cref="ReadsMesh"/> paints over primitives (a <c>DynamicMesh</c>), not a quad.
 /// </summary>
 public sealed record FragmentShaderEntry(
     int Id,
@@ -52,6 +53,7 @@ public sealed record FragmentShaderEntry(
     CompiledShader Shader,
     string? PrimaryComponent,
     string? PrimaryTag,
+    bool ReadsMesh,
     bool ReadsBackdrop,
     bool Opaque,
     bool OrderDepth,

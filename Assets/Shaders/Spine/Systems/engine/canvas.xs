@@ -36,6 +36,8 @@ public const uint MaxCanvasInsts = 16384u;
 /// CanvasRunOrder + 2k, the look after it at CanvasRunOrder + 2k + 1. At most MaxCanvasRuns runs a frame.
 public const uint CanvasRunOrder = 100u;
 public const uint MaxCanvasRuns = 256u;
+/// A run the canvas look paints (canvasRuns' third word).
+public const uint NoRunLook = 0xFFFFFFFFu;
 
 /// A CanvasItem's pool.z bits: its own clip cuts it; it paints after a look, so it stays out of the opaque pre-pass.
 public const uint ItemClipsBit = 1u;
@@ -137,8 +139,9 @@ pool Buffer canvasPool[4] { type: Drawn, life: multi_frame };
 inbox Drawn canvasPoolIn;
 inbox CanvasItemRow canvasItems;
 inbox float4 canvasPaints;
-/// The frame's runs of the paint order, in order: their first slot in placed and how many they hold.
-inbox uint2 canvasRuns;
+/// The frame's runs of the paint order, in order: their first slot in placed, how many they hold, and the row whose
+/// look paints over them (NoRunLook for the canvas look).
+inbox uint4 canvasRuns;
 
 [Default(0)] uniform uint canvasTreeCount;
 [Default(0)] uniform uint canvasTotalPrims;
@@ -480,13 +483,23 @@ system canvas_bind_draws
 
     for (uint k = 0u; k < drawEntities[0]; k++) {
         Entity run = { drawEntities[2u + k], 1u };
-        uint2 r = k < runs ? canvasRuns[k] : uint2(0u, 0u);
+        uint4 r = k < runs ? canvasRuns[k] : uint4(0u, 0u, NoRunLook, 0u);
         if (r.y == 0u || r.x + r.y > n) {
             remove DynamicMesh from run;
             continue;
         }
         add CanvasLook(glyphAtlasIdx: canvasGlyphAtlasIdx, flags: 0u) to run;
         add DrawOrder(CanvasRunOrder + 2u * k) to run;
+        // A row's look paints over this run (recoloured text): it reads the row's components through the link, and
+        // the canvas look leaves the run to it.
+        if (r.z != NoRunLook) {
+            Entity row = { r.z, 1u };
+            add MaterialRef(row) to run;
+            add ItemLook to run;
+        } else {
+            remove MaterialRef from run;
+            remove ItemLook from run;
+        }
         FrameSlice<Drawn> slice;
         slice.baseAddr = uint64_t(canvas_expand.placed) + uint64_t(r.x) * uint64_t(sizeof(Drawn));
         slice.count = r.y;
