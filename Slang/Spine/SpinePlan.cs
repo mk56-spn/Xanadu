@@ -38,7 +38,7 @@ public sealed record GeometryShaderEntry(
 /// <summary>
 /// Compiled Doll 2 corner system: a vertex stage drawing an entity's <c>DynamicMesh</c>, an instance a primitive.
 /// <see cref="Source"/> is its vertex source in DrawPrep (0 is the full-target quad): a draw's pipeline is
-/// <c>Source * fragments + fragment</c>.
+/// the place of its <see cref="SpinePair"/> in <see cref="ShaderRegistry.Pairs"/>.
 /// </summary>
 public sealed record CornerShaderEntry(int Source, string Name, CompiledShader Shader);
 
@@ -58,7 +58,8 @@ public sealed record FragmentShaderEntry(
 public sealed record ShaderRegistry(
     IReadOnlyList<GeometryShaderEntry> Geometry,
     IReadOnlyList<CornerShaderEntry> Corners,
-    IReadOnlyList<FragmentShaderEntry> Fragments)
+    IReadOnlyList<FragmentShaderEntry> Fragments,
+    IReadOnlyList<SpinePair> Pairs)
 {
     public FragmentShaderEntry? FindFragmentByComponent(string componentName)
     {
@@ -149,8 +150,11 @@ public sealed record SpinePlan(
     /// <summary>Most draws a pass's opaque or ordered stream holds.</summary>
     public const int MaxDraws = 16384;
 
-    /// <summary>Most fragment or geometry shaders a plan draws with.</summary>
-    public const int MaxShaders = 32;
+    /// <summary>Most meshlet (geometry) systems a plan draws with: draw prep keeps the index in 5 bits.</summary>
+    public const int MaxGeometry = 32;
+
+    /// <summary>Most pipelines a pass holds (<see cref="SpinePairs"/>): the device layer's execution set, <c>SET_MOST</c>.</summary>
+    public const int MaxPipelines = 256;
 
     /// <summary>Threads of the draw sort's one workgroup a stream.</summary>
     public const int SortThreads = 1024;
@@ -177,7 +181,7 @@ public sealed record SpinePlan(
     /// Bytes of the world meta (SpineAbi): the counters, then the sampled and storage surface tables, then the mesh
     /// entity lists.
     /// </summary>
-    public int WorldMetaBytes => MetaHeaderBytes + 2 * 4 * MaxSurfaces + 4 * MeshEntitiesPerShader * MaxShaders;
+    public int WorldMetaBytes => MetaHeaderBytes + 2 * 4 * MaxSurfaces + 4 * MeshEntitiesPerShader * MaxGeometry;
 
     /// <summary>Threads the world's init pass runs: one per row of the largest table it clears.</summary>
     public long InitThreads => SpineRuntimeCodegen.InitThreads(World);

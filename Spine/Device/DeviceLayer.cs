@@ -239,6 +239,9 @@ public static unsafe class DeviceLayer
             : throw new InvalidOperationException("The device layer has no Vulkan pipeline for this graphics pipeline: are generated graphics commands on?");
     }
 
+    /// <summary>Pipelines one execution set holds: the native layer's <c>SET_MOST</c>.</summary>
+    private const int MostPipelines = 256;
+
     /// <summary>
     /// Runs up to <paramref name="most"/> GPU-generated draw sequences inside an active <paramref name="pass"/>.
     /// </summary>
@@ -246,6 +249,8 @@ public static unsafe class DeviceLayer
     {
         if (!GeneratedGraphics)
             throw new InvalidOperationException("Generated graphics commands need the device layer with VK_EXT_device_generated_commands.");
+        if (pipelines.Length > MostPipelines)
+            throw new InvalidOperationException($"{pipelines.Length} pipelines in one generated draw; an execution set holds {MostPipelines}");
         // Flush SDL's bound descriptors before executing generated commands.
         pass.DrawPrimitives(0, 0, 0, 0);
         var label = new System.Text.StringBuilder($"generate_draw {(mesh ? 1 : 0)} {most} 0x{sequences:x} 0x{count:x}");

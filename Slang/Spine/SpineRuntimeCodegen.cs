@@ -138,7 +138,7 @@ internal static class SpineRuntimeCodegen
 
     public static string Prep(SpineIr ir, SpineSlots slots, SpineQuery query)
     {
-        int count = Math.Min(ir.FragmentSystems.Count, SpinePlan.MaxShaders);
+        int count = ir.FragmentSystems.Count;
         var kinds = new List<string>();
         var also = new List<string>();
         var flags = new List<string>();
@@ -151,7 +151,7 @@ internal static class SpineRuntimeCodegen
                 : f.Domain.With.Count > 0 && slots.Tags.FirstOrDefault(t => t.Name == f.Domain.With[0]) is { } tag ? tag.Kind
                 : -1;
             int meshIdx = -1;
-            for (int g = 0; g < ir.GeometrySystems.Count && g < SpinePlan.MaxShaders; g++)
+            for (int g = 0; g < ir.GeometrySystems.Count; g++)
                 if (ir.GeometrySystems[g].Meshlet.Columns is { Count: > 0 } cols && cols[0].Type == component)
                     meshIdx = g;
             uint flag = (f.Opaque ? 1u : 0u) | (f.ReadsBackdrop ? 2u : 0u) | (meshIdx >= 0 ? 4u | ((uint)meshIdx << 8) : 0u);
@@ -170,15 +170,19 @@ internal static class SpineRuntimeCodegen
                 also.Add("0xFFFFFFFFu");
         }
 
-        if ((ir.CornerSystems.Count + 1) * Math.Max(1, count) > SpinePlan.MaxShaders)
-            throw new InvalidOperationException(
-                $"Spine: {ir.CornerSystems.Count} corner systems and {count} fragments make {(ir.CornerSystems.Count + 1) * count} pipelines; a pass holds {SpinePlan.MaxShaders}");
+        // Each source's pipeline with each look, or none where they make no pair.
+        int sources = ir.CornerSystems.Count + 1;
+        var pipes = Enumerable.Repeat("0xFFFFFFFFu", sources * Math.Max(1, count)).ToArray();
+        IReadOnlyList<SpinePair> pairs = SpinePairs.Of(ir);
+        for (int p = 0; p < pairs.Count; p++)
+            pipes[pairs[p].Source * count + pairs[p].Fragment] = $"{p}u";
 
         return VertexSource(ir, slots) + $$"""
             static const uint _spinePrepCount = {{count}}u;
             static const uint _spinePrepKinds[{{kinds.Count}}] = { {{string.Join(", ", kinds)}} };
             static const uint _spinePrepFlags[{{flags.Count}}] = { {{string.Join(", ", flags)}} };
             static const uint _spinePrepAlso[{{also.Count}}] = { {{string.Join(", ", also)}} };
+            static const uint _spinePrepPipes[{{pipes.Length}}] = { {{string.Join(", ", pipes)}} };
 
             [shader("compute")] [numthreads(64, 1, 1)]
             void {{SpineSlangCodegen.PrepEntry}}(uint3 _tid : SV_DispatchThreadID)
@@ -221,11 +225,12 @@ internal static class SpineRuntimeCodegen
 
                     uint corners, primitives;
                     uint source = _spineVertexSource(e, corners, primitives);
-                    if (primitives == 0u) continue;
+                    uint pipeline = _spinePrepPipes[source * _spinePrepCount + s];
+                    if (primitives == 0u || pipeline == 0xFFFFFFFFu) continue;
                     uint idx;
                     InterlockedAdd(counts[opaque ? 0u : 1u], 1u, idx);
                     if (idx >= {{SpinePlan.MaxDraws}}u) { _spineFail(SPINE_ERR_DRAWS, idx + 1u); continue; }
-                    SpineDrawCmd cmd = { source * _spinePrepCount + s, corners, primitives, 0u, e, order, 0u, 0u };
+                    SpineDrawCmd cmd = { pipeline, corners, primitives, 0u, e, order, 0u, 0u };
                     _spineCmds(opaque ? {{SpinePlan.OpaqueCommandsSlot}}u : {{SpinePlan.OrderedCommandsSlot}}u)[idx] = cmd;
                 }
             }

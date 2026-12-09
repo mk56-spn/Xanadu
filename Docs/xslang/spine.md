@@ -704,6 +704,56 @@ with shots compared and the tests green.
        materials as entities fix this.
      - Every drawn row's recordings go up every frame; send only the changed ones once that costs anything.
 2. Menus and screens: materials as entities, layers as function chains (§9.3 item 1), offscreen views, the post list.
+   **How stage 2 is built (worked out 2026-12-09, not started).** Each step ends green, and the line moves only once
+   nothing *foreign* (`ForeignPlace.Is`) is left above it.
+   1. ~~**The pipeline budget (§9.3 item 8), first.**~~ **Built 2026-12-09:** `SpinePairs`, `ShaderRegistry.Pairs`,
+      `MaxGeometry` 32 (meshlet systems, loud) and `MaxPipelines` 256; the engine plan now builds 6 pipelines (one per look), not 30. The engine plan holds 5 vertex sources (the quad, `canvas_corners`,
+      `canvas_opaque_corners`, rig, timeline) × 6 looks = 30 of the 32 pipelines a pass holds, so one more look throws.
+      - The 32 is our own: `SET_MOST` in `device_layer.c` and `SpinePlan.MaxShaders`. The driver allows 16 384 (4 096
+        on llvmpipe).
+      - **Only reachable pairs are built:**
+        - A look that reads `DynamicMesh` pairs with each corner system whose columns it reads too (the canvas look
+          with `canvas_corners`, and so on).
+        - A look that doesn't read it pairs with the quad only.
+        - The compiler numbers the pairs, and draw prep looks the pipeline up in a pair table. A missing pair draws
+          nothing.
+      - Raise both caps to 256. Past the cap, compiling throws, naming the cap; nothing is clamped quietly
+        (`Math.Min(…, MaxShaders)` goes).
+   2. **The CPU writes components by name.** The bridge carries only inboxes and scalars, and a look reads its own
+      component.
+      - Every plan gets a generated `cpuComponents` inbox of records: entity, kind, op (add or remove), then the
+        component's bytes. A generated first step plays them back as `add`/`remove`, the way `ui2d_ingest` does.
+      - `ISpineWorld` gets `Add(entity, component, bytes)` and `Remove`. A field is written by name, at the offset
+        `SpirvLayouts.Members` reads.
+   3. **A material is a look on its row's entity.** A row above the line whose material has a port draws on the
+      Spine.
+      - **Finding the port:** the old path `Assets/Shaders/<Group>/<name>` is the Spine module `<group>.<name>` with
+        its `.frag`. The look's component is that module's one component, or its tag.
+      - **What the row's entity gets:**
+        - its values, a material value going to the field of the same name;
+        - `Modulate` (the item's tint) and `Unit`;
+        - `Target(FinalFrame)` and a `DrawOrder` (step 4).
+      - A material with no port yet stays on the old path. `SpineUi` counts these per shader, and F3 shows the count.
+      - **`canvas_look_rects`** (in `engine.canvas`) gives each such row its `DrawRect` from its laid world, as
+        `ui2d_fill_rects` does: the box placed by mount ∘ laid place ∘ the item's own transform.
+      - **Not covered:** `DrawRect` is axis-aligned, so a turned item draws its bounds, and the row's clip doesn't
+        cut a look. Both are noted, not built, until something needs them.
+   4. **One paint order with looks in it.** Today the canvas is one ordered draw entity (and one opaque one). `SpineUi`
+      already sorts the rows it draws, so it cuts that order into runs at each look:
+      - run `k`'s primitives draw from their own entity, a `DynamicMesh` slice of `placed`, at `DrawOrder` 2k;
+      - the look after run `k` draws at 2k + 1.
+      - The runs' ranges go up like the item bases do, since the CPU sizes lists.
+      - A look's quad draws at depth 0, so rows painted after the first look leave the opaque pre-pass (their
+        `AllowOpaque` bit is cleared). Otherwise an opaque rect above a look would be painted under it.
+   5. **The engine plan takes every ported look the menus use.** Compile time and the pipeline count are checked
+      with the bench before and after.
+   6. **Layers as function chains** (§9.3 item 1). `Layers/*` and `Ui/text_gradient` become pure functions of a colour
+      in `Systems/layers/`. An item's look calls its chain. A plain item (canvas primitives) with layers takes a
+      look of its own: the canvas look with the chain applied, one generated look per chain in use.
+   7. **Offscreen views and the post list.** `CanvasMaterial.Views` become `Surface` entities: the subtree is drawn
+      into the surface (its rows' `Target`), and the look reads it. The post list becomes looks with `reads backdrop`
+      over the stage.
+   8. **Move the line** to `MenuBackground` (99), comparing shots of every visual test and of the menus.
 3. Game and stage layers: particles, notes, rig, and the pipeline budget (§9.3 item 8).
 4. Delete the old path and close the `Xanadu.Spine.Device` doorway (§11).
 
@@ -769,7 +819,7 @@ built. It is Spine content (dogfood), and **no world data returns to the CPU**.
 - Names that clash with the library are renamed (`Spike` → `SpikeCell`); check `struct|namespace <Name>` in
   `Assets/Shaders/Library` before naming a component.
 
-### 9.3 Decisions and Open Questions (all decided but 2 and 8; 1, 4 and 5 on 2026-12-09)
+### 9.3 Decisions and Open Questions (all decided but 2; 1, 4 and 5 on 2026-12-09)
 1. **Layer composition:** `Layers/*` and `Ui/text_gradient` change the colour an item already has (its texture, the
    look under it, its recorded text). On the Spine an entity's looks are separate draws that blend; options are a
    look reading `backdrop` (costly), layers as pure functions a look calls in sequence (the compiler or CPU picks the
@@ -833,6 +883,7 @@ built. It is Spine content (dogfood), and **no world data returns to the CPU**.
 8. **Pipeline budget:** a pass holds `(corner systems + 1) × fragments ≤ SpinePlan.MaxShaders` (32) pipelines. With
    the engine's corner systems and ~30 content looks in one plan this overflows; the cutover needs pipelines for the
    pairs actually used (or per-target plans) instead of the full matrix.
+   **Built 2026-12-09 (§8.6 stage 2, step 1):** only reachable pairs (`SpinePairs`), and the cap raised to 256.
 
 ### 9.4 Remaining Work (Ordered)
 0. **§10 GPU archetype storage (Friflo mirrored on the GPU) comes first**: today an id costs ~770 B whether used or

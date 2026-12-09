@@ -1000,7 +1000,7 @@ static VKAPI_ATTR void VKAPI_CALL CmdPipelineBarrier(VkCommandBuffer b, VkPipeli
 
 // ---- device-generated commands: compute passes picked and sized by the GPU -------
 
-#define SET_MOST 32  // pipelines one execution set holds
+#define SET_MOST 256 // pipelines one execution set holds (SpinePlan.MaxPipelines)
 #define SETS 64      // execution sets kept, one per list of pipelines
 #define STRIDE 32    // a sequence: 8 uints (pipeline + dispatch/mesh/draw indirect args)
 
@@ -1231,13 +1231,21 @@ static void generate(VkCommandBuffer b, const char *args)
     uint64_t count = strtoull(end, &end, 0);
     uint64_t pipelines[SET_MOST];
     uint32_t n = 0;
-    for (const char *at = end; n < SET_MOST; at = end)
+    int over = 0;
+    for (const char *at = end;; at = end)
     {
         uint64_t pipeline = strtoull(at, &end, 0);
         if (end == at)
             break;
+        if (n == SET_MOST)
+        {
+            over = 1;
+            break;
+        }
         pipelines[n++] = pipeline;
     }
+    if (over)
+        return refuse("more pipelines than an execution set holds (SET_MOST)", args);
     if (!device.generated)
         return refuse("generated commands are off", args);
     if (n == 0 || most == 0 || commands == 0)
@@ -1285,13 +1293,21 @@ static void generate_draw(VkCommandBuffer b, const char *args)
     uint64_t count = strtoull(end, &end, 0);
     uint64_t pipelines[SET_MOST];
     uint32_t n = 0;
-    for (const char *at = end; n < SET_MOST; at = end)
+    int over = 0;
+    for (const char *at = end;; at = end)
     {
         uint64_t pipeline = strtoull(at, &end, 0);
         if (end == at)
             break;
+        if (n == SET_MOST)
+        {
+            over = 1;
+            break;
+        }
         pipelines[n++] = pipeline;
     }
+    if (over)
+        return refuse("more pipelines than an execution set holds (SET_MOST)", args);
     if (!device.generated_graphics)
         return refuse("generated graphics commands are off", args);
     if (n == 0 || most == 0 || commands == 0)

@@ -70,7 +70,7 @@ internal static class SpineAbi
         sb.AppendLine("    uint touchedSources; uint holeTotal; uint poolCursor; uint backdropSampledIdx;");
         sb.AppendLine("    uint live; uint pad0; uint pad1; uint pad2;");
         sb.AppendLine($"    uint surfaceSampled[{SpinePlan.MaxSurfaces}]; uint surfaceStorage[{SpinePlan.MaxSurfaces}];");
-        sb.AppendLine($"    uint meshEntities[{SpinePlan.MeshEntitiesPerShader * SpinePlan.MaxShaders}];");
+        sb.AppendLine($"    uint meshEntities[{SpinePlan.MeshEntitiesPerShader * SpinePlan.MaxGeometry}];");
         sb.AppendLine("};");
         sb.AppendLine("struct SpineFrameArena { uint cursor; uint capacity; uint64_t dataBaseAddr; };");
         sb.AppendLine("struct FrameSlice<T> { uint64_t baseAddr; uint count; __subscript(uint i) -> T { get { return ((T*)baseAddr)[i]; } set { ((T*)baseAddr)[i] = newValue; } } };");

@@ -203,24 +203,20 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
 
     private unsafe void ExecuteDrawStreams(CommandBuffer cmd, RenderPass rp, SurfacePassPlan pass, SampleCount samples, in SpineFrameUniform frameUniform)
     {
-        int fragCount = Math.Min(_plan.Shaders.Fragments.Count, SpinePlan.MaxShaders);
-        if (fragCount == 0 || !DeviceLayer.GeneratedGraphics)
+        IReadOnlyList<SpinePair> pairs = _plan.Shaders.Pairs;
+        if (pairs.Count == 0 || !DeviceLayer.GeneratedGraphics)
             return;
 
-        // Pipeline Source * fragments + fragment, as DrawPrep numbers them: source 0 the quad, then each corner system.
-        int sources = 1 + _plan.Shaders.Corners.Count;
-        var pipelines = new GraphicsPipeline[sources * fragCount];
+        // A pipeline a pair, as draw prep numbers them: the source (0 the quad, then each corner system) with the look.
+        var pipelines = new GraphicsPipeline[pairs.Count];
         Span<ulong> dgcHandles = stackalloc ulong[pipelines.Length];
-        for (int v = 0; v < sources; v++)
+        for (int i = 0; i < pairs.Count; i++)
         {
+            (int v, int f) = pairs[i];
             Shader vertex = v == 0 ? _drawPrep.QuadVertex : _pipelines.GetCornerShader(v);
-            for (int f = 0; f < fragCount; f++)
-            {
-                int i = v * fragCount + f;
-                pipelines[i] = _pipelines.GetOrCreateGraphics(
-                    vertex, geometryId: -v, _plan.Shaders.Fragments[f], pass.ColorTarget.Format, samples, pass.DepthTarget?.Format);
-                dgcHandles[i] = DeviceLayer.Pipeline(pipelines[i]);
-            }
+            pipelines[i] = _pipelines.GetOrCreateGraphics(
+                vertex, geometryId: -v, _plan.Shaders.Fragments[f], pass.ColorTarget.Format, samples, pass.DepthTarget?.Format);
+            dgcHandles[i] = DeviceLayer.Pipeline(pipelines[i]);
         }
 
         rp.BindGraphicsPipeline(pipelines[0]);
@@ -228,7 +224,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         DeviceLayer.GenerateDraw(cmd, rp, dgcHandles, DeviceLayer.Address(_drawPrep.OpaqueCommands), _drawPrep.OpaqueCountAddr, SpinePlan.MaxDraws, mesh: false);
         DeviceLayer.GenerateDraw(cmd, rp, dgcHandles, DeviceLayer.Address(_drawPrep.OrderedCommands), _drawPrep.OrderedCountAddr, SpinePlan.MaxDraws, mesh: false);
 
-        int meshCount = Math.Min(_plan.Shaders.Geometry.Count, SpinePlan.MaxShaders);
+        int meshCount = _plan.Shaders.Geometry.Count;
         if (meshCount == 0)
             return;
 

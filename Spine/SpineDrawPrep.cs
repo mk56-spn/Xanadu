@@ -43,11 +43,11 @@ internal sealed class SpineDrawPrep : IDisposable
         BufferUsageFlags flags = BufferUsageFlags.ComputeStorageRead | BufferUsageFlags.ComputeStorageWrite | BufferUsageFlags.Indirect;
         OpaqueCommands = Buffer.Create<byte>(device, flags, SpinePlan.MaxDraws * DrawCommandBytes);
         OrderedCommands = Buffer.Create<byte>(device, flags, SpinePlan.MaxDraws * DrawCommandBytes);
-        OpaqueMeshCommands = Buffer.Create<byte>(device, flags, SpinePlan.MaxShaders * DrawCommandBytes);
-        OrderedMeshCommands = Buffer.Create<byte>(device, flags, SpinePlan.MaxShaders * DrawCommandBytes);
+        OpaqueMeshCommands = Buffer.Create<byte>(device, flags, SpinePlan.MaxGeometry * DrawCommandBytes);
+        OrderedMeshCommands = Buffer.Create<byte>(device, flags, SpinePlan.MaxGeometry * DrawCommandBytes);
         Counts = Buffer.Create<uint>(device, flags, 4);
 
-        _meshCount = (uint)Math.Min(plan.Shaders.Geometry.Count, SpinePlan.MaxShaders);
+        _meshCount = (uint)plan.Shaders.Geometry.Count;
         _resetCounts = TransferBuffer.Create<uint>(device, TransferBufferUsage.Upload, 4);
         Span<uint> z = _resetCounts.Map<uint>(cycle: false);
         z[0] = 0u;
@@ -56,10 +56,10 @@ internal sealed class SpineDrawPrep : IDisposable
         z[3] = _meshCount;
         _resetCounts.Unmap();
 
-        _resetMeshCmds = TransferBuffer.Create<uint>(device, TransferBufferUsage.Upload, SpinePlan.MaxShaders * 8);
+        _resetMeshCmds = TransferBuffer.Create<uint>(device, TransferBufferUsage.Upload, SpinePlan.MaxGeometry * 8);
         Span<uint> m = _resetMeshCmds.Map<uint>(cycle: false);
         m.Clear();
-        for (uint i = 0; i < SpinePlan.MaxShaders; i++)
+        for (uint i = 0; i < SpinePlan.MaxGeometry; i++)
         {
             int o = (int)(i * 8);
             m[o] = i;      // pipeline index in the mesh PipelineSet

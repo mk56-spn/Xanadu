@@ -69,6 +69,9 @@ public static class SpineBackend
             afterLists.Add(sys.After);
         }
 
+        if (ir.GeometrySystems.Count > SpinePlan.MaxGeometry)
+            throw new XsError("spine", 0, $"{ir.GeometrySystems.Count} meshlet systems; a plan draws with {SpinePlan.MaxGeometry} at most");
+
         List<GeometryShaderEntry> geomEntries = [];
         for (int i = 0; i < ir.GeometrySystems.Count; i++)
         {
@@ -119,7 +122,7 @@ public static class SpineBackend
             ir.SurfacePools,
             ir.BufferPools,
             SpineOrder.Sort(steps, afterLists),
-            new ShaderRegistry(geomEntries, cornerEntries, fragEntries),
+            new ShaderRegistry(geomEntries, cornerEntries, fragEntries, SpinePairs.Of(ir)),
             runtime,
             [.. SpinePlaybackCodegen.Entries.Select(e => new SpinePlaybackPass(e.Entry, byEntry[e.Entry], e.Threads, e.Size))]);
     }
