@@ -69,17 +69,14 @@ public static class SpineBackend
             afterLists.Add(sys.After);
         }
 
-        if (ir.GeometrySystems.Count > SpinePlan.MaxGeometry)
-            throw new XsError("spine", 0, $"{ir.GeometrySystems.Count} meshlet systems; a plan draws with {SpinePlan.MaxGeometry} at most");
-
         List<GeometryShaderEntry> geomEntries = [];
-        for (int i = 0; i < ir.GeometrySystems.Count; i++)
+        IReadOnlyList<SpineMeshPair> meshPairs = SpinePairs.Mesh(ir);
+        for (int i = 0; i < meshPairs.Count; i++)
         {
-            SpineGeometrySystem sys = ir.GeometrySystems[i];
+            SpineGeometrySystem sys = ir.GeometrySystems[meshPairs[i].Geometry];
             int maxV = int.TryParse(sys.Meshlet.Corners?.Trim(), out int v) ? v : 64;
             int maxT = int.TryParse(sys.Meshlet.Triangles?.Trim(), out int t) ? t : 96;
-            string? comp = sys.Meshlet.Columns?.FirstOrDefault()?.Type;
-            geomEntries.Add(new GeometryShaderEntry(i, sys.Name, PatchSpirv(meshSpirv[i], targetUniformSet: 1), comp, sys.Meshlet.Emits, maxV, maxT));
+            geomEntries.Add(new GeometryShaderEntry(i, sys.Name, PatchSpirv(meshSpirv[i], targetUniformSet: 1), meshPairs[i].Fragment, sys.Meshlet.Emits, maxV, maxT));
         }
 
         List<FragmentShaderEntry> fragEntries = [];

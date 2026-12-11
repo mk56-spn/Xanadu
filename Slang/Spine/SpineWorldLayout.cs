@@ -18,7 +18,7 @@ public enum SpineWorldCap
     Threads,
     FreeBlocks,
     Draws,
-    MeshEntities,
+    Meshlets,
     Statements,
 }
 

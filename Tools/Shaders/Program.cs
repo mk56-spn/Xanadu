@@ -6,6 +6,7 @@ using Xanadu.Tools.Shaders;
 
 // dotnet run --project Tools/Shaders                        -> the shader tool, on the first shipped effect
 // dotnet run --project Tools/Shaders -- --open=<name>       -> opens that one first (Game/note_background, Ui/colour_hue, or its path)
+// dotnet run --project Tools/Shaders -- --song[=<name>]     -> plays a song from the game's catalog on a loop, the previews on its time and beats
 // dotnet run --project Tools/Shaders -- --graph            -> starts with the render graph where the code is (GRAPH on)
 // dotnet run --project Tools/Shaders -- --fill             -> the preview over the whole window (a full-size shot)
 // dotnet run --project Tools/Shaders -- --expand[=N]      -> starts with the preview expanded, or expands it on host frame N (its corner button brings the editor back)
@@ -69,6 +70,8 @@ foreach (string arg in args)
         float[] view = [.. arg["--zoom=".Length..].Split(',').Select(n => float.Parse(n, System.Globalization.CultureInfo.InvariantCulture))];
         PreviewView.Start = new Xanadu.Ui.Ecs.Ui.PanZoom { Zoom = view[0], Pan = view.Length > 2 ? new(view[1], view[2]) : default };
     }
+    else if (arg.StartsWith("--song", StringComparison.Ordinal))
+        Xanadu.Tools.Shaders.SongPlayback.Pick = arg.Contains('=') ? arg[(arg.IndexOf('=') + 1)..] : "";
     else if (arg == "--graph")
         graph = true;
     else if (arg.StartsWith("--expand", StringComparison.Ordinal))

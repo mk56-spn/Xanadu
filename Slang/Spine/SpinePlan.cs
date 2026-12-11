@@ -25,12 +25,15 @@ public sealed record Doll1Step(
     public bool Records => System.Array.IndexOf(WritesSlots, SpinePlan.CommandsSlot) >= 0;
 }
 
-/// <summary>Compiled Doll 2 geometry (meshlet) shader entry.</summary>
+/// <summary>
+/// Compiled Doll 2 meshlet shader, one a mesh pair (<see cref="SpinePairs.Mesh"/>): its meshlet system drawn with the
+/// look at <see cref="Fragment"/>. <see cref="Id"/> is the pair's place, its pipeline's index and its record region.
+/// </summary>
 public sealed record GeometryShaderEntry(
     int Id,
     string Name,
     CompiledShader Shader,
-    string? EntityComponent,
+    int Fragment,
     string? EmitsVarying,
     int MaxVertices,
     int MaxTriangles);
@@ -63,16 +66,7 @@ public sealed record ShaderRegistry(
     IReadOnlyList<GeometryShaderEntry> Geometry,
     IReadOnlyList<CornerShaderEntry> Corners,
     IReadOnlyList<FragmentShaderEntry> Fragments,
-    IReadOnlyList<SpinePair> Pairs)
-{
-    public FragmentShaderEntry? FindFragmentByComponent(string componentName)
-    {
-        foreach (FragmentShaderEntry fragment in Fragments)
-            if (fragment.PrimaryComponent == componentName)
-                return fragment;
-        return null;
-    }
-}
+    IReadOnlyList<SpinePair> Pairs);
 
 /// <summary>The Spine's own passes, compiled against the plan's ABI: world init, draw prep, ordered sort, the quad vertex stage.</summary>
 public sealed record SpineRuntimeShaders(CompiledShader Init, CompiledShader PrepArgs, CompiledShader Prep, CompiledShader Sort, CompiledShader QuadVertex);
@@ -115,7 +109,8 @@ public sealed record SpineListSlot(string Name, string Type, int BdaSlot, int St
 /// One CPU-set scalar in the plan's scalar block: its Slang type, where it sits and how big it is, and the value its
 /// <c>[Default(…)]</c> gives it (zero without one), which the world starts with.
 /// </summary>
-public sealed record SpineScalarSlot(string Name, string Type, int Offset, int Size, System.Numerics.Vector4 Default = default);
+/// <summary>A uniform in the scalars block: its <c>[Default(…)]</c>, and the names its <c>[Options("a|b")]</c> gives a whole-number value's choices (0 first; null without).</summary>
+public sealed record SpineScalarSlot(string Name, string Type, int Offset, int Size, System.Numerics.Vector4 Default = default, string[]? Options = null);
 
 /// <summary>
 /// Pure compiled execution plan for the 3-Doll Matryoshka Spine.
@@ -159,13 +154,16 @@ public sealed record SpinePlan(
     /// <summary>Most surfaces a plan can hold (bindless table rows in the world meta).</summary>
     public const int MaxSurfaces = 256;
 
-    /// <summary>Most entities one meshlet system draws in a pass.</summary>
-    public const int MeshEntitiesPerShader = 512;
+    /// <summary>
+    /// Most meshlets one mesh pair (a meshlet system with a look) draws in a pass: its workgroups a draw, each an
+    /// <c>(entity, part)</c> record draw prep writes.
+    /// </summary>
+    public const int MeshletsPerPair = 4096;
 
     /// <summary>Most draws a pass's opaque or ordered stream holds.</summary>
     public const int MaxDraws = 16384;
 
-    /// <summary>Most meshlet (geometry) systems a plan draws with: draw prep keeps the index in 5 bits.</summary>
+    /// <summary>Most mesh pairs (a meshlet system with a look, <see cref="SpinePairs.Mesh"/>) a plan draws with.</summary>
     public const int MaxGeometry = 32;
 
     /// <summary>Most pipelines a pass holds (<see cref="SpinePairs"/>): the device layer's execution set, <c>SET_MOST</c>.</summary>
@@ -196,7 +194,7 @@ public sealed record SpinePlan(
     /// Bytes of the world meta (SpineAbi): the counters, then the sampled and storage surface tables, then the mesh
     /// entity lists.
     /// </summary>
-    public int WorldMetaBytes => MetaHeaderBytes + 2 * 4 * MaxSurfaces + 4 * MeshEntitiesPerShader * MaxGeometry;
+    public int WorldMetaBytes => MetaHeaderBytes + 2 * 4 * MaxSurfaces + 8 * MeshletsPerPair * MaxGeometry;
 
     /// <summary>Threads the world's init pass runs: one per row of the largest table it clears.</summary>
     public long InitThreads => SpineRuntimeCodegen.InitThreads(World);

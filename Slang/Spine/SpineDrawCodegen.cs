@@ -20,11 +20,16 @@ internal static class SpineDrawCodegen
             [[vk::location(6)]] float3 normal : TEXCOORD4;
         """;
 
-    public static string Doll2(SpineGeometrySystem sys, string entry, int meshIndex, SpineSlots slots, SpineNames names)
+    /// <summary>
+    /// A mesh pair's meshlet entry: a workgroup a meshlet, its <c>(entity, part)</c> record the one draw prep wrote at the
+    /// pair's place (<paramref name="pair"/>). The body reads which part it is (<c>m.part</c>, also each corner's
+    /// <c>primId</c>) and its thread (<c>m.thread</c>).
+    /// </summary>
+    public static string Doll2(SpineGeometrySystem sys, string entry, int pair, SpineSlots slots, SpineNames names)
     {
         int maxVerts = int.TryParse(sys.Meshlet.Corners?.Trim(), out int v) ? Math.Clamp(v, 3, 256) : 64;
         int maxTris = int.TryParse(sys.Meshlet.Triangles?.Trim(), out int t) ? Math.Clamp(t, 1, 256) : 96;
-        string vType = $"_Vert_{sys.Name}";
+        string vType = $"_Vert_{sys.Name}_{pair}";
         string part = sys.Meshlet.Part;
         var sb = new StringBuilder();
 
@@ -39,7 +44,9 @@ internal static class SpineDrawCodegen
         sb.AppendLine($"void {entry}(uint3 _tid : SV_GroupThreadID, uint3 _wg : SV_GroupID, OutputVertices<{vType}, {maxVerts}> _verts, OutputIndices<uint3, {maxTris}> _tris)");
         sb.AppendLine("{");
         sb.AppendLine(SpineAbi.Enter);
-        sb.AppendLine($"    uint _eid = _spineWorld()->meshEntities[{meshIndex}u * {SpinePlan.MeshEntitiesPerShader}u + _wg.x];");
+        sb.AppendLine($"    if (_wg.x >= {SpinePlan.MeshletsPerPair}u) {{ SetMeshOutputCounts(0, 0); return; }}");
+        sb.AppendLine($"    uint2 _rec = _spineWorld()->meshlets[{pair}u * {SpinePlan.MeshletsPerPair}u + _wg.x];");
+        sb.AppendLine("    uint _eid = _rec.x;");
         if (!sys.BodyText.Contains("setCounts", StringComparison.Ordinal) &&
             !sys.BodyText.Contains("SetMeshOutputCounts", StringComparison.Ordinal))
             sb.AppendLine($"    SetMeshOutputCounts({Math.Min(maxVerts, 4)}, {Math.Min(maxTris, 2)});");
@@ -54,14 +61,16 @@ internal static class SpineDrawCodegen
 
         sb.AppendLine($"    struct _MeshHelper_{sys.Name} {{");
         sb.AppendLine("        uint entityId;");
+        sb.AppendLine("        uint part;");
+        sb.AppendLine("        uint thread;");
         sb.AppendLine($"        {vType} makeCorner(float4 clipPos, float2 uv) {{");
-        sb.AppendLine($"            {vType} o = ({vType})0; o.pos = clipPos; o.entityId = entityId; o.primId = 0u; o.uv = uv; o.local = uv * screenSize; o.rectSize = screenSize; o.worldPos = float3(o.local, 0.0); o.normal = float3(0.0, 0.0, 1.0); return o;");
+        sb.AppendLine($"            {vType} o = ({vType})0; o.pos = clipPos; o.entityId = entityId; o.primId = part; o.uv = uv; o.local = uv * screenSize; o.rectSize = screenSize; o.worldPos = float3(o.local, 0.0); o.normal = float3(0.0, 0.0, 1.0); return o;");
         sb.AppendLine("        }");
         sb.AppendLine($"        {vType} makeCorner(float4 clipPos, float2 uv, float2 local, float2 rectSize, float3 worldPos, float3 normal) {{");
-        sb.AppendLine($"            {vType} o = ({vType})0; o.pos = clipPos; o.entityId = entityId; o.primId = 0u; o.uv = uv; o.local = local; o.rectSize = rectSize; o.worldPos = worldPos; o.normal = normal; return o;");
+        sb.AppendLine($"            {vType} o = ({vType})0; o.pos = clipPos; o.entityId = entityId; o.primId = part; o.uv = uv; o.local = local; o.rectSize = rectSize; o.worldPos = worldPos; o.normal = normal; return o;");
         sb.AppendLine("        }");
         sb.AppendLine("    };");
-        sb.AppendLine($"    _MeshHelper_{sys.Name} {part} = {{ _eid }};");
+        sb.AppendLine($"    _MeshHelper_{sys.Name} {part} = {{ _eid, _rec.y, _tid.x }};");
         sb.AppendLine(SpineBodyLowerer.Lower(sys.BodyText, slots.Components, slots.Tags, isFragment: false, isMeshlet: true, meshPartName: part, names: names));
         sb.AppendLine("}");
         return sb.ToString();

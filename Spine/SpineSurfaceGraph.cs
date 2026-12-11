@@ -40,10 +40,17 @@ internal static class SpineSurfaceGraph
         LoadOp first = over ? LoadOp.Load : LoadOp.Clear;
         var passes = new List<SurfacePassPlan>(8);
 
-        // 1. Offscreen Surface pool passes (SurfaceId = 1, 2, ...)
-        uint nextSurfId = 1u;
+        // 1. Offscreen Surface pool passes (SurfaceId = 1, 2, ... in declaration order), each pool after those it names.
+        var firstIds = new Dictionary<string, uint>(System.StringComparer.Ordinal);
+        uint nextId = 1u;
         foreach (SpineSurfacePool sp in plan.SurfacePools)
         {
+            firstIds[sp.Name] = nextId;
+            nextId += (uint)System.Math.Max(1, sp.Count);
+        }
+        foreach (SpineSurfacePool sp in Ordered(plan.SurfacePools))
+        {
+            uint nextSurfId = firstIds[sp.Name];
             int count = System.Math.Max(1, sp.Count);
             if (surfacePools.TryGetValue(sp.Name, out Texture?[]? arr))
             {
@@ -60,7 +67,6 @@ internal static class SpineSurfaceGraph
                     }
                 }
             }
-            nextSurfId += (uint)count;
         }
 
         // 2. FinalFrame (SurfaceId = 0), with Wall #1 Pass Epoch split if any fragment reads backdrop
@@ -90,5 +96,39 @@ internal static class SpineSurfaceGraph
         }
 
         return passes;
+    }
+
+    /// <summary>The pools in declaration order, except that a pool waits for every pool its <c>after</c> names.</summary>
+    private static List<SpineSurfacePool> Ordered(IReadOnlyList<SpineSurfacePool> pools)
+    {
+        var done = new HashSet<string>(System.StringComparer.Ordinal);
+        var order = new List<SpineSurfacePool>(pools.Count);
+        var names = new HashSet<string>(System.StringComparer.Ordinal);
+        foreach (SpineSurfacePool sp in pools)
+            names.Add(sp.Name);
+        while (order.Count < pools.Count)
+        {
+            int before = order.Count;
+            foreach (SpineSurfacePool sp in pools)
+            {
+                if (done.Contains(sp.Name))
+                    continue;
+                bool ready = true;
+                foreach (string a in sp.After ?? [])
+                {
+                    if (!names.Contains(a))
+                        throw new System.InvalidOperationException($"surface pool {sp.Name} is after {a}, which is no surface pool");
+                    ready &= done.Contains(a);
+                }
+                if (!ready)
+                    continue;
+                done.Add(sp.Name);
+                order.Add(sp);
+                break;
+            }
+            if (order.Count == before)
+                throw new System.InvalidOperationException("surface pools wait on each other in a ring (their after:)");
+        }
+        return order;
     }
 }

@@ -18,20 +18,20 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// <summary>
 /// Live offscreen Spine preview for the Shader IDE:
 /// compiles Spine <c>.xs</c> modules through <see cref="SpineModules"/>, runs them via an isolated
-/// <see cref="ISpineWorld"/> onto an offscreen 16:9 Surface, supports <see cref="DebugStepCut"/> stepping,
+/// <see cref="ISpineWorld"/> onto an offscreen target the size of the preview's area in frame pixels, supports <see cref="DebugStepCut"/> stepping,
 /// feeds <see cref="EditorTuning"/> scalars through <see cref="IGpuBridge"/>, and reads back
 /// <see cref="FrameRanges.List"/> for VALUE/COST pixel maps.
 /// </summary>
 internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : IDisposable
 {
-    private const uint PreviewWidth = 960;
-    private const uint PreviewHeight = 540;
     private static readonly OutboxId<uint> RangesOutbox = new(FrameRanges.List);
 
     private readonly CanvasRenderer _renderer = renderer;
     private readonly Handle _backdrop = backdrop;
     private ISpineWorld? _host;
     private Texture? _target;
+    private uint _width;
+    private uint _height;
     private Handle _shown;
     private Handle _display;
     private SpinePlan? _plan;
@@ -94,7 +94,10 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
                 s.Name, s.Offset, s.Size,
                 IsInt: s.Type.StartsWith("uint", StringComparison.Ordinal) || s.Type.StartsWith("int", StringComparison.Ordinal),
                 Default: s.Default,
-                IsUnsigned: s.Type.StartsWith("uint", StringComparison.Ordinal)))
+                IsUnsigned: s.Type.StartsWith("uint", StringComparison.Ordinal))
+            {
+                Options = s.Options,
+            })
         ];
         return new PreviewBuild(plan, parms);
     }
@@ -129,12 +132,7 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
         _host ??= _renderer.CreateSpineWorld();
         _host.Load(plan);
 
-        if (_target is null)
-        {
-            _target = _renderer.CreateTarget("spine ide preview", PreviewWidth, PreviewHeight);
-            _shown = _renderer.Shown(_target);
-        }
-
+        FitTarget();
         if (!_display.IsValid)
         {
             _display = CanvasServer.Current.CreateItem();
@@ -164,8 +162,10 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
     public void Place(Rect2 area)
     {
         _area = area;
-        if (_plan is not null)
-            PlaceDisplay();
+        if (_plan is null)
+            return;
+        FitTarget();
+        PlaceDisplay();
     }
 
     /// <summary>
@@ -226,7 +226,7 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
     {
         if (_plan is null || _host is null || _area.Size.X <= 0f || _area.Size.Y <= 0f)
             return;
-        Vector2 onTarget = (_pointer - _area.Position) / _area.Size * new Vector2(PreviewWidth, PreviewHeight);
+        Vector2 onTarget = (_pointer - _area.Position) / _area.Size * new Vector2(_width, _height);
         SpineInput.Send(_host.Bridge, inputs, onTarget, keys, buttons);
     }
 
@@ -248,6 +248,27 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
         if (words.IsEmpty)
             return null;
         return FrameRanges.Read(MemoryMarshal.AsBytes(words), slot);
+    }
+
+    /// <summary>
+    /// The target matches the area it is shown in, pixel for pixel (the host's frame is the 1920x1080 design space),
+    /// so a bigger preview renders more pixels, never the same ones stretched. Remade only when the size changes.
+    /// </summary>
+    private void FitTarget()
+    {
+        uint width = (uint)Math.Max(1f, MathF.Round(_area.Size.X)), height = (uint)Math.Max(1f, MathF.Round(_area.Size.Y));
+        if (_area.Size.X <= 0f || _area.Size.Y <= 0f)
+            (width, height) = _target is null ? (960u, 540u) : (_width, _height);
+        if (_target is not null && width == _width && height == _height)
+            return;
+        Texture? old = _target;
+        _target = _renderer.CreateTarget("spine ide preview", width, height);
+        (_width, _height) = (width, height);
+        if (_shown.IsValid)
+            _renderer.Textures[_shown.Id] = _target;
+        else
+            _shown = _renderer.Shown(_target);
+        old?.Dispose();
     }
 
     private void PlaceDisplay()

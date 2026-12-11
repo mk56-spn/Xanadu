@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using Xanadu.Core.Storage;
 using Xanadu.Slang;
 
@@ -17,6 +18,37 @@ public sealed class ShaderStackStore : IShaderStackStore
 
     private const string Library = "Library";
     private const string Module = ".xs";
+
+    private FileSystemWatcher? _watcher;
+    private int _changes;
+
+    /// <summary>Watches the folders from the first time it is read; every write, new file, rename or delete moves it.</summary>
+    public int Changes
+    {
+        get
+        {
+            _watcher ??= Watch();
+            return Volatile.Read(ref _changes);
+        }
+    }
+
+    private FileSystemWatcher Watch()
+    {
+        var watcher = new FileSystemWatcher(GamePaths.Full(Root))
+        {
+            IncludeSubdirectories = true,
+            NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.Size,
+        };
+        FileSystemEventHandler moved = (_, _) => Interlocked.Increment(ref _changes);
+        watcher.Changed += moved;
+        watcher.Created += moved;
+        watcher.Deleted += moved;
+        watcher.Renamed += (_, _) => Interlocked.Increment(ref _changes);
+        // Too many at once for the watcher's buffer: some were missed, so say something moved.
+        watcher.Error += (_, _) => Interlocked.Increment(ref _changes);
+        watcher.EnableRaisingEvents = true;
+        return watcher;
+    }
 
     private string SpineRoot => $"{Root}/Spine";
 

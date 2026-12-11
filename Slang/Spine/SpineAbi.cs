@@ -60,6 +60,8 @@ internal static class SpineAbi
         }
         sb.AppendLine("property uint frameIndex { get { return _spineFrame.frameIndex; } }");
         sb.AppendLine("property float2 screenSize { get { return _spineFrame.screenSize; } }");
+        sb.AppendLine("// The surface the pass being drawn draws into (0: FinalFrame); a pool's surfaces are pool.slot(i).id.");
+        sb.AppendLine("property uint passSurface { get { return _spineFrame.target; } }");
         sb.AppendLine();
 
         // The meta block: error words (SpineWorldCap) and the world's counters first, read back every frame.
@@ -70,7 +72,7 @@ internal static class SpineAbi
         sb.AppendLine("    uint touchedSources; uint holeTotal; uint poolCursor; uint backdropSampledIdx;");
         sb.AppendLine("    uint live; uint backdropCut; uint pad1; uint pad2;");
         sb.AppendLine($"    uint surfaceSampled[{SpinePlan.MaxSurfaces}]; uint surfaceStorage[{SpinePlan.MaxSurfaces}];");
-        sb.AppendLine($"    uint meshEntities[{SpinePlan.MeshEntitiesPerShader * SpinePlan.MaxGeometry}];");
+        sb.AppendLine($"    uint2 meshlets[{SpinePlan.MeshletsPerPair * SpinePlan.MaxGeometry}];");
         sb.AppendLine("};");
         sb.AppendLine("struct SpineFrameArena { uint cursor; uint capacity; uint64_t dataBaseAddr; };");
         sb.AppendLine("struct FrameSlice<T> { uint64_t baseAddr; uint count; __subscript(uint i) -> T { get { return ((T*)baseAddr)[i]; } set { ((T*)baseAddr)[i] = newValue; } } };");
@@ -209,6 +211,20 @@ internal static class SpineAbi
             sb.AppendLine($"property {u.Type} {u.Name} {{ get {{ return _spineScalars()->{u.Name}; }} }}");
     }
 
+    /// <summary>The surface ids pool <paramref name="name"/> holds: the first and how many; null when there is none.</summary>
+    internal static (uint First, uint Count)? PoolRange(SpineIr ir, string name)
+    {
+        uint next = 1u;
+        foreach (SpineSurfacePool sp in ir.SurfacePools)
+        {
+            uint count = (uint)Math.Max(1, sp.Count);
+            if (sp.Name == name)
+                return (next, count);
+            next += count;
+        }
+        return null;
+    }
+
     private static void AppendSurfaces(StringBuilder sb, SpineIr ir)
     {
         sb.AppendLine("struct SpineBackdrop {");
@@ -245,7 +261,7 @@ internal static class SpineAbi
         sb.AppendLine("float4 sampleTextureArray(uint idx, float2 uv, uint layer, uint samplerIdx = 0u) { return sampleTextureArrayLod(idx, uv, layer, 0.0, samplerIdx); }");
         sb.AppendLine();
 
-        // `pool.claim()` returns a deterministic Surface entity id >= 1.
+        // `pool.claim()` returns a deterministic Surface entity id >= 1 (PoolRange).
         uint nextSurfId = 1u;
         foreach (SpineSurfacePool sp in ir.SurfacePools)
         {

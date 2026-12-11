@@ -137,7 +137,7 @@ internal static class SpineRuntimeCodegen
     /// prep finds that reader's DrawOrder, and the sort cuts the ordered stream there), epoch 1 the readers and every
     /// ordered draw from that order on. Opaque draws all go in epoch 0.
     /// </summary>
-    public static string Prep(SpineIr ir, SpineSlots slots, SpineQuery query)
+    public static string Prep(SpineIr ir, SpineSlots slots, SpineQuery query, SpineNames names)
     {
         int count = ir.FragmentSystems.Count;
         var kinds = new List<string>();
@@ -155,19 +155,26 @@ internal static class SpineRuntimeCodegen
         int banWidth = Math.Max(1, bans.Select(n => n.Count).DefaultIfEmpty(0).Max());
         var also = new List<string>();
         var not = new List<string>();
+        var into = new List<string>();
         for (int i = 0; i < count; i++)
         {
             SpineFragmentSystem f = ir.FragmentSystems[i];
+            if (f.Domain.Into is { } pool)
+            {
+                (uint first, uint n) = SpineAbi.PoolRange(ir, pool)
+                    ?? throw new XsError(f.SourceLabel, f.Line, $"{f.Name} draws into {pool}, which is no surface pool");
+                into.Add($"{first}u, {first + n}u");
+            }
+            else
+            {
+                into.Add("0xFFFFFFFFu, 0u");
+            }
             string? component = f.Domain.Columns.Count > 0 ? f.Domain.Columns[0].Type : null;
             // Keyed by its first component, or by its first tag when it reads none (`each fragment px of entity e with T`).
             int kind = component is not null ? IndexOf(slots, component)
                 : f.Domain.With.Count > 0 ? KindOf(slots, f.Domain.With[0])
                 : -1;
-            int meshIdx = -1;
-            for (int g = 0; g < ir.GeometrySystems.Count; g++)
-                if (ir.GeometrySystems[g].Meshlet.Columns is { Count: > 0 } cols && cols[0].Type == component)
-                    meshIdx = g;
-            uint flag = (f.Opaque ? 1u : 0u) | (f.ReadsBackdrop ? 2u : 0u) | (meshIdx >= 0 ? 4u | ((uint)meshIdx << 8) : 0u);
+            uint flag = (f.Opaque ? 1u : 0u) | (f.ReadsBackdrop ? 2u : 0u);
             kinds.Add(kind < 0 ? "0xFFFFFFFFu" : $"{kind}u");
             flags.Add($"{flag}u");
             // An entity missing any of the rest (a DynamicMesh not made yet, the kind's tag) is not drawn by it.
@@ -183,6 +190,7 @@ internal static class SpineRuntimeCodegen
             flags.Add("0u");
             also.Add("0xFFFFFFFFu");
             not.Add("0xFFFFFFFFu");
+            into.Add("0xFFFFFFFFu, 0u");
         }
 
         // Each source's pipeline with each look, or none where they make no pair.
@@ -192,12 +200,13 @@ internal static class SpineRuntimeCodegen
         for (int p = 0; p < pairs.Count; p++)
             pipes[pairs[p].Source * count + pairs[p].Fragment] = $"{p}u";
 
-        return VertexSource(ir, slots) + $$"""
+        return VertexSource(ir, slots) + SpineMeshPrep.Tables(ir, slots, names) + $$"""
             static const uint _spinePrepCount = {{count}}u;
             static const uint _spinePrepKinds[{{kinds.Count}}] = { {{string.Join(", ", kinds)}} };
             static const uint _spinePrepFlags[{{flags.Count}}] = { {{string.Join(", ", flags)}} };
             static const uint _spinePrepAlso[{{also.Count}}] = { {{string.Join(", ", also)}} };
             static const uint _spinePrepNot[{{not.Count}}] = { {{string.Join(", ", not)}} };
+            static const uint _spinePrepInto[{{into.Count * 2}}] = { {{string.Join(", ", into)}} };
             static const uint _spinePrepPipes[{{pipes.Length}}] = { {{string.Join(", ", pipes)}} };
 
             [shader("compute")] [numthreads(64, 1, 1)]
@@ -208,13 +217,17 @@ internal static class SpineRuntimeCodegen
                 uint e = _eid;
                 SpineWorldMeta* world = _spineWorld();
                 uint target = _spineHas_{{SpineLinks.Target}}(e) ? _spineAt_{{SpineLinks.Target}}(e)->id : 0u;
-                if (target != _spineFrame.target) return;
                 uint order = _spineHas_{{SpineLinks.Order}}(e) ? _spineAt_{{SpineLinks.Order}}(e)->order : e;
                 uint* counts = _spineDrawCounts();
                 for (uint s = 0u; s < _spinePrepCount; s++)
                 {
                     uint kind = _spinePrepKinds[s];
                     if (kind == 0xFFFFFFFFu || !_spineWears(e, kind)) continue;
+                    // A look drawn `into` a pool draws in that pool's passes; any other, into the entity's Target.
+                    uint intoFirst = _spinePrepInto[s * 2u], intoEnd = _spinePrepInto[s * 2u + 1u];
+                    bool here = intoFirst == 0xFFFFFFFFu ? target == _spineFrame.target
+                        : _spineFrame.target >= intoFirst && _spineFrame.target < intoEnd;
+                    if (!here) continue;
                     bool wearsAll = true;
                     for (uint c = 0u; c < {{needWidth}}u; c++)
                     {
@@ -237,18 +250,8 @@ internal static class SpineRuntimeCodegen
                         continue;
                     }
                     if (_spineFrame.epoch != 0u && !readsBackdrop && (opaque || order < world->backdropCut)) continue;
-                    if ((flags & 4u) != 0u)
-                    {
-                        uint mesh = (flags >> 8u) & 31u;
-                        SpineDrawCmd* meshCmds = _spineCmds(opaque ? {{SpinePlan.OpaqueMeshCommandsSlot}}u : {{SpinePlan.OrderedMeshCommandsSlot}}u);
-                        uint slot;
-                        InterlockedAdd(meshCmds[mesh].vertexCount, 1u, slot);
-                        if (slot < {{SpinePlan.MeshEntitiesPerShader}}u)
-                            world->meshEntities[mesh * {{SpinePlan.MeshEntitiesPerShader}}u + slot] = e;
-                        else
-                            _spineFail(SPINE_ERR_MESHENTITIES, slot + 1u);
+                    if (_spineMeshDraw(s, e, opaque, world))
                         continue;
-                    }
 
                     uint corners, primitives;
                     uint source = _spineVertexSource(e, corners, primitives);
@@ -321,14 +324,17 @@ internal static class SpineRuntimeCodegen
         }
         """;
 
-    /// <summary>Six corners over the entity's <c>DrawRect</c>: the vertex stage of fragments drawn without a corner system (first instance = the entity).</summary>
-    public static string QuadVertex(bool boxed) => $$"""
+    /// <summary>
+    /// Six corners over the entity's <c>DrawRect</c>, or over the whole target when it wears <c>FillsTarget</c>: the
+    /// vertex stage of fragments drawn without a corner system (first instance = the entity).
+    /// </summary>
+    public static string QuadVertex(SpineSlots slots) => $$"""
         [shader("vertex")]
         SpineCornerOut {{SpineSlangCodegen.QuadEntry}}(uint vid : SV_VertexID, uint baseInstance : SV_StartInstanceLocation)
         {
             static const float2 corners[6] = { float2(0, 0), float2(1, 0), float2(1, 1), float2(0, 0), float2(1, 1), float2(0, 1) };
             float2 uv = corners[vid % 6u];
-            float4 box = {{(boxed ? $"_spineAt_{DrawBounds.Rect}(baseInstance)->rect" : "float4(0.0, 0.0, 0.0, 0.0)")}};
+            float4 box = {{QuadBox(slots)}};
             SpineCorner c = SpineCorner(vid, baseInstance, 0u);
             c.place(box.xy + uv * box.zw, uv, (uv - 0.5) * box.zw, box.zw);
             return c.o;
@@ -356,10 +362,22 @@ internal static class SpineRuntimeCodegen
         }
 
         // No geometry, nothing drawn: a DrawRect is the only way a fragment-only entity covers pixels.
-        int box = IndexOf(slots, DrawBounds.Rect);
-        sb.AppendLine($"    corners = 6u; primitives = {(box >= 0 ? $"_spineHasKind(id, {box}u) ? 1u : 0u" : "0u")}; return 0u;");
+        List<string> covers = [];
+        if (IndexOf(slots, DrawBounds.Rect) is var box and >= 0)
+            covers.Add($"_spineHasKind(id, {box}u)");
+        if (KindOf(slots, DrawBounds.Fill) is var fill and >= 0)
+            covers.Add($"_spineHasKind(id, {fill}u)");
+        sb.AppendLine($"    corners = 6u; primitives = {(covers.Count > 0 ? $"({string.Join(" || ", covers)}) ? 1u : 0u" : "0u")}; return 0u;");
         sb.AppendLine("}");
         return sb.ToString();
+    }
+
+    /// <summary>The quad's rect: the whole target for <c>FillsTarget</c>, else the entity's <c>DrawRect</c>.</summary>
+    private static string QuadBox(SpineSlots slots)
+    {
+        string rect = IndexOf(slots, DrawBounds.Rect) >= 0 ? $"_spineAt_{DrawBounds.Rect}(baseInstance)->rect" : "float4(0.0, 0.0, 0.0, 0.0)";
+        int fill = KindOf(slots, DrawBounds.Fill);
+        return fill >= 0 ? $"_spineHasKind(baseInstance, {fill}u) ? float4(0.0, 0.0, screenSize) : {rect}" : rect;
     }
 
     private static int IndexOf(SpineSlots slots, string component)

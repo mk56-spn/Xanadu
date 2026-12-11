@@ -15,6 +15,12 @@ internal sealed class PreviewSystem : QuerySystem<SessionEditor, PreviewPlace>
 {
     private readonly MoonWorks.Input.Inputs _inputs;
 
+    /// <summary>
+    /// A song playing beside the tool (<c>--song</c>): while set, every preview runs on its seconds and beats in place
+    /// of the timeline's. A stand-in until the tool plays music properly.
+    /// </summary>
+    public static Func<(float Seconds, float Beats)>? Music { get; set; }
+
     public PreviewSystem(MoonWorks.Input.Inputs inputs)
     {
         _inputs = inputs;
@@ -66,7 +72,8 @@ internal sealed class PreviewSystem : QuerySystem<SessionEditor, PreviewPlace>
         timeline.Run = view.Run;
         view.Run?.Tick(delta);
         timeline.Advance(delta, view.TakesClock ? null : view.Run?.Clock.Time ?? Tick.time);
-        (float seconds, float beats) = timeline.Clock;
+        (float seconds, float beats) = Music?.Invoke() ?? timeline.Clock;
+        Xanadu.Core.Rendering.ShaderClock.Beat = beats;
         view.UseClock(seconds, beats);
         view.UseProbe(ProbeNodes.Window, code.Clips.ProbeWindow);
 

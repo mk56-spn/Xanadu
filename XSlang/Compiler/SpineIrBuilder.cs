@@ -96,10 +96,15 @@ public static class SpineIrBuilder
         foreach (SpineComponent own in components)
             if (own.Name is DrawBounds.Rect or DynamicMesh.Name)
                 throw new XsError(own.SourceLabel, own.Line, $"{own.Name} is built into the Spine; name this component something else");
+        foreach (SpineTag own in tags)
+            if (own.Name is DrawBounds.Fill)
+                throw new XsError(own.SourceLabel, own.Line, $"{own.Name} is built into the Spine; name this tag something else");
         if (corners.Count > 0 || program.Files.Any(file => file.Text.Contains(DynamicMesh.Name, StringComparison.Ordinal)))
             components.Insert(0, DynamicMesh.Component);
         if (fragments.Count > 0 || program.Files.Any(file => file.Text.Contains(DrawBounds.Rect, StringComparison.Ordinal)))
             components.Insert(0, DrawBounds.RectComponent);
+        if (fragments.Count > 0 || program.Files.Any(file => file.Text.Contains(DrawBounds.Fill, StringComparison.Ordinal)))
+            tags.Insert(0, DrawBounds.FillTag);
 
         return new SpineIr(
             modules, imports, slangImports, components, tags, inboxes, outboxes, uniforms, textures,
@@ -121,7 +126,8 @@ public static class SpineIrBuilder
             int mips = pool.Options.TryGetValue("mips", out string? mStr) && int.TryParse(mStr.Trim(), out int m) ? Math.Max(1, m) : 1;
             bool depthStencil = ParseBool(pool.Options, "depthStencil");
             (int width, int height, bool screenSized) = ParseSize(pool.Options);
-            surfaces.Add(new SpineSurfacePool(pool.Name, count, format, width, height, screenSized, mips, depthStencil, life, history, cached));
+            string[] after = pool.Options.TryGetValue("after", out string? a) ? a.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) : [];
+            surfaces.Add(new SpineSurfacePool(pool.Name, count, format, width, height, screenSized, mips, depthStencil, life, history, cached, after));
         }
         else
         {

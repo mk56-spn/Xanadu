@@ -27,6 +27,9 @@ public interface IShaderStackStore
 
     bool IsStack(string path);
 
+    /// <summary>Goes up whenever a file under <see cref="Root"/> changes on disk, whoever changed it: when it moves, read again.</summary>
+    int Changes { get; }
+
     /// <summary>The stack's files, those in its folders too, by name.</summary>
     List<StackFile> Read(string stack);
 

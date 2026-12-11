@@ -151,16 +151,19 @@ internal static class SystemParser
             string entity = cursor.Name();
             List<Column> columns = cursor.Peek().Is("(") ? Columns(cursor) : [];
             List<string> with = [], without = [];
+            string? into = null;
             while (true)
             {
                 if (cursor.Accept("with"))
                     with.AddRange(cursor.Names());
                 else if (cursor.Accept("without"))
                     without.AddRange(cursor.Names());
+                else if (cursor.Accept("into"))
+                    into = cursor.Name();
                 else
                     break;
             }
-            return new FragmentDomain(pixel, entity, columns, with, without);
+            return new FragmentDomain(pixel, entity, columns, with, without, into);
         }
 
         if (cursor.Accept("row"))
@@ -194,15 +197,19 @@ internal static class SystemParser
 
             string? entity = null;
             List<Column>? columns = null;
+            List<string> with = [];
             if (cursor.Accept("of"))
             {
                 cursor.Expect("entity");
                 entity = cursor.Name();
                 columns = cursor.Peek().Is("(") ? Columns(cursor) : [];
+                while (cursor.Accept("with"))
+                    with.AddRange(cursor.Names());
             }
 
+            string? parts = entity is not null && cursor.Accept("parts") ? cursor.Expression("emits", "counts") : null;
             string? emits = cursor.Accept("emits") ? cursor.Type() : null;
-            return new MeshletDomain(part, corners, triangles, shape, Counted(cursor), entity, columns, emits);
+            return new MeshletDomain(part, corners, triangles, shape, Counted(cursor), entity, columns, emits, parts, with);
         }
 
         if (cursor.Accept("corner"))

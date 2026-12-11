@@ -54,6 +54,7 @@ internal sealed class ShaderToolApp : HostApp
     private readonly ShelfSystem _shelf;
     private readonly ToolbarSystem _toolbar;
     private float _previewFor = -1;
+    private readonly SongPlayback? _song = SongPlayback.Pick is { } pick ? SongPlayback.Start(pick) : null;
 
     /// <summary>Whether the TRIANGLES overlay starts on (<c>--triangles</c>).</summary>
     public static bool StartTriangles { get; set; }
@@ -140,5 +141,6 @@ internal sealed class ShaderToolApp : HostApp
         _plan.Dispose();
         _footer.Dispose();
         _docs.System.Dispose();
+        _song?.Dispose();
     }
 }

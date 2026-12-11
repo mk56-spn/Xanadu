@@ -36,7 +36,7 @@ public sealed record SpineUniform(string Name, string Type, string Attributes);
 /// <summary>One bound texture resource.</summary>
 public sealed record SpineTexture(string Name, bool Layers);
 
-/// <summary>Pre-declared VRAM pool of Surface entities.</summary>
+/// <summary>Pre-declared VRAM pool of Surface entities. <c>after: a b</c> draws its passes after those pools' passes.</summary>
 public sealed record SpineSurfacePool(
     string Name,
     int Count,
@@ -48,7 +48,8 @@ public sealed record SpineSurfacePool(
     bool DepthStencil,
     PoolLife Life,
     bool History,
-    bool Cached);
+    bool Cached,
+    IReadOnlyList<string>? After = null);
 
 /// <summary>Pre-declared VRAM pool of Buffer entities.</summary>
 public sealed record SpineBufferPool(

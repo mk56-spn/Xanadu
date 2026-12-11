@@ -18,13 +18,21 @@ internal static class SpineDefaults
         return new Vector4(v[0], v[1], v[2], v[3]);
     }
 
+    /// <summary>The choices <c>[Options("a|b|c")]</c> names, 0 first: the IDE shows the value as a dropdown. Null without one.</summary>
+    public static string[]? Options(string attributes) =>
+        Text(attributes, "Options(")?.Trim().Trim('"').Split('|', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) is { Length: > 0 } names
+            ? names
+            : null;
+
     /// <summary>What <c>[Default(v)]</c> in a uniform's attributes says; null without one.</summary>
-    public static string? Text(string attributes)
+    public static string? Text(string attributes) => Text(attributes, "Default(");
+
+    private static string? Text(string attributes, string opening)
     {
-        int at = attributes.IndexOf("Default(", StringComparison.Ordinal);
+        int at = attributes.IndexOf(opening, StringComparison.Ordinal);
         if (at < 0)
             return null;
-        int start = at + 8, depth = 1;
+        int start = at + opening.Length, depth = 1;
         for (int i = start; i < attributes.Length; i++)
         {
             if (attributes[i] == '(') depth++;

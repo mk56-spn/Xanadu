@@ -1,0 +1,331 @@
+module engine.mesh;
+use engine.view;
+import xanadu.surfaces;
+import xanadu.space;
+
+// Shapes as data, cut into triangles on the GPU every frame (Docs/xslang/lighting.md). A shape is a tag for its kind
+// and the atoms it is made of: a sphere is SphereSurface + Radius, a capsule adds Length, a sheet is SheetSurface +
+// Size, a box BoxSurface + Extent, a Bézier patch PatchSurface + ControlPoints; each also wears a Transform, and the
+// curved ones Cuts. The shape is what xanadu.surfaces
+// says it is: the triangles only cover the screen, and a look asks meshPointAt(e, px.uv) for the exact point and normal.
+//
+// Each frame mesh_cut_* works out from the eye how many cells a shape is cut into (about MeshCellPixels a cell), and
+// draw prep gives it a meshlet a tile of up to 8 x 8 cells; mesh_* builds each tile's corners from the shape.
+//
+// Space is xanadu.space's: y down. px.uv in a look is the shape's own (u, v).
+
+public const uint MeshTileCells = 8u;
+public const float MeshCellPixels = 12.0;
+
+/// What kind of shape: one tag each.
+public tag SphereSurface;
+public tag CapsuleSurface;
+public tag SheetSurface;
+public tag PatchSurface;
+public tag BoxSurface;
+
+public component Radius {
+    float r;
+}
+
+public component Length {
+    float l;
+}
+
+public component Size {
+    float2 size;
+}
+
+/// A size in three dimensions: across (x), down (y) and deep (z), edge to edge.
+public component Extent {
+    float3 size;
+}
+
+/// A bicubic Bézier patch's 4 x 4 control points, row by row from the top left (xyz; w unused).
+public component ControlPoints {
+    float4 points[16];
+}
+
+/// Where a thing sits: moved by offset, turned by angles (radians, x then y then z, as rotate3), scaled by scale.
+public component Transform {
+    float3 offset;
+    float scale;
+    float3 angles;
+    float pad;
+}
+
+/// How many cells a shape is cut into across (u) and down (v) this frame.
+public component Cuts {
+    uint2 cells;
+}
+
+/// A point on a shape in the world: where, and its normal (not yet turned to the eye).
+public struct MeshPoint {
+    float3 at;
+    float3 normal;
+};
+
+Placement3 meshPlacing(Transform t) { return Placement3(t.offset, t.angles, t.scale); }
+
+/// The world point and normal of surface `s` at `uv`, placed by `t`. The normal comes from the surface's own slopes
+/// (a step either side), nudged in from the edges where a pole pinches u.
+MeshPoint meshPoint<S : ISurface>(S s, Transform t, float2 uv)
+{
+    Placement3 place = meshPlacing(t);
+    const float h = 0.001;
+    float2 at = clamp(uv, float2(h, h), float2(1.0 - h, 1.0 - h));
+    float3 du = place.toWorld(s.local(at + float2(h, 0.0))) - place.toWorld(s.local(at - float2(h, 0.0)));
+    float3 dv = place.toWorld(s.local(at + float2(0.0, h))) - place.toWorld(s.local(at - float2(0.0, h)));
+    MeshPoint p;
+    p.at = place.toWorld(s.local(uv));
+    p.normal = normalize(cross(dv, du));
+    return p;
+}
+
+Patch meshPatch(ControlPoints c)
+{
+    Patch p = Patch(float2(1.0, 1.0));
+    for (uint i = 0u; i < 16u; i++)
+        p.points[i] = c.points[i].xyz;
+    return p;
+}
+
+float3 meshAxis(uint k) { return k == 0u ? float3(1.0, 0.0, 0.0) : (k == 1u ? float3(0.0, 1.0, 0.0) : float3(0.0, 0.0, 1.0)); }
+
+/// A box's point at `uv`: u is face * 2 + the face's own u (the gap of 1 keeps faces apart as uv is carried across a
+/// triangle), v the face's own v. Faces go -x, +x, -y, +y, -z, +z; each face's (u, v) turns so cross(dv, du) points out.
+MeshPoint meshBoxPoint(float3 size, Transform t, float2 uv)
+{
+    uint face = min(uint(uv.x * 0.5), 5u);
+    float2 f = float2(uv.x - float(face) * 2.0, uv.y);
+    uint k = face >> 1u;
+    float side = (face & 1u) != 0u ? 1.0 : -1.0;
+    float3 ea = meshAxis((k + 1u) % 3u), eb = meshAxis((k + 2u) % 3u);
+    float3 across = side > 0.0 ? eb : ea, down = side > 0.0 ? ea : eb;
+    float3 halfSize = size * 0.5;
+    float3 facing = meshAxis(k) * side;
+    float3 local = (facing + across * (f.x * 2.0 - 1.0) + down * (f.y * 2.0 - 1.0)) * halfSize;
+    Placement3 place = meshPlacing(t);
+    MeshPoint p;
+    p.at = place.toWorld(local);
+    p.normal = normalize(place.toWorld(local + facing) - p.at);
+    return p;
+}
+
+/// Entity `id`'s shape at `uv`: what a look calls for the exact surface under its pixel.
+MeshPoint meshPointAt(uint id, float2 uv)
+{
+    Transform t = get<Transform>(id);
+    if (has<SphereSurface>(id)) return meshPoint(Sphere(get<Radius>(id).r), t, uv);
+    if (has<CapsuleSurface>(id)) return meshPoint(Capsule(get<Radius>(id).r, get<Length>(id).l), t, uv);
+    if (has<PatchSurface>(id)) return meshPoint(meshPatch(get<ControlPoints>(id)), t, uv);
+    if (has<BoxSurface>(id)) return meshBoxPoint(get<Extent>(id).size, t, uv);
+    return meshPoint(Sheet(get<Size>(id).size), t, uv);
+}
+
+// ── Cutting into tiles ─────────────────────────────────────────────────────────────────────────────────────────────
+
+/// Meshlets a shape takes: a tile each of up to 8 x 8 cells.
+uint meshTiles(Cuts c)
+{
+    uint2 n = (max(c.cells, uint2(1u, 1u)) + MeshTileCells - 1u) / MeshTileCells;
+    return n.x * n.y;
+}
+
+/// Tile `part` of a shape cut into `cells`: its first cell, its cells, its corners and triangles.
+struct MeshTile {
+    uint2 first;
+    uint2 cells;
+    uint2 total;
+    uint corners;
+    uint triangles;
+
+    float2 uv(uint corner)
+    {
+        uint2 at = uint2(corner % (cells.x + 1u), corner / (cells.x + 1u));
+        return float2(first + at) / float2(total);
+    }
+
+    uint3 triangle(uint i)
+    {
+        uint cell = i >> 1u;
+        uint a = (cell / cells.x) * (cells.x + 1u) + cell % cells.x;
+        uint b = a + 1u, c = a + cells.x + 1u, d = c + 1u;
+        return (i & 1u) == 0u ? uint3(a, b, d) : uint3(a, d, c);
+    }
+};
+
+MeshTile meshTile(Cuts c, uint part)
+{
+    MeshTile t;
+    t.total = max(c.cells, uint2(1u, 1u));
+    uint across = (t.total.x + MeshTileCells - 1u) / MeshTileCells;
+    uint row = part / across;
+    t.first = uint2(part % across, row) * MeshTileCells;
+    t.cells = min(t.total - t.first, uint2(MeshTileCells, MeshTileCells));
+    t.corners = (t.cells.x + 1u) * (t.cells.y + 1u);
+    t.triangles = 2u * t.cells.x * t.cells.y;
+    return t;
+}
+
+/// Cells along a stretch `span` long at `p`, about MeshCellPixels each on screen, within `least` and `most`.
+uint meshCellsAlong(View v, float3 p, float span, uint least, uint most)
+{
+    return clamp(uint(ceil(viewPixels(v, p, span) / MeshCellPixels)), least, most);
+}
+
+// ── Detail: cells by size on screen ────────────────────────────────────────────────────────────────────────────────
+
+system mesh_cut_spheres
+    after view_find
+    each entity e (in Radius r, in Transform t, inout Cuts c) with SphereSurface
+{
+    uint view = view_find.found[0];
+    if (view == 0u) return;
+    View v = get<View>(view - 1u);
+    float round = 6.2831853 * r.r * t.scale;
+    uint u = meshCellsAlong(v, t.offset, round, 8u, 128u);
+    c.cells = uint2(u, max(u >> 1u, 4u));
+}
+
+system mesh_cut_capsules
+    after view_find
+    each entity e (in Radius r, in Length l, in Transform t, inout Cuts c) with CapsuleSurface
+{
+    uint view = view_find.found[0];
+    if (view == 0u) return;
+    View v = get<View>(view - 1u);
+    float round = 6.2831853 * r.r * t.scale;
+    float along = (3.1415927 * r.r + l.l) * t.scale;
+    c.cells = uint2(meshCellsAlong(v, t.offset, round, 8u, 128u), meshCellsAlong(v, t.offset, along, 4u, 128u));
+}
+
+system mesh_cut_patches
+    after view_find
+    each entity e (in ControlPoints p, in Transform t, inout Cuts c) with PatchSurface
+{
+    uint view = view_find.found[0];
+    if (view == 0u) return;
+    View v = get<View>(view - 1u);
+    float across = length(p.points[15].xyz - p.points[0].xyz) * t.scale;
+    uint n = meshCellsAlong(v, t.offset, across, 2u, 64u);
+    c.cells = uint2(n, n);
+}
+
+/// A sheet is flat: two triangles are it exactly, whatever its size.
+system mesh_cut_sheets
+    each entity e (inout Cuts c) with SheetSurface
+{
+    c.cells = uint2(1u, 1u);
+}
+
+// ── The meshlets ───────────────────────────────────────────────────────────────────────────────────────────────────
+// One a shape kind; each builds its tile's corners from the shape through the pass's view, and its triangles.
+
+system mesh_spheres
+    each meshlet m (81 corners, 128 triangles) of entity e (in Radius r, in Transform t, in Cuts c) with SphereSurface
+    parts meshTiles(c)
+{
+    uint view = viewDrawing(view_find.found, view_find.drawing);
+    MeshTile tile = meshTile(c, m.part);
+    bool seen = view != 0u;
+    m.setCounts(seen ? tile.corners : 0u, seen ? tile.triangles : 0u);
+    if (!seen) return;
+    View v = get<View>(view - 1u);
+    Sphere s = Sphere(r.r);
+    for (uint i = m.thread; i < tile.corners; i += 32u) {
+        float2 uv = tile.uv(i);
+        MeshPoint p = meshPoint(s, t, uv);
+        m.setCorner(i, viewClip(v, p.at), uv, uv, float2(1.0, 1.0), p.at, p.normal);
+    }
+    for (uint i = m.thread; i < tile.triangles; i += 32u) {
+        uint3 k = tile.triangle(i);
+        m.setTriangle(i, k.x, k.y, k.z);
+    }
+}
+
+system mesh_capsules
+    each meshlet m (81 corners, 128 triangles) of entity e (in Radius r, in Length l, in Transform t, in Cuts c) with CapsuleSurface
+    parts meshTiles(c)
+{
+    uint view = viewDrawing(view_find.found, view_find.drawing);
+    MeshTile tile = meshTile(c, m.part);
+    bool seen = view != 0u;
+    m.setCounts(seen ? tile.corners : 0u, seen ? tile.triangles : 0u);
+    if (!seen) return;
+    View v = get<View>(view - 1u);
+    Capsule s = Capsule(r.r, l.l);
+    for (uint i = m.thread; i < tile.corners; i += 32u) {
+        float2 uv = tile.uv(i);
+        MeshPoint p = meshPoint(s, t, uv);
+        m.setCorner(i, viewClip(v, p.at), uv, uv, float2(1.0, 1.0), p.at, p.normal);
+    }
+    for (uint i = m.thread; i < tile.triangles; i += 32u) {
+        uint3 k = tile.triangle(i);
+        m.setTriangle(i, k.x, k.y, k.z);
+    }
+}
+
+system mesh_patches
+    each meshlet m (81 corners, 128 triangles) of entity e (in ControlPoints cp, in Transform t, in Cuts c) with PatchSurface
+    parts meshTiles(c)
+{
+    uint view = viewDrawing(view_find.found, view_find.drawing);
+    MeshTile tile = meshTile(c, m.part);
+    bool seen = view != 0u;
+    m.setCounts(seen ? tile.corners : 0u, seen ? tile.triangles : 0u);
+    if (!seen) return;
+    View v = get<View>(view - 1u);
+    Patch s = meshPatch(cp);
+    for (uint i = m.thread; i < tile.corners; i += 32u) {
+        float2 uv = tile.uv(i);
+        MeshPoint p = meshPoint(s, t, uv);
+        m.setCorner(i, viewClip(v, p.at), uv, uv, float2(1.0, 1.0), p.at, p.normal);
+    }
+    for (uint i = m.thread; i < tile.triangles; i += 32u) {
+        uint3 k = tile.triangle(i);
+        m.setTriangle(i, k.x, k.y, k.z);
+    }
+}
+
+system mesh_sheets
+    each meshlet m (4 corners, 2 triangles) of entity e (in Size z, in Transform t) with SheetSurface
+{
+    uint view = viewDrawing(view_find.found, view_find.drawing);
+    bool seen = view != 0u;
+    m.setCounts(seen ? 4u : 0u, seen ? 2u : 0u);
+    if (!seen) return;
+    View v = get<View>(view - 1u);
+    Sheet s = Sheet(z.size);
+    if (m.thread < 4u) {
+        float2 uv = float2(float(m.thread & 1u), float(m.thread >> 1u));
+        MeshPoint p = meshPoint(s, t, uv);
+        m.setCorner(m.thread, viewClip(v, p.at), uv, uv, float2(1.0, 1.0), p.at, p.normal);
+    }
+    if (m.thread == 0u) {
+        m.setTriangle(0u, 0u, 1u, 3u);
+        m.setTriangle(1u, 0u, 3u, 2u);
+    }
+}
+
+/// A box is flat a face: two triangles each, exact whatever its size.
+system mesh_boxes
+    each meshlet m (24 corners, 12 triangles) of entity e (in Extent x, in Transform t) with BoxSurface
+{
+    uint view = viewDrawing(view_find.found, view_find.drawing);
+    bool seen = view != 0u;
+    m.setCounts(seen ? 24u : 0u, seen ? 12u : 0u);
+    if (!seen) return;
+    View v = get<View>(view - 1u);
+    if (m.thread < 24u) {
+        uint corner = m.thread & 3u;
+        float2 uv = float2(float(m.thread >> 2u) * 2.0 + float(corner & 1u), float(corner >> 1u));
+        MeshPoint p = meshBoxPoint(x.size, t, uv);
+        m.setCorner(m.thread, viewClip(v, p.at), uv, uv, float2(1.0, 1.0), p.at, p.normal);
+    }
+    if (m.thread < 12u) {
+        uint b = (m.thread >> 1u) * 4u;
+        if ((m.thread & 1u) == 0u) m.setTriangle(m.thread, b, b + 1u, b + 3u);
+        else m.setTriangle(m.thread, b, b + 3u, b + 2u);
+    }
+}

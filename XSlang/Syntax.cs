@@ -189,15 +189,24 @@ public sealed record PixelDomain(string Pixel, string Image) : Domain;
 /// <summary><c>groups count of size</c>: workgroup-cooperative Doll 1 compute dispatch.</summary>
 public sealed record GroupsDomain(string Count, string GroupSize) : Domain;
 
-/// <summary><c>each fragment px of entity e (columns) [with …] [without …]</c>: decoupled Doll 3 fragment system.</summary>
-public sealed record FragmentDomain(string Pixel, string Entity, IReadOnlyList<Column> Columns, IReadOnlyList<string> With, IReadOnlyList<string> Without) : Domain;
+/// <summary>
+/// <c>each fragment px of entity e (columns) [with …] [without …] [into pool]</c>: decoupled Doll 3 fragment system.
+/// Without <c>into</c> it draws an entity into the surface its <c>Target</c> names; with it, into every surface of the
+/// pool, each entity that wears its columns and tags (a shadow caster drawn from the sun as well as the eye).
+/// </summary>
+public sealed record FragmentDomain(string Pixel, string Entity, IReadOnlyList<Column> Columns, IReadOnlyList<string> With,
+    IReadOnlyList<string> Without, string? Into = null) : Domain;
 
 /// <summary>
-/// <c>each meshlet m (n corners, t triangles) [of entity e (columns)] [emits Varying]</c> or <c>each meshlet m (Shape)</c>:
-/// a workgroup that writes corners and triangles for the rasterizer.
+/// <c>each meshlet m (n corners, t triangles) [of entity e (columns) [with T…] [parts p]] [emits Varying]</c> or
+/// <c>each meshlet m (Shape)</c>: a workgroup that writes corners and triangles for the rasterizer. An entity it draws
+/// wears every column and every <c>with</c> tag (a shape's kind is a tag). <c>parts p</c> is how
+/// many meshlets an entity takes, an expression over its columns worked out on the GPU by draw prep (1 without);
+/// the body reads which with <c>m.part</c> and its thread with <c>m.thread</c>.
 /// </summary>
 public sealed record MeshletDomain(string Part, string? Corners, string? Triangles, string? Shape, string? Counts = null,
-    string? Entity = null, IReadOnlyList<Column>? Columns = null, string? Emits = null) : Domain;
+    string? Entity = null, IReadOnlyList<Column>? Columns = null, string? Emits = null, string? Parts = null,
+    IReadOnlyList<string>? With = null) : Domain;
 
 /// <summary>
 /// <c>each corner c &lt; n of T p of entity e (columns)</c>: a Doll 2 vertex system. The entity's <c>DynamicMesh</c>

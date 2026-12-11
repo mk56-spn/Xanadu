@@ -233,8 +233,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         for (int g = 0; g < meshCount; g++)
         {
             GeometryShaderEntry geom = _plan.Shaders.Geometry[g];
-            FragmentShaderEntry frag = (geom.EntityComponent is { } ec ? _plan.Shaders.FindFragmentByComponent(ec) : null)
-                ?? _plan.Shaders.Fragments[0];
+            FragmentShaderEntry frag = _plan.Shaders.Fragments[geom.Fragment];
             meshPipelines[g] = _pipelines.GetOrCreateGraphics(
                 _pipelines.GetGeometryShader(geom.Id), geometryId: geom.Id + 1, frag, pass.ColorTarget.Format, samples, pass.DepthTarget?.Format);
             meshHandles[g] = DeviceLayer.Pipeline(meshPipelines[g]);

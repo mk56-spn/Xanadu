@@ -240,11 +240,10 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
    3. **Full control:** `each meshlet m (N corners, M triangles) of entity e`, for culling, LOD, shared memory across a
       group or custom topology. Level 1 is written this way.
 
-   Compiler work: a meshlet clause giving meshlets per entity, computed on the GPU (draw prep keeps a running total
-   and hands the body `m.part`), since today an entity gets one workgroup (`_wg.x` in `SpineDrawCodegen.Doll2`);
-   a `primId` per triangle (`makeCorner` sets 0); geometry matched by the entity's geometry component (`Sphere`,
-   `DynamicMesh`, `DrawRect`) and not by a look's first component (`cols[0].Type == component` in
-   `SpineRuntimeCodegen.Prep`); the `each point … of grid` domain. The mesh tutorials teach levels 1 and 2; one
+   Built for level 3 (Docs/xslang/lighting.md §4): `parts <expr>` meshlets an entity counted on the GPU, `m.part` /
+   `m.thread`, `with` tags, mesh pairs (a look with each meshlet system it shares a column with), `primId` = the part;
+   `engine/mesh.xs` has sphere, capsule, sheet and patch. Left: a `primId` per triangle, the other library shapes, and
+   the `each point … of grid` domain (level 2). The mesh tutorials teach levels 1 and 2; one
    "going further" tutorial teaches level 3. The old `xanadu.mesh` pools, `MeshPage`, `launch grid … counts` and the
    shape-number `switch` are deleted with the cutover.
 4. **Text in looks — decided 2026-12-09: looks print with `engine.text`** (the GPU font strip F3's GPU tab uses).
@@ -263,6 +262,32 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
    multi-file tutorials (item 5). The other §9.3 questions, then the rest of §8.4.
 2. **§8.5 remaining tools.**
 3. **§8.6 cutover**, stage by stage.
+
+### 9.4b Passes, views and looks drawn into a pool (2026-12-10, Docs/xslang/lighting.md §6)
+- **`each fragment px of entity e (…) [with …] into pool`:** a look drawn into every surface of `pool`, each entity
+  that wears its columns and tags, whatever its `Target` (draw prep's `_spinePrepInto`). A look without `into` draws
+  an entity into the surface its `Target` names, as before. One entity can so be drawn by several looks into several
+  surfaces (the z-pass, the sun's cascades, a cubemap's faces, the light).
+- **`passSurface`:** the surface the pass being drawn draws into (0 FinalFrame); `pool.slot(i).id` names a pool's.
+- **Views per surface (`engine/view.xs`):** the eye is the `View` with no `Target`; a `View` whose `Target` is a
+  surface draws that surface. `viewDrawing(view_find.found, view_find.drawing)` is the pass's view; the meshlets project
+  with it.
+- **`after:` on a surface pool:** `pool Surface frameLight[1] { …, after: frameAo sunShadow }` draws its passes after
+  those pools' passes (names apart by spaces); otherwise passes go in declaration order (`SpineSurfaceGraph.Ordered`).
+- A mesh pair's vertex struct is named for the pair (`_Vert_<system>_<pair>`): one meshlet system drawn by two looks.
+
+### 9.4b Passes, views and looks drawn into a pool (2026-12-10, Docs/xslang/lighting.md §6)
+- **`each fragment px of entity e (…) [with …] into pool`:** a look drawn into every surface of `pool`, each entity
+  that wears its columns and tags, whatever its `Target` (draw prep's `_spinePrepInto`). A look without `into` draws
+  an entity into the surface its `Target` names, as before. One entity can so be drawn by several looks into several
+  surfaces (the z-pass, the sun's cascades, a cubemap's faces, the light).
+- **`passSurface`:** the surface the pass being drawn draws into (0 FinalFrame); `pool.slot(i).id` names a pool's.
+- **Views per surface (`engine/view.xs`):** the eye is the `View` with no `Target`; a `View` whose `Target` is a
+  surface draws that surface. `viewDrawing(view_find.found, view_find.drawing)` is the pass's view; the meshlets project
+  with it.
+- **`after:` on a surface pool:** `pool Surface frameLight[1] { …, after: frameAo sunShadow }` draws its passes after
+  those pools' passes (names apart by spaces); otherwise passes go in declaration order (`SpineSurfaceGraph.Ordered`).
+- A mesh pair's vertex struct is named for the pair (`_Vert_<system>_<pair>`): one meshlet system drawn by two looks.
 
 ### 9.5 Known Spine Authoring Gotchas (Save Yourself Time)
 - **One `merge` per target slot:** every `merge` in a Doll 3 fragment takes the next target (MRT). Compute one colour
@@ -327,7 +352,7 @@ git -C <scratch>/friflo checkout engine-v4.0.0-preview.2
 
 The user's rule: **never fail silently on a cap.**
 - **Not verified:** an actual overflow. Write a run that spawns past each cap (`idCap`, `archCap`, heap pool, command
-  stream, query lists, `Draws`, `MeshEntities`, `Statements`) and see `SpineWorldFullException` name it.
+  stream, query lists, `Draws`, `Meshlets`, `Statements`) and see `SpineWorldFullException` name it.
 - Nodes past `UiMostNodes` are dropped without an error word. Content has no way to raise one yet.
 
 ### 10.7 Out of scope for the first pass (note, don't build)

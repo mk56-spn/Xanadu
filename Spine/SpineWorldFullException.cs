@@ -55,7 +55,7 @@ public sealed class SpineWorldFullException(string message) : InvalidOperationEx
         SpineWorldCap.QueryArchetypes => "archetypes one query matches",
         SpineWorldCap.FreeBlocks => "freed heap blocks a size class",
         SpineWorldCap.Draws => "draws a stream",
-        SpineWorldCap.MeshEntities => "entities a mesh shader draws",
+        SpineWorldCap.Meshlets => "meshlets a look draws over one meshlet system",
         _ => cap.ToString(),
     };
 
@@ -70,7 +70,7 @@ public sealed class SpineWorldFullException(string message) : InvalidOperationEx
         SpineWorldCap.QueryArchetypes => SpineWorldLayout.QueryArchetypes,
         SpineWorldCap.FreeBlocks => SpineWorldLayout.FreePerClass,
         SpineWorldCap.Draws => SpinePlan.MaxDraws,
-        SpineWorldCap.MeshEntities => SpinePlan.MeshEntitiesPerShader,
+        SpineWorldCap.Meshlets => SpinePlan.MeshletsPerPair,
         _ => 0,
     };
 }

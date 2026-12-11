@@ -244,6 +244,19 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     /// <summary>Ctrl+S in the code. Without a handler the key does nothing.</summary>
     public event Action? SaveRequested;
 
+    /// <summary>Puts the files as the disk now has them in place of these (<see cref="Replace"/>), staying on the open file when it is still there.</summary>
+    public void Reload(IReadOnlyList<StackFile> files)
+    {
+        string open = Texts.Label(Main);
+        Replace(_stack, files);
+        if (FileNamed(open) is { IsNull: false } still)
+            CodeViews.Reset(_session, still);
+    }
+
+    /// <summary>The files changed on disk under unsaved edits: asks whether to take the disk's, which drops the edits.</summary>
+    public void AskReload(Action reload) =>
+        Focused.Ask(new EditorQuestion("Changed on disk", "The files were changed outside the tool. Reloading drops your unsaved edits.", "RELOAD", reload));
+
     /// <summary>
     /// Whether the stack's render graph stands where the code is: its passes, the data
     /// they share and who reads and writes what, as of the last compile that worked.

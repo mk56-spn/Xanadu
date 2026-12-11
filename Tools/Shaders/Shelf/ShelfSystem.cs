@@ -27,6 +27,14 @@ internal sealed class ShelfSystem : BaseSystem, IDisposable
     /// <summary>What was asked while the UI ran, done in the update.</summary>
     private readonly List<Action> _asked = [];
 
+    /// <summary>The store's <see cref="IShaderStackStore.Changes"/> as last read, when it last moved, and whether the shelf has caught up.</summary>
+    private int _diskSeen;
+    private long _diskMoved;
+    private bool _diskPending;
+
+    /// <summary>How long the disk must stay still before the shelf reads it: a move outside the tool lands as several events.</summary>
+    private const long SettleMs = 200;
+
     /// <summary>Lists every stack under the root, and <paramref name="open"/> too when it is a stack elsewhere (a doc shader); that one, or the first, is open.</summary>
     public ShelfSystem(EntityStore store, ShaderGrid grid, ShaderToolLayout ui, Entity explorer, string? open)
     {
@@ -55,6 +63,7 @@ internal sealed class ShelfSystem : BaseSystem, IDisposable
                 Move(signal.Event.Path, $"{signal.Event.Into}/{ShaderStacks.NameOf(signal.Event.Path)}")));
             heard.AddSignalHandler<DeletePlace>(signal => _asked.Add(() => Delete(signal.Event.Path)));
         }
+        _diskSeen = Store.Changes;
         _presses = UiCommandEvents.OnPressed<GridCommand>(store, (command, _, pressed) => _asked.Add(() => GridPressed(command, pressed)));
     }
 
@@ -79,6 +88,45 @@ internal sealed class ShelfSystem : BaseSystem, IDisposable
         _asked.Clear();
         foreach (Action wish in asked)
             wish();
+
+        if (DiskSettled())
+            FromDisk();
+    }
+
+    /// <summary>True once, when the disk has changed and then stayed still for <see cref="SettleMs"/>.</summary>
+    private bool DiskSettled()
+    {
+        int changes = Store.Changes;
+        long now = Environment.TickCount64;
+        if (changes != _diskSeen)
+            (_diskSeen, _diskMoved, _diskPending) = (changes, now, true);
+        if (!_diskPending || now - _diskMoved < SettleMs)
+            return false;
+        _diskPending = false;
+        return true;
+    }
+
+    /// <summary>
+    /// The shelf in step with a disk changed from outside the tool: a stack made there is added, one moved or deleted
+    /// there goes, and when the open one goes the first left opens.
+    /// </summary>
+    private void FromDisk()
+    {
+        Reread();
+        var shelved = new HashSet<string>(StringComparer.Ordinal);
+        List<Entity> gone = [];
+        foreach (Entity stack in Shelf.All(_store))
+        {
+            shelved.Add(Shelf.PathOf(stack));
+            if (!Store.IsStack(Shelf.PathOf(stack)))
+                gone.Add(stack);
+        }
+        foreach (ShaderPlace place in Shelf.Places(_store).GetComponent<ShaderPlaces>().Value)
+        {
+            if (place.Stack && !shelved.Contains(place.Path))
+                Add(place.Path);
+        }
+        Drop(gone);
     }
 
     private void GridPressed(GridCommand command, Entity pressed)
@@ -160,16 +208,24 @@ internal sealed class ShelfSystem : BaseSystem, IDisposable
         List<Entity> under = Shelf.Under(_store, path);
         if (Said(Store.Delete(path)))
             return;
-        bool open = under.Exists(stack => stack.Tags.Has<Selected>());
+        Drop(under);
+        Reread();
+    }
+
+    /// <summary>Takes stacks off the shelf and the grid; when the open one goes, the first left opens.</summary>
+    private void Drop(List<Entity> stacks)
+    {
+        if (stacks.Count == 0)
+            return;
+        bool open = stacks.Exists(stack => stack.Tags.Has<Selected>());
         Entity session = Session.Of(_store);
-        if (under.Contains(Session.Stack(session)))
+        if (stacks.Contains(Session.Stack(session)))
             Session.Close(session);
-        foreach (Entity stack in under)
+        foreach (Entity stack in stacks)
         {
             ShaderGrid.Remove(stack);
             stack.DeleteEntity();
         }
-        Reread();
         if (open && Shelf.All(_store) is [var first, ..])
             first.AddTag<Selected>();
     }

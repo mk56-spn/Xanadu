@@ -23,7 +23,7 @@ public static class XsWords
     /// </summary>
     public static readonly IReadOnlySet<string> BeforeAName = new HashSet<string>(Always)
     {
-        "add", "remove", "to", "from", "max", "row", "entity", "pixel", "fragment", "meshlet", "cell", "count", "counts",
+        "add", "remove", "to", "from", "max", "row", "entity", "pixel", "fragment", "meshlet", "cell", "count", "counts", "parts",
         "by", "groups", "is", "blend", "grid", "quad", "item", "corners", "triangles", "triangle",
     };
 }

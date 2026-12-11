@@ -56,7 +56,7 @@ internal static class SpineSlangCodegen
             new(InitEntry, "compute", SpineRuntimeCodegen.Init(ir), InitEntry, -1),
             new(LayoutEntry, "compute", SpineRuntimeCodegen.LayoutProbe(ir, slots), LayoutEntry, -1),
             new(PrepArgsEntry, "compute", SpineRuntimeCodegen.PrepArgs(prep, prepArgs, layout.KeyWords), PrepArgsEntry, -1),
-            new(PrepEntry, "compute", SpineRuntimeCodegen.Prep(ir, slots, prep), PrepEntry, -1),
+            new(PrepEntry, "compute", SpineRuntimeCodegen.Prep(ir, slots, prep, names), PrepEntry, -1),
             new(SortEntry, "compute", SpineRuntimeCodegen.Sort(), SortEntry, -1),
         ];
         foreach ((string entry, string source) in SpinePlaybackCodegen.Sources(prepArgs + 1))
@@ -73,12 +73,14 @@ internal static class SpineSlangCodegen
                 compute.Add(new EmittedEntry(ArgsEntry(sys.Name), "compute", args, sys.Name, i));
         }
 
+        // A mesh shader a mesh pair: its meshlet system, reading its records at the pair's place.
         List<EmittedEntry> mesh = [];
-        for (int i = 0; i < ir.GeometrySystems.Count; i++)
+        IReadOnlyList<SpineMeshPair> meshPairs = SpinePairs.Mesh(ir);
+        for (int p = 0; p < meshPairs.Count; p++)
         {
-            SpineGeometrySystem sys = ir.GeometrySystems[i];
-            string entry = $"_spine_d2_{sys.Name}";
-            mesh.Add(new EmittedEntry(entry, "mesh", SpineDrawCodegen.Doll2(sys, entry, i, slots, names), sys.Name, i));
+            SpineGeometrySystem sys = ir.GeometrySystems[meshPairs[p].Geometry];
+            string entry = $"_spine_d2_{sys.Name}_{p}";
+            mesh.Add(new EmittedEntry(entry, "mesh", SpineDrawCodegen.Doll2(sys, entry, p, slots, names), sys.Name, meshPairs[p].Geometry));
         }
 
         List<EmittedEntry> fragment = [];
@@ -89,7 +91,7 @@ internal static class SpineSlangCodegen
             fragment.Add(new EmittedEntry(entry, "fragment", SpineDrawCodegen.Doll3(sys, entry, slots, names, instrumentation), sys.Name, i));
         }
 
-        List<EmittedEntry> vertex = [new(QuadEntry, "vertex", SpineRuntimeCodegen.QuadVertex(slots.Components.Any(c => c.Name == DrawBounds.Rect)), QuadEntry, -1)];
+        List<EmittedEntry> vertex = [new(QuadEntry, "vertex", SpineRuntimeCodegen.QuadVertex(slots), QuadEntry, -1)];
         for (int i = 0; i < ir.CornerSystems.Count; i++)
         {
             SpineCornerSystem sys = ir.CornerSystems[i];
