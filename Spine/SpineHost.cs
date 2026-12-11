@@ -22,6 +22,7 @@ internal sealed class SpineHost(GraphicsDevice device) : ISpineWorld
     private readonly Dictionary<nint, uint> _indices = [];
     private readonly HashSet<Texture> _sampled = [];
     private readonly SpineComponentWrites _writes = new();
+    private readonly SpineDataFiles _files = new();
 
     /// <summary>The sole CPU-&gt;GPU / GPU-&gt;CPU bridge interface exposed to CPU ECS systems.</summary>
     public IGpuBridge Bridge => _channel;
@@ -72,6 +73,7 @@ internal sealed class SpineHost(GraphicsDevice device) : ISpineWorld
         _runner = new SpineRunner(_device, plan, _channel);
         _plan = plan;
         _writes.Use(plan);
+        _files.Load(plan, _channel);
         // The old world's font went with it: nothing reads its index until the new one is published.
         _channel.PublishTextureIndex(SpineFontStrip.Texture, 0u);
         _fontSent = false;
@@ -171,7 +173,12 @@ internal sealed class SpineHost(GraphicsDevice device) : ISpineWorld
         SendFont();
         _writes.Send(_channel);
         _runner.RunFrame(cmd, target, frameIndex, newestCompletedFrame, time, dt, beat, cut, over);
+        _files.Collect(_channel);
     }
+
+    public int SaveBuffers() => _files.Save(_plan, _channel);
+
+    public IReadOnlyList<SpineBufferSave> TakeBufferSaves() => _files.TakeSaved();
 
     private void SendFont()
     {

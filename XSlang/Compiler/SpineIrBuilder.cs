@@ -74,7 +74,7 @@ public static class SpineIrBuilder
                         worldCaps.Add(world.Caps);
                         break;
                     case PoolItem pool:
-                        AddPool(pool, surfacePools, bufferPools);
+                        AddPool(pool, surfacePools, bufferPools, file.Label);
                         break;
                     case SystemItem sys:
                         AddSystem(sys, file, doll1, geometry, corners, fragments);
@@ -111,17 +111,16 @@ public static class SpineIrBuilder
             surfacePools, bufferPools, doll1, geometry, corners, fragments, helpers, WorldCaps: worldCaps);
     }
 
-    private static void AddPool(PoolItem pool, List<SpineSurfacePool> surfaces, List<SpineBufferPool> buffers)
+    private static void AddPool(PoolItem pool, List<SpineSurfacePool> surfaces, List<SpineBufferPool> buffers, string label)
     {
         int count = int.TryParse(pool.Count.Trim(), out int c) ? Math.Max(1, c) : 1;
-        PoolLife life = pool.Options.TryGetValue("life", out string? lifeStr) && lifeStr.Trim() == "multi_frame"
-            ? PoolLife.MultiFrame
-            : PoolLife.OneFrame;
-        bool history = ParseBool(pool.Options, "history");
-        bool cached = ParseBool(pool.Options, "cached");
-
         if (pool.Kind == PoolKind.Surface)
         {
+            PoolLife life = pool.Options.TryGetValue("life", out string? lifeStr) && lifeStr.Trim() == "multi_frame"
+                ? PoolLife.MultiFrame
+                : PoolLife.OneFrame;
+            bool history = ParseBool(pool.Options, "history");
+            bool cached = ParseBool(pool.Options, "cached");
             string format = pool.Options.TryGetValue("format", out string? fmt) ? fmt.Trim() : "rgba16f";
             int mips = pool.Options.TryGetValue("mips", out string? mStr) && int.TryParse(mStr.Trim(), out int m) ? Math.Max(1, m) : 1;
             bool depthStencil = ParseBool(pool.Options, "depthStencil");
@@ -131,8 +130,17 @@ public static class SpineIrBuilder
         }
         else
         {
-            string elemType = pool.Options.TryGetValue("type", out string? t) ? t.Trim() : "float4";
-            buffers.Add(new SpineBufferPool(pool.Name, count, elemType, life, history, cached));
+            foreach (string key in pool.Options.Keys)
+                if (key is not ("type" or "rows" or "file"))
+                    throw new XsError(label, pool.Line, $"pool Buffer {pool.Name}: '{key}' isn't a buffer's; it takes type, rows and file");
+            string elemType = pool.Options.TryGetValue("type", out string? t) ? t.Trim()
+                : throw new XsError(label, pool.Line, $"pool Buffer {pool.Name} needs a row type (type: T)");
+            string rows = pool.Options.TryGetValue("rows", out string? r) ? r.Trim()
+                : throw new XsError(label, pool.Line, $"pool Buffer {pool.Name} needs how many rows a slot holds (rows: n)");
+            string? file = pool.Options.TryGetValue("file", out string? f) ? f.Trim().Trim('"') : null;
+            if (file is { Length: 0 })
+                throw new XsError(label, pool.Line, $"pool Buffer {pool.Name}: file names no file");
+            buffers.Add(new SpineBufferPool(pool.Name, count, elemType, rows, file, pool.Line, label));
         }
     }
 

@@ -15,7 +15,7 @@ namespace Xanadu.Spine;
 /// <summary>
 /// Owns a <see cref="SpinePlan"/>'s VRAM (Docs/xslang/spine.md §8): the world meta, presence bitsets, scalar block,
 /// inbox counts, args table and 1-frame arena at their fixed BDA slots; a column per component sized by the plan's
-/// entities and reflected stride; inbox, outbox and system-local list buffers; pooled Buffers and Surfaces (mips,
+/// entities and reflected stride; inbox, outbox and system-local list buffers; the plan's pool Buffers (<see cref="SpineBuffers"/>); pooled Surfaces (mips,
 /// depth, History) with set-4 bindless handles; and the backdrop mip pyramid for Pass Epochs.
 /// </summary>
 internal sealed class SpinePools : IDisposable
@@ -38,7 +38,6 @@ internal sealed class SpinePools : IDisposable
     private readonly Dictionary<string, SpineScalarSlot> _scalarIndex = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Texture?[]> _surfacePools = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Texture?[]> _surfaceDepthPools = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, Buffer[]> _bufferPools = new(StringComparer.Ordinal);
     private readonly Dictionary<string, bool> _historyFlipped = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Texture> _namedTextures = new(StringComparer.Ordinal);
     private readonly List<Texture> _uploadedTextures = [];
@@ -98,21 +97,15 @@ internal sealed class SpinePools : IDisposable
                 _historyFlipped[sp.Name] = false;
         }
 
-        foreach (SpineBufferPool bp in plan.BufferPools)
-        {
-            int slots = bp.History ? bp.Count * 2 : bp.Count;
-            var arr = new Buffer[slots];
-            for (int i = 0; i < slots; i++)
-                arr[i] = CreateStorageBuffer(4096);
-            _bufferPools[bp.Name] = arr;
-            if (bp.History)
-                _historyFlipped[bp.Name] = false;
-        }
+        Buffers = new SpineBuffers(device, plan.Buffers, _uploads);
 
         _bdaUniformBytes = new byte[ListReach.BlockBytes(plan.BdaSlotCount)];
     }
 
     public IReadOnlyList<Buffer> OutboxBuffers => _outboxBuffers;
+
+    /// <summary>The plan's <c>pool Buffer</c>s.</summary>
+    public SpineBuffers Buffers { get; }
 
     /// <summary>The world meta block; its first words are the caps' error words, read back to catch a full world.</summary>
     public Buffer WorldMeta => _worldMeta;
@@ -230,6 +223,7 @@ internal sealed class SpinePools : IDisposable
             Set(_plan.Outboxes[i].BdaSlot, _outboxBuffers[i]);
         for (int i = 0; i < _plan.Lists.Count; i++)
             Set(_plan.Lists[i].BdaSlot, _listBuffers[i]);
+        Buffers.Addresses(Set);
     }
 
     public void StageSurfaceTables()
@@ -388,8 +382,7 @@ internal sealed class SpinePools : IDisposable
         foreach (Buffer b in _inboxBuffers) b.Dispose();
         foreach (Buffer b in _outboxBuffers) b.Dispose();
         foreach (Buffer b in _listBuffers) b.Dispose();
-        foreach (Buffer[] arr in _bufferPools.Values)
-            foreach (Buffer b in arr) b.Dispose();
+        Buffers.Dispose();
         foreach (Texture?[] arr in _surfacePools.Values)
             foreach (Texture? t in arr) t?.Dispose();
         foreach (Texture?[] arr in _surfaceDepthPools.Values)

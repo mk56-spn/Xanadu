@@ -1,0 +1,104 @@
+using System;
+using System.Collections.Generic;
+using MoonWorks.Graphics;
+using Xanadu.GpuBridge;
+using Xanadu.Slang.Spine;
+using Buffer = MoonWorks.Graphics.Buffer;
+
+namespace Xanadu.Spine;
+
+/// <summary>
+/// A plan's <c>pool Buffer</c>s: one storage buffer each, every slot's rows back to back, reached by its BDA slot.
+/// Each starts zeroed; the bridge fills one whole (<see cref="IGpuBridge.SetBuffer"/>) and asks one back
+/// (<see cref="IGpuBridge.AskBuffer"/>), which is copied after that frame and handed over once its fence is done.
+/// </summary>
+internal sealed class SpineBuffers : IDisposable
+{
+    private sealed record Asked(string Name, long Frame, TransferBuffer Bytes);
+
+    private readonly GraphicsDevice _device;
+    private readonly SpineUploads _uploads;
+    private readonly Dictionary<string, (SpineBufferSlot Slot, Buffer Buffer)> _byName = new(StringComparer.Ordinal);
+    private readonly List<Asked> _asked = [];
+
+    public SpineBuffers(GraphicsDevice device, IReadOnlyList<SpineBufferSlot> slots, SpineUploads uploads)
+    {
+        _device = device;
+        _uploads = uploads;
+        foreach (SpineBufferSlot slot in slots)
+        {
+            uint bytes = Size(slot);
+            Buffer buffer = Buffer.Create<byte>(device, BufferUsageFlags.ComputeStorageRead | BufferUsageFlags.ComputeStorageWrite
+                | BufferUsageFlags.GraphicsStorageRead, bytes);
+            _uploads.Add(buffer, 0, new byte[bytes]);
+            _byName[slot.Name] = (slot, buffer);
+        }
+    }
+
+    /// <summary>Each buffer at its plan slot in the BDA table.</summary>
+    public void Addresses(Action<int, Buffer> set)
+    {
+        foreach ((SpineBufferSlot slot, Buffer buffer) in _byName.Values)
+            set(slot.BdaSlot, buffer);
+    }
+
+    /// <summary>Stages each fill whole: rows past its bytes zeroed, bytes past the buffer cut.</summary>
+    public void Stage(IReadOnlyList<StagedBuffer> fills)
+    {
+        foreach (StagedBuffer fill in fills)
+        {
+            if (!_byName.TryGetValue(fill.Name, out (SpineBufferSlot Slot, Buffer Buffer) pool))
+                continue;
+            byte[] whole = new byte[pool.Buffer.Size];
+            ReadOnlySpan<byte> bytes = fill.Bytes.Span;
+            bytes[..Math.Min(bytes.Length, whole.Length)].CopyTo(whole);
+            _uploads.Add(pool.Buffer, 0, whole);
+        }
+    }
+
+    /// <summary>Copies each buffer asked for, as this frame left it, into memory the CPU can read once the frame is done.</summary>
+    public void Copy(CommandBuffer cmd, IReadOnlyList<string> asked, long frameIndex)
+    {
+        CopyPass? copy = null;
+        foreach (string name in asked)
+        {
+            if (!_byName.TryGetValue(name, out (SpineBufferSlot Slot, Buffer Buffer) pool))
+                continue;
+            var bytes = TransferBuffer.Create<byte>(_device, TransferBufferUsage.Download, Size(pool.Slot));
+            copy ??= cmd.BeginCopyPass();
+            copy.DownloadFromBuffer(
+                new BufferRegion { Buffer = pool.Buffer.Handle, Offset = 0, Size = Size(pool.Slot) },
+                new TransferBufferLocation { TransferBuffer = bytes.Handle, Offset = 0 });
+            _asked.Add(new Asked(name, frameIndex, bytes));
+        }
+        if (copy is not null)
+            cmd.EndCopyPass(copy);
+    }
+
+    /// <summary>Hands over each buffer copied in a frame the GPU has finished.</summary>
+    public void Drain(long newestCompletedFrame, IGpuBridgeBackend bridge)
+    {
+        for (int i = _asked.Count - 1; i >= 0; i--)
+        {
+            Asked asked = _asked[i];
+            if (asked.Frame > newestCompletedFrame)
+                continue;
+            bridge.PublishBuffer(asked.Name, asked.Bytes.Map<byte>(cycle: false));
+            asked.Bytes.Unmap();
+            asked.Bytes.Dispose();
+            _asked.RemoveAt(i);
+        }
+    }
+
+    private static uint Size(SpineBufferSlot slot) =>
+        checked((uint)Math.Max(16L, slot.Bytes));
+
+    public void Dispose()
+    {
+        foreach ((_, Buffer buffer) in _byName.Values)
+            buffer.Dispose();
+        foreach (Asked asked in _asked)
+            asked.Bytes.Dispose();
+        _asked.Clear();
+    }
+}

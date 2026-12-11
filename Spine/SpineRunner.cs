@@ -65,6 +65,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
     {
         if (_outboxes.DrainCompleted(newestCompletedFrame, _bridge) is { } errors && SpineWorldFullException.From(_plan, errors) is { } full)
             throw full;
+        _pools.Buffers.Drain(newestCompletedFrame, _bridge);
         if (_bridge.CpuEntities > _plan.CpuEntities)
             throw SpineWorldFullException.Cpu(_plan, _bridge.CpuEntities);
 
@@ -72,6 +73,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         // Staging can swap an inbox for a bigger buffer, so the addresses are read after it: this frame's passes read the
         // buffer this frame's rows go into, never the last one with this frame's count.
         _pools.Stage(_bridge, _bridge.TakeStagedInboxes(), _bridge.TakeStagedScalars(), _bridge.TakeStagedTextures());
+        _pools.Buffers.Stage(_bridge.TakeStagedBuffers());
         _pools.StageSurfaceTables();
         _pools.RefreshBdaAddresses(_drawPrep);
         var frameUniform = new SpineFrameUniform
@@ -187,6 +189,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         }
 
         _outboxes.CopyOutboxes(cmd, _pools.WorldMeta, _pools.OutboxBuffers, frameIndex);
+        _pools.Buffers.Copy(cmd, _bridge.TakeAskedBuffers(), frameIndex);
     }
 
     /// <summary>Where this world lives on the device and how it is laid out (<see cref="SpineWorldView"/>).</summary>

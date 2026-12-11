@@ -139,8 +139,7 @@ public tag CanvasOpaque;
 public tag ItemLook;
 
 
-// ── Pools, Inboxes & Uniforms ────────────────────────────────────────────────
-pool Buffer canvasPool[4] { type: Drawn, life: multi_frame };
+// ── Inboxes & Uniforms ────────────────────────────────────────────────
 
 /// The recordings that changed this frame, each primitive with where it is kept (canvasPoolAt, in recordings).
 inbox Drawn canvasPoolIn;

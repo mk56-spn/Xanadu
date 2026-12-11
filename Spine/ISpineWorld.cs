@@ -80,7 +80,17 @@ public interface ISpineWorld : IDisposable
     /// <summary>Removes a component or tag from <paramref name="entity"/> at the next frame.</summary>
     void Remove(int entity, string kind);
 
-    /// <summary>Loads or replaces the plan (hot reload): the old world goes with it.</summary>
+    /// <summary>
+    /// Saves each <c>pool Buffer … { file: "name" }</c> of the loaded plan to its shader data file: the GPU's bytes are
+    /// asked for now and written once they come back, a few frames on (<see cref="TakeBufferSaves"/>). Loading a plan
+    /// fills them from those files. Returns how many buffers will be saved.
+    /// </summary>
+    int SaveBuffers();
+
+    /// <summary>The saves <see cref="SaveBuffers"/> asked for that finished since the last call, each with its problem or none.</summary>
+    IReadOnlyList<SpineBufferSave> TakeBufferSaves();
+
+    /// <summary>Loads or replaces the plan (hot reload): the old world goes with it, and its file-backed buffers are filled from their files.</summary>
     void Load(SpinePlan plan);
 
     /// <summary>Compiles sources and the modules they <c>use</c> from <paramref name="moduleDirs"/>, and loads the plan.</summary>

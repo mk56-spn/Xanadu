@@ -21,6 +21,12 @@ internal struct ShotTaken(PreviewShot shot) : IComponent
     public PreviewShot Shot = shot;
 }
 
+/// <summary>
+/// The preview's <c>pool Buffer</c>s with a file are to be saved to their files, as the GPU holds them now
+/// (<see cref="DataSaveSystem"/>).
+/// </summary>
+internal struct DataSaveAsked : ITag;
+
 /// <summary>The preview runs the stack as last saved beside the edited one (<see cref="CompareSystem"/>).</summary>
 internal struct CompareShown : ITag;
 

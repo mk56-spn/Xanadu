@@ -90,7 +90,7 @@ public sealed class SpineIrTests
 
             pool Surface panelSurfaces[8] { format: rgba16f, size: (1024, 512), depthStencil: true, life: multi_frame };
             pool Surface backdropMips[2]  { format: rgba16f, size: screen, mips: 7, life: one_frame };
-            pool Buffer  trailSlots[64]   { type: float4[64], life: multi_frame, history: true };
+            pool Buffer  trailSlots[2]    { type: float4, rows: 64, file: "tests/trails" };
 
             system ui_layout_fast
                 when rowCount <= 512
@@ -130,7 +130,9 @@ public sealed class SpineIrTests
         Assert.That(ir.SurfacePools[1].ScreenSized, Is.True);
         Assert.That(ir.SurfacePools[1].Mips, Is.EqualTo(7));
         Assert.That(ir.BufferPools, Has.Count.EqualTo(1));
-        Assert.That(ir.BufferPools[0].History, Is.True);
+        Assert.That(ir.BufferPools[0].Count, Is.EqualTo(2));
+        Assert.That(ir.BufferPools[0].Rows, Is.EqualTo("64"));
+        Assert.That(ir.BufferPools[0].File, Is.EqualTo("tests/trails"));
 
         Assert.That(ir.FragmentSystems, Has.Count.EqualTo(1));
         Assert.That(ir.FragmentSystems[0].ReadsBackdrop, Is.True);

@@ -133,6 +133,18 @@ internal static class SpineAbi
         foreach (SpineListSlot l in slots.Lists)
             sb.AppendLine($"{l.Type}* _spineList_{l.Name}() {{ {SlotAddr(l.BdaSlot)} return ({l.Type}*)_a; }}");
 
+        // A buffer pool by its name: name[i] over every row, name.slot(s) one slot's rows, name.rows and name.count.
+        foreach (SpineBufferSlot b in slots.Buffers)
+        {
+            sb.AppendLine($"{b.Type}* _spineBuffer_{b.Name}() {{ {SlotAddr(b.BdaSlot)} return ({b.Type}*)_a; }}");
+            sb.AppendLine($"struct _SpineBuffer_{b.Name} {{");
+            sb.AppendLine($"    property uint rows {{ get {{ return {b.Rows}u; }} }} property uint count {{ get {{ return {b.Count}u; }} }}");
+            sb.AppendLine($"    {b.Type}* slot(uint s) {{ return _spineBuffer_{b.Name}() + s * {b.Rows}u; }}");
+            sb.AppendLine($"    __subscript(uint i) -> {b.Type} {{ get {{ return _spineBuffer_{b.Name}()[i]; }} [nonmutating] set {{ _spineBuffer_{b.Name}()[i] = newValue; }} }}");
+            sb.AppendLine("};");
+            sb.AppendLine($"static const _SpineBuffer_{b.Name} {b.Name} = {{}};");
+        }
+
         foreach (SpineHelper h in ir.Helpers)
             if (!IsType(h.Text))
                 sb.AppendLine(SpineBodyLowerer.LowerAccessors(h.Text, slots.Components, slots.Tags));
@@ -193,6 +205,8 @@ internal static class SpineAbi
             yield return (Probe("o", o.Name), o.Type);
         foreach (SpineListSlot l in slots.Lists)
             yield return (Probe("l", l.Name), l.Type);
+        foreach (SpineBufferSlot b in slots.Buffers)
+            yield return (Probe("b", b.Name), b.Type);
     }
 
     /// <summary>A layout probe's name, as reflection reports it.</summary>
@@ -289,4 +303,5 @@ internal sealed record SpineSlots(
     IReadOnlyList<SpineInboxSlot> Inboxes,
     IReadOnlyList<SpineOutboxSlot> Outboxes,
     IReadOnlyList<SpineListSlot> Lists,
+    IReadOnlyList<SpineBufferSlot> Buffers,
     int BdaSlotCount);

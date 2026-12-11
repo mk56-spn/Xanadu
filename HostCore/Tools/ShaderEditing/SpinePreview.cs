@@ -230,6 +230,12 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
         SpineInput.Send(_host.Bridge, inputs, onTarget, keys, buttons);
     }
 
+    /// <summary>Saves the world's file-backed <c>pool Buffer</c>s (<see cref="ISpineWorld.SaveBuffers"/>): how many will be.</summary>
+    public int SaveBuffers() => _host?.SaveBuffers() ?? 0;
+
+    /// <summary>The buffer saves that finished since the last call.</summary>
+    public IReadOnlyList<SpineBufferSave> TakeBufferSaves() => _host?.TakeBufferSaves() ?? [];
+
     public void Render(CommandBuffer commands)
     {
         if (_plan is null || _host is null || _target is null)

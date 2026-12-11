@@ -98,6 +98,7 @@ internal sealed class ToolbarSystem : BaseSystem, IDisposable
                 break;
             case ToolCommand.Fixture: session.GetComponent<Fixtures>().Value.Next(); break;
             case ToolCommand.Save: session.EmitSignal(new SaveStack()); break;
+            case ToolCommand.SaveData: session.AddTag<DataSaveAsked>(); break;
             case ToolCommand.Revert: session.EmitSignal(new RevertStack()); return;
             case ToolCommand.Pause or ToolCommand.Step or ToolCommand.RunFast or ToolCommand.Reset or ToolCommand.NodeBack or ToolCommand.NodeOn:
                 RunStripSystem.Press(command, session);

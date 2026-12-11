@@ -22,6 +22,7 @@ internal static class ToolActions
         (ToolCommand.Cost, "Toggle per-pixel cost map", ""),
         (ToolCommand.Compare, "Toggle compare with saved", "Ctrl+Alt+D"),
         (ToolCommand.Swap, "Swap compare sides", "Ctrl+Alt+Shift+D"),
+        (ToolCommand.SaveData, "Save buffer pools to their data files", ""),
         (ToolCommand.Shot, "Save preview as PNG", "Shift+F12"),
         (ToolCommand.ShotLarge, "Save preview as PNG, 3840 wide", "Ctrl+Shift+F12"),
         (ToolCommand.Docs, "Open shader docs", "`"),

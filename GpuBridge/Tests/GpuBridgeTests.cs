@@ -75,4 +75,25 @@ public sealed class GpuBridgeTests
         Assert.That(bridge.FinalFrameSamples, Is.EqualTo(4));
         Assert.Throws<ArgumentOutOfRangeException>(() => bridge.FinalFrameSamples = 2);
     }
+
+    [Test]
+    public void BufferFillsAndAnswersAreHandedOverOnce()
+    {
+        var bridge = new GpuBridgeChannel();
+        bridge.SetBuffer("points", [1, 2, 3, 4]);
+        bridge.AskBuffer("points");
+        bridge.AskBuffer("points");
+
+        IReadOnlyList<StagedBuffer> fills = bridge.TakeStagedBuffers();
+        Assert.That(fills, Has.Count.EqualTo(1));
+        Assert.That(fills[0].Bytes.ToArray(), Is.EqualTo(new byte[] { 1, 2, 3, 4 }));
+        Assert.That(bridge.TakeStagedBuffers(), Is.Empty);
+        Assert.That(bridge.TakeAskedBuffers(), Is.EqualTo(new[] { "points" }));
+        Assert.That(bridge.TakeAskedBuffers(), Is.Empty);
+
+        Assert.That(bridge.TakeBuffer("points"), Is.Null);
+        bridge.PublishBuffer("points", [9, 8]);
+        Assert.That(bridge.TakeBuffer("points"), Is.EqualTo(new byte[] { 9, 8 }));
+        Assert.That(bridge.TakeBuffer("points"), Is.Null);
+    }
 }

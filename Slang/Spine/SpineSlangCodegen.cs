@@ -162,7 +162,15 @@ internal static class SpineSlangCodegen
             lists.Add(new SpineListSlot(list.Global, list.Type, next++, 0, (int)Math.Clamp(rows, 1, int.MaxValue)));
         }
 
-        return new SpineSlots(components, tags, inboxes, outboxes, lists, Math.Max(next, SpinePlan.FirstUserSlot));
+        List<SpineBufferSlot> buffers = [];
+        foreach (SpineBufferPool pool in ir.BufferPools)
+        {
+            long rows = constants.Evaluate(pool.Rows)
+                ?? throw new XsError(pool.SourceLabel, pool.Line, $"pool Buffer {pool.Name}: rows '{pool.Rows}' isn't a whole-number constant");
+            buffers.Add(new SpineBufferSlot(pool.Name, pool.ElementType, next++, 0, pool.Count, (int)Math.Clamp(rows, 1, int.MaxValue), pool.File));
+        }
+
+        return new SpineSlots(components, tags, inboxes, outboxes, lists, buffers, Math.Max(next, SpinePlan.FirstUserSlot));
     }
 
     private static string EmitDoll1Entry(SpineDoll1System sys, SpineDispatch dispatch, SpineSlots slots, SpineNames names, SpineQuery? query)

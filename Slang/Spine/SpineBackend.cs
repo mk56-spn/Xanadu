@@ -117,7 +117,7 @@ public static class SpineBackend
             strides.Scalars,
             strides.ScalarBytes,
             ir.SurfacePools,
-            ir.BufferPools,
+            strides.Buffers,
             SpineOrder.Sort(steps, afterLists),
             new ShaderRegistry(geomEntries, cornerEntries, fragEntries, SpinePairs.Of(ir)),
             runtime,

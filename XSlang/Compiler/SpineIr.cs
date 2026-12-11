@@ -51,14 +51,13 @@ public sealed record SpineSurfacePool(
     bool Cached,
     IReadOnlyList<string>? After = null);
 
-/// <summary>Pre-declared VRAM pool of Buffer entities.</summary>
-public sealed record SpineBufferPool(
-    string Name,
-    int Count,
-    string ElementType,
-    PoolLife Life,
-    bool History,
-    bool Cached);
+/// <summary>
+/// <c>pool Buffer name[count] { type: T, rows: n[, file: "path"] }</c>: a kept storage buffer of <c>count</c> slots of
+/// <c>n</c> rows of T, reached by its name (<c>name[i]</c> over every row, <c>name.slot(s)</c> for one slot's rows).
+/// With <see cref="File"/>, the world fills it from that shader data file when it loads the plan, and writes it back
+/// there when asked to save (Storage, <c>Assets/ShaderData/&lt;file&gt;.xsd</c>).
+/// </summary>
+public sealed record SpineBufferPool(string Name, int Count, string ElementType, string Rows, string? File, int Line, string SourceLabel);
 
 /// <summary>Stencil test/write mode for a Doll 3 fragment system.</summary>
 public enum SpineStencilMode { None, Volume, Equal, NotEqual, Clear }

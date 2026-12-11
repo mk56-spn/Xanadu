@@ -106,6 +106,16 @@ public sealed record SpineOutboxSlot(string Name, string Type, int BdaSlot, int 
 public sealed record SpineListSlot(string Name, string Type, int BdaSlot, int Stride, int Capacity);
 
 /// <summary>
+/// One <c>pool Buffer</c>: its BDA slot, row type and stride, slots and rows a slot (the buffer holds
+/// <c>Count * Rows</c> rows), and the shader data file it is filled from and saved to, or null.
+/// </summary>
+public sealed record SpineBufferSlot(string Name, string Type, int BdaSlot, int Stride, int Count, int Rows, string? File)
+{
+    /// <summary>Every row of every slot.</summary>
+    public long Bytes => (long)Stride * Count * Rows;
+}
+
+/// <summary>
 /// One CPU-set scalar in the plan's scalar block: its Slang type, where it sits and how big it is, and the value its
 /// <c>[Default(…)]</c> gives it (zero without one), which the world starts with.
 /// </summary>
@@ -130,7 +140,7 @@ public sealed record SpinePlan(
     IReadOnlyList<SpineScalarSlot> Scalars,
     int ScalarBytes,
     IReadOnlyList<SpineSurfacePool> SurfacePools,
-    IReadOnlyList<SpineBufferPool> BufferPools,
+    IReadOnlyList<SpineBufferSlot> Buffers,
     IReadOnlyList<Doll1Step> Doll1Steps,
     ShaderRegistry Shaders,
     SpineRuntimeShaders Runtime,

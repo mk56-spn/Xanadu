@@ -15,6 +15,9 @@ public readonly record struct StagedScalar(string Name, ReadOnlyMemory<byte> Byt
 /// <summary>One staged 2D texture or 2D-array layer upload for the upcoming GPU frame.</summary>
 public readonly record struct StagedTexture(string Name, int Layer, int LayerCount, ReadOnlyMemory<byte> Pixels, int Width, int Height);
 
+/// <summary>One staged fill of a <c>pool Buffer</c>: its bytes from the first row, laid out as the plan's rows.</summary>
+public readonly record struct StagedBuffer(string Name, ReadOnlyMemory<byte> Bytes);
+
 /// <summary>
 /// The sole interface CPU-side systems (UI, Logic, Screens, Tools) see for talking to the GPU ECS Spine.
 /// </summary>
@@ -31,6 +34,21 @@ public interface IGpuBridge
 
     /// <summary>Returns the set-4 bindless index (1..4095) assigned to <paramref name="name"/>, or 0 before it is uploaded.</summary>
     uint TextureIndex(string name);
+
+    /// <summary>
+    /// Fills <c>pool Buffer</c> <paramref name="name"/> from its first row at the next frame, laid out as the plan's rows:
+    /// rows past the bytes are zeroed, bytes past the buffer are cut. A pool the plan lacks is ignored.
+    /// </summary>
+    void SetBuffer(string name, ReadOnlySpan<byte> bytes);
+
+    /// <summary>
+    /// Asks for <c>pool Buffer</c> <paramref name="name"/>'s bytes as they are after the next frame's work;
+    /// <see cref="TakeBuffer"/> hands them over once the GPU has finished that frame.
+    /// </summary>
+    void AskBuffer(string name);
+
+    /// <summary>The bytes the last <see cref="AskBuffer"/> for <paramref name="name"/> brought back, handed over once; null while none waits.</summary>
+    byte[]? TakeBuffer(string name);
 
     /// <summary>Reads rows emitted by the GPU for <paramref name="id"/> from the newest completed fence.</summary>
     ReadOnlySpan<T> ReadOutbox<T>(OutboxId<T> id) where T : unmanaged;
@@ -67,4 +85,13 @@ public interface IGpuBridgeBackend
     void PublishFrame(long frame);
 
     void PublishTextureIndex(string name, uint bindlessIndex);
+
+    /// <summary>The buffer pool fills set since the last frame.</summary>
+    IReadOnlyList<StagedBuffer> TakeStagedBuffers();
+
+    /// <summary>The buffer pools asked for since the last frame, to copy back after this one.</summary>
+    IReadOnlyList<string> TakeAskedBuffers();
+
+    /// <summary>Hands a buffer pool's bytes, copied back after the frame it was asked in, to <see cref="IGpuBridge.TakeBuffer"/>.</summary>
+    void PublishBuffer(string name, ReadOnlySpan<byte> bytes);
 }

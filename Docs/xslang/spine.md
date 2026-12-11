@@ -289,6 +289,21 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
   those pools' passes (names apart by spaces); otherwise passes go in declaration order (`SpineSurfaceGraph.Ordered`).
 - A mesh pair's vertex struct is named for the pair (`_Vert_<system>_<pair>`): one meshlet system drawn by two looks.
 
+### 9.4c Buffer pools and shader data files (2026-12-11)
+- **`pool Buffer name[count] { type: T, rows: n[, file: "path"] }`** is a kept storage buffer of `count` slots of `n`
+  rows, reached by its BDA slot from any system or look: `name[i]` over every row, `name.slot(s)` a slot's `T*` (for
+  `InterlockedAdd`), `name.rows`, `name.count`. It starts zeroed. `type` and `rows` are required; it takes no other
+  option (no history, life or cached).
+- **`file:`** names a shader data file, `Assets/ShaderData/<path>.xsd` (`ShaderDataBinary`: `XSD1`, stride, rows, the
+  row type's name, the rows). It goes the C# way: `ShaderData` (Slang) declares the store, `ShaderDataStore` (Storage)
+  is the only code on the disk, and `GameFiles.Install` hooks it in. Every world fills the buffer from it when it loads
+  a plan (`SpineDataFiles` → `IGpuBridge.SetBuffer`). A file whose row type or stride differs, or that holds more rows
+  than the pool, fails the load loudly.
+- **Saving:** `ISpineWorld.SaveBuffers()` asks the bridge for each file-backed buffer (`AskBuffer`); `SpineBuffers`
+  copies it after that frame and hands it over once the fence is done (`TakeBuffer`), and the world writes it through
+  the store (`TakeBufferSaves` says how it went). In the shader IDE it is the toolbar's DATA button. `learn/tour_data`
+  shows it: paint on the preview, press DATA, and the next load paints it back.
+
 ### 9.5 Known Spine Authoring Gotchas (Save Yourself Time)
 - **One `merge` per target slot:** every `merge` in a Doll 3 fragment takes the next target (MRT). Compute one colour
   across branches and merge it once.
