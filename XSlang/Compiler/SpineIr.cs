@@ -178,6 +178,9 @@ public sealed record SpineIr(
 
     /// <summary>The asserts an IDE build checks, by site number (<see cref="SpineAsserts"/>); none in a game's build.</summary>
     public IReadOnlyList<SpineSite> AssertSites { get; init; } = [];
+
+    /// <summary>The indexes into pools and lists an IDE build checks, by site number (<see cref="SpineBounds"/>).</summary>
+    public IReadOnlyList<SpineSite> BoundsSites { get; init; } = [];
 }
 
 /// <summary>Result of front-end XSlang compilation into <see cref="SpineIr"/>.</summary>

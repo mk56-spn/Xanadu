@@ -193,6 +193,9 @@ public sealed record SpinePlan(
     /// <summary>The asserts an IDE build checks, by site number (<see cref="SpineAssertHits"/>); none in a game's build.</summary>
     public IReadOnlyList<XSlang.Compiler.SpineSite> AssertSites { get; init; } = [];
 
+    /// <summary>The indexes into pools and lists an IDE build checks, by site number (<see cref="SpineBoundsHits"/>).</summary>
+    public IReadOnlyList<XSlang.Compiler.SpineSite> BoundsSites { get; init; } = [];
+
     /// <summary>Presence kinds: every component, then every tag.</summary>
     public int KindCount => Components.Count + Tags.Count;
 

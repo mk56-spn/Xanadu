@@ -47,7 +47,7 @@ internal static class SpineSlangCodegen
                 queries[i] = QueryOf(q++, ed, slots);
         var prep = new SpineQuery(q++, [], [], [.. ir.FragmentSystems.Select(f => SpineRuntimeCodegen.LookKey(f, slots)).Where(k => k >= 0).Distinct()]);
         var layout = WorldLayout(ir, slots, q);
-        string header = SpineAbi.BuildHeader(ir, slots, layout, ambient) + SpineRuntimeCodegen.Shared() + SpineInstrumentation.Header(instrumentation) + SpineLaps.Header() + SpineLoopHits.Header(ir) + SpineAssertHits.Header(ir) + SpinePick.Header(slots);
+        string header = SpineAbi.BuildHeader(ir, slots, layout, ambient) + SpineRuntimeCodegen.Shared() + SpineInstrumentation.Header(instrumentation) + SpineLaps.Header() + SpineLoopHits.Header(ir) + SpineAssertHits.Header(ir) + SpineBoundsHits.Header(ir) + SpinePick.Header(slots);
         var names = new SpineNames(slots);
         int prepArgs = ir.Doll1Systems.Count;
 

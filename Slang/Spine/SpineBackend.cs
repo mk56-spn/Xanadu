@@ -29,7 +29,7 @@ public static class SpineBackend
 
     private static SpinePlan Compile(SpineIr ir, SpineInstrumentation? instrumentation)
     {
-        ir = SpineLinks.Declare(SpineAssertHits.Prepare(SpineLoopHits.Prepare(SpineLaps.Prepare(SpineInstrumentation.Prepare(ir, instrumentation)))));
+        ir = SpineLinks.Declare(SpineBoundsHits.Prepare(SpineAssertHits.Prepare(SpineLoopHits.Prepare(SpineLaps.Prepare(SpineInstrumentation.Prepare(ir, instrumentation))))));
         SpineLibrary.Prepared prepared = SpineLibrary.Prepare(LibraryPath, ir.SlangImports);
         string? library = prepared.Folder;
         SpineSlangCodegen.EmittedModule emitted = SpineSlangCodegen.EmitAll(ir, instrumentation, prepared.HasAmbient);
@@ -49,6 +49,10 @@ public static class SpineBackend
 
         List<Doll1Step> steps = [];
         List<IReadOnlyList<string>> afterLists = [];
+        // What the IDE's builds watch is counted with atomics in any order: it orders nothing.
+        HashSet<int> watched = [.. emitted.Slots.Outboxes
+            .Where(o => o.Name is SpineLoopHits.Outbox or SpineAssertHits.Outbox or SpineBoundsHits.Outbox)
+            .Select(o => o.BdaSlot)];
         for (int i = 0; i < ir.Doll1Systems.Count; i++)
         {
             SpineDoll1System sys = ir.Doll1Systems[i];
@@ -60,6 +64,8 @@ public static class SpineBackend
             List<int> reads = [], writes = [];
             for (int k = 0; k < used.Length; k++)
             {
+                if (watched.Contains(used[k]))
+                    continue;
                 if (access[k] is GraphAccess.Read or GraphAccess.ReadWrite)
                     reads.Add(used[k]);
                 if (access[k] is GraphAccess.Write or GraphAccess.ReadWrite)
@@ -128,6 +134,7 @@ public static class SpineBackend
         {
             LoopSites = ir.LoopSites,
             AssertSites = ir.AssertSites,
+            BoundsSites = ir.BoundsSites,
         };
     }
 

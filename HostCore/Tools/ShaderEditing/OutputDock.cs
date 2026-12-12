@@ -130,6 +130,9 @@ internal sealed class OutputDock : IDisposable
             failed.AddRange(spine.Spine.AssertHits().Select(hit => new FailedCheck(
                 new DebugSite(hit.Site.Label, hit.Site.Line, SpineAssertHits.Mark, 0, Check: true), (int)hit.Threads,
                 hit.Entity is { } id ? $"assert failed, first for entity {id}" : "assert failed")));
+            failed.AddRange(spine.Spine.BoundsHits().Select(hit => new FailedCheck(
+                new DebugSite(hit.Site.Label, hit.Site.Line, SpineBoundsHits.Mark, 0, Check: true), (int)hit.Times,
+                $"index {(int)hit.Index} is out of range, so the last row was used instead")));
         }
         string checksSaid = string.Join('\n', failed.Select(check => $"{check.Site.Line}:{check.Threads}:{check.Text}"));
         if (checksSaid != _checks)

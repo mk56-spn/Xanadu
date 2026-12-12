@@ -22,8 +22,8 @@ public static class SpineIrBuilder
 {
     public static SpineIr Build(XsProgram program, bool guardLoops = false)
     {
-        List<SpineSite>? loops = guardLoops ? [] : null;
-        List<SpineSite>? asserts = guardLoops ? [] : null;
+        var watches = new SpineWatches(guardLoops);
+        watches.Buffers(program);
         List<string> modules = [];
         List<string> imports = [];
         List<string> slangImports = [];
@@ -80,13 +80,10 @@ public static class SpineIrBuilder
                         AddPool(pool, surfacePools, bufferPools, file.Label);
                         break;
                     case SystemItem sys:
-                        AddSystem(sys, file, doll1, geometry, corners, fragments, loops, asserts);
+                        AddSystem(sys, file, doll1, geometry, corners, fragments, watches);
                         break;
                     case SlangItem slang:
-                        string text = slang.At.Of(file.Text);
-                        if (loops is not null)
-                            text = SpineLoopGuards.Guard(text, file.Text, slang.At.Start, file.Label, loops);
-                        text = SpineAsserts.Rewrite(text, file.Text, slang.At.Start, file.Label, asserts);
+                        string text = watches.Code(slang.At.Of(file.Text), file, slang.At.Start);
                         if (SlangImport(text) is { } module)
                         {
                             if (!slangImports.Contains(module))
@@ -116,8 +113,9 @@ public static class SpineIrBuilder
             modules, imports, slangImports, components, tags, inboxes, outboxes, uniforms, textures,
             surfacePools, bufferPools, doll1, geometry, corners, fragments, helpers, WorldCaps: worldCaps)
         {
-            LoopSites = loops ?? [],
-            AssertSites = asserts ?? [],
+            LoopSites = watches.Loops ?? [],
+            AssertSites = watches.Asserts ?? [],
+            BoundsSites = watches.Bounds ?? [],
         };
     }
 
@@ -161,13 +159,12 @@ public static class SpineIrBuilder
         List<SpineGeometrySystem> geometry,
         List<SpineCornerSystem> corners,
         List<SpineFragmentSystem> fragments,
-        List<SpineSite>? loops,
-        List<SpineSite>? asserts)
+        SpineWatches watches)
     {
         string bodyText = sys.Body.Of(file.Text);
-        if (loops is not null)
-            bodyText = SpineLoopGuards.Guard(bodyText, file.Text, sys.Body.Start, file.Label, loops);
-        bodyText = SpineAsserts.Rewrite(bodyText, file.Text, sys.Body.Start, file.Label, asserts);
+        int start = sys.Body.Start;
+        if (sys.Domain is FragmentDomain or CornerDomain or MeshletDomain)
+            bodyText = watches.Code(bodyText, file, start);
         if (sys.Domain is FragmentDomain frag)
         {
             List<SpineMergeTarget> merges = ExtractMerges(sys, file.Text);
@@ -189,6 +186,7 @@ public static class SpineIrBuilder
         else
         {
             (string body, List<SpineLocalList> lists) = LocalLists(sys.Name, bodyText);
+            body = watches.Code(body, file, start, lists);
             doll1.Add(new SpineDoll1System(
                 sys.Name, sys.IsPublic, sys.Domain, sys.After, sys.Reads, sys.Writes,
                 RepeatOf(sys.Repeat), sys.When, sys.LaunchedBy, body, sys.Statements, lists, sys.Line, file.Label));

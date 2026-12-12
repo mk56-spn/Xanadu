@@ -24,6 +24,7 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
     private static readonly OutboxId<uint> RangesOutbox = new(FrameRanges.List);
     private static readonly OutboxId<uint> LoopHitsOutbox = new(SpineLoopHits.Outbox);
     private static readonly OutboxId<uint> AssertsOutbox = new(SpineAssertHits.Outbox);
+    private static readonly OutboxId<uint> BoundsOutbox = new(SpineBoundsHits.Outbox);
     private readonly SpineInspection _inspection = new();
     private readonly SpineStage _stage = new(renderer, backdrop, "spine ide preview");
     private Vector2 _pointer;
@@ -179,6 +180,10 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
     /// <summary>The asserts that failed since the plan loaded, how many threads, the first entity (<see cref="SpineAssertHits"/>).</summary>
     public List<(XSlang.Compiler.SpineSite Site, uint Threads, uint? Entity)> AssertHits() =>
         World is null || Plan is not { AssertSites.Count: > 0 } plan ? [] : SpineAssertHits.Read(plan.AssertSites, World.Bridge.ReadOutbox(AssertsOutbox));
+
+    /// <summary>The indexes that went past their pool or list since the plan loaded (<see cref="SpineBoundsHits"/>).</summary>
+    public List<(XSlang.Compiler.SpineSite Site, uint Times, uint Index)> BoundsHits() =>
+        World is null || Plan is not { BoundsSites.Count: > 0 } plan ? [] : SpineBoundsHits.Read(plan.BoundsSites, World.Bridge.ReadOutbox(BoundsOutbox));
 
     public (float Low, float High)? ReadRange(int slot)
     {

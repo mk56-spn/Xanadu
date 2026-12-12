@@ -535,8 +535,14 @@ The GPU is the sandbox (agents.md), and a whole game is a lot of user code in it
       journal (`IShaderStackStore.Journal`, `user://shader-journal`) when they change, checked every 2 s; the next
       start puts them back as the stacks' unsaved edits (•, SAVE keeps, REVERT drops) with a toast. Shot runs leave it
       alone. Not checked by eye: a real crash and restart (needs a shown window).
-- [ ] **Bounds checks.** A debug build checks every pool and list read and write; one out of range turns the preview
-      magenta there and is a problem on its line, as UB is. The release build has none.
+- [x] **Bounds checks** (2026-12-12): the IDE's builds turn every `name[i]` on a `pool Buffer` or a system's
+      `list` into `name[_spineAt(site, i, capacity)]` (`SpineBounds`, `SpineBoundsHits`). An index out of range is
+      counted at its line with the first bad index and clamped to the last row, so the GPU never reads or writes past
+      the storage and the line carries a problem. A game's build has none. Not done: the preview turning magenta there,
+      and outboxes and inboxes indexed by name. What the IDE watches (loop hits, asserts, bounds) is counted with
+      atomics and never orders systems: before, every system with a guarded loop wrote the hits outbox, which gave
+      them write-after-write edges in author order and could cycle against an `after` (walk's shapes ran out of
+      order in IDE builds).
 - [x] **GPU asserts** (2026-12-12): `assert(hp >= 0);` in a system or a helper. The IDE's builds make each
       `_spineAssert(site, cond)` (`SpineAsserts`, `SpineAssertHits`): a failure counts its thread in `spineAsserts`
       and keeps the first entity it failed for (an entity system says which entity its thread runs). A count that rose
@@ -579,4 +585,4 @@ A game is tens of files joined by `use`.
 3. ~~§12.3 compiles that keep the world, then snapshots~~ (done 2026-12-12).
 4. ~~§12.4 pick and inspect, the cap gauges and §10.6's overflow runs~~ (done 2026-12-12); editing what is inspected left.
 5. ~~§12.2 record and replay; §12.8 the game exe running a stack~~ (done 2026-12-12); a tape saved as a fixture left.
-6. The rest: §12.5 bounds checks (~~asserts~~ done 2026-12-12), §12.6, §12.7, the frame ring.
+6. The rest: ~~§12.5 bounds checks and asserts~~ (done 2026-12-12), §12.6, §12.7, the frame ring.
