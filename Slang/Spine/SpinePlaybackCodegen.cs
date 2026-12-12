@@ -54,6 +54,8 @@ internal static class SpinePlaybackCodegen
         int threads = SpinePlan.PlaybackThreads;
         source.Append($"[shader(\"compute\")] [numthreads({threads}, 1, 1)]\n");
         source.Append($"void {Entry}(uint3 _gid : SV_GroupThreadID)\n{{\n    uint t = _gid.x;\n");
+        // Nothing recorded (most steps, most frames): nothing to change, only the counters to settle.
+        source.Append("    if (_spinePbCommands() == 0u) { if (t == 0u) _spine_pb_end_at(); return; }\n");
         foreach ((string name, SpinePlaybackOver over) in Phases)
         {
             source.Append(over switch
