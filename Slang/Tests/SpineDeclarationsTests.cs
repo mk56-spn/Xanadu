@@ -1,3 +1,4 @@
+using System.Linq;
 using NUnit.Framework;
 
 namespace Xanadu.Slang.Tests;
@@ -44,4 +45,11 @@ public sealed class SpineDeclarationsTests
 
     [Test]
     public void ALocalIsNot() => Assert.That(Found.Find("x = inner;", 5), Is.Null);
+
+    [Test]
+    public void TheOutlineHasTheModulesItemsAndNotItsUses() =>
+        Assert.That(SlangOutline.Find(Module).Select(entry => $"{entry.KindLabel} {entry.Name}"), Is.EqualTo(new[]
+        {
+            "type Ship", "type SwarmFloor", "global spawnRate", "global swarmBinds", "global SwarmWidth", "function swarmField", "system swarm_start",
+        }));
 }

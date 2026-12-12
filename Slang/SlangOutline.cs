@@ -40,8 +40,12 @@ public static partial class SlangOutline
     [GeneratedRegex(@"\b(?:struct|enum|interface|component)\s+([A-Za-z_]\w*)")]
     private static partial Regex NamedType();
 
-    [GeneratedRegex(@"^\s*tag\s+([A-Za-z_]\w*)\s*$")]
+    [GeneratedRegex(@"^\s*(?:public\s+)?tag\s+([A-Za-z_]\w*)\s*$")]
     private static partial Regex TagDecl();
+
+    /// <summary>A Spine pool, whose settings are a brace block: <c>pool Buffer binds[1] { … };</c>.</summary>
+    [GeneratedRegex(@"^\s*(?:public\s+)?pool\s+\w+\s+([A-Za-z_]\w*)")]
+    private static partial Regex PoolHead();
 
     /// <summary>A function's name: the last word before the first parenthesis at the top of its head.</summary>
     [GeneratedRegex(@"([A-Za-z_]\w*)\s*(?:<[^<>()]*>\s*)?\($")]
@@ -56,7 +60,7 @@ public static partial class SlangOutline
     [GeneratedRegex(@"\b([A-Za-z_]\w*)\s*\(")]
     private static partial Regex CallWord();
 
-    private static readonly HashSet<string> NotDeclarations = ["import", "typedef", "typealias", "return", "using", "module", "implementing", "__include"];
+    private static readonly HashSet<string> NotDeclarations = ["import", "use", "typedef", "typealias", "return", "using", "module", "implementing", "__include"];
 
     public static List<OutlineEntry> Find(string text, IEnumerable<string>? others = null)
     {
@@ -128,6 +132,8 @@ public static partial class SlangOutline
         string head = Unattributed(source[start..brace]);
         if (SystemHead().Match(head) is { Success: true } system)
             return (system.Groups[1].Value, start + system.Groups[1].Index, OutlineKind.System);
+        if (PoolHead().Match(head) is { Success: true } pool)
+            return (pool.Groups[1].Value, start + pool.Groups[1].Index, OutlineKind.Global);
         if (NamedType().Match(head) is { Success: true } type)
             return (type.Groups[1].Value, start + type.Groups[1].Index, OutlineKind.Type);
         int open = TopParen(head);

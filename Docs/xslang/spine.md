@@ -567,13 +567,15 @@ The GPU is the sandbox (agents.md), and a whole game is a lot of user code in it
 
 A game is tens of files joined by `use`.
 
-- [ ] Go to definition and find references across the stack and the library; workspace symbol search (components,
+- [x] Go to definition and find references across the stack and the library; workspace symbol search (components,
       systems, looks, pools); an outline of the open file. `CaretUsages`, `CallHierarchyList` and `QuickPick` are the
       pieces to grow. Done (2026-12-12): Ctrl+B (and Ctrl+click) reaches the Spine modules a stack uses: every `.xs`
       under `Assets/Shaders/Spine` is read with the Slang library (`SpineSources`), its top-level names (components,
       tags, systems, structs, pools, boxes, uniforms, constants, functions) and the module itself by its `use`
-      (`SlangLibraryDeclarations.FromModules(…, spine)`), opened read-only; Ctrl+Alt+Shift+N lists them too. Left:
-      find references across files, an outline.
+      (`SlangLibraryDeclarations.FromModules(…, spine)`), opened read-only; Ctrl+Alt+Shift+N lists them too. Find
+      references (Ctrl+Alt+F7) already searches every file of the stack, and a stack opened on a module holds its
+      whole `use` closure (engine modules included). The outline (Ctrl+F12, `SlangOutline`) reads Spine: pools, `public
+      tag`s as types, `use`s left out.
 - [x] **Problems from every file of the stack**, not only the open one, in one list (2026-12-12). The Slang a
       program lowers to marks each system body and helper with `#line` to its `.xs` file and line, `#line default`
       after (`SpineLines`), so Slang's problems land on the module's line, not on line 0. Modules read from disk
