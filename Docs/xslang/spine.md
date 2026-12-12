@@ -147,7 +147,7 @@ A part another domain needs moves up to where both reach it (a material many thi
     boxes are still a raw canvas item (foreign), so above the line they would paint under its Spine backing; they need
     to be rows too. Editor image_view and probe_lanes wait on the IDE's instruments (§8.5).
 
-### 8.5 Tools
+### 8.5 Tools (the shader IDE as a game IDE: §12)
 - [ ] Labs, `Tools/Shaders`, `Tools/Bench`, visual tests on the Spine.
 - [ ] The IDE's `StackGraphView` / `PlanInspector` / `DataTableView` on `SpinePlan` steps, `DebugStepCut` and
       `ReadOutbox`; `WorkspaceExplorer` / `ShaderStacks` opening Spine modules (one file a module, `use` imports) and
@@ -262,19 +262,8 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
    multi-file tutorials (item 5). The other §9.3 questions, then the rest of §8.4.
 2. **§8.5 remaining tools.**
 3. **§8.6 cutover**, stage by stage.
-
-### 9.4b Passes, views and looks drawn into a pool (2026-12-10, Docs/xslang/lighting.md §6)
-- **`each fragment px of entity e (…) [with …] into pool`:** a look drawn into every surface of `pool`, each entity
-  that wears its columns and tags, whatever its `Target` (draw prep's `_spinePrepInto`). A look without `into` draws
-  an entity into the surface its `Target` names, as before. One entity can so be drawn by several looks into several
-  surfaces (the z-pass, the sun's cascades, a cubemap's faces, the light).
-- **`passSurface`:** the surface the pass being drawn draws into (0 FinalFrame); `pool.slot(i).id` names a pool's.
-- **Views per surface (`engine/view.xs`):** the eye is the `View` with no `Target`; a `View` whose `Target` is a
-  surface draws that surface. `viewDrawing(view_find.found, view_find.drawing)` is the pass's view; the meshlets project
-  with it.
-- **`after:` on a surface pool:** `pool Surface frameLight[1] { …, after: frameAo sunShadow }` draws its passes after
-  those pools' passes (names apart by spaces); otherwise passes go in declaration order (`SpineSurfaceGraph.Ordered`).
-- A mesh pair's vertex struct is named for the pair (`_Vert_<system>_<pair>`): one meshlet system drawn by two looks.
+4. **§12, the shader IDE as the game IDE**, in its own order (§12.9). Its first step (the viewport in the middle) is
+   UI only and can go any time; the steps after it lean on W7 and §10.6.
 
 ### 9.4b Passes, views and looks drawn into a pool (2026-12-10, Docs/xslang/lighting.md §6)
 - **`each fragment px of entity e (…) [with …] into pool`:** a look drawn into every surface of `pool`, each entity
@@ -435,3 +424,126 @@ project-wide using. **Port these onto `ISpineWorld` (or delete them with §8.6),
   `EffectCompute`, `Gpu/FrameTargets`, `HostTextures`, `Passes/{ComputeNodes,DrawPass,GraphRunner,ImageDraws,ListAddresses}`
   and `PipelineDiskCache`.
 - Tools: `Labs/RadianceLab`.
+
+---
+
+## 12. The shader IDE as the game IDE (written 2026-12-12)
+
+The shader IDE (`Tools/Shaders`, `HostCore/Tools/ShaderEditing`) is becoming where whole games get written: a stack
+under `Spine/game/` is the game, its pools are the game's state, and the preview is where it plays. It was laid out
+for one look beside its code. This section lists what a GPU-only game needs from it, so each need is met in the Spine's
+terms before content works around the gap. The rules of §8 hold: the GPU decides, the CPU moves data, and nothing here
+builds CPU machinery a GPU system could do.
+
+**Already there, to build on:** the preview takes the keys while it has them (`PlayStandIns`, `SpinePreview.Play` →
+`SpineInput.Send` → `engine/input.xs`'s `KeyBits`); `PreviewExpand` grows the preview over the stage; `SpineSounds`
+hears sounds from the world; pause, STEP, RUN 10 s, RESET and NODE ◀ ▶ (`DebugStepCut`); fixtures; PERF, DATA and
+OUTPUT docks; INSPECT / UB / VALUE / COST / COMPARE; `LocalHistory` keeps a copy at each save; DATA saves file-backed
+pools (§9.4c); song playback and file watching.
+
+### 12.1 Layout: the game in the middle
+
+Today the code takes the centre and the preview is a 680-wide box on the right (`ShaderToolLayout.PreviewWidth`).
+For a game that is backwards.
+
+- [ ] **The viewport is the shell's centre region**, growing with the window at 16:9, with a size picker (the
+      1920x1080 design space, ½, ¼) so a game is checked at the sizes it will run at. The code moves to the right
+      region (wider than 680: the split is dragged) or to a tab beside the viewport, with SPLIT kept for both.
+      `Shell` already has the regions; this is a swap of what goes in which slot, not a library change.
+- [ ] **PLAY mode (F5):** every dock folds, the viewport fills the window and has the keys; Esc gives them back.
+      `PreviewExpand` is most of it already.
+- [ ] **The overlays move onto the viewport.** TRIANGLES, UV, INSPECT, UB, VALUE, COST and COMPARE are ways of
+      looking at the viewport: one overlay menu in its corner. The header keeps the run controls, the view switch and
+      the file actions. It overflows today (LOOK is cut off at 1920).
+- [ ] **A frame budget in the header** ("6.2 / 16.6 ms", in the warning colour when over), from the times PERF
+      already has. PERF keeps the detail.
+
+### 12.2 Input: actions, focus, replay
+
+- [ ] **Who has the keys is shown**: a frame on the viewport while the game has them, and one key to give them back.
+      A game takes the keyboard for real, unlike a look that only reads the pointer.
+- [ ] **Actions, not keys.** A game declares what it listens for (`Fire`, `Move`) and which keys and pad buttons
+      are bound to each, as data in the stack. `engine/input.xs` turns `KeyBits` into actions on the GPU, so a game
+      never tests `KeySpace` itself and a rebind is a data change. Pads come in through the same `SpineInput.Send`.
+- [ ] **Record and replay.** The CPU keeps what it already sends each frame (the `KeyBits`, the pointer and the
+      frame index) in a ring; a replay sends it back in order from RESET, with the clock stepped as recorded. Given the
+      same plan, data files and input, a GPU sim is deterministic up to float atomics' order, which the replay will
+      expose. A recording saved through Storage can be a fixture (`StackFixtures`), so a bug report is a file.
+
+### 12.3 State across edits
+
+A game's state is its pools. A compile that drops them sends the author back to replaying up to where they were, on
+every edit.
+
+- [ ] **A compile keeps the world when it can.** Components and pools whose layout is unchanged keep their rows;
+      changed ones carry their fields over by name (dropped fields go, new fields take their defaults); only a pool
+      whose type changed past that starts empty, and the status bar says which. This is the same problem as W7's open
+      point (§8.7: the world must survive a plan swap that changes its layout); solve it once, there.
+- [ ] **Snapshots.** Save and restore the whole world (every pool, the archetype table, surfaces with `History`, the
+      clock) into a slot: "save state 1 / load state 1". It is §9.4c's buffer saving over everything, held in memory
+      unless written to a file. A snapshot plus a replay (§12.2) puts a run back at any frame.
+- [ ] **A frame ring.** The last N frames kept as snapshots on the GPU (N from the memory it costs), scrubbed with a
+      slider when paused. NODE ◀ ▶ steps inside a frame; this steps across frames. Costly; after snapshots.
+
+### 12.4 Seeing the world as entities
+
+RESOURCES lists the plan's lists, values and images; a game's author thinks in entities.
+
+- [ ] **Pick and inspect.** Clicking the viewport in an inspect mode names the Doll 1 entity drawn there (draw prep
+      already knows each fragment's `e`, §1); an inspector shows its components and tags, read back from the world,
+      and an edit writes a component through the bridge by name (§8.6 stage 2's "the CPU writes components by name").
+- [ ] **The world browser.** F3's world viewer (`SpineWorldViewer`) as a dock: archetypes, counts, and the entities
+      of one, filtered by tag. Once §10.7's entity tree is mirrored, a hierarchy.
+- [ ] **Pool and cap gauges.** Every pool and every cap (`idCap`, `archCap`, heap, command stream, `Draws`,
+      `Meshlets`…) shown as used / capacity, turning to the warning colour near full. §10.6 makes a full cap loud;
+      this shows it coming. A pool silently full is the classic bug of a GPU-driven game.
+
+### 12.5 The sandbox: user code must not take the tool down
+
+The GPU is the sandbox (agents.md), and a whole game is a lot of user code in it.
+
+- [ ] **Hangs.** An endless loop in a system loses the device. Two parts: the compiler caps loops a debug build
+      can't prove finish (a counter that breaks out and writes a problem on the line, as UB does), and the host
+      recovers from a lost device by standing the device back up and reloading the plan, without quitting.
+- [ ] **Edits survive anything.** Unsaved buffers are journalled through Storage every few seconds and offered back
+      after a crash. `LocalHistory` covers saved copies only.
+- [ ] **Bounds checks.** A debug build checks every pool and list read and write; one out of range turns the preview
+      magenta there and is a problem on its line, as UB is. The release build has none.
+- [ ] **GPU asserts.** `assert(hp >= 0)` in a system: the first one that fails in a frame writes its line and entity
+      to an outbox, the run pauses at that frame, and the editor opens the line. It is the GPU's breakpoint.
+
+### 12.6 Code at game scale
+
+A game is tens of files joined by `use`.
+
+- [ ] Go to definition and find references across the stack and the library; workspace symbol search (components,
+      systems, looks, pools); an outline of the open file. `CaretUsages`, `CallHierarchyList` and `QuickPick` are the
+      pieces to grow.
+- [ ] **Problems from every file of the stack**, not only the open one, in one list.
+
+### 12.7 Assets and sound
+
+- [ ] **An asset dock**: textures, meshes, sounds and shader data files (`.xsd`) with thumbnails, each dragged into
+      the code as the reference it needs. Files come through Storage's stores (agents.md, Files), and changes on disk
+      reload as stacks already do.
+- [ ] **Sounds from the game.** A system writes "play this sound, this loud, here" rows to an outbox, and the CPU
+      mixer plays them (`SpineSounds` is the start of it). The GPU says what happens; the CPU only plays it.
+
+### 12.8 One runtime: the IDE preview is the game
+
+- [ ] **The game exe runs a stack**: `./run.sh game --stack=game/swarm/play`, the same `ISpineWorld`, plan, data
+      files and input path the preview uses, with no IDE around it. If the preview and the game ever drift, "it works
+      in the IDE" means nothing, so this goes in early and stays the only way a Spine game runs.
+- [ ] **A project above stacks**: the stack it starts from, its scenes (stacks it moves between), its settings and
+      its asset folders, as one file Storage owns. Moving between scenes is a plan swap, which W7 and §12.3 already
+      make keep what should be kept.
+
+### 12.9 Order
+
+1. §12.1 the viewport in the middle and the overlay menu: UI only, and it changes how the tool feels.
+2. §12.2 the keys shown, then actions.
+3. §12.5 hang recovery and the edit journal, before games get big enough to lose work to.
+4. §12.3 compiles that keep the world (with §8.7 W7), then snapshots.
+5. §12.4 pick and inspect, and the cap gauges (with §10.6's overflow runs).
+6. §12.2 record and replay; §12.8 the game exe running a stack.
+7. The rest: §12.5 bounds checks and asserts, §12.6, §12.7, the frame ring.
