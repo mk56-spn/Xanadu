@@ -502,8 +502,14 @@ every edit.
       copy, or the carry pass by name when the code changed since), so BACK works after an edit. Slots outlive plan
       swaps. Left: more slots in the IDE, surfaces and `History`, the clock, writing a snapshot to a file; a snapshot
       plus a replay (§12.2) puts a run back at any frame.
-- [ ] **A frame ring.** The last N frames kept as snapshots on the GPU (N from the memory it costs), scrubbed with a
-      slider when paused. NODE ◀ ▶ steps inside a frame; this steps across frames. Costly; after snapshots.
+- [x] **A frame ring** (2026-12-12), as snapshots plus the tape rather than a snapshot a frame: `FrameRing` keeps a
+      snapshot every 240 frames of the tape in slots 1.. (as many as 512 MB of world copies hold, 2 to 8). "-1 s"
+      puts back the last snapshot at or before the frame a second back, replays the tape up to it and holds there
+      paused (`InputTape.ReplayTo`); pressed again it goes back further, as far as the ring reaches; play goes on live
+      from there, the tape after it dropped. RESET, REPLAY and BACK empty the ring. Checked: from tape frame 649 it
+      went back to 636 through the snapshot at 480 and held paused. Not checked: that the frame held matches the
+      first time through pixel for pixel (swarm isn't deterministic; walk would show it). Left: a slider over the
+      reach, and stepping a frame back.
 
 ### 12.4 Seeing the world as entities
 
@@ -593,4 +599,4 @@ A game is tens of files joined by `use`.
 3. ~~§12.3 compiles that keep the world, then snapshots~~ (done 2026-12-12).
 4. ~~§12.4 pick and inspect, the cap gauges and §10.6's overflow runs~~ (done 2026-12-12), and editing what is inspected.
 5. ~~§12.2 record and replay; §12.8 the game exe running a stack~~ (done 2026-12-12), and tapes as files.
-6. The rest: ~~§12.5 bounds checks and asserts~~ (done 2026-12-12), §12.6, §12.7, the frame ring.
+6. The rest: ~~§12.5 bounds checks and asserts, the frame ring~~ (done 2026-12-12), §12.6, §12.7.

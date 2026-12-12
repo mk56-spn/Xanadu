@@ -61,6 +61,12 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
                 run.Restart();
                 fx.Spine.Replay();
                 break;
+            case ToolCommand.Rewind when view is EffectPreview { Spine.Active: true } fx:
+                if (fx.Spine.Back(1f))
+                    run.Play();
+                else
+                    session.AddComponent(new CompileStatus("the frame ring doesn't reach that far back", UiRole.Bad));
+                break;
             case ToolCommand.Tape when view is EffectPreview { Spine.Active: true } fx:
                 (string? path, string? problem) = fx.Spine.Tape.Save(fx.Label);
                 session.AddComponent(path is not null
@@ -89,6 +95,9 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
     private void Show(Entity session, float clock, PerfTracker perf)
     {
         PreviewRun? run = session.GetComponent<ShaderPreview>().View.Run;
+        // The frame ring got back to its frame: hold there.
+        if (run is not null && session.GetComponent<ShaderPreview>().View is EffectPreview { Spine.Active: true } fx && fx.Spine.TakeArrived())
+            run.Pause();
         if (run is not null && PauseAt is { } at && run.Ran >= at)
         {
             PauseAt = null;

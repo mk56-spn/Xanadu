@@ -24,6 +24,9 @@ internal sealed class InputTape
     private readonly List<(SpineInputFrame Input, float Time, float Dt)> _frames = [];
     private int _played = -1;
 
+    /// <summary>Where a replay of part of the tape stops (<see cref="ReplayTo"/>); null plays to its end.</summary>
+    private int? _stopAt;
+
     /// <summary>Frames kept since the last RESET.</summary>
     public int Count => _frames.Count;
 
@@ -35,6 +38,36 @@ internal sealed class InputTape
     {
         _frames.Clear();
         _played = -1;
+        _stopAt = null;
+    }
+
+    /// <summary>
+    /// Plays frames <paramref name="from"/> up to (not with) <paramref name="to"/>, then drops the rest: what comes
+    /// after is a new run from there (the frame ring's way back).
+    /// </summary>
+    public void ReplayTo(int from, int to)
+    {
+        _played = Math.Clamp(from, 0, _frames.Count);
+        _stopAt = Math.Clamp(to, _played, _frames.Count);
+    }
+
+    /// <summary>A part replay has played up to its stop: the next frame would be live (<see cref="ReplayTo"/>).</summary>
+    public bool AtStop => _played >= 0 && _stopAt is { } stop && _played >= stop;
+
+    /// <summary>The frame the world runs next, counted from the tape's start: the replay's place, else the tape's end.</summary>
+    public int Position => _played >= 0 ? _played : _frames.Count;
+
+    /// <summary>The frame, counted from the tape's start, whose clock is <paramref name="seconds"/> before the last one run.</summary>
+    public int Before(float seconds)
+    {
+        int last = Math.Min(Position, _frames.Count) - 1;
+        if (last < 0)
+            return 0;
+        float at = _frames[last].Time - seconds;
+        int i = last;
+        while (i > 0 && _frames[i].Time > at)
+            i--;
+        return i;
     }
 
     /// <summary>Plays the tape from its first frame; the caller starts the world again.</summary>
@@ -45,9 +78,12 @@ internal sealed class InputTape
     /// </summary>
     public (SpineInputFrame Input, float Time, float Dt) Next(SpineInputFrame live, float time, float dt)
     {
-        if (_played >= 0 && _played < _frames.Count)
+        if (_played >= 0 && _played < (_stopAt ?? _frames.Count))
             return _frames[_played++];
+        if (_played >= 0 && _stopAt is { } stop)
+            _frames.RemoveRange(stop, _frames.Count - stop);
         _played = -1;
+        _stopAt = null;
         if (_frames.Count < Most)
             _frames.Add((live, time, dt));
         return (live, time, dt);

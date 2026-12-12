@@ -80,6 +80,8 @@ internal sealed class ShaderToolLayout
                     "Start the stack again: its kept lists, histories and caches dropped and its clock at 0, as a new compile does, without compiling")),
                 new Custom(p => Tool(p, "REPLAY", ToolCommand.Replay,
                     "Run a Spine world again from RESET on the input it had, frame for frame, then on yours: the same play against the code as it is now")),
+                new Custom(p => Tool(p, "-1 s", ToolCommand.Rewind,
+                    "Go back a second of a Spine world's run and hold there: the frame ring's snapshot before it, replayed up to it. Play goes on from there")),
                 new Custom(p => Tool(p, "TAPE", ToolCommand.Tape,
                     "Save the input REPLAY would run on as a tape, named for the stack, in user://spine-tapes: --tape=name replays it in the IDE or the game exe")),
                 new Custom(p => Tool(p, "SNAP", ToolCommand.Snap,

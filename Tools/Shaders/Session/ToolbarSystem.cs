@@ -112,7 +112,7 @@ internal sealed class ToolbarSystem : BaseSystem, IDisposable
             case ToolCommand.Save: session.EmitSignal(new SaveStack()); break;
             case ToolCommand.SaveData: session.AddTag<DataSaveAsked>(); break;
             case ToolCommand.Revert: session.EmitSignal(new RevertStack()); return;
-            case ToolCommand.Pause or ToolCommand.Step or ToolCommand.RunFast or ToolCommand.Reset or ToolCommand.Replay or ToolCommand.Tape or ToolCommand.Snap or ToolCommand.Restore or ToolCommand.NodeBack or ToolCommand.NodeOn:
+            case ToolCommand.Pause or ToolCommand.Step or ToolCommand.RunFast or ToolCommand.Reset or ToolCommand.Replay or ToolCommand.Tape or ToolCommand.Rewind or ToolCommand.Snap or ToolCommand.Restore or ToolCommand.NodeBack or ToolCommand.NodeOn:
                 RunStripSystem.Press(command, session);
                 break;
         }

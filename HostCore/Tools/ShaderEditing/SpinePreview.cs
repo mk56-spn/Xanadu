@@ -33,6 +33,11 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
     /// <summary>The input of every frame since RESET (<see cref="InputTape"/>): REPLAY runs it again.</summary>
     public InputTape Tape { get; } = new();
 
+    private readonly FrameRing _ring = new();
+
+    /// <summary>A way back (<see cref="Back"/>) reached its frame: the run should hold there. Read once.</summary>
+    public bool Arrived { get; private set; }
+
     public bool Active => _stage.Active;
 
     /// <summary>
@@ -59,6 +64,7 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
     public string? Show(SpinePlan plan)
     {
         string? kept = _stage.Show(plan);
+        _ring.Use(plan);
         // A tape asked for at start (--tape=name) runs the first stack shown from RESET on it.
         if (InputTape.StartAsked is { } name)
         {
@@ -111,7 +117,10 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
     {
         bool back = World is { Active: true } world && Fault is null && world.Restore(0);
         if (back)
+        {
             Tape.Clear();
+            _ring.Clear();
+        }
         return back;
     }
 
@@ -119,13 +128,34 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
     public void Reset()
     {
         Tape.Clear();
+        _ring.Clear();
         _stage.Restart();
+    }
+
+    /// <summary>
+    /// Goes back <paramref name="seconds"/> of the run (<see cref="FrameRing"/>): the world from the ring's snapshot
+    /// before it, replayed up to it and held there (<see cref="Arrived"/>). False when the ring doesn't reach.
+    /// </summary>
+    public bool Back(float seconds)
+    {
+        if (World is not { Active: true } world || Fault is not null || (Tape.Replaying && !Tape.AtStop))
+            return false;
+        return _ring.Back(world, Tape, Tape.Before(seconds));
+    }
+
+    /// <summary>Whether the run got back to its frame since the last call.</summary>
+    public bool TakeArrived()
+    {
+        bool arrived = Arrived;
+        Arrived = false;
+        return arrived;
     }
 
     /// <summary>Starts the world again and runs it on the tape (<see cref="InputTape"/>), then on live input.</summary>
     public void Replay()
     {
         Tape.Replay();
+        _ring.Clear();
         _stage.Restart();
     }
 
@@ -193,6 +223,14 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
         if (Plan is not { } plan || World is null || Fault is not null)
             return;
         _inspection.Run(World.Bridge, plan);
+        if (Tape.AtStop)
+        {
+            // Back at the frame asked for: held there until the run plays on.
+            Arrived = true;
+            return;
+        }
+        if (!Tape.Replaying)
+            _ring.Before(World, Tape.Count);
         (SpineInputFrame input, float time, float dt) = Tape.Next(_stage.Live, _stage.Time, _stage.Dt);
         _stage.Run(commands, input, time, dt, _stepCut is { } s ? new DebugStepCut(s) : null);
     }
