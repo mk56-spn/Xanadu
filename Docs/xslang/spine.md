@@ -139,6 +139,13 @@ A part another domain needs moves up to where both reach it (a material many thi
         (Learn beat_tunnel, fold_on_beat, ocean, planet, tour_bends, tour_mesh, tour_mesh_2d, tour_mesh_more,
         tour_mesh_overlap; Misc ghost_trail, patterns) — built on `xanadu.mesh`'s `block` pools; text in a look
         (Editor probe_lanes); Editor image_view (screen + outboxes), which moves with its IDE panel (§8.5).
+  - **Layers (2026-12-12):** the eleven of `Layers/` but sway are in `render/layers/` as §9.3 item 1 has them: a
+    component with the old uniforms as fields (defaults kept) and one pure function, `float4 tintLayer(float4 c,
+    ItemInput i, Tint t)`, which a look calls on its colour, in the order it wants. The rig's `xif_facing`,
+    `xif_depth` and `xif_speed` are one shared `Pose` component (`render/layers/pose.xs`). The outline's component
+    is `EdgeStroke` (`Outline` is a library shape). `misc/layers` shows each on a tile, and three chained on the
+    last; checked by eye. Left: the animator setting `Pose` and the layers on its items, then the old `Layers/`
+    deleted with §8.6.
   - A ported look draws once its row is above the Spine's line and the engine plan `use`s it (`SpineHost.LoadEngine`).
   - **Shader IDE panels (2026-12-09):** `editor.data_plot`, `editor.perf_lanes` and `editor.graph_board` are in the
     engine plan, and their panels are UI rows with a `UiMaterial` (the DATA plot and PERF lanes nodes, the board's

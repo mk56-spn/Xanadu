@@ -106,10 +106,10 @@ internal static class SpineAbi
         // components, inboxes and lists.
         foreach (SpineHelper h in ir.Helpers)
             if (IsType(h.Text))
-                sb.AppendLine(Static(h.Text));
+                sb.AppendLine(SpineLines.Mark(h.SourceLabel, h.Line, Static(h.Text)));
 
         foreach (SpineComponent comp in ir.Components)
-            sb.Append("struct ").Append(comp.Name).Append(" { ").Append(comp.BodyText).AppendLine(" };");
+            sb.AppendLine(SpineLines.Mark(comp.SourceLabel, comp.Line, $"struct {comp.Name} {{ {comp.BodyText} }};"));
         if (ir.Components.Any(comp => comp.Name == DynamicMesh.Name))
             sb.AppendLine(DynamicMesh.Helpers);
 
