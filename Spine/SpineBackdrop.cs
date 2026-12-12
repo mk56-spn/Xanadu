@@ -20,8 +20,9 @@ internal sealed class SpineBackdrop(GraphicsDevice device, SpinePlan plan) : IDi
 
     /// <summary>
     /// Resamples the target (its bindless index in <paramref name="frame"/>) into <paramref name="pyramid"/>'s mip 0, then
-    /// each level from the one above: one compute pass with every level bound, the device layer's barrier before each
-    /// dispatch. <paramref name="pyramid"/> holds <see cref="SpineBackdropCodegen.Levels"/> levels.
+    /// each level from the one above: one compute pass with every level bound. The first dispatch waits on everything
+    /// before it (the device layer's own barrier); each level after waits only on the dispatch before it.
+    /// <paramref name="pyramid"/> holds <see cref="SpineBackdropCodegen.Levels"/> levels.
     /// </summary>
     public unsafe void Build(CommandBuffer cmd, Texture pyramid, SpineRunner.SpineFrameUniform frame, ReadOnlySpan<byte> bda, Buffer args)
     {
@@ -35,11 +36,16 @@ internal sealed class SpineBackdrop(GraphicsDevice device, SpinePlan plan) : IDi
         {
             if (m < 2)
                 pass.BindComputePipeline(m == 0 ? _first : _down);
+            if (m > 0)
+                DeviceLayer.ComputeBarrier(cmd);
             frame.Round = m;
             cmd.PushComputeUniformData(frame, slot: 0);
             pass.DispatchIndirect(args, _argsOffset + m * SpinePlan.ArgsStride);
+            if (m == 0)
+                DeviceLayer.AutoSync(cmd, false);
         }
         cmd.EndComputePass(pass);
+        DeviceLayer.AutoSync(cmd, true);
     }
 
     private static ComputePipeline Compute(GraphicsDevice device, CompiledShader shader, string name)

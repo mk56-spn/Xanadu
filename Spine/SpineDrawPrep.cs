@@ -68,29 +68,24 @@ internal sealed class SpineDrawPrep : IDisposable
     /// </summary>
     public unsafe void Dispatch<TFrame>(CommandBuffer cmd, in TFrame frame, ReadOnlySpan<byte> bda, Buffer args) where TFrame : unmanaged
     {
-        // What drew last reads the streams prep-args empties: everything before it finishes first.
+        // What drew last reads the streams prep-args empties: everything before it finishes first. Inside, each step
+        // waits on the last one's dispatch alone; the pass that draws after waits on the sort by the device's own sync.
         DeviceLayer.Barrier(cmd);
-        Run(cmd, _prepArgsPipeline, frame, bda, 1u);
-        DeviceLayer.ComputeBarrier(cmd);
-        Run(cmd, _prepPipeline, frame, bda, 0u, args, _prepArgsOffset);
-        DeviceLayer.ComputeBarrier(cmd);
-        Run(cmd, _sortPipeline, frame, bda, 2u);
-        DeviceLayer.Barrier(cmd);
-    }
-
-    private static unsafe void Run<TFrame>(CommandBuffer cmd, ComputePipeline pipeline, in TFrame frame, ReadOnlySpan<byte> bda, uint groups,
-        Buffer? args = null, uint argsOffset = 0) where TFrame : unmanaged
-    {
+        DeviceLayer.AutoSync(cmd, false);
         ComputePass pass = cmd.BeginComputePass([], []);
-        pass.BindComputePipeline(pipeline);
+        pass.BindComputePipeline(_prepArgsPipeline);
         cmd.PushComputeUniformData(frame, slot: 0);
         fixed (byte* p = bda)
             cmd.PushComputeUniformData(p, (uint)bda.Length, ListReach.Slot);
-        if (args is not null)
-            pass.DispatchIndirect(args, argsOffset);
-        else
-            pass.Dispatch(groups, 1, 1);
+        pass.Dispatch(1, 1, 1);
+        DeviceLayer.ComputeBarrier(cmd);
+        pass.BindComputePipeline(_prepPipeline);
+        pass.DispatchIndirect(args, _prepArgsOffset);
+        DeviceLayer.ComputeBarrier(cmd);
+        pass.BindComputePipeline(_sortPipeline);
+        pass.Dispatch(2, 1, 1);
         cmd.EndComputePass(pass);
+        DeviceLayer.AutoSync(cmd, true);
     }
 
     private static ComputePipeline Compute(GraphicsDevice device, CompiledShader shader, int threads, string name)
