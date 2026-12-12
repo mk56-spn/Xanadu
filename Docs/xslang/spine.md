@@ -559,9 +559,11 @@ A game is tens of files joined by `use`.
 
 ### 12.8 One runtime: the IDE preview is the game
 
-- [ ] **The game exe runs a stack**: `./run.sh game --stack=game/swarm/play`, the same `ISpineWorld`, plan, data
-      files and input path the preview uses, with no IDE around it. If the preview and the game ever drift, "it works
-      in the IDE" means nothing, so this goes in early and stays the only way a Spine game runs.
+- [x] **The game exe runs a stack** (2026-12-12): `./run.sh game --stack=game/swarm/play` (`HostStack`) shows the
+      stack over the whole frame. Both it and the IDE's preview are a `SpineStage` (HostCore): the world, its target and
+      canvas item, the clock, the input read and sent, the sounds and the stop when full. `SpinePreview` is that plus
+      the IDE's tools (tuning, step cut, ranges, pick, snapshots, tape). The pointer comes from the UI (`PointerAt` on
+      the page). Differences left: the IDE's builds guard loops and carry the pick; the game's don't.
 - [ ] **A project above stacks**: the stack it starts from, its scenes (stacks it moves between), its settings and
       its asset folders, as one file Storage owns. Moving between scenes is a plan swap, which W7 and §12.3 already
       make keep what should be kept.
@@ -572,5 +574,5 @@ A game is tens of files joined by `use`.
 2. ~~§12.5 loop guards and the edit journal~~ (done 2026-12-12); lost-device recovery left.
 3. ~~§12.3 compiles that keep the world, then snapshots~~ (done 2026-12-12).
 4. ~~§12.4 pick and inspect, the cap gauges and §10.6's overflow runs~~ (done 2026-12-12); editing what is inspected left.
-5. §12.2 record and replay; §12.8 the game exe running a stack.
+5. ~~§12.2 record and replay; §12.8 the game exe running a stack~~ (done 2026-12-12); a tape saved as a fixture left.
 6. The rest: §12.5 bounds checks and asserts, §12.6, §12.7, the frame ring.

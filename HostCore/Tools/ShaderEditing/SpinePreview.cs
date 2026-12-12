@@ -15,57 +15,38 @@ using Xanadu.Ui.Systems.Canvas;
 namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
-/// Live offscreen Spine preview for the Shader IDE:
-/// compiles Spine <c>.xs</c> modules through <see cref="SpineModules"/>, runs them via an isolated
-/// <see cref="ISpineWorld"/> onto an offscreen target the size of the preview's area in frame pixels, supports <see cref="DebugStepCut"/> stepping,
-/// feeds <see cref="EditorTuning"/> scalars through <see cref="IGpuBridge"/>, and reads back
-/// <see cref="FrameRanges.List"/> for VALUE/COST pixel maps.
+/// The Shader IDE's Spine preview: a <see cref="SpineStage"/>, the same runtime the game runs a stack on, with the IDE's
+/// tools around it: <see cref="DebugStepCut"/> stepping, <see cref="EditorTuning"/> scalars through the bridge, the
+/// <see cref="FrameRanges.List"/> readback for VALUE/COST maps, INSPECT's pick, snapshots and the input tape.
 /// </summary>
 internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : IDisposable
 {
     private static readonly OutboxId<uint> RangesOutbox = new(FrameRanges.List);
     private static readonly OutboxId<uint> LoopHitsOutbox = new(SpineLoopHits.Outbox);
     private readonly SpineInspection _inspection = new();
-    private SpineInputFrame _live = new(new uint[8], default, []);
+    private readonly SpineStage _stage = new(renderer, backdrop, "spine ide preview");
+    private Vector2 _pointer;
+    private int? _stepCut;
 
     /// <summary>The input of every frame since RESET (<see cref="InputTape"/>): REPLAY runs it again.</summary>
     public InputTape Tape { get; } = new();
 
-    private readonly CanvasRenderer _renderer = renderer;
-    private readonly Handle _backdrop = backdrop;
-    private ISpineWorld? _host;
-    private Texture? _target;
-    private uint _width;
-    private uint _height;
-    private Handle _shown;
-    private Handle _display;
-    private SpinePlan? _plan;
-    private Rect2 _area;
-    private Vector2 _pointer;
-    private readonly SpineSounds _sounds = new();
-    private long _frameIndex;
-    private float _time;
-    private float _dt;
-    private bool _clocked;
-
-    /// <summary>The most one frame's step moves a world: a hitch longer than this plays slower, not in one jump.</summary>
-    private const float LongestStep = 0.1f;
-    private int? _stepCut;
-
-    public bool Active => _plan is not null;
+    public bool Active => _stage.Active;
 
     /// <summary>
     /// Why the world stopped: it ran past a cap or aimed at a dead entity (<see cref="SpineWorldFullException"/>). The
     /// preview stops running it, keeping its last frame, until the next compile or RESET; null while it runs.
     /// </summary>
-    public string? Fault { get; private set; }
+    public string? Fault => _stage.Fault;
 
-    public SpinePlan? Plan => _plan;
+    public SpinePlan? Plan => _stage.Plan;
 
-    public IGpuBridge? Bridge => _host?.Bridge;
+    private ISpineWorld? World => _stage.World;
+
+    public IGpuBridge? Bridge => World?.Bridge;
 
     /// <summary>How full the world's caps are (<see cref="WorldGauges"/>); null before any came back.</summary>
-    public SpineWorldGauges? Gauges => _host?.Gauges;
+    public SpineWorldGauges? Gauges => World?.Gauges;
 
     public int? StepCut { get => _stepCut; set => _stepCut = value; }
 
@@ -73,33 +54,9 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
     /// Runs <paramref name="plan"/>: a recompile of the stack already running keeps what it can of its world
     /// (<see cref="ISpineWorld.Load"/>), unless that world was stopped full; returns what it kept, or null.
     /// </summary>
-    public string? Show(SpinePlan plan)
-    {
-        bool keep = _host is { Active: true } && Fault is null;
-        _plan = plan;
-        _frameIndex = 0;
-        _clocked = false;
-        Fault = null;
-        _host ??= _renderer.CreateSpineWorld();
-        _host.Load(plan, keep);
+    public string? Show(SpinePlan plan) => _stage.Show(plan);
 
-        FitTarget();
-        if (!_display.IsValid)
-        {
-            _display = CanvasServer.Current.CreateItem();
-            CanvasServer.Current.SetParent(_display, _backdrop);
-        }
-        CanvasServer.Current.SetVisible(_display, true);
-        PlaceDisplay();
-        return _host.Kept;
-    }
-
-    public void Hide()
-    {
-        _plan = null;
-        if (_display.IsValid)
-            CanvasServer.Current.SetVisible(_display, false);
-    }
+    public void Hide() => _stage.Hide();
 
     /// <summary>The entity INSPECT picked and what it holds (<see cref="SpineInspection"/>).</summary>
     public SpineInspection Inspection => _inspection;
@@ -114,9 +71,9 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
     /// <summary>Snapshots the running world into the one slot the IDE keeps (taken at the next frame).</summary>
     public bool KeepState()
     {
-        if (_host is not { Active: true } || Fault is not null)
+        if (World is not { Active: true } world || Fault is not null)
             return false;
-        _host.Snapshot(0);
+        world.Snapshot(0);
         return true;
     }
 
@@ -126,7 +83,7 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
     /// </summary>
     public bool RestoreState()
     {
-        bool back = _host is { Active: true } && Fault is null && _host.Restore(0);
+        bool back = World is { Active: true } world && Fault is null && world.Restore(0);
         if (back)
             Tape.Clear();
         return back;
@@ -136,78 +93,34 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
     public void Reset()
     {
         Tape.Clear();
-        Restart();
+        _stage.Restart();
     }
 
     /// <summary>Starts the world again and runs it on the tape (<see cref="InputTape"/>), then on live input.</summary>
     public void Replay()
     {
         Tape.Replay();
-        Restart();
-    }
-
-    private void Restart()
-    {
-        if (_plan is { } plan && _host is not null)
-        {
-            _frameIndex = 0;
-            _clocked = false;
-            Fault = null;
-            _host.Load(plan);
-        }
+        _stage.Restart();
     }
 
     /// <summary>
     /// The size the world renders at, shown scaled into the preview's area: one of the sizes the game runs at, to see
     /// it as it will be there. Null matches the area pixel for pixel.
     /// </summary>
-    public (uint Width, uint Height)? Fixed
-    {
-        get => _fixed;
-        set
-        {
-            if (_fixed == value)
-                return;
-            _fixed = value;
-            if (_plan is null)
-                return;
-            FitTarget();
-            PlaceDisplay();
-        }
-    }
+    public (uint Width, uint Height)? Fixed { get => _stage.Fixed; set => _stage.Fixed = value; }
 
-    private (uint Width, uint Height)? _fixed;
+    public void Place(Rect2 area) => _stage.Place(area);
 
-    public void Place(Rect2 area)
-    {
-        _area = area;
-        if (_plan is null)
-            return;
-        FitTarget();
-        PlaceDisplay();
-    }
-
-    /// <summary>
-    /// The preview's clock this frame: its step is how far the clock moved since the last, never a fixed rate, so a
-    /// world runs at the same speed whatever the frame rate, stands still while paused, and a hitch or a scrub back
-    /// moves it no more than <see cref="LongestStep"/> (or not at all).
-    /// </summary>
-    public void UseClock(float seconds)
-    {
-        _dt = _clocked ? Math.Clamp(seconds - _time, 0f, LongestStep) : 0f;
-        _time = seconds;
-        _clocked = true;
-    }
+    /// <summary>The preview's clock this frame (<see cref="SpineStage.UseClock"/>).</summary>
+    public void UseClock(float seconds) => _stage.UseClock(seconds);
 
     public void Update(Vector2 pointer, EditorTuning tuning)
     {
-        if (_plan is null || _host is null)
+        if (Plan is not { } plan || World is null)
             return;
-
         _pointer = pointer;
-        IGpuBridge bridge = _host.Bridge;
-        _sounds.Hear(bridge, _frameIndex);
-        foreach (SpineScalarSlot s in _plan.Scalars)
+        IGpuBridge bridge = World.Bridge;
+        foreach (SpineScalarSlot s in plan.Scalars)
         {
             if (tuning.Value(s.Name) is not { } v)
                 continue;
@@ -240,99 +153,37 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
         }
     }
 
-    /// <summary>The player's input for the world: the pointer from the preview's area onto its target's pixels.</summary>
-    public void Play(MoonWorks.Input.Inputs inputs, bool keys, bool buttons)
-    {
-        if (_plan is null || _host is null || _area.Size.X <= 0f || _area.Size.Y <= 0f)
-            return;
-        Vector2 onTarget = (_pointer - _area.Position) / _area.Size * new Vector2(_width, _height);
-        _live = SpineInput.Read(inputs, onTarget, keys, buttons);
-    }
+    /// <summary>The player's input for the world, the pointer from where <see cref="Update"/> left it.</summary>
+    public void Play(MoonWorks.Input.Inputs inputs, bool keys, bool buttons) => _stage.Play(inputs, _pointer, keys, buttons);
 
     /// <summary>Saves the world's file-backed <c>pool Buffer</c>s (<see cref="ISpineWorld.SaveBuffers"/>): how many will be.</summary>
-    public int SaveBuffers() => _host?.SaveBuffers() ?? 0;
+    public int SaveBuffers() => World?.SaveBuffers() ?? 0;
 
     /// <summary>The buffer saves that finished since the last call.</summary>
-    public IReadOnlyList<SpineBufferSave> TakeBufferSaves() => _host?.TakeBufferSaves() ?? [];
+    public IReadOnlyList<SpineBufferSave> TakeBufferSaves() => World?.TakeBufferSaves() ?? [];
 
     public void Render(CommandBuffer commands)
     {
-        if (_plan is null || _host is null || _target is null || Fault is not null)
+        if (Plan is not { } plan || World is null || Fault is not null)
             return;
-        DebugStepCut? cut = _stepCut is { } s ? new DebugStepCut(s) : null;
-        _sounds.Recording(_frameIndex);
-        _inspection.Run(_host.Bridge, _plan);
-        (SpineInputFrame input, float time, float dt) = Tape.Next(_live, _time, _dt);
-        SpineInput.Send(_host.Bridge, input);
-        try
-        {
-            _host.RunFrame(commands, _target, _frameIndex, Math.Max(0, _frameIndex - 1), time, dt, Xanadu.Core.Rendering.ShaderClock.Beat, cut);
-        }
-        catch (SpineWorldFullException full)
-        {
-            // The author's world, not the tool, ran out: it stops here and says why.
-            Fault = full.Message;
-            return;
-        }
-        _frameIndex++;
+        _inspection.Run(World.Bridge, plan);
+        (SpineInputFrame input, float time, float dt) = Tape.Next(_stage.Live, _stage.Time, _stage.Dt);
+        _stage.Run(commands, input, time, dt, _stepCut is { } s ? new DebugStepCut(s) : null);
     }
 
     /// <summary>The guarded loops threads ran out of spins in since the plan loaded, and how many threads (<see cref="SpineLoopHits"/>).</summary>
     public List<(XSlang.Compiler.SpineLoopSite Site, uint Threads)> LoopHits() =>
-        _host is null || _plan is not { LoopSites.Count: > 0 } plan ? [] : SpineLoopHits.Read(plan.LoopSites, _host.Bridge.ReadOutbox(LoopHitsOutbox));
+        World is null || Plan is not { LoopSites.Count: > 0 } plan ? [] : SpineLoopHits.Read(plan.LoopSites, World.Bridge.ReadOutbox(LoopHitsOutbox));
 
     public (float Low, float High)? ReadRange(int slot)
     {
-        if (_host is null)
+        if (World is null)
             return null;
-        ReadOnlySpan<uint> words = _host.Bridge.ReadOutbox(RangesOutbox);
+        ReadOnlySpan<uint> words = World.Bridge.ReadOutbox(RangesOutbox);
         if (words.IsEmpty)
             return null;
         return FrameRanges.Read(MemoryMarshal.AsBytes(words), slot);
     }
 
-    /// <summary>
-    /// The target matches the area it is shown in, pixel for pixel (the host's frame is the 1920x1080 design space),
-    /// so a bigger preview renders more pixels, never the same ones stretched; or it is the <see cref="Fixed"/> size.
-    /// Remade only when the size changes.
-    /// </summary>
-    private void FitTarget()
-    {
-        uint width = (uint)Math.Max(1f, MathF.Round(_area.Size.X)), height = (uint)Math.Max(1f, MathF.Round(_area.Size.Y));
-        if (_area.Size.X <= 0f || _area.Size.Y <= 0f)
-            (width, height) = _target is null ? (960u, 540u) : (_width, _height);
-        if (_fixed is { } size)
-            (width, height) = size;
-        if (_target is not null && width == _width && height == _height)
-            return;
-        Texture? old = _target;
-        _target = _renderer.CreateTarget("spine ide preview", width, height);
-        (_width, _height) = (width, height);
-        if (_shown.IsValid)
-            _renderer.Textures[_shown.Id] = _target;
-        else
-            _shown = _renderer.Shown(_target);
-        old?.Dispose();
-    }
-
-    private void PlaceDisplay()
-    {
-        if (!_display.IsValid || !_shown.IsValid || _area.Size.X <= 0f || _area.Size.Y <= 0f)
-            return;
-        CanvasServer.Current.Clear(_display);
-        CanvasServer.Current.AddTextureRegion(_display, _area, new Rect2(0f, 0f, 1f, 1f), Colors.White, _shown);
-    }
-
-    public void Dispose()
-    {
-        _sounds.Dispose();
-        _host?.Dispose();
-        _host = null;
-        if (_display.IsValid)
-            CanvasServer.Current.Free(_display);
-        if (_shown.IsValid)
-            _renderer.Textures.Remove(_shown.Id);
-        _target?.Dispose();
-        _target = null;
-    }
+    public void Dispose() => _stage.Dispose();
 }

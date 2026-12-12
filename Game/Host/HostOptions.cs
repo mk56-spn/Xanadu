@@ -14,13 +14,14 @@ namespace Xanadu.Host;
 /// <param name="Auto"><c>--auto</c> plays every note perfectly by itself (<c>AutoPlaySystem</c>).</param>
 /// <param name="Replay"><c>--replay=&lt;name&gt;</c> watches the newest saved replay whose file name contains it.</param>
 /// <param name="Scene"><c>--scene=&lt;name&gt;</c> starts on that screen (a <c>SceneKind</c> name, any case), for checking one screen.</param>
-internal sealed record HostOptions(string? ShotPath, int ShotFrame, uint WindowWidth, uint WindowHeight, string? Play, bool Editor, bool Demo, string? Scene, bool Auto = false, string? Replay = null)
+/// <param name="Stack"><c>--stack=&lt;module&gt;</c> runs that Spine stack over the whole frame (<see cref="HostStack"/>), e.g. <c>game/swarm/play</c>.</param>
+internal sealed record HostOptions(string? ShotPath, int ShotFrame, uint WindowWidth, uint WindowHeight, string? Play, bool Editor, bool Demo, string? Scene, bool Auto = false, string? Replay = null, string? Stack = null)
 {
     public static HostOptions Parse(string[] args)
     {
         string? shot = null;
         string? play = null;
-        string? scene = null, replay = null;
+        string? scene = null, replay = null, stack = null;
         bool editor = false, demo = false, auto = false;
         int frame = 60;
         uint width = 1280, height = 720;
@@ -50,10 +51,12 @@ internal sealed record HostOptions(string? ShotPath, int ShotFrame, uint WindowW
                 replay = arg["--replay=".Length..];
             else if (arg.StartsWith("--scene=", StringComparison.Ordinal))
                 scene = arg["--scene=".Length..];
+            else if (arg.StartsWith("--stack=", StringComparison.Ordinal))
+                stack = arg["--stack=".Length..];
             else
                 throw new ArgumentException($"Unknown argument: {arg}");
         }
 
-        return new HostOptions(shot, frame, width, height, play, editor, demo, scene, auto, replay);
+        return new HostOptions(shot, frame, width, height, play, editor, demo, scene, auto, replay, stack);
     }
 }
