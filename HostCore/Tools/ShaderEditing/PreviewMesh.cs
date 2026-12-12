@@ -9,13 +9,15 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// </summary>
 internal static class PreviewMesh
 {
-    /// <summary>Cells across; down follows the area's shape, so cells stay near square.</summary>
-    public const int Columns = 96;
+    /// <summary>Cells along the longer side; the other follows the area's shape, so cells stay near square.</summary>
+    private const int Cells = 96;
 
     public static void Add(Handle item, Rect2 area, Color colour)
     {
-        int columns = Columns;
-        int rows = Math.Max(1, (int)MathF.Round(Columns * area.Size.Y / Math.Max(area.Size.X, 1)));
+        // Measured against the longer side, so an area not laid out yet (0 wide) is one cell, not millions.
+        float longer = Math.Max(Math.Max(area.Size.X, area.Size.Y), 1);
+        int columns = Math.Max(1, (int)MathF.Round(Cells * area.Size.X / longer));
+        int rows = Math.Max(1, (int)MathF.Round(Cells * area.Size.Y / longer));
         var points = new Vector2[(columns + 1) * (rows + 1)];
         var uvs = new Vector2[points.Length];
         for (int y = 0; y <= rows; y++)
