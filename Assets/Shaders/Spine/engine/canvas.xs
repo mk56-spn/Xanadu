@@ -267,26 +267,28 @@ bool canvasTreeFirst(UiTreeMount a, UiTreeMount b) {
     return za != zb ? za < zb : a.press.z < b.press.z;
 }
 
-/// What of tree t paints before a row whose z key is below `bound`: the largest rank whose rows before it all are.
-/// before[] is nondecreasing in its z key, since a tree's paint rank goes by z first.
-uint4 canvasAhead(uint4* before, uint4* totals, uint t, uint bound) {
-    uint lo = 0u, hi = CanvasTreeRows;
+/// What of tree t paints before a row whose z key is below `bound`: the largest rank whose rows before it all are,
+/// among the `ends[t]` ranks the scan reached. before[] is nondecreasing in its z key, since a tree's paint rank goes
+/// by z first.
+uint4 canvasAhead(uint4* before, uint4* totals, uint* ends, uint t, uint bound) {
+    uint end = ends[t];
+    uint lo = 0u, hi = end;
     while (lo < hi) {
         uint mid = (lo + hi + 1u) / 2u;
-        uint w = mid == CanvasTreeRows ? totals[t].w : before[t * CanvasTreeRows + mid].w;
+        uint w = mid == end ? totals[t].w : before[t * CanvasTreeRows + mid].w;
         if (w < bound) lo = mid; else hi = mid - 1u;
     }
-    return lo == CanvasTreeRows ? totals[t] : before[t * CanvasTreeRows + lo];
+    return lo == end ? totals[t] : before[t * CanvasTreeRows + lo];
 }
 
 /// Everything that paints before a row of tree `owner` at `rank` with z key `key`: primitives (its first slot in
 /// placed), chunks (its first chunk) and looks (how many runs come before it). `ties` has bit t set for each tree t
 /// that paints first where the z ties.
-uint4 canvasOrderOf(uint4* before, uint4* totals, uint trees, uint owner, uint rank, uint key, uint ties) {
+uint4 canvasOrderOf(uint4* before, uint4* totals, uint* ends, uint trees, uint owner, uint rank, uint key, uint ties) {
     uint4 at = before[owner * CanvasTreeRows + rank];
     for (uint t = 0u; t < trees; t++)
         if (t != owner)
-            at.xyz += canvasAhead(before, totals, t, key + ((ties >> t) & 1u)).xyz;
+            at.xyz += canvasAhead(before, totals, ends, t, key + ((ties >> t) & 1u)).xyz;
     return at;
 }
 
@@ -331,6 +333,7 @@ system canvas_order_rows
     each entity e (in CanvasItem item, in UiNode node)
 {
     list uint4 counts[CanvasOrderSlots];
+    list uint reach[CanvasMostTrees];
 
     if (node.owner >= min(canvasTreeCount, CanvasMostTrees) || node.paintRank >= CanvasTreeRows || !has<UiLaidWorld>(e)) return;
     UiTreeMount tree = uiTrees[node.owner];
@@ -338,10 +341,22 @@ system canvas_order_rows
     bool look = (item.pool.z & ItemIsLook) != 0u;
     uint prims = look ? 0u : item.pool.y;
     counts[node.owner * CanvasTreeRows + node.paintRank] = uint4(prims, (prims + 63u) / 64u, look ? 1u : 0u, canvasZKey(tree, item));
+    uint prev;
+    InterlockedMax(reach[node.owner], node.paintRank + 1u, prev);
 }
 
-// 3. Each tree's paint order scanned, a group a tree: what comes before each rank, and the tree's totals. The counts
-//    are cleared as they are read, ready for the next frame.
+/// The inclusive scan of `v` over the lanes of the warp, joined as canvasJoin does (sums, and the greatest key).
+uint4 canvasWaveScan(uint4 v, uint lane, uint lanes) {
+    for (uint step = 1u; step < lanes; step <<= 1u) {
+        uint4 o = WaveReadLaneAt(v, lane >= step ? lane - step : lane);
+        if (lane >= step) v = canvasJoin(o, v);
+    }
+    return v;
+}
+
+// 3. Each tree's paint order scanned, a group a tree, as far as its rows reach: what comes before each rank, and the
+//    tree's totals. Each warp scans its threads' runs, the first warp scans the warps. The counts and the reach are
+//    cleared as they are read, ready for the next frame.
 system canvas_order_scan
     after canvas_order_rows
     when canvasTreeCount > 0u
@@ -349,31 +364,44 @@ system canvas_order_scan
 {
     list uint4 before[CanvasOrderSlots];
     list uint4 totals[CanvasMostTrees];
-    groupshared uint4 sums[1024];
+    list uint ends[CanvasMostTrees];
+    groupshared uint4 sums[64];
 
     uint t = _wg.x, g = _gid.x;
-    uint per = CanvasTreeRows / 1024u;
-    uint first = t * CanvasTreeRows + g * per;
+    uint lane = WaveGetLaneIndex(), lanes = WaveGetLaneCount();
+    uint warp = g / lanes, warps = 1024u / lanes;
+    uint end = min(canvas_order_rows.reach[t], CanvasTreeRows);
+    uint per = (end + 1023u) / 1024u;
+    uint from = min(g * per, end), to = min(from + per, end);
     uint4 own = uint4(0u, 0u, 0u, 0u);
-    for (uint k = 0u; k < per; k++)
-        own = canvasJoin(own, canvas_order_rows.counts[first + k]);
-    sums[g] = own;
+    for (uint k = from; k < to; k++)
+        own = canvasJoin(own, canvas_order_rows.counts[t * CanvasTreeRows + k]);
+    uint4 mine = canvasWaveScan(own, lane, lanes);
+    if (lane == lanes - 1u) sums[warp] = mine;
     GroupMemoryBarrierWithGroupSync();
-    for (uint step = 1u; step < 1024u; step <<= 1u) {
-        uint4 v = sums[g];
-        if (g >= step) v = canvasJoin(sums[g - step], v);
-        GroupMemoryBarrierWithGroupSync();
-        sums[g] = v;
-        GroupMemoryBarrierWithGroupSync();
+    if (warp == 0u) {
+        uint4 carried = uint4(0u, 0u, 0u, 0u);
+        for (uint at = 0u; at < warps; at += lanes) {
+            bool held = at + lane < warps;
+            uint4 run = canvasJoin(carried, canvasWaveScan(held ? sums[at + lane] : uint4(0u, 0u, 0u, 0u), lane, lanes));
+            if (held) sums[at + lane] = run;
+            carried = WaveReadLaneAt(run, lanes - 1u);
+        }
     }
+    GroupMemoryBarrierWithGroupSync();
 
-    uint4 carry = g == 0u ? uint4(0u, 0u, 0u, 0u) : sums[g - 1u];
-    for (uint k = 0u; k < per; k++) {
-        before[first + k] = carry;
-        carry = canvasJoin(carry, canvas_order_rows.counts[first + k]);
-        canvas_order_rows.counts[first + k] = uint4(0u, 0u, 0u, 0u);
+    uint4 ahead = WaveReadLaneAt(mine, lane == 0u ? 0u : lane - 1u);
+    uint4 carry = canvasJoin(warp == 0u ? uint4(0u, 0u, 0u, 0u) : sums[warp - 1u], lane == 0u ? uint4(0u, 0u, 0u, 0u) : ahead);
+    for (uint k = from; k < to; k++) {
+        before[t * CanvasTreeRows + k] = carry;
+        carry = canvasJoin(carry, canvas_order_rows.counts[t * CanvasTreeRows + k]);
+        canvas_order_rows.counts[t * CanvasTreeRows + k] = uint4(0u, 0u, 0u, 0u);
     }
-    if (g == 1023u) totals[t] = sums[1023u];
+    if (g == 0u) {
+        totals[t] = sums[warps - 1u];
+        ends[t] = end;
+        canvas_order_rows.reach[t] = 0u;
+    }
 }
 
 // 4. The frame's totals over the trees (primitives, chunks, looks), and for each tree the trees that paint first
@@ -439,7 +467,7 @@ system canvas_resolve
     if ((item.pool.z & ItemIsLook) != 0u || item.pool.y == 0u || node.owner >= trees || node.paintRank >= CanvasTreeRows || !has<UiLaidWorld>(e)) return;
     UiTreeMount tree = uiTrees[node.owner];
     if (tree.more.z == 0u) return;
-    uint4 order = canvasOrderOf(canvas_order_scan.before, canvas_order_scan.totals, trees, node.owner, node.paintRank,
+    uint4 order = canvasOrderOf(canvas_order_scan.before, canvas_order_scan.totals, canvas_order_scan.ends, trees, node.owner, node.paintRank,
         canvasZKey(tree, item), canvas_order_total.ties[node.owner]);
     uint total = canvas_order_total.sum[0].x;
     uint first = order.y;
@@ -507,7 +535,7 @@ system canvas_look_rects
         return;
     }
     UiTreeMount tree = uiTrees[node.owner];
-    uint4 order = canvasOrderOf(canvas_order_scan.before, canvas_order_scan.totals, trees, node.owner, node.paintRank,
+    uint4 order = canvasOrderOf(canvas_order_scan.before, canvas_order_scan.totals, canvas_order_scan.ends, trees, node.owner, node.paintRank,
         canvasZKey(tree, item), canvas_order_total.ties[node.owner]);
     if (order.z >= MaxCanvasRuns - 1u) {
         remove DrawRect from e;
