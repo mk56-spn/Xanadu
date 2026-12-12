@@ -76,15 +76,18 @@ internal sealed class SpineReadbackRing : IDisposable
         return header;
     }
 
-    public void CopyOutboxes(CommandBuffer cmd, Buffer worldMeta, IReadOnlyList<Buffer> outboxBuffers, long frameIndex)
+    /// <summary>Copies the header and the outboxes into this frame's slot: of each, only the rows something reads (<see cref="IGpuBridgeBackend.OutboxRows"/>).</summary>
+    public void CopyOutboxes(CommandBuffer cmd, Buffer worldMeta, IReadOnlyList<Buffer> outboxBuffers, long frameIndex, IGpuBridgeBackend bridge)
     {
         int slot = (int)(frameIndex % RingDepth);
         uint totalBytes = HeaderBytes;
         for (int k = 0; k < _outboxes.Count && k < outboxBuffers.Count; k++)
         {
-            uint sz = outboxBuffers[k].Size;
+            uint stride = (uint)Math.Max(_outboxes[k].Stride, 1);
+            int rows = bridge.OutboxRows(_outboxes[k].Name, (int)(outboxBuffers[k].Size / stride));
+            uint sz = (uint)rows * stride;
             _slotBytes[slot][k] = sz;
-            _slotCounts[slot][k] = _outboxes[k].Capacity;
+            _slotCounts[slot][k] = rows;
             totalBytes += sz;
         }
 

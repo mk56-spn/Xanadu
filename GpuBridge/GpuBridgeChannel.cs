@@ -18,6 +18,9 @@ public sealed class GpuBridgeChannel : IGpuBridge, IGpuBridgeBackend
         public int Stride;
         public bool Dirty;
 
+        /// <summary>An outbox something reads, and whether by entity: it is copied back from then on.</summary>
+        public bool Read, PerEntity;
+
         public Span<byte> Reserve(int byteLength, int count, int stride)
         {
             if (Buffer.Length < byteLength)
@@ -134,7 +137,10 @@ public sealed class GpuBridgeChannel : IGpuBridge, IGpuBridgeBackend
     public ReadOnlySpan<T> ReadOutbox<T>(OutboxId<T> id) where T : unmanaged
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id.Name);
-        if (!_outboxes.TryGetValue(id.Name, out ByteSlot? slot) || slot.ByteLength == 0)
+        ByteSlot slot = GetOrAdd(_outboxes, id.Name);
+        slot.Read = true;
+        slot.PerEntity = id.PerEntity;
+        if (slot.ByteLength == 0)
             return [];
 
         int stride = Unsafe.SizeOf<T>();
@@ -189,6 +195,11 @@ public sealed class GpuBridgeChannel : IGpuBridge, IGpuBridgeBackend
         bytes.CopyTo(dst);
         slot.Dirty = false;
     }
+
+    public int OutboxRows(string name, int capacity) =>
+        !_outboxes.TryGetValue(name, out ByteSlot? slot) || !slot.Read ? 0
+        : slot.PerEntity ? Math.Min(capacity, CpuEntities)
+        : capacity;
 
     public void SetBuffer(string name, ReadOnlySpan<byte> bytes) => _buffers.Set(name, bytes);
 

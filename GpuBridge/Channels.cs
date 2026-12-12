@@ -3,8 +3,11 @@ namespace Xanadu.GpuBridge;
 /// <summary>Typed channel descriptor: CPU ECS writes rows in, GPU ECS reads as an Inbox.</summary>
 public readonly record struct InboxId<T>(string Name) where T : unmanaged;
 
-/// <summary>Typed channel descriptor: GPU ECS emits rows, CPU ECS drains after fence completion.</summary>
-public readonly record struct OutboxId<T>(string Name) where T : unmanaged;
+/// <summary>
+/// Typed channel descriptor: GPU ECS emits rows, CPU ECS drains after fence completion. <paramref name="PerEntity"/>:
+/// a row an entity, by id, of which the CPU reads only its own (<see cref="IGpuBridge.CpuEntities"/>).
+/// </summary>
+public readonly record struct OutboxId<T>(string Name, bool PerEntity = false) where T : unmanaged;
 
 /// <summary>One staged inbox upload for the upcoming GPU frame.</summary>
 public readonly record struct StagedInbox(string Name, ReadOnlyMemory<byte> Bytes, int Count, int Stride);
@@ -80,6 +83,12 @@ public interface IGpuBridgeBackend
     IReadOnlyList<StagedTexture> TakeStagedTextures();
 
     void PublishOutbox(string name, ReadOnlySpan<byte> bytes, int count);
+
+    /// <summary>
+    /// The rows of an outbox of <paramref name="capacity"/> to copy back: none until something reads it, then every
+    /// one, or the CPU entities' own for one read by entity (<see cref="OutboxId{T}.PerEntity"/>).
+    /// </summary>
+    int OutboxRows(string name, int capacity);
 
     /// <summary>Marks the outboxes just published as written in <paramref name="frame"/>.</summary>
     void PublishFrame(long frame);

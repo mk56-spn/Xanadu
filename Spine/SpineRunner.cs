@@ -240,7 +240,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
             stepId++;
         }
 
-        _outboxes.CopyOutboxes(cmd, _pools.WorldMeta, _pools.OutboxBuffers, frameIndex);
+        _outboxes.CopyOutboxes(cmd, _pools.WorldMeta, _pools.OutboxBuffers, frameIndex, _bridge);
         _pools.Buffers.Copy(cmd, _bridge.TakeAskedBuffers(), frameIndex);
     }
 

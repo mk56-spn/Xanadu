@@ -37,8 +37,8 @@ public static class SpineCanvasBridge
     public static readonly InboxId<Vector4> CanvasPaints = new("canvasPaints");
 
     public static readonly OutboxId<SpineHitRow> Hits = new("hits");
-    public static readonly OutboxId<ResidentPointer> PointerIns = new("pointerIns");
-    public static readonly OutboxId<Vector4> LaidBoxes = new("laidBoxes");
+    public static readonly OutboxId<ResidentPointer> PointerIns = new("pointerIns", PerEntity: true);
+    public static readonly OutboxId<Vector4> LaidBoxes = new("laidBoxes", PerEntity: true);
 }
 
 [StructLayout(LayoutKind.Sequential)]
