@@ -16,6 +16,9 @@ public static class SpineCarryCodegen
 {
     public const string Entry = "_spine_carry";
 
+    /// <summary>The step an init runs as to leave the scalars as the CPU set them: a snapshot put back, not a new world.</summary>
+    public const uint KeepScalars = 0xFFFFFFFFu;
+
     /// <summary>Most groups one dispatch dimension takes; ids past it run in the next row of groups.</summary>
     public const int GroupsPerRow = 65535;
 

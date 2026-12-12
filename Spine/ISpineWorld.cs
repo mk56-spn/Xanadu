@@ -103,6 +103,21 @@ public interface ISpineWorld : IDisposable
     /// <summary>What the last <see cref="Load"/> kept of the world it replaced; null when it kept nothing.</summary>
     string? Kept { get; }
 
+    /// <summary>
+    /// Keeps the world as the last frame left it in slot <paramref name="slot"/>, in device memory, at the next
+    /// <see cref="RunFrame"/> (Docs/xslang/spine.md §12.3). A slot outlives plan swaps; taking it again replaces it.
+    /// </summary>
+    void Snapshot(int slot);
+
+    /// <summary>Whether slot <paramref name="slot"/> holds a snapshot.</summary>
+    bool HasSnapshot(int slot);
+
+    /// <summary>
+    /// Puts slot <paramref name="slot"/>'s snapshot back at the next <see cref="RunFrame"/>, carried by name when it came
+    /// from another plan; false when the slot is empty or no plan is loaded. The scalars stay as the CPU set them.
+    /// </summary>
+    bool Restore(int slot);
+
     /// <summary>Compiles sources and the modules they <c>use</c> from <paramref name="moduleDirs"/>, and loads the plan.</summary>
     SpinePlan LoadSources(IEnumerable<(string Label, string Text)> files, params string[] moduleDirs);
 

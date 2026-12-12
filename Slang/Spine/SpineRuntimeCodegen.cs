@@ -39,7 +39,7 @@ internal static class SpineRuntimeCodegen
             """);
         foreach (SpineUniform u in ir.Uniforms)
             if (SpineDefaults.Text(u.Attributes) is { } value)
-                sb.AppendLine($"    _spineScalars()->{u.Name} = {u.Type}({value});");
+                sb.AppendLine($"    if (_spineFrame.step != {SpineCarryCodegen.KeepScalars}u) _spineScalars()->{u.Name} = {u.Type}({value});");
         sb.AppendLine("}");
         return sb.ToString();
     }

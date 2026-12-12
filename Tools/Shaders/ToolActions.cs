@@ -30,6 +30,8 @@ internal static class ToolActions
         (ToolCommand.Step, "Step one frame", ""),
         (ToolCommand.RunFast, "Run 10 seconds", ""),
         (ToolCommand.Reset, "Reset the run", ""),
+        (ToolCommand.Snap, "Keep the world's state", ""),
+        (ToolCommand.Restore, "Put the kept state back", ""),
         (ToolCommand.NodeBack, "Run to the node before", ""),
         (ToolCommand.NodeOn, "Run to the node after", ""),
         (ToolCommand.Fixture, "Next fixture", ""),

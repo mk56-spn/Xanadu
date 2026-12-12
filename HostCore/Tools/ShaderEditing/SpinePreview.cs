@@ -167,6 +167,18 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
             CanvasServer.Current.SetVisible(_display, false);
     }
 
+    /// <summary>Snapshots the running world into the one slot the IDE keeps (taken at the next frame).</summary>
+    public bool KeepState()
+    {
+        if (_host is not { Active: true } || Fault is not null)
+            return false;
+        _host.Snapshot(0);
+        return true;
+    }
+
+    /// <summary>Puts the kept world back at the next frame; not into a world stopped full (RESET that first).</summary>
+    public bool RestoreState() => _host is { Active: true } && Fault is null && _host.Restore(0);
+
     public void Reset()
     {
         if (_plan is { } plan && _host is not null)

@@ -489,9 +489,12 @@ every edit.
       system's state carries and it doesn't run its first frame again. Left: a carry past the command or value caps
       stops the world loudly instead of spreading over frames; surfaces and History start over; a list whose type
       changed starts empty without the bar saying so.
-- [ ] **Snapshots.** Save and restore the whole world (every pool, the archetype table, surfaces with `History`, the
-      clock) into a slot: "save state 1 / load state 1". It is §9.4c's buffer saving over everything, held in memory
-      unless written to a file. A snapshot plus a replay (§12.2) puts a run back at any frame.
+- [x] **Snapshots** (2026-12-12): `ISpineWorld.Snapshot(slot)` / `Restore(slot)` / `HasSnapshot(slot)`; the IDE's
+      SNAP and BACK use slot 0. `Spine/SpineSnapshot.cs` copies the world buffer, the meta, every list and buffer on
+      the device at the start of a frame; a restore is a carry from it (an init that keeps the CPU's scalars, then the
+      copy, or the carry pass by name when the code changed since), so BACK works after an edit. Slots outlive plan
+      swaps. Left: more slots in the IDE, surfaces and `History`, the clock, writing a snapshot to a file; a snapshot
+      plus a replay (§12.2) puts a run back at any frame.
 - [ ] **A frame ring.** The last N frames kept as snapshots on the GPU (N from the memory it costs), scrubbed with a
       slider when paused. NODE ◀ ▶ steps inside a frame; this steps across frames. Costly; after snapshots.
 
@@ -559,7 +562,7 @@ A game is tens of files joined by `use`.
 
 1. ~~§12.2 binds from a data file, and pads~~ (done 2026-12-12).
 2. ~~§12.5 loop guards and the edit journal~~ (done 2026-12-12); lost-device recovery left.
-3. ~~§12.3 compiles that keep the world~~ (done 2026-12-12); snapshots next.
+3. ~~§12.3 compiles that keep the world, then snapshots~~ (done 2026-12-12).
 4. §12.4 pick and inspect; ~~the cap gauges and §10.6's overflow runs~~ (done 2026-12-12).
 5. §12.2 record and replay; §12.8 the game exe running a stack.
 6. The rest: §12.5 bounds checks and asserts, §12.6, §12.7, the frame ring.

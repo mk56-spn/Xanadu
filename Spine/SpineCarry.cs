@@ -17,10 +17,10 @@ namespace Xanadu.Spine;
 /// every entity again in the new layout, its fields carried by name. Every list and <c>pool Buffer</c> of the same name
 /// and row type keeps its rows, which is what a system's <c>once</c> state lives in. Surfaces and History start over.
 /// </summary>
-internal sealed class SpineCarry(SpinePlan plan, SpinePools pools, IDisposable owner)
+internal sealed class SpineCarry(SpinePlan plan, ISpineState pools, IDisposable? owner)
 {
-    /// <summary>The old world's runner, freed once the copies are recorded.</summary>
-    public IDisposable Owner { get; } = owner;
+    /// <summary>The old world's runner, freed once the copies are recorded; none for a snapshot, which stays.</summary>
+    public IDisposable? Owner { get; } = owner;
 
     /// <summary>The world meta's counters after the error words: ids, the free stack's top, archetypes, the pool's cursor, live.</summary>
     private const uint CounterBytes = SpinePlan.MetaHeaderBytes - 4 * SpineWorldLayout.ErrorWords;
@@ -75,7 +75,7 @@ internal sealed class SpineCarry(SpinePlan plan, SpinePools pools, IDisposable o
                 Copy(copy, pools.ListBuffer(from), to.ListBuffer(i), 0, long.MaxValue);
         foreach (SpineBufferSlot slot in next.Buffers)
             if (Plan.Buffers.FirstOrDefault(b => b.Name == slot.Name && b.Type == slot.Type && b.Stride == slot.Stride) is not null)
-                Copy(copy, pools.Buffers.Of(slot.Name), to.Buffers.Of(slot.Name), 0, long.MaxValue);
+                Copy(copy, pools.BufferOf(slot.Name), to.BufferOf(slot.Name), 0, long.MaxValue);
         cmd.EndCopyPass(copy);
         return _table is null ? 0 : Plan.World.Ids;
     }
@@ -86,7 +86,7 @@ internal sealed class SpineCarry(SpinePlan plan, SpinePools pools, IDisposable o
         to.CarryTable = null;
         _table?.Dispose();
         _tableBytes?.Dispose();
-        Owner.Dispose();
+        Owner?.Dispose();
     }
 
     /// <summary>Whether two plans lay their worlds out alike, so one's archetype storage reads right as the other's.</summary>

@@ -23,6 +23,10 @@ internal sealed class SpineHost(GraphicsDevice device) : ISpineWorld
     private readonly HashSet<Texture> _sampled = [];
     private readonly SpineComponentWrites _writes = new();
     private readonly SpineDataFiles _files = new();
+    private readonly Dictionary<int, SpineSnapshot> _snapshots = [];
+    // Snapshots replaced or put back go a frame later, once the copies reading them are recorded.
+    private readonly List<SpineSnapshot> _retired = [];
+    private int? _snapshotAsked;
 
     /// <summary>The sole CPU-&gt;GPU / GPU-&gt;CPU bridge interface exposed to CPU ECS systems.</summary>
     public IGpuBridge Bridge => _channel;
@@ -181,8 +185,30 @@ internal sealed class SpineHost(GraphicsDevice device) : ISpineWorld
             return;
         SendFont();
         _writes.Send(_channel);
+        foreach (SpineSnapshot old in _retired)
+            old.Dispose();
+        _retired.Clear();
+        if (_snapshotAsked is { } slot)
+        {
+            _snapshotAsked = null;
+            if (_snapshots.Remove(slot, out SpineSnapshot? replaced))
+                _retired.Add(replaced);
+            _snapshots[slot] = _runner.Snapshot(cmd);
+        }
         _runner.RunFrame(cmd, target, frameIndex, newestCompletedFrame, time, dt, beat, cut, over);
         _files.Collect(_channel);
+    }
+
+    public void Snapshot(int slot) => _snapshotAsked = slot;
+
+    public bool HasSnapshot(int slot) => _snapshots.ContainsKey(slot);
+
+    public bool Restore(int slot)
+    {
+        if (_runner is null || !_snapshots.TryGetValue(slot, out SpineSnapshot? snapshot))
+            return false;
+        _runner.Restore(snapshot);
+        return true;
     }
 
     public int SaveBuffers() => _files.Save(_plan, _channel);
@@ -206,5 +232,8 @@ internal sealed class SpineHost(GraphicsDevice device) : ISpineWorld
     {
         _runner?.Dispose();
         _runner = null;
+        foreach (SpineSnapshot snapshot in _snapshots.Values)
+            snapshot.Dispose();
+        _snapshots.Clear();
     }
 }

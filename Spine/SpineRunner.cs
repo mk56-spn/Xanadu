@@ -49,6 +49,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
     private readonly string[] _kinds =
         [.. plan.Components.OrderBy(c => c.Kind).Select(c => c.Name), .. plan.Tags.OrderBy(t => t.Kind).Select(t => t.Name)];
     private bool _initialised;
+    private bool _restoring;
     private SpineCarry? _carry = carry;
     private ComputePass? _compute;
 
@@ -97,10 +98,13 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
             ScreenHeight = swapchainTarget.Height,
         };
 
-        if (!_initialised)
+        if (!_initialised || _restoring)
         {
+            // A snapshot put back starts from a cleared world as a new plan does, but keeps the scalars the CPU set.
+            SpineFrameUniform init = frameUniform with { Step = _restoring ? SpineCarryCodegen.KeepScalars : 0u };
             _initialised = true;
-            Dispatch(cmd, _pipelines.Init, in frameUniform, checked((uint)((_plan.InitThreads + 63) / 64)), 1u);
+            _restoring = false;
+            Dispatch(cmd, _pipelines.Init, in init, checked((uint)((_plan.InitThreads + 63) / 64)), 1u);
             EndCompute(cmd);
         }
 
@@ -351,6 +355,17 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
     /// What a plan loaded after this one keeps of its world (<see cref="SpineCarry"/>): this world, or, when this one has
     /// not run a frame yet, what it was going to keep itself. Hands this runner's disposal to the carry.
     /// </summary>
+    /// <summary>A copy of this world as the last frame left it, recorded into <paramref name="cmd"/> before this frame's work.</summary>
+    public SpineSnapshot Snapshot(CommandBuffer cmd) => SpineSnapshot.Take(device, cmd, _plan, _pools);
+
+    /// <summary>Puts <paramref name="snapshot"/> back on the next frame, by the carry (by name when it came from another plan).</summary>
+    public void Restore(SpineSnapshot snapshot)
+    {
+        _carry?.Release(_pools);
+        _carry = new SpineCarry(snapshot.Plan, snapshot, null);
+        _restoring = _initialised;
+    }
+
     public SpineCarry? TakeCarry()
     {
         if (_initialised)

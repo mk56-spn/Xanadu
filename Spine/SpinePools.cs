@@ -18,7 +18,7 @@ namespace Xanadu.Spine;
 /// entities and reflected stride; inbox, outbox and system-local list buffers; the plan's pool Buffers (<see cref="SpineBuffers"/>); pooled Surfaces (mips,
 /// depth, History) with set-4 bindless handles; and the backdrop mip pyramid for Pass Epochs.
 /// </summary>
-internal sealed class SpinePools : IDisposable
+internal sealed class SpinePools : ISpineState, IDisposable
 {
     private readonly GraphicsDevice _device;
     private readonly SpinePlan _plan;
@@ -113,6 +113,7 @@ internal sealed class SpinePools : IDisposable
     /// <summary>The carry pass's table, the first frame of a keeping load (<see cref="SpineCarry"/>).</summary>
     public Buffer? CarryTable { get; set; }
     public Buffer ListBuffer(int list) => _listBuffers[list];
+    public Buffer? BufferOf(string name) => Buffers.Of(name);
     public ReadOnlySpan<byte> BdaUniformBytes => _bdaUniformBytes;
     public Buffer Args => _args;
     public Texture? FinalFrame => _finalFrame;
