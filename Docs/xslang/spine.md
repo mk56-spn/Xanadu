@@ -569,7 +569,11 @@ A game is tens of files joined by `use`.
 
 - [ ] Go to definition and find references across the stack and the library; workspace symbol search (components,
       systems, looks, pools); an outline of the open file. `CaretUsages`, `CallHierarchyList` and `QuickPick` are the
-      pieces to grow.
+      pieces to grow. Done (2026-12-12): Ctrl+B (and Ctrl+click) reaches the Spine modules a stack uses: every `.xs`
+      under `Assets/Shaders/Spine` is read with the Slang library (`SpineSources`), its top-level names (components,
+      tags, systems, structs, pools, boxes, uniforms, constants, functions) and the module itself by its `use`
+      (`SlangLibraryDeclarations.FromModules(…, spine)`), opened read-only; Ctrl+Alt+Shift+N lists them too. Left:
+      find references across files, an outline.
 - [ ] **Problems from every file of the stack**, not only the open one, in one list.
 
 ### 12.7 Assets and sound

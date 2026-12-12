@@ -31,12 +31,41 @@ public sealed partial class SlangLibraryDeclarations
     private static partial Regex ScopeOpener();
 
     /// <param name="modules">Each module's path and text.</param>
-    public static SlangLibraryDeclarations FromModules(IEnumerable<(string Path, string Text)> modules)
+    public static SlangLibraryDeclarations FromModules(IEnumerable<(string Path, string Text)> modules, IEnumerable<(string Path, string Text)>? spine = null)
     {
         var found = new SlangLibraryDeclarations();
         foreach ((string path, string text) in modules)
             found.Add(path, text);
+        foreach ((string path, string text) in spine ?? [])
+            found.AddSpine(path, text);
         return found;
+    }
+
+    /// <summary>
+    /// A Spine module's top-level declarations (Docs/xslang/spine.md §12.6), public or not, as a stack <c>use</c>s them:
+    /// components, tags, systems, structs, pools, inboxes, outboxes, uniforms, constants and functions, each at the start
+    /// of its line; the module itself under its last name, scoped by the one before (<c>game.swarm.swarm</c>).
+    /// </summary>
+    [GeneratedRegex(@"^(?:\[[^\]\n]*\]\s*)*(?:public\s+)?(?:(?:component|tag|system|struct|enum)\s+|pool\s+\w+\s+|(?:inbox|outbox|uniform|const|static\s+const)\s+[\w<>]+\s+|(?!return\b|else\b|module\b|use\b|import\b)[A-Za-z_][\w<>]*\s+)([A-Za-z_]\w*)", RegexOptions.Multiline)]
+    private static partial Regex SpineDeclaration();
+
+    [GeneratedRegex(@"^module\s+([\w.]+)\s*;", RegexOptions.Multiline)]
+    private static partial Regex SpineModule();
+
+    private void AddSpine(string path, string text)
+    {
+        string code = CommentsAndStrings().Replace(text, m => Regex.Replace(m.Value, @"[^\n]", " "));
+        if (SpineModule().Match(code) is { Success: true } module)
+        {
+            string[] parts = module.Groups[1].Value.Split('.');
+            Note(parts[^1], parts.Length > 1 ? parts[^2] : null, new LibraryPlace(path, 0, 0));
+        }
+        foreach (Match match in SpineDeclaration().Matches(code))
+        {
+            Group name = match.Groups[1];
+            (int line, int column) = Place(code, name.Index);
+            Note(name.Value, null, new LibraryPlace(path, line, column));
+        }
     }
 
     private void Add(string path, string text)

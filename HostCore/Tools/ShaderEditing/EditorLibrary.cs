@@ -7,7 +7,8 @@ using Xanadu.Slang;
 namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
-/// The shader library as the editor reads it from disk: completions, where its names are declared and its shapes'
+/// The shader library as the editor reads it from disk (the Spine modules too, for where their names are declared):
+/// completions, where its names are declared and its shapes'
 /// handle tags. The first two are read off the frame, as nothing asks for them until the code is worked on and
 /// reading them takes a while; the tags are read at once, for the preview's handles.
 /// </summary>
@@ -27,7 +28,7 @@ internal sealed class EditorLibrary
         var provided = view.Provided.ToArray();
         _read = Task.Run(() => (
             SlangCompletions.FromSources(prelude.Length > 0 ? sources.Append(prelude) : sources, ShaderConstants.Library, provided),
-            SlangLibraryDeclarations.FromModules(modules)));
+            SlangLibraryDeclarations.FromModules(modules, SpineSources.All())));
     }
 
     public SlangHandleTags Tags { get; }

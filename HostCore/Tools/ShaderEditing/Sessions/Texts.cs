@@ -31,10 +31,13 @@ internal static class Texts
     /// <summary>The library module at <paramref name="path"/>, read-only until asked: the session's text of it, made the first time; null when the library hasn't got it.</summary>
     public static Entity Module(Entity session, string path)
     {
-        string label = System.IO.Path.GetRelativePath(SlangShaders.LibraryPath ?? "", path).Replace('\\', '/');
+        bool spine = SpineSources.Holds(path);
+        string label = spine ? SpineSources.Label(path) : System.IO.Path.GetRelativePath(SlangShaders.LibraryPath ?? "", path).Replace('\\', '/');
         if (Find<LibraryText>(session, label) is { IsNull: false } held)
             return held;
-        string? text = SlangShaders.LibraryModules().FirstOrDefault(module => module.Path == path).Text;
+        string? text = spine
+            ? SpineSources.Read(path)
+            : SlangShaders.LibraryModules().FirstOrDefault(module => module.Path == path).Text;
         if (text is null)
             return default;
         Entity made = Make(session, label, text);
