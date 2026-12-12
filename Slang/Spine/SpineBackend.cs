@@ -121,7 +121,8 @@ public static class SpineBackend
             emitted.Dispatches.Count(d => d.Batched),
             emitted.Dispatches.Count(d => d.Framed),
             byEntry[SpineBackdropCodegen.FirstEntry],
-            byEntry[SpineBackdropCodegen.DownEntry]);
+            byEntry[SpineBackdropCodegen.DownEntry],
+            byEntry[SpineUploadCodegen.Entry]);
 
         return new SpinePlan(
             emitted.Slots.BdaSlotCount,

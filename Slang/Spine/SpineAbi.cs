@@ -45,7 +45,7 @@ internal static class SpineAbi
         sb.AppendLine(SpineBackdropCodegen.Header());
 
         sb.AppendLine(ListReach.Block(slots.BdaSlotCount, set: 3));
-        sb.AppendLine("struct SpineFrameData { float time; float dt; uint frameIndex; uint cpuEnd; float2 screenSize; uint round; uint backdropBindless; uint target; uint epoch; uint step; float beat; };");
+        sb.AppendLine("struct SpineFrameData { float time; float dt; uint frameIndex; uint cpuEnd; float2 screenSize; uint round; uint backdropBindless; uint target; uint epoch; uint step; float beat; uint2 upload; };");
         sb.AppendLine("[[vk::binding(0, 3)]] ConstantBuffer<SpineFrameData> _spineFrame;");
         sb.AppendLine("// The round and step running: the frame's, set by _spineEnter, or a fused run's own (SpineFusedCodegen).");
         sb.AppendLine("static uint _spineRound = 0u;");

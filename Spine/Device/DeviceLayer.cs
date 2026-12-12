@@ -174,13 +174,18 @@ public static unsafe class DeviceLayer
     /// frame: SDL swaps the buffer underneath when it cycles or defragments. Throws without the
     /// layer, or for a buffer made without storage usage.
     /// </summary>
-    public static ulong Address(Buffer buffer)
+    public static ulong Address(Buffer buffer) => Address(buffer.Handle);
+
+    /// <summary>A transfer buffer's GPU address, for a shader to read the bytes the CPU mapped in (cycling moves it).</summary>
+    public static ulong Address(TransferBuffer buffer) => Address(buffer.Handle);
+
+    private static ulong Address(nint handle)
     {
         if (!Active)
             throw new InvalidOperationException("Buffer addresses need the device layer (HostCore/Native/device_layer.c); it isn't in the device chain.");
-        ulong address = _address(buffer.Handle);
+        ulong address = _address(handle);
         return address != 0 ? address
-            : throw new InvalidOperationException("The device layer has no address for this buffer: is it a storage buffer, and is SDL still 3.2?");
+            : throw new InvalidOperationException("The device layer has no address for this buffer: is it a storage or transfer buffer, and is SDL still 3.2?");
     }
 
     /// <summary>True once the device can run compute passes the GPU picks and sizes (<see cref="Generate"/>).</summary>

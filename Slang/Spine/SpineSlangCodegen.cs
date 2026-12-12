@@ -83,6 +83,7 @@ internal static class SpineSlangCodegen
             new(SortEntry, "compute", SpineDrawStreamsCodegen.Sort(prepArgs + 1), SortEntry, -1),
             new(SpineBackdropCodegen.FirstEntry, "compute", SpineBackdropCodegen.First(), SpineBackdropCodegen.FirstEntry, -1),
             new(SpineBackdropCodegen.DownEntry, "compute", SpineBackdropCodegen.Down(), SpineBackdropCodegen.DownEntry, -1),
+            new(SpineUploadCodegen.Entry, "compute", SpineUploadCodegen.Source(), SpineUploadCodegen.Entry, -1),
         ];
         List<SpineDispatch> dispatches = [];
         var statics = new SpineStatics(ir);

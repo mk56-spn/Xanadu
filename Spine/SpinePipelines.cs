@@ -40,6 +40,7 @@ internal sealed class SpinePipelines : IDisposable
         Init = Compute(plan.Runtime.Init, 64, 1, "spine:init");
         Carry = Compute(plan.Runtime.Carry, 64, 1, "spine:carry");
         ArgsAll = Compute(plan.Runtime.ArgsAll, SpinePlan.ArgsAllThreads, 1, "spine:args_all");
+        Upload = Compute(plan.Runtime.Upload, SpineUploadCodegen.ChunkWords, 1, "spine:upload");
         Playback = Compute(plan.Playback, SpinePlan.PlaybackThreads, 1, "spine:playback");
         Fused = [.. plan.Fused.Select((run, k) => Compute(run.Shader, SpinePlan.PlaybackThreads, 1, $"spine:fused:{k}"))];
 
@@ -86,6 +87,7 @@ internal sealed class SpinePipelines : IDisposable
 
     /// <summary>Every batched step's args, a thread each (SpineDispatch.Batched).</summary>
     public ComputePipeline ArgsAll { get; }
+    public ComputePipeline Upload { get; }
 
     /// <summary>Structural playback, every phase in one workgroup.</summary>
     public ComputePipeline Playback { get; }
@@ -246,6 +248,7 @@ internal sealed class SpinePipelines : IDisposable
         Init.Dispose();
         Carry.Dispose();
         ArgsAll.Dispose();
+        Upload.Dispose();
         Playback.Dispose();
         foreach (ComputePipeline f in Fused) f.Dispose();
         foreach (GraphicsPipeline g in _graphics.Values) g.Dispose();

@@ -37,6 +37,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         public uint Epoch;
         public uint Step;
         public float Beat;
+        public ulong Upload;
     }
 
     private readonly SpinePlan _plan = plan;
@@ -119,18 +120,18 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         {
             _pools.ResetFrameArena(cmd);
             _pools.FlipHistorySlots();
-            _pools.Flush(cmd);
-            DeviceLayer.Barrier(cmd);
+            if (_pools.Flush(cmd) is (var list, > 0 and var chunks))
+                Dispatch(cmd, _pipelines.Upload, frameUniform with { Upload = list }, SpineUploadCodegen.Groups(chunks).X, SpineUploadCodegen.Groups(chunks).Y);
+            EndCompute(cmd, always: true);
             bool whole = started || _carry is not null;
             if (_carry is { } kept)
                 Carry(cmd, kept, in frameUniform);
-            // The batched steps' args that read what a frame may change, for the world as the frame starts; all of them
-            // when the world was made or carried in. Playback works every one out again after a change.
+            // The batched args a frame may change (all when the world was made or carried in; playback works every one out
+            // again after a change), waiting on the barrier above: the steps' own sync starts with them.
+            _sync.Begin(cmd);
             if ((whole ? _plan.Runtime.BatchedArgs : _plan.Runtime.FramedArgs) is var args and > 0)
                 Dispatch(cmd, _pipelines.ArgsAll, in frameUniform, (uint)args, 1u);
         }
-
-        _sync.Begin(cmd);
 
         int stepId = 0, fused = 0;
         IReadOnlyList<Doll1Step> steps = _plan.Doll1Steps;
@@ -349,14 +350,15 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
     }
 
     /// <summary>
-    /// Closes the shared pass, with one barrier after its last dispatch. Between dispatches none is recorded here: the
-    /// device layer puts one before every dispatch once the world's addresses are out, as they always are here.
+    /// Closes the shared pass, with one barrier after its last dispatch (<paramref name="always"/>: with no pass open too). Between
+    /// dispatches none is recorded here: the device layer puts one before every dispatch once the world's addresses are out.
     /// </summary>
-    private void EndCompute(CommandBuffer cmd)
+    private void EndCompute(CommandBuffer cmd, bool always = false)
     {
-        if (_compute is not { } pass)
+        if (_compute is { } pass)
+            cmd.EndComputePass(pass);
+        else if (!always)
             return;
-        cmd.EndComputePass(pass);
         DeviceLayer.Barrier(cmd);
         _compute = null;
     }

@@ -31,6 +31,7 @@ internal sealed class SpineBuffers : IDisposable
             Buffer buffer = Buffer.Create<byte>(device, BufferUsageFlags.ComputeStorageRead | BufferUsageFlags.ComputeStorageWrite
                 | BufferUsageFlags.GraphicsStorageRead, bytes);
             _uploads.Add(buffer, 0, new byte[bytes]);
+            _uploads.Touch(buffer);
             _byName[slot.Name] = (slot, buffer);
         }
     }

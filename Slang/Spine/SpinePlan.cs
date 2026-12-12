@@ -77,7 +77,7 @@ public sealed record ShaderRegistry(
 /// ArgsAll runs the <c>BatchedArgs</c> batched systems' args, the <c>FramedArgs</c> whose args a frame may change first.
 /// </summary>
 public sealed record SpineRuntimeShaders(CompiledShader Init, CompiledShader Carry, CompiledShader PrepArgs, CompiledShader Prep, CompiledShader Sort, CompiledShader QuadVertex,
-    CompiledShader ArgsAll, int BatchedArgs, int FramedArgs, CompiledShader BackdropFirst, CompiledShader BackdropDown);
+    CompiledShader ArgsAll, int BatchedArgs, int FramedArgs, CompiledShader BackdropFirst, CompiledShader BackdropDown, CompiledShader Upload);
 
 /// <summary>
 /// One component: its kind (its bit in an archetype key), the bytes of one row (scalar layout), where each field sits

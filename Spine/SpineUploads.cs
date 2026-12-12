@@ -1,19 +1,26 @@
 using System;
 using System.Collections.Generic;
 using MoonWorks.Graphics;
+using Xanadu.Slang.Spine;
 using Xanadu.Spine.Device;
 using Buffer = MoonWorks.Graphics.Buffer;
 
 namespace Xanadu.Spine;
 
 /// <summary>
-/// A frame's CPU→GPU writes for the Spine, gathered into one growing staging buffer and recorded in one copy pass
-/// (<see cref="Flush"/>). Cycles the transfer buffer each frame, so the GPU never reads one being written.
+/// A frame's CPU→GPU writes for the Spine, gathered into one staging buffer (<see cref="Flush"/>). Buffer writes reach the
+/// GPU by one dispatch reading that buffer in place (SpineUploadCodegen): a copy each cost SDL a fence of its own.
+/// Textures still go in a copy pass. The staging buffers take turns, so the GPU never reads one being written.
 /// </summary>
 internal sealed class SpineUploads(GraphicsDevice device) : IDisposable
 {
     private readonly record struct BufferWrite(Buffer Target, uint Offset, uint From, uint Size);
     private readonly record struct TextureWrite(Texture Target, uint Layer, uint Width, uint Height, uint From);
+
+    /// <summary>Staging buffers in turn: more than the frames the device keeps in flight (SpineReadbackRing's depth too).</summary>
+    private const int Turns = SpineReadbackRing.RingDepth;
+
+    private const uint ChunkBytes = SpineUploadCodegen.ChunkWords * 4u, EntryBytes = SpineUploadCodegen.ChunkEntryWords * 4u;
 
     private readonly List<BufferWrite> _buffers = [];
     private readonly List<TextureWrite> _textures = [];
@@ -21,16 +28,31 @@ internal sealed class SpineUploads(GraphicsDevice device) : IDisposable
     private TransferBuffer? _sink;
     private byte[] _bytes = new byte[4096];
     private uint _used;
-    private TransferBuffer? _staging;
-    private readonly List<int> _order = [];
-    private readonly List<BufferWrite> _runs = [];
-    private bool _joined;
-    private Comparison<int>? _byPlace;
+    private readonly TransferBuffer?[] _staging = new TransferBuffer?[Turns];
+    private int _turn;
 
+    /// <summary>
+    /// Writes <paramref name="bytes"/> at <paramref name="offset"/>, a word at a time on the GPU, so both are whole words.
+    /// A later write wins where it overlaps an earlier one: the earlier is cut round it, as the GPU writes them all at once.
+    /// </summary>
     public void Add(Buffer target, uint offset, ReadOnlySpan<byte> bytes)
     {
         if (bytes.Length == 0)
             return;
+        if ((offset | (uint)bytes.Length) % 4u != 0)
+            throw new InvalidOperationException($"A Spine buffer write of {bytes.Length} bytes at {offset}: the GPU writes whole words, so both must be multiples of 4");
+        uint end = offset + (uint)bytes.Length;
+        for (int i = _buffers.Count - 1; i >= 0; i--)
+        {
+            BufferWrite w = _buffers[i];
+            if (w.Target != target || w.Offset >= end || w.Offset + w.Size <= offset)
+                continue;
+            _buffers.RemoveAt(i);
+            if (w.Offset < offset)
+                _buffers.Add(w with { Size = offset - w.Offset });
+            if (w.Offset + w.Size > end)
+                _buffers.Add(new BufferWrite(target, end, w.From + (end - w.Offset), w.Offset + w.Size - end));
+        }
         _buffers.Add(new BufferWrite(target, offset, Append(bytes), (uint)bytes.Length));
     }
 
@@ -48,104 +70,65 @@ internal sealed class SpineUploads(GraphicsDevice device) : IDisposable
         _textures.Add(new TextureWrite(target, layer, width, height, Append(pixels)));
     }
 
-    public void Flush(CommandBuffer cmd)
+    /// <summary>
+    /// Maps the frame's bytes in and records its texture copies; the buffer writes' chunk list (its address, and how
+    /// many, a workgroup each) for the caller to dispatch the scatter over, after the barrier that orders it.
+    /// </summary>
+    public (ulong List, uint Chunks) Flush(CommandBuffer cmd)
     {
         TouchAll(cmd);
         if (_used == 0)
-            return;
+            return default;
 
-        uint total = _used + Join();
-        if (_staging is null || _staging.Size < total)
+        uint chunks = 0;
+        foreach (BufferWrite w in _buffers)
+            chunks += (w.Size + ChunkBytes - 1) / ChunkBytes;
+        uint list = (_used + 15u) & ~15u;
+        uint total = list + (chunks + 1u) * EntryBytes;
+        _turn = (_turn + 1) % Turns;
+        if (_staging[_turn] is not { } staging || staging.Size < total)
         {
-            _staging?.Dispose();
-            _staging = TransferBuffer.Create<byte>(device, TransferBufferUsage.Upload, Math.Max(total, (uint)_bytes.Length));
+            _staging[_turn]?.Dispose();
+            _staging[_turn] = staging = TransferBuffer.Create<byte>(device, TransferBufferUsage.Upload, Math.Max(total, (uint)_bytes.Length));
         }
 
-        Span<byte> staged = _staging.Map<byte>(cycle: true);
+        Span<byte> staged = staging.Map<byte>(cycle: false);
         _bytes.AsSpan(0, (int)_used).CopyTo(staged);
-        _runs.Clear();
-        uint packed = _used;
-        for (int r = 0; r < _order.Count;)
+        ulong at = chunks > 0 ? DeviceLayer.Address(staging) : 0UL;
+        Span<uint> entries = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(staged[(int)list..(int)total]);
+        entries[0] = chunks;
+        entries[1] = SpineUploadCodegen.Groups(chunks).X;
+        int e = SpineUploadCodegen.ChunkEntryWords;
+        foreach (BufferWrite w in _buffers)
         {
-            BufferWrite first = _buffers[_order[r]];
-            int end = r + 1;
-            while (_joined && end < _order.Count && Follows(_buffers[_order[end - 1]], _buffers[_order[end]]))
-                end++;
-            if (end == r + 1)
-                _runs.Add(new BufferWrite(first.Target, first.Offset, first.From, first.Size));
-            else
+            ulong to = DeviceLayer.Address(w.Target) + w.Offset, from = at + w.From;
+            for (uint done = 0; done < w.Size; done += ChunkBytes, e += SpineUploadCodegen.ChunkEntryWords)
             {
-                uint from = packed;
-                for (int i = r; i < end; i++)
-                {
-                    BufferWrite part = _buffers[_order[i]];
-                    _bytes.AsSpan((int)part.From, (int)part.Size).CopyTo(staged[(int)packed..]);
-                    packed += part.Size;
-                }
-                _runs.Add(new BufferWrite(first.Target, first.Offset, from, packed - from));
+                entries[e] = (uint)(to + done);
+                entries[e + 1] = (uint)((to + done) >> 32);
+                entries[e + 2] = (uint)(from + done);
+                entries[e + 3] = (uint)((from + done) >> 32);
+                entries[e + 4] = Math.Min(ChunkBytes, w.Size - done) / 4u;
             }
-            r = end;
         }
-        _staging.Unmap();
+        staging.Unmap();
 
-        // The copies write apart: one barrier ahead of them all, not the device layer's before each (the caller's after).
-        DeviceLayer.Barrier(cmd);
-        DeviceLayer.AutoSync(cmd, false);
-        CopyPass copy = cmd.BeginCopyPass();
-        foreach (BufferWrite w in _runs)
-            copy.UploadToBuffer(
-                new TransferBufferLocation { TransferBuffer = _staging.Handle, Offset = w.From },
-                new BufferRegion { Buffer = w.Target.Handle, Offset = w.Offset, Size = w.Size },
-                cycle: false);
-        foreach (TextureWrite w in _textures)
-            copy.UploadToTexture(
-                new TextureTransferInfo { TransferBuffer = _staging.Handle, Offset = w.From, PixelsPerRow = w.Width, RowsPerLayer = w.Height },
-                new TextureRegion { Texture = w.Target.Handle, Layer = w.Layer, W = w.Width, H = w.Height, D = 1 },
-                cycle: false);
-        cmd.EndCopyPass(copy);
-        DeviceLayer.AutoSync(cmd, true);
+        if (_textures.Count > 0)
+        {
+            CopyPass copy = cmd.BeginCopyPass();
+            foreach (TextureWrite w in _textures)
+                copy.UploadToTexture(
+                    new TextureTransferInfo { TransferBuffer = staging.Handle, Offset = w.From, PixelsPerRow = w.Width, RowsPerLayer = w.Height },
+                    new TextureRegion { Texture = w.Target.Handle, Layer = w.Layer, W = w.Width, H = w.Height, D = 1 },
+                    cycle: false);
+            cmd.EndCopyPass(copy);
+        }
 
         _buffers.Clear();
         _textures.Clear();
         _used = 0;
+        return (at + list, chunks);
     }
-
-    /// <summary>
-    /// Orders the buffer writes so each buffer's come together by offset, for <see cref="Flush"/> to send a run that
-    /// meets end to end as one copy (SDL fences every copy on its own); the bytes the joined runs take. Writes that
-    /// overlap keep the order they came in and join nothing, so the last one still wins.
-    /// </summary>
-    private uint Join()
-    {
-        _order.Clear();
-        for (int i = 0; i < _buffers.Count; i++)
-            _order.Add(i);
-        _order.Sort(_byPlace ??= ByPlace);
-        _joined = true;
-        uint bytes = 0;
-        for (int i = 1; i < _order.Count; i++)
-        {
-            BufferWrite a = _buffers[_order[i - 1]], b = _buffers[_order[i]];
-            if (a.Target == b.Target && b.Offset < a.Offset + a.Size)
-                _joined = false;
-            bytes += a.Size;
-        }
-        if (_joined)
-            return bytes + (_order.Count > 0 ? _buffers[_order[^1]].Size : 0u);
-        _order.Sort();
-        return 0;
-    }
-
-    private int ByPlace(int x, int y)
-    {
-        BufferWrite a = _buffers[x], b = _buffers[y];
-        int by = a.Target.Handle.CompareTo(b.Target.Handle);
-        if (by == 0)
-            by = a.Offset.CompareTo(b.Offset);
-        return by != 0 ? by : x.CompareTo(y);
-    }
-
-    private static bool Follows(BufferWrite a, BufferWrite b) => a.Target == b.Target && b.Offset == a.Offset + a.Size;
 
     private void TouchAll(CommandBuffer cmd)
     {
@@ -180,7 +163,8 @@ internal sealed class SpineUploads(GraphicsDevice device) : IDisposable
 
     public void Dispose()
     {
-        _staging?.Dispose();
+        foreach (TransferBuffer? staging in _staging)
+            staging?.Dispose();
         _sink?.Dispose();
     }
 }

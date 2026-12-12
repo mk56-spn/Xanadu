@@ -5,7 +5,9 @@
 //   vkCreateInstance   raises the API version to what the loader has, up to 1.4
 //   vkCreateDevice     switches on every feature the device has (bar robustness and
 //                      sparse memory) and the extensions in `extras`, with all their features
-//   vkCreateBuffer     storage buffers get a GPU address (buffer device address)
+//   vkCreateBuffer     storage buffers get a GPU address (buffer device address), and so do
+//                      transfer-only buffers (SDL's transfer buffers), for a shader to read
+//                      the CPU's bytes in place
 //   vkAllocateMemory   memory is allocated so buffers in it can have one
 //   vkCmdDispatch …    a memory barrier first, once the app holds any address: SDL
 //                      can't see what a shader reaches through a pointer, so it can't
@@ -204,7 +206,8 @@ static uint64_t *find_buffer(uint64_t buffer, int insert)
 static VKAPI_ATTR VkResult VKAPI_CALL CreateBuffer(VkDevice d, const VkBufferCreateInfo *info, const VkAllocationCallbacks *allocator, VkBuffer *out)
 {
     VkBufferCreateInfo copy = *info;
-    int storage = device.addresses && (info->usage & VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+    VkBufferUsageFlags transfer = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    int storage = device.addresses && ((info->usage & VK_BUFFER_USAGE_STORAGE_BUFFER_BIT) || !(info->usage & ~transfer));
     if (storage)
         copy.usage |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
     VkResult result = device.create_buffer(d, &copy, allocator, out);
@@ -1950,7 +1953,8 @@ EXPORT VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL xdv_GetDeviceProcAddr(VkDevice d
 /// VulkanBuffer { VulkanBufferContainer *container; Uint32 containerIndex; VkBuffer buffer; … }.
 typedef struct { void *container; uint32_t index; VkBuffer buffer; } SdlBuffer;
 
-/// The GPU address of an SDL_GPUBuffer made with storage usage, or 0. Ask every frame: SDL
+/// The GPU address of an SDL_GPUBuffer made with storage usage, or of an SDL_GPUTransferBuffer
+/// (a VulkanBufferContainer as well), or 0. Ask every frame: SDL
 /// swaps the buffer underneath when it cycles or defragments, and the address changes with it.
 EXPORT uint64_t xdv_address(void *sdl)
 {

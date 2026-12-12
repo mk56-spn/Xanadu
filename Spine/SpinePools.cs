@@ -171,13 +171,14 @@ internal sealed class SpinePools : ISpineState, IDisposable
         UploadTextures(bridge, textures);
     }
 
-    /// <summary>Records every staged upload in one copy pass and transitions uploaded textures for bindless sampling.</summary>
-    public void Flush(CommandBuffer cmd)
+    /// <summary>Maps every staged upload in and readies uploaded textures for bindless sampling; the writes' chunk list (<see cref="SpineUploads.Flush"/>).</summary>
+    public (ulong List, uint Chunks) Flush(CommandBuffer cmd)
     {
-        _uploads.Flush(cmd);
+        (ulong, uint) writes = _uploads.Flush(cmd);
         foreach (Texture tex in _uploadedTextures)
             DeviceLayer.BindlessReady(cmd, tex, storage: false);
         _uploadedTextures.Clear();
+        return writes;
     }
 
     public void BindFinalFrame(Texture swapchainTarget, int samples)
