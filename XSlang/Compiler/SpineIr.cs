@@ -172,6 +172,9 @@ public sealed record SpineIr(
 
     /// <summary>Every system-local list, in system order.</summary>
     public IEnumerable<SpineLocalList> Lists => Doll1Systems.SelectMany(system => system.Lists);
+
+    /// <summary>The loops a guarded build watches, by site number (<see cref="SpineLoopGuards"/>); none without guards.</summary>
+    public IReadOnlyList<SpineLoopSite> LoopSites { get; init; } = [];
 }
 
 /// <summary>Result of front-end XSlang compilation into <see cref="SpineIr"/>.</summary>

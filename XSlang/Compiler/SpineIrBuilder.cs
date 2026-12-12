@@ -7,20 +7,22 @@ namespace XSlang.Compiler;
 /// </summary>
 public static class SpineCompiler
 {
-    public static CompileResult CompileFrontEnd(IEnumerable<(string Label, string Text)> files)
+    /// <summary>The files lowered to <see cref="SpineIr"/>; with <paramref name="guardLoops"/>, every loop guarded (<see cref="SpineLoopGuards"/>).</summary>
+    public static CompileResult CompileFrontEnd(IEnumerable<(string Label, string Text)> files, bool guardLoops = false)
     {
         Analysis analysis = Analysis.Compile(files);
         if (analysis.HasErrors)
             return CompileResult.Fail(analysis.Problems);
-        return CompileResult.Ok(SpineIrBuilder.Build(analysis.Program));
+        return CompileResult.Ok(SpineIrBuilder.Build(analysis.Program, guardLoops));
     }
 }
 
 /// <summary>Lowers a validated <see cref="XsProgram"/> directly into <see cref="SpineIr"/> without regex passes.</summary>
 public static class SpineIrBuilder
 {
-    public static SpineIr Build(XsProgram program)
+    public static SpineIr Build(XsProgram program, bool guardLoops = false)
     {
+        List<SpineLoopSite>? loops = guardLoops ? [] : null;
         List<string> modules = [];
         List<string> imports = [];
         List<string> slangImports = [];
@@ -77,10 +79,12 @@ public static class SpineIrBuilder
                         AddPool(pool, surfacePools, bufferPools, file.Label);
                         break;
                     case SystemItem sys:
-                        AddSystem(sys, file, doll1, geometry, corners, fragments);
+                        AddSystem(sys, file, doll1, geometry, corners, fragments, loops);
                         break;
                     case SlangItem slang:
                         string text = slang.At.Of(file.Text);
+                        if (loops is not null)
+                            text = SpineLoopGuards.Guard(text, file.Text, slang.At.Start, file.Label, loops);
                         if (SlangImport(text) is { } module)
                         {
                             if (!slangImports.Contains(module))
@@ -108,7 +112,10 @@ public static class SpineIrBuilder
 
         return new SpineIr(
             modules, imports, slangImports, components, tags, inboxes, outboxes, uniforms, textures,
-            surfacePools, bufferPools, doll1, geometry, corners, fragments, helpers, WorldCaps: worldCaps);
+            surfacePools, bufferPools, doll1, geometry, corners, fragments, helpers, WorldCaps: worldCaps)
+        {
+            LoopSites = loops ?? [],
+        };
     }
 
     private static void AddPool(PoolItem pool, List<SpineSurfacePool> surfaces, List<SpineBufferPool> buffers, string label)
@@ -150,9 +157,12 @@ public static class SpineIrBuilder
         List<SpineDoll1System> doll1,
         List<SpineGeometrySystem> geometry,
         List<SpineCornerSystem> corners,
-        List<SpineFragmentSystem> fragments)
+        List<SpineFragmentSystem> fragments,
+        List<SpineLoopSite>? loops)
     {
         string bodyText = sys.Body.Of(file.Text);
+        if (loops is not null)
+            bodyText = SpineLoopGuards.Guard(bodyText, file.Text, sys.Body.Start, file.Label, loops);
         if (sys.Domain is FragmentDomain frag)
         {
             List<SpineMergeTarget> merges = ExtractMerges(sys, file.Text);

@@ -129,6 +129,8 @@ internal sealed partial class ShaderCodeEditor
     private static string Worded(FailedCheck check)
     {
         string threads = $"{check.Threads} thread{(check.Threads == 1 ? "" : "s")}";
+        if (check.Site.Format == Xanadu.Slang.Spine.SpineLoopHits.Mark)
+            return $"{check.Text} ({check.Threads} times since it started)";
         return check.Site.Format.StartsWith(UndefinedChecks.Mark, StringComparison.Ordinal)
             ? $"{check.Text} (in {threads})"
             : $"check failed in {threads}: {check.Text}";

@@ -3,6 +3,7 @@ using System.Linq;
 using Friflo.Engine.ECS;
 using Xanadu.Core.Theme;
 using Xanadu.Slang;
+using Xanadu.Slang.Spine;
 using Xanadu.Ui.Ecs.Ui;
 using Xanadu.Ui.Systems.Canvas;
 using Xanadu.Ui.Ecs.Ui.Tree;
@@ -70,6 +71,10 @@ internal sealed class OutputDock : IDisposable
         List<FailedCheck> failed = material?.Reports.TryGet(DebugNodes.Checks, out ReadOnlySpan<byte> checks) == true
             ? DebugNodes.ReadChecks(checks, sites)
             : [];
+        if (session.GetComponent<ShaderPreview>().View is EffectPreview { Spine.Active: true } spine)
+            failed.AddRange(spine.Spine.LoopHits().Select(hit => new FailedCheck(
+                new DebugSite(hit.Site.Label, hit.Site.Line, SpineLoopHits.Mark, 0, Check: true), (int)hit.Threads,
+                $"this loop ran {SpineLoopHits.Budget} times in one thread without ending, so it was stopped")));
         string checksSaid = string.Join('\n', failed.Select(check => $"{check.Site.Line}:{check.Threads}:{check.Text}"));
         if (checksSaid != _checks)
         {

@@ -185,6 +185,9 @@ public sealed record SpinePlan(
     /// <summary>Bytes of one indirect dispatch in the args table: groups x, y, z and a pad.</summary>
     public const int ArgsStride = 16;
 
+    /// <summary>The loops a guarded build watches, by site number (<see cref="SpineLoopHits"/>); none without guards.</summary>
+    public IReadOnlyList<XSlang.Compiler.SpineLoopSite> LoopSites { get; init; } = [];
+
     /// <summary>Presence kinds: every component, then every tag.</summary>
     public int KindCount => Components.Count + Tags.Count;
 

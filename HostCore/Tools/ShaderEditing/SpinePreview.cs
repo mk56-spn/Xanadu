@@ -25,6 +25,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : IDisposable
 {
     private static readonly OutboxId<uint> RangesOutbox = new(FrameRanges.List);
+    private static readonly OutboxId<uint> LoopHitsOutbox = new(SpineLoopHits.Outbox);
 
     private readonly CanvasRenderer _renderer = renderer;
     private readonly Handle _backdrop = backdrop;
@@ -87,7 +88,8 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
     {
         SpineBackend.LibraryPath ??= GamePaths.Full("Assets/Shaders/Library");
         string spineRoot = GamePaths.Full("Assets/Shaders/Spine");
-        SpinePlan plan = SpineModules.CompileWithImports(Files(label, source), [spineRoot], instrumentation);
+        // The IDE's builds guard their loops: one that never ends is a problem on its line, not a lost device.
+        SpinePlan plan = SpineModules.CompileWithImports(Files(label, source), [spineRoot], instrumentation, guardLoops: true);
         ShaderParam[] parms =
         [
             .. plan.Scalars.Select(s => new ShaderParam(
@@ -266,6 +268,10 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
         _host.RunFrame(commands, _target, _frameIndex, Math.Max(0, _frameIndex - 1), _time, _dt, Xanadu.Core.Rendering.ShaderClock.Beat, cut);
         _frameIndex++;
     }
+
+    /// <summary>The guarded loops threads ran out of spins in since the plan loaded, and how many threads (<see cref="SpineLoopHits"/>).</summary>
+    public List<(XSlang.Compiler.SpineLoopSite Site, uint Threads)> LoopHits() =>
+        _host is null || _plan is not { LoopSites.Count: > 0 } plan ? [] : SpineLoopHits.Read(plan.LoopSites, _host.Bridge.ReadOutbox(LoopHitsOutbox));
 
     public (float Low, float High)? ReadRange(int slot)
     {

@@ -17,9 +17,10 @@ public static class SpineBackend
     /// <summary>Where pure Slang <c>import</c>s resolve (the shader library); null compiles without one.</summary>
     public static string? LibraryPath { get; set; }
 
-    public static SpinePlan Compile(IEnumerable<(string Label, string Text)> files, SpineInstrumentation? instrumentation = null)
+    /// <summary>The files as a plan; with <paramref name="guardLoops"/> (the IDE's builds), every loop guarded (<see cref="SpineLoopHits"/>).</summary>
+    public static SpinePlan Compile(IEnumerable<(string Label, string Text)> files, SpineInstrumentation? instrumentation = null, bool guardLoops = false)
     {
-        CompileResult front = SpineCompiler.CompileFrontEnd([SpineCpuComponents.Source, .. files]);
+        CompileResult front = SpineCompiler.CompileFrontEnd([SpineCpuComponents.Source, .. files], guardLoops);
         if (!front.Success)
             throw front.Problems[0];
         return Compile(front.Ir!, instrumentation);
@@ -27,7 +28,7 @@ public static class SpineBackend
 
     private static SpinePlan Compile(SpineIr ir, SpineInstrumentation? instrumentation)
     {
-        ir = SpineLinks.Declare(SpineLaps.Prepare(SpineInstrumentation.Prepare(ir, instrumentation)));
+        ir = SpineLinks.Declare(SpineLoopHits.Prepare(SpineLaps.Prepare(SpineInstrumentation.Prepare(ir, instrumentation))));
         SpineLibrary.Prepared prepared = SpineLibrary.Prepare(LibraryPath, ir.SlangImports);
         string? library = prepared.Folder;
         SpineSlangCodegen.EmittedModule emitted = SpineSlangCodegen.EmitAll(ir, instrumentation, prepared.HasAmbient);
@@ -121,7 +122,10 @@ public static class SpineBackend
             SpineOrder.Sort(steps, afterLists),
             new ShaderRegistry(geomEntries, cornerEntries, fragEntries, SpinePairs.Of(ir)),
             runtime,
-            [.. SpinePlaybackCodegen.Entries.Select(e => new SpinePlaybackPass(e.Entry, byEntry[e.Entry], e.Threads, e.Size))]);
+            [.. SpinePlaybackCodegen.Entries.Select(e => new SpinePlaybackPass(e.Entry, byEntry[e.Entry], e.Threads, e.Size))])
+        {
+            LoopSites = ir.LoopSites,
+        };
     }
 
     private static CompiledShader[] CompileStage(
