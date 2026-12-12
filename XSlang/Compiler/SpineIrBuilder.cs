@@ -86,7 +86,7 @@ public static class SpineIrBuilder
                         AddPool(pool, surfacePools, bufferPools, file.Label);
                         break;
                     case SystemItem sys:
-                        AddSystem(sys, file, doll1, geometry, corners, fragments, watches);
+                        AddSystem(sys, file, doll1, geometry, corners, fragments, helpers, watches);
                         break;
                     case SlangItem slang:
                         string text = watches.Code(slang.At.Of(file.Text), file, slang.At.Start);
@@ -166,14 +166,22 @@ public static class SpineIrBuilder
         List<SpineGeometrySystem> geometry,
         List<SpineCornerSystem> corners,
         List<SpineFragmentSystem> fragments,
+        List<SpineHelper> helpers,
         SpineWatches watches)
     {
         string bodyText = sys.Body.Of(file.Text);
         int start = sys.Body.Start;
         // Where the body starts, so the Slang it lowers to says the .xs file's line (SpineLines).
         int bodyLine = file.Text.AsSpan(0, start).Count('\n') + 1;
-        if (sys.Domain is FragmentDomain or CornerDomain or MeshletDomain)
+        if (sys.Domain is FragmentDomain or CornerDomain or MeshletDomain or PointGridDomain)
             bodyText = watches.Code(bodyText, file, start);
+        if (sys.Domain is PointGridDomain grid)
+        {
+            (SpineHelper point, SpineGeometrySystem draw) = SpineGrids.Lower(sys, grid, bodyText, bodyLine, file.Label);
+            helpers.Add(point);
+            geometry.Add(draw);
+            return;
+        }
         if (sys.Domain is FragmentDomain frag)
         {
             List<SpineMergeTarget> merges = ExtractMerges(sys, file.Text);

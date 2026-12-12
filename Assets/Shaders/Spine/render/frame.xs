@@ -77,7 +77,7 @@ system frame_show
 system frame_geom_look
     each fragment px of entity e (in Finish f, in Transform t) into frameGeom
 {
-    MeshPoint p = meshPointAt(e.id, px.uv);
+    MeshPoint p = meshPointAt(e.id, px);
     View v = get<View>(view_find.found[0] - 1u);
     float3 n = dot(p.normal, v.eye.xyz - p.at) < 0.0 ? -p.normal : p.normal;
     merge float4(max(dot(v.row3, float4(p.at, 1.0)), ViewNear), n) into e.target;

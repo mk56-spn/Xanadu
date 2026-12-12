@@ -47,7 +47,7 @@ system env_fit
 system env_look
     each fragment px of entity e (in Finish f, in Transform t) into envCube
 {
-    MeshPoint p = meshPointAt(e.id, px.uv);
+    MeshPoint p = meshPointAt(e.id, px);
     uint view = viewDrawing(view_find.found, view_find.drawing);
     float3 from = view != 0u ? get<View>(view - 1u).eye.xyz : p.at;
     float3 n = dot(p.normal, from - p.at) < 0.0 ? -p.normal : p.normal;

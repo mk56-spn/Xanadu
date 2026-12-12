@@ -197,6 +197,13 @@ system walk_start
     add Finish(albedo: float4(0.3, 0.7, 0.4, 1.0), roughness: 0.5, metal: 0.0) to tube;
     add Target(frameTarget()) to tube;
 
+    // A flag on the wind: a shape written one point at a time (walk_flag).
+    let flag = spawn;
+    add FlagCloth to flag;
+    add Transform(offset: float3(-5.0, -2.6, 8.0), scale: 1.0, angles: float3(0.0, 0.9, 0.0)) to flag;
+    add Finish(albedo: float4(0.85, 0.15, 0.2, 1.0), roughness: 0.6, metal: 0.0) to flag;
+    add Target(frameTarget()) to flag;
+
     // A canopy: a 6 m patch lying flat (its z turns to up), its middle raised and its corners let down.
     float4 net[16];
     for (uint j = 0u; j < 4u; j++)
@@ -257,4 +264,16 @@ system walk_move
     if (eye == 0u || !has<View>(eye - 1u)) return;
     float3 standing = float3(t.offset.x, 0.0, t.offset.z) - ahead * eyeBehind.x + float3(0.0, -eyeBehind.y, 0.0);
     *at<View>(eye - 1u) = viewLooking(standing, yaw, eyeTip, fov);
+}
+
+/// The flag's cloth, 4 m by 2.4 m: each point of a 24 x 16 grid placed in its own space, a wave running along it that
+/// grows away from the pole (u 0). The compiler cuts it into meshlets, places it by its Transform and finds normals.
+public tag FlagCloth;
+
+system walk_flag
+    each point v of grid (24, 16) of entity e with FlagCloth
+{
+    float lift = v.uv.x;
+    float wave = sin(v.uv.x * 7.0 - time * 4.0) * 0.35 * lift;
+    v.place(float3(v.uv.x * 4.0, (v.uv.y - 0.5) * 2.4 + wave * 0.2, wave));
 }

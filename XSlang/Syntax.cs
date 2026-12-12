@@ -212,6 +212,15 @@ public sealed record MeshletDomain(string Part, string? Corners, string? Triangl
     IReadOnlyList<string>? With = null) : Domain;
 
 /// <summary>
+/// <c>each point v of grid (across, down) of entity e (columns) [with T…]</c>: a shape one point at a time (spine.md
+/// §9.3 item 3, level 2). The body places point <c>v</c> (at <c>v.uv</c>, 0..1 both ways) with <c>v.place(p)</c>, in the
+/// shape's own space; the compiler makes it a meshlet system (<c>SpineGrids</c>) that cuts the grid into tiles, places
+/// it by the entity's <c>Transform</c> and works out normals.
+/// </summary>
+public sealed record PointGridDomain(string Point, string Across, string Down, string Entity, IReadOnlyList<Column> Columns,
+    IReadOnlyList<string> With) : Domain;
+
+/// <summary>
 /// <c>each corner c &lt; n of T p of entity e (columns)</c>: a Doll 2 vertex system. The entity's <c>DynamicMesh</c>
 /// holds its primitives (rows of <c>T</c> in the frame arena); each primitive is an instance of <c>n</c> corners and
 /// <c>c</c> places one of them.

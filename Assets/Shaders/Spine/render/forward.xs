@@ -23,7 +23,7 @@ use render.fog.fog;
 system forward_look
     each fragment px of entity e (in Finish f, in Transform t)
 {
-    MeshPoint p = meshPointAt(e.id, px.uv);
+    MeshPoint p = meshPointAt(e.id, px);
     uint view = view_find.found[0];
     View v = get<View>(view - 1u);
     float3 toEye = normalize(v.eye.xyz - p.at);

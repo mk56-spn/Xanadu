@@ -174,6 +174,26 @@ internal static class SystemParser
             return new RowDomain(row, columns, cursor.Name());
         }
 
+        if (cursor.Accept("point"))
+        {
+            string point = cursor.Name();
+            cursor.Expect("of");
+            cursor.Expect("grid");
+            cursor.Expect("(");
+            string across = cursor.Expression(",");
+            cursor.Expect(",");
+            string down = cursor.Expression(")");
+            cursor.Expect(")");
+            cursor.Expect("of");
+            cursor.Expect("entity");
+            string entity = cursor.Name();
+            List<Column> columns = cursor.Peek().Is("(") ? Columns(cursor) : [];
+            List<string> with = [];
+            while (cursor.Accept("with"))
+                with.AddRange(cursor.Names());
+            return new PointGridDomain(point, across, down, entity, columns, with);
+        }
+
         if (cursor.Accept("meshlet"))
         {
             string part = cursor.Name();
@@ -270,7 +290,7 @@ internal static class SystemParser
             return new IndexDomain(index, count, most, group);
         }
 
-        throw cursor.Error("each takes entity, row, pixel, meshlet, i < n, i in n groups of k or i given by host");
+        throw cursor.Error("each takes entity, row, pixel, meshlet, point, i < n, i in n groups of k or i given by host");
     }
 
     private static List<Column> Columns(Cursor cursor)

@@ -8,7 +8,7 @@ import xanadu.space;
 // Size, a box BoxSurface + Extent, a Bézier patch PatchSurface + ControlPoints, a torus TorusSurface + Radius (to the
 // tube's middle) + Thickness (the tube's), an open tube CylinderSurface + Radius + Length (its height); each also wears a Transform, and the
 // curved ones Cuts. The shape is what xanadu.surfaces
-// says it is: the triangles only cover the screen, and a look asks meshPointAt(e, px.uv) for the exact point and normal.
+// says it is: the triangles only cover the screen, and a look asks meshPointAt(e, px) for the exact point and normal.
 //
 // Each frame mesh_cut_* works out from the eye how many cells a shape is cut into (about MeshCellPixels a cell), and
 // draw prep gives it a meshlet a tile of up to 8 x 8 cells; mesh_* builds each tile's corners from the shape.
@@ -120,9 +120,11 @@ MeshPoint meshBoxPoint(float3 size, Transform t, float2 uv)
     return p;
 }
 
-/// Entity `id`'s shape at `uv`: what a look calls for the exact surface under its pixel.
-MeshPoint meshPointAt(uint id, float2 uv)
+/// Entity `id`'s shape under pixel `px`: what a look calls for the surface there, exact for engine.mesh's shapes (at
+/// the pixel's uv), and as the corners carried it for any other (a shape written one point at a time).
+MeshPoint meshPointAt(uint id, SpineFragmentInput px)
 {
+    float2 uv = px.uv;
     Transform t = get<Transform>(id);
     if (has<SphereSurface>(id)) return meshPoint(Sphere(get<Radius>(id).r), t, uv);
     if (has<CapsuleSurface>(id)) return meshPoint(Capsule(get<Radius>(id).r, get<Length>(id).l), t, uv);
@@ -130,7 +132,11 @@ MeshPoint meshPointAt(uint id, float2 uv)
     if (has<BoxSurface>(id)) return meshBoxPoint(get<Extent>(id).size, t, uv);
     if (has<TorusSurface>(id)) return meshPoint(Torus(get<Radius>(id).r, get<Thickness>(id).t), t, uv);
     if (has<CylinderSurface>(id)) return meshPoint(Cylinder(get<Radius>(id).r, get<Length>(id).l), t, uv);
-    return meshPoint(Sheet(get<Size>(id).size), t, uv);
+    if (has<SheetSurface>(id)) return meshPoint(Sheet(get<Size>(id).size), t, uv);
+    MeshPoint carried;
+    carried.at = px.worldPos;
+    carried.normal = normalize(px.normal);
+    return carried;
 }
 
 // ── Cutting into tiles ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -176,6 +182,53 @@ MeshTile meshTile(Cuts c, uint part)
     t.corners = (t.cells.x + 1u) * (t.cells.y + 1u);
     t.triangles = 2u * t.cells.x * t.cells.y;
     return t;
+}
+
+// ── Shapes one point at a time ─────────────────────────────────────────────────────────────────────────────────────
+// `each point v of grid (a, b) of entity e (…) { v.place(p); }` (spine.md §9.3 item 3, level 2): the compiler makes the
+// body a function of v.uv and draws it with these (XSlang SpineGrids).
+
+/// A point of a grid shape: where on the grid (uv, 0..1 both ways), whose it is, and where the body placed it.
+struct SpineGridPoint {
+    float2 uv;
+    uint entity;
+    float3 at;
+
+    /// Puts the point at `p`, in the shape's own space (its Transform places it in the world).
+    [mutating] void place(float3 p) { at = p; }
+};
+
+SpineGridPoint spineGridPoint(float2 uv, uint entity)
+{
+    SpineGridPoint v;
+    v.uv = uv;
+    v.entity = entity;
+    v.at = float3(uv.x - 0.5, uv.y - 0.5, 0.0);
+    return v;
+}
+
+/// A grid `cells` across and down, as meshTiles cuts it.
+uint meshTilesOf(uint2 cells)
+{
+    Cuts c;
+    c.cells = cells;
+    return meshTiles(c);
+}
+
+MeshTile meshGridTile(uint2 cells, uint part)
+{
+    Cuts c;
+    c.cells = cells;
+    return meshTile(c, part);
+}
+
+/// A grid shape's corner in the world: its point placed, and its normal from the points a step either side.
+MeshPoint meshGridPoint(Placement3 place, float3 at, float3 u1, float3 u0, float3 v1, float3 v0)
+{
+    MeshPoint p;
+    p.at = place.toWorld(at);
+    p.normal = normalize(cross(place.toWorld(v1) - place.toWorld(v0), place.toWorld(u1) - place.toWorld(u0)));
+    return p;
 }
 
 /// Cells along a stretch `span` long at `p`, about MeshCellPixels each on screen, within `least` and `most`.

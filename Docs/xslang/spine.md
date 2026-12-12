@@ -252,8 +252,17 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
    `engine/mesh.xs` has sphere, capsule, sheet, patch and box, and (2026-12-12) torus (`TorusSurface` + `Radius` +
    `Thickness`) and open tube (`CylinderSurface` + `Radius` + `Length`), both in `misc/walk`; they cast no shadow yet
    (`render/shapes.xs` has no analytic torus or tube). Left: a `primId` per triangle, `Lathe`, `Ribbon` and `Terrain`
-   (each needs its curve or heights as data on the entity), a tapered tube, and the `each point … of grid` domain
-   (level 2). The mesh tutorials teach levels 1 and 2; one
+   (each needs its curve or heights as data on the entity), and a tapered tube.
+
+   Level 2 is in (2026-12-12): `each point v of grid (a, b) of entity e (in …) [with T…] { v.place(p); }`
+   (`PointGridDomain`, `XSlang/Compiler/SpineGrids.cs`). The body becomes a function of the point's uv on the body's
+   own lines (`_spineGrid_<system>`; `v.uv`, `v.entity`, `v.place(p)` in the shape's own space), and a meshlet system
+   over the same entities cuts the grid into engine.mesh's 8 x 8 tiles, places each corner by the entity's
+   `Transform` (added as a column when not listed) and takes its normal from the points a step either side.
+   Columns are `in` only; a bare `return` in the body is an error (the function returns the point). `meshPointAt(id,
+   px)` now takes the pixel: exact for the library's shapes, the corners' point and normal for any other. `misc/walk`
+   has a flag written this way. Left: `primId` per triangle, normals given by the body, and a grid sized by the
+   screen as the library shapes are. The mesh tutorials teach levels 1 and 2; one
    "going further" tutorial teaches level 3. The old `xanadu.mesh` pools, `MeshPage`, `launch grid … counts` and the
    shape-number `switch` are deleted with the cutover.
 4. **Text in looks — decided 2026-12-09: looks print with `engine.text`** (the GPU font strip F3's GPU tab uses).
