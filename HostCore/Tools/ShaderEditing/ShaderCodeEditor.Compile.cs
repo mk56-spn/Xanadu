@@ -47,6 +47,9 @@ internal sealed partial class ShaderCodeEditor
     /// <summary>A view of the code has the keys.</summary>
     internal bool AnyFocused => CodeViews.Of(_session).Exists(view => view.Focused);
 
+    /// <summary>Shows on the preview's frame whether <paramref name="game"/> has the keys.</summary>
+    internal void ShowKeys(bool game) => _expand?.ShowKeys(game);
+
     /// <summary>The handles follow the open file's shapes, when it shows and the square is up; a press on one gives the code the keys back.</summary>
     internal void FollowHandles(Rect2 preview, Vector2? pointer) =>
         _handles.Follow(preview, HandleView(preview), Focused.OnMain && SquareShown && !Inspector.On ? Texts.Buffer(Main) : null, Texts.History(Main),

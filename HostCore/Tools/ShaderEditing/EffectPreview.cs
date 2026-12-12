@@ -199,7 +199,12 @@ internal sealed class EffectPreview : IEditorPreview
         if (_shownBuild is { } build) Show(build);
     }
 
-    public void Render(MoonWorks.Graphics.CommandBuffer commands) => _spine.Render(commands);
+    /// <summary>Runs a Spine stack's frame inside its stack's GPU scope, as the old path's stacks are, so PERF and the header's budget time it.</summary>
+    public void Render(MoonWorks.Graphics.CommandBuffer commands)
+    {
+        using GpuScope _ = _spine.Active ? commands.Scope(GpuTimes.StackScope(_label), whole: true) : default;
+        _spine.Render(commands);
+    }
 
     public string Show(PreviewBuild build)
     {

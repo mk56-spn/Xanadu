@@ -53,7 +53,7 @@ internal sealed class ShaderToolApp : HostApp
     private readonly ShaderDocs _docs;
     private readonly ShelfSystem _shelf;
     private readonly ToolbarSystem _toolbar;
-    private float _previewFor = -1;
+    private System.Numerics.Vector2 _previewFor = new(-1);
     private readonly SongPlayback? _song = SongPlayback.Pick is { } pick ? SongPlayback.Start(pick) : null;
 
     /// <summary>Whether the TRIANGLES overlay starts on (<c>--triangles</c>).</summary>
@@ -122,14 +122,14 @@ internal sealed class ShaderToolApp : HostApp
         _ui.ShowView(code.ShowsGraph ? ShaderViewMode.Graph : code.ShowsSpirv ? ShaderViewMode.Spirv : ShaderViewMode.Code);
     }
 
-    /// <summary>The preview keeps 16:9 in whatever width its panel was dragged to.</summary>
+    /// <summary>The viewport keeps 16:9 in whatever the centre was dragged to.</summary>
     private void FitPreview()
     {
-        float width = UiLayout.Box(_ui.Shell.RightRegion).Size.X;
-        if (width == _previewFor || width <= 0)
+        Vector2 centre = UiLayout.Box(_ui.Shell.CentreRegion).Size;
+        if (centre == _previewFor || centre.X <= 0)
             return;
-        _previewFor = width;
-        _ui.Preview.Height(ShaderToolLayout.PreviewHeight(width));
+        _previewFor = centre;
+        _ui.FitPreview(centre);
     }
 
     protected override void Shutdown()

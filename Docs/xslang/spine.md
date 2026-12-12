@@ -262,8 +262,7 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
    multi-file tutorials (item 5). The other §9.3 questions, then the rest of §8.4.
 2. **§8.5 remaining tools.**
 3. **§8.6 cutover**, stage by stage.
-4. **§12, the shader IDE as the game IDE**, in its own order (§12.9). Its first step (the viewport in the middle) is
-   UI only and can go any time; the steps after it lean on W7 and §10.6.
+4. **§12, the shader IDE as the game IDE**, in its own order (§12.9); its later steps lean on W7 and §10.6.
 
 ### 9.4b Passes, views and looks drawn into a pool (2026-12-10, Docs/xslang/lighting.md §6)
 - **`each fragment px of entity e (…) [with …] into pool`:** a look drawn into every surface of `pool`, each entity
@@ -443,25 +442,18 @@ pools (§9.4c); song playback and file watching.
 
 ### 12.1 Layout: the game in the middle
 
-Today the code takes the centre and the preview is a 680-wide box on the right (`ShaderToolLayout.PreviewWidth`).
-For a game that is backwards.
+The viewport is the shell's centre (16:9, as big as the centre allows above the problems and values), with its bar of
+ways to look at it over it; the code is the right region; F5 fills the window with the game and gives it the keys; the
+header's GPU ms reads against the frame's budget. Left:
 
-- [ ] **The viewport is the shell's centre region**, growing with the window at 16:9, with a size picker (the
-      1920x1080 design space, ½, ¼) so a game is checked at the sizes it will run at. The code moves to the right
-      region (wider than 680: the split is dragged) or to a tab beside the viewport, with SPLIT kept for both.
-      `Shell` already has the regions; this is a swap of what goes in which slot, not a library change.
-- [ ] **PLAY mode (F5):** every dock folds, the viewport fills the window and has the keys; Esc gives them back.
-      `PreviewExpand` is most of it already.
-- [ ] **The overlays move onto the viewport.** TRIANGLES, UV, INSPECT, UB, VALUE, COST and COMPARE are ways of
-      looking at the viewport: one overlay menu in its corner. The header keeps the run controls, the view switch and
-      the file actions. It overflows today (LOOK is cut off at 1920).
-- [ ] **A frame budget in the header** ("6.2 / 16.6 ms", in the warning colour when over), from the times PERF
-      already has. PERF keeps the detail.
+- [ ] **A size picker** on the viewport's bar (the 1920x1080 design space, ½, ¼), so a game is checked at the sizes
+      it will run at.
+- [ ] **The code as a tab beside the viewport**, for a wide screen of code without the right region dragged out.
 
 ### 12.2 Input: actions, focus, replay
 
-- [ ] **Who has the keys is shown**: a frame on the viewport while the game has them, and one key to give them back.
-      A game takes the keyboard for real, unlike a look that only reads the pointer.
+- [ ] **A key to give the keys back** to the code without the mouse. The viewport's frame already lights while the
+      game has them (`PreviewExpand.ShowKeys`); Esc can't be it, since games use Esc.
 - [ ] **Actions, not keys.** A game declares what it listens for (`Fire`, `Move`) and which keys and pad buttons
       are bound to each, as data in the stack. `engine/input.xs` turns `KeyBits` into actions on the GPU, so a game
       never tests `KeySpace` itself and a rebind is a data change. Pads come in through the same `SpineInput.Send`.
@@ -540,8 +532,8 @@ A game is tens of files joined by `use`.
 
 ### 12.9 Order
 
-1. §12.1 the viewport in the middle and the overlay menu: UI only, and it changes how the tool feels.
-2. §12.2 the keys shown, then actions.
+1. §12.1's size picker.
+2. §12.2 actions.
 3. §12.5 hang recovery and the edit journal, before games get big enough to lose work to.
 4. §12.3 compiles that keep the world (with §8.7 W7), then snapshots.
 5. §12.4 pick and inspect, and the cap gauges (with §10.6's overflow runs).

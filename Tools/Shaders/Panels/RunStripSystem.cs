@@ -13,6 +13,11 @@ namespace Xanadu.Tools.Shaders;
 /// </summary>
 internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, FooterSystem footer) : BaseSystem
 {
+    /// <summary>What one frame of the stack may cost on the GPU: its fixed step.</summary>
+    private const double BudgetMs = PreviewRun.FixedStep * 1000.0;
+
+    private bool? _over;
+
     /// <summary>From <c>--pause=N</c>: the stack pauses once it has run that many frames.</summary>
     public static long? PauseAt { get; set; }
 
@@ -62,7 +67,7 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
             Show(session, Tick.time, footer.Timings);
     }
 
-    /// <summary>Each frame: the clock's words (with GPU total ms) and the pause button's light.</summary>
+    /// <summary>Each frame: the clock's words (the GPU's ms against the frame's budget, warning when over) and the pause button's light.</summary>
     private void Show(Entity session, float clock, PerfTracker perf)
     {
         PreviewRun? run = session.GetComponent<ShaderPreview>().View.Run;
@@ -95,8 +100,14 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
         }
 
         string gpu = perf is { Samples: > 0 }
-            ? (perf.TotalDeltaMs is { } d ? $" · {perf.TotalMs:0.00} ms ({(d >= 0 ? "+" : "")}{d:0.00})" : $" · {perf.TotalMs:0.00} ms")
+            ? $" · {perf.TotalMs:0.00} / {BudgetMs:0.0} ms" + (perf.TotalDeltaMs is { } d ? $" ({(d >= 0 ? "+" : "")}{d:0.00})" : "")
             : "";
+        bool over = perf is { Samples: > 0 } && perf.TotalMs > BudgetMs;
+        if (_over != over)
+        {
+            _over = over;
+            ui.RunClock.TextColor(UiPaint.Role(over ? UiPaint.Slot.Warn : UiPaint.Slot.TextDim));
+        }
         string stopped = "";
         if (run?.Cut is { } cut)
         {

@@ -10,8 +10,10 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
 /// The preview's expand button, media-player style: it sits in the preview's top-right corner and grows the preview
-/// over the whole stage, above the editor; pressed again (or Escape), the preview goes back to its slot. The button
-/// rides on a frame that follows the preview's box, on a layer of its own over the preview.
+/// over the whole stage, above the editor; pressed again (or Escape), the preview goes back to its slot. F5
+/// (<see cref="DebugKeys.Preview"/>) does the same: the game fills the window and has the keys. The button rides on a
+/// frame that follows the preview's box, on a layer of its own over the preview; the frame lights while the keys are
+/// the game's rather than the code's.
 /// </summary>
 internal sealed class PreviewExpand
 {
@@ -21,7 +23,8 @@ internal sealed class PreviewExpand
     private readonly UiNode _blockLayer, _catcher, _layer, _frame, _button;
     private readonly Handle _item;
     private Rect2 _framed;
-    private bool _held, _escapeHeld;
+    private bool _held, _escapeHeld, _playHeld;
+    private bool? _gameKeys;
 
     /// <summary>The host frame a preview expands on by itself (the shader tool's <c>--expand[=frame]</c>); null never.</summary>
     public static int? ExpandAt { get; set; }
@@ -42,7 +45,7 @@ internal sealed class PreviewExpand
         _layer = UiNode.Layer(entities, default, UiLayers.ShaderPreviewControls, null, UiStage.Full).Theme(UiThemes.Tools);
         _frame = _layer.Column().IgnoreLayout();
         _button = _frame.IconButton("[ ]", Icon, UiMetrics.Control.Sm).Secondary().Anchor(UiEdge.TopRight, UiMetrics.Space.Sm)
-            .Tooltip("Fill the window with the shader; press again or Escape for the editor");
+            .Tooltip("Fill the window with the game, which has the keys (F5); press again, F5 or Escape for the editor");
     }
 
     /// <summary>
@@ -53,11 +56,12 @@ internal sealed class PreviewExpand
     {
         bool pressed = _button.Entity.Tags.Has<Pressed>();
         bool escape = HostPlatform.Keyboard.IsPressed(Key.Escape);
+        bool play = HostPlatform.Keyboard.IsPressed(DebugKeys.Preview);
         if (ExpandAt == _frames++)
             Flip();
-        if ((pressed && !_held) || (escape && !_escapeHeld && Expanded))
+        if ((pressed && !_held) || (play && !_playHeld) || (escape && !_escapeHeld && Expanded))
             Flip();
-        (_held, _escapeHeld) = (pressed, escape);
+        (_held, _escapeHeld, _playHeld) = (pressed, escape, play);
 
         Rect2 shown = Expanded ? UiStage.Full.Bounds : slot;
         if (shown != _framed && shown.Size.X > 0)
@@ -67,6 +71,15 @@ internal sealed class PreviewExpand
         }
 
         return Expanded ? UiStage.Full.Bounds : null;
+    }
+
+    /// <summary>Lights the frame round the preview while <paramref name="game"/> has the keys; a quiet edge while the code has them.</summary>
+    public void ShowKeys(bool game)
+    {
+        if (_gameKeys == game)
+            return;
+        _gameKeys = game;
+        _frame.Border(UiPaint.Role(game ? UiPaint.Slot.Focus : UiPaint.Slot.EdgeSubtle), UiMetrics.Border.Medium);
     }
 
     /// <summary>Hides the button with the preview (a stack that draws nothing), collapsing it first if it was expanded.</summary>
