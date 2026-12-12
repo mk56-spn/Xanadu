@@ -14,35 +14,41 @@ namespace Xanadu.Spine;
 /// </summary>
 internal sealed class SpineBackdrop(GraphicsDevice device, SpinePlan plan) : IDisposable
 {
-    private readonly ComputePipeline _first = Compute(device, plan.Runtime.BackdropFirst, 1, "spine:backdrop-first");
-    private readonly ComputePipeline _down = Compute(device, plan.Runtime.BackdropDown, 2, "spine:backdrop-down");
+    private readonly ComputePipeline _first = Compute(device, plan.Runtime.BackdropFirst, "spine:backdrop-first");
+    private readonly ComputePipeline _down = Compute(device, plan.Runtime.BackdropDown, "spine:backdrop-down");
     private readonly uint _argsOffset = (uint)(plan.BackdropArgsIndex * SpinePlan.ArgsStride);
 
-    /// <summary>Copies the target (its bindless index in <paramref name="frame"/>) into <paramref name="pyramid"/>'s mip 0, then each level from the one above.</summary>
-    public unsafe void Build<TFrame>(CommandBuffer cmd, Texture pyramid, TFrame frame, ReadOnlySpan<byte> bda, Buffer args)
-        where TFrame : unmanaged
+    /// <summary>
+    /// Resamples the target (its bindless index in <paramref name="frame"/>) into <paramref name="pyramid"/>'s mip 0, then
+    /// each level from the one above: one compute pass with every level bound, the device layer's barrier before each
+    /// dispatch. <paramref name="pyramid"/> holds <see cref="SpineBackdropCodegen.Levels"/> levels.
+    /// </summary>
+    public unsafe void Build(CommandBuffer cmd, Texture pyramid, SpineRunner.SpineFrameUniform frame, ReadOnlySpan<byte> bda, Buffer args)
     {
-        for (uint m = 0; m < pyramid.LevelCount && m < SpineBackdropCodegen.Levels; m++)
+        Span<StorageTextureReadWriteBinding> levels = stackalloc StorageTextureReadWriteBinding[SpineBackdropCodegen.Levels];
+        for (int m = 0; m < levels.Length; m++)
+            levels[m] = new StorageTextureReadWriteBinding(pyramid, (uint)m, 0);
+        ComputePass pass = cmd.BeginComputePass(levels, []);
+        fixed (byte* p = bda)
+            cmd.PushComputeUniformData(p, (uint)bda.Length, ListReach.Slot);
+        for (uint m = 0; m < SpineBackdropCodegen.Levels; m++)
         {
-            ComputePass pass = m == 0
-                ? cmd.BeginComputePass(new StorageTextureReadWriteBinding(pyramid, 0, 0))
-                : cmd.BeginComputePass([new StorageTextureReadWriteBinding(pyramid, m - 1, 0), new StorageTextureReadWriteBinding(pyramid, m, 0)], []);
-            pass.BindComputePipeline(m == 0 ? _first : _down);
+            if (m < 2)
+                pass.BindComputePipeline(m == 0 ? _first : _down);
+            frame.Round = m;
             cmd.PushComputeUniformData(frame, slot: 0);
-            fixed (byte* p = bda)
-                cmd.PushComputeUniformData(p, (uint)bda.Length, ListReach.Slot);
             pass.DispatchIndirect(args, _argsOffset + m * SpinePlan.ArgsStride);
-            cmd.EndComputePass(pass);
         }
+        cmd.EndComputePass(pass);
     }
 
-    private static ComputePipeline Compute(GraphicsDevice device, CompiledShader shader, uint images, string name)
+    private static ComputePipeline Compute(GraphicsDevice device, CompiledShader shader, string name)
     {
         DeviceLayer.Naming(name);
         return ComputePipeline.Create(device, shader.Spirv, "main", new ComputePipelineCreateInfo
         {
             Format = ShaderFormat.SPIRV,
-            NumReadWriteStorageTextures = images,
+            NumReadWriteStorageTextures = SpineBackdropCodegen.Levels,
             NumUniformBuffers = 4,
             ThreadCountX = SpineBackdropCodegen.Side,
             ThreadCountY = SpineBackdropCodegen.Side,

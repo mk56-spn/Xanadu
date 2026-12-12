@@ -312,18 +312,18 @@ internal sealed class SpinePools : ISpineState, IDisposable
         }
     }
 
+    /// <summary>The backdrop pyramid: the target's size, each side at least <see cref="SpineBackdropCodegen.Least"/>, every level.</summary>
     private void EnsureBackdropMipTexture(uint w, uint h)
     {
+        w = Math.Max(w, (uint)SpineBackdropCodegen.Least);
+        h = Math.Max(h, (uint)SpineBackdropCodegen.Least);
         if (_backdropMipTexture is not null && _backdropWidth == w && _backdropHeight == h)
             return;
         _backdropMipTexture?.Dispose();
-        _backdropWidth = Math.Max(1u, w);
-        _backdropHeight = Math.Max(1u, h);
-        uint mips = Math.Min(7u, (uint)Math.Floor(Math.Log2(Math.Max(_backdropWidth, _backdropHeight))) + 1u);
-        _backdropMipTexture = Texture.Create2D(_device, "spine:backdrop_mips", _backdropWidth, _backdropHeight,
-            TextureFormat.R16G16B16A16Float,
-            TextureUsageFlags.ColorTarget | TextureUsageFlags.Sampler | TextureUsageFlags.ComputeStorageRead | TextureUsageFlags.ComputeStorageWrite,
-            levelCount: mips);
+        (_backdropWidth, _backdropHeight) = (w, h);
+        _backdropMipTexture = Texture.Create2D(_device, "spine:backdrop_mips", w, h, TextureFormat.R16G16B16A16Float,
+            TextureUsageFlags.Sampler | TextureUsageFlags.ComputeStorageRead | TextureUsageFlags.ComputeStorageWrite,
+            levelCount: SpineBackdropCodegen.Levels);
     }
 
     private void UploadTextures(IGpuBridgeBackend bridge, IReadOnlyList<StagedTexture> textures)

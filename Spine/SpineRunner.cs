@@ -23,7 +23,7 @@ namespace Xanadu.Spine;
 internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridgeBackend bridge, SpineCarry? carry = null) : IDisposable
 {
     [StructLayout(LayoutKind.Sequential)]
-    private struct SpineFrameUniform
+    internal struct SpineFrameUniform
     {
         public float Time;
         public float Dt;
