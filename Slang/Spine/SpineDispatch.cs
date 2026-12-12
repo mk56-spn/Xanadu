@@ -26,7 +26,8 @@ internal sealed record SpineDispatch(
     string? ArgsSuffix,
     string? ArgsFunction = null,
     string? ArgsOwn = null,
-    bool Fusable = false)
+    bool Fusable = false,
+    bool Gated = false)
 {
     /// <summary>Its args are worked out with the world's changes (<see cref="ArgsFunction"/>), not by an entry before it.</summary>
     public bool Batched => ArgsFunction is not null;
@@ -35,6 +36,12 @@ internal sealed record SpineDispatch(
 
     /// <summary>A system's own args (an args entry's work, <see cref="ArgsOwn"/>) as a function a fused run calls.</summary>
     public static string ArgsOwnOf(string system) => $"_spineArgsFn_{system}";
+
+    /// <summary>
+    /// A <see cref="Gated"/> system's <c>when</c> as a function, beside <see cref="ArgsOwn"/>: a fused run tests it before
+    /// each round and skips the round outright, its args and barriers too, when it fails.
+    /// </summary>
+    public static string WhenOf(string system) => $"_spineWhen_{system}";
 
     /// <summary>
     /// Whether a fused run (SpineFusedCodegen) can call the system's body for any thread: one row a thread, every
@@ -94,10 +101,8 @@ internal sealed record SpineDispatch(
             sb.AppendLine("{");
         }
         sb.AppendLine(SpineLaps.Begin(sys.Name + " args"));
-        if (sys.Repeat is { } rep)
-            sb.AppendLine($"    uint {rep.Round} = _spineRound;");
-        foreach (SpineLocalList list in sys.Lists)
-            sb.AppendLine($"    {list.Type}* {list.Name} = _spineList_{list.Global}();");
+        string locals = Locals(sys);
+        sb.Append(locals);
         sb.AppendLine($"    uint3 _g = uint3(max({groupsX}, 0u), max({groupsY}, 0u), 1u);");
         if (sys.Repeat is { } counted && !literalRounds)
             sb.AppendLine($"    if ({counted.Round} >= uint({SpineBodyLowerer.LowerExpression(counted.Count, names)})) _g = uint3(0u, 0u, 0u);");
@@ -108,9 +113,22 @@ internal sealed record SpineDispatch(
         sb.AppendLine("}");
         if (batched)
             return new SpineDispatch(index, gx, gy, rounds, 0u, 0u, null, sb.ToString(), Fusable: fusable);
+        if (sys.When is { } gate)
+            sb.AppendLine($"bool {WhenOf(sys.Name)}()\n{{\n{locals}    return {SpineBodyLowerer.LowerExpression(gate, names)};\n}}");
         string own = sb.ToString();
         string entry = $"[shader(\"compute\")] [numthreads(1, 1, 1)]\nvoid {SpineSlangCodegen.ArgsEntry(sys.Name)}(uint3 _tid : SV_DispatchThreadID)\n{{\n{SpineAbi.Enter}\n    {ArgsOwnOf(sys.Name)}();\n}}\n";
-        return new SpineDispatch(index, gx, gy, rounds, 0u, 0u, own + entry, null, own, fusable);
+        return new SpineDispatch(index, gx, gy, rounds, 0u, 0u, own + entry, null, own, fusable, sys.When is not null);
+    }
+
+    /// <summary>The round and the system's own lists, as its args and its <c>when</c> name them.</summary>
+    private static string Locals(SpineDoll1System sys)
+    {
+        var sb = new StringBuilder();
+        if (sys.Repeat is { } rep)
+            sb.AppendLine($"    uint {rep.Round} = _spineRound;");
+        foreach (SpineLocalList list in sys.Lists)
+            sb.AppendLine($"    {list.Type}* {list.Name} = _spineList_{list.Global}();");
+        return sb.ToString();
     }
 
     private static string Ceil(string threads, int group) => group == 1 ? threads : $"(({threads}) + {group - 1}u) / {group}u";

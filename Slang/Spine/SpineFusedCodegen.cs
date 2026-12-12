@@ -134,6 +134,8 @@ internal static class SpineFusedCodegen
             sb.AppendLine($"    for (uint _r = 0u; _r < {step.Rounds}u; _r++)");
             sb.AppendLine("    {");
             sb.AppendLine("        _spineRound = _r;");
+            if (d.Gated)
+                sb.AppendLine($"        if (!{SpineDispatch.WhenOf(step.Name)}()) continue;");
             if (d.ArgsOwn is not null)
                 sb.AppendLine($"        if (_t == 0u) {SpineDispatch.ArgsOwnOf(step.Name)}();\n        DeviceMemoryBarrierWithGroupSync();");
             string groups = d.ArgsSuffix is null && !d.Batched ? $"{step.DirectX}u" : $"min(_spineArgs()[{step.Index}u].x, 65535u)";
