@@ -145,8 +145,15 @@ system measure each i < LANES * 2
         return;
     }
 
+    // A lane past the probed ones is still: nothing after reads its samples (keep leaves it out).
+    if (i >= xanaduProbeLanes)
+    {
+        moving[i] = 0;
+        return;
+    }
+
     float4 lo = float4(1e30), hi = float4(-1e30);
-    bool real = i < xanaduProbeLanes && probed(i, 0).w > 0;
+    bool real = probed(i, 0).w > 0;
     float turned = 0;
     for (uint s = 0; s < SAMPLES; s++)
     {

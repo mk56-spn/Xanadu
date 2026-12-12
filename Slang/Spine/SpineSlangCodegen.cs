@@ -78,9 +78,9 @@ internal static class SpineSlangCodegen
             new(InitEntry, "compute", SpineRuntimeCodegen.Init(ir), InitEntry, -1),
             new(SpineCarryCodegen.Entry, "compute", SpineCarryCodegen.Source(), SpineCarryCodegen.Entry, -1),
             new(LayoutEntry, "compute", SpineRuntimeCodegen.LayoutProbe(ir, slots), LayoutEntry, -1),
-            new(PrepArgsEntry, "compute", SpineRuntimeCodegen.PrepArgs(prep, prepArgs, layout.KeyWords), PrepArgsEntry, -1),
+            new(PrepArgsEntry, "compute", SpineDrawStreamsCodegen.PrepArgs(prep, prepArgs, layout.KeyWords, SpinePairs.Mesh(ir).Count), PrepArgsEntry, -1),
             new(PrepEntry, "compute", SpineRuntimeCodegen.Prep(ir, slots, prep, names), PrepEntry, -1),
-            new(SortEntry, "compute", SpineRuntimeCodegen.Sort(), SortEntry, -1),
+            new(SortEntry, "compute", SpineDrawStreamsCodegen.Sort(), SortEntry, -1),
         ];
         List<SpineDispatch> dispatches = [];
         var statics = new SpineStatics(ir);

@@ -22,9 +22,6 @@ internal sealed class SpineDrawPrep : IDisposable
     private readonly ComputePipeline _prepArgsPipeline;
     private readonly ComputePipeline _prepPipeline;
     private readonly ComputePipeline _sortPipeline;
-    private readonly TransferBuffer _resetCounts;
-    private readonly TransferBuffer _resetMeshCmds;
-    private readonly uint _meshCount;
     private readonly uint _prepArgsOffset;
 
     public SpineDrawPrep(GraphicsDevice device, SpinePlan plan)
@@ -46,28 +43,6 @@ internal sealed class SpineDrawPrep : IDisposable
         OpaqueMeshCommands = Buffer.Create<byte>(device, flags, SpinePlan.MaxGeometry * DrawCommandBytes);
         OrderedMeshCommands = Buffer.Create<byte>(device, flags, SpinePlan.MaxGeometry * DrawCommandBytes);
         Counts = Buffer.Create<uint>(device, flags, 4);
-
-        _meshCount = (uint)plan.Shaders.Geometry.Count;
-        _resetCounts = TransferBuffer.Create<uint>(device, TransferBufferUsage.Upload, 4);
-        Span<uint> z = _resetCounts.Map<uint>(cycle: false);
-        z[0] = 0u;
-        z[1] = 0u;
-        z[2] = _meshCount;
-        z[3] = _meshCount;
-        _resetCounts.Unmap();
-
-        _resetMeshCmds = TransferBuffer.Create<uint>(device, TransferBufferUsage.Upload, SpinePlan.MaxGeometry * 8);
-        Span<uint> m = _resetMeshCmds.Map<uint>(cycle: false);
-        m.Clear();
-        for (uint i = 0; i < SpinePlan.MaxGeometry; i++)
-        {
-            int o = (int)(i * 8);
-            m[o] = i;      // pipeline index in the mesh PipelineSet
-            m[o + 1] = 0u; // groupCountX, counted up by prep
-            m[o + 2] = 1u;
-            m[o + 3] = 1u;
-        }
-        _resetMeshCmds.Unmap();
     }
 
     public Shader QuadVertex { get; }
@@ -88,29 +63,14 @@ internal sealed class SpineDrawPrep : IDisposable
     /// </summary>
     public unsafe void Dispatch<TFrame>(CommandBuffer cmd, in TFrame frame, ReadOnlySpan<byte> bda, Buffer args) where TFrame : unmanaged
     {
-        CopyPass copy = cmd.BeginCopyPass();
-        copy.UploadToBuffer(
-            new TransferBufferLocation { TransferBuffer = _resetCounts.Handle, Offset = 0 },
-            new BufferRegion { Buffer = Counts.Handle, Offset = 0, Size = 16 },
-            cycle: false);
-        if (_meshCount > 0)
-        {
-            uint bytes = _meshCount * DrawCommandBytes;
-            copy.UploadToBuffer(
-                new TransferBufferLocation { TransferBuffer = _resetMeshCmds.Handle, Offset = 0 },
-                new BufferRegion { Buffer = OpaqueMeshCommands.Handle, Offset = 0, Size = bytes },
-                cycle: false);
-            copy.UploadToBuffer(
-                new TransferBufferLocation { TransferBuffer = _resetMeshCmds.Handle, Offset = 0 },
-                new BufferRegion { Buffer = OrderedMeshCommands.Handle, Offset = 0, Size = bytes },
-                cycle: false);
-        }
-        cmd.EndCopyPass(copy);
+        // What drew last reads the streams prep-args empties: everything before it finishes first.
         DeviceLayer.Barrier(cmd);
-
         Run(cmd, _prepArgsPipeline, frame, bda, 1u);
+        DeviceLayer.ComputeBarrier(cmd);
         Run(cmd, _prepPipeline, frame, bda, 0u, args, _prepArgsOffset);
+        DeviceLayer.ComputeBarrier(cmd);
         Run(cmd, _sortPipeline, frame, bda, 2u);
+        DeviceLayer.Barrier(cmd);
     }
 
     private static unsafe void Run<TFrame>(CommandBuffer cmd, ComputePipeline pipeline, in TFrame frame, ReadOnlySpan<byte> bda, uint groups,
@@ -126,7 +86,6 @@ internal sealed class SpineDrawPrep : IDisposable
         else
             pass.Dispatch(groups, 1, 1);
         cmd.EndComputePass(pass);
-        DeviceLayer.Barrier(cmd);
     }
 
     private static ComputePipeline Compute(GraphicsDevice device, CompiledShader shader, int threads, string name)
@@ -144,8 +103,6 @@ internal sealed class SpineDrawPrep : IDisposable
 
     public void Dispose()
     {
-        _resetMeshCmds.Dispose();
-        _resetCounts.Dispose();
         Counts.Dispose();
         OrderedMeshCommands.Dispose();
         OpaqueMeshCommands.Dispose();
