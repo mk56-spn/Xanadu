@@ -140,6 +140,12 @@ public const float PadDeadZone = 0.2;
 
 bool padHeld(Gamepad p, uint code) { return (p.held & (1u << code)) != 0u; }
 bool padPressed(Gamepad p, uint code) { return (p.pressed & (1u << code)) != 0u; }
+
+/// No pad button: what padFirstPressed gives when none was pressed.
+public const uint PadNone = 0xFFFFFFFFu;
+
+/// The pad button pressed this frame with the lowest code (PadSouth..), PadNone for none: for a rebind screen.
+uint padFirstPressed(Gamepad p) { return p.pressed == 0u ? PadNone : firstbitlow(p.pressed); }
 bool padReleased(Gamepad p, uint code) { return (p.released & (1u << code)) != 0u; }
 
 /// A pad axis (PadLeftX..PadRightTrigger) as it stands; 0 for none.
@@ -196,6 +202,17 @@ bool inputBit(uint4 low, uint4 high, uint code)
 bool keyHeld(KeyBits k, uint code) { return inputBit(k.held, k.heldHigh, code); }
 bool keyPressed(KeyBits k, uint code) { return inputBit(k.pressed, k.pressedHigh, code); }
 bool keyReleased(KeyBits k, uint code) { return inputBit(k.released, k.releasedHigh, code); }
+
+/// The key pressed this frame with the lowest scancode, 0 for none: what a rebind screen waits for, to write into a
+/// Bind's key.
+uint keyFirstPressed(KeyBits k)
+{
+    for (uint w = 0u; w < 8u; w++) {
+        uint bits = w < 4u ? k.pressed[w] : k.pressedHigh[w - 4u];
+        if (bits != 0u) return w * 32u + firstbitlow(bits);
+    }
+    return 0u;
+}
 
 /// -1, 0 or 1 from a pair of keys: `less` held pulls down, `more` held pushes up.
 float keyAxis(KeyBits k, uint less, uint more) { return (keyHeld(k, more) ? 1.0 : 0.0) - (keyHeld(k, less) ? 1.0 : 0.0); }

@@ -467,7 +467,10 @@ the game renders at (Spine stacks). Left:
       keeps its binds in a shader data file (`pool Buffer … { type: Bind, file: … }`, a `Bind` spawned a row that
       `bindWorks`): `game/swarm/binds`, `misc/walk_binds`, `misc/ui_wall_binds`. Not checked by hand: a real pad.
 - [ ] **Rebinding in the game.** A binds file is written by DATA today (or by a script); a rebind screen that writes
-      the pool and saves it is game content, but wants a "which key is down" read from `KeyBits`/`Gamepad`.
+      the pool and saves it is game content, but wants a "which key is down" read from `KeyBits`/`Gamepad`. That read
+      is done (2026-12-12): `keyFirstPressed(k)` (the lowest scancode pressed this frame, 0 for none) and
+      `padFirstPressed(p)` (`PadNone` for none) in `engine/input.xs`; checked with an assert against a held key. Left:
+      the screen, and saving the pool from the game (the IDE's DATA button does it today).
 - [x] **Record and replay** (2026-12-12): a frame's input is a value (`SpineInputFrame`: key bits, pointer, pads;
       `SpineInput.Read` / `Send`). The IDE keeps every frame's input and clock since RESET (`InputTape`, half an hour
       at 240 Hz); REPLAY starts the world again and runs it on the tape, then on live input. Recompiles keep the tape,
@@ -613,4 +616,4 @@ A game is tens of files joined by `use`.
 3. ~~§12.3 compiles that keep the world, then snapshots~~ (done 2026-12-12).
 4. ~~§12.4 pick and inspect, the cap gauges and §10.6's overflow runs~~ (done 2026-12-12), and editing what is inspected.
 5. ~~§12.2 record and replay; §12.8 the game exe running a stack~~ (done 2026-12-12), and tapes as files.
-6. The rest: ~~§12.5 bounds checks and asserts, the frame ring~~ (done 2026-12-12), §12.6, §12.7.
+6. The rest: ~~§12.5 bounds checks and asserts, the frame ring, §12.6~~ (done 2026-12-12), §12.7.
