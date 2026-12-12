@@ -24,7 +24,7 @@ internal sealed class SpineSounds : IDisposable
         "Assets/Audio/Ui/menu-back.flac",
     ];
 
-    private readonly record struct Cue(uint Sound, uint Frame, float Volume, float Pitch);
+    private readonly record struct Cue(uint Sound, uint Frame, float Volume, float Pitch, float Pan);
 
     private static readonly OutboxId<Cue> Cues = new("soundCues");
     private static readonly OutboxId<uint> Count = new("soundCount");
@@ -64,7 +64,7 @@ internal sealed class SpineSounds : IDisposable
         for (int i = 0; i < n; i++)
         {
             Cue cue = cues[i];
-            _bank.Play((int)cue.Sound, cue.Volume, cue.Pitch);
+            _bank.Play((int)cue.Sound, cue.Volume, cue.Pitch, cue.Pan);
             if (cue.Frame < WarmupFrames)
                 continue;
             double ms = Stopwatch.GetElapsedTime(_stamped[cue.Frame % Stamps], now).TotalMilliseconds;

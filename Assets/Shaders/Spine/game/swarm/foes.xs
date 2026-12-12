@@ -31,7 +31,7 @@ system swarm_foes
     if (h.hp <= 0.0) {
         InterlockedAdd(swarm_start.state[4], uint(s.worth) * 10u);
         InterlockedAdd(swarm_start.state[9], 1u);
-        soundPlay(SoundSelect, 0.5, clamp(18.0 / r.r, 0.5, 1.8));
+        soundPlayAt(SoundSelect, 0.5, clamp(18.0 / r.r, 0.5, 1.8), soundPan(m.at.x, SwarmWidth));
         let g = spawn;
         add Gem to g;
         add Motion(at: m.at, vel: float2(0.0, 0.0)) to g;

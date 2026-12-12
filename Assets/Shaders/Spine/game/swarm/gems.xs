@@ -19,7 +19,7 @@ system swarm_gems
     if (swarm_start.state[7] == 0u && far < 26.0) {
         InterlockedAdd(swarm_start.state[5], uint(s.worth));
         InterlockedAdd(swarm_start.state[4], uint(s.worth) * 5u);
-        soundPlay(SoundUp, 0.35, 1.4 + 0.1 * min(s.worth, 6.0));
+        soundPlayAt(SoundUp, 0.35, 1.4 + 0.1 * min(s.worth, 6.0), soundPan(m.at.x, SwarmWidth));
         despawn e;
         return;
     }

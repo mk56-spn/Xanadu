@@ -26,8 +26,11 @@ public sealed unsafe class SoundBank(string[] files) : IDisposable
     private readonly bool[] _failed = new bool[files.Length];
     private readonly int[] _next = new int[files.Length];
 
-    /// <summary>Plays the sound at <paramref name="index"/> in the file list, at a share of its volume and a pitch (1: as recorded).</summary>
-    public void Play(int index, float volume = 1f, float pitch = 1f)
+    /// <summary>
+    /// Plays the sound at <paramref name="index"/> in the file list, at a share of its volume, a pitch (1: as recorded)
+    /// and a pan (-1 left, 0 centre, 1 right).
+    /// </summary>
+    public void Play(int index, float volume = 1f, float pitch = 1f, float pan = 0f)
     {
         if ((uint)index >= (uint)_files.Length || !EnsureEngine() || !EnsureLoaded(index))
             return;
@@ -36,6 +39,7 @@ public sealed unsafe class SoundBank(string[] files) : IDisposable
         _next[index] = (_next[index] + 1) % Voices;
         ma.sound_set_volume(voice, Volume * Math.Clamp(volume, 0f, 1f));
         ma.sound_set_pitch(voice, Math.Clamp(pitch, 0.25f, 4f));
+        ma.sound_set_pan(voice, float.IsFinite(pan) ? Math.Clamp(pan, -1f, 1f) : 0f);
         ma.sound_seek_to_pcm_frame(voice, 0);
         ma.sound_start(voice);
     }

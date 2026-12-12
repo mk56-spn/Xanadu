@@ -29,7 +29,7 @@ system swarm_bolts
                 float4 foe = swarm_grid_fill.foes[i];
                 if (distance(foe.xy, m.at) > foe.z + r.r) continue;
                 InterlockedAdd(swarm_grid_fill.hits[i], uint(s.bite));
-                soundPlay(SoundHit, 0.35, 0.9 + 0.5 * swarmRoll(e.id, 30u));
+                soundPlayAt(SoundHit, 0.35, 0.9 + 0.5 * swarmRoll(e.id, 30u), soundPan(m.at.x, SwarmWidth));
                 float2 back = normalize(m.vel);
                 for (uint j = 0u; j < 2u; j++) {
                     float a = atan2(-back.y, -back.x) + (swarmRoll(e.id, 40u + j) - 0.5) * 1.6;

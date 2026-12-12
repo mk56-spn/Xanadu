@@ -583,6 +583,9 @@ A game is tens of files joined by `use`.
       reload as stacks already do.
 - [ ] **Sounds from the game.** A system writes "play this sound, this loud, here" rows to an outbox, and the CPU
       mixer plays them (`SpineSounds` is the start of it). The GPU says what happens; the CPU only plays it.
+      "Here" done (2026-12-12): a `SoundCue` carries a pan; `soundPlayAt(sound, volume, pitch, pan)` and
+      `soundPan(x, width)` in `engine.sound`, set on the voice by `SoundBank.Play`. Swarm pans its hits, kills and
+      gems by where they happen. Left: sounds named by file rather than a fixed list in `SpineSounds.Files`.
 
 ### 12.8 One runtime: the IDE preview is the game
 
