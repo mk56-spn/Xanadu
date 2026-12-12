@@ -5,6 +5,12 @@ module engine.input;
 // entity, the input, and works out from the frame before what was pressed and what was let go. A system reads it after
 // input_ingest, from the entity input_ingest.state[0] - 1 names (0 there: no input yet), once it has<KeyBits>:
 // `KeyBits k = get<KeyBits>(id)`, then keyHeld(k, KeyW), keyPressed(k, KeySpace), keyStick(k).
+//
+// A game listens for actions, not keys. It names its actions (0..31, a bit each) and spawns a Bind for every way of
+// working one: `let b = spawn; add Bind(action: Dash, key: KeySpace) to b;`. A bind to an axis (ActionStickX..
+// ActionStick2Y) pushes it by `push` while held. input_binds runs every bind at once and input_actions gathers them on
+// the input entity's Actions, after input_ingest: `Actions a = get<Actions>(id)`, then actionHeld(a, Dash),
+// actionPressed(a, Dash), actionStick(a). The binds are entities, so a rebind is a change of data, never of code.
 
 public const uint InputKeyWords = 8u;   // 256 scancodes: every key but media and keypad extras
 
@@ -39,6 +45,37 @@ public component Pointer {
     uint released;
     int wheel;
 }
+
+/// One way to work an action: a key (an SDL scancode, 0 for none) and/or pointer buttons (1 left, 2 right, 4 middle).
+/// For an axis action, how far it pushes while held (1 or -1).
+public component Bind {
+    uint action;
+    uint key = 0;
+    uint buttons = 0;
+    int push = 1;
+}
+
+/// The game's actions this frame, on the input entity: a bit an action held, pressed this frame and let go this
+/// frame, and the two sticks the axis binds push (x right, y down, each never longer than 1).
+public component Actions {
+    uint held;
+    uint pressed;
+    uint released;
+    float2 stick;
+    float2 stick2;
+}
+
+/// The axes a bind may push, past the 32 action bits.
+public const uint ActionStickX = 32u;
+public const uint ActionStickY = 33u;
+public const uint ActionStick2X = 34u;
+public const uint ActionStick2Y = 35u;
+
+bool actionHeld(Actions a, uint action) { return (a.held & (1u << action)) != 0u; }
+bool actionPressed(Actions a, uint action) { return (a.pressed & (1u << action)) != 0u; }
+bool actionReleased(Actions a, uint action) { return (a.released & (1u << action)) != 0u; }
+float2 actionStick(Actions a) { return a.stick; }
+float2 actionStick2(Actions a) { return a.stick2; }
 
 // SDL scancodes for the keys games use most.
 public const uint KeyA = 4u;
@@ -81,13 +118,19 @@ bool keyReleased(KeyBits k, uint code) { return inputBit(k.released, k.releasedH
 /// -1, 0 or 1 from a pair of keys: `less` held pulls down, `more` held pushes up.
 float keyAxis(KeyBits k, uint less, uint more) { return (keyHeld(k, more) ? 1.0 : 0.0) - (keyHeld(k, less) ? 1.0 : 0.0); }
 
+/// A stick from summed pushes: each axis clamped to -1..1, the whole never longer than 1.
+float2 inputStick(int x, int y)
+{
+    float2 s = clamp(float2(float(x), float(y)), float2(-1.0, -1.0), float2(1.0, 1.0));
+    float l = length(s);
+    return l > 1.0 ? s / l : s;
+}
+
+
 /// A stick from WASD and the arrows, x right and y down, never longer than 1.
 float2 keyStick(KeyBits k)
 {
-    float2 s = float2(keyAxis(k, KeyA, KeyD) + keyAxis(k, KeyLeft, KeyRight), keyAxis(k, KeyW, KeyS) + keyAxis(k, KeyUp, KeyDown));
-    s = clamp(s, float2(-1.0, -1.0), float2(1.0, 1.0));
-    float l = length(s);
-    return l > 1.0 ? s / l : s;
+    return inputStick(int(keyAxis(k, KeyA, KeyD) + keyAxis(k, KeyLeft, KeyRight)), int(keyAxis(k, KeyW, KeyS) + keyAxis(k, KeyUp, KeyDown)));
 }
 
 /// One thread: the input entity made the first frame, then each frame this frame's input on it, against the last.
@@ -100,6 +143,7 @@ system input_ingest
         let e = spawn;
         add KeyBits() to e;
         add Pointer() to e;
+        add Actions() to e;
         state[0] = e.id + 1u;
         return;
     }
@@ -131,4 +175,38 @@ system input_ingest
     p->released = p->held & ~sent.held;
     p->held = sent.held;
     p->wheel = sent.wheel;
+}
+
+/// A thread a bind: what it works this frame, gathered in input_actions' lists (a bit an action, a sum an axis).
+system input_binds
+    after input_ingest
+    each entity e (in Bind b)
+{
+    uint id = input_ingest.state[0];
+    if (id == 0u || !has<KeyBits>(id - 1u) || !has<Pointer>(id - 1u)) return;
+    bool on = (b.key != 0u && keyHeld(get<KeyBits>(id - 1u), b.key)) || (b.buttons & get<Pointer>(id - 1u).held) != 0u;
+    if (!on) return;
+    if (b.action < 32u)
+        InterlockedOr(input_actions.now[0], 1u << b.action);
+    else if (b.action < 36u)
+        InterlockedAdd(input_actions.now[1u + b.action - 32u], asuint(b.push));
+}
+
+/// One thread: the binds' frame on the input entity's Actions, against the frame before; the lists emptied for the next.
+system input_actions
+    after input_binds
+    once
+{
+    list uint now[5];   // the action bits held, then the four axes' sums (as int bits)
+
+    uint id = input_ingest.state[0];
+    if (id == 0u || !has<Actions>(id - 1u)) return;
+    Actions* a = at<Actions>(id - 1u);
+    a->pressed = now[0] & ~a->held;
+    a->released = a->held & ~now[0];
+    a->held = now[0];
+    a->stick = inputStick(asint(now[1]), asint(now[2]));
+    a->stick2 = inputStick(asint(now[3]), asint(now[4]));
+    for (uint i = 0u; i < 5u; i++)
+        now[i] = 0u;
 }

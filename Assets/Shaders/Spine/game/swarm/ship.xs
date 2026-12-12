@@ -23,14 +23,14 @@ system swarm_ship
     float2 pointer = m.at + p.aim;
     bool nova = false, dash = false;
     uint input = input_ingest.state[0];
-    if (input != 0u && has<KeyBits>(input - 1u)) {
-        KeyBits k = get<KeyBits>(input - 1u);
+    if (input != 0u && has<Actions>(input - 1u)) {
+        Actions a = get<Actions>(input - 1u);
         Pointer ptr = get<Pointer>(input - 1u);
         float3 view = swarmView();
-        stick = keyStick(k);
+        stick = actionStick(a);
         pointer = (ptr.at - view.xy) / max(view.z, 1e-4);
-        nova = (ptr.held & 2u) != 0u || keyHeld(k, KeyE);
-        dash = keyPressed(k, KeySpace) || keyPressed(k, KeyLeftShift);
+        nova = actionHeld(a, SwarmNova);
+        dash = actionPressed(a, SwarmDash);
     }
 
     // Flying, and dashing.

@@ -453,9 +453,10 @@ the game renders at (Spine stacks). Left:
 
 - [ ] **A key to give the keys back** to the code without the mouse. The viewport's frame already lights while the
       game has them (`PreviewExpand.ShowKeys`); Esc can't be it, since games use Esc.
-- [ ] **Actions, not keys.** A game declares what it listens for (`Fire`, `Move`) and which keys and pad buttons
-      are bound to each, as data in the stack. `engine/input.xs` turns `KeyBits` into actions on the GPU, so a game
-      never tests `KeySpace` itself and a rebind is a data change. Pads come in through the same `SpineInput.Send`.
+- [ ] **Actions: what is left.** Actions are built (`engine/input.xs`: `Bind` entities, `input_binds` and
+      `input_actions` filling the input entity's `Actions`; `game/swarm` reads only actions). Left: binds filled from a
+      shader data file (§9.4c) so a rebind is a file, not the spawning code; pads, which `SpineInput.Send` doesn't send
+      yet; `misc/walk` and `misc/ui_wall` still read raw keys.
 - [ ] **Record and replay.** The CPU keeps what it already sends each frame (the `KeyBits`, the pointer and the
       frame index) in a ring; a replay sends it back in order from RESET, with the clock stepped as recorded. Given the
       same plan, data files and input, a GPU sim is deterministic up to float atomics' order, which the replay will
@@ -531,7 +532,7 @@ A game is tens of files joined by `use`.
 
 ### 12.9 Order
 
-1. §12.2 actions.
+1. §12.2 binds from a data file, and pads.
 2. §12.5 hang recovery and the edit journal, before games get big enough to lose work to.
 3. §12.3 compiles that keep the world (with §8.7 W7), then snapshots.
 4. §12.4 pick and inspect, and the cap gauges (with §10.6's overflow runs).

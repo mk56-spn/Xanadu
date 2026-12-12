@@ -33,6 +33,14 @@ public const uint SwarmMostFoes = 6000u;
 /// Every seed brings other foes from other places.
 [Default(1)] uniform uint seed;
 
+/// What the player does: an action a bit (engine.input). The keys and buttons for each are Bind entities that
+/// swarm_start spawns, so they are data: the stick from WASD and the arrows, dash on Space or Left Shift, nova on E or
+/// the right button, restart on R, again (after a death) on Space or a click.
+public const uint SwarmDash = 0u;
+public const uint SwarmNova = 1u;
+public const uint SwarmRestart = 2u;
+public const uint SwarmAgain = 3u;
+
 /// What a thing is: one tag a kind.
 public tag SwarmHero;
 public tag SwarmFoe;
@@ -136,7 +144,7 @@ public float swarmNeed(uint level) { return 6.0 + float(level) * 5.0; }
 /// playing; after a death, a restart on R, Space or a click; R restarts any time. A restart clears the field: every
 /// foe, bolt, gem and spark goes the frame after (phase 2).
 system swarm_start
-    after input_ingest, sound_begin
+    after input_actions, sound_begin
     once
 {
     // 0 started, 1 ship id + 1, 2 floor id + 1, 3 HUD id + 1, 4 score, 5 experience, 6 level, 7 phase (0 playing,
@@ -146,6 +154,21 @@ system swarm_start
     list float clock[4];   // seconds survived, foes owed, seconds dead
 
     if (state[0] == 0u) {
+        let left = spawn;   add Bind(action: ActionStickX, key: KeyA, push: -1) to left;
+        let right = spawn;  add Bind(action: ActionStickX, key: KeyD) to right;
+        let up = spawn;     add Bind(action: ActionStickY, key: KeyW, push: -1) to up;
+        let down = spawn;   add Bind(action: ActionStickY, key: KeyS) to down;
+        let left2 = spawn;  add Bind(action: ActionStickX, key: KeyLeft, push: -1) to left2;
+        let right2 = spawn; add Bind(action: ActionStickX, key: KeyRight) to right2;
+        let up2 = spawn;    add Bind(action: ActionStickY, key: KeyUp, push: -1) to up2;
+        let down2 = spawn;  add Bind(action: ActionStickY, key: KeyDown) to down2;
+        let dash = spawn;   add Bind(action: SwarmDash, key: KeySpace) to dash;
+        let dash2 = spawn;  add Bind(action: SwarmDash, key: KeyLeftShift) to dash2;
+        let nova = spawn;   add Bind(action: SwarmNova, key: KeyE) to nova;
+        let nova2 = spawn;  add Bind(action: SwarmNova, buttons: 2u) to nova2;
+        let again = spawn;  add Bind(action: SwarmRestart, key: KeyR) to again;
+        let again2 = spawn; add Bind(action: SwarmAgain, key: KeySpace) to again2;
+        let again3 = spawn; add Bind(action: SwarmAgain, buttons: 1u) to again3;
         let floor = spawn;
         add SwarmFloor to floor;
         add DrawRect(rect: float4(0.0, 0.0, screenSize)) to floor;
@@ -179,11 +202,11 @@ system swarm_start
 
     bool again = false;
     uint input = input_ingest.state[0];
-    if (input != 0u && has<KeyBits>(input - 1u)) {
-        KeyBits k = get<KeyBits>(input - 1u);
-        again = keyPressed(k, KeyR);
+    if (input != 0u && has<Actions>(input - 1u)) {
+        Actions a = get<Actions>(input - 1u);
+        again = actionPressed(a, SwarmRestart);
         if (state[7] == 1u && clock[2] > 0.8)
-            again = again || keyPressed(k, KeySpace) || (get<Pointer>(input - 1u).pressed & 1u) != 0u;
+            again = again || actionPressed(a, SwarmAgain);
     }
 
     if (again) {
