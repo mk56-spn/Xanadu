@@ -574,7 +574,12 @@ A game is tens of files joined by `use`.
       tags, systems, structs, pools, boxes, uniforms, constants, functions) and the module itself by its `use`
       (`SlangLibraryDeclarations.FromModules(…, spine)`), opened read-only; Ctrl+Alt+Shift+N lists them too. Left:
       find references across files, an outline.
-- [ ] **Problems from every file of the stack**, not only the open one, in one list.
+- [x] **Problems from every file of the stack**, not only the open one, in one list (2026-12-12). The Slang a
+      program lowers to marks each system body and helper with `#line` to its `.xs` file and line, `#line default`
+      after (`SpineLines`), so Slang's problems land on the module's line, not on line 0. Modules read from disk
+      carry their Spine path as their label (`engine/sound.xs`). A problem in one the stack uses but doesn't hold
+      opens it read-only at that line; F2 and a click on the problem scroll to it. Not marked: struct
+      declarations, which have no body.
 
 ### 12.7 Assets and sound
 

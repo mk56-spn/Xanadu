@@ -99,7 +99,7 @@ internal sealed partial class ShaderCodeEditor
         CodeViews.Reset(_session, FirstFile(stack, files, MakeFiles(files)));
         foreach (Entity text in old)
             text.DeleteEntity();
-        _global = [];
+        (_global, _globalAt) = ([], []);
         _session.GetComponent<CompileState>().Loading = true;
         Changed();
         ListProblems();
@@ -157,7 +157,7 @@ internal sealed partial class ShaderCodeEditor
             return false;
         RecordJump();
         OpenFile(hit.Text);
-        Texts.Buffer(Focused.Shown).Place(hit.Line, hit.Column);
+        Focused.Place(hit.Line, hit.Column);
         return true;
     }
 
@@ -311,10 +311,8 @@ internal sealed partial class ShaderCodeEditor
     /// </summary>
     internal void ListProblems()
     {
-        var shown = new List<SlangProblem>(_global);
-        if (_running is { } running)
-            shown.Add(new SlangProblem(0, 0, running, SlangSeverity.Error));
-        var listed = new List<Entity>(shown.Select(_ => default(Entity)));
+        var (shown, listed) = (new List<SlangProblem>(_global), new List<Entity>(_globalAt));
+        if (_running is { } running) { shown.Add(new SlangProblem(0, 0, running, SlangSeverity.Error)); listed.Add(default); }
         foreach (Entity tab in _files.OrderBy(file => file != Main))
         {
             foreach (SlangProblem problem in Texts.Problems(tab))

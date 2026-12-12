@@ -355,7 +355,28 @@ internal sealed partial class ShaderCodeEditor
                 placed.AddRange(SlangProblems.Parse(error, LabelOf(place.Text)).Where(problem => problem.Line > 0).Select(problem => problem.Message));
         }
 
+        // A problem in a Spine module the stack uses but doesn't hold is on that module, opened read-only.
+        List<(SlangProblem Problem, Entity Text)> elsewhere = error is null ? [] : Elsewhere(error, places, placed);
         // Parsed under no label, every problem is at line 0: the ones no text took are the global ones.
-        _global = error is null ? [] : [.. SlangProblems.Parse(error, "").Where(problem => !placed.Contains(problem.Message))];
+        _global = [.. elsewhere.Select(found => found.Problem), .. error is null ? [] : SlangProblems.Parse(error, "").Where(problem => !placed.Contains(problem.Message))];
+        _globalAt = [.. elsewhere.Select(found => found.Text), .. _global.Skip(elsewhere.Count).Select(_ => default(Entity))];
+    }
+
+    private List<(SlangProblem Problem, Entity Text)> Elsewhere(string error, List<Placed> places, List<string> placed)
+    {
+        var found = new List<(SlangProblem Problem, Entity Text)>();
+        var held = new HashSet<string>(places.Where(place => _files.Contains(place.Text)).Select(place => LabelOf(place.Text)));
+        foreach (string label in SlangProblems.Labels(error))
+        {
+            string path = System.IO.Path.Combine(SpineSources.Root, label);
+            if (held.Contains(label) || !SpineSources.Holds(path) || Texts.Module(_session, path) is not { IsNull: false } module)
+                continue;
+            foreach (SlangProblem problem in SlangProblems.Parse(error, label).Where(problem => problem.Line > 0))
+            {
+                found.Add((problem with { Message = $"{label} · {problem.Message}" }, module));
+                placed.Add(problem.Message);
+            }
+        }
+        return found;
     }
 }

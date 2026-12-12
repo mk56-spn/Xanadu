@@ -93,7 +93,8 @@ public sealed record SpineDoll1System(
     IReadOnlyList<Statement> Statements,
     IReadOnlyList<SpineLocalList> Lists,
     int Line,
-    string SourceLabel);
+    string SourceLabel,
+    int BodyLine = 0);
 
 /// <summary>Doll 2 geometry system: meshlet stage feeding Raster with explicit Varyings.</summary>
 public sealed record SpineGeometrySystem(
@@ -106,7 +107,8 @@ public sealed record SpineGeometrySystem(
     string BodyText,
     IReadOnlyList<Statement> Statements,
     int Line,
-    string SourceLabel);
+    string SourceLabel,
+    int BodyLine = 0);
 
 /// <summary>
 /// Doll 2 corner system: a vertex stage that places each corner of each primitive in an entity's <c>DynamicMesh</c>
@@ -117,7 +119,8 @@ public sealed record SpineCornerSystem(
     CornerDomain Corner,
     string BodyText,
     int Line,
-    string SourceLabel);
+    string SourceLabel,
+    int BodyLine = 0);
 
 /// <summary>Doll 3 decoupled fragment system: shades pixels of any entity wearing its component(s).</summary>
 public sealed record SpineFragmentSystem(
@@ -132,7 +135,8 @@ public sealed record SpineFragmentSystem(
     string BodyText,
     IReadOnlyList<Statement> Statements,
     int Line,
-    string SourceLabel);
+    string SourceLabel,
+    int BodyLine = 0);
 
 /// <summary>Plain Slang helper code (structs, functions, constants, imports) preserved verbatim.</summary>
 public sealed record SpineHelper(string? Name, string Text, int Line, string SourceLabel);

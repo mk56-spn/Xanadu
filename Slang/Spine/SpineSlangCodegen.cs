@@ -221,7 +221,7 @@ internal static class SpineSlangCodegen
                 break;
         }
 
-        sb.AppendLine(SpineBodyLowerer.Lower(body, slots.Components, slots.Tags, isFragment: false, names: names));
+        sb.AppendLine(SpineLines.Mark(sys.SourceLabel, sys.BodyLine, SpineBodyLowerer.Lower(body, slots.Components, slots.Tags, isFragment: false, names: names)));
 
         if (sys.Domain is EntityDomain edOut)
         {

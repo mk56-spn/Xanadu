@@ -72,6 +72,9 @@ internal sealed partial class ShaderCodeEditor : IDisposable
     /// <summary>The last compile's problems that aren't on any of the shader's lines.</summary>
     private List<SlangProblem> _global = [];
 
+    /// <summary>The text each of <see cref="_global"/> is in: a Spine module the stack uses (read-only), else none.</summary>
+    private List<Entity> _globalAt = [];
+
     /// <summary>Every type a local can be declared with, for the lint: Slang's and the library's.</summary>
     private readonly HashSet<string> _typeNames;
     /// <summary>Each shape's cost a pixel, from the library's @cost tags, for the cost warnings.</summary>
@@ -350,7 +353,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
         if (_chrome.TakeJump() is { } problem && _shownProblems.IndexOf(problem) is >= 0 and int index && _listed[index] is { IsNull: false } on)
         {
             OpenFile(on);
-            Texts.Buffer(Main).Place(problem.Line - 1, problem.Column - 1);
+            Focused.Place(problem.Line - 1, problem.Column - 1);
             Focus();
         }
     }

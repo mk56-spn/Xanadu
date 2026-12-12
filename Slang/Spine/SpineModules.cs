@@ -52,7 +52,8 @@ public static class SpineModules
                 if (path is null)
                     throw new FileNotFoundException($"XSlang module '{imp.Module}' not found in search directories.", imp.Module);
                 string modText = File.ReadAllText(path);
-                var modFile = (Path.GetFileName(path), modText);
+                // Labelled by its path under the search directory, as the IDE labels a stack's files: its problems say which.
+                var modFile = (imp.Module.Replace('.', '/') + ".xs", modText);
                 orderedImports.Add(modFile);
                 queue.Enqueue(modFile);
             }

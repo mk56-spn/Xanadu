@@ -147,7 +147,7 @@ internal static class SpineAbi
 
         foreach (SpineHelper h in ir.Helpers)
             if (!IsType(h.Text))
-                sb.AppendLine(SpineBodyLowerer.LowerAccessors(h.Text, slots.Components, slots.Tags));
+                sb.AppendLine(SpineLines.Mark(h.SourceLabel, h.Line, SpineBodyLowerer.LowerAccessors(h.Text, slots.Components, slots.Tags)));
 
         AppendLayoutProbes(sb, ir, slots);
         return sb.ToString();

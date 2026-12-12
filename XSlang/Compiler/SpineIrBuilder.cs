@@ -163,6 +163,8 @@ public static class SpineIrBuilder
     {
         string bodyText = sys.Body.Of(file.Text);
         int start = sys.Body.Start;
+        // Where the body starts, so the Slang it lowers to says the .xs file's line (SpineLines).
+        int bodyLine = file.Text.AsSpan(0, start).Count('\n') + 1;
         if (sys.Domain is FragmentDomain or CornerDomain or MeshletDomain)
             bodyText = watches.Code(bodyText, file, start);
         if (sys.Domain is FragmentDomain frag)
@@ -171,17 +173,17 @@ public static class SpineIrBuilder
             SpineStencilMode stencil = ExtractStencil(sys);
             fragments.Add(new SpineFragmentSystem(
                 sys.Name, sys.IsPublic, frag, sys.ReadsBackdrop, sys.Opaque, sys.OrderDepth,
-                stencil, merges, bodyText, sys.Statements, sys.Line, file.Label));
+                stencil, merges, bodyText, sys.Statements, sys.Line, file.Label, bodyLine));
         }
         else if (sys.Domain is CornerDomain corner)
         {
-            corners.Add(new SpineCornerSystem(sys.Name, corner, bodyText, sys.Line, file.Label));
+            corners.Add(new SpineCornerSystem(sys.Name, corner, bodyText, sys.Line, file.Label, bodyLine));
         }
         else if (sys.Domain is MeshletDomain meshlet)
         {
             geometry.Add(new SpineGeometrySystem(
                 sys.Name, sys.IsPublic, meshlet, sys.Launch, sys.After, sys.When,
-                bodyText, sys.Statements, sys.Line, file.Label));
+                bodyText, sys.Statements, sys.Line, file.Label, bodyLine));
         }
         else
         {
@@ -189,7 +191,7 @@ public static class SpineIrBuilder
             body = watches.Code(body, file, start, lists);
             doll1.Add(new SpineDoll1System(
                 sys.Name, sys.IsPublic, sys.Domain, sys.After, sys.Reads, sys.Writes,
-                RepeatOf(sys.Repeat), sys.When, sys.LaunchedBy, body, sys.Statements, lists, sys.Line, file.Label));
+                RepeatOf(sys.Repeat), sys.When, sys.LaunchedBy, body, sys.Statements, lists, sys.Line, file.Label, bodyLine));
         }
     }
 

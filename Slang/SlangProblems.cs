@@ -43,6 +43,19 @@ public static partial class SlangProblems
     [GeneratedRegex(@"^(.+)\((\d+)\):\s*(error|warning)\s*\d*:\s*(.*)$")]
     private static partial Regex OneLine();
 
+    /// <summary>Every file label the output places a problem in, each once.</summary>
+    public static List<string> Labels(string output)
+    {
+        var labels = new List<string>();
+        foreach (string line in output.ReplaceLineEndings("\n").Split('\n'))
+        {
+            Match at = Location().Match(line) is { Success: true } location ? location : OneLine().Match(line);
+            if (at.Success && at.Groups[1].Value.Trim() is { Length: > 0 } label && !labels.Contains(label))
+                labels.Add(label);
+        }
+        return labels;
+    }
+
     /// <param name="code">The code compiled, by line: when given, a missing <c>;</c> is moved back to the line that lacks it.</param>
     public static List<SlangProblem> Parse(string output, string label, IReadOnlyList<string>? code = null)
     {
