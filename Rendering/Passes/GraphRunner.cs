@@ -212,12 +212,18 @@ internal sealed class GraphRunner : IDisposable
     /// <summary>The <c>[Reported]</c> buffers of every material whose graph ran this frame, copied for reading back (<see cref="GraphReports"/>): after the frame's last draw.</summary>
     public void Report(CommandBuffer commands)
     {
+        if (_reporting.Count == 0)
+            return;
+        // The copies read apart: one barrier ahead of them all, not the device layer's before each.
+        DeviceLayer.Barrier(commands);
+        DeviceLayer.AutoSync(commands, false);
         foreach (CanvasMaterial material in _reporting)
         {
             _reported.Add(material);
             ref BuildBuffers kept = ref _materials.For(material).GetComponent<BuildBuffers>();
             GraphReports.Run(_device, commands, ref kept, kept.Effect.Compiled.Build!, material.Lists, _frame.Number);
         }
+        DeviceLayer.AutoSync(commands, true);
     }
 
     /// <summary>Before the frame: drains every reporting material's newest finished reports out to <paramref name="onReport"/>.</summary>

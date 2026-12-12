@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using MoonWorks.Graphics;
+using Xanadu.Spine.Device;
 using Buffer = MoonWorks.Graphics.Buffer;
 
 namespace Xanadu.Spine;
@@ -87,6 +88,9 @@ internal sealed class SpineUploads(GraphicsDevice device) : IDisposable
         }
         _staging.Unmap();
 
+        // The copies write apart: one barrier ahead of them all, not the device layer's before each (the caller's after).
+        DeviceLayer.Barrier(cmd);
+        DeviceLayer.AutoSync(cmd, false);
         CopyPass copy = cmd.BeginCopyPass();
         foreach (BufferWrite w in _runs)
             copy.UploadToBuffer(
@@ -99,6 +103,7 @@ internal sealed class SpineUploads(GraphicsDevice device) : IDisposable
                 new TextureRegion { Texture = w.Target.Handle, Layer = w.Layer, W = w.Width, H = w.Height, D = 1 },
                 cycle: false);
         cmd.EndCopyPass(copy);
+        DeviceLayer.AutoSync(cmd, true);
 
         _buffers.Clear();
         _textures.Clear();

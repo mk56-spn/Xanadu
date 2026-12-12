@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using MoonWorks.Graphics;
 using Xanadu.GpuBridge;
 using Xanadu.Slang.Spine;
+using Xanadu.Spine.Device;
 using Buffer = MoonWorks.Graphics.Buffer;
 
 namespace Xanadu.Spine;
@@ -97,6 +98,9 @@ internal sealed class SpineReadbackRing : IDisposable
             _slots[slot] = TransferBuffer.Create<byte>(_device, TransferBufferUsage.Download, totalBytes);
         }
 
+        // The copies read apart: one barrier ahead of them all, not the device layer's before each.
+        DeviceLayer.Barrier(cmd);
+        DeviceLayer.AutoSync(cmd, false);
         CopyPass copy = cmd.BeginCopyPass();
         copy.DownloadFromBuffer(
             new BufferRegion { Buffer = worldMeta.Handle, Offset = 0, Size = HeaderBytes },
@@ -112,6 +116,7 @@ internal sealed class SpineReadbackRing : IDisposable
             dstOffset += sz;
         }
         cmd.EndCopyPass(copy);
+        DeviceLayer.AutoSync(cmd, true);
         _slotFrame[slot] = frameIndex;
     }
 
