@@ -137,6 +137,18 @@ internal static class SpineRuntimeCodegen
     /// prep finds that reader's DrawOrder, and the sort cuts the ordered stream there), epoch 1 the readers and every
     /// ordered draw from that order on. Opaque draws all go in epoch 0.
     /// </summary>
+    /// <summary>
+    /// The kind a look is keyed by: its first component, or its first tag when it reads none (<c>each fragment px of
+    /// entity e with T</c>); -1 for none. Draw prep walks only archetypes wearing one of these.
+    /// </summary>
+    internal static int LookKey(SpineFragmentSystem f, SpineSlots slots)
+    {
+        string? component = f.Domain.Columns.Count > 0 ? f.Domain.Columns[0].Type : null;
+        return component is not null ? IndexOf(slots, component)
+            : f.Domain.With.Count > 0 ? KindOf(slots, f.Domain.With[0])
+            : -1;
+    }
+
     public static string Prep(SpineIr ir, SpineSlots slots, SpineQuery query, SpineNames names)
     {
         int count = ir.FragmentSystems.Count;
@@ -169,11 +181,7 @@ internal static class SpineRuntimeCodegen
             {
                 into.Add("0xFFFFFFFFu, 0u");
             }
-            string? component = f.Domain.Columns.Count > 0 ? f.Domain.Columns[0].Type : null;
-            // Keyed by its first component, or by its first tag when it reads none (`each fragment px of entity e with T`).
-            int kind = component is not null ? IndexOf(slots, component)
-                : f.Domain.With.Count > 0 ? KindOf(slots, f.Domain.With[0])
-                : -1;
+            int kind = LookKey(f, slots);
             uint flag = (f.Opaque ? 1u : 0u) | (f.ReadsBackdrop ? 2u : 0u);
             kinds.Add(kind < 0 ? "0xFFFFFFFFu" : $"{kind}u");
             flags.Add($"{flag}u");

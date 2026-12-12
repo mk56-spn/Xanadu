@@ -52,6 +52,10 @@ internal static class SpinePlaybackMoves
             }
             """);
 
+        // Once the pool has failed to grow an archetype, nothing moves any more (move, holes, fill, compact, settle): an
+        // archetype whose arrivals got no room would count rows past its block, and every query would read past it.
+        // The world stands still, in bounds, until the runner reads the error word back and throws.
+
         // A grown archetype's rows copied into its new block, a workgroup each; the old block goes back to its class.
         yield return ("_spine_pb_copy", $$"""
             {{Cmd}}
@@ -83,7 +87,7 @@ internal static class SpinePlaybackMoves
             {{Cmd}}
             void _spine_pb_move(uint3 _tid : SV_DispatchThreadID)
             {
-                if (_tid.x >= _spinePbChanges()) return;
+                if (_tid.x >= _spinePbChanges() || _spinePoolFailed()) return;
                 uint* r = _spineChange(_tid.x);
                 uint flags = r[SPINE_C_FLAGS], id = r[SPINE_C_ID], old = r[SPINE_C_OLD], row = r[SPINE_C_ROW], was;
                 bool alive = (flags & SPINE_F_ALIVE) != 0u;
@@ -131,7 +135,7 @@ internal static class SpinePlaybackMoves
             {{Cmd}}
             void _spine_pb_holes(uint3 _tid : SV_DispatchThreadID)
             {
-                if (_tid.x >= _spinePbChanges()) return;
+                if (_tid.x >= _spinePbChanges() || _spinePoolFailed()) return;
                 uint* r = _spineChange(_tid.x);
                 uint flags = r[SPINE_C_FLAGS];
                 if ((flags & SPINE_F_ALIVE) == 0u || (flags & SPINE_F_MOVES) == 0u) return;
@@ -149,7 +153,7 @@ internal static class SpinePlaybackMoves
             void _spine_pb_fill(uint3 _tid : SV_DispatchThreadID)
             {
                 uint t = _tid.x;
-                if (t >= _spineWorld()->holeTotal) return;
+                if (t >= _spineWorld()->holeTotal || _spinePoolFailed()) return;
                 uint lo = 0u, hi = _spinePbTouched();
                 while (hi - lo > 1u)
                 {
@@ -172,7 +176,7 @@ internal static class SpinePlaybackMoves
             {{Cmd}}
             void _spine_pb_compact(uint3 _tid : SV_DispatchThreadID)
             {
-                if (_tid.x >= _spinePbChanges()) return;
+                if (_tid.x >= _spinePbChanges() || _spinePoolFailed()) return;
                 uint* r = _spineChange(_tid.x);
                 uint flags = r[SPINE_C_FLAGS], t = r[SPINE_C_TARGET];
                 if ((flags & SPINE_F_MOVES) == 0u || (flags & SPINE_F_DELETE) != 0u || t == SPINE_NONE) return;
@@ -189,6 +193,7 @@ internal static class SpinePlaybackMoves
             {{One}}
             void _spine_pb_settle(uint3 _wg : SV_GroupID)
             {
+                if (_spinePoolFailed()) return;
                 uint* a = _spineArch(_spineTouchedTargets()[_wg.x]);
                 a[SPINE_A_COUNT] = a[SPINE_A_COUNT] - a[SPINE_A_OUT] + a[SPINE_A_IN];
                 a[SPINE_A_IN] = 0u; a[SPINE_A_OUT] = 0u; a[SPINE_A_HOLECLAIM] = 0u; a[SPINE_A_FILL] = 0u; a[SPINE_A_FLAGS] = 0u;

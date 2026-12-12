@@ -354,8 +354,15 @@ git -C <scratch>/friflo checkout engine-v4.0.0-preview.2
 ### 10.6 Loud failure: what is not verified
 
 The user's rule: **never fail silently on a cap.**
-- **Not verified:** an actual overflow. Write a run that spawns past each cap (`idCap`, `archCap`, heap pool, command
-  stream, query lists, `Draws`, `Meshlets`, `Statements`) and see `SpineWorldFullException` name it.
+- **Verified 2026-12-12** with a probe module a cap, run in the shader IDE: ids, archetypes, heap pool, commands,
+  added values, query archetypes, freed blocks, draws and recording threads each stop the world with
+  `SpineWorldFullException` naming the cap. Two fixes came of it: a pool that couldn't grow an archetype lost the
+  device (playback still counted the arrivals past the block; now playback stands still once the pool word is up),
+  and draw prep's query matched every archetype, so any world past 256 archetypes failed (it now matches only
+  archetypes wearing some look's key kind). The IDE no longer goes down with the world: the preview stops it and
+  says why on the bar (`SpinePreview.Fault`), RESET runs it again.
+- **Not verified:** `Meshlets` (needs a mesh pair past 4 096 meshlets), `Statements` (the IDE's loop guards stop a
+  thread first; a game build would reach it), `Changes` (the same size as `Commands`, which trips first).
 - Nodes past `UiMostNodes` are dropped without an error word. Content has no way to raise one yet.
 
 ### 10.7 Out of scope for the first pass (note, don't build)
@@ -380,7 +387,7 @@ components, the entity tree (`TreeNode`; ui2d keeps `UiNode.parentId` as a plain
    per recording step, up to ~0.2 ms.
 3. Slang tests have one or two `DocShadersCompile` (ui_2d) failures that change run to run and pass alone: a race on
    `ui.kit`'s constants (`UiDefaultLevels`).
-4. **Overflow runs** for every cap (§10.6), each throwing loudly.
+4. ~~Overflow runs~~ (§10.6, done 2026-12-12 but for meshlets and statements).
 5. **Bench again** against §10.1; report memory per entity and GPU cycles before/after with the grapher.
 6. Then §8.7 W7.
 

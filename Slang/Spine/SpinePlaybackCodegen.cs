@@ -158,6 +158,9 @@ internal static class SpinePlaybackCodegen
             _spineNodes()[id].row = to;
         }
 
+        /// The heap pool ran out (its error word is raised for good): playback stops moving rows.
+        bool _spinePoolFailed() { return _spineWorld()->errors[SPINE_ERR_POOL] != 0u; }
+
         /// A pool block of at least `bytes` (a power of two): a freed one of its class, else fresh from the pool's end.
         uint _spineAllocBlock(uint bytes)
         {

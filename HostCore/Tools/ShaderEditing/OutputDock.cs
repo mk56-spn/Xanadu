@@ -23,6 +23,9 @@ internal sealed class OutputDock : IDisposable
     /// <summary>How often the list is read again: prints change every frame, eyes don't.</summary>
     private const float Refresh = 0.25f;
 
+    /// <summary>The Spine world's fault last said on the bar.</summary>
+    private string? _fault;
+
     /// <summary>One shown line: the button naming its file and line, and its words.</summary>
     private readonly record struct Line(UiNode Row, UiNode Place, UiNode Words);
 
@@ -72,9 +75,14 @@ internal sealed class OutputDock : IDisposable
             ? DebugNodes.ReadChecks(checks, sites)
             : [];
         if (session.GetComponent<ShaderPreview>().View is EffectPreview { Spine.Active: true } spine)
+        {
+            if (spine.Spine.Fault is { } fault && fault != _fault)
+                session.AddComponent(new CompileStatus("stopped: " + fault + " RESET runs it again.", UiRole.Bad));
+            _fault = spine.Spine.Fault;
             failed.AddRange(spine.Spine.LoopHits().Select(hit => new FailedCheck(
                 new DebugSite(hit.Site.Label, hit.Site.Line, SpineLoopHits.Mark, 0, Check: true), (int)hit.Threads,
                 $"this loop ran {SpineLoopHits.Budget} times in one thread without ending, so it was stopped")));
+        }
         string checksSaid = string.Join('\n', failed.Select(check => $"{check.Site.Line}:{check.Threads}:{check.Text}"));
         if (checksSaid != _checks)
         {

@@ -6,10 +6,10 @@ namespace Xanadu.Slang.Spine;
 
 /// <summary>
 /// A query over archetypes: the kinds it requires and the kinds it excludes, as key
-/// masks. Its args entry adds the archetypes made since it last looked (Friflo's <c>lastArchetypeCount</c>) and lays
+/// masks, and, when <see cref="Any"/> is given, kinds of which it wants at least one (none given: it matches nothing). Its args entry adds the archetypes made since it last looked (Friflo's <c>lastArchetypeCount</c>) and lays
 /// their rows end to end; its threads find their archetype and row in that prefix, with no per-entity test.
 /// </summary>
-internal sealed record SpineQuery(int Index, IReadOnlyList<int> All, IReadOnlyList<int> None)
+internal sealed record SpineQuery(int Index, IReadOnlyList<int> All, IReadOnlyList<int> None, IReadOnlyList<int>? Any = null)
 {
     /// <summary>
     /// The one-thread update, in an args entry: new archetypes matched, the row prefix rebuilt; returns the rows.
@@ -21,6 +21,9 @@ internal sealed record SpineQuery(int Index, IReadOnlyList<int> All, IReadOnlyLi
             string.Join(", ", Enumerable.Range(0, keyWords).Select(w => $"0x{kinds.Where(k => k / 32 == w).Aggregate(0u, (m, k) => m | 1u << (k % 32)):X8}u"));
         sb.AppendLine($"static const uint _spineQAll{Index}[{keyWords}] = {{ {Mask(All)} }};");
         sb.AppendLine($"static const uint _spineQNone{Index}[{keyWords}] = {{ {Mask(None)} }};");
+        if (Any is not null)
+            sb.AppendLine($"static const uint _spineQAny{Index}[{keyWords}] = {{ {Mask(Any)} }};");
+        string anyHit = Any is null ? "" : $"\n                    bool _any = false;\n                    for (uint _w = 0u; _w < SPINE_KEY_WORDS; _w++)\n                        _any = _any || (_key[_w] & _spineQAny{Index}[_w]) != 0u;\n                    _match = _match && _any;";
         sb.AppendLine($$"""
             uint _spineQueryUpdate{{Index}}()
             {
@@ -31,7 +34,7 @@ internal sealed record SpineQuery(int Index, IReadOnlyList<int> All, IReadOnlyLi
                     uint* _key = _spineArch(_a) + SPINE_A_KEY;
                     bool _match = true;
                     for (uint _w = 0u; _w < SPINE_KEY_WORDS; _w++)
-                        _match = _match && (_key[_w] & _spineQAll{{Index}}[_w]) == _spineQAll{{Index}}[_w] && (_key[_w] & _spineQNone{{Index}}[_w]) == 0u;
+                        _match = _match && (_key[_w] & _spineQAll{{Index}}[_w]) == _spineQAll{{Index}}[_w] && (_key[_w] & _spineQNone{{Index}}[_w]) == 0u;{{anyHit}}
                     if (!_match) continue;
                     if (_uq[1] >= SPINE_QUERY_ARCHS) { _spineFail(SPINE_ERR_QUERYARCHETYPES, _uq[1] + 1u); continue; }
                     _uq[4u + _uq[1]] = _a;

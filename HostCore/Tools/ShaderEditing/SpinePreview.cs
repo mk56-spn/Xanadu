@@ -50,6 +50,12 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
 
     public bool Active => _plan is not null;
 
+    /// <summary>
+    /// Why the world stopped: it ran past a cap or aimed at a dead entity (<see cref="SpineWorldFullException"/>). The
+    /// preview stops running it, keeping its last frame, until the next compile or RESET; null while it runs.
+    /// </summary>
+    public string? Fault { get; private set; }
+
     public SpinePlan? Plan => _plan;
 
     public IGpuBridge? Bridge => _host?.Bridge;
@@ -131,6 +137,7 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
         _plan = plan;
         _frameIndex = 0;
         _clocked = false;
+        Fault = null;
         _host ??= _renderer.CreateSpineWorld();
         _host.Load(plan);
 
@@ -157,6 +164,7 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
         {
             _frameIndex = 0;
             _clocked = false;
+            Fault = null;
             _host.Load(plan);
         }
     }
@@ -261,11 +269,20 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
 
     public void Render(CommandBuffer commands)
     {
-        if (_plan is null || _host is null || _target is null)
+        if (_plan is null || _host is null || _target is null || Fault is not null)
             return;
         DebugStepCut? cut = _stepCut is { } s ? new DebugStepCut(s) : null;
         _sounds.Recording(_frameIndex);
-        _host.RunFrame(commands, _target, _frameIndex, Math.Max(0, _frameIndex - 1), _time, _dt, Xanadu.Core.Rendering.ShaderClock.Beat, cut);
+        try
+        {
+            _host.RunFrame(commands, _target, _frameIndex, Math.Max(0, _frameIndex - 1), _time, _dt, Xanadu.Core.Rendering.ShaderClock.Beat, cut);
+        }
+        catch (SpineWorldFullException full)
+        {
+            // The author's world, not the tool, ran out: it stops here and says why.
+            Fault = full.Message;
+            return;
+        }
         _frameIndex++;
     }
 

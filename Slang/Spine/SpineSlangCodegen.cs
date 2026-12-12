@@ -39,13 +39,13 @@ internal static class SpineSlangCodegen
     public static EmittedModule EmitAll(SpineIr ir, SpineInstrumentation? instrumentation = null, bool ambient = false)
     {
         SpineSlots slots = AssignSlots(ir);
-        // A query per `each entity` system, then draw prep's over every archetype.
+        // A query per `each entity` system, then draw prep's over the archetypes wearing some look's key kind.
         var queries = new SpineQuery?[ir.Doll1Systems.Count];
         int q = 0;
         for (int i = 0; i < ir.Doll1Systems.Count; i++)
             if (ir.Doll1Systems[i].Domain is EntityDomain ed)
                 queries[i] = QueryOf(q++, ed, slots);
-        var prep = new SpineQuery(q++, [], []);
+        var prep = new SpineQuery(q++, [], [], [.. ir.FragmentSystems.Select(f => SpineRuntimeCodegen.LookKey(f, slots)).Where(k => k >= 0).Distinct()]);
         var layout = WorldLayout(ir, slots, q);
         string header = SpineAbi.BuildHeader(ir, slots, layout, ambient) + SpineRuntimeCodegen.Shared() + SpineInstrumentation.Header(instrumentation) + SpineLaps.Header() + SpineLoopHits.Header(ir);
         var names = new SpineNames(slots);
