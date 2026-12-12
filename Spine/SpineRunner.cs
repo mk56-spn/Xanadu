@@ -52,6 +52,9 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
     private ComputePass? _compute;
 
     /// <summary>Executes one full 3-Doll Spine frame.</summary>
+    /// <summary>How full the world's caps were, a few frames back; null before the first frame came back.</summary>
+    public SpineWorldGauges? Gauges { get; private set; }
+
     public void RunFrame(
         CommandBuffer cmd,
         Texture swapchainTarget,
@@ -63,8 +66,12 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         DebugStepCut? cut = null,
         bool over = false)
     {
-        if (_outboxes.DrainCompleted(newestCompletedFrame, _bridge) is { } errors && SpineWorldFullException.From(_plan, errors) is { } full)
-            throw full;
+        if (_outboxes.DrainCompleted(newestCompletedFrame, _bridge) is { } header)
+        {
+            Gauges = SpineWorldGauges.Read(_plan.World, header);
+            if (SpineWorldFullException.From(_plan, header.AsSpan(0, SpineWorldLayout.ErrorWords)) is { } full)
+                throw full;
+        }
         _pools.Buffers.Drain(newestCompletedFrame, _bridge);
         if (_bridge.CpuEntities > _plan.CpuEntities)
             throw SpineWorldFullException.Cpu(_plan, _bridge.CpuEntities);

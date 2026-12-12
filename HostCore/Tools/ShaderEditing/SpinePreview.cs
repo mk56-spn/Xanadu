@@ -60,6 +60,9 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
 
     public IGpuBridge? Bridge => _host?.Bridge;
 
+    /// <summary>How full the world's caps are (<see cref="WorldGauges"/>); null before any came back.</summary>
+    public SpineWorldGauges? Gauges => _host?.Gauges;
+
     public int? StepCut { get => _stepCut; set => _stepCut = value; }
 
     /// <summary>True when <paramref name="label"/> or <paramref name="source"/> is a 3-Doll Spine module.</summary>

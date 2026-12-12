@@ -28,6 +28,9 @@ public interface ISpineWorld : IDisposable
     /// <summary>Where the loaded world lives on the device, for a reader on the GPU; null with no world.</summary>
     SpineWorldView? World { get; }
 
+    /// <summary>How full the loaded world's caps are, read back a few frames late; null before any came back.</summary>
+    SpineWorldGauges? Gauges { get; }
+
     /// <summary>The font text draws with (<c>engine.text</c>), uploaded to each plan this world loads.</summary>
     SpineFontStrip? Font { get; set; }
 

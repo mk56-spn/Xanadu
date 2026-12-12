@@ -47,6 +47,8 @@ internal sealed class SpineHost(GraphicsDevice device) : ISpineWorld
     /// <summary>Where the loaded world lives on the device, for a reader on the GPU; null with no world.</summary>
     public SpineWorldView? World => _runner?.View();
 
+    public SpineWorldGauges? Gauges => _runner?.Gauges;
+
     /// <summary>
     /// The host's one world: compiles the engine plan and loads it. A compile error leaves no world and says why in
     /// <see cref="Problem"/>, so the app (and the shader IDE that fixes it) still starts.

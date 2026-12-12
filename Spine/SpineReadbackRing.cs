@@ -11,12 +11,13 @@ namespace Xanadu.Spine;
 /// 4-frame async GPU-&gt;CPU readback ring for Spine Outbox channels.
 /// Never stalls on the GPU: copies outboxes into slot <c>frame % 4</c> at frame end and drains the
 /// newest fence-completed slot into <see cref="IGpuBridgeBackend"/> at frame start. Every slot also carries the
-/// world's cap error words first (<see cref="SpineWorldCap"/>), so the runner can tell a full world.
+/// world meta's header first: the cap error words (<see cref="SpineWorldCap"/>), so the runner can tell a full world,
+/// then the counters the gauges read (<see cref="SpineWorldGauges"/>).
 /// </summary>
 internal sealed class SpineReadbackRing : IDisposable
 {
     public const int RingDepth = 4;
-    private const uint ErrorBytes = 4 * SpineWorldLayout.ErrorWords;
+    private const uint HeaderBytes = SpinePlan.MetaHeaderBytes;
 
     private readonly GraphicsDevice _device;
     private readonly IReadOnlyList<SpineOutboxSlot> _outboxes;
@@ -38,7 +39,7 @@ internal sealed class SpineReadbackRing : IDisposable
         }
     }
 
-    /// <summary>Publishes the newest completed slot's outboxes; returns that frame's cap error words, or null if none is new.</summary>
+    /// <summary>Publishes the newest completed slot's outboxes; returns that frame's meta header (the cap error words first), or null if none is new.</summary>
     public uint[]? DrainCompleted(long newestCompletedFrame, IGpuBridgeBackend bridge)
     {
         if (newestCompletedFrame <= _lastDrainedFrame)
@@ -59,10 +60,10 @@ internal sealed class SpineReadbackRing : IDisposable
 
         _lastDrainedFrame = _slotFrame[newest];
         ReadOnlySpan<byte> mapped = tb.Map<byte>(cycle: false);
-        uint[] errors = new uint[SpineWorldLayout.ErrorWords];
-        for (int w = 0; w < errors.Length; w++)
-            errors[w] = BitConverter.ToUInt32(mapped.Slice(4 * w, 4));
-        int offset = (int)ErrorBytes;
+        uint[] header = new uint[HeaderBytes / 4];
+        for (int w = 0; w < header.Length; w++)
+            header[w] = BitConverter.ToUInt32(mapped.Slice(4 * w, 4));
+        int offset = (int)HeaderBytes;
         for (int k = 0; k < _outboxes.Count; k++)
         {
             int len = (int)_slotBytes[newest][k];
@@ -72,13 +73,13 @@ internal sealed class SpineReadbackRing : IDisposable
         }
         tb.Unmap();
         bridge.PublishFrame(_lastDrainedFrame);
-        return errors;
+        return header;
     }
 
     public void CopyOutboxes(CommandBuffer cmd, Buffer worldMeta, IReadOnlyList<Buffer> outboxBuffers, long frameIndex)
     {
         int slot = (int)(frameIndex % RingDepth);
-        uint totalBytes = ErrorBytes;
+        uint totalBytes = HeaderBytes;
         for (int k = 0; k < _outboxes.Count && k < outboxBuffers.Count; k++)
         {
             uint sz = outboxBuffers[k].Size;
@@ -95,9 +96,9 @@ internal sealed class SpineReadbackRing : IDisposable
 
         CopyPass copy = cmd.BeginCopyPass();
         copy.DownloadFromBuffer(
-            new BufferRegion { Buffer = worldMeta.Handle, Offset = 0, Size = ErrorBytes },
+            new BufferRegion { Buffer = worldMeta.Handle, Offset = 0, Size = HeaderBytes },
             new TransferBufferLocation { TransferBuffer = _slots[slot]!.Handle, Offset = 0 });
-        uint dstOffset = ErrorBytes;
+        uint dstOffset = HeaderBytes;
         for (int k = 0; k < _outboxes.Count && k < outboxBuffers.Count; k++)
         {
             uint sz = _slotBytes[slot][k];

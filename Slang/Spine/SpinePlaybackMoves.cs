@@ -236,6 +236,7 @@ internal static class SpinePlaybackMoves
             void _spine_pb_end(uint3 _tid : SV_DispatchThreadID)
             {
                 SpineWorldMeta* w = _spineWorld();
+                w->cmdPeak = max(w->cmdPeak, w->cmdCount); w->valuePeak = max(w->valuePeak, w->valueCursor);
                 w->cmdCount = 0u; w->valueCursor = 0u; w->changeCount = 0u; w->missCount = 0u;
                 w->touchedTargets = 0u; w->holeTotal = 0u;
             }

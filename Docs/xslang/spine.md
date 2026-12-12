@@ -403,8 +403,9 @@ It stands on MoonWorks, Core, GpuBridge, Slang and XSlang only. XAN0503 stops it
 or a game project.
 
 **The one way in is `ISpineWorld`** (`Spine/ISpineWorld.cs`), made by `SpineWorlds.Create(device)`. Its members are
-`Bridge`, `Active`, `Problem`, `World`, `Font`, `Boot`, `Load`, `LoadSources` and `RunFrame`. These data types go with
-it: `SpineWorldView`, `SpineFontStrip` (with the font's bridge names), `DebugStepCut` and `SpineWorldFullException`.
+`Bridge`, `Active`, `Problem`, `World`, `Gauges`, `Font`, `Boot`, `Load`, `LoadSources` and `RunFrame`. These data types
+go with it: `SpineWorldView`, `SpineWorldGauges`, `SpineFontStrip` (with the font's bridge names), `DebugStepCut` and
+`SpineWorldFullException`.
 
 The runtime behind it is `internal`, with no `InternalsVisibleTo`: `SpineHost`, `SpineRunner`, pools, pipelines, draw
 prep, readback ring, uploads and surface graph. Its users today:
@@ -496,9 +497,10 @@ RESOURCES lists the plan's lists, values and images; a game's author thinks in e
       and an edit writes a component through the bridge by name (§8.6 stage 2's "the CPU writes components by name").
 - [ ] **The world browser.** F3's world viewer (`SpineWorldViewer`) as a dock: archetypes, counts, and the entities
       of one, filtered by tag. Once §10.7's entity tree is mirrored, a hierarchy.
-- [ ] **Pool and cap gauges.** Every pool and every cap (`idCap`, `archCap`, heap, command stream, `Draws`,
-      `Meshlets`…) shown as used / capacity, turning to the warning colour near full. §10.6 makes a full cap loud;
-      this shows it coming. A pool silently full is the classic bug of a GPU-driven game.
+- [x] **Cap gauges** (2026-12-12): `ISpineWorld.Gauges` (`SpineWorldGauges`, read back with the error words: the
+      world meta's header) and WORLD at the top of RESOURCES, a meter a cap: ids, archetypes, pool (high-water marks),
+      commands and values (the most one playback took). Left: `Draws` and `Meshlets` (their counts live in the draw
+      counts buffer, not the meta), and `pool Surface` claims.
 
 ### 12.5 The sandbox: user code must not take the tool down
 
