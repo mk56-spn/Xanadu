@@ -103,18 +103,21 @@ public static unsafe class DeviceLayer
     /// <summary>One compiled pipeline stage's driver statistics (registers, local/shared memory, binary size).</summary>
     public readonly record struct PipelineStageStat(string Pipeline, string Stage, (string Name, string Value)[] Metrics);
 
+    /// <summary>What <see cref="ReadStats"/> drains into: it is asked every frame, and mostly finds nothing.</summary>
+    private static readonly byte[] StatsBuffer = new byte[64 * 1024];
+
     /// <summary>Drains pipeline statistics captured since the last call (when <c>XANADU_GPU_STATS</c> is <c>1</c> or <c>ide</c>).</summary>
-    public static System.Collections.Generic.List<PipelineStageStat> ReadStats()
+    public static System.Collections.Generic.IReadOnlyList<PipelineStageStat> ReadStats()
     {
-        var result = new System.Collections.Generic.List<PipelineStageStat>();
         if (_readStats == null)
-            return result;
-        byte[] buf = new byte[64 * 1024];
+            return [];
+        byte[] buf = StatsBuffer;
         int n;
         fixed (byte* ptr = buf)
             n = _readStats(ptr, buf.Length);
         if (n <= 0)
-            return result;
+            return [];
+        var result = new System.Collections.Generic.List<PipelineStageStat>();
         string text = System.Text.Encoding.UTF8.GetString(buf, 0, n);
         foreach (string line in text.Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {

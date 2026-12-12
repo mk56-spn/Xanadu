@@ -105,7 +105,7 @@ internal sealed class PerfTracker : IDisposable
     /// <summary>Drains newly compiled pipeline statistics from <see cref="DeviceLayer"/>.</summary>
     public void PollStats()
     {
-        List<DeviceLayer.PipelineStageStat> fresh = DeviceLayer.ReadStats();
+        IReadOnlyList<DeviceLayer.PipelineStageStat> fresh = DeviceLayer.ReadStats();
         if (fresh.Count == 0)
             return;
         lock (_lock)

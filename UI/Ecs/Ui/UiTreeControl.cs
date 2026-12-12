@@ -17,6 +17,7 @@ public static class UiTreeControl
         selected.Clear();
         foreach (string id in ids)
             selected.Add(id);
+        tree.AddTag<UiTreeStale>();
     }
 
     public static bool IsExpanded(Entity tree, string id) => IsExpanded(FindNode(tree, id));
@@ -35,6 +36,7 @@ public static class UiTreeControl
             node.RemoveTag<UiTreeFolded>();
         else
             node.AddTag<UiTreeFolded>();
+        TreeOf(node).AddTag<UiTreeStale>();
         Entity arrow = Disclosure(node);
         if (arrow.HasComponent<Text>())
             UiText.Set(arrow, expanded ? "▾" : "▸");
@@ -156,6 +158,7 @@ public static class UiTreeControl
             return false;
 
         tree.GetComponent<UiTree>().Selected = id;
+        tree.AddTag<UiTreeStale>();
         if (raiseChanged)
             tree.EmitSignal(new TreeNodeSelected(id));
         return true;

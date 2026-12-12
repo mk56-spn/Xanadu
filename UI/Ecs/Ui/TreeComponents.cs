@@ -65,6 +65,9 @@ public struct UiTreeNode : IComponent
 /// <summary>A tree node whose children are hidden.</summary>
 public struct UiTreeFolded : ITag;
 
+/// <summary>On a tree whose selection, folds or rows changed: its arrows and highlights are set again (UiTreeSystem).</summary>
+public struct UiTreeStale : ITag;
+
 /// <summary>Marks the arrow button that expands or collapses a node.</summary>
 public struct UiTreeDisclosure : ITag;
 

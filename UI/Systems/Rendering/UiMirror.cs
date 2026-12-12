@@ -111,7 +111,7 @@ internal sealed class MirrorColumn<TMirror, TComponent, TValue>(EntityStore stor
     where TValue : unmanaged, IEquatable<TValue>
 {
     private readonly ArchetypeQuery<TComponent, VisualItem> _query =
-        store.Query<TComponent, VisualItem>().WithoutAnyComponents(TMirror.Without).WithDisabled();
+        store.Query<TComponent, VisualItem>().WithoutAnyComponents(TMirror.Without);
 
     private TValue[] _sent = [];
     private ResidentColumn<TValue>? _column;

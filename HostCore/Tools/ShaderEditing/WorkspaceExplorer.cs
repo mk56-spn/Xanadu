@@ -51,7 +51,11 @@ internal sealed class WorkspaceExplorer : IDisposable
     private readonly IDisposable _presses;
     private readonly HashSet<string> _known = new(StringComparer.Ordinal);
     private readonly HashSet<int> _menus = [];
-    private string _shown = "", _open = "", _selected = "";
+    private string _open = "", _selected = "";
+
+    /// <summary>What the tree was last built from: the places and files lists are replaced when they change, never edited.</summary>
+    private (object? Places, string Open, object? Files, string? OpenFile, string Filter, int Theme) _shown;
+    private readonly HashSet<string> _unsavedShown = new(StringComparer.Ordinal);
     private string? _renaming;
 
     /// <summary>Where the explorer's wishes are emitted.</summary>
@@ -132,14 +136,16 @@ internal sealed class WorkspaceExplorer : IDisposable
     /// what it shows changes. <paramref name="unsaved"/> holds the stacks with edits not yet saved, <paramref name="looks"/> the stacks' pictures by path.
     /// </summary>
     public void Show(IReadOnlyList<ShaderPlace> places, string open, IReadOnlyList<FileLook> files, string? openFile, IReadOnlySet<string> unsaved,
-        IReadOnlyDictionary<string, Entity> looks)
+        Func<IReadOnlyDictionary<string, Entity>> looks)
     {
         FollowRename();
         string filter = _filter.Entity.GetComponent<TextField>().Value.Trim();
-        string shown = $"{places.Count}|{string.Join(',', places.Select(place => place.Path))}|{open}|{openFile}|{string.Join(',', files)}|{string.Join(',', unsaved.Order())}|{filter}|{UiThemes.Version}";
-        if (shown == _shown)
+        (object?, string, object?, string?, string, int) shown = (places, open, files, openFile, filter, UiThemes.Version);
+        if (shown == _shown && _unsavedShown.SetEquals(unsaved))
             return;
         _shown = shown;
+        _unsavedShown.Clear();
+        _unsavedShown.UnionWith(unsaved);
         _places = places.ToDictionary(place => place.Path, place => place.Stack);
 
         var items = new List<UiTreeItem>();
@@ -160,7 +166,7 @@ internal sealed class WorkspaceExplorer : IDisposable
         _builder.SetTreeItems(_tree, items);
         Unfold(items, open, filter.Length > 0);
         GiveMenus();
-        GivePictures(looks);
+        GivePictures(looks());
         _tabs = [.. files.Select(file => file.Name)];
         _tabRoot = places.Any(place => place.Path == open && place.File) && files.FirstOrDefault(file =>
             open.EndsWith("/" + file.Name[..^XsStack.Extension.Length], StringComparison.Ordinal)) is { Name: { } entry }

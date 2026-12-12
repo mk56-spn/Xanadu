@@ -18,6 +18,7 @@ public sealed class UiTreeSystem : QuerySystem<UiTree>
     private readonly ButtonPress _presses = new();
     private ArchetypeQuery<Rectangle>? _disclosures;
     private ArchetypeQuery<Rectangle>? _labels;
+    private ArchetypeQuery<UiTree>? _stale;
     private readonly List<Entity> _clicked = [];
 
     protected override void OnUpdate()
@@ -54,15 +55,22 @@ public sealed class UiTreeSystem : QuerySystem<UiTree>
         }
     }
 
+    /// <summary>Only trees whose selection, folds or rows moved (<see cref="UiTreeStale"/>) are walked again.</summary>
     private void Present()
     {
+        _stale ??= Query.Store.Query<UiTree>().WithDisabled().AllTags(Tags.Get<UiTreeStale>());
+        if (_stale.Count == 0)
+            return;
         _clicked.Clear();
-        Query.EachEntity(new CollectTrees(Query.Store, _clicked));
+        _stale.EachEntity(new CollectTrees(Query.Store, _clicked));
         foreach (Entity tree in _clicked)
+        {
+            tree.RemoveTag<UiTreeStale>();
             Present(tree, tree.GetComponent<UiTree>());
+        }
     }
 
-    /// <summary>Walks the tree's rows directly: this runs every frame for every row.</summary>
+    /// <summary>Walks the tree's rows directly, setting each arrow and highlight.</summary>
     private static void Present(Entity tree, in UiTree state)
     {
         foreach (Entity node in tree.ChildEntities)

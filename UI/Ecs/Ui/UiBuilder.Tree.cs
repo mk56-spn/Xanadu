@@ -25,6 +25,7 @@ public sealed partial class UiBuilder
         Entity tree = TreeStack(width);
         tree.GetComponent<UiFlex>().Min = new Vector2(width, 0);
         tree.AddComponent(UiTree.Create(width, rowHeight, indent, cellWidths));
+        tree.AddTag<UiTreeStale>();
         return tree;
     }
 
@@ -72,6 +73,7 @@ public sealed partial class UiBuilder
 
         if (!kept.Contains(tree.GetComponent<UiTree>().Selected))
             tree.GetComponent<UiTree>().Selected = "";
+        tree.AddTag<UiTreeStale>();
     }
 
     private Entity TreeStack(float width)
