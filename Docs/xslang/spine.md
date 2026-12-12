@@ -468,10 +468,13 @@ the game renders at (Spine stacks). Left:
       `bindWorks`): `game/swarm/binds`, `misc/walk_binds`, `misc/ui_wall_binds`. Not checked by hand: a real pad.
 - [ ] **Rebinding in the game.** A binds file is written by DATA today (or by a script); a rebind screen that writes
       the pool and saves it is game content, but wants a "which key is down" read from `KeyBits`/`Gamepad`.
-- [ ] **Record and replay.** The CPU keeps what it already sends each frame (the `KeyBits`, the pointer and the
-      frame index) in a ring; a replay sends it back in order from RESET, with the clock stepped as recorded. Given the
-      same plan, data files and input, a GPU sim is deterministic up to float atomics' order, which the replay will
-      expose. A recording saved through Storage can be a fixture (`StackFixtures`), so a bug report is a file.
+- [x] **Record and replay** (2026-12-12): a frame's input is a value (`SpineInputFrame`: key bits, pointer, pads;
+      `SpineInput.Read` / `Send`). The IDE keeps every frame's input and clock since RESET (`InputTape`, half an hour
+      at 240 Hz); REPLAY starts the world again and runs it on the tape, then on live input. Recompiles keep the tape,
+      so a replay runs the same play against edited code; BACK starts the tape again. Checked: a held key replays
+      frame for frame in `misc/walk`; swarm diverges (its spawns ride on atomic order), as expected.
+- [ ] **A tape saved through Storage** as a fixture (`StackFixtures`), so a bug report is a file; the tape on the
+      game exe too (§12.8).
 
 ### 12.3 State across edits
 

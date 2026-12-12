@@ -5,7 +5,6 @@ using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using MoonWorks.Graphics;
-using Xanadu.Core.Storage;
 using Xanadu.GpuBridge;
 using Xanadu.Rendering;
 using Xanadu.Spine;
@@ -27,6 +26,10 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
     private static readonly OutboxId<uint> RangesOutbox = new(FrameRanges.List);
     private static readonly OutboxId<uint> LoopHitsOutbox = new(SpineLoopHits.Outbox);
     private readonly SpineInspection _inspection = new();
+    private SpineInputFrame _live = new(new uint[8], default, []);
+
+    /// <summary>The input of every frame since RESET (<see cref="InputTape"/>): REPLAY runs it again.</summary>
+    public InputTape Tape { get; } = new();
 
     private readonly CanvasRenderer _renderer = renderer;
     private readonly Handle _backdrop = backdrop;
@@ -65,76 +68,6 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
     public SpineWorldGauges? Gauges => _host?.Gauges;
 
     public int? StepCut { get => _stepCut; set => _stepCut = value; }
-
-    /// <summary>True when <paramref name="label"/> or <paramref name="source"/> is a 3-Doll Spine module.</summary>
-    public static bool IsSpine(string label, string source)
-    {
-        if (label.Contains("Spine/", StringComparison.OrdinalIgnoreCase)
-            || label.Contains("Spine\\", StringComparison.OrdinalIgnoreCase))
-            return true;
-
-        if (source.Contains("import xanadu;", StringComparison.Ordinal))
-            return false;
-
-        foreach (string line in source.Split('\n'))
-        {
-            string t = line.TrimStart();
-            if (t.StartsWith("component ", StringComparison.Ordinal)
-                || t.StartsWith("public component ", StringComparison.Ordinal)
-                || t.StartsWith("tag ", StringComparison.Ordinal)
-                || t.StartsWith("public tag ", StringComparison.Ordinal)
-                || t.StartsWith("pool ", StringComparison.Ordinal)
-                || t.StartsWith("module ", StringComparison.Ordinal)
-                || t.StartsWith("use ", StringComparison.Ordinal)
-                || t.Contains("each entity ", StringComparison.Ordinal)
-                || t.Contains("each corner ", StringComparison.Ordinal)
-                || (t.Contains("each fragment ", StringComparison.Ordinal) && t.Contains(" of entity ", StringComparison.Ordinal)))
-                return true;
-        }
-        return false;
-    }
-
-    public static PreviewBuild Compile(string label, string source, SpineInstrumentation? instrumentation = null)
-    {
-        SpineBackend.LibraryPath ??= GamePaths.Full("Assets/Shaders/Library");
-        string spineRoot = GamePaths.Full("Assets/Shaders/Spine");
-        // The IDE's builds guard their loops: one that never ends is a problem on its line, not a lost device.
-        SpinePlan plan = SpineModules.CompileWithImports(Files(label, source), [spineRoot], instrumentation, guardLoops: true);
-        ShaderParam[] parms =
-        [
-            .. plan.Scalars.Where(s => !SpinePick.Owns(s.Name)).Select(s => new ShaderParam(
-                s.Name, s.Offset, s.Size,
-                IsInt: s.Type.StartsWith("uint", StringComparison.Ordinal) || s.Type.StartsWith("int", StringComparison.Ordinal),
-                Default: s.Default,
-                IsUnsigned: s.Type.StartsWith("uint", StringComparison.Ordinal))
-            {
-                Options = s.Options,
-            })
-        ];
-        return new PreviewBuild(plan, parms);
-    }
-
-    /// <summary>
-    /// The stack's files as the joined source carries them (<see cref="ShaderStack.Join"/> marks each with
-    /// <c>#line 1 "label"</c>), its stand-in shade left out: each compiles as its own module, so an open file stands in
-    /// for the copy on disk that another one uses.
-    /// </summary>
-    private static List<(string Label, string Text)> Files(string label, string source)
-    {
-        List<(string Label, int Line)> marks = SlangShaders.LineMarks(source);
-        if (marks.Count == 0)
-            return [(label, source)];
-        string[] lines = source.ReplaceLineEndings("\n").Split('\n');
-        var files = new List<(string Label, string Text)>();
-        for (int m = 0; m < marks.Count; m++)
-        {
-            int from = marks[m].Line - 1, to = m + 1 < marks.Count ? marks[m + 1].Line - 2 : lines.Length;
-            if (!marks[m].Label.EndsWith("(no shade)", StringComparison.Ordinal))
-                files.Add((marks[m].Label, string.Join('\n', lines[from..to])));
-        }
-
-        return files;
-    }
 
     /// <summary>
     /// Runs <paramref name="plan"/>: a recompile of the stack already running keeps what it can of its world
@@ -187,10 +120,33 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
         return true;
     }
 
-    /// <summary>Puts the kept world back at the next frame; not into a world stopped full (RESET that first).</summary>
-    public bool RestoreState() => _host is { Active: true } && Fault is null && _host.Restore(0);
+    /// <summary>
+    /// Puts the kept world back at the next frame; not into a world stopped full (RESET that first). The tape no longer
+    /// leads from RESET to where the world is, so it starts again.
+    /// </summary>
+    public bool RestoreState()
+    {
+        bool back = _host is { Active: true } && Fault is null && _host.Restore(0);
+        if (back)
+            Tape.Clear();
+        return back;
+    }
 
+    /// <summary>Starts the world again and forgets the tape: a new run.</summary>
     public void Reset()
+    {
+        Tape.Clear();
+        Restart();
+    }
+
+    /// <summary>Starts the world again and runs it on the tape (<see cref="InputTape"/>), then on live input.</summary>
+    public void Replay()
+    {
+        Tape.Replay();
+        Restart();
+    }
+
+    private void Restart()
     {
         if (_plan is { } plan && _host is not null)
         {
@@ -290,7 +246,7 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
         if (_plan is null || _host is null || _area.Size.X <= 0f || _area.Size.Y <= 0f)
             return;
         Vector2 onTarget = (_pointer - _area.Position) / _area.Size * new Vector2(_width, _height);
-        SpineInput.Send(_host.Bridge, inputs, onTarget, keys, buttons);
+        _live = SpineInput.Read(inputs, onTarget, keys, buttons);
     }
 
     /// <summary>Saves the world's file-backed <c>pool Buffer</c>s (<see cref="ISpineWorld.SaveBuffers"/>): how many will be.</summary>
@@ -306,9 +262,11 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
         DebugStepCut? cut = _stepCut is { } s ? new DebugStepCut(s) : null;
         _sounds.Recording(_frameIndex);
         _inspection.Run(_host.Bridge, _plan);
+        (SpineInputFrame input, float time, float dt) = Tape.Next(_live, _time, _dt);
+        SpineInput.Send(_host.Bridge, input);
         try
         {
-            _host.RunFrame(commands, _target, _frameIndex, Math.Max(0, _frameIndex - 1), _time, _dt, Xanadu.Core.Rendering.ShaderClock.Beat, cut);
+            _host.RunFrame(commands, _target, _frameIndex, Math.Max(0, _frameIndex - 1), time, dt, Xanadu.Core.Rendering.ShaderClock.Beat, cut);
         }
         catch (SpineWorldFullException full)
         {

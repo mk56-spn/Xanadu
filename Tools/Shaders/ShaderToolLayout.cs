@@ -78,6 +78,8 @@ internal sealed class ShaderToolLayout
                     "Run the stack 2400 frames (10 s of its clock) as fast as the GPU goes, then hold: what its lists look like after a while")),
                 new Custom(p => Tool(p, "RESET", ToolCommand.Reset,
                     "Start the stack again: its kept lists, histories and caches dropped and its clock at 0, as a new compile does, without compiling")),
+                new Custom(p => Tool(p, "REPLAY", ToolCommand.Replay,
+                    "Run a Spine world again from RESET on the input it had, frame for frame, then on yours: the same play against the code as it is now")),
                 new Custom(p => Tool(p, "SNAP", ToolCommand.Snap,
                     "Keep a Spine world as it stands: every entity, list and buffer, in GPU memory until the next SNAP")),
                 new Custom(p => Tool(p, "BACK", ToolCommand.Restore,

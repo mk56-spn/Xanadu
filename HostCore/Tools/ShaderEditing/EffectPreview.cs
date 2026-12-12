@@ -116,8 +116,8 @@ internal sealed class EffectPreview : IEditorPreview
 
     public PreviewBuild Compile(string source)
     {
-        if (SpinePreview.IsSpine(Label, source))
-            return SpinePreview.Compile(Label, source, SpineInstrumentation);
+        if (SpineBuild.IsSpine(Label, source))
+            return SpineBuild.Compile(Label, source, SpineInstrumentation);
         // Probed: its clips report themselves and its draws' motion is measured for the timeline (ProbeNodes), the
         // window set each frame. Watched resources get copy passes (WatchNodes). Code the probe can't run (a [Grid]
         // stack can't have a graph) shows unprobed.

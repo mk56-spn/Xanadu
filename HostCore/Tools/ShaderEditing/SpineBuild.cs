@@ -1,0 +1,85 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Xanadu.Core.Storage;
+using Xanadu.Slang;
+using Xanadu.Slang.Spine;
+
+namespace Xanadu.Host.Tools.ShaderEditing;
+
+/// <summary>
+/// The IDE's Spine builds: which code is a Spine module, and compiling a stack's files into a plan with its loops
+/// guarded and the pick in (<see cref="SpinePick"/>), its scalars as the VALUES panel's sliders.
+/// </summary>
+internal static class SpineBuild
+{
+    /// <summary>True when <paramref name="label"/> or <paramref name="source"/> is a 3-Doll Spine module.</summary>
+    public static bool IsSpine(string label, string source)
+    {
+        if (label.Contains("Spine/", StringComparison.OrdinalIgnoreCase)
+            || label.Contains("Spine\\", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        if (source.Contains("import xanadu;", StringComparison.Ordinal))
+            return false;
+
+        foreach (string line in source.Split('\n'))
+        {
+            string t = line.TrimStart();
+            if (t.StartsWith("component ", StringComparison.Ordinal)
+                || t.StartsWith("public component ", StringComparison.Ordinal)
+                || t.StartsWith("tag ", StringComparison.Ordinal)
+                || t.StartsWith("public tag ", StringComparison.Ordinal)
+                || t.StartsWith("pool ", StringComparison.Ordinal)
+                || t.StartsWith("module ", StringComparison.Ordinal)
+                || t.StartsWith("use ", StringComparison.Ordinal)
+                || t.Contains("each entity ", StringComparison.Ordinal)
+                || t.Contains("each corner ", StringComparison.Ordinal)
+                || (t.Contains("each fragment ", StringComparison.Ordinal) && t.Contains(" of entity ", StringComparison.Ordinal)))
+                return true;
+        }
+        return false;
+    }
+
+    public static PreviewBuild Compile(string label, string source, SpineInstrumentation? instrumentation = null)
+    {
+        SpineBackend.LibraryPath ??= GamePaths.Full("Assets/Shaders/Library");
+        string spineRoot = GamePaths.Full("Assets/Shaders/Spine");
+        // The IDE's builds guard their loops: one that never ends is a problem on its line, not a lost device.
+        SpinePlan plan = SpineModules.CompileWithImports(Files(label, source), [spineRoot], instrumentation, guardLoops: true);
+        ShaderParam[] parms =
+        [
+            .. plan.Scalars.Where(s => !SpinePick.Owns(s.Name)).Select(s => new ShaderParam(
+                s.Name, s.Offset, s.Size,
+                IsInt: s.Type.StartsWith("uint", StringComparison.Ordinal) || s.Type.StartsWith("int", StringComparison.Ordinal),
+                Default: s.Default,
+                IsUnsigned: s.Type.StartsWith("uint", StringComparison.Ordinal))
+            {
+                Options = s.Options,
+            })
+        ];
+        return new PreviewBuild(plan, parms);
+    }
+
+    /// <summary>
+    /// The stack's files as the joined source carries them (<see cref="ShaderStack.Join"/> marks each with
+    /// <c>#line 1 "label"</c>), its stand-in shade left out: each compiles as its own module, so an open file stands in
+    /// for the copy on disk that another one uses.
+    /// </summary>
+    private static List<(string Label, string Text)> Files(string label, string source)
+    {
+        List<(string Label, int Line)> marks = SlangShaders.LineMarks(source);
+        if (marks.Count == 0)
+            return [(label, source)];
+        string[] lines = source.ReplaceLineEndings("\n").Split('\n');
+        var files = new List<(string Label, string Text)>();
+        for (int m = 0; m < marks.Count; m++)
+        {
+            int from = marks[m].Line - 1, to = m + 1 < marks.Count ? marks[m + 1].Line - 2 : lines.Length;
+            if (!marks[m].Label.EndsWith("(no shade)", StringComparison.Ordinal))
+                files.Add((marks[m].Label, string.Join('\n', lines[from..to])));
+        }
+
+        return files;
+    }
+}

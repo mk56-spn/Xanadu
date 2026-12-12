@@ -57,6 +57,10 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
                 view.Reset();
                 break;
             // A Spine world's state (Docs/xslang/spine.md §12.3): kept in one slot, put back by name.
+            case ToolCommand.Replay when view is EffectPreview { Spine.Active: true } fx:
+                run.Restart();
+                fx.Spine.Replay();
+                break;
             case ToolCommand.Snap when view is EffectPreview { Spine.Active: true } fx:
                 fx.Spine.KeepState();
                 break;

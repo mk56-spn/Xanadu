@@ -218,7 +218,7 @@ internal sealed partial class ShaderCodeEditor : IDisposable
 
     private string Checked(string text, string label)
     {
-        if (_view is EffectPreview fx && SpinePreview.IsSpine(label, text))
+        if (_view is EffectPreview fx && SpineBuild.IsSpine(label, text))
         {
             fx.SpineInstrumentation = Maps.ForSpine(_session, text, Texts.Buffer(Main).Line);
             return text;
