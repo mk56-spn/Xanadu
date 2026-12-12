@@ -8,51 +8,60 @@ using Shader = MoonWorks.Graphics.Shader;
 namespace Xanadu.Spine;
 
 /// <summary>
-/// The draws a surface pass runs, kept for each kind of pass (its colour format, samples and depth): the pipeline to
-/// bind first and the device layer's generated-draw command for the quad and corner pairs and for the mesh pairs, each
-/// one stream of its opaque draws, then its ordered ones. Making them a pass, a frame, looked up every pipeline and built arrays and strings each
-/// time. The commands carry draw prep's buffer addresses, which SDL changes when it defragments memory, so a kind's
-/// commands are made again whenever one has moved (<see cref="Where"/>).
+/// The draws a surface pass runs, kept for each kind of pass (its colour format, samples and depth). The quad and corner
+/// pairs are one stream of their opaque draws, then their ordered ones, drawn by one device-layer generated draw: the
+/// pipeline to bind first and its command. That command carries draw prep's buffer addresses, which SDL changes when it
+/// defragments memory, so a kind's is made again whenever one has moved (<see cref="Where"/>). The mesh pairs' commands
+/// are one a pair in a fixed order, so each is an indirect draw of its own pipeline (<see cref="DrawMeshes"/>): a
+/// generated draw's fixed cost, on the CPU and the GPU, buys them nothing.
 /// </summary>
 internal sealed class SpineDrawSets(SpinePlan plan, SpinePipelines pipelines, SpineDrawPrep prep)
 {
     /// <summary>One stream's draws: the pipeline bound before them, and the command that draws them.</summary>
     public sealed record Set(GraphicsPipeline First, string Draws);
 
-    /// <summary>A kind of pass's pipelines (as their device layer handles) and the commands last made from them.</summary>
-    private sealed class Kind(GraphicsPipeline? quads, ulong[] quadHandles, GraphicsPipeline? meshes, ulong[] meshHandles)
+    /// <summary>A kind of pass's quad pipelines (as their device layer handles), the command last made from them, its mesh pipelines.</summary>
+    private sealed class Kind(GraphicsPipeline? quads, ulong[] quadHandles, GraphicsPipeline[] meshes)
     {
-        public readonly GraphicsPipeline? QuadsFirst = quads, MeshesFirst = meshes;
-        public readonly ulong[] QuadHandles = quadHandles, MeshHandles = meshHandles;
-        public (ulong, ulong, ulong) MadeAt;
-        public Set? Quads, Meshes;
+        public readonly GraphicsPipeline? QuadsFirst = quads;
+        public readonly ulong[] QuadHandles = quadHandles;
+        public readonly GraphicsPipeline[] Meshes = meshes;
+        public (ulong, ulong) MadeAt;
+        public Set? Quads;
     }
 
     private readonly Dictionary<(TextureFormat, SampleCount, TextureFormat?), Kind> _kinds = [];
 
-    /// <summary>The quad and corner pairs' draws (null with no pairs) and the mesh pairs' (null with no meshes).</summary>
-    public (Set? Quads, Set? Meshes) For(TextureFormat colour, SampleCount samples, TextureFormat? depth)
+    /// <summary>The quad and corner pairs' draws (null with no pairs) and the mesh pairs' pipelines (empty with no meshes).</summary>
+    public (Set? Quads, GraphicsPipeline[] Meshes) For(TextureFormat colour, SampleCount samples, TextureFormat? depth)
     {
         if (!_kinds.TryGetValue((colour, samples, depth), out Kind? kind))
             _kinds[(colour, samples, depth)] = kind = Make(colour, samples, depth);
-        (ulong, ulong, ulong) at = Where();
+        (ulong, ulong) at = Where();
         if (kind.MadeAt != at)
         {
             kind.MadeAt = at;
-            ulong counts = at.Item3;
             kind.Quads = kind.QuadsFirst is { } q
-                ? new Set(q, DeviceLayer.DrawCommand(kind.QuadHandles, at.Item1 + SpineDrawPrep.DrawnQuadsOffset, counts + 12UL, 2 * SpinePlan.MaxDraws, mesh: false))
-                : null;
-            kind.Meshes = kind.MeshesFirst is { } m
-                ? new Set(m, DeviceLayer.DrawCommand(kind.MeshHandles, at.Item2, counts + 8UL, 2 * (uint)kind.MeshHandles.Length, mesh: true))
+                ? new Set(q, DeviceLayer.DrawCommand(kind.QuadHandles, at.Item1 + SpineDrawPrep.DrawnQuadsOffset, at.Item2 + 12UL, 2 * SpinePlan.MaxDraws, mesh: false))
                 : null;
         }
 
         return (kind.Quads, kind.Meshes);
     }
 
-    /// <summary>Where draw prep's command lists and their counts are now.</summary>
-    private (ulong, ulong, ulong) Where() => (DeviceLayer.Address(prep.QuadCommands), DeviceLayer.Address(prep.MeshCommands), DeviceLayer.Address(prep.Counts));
+    /// <summary>Each mesh pair's opaque command, then each one's ordered command, by its own pipeline (<see cref="For"/>).</summary>
+    public void DrawMeshes(RenderPass pass, GraphicsPipeline[] meshes)
+    {
+        // A command is { pipeline, x, y, z, … }: the mesh tasks' groups sit a word in.
+        for (int k = 0; k < 2 * meshes.Length; k++)
+        {
+            pass.BindGraphicsPipeline(meshes[k % meshes.Length]);
+            pass.DrawPrimitivesIndirect(prep.MeshCommands, (uint)(k * SpineDrawPrep.DrawCommandBytes + sizeof(uint)), 1);
+        }
+    }
+
+    /// <summary>Where draw prep's quad commands and their counts are now.</summary>
+    private (ulong, ulong) Where() => (DeviceLayer.Address(prep.QuadCommands), DeviceLayer.Address(prep.Counts));
 
     private Kind Make(TextureFormat colour, SampleCount samples, TextureFormat? depth)
     {
@@ -69,17 +78,14 @@ internal sealed class SpineDrawSets(SpinePlan plan, SpinePipelines pipelines, Sp
             quadHandles[i] = DeviceLayer.Pipeline(made);
         }
 
-        var meshHandles = new ulong[plan.Shaders.Geometry.Count];
-        GraphicsPipeline? meshes = null;
-        for (int g = 0; g < meshHandles.Length; g++)
+        var meshes = new GraphicsPipeline[plan.Shaders.Geometry.Count];
+        for (int g = 0; g < meshes.Length; g++)
         {
             GeometryShaderEntry geom = plan.Shaders.Geometry[g];
-            GraphicsPipeline made = pipelines.GetOrCreateGraphics(pipelines.GetGeometryShader(geom.Id), geometryId: geom.Id + 1,
+            meshes[g] = pipelines.GetOrCreateGraphics(pipelines.GetGeometryShader(geom.Id), geometryId: geom.Id + 1,
                 plan.Shaders.Fragments[geom.Fragment], colour, samples, depth);
-            meshes ??= made;
-            meshHandles[g] = DeviceLayer.Pipeline(made);
         }
 
-        return new Kind(quads, quadHandles, meshes, meshHandles);
+        return new Kind(quads, quadHandles, meshes);
     }
 }

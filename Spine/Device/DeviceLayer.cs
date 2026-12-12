@@ -27,6 +27,7 @@ public static unsafe class DeviceLayer
     private static delegate* unmanaged<nint, ulong> _pipeline;
     private static delegate* unmanaged<int> _generated;
     private static delegate* unmanaged<nint, ulong> _graphicsPipeline;
+    private static delegate* unmanaged<byte*, int> _drawMake;
     private static delegate* unmanaged<int> _generatedGraphics;
     private static delegate* unmanaged<int> _bindless;
     private static delegate* unmanaged<nint, uint> _bindlessSampled;
@@ -37,8 +38,10 @@ public static unsafe class DeviceLayer
     private static delegate* unmanaged<byte*, int, int> _readStats;
     private static bool _print;
 
-    /// <summary>True once the layer is in the chain and saw the device made.</summary>
-    public static bool Active => _active != null && _active() != 0;
+    private static bool _seen;
+
+    /// <summary>True once the layer is in the chain and saw the device made (asked of it until then; it stays so).</summary>
+    public static bool Active => _seen || (_seen = _active != null && _active() != 0);
 
     /// <summary>What the device was made with, one line each ("" without the layer).</summary>
     public static string Report => _report == null ? "" : Marshal.PtrToStringUTF8((nint)_report()) ?? "";
@@ -70,6 +73,7 @@ public static unsafe class DeviceLayer
         _pipeline = (delegate* unmanaged<nint, ulong>)NativeLibrary.GetExport(handle, "xdv_pipeline");
         _generated = (delegate* unmanaged<int>)NativeLibrary.GetExport(handle, "xdv_generated");
         _graphicsPipeline = (delegate* unmanaged<nint, ulong>)NativeLibrary.GetExport(handle, "xdv_graphics_pipeline");
+        _drawMake = (delegate* unmanaged<byte*, int>)NativeLibrary.GetExport(handle, "xdv_draw_make");
         _generatedGraphics = (delegate* unmanaged<int>)NativeLibrary.GetExport(handle, "xdv_generated_graphics");
         _bindless = (delegate* unmanaged<int>)NativeLibrary.GetExport(handle, "xdv_bindless");
         _bindlessSampled = (delegate* unmanaged<nint, uint>)NativeLibrary.GetExport(handle, "xdv_bindless_sampled");
@@ -256,10 +260,14 @@ public static unsafe class DeviceLayer
             throw new InvalidOperationException("Generated graphics commands need the device layer with VK_EXT_device_generated_commands.");
         if (pipelines.Length > MostPipelines)
             throw new InvalidOperationException($"{pipelines.Length} pipelines in one generated draw; an execution set holds {MostPipelines}");
-        var label = new System.Text.StringBuilder($"{Command}generate_draw {(mesh ? 1 : 0)} {most} 0x{sequences:x} 0x{count:x}");
+        var words = new System.Text.StringBuilder($"{(mesh ? 1 : 0)} {most} 0x{sequences:x} 0x{count:x}");
         foreach (ulong pipeline in pipelines)
-            label.Append($" 0x{pipeline:x}");
-        return label.ToString();
+            words.Append($" 0x{pipeline:x}");
+        int id;
+        fixed (byte* bytes = System.Text.Encoding.UTF8.GetBytes(words + "\0"))
+            id = _drawMake(bytes);
+        return id >= 0 ? $"{Command}draw {id}"
+            : throw new InvalidOperationException($"The device layer refused the generated draw {words}");
     }
 
     /// <summary>Runs a <see cref="DrawCommand"/> inside an active <paramref name="pass"/>.</summary>

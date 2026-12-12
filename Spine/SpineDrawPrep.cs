@@ -17,7 +17,7 @@ namespace Xanadu.Spine;
 internal sealed class SpineDrawPrep : IDisposable
 {
     // Matches DeviceLayer's DGC STRIDE = 32 bytes (SpineDrawCmd).
-    private const uint DrawCommandBytes = 32;
+    internal const uint DrawCommandBytes = 32;
 
     private readonly ComputePipeline _prepArgsPipeline;
     private readonly ComputePipeline _prepPipeline;

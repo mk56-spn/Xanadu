@@ -271,15 +271,15 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
     {
         if (!DeviceLayer.GeneratedGraphics)
             return;
-        (SpineDrawSets.Set? quads, SpineDrawSets.Set? meshes) = (_drawSets ??= new SpineDrawSets(_plan, _pipelines, _drawPrep)).For(pass.ColorTarget.Format, samples, pass.DepthTarget?.Format);
-        foreach (SpineDrawSets.Set? set in (ReadOnlySpan<SpineDrawSets.Set?>)[quads, meshes])
+        SpineDrawSets sets = _drawSets ??= new SpineDrawSets(_plan, _pipelines, _drawPrep);
+        (SpineDrawSets.Set? quads, GraphicsPipeline[] meshes) = sets.For(pass.ColorTarget.Format, samples, pass.DepthTarget?.Format);
+        PushGraphicsUniforms(cmd, in frameUniform);
+        if (quads is not null)
         {
-            if (set is null)
-                continue;
-            rp.BindGraphicsPipeline(set.First);
-            PushGraphicsUniforms(cmd, in frameUniform);
-            DeviceLayer.GenerateDraw(cmd, rp, set.Draws);
+            rp.BindGraphicsPipeline(quads.First);
+            DeviceLayer.GenerateDraw(cmd, rp, quads.Draws);
         }
+        sets.DrawMeshes(rp, meshes);
     }
 
     private unsafe void PushGraphicsUniforms(CommandBuffer cmd, in SpineFrameUniform frameUniform)

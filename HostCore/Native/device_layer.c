@@ -28,7 +28,9 @@
 //                      address `commands`, each { uint pipeline; uint x, y, z } picking one of
 //                      p0… and its workgroups; `count` is the address of how many (0: `most`).
 //                      Its execution set, commands layout and preprocess buffer are made on
-//                      first use and kept for that list of pipelines.
+//                      first use and kept for that list of pipelines. A graphics/mesh draw is
+//                      made once (xdv_draw_make: the same words, parsed and checked then) and
+//                      each frame runs it by its id, "xdv:draw <id>", in a render pass.
 //
 // The app reaches it through the same .so (Spine/Device/DeviceLayer.cs): xdv_address turns
 // an SDL_GPUBuffer into its GPU address, xdv_pipeline an SDL_GPUComputePipeline into its
@@ -634,7 +636,7 @@ static VKAPI_ATTR void VKAPI_CALL CmdCopyBufferToImage(VkCommandBuffer b, VkBuff
 }
 
 static void generate(VkCommandBuffer b, const char *args);
-static void generate_draw(VkCommandBuffer b, const char *args);
+static void draw_made(VkCommandBuffer b, const char *args);
 static void bindless_ready(VkCommandBuffer b, const char *args);
 
 static VKAPI_ATTR void VKAPI_CALL CmdInsertDebugUtilsLabel(VkCommandBuffer b, const VkDebugUtilsLabelEXT *label)
@@ -657,8 +659,8 @@ static VKAPI_ATTR void VKAPI_CALL CmdInsertDebugUtilsLabel(VkCommandBuffer b, co
         device.sync = 0;
     else if (!strncmp(name, "generate ", 9))
         generate(b, name + 9);
-    else if (!strncmp(name, "generate_draw ", 14))
-        generate_draw(b, name + 14);
+    else if (!strncmp(name, "draw ", 5))
+        draw_made(b, name + 5);
     else if (!strncmp(name, "bindless_ready ", 15))
         bindless_ready(b, name + 15);
 }
@@ -1297,58 +1299,93 @@ static void generate(VkCommandBuffer b, const char *args)
         device.cmd_bind_pipeline(b, VK_PIPELINE_BIND_POINT_COMPUTE, (VkPipeline)was);
 }
 
-/// "mesh most commands count p0 p1 …": runs GPU-generated graphics/mesh draws inside an active render pass.
-static void generate_draw(VkCommandBuffer b, const char *args)
+/// A generated graphics/mesh draw, parsed and checked once (xdv_draw_make) and run by its id ("xdv:draw <id>") inside an
+/// active render pass: a frame names it, not its pipelines.
+typedef struct
+{
+    int mesh;
+    uint32_t most, n;
+    uint64_t commands, count;
+    VkPipelineLayout layout;
+    uint64_t pipelines[SET_MOST];
+} Draw;
+
+#define DRAWS 256 // draws made and kept; the same one made again gets its id back
+static Draw draws[DRAWS];
+static uint32_t draws_made;
+
+/// "mesh most commands count p0 p1 …" into `d`, every pipeline checked: 0 (and why, once) when it can't run.
+static int parse_draw(Draw *d, const char *args)
 {
     char *end;
-    int mesh = (int)strtol(args, &end, 0);
-    uint32_t most = (uint32_t)strtoul(end, &end, 0);
-    uint64_t commands = strtoull(end, &end, 0);
-    uint64_t count = strtoull(end, &end, 0);
-    uint64_t pipelines[SET_MOST];
-    uint32_t n = 0;
-    int over = 0;
+    memset(d, 0, sizeof(*d));
+    d->mesh = (int)strtol(args, &end, 0);
+    d->most = (uint32_t)strtoul(end, &end, 0);
+    d->commands = strtoull(end, &end, 0);
+    d->count = strtoull(end, &end, 0);
     for (const char *at = end;; at = end)
     {
         uint64_t pipeline = strtoull(at, &end, 0);
         if (end == at)
             break;
-        if (n == SET_MOST)
-        {
-            over = 1;
-            break;
-        }
-        pipelines[n++] = pipeline;
+        if (d->n == SET_MOST)
+            return refuse("more pipelines than an execution set holds (SET_MOST)", args), 0;
+        d->pipelines[d->n++] = pipeline;
     }
-    if (over)
-        return refuse("more pipelines than an execution set holds (SET_MOST)", args);
     if (!device.generated_graphics)
-        return refuse("generated graphics commands are off", args);
-    if (n == 0 || most == 0 || commands == 0)
-        return refuse("needs a sequence count, a commands address and a pipeline", args);
-    VkPipelineLayout layout = (VkPipelineLayout)value_of(graphics_pipelines, pipelines[0]);
-    for (uint32_t k = 0; k < n; k++)
-        if (!has(graphics_pipelines, pipelines[k]) || value_of(graphics_pipelines, pipelines[k]) != (uint64_t)layout)
-            return refuse("every pipeline must be a graphics pipeline on the same layout as the first", args);
+        return refuse("generated graphics commands are off", args), 0;
+    if (d->n == 0 || d->most == 0 || d->commands == 0)
+        return refuse("needs a sequence count, a commands address and a pipeline", args), 0;
+    d->layout = (VkPipelineLayout)value_of(graphics_pipelines, d->pipelines[0]);
+    for (uint32_t k = 0; k < d->n; k++)
+        if (!has(graphics_pipelines, d->pipelines[k]) || value_of(graphics_pipelines, d->pipelines[k]) != (uint64_t)d->layout)
+            return refuse("every pipeline must be a graphics pipeline on the same layout as the first", args), 0;
+    return 1;
+}
 
-    int kind = mesh ? 2 : 1;
-    VkShaderStageFlags stages = mesh ? (VK_SHADER_STAGE_MESH_BIT_EXT | VK_SHADER_STAGE_FRAGMENT_BIT)
-        : (VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
+/// The draw's id for the app to name in "xdv:draw <id>", or -1 when it can't run.
+EXPORT int xdv_draw_make(const char *args)
+{
+    Draw d;
+    if (!parse_draw(&d, args))
+        return -1;
     pthread_mutex_lock(&lock);
-    Generated *g = set_for(pipelines, n, most, layout, kind);
+    int id = -1;
+    for (uint32_t i = 0; i < DRAWS && i < draws_made && id < 0; i++)
+        if (!memcmp(&draws[i], &d, sizeof(d)))
+            id = (int)i;
+    if (id < 0)
+    {
+        id = (int)(draws_made++ % DRAWS);
+        draws[id] = d;
+    }
+    pthread_mutex_unlock(&lock);
+    return id;
+}
+
+/// "<id>": runs the draw made under it over the GPU's sequences, then binds again what SDL bound last.
+static void draw_made(VkCommandBuffer b, const char *args)
+{
+    long id = strtol(args, NULL, 10);
+    if (id < 0 || id >= DRAWS)
+        return refuse("names no draw made", args);
+    pthread_mutex_lock(&lock);
+    const Draw *d = &draws[id];
+    Generated *g = d->n ? set_for(d->pipelines, d->n, d->most, d->layout, d->mesh ? 2 : 1) : NULL;
     VkGeneratedCommandsInfoEXT info = {0};
     if (g)
         info = (VkGeneratedCommandsInfoEXT){
             .sType = VK_STRUCTURE_TYPE_GENERATED_COMMANDS_INFO_EXT,
-            .shaderStages = stages,
+            .shaderStages = d->mesh ? (VK_SHADER_STAGE_MESH_BIT_EXT | VK_SHADER_STAGE_FRAGMENT_BIT)
+                                    : (VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT),
             .indirectExecutionSet = g->set,
             .indirectCommandsLayout = g->layout,
-            .indirectAddress = commands,
-            .indirectAddressSize = (VkDeviceSize)most * STRIDE,
+            .indirectAddress = d->commands,
+            .indirectAddressSize = (VkDeviceSize)d->most * STRIDE,
             .preprocessAddress = g->address,
             .preprocessSize = g->size,
-            .maxSequenceCount = most,
-            .sequenceCountAddress = count,
+            .maxSequenceCount = d->most,
+            .sequenceCountAddress = d->count,
         };
     pthread_mutex_unlock(&lock);
     if (!g)
@@ -1969,7 +2006,7 @@ EXPORT uint64_t xdv_pipeline(void *sdl)
 /// Whether generated compute commands are on ("xdv:generate").
 EXPORT int xdv_generated(void) { return device.generated; }
 
-/// Whether generated graphics commands are on ("xdv:generate_draw").
+/// Whether generated graphics commands are on (xdv_draw_make, "xdv:draw").
 EXPORT int xdv_generated_graphics(void) { return device.generated_graphics; }
 
 /// The VkPipeline inside an SDL_GPUGraphicsPipeline, or 0.
