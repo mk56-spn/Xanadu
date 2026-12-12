@@ -1,6 +1,6 @@
 namespace XSlang;
 
-/// <summary>Top-level XSlang declarations and uniforms: lists, images, resources, blocks, components, tags, queries, inboxes, outboxes, textures, uniforms.</summary>
+/// <summary>Top-level XSlang declarations and uniforms: lists, images, resources, blocks, components, tags, sounds, strings, queries, inboxes, outboxes, textures, uniforms.</summary>
 internal static class DeclarationParser
 {
     /// <summary>The keyword of a declaration or system starting here, after any attributes in brackets and optional <c>public</c>; null when none does.</summary>
@@ -22,6 +22,8 @@ internal static class DeclarationParser
         string word = cursor.Tokens[k].Text;
         if (word == "use")
             return k + 2 < cursor.Tokens.Count && (cursor.Tokens[k + 2].Is(";") || cursor.Tokens[k + 2].Is(".")) ? "use" : null;
+        if (word == "string") // only `string Name =`: a Slang function or field typed string stays Slang
+            return k + 2 < cursor.Tokens.Count && cursor.Tokens[k + 2].Is("=") ? "string" : null;
         return Array.IndexOf(Parser.Keywords, word) >= 0 ? word : null;
     }
 
@@ -52,6 +54,7 @@ internal static class DeclarationParser
             "component" => Component(cursor, first, isPublic),
             "tag" => Tag(cursor, first, isPublic),
             "sound" => Sound(cursor, first),
+            "string" => Text(cursor, first),
             "query" => Query(cursor, first),
             "inbox" => Inbox(cursor, first),
             "outbox" => Outbox(cursor, first, said),
@@ -279,6 +282,26 @@ internal static class DeclarationParser
         if (file.Length < 2 || file[0] != '"' || file[^1] != '"')
             throw cursor.Error($"sound {name} names its file in quotes: sound {name} = \"Assets/Audio/….flac\";");
         return new SoundItem(Through(cursor, first), first.Line, name, file[1..^1]);
+    }
+
+    /// <summary><c>string Name = "a" "b";</c>: one or more adjacent double-quoted literals, joined, as UTF-8 bytes.</summary>
+    private static StringItem Text(Cursor cursor, Token first)
+    {
+        string name = cursor.Name();
+        cursor.Expect("=");
+        List<byte> bytes = [];
+        do
+        {
+            Token literal = cursor.Peek();
+            if (cursor.Done || literal.Kind != TokenKind.String || literal.Text[0] != '"')
+                throw cursor.Error($"string {name} is one or more double-quoted literals: string {name} = \"…\" \"…\";");
+            if (StringLiterals.Decode(literal.Text, bytes) is { } problem)
+                throw cursor.Error(literal, $"string {name}: {problem}");
+            cursor.Take();
+        }
+        while (!cursor.Peek().Is(";"));
+        cursor.Expect(";");
+        return new StringItem(Through(cursor, first), first.Line, name, [.. bytes]);
     }
 
     private static QueryItem Query(Cursor cursor, Token first)

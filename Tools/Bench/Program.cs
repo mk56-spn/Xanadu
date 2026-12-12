@@ -26,5 +26,7 @@ folder = System.IO.Path.GetFullPath(folder);
 System.IO.Directory.CreateDirectory(folder);
 // Before anything compiles: every entry of every stack is timed from here on.
 AutoLaps.On = true;
+// The game's files hooked in, as every app does: a plan's buffer pools load their data files (fonts) through them.
+Xanadu.Storage.GameFiles.Install();
 new BenchApp(spec, folder).Run();
 return Environment.ExitCode;

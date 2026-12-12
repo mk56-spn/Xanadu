@@ -20,6 +20,12 @@ public interface IShaderDataStore
 
     /// <summary>Saves <paramref name="rows"/> under <paramref name="name"/>; null, or why the disk refused.</summary>
     string? Write(string name, ShaderDataRows rows);
+
+    /// <summary>
+    /// The raw bytes of the file at <paramref name="path"/> under the game's <c>Assets/</c> folder, never out of it, that
+    /// a <c>pool Buffer … { bytes: "path" }</c> is filled with; null when there is no such file.
+    /// </summary>
+    byte[]? ReadAsset(string path);
 }
 
 /// <summary>Where shader data files are read and written: the store installed at start-up, or none.</summary>
@@ -28,4 +34,21 @@ public static class ShaderData
     public static IShaderDataStore? Store { get; private set; }
 
     public static void Use(IShaderDataStore? store) => Store = store;
+
+    /// <summary>
+    /// <paramref name="file"/>'s bytes zero-padded to whole 4-byte words, for <c>pool Buffer</c> <paramref name="pool"/>
+    /// filled from asset <paramref name="path"/>; throws when they need more than the pool's <paramref name="capacity"/> bytes.
+    /// </summary>
+    public static byte[] AssetWords(string pool, string path, byte[] file, long capacity)
+    {
+        long padded = (file.LongLength + 3) & ~3L;
+        if (padded > capacity)
+            throw new InvalidOperationException(
+                $"asset {path} is {file.LongLength} bytes; pool Buffer {pool} holds {capacity}");
+        if (padded == file.LongLength)
+            return file;
+        byte[] words = new byte[padded];
+        file.CopyTo(words, 0);
+        return words;
+    }
 }

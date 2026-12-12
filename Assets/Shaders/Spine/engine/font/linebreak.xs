@@ -1,0 +1,481 @@
+module engine.font.linebreak;
+
+// Unicode line breaking (UAX #14, Unicode 16) for one thread walking a run of code points; a pure function library.
+//
+//     LbState s = lbStart();
+//     for each code point i:  uint r = lbStep(s, lbClass(cp[i]), i + 1 < n ? lbClass(cp[i + 1]) : 0u);
+//
+// `r` says whether a line may break BEFORE code point i: LbNoBreak, LbAllowed or LbMandatory. (Before the first code
+// point it is always LbNoBreak: LB2; a mandatory break at the end of the text, LB3, is the caller's.) The second class
+// is the following code point's (0 at the end of the text): rules LB15b, LB15c, LB19a, LB25 and LB28a read one ahead.
+//
+// A class value packs the Line_Break class (bits 21..26, opaque to callers) and flags above: LbWide (East Asian Width F/W/H), LbPi / LbPf
+// (initial / final quotation mark), LbXp (unassigned Extended_Pictographic). LB1 is already applied in the table (AI,
+// SG, XX and SA letters are AL, SA marks CM, CJ is NS). Two extra classes stand for code points whose identity a rule
+// reads: LbHY2010 (U+2010, a BA, LB20a) and LbDC (U+25CC dotted circle, an AL, LB28a).
+//
+// Covered: LB2 LB4-LB8a, LB9/LB10 (marks and ZWJ stick to their base, or turn into AL after a break, space or ZW),
+// LB11-LB14, LB15a-d, LB16-LB19a, LB20, LB20a, LB21-LB21b, LB22-LB30b (numbers "1,000.50", "($1.5)", "-5%", Hangul,
+// Indic aksara, regional-indicator pairs, emoji ZWJ and modifier sequences), LB31. Not covered, or approximated:
+// LB25 "PR × OP IS NU" and "PR × HY NU" look only one code point ahead (PR × OP IS is not broken whatever follows IS),
+// the lookahead class is the next raw code point (a mark after it is not skipped), and Thai / Lao / Khmer / Myanmar
+// dictionary word breaking (LB1 leaves those letters AL, so a Thai line only breaks at its spaces).
+
+public const uint LbBK = 1u;
+public const uint LbCR = 2u;
+public const uint LbLF = 3u;
+public const uint LbCM = 4u;
+public const uint LbNL = 5u;
+public const uint LbWJ = 6u;
+public const uint LbZW = 7u;
+public const uint LbGL = 8u;
+public const uint LbSP = 9u;
+public const uint LbZWJ = 10u;
+public const uint LbB2 = 11u;
+public const uint LbBA = 12u;
+public const uint LbBB = 13u;
+public const uint LbHY = 14u;
+public const uint LbCB = 15u;
+public const uint LbCL = 16u;
+public const uint LbCP = 17u;
+public const uint LbEX = 18u;
+public const uint LbIN = 19u;
+public const uint LbNS = 20u;
+public const uint LbOP = 21u;
+public const uint LbQU = 22u;
+public const uint LbIS = 23u;
+public const uint LbNU = 24u;
+public const uint LbPO = 25u;
+public const uint LbPR = 26u;
+public const uint LbSY = 27u;
+public const uint LbAK = 28u;
+public const uint LbAL = 29u;
+public const uint LbAP = 30u;
+public const uint LbAS = 31u;
+public const uint LbEB = 32u;
+public const uint LbEM = 33u;
+public const uint LbH2 = 34u;
+public const uint LbH3 = 35u;
+public const uint LbHL = 36u;
+public const uint LbID = 37u;
+public const uint LbJL = 38u;
+public const uint LbJV = 39u;
+public const uint LbJT = 40u;
+public const uint LbRI = 41u;
+public const uint LbVF = 42u;
+public const uint LbVI = 43u;
+public const uint LbHY2010 = 44u;
+public const uint LbDC = 45u;
+
+public const uint LbNoBreak = 0u;
+public const uint LbAllowed = 1u;
+public const uint LbMandatory = 2u;
+
+public const uint LbWide = 1u << 27u;
+public const uint LbPi = 1u << 28u;
+public const uint LbPf = 1u << 29u;
+public const uint LbXp = 1u << 30u;
+
+/// One thread's running state through a run of code points.
+public struct LbState {
+    uint started;   // 0 until the first code point
+    uint raw;       // the previous code point's own class (CM and ZWJ included): LB4, LB5, LB8a
+    uint prev;      // the previous class after LB9: a mark joins its base
+    uint prevFlags;
+    uint core;      // the last class that was not a space: "X SP* ×" rules
+    uint q15a;      // 1 while "[sot|BK|CR|LF|NL|OP|QU|GL|SP|ZW] Pi SP*" is behind us: LB15a
+    uint quOpen;    // the last quotation mark had a narrow code point (or the start) before it: LB19a
+    uint prevPf;
+    uint hyHl;      // the last class was HY or BA after a Hebrew letter: LB21a
+    uint hyOpen;    // the last class was a hyphen that opens a word: LB20a
+    uint num;       // 1 digits, 3 digits then separators, 2 digits then a closer: LB25
+    uint ri;        // regional indicators in a row
+    uint aks1;      // the previous class was AK, AS or a dotted circle: LB28a
+    uint aks2;      // the one before it was
+}
+
+LbState lbStart()
+{
+    LbState s;
+    s.started = 0u; s.raw = 0u; s.prev = 0u; s.prevFlags = 0u; s.core = 0u; s.q15a = 0u; s.quOpen = 0u; s.prevPf = 0u;
+    s.hyHl = 0u; s.hyOpen = 0u; s.num = 0u; s.ri = 0u; s.aks1 = 0u; s.aks2 = 0u;
+    return s;
+}
+
+// Sorted (start | class << 21 | flags << 27), one a run; a run lasts to the next entry. Hangul syllables are one run
+// (LV or LVT is worked out in lbClass); everything unlisted before the first entry is AL.
+static const uint LbRuns[2000] = {
+    0x00800000u, 0x01800009u, 0x0060000Au, 0x0020000Bu, 0x0040000Du, 0x0080000Eu, 0x01200020u, 0x02400021u,
+    0x02C00022u, 0x03A00023u, 0x03400024u, 0x03200025u, 0x03A00026u, 0x02C00027u, 0x02A00028u, 0x02200029u,
+    0x03A0002Au, 0x0340002Bu, 0x02E0002Cu, 0x01C0002Du, 0x02E0002Eu, 0x0360002Fu, 0x03000030u, 0x02E0003Au,
+    0x03A0003Cu, 0x0240003Fu, 0x03A00040u, 0x02A0005Bu, 0x0340005Cu, 0x0220005Du, 0x03A0005Eu, 0x02A0007Bu,
+    0x0180007Cu, 0x0200007Du, 0x03A0007Eu, 0x0080007Fu, 0x00A00085u, 0x00800086u, 0x010000A0u, 0x02A000A1u,
+    0x032000A2u, 0x034000A3u, 0x03A000A6u, 0x12C000ABu, 0x03A000ACu, 0x018000ADu, 0x03A000AEu, 0x032000B0u,
+    0x034000B1u, 0x03A000B2u, 0x01A000B4u, 0x03A000B5u, 0x22C000BBu, 0x03A000BCu, 0x02A000BFu, 0x03A000C0u,
+    0x01A002C8u, 0x03A002C9u, 0x01A002CCu, 0x03A002CDu, 0x01A002DFu, 0x03A002E0u, 0x00800300u, 0x0100034Fu,
+    0x00800350u, 0x0100035Cu, 0x00800363u, 0x03A00370u, 0x02E0037Eu, 0x03A0037Fu, 0x00800483u, 0x03A0048Au,
+    0x02E00589u, 0x0180058Au, 0x03A0058Bu, 0x0340058Fu, 0x03A00590u, 0x00800591u, 0x018005BEu, 0x008005BFu,
+    0x03A005C0u, 0x008005C1u, 0x03A005C3u, 0x008005C4u, 0x024005C6u, 0x008005C7u, 0x03A005C8u, 0x048005D0u,
+    0x03A005EBu, 0x048005EFu, 0x03A005F3u, 0x03000600u, 0x03A00606u, 0x03200609u, 0x02E0060Cu, 0x03A0060Eu,
+    0x00800610u, 0x0240061Bu, 0x0080061Cu, 0x0240061Du, 0x03A00620u, 0x0080064Bu, 0x03000660u, 0x0320066Au,
+    0x0300066Bu, 0x03A0066Du, 0x00800670u, 0x03A00671u, 0x024006D4u, 0x03A006D5u, 0x008006D6u, 0x030006DDu,
+    0x03A006DEu, 0x008006DFu, 0x03A006E5u, 0x008006E7u, 0x03A006E9u, 0x008006EAu, 0x03A006EEu, 0x030006F0u,
+    0x03A006FAu, 0x00800711u, 0x03A00712u, 0x00800730u, 0x03A0074Bu, 0x008007A6u, 0x03A007B1u, 0x030007C0u,
+    0x03A007CAu, 0x008007EBu, 0x03A007F4u, 0x02E007F8u, 0x024007F9u, 0x03A007FAu, 0x008007FDu, 0x034007FEu,
+    0x03A00800u, 0x00800816u, 0x03A0081Au, 0x0080081Bu, 0x03A00824u, 0x00800825u, 0x03A00828u, 0x00800829u,
+    0x03A0082Eu, 0x00800859u, 0x03A0085Cu, 0x03000890u, 0x03A00892u, 0x00800897u, 0x03A008A0u, 0x008008CAu,
+    0x030008E2u, 0x008008E3u, 0x03A00904u, 0x0080093Au, 0x03A0093Du, 0x0080093Eu, 0x03A00950u, 0x00800951u,
+    0x03A00958u, 0x00800962u, 0x01800964u, 0x03000966u, 0x03A00970u, 0x00800981u, 0x03A00984u, 0x008009BCu,
+    0x03A009BDu, 0x008009BEu, 0x03A009C5u, 0x008009C7u, 0x03A009C9u, 0x008009CBu, 0x03A009CEu, 0x008009D7u,
+    0x03A009D8u, 0x008009E2u, 0x03A009E4u, 0x030009E6u, 0x03A009F0u, 0x032009F2u, 0x03A009F4u, 0x032009F9u,
+    0x03A009FAu, 0x034009FBu, 0x03A009FCu, 0x008009FEu, 0x03A009FFu, 0x00800A01u, 0x03A00A04u, 0x00800A3Cu,
+    0x03A00A3Du, 0x00800A3Eu, 0x03A00A43u, 0x00800A47u, 0x03A00A49u, 0x00800A4Bu, 0x03A00A4Eu, 0x00800A51u,
+    0x03A00A52u, 0x03000A66u, 0x00800A70u, 0x03A00A72u, 0x00800A75u, 0x03A00A76u, 0x00800A81u, 0x03A00A84u,
+    0x00800ABCu, 0x03A00ABDu, 0x00800ABEu, 0x03A00AC6u, 0x00800AC7u, 0x03A00ACAu, 0x00800ACBu, 0x03A00ACEu,
+    0x00800AE2u, 0x03A00AE4u, 0x03000AE6u, 0x03A00AF0u, 0x03400AF1u, 0x03A00AF2u, 0x00800AFAu, 0x03A00B00u,
+    0x00800B01u, 0x03A00B04u, 0x00800B3Cu, 0x03A00B3Du, 0x00800B3Eu, 0x03A00B45u, 0x00800B47u, 0x03A00B49u,
+    0x00800B4Bu, 0x03A00B4Eu, 0x00800B55u, 0x03A00B58u, 0x00800B62u, 0x03A00B64u, 0x03000B66u, 0x03A00B70u,
+    0x00800B82u, 0x03A00B83u, 0x00800BBEu, 0x03A00BC3u, 0x00800BC6u, 0x03A00BC9u, 0x00800BCAu, 0x03A00BCEu,
+    0x00800BD7u, 0x03A00BD8u, 0x03000BE6u, 0x03A00BF0u, 0x03400BF9u, 0x03A00BFAu, 0x00800C00u, 0x03A00C05u,
+    0x00800C3Cu, 0x03A00C3Du, 0x00800C3Eu, 0x03A00C45u, 0x00800C46u, 0x03A00C49u, 0x00800C4Au, 0x03A00C4Eu,
+    0x00800C55u, 0x03A00C57u, 0x00800C62u, 0x03A00C64u, 0x03000C66u, 0x03A00C70u, 0x01A00C77u, 0x03A00C78u,
+    0x00800C81u, 0x01A00C84u, 0x03A00C85u, 0x00800CBCu, 0x03A00CBDu, 0x00800CBEu, 0x03A00CC5u, 0x00800CC6u,
+    0x03A00CC9u, 0x00800CCAu, 0x03A00CCEu, 0x00800CD5u, 0x03A00CD7u, 0x00800CE2u, 0x03A00CE4u, 0x03000CE6u,
+    0x03A00CF0u, 0x00800CF3u, 0x03A00CF4u, 0x00800D00u, 0x03A00D04u, 0x00800D3Bu, 0x03A00D3Du, 0x00800D3Eu,
+    0x03A00D45u, 0x00800D46u, 0x03A00D49u, 0x00800D4Au, 0x03A00D4Eu, 0x00800D57u, 0x03A00D58u, 0x00800D62u,
+    0x03A00D64u, 0x03000D66u, 0x03A00D70u, 0x03200D79u, 0x03A00D7Au, 0x00800D81u, 0x03A00D84u, 0x00800DCAu,
+    0x03A00DCBu, 0x00800DCFu, 0x03A00DD5u, 0x00800DD6u, 0x03A00DD7u, 0x00800DD8u, 0x03A00DE0u, 0x03000DE6u,
+    0x03A00DF0u, 0x00800DF2u, 0x03A00DF4u, 0x00800E31u, 0x03A00E32u, 0x00800E34u, 0x03A00E3Bu, 0x03400E3Fu,
+    0x03A00E40u, 0x00800E47u, 0x03A00E4Fu, 0x03000E50u, 0x01800E5Au, 0x03A00E5Cu, 0x00800EB1u, 0x03A00EB2u,
+    0x00800EB4u, 0x03A00EBDu, 0x00800EC8u, 0x03A00ECFu, 0x03000ED0u, 0x03A00EDAu, 0x01A00F01u, 0x03A00F05u,
+    0x01A00F06u, 0x01000F08u, 0x01A00F09u, 0x01800F0Bu, 0x01000F0Cu, 0x02400F0Du, 0x01000F12u, 0x03A00F13u,
+    0x02400F14u, 0x03A00F15u, 0x00800F18u, 0x03A00F1Au, 0x03000F20u, 0x03A00F2Au, 0x01800F34u, 0x00800F35u,
+    0x03A00F36u, 0x00800F37u, 0x03A00F38u, 0x00800F39u, 0x02A00F3Au, 0x02000F3Bu, 0x02A00F3Cu, 0x02000F3Du,
+    0x00800F3Eu, 0x03A00F40u, 0x00800F71u, 0x01800F7Fu, 0x00800F80u, 0x01800F85u, 0x00800F86u, 0x03A00F88u,
+    0x00800F8Du, 0x03A00F98u, 0x00800F99u, 0x03A00FBDu, 0x01800FBEu, 0x03A00FC0u, 0x00800FC6u, 0x03A00FC7u,
+    0x01A00FD0u, 0x01800FD2u, 0x01A00FD3u, 0x03A00FD4u, 0x01000FD9u, 0x03A00FDBu, 0x0080102Bu, 0x03A0103Fu,
+    0x03001040u, 0x0180104Au, 0x03A0104Cu, 0x00801056u, 0x03A0105Au, 0x0080105Eu, 0x03A01061u, 0x00801062u,
+    0x03A01065u, 0x00801067u, 0x03A0106Eu, 0x00801071u, 0x03A01075u, 0x00801082u, 0x03A0108Eu, 0x0080108Fu,
+    0x03001090u, 0x0080109Au, 0x03A0109Eu, 0x0CC01100u, 0x04E01160u, 0x050011A8u, 0x03A01200u, 0x0080135Du,
+    0x03A01360u, 0x01801361u, 0x03A01362u, 0x01801400u, 0x03A01401u, 0x01801680u, 0x03A01681u, 0x02A0169Bu,
+    0x0200169Cu, 0x03A0169Du, 0x018016EBu, 0x03A016EEu, 0x00801712u, 0x03A01716u, 0x00801732u, 0x01801735u,
+    0x03A01737u, 0x00801752u, 0x03A01754u, 0x00801772u, 0x03A01774u, 0x008017B4u, 0x018017D4u, 0x028017D6u,
+    0x03A017D7u, 0x018017D8u, 0x03A017D9u, 0x018017DAu, 0x034017DBu, 0x03A017DCu, 0x008017DDu, 0x03A017DEu,
+    0x030017E0u, 0x03A017EAu, 0x02401802u, 0x01801804u, 0x01A01806u, 0x03A01807u, 0x02401808u, 0x03A0180Au,
+    0x0080180Bu, 0x0100180Eu, 0x0080180Fu, 0x03001810u, 0x03A0181Au, 0x00801885u, 0x03A01887u, 0x008018A9u,
+    0x03A018AAu, 0x00801920u, 0x03A0192Cu, 0x00801930u, 0x03A0193Cu, 0x02401944u, 0x03001946u, 0x03A01950u,
+    0x030019D0u, 0x03A019DBu, 0x00801A17u, 0x03A01A1Cu, 0x00801A55u, 0x03A01A5Fu, 0x00801A60u, 0x03A01A7Du,
+    0x00801A7Fu, 0x03001A80u, 0x03A01A8Au, 0x03001A90u, 0x03A01A9Au, 0x00801AB0u, 0x03A01ACFu, 0x00801B00u,
+    0x03801B05u, 0x00801B34u, 0x05601B44u, 0x03801B45u, 0x03A01B4Du, 0x01801B4Eu, 0x03E01B50u, 0x01801B5Au,
+    0x04A01B5Cu, 0x01801B5Du, 0x04A01B61u, 0x00801B6Bu, 0x04A01B74u, 0x01801B7Du, 0x00801B80u, 0x03A01B83u,
+    0x00801BA1u, 0x03A01BAEu, 0x03001BB0u, 0x03A01BBAu, 0x03E01BC0u, 0x00801BE6u, 0x05401BF2u, 0x03A01BF4u,
+    0x00801C24u, 0x03A01C38u, 0x01801C3Bu, 0x03001C40u, 0x03A01C4Au, 0x03001C50u, 0x03A01C5Au, 0x01801C7Eu,
+    0x03A01C80u, 0x00801CD0u, 0x03A01CD3u, 0x00801CD4u, 0x03A01CE9u, 0x00801CEDu, 0x03A01CEEu, 0x00801CF4u,
+    0x03A01CF5u, 0x00801CF7u, 0x03A01CFAu, 0x00801DC0u, 0x01001DCDu, 0x00801DCEu, 0x01001DFCu, 0x00801DFDu,
+    0x03A01E00u, 0x01A01FFDu, 0x03A01FFEu, 0x01802000u, 0x01002007u, 0x01802008u, 0x00E0200Bu, 0x0080200Cu,
+    0x0140200Du, 0x0080200Eu, 0x05802010u, 0x01002011u, 0x01802012u, 0x01602014u, 0x03A02015u, 0x12C02018u,
+    0x22C02019u, 0x02A0201Au, 0x12C0201Bu, 0x22C0201Du, 0x02A0201Eu, 0x12C0201Fu, 0x03A02020u, 0x02602024u,
+    0x01802027u, 0x00202028u, 0x0080202Au, 0x0100202Fu, 0x03202030u, 0x03A02038u, 0x12C02039u, 0x22C0203Au,
+    0x03A0203Bu, 0x0280203Cu, 0x03A0203Eu, 0x02E02044u, 0x02A02045u, 0x02002046u, 0x02802047u, 0x03A0204Au,
+    0x01802056u, 0x03202057u, 0x01802058u, 0x03A0205Cu, 0x0180205Du, 0x00C02060u, 0x03A02061u, 0x00802066u,
+    0x03A02070u, 0x02A0207Du, 0x0200207Eu, 0x03A0207Fu, 0x02A0208Du, 0x0200208Eu, 0x03A0208Fu, 0x034020A0u,
+    0x032020A7u, 0x034020A8u, 0x0B4020A9u, 0x034020AAu, 0x032020B6u, 0x034020B7u, 0x032020BBu, 0x034020BCu,
+    0x032020BEu, 0x034020BFu, 0x032020C0u, 0x034020C1u, 0x008020D0u, 0x03A020F1u, 0x03202103u, 0x03A02104u,
+    0x03202109u, 0x03A0210Au, 0x03402116u, 0x03A02117u, 0x03402212u, 0x03A02214u, 0x026022EFu, 0x03A022F0u,
+    0x02A02308u, 0x02002309u, 0x02A0230Au, 0x0200230Bu, 0x03A0230Cu, 0x0CA0231Au, 0x03A0231Cu, 0x0AA02329u,
+    0x0A00232Au, 0x03A0232Bu, 0x0BA023E9u, 0x03A023EDu, 0x0CA023F0u, 0x04A023F1u, 0x0CA023F3u, 0x03A023F4u,
+    0x05A025CCu, 0x03A025CDu, 0x0BA025FDu, 0x03A025FFu, 0x04A02600u, 0x03A02604u, 0x0CA02614u, 0x03A02616u,
+    0x04A02618u, 0x03A02619u, 0x04A0261Au, 0x0400261Du, 0x04A0261Eu, 0x03A02620u, 0x0BA02630u, 0x03A02638u,
+    0x04A02639u, 0x03A0263Cu, 0x0BA02648u, 0x03A02654u, 0x04A02668u, 0x03A02669u, 0x0CA0267Fu, 0x03A02680u,
+    0x0BA0268Au, 0x03A02690u, 0x0BA02693u, 0x03A02694u, 0x0BA026A1u, 0x03A026A2u, 0x0BA026AAu, 0x03A026ACu,
+    0x0CA026BDu, 0x04A026BFu, 0x0CA026C4u, 0x04A026C6u, 0x03A026C9u, 0x04A026CDu, 0x0BA026CEu, 0x04A026CFu,
+    0x03A026D2u, 0x04A026D3u, 0x0CA026D4u, 0x03A026D5u, 0x04A026D8u, 0x03A026DAu, 0x04A026DCu, 0x03A026DDu,
+    0x04A026DFu, 0x03A026E2u, 0x0CA026EAu, 0x03A026EBu, 0x04A026F1u, 0x0CA026F2u, 0x04A026F4u, 0x0CA026F5u,
+    0x03A026F6u, 0x04A026F7u, 0x040026F9u, 0x0CA026FAu, 0x03A026FBu, 0x0CA026FDu, 0x04A026FEu, 0x0BA02705u,
+    0x03A02706u, 0x04A02708u, 0x0C00270Au, 0x0400270Cu, 0x03A0270Eu, 0x0BA02728u, 0x03A02729u, 0x0BA0274Cu,
+    0x03A0274Du, 0x0BA0274Eu, 0x03A0274Fu, 0x0BA02753u, 0x03A02756u, 0x0BA02757u, 0x03A02758u, 0x02C0275Bu,
+    0x03A02761u, 0x02402762u, 0x04A02764u, 0x03A02765u, 0x02A02768u, 0x02002769u, 0x02A0276Au, 0x0200276Bu,
+    0x02A0276Cu, 0x0200276Du, 0x02A0276Eu, 0x0200276Fu, 0x02A02770u, 0x02002771u, 0x02A02772u, 0x02002773u,
+    0x02A02774u, 0x02002775u, 0x03A02776u, 0x0BA02795u, 0x03A02798u, 0x0BA027B0u, 0x03A027B1u, 0x0BA027BFu,
+    0x03A027C0u, 0x02A027C5u, 0x020027C6u, 0x03A027C7u, 0x02A027E6u, 0x020027E7u, 0x02A027E8u, 0x020027E9u,
+    0x02A027EAu, 0x020027EBu, 0x02A027ECu, 0x020027EDu, 0x02A027EEu, 0x020027EFu, 0x03A027F0u, 0x02A02983u,
+    0x02002984u, 0x02A02985u, 0x02002986u, 0x02A02987u, 0x02002988u, 0x02A02989u, 0x0200298Au, 0x02A0298Bu,
+    0x0200298Cu, 0x02A0298Du, 0x0200298Eu, 0x02A0298Fu, 0x02002990u, 0x02A02991u, 0x02002992u, 0x02A02993u,
+    0x02002994u, 0x02A02995u, 0x02002996u, 0x02A02997u, 0x02002998u, 0x03A02999u, 0x02A029D8u, 0x020029D9u,
+    0x02A029DAu, 0x020029DBu, 0x03A029DCu, 0x02A029FCu, 0x020029FDu, 0x03A029FEu, 0x0BA02B1Bu, 0x03A02B1Du,
+    0x0BA02B50u, 0x03A02B51u, 0x0BA02B55u, 0x03A02B56u, 0x00802CEFu, 0x03A02CF2u, 0x02402CF9u, 0x01802CFAu,
+    0x03A02CFDu, 0x02402CFEu, 0x01802CFFu, 0x03A02D00u, 0x01802D70u, 0x03A02D71u, 0x00802D7Fu, 0x03A02D80u,
+    0x00802DE0u, 0x02C02E00u, 0x12C02E02u, 0x22C02E03u, 0x12C02E04u, 0x22C02E05u, 0x02C02E06u, 0x12C02E09u,
+    0x22C02E0Au, 0x02C02E0Bu, 0x12C02E0Cu, 0x22C02E0Du, 0x01802E0Eu, 0x03A02E16u, 0x01802E17u, 0x02A02E18u,
+    0x01802E19u, 0x03A02E1Au, 0x12C02E1Cu, 0x22C02E1Du, 0x03A02E1Eu, 0x12C02E20u, 0x22C02E21u, 0x02A02E22u,
+    0x02002E23u, 0x02A02E24u, 0x02002E25u, 0x02A02E26u, 0x02002E27u, 0x02A02E28u, 0x02002E29u, 0x01802E2Au,
+    0x02402E2Eu, 0x03A02E2Fu, 0x01802E30u, 0x03A02E32u, 0x01802E33u, 0x03A02E35u, 0x01602E3Au, 0x01802E3Cu,
+    0x03A02E3Fu, 0x01802E40u, 0x02A02E42u, 0x01802E43u, 0x03A02E4Bu, 0x01802E4Cu, 0x03A02E4Du, 0x01802E4Eu,
+    0x03A02E50u, 0x02402E53u, 0x02A02E55u, 0x02202E56u, 0x02A02E57u, 0x02202E58u, 0x02A02E59u, 0x02202E5Au,
+    0x02A02E5Bu, 0x02202E5Cu, 0x01802E5Du, 0x03A02E5Eu, 0x0CA02E80u, 0x03A02E9Au, 0x0CA02E9Bu, 0x03A02EF4u,
+    0x0CA02F00u, 0x03A02FD6u, 0x0CA02FF0u, 0x09803000u, 0x0A003001u, 0x0CA03003u, 0x0A803005u, 0x0CA03006u,
+    0x0AA03008u, 0x0A003009u, 0x0AA0300Au, 0x0A00300Bu, 0x0AA0300Cu, 0x0A00300Du, 0x0AA0300Eu, 0x0A00300Fu,
+    0x0AA03010u, 0x0A003011u, 0x0CA03012u, 0x0AA03014u, 0x0A003015u, 0x0AA03016u, 0x0A003017u, 0x0AA03018u,
+    0x0A003019u, 0x0AA0301Au, 0x0A00301Bu, 0x0A80301Cu, 0x0AA0301Du, 0x0A00301Eu, 0x0CA03020u, 0x0880302Au,
+    0x0CA03030u, 0x08803035u, 0x0CA03036u, 0x0A80303Bu, 0x0CA0303Du, 0x04A0303Fu, 0x03A03040u, 0x0A803041u,
+    0x0CA03042u, 0x0A803043u, 0x0CA03044u, 0x0A803045u, 0x0CA03046u, 0x0A803047u, 0x0CA03048u, 0x0A803049u,
+    0x0CA0304Au, 0x0A803063u, 0x0CA03064u, 0x0A803083u, 0x0CA03084u, 0x0A803085u, 0x0CA03086u, 0x0A803087u,
+    0x0CA03088u, 0x0A80308Eu, 0x0CA0308Fu, 0x0A803095u, 0x03A03097u, 0x08803099u, 0x0A80309Bu, 0x0CA0309Fu,
+    0x0A8030A0u, 0x0CA030A2u, 0x0A8030A3u, 0x0CA030A4u, 0x0A8030A5u, 0x0CA030A6u, 0x0A8030A7u, 0x0CA030A8u,
+    0x0A8030A9u, 0x0CA030AAu, 0x0A8030C3u, 0x0CA030C4u, 0x0A8030E3u, 0x0CA030E4u, 0x0A8030E5u, 0x0CA030E6u,
+    0x0A8030E7u, 0x0CA030E8u, 0x0A8030EEu, 0x0CA030EFu, 0x0A8030F5u, 0x0CA030F7u, 0x0A8030FBu, 0x0CA030FFu,
+    0x03A03100u, 0x0CA03105u, 0x03A03130u, 0x0CA03131u, 0x03A0318Fu, 0x0CA03190u, 0x03A031E6u, 0x0CA031EFu,
+    0x0A8031F0u, 0x0CA03200u, 0x03A0321Fu, 0x0CA03220u, 0x03A03248u, 0x0CA03250u, 0x0BA04DC0u, 0x0CA04E00u,
+    0x0A80A015u, 0x0CA0A016u, 0x03A0A48Du, 0x0CA0A490u, 0x03A0A4C7u, 0x0180A4FEu, 0x03A0A500u, 0x0180A60Du,
+    0x0240A60Eu, 0x0180A60Fu, 0x03A0A610u, 0x0300A620u, 0x03A0A62Au, 0x0080A66Fu, 0x03A0A673u, 0x0080A674u,
+    0x03A0A67Eu, 0x0080A69Eu, 0x03A0A6A0u, 0x0080A6F0u, 0x03A0A6F2u, 0x0180A6F3u, 0x03A0A6F8u, 0x0080A802u,
+    0x03A0A803u, 0x0080A806u, 0x03A0A807u, 0x0080A80Bu, 0x03A0A80Cu, 0x0080A823u, 0x03A0A828u, 0x0080A82Cu,
+    0x03A0A82Du, 0x0320A838u, 0x03A0A839u, 0x01A0A874u, 0x0240A876u, 0x03A0A878u, 0x0080A880u, 0x03A0A882u,
+    0x0080A8B4u, 0x03A0A8C6u, 0x0180A8CEu, 0x0300A8D0u, 0x03A0A8DAu, 0x0080A8E0u, 0x03A0A8F2u, 0x01A0A8FCu,
+    0x03A0A8FDu, 0x0080A8FFu, 0x0300A900u, 0x03A0A90Au, 0x0080A926u, 0x0180A92Eu, 0x03A0A930u, 0x0080A947u,
+    0x03A0A954u, 0x0CC0A960u, 0x03A0A97Du, 0x0080A980u, 0x0380A984u, 0x0080A9B3u, 0x0560A9C0u, 0x04A0A9C1u,
+    0x0180A9C7u, 0x04A0A9CAu, 0x03A0A9CEu, 0x0180A9CFu, 0x03E0A9D0u, 0x03A0A9DAu, 0x04A0A9DEu, 0x03A0A9E0u,
+    0x0080A9E5u, 0x03A0A9E6u, 0x0300A9F0u, 0x03A0A9FAu, 0x03E0AA00u, 0x0080AA29u, 0x03A0AA37u, 0x0180AA40u,
+    0x0080AA43u, 0x0180AA44u, 0x0080AA4Cu, 0x03A0AA4Eu, 0x03E0AA50u, 0x03A0AA5Au, 0x04A0AA5Cu, 0x0180AA5Du,
+    0x03A0AA60u, 0x0080AA7Bu, 0x03A0AA7Eu, 0x0080AAB0u, 0x03A0AAB1u, 0x0080AAB2u, 0x03A0AAB5u, 0x0080AAB7u,
+    0x03A0AAB9u, 0x0080AABEu, 0x03A0AAC0u, 0x0080AAC1u, 0x03A0AAC2u, 0x0080AAEBu, 0x0180AAF0u, 0x03A0AAF2u,
+    0x0080AAF5u, 0x03A0AAF7u, 0x0080ABE3u, 0x0180ABEBu, 0x0080ABECu, 0x03A0ABEEu, 0x0300ABF0u, 0x03A0ABFAu,
+    0x0C60AC00u, 0x03A0D7A4u, 0x04E0D7B0u, 0x03A0D7C7u, 0x0500D7CBu, 0x03A0D7FCu, 0x0CA0F900u, 0x03A0FB00u,
+    0x0480FB1Du, 0x0080FB1Eu, 0x0480FB1Fu, 0x03A0FB29u, 0x0480FB2Au, 0x03A0FB37u, 0x0480FB38u, 0x03A0FB3Du,
+    0x0480FB3Eu, 0x03A0FB3Fu, 0x0480FB40u, 0x03A0FB42u, 0x0480FB43u, 0x03A0FB45u, 0x0480FB46u, 0x03A0FB50u,
+    0x0200FD3Eu, 0x02A0FD3Fu, 0x03A0FD40u, 0x0320FDFCu, 0x03A0FDFDu, 0x0080FE00u, 0x0A00FE10u, 0x0A80FE13u,
+    0x0A40FE15u, 0x0AA0FE17u, 0x0A00FE18u, 0x0A60FE19u, 0x03A0FE1Au, 0x0100FE20u, 0x0080FE21u, 0x0100FE22u,
+    0x0080FE23u, 0x0100FE24u, 0x0080FE25u, 0x0100FE26u, 0x0080FE28u, 0x0100FE29u, 0x0080FE2Au, 0x0100FE2Bu,
+    0x0080FE2Cu, 0x0100FE2Du, 0x0080FE2Fu, 0x0CA0FE30u, 0x0AA0FE35u, 0x0A00FE36u, 0x0AA0FE37u, 0x0A00FE38u,
+    0x0AA0FE39u, 0x0A00FE3Au, 0x0AA0FE3Bu, 0x0A00FE3Cu, 0x0AA0FE3Du, 0x0A00FE3Eu, 0x0AA0FE3Fu, 0x0A00FE40u,
+    0x0AA0FE41u, 0x0A00FE42u, 0x0AA0FE43u, 0x0A00FE44u, 0x0CA0FE45u, 0x0AA0FE47u, 0x0A00FE48u, 0x0CA0FE49u,
+    0x0A00FE50u, 0x0CA0FE51u, 0x0A00FE52u, 0x03A0FE53u, 0x0A80FE54u, 0x0A40FE56u, 0x0CA0FE58u, 0x0AA0FE59u,
+    0x0A00FE5Au, 0x0AA0FE5Bu, 0x0A00FE5Cu, 0x0AA0FE5Du, 0x0A00FE5Eu, 0x0CA0FE5Fu, 0x03A0FE67u, 0x0CA0FE68u,
+    0x0B40FE69u, 0x0B20FE6Au, 0x0CA0FE6Bu, 0x03A0FE6Cu, 0x00C0FEFFu, 0x03A0FF00u, 0x0A40FF01u, 0x0CA0FF02u,
+    0x0B40FF04u, 0x0B20FF05u, 0x0CA0FF06u, 0x0AA0FF08u, 0x0A00FF09u, 0x0CA0FF0Au, 0x0A00FF0Cu, 0x0CA0FF0Du,
+    0x0A00FF0Eu, 0x0CA0FF0Fu, 0x0A80FF1Au, 0x0CA0FF1Cu, 0x0A40FF1Fu, 0x0CA0FF20u, 0x0AA0FF3Bu, 0x0CA0FF3Cu,
+    0x0A00FF3Du, 0x0CA0FF3Eu, 0x0AA0FF5Bu, 0x0CA0FF5Cu, 0x0A00FF5Du, 0x0CA0FF5Eu, 0x0AA0FF5Fu, 0x0A00FF60u,
+    0x0AA0FF62u, 0x0A00FF63u, 0x0A80FF65u, 0x0CA0FF66u, 0x0A80FF67u, 0x0CA0FF71u, 0x0A80FF9Eu, 0x0CA0FFA0u,
+    0x03A0FFBFu, 0x0CA0FFC2u, 0x03A0FFC8u, 0x0CA0FFCAu, 0x03A0FFD0u, 0x0CA0FFD2u, 0x03A0FFD8u, 0x0CA0FFDAu,
+    0x03A0FFDDu, 0x0B20FFE0u, 0x0B40FFE1u, 0x0CA0FFE2u, 0x0B40FFE5u, 0x03A0FFE7u, 0x0BA0FFE8u, 0x03A0FFEFu,
+    0x0080FFF9u, 0x01E0FFFCu, 0x03A0FFFDu, 0x01810100u, 0x03A10103u, 0x008101FDu, 0x03A101FEu, 0x008102E0u,
+    0x03A102E1u, 0x00810376u, 0x03A1037Bu, 0x0181039Fu, 0x03A103A0u, 0x018103D0u, 0x03A103D1u, 0x030104A0u,
+    0x03A104AAu, 0x01810857u, 0x03A10858u, 0x0181091Fu, 0x03A10920u, 0x00810A01u, 0x03A10A04u, 0x00810A05u,
+    0x03A10A07u, 0x00810A0Cu, 0x03A10A10u, 0x00810A38u, 0x03A10A3Bu, 0x00810A3Fu, 0x03A10A40u, 0x01810A50u,
+    0x03A10A58u, 0x00810AE5u, 0x03A10AE7u, 0x01810AF0u, 0x02610AF6u, 0x03A10AF7u, 0x01810B39u, 0x03A10B40u,
+    0x00810D24u, 0x03A10D28u, 0x03010D30u, 0x03A10D3Au, 0x03010D40u, 0x03A10D4Au, 0x00810D69u, 0x01810D6Eu,
+    0x03A10D6Fu, 0x00810EABu, 0x01810EADu, 0x03A10EAEu, 0x00810EFCu, 0x03A10F00u, 0x00810F46u, 0x03A10F51u,
+    0x00810F82u, 0x03A10F86u, 0x00811000u, 0x03C11003u, 0x03811005u, 0x00811038u, 0x05611046u, 0x01811047u,
+    0x04A11049u, 0x03A1104Eu, 0x04A11052u, 0x03E11066u, 0x00811070u, 0x03811071u, 0x00811073u, 0x03811075u,
+    0x03A11076u, 0x0101107Fu, 0x00811080u, 0x03A11083u, 0x008110B0u, 0x03A110BBu, 0x030110BDu, 0x018110BEu,
+    0x008110C2u, 0x03A110C3u, 0x030110CDu, 0x03A110CEu, 0x030110F0u, 0x03A110FAu, 0x00811100u, 0x03A11103u,
+    0x00811127u, 0x03A11135u, 0x03011136u, 0x01811140u, 0x03A11144u, 0x00811145u, 0x03A11147u, 0x00811173u,
+    0x03A11174u, 0x01A11175u, 0x03A11176u, 0x00811180u, 0x03A11183u, 0x008111B3u, 0x03A111C1u, 0x018111C5u,
+    0x03A111C7u, 0x018111C8u, 0x008111C9u, 0x03A111CDu, 0x008111CEu, 0x030111D0u, 0x03A111DAu, 0x01A111DBu,
+    0x03A111DCu, 0x018111DDu, 0x03A111E0u, 0x0081122Cu, 0x01811238u, 0x03A1123Au, 0x0181123Bu, 0x03A1123Du,
+    0x0081123Eu, 0x03A1123Fu, 0x00811241u, 0x03A11242u, 0x018112A9u, 0x03A112AAu, 0x008112DFu, 0x03A112EBu,
+    0x030112F0u, 0x03A112FAu, 0x00811300u, 0x03A11304u, 0x03811305u, 0x03A1130Du, 0x0381130Fu, 0x03A11311u,
+    0x03811313u, 0x03A11329u, 0x0381132Au, 0x03A11331u, 0x03811332u, 0x03A11334u, 0x03811335u, 0x03A1133Au,
+    0x0081133Bu, 0x0181133Du, 0x0081133Eu, 0x03A11345u, 0x00811347u, 0x03A11349u, 0x0081134Bu, 0x0561134Du,
+    0x03A1134Eu, 0x03E11350u, 0x03A11351u, 0x00811357u, 0x03A11358u, 0x0181135Du, 0x03E1135Eu, 0x03811360u,
+    0x00811362u, 0x03A11364u, 0x00811366u, 0x03A1136Du, 0x00811370u, 0x03A11375u, 0x03E11380u, 0x03A1138Au,
+    0x03E1138Bu, 0x03A1138Cu, 0x03E1138Eu, 0x03A1138Fu, 0x03E11390u, 0x03811392u, 0x03A113B6u, 0x04A113B7u,
+    0x008113B8u, 0x03A113C1u, 0x008113C2u, 0x03A113C3u, 0x008113C5u, 0x03A113C6u, 0x008113C7u, 0x03A113CBu,
+    0x008113CCu, 0x056113D0u, 0x03C113D1u, 0x008113D2u, 0x04A113D3u, 0x03A113D6u, 0x04A113D7u, 0x03A113D9u,
+    0x008113E1u, 0x03A113E3u, 0x00811435u, 0x03A11447u, 0x0181144Bu, 0x03A1144Fu, 0x03011450u, 0x0181145Au,
+    0x03A1145Cu, 0x0081145Eu, 0x03A1145Fu, 0x008114B0u, 0x03A114C4u, 0x030114D0u, 0x03A114DAu, 0x008115AFu,
+    0x03A115B6u, 0x008115B8u, 0x01A115C1u, 0x018115C2u, 0x024115C4u, 0x03A115C6u, 0x018115C9u, 0x03A115D8u,
+    0x008115DCu, 0x03A115DEu, 0x00811630u, 0x01811641u, 0x03A11643u, 0x03011650u, 0x03A1165Au, 0x01A11660u,
+    0x03A1166Du, 0x008116ABu, 0x03A116B8u, 0x030116C0u, 0x03A116CAu, 0x030116D0u, 0x03A116E4u, 0x0081171Du,
+    0x03A1172Cu, 0x03011730u, 0x03A1173Au, 0x0181173Cu, 0x03A1173Fu, 0x0081182Cu, 0x03A1183Bu, 0x030118E0u,
+    0x03A118EAu, 0x03811900u, 0x03A11907u, 0x03811909u, 0x03A1190Au, 0x0381190Cu, 0x03A11914u, 0x03811915u,
+    0x03A11917u, 0x03811918u, 0x00811930u, 0x03A11936u, 0x00811937u, 0x03A11939u, 0x0081193Bu, 0x0561193Eu,
+    0x03C1193Fu, 0x00811940u, 0x03C11941u, 0x00811942u, 0x01811944u, 0x03A11947u, 0x03E11950u, 0x03A1195Au,
+    0x008119D1u, 0x03A119D8u, 0x008119DAu, 0x03A119E1u, 0x01A119E2u, 0x03A119E3u, 0x008119E4u, 0x03A119E5u,
+    0x00811A01u, 0x03A11A0Bu, 0x00811A33u, 0x03A11A3Au, 0x00811A3Bu, 0x01A11A3Fu, 0x03A11A40u, 0x01811A41u,
+    0x01A11A45u, 0x03A11A46u, 0x00811A47u, 0x03A11A48u, 0x00811A51u, 0x03A11A5Cu, 0x00811A8Au, 0x01811A9Au,
+    0x03A11A9Du, 0x01A11A9Eu, 0x01811AA1u, 0x03A11AA3u, 0x01A11B00u, 0x03A11B0Au, 0x03011BF0u, 0x03A11BFAu,
+    0x00811C2Fu, 0x03A11C37u, 0x00811C38u, 0x03A11C40u, 0x01811C41u, 0x03A11C46u, 0x03011C50u, 0x03A11C5Au,
+    0x01A11C70u, 0x02411C71u, 0x03A11C72u, 0x00811C92u, 0x03A11CA8u, 0x00811CA9u, 0x03A11CB7u, 0x00811D31u,
+    0x03A11D37u, 0x00811D3Au, 0x03A11D3Bu, 0x00811D3Cu, 0x03A11D3Eu, 0x00811D3Fu, 0x03A11D46u, 0x00811D47u,
+    0x03A11D48u, 0x03011D50u, 0x03A11D5Au, 0x00811D8Au, 0x03A11D8Fu, 0x00811D90u, 0x03A11D92u, 0x00811D93u,
+    0x03A11D98u, 0x03011DA0u, 0x03A11DAAu, 0x03E11EE0u, 0x01811EF2u, 0x00811EF3u, 0x01811EF7u, 0x03A11EF9u,
+    0x00811F00u, 0x03C11F02u, 0x00811F03u, 0x03811F04u, 0x03A11F11u, 0x03811F12u, 0x00811F34u, 0x03A11F3Bu,
+    0x00811F3Eu, 0x05611F42u, 0x01811F43u, 0x04A11F45u, 0x03E11F50u, 0x00811F5Au, 0x03A11F5Bu, 0x03211FDDu,
+    0x03A11FE1u, 0x01811FFFu, 0x03A12000u, 0x01812470u, 0x03A12475u, 0x02A13258u, 0x0201325Bu, 0x03A1325Eu,
+    0x02013282u, 0x03A13283u, 0x02A13286u, 0x02013287u, 0x02A13288u, 0x02013289u, 0x03A1328Au, 0x02A13379u,
+    0x0201337Au, 0x03A1337Cu, 0x02A1342Fu, 0x01013430u, 0x02A13437u, 0x02013438u, 0x01013439u, 0x02A1343Cu,
+    0x0201343Du, 0x02A1343Eu, 0x0201343Fu, 0x00813440u, 0x03A13441u, 0x00813447u, 0x03A13456u, 0x02A145CEu,
+    0x020145CFu, 0x03A145D0u, 0x03E16100u, 0x0081611Eu, 0x03E16130u, 0x03A1613Au, 0x03016A60u, 0x03A16A6Au,
+    0x01816A6Eu, 0x03A16A70u, 0x03016AC0u, 0x03A16ACAu, 0x00816AF0u, 0x01816AF5u, 0x03A16AF6u, 0x00816B30u,
+    0x01816B37u, 0x03A16B3Au, 0x01816B44u, 0x03A16B45u, 0x03016B50u, 0x03A16B5Au, 0x01816D6Eu, 0x03016D70u,
+    0x03A16D7Au, 0x01816E97u, 0x03A16E99u, 0x00816F4Fu, 0x03A16F50u, 0x00816F51u, 0x03A16F88u, 0x00816F8Fu,
+    0x03A16F93u, 0x0A816FE0u, 0x09016FE4u, 0x03A16FE5u, 0x08816FF0u, 0x0BA16FF2u, 0x03A16FF7u, 0x0CA17000u,
+    0x0BA187F8u, 0x0CA18800u, 0x0BA18B00u, 0x03A18CD6u, 0x0BA18CFFu, 0x0CA18D00u, 0x0BA18D09u, 0x03A18D1Fu,
+    0x0BA18D80u, 0x03A18DF3u, 0x0BA1AFF0u, 0x03A1AFF4u, 0x0BA1AFF5u, 0x03A1AFFCu, 0x0BA1AFFDu, 0x03A1AFFFu,
+    0x0CA1B000u, 0x03A1B123u, 0x0A81B132u, 0x03A1B133u, 0x0A81B150u, 0x03A1B153u, 0x0A81B155u, 0x03A1B156u,
+    0x0A81B164u, 0x03A1B168u, 0x0CA1B170u, 0x03A1B2FCu, 0x0081BC9Du, 0x0181BC9Fu, 0x0081BCA0u, 0x03A1BCA4u,
+    0x0301CCF0u, 0x03A1CCFAu, 0x0081CF00u, 0x03A1CF2Eu, 0x0081CF30u, 0x03A1CF47u, 0x0081D165u, 0x03A1D16Au,
+    0x0081D16Du, 0x03A1D183u, 0x0081D185u, 0x03A1D18Cu, 0x0081D1AAu, 0x03A1D1AEu, 0x0081D242u, 0x03A1D245u,
+    0x0BA1D300u, 0x03A1D357u, 0x0BA1D360u, 0x03A1D377u, 0x0301D7CEu, 0x03A1D800u, 0x0081DA00u, 0x03A1DA37u,
+    0x0081DA3Bu, 0x03A1DA6Du, 0x0081DA75u, 0x03A1DA76u, 0x0081DA84u, 0x03A1DA85u, 0x0181DA87u, 0x03A1DA8Bu,
+    0x0081DA9Bu, 0x03A1DAA0u, 0x0081DAA1u, 0x03A1DAB0u, 0x0081E000u, 0x03A1E007u, 0x0081E008u, 0x03A1E019u,
+    0x0081E01Bu, 0x03A1E022u, 0x0081E023u, 0x03A1E025u, 0x0081E026u, 0x03A1E02Bu, 0x0081E08Fu, 0x03A1E090u,
+    0x0081E130u, 0x03A1E137u, 0x0301E140u, 0x03A1E14Au, 0x0081E2AEu, 0x03A1E2AFu, 0x0081E2ECu, 0x0301E2F0u,
+    0x03A1E2FAu, 0x0341E2FFu, 0x03A1E300u, 0x0081E4ECu, 0x0301E4F0u, 0x03A1E4FAu, 0x0081E5EEu, 0x03A1E5F0u,
+    0x0301E5F1u, 0x03A1E5FBu, 0x0081E8D0u, 0x03A1E8D7u, 0x0081E944u, 0x03A1E94Bu, 0x0301E950u, 0x03A1E95Au,
+    0x02A1E95Eu, 0x03A1E960u, 0x0321ECACu, 0x03A1ECADu, 0x0321ECB0u, 0x03A1ECB1u, 0x04A1F000u, 0x0CA1F004u,
+    0x04A1F005u, 0x44A1F02Cu, 0x04A1F030u, 0x44A1F094u, 0x04A1F0A0u, 0x44A1F0AFu, 0x04A1F0B1u, 0x44A1F0C0u,
+    0x04A1F0C1u, 0x0CA1F0CFu, 0x44A1F0D0u, 0x04A1F0D1u, 0x44A1F0F6u, 0x03A1F100u, 0x0BA1F18Eu, 0x03A1F18Fu,
+    0x0BA1F191u, 0x03A1F19Bu, 0x44A1F1AEu, 0x0521F1E6u, 0x0CA1F200u, 0x44A1F203u, 0x0CA1F210u, 0x44A1F23Cu,
+    0x0CA1F240u, 0x44A1F249u, 0x0CA1F250u, 0x44A1F252u, 0x0CA1F260u, 0x44A1F266u, 0x0CA1F300u, 0x04A1F321u,
+    0x0CA1F32Du, 0x04A1F336u, 0x0CA1F337u, 0x04A1F37Du, 0x0CA1F37Eu, 0x0C01F385u, 0x0CA1F386u, 0x04A1F394u,
+    0x03A1F39Cu, 0x04A1F39Eu, 0x0CA1F3A0u, 0x0BA1F3B5u, 0x0CA1F3B7u, 0x0BA1F3BCu, 0x0CA1F3BDu, 0x0C01F3C2u,
+    0x0CA1F3C5u, 0x0C01F3C7u, 0x0CA1F3C8u, 0x0C01F3CAu, 0x0401F3CBu, 0x04A1F3CDu, 0x0CA1F3CFu, 0x04A1F3D4u,
+    0x0CA1F3E0u, 0x04A1F3F1u, 0x0CA1F3F4u, 0x04A1F3F5u, 0x0CA1F3F8u, 0x0C21F3FBu, 0x0CA1F400u, 0x04A1F43Fu,
+    0x0CA1F440u, 0x04A1F441u, 0x0C01F442u, 0x0CA1F444u, 0x0C01F446u, 0x0CA1F451u, 0x0C01F466u, 0x0CA1F479u,
+    0x0C01F47Cu, 0x0CA1F47Du, 0x0C01F481u, 0x0CA1F484u, 0x0C01F485u, 0x0CA1F488u, 0x0C01F48Fu, 0x0CA1F490u,
+    0x0C01F491u, 0x0CA1F492u, 0x0BA1F4A0u, 0x0CA1F4A1u, 0x0BA1F4A2u, 0x0CA1F4A3u, 0x0BA1F4A4u, 0x0CA1F4A5u,
+    0x0C01F4AAu, 0x0CA1F4ABu, 0x0BA1F4AFu, 0x0CA1F4B0u, 0x0BA1F4B1u, 0x0CA1F4B3u, 0x04A1F4FDu, 0x0CA1F4FFu,
+    0x0BA1F500u, 0x0CA1F507u, 0x0BA1F517u, 0x0CA1F525u, 0x0BA1F532u, 0x03A1F53Eu, 0x04A1F54Au, 0x0CA1F54Bu,
+    0x04A1F54Fu, 0x0CA1F550u, 0x04A1F568u, 0x0401F574u, 0x04A1F576u, 0x0C01F57Au, 0x04A1F57Bu, 0x0401F590u,
+    0x04A1F591u, 0x0C01F595u, 0x04A1F597u, 0x0CA1F5A4u, 0x04A1F5A5u, 0x03A1F5D4u, 0x04A1F5DCu, 0x03A1F5F4u,
+    0x04A1F5FAu, 0x0CA1F5FBu, 0x0C01F645u, 0x0CA1F648u, 0x0C01F64Bu, 0x03A1F650u, 0x02C1F676u, 0x0281F679u,
+    0x03A1F67Cu, 0x0CA1F680u, 0x0C01F6A3u, 0x0CA1F6A4u, 0x0C01F6B4u, 0x0CA1F6B7u, 0x0C01F6C0u, 0x0CA1F6C1u,
+    0x04A1F6C6u, 0x0C01F6CCu, 0x04A1F6CDu, 0x0CA1F6D0u, 0x04A1F6D3u, 0x0CA1F6D5u, 0x44A1F6D9u, 0x0CA1F6DCu,
+    0x04A1F6E0u, 0x0CA1F6EBu, 0x44A1F6EDu, 0x04A1F6F0u, 0x0CA1F6F4u, 0x44A1F6FDu, 0x03A1F700u, 0x04A1F774u,
+    0x03A1F780u, 0x04A1F7D5u, 0x44A1F7DAu, 0x0CA1F7E0u, 0x44A1F7ECu, 0x0CA1F7F0u, 0x44A1F7F1u, 0x03A1F800u,
+    0x43A1F80Cu, 0x03A1F810u, 0x43A1F848u, 0x03A1F850u, 0x43A1F85Au, 0x03A1F860u, 0x43A1F888u, 0x03A1F890u,
+    0x43A1F8AEu, 0x03A1F8B0u, 0x43A1F8BCu, 0x03A1F8C0u, 0x43A1F8C2u, 0x03A1F8D0u, 0x43A1F8D9u, 0x03A1F900u,
+    0x0C01F90Cu, 0x0CA1F90Du, 0x0C01F90Fu, 0x0CA1F910u, 0x0C01F918u, 0x0CA1F920u, 0x0C01F926u, 0x0CA1F927u,
+    0x0C01F930u, 0x0CA1F93Au, 0x04A1F93Bu, 0x0C01F93Cu, 0x0CA1F93Fu, 0x04A1F946u, 0x0CA1F947u, 0x0C01F977u,
+    0x0CA1F978u, 0x0C01F9B5u, 0x0CA1F9B7u, 0x0C01F9B8u, 0x0CA1F9BAu, 0x0C01F9BBu, 0x0CA1F9BCu, 0x0C01F9CDu,
+    0x0CA1F9D0u, 0x0C01F9D1u, 0x0CA1F9DEu, 0x03A1FA00u, 0x04A1FA54u, 0x44A1FA58u, 0x04A1FA60u, 0x44A1FA6Eu,
+    0x0CA1FA70u, 0x44A1FA7Du, 0x0CA1FA80u, 0x44A1FA8Bu, 0x0CA1FA8Eu, 0x0C01FAC3u, 0x0CA1FAC6u, 0x44A1FAC7u,
+    0x0CA1FAC8u, 0x44A1FAC9u, 0x0CA1FACDu, 0x44A1FADDu, 0x0CA1FADFu, 0x44A1FAEBu, 0x0CA1FAEFu, 0x0C01FAF0u,
+    0x44A1FAF9u, 0x03A1FB00u, 0x0301FBF0u, 0x03A1FBFAu, 0x44A1FC00u, 0x03A1FFFEu, 0x0CA20000u, 0x03A2FFFEu,
+    0x0CA30000u, 0x03A3FFFEu, 0x008E0001u, 0x03AE0002u, 0x008E0020u, 0x03AE0080u, 0x008E0100u, 0x03AE01F0u
+};
+
+/// The class value of a code point: its Line_Break class and flags.
+uint lbClass(uint cp)
+{
+    uint c = min(cp, 0x10FFFFu);
+    uint lo = 0u;
+    uint hi = 2000u;
+    // last entry whose start <= c
+    for (uint step = 0u; step < 12u; step++) {
+        if (hi - lo <= 1u) break;
+        uint mid = (lo + hi) >> 1u;
+        if ((LbRuns[mid] & 0x1FFFFFu) <= c) lo = mid; else hi = mid;
+    }
+    uint v = LbRuns[lo] & 0x7FE00000u;   // class and flags, not the start
+    if (c >= 0xAC00u && c <= 0xD7A3u && ((c - 0xAC00u) % 28u) == 0u) v = (v & 0x78000000u) | (LbH2 << 21u);
+    return v;
+}
+
+bool lbIn2(uint k, uint a, uint b) { return k == a || k == b; }
+bool lbIn3(uint k, uint a, uint b, uint c) { return k == a || k == b || k == c; }
+bool lbHangul(uint k) { return k == LbJL || k == LbJV || k == LbJT || k == LbH2 || k == LbH3; }
+bool lbHard(uint k) { return k == LbBK || k == LbCR || k == LbLF || k == LbNL; }
+uint lbBase(uint k) { return k == LbHY2010 ? LbBA : (k == LbDC ? LbAL : k); }
+
+/// Whether a line may break before the code point whose class value is `cls`; `nxt` is the next one's (0 at the end).
+uint lbStep(inout LbState s, uint cls, uint nxt)
+{
+    uint k0 = (cls >> 21u) & 63u;
+    uint fl = cls >> 27u;
+    uint cur = lbBase(k0);
+    uint n = lbBase((nxt >> 21u) & 63u);
+    uint nfl = nxt >> 27u;
+    bool wide = (fl & 1u) != 0u;
+    bool pi = (fl & 2u) != 0u;
+    bool pf = (fl & 4u) != 0u;
+    bool dc = k0 == LbDC;
+    bool aks = cur == LbAK || cur == LbAS || dc;
+    uint P = s.prev;
+    bool bwide = (s.prevFlags & 1u) != 0u;
+    uint res = 9u;
+    bool absorbed = false;
+
+    if (s.started == 0u) res = LbNoBreak;
+    else if (s.raw == LbBK) res = LbMandatory;                                  // LB4
+    else if (s.raw == LbCR && cur == LbLF) res = LbNoBreak;                     // LB5
+    else if (s.raw == LbCR || s.raw == LbLF || s.raw == LbNL) res = LbMandatory;
+    else if (lbHard(cur)) res = LbNoBreak;                                      // LB6
+    else if (cur == LbSP || cur == LbZW) res = LbNoBreak;                       // LB7
+    else if (s.core == LbZW) res = LbAllowed;                                   // LB8: ZW SP* ÷
+    else if (s.raw == LbZWJ) res = LbNoBreak;                                   // LB8a
+    else if (cur == LbCM || cur == LbZWJ) {                                     // LB9
+        if (P != LbBK && P != LbCR && P != LbLF && P != LbNL && P != LbSP && P != LbZW) { res = LbNoBreak; absorbed = true; }
+    }
+    uint rawk = cur;
+    if (!absorbed && (cur == LbCM || cur == LbZWJ)) cur = LbAL;                 // LB10
+
+    if (res == 9u) {
+        uint core = s.core;
+        bool numNext = n == LbNU;
+        if (cur == LbWJ || P == LbWJ) res = LbNoBreak;                          // LB11
+        else if (P == LbGL) res = LbNoBreak;                                    // LB12
+        else if (P != LbSP && P != LbBA && P != LbHY && cur == LbGL) res = LbNoBreak;
+        else if (cur == LbCL || cur == LbCP || cur == LbEX || cur == LbSY) res = LbNoBreak;   // LB13
+        else if (core == LbOP) res = LbNoBreak;                                 // LB14
+        else if (s.q15a != 0u) res = LbNoBreak;                                 // LB15a
+        else if (pf && cur == LbQU && (n == 0u || n == LbSP || n == LbGL || n == LbWJ || n == LbCL || n == LbQU || n == LbCP
+                                       || n == LbEX || n == LbIS || n == LbSY || lbHard(n) || n == LbZW)) res = LbNoBreak;   // LB15b
+        else if (P == LbSP && cur == LbIS && numNext) res = LbAllowed;          // LB15c
+        else if (cur == LbIS) res = LbNoBreak;                                  // LB15d
+        else if ((core == LbCL || core == LbCP) && cur == LbNS) res = LbNoBreak;   // LB16
+        else if (core == LbB2 && cur == LbB2) res = LbNoBreak;                  // LB17
+        else if (P == LbSP) res = LbAllowed;                                    // LB18
+        else if ((cur == LbQU && !pi) || (P == LbQU && s.prevPf == 0u)) res = LbNoBreak;   // LB19
+        else if ((cur == LbQU && !bwide && P != 0u) || (cur == LbQU && (n == 0u || (nfl & 1u) == 0u))   // LB19a
+                 || (P == LbQU && !wide) || (P == LbQU && s.quOpen != 0u)) res = LbNoBreak;
+        else if (cur == LbCB || P == LbCB) res = LbAllowed;                     // LB20
+        else if (s.hyOpen != 0u && cur == LbAL) res = LbNoBreak;                // LB20a
+        else if (cur == LbBA || cur == LbHY || cur == LbNS || P == LbBB) res = LbNoBreak;   // LB21
+        else if (s.hyHl != 0u && cur != LbHL) res = LbNoBreak;                  // LB21a
+        else if (P == LbSY && cur == LbHL) res = LbNoBreak;                     // LB21b
+        else if (cur == LbIN) res = LbNoBreak;                                  // LB22
+        else if (((P == LbAL || P == LbHL) && cur == LbNU) || (P == LbNU && (cur == LbAL || cur == LbHL))) res = LbNoBreak;   // LB23
+        else if ((P == LbPR && lbIn3(cur, LbID, LbEB, LbEM)) || (lbIn3(P, LbID, LbEB, LbEM) && cur == LbPO)) res = LbNoBreak;   // LB23a
+        else if (((P == LbPR || P == LbPO) && (cur == LbAL || cur == LbHL)) || ((P == LbAL || P == LbHL) && (cur == LbPR || cur == LbPO))) res = LbNoBreak;   // LB24
+        else if ((s.num != 0u && (cur == LbPO || cur == LbPR)) || ((s.num == 1u || s.num == 3u) && cur == LbNU)   // LB25
+                 || ((P == LbPO || P == LbPR) && cur == LbOP && (n == LbNU || n == LbIS))
+                 || ((P == LbPO || P == LbPR) && cur == LbNU) || ((P == LbHY || P == LbIS) && cur == LbNU)) res = LbNoBreak;
+        else if ((P == LbJL && (cur == LbJL || cur == LbJV || cur == LbH2 || cur == LbH3))   // LB26
+                 || ((P == LbJV || P == LbH2) && (cur == LbJV || cur == LbJT)) || ((P == LbJT || P == LbH3) && cur == LbJT)) res = LbNoBreak;
+        else if ((lbHangul(P) && cur == LbPO) || (P == LbPR && lbHangul(cur))) res = LbNoBreak;   // LB27
+        else if ((P == LbAL || P == LbHL) && (cur == LbAL || cur == LbHL)) res = LbNoBreak;   // LB28
+        else if ((P == LbAP && (cur == LbAK || cur == LbAS || dc)) || (s.aks1 != 0u && (cur == LbVF || cur == LbVI))   // LB28a
+                 || (s.aks2 != 0u && P == LbVI && (cur == LbAK || dc)) || (s.aks1 != 0u && aks && n == LbVF)) res = LbNoBreak;
+        else if (P == LbIS && (cur == LbAL || cur == LbHL)) res = LbNoBreak;    // LB29
+        else if (((P == LbAL || P == LbHL || P == LbNU) && cur == LbOP && !wide) || (P == LbCP && !bwide && lbIn3(cur, LbAL, LbHL, LbNU))) res = LbNoBreak;   // LB30
+        else if (P == LbRI && cur == LbRI && (s.ri & 1u) == 1u) res = LbNoBreak;   // LB30a
+        else if ((P == LbEB && cur == LbEM) || ((s.prevFlags & 8u) != 0u && cur == LbEM)) res = LbNoBreak;   // LB30b
+        else res = LbAllowed;                                                   // LB31
+    }
+
+    s.started = 1u;
+    s.raw = rawk;   // a mark that turned AL still counts as itself for LB8a
+    if (!absorbed) {
+        bool okp = P == 0u || P == LbOP || P == LbQU || P == LbGL || P == LbSP || P == LbZW || lbHard(P);
+        s.quOpen = cur == LbQU && (P == 0u || !bwide) ? 1u : 0u;
+        if (cur != LbSP) s.q15a = cur == LbQU && pi && okp ? 1u : 0u;
+        s.hyOpen = (cur == LbHY || k0 == LbHY2010) && (P == 0u || P == LbSP || P == LbZW || P == LbCB || P == LbGL || lbHard(P)) ? 1u : 0u;
+        s.hyHl = (cur == LbHY || cur == LbBA) && P == LbHL ? 1u : 0u;
+        uint num = 0u;
+        if (cur == LbNU) num = 1u;
+        else if (cur == LbSY || cur == LbIS) num = (s.num == 1u || s.num == 3u) ? 3u : 0u;
+        else if (cur == LbCL || cur == LbCP) num = (s.num == 1u || s.num == 3u) ? 2u : 0u;
+        s.num = num;
+        s.ri = cur == LbRI ? s.ri + 1u : 0u;
+        s.aks2 = s.aks1;
+        s.aks1 = aks ? 1u : 0u;
+        if (cur != LbSP) s.core = cur;
+        s.prev = cur;
+        s.prevFlags = fl;
+        s.prevPf = pf ? 1u : 0u;
+    }
+    return res;
+}

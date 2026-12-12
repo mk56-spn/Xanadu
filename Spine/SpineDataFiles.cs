@@ -12,14 +12,17 @@ public sealed record SpineBufferSave(string Pool, string File, int Rows, string?
 /// <summary>
 /// A world's <c>pool Buffer … { file: "name" }</c>s and their shader data files (<see cref="ShaderData"/>): each is
 /// filled from its file when the plan loads, and asked back from the GPU and written to it on <see cref="Save"/>, all
-/// through the bridge.
+/// through the bridge. A <c>pool Buffer … { bytes: "path" }</c> is filled with an asset's raw bytes and never saved.
 /// </summary>
 internal sealed class SpineDataFiles
 {
     private readonly List<SpineBufferSlot> _waiting = [];
     private readonly List<SpineBufferSave> _saved = [];
 
-    /// <summary>Fills each of the plan's file-backed buffers from its file; one with no file yet starts zeroed.</summary>
+    /// <summary>
+/// Fills each of the plan's file-backed buffers from its file (one with no file yet starts zeroed), and each
+/// <c>bytes:</c> buffer with its asset's raw bytes (a missing asset fails the load).
+/// </summary>
     public void Load(SpinePlan plan, IGpuBridge bridge)
     {
         foreach (SpineBufferSlot slot in _waiting)
@@ -30,6 +33,13 @@ internal sealed class SpineDataFiles
             return;
         foreach (SpineBufferSlot slot in plan.Buffers)
         {
+            if (slot.Asset is { } asset)
+            {
+                byte[] bytes = store.ReadAsset(asset)
+                    ?? throw new InvalidOperationException($"pool Buffer {slot.Name} reads bytes: \"{asset}\", which isn't under Assets/");
+                bridge.SetBuffer(slot.Name, ShaderData.AssetWords(slot.Name, asset, bytes, slot.Bytes));
+                continue;
+            }
             if (slot.File is not { } file || store.Read(file) is not { } rows)
                 continue;
             if (rows.Type != slot.Type || rows.Stride != slot.Stride)
