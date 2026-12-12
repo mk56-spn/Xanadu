@@ -73,6 +73,8 @@ public component RichText {
 
 /// What the text is doing, kept by rich_layout: seconds since it started typing, the link under the pointer and the
 /// one last clicked (0: none), when that was, the laid text's height in pixels, glyphs in all and shown so far.
+/// The rest is the layout cache's (kept.xs): the hash of what was laid (0: nothing kept), the ring row its glyphs
+/// start at, whether any is in a link, and on the clock when the typewriter is done and the last glyph shows.
 public component RichState {
     float clock;
     uint hover;
@@ -82,10 +84,16 @@ public component RichState {
     uint glyphs;
     uint shown;
     uint typing;
+    uint2 laid;
+    uint kept;
+    uint links;
+    float typed;
+    float revealed;
 }
 
 /// One glyph laid: its pen at the baseline (target pixels), em, code (an icon past RichIconBase), the line round it
-/// (top and height, pixels), its advance, its ordinal, flags and link, seconds since it was revealed (< 0: not yet),
+/// (top and height, pixels), its advance, its ordinal, flags and link, when it shows on the text's clock
+/// (`RichState.clock`; the typewriter's reveal is the clock less it, so a kept glyph types without being laid again),
 /// and its look's colours and numbers.
 public struct RichGlyph {
     float2 at;
@@ -97,7 +105,7 @@ public struct RichGlyph {
     uint index;
     uint flags;
     uint link;
-    float reveal;
+    float revealAt;
     float outline;      // outline width, em
     float4 colour;
     float4 accent;      // outline colour

@@ -17,7 +17,7 @@ public const float RichRevealTime = 0.28;
 
 // Doll 2: a glyph's quad for its layer, moved by its effects.
 system rich_corners
-    each corner c < 6 of RichGlyph g of entity e (in RichText t)
+    each corner c < 6 of RichGlyph g of entity e (in RichState rs)
 {
     static const float2 quadUv[6] = {
         float2(0.0, 0.0), float2(1.0, 0.0), float2(1.0, 1.0),
@@ -57,7 +57,8 @@ system rich_corners
     }
     float2 l = lerp(lo, hi, uv);
     float2 spot = g.at + l;
-    if (g.reveal < 0.0 || !need) {
+    float reveal = rs.clock - g.revealAt;
+    if (reveal < 0.0 || !need) {
         spot = g.at;
         l = float2(0.0, 0.0);
         lo = float2(0.0, 0.0);
@@ -85,7 +86,7 @@ system rich_corners
         if ((f & RichBounce) != 0u) move.y -= abs(sin(time * freq * 1.5 + idx * 0.35)) * amp * 1.8;
         if ((f & RichSpin) != 0u) angle += time * freq * 1.2 + idx * 0.4;
 
-        float k = saturate(g.reveal / RichRevealTime);
+        float k = saturate(reveal / RichRevealTime);
         uint mode = (f >> RichRevealShift) & 3u;
         if (mode == 0u) { scale *= richOutBack(k); angle += (1.0 - k) * 0.6; }
         else if (mode == 1u) move.y -= (1.0 - k) * (1.0 - k) * g.size * 0.9;
@@ -175,7 +176,7 @@ float4 richOver(float4 top, float4 under)
 
 // Doll 3: a glyph's background, its shadow and glow, or its ink.
 system rich_look
-    each fragment px of entity e (in RichText t, in RichState s, in DrawRect r, in DynamicMesh mesh)
+    each fragment px of entity e (in RichState s, in DrawRect r, in DynamicMesh mesh)
 {
     RichGlyph g = mesh.at<RichGlyph>(px.primId);
     FontSlot* fs = font_cache.slots;
@@ -189,7 +190,7 @@ system rich_look
     float edge = 0.75 * texel / (2.0 * TextSpread);
     uint layer = (g.flags >> RichLayerShift) & 3u;
     uint mode = (g.flags >> RichRevealShift) & 3u;
-    float k = saturate(g.reveal / RichRevealTime);
+    float k = saturate((s.clock - g.revealAt) / RichRevealTime);
     float shownBy = mode == 3u ? 1.0 : mode == 2u ? k : saturate(k * 3.0);
     bool hovered = g.link != 0u && s.hover == g.link;
     float flash = (g.link != 0u && s.clicked == g.link) ? saturate(1.0 - (s.clock - s.clickedAt) / 0.5) : 0.0;

@@ -235,8 +235,7 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
   `DynamicMesh`; `rich_corners` moves glyphs (wave, shake, tornado, pulse, swing, bounce, spin, italic, reveal) and
   `rich_look` shades the font strip's field (bold, outline, glow, neon, shadow, gradient, rainbow, glitch, shimmer,
   underline, strike) and draws inline icons. The tags are listed at the top of `engine/rich/rich.xs`; `misc/rich_text`
-  shows them all (`./run.sh game --stack=misc/rich_text`). Checked by eye. Left: a glyph cache so unchanged text
-  isn't laid again each frame, a parallel layout for long texts, and fonts beyond the mono ASCII strip.
+  shows them all (`./run.sh game --stack=misc/rich_text`). Checked by eye. Left: a parallel layout for long texts.
 - **Fonts on the GPU (`engine/font/`, 2026-12-12):** a font is its own file's bytes in a `pool Buffer … { bytes: }`
   (`fonts.xs`: Source Sans 3 Variable), and everything is read on the GPU: the table directory, cmap (formats 4 and 12)
   and hmtx (`sfnt.xs`), variations (`variations.xs`: fvar, avar, gvar deltas with IUP, HVAR), shaping (`shape.xs`:
@@ -247,7 +246,16 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
   mono strip's field, so every effect works on outlines too. `[font=sans]`, `[weight=N]` in rich text. Measured
   (Tools/Bench, spec in scratch, the demo): `rich_layout` ~12 M cycles a frame summed over threads, laying every text
   again each frame; `draw sort` ~14 M (§10.1's known cost); `font_decode` ~0.5 M. Fragment costs aren't lapped in
-  Spine mode. Left: a layout cache, per-pixel curve bands.
+  Spine mode. Left: per-pixel curve bands.
+- **Layout cache (`engine/rich/kept.xs`, 2026-12-13):** `rich_layout` hashes what a layout reads (the markup's bytes,
+  every `RichText` field, the `DrawRect`) into `RichState.laid`; while it holds, the text's glyphs stay where they were
+  laid, in a ring of rows (`rich_kept.glyphs`) its `DynamicMesh` keeps pointing at, and the frame only reads them back
+  for the link under the pointer and the typewriter's progress. Nothing in a glyph depends on time: it holds `revealAt`
+  on the text's clock, and the corners and the look work the reveal out from `RichState.clock`. The ring is never
+  freed; a text's rows count as whole until the ring has gone round far enough to reach them, and then it lays again.
+  Measured (Tools/Bench): `rich_layout` 16.8 M → 0.84 M cycles a frame on misc/rich_text, 27.3 M → 0.85 M on the tour,
+  2.4 M → 0.24 M on the dialogue. The look, ~12.4 G cycles a frame (exact curve distance per pixel), is now the cost
+  that matters.
 - **Fallback and the code face (2026-12-12):** a character Sans has no glyph for (shaped to .notdef) is drawn by the next
   engine font that has one (`fontFallback`: Symbols 2, Emoji, Mono, with U+FE0F/FE0E presentation), at that font's own
   advance; the mono strip does the same past ASCII instead of drawing `?`. `[font=code]` (`RichText.face` 2) is JetBrains
