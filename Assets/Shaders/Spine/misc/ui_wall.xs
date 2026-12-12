@@ -100,6 +100,10 @@ public struct WallPlane {
 };
 
 /// The wall draws into this, with a depth buffer; WallScreen shows it.
+/// Holding it runs (x3).
+const uint WallRun = 0u;
+pool Buffer wallBinds[1] { type: Bind, rows: 24, file: "misc/ui_wall_binds" };
+
 pool Surface wallView[1] { format: rgba16f, size: screen, depthStencil: true, life: one_frame };
 
 uint wallHash(uint a, uint b, uint c)
@@ -201,6 +205,12 @@ system wall_plant
             parentId: UiNoParent, owner: 0u, rank: 0u, paintRank: 0u, flags: 0u) to root;
         add UiContainer(flags: UiIsContainer | UiHorizontal | UiAutoWidth | UiAutoHeight, main: UiAlignStart,
             cross: UiAlignEnd, columns: 0u, padding: 0.0, spacing: WallTowerGap, rowSpacing: 0.0, skew: 0.0) to root;
+        for (uint i = 0u; i < wallBinds.rows; i++) {
+            Bind row = wallBinds[i];
+            if (!bindWorks(row)) continue;
+            let bind = spawn;
+            add Bind(action: row.action, key: row.key, buttons: row.buttons, push: row.push, padButtons: row.padButtons, padAxis: row.padAxis) to bind;
+        }
         let scene = spawn;
         add WallScene(eye: float4(0.0, -eyeHeight, 0.0, 0.0), lens: float4(pitch, 1.0, 1.0, 0.0)) to scene;
         add Target(wallView.claim()) to scene;
@@ -384,20 +394,20 @@ float4 wallRect(UiLaid l, UiLaidWorld lw)
     return float4(b.xy, b.zw - b.xy);
 }
 
-/// The eye starts in the middle of the plaza; WASD walk (Shift runs), the arrows turn and look.
+/// The eye starts in the middle of the plaza; the stick walks (WASD, a pad's left stick; Shift or the left shoulder
+/// runs), the second stick turns and looks (the arrows, the right stick). The binds: Assets/ShaderData/misc/ui_wall_binds.xsd.
 system wall_walk
-    after wall_view, input_ingest
+    after wall_view, input_actions
     once
 {
     uint scene = wall_plant.state[7];
     if (scene == 0u) return;
     float4 walk = float4(0.0, 0.0, 0.0, 0.0);   // strafe, forward, turn, look
     uint input = input_ingest.state[0];
-    if (input != 0u && has<KeyBits>(input - 1u)) {
-        KeyBits k = get<KeyBits>(input - 1u);
-        float run = keyHeld(k, KeyLeftShift) || keyHeld(k, KeyRightShift) ? 3.0 : 1.0;
-        walk = float4(keyAxis(k, KeyA, KeyD) * run, keyAxis(k, KeyS, KeyW) * run, keyAxis(k, KeyLeft, KeyRight),
-            keyAxis(k, KeyUp, KeyDown));
+    if (input != 0u && has<Actions>(input - 1u)) {
+        Actions a = get<Actions>(input - 1u);
+        float run = actionHeld(a, WallRun) ? 3.0 : 1.0;
+        walk = float4(actionStick(a) * float2(run, -run), actionStick2(a));
     }
     WallScene* s = at<WallScene>(scene - 1u);
     float yaw = s->eye.w + walk.z * 1.6 * dt;

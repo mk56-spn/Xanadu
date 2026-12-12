@@ -5,8 +5,8 @@ import xanadu.art;
 
 // ── The ship ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/// The ship: flown by the stick, dashing on Space, hurt by what touched it last frame, firing at the pointer on its own
-/// (more bolts, faster, with each level) and letting off a ring of them on the right button.
+/// The ship: flown by the stick, dashing on Space, hurt by what touched it last frame, firing on its own at the pointer
+/// or where the second stick points (more bolts, faster, with each level) and letting off a ring of them on a nova.
 system swarm_ship
     after swarm_grid_fill
     each entity e (inout Motion m, inout Health h, inout Pilot p, in Radius r) with SwarmHero
@@ -29,6 +29,7 @@ system swarm_ship
         float3 view = swarmView();
         stick = actionStick(a);
         pointer = (ptr.at - view.xy) / max(view.z, 1e-4);
+        if (length(actionStick2(a)) > 0.3) pointer = m.at + actionStick2(a) * 100.0;
         nova = actionHeld(a, SwarmNova);
         dash = actionPressed(a, SwarmDash);
     }

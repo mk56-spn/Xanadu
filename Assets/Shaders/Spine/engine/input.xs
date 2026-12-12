@@ -1,16 +1,19 @@
 module engine.input;
 
 // The player's input in the world. Each frame the host sends what is held (Spine/SpineInput.cs): a bit for every key
-// by SDL scancode, and the pointer on the world's target with its buttons and wheel. input_ingest keeps it on one
+// by SDL scancode, the pointer on the world's target with its buttons and wheel, and every pad plugged in. input_ingest keeps it on one
 // entity, the input, and works out from the frame before what was pressed and what was let go. A system reads it after
 // input_ingest, from the entity input_ingest.state[0] - 1 names (0 there: no input yet), once it has<KeyBits>:
 // `KeyBits k = get<KeyBits>(id)`, then keyHeld(k, KeyW), keyPressed(k, KeySpace), keyStick(k).
 //
 // A game listens for actions, not keys. It names its actions (0..31, a bit each) and spawns a Bind for every way of
 // working one: `let b = spawn; add Bind(action: Dash, key: KeySpace) to b;`. A bind to an axis (ActionStickX..
-// ActionStick2Y) pushes it by `push` while held. input_binds runs every bind at once and input_actions gathers them on
-// the input entity's Actions, after input_ingest: `Actions a = get<Actions>(id)`, then actionHeld(a, Dash),
-// actionPressed(a, Dash), actionStick(a). The binds are entities, so a rebind is a change of data, never of code.
+// ActionStick2Y) pushes it by `push` while held; a bind to a pad's axis (`padAxis: PadLeftX`) pushes it as far as the
+// stick is pushed, or works a button action once pushed past half way. input_binds runs every bind at once and
+// input_actions gathers them on the input entity's Actions, after input_ingest: `Actions a = get<Actions>(id)`, then
+// actionHeld(a, Dash), actionPressed(a, Dash), actionStick(a). The binds are entities, so a rebind is a change of data,
+// never of code; a game keeps its binds in a shader data file (`pool Buffer binds[1] { type: Bind, rows: 32,
+// file: "…" }`) and spawns one for each row that works anything (bindWorks), as game/swarm does.
 
 public const uint InputKeyWords = 8u;   // 256 scancodes: every key but media and keypad extras
 
@@ -23,6 +26,17 @@ public struct InputPointer {
 
 inbox uint inputKeys[8];
 inbox InputPointer inputPointer[1];
+
+/// A pad as sent, one row a pad plugged in: its buttons held (a bit a PadSouth.. code), its sticks (left x, y, right x,
+/// y; -1..1, y down) and its triggers (0..1).
+public struct InputGamepad {
+    float4 sticks;
+    float2 triggers;
+    uint held;
+    uint slot;
+};
+
+inbox InputGamepad inputGamepads[4];
 
 /// Every key, a bit a scancode (0..127 in the first of each pair, 128..255 in the second): held now, pressed this
 /// frame, let go this frame. Fields, not arrays: a component is sized with sizeof, which takes no array.
@@ -46,14 +60,32 @@ public component Pointer {
     int wheel;
 }
 
-/// One way to work an action: a key (an SDL scancode, 0 for none) and/or pointer buttons (1 left, 2 right, 4 middle).
-/// For an axis action, how far it pushes while held (1 or -1).
+/// Every pad's buttons and sticks, gathered as one pad (any pad works it): buttons held, pressed this frame and let go
+/// this frame (a bit a PadSouth.. code), the sticks (left x, y, right x, y; -1..1, y down, past the dead zone) and the
+/// triggers (0..1), and how many pads are plugged in.
+public component Gamepad {
+    uint held;
+    uint pressed;
+    uint released;
+    uint plugged;
+    float4 sticks;
+    float2 triggers;
+}
+
+/// One way to work an action: a key (an SDL scancode, 0 for none), pointer buttons (1 left, 2 right, 4 middle), pad
+/// buttons (padBit(PadSouth) | …) and/or a pad axis (PadLeftX.., 0 for none). For an axis action, how far it pushes
+/// while held (1 or -1), and the way a pad axis pushes it.
 public component Bind {
     uint action;
     uint key = 0;
     uint buttons = 0;
     int push = 1;
+    uint padButtons = 0;
+    uint padAxis = 0;
 }
+
+/// Whether a bind (a row of a binds file) works anything; an empty row doesn't.
+bool bindWorks(Bind b) { return b.key != 0u || b.buttons != 0u || b.padButtons != 0u || b.padAxis != 0u; }
 
 /// The game's actions this frame, on the input entity: a bit an action held, pressed this frame and let go this
 /// frame, and the two sticks the axis binds push (x right, y down, each never longer than 1).
@@ -76,6 +108,56 @@ bool actionPressed(Actions a, uint action) { return (a.pressed & (1u << action))
 bool actionReleased(Actions a, uint action) { return (a.released & (1u << action)) != 0u; }
 float2 actionStick(Actions a) { return a.stick; }
 float2 actionStick2(Actions a) { return a.stick2; }
+
+// Pad buttons, as SDL numbers them; a bind takes padBit(code).
+public const uint PadSouth = 0u;
+public const uint PadEast = 1u;
+public const uint PadWest = 2u;
+public const uint PadNorth = 3u;
+public const uint PadBack = 4u;
+public const uint PadGuide = 5u;
+public const uint PadStart = 6u;
+public const uint PadLeftStick = 7u;
+public const uint PadRightStick = 8u;
+public const uint PadLeftShoulder = 9u;
+public const uint PadRightShoulder = 10u;
+public const uint PadUp = 11u;
+public const uint PadDown = 12u;
+public const uint PadLeft = 13u;
+public const uint PadRight = 14u;
+public uint padBit(uint code) { return 1u << code; }
+
+// Pad axes a bind may read (Bind.padAxis): the sticks (y down) and the triggers.
+public const uint PadLeftX = 1u;
+public const uint PadLeftY = 2u;
+public const uint PadRightX = 3u;
+public const uint PadRightY = 4u;
+public const uint PadLeftTrigger = 5u;
+public const uint PadRightTrigger = 6u;
+
+/// How far a stick must go before it counts; past it the push grows from 0 again.
+public const float PadDeadZone = 0.2;
+
+bool padHeld(Gamepad p, uint code) { return (p.held & (1u << code)) != 0u; }
+bool padPressed(Gamepad p, uint code) { return (p.pressed & (1u << code)) != 0u; }
+bool padReleased(Gamepad p, uint code) { return (p.released & (1u << code)) != 0u; }
+
+/// A pad axis (PadLeftX..PadRightTrigger) as it stands; 0 for none.
+float padAxisValue(Gamepad p, uint axis)
+{
+    if (axis >= 1u && axis <= 4u) return p.sticks[axis - 1u];
+    if (axis == 5u) return p.triggers.x;
+    if (axis == 6u) return p.triggers.y;
+    return 0.0;
+}
+
+/// A stick past its dead zone, the push grown from 0 at its edge, never longer than 1.
+float2 padStick(float2 s)
+{
+    float l = length(s);
+    if (l <= PadDeadZone) return float2(0.0, 0.0);
+    return s / l * min(1.0, (l - PadDeadZone) / (1.0 - PadDeadZone));
+}
 
 // SDL scancodes for the keys games use most.
 public const uint KeyA = 4u;
@@ -118,10 +200,13 @@ bool keyReleased(KeyBits k, uint code) { return inputBit(k.released, k.releasedH
 /// -1, 0 or 1 from a pair of keys: `less` held pulls down, `more` held pushes up.
 float keyAxis(KeyBits k, uint less, uint more) { return (keyHeld(k, more) ? 1.0 : 0.0) - (keyHeld(k, less) ? 1.0 : 0.0); }
 
-/// A stick from summed pushes: each axis clamped to -1..1, the whole never longer than 1.
+/// Fixed-point steps a whole push, for summing analog pushes with atomics.
+public const float InputPushSteps = 1024.0;
+
+/// A stick from summed pushes (InputPushSteps a whole push): each axis clamped to -1..1, the whole never longer than 1.
 float2 inputStick(int x, int y)
 {
-    float2 s = clamp(float2(float(x), float(y)), float2(-1.0, -1.0), float2(1.0, 1.0));
+    float2 s = clamp(float2(float(x), float(y)) / InputPushSteps, float2(-1.0, -1.0), float2(1.0, 1.0));
     float l = length(s);
     return l > 1.0 ? s / l : s;
 }
@@ -130,7 +215,8 @@ float2 inputStick(int x, int y)
 /// A stick from WASD and the arrows, x right and y down, never longer than 1.
 float2 keyStick(KeyBits k)
 {
-    return inputStick(int(keyAxis(k, KeyA, KeyD) + keyAxis(k, KeyLeft, KeyRight)), int(keyAxis(k, KeyW, KeyS) + keyAxis(k, KeyUp, KeyDown)));
+    float2 s = float2(keyAxis(k, KeyA, KeyD) + keyAxis(k, KeyLeft, KeyRight), keyAxis(k, KeyW, KeyS) + keyAxis(k, KeyUp, KeyDown));
+    return inputStick(int(s.x * InputPushSteps), int(s.y * InputPushSteps));
 }
 
 /// One thread: the input entity made the first frame, then each frame this frame's input on it, against the last.
@@ -143,12 +229,13 @@ system input_ingest
         let e = spawn;
         add KeyBits() to e;
         add Pointer() to e;
+        add Gamepad() to e;
         add Actions() to e;
         state[0] = e.id + 1u;
         return;
     }
     uint id = state[0] - 1u;
-    if (!has<KeyBits>(id) || !has<Pointer>(id)) return;
+    if (!has<KeyBits>(id) || !has<Pointer>(id) || !has<Gamepad>(id)) return;
 
     KeyBits* k = at<KeyBits>(id);
     uint4 now = uint4(0u, 0u, 0u, 0u), nowHigh = uint4(0u, 0u, 0u, 0u);
@@ -175,6 +262,26 @@ system input_ingest
     p->released = p->held & ~sent.held;
     p->held = sent.held;
     p->wheel = sent.wheel;
+
+    // Every pad as one: buttons and triggers together, each stick the furthest pushed of them.
+    Gamepad* pad = at<Gamepad>(id);
+    uint held = 0u;
+    float2 left = float2(0.0, 0.0), right = float2(0.0, 0.0), triggers = float2(0.0, 0.0);
+    uint plugged = min(inputGamepads.count, 4u);
+    for (uint i = 0u; i < plugged; i++) {
+        InputGamepad row = inputGamepads[i];
+        held |= row.held;
+        float2 l = padStick(row.sticks.xy), r = padStick(row.sticks.zw);
+        if (length(l) > length(left)) left = l;
+        if (length(r) > length(right)) right = r;
+        triggers = max(triggers, saturate(row.triggers));
+    }
+    pad->pressed = held & ~pad->held;
+    pad->released = pad->held & ~held;
+    pad->held = held;
+    pad->plugged = plugged;
+    pad->sticks = float4(left, right);
+    pad->triggers = triggers;
 }
 
 /// A thread a bind: what it works this frame, gathered in input_actions' lists (a bit an action, a sum an axis).
@@ -183,13 +290,21 @@ system input_binds
     each entity e (in Bind b)
 {
     uint id = input_ingest.state[0];
-    if (id == 0u || !has<KeyBits>(id - 1u) || !has<Pointer>(id - 1u)) return;
-    bool on = (b.key != 0u && keyHeld(get<KeyBits>(id - 1u), b.key)) || (b.buttons & get<Pointer>(id - 1u).held) != 0u;
-    if (!on) return;
-    if (b.action < 32u)
-        InterlockedOr(input_actions.now[0], 1u << b.action);
-    else if (b.action < 36u)
-        InterlockedAdd(input_actions.now[1u + b.action - 32u], asuint(b.push));
+    if (id == 0u || !has<KeyBits>(id - 1u) || !has<Pointer>(id - 1u) || !has<Gamepad>(id - 1u)) return;
+    Gamepad pad = get<Gamepad>(id - 1u);
+    bool on = (b.key != 0u && keyHeld(get<KeyBits>(id - 1u), b.key)) || (b.buttons & get<Pointer>(id - 1u).held) != 0u
+        || (b.padButtons & pad.held) != 0u;
+    float push = on ? float(b.push) : 0.0;
+    if (b.padAxis != 0u) {
+        float along = padAxisValue(pad, b.padAxis) * float(b.push);
+        if (b.action >= 32u) push += along;   // an axis takes the stick as far as it goes, the wrong way too
+        else on = on || along > 0.5;
+    }
+    if (b.action < 32u) {
+        if (on) InterlockedOr(input_actions.now[0], 1u << b.action);
+    }
+    else if (b.action < 36u && push != 0.0)
+        InterlockedAdd(input_actions.now[1u + b.action - 32u], asuint(int(round(push * InputPushSteps))));
 }
 
 /// One thread: the binds' frame on the input entity's Actions, against the frame before; the lists emptied for the next.

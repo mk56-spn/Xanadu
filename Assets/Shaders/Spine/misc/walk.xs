@@ -9,7 +9,7 @@ use render.forward;
 use render.lights.clustered;
 
 // WALK: a test bed for lighting on shapes (Docs/xslang/lighting.md). A 200 m by 200 m ground, a walker you move with
-// WASD (Q and E turn), and a place built of boxes: a house lit only through its door and window (bounced light, leaks),
+// WASD or a pad's left stick (Q and E or the right stick turn; the binds are Assets/ShaderData/misc/walk_binds.xsd), and a place built of boxes: a house lit only through its door and window (bounced light, leaks),
 // a portico (an overhang over a row of columns), stairs to a platform, a pergola of thin slats (striped penumbrae),
 // a block knocked askew; some spheres, a Bézier canopy, five lamps and the sun. Every thing is a shape
 // (engine/mesh.xs), lit by render/forward.xs; each slot's technique is a dropdown.
@@ -19,6 +19,8 @@ use render.lights.clustered;
 
 public const float WalkHalf = 100.0;
 const uint WalkBlocks = 59u;
+
+pool Buffer walkBinds[1] { type: Bind, rows: 16, file: "misc/walk_binds" };
 
 /// How fast the walker goes (m/s) and turns (radians a second).
 [Default(5)] uniform float pace;
@@ -41,6 +43,12 @@ system walk_start
     let eye = spawn;
     add View() to eye;
     state[0] = eye.id + 1u;
+    for (uint i = 0u; i < walkBinds.rows; i++) {
+        Bind row = walkBinds[i];
+        if (!bindWorks(row)) continue;
+        let bind = spawn;
+        add Bind(action: row.action, key: row.key, buttons: row.buttons, push: row.push, padButtons: row.padButtons, padAxis: row.padAxis) to bind;
+    }
 
     let ground = spawn;
     add SheetSurface to ground;
@@ -206,18 +214,18 @@ system walk_start
     }
 }
 
-/// The walker: WASD move it over the ground (never off it), Q and E turn it; the eye follows behind.
+/// The walker: the stick moves it over the ground (never off it), the second stick's x turns it; the eye follows behind.
 system walk_move
-    after walk_start, input_ingest
+    after walk_start, input_actions
     each entity e (inout Transform t) with Walker
 {
     float2 stick = float2(0.0, 0.0);
     float turning = 0.0;
     uint input = input_ingest.state[0];
-    if (input != 0u && has<KeyBits>(input - 1u)) {
-        KeyBits k = get<KeyBits>(input - 1u);
-        stick = keyStick(k);
-        turning = keyAxis(k, KeyQ, KeyE);
+    if (input != 0u && has<Actions>(input - 1u)) {
+        Actions a = get<Actions>(input - 1u);
+        stick = actionStick(a);
+        turning = actionStick2(a).x;
     }
     float yaw = t.angles.y + turning * turnRate * dt;
     float3 ahead = float3(sin(yaw), 0.0, cos(yaw));

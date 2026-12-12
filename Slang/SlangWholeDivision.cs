@@ -12,9 +12,15 @@ namespace Xanadu.Slang;
 /// </summary>
 public static partial class SlangWholeDivision
 {
-    /// <summary>A name declared int or uint (<c>int count</c>, <c>static const int trail</c>, <c>for (int i …</c>).</summary>
-    [GeneratedRegex(@"\b(?:int|uint)\s+([A-Za-z_]\w*)")]
-    private static partial Regex IntName();
+    /// <summary>
+    /// A name declared with a type (<c>int count</c>, <c>static const int trail</c>, <c>for (int i …</c>,
+    /// <c>float l = …</c>, <c>uint state[1]</c>): the type, then the name.
+    /// </summary>
+    [GeneratedRegex(@"\b([A-Za-z_]\w*)\s+([A-Za-z_]\w*)\s*(?=[=;,)\[:])")]
+    private static partial Regex Declaration();
+
+    /// <summary>Words that come before a name without being its type (<c>return l;</c>, <c>add Bolt to b;</c>).</summary>
+    private static readonly HashSet<string> NotTypes = ["return", "else", "case", "goto", "to", "in", "out", "inout", "of", "with", "after"];
 
     /// <summary>A function returning int or uint, up to its body's brace.</summary>
     [GeneratedRegex(@"\b(?:int|uint)\s+[A-Za-z_]\w*\s*\([^)]*\)\s*\{")]
@@ -26,14 +32,37 @@ public static partial class SlangWholeDivision
     /// <summary>XS002: each whole-number division where a float is wanted.</summary>
     public static IEnumerable<SlangProblem> Check(string code)
     {
-        var ints = new HashSet<string>(StringComparer.Ordinal);
-        foreach (Match match in IntName().Matches(code))
-            ints.Add(match.Groups[1].Value);
+        var declared = new Dictionary<string, List<(int At, bool Whole)>>(StringComparer.Ordinal);
+        foreach (Match match in Declaration().Matches(code))
+        {
+            string type = match.Groups[1].Value;
+            if (NotTypes.Contains(type))
+                continue;
+            string name = match.Groups[2].Value;
+            if (!declared.TryGetValue(name, out List<(int At, bool Whole)>? places))
+                declared[name] = places = [];
+            places.Add((match.Index, type is "int" or "uint"));
+        }
+
+        // A name is whole where its nearest declaration before that point says int or uint: a float l in one
+        // function isn't the uint l of another.
+        bool WholeName(string word, int at)
+        {
+            if (!declared.TryGetValue(word, out List<(int At, bool Whole)>? places))
+                return false;
+            bool whole = false;
+            foreach ((int place, bool isWhole) in places)
+            {
+                if (place > at)
+                    break;
+                whole = isWhole;
+            }
+            return whole;
+        }
         var intBodies = new List<(int Start, int End)>();
         foreach (Match match in IntFunction().Matches(code))
             intBodies.Add((match.Index + match.Length, SlangLint.ScopeEnd(code, match.Index + match.Length)));
 
-        bool Whole(string word) => WholeLiteral(word) || ints.Contains(word);
 
         for (int at = 0; at < code.Length; at++)
         {
@@ -61,7 +90,8 @@ public static partial class SlangWholeDivision
                 continue;
 
             string left = code[leftStart..leftEnd], right = code[rightStart..rightEnd];
-            if (!Whole(left) || !Whole(right) || !WholeProduct(code, leftStart, Whole) || WantsInt(code, leftStart, ints, intBodies))
+            bool Whole(string word) => WholeLiteral(word) || WholeName(word, leftStart);
+            if (!Whole(left) || !Whole(right) || !WholeProduct(code, leftStart, Whole) || WantsInt(code, leftStart, w => WholeName(w, leftStart), intBodies))
                 continue;
 
             (int line, int column) = SlangLint.Place(code, leftStart);
@@ -104,7 +134,7 @@ public static partial class SlangWholeDivision
     /// Whether the expression at an offset gives an int: inside an index's brackets or a for's
     /// header, the value of an int being declared or assigned, or what an int function returns.
     /// </summary>
-    private static bool WantsInt(string code, int at, HashSet<string> ints, List<(int Start, int End)> intBodies)
+    private static bool WantsInt(string code, int at, Func<string, bool> wholeName, List<(int Start, int End)> intBodies)
     {
         int square = 0, round = 0;
         int i = at - 1;
@@ -126,7 +156,7 @@ public static partial class SlangWholeDivision
 
         string statement = code[(i + 1)..at].TrimStart();
         Match target = Regex.Match(statement, @"^(?:(?:static|const)\s+)*(?:(int|uint)\s+\w+|(\w+)(?:\s*\[[^\]]*\])?)\s*[+\-*%]?=(?!=)");
-        if (target.Success && (target.Groups[1].Success || ints.Contains(target.Groups[2].Value)))
+        if (target.Success && (target.Groups[1].Success || wholeName(target.Groups[2].Value)))
             return true;
         return statement.StartsWith("return", StringComparison.Ordinal) && intBodies.Exists(b => b.Start <= at && at < b.End);
     }

@@ -5,7 +5,7 @@ import xanadu.art;
 
 // SWARM: a twin-stick arena survival game, all of it on the Spine, as a test of the GPU ECS. WASD or the arrows fly the
 // ship, the pointer aims and it fires on its own, Space dashes (unhurt while it lasts), the right button lets off a
-// nova. Foes pour in from the edges ever faster, in three kinds; each one killed drops a gem, and gems level the guns up.
+// nova. On a pad: the left stick flies, the right stick aims, A dashes, B or the right shoulder lets off a nova. Foes pour in from the edges ever faster, in three kinds; each one killed drops a gem, and gems level the guns up.
 // R starts again; after a death, so does a press of Space or a click.
 //
 // What it tests: thousands of entities spawned and despawned a frame from many systems at once (foes, bolts, sparks,
@@ -33,13 +33,16 @@ public const uint SwarmMostFoes = 6000u;
 /// Every seed brings other foes from other places.
 [Default(1)] uniform uint seed;
 
-/// What the player does: an action a bit (engine.input). The keys and buttons for each are Bind entities that
-/// swarm_start spawns, so they are data: the stick from WASD and the arrows, dash on Space or Left Shift, nova on E or
-/// the right button, restart on R, again (after a death) on Space or a click.
+/// What the player does: an action a bit (engine.input). The keys, buttons and pad for each are rows of the binds file
+/// (Assets/ShaderData/game/swarm/binds.xsd), a Bind entity each: the stick from WASD, the arrows and the left stick,
+/// the second stick (aim) from the right stick, dash on Space, Left Shift or A, nova on E, the right button, B or the
+/// right shoulder, restart on R or Start, again (after a death) on Space, a click or A.
 public const uint SwarmDash = 0u;
 public const uint SwarmNova = 1u;
 public const uint SwarmRestart = 2u;
 public const uint SwarmAgain = 3u;
+
+pool Buffer swarmBinds[1] { type: Bind, rows: 32, file: "game/swarm/binds" };
 
 /// What a thing is: one tag a kind.
 public tag SwarmHero;
@@ -154,21 +157,12 @@ system swarm_start
     list float clock[4];   // seconds survived, foes owed, seconds dead
 
     if (state[0] == 0u) {
-        let left = spawn;   add Bind(action: ActionStickX, key: KeyA, push: -1) to left;
-        let right = spawn;  add Bind(action: ActionStickX, key: KeyD) to right;
-        let up = spawn;     add Bind(action: ActionStickY, key: KeyW, push: -1) to up;
-        let down = spawn;   add Bind(action: ActionStickY, key: KeyS) to down;
-        let left2 = spawn;  add Bind(action: ActionStickX, key: KeyLeft, push: -1) to left2;
-        let right2 = spawn; add Bind(action: ActionStickX, key: KeyRight) to right2;
-        let up2 = spawn;    add Bind(action: ActionStickY, key: KeyUp, push: -1) to up2;
-        let down2 = spawn;  add Bind(action: ActionStickY, key: KeyDown) to down2;
-        let dash = spawn;   add Bind(action: SwarmDash, key: KeySpace) to dash;
-        let dash2 = spawn;  add Bind(action: SwarmDash, key: KeyLeftShift) to dash2;
-        let nova = spawn;   add Bind(action: SwarmNova, key: KeyE) to nova;
-        let nova2 = spawn;  add Bind(action: SwarmNova, buttons: 2u) to nova2;
-        let again = spawn;  add Bind(action: SwarmRestart, key: KeyR) to again;
-        let again2 = spawn; add Bind(action: SwarmAgain, key: KeySpace) to again2;
-        let again3 = spawn; add Bind(action: SwarmAgain, buttons: 1u) to again3;
+        for (uint i = 0u; i < swarmBinds.rows; i++) {
+            Bind row = swarmBinds[i];
+            if (!bindWorks(row)) continue;
+            let bind = spawn;
+            add Bind(action: row.action, key: row.key, buttons: row.buttons, push: row.push, padButtons: row.padButtons, padAxis: row.padAxis) to bind;
+        }
         let floor = spawn;
         add SwarmFloor to floor;
         add DrawRect(rect: float4(0.0, 0.0, screenSize)) to floor;
