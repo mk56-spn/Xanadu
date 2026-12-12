@@ -35,7 +35,7 @@ public sealed class PointGridTests
     {
         SpineHelper point = Ir().Helpers.Single(helper => helper.Name == "_spineGrid_cloth");
         Assert.That(point.Line, Is.EqualTo(6));
-        Assert.That(point.Text, Does.StartWith("float3 _spineGrid_cloth(float2 _uv, uint _eid, Wave w) { SpineGridPoint v = spineGridPoint(_uv, _eid);"));
+        Assert.That(point.Text, Does.StartWith("groupshared float3 _spineGridAt_cloth[121]; float3 _spineGrid_cloth(float2 _uv, uint _eid, Wave w) { SpineGridPoint v = spineGridPoint(_uv, _eid);"));
         Assert.That(point.Text.Split('\n')[2].Trim(), Is.EqualTo("v.place(float3(v.uv.x, v.uv.y, w.height * lift));"));
         Assert.That(point.Text, Does.EndWith("return v.at; }"));
     }

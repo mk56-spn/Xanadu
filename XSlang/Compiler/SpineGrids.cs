@@ -4,13 +4,17 @@ namespace XSlang.Compiler;
 /// Lowers <c>each point v of grid (a, b) of entity e (columns)</c> (<see cref="PointGridDomain"/>, spine.md §9.3 item 3,
 /// level 2) to what the back end already draws: the body becomes a function of the point's uv that returns where
 /// <c>v.place(p)</c> put it, and a meshlet system over the same entities cuts the grid into tiles (engine.mesh's
-/// <c>meshTile</c>), places each corner by the entity's <c>Transform</c> and takes its normal from the points a step
-/// either side. The function keeps the body's lines, so its problems land on them.
+/// <c>meshTile</c>), works out each point of a tile and the ring round it once into group memory, placed by the
+/// entity's <c>Transform</c>, and takes a corner's normal from the points either side. The function keeps the body's
+/// lines, so its problems land on them.
 /// </summary>
 internal static class SpineGrids
 {
     /// <summary>The meshlet's sizes: a tile of up to 8 x 8 cells, as engine.mesh cuts its shapes.</summary>
     private const string Corners = "81", Triangles = "128";
+
+    /// <summary>A full tile's points with the ring around them: 11 x 11.</summary>
+    private const int Ring = 121;
 
     public static (SpineHelper Point, SpineGeometrySystem Draw) Lower(SystemItem sys, PointGridDomain g, string body, int bodyLine, string label)
     {
@@ -30,6 +34,9 @@ internal static class SpineGrids
         string grid = $"uint2(uint({g.Across}), uint({g.Down}))";
         string args = string.Concat(g.Columns.Select(column => $", {column.Name}"));
         string at(string uv) => $"{point}({uv}, {g.Entity}.id{args})";
+        string shared = $"_spineGridAt_{sys.Name}";
+        // The tile's points with a ring around it, each worked out once by the group and kept placed in the world; a
+        // corner's normal comes from the kept points either side (clamped to the shape's edge, never past it).
         string draw = $$"""
             {
                 uint _view = viewDrawing(view_find.found, view_find.drawing);
@@ -39,13 +46,18 @@ internal static class SpineGrids
                 if (!_seen) return;
                 View _v = get<View>(_view - 1u);
                 Placement3 _place = meshPlacing({{transform}});
-                const float _h = 0.001;
+                uint _w = _tile.cells.x + 3u;
+                for (uint _i = _m.thread; _i < _w * (_tile.cells.y + 3u); _i += 32u) {
+                    float2 _uv = meshGridRingUv(_tile, _i, _w);
+                    {{shared}}[_i] = _place.toWorld({{at("_uv")}});
+                }
+                GroupMemoryBarrierWithGroupSync();
                 for (uint _i = _m.thread; _i < _tile.corners; _i += 32u) {
+                    uint _k = (_i / (_tile.cells.x + 1u) + 1u) * _w + _i % (_tile.cells.x + 1u) + 1u;
+                    float3 _at = {{shared}}[_k];
+                    float3 _n = normalize(cross({{shared}}[_k + _w] - {{shared}}[_k - _w], {{shared}}[_k + 1u] - {{shared}}[_k - 1u]));
                     float2 _uv = _tile.uv(_i);
-                    MeshPoint _p = meshGridPoint(_place, {{at("_uv")}},
-                        {{at("_uv + float2(_h, 0.0)")}}, {{at("_uv - float2(_h, 0.0)")}},
-                        {{at("_uv + float2(0.0, _h)")}}, {{at("_uv - float2(0.0, _h)")}});
-                    _m.setCorner(_i, viewClip(_v, _p.at), _uv, _uv, float2(1.0, 1.0), _p.at, _p.normal);
+                    _m.setCorner(_i, viewClip(_v, _at), _uv, _uv, float2(1.0, 1.0), _at, _n);
                 }
                 for (uint _i = _m.thread; _i < _tile.triangles; _i += 32u) {
                     uint3 _k = _tile.triangle(_i);
@@ -55,7 +67,7 @@ internal static class SpineGrids
             """;
         var domain = new MeshletDomain("_m", Corners, Triangles, null, Entity: g.Entity, Columns: columns,
             Parts: $"meshTilesOf({grid})", With: g.With);
-        return (new SpineHelper(point, text, bodyLine, label),
+        return (new SpineHelper(point, $"groupshared float3 {shared}[{Ring}]; " + text, bodyLine, label),
             new SpineGeometrySystem(sys.Name, sys.IsPublic, domain, sys.Launch, sys.After, sys.When, draw, [], sys.Line, label));
     }
 

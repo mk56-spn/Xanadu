@@ -258,7 +258,9 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
    (`PointGridDomain`, `XSlang/Compiler/SpineGrids.cs`). The body becomes a function of the point's uv on the body's
    own lines (`_spineGrid_<system>`; `v.uv`, `v.entity`, `v.place(p)` in the shape's own space), and a meshlet system
    over the same entities cuts the grid into engine.mesh's 8 x 8 tiles, places each corner by the entity's
-   `Transform` (added as a column when not listed) and takes its normal from the points a step either side.
+   `Transform` (added as a column when not listed) and takes its normal from the points a step either side. The
+   group works out a tile's points and the ring round them once each into group memory (121 calls of the body a
+   tile, not 81 x 5), placed in the world once; the normals read the kept neighbours, clamped at the shape's edge.
    Columns are `in` only; a bare `return` in the body is an error (the function returns the point). `meshPointAt(id,
    px)` now takes the pixel: exact for the library's shapes, the corners' point and normal for any other. `misc/walk`
    has a flag written this way. Left: `primId` per triangle, normals given by the body, and a grid sized by the

@@ -222,13 +222,12 @@ MeshTile meshGridTile(uint2 cells, uint part)
     return meshTile(c, part);
 }
 
-/// A grid shape's corner in the world: its point placed, and its normal from the points a step either side.
-MeshPoint meshGridPoint(Placement3 place, float3 at, float3 u1, float3 u0, float3 v1, float3 v0)
+/// Point `i` of tile `t` and the ring round it (`w` across, cells.x + 3): its uv on the grid, clamped to the shape's edge.
+float2 meshGridRingUv(MeshTile t, uint i, uint w)
 {
-    MeshPoint p;
-    p.at = place.toWorld(at);
-    p.normal = normalize(cross(place.toWorld(v1) - place.toWorld(v0), place.toWorld(u1) - place.toWorld(u0)));
-    return p;
+    uint row = i / w;
+    int2 at = int2(t.first + uint2(i % w, row)) - int2(1, 1);
+    return float2(clamp(at, int2(0, 0), int2(t.total))) / float2(t.total);
 }
 
 /// Cells along a stretch `span` long at `p`, about MeshCellPixels each on screen, within `least` and `most`.
