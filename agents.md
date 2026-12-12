@@ -306,6 +306,8 @@ Prefer deferring test to the end of phase before a commit, as to not spend waste
 - Temporary probes (a log line, an outbox read back) are fine as bisect steps,
   each one asking a question the last answer raised. Take every one out before
   you call the work done.
+- **The frame target is 240 Hz** (4.17 ms, `FrameTarget` in Core): it is a rhythm game. Judge a frame's cost
+  against that, never against 60 Hz.
 - **Perf:** `./run.sh devtools autopsy game|editor|labs|animator` records a launch and
   opens the frame autopsy (`Docs/host.md` §5.10).
 

@@ -1,3 +1,4 @@
+using Xanadu.Core;
 using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
 using Xanadu.Host.Tools.ShaderEditing;
@@ -13,8 +14,8 @@ namespace Xanadu.Tools.Shaders;
 /// </summary>
 internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, FooterSystem footer) : BaseSystem
 {
-    /// <summary>What one frame of the stack may cost on the GPU: its fixed step.</summary>
-    private const double BudgetMs = PreviewRun.FixedStep * 1000.0;
+    /// <summary>What one frame may cost on the GPU: the game's 240 Hz target (<see cref="FrameTarget"/>).</summary>
+    private const double BudgetMs = FrameTarget.BudgetMs;
 
     private bool? _over;
 
@@ -22,7 +23,7 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
     public static long? PauseAt { get; set; }
 
     /// <summary>The frames RUN runs fast: ten seconds of the fixed step.</summary>
-    private const int FastFrames = 600;
+    private const int FastFrames = 10 * FrameTarget.Hz;
 
     /// <summary>From <c>--then=step:N</c>, <c>--then=run</c> or <c>--then=reset</c>: pressed once, the frame after the pause.</summary>
     public static (ToolCommand Command, int Times)? Then { get; set; }
@@ -100,7 +101,7 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
         }
 
         string gpu = perf is { Samples: > 0 }
-            ? $" · {perf.TotalMs:0.00} / {BudgetMs:0.0} ms" + (perf.TotalDeltaMs is { } d ? $" ({(d >= 0 ? "+" : "")}{d:0.00})" : "")
+            ? $" · {perf.TotalMs:0.00} / {BudgetMs:0.00} ms" + (perf.TotalDeltaMs is { } d ? $" ({(d >= 0 ? "+" : "")}{d:0.00})" : "")
             : "";
         bool over = perf is { Samples: > 0 } && perf.TotalMs > BudgetMs;
         if (_over != over)

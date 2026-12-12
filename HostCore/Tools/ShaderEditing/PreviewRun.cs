@@ -1,3 +1,4 @@
+using Xanadu.Core;
 using MoonWorks.Graphics;
 using Xanadu.Rendering;
 using Xanadu.Ui.Systems.Canvas;
@@ -39,11 +40,11 @@ internal sealed class PreviewRun(CanvasRenderer renderer, Handle host, Handle su
     /// <summary>Whether a material was ever put in: before one, nothing runs and nothing is counted.</summary>
     private bool _made;
 
-    /// <summary>The time a stepped frame takes.</summary>
-    public const float FixedStep = 1f / 60;
+    /// <summary>The time a stepped frame takes: one frame of the game's 240 Hz (<see cref="FrameTarget"/>).</summary>
+    public const float FixedStep = 1f / FrameTarget.Hz;
 
-    /// <summary>The most frames a seek runs: past it the clock stops short, not to hang the tool on a far scrub.</summary>
-    private const int MostSeekFrames = 3600;
+    /// <summary>The most frames a seek runs (a minute of them): past it the clock stops short, not to hang the tool on a far scrub.</summary>
+    private const int MostSeekFrames = 60 * FrameTarget.Hz;
 
     /// <summary>The longest frame a running stack is handed, so a hitch doesn't throw its simulation.</summary>
     private const float LongestStep = 0.1f;

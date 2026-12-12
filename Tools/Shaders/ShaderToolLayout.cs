@@ -54,7 +54,7 @@ internal sealed class ShaderToolLayout
             {
                 new Custom(p => Crumbs = p.Row().Cross(StackCrossAlignment.Center)),
                 new Custom(p => Note = p.Text("", UiType.Small).DimText().Fit(), grow: 1),
-                new Custom(p => RunClock = p.Text("frame 000000 · 0000.00 s · 00.00 / 16.7 ms", UiType.Small, align: TextAlign.Right).DimText()),
+                new Custom(p => RunClock = p.Text("frame 000000 · 0000.00 s · 00.00 / 4.17 ms", UiType.Small, align: TextAlign.Right).DimText()),
                 new Custom(p => FixtureButton = Tool(p, "FIXTURE xxxxxxxxxxxx", ToolCommand.Fixture,
                     "The fixture the stack runs from in place of its host (its fixture.slang): the next one, then none").Hidden()),
                 new Custom(p => PauseButton = p.RunToggle(running: true).Secondary().With(UiCommand.Of(ToolCommand.Pause)).Tooltip(
@@ -64,9 +64,9 @@ internal sealed class ShaderToolLayout
                     "Stop the paused frame one node earlier: everything as it stood after the pass before").Hidden()),
                 new Custom(p => NodeOn = Tool(p, "NODE ▶", ToolCommand.NodeOn,
                     "Run the paused frame one node further: everything as it stood after the next pass").Hidden()),
-                new Custom(p => Tool(p, "STEP", ToolCommand.Step, "Run the stack one frame (1/60 s of its clock), then hold; pauses it first if running")),
+                new Custom(p => Tool(p, "STEP", ToolCommand.Step, "Run the stack one frame (1/240 s of its clock, the game's frame), then hold; pauses it first if running")),
                 new Custom(p => Tool(p, "RUN 10 s", ToolCommand.RunFast,
-                    "Run the stack 600 frames (10 s of its clock) as fast as the GPU goes, then hold: what its lists look like after a while")),
+                    "Run the stack 2400 frames (10 s of its clock) as fast as the GPU goes, then hold: what its lists look like after a while")),
                 new Custom(p => Tool(p, "RESET", ToolCommand.Reset,
                     "Start the stack again: its kept lists, histories and caches dropped and its clock at 0, as a new compile does, without compiling")),
                 ViewSwitch,
