@@ -196,6 +196,9 @@ public sealed record SpinePlan(
     /// <summary>The indexes into pools and lists an IDE build checks, by site number (<see cref="SpineBoundsHits"/>).</summary>
     public IReadOnlyList<XSlang.Compiler.SpineSite> BoundsSites { get; init; } = [];
 
+    /// <summary>The files of the program's <c>sound</c>s (game paths), each at the number its name stands for: what the host's bank plays.</summary>
+    public IReadOnlyList<string> Sounds { get; init; } = [];
+
     /// <summary>Presence kinds: every component, then every tag.</summary>
     public int KindCount => Components.Count + Tags.Count;
 

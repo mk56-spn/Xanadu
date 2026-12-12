@@ -142,6 +142,9 @@ public sealed record TextureItem(Span At, int Line, string Name, bool Layers) : 
 /// <summary><c>[public] tag Name;</c>.</summary>
 public sealed record TagItem(Span At, int Line, string Name, bool IsPublic = false) : Item(At, Line);
 
+/// <summary><c>sound SoundHit = "Assets/Audio/Gameplay/hit.flac";</c>: a sound the host plays when a system asks for it by that name.</summary>
+public sealed record SoundItem(Span At, int Line, string Name, string File) : Item(At, Line);
+
 /// <summary><c>name(arguments) [after a, b] [when v];</c> at the top level: a library system used with these arguments (<c>present(shown);</c>).</summary>
 public sealed record UseItem(Span At, int Line, string Name, IReadOnlyList<string> Arguments, string? When = null, IReadOnlyList<string>? After = null) : Item(At, Line)
 {

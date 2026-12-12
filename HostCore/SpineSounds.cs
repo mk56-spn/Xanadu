@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Linq;
 using System.Diagnostics;
 using Xanadu.Audio;
 using Xanadu.GpuBridge;
@@ -12,17 +14,8 @@ namespace Xanadu.Host;
 /// </summary>
 internal sealed class SpineSounds : IDisposable
 {
-    /// <summary>The sounds, in the order <c>engine.sound</c> numbers them (<c>SoundTick</c>, <c>SoundHit</c>, …).</summary>
-    private static readonly string[] Files =
-    [
-        "Assets/Audio/Ui/textentry-type.flac",
-        "Assets/Audio/Gameplay/hit.flac",
-        "Assets/Audio/Ui/menu-select.flac",
-        "Assets/Audio/Ui/menu-up.flac",
-        "Assets/Audio/Ui/menu-down.flac",
-        "Assets/Audio/Ui/menu-error.flac",
-        "Assets/Audio/Ui/menu-back.flac",
-    ];
+    /// <summary>The files of the plan's sounds, as the bank was made from them.</summary>
+    private IReadOnlyList<string> _files = [];
 
     private readonly record struct Cue(uint Sound, uint Frame, float Volume, float Pitch, float Pan);
 
@@ -37,12 +30,24 @@ internal sealed class SpineSounds : IDisposable
     /// </summary>
     private const uint WarmupFrames = 120;
 
-    private readonly SoundBank _bank = new(Files);
+    private SoundBank _bank = new([]);
     private readonly long[] _stamped = new long[Stamps];
     private long _heard = -1, _lastReport = Stopwatch.GetTimestamp();
     private int _cues, _missed;
     private double _sum, _least = double.MaxValue, _most;
     private long _framesSum;
+
+    /// <summary>
+    /// The sounds a plan declares (<c>sound Name = "file";</c>, numbered in program order): the bank is made again when
+    /// they differ from the last plan's, and keeps its decoded sounds when they don't.
+    /// </summary>
+    public void Use(IReadOnlyList<string> files)
+    {
+        if (files.SequenceEqual(_files))
+            return;
+        _bank.Dispose();
+        (_files, _bank) = (files, new SoundBank([.. files]));
+    }
 
     /// <summary>Frame <paramref name="frame"/> is being recorded now: what its cues are timed from.</summary>
     public void Recording(long frame) => _stamped[frame % Stamps] = Stopwatch.GetTimestamp();

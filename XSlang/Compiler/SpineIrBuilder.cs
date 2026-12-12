@@ -41,6 +41,7 @@ public static class SpineIrBuilder
         List<SpineFragmentSystem> fragments = [];
         List<SpineHelper> helpers = [];
         List<IReadOnlyDictionary<string, string>> worldCaps = [];
+        List<string> sounds = [];
 
         foreach (XsFile file in program.Files)
         {
@@ -60,6 +61,11 @@ public static class SpineIrBuilder
                         break;
                     case TagItem tag:
                         tags.Add(new SpineTag(tag.Name, tag.IsPublic, tag.Line, file.Label, fileModule));
+                        break;
+                    case SoundItem sound:
+                        // A sound is its number in the plan's list, which the host's bank plays it by.
+                        helpers.Add(new SpineHelper(sound.Name, $"static const uint {sound.Name} = {sounds.Count}u;", sound.Line, file.Label));
+                        sounds.Add(sound.File);
                         break;
                     case InboxItem inbox:
                         inboxes.Add(new SpineInbox(inbox.Name, inbox.Type, inbox.Size));
@@ -116,6 +122,7 @@ public static class SpineIrBuilder
             LoopSites = watches.Loops ?? [],
             AssertSites = watches.Asserts ?? [],
             BoundsSites = watches.Bounds ?? [],
+            Sounds = sounds,
         };
     }
 

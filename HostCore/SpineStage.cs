@@ -62,6 +62,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
     {
         bool keep = _world is { Active: true } && Fault is null;
         Plan = plan;
+        _sounds.Use(plan.Sounds);
         _world ??= renderer.CreateSpineWorld();
         Begin();
         _world.Load(plan, keep);

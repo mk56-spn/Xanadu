@@ -185,6 +185,9 @@ public sealed record SpineIr(
 
     /// <summary>The indexes into pools and lists an IDE build checks, by site number (<see cref="SpineBounds"/>).</summary>
     public IReadOnlyList<SpineSite> BoundsSites { get; init; } = [];
+
+    /// <summary>The files of the program's <c>sound</c>s (game paths), each at the number its name stands for.</summary>
+    public IReadOnlyList<string> Sounds { get; init; } = [];
 }
 
 /// <summary>Result of front-end XSlang compilation into <see cref="SpineIr"/>.</summary>

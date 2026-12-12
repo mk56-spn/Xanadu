@@ -135,6 +135,7 @@ public static class SpineBackend
             LoopSites = ir.LoopSites,
             AssertSites = ir.AssertSites,
             BoundsSites = ir.BoundsSites,
+            Sounds = ir.Sounds,
         };
     }
 

@@ -8,14 +8,15 @@ module engine.sound;
 
 public const uint SoundMostCues = 64u;
 
-// The sounds, numbered as the host's list is (SpineSounds.Files): the same order in both places.
-public const uint SoundTick = 0u;
-public const uint SoundHit = 1u;
-public const uint SoundSelect = 2u;
-public const uint SoundUp = 3u;
-public const uint SoundDown = 4u;
-public const uint SoundError = 5u;
-public const uint SoundBack = 6u;
+// The engine's sounds. A sound is a name for a file the host plays: `sound Name = "file";` anywhere in a program
+// (a game adds its own), numbered across the program as the compiler meets them; the plan lists the files.
+sound SoundTick = "Assets/Audio/Ui/textentry-type.flac";
+sound SoundHit = "Assets/Audio/Gameplay/hit.flac";
+sound SoundSelect = "Assets/Audio/Ui/menu-select.flac";
+sound SoundUp = "Assets/Audio/Ui/menu-up.flac";
+sound SoundDown = "Assets/Audio/Ui/menu-down.flac";
+sound SoundError = "Assets/Audio/Ui/menu-error.flac";
+sound SoundBack = "Assets/Audio/Ui/menu-back.flac";
 
 /// A sound to play: which, the frame it was asked in, a share of its volume, its pitch (1: as recorded) and where it
 /// sits left to right (-1 left, 0 centre, 1 right).

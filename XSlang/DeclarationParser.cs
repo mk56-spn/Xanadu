@@ -51,6 +51,7 @@ internal static class DeclarationParser
             "use" => Import(cursor, first),
             "component" => Component(cursor, first, isPublic),
             "tag" => Tag(cursor, first, isPublic),
+            "sound" => Sound(cursor, first),
             "query" => Query(cursor, first),
             "inbox" => Inbox(cursor, first),
             "outbox" => Outbox(cursor, first, said),
@@ -267,6 +268,17 @@ internal static class DeclarationParser
         string name = cursor.Name();
         cursor.Expect(";");
         return new TagItem(Through(cursor, first), first.Line, name, isPublic);
+    }
+
+    private static SoundItem Sound(Cursor cursor, Token first)
+    {
+        string name = cursor.Name();
+        cursor.Expect("=");
+        string file = cursor.Expression(";").Trim();
+        cursor.Expect(";");
+        if (file.Length < 2 || file[0] != '"' || file[^1] != '"')
+            throw cursor.Error($"sound {name} names its file in quotes: sound {name} = \"Assets/Audio/….flac\";");
+        return new SoundItem(Through(cursor, first), first.Line, name, file[1..^1]);
     }
 
     private static QueryItem Query(Cursor cursor, Token first)
