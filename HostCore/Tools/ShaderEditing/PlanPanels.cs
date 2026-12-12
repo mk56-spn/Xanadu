@@ -118,10 +118,14 @@ internal sealed class PlanPanels : IDisposable
             if (at is not null && plan.Named(at) is { IsNull: false } thing && !thing.Tags.Has<Selected>())
                 plan.Pick(thing);
         }
-        _resources.Show(plan, session.GetComponent<ShaderPreview>().View is EffectPreview { Spine.Active: true } fx ? fx.Spine.Gauges : null);
+        _resources.Show(plan, session.GetComponent<ShaderPreview>().View is EffectPreview { Spine.Active: true } fx ? fx.Spine : null);
         _inspector.Show(plan, perf);
         board.Light(plan.Picked is { IsNull: false } picked ? picked.GetComponent<Name>().Value : null);
     }
 
-    public void Dispose() => _presses.Dispose();
+    public void Dispose()
+    {
+        _presses.Dispose();
+        _resources.Dispose();
+    }
 }

@@ -315,7 +315,7 @@ internal sealed class EffectPreview : IEditorPreview
     /// <summary>What the instrumenting reads (the probes' window, the shape sites' canvas), set on the material each frame.</summary>
     private readonly Dictionary<string, Vector4> _probes = [];
 
-    public void UseProbe(string uniform, Vector4 value) => _probes[uniform] = value;
+    public void UseProbe(string uniform, Vector4 value) => _spine.UseProbe(uniform, _probes[uniform] = value);
 
     /// <summary>The camera, set on the material and the overlays each frame.</summary>
     private Vector4 _camera = new(0, 0, 1, 0);

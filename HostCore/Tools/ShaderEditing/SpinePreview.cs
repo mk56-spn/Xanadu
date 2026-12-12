@@ -26,6 +26,7 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
 {
     private static readonly OutboxId<uint> RangesOutbox = new(FrameRanges.List);
     private static readonly OutboxId<uint> LoopHitsOutbox = new(SpineLoopHits.Outbox);
+    private readonly SpineInspection _inspection = new();
 
     private readonly CanvasRenderer _renderer = renderer;
     private readonly Handle _backdrop = backdrop;
@@ -101,7 +102,7 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
         SpinePlan plan = SpineModules.CompileWithImports(Files(label, source), [spineRoot], instrumentation, guardLoops: true);
         ShaderParam[] parms =
         [
-            .. plan.Scalars.Select(s => new ShaderParam(
+            .. plan.Scalars.Where(s => !SpinePick.Owns(s.Name)).Select(s => new ShaderParam(
                 s.Name, s.Offset, s.Size,
                 IsInt: s.Type.StartsWith("uint", StringComparison.Ordinal) || s.Type.StartsWith("int", StringComparison.Ordinal),
                 Default: s.Default,
@@ -165,6 +166,16 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
         _plan = null;
         if (_display.IsValid)
             CanvasServer.Current.SetVisible(_display, false);
+    }
+
+    /// <summary>The entity INSPECT picked and what it holds (<see cref="SpineInspection"/>).</summary>
+    public SpineInspection Inspection => _inspection;
+
+    /// <summary>The pixel inspector's pixel (<see cref="PixelInspect.Uniform"/>) picks what the world draws there.</summary>
+    public void UseProbe(string uniform, Vector4 value)
+    {
+        if (uniform == PixelInspect.Uniform)
+            _inspection.Aim(value.Z > 0 ? new Vector2(value.X, value.Y) : null);
     }
 
     /// <summary>Snapshots the running world into the one slot the IDE keeps (taken at the next frame).</summary>
@@ -294,6 +305,7 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
             return;
         DebugStepCut? cut = _stepCut is { } s ? new DebugStepCut(s) : null;
         _sounds.Recording(_frameIndex);
+        _inspection.Run(_host.Bridge, _plan);
         try
         {
             _host.RunFrame(commands, _target, _frameIndex, Math.Max(0, _frameIndex - 1), _time, _dt, Xanadu.Core.Rendering.ShaderClock.Beat, cut);

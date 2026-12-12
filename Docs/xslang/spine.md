@@ -502,9 +502,14 @@ every edit.
 
 RESOURCES lists the plan's lists, values and images; a game's author thinks in entities.
 
-- [ ] **Pick and inspect.** Clicking the viewport in an inspect mode names the Doll 1 entity drawn there (draw prep
-      already knows each fragment's `e`, §1); an inspector shows its components and tags, read back from the world,
-      and an edit writes a component through the bridge by name (§8.6 stage 2's "the CPU writes components by name").
+- [x] **Pick and inspect** (2026-12-12): with INSPECT on, the pixel picked on a Spine stack names what is drawn there.
+      The IDE's builds carry `SpinePick`: every look's fragment that paints there (alpha over 5%) on the final frame
+      records its entity, depth, paint order and whether it is opaque; a one-thread system clears that each frame and
+      copies the inspected entity's key and rows out. RESOURCES' ENTITY section (`EntityRows`) shows its id,
+      revision, tags and each component's fields live, and offers the others drawn at the pixel (a press inspects
+      one). On top first: ordered looks no opaque one hides, painted last first; then opaque, nearest first.
+- [ ] **Edit an inspected component** through the bridge by name (§8.6 stage 2's "the CPU writes components by name"):
+      a field row becomes a field the author types into, written with `ISpineWorld.Add(entity, SpineValue)`.
 - [ ] **The world browser.** F3's world viewer (`SpineWorldViewer`) as a dock: archetypes, counts, and the entities
       of one, filtered by tag. Once §10.7's entity tree is mirrored, a hierarchy.
 - [x] **Cap gauges** (2026-12-12): `ISpineWorld.Gauges` (`SpineWorldGauges`, read back with the error words: the
@@ -563,6 +568,6 @@ A game is tens of files joined by `use`.
 1. ~~§12.2 binds from a data file, and pads~~ (done 2026-12-12).
 2. ~~§12.5 loop guards and the edit journal~~ (done 2026-12-12); lost-device recovery left.
 3. ~~§12.3 compiles that keep the world, then snapshots~~ (done 2026-12-12).
-4. §12.4 pick and inspect; ~~the cap gauges and §10.6's overflow runs~~ (done 2026-12-12).
+4. ~~§12.4 pick and inspect, the cap gauges and §10.6's overflow runs~~ (done 2026-12-12); editing what is inspected left.
 5. §12.2 record and replay; §12.8 the game exe running a stack.
 6. The rest: §12.5 bounds checks and asserts, §12.6, §12.7, the frame ring.

@@ -8,32 +8,38 @@ using Xanadu.Slang;
 namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
-/// The RESOURCES side panel: a Spine world's gauges (<see cref="WorldGauges"/>), then every resource of the open
+/// The RESOURCES side panel: a Spine world's gauges (<see cref="WorldGauges"/>) and the entity INSPECT picked
+/// (<see cref="EntityRows"/>), then every resource of the open
 /// stack's plan with its kind and size, then every pass, as
 /// rows (<see cref="PlanRows"/>). Pressing a row selects that thing; the inspector shows it. Rows are made again
 /// whenever the plan or the selection changes.
 /// </summary>
-internal sealed class ResourcesPanel
+internal sealed class ResourcesPanel : IDisposable
 {
     private readonly UiNode _column;
     private UiNode _rows;
     private int _shown = -1;
     private readonly WorldGauges _gauges;
+    private readonly EntityRows _entity;
 
     public ResourcesPanel(UiNode region)
     {
         _column = region.Column().Grow().Pad(UiMetrics.Space.Xs).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Stretch);
         _gauges = new WorldGauges(_column);
+        _entity = new EntityRows(_column);
         _column.Row().Height(PlanRows.RowHeight).Cross(StackCrossAlignment.Center).Text("RESOURCES", UiType.Small).DimText();
         _column.Add(new Scroll(grow: 1, stretch: true) { new Custom(p => _rows = p.Column().Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Stretch)) });
     }
 
     public UiNode Node => _column;
 
-    /// <summary>The plan's rows, made again when it changes, and the running Spine world's gauges (none: hidden).</summary>
-    public void Show(StackPlan plan, Xanadu.Spine.SpineWorldGauges? gauges)
+    public void Dispose() => _entity.Dispose();
+
+    /// <summary>The plan's rows, made again when it changes, and the running Spine world's gauges and inspected entity (none: hidden).</summary>
+    public void Show(StackPlan plan, SpinePreview? spine)
     {
-        _gauges.Show(gauges);
+        _gauges.Show(spine?.Gauges);
+        _entity.Show(spine?.Inspection);
         if (plan.Version == _shown)
             return;
         _shown = plan.Version;
