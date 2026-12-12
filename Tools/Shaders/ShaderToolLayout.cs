@@ -36,7 +36,16 @@ internal sealed class ShaderToolLayout
             UiCommand.Of(ToolCommand.Spirv)),
     ];
 
+    private static readonly ModeSwitchOption[] SizeOptions =
+    [
+        new("FIT", UiRole.Chosen, "Render the game at the viewport's own pixels", UiCommand.Of(ToolCommand.SizeFit)),
+        new("1080", UiRole.Chosen, "Render the game at its full 1920x1080 and show it scaled into the viewport", UiCommand.Of(ToolCommand.SizeFull)),
+        new("540", UiRole.Chosen, "Render the game at half size, 960x540, and show it scaled into the viewport", UiCommand.Of(ToolCommand.SizeHalf)),
+        new("270", UiRole.Chosen, "Render the game at a quarter size, 480x270, and show it scaled into the viewport", UiCommand.Of(ToolCommand.SizeQuarter)),
+    ];
+
     public Shell Shell { get; }
+    public ModeSwitch SizeSwitch { get; } = new(SizeOptions);
     public ModeSwitch ViewSwitch { get; }
     public UiNode Crumbs, Note, Save, Revert, RunClock, CutWords, PauseButton, NodeBack, NodeOn, FixtureButton, TrianglesButton, UvButton, InspectButton, UndefinedButton, ValuesButton, CostButton, CompareButton, ExplorerButton, ResourcesButton, DataButton, PerfButton, OutputButton;
     public UiNode ExplorerSlot, ResourcesSlot, CodeSlot, BarSlot, SideSlot, DividerSlot, ViewBar, Preview, InspectorSlot, FooterSlot, PerfSlot, OutputSlot;
@@ -70,6 +79,8 @@ internal sealed class ShaderToolLayout
                 new Custom(p => Tool(p, "RESET", ToolCommand.Reset,
                     "Start the stack again: its kept lists, histories and caches dropped and its clock at 0, as a new compile does, without compiling")),
                 ViewSwitch,
+                new Custom(p => Tool(p, "PNG", ToolCommand.Shot,
+                    "Save the preview's frame as a PNG in user://shader-shots, at the size it is drawn (Shift+F12; Ctrl+Shift+F12 for 3840 wide)")),
                 new Custom(p => Tool(p, "DATA", ToolCommand.SaveData,
                     "Save every pool Buffer with a file (pool Buffer name[n] { type: T, rows: r, file: \"name\" }) as the GPU holds it now, to Assets/ShaderData/name.xsd; the plan fills them from there whenever it loads")),
                 new Custom(p => Revert = Tool(p, "REVERT", ToolCommand.Revert, "Put the code back as the file has it")),
@@ -115,8 +126,7 @@ internal sealed class ShaderToolLayout
                         "Show what every pixel of the open file's pixel functions costs, in the GPU's own clock cycles: on a log scale from the frame's cheapest (black) to its dearest (pale yellow); the range at each function's name")),
                     new Custom(p => CompareButton = Tool(p, "COMPARE", ToolCommand.Compare,
                         "Run the stack as last saved beside the edited one, on the same clock and pointer: saved left of the line, edited right; drag the line (Ctrl+Alt+D; with Shift, swap the sides)")),
-                    new Custom(p => Tool(p, "PNG", ToolCommand.Shot,
-                        "Save the preview's frame as a PNG in user://shader-shots, at the size it is drawn (Shift+F12; Ctrl+Shift+F12 for 3840 wide)")),
+                    SizeSwitch,
                 },
                 new Custom(p => Preview = p.Row().Main(StackMainAlignment.Center).Column().Height(PreviewHeight(CodeWidth))),
                 new Custom(p => InspectorSlot = p.Column().Cross(StackCrossAlignment.Stretch)),

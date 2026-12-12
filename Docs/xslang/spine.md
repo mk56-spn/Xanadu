@@ -444,10 +444,9 @@ pools (§9.4c); song playback and file watching.
 
 The viewport is the shell's centre (16:9, as big as the centre allows above the problems and values), with its bar of
 ways to look at it over it; the code is the right region; F5 fills the window with the game and gives it the keys; the
-header's GPU ms reads against the frame's budget. Left:
+header's GPU ms reads against the frame's 240 Hz budget; FIT / 1080 / 540 / 270 on the viewport's bar pick the size
+the game renders at (Spine stacks). Left:
 
-- [ ] **A size picker** on the viewport's bar (the 1920x1080 design space, ½, ¼), so a game is checked at the sizes
-      it will run at.
 - [ ] **The code as a tab beside the viewport**, for a wide screen of code without the right region dragged out.
 
 ### 12.2 Input: actions, focus, replay
@@ -532,10 +531,9 @@ A game is tens of files joined by `use`.
 
 ### 12.9 Order
 
-1. §12.1's size picker.
-2. §12.2 actions.
-3. §12.5 hang recovery and the edit journal, before games get big enough to lose work to.
-4. §12.3 compiles that keep the world (with §8.7 W7), then snapshots.
-5. §12.4 pick and inspect, and the cap gauges (with §10.6's overflow runs).
-6. §12.2 record and replay; §12.8 the game exe running a stack.
-7. The rest: §12.5 bounds checks and asserts, §12.6, §12.7, the frame ring.
+1. §12.2 actions.
+2. §12.5 hang recovery and the edit journal, before games get big enough to lose work to.
+3. §12.3 compiles that keep the world (with §8.7 W7), then snapshots.
+4. §12.4 pick and inspect, and the cap gauges (with §10.6's overflow runs).
+5. §12.2 record and replay; §12.8 the game exe running a stack.
+6. The rest: §12.5 bounds checks and asserts, §12.6, §12.7, the frame ring.

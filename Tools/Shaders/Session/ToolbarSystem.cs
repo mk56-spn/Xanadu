@@ -32,6 +32,9 @@ internal sealed class ToolbarSystem : BaseSystem, IDisposable
     /// <summary>The pixel map that starts on (<c>--undefined</c>, <c>--values</c>, <c>--cost</c>), if any.</summary>
     public static ToolCommand? StartMap { get; set; }
 
+    /// <summary>The preview's size at start (<c>--size=1080|540|270</c>), if not its area's own pixels.</summary>
+    public static ToolCommand? StartSize { get; set; }
+
     /// <summary>A preview PNG asked on that frame of the tool's (<c>--preview-shot</c>): large or not, and where it goes.</summary>
     public static (int Frame, bool Large, string Path)? ShotAt { get; set; }
 
@@ -45,6 +48,9 @@ internal sealed class ToolbarSystem : BaseSystem, IDisposable
         ui.CompareButton.Chosen(StartCompare.On);
         if (StartMap is { } map)
             ShowMap(session, map);
+        session.SetTag<SizeFull>(StartSize == ToolCommand.SizeFull);
+        session.SetTag<SizeHalf>(StartSize == ToolCommand.SizeHalf);
+        session.SetTag<SizeQuarter>(StartSize == ToolCommand.SizeQuarter);
     }
 
     public void Dispose() => _presses.Dispose();
@@ -86,6 +92,12 @@ internal sealed class ToolbarSystem : BaseSystem, IDisposable
                 _ui.ShowView(code.ShowsSpirv ? ShaderViewMode.Spirv : ShaderViewMode.Code);
                 break;
             case ToolCommand.Triangles: Flip<TrianglesShown>(session, _ui.TrianglesButton); break;
+            case ToolCommand.SizeFit or ToolCommand.SizeFull or ToolCommand.SizeHalf or ToolCommand.SizeQuarter:
+                session.SetTag<SizeFull>(command == ToolCommand.SizeFull);
+                session.SetTag<SizeHalf>(command == ToolCommand.SizeHalf);
+                session.SetTag<SizeQuarter>(command == ToolCommand.SizeQuarter);
+                ShowSize(session, _ui);
+                break;
             case ToolCommand.Uv: Flip<UvShown>(session, _ui.UvButton); break;
             case ToolCommand.Docs: _docs.System.Toggle(); break;
             case ToolCommand.Inspect: _ui.InspectButton.Chosen(code.Inspector.Flip()); break;
@@ -147,6 +159,19 @@ internal sealed class ToolbarSystem : BaseSystem, IDisposable
         _ui.ValuesButton.Chosen(on && map == ToolCommand.Values);
         _ui.CostButton.Chosen(on && map == ToolCommand.Cost);
         session.AddTag<CompileNow>();
+    }
+
+    /// <summary>The size the session's tags pick, lit on the switch and given to the preview.</summary>
+    public static void ShowSize(Entity session, ShaderToolLayout ui)
+    {
+        Tags tags = session.Tags;
+        (int option, (uint, uint)? size) = tags.Has<SizeFull>() ? (1, (1920u, 1080u))
+            : tags.Has<SizeHalf>() ? (2, (960u, 540u))
+            : tags.Has<SizeQuarter>() ? (3, (480u, 270u))
+            : (0, ((uint, uint)?)null);
+        ui.SizeSwitch.Select(option);
+        if (session.GetComponent<SessionEditor>().Effect is { } effect)
+            effect.Spine.Fixed = size;
     }
 
     /// <summary>Flips an overlay: bright blue while it shows (the buttons at rest are muted).</summary>

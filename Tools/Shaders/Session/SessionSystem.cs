@@ -108,6 +108,7 @@ internal sealed class SessionSystem : BaseSystem
         session.AddComponent(new Subject(stack));
         bool file = Shelf.Places(_store).GetComponent<ShaderPlaces>().Value.Any(place => place.Path == path && place.File);
         _ui.ShowStack(Shelf.ShortName(stack) + (file ? XsStack.Extension : ""));
+        ToolbarSystem.ShowSize(session, _ui);
         _grid.Mark();
     }
 }

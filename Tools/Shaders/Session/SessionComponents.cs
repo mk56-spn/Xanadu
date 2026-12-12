@@ -25,6 +25,15 @@ internal struct TrianglesShown : ITag;
 /// <summary>The preview marks where uv is 0 and 1.</summary>
 internal struct UvShown : ITag;
 
+/// <summary>The preview renders at the game's full 1920x1080, shown scaled into its area (none of these: the area's own pixels).</summary>
+internal struct SizeFull : ITag;
+
+/// <summary>The preview renders at half the game's size, 960x540.</summary>
+internal struct SizeHalf : ITag;
+
+/// <summary>The preview renders at a quarter of the game's size, 480x270.</summary>
+internal struct SizeQuarter : ITag;
+
 /// <summary>Write the session's stack to its folder.</summary>
 internal readonly record struct SaveStack;
 

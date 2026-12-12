@@ -159,6 +159,27 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
         }
     }
 
+    /// <summary>
+    /// The size the world renders at, shown scaled into the preview's area: one of the sizes the game runs at, to see
+    /// it as it will be there. Null matches the area pixel for pixel.
+    /// </summary>
+    public (uint Width, uint Height)? Fixed
+    {
+        get => _fixed;
+        set
+        {
+            if (_fixed == value)
+                return;
+            _fixed = value;
+            if (_plan is null)
+                return;
+            FitTarget();
+            PlaceDisplay();
+        }
+    }
+
+    private (uint Width, uint Height)? _fixed;
+
     public void Place(Rect2 area)
     {
         _area = area;
@@ -258,13 +279,16 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
 
     /// <summary>
     /// The target matches the area it is shown in, pixel for pixel (the host's frame is the 1920x1080 design space),
-    /// so a bigger preview renders more pixels, never the same ones stretched. Remade only when the size changes.
+    /// so a bigger preview renders more pixels, never the same ones stretched; or it is the <see cref="Fixed"/> size.
+    /// Remade only when the size changes.
     /// </summary>
     private void FitTarget()
     {
         uint width = (uint)Math.Max(1f, MathF.Round(_area.Size.X)), height = (uint)Math.Max(1f, MathF.Round(_area.Size.Y));
         if (_area.Size.X <= 0f || _area.Size.Y <= 0f)
             (width, height) = _target is null ? (960u, 540u) : (_width, _height);
+        if (_fixed is { } size)
+            (width, height) = size;
         if (_target is not null && width == _width && height == _height)
             return;
         Texture? old = _target;
