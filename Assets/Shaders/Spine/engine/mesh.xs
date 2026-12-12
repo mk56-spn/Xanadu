@@ -5,7 +5,8 @@ import xanadu.space;
 
 // Shapes as data, cut into triangles on the GPU every frame (Docs/xslang/lighting.md). A shape is a tag for its kind
 // and the atoms it is made of: a sphere is SphereSurface + Radius, a capsule adds Length, a sheet is SheetSurface +
-// Size, a box BoxSurface + Extent, a Bézier patch PatchSurface + ControlPoints; each also wears a Transform, and the
+// Size, a box BoxSurface + Extent, a Bézier patch PatchSurface + ControlPoints, a torus TorusSurface + Radius (to the
+// tube's middle) + Thickness (the tube's), an open tube CylinderSurface + Radius + Length (its height); each also wears a Transform, and the
 // curved ones Cuts. The shape is what xanadu.surfaces
 // says it is: the triangles only cover the screen, and a look asks meshPointAt(e, px.uv) for the exact point and normal.
 //
@@ -23,6 +24,8 @@ public tag CapsuleSurface;
 public tag SheetSurface;
 public tag PatchSurface;
 public tag BoxSurface;
+public tag TorusSurface;
+public tag CylinderSurface;
 
 public component Radius {
     float r;
@@ -30,6 +33,11 @@ public component Radius {
 
 public component Length {
     float l;
+}
+
+/// How thick a thing is round: a torus's tube.
+public component Thickness {
+    float t;
 }
 
 public component Size {
@@ -120,6 +128,8 @@ MeshPoint meshPointAt(uint id, float2 uv)
     if (has<CapsuleSurface>(id)) return meshPoint(Capsule(get<Radius>(id).r, get<Length>(id).l), t, uv);
     if (has<PatchSurface>(id)) return meshPoint(meshPatch(get<ControlPoints>(id)), t, uv);
     if (has<BoxSurface>(id)) return meshBoxPoint(get<Extent>(id).size, t, uv);
+    if (has<TorusSurface>(id)) return meshPoint(Torus(get<Radius>(id).r, get<Thickness>(id).t), t, uv);
+    if (has<CylinderSurface>(id)) return meshPoint(Cylinder(get<Radius>(id).r, get<Length>(id).l), t, uv);
     return meshPoint(Sheet(get<Size>(id).size), t, uv);
 }
 
@@ -210,6 +220,30 @@ system mesh_cut_patches
     float across = length(p.points[15].xyz - p.points[0].xyz) * t.scale;
     uint n = meshCellsAlong(v, t.offset, across, 2u, 64u);
     c.cells = uint2(n, n);
+}
+
+system mesh_cut_tori
+    after view_find
+    each entity e (in Radius r, in Thickness k, in Transform t, inout Cuts c) with TorusSurface
+{
+    uint view = view_find.found[0];
+    if (view == 0u) return;
+    View v = get<View>(view - 1u);
+    float round = 6.2831853 * (r.r + k.t) * t.scale;
+    float tube = 6.2831853 * k.t * t.scale;
+    c.cells = uint2(meshCellsAlong(v, t.offset, round, 12u, 128u), meshCellsAlong(v, t.offset, tube, 6u, 64u));
+}
+
+system mesh_cut_cylinders
+    after view_find
+    each entity e (in Radius r, in Length l, in Transform t, inout Cuts c) with CylinderSurface
+{
+    uint view = view_find.found[0];
+    if (view == 0u) return;
+    View v = get<View>(view - 1u);
+    float round = 6.2831853 * r.r * t.scale;
+    // Straight up and down, it needs no cells along its height but for the light across it.
+    c.cells = uint2(meshCellsAlong(v, t.offset, round, 8u, 128u), meshCellsAlong(v, t.offset, l.l * t.scale, 1u, 16u));
 }
 
 /// A sheet is flat: two triangles are it exactly, whatever its size.
@@ -327,5 +361,49 @@ system mesh_boxes
         uint b = (m.thread >> 1u) * 4u;
         if ((m.thread & 1u) == 0u) m.setTriangle(m.thread, b, b + 1u, b + 3u);
         else m.setTriangle(m.thread, b, b + 3u, b + 2u);
+    }
+}
+
+system mesh_tori
+    each meshlet m (81 corners, 128 triangles) of entity e (in Radius r, in Thickness k, in Transform t, in Cuts c) with TorusSurface
+    parts meshTiles(c)
+{
+    uint view = viewDrawing(view_find.found, view_find.drawing);
+    MeshTile tile = meshTile(c, m.part);
+    bool seen = view != 0u;
+    m.setCounts(seen ? tile.corners : 0u, seen ? tile.triangles : 0u);
+    if (!seen) return;
+    View v = get<View>(view - 1u);
+    Torus s = Torus(r.r, k.t);
+    for (uint i = m.thread; i < tile.corners; i += 32u) {
+        float2 uv = tile.uv(i);
+        MeshPoint p = meshPoint(s, t, uv);
+        m.setCorner(i, viewClip(v, p.at), uv, uv, float2(1.0, 1.0), p.at, p.normal);
+    }
+    for (uint i = m.thread; i < tile.triangles; i += 32u) {
+        uint3 k3 = tile.triangle(i);
+        m.setTriangle(i, k3.x, k3.y, k3.z);
+    }
+}
+
+system mesh_cylinders
+    each meshlet m (81 corners, 128 triangles) of entity e (in Radius r, in Length l, in Transform t, in Cuts c) with CylinderSurface
+    parts meshTiles(c)
+{
+    uint view = viewDrawing(view_find.found, view_find.drawing);
+    MeshTile tile = meshTile(c, m.part);
+    bool seen = view != 0u;
+    m.setCounts(seen ? tile.corners : 0u, seen ? tile.triangles : 0u);
+    if (!seen) return;
+    View v = get<View>(view - 1u);
+    Cylinder s = Cylinder(r.r, l.l);
+    for (uint i = m.thread; i < tile.corners; i += 32u) {
+        float2 uv = tile.uv(i);
+        MeshPoint p = meshPoint(s, t, uv);
+        m.setCorner(i, viewClip(v, p.at), uv, uv, float2(1.0, 1.0), p.at, p.normal);
+    }
+    for (uint i = m.thread; i < tile.triangles; i += 32u) {
+        uint3 k = tile.triangle(i);
+        m.setTriangle(i, k.x, k.y, k.z);
     }
 }

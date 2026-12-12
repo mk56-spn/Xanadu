@@ -179,6 +179,24 @@ system walk_start
         add Target(frameTarget()) to ball;
     }
 
+    // A ring standing on its edge and a tube standing up, ahead of the walker.
+    let ring = spawn;
+    add TorusSurface to ring;
+    add Radius(r: 1.2) to ring;
+    add Thickness(t: 0.35) to ring;
+    add Transform(offset: float3(3.0, -1.55, 6.0), scale: 1.0, angles: float3(1.5707963, 0.0, 0.0)) to ring;
+    add Cuts(cells: uint2(32u, 12u)) to ring;
+    add Finish(albedo: float4(0.9, 0.6, 0.2, 1.0), roughness: 0.3, metal: 1.0) to ring;
+    add Target(frameTarget()) to ring;
+    let tube = spawn;
+    add CylinderSurface to tube;
+    add Radius(r: 0.6) to tube;
+    add Length(l: 2.4) to tube;
+    add Transform(offset: float3(-1.5, -1.2, 9.0), scale: 1.0, angles: float3(0.0, 0.0, 0.0)) to tube;
+    add Cuts(cells: uint2(24u, 2u)) to tube;
+    add Finish(albedo: float4(0.3, 0.7, 0.4, 1.0), roughness: 0.5, metal: 0.0) to tube;
+    add Target(frameTarget()) to tube;
+
     // A canopy: a 6 m patch lying flat (its z turns to up), its middle raised and its corners let down.
     float4 net[16];
     for (uint j = 0u; j < 4u; j++)

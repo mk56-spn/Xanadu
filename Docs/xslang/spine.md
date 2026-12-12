@@ -249,8 +249,11 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
 
    Built for level 3 (Docs/xslang/lighting.md §4): `parts <expr>` meshlets an entity counted on the GPU, `m.part` /
    `m.thread`, `with` tags, mesh pairs (a look with each meshlet system it shares a column with), `primId` = the part;
-   `engine/mesh.xs` has sphere, capsule, sheet and patch. Left: a `primId` per triangle, the other library shapes, and
-   the `each point … of grid` domain (level 2). The mesh tutorials teach levels 1 and 2; one
+   `engine/mesh.xs` has sphere, capsule, sheet, patch and box, and (2026-12-12) torus (`TorusSurface` + `Radius` +
+   `Thickness`) and open tube (`CylinderSurface` + `Radius` + `Length`), both in `misc/walk`; they cast no shadow yet
+   (`render/shapes.xs` has no analytic torus or tube). Left: a `primId` per triangle, `Lathe`, `Ribbon` and `Terrain`
+   (each needs its curve or heights as data on the entity), a tapered tube, and the `each point … of grid` domain
+   (level 2). The mesh tutorials teach levels 1 and 2; one
    "going further" tutorial teaches level 3. The old `xanadu.mesh` pools, `MeshPage`, `launch grid … counts` and the
    shape-number `switch` are deleted with the cutover.
 4. **Text in looks — decided 2026-12-09: looks print with `engine.text`** (the GPU font strip F3's GPU tab uses).
