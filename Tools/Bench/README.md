@@ -32,8 +32,9 @@ last frame drawn, to check the stack really ran).
 `"spine"` in place of `"shader"` benches a Spine plan: the modules it `use`s, run as the host's own world (in place of
 the engine plan) every frame, drawing over the stage. `"roots"` adds folders searched for modules before
 `Assets/Shaders/Spine`, so a probe module can live in scratch. Swept and fixed values are the plan's scalars (`uniform`),
-written as the type the plan declares (a `uint` gets the whole number). Every compute entry is timed: each Doll 1 step,
-its `args` entry when it has one, `draw prep` and `draw sort` (once per surface pass). If the plan declares ui2d's
+written as the type the plan declares (a `uint` gets the whole number). Every entry is timed: each Doll 1 step, its
+`args` entry when it has one, `draw prep` and `draw sort` (once per surface pass), and each look's fragments (under the
+system's name) and corners (`<name> corners`). Meshlet (Doll 2 mesh) systems are not timed yet. If the plan declares ui2d's
 `uiTrees` inbox the bench mounts tree 0 over the stage, and if it uses `engine.world_view` the viewer is pointed at this
 same world.
 

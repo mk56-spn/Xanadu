@@ -1,0 +1,37 @@
+using NUnit.Framework;
+using XSlang.Compiler;
+
+namespace XSlang.Tests;
+
+/// <summary><c>pool Buffer … { bytes: "path" }</c>: a uint buffer filled with an asset file's raw bytes.</summary>
+[TestFixture]
+public sealed class SpineBufferBytesTests
+{
+    [Test]
+    public void BytesNamesTheAssetFile()
+    {
+        CompileResult res = Compile("""pool Buffer fontSans[1] { type: uint, rows: 262144, bytes: "Fonts/SourceSans3-Variable.ttf" };""");
+        Assert.That(res.Success, Is.True, string.Join("\n", res.Problems));
+        SpineBufferPool pool = res.Ir!.BufferPools[0];
+        Assert.That(pool.Asset, Is.EqualTo("Fonts/SourceSans3-Variable.ttf"));
+        Assert.That(pool.File, Is.Null);
+        Assert.That(pool.Rows, Is.EqualTo("262144"));
+    }
+
+    [Test]
+    public void BytesNeedsUintRows()
+    {
+        var error = Assert.Throws<XsError>(() => Compile("""pool Buffer font[1] { type: float, rows: 16, bytes: "Fonts/a.ttf" };"""));
+        Assert.That(error!.Message, Does.Contain("bytes fills a buffer of uint rows"));
+    }
+
+    [Test]
+    public void FileAndBytesTogetherIsAnError()
+    {
+        var error = Assert.Throws<XsError>(() => Compile("""pool Buffer font[1] { type: uint, rows: 16, file: "tests/font", bytes: "Fonts/a.ttf" };"""));
+        Assert.That(error!.Message, Does.Contain("file and bytes both fill it"));
+    }
+
+    private static CompileResult Compile(string pool) =>
+        SpineCompiler.CompileFrontEnd([("world.xs", pool + "\ncomponent Box { float2 size; }\n")]);
+}

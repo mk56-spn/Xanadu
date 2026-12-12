@@ -225,6 +225,34 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
   (`colours.gold`) needs `import xanadu.colours;` in the Systems file, since each file compiles alone in the sweep.
 - Names that clash with the library are renamed (`Spike` → `SpikeCell`); check `struct|namespace <Name>` in
   `Assets/Shaders/Library` before naming a component.
+- Text is `string Name = "first " "second\n";` (adjacent literals join; escapes `\n \t \" \\ \' \xNN`): its UTF-8 bytes
+  as `static const uint Name[]`, four a word, low byte first, zero-padded, and the byte count as `NameLength`.
+- **Rich text (`engine/rich/`, 2026-12-12):** BBCode-like markup laid and drawn on the GPU. An entity wears `RichText`
+  (a byte range of the `richBytes` pool, em, spacing, colour, typewriter speed, alignment, tick sound), `RichState`
+  (clock, hovered and clicked link, height) and a `DrawRect` to wrap in. `rich_layout` reads the markup on one thread an
+  entity (style stack, word wrap, mixed sizes on a baseline, left/centre/right/justify, indent and bullets, typewriter
+  timing, link hover and click) and writes each glyph three times (background, shadow and glow, ink) into its
+  `DynamicMesh`; `rich_corners` moves glyphs (wave, shake, tornado, pulse, swing, bounce, spin, italic, reveal) and
+  `rich_look` shades the font strip's field (bold, outline, glow, neon, shadow, gradient, rainbow, glitch, shimmer,
+  underline, strike) and draws inline icons. The tags are listed at the top of `engine/rich/rich.xs`; `misc/rich_text`
+  shows them all (`./run.sh game --stack=misc/rich_text`). Checked by eye. Left: a glyph cache so unchanged text
+  isn't laid again each frame, a parallel layout for long texts, and fonts beyond the mono ASCII strip.
+- **Fonts on the GPU (`engine/font/`, 2026-12-12):** a font is its own file's bytes in a `pool Buffer … { bytes: }`
+  (`fonts.xs`: Source Sans 3 Variable), and everything is read on the GPU: the table directory, cmap (formats 4 and 12)
+  and hmtx (`sfnt.xs`), variations (`variations.xs`: fvar, avar, gvar deltas with IUP, HVAR), shaping (`shape.xs`:
+  GSUB and GPOS, checked against HarfBuzz) and outlines (`outline.xs`). A text system asks for a glyph at a weight with
+  `fontSlotOf` (a hash table claimed with atomics); `font_decode` decodes it at the start of the next frame from glyf
+  into y-monotonic quadratic curves (composites by their components); `fontDistance` (`render.xs`) is the exact
+  signed distance per pixel (nonzero winding, nearest curve by its cubic), which the rich look reads as it reads the
+  mono strip's field, so every effect works on outlines too. `[font=sans]`, `[weight=N]` in rich text. Measured
+  (Tools/Bench, spec in scratch, the demo): `rich_layout` ~12 M cycles a frame summed over threads, laying every text
+  again each frame; `draw sort` ~14 M (§10.1's known cost); `font_decode` ~0.5 M. Fragment costs aren't lapped in
+  Spine mode. Left: a layout cache, per-pixel curve bands.
+- **Fallback and the code face (2026-12-12):** a character Sans has no glyph for (shaped to .notdef) is drawn by the next
+  engine font that has one (`fontFallback`: Symbols 2, Emoji, Mono, with U+FE0F/FE0E presentation), at that font's own
+  advance; the mono strip does the same past ASCII instead of drawing `?`. `[font=code]` (`RichText.face` 2) is JetBrains
+  Mono's outlines, a code point a glyph, unshaped. A module-level variable given a value but not `static const` is a
+  compile error: Slang makes it a uniform and drops the value (the dialogue's script tables read as zeros that way).
 
 ### 9.3 Decisions and Open Questions (all decided but 2)
 1. **Layer composition — decided 2026-12-09: pure functions in a chain.** `Layers/*` and `Ui/text_gradient` change
@@ -308,6 +336,11 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
   is the only code on the disk, and `GameFiles.Install` hooks it in. Every world fills the buffer from it when it loads
   a plan (`SpineDataFiles` → `IGpuBridge.SetBuffer`). A file whose row type or stride differs, or that holds more rows
   than the pool, fails the load loudly.
+- **`bytes: "path"`** fills the buffer, read-only, with the raw bytes of a file under the game's `Assets/` folder
+  (`Fonts/SourceSans3-Variable.ttf`), so the GPU can parse it itself (a TrueType font). Only on `type: uint`, never
+  with `file:`. The world fills it when it loads a plan (`IShaderDataStore.ReadAsset` → `ShaderData.AssetWords`, zero-
+  padded to whole words → `SetBuffer`); a missing file, or one larger than `count * rows * 4` bytes, fails the load
+  loudly. It is never saved back (DATA skips it).
 - **Saving:** `ISpineWorld.SaveBuffers()` asks the bridge for each file-backed buffer (`AskBuffer`); `SpineBuffers`
   copies it after that frame and hands it over once the fence is done (`TakeBuffer`), and the world writes it through
   the store (`TakeBufferSaves` says how it went). In the shader IDE it is the toolbar's DATA button. `learn/tour_data`

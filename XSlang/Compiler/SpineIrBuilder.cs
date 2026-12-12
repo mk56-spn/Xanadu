@@ -67,6 +67,9 @@ public static class SpineIrBuilder
                         helpers.Add(new SpineHelper(sound.Name, $"static const uint {sound.Name} = {sounds.Count}u;", sound.Line, file.Label));
                         sounds.Add(sound.File);
                         break;
+                    case StringItem literal:
+                        helpers.Add(new SpineHelper(literal.Name, StringLowering.Helper(literal.Name, literal.Bytes), literal.Line, file.Label));
+                        break;
                     case InboxItem inbox:
                         inboxes.Add(new SpineInbox(inbox.Name, inbox.Type, inbox.Size));
                         break;
@@ -95,6 +98,9 @@ public static class SpineIrBuilder
                             if (!slangImports.Contains(module))
                                 slangImports.Add(module);
                         }
+                        else if (DroppedInitialiser(text))
+                            throw new XsError(file.Label, slang.Line,
+                                $"'{slang.Name}' is a module-level variable, a uniform whose initialiser is dropped; write 'static const'");
                         else
                             helpers.Add(new SpineHelper(slang.Name, text, slang.Line, file.Label));
                         break;
@@ -146,8 +152,8 @@ public static class SpineIrBuilder
         else
         {
             foreach (string key in pool.Options.Keys)
-                if (key is not ("type" or "rows" or "file"))
-                    throw new XsError(label, pool.Line, $"pool Buffer {pool.Name}: '{key}' isn't a buffer's; it takes type, rows and file");
+                if (key is not ("type" or "rows" or "file" or "bytes"))
+                    throw new XsError(label, pool.Line, $"pool Buffer {pool.Name}: '{key}' isn't a buffer's; it takes type, rows, file and bytes");
             string elemType = pool.Options.TryGetValue("type", out string? t) ? t.Trim()
                 : throw new XsError(label, pool.Line, $"pool Buffer {pool.Name} needs a row type (type: T)");
             string rows = pool.Options.TryGetValue("rows", out string? r) ? r.Trim()
@@ -155,7 +161,14 @@ public static class SpineIrBuilder
             string? file = pool.Options.TryGetValue("file", out string? f) ? f.Trim().Trim('"') : null;
             if (file is { Length: 0 })
                 throw new XsError(label, pool.Line, $"pool Buffer {pool.Name}: file names no file");
-            buffers.Add(new SpineBufferPool(pool.Name, count, elemType, rows, file, pool.Line, label));
+            string? asset = pool.Options.TryGetValue("bytes", out string? b) ? b.Trim().Trim('"') : null;
+            if (asset is { Length: 0 })
+                throw new XsError(label, pool.Line, $"pool Buffer {pool.Name}: bytes names no file");
+            if (asset is not null && file is not null)
+                throw new XsError(label, pool.Line, $"pool Buffer {pool.Name}: file and bytes both fill it; it takes one");
+            if (asset is not null && elemType != "uint")
+                throw new XsError(label, pool.Line, $"pool Buffer {pool.Name}: bytes fills a buffer of uint rows (type: uint), not {elemType}");
+            buffers.Add(new SpineBufferPool(pool.Name, count, elemType, rows, file, asset, pool.Line, label));
         }
     }
 
@@ -229,6 +242,22 @@ public static class SpineIrBuilder
             most = literal;
 
         return new SpineRepeat(repeat.Round, count, Math.Max(1, most));
+    }
+
+    /// <summary>
+    /// A module-level variable given a value (<c>uint table[2] = { 1u, 2u };</c>) but not <c>static</c> or <c>const</c>: Slang
+    /// makes it a uniform and drops the value, so every read is zero.
+    /// </summary>
+    private static bool DroppedInitialiser(string text)
+    {
+        string t = text.Trim();
+        if (t.StartsWith("public ", StringComparison.Ordinal))
+            t = t[7..].TrimStart();
+        if (t.Length == 0 || !char.IsLetter(t[0]) || !t.EndsWith(';')
+            || t.Split(' ', 2)[0] is "static" or "const" or "struct" or "typedef" or "enum" or "interface" or "extension" or "groupshared" or "uniform")
+            return false;
+        int stop = t.IndexOfAny(['=', '(', '{']);
+        return stop >= 0 && t[stop] == '=';
     }
 
     /// <summary><c>import xanadu.math;</c> as its module name; null for any other Slang.</summary>

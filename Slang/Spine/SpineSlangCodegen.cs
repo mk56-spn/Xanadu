@@ -201,7 +201,8 @@ internal static class SpineSlangCodegen
         {
             long rows = constants.Evaluate(pool.Rows)
                 ?? throw new XsError(pool.SourceLabel, pool.Line, $"pool Buffer {pool.Name}: rows '{pool.Rows}' isn't a whole-number constant");
-            buffers.Add(new SpineBufferSlot(pool.Name, pool.ElementType, next++, 0, pool.Count, (int)Math.Clamp(rows, 1, int.MaxValue), pool.File));
+            buffers.Add(new SpineBufferSlot(pool.Name, pool.ElementType, next++, 0, pool.Count, (int)Math.Clamp(rows, 1, int.MaxValue),
+                pool.File, pool.Asset));
         }
 
         return new SpineSlots(components, tags, inboxes, outboxes, lists, buffers, Math.Max(next, SpinePlan.FirstUserSlot));

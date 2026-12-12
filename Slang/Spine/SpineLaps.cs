@@ -6,8 +6,9 @@ namespace Xanadu.Slang.Spine;
 
 /// <summary>
 /// <see cref="AutoLaps"/> for a Spine plan, for the bench (<c>Tools/Bench</c>): while laps are on, the plan gets the laps
-/// outbox and the cycle clock, and every compute entry it runs (each Doll 1 step, its args, draw prep and the sort)
-/// starts a lap first thing and ends it on every way out. Slots are handed out under <see cref="Stack"/>.
+/// outbox and the cycle clock, and every entry it runs (each Doll 1 step, its args, draw prep and the sort, each look's
+/// corners and fragments) starts a lap first thing and ends it on every way out. Slots are handed out under
+/// <see cref="Stack"/>.
 /// </summary>
 public static class SpineLaps
 {

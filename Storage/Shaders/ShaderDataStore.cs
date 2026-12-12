@@ -8,9 +8,10 @@ namespace Xanadu.Storage.Shaders;
 /// <summary>
 /// Shader data files (<see cref="IShaderDataStore"/>): <c>Assets/ShaderData/&lt;name&gt;.xsd</c> in the game folder,
 /// apart from the shader folders so saving data never reads as a source change. A name is a path under that folder
-/// (<c>swarm/points</c>), never out of it.
+/// (<c>swarm/points</c>), never out of it. Also reads the raw bytes of any file under <c>Assets/</c> for a
+/// <c>bytes:</c> pool, read-only.
 /// </summary>
-public sealed class ShaderDataStore(string root = "Assets/ShaderData") : IShaderDataStore
+public sealed class ShaderDataStore(string root = "Assets/ShaderData", string assets = "Assets") : IShaderDataStore
 {
     private const string Extension = ".xsd";
 
@@ -43,12 +44,20 @@ public sealed class ShaderDataStore(string root = "Assets/ShaderData") : IShader
         }
     }
 
-    private string FullPath(string name)
+    public byte[]? ReadAsset(string path)
+    {
+        string full = Under(assets, path, $"asset '{path}'");
+        return File.Exists(full) ? File.ReadAllBytes(full) : null;
+    }
+
+    private string FullPath(string name) => Under(root, name + Extension, $"shader data '{name}'");
+
+    private static string Under(string root, string name, string what)
     {
         string folder = Path.GetFullPath(GamePaths.Full(root));
-        string path = Path.GetFullPath(Path.Combine(folder, name + Extension));
+        string path = Path.GetFullPath(Path.Combine(folder, name));
         if (!path.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.Ordinal))
-            throw new ArgumentException($"shader data '{name}' is outside {root}");
+            throw new ArgumentException($"{what} is outside {root}");
         return path;
     }
 }

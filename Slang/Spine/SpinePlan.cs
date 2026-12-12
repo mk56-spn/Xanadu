@@ -104,9 +104,10 @@ public sealed record SpineListSlot(string Name, string Type, int BdaSlot, int St
 
 /// <summary>
 /// One <c>pool Buffer</c>: its BDA slot, row type and stride, slots and rows a slot (the buffer holds
-/// <c>Count * Rows</c> rows), and the shader data file it is filled from and saved to, or null.
+/// <c>Count * Rows</c> rows), the shader data file it is filled from and saved to, or null, and the asset file under
+/// <c>Assets/</c> whose raw bytes fill it read-only (<c>bytes:</c>), or null.
 /// </summary>
-public sealed record SpineBufferSlot(string Name, string Type, int BdaSlot, int Stride, int Count, int Rows, string? File)
+public sealed record SpineBufferSlot(string Name, string Type, int BdaSlot, int Stride, int Count, int Rows, string? File, string? Asset)
 {
     /// <summary>Every row of every slot.</summary>
     public long Bytes => (long)Stride * Count * Rows;
