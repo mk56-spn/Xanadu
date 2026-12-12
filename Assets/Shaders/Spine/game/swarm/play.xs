@@ -1,5 +1,5 @@
 module game.swarm.play;
-// SWARM, the whole game: open this file to play it (click the preview to give it the keys).
+// SWARM, the whole game: open this file to play it (click the preview to give it the keys, Ctrl+Esc to take them back).
 use game.swarm.swarm;
 use game.swarm.grid;
 use game.swarm.ship;

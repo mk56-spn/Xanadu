@@ -459,8 +459,10 @@ the game renders at (Spine stacks). Left:
 
 ### 12.2 Input: actions, focus, replay
 
-- [ ] **A key to give the keys back** to the code without the mouse. The viewport's frame already lights while the
-      game has them (`PreviewExpand.ShowKeys`); Esc can't be it, since games use Esc.
+- [x] **A key to give the keys back** to the code without the mouse (2026-12-12): Ctrl+Esc, while the game has
+      them, focuses the code (`PreviewSystem`); games use Esc alone. The viewport's frame lights while the game has
+      them (`PreviewExpand.ShowKeys`). Chosen without asking, and easy to move. Not checked by eye: a shot run
+      can't press keys.
 - [x] **Actions** (`engine/input.xs`): `Bind` entities (a key, pointer buttons, pad buttons and/or a pad axis),
       `input_binds` and `input_actions` filling the input entity's `Actions`. `SpineInput.Send` sends every pad plugged
       in (`inputGamepads`), gathered as one `Gamepad` on the input entity (sticks past a dead zone). Every Spine game

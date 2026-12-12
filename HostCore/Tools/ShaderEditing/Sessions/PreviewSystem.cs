@@ -82,6 +82,12 @@ internal sealed class PreviewSystem : QuerySystem<SessionEditor, PreviewPlace>
         code.StandIns.Update(delta, place.Pointer, place.Box, timeline.Progress, seconds, beats, code.Tuning);
         view.Update(place.Pointer, code.Tuning);
         bool gameKeys = !code.AnyFocused;
+        // Ctrl+Esc gives the keys back to the code without the mouse (games use Esc alone).
+        if (gameKeys && GiveBack(_inputs.Keyboard))
+        {
+            code.Focus();
+            gameKeys = false;
+        }
         view.Play(_inputs, keys: gameKeys, buttons: over);
         code.ShowKeys(gameKeys);
         code.ShowRunning(view.Problem);
@@ -112,4 +118,8 @@ internal sealed class PreviewSystem : QuerySystem<SessionEditor, PreviewPlace>
         code.Clips.Place();
         return place;
     }
+
+    private static bool GiveBack(MoonWorks.Input.Keyboard keyboard) =>
+        keyboard.IsPressed(MoonWorks.Input.KeyCode.Escape)
+        && (keyboard.IsDown(MoonWorks.Input.KeyCode.LeftControl) || keyboard.IsDown(MoonWorks.Input.KeyCode.RightControl));
 }
