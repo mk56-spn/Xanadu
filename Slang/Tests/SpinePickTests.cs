@@ -55,6 +55,8 @@ public sealed class SpinePickTests
         SpinePicked picked = SpinePick.Read(plan, words)!;
         Assert.That(picked.Revision, Is.EqualTo(3u));
         Assert.That(picked.Tags, Is.EqualTo(new[] { "Odd" }));
-        Assert.That(picked.Components.Single().Fields, Is.EqualTo(new[] { ("at", "(1.5, 0)"), ("count", "7") }));
+        Assert.That(picked.Components.Single().Fields.Select(f => (f.Name, f.Text)), Is.EqualTo(new[] { ("at", "(1.5, 0)"), ("count", "7") }));
+        Assert.That(picked.Components.Single().Fields[1].Numbers, Is.EqualTo(new[] { 7f }));
+        Assert.That(picked.Components.Single().Fields[1].Whole, Is.True);
     }
 }

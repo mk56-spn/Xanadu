@@ -39,7 +39,7 @@ internal sealed class ResourcesPanel : IDisposable
     public void Show(StackPlan plan, SpinePreview? spine)
     {
         _gauges.Show(spine?.Gauges);
-        _entity.Show(spine?.Inspection);
+        _entity.Show(spine);
         if (plan.Version == _shown)
             return;
         _shown = plan.Version;

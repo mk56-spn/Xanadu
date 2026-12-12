@@ -70,6 +70,17 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
             _inspection.Aim(value.Z > 0 ? new Vector2(value.X, value.Y) : null);
     }
 
+    /// <summary>
+    /// Writes <paramref name="value"/>'s channels into <paramref name="component"/>'s <paramref name="field"/> on
+    /// <paramref name="entity"/> at the next frame, by name (<see cref="SpineValue.SetChannels"/>); the rest of the row
+    /// stays as the world has it.
+    /// </summary>
+    public void Write(uint entity, string component, string field, Vector4 value)
+    {
+        if (World is { Active: true } world && Fault is null)
+            world.Add((int)entity, world.Value(component).SetChannels(field, value));
+    }
+
     /// <summary>Snapshots the running world into the one slot the IDE keeps (taken at the next frame).</summary>
     public bool KeepState()
     {

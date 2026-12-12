@@ -124,7 +124,7 @@ public static class SpinePick
         if (words.Length < 2 + keyWords || words[0] == 0)
             return null;
         bool Has(int kind) => ((words[2 + (kind >> 5)] >> (kind & 31)) & 1) != 0;
-        var components = new List<(string, IReadOnlyList<(string, string)>)>();
+        var components = new List<(string, IReadOnlyList<SpinePickedField>)>();
         int at = 2 + keyWords;
         foreach (SpineComponentSlot c in plan.Components.OrderBy(c => c.Kind))
         {
@@ -132,21 +132,29 @@ public static class SpinePick
             if (Has(c.Kind) && at + c.Stride / 4 <= words.Length)
             {
                 uint[] row = words[at..(at + c.Stride / 4)];
-                components.Add((c.Name, [.. c.Fields.OrderBy(f => f.Value.Offset).Select(f => (f.Key, Words(row, f.Value)))]));
+                components.Add((c.Name, [.. c.Fields.OrderBy(f => f.Value.Offset).Select(f => Field(f.Key, row, f.Value))]));
             }
             at += stride;
         }
         return new SpinePicked(words[1], [.. plan.Tags.Where(t => Has(t.Kind)).Select(t => t.Name)], components);
     }
 
-    private static string Words(uint[] row, SpineFieldSlot f)
+    private static SpinePickedField Field(string name, uint[] row, SpineFieldSlot f)
     {
         var parts = new List<string>();
+        var numbers = new List<float>();
         for (int w = f.Offset / 4; w < (f.Offset + f.Size) / 4 && w < row.Length; w++)
-            parts.Add(f.Whole ? row[w].ToString() : BitConverter.UInt32BitsToSingle(row[w]).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
-        return parts.Count == 1 ? parts[0] : $"({string.Join(", ", parts)})";
+        {
+            float number = f.Whole ? row[w] : BitConverter.UInt32BitsToSingle(row[w]);
+            numbers.Add(number);
+            parts.Add(f.Whole ? row[w].ToString() : number.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
+        }
+        return new SpinePickedField(name, parts.Count == 1 ? parts[0] : $"({string.Join(", ", parts)})", [.. numbers], f.Whole);
     }
 }
 
+/// <summary>An inspected component's field: its name, its value as text and as numbers (one a word), and whether they are whole.</summary>
+public sealed record SpinePickedField(string Name, string Text, float[] Numbers, bool Whole);
+
 /// <summary>An inspected entity (<see cref="SpinePick.Read"/>): its revision, tags, and components' fields as text.</summary>
-public sealed record SpinePicked(uint Revision, IReadOnlyList<string> Tags, IReadOnlyList<(string Name, IReadOnlyList<(string Field, string Value)> Fields)> Components);
+public sealed record SpinePicked(uint Revision, IReadOnlyList<string> Tags, IReadOnlyList<(string Name, IReadOnlyList<SpinePickedField> Fields)> Components);

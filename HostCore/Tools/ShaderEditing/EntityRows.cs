@@ -12,8 +12,10 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// <summary>
 /// The ENTITY section of RESOURCES while INSPECT has picked a Spine entity (<see cref="SpineInspection"/>): its id and
 /// revision, the others drawn at the pixel (a press on one inspects it), its tags, then each component with its
-/// fields' values, live. The rows are made again only when what it holds changes shape (another entity, a component or
-/// tag added or gone); the values are set in place.
+/// fields' values, live. A field of up to four numbers is a value field: scrubbed, typed or reset, it writes the
+/// component's field into the world by name (<see cref="SpinePreview.Write"/>); one being edited stops following the
+/// world until a moment after. The rows are made again only when what it holds changes shape (another entity, a
+/// component or tag added or gone); the values are set in place.
 /// </summary>
 internal enum EntityCommand { Inspect }
 
@@ -25,13 +27,28 @@ internal sealed class EntityRows : IDisposable
     /// <summary>Other entities at the pixel offered, as many as fit the panel's width.</summary>
     private const int MostOthers = 4;
 
+    /// <summary>Seconds a field edited by hand stays as the hand left it before following the world again.</summary>
+    private const float Settle = 1.5f;
+
+    /// <summary>The widest a value field gets before the panel is laid out.</summary>
+    private const float FieldWidth = 260;
+
+    /// <summary>A field's row: its value field (or, past four numbers, its text) and when it was last edited.</summary>
+    private sealed class Shown(UiNode node, bool editable)
+    {
+        public UiNode Node { get; } = node;
+        public bool Editable { get; } = editable;
+        public float Edited { get; set; } = float.MinValue;
+    }
+
     private readonly UiNode _column;
     private readonly UiNode _id;
     private readonly UiNode _under;
     private readonly UiNode _rows;
-    private readonly List<UiNode> _values = [];
+    private readonly List<Shown> _values = [];
     private readonly IDisposable _presses;
     private List<uint> _others = [];
+    private SpinePreview? _spine;
     private SpineInspection? _shown;
     private string _shape = "";
     private float _next;
@@ -54,16 +71,18 @@ internal sealed class EntityRows : IDisposable
 
     public void Dispose() => _presses.Dispose();
 
-    /// <summary>Shows what <paramref name="inspection"/> holds (none, or nothing picked: hidden), at most every <see cref="Refresh"/> seconds.</summary>
-    public void Show(SpineInspection? inspection)
+    /// <summary>Shows what <paramref name="spine"/>'s inspection holds (none, or nothing picked: hidden), at most every <see cref="Refresh"/> seconds.</summary>
+    public void Show(SpinePreview? spine)
     {
+        _spine = spine;
+        SpineInspection? inspection = spine?.Inspection;
         float time = Environment.TickCount64 / 1000f;
         if (time < _next)
             return;
         _next = time + Refresh;
-        bool shown = inspection is { Entity: > 0 };
-        _column.Hidden(!shown);
-        if (!shown)
+        bool showing = inspection is { Entity: > 0 };
+        _column.Hidden(!showing);
+        if (!showing)
             return;
 
         _shown = inspection;
@@ -80,7 +99,7 @@ internal sealed class EntityRows : IDisposable
                 _under.Button($"{others[i]}", UiType.Caption).Secondary().With(UiCommand.Of(EntityCommand.Inspect)).With(new ListIndex(i))
                     .Tooltip("Inspect this entity instead: it is drawn here too");
         }
-        string shape = picked is null ? $"{id}" : $"{id}|{string.Join(",", picked.Tags)}|{string.Join(",", picked.Components.Select(c => c.Name + ":" + string.Join(",", c.Fields.Select(f => f.Field))))}";
+        string shape = picked is null ? $"{id}" : $"{id}|{string.Join(",", picked.Tags)}|{string.Join(",", picked.Components.Select(c => c.Name + ":" + string.Join(",", c.Fields.Select(f => f.Name))))}";
         if (shape != _shape)
         {
             _shape = shape;
@@ -89,12 +108,25 @@ internal sealed class EntityRows : IDisposable
         if (picked is not null)
         {
             int v = 0;
-            foreach ((string _, IReadOnlyList<(string Field, string Value)> fields) in picked.Components)
-                foreach ((string _, string value) in fields)
-                    if (v < _values.Count)
-                        _values[v++].SetText(value);
+            foreach ((string _, IReadOnlyList<SpinePickedField> fields) in picked.Components)
+            {
+                foreach (SpinePickedField field in fields)
+                {
+                    if (v >= _values.Count)
+                        break;
+                    Shown shown = _values[v++];
+                    if (!shown.Editable)
+                        shown.Node.SetText(field.Text);
+                    else if (time - shown.Edited > Settle && !Editing(shown.Node.Entity))
+                        UiValueFields.Set(shown.Node.Entity, field.Numbers);
+                }
+            }
         }
     }
+
+    /// <summary>Whether a slot of the value field is taking typing.</summary>
+    private static bool Editing(Entity field) =>
+        field.GetComponent<UiValueField>().Slots.Any(slot => !slot.IsNull && slot.Tags.Has<TextFieldFocused>());
 
     private void Build(SpinePicked? picked)
     {
@@ -104,14 +136,28 @@ internal sealed class EntityRows : IDisposable
             return;
         if (picked.Tags.Count > 0)
             _rows.Text("tags: " + string.Join(" ", picked.Tags), UiType.Caption);
-        foreach ((string name, IReadOnlyList<(string Field, string Value)> fields) in picked.Components)
+        float width = UiLayout.Box(_rows.Entity).Size.X is > 0 and var laid ? laid : FieldWidth;
+        foreach ((string name, IReadOnlyList<SpinePickedField> fields) in picked.Components)
         {
             _rows.Text(name, UiType.Small).AccentText();
-            foreach ((string field, string _) in fields)
+            foreach (SpinePickedField field in fields)
             {
-                UiNode row = _rows.Row().Gap(UiMetrics.Space.Sm).Cross(StackCrossAlignment.Center);
-                row.Text(field, UiType.Caption).DimText();
-                _values.Add(row.Text("", UiType.Caption).Grow().Align(TextAlign.Right));
+                if (field.Numbers.Length is 0 or > 4)
+                {
+                    UiNode row = _rows.Row().Gap(UiMetrics.Space.Sm).Cross(StackCrossAlignment.Center);
+                    row.Text(field.Name, UiType.Caption).DimText();
+                    _values.Add(new Shown(row.Text("", UiType.Caption).Grow().Align(TextAlign.Right), editable: false));
+                    continue;
+                }
+                UiValueShape shape = UiValueShape.Vector(field.Numbers.Length, field.Whole ? UiScalar.UInt : UiScalar.Float);
+                var shown = new Shown(_rows.ValueField(field.Name, shape, field.Numbers, width), editable: true);
+                (uint entity, string component, string named) = (_shown!.Entity - 1, name, field.Name);
+                shown.Node.Entity.OnValueChanged((values, _) =>
+                {
+                    shown.Edited = Environment.TickCount64 / 1000f;
+                    _spine?.Write(entity, component, named, UiValueFields.AsVector(values));
+                });
+                _values.Add(shown);
             }
         }
     }
