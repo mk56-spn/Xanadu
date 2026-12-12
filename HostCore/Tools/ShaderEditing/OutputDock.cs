@@ -26,6 +26,9 @@ internal sealed class OutputDock : IDisposable
     /// <summary>The Spine world's fault last said on the bar.</summary>
     private string? _fault;
 
+    /// <summary>Each assert site's failures as last read: one that rises pauses the run there.</summary>
+    private uint[] _asserted = [];
+
     /// <summary>One shown line: the button naming its file and line, and its words.</summary>
     private readonly record struct Line(UiNode Row, UiNode Place, UiNode Words);
 
@@ -56,6 +59,46 @@ internal sealed class OutputDock : IDisposable
         _presses = UiCommandEvents.OnPressed<OutputDockCommand>(entities, (_, press, _) => _picked = press.Arg);
     }
 
+    /// <summary>
+    /// The GPU's breakpoint: an assert that failed again since the last read pauses the run and opens its line, and the
+    /// bar says which entity it failed for first. The readback trails the GPU by a frame or two.
+    /// </summary>
+    private void Break(Entity session, EffectPreview fx)
+    {
+        List<(XSlang.Compiler.SpineSite Site, uint Threads, uint? Entity)> hits = fx.Spine.AssertHits();
+        IReadOnlyList<XSlang.Compiler.SpineSite> sites = fx.Spine.Plan?.AssertSites ?? [];
+        if (_asserted.Length != sites.Count)
+            _asserted = new uint[sites.Count];
+        foreach ((XSlang.Compiler.SpineSite site, uint threads, uint? entity) in hits)
+        {
+            int at = IndexOf(sites, site);
+            if (at < 0 || threads <= _asserted[at])
+                continue;
+            _asserted[at] = threads;
+            if (fx.Run.Paused)
+                continue;
+            fx.Run.Pause();
+            session.EmitSignal(new GoToPlace(site.Label, site.Line));
+            string who = entity is { } id ? $" (first for entity {id})" : "";
+            session.AddComponent(new CompileStatus($"paused: assert failed on line {site.Line}{who}. Play to go on.", UiRole.Bad));
+        }
+        for (int i = 0; i < _asserted.Length; i++)
+        {
+            if (!hits.Any(hit => ReferenceEquals(hit.Site, sites[i])))
+                _asserted[i] = 0;
+        }
+    }
+
+    private static int IndexOf(IReadOnlyList<XSlang.Compiler.SpineSite> sites, XSlang.Compiler.SpineSite site)
+    {
+        for (int i = 0; i < sites.Count; i++)
+        {
+            if (ReferenceEquals(sites[i], site))
+                return i;
+        }
+        return -1;
+    }
+
     public void Update(Entity session, bool open, float time)
     {
         if (_picked is { } picked)
@@ -64,6 +107,8 @@ internal sealed class OutputDock : IDisposable
             if (picked >= 0 && picked < _shown.Count)
                 session.EmitSignal(new GoToPlace(_shown[picked].Site.Label, _shown[picked].Site.Line));
         }
+        if (session.GetComponent<ShaderPreview>().View is EffectPreview { Spine.Active: true } running)
+            Break(session, running);
         if (time < _next)
             return;
         _next = time + Refresh;
@@ -82,6 +127,9 @@ internal sealed class OutputDock : IDisposable
             failed.AddRange(spine.Spine.LoopHits().Select(hit => new FailedCheck(
                 new DebugSite(hit.Site.Label, hit.Site.Line, SpineLoopHits.Mark, 0, Check: true), (int)hit.Threads,
                 $"this loop ran {SpineLoopHits.Budget} times in one thread without ending, so it was stopped")));
+            failed.AddRange(spine.Spine.AssertHits().Select(hit => new FailedCheck(
+                new DebugSite(hit.Site.Label, hit.Site.Line, SpineAssertHits.Mark, 0, Check: true), (int)hit.Threads,
+                hit.Entity is { } id ? $"assert failed, first for entity {id}" : "assert failed")));
         }
         string checksSaid = string.Join('\n', failed.Select(check => $"{check.Site.Line}:{check.Threads}:{check.Text}"));
         if (checksSaid != _checks)

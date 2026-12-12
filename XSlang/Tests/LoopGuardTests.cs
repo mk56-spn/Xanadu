@@ -19,7 +19,7 @@ public sealed class LoopGuardTests
             }
             """;
         string file = "// first\n" + code;
-        var sites = new List<SpineLoopSite>();
+        var sites = new List<SpineSite>();
         string guarded = SpineLoopGuards.Guard(code, file, file.IndexOf('{'), "a.xs", sites);
 
         Assert.That(guarded, Does.Contain("for (uint i = 0u; _spineLoopOk(0u) && (i < n); i++)"));
@@ -40,7 +40,7 @@ public sealed class LoopGuardTests
                 float forward = whileish(1.0);
             }
             """;
-        var sites = new List<SpineLoopSite>();
+        var sites = new List<SpineSite>();
         string guarded = SpineLoopGuards.Guard(code, code, 0, "b.xs", sites);
         Assert.That(guarded, Is.EqualTo(code));
         Assert.That(sites, Is.Empty);
@@ -56,7 +56,7 @@ public sealed class LoopGuardTests
             }
             """;
         CompileResult guarded = SpineCompiler.CompileFrontEnd([("s.xs", src)], guardLoops: true);
-        Assert.That(guarded.Ir!.LoopSites, Is.EqualTo(new[] { new SpineLoopSite("s.xs", 3) }));
+        Assert.That(guarded.Ir!.LoopSites, Is.EqualTo(new[] { new SpineSite("s.xs", 3) }));
         Assert.That(guarded.Ir.Doll1Systems.Single().BodyText, Does.Contain("_spineLoopOk(0u)"));
         Assert.That(SpineCompiler.CompileFrontEnd([("s.xs", src)]).Ir!.LoopSites, Is.Empty);
     }

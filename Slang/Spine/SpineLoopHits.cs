@@ -46,9 +46,9 @@ public static class SpineLoopHits
         """;
 
     /// <summary>The sites the threads ran out in, and how many threads, from the outbox's words.</summary>
-    public static List<(SpineLoopSite Site, uint Threads)> Read(IReadOnlyList<SpineLoopSite> sites, System.ReadOnlySpan<uint> words)
+    public static List<(SpineSite Site, uint Threads)> Read(IReadOnlyList<SpineSite> sites, System.ReadOnlySpan<uint> words)
     {
-        var hits = new List<(SpineLoopSite, uint)>();
+        var hits = new List<(SpineSite, uint)>();
         for (int i = 0; i < sites.Count && i < words.Length; i++)
         {
             if (words[i] != 0)

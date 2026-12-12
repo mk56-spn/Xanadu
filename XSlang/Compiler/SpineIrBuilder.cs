@@ -22,7 +22,8 @@ public static class SpineIrBuilder
 {
     public static SpineIr Build(XsProgram program, bool guardLoops = false)
     {
-        List<SpineLoopSite>? loops = guardLoops ? [] : null;
+        List<SpineSite>? loops = guardLoops ? [] : null;
+        List<SpineSite>? asserts = guardLoops ? [] : null;
         List<string> modules = [];
         List<string> imports = [];
         List<string> slangImports = [];
@@ -79,12 +80,13 @@ public static class SpineIrBuilder
                         AddPool(pool, surfacePools, bufferPools, file.Label);
                         break;
                     case SystemItem sys:
-                        AddSystem(sys, file, doll1, geometry, corners, fragments, loops);
+                        AddSystem(sys, file, doll1, geometry, corners, fragments, loops, asserts);
                         break;
                     case SlangItem slang:
                         string text = slang.At.Of(file.Text);
                         if (loops is not null)
                             text = SpineLoopGuards.Guard(text, file.Text, slang.At.Start, file.Label, loops);
+                        text = SpineAsserts.Rewrite(text, file.Text, slang.At.Start, file.Label, asserts);
                         if (SlangImport(text) is { } module)
                         {
                             if (!slangImports.Contains(module))
@@ -115,6 +117,7 @@ public static class SpineIrBuilder
             surfacePools, bufferPools, doll1, geometry, corners, fragments, helpers, WorldCaps: worldCaps)
         {
             LoopSites = loops ?? [],
+            AssertSites = asserts ?? [],
         };
     }
 
@@ -158,11 +161,13 @@ public static class SpineIrBuilder
         List<SpineGeometrySystem> geometry,
         List<SpineCornerSystem> corners,
         List<SpineFragmentSystem> fragments,
-        List<SpineLoopSite>? loops)
+        List<SpineSite>? loops,
+        List<SpineSite>? asserts)
     {
         string bodyText = sys.Body.Of(file.Text);
         if (loops is not null)
             bodyText = SpineLoopGuards.Guard(bodyText, file.Text, sys.Body.Start, file.Label, loops);
+        bodyText = SpineAsserts.Rewrite(bodyText, file.Text, sys.Body.Start, file.Label, asserts);
         if (sys.Domain is FragmentDomain frag)
         {
             List<SpineMergeTarget> merges = ExtractMerges(sys, file.Text);

@@ -29,7 +29,7 @@ public sealed class SpineLoopGuardTests
     public void AGuardedPlanHasItsLoopsAndTheHitsOutbox()
     {
         SpinePlan plan = SpineBackend.Compile([("heat.xs", Src)], guardLoops: true);
-        Assert.That(plan.LoopSites, Is.EqualTo(new[] { new SpineLoopSite("heat.xs", 3), new SpineLoopSite("heat.xs", 8) }));
+        Assert.That(plan.LoopSites, Is.EqualTo(new[] { new SpineSite("heat.xs", 3), new SpineSite("heat.xs", 8) }));
         Assert.That(plan.Outboxes.Single(o => o.Name == SpineLoopHits.Outbox).Capacity, Is.EqualTo(2));
     }
 

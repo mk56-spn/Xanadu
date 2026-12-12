@@ -29,7 +29,7 @@ public static class SpineBackend
 
     private static SpinePlan Compile(SpineIr ir, SpineInstrumentation? instrumentation)
     {
-        ir = SpineLinks.Declare(SpineLoopHits.Prepare(SpineLaps.Prepare(SpineInstrumentation.Prepare(ir, instrumentation))));
+        ir = SpineLinks.Declare(SpineAssertHits.Prepare(SpineLoopHits.Prepare(SpineLaps.Prepare(SpineInstrumentation.Prepare(ir, instrumentation)))));
         SpineLibrary.Prepared prepared = SpineLibrary.Prepare(LibraryPath, ir.SlangImports);
         string? library = prepared.Folder;
         SpineSlangCodegen.EmittedModule emitted = SpineSlangCodegen.EmitAll(ir, instrumentation, prepared.HasAmbient);
@@ -127,6 +127,7 @@ public static class SpineBackend
             [.. SpinePlaybackCodegen.Entries.Select(e => new SpinePlaybackPass(e.Entry, byEntry[e.Entry], e.Threads, e.Size))])
         {
             LoopSites = ir.LoopSites,
+            AssertSites = ir.AssertSites,
         };
     }
 

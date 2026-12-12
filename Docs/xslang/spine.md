@@ -537,8 +537,12 @@ The GPU is the sandbox (agents.md), and a whole game is a lot of user code in it
       alone. Not checked by eye: a real crash and restart (needs a shown window).
 - [ ] **Bounds checks.** A debug build checks every pool and list read and write; one out of range turns the preview
       magenta there and is a problem on its line, as UB is. The release build has none.
-- [ ] **GPU asserts.** `assert(hp >= 0)` in a system: the first one that fails in a frame writes its line and entity
-      to an outbox, the run pauses at that frame, and the editor opens the line. It is the GPU's breakpoint.
+- [x] **GPU asserts** (2026-12-12): `assert(hp >= 0);` in a system or a helper. The IDE's builds make each
+      `_spineAssert(site, cond)` (`SpineAsserts`, `SpineAssertHits`): a failure counts its thread in `spineAsserts`
+      and keeps the first entity it failed for (an entity system says which entity its thread runs). A count that rose
+      pauses the run, opens the line and says the entity on the bar; the line carries it as a problem. A game's build
+      drops asserts, condition and all. The pause trails the failing frame by the readback, a frame or a few; a
+      snapshot (SNAP) before is the way back to just before.
 
 ### 12.6 Code at game scale
 
@@ -575,4 +579,4 @@ A game is tens of files joined by `use`.
 3. ~~§12.3 compiles that keep the world, then snapshots~~ (done 2026-12-12).
 4. ~~§12.4 pick and inspect, the cap gauges and §10.6's overflow runs~~ (done 2026-12-12); editing what is inspected left.
 5. ~~§12.2 record and replay; §12.8 the game exe running a stack~~ (done 2026-12-12); a tape saved as a fixture left.
-6. The rest: §12.5 bounds checks and asserts, §12.6, §12.7, the frame ring.
+6. The rest: §12.5 bounds checks (~~asserts~~ done 2026-12-12), §12.6, §12.7, the frame ring.

@@ -2,8 +2,8 @@ using System.Text;
 
 namespace XSlang.Compiler;
 
-/// <summary>A loop the guards watch: the file and line its <c>for</c> or <c>while</c> is on (from 1).</summary>
-public sealed record SpineLoopSite(string Label, int Line);
+/// <summary>A place in the code the IDE's builds watch (a guarded loop, an assert): its file and line (from 1).</summary>
+public sealed record SpineSite(string Label, int Line);
 
 /// <summary>
 /// Loop guards for the IDE's builds: every <c>for</c> and <c>while</c> (a <c>do … while</c> too) in a system's or a
@@ -21,7 +21,7 @@ public static class SpineLoopGuards
     /// <paramref name="code"/> (which starts at <paramref name="start"/> in <paramref name="fileText"/>) with its loops
     /// guarded, each one's site added to <paramref name="sites"/>, its number the site's index there.
     /// </summary>
-    public static string Guard(string code, string fileText, int start, string label, List<SpineLoopSite> sites)
+    public static string Guard(string code, string fileText, int start, string label, List<SpineSite> sites)
     {
         List<(int From, int To, string With)> edits = [];
         int line = 1 + Count(fileText, 0, start, '\n');
@@ -57,7 +57,7 @@ public static class SpineLoopGuards
             string? guarded = word == "for" ? GuardFor(inner, sites.Count) : $"{Call(sites.Count)} && ({inner.Trim()})";
             if (guarded is not null)
             {
-                sites.Add(new SpineLoopSite(label, line));
+                sites.Add(new SpineSite(label, line));
                 edits.Add((open + 1, close, guarded));
             }
             i += word.Length - 1;
@@ -115,7 +115,7 @@ public static class SpineLoopGuards
     }
 
     /// <summary>The whole word starting at <paramref name="at"/>; false when a word doesn't start there.</summary>
-    private static bool WordAt(string code, int at, out string word)
+    internal static bool WordAt(string code, int at, out string word)
     {
         word = "";
         if (at > 0 && (char.IsLetterOrDigit(code[at - 1]) || code[at - 1] is '_' or '.'))
@@ -126,7 +126,7 @@ public static class SpineLoopGuards
         return true;
     }
 
-    private static int WordEnd(string code, int at)
+    internal static int WordEnd(string code, int at)
     {
         int end = at;
         while (end < code.Length && (char.IsLetterOrDigit(code[end]) || code[end] == '_'))
@@ -135,7 +135,7 @@ public static class SpineLoopGuards
     }
 
     /// <summary>The <c>)</c> closing the <c>(</c> at <paramref name="open"/>; -1 for none.</summary>
-    private static int Matching(string code, int open)
+    internal static int Matching(string code, int open)
     {
         int depth = 0;
         for (int k = open; k < code.Length; k++)
@@ -155,7 +155,7 @@ public static class SpineLoopGuards
     }
 
     /// <summary>Past a comment or a string starting at <paramref name="at"/>; <paramref name="at"/> when none does.</summary>
-    private static int Skip(string code, int at)
+    internal static int Skip(string code, int at)
     {
         if (code[at] == '/' && at + 1 < code.Length && code[at + 1] == '/')
         {
@@ -177,7 +177,7 @@ public static class SpineLoopGuards
         return at;
     }
 
-    private static int Count(string text, int from, int to, char c)
+    internal static int Count(string text, int from, int to, char c)
     {
         int n = 0;
         for (int k = from; k < to && k < text.Length; k++)
