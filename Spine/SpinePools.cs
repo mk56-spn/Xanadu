@@ -109,6 +109,10 @@ internal sealed class SpinePools : IDisposable
 
     /// <summary>The world meta block; its first words are the caps' error words, read back to catch a full world.</summary>
     public Buffer WorldMeta => _worldMeta;
+    public Buffer World => _world;
+    /// <summary>The carry pass's table, the first frame of a keeping load (<see cref="SpineCarry"/>).</summary>
+    public Buffer? CarryTable { get; set; }
+    public Buffer ListBuffer(int list) => _listBuffers[list];
     public ReadOnlySpan<byte> BdaUniformBytes => _bdaUniformBytes;
     public Buffer Args => _args;
     public Texture? FinalFrame => _finalFrame;
@@ -224,6 +228,7 @@ internal sealed class SpinePools : IDisposable
         for (int i = 0; i < _plan.Lists.Count; i++)
             Set(_plan.Lists[i].BdaSlot, _listBuffers[i]);
         Buffers.Addresses(Set);
+        if (CarryTable is { } carry) Set(SpinePlan.CarrySlot, carry);
     }
 
     public void StageSurfaceTables()

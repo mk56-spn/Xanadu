@@ -93,8 +93,15 @@ public interface ISpineWorld : IDisposable
     /// <summary>The saves <see cref="SaveBuffers"/> asked for that finished since the last call, each with its problem or none.</summary>
     IReadOnlyList<SpineBufferSave> TakeBufferSaves();
 
-    /// <summary>Loads or replaces the plan (hot reload): the old world goes with it, and its file-backed buffers are filled from their files.</summary>
-    void Load(SpinePlan plan);
+    /// <summary>
+    /// Loads or replaces the plan (hot reload), its file-backed buffers filled from their files. The old world goes with
+    /// it, unless <paramref name="keep"/>: then the new plan keeps what it can of it on its first frame (its entities when
+    /// the components are laid out alike, its lists and buffers by name and type) and <see cref="Kept"/> says what.
+    /// </summary>
+    void Load(SpinePlan plan, bool keep = false);
+
+    /// <summary>What the last <see cref="Load"/> kept of the world it replaced; null when it kept nothing.</summary>
+    string? Kept { get; }
 
     /// <summary>Compiles sources and the modules they <c>use</c> from <paramref name="moduleDirs"/>, and loads the plan.</summary>
     SpinePlan LoadSources(IEnumerable<(string Label, string Text)> files, params string[] moduleDirs);

@@ -67,12 +67,19 @@ internal sealed class SpineHost(GraphicsDevice device) : ISpineWorld
         }
     }
 
-    /// <summary>Loads or replaces the active <see cref="SpinePlan"/> (hot-reloadable).</summary>
-    public void Load(SpinePlan plan)
+    public string? Kept { get; private set; }
+
+    /// <summary>Loads or replaces the active <see cref="SpinePlan"/> (hot-reloadable), keeping what it can of the world when asked.</summary>
+    public void Load(SpinePlan plan, bool keep = false)
     {
         Loads++;
-        _runner?.Dispose();
-        _runner = new SpineRunner(_device, plan, _channel);
+        SpineRunner? old = _runner;
+        SpineCarry? carry = keep ? old?.TakeCarry() : null;
+        Kept = carry?.Says(plan);
+        // A runner that never ran hands on what it was keeping, and goes; one that ran goes once the carry has copied it.
+        if (carry?.Owner != old)
+            old?.Dispose();
+        _runner = new SpineRunner(_device, plan, _channel, carry);
         _plan = plan;
         _writes.Use(plan);
         _files.Load(plan, _channel);

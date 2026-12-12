@@ -54,6 +54,7 @@ internal static class SpineSlangCodegen
         List<EmittedEntry> compute =
         [
             new(InitEntry, "compute", SpineRuntimeCodegen.Init(ir), InitEntry, -1),
+            new(SpineCarryCodegen.Entry, "compute", SpineCarryCodegen.Source(), SpineCarryCodegen.Entry, -1),
             new(LayoutEntry, "compute", SpineRuntimeCodegen.LayoutProbe(ir, slots), LayoutEntry, -1),
             new(PrepArgsEntry, "compute", SpineRuntimeCodegen.PrepArgs(prep, prepArgs, layout.KeyWords), PrepArgsEntry, -1),
             new(PrepEntry, "compute", SpineRuntimeCodegen.Prep(ir, slots, prep, names), PrepEntry, -1),

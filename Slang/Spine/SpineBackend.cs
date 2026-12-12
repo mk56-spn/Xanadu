@@ -99,6 +99,7 @@ public static class SpineBackend
 
         var runtime = new SpineRuntimeShaders(
             byEntry[SpineSlangCodegen.InitEntry],
+            byEntry[SpineCarryCodegen.Entry],
             byEntry[SpineSlangCodegen.PrepArgsEntry],
             byEntry[SpineSlangCodegen.PrepEntry],
             byEntry[SpineSlangCodegen.SortEntry],

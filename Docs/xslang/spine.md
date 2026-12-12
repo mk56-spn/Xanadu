@@ -204,8 +204,8 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
 
 ### 8.7 World viewer
 - [ ] **W7 The shader IDE in the one world.** Previews stop owning `SpineHost`s: each open IDE tab's content is entities
-      in the host world, disabled or deleted when you switch tabs (a stress test of insertion and deletion). Open
-      point: a preview brings new components, so the world must survive a plan swap that changes its layout.
+      in the host world, disabled or deleted when you switch tabs (a stress test of insertion and deletion). The open
+      point, a world surviving a plan swap that changes its layout, is §12.3's carry (`SpineCarry`), done 2026-12-12.
 
 ---
 
@@ -478,10 +478,17 @@ the game renders at (Spine stacks). Left:
 A game's state is its pools. A compile that drops them sends the author back to replaying up to where they were, on
 every edit.
 
-- [ ] **A compile keeps the world when it can.** Components and pools whose layout is unchanged keep their rows;
-      changed ones carry their fields over by name (dropped fields go, new fields take their defaults); only a pool
-      whose type changed past that starts empty, and the status bar says which. This is the same problem as W7's open
-      point (§8.7: the world must survive a plan swap that changes its layout); solve it once, there.
+- [x] **A compile keeps the world** (2026-12-12): `ISpineWorld.Load(plan, keep: true)`, which the IDE's recompiles of
+      the running stack use (RESET doesn't); the bar says "world kept" or "components changed: world carried by name".
+      `Spine/SpineCarry.cs` runs on the new plan's first frame, after its init and uploads. A world laid out alike (the
+      same caps, components, fields and tags) has its archetype storage and the meta's counters copied whole; queries
+      start over and find the carried archetypes. Otherwise the carry pass (`SpineCarryCodegen`, a thread an old id,
+      reading the old world by address from a table at `CarrySlot`) records every entity again, the same id and
+      revision, with each kind both plans name, its fields carried by name (gone: dropped; new or resized: default), and
+      playback builds the new archetypes. Lists and `pool Buffer`s keep their rows by name and row type, so a `once`
+      system's state carries and it doesn't run its first frame again. Left: a carry past the command or value caps
+      stops the world loudly instead of spreading over frames; surfaces and History start over; a list whose type
+      changed starts empty without the bar saying so.
 - [ ] **Snapshots.** Save and restore the whole world (every pool, the archetype table, surfaces with `History`, the
       clock) into a slot: "save state 1 / load state 1". It is §9.4c's buffer saving over everything, held in memory
       unless written to a file. A snapshot plus a replay (§12.2) puts a run back at any frame.
@@ -552,7 +559,7 @@ A game is tens of files joined by `use`.
 
 1. ~~§12.2 binds from a data file, and pads~~ (done 2026-12-12).
 2. ~~§12.5 loop guards and the edit journal~~ (done 2026-12-12); lost-device recovery left.
-3. §12.3 compiles that keep the world (with §8.7 W7), then snapshots.
-4. §12.4 pick and inspect, and the cap gauges (with §10.6's overflow runs).
+3. ~~§12.3 compiles that keep the world~~ (done 2026-12-12); snapshots next.
+4. §12.4 pick and inspect; ~~the cap gauges and §10.6's overflow runs~~ (done 2026-12-12).
 5. §12.2 record and replay; §12.8 the game exe running a stack.
 6. The rest: §12.5 bounds checks and asserts, §12.6, §12.7, the frame ring.

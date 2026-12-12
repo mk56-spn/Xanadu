@@ -1,0 +1,117 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using MoonWorks.Graphics;
+using Xanadu.Slang.Spine;
+using Xanadu.Spine.Device;
+using Buffer = MoonWorks.Graphics.Buffer;
+
+namespace Xanadu.Spine;
+
+/// <summary>
+/// What a new plan keeps of the world it replaces (Docs/xslang/spine.md §12.3), copied on the GPU on its first frame,
+/// after its init and its uploads. When the two worlds are laid out alike (<see cref="SameWorld"/>: the same caps, the
+/// same components with the same fields at the same offsets, the same tags), the archetype storage and the meta's
+/// counters are copied across, so every entity carries on with its values; queries start over (init cleared them) and
+/// find the carried archetypes on their first update. Otherwise the carry pass (<see cref="SpineCarryCodegen"/>) makes
+/// every entity again in the new layout, its fields carried by name. Every list and <c>pool Buffer</c> of the same name
+/// and row type keeps its rows, which is what a system's <c>once</c> state lives in. Surfaces and History start over.
+/// </summary>
+internal sealed class SpineCarry(SpinePlan plan, SpinePools pools, IDisposable owner)
+{
+    /// <summary>The old world's runner, freed once the copies are recorded.</summary>
+    public IDisposable Owner { get; } = owner;
+
+    /// <summary>The world meta's counters after the error words: ids, the free stack's top, archetypes, the pool's cursor, live.</summary>
+    private const uint CounterBytes = SpinePlan.MetaHeaderBytes - 4 * SpineWorldLayout.ErrorWords;
+
+    public SpinePlan Plan { get; } = plan;
+
+    private Buffer? _table;
+    private TransferBuffer? _tableBytes;
+
+    /// <summary>What <paramref name="next"/> keeps of this world, said for the status bar.</summary>
+    public string Says(SpinePlan next) => SameWorld(Plan, next) ? "world kept" : "components changed: world carried by name";
+
+    /// <summary>
+    /// The carry pass's table for <paramref name="next"/>, when its world is laid out unlike this one's (null when the
+    /// world is copied whole); uploaded by <see cref="Record"/>.
+    /// </summary>
+    public Buffer? Table(GraphicsDevice device, SpinePlan next)
+    {
+        if (SameWorld(Plan, next))
+            return null;
+        if (_table is not null)
+            return _table;
+        uint[] words = SpineCarryCodegen.Table(Plan, next, DeviceLayer.Address(pools.World), DeviceLayer.Address(pools.WorldMeta));
+        uint bytes = (uint)(4 * words.Length);
+        _table = Buffer.Create<byte>(device, BufferUsageFlags.ComputeStorageRead, bytes);
+        _tableBytes = TransferBuffer.Create<byte>(device, TransferBufferUsage.Upload, bytes);
+        words.AsSpan().CopyTo(System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(_tableBytes.Map<byte>(cycle: false)));
+        _tableBytes.Unmap();
+        return _table;
+    }
+
+    /// <summary>
+    /// Records the copies into <paramref name="to"/>'s buffers, and the carry pass's table when it runs; returns the old
+    /// ids the carry pass runs over (0: the world was copied whole). The old world goes once <see cref="Release"/> is
+    /// called after the carry pass (the device frees it once this frame is done).
+    /// </summary>
+    public int Record(CommandBuffer cmd, SpinePlan next, SpinePools to)
+    {
+        CopyPass copy = cmd.BeginCopyPass();
+        if (_table is { } table && _tableBytes is { } bytes)
+            copy.UploadToBuffer(new TransferBufferLocation { TransferBuffer = bytes.Handle, Offset = 0 },
+                new BufferRegion { Buffer = table.Handle, Offset = 0, Size = table.Size }, cycle: false);
+        if (SameWorld(Plan, next))
+        {
+            SpineWorldLayout w = next.World;
+            Copy(copy, pools.World, to.World, 0, w.QueryState);
+            Copy(copy, pools.World, to.World, w.Pool, w.Bytes - w.Pool);
+            Copy(copy, pools.WorldMeta, to.WorldMeta, 4 * SpineWorldLayout.ErrorWords, CounterBytes);
+        }
+        for (int i = 0; i < next.Lists.Count; i++)
+            if (Index(Plan.Lists, next.Lists[i], (a, b) => a.Name == b.Name && a.Type == b.Type && a.Stride == b.Stride) is var from and >= 0)
+                Copy(copy, pools.ListBuffer(from), to.ListBuffer(i), 0, long.MaxValue);
+        foreach (SpineBufferSlot slot in next.Buffers)
+            if (Plan.Buffers.FirstOrDefault(b => b.Name == slot.Name && b.Type == slot.Type && b.Stride == slot.Stride) is not null)
+                Copy(copy, pools.Buffers.Of(slot.Name), to.Buffers.Of(slot.Name), 0, long.MaxValue);
+        cmd.EndCopyPass(copy);
+        return _table is null ? 0 : Plan.World.Ids;
+    }
+
+    /// <summary>Lets the old world and the table go, once every pass reading them is recorded.</summary>
+    public void Release(SpinePools to)
+    {
+        to.CarryTable = null;
+        _table?.Dispose();
+        _tableBytes?.Dispose();
+        Owner.Dispose();
+    }
+
+    /// <summary>Whether two plans lay their worlds out alike, so one's archetype storage reads right as the other's.</summary>
+    public static bool SameWorld(SpinePlan a, SpinePlan b) =>
+        a.World == b.World && a.Components.Count == b.Components.Count && a.Tags.Count == b.Tags.Count
+        && a.Components.Zip(b.Components).All(p => p.First.Name == p.Second.Name && p.First.Kind == p.Second.Kind
+            && p.First.Stride == p.Second.Stride && p.First.Fields.Count == p.Second.Fields.Count
+            && p.First.Fields.All(f => p.Second.Fields.TryGetValue(f.Key, out SpineFieldSlot g) && g == f.Value))
+        && a.Tags.Zip(b.Tags).All(p => p.First.Name == p.Second.Name && p.First.Kind == p.Second.Kind);
+
+    private static int Index<T>(IReadOnlyList<T> list, T like, Func<T, T, bool> same)
+    {
+        for (int i = 0; i < list.Count; i++)
+            if (same(list[i], like))
+                return i;
+        return -1;
+    }
+
+    private static void Copy(CopyPass copy, Buffer? from, Buffer? to, long offset, long bytes)
+    {
+        if (from is null || to is null)
+            return;
+        bytes = Math.Min(bytes, Math.Min(from.Size, to.Size) - offset);
+        if (bytes > 0)
+            copy.CopyBufferToBuffer(new BufferLocation { Buffer = from.Handle, Offset = (uint)offset },
+                new BufferLocation { Buffer = to.Handle, Offset = (uint)offset }, (uint)bytes, cycle: false);
+    }
+}

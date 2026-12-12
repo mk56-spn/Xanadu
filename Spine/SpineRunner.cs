@@ -20,7 +20,7 @@ namespace Xanadu.Spine;
 /// 3. Per-Surface / Pass-Epoch GPU draw prep + DGC <c>GenerateDraw</c> (Opaque + Ordered) + Backdrop Mip Snapshot
 /// 4. Enqueue Outbox readbacks into the 4-frame async ring
 /// </summary>
-internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridgeBackend bridge) : IDisposable
+internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridgeBackend bridge, SpineCarry? carry = null) : IDisposable
 {
     [StructLayout(LayoutKind.Sequential)]
     private struct SpineFrameUniform
@@ -49,6 +49,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
     private readonly string[] _kinds =
         [.. plan.Components.OrderBy(c => c.Kind).Select(c => c.Name), .. plan.Tags.OrderBy(t => t.Kind).Select(t => t.Name)];
     private bool _initialised;
+    private SpineCarry? _carry = carry;
     private ComputePass? _compute;
 
     /// <summary>Executes one full 3-Doll Spine frame.</summary>
@@ -82,6 +83,8 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         _pools.Stage(_bridge, _bridge.TakeStagedInboxes(), _bridge.TakeStagedScalars(), _bridge.TakeStagedTextures());
         _pools.Buffers.Stage(_bridge.TakeStagedBuffers());
         _pools.StageSurfaceTables();
+        if (_carry is { } carrying)
+            _pools.CarryTable = carrying.Table(device, _plan);
         _pools.RefreshBdaAddresses(_drawPrep);
         var frameUniform = new SpineFrameUniform
         {
@@ -105,6 +108,8 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         _pools.FlipHistorySlots();
         _pools.Flush(cmd);
         DeviceLayer.Barrier(cmd);
+        if (_carry is { } kept)
+            Carry(cmd, kept, in frameUniform);
 
         int stepId = 0;
         foreach (Doll1Step step in _plan.Doll1Steps)
@@ -275,6 +280,23 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
     }
 
     /// <summary>Friflo's <c>CommandBuffer.Playback</c>: every playback pass in order, sized by the GPU.</summary>
+    /// <summary>The old world copied in, or made again by the carry pass and played back, before the first step.</summary>
+    private void Carry(CommandBuffer cmd, SpineCarry kept, in SpineFrameUniform frameUniform)
+    {
+        _carry = null;
+        int ids = kept.Record(cmd, _plan, _pools);
+        DeviceLayer.Barrier(cmd);
+        if (ids > 0)
+        {
+            using var _ = cmd.Scope("carry");
+            (uint x, uint y) = SpineCarryCodegen.Groups(ids);
+            Dispatch(cmd, _pipelines.Carry, in frameUniform, x, y);
+            PlayBack(cmd, in frameUniform);
+            EndCompute(cmd);
+        }
+        kept.Release(_pools);
+    }
+
     private void PlayBack(CommandBuffer cmd, in SpineFrameUniform frameUniform)
     {
         for (int i = 0; i < _plan.Playback.Count; i++)
@@ -325,8 +347,23 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         _compute = null;
     }
 
+    /// <summary>
+    /// What a plan loaded after this one keeps of its world (<see cref="SpineCarry"/>): this world, or, when this one has
+    /// not run a frame yet, what it was going to keep itself. Hands this runner's disposal to the carry.
+    /// </summary>
+    public SpineCarry? TakeCarry()
+    {
+        if (_initialised)
+            return new SpineCarry(_plan, _pools, this);
+        SpineCarry? pending = _carry;
+        _carry = null;
+        return pending;
+    }
+
     public void Dispose()
     {
+        _carry?.Release(_pools);
+        _carry = null;
         _outboxes.Dispose();
         _drawPrep.Dispose();
         _pipelines.Dispose();

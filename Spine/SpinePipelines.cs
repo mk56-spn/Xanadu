@@ -38,6 +38,7 @@ internal sealed class SpinePipelines : IDisposable
         }
 
         Init = Compute(plan.Runtime.Init, 64, 1, "spine:init");
+        Carry = Compute(plan.Runtime.Carry, 64, 1, "spine:carry");
         Playback = [.. plan.Playback.Select(pb => Compute(pb.Shader, pb.Threads, 1, $"spine:pb:{pb.Entry}"))];
 
         foreach (GeometryShaderEntry geom in plan.Shaders.Geometry)
@@ -79,6 +80,7 @@ internal sealed class SpinePipelines : IDisposable
 
     /// <summary>The world init pass (links, presence, GPU spawn cursor, scalar defaults).</summary>
     public ComputePipeline Init { get; }
+    public ComputePipeline Carry { get; }
 
     /// <summary>Structural playback's passes, in <see cref="SpinePlan.Playback"/>'s order.</summary>
     public IReadOnlyList<ComputePipeline> Playback { get; }
@@ -234,6 +236,7 @@ internal sealed class SpinePipelines : IDisposable
     {
         foreach (ComputePipeline p in _compute.Values) p.Dispose();
         Init.Dispose();
+        Carry.Dispose();
         foreach (ComputePipeline p in Playback) p.Dispose();
         foreach (GraphicsPipeline g in _graphics.Values) g.Dispose();
         foreach (Shader s in _geometryShaders.Values) s.Dispose();

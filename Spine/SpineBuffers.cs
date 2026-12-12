@@ -35,6 +35,9 @@ internal sealed class SpineBuffers : IDisposable
         }
     }
 
+    /// <summary>The buffer of the pool named <paramref name="name"/>, or null.</summary>
+    public Buffer? Of(string name) => _byName.TryGetValue(name, out (SpineBufferSlot, Buffer Buffer) pool) ? pool.Buffer : null;
+
     /// <summary>Each buffer at its plan slot in the BDA table.</summary>
     public void Addresses(Action<int, Buffer> set)
     {

@@ -69,7 +69,7 @@ public sealed record ShaderRegistry(
     IReadOnlyList<SpinePair> Pairs);
 
 /// <summary>The Spine's own passes, compiled against the plan's ABI: world init, draw prep, ordered sort, the quad vertex stage.</summary>
-public sealed record SpineRuntimeShaders(CompiledShader Init, CompiledShader PrepArgs, CompiledShader Prep, CompiledShader Sort, CompiledShader QuadVertex);
+public sealed record SpineRuntimeShaders(CompiledShader Init, CompiledShader Carry, CompiledShader PrepArgs, CompiledShader Prep, CompiledShader Sort, CompiledShader QuadVertex);
 
 /// <summary>
 /// One pass of structural playback, run in order after every step that records: one
@@ -159,7 +159,9 @@ public sealed record SpinePlan(
     public const int OrderedMeshCommandsSlot = 9;
     public const int DrawCountsSlot = 10;
     public const int CommandsSlot = 11;
-    public const int FirstUserSlot = 12;
+    /// <summary>The carry pass's table of the world it carries (<see cref="SpineCarryCodegen"/>), the first frame after a keeping load.</summary>
+    public const int CarrySlot = 12;
+    public const int FirstUserSlot = 13;
 
     /// <summary>Most surfaces a plan can hold (bindless table rows in the world meta).</summary>
     public const int MaxSurfaces = 256;

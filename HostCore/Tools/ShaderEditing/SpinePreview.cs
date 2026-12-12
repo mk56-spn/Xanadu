@@ -135,14 +135,19 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
         return files;
     }
 
-    public void Show(SpinePlan plan)
+    /// <summary>
+    /// Runs <paramref name="plan"/>: a recompile of the stack already running keeps what it can of its world
+    /// (<see cref="ISpineWorld.Load"/>), unless that world was stopped full; returns what it kept, or null.
+    /// </summary>
+    public string? Show(SpinePlan plan)
     {
+        bool keep = _host is { Active: true } && Fault is null;
         _plan = plan;
         _frameIndex = 0;
         _clocked = false;
         Fault = null;
         _host ??= _renderer.CreateSpineWorld();
-        _host.Load(plan);
+        _host.Load(plan, keep);
 
         FitTarget();
         if (!_display.IsValid)
@@ -152,6 +157,7 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
         }
         CanvasServer.Current.SetVisible(_display, true);
         PlaceDisplay();
+        return _host.Kept;
     }
 
     public void Hide()

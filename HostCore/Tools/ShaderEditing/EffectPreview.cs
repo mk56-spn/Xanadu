@@ -213,9 +213,9 @@ internal sealed class EffectPreview : IEditorPreview
         if (build.Result is Xanadu.Slang.Spine.SpinePlan spinePlan)
         {
             CanvasServer.Current.SetVisible(_item, false);
-            _spine.Show(spinePlan);
+            string? kept = _spine.Show(spinePlan);
             _graph = true;
-            return " · spine";
+            return kept is null ? " · spine" : $" · spine · {kept}";
         }
         _spine.Hide();
         CanvasMaterial? previous = _material;
