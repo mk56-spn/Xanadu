@@ -76,17 +76,18 @@ public struct MeshPoint {
 Placement3 meshPlacing(Transform t) { return Placement3(t.offset, t.angles, t.scale); }
 
 /// The world point and normal of surface `s` at `uv`, placed by `t`. The normal comes from the surface's own slopes
-/// (a step either side), nudged in from the edges where a pole pinches u.
+/// (a step either side), nudged in from the edges where a pole pinches u. The slopes are taken in the surface's own
+/// space and only their cross turned: the scale is the same every way, so turning once points it as turning each
+/// would (two turns, not five).
 MeshPoint meshPoint<S : ISurface>(S s, Transform t, float2 uv)
 {
-    Placement3 place = meshPlacing(t);
     const float h = 0.001;
     float2 at = clamp(uv, float2(h, h), float2(1.0 - h, 1.0 - h));
-    float3 du = place.toWorld(s.local(at + float2(h, 0.0))) - place.toWorld(s.local(at - float2(h, 0.0)));
-    float3 dv = place.toWorld(s.local(at + float2(0.0, h))) - place.toWorld(s.local(at - float2(0.0, h)));
+    float3 du = s.local(at + float2(h, 0.0)) - s.local(at - float2(h, 0.0));
+    float3 dv = s.local(at + float2(0.0, h)) - s.local(at - float2(0.0, h));
     MeshPoint p;
-    p.at = place.toWorld(s.local(uv));
-    p.normal = normalize(cross(dv, du));
+    p.at = meshPlacing(t).toWorld(s.local(uv));
+    p.normal = normalize(rotate3(cross(dv, du), t.angles));
     return p;
 }
 
@@ -113,10 +114,9 @@ MeshPoint meshBoxPoint(float3 size, Transform t, float2 uv)
     float3 halfSize = size * 0.5;
     float3 facing = meshAxis(k) * side;
     float3 local = (facing + across * (f.x * 2.0 - 1.0) + down * (f.y * 2.0 - 1.0)) * halfSize;
-    Placement3 place = meshPlacing(t);
     MeshPoint p;
-    p.at = place.toWorld(local);
-    p.normal = normalize(place.toWorld(local + facing) - p.at);
+    p.at = meshPlacing(t).toWorld(local);
+    p.normal = rotate3(facing, t.angles);
     return p;
 }
 
