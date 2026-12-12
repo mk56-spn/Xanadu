@@ -43,6 +43,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
     private readonly SpinePools _pools = new(device, plan);
     private readonly SpinePipelines _pipelines = new(device, plan);
     private readonly SpineDrawPrep _drawPrep = new(device, plan);
+    private readonly SpineBackdrop _backdrop = new(device, plan);
     private SpineDrawSets? _drawSets;
     private readonly SpineSync _sync = new(plan.BdaSlotCount);
 
@@ -113,15 +114,18 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
             EndCompute(cmd);
         }
 
-        _pools.ResetFrameArena(cmd);
-        _pools.FlipHistorySlots();
-        _pools.Flush(cmd);
-        DeviceLayer.Barrier(cmd);
-        if (_carry is { } kept)
-            Carry(cmd, kept, in frameUniform);
-        // The batched steps' args, for the world as the frame starts; playback works them out again after a change.
-        if (_plan.Runtime.BatchedArgs > 0)
-            Dispatch(cmd, _pipelines.ArgsAll, in frameUniform, (uint)((_plan.Runtime.BatchedArgs + SpinePlan.ArgsAllThreads - 1) / SpinePlan.ArgsAllThreads), 1u);
+        using (cmd.Scope("frame start"))
+        {
+            _pools.ResetFrameArena(cmd);
+            _pools.FlipHistorySlots();
+            _pools.Flush(cmd);
+            DeviceLayer.Barrier(cmd);
+            if (_carry is { } kept)
+                Carry(cmd, kept, in frameUniform);
+            // The batched steps' args, for the world as the frame starts; playback works them out again after a change.
+            if (_plan.Runtime.BatchedArgs > 0)
+                Dispatch(cmd, _pipelines.ArgsAll, in frameUniform, (uint)_plan.Runtime.BatchedArgs, 1u);
+        }
 
         _sync.Begin(cmd);
 
@@ -229,8 +233,9 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
             // Wall #1 Pass Epoch transition: snapshot the rendered surface into the backdrop pyramid.
             if (pass.TriggersBackdropSnapshot && pass.BackdropMipTarget is { } mipTarget)
             {
-                cmd.Blit(pass.ColorTarget, mipTarget, Filter.Linear);
-                MipChain.Build(cmd, mipTarget);
+                using var _ = cmd.Scope("backdrop snapshot");
+                SpineFrameUniform from = frameUniform with { BackdropBindless = DeviceLayer.BindlessSampled(pass.ColorTarget) };
+                _backdrop.Build(cmd, mipTarget, from, _pools.BdaUniformBytes, _pools.Args);
                 DeviceLayer.Barrier(cmd);
             }
 
@@ -240,8 +245,11 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
             stepId++;
         }
 
-        _outboxes.CopyOutboxes(cmd, _pools.WorldMeta, _pools.OutboxBuffers, frameIndex, _bridge);
-        _pools.Buffers.Copy(cmd, _bridge.TakeAskedBuffers(), frameIndex);
+        using (cmd.Scope("outbox copy"))
+        {
+            _outboxes.CopyOutboxes(cmd, _pools.WorldMeta, _pools.OutboxBuffers, frameIndex, _bridge);
+            _pools.Buffers.Copy(cmd, _bridge.TakeAskedBuffers(), frameIndex);
+        }
     }
 
     /// <summary>Where this world lives on the device and how it is laid out (<see cref="SpineWorldView"/>).</summary>
@@ -267,8 +275,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
                 continue;
             rp.BindGraphicsPipeline(set.First);
             PushGraphicsUniforms(cmd, in frameUniform);
-            DeviceLayer.GenerateDraw(cmd, rp, set.Opaque);
-            DeviceLayer.GenerateDraw(cmd, rp, set.Ordered);
+            DeviceLayer.GenerateDraw(cmd, rp, set.Draws);
         }
     }
 
@@ -381,6 +388,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         _carry = null;
         _outboxes.Dispose();
         _drawPrep.Dispose();
+        _backdrop.Dispose();
         _pipelines.Dispose();
         _pools.Dispose();
     }

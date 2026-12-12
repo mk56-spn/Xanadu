@@ -41,13 +41,22 @@ internal sealed record SpineQuery(int Index, IReadOnlyList<int> All, IReadOnlyLi
                     _uq[1] = _uq[1] + 1u;
                 }
                 _uq[0] = _archs;
+                // Each archetype's first row: its count read eight archetypes at a time, so the reads overlap rather
+                // than each waiting on the store before it.
                 uint _rows = 0u;
-                for (uint _i = 0u; _i < _uq[1]; _i++)
+                uint _n = _uq[1];
+                for (uint _i = 0u; _i < _n; _i += 8u)
                 {
-                    _uq[4u + SPINE_QUERY_ARCHS + _i] = _rows;
-                    _rows += _spineArch(_uq[4u + _i])[SPINE_A_COUNT];
+                    uint _c[8];
+                    [unroll] for (uint _j = 0u; _j < 8u; _j++)
+                        _c[_j] = _i + _j < _n ? _spineArch(_uq[4u + _i + _j])[SPINE_A_COUNT] : 0u;
+                    [unroll] for (uint _j = 0u; _j < 8u; _j++)
+                    {
+                        if (_i + _j < _n) _uq[4u + SPINE_QUERY_ARCHS + _i + _j] = _rows;
+                        _rows += _c[_j];
+                    }
                 }
-                _uq[4u + SPINE_QUERY_ARCHS + _uq[1]] = _rows;
+                _uq[4u + SPINE_QUERY_ARCHS + _n] = _rows;
                 _uq[2] = _rows;
                 return _rows;
             }

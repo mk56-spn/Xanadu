@@ -118,7 +118,9 @@ public static class SpineBackend
             byEntry[SpineSlangCodegen.SortEntry],
             PatchSpirv(vertSpirv[0], targetUniformSet: 1),
             byEntry[SpineSlangCodegen.ArgsAllEntry],
-            emitted.Dispatches.Count(d => d.Batched));
+            emitted.Dispatches.Count(d => d.Batched),
+            byEntry[SpineBackdropCodegen.FirstEntry],
+            byEntry[SpineBackdropCodegen.DownEntry]);
 
         return new SpinePlan(
             emitted.Slots.BdaSlotCount,

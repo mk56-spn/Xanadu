@@ -74,7 +74,7 @@ public sealed record ShaderRegistry(
 
 /// <summary>The Spine's own passes, compiled against the plan's ABI: world init, draw prep, ordered sort, the quad vertex stage.</summary>
 public sealed record SpineRuntimeShaders(CompiledShader Init, CompiledShader Carry, CompiledShader PrepArgs, CompiledShader Prep, CompiledShader Sort, CompiledShader QuadVertex,
-    CompiledShader ArgsAll, int BatchedArgs);
+    CompiledShader ArgsAll, int BatchedArgs, CompiledShader BackdropFirst, CompiledShader BackdropDown);
 
 /// <summary>
 /// One component: its kind (its bit in an archetype key), the bytes of one row (scalar layout), where each field sits
@@ -205,11 +205,18 @@ public sealed record SpinePlan(
     /// <summary>Where draw prep's args sit in the args table: after every step's.</summary>
     public int PrepArgsIndex => Doll1Steps.Count;
 
-    /// <summary>Indirect dispatches the args table holds: every step's, then draw prep's.</summary>
-    public int ArgsCount => Doll1Steps.Count + 1;
+    /// <summary>Where the backdrop pyramid's levels' args sit (<see cref="SpineBackdropCodegen"/>): after draw prep's.</summary>
+    public int BackdropArgsIndex => Doll1Steps.Count + 1;
 
-    /// <summary>Threads a group of the batched systems' args entry (<c>_spine_args_all</c>).</summary>
-    public const int ArgsAllThreads = 64;
+    /// <summary>Indirect dispatches the args table holds: every step's, draw prep's, then the backdrop levels'.</summary>
+    public int ArgsCount => Doll1Steps.Count + 1 + SpineBackdropCodegen.Levels;
+
+    /// <summary>
+    /// Threads a system of the batched systems' args (<c>_spine_args_all</c>, playback): a warp, its first lane working,
+    /// so each system's args run in a warp of their own. Several in one warp ran one after another, each a different
+    /// branch of the switch.
+    /// </summary>
+    public const int ArgsAllThreads = 32;
 
     /// <summary>Threads of structural playback's one workgroup (<see cref="SpinePlaybackCodegen"/>).</summary>
     public const int PlaybackThreads = 1024;

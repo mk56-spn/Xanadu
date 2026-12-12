@@ -38,24 +38,29 @@ internal sealed class SpineDrawPrep : IDisposable
         });
 
         BufferUsageFlags flags = BufferUsageFlags.ComputeStorageRead | BufferUsageFlags.ComputeStorageWrite | BufferUsageFlags.Indirect;
-        OpaqueCommands = Buffer.Create<byte>(device, flags, SpinePlan.MaxDraws * DrawCommandBytes);
-        OrderedCommands = Buffer.Create<byte>(device, flags, SpinePlan.MaxDraws * DrawCommandBytes);
-        OpaqueMeshCommands = Buffer.Create<byte>(device, flags, SpinePlan.MaxGeometry * DrawCommandBytes);
-        OrderedMeshCommands = Buffer.Create<byte>(device, flags, SpinePlan.MaxGeometry * DrawCommandBytes);
+        QuadCommands = Buffer.Create<byte>(device, flags, 4 * SpinePlan.MaxDraws * DrawCommandBytes);
+        MeshCommands = Buffer.Create<byte>(device, flags, 2 * SpinePlan.MaxGeometry * DrawCommandBytes);
         Counts = Buffer.Create<uint>(device, flags, 4);
     }
 
     public Shader QuadVertex { get; }
-    public Buffer OpaqueCommands { get; }
-    public Buffer OrderedCommands { get; }
-    public Buffer OpaqueMeshCommands { get; }
-    public Buffer OrderedMeshCommands { get; }
+
+    /// <summary>
+    /// The quad and corner pairs' draws: the opaque stream prep fills, the ordered one, a <see cref="SpinePlan.MaxDraws"/>
+    /// each, then the two sorted end to end, what the pass draws (<see cref="DrawnQuadsOffset"/>, counted in count 3).
+    /// </summary>
+    public Buffer QuadCommands { get; }
+
+    /// <summary>The mesh pairs' commands, a pair each: the opaque ones, the ordered ones right after (count 2 is both).</summary>
+    public Buffer MeshCommands { get; }
+
     public Buffer Counts { get; }
 
-    public ulong OpaqueCountAddr => DeviceLayer.Address(Counts);
-    public ulong OrderedCountAddr => DeviceLayer.Address(Counts) + 4UL;
-    public ulong OpaqueMeshCountAddr => DeviceLayer.Address(Counts) + 8UL;
-    public ulong OrderedMeshCountAddr => DeviceLayer.Address(Counts) + 12UL;
+    public const ulong OrderedQuadsOffset = SpinePlan.MaxDraws * DrawCommandBytes;
+    public const ulong DrawnQuadsOffset = 2 * SpinePlan.MaxDraws * DrawCommandBytes;
+
+    /// <summary>Where the ordered mesh commands start: past the plan's opaque ones.</summary>
+    public static ulong OrderedMeshesOffset(SpinePlan plan) => (ulong)plan.Shaders.Geometry.Count * DrawCommandBytes;
 
     /// <summary>
     /// Empties the streams, then prep over its query's rows (the GPU writes how many into <paramref name="args"/>) and the
@@ -104,10 +109,8 @@ internal sealed class SpineDrawPrep : IDisposable
     public void Dispose()
     {
         Counts.Dispose();
-        OrderedMeshCommands.Dispose();
-        OpaqueMeshCommands.Dispose();
-        OrderedCommands.Dispose();
-        OpaqueCommands.Dispose();
+        MeshCommands.Dispose();
+        QuadCommands.Dispose();
         QuadVertex.Dispose();
         _sortPipeline.Dispose();
         _prepPipeline.Dispose();

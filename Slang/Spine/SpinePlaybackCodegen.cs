@@ -73,7 +73,7 @@ internal static class SpinePlaybackCodegen
         }
 
         if (batchedArgs > 0)
-            source.Append($"    for (uint s = t; s < {batchedArgs}u; s += {threads}u) _spineArgsAll(s);\n");
+            source.Append($"    if (t % {SpinePlan.ArgsAllThreads}u == 0u) for (uint s = t / {SpinePlan.ArgsAllThreads}u; s < {batchedArgs}u; s += {threads / SpinePlan.ArgsAllThreads}u) _spineArgsAll(s);\n");
         return source.Append("}\n").ToString();
     }
 

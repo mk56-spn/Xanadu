@@ -54,7 +54,7 @@ internal static class SpineSlangCodegen
 
     /// <summary>The entry over every batched system's args, a thread each.</summary>
     private static string ArgsAll(string functions) => functions +
-        $"[shader(\"compute\")] [numthreads({SpinePlan.ArgsAllThreads}, 1, 1)]\nvoid {ArgsAllEntry}(uint3 _tid : SV_DispatchThreadID)\n{{\n{SpineAbi.Enter}\n    _spineArgsAll(_tid.x);\n}}\n";
+        $"[shader(\"compute\")] [numthreads({SpinePlan.ArgsAllThreads}, 1, 1)]\nvoid {ArgsAllEntry}(uint3 _tid : SV_GroupThreadID, uint3 _wg : SV_GroupID)\n{{\n{SpineAbi.Enter}\n    if (_tid.x == 0u) _spineArgsAll(_wg.x);\n}}\n";
 
     public static string CornerEntry(string system) => $"_spine_d2c_{system}";
 
@@ -80,7 +80,9 @@ internal static class SpineSlangCodegen
             new(LayoutEntry, "compute", SpineRuntimeCodegen.LayoutProbe(ir, slots), LayoutEntry, -1),
             new(PrepArgsEntry, "compute", SpineDrawStreamsCodegen.PrepArgs(prep, prepArgs, layout.KeyWords, SpinePairs.Mesh(ir).Count), PrepArgsEntry, -1),
             new(PrepEntry, "compute", SpineRuntimeCodegen.Prep(ir, slots, prep, names), PrepEntry, -1),
-            new(SortEntry, "compute", SpineDrawStreamsCodegen.Sort(), SortEntry, -1),
+            new(SortEntry, "compute", SpineDrawStreamsCodegen.Sort(prepArgs + 1), SortEntry, -1),
+            new(SpineBackdropCodegen.FirstEntry, "compute", SpineBackdropCodegen.First(), SpineBackdropCodegen.FirstEntry, -1),
+            new(SpineBackdropCodegen.DownEntry, "compute", SpineBackdropCodegen.Down(), SpineBackdropCodegen.DownEntry, -1),
         ];
         List<SpineDispatch> dispatches = [];
         var statics = new SpineStatics(ir);

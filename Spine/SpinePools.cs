@@ -203,11 +203,11 @@ internal sealed class SpinePools : ISpineState, IDisposable
             return;
 
         byte[] table = _bdaUniformBytes;
-        void Set(int slot, Buffer buffer)
+        void Set(int slot, Buffer buffer, ulong offset = 0)
         {
             Span<ulong> dst = MemoryMarshal.Cast<byte, ulong>(table.AsSpan());
             if (slot < dst.Length)
-                dst[slot] = DeviceLayer.Address(buffer);
+                dst[slot] = DeviceLayer.Address(buffer) + offset;
         }
 
         Set(SpinePlan.WorldMetaSlot, _worldMeta);
@@ -217,10 +217,10 @@ internal sealed class SpinePools : ISpineState, IDisposable
         Set(SpinePlan.ScalarsSlot, _scalars);
         Set(SpinePlan.CountsSlot, _counts);
         Set(SpinePlan.ArgsSlot, _args);
-        Set(SpinePlan.OpaqueCommandsSlot, drawPrep.OpaqueCommands);
-        Set(SpinePlan.OrderedCommandsSlot, drawPrep.OrderedCommands);
-        Set(SpinePlan.OpaqueMeshCommandsSlot, drawPrep.OpaqueMeshCommands);
-        Set(SpinePlan.OrderedMeshCommandsSlot, drawPrep.OrderedMeshCommands);
+        Set(SpinePlan.OpaqueCommandsSlot, drawPrep.QuadCommands);
+        Set(SpinePlan.OrderedCommandsSlot, drawPrep.QuadCommands, SpineDrawPrep.OrderedQuadsOffset);
+        Set(SpinePlan.OpaqueMeshCommandsSlot, drawPrep.MeshCommands);
+        Set(SpinePlan.OrderedMeshCommandsSlot, drawPrep.MeshCommands, SpineDrawPrep.OrderedMeshesOffset(_plan));
         Set(SpinePlan.DrawCountsSlot, drawPrep.Counts);
         for (int i = 0; i < _plan.Inboxes.Count; i++)
             Set(_plan.Inboxes[i].BdaSlot, _inboxBuffers[i]);
@@ -228,7 +228,7 @@ internal sealed class SpinePools : ISpineState, IDisposable
             Set(_plan.Outboxes[i].BdaSlot, _outboxBuffers[i]);
         for (int i = 0; i < _plan.Lists.Count; i++)
             Set(_plan.Lists[i].BdaSlot, _listBuffers[i]);
-        Buffers.Addresses(Set);
+        Buffers.Addresses((slot, buffer) => Set(slot, buffer));
         if (CarryTable is { } carry) Set(SpinePlan.CarrySlot, carry);
     }
 

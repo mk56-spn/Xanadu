@@ -42,7 +42,7 @@ internal static class SpineAbi
         sb.AppendLine("[[vk::binding(1, 4)]] SamplerState xanaduBindlessSamplers[8];");
         sb.AppendLine("[[vk::binding(2, 4)]] RWTexture2D<float4> xanaduBindlessStorage[];");
         sb.AppendLine("[[vk::binding(3, 4)]] Texture2DArray xanaduBindless2DArray[];");
-        sb.AppendLine();
+        sb.AppendLine(SpineBackdropCodegen.Header());
 
         sb.AppendLine(ListReach.Block(slots.BdaSlotCount, set: 3));
         sb.AppendLine("struct SpineFrameData { float time; float dt; uint frameIndex; uint cpuEnd; float2 screenSize; uint round; uint backdropBindless; uint target; uint epoch; uint step; float beat; };");
