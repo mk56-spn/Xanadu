@@ -12,7 +12,7 @@
 //                      order those writes; this does (see `sync`)
 //   vkCmdInsertDebugUtilsLabelEXT
 //                      labels named "xdv:…" are commands to this layer and never reach
-//                      the driver: "xdv:barrier", "xdv:sync on", "xdv:sync off"
+//                      the driver: "xdv:barrier", "xdv:barrier compute", "xdv:sync on", "xdv:sync off"
 //   mesh shaders       SDL_GPU has none, so a "vertex" shader whose SPIR-V is a mesh entry
 //                      point becomes one: its pipeline's stage is MESH (no vertex input),
 //                      descriptor layouts open the vertex stage's bindings to mesh and task,
@@ -585,6 +585,18 @@ static void barrier(VkCommandBuffer buffer)
         shaders | preprocess | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &memory, 0, NULL, 0, NULL);
 }
 
+/// "barrier compute": compute writes before the compute and indirect reads after, when only dispatches came before.
+static void barrier_compute(VkCommandBuffer buffer)
+{
+    VkMemoryBarrier memory = {
+        .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+        .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
+        .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_INDIRECT_COMMAND_READ_BIT,
+    };
+    device.cmd_barrier(buffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT, 0, 1, &memory, 0, NULL, 0, NULL);
+}
+
 static void sync(VkCommandBuffer buffer)
 {
     if (device.handed_out && device.sync)
@@ -637,6 +649,8 @@ static VKAPI_ATTR void VKAPI_CALL CmdInsertDebugUtilsLabel(VkCommandBuffer b, co
     name += 4;
     if (!strcmp(name, "barrier"))
         barrier(b);
+    else if (!strcmp(name, "barrier compute"))
+        barrier_compute(b);
     else if (!strcmp(name, "sync on"))
         device.sync = 1;
     else if (!strcmp(name, "sync off"))

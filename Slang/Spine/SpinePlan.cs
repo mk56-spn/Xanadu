@@ -19,7 +19,10 @@ public sealed record Doll1Step(
     uint DirectX,
     uint DirectY,
     int[] ReadsSlots,
-    int[] WritesSlots)
+    int[] WritesSlots,
+    SpineAccess Sync,
+    SpineAccess? ArgsSync,
+    bool Batched = false)
 {
     /// <summary>The step records structural commands (spawn, despawn, add, remove), so playback runs after it.</summary>
     public bool Records => System.Array.IndexOf(WritesSlots, SpinePlan.CommandsSlot) >= 0;
@@ -69,7 +72,8 @@ public sealed record ShaderRegistry(
     IReadOnlyList<SpinePair> Pairs);
 
 /// <summary>The Spine's own passes, compiled against the plan's ABI: world init, draw prep, ordered sort, the quad vertex stage.</summary>
-public sealed record SpineRuntimeShaders(CompiledShader Init, CompiledShader Carry, CompiledShader PrepArgs, CompiledShader Prep, CompiledShader Sort, CompiledShader QuadVertex);
+public sealed record SpineRuntimeShaders(CompiledShader Init, CompiledShader Carry, CompiledShader PrepArgs, CompiledShader Prep, CompiledShader Sort, CompiledShader QuadVertex,
+    CompiledShader ArgsAll, int BatchedArgs);
 
 /// <summary>
 /// One component: its kind (its bit in an archetype key), the bytes of one row (scalar layout), where each field sits
@@ -199,6 +203,9 @@ public sealed record SpinePlan(
 
     /// <summary>Indirect dispatches the args table holds: every step's, then draw prep's.</summary>
     public int ArgsCount => Doll1Steps.Count + 1;
+
+    /// <summary>Threads a group of the batched systems' args entry (<c>_spine_args_all</c>).</summary>
+    public const int ArgsAllThreads = 64;
 
     /// <summary>Threads of structural playback's one workgroup (<see cref="SpinePlaybackCodegen"/>).</summary>
     public const int PlaybackThreads = 1024;

@@ -260,7 +260,7 @@ internal sealed class ImageDraws(GraphicsDevice device, FrameTargets targets, Gl
     {
         ulong at = DeviceLayer.Address(kept.Buffers[call.Commands]);
         uint most = (uint)((effect.Compiled.Build!.Shape.Buffers[call.Commands].Count - BuildPicked.Header) / BuildPicked.Stride);
-        DeviceLayer.GenerateDraw(commands, pass, pipelines, at + BuildPicked.Header * sizeof(uint), at, most, draw.Mesh);
+        DeviceLayer.GenerateDraw(commands, pass, DeviceLayer.DrawCommand(pipelines, at + BuildPicked.Header * sizeof(uint), at, most, draw.Mesh));
     }
 
     /// <summary>The grid, once per copy: indirect when the GPU counted them, else as many as the call says.</summary>

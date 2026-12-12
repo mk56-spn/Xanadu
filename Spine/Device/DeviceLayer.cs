@@ -200,7 +200,7 @@ public static unsafe class DeviceLayer
             throw new InvalidOperationException("Generated commands need the device layer with VK_EXT_device_generated_commands.");
         // SDL binds a pass's descriptors when it dispatches: an empty dispatch puts them in place for the set.
         compute.Dispatch(0, 0, 0);
-        var label = new System.Text.StringBuilder($"generate {most} 0x{sequences:x} 0x{count:x}");
+        var label = new System.Text.StringBuilder($"{Command}generate {most} 0x{sequences:x} 0x{count:x}");
         foreach (ulong pipeline in pipelines)
             label.Append($" 0x{pipeline:x}");
         Send(commands, label.ToString());
@@ -228,7 +228,7 @@ public static unsafe class DeviceLayer
     public static void BindlessReady(CommandBuffer commands, Texture texture, bool storage = false)
     {
         if (Bindless && texture.Handle != 0)
-            Send(commands, $"bindless_ready {(ulong)texture.Handle:x} {(storage ? 1 : 0)}");
+            Send(commands, $"{Command}bindless_ready {(ulong)texture.Handle:x} {(storage ? 1 : 0)}");
     }
 
     /// <summary>The Vulkan pipeline under an SDL graphics pipeline, as <see cref="GenerateDraw"/> names it.</summary>
@@ -243,34 +243,48 @@ public static unsafe class DeviceLayer
     private const int MostPipelines = 256;
 
     /// <summary>
-    /// Runs up to <paramref name="most"/> GPU-generated draw sequences inside an active <paramref name="pass"/>.
+    /// The command that runs up to <paramref name="most"/> GPU-generated draw sequences at <paramref name="sequences"/>
+    /// (how many at <paramref name="count"/>) over <paramref name="pipelines"/>, for <see cref="GenerateDraw"/>. The
+    /// same for as long as its pipelines and buffers live: make it once, not a frame.
     /// </summary>
-    public static void GenerateDraw(CommandBuffer commands, RenderPass pass, ReadOnlySpan<ulong> pipelines, ulong sequences, ulong count, uint most, bool mesh)
+    public static string DrawCommand(ReadOnlySpan<ulong> pipelines, ulong sequences, ulong count, uint most, bool mesh)
     {
         if (!GeneratedGraphics)
             throw new InvalidOperationException("Generated graphics commands need the device layer with VK_EXT_device_generated_commands.");
         if (pipelines.Length > MostPipelines)
             throw new InvalidOperationException($"{pipelines.Length} pipelines in one generated draw; an execution set holds {MostPipelines}");
-        // Flush SDL's bound descriptors before executing generated commands.
-        pass.DrawPrimitives(0, 0, 0, 0);
-        var label = new System.Text.StringBuilder($"generate_draw {(mesh ? 1 : 0)} {most} 0x{sequences:x} 0x{count:x}");
+        var label = new System.Text.StringBuilder($"{Command}generate_draw {(mesh ? 1 : 0)} {most} 0x{sequences:x} 0x{count:x}");
         foreach (ulong pipeline in pipelines)
             label.Append($" 0x{pipeline:x}");
-        Send(commands, label.ToString());
+        return label.ToString();
+    }
+
+    /// <summary>Runs a <see cref="DrawCommand"/> inside an active <paramref name="pass"/>.</summary>
+    public static void GenerateDraw(CommandBuffer commands, RenderPass pass, string drawCommand)
+    {
+        // Flush SDL's bound descriptors before executing generated commands.
+        pass.DrawPrimitives(0, 0, 0, 0);
+        commands.InsertDebugLabel(drawCommand);
     }
 
     /// <summary>A memory barrier recorded into <paramref name="commands"/> (outside a render pass), ordering pointer writes before what follows.</summary>
-    public static void Barrier(CommandBuffer commands) => Send(commands, "barrier");
+    public static void Barrier(CommandBuffer commands) => Send(commands, BarrierCommand);
+
+    /// <summary>A lighter <see cref="Barrier"/> for between dispatches: only compute ran since the last full one.</summary>
+    public static void ComputeBarrier(CommandBuffer commands) => Send(commands, ComputeBarrierCommand);
+
+    private const string BarrierCommand = Command + "barrier", ComputeBarrierCommand = Command + "barrier compute", SyncOn = Command + "sync on", SyncOff = Command + "sync off";
 
     /// <summary>
     /// Turns the barrier the layer puts before every dispatch, render pass and copy (once any
     /// address is handed out) off or back on, from this point in recording.
     /// </summary>
-    public static void AutoSync(CommandBuffer commands, bool on) => Send(commands, on ? "sync on" : "sync off");
+    public static void AutoSync(CommandBuffer commands, bool on) => Send(commands, on ? SyncOn : SyncOff);
 
-    private static void Send(CommandBuffer commands, string what)
+    /// <summary>Hands the layer <paramref name="command"/>, prefixed already (<see cref="Command"/>).</summary>
+    private static void Send(CommandBuffer commands, string command)
     {
         if (Active)
-            commands.InsertDebugLabel(Command + what);
+            commands.InsertDebugLabel(command);
     }
 }

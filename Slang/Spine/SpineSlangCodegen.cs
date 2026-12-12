@@ -34,6 +34,24 @@ internal static class SpineSlangCodegen
 
     public static string MainEntry(string system) => $"_spine_d1_{system}";
     public static string ArgsEntry(string system) => $"_spine_args_{system}";
+
+    /// <summary>Every batched system's args (<see cref="SpineDispatch.Batched"/>), a thread each.</summary>
+    public const string ArgsAllEntry = "_spine_args_all";
+
+    /// <summary>The batched systems' args functions, <c>_spineArgsAll(t)</c> running the t-th, and the entry over them all.</summary>
+    private static string ArgsAll(SpineIr ir, IReadOnlyList<SpineDispatch> batched)
+    {
+        var sb = new System.Text.StringBuilder();
+        foreach (SpineDispatch d in batched)
+            sb.AppendLine(d.ArgsFunction);
+        sb.AppendLine("void _spineArgsAll(uint t)\n{\n    switch (t)\n    {");
+        for (int k = 0; k < batched.Count; k++)
+            sb.AppendLine($"    case {k}u: {SpineDispatch.ArgsOf(ir.Doll1Systems[batched[k].Index].Name)}(); break;");
+        sb.AppendLine("    default: break;\n    }\n}");
+        sb.AppendLine($"[shader(\"compute\")] [numthreads({SpinePlan.ArgsAllThreads}, 1, 1)]");
+        sb.AppendLine($"void {ArgsAllEntry}(uint3 _tid : SV_DispatchThreadID)\n{{\n{SpineAbi.Enter}\n    _spineArgsAll(_tid.x);\n}}");
+        return sb.ToString();
+    }
     public static string CornerEntry(string system) => $"_spine_d2c_{system}";
 
     public static EmittedModule EmitAll(SpineIr ir, SpineInstrumentation? instrumentation = null, bool ambient = false)
@@ -60,16 +78,19 @@ internal static class SpineSlangCodegen
             new(PrepEntry, "compute", SpineRuntimeCodegen.Prep(ir, slots, prep, names), PrepEntry, -1),
             new(SortEntry, "compute", SpineRuntimeCodegen.Sort(), SortEntry, -1),
         ];
-        compute.Add(new EmittedEntry(SpinePlaybackCodegen.Entry, "compute", SpinePlaybackCodegen.Source(), SpinePlaybackCodegen.Entry, -1));
-
         List<SpineDispatch> dispatches = [];
+        var statics = new SpineStatics(ir);
+        for (int i = 0; i < ir.Doll1Systems.Count; i++)
+            dispatches.Add(SpineDispatch.Of(ir.Doll1Systems[i], i, names, queries[i], layout.KeyWords, statics));
+        List<SpineDispatch> batched = [.. dispatches.Where(d => d.Batched)];
+        compute.Add(new EmittedEntry(ArgsAllEntry, "compute", ArgsAll(ir, batched), ArgsAllEntry, -1));
+        compute.Add(new EmittedEntry(SpinePlaybackCodegen.Entry, "compute", SpinePlaybackCodegen.Source(batched.Count), SpinePlaybackCodegen.Entry, -1));
+
         for (int i = 0; i < ir.Doll1Systems.Count; i++)
         {
             SpineDoll1System sys = ir.Doll1Systems[i];
-            SpineDispatch dispatch = SpineDispatch.Of(sys, i, names, queries[i], layout.KeyWords);
-            dispatches.Add(dispatch);
-            compute.Add(new EmittedEntry(MainEntry(sys.Name), "compute", EmitDoll1Entry(sys, dispatch, slots, names, queries[i]), sys.Name, i));
-            if (dispatch.ArgsSuffix is { } args)
+            compute.Add(new EmittedEntry(MainEntry(sys.Name), "compute", EmitDoll1Entry(sys, dispatches[i], slots, names, queries[i]), sys.Name, i));
+            if (dispatches[i].ArgsSuffix is { } args)
                 compute.Add(new EmittedEntry(ArgsEntry(sys.Name), "compute", args, sys.Name, i));
         }
 

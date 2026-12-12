@@ -43,6 +43,8 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
     private readonly SpinePools _pools = new(device, plan);
     private readonly SpinePipelines _pipelines = new(device, plan);
     private readonly SpineDrawPrep _drawPrep = new(device, plan);
+    private SpineDrawSets? _drawSets;
+    private readonly SpineSync _sync = new(plan.BdaSlotCount);
     private readonly SpineReadbackRing _outboxes = new(device, plan.Outboxes);
     private readonly IGpuBridgeBackend _bridge = bridge;
     // Every kind's name by kind, components then tags: fixed for the plan, so a viewer rebuilds its names only on a swap.
@@ -114,6 +116,11 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         DeviceLayer.Barrier(cmd);
         if (_carry is { } kept)
             Carry(cmd, kept, in frameUniform);
+        // The batched steps' args, for the world as the frame starts; playback works them out again after a change.
+        if (_plan.Runtime.BatchedArgs > 0)
+            Dispatch(cmd, _pipelines.ArgsAll, in frameUniform, (uint)((_plan.Runtime.BatchedArgs + SpinePlan.ArgsAllThreads - 1) / SpinePlan.ArgsAllThreads), 1u);
+
+        _sync.Begin(cmd);
 
         int stepId = 0;
         foreach (Doll1Step step in _plan.Doll1Steps)
@@ -125,11 +132,16 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
             for (int r = 0; r < step.Rounds; r++)
             {
                 frameUniform.Round = (uint)r;
-                if (step.Args is not null)
+                if (step.ArgsSync is { } argsSync)
                 {
+                    _sync.Before(cmd, argsSync);
                     Dispatch(cmd, _pipelines.GetArgs(step.Name), in frameUniform, 1u, 1u);
-                    DispatchIndirect(cmd, _pipelines.GetCompute(step.Name), in frameUniform, (uint)(step.Index * SpinePlan.ArgsStride));
                 }
+
+                bool indirect = step.Args is not null || step.Batched;
+                _sync.Before(cmd, step.Sync, indirect);
+                if (indirect)
+                    DispatchIndirect(cmd, _pipelines.GetCompute(step.Name), in frameUniform, (uint)(step.Index * SpinePlan.ArgsStride));
                 else
                     Dispatch(cmd, _pipelines.GetCompute(step.Name), in frameUniform, step.DirectX, step.DirectY);
             }
@@ -138,12 +150,14 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
             if (step.Records)
             {
                 using var _ = cmd.Scope("playback");
+                _sync.BeforeAll(cmd);
                 PlayBack(cmd, in frameUniform);
             }
 
             stepId++;
         }
 
+        _sync.End(cmd);
         EndCompute(cmd);
         frameUniform.Round = 0u;
         IReadOnlyList<SurfacePassPlan> passes = _pools.BuildActiveSurfacePasses(over);
@@ -220,48 +234,20 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         _kinds,
         (uint)_bridge.CpuEntities);
 
-    private unsafe void ExecuteDrawStreams(CommandBuffer cmd, RenderPass rp, SurfacePassPlan pass, SampleCount samples, in SpineFrameUniform frameUniform)
+    private void ExecuteDrawStreams(CommandBuffer cmd, RenderPass rp, SurfacePassPlan pass, SampleCount samples, in SpineFrameUniform frameUniform)
     {
-        IReadOnlyList<SpinePair> pairs = _plan.Shaders.Pairs;
-        if (pairs.Count == 0 || !DeviceLayer.GeneratedGraphics)
+        if (!DeviceLayer.GeneratedGraphics)
             return;
-
-        // A pipeline a pair, as draw prep numbers them: the source (0 the quad, then each corner system) with the look.
-        var pipelines = new GraphicsPipeline[pairs.Count];
-        Span<ulong> dgcHandles = stackalloc ulong[pipelines.Length];
-        for (int i = 0; i < pairs.Count; i++)
+        (SpineDrawSets.Set? quads, SpineDrawSets.Set? meshes) = (_drawSets ??= new SpineDrawSets(_plan, _pipelines, _drawPrep)).For(pass.ColorTarget.Format, samples, pass.DepthTarget?.Format);
+        foreach (SpineDrawSets.Set? set in (ReadOnlySpan<SpineDrawSets.Set?>)[quads, meshes])
         {
-            (int v, int f) = pairs[i];
-            Shader vertex = v == 0 ? _drawPrep.QuadVertex : _pipelines.GetCornerShader(v);
-            pipelines[i] = _pipelines.GetOrCreateGraphics(
-                vertex, geometryId: -v, _plan.Shaders.Fragments[f], pass.ColorTarget.Format, samples, pass.DepthTarget?.Format);
-            dgcHandles[i] = DeviceLayer.Pipeline(pipelines[i]);
+            if (set is null)
+                continue;
+            rp.BindGraphicsPipeline(set.First);
+            PushGraphicsUniforms(cmd, in frameUniform);
+            DeviceLayer.GenerateDraw(cmd, rp, set.Opaque);
+            DeviceLayer.GenerateDraw(cmd, rp, set.Ordered);
         }
-
-        rp.BindGraphicsPipeline(pipelines[0]);
-        PushGraphicsUniforms(cmd, in frameUniform);
-        DeviceLayer.GenerateDraw(cmd, rp, dgcHandles, DeviceLayer.Address(_drawPrep.OpaqueCommands), _drawPrep.OpaqueCountAddr, SpinePlan.MaxDraws, mesh: false);
-        DeviceLayer.GenerateDraw(cmd, rp, dgcHandles, DeviceLayer.Address(_drawPrep.OrderedCommands), _drawPrep.OrderedCountAddr, SpinePlan.MaxDraws, mesh: false);
-
-        int meshCount = _plan.Shaders.Geometry.Count;
-        if (meshCount == 0)
-            return;
-
-        var meshPipelines = new GraphicsPipeline[meshCount];
-        Span<ulong> meshHandles = stackalloc ulong[meshCount];
-        for (int g = 0; g < meshCount; g++)
-        {
-            GeometryShaderEntry geom = _plan.Shaders.Geometry[g];
-            FragmentShaderEntry frag = _plan.Shaders.Fragments[geom.Fragment];
-            meshPipelines[g] = _pipelines.GetOrCreateGraphics(
-                _pipelines.GetGeometryShader(geom.Id), geometryId: geom.Id + 1, frag, pass.ColorTarget.Format, samples, pass.DepthTarget?.Format);
-            meshHandles[g] = DeviceLayer.Pipeline(meshPipelines[g]);
-        }
-
-        rp.BindGraphicsPipeline(meshPipelines[0]);
-        PushGraphicsUniforms(cmd, in frameUniform);
-        DeviceLayer.GenerateDraw(cmd, rp, meshHandles, DeviceLayer.Address(_drawPrep.OpaqueMeshCommands), _drawPrep.OpaqueMeshCountAddr, (uint)meshCount, mesh: true);
-        DeviceLayer.GenerateDraw(cmd, rp, meshHandles, DeviceLayer.Address(_drawPrep.OrderedMeshCommands), _drawPrep.OrderedMeshCountAddr, (uint)meshCount, mesh: true);
     }
 
     private unsafe void PushGraphicsUniforms(CommandBuffer cmd, in SpineFrameUniform frameUniform)

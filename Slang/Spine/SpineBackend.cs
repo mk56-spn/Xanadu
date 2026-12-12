@@ -73,7 +73,9 @@ public static class SpineBackend
             }
 
             steps.Add(new Doll1Step(sys.Name, dispatch.Index, main, args, dispatch.GroupSizeX, dispatch.GroupSizeY, dispatch.Rounds,
-                dispatch.DirectX, dispatch.DirectY, [.. reads], [.. writes]));
+                dispatch.DirectX, dispatch.DirectY, [.. reads], [.. writes],
+                SpineAccess.Of(main.Spirv, emitted.Slots.BdaSlotCount, watched),
+                args is null ? null : SpineAccess.Of(args.Spirv, emitted.Slots.BdaSlotCount, watched), dispatch.Batched));
             afterLists.Add(sys.After);
         }
 
@@ -110,7 +112,9 @@ public static class SpineBackend
             byEntry[SpineSlangCodegen.PrepArgsEntry],
             byEntry[SpineSlangCodegen.PrepEntry],
             byEntry[SpineSlangCodegen.SortEntry],
-            PatchSpirv(vertSpirv[0], targetUniformSet: 1));
+            PatchSpirv(vertSpirv[0], targetUniformSet: 1),
+            byEntry[SpineSlangCodegen.ArgsAllEntry],
+            emitted.Dispatches.Count(d => d.Batched));
 
         return new SpinePlan(
             emitted.Slots.BdaSlotCount,

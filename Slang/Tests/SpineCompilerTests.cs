@@ -71,7 +71,8 @@ public sealed class SpineCompilerTests
 
         Assert.That(Step("literal").Args, Is.Null);
         Assert.That((Step("literal").DirectX, Step("literal").Rounds), Is.EqualTo((4u, 1)));
-        Assert.That(Step("counted").Args, Is.Not.Null);
+        // An inbox's count holds through a frame: its args are batched, worked out with the world's changes.
+        Assert.That((Step("counted").Args, Step("counted").Batched), Is.EqualTo(((CompiledShader?)null, true)));
         Assert.That(Step("gated").Args, Is.Not.Null);
         Assert.That((Step("rounds").Args is null, Step("rounds").Rounds), Is.EqualTo((false, 31)));
         Assert.That((Step("fixedRounds").Args, Step("fixedRounds").Rounds, Step("fixedRounds").DirectX), Is.EqualTo(((CompiledShader?)null, 6, 2u)));

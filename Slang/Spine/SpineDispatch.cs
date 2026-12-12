@@ -11,6 +11,10 @@ namespace Xanadu.Slang.Spine;
 /// other gets an args entry (<see cref="ArgsSuffix"/>) that runs on one GPU thread before each round and writes the
 /// round's indirect dispatch into the args table at <see cref="Index"/>, 0 groups when <c>when</c> fails or the round
 /// is past the GPU's count. The CPU never decides which systems a frame runs.
+/// A system with no counted <c>repeat</c> whose <c>when</c> and count read only what holds through a frame
+/// (<see cref="SpineStatics"/>) has args that change only when the world does (its query): they are a function (<see cref="ArgsFunction"/>, <c>_spineArgsOf_NAME</c>) that <c>_spine_args_all</c>
+/// runs for every such system at the frame's start and playback runs again after anything it played, not an entry
+/// of their own, so the system costs one dispatch, not two.
 /// </summary>
 internal sealed record SpineDispatch(
     int Index,
@@ -19,9 +23,15 @@ internal sealed record SpineDispatch(
     int Rounds,
     uint DirectX,
     uint DirectY,
-    string? ArgsSuffix)
+    string? ArgsSuffix,
+    string? ArgsFunction = null)
 {
-    public static SpineDispatch Of(SpineDoll1System sys, int index, SpineNames names, SpineQuery? query, int keyWords)
+    /// <summary>Its args are worked out with the world's changes (<see cref="ArgsFunction"/>), not by an entry before it.</summary>
+    public bool Batched => ArgsFunction is not null;
+
+    public static string ArgsOf(string system) => $"_spineArgsOf_{system}";
+
+    public static SpineDispatch Of(SpineDoll1System sys, int index, SpineNames names, SpineQuery? query, int keyWords, SpineStatics statics)
     {
         (int gx, int gy) = GroupSize(sys.Domain);
         // Groups as Slang expressions; a literal when known.
@@ -43,13 +53,29 @@ internal sealed record SpineDispatch(
         if (direct)
             return new SpineDispatch(index, gx, gy, rounds, directX!.Value, 1u, null);
 
+        // Its args change only with the world (its query) or not at all through a frame.
+        bool batched = literalRounds && (sys.When is null || statics.Holds(sys.When)) && sys.Domain switch
+        {
+            EntityDomain or PixelDomain => true,
+            IndexDomain idx => statics.Holds(idx.Count),
+            GroupsDomain g => statics.Holds(g.Count),
+            _ => false,
+        };
         var sb = new StringBuilder();
         if (query is not null)
             sb.AppendLine(query.Update(keyWords));
-        sb.AppendLine("[shader(\"compute\")] [numthreads(1, 1, 1)]");
-        sb.AppendLine($"void {SpineSlangCodegen.ArgsEntry(sys.Name)}(uint3 _tid : SV_DispatchThreadID)");
-        sb.AppendLine("{");
-        sb.AppendLine(SpineAbi.Enter);
+        if (batched)
+        {
+            sb.AppendLine($"void {ArgsOf(sys.Name)}()");
+            sb.AppendLine("{");
+        }
+        else
+        {
+            sb.AppendLine("[shader(\"compute\")] [numthreads(1, 1, 1)]");
+            sb.AppendLine($"void {SpineSlangCodegen.ArgsEntry(sys.Name)}(uint3 _tid : SV_DispatchThreadID)");
+            sb.AppendLine("{");
+            sb.AppendLine(SpineAbi.Enter);
+        }
         sb.AppendLine(SpineLaps.Begin(sys.Name + " args"));
         if (sys.Repeat is { } rep)
             sb.AppendLine($"    uint {rep.Round} = _spineFrame.round;");
@@ -63,7 +89,9 @@ internal sealed record SpineDispatch(
         sb.AppendLine("    _g.x = min(_g.x, 65535u);");
         sb.AppendLine($"    _spineArgs()[{index}u] = uint4(_g.x, _g.y, _g.z, 0u);");
         sb.AppendLine("}");
-        return new SpineDispatch(index, gx, gy, rounds, 0u, 0u, sb.ToString());
+        return batched
+            ? new SpineDispatch(index, gx, gy, rounds, 0u, 0u, null, sb.ToString())
+            : new SpineDispatch(index, gx, gy, rounds, 0u, 0u, sb.ToString());
     }
 
     private static string Ceil(string threads, int group) => group == 1 ? threads : $"(({threads}) + {group - 1}u) / {group}u";

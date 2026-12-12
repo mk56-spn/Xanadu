@@ -54,6 +54,7 @@ internal static class AutopsyDump
         Memory(autopsy, kept, mean);
         Hitches(autopsy, children, kept, mean);
 
+        Medians(autopsy, children, kept);
         foreach ((string title, AutopsyFrame? frame) in new[] { ("MEAN FRAME", mean), ("WORST CPU FRAME", worst) })
         {
             if (frame is null)
@@ -124,6 +125,36 @@ internal static class AutopsyDump
         Console.WriteLine($"  GCs         gen0 {Total(AutopsyMemory.Gen0):0}, gen1 {Total(AutopsyMemory.Gen1):0}, gen2 {Total(AutopsyMemory.Gen2):0}; " +
                           $"paused {Total(AutopsyMemory.PauseMs):0.0} ms in all, longest kept {Peak(AutopsyMemory.PauseMs):0.00} ms");
         Console.WriteLine($"  peaks kept  heap {Peak(AutopsyMemory.HeapMb):0.0} MB, process {Peak(AutopsyMemory.ProcessMb):0} MB, GPU {Peak(AutopsyMemory.GpuMb):0} MB");
+    }
+
+    /// <summary>
+    /// Each track's median over the kept frames after the launch: a frame's steady cost. The mean counts a capture's
+    /// rare work (a redraw every quarter second, a blink) once a frame at the capture's rate, which a hidden window holds
+    /// far under the real one.
+    /// </summary>
+    private static void Medians(FrameAutopsy autopsy, List<int>[] children, List<AutopsyFrame> kept)
+    {
+        var steady = kept.Where(f => f.Number > 60).ToList();
+        if (steady.Count == 0)
+            return;
+        var median = new float[autopsy.Tracks.Count];
+        for (int t = 0; t < median.Length; t++)
+        {
+            float[] values = [.. steady.Select(f => Ms(f, t)).Order()];
+            median[t] = values[values.Length / 2];
+        }
+
+        Console.WriteLine();
+        Console.WriteLine($"MEDIAN FRAME (of {steady.Count} kept)");
+        void Walk(int track, int depth, string? name = null)
+        {
+            Console.WriteLine($"{new string(' ', depth * 2)}{name ?? autopsy.Tracks[track].Name,-60}{median[track],10:0.000}");
+            foreach (int child in children[track].Where(c => median[c] >= Floor).OrderByDescending(c => median[c]))
+                Walk(child, depth + 1);
+        }
+
+        Walk(FrameAutopsy.CpuRoot, 0, "CPU");
+        Walk(FrameAutopsy.GpuRoot, 0, "GPU");
     }
 
     private static void Tree(FrameAutopsy autopsy, List<int>[] children, AutopsyFrame frame, int track, int depth, string? name = null)

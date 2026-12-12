@@ -39,6 +39,7 @@ internal sealed class SpinePipelines : IDisposable
 
         Init = Compute(plan.Runtime.Init, 64, 1, "spine:init");
         Carry = Compute(plan.Runtime.Carry, 64, 1, "spine:carry");
+        ArgsAll = Compute(plan.Runtime.ArgsAll, SpinePlan.ArgsAllThreads, 1, "spine:args_all");
         Playback = Compute(plan.Playback, SpinePlan.PlaybackThreads, 1, "spine:playback");
 
         foreach (GeometryShaderEntry geom in plan.Shaders.Geometry)
@@ -81,6 +82,9 @@ internal sealed class SpinePipelines : IDisposable
     /// <summary>The world init pass (links, presence, GPU spawn cursor, scalar defaults).</summary>
     public ComputePipeline Init { get; }
     public ComputePipeline Carry { get; }
+
+    /// <summary>Every batched step's args, a thread each (SpineDispatch.Batched).</summary>
+    public ComputePipeline ArgsAll { get; }
 
     /// <summary>Structural playback, every phase in one workgroup.</summary>
     public ComputePipeline Playback { get; }
@@ -237,6 +241,7 @@ internal sealed class SpinePipelines : IDisposable
         foreach (ComputePipeline p in _compute.Values) p.Dispose();
         Init.Dispose();
         Carry.Dispose();
+        ArgsAll.Dispose();
         Playback.Dispose();
         foreach (GraphicsPipeline g in _graphics.Values) g.Dispose();
         foreach (Shader s in _geometryShaders.Values) s.Dispose();

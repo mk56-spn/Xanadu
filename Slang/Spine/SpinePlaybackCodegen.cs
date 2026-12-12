@@ -45,8 +45,11 @@ internal static class SpinePlaybackCodegen
         ("_spine_pb_end", SpinePlaybackOver.One),
     ];
 
-    /// <summary>The playback entry's source: the helpers, every phase's function, then the entry running them in turn.</summary>
-    public static string Source()
+    /// <summary>
+    /// The playback entry's source: the helpers, every phase's function, then the entry running them in turn and, the
+    /// world changed, the <paramref name="batchedArgs"/> batched systems' args again (SpineDispatch.Batched).
+    /// </summary>
+    public static string Source(int batchedArgs)
     {
         var source = new StringBuilder(Helpers());
         foreach ((string _, string body) in SpinePlaybackPasses.Bodies())
@@ -68,6 +71,8 @@ internal static class SpinePlaybackCodegen
             source.Append("    DeviceMemoryBarrierWithGroupSync();\n");
         }
 
+        if (batchedArgs > 0)
+            source.Append($"    _spineEnter();\n    for (uint s = t; s < {batchedArgs}u; s += {threads}u) _spineArgsAll(s);\n");
         return source.Append("}\n").ToString();
     }
 
