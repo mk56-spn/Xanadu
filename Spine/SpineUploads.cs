@@ -21,6 +21,10 @@ internal sealed class SpineUploads(GraphicsDevice device) : IDisposable
     private byte[] _bytes = new byte[4096];
     private uint _used;
     private TransferBuffer? _staging;
+    private readonly List<int> _order = [];
+    private readonly List<BufferWrite> _runs = [];
+    private bool _joined;
+    private Comparison<int>? _byPlace;
 
     public void Add(Buffer target, uint offset, ReadOnlySpan<byte> bytes)
     {
@@ -49,17 +53,42 @@ internal sealed class SpineUploads(GraphicsDevice device) : IDisposable
         if (_used == 0)
             return;
 
-        if (_staging is null || _staging.Size < _used)
+        uint total = _used + Join();
+        if (_staging is null || _staging.Size < total)
         {
             _staging?.Dispose();
-            _staging = TransferBuffer.Create<byte>(device, TransferBufferUsage.Upload, Math.Max(_used, (uint)_bytes.Length));
+            _staging = TransferBuffer.Create<byte>(device, TransferBufferUsage.Upload, Math.Max(total, (uint)_bytes.Length));
         }
 
-        _bytes.AsSpan(0, (int)_used).CopyTo(_staging.Map<byte>(cycle: true));
+        Span<byte> staged = _staging.Map<byte>(cycle: true);
+        _bytes.AsSpan(0, (int)_used).CopyTo(staged);
+        _runs.Clear();
+        uint packed = _used;
+        for (int r = 0; r < _order.Count;)
+        {
+            BufferWrite first = _buffers[_order[r]];
+            int end = r + 1;
+            while (_joined && end < _order.Count && Follows(_buffers[_order[end - 1]], _buffers[_order[end]]))
+                end++;
+            if (end == r + 1)
+                _runs.Add(new BufferWrite(first.Target, first.Offset, first.From, first.Size));
+            else
+            {
+                uint from = packed;
+                for (int i = r; i < end; i++)
+                {
+                    BufferWrite part = _buffers[_order[i]];
+                    _bytes.AsSpan((int)part.From, (int)part.Size).CopyTo(staged[(int)packed..]);
+                    packed += part.Size;
+                }
+                _runs.Add(new BufferWrite(first.Target, first.Offset, from, packed - from));
+            }
+            r = end;
+        }
         _staging.Unmap();
 
         CopyPass copy = cmd.BeginCopyPass();
-        foreach (BufferWrite w in _buffers)
+        foreach (BufferWrite w in _runs)
             copy.UploadToBuffer(
                 new TransferBufferLocation { TransferBuffer = _staging.Handle, Offset = w.From },
                 new BufferRegion { Buffer = w.Target.Handle, Offset = w.Offset, Size = w.Size },
@@ -75,6 +104,43 @@ internal sealed class SpineUploads(GraphicsDevice device) : IDisposable
         _textures.Clear();
         _used = 0;
     }
+
+    /// <summary>
+    /// Orders the buffer writes so each buffer's come together by offset, for <see cref="Flush"/> to send a run that
+    /// meets end to end as one copy (SDL fences every copy on its own); the bytes the joined runs take. Writes that
+    /// overlap keep the order they came in and join nothing, so the last one still wins.
+    /// </summary>
+    private uint Join()
+    {
+        _order.Clear();
+        for (int i = 0; i < _buffers.Count; i++)
+            _order.Add(i);
+        _order.Sort(_byPlace ??= ByPlace);
+        _joined = true;
+        uint bytes = 0;
+        for (int i = 1; i < _order.Count; i++)
+        {
+            BufferWrite a = _buffers[_order[i - 1]], b = _buffers[_order[i]];
+            if (a.Target == b.Target && b.Offset < a.Offset + a.Size)
+                _joined = false;
+            bytes += a.Size;
+        }
+        if (_joined)
+            return bytes + (_order.Count > 0 ? _buffers[_order[^1]].Size : 0u);
+        _order.Sort();
+        return 0;
+    }
+
+    private int ByPlace(int x, int y)
+    {
+        BufferWrite a = _buffers[x], b = _buffers[y];
+        int by = a.Target.Handle.CompareTo(b.Target.Handle);
+        if (by == 0)
+            by = a.Offset.CompareTo(b.Offset);
+        return by != 0 ? by : x.CompareTo(y);
+    }
+
+    private static bool Follows(BufferWrite a, BufferWrite b) => a.Target == b.Target && b.Offset == a.Offset + a.Size;
 
     private void TouchAll(CommandBuffer cmd)
     {
