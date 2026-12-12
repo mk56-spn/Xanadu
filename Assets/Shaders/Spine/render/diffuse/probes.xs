@@ -7,22 +7,26 @@ use render.hits;
 use render.lights.clustered;
 
 // Light from all round by probes: a 24 x 4 x 24 grid of points 2 m apart that follows the eye (snapped to the grid,
-// each slot keeping its cell as the grid slides, so what it learnt stays). Every frame each probe casts 32 rays at the
-// shapes, in directions turned anew each frame: a ray that meets a shape brings back that point's direct light plus
-// what the probes learnt there (so light bounces again and again over frames); one that meets nothing, the sky. Each
-// probe keeps first-order spherical harmonics of what it sees, a little of each frame blended in. A pixel reads the
-// eight probes round it, weighted towards those in front of its surface. Past the grid the light is the sky's alone, a
-// probe of the same kind kept after the grid's (probes[Probes]), and the grid fades into it over its last cell.
+// each slot keeping its cell as the grid slides, so what it learnt stays). Every frame a quarter of the probes (and any
+// new to its cell) cast 32 rays at the shapes, in directions turned anew each time: a ray that meets a shape brings
+// back that point's direct light plus what the probes learnt there (so light bounces again and again over frames); one
+// that meets nothing, the sky. Each probe keeps first-order spherical harmonics of what it sees, a little of each turn
+// blended in. A pixel reads the eight probes round it, weighted towards those in front of its surface. Past the grid
+// the light is the sky's alone, a probe of the same kind kept after the grid's (probes[Probes]), and the grid fades
+// into it over its last cell.
 
 public const uint ProbesX = 24u;
 public const uint ProbesY = 4u;
 public const uint ProbesZ = 24u;
 public const uint Probes = 2304u;           // 24 * 4 * 24; the sky's own probe follows them
 public const uint ProbeRays = 32u;
+/// Frames a round of the grid takes: each frame a probe in this many casts its rays (and any probe whose cell just
+/// changed), so a probe learns over about 20 of its own turns, a third of a second at 240 Hz.
+public const uint ProbeTurns = 4u;
 public const float ProbeSpacing = 2.0;
 public const float ProbeFirstHeight = 0.5;  // the lowest layer, over the ground (y down: at y = -0.5)
 
-/// Hysteresis: how much of the old a probe keeps each frame.
+/// Hysteresis: how much of the old a probe keeps each turn.
 [Default(0.95)] uniform float probeKeep;
 
 /// A probe's light as first-order spherical harmonics, a float4 a channel (L00, L1-1, L10, L11 over y, z, x), and the
@@ -110,6 +114,7 @@ system probes_update
     int3 cell = int3(base.x + probesWrap(slot.x - base.x, int(ProbesX)), slot.y, base.z + probesWrap(slot.z - base.z, int(ProbesZ)));
     ProbeLight p = probes[i];
     bool fresh = p.cell.w == 0 || any(p.cell.xyz != cell);
+    if (!fresh && (i + frameIndex) % ProbeTurns != 0u) return;
 
     float3 at = probeAt(cell);
     uint shapeCount = min(shapes_clear.count[0], ShapesMost);
