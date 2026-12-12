@@ -20,7 +20,7 @@ public const float ShapesFar = 100000.0;
 
 /// One shape in world terms. Sphere: a = middle, radius. Capsule: a = one end, radius; b = the other end. Sheet: a =
 /// middle; b, c = half edges. Box: a = middle, half its depth; b, c = half edges across and down (the third is
-/// at right angles to both). Patch: a = bounding middle, radius; its points at patch * 16 in the patch list.
+/// at right angles to both), b.w the radius of a sphere round it. Patch: a = bounding middle, radius; its points at patch * 16 in the patch list.
 public struct Shape {
     float4 a;
     float4 b;
@@ -121,6 +121,7 @@ system shapes_boxes
     s.a = float4(middle, x.size.z * 0.5 * t.scale);
     s.b = float4(place.toWorld(float3(x.size.x * 0.5, 0.0, 0.0)) - middle, 0.0);
     s.c = float4(place.toWorld(float3(0.0, x.size.y * 0.5, 0.0)) - middle, 0.0);
+    s.b.w = sqrt(dot(s.b.xyz, s.b.xyz) + dot(s.c.xyz, s.c.xyz) + s.a.w * s.a.w);
     shapes_clear.shapes[at] = s;
 }
 
@@ -298,7 +299,7 @@ ShapeFrame shapesFrame(Shape s)
 /// The radius of a sphere round the whole shape, about its `a`.
 float shapesBound(Shape s)
 {
-    if (s.kind == ShapeBox) return sqrt(dot(s.b.xyz, s.b.xyz) + dot(s.c.xyz, s.c.xyz) + s.a.w * s.a.w);
+    if (s.kind == ShapeBox) return s.b.w;
     if (s.kind == ShapeCapsule) return length(s.b.xyz - s.a.xyz) + s.a.w;
     return s.a.w;
 }
@@ -340,6 +341,18 @@ float shapesMeet(Shape s, float4* patchPoints, float3 o, float3 d, out float3 no
     return shapesPatch(o, d, patchPoints + s.patch * 16u, normal);
 }
 
+/// Whether a ray from `o` along unit `d` can meet a box or patch before `far`: false when it passes wide of the
+/// sphere round it, or that sphere lies wholly behind `o` or past `far`. Spheres, capsules and sheets are cheap enough
+/// to meet outright.
+bool shapesMayMeet(Shape s, float3 o, float3 d, float far)
+{
+    if (s.kind != ShapeBox && s.kind != ShapePatch) return true;
+    float r = s.kind == ShapeBox ? s.b.w : s.a.w;
+    float3 oc = s.a.xyz - o;
+    float along = dot(oc, d);
+    return dot(oc, oc) - along * along <= r * r && along + r > 0.0 && along - r < far;
+}
+
 /// The nearest shape a ray meets before `far` (hit.t < 0: none).
 ShapeHit shapesNearest(Shape* shapes, uint count, float4* patchPoints, float3 o, float3 d, float far)
 {
@@ -349,6 +362,7 @@ ShapeHit shapesNearest(Shape* shapes, uint count, float4* patchPoints, float3 o,
     hit.normal = float3(0.0, 0.0, 0.0);
     float best = far;
     for (uint i = 0u; i < min(count, ShapesMost); i++) {
+        if (!shapesMayMeet(shapes[i], o, d, best)) continue;
         float3 n;
         float t = shapesMeet(shapes[i], patchPoints, o, d, n);
         if (t > 0.0 && t < best) {
@@ -365,6 +379,7 @@ ShapeHit shapesNearest(Shape* shapes, uint count, float4* patchPoints, float3 o,
 bool shapesBlocked(Shape* shapes, uint count, float4* patchPoints, float3 o, float3 d, float far)
 {
     for (uint i = 0u; i < min(count, ShapesMost); i++) {
+        if (!shapesMayMeet(shapes[i], o, d, far)) continue;
         float3 n;
         float t = shapesMeet(shapes[i], patchPoints, o, d, n);
         if (t > 0.0 && t < far) return true;
