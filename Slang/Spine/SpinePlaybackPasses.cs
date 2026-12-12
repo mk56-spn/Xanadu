@@ -74,7 +74,7 @@ internal static class SpinePlaybackPasses
         yield return ("_spine_pb_resolve", $$"""
             void _spinePbDead(uint id, bool deleted)
             {
-                uint step = min(_spineFrame.step + 1u, 255u);
+                uint step = min(_spineStep + 1u, 255u);
                 _spineFail(SPINE_ERR_DEADTARGET, (step << SPINE_DEAD_STEP_SHIFT) | (deleted ? SPINE_DEAD_DELETED : 0u) | (id + 1u));
             }
             void _spine_pb_resolve_at(uint i)

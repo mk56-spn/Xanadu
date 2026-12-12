@@ -22,10 +22,11 @@ public static class SpineModules
         IEnumerable<(string Label, string Text)> entryFiles,
         string[] searchDirectories,
         SpineInstrumentation? instrumentation,
-        bool guardLoops = false)
+        bool guardLoops = false,
+        bool fuse = false)
     {
         List<(string Label, string Text)> resolved = ResolveImports(entryFiles, searchDirectories);
-        return SpineBackend.Compile(resolved, instrumentation, guardLoops);
+        return SpineBackend.Compile(resolved, instrumentation, guardLoops, fuse);
     }
 
     public static List<(string Label, string Text)> ResolveImports(

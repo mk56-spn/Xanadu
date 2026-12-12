@@ -24,12 +24,30 @@ internal sealed record SpineDispatch(
     uint DirectX,
     uint DirectY,
     string? ArgsSuffix,
-    string? ArgsFunction = null)
+    string? ArgsFunction = null,
+    string? ArgsOwn = null,
+    bool Fusable = false)
 {
     /// <summary>Its args are worked out with the world's changes (<see cref="ArgsFunction"/>), not by an entry before it.</summary>
     public bool Batched => ArgsFunction is not null;
 
     public static string ArgsOf(string system) => $"_spineArgsOf_{system}";
+
+    /// <summary>A system's own args (an args entry's work, <see cref="ArgsOwn"/>) as a function a fused run calls.</summary>
+    public static string ArgsOwnOf(string system) => $"_spineArgsFn_{system}";
+
+    /// <summary>
+    /// Whether a fused run (SpineFusedCodegen) can call the system's body for any thread: one row a thread, every
+    /// thread on its own (once, each entity, each index), with nothing shared by a workgroup.
+    /// </summary>
+    private static bool CanFuse(SpineDoll1System sys, int gy)
+    {
+        if (gy != 1 || sys.Domain is not (OnceDomain or EntityDomain or IndexDomain { Groups: false }))
+            return false;
+        string body = sys.BodyText;
+        string[] shared = ["groupshared", "_gid", "_wg", "GroupMemoryBarrier", "AllMemoryBarrier", "DeviceMemoryBarrier", "SV_"];
+        return !Array.Exists(shared, word => body.Contains(word, StringComparison.Ordinal));
+    }
 
     public static SpineDispatch Of(SpineDoll1System sys, int index, SpineNames names, SpineQuery? query, int keyWords, SpineStatics statics)
     {
@@ -50,8 +68,9 @@ internal sealed record SpineDispatch(
         bool literalRounds = sys.Repeat is null || int.TryParse(sys.Repeat.Count, out _);
         uint? directX = Literal(sys.Domain, gx);
         bool direct = directX is not null && literalRounds && sys.When is null;
+        bool fusable = CanFuse(sys, gy);
         if (direct)
-            return new SpineDispatch(index, gx, gy, rounds, directX!.Value, 1u, null);
+            return new SpineDispatch(index, gx, gy, rounds, directX!.Value, 1u, null, Fusable: fusable);
 
         // Its args change only with the world (its query) or not at all through a frame.
         bool batched = literalRounds && (sys.When is null || statics.Holds(sys.When)) && sys.Domain switch
@@ -71,14 +90,12 @@ internal sealed record SpineDispatch(
         }
         else
         {
-            sb.AppendLine("[shader(\"compute\")] [numthreads(1, 1, 1)]");
-            sb.AppendLine($"void {SpineSlangCodegen.ArgsEntry(sys.Name)}(uint3 _tid : SV_DispatchThreadID)");
+            sb.AppendLine($"void {ArgsOwnOf(sys.Name)}()");
             sb.AppendLine("{");
-            sb.AppendLine(SpineAbi.Enter);
         }
         sb.AppendLine(SpineLaps.Begin(sys.Name + " args"));
         if (sys.Repeat is { } rep)
-            sb.AppendLine($"    uint {rep.Round} = _spineFrame.round;");
+            sb.AppendLine($"    uint {rep.Round} = _spineRound;");
         foreach (SpineLocalList list in sys.Lists)
             sb.AppendLine($"    {list.Type}* {list.Name} = _spineList_{list.Global}();");
         sb.AppendLine($"    uint3 _g = uint3(max({groupsX}, 0u), max({groupsY}, 0u), 1u);");
@@ -89,9 +106,11 @@ internal sealed record SpineDispatch(
         sb.AppendLine("    _g.x = min(_g.x, 65535u);");
         sb.AppendLine($"    _spineArgs()[{index}u] = uint4(_g.x, _g.y, _g.z, 0u);");
         sb.AppendLine("}");
-        return batched
-            ? new SpineDispatch(index, gx, gy, rounds, 0u, 0u, null, sb.ToString())
-            : new SpineDispatch(index, gx, gy, rounds, 0u, 0u, sb.ToString());
+        if (batched)
+            return new SpineDispatch(index, gx, gy, rounds, 0u, 0u, null, sb.ToString(), Fusable: fusable);
+        string own = sb.ToString();
+        string entry = $"[shader(\"compute\")] [numthreads(1, 1, 1)]\nvoid {SpineSlangCodegen.ArgsEntry(sys.Name)}(uint3 _tid : SV_DispatchThreadID)\n{{\n{SpineAbi.Enter}\n    {ArgsOwnOf(sys.Name)}();\n}}\n";
+        return new SpineDispatch(index, gx, gy, rounds, 0u, 0u, own + entry, null, own, fusable);
     }
 
     private static string Ceil(string threads, int group) => group == 1 ? threads : $"(({threads}) + {group - 1}u) / {group}u";

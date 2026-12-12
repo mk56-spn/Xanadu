@@ -22,7 +22,8 @@ public sealed record Doll1Step(
     int[] WritesSlots,
     SpineAccess Sync,
     SpineAccess? ArgsSync,
-    bool Batched = false)
+    bool Batched = false,
+    bool Fusable = false)
 {
     /// <summary>The step records structural commands (spawn, despawn, add, remove), so playback runs after it.</summary>
     public bool Records => System.Array.IndexOf(WritesSlots, SpinePlan.CommandsSlot) >= 0;
@@ -182,6 +183,9 @@ public sealed record SpinePlan(
 
     /// <summary>The loops a guarded build watches, by site number (<see cref="SpineLoopHits"/>); none without guards.</summary>
     public IReadOnlyList<XSlang.Compiler.SpineSite> LoopSites { get; init; } = [];
+
+    /// <summary>Runs of steps each recorded as one dispatch (<see cref="SpineFusedRun"/>), in plan order; none unless compiled to fuse.</summary>
+    public IReadOnlyList<SpineFusedRun> Fused { get; init; } = [];
 
     /// <summary>The asserts an IDE build checks, by site number (<see cref="SpineAssertHits"/>); none in a game's build.</summary>
     public IReadOnlyList<XSlang.Compiler.SpineSite> AssertSites { get; init; } = [];

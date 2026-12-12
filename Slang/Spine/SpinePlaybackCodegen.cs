@@ -46,17 +46,18 @@ internal static class SpinePlaybackCodegen
     ];
 
     /// <summary>
-    /// The playback entry's source: the helpers, every phase's function, then the entry running them in turn and, the
-    /// world changed, the <paramref name="batchedArgs"/> batched systems' args again (SpineDispatch.Batched).
+    /// Playback as a function of its thread, <c>_spinePlaybackRun(t)</c>, for one workgroup of
+    /// <see cref="SpinePlan.PlaybackThreads"/>: the helpers, every phase's function, then the phases in turn and, the
+    /// world changed, the <paramref name="batchedArgs"/> batched systems' args again (SpineDispatch.Batched). A fused run
+    /// (SpineFusedCodegen) calls it from its first workgroup.
     /// </summary>
-    public static string Source(int batchedArgs)
+    public static string Functions(int batchedArgs)
     {
         var source = new StringBuilder(Helpers());
         foreach ((string _, string body) in SpinePlaybackPasses.Bodies())
             source.Append(body).Append('\n');
         int threads = SpinePlan.PlaybackThreads;
-        source.Append($"[shader(\"compute\")] [numthreads({threads}, 1, 1)]\n");
-        source.Append($"void {Entry}(uint3 _gid : SV_GroupThreadID)\n{{\n    uint t = _gid.x;\n");
+        source.Append("void _spinePlaybackRun(uint t)\n{\n");
         // Nothing recorded (most steps, most frames): nothing to change, only the counters to settle.
         source.Append("    if (_spinePbCommands() == 0u) { if (t == 0u) _spine_pb_end_at(); return; }\n");
         foreach ((string name, SpinePlaybackOver over) in Phases)
@@ -72,9 +73,13 @@ internal static class SpinePlaybackCodegen
         }
 
         if (batchedArgs > 0)
-            source.Append($"    _spineEnter();\n    for (uint s = t; s < {batchedArgs}u; s += {threads}u) _spineArgsAll(s);\n");
+            source.Append($"    for (uint s = t; s < {batchedArgs}u; s += {threads}u) _spineArgsAll(s);\n");
         return source.Append("}\n").ToString();
     }
+
+    /// <summary>The playback entry: <see cref="Functions"/> on one workgroup.</summary>
+    public static string Source(int batchedArgs) => Functions(batchedArgs) +
+        $"[shader(\"compute\")] [numthreads({SpinePlan.PlaybackThreads}, 1, 1)]\nvoid {Entry}(uint3 _gid : SV_GroupThreadID)\n{{\n{SpineAbi.Enter}\n    _spinePlaybackRun(_gid.x);\n}}\n";
 
     private static string Count(SpinePlaybackOver over) => over switch
     {

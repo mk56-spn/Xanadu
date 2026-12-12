@@ -121,7 +121,10 @@ internal sealed class SpineHost(GraphicsDevice device) : ISpineWorld
             use editor.perf_lanes;
             use editor.graph_board;
             """;
-        return LoadSources([("engine_spine.xs", engineEntry)], spineRoot);
+        // The engine world's steps are many and UI-sized: runs of them are fused, each one dispatch (SpineFusedCodegen).
+        SpinePlan plan = SpineModules.CompileWithImports([("engine_spine.xs", engineEntry)], [spineRoot], instrumentation: null, fuse: true);
+        Load(plan);
+        return plan;
     }
 
     public SpineValue Value(string component) => _writes.Value(component);

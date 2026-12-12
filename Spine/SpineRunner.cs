@@ -45,6 +45,9 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
     private readonly SpineDrawPrep _drawPrep = new(device, plan);
     private SpineDrawSets? _drawSets;
     private readonly SpineSync _sync = new(plan.BdaSlotCount);
+
+    /// <summary>Each fused run's GPU scope: its first and last step.</summary>
+    private readonly string[] _fusedNames = [.. plan.Fused.Select(run => $"{plan.Doll1Steps[run.Start].Name} … {plan.Doll1Steps[run.Start + run.Count - 1].Name}")];
     private readonly SpineReadbackRing _outboxes = new(device, plan.Outboxes);
     private readonly IGpuBridgeBackend _bridge = bridge;
     // Every kind's name by kind, components then tags: fixed for the plan, so a viewer rebuilds its names only on a swap.
@@ -122,11 +125,30 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
 
         _sync.Begin(cmd);
 
-        int stepId = 0;
-        foreach (Doll1Step step in _plan.Doll1Steps)
+        int stepId = 0, fused = 0;
+        IReadOnlyList<Doll1Step> steps = _plan.Doll1Steps;
+        for (int at = 0; at < steps.Count; at++)
         {
+            Doll1Step step = steps[at];
             if (cut is { } c && stepId > c.StopAtStep)
                 break;
+            // A fused run's steps, their playback and args in one dispatch; never while the IDE steps one at a time.
+            if (cut is null && fused < _plan.Fused.Count && _plan.Fused[fused].Start == at)
+            {
+                using (cmd.Scope(_fusedNames[fused]))
+                {
+                    _sync.BeforeAll(cmd);
+                    frameUniform.Step = 0u;
+                    frameUniform.Round = 0u;
+                    Dispatch(cmd, _pipelines.Fused[fused], in frameUniform, 1u, 1u);
+                }
+
+                at += _plan.Fused[fused].Count - 1;
+                stepId += _plan.Fused[fused].Count;
+                fused++;
+                continue;
+            }
+
             frameUniform.Step = (uint)step.Index;
             using (cmd.Scope(step.Name))
             for (int r = 0; r < step.Rounds; r++)

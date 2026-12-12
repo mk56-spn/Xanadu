@@ -23,7 +23,8 @@ internal static class SpineSlangCodegen
         IReadOnlyList<EmittedEntry> FragmentEntries,
         IReadOnlyList<EmittedEntry> VertexEntries,
         IReadOnlyList<SpineDispatch> Dispatches,
-        SpineWorldLayout World);
+        SpineWorldLayout World,
+        SpineFusedCodegen.Sources Fuse);
 
     public const string InitEntry = "_spine_init";
     public const string LayoutEntry = "_spine_layout";
@@ -38,8 +39,8 @@ internal static class SpineSlangCodegen
     /// <summary>Every batched system's args (<see cref="SpineDispatch.Batched"/>), a thread each.</summary>
     public const string ArgsAllEntry = "_spine_args_all";
 
-    /// <summary>The batched systems' args functions, <c>_spineArgsAll(t)</c> running the t-th, and the entry over them all.</summary>
-    private static string ArgsAll(SpineIr ir, IReadOnlyList<SpineDispatch> batched)
+    /// <summary>The batched systems' args functions and <c>_spineArgsAll(t)</c> running the t-th.</summary>
+    private static string ArgsAllFunctions(SpineIr ir, IReadOnlyList<SpineDispatch> batched)
     {
         var sb = new System.Text.StringBuilder();
         foreach (SpineDispatch d in batched)
@@ -48,10 +49,13 @@ internal static class SpineSlangCodegen
         for (int k = 0; k < batched.Count; k++)
             sb.AppendLine($"    case {k}u: {SpineDispatch.ArgsOf(ir.Doll1Systems[batched[k].Index].Name)}(); break;");
         sb.AppendLine("    default: break;\n    }\n}");
-        sb.AppendLine($"[shader(\"compute\")] [numthreads({SpinePlan.ArgsAllThreads}, 1, 1)]");
-        sb.AppendLine($"void {ArgsAllEntry}(uint3 _tid : SV_DispatchThreadID)\n{{\n{SpineAbi.Enter}\n    _spineArgsAll(_tid.x);\n}}");
         return sb.ToString();
     }
+
+    /// <summary>The entry over every batched system's args, a thread each.</summary>
+    private static string ArgsAll(string functions) => functions +
+        $"[shader(\"compute\")] [numthreads({SpinePlan.ArgsAllThreads}, 1, 1)]\nvoid {ArgsAllEntry}(uint3 _tid : SV_DispatchThreadID)\n{{\n{SpineAbi.Enter}\n    _spineArgsAll(_tid.x);\n}}\n";
+
     public static string CornerEntry(string system) => $"_spine_d2c_{system}";
 
     public static EmittedModule EmitAll(SpineIr ir, SpineInstrumentation? instrumentation = null, bool ambient = false)
@@ -83,13 +87,17 @@ internal static class SpineSlangCodegen
         for (int i = 0; i < ir.Doll1Systems.Count; i++)
             dispatches.Add(SpineDispatch.Of(ir.Doll1Systems[i], i, names, queries[i], layout.KeyWords, statics));
         List<SpineDispatch> batched = [.. dispatches.Where(d => d.Batched)];
-        compute.Add(new EmittedEntry(ArgsAllEntry, "compute", ArgsAll(ir, batched), ArgsAllEntry, -1));
+        string argsAll = ArgsAllFunctions(ir, batched);
+        compute.Add(new EmittedEntry(ArgsAllEntry, "compute", ArgsAll(argsAll), ArgsAllEntry, -1));
         compute.Add(new EmittedEntry(SpinePlaybackCodegen.Entry, "compute", SpinePlaybackCodegen.Source(batched.Count), SpinePlaybackCodegen.Entry, -1));
 
+        var bodies = new Dictionary<string, string>(StringComparer.Ordinal);
         for (int i = 0; i < ir.Doll1Systems.Count; i++)
         {
             SpineDoll1System sys = ir.Doll1Systems[i];
-            compute.Add(new EmittedEntry(MainEntry(sys.Name), "compute", EmitDoll1Entry(sys, dispatches[i], slots, names, queries[i]), sys.Name, i));
+            (string function, string entry) = EmitDoll1Entry(sys, dispatches[i], slots, names, queries[i]);
+            bodies[sys.Name] = function;
+            compute.Add(new EmittedEntry(MainEntry(sys.Name), "compute", entry, sys.Name, i));
             if (dispatches[i].ArgsSuffix is { } args)
                 compute.Add(new EmittedEntry(ArgsEntry(sys.Name), "compute", args, sys.Name, i));
         }
@@ -119,7 +127,8 @@ internal static class SpineSlangCodegen
             string entry = CornerEntry(sys.Name);
             vertex.Add(new EmittedEntry(entry, "vertex", SpineDrawCodegen.Corner(sys, entry, slots, names), sys.Name, i));
         }
-        return new EmittedModule(header, slots, compute, mesh, fragment, vertex, dispatches, layout);
+        return new EmittedModule(header, slots, compute, mesh, fragment, vertex, dispatches, layout,
+            new SpineFusedCodegen.Sources(bodies, argsAll, SpinePlaybackCodegen.Functions(batched.Count)));
     }
 
     /// <summary>The world's layout, its caps the largest any module's <c>world { … }</c> asks for, else the defaults.</summary>
@@ -194,22 +203,21 @@ internal static class SpineSlangCodegen
         return new SpineSlots(components, tags, inboxes, outboxes, lists, buffers, Math.Max(next, SpinePlan.FirstUserSlot));
     }
 
-    private static string EmitDoll1Entry(SpineDoll1System sys, SpineDispatch dispatch, SpineSlots slots, SpineNames names, SpineQuery? query)
+    private static (string Function, string Entry) EmitDoll1Entry(SpineDoll1System sys, SpineDispatch dispatch, SpineSlots slots, SpineNames names, SpineQuery? query)
     {
         var sb = new StringBuilder();
         (string hoisted, string body) = HoistGroupShared(sys.BodyText);
         if (hoisted.Length > 0)
             sb.AppendLine(hoisted);
 
-        sb.AppendLine($"[shader(\"compute\")] [numthreads({dispatch.GroupSizeX}, {dispatch.GroupSizeY}, 1)]");
-        sb.AppendLine($"void {MainEntry(sys.Name)}(uint3 _tid : SV_DispatchThreadID, uint3 _gid : SV_GroupThreadID, uint3 _wg : SV_GroupID)");
+        // The body is a function of its thread, so a fused run (SpineFusedCodegen) calls it as the entry does.
+        sb.AppendLine($"void {BodyOf(sys.Name)}(uint3 _tid, uint3 _gid, uint3 _wg)");
         sb.AppendLine("{");
-        sb.AppendLine(SpineAbi.Enter);
         sb.AppendLine(SpineLaps.Begin(sys.Name));
         sb.AppendLine("    _spineSeqStart(_tid.x + (_tid.y << 12u));");
 
         if (sys.Repeat is { } rep)
-            sb.AppendLine($"    uint {rep.Round} = _spineFrame.round;");
+            sb.AppendLine($"    uint {rep.Round} = _spineRound;");
         foreach (SpineLocalList list in sys.Lists)
             sb.AppendLine($"    {list.Type}* {list.Name} = _spineList_{list.Global}();");
 
@@ -253,8 +261,15 @@ internal static class SpineSlangCodegen
         }
 
         sb.AppendLine("}");
-        return sb.ToString();
+        string function = sb.ToString();
+        sb.AppendLine($"[shader(\"compute\")] [numthreads({dispatch.GroupSizeX}, {dispatch.GroupSizeY}, 1)]");
+        sb.AppendLine($"void {MainEntry(sys.Name)}(uint3 _tid : SV_DispatchThreadID, uint3 _gid : SV_GroupThreadID, uint3 _wg : SV_GroupID)");
+        sb.AppendLine($"{{\n{SpineAbi.Enter}\n    {BodyOf(sys.Name)}(_tid, _gid, _wg);\n}}");
+        return (function, sb.ToString());
     }
+
+    /// <summary>A system's body as a function of its thread (<c>_tid</c>, <c>_gid</c>, <c>_wg</c>).</summary>
+    public static string BodyOf(string system) => $"_spineBody_{system}";
 
     private static (string Hoisted, string Body) HoistGroupShared(string raw)
     {

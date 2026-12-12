@@ -18,16 +18,19 @@ public static class SpineBackend
     public static string? LibraryPath { get; set; }
 
     /// <summary>The files as a plan; with <paramref name="guardLoops"/> (the IDE's builds), every loop guarded (<see cref="SpineLoopHits"/>) and the pick in (<see cref="SpinePick"/>).</summary>
-    public static SpinePlan Compile(IEnumerable<(string Label, string Text)> files, SpineInstrumentation? instrumentation = null, bool guardLoops = false)
+    /// <param name="fuse">Runs of small steps recorded as one dispatch each (<see cref="SpineFusedCodegen"/>); off for the
+    /// IDE's builds, which time and step each system on its own.</param>
+    public static SpinePlan Compile(IEnumerable<(string Label, string Text)> files, SpineInstrumentation? instrumentation = null, bool guardLoops = false,
+        bool fuse = false)
     {
         CompileResult front = SpineCompiler.CompileFrontEnd([SpineCpuComponents.Source, .. files], guardLoops);
         if (!front.Success)
             throw front.Problems[0];
         // The IDE's builds pick and inspect too (SpinePick).
-        return Compile(guardLoops ? SpinePick.Prepare(front.Ir!) : front.Ir!, instrumentation);
+        return Compile(guardLoops ? SpinePick.Prepare(front.Ir!) : front.Ir!, instrumentation, fuse);
     }
 
-    private static SpinePlan Compile(SpineIr ir, SpineInstrumentation? instrumentation)
+    private static SpinePlan Compile(SpineIr ir, SpineInstrumentation? instrumentation, bool fuse)
     {
         ir = SpineLinks.Declare(SpineBoundsHits.Prepare(SpineAssertHits.Prepare(SpineLoopHits.Prepare(SpineLaps.Prepare(SpineInstrumentation.Prepare(ir, instrumentation))))));
         SpineLibrary.Prepared prepared = SpineLibrary.Prepare(LibraryPath, ir.SlangImports);
@@ -75,7 +78,7 @@ public static class SpineBackend
             steps.Add(new Doll1Step(sys.Name, dispatch.Index, main, args, dispatch.GroupSizeX, dispatch.GroupSizeY, dispatch.Rounds,
                 dispatch.DirectX, dispatch.DirectY, [.. reads], [.. writes],
                 SpineAccess.Of(main.Spirv, emitted.Slots.BdaSlotCount, watched),
-                args is null ? null : SpineAccess.Of(args.Spirv, emitted.Slots.BdaSlotCount, watched), dispatch.Batched));
+                args is null ? null : SpineAccess.Of(args.Spirv, emitted.Slots.BdaSlotCount, watched), dispatch.Batched, dispatch.Fusable));
             afterLists.Add(sys.After);
         }
 
@@ -106,6 +109,7 @@ public static class SpineBackend
             if (c.Stride % 4 != 0)
                 throw new XsError("spine", 0, $"component {c.Name} is {c.Stride} bytes; world columns are copied a word at a time, so a component's size must be a multiple of 4");
 
+        Doll1Step[] sorted = SpineOrder.Sort(steps, afterLists);
         var runtime = new SpineRuntimeShaders(
             byEntry[SpineSlangCodegen.InitEntry],
             byEntry[SpineCarryCodegen.Entry],
@@ -131,7 +135,7 @@ public static class SpineBackend
             strides.ScalarBytes,
             ir.SurfacePools,
             strides.Buffers,
-            SpineOrder.Sort(steps, afterLists),
+            sorted,
             new ShaderRegistry(geomEntries, cornerEntries, fragEntries, SpinePairs.Of(ir)),
             runtime,
             byEntry[SpinePlaybackCodegen.Entry])
@@ -140,7 +144,22 @@ public static class SpineBackend
             AssertSites = ir.AssertSites,
             BoundsSites = ir.BoundsSites,
             Sounds = ir.Sounds,
+            Fused = fuse ? Fuse(sorted, emitted, reflectionFolder, library) : [],
         };
+    }
+
+    /// <summary>The plan's fused runs, compiled once the steps are in order.</summary>
+    private static List<SpineFusedRun> Fuse(Doll1Step[] steps, SpineSlangCodegen.EmittedModule emitted, string reflectionFolder, string? library)
+    {
+        List<(int Start, int Count)> runs = SpineFusedCodegen.Runs(steps);
+        bool batched = emitted.Dispatches.Any(d => d.Batched);
+        if (runs.Count == 0)
+            return [];
+        string prelude = SpineFusedCodegen.Prelude(steps, runs, emitted.Dispatches, emitted.Fuse, batched);
+        List<SpineSlangCodegen.EmittedEntry> entries = [.. runs.Select((r, k) => new SpineSlangCodegen.EmittedEntry(SpineFusedCodegen.Entry(k), "compute",
+            (k == 0 ? prelude : "") + SpineFusedCodegen.Source(k, steps, r.Start, r.Count, emitted.Dispatches), SpineFusedCodegen.Entry(k), -1))];
+        CompiledShader[] compiled = CompileStage(emitted.SharedHeader, entries, samplerSpace: 0, uniformSpace: 3, reflectionFolder, library);
+        return [.. runs.Select((r, k) => new SpineFusedRun(r.Start, r.Count, PatchSpirv(compiled[k], targetUniformSet: 2)))];
     }
 
     private static CompiledShader[] CompileStage(

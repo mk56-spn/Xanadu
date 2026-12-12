@@ -102,7 +102,7 @@ internal static class SpineWorldAbi
             void _spineSeqStart(uint thread)
             {
                 _spineSeqThread = thread;
-                _spineSeq = (uint64_t(min(_spineFrame.round, 31u)) << 43u) | (uint64_t(thread & 0xFFFFFFu) << 19u);
+                _spineSeq = (uint64_t(min(_spineRound, 31u)) << 43u) | (uint64_t(thread & 0xFFFFFFu) << 19u);
             }
             void _spineRecord(uint id, uint op, uint kind, uint value)
             {
