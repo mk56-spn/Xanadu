@@ -7,21 +7,21 @@ use render.hits;
 use render.lights.clustered;
 
 // Light from all round by probes: a 24 x 4 x 24 grid of points 2 m apart that follows the eye (snapped to the grid,
-// each slot keeping its cell as the grid slides, so what it learnt stays). Every frame a quarter of the probes (and any
-// new to its cell) cast 32 rays at the shapes, in directions turned anew each time: a ray that meets a shape brings
-// back that point's direct light plus what the probes learnt there (so light bounces again and again over frames); one
-// that meets nothing, the sky. Each probe keeps first-order spherical harmonics of what it sees, a little of each turn
-// blended in. A pixel reads the eight probes round it, weighted towards those in front of its surface. Past the grid
-// the light is the sky's alone, a probe of the same kind kept after the grid's (probes[Probes]), and the grid fades
-// into it over its last cell.
+// each slot keeping its cell as the grid slides, so what it learnt stays). Every frame a quarter of the probes cast 32
+// rays at the shapes, in directions turned anew each time: a ray that meets a shape brings back that point's direct
+// light plus what the probes learnt there (so light bounces again and again over frames); one that meets nothing, the
+// sky. Each probe keeps first-order spherical harmonics of what it sees, a little of each turn blended in. A pixel
+// reads the eight probes round it, weighted towards those in front of its surface. Past the grid the light is the sky's
+// alone, a probe of the same kind kept after the grid's (probes[Probes]), and the grid fades into it over its last
+// cell.
 
 public const uint ProbesX = 24u;
 public const uint ProbesY = 4u;
 public const uint ProbesZ = 24u;
 public const uint Probes = 2304u;           // 24 * 4 * 24; the sky's own probe follows them
 public const uint ProbeRays = 32u;
-/// Frames a round of the grid takes: each frame a probe in this many casts its rays (and any probe whose cell just
-/// changed), so a probe learns over about 20 of its own turns, a third of a second at 240 Hz.
+/// Frames a round of the grid takes: each frame one probe in this many casts its rays, so a probe learns over about
+/// 20 of its own turns, a third of a second at 240 Hz.
 public const uint ProbeTurns = 4u;
 public const float ProbeSpacing = 2.0;
 public const float ProbeFirstHeight = 0.5;  // the lowest layer, over the ground (y down: at y = -0.5)
@@ -99,14 +99,33 @@ float3 probesDirection(uint i, uint n, float turn)
     return float3(cos(a) * r, y, sin(a) * r);
 }
 
-/// A thread a probe: its cell this frame, its rays, and what they saw blended in.
+/// The lanes sharing a probe's rays, side by side in a wave: each casts every ProbeLanes-th ray, and their sums meet
+/// by shuffles.
+public const uint ProbeLanes = 8u;
+
+/// Threads a frame: this turn's probes, ProbeLanes each.
+public const uint ProbeThreads = 4608u;     // Probes / ProbeTurns * ProbeLanes
+
+/// `v` summed over the ProbeLanes lanes of this lane's probe.
+float4 probesLanesSum(float4 v)
+{
+    uint lane = WaveGetLaneIndex();
+    for (uint m = 1u; m < ProbeLanes; m <<= 1u)
+        v += WaveReadLaneAt(v, lane ^ m);
+    return v;
+}
+
+/// ProbeLanes threads a probe, for this frame's turn of the grid: the probe's cell this frame, its rays, and what they
+/// saw blended in. A probe new to its cell waits for its turn (at most ProbeTurns - 1 frames), and until then the
+/// pixels reading it pass it by (its cell isn't theirs).
 system probes_update
     after shapes_spheres, shapes_capsules, shapes_sheets, shapes_patches, lights_gather, view_find
-    each i < Probes
+    each t < ProbeThreads
 {
     list ProbeLight probes[2305];   // Probes, then the sky's
     uint view = view_find.found[0];
     if (view == 0u) return;
+    uint i = t / ProbeLanes * ProbeTurns + frameIndex % ProbeTurns, lane = t % ProbeLanes;
     float3 eye = get<View>(view - 1u).eye.xyz;
     int3 base = probesBase(eye);
     uint row = i / ProbesX, layer = i / (ProbesX * ProbesY);
@@ -114,14 +133,13 @@ system probes_update
     int3 cell = int3(base.x + probesWrap(slot.x - base.x, int(ProbesX)), slot.y, base.z + probesWrap(slot.z - base.z, int(ProbesZ)));
     ProbeLight p = probes[i];
     bool fresh = p.cell.w == 0 || any(p.cell.xyz != cell);
-    if (!fresh && (i + frameIndex) % ProbeTurns != 0u) return;
 
     float3 at = probeAt(cell);
     uint shapeCount = min(shapes_clear.count[0], ShapesMost);
     uint lightCount = min(lights_clear.count[0], LightsMost);
     float turn = float((frameIndex * 2654435761u + i * 40503u) & 65535u) / 65536.0 * 6.2831853;
     float4 r = float4(0.0, 0.0, 0.0, 0.0), g = r, b = r;
-    for (uint k = 0u; k < ProbeRays; k++) {
+    for (uint k = lane; k < ProbeRays; k += ProbeLanes) {
         float3 d = probesDirection(k, ProbeRays, turn);
         ShapeHit hit = shapesNearest(shapes_clear.shapes, shapeCount, shapes_clear.patchPoints, at, d, ShapesFar);
         float3 seen;
@@ -140,6 +158,10 @@ system probes_update
         g += seen.g * basis;
         b += seen.b * basis;
     }
+    r = probesLanesSum(r);
+    g = probesLanesSum(g);
+    b = probesLanesSum(b);
+    if (lane != 0u) return;
     float keep = fresh ? 0.0 : saturate(probeKeep);
     p.r = lerp(r, p.r, keep);
     p.g = lerp(g, p.g, keep);
