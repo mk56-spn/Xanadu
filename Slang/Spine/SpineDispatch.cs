@@ -27,10 +27,15 @@ internal sealed record SpineDispatch(
     string? ArgsFunction = null,
     string? ArgsOwn = null,
     bool Fusable = false,
-    bool Gated = false)
+    bool Gated = false,
+    bool Framed = false)
 {
     /// <summary>Its args are worked out with the world's changes (<see cref="ArgsFunction"/>), not by an entry before it.</summary>
     public bool Batched => ArgsFunction is not null;
+
+    // Framed: a batched system whose args also read what a frame may change (its when, its count, the screen), so a
+    // frame works them out again as it starts; the others hold from one playback to the next.
+
 
     public static string ArgsOf(string system) => $"_spineArgsOf_{system}";
 
@@ -111,8 +116,11 @@ internal sealed record SpineDispatch(
         sb.AppendLine("    _g.x = min(_g.x, 65535u);");
         sb.AppendLine($"    _spineArgs()[{index}u] = uint4(_g.x, _g.y, _g.z, 0u);");
         sb.AppendLine("}");
+        // A batched system's args move with the world, which playback works them out again for, unless they read what a
+        // frame may change too: its when, its count, the screen.
         if (batched)
-            return new SpineDispatch(index, gx, gy, rounds, 0u, 0u, null, sb.ToString(), Fusable: fusable);
+            return new SpineDispatch(index, gx, gy, rounds, 0u, 0u, null, sb.ToString(), Fusable: fusable,
+                Framed: sys.Domain is not EntityDomain || sys.When is not null);
         if (sys.When is { } gate)
             sb.AppendLine($"bool {WhenOf(sys.Name)}()\n{{\n{locals}    return {SpineBodyLowerer.LowerExpression(gate, names)};\n}}");
         string own = sb.ToString();

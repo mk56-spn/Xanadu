@@ -88,7 +88,8 @@ internal static class SpineSlangCodegen
         var statics = new SpineStatics(ir);
         for (int i = 0; i < ir.Doll1Systems.Count; i++)
             dispatches.Add(SpineDispatch.Of(ir.Doll1Systems[i], i, names, queries[i], layout.KeyWords, statics));
-        List<SpineDispatch> batched = [.. dispatches.Where(d => d.Batched)];
+        // The framed first: a frame's start works out only those (SpinePlan.FramedArgs), playback every one.
+        List<SpineDispatch> batched = [.. dispatches.Where(d => d.Batched).OrderBy(d => d.Framed ? 0 : 1)];
         string argsAll = ArgsAllFunctions(ir, batched);
         compute.Add(new EmittedEntry(ArgsAllEntry, "compute", ArgsAll(argsAll), ArgsAllEntry, -1));
         compute.Add(new EmittedEntry(SpinePlaybackCodegen.Entry, "compute", SpinePlaybackCodegen.Source(batched.Count), SpinePlaybackCodegen.Entry, -1));

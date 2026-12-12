@@ -119,6 +119,7 @@ public static class SpineBackend
             PatchSpirv(vertSpirv[0], targetUniformSet: 1),
             byEntry[SpineSlangCodegen.ArgsAllEntry],
             emitted.Dispatches.Count(d => d.Batched),
+            emitted.Dispatches.Count(d => d.Framed),
             byEntry[SpineBackdropCodegen.FirstEntry],
             byEntry[SpineBackdropCodegen.DownEntry]);
 

@@ -104,7 +104,8 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
             ScreenHeight = swapchainTarget.Height,
         };
 
-        if (!_initialised || _restoring)
+        bool started = !_initialised || _restoring;
+        if (started)
         {
             // A snapshot put back starts from a cleared world as a new plan does, but keeps the scalars the CPU set.
             SpineFrameUniform init = frameUniform with { Step = _restoring ? SpineCarryCodegen.KeepScalars : 0u };
@@ -120,11 +121,13 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
             _pools.FlipHistorySlots();
             _pools.Flush(cmd);
             DeviceLayer.Barrier(cmd);
+            bool whole = started || _carry is not null;
             if (_carry is { } kept)
                 Carry(cmd, kept, in frameUniform);
-            // The batched steps' args, for the world as the frame starts; playback works them out again after a change.
-            if (_plan.Runtime.BatchedArgs > 0)
-                Dispatch(cmd, _pipelines.ArgsAll, in frameUniform, (uint)_plan.Runtime.BatchedArgs, 1u);
+            // The batched steps' args that read what a frame may change, for the world as the frame starts; all of them
+            // when the world was made or carried in. Playback works every one out again after a change.
+            if ((whole ? _plan.Runtime.BatchedArgs : _plan.Runtime.FramedArgs) is var args and > 0)
+                Dispatch(cmd, _pipelines.ArgsAll, in frameUniform, (uint)args, 1u);
         }
 
         _sync.Begin(cmd);
