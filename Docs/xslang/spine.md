@@ -261,6 +261,14 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
   advance; the mono strip does the same past ASCII instead of drawing `?`. `[font=code]` (`RichText.face` 2) is JetBrains
   Mono's outlines, a code point a glyph, unshaped. A module-level variable given a value but not `static const` is a
   compile error: Slang makes it a uniform and drops the value (the dialogue's script tables read as zeros that way).
+- **More looks (`engine/rich/effects.xs`, 2026-12-13):** `[fire]` (flames from the field read below the pixel through
+  scrolling noise, white-hot ink), `[chrome]` / `[chrome=gold]` (a bevel from the field's gradient, sky over ground),
+  `[emboss]`, `[inner]` (an inner shadow cast by the shadow's offset), `[hologram]` (scanlines, a rolling band,
+  fringes, flicker), `[mark]` (a ragged highlighter stroke with rounded ends), `[spoiler]` (dust until hovered, a click
+  keeps it open; it hovers as a link under `RichSpoilerBase` + its first glyph), `[blink]`, `[rotate=deg]` (a span
+  turned about its middle), `[skew=x]`, `[cursor]` (a caret after the last glyph shown), and three reveals:
+  `dissolve`, `burn` (an ember front) and `jelly` (a squashed landing). They ride in `RichGlyph.fx` / `shape` / `inner`;
+  the reveal takes three bits. Demo: `./run.sh game --stack=misc/rich_effects`. Checked by eye.
 - **Text input (`engine/rich/edit.xs`, 2026-12-12):** a rich text that also wears `TextEdit` is an editable field. Its
   text is `length` bytes of `richBytes` from `at` (room for `room`, `most` characters at most), stored as markup that
   reads as itself (a typed `[` is `[lb]`, `]` is `[rb]`), so it can be copied into any other rich text as is; while

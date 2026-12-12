@@ -134,6 +134,10 @@ system rich_layout
         st.gradFrom = 0u;
         st.face = t.face;
         st.weight = 400.0;
+        st.fx = 0u;
+        st.shape = float4(0.0, 0.0, 0.0, 0.0);
+        st.inner = float4(0.0, 0.0, 0.0, 0.0);
+        st.spanFrom = 0u;
         RichStyle stack[RichDepth];
         uint2 names[RichDepth];
         uint depth = 0u;
@@ -224,6 +228,24 @@ system rich_layout
                                         out[scratch + q] = g;
                                     }
                                 }
+                                if ((richIs(name, RichNMark) || richIs(name, RichNSpoiler)) && n > st.spanFrom) {
+                                    RichGlyph g0 = out[scratch + st.spanFrom];
+                                    g0.fx |= RichFxStart;
+                                    out[scratch + st.spanFrom] = g0;
+                                    RichGlyph g1 = out[scratch + n - 1u];
+                                    g1.fx |= RichFxEnd;
+                                    out[scratch + n - 1u] = g1;
+                                }
+                                if (richIs(name, RichNRotate) && n > st.spanFrom) {
+                                    // a turned span pivots on its middle: each glyph's pen from there
+                                    RichGlyph a = out[scratch + st.spanFrom], z = out[scratch + n - 1u];
+                                    float middle = (a.at.x + z.at.x + z.advance) * 0.5;
+                                    for (uint q = st.spanFrom; q < n; q++) {
+                                        RichGlyph g = out[scratch + q];
+                                        g.shape.z = g.at.x - middle;
+                                        out[scratch + q] = g;
+                                    }
+                                }
                                 st = stack[k - 1u];
                                 depth = k - 1u;
                             }
@@ -262,6 +284,17 @@ system rich_layout
                             else if (richIs(name, RichNSwing)) st.flags |= RichSwing;
                             else if (richIs(name, RichNBounce)) st.flags |= RichBounce;
                             else if (richIs(name, RichNSpin)) st.flags |= RichSpin;
+                            else if (richIs(name, RichNFire)) st.fx |= RichFxFire;
+                            else if (richIs(name, RichNChrome) || richIs(name, RichNMetal)) { st.fx |= RichFxChrome; if (tint.a >= 0.0) st.colour = tint; }
+                            else if (richIs(name, RichNEmboss)) { st.fx |= RichFxEmboss; if (tint.a >= 0.0) st.colour = tint; }
+                            else if (richIs(name, RichNInner)) { st.fx |= RichFxInner; st.inner = tint.a >= 0.0 ? tint : float4(0.0, 0.0, 0.0, 0.75); st.motion.zw = float2(ax < 1e8 ? ax : 3.0, ay < 1e8 ? ay : 4.0); }
+                            else if (richIs(name, RichNHologram) || richIs(name, RichNHolo)) { st.fx |= RichFxHolo; st.glow = tint.a >= 0.0 ? float4(tint.rgb, tint.a * 0.45) : float4(0.3, 0.85, 1.0, 0.45); }
+                            else if (richIs(name, RichNMark)) { st.fx |= RichFxMark; st.back = tint.a >= 0.0 ? tint : float4(1.0, 0.86, 0.1, 0.55); st.spanFrom = n; }
+                            else if (richIs(name, RichNSpoiler)) { st.fx |= RichFxSpoiler; st.link = RichSpoilerBase + n; st.spanFrom = n; }
+                            else if (richIs(name, RichNBlink)) st.fx |= RichFxBlink;
+                            else if (richIs(name, RichNCursor)) st.fx |= RichFxCursor;
+                            else if (richIs(name, RichNRotate)) { st.shape.x = value * 0.0174533; st.spanFrom = n; }
+                            else if (richIs(name, RichNSkew)) st.shape.y = valLen > 0u ? value : 0.25;
                             else if (richIs(name, RichNSup)) { st.rise -= st.size * 0.42; st.size *= 0.62; }
                             else if (richIs(name, RichNSub)) { st.rise += st.size * 0.18; st.size *= 0.62; }
                             else if (richIs(name, RichNLink) || richIs(name, RichNUrl)) { st.link = max(uint(value), 1u); st.colour = float4(0.45, 0.78, 1.0, 1.0); }
@@ -273,8 +306,9 @@ system rich_layout
                             else if (richIs(name, RichNSpeed)) st.cps = value;
                             else if (richIs(name, RichNReveal)) {
                                 uint2 how = richName(bytes, valFrom, valLen);
-                                uint mode = richIs(how, RichNDrop) ? 1u : richIs(how, RichNFade) ? 2u : richIs(how, RichNType) ? 3u : 0u;
-                                st.flags = (st.flags & ~(3u << RichRevealShift)) | (mode << RichRevealShift);
+                                uint mode = richIs(how, RichNDrop) ? 1u : richIs(how, RichNFade) ? 2u : richIs(how, RichNType) ? 3u
+                                    : richIs(how, RichNDissolve) ? 4u : richIs(how, RichNBurn) ? 5u : richIs(how, RichNJelly) ? 6u : 0u;
+                                st.flags = (st.flags & ~(RichRevealMask << RichRevealShift)) | (mode << RichRevealShift);
                             }
                             if (amp >= 0.0) st.motion.x = amp;
                             if (freq >= 0.0) st.motion.y = freq;
@@ -423,6 +457,9 @@ system rich_layout
             g.shadow = st.shadow;
             g.motion = st.motion;
             g.source = source;
+            g.fx = st.fx;
+            g.shape = st.shape;
+            g.inner = st.inner;
             float reveal = s.clock - revealAt;
             if (reveal >= 0.0) shown++;
             if (!space && reveal >= 0.0 && reveal < dt) tick = true;

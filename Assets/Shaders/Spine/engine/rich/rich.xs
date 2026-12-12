@@ -19,7 +19,20 @@ use engine.text;
 //   [link=3] … [/link]              hovered: lit and underlined; clicked: `RichState.clicked` is 3
 //   [left] [center] [right] [justify]   a paragraph's alignment;  [indent=40]  [*] a bullet, hanging
 //   [icon=star]                     dot star heart note diamond arrow check cross, inline at the text's size
-//   [speed=40] [wait=0.6]           the typewriter's characters a second, and a pause;  [reveal=drop|fade|pop|type]
+//   [speed=40] [wait=0.6]           the typewriter's characters a second, and a pause;
+//   [reveal=pop|drop|fade|type|dissolve|burn|jelly]   how a typed glyph appears: dissolve eats it in through noise,
+//                                   burn does it behind a glowing ember edge, jelly lands it squashed and wobbling
+//   [cursor]                        a caret after the last glyph typed: solid while typing, blinking after
+//   [fire]                          flames licking up off the letters, the ink white-hot at its root
+//   [chrome] [chrome=gold]          bevelled mirror metal (sky above the horizon, ground below), tinted by a colour
+//   [emboss]                        the same bevel lit in the text's own colour
+//   [inner=#000b x=3 y=4]           an inner shadow: the light that casts [shadow] (the same x and y) cut into the ink
+//   [hologram=#4cf]                 a projected look: scanlines, a rolling band, colour fringes, a flicker
+//   [mark=#ffe04a]                  a highlighter pen stroke behind the text, ragged and rounded at its ends
+//   [spoiler]                       hidden under drifting dust until hovered; a click keeps it shown
+//   [blink freq=3]                  on and off
+//   [rotate=-12]                    the span turned as one piece about its middle (degrees; keep it to one line)
+//   [skew=0.3]                      each glyph sheared (negative leans back)
 //   [font=sans] [font=mono]     the face: Source Sans (outlines, kerned, ligatures, marks) or the mono strip
 //   [font=code]                 JetBrains Mono's outlines, a code point a glyph. In every face a character the face
 //                               lacks comes from the next engine font that has it (Symbols 2, Emoji, Mono), so
@@ -56,8 +69,25 @@ public const uint RichShimmer = 1u << 12u;
 public const uint RichSpin = 1u << 13u;
 public const uint RichNeon = 1u << 14u;
 public const uint RichSpace = 1u << 15u;       // a space: wraps, stretches when justified, draws only its decorations
-public const uint RichRevealShift = 24u;       // two bits: 0 pop, 1 drop, 2 fade, 3 type
+public const uint RichRevealShift = 24u;       // three bits: 0 pop, 1 drop, 2 fade, 3 type, 4 dissolve, 5 burn, 6 jelly
+public const uint RichRevealMask = 7u;
 public const uint RichLayerShift = 28u;        // two bits: 0 background, 1 shadow and glow, 2 ink
+
+/// Effect flags (RichGlyph.fx), the looks past the first sixteen.
+public const uint RichFxFire = 1u << 0u;
+public const uint RichFxChrome = 1u << 1u;
+public const uint RichFxEmboss = 1u << 2u;
+public const uint RichFxInner = 1u << 3u;
+public const uint RichFxHolo = 1u << 4u;
+public const uint RichFxMark = 1u << 5u;
+public const uint RichFxSpoiler = 1u << 6u;
+public const uint RichFxBlink = 1u << 7u;
+public const uint RichFxCursor = 1u << 8u;
+public const uint RichFxStart = 1u << 9u;      // the first glyph of a [mark] or [spoiler]: its rounded end
+public const uint RichFxEnd = 1u << 10u;       // the last
+
+/// A spoiler hovers as a link does, under its own id: this plus its first glyph's ordinal.
+public const uint RichSpoilerBase = 0x40000000u;
 
 /// What an entity's text is and how it shows: `count` bytes of `richBytes` from byte `first` (a multiple of 4), the em
 /// in pixels, the colour outside any [color], line spacing, the typewriter's characters a second (0: all at once), the
@@ -117,6 +147,9 @@ public struct RichGlyph {
     float4 glow;        // glow (or neon) colour
     float4 shadow;      // shadow colour, offset in .. motion
     float4 motion;      // amplitude (pixels), frequency, shadow x, shadow y
+    uint fx;            // RichFx… flags
+    float4 shape;       // a [rotate] span's turn (radians), skew, the glyph's pen from the span's middle (pixels), 0
+    float4 inner;       // inner shadow colour, cast by the shadow's offset (motion.zw)
     uint source;        // where in the markup it came from: what a caret or a click maps to (engine/rich/edit.xs)
 };
 
@@ -140,6 +173,10 @@ public struct RichStyle {
     uint gradFrom;      // the glyph a gradient started at
     uint face;
     float weight;       // design weight for a variable face
+    uint fx;
+    float4 shape;
+    float4 inner;
+    uint spanFrom;      // the glyph a [mark], [spoiler] or [rotate] started at
 };
 
 static const uint2 RichNFont = uint2(0x746E6F66u, 0x00000000u);
@@ -222,6 +259,22 @@ static const uint2 RichNPop = uint2(0x00706F70u, 0x00000000u);
 static const uint2 RichNDrop = uint2(0x706F7264u, 0x00000000u);
 static const uint2 RichNFade = uint2(0x65646166u, 0x00000000u);
 static const uint2 RichNType = uint2(0x65707974u, 0x00000000u);
+static const uint2 RichNFire = uint2(0x65726966u, 0x00000000u);
+static const uint2 RichNChrome = uint2(0x6F726863u, 0x0000656Du);
+static const uint2 RichNMetal = uint2(0x6174656Du, 0x0000006Cu);
+static const uint2 RichNEmboss = uint2(0x6F626D65u, 0x00007373u);
+static const uint2 RichNInner = uint2(0x656E6E69u, 0x00000072u);
+static const uint2 RichNHologram = uint2(0x6F6C6F68u, 0x6D617267u);
+static const uint2 RichNHolo = uint2(0x6F6C6F68u, 0x00000000u);
+static const uint2 RichNMark = uint2(0x6B72616Du, 0x00000000u);
+static const uint2 RichNSpoiler = uint2(0x696F7073u, 0x0072656Cu);
+static const uint2 RichNBlink = uint2(0x6E696C62u, 0x0000006Bu);
+static const uint2 RichNCursor = uint2(0x73727563u, 0x0000726Fu);
+static const uint2 RichNRotate = uint2(0x61746F72u, 0x00006574u);
+static const uint2 RichNSkew = uint2(0x77656B73u, 0x00000000u);
+static const uint2 RichNDissolve = uint2(0x73736964u, 0x65766C6Fu);
+static const uint2 RichNBurn = uint2(0x6E727562u, 0x00000000u);
+static const uint2 RichNJelly = uint2(0x6C6C656Au, 0x00000079u);
 
 /// Byte `i` of the markup.
 uint richByte(uint* bytes, uint i) { return (bytes[i >> 2u] >> ((i & 3u) * 8u)) & 0xFFu; }
