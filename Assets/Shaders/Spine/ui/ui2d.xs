@@ -858,6 +858,14 @@ uint uiHash(uint a, uint b, uint c)
     return h;
 }
 
+/// One word into a row's layout sign: two running hashes, each word stirred into both.
+void uiSign(inout uint2 h, uint v) {
+    h.x = (h.x ^ v) * 0x01000193u;
+    h.y = (h.y + v) * 0x9E3779B1u;
+    h.y ^= h.y >> 15u;
+}
+void uiSign4(inout uint2 h, float4 v) { uiSign(h, asuint(v.x)); uiSign(h, asuint(v.y)); uiSign(h, asuint(v.z)); uiSign(h, asuint(v.w)); }
+
 system ui2d_prep
     after ui2d_ingest
     each entity e (in UiNode n)
@@ -911,7 +919,14 @@ system ui2d_order
     list uint2 sortedBranches[UiMostNodes];     // levelsAt, levels
     list uint branchBuckets[UiBranchBuckets];   // branches by parent count; then where each count's run starts
     list uint signed[4];                        // the signature the order was worked out for
+    list uint laid[2];                          // the last frame's layout sign (ui2d_gather's), which layout runs off
 
+    for (uint w = 0u; w < 2u; w++) {
+        laid[w] = ui2d_gather.sign[w];
+        ui2d_gather.sign[w] = 0u;
+    }
+    for (uint i = 0u; i < UiMostTrees; i++)
+        hits[i] = uint4(0u, UiNoParent, 0u, uiHitFrame);
     bool moved = false;
     for (uint w = 0u; w < 3u; w++) {
         moved = moved || ui2d_prep.sign[w] != signed[w];
@@ -1164,7 +1179,13 @@ system ui2d_gather
     after ui2d_order_file
     each entity e (in UiNode n, in UiOrder o)
 {
+    list uint sign[2];      // everything layout reads, summed over the rows; zeroed by ui2d_order once read
+
     if (o.slot >= UiMostNodes) return;
+    uint2 h = uint2(0x811C9DC5u, e.id);
+    uiSign4(h, n.box);
+    uiSign4(h, float4(n.position, n.turn, n.opacity));
+    uiSign(h, n.flags);
     uint f = n.flags & ~(UiFlagHas | UiFlagShaped);
     if (has<UiDropdown>(e)) f |= UiFlagHasDropdown;
     if (has<UiAnchor>(e)) f |= UiFlagHasAnchor;
@@ -1187,6 +1208,40 @@ system ui2d_gather
         float2 nat = float2(fl.natural.x > 0.0 ? fl.natural.x : asked.x, fl.natural.y > 0.0 ? fl.natural.y : asked.y);
         asked = uiClampFlex(fl, nat);
     }
+    uiSign(h, f);
+    uiSign4(h, float4(asked, 0.0, 0.0));
+    if (has<UiContainer>(e)) {
+        UiContainer c = get<UiContainer>(e.id);
+        uiSign4(h, float4(asfloat(c.flags), asfloat(c.main), asfloat(c.cross), asfloat(c.columns)));
+        uiSign4(h, float4(c.padding, c.spacing, c.rowSpacing, c.skew));
+    }
+    if (has<UiFlex>(e)) {
+        UiFlex fl = get<UiFlex>(e.id);
+        uiSign4(h, float4(fl.natural, fl.minSize));
+        uiSign4(h, float4(fl.maxSize, fl.grow, asfloat(fl.flags)));
+    }
+    if (has<UiAnchor>(e)) {
+        UiAnchor an = get<UiAnchor>(e.id);
+        uiSign4(h, float4(an.point, an.pivot));
+        uiSign4(h, float4(an.inset, asfloat(an.flags), an.pad));
+    }
+    if (has<UiScroll>(e)) uiSign4(h, float4(get<UiScroll>(e.id).offset, 0.0, 0.0, 0.0));
+    if (has<UiDropdown>(e)) uiSign4(h, float4(get<UiDropdown>(e.id).size, 0.0, 0.0));
+    if (has<UiPose>(e)) {
+        UiPose pose = get<UiPose>(e.id);
+        uiSign4(h, pose.basis);
+        uiSign4(h, pose.origin);
+        uiSign4(h, pose.offsetScale);
+        uiSign4(h, pose.turnFade);
+    }
+    uint a = WaveActiveSum(uiHash(h.x, h.y, e.id));
+    uint b = WaveActiveSum(uiHash(h.y ^ 0x5bd1e995u, e.id, h.x));
+    if (WaveIsFirstLane()) {
+        uint prev;
+        InterlockedAdd(sign[0], a, prev);
+        InterlockedAdd(sign[1], b, prev);
+    }
+
     ui2d_order.rowFlags[o.slot] = f;
     ui2d_order.rowAsked[o.slot] = asked;
     if (o.levelAt == UiNoParent && o.branchAt == UiNoParent) return;
@@ -1198,17 +1253,18 @@ system ui2d_gather
 /// Children from which the fast path fits and arranges a parent with a warp rather than a thread.
 const uint UiWideParent = 4u;
 
+// 3. Layout runs only when the order was rebuilt or what it reads moved (ui2d_gather's sign against the last
+//    frame's); else the last frame's layout stands.
 // 3a. Fast single-workgroup path (<= 512 rows, <= 255 parents, < 31 levels, no grids)
 system ui2d_layout_fast
     after ui2d_gather
     when ui2d_order.stats[0] > 0u && ui2d_order.stats[0] <= 512u && ui2d_order.stats[1] <= 255u && ui2d_order.stats[2] < 31u && ui2d_order.stats[3] == 0u
+        && (ui2d_order.stats[6] != 0u || ui2d_gather.sign[0] != ui2d_order.laid[0] || ui2d_gather.sign[1] != ui2d_order.laid[1])
     groups 1 of 512
 {
     UiRows rows = uiRowsOf(ui2d_order.rowId, ui2d_order.rowFlags, ui2d_order.rowAsked, ui2d_order.rowBox, ui2d_order.rowAt, ui2d_order.rowWorld);
     uint t = _gid.x;
     uint levels = ui2d_order.stats[2];
-    if (t < UiMostTrees)
-        hits[t] = uint4(0u, UiNoParent, 0u, uiHitFrame);
     // A parent with many children is the level's long pole walked by one thread: a warp shares those children.
     uint lanes = WaveGetLaneCount();
     uint lane = WaveGetLaneIndex();
@@ -1244,6 +1300,7 @@ system ui2d_layout_fast
 system ui2d_fit_branches
     after ui2d_layout_fast
     when ui2d_order.stats[0] > 0u && (ui2d_order.stats[0] > 512u || ui2d_order.stats[1] > 255u || ui2d_order.stats[2] >= 31u || ui2d_order.stats[3] != 0u)
+        && (ui2d_order.stats[6] != 0u || ui2d_gather.sign[0] != ui2d_order.laid[0] || ui2d_gather.sign[1] != ui2d_order.laid[1])
     groups min((ui2d_order.stats[5] + 3u) / 4u, 65535u) of 128
 {
     UiRows rows = uiRowsOf(ui2d_order.rowId, ui2d_order.rowFlags, ui2d_order.rowAsked, ui2d_order.rowBox, ui2d_order.rowAt, ui2d_order.rowWorld);
@@ -1265,6 +1322,7 @@ system ui2d_fit_branches
 system ui2d_fit_roots
     after ui2d_fit_branches
     when ui2d_order.stats[0] > 0u && (ui2d_order.stats[0] > 512u || ui2d_order.stats[1] > 255u || ui2d_order.stats[2] >= 31u || ui2d_order.stats[3] != 0u)
+        && (ui2d_order.stats[6] != 0u || ui2d_gather.sign[0] != ui2d_order.laid[0] || ui2d_gather.sign[1] != ui2d_order.laid[1])
     groups ui2d_order.stats[4] of 256
 {
     groupshared float rootAlong[8];
@@ -1309,11 +1367,10 @@ system ui2d_fit_roots
 system ui2d_place_tops
     after ui2d_fit_roots
     when ui2d_order.stats[0] > 0u && (ui2d_order.stats[0] > 512u || ui2d_order.stats[1] > 255u || ui2d_order.stats[2] >= 31u || ui2d_order.stats[3] != 0u)
+        && (ui2d_order.stats[6] != 0u || ui2d_gather.sign[0] != ui2d_order.laid[0] || ui2d_gather.sign[1] != ui2d_order.laid[1])
     each i < 4096
 {
     UiRows rows = uiRowsOf(ui2d_order.rowId, ui2d_order.rowFlags, ui2d_order.rowAsked, ui2d_order.rowBox, ui2d_order.rowAt, ui2d_order.rowWorld);
-    if (i < UiMostTrees)
-        hits[i] = uint4(0u, UiNoParent, 0u, uiHitFrame);
     uint levels = ui2d_order.stats[2];
     for (uint at = ui2d_order.levelStarts[levels] + i; at < ui2d_order.levelStarts[levels + 1u]; at += UiSpreadThreads)
         uiPlaceTop(rows, ui2d_order.levelParents[at].range.x);
@@ -1324,6 +1381,7 @@ system ui2d_place_tops
 system ui2d_arrange_roots
     after ui2d_place_tops
     when ui2d_order.stats[0] > 0u && (ui2d_order.stats[0] > 512u || ui2d_order.stats[1] > 255u || ui2d_order.stats[2] >= 31u || ui2d_order.stats[3] != 0u)
+        && (ui2d_order.stats[6] != 0u || ui2d_gather.sign[0] != ui2d_order.laid[0] || ui2d_gather.sign[1] != ui2d_order.laid[1])
     groups ui2d_order.stats[4] of 256
 {
     groupshared float rootSum[8];
@@ -1410,6 +1468,7 @@ system ui2d_arrange_roots
 system ui2d_arrange_branches
     after ui2d_arrange_roots
     when ui2d_order.stats[0] > 0u && (ui2d_order.stats[0] > 512u || ui2d_order.stats[1] > 255u || ui2d_order.stats[2] >= 31u || ui2d_order.stats[3] != 0u)
+        && (ui2d_order.stats[6] != 0u || ui2d_gather.sign[0] != ui2d_order.laid[0] || ui2d_gather.sign[1] != ui2d_order.laid[1])
     groups min((ui2d_order.stats[5] + 3u) / 4u, 65535u) of 128
 {
     UiRows rows = uiRowsOf(ui2d_order.rowId, ui2d_order.rowFlags, ui2d_order.rowAsked, ui2d_order.rowBox, ui2d_order.rowAt, ui2d_order.rowWorld);
@@ -1438,7 +1497,9 @@ system ui2d_settle
     if (o.slot < UiMostNodes && ui2d_order.stats[0] > 0u) {
         l.box = ui2d_order.rowBox[o.slot];
         l.position = ui2d_order.rowAt[o.slot];
-        l.asked = ui2d_order.rowAsked[o.slot];
+        // A frame layout skipped holds the gathered sizes, not the fitted: the last laid one stands.
+        bool laidNow = (ui2d_order.stats[6] != 0u || ui2d_gather.sign[0] != ui2d_order.laid[0] || ui2d_gather.sign[1] != ui2d_order.laid[1]);
+        l.asked = laidNow || !has<UiLaid>(e) ? ui2d_order.rowAsked[o.slot] : get<UiLaid>(e.id).asked;
         lw = ui2d_order.rowWorld[o.slot];
     } else {
         l.box = n.box;
