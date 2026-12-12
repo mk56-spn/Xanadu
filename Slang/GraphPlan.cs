@@ -92,6 +92,18 @@ public sealed class GraphPlan
     /// </summary>
     public bool ReadsValues { get; private set; }
 
+    /// <summary>The values the last lowering read, each once, in the order it read them: the same again lower to the same plan.</summary>
+    private readonly List<(string Name, BuildValue? Value)> _read = [];
+
+    /// <summary>Whether <paramref name="values"/> give every value the last lowering read as it was: then lowering again changes nothing.</summary>
+    public bool Same(Func<string, BuildValue?> values)
+    {
+        foreach ((string name, BuildValue? value) in _read)
+            if (values(name) != value)
+                return false;
+        return true;
+    }
+
     /// <summary>Whether a mid-frame node reads the screen copy: the break copies the canvas drawn so far first.</summary>
     public bool ReadsScreen { get; private set; }
 
@@ -133,6 +145,7 @@ public sealed class GraphPlan
         BreaksPass = false;
         ReadsScreen = false;
         ReadsValues = false;
+        _read.Clear();
         Problem = null;
         Aliasing = ImageAliasing.Empty;
         Cache = CacheDeps.Empty;
@@ -148,6 +161,8 @@ public sealed class GraphPlan
                 {
                     BuildValue? value = values(name);
                     ReadsValues |= value is not null;
+                    if (!_read.Contains((name, value)))
+                        _read.Add((name, value));
                     return value;
                 }, _runs);
             }

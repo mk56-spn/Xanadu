@@ -24,15 +24,17 @@ internal static class MaterialPlans
         if (effect.Compiled.Build is null)
             return effect.Plan;
         Entity entity = materials.For(material);
+        CompiledShader compiled = effect.Compiled;
+        BuildValue? Value(string name) => compiled.ScheduleValue(name, material.TryGet(name, out Vector4 set) ? set : null);
         bool had = entity.TryGetComponent(out LoweredGraph lowered) && lowered.Effect == effect;
-        if (had && !lowered.Plan.ReadsValues && lowered.Plan.Problem is null)
+        // The values the schedule read last time, unchanged, schedule it the same way.
+        if (had && lowered.Plan.Same(Value))
             return lowered.Plan;
         if (!had)
             entity.AddComponent(lowered = new LoweredGraph(effect, new GraphPlan()));
-        CompiledShader compiled = effect.Compiled;
         // Values that make the schedule impossible (a loop that won't end) leave it empty, its Problem saying why
         // (CanvasRenderer.GraphProblem): nothing of it runs.
-        lowered.Plan.Lower(compiled, name => compiled.ScheduleValue(name, material.TryGet(name, out Vector4 set) ? set : null));
+        lowered.Plan.Lower(compiled, Value);
         return lowered.Plan;
     }
 }

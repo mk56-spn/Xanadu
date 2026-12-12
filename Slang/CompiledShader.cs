@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Collections.Generic;
 
 namespace Xanadu.Slang;
@@ -110,16 +111,15 @@ public sealed class CompiledShader(byte[] spirv, string[] samplers, uint uniform
     /// </summary>
     public BuildValue? ScheduleValue(string name, Vector4? set)
     {
-        foreach (ShaderParam param in Params)
-        {
-            if (param.Name != name)
-                continue;
-            Vector4 value = set ?? param.Default;
-            return param.IsInt ? BuildValue.Of((long)MathF.Round(value.X)) : new BuildValue(value.X, false);
-        }
-
-        return null;
+        _byName ??= Params.GroupBy(param => param.Name, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+        if (!_byName.TryGetValue(name, out ShaderParam? param))
+            return null;
+        Vector4 value = set ?? param.Default;
+        return param.IsInt ? BuildValue.Of((long)MathF.Round(value.X)) : new BuildValue(value.X, false);
     }
+
+    /// <summary>The params by name, the first of a name as a scan finds it: a schedule asks a hundred a frame.</summary>
+    private Dictionary<string, ShaderParam>? _byName;
 
     /// <summary>
     /// Whether the compiled code really samples the depth: fragment sampler 2, or, for a
