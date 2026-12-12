@@ -12,7 +12,8 @@ float3 hitDirect(float3 at, float3 n, float3 albedo, Shape* shapes, uint shapeCo
     LightPoint* lights, uint lightCount)
 {
     float3 sun = skySunToward();
-    float3 light = skySun() * saturate(dot(n, sun)) * shadowSeen(shapes, shapeCount, patchPoints, at, n, sun, ShapesFar, 0.0, nullptr);
+    float ns = saturate(dot(n, sun));
+    float3 light = ns > 0.0 ? skySun() * ns * shadowSeen(shapes, shapeCount, patchPoints, at, n, sun, ShapesFar, 0.0, nullptr) : float3(0.0, 0.0, 0.0);
     for (uint i = 0u; i < min(lightCount, LightsMost); i++) {
         LightPoint l = lights[i];
         float3 d = l.at.xyz - at;
