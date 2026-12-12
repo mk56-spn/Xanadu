@@ -5,6 +5,8 @@ use engine.font.outline;
 use engine.font.render;
 use engine.font.bands;
 use engine.rich.effects;
+use engine.rich.path;
+use engine.rich.kinetic;
 
 // Doll 2 and 3 of rich text. Every glyph comes three times (layout.xs): its background (still, the line's height under
 // its advance), its shadow and glow, and its ink. A glyph's corners are in its own space (pixels from its pen on the
@@ -57,17 +59,19 @@ system rich_corners
         }
         if (space) { lo.x = 0.0; hi.x = g.advance; }
         float reach = layer == 1u ? max(abs(g.motion.z), abs(g.motion.w)) + g.size * 0.25 : edge;
-        lo -= reach;
-        hi += reach;
+        float2 deep = layer == 1u && has<RichExtrude>(e) ? get<RichExtrude>(e.id).depth : float2(0.0, 0.0);   // kinetic.xs
+        lo -= reach + max(-deep, float2(0.0, 0.0));
+        hi += reach + max(deep, float2(0.0, 0.0));
         bool fire = (g.fx & RichFxFire) != 0u;
         if (fire && layer == 1u) { lo.y -= g.size * 0.55; lo.x -= g.size * 0.1; hi.x += g.size * 0.1; }
-        need = layer == 1u ? (g.shadow.a > 0.0 || g.glow.a > 0.0 || fire) && !space
+        need = layer == 1u ? (g.shadow.a > 0.0 || g.glow.a > 0.0 || fire || any(deep != float2(0.0, 0.0))) && !space
                            : !space || (g.flags & (RichUnder | RichStrike)) != 0u || g.link != 0u;
     }
     float2 l = lerp(lo, hi, uv);
     float2 spot = g.at + l;
     float reveal = rs.clock - g.revealAt;
-    if (reveal < 0.0 || !need) {
+    bool sung = has<RichSung>(e);     // karaoke shows every glyph before it is sung (kinetic.xs)
+    if ((reveal < 0.0 && !sung) || !need) {
         spot = g.at;
         l = float2(0.0, 0.0);
         lo = float2(0.0, 0.0);
@@ -103,6 +107,8 @@ system rich_corners
         if (mode == 0u) { scale *= richOutBack(k); angle += (1.0 - k) * 0.6; }
         else if (mode == 1u) move.y -= (1.0 - k) * (1.0 - k) * g.size * 0.9;
         else if (mode == 6u) { float fall = 1.0 - saturate(reveal / RichJellyFall); move.y -= fall * fall * g.size * 0.7; }
+        bool beat = has<RichBeat>(e);
+        if (beat || sung) richKineticMove(beat, beat ? get<RichBeat>(e.id) : RichBeat(), sung, sung ? get<RichSung>(e.id) : RichSung(), g.index, reveal, scale, move);
 
         float cs = cos(angle), sn = sin(angle);
         float2 turned = float2(d.x * cs - d.y * sn, d.x * sn + d.y * cs) * scale;
@@ -115,6 +121,15 @@ system rich_corners
             spot = middle + float2(o.x * rc - o.y * rs, o.x * rs + o.y * rc);
         }
     }
+    // kinetic.xs and path.xs: the whole text's thump, its path, its tilt
+    float4 box = get<DrawRect>(e.id).rect;
+    float2 pen = g.at;
+    if (has<RichBeat>(e)) { RichBeat b = get<RichBeat>(e.id); spot = richThump(b, box, spot); pen = richThump(b, box, pen); }
+    if (has<RichPath>(e)) {
+        uint kind = has<RichOnArc>(e) ? 0u : has<RichOnQuadratic>(e) ? 1u : has<RichOnCubic>(e) ? 2u : has<RichOnSine>(e) ? 3u : 4u;
+        spot = richPathPlace(get<RichPath>(e.id), kind, has<RichPathLoops>(e), box, pen, g.advance, g.lineTop, spot);
+    }
+    if (has<RichTilt>(e)) spot = richTiltPlace(get<RichTilt>(e.id), box, spot);
     c.place(spot, uv, l, hi - lo);
 }
 
@@ -211,7 +226,7 @@ system rich_look
     uint layer = (g.flags >> RichLayerShift) & 3u;
     uint mode = (g.flags >> RichRevealShift) & RichRevealMask;
     float k = saturate((s.clock - g.revealAt) / RichRevealTime);
-    float shownBy = mode == 3u || mode == 4u || mode == 5u ? 1.0 : mode == 2u ? k : saturate(k * 3.0);
+    float shownBy = mode == 3u || mode == 4u || mode == 5u || has<RichSung>(e) ? 1.0 : mode == 2u ? k : saturate(k * 3.0);
     bool spoiler = (g.fx & RichFxSpoiler) != 0u;
     bool hidden = spoiler && s.hover != g.link && s.clicked != g.link;
     bool linked = g.link != 0u && !spoiler;
@@ -250,12 +265,25 @@ system rich_look
         float glow = pow(smoothstep(0.02, th, body), 2.2) * g.glow.a * lift;
         float shade = smoothstep(th - 0.16, th + 0.04, richField(g, q - g.motion.zw / sc, fs, fc, ba, br, richReach(th - 0.16, th + 0.04))) * g.shadow.a;
         col = richOver(float4(g.glow.rgb, glow), float4(g.shadow.rgb, shade));
+        if (has<RichExtrude>(e)) {
+            // solid depth (kinetic.xs): the shape again back along its depth, near to far, over the shadow
+            RichExtrude x = get<RichExtrude>(e.id);
+            float4 solid = float4(0.0, 0.0, 0.0, 0.0);
+            uint steps = clamp(x.steps, 1u, 32u);
+            for (uint n = steps; n >= 1u; n--) {
+                float f = float(n) / float(steps);
+                float inside = smoothstep(th - edge, th + edge, richField(g, q - x.depth * f / sc, fs, fc, ba, br, richReach(th - edge, th + edge)));
+                solid = richOver(float4(lerp(x.near, x.far, f).rgb, lerp(x.near, x.far, f).a * inside), solid);
+            }
+            col = richOver(solid, col);
+        }
         if ((g.fx & RichFxFire) != 0u)
             col = richOver(richFireColour(richField(g, richFireAt(q, idx, time), fs, fc, ba, br, richReach(0.02, 0.6))), col);
         col.a *= burn.x * blink * (hidden ? 0.0 : 1.0);
     } else {
         float4 fill = g.colour;
         if ((g.flags & RichRainbow) != 0u) fill.rgb = richHue(frac(idx * 0.045 - time * 0.35)) * 0.8 + 0.25;
+        if (has<RichSung>(e)) fill = richSungFill(get<RichSung>(e.id), g, s.clock - g.revealAt, px.local.x, fill);    // karaoke (kinetic.xs)
         if (hovered) fill.rgb = lerp(fill.rgb, float3(1.0, 1.0, 1.0), 0.45);
         float ink;
         float inkReach = richReach(th - edge, th + edge);

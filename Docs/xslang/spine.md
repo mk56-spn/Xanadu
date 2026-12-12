@@ -269,6 +269,17 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
   turned about its middle), `[skew=x]`, `[cursor]` (a caret after the last glyph shown), and three reveals:
   `dissolve`, `burn` (an ember front) and `jelly` (a squashed landing). They ride in `RichGlyph.fx` / `shape` / `inner`;
   the reveal takes three bits. Demo: `./run.sh game --stack=misc/rich_effects`. Checked by eye.
+- **Kinetic type (`engine/rich/path.xs`, `engine/rich/kinetic.xs`, 2026-12-13):** optional components on a rich text,
+  read by rich_corners and rich_look. `RichPath` + a kind tag (`RichOnArc`, `RichOnQuadratic`, `RichOnCubic`,
+  `RichOnSine`; none: a line) bends the laid box along a curve: x in the box is arc length (from `offset`, plus `speed`
+  a second, aligned to the path's start, middle or end), y is distance across it, each glyph whole and turned to the
+  tangent; `RichPathLoops` wraps it round (a ring, an endless banner). `RichBeat` kicks glyphs on a BPM clock (pop, hop,
+  a stagger along the line, the bar's first beat harder) and thumps the whole text; its `clock` takes the song's seconds
+  when a game sets it. `RichSung` is karaoke: every glyph shows from the start and the typewriter's timing becomes when
+  each is sung, a fill sweeping across it with a bright front. `RichTilt` pitches and turns the text as a card in
+  perspective, swaying; `RichExtrude` repeats the glyph's shape back along a depth, shaded near to far (a field read a
+  step, so `steps` multiplies the look's cost on those pixels). Demo: `./run.sh game --stack=misc/kinetic_type`.
+  Checked by eye.
 - **Text input (`engine/rich/edit.xs`, 2026-12-12):** a rich text that also wears `TextEdit` is an editable field. Its
   text is `length` bytes of `richBytes` from `at` (room for `room`, `most` characters at most), stored as markup that
   reads as itself (a typed `[` is `[lb]`, `]` is `[rb]`), so it can be copied into any other rich text as is; while
