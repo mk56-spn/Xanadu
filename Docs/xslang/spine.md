@@ -261,6 +261,26 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
   advance; the mono strip does the same past ASCII instead of drawing `?`. `[font=code]` (`RichText.face` 2) is JetBrains
   Mono's outlines, a code point a glyph, unshaped. A module-level variable given a value but not `static const` is a
   compile error: Slang makes it a uniform and drops the value (the dialogue's script tables read as zeros that way).
+- **Text input (`engine/rich/edit.xs`, 2026-12-12):** a rich text that also wears `TextEdit` is an editable field. Its
+  text is `length` bytes of `richBytes` from `at` (room for `room`, `most` characters at most), stored as markup that
+  reads as itself (a typed `[` is `[lb]`, `]` is `[rb]`), so it can be copied into any other rich text as is; while
+  empty the RichText shows the hint bytes instead. The `TextFocus` tag takes the keyboard (a click inside gives it,
+  a click outside or Escape takes it); Enter adds `TextSubmitted`, which stays until the text is edited again or a
+  consumer removes it. `text_point` (after rich_layout): click, shift+click, drag, double click (a word), triple
+  (all) place the caret from this frame's glyphs, found by `RichGlyph.source` (the markup byte a glyph or cluster
+  came from, written by rich_layout); then it paints the selection into the glyphs' background layer and appends
+  the blinking caret as one more background quad at the end of the mesh (no change to draw.xs). A field wears
+  `RichOwnMesh` (text_point adds it): its text is laid fresh each frame into the frame arena, never kept by the layout
+  cache, with a spare row after its layers for the caret. `text_keys`: US layout from `KeyBits` scancodes (shift, caps lock, keypad), backspace/delete,
+  left/right/home/end (up/down are home/end), ctrl for words and ctrl+A, shift to select, key repeat (0.42 s, then
+  30 a second); its edits show the next frame, caret and text together. Works on every face (the caret sits inside a
+  ligature by interpolation). A system may type: after `text_typed`, scancodes (| `TextShift`, `TextCtrl`) into
+  `text_keys.typed`. Demo: `./run.sh game --stack=misc/text_input` (a name field in Sans, a chat in the mono strip
+  whose sent lines go into a rich text log); its `textInputScript` uniform (default 1) types a short script at the
+  start, ending on a click and a selection, and stops at the first real key or click. Checked by eye. Left: SDL text
+  input events (`SDL_EVENT_TEXT_INPUT`: other layouts, dead keys, IME) and the clipboard need the host; caps lock
+  starts off (SDL sends no lock state with scancodes); no vertical caret moves, no undo, no Tab between fields, no
+  horizontal scroll (a long text wraps in its box); an empty field with no hint has no glyph to put the caret by.
 
 ### 9.3 Decisions and Open Questions (all decided but 2)
 1. **Layer composition — decided 2026-12-09: pure functions in a chain.** `Layers/*` and `Ui/text_gradient` change

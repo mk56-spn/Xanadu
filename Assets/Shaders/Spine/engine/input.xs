@@ -181,16 +181,27 @@ public const uint KeyZ = 29u;
 public const uint Key1 = 30u;   // 1..9 then 0 follow on: Key1 + 8 is 9, Key1 + 9 is 0
 public const uint KeyReturn = 40u;
 public const uint KeyEscape = 41u;
+public const uint KeyBackspace = 42u;
 public const uint KeyTab = 43u;
 public const uint KeySpace = 44u;
+public const uint KeyCapsLock = 57u;
+public const uint KeyHome = 74u;
+public const uint KeyPageUp = 75u;
+public const uint KeyDelete = 76u;
+public const uint KeyEnd = 77u;
+public const uint KeyPageDown = 78u;
 public const uint KeyRight = 79u;
 public const uint KeyLeft = 80u;
 public const uint KeyDown = 81u;
 public const uint KeyUp = 82u;
+public const uint KeyPadEnter = 88u;
 public const uint KeyLeftCtrl = 224u;
 public const uint KeyLeftShift = 225u;
 public const uint KeyLeftAlt = 226u;
+public const uint KeyLeftGui = 227u;
+public const uint KeyRightCtrl = 228u;
 public const uint KeyRightShift = 229u;
+public const uint KeyRightAlt = 230u;
 
 bool inputBit(uint4 low, uint4 high, uint code)
 {

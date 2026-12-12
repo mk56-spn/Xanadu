@@ -26,7 +26,11 @@ use engine.text;
 //                               arrows, chess pieces and emoji work in any text
 //   [weight=700]                a variable face's weight (200..900); [b] is 700 in it
 //   [lb] [rb] [br]                  a literal [ or ], a line break
-// A click while it types shows the rest at once.
+// A click while it types shows the rest at once. An entity that also wears `TextEdit` is an editable field (edit.xs).
+
+/// A text whose mesh is its own each frame: laid fresh into the frame arena (never kept, kept.xs), with one spare row
+/// after its three layers for a system to add a quad to (edit.xs's caret). Every editable field wears it.
+public tag RichOwnMesh;
 
 public const uint RichMostBytes = 65536u;      // markup bytes richBytes holds, every entity's together
 public const uint RichDepth = 16u;             // tags open at once
@@ -94,7 +98,7 @@ public component RichState {
 /// One glyph laid: its pen at the baseline (target pixels), em, code (an icon past RichIconBase), the line round it
 /// (top and height, pixels), its advance, its ordinal, flags and link, when it shows on the text's clock
 /// (`RichState.clock`; the typewriter's reveal is the clock less it, so a kept glyph types without being laid again),
-/// and its look's colours and numbers.
+/// its look's colours and numbers, and the markup byte (from RichText.first) its character or cluster starts at.
 public struct RichGlyph {
     float2 at;
     float size;
@@ -113,6 +117,7 @@ public struct RichGlyph {
     float4 glow;        // glow (or neon) colour
     float4 shadow;      // shadow colour, offset in .. motion
     float4 motion;      // amplitude (pixels), frequency, shadow x, shadow y
+    uint source;        // where in the markup it came from: what a caret or a click maps to (engine/rich/edit.xs)
 };
 
 /// The style a span has: what a tag changes, kept on the stack to put back on its close.

@@ -96,7 +96,8 @@ system rich_layout
     uint n = 0u, hover = 0u, shown = 0u;
     float typeAt = 0.0;
     bool tick = false;
-    if (live && all(s.laid == inputs) && richKeptWhole(rich_kept.cursor, s.kept)) {
+    bool own = has<RichOwnMesh>(e);
+    if (live && !own && all(s.laid == inputs) && richKeptWhole(rich_kept.cursor, s.kept)) {
         // kept: last frame's glyphs stand; the pointer and the typewriter are read from them
         n = s.glyphs;
         typeAt = s.typed;
@@ -147,6 +148,7 @@ system rich_layout
         run.count = 0u;
         uint runNext = 0u;
         uint runCps[64];
+        uint runSrc[64];      // the markup byte each code point starts at
         uint runCpCount = 0u;
         float clusterReveal = 0.0;
         uint i = 0u;
@@ -155,9 +157,11 @@ system rich_layout
             bool newline = false, bullet = false;
             bool shaped = runNext < run.count;
             uint rq = runNext;
+            uint source = i;
             if (shaped) {
                 runNext++;
                 emit = runCps[min(run.cluster[rq], FontShapeRunMost - 1u)];
+                source = runSrc[min(run.cluster[rq], FontShapeRunMost - 1u)];
             } else {
                 uint c = richByte(bytes, t.first + i);
                 i++;
@@ -291,6 +295,7 @@ system rich_layout
                     fontShapeClear(run);
                     fontShapeAdd(run, emit);
                     runCps[0] = emit;
+                    runSrc[0] = source;
                     uint script = fontShapeScript(emit);
                     uint end = c == 91u ? cap : i;      // a [lb] or [rb] is a run of its own
                     uint spaceEnd = 0u, spaceCount = 0u;
@@ -302,6 +307,7 @@ system rich_layout
                         if (sc != 0u && script != 0u && sc != script) break;
                         script = max(script, sc);
                         runCps[run.count] = cp.x;
+                        runSrc[run.count] = end;
                         fontShapeAdd(run, cp.x);
                         end += cp.y;
                         if (cp.x == 32u) { spaceEnd = end; spaceCount = run.count; }
@@ -416,6 +422,7 @@ system rich_layout
             g.glow = st.glow;
             g.shadow = st.shadow;
             g.motion = st.motion;
+            g.source = source;
             float reveal = s.clock - revealAt;
             if (reveal >= 0.0) shown++;
             if (!space && reveal >= 0.0 && reveal < dt) tick = true;
@@ -432,8 +439,8 @@ system rich_layout
 
         // the three copies into the ring, kept while the hash holds; into the frame arena when the ring can't take them
         uint start;
-        bool kept = richKeptClaim(rich_kept.cursor, 3u * n, start);
-        FrameSlice<RichGlyph> mesh = kept ? richKeptSlice(rich_kept.glyphs, start, 3u * n) : frameArena.alloc<RichGlyph>(3u * n);
+        bool kept = !own && richKeptClaim(rich_kept.cursor, 3u * n, start);
+        FrameSlice<RichGlyph> mesh = kept ? richKeptSlice(rich_kept.glyphs, start, 3u * n) : frameArena.alloc<RichGlyph>(3u * n + (own ? 1u : 0u));
         for (uint k = 0u; k < n; k++) {
             RichGlyph g = out[scratch + k];
             uint keep = g.flags & ~(3u << RichLayerShift);
