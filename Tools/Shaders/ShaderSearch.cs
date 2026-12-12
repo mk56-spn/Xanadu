@@ -394,5 +394,6 @@ internal sealed class ShaderSearch(EntityStore store, QuickPick pick, SearchPlac
     private static string Relative(string path) =>
         path.StartsWith(ShaderStacks.Store.Root, StringComparison.Ordinal) ? path[ShaderStacks.Store.Root.Length..].TrimStart('/') : path;
 
-    private static string LibraryName(string path) => Path.GetRelativePath(SlangShaders.LibraryPath ?? "", path).Replace('\\', '/');
+    private static string LibraryName(string path) =>
+        SpineSources.Holds(path) ? SpineSources.Label(path) : Path.GetRelativePath(SlangShaders.LibraryPath ?? "", path).Replace('\\', '/');
 }
