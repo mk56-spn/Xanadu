@@ -126,7 +126,7 @@ internal sealed class ChangesSystem : BaseSystem
     }
 
     /// <summary>Whether two lists hold the same files, whatever their order (the editor keeps name order, the store its own).</summary>
-    private static bool Same(List<StackFile> a, List<StackFile> b) =>
+    internal static bool Same(List<StackFile> a, List<StackFile> b) =>
         a.OrderBy(file => file.Name, StringComparer.Ordinal).SequenceEqual(b.OrderBy(file => file.Name, StringComparer.Ordinal));
 
     /// <summary>Marks the stack, the bar and the grid when the files differ from the folder; only when the editor's version moved.</summary>

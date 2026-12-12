@@ -79,12 +79,16 @@ internal sealed class ShaderToolApp : HostApp
             () => Session.Stack(Session.Of(Entities)) is { IsNull: false } stack ? Shelf.PathOf(stack) : null,
             path => places.EmitSignal(new OpenStack(path)),
             () => ToolActions.All(_toolbar.Press)), Inputs);
-        UseSystems(new SystemRoot(Entities, "Shaders")
+        var systems = new SystemRoot(Entities, "Shaders")
         {
             toasts, _docs.System, new Xanadu.Ui.Systems.Groups.TimelineSystemGroup(Pointer, Pointer), new LookSystem(Entities),
             _toolbar, _shelf, new ChangesSystem(Entities, _ui, _grid, Renderer), session, search,
             _plan, _footer, new RunStripSystem(Entities, _ui, _footer), _explorer,
-        });
+        };
+        // Shot runs leave the journal of unsaved edits alone.
+        if (window.ShotPath is null)
+            systems.Add(new JournalSystem(Entities, toasts, _grid));
+        UseSystems(systems);
     }
 
     protected override void BeforeSystems(float delta)

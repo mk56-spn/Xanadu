@@ -12,6 +12,9 @@ public readonly record struct ShaderPlace(string Path, bool Stack, bool File);
 /// <summary>A copy of a stack's file that local history kept when it was saved: <see cref="Id"/> names it to the store.</summary>
 public readonly record struct FileVersion(string Stack, string File, DateTime Saved, string Id);
 
+/// <summary>A stack's unsaved edits as the journal keeps them: its path and every one of its files as edited.</summary>
+public sealed record JournalledStack(string Stack, List<StackFile> Files);
+
 /// <summary>
 /// The shader folders as the IDE works on them: every folder and stack, a stack's files, and making, moving and
 /// deleting them. Storage provides it (<c>GameFiles.Install</c>); nothing else touches those files for the IDE. Paths
@@ -44,6 +47,15 @@ public interface IShaderStackStore
 
     /// <summary>A kept copy's text; null when it is gone.</summary>
     string? ReadVersion(FileVersion version);
+
+    /// <summary>
+    /// The journal: every stack with unsaved edits, as edited, kept in the player's folder against a crash. Each call
+    /// replaces it whole, so a stack saved since leaves it.
+    /// </summary>
+    string? Journal(IReadOnlyList<JournalledStack> stacks);
+
+    /// <summary>What the journal holds: the unsaved edits the last run left.</summary>
+    IReadOnlyList<JournalledStack> Journalled();
 
     /// <summary>A new folder <paramref name="name"/> in <paramref name="parent"/>.</summary>
     string? MakeFolder(string parent, string name);

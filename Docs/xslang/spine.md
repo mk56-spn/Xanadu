@@ -500,8 +500,10 @@ The GPU is the sandbox (agents.md), and a whole game is a lot of user code in it
 - [ ] **Hangs.** An endless loop in a system loses the device. Two parts: the compiler caps loops a debug build
       can't prove finish (a counter that breaks out and writes a problem on the line, as UB does), and the host
       recovers from a lost device by standing the device back up and reloading the plan, without quitting.
-- [ ] **Edits survive anything.** Unsaved buffers are journalled through Storage every few seconds and offered back
-      after a crash. `LocalHistory` covers saved copies only.
+- [x] **Edits survive anything.** The shader tool's `JournalSystem` writes every stack's unsaved edits to the store's
+      journal (`IShaderStackStore.Journal`, `user://shader-journal`) when they change, checked every 2 s; the next
+      start puts them back as the stacks' unsaved edits (•, SAVE keeps, REVERT drops) with a toast. Shot runs leave it
+      alone. Not checked by eye: a real crash and restart (needs a shown window).
 - [ ] **Bounds checks.** A debug build checks every pool and list read and write; one out of range turns the preview
       magenta there and is a problem on its line, as UB is. The release build has none.
 - [ ] **GPU asserts.** `assert(hp >= 0)` in a system: the first one that fails in a frame writes its line and entity

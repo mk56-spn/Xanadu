@@ -100,7 +100,7 @@ internal sealed class EffectPreview : IEditorPreview
     [
         "A stack is every .xs file in its folder, read as one: its systems run in the order their reads and writes give; shade alone draws the item.",
         "Entries: shade(Canvas canvas), deform(v), or 3-Doll Spine systems/fragments. GRAPH shows what runs.",
-        "Ctrl+S saves every file to the folder. Picking another stack keeps these edits until the tool closes.",
+        "Ctrl+S saves every file to the folder. Picking another stack keeps these edits, and a crash doesn't lose them.",
     ];
 
     private string[] _watchBuffers = [];

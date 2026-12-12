@@ -132,6 +132,17 @@ public sealed class ShaderStackStore : IShaderStackStore
 
     public string? ReadVersion(FileVersion version) => _history.Read(version);
 
+    /// <summary>The journal of unsaved edits, in the player's folder.</summary>
+    private readonly ShaderJournalFolder _journal = new(GamePaths.Full("user://shader-journal"));
+
+    public string? Journal(IReadOnlyList<JournalledStack> stacks) => Try(() => _journal.Write(stacks));
+
+    public IReadOnlyList<JournalledStack> Journalled()
+    {
+        IReadOnlyList<JournalledStack> held = [];
+        return Try(() => held = _journal.Read()) is null ? held : [];
+    }
+
     public string? MakeFolder(string parent, string name)
     {
         if (!ShaderStacks.IsPlainName(name))
