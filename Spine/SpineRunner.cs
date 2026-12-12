@@ -158,7 +158,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
             for (int r = 0; r < step.Rounds; r++)
             {
                 frameUniform.Round = (uint)r;
-                if (step.ArgsSync is { } argsSync)
+                if (step.ArgsSync is { } argsSync && (cut is not null || !_plan.ArgsAhead(at)))
                 {
                     _sync.Before(cmd, argsSync);
                     Dispatch(cmd, _pipelines.GetArgs(step.Name), in frameUniform, 1u, 1u);

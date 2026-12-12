@@ -187,6 +187,15 @@ public sealed record SpinePlan(
     /// <summary>Runs of steps each recorded as one dispatch (<see cref="SpineFusedRun"/>), in plan order; none unless compiled to fuse.</summary>
     public IReadOnlyList<SpineFusedRun> Fused { get; init; } = [];
 
+    /// <summary>Whether a fused run before step <paramref name="at"/> (its place in the plan) writes its args (<see cref="SpineFusedRun.Ahead"/>).</summary>
+    public bool ArgsAhead(int at)
+    {
+        foreach (SpineFusedRun run in Fused)
+            if (System.Array.IndexOf(run.Ahead, at) >= 0)
+                return true;
+        return false;
+    }
+
     /// <summary>The asserts an IDE build checks, by site number (<see cref="SpineAssertHits"/>); none in a game's build.</summary>
     public IReadOnlyList<XSlang.Compiler.SpineSite> AssertSites { get; init; } = [];
 

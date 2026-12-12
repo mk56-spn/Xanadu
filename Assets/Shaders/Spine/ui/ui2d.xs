@@ -1195,6 +1195,9 @@ system ui2d_gather
     if (o.branchAt != UiNoParent) ui2d_order.branchParents[o.branchAt].container = packed;
 }
 
+/// Children from which the fast path fits and arranges a parent with a warp rather than a thread.
+const uint UiWideParent = 4u;
+
 // 3a. Fast single-workgroup path (<= 512 rows, <= 255 parents, < 31 levels, no grids)
 system ui2d_layout_fast
     after ui2d_gather
@@ -1206,19 +1209,29 @@ system ui2d_layout_fast
     uint levels = ui2d_order.stats[2];
     if (t < UiMostTrees)
         hits[t] = uint4(0u, UiNoParent, 0u, uiHitFrame);
+    // A parent with many children is the level's long pole walked by one thread: a warp shares those children.
+    uint lanes = WaveGetLaneCount();
+    uint lane = WaveGetLaneIndex();
+    uint warp = t / lanes, warps = 512u / lanes;
 
     for (uint up = 0u; up < levels; up++) {
         uint lvl = levels - 1u - up;
-        for (uint at = ui2d_order.levelStarts[lvl] + t; at < ui2d_order.levelStarts[lvl + 1u]; at += 512u)
-            uiFitParent(rows, ui2d_order.levelParents[at]);
+        uint from = ui2d_order.levelStarts[lvl], to = ui2d_order.levelStarts[lvl + 1u];
+        for (uint at = from + t; at < to; at += 512u)
+            if (ui2d_order.levelParents[at].range.w < UiWideParent) uiFitParent(rows, ui2d_order.levelParents[at]);
+        for (uint at = from + warp; at < to; at += warps)
+            if (ui2d_order.levelParents[at].range.w >= UiWideParent) uiFitParentWave(rows, ui2d_order.levelParents[at], lane, lanes);
         AllMemoryBarrierWithGroupSync();
     }
     for (uint at = ui2d_order.levelStarts[levels] + t; at < ui2d_order.levelStarts[levels + 1u]; at += 512u)
         uiPlaceTop(rows, ui2d_order.levelParents[at].range.x);
     AllMemoryBarrierWithGroupSync();
     for (uint lvl = 0u; lvl < levels; lvl++) {
-        for (uint at = ui2d_order.levelStarts[lvl] + t; at < ui2d_order.levelStarts[lvl + 1u]; at += 512u)
-            uiArrangeParent(rows, ui2d_order.levelParents[at]);
+        uint from = ui2d_order.levelStarts[lvl], to = ui2d_order.levelStarts[lvl + 1u];
+        for (uint at = from + t; at < to; at += 512u)
+            if (ui2d_order.levelParents[at].range.w < UiWideParent) uiArrangeParent(rows, ui2d_order.levelParents[at]);
+        for (uint at = from + warp; at < to; at += warps)
+            if (ui2d_order.levelParents[at].range.w >= UiWideParent) uiArrangeParentWave(rows, ui2d_order.levelParents[at], lane, lanes);
         AllMemoryBarrierWithGroupSync();
     }
 }

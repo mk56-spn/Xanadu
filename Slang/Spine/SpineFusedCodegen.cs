@@ -1,10 +1,15 @@
+using System;
 using System.Collections.Generic;
 using System.Text;
 
 namespace Xanadu.Slang.Spine;
 
-/// <summary>A run of steps, in plan order, recorded as one dispatch: the plan's steps from <see cref="Start"/>, <see cref="Count"/> of them.</summary>
-public sealed record SpineFusedRun(int Start, int Count, CompiledShader Shader);
+/// <summary>
+/// A run of steps, in plan order, recorded as one dispatch: the plan's steps from <see cref="Start"/>, <see cref="Count"/>
+/// of them. It also writes the args of the steps after it at <see cref="Ahead"/> (their places in the plan), whose own
+/// args entries then never run (<see cref="SpineFusedCodegen.Ahead"/>).
+/// </summary>
+public sealed record SpineFusedRun(int Start, int Count, CompiledShader Shader, int[] Ahead);
 
 /// <summary>
 /// Fused runs: consecutive steps that each work one row a thread with nothing shared by a workgroup
@@ -28,6 +33,40 @@ internal static class SpineFusedCodegen
 
     public static string Entry(int run) => $"_spine_fused_{run}";
 
+    /// <summary>
+    /// For each run, the steps after it (their places in the plan, up to the next run) whose args it can work out at
+    /// its end: one round, an args entry of their own, and nothing their args read written by a step between, nor
+    /// anything recorded (playback would change the world a query counts). Each saves its args dispatch and the
+    /// barrier before it; the next steps' are often a `when` the run's last steps decide.
+    /// </summary>
+    public static List<int[]> Ahead(IReadOnlyList<Doll1Step> steps, IReadOnlyList<(int Start, int Count)> runs)
+    {
+        List<int[]> ahead = [];
+        for (int r = 0; r < runs.Count; r++)
+        {
+            int end = runs[r].Start + runs[r].Count;
+            int stop = r + 1 < runs.Count ? runs[r + 1].Start : steps.Count;
+            var written = new HashSet<int>();
+            List<int> taken = [];
+            for (int j = end; j < stop; j++)
+            {
+                Doll1Step step = steps[j];
+                if (step.ArgsSync is { } args)
+                {
+                    if (step.Batched || step.Rounds != 1 || Array.Exists(args.Reads, written.Contains) || taken.Count == Threads / SpinePlan.ArgsAllThreads)
+                        break;
+                    taken.Add(j);
+                }
+                if (step.Records)
+                    break;
+                written.UnionWith(step.WritesSlots);
+            }
+            ahead.Add([.. taken]);
+        }
+
+        return ahead;
+    }
+
     /// <summary>The runs of fusable steps in <paramref name="steps"/> (plan order), as (first, count).</summary>
     public static List<(int Start, int Count)> Runs(IReadOnlyList<Doll1Step> steps)
     {
@@ -49,7 +88,7 @@ internal static class SpineFusedCodegen
     /// What every run calls, once: Slang compiles a stage's entries as one module. The bodies of every fused step,
     /// their own args, and playback (with the batched args it works out again) when a run records.
     /// </summary>
-    public static string Prelude(IReadOnlyList<Doll1Step> steps, IReadOnlyList<(int Start, int Count)> runs,
+    public static string Prelude(IReadOnlyList<Doll1Step> steps, IReadOnlyList<(int Start, int Count)> runs, IReadOnlyList<int[]> ahead,
         IReadOnlyList<SpineDispatch> dispatches, Sources sources, bool batched)
     {
         var sb = new StringBuilder();
@@ -62,6 +101,9 @@ internal static class SpineFusedCodegen
                 if (dispatches[steps[k].Index].ArgsOwn is { } own)
                     sb.AppendLine(own);
             }
+        foreach (int[] later in ahead)
+            foreach (int k in later)
+                sb.AppendLine(dispatches[steps[k].Index].ArgsOwn);
 
         if (records)
         {
@@ -74,7 +116,7 @@ internal static class SpineFusedCodegen
     }
 
     /// <summary>The run's entry: the steps in turn, each round's work striding over the workgroup's threads.</summary>
-    public static string Source(int run, IReadOnlyList<Doll1Step> steps, int start, int count, IReadOnlyList<SpineDispatch> dispatches)
+    public static string Source(int run, IReadOnlyList<Doll1Step> steps, int start, int count, int[] ahead, IReadOnlyList<SpineDispatch> dispatches)
     {
         var sb = new StringBuilder();
         sb.AppendLine($"[shader(\"compute\")] [numthreads({Threads}, 1, 1)]");
@@ -102,6 +144,14 @@ internal static class SpineFusedCodegen
             sb.AppendLine("    }");
             if (step.Records)
                 sb.AppendLine("    _spinePlaybackRun(_t);\n    DeviceMemoryBarrierWithGroupSync();");
+        }
+
+        if (ahead.Length > 0)
+        {
+            sb.AppendLine("    // the args of the steps after the run, a warp each");
+            sb.AppendLine("    _spineRound = 0u;");
+            for (int k = 0; k < ahead.Length; k++)
+                sb.AppendLine($"    if (_t == {k * SpinePlan.ArgsAllThreads}u) {{ _spineStep = {steps[ahead[k]].Index}u; {SpineDispatch.ArgsOwnOf(steps[ahead[k]].Name)}(); }}");
         }
 
         sb.AppendLine("}");

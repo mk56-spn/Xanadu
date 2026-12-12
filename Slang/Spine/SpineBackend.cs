@@ -157,11 +157,12 @@ public static class SpineBackend
         bool batched = emitted.Dispatches.Any(d => d.Batched);
         if (runs.Count == 0)
             return [];
-        string prelude = SpineFusedCodegen.Prelude(steps, runs, emitted.Dispatches, emitted.Fuse, batched);
+        List<int[]> ahead = SpineFusedCodegen.Ahead(steps, runs);
+        string prelude = SpineFusedCodegen.Prelude(steps, runs, ahead, emitted.Dispatches, emitted.Fuse, batched);
         List<SpineSlangCodegen.EmittedEntry> entries = [.. runs.Select((r, k) => new SpineSlangCodegen.EmittedEntry(SpineFusedCodegen.Entry(k), "compute",
-            (k == 0 ? prelude : "") + SpineFusedCodegen.Source(k, steps, r.Start, r.Count, emitted.Dispatches), SpineFusedCodegen.Entry(k), -1))];
+            (k == 0 ? prelude : "") + SpineFusedCodegen.Source(k, steps, r.Start, r.Count, ahead[k], emitted.Dispatches), SpineFusedCodegen.Entry(k), -1))];
         CompiledShader[] compiled = CompileStage(emitted.SharedHeader, entries, samplerSpace: 0, uniformSpace: 3, reflectionFolder, library);
-        return [.. runs.Select((r, k) => new SpineFusedRun(r.Start, r.Count, PatchSpirv(compiled[k], targetUniformSet: 2)))];
+        return [.. runs.Select((r, k) => new SpineFusedRun(r.Start, r.Count, PatchSpirv(compiled[k], targetUniformSet: 2), ahead[k]))];
     }
 
     private static CompiledShader[] CompileStage(
