@@ -21,6 +21,9 @@ use engine.text;
 //   [icon=star]                     dot star heart note diamond arrow check cross, inline at the text's size
 //   [speed=40] [wait=0.6]           the typewriter's characters a second, and a pause;  [reveal=drop|fade|pop|type]
 //   [font=sans] [font=mono]     the face: Source Sans (outlines, kerned, ligatures, marks) or the mono strip
+//   [font=code]                 JetBrains Mono's outlines, a code point a glyph. In every face a character the face
+//                               lacks comes from the next engine font that has it (Symbols 2, Emoji, Mono), so
+//                               arrows, chess pieces and emoji work in any text
 //   [weight=700]                a variable face's weight (200..900); [b] is 700 in it
 //   [lb] [rb] [br]                  a literal [ or ], a line break
 // A click while it types shows the rest at once.
@@ -65,7 +68,7 @@ public component RichText {
     float cps = 0.0;
     uint align = 0u;
     uint voice = 0u;
-    uint face = 0u;     // 0 the mono strip, 1 Source Sans (outlines, shaped)
+    uint face = 0u;     // 0 the mono strip, 1 Source Sans (outlines, shaped), 2 JetBrains Mono (outlines)
 }
 
 /// What the text is doing, kept by rich_layout: seconds since it started typing, the link under the pointer and the
@@ -130,6 +133,7 @@ static const uint2 RichNFont = uint2(0x746E6F66u, 0x00000000u);
 static const uint2 RichNWeight = uint2(0x67696577u, 0x00007468u);
 static const uint2 RichNSans = uint2(0x736E6173u, 0x00000000u);
 static const uint2 RichNMono = uint2(0x6F6E6F6Du, 0x00000000u);
+static const uint2 RichNCode = uint2(0x65646F63u, 0x00000000u);
 static const uint2 RichNB = uint2(0x00000062u, 0x00000000u);
 static const uint2 RichNI = uint2(0x00000069u, 0x00000000u);
 static const uint2 RichNU = uint2(0x00000075u, 0x00000000u);

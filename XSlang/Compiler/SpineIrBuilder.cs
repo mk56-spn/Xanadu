@@ -98,6 +98,9 @@ public static class SpineIrBuilder
                             if (!slangImports.Contains(module))
                                 slangImports.Add(module);
                         }
+                        else if (DroppedInitialiser(text))
+                            throw new XsError(file.Label, slang.Line,
+                                $"'{slang.Name}' is a module-level variable, a uniform whose initialiser is dropped; write 'static const'");
                         else
                             helpers.Add(new SpineHelper(slang.Name, text, slang.Line, file.Label));
                         break;
@@ -239,6 +242,22 @@ public static class SpineIrBuilder
             most = literal;
 
         return new SpineRepeat(repeat.Round, count, Math.Max(1, most));
+    }
+
+    /// <summary>
+    /// A module-level variable given a value (<c>uint table[2] = { 1u, 2u };</c>) but not <c>static</c> or <c>const</c>: Slang
+    /// makes it a uniform and drops the value, so every read is zero.
+    /// </summary>
+    private static bool DroppedInitialiser(string text)
+    {
+        string t = text.Trim();
+        if (t.StartsWith("public ", StringComparison.Ordinal))
+            t = t[7..].TrimStart();
+        if (t.Length == 0 || !char.IsLetter(t[0]) || !t.EndsWith(';')
+            || t.Split(' ', 2)[0] is "static" or "const" or "struct" or "typedef" or "enum" or "interface" or "extension" or "groupshared" or "uniform")
+            return false;
+        int stop = t.IndexOfAny(['=', '(', '{']);
+        return stop >= 0 && t[stop] == '=';
     }
 
     /// <summary><c>import xanadu.math;</c> as its module name; null for any other Slang.</summary>

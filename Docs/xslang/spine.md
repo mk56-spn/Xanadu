@@ -247,7 +247,12 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
   mono strip's field, so every effect works on outlines too. `[font=sans]`, `[weight=N]` in rich text. Measured
   (Tools/Bench, spec in scratch, the demo): `rich_layout` ~12 M cycles a frame summed over threads, laying every text
   again each frame; `draw sort` ~14 M (§10.1's known cost); `font_decode` ~0.5 M. Fragment costs aren't lapped in
-  Spine mode. Left: a layout cache, font fallback, per-pixel curve bands.
+  Spine mode. Left: a layout cache, per-pixel curve bands.
+- **Fallback and the code face (2026-12-12):** a character Sans has no glyph for (shaped to .notdef) is drawn by the next
+  engine font that has one (`fontFallback`: Symbols 2, Emoji, Mono, with U+FE0F/FE0E presentation), at that font's own
+  advance; the mono strip does the same past ASCII instead of drawing `?`. `[font=code]` (`RichText.face` 2) is JetBrains
+  Mono's outlines, a code point a glyph, unshaped. A module-level variable given a value but not `static const` is a
+  compile error: Slang makes it a uniform and drops the value (the dialogue's script tables read as zeros that way).
 
 ### 9.3 Decisions and Open Questions (all decided but 2)
 1. **Layer composition — decided 2026-12-09: pure functions in a chain.** `Layers/*` and `Ui/text_gradient` change

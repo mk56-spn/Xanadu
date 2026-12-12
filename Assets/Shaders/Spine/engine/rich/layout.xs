@@ -10,6 +10,7 @@ use engine.font.outline;
 use engine.font.otl;
 use engine.font.shape;
 use engine.font.runs;
+use engine.font.fallback;
 
 // Doll 1 of rich text: the markup read, styled, wrapped and aligned, one thread an entity, into its DynamicMesh.
 // Glyphs are laid at out[scratch + n] while their line is open (x from the line's start, y the baseline's rise, and
@@ -21,6 +22,15 @@ use engine.font.runs;
 // break, a change of script or FontShapeRunMost code points (cut back to its last space), and each run's glyphs then
 // go through the same path as the mono strip's characters, a glyph at a time. A ligature is one glyph for its whole
 // cluster; a line wraps, and the typewriter reveals, a cluster at a time.
+
+/// The advance in pixels, at `size` to the em, of a font and glyph from fontFallback (0 for FontNone).
+float richFallbackAdvance(FontSet fonts, uint2 pick, float size)
+{
+    if (pick.x == FontNone) return 0.0;
+    FontFaces faces = fontFaces(fonts);
+    FontFace pf = fontFaceOf(faces, pick.x);
+    return float(fontMetrics(fontOf(fonts, pick.x), pf, pick.y).x) * size / float(max(pf.upem, 1u));
+}
 
 /// Places glyphs [from, to) as one line: its height from the tallest on it, its alignment and indent, a justified
 /// line's spaces stretched. The pointer over a link's glyph names it in `hover`.
@@ -118,6 +128,7 @@ system rich_layout
     run.count = 0u;
     uint runNext = 0u;
     uint runCps[64];
+    uint runCpCount = 0u;
     float clusterReveal = 0.0;
     uint i = 0u;
     while (i < cap || runNext < run.count) {
@@ -205,7 +216,7 @@ system rich_layout
                     else {
                         if (depth < RichDepth) { stack[depth] = st; names[depth] = name; depth++; }
                         if (richIs(name, RichNB)) { st.flags |= RichBold; st.weight = max(st.weight, 700.0); }
-                        else if (richIs(name, RichNFont)) { uint2 which = richName(bytes, valFrom, valLen); st.face = richIs(which, RichNSans) ? 1u : richIs(which, RichNMono) ? 0u : st.face; }
+                        else if (richIs(name, RichNFont)) { uint2 which = richName(bytes, valFrom, valLen); st.face = richIs(which, RichNSans) ? 1u : richIs(which, RichNMono) ? 0u : richIs(which, RichNCode) ? 2u : st.face; }
                         else if (richIs(name, RichNWeight)) st.weight = clamp(value, 1.0, 1000.0);
                         else if (richIs(name, RichNI)) st.flags |= RichItalic;
                         else if (richIs(name, RichNU)) st.flags |= RichUnder;
@@ -285,6 +296,7 @@ system rich_layout
                     }
                     i = end;
                 }
+                runCpCount = run.count;
                 fontShapeKept(font, face, fontCoords(font, face, st.weight), st.weight, font_shape_digests.digests,
                     font_shape_runs.keys, font_shape_runs.stamps, font_shape_runs.data, font_shape_runs.frame, run);
                 runNext = 0u;
@@ -313,10 +325,32 @@ system rich_layout
             adv = float(p.x) * unit;
             offset = float2(float(p.y), -float(p.z)) * unit;
             bool blank = space || (run.info[rq] & FontInfoIgnorable) != 0u;
-            uint slot = blank ? 0xFFFFu : fontSlotOf(font_cache.keys, font_cache.queue, fontKey(FontSans, run.info[rq] & 0xFFFFu, st.weight));
+            uint key = fontKey(FontSans, run.info[rq] & 0xFFFFu, st.weight);
+            if (!blank && (run.info[rq] & 0xFFFFu) == 0u) {
+                // Sans has no glyph for it: the next engine font that has one draws it, at its own advance
+                uint ci = run.cluster[rq];
+                uint next = ci + 1u < runCpCount ? runCps[min(ci + 1u, FontShapeRunMost - 1u)] : 0u;
+                FontSet fonts = fontSet(font, fontSymbols2.slot(0u), fontEmoji.slot(0u), fontMono.slot(0u));
+                uint2 pick = fontFallback(fonts, fontFaces(fonts), emit, next);
+                float picked = richFallbackAdvance(fonts, pick, st.size);
+                blank = pick.x == FontNone;
+                if (blank) adv = 0.0;
+                if (!blank && pick.x != FontSans) { key = fontKey(pick.x, pick.y, 0.0); adv = picked; offset = float2(0.0, 0.0); }
+            }
+            uint slot = blank ? 0xFFFFu : fontSlotOf(font_cache.keys, font_cache.queue, key);
+            code = RichOutline | min(slot, 0xFFFFu);
+        } else if (emit < RichIconBase && !bullet && (emit > 126u || st.face == 2u)) {
+            // past the mono strip, or the code face: a real font's outline, unshaped, a code point a glyph
+            FontSet fonts = fontSet(font, fontSymbols2.slot(0u), fontEmoji.slot(0u), fontMono.slot(0u));
+            FontFaces faces = fontFaces(fonts);
+            uint gid = st.face == 2u ? fontGlyph(fonts.mono, faces.mono, emit) : 0u;
+            uint2 pick = gid != 0u ? uint2(FontMono, gid) : fontFallback(fonts, faces, emit, 0u);
+            if (pick.x == FontNone) continue;
+            adv = richFallbackAdvance(fonts, pick, st.size);
+            bool blank = space || fontGlyphData(fontOf(fonts, pick.x), fontFaceOf(faces, pick.x), pick.y).y == 0u;
+            uint slot = blank ? 0xFFFFu : fontSlotOf(font_cache.keys, font_cache.queue, fontKey(pick.x, pick.y, pick.x == FontSans ? st.weight : 0.0));
             code = RichOutline | min(slot, 0xFFFFu);
         } else {
-            if (emit < RichIconBase && emit > 126u) code = 63u;
             adv = richAdvance(st.size, code);
         }
         if (!space && !bullet && first && penX > 0.0 && penX + adv > r.rect.z - lineIndent) {

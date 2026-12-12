@@ -40,8 +40,8 @@ string DlgPick6 = "[font=sans][link=1][icon=arrow] Begin again[/link]";
 string DlgText7 = "[reveal=pop]You cup the [neon=#ff9a2e][color=#fff0c8]flame[/color][/neon] and climb down into the cave. [wait=0.4]The sea [i]parts[/i] [wait=0.3]and a [rainbow][b]thousand lamps[/b][/rainbow] light the long way home. [wait=0.5][color=#ffd36b]The End.[/color][/reveal]";
 string DlgPick7 = "[font=sans][link=1][icon=arrow] Begin again[/link]";
 
-uint DlgSpeaker[8] = { 0u, 0u, 2u, 1u, 2u, 1u, 0u, 2u };
-uint DlgNext[16] = { 1u, 2u, 3u, 0u, 4u, 0u, 5u, 6u, 7u, 0u, 0u, 0u, 0u, 0u, 0u, 0u };
+static const uint DlgSpeaker[8] = { 0u, 0u, 2u, 1u, 2u, 1u, 0u, 2u };
+static const uint DlgNext[16] = { 1u, 2u, 3u, 0u, 4u, 0u, 5u, 6u, 7u, 0u, 0u, 0u, 0u, 0u, 0u, 0u };
 
 /// One thread: spawns the scene on the first frame; then each frame reads the click on the choices and writes the
 /// next node's name, line and choices into richBytes (the text types from the start again).
