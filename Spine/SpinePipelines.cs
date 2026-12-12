@@ -39,7 +39,7 @@ internal sealed class SpinePipelines : IDisposable
 
         Init = Compute(plan.Runtime.Init, 64, 1, "spine:init");
         Carry = Compute(plan.Runtime.Carry, 64, 1, "spine:carry");
-        Playback = [.. plan.Playback.Select(pb => Compute(pb.Shader, pb.Threads, 1, $"spine:pb:{pb.Entry}"))];
+        Playback = Compute(plan.Playback, SpinePlan.PlaybackThreads, 1, "spine:playback");
 
         foreach (GeometryShaderEntry geom in plan.Shaders.Geometry)
         {
@@ -82,8 +82,8 @@ internal sealed class SpinePipelines : IDisposable
     public ComputePipeline Init { get; }
     public ComputePipeline Carry { get; }
 
-    /// <summary>Structural playback's passes, in <see cref="SpinePlan.Playback"/>'s order.</summary>
-    public IReadOnlyList<ComputePipeline> Playback { get; }
+    /// <summary>Structural playback, every phase in one workgroup.</summary>
+    public ComputePipeline Playback { get; }
 
     private static string ArgsKey(string stepName) => "args:" + stepName;
 
@@ -237,7 +237,7 @@ internal sealed class SpinePipelines : IDisposable
         foreach (ComputePipeline p in _compute.Values) p.Dispose();
         Init.Dispose();
         Carry.Dispose();
-        foreach (ComputePipeline p in Playback) p.Dispose();
+        Playback.Dispose();
         foreach (GraphicsPipeline g in _graphics.Values) g.Dispose();
         foreach (Shader s in _geometryShaders.Values) s.Dispose();
         foreach (Shader s in _fragmentShaders.Values) s.Dispose();

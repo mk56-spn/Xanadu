@@ -283,7 +283,6 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
             pass.Dispatch(x, y, 1);
     }
 
-    /// <summary>Friflo's <c>CommandBuffer.Playback</c>: every playback pass in order, sized by the GPU.</summary>
     /// <summary>The old world copied in, or made again by the carry pass and played back, before the first step.</summary>
     private void Carry(CommandBuffer cmd, SpineCarry kept, in SpineFrameUniform frameUniform)
     {
@@ -301,16 +300,9 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         kept.Release(_pools);
     }
 
-    private void PlayBack(CommandBuffer cmd, in SpineFrameUniform frameUniform)
-    {
-        for (int i = 0; i < _plan.Playback.Count; i++)
-        {
-            if (_plan.Playback[i].ArgsIndex(_plan) is { } args)
-                DispatchIndirect(cmd, _pipelines.Playback[i], in frameUniform, (uint)(args * SpinePlan.ArgsStride));
-            else
-                Dispatch(cmd, _pipelines.Playback[i], in frameUniform, 1u, 1u);
-        }
-    }
+    /// <summary>Friflo's <c>CommandBuffer.Playback</c>: one dispatch, every phase in one workgroup (SpinePlaybackCodegen).</summary>
+    private void PlayBack(CommandBuffer cmd, in SpineFrameUniform frameUniform) =>
+        Dispatch(cmd, _pipelines.Playback, in frameUniform, 1u, 1u);
 
     private unsafe void DispatchIndirect(CommandBuffer cmd, ComputePipeline pipeline, in SpineFrameUniform frameUniform, uint offset)
     {

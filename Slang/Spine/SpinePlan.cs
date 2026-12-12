@@ -72,17 +72,6 @@ public sealed record ShaderRegistry(
 public sealed record SpineRuntimeShaders(CompiledShader Init, CompiledShader Carry, CompiledShader PrepArgs, CompiledShader Prep, CompiledShader Sort, CompiledShader QuadVertex);
 
 /// <summary>
-/// One pass of structural playback, run in order after every step that records: one
-/// group, or the groups its <see cref="SpinePlaybackSize"/> args say (at <c>PlaybackArgsIndex + (int)Size - 1</c>),
-/// <see cref="Threads"/> a group.
-/// </summary>
-public sealed record SpinePlaybackPass(string Entry, CompiledShader Shader, int Threads, SpinePlaybackSize Size)
-{
-    /// <summary>Where its indirect dispatch sits in the args table; null for a one-group pass.</summary>
-    public int? ArgsIndex(SpinePlan plan) => Size == SpinePlaybackSize.One ? null : plan.PlaybackArgsIndex + (int)Size - 1;
-}
-
-/// <summary>
 /// One component: its kind (its bit in an archetype key), the bytes of one row (scalar layout), where each field sits
 /// in it, by name (empty until reflection reads them), and the module that declares it; its rows live in the world
 /// buffer's heaps.
@@ -144,7 +133,7 @@ public sealed record SpinePlan(
     IReadOnlyList<Doll1Step> Doll1Steps,
     ShaderRegistry Shaders,
     SpineRuntimeShaders Runtime,
-    IReadOnlyList<SpinePlaybackPass> Playback)
+    CompiledShader Playback)
 {
     // Fixed BDA slots, in the global table's order (SpineAbi).
     public const int WorldMetaSlot = 0;
@@ -208,11 +197,11 @@ public sealed record SpinePlan(
     /// <summary>Where draw prep's args sit in the args table: after every step's.</summary>
     public int PrepArgsIndex => Doll1Steps.Count;
 
-    /// <summary>Where playback's args start in the args table: after draw prep's.</summary>
-    public int PlaybackArgsIndex => Doll1Steps.Count + 1;
+    /// <summary>Indirect dispatches the args table holds: every step's, then draw prep's.</summary>
+    public int ArgsCount => Doll1Steps.Count + 1;
 
-    /// <summary>Indirect dispatches the args table holds: every step's, draw prep's, then playback's.</summary>
-    public int ArgsCount => PlaybackArgsIndex + SpinePlaybackCodegen.ArgsCount;
+    /// <summary>Threads of structural playback's one workgroup (<see cref="SpinePlaybackCodegen"/>).</summary>
+    public const int PlaybackThreads = 1024;
 
     /// <summary>
     /// Bytes of the world meta (SpineAbi): the counters, then the sampled and storage surface tables, then the mesh

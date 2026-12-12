@@ -130,7 +130,7 @@ public static class SpineBackend
             SpineOrder.Sort(steps, afterLists),
             new ShaderRegistry(geomEntries, cornerEntries, fragEntries, SpinePairs.Of(ir)),
             runtime,
-            [.. SpinePlaybackCodegen.Entries.Select(e => new SpinePlaybackPass(e.Entry, byEntry[e.Entry], e.Threads, e.Size))])
+            byEntry[SpinePlaybackCodegen.Entry])
         {
             LoopSites = ir.LoopSites,
             AssertSites = ir.AssertSites,

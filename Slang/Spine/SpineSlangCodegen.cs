@@ -60,8 +60,7 @@ internal static class SpineSlangCodegen
             new(PrepEntry, "compute", SpineRuntimeCodegen.Prep(ir, slots, prep, names), PrepEntry, -1),
             new(SortEntry, "compute", SpineRuntimeCodegen.Sort(), SortEntry, -1),
         ];
-        foreach ((string entry, string source) in SpinePlaybackCodegen.Sources(prepArgs + 1))
-            compute.Add(new EmittedEntry(entry, "compute", source, entry, -1));
+        compute.Add(new EmittedEntry(SpinePlaybackCodegen.Entry, "compute", SpinePlaybackCodegen.Source(), SpinePlaybackCodegen.Entry, -1));
 
         List<SpineDispatch> dispatches = [];
         for (int i = 0; i < ir.Doll1Systems.Count; i++)

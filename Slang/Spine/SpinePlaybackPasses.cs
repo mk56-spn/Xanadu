@@ -2,35 +2,22 @@ using System.Collections.Generic;
 
 namespace Xanadu.Slang.Spine;
 
-/// <summary>The bodies of the playback passes (<see cref="SpinePlaybackCodegen"/>), in run order.</summary>
+/// <summary>
+/// The playback phases (<see cref="SpinePlaybackCodegen"/>), in run order: each a function <c>NAME_at</c> of the item
+/// it works on (a command, a change record, a tail row or a touched archetype), or of nothing when one thread runs it;
+/// the codegen's one entry strides its threads over each in turn.
+/// </summary>
 internal static class SpinePlaybackPasses
 {
-    private const string Cmd = "[shader(\"compute\")] [numthreads(64, 1, 1)]";
-    private const string One = "[shader(\"compute\")] [numthreads(1, 1, 1)]";
-
     public static IEnumerable<(string Entry, string Body)> Bodies()
     {
-        // Nothing recorded: every indirect pass below runs no groups.
-        yield return ("_spine_pb_begin", $$"""
-            {{One}}
-            void _spine_pb_begin(uint3 _tid : SV_DispatchThreadID)
-            {
-                uint n = _spinePbCommands();
-                _spinePbSetArgs({{SpinePlaybackCodegen.ArgsCommands}}u, n, 64u);
-                _spinePbSetArgs({{SpinePlaybackCodegen.ArgsChanges}}u, 0u, 64u);
-                _spinePbSetArgs({{SpinePlaybackCodegen.ArgsTouched}}u, 0u, 1u);
-                _spinePbSetArgs({{SpinePlaybackCodegen.ArgsTails}}u, 0u, 64u);
-            }
-            """);
-
         // One change record per entity (Friflo's EntityChange), seeded from its archetype; each add or remove claims its
         // (entity, kind) fold slot and raises it to its order, so the last one recorded wins.
         yield return ("_spine_pb_claim", $$"""
-            {{Cmd}}
-            void _spine_pb_claim(uint3 _tid : SV_DispatchThreadID)
+            void _spine_pb_claim_at(uint i)
             {
-                if (_tid.x >= _spinePbCommands()) return;
-                uint4 cmd = _spineCommands()[_tid.x];
+                if (i >= _spinePbCommands()) return;
+                uint4 cmd = _spineCommands()[i];
                 uint id = cmd.x, op = cmd.y & 255u, kind = (cmd.y >> 8u) & 255u;
                 if (id >= SPINE_ENTITIES) return;
                 uint was;
@@ -57,19 +44,13 @@ internal static class SpinePlaybackPasses
             }
             """);
 
-        yield return ("_spine_pb_changes", $$"""
-            {{One}}
-            void _spine_pb_changes(uint3 _tid : SV_DispatchThreadID) { _spinePbSetArgs({{SpinePlaybackCodegen.ArgsChanges}}u, _spinePbChanges(), 64u); }
-            """);
-
         // Creates and deletes mark their record; each (entity, kind)'s winning command sets or clears its key bit.
         // CSlot counts the adds and removes, so a delete can tell commands aimed at the entity it deletes.
         yield return ("_spine_pb_fold", $$"""
-            {{Cmd}}
-            void _spine_pb_fold(uint3 _tid : SV_DispatchThreadID)
+            void _spine_pb_fold_at(uint i)
             {
-                if (_tid.x >= _spinePbCommands()) return;
-                uint4 cmd = _spineCommands()[_tid.x];
+                if (i >= _spinePbCommands()) return;
+                uint4 cmd = _spineCommands()[i];
                 uint id = cmd.x, op = cmd.y & 255u, kind = (cmd.y >> 8u) & 255u, was;
                 if (id >= SPINE_ENTITIES) return;
                 uint c = _spineChangeOf()[id];
@@ -96,11 +77,10 @@ internal static class SpinePlaybackPasses
                 uint step = min(_spineFrame.step + 1u, 255u);
                 _spineFail(SPINE_ERR_DEADTARGET, (step << SPINE_DEAD_STEP_SHIFT) | (deleted ? SPINE_DEAD_DELETED : 0u) | (id + 1u));
             }
-            {{Cmd}}
-            void _spine_pb_resolve(uint3 _tid : SV_DispatchThreadID)
+            void _spine_pb_resolve_at(uint i)
             {
-                if (_tid.x >= _spinePbChanges()) return;
-                uint* r = _spineChange(_tid.x);
+                if (i >= _spinePbChanges()) return;
+                uint* r = _spineChange(i);
                 uint id = r[SPINE_C_ID], flags = r[SPINE_C_FLAGS], others = r[SPINE_C_SLOT];
                 r[SPINE_C_SLOT] = 0u;
                 bool alive = (flags & SPINE_F_ALIVE) != 0u, created = (flags & SPINE_F_CREATE) != 0u;
@@ -120,14 +100,13 @@ internal static class SpinePlaybackPasses
                 if (a != SPINE_NONE) return;
                 uint m;
                 InterlockedAdd(_spineWorld()->missCount, 1u, m);
-                _spineMisses()[m] = _tid.x;
+                _spineMisses()[m] = i;
             }
             """);
 
         // New archetypes, one at a time: a key two changes both missed is made once and found by the second.
         yield return ("_spine_pb_create", $$"""
-            {{One}}
-            void _spine_pb_create(uint3 _tid : SV_DispatchThreadID)
+            void _spine_pb_create_at()
             {
                 uint misses = min(_spineWorld()->missCount, SPINE_CHANGES);
                 for (uint i = 0u; i < misses; i++)
@@ -153,11 +132,10 @@ internal static class SpinePlaybackPasses
                 InterlockedAdd(_spineWorld()->touchedTargets, 1u, t);
                 if (t < SPINE_ARCHS) _spineTouchedTargets()[t] = a;
             }
-            {{Cmd}}
-            void _spine_pb_count(uint3 _tid : SV_DispatchThreadID)
+            void _spine_pb_count_at(uint i)
             {
-                if (_tid.x >= _spinePbChanges()) return;
-                uint* r = _spineChange(_tid.x);
+                if (i >= _spinePbChanges()) return;
+                uint* r = _spineChange(i);
                 uint flags = r[SPINE_C_FLAGS], was;
                 if ((flags & SPINE_F_MOVES) == 0u) return;
                 if ((flags & SPINE_F_ALIVE) != 0u)

@@ -1,12 +1,12 @@
-using System.Collections.Generic;
+using System.Text;
 
 namespace Xanadu.Slang.Spine;
 
-/// <summary>How one playback pass is dispatched: one thread, an indirect count from the args table, or a group a touched archetype.</summary>
-public enum SpinePlaybackSize { One, Commands, Changes, Touched, Tails }
-
-/// <summary>One generated playback pass: its entry, threads a group and how many groups it runs.</summary>
-public sealed record SpinePlaybackEntry(string Entry, int Threads, SpinePlaybackSize Size);
+/// <summary>
+/// What one playback phase runs over: one thread, the commands, the change records, the tail rows (a thread each), the
+/// touched archetypes (a thread each), or the touched archetypes one after another with every thread on each.
+/// </summary>
+internal enum SpinePlaybackOver { One, Commands, Changes, Tails, Touched, EachTouched }
 
 /// <summary>
 /// Friflo's <c>CommandBuffer.Playback</c> on the GPU, run after every step
@@ -14,55 +14,69 @@ public sealed record SpinePlaybackEntry(string Entry, int Threads, SpinePlayback
 /// (entity, kind)'s last command wins (by its recorded order); each changed entity's target archetype is found in
 /// the key hash or created; rows are reserved and full archetypes grow (power-of-two blocks from the pool); entities
 /// move (deletes free their ids); holes left behind are filled from each archetype's tail; rows that arrived are
-/// compacted down; counts settle; the winning adds' values are written. Every pass is generated against the plan's
-/// kinds and strides; the indirect counts come from the one-thread passes (<see cref="SpinePlaybackSize"/>).
+/// compacted down; counts settle; the winning adds' values are written. Every phase is generated against the plan's
+/// kinds and strides. All of them run in one dispatch, one workgroup of <see cref="SpinePlan.PlaybackThreads"/>
+/// threads striding over what each phase reads from the world, a device barrier between phases: a dispatch costs far
+/// more than the work does on the frames (most of them) that record little or nothing, and a step that records pays
+/// one, not one a phase.
 /// </summary>
 internal static class SpinePlaybackCodegen
 {
-    /// <summary>Indirect args the playback uses, after the steps' and prep's (SpinePlan.PlaybackArgs).</summary>
-    public const int ArgsCommands = 0, ArgsChanges = 1, ArgsTouched = 2, ArgsTails = 3, ArgsCount = 4;
+    public const string Entry = "_spine_playback";
 
-    public static readonly IReadOnlyList<SpinePlaybackEntry> Entries =
+    /// <summary>The phases in run order, each a function <c>NAME_at</c> in <see cref="SpinePlaybackPasses"/>.</summary>
+    private static readonly (string Name, SpinePlaybackOver Over)[] Phases =
     [
-        new("_spine_pb_begin", 1, SpinePlaybackSize.One),
-        new("_spine_pb_claim", 64, SpinePlaybackSize.Commands),
-        new("_spine_pb_changes", 1, SpinePlaybackSize.One),
-        new("_spine_pb_fold", 64, SpinePlaybackSize.Commands),
-        new("_spine_pb_resolve", 64, SpinePlaybackSize.Changes),
-        new("_spine_pb_create", 1, SpinePlaybackSize.One),
-        new("_spine_pb_count", 64, SpinePlaybackSize.Changes),
-        new("_spine_pb_plan", 1, SpinePlaybackSize.One),
-        new("_spine_pb_grow", 1, SpinePlaybackSize.Touched),
-        new("_spine_pb_copy", 64, SpinePlaybackSize.Touched),
-        new("_spine_pb_move", 64, SpinePlaybackSize.Changes),
-        new("_spine_pb_holes", 64, SpinePlaybackSize.Changes),
-        new("_spine_pb_fill", 64, SpinePlaybackSize.Tails),
-        new("_spine_pb_compact", 64, SpinePlaybackSize.Changes),
-        new("_spine_pb_settle", 1, SpinePlaybackSize.Touched),
-        new("_spine_pb_values", 64, SpinePlaybackSize.Commands),
-        new("_spine_pb_clear", 64, SpinePlaybackSize.Commands),
-        new("_spine_pb_end", 1, SpinePlaybackSize.One),
+        ("_spine_pb_claim", SpinePlaybackOver.Commands),
+        ("_spine_pb_fold", SpinePlaybackOver.Commands),
+        ("_spine_pb_resolve", SpinePlaybackOver.Changes),
+        ("_spine_pb_create", SpinePlaybackOver.One),
+        ("_spine_pb_count", SpinePlaybackOver.Changes),
+        ("_spine_pb_plan", SpinePlaybackOver.One),
+        ("_spine_pb_grow", SpinePlaybackOver.Touched),
+        ("_spine_pb_copy", SpinePlaybackOver.EachTouched),
+        ("_spine_pb_move", SpinePlaybackOver.Changes),
+        ("_spine_pb_holes", SpinePlaybackOver.Changes),
+        ("_spine_pb_fill", SpinePlaybackOver.Tails),
+        ("_spine_pb_compact", SpinePlaybackOver.Changes),
+        ("_spine_pb_settle", SpinePlaybackOver.Touched),
+        ("_spine_pb_values", SpinePlaybackOver.Commands),
+        ("_spine_pb_clear", SpinePlaybackOver.Commands),
+        ("_spine_pb_end", SpinePlaybackOver.One),
     ];
 
-    /// <summary>Every playback entry's source, by <see cref="Entries"/>' names; the first carries the shared helpers.</summary>
-    public static IEnumerable<(string Entry, string Source)> Sources(int argsBase)
+    /// <summary>The playback entry's source: the helpers, every phase's function, then the entry running them in turn.</summary>
+    public static string Source()
     {
-        // Every compute entry's source lands in one module: the helpers go in once, with the first.
-        string shared = Helpers(argsBase);
-        foreach ((string entry, string body) in SpinePlaybackPasses.Bodies())
+        var source = new StringBuilder(Helpers());
+        foreach ((string _, string body) in SpinePlaybackPasses.Bodies())
+            source.Append(body).Append('\n');
+        int threads = SpinePlan.PlaybackThreads;
+        source.Append($"[shader(\"compute\")] [numthreads({threads}, 1, 1)]\n");
+        source.Append($"void {Entry}(uint3 _gid : SV_GroupThreadID)\n{{\n    uint t = _gid.x;\n");
+        foreach ((string name, SpinePlaybackOver over) in Phases)
         {
-            yield return (entry, shared + body);
-            shared = "";
+            source.Append(over switch
+            {
+                SpinePlaybackOver.One => $"    if (t == 0u) {name}_at();\n",
+                SpinePlaybackOver.Touched => $"    for (uint g = t; g < _spinePbTouched(); g += {threads}u) {name}_at(g);\n",
+                SpinePlaybackOver.EachTouched => $"    for (uint g = 0u; g < _spinePbTouched(); g++) {name}_at(t, {threads}u, g);\n",
+                _ => $"    for (uint i = t; i < {Count(over)}; i += {threads}u) {name}_at(i);\n",
+            });
+            source.Append("    DeviceMemoryBarrierWithGroupSync();\n");
         }
+
+        return source.Append("}\n").ToString();
     }
 
-    private static string Helpers(int argsBase) => $$"""
-        static const uint _spinePbArgs = {{argsBase}}u;
-        void _spinePbSetArgs(uint which, uint threads, uint group)
-        {
-            uint groups = (threads + group - 1u) / group;
-            _spineArgs()[_spinePbArgs + which] = uint4(min(groups, 65535u), groups == 0u ? 0u : 1u, 1u, 0u);
-        }
+    private static string Count(SpinePlaybackOver over) => over switch
+    {
+        SpinePlaybackOver.Commands => "_spinePbCommands()",
+        SpinePlaybackOver.Changes => "_spinePbChanges()",
+        _ => "_spineWorld()->holeTotal",
+    };
+
+    private static string Helpers() => $$"""
         uint _spinePbCommands() { return min(_spineWorld()->cmdCount, SPINE_CMDS); }
         uint _spinePbChanges() { return min(_spineWorld()->changeCount, SPINE_CHANGES); }
         uint _spinePbTouched() { return min(_spineWorld()->touchedTargets, SPINE_ARCHS); }
