@@ -15,13 +15,14 @@ namespace Xanadu.Host;
 /// <param name="Replay"><c>--replay=&lt;name&gt;</c> watches the newest saved replay whose file name contains it.</param>
 /// <param name="Scene"><c>--scene=&lt;name&gt;</c> starts on that screen (a <c>SceneKind</c> name, any case), for checking one screen.</param>
 /// <param name="Stack"><c>--stack=&lt;module&gt;</c> runs that Spine stack over the whole frame (<see cref="HostStack"/>), e.g. <c>game/swarm/play</c>.</param>
-internal sealed record HostOptions(string? ShotPath, int ShotFrame, uint WindowWidth, uint WindowHeight, string? Play, bool Editor, bool Demo, string? Scene, bool Auto = false, string? Replay = null, string? Stack = null)
+/// <param name="Tape"><c>--tape=&lt;name&gt;</c> with <c>--stack</c>: the stack runs on that input tape (<see cref="InputTape"/>), then on yours.</param>
+internal sealed record HostOptions(string? ShotPath, int ShotFrame, uint WindowWidth, uint WindowHeight, string? Play, bool Editor, bool Demo, string? Scene, bool Auto = false, string? Replay = null, string? Stack = null, string? Tape = null)
 {
     public static HostOptions Parse(string[] args)
     {
         string? shot = null;
         string? play = null;
-        string? scene = null, replay = null, stack = null;
+        string? scene = null, replay = null, stack = null, tape = null;
         bool editor = false, demo = false, auto = false;
         int frame = 60;
         uint width = 1280, height = 720;
@@ -53,10 +54,12 @@ internal sealed record HostOptions(string? ShotPath, int ShotFrame, uint WindowW
                 scene = arg["--scene=".Length..];
             else if (arg.StartsWith("--stack=", StringComparison.Ordinal))
                 stack = arg["--stack=".Length..];
+            else if (arg.StartsWith("--tape=", StringComparison.Ordinal))
+                tape = arg["--tape=".Length..];
             else
                 throw new ArgumentException($"Unknown argument: {arg}");
         }
 
-        return new HostOptions(shot, frame, width, height, play, editor, demo, scene, auto, replay, stack);
+        return new HostOptions(shot, frame, width, height, play, editor, demo, scene, auto, replay, stack, tape);
     }
 }

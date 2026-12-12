@@ -13,7 +13,11 @@ namespace Xanadu.Host;
 /// </summary>
 internal sealed class HostStack : HostApp
 {
+    // The game's files hooked in before the stack loads: its pools' shader data files (binds) come through Storage.
+    static HostStack() => Xanadu.Storage.GameFiles.Install();
+
     private readonly SpineStage _stage;
+    private readonly InputTape _tape = new();
 
     /// <summary>The page the world is shown under: where the pointer is over it comes from the UI.</summary>
     private readonly UiNode _page;
@@ -31,6 +35,8 @@ internal sealed class HostStack : HostApp
         _stage.Place(new Rect2(0f, 0f, Width, Height));
         _stage.Show(plan);
         Console.WriteLine($"Running stack {module}");
+        if (options.Tape is { } tape)
+            Console.WriteLine(_tape.Load(tape) ? $"Replaying {InputTape.PathOf(tape)}" : $"No tape {InputTape.PathOf(tape)}");
     }
 
     protected override void Tick(float delta, float time)
@@ -45,7 +51,11 @@ internal sealed class HostStack : HostApp
         }
     }
 
-    protected override void RenderOffscreen(CommandBuffer commands) => _stage.Render(commands);
+    protected override void RenderOffscreen(CommandBuffer commands)
+    {
+        (Xanadu.Spine.SpineInputFrame input, float time, float dt) = _tape.Next(_stage.Live, _stage.Time, _stage.Dt);
+        _stage.Run(commands, input, time, dt);
+    }
 
     protected override void Shutdown() => _stage.Dispose();
 }

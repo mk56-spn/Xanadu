@@ -473,8 +473,12 @@ the game renders at (Spine stacks). Left:
       at 240 Hz); REPLAY starts the world again and runs it on the tape, then on live input. Recompiles keep the tape,
       so a replay runs the same play against edited code; BACK starts the tape again. Checked: a held key replays
       frame for frame in `misc/walk`; swarm diverges (its spawns ride on atomic order), as expected.
-- [ ] **A tape saved through Storage** as a fixture (`StackFixtures`), so a bug report is a file; the tape on the
-      game exe too (§12.8).
+- [x] **A tape as a file** (2026-12-12): TAPE saves the input REPLAY runs on to `user://spine-tapes/<stack>.tape`
+      (`InputTape`, kept by the host like its other tool files); `--tape=name` replays one from the start, in the IDE
+      (the first stack shown) and in the game exe (`--stack=… --tape=…`). Checked: a tape made in the IDE replays
+      there frame for frame, and in the game exe moves the ship the same way. A tape keeps the pointer in its target's
+      pixels, so replayed at another size (the IDE's preview against the game's 1920x1080) it aims elsewhere. Not
+      done: a tape as one of a stack's fixtures.
 
 ### 12.3 State across edits
 
@@ -576,7 +580,8 @@ A game is tens of files joined by `use`.
       stack over the whole frame. Both it and the IDE's preview are a `SpineStage` (HostCore): the world, its target and
       canvas item, the clock, the input read and sent, the sounds and the stop when full. `SpinePreview` is that plus
       the IDE's tools (tuning, step cut, ranges, pick, snapshots, tape). The pointer comes from the UI (`PointerAt` on
-      the page). Differences left: the IDE's builds guard loops and carry the pick; the game's don't.
+      the page). `HostStack` installs the game's files (`GameFiles.Install`) as `HostGame` does: without them a
+      stack's data files (swarm's binds) never load and its keys do nothing. Differences left: the IDE's builds guard loops and carry the pick; the game's don't.
 - [ ] **A project above stacks**: the stack it starts from, its scenes (stacks it moves between), its settings and
       its asset folders, as one file Storage owns. Moving between scenes is a plan swap, which W7 and §12.3 already
       make keep what should be kept.
@@ -587,5 +592,5 @@ A game is tens of files joined by `use`.
 2. ~~§12.5 loop guards and the edit journal~~ (done 2026-12-12); lost-device recovery left.
 3. ~~§12.3 compiles that keep the world, then snapshots~~ (done 2026-12-12).
 4. ~~§12.4 pick and inspect, the cap gauges and §10.6's overflow runs~~ (done 2026-12-12), and editing what is inspected.
-5. ~~§12.2 record and replay; §12.8 the game exe running a stack~~ (done 2026-12-12); a tape saved as a fixture left.
+5. ~~§12.2 record and replay; §12.8 the game exe running a stack~~ (done 2026-12-12), and tapes as files.
 6. The rest: ~~§12.5 bounds checks and asserts~~ (done 2026-12-12), §12.6, §12.7, the frame ring.

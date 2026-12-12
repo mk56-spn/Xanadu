@@ -22,6 +22,7 @@ using Xanadu.Tools.Shaders;
 // dotnet run --project Tools/Shaders -- --text=<line>       -> the open stack draws that line (a quad per glyph) instead of its quad
 // dotnet run --project Tools/Shaders -- --post=<name>       -> a stack on the renderer's post list, drawn over the whole window last
 // dotnet run --project Tools/Shaders -- --resources[=<name>] -> the RESOURCES panel open, that pass or resource inspected
+// dotnet run --project Tools/Shaders -- --tape=<name>         -> the first Spine stack shown replays user://spine-tapes/<name>.tape
 // dotnet run --project Tools/Shaders -- --fixture=<name>|none -> a hosted stack runs from that fixture (default: its first)
 // dotnet run --project Tools/Shaders -- --run-to=<pass>[:N] -> once paused, the frame stopped after that pass, then N nodes on
 // dotnet run --project Tools/Shaders -- --spirv            -> opens the stack's SPIR-V tab after its first good compile
@@ -116,6 +117,8 @@ foreach (string arg in args)
             "--then=run" => (Xanadu.Tools.Shaders.ToolCommand.RunFast, 1),
             _ => (Xanadu.Tools.Shaders.ToolCommand.Step, int.Parse(arg["--then=step:".Length..])),
         };
+    else if (arg.StartsWith("--tape=", StringComparison.Ordinal))
+        Xanadu.Host.InputTape.StartAsked = arg["--tape=".Length..];
     else if (arg.StartsWith("--fixture=", StringComparison.Ordinal))
         Xanadu.Host.Tools.ShaderEditing.StackFixtures.StartAsked = arg["--fixture=".Length..] is "none" ? "" : arg["--fixture=".Length..];
     else if (arg == "--spirv")

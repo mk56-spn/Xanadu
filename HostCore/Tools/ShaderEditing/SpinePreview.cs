@@ -56,7 +56,20 @@ internal sealed class SpinePreview(CanvasRenderer renderer, Handle backdrop) : I
     /// Runs <paramref name="plan"/>: a recompile of the stack already running keeps what it can of its world
     /// (<see cref="ISpineWorld.Load"/>), unless that world was stopped full; returns what it kept, or null.
     /// </summary>
-    public string? Show(SpinePlan plan) => _stage.Show(plan);
+    public string? Show(SpinePlan plan)
+    {
+        string? kept = _stage.Show(plan);
+        // A tape asked for at start (--tape=name) runs the first stack shown from RESET on it.
+        if (InputTape.StartAsked is { } name)
+        {
+            InputTape.StartAsked = null;
+            if (Tape.Load(name))
+                _stage.Restart();
+            else
+                Console.Error.WriteLine($"no tape {InputTape.PathOf(name)}");
+        }
+        return kept;
+    }
 
     public void Hide() => _stage.Hide();
 

@@ -61,6 +61,12 @@ internal sealed class RunStripSystem(EntityStore store, ShaderToolLayout ui, Foo
                 run.Restart();
                 fx.Spine.Replay();
                 break;
+            case ToolCommand.Tape when view is EffectPreview { Spine.Active: true } fx:
+                (string? path, string? problem) = fx.Spine.Tape.Save(fx.Label);
+                session.AddComponent(path is not null
+                    ? new CompileStatus($"tape of {fx.Spine.Tape.Count} frames saved: {path}", UiRole.Good)
+                    : new CompileStatus($"tape not saved: {problem}", UiRole.Bad));
+                break;
             case ToolCommand.Snap when view is EffectPreview { Spine.Active: true } fx:
                 fx.Spine.KeepState();
                 break;
