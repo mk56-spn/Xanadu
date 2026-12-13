@@ -63,10 +63,16 @@ public static class SpirvScan
     }
 
     /// <summary>Whether any variable is decorated with this descriptor set, at any binding.</summary>
-    public static bool BindsSet(byte[] code, int set) => Bound(code).Any(place => place.Set == set);
+    public static bool BindsSet(byte[] code, int set)
+    {
+        foreach ((uint s, _) in BoundSet(code))
+            if (s == (uint)set)
+                return true;
+        return false;
+    }
 
     /// <summary>Whether any variable is decorated with this descriptor set and binding.</summary>
-    public static bool Binds(byte[] code, int set, int binding) => Bound(code).Contains(((uint)set, (uint)binding));
+    public static bool Binds(byte[] code, int set, int binding) => BoundSet(code).Contains(((uint)set, (uint)binding));
 
     private const int OpFunction = 54, OpFunctionParameter = 55, OpFunctionCall = 57, OpLoad = 61, OpStore = 62, OpCopyMemory = 63,
         OpAccessChain = 65, OpInBoundsAccessChain = 66, OpPtrAccessChain = 67, OpCopyObject = 83, OpBitcast = 124, OpSelect = 169,
@@ -183,10 +189,10 @@ public static class SpirvScan
         return access;
     }
 
-    /// <summary>Every (set, binding) a variable is decorated with.</summary>
-    private static List<(uint Set, uint Binding)> Bound(byte[] code)
+    /// <summary>Every (set, binding) a variable is decorated with, scanned in one pass stopping at <c>OpFunction</c>.</summary>
+    public static HashSet<(uint Set, uint Binding)> BoundSet(byte[] code)
     {
-        var places = new List<(uint, uint)>();
+        var places = new HashSet<(uint, uint)>();
         if (code.Length < 20)
             return places;
 
@@ -196,7 +202,7 @@ public static class SpirvScan
         for (int i = 5; i < words.Length;)
         {
             int count = (int)(words[i] >> 16), opcode = (int)(words[i] & 0xFFFF);
-            if (count == 0)
+            if (count == 0 || opcode == OpFunction)
                 break;
             if (opcode == OpDecorate && count >= 4)
             {

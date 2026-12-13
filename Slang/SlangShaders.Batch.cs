@@ -133,7 +133,8 @@ public static partial class SlangShaders
             int p = indices[i];
             BuildPass pass = build.Passes[p];
             CompiledShader shader = initial[i];
-            int[] usedImages = [.. Enumerable.Range(0, images).Where(k => SpirvScan.Binds(shader.Spirv, 1, k))];
+            HashSet<(uint Set, uint Binding)> bound = SpirvScan.BoundSet(shader.Spirv);
+            int[] usedImages = [.. Enumerable.Range(0, images).Where(k => bound.Contains((1u, (uint)k)))];
             foreach (int k in usedImages)
                 if (build.Images[k].Depth)
                     throw new InvalidOperationException(
@@ -141,7 +142,7 @@ public static partial class SlangShaders
             if (usedImages.Length > MaxStageBuffers)
                 throw new InvalidOperationException($"{name}: a pass touches {usedImages.Length} images; SDL_GPU binds {MaxStageBuffers} a pass.");
             (int[] used, GraphAccess[] seen) = SpirvListAccess.Scan(shader.Spirv, 2, buffers);
-            if (SpirvScan.Binds(shader.Spirv, 2, 2))
+            if (bound.Contains((2u, 2u)))
                 throw new InvalidOperationException($"{Where(name, source, pass.Start)}: error: a compute system can't read the canvas (sampleDepth): it runs once for the material; a pixel system can.");
 
             shader = SpirvBindings.ComputeStage(shader, build, Globals.Count, usedImages, [], -1);
@@ -230,13 +231,14 @@ public static partial class SlangShaders
             BuildPass pass = build.Passes[p];
             (int width, int height) = pass.Pixels!.Value;
             CompiledShader shader = initial[i];
-            int[] usedImages = [.. Enumerable.Range(0, images).Where(k => SpirvScan.Binds(shader.Spirv, 1, k))];
+            HashSet<(uint Set, uint Binding)> bound = SpirvScan.BoundSet(shader.Spirv);
+            int[] usedImages = [.. Enumerable.Range(0, images).Where(k => bound.Contains((1u, (uint)k)))];
             foreach (int k in usedImages)
                 if (build.Images[k].Depth)
                     throw new InvalidOperationException(
                         $"{name}: {build.Images[k].Name} is a [Depth] image; draw into it and read it through sampled({build.Images[k].Name}, ...).");
             (int[] used, GraphAccess[] seen) = SpirvListAccess.Scan(shader.Spirv, 2, buffers);
-            int[] sampled = [.. Enumerable.Range(0, images).Where(k => SpirvScan.Binds(shader.Spirv, 0, StackBuild.UnplacedSampler + k))];
+            int[] sampled = [.. Enumerable.Range(0, images).Where(k => bound.Contains((0u, (uint)(StackBuild.UnplacedSampler + k))))];
             foreach (int k in sampled.Intersect(usedImages))
                 throw new InvalidOperationException(
                     $"{name}: a pass reads {build.Images[k].Name} through sampled() and touches it as an image too; a texture is one or the other within a pass.");

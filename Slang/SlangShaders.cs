@@ -164,9 +164,11 @@ public static partial class SlangShaders
     /// </summary>
     internal static int CheckDeclared(string name, CompiledShader compiled, int set, int first)
     {
+        if (Globals.Count == 0) return 0;
+        HashSet<(uint Set, uint Binding)> bound = SpirvScan.BoundSet(compiled.Spirv);
         int need = 0;
         for (int i = 0; i < Globals.Count; i++)
-            if (SpirvScan.Binds(compiled.Spirv, set, first + i))
+            if (bound.Contains(((uint)set, (uint)(first + i))))
                 need = Core.Rendering.ShaderGlobals.IsDeclared(Globals[i]) ? i + 1
                     : throw new InvalidOperationException($"{name}: reads the global `{Globals[i]}`, which nothing here declares.");
         return need;
@@ -334,8 +336,6 @@ public static partial class SlangShaders
             next = Math.Max(next, int.Parse(match.Groups[1].Value) + 1);
         return next;
     }
-
-
     public static CompiledShader CompileWrapped(
         string code, string entry, string stage, int samplerSpace, int uniformSpace, string[]? defines = null, bool bindGlobals = true, string? task = null)
     {
@@ -345,21 +345,11 @@ public static partial class SlangShaders
         if (SlangCache.Load(cached, samplerSpace, uniformSpace) is { } known)
             return known;
 
-        Directory.CreateDirectory(ReflectionFolder);
-        string file = Path.Combine(ReflectionFolder, Guid.NewGuid().ToString("N") + ".slang");
-        File.WriteAllText(file, code);
-        try
-        {
-            CompiledShader compiled = CompileFresh(file, entry, stage, samplerSpace, uniformSpace, bindGlobals, defines, out JsonElement reflection, task);
-            if (SpirvScan.Binds(compiled.Spirv, 0, StackBuild.NoSampler) || SpirvScan.Binds(compiled.Spirv, samplerSpace, StackBuild.NoSampler))
-                throw new InvalidOperationException($"error: {StackBuild.Unsampled}");
-            SlangCache.Store(cached, compiled, reflection);
-            return compiled;
-        }
-        finally
-        {
-            File.Delete(file);
-        }
+        CompiledShader compiled = CompileFresh(path: null, code, entry, stage, samplerSpace, uniformSpace, bindGlobals, defines, out JsonElement reflection, task);
+        if (SpirvScan.Binds(compiled.Spirv, 0, StackBuild.NoSampler) || SpirvScan.Binds(compiled.Spirv, samplerSpace, StackBuild.NoSampler))
+            throw new InvalidOperationException($"error: {StackBuild.Unsampled}");
+        SlangCache.Store(cached, compiled, reflection);
+        return compiled;
     }
 
     /// <summary>The generated module around one effect body; a chain would add one namespace per effect.</summary>
@@ -548,16 +538,15 @@ public static partial class SlangShaders
         if (SlangCache.Load(cached, samplerSpace, uniformSpace) is { } known)
             return known;
 
-        CompiledShader compiled = CompileFresh(path, entry, stage, samplerSpace, uniformSpace, bindGlobals, defines, out JsonElement reflection);
+        CompiledShader compiled = CompileFresh(path, source: null, entry, stage, samplerSpace, uniformSpace, bindGlobals, defines, out JsonElement reflection);
         SlangCache.Store(cached, compiled, reflection);
         return compiled;
     }
 
     private static CompiledShader CompileFresh(
-        string path, string entry, string stage, int samplerSpace, int uniformSpace, bool bindGlobals, string[] defines, out JsonElement reflectionJson,
+        string? path, string? source, string entry, string stage, int samplerSpace, int uniformSpace, bool bindGlobals, string[] defines, out JsonElement reflectionJson,
         string? task = null)
     {
-        string json = Path.Combine(Directory.CreateDirectory(ReflectionFolder).FullName, Guid.NewGuid().ToString("N") + ".json");
         List<string> args = Arguments(path, entry, stage, defines, task);
         foreach (string define in defines)
         {
@@ -565,29 +554,31 @@ public static partial class SlangShaders
             args.Add(define);
         }
 
-        args.Add("-reflection-json");
-        args.Add(json);
         if (bindGlobals)
         {
             // A level shader's global uniforms become its values block: uniform buffer 1.
             args.AddRange(["-fvk-bind-globals", "1", uniformSpace.ToString()]);
         }
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        byte[] raw;
+        byte[]? reflectionBytes;
         try
         {
-            byte[] spirv = task is null ? RunSlang([.. args]) : SpirvPayload.One(RunSlang([.. args])); // one payload: SpirvPayload
-            using var reflection = JsonDocument.Parse(File.ReadAllBytes(json));
-            reflectionJson = reflection.RootElement.Clone();
-            return Reflect(spirv, reflectionJson, samplerSpace, uniformSpace);
+            raw = SlangNative.Compile(args, source, virtualPath: "wrapped.slang", wantReflection: true, out reflectionBytes);
         }
         finally
         {
-            File.Delete(json);
+            _slangTicks += System.Diagnostics.Stopwatch.GetTimestamp() - start;
         }
+        byte[] spirv = task is null ? raw : SpirvPayload.One(raw); // one payload: SpirvPayload
+        using var reflection = JsonDocument.Parse(reflectionBytes!);
+        reflectionJson = reflection.RootElement.Clone();
+        return Reflect(spirv, reflectionJson, samplerSpace, uniformSpace);
     }
 
-    private static List<string> Arguments(string path, string entry, string stage, string[] defines, string? task = null)
+    private static List<string> Arguments(string? path, string entry, string stage, string[] defines, string? task = null)
     {
-        List<string> args = [path, "-target", "spirv", SlangCache.Optimisation, .. task is null ? [] : new[] { "-entry", task, "-stage", "amplification" }, "-entry", entry, "-stage", stage];
+        List<string> args = [.. path is null ? [] : new[] { path }, "-target", "spirv", SlangCache.Optimisation, .. task is null ? [] : new[] { "-entry", task, "-stage", "amplification" }, "-entry", entry, "-stage", stage];
         // The precompiled library first: Slang takes the modules there over the sources.
         if (ModuleFolder(defines) is { } modules)
         {

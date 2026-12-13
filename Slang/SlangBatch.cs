@@ -16,11 +16,11 @@ internal static class SlangBatch
         (string Entry, string Stage, string Suffix)[] entries,
         int samplerSpace, int uniformSpace, string[] defines, bool bindGlobals,
         string reflectionFolder, Func<string[], string?> moduleFolder, string? libraryPath, Action<long> addSlangTicks,
-        bool wrapSingle = true, bool needReflection = true)
+        bool wrapSingle = true, bool needReflection = true, string optimisation = SlangCache.Optimisation)
     {
         if (entries.Length == 0)
             return [];
-        if (entries.Length == 1 && wrapSingle && needReflection)
+        if (entries.Length == 1 && wrapSingle && needReflection && optimisation == SlangCache.Optimisation)
             return [SlangShaders.CompileWrapped(sharedBody + "\n" + entries[0].Suffix, entries[0].Entry, entries[0].Stage, samplerSpace, uniformSpace, defines, bindGlobals)];
 
         string sharedHash = SlangCache.HashText(sharedBody);
@@ -32,7 +32,7 @@ internal static class SlangBatch
             string entryKeySource = $"{sharedHash}\n{entries[i].Suffix}";
             if (needReflection)
             {
-                string? cached = SlangCache.Path(entryKeySource, entries[i].Entry, entries[i].Stage, samplerSpace, uniformSpace, bindGlobals, defines);
+                string? cached = SlangCache.Path(entryKeySource, entries[i].Entry, entries[i].Stage, samplerSpace, uniformSpace, bindGlobals, defines, optimisation);
                 cachedPaths[i] = cached;
                 if (SlangCache.Load(cached, samplerSpace, uniformSpace) is { } known)
                     results[i] = known;
@@ -41,7 +41,7 @@ internal static class SlangBatch
             }
             else
             {
-                string? cached = SlangCache.PlainPath(entryKeySource, $"{entries[i].Entry}|{entries[i].Stage}|{string.Join(';', defines)}");
+                string? cached = SlangCache.PlainPath(entryKeySource, $"{entries[i].Entry}|{entries[i].Stage}|{string.Join(';', defines)}", optimisation);
                 cachedPaths[i] = cached;
                 if (SlangCache.LoadPlain(cached) is { } spirv)
                     results[i] = new CompiledShader(spirv, [], 0, [], 0);
@@ -53,98 +53,119 @@ internal static class SlangBatch
         if (uncached.Count == 0)
             return results;
 
-        var combined = new StringBuilder(sharedBody.Length + uncached.Count * 512);
-        combined.AppendLine(sharedBody);
-        foreach (int i in uncached)
-            combined.AppendLine(entries[i].Suffix);
-
-        Directory.CreateDirectory(reflectionFolder);
-        string file = Path.Combine(reflectionFolder, Guid.NewGuid().ToString("N") + ".slang");
-        string? json = needReflection ? Path.Combine(reflectionFolder, Guid.NewGuid().ToString("N") + ".json") : null;
-        File.WriteAllText(file, combined.ToString());
-        try
+        // Large reflection-free batches (e.g. Spine compute stages with 20-60+ systems) fan out SPIR-V codegen across sessions.
+        const int shardThreshold = 12;
+        if (!needReflection && uncached.Count > shardThreshold && SlangNative.MostSessions > 1)
         {
-            List<string> args = [file, "-target", "spirv", SlangCache.Optimisation];
-            foreach (int i in uncached)
-            {
-                args.Add("-entry");
-                args.Add(entries[i].Entry);
-                args.Add("-stage");
-                args.Add(entries[i].Stage);
-            }
-
-            if (moduleFolder(defines) is { } modules)
-            {
-                args.Add("-I");
-                args.Add(modules);
-            }
-
-            if (libraryPath is { } library)
-            {
-                args.Add("-I");
-                args.Add(library);
-            }
-
-            foreach (string define in defines)
-            {
-                args.Add("-D");
-                args.Add(define);
-            }
-
-            if (json is not null)
-            {
-                args.Add("-reflection-json");
-                args.Add(json);
-            }
-            if (bindGlobals)
-                args.AddRange(["-fvk-bind-globals", "1", uniformSpace.ToString()]);
-
-            long start = System.Diagnostics.Stopwatch.GetTimestamp();
-            byte[][] spirvs;
+            int shards = Math.Min(SlangNative.MostSessions, (uncached.Count + 9) / 10);
+            int chunkSize = (uncached.Count + shards - 1) / shards;
             try
             {
-                spirvs = SlangNative.CompileEntries(args, uncached.Count);
-            }
-            finally
-            {
-                addSlangTicks(System.Diagnostics.Stopwatch.GetTimestamp() - start);
-            }
-
-            if (json is not null)
-            {
-                using var reflection = JsonDocument.Parse(File.ReadAllBytes(json));
-                CompiledShader template = SlangShaders.Reflect([], reflection.RootElement, samplerSpace, uniformSpace);
-                for (int u = 0; u < uncached.Count; u++)
+                System.Threading.Tasks.Parallel.For(0, shards, shard =>
                 {
-                    int i = uncached[u];
-                    byte[] spirv = spirvs[u];
-                    if (SpirvScan.Binds(spirv, 0, StackBuild.NoSampler) || SpirvScan.Binds(spirv, samplerSpace, StackBuild.NoSampler))
-                        throw new InvalidOperationException($"error: {StackBuild.Unsampled}");
-                    CompiledShader compiled = SpirvBindings.With(template, spirv);
-                    SlangCache.Store(cachedPaths[i], compiled, reflection.RootElement);
-                    results[i] = compiled;
-                }
+                    int start = shard * chunkSize;
+                    int count = Math.Min(chunkSize, uncached.Count - start);
+                    if (count > 0)
+                        CompileChunk(sharedBody, entries, uncached.GetRange(start, count), cachedPaths, results,
+                            samplerSpace, uniformSpace, defines, bindGlobals, moduleFolder, libraryPath, addSlangTicks, needReflection: false, optimisation);
+                });
             }
-            else
+            catch (AggregateException ae)
             {
-                for (int u = 0; u < uncached.Count; u++)
-                {
-                    int i = uncached[u];
-                    byte[] spirv = spirvs[u];
-                    if (SpirvScan.Binds(spirv, 0, StackBuild.NoSampler) || SpirvScan.Binds(spirv, samplerSpace, StackBuild.NoSampler))
-                        throw new InvalidOperationException($"error: {StackBuild.Unsampled}");
-                    SlangCache.StorePlain(cachedPaths[i], spirv);
-                    results[i] = new CompiledShader(spirv, [], 0, [], 0);
-                }
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(ae.Flatten().InnerExceptions[0]);
             }
-
             return results;
+        }
+
+        CompileChunk(sharedBody, entries, uncached, cachedPaths, results,
+            samplerSpace, uniformSpace, defines, bindGlobals, moduleFolder, libraryPath, addSlangTicks, needReflection, optimisation);
+        return results;
+    }
+
+    private static void CompileChunk(
+        string sharedBody,
+        (string Entry, string Stage, string Suffix)[] entries,
+        List<int> uncached,
+        string?[] cachedPaths,
+        CompiledShader[] results,
+        int samplerSpace, int uniformSpace, string[] defines, bool bindGlobals,
+        Func<string[], string?> moduleFolder, string? libraryPath, Action<long> addSlangTicks,
+        bool needReflection, string optimisation)
+    {
+        var combined = new StringBuilder(sharedBody.Length + entries.Length * 512);
+        combined.AppendLine(sharedBody);
+        for (int i = 0; i < entries.Length; i++)
+            combined.AppendLine(entries[i].Suffix);
+
+        List<string> args = ["-target", "spirv", optimisation];
+        foreach (int i in uncached)
+        {
+            args.Add("-entry");
+            args.Add(entries[i].Entry);
+            args.Add("-stage");
+            args.Add(entries[i].Stage);
+        }
+
+        if (moduleFolder(defines) is { } modules)
+        {
+            args.Add("-I");
+            args.Add(modules);
+        }
+
+        if (libraryPath is { } library)
+        {
+            args.Add("-I");
+            args.Add(library);
+        }
+
+        foreach (string define in defines)
+        {
+            args.Add("-D");
+            args.Add(define);
+        }
+
+        if (bindGlobals)
+            args.AddRange(["-fvk-bind-globals", "1", uniformSpace.ToString()]);
+
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        byte[][] spirvs;
+        byte[]? reflectionJson;
+        try
+        {
+            spirvs = SlangNative.CompileEntries(args, uncached.Count, combined.ToString(), "batch.slang", needReflection, out reflectionJson);
         }
         finally
         {
-            File.Delete(file);
-            if (json is not null && File.Exists(json))
-                File.Delete(json);
+            addSlangTicks(System.Diagnostics.Stopwatch.GetTimestamp() - start);
+        }
+
+        if (needReflection)
+        {
+            using var reflection = JsonDocument.Parse(reflectionJson!);
+            CompiledShader template = SlangShaders.Reflect([], reflection.RootElement, samplerSpace, uniformSpace);
+            byte[] encoded = SlangCache.EncodeReflection(reflection.RootElement);
+            for (int u = 0; u < uncached.Count; u++)
+            {
+                int i = uncached[u];
+                byte[] spirv = spirvs[u];
+                if (SpirvScan.Binds(spirv, 0, StackBuild.NoSampler) || SpirvScan.Binds(spirv, samplerSpace, StackBuild.NoSampler))
+                    throw new InvalidOperationException($"error: {StackBuild.Unsampled}");
+                CompiledShader compiled = SpirvBindings.With(template, spirv);
+                SlangCache.StoreEncoded(cachedPaths[i], spirv, encoded);
+                results[i] = compiled;
+            }
+        }
+        else
+        {
+            for (int u = 0; u < uncached.Count; u++)
+            {
+                int i = uncached[u];
+                byte[] spirv = spirvs[u];
+                if (SpirvScan.Binds(spirv, 0, StackBuild.NoSampler) || SpirvScan.Binds(spirv, samplerSpace, StackBuild.NoSampler))
+                    throw new InvalidOperationException($"error: {StackBuild.Unsampled}");
+                SlangCache.StorePlain(cachedPaths[i], spirv);
+                results[i] = new CompiledShader(spirv, [], 0, [], 0);
+            }
         }
     }
 }

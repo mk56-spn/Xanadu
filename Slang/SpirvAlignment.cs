@@ -38,22 +38,24 @@ public static class SpirvAlignment
     {
         if (code.Length < 20)
             return code;
-        uint[] words = MemoryMarshal.Cast<byte, uint>(code).ToArray();
+        byte[] output = (byte[])code.Clone();
+        Span<uint> words = MemoryMarshal.Cast<byte, uint>(output.AsSpan());
         var module = new Module();
+        bool changed = false;
         for (int i = 5; i < words.Length;)
         {
             int count = (int)(words[i] >> 16), opcode = (int)(words[i] & 0xFFFF);
             if (count == 0)
                 break;
-            Read(module, opcode, words.AsSpan(i + 1, count - 1));
+            changed |= Read(module, opcode, words.Slice(i + 1, count - 1));
             i += count;
         }
 
-        return MemoryMarshal.AsBytes(words.AsSpan()).ToArray();
+        return changed ? output : code;
     }
 
     /// <summary>One instruction's <paramref name="a"/>rguments learnt from, or (a load or store) marked.</summary>
-    private static void Read(Module m, int opcode, Span<uint> a)
+    private static bool Read(Module m, int opcode, Span<uint> a)
     {
         switch (opcode)
         {
@@ -94,12 +96,13 @@ public static class SpirvAlignment
                 m.Pointer[a[1]] = (a[0], Into(m, m.Pointee[chained.Type], chained.Align, a[3..]));
                 break;
             case OpLoad when a.Length >= 5 && m.Pointer.TryGetValue(a[2], out var loaded) && (a[3] & MemoryAccessAligned) != 0:
-                a[4] = Math.Max(a[4], loaded.Align);
+                if (loaded.Align > a[4]) { a[4] = loaded.Align; return true; }
                 break;
             case OpStore when a.Length >= 4 && m.Pointer.TryGetValue(a[0], out var stored) && (a[2] & MemoryAccessAligned) != 0:
-                a[3] = Math.Max(a[3], stored.Align);
+                if (stored.Align > a[3]) { a[3] = stored.Align; return true; }
                 break;
         }
+        return false;
     }
 
     /// <summary>The alignment left after stepping down into <paramref name="type"/> by each index.</summary>

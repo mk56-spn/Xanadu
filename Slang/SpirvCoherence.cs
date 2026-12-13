@@ -22,12 +22,12 @@ public static class SpirvCoherence
     {
         if (code.Length < 20)
             return code;
-        uint[] words = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(code).ToArray();
+        ReadOnlySpan<uint> words = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(code);
         var types = new HashSet<uint>();
         var pointers = new HashSet<uint>();
         var result = new List<uint>(words.Length + 64);
-        result.AddRange(words.AsSpan(0, 5));
-        bool body = false;
+        result.AddRange(words[..5]);
+        bool body = false, changed = false;
         for (int i = 5; i < words.Length;)
         {
             int count = (int)(words[i] >> 16), opcode = (int)(words[i] & 0xFFFF);
@@ -46,21 +46,26 @@ public static class SpirvCoherence
                 int mask = opcode == OpLoad ? 4 : 3;
                 if (count > mask)
                 {
-                    result.AddRange(words.AsSpan(i, count));
-                    result[^(count - mask)] |= MemoryAccessVolatile;
+                    result.AddRange(words.Slice(i, count));
+                    uint before = result[^(count - mask)];
+                    uint after = before | MemoryAccessVolatile;
+                    if (after != before) { result[^(count - mask)] = after; changed = true; }
                 }
                 else
                 {
                     result.Add(((uint)(count + 1) << 16) | (uint)opcode);
-                    result.AddRange(words.AsSpan(i + 1, count - 1));
+                    result.AddRange(words.Slice(i + 1, count - 1));
                     result.Add(MemoryAccessVolatile);
+                    changed = true;
                 }
             }
             else
-                result.AddRange(words.AsSpan(i, count));
+                result.AddRange(words.Slice(i, count));
             i += count;
         }
 
-        return System.Runtime.InteropServices.MemoryMarshal.AsBytes<uint>(result.ToArray()).ToArray();
+        return changed
+            ? System.Runtime.InteropServices.MemoryMarshal.AsBytes(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(result)).ToArray()
+            : code;
     }
 }

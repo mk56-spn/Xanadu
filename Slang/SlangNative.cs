@@ -23,10 +23,13 @@ internal static class SlangNative
 {
     private const string Library = "slang-compiler";
     private const int ModuleContainer = 1;
+    private const int SourceLanguageSlang = 1;
 
     [DllImport(Library)] private static extern IntPtr spCreateSession(IntPtr unused);
     [DllImport(Library)] private static extern IntPtr spCreateCompileRequest(IntPtr session);
     [DllImport(Library)] private static extern void spDestroyCompileRequest(IntPtr request);
+    [DllImport(Library)] private static extern int spAddTranslationUnit(IntPtr request, int language, IntPtr name);
+    [DllImport(Library)] private static extern void spAddTranslationUnitSourceString(IntPtr request, int translationUnitIndex, IntPtr path, IntPtr source);
     [DllImport(Library)] private static extern int spProcessCommandLineArguments(IntPtr request, IntPtr[] args, int count);
     [DllImport(Library)] private static extern void spSetOutputContainerFormat(IntPtr request, int format);
     [DllImport(Library)] private static extern void spSetTargetFlags(IntPtr request, int targetIndex, uint flags);
@@ -35,6 +38,8 @@ internal static class SlangNative
     [DllImport(Library)] private static extern IntPtr spGetCompileRequestCode(IntPtr request, out UIntPtr size);
     [DllImport(Library)] private static extern IntPtr spGetEntryPointCode(IntPtr request, int entryPointIndex, out UIntPtr size);
     [DllImport(Library)] private static extern int spGetContainerCode(IntPtr request, out IntPtr blob);
+    [DllImport(Library)] private static extern IntPtr spGetReflection(IntPtr request);
+    [DllImport(Library)] private static extern int spReflection_ToJson(IntPtr reflection, IntPtr request, out IntPtr outBlob);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint Release(IntPtr self);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr BufferPointer(IntPtr self);
@@ -115,16 +120,30 @@ internal static class SlangNative
     }
 
     /// <summary>The target code a <c>slangc</c> command line gives; throws with Slang's diagnostics when it refuses.</summary>
-    public static byte[] Compile(IReadOnlyList<string> args)
+    public static byte[] Compile(IReadOnlyList<string> args) =>
+        Compile(args, source: null, virtualPath: null, wantReflection: false, out _);
+
+    /// <summary>
+    /// Compiles a single target with optional in-memory <paramref name="source"/> (avoiding temp <c>.slang</c> files)
+    /// and optional in-memory JSON reflection (avoiding temp <c>.json</c> files).
+    /// </summary>
+    public static byte[] Compile(IReadOnlyList<string> args, string? source, string? virtualPath, bool wantReflection, out byte[]? reflectionJson)
     {
         IntPtr session = Borrow();
         try
         {
             IntPtr request = spCreateCompileRequest(session);
             IntPtr[] strings = [.. args.Select(Marshal.StringToCoTaskMemUTF8)];
+            IntPtr srcPtr = source is not null ? Marshal.StringToCoTaskMemUTF8(source) : IntPtr.Zero;
+            IntPtr pathPtr = source is not null ? Marshal.StringToCoTaskMemUTF8(virtualPath ?? "memory.slang") : IntPtr.Zero;
             try
             {
                 using var _ = Xanadu.Core.Diagnostics.LaunchTrace.Span(Describe("compile", args));
+                if (srcPtr != IntPtr.Zero)
+                {
+                    int tu = spAddTranslationUnit(request, SourceLanguageSlang, IntPtr.Zero);
+                    spAddTranslationUnitSourceString(request, tu, pathPtr, srcPtr);
+                }
                 int result = spProcessCommandLineArguments(request, strings, strings.Length);
                 if (result >= 0)
                     result = spCompile(request);
@@ -132,6 +151,7 @@ internal static class SlangNative
                     // A plain Exception, as Slangc.NET threw: its message is what callers read.
                     throw new Exception(Diagnostics(request) is { Length: > 0 } said ? said : "Slang refused it");
 
+                reflectionJson = wantReflection ? ReadReflectionJson(request) : null;
                 IntPtr code = spGetCompileRequestCode(request, out UIntPtr size);
                 byte[] bytes = new byte[checked((int)size.ToUInt64())];
                 if (bytes.Length > 0)
@@ -140,6 +160,8 @@ internal static class SlangNative
             }
             finally
             {
+                if (srcPtr != IntPtr.Zero) Marshal.FreeCoTaskMem(srcPtr);
+                if (pathPtr != IntPtr.Zero) Marshal.FreeCoTaskMem(pathPtr);
                 foreach (IntPtr text in strings)
                     Marshal.FreeCoTaskMem(text);
                 spDestroyCompileRequest(request);
@@ -152,15 +174,29 @@ internal static class SlangNative
     }
 
     /// <summary>The target code for each <c>-entry</c> on a <c>slangc</c> command line, in order; throws with Slang's diagnostics when it refuses.</summary>
-    public static byte[][] CompileEntries(IReadOnlyList<string> args, int entryCount)
+    public static byte[][] CompileEntries(IReadOnlyList<string> args, int entryCount) =>
+        CompileEntries(args, entryCount, source: null, virtualPath: null, wantReflection: false, out _);
+
+    /// <summary>
+    /// Multi-entry compilation with optional in-memory <paramref name="source"/> and in-memory JSON reflection.
+    /// </summary>
+    public static byte[][] CompileEntries(
+        IReadOnlyList<string> args, int entryCount, string? source, string? virtualPath, bool wantReflection, out byte[]? reflectionJson)
     {
         IntPtr session = Borrow();
         try
         {
             IntPtr request = spCreateCompileRequest(session);
             IntPtr[] strings = [.. args.Select(Marshal.StringToCoTaskMemUTF8)];
+            IntPtr srcPtr = source is not null ? Marshal.StringToCoTaskMemUTF8(source) : IntPtr.Zero;
+            IntPtr pathPtr = source is not null ? Marshal.StringToCoTaskMemUTF8(virtualPath ?? "batch.slang") : IntPtr.Zero;
             try
             {
+                if (srcPtr != IntPtr.Zero)
+                {
+                    int tu = spAddTranslationUnit(request, SourceLanguageSlang, IntPtr.Zero);
+                    spAddTranslationUnitSourceString(request, tu, pathPtr, srcPtr);
+                }
                 int result = spProcessCommandLineArguments(request, strings, strings.Length);
                 if (result >= 0)
                 {
@@ -173,6 +209,7 @@ internal static class SlangNative
                 if (result < 0)
                     throw new Exception(Diagnostics(request) is { Length: > 0 } said ? said : "Slang refused it");
 
+                reflectionJson = wantReflection ? ReadReflectionJson(request) : null;
                 var outputs = new byte[entryCount][];
                 for (int i = 0; i < entryCount; i++)
                 {
@@ -188,6 +225,8 @@ internal static class SlangNative
             }
             finally
             {
+                if (srcPtr != IntPtr.Zero) Marshal.FreeCoTaskMem(srcPtr);
+                if (pathPtr != IntPtr.Zero) Marshal.FreeCoTaskMem(pathPtr);
                 foreach (IntPtr text in strings)
                     Marshal.FreeCoTaskMem(text);
                 spDestroyCompileRequest(request);
@@ -197,6 +236,14 @@ internal static class SlangNative
         {
             Give(session);
         }
+    }
+
+    private static byte[] ReadReflectionJson(IntPtr request)
+    {
+        IntPtr reflection = spGetReflection(request);
+        if (reflection == IntPtr.Zero || spReflection_ToJson(reflection, request, out IntPtr blob) < 0 || blob == IntPtr.Zero)
+            throw new Exception("Slang gave no reflection JSON");
+        return Read(blob);
     }
 
     /// <summary>One module's container (a <c>.slang-module</c>'s bytes), or null with Slang's diagnostics.</summary>

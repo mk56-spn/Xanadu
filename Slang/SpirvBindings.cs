@@ -10,7 +10,7 @@ namespace Xanadu.Slang;
 /// </summary>
 internal static class SpirvBindings
 {
-    private const int OpVariable = 59, OpDecorate = 71, DecorationBinding = 33, DecorationDescriptorSet = 34;
+    private const int OpFunction = 54, OpVariable = 59, OpDecorate = 71, DecorationBinding = 33, DecorationDescriptorSet = 34;
     private const uint StorageUniformConstant = 0, StorageUniform = 2;
 
     /// <summary>Canonical binding base in set 0 for library <c>[Global]</c> buffers before per-stage remapping.</summary>
@@ -23,14 +23,14 @@ internal static class SpirvBindings
         if (map.Count == 0 || code.Length < 20)
             return code;
 
-        uint[] words = MemoryMarshal.Cast<byte, uint>(code).ToArray();
+        ReadOnlySpan<uint> words = MemoryMarshal.Cast<byte, uint>(code);
         var setAt = new Dictionary<uint, int>();
         var bindingAt = new Dictionary<uint, int>();
-        var storage = new Dictionary<uint, uint>();
+        Dictionary<uint, uint>? storage = requiredStorage is not null ? [] : null;
         for (int i = 5; i < words.Length;)
         {
             int count = (int)(words[i] >> 16), opcode = (int)(words[i] & 0xFFFF);
-            if (count == 0)
+            if (count == 0 || opcode == OpFunction)
                 break;
             if (opcode == OpDecorate && count >= 4)
             {
@@ -39,12 +39,13 @@ internal static class SpirvBindings
                 else if (words[i + 2] == DecorationBinding)
                     bindingAt[words[i + 1]] = i + 3;
             }
-            else if (opcode == OpVariable && count >= 4)
+            else if (storage is not null && opcode == OpVariable && count >= 4)
                 storage[words[i + 2]] = words[i + 3];
             i += count;
         }
 
-        bool changed = false;
+        byte[]? output = null;
+        Span<uint> outWords = default;
         foreach ((uint id, int bWord) in bindingAt)
         {
             if (!setAt.TryGetValue(id, out int sWord))
@@ -53,15 +54,19 @@ internal static class SpirvBindings
             if (map.TryGetValue(key, out (int Set, int Binding) target))
             {
                 if (requiredStorage is not null && requiredStorage.TryGetValue(key, out uint want)
-                    && (!storage.TryGetValue(id, out uint actual) || actual != want))
+                    && (!storage!.TryGetValue(id, out uint actual) || actual != want))
                     continue;
-                words[sWord] = (uint)target.Set;
-                words[bWord] = (uint)target.Binding;
-                changed = true;
+                if (output is null)
+                {
+                    output = (byte[])code.Clone();
+                    outWords = MemoryMarshal.Cast<byte, uint>(output.AsSpan());
+                }
+                outWords[sWord] = (uint)target.Set;
+                outWords[bWord] = (uint)target.Binding;
             }
         }
 
-        return changed ? MemoryMarshal.AsBytes(words.AsSpan()).ToArray() : code;
+        return output ?? code;
     }
 
     /// <summary>Adds remappings for all library globals from <c>(0, GlobalBase + i)</c> to <c>(set, first + i)</c>.</summary>

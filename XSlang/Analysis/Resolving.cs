@@ -14,36 +14,60 @@ internal sealed class ResolveUses : QuerySystem<Lexeme>
 
     protected override void OnUpdate()
     {
-        var named = Query.Store.ComponentIndex<Named, string>();
+        var byScope = new Dictionary<(int ScopeId, string Name), List<Entity>>();
+        var topLevel = new Dictionary<string, List<Entity>>(StringComparer.Ordinal);
+        foreach (Entity decl in Query.Store.Query<Named>().Entities)
+        {
+            string name = decl.GetComponent<Named>().Value;
+            Entity parent = decl.Parent;
+            if (!parent.IsNull && parent.HasComponent<Reach>())
+            {
+                var key = (parent.Id, name);
+                if (!byScope.TryGetValue(key, out List<Entity>? list))
+                    byScope[key] = list = [];
+                list.Add(decl);
+            }
+            if (decl.HasComponent<Parsed>())
+            {
+                if (!topLevel.TryGetValue(name, out List<Entity>? list))
+                    topLevel[name] = list = [];
+                list.Add(decl);
+            }
+        }
+
         foreach (Entity word in Analysis.Each(Query))
         {
             if (word.GetIncomingLinks<Declares>().Count > 0)
                 continue;
             Token token = word.GetComponent<Lexeme>().Token;
-            if (Nearest(word, token, named[token.Text]) is { IsNull: false } meant)
+            if (Nearest(word, token, byScope, topLevel) is { IsNull: false } meant)
                 word.AddComponent(new Means(meant));
         }
     }
 
-    private static Entity Nearest(Entity word, Token token, Entities candidates)
+    private static Entity Nearest(
+        Entity word, Token token,
+        Dictionary<(int ScopeId, string Name), List<Entity>> byScope,
+        Dictionary<string, List<Entity>> topLevel)
     {
-        if (candidates.Count == 0)
-            return default;
         // The scopes round the word, innermost first.
         for (Entity scope = word.HasComponent<Inside>() ? word.GetComponent<Inside>().Scope : default; !scope.IsNull && scope.HasComponent<Reach>(); scope = scope.Parent)
         {
-            foreach (Entity candidate in candidates)
+            if (byScope.TryGetValue((scope.Id, token.Text), out List<Entity>? scoped))
             {
-                if (candidate.Parent == scope && Declared(candidate, scope, token))
-                    return candidate;
+                foreach (Entity candidate in scoped)
+                {
+                    if (Declared(candidate, scope, token))
+                        return candidate;
+                }
             }
         }
 
+        if (!topLevel.TryGetValue(token.Text, out List<Entity>? tops))
+            return default;
         Entity top = default;
-        foreach (Entity candidate in candidates)
+        foreach (Entity candidate in tops)
         {
-            if (!candidate.HasComponent<Parsed>())
-                continue;
             if (candidate.Parent == word.Parent)
                 return candidate;
             top = top.IsNull ? candidate : top;

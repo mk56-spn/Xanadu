@@ -27,6 +27,7 @@ internal static class SlangCache
     {
         public string Folder { get; } = folder;
         public HashSet<string> Keys { get; } = [];
+        public bool Dirty;
     }
 
     private static readonly AsyncLocal<Owner?> Current = new();
@@ -55,11 +56,11 @@ internal static class SlangCache
     }
 
     /// <summary>Where one compile is kept; null without a cache folder.</summary>
-    public static string? Path(string source, string entry, string stage, int samplerSpace, int uniformSpace, bool bindGlobals, string[] defines) =>
-        File(Key(source, $"{entry}|{stage}|{samplerSpace}|{uniformSpace}|{bindGlobals}|{string.Join(';', defines)}"), Entry);
+    public static string? Path(string source, string entry, string stage, int samplerSpace, int uniformSpace, bool bindGlobals, string[] defines, string optimisation = Optimisation) =>
+        File(Key(source, $"{entry}|{stage}|{samplerSpace}|{uniformSpace}|{bindGlobals}|{string.Join(';', defines)}", optimisation), Entry);
 
     /// <summary>Where a module entry's bare SPIR-V is kept (<see cref="SlangShaders.Compile"/>); null without a cache folder.</summary>
-    public static string? PlainPath(string source, string flags) => File(Key(source, $"plain|{flags}"), Plain);
+    public static string? PlainPath(string source, string flags, string optimisation = Optimisation) => File(Key(source, $"plain|{flags}", optimisation), Plain);
 
     private static string? File(string key, string extension)
     {
@@ -92,14 +93,10 @@ internal static class SlangCache
         return SlangShaders.Reflect(bytes[4..(4 + length)], stored.RootElement, samplerSpace, uniformSpace);
     }
 
-    /// <summary>Keeps a compile: its SPIR-V and its reflection's parameters (everything else Slang reflects goes unread).</summary>
-    public static void Store(string? cached, CompiledShader compiled, JsonElement reflection)
+    /// <summary>Serialises the <c>parameters</c> reflection object once so a batch can reuse it across entries.</summary>
+    public static byte[] EncodeReflection(JsonElement reflection)
     {
-        if (cached is null)
-            return;
         using var stream = new MemoryStream();
-        stream.Write(BitConverter.GetBytes(compiled.Spirv.Length));
-        stream.Write(compiled.Spirv);
         using (var writer = new Utf8JsonWriter(stream))
         {
             writer.WriteStartObject();
@@ -107,7 +104,29 @@ internal static class SlangCache
             reflection.GetProperty("parameters").WriteTo(writer);
             writer.WriteEndObject();
         }
-        Write(cached, stream.ToArray());
+        return stream.ToArray();
+    }
+
+    /// <summary>Keeps a compile: its SPIR-V and its reflection's parameters (everything else Slang reflects goes unread).</summary>
+    public static void Store(string? cached, CompiledShader compiled, JsonElement reflection)
+    {
+        if (cached is null)
+            return;
+        StoreEncoded(cached, compiled.Spirv, EncodeReflection(reflection));
+    }
+
+    /// <summary>Keeps a compile using pre-encoded reflection bytes (avoids re-serialising per entry in a batch).</summary>
+    public static void StoreEncoded(string? cached, byte[] spirv, byte[] reflectionBytes)
+    {
+        if (cached is null)
+            return;
+        byte[] payload = new byte[4 + spirv.Length + reflectionBytes.Length];
+        BitConverter.TryWriteBytes(payload, spirv.Length);
+        Buffer.BlockCopy(spirv, 0, payload, 4, spirv.Length);
+        Buffer.BlockCopy(reflectionBytes, 0, payload, 4 + spirv.Length, reflectionBytes.Length);
+        if (Current.Value is { } owner)
+            owner.Dirty = true;
+        Write(cached, payload);
     }
 
     public static byte[]? LoadPlain(string? cached)
@@ -124,8 +143,11 @@ internal static class SlangCache
 
     public static void StorePlain(string? cached, byte[] spirv)
     {
-        if (cached is not null)
-            Write(cached, spirv);
+        if (cached is null)
+            return;
+        if (Current.Value is { } owner)
+            owner.Dirty = true;
+        Write(cached, spirv);
     }
 
     private static void Write(string cached, byte[] bytes)
@@ -148,10 +170,10 @@ internal static class SlangCache
     public static string HashText(string text) =>
         Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)))[..32];
 
-    public static string Key(string source, string flags)
+    public static string Key(string source, string flags, string optimisation = Optimisation)
     {
         byte[] hash = System.Security.Cryptography.SHA256.HashData(
-            System.Text.Encoding.UTF8.GetBytes($"{CompilerVersion}\n{LibraryHash}\n{Optimisation}\n{flags}\n{source}"));
+            System.Text.Encoding.UTF8.GetBytes($"{CompilerVersion}\n{LibraryHash}\n{optimisation}\n{flags}\n{source}"));
         return Convert.ToHexString(hash)[..32];
     }
 
@@ -177,11 +199,22 @@ internal static class SlangCache
             string list = string.Join('\n', keys);
             string manifest = System.IO.Path.Combine(owner.Folder, Key(list, "manifest") + Manifest);
             if (System.IO.File.Exists(manifest))
+            {
                 System.IO.File.SetLastWriteTimeUtc(manifest, DateTime.UtcNow);
+                if (!owner.Dirty)
+                    return;
+            }
             else
                 Write(manifest, System.Text.Encoding.UTF8.GetBytes(list));
             if (last)
-                Tidy(owner.Folder);
+            {
+                string folder = owner.Folder;
+                System.Threading.Tasks.Task.Run(() =>
+                {
+                    try { Tidy(folder); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                });
+            }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
