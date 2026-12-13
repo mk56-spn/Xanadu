@@ -280,6 +280,17 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
   perspective, swaying; `RichExtrude` repeats the glyph's shape back along a depth, shaded near to far (a field read a
   step, so `steps` multiplies the look's cost on those pixels). Demo: `./run.sh game --stack=misc/kinetic_type`.
   Checked by eye.
+- **Bent type (`RichPathBends`, `engine/rich/path.xs`, `engine/rich/pose.xs`, 2026-12-13):** beside `RichPath`, the
+  letters themselves bend along the curve instead of riding it whole. Every per-glyph effect is affine, so
+  `richPose` folds them into one invertible map; rich_corners takes the glyph's quad through pose then curve
+  (`richPathBend`) and puts a quad, turned to the curve, round the result, padded by its edges' bulge. rich_look
+  takes each pixel back: the nearest curve point (analytic for an arc; for the others the nearest table segment within
+  the glyph's reach, then three Gauss-Newton steps), its arc length and distance across, then out of the pose, and
+  shades the flat glyph there. Stems follow the curve's normal, letters fan on the outside of a bend and pinch on the
+  inside, and every look (outline, extrude, gradient, marks, the caret) bends with them. No `RichTilt` on a bent text.
+  Cost on `misc/bent_type` (bench, 1920x1080): rich_look 32.9G cycles a frame bent against 19.6G with the same texts
+  rigid: ~1.2x the pixels and ~1.4x a pixel. Demo: `./run.sh game --stack=misc/bent_type` (a quadratic whose control
+  point swings, rigid against bent on one arc, a looping sine ticker). Checked by eye.
 - **Text input (`engine/rich/edit.xs`, 2026-12-12):** a rich text that also wears `TextEdit` is an editable field. Its
   text is `length` bytes of `richBytes` from `at` (room for `room`, `most` characters at most), stored as markup that
   reads as itself (a typed `[` is `[lb]`, `]` is `[rb]`), so it can be copied into any other rich text as is; while

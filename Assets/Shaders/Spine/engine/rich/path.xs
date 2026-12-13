@@ -1,4 +1,5 @@
 module engine.rich.path;
+use engine.rich.rich;
 
 // Rich text on a path: a laid text bent along a curve, each glyph whole at its own arc length and turned to the
 // tangent there (rich_corners, draw.xs, places it after its effects have moved it).
@@ -99,4 +100,101 @@ float2 richPathPlace(RichPath p, uint kind, bool loops, float4 box, float2 pen, 
     float2 down = float2(-tangent.y, tangent.x);     // the glyph's own down: a quarter turn on from its reading way
     float2 d = spot - mid;
     return at + tangent * d.x + down * (d.y + lineTop - box.y - p.lift);
+}
+
+// Bent text (`RichPathBends` beside `RichPath`): the letters themselves bend along the curve, not each glyph whole.
+// rich_corners puts a quad, turned to the curve, round the glyph's bent shape (its corners and edges taken through
+// richPathBend), and every pixel of it is taken back the other way (richPathUnbend: the curve's nearest point, its arc
+// length and the distance across), then out of the glyph's pose (pose.xs), so the look reads the flat glyph where the
+// pixel came from. Stems lean to the curve's normal, letters fan open on the outside of a bend and pinch on the
+// inside, and every effect still works on them. A bent text doesn't take a RichTilt. An arc always comes round its
+// circle; another curve wraps when it loops.
+
+public tag RichPathBends;
+
+/// The path's length and the arc length the box's left edge sits at this frame. `lens` is its table (unread for an arc).
+float2 richPathSpan(RichPath p, uint kind, float lens[RichPathSteps + 1u], float4 box)
+{
+    float total = kind == 0u ? abs(p.b.x) * max(p.a.z, 1.0) : lens[RichPathSteps];
+    float start = p.align == 1u ? (total - box.z) * 0.5 : p.align == 2u ? total - box.z : 0.0;
+    return float2(total, start + p.offset + p.speed * time);
+}
+
+/// What a bent text's arc length repeats by: an arc's circle, a looping curve's length, else 0 (it doesn't).
+float richPathPeriod(RichPath p, uint kind, bool loops, float total)
+{
+    return kind == 0u ? 6.2831853 * max(p.a.z, 1.0) : loops && total > 1.0 ? total : 0.0;
+}
+
+/// Flat point `f` (target pixels, laid in `box`) of glyph `g`, bent onto the path: x along the box is arc length, y
+/// is distance across from the glyph's own line, as richPathPlace has it. A looping curve wraps the glyph by its
+/// middle, so none tears at the seam.
+float2 richPathBend(RichPath p, uint kind, bool loops, float lens[RichPathSteps + 1u], float4 box, RichGlyph g, float2 f)
+{
+    float2 span = richPathSpan(p, kind, lens, box);
+    float s = span.y + f.x - box.x;
+    if (kind != 0u && loops && span.x > 1.0) s -= span.x * floor((span.y + g.at.x + g.advance * 0.5 - box.x) / span.x);
+    float2 tangent;
+    float2 at = richPathAt(p, kind, lens, s, tangent);
+    return at + float2(-tangent.y, tangent.x) * (f.y - g.at.y + g.lineTop - box.y - p.lift);
+}
+
+/// The arc length of the path's point nearest `at` (target pixels) and how far across from it `at` lies (along the
+/// glyph's down). Past either end a curve goes on straight, as richPathAt does; an arc's length runs 0..its circle
+/// from its start angle. A curve's nearest point: the nearest of its table's segments within arc lengths `near`
+/// (x to y, the glyph's reach), then three Gauss-Newton steps on the curve itself; its length then comes from the
+/// same table richPathAt reads, so the two undo each other.
+float2 richPathUnbend(RichPath p, uint kind, float lens[RichPathSteps + 1u], float2 near, float2 at)
+{
+    if (kind == 0u) {
+        float r = max(p.a.z, 1.0);
+        float turn = p.b.x >= 0.0 ? 1.0 : -1.0;
+        float2 v = at - p.a.xy;
+        float u = turn * (atan2(v.y, v.x) - p.a.w);
+        u -= 6.2831853 * floor(u / 6.2831853);
+        return float2(u * r, -turn * (length(v) - r));
+    }
+    uint first = 0u;
+    while (first + 1u < RichPathSteps && lens[first + 1u] < near.x) first++;
+    uint last = first + 1u;
+    while (last < RichPathSteps && lens[last] < near.y) last++;
+    float best = 1e30, u = 0.0;
+    float2 a = richCurveAt(p, kind, float(first) / float(RichPathSteps));
+    for (uint k = first + 1u; k <= last; k++) {
+        float2 b = richCurveAt(p, kind, float(k) / float(RichPathSteps));
+        float2 ab = b - a;
+        float h = saturate(dot(at - a, ab) / max(dot(ab, ab), 1e-6));
+        float2 off = at - a - ab * h;
+        float d2 = dot(off, off);
+        if (d2 < best) { best = d2; u = (float(k - 1u) + h) / float(RichPathSteps); }
+        a = b;
+    }
+    float e = 0.25 / float(RichPathSteps * 8u);
+    for (uint it = 0u; it < 3u; it++) {
+        float2 dp = (richCurveAt(p, kind, u + e) - richCurveAt(p, kind, u - e)) / (2.0 * e);
+        u = saturate(u + dot(at - richCurveAt(p, kind, u), dp) / max(dot(dp, dp), 1e-6));
+    }
+    float g = u * float(RichPathSteps);
+    uint seg = min(uint(g), RichPathSteps - 1u);
+    float s = lerp(lens[seg], lens[seg + 1u], g - float(seg));
+    float h2 = 0.125 / float(RichPathSteps);
+    float2 tangent = normalize(richCurveAt(p, kind, min(u + h2, 1.0)) - richCurveAt(p, kind, max(u - h2, 0.0)) + float2(1e-6, 0.0));
+    float2 v = at - richCurveAt(p, kind, u);
+    if (u <= 0.0 || u >= 1.0) s += dot(v, tangent);
+    return float2(s, dot(v, float2(-tangent.y, tangent.x)));
+}
+
+/// A bent glyph's flat point (target pixels, laid in `box`) for the pixel at `at`: the inverse of richPathBend.
+/// `middle` is the glyph's posed middle, flat; its pixels lie within `reach` of it along the path.
+float2 richPathFlat(RichPath p, uint kind, bool loops, float lens[RichPathSteps + 1u], float4 box, RichGlyph g,
+    float middle, float reach, float2 at)
+{
+    float2 span = richPathSpan(p, kind, lens, box);
+    float s = span.y + middle - box.x;
+    if (kind != 0u && loops && span.x > 1.0) s -= span.x * floor((span.y + g.at.x + g.advance * 0.5 - box.x) / span.x);
+    float2 sd = richPathUnbend(p, kind, lens, float2(s - reach, s + reach), at);
+    float x = box.x + sd.x - span.y;
+    float period = richPathPeriod(p, kind, loops, span.x);
+    if (period > 0.0) x -= period * round((x - g.at.x - g.advance * 0.5) / period);
+    return float2(x, sd.y + g.at.y - g.lineTop + box.y + p.lift);
 }

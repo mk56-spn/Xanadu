@@ -7,18 +7,16 @@ use engine.font.bands;
 use engine.rich.effects;
 use engine.rich.path;
 use engine.rich.kinetic;
+use engine.rich.pose;
 
 // Doll 2 and 3 of rich text. Every glyph comes three times (layout.xs): its background (still, the line's height under
 // its advance), its shadow and glow, and its ink. A glyph's corners are in its own space (pixels from its pen on the
 // baseline, y down) and go to the fragment as `local`, so whatever moves a glyph (wave, shake, swing, the typewriter's
 // pop) moves its whole shape, and the look reads the font strip where its own space says.
 
-float richOutBack(float k) { float m = k - 1.0; return 1.0 + 2.70158 * m * m * m + 1.70158 * m * m; }
-
-/// Seconds a glyph takes to show once revealed.
-public const float RichRevealTime = 0.28;
-
-// Doll 2: a glyph's quad for its layer, moved by its effects.
+// Doll 2: a glyph's quad for its layer, moved by its effects (its pose, pose.xs), then along a path or tilted. A bent
+// text's quad is the box round its bent shape in target pixels, and `local` carries those pixels: the look unbends
+// them (path.xs).
 system rich_corners
     each corner c < 6 of RichGlyph g of entity e (in RichState rs)
 {
@@ -37,13 +35,9 @@ system rich_corners
     if (layer == 0u) {
         bool caret = (g.fx & RichFxCursor) != 0u && g.index + 1u == rs.shown;
         need = g.back.a > 0.0 || g.link != 0u || caret;
-        lo = float2(0.0, g.lineTop - g.at.y);
-        hi = float2(g.advance, g.lineTop + g.lineHeight - g.at.y);
-        if ((g.fx & RichFxMark) != 0u) {
-            if ((g.fx & RichFxStart) != 0u) lo.x -= g.size * 0.4;
-            if ((g.fx & RichFxEnd) != 0u) hi.x += g.size * 0.4;
-        }
-        if (caret) hi.x += g.size * 0.2;
+        float4 back = richBackBox(g, caret);
+        lo = back.xy;
+        hi = back.zw;
     } else {
         lo = icon ? float2(g.advance * 0.5 - g.size * 0.55, -g.size * 0.9) : float2(-TextSpread, -TextBaseline - TextSpread) * s;
         hi = icon ? float2(g.advance * 0.5 + g.size * 0.55, g.size * 0.25) : lo + float2(TextCellW, TextCellH) * s;
@@ -68,68 +62,60 @@ system rich_corners
                            : !space || (g.flags & (RichUnder | RichStrike)) != 0u || g.link != 0u;
     }
     float2 l = lerp(lo, hi, uv);
-    float2 spot = g.at + l;
+    float2 spot = g.at;
     float reveal = rs.clock - g.revealAt;
     bool sung = has<RichSung>(e);     // karaoke shows every glyph before it is sung (kinetic.xs)
+    float4 box = get<DrawRect>(e.id).rect;
     if ((reveal < 0.0 && !sung) || !need) {
-        spot = g.at;
         l = float2(0.0, 0.0);
         lo = float2(0.0, 0.0);
         hi = float2(0.0, 0.0);
-    } else if (layer != 0u) {
-        float2 pivot = float2(g.advance * 0.5, -g.size * 0.32);
-        uint mode = (g.flags >> RichRevealShift) & RichRevealMask;
-        float2 bent = l;
-        if (mode == 6u) bent = float2(g.advance * 0.5, 0.0) + (l - float2(g.advance * 0.5, 0.0)) * richJelly(reveal - RichJellyFall);
-        float2 d = bent - pivot;
-        float lean = ((g.flags & RichItalic) != 0u ? 0.21 : 0.0) + g.shape.y;
-        d.x -= (bent.y + g.size * 0.1) * lean;
-        float idx = float(g.index);
-        float amp = g.motion.x, freq = g.motion.y;
-        float scale = 1.0, angle = 0.0;
-        float2 move = float2(0.0, 0.0);
-        uint f = g.flags;
-        if ((f & RichWave) != 0u) move.y += sin(time * freq * 2.0 + idx * 0.55) * amp;
-        if ((f & RichShake) != 0u) {
-            uint tick = uint(time * 24.0);
-            move += (float2(richHash(g.index, tick), richHash(g.index + 911u, tick)) - 0.5) * 2.0 * amp;
-        }
-        if ((f & RichTornado) != 0u) {
-            float a = time * freq * 2.0 + idx * 0.6;
-            move += float2(cos(a), sin(a)) * amp;
-        }
-        if ((f & RichPulse) != 0u) scale *= 1.0 + 0.16 * (0.5 + 0.5 * sin(time * freq * 2.0));
-        if ((f & RichSwing) != 0u) angle += sin(time * freq * 1.5 + idx * 0.45) * 0.3;
-        if ((f & RichBounce) != 0u) move.y -= abs(sin(time * freq * 1.5 + idx * 0.35)) * amp * 1.8;
-        if ((f & RichSpin) != 0u) angle += time * freq * 1.2 + idx * 0.4;
-
-        float k = saturate(reveal / RichRevealTime);
-        if (mode == 0u) { scale *= richOutBack(k); angle += (1.0 - k) * 0.6; }
-        else if (mode == 1u) move.y -= (1.0 - k) * (1.0 - k) * g.size * 0.9;
-        else if (mode == 6u) { float fall = 1.0 - saturate(reveal / RichJellyFall); move.y -= fall * fall * g.size * 0.7; }
+    } else {
         bool beat = has<RichBeat>(e);
-        if (beat || sung) richKineticMove(beat, beat ? get<RichBeat>(e.id) : RichBeat(), sung, sung ? get<RichSung>(e.id) : RichSung(), g.index, reveal, scale, move);
-
-        float cs = cos(angle), sn = sin(angle);
-        float2 turned = float2(d.x * cs - d.y * sn, d.x * sn + d.y * cs) * scale;
-        spot = g.at + pivot + turned + move;
-        if (g.shape.x != 0.0) {
-            // a [rotate] span turns as one piece about its middle
-            float2 middle = float2(g.at.x - g.shape.z, g.at.y - g.size * 0.32);
-            float rc = cos(g.shape.x), rs = sin(g.shape.x);
-            float2 o = spot - middle;
-            spot = middle + float2(o.x * rc - o.y * rs, o.x * rs + o.y * rc);
+        RichPose pose = richPose(g, reveal, layer == 0u, beat, beat ? get<RichBeat>(e.id) : RichBeat(), sung,
+            sung ? get<RichSung>(e.id) : RichSung(), box);
+        bool path = has<RichPath>(e);
+        uint kind = has<RichOnArc>(e) ? 0u : has<RichOnQuadratic>(e) ? 1u : has<RichOnCubic>(e) ? 2u : has<RichOnSine>(e) ? 3u : 4u;
+        if (path && has<RichPathBends>(e)) {
+            // bent: a quad turned to the curve at the glyph's middle, round its corners and edges taken through the
+            // curve, over by the bulge between them (a quarter of an edge's middle off its chord, for an arc)
+            RichPath rp = get<RichPath>(e.id);
+            bool loops = has<RichPathLoops>(e);
+            float lens[RichPathSteps + 1u];
+            if (kind != 0u) richPathTable(rp, kind, lens);
+            float2 bent[9];
+            for (uint k = 0u; k < 9u; k++)
+                bent[k] = richPathBend(rp, kind, loops, lens, box, g, richPosed(pose, lerp(lo, hi, float2(float(k % 3u), float(k / 3u)) * 0.5)));
+            float2 at = bent[4];
+            float2 t = normalize(bent[5] - bent[3] + float2(1e-6, 0.0));
+            float2 n = float2(-t.y, t.x);
+            float2 mn = float2(1e9, 1e9), mx = float2(-1e9, -1e9);
+            for (uint k = 0u; k < 9u; k++) {
+                float2 f = float2(dot(bent[k] - at, t), dot(bent[k] - at, n));
+                mn = min(mn, f);
+                mx = max(mx, f);
+            }
+            float bulge = max(length(bent[1] - (bent[0] + bent[2]) * 0.5), length(bent[7] - (bent[6] + bent[8]) * 0.5));
+            float pad = 1.5 + 0.3 * bulge;
+            float2 f = lerp(mn - pad, mx + pad, uv);
+            spot = at + t * f.x + n * f.y;
+            l = spot;
+            lo = mn - pad;
+            hi = mx + pad;
+        } else {
+            spot = richPosed(pose, l);
+            if (path) {
+                // whole glyphs ride the path, each turned to its tangent at its middle
+                float2 pen = g.at;
+                if (beat) {
+                    RichBeat b = get<RichBeat>(e.id);
+                    pen = box.xy + box.zw * 0.5 + (pen - box.xy - box.zw * 0.5) * (1.0 + b.thump * richKick(b, 0u));
+                }
+                spot = richPathPlace(get<RichPath>(e.id), kind, has<RichPathLoops>(e), box, pen, g.advance, g.lineTop, spot);
+            }
+            if (has<RichTilt>(e)) spot = richTiltPlace(get<RichTilt>(e.id), box, spot);
         }
     }
-    // kinetic.xs and path.xs: the whole text's thump, its path, its tilt
-    float4 box = get<DrawRect>(e.id).rect;
-    float2 pen = g.at;
-    if (has<RichBeat>(e)) { RichBeat b = get<RichBeat>(e.id); spot = richThump(b, box, spot); pen = richThump(b, box, pen); }
-    if (has<RichPath>(e)) {
-        uint kind = has<RichOnArc>(e) ? 0u : has<RichOnQuadratic>(e) ? 1u : has<RichOnCubic>(e) ? 2u : has<RichOnSine>(e) ? 3u : 4u;
-        spot = richPathPlace(get<RichPath>(e.id), kind, has<RichPathLoops>(e), box, pen, g.advance, g.lineTop, spot);
-    }
-    if (has<RichTilt>(e)) spot = richTiltPlace(get<RichTilt>(e.id), box, spot);
     c.place(spot, uv, l, hi - lo);
 }
 
@@ -219,13 +205,29 @@ system rich_look
     uint* ba = font_bands.bandAt;
     uint* br = font_bands.bandRefs;
     float sc = max(g.size / TextEm, 1e-4);
-    float2 q = px.local / sc;
+    float reveal = s.clock - g.revealAt;
+    // the pixel in the glyph's own space: as laid, or for a bent text, unbent off its path and out of its pose
+    float2 local = px.local;
+    uint layer = (g.flags >> RichLayerShift) & 3u;
+    bool bent = has<RichPath>(e) && has<RichPathBends>(e);
+    if (bent) {
+        RichPath rp = get<RichPath>(e.id);
+        uint kind = has<RichOnArc>(e) ? 0u : has<RichOnQuadratic>(e) ? 1u : has<RichOnCubic>(e) ? 2u : has<RichOnSine>(e) ? 3u : 4u;
+        float lens[RichPathSteps + 1u];
+        if (kind != 0u) richPathTable(rp, kind, lens);
+        bool beat = has<RichBeat>(e), sung = has<RichSung>(e);
+        RichPose pose = richPose(g, reveal, layer == 0u, beat, beat ? get<RichBeat>(e.id) : RichBeat(), sung,
+            sung ? get<RichSung>(e.id) : RichSung(), r.rect);
+        float middle = richPosed(pose, float2(g.advance * 0.5, -g.size * 0.35)).x;
+        local = richUnposed(pose, richPathFlat(rp, kind, has<RichPathLoops>(e), lens, r.rect, g, middle,
+            g.advance * 0.5 + g.size, px.local));
+    }
+    float2 q = local / sc;
     float2 fw2 = fwidth(q);
     float texel = max(max(fw2.x, fw2.y), 1e-3);
     float edge = 0.75 * texel / (2.0 * TextSpread);
-    uint layer = (g.flags >> RichLayerShift) & 3u;
     uint mode = (g.flags >> RichRevealShift) & RichRevealMask;
-    float k = saturate((s.clock - g.revealAt) / RichRevealTime);
+    float k = saturate(reveal / RichRevealTime);
     float shownBy = mode == 3u || mode == 4u || mode == 5u || has<RichSung>(e) ? 1.0 : mode == 2u ? k : saturate(k * 3.0);
     bool spoiler = (g.fx & RichFxSpoiler) != 0u;
     bool hidden = spoiler && s.hover != g.link && s.clicked != g.link;
@@ -241,11 +243,18 @@ system rich_look
 
     if (layer == 0u) {
         col = g.back;
+        if (bent) {
+            // the quad is the bent shape's box: only the background's own box inside it is painted
+            float4 back = richBackBox(g, (g.fx & RichFxCursor) != 0u && g.index + 1u == s.shown);
+            float2 fw = max(fwidth(local), float2(1e-3, 1e-3));
+            float2 inside = saturate((min(local - back.xy, back.zw - local)) / fw + 0.5);
+            col.a *= inside.x * inside.y;
+        }
         if ((g.fx & RichFxMark) != 0u)
-            col.a *= richMark(px.local, g.at.x + px.local.x, g.size, g.advance, (g.fx & RichFxStart) != 0u, (g.fx & RichFxEnd) != 0u);
+            col.a *= richMark(local, g.at.x + local.x, g.size, g.advance, (g.fx & RichFxStart) != 0u, (g.fx & RichFxEnd) != 0u);
         if (spoiler) {
             float2 lo = float2(0.0, g.lineTop - g.at.y);
-            float4 cover = richSpoiler(px.local, lo, lo + float2(g.advance, g.lineHeight), g.at + px.local,
+            float4 cover = richSpoiler(local, lo, lo + float2(g.advance, g.lineHeight), g.at + local,
                 (g.fx & RichFxStart) != 0u, (g.fx & RichFxEnd) != 0u, time);
             col = richOver(hidden ? cover : float4(cover.rgb, cover.a * 0.25), col);
         }
@@ -255,7 +264,7 @@ system rich_look
             // the caret, just past the last glyph typed: solid while typing, blinking once done
             float x0 = g.advance + g.size * 0.05, x1 = x0 + max(g.size * 0.08, 2.0);
             float on = s.typing != 0u ? 1.0 : smoothstep(-0.15, 0.15, sin(s.clock * 6.0));
-            float bar = saturate(min(px.local.x - x0, x1 - px.local.x) + 0.5) * saturate(min(px.local.y + g.size * 0.8, g.size * 0.2 - px.local.y) + 0.5);
+            float bar = saturate(min(local.x - x0, x1 - local.x) + 0.5) * saturate(min(local.y + g.size * 0.8, g.size * 0.2 - local.y) + 0.5);
             col = richOver(float4(g.colour.rgb, g.colour.a * bar * on), col);
             shownBy = 1.0;
         }
@@ -283,7 +292,7 @@ system rich_look
     } else {
         float4 fill = g.colour;
         if ((g.flags & RichRainbow) != 0u) fill.rgb = richHue(frac(idx * 0.045 - time * 0.35)) * 0.8 + 0.25;
-        if (has<RichSung>(e)) fill = richSungFill(get<RichSung>(e.id), g, s.clock - g.revealAt, px.local.x, fill);    // karaoke (kinetic.xs)
+        if (has<RichSung>(e)) fill = richSungFill(get<RichSung>(e.id), g, s.clock - g.revealAt, local.x, fill);    // karaoke (kinetic.xs)
         if (hovered) fill.rgb = lerp(fill.rgb, float3(1.0, 1.0, 1.0), 0.45);
         float ink;
         float inkReach = richReach(th - edge, th + edge);
@@ -300,7 +309,7 @@ system rich_look
             fill.rgb = ink > 0.0 ? fill.rgb * float3(fr, fg, fb) / ink + float3(fr - fg, 0.0, fb - fg) * 0.35 : fill.rgb;
         } else if ((g.fx & RichFxHolo) != 0u) {
             // projected: rows that slip now and then, colour fringes, scanlines, a band rolling down the box, a flicker
-            float y = g.at.y + px.local.y;
+            float y = g.at.y + local.y;
             uint tick = uint(time * 18.0);
             float row = floor(y / 5.0);
             float slip = richHash(uint(row) * 3u + 11u, tick) > 0.94 ? (richHash(uint(row), tick + 5u) - 0.5) * 14.0 : 0.0;
@@ -338,7 +347,7 @@ system rich_look
         if (mode == 5u) fill.rgb = lerp(fill.rgb, richEmber(burn.y), saturate(burn.y * 1.6));
         if ((g.flags & RichShimmer) != 0u) {
             float sweep = frac(time * 0.45) * (r.rect.z + 400.0) - 200.0;
-            float x = g.at.x - r.rect.x + px.local.x - px.local.y * 0.5;
+            float x = g.at.x - r.rect.x + local.x - local.y * 0.5;
             fill.rgb = lerp(fill.rgb, float3(1.0, 1.0, 1.0), exp(-pow((x - sweep) / 26.0, 2.0)) * 0.85);
         }
         float wide = g.outline * TextEm / (2.0 * TextSpread);
