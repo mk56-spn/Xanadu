@@ -146,14 +146,15 @@ internal sealed class ReadScopes : QuerySystem<SourceText, Label>
     /// <summary>The scopes as entities, each under the innermost one round it (or the file); each name word linked to its innermost.</summary>
     private void Nest(Entity file, Entity[] words, List<(Reach Reach, Tags Kind)> found)
     {
+        Entity[] items = Analysis.Items(file);
         var open = new Stack<(Entity Scope, int End)>();
-        int w = 0;
+        int w = 0, itemIdx = 0;
         foreach (var (reach, kind) in found.OrderBy(scope => scope.Reach.Start).ThenByDescending(scope => scope.Reach.End))
         {
             w = Link(words, w, reach.Start, open);
             Entity scope = Query.Store.CreateEntity(reach);
             scope.AddTags(kind);
-            (open.Count > 0 ? open.Peek().Scope : ItemAt(file, reach.Start)).AddChild(scope);
+            (open.Count > 0 ? open.Peek().Scope : ItemAt(file, items, ref itemIdx, reach.Start)).AddChild(scope);
             open.Push((scope, reach.End));
         }
 
@@ -161,10 +162,18 @@ internal sealed class ReadScopes : QuerySystem<SourceText, Label>
     }
 
     /// <summary>The item of the file round an offset; the file itself when none is.</summary>
-    private static Entity ItemAt(Entity file, int offset) =>
-        Analysis.Items(file).FirstOrDefault(item => item.GetComponent<Parsed>().Item.At is var at && at.Start <= offset && offset < at.End) is { IsNull: false } item
-            ? item
-            : file;
+    private static Entity ItemAt(Entity file, Entity[] items, ref int itemIdx, int offset)
+    {
+        while (itemIdx < items.Length && items[itemIdx].GetComponent<Parsed>().Item.At.End <= offset)
+            itemIdx++;
+        if (itemIdx < items.Length)
+        {
+            Span at = items[itemIdx].GetComponent<Parsed>().Item.At;
+            if (at.Start <= offset && offset < at.End)
+                return items[itemIdx];
+        }
+        return file;
+    }
 
     /// <summary>Links the name words from <paramref name="w"/> that start before <paramref name="until"/> to the scope round them.</summary>
     private static int Link(Entity[] words, int w, int until, Stack<(Entity Scope, int End)> open)
@@ -344,17 +353,27 @@ internal sealed class ReadLocals : QuerySystem<SourceText, Label>
             system.Repeat?.Round,
         ];
         int open = system.Body.Start - 1;
+        int lo = 0, hi = tokens.Length;
+        while (lo < hi)
+        {
+            int mid = lo + ((hi - lo) >> 1);
+            if (tokens[mid].Start < system.At.Start) lo = mid + 1;
+            else hi = mid;
+        }
+        int first = lo;
         foreach (string? name in names)
         {
             if (name is null)
                 continue;
-            int k = Array.FindIndex(tokens, (token) =>
-                token.Start >= system.At.Start && token.Start < open && token.IsWord && token.Text == name);
-            while (k >= 0 && (!words[k].HasComponent<Inside>() || words[k].Tags.Has<Word.Keyword>() || words[k].GetIncomingLinks<Declares>().Count > 0))
-                k = Array.FindIndex(tokens, k + 1, token =>
-                    token.Start >= system.At.Start && token.Start < open && token.IsWord && token.Text == name);
-            if (k >= 0)
+            for (int k = first; k < tokens.Length && tokens[k].Start < open; k++)
+            {
+                if (!tokens[k].IsWord || tokens[k].Text != name)
+                    continue;
+                if (!words[k].HasComponent<Inside>() || words[k].Tags.Has<Word.Keyword>() || words[k].GetIncomingLinks<Declares>().Count > 0)
+                    continue;
                 Declare(words[k].GetComponent<Inside>().Scope, words[k], Tags.Get<Kind.Domain>(), null);
+                break;
+            }
         }
     }
 }

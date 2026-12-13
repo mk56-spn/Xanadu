@@ -142,11 +142,16 @@ internal static class SlangCache
     /// </summary>
     internal const string Optimisation = "-O1";
 
+    private static readonly string CompilerVersion =
+        typeof(Slangc.NET.SlangCompiler).Assembly.GetName().Version?.ToString() ?? "";
+
+    public static string HashText(string text) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)))[..32];
+
     public static string Key(string source, string flags)
     {
-        string version = typeof(Slangc.NET.SlangCompiler).Assembly.GetName().Version?.ToString() ?? "";
         byte[] hash = System.Security.Cryptography.SHA256.HashData(
-            System.Text.Encoding.UTF8.GetBytes($"{version}\n{LibraryHash}\n{Optimisation}\n{flags}\n{source}"));
+            System.Text.Encoding.UTF8.GetBytes($"{CompilerVersion}\n{LibraryHash}\n{Optimisation}\n{flags}\n{source}"));
         return Convert.ToHexString(hash)[..32];
     }
 

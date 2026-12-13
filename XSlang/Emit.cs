@@ -15,24 +15,31 @@ public static class Emit
     public static string Plain(XsFile file)
     {
         var spans = new List<(Span At, string Text)>();
+        int tok = 0;
         foreach (Item item in file.Items)
         {
             if (item is SlangItem)
             {
-                Token first = file.Tokens.First(token => token.Start == item.At.Start);
+                while (tok < file.Tokens.Count && file.Tokens[tok].Start < item.At.Start)
+                    tok++;
+                Token first = tok < file.Tokens.Count && file.Tokens[tok].Start == item.At.Start
+                    ? file.Tokens[tok]
+                    : file.Tokens.First(token => token.Start == item.At.Start);
                 if (first.Is("const"))
                     spans.Add((new Span(first.Start, first.End), "static const"));
                 continue;
             }
 
-            spans.Add((item.At, Blank(item.At.Of(file.Text))));
+            spans.Add((item.At, Blank(file.Text.AsSpan(item.At.Start, item.At.End - item.At.Start))));
         }
 
         return Replaced(file.Text, spans);
     }
 
     /// <summary>Text the same height as <paramref name="text"/>: its line breaks, nothing else.</summary>
-    public static string Blank(string text) => new('\n', text.Count(c => c == '\n'));
+    public static string Blank(string text) => Blank(text.AsSpan());
+
+    private static string Blank(ReadOnlySpan<char> text) => new('\n', text.Count('\n'));
 
     /// <summary><paramref name="text"/> with each span replaced; spans don't overlap.</summary>
     public static string Replaced(string text, IEnumerable<(Span At, string Text)> spans)

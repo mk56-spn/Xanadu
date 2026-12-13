@@ -38,10 +38,19 @@ public static class SpineBackend
         SpineSlangCodegen.EmittedModule emitted = SpineSlangCodegen.EmitAll(ir, instrumentation, prepared.HasAmbient);
         string reflectionFolder = Path.Combine(Path.GetTempPath(), "xanadu-spine-reflect");
 
-        CompiledShader[] computeSpirv = CompileStage(emitted.SharedHeader, emitted.ComputeEntries, samplerSpace: 0, uniformSpace: 3, reflectionFolder, library);
-        CompiledShader[] meshSpirv = CompileStage(emitted.SharedHeader, emitted.MeshEntries, samplerSpace: 0, uniformSpace: 3, reflectionFolder, library);
-        CompiledShader[] fragSpirv = CompileStage(emitted.SharedHeader, emitted.FragmentEntries, samplerSpace: 2, uniformSpace: 3, reflectionFolder, library);
-        CompiledShader[] vertSpirv = CompileStage(emitted.SharedHeader, emitted.VertexEntries, samplerSpace: 0, uniformSpace: 3, reflectionFolder, library);
+        CompiledShader[] computeSpirv = [], meshSpirv = [], fragSpirv = [], vertSpirv = [];
+        try
+        {
+            System.Threading.Tasks.Parallel.Invoke(
+                () => computeSpirv = CompileStage(emitted.SharedHeader, emitted.ComputeEntries, samplerSpace: 0, uniformSpace: 3, reflectionFolder, library, needReflection: true),
+                () => meshSpirv = CompileStage(emitted.SharedHeader, emitted.MeshEntries, samplerSpace: 0, uniformSpace: 3, reflectionFolder, library, needReflection: false),
+                () => fragSpirv = CompileStage(emitted.SharedHeader, emitted.FragmentEntries, samplerSpace: 2, uniformSpace: 3, reflectionFolder, library, needReflection: false),
+                () => vertSpirv = CompileStage(emitted.SharedHeader, emitted.VertexEntries, samplerSpace: 0, uniformSpace: 3, reflectionFolder, library, needReflection: false));
+        }
+        catch (AggregateException ae)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(ae.Flatten().InnerExceptions[0]);
+        }
 
         var byEntry = new Dictionary<string, CompiledShader>(StringComparer.Ordinal);
         for (int i = 0; i < emitted.ComputeEntries.Count; i++)
@@ -163,7 +172,7 @@ public static class SpineBackend
         string prelude = SpineFusedCodegen.Prelude(steps, runs, ahead, emitted.Dispatches, emitted.Fuse, batched);
         List<SpineSlangCodegen.EmittedEntry> entries = [.. runs.Select((r, k) => new SpineSlangCodegen.EmittedEntry(SpineFusedCodegen.Entry(k), "compute",
             (k == 0 ? prelude : "") + SpineFusedCodegen.Source(k, steps, r.Start, r.Count, ahead[k], emitted.Dispatches), SpineFusedCodegen.Entry(k), -1))];
-        CompiledShader[] compiled = CompileStage(emitted.SharedHeader, entries, samplerSpace: 0, uniformSpace: 3, reflectionFolder, library);
+        CompiledShader[] compiled = CompileStage(emitted.SharedHeader, entries, samplerSpace: 0, uniformSpace: 3, reflectionFolder, library, needReflection: false);
         return [.. runs.Select((r, k) => new SpineFusedRun(r.Start, r.Count, PatchSpirv(compiled[k], targetUniformSet: 2), ahead[k]))];
     }
 
@@ -173,7 +182,8 @@ public static class SpineBackend
         int samplerSpace,
         int uniformSpace,
         string reflectionFolder,
-        string? library)
+        string? library,
+        bool needReflection = true)
     {
         if (entries.Count == 0)
             return [];
@@ -187,10 +197,11 @@ public static class SpineBackend
             defines: [],
             bindGlobals: false,
             reflectionFolder,
-            moduleFolder: _ => null,
+            moduleFolder: _ => library,
             libraryPath: library,
             addSlangTicks: _ => { },
-            wrapSingle: false);
+            wrapSingle: false,
+            needReflection: needReflection);
     }
 
     private static CompiledShader PatchSpirv(CompiledShader shader, int targetUniformSet)

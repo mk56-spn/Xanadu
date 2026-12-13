@@ -43,16 +43,23 @@ internal static class StatementScanner
         return found;
     }
 
+    private static readonly string[] AddWords = ["to"];
+    private static readonly string[] RemoveWords = ["from"];
+    private static readonly string[] IsNoneWords = ["none"];
+    private static readonly string[] FragmentWords = ["fragment"];
+    private static readonly string[] RasterKeywords = ["grid", "quad", "item", "of", "corners", "as", "list", "strip"];
+    private static readonly string[] MergeWords = ["into", "with", "blend", "frame"];
+
     private static void MarkWords(IReadOnlyList<Token> tokens, StatementKind statement, int k, int end, HashSet<int> keywords)
     {
         string[] words = statement switch
         {
-            StatementKind.Add => ["to"],
-            StatementKind.Remove => ["from"],
-            StatementKind.IsNone => ["none"],
-            StatementKind.Fragment => ["fragment"],
-            StatementKind.Raster => ["grid", "quad", "item", "of", "corners", "as", "list", "strip"],
-            StatementKind.Merge => ["into", "with", "blend", "frame"],
+            StatementKind.Add => AddWords,
+            StatementKind.Remove => RemoveWords,
+            StatementKind.IsNone => IsNoneWords,
+            StatementKind.Fragment => FragmentWords,
+            StatementKind.Raster => RasterKeywords,
+            StatementKind.Merge => MergeWords,
             _ => [],
         };
         keywords.Add(k);
@@ -75,14 +82,22 @@ internal static class StatementScanner
         return at < to && tokens[at].Is(word);
     }
 
-    private static int Until(IReadOnlyList<Token> tokens, int k, int to, params string[] stops)
+    private static int Until(IReadOnlyList<Token> tokens, int k, int to, params ReadOnlySpan<string> stops)
     {
         int depth = 0;
         for (int at = k + 1; at < to; at++)
         {
-            if (depth == 0 && stops.Any(tokens[at].Is))
-                return at;
-            depth += tokens[at].Is("(") || tokens[at].Is("[") ? 1 : tokens[at].Is(")") || tokens[at].Is("]") ? -1 : 0;
+            Token tok = tokens[at];
+            if (depth == 0)
+            {
+                for (int s = 0; s < stops.Length; s++)
+                {
+                    if (tok.Is(stops[s]))
+                        return at;
+                }
+            }
+            if (tok.Kind == TokenKind.Punct)
+                depth += tok.Text is "(" or "[" ? 1 : tok.Text is ")" or "]" ? -1 : 0;
         }
 
         return to;

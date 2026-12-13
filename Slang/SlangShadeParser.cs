@@ -28,6 +28,9 @@ internal static partial class SlangShadeParser
     [GeneratedRegex(@"\b[A-Za-z_]\w*\b")]
     private static partial Regex Ident();
 
+    [GeneratedRegex(@"^(?:if|for|while|switch|else)\b")]
+    private static partial Regex ControlStmt();
+
     public static List<SplitStatement> ParseStatements(string source, string blanked, int from, int to)
     {
         var list = new List<SplitStatement>();
@@ -139,7 +142,7 @@ internal static partial class SlangShadeParser
         }
 
         string text = StripLeadingComments(source[start..end]).Trim();
-        bool control = isControl || Regex.IsMatch(code, @"^(?:if|for|while|switch|else)\b");
+        bool control = isControl || ControlStmt().IsMatch(code);
         var ids = new HashSet<string>(Ident().Matches(raw).Select(m => m.Value), StringComparer.Ordinal);
         if (declName is not null)
             ids.Remove(declName);

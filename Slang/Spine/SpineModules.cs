@@ -34,27 +34,30 @@ public static class SpineModules
         params string[] searchDirectories)
     {
         var entries = entryFiles.ToList();
-        // The entries' own modules count as loaded: one an entry uses is the entry's text (an edit), not the disk's.
-        var loadedModules = new HashSet<string>(
-            entries.SelectMany(entry => Parser.ParseFile(entry.Label, entry.Text).Items.OfType<ModuleItem>()).Select(m => m.Name),
-            StringComparer.Ordinal);
+        var loadedModules = new HashSet<string>(StringComparer.Ordinal);
+        foreach ((_, string text) in entries)
+        {
+            (List<string> mods, _) = ScanHeader(text);
+            loadedModules.UnionWith(mods);
+        }
+
         var orderedImports = new List<(string Label, string Text)>();
         var queue = new Queue<(string Label, string Text)>(entries);
 
         while (queue.Count > 0)
         {
-            (string label, string text) = queue.Dequeue();
-            XsFile parsed = Parser.ParseFile(label, text);
-            foreach (ImportItem imp in parsed.Items.OfType<ImportItem>())
+            (_, string text) = queue.Dequeue();
+            (_, List<string> imports) = ScanHeader(text);
+            foreach (string imp in imports)
             {
-                if (!loadedModules.Add(imp.Module))
+                if (!loadedModules.Add(imp))
                     continue;
-                string? path = FindModuleFile(imp.Module, searchDirectories);
+                string? path = FindModuleFile(imp, searchDirectories);
                 if (path is null)
-                    throw new FileNotFoundException($"XSlang module '{imp.Module}' not found in search directories.", imp.Module);
+                    throw new FileNotFoundException($"XSlang module '{imp}' not found in search directories.", imp);
                 string modText = File.ReadAllText(path);
                 // Labelled by its path under the search directory, as the IDE labels a stack's files: its problems say which.
-                var modFile = (imp.Module.Replace('.', '/') + ".xs", modText);
+                var modFile = (imp.Replace('.', '/') + ".xs", modText);
                 orderedImports.Add(modFile);
                 queue.Enqueue(modFile);
             }
@@ -75,10 +78,10 @@ public static class SpineModules
         var seen = new HashSet<string>(StringComparer.Ordinal);
         for (int i = 0; i < files.Count; i++)
         {
-            XsFile parsed = Parser.ParseFile(Path.GetFileName(files[i]), File.ReadAllText(files[i]));
-            foreach (ImportItem imp in parsed.Items.OfType<ImportItem>())
+            (_, List<string> imports) = ScanHeader(File.ReadAllText(files[i]));
+            foreach (string imp in imports)
             {
-                if (!seen.Add(imp.Module) || FindModuleFile(imp.Module, searchDirectories) is not { } path)
+                if (!seen.Add(imp) || FindModuleFile(imp, searchDirectories) is not { } path)
                     continue;
                 string full = Path.GetFullPath(path);
                 if (!files.Contains(full))
@@ -87,6 +90,71 @@ public static class SpineModules
         }
 
         return files;
+    }
+
+    /// <summary>Lightweight top-level scan for <c>module a.b;</c> and <c>use a.b;</c>, avoiding a full lex/parse pass.</summary>
+    private static (List<string> Modules, List<string> Imports) ScanHeader(string text)
+    {
+        List<string> modules = [], imports = [];
+        int i = 0, n = text.Length, braceDepth = 0;
+        while (i < n)
+        {
+            char c = text[i];
+            if (char.IsWhiteSpace(c)) { i++; continue; }
+            if (c == '/' && i + 1 < n && text[i + 1] == '/') { while (i < n && text[i] != '\n') i++; continue; }
+            if (c == '/' && i + 1 < n && text[i + 1] == '*')
+            {
+                int close = text.IndexOf("*/", i + 2, StringComparison.Ordinal);
+                i = close < 0 ? n : close + 2;
+                continue;
+            }
+            if (c is '"' or '\'')
+            {
+                i++;
+                while (i < n && text[i] != c)
+                    i += text[i] == '\\' ? 2 : 1;
+                i = Math.Min(n, i + 1);
+                continue;
+            }
+            if (c == '{') { braceDepth++; i++; continue; }
+            if (c == '}') { if (braceDepth > 0) braceDepth--; i++; continue; }
+
+            if (braceDepth == 0 && (char.IsLetter(c) || c == '_'))
+            {
+                int start = i;
+                while (i < n && (char.IsLetterOrDigit(text[i]) || text[i] == '_')) i++;
+                ReadOnlySpan<char> word = text.AsSpan(start, i - start);
+                if (word.SequenceEqual("module") || word.SequenceEqual("use"))
+                {
+                    bool isMod = word.Length == 6;
+                    if (ReadDottedName(text, ref i) is { } dotted)
+                        (isMod ? modules : imports).Add(dotted);
+                }
+                continue;
+            }
+
+            i++;
+        }
+
+        return (modules, imports);
+    }
+
+    private static string? ReadDottedName(string text, ref int i)
+    {
+        int n = text.Length;
+        while (i < n && char.IsWhiteSpace(text[i])) i++;
+        if (i >= n || !(char.IsLetter(text[i]) || text[i] == '_'))
+            return null;
+        int start = i;
+        while (i < n && (char.IsLetterOrDigit(text[i]) || text[i] is '_' or '.')) i++;
+        string name = text[start..i];
+        while (i < n && char.IsWhiteSpace(text[i])) i++;
+        if (i < n && text[i] == ';')
+        {
+            i++;
+            return name;
+        }
+        return null;
     }
 
     /// <summary>A module's file: its name is its path under a search directory (<c>game.swarm.hud</c> is <c>game/swarm/hud.xs</c>).</summary>

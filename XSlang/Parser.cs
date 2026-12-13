@@ -208,6 +208,7 @@ public static class Parser
         Token first = cursor.Peek();
         int from = cursor.At;
         string? name = null;
+        bool seenEquals = false;
         int depth = 0;
         while (!cursor.Done)
         {
@@ -219,11 +220,12 @@ public static class Parser
                 break;
             }
 
-            if (depth == 0 && token.Is("(") && name is null && cursor.At > from && cursor.Peek(-1).IsWord
-                && !Enumerable.Range(from, cursor.At - from).Any(k => cursor.Tokens[k].Is("=")))
+            if (depth == 0 && token.Is("(") && name is null && !seenEquals && cursor.At > from && cursor.Peek(-1).IsWord)
                 name = cursor.Peek(-1).Text;
             if (depth == 0 && (token.Is("struct") || token.Is("extension") || token.Is("enum") || token.Is("interface")) && cursor.Peek(1).IsWord)
                 name ??= cursor.Peek(1).Text;
+            if (token.Is("="))
+                seenEquals = true;
             cursor.Take();
             if (depth == 0 && token.Is(";"))
                 break;

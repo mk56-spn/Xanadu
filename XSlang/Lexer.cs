@@ -6,9 +6,34 @@ namespace XSlang;
 /// </summary>
 public static class Lexer
 {
-    /// <summary>The two-character operators, read as one token.</summary>
-    private static readonly string[] Pairs =
-        ["=>", "==", "!=", "<=", ">=", "&&", "||", "++", "--", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<", "::", "->"];
+    /// <summary>Cached single-character ASCII strings to avoid allocating on every punctuation token.</summary>
+    private static readonly string[] AsciiChars = BuildAsciiChars();
+
+    private static string[] BuildAsciiChars()
+    {
+        var table = new string[128];
+        for (int i = 0; i < 128; i++)
+            table[i] = ((char)i).ToString();
+        return table;
+    }
+
+    private static string? MatchPair(char a, char b) => a switch
+    {
+        '=' => b == '>' ? "=>" : b == '=' ? "==" : null,
+        '!' => b == '=' ? "!=" : null,
+        '<' => b == '=' ? "<=" : b == '<' ? "<<" : null,
+        '>' => b == '=' ? ">=" : null,
+        '&' => b == '&' ? "&&" : b == '=' ? "&=" : null,
+        '|' => b == '|' ? "||" : b == '=' ? "|=" : null,
+        '+' => b == '+' ? "++" : b == '=' ? "+=" : null,
+        '-' => b == '-' ? "--" : b == '=' ? "-=" : b == '>' ? "->" : null,
+        '*' => b == '=' ? "*=" : null,
+        '/' => b == '=' ? "/=" : null,
+        '%' => b == '=' ? "%=" : null,
+        '^' => b == '=' ? "^=" : null,
+        ':' => b == ':' ? "::" : null,
+        _ => null,
+    };
 
     /// <summary>
     /// The tokens of <paramref name="text"/>. An unclosed comment or string is a problem: added to
@@ -25,7 +50,7 @@ public static class Lexer
             problems.Add(error);
         }
 
-        List<Token> tokens = [];
+        List<Token> tokens = new(Math.Max(16, text.Length / 5));
         int i = 0, line = 1;
         bool lineStart = true;
         while (i < text.Length)
@@ -62,7 +87,7 @@ public static class Lexer
                     close = text.Length - 2;
                 }
 
-                line += Count(text, i, close, '\n');
+                line += text.AsSpan(i, close - i).Count('\n');
                 i = close + 2;
                 continue;
             }
@@ -106,9 +131,18 @@ public static class Lexer
             }
             else
             {
-                string pair = i + 1 < text.Length ? text.Substring(i, 2) : "";
-                i += Array.IndexOf(Pairs, pair) >= 0 ? 2 : 1;
-                tokens.Add(new Token(TokenKind.Punct, text[start..i], start, i, startLine));
+                string? pair = i + 1 < text.Length ? MatchPair(c, text[i + 1]) : null;
+                if (pair is not null)
+                {
+                    i += 2;
+                    tokens.Add(new Token(TokenKind.Punct, pair, start, i, startLine));
+                }
+                else
+                {
+                    i++;
+                    string single = c < 128 ? AsciiChars[c] : text[start..i];
+                    tokens.Add(new Token(TokenKind.Punct, single, start, i, startLine));
+                }
             }
         }
 
@@ -116,18 +150,6 @@ public static class Lexer
     }
 
     private static char At(string text, int i) => i < text.Length ? text[i] : '\0';
-
-    private static int Count(string text, int from, int to, char c)
-    {
-        int n = 0;
-        for (int k = from; k < to; k++)
-        {
-            if (text[k] == c)
-                n++;
-        }
-
-        return n;
-    }
 
     /// <summary>Past a number: digits, a point, an exponent with its sign, hex digits and a suffix.</summary>
     private static int Number(string text, int i)

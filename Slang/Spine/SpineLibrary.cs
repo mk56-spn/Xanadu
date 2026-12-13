@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -9,11 +10,15 @@ namespace Xanadu.Slang.Spine;
 /// <summary>
 /// The pure Slang library modules a plan imports (<c>import xanadu.math;</c>), prepared for Slang
 /// (Docs/xslang/spine.md §8): every module the imports reach, its arrow bodies lowered (<see cref="SlangArrows"/>),
-/// written into a folder named by their content for <c>-I</c>. Modules shaped for the old stack paradigm
-/// (<see cref="Refused"/>) are not imported: the Spine has its own world, scalars and bindings.
+/// precompiled to <c>.slang-module</c> files into a folder named by their content for <c>-I</c>. Modules shaped for
+/// the old stack paradigm (<see cref="Refused"/>) are not imported: the Spine has its own world, scalars and bindings.
 /// </summary>
 internal static class SpineLibrary
 {
+    private static readonly ConcurrentDictionary<string, Lazy<Prepared>> PreparedCache = new(StringComparer.Ordinal);
+    private static readonly string CompilerVersion =
+        typeof(Slangc.NET.SlangCompiler).Assembly.GetName().Version?.ToString() ?? "";
+
     /// <summary>Modules the Spine never imports, and why.</summary>
     private static readonly Dictionary<string, string> Refused = new(StringComparer.Ordinal)
     {
@@ -56,50 +61,132 @@ internal static class SpineLibrary
             string file = Path.Combine(libraryPath, module.Replace('.', Path.DirectorySeparatorChar) + ".slang");
             if (!File.Exists(file))
                 throw new InvalidOperationException($"Spine: {by} imports {module}, which isn't in the shader library ({file})");
-            string text = SlangArrows.Lowered(File.ReadAllText(file));
+            string text = SlangModules.AsGetters(SlangArrows.Lowered(File.ReadAllText(file)));
             sources[module] = text;
             foreach (string next in ImportsOf(text))
                 queue.Enqueue((next, module));
         }
 
         var hash = new StringBuilder();
+        hash.Append(CompilerVersion).Append('\n');
         foreach ((string module, string text) in sources)
             hash.Append(module).Append('\n').Append(text).Append('\n');
         string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(hash.ToString())))[..20];
-        string folder = Path.Combine(Path.GetTempPath(), "xanadu-spine-library", key);
+        string root = Path.Combine(Path.GetTempPath(), "xanadu-spine-library");
+        string folder = Path.Combine(root, key);
+        return PreparedCache.GetOrAdd(folder, _ => new Lazy<Prepared>(() => BuildFolder(root, folder, sources))).Value;
+    }
+
+    private static Prepared BuildFolder(string root, string folder, SortedDictionary<string, string> sources)
+    {
         if (Directory.Exists(folder))
-            return new Prepared(folder, sources.Keys);
+            return new Prepared(folder, [.. sources.Keys]);
 
+        string store = Path.Combine(root, "store");
         string staging = folder + "." + Guid.NewGuid().ToString("N")[..8];
-        foreach ((string module, string text) in sources)
-        {
-            string path = Path.Combine(staging, module.Replace('.', Path.DirectorySeparatorChar) + ".slang");
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, text);
-        }
-
         try
         {
-            Directory.Move(staging, folder);
+            foreach ((string module, string text) in sources)
+            {
+                string path = Path.Combine(staging, module.Replace('.', Path.DirectorySeparatorChar) + ".slang");
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, text);
+            }
+
+            PrecompileWaves(staging, store, sources);
+
+            try
+            {
+                Directory.Move(staging, folder);
+            }
+            catch (IOException) when (Directory.Exists(folder))
+            {
+                Directory.Delete(staging, recursive: true); // another compile wrote the same content first
+            }
+
+            return new Prepared(folder, [.. sources.Keys]);
         }
-        catch (IOException) when (Directory.Exists(folder))
+        finally
         {
-            Directory.Delete(staging, recursive: true); // another compile wrote the same content first
+            try
+            {
+                if (Directory.Exists(staging))
+                    Directory.Delete(staging, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+    }
+
+    private static void PrecompileWaves(string staging, string store, SortedDictionary<string, string> sources)
+    {
+        var depth = new Dictionary<string, int>(StringComparer.Ordinal);
+        var visiting = new HashSet<string>(StringComparer.Ordinal);
+        int Level(string name)
+        {
+            if (depth.TryGetValue(name, out int known))
+                return known;
+            if (!visiting.Add(name))
+                return 0;
+            int level = 0;
+            foreach (string imp in ImportsOf(sources[name]))
+                if (sources.ContainsKey(imp))
+                    level = Math.Max(level, Level(imp) + 1);
+            visiting.Remove(name);
+            return depth[name] = level;
         }
 
-        return new Prepared(folder, sources.Keys);
+        foreach (string name in sources.Keys)
+            Level(name);
+
+        var keys = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var wave in depth.GroupBy(p => p.Value).OrderBy(g => g.Key))
+        {
+            var toBuild = new List<(string Name, string Source, string Target, string Stored)>();
+            foreach (string name in wave.Select(p => p.Key).Order(StringComparer.Ordinal))
+            {
+                string source = Path.Combine(staging, name.Replace('.', Path.DirectorySeparatorChar) + ".slang");
+                string target = Path.ChangeExtension(source, ".slang-module");
+                string depKeys = string.Join('\n', ImportsOf(sources[name]).Where(sources.ContainsKey).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(i => keys.GetValueOrDefault(i, "")));
+                string modKey = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{CompilerVersion}\n{name}\n{depKeys}\n{sources[name]}")))[..24];
+                keys[name] = modKey;
+                string stored = Path.Combine(store, $"{name}-{modKey}.slang-module");
+                if (File.Exists(stored))
+                {
+                    File.Copy(stored, target, overwrite: true);
+                    continue;
+                }
+                toBuild.Add((name, source, target, stored));
+            }
+
+            if (toBuild.Count == 0)
+                continue;
+            System.Threading.Tasks.Parallel.ForEach(toBuild, item =>
+            {
+                if (SlangNative.BuildModule([item.Source, "-I", staging], out _) is not { } module)
+                    return;
+                File.WriteAllBytes(item.Target, module);
+                Directory.CreateDirectory(store);
+                string writing = item.Stored + "." + Guid.NewGuid().ToString("N")[..8];
+                File.WriteAllBytes(writing, module);
+                File.Move(writing, item.Stored, overwrite: true);
+            });
+        }
     }
 
     /// <summary>The modules a library module imports, by their dotted names.</summary>
-    private static IEnumerable<string> ImportsOf(string text)
+    private static List<string> ImportsOf(string text)
     {
-        foreach (string line in text.Split('\n'))
+        var imports = new List<string>();
+        foreach (ReadOnlySpan<char> rawLine in text.AsSpan().EnumerateLines())
         {
-            string t = line.Trim();
+            ReadOnlySpan<char> t = rawLine.Trim();
             if (t.StartsWith("__exported ", StringComparison.Ordinal))
                 t = t["__exported ".Length..].TrimStart();
-            if (t.StartsWith("import ", StringComparison.Ordinal) && t.EndsWith(';'))
-                yield return t[7..^1].Trim();
+            if (t.StartsWith("import ", StringComparison.Ordinal) && t.EndsWith(";"))
+                imports.Add(t[7..^1].Trim().ToString());
         }
+        return imports;
     }
 }

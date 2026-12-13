@@ -130,7 +130,7 @@ public static partial class SlangShaders
                     string code = StripComments(text);
                     // A marker on anything else would compile with whatever binding Slang picks: wrong data, no error.
                     MatchCollection declared = SlangModules.GlobalDeclaration().Matches(code);
-                    foreach (Match marker in Regex.Matches(code, @"\[Global\]"))
+                    foreach (Match marker in GlobalMarkerRegex().Matches(code))
                     {
                         if (declared.All(match => match.Index != marker.Index))
                         {
@@ -310,17 +310,17 @@ public static partial class SlangShaders
             ReadsDepth = SpirvScan.Binds(compiled.Spirv, 0, 0),
             Grid = DeformGrid.Of(source),
             Added = PreviewCamera.AddedDeform(source),
-            Translucent = Regex.IsMatch(StripComments(source), @"\[\s*Translucent\s*\]"),
+            Translucent = TranslucentRegex().IsMatch(StripComments(source)),
             StackBuffers = buffers,
         };
     }
 
     /// <summary>Whether an effect body declares <c>ItemVertex deform(…)</c>, and so its own vertex stage.</summary>
     public static bool Deforms(string source) =>
-        Regex.IsMatch(StripComments(source), @"\bItemVertex\s+deform\s*\(");
+        DeformsRegex().IsMatch(StripComments(source));
 
     private static string StripComments(string source) =>
-        Regex.Replace(Regex.Replace(source, @"/\*.*?\*/", " ", RegexOptions.Singleline), @"//[^\n]*", "");
+        SlangShadeParser.BlankComments(source);
 
     /// <summary>
     /// Where the first storage buffer (the first global) goes in the fragment's set 2:
@@ -330,8 +330,7 @@ public static partial class SlangShaders
     internal static int StorageBinding(string source)
     {
         int next = 3;
-        foreach (Match match in Regex.Matches(
-                     StripComments(source), @"vk::binding\(\s*(\d+)\s*,\s*2\s*\)"))
+        foreach (Match match in Binding2Regex().Matches(StripComments(source)))
             next = Math.Max(next, int.Parse(match.Groups[1].Value) + 1);
         return next;
     }
@@ -457,23 +456,24 @@ public static partial class SlangShaders
     {
         var imports = new System.Text.StringBuilder();
         var exports = new System.Text.StringBuilder();
-        var body = new System.Text.StringBuilder();
-        foreach (string line in source.ReplaceLineEndings("\n").Split('\n'))
+        var body = new System.Text.StringBuilder(source.Length);
+        foreach (ReadOnlySpan<char> line in source.AsSpan().EnumerateLines())
         {
-            if (line.TrimStart().StartsWith("import ", StringComparison.Ordinal))
+            ReadOnlySpan<char> trimmed = line.TrimStart();
+            if (trimmed.StartsWith("import ", StringComparison.Ordinal))
             {
-                imports.AppendLine(line);
+                imports.Append(line).AppendLine();
                 body.AppendLine();
             }
             // An export gives a library's extern name (xanadu.vis's Geometries) a type of the stack's: it links by its
             // global name, so it goes outside the stack's namespace, naming the stack's types from there.
-            else if (line.TrimStart().StartsWith("export ", StringComparison.Ordinal))
+            else if (trimmed.StartsWith("export ", StringComparison.Ordinal))
             {
-                exports.AppendLine(line);
+                exports.Append(line).AppendLine();
                 body.AppendLine();
             }
             else
-                body.AppendLine(line);
+                body.Append(line).AppendLine();
         }
 
         string label = name.Replace("\"", "'");

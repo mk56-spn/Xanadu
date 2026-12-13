@@ -80,22 +80,37 @@ internal sealed class Cursor(IReadOnlyList<Token> tokens, string label)
     /// The text of an expression: tokens up to (not taking) a <c>,</c> <c>;</c> <c>)</c> <c>]</c> or <c>{</c> at depth 0,
     /// or one of the words in <paramref name="stops"/>.
     /// </summary>
-    public string Expression(params string[] stops)
+    public string Expression(params ReadOnlySpan<string> stops)
     {
         int from = At, depth = 0;
         while (!Done)
         {
             Token token = Peek();
-            if (depth == 0 && (token.Is(",") || token.Is(";") || token.Is(")") || token.Is("]") || token.Is("{") || token.Is("}")
-                || (token.IsWord && Array.IndexOf(stops, token.Text) >= 0)))
-                break;
-            depth += token.Is("(") || token.Is("[") ? 1 : token.Is(")") || token.Is("]") ? -1 : 0;
+            if (depth == 0)
+            {
+                if (token.Kind == TokenKind.Punct && token.Text is "," or ";" or ")" or "]" or "{" or "}")
+                    break;
+                if (token.IsWord && Contains(stops, token.Text))
+                    break;
+            }
+            if (token.Kind == TokenKind.Punct)
+                depth += token.Text is "(" or "[" ? 1 : token.Text is ")" or "]" ? -1 : 0;
             At++;
         }
 
         if (At == from)
             throw Error("expected a value");
         return Text(from, At);
+    }
+
+    private static bool Contains(ReadOnlySpan<string> stops, string word)
+    {
+        for (int i = 0; i < stops.Length; i++)
+        {
+            if (stops[i] == word)
+                return true;
+        }
+        return false;
     }
 
     /// <summary>At a <c>{</c>: past its matching <c>}</c>; the span inside the braces.</summary>
@@ -113,9 +128,22 @@ internal sealed class Cursor(IReadOnlyList<Token> tokens, string label)
     }
 
     /// <summary>The source text from token <paramref name="from"/> up to token <paramref name="to"/>, as written, spaces collapsed.</summary>
-    public string Text(int from, int to) =>
-        string.Join("", Enumerable.Range(from, to - from).Select(k =>
-            (k > from && tokens[k].Start > tokens[k - 1].End ? " " : "") + tokens[k].Text));
+    public string Text(int from, int to)
+    {
+        int count = to - from;
+        if (count <= 0)
+            return "";
+        if (count == 1)
+            return tokens[from].Text;
+        var built = new System.Text.StringBuilder(count * 6);
+        for (int k = from; k < to; k++)
+        {
+            if (k > from && tokens[k].Start > tokens[k - 1].End)
+                built.Append(' ');
+            built.Append(tokens[k].Text);
+        }
+        return built.ToString();
+    }
 
     public XsError Error(string message) => new(label, Done ? (tokens.Count > 0 ? tokens[^1].Line : 1) : tokens[At].Line, message);
 
