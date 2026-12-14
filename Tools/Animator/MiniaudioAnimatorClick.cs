@@ -1,25 +1,21 @@
 using System.IO;
-using System.Runtime.InteropServices;
-using System.Text;
-using Miniaudio;
-using Xanadu.Core.Storage;
+using Xanadu.Audio;
 using Xanadu.Model.Animator;
 
 namespace Xanadu.Tools.Animator;
 
 /// <summary>
-/// The metronome click: a short, decaying sine tick made in code, so the tool
-/// ships no audio file. An attack's beat clicks higher and louder than the beats
-/// between. The ticks are written once to <c>user://animator</c> as WAVs and
-/// played through miniaudio, as the game plays its songs.
+/// The metronome click: a short, decaying sine tick synthesized in memory (no temp files)
+/// and played through <see cref="AudioEngine"/>.
 /// </summary>
-public sealed unsafe class MiniaudioAnimatorClick : IAnimatorClick, IDisposable
+public sealed class MiniaudioAnimatorClick : IAnimatorClick, IDisposable
 {
     private const int MixRate = 44100;
     private const float Seconds = 0.04f;
 
-    private ma_engine* _engine;
-    private byte[]? _accent, _beat;
+    private AudioEngine? _engine;
+    private AudioSample? _accent;
+    private AudioSample? _beat;
     private bool _failed;
 
     public void Click(bool accent)
@@ -27,51 +23,43 @@ public sealed unsafe class MiniaudioAnimatorClick : IAnimatorClick, IDisposable
         if (!Ready())
             return;
 
-        fixed (byte* path = accent ? _accent : _beat)
-            ma.engine_play_sound(_engine, (sbyte*)path, null);
+        AudioSample? sample = accent ? _accent : _beat;
+        if (sample is not null)
+            _engine!.MasterBus.Play(sample);
     }
 
-    /// <summary>Starts the audio device and writes the ticks on the first click; a failure leaves the tool silent.</summary>
     private bool Ready()
     {
-        if (_engine != null)
+        if (_engine is not null)
             return true;
         if (_failed)
             return false;
 
         try
         {
-            string folder = GamePaths.Full("user://animator");
-            Directory.CreateDirectory(folder);
-            _accent = WriteTick(Path.Combine(folder, "click_accent.wav"), 1760f, 0.5f);
-            _beat = WriteTick(Path.Combine(folder, "click_beat.wav"), 1100f, 0.25f);
+            _engine = AudioEngine.Create(new AudioEngineOptions
+            {
+                Backend = AudioBackend.Auto,
+                ShareMode = AudioShareMode.LowLatency,
+                TargetPeriodMs = 4,
+            });
+            _accent = _engine.LoadSample(BuildTickWav(1760f, 0.5f));
+            _beat = _engine.LoadSample(BuildTickWav(1100f, 0.25f));
+            return _accent is not null && _beat is not null;
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        catch (InvalidOperationException exception)
         {
             Console.Error.WriteLine($"Metronome click is off: {exception.Message}");
             _failed = true;
             return false;
         }
-
-        var engine = (ma_engine*)NativeMemory.Alloc((nuint)sizeof(ma_engine));
-        ma_result result = ma.engine_init(null, engine);
-        if (result != ma_result.MA_SUCCESS)
-        {
-            Console.Error.WriteLine($"Metronome click is off: miniaudio engine init failed ({result})");
-            NativeMemory.Free(engine);
-            _failed = true;
-            return false;
-        }
-
-        _engine = engine;
-        return true;
     }
 
-    /// <summary>Writes a 16-bit mono tick and returns its path as null-terminated UTF-8 for miniaudio.</summary>
-    private static byte[] WriteTick(string path, float frequency, float gain)
+    private static byte[] BuildTickWav(float frequency, float gain)
     {
         int samples = (int)(MixRate * Seconds);
-        using (var writer = new BinaryWriter(File.Create(path)))
+        using var ms = new MemoryStream(44 + samples * 2);
+        using (var writer = new BinaryWriter(ms, System.Text.Encoding.ASCII, leaveOpen: true))
         {
             writer.Write("RIFF"u8);
             writer.Write(36 + samples * 2);
@@ -93,16 +81,16 @@ public sealed unsafe class MiniaudioAnimatorClick : IAnimatorClick, IDisposable
             }
         }
 
-        return Encoding.UTF8.GetBytes(path + "\0");
+        return ms.ToArray();
     }
 
     public void Dispose()
     {
-        if (_engine == null)
-            return;
-
-        ma.engine_uninit(_engine);
-        NativeMemory.Free(_engine);
+        _accent?.Dispose();
+        _beat?.Dispose();
+        _engine?.Dispose();
+        _accent = null;
+        _beat = null;
         _engine = null;
     }
 }

@@ -1,4 +1,5 @@
 using Xanadu.Audio;
+using Xanadu.Core.Storage;
 
 namespace Xanadu.Logic.Audio;
 
@@ -14,7 +15,7 @@ public enum FeedbackSound
 }
 
 /// <summary>The game's <see cref="FeedbackSound"/>s on one <see cref="SoundBank"/>.</summary>
-public sealed class FeedbackSoundPlayer : System.IDisposable
+public sealed class FeedbackSoundPlayer(AudioEngine? engine = null, AudioBus? bus = null) : System.IDisposable
 {
     private static readonly string[] Files =
     [
@@ -26,7 +27,7 @@ public sealed class FeedbackSoundPlayer : System.IDisposable
         "Assets/Audio/Gameplay/hit.flac",
     ];
 
-    private readonly SoundBank _bank = new(Files);
+    private readonly SoundBank _bank = new(Files, engine, bus, GamePaths.Full);
 
     public void Play(FeedbackSound sound) => _bank.Play((int)sound);
 

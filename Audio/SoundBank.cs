@@ -1,119 +1,103 @@
-using System.Runtime.InteropServices;
-using System.Text;
-using Miniaudio;
-using Xanadu.Core.Diagnostics;
-using Xanadu.Core.Storage;
-
 namespace Xanadu.Audio;
 
 /// <summary>
-/// Plays a fixed set of short sounds on its own miniaudio engine, by their index
-/// in the file list it is made with (game paths). Each sound is decoded
-/// once, on first use or on <see cref="Prepare"/>, into a few voices taken in turn, so a quick run of the
-/// same sound overlaps instead of cutting itself off.
+/// Plays a fixed set of short sounds using shared immutable <see cref="AudioSample"/>s on a high-polyphony
+/// <see cref="AudioBus"/> voice pool. Each sound is decoded once (never duplicated per voice) and can overlap
+/// cleanly with smart voice stealing, cut groups, and micro-window deduplication.
 /// </summary>
-public sealed unsafe class SoundBank(string[] files) : IDisposable
+public sealed class SoundBank(
+    string[] files,
+    AudioEngine? engine = null,
+    AudioBus? bus = null,
+    Func<string, string>? pathResolver = null) : IDisposable
 {
-    private const int Voices = 4;
-    private const float Volume = 0.6f;
+    private const float BaseVolume = 0.6f;
 
     private readonly string[] _files = files;
-
-    private ma_engine* _engine;
+    private readonly Func<string, string>? _pathResolver = pathResolver;
+    private readonly bool _ownsEngine = engine is null;
+    private AudioEngine? _engine = engine;
+    private AudioBus? _bus = bus;
     private bool _engineFailed;
     private bool _disposed;
-    private readonly ma_sound*[][] _voices = new ma_sound*[files.Length][];
+    private readonly AudioSample?[] _samples = new AudioSample?[files.Length];
     private readonly bool[] _failed = new bool[files.Length];
-    private readonly int[] _next = new int[files.Length];
 
-    /// <summary>
-    /// Plays the sound at <paramref name="index"/> in the file list, at a share of its volume, a pitch (1: as recorded)
-    /// and a pan (-1 left, 0 centre, 1 right).
-    /// </summary>
-    public void Play(int index, float volume = 1f, float pitch = 1f, float pan = 0f)
+    /// <summary>Plays the sound at <paramref name="index"/> with volume, pitch, pan, optional cut group, and dedup window.</summary>
+    public void Play(
+        int index,
+        float volume = 1f,
+        float pitch = 1f,
+        float pan = 0f,
+        int cutGroup = 0,
+        double dedupWindowMs = 0d)
     {
         if ((uint)index >= (uint)_files.Length || !EnsureEngine() || !EnsureLoaded(index))
             return;
 
-        ma_sound* voice = _voices[index][_next[index]];
-        _next[index] = (_next[index] + 1) % Voices;
-        ma.sound_set_volume(voice, Volume * Math.Clamp(volume, 0f, 1f));
-        ma.sound_set_pitch(voice, Math.Clamp(pitch, 0.25f, 4f));
-        ma.sound_set_pan(voice, float.IsFinite(pan) ? Math.Clamp(pan, -1f, 1f) : 0f);
-        ma.sound_seek_to_pcm_frame(voice, 0);
-        ma.sound_start(voice);
+        AudioSample sample = _samples[index]!;
+        AudioBus bus = _bus ?? _engine!.MasterBus;
+        bus.Play(
+            sample,
+            volume: BaseVolume * Math.Clamp(volume, 0f, 1f),
+            pitch: Math.Clamp(pitch, 0.25f, 4f),
+            pan: float.IsFinite(pan) ? Math.Clamp(pan, -1f, 1f) : 0f,
+            cutGroup: cutGroup,
+            dedupWindowMs: dedupWindowMs);
     }
 
-    /// <summary>
-    /// Starts the engine and decodes every sound now, so the first one played
-    /// (a run's first hit) doesn't stall the frame it lands on.
-    /// </summary>
+    /// <summary>Starts the engine and decodes every sound up front so the first hit never stalls.</summary>
     public void Prepare()
     {
         if (!EnsureEngine())
             return;
+
         for (int i = 0; i < _files.Length; i++)
             EnsureLoaded(i);
     }
 
     private bool EnsureLoaded(int index)
     {
-        if (_voices[index] is not null)
+        if (_samples[index] is not null)
             return true;
         if (_failed[index])
             return false;
 
-        byte[] path = Encoding.UTF8.GetBytes(GamePaths.Full(_files[index]) + '\0');
-        var voices = new ma_sound*[Voices];
-        for (int i = 0; i < Voices; i++)
+        string path = _pathResolver is not null ? _pathResolver(_files[index]) : _files[index];
+        AudioSample? sample = _engine!.LoadSample(path);
+        if (sample is null)
         {
-            var voice = (ma_sound*)NativeMemory.Alloc((nuint)sizeof(ma_sound));
-            ma_result result;
-            fixed (byte* pathPtr = path)
-                result = ma.sound_init_from_file(_engine, (sbyte*)pathPtr, (uint)ma_sound_flags.MA_SOUND_FLAG_DECODE, null, null, voice);
-            if (result != ma_result.MA_SUCCESS)
-            {
-                GameLog.Error($"miniaudio failed to load sound '{_files[index]}': {result}");
-                NativeMemory.Free(voice);
-                for (int j = 0; j < i; j++)
-                    Free(voices[j]);
-                _failed[index] = true;
-                return false;
-            }
-
-            ma.sound_set_volume(voice, Volume);
-            voices[i] = voice;
+            _failed[index] = true;
+            return false;
         }
 
-        _voices[index] = voices;
+        _samples[index] = sample;
         return true;
     }
 
     private bool EnsureEngine()
     {
-        if (_engine != null)
+        if (_engine is not null)
             return true;
         if (_disposed || _engineFailed)
             return false;
 
-        var engine = (ma_engine*)NativeMemory.Alloc((nuint)sizeof(ma_engine));
-        ma_result result = ma.engine_init(null, engine);
-        if (result != ma_result.MA_SUCCESS)
+        try
         {
-            GameLog.Error($"miniaudio engine init failed for sounds: {result}");
-            NativeMemory.Free(engine);
+            _engine = AudioEngine.Create(new AudioEngineOptions
+            {
+                Backend = AudioBackend.Auto,
+                ShareMode = AudioShareMode.LowLatency,
+                TargetPeriodMs = 4,
+            });
+            _bus = _engine.CreateBus("SoundBank", volume: 1f, maxVoices: 64);
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
             _engineFailed = true;
             return false;
         }
-
-        _engine = engine;
-        return true;
-    }
-
-    private static void Free(ma_sound* voice)
-    {
-        ma.sound_uninit(voice);
-        NativeMemory.Free(voice);
     }
 
     public void Dispose()
@@ -122,18 +106,17 @@ public sealed unsafe class SoundBank(string[] files) : IDisposable
             return;
 
         _disposed = true;
-        foreach (ma_sound*[]? voices in _voices)
+        for (int i = 0; i < _samples.Length; i++)
         {
-            if (voices is null)
-                continue;
-            foreach (ma_sound* voice in voices)
-                Free(voice);
+            _samples[i]?.Dispose();
+            _samples[i] = null;
         }
 
-        if (_engine != null)
+        if (_ownsEngine)
         {
-            ma.engine_uninit(_engine);
-            NativeMemory.Free(_engine);
+            _bus?.Dispose();
+            _engine?.Dispose();
+            _bus = null;
             _engine = null;
         }
     }

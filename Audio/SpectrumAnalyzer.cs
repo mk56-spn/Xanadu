@@ -50,6 +50,86 @@ public static class SpectrumAnalyzer
     private const float HighestHz = 10000;
     private const float FloorDb = -60;
 
+    /// <summary>Streams from an <see cref="AudioStreamDecoder"/> in a fixed 256 KB buffer instead of loading the entire track.</summary>
+    public static SpectrumData Analyze(AudioStreamDecoder decoder, int bands = DefaultBands)
+    {
+        int sampleRate = Math.Max(1, decoder.SampleRate);
+        int hop = Math.Max(1, sampleRate / FramesPerSecondTarget);
+        float[] window = new float[FftSize];
+        for (int i = 0; i < FftSize; i++)
+            window[i] = 0.5f - 0.5f * MathF.Cos(2 * MathF.PI * i / (FftSize - 1));
+
+        (int Low, int High, float TiltDb)[] ranges = BandRanges(sampleRate, bands);
+        float[] real = new float[FftSize];
+        float[] imaginary = new float[FftSize];
+        float[] magnitude = new float[FftSize / 2];
+        const float reference = FftSize / 4f;
+
+        var levelsList = new List<float>();
+        float[] chunk = new float[65536];
+        float[] ring = new float[FftSize];
+        int ringFill = 0;
+        int sinceHop = 0;
+        int channels = Math.Max(1, decoder.Channels);
+
+        while (true)
+        {
+            int frames = decoder.ReadFrames(chunk);
+            if (frames <= 0)
+                break;
+
+            for (int f = 0; f < frames; f++)
+            {
+                float mono = channels == 1
+                    ? chunk[f]
+                    : 0.5f * (chunk[f * channels] + chunk[f * channels + 1]);
+
+                if (ringFill < FftSize)
+                {
+                    ring[ringFill++] = mono;
+                    if (ringFill < FftSize)
+                        continue;
+                }
+                else
+                {
+                    Array.Copy(ring, 1, ring, 0, FftSize - 1);
+                    ring[FftSize - 1] = mono;
+                    if (++sinceHop < hop)
+                        continue;
+                }
+
+                sinceHop = 0;
+                for (int i = 0; i < FftSize; i++)
+                {
+                    real[i] = ring[i] * window[i];
+                    imaginary[i] = 0f;
+                }
+
+                AudioTap.Fft(real, imaginary);
+                for (int i = 0; i < magnitude.Length; i++)
+                    magnitude[i] = MathF.Sqrt(real[i] * real[i] + imaginary[i] * imaginary[i]);
+
+                for (int band = 0; band < bands; band++)
+                {
+                    (int low, int high, float tilt) = ranges[band];
+                    float sum = 0f;
+                    for (int bin = low; bin <= high; bin++)
+                        sum += magnitude[bin];
+
+                    float level = sum / (high - low + 1) / reference;
+                    float db = 20 * MathF.Log10(level + 1e-6f) + tilt;
+                    levelsList.Add(Math.Clamp((db - FloorDb) / -FloorDb, 0f, 1f));
+                }
+            }
+        }
+
+        float[] levels = [.. levelsList];
+        int frameCount = levels.Length / bands;
+        if (frameCount > 0)
+            Normalise(levels, frameCount, bands);
+        return new SpectrumData(levels, bands, (float)sampleRate / hop);
+    }
+
     public static SpectrumData Analyze(float[] samples, int sampleRate, int bands = DefaultBands)
     {
         int hop = Math.Max(1, sampleRate / FramesPerSecondTarget);

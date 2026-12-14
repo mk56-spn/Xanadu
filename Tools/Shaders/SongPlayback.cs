@@ -20,7 +20,7 @@ internal sealed class SongPlayback : IDisposable
     /// <summary>The song asked for on the command line: part of its id, slug or title; empty for the first; null for none.</summary>
     public static string? Pick { get; set; }
 
-    private readonly ITrackAudio _audio = new MiniaudioTrackAudio();
+    private readonly ITrackAudio _audio = new MiniaudioTrackAudio(pathResolver: GamePaths.Full);
     private readonly LoadedSong _song;
     private readonly TempoMap _tempo;
 

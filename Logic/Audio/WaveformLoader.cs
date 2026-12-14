@@ -25,11 +25,11 @@ public static class WaveformLoader
         if (Cache.TryGetValue(filePath, out WaveformData? cached))
             return cached;
 
-        float[]? samples = AudioDecoder.DecodeMono(filePath, SampleRate);
-        if (samples is null)
+        using AudioStreamDecoder? decoder = AudioStreamDecoder.OpenFile(filePath, SampleRate, 1);
+        if (decoder is null)
             return null;
 
-        WaveformData data = WaveformAnalyzer.Analyze(samples, SampleRate);
+        WaveformData data = WaveformAnalyzer.Analyze(decoder);
         if (Cache.Count >= MaxCached)
             Cache.Clear();
 

@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Diagnostics;
 using Xanadu.Audio;
+using Xanadu.Core.Storage;
 using Xanadu.GpuBridge;
 
 namespace Xanadu.Host;
@@ -30,7 +31,7 @@ internal sealed class SpineSounds : IDisposable
     /// </summary>
     private const uint WarmupFrames = 120;
 
-    private SoundBank _bank = new([]);
+    private SoundBank _bank = new([], pathResolver: GamePaths.Full);
     private readonly long[] _stamped = new long[Stamps];
     private long _heard = -1, _lastReport = Stopwatch.GetTimestamp();
     private int _cues, _missed;
@@ -46,7 +47,7 @@ internal sealed class SpineSounds : IDisposable
         if (files.SequenceEqual(_files))
             return;
         _bank.Dispose();
-        (_files, _bank) = (files, new SoundBank([.. files]));
+        (_files, _bank) = (files, new SoundBank([.. files], pathResolver: GamePaths.Full));
     }
 
     /// <summary>Frame <paramref name="frame"/> is being recorded now: what its cues are timed from.</summary>

@@ -155,7 +155,7 @@ A part another domain needs moves up to where both reach it (a material many thi
     to be rows too. Editor image_view and probe_lanes wait on the IDE's instruments (§8.5).
 
 ### 8.5 Tools (the shader IDE as a game IDE: §12)
-- [ ] Labs, `Tools/Shaders`, `Tools/Bench`, visual tests on the Spine.
+- [ ] `Tools/Shaders`, `Tools/Bench`, visual tests on the Spine.
 - [ ] The IDE's `StackGraphView` / `PlanInspector` / `DataTableView` on `SpinePlan` steps, `DebugStepCut` and
       `ReadOutbox`; `WorkspaceExplorer` / `ShaderStacks` opening Spine modules (one file a module, `use` imports) and
       `ShaderStack.NewStack()`'s template.
@@ -542,7 +542,6 @@ project-wide using. **Port these onto `ISpineWorld` (or delete them with §8.6),
 - Rendering, all of it the legacy canvas path that §8.6 deletes: `CanvasEffect`, `CanvasPipelines`, `CanvasRenderer`,
   `EffectCompute`, `Gpu/FrameTargets`, `HostTextures`, `Passes/{ComputeNodes,DrawPass,GraphRunner,ImageDraws,ListAddresses}`
   and `PipelineDiskCache`.
-- Tools: `Labs/RadianceLab`.
 
 ---
 

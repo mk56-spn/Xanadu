@@ -16,7 +16,6 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Xanadu.HostCore" />
     <InternalsVisibleTo Include="Xanadu.Host" />
-    <InternalsVisibleTo Include="Xanadu.Labs" />
     <InternalsVisibleTo Include="Xanadu.AnimatorTool" />
     <InternalsVisibleTo Include="Xanadu.DevTools" />
     <InternalsVisibleTo Include="Xanadu.Bench" />

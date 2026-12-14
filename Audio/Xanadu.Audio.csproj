@@ -2,19 +2,25 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsAotCompatible>true</IsAotCompatible>
+    <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
+    <PackageId>Xanadu.Audio</PackageId>
+    <Description>Standalone, cross-platform, NativeAOT-compatible rhythm-game audio engine (BASS.NET substitute on miniaudio + Signalsmith Stretch).</Description>
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="Tests/**/*.cs" />
+    <Compile Remove="Native/**/*" />
   </ItemGroup>
   <ItemGroup>
-    <!-- The audio core: playback, the track clock, decoding and analysis on miniaudio.
-         Knows nothing of the game (it may ship on its own), so it references Core only. -->
-    <PackageReference Include="Miniaudio-CS" Version="1.0.4" />
-  </ItemGroup>
-  <ItemGroup>
-    <ProjectReference Include="../Core/Xanadu.Core.csproj" />
     <InternalsVisibleTo Include="Xanadu.Audio.Tests" />
   </ItemGroup>
-  <Import Project="../Core/Maths/Maths.props" />
+  <ItemGroup>
+    <None Include="runtimes/linux-x64/native/libxanadu_audio_native.so"
+          Link="runtimes/linux-x64/native/libxanadu_audio_native.so"
+          CopyToOutputDirectory="PreserveNewest"
+          Pack="true"
+          PackagePath="runtimes/linux-x64/native/libxanadu_audio_native.so" />
+  </ItemGroup>
 </Project>

@@ -308,7 +308,7 @@ Prefer deferring test to the end of phase before a commit, as to not spend waste
   you call the work done.
 - **The frame target is 240 Hz** (4.17 ms, `FrameTarget` in Core): it is a rhythm game. Judge a frame's cost
   against that, never against 60 Hz.
-- **Perf:** `./run.sh devtools autopsy game|editor|labs|animator` records a launch and
+- **Perf:** `./run.sh devtools autopsy game|editor|animator|shaders` records a launch and
   opens the frame autopsy (`Docs/host.md` §5.10).
 
 ### Screenshots
@@ -333,7 +333,7 @@ pick where it starts. `F12` saves into `user://screenshots` on demand.
 ./run.sh visual-tests --visual-test=all --visual-test-exit
 ```
 
-**Tools.** `./run.sh animator`, `./run.sh showcase` and `./run.sh labs` take
+**Tools.** `./run.sh animator`, `./run.sh shaders` and `./run.sh showcase` take
 `--shot=<path>` too; `./run.sh` with no target asks which to start.
 
 Screenshots and scratch files go **outside the repo**: your session's

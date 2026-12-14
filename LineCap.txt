@@ -29,12 +29,6 @@
 436 Tools/Animator/AnimatorTool.cs
 496 Tools/DevTools/Atlas/CodeMap.cs
 795 Tools/DevTools/Autopsy/AutopsyStage.cs
-415 Tools/Labs/Experiments/BlendLab.cs
-491 Tools/Labs/Experiments/BoosterLab.cs
-672 Tools/Labs/Experiments/DepthLab.cs
-466 Tools/Labs/Experiments/OrbLab.cs
-406 Tools/Labs/Experiments/PointerHistoryLab.cs
-453 Tools/Labs/Experiments/TransparencyLab.cs
 418 UI/Ecs/Ui/UiBuilder.cs
 559 UI/Editing/TextBuffer.cs
 906 UI/Systems/Ui/XifEditorSystem.cs

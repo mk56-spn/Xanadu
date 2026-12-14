@@ -1,23 +1,22 @@
-# Builds and launches one of Xanadu's exes on Windows: the twin of run.sh.
+﻿# Builds and launches one of Xanadu's exes on Windows: the twin of run.sh.
 # With no target it asks which; extra arguments go to the exe.
 #
 #   .\run.ps1                      -> a menu
 #   .\run.ps1 game [args]          -> the game (--scene=songselect, --play, --demo, --shot=<png> …)
 #   .\run.ps1 editor [args]        -> the game, straight into the level editor
-#   .\run.ps1 labs [args]          -> shader playground, editor and experiments
 #   .\run.ps1 animator [args]      -> the animator
 #   .\run.ps1 shaders [args]       -> the shader tool
 #   .\run.ps1 showcase [args]      -> the UI showcase
 #   .\run.ps1 visual-tests [args]  -> the visual test browser
 #   .\run.ps1 devtools [args]      -> Atlas, Autopsy, Moves and Arch (see run.sh for the tabs)
-#   .\run.ps1 devtools autopsy game|editor|labs|animator|shaders [args]
+#   .\run.ps1 devtools autopsy game|editor|animator|shaders [args]
 #                                  -> runs that target with the CPU sampler on, then opens AUTOPSY
 #
 # If scripts are blocked: powershell -ExecutionPolicy Bypass -File run.ps1 [target] [args]
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
-$targets = @('game', 'editor', 'labs', 'animator', 'shaders', 'showcase', 'visual-tests', 'devtools')
-$profiled = @('game', 'editor', 'labs', 'animator', 'shaders')
+$targets = @('game', 'editor', 'animator', 'shaders', 'showcase', 'visual-tests', 'devtools')
+$profiled = @('game', 'editor', 'animator', 'shaders')
 
 function Invoke-Project([string]$project, [string[]]$exeArgs) {
     & dotnet run --project (Join-Path $root $project) -- @exeArgs
@@ -28,7 +27,6 @@ function Invoke-Target([string]$target, [string[]]$rest) {
     switch ($target) {
         'game' { Invoke-Project 'Game/Host' $rest }
         'editor' { Invoke-Project 'Game/Host' (@('--editor') + $rest) }
-        'labs' { Invoke-Project 'Tools/Labs' $rest }
         'animator' { Invoke-Project 'Tools/Animator' $rest }
         'shaders' { Invoke-Project 'Tools/Shaders' $rest }
         'showcase' { Invoke-Project 'UI/Showcase' $rest }
@@ -43,7 +41,7 @@ function Invoke-Target([string]$target, [string[]]$rest) {
                 return
             }
             # Atlas reads its chart from the builds; a project that fails to build shows its last good one.
-            foreach ($project in @('Game/Xanadu.csproj', 'Tools/Labs', 'Tools/Animator', 'Tools/Shaders', 'Tools/DevTools', 'UI/Showcase')) {
+            foreach ($project in @('Game/Xanadu.csproj', 'Tools/Animator', 'Tools/Shaders', 'Tools/DevTools', 'UI/Showcase')) {
                 Write-Host "devtools: building $project for Atlas..."
                 & dotnet build (Join-Path $root $project) -v q -nologo | Out-Null
                 if ($LASTEXITCODE -ne 0) { Write-Warning "devtools: $project didn't build; Atlas shows its last build" }

@@ -36,10 +36,7 @@ public static class UiLayers
 
     public const int AnimatorTooltip = 60;
 
-    // Lab: a tool of its own. The engine settings panel covers the experiment's panel.
-    public const int LabSettings = 70;
-
-    // The shader editor's values column, over its code and chrome (the shader tool and the lab's editor tabs).
+    // The shader editor's values column, over its code and chrome.
     public const int ShaderEditorValues = 72;
 
     /// <summary>The shader editor's preview while it is expanded over the whole stage, over the editor and its values.</summary>

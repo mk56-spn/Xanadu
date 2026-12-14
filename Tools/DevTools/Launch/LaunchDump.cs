@@ -28,7 +28,7 @@ internal static class LaunchDump
         LaunchRecord? record = app is null ? records.FirstOrDefault() : records.Find(r => r.App == app);
         if (record is null)
         {
-            Console.WriteLine(app is null ? "No launch recorded yet: ./run.sh devtools launch game|editor|labs|animator|shaders" : $"No launch recorded for '{app}'.");
+            Console.WriteLine(app is null ? "No launch recorded yet: ./run.sh devtools launch game|editor|animator|shaders" : $"No launch recorded for '{app}'.");
             return;
         }
 

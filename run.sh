@@ -7,7 +7,6 @@
 #                                    code, so CPU timings (F3, Autopsy) read as players get them
 #   ./run.sh game [args]          -> the game (--scene=songselect, --play, --demo, --shot=<png> …)
 #   ./run.sh editor [args]        -> the game, straight into the level editor
-#   ./run.sh labs [args]          -> experiments (--tab=<n> …)
 #   ./run.sh animator [args]      -> the animator (--clip=name@seconds …)
 #   ./run.sh shaders [args]       -> the shader tool: shipped effects, edited beside their preview (--open=<name> …)
 #   ./run.sh showcase [args]      -> the UI showcase
@@ -17,12 +16,12 @@
 #   ./run.sh devtools atlas [args]    -> opens on ATLAS, a chart of what types touch what
 #                                        (--focus=<type>, --compare=A,B, --sort=used, --dump=<type>)
 #   ./run.sh devtools autopsy [args]  -> opens on AUTOPSY, each exe's last launch (--methods, --dump[=app])
-#   ./run.sh devtools autopsy game|editor|labs|animator|shaders [args]
+#   ./run.sh devtools autopsy game|editor|animator|shaders [args]
 #                                 -> runs that target with the CPU sampler on, then opens
 #                                    AUTOPSY on METHODS once it closes
 #   ./run.sh devtools deps            -> opens on DEPS, every built DLL by level from what it really loads
 #   ./run.sh devtools deps --dump[=name] -> builds the solution, then prints the same as text (no window)
-#   ./run.sh devtools launch game|editor|labs|animator|shaders [args] -> runs it until loading settles, then prints
+#   ./run.sh devtools launch game|editor|animator|shaders [args] -> runs it until loading settles, then prints
 #                                        where every ms went from typing the command to a usable window
 #   ./run.sh devtools arch            -> opens on ARCH, the architecture as it should be, drawn by hand on a board (Docs/architecture.xab)
 set -euo pipefail
@@ -31,7 +30,7 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 
 # Debug unless asked: the JIT doesn't optimise Debug builds, so they run a few times slower.
 configuration=Debug
-targets=(game editor labs animator shaders showcase graph visual-tests devtools)
+targets=(game editor animator shaders showcase graph visual-tests devtools)
 
 # Started without a terminal and no target (a double click in the file manager): the
 # menu would have nowhere to ask, so open one and run there. With a target given (a
@@ -60,14 +59,13 @@ run() {
     case "$target" in
         game) dotnet run -c "$configuration" --project "$root/Game/Host" -- "$@" ;;
         editor) dotnet run -c "$configuration" --project "$root/Game/Host" -- --editor "$@" ;;
-        labs) dotnet run -c "$configuration" --project "$root/Tools/Labs" -- "$@" ;;
         animator) dotnet run -c "$configuration" --project "$root/Tools/Animator" -- "$@" ;;
         shaders) dotnet run -c "$configuration" --project "$root/Tools/Shaders" -- "$@" ;;
         showcase) dotnet run -c "$configuration" --project "$root/UI/Showcase" -- "$@" ;;
         graph) dotnet run -c "$configuration" --project "$root/Tools/Graph" -- "$@" ;;
         visual-tests) dotnet run -c "$configuration" --project "$root/Tests/VisualTests" -- "$@" ;;
         devtools)
-            if [[ $# -gt 1 && "$1" == launch && " game editor labs animator shaders showcase visual-tests " == *" $2 "* ]]; then
+            if [[ $# -gt 1 && "$1" == launch && " game editor animator shaders showcase visual-tests " == *" $2 "* ]]; then
                 local launched="$2"
                 shift 2
                 # Runs the exe until its loading settles, then it quits itself and the breakdown prints.
@@ -75,7 +73,7 @@ run() {
                 dotnet run -c "$configuration" --project "$root/Tools/DevTools" -- launch --dump
                 return
             fi
-            if [[ $# -gt 1 && "$1" == autopsy && " game editor labs animator shaders " == *" $2 "* ]]; then
+            if [[ $# -gt 1 && "$1" == autopsy && " game editor animator shaders " == *" $2 "* ]]; then
                 local profiled="$2"
                 shift 2
                 # The exe's own exit code doesn't stop the autopsy: a crash is worth looking at too.
@@ -89,7 +87,7 @@ run() {
                 return
             fi
             # Atlas reads its chart from the builds; a project that fails to build shows its last good one.
-            local projects=(Game/Xanadu.csproj Tools/Labs Tools/Animator Tools/Shaders Tools/DevTools UI/Showcase)
+            local projects=(Game/Xanadu.csproj Tools/Animator Tools/Shaders Tools/DevTools UI/Showcase)
             local i=0 started=$SECONDS
             for project in "${projects[@]}"; do
                 i=$((i + 1))

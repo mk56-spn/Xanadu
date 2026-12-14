@@ -7,6 +7,7 @@
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
@@ -15,7 +16,5 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Xanadu.Audio.csproj" />
-    <ProjectReference Include="../../Core/Xanadu.Core.csproj" />
   </ItemGroup>
-  <Import Project="../../Core/Maths/Maths.props" />
 </Project>

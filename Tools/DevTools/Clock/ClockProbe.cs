@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
 using Xanadu.Audio;
+using Xanadu.Core.Storage;
 
 namespace Xanadu.Tools.DevTools.Clock;
 
@@ -57,7 +58,7 @@ internal sealed class ClockProbe : IDisposable
 
     private const int Capacity = 60_000;
 
-    private readonly MiniaudioTrackAudio _audio = new();
+    private readonly MiniaudioTrackAudio _audio = new(pathResolver: GamePaths.Full);
     private readonly List<ClockSample> _samples = new(Capacity);
     private readonly object _lock = new();
     private Thread? _thread;

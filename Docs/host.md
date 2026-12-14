@@ -161,9 +161,9 @@ The rest is under "Later" (§6).
   wiring (`Game/Wiring`: the system root, scenes, groups) and **`Game/Host`**
   is its exe (`HostGame`: the world, the add-song dialog, the editor overlay,
   level shader warm-up), with `HostPassSurfaces` and `DemoLevel`.
-- **Tools:** `Tools/Animator`, `Tools/Shaders`, `UI/Showcase`, `Tools/Labs`,
-  `Tools/DevTools` and `Tests/VisualTests` are `HostApp`s. Labs and the dev
-  tools share the tabbed tool shell.
+- **Tools:** `Tools/Animator`, `Tools/Shaders`, `UI/Showcase`,
+  `Tools/DevTools` and `Tests/VisualTests` are `HostApp`s. The dev tools use
+  the tabbed tool shell.
 - **Who owns which systems:** the host owns the UI, `UiRoot` (`UI/Systems/Ui`),
   on `HostApp.Entities`. Each frame it runs UI input, then the exe's own root,
   then layout, drawing and the F1/F3/F4 overlays. An exe owns its root (the
@@ -173,7 +173,7 @@ The rest is under "Later" (§6).
   goes in `BeforeSystems`. Only the visual-test harness opts out (`HostUi.None`):
   it makes a store and a `UiRoot` per scene.
 - **Launcher:** `./run.sh <target> [args]`, one script for every exe: `game`,
-  `editor`, `labs`, `animator`, `shaders`, `showcase`, `visual-tests`,
+  `editor`, `animator`, `shaders`, `showcase`, `visual-tests`,
   `devtools`. With no target it asks which in the terminal. `--release` (or
   `-r`) before the target builds and runs it in Release: Debug isn't
   optimised by the JIT, so read CPU timings (F3, Autopsy) from a Release run.
@@ -522,8 +522,8 @@ host fills; tests leave the headless defaults.
 - **UI Showcase** (`UI/Showcase`): a `HostApp`.
 - **Visual tests** (`Tests/VisualTests`): see its README. Every test starts
   with the test user folder's recovery files cleared.
-- **Tabbed tools** (`HostCore/Tools/TabbedToolApp.cs`): the shell Labs and the
-  dev tools share. A strip of tabs, the open tab's notes and controls in an ECS
+- **Tabbed tools** (`HostCore/Tools/TabbedToolApp.cs`): the shell the dev tools
+  use. A strip of tabs, the open tab's notes and controls in an ECS
   side panel (`IToolTab`), and its drawing on a stage (`IToolStage`), built
   when the tab opens and freed when another does. The shell is the one place
   that reads the pointer for its tabs: each stage gets it in a `ToolFrame`.
@@ -534,19 +534,7 @@ host fills; tests leave the headless defaults.
   own canvases laid out for 1920×1080 (`CanvasToolStage`): the stage scales
   them into the tab's area and maps the pointer back. Atlas reads the builds
   once, the first time its tab opens.
-- **Xanadu Labs** (`Tools/Labs`): a `TabbedToolApp`, one tab per experiment.
-  Experiments implement `ILabExperiment` (an `IToolTab` that makes its stage
-  from a `LabContext`); stages that render on their own get
-  `IToolStage.Render` (called from `HostApp.RenderOffscreen`) and show the
-  result through `LabContext.Show`. Panel rows live in `LabPanel`.
-  - **Kept state** (lab only): an effect body with `void update(inout State s,
-    float dt)` gets a 1 KB storage buffer per material. `CanvasRenderer`
-    runs `update` once a frame as a one-thread compute pass
-    (`SlangShaders.WrapUpdate`), and the fragment reads it as `state`, its
-    storage buffer placed after the globals. In `update` the globals are
-    compute's read-only buffers from 0. `CanvasMaterial.KeepsState`
-    gates it; level materials leave it off, so `update` is a compile error
-    there.
+- **Shader tool** (`Tools/Shaders`):
   - **Shader editor** (`ShaderCodeEditor`; the start of the in-game shader
     editor): lives in the shader tool (`./run.sh shaders`, where NEW makes a
     stack, a shade brick from its template, under `Assets/Shaders/` and
@@ -668,20 +656,6 @@ host fills; tests leave the headless defaults.
     smarts it drives (completion, hints, lint, rename, problems, syntax,
     brackets) live in the `Slang` module. A code editor layer between the
     two (any language) is next.
-  - **Particles:** bursts every library effect once a second.
-  - **Blend:** two quads with the whole fixed-function blend open
-    (`CanvasMaterial.Custom`); the renderer sets the blend constant per draw.
-  - **Depth + stencil:** quads into the lab's own colour and depth-stencil
-    target, each writing depth per pixel through `SV_Depth`; depth and stencil
-    state all open.
-  - **Transparency:** order-dependent against order-independent transparency.
-  - **Indirect draw** and **Spawner** are gone (2026-11-26): a stack does both, a system culling into a `Gathered`
-    block and a draw counted by it. The Labs shader examples went too: plain shades, which any stack is.
-  - **Pointer history:** the pointer's path as a ring of keys on the GPU.
-  - **RTS:** an RTS that lives on the GPU.
-  - **BVH march** (raymarcher four; the stacks in `Assets/Shaders/Lab/raymarch_*` are one to three) is no longer a Labs tab: it is the stack `Assets/Shaders/Lab/bvh_march` in the shader tool (moved 2026-11-24). Up to 262,144 melting blobs. BUILD animates them, radix sorts their Morton codes, builds a Karras LBVH and refits it with atomics, and fills a sun-space grid (count, scan, fill). TRACE (compute, 8×8 tiles) lists what each tile sees (thread 0 opens the BVH into up to 64 subtrees, every thread walks one, inside the tile's side planes and nearer than the floor), bitonic sorts the list in groupshared memory, and each ray gathers the 8 blobs it enters first, bounded by the first plain blob it hits, and marches only those; floor and pillars are analytic. Soft shadows read the sun grid or walk the BVH. DEFORM/SHADE draw 6,144 additive sparks (`blend: add`, so no depth written) after it, depth-tested against the march. The lab's timings (~3.4 ms GPU at 16k blobs, ~9.4 ms at 262k, RTX 4060 laptop, vsync off) haven't been taken again on the stack.
-  - **Radiance cascades:** 2D GI with wall bounce: pre-averaged, direction-first cascades, the bilinear fix on cascades 0–1 (MERGE picks plain, low or all) and a jump flood capped at 64 px; ~2 ms GPU on its 1208×990 stage.
-  - `dotnet run --project Tools/Labs -- --tab=<n>` opens a tab.
 
 ### 5.10 Perf tooling
 
@@ -735,7 +709,7 @@ host fills; tests leave the headless defaults.
     that collected.
   - No window: `dotnet run --project Tools/DevTools -- autopsy --dump[=app]`
     (text trees) and `autopsy --dump=app --under=<method>`.
-  - `./run.sh devtools autopsy game|editor|labs|animator` runs that exe with
+  - `./run.sh devtools autopsy game|editor|animator|shaders` runs that exe with
     profiling, then opens the tool on METHODS.
 - **F3 overlay:** per-system times; MEMORY (heap, process RSS, every
   thread's KB per frame; "systems alloc KB" under FRAME is only what Friflo

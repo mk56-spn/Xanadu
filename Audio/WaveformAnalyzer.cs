@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace Xanadu.Audio;
 
 /// <summary>
@@ -31,6 +33,76 @@ public static class WaveformAnalyzer
 
     /// <summary>How much of the sound around a moment is taken off it, so that hits stand out of sustained sound.</summary>
     private const float SurroundWeight = 0.65f;
+
+    /// <summary>Streams from an <see cref="AudioStreamDecoder"/> in a fixed 256 KB buffer instead of allocating a full-song array.</summary>
+    public static WaveformData Analyze(AudioStreamDecoder decoder)
+    {
+        int sampleRate = Math.Max(1, decoder.SampleRate);
+        int channels = Math.Max(1, decoder.Channels);
+        int stepSamples = Math.Max(1, (int)(sampleRate * StepMs / 1000d));
+
+        var lowList = new List<float>();
+        var midList = new List<float>();
+        var highList = new List<float>();
+        var lowPass = Biquad.LowPass(LowCrossoverHz, sampleRate);
+        var highPass = Biquad.HighPass(HighCrossoverHz, sampleRate);
+
+        float[] chunk = new float[65536];
+        double lowPower = 0, midPower = 0, highPower = 0;
+        int inStep = 0;
+        long totalFrames = 0;
+
+        while (true)
+        {
+            int frames = decoder.ReadFrames(chunk);
+            if (frames <= 0)
+                break;
+
+            for (int f = 0; f < frames; f++)
+            {
+                float sample = channels == 1
+                    ? chunk[f]
+                    : 0.5f * (chunk[f * channels] + chunk[f * channels + 1]);
+                float l = lowPass.Next(sample);
+                float h = highPass.Next(sample);
+                float m = sample - l - h;
+                lowPower += l * l;
+                midPower += m * m;
+                highPower += h * h;
+                inStep++;
+                totalFrames++;
+
+                if (inStep == stepSamples)
+                {
+                    lowList.Add((float)(lowPower / inStep));
+                    midList.Add((float)(midPower / inStep));
+                    highList.Add((float)(highPower / inStep));
+                    lowPower = midPower = highPower = 0;
+                    inStep = 0;
+                }
+            }
+        }
+
+        if (inStep > 0 || lowList.Count == 0)
+        {
+            int count = Math.Max(1, inStep);
+            lowList.Add((float)(lowPower / count));
+            midList.Add((float)(midPower / count));
+            highList.Add((float)(highPower / count));
+        }
+
+        float[] low = [.. lowList];
+        float[] mid = [.. midList];
+        float[] high = [.. highList];
+        Smooth(low);
+        float loudest = Math.Max(Loud(low), Math.Max(Loud(mid), Loud(high)));
+        float floor = loudest * MathF.Pow(10f, -MaxBandLiftDb / 10f);
+        ToLevels(low, floor);
+        ToLevels(mid, floor);
+        ToLevels(high, floor);
+        long durationMs = totalFrames * 1000L / sampleRate;
+        return new WaveformData(low, mid, high, durationMs);
+    }
 
     public static WaveformData Analyze(float[] samples, int sampleRate)
     {

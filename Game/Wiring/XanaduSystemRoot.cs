@@ -1,6 +1,8 @@
 using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
 using Xanadu.Audio;
+using Xanadu.Core.Diagnostics;
+using Xanadu.Core.Storage;
 using Xanadu.Logic.Audio;
 using Xanadu.Logic.Bench;
 using Xanadu.Logic.Editor;
@@ -33,13 +35,25 @@ public sealed class XanaduSystemRoot : SystemRoot, IDisposable
     private readonly Xanadu.Logic.Editor.EditorWheelSystem? _editorWheel;
     private readonly AudioSystemGroup _audioSystems;
     private readonly EntityStore _entities;
-    private readonly MiniaudioTrackAudio _trackAudio = new();
-    private readonly MiniaudioTrackAudio _playfieldAudio = new();
-    private readonly MiniaudioTrackAudio _metronomeAudio = new();
-    private readonly MiniaudioTrackAudio _previewAudio = new();
-    private readonly FeedbackSoundPlayer _feedbackSounds = new();
+    private readonly AudioEngine _audioEngine;
+    private readonly AudioBus _musicBus;
+    private readonly AudioBus _sfxBus;
+    private readonly MiniaudioTrackAudio _trackAudio;
+    private readonly MiniaudioTrackAudio _playfieldAudio;
+    private readonly MiniaudioTrackAudio _metronomeAudio;
+    private readonly MiniaudioTrackAudio _previewAudio;
+    private readonly MiniaudioTrackAudio _offsetWizardAudio;
+    private readonly MiniaudioTrackAudio _benchAudio;
+    private readonly FeedbackSoundPlayer _feedbackSounds;
     private readonly FeedbackSoundSystem _feedbackSoundSystem;
     private readonly DocsOverlaySystem _docs;
+
+    private sealed class GameAudioLogger : IAudioLogger
+    {
+        public void Info(string message) => GameLog.Info(message);
+        public void Warn(string message) => GameLog.Warning(message);
+        public void Error(string message) => GameLog.Error(message);
+    }
 
 
     public EditorHistory EditorHistory { get; }
@@ -83,6 +97,23 @@ public sealed class XanaduSystemRoot : SystemRoot, IDisposable
     {
         IRectCanvas canvas = HostPlatform.NewCanvas();
         _entities = entities;
+        _audioEngine = AudioEngine.Create(new AudioEngineOptions
+        {
+            Backend = AudioBackend.Auto,
+            ShareMode = AudioShareMode.LowLatency,
+            TargetPeriodMs = 4,
+            EnableMasterLimiter = true,
+            Logger = new GameAudioLogger(),
+        });
+        _musicBus = _audioEngine.CreateBus("Music", volume: 1f, maxVoices: 16);
+        _sfxBus = _audioEngine.CreateBus("Hitsounds", volume: 1f, maxVoices: 128);
+        _trackAudio = new MiniaudioTrackAudio(_audioEngine, _musicBus, GamePaths.Full);
+        _playfieldAudio = new MiniaudioTrackAudio(_audioEngine, _musicBus, GamePaths.Full);
+        _metronomeAudio = new MiniaudioTrackAudio(_audioEngine, _sfxBus, GamePaths.Full);
+        _previewAudio = new MiniaudioTrackAudio(_audioEngine, _musicBus, GamePaths.Full);
+        _offsetWizardAudio = new MiniaudioTrackAudio(_audioEngine, _musicBus, GamePaths.Full);
+        _benchAudio = new MiniaudioTrackAudio(_audioEngine, _musicBus, GamePaths.Full);
+        _feedbackSounds = new FeedbackSoundPlayer(_audioEngine, _sfxBus);
         EditorHistory = new EditorHistory(entities);
         Keybinds = keybinds ?? new KeybindSettings();
         Keyboard = keyboard ?? HostPlatform.Keyboard;
@@ -114,7 +145,7 @@ public sealed class XanaduSystemRoot : SystemRoot, IDisposable
             display: Display,
             replays: ReplayStore.Default,
             pointer: pointerInput);
-        Scenes.AddScreen(new OffsetWizardHost(new MiniaudioTrackAudio(), Offsets, Keyboard));
+        Scenes.AddScreen(new OffsetWizardHost(_offsetWizardAudio, Offsets, Keyboard));
         _sceneDirector = sceneDirector;
         sceneDirector.Changed += OnSceneChanged;
 
@@ -124,7 +155,7 @@ public sealed class XanaduSystemRoot : SystemRoot, IDisposable
         Add(new Xanadu.Screens.SongSelect.SongSelectScrollbarSystem(pointerInput, Scenes));
         Add(new Xanadu.Screens.SongSelect.SongSelectDragSystem(pointerInput, Scenes));
         Add(new Xanadu.Screens.SongSelect.SongSelectScrollSystem());
-        Add(new BenchSystem(entities, new MiniaudioTrackAudio(), Keyboard));
+        Add(new BenchSystem(entities, _benchAudio, Keyboard));
         // The tools' LOOK window, which the editor's MENU opens.
         Add(new Xanadu.Screens.Settings.LookSystem(entities));
         Add(new Xanadu.Logic.Audio.SongPreviewSystem(entities, _previewAudio));
@@ -196,9 +227,14 @@ public sealed class XanaduSystemRoot : SystemRoot, IDisposable
         _playfieldAudio.Dispose();
         _metronomeAudio.Dispose();
         _previewAudio.Dispose();
+        _offsetWizardAudio.Dispose();
+        _benchAudio.Dispose();
         _feedbackSoundSystem.Dispose();
         _docs.Dispose();
         _feedbackSounds.Dispose();
+        _musicBus.Dispose();
+        _sfxBus.Dispose();
+        _audioEngine.Dispose();
         _editorSystems.Dispose();
         _playfieldSystems.Dispose();
         _audioSystems.Dispose();

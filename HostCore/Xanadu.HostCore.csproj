@@ -2,7 +2,7 @@
   <!--
     What every MoonWorks exe shares (Docs/host.md): the window and frame
     loop (HostApp), input, native dialogs, the frame autopsy and the tool
-    shell, drawing through Rendering. The game (Host) and the tools (Tools/Labs, …) build on it.
+    shell, drawing through Rendering. The game (Host) and the tools (Tools/Shaders, …) build on it.
     It knows the UI and Core assemblies, never the game's.
   -->
   <PropertyGroup>
@@ -16,7 +16,6 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Xanadu.Host" />
-    <InternalsVisibleTo Include="Xanadu.Labs" />
     <InternalsVisibleTo Include="Xanadu.AnimatorTool" />
     <InternalsVisibleTo Include="Xanadu.DevTools" />
     <InternalsVisibleTo Include="Xanadu.ShaderTool" />
