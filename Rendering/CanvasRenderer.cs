@@ -116,7 +116,7 @@ internal sealed class CanvasRenderer : IDisposable
         if (spineRoot is not null)
         {
             Spine.Boot(spineRoot);
-            Viewer = new SpineWorldViewer(this, spineRoot);
+            Viewer = new SpineWorldViewer(this);
         }
     }
 
@@ -326,12 +326,6 @@ internal sealed class CanvasRenderer : IDisposable
                 Spine.RunFrame(commands, target, _frame.Number, _finished.Newest, _frame.Time, _frame.Dt, Xanadu.Core.Rendering.ShaderClock.Beat, over: true);
         }
 
-        if (Viewer is { Showing: true })
-        {
-            using (commands.Scope("spine world viewer"))
-                Viewer.Render(commands, Spine, _frame.Time, _frame.Dt);
-        }
-
         using (commands.Scope("graph reports"))
             _graphs.Report(commands);
 
@@ -348,6 +342,7 @@ internal sealed class CanvasRenderer : IDisposable
 
     public void Dispose()
     {
+        Viewer?.Dispose();
         Spine.Dispose();
         _keptMeshes.Dispose();
         Pipelines.Dispose();

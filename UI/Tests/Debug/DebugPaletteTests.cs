@@ -15,6 +15,8 @@ public sealed class DebugPaletteTests
         "UI/Systems/Debug/DebugTable.cs",
         "UI/Systems/Debug/FpsCounterSystem.cs",
         "UI/Systems/Debug/DebugPressedOverlaySystem.Archetypes.cs",
+        "UI/Systems/Debug/GpuWorldPane.cs",
+        "UI/Systems/Debug/GpuWorldMetrics.cs",
         "UI/Systems/Ui/DebugElementOverlaySystem.cs"
     };
 

@@ -22,9 +22,13 @@ public sealed partial class UiTreeOverlaySystem
         typeof(TextStyle), typeof(TextAlignment), typeof(UiFlex), typeof(UiCommand),
     ];
 
+    private const int MaxItems = 512;
+
     private readonly List<UiTreeItem> _items = [];
     private readonly Dictionary<string, Entity> _byId = [];
     private readonly List<string> _expandIds = [];
+    private readonly HashSet<int> _expanded = [];
+    private readonly HashSet<string> _stubbed = [];
     private readonly Dictionary<Archetype, string> _kinds = [];
     private readonly List<Entity> _roots = [];
     private readonly HashSet<Entity> _rootSet = [];
@@ -32,11 +36,11 @@ public sealed partial class UiTreeOverlaySystem
 
     private bool _toTop;
     private bool? _everyRoot;
-    private bool _expandAllOnBuild;
     private bool _selectInTree;
     private bool _rowsDirty = true;
     private float _refreshClock;
     private int _lastEntityCount = -1;
+    private int _totalSeen;
     private string _query = "";
 
     private static string NodeId(Entity entity) => entity.Id.ToString(CultureInfo.InvariantCulture);
@@ -58,13 +62,39 @@ public sealed partial class UiTreeOverlaySystem
         return default;
     }
 
+    private void SyncExpanded()
+    {
+        if (_tree.IsNull)
+            return;
+
+        foreach (Entity node in UiTreeControl.Nodes(_tree.Entity))
+        {
+            string id = node.GetComponent<UiTreeNode>().Id;
+            if (!_byId.TryGetValue(id, out Entity entity))
+                continue;
+
+            bool folded = node.Tags.Has<UiTreeFolded>();
+            if (_stubbed.Contains(id) && !folded)
+            {
+                _expanded.Add(entity.Id);
+                _rowsDirty = true;
+            }
+            else if (_expanded.Contains(entity.Id) && folded)
+            {
+                _expanded.Remove(entity.Id);
+                _rowsDirty = true;
+            }
+        }
+    }
+
     private void ShowRows()
     {
+        SyncExpanded();
         string query = _search.Node.Entity.GetComponent<TextField>().Value.Trim();
         int entityCount = Query.Store.Count;
         _refreshClock += Tick.deltaTime;
         bool due = _rowsDirty || query != _query || entityCount != _lastEntityCount
-            || _expandAllOnBuild || _expandIds.Count > 0 || _selectInTree || _toTop
+            || _expandIds.Count > 0 || _selectInTree || _toTop
             || _refreshClock >= RefreshInterval;
         if (!due)
             return;
@@ -76,6 +106,8 @@ public sealed partial class UiTreeOverlaySystem
 
         _items.Clear();
         _byId.Clear();
+        _stubbed.Clear();
+        _totalSeen = 0;
         if (_query.Length > 0)
         {
             foreach (Entity top in Tops())
@@ -89,12 +121,8 @@ public sealed partial class UiTreeOverlaySystem
 
         _tree.SetTreeItems(_items);
 
-        if (_expandAllOnBuild)
-        {
-            _expandAllOnBuild = false;
-            foreach (UiTreeItem item in _items)
-                UiTreeControl.SetExpanded(_tree.Entity, item.Id, true);
-        }
+        foreach (string id in _stubbed)
+            UiTreeControl.SetExpanded(_tree.Entity, id, false);
 
         if (_expandIds.Count > 0)
         {
@@ -116,9 +144,11 @@ public sealed partial class UiTreeOverlaySystem
                 _scroll.Entity.GetComponent<ScrollOffset>().Value = 0;
         }
 
-        _foot.Node.SetText(_items.Count == 0
+        int shown = _byId.Count;
+        string countText = _totalSeen > shown ? $"{shown} OF {_totalSeen}" : shown.ToString(CultureInfo.InvariantCulture);
+        _foot.Node.SetText(shown == 0
             ? _query.Length > 0 ? "NOTHING MATCHES" : "NOTHING HERE"
-            : $"{_items.Count} ITEMS   ▸ OPENS   NAME INSPECTS, AGAIN MAKES IT THE ROOT");
+            : $"{countText} ITEMS   ▸ OPENS   NAME INSPECTS, AGAIN MAKES IT THE ROOT");
 
         _path.Node.SetText(PathText());
         if (_everyRoot != _root.IsNull)
@@ -159,9 +189,23 @@ public sealed partial class UiTreeOverlaySystem
         !entity.Tags.Has<DebugUi>() &&
         (entity.HasComponent<Position>() || entity.HasComponent<VisualItem>() || entity.ChildCount > 0);
 
+    private static bool HasListableChild(Entity entity)
+    {
+        foreach (Entity child in entity.ChildEntities)
+        {
+            if (!child.Tags.Has<DebugUi>())
+                return true;
+        }
+        return false;
+    }
+
     private void Walk(Entity entity, string? parentId)
     {
         if (entity.Tags.Has<DebugUi>())
+            return;
+
+        _totalSeen++;
+        if (_items.Count >= MaxItems)
             return;
 
         string id = NodeId(entity);
@@ -173,8 +217,20 @@ public sealed partial class UiTreeOverlaySystem
             Cells: [SizeOf(entity)],
             Tint: IsShown(entity) ? null : UiRole.TextDim));
 
-        foreach (Entity child in entity.ChildEntities)
-            Walk(child, id);
+        if (!HasListableChild(entity))
+            return;
+
+        if (_expanded.Contains(entity.Id))
+        {
+            foreach (Entity child in entity.ChildEntities)
+                Walk(child, id);
+        }
+        else if (_items.Count < MaxItems)
+        {
+            // One hidden placeholder gives UiTreeControl its disclosure arrow without materialising collapsed subtrees.
+            _stubbed.Add(id);
+            _items.Add(new UiTreeItem("stub:" + id, id, ""));
+        }
     }
 
     private void Match(Entity entity)
@@ -184,15 +240,19 @@ public sealed partial class UiTreeOverlaySystem
 
         if (Name(entity).Contains(_query, StringComparison.OrdinalIgnoreCase))
         {
-            string id = NodeId(entity);
-            _byId[id] = entity;
-            string label = entity.Parent.IsNull ? Name(entity) : $"{Name(entity)}   in {Name(entity.Parent)}";
-            _items.Add(new UiTreeItem(
-                id,
-                null,
-                label,
-                Cells: [SizeOf(entity)],
-                Tint: IsShown(entity) ? null : UiRole.TextDim));
+            _totalSeen++;
+            if (_items.Count < MaxItems)
+            {
+                string id = NodeId(entity);
+                _byId[id] = entity;
+                string label = entity.Parent.IsNull ? Name(entity) : $"{Name(entity)}   in {Name(entity.Parent)}";
+                _items.Add(new UiTreeItem(
+                    id,
+                    null,
+                    label,
+                    Cells: [SizeOf(entity)],
+                    Tint: IsShown(entity) ? null : UiRole.TextDim));
+            }
         }
 
         foreach (Entity child in entity.ChildEntities)

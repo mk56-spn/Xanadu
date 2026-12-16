@@ -107,9 +107,9 @@ internal sealed class SpinePools : ISpineState, IDisposable
     /// <summary>The plan's <c>pool Buffer</c>s.</summary>
     public SpineBuffers Buffers { get; }
 
-    /// <summary>The world meta block; its first words are the caps' error words, read back to catch a full world.</summary>
     public Buffer WorldMeta => _worldMeta;
     public Buffer World => _world;
+    public Buffer FrameArena => _frameArena;
     /// <summary>The carry pass's table, the first frame of a keeping load (<see cref="SpineCarry"/>).</summary>
     public Buffer? CarryTable { get; set; }
     public Buffer ListBuffer(int list) => _listBuffers[list];

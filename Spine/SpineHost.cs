@@ -53,6 +53,10 @@ internal sealed class SpineHost(GraphicsDevice device) : ISpineWorld
 
     public SpineWorldGauges? Gauges => _runner?.Gauges;
 
+    public SpineWorldInspection? Inspection => _runner?.Inspection;
+
+    public void Inspect(bool active, int selectedArchetype = -1) => _runner?.Inspect(active, selectedArchetype);
+
     /// <summary>
     /// The host's one world: compiles the engine plan and loads it. A compile error leaves no world and says why in
     /// <see cref="Problem"/>, so the app (and the shader IDE that fixes it) still starts.

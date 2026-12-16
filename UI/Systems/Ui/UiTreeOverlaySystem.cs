@@ -125,19 +125,25 @@ public sealed partial class UiTreeOverlaySystem(
     public void Reveal(Entity entity)
     {
         Entity parent = entity.Parent;
-        Reroot(parent.IsNull ? entity : parent);
+        Entity target = parent.IsNull ? entity : parent;
+        Reroot(target);
         _expandIds.Clear();
         for (Entity up = entity.Parent; !up.IsNull; up = up.Parent)
+        {
+            _expanded.Add(up.Id);
             _expandIds.Add(NodeId(up));
+        }
         Inspect(entity);
         _selectInTree = true;
     }
 
-    /// <summary>A new root: its whole subtree opens, as osu's visualiser expands all on a new target.</summary>
+    /// <summary>A new root: opens its direct children without materialising thousands of collapsed descendants.</summary>
     private void Reroot(Entity root)
     {
         _root = root;
-        _expandAllOnBuild = !root.IsNull;
+        _expanded.Clear();
+        if (!root.IsNull)
+            _expanded.Add(root.Id);
         _toTop = true;
         _rowsDirty = true;
     }
@@ -185,8 +191,9 @@ public sealed partial class UiTreeOverlaySystem(
         _scroll = default;
         _items.Clear();
         _byId.Clear();
+        _expanded.Clear();
+        _stubbed.Clear();
         _expandIds.Clear();
-        _expandAllOnBuild = false;
         _selectInTree = false;
         _rowsDirty = true;
         _refreshClock = 0;

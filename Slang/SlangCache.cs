@@ -170,10 +170,12 @@ internal static class SlangCache
     public static string HashText(string text) =>
         Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)))[..32];
 
+    private const string FormatVersion = "v2";
+
     public static string Key(string source, string flags, string optimisation = Optimisation)
     {
         byte[] hash = System.Security.Cryptography.SHA256.HashData(
-            System.Text.Encoding.UTF8.GetBytes($"{CompilerVersion}\n{LibraryHash}\n{optimisation}\n{flags}\n{source}"));
+            System.Text.Encoding.UTF8.GetBytes($"{FormatVersion}\n{CompilerVersion}\n{LibraryHash}\n{optimisation}\n{flags}\n{source}"));
         return Convert.ToHexString(hash)[..32];
     }
 

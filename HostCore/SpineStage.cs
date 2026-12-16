@@ -80,6 +80,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
     public void Hide()
     {
         Plan = null;
+        _sounds.StopMusic();
         if (_display.IsValid)
             CanvasServer.Current.SetVisible(_display, false);
     }
@@ -89,6 +90,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
     {
         if (Plan is not { } plan || _world is null)
             return;
+        _sounds.StopMusic();
         Begin();
         _world.Load(plan);
     }

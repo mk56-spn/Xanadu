@@ -36,5 +36,5 @@ public sealed class GpuWorldSceneTest : SceneTest
         Context.Entities.Query<Text>().ToEntityList().FirstOrDefault(e => e.GetComponent<Text>().Value == "GPU" && e.Tags.Has<ButtonVisual>());
 
     private Entity Viewer() =>
-        Context.Entities.Query<UiImage>().WithDisabled().ToEntityList().FirstOrDefault(e => e.HasComponent<PointerAt>());
+        Context.Entities.Query<Text>().WithDisabled().ToEntityList().FirstOrDefault(e => e.GetComponent<Text>().Value == "F3 GPU ECS DEBUG");
 }

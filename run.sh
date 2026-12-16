@@ -9,6 +9,7 @@
 #   ./run.sh editor [args]        -> the game, straight into the level editor
 #   ./run.sh animator [args]      -> the animator (--clip=name@seconds …)
 #   ./run.sh shaders [args]       -> the shader tool: shipped effects, edited beside their preview (--open=<name> …)
+#   ./run.sh level-editor [args]  -> the GPU level editor (sibling to shaders, plays gameplay_v5)
 #   ./run.sh showcase [args]      -> the UI showcase
 #   ./run.sh graph <spec.json> --shot=<png> -> a chart drawn with the UI (Tools/Graph/README.md)
 #   ./run.sh visual-tests [args]  -> the visual test browser (--visual-test=<slug> --visual-test-exit …)
@@ -30,7 +31,7 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 
 # Debug unless asked: the JIT doesn't optimise Debug builds, so they run a few times slower.
 configuration=Debug
-targets=(game editor animator shaders showcase graph visual-tests devtools)
+targets=(game editor level-editor animator shaders showcase graph visual-tests devtools)
 
 # Started without a terminal and no target (a double click in the file manager): the
 # menu would have nowhere to ask, so open one and run there. With a target given (a
@@ -61,6 +62,7 @@ run() {
         editor) dotnet run -c "$configuration" --project "$root/Game/Host" -- --editor "$@" ;;
         animator) dotnet run -c "$configuration" --project "$root/Tools/Animator" -- "$@" ;;
         shaders) dotnet run -c "$configuration" --project "$root/Tools/Shaders" -- "$@" ;;
+        level-editor) dotnet run -c "$configuration" --project "$root/Tools/LevelEditor" -- "$@" ;;
         showcase) dotnet run -c "$configuration" --project "$root/UI/Showcase" -- "$@" ;;
         graph) dotnet run -c "$configuration" --project "$root/Tools/Graph" -- "$@" ;;
         visual-tests) dotnet run -c "$configuration" --project "$root/Tests/VisualTests" -- "$@" ;;

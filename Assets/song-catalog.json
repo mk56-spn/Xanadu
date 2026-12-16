@@ -82,5 +82,19 @@
     "BeatsPerBar": 4,
     "TempoChanges": [],
     "ContentHash": "e8de13fcb2a90225abdc233137b74917e563da8840cf1add674f8971bb62f7b7"
+  },
+  {
+    "Version": 1,
+    "Id": "af2801f62c25496984c5f1bcc11ef8b8",
+    "Slug": "natsu-no-mirage-af2801f6",
+    "Title": "夏のミラージュ",
+    "Artist": "和田加奈子",
+    "Genre": "J-Pop",
+    "AudioPath": "audio.mp3",
+    "Bpm": 120,
+    "OffsetMs": 0,
+    "BeatsPerBar": 4,
+    "TempoChanges": [],
+    "ContentHash": "84a239ee933c74c246e68cc1442352c9d009c47e5e6154ffabc27afc9b869a74"
   }
 ]

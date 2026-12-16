@@ -119,7 +119,7 @@ public sealed partial class DebugPressedOverlaySystem
 
     private void HandleArchetypeInput()
     {
-        if (_paging is null)
+        if (_paging is null || _gpu.Shown)
             return;
 
         bool pageUp = _paging.PreviousPressed();

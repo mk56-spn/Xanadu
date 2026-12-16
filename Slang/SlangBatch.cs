@@ -92,9 +92,9 @@ internal static class SlangBatch
         Func<string[], string?> moduleFolder, string? libraryPath, Action<long> addSlangTicks,
         bool needReflection, string optimisation)
     {
-        var combined = new StringBuilder(sharedBody.Length + entries.Length * 512);
+        var combined = new StringBuilder(sharedBody.Length + uncached.Count * 512);
         combined.AppendLine(sharedBody);
-        for (int i = 0; i < entries.Length; i++)
+        foreach (int i in uncached)
             combined.AppendLine(entries[i].Suffix);
 
         List<string> args = ["-target", "spirv", optimisation];

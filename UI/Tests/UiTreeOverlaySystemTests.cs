@@ -120,6 +120,30 @@ public sealed class UiTreeOverlaySystemTests : EcsSystemTest
         Assert.That(Store.Query<UiCommand>().Count, Is.EqualTo(0));
     }
 
+    [Test]
+    public void OpeningOverLargeTreeStaysLazyAndExpandsOnDemand()
+    {
+        Entity root = Panel();
+        for (int i = 0; i < 60; i++)
+        {
+            Entity branch = Panel(root);
+            for (int j = 0; j < 50; j++)
+                Button($"Item {i}-{j}", branch);
+        }
+
+        Open();
+
+        // 3,061 scene entities, but opening F4 only materialises the root + 1 collapsed stub.
+        Assert.That(UiTreeControl.Nodes(Tree()).Count(), Is.LessThan(10));
+
+        // Unfolding the root lazily loads its 60 branches (each collapsed with its own stub).
+        Entity rootNode = UiTreeControl.FindNode(Tree(), root.Id.ToString());
+        UiTreeControl.SetExpanded(rootNode, true);
+        Frame(2);
+        Assert.That(UiTreeControl.Nodes(Tree()).Count(), Is.GreaterThan(60));
+        Assert.That(UiTreeControl.Nodes(Tree()).Count(), Is.LessThan(200));
+    }
+
     private sealed class ScriptedPointer : IPointerInputSource
     {
         public PointerInput Current = new(new Vector2(-1000, -1000), false);

@@ -108,7 +108,7 @@ public sealed partial class DebugPressedOverlaySystem : QuerySystem<Rectangle, P
         _archetypes.Refresh(_store, _elapsedMs);
         RefreshMetrics(Tick.deltaTime);
         RefreshArchetypes();
-        _gpu.Update();
+        _gpu.Update(Tick.deltaTime, _elapsedMs);
     }
 
     private void Open()
@@ -118,12 +118,13 @@ public sealed partial class DebugPressedOverlaySystem : QuerySystem<Rectangle, P
             .Theme(UiThemes.Debug);
         _layer = layer.Entity;
 
+        float panelHeight = UiStage.Full.Height - TopLeft.Y * 2 - UiMetrics.Control.Sm - Space.Sm;
         var body = new Column(gap: Space.Sm, cross: Cross.Start);
         var metrics = new Column(
             gap: Space.Sm,
             pad: Space.Sm,
             cross: Cross.Start,
-            height: UiStage.Full.Height - TopLeft.Y * 2 - UiMetrics.Control.Sm - Space.Sm,
+            height: panelHeight,
             tone: Tone.Solid,
             style: n => n.Border(UiRole.Edge).Input())
         {
@@ -137,12 +138,12 @@ public sealed partial class DebugPressedOverlaySystem : QuerySystem<Rectangle, P
             tone: Tone.Solid,
             style: n => n.Border(UiRole.Edge).Input());
 
-        // Pinned by its top left corner, so it grows right and down with its contents. The GPU tab is the host's GPU
-        // world, drawn on the GPU (GpuWorldPane).
+        // Pinned by its top left corner, so it grows right and down with its contents. The GPU tab mirrors this layout
+        // for the host's GPU ECS world (GpuWorldPane).
         layer.Add(new Tabs(["ECS", "GPU"], style: n => n.At(TopLeft).AnchorTop().AnchorLeft())
         {
             new Row(gap: Space.Md, cross: Cross.Start) { metrics, archetypes },
-            _gpu.Spec(),
+            _gpu.Spec(panelHeight),
         });
 
         UiNode content = body.Node;

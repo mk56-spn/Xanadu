@@ -1,155 +1,62 @@
-# Design (v4)
+# Design (v5)
 
-## Chords
+## Core Pillars
 
-- Chords are a non-permanent set of diagonal lines down which notes fall.
-- Chords are an indicator of what's coming.
-- For now, a chord comes in at 50° from the horizontal (40° off the vertical).
-- Chords are non-permanent because we often want long drops during downtime,
-  and don't want to tie ourselves to a confined region.
-- The camera for this is handled later.
-- In a chord, all notes have a single height at which they expect an impact.
-- For the first build, a chord has one line per action key, evenly spaced, all
-  leaning the same way at 50°.
-- A chord sits still in the level; the running player passes through it.
-- The judgement line is horizontal; the mapper sets each chord's impact height.
-- A note takes 700 ms from entering its chord line to its hit time. Variable
-  scroll speed comes at some point.
+- **High-throughput scheduling (7K+, variable):** 4K and below collapses into a tapping-speed lottery. High key count keeps skill centred on reading, hand independence, and scheduling.
+- **Real directional agency:** Inputs own movement direction; notes own move type and strength. Choosing the wrong direction physically sends you off-course rather than steering you on a rail.
+- **Open-space 2D traversal (not fixed-scroll):** Both grounded and aerial movement live in open 2D space—no fixed rightward treadmill, and no awkward standing still during downtime.
+- **Single-focal-point readability:** No world-pinned VSRG lanes fighting a moving character. Visual cues stay physically tethered to the character and their immediate path.
 
-### Playfield
+## Input (7 Keys — Pure Split)
 
-- The playfield needs a way to work with this: how do we handle a player that
-  moves in the y direction, but a line onto which notes fall?
-- The vertical impact lines on notes (formerly aesthetic) now come from the
-  player.
-- They impact on the judgement line, above or below the player, where the two
-  intersect.
+Pure split gives true hand independence: you can dash or reposition mid-stream with zero key conflict or chord-ordering lottery.
 
-### Entering the playfield
+| Role | Default Keys | Responsibility |
+| --- | --- | --- |
+| Directions (4) | `F` (Left), `J` (Right), `K` (Up), `L` (Down) | Choose movement direction on directional nodes |
+| Actions (3) | `S`, `Space`, `D` | Drive the 3 spider-arms for streams and arm strikes |
 
-- No camera for now.
-- Black is the default background colour.
-- To help the level start, it fades in from black.
-- The entrance is its own special note type; it doesn't hijack the first note.
-- It has a timing window like any other note, and launches the player out at
-  ±0 ms regardless of how it was hit.
-- The judgement is there because music is happening and the player should
-  have something to hit.
-- The player doesn't exist until the entrance releases them.
-- Some songs don't want to begin on a fall: some want to start on a dash, or
-  a slide (riding an orb).
-- So the entrance needs to be able to change its exit: it's a special onset.
+- **Directional chords (commutative vector-sum):** Multiple directional keys pressed together resolve as `(R - L, U - D)`—e.g. `Up + Right` yields a clean diagonal, and `Left + Right` yields `(0, 0)` (symmetric brace/stop), eliminating ordering lotteries.
+- **Rebindable:** Keys are entity-backed `Bind` rows (`engine.input`), never hardcoded.
 
-## Input
+## Streams & Spider-Arms
 
-- Keys stay as they are: directions on F/J/K/L, actions on S/Space/D.
-- Hitting a note: the player releases a beam down into the horizontal
-  judgement line, and that hits the note, wherever on the x or y axis the
-  player is.
+- Each of the **3 action keys** owns one **spider-arm** on the character.
+- **Streams** are world-space paths with a **Head** (like an osu! slider) and timed notes belonging to the 3 action arms.
+- **Activation:** The character must be **in range of the stream Head** at activation time. When in range, the 3 spider-arms automatically whip out and lock onto the stream.
+- **Readability & range:** Notes travel along the stream into the tips of the locked arms, creating a direct visual tether between the moving character and the rhythm track.
+- **Mapping paradigm:** Mappers place directional dashes/moves to keep the character in range of upcoming stream Heads (and along moving streams). Falling out of range stretches and snaps the arms off—making stream range a natural spatial boundary without needing Geometry Dash spike gauntlets.
+- Streams are restricted to the non-directional (action) keys so high-BPM streams never turn character movement into vibrating pinball jitter.
 
-## Notes
+## Song Route & Guiding Directive (ARPG Dungeon Model)
 
-- Notes are rectangles, like in BMS.
+- A map is a **non-linear 2D space with an Entrance and an Exit** (halls, vertical shafts, galleries, drop chutes, caverns—moving Right, Up, Left, Down, or doubling back over itself).
+- Threaded through the architecture is a time-parameterized **Song Route `P(beat)`**: at every beat of the song, there is a specific place to be in the map.
+- **Guiding Directive:** A subtle Song Thread traces the dungeon layout, while a bright **Leading Current** flows ~4 beats ahead along `P(beat)` with a live **Song Pacer** at `P(curBeat)`. You read upcoming turns through the rooms ahead of time and commit your own directional dashes (`F/J/K/L`) to stay with the song.
+- Notes and streams live along the dungeon route, so staying near `P(beat)` naturally keeps your 3 spider-arms in range.
 
-### Hold notes
+## Traversal (Grounded + Aerial)
 
-Holds work like the ORBS lab.
+- **Grounded traversal:** Persistent omni-directional stride along floors and surfaces (left or right according to your last horizontal commit). Downtime becomes clean, kinetic traversal rather than sitting still.
+- **Aerial traversal:** Full aerial movement and air-dashing are preserved.
+- **Air → Ground boundary:** Transitions from air back onto the ground are handled by a **beat-synced downward dash/slam** (or beat-locked arc) so landings align with musical events rather than accidental off-beat floor slams. Everything else in the air is mapper jurisprudence.
+- **Phase-resync (zero cumulative drift):** Judgement and scoring use the player's true ±ms timing error, while the resulting kinematic trajectory smoothly absorbs small valid timing variance back onto the canonical beat phase. Timing jitter never compounds into drifting off-track—only pressing the *wrong direction* sends you off-course.
 
-- A hold is an orb.
-- Every orb moves sideways at one fixed speed, the player's (there is only one
-  horizontal speed); its height is free, and follows the shape of the hold.
-- Getting onto an orb only takes a dash within its head's judgement window.
-- It has no hitbox along its body: only the head.
-- Travel is instant when dashing onto it.
-- It can also be grabbed if the player's hitbox is overlapping its head.
-- Holding the key rides it: the player hangs from the orb.
-- Letting go leaves with the orb's sideways speed and its vertical speed at
-  that instant, and keeps both.
-- After that, gravity takes over.
-- Holds need proper starts and ends, like a hold note has.
+## Character Styling (*Worldless*-inspired)
 
-## Player
+- **Traversal silhouette:** A compact, minimal constellation of floating orbs marking the core and limb endpoints (negative space in between). Keeps the traversal hitbox tiny and unambiguous around gaps and bounds.
+- **Hit / Dash / Stream silhouette:** On strike frames, dashes, and active stream locks, the orbs snap into a **full, sharp, lanky silhouette**—tapered limbs and spider-arms erupting between the core and endpoints—then dissolve back into clean floating orbs in motion.
+- **Idle arms:** When not locked onto a stream, the 3 spider-arms fold down into 3 subtle orbiting/trailing orbs around the character.
 
-- For now, the player has a single speed.
-- After popping out of the entrance, the player runs right at that fixed
-  speed.
-- Gravity applies.
-- The right edge is a wall (no wrapping).
+## Hazards, Bounds & Death
 
-## Hazards
+- **No flopping around off-route:** Because the song has a live position `P(beat)` in the map, missing a directional redirect or going the wrong way must resolve decisively:
+  - **Fail mode:** Leaving the active route corridor (or hitting lethal bounds) ends the run immediately (end screen / restart).
+  - **Recovery / No-Fail mode:** Leaving the active corridor triggers a death break and respawns the player at the next guaranteed-possible point on `P(beat)` with velocity/facing aligned to the route.
+- Spikes, saws, and walls are **structural bounds-keepers** (defining corridors, backstops, and spatial intent), not mandatory Geometry Dash pixel-timing obstacles—though mappers remain free to use them tightly if desired.
 
-- Spikes can stop the player landing somewhere.
-- Saws: spikes, but circular, for when that better suits the level or
-  aesthetic.
+## Open Questions
 
-## Dashes
-
-- Dashes are marked as a line across the chord.
-- Dash notes are directional: the line through the chord lets the player
-  choose the direction.
-- You aren't told what to do with them; that's on you as the player.
-- Dashes are instant, not a dash that travels in time with the beat.
-- Dashes have no set ending.
-- A dash ends on either:
-  - a wall
-  - a dash end marker (like Geometry Dash's S block)
-
-### Dash exit pads
-
-- Sometimes (usually) we don't want to just drop vertically when a dash ends.
-- Pads that the player doesn't trigger can impart momentum onto the exit of a
-  dash.
-- They sit at the end of a dash, but aren't attached to it: they're freely
-  placeable.
-- Think of a Geometry Dash pad, imparting vertical momentum.
-- A small difference from Geometry Dash: not really for dashes, but in some
-  situations, like falling onto them, we want the impulse on the exact moment
-  of a note. They activate on time, not position.
-
-## Updrafts
-
-- An upward draft emitter, to avoid landings in low-input sections.
-- Emitters are a fixed diameter.
-
-## Actions
-
-- Now that movement feels goodish, actions have a problem: they don't really
-  do anything.
-- This is the gap where v1's weapons and character types can come back.
-
-## Open questions
-
-### Input
-
-3. Is there a jump, or gravity only? What do the direction keys do?
-
-### Chords
-
-4. How far apart are a chord's lines?
-5. Which way do chords lean (falling to the right or the left), and can it
-   change between chords?
-7. What happens between chords? How does one end and the next appear?
-
-### Dashes
-
-8. What starts a dash: a key, or crossing the dash line? Which direction does it
-   go, and how fast?
-9. What does a pad set: direction and strength, placed by the mapper?
-
-### Hold notes
-
-10. How do they start and end? Is the start a normal note hit, and what ends
-    one?
-11. Is anything judged during the ride, like holding a key?
-12. Do they replace the old tracked-hold vs sustain split, or is sustain still a
-    separate thing?
-
-### Hazards and scoring
-
-13. Does touching a spike or saw kill you, or cost something?
-14. Do judgement windows and scoring carry over from before, or start fresh?
-
-### Editor
-
-15. Which of these does the mapper place by hand (chords, dash lines, end
-    markers, pads, hold paths, hazards), and which come from the notes?
+1. **Mid-stream reach:** After latching onto a stream Head, must the character also stay within arm-reach (with stretch/snap hysteresis) for the rest of the stream, or does latching at the Head lock the arms until the stream ends?
+2. **Standalone action notes:** Outside of streams, can single action hits exist (e.g., lone arm strikes), or are all action inputs expressed as streams (including 1-note heads)?
+3. **Arm-snap recovery:** If you drift out of range mid-stream and dash back in, do the arms immediately re-latch for the remaining notes?

@@ -31,6 +31,12 @@ public interface ISpineWorld : IDisposable
     /// <summary>How full the loaded world's caps are, read back a few frames late; null before any came back.</summary>
     SpineWorldGauges? Gauges { get; }
 
+    /// <summary>Latest async inspection snapshot while <see cref="Inspect"/> is active; null otherwise.</summary>
+    SpineWorldInspection? Inspection { get; }
+
+    /// <summary>Enables or disables throttled async readback for F3's GPU tab (zero cost when off).</summary>
+    void Inspect(bool active, int selectedArchetype = -1);
+
     /// <summary>The font text draws with (<c>engine.text</c>), uploaded to each plan this world loads.</summary>
     SpineFontStrip? Font { get; set; }
 

@@ -51,6 +51,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
     /// <summary>Each fused run's GPU scope: its first and last step.</summary>
     private readonly string[] _fusedNames = [.. plan.Fused.Select(run => $"{plan.Doll1Steps[run.Start].Name} … {plan.Doll1Steps[run.Start + run.Count - 1].Name}")];
     private readonly SpineReadbackRing _outboxes = new(device, plan.Outboxes);
+    private readonly SpineInspector _inspector = new(device, plan);
     private readonly IGpuBridgeBackend _bridge = bridge;
     // Every kind's name by kind, components then tags: fixed for the plan, so a viewer rebuilds its names only on a swap.
     private readonly string[] _kinds =
@@ -60,9 +61,9 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
     private SpineCarry? _carry = carry;
     private ComputePass? _compute;
 
-    /// <summary>Executes one full 3-Doll Spine frame.</summary>
-    /// <summary>How full the world's caps were, a few frames back; null before the first frame came back.</summary>
     public SpineWorldGauges? Gauges { get; private set; }
+    public SpineWorldInspection? Inspection => _inspector.Latest;
+    public void Inspect(bool active, int selectedArchetype) => _inspector.Configure(active, selectedArchetype);
 
     public void RunFrame(
         CommandBuffer cmd,
@@ -81,6 +82,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
             if (SpineWorldFullException.From(_plan, header.AsSpan(0, SpineWorldLayout.ErrorWords)) is { } full)
                 throw full;
         }
+        _inspector.Drain(newestCompletedFrame, _bridge.CpuEntities);
         _pools.Buffers.Drain(newestCompletedFrame, _bridge);
         if (_bridge.CpuEntities > _plan.CpuEntities)
             throw SpineWorldFullException.Cpu(_plan, _bridge.CpuEntities);
@@ -204,6 +206,8 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
             frameUniform.BackdropBindless = pass.BackdropBindlessIndex;
             using (cmd.Scope("draw prep"))
                 _drawPrep.Dispatch(cmd, in frameUniform, _pools.BdaUniformBytes, _pools.Args);
+            if (!pass.IsOffscreen && pass.Epoch == 0)
+                _inspector.CopyDraws(cmd, _drawPrep.Counts, frameIndex);
 
             if (pass.BackdropMipTarget is not null && pass.Epoch > 0)
                 DeviceLayer.BindlessReady(cmd, pass.BackdropMipTarget, storage: false);
@@ -253,6 +257,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         {
             _outboxes.CopyOutboxes(cmd, _pools.WorldMeta, _pools.OutboxBuffers, frameIndex, _bridge);
             _pools.Buffers.Copy(cmd, _bridge.TakeAskedBuffers(), frameIndex);
+            _inspector.Copy(cmd, _pools, frameIndex);
         }
     }
 
@@ -329,11 +334,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         pass.DispatchIndirect(_pools.Args, offset);
     }
 
-    /// <summary>
-    /// The compute pass the recording steps share, opened on first use with the world's addresses pushed once: a pass,
-    /// a push of both blocks and a barrier of our own a dispatch cost more than an empty step's work. Each dispatch pushes only the frame
-    /// uniform (its step and round). <see cref="EndCompute"/> closes it before anything else records.
-    /// </summary>
+    /// <summary>Shared compute pass opened on first use with world addresses pushed once; <see cref="EndCompute"/> closes it.</summary>
     private unsafe ComputePass Bind(CommandBuffer cmd, ComputePipeline pipeline, in SpineFrameUniform frameUniform)
     {
         if (_compute is not { } pass)
@@ -363,14 +364,10 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
         _compute = null;
     }
 
-    /// <summary>
-    /// What a plan loaded after this one keeps of its world (<see cref="SpineCarry"/>): this world, or, when this one has
-    /// not run a frame yet, what it was going to keep itself. Hands this runner's disposal to the carry.
-    /// </summary>
     /// <summary>A copy of this world as the last frame left it, recorded into <paramref name="cmd"/> before this frame's work.</summary>
     public SpineSnapshot Snapshot(CommandBuffer cmd) => SpineSnapshot.Take(device, cmd, _plan, _pools);
 
-    /// <summary>Puts <paramref name="snapshot"/> back on the next frame, by the carry (by name when it came from another plan).</summary>
+    /// <summary>Puts <paramref name="snapshot"/> back on the next frame, by the carry.</summary>
     public void Restore(SpineSnapshot snapshot)
     {
         _carry?.Release(_pools);
@@ -391,6 +388,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
     {
         _carry?.Release(_pools);
         _carry = null;
+        _inspector.Dispose();
         _outboxes.Dispose();
         _drawPrep.Dispose();
         _backdrop.Dispose();

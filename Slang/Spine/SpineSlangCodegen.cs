@@ -92,7 +92,8 @@ internal static class SpineSlangCodegen
         // The framed first: a frame's start works out only those (SpinePlan.FramedArgs), playback every one.
         List<SpineDispatch> batched = [.. dispatches.Where(d => d.Batched).OrderBy(d => d.Framed ? 0 : 1)];
         string argsAll = ArgsAllFunctions(ir, batched);
-        compute.Add(new EmittedEntry(ArgsAllEntry, "compute", ArgsAll(argsAll), ArgsAllEntry, -1));
+        header += argsAll;
+        compute.Add(new EmittedEntry(ArgsAllEntry, "compute", ArgsAll(""), ArgsAllEntry, -1));
         compute.Add(new EmittedEntry(SpinePlaybackCodegen.Entry, "compute", SpinePlaybackCodegen.Source(batched.Count), SpinePlaybackCodegen.Entry, -1));
 
         var bodies = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -132,7 +133,7 @@ internal static class SpineSlangCodegen
             vertex.Add(new EmittedEntry(entry, "vertex", SpineDrawCodegen.Corner(sys, entry, slots, names), sys.Name, i));
         }
         return new EmittedModule(header, slots, compute, mesh, fragment, vertex, dispatches, layout,
-            new SpineFusedCodegen.Sources(bodies, argsAll, SpinePlaybackCodegen.Functions(batched.Count)));
+            new SpineFusedCodegen.Sources(bodies, "", SpinePlaybackCodegen.Functions(batched.Count)));
     }
 
     /// <summary>The world's layout, its caps the largest any module's <c>world { … }</c> asks for, else the defaults.</summary>

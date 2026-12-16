@@ -1,169 +1,250 @@
 using System;
 using System.Collections.Generic;
-using System.Runtime.InteropServices;
-using MoonWorks.Graphics;
-using Xanadu.GpuBridge;
 using Xanadu.Spine;
-using Xanadu.Ui.Ecs.Ui;
-using Xanadu.Ui.Systems.Canvas;
+using Xanadu.Spine.Device;
 using Xanadu.Ui.Systems.Debug;
 
 namespace Xanadu.Rendering;
 
 /// <summary>
-/// F3's GPU tab: the world viewer plan (<c>engine.world_view</c>) in a host of its own,
-/// drawing the host world's entities, grouped by archetype, into a texture F3 shows. It hands the viewer where that
-/// world lives on the device and how it is laid out (<see cref="SpineWorldView"/>), its kind names, the pointer and the
-/// debug palette. None of the world comes back to the CPU. It runs only while its tab is up.
+/// F3's GPU tab bridge: reads throttled async inspection snapshots from the host's <see cref="ISpineWorld"/>
+/// and captures the <c>spine</c> subtree from <see cref="GpuTimes"/> while the tab is open.
+/// Zero overhead when <see cref="Showing"/> is false.
 /// </summary>
-internal sealed class SpineWorldViewer(CanvasRenderer renderer, string spineRoot) : IGpuWorldView, IDisposable
+internal sealed class SpineWorldViewer(CanvasRenderer renderer) : IGpuWorldView, IDisposable
 {
-    private const uint Width = 1600, Height = 860;
-    private const string Entry = "use engine.world_view;\nuse ui.ui2d_draw;\nuse engine.text;\n";
+    private const float LiveWindow = 0.1f;
+    private const float AverageWindow = 1.0f;
+    private const float HeavyShare = 0.25f;
 
-    private static readonly InboxId<uint> NameChars = new("viewNameChars");
-    private static readonly InboxId<NameSpan> NameSpans = new("viewNameSpans");
-
-    private ISpineWorld? _host;
-    private Texture? _target;
-    private Handle _texture;
-    private long _frame;
-    private Vector2 _pointer;
-    private uint _presses;
-    private int _scroll;
-    private IReadOnlyList<string>? _names;
-    private uint[] _chars = [];
-    private NameSpan[] _spans = [];
-
-    /// <summary>Why the viewer plan did not compile, or null.</summary>
-    public string? Problem { get; private set; }
-
-    public Handle Texture
+    private sealed class ScopeAccum
     {
-        get
+        public int Depth;
+        public string Name = "";
+        public double LiveMs;
+        public int LiveFrames;
+        public double AvgMs;
+        public int AvgFrames;
+        public float ShownLive = float.NaN;
+        public float ShownAvg = float.NaN;
+        public bool Heavy;
+    }
+
+    private readonly Dictionary<string, ScopeAccum> _scopes = [];
+    private readonly List<string> _scopeOrder = [];
+    private readonly List<GpuTimingRow> _timings = [];
+
+    private bool _showing;
+    private bool _subscribed;
+    private int _selectedArchetype = -1;
+    private SpineWorldInspection? _lastRaw;
+    private SpinePlanInfo? _lastPlan;
+    private GpuStepInfo[] _cachedSteps = [];
+    private GpuFusedInfo[] _cachedFused = [];
+    private float _liveClock;
+    private float _avgClock;
+
+    public bool Showing
+    {
+        get => _showing;
+        set
         {
-            if (_target is null)
-            {
-                _target = renderer.CreateTarget("spine world viewer", Width, Height);
-                _texture = renderer.Shown(_target);
-            }
-            return _texture;
+            if (_showing == value)
+                return;
+            _showing = value;
+            renderer.Spine.Inspect(_showing, _selectedArchetype);
+            if (_showing)
+                Subscribe();
+            else
+                Unsubscribe();
         }
     }
 
-    public Vector2 Size => new(Width, Height);
+    public int SelectedArchetype
+    {
+        get => _selectedArchetype;
+        set
+        {
+            if (_selectedArchetype == value)
+                return;
+            _selectedArchetype = value;
+            if (_showing)
+                renderer.Spine.Inspect(true, _selectedArchetype);
+        }
+    }
 
-    public bool Showing { get; set; }
+    public string? Problem => renderer.Spine.Problem;
+
+    public GpuWorldSnapshot? Snapshot { get; private set; }
+
+    public IReadOnlyList<GpuTimingRow> Timings => _timings;
 
     public IReadOnlyDictionary<string, int> WaitingLooks => renderer.Looks.Waiting;
 
-    public void Point(Vector2 at, bool pressed)
+    public void Refresh(float delta)
     {
-        _pointer = at;
-        if (pressed)
-            _presses++;
-    }
-
-    public void Scroll(int rows) => _scroll = Math.Max(0, _scroll + rows);
-
-    /// <summary>Draws the table from <paramref name="world"/>, which has run this frame already.</summary>
-    internal void Render(CommandBuffer commands, ISpineWorld world, float time, float dt)
-    {
-        if (!Showing || Problem is not null)
+        if (!_showing)
             return;
-        _ = Texture;
-        if (_host is null)
+
+        renderer.Spine.Inspect(true, _selectedArchetype);
+
+        SpineWorldInspection? raw = renderer.Spine.Inspection;
+        if (!ReferenceEquals(raw, _lastRaw) && raw is not null)
         {
-            _host = renderer.CreateSpineWorld();
-            try
-            {
-                _host.LoadSources([("world_view.xs", Entry)], spineRoot);
-            }
-            catch (Exception e)
-            {
-                Problem = e.Message;
-                Console.Error.WriteLine($"spine: no world viewer: {e.Message}");
-                return;
-            }
+            _lastRaw = raw;
+            Snapshot = Convert(raw);
         }
 
-        IGpuBridge bridge = _host.Bridge;
-        SpineWorldView? view = world.World;
-        if (view is not null)
-        {
-            view.Send(bridge);
-            SendNames(bridge, view.Kinds);
-        }
-        else
-            bridge.SetScalar("viewMeta", 0ul);
-
-        bridge.SetScalar("viewPresses", _presses);
-        bridge.SetScalar("viewScroll", (uint)_scroll);
-        bridge.SetScalar("viewSize", new Vector2(Width, Height));
-        bridge.SetScalar("viewBack", Of(DebugPalette.Panel));
-        bridge.SetScalar("viewHead", Of(DebugPalette.Control));
-        bridge.SetScalar("viewRow", Of(DebugPalette.ContainerFill));
-        bridge.SetScalar("viewHover", Of(DebugPalette.HoveredFill));
-        bridge.SetScalar("viewPicked", Of(DebugPalette.SelectedFill));
-        bridge.SetScalar("viewText", Of(DebugPalette.Text));
-        bridge.SetScalar("viewDim", Of(DebugPalette.TextDim));
-        bridge.SetScalar("viewWarn", Of(DebugPalette.Warning));
-
-        // ui2d hit-tests the table's rows against tree 0's pointer.
-        Span<SpineUiTreeMount> mounts = bridge.WriteInbox(SpineCanvasBridge.UiTrees, 1);
-        mounts[0] = new SpineUiTreeMount
-        {
-            Basis = new Vector4(1f, 0f, 0f, 1f),
-            Origin = new Vector4(0f, 0f, _pointer.X, _pointer.Y),
-            Tint = Vector4.One,
-            Clip = new Vector4(0f, 0f, Width, Height),
-            DrawnThisFrame = 1u,
-        };
-
-        _host.RunFrame(commands, _target!, _frame, Math.Max(0, _frame - 1), time, dt, 0f);
-        _frame++;
+        RefreshTimings(delta);
     }
 
-    /// <summary>Every kind's name, packed four characters a uint, and where each starts; rebuilt when the world's plan changes.</summary>
-    private void SendNames(IGpuBridge bridge, IReadOnlyList<string> kinds)
+    private GpuWorldSnapshot Convert(SpineWorldInspection raw)
     {
-        if (!ReferenceEquals(kinds, _names))
+        SpinePlanInfo p = raw.Plan;
+        if (!ReferenceEquals(p, _lastPlan))
         {
-            _names = kinds;
-            var bytes = new List<byte>();
-            _spans = new NameSpan[kinds.Count];
-            for (int k = 0; k < kinds.Count; k++)
+            _lastPlan = p;
+            _cachedSteps = new GpuStepInfo[p.Steps.Count];
+            for (int i = 0; i < p.Steps.Count; i++)
             {
-                _spans[k] = new NameSpan { Start = (uint)bytes.Count, Length = (uint)kinds[k].Length };
-                foreach (char c in kinds[k])
-                    bytes.Add(c is >= ' ' and <= '~' ? (byte)c : (byte)'?');
+                SpineStepInfo s = p.Steps[i];
+                _cachedSteps[i] = new GpuStepInfo(s.Name, s.Index, s.Rounds, s.Records, s.Indirect, s.FusedRun);
             }
-            while (bytes.Count % 4 != 0)
-                bytes.Add(0);
-            _chars = MemoryMarshal.Cast<byte, uint>(bytes.ToArray()).ToArray();
+            _cachedFused = new GpuFusedInfo[p.FusedRuns.Count];
+            for (int i = 0; i < p.FusedRuns.Count; i++)
+            {
+                SpineFusedInfo f = p.FusedRuns[i];
+                _cachedFused[i] = new GpuFusedInfo(f.Index, f.Start, f.Count, f.Name);
+            }
         }
 
-        _chars.CopyTo(bridge.WriteInbox(NameChars, _chars.Length));
-        _spans.CopyTo(bridge.WriteInbox(NameSpans, _spans.Length));
+        var archs = new GpuArchetypeInfo[raw.Archetypes.Count];
+        for (int i = 0; i < raw.Archetypes.Count; i++)
+        {
+            SpineArchetypeInfo a = raw.Archetypes[i];
+            archs[i] = new GpuArchetypeInfo(a.Index, a.Count, a.Capacity, a.RowBytes, a.BlockOffset, a.Components, a.ComponentsDetailed, a.Tags);
+        }
+
+        return new GpuWorldSnapshot(
+            raw.Live, raw.CpuEntities, raw.SequenceId, raw.FreeIds, raw.ArchetypeCount,
+            raw.PoolCursor, raw.CommandPeak, raw.ValuePeak, raw.FrameArenaUsed,
+            raw.OpaqueQuads, raw.OrderedQuads, raw.MeshDraws, raw.DrawnQuads,
+            p.MaxIds, p.MaxCpuIds, p.MaxArchetypes, p.PoolCap, p.CommandCap, p.ValueCap, p.FrameArenaCap,
+            p.WorldBufferBytes, p.PoolBufferBytes,
+            p.ComponentCount, p.TagCount, p.InboxCount, p.OutboxCount, p.ListCount, p.BufferCount,
+            p.SurfacePoolCount, p.LookCount, p.PairCount, p.MeshPairCount,
+            archs, _cachedSteps, _cachedFused, raw.SelectedArchetype, raw.SelectedEntityIds);
     }
 
-    /// <summary>A palette colour as plain RGBA: the palette holds theme roles, which only the canvas resolves itself.</summary>
-    private static Vector4 Of(Xanadu.Core.Maths.Color paint)
+    private void OnFrameSampled(long number, ReadOnlySpan<GpuTimes.GpuRangeSample> ranges)
     {
-        Xanadu.Core.Maths.Color c = UiPaint.Resolve(paint, UiThemes.All[UiThemes.IndexOf(UiThemes.Debug)]);
-        return new(c.R, c.G, c.B, c.A);
+        int spineDepth = -1;
+        string[] path = new string[16];
+        for (int i = 0; i < ranges.Length; i++)
+        {
+            GpuTimes.GpuRangeSample r = ranges[i];
+            if (r.Counted)
+                continue;
+            if (spineDepth < 0)
+            {
+                if (r.Name == "spine")
+                {
+                    spineDepth = r.Depth;
+                    path[0] = "spine";
+                    RecordScope("spine", 0, "spine", r.Ms);
+                }
+                continue;
+            }
+            if (r.Depth <= spineDepth)
+                break;
+
+            int rel = Math.Min(r.Depth - spineDepth, path.Length - 1);
+            path[rel] = r.Name;
+            string key = string.Join(" / ", path, 0, rel + 1);
+            RecordScope(key, rel, r.Name, r.Ms);
+        }
+    }
+
+    private void RecordScope(string key, int depth, string name, double ms)
+    {
+        if (!_scopes.TryGetValue(key, out ScopeAccum? acc))
+        {
+            acc = new ScopeAccum { Depth = depth, Name = name };
+            _scopes[key] = acc;
+            _scopeOrder.Add(key);
+        }
+        acc.LiveMs += ms;
+        acc.LiveFrames++;
+        acc.AvgMs += ms;
+        acc.AvgFrames++;
+    }
+
+    private void RefreshTimings(float delta)
+    {
+        if (_scopeOrder.Count == 0)
+            return;
+
+        _liveClock += delta;
+        _avgClock += delta;
+        bool rollLive = _liveClock >= LiveWindow;
+        bool rollAvg = _avgClock >= AverageWindow;
+        if (!rollLive && !rollAvg)
+            return;
+
+        if (rollLive)
+            _liveClock = 0;
+        if (rollAvg)
+            _avgClock = 0;
+
+        float spineAvg = _scopes.TryGetValue("spine", out ScopeAccum? root) && root.AvgFrames > 0
+            ? (float)(root.AvgMs / root.AvgFrames)
+            : 0f;
+
+        _timings.Clear();
+        foreach (string key in _scopeOrder)
+        {
+            ScopeAccum acc = _scopes[key];
+            if (rollLive)
+            {
+                acc.ShownLive = acc.LiveFrames > 0 ? (float)(acc.LiveMs / acc.LiveFrames) : float.NaN;
+                acc.LiveMs = 0;
+                acc.LiveFrames = 0;
+            }
+            if (rollAvg)
+            {
+                acc.ShownAvg = acc.AvgFrames > 0 ? (float)(acc.AvgMs / acc.AvgFrames) : float.NaN;
+                acc.Heavy = acc.Depth > 0 && spineAvg > 0.05f && !float.IsNaN(acc.ShownAvg) && acc.ShownAvg / spineAvg >= HeavyShare;
+                acc.AvgMs = 0;
+                acc.AvgFrames = 0;
+            }
+            _timings.Add(new GpuTimingRow(acc.Depth, acc.Name, acc.ShownLive, acc.ShownAvg, acc.Heavy));
+        }
+    }
+
+    private void Subscribe()
+    {
+        if (_subscribed || !GpuTimes.Enabled)
+            return;
+        _subscribed = true;
+        GpuTimes.FrameSampled += OnFrameSampled;
+    }
+
+    private void Unsubscribe()
+    {
+        if (!_subscribed)
+            return;
+        _subscribed = false;
+        GpuTimes.FrameSampled -= OnFrameSampled;
+        _scopes.Clear();
+        _scopeOrder.Clear();
+        _timings.Clear();
+        _liveClock = 0;
+        _avgClock = 0;
     }
 
     public void Dispose()
     {
-        _host?.Dispose();
-        _target?.Dispose();
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct NameSpan
-    {
-        public uint Start;
-        public uint Length;
+        Showing = false;
+        Unsubscribe();
     }
 }
