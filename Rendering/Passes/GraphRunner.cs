@@ -47,14 +47,15 @@ internal sealed class GraphRunner : IDisposable
     private readonly HashSet<int> _boxless = [];
 
     public GraphRunner(GraphicsDevice device, EntityStore cache, FrameTargets targets, CanvasPipelines pipelines,
-        GlobalBindings globals, MaterialViews views, Dictionary<ulong, Texture> textures, GpuArray<CanvasVertex> vertices)
+        GlobalBindings globals, MaterialViews views, Dictionary<ulong, Texture> textures, GpuArray<CanvasVertex> vertices,
+        Action<IDisposable?>? retire = null)
     {
         _device = device;
         _targets = targets;
         _pipelines = pipelines;
-        _materials = new MaterialStore(cache);
-        _resources = new GraphResources(device, _materials);
-        _images = new ItemImages(device, targets, views);
+        _materials = new MaterialStore(cache, retire);
+        _resources = new GraphResources(device, _materials, retire);
+        _images = new ItemImages(device, targets, views, retire);
         _compute = new ComputeNodes(device, targets, globals, _resources);
         _draws = new ImageDraws(device, targets, globals, _materials, textures, pipelines.PlainVertex, vertices);
     }

@@ -133,11 +133,15 @@ public interface ISpineWorld : IDisposable
     /// </summary>
     void RunFrame(CommandBuffer cmd, Texture target, long frameIndex, long newestCompletedFrame, float time, float dt,
         float beat, DebugStepCut? cut = null, bool over = false);
+
+    /// <summary>Defers disposal of a GPU resource referenced by bindless shaders until in-flight frames finish.</summary>
+    void Retire(IDisposable? resource);
 }
 
 /// <summary>Makes Spine worlds.</summary>
 public static class SpineWorlds
 {
     /// <summary>An empty world on <paramref name="device"/>: load a plan, or <see cref="ISpineWorld.Boot"/> the engine's.</summary>
-    public static ISpineWorld Create(GraphicsDevice device) => new SpineHost(device);
+    public static ISpineWorld Create(GraphicsDevice device, Func<(long Current, long Finished)>? gpuFrames = null) =>
+        new SpineHost(device, gpuFrames);
 }

@@ -11,7 +11,7 @@ namespace Xanadu.Spine;
 /// <see cref="ISpineWorld"/>: holds the <see cref="GpuBridgeChannel"/> and the active <see cref="SpineRunner"/>, and
 /// swaps plans in live.
 /// </summary>
-internal sealed class SpineHost(GraphicsDevice device) : ISpineWorld
+internal sealed class SpineHost(GraphicsDevice device, Func<(long Current, long Finished)>? gpuFrames = null) : ISpineWorld
 {
     private readonly GraphicsDevice _device = device;
     private readonly GpuBridgeChannel _channel = new();
@@ -19,13 +19,12 @@ internal sealed class SpineHost(GraphicsDevice device) : ISpineWorld
     private SpinePlan? _plan;
     private SpineFontStrip? _font;
     private bool _fontSent;
-    private readonly Dictionary<nint, uint> _indices = [];
     private readonly HashSet<Texture> _sampled = [];
     private readonly SpineComponentWrites _writes = new();
     private readonly SpineDataFiles _files = new();
     private readonly Dictionary<int, SpineSnapshot> _snapshots = [];
-    // Snapshots replaced or put back go a frame later, once the copies reading them are recorded.
-    private readonly List<SpineSnapshot> _retired = [];
+    // Old runners, carries, snapshots and resized BDA/bindless resources wait until their GPU fences signal.
+    private readonly SpineRetire _retire = new(device, gpuFrames);
     private int? _snapshotAsked;
 
     /// <summary>The sole CPU-&gt;GPU / GPU-&gt;CPU bridge interface exposed to CPU ECS systems.</summary>
@@ -84,10 +83,10 @@ internal sealed class SpineHost(GraphicsDevice device) : ISpineWorld
         SpineRunner? old = _runner;
         SpineCarry? carry = keep ? old?.TakeCarry() : null;
         Kept = carry?.Says(plan);
-        // A runner that never ran hands on what it was keeping, and goes; one that ran goes once the carry has copied it.
+        // A runner that never ran hands on what it was keeping, and retires; one that ran retires after its carry frame completes.
         if (carry?.Owner != old)
-            old?.Dispose();
-        _runner = new SpineRunner(_device, plan, _channel, carry);
+            _retire.Defer(old);
+        _runner = new SpineRunner(_device, plan, _channel, _retire, carry);
         _plan = plan;
         _writes.Use(plan);
         _files.Load(plan, _channel);
@@ -161,17 +160,16 @@ internal sealed class SpineHost(GraphicsDevice device) : ISpineWorld
 
     public uint Sampled(Texture texture, bool layers = false)
     {
-        if (!_indices.TryGetValue(texture.Handle, out uint index))
-        {
-            index = layers ? DeviceLayer.BindlessSampledArray(texture) : DeviceLayer.BindlessSampled(texture);
-            if (index == 0u)
-                return 0u;
-            _indices[texture.Handle] = index;
-        }
-
+        // Ask the device layer directly: it caches per VkImage and invalidates on DestroyImage, avoiding stale
+        // handle reuse when SDL frees and reallocates an SDL_GPUTexture at the same heap address.
+        uint index = layers ? DeviceLayer.BindlessSampledArray(texture) : DeviceLayer.BindlessSampled(texture);
+        if (index == 0u)
+            return 0u;
         _sampled.Add(texture);
         return index;
     }
+
+    public void Retire(IDisposable? resource) => _retire.Defer(resource);
 
     /// <summary>Executes one Spine frame if a plan is loaded.</summary>
     public void RunFrame(
@@ -192,14 +190,12 @@ internal sealed class SpineHost(GraphicsDevice device) : ISpineWorld
             return;
         SendFont();
         _writes.Send(_channel);
-        foreach (SpineSnapshot old in _retired)
-            old.Dispose();
-        _retired.Clear();
+        _retire.Step();
         if (_snapshotAsked is { } slot)
         {
             _snapshotAsked = null;
             if (_snapshots.Remove(slot, out SpineSnapshot? replaced))
-                _retired.Add(replaced);
+                _retire.Defer(replaced);
             _snapshots[slot] = _runner.Snapshot(cmd);
         }
         _runner.RunFrame(cmd, target, frameIndex, newestCompletedFrame, time, dt, beat, cut, over);
@@ -237,10 +233,12 @@ internal sealed class SpineHost(GraphicsDevice device) : ISpineWorld
 
     public void Dispose()
     {
+        _device.Wait();
         _runner?.Dispose();
         _runner = null;
         foreach (SpineSnapshot snapshot in _snapshots.Values)
             snapshot.Dispose();
         _snapshots.Clear();
+        _retire.Dispose();
     }
 }

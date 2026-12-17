@@ -17,10 +17,12 @@ namespace Xanadu.Spine;
 /// every entity again in the new layout, its fields carried by name. Every list and <c>pool Buffer</c> of the same name
 /// and row type keeps its rows, which is what a system's <c>once</c> state lives in. Surfaces and History start over.
 /// </summary>
-internal sealed class SpineCarry(SpinePlan plan, ISpineState pools, IDisposable? owner)
+internal sealed class SpineCarry(SpinePlan plan, ISpineState pools, IDisposable? owner) : IDisposable
 {
-    /// <summary>The old world's runner, freed once the copies are recorded; none for a snapshot, which stays.</summary>
+    /// <summary>The old world's runner, retired once the frame reading it finishes on the GPU; none for a snapshot.</summary>
     public IDisposable? Owner { get; } = owner;
+
+    private bool _disposed;
 
     /// <summary>The world meta's counters after the error words: ids, the free stack's top, archetypes, the pool's cursor, live.</summary>
     private const uint CounterBytes = SpinePlan.MetaHeaderBytes - 4 * SpineWorldLayout.ErrorWords;
@@ -80,10 +82,15 @@ internal sealed class SpineCarry(SpinePlan plan, ISpineState pools, IDisposable?
         return _table is null ? 0 : Plan.World.Ids;
     }
 
-    /// <summary>Lets the old world and the table go, once every pass reading them is recorded.</summary>
-    public void Release(SpinePools to)
+    /// <summary>Detaches the carry table from <paramref name="to"/>; dispose only after the frame reading it finishes on the GPU.</summary>
+    public void Detach(SpinePools to) => to.CarryTable = null;
+
+    /// <summary>Frees the carry table and the old world's runner once no command buffer in flight reads them.</summary>
+    public void Dispose()
     {
-        to.CarryTable = null;
+        if (_disposed)
+            return;
+        _disposed = true;
         _table?.Dispose();
         _tableBytes?.Dispose();
         Owner?.Dispose();

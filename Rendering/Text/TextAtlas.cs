@@ -47,6 +47,9 @@ internal sealed class TextAtlas(GraphicsDevice device, Func<Texture, ulong> regi
 
     public int PageCount => _pages.Count;
 
+    /// <summary>Optional fence-deferred GPU retirement for replaced atlas arrays read via bindless descriptors.</summary>
+    public Action<IDisposable?>? Retire { get; set; }
+
     /// <summary>Every page as a layer of one array, in page order; null until the first page.</summary>
     public Texture? Layers => _layers;
 
@@ -137,7 +140,10 @@ internal sealed class TextAtlas(GraphicsDevice device, Func<Texture, ulong> regi
         bool regrown = false;
         if (_pages.Count > _layerCapacity)
         {
-            _layers?.Dispose();
+            if (Retire is not null)
+                Retire(_layers);
+            else
+                _layers?.Dispose();
             _layerCapacity = Math.Max(4, (int)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)_pages.Count));
             _layers = Texture.Create2DArray(_device, "text atlas layers", Size, Size, (uint)_layerCapacity,
                 TextureFormat.R8G8B8A8Unorm, TextureUsageFlags.Sampler);

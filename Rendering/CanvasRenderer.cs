@@ -103,13 +103,13 @@ internal sealed class CanvasRenderer : IDisposable
         _collect = new CanvasCollect(tree, _residents, _targets.FullClip);
         _builder = new StepBuilder(_frame, Pipelines, _pool, _placed, _residents, _keptMeshes,
             new CopyGraphSteps(_frame, Pipelines));
-        _views = new MaterialViews(device, _targets, tree);
+        _views = new MaterialViews(device, _targets, tree, Retire);
         _finished = new FinishedFrames(device);
-        _graphs = new GraphRunner(device, _cache, _targets, Pipelines, _globals, _views, Textures, _vertices);
+        _graphs = new GraphRunner(device, _cache, _targets, Pipelines, _globals, _views, Textures, _vertices, Retire);
         Pipelines.Forgotten += _graphs.Forget;
         _canvas = new CanvasStack(_graphs);
         _draw = new DrawPass(_frame, _targets, Pipelines, _canvas, _pool, Textures, _graphs);
-        Spine = SpineWorlds.Create(device);
+        Spine = SpineWorlds.Create(device, GpuFrames);
         _spineUi = new SpineUi(Spine, _cache, Textures, () => _pool.Glyphs);
         _residents.Face = _spineUi.Face;
         _residents.Dropped += _spineUi.Dropped;
@@ -129,10 +129,12 @@ internal sealed class CanvasRenderer : IDisposable
     /// <summary>A world of its own, with the host's font, for an offscreen IDE preview, a lab or the F3 viewer.</summary>
     public ISpineWorld CreateSpineWorld()
     {
-        ISpineWorld world = SpineWorlds.Create(_device);
+        ISpineWorld world = SpineWorlds.Create(_device, GpuFrames);
         world.Font = _spineFont;
         return world;
     }
+
+    private (long Current, long Finished) GpuFrames() => (_frame.Number, NewestFinished());
 
     /// <summary>The sole CPU&lt;-&gt;GPU ECS bridge interface.</summary>
     public IGpuBridge Bridge => Spine.Bridge;
@@ -156,6 +158,7 @@ internal sealed class CanvasRenderer : IDisposable
     /// <summary>The host's text: the canvas's glyph atlas, and the Spine font every world here draws text with.</summary>
     public void UseText(HostText text)
     {
+        text.Atlas.Retire = Retire;
         Glyphs = text.Atlas;
         _spineFont = SpineFont.Bake(text.Face(FontKind.Mono));
         Spine.Font = _spineFont;
@@ -190,6 +193,9 @@ internal sealed class CanvasRenderer : IDisposable
     public int LastPrimitiveCount => _placed.PlacedCount;
 
     public int LastUploadCount => _pool.ChangedCount;
+
+    /// <summary>Defers disposal of a GPU resource until every in-flight frame that may sample it has finished.</summary>
+    public void Retire(IDisposable? resource) => Spine.Retire(resource);
 
     /// <summary>Makes a target the size of the frame, for an offscreen root.</summary>
     public Texture CreateTarget(string name) => _targets.CreateTarget(name);

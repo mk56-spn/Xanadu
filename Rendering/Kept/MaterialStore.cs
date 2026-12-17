@@ -14,10 +14,12 @@ internal sealed class MaterialStore : IDisposable
 {
     private readonly EntityStore _store;
     private readonly ArchetypeQuery<BuildBuffers> _builds;
+    private readonly Action<IDisposable?>? _retire;
 
-    public MaterialStore(EntityStore store)
+    public MaterialStore(EntityStore store, Action<IDisposable?>? retire = null)
     {
         _store = store;
+        _retire = retire;
         _builds = _store.Query<BuildBuffers>();
     }
 
@@ -57,21 +59,22 @@ internal sealed class MaterialStore : IDisposable
         if (entity.IsNull)
             return;
         if (entity.TryGetComponent(out BuildBuffers built))
-            Release(built);
-        HeldImages.Release(entity);
+            Release(built, _retire);
+        HeldImages.Release(entity, _retire);
         entity.DeleteEntity();
     }
 
     /// <summary>Lets go of the material's own buffers; its <c>[Shared]</c> lists are the frame's, and stay.</summary>
-    public static void Release(BuildBuffers built)
+    public static void Release(BuildBuffers built, Action<IDisposable?>? retire = null)
     {
+        static void Free(IDisposable? r, Action<IDisposable?>? retire) { if (retire is not null) retire(r); else r?.Dispose(); }
         for (int k = 0; k < built.Buffers.Length; k++)
             if (built.Effect.Compiled.Build?.Shape.Buffers[k].Shared != true)
-                built.Buffers[k].Dispose();
-        built.DrawArgs?.Dispose();
-        built.DispatchArgs?.Dispose();
+                Free(built.Buffers[k], retire);
+        Free(built.DrawArgs, retire);
+        Free(built.DispatchArgs, retire);
         foreach (MoonWorks.Graphics.TransferBuffer? report in built.Reports ?? [])
-            report?.Dispose();
+            Free(report, retire);
     }
 
     public void Dispose()

@@ -205,7 +205,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
             renderer.Textures[_shown.Id] = _target;
         else
             _shown = renderer.Shown(_target);
-        old?.Dispose();
+        renderer.Retire(old);
     }
 
     private void PlaceDisplay()
@@ -225,7 +225,7 @@ internal sealed class SpineStage(CanvasRenderer renderer, Handle parent, string 
             CanvasServer.Current.Free(_display);
         if (_shown.IsValid)
             renderer.Textures.Remove(_shown.Id);
-        _target?.Dispose();
+        renderer.Retire(_target);
         _target = null;
     }
 }

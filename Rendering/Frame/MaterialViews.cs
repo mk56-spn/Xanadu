@@ -13,7 +13,7 @@ namespace Xanadu.Rendering.Frame;
 /// own: those are collected too and drawn first, each (material, name) once a frame, so a cycle ends where it meets a
 /// view already taken. A texture no frame asked for in a while is let go.
 /// </summary>
-internal sealed class MaterialViews(GraphicsDevice device, FrameTargets targets, CanvasTree tree) : IDisposable
+internal sealed class MaterialViews(GraphicsDevice device, FrameTargets targets, CanvasTree tree, Action<IDisposable?>? retire = null) : IDisposable
 {
     /// <summary>Frames a view's texture waits unasked before it is let go.</summary>
     private const int Unused = 120;
@@ -106,7 +106,8 @@ internal sealed class MaterialViews(GraphicsDevice device, FrameTargets targets,
             foreach ((string name, Held held) in views)
                 if (_frame - held.Used > Unused)
                 {
-                    held.Texture.Dispose();
+                    if (retire is not null) retire(held.Texture);
+                    else held.Texture.Dispose();
                     views.Remove(name);
                 }
 

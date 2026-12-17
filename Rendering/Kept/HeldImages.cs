@@ -21,15 +21,16 @@ internal struct HeldImages(uint start, CanvasEffect effect, uint width, uint hei
     public readonly uint GetRelationKey() => Start;
 
     /// <summary>Lets go of every held texture on the entity; call it before the entity goes.</summary>
-    public static void Release(Entity entity)
+    public static void Release(Entity entity, Action<IDisposable?>? retire = null)
     {
         foreach (HeldImages images in entity.GetRelations<HeldImages>())
-            images.Dispose();
+            images.Dispose(retire);
     }
 
-    public readonly void Dispose()
+    public readonly void Dispose(Action<IDisposable?>? retire = null)
     {
         foreach (Texture? texture in Held)
-            texture?.Dispose();
+            if (retire is not null) retire(texture);
+            else texture?.Dispose();
     }
 }

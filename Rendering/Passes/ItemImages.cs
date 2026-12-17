@@ -56,7 +56,7 @@ internal sealed record ItemSet(Texture[] Images, (uint Width, uint Height)[] Ext
 /// size, taken from the pool and cleared at its first use in the frame. A <c>[View]</c> image is the material's view's
 /// texture, drawn before the preludes (<see cref="MaterialViews"/>); clear when the material names no such view.
 /// </summary>
-internal sealed class ItemImages(GraphicsDevice device, FrameTargets targets, MaterialViews views) : IDisposable
+internal sealed class ItemImages(GraphicsDevice device, FrameTargets targets, MaterialViews views, Action<IDisposable?>? retire = null) : IDisposable
 {
     /// <summary>Box sizes round up to a multiple of this, in pixels.</summary>
     private const int SizeStep = 64;
@@ -103,7 +103,7 @@ internal sealed class ItemImages(GraphicsDevice device, FrameTargets targets, Ma
             for (int k = bucket.Count - 1; k >= 0; k--)
                 if (frame - bucket[k].Free > Unused)
                 {
-                    bucket[k].Texture.Dispose();
+                    if (retire is not null) retire(bucket[k].Texture); else bucket[k].Texture.Dispose();
                     bucket.RemoveAt(k);
                 }
     }
@@ -240,7 +240,7 @@ internal sealed class ItemImages(GraphicsDevice device, FrameTargets targets, Ma
         }
 
         if (had.Held is not null)
-            had.Dispose();
+            had.Dispose(retire);
         var held = new Texture?[images.Length];
         for (int k = 0; k < images.Length; k++)
         {

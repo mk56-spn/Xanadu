@@ -12,7 +12,7 @@ namespace Xanadu.Spine;
 /// GPU by one dispatch reading that buffer in place (SpineUploadCodegen): a copy each cost SDL a fence of its own.
 /// Textures still go in a copy pass. The staging buffers take turns, so the GPU never reads one being written.
 /// </summary>
-internal sealed class SpineUploads(GraphicsDevice device) : IDisposable
+internal sealed class SpineUploads(GraphicsDevice device, SpineRetire retire) : IDisposable
 {
     private readonly record struct BufferWrite(Buffer Target, uint Offset, uint From, uint Size);
     private readonly record struct TextureWrite(Texture Target, uint Layer, uint Width, uint Height, uint From);
@@ -88,7 +88,7 @@ internal sealed class SpineUploads(GraphicsDevice device) : IDisposable
         _turn = (_turn + 1) % Turns;
         if (_staging[_turn] is not { } staging || staging.Size < total)
         {
-            _staging[_turn]?.Dispose();
+            retire.Defer(_staging[_turn]);
             _staging[_turn] = staging = TransferBuffer.Create<byte>(device, TransferBufferUsage.Upload, Math.Max(total, (uint)_bytes.Length));
         }
 
@@ -137,7 +137,7 @@ internal sealed class SpineUploads(GraphicsDevice device) : IDisposable
         uint bytes = (uint)_touch.Count * 4u;
         if (_sink is null || _sink.Size < bytes)
         {
-            _sink?.Dispose();
+            retire.Defer(_sink);
             _sink = TransferBuffer.Create<byte>(device, TransferBufferUsage.Download, bytes);
         }
 

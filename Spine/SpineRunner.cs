@@ -20,7 +20,7 @@ namespace Xanadu.Spine;
 /// 3. Per-Surface / Pass-Epoch GPU draw prep + DGC <c>GenerateDraw</c> (Opaque + Ordered) + Backdrop Mip Snapshot
 /// 4. Enqueue Outbox readbacks into the 4-frame async ring
 /// </summary>
-internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridgeBackend bridge, SpineCarry? carry = null) : IDisposable
+internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBridgeBackend bridge, SpineRetire retire, SpineCarry? carry = null) : IDisposable
 {
     [StructLayout(LayoutKind.Sequential)]
     internal struct SpineFrameUniform
@@ -41,7 +41,7 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
     }
 
     private readonly SpinePlan _plan = plan;
-    private readonly SpinePools _pools = new(device, plan);
+    private readonly SpinePools _pools = new(device, plan, retire);
     private readonly SpinePipelines _pipelines = new(device, plan);
     private readonly SpineDrawPrep _drawPrep = new(device, plan);
     private readonly SpineBackdrop _backdrop = new(device, plan);
@@ -321,7 +321,8 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
             PlayBack(cmd, in frameUniform);
             EndCompute(cmd);
         }
-        kept.Release(_pools);
+        kept.Detach(_pools);
+        retire.Defer(kept);
     }
 
     /// <summary>Friflo's <c>CommandBuffer.Playback</c>: one dispatch, every phase in one workgroup (SpinePlaybackCodegen).</summary>
@@ -370,23 +371,22 @@ internal sealed class SpineRunner(GraphicsDevice device, SpinePlan plan, IGpuBri
     /// <summary>Puts <paramref name="snapshot"/> back on the next frame, by the carry.</summary>
     public void Restore(SpineSnapshot snapshot)
     {
-        _carry?.Release(_pools);
-        _carry = new SpineCarry(snapshot.Plan, snapshot, null);
-        _restoring = _initialised;
+        _carry?.Detach(_pools);
+        retire.Defer(_carry);
+        (_carry, _restoring) = (new SpineCarry(snapshot.Plan, snapshot, null), _initialised);
     }
 
     public SpineCarry? TakeCarry()
     {
-        if (_initialised)
-            return new SpineCarry(_plan, _pools, this);
-        SpineCarry? pending = _carry;
-        _carry = null;
+        if (_initialised) return new SpineCarry(_plan, _pools, this);
+        (SpineCarry? pending, _carry) = (_carry, null);
         return pending;
     }
 
     public void Dispose()
     {
-        _carry?.Release(_pools);
+        _carry?.Detach(_pools);
+        _carry?.Dispose();
         _carry = null;
         _inspector.Dispose();
         _outboxes.Dispose();

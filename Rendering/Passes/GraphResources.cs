@@ -20,7 +20,7 @@ namespace Xanadu.Rendering.Passes;
 /// <c>[History]</c> is a buffer of its own, swapped with it each frame (<see cref="Turn"/>). Images are each
 /// item's, from <see cref="ItemImages"/>.
 /// </summary>
-internal sealed class GraphResources(GraphicsDevice device, MaterialStore materials) : IDisposable
+internal sealed class GraphResources(GraphicsDevice device, MaterialStore materials, Action<IDisposable?>? retire = null) : IDisposable
 {
     /// <summary>A stack's lists: read and written by its passes, read by its draws, and read as commands (a <c>Commands</c> block's, by the device layer).</summary>
     private const BufferUsageFlags Lists = BufferUsageFlags.ComputeStorageRead | BufferUsageFlags.ComputeStorageWrite
@@ -60,7 +60,7 @@ internal sealed class GraphResources(GraphicsDevice device, MaterialStore materi
         if (!entity.TryGetComponent(out BuildBuffers kept) || kept.Effect != effect)
         {
             if (kept.Buffers is not null)
-                MaterialStore.Release(kept);
+                MaterialStore.Release(kept, retire);
             kept = new BuildBuffers(effect, effect.Compiled.Build is { } build ? MakeBuffers(commands, build) : [])
             {
                 DrawArgs = effect.Compiled.Build is { } counted ? MakeDrawArgs(commands, counted) : null,
@@ -229,8 +229,8 @@ internal sealed class GraphResources(GraphicsDevice device, MaterialStore materi
             grow ??= commands.BeginCopyPass();
             grow.CopyBufferToBuffer(new BufferLocation { Buffer = buffers[k].Handle }, new BufferLocation { Buffer = bigger.Handle }, buffers[k].Size,
                 cycle: false);
-            // SDL_GPU lets it go once the frames using it are done.
-            buffers[k].Dispose();
+            // Defer disposal until in-flight BDA frames finish (SDL cannot track raw device-address reads).
+            if (retire is not null) retire(buffers[k]); else buffers[k].Dispose();
             buffers[k] = bigger;
         }
 
@@ -329,7 +329,7 @@ internal sealed class GraphResources(GraphicsDevice device, MaterialStore materi
             // Made again bigger: the old one goes once every material holding it has moved on (SDL_GPU waits for its uses).
             if (_shared.Remove(SharedUse.Key(declared), out Buffer? smaller))
             {
-                smaller.Dispose();
+                if (retire is not null) retire(smaller); else smaller.Dispose();
                 _sharedGeneration++;
             }
 

@@ -164,9 +164,9 @@ public float2 canvasLoopBlinnUv(uint corner) {
     return float2(0.0, 0.0);
 }
 public float4 canvasSampleTex(uint slot, float2 uv, uint glyphAtlasIdx) {
-    if (slot == NoTexture) return float4(1.0, 1.0, 1.0, 1.0);
+    if (slot == NoTexture || slot == 0u) return float4(1.0, 1.0, 1.0, 1.0);
     if ((slot & GlyphLayer) != 0u)
-        return sampleTextureArray(glyphAtlasIdx, uv, slot & ~GlyphLayer);
+        return glyphAtlasIdx != 0u ? sampleTextureArray(glyphAtlasIdx, uv, slot & ~GlyphLayer) : float4(0.0, 0.0, 0.0, 0.0);
     return sampleTexture(slot, uv);
 }
 

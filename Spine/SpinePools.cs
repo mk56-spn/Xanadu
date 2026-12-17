@@ -22,6 +22,7 @@ internal sealed class SpinePools : ISpineState, IDisposable
 {
     private readonly GraphicsDevice _device;
     private readonly SpinePlan _plan;
+    private readonly SpineRetire _retire;
 
     private readonly Buffer _worldMeta;
     private readonly Buffer _frameArena;
@@ -54,11 +55,10 @@ internal sealed class SpinePools : ISpineState, IDisposable
     private uint _backdropWidth, _backdropHeight;
     private int _finalFrameSamples = 1;
 
-    public SpinePools(GraphicsDevice device, SpinePlan plan)
+    public SpinePools(GraphicsDevice device, SpinePlan plan, SpineRetire retire)
     {
-        _device = device;
-        _plan = plan;
-        _uploads = new SpineUploads(device);
+        (_device, _plan, _retire) = (device, plan, retire);
+        _uploads = new SpineUploads(device, retire);
 
         _worldMeta = CreateStorageBuffer((uint)plan.WorldMetaBytes);
         _frameArena = CreateStorageBuffer((uint)(16 + Math.Max(4096, plan.FrameArenaBytes)));
@@ -157,7 +157,7 @@ internal sealed class SpinePools : ISpineState, IDisposable
                 throw new InvalidOperationException($"Spine inbox {ib.Name}: the CPU's rows are {ib.Stride} bytes, the GPU's {slot.Stride}");
             if (_inboxBuffers[idx].Size < (uint)ib.Bytes.Length)
             {
-                _inboxBuffers[idx].Dispose();
+                _retire.Defer(_inboxBuffers[idx]);
                 _inboxBuffers[idx] = CreateStorageBuffer((uint)Math.Max(ib.Bytes.Length, (int)_inboxBuffers[idx].Size * 2), gpuFilled: false);
             }
 
@@ -192,7 +192,7 @@ internal sealed class SpinePools : ISpineState, IDisposable
         SampleCount count = _finalFrameSamples == 4 ? SampleCount.Four : SampleCount.One;
         if (_finalDepth is { } had && had.Width == swapchainTarget.Width && had.Height == swapchainTarget.Height && had.SampleCount == count)
             return;
-        _finalDepth?.Dispose();
+        _retire.Defer(_finalDepth);
         _finalDepth = Texture.Create2D(_device, "spine:FinalFrame.depth", swapchainTarget.Width, swapchainTarget.Height,
             TextureFormat.D32FloatS8Uint, TextureUsageFlags.DepthStencilTarget, sampleCount: count);
     }
@@ -281,20 +281,23 @@ internal sealed class SpinePools : ISpineState, IDisposable
 
             for (int i = 0; i < arr.Length; i++)
             {
-                if (arr[i] is { } existing && existing.Width == w && existing.Height == h)
-                    continue;
-                arr[i]?.Dispose();
-                arr[i] = Texture.Create2D(_device, $"spine:{sp.Name}[{i}]", w, h, fmt,
-                    TextureUsageFlags.ColorTarget | TextureUsageFlags.Sampler | TextureUsageFlags.ComputeStorageRead | TextureUsageFlags.ComputeStorageWrite,
-                    levelCount: mips);
-                uint sampledIdx = DeviceLayer.BindlessSampled(arr[i]!);
-                uint storageIdx = DeviceLayer.BindlessStorage(arr[i]!);
+                if (arr[i] is not { } existing || existing.Width != w || existing.Height != h)
+                {
+                    _retire.Defer(arr[i]);
+                    arr[i] = Texture.Create2D(_device, $"spine:{sp.Name}[{i}]", w, h, fmt,
+                        TextureUsageFlags.ColorTarget | TextureUsageFlags.Sampler | TextureUsageFlags.ComputeStorageRead | TextureUsageFlags.ComputeStorageWrite,
+                        levelCount: mips);
+                }
                 uint surfId = nextSurfId + (uint)i;
                 if (i < count && surfId < SpinePlan.MaxSurfaces)
                 {
-                    _surfaceSampled[surfId] = sampledIdx;
-                    _surfaceStorage[surfId] = storageIdx;
-                    _surfaceTablesDirty = true;
+                    uint sampledIdx = DeviceLayer.BindlessSampled(arr[i]!);
+                    uint storageIdx = DeviceLayer.BindlessStorage(arr[i]!);
+                    if (_surfaceSampled[surfId] != sampledIdx || _surfaceStorage[surfId] != storageIdx)
+                    {
+                        (_surfaceSampled[surfId], _surfaceStorage[surfId]) = (sampledIdx, storageIdx);
+                        _surfaceTablesDirty = true;
+                    }
                 }
             }
 
@@ -304,7 +307,7 @@ internal sealed class SpinePools : ISpineState, IDisposable
                 {
                     if (depthArr[i] is { } existing && existing.Width == w && existing.Height == h)
                         continue;
-                    depthArr[i]?.Dispose();
+                    _retire.Defer(depthArr[i]);
                     depthArr[i] = Texture.Create2D(_device, $"spine:{sp.Name}[{i}].depth", w, h, TextureFormat.D32FloatS8Uint,
                         TextureUsageFlags.DepthStencilTarget | TextureUsageFlags.Sampler);
                 }
@@ -320,7 +323,7 @@ internal sealed class SpinePools : ISpineState, IDisposable
         h = Math.Max(h, (uint)SpineBackdropCodegen.Least);
         if (_backdropMipTexture is not null && _backdropWidth == w && _backdropHeight == h)
             return;
-        _backdropMipTexture?.Dispose();
+        _retire.Defer(_backdropMipTexture);
         (_backdropWidth, _backdropHeight) = (w, h);
         _backdropMipTexture = Texture.Create2D(_device, "spine:backdrop_mips", w, h, TextureFormat.R16G16B16A16Float,
             TextureUsageFlags.Sampler | TextureUsageFlags.ComputeStorageRead | TextureUsageFlags.ComputeStorageWrite,
@@ -340,16 +343,15 @@ internal sealed class SpinePools : ISpineState, IDisposable
                 || tex.LayerCountOrDepth < neededLayers
                 || (isArray && tex.Type != TextureType.TwoDimensionalArray))
             {
-                tex?.Dispose();
+                _retire.Defer(tex);
                 tex = isArray
                     ? Texture.Create2DArray(_device, $"spine:tex:{st.Name}", (uint)st.Width, (uint)st.Height, neededLayers,
                         TextureFormat.R8G8B8A8Unorm, TextureUsageFlags.Sampler)
                     : Texture.Create2D(_device, $"spine:tex:{st.Name}", (uint)st.Width, (uint)st.Height,
                         TextureFormat.R8G8B8A8Unorm, TextureUsageFlags.Sampler);
                 _namedTextures[st.Name] = tex;
-                uint idx = isArray ? DeviceLayer.BindlessSampledArray(tex) : DeviceLayer.BindlessSampled(tex);
-                bridge.PublishTextureIndex(st.Name, idx);
             }
+            bridge.PublishTextureIndex(st.Name, isArray ? DeviceLayer.BindlessSampledArray(tex) : DeviceLayer.BindlessSampled(tex));
 
             _uploads.AddTexture(tex, (uint)st.Layer, (uint)st.Width, (uint)st.Height, st.Pixels.Span);
             _uploadedTextures.Add(tex);
@@ -377,24 +379,14 @@ internal sealed class SpinePools : ISpineState, IDisposable
 
     public void Dispose()
     {
-        _uploads.Dispose();
-        _backdropMipTexture?.Dispose();
-        _worldMeta.Dispose();
-        _frameArena.Dispose();
-        _world.Dispose();
-        _commands.Dispose();
-        _scalars.Dispose();
-        _counts.Dispose();
-        _args.Dispose();
+        _uploads.Dispose(); _backdropMipTexture?.Dispose(); _finalDepth?.Dispose(); Buffers.Dispose();
+        _worldMeta.Dispose(); _frameArena.Dispose(); _world.Dispose(); _commands.Dispose();
+        _scalars.Dispose(); _counts.Dispose(); _args.Dispose();
         foreach (Buffer b in _inboxBuffers) b.Dispose();
         foreach (Buffer b in _outboxBuffers) b.Dispose();
         foreach (Buffer b in _listBuffers) b.Dispose();
-        Buffers.Dispose();
-        foreach (Texture?[] arr in _surfacePools.Values)
-            foreach (Texture? t in arr) t?.Dispose();
-        foreach (Texture?[] arr in _surfaceDepthPools.Values)
-            foreach (Texture? t in arr) t?.Dispose();
+        foreach (Texture?[] arr in _surfacePools.Values) foreach (Texture? t in arr) t?.Dispose();
+        foreach (Texture?[] arr in _surfaceDepthPools.Values) foreach (Texture? t in arr) t?.Dispose();
         foreach (Texture t in _namedTextures.Values) t.Dispose();
-        _finalDepth?.Dispose();
     }
 }
