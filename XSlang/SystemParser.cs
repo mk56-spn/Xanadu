@@ -174,6 +174,13 @@ internal static class SystemParser
             return new RowDomain(row, columns, cursor.Name());
         }
 
+        if (cursor.Accept("event"))
+        {
+            string row = cursor.Name();
+            cursor.Expect("of");
+            return new EventDomain(row, cursor.Name());
+        }
+
         if (cursor.Accept("point"))
         {
             string point = cursor.Name();
@@ -290,7 +297,7 @@ internal static class SystemParser
             return new IndexDomain(index, count, most, group);
         }
 
-        throw cursor.Error("each takes entity, row, pixel, meshlet, point, i < n, i in n groups of k or i given by host");
+        throw cursor.Error("each takes entity, row, event, pixel, meshlet, point, i < n, i in n groups of k or i given by host");
     }
 
     private static List<Column> Columns(Cursor cursor)

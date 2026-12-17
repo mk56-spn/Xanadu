@@ -10,7 +10,7 @@ internal static class DeclarationParser
         if (k < cursor.Tokens.Count && cursor.Tokens[k].Is("public"))
         {
             int next = k + 1;
-            return next + 1 < cursor.Tokens.Count && cursor.Tokens[next].Text is "component" or "tag" or "system" && cursor.Tokens[next + 1].IsWord
+            return next + 1 < cursor.Tokens.Count && cursor.Tokens[next].Text is "component" or "event" or "tag" or "system" && cursor.Tokens[next + 1].IsWord
                 ? cursor.Tokens[next].Text
                 : null;
         }
@@ -52,6 +52,7 @@ internal static class DeclarationParser
             "module" => Module(cursor, first),
             "use" => Import(cursor, first),
             "component" => Component(cursor, first, isPublic),
+            "event" => Event(cursor, first, isPublic),
             "tag" => Tag(cursor, first, isPublic),
             "sound" => Sound(cursor, first),
             "string" => Text(cursor, first),
@@ -264,6 +265,21 @@ internal static class DeclarationParser
         Span body = cursor.Block();
         cursor.Accept(";");
         return new ComponentItem(Through(cursor, first), first.Line, name, body, isPublic);
+    }
+
+    private static EventItem Event(Cursor cursor, Token first, bool isPublic)
+    {
+        string name = cursor.Name();
+        string? capacity = null;
+        if (cursor.Accept("["))
+        {
+            capacity = cursor.Expression();
+            cursor.Expect("]");
+        }
+
+        Span body = cursor.Block();
+        cursor.Accept(";");
+        return new EventItem(Through(cursor, first), first.Line, name, body, isPublic, capacity);
     }
 
     private static TagItem Tag(Cursor cursor, Token first, bool isPublic)

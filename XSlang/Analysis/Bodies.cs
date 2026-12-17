@@ -12,7 +12,7 @@ namespace XSlang;
 internal sealed class ReadScopes : QuerySystem<SourceText, Label>
 {
     private static readonly string[] Statements = ["for", "while", "if", "switch"];
-    private static readonly string[] Types = ["struct", "component", "extension", "interface", "enum"];
+    private static readonly string[] Types = ["struct", "component", "event", "extension", "interface", "enum"];
 
     protected override void OnUpdate()
     {
@@ -335,6 +335,7 @@ internal sealed class ReadLocals : QuerySystem<SourceText, Label>
                 HostCopiesDomain copies => copies.Index,
                 EntityDomain entity => entity.Entity,
                 RowDomain row => row.Row,
+                EventDomain evt => evt.Row,
                 PixelDomain pixel => pixel.Pixel,
                 MeshletDomain meshlet => meshlet.Part,
                 FragmentDomain frag => frag.Pixel,
@@ -361,6 +362,7 @@ internal sealed class ReadLocals : QuerySystem<SourceText, Label>
             else hi = mid;
         }
         int first = lo;
+        string? eventType = system.Domain is EventDomain eventDomain ? eventDomain.Type : null;
         foreach (string? name in names)
         {
             if (name is null)
@@ -371,7 +373,7 @@ internal sealed class ReadLocals : QuerySystem<SourceText, Label>
                     continue;
                 if (!words[k].HasComponent<Inside>() || words[k].Tags.Has<Word.Keyword>() || words[k].GetIncomingLinks<Declares>().Count > 0)
                     continue;
-                Declare(words[k].GetComponent<Inside>().Scope, words[k], Tags.Get<Kind.Domain>(), null);
+                Declare(words[k].GetComponent<Inside>().Scope, words[k], Tags.Get<Kind.Domain>(), system.Domain is EventDomain row && name == row.Row ? eventType : null);
                 break;
             }
         }

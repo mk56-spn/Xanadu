@@ -16,8 +16,23 @@ public sealed class SpineWorldFullException(string message) : InvalidOperationEx
     {
         foreach (SpineWorldCap cap in Enum.GetValues<SpineWorldCap>())
             if ((int)cap < errors.Length && errors[(int)cap] != 0)
-                return new(cap == SpineWorldCap.DeadTarget ? Dead(plan, errors[(int)cap]) : Describe(plan.World, cap, errors[(int)cap]));
+                return new(cap switch
+                {
+                    SpineWorldCap.DeadTarget => Dead(plan, errors[(int)cap]),
+                    SpineWorldCap.Events => Event(plan, errors[(int)cap]),
+                    _ => Describe(plan.World, cap, errors[(int)cap]),
+                });
         return null;
+    }
+
+    /// <summary>The events word: the event's declaration (in its high 16 bits) and the rows that frame (low 16 bits).</summary>
+    private static string Event(SpinePlan plan, uint word)
+    {
+        uint ordinal = word >> 16, asked = word & 0xFFFFu;
+        SpineEventSlot? slot = ordinal < plan.Events.Count ? plan.Events[(int)ordinal] : null;
+        string name = slot?.Name ?? $"#{ordinal}";
+        return $"SPINE WORLD FULL: event {name} was emitted {asked}{(asked == 0xFFFFu ? "+" : "")} times in one frame, "
+            + $"the stream holds {slot?.Capacity ?? 0}; the work past it was dropped.";
     }
 
     /// <summary>The CPU mirrors more entities than the plan sets aside for it.</summary>

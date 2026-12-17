@@ -71,6 +71,7 @@ internal sealed record SpineDispatch(
             EntityDomain => (Ceil($"_spineQueryUpdate{query!.Index}()", gx), "1u"),
             IndexDomain { Groups: true } idx => ($"uint({SpineBodyLowerer.LowerExpression(idx.Count, names)})", "1u"),
             IndexDomain idx => (Ceil($"uint({SpineBodyLowerer.LowerExpression(idx.Count, names)})", gx), "1u"),
+            EventDomain evt => (Ceil($"uint({SpineEvents.CountFn(evt.Type)}())", gx), "1u"),
             GroupsDomain g => ($"uint({SpineBodyLowerer.LowerExpression(g.Count, names)})", "1u"),
             PixelDomain => (Ceil("uint(screenSize.x)", gx), Ceil("uint(screenSize.y)", gy)),
             _ => ("1u", "1u"),

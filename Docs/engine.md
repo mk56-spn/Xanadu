@@ -1,0 +1,108 @@
+# The shader IDE as a game engine (written 2026-12-17)
+
+The shader IDE (`Tools/Shaders`, `HostCore/Tools/ShaderEditing`) already runs whole games on the Spine
+(Docs/xslang/spine.md §12). This is the plan to make it feel like a game engine rather than a shader editor with a
+game in its preview. spine.md §12 keeps the list of what is done; this file is the order and the rules.
+
+## 1. The rules
+
+### 1.1 The game lives on the GPU
+
+**Everything a running game is, and everything it does, is on the Spine:** its entities, components, tags, lists,
+pools, events, relations and entity tree, and every decision about them. VRAM is where the game's state lives,
+RAM is fast storage for the IDE, and disk is the last resort.
+
+### 1.2 What may cross the bridge while a game runs
+
+Only these go **in**: the frame's input, the clock, the music's position (`musicNow`), and asset bytes the GPU asked
+for. Only these come **out**: sounds to play, music to start, and save requests. The GPU decides; the CPU carries
+it out and never decides for it. A CPU system that reads the world to decide something is the mistake, whatever it
+saves.
+
+### 1.3 What the IDE may do across it
+
+At IDE time the bridge is free for the tools: backups (snapshots, the tape, the frame ring), saving files and
+data, asset storage, and reading the world back to show it (INSPECT, RESOURCES, the graph). None of it is part of
+the game: a game run in the game exe has none of it, and plays the same.
+
+### 1.4 The IDE's own UI is on the GPU too
+
+From 2026-12-17 every UI made is a Spine UI (agents.md, "UI lives on the GPU"): entities laid out, hit and drawn
+by `ui.ui2d` / `ui.ui3d`, signals crossing the Spine, and anything only the CPU has asked for through an outbox and
+answered through an inbox. Complex text shaping is the one CPU part allowed. So the IDE's new panels, the transport
+included, run in **a Spine world of the IDE's own**, beside the game's world and never inside it: the game is
+rewound, reset and recompiled; the IDE's world isn't. Asking the game's world to pause, step, rewind or take an
+edit is an outbox row of the IDE's world that the host carries out. The existing CPU UI (the code editor, the
+header, the docks) stays until each piece is reworked, and then moves.
+
+## 2. The order
+
+1. **Fix what's broken** (done 2026-12-17, §3).
+2. **Events, relations and the entity tree on the Spine.** Lifts spine.md §10.7's "note, don't build". Typed events:
+   a system emits them, systems consume them with `each event` in the same frame, in a deterministic emit order.
+   Component and tag changes, spawns, despawns and collisions raise them. `IRelation`, `ILinkRelation` and `TreeNode`
+   mirrored from Friflo's files, as the rest of the world was. This comes first because the GPU UI stands on it:
+   ui2d's `parentId` becomes the tree, and a control's press becomes an event. Typed events are in (2026-12-18,
+   spine.md §9.4d: declarations, `emit`, `each event` and the deterministic sort); relations and the entity tree are
+   still to come.
+3. **The IDE's Spine world, and the game freed from the text editor.** The IDE runs its own Spine world of UI
+   (§1.4). Its first panel is the game: the running game is its own thing with its own transport (pause, step, run,
+   seek, back, replay, snapshots), not the preview of whichever file is open; the code is one panel beside it.
+4. **World editing and undo, built on those events.** Spawn, delete, duplicate, tag and move are GPU events the IDE
+   sends like any other input; the undo journal is on the GPU, a list of those events and what they replaced. The
+   inspector's edits (`SpineEdit`) become events of the same kind.
+5. **Scenes, prefabs and saving.** What a scene saves is said in the code (for example `[Saved] component Health`);
+   a `SceneId` on what belongs to one; edit, play and stop, play starting from a snapshot of the edited scene and
+   stop putting it back. Saving is an outbox ask; the host writes the bytes.
+6. **IDE backups and long rewind.** The RAM copy of a world is an IDE-time backup (§1.3): snapshots spilled from VRAM
+   to RAM, a ring reaching minutes back, a world written to disk on request.
+7. **The engine layout.** The game in the centre; the world and the assets on the left; the inspector on the
+   right; the console and the timeline below. All of it Spine UI, with the library pieces it needs (approved
+   2026-12-17, built as they are needed): dockable tabs, drag and drop between panels, a sortable virtualised table,
+   a thumbnail grid, a dropdown menu and a 3D move/rotate gizmo.
+
+## 3. Step 1: what was fixed
+
+- **First frame.** The driver's pipeline cache is kept on disk (`Spine/SpinePipelineCache.cs`, roots from
+  `HostRoots.KeepPipelines`): gameplay_v6's first frame went from 30 s to 4.8 s once warm.
+- **Fences.** `SpineStage` counts its own runs and checks them against the renderer's finished frames, so a readback
+  is read once its frame is done on the GPU, not a guessed number of frames later. `ISpineWorld.Listen` drains them
+  without running a frame (a paused world still hears back).
+- **The world's transport** (`WorldRun`, behind `IPreviewRun` beside the canvas stacks' `PreviewRun`). Paused, no
+  frame runs: the world stands still. The world before the held frame is a snapshot, so an edit to an entity, a tuned
+  value, a recompile, a new size or a stop after another step puts it back and runs the same frame again: the picture
+  follows and the clock doesn't move. STEP, RUN 10 s (as fast as the GPU goes), a seek on the timeline, -1 s, REPLAY,
+  SNAP and BACK all go through it; every frame and every edit goes on the tape (`InputTape`, version 2: input, clock,
+  edits). Checked by shot: going back a second and a straight replay to the same frame are pixel-identical on
+  gameplay_v6 and on swarm; a recompile, a size change and an entity edit while paused each show on the held frame;
+  RUN 10 s lands 2 400 frames on; a seek back lands on its frame.
+- **The song's clock.** `engine/sound.xs` asks for music (`musicPlay`) and reads where it is (`musicTime()`,
+  `musicPlaying()`), sent each frame as `musicNow`; gameplay_v5 and v6 run on it. Paused and off the clock the
+  world is hushed.
+- **Carry and data files.** A keeping reload refills a `pool Buffer` from its file only when the file changed
+  (`SpineDataFiles`, by hash); a snapshot put back refills the ones whose file changed since it was taken.
+- **Seeing a GPU world.** RESOURCES, the graph and run-to-node read the plan's systems and looks
+  (`SpineUses`, `SpineGraph`): what each reads and writes, from its columns and body. Helpers' accesses aren't seen.
+- **Edits are safe.** Each running IDE keeps its own locked journal folder (`user://shader-journals/<checkout>`); an
+  ended one's is taken over. SAVE writes only the edited files, atomically, and refuses when a file changed on disk
+  since it was read.
+- **The shader cache.** Spine compiles are filed under the stack that owns them; loose entries older than 14 days
+  are tidied off thread.
+
+## 4. Found and not yet fixed
+
+Reported by the survey of 2026-12-17; not each verified:
+
+- An entity's `gen` is never compared in accessors, so a stale id reads whoever has it now.
+- An early `return` in a helper drops its `inout` writes.
+- Some constructs are ignored by the compiler without a word.
+- `DynamicMesh.base` holds an address that goes stale across a carry.
+- The world buffer can't grow; VRAM running out crashes on a null instead of stopping the world loudly.
+- Inspector edits turn floats into ints unchecked (`SpineValue.SetChannels`, `SpinePick`).
+- The tape doesn't record tuned values (edits it does).
+- One flat namespace across modules; a change to the shared header recompiles every shader.
+- F3's world viewer shows the host's world, not the IDE's; COMPARE never runs a Spine stack's saved world.
+- The song's path is written into gameplay_v5 and v6.
+- The DATA panel shows nothing for a GPU world's pools and lists (step 4 reads them through `AskBuffer`).
+- The game exe's playfield logs `hit_bar` failing to compile (`playFrame` undeclared), unrelated to the Spine.
+- Not checked yet: the music's hush and resume by ear, the level editor running a stack.

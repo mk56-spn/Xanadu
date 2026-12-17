@@ -404,6 +404,25 @@ on the Spine, the rest on the old path" keeps the draw order right at every stag
   the store (`TakeBufferSaves` says how it went). In the shader IDE it is the toolbar's DATA button. `learn/tour_data`
   shows it: paint on the preview, press DATA, and the next load paints it back.
 
+### 9.4d Typed events (2026-12-18)
+- **Declaration:** `event Hit { Entity target; float damage; }` (or `public event Hit { … }`) declares a row type and a
+  one-frame stream; `event Hit[16384] { … }` sets its capacity a frame (default 4096, the most the one-workgroup sort
+  handles is 16384; a larger cap is a compile error for now). Fields are plain Slang struct fields, as on a component.
+- **Emit:** in a Doll 1 compute system's body, `emit Hit(target: e, damage: 3.0);` builds the row with named (or
+  positional) arguments like `add Comp(… ) to e`; fields not given are zero. `emit` in a fragment, geometry, corner,
+  point-grid or draw system is a compile error.
+- **Consume:** `system take_hits after … each event h of Hit { … h.damage … }` runs one GPU thread per event emitted this
+  frame; `h` is the row (a copy). Its count lives on the GPU: the dispatch is indirect from the stream's count, and the
+  CPU never learns it.
+- **Lifetime and order:** every stream's count is cleared as the frame starts. Every system that emits an event runs
+  before every system that consumes it in the same frame. Emits are sorted deterministically between the last emitter
+  and the first consumer by a generated sort step (`xanaduEventSort_<Event>`), keyed by the emitting system's index in
+  program order, its thread's index and that thread's emit number for the event. A consumer that also emits the same
+  event, or any cycle those edges create, is a compile error naming the systems.
+- **Overflow and unused streams:** more emits than the capacity never write past the buffer and raise the world's
+  events cap error (`SpineWorldFullException`, naming the event). A stream nobody consumes still compiles; its emits are
+  dropped, with no runtime error.
+
 ### 9.5 Known Spine Authoring Gotchas (Save Yourself Time)
 - **One `merge` per target slot:** every `merge` in a Doll 3 fragment takes the next target (MRT). Compute one colour
   across branches and merge it once.

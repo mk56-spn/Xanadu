@@ -24,6 +24,9 @@ public sealed record SpineComponent(string Name, bool IsPublic, string BodyText,
 /// <summary>One declared zero-size tag in the GPU World ECS (bit in entity presence mask), and its module.</summary>
 public sealed record SpineTag(string Name, bool IsPublic, int Line, string SourceLabel, string? Module = null);
 
+/// <summary>One declared typed event stream: its struct's fields, the most rows a frame (null for the default), and its module.</summary>
+public sealed record SpineEvent(string Name, bool IsPublic, string BodyText, string? CapacityExpr, int Line, string SourceLabel, string? Module = null);
+
 /// <summary>One CPU-&gt;GPU typed inbox channel.</summary>
 public sealed record SpineInbox(string Name, string Type, string? CapacityExpr);
 
@@ -179,6 +182,9 @@ public sealed record SpineIr(
 
     /// <summary>Every system-local list, in system order.</summary>
     public IEnumerable<SpineLocalList> Lists => Doll1Systems.SelectMany(system => system.Lists);
+
+    /// <summary>The typed event streams a program declares, in declaration order.</summary>
+    public IReadOnlyList<SpineEvent> Events { get; init; } = [];
 
     /// <summary>The loops a guarded build watches, by site number (<see cref="SpineLoopGuards"/>); none without guards.</summary>
     public IReadOnlyList<SpineSite> LoopSites { get; init; } = [];

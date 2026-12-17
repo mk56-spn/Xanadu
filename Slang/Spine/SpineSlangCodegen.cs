@@ -100,7 +100,7 @@ internal static class SpineSlangCodegen
         for (int i = 0; i < ir.Doll1Systems.Count; i++)
         {
             SpineDoll1System sys = ir.Doll1Systems[i];
-            (string function, string entry) = EmitDoll1Entry(sys, dispatches[i], slots, names, queries[i]);
+            (string function, string entry) = EmitDoll1Entry(sys, dispatches[i], slots, names, queries[i], i);
             bodies[sys.Name] = function;
             compute.Add(new EmittedEntry(MainEntry(sys.Name), "compute", entry, sys.Name, i));
             if (dispatches[i].ArgsSuffix is { } args)
@@ -206,10 +206,25 @@ internal static class SpineSlangCodegen
                 pool.File, pool.Asset));
         }
 
-        return new SpineSlots(components, tags, inboxes, outboxes, lists, buffers, Math.Max(next, SpinePlan.FirstUserSlot));
+        List<SpineEventSlot> events = [];
+        foreach (SpineEvent evt in ir.Events)
+        {
+            long capacity = evt.CapacityExpr is null ? SpineEvents.DefaultCapacity : constants.Evaluate(evt.CapacityExpr)
+                ?? throw new XsError(evt.SourceLabel, evt.Line, $"event {evt.Name}: capacity '{evt.CapacityExpr}' isn't a whole-number constant");
+            if (capacity < 1 || capacity > SpineEvents.MaxCapacity)
+                throw new XsError(evt.SourceLabel, evt.Line, capacity < 1
+                    ? $"event {evt.Name}: capacity {capacity} must be at least 1"
+                    : $"event {evt.Name}: capacity {capacity} is above {SpineEvents.MaxCapacity}, the most one sort workgroup handles; a larger event stream is not supported yet");
+            int cap = (int)capacity, sortSize = 1;
+            while (sortSize < cap) sortSize <<= 1;
+            bool consumed = ir.Doll1Systems.Any(s => s.Domain is EventDomain domain && domain.Type == evt.Name);
+            events.Add(new SpineEventSlot(evt.Name, next++, next++, next++, 0, cap, sortSize, consumed));
+        }
+
+        return new SpineSlots(components, tags, inboxes, outboxes, lists, buffers, events, Math.Max(next, SpinePlan.FirstUserSlot));
     }
 
-    private static (string Function, string Entry) EmitDoll1Entry(SpineDoll1System sys, SpineDispatch dispatch, SpineSlots slots, SpineNames names, SpineQuery? query)
+    private static (string Function, string Entry) EmitDoll1Entry(SpineDoll1System sys, SpineDispatch dispatch, SpineSlots slots, SpineNames names, SpineQuery? query, int systemIndex)
     {
         var sb = new StringBuilder();
         (string hoisted, string body) = HoistGroupShared(sys.BodyText);
@@ -226,6 +241,9 @@ internal static class SpineSlangCodegen
             sb.AppendLine($"    uint {rep.Round} = _spineRound;");
         foreach (SpineLocalList list in sys.Lists)
             sb.AppendLine($"    {list.Type}* {list.Name} = _spineList_{list.Global}();");
+        foreach (SpineEventSlot evt in slots.Events)
+            if (evt.Consumed && SpineEvents.Emits(body, evt.Name))
+                sb.AppendLine($"    uint {SpineEvents.Counter(evt.Name)} = 0u;");
 
         switch (sys.Domain)
         {
@@ -249,13 +267,17 @@ internal static class SpineSlangCodegen
                 if (!idx.Groups)
                     sb.AppendLine($"    if ({idx.Index} >= uint({SpineBodyLowerer.LowerExpression(idx.Count, names)})) return;");
                 break;
+            case EventDomain evt:
+                sb.AppendLine($"    if (_tid.x >= {SpineEvents.CountFn(evt.Type)}()) return;");
+                sb.AppendLine($"    {evt.Type} {evt.Row} = {SpineEvents.GetFn(evt.Type)}(_tid.x);");
+                break;
             case PixelDomain px:
                 sb.AppendLine($"    if (any(float2(_tid.xy) >= screenSize)) return;");
                 sb.AppendLine($"    SpinePixelInput {px.Pixel}; {px.Pixel}.at = _tid.xy; {px.Pixel}.value = float4(0.0, 0.0, 0.0, 1.0);");
                 break;
         }
 
-        sb.AppendLine(SpineLines.Mark(sys.SourceLabel, sys.BodyLine, SpineBodyLowerer.Lower(body, slots.Components, slots.Tags, isFragment: false, names: names)));
+        sb.AppendLine(SpineLines.Mark(sys.SourceLabel, sys.BodyLine, SpineBodyLowerer.Lower(body, slots.Components, slots.Tags, isFragment: false, names: names, events: slots.Events, emitSystem: systemIndex)));
 
         if (sys.Domain is EntityDomain edOut)
         {

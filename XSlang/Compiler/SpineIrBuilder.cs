@@ -28,6 +28,7 @@ public static class SpineIrBuilder
         List<string> imports = [];
         List<string> slangImports = [];
         List<SpineComponent> components = [];
+        List<SpineEvent> events = [];
         List<SpineTag> tags = [];
         List<SpineInbox> inboxes = [];
         List<SpineOutbox> outboxes = [];
@@ -58,6 +59,9 @@ public static class SpineIrBuilder
                         break;
                     case ComponentItem comp:
                         components.Add(new SpineComponent(comp.Name, comp.IsPublic, comp.Body.Of(file.Text), comp.Line, file.Label, fileModule));
+                        break;
+                    case EventItem evt:
+                        events.Add(new SpineEvent(evt.Name, evt.IsPublic, evt.Body.Of(file.Text), evt.Capacity, evt.Line, file.Label, fileModule));
                         break;
                     case TagItem tag:
                         tags.Add(new SpineTag(tag.Name, tag.IsPublic, tag.Line, file.Label, fileModule));
@@ -129,6 +133,7 @@ public static class SpineIrBuilder
             AssertSites = watches.Asserts ?? [],
             BoundsSites = watches.Bounds ?? [],
             Sounds = sounds,
+            Events = events,
         };
     }
 

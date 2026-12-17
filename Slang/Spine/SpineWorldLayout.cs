@@ -20,6 +20,7 @@ public enum SpineWorldCap
     Draws,
     Meshlets,
     Statements,
+    Events,
 }
 
 /// <summary>

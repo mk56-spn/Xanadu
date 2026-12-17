@@ -103,6 +103,12 @@ public sealed record SpineOutboxSlot(string Name, string Type, int BdaSlot, int 
 public sealed record SpineListSlot(string Name, string Type, int BdaSlot, int Stride, int Capacity);
 
 /// <summary>
+/// One typed event stream: its row type's name, the BDA slots of its rows, sort records (<see cref="SortSize"/> of
+/// them, 16 bytes each) and count, its reflected row stride, the most rows a frame and whether anything consumes it.
+/// </summary>
+public sealed record SpineEventSlot(string Name, int BdaSlot, int OrderBdaSlot, int CountBdaSlot, int Stride, int Capacity, int SortSize, bool Consumed);
+
+/// <summary>
 /// One <c>pool Buffer</c>: its BDA slot, row type and stride, slots and rows a slot (the buffer holds
 /// <c>Count * Rows</c> rows), the shader data file it is filled from and saved to, or null, and the asset file under
 /// <c>Assets/</c> whose raw bytes fill it read-only (<c>bytes:</c>), or null.
@@ -135,6 +141,7 @@ public sealed record SpinePlan(
     IReadOnlyList<SpineInboxSlot> Inboxes,
     IReadOnlyList<SpineOutboxSlot> Outboxes,
     IReadOnlyList<SpineListSlot> Lists,
+    IReadOnlyList<SpineEventSlot> Events,
     IReadOnlyList<SpineScalarSlot> Scalars,
     int ScalarBytes,
     IReadOnlyList<SpineSurfacePool> SurfacePools,
@@ -205,6 +212,9 @@ public sealed record SpinePlan(
 
     /// <summary>The indexes into pools and lists an IDE build checks, by site number (<see cref="SpineBoundsHits"/>).</summary>
     public IReadOnlyList<XSlang.Compiler.SpineSite> BoundsSites { get; init; } = [];
+
+    /// <summary>What each system and look touches, by its name.</summary>
+    public IReadOnlyDictionary<string, SpineUses> Uses { get; init; } = new Dictionary<string, SpineUses>();
 
     /// <summary>The files of the program's <c>sound</c>s (game paths), each at the number its name stands for: what the host's bank plays.</summary>
     public IReadOnlyList<string> Sounds { get; init; } = [];

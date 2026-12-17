@@ -1,3 +1,4 @@
+using System.Linq;
 using NUnit.Framework;
 using XSlang.Compiler;
 
@@ -117,7 +118,7 @@ public sealed class SpineIrTests
         Assert.That(ir.Components.Select(c => c.Name).First(), Is.EqualTo(XSlang.Compiler.DrawBounds.Rect));
         Assert.That(ir.Components, Has.Count.EqualTo(2));
         Assert.That(ir.Components[1].IsPublic, Is.True);
-        Assert.That(ir.Tags, Has.Count.EqualTo(1));
+        Assert.That(ir.Tags.Select(tag => tag.Name), Is.EqualTo(new[] { "FillsTarget", "Highlighted" }));
         Assert.That(ir.Tags[0].IsPublic, Is.True);
 
         Assert.That(ir.Inboxes, Has.Count.EqualTo(1));

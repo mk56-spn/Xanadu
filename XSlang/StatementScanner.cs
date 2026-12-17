@@ -24,6 +24,7 @@ internal static class StatementScanner
                 "raster" => StatementKind.Raster,
                 "each" when k + 1 < to && tokens[k + 1].Is("fragment") => StatementKind.Fragment,
                 "merge" => StatementKind.Merge,
+                "emit" when k + 2 < to && tokens[k + 1].IsWord && tokens[k + 2].Is("(") => StatementKind.Emit,
                 _ => null,
             };
             if (kind is not { } statement)

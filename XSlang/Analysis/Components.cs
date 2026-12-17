@@ -83,6 +83,7 @@ public static class Kind
     public struct Module : ITag;
     public struct Import : ITag;
     public struct Component : ITag;
+    public struct Event : ITag;
     public struct Tag : ITag;
     public struct Uniform : ITag;
     public struct Texture : ITag;

@@ -113,6 +113,8 @@ internal static class SpineAbi
 
         foreach (SpineComponent comp in ir.Components)
             sb.AppendLine(SpineLines.Mark(comp.SourceLabel, comp.Line, $"struct {comp.Name} {{ {comp.BodyText} }};"));
+        foreach (SpineEvent evt in ir.Events)
+            sb.AppendLine(SpineLines.Mark(evt.SourceLabel, evt.Line, $"struct {evt.Name} {{ {evt.BodyText} }};"));
         if (ir.Components.Any(comp => comp.Name == DynamicMesh.Name))
             sb.AppendLine(DynamicMesh.Helpers);
 
@@ -151,6 +153,7 @@ internal static class SpineAbi
         foreach (SpineHelper h in ir.Helpers)
             if (!IsType(h.Text))
                 sb.AppendLine(SpineLines.Mark(h.SourceLabel, h.Line, SpineBodyLowerer.LowerAccessors(h.Text, slots.Components, slots.Tags)));
+        sb.AppendLine(SpineEvents.Header(slots));
 
         AppendLayoutProbes(sb, ir, slots);
         return sb.ToString();
@@ -210,6 +213,8 @@ internal static class SpineAbi
             yield return (Probe("l", l.Name), l.Type);
         foreach (SpineBufferSlot b in slots.Buffers)
             yield return (Probe("b", b.Name), b.Type);
+        foreach (SpineEventSlot e in slots.Events)
+            yield return (Probe("e", e.Name), e.Name);
     }
 
     /// <summary>A layout probe's name, as reflection reports it.</summary>
@@ -307,4 +312,5 @@ internal sealed record SpineSlots(
     IReadOnlyList<SpineOutboxSlot> Outboxes,
     IReadOnlyList<SpineListSlot> Lists,
     IReadOnlyList<SpineBufferSlot> Buffers,
+    IReadOnlyList<SpineEventSlot> Events,
     int BdaSlotCount);

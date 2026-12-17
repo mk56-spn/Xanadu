@@ -23,7 +23,9 @@ internal static class SpineBodyLowerer
         bool isFragment,
         bool isMeshlet = false,
         string? meshPartName = null,
-        SpineNames? names = null)
+        SpineNames? names = null,
+        IReadOnlyList<SpineEventSlot>? events = null,
+        int emitSystem = -1)
     {
         List<XsToken> tokens = Lexer.Read(body, "<spine-body>");
         if (tokens.Count == 0)
@@ -57,6 +59,13 @@ internal static class SpineBodyLowerer
                 sb.Append(named);
                 pos = tokens[k + 2].End;
                 k += 2;
+            }
+            else if (SpineEventEmit.TryLower(tokens, k, body, events, emitSystem, out string emitted, out int emitEnd))
+            {
+                AppendGap(sb, body, ref pos, tok.Start);
+                sb.Append(emitted);
+                pos = tokens[emitEnd].End;
+                k = emitEnd;
             }
             else if (tok.Text == "spawn")
             {
@@ -253,7 +262,7 @@ internal static class SpineBodyLowerer
     }
 
     /// <summary>Supports both positional <c>Comp(a, b)</c> and named <c>Comp(field: val, ...)</c> initializers.</summary>
-    private static string LowerStructInit(string typeName, string args)
+    internal static string LowerStructInit(string typeName, string args)
     {
         if (string.IsNullOrWhiteSpace(args))
             return $"{typeName} _av = ({typeName})0;";

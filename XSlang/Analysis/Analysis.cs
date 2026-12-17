@@ -60,6 +60,8 @@ public sealed class Analysis
                 new GroupsDontDraw(),
 
                 // What a body holds
+                new EmitOnlyInDoll1(),
+                new EmitNamesAnEvent(),
                 new MergeInAFragment(),
             });
         }

@@ -45,6 +45,7 @@ internal sealed class SpinePools : ISpineState, IDisposable
 
     private readonly byte[] _bdaUniformBytes;
     private readonly SpineUploads _uploads;
+    private readonly SpineEventPools _events;
     private readonly uint[] _surfaceSampled = new uint[SpinePlan.MaxSurfaces];
     private readonly uint[] _surfaceStorage = new uint[SpinePlan.MaxSurfaces];
     private bool _surfaceTablesDirty = true;
@@ -59,6 +60,7 @@ internal sealed class SpinePools : ISpineState, IDisposable
     {
         (_device, _plan, _retire) = (device, plan, retire);
         _uploads = new SpineUploads(device, retire);
+        _events = new SpineEventPools(device, plan, _uploads);
 
         _worldMeta = CreateStorageBuffer((uint)plan.WorldMetaBytes);
         _frameArena = CreateStorageBuffer((uint)(16 + Math.Max(4096, plan.FrameArenaBytes)));
@@ -167,6 +169,7 @@ internal sealed class SpinePools : ISpineState, IDisposable
         }
         // An inbox carries one frame's rows: one the CPU didn't write this frame is empty, not last frame's rows again.
         _uploads.Add(_counts, 0, MemoryMarshal.AsBytes(_inboxCounts.AsSpan()));
+        _events.Stage(_uploads);
 
         UploadTextures(bridge, textures);
     }
@@ -229,6 +232,7 @@ internal sealed class SpinePools : ISpineState, IDisposable
             Set(_plan.Outboxes[i].BdaSlot, _outboxBuffers[i]);
         for (int i = 0; i < _plan.Lists.Count; i++)
             Set(_plan.Lists[i].BdaSlot, _listBuffers[i]);
+        _events.Addresses((slot, buffer) => Set(slot, buffer));
         Buffers.Addresses((slot, buffer) => Set(slot, buffer));
         if (CarryTable is { } carry) Set(SpinePlan.CarrySlot, carry);
     }
@@ -381,7 +385,7 @@ internal sealed class SpinePools : ISpineState, IDisposable
     {
         _uploads.Dispose(); _backdropMipTexture?.Dispose(); _finalDepth?.Dispose(); Buffers.Dispose();
         _worldMeta.Dispose(); _frameArena.Dispose(); _world.Dispose(); _commands.Dispose();
-        _scalars.Dispose(); _counts.Dispose(); _args.Dispose();
+        _scalars.Dispose(); _counts.Dispose(); _args.Dispose(); _events.Dispose();
         foreach (Buffer b in _inboxBuffers) b.Dispose();
         foreach (Buffer b in _outboxBuffers) b.Dispose();
         foreach (Buffer b in _listBuffers) b.Dispose();

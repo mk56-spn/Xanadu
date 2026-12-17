@@ -40,6 +40,15 @@ internal abstract class Rule<TItem> : QuerySystem<Parsed> where TItem : Item
 
         return null;
     }
+
+    /// <summary>Whether the stack declares an event named <paramref name="name"/>.</summary>
+    protected bool DeclaresEvent(string name)
+    {
+        foreach (Entity named in Query.Store.ComponentIndex<Named, string>()[name])
+            if (named.HasComponent<Parsed>() && named.GetComponent<Parsed>().Item is EventItem)
+                return true;
+        return false;
+    }
 }
 
 /// <summary>A lint rule over one kind of item only (<typeparamref name="TKind"/>), so its query walks only those.</summary>

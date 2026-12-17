@@ -37,7 +37,7 @@ public static partial class SlangOutline
     [GeneratedRegex(@"^\s*system\s+([A-Za-z_]\w*)\b")]
     private static partial Regex SystemHead();
 
-    [GeneratedRegex(@"\b(?:struct|enum|interface|component)\s+([A-Za-z_]\w*)")]
+    [GeneratedRegex(@"\b(?:struct|enum|interface|component|event)\s+([A-Za-z_]\w*)")]
     private static partial Regex NamedType();
 
     [GeneratedRegex(@"^\s*(?:public\s+)?tag\s+([A-Za-z_]\w*)\s*$")]

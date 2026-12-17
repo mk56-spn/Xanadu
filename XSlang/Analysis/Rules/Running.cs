@@ -59,6 +59,43 @@ internal sealed class GroupsDontDraw : SystemRule
 
 // Lint, what a body holds (grammar.md §4, §5).
 
+/// <summary>Rule: only a Doll 1 compute system emits events; a fragment, geometry, corner or draw system can't.</summary>
+internal sealed class EmitOnlyInDoll1 : SystemRule
+{
+    protected override void Check(SystemItem system, Entity item)
+    {
+        bool doll1 = system.Domain is not (FragmentDomain or MeshletDomain or CornerDomain or PointGridDomain or HostCopiesDomain) && !system.Draws;
+        if (doll1)
+            return;
+        foreach (Statement statement in system.Statements)
+            if (statement.Kind == StatementKind.Emit)
+                Problem(item, statement.Line, $"{system.Name} emits an event, which only a Doll 1 compute system can do (not a fragment, geometry, corner system or draw)");
+    }
+}
+
+/// <summary>Rule: <c>emit Event(…)</c> names a declared event, and <c>each event h of Event</c> names one too.</summary>
+internal sealed class EmitNamesAnEvent : SystemRule
+{
+    protected override void Check(SystemItem system, Entity item)
+    {
+        if (system.Domain is EventDomain domain && !DeclaresEvent(domain.Type))
+            Problem(item, system.Line, $"{system.Name} runs over events of {domain.Type}, which isn't an event; declare it with event {domain.Type} {{ … }}");
+        Statement[] emits = [.. system.Statements.Where(statement => statement.Kind == StatementKind.Emit)];
+        if (emits.Length == 0)
+            return;
+        Token[] tokens = [.. Analysis.Words(item.Parent).Select(word => word.GetComponent<Lexeme>().Token)];
+        foreach (Statement emit in emits)
+        {
+            int k = Array.FindIndex(tokens, token => token.Start == emit.At.Start);
+            if (k < 0 || k + 1 >= tokens.Length || !tokens[k + 1].IsWord)
+                continue;
+            string name = tokens[k + 1].Text;
+            if (!DeclaresEvent(name))
+                Problem(item, emit.Line, $"{system.Name} emits {name}, which isn't an event; declare it with event {name} {{ … }}");
+        }
+    }
+}
+
 /// <summary>Rule: <c>merge</c> sits inside an <c>each fragment</c> block.</summary>
 internal sealed class MergeInAFragment : SystemRule
 {

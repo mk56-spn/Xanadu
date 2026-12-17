@@ -128,6 +128,12 @@ public sealed record WorldItem(Span At, int Line, IReadOnlyDictionary<string, st
 public sealed record ComponentItem(Span At, int Line, string Name, Span Body, bool IsPublic = false) : Item(At, Line);
 
 /// <summary>
+/// <c>[public] event Name[capacity] { fields }</c>: a typed stream of rows one frame long; <see cref="Body"/> is inside
+/// the braces, and <see cref="Capacity"/> the most rows a frame (null for the default).
+/// </summary>
+public sealed record EventItem(Span At, int Line, string Name, Span Body, bool IsPublic = false, string? Capacity = null) : Item(At, Line);
+
+/// <summary>
 /// <c>[attributes] uniform T name;</c>: a value the material sets, starting at its <c>[Default(…)]</c> (the type's zero
 /// without one). <see cref="Attributes"/> are plain Slang attributes written before it (<c>[Options(…)]</c>), as written.
 /// </summary>
@@ -188,6 +194,9 @@ public sealed record EntityDomain(string Entity, IReadOnlyList<Column> Columns, 
 
 /// <summary><c>each row k (columns) in list</c>: a thread per row of a list, <see cref="Row"/> its number.</summary>
 public sealed record RowDomain(string Row, IReadOnlyList<Column> Columns, string List) : Domain;
+
+/// <summary><c>each event h of Event</c>: a thread per event emitted this frame, <see cref="Row"/> the event's row (read-only).</summary>
+public sealed record EventDomain(string Row, string Type) : Domain;
 
 /// <summary><c>each pixel px in image</c>: a thread per pixel of the image.</summary>
 public sealed record PixelDomain(string Pixel, string Image) : Domain;
@@ -260,6 +269,7 @@ public enum StatementKind
     Raster,
     Fragment,
     Merge,
+    Emit,
 }
 
 /// <summary>

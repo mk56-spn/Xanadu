@@ -32,7 +32,7 @@ public static class SpineBackend
 
     private static SpinePlan Compile(SpineIr ir, SpineInstrumentation? instrumentation, bool fuse)
     {
-        ir = SpineLinks.Declare(SpineBoundsHits.Prepare(SpineAssertHits.Prepare(SpineLoopHits.Prepare(SpineLaps.Prepare(SpineInstrumentation.Prepare(ir, instrumentation))))));
+        ir = SpineEvents.Prepare(SpineLinks.Declare(SpineBoundsHits.Prepare(SpineAssertHits.Prepare(SpineLoopHits.Prepare(SpineLaps.Prepare(SpineInstrumentation.Prepare(ir, instrumentation)))))));
         SpineLibrary.Prepared prepared = SpineLibrary.Prepare(LibraryPath, ir.SlangImports);
         string? library = prepared.Folder;
         SpineSlangCodegen.EmittedModule emitted = SpineSlangCodegen.EmitAll(ir, instrumentation, prepared.HasAmbient);
@@ -127,7 +127,7 @@ public static class SpineBackend
             if (c.Stride % 4 != 0)
                 throw new XsError("spine", 0, $"component {c.Name} is {c.Stride} bytes; world columns are copied a word at a time, so a component's size must be a multiple of 4");
 
-        Doll1Step[] sorted = SpineOrder.Sort(steps, afterLists);
+        Doll1Step[] sorted = SpineOrder.Sort(steps, afterLists, SpineEvents.Edges(ir));
         var runtime = new SpineRuntimeShaders(
             byEntry[SpineSlangCodegen.InitEntry],
             byEntry[SpineCarryCodegen.Entry],
@@ -153,6 +153,7 @@ public static class SpineBackend
             strides.Inboxes,
             strides.Outboxes,
             strides.Lists,
+            strides.Events,
             strides.Scalars,
             strides.ScalarBytes,
             ir.SurfacePools,
@@ -166,6 +167,7 @@ public static class SpineBackend
             AssertSites = ir.AssertSites,
             BoundsSites = ir.BoundsSites,
             Sounds = ir.Sounds,
+            Uses = SpineUses.Of(ir),
             Fused = fuse ? Fuse(sorted, emitted, reflectionFolder, library) : [],
         };
     }

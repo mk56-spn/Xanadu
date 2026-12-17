@@ -1,16 +1,18 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using XSlang;
 
 namespace Xanadu.Slang.Spine;
 
 /// <summary>
-/// Deterministic topological ordering of Doll 1 systems from explicit <c>after</c> edges and
+/// Deterministic topological ordering of Doll 1 systems from explicit <c>after</c> edges, event stream edges and
 /// SPIR-V read/write BDA slot edges.
 /// </summary>
 internal static class SpineOrder
 {
-    public static Doll1Step[] Sort(IReadOnlyList<Doll1Step> steps, IReadOnlyList<IReadOnlyList<string>> explicitAfter)
+    public static Doll1Step[] Sort(IReadOnlyList<Doll1Step> steps, IReadOnlyList<IReadOnlyList<string>> explicitAfter,
+        IReadOnlyList<(string From, string To)>? eventEdges = null)
     {
         int n = steps.Count;
         if (n <= 1)
@@ -44,7 +46,15 @@ internal static class SpineOrder
             }
         }
 
-        // 2. Data-flow edges from SPIR-V BDA slot reads/writes (RAW & WAW preserving author order)
+        // 2. Event streams: every emitter before the stream's sort step, the sort step before every consumer.
+        if (eventEdges is not null)
+        {
+            foreach ((string from, string to) in eventEdges)
+                if (byName.TryGetValue(from, out int f) && byName.TryGetValue(to, out int t))
+                    AddEdge(f, t);
+        }
+
+        // 3. Data-flow edges from SPIR-V BDA slot reads/writes (RAW & WAW preserving author order)
         for (int i = 0; i < n; i++)
         {
             foreach (int w in steps[i].WritesSlots)
@@ -77,9 +87,17 @@ internal static class SpineOrder
             }
         }
 
-        // Fallback if a cycle existed in explicit edges: append remaining in author order
         if (ordered.Count < n)
         {
+            List<int> cycle = Cycle(steps, adj);
+            if (eventEdges is { Count: > 0 } && cycle.Any(i => steps[i].Name.StartsWith(SpineEvents.SortPrefix, StringComparison.Ordinal)))
+            {
+                static string Label(string name) => name.StartsWith(SpineEvents.SortPrefix, StringComparison.Ordinal)
+                    ? $"sort {name[SpineEvents.SortPrefix.Length..]}" : name;
+                throw new XsError("spine", 0, $"event ordering cycle: {string.Join(" -> ", cycle.Select(i => Label(steps[i].Name)))}");
+            }
+
+            // Fallback if a cycle existed in explicit edges: append remaining in author order
             var seen = new HashSet<string>(ordered.Select(s => s.Name), StringComparer.Ordinal);
             foreach (Doll1Step s in steps)
             {
@@ -89,5 +107,42 @@ internal static class SpineOrder
         }
 
         return [.. ordered];
+    }
+
+    /// <summary>A cycle among the steps Kahn's algorithm couldn't place; empty when there is none.</summary>
+    private static List<int> Cycle(IReadOnlyList<Doll1Step> steps, List<int>[] adj)
+    {
+        int n = steps.Count;
+        int[] state = new int[n], parent = [.. Enumerable.Repeat(-1, n)];
+        List<int> found = [];
+
+        bool Visit(int at)
+        {
+            state[at] = 1;
+            foreach (int next in adj[at])
+            {
+                if (state[next] == 1)
+                {
+                    found.Add(next);
+                    for (int k = at; k != next && k >= 0; k = parent[k])
+                        found.Add(k);
+                    found.Reverse();
+                    return true;
+                }
+                if (state[next] == 0)
+                {
+                    parent[next] = at;
+                    if (Visit(next))
+                        return true;
+                }
+            }
+            state[at] = 2;
+            return false;
+        }
+
+        for (int i = 0; i < n; i++)
+            if (state[i] == 0 && Visit(i))
+                break;
+        return found;
     }
 }
