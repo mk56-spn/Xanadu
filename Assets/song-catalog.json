@@ -91,8 +91,8 @@
     "Artist": "和田加奈子",
     "Genre": "J-Pop",
     "AudioPath": "audio.mp3",
-    "Bpm": 120,
-    "OffsetMs": 0,
+    "Bpm": 126.115,
+    "OffsetMs": 118,
     "BeatsPerBar": 4,
     "TempoChanges": [],
     "ContentHash": "84a239ee933c74c246e68cc1442352c9d009c47e5e6154ffabc27afc9b869a74"
