@@ -45,8 +45,9 @@ internal sealed class PreviewSystem : QuerySystem<SessionEditor, PreviewPlace>
         PreviewPlace place = Follow(code, session.GetComponent<PreviewPlace>());
         code.Camera.Follow(place.Box);
         view.UseCamera(code.Camera.Camera(place.Box));
-        PointerAt at = code.PreviewSlot.Entity.TryGetComponent(out PointerAt found) ? found : default;
-        Vector2 mouse = at.In(UiLayout.Box(code.PreviewSlot.Entity));
+        Entity pointerNode = code.PreviewPointer.Entity;
+        PointerAt at = pointerNode.TryGetComponent(out PointerAt found) ? found : default;
+        Vector2 mouse = at.In(UiLayout.Box(pointerNode));
         bool over = at.Over && place.Box.HasPoint(mouse);
         code.FollowHandles(place.Box, over ? mouse : null);
         view.UseProbe(ShapeSites.Canvas, code.Handles.Probe);

@@ -34,6 +34,9 @@ internal sealed class PreviewExpand
     /// <summary>Whether the preview fills the stage.</summary>
     public bool Expanded { get; private set; }
 
+    /// <summary>Full-stage input catcher active while <see cref="Expanded"/>, carrying live <see cref="PointerAt"/>.</summary>
+    public UiNode Catcher => _catcher;
+
     /// <param name="item">The preview's canvas item: lifted over the editor while expanded.</param>
     public PreviewExpand(EntityStore entities, Handle item)
     {
@@ -41,7 +44,7 @@ internal sealed class PreviewExpand
         _item = item;
         // A full-stage catcher at the expanded preview's layer stops clicks, hovers and scrolls from reaching the editor behind it.
         _blockLayer = UiNode.Layer(entities, default, UiLayers.ShaderPreviewFull, null, UiStage.Full);
-        _catcher = _blockLayer.Rect(new Color(0, 0, 0, 0)).Cover().Input().Hidden();
+        _catcher = _blockLayer.Rect(new Color(0, 0, 0, 0)).Cover().With(new PointerAt()).Input().Hidden();
         _layer = UiNode.Layer(entities, default, UiLayers.ShaderPreviewControls, null, UiStage.Full).Theme(UiThemes.Tools);
         _frame = _layer.Column().IgnoreLayout();
         _button = _frame.IconButton("[ ]", Icon, UiMetrics.Control.Sm).Secondary().Anchor(UiEdge.TopRight, UiMetrics.Space.Sm)

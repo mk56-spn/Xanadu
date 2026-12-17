@@ -24,6 +24,7 @@ internal sealed partial class ShaderCodeEditor
     internal DragPreview Drag => _drag;
     internal EditorTuning Tuning => _tuning;
     internal UiNode PreviewSlot => _slots.Preview;
+    internal UiNode PreviewPointer => _expand is { Expanded: true } ? _expand.Catcher : _slots.Preview;
 
     /// <summary>The shader's text was typed in this frame.</summary>
     internal bool Edited => CodeViews.Of(_session).Exists(view => view.Did.Edited && view.OnMain);
