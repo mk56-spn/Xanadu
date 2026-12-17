@@ -1,15 +1,9 @@
 module misc.mannequin.face;
 
-// Stylized PS1 / anime fighter SVG-style vector face (Signalis / BlazBlue / FF8 proportions):
-//   - Eyes positioned at true anime vertical height (~57% down from crown, v ~ +0.01)
-//   - Bold, expressive stylized almond-anime graphic eyes (NOT tiny slits, NOT Roblox dots!)
-//   - Crisp tapered upper lash arch with cat-eye wing, open sclera, tall deep-amethyst iris,
-//     sharp specular highlight, subtle lower lash accent
-//   - Clean slim eyebrows, ultra-subtle underside shadow reinforcing the 3D sculpted PS1 nose,
-//     and a compact poised mouth positioned close under the nose.
-//
-// Face UV coordinates (face_cy = 1.661, face_hx = 0.072, face_hy = 0.081):
-//   u in [-1, 1] (mirrored via abs(u)), v in [-1, 1] (chin -1.00, mouth -0.55, nose -0.26, eyes +0.01, brows +0.34)
+// Stylized anime-realist fighter face (Bloodstained / FF8 / Nier aesthetic), locked to head.xs:
+//   u = x / 0.060 (mirrored via abs(u)): inner eye ~0.20, eye center ~0.46, outer eye ~0.72
+//   v = (h - 1.646) / 0.075: eye center 0.00, brow +0.20, nose tip -0.30,
+//                            nose underside -0.38, mouth line -0.59, under-lip hollow -0.68
 
 float sdSeg(float2 p, float2 a, float2 b)
 {
@@ -46,24 +40,41 @@ float2 sdQuadBezT(float2 p, float2 a, float2 b, float2 c)
 
 float3 evalFaceSvg(float2 uv, float3 baseSkin)
 {
-    float aa = max(length(fwidth(uv)) * 0.85, 0.0045);
+    float aa = max(length(fwidth(uv)) * 0.85, 0.0035);
     float3 col = baseSkin;
 
     float2 m = float2(abs(uv.x), uv.y);
 
-    // ── 1. Expressive Stylized Anime / PS1 Fighter Eyes ────────────────────────────────────
-    // Centered at (0.435, 0.015) — one full eye-width apart, right on the 57% anime eye line!
-    float2 ec = float2(0.435, 0.015);
+    // Warm peach-sienna painterly shadow palette (matches shadeAnimeSkin!)
+    float3 warmShadow = baseSkin * float3(0.76, 0.56, 0.52);
+    float3 deepShadow = baseSkin * float3(0.62, 0.40, 0.37);
+
+    // ── 0. Subtle Sculptural Orbital & Nose-Bridge Shading (seats features INTO the 3D face!) ──
+    // Soft warm eyeshadow / orbital depth above the eye and into the inner brow/nose root
+    float innerOrbitD = length((m - float2(0.24, 0.085)) / float2(0.15, 0.13));
+    col = lerp(col, warmShadow, exp(-innerOrbitD * innerOrbitD * 2.2) * 0.34);
+
+    float lidShadeD = length((m - float2(0.46, 0.075)) / float2(0.27, 0.12));
+    col = lerp(col, warmShadow, exp(-lidShadeD * lidShadeD * 2.6) * 0.24);
+
+    // Subtle painterly side-of-nose-bridge shadow on the +x (shadow) side of the nose
+    float bridgeSide = smoothstep(0.00, 0.055, uv.x) * (1.0 - smoothstep(0.07, 0.16, uv.x))
+                     * smoothstep(-0.34, -0.18, uv.y) * (1.0 - smoothstep(0.02, 0.14, uv.y));
+    col = lerp(col, warmShadow, bridgeSide * 0.36);
+
+    // ── 1. Fierce, Sleek Semi-Realistic Anime Eyes (Miriam / FF8 style) ────────────────────
+    // Wider set & horizontally sleek (flatter lower lid, partially hooded sharp iris!)
+    float2 ec = float2(0.460, 0.000);
     float2 ep = m - ec;
-    float tilt = 0.065; // subtle confident cat-eye lift toward temples
+    float tilt = 0.045; // sharp, poised upward slant toward temples
     float ct = cos(tilt), st = sin(tilt);
     float2 er = float2(ep.x * ct + ep.y * st, -ep.x * st + ep.y * ct);
 
-    // Tall, sharp, stylized BlazBlue / Signalis eye aperture
-    float2 inC  = float2(-0.225, -0.042);
-    float2 outC = float2( 0.235,  0.008);
-    float2 upCt = float2( 0.015,  0.235);
-    float2 loCt = float2( 0.008, -0.145);
+    // Sleek almond aperture: crisp sculpted upper arch, flatter lower lid (Miriam / FF8)
+    float2 inC  = float2(-0.242, -0.022);
+    float2 outC = float2( 0.258,  0.024);
+    float2 upCt = float2( 0.006,  0.188);
+    float2 loCt = float2( 0.014, -0.088);
 
     float sx = saturate((er.x - inC.x) / (outC.x - inC.x));
     float yUp = quadBez(inC, upCt, outC, sx).y;
@@ -73,123 +84,161 @@ float3 evalFaceSvg(float2 uv, float3 baseSkin)
     float eyeMask = 1.0 - smoothstep(-aa, aa, eyeAp);
 
     if (eyeMask > 0.001) {
-        // Clean porcelain sclera with crisp upper-lid cast shadow
-        float lidShadow = smoothstep(yUp, yUp - 0.082, er.y);
-        float3 sclera = lerp(float3(0.70, 0.68, 0.78), float3(0.96, 0.96, 0.99), lidShadow);
+        // Warm porcelain sclera with crisp upper-lid cast shadow + soft pink inner caruncle
+        float lidShadow = smoothstep(yUp, yUp - 0.060, er.y);
+        float3 sclera = lerp(float3(0.72, 0.68, 0.76), float3(0.98, 0.96, 0.97), lidShadow);
+        float caruncle = 1.0 - smoothstep(0.015, 0.055, length(er - (inC + float2(0.018, 0.004))));
+        sclera = lerp(sclera, float3(0.86, 0.62, 0.62), caruncle * 0.65);
 
-        // Tall expressive anime-fighter iris (deep obsidian top -> luminous amethyst-violet bottom)
-        float2 ic = float2(-0.008, -0.010);
-        float2 ip = (er - ic) / float2(0.125, 0.148);
-        float irisD = (length(ip) - 1.0) * 0.130;
+        // Sharp, focused iris tucked ~22% under the upper eyelid (poised adult fighter gaze!)
+        float2 ic = float2(0.008, 0.014);
+        float2 ip = (er - ic) / float2(0.106, 0.114);
+        float irisR = length(ip);
+        float irisD = (irisR - 1.0) * 0.108;
         float irisMask = 1.0 - smoothstep(-aa, aa, irisD);
 
+        // Rich multi-layered amethyst-indigo iris with delicate radial fibers
+        float ang = atan2(ip.y, ip.x);
+        float fibers = 0.5 + 0.5 * sin(ang * 18.0 + sin(ang * 7.0) * 1.4);
         float gradV = saturate((ip.y + 1.0) * 0.5);
-        float3 irisLo = float3(0.46, 0.24, 0.68);
-        float3 irisMid = float3(0.16, 0.08, 0.28);
-        float3 irisHi = float3(0.035, 0.025, 0.075);
-        float3 irisCol = lerp(irisLo, irisMid, smoothstep(0.08, 0.45, gradV));
-        irisCol = lerp(irisCol, irisHi, smoothstep(0.40, 0.78, gradV));
+        float3 irisLo  = float3(0.58, 0.36, 0.88);
+        float3 irisMid = float3(0.24, 0.14, 0.46);
+        float3 irisHi  = float3(0.055, 0.038, 0.115);
+        float3 irisCol = lerp(irisLo, irisMid, smoothstep(0.05, 0.48, gradV));
+        irisCol = lerp(irisCol, irisHi, smoothstep(0.42, 0.78, gradV));
+        irisCol += float3(0.14, 0.10, 0.24) * fibers * (1.0 - gradV) * smoothstep(0.35, 0.85, irisR);
+
+        // Luminous lower-iris crescent
+        float glowD = length((ip - float2(0.0, -0.46)) / float2(0.68, 0.34));
+        irisCol += float3(0.28, 0.18, 0.42) * exp(-glowD * glowD * 2.4);
 
         // Crisp dark pupil
-        float pupilD = (length((er - (ic + float2(0.0, 0.006))) / float2(0.056, 0.072)) - 1.0) * 0.060;
+        float pupilD = (length((er - (ic + float2(0.0, 0.002))) / float2(0.042, 0.050)) - 1.0) * 0.046;
         float pupilMask = 1.0 - smoothstep(-aa, aa, pupilD);
-        irisCol = lerp(irisCol, float3(0.012, 0.008, 0.024), pupilMask);
+        irisCol = lerp(irisCol, float3(0.018, 0.012, 0.032), pupilMask);
 
-        // Strong dark limbal ring framing the iris
-        float ringMask = smoothstep(-0.028, -0.003, irisD) * irisMask;
-        irisCol = lerp(irisCol, float3(0.020, 0.014, 0.040), ringMask * 0.92);
+        // Crisp dark limbal ring
+        float ringMask = smoothstep(-0.022, -0.002, irisD) * irisMask;
+        irisCol = lerp(irisCol, float3(0.025, 0.018, 0.048), ringMask * 0.92);
 
-        // Crisp offset primary catchlight (same directional key on both eyes!)
-        float2 hlOff = float2(uv.x >= 0.0 ? -0.052 : 0.044, 0.046);
-        float hlD = length((er - (ic + hlOff)) / float2(0.030, 0.036)) - 1.0;
+        // Upper-lid cast shadow across the top of the iris
+        irisCol *= lerp(0.58, 1.0, smoothstep(yUp, yUp - 0.055, er.y));
+
+        // Sharp offset primary catchlight (same directional key on both eyes!)
+        float2 hlOff = float2(uv.x >= 0.0 ? -0.038 : 0.035, 0.028);
+        float hlD = length((er - (ic + hlOff)) / float2(0.022, 0.025)) - 1.0;
         float hlMask = 1.0 - smoothstep(-aa * 10.0, aa * 10.0, hlD);
-        irisCol = lerp(irisCol, float3(0.99, 0.98, 1.0), hlMask * 0.98);
+        irisCol = lerp(irisCol, float3(1.0, 0.99, 1.0), hlMask * 0.98);
 
-        // Tiny secondary lower-opposite amethyst glint
-        float2 hl2Off = float2(uv.x >= 0.0 ? 0.044 : -0.048, -0.056);
-        float hl2D = length((er - (ic + hl2Off)) / float2(0.015, 0.015)) - 1.0;
+        // Tiny secondary lower-opposite sparkle
+        float2 hl2Off = float2(uv.x >= 0.0 ? 0.034 : -0.036, -0.040);
+        float hl2D = length((er - (ic + hl2Off)) / float2(0.012, 0.012)) - 1.0;
         float hl2Mask = 1.0 - smoothstep(-aa * 12.0, aa * 12.0, hl2D);
-        irisCol = lerp(irisCol, float3(0.88, 0.74, 1.0), hl2Mask * 0.80);
+        irisCol = lerp(irisCol, float3(0.92, 0.84, 1.0), hl2Mask * 0.85);
 
         col = lerp(col, lerp(sclera, irisCol, irisMask), eyeMask);
     }
 
-    // Bold graphic upper eyeliner + crisp tapered cat-eye flick!
-    float2 upStroke = sdQuadBezT(er, float2(-0.232, -0.044), float2(0.025, 0.252), float2(0.305, 0.046));
-    float upThick = lerp(0.012, 0.040, smoothstep(0.0, 0.70, upStroke.y))
-                  * (1.0 - 0.65 * smoothstep(0.74, 1.0, upStroke.y));
+    // Crisp dark upper eyeliner + sleek tapered outer wing
+    float2 upStroke = sdQuadBezT(er, float2(-0.246, -0.022), float2(0.010, 0.198), float2(0.295, 0.048));
+    float upThick = lerp(0.007, 0.022, smoothstep(0.0, 0.72, upStroke.y))
+                  * (1.0 - 0.70 * smoothstep(0.76, 1.0, upStroke.y));
     float upLash = 1.0 - smoothstep(upThick - aa, upThick + aa, upStroke.x);
-    col = lerp(col, float3(0.020, 0.016, 0.032), upLash);
+    col = lerp(col, float3(0.032, 0.022, 0.038), upLash);
 
-    // Subtle crisp lower-outer lash accent
-    float2 loStroke = sdQuadBezT(er, float2(0.000, -0.080), float2(0.145, -0.072), float2(0.242, 0.008));
-    float loThick = lerp(0.003, 0.013, smoothstep(0.0, 0.85, loStroke.y));
+    // 4 crisp individual outer eyelashes fanning off the upper lid (key Bloodstained / anime-realist detail!)
+    float lashMask = 0.0;
+    {
+        float d1 = sdSeg(er, float2(0.088, 0.084), float2(0.148, 0.130));
+        float d2 = sdSeg(er, float2(0.148, 0.072), float2(0.218, 0.116));
+        float d3 = sdSeg(er, float2(0.200, 0.054), float2(0.274, 0.090));
+        float d4 = sdSeg(er, float2(0.240, 0.034), float2(0.306, 0.060));
+        float dMin = min(min(d1, d2), min(d3, d4));
+        lashMask = 1.0 - smoothstep(0.0055 - aa, 0.0055 + aa, dMin);
+    }
+    col = lerp(col, float3(0.035, 0.024, 0.042), lashMask * 0.88);
+
+    // Crisp subtle lower lash line along outer 65% of lower lid
+    float2 loStroke = sdQuadBezT(er, float2(-0.060, -0.050), float2(0.125, -0.045), float2(0.258, 0.024));
+    float loThick = lerp(0.0025, 0.0085, smoothstep(0.0, 0.85, loStroke.y));
     float loLash = 1.0 - smoothstep(loThick - aa, loThick + aa, loStroke.x);
-    col = lerp(col, float3(0.05, 0.04, 0.08), loLash * 0.80);
+    col = lerp(col, float3(0.10, 0.065, 0.085), loLash * 0.72);
 
-    // Crisp subtle double-eyelid crease line above the upper lash
-    float2 crease = sdQuadBezT(er, float2(-0.165, 0.080), float2(0.015, 0.215), float2(0.195, 0.118));
+    // Clear crisp double-eyelid crease sitting closely above the upper lash
+    float2 crease = sdQuadBezT(er, float2(-0.208, 0.032), float2(0.015, 0.216), float2(0.228, 0.094));
     float creaseMask = 1.0 - smoothstep(0.005 - aa, 0.005 + aa, crease.x);
-    col = lerp(col, baseSkin * 0.70, creaseMask * 0.58);
+    col = lerp(col, deepShadow, creaseMask * 0.72);
 
-    // ── 2. Clean Tapered Anime Eyebrows ────────────────────────────────────────────────────
-    float2 brow = sdQuadBezT(m, float2(0.175, 0.290), float2(0.455, 0.345), float2(0.715, 0.305));
-    float browW = lerp(0.016, 0.005, smoothstep(0.15, 1.0, brow.y))
-                * smoothstep(0.0, 0.08, brow.y);
+    // ── 2. Sharp, Confident Eyebrows (closer to eyes, fierce focused slant like Miriam!) ───
+    float2 brow = sdQuadBezT(m, float2(0.145, 0.155), float2(0.455, 0.222), float2(0.755, 0.192));
+    float browW = lerp(0.014, 0.004, smoothstep(0.15, 1.0, brow.y))
+                * smoothstep(0.0, 0.12, brow.y);
     float browMask = 1.0 - smoothstep(browW - aa, browW + aa, brow.x);
-    col = lerp(col, float3(0.030, 0.025, 0.045), browMask * 0.90);
+    col = lerp(col, float3(0.055, 0.040, 0.058), browMask * 0.88);
 
-    // ── 3. Subtle Underside Accent under the 3D Sculpted PS1 Nose Tip (v ~ -0.32) ──────────
-    float noseD = sdSeg(uv, float2(-0.018, -0.335), float2(0.024, -0.345));
-    float noseMask = 1.0 - smoothstep(0.007 - aa, 0.007 + aa, noseD);
-    col = lerp(col, baseSkin * 0.68, noseMask * 0.42);
+    // ── 3. Sculpted 3D Nose Cast Shadow, Delicate Nostrils & Bridge Highlight (v ~ -0.30) ──
+    // Crisp warm-terracotta cast shadow wedge directly beneath the nose tip (shifted toward +x shadow side!)
+    float2 noseShP = (uv - float2(0.018, -0.355)) / float2(0.095, 0.048);
+    float noseShMask = exp(-dot(noseShP, noseShP) * 2.1) * smoothstep(-0.425, -0.360, uv.y) * smoothstep(-0.265, -0.335, uv.y);
+    col = lerp(col, deepShadow, noseShMask * 0.78);
 
-    // ── 4. Sculpted Stylized SVG Lips (Cupid's bow upper lip + fuller lower lip pillow!) ───
-    // Half-width ~ 0.195 in face UV; center parting line at v = -0.605 (aligned to mouth row y=1.620)
-    float lipS = saturate(m.x / 0.195);
-    float lipCornerFade = 1.0 - smoothstep(0.185, 0.205, m.x);
+    // Two tiny, delicate sculpted nostril shadows flanking the septum
+    float nosL = length((uv - float2(-0.058, -0.345)) / float2(0.024, 0.011));
+    float nosR = length((uv - float2( 0.058, -0.345)) / float2(0.026, 0.012));
+    float nosMask = max(exp(-nosL * nosL * 2.6), exp(-nosR * nosR * 2.4));
+    col = lerp(col, deepShadow * 0.82, nosMask * 0.55);
 
-    // Upper lip arch with crisp subtle Cupid's bow dip at center (m.x = 0)
-    float bowPeak = exp(-pow((m.x - 0.055) / 0.055, 2.0)) * 0.022;
-    float yUpperTop = -0.598 + (0.032 + bowPeak) * (1.0 - lipS * lipS);
-    float yPart     = quadBez(float2(0.0, -0.605), float2(0.095, -0.613), float2(0.195, -0.595), lipS).y;
-    // Fuller curved lower lip pillow
-    float yLowerBot = -0.603 - 0.054 * pow(max(1.0 - lipS * lipS, 0.0), 0.78);
+    // Crisp light ridge along nose bridge + delicate tip specular
+    float bridgeHi = exp(-pow((uv.x + 0.012) / 0.026, 2.0))
+                   * smoothstep(-0.34, -0.24, uv.y) * (1.0 - smoothstep(-0.05, 0.08, uv.y));
+    float tipHi = exp(-dot((uv - float2(-0.008, -0.295)) / float2(0.032, 0.028), (uv - float2(-0.008, -0.295)) / float2(0.032, 0.028)) * 2.6);
+    col = lerp(col, min(col + float3(0.06, 0.05, 0.045), float3(1.0)), saturate(bridgeHi * 0.42 + tipHi * 0.65));
 
-    // Signed masks for upper & lower lip SVG fills
-    float insideLipX = m.x - 0.195;
+    // ── 4. Natural Sculpted Flesh-Toned Lips (NO dark sticker! Miriam-style mouth & under-lip shadow!) ──
+    // Mouth line at v = -0.585 (compact philtrum close under nose!)
+    float lipHalfW = 0.215;
+    float lipS = saturate(m.x / lipHalfW);
+    float lipFade = 1.0 - smoothstep(0.175, 0.225, m.x);
+
+    float bowPeak = exp(-pow((m.x - 0.048) / 0.046, 2.0)) * 0.018;
+    float yUpperTop = -0.578 + (0.028 + bowPeak) * (1.0 - lipS * lipS);
+    // Poised, calm horizontal mouth line with subtle M-curve and tiny corner tuck
+    float yPart     = quadBez(float2(0.0, -0.588), float2(0.105, -0.582), float2(lipHalfW, -0.592), lipS).y;
+    float yLowerBot = -0.586 - 0.056 * pow(max(1.0 - lipS * lipS, 0.0), 0.78);
+
+    float insideLipX = m.x - lipHalfW;
     float upLipSd = max(insideLipX, max(m.y - yUpperTop, yPart - m.y));
     float loLipSd = max(insideLipX, max(m.y - yPart, yLowerBot - m.y));
-    float upLipMask = (1.0 - smoothstep(-aa, aa, upLipSd)) * lipCornerFade;
-    float loLipMask = (1.0 - smoothstep(-aa, aa, loLipSd)) * lipCornerFade;
+    // Soft feathered edges so lips feel sculpted out of skin, NOT pasted on!
+    float upLipMask = (1.0 - smoothstep(-0.016, 0.016, upLipSd)) * lipFade;
+    float loLipMask = (1.0 - smoothstep(-0.018, 0.018, loLipSd)) * lipFade;
 
-    // Subtle shadow crescent directly beneath the fuller lower lip
-    float2 underLip = sdQuadBezT(m, float2(0.0, -0.665), float2(0.060, -0.663), float2(0.115, -0.649));
-    float underMask = 1.0 - smoothstep(0.012 - aa, 0.012 + aa, underLip.x);
-    col = lerp(col, baseSkin * 0.76, underMask * 0.42);
+    // Natural warm rosy-peach lip tint (close to skin value, slightly warmer/rosier!)
+    float3 upLipCol = baseSkin * float3(0.92, 0.71, 0.69);
+    float3 loLipCol = baseSkin * float3(0.96, 0.76, 0.74);
+    // Soft luminous sheen on fuller lower lip pillow
+    float lipSpecD = length((m - float2(0.025, -0.612)) / float2(0.075, 0.018));
+    loLipCol = lerp(loLipCol, min(baseSkin + float3(0.07, 0.05, 0.04), float3(1.0)), exp(-lipSpecD * lipSpecD * 2.2) * 0.55);
 
-    // Rich muted dusty-plum / rose-berry lip palette (fits black-to-purple dress & porcelain skin!)
-    float3 upLipCol = float3(0.46, 0.22, 0.30);
-    float3 loLipCol = float3(0.58, 0.30, 0.39);
-    // Soft vertical gradient + subtle satin sheen on lower lip
-    float loV = saturate((m.y - yLowerBot) / max(yPart - yLowerBot, 1e-4));
-    loLipCol = lerp(loLipCol * 0.86, loLipCol * 1.12, smoothstep(0.15, 0.75, loV));
-    float lipSpecD = length((m - float2(0.035, -0.627)) / float2(0.068, 0.016)) - 1.0;
-    float lipSpec = (1.0 - smoothstep(-aa * 10.0, aa * 10.0, lipSpecD)) * loLipMask;
-    loLipCol = lerp(loLipCol, float3(0.86, 0.68, 0.76), lipSpec * 0.48);
+    col = lerp(col, upLipCol, upLipMask * 0.62);
+    col = lerp(col, loLipCol, loLipMask * 0.58);
 
-    col = lerp(col, upLipCol, upLipMask * 0.88);
-    col = lerp(col, loLipCol, loLipMask * 0.86);
-
-    // Crisp mouth parting line & subtle corner pinch separating upper and lower lips
-    float2 mouthLine = sdQuadBezT(m, float2(0.0, -0.605), float2(0.095, -0.613), float2(0.198, -0.595));
-    float mThick = lerp(0.0085, 0.0035, smoothstep(0.20, 1.0, mouthLine.y));
+    // Crisp delicate mouth parting line + tiny dark corner dimples
+    float2 mouthLine = sdQuadBezT(m, float2(0.0, -0.588), float2(0.105, -0.582), float2(lipHalfW, -0.592));
+    float mThick = lerp(0.0065, 0.0032, smoothstep(0.15, 0.85, mouthLine.y));
+    // Slight thicker dark accent right at mouth corners and center Cupid dip
+    float cornerDot = exp(-dot((m - float2(lipHalfW - 0.006, -0.591)) / float2(0.016, 0.010), (m - float2(lipHalfW - 0.006, -0.591)) / float2(0.016, 0.010)) * 2.5);
     float mouthMask = 1.0 - smoothstep(mThick - aa, mThick + aa, mouthLine.x);
-    col = lerp(col, float3(0.16, 0.06, 0.11), mouthMask * 0.90);
+    col = lerp(col, deepShadow * 0.66, saturate(mouthMask * 0.85 + cornerDot * 0.55));
 
-    // Subtle cool-rose blush under outer eye corners (adds anime warmth without doll cheeks)
-    float cheekD = length((m - float2(0.54, -0.20)) / float2(0.22, 0.11));
-    col = lerp(col, col * float3(0.99, 0.90, 0.93), exp(-cheekD * cheekD * 2.4) * 0.24);
+    // Crisp warm-terracotta shadow crescent directly under the lower lip (gives instant 3D lip volume!)
+    float2 underLip = sdQuadBezT(m, float2(0.0, -0.658), float2(0.068, -0.654), float2(0.132, -0.638));
+    float underMask = 1.0 - smoothstep(0.014 - aa * 2.0, 0.014 + aa * 2.0, underLip.x);
+    col = lerp(col, deepShadow, underMask * 0.56);
+
+    // Soft warm peach-rose cheek warmth (subtle, natural)
+    float cheekD = length((m - float2(0.54, -0.24)) / float2(0.24, 0.13));
+    col = lerp(col, col * float3(1.01, 0.92, 0.90), exp(-cheekD * cheekD * 2.2) * 0.22);
 
     return col;
 }

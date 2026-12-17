@@ -2,8 +2,11 @@ module misc.mannequin.play;
 use engine.view;
 use engine.input;
 use misc.mannequin.data;
+use misc.mannequin.platformer;
 use misc.mannequin.rig;
 use misc.mannequin.face;
+use misc.mannequin.head;
+use misc.mannequin.hands;
 use misc.mannequin.stage;
 
 // PS1 Fighter Mannequin (Bayonetta / BlazBlue proportions) in a black-to-purple dress,
@@ -16,7 +19,7 @@ use misc.mannequin.stage;
 //   ./run.sh shaders --open=Spine/misc/mannequin/play
 
 /// Camera preset angles for inspection.
-[Options("Front 3/4|Front|Side|Back|Close-Up Face|Full Orbit")]
+[Options("Front 3/4|Front|Side|Back|Close-Up Face|Face 3/4|Face Profile|Top of Head|Full Orbit|Hands")]
 [Default(0)] uniform uint camMode;
 
 /// Extra manual camera yaw (radians), pitch (radians), and zoom multiplier.
@@ -46,12 +49,27 @@ public component RigDebugOverlay {
     uint pad2;
 }
 
-/// Spawns the eye, checkerboard floor, rigged mannequin, optional bone overlay, and stage composite.
+/// Spawns the eye, checkerboard floor, 2D platformer level/background, rigged mannequin, bone overlay, and stage composite.
 system mannequin_start
     once
 {
-    list uint state[1];   // eye entity id + 1
-    list float2 orbit[1]; // interactive pointer drag yaw, pitch
+    list uint state[1];        // eye entity id + 1
+    list float2 orbit[1];      // interactive pointer drag yaw, pitch (Studio Showcase mode)
+    list uint levelSpawned[2]; // platformer level + gothic background entities (safe across hot-reloads!)
+
+    if (levelSpawned[0] == 0u || !has<PlatformerLevel>(levelSpawned[0] - 1u)) {
+        let lvl = spawn;
+        add PlatformerLevel(count: PlatformCount, pad0: 0u, pad1: 0u, pad2: 0u) to lvl;
+        add Target(stageTarget()) to lvl;
+        levelSpawned[0] = lvl.id + 1u;
+    }
+    if (levelSpawned[1] == 0u || !has<PlatformerBg>(levelSpawned[1] - 1u)) {
+        let bg = spawn;
+        add PlatformerBg(count: BgPillarCount, pad0: 0u, pad1: 0u, pad2: 0u) to bg;
+        add Target(stageTarget()) to bg;
+        levelSpawned[1] = bg.id + 1u;
+    }
+
     if (state[0] != 0u) return;
 
     let eye = spawn;
@@ -79,15 +97,27 @@ system mannequin_start
     add Target(FinalFrame) to comp;
 }
 
-/// Updates interactive pointer orbit and positions the camera cleanly on the mannequin.
+/// Updates camera: smooth side-scrolling 2.5D follow cam in Platformer mode, or orbit/preset cam in Studio mode.
 system mannequin_camera
-    after mannequin_start, input_ingest
+    after mannequin_start, input_ingest, platformer_sim
     once
 {
     uint eyeSlot = mannequin_start.state[0];
     if (eyeSlot == 0u || !has<View>(eyeSlot - 1u)) return;
 
-    // Optional left-drag orbit in live viewer
+    if (sceneMode == 0u) {
+        PlatformerState ps = platformer_sim.state[0];
+        float yaw = camYawOffset;
+        float pitch = clamp(0.055 + camPitchOffset, -0.35, 0.55);
+        float dist = 12.0 / max(camZoom, 0.25);
+        float3 target = float3(ps.cam.x, ps.cam.y, 0.0);
+        float3 ahead = float3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch));
+        float3 eyePos = target - ahead * dist;
+        *at<View>(eyeSlot - 1u) = viewLooking(eyePos, yaw, pitch, 0.52);
+        return;
+    }
+
+    // Optional left-drag orbit in live Studio Showcase viewer
     uint inp = input_ingest.state[0];
     if (inp != 0u && has<Pointer>(inp - 1u)) {
         Pointer p = get<Pointer>(inp - 1u);
@@ -101,47 +131,75 @@ system mannequin_camera
 
     float yaw = 0.0;
     float pitch = 0.12;
-    float dist = 3.15;
-    float3 target = float3(0.0, -0.96, 0.0);
+    float dist = 3.00;
+    float3 target = float3(0.0, -0.96 + LegHeightDrop * 0.5, 0.0);
     float fov = 0.68;
 
     if (camMode == 0u) {
-        // Heroic Front 3/4 view (shows silhouette, waist inset, long legs, face & hair sweep!)
+        // Heroic Front 3/4 view (shows silhouette, waist inset, legs, face & hair sweep!)
         yaw = -0.40;
         pitch = 0.08;
-        dist = 3.05;
-        target = float3(0.0, -0.97, 0.0);
+        dist = 2.90;
+        target = float3(0.0, -0.97 + LegHeightDrop * 0.5, 0.0);
     } else if (camMode == 1u) {
         // Straight Front orthographic-feel view
         yaw = 0.0;
         pitch = 0.05;
-        dist = 3.10;
-        target = float3(0.0, -0.97, 0.0);
+        dist = 2.95;
+        target = float3(0.0, -0.97 + LegHeightDrop * 0.5, 0.0);
     } else if (camMode == 2u) {
         // Clean Profile Side view (shows S-curve, bust/waist/hip, calf contour, nose & back hair!)
         yaw = -1.52;
         pitch = 0.06;
-        dist = 3.05;
-        target = float3(0.0, -0.97, 0.0);
+        dist = 2.90;
+        target = float3(0.0, -0.97 + LegHeightDrop * 0.5, 0.0);
     } else if (camMode == 3u) {
         // Back 3/4 view (shows layered back hair, shoulder straps, waist cinch, skirt pleats!)
         yaw = 2.72;
         pitch = 0.10;
-        dist = 3.05;
-        target = float3(0.0, -0.97, 0.0);
+        dist = 2.90;
+        target = float3(0.0, -0.97 + LegHeightDrop * 0.5, 0.0);
     } else if (camMode == 4u) {
         // Close-Up Face & Head portrait shot
         yaw = -0.18;
         pitch = 0.03;
-        dist = 0.82;
-        target = float3(0.0, -1.650, -0.02);
+        dist = 0.75;
+        target = float3(0.0, -1.638 + LegHeightDrop, -0.02);
         fov = 0.56;
-    } else {
+    } else if (camMode == 5u) {
+        // Close-Up 3/4 Face inspection (shows cheek/jaw curve & nose projection!)
+        yaw = -0.62;
+        pitch = 0.03;
+        dist = 0.74;
+        target = float3(0.0, -1.638 + LegHeightDrop, -0.01);
+        fov = 0.56;
+    } else if (camMode == 6u) {
+        // Close-Up Side Profile inspection (shows nose, lips, chin, jawline & forehead profile!)
+        yaw = -1.48;
+        pitch = 0.02;
+        dist = 0.74;
+        target = float3(0.0, -1.638 + LegHeightDrop, 0.00);
+        fov = 0.56;
+    } else if (camMode == 7u) {
+        // High-angle Top-of-Head inspection (shows crown dome, hair part, bangs root blend!)
+        yaw = -0.22;
+        pitch = 0.76;
+        dist = 0.72;
+        target = float3(0.0, -1.675 + LegHeightDrop, 0.00);
+        fov = 0.56;
+    } else if (camMode == 8u) {
         // Full 360 turntable orbit
         yaw = time * 0.55;
         pitch = 0.10;
-        dist = 3.10;
-        target = float3(0.0, -0.97, 0.0);
+        dist = 2.95;
+        target = float3(0.0, -0.97 + LegHeightDrop * 0.5, 0.0);
+    } else {
+        // Close-Up Hands inspection (shows sculpted palm + 5 separated fingers!)
+        yaw = -0.82;
+        pitch = 0.12;
+        dist = 0.44;
+        target = float3(0.25, -0.93 + LegHeightDrop, -0.04);
+        fov = 0.52;
     }
 
     float2 drag = mannequin_start.orbit[0];
@@ -175,19 +233,54 @@ system mannequin_mesh
     m.setCounts(vc, tc);
 
     View v = get<View>(view - 1u);
+    BoneMat headM = mannequin_rig.skin[BoneHead];
+    float3 crownWhorl = matPoint(headM, float3(0.0, -1.765, 0.008));
+    float3 headAxisX = normalize(matDir(headM, float3(1.0, 0.0, 0.0)));
+    float3 headCenterW = matPoint(headM, float3(0.0, -1.65, 0.0));
     for (uint i = m.thread; i < vc; i += 32u) {
         uint vid = mannequinVidx[d.vertOffset + i];
         SkinnedVert sv = mannequin_skin.verts[vid];
         float3 wp = sv.posMat.xyz;
         float3 wn = sv.normShade.xyz;
+        // Seat the hair cap cleanly 12mm lower in head-local space (safe under ANY world position & facing rotation!):
+        if (vid >= 1006u) {
+            wp += matDir(headM, float3(0.0, 0.012, 0.0));
+            if (vid <= 1021u) {
+                wp = crownWhorl;
+                wn = normalize(matDir(headM, float3(0.0, -1.0, 0.0)));
+            } else if (vid == 1022u || vid == 1023u || vid == 1024u || vid == 1036u || vid == 1037u
+                || vid == 1038u || vid == 1039u || vid == 1040u || vid == 1052u || vid == 1053u) {
+                wp += matDir(headM, float3(0.0, 0.006, 0.010));
+            } else if (vid == 1054u || vid == 1055u || vid == 1056u || vid == 1068u || vid == 1069u
+                || vid == 1070u || vid == 1071u || vid == 1072u || vid == 1084u || vid == 1085u) {
+                wp += matDir(headM, float3(0.0, 0.002, 0.022));
+            } else if (vid == 1057u || vid == 1067u || vid == 1073u || vid == 1083u) {
+                float sideAmt = dot(wp - headCenterW, headAxisX);
+                wp -= headAxisX * (sideAmt * 0.06);
+                wp += matDir(headM, float3(0.0, 0.0, 0.010));
+            }
+        }
+        // Pack seamless radial (cos, sin) into UV for hair verts so cylindrical strand texturing never has a wrap seam!
+        float2 uvOut = sv.uvParam.xy;
+        if (vid >= 1006u) {
+            float ang = sv.uvParam.x * 6.2831853;
+            uvOut = float2(cos(ang), sin(ang));
+        }
         // Pack material id + baked shade into `local`, and extra params into `rectSize`!
-        m.setCorner(i, viewClip(v, wp), sv.uvParam.xy, float2(sv.posMat.w, sv.normShade.w), sv.uvParam.zw, wp, wn);
+        m.setCorner(i, viewClip(v, wp), uvOut, float2(sv.posMat.w, sv.normShade.w), sv.uvParam.zw, wp, wn);
     }
     for (uint i = m.thread; i < tc; i += 32u) {
         uint packed = mannequinTris[d.triOffset + i];
         uint a = packed & 0xFFu;
         uint b = (packed >> 8u) & 0xFFu;
         uint c = (packed >> 16u) & 0xFFu;
+        // Skip old generated head (134..235) and mitten hands (546..585, 636..675); replaced live by head.xs & hands.xs!
+        uint vidA = mannequinVidx[d.vertOffset + a];
+        if ((vidA >= 134u && vidA <= 235u) || (vidA >= 546u && vidA <= 585u) || (vidA >= 636u && vidA <= 675u)) {
+            a = 0u;
+            b = 0u;
+            c = 0u;
+        }
         m.setTriangle(i, a, b, c);
     }
 }
@@ -219,11 +312,15 @@ system mannequin_look
     if (dot(smoothN, toEye) < 0.0) smoothN = -smoothN;
     if (dot(flatN, smoothN) < 0.0) flatN = -flatN;
 
-    // Keep the face smoother so SVG vector features sit cleanly, give dress/body crisp PS1 facet feel!
+    // Keep the face, neck, and hair smooth relative to live rig height (invariant to jumping/platform height!)
     float matId = px.local.x;
     float shadeAo = saturate(px.local.y);
     float faceMask = (matId < 1.0) ? saturate(px.rectSize.x) : 0.0;
-    float facetAmt = lerp(ps1Facet, ps1Facet * 0.18, faceMask);
+    float3 neckJoint = mannequin_rig.jointHead[BoneNeck].xyz;
+    float aboveNeck = -(wp.y - neckJoint.y);
+    float neckSmooth = (matId < 1.5) ? smoothstep(-0.04, 0.04, aboveNeck) : 0.0;
+    float hairSmooth = (matId >= 2.5 && matId < 3.5) ? 0.90 : 0.0;
+    float facetAmt = lerp(ps1Facet, ps1Facet * 0.12, max(max(faceMask, neckSmooth), hairSmooth));
     float3 n = normalize(lerp(smoothN, flatN, facetAmt));
 
     // Three-point stylized PS1 studio lighting (engine space: -y is up, -z is front)
@@ -240,27 +337,17 @@ system mannequin_look
     float rimTerm = pow(saturate(dot(n, rimDir) * 0.5 + 0.5), 2.0) * fresnel;
 
     // Evaluate face SVG in uniform control flow so fwidth is always valid
-    float3 skinBase = float3(0.84, 0.79, 0.77); // sculpted porcelain PS1 mannequin tone (never blows out!)
+    float3 skinBase = float3(0.95, 0.85, 0.79); // warm ivory skin matching head.xs
     float3 faceAlbedo = evalFaceSvg(px.uv, skinBase);
 
     float3 col;
     if (matId < 1.5) {
-        // Skin & Face (0): continuous MAT_SKIN with smooth front-face SVG mask (ZERO seam artifacts!)
+        // Skin & Body (0): shared warm Bloodstained/FF8 painterly skin shader + crisp diagonal chin cast shadow on neck
         float3 albedo = lerp(skinBase, faceAlbedo, faceMask);
-
-        // Let 3D nose prism, cheek planes, and side-of-jaw planes catch real PS1 planar light & shadow!
-        float faceSoft = lerp(1.0, 0.74, faceMask);
-        // Balanced sculptural studio lighting: cool slate-lavender shadow side, warm porcelain key side
-        float3 amb = lerp(float3(0.22, 0.21, 0.28), float3(0.32, 0.31, 0.37), hemi);
-        float3 key = float3(0.56, 0.53, 0.51) * lerp(0.84, keyTerm, faceSoft);
-        float3 fill = float3(0.11, 0.11, 0.16) * fillTerm * faceSoft;
-        float3 lit = albedo * (amb + key + fill);
-
-        float3 hKey = normalize(keyDir + toEye);
-        float spec = pow(saturate(dot(n, hKey)), 32.0) * (1.0 - 0.75 * faceMask);
-        lit += float3(0.12, 0.11, 0.13) * spec;
-        lit += float3(0.18, 0.16, 0.26) * rimTerm * 0.60;
-        col = lit * lerp(0.76, 1.02, shadeAo);
+        float3 relNeck = wp - neckJoint;
+        float chinShadow = smoothstep(0.025, 0.095, aboveNeck) * smoothstep(0.055, -0.02, length(relNeck.xz));
+        float aoWithChin = shadeAo * (1.0 - chinShadow * 0.52);
+        col = shadeAnimeSkin(albedo, n, toEye, aoWithChin, faceMask);
     } else if (matId < 2.5) {
         // Dress (2): SOLID BLACK with a SLIGHT purple top-to-bottom gradient!
         float gradT = saturate(px.rectSize.x);
@@ -285,21 +372,19 @@ system mannequin_look
         lit += float3(0.14, 0.09, 0.24) * rimTerm * 0.65;
         col = lit * lerp(0.78, 1.04, shadeAo);
     } else if (matId < 3.5) {
-        // Hair (3): sleek jet-black PS1 fighter hair with subtle indigo-violet anisotropic sheen!
+        // Hair (3): unified strand-textured Bloodstained anime hair matching sculpted bangs in head.xs!
         float strandT = saturate(px.rectSize.x);
         float ridge = px.rectSize.y;
-        float3 hairBase = lerp(float3(0.024, 0.024, 0.036), float3(0.044, 0.034, 0.068), strandT * 0.65);
-
-        float3 lit = hairBase * (
-            float3(0.55, 0.54, 0.66) * lerp(0.7, 1.1, hemi)
-            + float3(1.05, 1.00, 1.16) * keyTerm
-        );
-        float3 hKey = normalize(keyDir + toEye);
-        float aniso = pow(saturate(dot(n, hKey)), 20.0) * (0.45 + 0.55 * ridge);
-        float halo = exp(-pow((strandT - 0.24) / 0.14, 2.0)) * saturate(dot(n, normalize(float3(0.0, -0.5, -0.85))) * 0.5 + 0.5);
-        lit += float3(0.15, 0.13, 0.25) * (aniso * 0.80 + halo * 0.50);
-        lit += float3(0.16, 0.13, 0.28) * fresnel * 0.48;
-        col = lit * lerp(0.76, 1.04, shadeAo);
+        // Seamless radial azimuth decoded from interpolated (cos, sin) — zero wrap seam around crown or back!
+        float az = atan2(px.uv.y, px.uv.x);
+        float strandPhase = az * 24.0;
+        // Align crown halo height with the sculpted bangs (haloT=0.34 right at the upper crown curve!)
+        float haloT = saturate(strandT * 2.25);
+        // Subtle macro lock-bundle shading matching the sculpted bang borders (fades smoothly to 1.0 at crown whorl)
+        float bundle = 0.5 + 0.5 * cos(az * 12.0);
+        float crownFade = smoothstep(0.06, 0.24, strandT);
+        float edgeDark = lerp(1.0, lerp(0.70, 1.06, smoothstep(0.05, 0.35, bundle)), crownFade);
+        col = shadeAnimeHair(n, toEye, strandPhase, strandT, haloT, ridge, edgeDark, shadeAo);
     } else {
         // Shoes (4): sleek glossy black patent/leather fighter heels with subtle dark-plum sole accent!
         float isUpper = saturate(px.rectSize.x);
