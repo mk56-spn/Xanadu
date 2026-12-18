@@ -11,7 +11,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// -1 f back to the kept frame around it, and the ring's reach. A kept snapshot and the frames after it are run again
 /// from the nearest one before the target, then the world holds there.
 /// </summary>
-internal sealed class WorldRewind(WorldRun run, SpineStage stage)
+internal sealed class WorldRewind(WorldRun run, IRunStage stage)
 {
     /// <summary>Puts the clock at <paramref name="seconds"/>, paused: back to the kept frame that ran then, or on through kept or new fixed steps.</summary>
     public void Seek(double seconds)

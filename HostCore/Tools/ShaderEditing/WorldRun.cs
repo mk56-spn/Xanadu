@@ -17,7 +17,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// EDIT/PLAY/STOP's snapshot of a scene (<see cref="SceneRun"/>) and SAVE/LOAD WORLD's (<see cref="WorldArchive"/>).
 /// </summary>
 /// <param name="sending">Called before each frame, for what else it is to be sent.</param>
-internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
+internal sealed class WorldRun(IRunStage stage, Action sending) : IPreviewRun
 {
     /// <summary>The ring's slots are positive; the hold and world-file slots are negative (<see cref="FrameRing"/>, <see cref="WorldArchive"/>).</summary>
     private const int HoldSlot = -1;
@@ -70,7 +70,7 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
         stage.Sounds.Hush();
     }
     internal bool Runs => stage.Active && stage.Fault is null;
-    internal SpineStage Stage => stage;
+    internal IRunStage Stage => stage;
 
     /// <summary>EDIT: stop running frames and hold the world for edits.</summary>
     internal void HoldForEdit() { Holding = false; if (!Paused) Pause(); }
@@ -249,7 +249,8 @@ internal sealed class WorldRun(SpineStage stage, Action sending) : IPreviewRun
     /// <summary>Puts the clock at <paramref name="seconds"/> (see <see cref="WorldRewind"/>).</summary>
     public void Seek(double seconds) => Rewind.Seek(seconds);
 
-    internal void Arm(int frames) => (_left, Fast, _again, _holds) = (frames, 0, false, false);
+    /// <summary>Runs <paramref name="frames"/> kept frames as fast as the GPU goes, then holds.</summary>
+    internal void Arm(int frames) => (_left, Fast, _again, _holds) = (0, frames, false, false);
 
     public void RunTo(int node)
     {

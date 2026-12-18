@@ -11,7 +11,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 /// world backup store; loading installs it in RAM and puts it back by carry, by name when the plan changed. Asks the
 /// run for a snapshot through its normal path, so a paused world reruns its held frame to take it.
 /// </summary>
-internal sealed class WorldArchive(WorldRun run, SpineStage stage)
+internal sealed class WorldArchive(WorldRun run, IRunStage stage)
 {
     public const int SaveSlot = -2, LoadSlot = -3;
 
