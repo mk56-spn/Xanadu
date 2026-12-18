@@ -568,7 +568,9 @@ host fills; tests leave the headless defaults.
     clock, pointer, camera and moved values (the saved build keeps its own
     defaults). The saved files compile off the frame as `DragPreview`'s variant
     does, again only when a save changes them; off, the second build and its
-    target go. With no edits it says so instead of two equal halves.
+    target go. With no edits it says so instead of two equal halves. A Spine stack's saved side is its own
+    second world (`CompareSpineWorld`) run on the edited run's frames and tape, disposed with the compare; its errors
+    are listed as saved-stack problems.
     `--compare[=swap]` starts it on; `--edit=<from>=><to>` opens the first stack
     with that text replaced, unsaved, so a shot has a difference to show.
     Inlay hints show library parameter names (`Box(size: …, radius: …)`)

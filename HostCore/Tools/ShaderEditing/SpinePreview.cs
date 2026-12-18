@@ -84,6 +84,19 @@ internal sealed class SpinePreview : IDisposable
         _stage.Hide();
     }
 
+    /// <summary>The stage this preview runs on (COMPARE's saved world drives it through <see cref="CompareSpineWorld"/>).</summary>
+    internal SpineStage Stage => _stage;
+
+    /// <summary>Puts <paramref name="plan"/> in as a fresh world, without the preview's transport: a follower runs it.</summary>
+    public void ShowMirror(SpinePlan plan)
+    {
+        Covered = false;
+        _stage.Show(plan, keep: false);
+    }
+
+    /// <summary>Host-side work of a follower world (draining readbacks, scenes), without its own transport.</summary>
+    public void MirrorUpdate() => _stage.UpdateHost();
+
     /// <summary>Stops F3 following this preview's world, when it is the one it follows.</summary>
     private void Unhook()
     {

@@ -35,6 +35,7 @@ internal sealed class SceneRun(WorldRun run)
         if (_has)
         {
             run.Stage.World!.Snapshot(Slot);
+            run.Mirror?.Snapshot(Slot);
             _snap = (run.Clock, run.Stage.Frame);
         }
         run.StartPlayFromScene();
@@ -44,6 +45,7 @@ internal sealed class SceneRun(WorldRun run)
     {
         if (!run.Runs || !_has || run.Stage.World is not { } world || !world.Restore(Slot))
             return false;
+        run.Mirror?.Restore(Slot);
         Editing = true;
         run.HoldRestoredScene(_snap?.Clock ?? default, _snap?.Frame ?? 0u);
         return true;
@@ -55,5 +57,6 @@ internal sealed class SceneRun(WorldRun run)
         _has = false;
         Editing = false;
         run.Stage.World?.Forget(Slot);
+        run.Mirror?.Forget(Slot);
     }
 }

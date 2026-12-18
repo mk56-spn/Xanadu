@@ -56,7 +56,7 @@ internal sealed class WorldRewind(WorldRun run, IRunStage stage)
     {
         if (target < run.Tape.Position)
         {
-            if (stage.World is { } world && run.Ring.Restore(world, target) is { } restored)
+            if (stage.World is { } world && run.Ring.Restore(world, run.Mirror, target) is { } restored)
             {
                 run.NoteRestore(world);
                 run.Tape.Go(restored.TapeAt);
@@ -65,10 +65,12 @@ internal sealed class WorldRewind(WorldRun run, IRunStage stage)
                 // A snapshot keeps the world, not the scalars: the values in force then go back on.
                 run.Asks.Put(run.Tape.TunedAt(restored.TapeAt));
                 stage.Tune(run.Asks.Set);
+                run.Mirror?.Tune(run.Asks.Set);
             }
             else if (run.FromStart && (run.ResetReplay || run.Ring.OldestTapeAt is null or 0))
             {
                 stage.Restart();
+                run.Mirror?.Reset();
                 run.Tape.Go(0);
                 run.Asks.Unset();
             }
