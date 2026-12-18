@@ -20,6 +20,10 @@ internal static class SpineGrids
     {
         if (g.Columns.Any(column => column.Access != Access.In))
             throw new XsError(label, sys.Line, $"{sys.Name} places points: its columns are read, `in` only");
+        List<Token> tokens = Lexer.Read(body, label);
+        for (int k = 0; k + 1 < tokens.Count; k++)
+            if (tokens[k].IsWord && tokens[k].Text == "return" && !(k > 0 && tokens[k - 1].Is(".")) && tokens[k + 1].Is(";"))
+                throw new XsError(label, bodyLine + tokens[k].Line - 1, $"{sys.Name} places points: a point body has no bare return; v.place(p) sets the point");
         string point = Function(sys.Name);
         string parameters = string.Concat(g.Columns.Select(column => $", {column.Type} {column.Name}"));
         string inner = body.TrimStart().StartsWith('{') ? body[(body.IndexOf('{') + 1)..body.LastIndexOf('}')] : body;

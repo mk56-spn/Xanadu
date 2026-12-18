@@ -65,12 +65,25 @@ internal sealed class KeptOneWay : Rule<Item>
 /// <summary>Rule: <c>[History(x)]</c>, <c>[Scale(s)]</c>, <c>[Clear(v)]</c> and <c>[Fitted(f)]</c> take a value.</summary>
 internal sealed class AttributesTakeValues : Rule<Item>
 {
-    private static readonly string[] Valued = ["History", "Scale", "Clear", "Fitted"];
+    private static readonly string[] Valued = ["History", "Scale", "Clear", "Fitted", "Stencil"];
 
     protected override void Check(Item said, Entity item)
     {
         if (said.Said.FirstOrDefault(attribute => attribute.Value is null && Array.IndexOf(Valued, attribute.Name) >= 0) is { } bare)
-            Problem(item, said.Line, $"[{bare.Name}(…)] takes a value");
+            Problem(item, bare.Line, $"[{bare.Name}(…)] takes a value");
+    }
+}
+
+/// <summary>Rule: <c>[Stencil(...)]</c> names one of the stencil modes.</summary>
+internal sealed class StencilIsAMode : SystemRule
+{
+    private static readonly string[] Modes = ["Volume", "Equal", "NotEqual", "Clear"];
+
+    protected override void Check(SystemItem system, Entity item)
+    {
+        if (system.Said.FirstOrDefault(attribute => attribute.Name == "Stencil") is { } stencil && stencil.Value is { } value
+            && Array.IndexOf(Modes, value.Trim()) < 0)
+            Problem(item, stencil.Line, $"[Stencil({value})]: a stencil mode is {string.Join(", ", Modes)}");
     }
 }
 

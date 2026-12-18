@@ -72,7 +72,7 @@ public sealed class SpineIrTests
             {
                 float3 behind = backdrop.sampleLod(px.screenUv, g.blurLod).rgb;
                 merge float4(behind, 1.0) into e.target with blend mix;
-                merge float4(1.0, 0.0, 0.0, 1.0) into e.motionSurface;
+                merge float4(1.0, 0.0, 0.0, 1.0) into e.target;
             }
 
             struct RibbonVarying { float2 uv; float3 normal; }

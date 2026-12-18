@@ -115,6 +115,7 @@ public sealed class SpineIndexTests
         const string src = """
             indexed component Team { uint team; }
             component Spot { float2 at; }
+            tag Active;
             outbox uint seen[1];
             system read_team each entity e (in Team t, in Spot s) with Active where Team == 2u
             {

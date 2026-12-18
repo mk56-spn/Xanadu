@@ -39,7 +39,9 @@ public static class SpineBackend
 
     private static SpinePlan Compile(SpineIr ir, SpineInstrumentation? instrumentation, bool fuse)
     {
-        ir = SpineIndex.Prepare(SpineRelations.IndexLinks(SpineEvents.Prepare(SpineLinks.Declare(SpineBoundsHits.Prepare(SpineAssertHits.Prepare(SpineLoopHits.Prepare(SpineLaps.Prepare(SpineInstrumentation.Prepare(ir, instrumentation)))))))));
+        ir = SpineLinks.Declare(ir);
+        SpineValidation.Check(ir);
+        ir = SpineIndex.Prepare(SpineRelations.IndexLinks(SpineEvents.Prepare(SpineBoundsHits.Prepare(SpineAssertHits.Prepare(SpineLoopHits.Prepare(SpineLaps.Prepare(SpineInstrumentation.Prepare(ir, instrumentation))))))));
         SpineLibrary.Prepared prepared = SpineLibrary.Prepare(LibraryPath, ir.SlangImports);
         string? library = prepared.Folder;
         SpineSlangCodegen.EmittedModule emitted = SpineSlangCodegen.EmitAll(ir, instrumentation, prepared.HasAmbient);

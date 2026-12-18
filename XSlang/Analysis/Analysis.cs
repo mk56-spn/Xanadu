@@ -40,6 +40,7 @@ public sealed class Analysis
                 new ViewIsPlain(),
                 new ImageSizedOneWay(),
                 new UniformValueIsAnAttribute(),
+                new StencilIsAMode(),
 
                 // What a stack declares
                 new DeclaredOnce(),

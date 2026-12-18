@@ -19,6 +19,9 @@
     <None Remove="Tests/**" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Xanadu.Slang.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Slangc.NET" Version="2026.21.0" />
     <ProjectReference Include="../Core/Xanadu.Core.csproj" />
     <ProjectReference Include="../XSlang/XSlang.csproj" />

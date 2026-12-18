@@ -44,6 +44,7 @@ public static class SpineIrBuilder
         List<SpineHelper> helpers = [];
         List<IReadOnlyDictionary<string, string>> worldCaps = [];
         List<string> sounds = [];
+        HashSet<string> relationNames = [.. program.Items.OfType<RelationItem>().Select(rel => rel.Name)];
 
         foreach (XsFile file in program.Files)
         {
@@ -87,18 +88,20 @@ public static class SpineIrBuilder
                         outboxes.Add(new SpineOutbox(outbox.Name, outbox.Type, outbox.Size, outbox.HostSized));
                         break;
                     case UniformItem uniform:
+                        SpineItemRules.CheckUniform(uniform, file.Label);
                         uniforms.Add(new SpineUniform(uniform.Name, uniform.Type, uniform.Attributes));
                         break;
-                    case TextureItem tex:
-                        textures.Add(new SpineTexture(tex.Name, tex.Layers));
+                    case ListItem or ImageItem or ResourceItem or QueryItem or BlockItem or TextureItem or UseItem:
+                        SpineItemRules.Reject(item, file.Label);
                         break;
                     case WorldItem world:
                         worldCaps.Add(world.Caps);
                         break;
                     case PoolItem pool:
-                        AddPool(pool, surfacePools, bufferPools, file.Label);
+                        SpinePoolLowering.Add(pool, surfacePools, bufferPools, file.Label);
                         break;
                     case SystemItem sys:
+                        SpineItemRules.CheckSystem(sys, file.Label, file.Text, relationNames);
                         AddSystem(sys, file, doll1, geometry, corners, fragments, helpers, watches);
                         break;
                     case SlangItem slang:
@@ -144,46 +147,6 @@ public static class SpineIrBuilder
         };
     }
 
-    private static void AddPool(PoolItem pool, List<SpineSurfacePool> surfaces, List<SpineBufferPool> buffers, string label)
-    {
-        int count = int.TryParse(pool.Count.Trim(), out int c) ? Math.Max(1, c) : 1;
-        if (pool.Kind == PoolKind.Surface)
-        {
-            PoolLife life = pool.Options.TryGetValue("life", out string? lifeStr) && lifeStr.Trim() == "multi_frame"
-                ? PoolLife.MultiFrame
-                : PoolLife.OneFrame;
-            bool history = ParseBool(pool.Options, "history");
-            bool cached = ParseBool(pool.Options, "cached");
-            string format = pool.Options.TryGetValue("format", out string? fmt) ? fmt.Trim() : "rgba16f";
-            int mips = pool.Options.TryGetValue("mips", out string? mStr) && int.TryParse(mStr.Trim(), out int m) ? Math.Max(1, m) : 1;
-            bool depthStencil = ParseBool(pool.Options, "depthStencil");
-            (int width, int height, bool screenSized) = ParseSize(pool.Options);
-            string[] after = pool.Options.TryGetValue("after", out string? a) ? a.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) : [];
-            surfaces.Add(new SpineSurfacePool(pool.Name, count, format, width, height, screenSized, mips, depthStencil, life, history, cached, after));
-        }
-        else
-        {
-            foreach (string key in pool.Options.Keys)
-                if (key is not ("type" or "rows" or "file" or "bytes"))
-                    throw new XsError(label, pool.Line, $"pool Buffer {pool.Name}: '{key}' isn't a buffer's; it takes type, rows, file and bytes");
-            string elemType = pool.Options.TryGetValue("type", out string? t) ? t.Trim()
-                : throw new XsError(label, pool.Line, $"pool Buffer {pool.Name} needs a row type (type: T)");
-            string rows = pool.Options.TryGetValue("rows", out string? r) ? r.Trim()
-                : throw new XsError(label, pool.Line, $"pool Buffer {pool.Name} needs how many rows a slot holds (rows: n)");
-            string? file = pool.Options.TryGetValue("file", out string? f) ? f.Trim().Trim('"') : null;
-            if (file is { Length: 0 })
-                throw new XsError(label, pool.Line, $"pool Buffer {pool.Name}: file names no file");
-            string? asset = pool.Options.TryGetValue("bytes", out string? b) ? b.Trim().Trim('"') : null;
-            if (asset is { Length: 0 })
-                throw new XsError(label, pool.Line, $"pool Buffer {pool.Name}: bytes names no file");
-            if (asset is not null && file is not null)
-                throw new XsError(label, pool.Line, $"pool Buffer {pool.Name}: file and bytes both fill it; it takes one");
-            if (asset is not null && elemType != "uint")
-                throw new XsError(label, pool.Line, $"pool Buffer {pool.Name}: bytes fills a buffer of uint rows (type: uint), not {elemType}");
-            buffers.Add(new SpineBufferPool(pool.Name, count, elemType, rows, file, asset, pool.Line, label));
-        }
-    }
-
     private static void AddSystem(
         SystemItem sys,
         XsFile file,
@@ -209,8 +172,8 @@ public static class SpineIrBuilder
         }
         if (sys.Domain is FragmentDomain frag)
         {
-            List<SpineMergeTarget> merges = ExtractMerges(sys, file.Text);
-            SpineStencilMode stencil = ExtractStencil(sys);
+            List<SpineMergeTarget> merges = SpineFragmentLowering.Merges(sys, file.Text, file.Label);
+            SpineStencilMode stencil = SpineFragmentLowering.Stencil(sys, file.Label);
             fragments.Add(new SpineFragmentSystem(
                 sys.Name, sys.IsPublic, frag, sys.ReadsBackdrop, sys.Opaque, sys.OrderDepth,
                 stencil, merges, bodyText, sys.Statements, sys.Line, file.Label, bodyLine));
@@ -328,66 +291,4 @@ public static class SpineIrBuilder
         return (new string(text), lists);
     }
 
-    private static List<SpineMergeTarget> ExtractMerges(SystemItem sys, string text)
-    {
-        List<SpineMergeTarget> merges = [];
-        int slot = 0;
-        foreach (Statement stmt in sys.Statements)
-        {
-            if (stmt.Kind != StatementKind.Merge)
-                continue;
-            string raw = stmt.At.Of(text).Trim().TrimEnd(';');
-            int intoIdx = raw.IndexOf(" into ", StringComparison.Ordinal);
-            if (intoIdx < 0) continue;
-            string rest = raw[(intoIdx + 6)..].Trim();
-            MergeBlend blend = MergeBlend.Replace;
-            int withIdx = rest.IndexOf(" with ", StringComparison.Ordinal);
-            string target = withIdx >= 0 ? rest[..withIdx].Trim() : rest;
-            if (withIdx >= 0)
-            {
-                string blendClause = rest[(withIdx + 6)..].Trim();
-                if (blendClause.StartsWith("blend ", StringComparison.Ordinal))
-                    blendClause = blendClause[6..].Trim();
-                blend = blendClause switch
-                {
-                    "mix" => MergeBlend.Mix,
-                    "premultiplied" => MergeBlend.Premultiplied,
-                    "add" => MergeBlend.Add,
-                    "multiply" => MergeBlend.Multiply,
-                    "max" => MergeBlend.Max,
-                    _ => MergeBlend.Replace,
-                };
-            }
-
-            merges.Add(new SpineMergeTarget(target, blend, slot++));
-        }
-
-        return merges;
-    }
-
-    private static SpineStencilMode ExtractStencil(SystemItem sys) => sys.Stencil?.Trim() switch
-    {
-        "Volume" => SpineStencilMode.Volume,
-        "Equal" => SpineStencilMode.Equal,
-        "NotEqual" => SpineStencilMode.NotEqual,
-        "Clear" => SpineStencilMode.Clear,
-        _ => SpineStencilMode.None,
-    };
-
-    private static bool ParseBool(IReadOnlyDictionary<string, string> opts, string key) =>
-        opts.TryGetValue(key, out string? v) && v.Trim().Equals("true", StringComparison.OrdinalIgnoreCase);
-
-    private static (int Width, int Height, bool ScreenSized) ParseSize(IReadOnlyDictionary<string, string> opts)
-    {
-        if (!opts.TryGetValue("size", out string? raw))
-            return (0, 0, true);
-        string s = raw.Trim();
-        if (s == "screen")
-            return (0, 0, true);
-        s = s.Trim('(', ')');
-        string[] parts = s.Split(',');
-        if (parts.Length == 2 && int.TryParse(parts[0].Trim(), out int w) && int.TryParse(parts[1].Trim(), out int h))
-            return (w, h, false);
-        return (0, 0, true);
-    }
 }

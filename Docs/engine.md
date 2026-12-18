@@ -96,9 +96,6 @@ header, the docks) stays until each piece is reworked, and then moves.
 
 Reported by the survey of 2026-12-17; not each verified:
 
-- An entity's `gen` is never compared in accessors, so a stale id reads whoever has it now.
-- An early `return` in a helper drops its `inout` writes.
-- Some constructs are ignored by the compiler without a word.
 - `DynamicMesh.base` holds an address that goes stale across a carry.
 - The world buffer can't grow; VRAM running out crashes on a null instead of stopping the world loudly.
 - Inspector edits turn floats into ints unchecked (`SpineValue.SetChannels`, `SpinePick`).

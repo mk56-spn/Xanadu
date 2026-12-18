@@ -77,8 +77,7 @@ internal static class DeclarationParser
     {
         Token first = cursor.Peek();
         int from = cursor.At;
-        while (!cursor.Peek().Is("uniform"))
-            cursor.Take();
+        List<XsAttribute> said = Attributes.Read(cursor);
         string attributes = cursor.Text(from, cursor.At);
         cursor.Expect("uniform");
         string type = cursor.Type();
@@ -86,7 +85,7 @@ internal static class DeclarationParser
         while (!cursor.Done && !cursor.Peek().Is(";"))
             cursor.Take(); // a value written here is a lint rule's (UniformValueIsAnAttribute)
         cursor.Expect(";");
-        return new UniformItem(Through(cursor, first), first.Line, attributes, type, name);
+        return new UniformItem(Through(cursor, first), first.Line, attributes, type, name) { Said = said };
     }
 
     private static TextureItem Texture(Cursor cursor, Token first, Attributes said)
