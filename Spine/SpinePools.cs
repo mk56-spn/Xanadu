@@ -71,7 +71,14 @@ internal sealed class SpinePools : ISpineState, IDisposable
 
         _outboxBuffers = new Buffer[plan.Outboxes.Count];
         for (int i = 0; i < plan.Outboxes.Count; i++)
-            _outboxBuffers[i] = CreateStorageBuffer($"outbox {plan.Outboxes[i].Name}", (uint)Math.Max(16L, (long)plan.Outboxes[i].Capacity * plan.Outboxes[i].Stride));
+        {
+            // Each starts zeroed: a reused device allocation holds another world's rows, and an outbox the GPU only
+            // writes some slots of (a ring, or rows a system skipped) would otherwise hand the host stale rows.
+            uint outboxBytes = (uint)Math.Max(16L, (long)plan.Outboxes[i].Capacity * plan.Outboxes[i].Stride);
+            _outboxBuffers[i] = CreateStorageBuffer($"outbox {plan.Outboxes[i].Name}", outboxBytes, gpuFilled: false);
+            _uploads.Add(_outboxBuffers[i], 0, new byte[outboxBytes]);
+            _uploads.Touch(_outboxBuffers[i]);
+        }
 
         _listBuffers = new Buffer[plan.Lists.Count];
         for (int i = 0; i < plan.Lists.Count; i++)
