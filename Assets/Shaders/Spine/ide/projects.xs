@@ -16,8 +16,6 @@ use ide.words;
 
 const uint IdeProjectMost = 16u;
 const float IdeProjectWidth = 520.0;
-const float IdeProjectNameEm = 15.0;
-const float IdeProjectNoteEm = 11.0;
 const uint IdeProjectRank = 900u;
 
 /// A project as the host sends it: its name and a line about it (four characters a uint, low byte first, to the first
@@ -70,7 +68,7 @@ system ide_projects_build
     float2 size = ideState(ideGame[0], ideGame.count).size;
     let back = spawn;
     add UiNode(box: uiCentred(size), position: size * 0.5, turn: 0.0, opacity: 1.0, owner: 0u, paintRank: IdeProjectRank, flags: UiFlagTakesInput | UiFlagHidden) to back;
-    add UiFill(colour: float4(0.0, 0.0, 0.0, 0.55), radius: 0.0) to back;
+    add UiFill(colour: uiColour(UiThemeBacking), radius: 0.0) to back;
     add UiTakesInput to back;
     add DrawOrder(80u) to back;
     root[0] = back;
@@ -79,7 +77,7 @@ system ide_projects_build
     add child panel to back;
     add UiNode(box: uiCentred(float2(IdeProjectWidth, 0.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: IdeProjectRank + 1u, flags: UiFlagHidden) to panel;
     add UiContainer(flags: UiIsContainer | UiAutoHeight, main: UiAlignStart, cross: UiAlignStretch, columns: 0u,
-        padding: 16.0, spacing: 6.0, rowSpacing: 0.0, skew: 0.0) to panel;
+        padding: UiGroupGap, spacing: UiControlGap, rowSpacing: 0.0, skew: 0.0) to panel;
     add UiFill(colour: uiColour(UiThemeSurface), radius: 6.0) to panel;
     add DrawOrder(81u) to panel;
     card[0] = panel;
@@ -87,7 +85,7 @@ system ide_projects_build
     let title = spawn;
     add child title to panel;
     add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: UiFlagHidden) to title;
-    add TextLine(count: 0u, size: IdeProjectNameEm, colour: uiColour(UiThemeText)) to title;
+    add TextLine(count: 0u, size: UiEmLabel, colour: uiColour(UiThemeTextDim)) to title;
     add IdeProjectLine(row: IdeProjectTitle, part: 0u) to title;
     add DrawOrder(83u) to title;
 
@@ -96,8 +94,8 @@ system ide_projects_build
         add child button to panel;
         add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: IdeProjectRank + 2u + i, flags: UiFlagTakesInput | UiFlagHidden) to button;
         add UiContainer(flags: UiIsContainer | UiAutoHeight, main: UiAlignStart, cross: UiAlignStart, columns: 0u,
-            padding: 8.0, spacing: 3.0, rowSpacing: 0.0, skew: 0.0) to button;
-        add UiFill(colour: uiColour(UiThemeButton), radius: 4.0) to button;
+            padding: UiControlPad, spacing: 2.0, rowSpacing: 0.0, skew: 0.0) to button;
+        add UiFill(colour: uiColour(UiThemeButton), radius: UiControlRadius) to button;
         add UiTakesInput to button;
         add Asks(verb: IdeAskProject) to button;
         add AsksWith(value: float(i)) to button;
@@ -107,7 +105,7 @@ system ide_projects_build
             let words = spawn;
             add child words to button;
             add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: UiFlagHidden) to words;
-            add TextLine(count: 0u, size: part == 0u ? IdeProjectNameEm : IdeProjectNoteEm, colour: uiColour(UiThemeText)) to words;
+            add TextLine(count: 0u, size: part == 0u ? UiEmTitle : UiEmCaption, colour: uiColour(UiThemeText)) to words;
             add IdeProjectLine(row: i, part: part) to words;
             add DrawOrder(83u) to words;
         }
@@ -116,7 +114,7 @@ system ide_projects_build
     let hint = spawn;
     add child hint to panel;
     add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: UiFlagHidden) to hint;
-    add TextLine(count: 0u, size: IdeProjectNoteEm, colour: uiColour(UiThemeTextDim)) to hint;
+    add TextLine(count: 0u, size: UiEmCaption, colour: uiColour(UiThemeTextDim)) to hint;
     add IdeProjectLine(row: IdeProjectHint, part: 0u) to hint;
     add DrawOrder(83u) to hint;
 }
@@ -147,10 +145,7 @@ system ide_projects_buttons
     bool shown = ideProjectsShown(ideState(ideGame[0], ideGame.count)) && b.row < ideProjects.count;
     at<UiNode>(e)->flags = shown ? UiFlagTakesInput : (UiFlagTakesInput | UiFlagHidden);
     bool last = shown && (ideProjects[b.row].flags & 1u) != 0u;
-    float4 colour = uiColour(last ? UiThemeLit : UiThemeButton);
-    if (has<UiPressed>(e)) colour = uiColour(UiThemePressed);
-    else if (has<UiHovered>(e)) colour = uiColour(UiThemeHover);
-    f.colour = colour;
+    f.colour = uiControlColour(has<UiPressed>(e), has<UiHovered>(e), last, true);
 }
 
 // Each line: its words, its colour, its box; hidden with its button or the card.
@@ -163,7 +158,7 @@ system ide_projects_lines
     if (shown) {
         if (l.row == IdeProjectTitle) {
             ideSay(t, IdeSayProjTitle);
-            t.colour = uiColour(UiThemeText);
+            t.colour = uiColour(UiThemeTextDim);
         } else if (l.row == IdeProjectHint) {
             ideSay(t, IdeSayProjHint);
             t.colour = uiColour(UiThemeTextDim);
@@ -179,7 +174,7 @@ system ide_projects_lines
                 ideSay(t, row.note1);
                 ideSay(t, row.note2);
                 ideSay(t, row.note3);
-                t.colour = uiColour(UiThemeTextDim);
+                t.colour = last ? uiColour(UiThemeTextLit) * float4(1.0, 1.0, 1.0, 0.75) : uiColour(UiThemeTextDim);
             }
         }
     }

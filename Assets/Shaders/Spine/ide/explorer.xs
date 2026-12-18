@@ -22,7 +22,6 @@ use ide.layout;
 // name typed in `ideNamed`. The head's + STACK, + FOLDER and + FILE ask with the row selected. Every ask carries the
 // row's key, which the host turns back into its place.
 
-const float IdeExplorerEm = 12.0;
 const uint IdeExplorerRank = 3u;
 const uint IdeExplorerMenuRank = 200u;
 
@@ -113,7 +112,7 @@ system ide_explorer_build
     add child root to tab;
     add UiNode(box: uiCentred(float2(64.0, 64.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: IdeExplorerRank, flags: 0u) to root;
     add UiContainer(flags: UiIsContainer, main: UiAlignStart, cross: UiAlignStretch, columns: 0u,
-        padding: 4.0, spacing: 4.0, rowSpacing: 0.0, skew: 0.0) to root;
+        padding: UiPanelPad, spacing: UiPanelPad, rowSpacing: 0.0, skew: 0.0) to root;
     add UiFill(colour: uiColour(UiThemeSurface), radius: 0.0) to root;
     add DrawOrder(21u) to root;
     panel[0] = root;
@@ -122,22 +121,22 @@ system ide_explorer_build
     add child head to root;
     add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: IdeExplorerRank, flags: 0u) to head;
     add UiContainer(flags: UiIsContainer | UiHorizontal | UiAutoHeight, main: UiAlignStart, cross: UiAlignCenter, columns: 0u,
-        padding: 0.0, spacing: 3.0, rowSpacing: 0.0, skew: 0.0) to head;
+        padding: 0.0, spacing: UiControlGap, rowSpacing: 0.0, skew: 0.0) to head;
     uint verbs[3] = { IdeAskNewStack, IdeAskNewFolder, IdeAskNewFile };
     for (uint i = 0u; i < 3u; i++) {
         let button = spawn;
         add child button to head;
         add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: IdeExplorerRank + 1u, flags: UiFlagTakesInput) to button;
-        add UiContainer(flags: UiIsContainer | UiHorizontal | UiAutoWidth | UiAutoHeight, main: UiAlignStart,
-            cross: UiAlignCenter, columns: 0u, padding: 4.0, spacing: 0.0, rowSpacing: 0.0, skew: 0.0) to button;
-        add UiFill(colour: uiColour(UiThemeButton), radius: 3.0) to button;
+        add UiContainer(flags: UiIsContainer | UiHorizontal, main: UiAlignCenter,
+            cross: UiAlignCenter, columns: 0u, padding: 0.0, spacing: 0.0, rowSpacing: 0.0, skew: 0.0) to button;
+        add UiFill(colour: uiColour(UiThemeButton), radius: UiControlRadius) to button;
         add UiTakesInput to button;
         add IdeExplorerButton(verb: verbs[i]) to button;
         add DrawOrder(22u) to button;
         let words = spawn;
         add child words to button;
         add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: 0u) to words;
-        add TextLine(count: 0u, size: IdeExplorerEm - 1.0, colour: uiColour(UiThemeText)) to words;
+        add TextLine(count: 0u, size: UiEmLabel, colour: uiColour(UiThemeText)) to words;
         add IdeExplorerWords(verb: verbs[i]) to words;
         add DrawOrder(23u) to words;
     }
@@ -149,7 +148,7 @@ system ide_explorer_build
         padding: 2.0, spacing: 0.0, rowSpacing: 0.0, skew: 0.0) to tree;
     add UiFlex(natural: float2(0.0, 0.0), minSize: float2(0.0, 0.0), maxSize: float2(0.0, 0.0), grow: 1.0, flags: 0u) to tree;
     add UiTakesInput to tree;
-    add TreeRoot(rowHeight: 22.0, indent: 14.0, em: IdeExplorerEm, count: 0u, revision: 0u, order: 22u) to tree;
+    add TreeRoot(rowHeight: UiRowHeight, indent: 16.0, em: UiEmLabel, count: 0u, revision: 0u, order: 22u) to tree;
     trees[0] = tree;
 
     // The menus: a root placed where it opens, its list hanging from there, DELETE and REMOVE asking again in a submenu.
@@ -164,9 +163,9 @@ system ide_explorer_build
         add child list to menu;
         add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: IdeExplorerMenuRank, flags: UiFlagIgnores | UiFlagHidden) to list;
         add UiContainer(flags: UiIsContainer | UiAutoWidth | UiAutoHeight, main: UiAlignStart, cross: UiAlignStretch,
-            columns: 0u, padding: 3.0, spacing: 2.0, rowSpacing: 0.0, skew: 0.0) to list;
+            columns: 0u, padding: UiControlGap, spacing: UiControlGap, rowSpacing: 0.0, skew: 0.0) to list;
         add UiAnchor(point: float2(0.0, 0.0), pivot: float2(0.0, 0.0), inset: float2(0.0, 0.0), flags: 1u, pad: 0.0) to list;
-        add UiFill(colour: uiColour(UiThemeSurface), radius: 4.0) to list;
+        add UiFill(colour: uiColour(UiThemeSurface), radius: UiControlRadius) to list;
         add UiMenuList(level: 0u, shown: 0u) to list;
         add UiMenuOwner(target: menu) to list;
         add DrawOrder(60u) to list;
@@ -178,9 +177,9 @@ system ide_explorer_build
             let item = spawn;
             add child item to list;
             add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: IdeExplorerMenuRank + 1u + k, flags: UiFlagTakesInput | UiFlagHidden) to item;
-            add UiContainer(flags: UiIsContainer | UiHorizontal | UiAutoWidth | UiAutoHeight, main: UiAlignStart,
-                cross: UiAlignCenter, columns: 0u, padding: 5.0, spacing: 0.0, rowSpacing: 0.0, skew: 0.0) to item;
-            add UiFill(colour: uiColour(UiThemeButton), radius: 3.0) to item;
+            add UiContainer(flags: UiIsContainer | UiHorizontal, main: UiAlignStart,
+                cross: UiAlignCenter, columns: 0u, padding: UiControlPad, spacing: 0.0, rowSpacing: 0.0, skew: 0.0) to item;
+            add UiFill(colour: uiColour(UiThemeButton), radius: UiControlRadius) to item;
             add UiTakesInput to item;
             add UiMenuItem(value: asks ? 0u : verb, level: 0u) to item;
             add UiMenuOwner(target: menu) to item;
@@ -188,7 +187,7 @@ system ide_explorer_build
             let words = spawn;
             add child words to item;
             add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: UiFlagHidden) to words;
-            add TextLine(count: 0u, size: IdeExplorerEm, colour: uiColour(UiThemeText)) to words;
+            add TextLine(count: 0u, size: UiEmLabel, colour: uiColour(UiThemeText)) to words;
             add IdeExplorerItem(verb: verb) to words;
             add UiMenuOwner(target: menu) to words;
             add DrawOrder(62u) to words;
@@ -197,18 +196,18 @@ system ide_explorer_build
             add child sub to item;
             add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: IdeExplorerMenuRank + 10u, flags: UiFlagIgnores | UiFlagHidden) to sub;
             add UiContainer(flags: UiIsContainer | UiAutoWidth | UiAutoHeight, main: UiAlignStart, cross: UiAlignStretch,
-                columns: 0u, padding: 3.0, spacing: 2.0, rowSpacing: 0.0, skew: 0.0) to sub;
+                columns: 0u, padding: UiControlGap, spacing: UiControlGap, rowSpacing: 0.0, skew: 0.0) to sub;
             add UiAnchor(point: float2(1.0, 0.0), pivot: float2(0.0, 0.0), inset: float2(4.0, 0.0), flags: 1u, pad: 0.0) to sub;
-            add UiFill(colour: uiColour(UiThemeInset), radius: 4.0) to sub;
+            add UiFill(colour: uiColour(UiThemeInset), radius: UiControlRadius) to sub;
             add UiMenuList(level: 1u, shown: 0u) to sub;
             add UiMenuOwner(target: menu) to sub;
             add DrawOrder(63u) to sub;
             let sure = spawn;
             add child sure to sub;
             add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: IdeExplorerMenuRank + 11u, flags: UiFlagTakesInput | UiFlagHidden) to sure;
-            add UiContainer(flags: UiIsContainer | UiHorizontal | UiAutoWidth | UiAutoHeight, main: UiAlignStart,
-                cross: UiAlignCenter, columns: 0u, padding: 5.0, spacing: 0.0, rowSpacing: 0.0, skew: 0.0) to sure;
-            add UiFill(colour: uiColour(UiThemeButton), radius: 3.0) to sure;
+            add UiContainer(flags: UiIsContainer | UiHorizontal, main: UiAlignStart,
+                cross: UiAlignCenter, columns: 0u, padding: UiControlPad, spacing: 0.0, rowSpacing: 0.0, skew: 0.0) to sure;
+            add UiFill(colour: uiColour(UiThemeButton), radius: UiControlRadius) to sure;
             add UiTakesInput to sure;
             add UiMenuItem(value: verb, level: 1u) to sure;
             add UiMenuOwner(target: menu) to sure;
@@ -216,7 +215,7 @@ system ide_explorer_build
             let sureWords = spawn;
             add child sureWords to sure;
             add UiNode(box: float4(0.0, 0.0, 0.0, 0.0), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: UiFlagHidden) to sureWords;
-            add TextLine(count: 0u, size: IdeExplorerEm, colour: uiColour(UiThemeBad)) to sureWords;
+            add TextLine(count: 0u, size: UiEmLabel, colour: uiColour(UiThemeBad)) to sureWords;
             add IdeExplorerItem(verb: IdeExplorerSure) to sureWords;
             add UiMenuOwner(target: menu) to sureWords;
             add DrawOrder(65u) to sureWords;
@@ -341,7 +340,7 @@ system ide_explorer_paint
     after ui2d_theme_take
     each entity e (inout UiFill f, in IdeExplorerButton b)
 {
-    f.colour = has<UiPressed>(e) ? uiColour(UiThemePressed) : has<UiHovered>(e) ? uiColour(UiThemeHover) : uiColour(UiThemeButton);
+    f.colour = uiControlColour(has<UiPressed>(e), has<UiHovered>(e), false, true);
 }
 
 system ide_explorer_words
@@ -350,8 +349,9 @@ system ide_explorer_words
 {
     textClear(t);
     ideSay(t, ideExplorerWords(w.verb));
-    t.colour = uiColour(UiThemeText);
+    t.colour = uiControlTextColour(false, true);
     at<UiNode>(e)->box = uiTextBox(t);
+    at<UiNode>(parentOf(e))->box = uiControlBox(t);
 }
 
 system ide_explorer_items
@@ -362,6 +362,7 @@ system ide_explorer_items
     ideSay(t, ideExplorerItemWords(w.verb));
     t.colour = uiColour(w.verb == IdeExplorerSure ? UiThemeBad : UiThemeText);
     at<UiNode>(e)->box = uiTextBox(t);
+    at<UiNode>(parentOf(e))->box = uiControlBox(t);
 }
 
 system ide_explorer_ground

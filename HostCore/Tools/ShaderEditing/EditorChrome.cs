@@ -82,7 +82,7 @@ internal sealed class EditorChrome
         DividerLit = false;
 
         problems.Pad(Pad).Gap(UiMetrics.Space.Xs).Cross(StackCrossAlignment.Stretch);
-        problems.Text("PROBLEMS", UiType.Caption, UiRole.TextDim).Height(Row);
+        problems.Text("PROBLEMS", UiType.Small, UiRole.TextDim).Height(Row);
         _problemList = problems.Column().Cross(StackCrossAlignment.Stretch);
         _none = problems.Text("none", UiType.Small, UiRole.TextMuted).Height(Row);
         _guide = guide.Pad(Inset).Cross(StackCrossAlignment.Stretch);

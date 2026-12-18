@@ -158,8 +158,12 @@ header, the docks) stays until each piece is reworked, and then moves.
    `ide_layout_build` builds from them when they make a whole dock with every tab once, else from the first layout (the
    same rows). Checked by shot: OUTPUT dragged beside CODE and RESOURCES brought forward come back so after a restart;
    a cut-short file gives the first layout. Left: the CPU panels move onto the Spine one by one (a WORLD tree of the game's
-   entities, ASSETS, the inspector, a console and a timeline are new panels to add); the dock's drop preview and tab
-   widths are the library's fixed ones, not the theme's.
+   entities, ASSETS, the inspector, a console and a timeline are new panels to add).
+   **One look (2026-12-18):** every Spine panel reads the theme's type, control metrics and states (spine.md §9.4l2):
+   tabs, buttons, menus and tree rows at 14 px like the CPU header, controls one height, tabs as wide as their label,
+   buttons that can't act flat, an open menu's button lit, menu lists framed; the dock's splitters, drop preview and
+   drag ghost in the theme's colours; the CPU panels' section headings all `UiType.Small`, dimmed. Checked by shot
+   (before and after): every tab, the explorer opened and its menu, the project card, PERF, a tab dragged to a split.
    **Projects (2026-12-18):** the IDE opens one project at a time, as Rider opens a solution: a top-level package with
    the packages under it (its own) and every package they use (its dependencies), from the `package.xsp` manifests
    (`Slang/ShaderProjects.cs`; the canvas folders outside the Spine are one more project). At launch a card on the IDE's

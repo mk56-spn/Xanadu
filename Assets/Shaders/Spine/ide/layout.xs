@@ -17,8 +17,6 @@ use ide.words;
 // splitters resize. A panel's command asks the world to show it (IdeAskShow), bringing its tab forward. The dock's
 // stacks are see-through so the host's panels show under them; the tab strips, splitters and drop previews draw over.
 
-const float IdeTabEm = 11.0;
-
 const uint IdeTabs = 8u;
 
 const uint4 IdeSayTabGame = uint4(0x454D4147u, 0x00000000u, 0x00000000u, 0x00000000u);       // "GAME"
@@ -190,12 +188,12 @@ system ide_layout_build
         add child head to tab;
         add DockTabButton to head;
         add UiNode(box: uiCentred(float2(DockTabWidth - 2.0, DockTabHeight - 2.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 20u, flags: UiFlagTakesInput) to head;
-        add UiFill(colour: uiColour(UiThemeButton), radius: 3.0) to head;
+        add UiFill(colour: uiColour(UiThemeButton), radius: UiControlRadius) to head;
         add DrawOrder(30u) to head;
         let words = spawn;
         add child words to head;
         add UiNode(box: uiCentred(float2(8.0, 8.0)), position: float2(0.0, 0.0), turn: 0.0, opacity: 1.0, owner: 0u, paintRank: 0u, flags: 0u) to words;
-        add TextLine(count: 0u, size: IdeTabEm, colour: uiColour(UiThemeText)) to words;
+        add TextLine(count: 0u, size: UiEmLabel, colour: uiColour(UiThemeText)) to words;
         add IdeTabLabel(slot: which) to words;
         add DrawOrder(31u) to words;
 
@@ -266,7 +264,7 @@ system ide_layout_show
     }
 }
 
-// The dock's chrome in the IDE's theme: stacks see-through (the host's panels are under them), splitters the edge colour.
+// The dock's stacks see-through (the host's panels are under them); the splitters are the library's, in the theme.
 system ide_layout_stacks
     after ui2d_theme_take
     each entity e (inout UiFill f) with DockStack
@@ -274,26 +272,15 @@ system ide_layout_stacks
     f.colour = float4(0.0, 0.0, 0.0, 0.0);
 }
 
-system ide_layout_splitters
-    after ui2d_theme_take
-    each entity e (inout UiFill f) with DockSplitter
-{
-    f.colour = has<UiPressed>(e) ? uiColour(UiThemeAccent) : has<UiHovered>(e) ? uiColour(UiThemeHover) : uiColour(UiThemeEdge);
-}
-
-// A tab's header: lit while its tab is in front, by hover and press otherwise.
+// A tab's header: lit while its tab is in front, by hover and press otherwise (the theme's control states).
 system ide_layout_heads
     after ui2d_theme_take
     each entity e (inout UiFill f) with DockTabButton
 {
-    bool front = has<DockTabActive>(parentOf(e));
-    float4 c = uiColour(front ? UiThemeLit : UiThemeButton);
-    if (has<UiPressed>(e)) c = uiColour(UiThemePressed);
-    else if (has<UiHovered>(e) && !front) c = uiColour(UiThemeHover);
-    f.colour = c;
+    f.colour = uiControlColour(has<UiPressed>(e), has<UiHovered>(e), has<DockTabActive>(parentOf(e)), true);
 }
 
-// A tab's words, coloured by whether its tab is in front.
+// A tab's words: on the lit fill while in front, the text colour behind (readable, not dimmed: a tab behind still acts).
 system ide_layout_labels
     after ide_layout_heads
     each entity e (inout TextLine t, in IdeTabLabel l)
@@ -301,6 +288,6 @@ system ide_layout_labels
     bool front = has<DockTabActive>(parentOf(parentOf(e)));
     textClear(t);
     ideSay(t, ideTabWords(l.slot));
-    t.colour = uiColour(front ? UiThemeTextLit : UiThemeTextDim);
+    t.colour = uiControlTextColour(front, true);
     at<UiNode>(e)->box = uiTextBox(t);
 }
