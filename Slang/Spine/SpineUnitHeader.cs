@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using XSlang;
 using XSlang.Compiler;
 
 namespace Xanadu.Slang.Spine;
@@ -72,7 +73,7 @@ internal static partial class SpineUnitHeader
         {
             if (links)
                 sb.AppendLine(SpineRuntimeCodegen.Wears);
-            sb.Append(SpineLoopHits.Header(ir) + SpineAssertHits.Header(ir) + SpineBoundsHits.Header(ir) + SpinePick.Here(slots));
+            sb.Append(SpineLoopHits.Header(ir) + SpineAssertHits.Header(ir) + SpineBoundsHits.Header(ir) + SpinePick.Here(slots) + SpineSceneHeader.AskHelpers(slots));
         }
 
         // The unit's helpers: those the declarations need (types first: components may hold them) join them, the rest
@@ -82,7 +83,25 @@ internal static partial class SpineUnitHeader
             ? (h.Name, Getters(SpineAbi.Static(SpineAbi.WithoutPublic(h.Text))), true)
             : (h.Name, SpineBodyLowerer.LowerAccessors(SpineAbi.WithoutPublic(h.Text), slots.Components, slots.Tags, slots.Relations, slots.Indexes, h.SourceLabel, h.Line), false))];
         string body = sb.ToString();
-        bool[] needed = SpineHelperNeeds.Of(helpers, body);
+        // Domain counts, filters, `when` and `repeat` expressions are emitted into the plan's batched args pass, so any
+        // helper or constant they name must live in Declarations.
+        var planNeeds = new StringBuilder();
+        foreach (SpineDoll1System sys in ir.Doll1Systems)
+        {
+            if (!Mine(sys.SourceLabel))
+                continue;
+            if (sys.When is { } w) planNeeds.Append(' ').Append(w);
+            if (sys.Repeat is { } r) planNeeds.Append(' ').Append(r);
+            if (sys.Domain is IndexDomain idx) planNeeds.Append(' ').Append(idx.Count);
+            else if (sys.Domain is GroupsDomain g) planNeeds.Append(' ').Append(g.Count);
+            else if (sys.Domain is EntityDomain { Where: { } wh })
+            {
+                if (wh.Value is { } k) planNeeds.Append(' ').Append(k);
+                if (wh.Min is { } lo) planNeeds.Append(' ').Append(lo);
+                if (wh.Max is { } hi) planNeeds.Append(' ').Append(hi);
+            }
+        }
+        bool[] needed = SpineHelperNeeds.Of(helpers, planNeeds.Length == 0 ? body : body + "\n" + planNeeds);
         var types = new StringBuilder();
         var declared = new StringBuilder();
         var functions = new StringBuilder(4096);

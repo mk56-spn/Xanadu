@@ -28,11 +28,9 @@ public static class SpineBackend
         if (SpinePlanCache.TryLoad(planCache) is { } cached)
             return cached;
 
-        SpineProbe.Start();
         CompileResult front = SpineCompiler.CompileFrontEnd([SpineCpuComponents.Source, .. input], guardLoops, packages);
         if (!front.Success)
             throw front.Problems[0];
-        SpineProbe.Mark("front end");
         SpineIr raw = front.Ir!;
         try
         {
@@ -70,15 +68,12 @@ public static class SpineBackend
         ir = SpineIndex.Prepare(SpineRelations.IndexLinks(SpineEvents.Prepare(SpineBoundsHits.Prepare(SpineAssertHits.Prepare(SpineLoopHits.Prepare(SpineLaps.Prepare(SpineInstrumentation.Prepare(ir, instrumentation))))))));
         SpineLibrary.Prepared prepared = SpineLibrary.Prepare(LibraryPath, ir.SlangImports);
         // Numbers go out unit by unit (Docs/xslang/spine.md §9.6), so the plan's declarations are put in unit order first.
-        SpineProbe.Mark("prepare");
         var owners = new SpineOwners(ir, units);
         ir = SpineUnitNumbers.Order(ir, owners);
         SpineSlangCodegen.EmittedModule emitted = SpineSlangCodegen.EmitAll(ir, owners, instrumentation, prepared.HasAmbient);
         string reflectionFolder = Path.Combine(Path.GetTempPath(), "xanadu-spine-reflect");
-        SpineProbe.Mark("emit");
         SpineBatches batches = SpineBatches.Prepare(emitted, owners, ir.SlangImports, prepared, reflectionFolder);
 
-        SpineProbe.Mark("modules");
         List<SpineSlangCodegen.EmittedEntry> layoutEntry = [.. emitted.ComputeEntries.Where(e => e.EntryPoint == SpineSlangCodegen.LayoutEntry)];
         List<SpineSlangCodegen.EmittedEntry> nonLayoutCompute = [.. emitted.ComputeEntries.Where(e => e.EntryPoint != SpineSlangCodegen.LayoutEntry)];
         CompiledShader[][] compiled = batches.Compile(
@@ -89,7 +84,6 @@ public static class SpineBackend
             new SpineBatches.Job(emitted.VertexEntries, 0));
         CompiledShader[] layoutSpirv = compiled[0], computeSpirv = compiled[1], meshSpirv = compiled[2], fragSpirv = compiled[3], vertSpirv = compiled[4];
 
-        SpineProbe.Mark("slang batches");
         var patchedCompute = new CompiledShader[nonLayoutCompute.Count];
         System.Threading.Tasks.Parallel.For(0, nonLayoutCompute.Count, i =>
             patchedCompute[i] = PatchSpirv(computeSpirv[i], targetUniformSet: 2));
@@ -210,7 +204,6 @@ public static class SpineBackend
             SceneFiles = ir.Scenes,
             SceneScratchSlot = emitted.Slots.SceneScratchSlot,
         };
-        SpineProbe.Mark("rest");
         return plan;
     }
 

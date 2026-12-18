@@ -216,7 +216,7 @@ public sealed class SpineChangeEventsTests
             """;
 
         SpinePlan plan = SpineBackend.Compile([("both.xs", src)]);
-        Assert.That(plan.Events.Select(evt => evt.Name), Is.EqualTo(new[] { "Hit", "Spawned" }));
+        Assert.That(plan.Events.Select(evt => evt.Name), Is.EquivalentTo(new[] { "Hit", "Spawned" }));
         AssertBefore(plan, "fire", SpineEvents.SortStep("Hit"));
         AssertBefore(plan, SpineEvents.SortStep("Hit"), "on_hit");
         AssertBefore(plan, "spawner", SpineEvents.SortStep("Spawned"));

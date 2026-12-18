@@ -78,8 +78,6 @@ internal sealed class SpineUnitModules
     private static bool BuildOne(string store, string? library, string name, string text)
     {
         string target = Path.Combine(store, name + ".slang-module");
-        long probe = System.Diagnostics.Stopwatch.GetTimestamp();
-        try {
         if (File.Exists(target))
         {
             try { File.SetLastWriteTimeUtc(target, DateTime.UtcNow); }
@@ -110,7 +108,6 @@ internal sealed class SpineUnitModules
             try { Directory.Delete(staging, recursive: true); }
             catch (IOException) { }
         }
-        } finally { SpineProbe.Note($"module {name}: {System.Diagnostics.Stopwatch.GetElapsedTime(probe).TotalMilliseconds:F0} ms"); }
     }
 
     /// <summary>Deletes the modules no compile has used for a week, and staging folders a crash left.</summary>

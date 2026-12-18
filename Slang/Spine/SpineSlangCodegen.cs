@@ -92,9 +92,9 @@ internal static class SpineSlangCodegen
             return text with { Declarations = link.Externs(u) + text.Declarations };
         })];
         string tools = link.Externs(SpineLink.Tools) + SpineUnitHeader.Tools(instrumentation, ir, slots, owners);
-        // The base unit's systems, and any that asks for a scene (the scene step's helpers are the plan's), compile in the plan's batch.
-        int Unit(string label, string source) =>
-            owners.Of(label) is 0 || source.Contains(SpineSceneHeader.AskPrefix, StringComparison.Ordinal) ? SpineLink.Plan : owners.Of(label);
+        // The base unit's systems compile in the plan's batch; every other unit's compile in its own.
+        int Unit(string label, string _) =>
+            owners.Of(label) is 0 ? SpineLink.Plan : owners.Of(label);
         var names = new SpineNames(slots);
         int prepArgs = ir.Doll1Systems.Count;
 

@@ -19,6 +19,7 @@ internal sealed class SpineBatches
     private sealed record Shared(string Text, string Key);
 
     private readonly Dictionary<int, Shared> _shared = [];
+    private Shared _fused = new("", "");
     private readonly string? _library;
     private readonly string _reflectionFolder;
 
@@ -34,7 +35,7 @@ internal sealed class SpineBatches
     {
         var batches = new SpineBatches(library.Folder, reflectionFolder);
         var modules = new SpineUnitModules(library.Folder is { } folder ? Path.GetFileName(folder) : "");
-        string libraryImports = string.Concat(imports.Select(i => $"import {i};\n"));
+        string libraryImports = (library.HasAmbient ? Import(SpineLibrary.Ambient) : "") + string.Concat(imports.Select(i => $"import {i};\n"));
         string Import(string name) => $"import {name};\n";
 
         string runtime = modules.Add("spine_rt", emitted.Runtime, 0);
@@ -79,6 +80,9 @@ internal sealed class SpineBatches
         string every = emitted.Link.Values([SpineLink.Runtime, SpineLink.Plan, SpineLink.Tools, .. Enumerable.Range(0, order.Count)]);
         string plan = all + Import(link) + emitted.Plan;
         batches._shared[SpineLink.Plan] = new Shared(plan, SlangCache.HashText($"{all}\n{emitted.Plan}\n{every}"));
+        // Fused runs inline systems from any unit, so they also import every unit's functions.
+        string allFused = Import(runtime) + Imports(declarations) + Imports(functions) + Import(tools) + libraryImports;
+        batches._fused = new Shared(allFused + Import(link) + emitted.Plan, SlangCache.HashText($"{allFused}\n{emitted.Plan}\n{every}"));
         return batches;
     }
 
@@ -111,11 +115,8 @@ internal sealed class SpineBatches
     }
 
     /// <summary>Entries over the plan's batch with more shared text (a fused run's prelude), keyed by it too.</summary>
-    public CompiledShader[] CompileWithPlan(string prelude, IReadOnlyList<SpineSlangCodegen.EmittedEntry> entries)
-    {
-        Shared plan = _shared[SpineLink.Plan];
-        return Batch(new Shared(plan.Text + "\n" + prelude, SlangCache.HashText($"{plan.Key}\n{prelude}")), entries, 0, null);
-    }
+    public CompiledShader[] CompileWithPlan(string prelude, IReadOnlyList<SpineSlangCodegen.EmittedEntry> entries) =>
+        Batch(new Shared(_fused.Text + "\n" + prelude, SlangCache.HashText($"{_fused.Key}\n{prelude}")), entries, 0, null);
 
     private CompiledShader[] Batch(Shared shared, IReadOnlyList<SpineSlangCodegen.EmittedEntry> entries, int samplerSpace, string? optimisation)
     {

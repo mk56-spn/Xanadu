@@ -137,10 +137,9 @@ public sealed record SpineWorldLayout
         TreeDeletes = Region(4L * Changes);
         TreeMeta = Region(4L * TreeMetaWords);
         FreeBlocks = Region(4L * BlockClasses * (FreePerClass + 1));
+        QueryState = Region(4L * QueryWords * Queries);
         Values = Region(valueBytes);
         Pool = Region(poolBytes);
-        // Last: a system more or less moves only the queries' own words, not the regions every system reads.
-        QueryState = Region(4L * QueryWords * Queries);
         Bytes = at;
     }
 

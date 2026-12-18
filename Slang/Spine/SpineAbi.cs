@@ -48,8 +48,6 @@ internal static class SpineAbi
         // The addresses' block, as long as the plan's slots need (ListReach.Block, its size linked).
         string lines = link.Uint(SpineLink.Runtime, "SPINE_LIST_LINES", ListReach.BlockBytes(bdaSlots) / 16);
         sb.AppendLine($"struct XanaduLists {{ uint4 at[{lines}]; }}; [[vk::binding({ListReach.Slot}, 3)]] ConstantBuffer<XanaduLists> xanaduLists;");
-        sb.AppendLine("/// A slot's device address, by its number (a link constant, folded once linked).");
-        sb.AppendLine("uint64_t _spineSlotAddr(uint slot) { uint4 l = xanaduLists.at[slot >> 1u]; uint2 p = (slot & 1u) == 1u ? l.zw : l.xy; return uint64_t(p.x) | (uint64_t(p.y) << 32); }");
         sb.AppendLine("struct SpineFrameData { float time; float dt; uint frameIndex; uint cpuEnd; float2 screenSize; uint round; uint backdropBindless; uint target; uint epoch; uint step; float beat; uint2 upload; };");
         sb.AppendLine("[[vk::binding(0, 3)]] ConstantBuffer<SpineFrameData> _spineFrame;");
         sb.AppendLine("// The round and step running: the frame's, set by _spineEnter, or a fused run's own (SpineFusedCodegen).");
@@ -243,8 +241,9 @@ internal static class SpineAbi
 
     }
 
-    /// <summary>A slot's address as <c>_a</c>, by a link constant's name (<see cref="SpineLink"/>).</summary>
-    public static string SlotAt(string slot) => $"uint64_t _a = _spineSlotAddr({slot});";
+    /// <summary>A slot's address as <c>_a</c>, by a link constant's name (<see cref="SpineLink"/>), folded to constant indices so SPIR-V access scanning sees the exact slot.</summary>
+    public static string SlotAt(string slot) =>
+        $"uint64_t _a = uint64_t(xanaduLists.at[{slot} >> 1u][({slot} & 1u) * 2u]) | (uint64_t(xanaduLists.at[{slot} >> 1u][({slot} & 1u) * 2u + 1u]) << 32);";
 
     public static string SlotAddr(int slot)
     {

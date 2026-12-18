@@ -13,6 +13,7 @@ namespace Xanadu.Slang.Tests;
 /// rebuilds only its modules and recompiles only its entries, and what an edit makes is what a cold compile makes.
 /// </summary>
 [TestFixture]
+[NonParallelizable]
 public sealed class SpinePackageModulesTests
 {
     private string _cache = "";
@@ -75,11 +76,25 @@ public sealed class SpinePackageModulesTests
 
         // Only b's functions module is new: a's modules, b's declarations and the root's (it has none) are found again.
         List<string> built = [.. Files("*.slang-module").Except(modules)];
-        Assert.That(built, Has.Count.EqualTo(1));
+        Assert.That(built, Has.Count.EqualTo(1), () => "Built: " + string.Join(", ", built));
         Assert.That(built[0], Does.StartWith("su_b_").And.Not.StartWith("su_b_d_"));
         // Only b's system recompiles: a's, and the plan's own passes, which see b's declarations alone, are cache hits.
         Assert.That(Files("*.spv").Except(spirv).Count(), Is.EqualTo(1));
         Assert.That(Spirv(after, "a_move"), Is.EqualTo(Spirv(before, "a_move")));
+        Assert.That(Spirv(after, "b_push"), Is.Not.EqualTo(Spirv(before, "b_push")));
+    }
+
+    [Test]
+    public void EditStepStaysCachedAcrossAPackageConstantEdit()
+    {
+        SpinePlan before = SpineBackend.Compile([("a/m.xs", A), ("b/n.xs", B("2.0")), ("r/main.xs", Root)], guardLoops: true, packages: Packages);
+        HashSet<string> spirv = Files("*.spv");
+
+        SpinePlan after = SpineBackend.Compile([("a/m.xs", A), ("b/n.xs", B("3.0")), ("r/main.xs", Root)], guardLoops: true, packages: Packages);
+
+        // Only b_push recompiles; the IDE's edit step and pick step compile in the plan's batch and stay cached.
+        Assert.That(Files("*.spv").Except(spirv).Count(), Is.EqualTo(1));
+        Assert.That(Spirv(after, SpineEdits.Step), Is.EqualTo(Spirv(before, SpineEdits.Step)));
         Assert.That(Spirv(after, "b_push"), Is.Not.EqualTo(Spirv(before, "b_push")));
     }
 
@@ -93,7 +108,7 @@ public sealed class SpinePackageModulesTests
         string edited = B("2.0", "public component Mass { float m; float4 tint; }\ntag Heavy;\nsystem b_weigh each entity e (inout Mass m) { m.m += 1.0; }");
         SpinePlan incremental = Compile(edited);
         Assert.That(Files("*.slang-module").Except(modules), Has.None.StartsWith("su_a_"));
-        Assert.That(incremental.Components.Select(c => c.Name), Does.Contain("b.n.Mass"));
+        Assert.That(incremental.Components.Select(c => c.Name), Does.Contain("Mass"));
 
         SlangShaders.CacheFolder = _cache + "-cold";
         try

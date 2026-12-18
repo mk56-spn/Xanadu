@@ -52,11 +52,8 @@ internal static class SlangBatch
             }
         }
 
-        Xanadu.Slang.Spine.SpineProbe.Note($"batch {sharedHash[..6]}: {entries.Length} entries, {uncached.Count} to compile ({string.Join(",", System.Linq.Enumerable.Select(System.Linq.Enumerable.Take(uncached, 3), i => entries[i].Entry))}{(uncached.Count > 3 ? ",…" : "")})");
         if (uncached.Count == 0)
             return results;
-        long probeStart = System.Diagnostics.Stopwatch.GetTimestamp();
-        try {
 
         // Large reflection-free batches (e.g. Spine compute stages with 20-60+ systems) fan out SPIR-V codegen across sessions.
         const int shardThreshold = 12;
@@ -85,7 +82,6 @@ internal static class SlangBatch
         CompileChunk(sharedBody, entries, uncached, cachedPaths, results,
             samplerSpace, uniformSpace, defines, bindGlobals, moduleFolder, libraryPath, addSlangTicks, needReflection, optimisation);
         return results;
-        } finally { Xanadu.Slang.Spine.SpineProbe.Note($"batch {sharedHash[..6]} compiled {uncached.Count} in {System.Diagnostics.Stopwatch.GetElapsedTime(probeStart).TotalMilliseconds:F0} ms"); }
     }
 
     private static void CompileChunk(
