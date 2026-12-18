@@ -62,7 +62,10 @@ header, the docks) stays until each piece is reworked, and then moves.
 7. **The engine layout.** The game in the centre; the world and the assets on the left; the inspector on the
    right; the console and the timeline below. All of it Spine UI, with the library pieces it needs (approved
    2026-12-17, built as they are needed): dockable tabs, drag and drop between panels, a sortable virtualised table,
-   a thumbnail grid, a dropdown menu and a 3D move/rotate gizmo.
+   a thumbnail grid, a dropdown menu and a 3D move/rotate gizmo. **Built 2026-12-18:** the dropdown menu
+   (`ui/ui2d_menu.xs`), sortable virtualised table (`ui/ui2d_table.xs`) and thumbnail grid (`ui/ui2d_grid.xs`);
+   demo `Spine/learn/ui_widgets`; docs spine.md §9.4i (bench: `Tools/Bench/Spine/widgets_table.json`). Left:
+   dockable tabs, drag and drop between panels, the 3D gizmo.
 
 ## 3. Step 1: what was fixed
 
