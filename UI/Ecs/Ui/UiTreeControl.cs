@@ -27,8 +27,8 @@ public static class UiTreeControl
 
     public static void SetExpanded(Entity tree, string id, bool expanded) => SetExpanded(FindNode(tree, id), expanded);
 
-    /// <summary>Folds or unfolds every matching node in one pass, refreshing row visibility once at the end.</summary>
-    public static void SetExpanded(Entity tree, Func<string, bool?> pick)
+    /// <summary>Folds or unfolds every matching node in one pass, refreshing row visibility once at the end when <paramref name="showRows"/> is set.</summary>
+    public static void SetExpanded(Entity tree, Func<string, bool?> pick, bool showRows = true)
     {
         bool changed = false;
         foreach (Entity node in Nodes(tree))
@@ -47,7 +47,8 @@ public static class UiTreeControl
         if (!changed)
             return;
         tree.AddTag<UiTreeStale>();
-        ShowRows(tree);
+        if (showRows)
+            ShowRows(tree);
     }
 
     /// <summary>Folds or unfolds a node: the rows under it hide or show (each still folded where it was).</summary>
@@ -67,7 +68,7 @@ public static class UiTreeControl
     }
 
     /// <summary>Shows each row whose every node above is unfolded, and hides the rest.</summary>
-    internal static void ShowRows(Entity tree)
+    public static void ShowRows(Entity tree)
     {
         var open = new Dictionary<int, bool>();
         foreach (Entity node in Nodes(tree))

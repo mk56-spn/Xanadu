@@ -31,17 +31,13 @@ public sealed partial class UiBuilder
             max = max.Max(point);
         }
 
-        Entity shape = _entities.CreateEntity(
-            new VisualItem(_visuals.CreateCanvasItem()),
-            new Rectangle(new Rect2(min, max - min)),
-            new Drawable(_layerZIndex),
-            new Position(position ?? Vector2.Zero),
-            new UiShape(points, fill, stroke, strokeWidth, closed),
-            Tags.Get<Dirty>());
+        CreateEntityBatch batch = BeginEntity(position ?? Vector2.Zero, new Rect2(min, max - min), Tags.Get<Dirty>())
+            .Add(new UiShape(points, fill, stroke, strokeWidth, closed));
         if (rotation != 0)
-            shape.AddComponent(new UiRotation(rotation));
+            batch.Add(new UiRotation(rotation));
 
-        Attach(shape);
+        Entity shape = batch.CreateEntity();
+        AddChild(_current, shape);
         return shape;
     }
 }

@@ -89,7 +89,7 @@ public static class UiTween
         return target.IsNone ? TweenPose.Identity : Pool.Pose(target);
     }
 
-    private static TweenTarget Make(EntityStore store)
+    internal static TweenTarget Make(EntityStore store)
     {
         if (!Watched.TryGetValue(store, out _))
         {

@@ -130,6 +130,13 @@ public static class UiMotions
         entity.AddComponent(new UiEnters(motion));
     }
 
+    /// <summary>Adds default motion components directly into a create batch to avoid post-create archetype moves.</summary>
+    internal static void AddDefault(CreateEntityBatch batch, EntityStore store, UiMotion motion)
+    {
+        Watch(store);
+        batch.Add(new UiTweens(UiTween.Make(store))).Add(new UiEnters(motion));
+    }
+
     /// <summary>Takes away what <see cref="EnterOnShow"/> or <see cref="Default"/> gave, a default included. Not from inside a query.</summary>
     public static void Still(Entity entity)
     {

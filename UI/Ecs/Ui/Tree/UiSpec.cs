@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using Friflo.Engine.ECS;
+using Xanadu.Core;
 
 namespace Xanadu.Ui.Ecs.Ui.Tree;
 
@@ -73,13 +74,6 @@ public abstract class UiSpec(
 
     private void Apply(UiNode node)
     {
-        if (cmd is { } command)
-        {
-            node.Input().With(command);
-            if (!node.Entity.Tags.Has<ButtonVisual>())
-                node.Tag<ButtonVisual>();
-        }
-
         switch (tone)
         {
             case Tone.Primary: node.Primary(); break;
@@ -96,22 +90,42 @@ public abstract class UiSpec(
             node.Width(fixedWidth);
         if (height is { } fixedHeight)
             node.Height(fixedHeight);
-        if (grow > 0)
-            node.Grow(grow);
-        if (stretch)
-            node.Stretch();
-        if (MinWidth is { } min)
-            node.MinWidth(min);
-        if (MaxWidth is { } max)
-            node.MaxWidth(max);
+
+        // Batch structural component/tag additions so the entity transitions directly to its final archetype.
+        Entity e = node.Entity;
+        EntityBatch? batch = null;
+        EntityBatch Batch() => batch ??= e.Batch();
+
+        if (cmd is { } command)
+        {
+            Batch().Add(command).AddTag<TakesInput>();
+            if (!e.Tags.Has<ButtonVisual>())
+                Batch().AddTag<ButtonVisual>();
+        }
+
+        if (grow > 0 || stretch || MinWidth is not null || MaxWidth is not null)
+        {
+            UiFlex flex = e.TryGetComponent(out UiFlex existing)
+                ? existing
+                : new UiFlex(e.GetComponent<Rectangle>().Bounds.Size);
+            if (grow > 0) flex.Grow = grow;
+            if (stretch) flex.Stretch = true;
+            if (MinWidth is { } min) flex.Min = new Vector2(min, flex.Min.Y);
+            if (MaxWidth is { } max) flex.Max = new Vector2(max, flex.Max.Y);
+            Batch().Add(flex);
+        }
+
         if (Free)
-            node.IgnoreLayout();
+            Batch().AddTag<LayoutIgnore>();
         if (tip is not null)
-            node.Input().Tooltip(tip);
+            Batch().Add(new UiTooltip(tip)).AddTag<TakesInput>();
+        if (Named is not null)
+            Batch().Add(new EntityName(Named));
+
+        batch?.Apply();
+
         if (Hidden)
             node.Hidden();
-        if (Named is not null)
-            node.Named(Named);
         if (Enters is { } motion)
             node.Enters(motion);
         Style?.Invoke(node);

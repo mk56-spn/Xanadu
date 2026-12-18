@@ -34,7 +34,7 @@ public sealed partial class UiBuilder
     /// given. Nodes are matched by id, so one that stays keeps its entity, its
     /// expanded state and any interaction it holds.
     /// </summary>
-    public void SetTreeItems(Entity tree, IReadOnlyList<UiTreeItem> items)
+    public void SetTreeItems(Entity tree, IReadOnlyList<UiTreeItem> items, bool showRows = true)
     {
         var existing = new Dictionary<string, Entity>(StringComparer.Ordinal);
         foreach (Entity node in UiTreeControl.Nodes(tree))
@@ -43,6 +43,9 @@ public sealed partial class UiBuilder
         UiTree state = tree.GetComponent<UiTree>();
         var path = new List<Entity>();
         var kept = new HashSet<string>(StringComparer.Ordinal);
+        Entity prevCurrent = _current, prevRoot = _root, prevLayer = _layer;
+        int prevZ = _layerZIndex;
+        Use(tree);
         int index = 0;
         foreach (TreeRow row in UiTreeOrder.DepthFirst(items))
         {
@@ -53,23 +56,32 @@ public sealed partial class UiBuilder
             existing.TryGetValue(row.Item.Id, out Entity node);
             bool moved = !node.IsNull && UiTreeControl.ParentNode(node) != above;
             if (node.IsNull)
-                node = TreeNodeEntity(tree, row, state);
-            UiLayout.MoveChild(tree, node, index++);
-            if (above.IsNull)
-                node.RemoveComponent<Owner>();
+            {
+                node = TreeNodeEntity(tree, row, state, above);
+                UiLayout.MoveChild(tree, node, index++);
+            }
             else
-                node.AddComponent(new Owner(above));
+            {
+                UiLayout.MoveChild(tree, node, index++);
+                if (above.IsNull)
+                    node.RemoveComponent<Owner>();
+                else
+                    node.AddComponent(new Owner(above));
+            }
 
             SyncRow(node, row, state, moved);
             path.Add(node);
         }
+
+        (_current, _root, _layer, _layerZIndex) = (prevCurrent, prevRoot, prevLayer, prevZ);
 
         foreach ((string id, Entity node) in existing)
         {
             if (!kept.Contains(id))
                 UiLayout.DeleteSubtree(node);
         }
-        UiTreeControl.ShowRows(tree);
+        if (showRows)
+            UiTreeControl.ShowRows(tree);
 
         if (!kept.Contains(tree.GetComponent<UiTree>().Selected))
             tree.GetComponent<UiTree>().Selected = "";
@@ -93,22 +105,22 @@ public sealed partial class UiBuilder
         return stack;
     }
 
-    /// <summary>A node: the row it draws, stretched across the tree, its parts filled in by <see cref="SyncRow"/>.</summary>
-    private Entity TreeNodeEntity(Entity tree, in TreeRow row, in UiTree state)
+    /// <summary>A node: the row it draws, stretched across the tree, created directly in its final archetype.</summary>
+    private Entity TreeNodeEntity(Entity tree, in TreeRow row, in UiTree state, Entity above)
     {
-        UiBuilder builder = new UiBuilder(_entities, _visuals).Use(tree);
-        builder.Container(
-            Vector2.Zero,
-            new Vector2(state.Width, state.RowHeight),
-            color: new Color(0, 0, 0, 0),
-            main: StackMainAlignment.Start);
-        Entity node = builder._current;
-        builder.End();
-        node.AddComponent(new UiFlex(new Vector2(state.Width, state.RowHeight)) { Stretch = true });
-        node.AddComponent(new UiTreeNode { Id = row.Item.Id });
+        var size = new Vector2(state.Width, state.RowHeight);
+        CreateEntityBatch batch = BeginEntity(Vector2.Zero, size, Tags.Get<Dirty, LayoutDirty>())
+            .Add(new FillColor(new Color(0, 0, 0, 0)))
+            .Add(new UiContainer(StackDirection.Horizontal, main: StackMainAlignment.Start))
+            .Add(new UiFlex(size) { Stretch = true })
+            .Add(new UiTreeNode { Id = row.Item.Id, Tint = row.Item.Tint, Badges = row.Item.Badges });
+        if (!above.IsNull)
+            batch.Add(new Owner(above));
         // A row under another comes in as a body does when its branch opens.
         if (row.Depth > 0)
-            UiMotions.Default(node, UiDefaultMotions.Body);
+            UiMotions.AddDefault(batch, _entities, UiDefaultMotions.Body);
+        Entity node = batch.CreateEntity();
+        AddChild(tree, node);
         return node;
     }
 
@@ -132,7 +144,10 @@ public sealed partial class UiBuilder
         while (node.ChildCount > 0)
             UiLayout.DeleteSubtree(node.ChildEntities[node.ChildCount - 1]);
 
-        new UiBuilder(_entities, _visuals).Use(node).TreeRowParts(row, state);
+        Entity prev = _current;
+        _current = node;
+        TreeRowParts(row, state);
+        _current = prev;
         node.GetComponent<UiTreeNode>().Badges = row.Item.Badges;
     }
 
@@ -150,38 +165,48 @@ public sealed partial class UiBuilder
         if (row.Depth > 0)
             IndentGuides(row.Depth, state);
 
+        var discSize = new Vector2(DisclosureWidth, state.RowHeight);
         Entity disclosure = row.HasChildren
-            ? Button("▾", new Vector2(DisclosureWidth, state.RowHeight), UiRole.Secondary, fontSize: DisclosureFontSize)
-            : RectEntity(Vector2.Zero, new Vector2(DisclosureWidth, state.RowHeight), new Color(0, 0, 0, 0));
+            ? BeginEntity(Vector2.Zero, discSize, Tags.Get<Dirty, TakesInput, ButtonVisual, UiTreeDisclosure>())
+                .Add(new FillColor(UiRole.Secondary))
+                .Add(new Text("▾"))
+                .Add(new TextStyle(DisclosureFontSize, UiRole.Text))
+                .CreateEntity()
+            : BeginEntity(Vector2.Zero, discSize, Tags.Get<Dirty>())
+                .Add(new FillColor(new Color(0, 0, 0, 0)))
+                .CreateEntity();
+        AddChild(_current, disclosure);
+
         UiTreeBadge[] badges = row.Item.Badges ?? [];
-        Entity label = Button(
-            row.Item.Label,
-            new Vector2(state.Width - indent - DisclosureWidth - cells - badges.Length * state.RowHeight, state.RowHeight),
-            UiRole.Raised);
-        label.AddComponent(new TextAlignment(TextAlign.Left));
-        // The row is stretched across the tree; the label takes what is past the width the tree was made for.
-        label.AddComponent(new UiFlex(label.GetComponent<Rectangle>().Bounds.Size) { Grow = 1 });
-        label.AddTag<UiTreeLabel>();
-        TintLabel(label, row.Item.Tint);
+        var labelSize = new Vector2(state.Width - indent - DisclosureWidth - cells - badges.Length * state.RowHeight, state.RowHeight);
+        Color labelColour = row.Item.Tint is { } plain && !UiPaint.IsPaint(plain) ? plain.Darkened(TintTextDarkening) : row.Item.Tint ?? UiRole.Text;
+        CreateEntityBatch labelBatch = BeginEntity(Vector2.Zero, labelSize, Tags.Get<Dirty, TakesInput, ButtonVisual, UiTreeLabel>())
+            .Add(new FillColor(UiRole.Raised))
+            .Add(new Text(row.Item.Label))
+            .Add(new TextStyle(UiTheme.FontSize, labelColour, bold: true))
+            .Add(new TextAlignment(TextAlign.Left))
+            .Add(new UiFlex(labelSize) { Grow = 1 });
         string tips = BadgeTips(badges);
         if (tips.Length > 0)
-            label.AddComponent(new UiTooltip(tips));
+            labelBatch.Add(new UiTooltip(tips));
+        AddChild(_current, labelBatch.CreateEntity());
+
         foreach (UiTreeBadge badge in badges)
         {
             float side = state.RowHeight * BadgeScale;
-            Entity mark = RectEntity(Vector2.Zero, new Vector2(state.RowHeight, state.RowHeight), Colors.White);
-            mark.AddComponent(new UiMaterial(UiShapes.Material(
-                badge.Shape,
-                badge.Shape == UiSdfShape.Ellipse ? new Vector2(side, side * 0.65f) : new Vector2(side * 0.75f, side * 0.75f),
-                badge.Color,
-                badge.Filled)));
+            var badgeSize = new Vector2(state.RowHeight, state.RowHeight);
+            Entity mark = BeginEntity(Vector2.Zero, badgeSize, Tags.Get<Dirty>())
+                .Add(new FillColor(Colors.White))
+                .Add(new UiMaterial(UiShapes.Material(
+                    badge.Shape,
+                    badge.Shape == UiSdfShape.Ellipse ? new Vector2(side, side * 0.65f) : new Vector2(side * 0.75f, side * 0.75f),
+                    badge.Color,
+                    badge.Filled)))
+                .CreateEntity();
+            AddChild(_current, mark);
         }
         for (int column = 0; column < (state.CellWidths?.Length ?? 0); column++)
-        {
             Text(CellText(row.Item, column), new Vector2(state.CellWidths![column], state.RowHeight), align: TextAlign.Right);
-        }
-        if (row.HasChildren)
-            disclosure.AddTag<UiTreeDisclosure>();
     }
 
     /// <summary>
@@ -219,8 +244,11 @@ public sealed partial class UiBuilder
     private void IndentGuides(int depth, in UiTree state)
     {
         float offset = Math.Min(MathF.Floor(DisclosureWidth / 2f), state.Indent - GuideWidth);
-        Entity guide = RectEntity(Vector2.Zero, new Vector2(depth * state.Indent, state.RowHeight), new Color(0, 0, 0, 0));
-        guide.AddComponent(new VerticalRules(depth, offset, state.Indent, GuideWidth, state.RowHeight + TreeSpacing, UiRole.Edge));
+        Entity guide = BeginEntity(Vector2.Zero, new Vector2(depth * state.Indent, state.RowHeight), Tags.Get<Dirty>())
+            .Add(new FillColor(new Color(0, 0, 0, 0)))
+            .Add(new VerticalRules(depth, offset, state.Indent, GuideWidth, state.RowHeight + TreeSpacing, UiRole.Edge))
+            .CreateEntity();
+        AddChild(_current, guide);
     }
 
     private const float GuideWidth = 1f;

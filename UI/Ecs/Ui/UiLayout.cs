@@ -178,7 +178,7 @@ public static class UiLayout
     /// </summary>
     public static void MoveChild(Entity parent, Entity child, int index)
     {
-        if (child.Parent == parent && parent.GetChildIndex(child) == index)
+        if (child.Parent == parent && index < parent.ChildCount && parent.ChildEntities[index] == child)
             return;
 
         var order = new List<Entity>(parent.ChildCount + 1);

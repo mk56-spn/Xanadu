@@ -15,6 +15,7 @@ public sealed partial class UiBuilder(EntityStore entities, IVisualItemFactory v
 
     private readonly EntityStore _entities = entities;
     private readonly IVisualItemFactory _visuals = visuals;
+    private CreateEntityBatch? _createBatch;
 
     /// <summary>
     /// The factory this builder creates canvas items with. Exposed so a tree can
@@ -82,13 +83,9 @@ public sealed partial class UiBuilder(EntityStore entities, IVisualItemFactory v
             ? Tags.Get<Dirty, LayoutDirty, TakesInput>()
             : Tags.Get<Dirty, LayoutDirty>();
 
-        Entity container = _entities.CreateEntity(
-            new VisualItem(_visuals.CreateCanvasItem()),
-            new Rectangle(new Rect2(-size / 2, size)),
-            new Drawable(_layerZIndex),
-            new Position(position),
-            new FillColor(color ?? DefaultContainerColor),
-            new UiContainer(
+        CreateEntityBatch batch = BeginEntity(position, size, tags)
+            .Add(new FillColor(color ?? DefaultContainerColor))
+            .Add(new UiContainer(
                 direction,
                 spacing,
                 clip,
@@ -101,13 +98,12 @@ public sealed partial class UiBuilder(EntityStore entities, IVisualItemFactory v
                 skew,
                 anchorLeft,
                 columns,
-                lineSpacing),
-            tags);
-
+                lineSpacing));
         if (text is not null)
-            container.AddComponent(new Text(text));
+            batch.Add(new Text(text));
 
-        Attach(container);
+        Entity container = batch.CreateEntity();
+        AddChild(_current, container);
         _current = container;
         return this;
     }
@@ -153,15 +149,14 @@ public sealed partial class UiBuilder(EntityStore entities, IVisualItemFactory v
         TextAlign align = TextAlign.Center,
         Vector2? position = null)
     {
-        Entity label = RectEntity(
-            position ?? Vector2.Zero,
-            size,
-            new Color(0, 0, 0, 0),
-            value);
-        label.AddComponent(new TextStyle(
-            fontSize,
-            color ?? UiRole.Text));
-        label.AddComponent(new TextAlignment(align));
+        RequireLayer();
+        Entity label = BeginEntity(position ?? Vector2.Zero, size, Tags.Get<Dirty>())
+            .Add(new FillColor(new Color(0, 0, 0, 0)))
+            .Add(new Text(value))
+            .Add(new TextStyle(fontSize, color ?? UiRole.Text))
+            .Add(new TextAlignment(align))
+            .CreateEntity();
+        AddChild(_current, label);
         return label;
     }
 
@@ -173,15 +168,13 @@ public sealed partial class UiBuilder(EntityStore entities, IVisualItemFactory v
         Vector2? position = null,
         int fontSize = UiTheme.FontSize)
     {
-        Color normal = color ?? UiRole.Primary;
-        Entity button = RectEntity(
-            position ?? Vector2.Zero,
-            size,
-            normal,
-            value,
-            takesInput: true);
-        button.AddComponent(new TextStyle(fontSize, UiRole.Text));
-        button.AddTag<ButtonVisual>();
+        RequireLayer();
+        Entity button = BeginEntity(position ?? Vector2.Zero, size, Tags.Get<Dirty, TakesInput, ButtonVisual>())
+            .Add(new FillColor(color ?? UiRole.Primary))
+            .Add(new Text(value))
+            .Add(new TextStyle(fontSize, UiRole.Text))
+            .CreateEntity();
+        AddChild(_current, button);
         return button;
     }
 
@@ -312,18 +305,13 @@ public sealed partial class UiBuilder(EntityStore entities, IVisualItemFactory v
             ? Tags.Get<Dirty, TakesInput>()
             : Tags.Get<Dirty>();
 
-        Entity rect = _entities.CreateEntity(
-            new VisualItem(_visuals.CreateCanvasItem()),
-            new Rectangle(new Rect2(-size / 2, size)),
-            new Drawable(_layerZIndex),
-            new Position(position),
-            new FillColor(color),
-            tags);
-
+        CreateEntityBatch batch = BeginEntity(position, size, tags)
+            .Add(new FillColor(color));
         if (text is not null)
-            rect.AddComponent(new Text(text));
+            batch.Add(new Text(text));
 
-        Attach(rect);
+        Entity rect = batch.CreateEntity();
+        AddChild(_current, rect);
         return rect;
     }
 
@@ -335,14 +323,10 @@ public sealed partial class UiBuilder(EntityStore entities, IVisualItemFactory v
     {
         RequireLayer();
 
-        Entity image = _entities.CreateEntity(
-            new VisualItem(_visuals.CreateCanvasItem()),
-            new Rectangle(new Rect2(-size / 2, size)),
-            new Drawable(_layerZIndex),
-            new Position(position),
-            new UiImage(texture),
-            Tags.Get<Dirty>());
-        Attach(image);
+        Entity image = BeginEntity(position, size, Tags.Get<Dirty>())
+            .Add(new UiImage(texture))
+            .CreateEntity();
+        AddChild(_current, image);
         return image;
     }
 
@@ -359,15 +343,10 @@ public sealed partial class UiBuilder(EntityStore entities, IVisualItemFactory v
             ? Tags.Get<Dirty, TakesInput>()
             : Tags.Get<Dirty>();
 
-        Entity entity = _entities.CreateEntity(
-            new VisualItem(_visuals.CreateCanvasItem()),
-            new Rectangle(new Rect2(-size / 2, size)),
-            new Drawable(_layerZIndex),
-            new Position(position),
-            gradient,
-            tags);
-
-        Attach(entity);
+        Entity entity = BeginEntity(position, size, tags)
+            .Add(gradient)
+            .CreateEntity();
+        AddChild(_current, entity);
         return entity;
     }
 
@@ -403,11 +382,22 @@ public sealed partial class UiBuilder(EntityStore entities, IVisualItemFactory v
     /// <summary>Adds an existing entity to a container and flags the container.</summary>
     public void AddChild(Entity parent, Entity child) => parent.AddChild(child);
 
-    /// <summary>Under the current node, laid out (till the GPU says otherwise) where and how big it asks to be, the pointer nowhere in it.</summary>
-    private void Attach(Entity child)
+    /// <summary>Starts a single-archetype create batch with the shared visual, bounds, laid-out box, and pointer components.</summary>
+    private CreateEntityBatch BeginEntity(Vector2 position, Vector2 size, Tags tags) =>
+        BeginEntity(position, new Rect2(-size / 2, size), tags);
+
+    private CreateEntityBatch BeginEntity(Vector2 position, Rect2 bounds, Tags tags)
     {
-        child.Add(new Laid(child.GetComponent<Rectangle>().Bounds, child.GetComponent<Position>().Value), new PointerIn());
-        AddChild(_current, child);
+        CreateEntityBatch batch = _createBatch ??= new CreateEntityBatch(_entities);
+        batch.Clear();
+        batch.Add(new VisualItem(_visuals.CreateCanvasItem()))
+            .Add(new Rectangle(bounds))
+            .Add(new Drawable(_layerZIndex))
+            .Add(new Position(position))
+            .Add(new Laid(bounds, position))
+            .Add(new PointerIn())
+            .AddTags(tags);
+        return batch;
     }
 
     private void RequireLayer()

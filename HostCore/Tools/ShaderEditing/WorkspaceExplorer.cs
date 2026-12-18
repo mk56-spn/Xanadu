@@ -163,10 +163,10 @@ internal sealed class WorkspaceExplorer : IDisposable
         // A stack folder opens out to its files; a file is itself, the files it uses its tabs.
         if (places.Any(place => place.Path == open && !place.File))
             AddFiles(items, open, files);
-        _builder.SetTreeItems(_tree, items);
+        _builder.SetTreeItems(_tree, items, showRows: false);
+        GiveMenusAndPictures(looks());
         Unfold(items, open, filter.Length > 0);
-        GiveMenus();
-        GivePictures(looks());
+        UiTreeControl.ShowRows(_tree);
         _tabs = [.. files.Select(file => file.Name)];
         _tabRoot = places.Any(place => place.Path == open && place.File) && files.FirstOrDefault(file =>
             open.EndsWith("/" + file.Name[..^XsStack.Extension.Length], StringComparison.Ordinal)) is { Name: { } entry }
@@ -222,52 +222,47 @@ internal sealed class WorkspaceExplorer : IDisposable
             if (all || holdsOpen)
                 return true;
             return _known.Add(id) ? false : null;
-        });
+        }, showRows: false);
     }
 
-    /// <summary>Every row's label gets its right-click menu, once: a file's, or a folder or stack's.</summary>
-    private void GiveMenus()
+    /// <summary>Applies right-click menus and picture tooltips in one batch per label to avoid multiple archetype moves.</summary>
+    private void GiveMenusAndPictures(IReadOnlyDictionary<string, Entity> looks)
     {
         foreach (Entity node in UiTreeControl.Nodes(_tree))
         {
             string id = node.GetComponent<UiTreeNode>().Id;
             Entity label = UiTreeControl.Label(node);
-            if (!_menus.Add(label.Id))
-                continue;
-            if (FileOf(id) is { } file)
+            EntityBatch? batch = null;
+            EntityBatch Batch() => batch ??= label.Batch();
+
+            if (_menus.Add(label.Id))
             {
-                if (file.EndsWith('/'))
-                    continue;
-                label.AddComponent(new MenuItems([.. FileMenu, new MenuItem("REMOVE", Confirm: true, $"REMOVE {file} FROM THE STACK?")]));
-                label.OnMenuPicked(item => FileMenuPicked(id, file, item));
-                continue;
+                if (FileOf(id) is { } file)
+                {
+                    if (!file.EndsWith('/'))
+                    {
+                        Batch().Add(new MenuItems([.. FileMenu, new MenuItem("REMOVE", Confirm: true, $"REMOVE {file} FROM THE STACK?")]));
+                        label.OnMenuPicked(item => FileMenuPicked(id, file, item));
+                    }
+                }
+                else
+                {
+                    string name = ShaderStacks.NameOf(id);
+                    Batch().Add(new MenuItems([.. FolderMenu, new MenuItem("DELETE", Confirm: true, $"DELETE {name} AND EVERYTHING IN IT?")]));
+                    label.OnMenuPicked(item => MenuPicked(id, item));
+                }
             }
 
-            string name = ShaderStacks.NameOf(id);
-            label.AddComponent(new MenuItems([.. FolderMenu, new MenuItem("DELETE", Confirm: true, $"DELETE {name} AND EVERYTHING IN IT?")]));
-            label.OnMenuPicked(item => MenuPicked(id, item));
-        }
-    }
-
-    /// <summary>Every stack row's label tips its path over its picture; other rows have none.</summary>
-    private void GivePictures(IReadOnlyDictionary<string, Entity> looks)
-    {
-        foreach (Entity node in UiTreeControl.Nodes(_tree))
-        {
-            string id = node.GetComponent<UiTreeNode>().Id;
-            Entity label = UiTreeControl.Label(node);
             if (_places.TryGetValue(id, out bool stack) && stack && looks.TryGetValue(id, out Entity look))
             {
-                label.AddComponent(new UiTooltip(id));
-                label.AddComponent(new Subject(look));
-                label.AddTag<TooltipPicture>();
+                Batch().Add(new UiTooltip(id)).Add(new Subject(look)).AddTag<TooltipPicture>();
             }
             else if (label.Tags.Has<TooltipPicture>())
             {
-                label.RemoveTag<TooltipPicture>();
-                label.RemoveComponent<Subject>();
-                label.RemoveComponent<UiTooltip>();
+                Batch().RemoveTag<TooltipPicture>().Remove<Subject>().Remove<UiTooltip>();
             }
+
+            batch?.Apply();
         }
     }
 

@@ -29,6 +29,6 @@
 436 Tools/Animator/AnimatorTool.cs
 496 Tools/DevTools/Atlas/CodeMap.cs
 795 Tools/DevTools/Autopsy/AutopsyStage.cs
-418 UI/Ecs/Ui/UiBuilder.cs
+408 UI/Ecs/Ui/UiBuilder.cs
 559 UI/Editing/TextBuffer.cs
 906 UI/Systems/Ui/XifEditorSystem.cs
