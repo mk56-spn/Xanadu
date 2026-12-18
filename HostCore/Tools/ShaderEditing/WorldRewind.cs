@@ -8,7 +8,7 @@ namespace Xanadu.Host.Tools.ShaderEditing;
 
 /// <summary>
 /// Ways back through a running world's tape and frame ring (Docs/xslang/spine.md §12.3): seek to a second, -1 s and
-/// -1f back to the kept frame around it, and the ring's reach. A kept snapshot and the frames after it are run again
+/// -1 f back to the kept frame around it, and the ring's reach. A kept snapshot and the frames after it are run again
 /// from the nearest one before the target, then the world holds there.
 /// </summary>
 internal sealed class WorldRewind(WorldRun run, SpineStage stage)

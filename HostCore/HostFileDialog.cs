@@ -73,7 +73,7 @@ internal sealed unsafe class HostFileDialog : IDisposable
         }
         _pending = then;
         var filters = new Span<SDL.SDL_DialogFileFilter>(filter, 1);
-        SDL.SDL_ShowOpenFileDialog(_callback, IntPtr.Zero, _window.Handle, filters, 1, folder ?? "", false);
+        SDL.SDL_ShowOpenFileDialog(_callback, IntPtr.Zero, _window.Handle, filters, 1, folder!, false);
     }
 
     private static SDL.SDL_DialogFileFilter* Filter(string name, string pattern)
