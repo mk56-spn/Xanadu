@@ -153,19 +153,19 @@ public static class SpineRelations
                 r.count = {{Lower(n)}}(id + 1u, 0u) - r.first;
                 return r;
             }
-            {{Range(n)}} _spineRelations_{{n}}(Entity e) { return _spineRelations_{{n}}(e.id); }
+            {{Range(n)}} _spineRelations_{{n}}(Entity e) { return _spineRelations_{{n}}(_spineLive(e) ? e.id : SPINE_ENTITIES); }
             uint _spineRelCountOf_{{n}}(uint id) { return _spineRelations_{{n}}(id).count; }
-            uint _spineRelCountOf_{{n}}(Entity e) { return _spineRelCountOf_{{n}}(e.id); }
+            uint _spineRelCountOf_{{n}}(Entity e) { return _spineRelations_{{n}}(e).count; }
             bool _spineHas_{{n}}(uint id) { return _spineRelCountOf_{{n}}(id) != 0u; }
-            bool _spineHas_{{n}}(Entity e) { return _spineHas_{{n}}(e.id); }
+            bool _spineHas_{{n}}(Entity e) { return _spineRelCountOf_{{n}}(e) != 0u; }
             bool _spineHas_{{n}}(uint id, {{k}} key) { return {{Find(n)}}(id, {{KeyOf(rel, "key")}}) != SPINE_NONE; }
-            bool _spineHas_{{n}}(Entity e, {{k}} key) { return _spineHas_{{n}}(e.id, key); }
+            bool _spineHas_{{n}}(Entity e, {{k}} key) { return _spineLive(e) && _spineHas_{{n}}(e.id, key); }
             /// The value under key, or zero when there is none (Friflo's TryGetRelation, its default).
             {{n}} _spineGet_{{n}}(uint id, {{k}} key) { uint i = {{Find(n)}}(id, {{KeyOf(rel, "key")}}); return i == SPINE_NONE ? ({{n}})0 : {{Rows(n)}}()[i].value; }
-            {{n}} _spineGet_{{n}}(Entity e, {{k}} key) { return _spineGet_{{n}}(e.id, key); }
+            {{n}} _spineGet_{{n}}(Entity e, {{k}} key) { return _spineLive(e) ? _spineGet_{{n}}(e.id, key) : ({{n}})0; }
             /// The value under key to write in place, or the void (written, never read) when there is none. Its key isn't to change.
             {{n}}* _spineAt_{{n}}(uint id, {{k}} key) { uint i = {{Find(n)}}(id, {{KeyOf(rel, "key")}}); return i == SPINE_NONE ? ({{n}}*)_spinePoolAt() : &{{Rows(n)}}()[i].value; }
-            {{n}}* _spineAt_{{n}}(Entity e, {{k}} key) { return _spineAt_{{n}}(e.id, key); }
+            {{n}}* _spineAt_{{n}}(Entity e, {{k}} key) { return _spineLive(e) ? _spineAt_{{n}}(e.id, key) : ({{n}}*)_spinePoolAt(); }
             /// Adds the relation, or replaces the one under its key, at playback: the last recorded wins.
             void _spineSet_{{n}}(uint id, {{n}} v)
             {
@@ -174,10 +174,10 @@ public static class SpineRelations
                 *({{n}}*)(_spineValuesAt() + uint64_t(o)) = v;
                 _spineRecord(id, SPINE_OP_REL_ADD, _spineRelType_{{n}}, o);
             }
-            void _spineSet_{{n}}(Entity e, {{n}} v) { _spineSet_{{n}}(e.id, v); }
+            void _spineSet_{{n}}(Entity e, {{n}} v) { if (_spineSame(e)) _spineSet_{{n}}(e.id, v); }
             /// Removes the relation under key at playback; none there, nothing happens.
             void {{Remove(n)}}(uint id, {{k}} key) { _spineRecord(id, SPINE_OP_REL_REMOVE, _spineRelType_{{n}}, {{KeyOf(rel, "key")}}); }
-            void {{Remove(n)}}(Entity e, {{k}} key) { {{Remove(n)}}(e.id, key); }
+            void {{Remove(n)}}(Entity e, {{k}} key) { if (_spineSame(e)) {{Remove(n)}}(e.id, key); }
             """);
     }
 

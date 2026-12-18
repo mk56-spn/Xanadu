@@ -496,7 +496,7 @@ when the target is despawned).
 - **Despawn:** a playback that deletes anything drops every row whose owner is no longer alive (Friflo's
   `RemoveEntityRelations`) and, for a link relation, every row whose target is no longer alive (`RemoveLinksWithTarget`).
   Without an index of incoming links that is a look at every row of the type; the seam is marked in
-  `SpineRelationPlayback` for the incoming-link index. Like the rest of the world, a key's entity revision is not checked.
+  `SpineRelationPlayback` for the incoming-link index. A link relation's key entity's revision is not checked; the owner's is (a stale owner handle reads no relations and records none).
   A dropped link row whose owner is alive raises `RelationRemoved<R>` when consumed; rows of a despawned owner raise
   nothing.
 - **Caps:** more rows than a type holds, or more of its adds and removes in one playback than it holds rows, raise the
@@ -605,7 +605,7 @@ when the target is despawned).
 - **Entity handles carry `id` and revision:** `spawn`, domains, event rows and accessors keep both; build one from an id
   with `entityOf(id)` (`Entity { id, 1u }` reads as stale after that id is reused). A stale handle (dead, or an id
   reused since) behaves as a missing entity through accessors: `has` false, `get` its zero, `at` the void pointer, and
-  `set`, `add Tag`, `remove` and `despawn` do nothing.
+  `set`, `add Tag`, `remove` and `despawn` do nothing; relations alike (`count` 0, `add R` and `remove R` dropped).
 - **Helpers aren't lowered:** `sys.listName` and `inbox.count` rewrite only in system bodies (and their `merge`
   expressions), not in top-level helper functions — pass `T*` pointers or counts in (see `rigBent`, `editor.data_plot`).
 - **Slang struct visibility:** components are emitted non-`public`; don't mark helpers taking a component `public`.

@@ -106,6 +106,38 @@ public sealed class SpinePlaybackGpuTests
     }
 
     [Test]
+    public void AStaleHandleSeesNoRelationsAndWritesNone()
+    {
+        const string src = """
+            relation Buff[64] by kind { uint kind; float left; }
+            outbox uint4 seen[2];
+            system setup once {
+                list uint made[1];
+                if (made[0] != 0u) return;
+                let a = spawn;
+                made[0] = a.id + 1u;
+            }
+            system give after setup each i < 1 {
+                if (frameIndex != 1u) return;
+                Entity a = entityOf(setup.made[0] - 1u);
+                add Buff(kind: 1u, left: 2.0) to a;
+                Entity stale = { a.id, a.gen + 1u };
+                add Buff(kind: 2u, left: 3.0) to stale;
+            }
+            system check after give each i < 1 {
+                if (frameIndex != 3u) return;
+                Entity a = entityOf(setup.made[0] - 1u);
+                Entity stale = { a.id, a.gen + 1u };
+                seen[0] = uint4(count<Buff>(a), has<Buff>(a, 2u) ? 1u : 0u, 0u, 0u);
+                seen[1] = uint4(count<Buff>(stale), has<Buff>(stale, 1u) ? 1u : 0u, uint(get<Buff>(stale, 1u).left), 0u);
+            }
+            """;
+        Row[] rows = RunOutbox(src, "seen", frames: 8);
+        Assert.That(rows[0], Is.EqualTo(new Row(1u, 0u, 0u, 0u)), "the stale handle's add was dropped");
+        Assert.That(rows[1], Is.EqualTo(new Row(0u, 0u, 0u, 0u)), "a stale handle reads no relations");
+    }
+
+    [Test]
     public void ADespawnDropsLinkRelationRowsAimedAtItAndRaisesRemoved()
     {
         const string src = """
