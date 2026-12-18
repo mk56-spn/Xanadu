@@ -18,6 +18,12 @@ internal interface ISpineState
     /// <summary>A relation type's rows, count word first (Docs/xslang/spine.md §9.4f); null when there is none.</summary>
     Buffer? RelationRows(string name);
 
+    /// <summary>A surface pool's textures (both halves of a History pool), or null when this state has none.</summary>
+    Texture?[]? SurfaceSlots(string name);
+
+    /// <summary>Whether a History surface pool's halves were swapped when this state was the source of a carry.</summary>
+    bool HistoryFlipped(string name);
+
     /// <summary>The heap pool's capacity in <see cref="World"/> (the plan's declared bytes, or grown).</summary>
     long PoolBytes { get; }
 
@@ -31,12 +37,17 @@ internal interface ISpineState
 /// <summary>One buffer of a device snapshot: what a spill reads back and a backup writes.</summary>
 internal readonly record struct SpineSnapshotSection(SpineBackupPart Part, int Index, string Name, Buffer Buffer);
 
+/// <summary>Stages one mip level of a materialized snapshot texture for upload; bytes are tightly packed.</summary>
+internal delegate void SpineTextureStage(Texture texture, uint mip, uint width, uint height, ReadOnlySpan<byte> bytes);
+
 /// <summary>
 /// A world held on the device (Docs/xslang/spine.md §12.3, Docs/engine.md step 6): its archetype storage, its meta,
-/// every list, <c>pool Buffer</c> and relation type's rows, copied on the device as the last frame left them, with the
-/// clock it last ran at. Putting one back is a carry from it (<see cref="SpineCarry"/>), so it goes back into the plan
-/// it came from or, by name, into a recompiled one. The host may spill it to host memory (<see cref="SpineSnapshotImage"/>)
-/// after an asynchronous readback; a snapshot is reference-counted so the slot, a carry and a readback can each hold it.
+/// every list, <c>pool Buffer</c>, relation type's rows and kept surface pool's textures (multi-frame and History,
+/// both halves), copied on the device as the last frame left them, with the clock it last ran at and every History
+/// pool's parity. Putting one back is a carry from it (<see cref="SpineCarry"/>), so it goes back into the plan it
+/// came from or, by name and format, into a recompiled one. The host may spill it to host memory
+/// (<see cref="SpineSnapshotImage"/>) after an asynchronous readback; a snapshot is reference-counted so the slot, a
+/// carry and a readback can each hold it.
 /// </summary>
 internal sealed class SpineSnapshot : ISpineState, IDisposable
 {
@@ -45,13 +56,17 @@ internal sealed class SpineSnapshot : ISpineState, IDisposable
     private readonly Dictionary<string, Buffer> _buffers = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ulong> _sourceBuffers = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Buffer> _relations = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Texture?[]> _surfaces;
+    private readonly Dictionary<string, bool> _surfaceHistory;
+    private readonly IReadOnlyList<SpineSurfaceTexture> _surfaceTextures;
     private readonly long _poolBytes;
     private readonly IReadOnlyList<SpineSnapshotSection> _sections;
     private int _refs = 1;
     private bool _disposed;
 
     private SpineSnapshot(SpineWorldShape shape, SpineClock clock, long poolBytes, Buffer world, Buffer meta, Buffer[] lists,
-        ulong[] sourceLists, Dictionary<string, Buffer> buffers, Dictionary<string, ulong> sourceBuffers, Dictionary<string, Buffer> relations)
+        ulong[] sourceLists, Dictionary<string, Buffer> buffers, Dictionary<string, ulong> sourceBuffers, Dictionary<string, Buffer> relations,
+        Dictionary<string, Texture?[]> surfaces, Dictionary<string, bool> surfaceHistory)
     {
         Shape = shape;
         Clock = clock;
@@ -63,6 +78,8 @@ internal sealed class SpineSnapshot : ISpineState, IDisposable
         _buffers = buffers;
         _sourceBuffers = sourceBuffers;
         _relations = relations;
+        _surfaces = surfaces;
+        _surfaceHistory = surfaceHistory;
         var sections = new List<SpineSnapshotSection> { new(SpineBackupPart.World, 0, "world", world), new(SpineBackupPart.Meta, 0, "meta", meta) };
         for (int i = 0; i < lists.Length; i++)
             sections.Add(new SpineSnapshotSection(SpineBackupPart.List, i, shape.Lists[i].Name, lists[i]));
@@ -73,9 +90,28 @@ internal sealed class SpineSnapshot : ISpineState, IDisposable
             if (relations.TryGetValue(shape.Relations[i].Name, out Buffer? rows))
                 sections.Add(new SpineSnapshotSection(SpineBackupPart.Relation, i, shape.Relations[i].Name, rows));
         _sections = sections;
+        var textures = new List<SpineSurfaceTexture>();
+        for (int p = 0; p < shape.Surfaces.Count; p++)
+        {
+            SpineBackupSurface pool = shape.Surfaces[p];
+            if (!surfaces.TryGetValue(pool.Name, out Texture?[]? slots))
+                continue;
+            int baseOrdinal = SpineSurfaceMatch.BaseOrdinal(shape.Surfaces, p);
+            for (int i = 0; i < slots.Length; i++)
+                if (slots[i] is { } texture)
+                    textures.Add(new SpineSurfaceTexture(baseOrdinal + i, pool, i, texture));
+        }
+        _surfaceTextures = textures;
+        var histories = new List<SpineBackupHistory>();
+        foreach (SpineBackupSurface pool in shape.Surfaces)
+            if (pool.History && surfaces.ContainsKey(pool.Name))
+                histories.Add(new SpineBackupHistory(pool.Name, surfaceHistory.GetValueOrDefault(pool.Name)));
+        Histories = histories;
         long raw = 0;
         foreach (SpineSnapshotSection section in sections)
             raw += section.Buffer.Size;
+        foreach (SpineSurfaceTexture texture in textures)
+            raw += SpineSurfaceMatch.TextureBytes(texture.Texture);
         RawBytes = raw;
         ListAddressList = sourceLists;
         var addresses = new List<SpineBackupBufferAddress>(sourceBuffers.Count);
@@ -94,9 +130,13 @@ internal sealed class SpineSnapshot : ISpineState, IDisposable
     public Buffer? BufferOf(string name) => _buffers.GetValueOrDefault(name);
     public ulong BufferAddress(string name) => _sourceBuffers.GetValueOrDefault(name);
     public Buffer? RelationRows(string name) => _relations.GetValueOrDefault(name);
+    public Texture?[]? SurfaceSlots(string name) => _surfaces.GetValueOrDefault(name);
+    public bool HistoryFlipped(string name) => _surfaceHistory.GetValueOrDefault(name);
     public long PoolBytes => _poolBytes;
     public long RawBytes { get; }
     public IReadOnlyList<SpineSnapshotSection> Sections => _sections;
+    public IReadOnlyList<SpineSurfaceTexture> SurfaceTextures => _surfaceTextures;
+    public IReadOnlyList<SpineBackupHistory> Histories { get; }
     public IReadOnlyList<ulong> ListAddressList { get; }
     public IReadOnlyList<SpineBackupBufferAddress> BufferAddressList { get; }
 
@@ -124,7 +164,29 @@ internal sealed class SpineSnapshot : ISpineState, IDisposable
         foreach (SpineRelationSlot slot in shape.Relations)
             if (from.RelationRows(slot.Name) is { } rows)
                 relations[slot.Name] = Like(device, rows);
-        var snapshot = new SpineSnapshot(shape, clock, from.PoolBytes, world, meta, lists, sourceLists, buffers, sourceBuffers, relations);
+        var surfaces = new Dictionary<string, Texture?[]>(StringComparer.Ordinal);
+        var surfaceHistory = new Dictionary<string, bool>(StringComparer.Ordinal);
+        var textureCopies = new List<(Texture From, Texture To)>();
+        foreach (SpineBackupSurface pool in shape.Surfaces)
+        {
+            if (!pool.Kept || from.SurfaceSlots(pool.Name) is not { } slots)
+                continue;
+            Texture?[] copies = new Texture?[slots.Length];
+            for (int i = 0; i < slots.Length; i++)
+            {
+                if (slots[i] is not { } source)
+                    continue;
+                Texture cloned = SpineAlloc.Texture2D(device, $"spine:snapshot:{pool.Name}[{i}]", $"the snapshot of surface {pool.Name}[{i}]",
+                    source.Width, source.Height, source.Format, TextureUsageFlags.Sampler, levels: source.LevelCount);
+                copies[i] = cloned;
+                textureCopies.Add((source, cloned));
+            }
+            surfaces[pool.Name] = copies;
+            if (pool.History)
+                surfaceHistory[pool.Name] = from.HistoryFlipped(pool.Name);
+        }
+        var snapshot = new SpineSnapshot(shape, clock, from.PoolBytes, world, meta, lists, sourceLists, buffers, sourceBuffers, relations,
+            surfaces, surfaceHistory);
         CopyPass copy = cmd.BeginCopyPass();
         Copy(copy, from.World, world);
         Copy(copy, from.WorldMeta, meta);
@@ -134,12 +196,14 @@ internal sealed class SpineSnapshot : ISpineState, IDisposable
             Copy(copy, from.BufferOf(name)!, buffer);
         foreach ((string name, Buffer rows) in relations)
             Copy(copy, from.RelationRows(name)!, rows);
+        foreach ((Texture sourceTex, Texture targetTex) in textureCopies)
+            SpineSurfaceMatch.CopyTexture(copy, sourceTex, targetTex);
         cmd.EndCopyPass(copy);
         return snapshot;
     }
 
-    /// <summary>Builds device buffers for <paramref name="image"/> (Docs/engine.md step 6), staging each section's bytes in through <paramref name="stage"/>.</summary>
-    public static SpineSnapshot Materialize(GraphicsDevice device, SpineSnapshotImage image, Action<Buffer, byte[]> stage)
+    /// <summary>Builds device buffers and textures for <paramref name="image"/> (Docs/engine.md step 6), staging each section's bytes in.</summary>
+    public static SpineSnapshot Materialize(GraphicsDevice device, SpineSnapshotImage image, Action<Buffer, byte[]> stage, SpineTextureStage stageTexture)
     {
         SpineWorldShape shape = image.Shape;
         var lookup = new Dictionary<(SpineBackupPart, int), SpineSnapshotImage.Section>();
@@ -170,13 +234,59 @@ internal sealed class SpineSnapshot : ISpineState, IDisposable
         for (int i = 0; i < shape.Relations.Count; i++)
             if (lookup.TryGetValue((SpineBackupPart.Relation, i), out SpineSnapshotImage.Section section))
                 relations[shape.Relations[i].Name] = Make(section, $"relation {shape.Relations[i].Name}");
+
+        var flips = new Dictionary<string, bool>(StringComparer.Ordinal);
+        foreach (SpineBackupHistory history in image.Histories)
+            flips[history.Pool] = history.Flipped;
+        var surfaces = new Dictionary<string, Texture?[]>(StringComparer.Ordinal);
+        var surfaceHistory = new Dictionary<string, bool>(StringComparer.Ordinal);
+        for (int p = 0; p < shape.Surfaces.Count; p++)
+        {
+            SpineBackupSurface pool = shape.Surfaces[p];
+            if (!pool.Kept)
+                continue;
+            Texture?[] slots = new Texture?[pool.Slots];
+            bool any = false;
+            int baseOrdinal = SpineSurfaceMatch.BaseOrdinal(shape.Surfaces, p);
+            for (int s = 0; s < slots.Length; s++)
+            {
+                if (!lookup.TryGetValue((SpineBackupPart.Surface, baseOrdinal + s), out SpineSnapshotImage.Section? section))
+                    continue;
+                any = true;
+                Texture texture = SpineAlloc.Texture2D(device, $"spine:snapshot:{pool.Name}[{s}]", $"the snapshot of surface {pool.Name}[{s}]",
+                    (uint)section.Width, (uint)section.Height, SpineSurfaceMatch.ParseFormat(pool.Format), TextureUsageFlags.Sampler,
+                    levels: (uint)Math.Max(1, pool.Mips));
+                byte[] bytes = image.Unpack(section);
+                int offset = 0;
+                for (int level = 0; level < texture.LevelCount; level++)
+                {
+                    uint lw = SpineSurfaceMatch.LevelWidth(texture, level), lh = SpineSurfaceMatch.LevelHeight(texture, level);
+                    int length = (int)SpineSurfaceMatch.LevelBytes(texture.Format, lw, lh);
+                    if (offset + length > bytes.Length)
+                        throw new InvalidOperationException($"the snapshot of surface {pool.Name}[{s}] is short at mip {level}");
+                    stageTexture(texture, (uint)level, lw, lh, bytes.AsSpan(offset, length));
+                    offset += length;
+                }
+                if (offset != bytes.Length)
+                    throw new InvalidOperationException($"the snapshot of surface {pool.Name}[{s}] has {bytes.Length - offset} bytes past its mips");
+                slots[s] = texture;
+            }
+            if (any)
+            {
+                surfaces[pool.Name] = slots;
+                if (pool.History)
+                    surfaceHistory[pool.Name] = flips.GetValueOrDefault(pool.Name);
+            }
+        }
+
         var sourceLists = new ulong[shape.Lists.Count];
         for (int i = 0; i < sourceLists.Length && i < image.ListAddresses.Count; i++)
             sourceLists[i] = image.ListAddresses[i];
         var sourceBuffers = new Dictionary<string, ulong>(StringComparer.Ordinal);
         foreach (SpineBackupBufferAddress address in image.BufferAddresses)
             sourceBuffers[address.Name] = address.Address;
-        return new SpineSnapshot(shape, image.Clock, image.PoolBytes, world, meta, lists, sourceLists, buffers, sourceBuffers, relations);
+        return new SpineSnapshot(shape, image.Clock, image.PoolBytes, world, meta, lists, sourceLists, buffers, sourceBuffers, relations,
+            surfaces, surfaceHistory);
     }
 
     /// <summary>Holds one more user of this snapshot's device buffers.</summary>
@@ -198,6 +308,9 @@ internal sealed class SpineSnapshot : ISpineState, IDisposable
             buffer.Dispose();
         foreach (Buffer rows in _relations.Values)
             rows.Dispose();
+        foreach (Texture?[] slots in _surfaces.Values)
+            foreach (Texture? texture in slots)
+                texture?.Dispose();
     }
 
     private static Buffer Like(GraphicsDevice device, Buffer of) =>

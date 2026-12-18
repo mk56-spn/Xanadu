@@ -31,6 +31,7 @@ internal sealed class SpineSnapshots(GraphicsDevice device, SpineRetire retire) 
         public long Frame;
         public Task<SpineSnapshotImage>? Packing;
         public IReadOnlyList<SpineBackupFill> Fills = [];
+        public IReadOnlyList<SpineBackupHistory> Histories = [];
     }
 
     private readonly Dictionary<int, Slot> _slots = new();
@@ -130,6 +131,7 @@ internal sealed class SpineSnapshots(GraphicsDevice device, SpineRetire retire) 
             Readback = SpineSnapshotReadback.Record(device, cmd, snapshot),
             Frame = run,
             Fills = [.. held.Fills.Select(f => new SpineBackupFill(f.Key, f.Value))],
+            Histories = snapshot.Histories,
         };
         _jobs.Add(job);
     }
@@ -142,7 +144,7 @@ internal sealed class SpineSnapshots(GraphicsDevice device, SpineRetire retire) 
             SpillJob job = _jobs[i];
             if (job.Readback is null || job.Frame > finishedRun)
                 continue;
-            List<(SpineBackupPart Part, int Index, string Name, byte[] Bytes)> raw = job.Readback.Read();
+            List<(SpineBackupPart Part, int Index, string Name, int Width, int Height, byte[] Bytes)> raw = job.Readback.Read();
             job.Readback = null;
             SpineWorldShape shape = job.Snapshot.Shape;
             SpineClock clock = job.Snapshot.Clock;
@@ -150,22 +152,23 @@ internal sealed class SpineSnapshots(GraphicsDevice device, SpineRetire retire) 
             IReadOnlyList<ulong> listAddresses = job.Snapshot.ListAddressList;
             IReadOnlyList<SpineBackupBufferAddress> bufferAddresses = job.Snapshot.BufferAddressList;
             IReadOnlyList<SpineBackupFill> fills = job.Fills;
+            IReadOnlyList<SpineBackupHistory> histories = job.Histories;
             if (job.Snapshot.Release())
                 retire.Defer(job.Snapshot);
-            if (raw.Any(r => r.Bytes.Length % 4 != 0))
+            if (raw.Any(r => r.Part != SpineBackupPart.Surface && r.Bytes.Length % 4 != 0))
             {
                 // The upload scatter works in whole words; pad a section whose buffer size was not word-aligned.
                 for (int r = 0; r < raw.Count; r++)
                 {
-                    (SpineBackupPart part, int index, string name, byte[] bytes) = raw[r];
-                    if (bytes.Length % 4 == 0)
+                    (SpineBackupPart part, int index, string name, int width, int height, byte[] bytes) = raw[r];
+                    if (part == SpineBackupPart.Surface || bytes.Length % 4 == 0)
                         continue;
                     byte[] padded = new byte[(bytes.Length + 3) & ~3];
                     bytes.CopyTo(padded, 0);
-                    raw[r] = (part, index, name, padded);
+                    raw[r] = (part, index, name, width, height, padded);
                 }
             }
-            job.Packing = Task.Run(() => SpineSnapshotImage.Pack(shape, clock, pool, listAddresses, bufferAddresses, fills, raw));
+            job.Packing = Task.Run(() => SpineSnapshotImage.Pack(shape, clock, pool, listAddresses, bufferAddresses, fills, histories, raw));
         }
         for (int i = _jobs.Count - 1; i >= 0; i--)
         {
